@@ -1,6 +1,7 @@
-import { cpSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { LintRunReport } from "../../../src/core/lint/pass/provider.js";
 import { cli, FIXTURES, onDisk, project, provider, read, workerScript, write } from "./helpers.js";
 
@@ -9,12 +10,22 @@ import { cli, FIXTURES, onDisk, project, provider, read, workerScript, write } f
  * built TypeScript's program, and the build has the start budget. The
  * guard is 1 s here for D3's 5 s, and the build sleeps 2 s in
  * `slow-program-worker.ts`: longer than the guard, with no CPU load.
+ *
+ * Row 011-437: the tests count builds through `SLOW_PROGRAM_BUILDS` instead
+ * of timing calls, and the provider's clock moves past its 10-minute
+ * failure window at each failure, so a load-slowed ESLint load in `open`
+ * or `refresh` is retried and never turns the provider off before the call
+ * a test asserts.
  */
 
-/** Equal to the sleep in `slow-program-worker.ts`. */
-const SLOW_PROGRAM_MS = 2_000;
 const GUARD_MS = 1_000;
 const START_MS = 15_000;
+const PAST_WINDOW_MS = 11 * 60_000;
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 /** The typed fixture, its TypeScript files also under the hazard rule. */
 function typed(): string {
@@ -32,24 +43,33 @@ function typed(): string {
 }
 
 async function slow(root: string, startMs = START_MS) {
+  const dir = mkdtempSync(join(tmpdir(), "squeal-lint-builds-"));
+  dirs.push(dir);
+  const log = join(dir, "builds");
+  let clock = 0;
   const eslint = provider(root, {
     script: workerScript("test/lint/provider/slow-program-worker.ts"),
     guardMs: GUARD_MS,
     loadGuardMs: startMs,
+    env: { SLOW_PROGRAM_BUILDS: log },
+    // Read once per thread failure: no two failures share the window.
+    now: () => (clock += PAST_WINDOW_MS),
   });
   expect(await eslint.open()).toHaveProperty("tool", "eslint");
   expect(await eslint.refresh("none")).toHaveProperty("closure");
-  return eslint;
+  /** The program builds the worker started so far. */
+  const builds = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").length - 1 : 0);
+  return { eslint, builds };
 }
 
 describe("a cold typed worker (row 017-18)", () => {
   it("whose program takes longer than the guard to build gives the CLI's result", async () => {
     const root = typed();
-    const eslint = await slow(root);
-    const started = performance.now();
+    const { eslint, builds } = await slow(root);
+    expect(builds()).toBe(0);
     const alone = (await eslint.lint(onDisk(root, ["src/t.ts"]))) as LintRunReport;
-    // The build was in this call, and longer than the guard.
-    expect(performance.now() - started).toBeGreaterThan(SLOW_PROGRAM_MS);
+    // The build was in this call, and it sleeps longer than the guard.
+    expect(builds()).toBe(1);
     const files = ["src/t.ts", "src/u.ts"];
     const expected = cli(root, files);
     expect(alone.results).toEqual(new Map([["src/t.ts", expected.get("src/t.ts")]]));
@@ -59,22 +79,21 @@ describe("a cold typed worker (row 017-18)", () => {
 
   it("whose first lint blocks after the build times out at the guard, not the start budget", async () => {
     const root = typed();
-    const eslint = await slow(root);
+    const { eslint, builds } = await slow(root);
     const blocked = { path: "src/t.ts", text: `// HAZARD_BLOCK\n${read(root, "src/t.ts")}` };
-    const started = performance.now();
     const report = (await eslint.lint([blocked])) as LintRunReport;
-    const took = performance.now() - started;
+    // The guard's reason, 1 s and no build named: the start budget would read 15 s.
     expect(report.results).toEqual(new Map([["src/t.ts", { unknown: "timed out after 1 s" }]]));
-    expect(took).toBeGreaterThan(SLOW_PROGRAM_MS);
-    expect(took).toBeLessThan(START_MS);
+    expect(builds()).toBe(1);
     // A new worker lints the next call, its program built again.
     const next = (await eslint.lint(onDisk(root, ["src/t.ts"]))) as LintRunReport;
     expect(next.results).toEqual(new Map([["src/t.ts", cli(root, ["src/t.ts"]).get("src/t.ts")]]));
+    expect(builds()).toBe(2);
   }, 60_000);
 
   it("whose build outlasts the start budget reads unknown, the reason naming the build", async () => {
     const root = typed();
-    const eslint = await slow(root, 1_500);
+    const { eslint, builds } = await slow(root, 1_500);
     const report = (await eslint.lint(onDisk(root, ["src/t.ts"]))) as LintRunReport;
     expect(report.results).toEqual(
       new Map([
@@ -84,5 +103,6 @@ describe("a cold typed worker (row 017-18)", () => {
         ],
       ]),
     );
+    expect(builds()).toBe(1);
   }, 60_000);
 });
