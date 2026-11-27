@@ -14,7 +14,7 @@ import fs from "node:fs";
 const SLOW_PROGRAM_MS = 2_000;
 
 const { readFileSync, appendFileSync } = fs;
-const builds = process.env["SLOW_PROGRAM_BUILDS"];
+const builds = process.env.SLOW_PROGRAM_BUILDS;
 const sleep = new Int32Array(new SharedArrayBuffer(4));
 fs.readFileSync = function (this: unknown, ...args: unknown[]) {
   if (String(args[0]).endsWith("/lib.es5.d.ts")) {
