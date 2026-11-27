@@ -10,7 +10,7 @@ import fs from "node:fs";
  * code that reads.
  */
 
-/** Keep equal to `SLOW_PROGRAM_MS` in `program-build.test.ts`; importing this entry would run it. */
+/** Longer than the 1 s guard in `program-build.test.ts`; importing this entry would run it. */
 const SLOW_PROGRAM_MS = 2_000;
 
 const { readFileSync, appendFileSync } = fs;
