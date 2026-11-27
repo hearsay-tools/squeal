@@ -1,6 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { loadavg } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { REPO_ROOT } from "../../src/harness/build.js";
@@ -36,24 +35,29 @@ interface Run {
   readonly stdout: string;
   readonly stderr: string;
   readonly code: number | null;
-  readonly ms: number;
 }
 
-/** The fast path with `$CLAUDE_PROJECT_DIR` at `project`, run from `cwd`, timed. */
-function fastPath(project: string | undefined, cwd = runtimeDir()): Promise<Run> {
+/** A hook's own arguments and environment in place of `echo ran`. */
+interface Call {
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+}
+
+/** The fast path with `$CLAUDE_PROJECT_DIR` at `project`, run from `cwd`. */
+function fastPath(project: string | undefined, cwd = runtimeDir(), call?: Call): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const started = performance.now();
     const env = {
       PATH: process.env.PATH ?? "",
       ...(project === undefined ? {} : { CLAUDE_PROJECT_DIR: project }),
+      ...call?.env,
     };
-    const child = spawn(run, [flag ?? "", "echo", "ran"], { env, cwd });
+    const child = spawn(run, call?.args ?? [flag ?? "", "echo", "ran"], { env, cwd });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (b: Buffer) => (stdout += b.toString("utf8")));
     child.stderr.on("data", (b: Buffer) => (stderr += b.toString("utf8")));
     child.on("error", reject);
-    child.on("close", (code) => resolve({ stdout, stderr, code, ms: performance.now() - started }));
+    child.on("close", (code) => resolve({ stdout, stderr, code }));
     // The fast path exits without reading stdin when Squeal is not in use.
     child.stdin.on("error", () => {});
     child.stdin.end('{"hook_event_name":"PreToolUse","tool_name":"Bash"}');
@@ -156,22 +160,33 @@ describe("the per-tool hooks' sh fast path (task 001-93)", () => {
     expect(await fastPath(root)).toMatchObject(SILENT);
   });
 
-  it("takes under 10 ms p95 without Squeal (asserted at load 4 or below, outside CI)", async () => {
-    const r = repository();
-    const samples: number[] = [];
-    for (let run = 0; run < 40; run++) {
-      const project = run % 2 === 0 ? r.main : r.linked;
-      const out = await fastPath(project, project);
-      expect(out).toMatchObject(SILENT);
-      samples.push(out.ms);
+  it("starts no node or git process without Squeal, and starts node with it", async () => {
+    // Row 011-441: counted work, not a wall-time p95. `node` and `git` on PATH
+    // are shims that log their start; the hooks' real arguments run.
+    const shims = runtimeDir();
+    const log = join(shims, "starts");
+    for (const name of ["node", "git"]) {
+      writeFileSync(join(shims, name), `#!/bin/sh\necho ${name} >>"$STARTS"\n`, { mode: 0o755 });
     }
-    const sorted = samples.sort((a, b) => a - b);
-    const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1] ?? Number.NaN;
-    const load = loadavg()[0] ?? 0;
-    console.log(
-      `sh fast path without Squeal: p50 ${sorted[20]?.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms, load ${load.toFixed(2)}`,
+    const starts = () =>
+      existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
+    const env = { PATH: `${shims}:${process.env.PATH ?? ""}`, STARTS: log };
+    const hook = (event: string, project: string) =>
+      fastPath(project, undefined, {
+        args: commandOf(event).args.map((a) => a.replace(ROOT, PLUGIN)),
+        env,
+      });
+    const r = repository();
+    const calls = ["PreToolUse", "PostToolBatch"].flatMap((event) =>
+      [r.main, r.linked, join(r.linked, "nested")].map((project) => ({ event, project })),
     );
-    if (load > 4 || process.env.CI !== undefined) return;
-    expect(p95).toBeLessThan(10);
+    for (const { event, project } of calls) {
+      expect(await hook(event, project), `${event} ${project}`).toMatchObject(SILENT);
+    }
+    expect(starts()).toEqual([]);
+    // The shims count: with a store, each call starts node once, and no git.
+    r.store();
+    for (const { event, project } of calls) await hook(event, project);
+    expect(starts()).toEqual(calls.map(() => "node"));
   });
 });
