@@ -228,9 +228,9 @@ describe("the end of a run", () => {
     const { pi, worker } = await started({ stall: ["settle"] });
     expect(await settle(pi)).toBeUndefined();
     await pi.fire("agent_settled", {}, ctx);
-    // The stalled worker was replaced; the end of the turn went to the fresh one.
+    // One miss keeps the worker (row 011-438): the end of the turn went to the same one.
     expect(worker.count("endTurn")).toBe(1);
-    expect(worker.starts()).toBe(2);
+    expect(worker.starts()).toBe(1);
   }, 10_000);
 });
 

@@ -10,8 +10,9 @@ export interface DeliveryHost {
   /**
    * Posts `request` and resolves the worker's answer, or `null` when the worker
    * misses `deadlineMs`, dies, throws or cannot start, or the host is
-   * stopped. Never rejects. After a miss or a death the worker is terminated
-   * and the next call starts a fresh one.
+   * stopped. Never rejects. After a death, or a second miss in a row on one
+   * worker, the worker is terminated and the next call starts a fresh one;
+   * after one miss it is kept (row 011-438).
    */
   call<R extends PiRequest>(request: R, deadlineMs: number): Promise<PiAnswers[R["kind"]] | null>;
   /**
@@ -39,6 +40,9 @@ interface Pending {
   readonly slot: Int32Array;
 }
 
+/** Missed deadlines in a row after which the worker counts as wedged (row 011-438). */
+const MISSES_TO_DISCARD = 2;
+
 /**
  * A host on `start`, which creates the worker; it runs on the first call,
  * never before (D4: not in the factory, which also runs without a session).
@@ -58,6 +62,8 @@ export function createDeliveryHost(start: (verdicts: SharedArrayBuffer) => Worke
   let worker: Worker | null = null;
   let stopped = false;
   let next = 1;
+  /** Deadlines the current worker missed since it last answered a call in time (row 011-438). */
+  let misses = 0;
   const pending = new Map<number, Pending>();
 
   const settle = (id: number, answer: PiAnswer | null) => {
@@ -79,6 +85,7 @@ export function createDeliveryHost(start: (verdicts: SharedArrayBuffer) => Worke
   const discard = (dead: Worker) => {
     if (worker !== dead) return;
     worker = null;
+    misses = 0;
     for (const id of [...pending.keys()]) drop(id);
     dead.terminate().catch(() => {});
   };
@@ -92,6 +99,7 @@ export function createDeliveryHost(start: (verdicts: SharedArrayBuffer) => Worke
     const own = new Int32Array(verdicts);
     started.on("message", (message: FromWorker) => {
       const received = worker === started && pending.has(message.id);
+      if (received) misses = 0;
       if (worker === started) settle(message.id, message.ok ? message.answer : null);
       if (message.ok && message.held === true) {
         giveVerdict(own, message.id, received ? "commit" : "abandon");
@@ -121,9 +129,11 @@ export function createDeliveryHost(start: (verdicts: SharedArrayBuffer) => Worke
         if (target === null) return resolve(null);
         const id = next++;
         const timer = setTimeout(() => {
-          // One stalled request means the worker is wedged: every call on it goes silent.
+          // Row 011-438: one miss drops the call, not the worker, so a loaded
+          // machine does not pay a cold start at the next event too. Two misses
+          // in a row mean the worker is wedged: every call on it goes silent.
           drop(id);
-          discard(target);
+          if (worker === target && ++misses >= MISSES_TO_DISCARD) discard(target);
         }, deadlineMs);
         // The worker answers a request with the answer of its kind (`handle`).
         pending.set(id, { resolve: resolve as Pending["resolve"], timer, slot });

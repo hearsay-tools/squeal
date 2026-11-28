@@ -120,8 +120,8 @@ describe("the Pi extension's session events", () => {
     const started = performance.now();
     await pi.shutdown("quit", ctx);
     const ms = performance.now() - started;
-    // The stalled start's worker was replaced: the shutdown went to a fresh one.
-    expect(worker.starts()).toBe(2);
+    // One miss keeps the worker (row 011-438): the shutdown went to the same one.
+    expect(worker.starts()).toBe(1);
     expect(worker.count("shutdown")).toBe(1);
     expect(ms).toBeGreaterThanOrEqual(SHUTDOWN_DEADLINE_MS - 5);
     expect(ms).toBeLessThan(SHUTDOWN_DEADLINE_MS + 500);
