@@ -659,7 +659,7 @@ function parseRequest(line) {
       return { type: request.type };
     // An older CLI's `after` and `resolvedSince` are ignored (task 001-258).
     case "sync":
-      return parseSync(request.paths);
+      return parseSync(request.paths, request.read);
     case "run-all":
       if (request.force !== void 0 && typeof request.force !== "boolean") {
         return '"force" must be true or false';
@@ -765,12 +765,16 @@ function parseCommitAsk(request) {
     ...root === void 0 ? {} : { root }
   };
 }
-function parseSync(paths) {
-  if (paths === void 0) return { type: "sync" };
+function parseSync(paths, read) {
+  if (read !== void 0 && read !== "snapshot" && read !== "wait") {
+    return '"read" must be "snapshot" or "wait"';
+  }
+  const kind = read === "snapshot" ? { read: "snapshot" } : {};
+  if (paths === void 0) return { type: "sync", ...kind };
   if (!Array.isArray(paths) || !paths.every(isText3)) {
     return '"paths" must be a list of non-empty strings';
   }
-  return { type: "sync", paths: [...paths] };
+  return { type: "sync", paths: [...paths], ...kind };
 }
 function parseGroupPaths(request) {
   const { group, paths, at, lead } = request;
@@ -1406,7 +1410,7 @@ function createHandlers(context) {
         const requestId = randomUUID4();
         const state = { revision: null, readers: null, error: null };
         remember2(syncRequests, requestId, state);
-        context.requestSync(request.paths).then(
+        context.requestSync(request.paths, request.read).then(
           (answer2) => {
             state.revision = answer2.revision;
             state.readers = answer2.readers ?? null;
@@ -1663,10 +1667,15 @@ function bind(identity) {
       post({ type: "run-group", id, group, ...narrow });
     }),
     mainStep: () => steps.current(),
-    requestSync: (paths) => new Promise((resolve, reject) => {
+    requestSync: (paths, read) => new Promise((resolve, reject) => {
       const id = randomUUID5();
       waitingSync.set(id, { resolve, reject });
-      post({ type: "sync", id, ...paths === void 0 ? {} : { paths } });
+      post({
+        type: "sync",
+        id,
+        ...paths === void 0 ? {} : { paths },
+        ...read === "snapshot" ? { read } : {}
+      });
     }),
     requestHold: () => new Promise((resolve, reject) => {
       const id = randomUUID5();

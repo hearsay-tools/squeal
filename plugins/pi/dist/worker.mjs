@@ -10045,6 +10045,18 @@ function covers(refined, revision) {
   return refined === null || revision <= refined;
 }
 
+// src/core/status/remote-status.ts
+function remoteSummaryMetaKey(worktreeId) {
+  return worktreeMetaKey("remoteSummary", worktreeId);
+}
+function readRemoteSummary(store, worktreeId) {
+  const text2 = store.meta.get(remoteSummaryMetaKey(worktreeId));
+  return text2 === null || text2 === "" ? void 0 : text2;
+}
+function remoteDormant(summary) {
+  return summary !== void 0 && /^\S+ dormant: /.test(summary);
+}
+
 // src/core/commit/report.ts
 var isFailedReport = (report) => "failed" in report;
 var isCount = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -11020,6 +11032,7 @@ function headerWith(store, worktreeId, keys, partOf) {
   const { counts, fileLevelCounts, inheritedCount, inheritedFileLevelCount, importedCount } = part.counted;
   const optimizerOff = readOptimizerOff(store, worktreeId);
   const runnerPartPending = !covers(refinedRevision, revision);
+  const testFilesListed = part.listed || !awaiting && last !== null;
   return {
     revision,
     ...commit === void 0 ? {} : { commit },
@@ -11032,7 +11045,9 @@ function headerWith(store, worktreeId, keys, partOf) {
       lastCompletedRevision: last?.revision ?? null,
       ...lane === null ? {} : { lane }
     },
-    testFilesListed: part.listed || !awaiting && last !== null,
+    testFilesListed,
+    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant.
+    ...testFilesListed ? {} : dormantField(store, worktreeId),
     inheritedCount,
     inheritedFileLevelCount,
     ...importedCount === 0 ? {} : { importedCount },
@@ -11045,6 +11060,9 @@ function headerWith(store, worktreeId, keys, partOf) {
     ...installFields(wait),
     ...optimizerOff === void 0 ? {} : { optimizerOff }
   };
+}
+function dormantField(store, worktreeId) {
+  return remoteDormant(readRemoteSummary(store, worktreeId)) ? { remoteState: "dormant" } : {};
 }
 function installFields(wait) {
   if (wait === null) return {};
@@ -13911,7 +13929,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.669";
+  if (true) return "0.1.670";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -14637,7 +14655,13 @@ function unlistedLine(header, command) {
   if (noneRunning(daemon)) {
     return `${revisionPrefix(header)}${NO_RESULTS_HERE}, and no daemon is running; \`${command} start\` starts one.${diedText(daemon)}`;
   }
+  if (header.remoteState === "dormant") {
+    return `${revisionPrefix(header)}${dormantText(command)}${daemonText(header, command, true)}`;
+  }
   return `${revisionPrefix(header)}${noResultsText(command)}${daemonText(header, command, true)}`;
+}
+function dormantText(command) {
+  return `Tests not listed: remote dormant (starts on first code edit or squeal run). \`${command} status --wait 60000 <path>...\` on a code path wakes it and waits for its files.`;
 }
 function revisionPrefix(header) {
   return `Revision ${header.revision}${changedText(header)}: `;
