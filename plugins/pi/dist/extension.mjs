@@ -5,13 +5,32 @@ const require = __squealCreateRequire(import.meta.url);
 import { Worker } from "node:worker_threads";
 
 // src/harness/pi/host.ts
+import { appendFileSync } from "node:fs";
 var MISSES_TO_DISCARD = 2;
+function callTrace(path = process.env.SQUEAL_TEST_PI_CALLS) {
+  if (!path) return () => {
+  };
+  return (line) => {
+    try {
+      appendFileSync(path, `${JSON.stringify(line)}
+`);
+    } catch {
+    }
+  };
+}
+var traced = (event, id, request) => ({
+  event,
+  id,
+  kind: request.kind,
+  ...request.kind === "toolCall" ? { toolName: request.toolName } : {}
+});
 function createDeliveryHost(start) {
   let worker = null;
   let stopped = false;
   let next = 1;
   let misses = 0;
   const pending = /* @__PURE__ */ new Map();
+  const trace = callTrace();
   const settle = (id, answer) => {
     const call = pending.get(id);
     if (call === void 0) return;
@@ -67,7 +86,9 @@ function createDeliveryHost(start) {
         }
         if (target === null) return resolve(null);
         const id = next++;
+        trace(traced("asked", id, request));
         const timer = setTimeout(() => {
+          trace(traced("missed", id, request));
           drop(id);
           if (worker === target && ++misses >= MISSES_TO_DISCARD) discard(target);
         }, deadlineMs);
