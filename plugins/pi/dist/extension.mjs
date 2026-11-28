@@ -5,10 +5,12 @@ const require = __squealCreateRequire(import.meta.url);
 import { Worker } from "node:worker_threads";
 
 // src/harness/pi/host.ts
+var MISSES_TO_DISCARD = 2;
 function createDeliveryHost(start) {
   let worker = null;
   let stopped = false;
   let next = 1;
+  let misses = 0;
   const pending = /* @__PURE__ */ new Map();
   const settle = (id, answer) => {
     const call = pending.get(id);
@@ -25,6 +27,7 @@ function createDeliveryHost(start) {
   const discard = (dead) => {
     if (worker !== dead) return;
     worker = null;
+    misses = 0;
     for (const id of [...pending.keys()]) drop(id);
     dead.terminate().catch(() => {
     });
@@ -37,6 +40,7 @@ function createDeliveryHost(start) {
     const own = new Int32Array(verdicts);
     started.on("message", (message2) => {
       const received = worker === started && pending.has(message2.id);
+      if (received) misses = 0;
       if (worker === started) settle(message2.id, message2.ok ? message2.answer : null);
       if (message2.ok && message2.held === true) {
         giveVerdict(own, message2.id, received ? "commit" : "abandon");
@@ -65,7 +69,7 @@ function createDeliveryHost(start) {
         const id = next++;
         const timer = setTimeout(() => {
           drop(id);
-          discard(target);
+          if (worker === target && ++misses >= MISSES_TO_DISCARD) discard(target);
         }, deadlineMs);
         pending.set(id, { resolve, timer, slot });
         try {

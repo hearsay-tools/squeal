@@ -4872,7 +4872,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.668";
+  if (true) return "0.1.669";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -15323,6 +15323,7 @@ function ownNotes(store, consumer, states, {
 }
 
 // src/core/delivery/daemon-writer.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
 import { setTimeout as sleep2 } from "node:timers/promises";
 
 // src/core/daemon/lease-process.ts
@@ -15390,7 +15391,9 @@ var DaemonWriter = class {
       const { worktreeId, holder } = this.#options;
       this.#process ??= leaseProcess();
       const process2 = this.#process;
-      const answer = await this.#ask(socket, { type: "lease", worktreeId, holder, process: process2 });
+      const token2 = randomUUID2();
+      const answer = await this.#ask(socket, { type: "lease", worktreeId, holder, process: process2, token: token2 });
+      if (answer === null) return this.#notTaken(false, socket, token2);
       if (!isLease(answer)) return this.#notTaken(false);
       if (answer.token !== null) {
         this.#token = answer.token;
@@ -15422,13 +15425,7 @@ var DaemonWriter = class {
       const pause = pauseOf(STATUS_PAUSES_MS, attempt);
       if (Date.now() + pause >= deadline) throw writeBusy();
       await sleep2(pause);
-      const next = await requestDaemon(
-        socket,
-        { type: "write-status", requestId: answer.requestId },
-        SMALL_REQUEST_TIMEOUT_MS
-      );
-      if (!isWrite(next)) throw new Error(`squeal: ${errorOf2(next)}`);
-      state = next;
+      state = await this.#status(socket, answer.requestId) ?? state;
     }
     if (state.written) return "written";
     return this.#notTaken("not-taken", socket, release2 ? null : token2);
@@ -15440,6 +15437,26 @@ var DaemonWriter = class {
     if (token2 === null || socket === null || socket === void 0) return;
     const { worktreeId } = this.#options;
     await this.#ask(socket, { type: "release", worktreeId, token: token2 });
+  }
+  /**
+   * How the write `requestId` went; `null` when the daemon did not answer
+   * in time (row 011-439): the write was taken, so it is asked again within
+   * the bound, as a busy answer is.
+   */
+  async #status(socket, requestId) {
+    let next;
+    try {
+      next = await requestDaemon(
+        socket,
+        { type: "write-status", requestId },
+        SMALL_REQUEST_TIMEOUT_MS
+      );
+    } catch (error) {
+      if (error.code === "ETIMEDOUT") return null;
+      throw error;
+    }
+    if (!isWrite(next)) throw new Error(`squeal: ${errorOf2(next)}`);
+    return next;
   }
   #socketPath() {
     if (this.#off) return null;
