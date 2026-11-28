@@ -1,0 +1,65 @@
+// Throwaway issue-316 probe. Run from the repository root with Node >=22.19.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { stripTypeScriptTypes } from 'node:module';
+
+const repo = process.cwd();
+const scratch = mkdtempSync(join(tmpdir(), 'issue-316-'));
+const write = (path, contents) => {
+  const target = join(scratch, path);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, contents);
+};
+const git = (...args) => execFileSync('git', args, { cwd: scratch, encoding: 'utf8' }).trim();
+const rootVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
+const nextVersion = rootVersion.replace(/\d+$/, n => String(Number(n) + 1));
+const installer = readFileSync('install.sh', 'utf8');
+const installerVersion = () => /^SQUEAL_VERSION=(.*)$/m.exec(readFileSync(join(scratch, 'install.sh'), 'utf8'))[1];
+try {
+  let source = readFileSync('src/harness/build.ts', 'utf8');
+  const original = 'import { type BuildOptions, build, type Metafile } from "esbuild";';
+  if (!source.includes(original)) throw new Error('Source import changed; review probe');
+  source = source.replace(original, 'const build = async () => ({ metafile: { inputs: {}, outputs: {} } });');
+  write('package.json', JSON.stringify({ type: 'module', version: nextVersion, engines: { node: '>=22.19' } }));
+  write('install.sh', installer);
+  write('src/harness/build.mjs', stripTypeScriptTypes(source));
+  write('plugins/claude-code/package.json', JSON.stringify({ version: rootVersion }));
+  write('plugins/claude-code/.claude-plugin/plugin.json', JSON.stringify({ version: rootVersion }));
+  mkdirSync(join(scratch, 'src/harness/claude-code/entries'), { recursive: true });
+  for (const file of ['src/runners/python/tree-sitter-python.wasm', 'node_modules/web-tree-sitter/web-tree-sitter.wasm', 'src/core/code/count/tree-sitter-tsx.wasm']) write(file, '');
+  const helper = await import(pathToFileURL(join(scratch, 'src/harness/build.mjs')).href);
+  await helper.buildPlugin({ pluginDir: join(scratch, 'plugins/claude-code'), entriesDir: 'src/harness/claude-code/entries', versionedFiles: ['.claude-plugin/plugin.json', 'package.json'] });
+  console.log(JSON.stringify({ probe: 'buildPlugin with esbuild stub', root: nextVersion, manifest: JSON.parse(readFileSync(join(scratch, 'plugins/claude-code/package.json'), 'utf8')).version, installer: installerVersion(), mismatch: nextVersion !== installerVersion() }));
+
+  // Actual version guard, unchanged, against tiny committed fixture trees.
+  git('init', '-q');
+  git('config', 'user.name', 'Issue 316 probe');
+  git('config', 'user.email', 'probe@example.invalid');
+  write('package.json', JSON.stringify({ version: rootVersion }));
+  write('plugins/claude-code/dist/probe.mjs', 'export const version = 0;\n');
+  git('add', 'package.json', 'install.sh', 'plugins/claude-code/dist/probe.mjs');
+  git('-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  write('package.json', JSON.stringify({ version: nextVersion }));
+  write('plugins/claude-code/dist/probe.mjs', 'export const version = 1;\n');
+  git('add', 'package.json', 'plugins/claude-code/dist/probe.mjs');
+  git('-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'raised root, stale installer');
+  const check = spawnSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', resolve(repo, 'scripts/check-version-bump.ts'), base, 'HEAD'], { cwd: scratch, encoding: 'utf8' });
+  console.log(JSON.stringify({ probe: 'actual version checker', status: check.status, stdout: check.stdout.trim(), stderr: check.stderr.trim(), root: nextVersion, installer: installerVersion() }));
+
+  // Run the CI drift path lists literally (with the shell glob expanded by sh).
+  write('install.sh', installer.replace(/^SQUEAL_VERSION=.*$/m, `SQUEAL_VERSION=${nextVersion}`));
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const commands = [...workflow.matchAll(/^\s*run: (git diff --exit-code -- .+)$/gm)].map(m => m[1]);
+  for (const [index, command] of commands.entries()) {
+    const result = spawnSync('sh', ['-c', command], { cwd: scratch, encoding: 'utf8' });
+    console.log(JSON.stringify({ probe: `CI drift command ${index + 1}`, command, status: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() }));
+  }
+  const control = spawnSync('git', ['diff', '--exit-code', '--', 'install.sh'], { cwd: scratch, encoding: 'utf8' });
+  console.log(JSON.stringify({ probe: 'installer drift control', status: control.status, dirtyPaths: git('diff', '--name-only') }));
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}
