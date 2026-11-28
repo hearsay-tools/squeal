@@ -7,6 +7,7 @@ import type {
   StatusHeader,
   ValidityCounts,
 } from "../types/status.js";
+import { DORMANT_UNLISTED } from "./remote-status.js";
 
 /** Checks counted apart (spec 005 D1; 001 D4: one file-level check per test file). */
 export interface CheckCounts {
@@ -139,7 +140,10 @@ export function notCurrentText(header: StatusHeader): string {
   const files = header.testFileCounts;
   if (files === undefined) return "";
   if (header.testFilesListed === false) {
-    return "; the daemon has not listed this worktree's test files yet";
+    // Spec 026 D14.6: a dormant remote is why, not a start still going on.
+    return header.remoteState === "dormant"
+      ? `; ${DORMANT_UNLISTED}`
+      : "; the daemon has not listed this worktree's test files yet";
   }
   const unlisted =
     header.runnerPartPending === true

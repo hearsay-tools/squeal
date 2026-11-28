@@ -7,7 +7,7 @@ import { buildSnapshotWithReads } from "../../core/status/snapshot.js";
 import { pauseOnlyIds, readNamedFiles } from "../../core/status/standing.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
-import { withUnlisted } from "../named-listing.js";
+import { unlistedHolds, withUnlisted } from "../named-listing.js";
 import {
   folderPath,
   type NamedSelection,
@@ -119,7 +119,8 @@ export function namedPoll(
       const record = worktree?.daemon ?? null;
       const judged = readiness(daemon, current, all, settled, checks.length > 0);
       // Row 023-26 (Q7): a path that selects nothing before the listing is done decides nothing.
-      const ready = judged.ready && selection.unlisted === undefined;
+      // Spec 026 D14.6 (repair wave 19.5): a dormant listing this wait did not wake decides it.
+      const ready = judged.ready && !unlistedHolds(selection.unlisted, current.state === "synced");
       const { covered } = judged;
       if (ready) {
         const open = selection.files.filter((f) => !paused.has(testFileId(f)));
