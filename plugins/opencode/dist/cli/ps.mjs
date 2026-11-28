@@ -3285,6 +3285,41 @@ function compare(a, b) {
 import { mkdirSync as mkdirSync2, readFileSync as readFileSync14, renameSync as renameSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname12, isAbsolute as isAbsolute8, join as join23 } from "node:path";
+
+// src/core/runner-host/remote/providers/agent37/tunnel.ts
+var TUNNEL_HOST_TEMPLATE = "{id}-22022.agent37.app";
+var NORMAL_CLOSE = Buffer.from([3, 232]);
+var EARLY_LIMIT = 1 << 20;
+
+// src/core/runner-host/remote/providers/agent37/config.ts
+var AGENT37_DEFAULTS = {
+  region: "eu",
+  type: "vm",
+  vcpu: 4,
+  memoryGb: 8,
+  diskGb: 10,
+  autoSleepMinutes: 10,
+  apiKeyEnv: "AGENT37_API_KEY",
+  bootstrap: "git-bundle",
+  apiBaseUrl: "https://api.agent37.com",
+  tunnelHostTemplate: TUNNEL_HOST_TEMPLATE,
+  template: "agent37-base"
+};
+
+// src/core/runner-host/remote/provider.ts
+function templateFromState(provider, state) {
+  if (provider !== "agent37" || !isRecord(state)) return "";
+  return agent37Template(state);
+}
+function agent37Template(from) {
+  const { template } = from;
+  if (typeof template === "string" && template !== AGENT37_DEFAULTS.template) return template;
+  const region = typeof from.region === "string" ? from.region : AGENT37_DEFAULTS.region;
+  const type = typeof from.type === "string" ? from.type : AGENT37_DEFAULTS.type;
+  return `${region}/${type}`;
+}
+
+// src/core/runner-host/remote/machines-store.ts
 var MACHINES_FILE = "remote-machines.json";
 function machinesPath(env = process.env) {
   const xdg = env.XDG_STATE_HOME;
@@ -3302,7 +3337,7 @@ function readMachinesAt(path) {
   try {
     const value = JSON.parse(text2);
     if (isRecord(value) && value.v === 1 && Array.isArray(value.machines)) {
-      return { path, machines: value.machines.filter(isMachineRecord) };
+      return { path, machines: value.machines.filter(isMachineRecord).map(withDefaults) };
     }
   } catch {
   }
@@ -3310,6 +3345,24 @@ function readMachinesAt(path) {
 }
 function isMachineRecord(value) {
   return isRecord(value) && typeof value.provider === "string" && typeof value.id === "string" && typeof value.worktreeId === "string" && typeof value.worktreeRoot === "string" && typeof value.repositoryKey === "string" && typeof value.destination === "string" && Array.isArray(value.sshArgs) && isRecord(value.places) && isRecord(value.capabilities) && typeof value.status === "string" && typeof value.createdAt === "number" && typeof value.lastUsedAt === "number";
+}
+function withDefaults(record) {
+  const raw = record;
+  const held = record.status === "awake" || record.status === "sleeping";
+  return {
+    ...record,
+    template: typeof raw.template === "string" ? raw.template : templateFromState(record.provider, record.state),
+    lastWorktreeId: typeof raw.lastWorktreeId === "string" ? raw.lastWorktreeId : record.worktreeId,
+    lease: raw.lease !== void 0 ? leaseOf2(raw.lease) : held ? {
+      worktreeId: record.worktreeId,
+      worktreeRoot: record.worktreeRoot,
+      scope: record.scope ?? "",
+      leaseSeenAt: record.lastUsedAt
+    } : null
+  };
+}
+function leaseOf2(value) {
+  return isRecord(value) && typeof value.worktreeId === "string" && typeof value.worktreeRoot === "string" && typeof value.scope === "string" && typeof value.leaseSeenAt === "number" ? value : null;
 }
 
 // src/core/ps/shape.ts
@@ -4027,19 +4080,19 @@ var FIELDS = {
 };
 var REQUIRED = /* @__PURE__ */ new Set(["name", "include"]);
 function nodeTestProjects(value, path) {
-  return projectEntries(value, path, FIELDS, REQUIRED, withDefaults);
+  return projectEntries(value, path, FIELDS, REQUIRED, withDefaults2);
 }
-function withDefaults(entry) {
+function withDefaults2(entry) {
   return { ...entry, argv: entry.argv ?? [], env: entry.env ?? {} };
 }
-function projectEntries(value, path, fields, required, withDefaults4, check) {
+function projectEntries(value, path, fields, required, withDefaults5, check) {
   if (!Array.isArray(value)) return "an array of projects";
   const kept2 = [];
   const problems = [];
   value.forEach((entry, index) => {
     const at = `${path}[${index}]`;
     const problem = entryProblem(entry, at, kept2, fields, required, check);
-    if (problem === null) kept2.push(withDefaults4(entry));
+    if (problem === null) kept2.push(withDefaults5(entry));
     else problems.push(problem);
   });
   return { kept: kept2, problems };
@@ -4464,9 +4517,9 @@ var FIELDS3 = {
 };
 var REQUIRED2 = /* @__PURE__ */ new Set(["name", "config"]);
 function jestProjects(value, path) {
-  return projectEntries(value, path, FIELDS3, REQUIRED2, withDefaults2, configFile);
+  return projectEntries(value, path, FIELDS3, REQUIRED2, withDefaults3, configFile);
 }
-function withDefaults2(entry) {
+function withDefaults3(entry) {
   return {
     ...entry,
     include: entry.include ?? [],
@@ -4525,9 +4578,9 @@ function slots(value) {
   return valid ? null : "{ toxParallelEnv?: true or false, max?: a positive integer }";
 }
 function pytestProjects(value, path) {
-  return projectEntries(value, path, FIELDS4, REQUIRED3, withDefaults3, pythonInsideRoot);
+  return projectEntries(value, path, FIELDS4, REQUIRED3, withDefaults4, pythonInsideRoot);
 }
-function withDefaults3(entry) {
+function withDefaults4(entry) {
   return { ...entry, args: entry.args ?? [], env: entry.env ?? {} };
 }
 var pythonInsideRoot = (entry) => {

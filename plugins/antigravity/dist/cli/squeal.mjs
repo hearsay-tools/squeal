@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.669";
+  if (true) return "0.1.670";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -186,10 +186,10 @@ function pathsReason(lead, paths, verb, task) {
   return `${lead}${plural(paths.length, "file")} ${verb(false)} (${task}): ${listPaths(paths)}; every path: ${all2}`;
 }
 function excludedProjectsText(entries3) {
-  const quoted3 = (list3, join246) => {
+  const quoted3 = (list3, join247) => {
     const all2 = list3.map((entry4) => JSON.stringify(entry4));
     const last = all2.pop();
-    return all2.length === 0 ? last : `${all2.join(", ")} ${join246} ${last}`;
+    return all2.length === 0 ? last : `${all2.join(", ")} ${join247} ${last}`;
   };
   const names9 = entries3.filter((entry4) => !entry4.includes("*"));
   const patterns = entries3.filter((entry4) => entry4.includes("*"));
@@ -4659,14 +4659,14 @@ function nodeTestProjects(value, path) {
 function withDefaults(entry4) {
   return { ...entry4, argv: entry4.argv ?? [], env: entry4.env ?? {} };
 }
-function projectEntries(value, path, fields, required, withDefaults4, check3) {
+function projectEntries(value, path, fields, required, withDefaults5, check3) {
   if (!Array.isArray(value)) return "an array of projects";
   const kept6 = [];
   const problems = [];
   value.forEach((entry4, index) => {
     const at2 = `${path}[${index}]`;
     const problem = entryProblem(entry4, at2, kept6, fields, required, check3);
-    if (problem === null) kept6.push(withDefaults4(entry4));
+    if (problem === null) kept6.push(withDefaults5(entry4));
     else problems.push(problem);
   });
   return { kept: kept6, problems };
@@ -5807,7 +5807,7 @@ function sameInputs(a, b) {
 function isInputList(inputs2) {
   return Array.isArray(inputs2);
 }
-function assembleClosure(runner, declaredInputs, observed3 = []) {
+function assembleClosure(runner, declaredInputs2, observed3 = []) {
   const paths = /* @__PURE__ */ new Set();
   const include = (path) => {
     if (listedDirectory(path) !== null) {
@@ -5825,7 +5825,7 @@ function assembleClosure(runner, declaredInputs, observed3 = []) {
   };
   include(runner.testFile.path);
   for (const path of runner.paths) include(path);
-  for (const path of declaredInputs) include(path);
+  for (const path of declaredInputs2) include(path);
   for (const path of observed3) include(path);
   return {
     testFile: runner.testFile,
@@ -6650,8 +6650,8 @@ var init_file_class = __esm({
 function yieldRowText(at2, row2) {
   const { tiers, ended: ended2, endedFiles, last, lanes } = row2;
   const overruns3 = row2.overruns ?? /* @__PURE__ */ new Map();
-  const empty2 = tiers.size === 0 && ended2.size === 0 && last === null && lanes.size === 0;
-  if (empty2 && overruns3.size === 0) return null;
+  const empty3 = tiers.size === 0 && ended2.size === 0 && last === null && lanes.size === 0;
+  if (empty3 && overruns3.size === 0) return null;
   return JSON.stringify({
     at: at2,
     tiers: Object.fromEntries(tiers),
@@ -14605,15 +14605,15 @@ var init_escaped = __esm({
         );
         return gone(waited);
       }
-      async #find(entries3, sweep2) {
+      async #find(entries3, sweep3) {
         const others = entries3.filter(({ pid }) => pid !== this.#self);
-        if (sweep2 === "marked") {
+        if (sweep3 === "marked") {
           const marks3 = await Promise.all(
             others.map(({ pid, start: start2 }) => start2 >= this.#born ? this.#markOf(pid) : void 0)
           );
           return others.flatMap((entry4, i3) => marks3[i3] === void 0 ? [] : [{ entry: entry4, own: false }]);
         }
-        const scope3 = sweep2;
+        const scope3 = sweep3;
         const strangers = await this.#strangers.catch(() => null);
         const descendants = descendantsOf2([this.#self], entries3);
         const foreign3 = strangers === null ? /* @__PURE__ */ new Set() : lineOf(strangers, entries3);
@@ -17518,13 +17518,30 @@ var init_runner_gate = __esm({
       /** Runners an open `testFiles` has listed in this daemon. */
       #listed = /* @__PURE__ */ new Set();
       #owed = /* @__PURE__ */ new Map();
+      /** Spec 026 D14.2: the remote lane's dormancy; absent: no lane, never dormant. */
+      #remote = null;
+      /** D14.2: the remote lane's dormancy, given once the daemon made its lane; `null`: no lane. */
+      attachRemote(remote) {
+        this.#remote = remote === null ? null : remote.dormancy;
+      }
+      /** D14.2: the remote is dormant: no runner gets a keying call until it wakes. */
+      remoteDormant() {
+        return this.#remote?.dormant() ?? false;
+      }
+      /** D14.5: wakes a dormant remote for the daemon's life. */
+      wakeRemote() {
+        this.#remote?.wake();
+      }
       /** The runner of a composite member, by its adapter name; `null`: never gated. */
       runnerOf(adapterName) {
         return ADAPTER_RUNNERS.get(adapterName) ?? null;
       }
-      /** D1.1: `runner` waits for an explicit request under the policy as it is now. */
+      /**
+       * D1.1: `runner` waits for an explicit request under the policy as it is
+       * now; spec 026 D14.2: or the remote is dormant.
+       */
       deferred(runner) {
-        return runnerKeyingDeferred(this.policy(), runner);
+        return runnerKeyingDeferred(this.policy(), runner) || this.remoteDormant();
       }
       /** D1.2: `runner` gets no keying call now: deferred, and no request holds it open. */
       shut(runner) {
@@ -20797,6 +20814,55 @@ var init_install_wait = __esm({
   }
 });
 
+// src/core/status/remote-status.ts
+function remoteSummaryMetaKey(worktreeId) {
+  return worktreeMetaKey("remoteSummary", worktreeId);
+}
+function readRemoteSummary(store, worktreeId) {
+  const text3 = store.meta.get(remoteSummaryMetaKey(worktreeId));
+  return text3 === null || text3 === "" ? void 0 : text3;
+}
+function writeRemoteSummary(store, worktreeId, text3) {
+  const key3 = remoteSummaryMetaKey(worktreeId);
+  if (text3 === "") store.meta.delete(key3);
+  else store.meta.set(key3, text3);
+}
+function remoteOf2(store, worktreeId) {
+  const text3 = readRemoteSummary(store, worktreeId);
+  if (text3 === void 0) return {};
+  return remoteDormant(text3) ? { remote: text3, remoteState: "dormant" } : { remote: text3 };
+}
+function remoteDormant(summary) {
+  return summary !== void 0 && /^\S+ dormant: /.test(summary);
+}
+function listingFailedOf(notes, header2, daemon) {
+  if (header2.testFilesListed !== false || daemon.state !== "alive") return {};
+  const note = notes.findLast((n) => n.text.startsWith(LISTING_FAILED));
+  if (note === void 0 || note.revision !== header2.revision) return {};
+  return { listingFailed: note.text.slice(LISTING_FAILED.length) };
+}
+function idleReleasedLine(minutes2) {
+  return `remote machine released after ${minutes2} min idle; the next run claims one`;
+}
+function remoteLines(s) {
+  if (s.remote === void 0) return [];
+  return s.remote.startsWith("remote machine released after ") ? [s.remote] : [`Remote: ${s.remote}`];
+}
+function unlistedText2(s, fallback2) {
+  if (s.listingFailed === void 0)
+    return s.remoteState === "dormant" ? DORMANT_UNLISTED : fallback2;
+  return `The daemon could not list this worktree's test files: ${s.listingFailed}. It lists them again at the next revision.`;
+}
+var LISTING_FAILED, DORMANT_UNLISTED;
+var init_remote_status = __esm({
+  "src/core/status/remote-status.ts"() {
+    "use strict";
+    init_store();
+    LISTING_FAILED = "runner testFiles failed: ";
+    DORMANT_UNLISTED = "tests not listed: remote dormant (starts on first code edit or squeal run)";
+  }
+});
+
 // src/core/commit/report.ts
 function countsOf(raw, keys) {
   if (typeof raw !== "object" || raw === null) return null;
@@ -21860,6 +21926,7 @@ function headerWith(store, worktreeId, keys, partOf2) {
   const { counts, fileLevelCounts, inheritedCount, inheritedFileLevelCount, importedCount } = part2.counted;
   const optimizerOff = readOptimizerOff(store, worktreeId);
   const runnerPartPending = !covers(refinedRevision, revision);
+  const testFilesListed = part2.listed || !awaiting2 && last !== null;
   return {
     revision,
     ...commit === void 0 ? {} : { commit },
@@ -21872,7 +21939,9 @@ function headerWith(store, worktreeId, keys, partOf2) {
       lastCompletedRevision: last?.revision ?? null,
       ...lane === null ? {} : { lane }
     },
-    testFilesListed: part2.listed || !awaiting2 && last !== null,
+    testFilesListed,
+    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant.
+    ...testFilesListed ? {} : dormantField(store, worktreeId),
     inheritedCount,
     inheritedFileLevelCount,
     ...importedCount === 0 ? {} : { importedCount },
@@ -21885,6 +21954,9 @@ function headerWith(store, worktreeId, keys, partOf2) {
     ...installFields(wait),
     ...optimizerOff === void 0 ? {} : { optimizerOff }
   };
+}
+function dormantField(store, worktreeId) {
+  return remoteDormant(readRemoteSummary(store, worktreeId)) ? { remoteState: "dormant" } : {};
 }
 function installFields(wait) {
   if (wait === null) return {};
@@ -21952,6 +22024,7 @@ var init_header = __esm({
     init_runner2();
     init_install_wait();
     init_refined();
+    init_remote_status();
     init_scheduler();
     init_groups();
     init_header_part();
@@ -22139,10 +22212,10 @@ function completenessOf(input, crap) {
   return null;
 }
 function evidenceOf(input, gap, crap, policy) {
-  const under5 = crap !== null && crap <= policy.crapThreshold;
-  if (gap === null) return under5 ? PASS : VIOLATION;
+  const under6 = crap !== null && crap <= policy.crapThreshold;
+  if (gap === null) return under6 ? PASS : VIOLATION;
   const bound = gap === "skipped" || gap === input.missing && !UNRUN.has(gap);
-  return bound && under5 && !input.failed ? PASS : incomplete(gap);
+  return bound && under6 && !input.failed ? PASS : incomplete(gap);
 }
 function uncoveredOf(input, ev) {
   const { coverage } = input;
@@ -28715,8 +28788,8 @@ function writtenAbove(kept6, written2, paths) {
 }
 function readsOfEvery(observed3, completed2) {
   const named4 = new Set(observed3.map((o) => testFileId(o.testFile)));
-  const empty2 = completed2.filter((testFile) => !named4.has(testFileId(testFile))).map((testFile) => ({ testFile, paths: [], directories: [] }));
-  return [...observed3, ...empty2];
+  const empty3 = completed2.filter((testFile) => !named4.has(testFileId(testFile))).map((testFile) => ({ testFile, paths: [], directories: [] }));
+  return [...observed3, ...empty3];
 }
 var init_inputs = __esm({
   "src/runners/observe/inputs.ts"() {
@@ -39617,7 +39690,7 @@ var require_CachedInputFileSystem = __commonJS({
   "node_modules/.pnpm/enhanced-resolve@5.26.0/node_modules/enhanced-resolve/lib/CachedInputFileSystem.js"(exports, module2) {
     "use strict";
     var { nextTick } = __require("process");
-    var dirname92 = (path) => {
+    var dirname93 = (path) => {
       let idx = path.length - 1;
       while (idx >= 0) {
         const char = path.charCodeAt(idx);
@@ -40042,12 +40115,12 @@ var require_CachedInputFileSystem = __commonJS({
           this.purge();
         } else if (typeof what === "string" || Buffer.isBuffer(what) || what instanceof URL || typeof what === "number") {
           const strWhat = typeof what !== "string" ? what.toString() : what;
-          this.purge(dirname92(strWhat));
+          this.purge(dirname93(strWhat));
         } else {
           const set = /* @__PURE__ */ new Set();
           for (const item of what) {
             const strItem = typeof item !== "string" ? item.toString() : item;
-            set.add(dirname92(strItem));
+            set.add(dirname93(strItem));
           }
           this.purge(set);
         }
@@ -40175,9 +40248,9 @@ var require_CachedInputFileSystem = __commonJS({
           this.fileSystem.readdirSync,
           this.fileSystem
         );
-        const readdir13 = this._readdirBackend.provide;
+        const readdir14 = this._readdirBackend.provide;
         this.readdir = /** @type {FileSystem["readdir"]} */
-        readdir13;
+        readdir14;
         const readdirSync56 = this._readdirBackend.provideSync;
         this.readdirSync = /** @type {SyncFileSystem["readdirSync"]} */
         readdirSync56;
@@ -40190,9 +40263,9 @@ var require_CachedInputFileSystem = __commonJS({
         const readFile23 = this._readFileBackend.provide;
         this.readFile = /** @type {FileSystem["readFile"]} */
         readFile23;
-        const readFileSync107 = this._readFileBackend.provideSync;
+        const readFileSync108 = this._readFileBackend.provideSync;
         this.readFileSync = /** @type {SyncFileSystem["readFileSync"]} */
-        readFileSync107;
+        readFileSync108;
         this._readJsonBackend = createBackend(
           duration2,
           // prettier-ignore
@@ -40349,7 +40422,7 @@ var require_polyfills = __commonJS({
       }
       if (platform === "win32") {
         fs3.rename = typeof fs3.rename !== "function" ? fs3.rename : (function(fs$rename) {
-          function rename6(from, to, cb) {
+          function rename7(from, to, cb) {
             var start2 = Date.now();
             var backoff = 0;
             fs$rename(from, to, function CB(er) {
@@ -40369,8 +40442,8 @@ var require_polyfills = __commonJS({
               if (cb) cb(er);
             });
           }
-          if (Object.setPrototypeOf) Object.setPrototypeOf(rename6, fs$rename);
-          return rename6;
+          if (Object.setPrototypeOf) Object.setPrototypeOf(rename7, fs$rename);
+          return rename7;
         })(fs3.rename);
       }
       fs3.read = typeof fs3.read !== "function" ? fs3.read : (function(fs$read) {
@@ -40791,8 +40864,8 @@ var require_graceful_fs = __commonJS({
         }
       }
       var fs$writeFile = fs4.writeFile;
-      fs4.writeFile = writeFile5;
-      function writeFile5(path, data2, options, cb) {
+      fs4.writeFile = writeFile6;
+      function writeFile6(path, data2, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
         return go$writeFile(path, data2, options, cb);
@@ -40846,9 +40919,9 @@ var require_graceful_fs = __commonJS({
         }
       }
       var fs$readdir = fs4.readdir;
-      fs4.readdir = readdir13;
+      fs4.readdir = readdir14;
       var noReaddirOptionVersions = /^v[0-5]\./;
-      function readdir13(path, options, cb) {
+      function readdir14(path, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
         var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path2, options2, cb2, startTime) {
@@ -41498,7 +41571,7 @@ var require_path = __commonJS({
       }
       return posixNormalize(maybePath);
     };
-    var join246 = (rootPath, request) => {
+    var join247 = (rootPath, request) => {
       if (!request) return normalize12(rootPath);
       const requestType = getType(request);
       switch (requestType) {
@@ -41525,7 +41598,7 @@ var require_path = __commonJS({
       }
       return posixNormalize(rootPath);
     };
-    var dirname92 = (maybePath) => {
+    var dirname93 = (maybePath) => {
       switch (getType(maybePath)) {
         case PathType.AbsoluteWin:
           return path.win32.dirname(maybePath);
@@ -41543,7 +41616,7 @@ var require_path = __commonJS({
           cacheEntry = inner.get(request);
           if (cacheEntry !== void 0) return cacheEntry;
         }
-        cacheEntry = join246(rootPath, request);
+        cacheEntry = join247(rootPath, request);
         inner.set(request, cacheEntry);
         return cacheEntry;
       };
@@ -41554,7 +41627,7 @@ var require_path = __commonJS({
       const fn = (maybePath) => {
         const cacheEntry = cache2.get(maybePath);
         if (cacheEntry !== void 0) return cacheEntry;
-        const result = dirname92(maybePath);
+        const result = dirname93(maybePath);
         cache2.set(maybePath, result);
         return result;
       };
@@ -41651,7 +41724,7 @@ var require_path = __commonJS({
     module2.exports.createCachedDirname = createCachedDirname;
     module2.exports.createCachedJoin = createCachedJoin;
     module2.exports.deprecatedInvalidSegmentRegEx = deprecatedInvalidSegmentRegEx;
-    module2.exports.dirname = dirname92;
+    module2.exports.dirname = dirname93;
     module2.exports.getType = getType;
     module2.exports.invalidSegmentRegEx = invalidSegmentRegEx;
     module2.exports.isFileURL = isFileURL;
@@ -41659,7 +41732,7 @@ var require_path = __commonJS({
     module2.exports.isRelativeRequest = isRelativeRequest;
     module2.exports.isSubPath = isSubPath;
     module2.exports.isWindowsPath = isWindowsPath;
-    module2.exports.join = join246;
+    module2.exports.join = join247;
     module2.exports.normalize = normalize12;
     module2.exports.toPath = toPath;
   }
@@ -47674,7 +47747,7 @@ var require_ResolverFactory = __commonJS({
     var TsconfigPathsPlugin = require_TsconfigPathsPlugin();
     var UnsafeCachePlugin = require_UnsafeCachePlugin();
     var UseFilePlugin = require_UseFilePlugin();
-    var { PathType, getType, join: join246, toPath } = require_path();
+    var { PathType, getType, join: join247, toPath } = require_path();
     function processPnpApiOption(option) {
       if (option === void 0 && /** @type {NodeJS.ProcessVersions & { pnp: string }} */
       versions2.pnp) {
@@ -47729,7 +47802,7 @@ var require_ResolverFactory = __commonJS({
           "The 'packageMap' option needs an absolute 'configFile' in an environment without a working directory"
         );
       }
-      return join246(cwd(), file);
+      return join247(cwd(), file);
     }
     function normalizePackageMap(packageMap) {
       if (packageMap === void 0) return null;
@@ -49651,8 +49724,8 @@ function observedOf2(seen2, files6, preloadStatic) {
     ...project === void 0 || preloads.length === 0 ? {} : { environmentObserved: [{ project, paths: preloads }] }
   };
 }
-function concurrencyOf(inGroup, size, workers) {
-  if (inGroup) return {};
+function concurrencyOf(inGroup2, size, workers) {
+  if (inGroup2) return {};
   if (workers === void 0) return size === void 0 ? {} : { concurrency: size };
   const granted = Math.max(1, Math.floor(workers));
   return { concurrency: size === void 0 ? granted : Math.min(size, granted) };
@@ -52546,9 +52619,9 @@ var init_adapter2 = __esm({
               this.#started
             );
             if (specs.length === 0) {
-              const empty2 = buildReport(collector, { end: "completed", failure: null, hung: false }, 0);
-              writeRunLog2(options, collector, empty2);
-              return empty2;
+              const empty3 = buildReport(collector, { end: "completed", failure: null, hung: false }, 0);
+              writeRunLog2(options, collector, empty3);
+              return empty3;
             }
             this.#hints.size(vitest, options.workers, testFiles3);
             const coverage = this.#instanceCoverage;
@@ -64264,8 +64337,15 @@ import { mkdir as mkdir4, writeFile as writeFile3 } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename as basename24, dirname as dirname57, join as join144 } from "node:path";
 function treeDir(places, root) {
+  if (places.tree !== void 0) return places.tree;
   const key3 = createHash44("sha256").update(`${hostname()}\0${root}`).digest("hex").slice(0, 16);
   return `${places.cache}/squeal/trees/${key3}`;
+}
+function repositoryHash(repositoryKey) {
+  return createHash44("sha256").update(repositoryKey).digest("hex");
+}
+function repositoryTreeDir(cache2, repositoryKey) {
+  return `${cache2}/squeal/trees/repo-${repositoryHash(repositoryKey).slice(0, 16)}`;
 }
 function hostCommand(places, version2, cli, tree, runner) {
   return [
@@ -64324,7 +64404,7 @@ async function startRemoteHost(options) {
   const host = await remoteHostOver(
     channelOf(spawnSsh(target, command)),
     ensured.check.node,
-    { ...options, options: adapterOptions },
+    { ...options, options: adapterOptions, soleTree: places.tree !== void 0 },
     setup2 === null ? void 0 : look
   );
   const git = ensured.check.git;
@@ -64410,7 +64490,11 @@ ${output}`}`
     prepare: async (on) => {
       requests = on;
       const entries3 = await treeEntries(root);
-      const { missing: missing2 } = await on.request("tree", [entries3], callMs);
+      const owner2 = {
+        worktreeId: worktreeIdOfRealPath(root),
+        ...options.soleTree === true ? { sole: true } : {}
+      };
+      const { missing: missing2 } = await on.request("tree", [entries3, owner2], callMs);
       const paths = new Set(entries3.map((entry4) => entry4.path));
       let bytes2 = 0;
       let wire = 0;
@@ -64478,6 +64562,7 @@ var REMOTE_DEADLINES, REMOTE_HOST_DEADLINES, RemoteRefusal;
 var init_connect = __esm({
   "src/core/runner-host/remote/connect.ts"() {
     "use strict";
+    init_git_layout();
     init_channel();
     init_proxy();
     init_bundle();
@@ -64498,253 +64583,11 @@ var init_connect = __esm({
   }
 });
 
-// src/core/runner-host/remote/registry-lock.ts
-import {
-  closeSync as closeSync8,
-  linkSync as linkSync3,
-  openSync as openSync6,
-  readFileSync as readFileSync73,
-  statSync as statSync36,
-  unlinkSync as unlinkSync4,
-  writeFileSync as writeFileSync23
-} from "node:fs";
-function locked2(lock2, work) {
-  const owner2 = `${process.pid} ${Math.random().toString(36).slice(2)}
-`;
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  while (!acquire(lock2, owner2)) {
-    if (takeOverStale(lock2)) continue;
-    if (Date.now() > deadline) throw new Error(`${lock2} is held by another writer`);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_RETRY_MS);
-  }
-  holding(lock2, owner2, work);
-}
-function tryLocked(lock2, work) {
-  const owner2 = `${process.pid} ${Math.random().toString(36).slice(2)}
-`;
-  if (!acquire(lock2, owner2) && !(takeOverStale(lock2) && acquire(lock2, owner2))) return false;
-  holding(lock2, owner2, work);
-  return true;
-}
-function holding(lock2, owner2, work) {
-  try {
-    work();
-  } finally {
-    if (readText(lock2) === owner2) unlinkSync4(lock2);
-  }
-}
-function acquire(lock2, owner2) {
-  const published = `${lock2}.${owner2.trim().replace(" ", ".")}`;
-  writeFileSync23(published, owner2, { mode: 384 });
-  try {
-    linkSync3(published, lock2);
-    return true;
-  } catch (error) {
-    const code = error.code;
-    if (code === "EEXIST") return false;
-    if (!NO_HARD_LINKS.has(code ?? "")) throw error;
-  } finally {
-    unlinkSync4(published);
-  }
-  let fd;
-  try {
-    fd = openSync6(lock2, "wx", 384);
-  } catch (error) {
-    if (error.code === "EEXIST") return false;
-    throw error;
-  }
-  try {
-    writeFileSync23(fd, owner2);
-  } finally {
-    closeSync8(fd);
-  }
-  return true;
-}
-function takeOverStale(lock2) {
-  const text3 = readText(lock2);
-  if (text3 === null) return true;
-  if (!stale(lock2, text3)) return false;
-  const breaker = `${lock2}.break`;
-  try {
-    closeSync8(openSync6(breaker, "wx", 384));
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    if (ageMs(breaker) > STALE_LOCK_MS2) removeIfThere(breaker);
-    return false;
-  }
-  try {
-    if (readText(lock2) !== text3) return false;
-    removeIfThere(lock2);
-    return true;
-  } finally {
-    removeIfThere(breaker);
-  }
-}
-function stale(lock2, text3) {
-  const age3 = ageMs(lock2);
-  if (age3 > STALE_LOCK_MS2) return true;
-  const holder = /^(\d+) \S+\n$/.exec(text3);
-  return holder !== null && !alive3(Number(holder[1]));
-}
-function ageMs(path) {
-  try {
-    return Date.now() - statSync36(path).mtimeMs;
-  } catch {
-    return 0;
-  }
-}
-function removeIfThere(path) {
-  try {
-    unlinkSync4(path);
-  } catch {
-  }
-}
-function alive3(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === "EPERM";
-  }
-}
-function readText(path) {
-  try {
-    return readFileSync73(path, "utf8");
-  } catch {
-    return null;
-  }
-}
-var LOCK_WAIT_MS, STALE_LOCK_MS2, LOCK_RETRY_MS, NO_HARD_LINKS;
-var init_registry_lock = __esm({
-  "src/core/runner-host/remote/registry-lock.ts"() {
-    "use strict";
-    LOCK_WAIT_MS = 1e4;
-    STALE_LOCK_MS2 = 3e4;
-    LOCK_RETRY_MS = 5;
-    NO_HARD_LINKS = /* @__PURE__ */ new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
-  }
-});
-
-// src/core/runner-host/remote/machines-store.ts
-import { mkdirSync as mkdirSync31, readFileSync as readFileSync74, renameSync as renameSync12, writeFileSync as writeFileSync24 } from "node:fs";
-import { homedir as homedir6 } from "node:os";
-import { dirname as dirname58, isAbsolute as isAbsolute29, join as join145 } from "node:path";
-function machinesPath(env = process.env) {
-  const xdg = env.XDG_STATE_HOME;
-  const base = xdg !== void 0 && xdg !== "" && isAbsolute29(xdg) ? xdg : join145(env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir6(), ".local", "state");
-  return join145(base, "squeal", MACHINES_FILE);
-}
-function readMachines(env = process.env) {
-  return readMachinesAt(machinesPath(env));
-}
-function readMachinesAt(path) {
-  let text3;
-  try {
-    text3 = readFileSync74(path, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return { path, machines: [] };
-    return { path, machines: [], problem: `could not be read: ${String(error)}` };
-  }
-  try {
-    const value = JSON.parse(text3);
-    if (isRecord(value) && value.v === 1 && Array.isArray(value.machines)) {
-      return { path, machines: value.machines.filter(isMachineRecord) };
-    }
-  } catch {
-  }
-  return { path, machines: [], problem: "is not a remote machines file" };
-}
-function recordMachine(record2, env = process.env) {
-  change2(env, (machines) => [...machines.filter((m) => !same3(m, record2)), record2]);
-}
-function updateMachine(key3, patch, env = process.env) {
-  change2(
-    env,
-    (machines) => machines.map((m) => same3(m, key3) && m.status !== "deleting" ? { ...m, ...patch } : m)
-  );
-}
-async function claimForUse(key3, at2, env, signal3) {
-  let found4;
-  await changeMachinesSoon(
-    env,
-    (machines) => machines.map((m) => {
-      if (!same3(m, key3)) return m;
-      found4 = m.status === "deleting" ? m : { ...m, status: "awake", lastUsedAt: at2 };
-      return found4;
-    }),
-    signal3
-  );
-  return found4;
-}
-function forgettingClaim(claim) {
-  return (machines) => machines.filter(
-    (m) => !same3(m, claim) || m.id !== claim.id || m.scope !== claim.scope || m.status !== "deleting"
-  );
-}
-function forgetMachine(key3, env = process.env, only2) {
-  change2(env, forgetting(key3, only2));
-}
-function forgetting(key3, only2) {
-  const still = (m) => only2 === void 0 || m.id === only2.id && (only2.scopeOf === void 0 || m.scope === only2.scopeOf.scope);
-  return (machines) => machines.filter((m) => !same3(m, key3) || !still(m));
-}
-async function changeMachinesSoon(env, edit, signal3, retryMs = 20) {
-  const path = machinesPath(env);
-  mkdirSync31(dirname58(path), { recursive: true, mode: 448 });
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (; ; ) {
-    signal3?.throwIfAborted();
-    if (tryLocked(`${path}.lock`, () => write4(env, path, edit))) return;
-    if (Date.now() > deadline) throw new Error(`${path}.lock is held by another writer`);
-    await new Promise((resolve62, reject) => {
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(signal3?.reason);
-      };
-      const timer = setTimeout(() => {
-        signal3?.removeEventListener("abort", onAbort);
-        resolve62();
-      }, retryMs);
-      signal3?.addEventListener("abort", onAbort, { once: true });
-    });
-  }
-}
-function same3(a, b) {
-  return a.provider === b.provider && a.worktreeId === b.worktreeId;
-}
-function change2(env, edit) {
-  const path = machinesPath(env);
-  mkdirSync31(dirname58(path), { recursive: true, mode: 448 });
-  locked2(`${path}.lock`, () => write4(env, path, edit));
-}
-function write4(env, path, edit) {
-  const { machines } = readMachines(env);
-  const temporary = `${path}.${process.pid}.tmp`;
-  writeFileSync24(temporary, `${JSON.stringify({ v: 1, machines: edit(machines) }, null, 2)}
-`, {
-    mode: 384
-  });
-  renameSync12(temporary, path);
-}
-function isMachineRecord(value) {
-  return isRecord(value) && typeof value.provider === "string" && typeof value.id === "string" && typeof value.worktreeId === "string" && typeof value.worktreeRoot === "string" && typeof value.repositoryKey === "string" && typeof value.destination === "string" && Array.isArray(value.sshArgs) && isRecord(value.places) && isRecord(value.capabilities) && typeof value.status === "string" && typeof value.createdAt === "number" && typeof value.lastUsedAt === "number";
-}
-var MACHINES_FILE;
-var init_machines_store = __esm({
-  "src/core/runner-host/remote/machines-store.ts"() {
-    "use strict";
-    init_json();
-    init_registry_lock();
-    MACHINES_FILE = "remote-machines.json";
-  }
-});
-
 // src/core/runner-host/remote/providers/agent37/bundle-cache.ts
 import { execFile as execFile8 } from "node:child_process";
 import { createHash as createHash45, randomBytes as randomBytes6 } from "node:crypto";
 import { copyFile as copyFile2, link, mkdir as mkdir5, readdir as readdir5, rename as rename4, rm as rm5, stat as stat5 } from "node:fs/promises";
-import { join as join146, resolve as resolve36 } from "node:path";
+import { join as join145, resolve as resolve36 } from "node:path";
 import { promisify as promisify4 } from "node:util";
 function fullBundleKey(local3) {
   const lines = local3.refs.split("\n").filter((line) => !line.startsWith("ref "));
@@ -64839,7 +64682,7 @@ async function pruneCache(cacheDir, keep) {
   const dated = [];
   for (const name3 of names9) {
     if (!name3.endsWith(".bundle")) continue;
-    const path = join146(cacheDir, name3);
+    const path = join145(cacheDir, name3);
     if (path === keep) continue;
     try {
       const info2 = await stat5(path);
@@ -64873,7 +64716,7 @@ async function ensureCachedBundle(root, local3, cacheDir, cached, key3, signal3)
   if (await hasBundle(cached) && await bundleMatchesState(cached, local3, signal3)) return true;
   signal3?.throwIfAborted();
   if (await currentFullBundleKey(root, signal3) !== key3) return false;
-  const tmp = join146(cacheDir, `${key3}.${process.pid}.${randomBytes6(4).toString("hex")}.tmp`);
+  const tmp = join145(cacheDir, `${key3}.${process.pid}.${randomBytes6(4).toString("hex")}.tmp`);
   try {
     await createGitBundle(root, tmp, ["HEAD", "--tags"], signal3);
     signal3?.throwIfAborted();
@@ -64895,13 +64738,13 @@ async function ensureCachedBundle(root, local3, cacheDir, cached, key3, signal3)
 async function trySharedCache(root, local3, target, deadlineMs, signal3) {
   const common = await gitCommonDir(root);
   if (common === null) return null;
-  const cacheDir = join146(common, "squeal", "remote-bundles");
+  const cacheDir = join145(common, "squeal", "remote-bundles");
   try {
     await mkdir5(cacheDir, { recursive: true });
   } catch {
     return null;
   }
-  const lockPath = join146(cacheDir, "bundle.lock.sqlite");
+  const lockPath = join145(cacheDir, "bundle.lock.sqlite");
   let acquired;
   try {
     acquired = await awaitDaemonLock(lockPath, {
@@ -64921,7 +64764,7 @@ async function trySharedCache(root, local3, target, deadlineMs, signal3) {
   try {
     signal3?.throwIfAborted();
     const key3 = fullBundleKey(local3);
-    const cached = join146(cacheDir, `${key3}.bundle`);
+    const cached = join145(cacheDir, `${key3}.bundle`);
     if (!await ensureCachedBundle(root, local3, cacheDir, cached, key3, signal3)) return null;
     signal3?.throwIfAborted();
     try {
@@ -64937,7 +64780,7 @@ async function trySharedCache(root, local3, target, deadlineMs, signal3) {
 }
 async function sharedFullBundle(root, local3, callerDir, deadlineMs, signal3) {
   signal3?.throwIfAborted();
-  const fallback2 = join146(callerDir, "full.bundle");
+  const fallback2 = join145(callerDir, "full.bundle");
   const fromCache = await trySharedCache(root, local3, fallback2, deadlineMs, signal3);
   if (fromCache !== null) return fromCache;
   signal3?.throwIfAborted();
@@ -64958,7 +64801,7 @@ var init_bundle_cache = __esm({
 // src/core/runner-host/remote/providers/agent37/git-index.ts
 import { execFile as execFile9, spawn as spawn17 } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { join as join147 } from "node:path";
+import { join as join146 } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify as promisify5 } from "node:util";
 async function gitLines(root, args2) {
@@ -64990,8 +64833,8 @@ async function stagedIndex(root, dir2) {
     })
   );
   const here = byPath2(staged);
-  const empty2 = (await run5("git", ["-C", root, "hash-object", "-t", "blob", "/dev/null"])).stdout.trim();
-  const zero2 = "0".repeat(empty2.length);
+  const empty3 = (await run5("git", ["-C", root, "hash-object", "-t", "blob", "/dev/null"])).stdout.trim();
+  const zero2 = "0".repeat(empty3.length);
   const out2 = [];
   const blobs = /* @__PURE__ */ new Set();
   for (const path of /* @__PURE__ */ new Set([...head2.keys(), ...here.keys()])) {
@@ -65000,7 +64843,7 @@ async function stagedIndex(root, dir2) {
     out2.push(`0 ${zero2}	${path}`, ...mine);
     for (const line of mine) {
       const [mode, object2] = line.split(" ");
-      if (mode !== GITLINK2 && object2 !== void 0 && object2 !== empty2) blobs.add(object2);
+      if (mode !== GITLINK2 && object2 !== void 0 && object2 !== empty3) blobs.add(object2);
     }
   }
   if (out2.length === 0) return { lines: "", intent: "", pack: null };
@@ -65010,7 +64853,7 @@ async function stagedIndex(root, dir2) {
   const intent = marked4.length === 0 ? "" : `${marked4.join("\n")}
 `;
   if (blobs.size === 0) return { lines, intent, pack: null };
-  const pack = join147(dir2, "staged.pack");
+  const pack = join146(dir2, "staged.pack");
   await packBlobs(root, [...blobs], pack);
   return { lines, intent, pack };
 }
@@ -65080,7 +64923,7 @@ import { execFile as execFile10 } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { mkdtemp, rm as rm6 } from "node:fs/promises";
 import { tmpdir as tmpdir14 } from "node:os";
-import { join as join148 } from "node:path";
+import { join as join147 } from "node:path";
 import { Readable } from "node:stream";
 import { promisify as promisify6 } from "node:util";
 function scriptCommand(script2, args2) {
@@ -65144,7 +64987,7 @@ async function ensureGitTree(target, tree, root, deadlines, signal3) {
   if (local3 === null) return { kind: "none", why: "the worktree has no commit yet" };
   const remote = await remoteGitState(target, tree, deadlines, signal3);
   if (remote?.key === local3.key) return { kind: "present", commit: local3.head, state: remote };
-  const dir2 = await mkdtemp(join148(tmpdir14(), "squeal-agent37-bundle-"));
+  const dir2 = await mkdtemp(join147(tmpdir14(), "squeal-agent37-bundle-"));
   try {
     let sent = remote;
     if (remote?.refs !== local3.refs) {
@@ -65176,7 +65019,7 @@ async function sendGit(target, tree, root, send) {
       throw new Error(`git bundle failed: ${stderr.split("\n").at(-1) ?? ""}`);
     }
   } else {
-    const sincePath = join148(dir2, "since.bundle");
+    const sincePath = join147(dir2, "since.bundle");
     const created = await createGitBundle(
       root,
       sincePath,
@@ -65332,7 +65175,7 @@ var init_config = __esm({
 });
 
 // src/core/runner-host/remote/providers/agent37/net.ts
-import { readFileSync as readFileSync75 } from "node:fs";
+import { readFileSync as readFileSync73 } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { isIP, connect as netConnect } from "node:net";
 import { rootCertificates, connect as tlsConnect } from "node:tls";
@@ -65393,7 +65236,7 @@ function trustedCa(env) {
     const file = env[name3];
     if (file === void 0 || file === "") continue;
     try {
-      ca.push(readFileSync75(file, "utf8"));
+      ca.push(readFileSync73(file, "utf8"));
     } catch {
     }
   }
@@ -66304,6 +66147,7 @@ var init_machine = __esm({
 });
 
 // src/core/runner-host/remote/providers/agent37/index.ts
+import { randomBytes as randomBytes8 } from "node:crypto";
 function proxyWord(word2) {
   return shellQuote(word2).replaceAll("%", "%%");
 }
@@ -66331,13 +66175,16 @@ function agent37Ssh(settings, id, env, cli, sshUser) {
     env
   };
 }
-function trackedState(request, env) {
-  const record2 = readMachines(env).machines.find(
-    (m) => m.provider === AGENT37 && m.worktreeId === request.worktreeId && m.status !== "deleting"
-  );
-  return record2 === void 0 ? null : stateOf4(record2.state);
+function claimedState(request) {
+  const record2 = request.claimed;
+  if (record2 === void 0 || record2.provider !== AGENT37) return null;
+  return stateOf4(record2.state);
 }
-async function acquire2(request, config, timing) {
+function instanceName(repositoryKey) {
+  const random = randomBytes8(6).toString("base64url").toLowerCase().replace(/[^a-z0-9]/g, "0");
+  return `squeal-${repositoryHash(repositoryKey).slice(0, 8)}-${random.slice(0, 6)}`;
+}
+async function acquire(request, config, timing) {
   const settings = agent37Settings(config);
   const env = request.env ?? process.env;
   if (config.type === "default") {
@@ -66350,10 +66197,10 @@ async function acquire2(request, config, timing) {
     if (signal3?.aborted === true) throw new AcquireAborted();
   };
   const api = apiOf(settings, env, timing);
-  const tracked = trackedState(request, env);
+  const claimed = claimedState(request);
   let state = null;
   stop2();
-  if (tracked !== null) state = await reuse(request, api, tracked, settings, timing, stop2);
+  if (claimed !== null) state = await reuse(request, api, claimed, settings, timing, stop2);
   const created = state === null;
   if (state === null) {
     stop2();
@@ -66364,7 +66211,7 @@ async function acquire2(request, config, timing) {
       resources: { cpu: settings.vcpu, memory: settings.memoryGb, disk: settings.diskGb },
       auto_sleep: true,
       idle_timeout_seconds: settings.autoSleepMinutes * 60,
-      name: `squeal-${request.worktreeId.slice(0, 12)}`
+      name: instanceName(request.repositoryKey)
     });
     if (!validInstanceId(made.id))
       throw new Error("Agent37 created an instance with an unusable id");
@@ -66412,14 +66259,6 @@ async function acquire2(request, config, timing) {
 async function reuse(request, api, tracked, settings, timing, stop2) {
   const id = tracked.instanceId;
   const template = tracked.template ?? AGENT37_DEFAULTS.template;
-  if (template !== settings.template) {
-    await api.remove(id).catch(() => {
-    });
-    request.log(
-      `Agent37 instance ${id} uses template ${template}, not ${settings.template}; replacing`
-    );
-    return null;
-  }
   const { signal: signal3 } = request;
   const found4 = await api.inspect(id, signal3).catch(aborted(stop2));
   stop2();
@@ -66448,7 +66287,11 @@ async function bootstrap(request, settings, state, env, timing) {
     timing.bootstrap.nodeMs,
     signal3
   );
-  const places = { node: node2, cache: settings.cache };
+  const places = {
+    node: node2,
+    cache: settings.cache,
+    tree: repositoryTreeDir(settings.cache, request.repositoryKey)
+  };
   let keeper3 = null;
   if (settings.bootstrap === "git-bundle") {
     const place2 = gitPlace(places, request.worktreeRoot, timing, request.log);
@@ -66478,7 +66321,7 @@ function createAgent37Provider(timing = {}) {
   return {
     kind: AGENT37,
     validate: validateAgent37,
-    acquire: (request, config) => acquire2(request, config, t),
+    acquire: (request, config) => acquire(request, config, t),
     reattach: (record2, config, env) => {
       const state = stateOf4(record2.state);
       if (state === null)
@@ -66510,7 +66353,6 @@ var init_agent37 = __esm({
   "src/core/runner-host/remote/providers/agent37/index.ts"() {
     "use strict";
     init_connect();
-    init_machines_store();
     init_ssh();
     init_bootstrap();
     init_config2();
@@ -66698,6 +66540,7 @@ function commandMachine(context2, acquired, config) {
       ...signal3 === void 0 ? {} : { signal: signal3 }
     });
   };
+  const cache2 = acquired.cache ?? config.cache;
   return {
     id: `${ID_PREFIX}${acquired.id}`,
     provider: "command",
@@ -66708,7 +66551,9 @@ function commandMachine(context2, acquired, config) {
     },
     places: {
       node: acquired.node ?? config.node,
-      cache: acquired.cache ?? config.cache
+      cache: cache2,
+      // D16.1: a machine that sleeps on idle is shareable (D15.1): one tree per repository.
+      ...acquired.capabilities.sleepOnIdle ? { tree: repositoryTreeDir(cache2, context2.repositoryKey) } : {}
     },
     capabilities: acquired.capabilities,
     ...acquired.state === void 0 ? {} : { state: acquired.state },
@@ -66719,11 +66564,23 @@ function commandMachine(context2, acquired, config) {
     release: (reason2, signal3) => call2("release", machineEnv({ SQUEAL_RELEASE_REASON: reason2 }), signal3)
   };
 }
+function acquiredOf(record2) {
+  return {
+    id: record2.id.startsWith(ID_PREFIX) ? record2.id.slice(ID_PREFIX.length) : record2.id,
+    destination: record2.destination,
+    sshArgs: record2.sshArgs,
+    node: record2.places.node,
+    cache: record2.places.cache,
+    capabilities: record2.capabilities,
+    ...record2.state === void 0 ? {} : { state: record2.state }
+  };
+}
 var HOOKS2, KEYS3, HOOK_TIMEOUT_MS2, ID_PREFIX, commandProvider;
 var init_command2 = __esm({
   "src/core/runner-host/remote/providers/command.ts"() {
     "use strict";
     init_json();
+    init_connect();
     init_ssh();
     init_config();
     init_hook();
@@ -66741,6 +66598,13 @@ var init_command2 = __esm({
       validate,
       acquire: async (request, config) => {
         const context2 = { ...request, env: request.env ?? process.env };
+        const { claimed } = request;
+        if (claimed !== void 0 && claimed.provider === "command") {
+          const machine = commandMachine(context2, acquiredOf(claimed), config);
+          await machine.wake(request.signal);
+          request.log(`remote machine ${machine.id} reused at ${claimed.destination}`);
+          return machine;
+        }
         const stdout = await runHook({
           name: "acquire",
           argv: config.acquire,
@@ -66759,15 +66623,7 @@ var init_command2 = __esm({
           nodeVersion: process.version,
           env: env ?? process.env
         },
-        {
-          id: record2.id.startsWith(ID_PREFIX) ? record2.id.slice(ID_PREFIX.length) : record2.id,
-          destination: record2.destination,
-          sshArgs: record2.sshArgs,
-          node: record2.places.node,
-          cache: record2.places.cache,
-          capabilities: record2.capabilities,
-          ...record2.state === void 0 ? {} : { state: record2.state }
-        },
+        acquiredOf(record2),
         config
       )
     };
@@ -66810,7 +66666,30 @@ var init_presence = __esm({
 });
 
 // src/core/runner-host/remote/provider.ts
-function recordOf2(machine, request, now) {
+import { createHash as createHash47 } from "node:crypto";
+function shareable(record2) {
+  return record2.provider === "agent37" || record2.provider === "command" && record2.capabilities.sleepOnIdle;
+}
+function machineTemplate(provider, config) {
+  if (provider === "agent37") return agent37Template(config);
+  if (provider === "command") {
+    return createHash47("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex");
+  }
+  return "";
+}
+function templateFromState(provider, state) {
+  if (provider !== "agent37" || !isRecord(state)) return "";
+  return agent37Template(state);
+}
+function agent37Template(from) {
+  const { template } = from;
+  if (typeof template === "string" && template !== AGENT37_DEFAULTS.template) return template;
+  const region = typeof from.region === "string" ? from.region : AGENT37_DEFAULTS.region;
+  const type = typeof from.type === "string" ? from.type : AGENT37_DEFAULTS.type;
+  return `${region}/${type}`;
+}
+function recordOf2(machine, request, now, template) {
+  const scope3 = machineScope();
   return {
     provider: machine.provider,
     id: machine.id,
@@ -66822,17 +66701,27 @@ function recordOf2(machine, request, now) {
     places: machine.places,
     capabilities: machine.capabilities,
     ...machine.state === void 0 ? {} : { state: machine.state },
-    scope: machineScope(),
+    scope: scope3,
     status: "awake",
     createdAt: now,
-    lastUsedAt: now
+    lastUsedAt: now,
+    template: template ?? templateFromState(machine.provider, machine.state),
+    lastWorktreeId: request.worktreeId,
+    lease: {
+      worktreeId: request.worktreeId,
+      worktreeRoot: request.worktreeRoot,
+      scope: scope3,
+      leaseSeenAt: now
+    }
   };
 }
 var STATIC_CAPABILITIES;
 var init_provider = __esm({
   "src/core/runner-host/remote/provider.ts"() {
     "use strict";
+    init_json();
     init_presence();
+    init_config2();
     STATIC_CAPABILITIES = {
       hasGitRepository: false,
       sleepOnIdle: false,
@@ -66916,19 +66805,25 @@ var init_providers = __esm({
 });
 
 // src/core/runner-host/remote/settings.ts
-import { readFileSync as readFileSync76, realpathSync as realpathSync24 } from "node:fs";
-import { dirname as dirname59, isAbsolute as isAbsolute30, join as join149, resolve as resolve37 } from "node:path";
+import { readFileSync as readFileSync74, realpathSync as realpathSync24 } from "node:fs";
+import { dirname as dirname58, isAbsolute as isAbsolute29, join as join148, resolve as resolve37 } from "node:path";
 function idleSleepMinutesOf(lane, sleepOnIdle) {
-  return lane.idleSleepMinutes ?? (sleepOnIdle ? 10 : 0);
+  return lane.idleSleepMinutes ?? (sleepOnIdle ? 5 : 0);
 }
-function deleteUnusedHoursOf(lane) {
-  return lane.deleteUnusedHours ?? LANE_DEFAULTS.deleteUnusedHours;
+function keepHoursOf(lane) {
+  return lane.keepHours ?? lane.deleteUnusedHours ?? LANE_DEFAULTS.keepHours;
+}
+function keepOf(lane) {
+  return lane.keep ?? LANE_DEFAULTS.keep;
+}
+function startOf3(lane) {
+  return lane.start ?? (lane.provider === "agent37" ? "on-demand" : "eager");
 }
 function laneLabel(lane) {
   return lane.target ?? lane.provider;
 }
 function remoteSettingsPath(env = process.env) {
-  return join149(dirname59(userConfigPath(env)), REMOTE_FILE);
+  return join148(dirname58(userConfigPath(env)), REMOTE_FILE);
 }
 function loadRemoteSettings(env = process.env) {
   const path = remoteSettingsPath(env);
@@ -66950,7 +66845,7 @@ function remoteLaneFor(settings, repositoryRoot, commonDir) {
 function remoteUrls(commonDir) {
   let text3;
   try {
-    text3 = readFileSync76(join149(commonDir, "config"), "utf8");
+    text3 = readFileSync74(join148(commonDir, "config"), "utf8");
   } catch {
     return [];
   }
@@ -66986,9 +66881,20 @@ function laneOf2(entry4) {
   if ("problem" in machine) return machine;
   const tiers = tiersOf(entry4);
   if ("problem" in tiers) return tiers;
+  const start2 = startEntry(entry4.start);
+  if (typeof start2 === "string") return { problem: start2 };
   const lifecycle = lifecycleOf(entry4, machine.provider);
   if ("problem" in lifecycle) return lifecycle;
-  return { lane: { ...machine, ...tiers, ...lifecycle } };
+  const note = entry4.keepHours !== void 0 && entry4.deleteUnusedHours !== void 0 ? 'names both "keepHours" and "deleteUnusedHours"; "keepHours" is used' : void 0;
+  return {
+    lane: { ...machine, ...tiers, ...start2, ...lifecycle },
+    ...note === void 0 ? {} : { note }
+  };
+}
+function startEntry(value) {
+  if (value === void 0) return {};
+  if (value === "on-demand" || value === "eager") return { start: value };
+  return '"start" must be "on-demand" or "eager"';
 }
 function machineOf(entry4) {
   const kind = entry4.provider ?? LANE_DEFAULTS.provider;
@@ -67055,13 +66961,22 @@ function lifecycleOf(entry4, provider) {
   if (unused !== void 0 && !nonNegative(unused)) {
     return { problem: '"deleteUnusedHours" must be a number of 0 or more (0: never delete)' };
   }
+  const hours = entry4.keepHours;
+  if (hours !== void 0 && !nonNegative(hours)) {
+    return { problem: '"keepHours" must be a number of 0 or more (0: never delete by age)' };
+  }
+  const keep = entry4.keep;
+  if (keep !== void 0 && !(Number.isInteger(keep) && keep >= 0)) {
+    return { problem: '"keep" must be a whole number of 0 or more' };
+  }
   const diskCheck = diskCheckOf(entry4.diskCheck, provider);
   if (typeof diskCheck === "string") return { problem: diskCheck };
   const whenLost = oneOf5(entry4.whenLost, ["local", "not-run"], LANE_DEFAULTS.whenLost);
   if (whenLost === null) return { problem: '"whenLost" must be "local" or "not-run"' };
   return {
     ...idle2 === void 0 ? {} : { idleSleepMinutes: idle2 },
-    deleteUnusedHours: unused ?? LANE_DEFAULTS.deleteUnusedHours,
+    keep: keep ?? LANE_DEFAULTS.keep,
+    keepHours: hours ?? unused ?? LANE_DEFAULTS.keepHours,
     diskCheck,
     whenLost
   };
@@ -67097,7 +67012,7 @@ function normalize6(path) {
     return resolve37(path);
   }
 }
-var REMOTE_FILE, REMOTE_RUNNERS, REMOTE_TIERS, LANE_DEFAULTS, ENTRY_KEYS, quoted2, MANAGED_PROVIDERS, repositories, SHAPE3;
+var REMOTE_FILE, REMOTE_RUNNERS, REMOTE_TIERS, LANE_DEFAULTS, deleteUnusedHoursOf, ENTRY_KEYS, quoted2, MANAGED_PROVIDERS, repositories, SHAPE3;
 var init_settings = __esm({
   "src/core/runner-host/remote/settings.ts"() {
     "use strict";
@@ -67117,8 +67032,10 @@ var init_settings = __esm({
       whenLost: "local",
       node: "node",
       cache: ".squeal-remote",
-      deleteUnusedHours: 24
+      keep: 1,
+      keepHours: 8
     };
+    deleteUnusedHoursOf = keepHoursOf;
     ENTRY_KEYS = [
       "provider",
       "providerConfig",
@@ -67126,11 +67043,14 @@ var init_settings = __esm({
       "runner",
       "runners",
       "lanes",
+      "start",
       "planning",
       "coverage",
       "environmentMode",
       "idleSleepMinutes",
       "deleteUnusedHours",
+      "keep",
+      "keepHours",
       "diskCheck",
       "whenLost",
       "node",
@@ -67148,7 +67068,8 @@ var init_settings = __esm({
           problems.push(`"repositories[${key3}]" ${made.problem}; it is left out`);
           continue;
         }
-        kept6[isAbsolute30(key3) ? normalize6(key3) : key3] = made.lane;
+        kept6[isAbsolute29(key3) ? normalize6(key3) : key3] = made.lane;
+        if (made.note !== void 0) problems.push(`"repositories[${key3}]" ${made.note}`);
       }
       return { kept: kept6, problems };
     };
@@ -67158,9 +67079,9 @@ var init_settings = __esm({
 
 // src/core/runner-host/container/consent.ts
 import { realpathSync as realpathSync25 } from "node:fs";
-import { dirname as dirname60, isAbsolute as isAbsolute31, join as join150, resolve as resolve38 } from "node:path";
+import { dirname as dirname59, isAbsolute as isAbsolute30, join as join149, resolve as resolve38 } from "node:path";
 function containerConsentPath(env = process.env) {
-  return join150(dirname60(userConfigPath(env)), CONTAINERS_FILE);
+  return join149(dirname59(userConfigPath(env)), CONTAINERS_FILE);
 }
 function loadContainerConsent(env = process.env) {
   const path = containerConsentPath(env);
@@ -67250,7 +67171,7 @@ var init_consent = __esm({
       for (const [key3, entry4] of Object.entries(value)) {
         const made = consentOf(entry4);
         if ("problem" in made) problems.push(`"allow[${key3}]" ${made.problem}; it is left out`);
-        else kept6[isAbsolute31(key3) ? normalize7(key3) : key3] = made.consent;
+        else kept6[isAbsolute30(key3) ? normalize7(key3) : key3] = made.consent;
       }
       return { kept: kept6, problems };
     };
@@ -68160,6 +68081,424 @@ var init_turn = __esm({
   }
 });
 
+// src/core/runner-host/remote/registry-lock.ts
+import {
+  closeSync as closeSync8,
+  linkSync as linkSync3,
+  openSync as openSync6,
+  readFileSync as readFileSync78,
+  statSync as statSync39,
+  unlinkSync as unlinkSync4,
+  writeFileSync as writeFileSync24
+} from "node:fs";
+function locked2(lock2, work) {
+  const owner2 = `${process.pid} ${Math.random().toString(36).slice(2)}
+`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  while (!acquire2(lock2, owner2)) {
+    if (takeOverStale(lock2)) continue;
+    if (Date.now() > deadline) throw new Error(`${lock2} is held by another writer`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_RETRY_MS);
+  }
+  holding(lock2, owner2, work);
+}
+function tryLocked(lock2, work) {
+  const owner2 = `${process.pid} ${Math.random().toString(36).slice(2)}
+`;
+  if (!acquire2(lock2, owner2) && !(takeOverStale(lock2) && acquire2(lock2, owner2))) return false;
+  holding(lock2, owner2, work);
+  return true;
+}
+function holding(lock2, owner2, work) {
+  try {
+    work();
+  } finally {
+    if (readText(lock2) === owner2) unlinkSync4(lock2);
+  }
+}
+function acquire2(lock2, owner2) {
+  const published = `${lock2}.${owner2.trim().replace(" ", ".")}`;
+  writeFileSync24(published, owner2, { mode: 384 });
+  try {
+    linkSync3(published, lock2);
+    return true;
+  } catch (error) {
+    const code = error.code;
+    if (code === "EEXIST") return false;
+    if (!NO_HARD_LINKS.has(code ?? "")) throw error;
+  } finally {
+    unlinkSync4(published);
+  }
+  let fd;
+  try {
+    fd = openSync6(lock2, "wx", 384);
+  } catch (error) {
+    if (error.code === "EEXIST") return false;
+    throw error;
+  }
+  try {
+    writeFileSync24(fd, owner2);
+  } finally {
+    closeSync8(fd);
+  }
+  return true;
+}
+function takeOverStale(lock2) {
+  const text3 = readText(lock2);
+  if (text3 === null) return true;
+  if (!stale(lock2, text3)) return false;
+  const breaker = `${lock2}.break`;
+  try {
+    closeSync8(openSync6(breaker, "wx", 384));
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    if (ageMs(breaker) > STALE_LOCK_MS2) removeIfThere(breaker);
+    return false;
+  }
+  try {
+    if (readText(lock2) !== text3) return false;
+    removeIfThere(lock2);
+    return true;
+  } finally {
+    removeIfThere(breaker);
+  }
+}
+function stale(lock2, text3) {
+  const age3 = ageMs(lock2);
+  if (age3 > STALE_LOCK_MS2) return true;
+  const holder = /^(\d+) \S+\n$/.exec(text3);
+  return holder !== null && !alive3(Number(holder[1]));
+}
+function ageMs(path) {
+  try {
+    return Date.now() - statSync39(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+function removeIfThere(path) {
+  try {
+    unlinkSync4(path);
+  } catch {
+  }
+}
+function alive3(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+function readText(path) {
+  try {
+    return readFileSync78(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+var LOCK_WAIT_MS, STALE_LOCK_MS2, LOCK_RETRY_MS, NO_HARD_LINKS;
+var init_registry_lock = __esm({
+  "src/core/runner-host/remote/registry-lock.ts"() {
+    "use strict";
+    LOCK_WAIT_MS = 1e4;
+    STALE_LOCK_MS2 = 3e4;
+    LOCK_RETRY_MS = 5;
+    NO_HARD_LINKS = /* @__PURE__ */ new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
+  }
+});
+
+// src/core/runner-host/remote/machines-store.ts
+import { mkdirSync as mkdirSync34, readFileSync as readFileSync79, renameSync as renameSync14, writeFileSync as writeFileSync25 } from "node:fs";
+import { homedir as homedir6 } from "node:os";
+import { dirname as dirname62, isAbsolute as isAbsolute31, join as join154 } from "node:path";
+function machinesPath(env = process.env) {
+  const xdg = env.XDG_STATE_HOME;
+  const base = xdg !== void 0 && xdg !== "" && isAbsolute31(xdg) ? xdg : join154(env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir6(), ".local", "state");
+  return join154(base, "squeal", MACHINES_FILE);
+}
+function readMachines(env = process.env) {
+  return readMachinesAt(machinesPath(env));
+}
+function readMachinesAt(path) {
+  let text3;
+  try {
+    text3 = readFileSync79(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return { path, machines: [] };
+    return { path, machines: [], problem: `could not be read: ${String(error)}` };
+  }
+  try {
+    const value = JSON.parse(text3);
+    if (isRecord(value) && value.v === 1 && Array.isArray(value.machines)) {
+      return { path, machines: value.machines.filter(isMachineRecord).map(withDefaults4) };
+    }
+  } catch {
+  }
+  return { path, machines: [], problem: "is not a remote machines file" };
+}
+function recordMachine(record2, env = process.env) {
+  change2(env, (machines) => [...machines.filter((m) => !same3(m, record2)), record2]);
+}
+function updateMachine(key3, patch, env = process.env) {
+  change2(
+    env,
+    (machines) => machines.map((m) => same3(m, key3) && m.status !== "deleting" ? patched(m, patch) : m)
+  );
+}
+function patched(m, patch) {
+  const next = { ...m, ...patch };
+  if (patch.status === "detached") return { ...next, lease: null };
+  if (patch.status !== "awake") return next;
+  const lease = {
+    worktreeId: m.worktreeId,
+    worktreeRoot: m.worktreeRoot,
+    scope: machineScope(),
+    leaseSeenAt: next.lastUsedAt
+  };
+  return { ...next, lastWorktreeId: m.worktreeId, lease };
+}
+async function claimForUse(key3, at2, env, signal3) {
+  let found4;
+  await changeMachinesSoon(
+    env,
+    (machines) => machines.map((m) => {
+      if (!same3(m, key3)) return m;
+      found4 = m.status === "deleting" ? m : patched(m, { status: "awake", lastUsedAt: at2 });
+      return found4;
+    }),
+    signal3
+  );
+  return found4;
+}
+function forgettingClaim(claim) {
+  return (machines) => machines.filter(
+    (m) => !same3(m, claim) || m.id !== claim.id || m.scope !== claim.scope || m.status !== "deleting"
+  );
+}
+function forgetMachine(key3, env = process.env, only2) {
+  change2(env, forgetting(key3, only2));
+}
+function forgetting(key3, only2) {
+  const still = (m) => only2 === void 0 || m.id === only2.id && (only2.scopeOf === void 0 || m.scope === only2.scopeOf.scope);
+  return (machines) => machines.filter((m) => !same3(m, key3) || !still(m));
+}
+async function changeMachinesSoon(env, edit, signal3, retryMs = 20) {
+  const path = machinesPath(env);
+  mkdirSync34(dirname62(path), { recursive: true, mode: 448 });
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (; ; ) {
+    signal3?.throwIfAborted();
+    if (tryLocked(`${path}.lock`, () => write4(env, path, edit))) return;
+    if (Date.now() > deadline) throw new Error(`${path}.lock is held by another writer`);
+    await new Promise((resolve62, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(signal3?.reason);
+      };
+      const timer = setTimeout(() => {
+        signal3?.removeEventListener("abort", onAbort);
+        resolve62();
+      }, retryMs);
+      signal3?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+}
+function same3(a, b) {
+  return a.provider === b.provider && a.worktreeId === b.worktreeId;
+}
+function change2(env, edit) {
+  const path = machinesPath(env);
+  mkdirSync34(dirname62(path), { recursive: true, mode: 448 });
+  locked2(`${path}.lock`, () => write4(env, path, edit));
+}
+function write4(env, path, edit) {
+  const { machines } = readMachines(env);
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync25(temporary, `${JSON.stringify({ v: 1, machines: edit(machines) }, null, 2)}
+`, {
+    mode: 384
+  });
+  renameSync14(temporary, path);
+}
+function isMachineRecord(value) {
+  return isRecord(value) && typeof value.provider === "string" && typeof value.id === "string" && typeof value.worktreeId === "string" && typeof value.worktreeRoot === "string" && typeof value.repositoryKey === "string" && typeof value.destination === "string" && Array.isArray(value.sshArgs) && isRecord(value.places) && isRecord(value.capabilities) && typeof value.status === "string" && typeof value.createdAt === "number" && typeof value.lastUsedAt === "number";
+}
+function withDefaults4(record2) {
+  const raw = record2;
+  const held4 = record2.status === "awake" || record2.status === "sleeping";
+  return {
+    ...record2,
+    template: typeof raw.template === "string" ? raw.template : templateFromState(record2.provider, record2.state),
+    lastWorktreeId: typeof raw.lastWorktreeId === "string" ? raw.lastWorktreeId : record2.worktreeId,
+    lease: raw.lease !== void 0 ? leaseOf2(raw.lease) : held4 ? {
+      worktreeId: record2.worktreeId,
+      worktreeRoot: record2.worktreeRoot,
+      scope: record2.scope ?? "",
+      leaseSeenAt: record2.lastUsedAt
+    } : null
+  };
+}
+function leaseOf2(value) {
+  return isRecord(value) && typeof value.worktreeId === "string" && typeof value.worktreeRoot === "string" && typeof value.scope === "string" && typeof value.leaseSeenAt === "number" ? value : null;
+}
+var MACHINES_FILE;
+var init_machines_store = __esm({
+  "src/core/runner-host/remote/machines-store.ts"() {
+    "use strict";
+    init_json();
+    init_presence();
+    init_provider();
+    init_registry_lock();
+    MACHINES_FILE = "remote-machines.json";
+  }
+});
+
+// src/core/runner-host/remote/lease.ts
+function leaseExpired(lease, clock) {
+  if (lease.scope !== "" && lease.scope === clock.here) {
+    const live = clock.daemonLive(lease.worktreeRoot);
+    if (live === "absent") return true;
+    if (live === "alive") return false;
+  }
+  return clock.now - lease.leaseSeenAt > LEASE_TTL_MS2;
+}
+function heldBy3(record2, clock) {
+  const lease = record2.lease ?? null;
+  return lease === null || leaseExpired(lease, clock) ? null : lease;
+}
+function lastActive(record2) {
+  return Math.max(record2.detachedAt ?? 0, record2.lastUsedAt, record2.lease?.leaseSeenAt ?? 0);
+}
+function unleasedSince(record2) {
+  return record2.lease == null && record2.detachedAt !== void 0 ? record2.detachedAt : lastActive(record2);
+}
+function inGroup(record2, group) {
+  return record2.provider === group.provider && record2.repositoryKey === group.repositoryKey && (record2.template ?? "") === group.template;
+}
+function pickForClaim(machines, claimant, clock) {
+  const group = machines.filter(
+    (m) => shareable(m) && m.status !== "deleting" && inGroup(m, claimant)
+  );
+  const own2 = group.find((m) => m.lease?.worktreeId === claimant.worktreeId);
+  if (own2 !== void 0) return own2;
+  const affinity = (m) => m.lastWorktreeId === claimant.worktreeId ? 1 : 0;
+  return group.filter((m) => heldBy3(m, clock) === null).sort((a, b) => affinity(b) - affinity(a) || lastActive(b) - lastActive(a))[0];
+}
+async function claimLease(claimant, options) {
+  const scope3 = claimant.scope ?? machineScope();
+  const clock = clockOf2(options, scope3);
+  let claimed = null;
+  await changeMachinesSoon(
+    options.env,
+    (machines) => {
+      const pick = pickForClaim(machines, claimant, clock);
+      if (pick === void 0) return machines;
+      claimed = {
+        ...pick,
+        worktreeId: claimant.worktreeId,
+        worktreeRoot: claimant.worktreeRoot,
+        scope: scope3,
+        lastWorktreeId: claimant.worktreeId,
+        status: "awake",
+        lastUsedAt: options.at,
+        lease: {
+          worktreeId: claimant.worktreeId,
+          worktreeRoot: claimant.worktreeRoot,
+          scope: scope3,
+          leaseSeenAt: options.at
+        }
+      };
+      return machines.map((m) => isKey2(m, pick) ? claimed : m);
+    },
+    options.signal
+  );
+  return claimed;
+}
+async function renewLease(key3, holder, options) {
+  let held4 = false;
+  await changeMachinesSoon(
+    options.env,
+    (machines) => machines.map((m) => {
+      if (!isKey2(m, key3) || m.status === "deleting" || m.lease?.worktreeId !== holder) return m;
+      held4 = true;
+      return { ...m, lease: { ...m.lease, leaseSeenAt: options.at } };
+    }),
+    options.signal
+  );
+  return held4;
+}
+async function releaseLease(key3, holder, options) {
+  const clock = clockOf2(options, machineScope());
+  let released = null;
+  let evicted = [];
+  await changeMachinesSoon(
+    options.env,
+    (machines) => {
+      const freed = machines.map((m) => {
+        if (!isKey2(m, key3) || m.status === "deleting" || m.lease?.worktreeId !== holder) return m;
+        released = { ...m, status: options.status, lease: null, detachedAt: options.at };
+        return released;
+      });
+      const record2 = released ?? freed.find((m) => isKey2(m, key3));
+      if (record2 === void 0 || !shareable(record2)) return freed;
+      const group = {
+        provider: record2.provider,
+        repositoryKey: record2.repositoryKey,
+        template: record2.template ?? ""
+      };
+      const doomed = evictions(freed, group, options.cap, clock);
+      evicted = doomed.map(({ record: r }) => ({ ...r, status: "deleting" }));
+      return freed.map((m) => evicted.find((e) => isKey2(e, m)) ?? m);
+    },
+    options.signal
+  );
+  return { released, evicted };
+}
+function evictions(machines, group, cap2, clock) {
+  const of = (record2, why2) => ({
+    record: record2,
+    why: why2,
+    idleMs: Math.max(0, clock.now - unleasedSince(record2)),
+    gone: record2.scope === clock.here && worktreePresence(record2.worktreeRoot) === "gone"
+  });
+  const free = machines.filter(
+    (m) => shareable(m) && m.status !== "deleting" && inGroup(m, group) && heldBy3(m, clock) === null
+  );
+  const aged = cap2.keepHours > 0 ? free.filter((m) => clock.now - unleasedSince(m) >= cap2.keepHours * HOUR_MS) : [];
+  const rest2 = free.filter((m) => !aged.includes(m)).map((m) => of(m, "keep")).sort(
+    (a, b) => Number(b.gone) - Number(a.gone) || unleasedSince(a.record) - unleasedSince(b.record)
+  );
+  return [
+    ...aged.map((m) => of(m, "age")),
+    ...rest2.slice(0, Math.max(0, rest2.length - Math.max(0, cap2.keep)))
+  ];
+}
+function isKey2(m, key3) {
+  return m.provider === key3.provider && m.id === key3.id;
+}
+function clockOf2(options, here) {
+  return {
+    now: options.at,
+    here,
+    daemonLive: options.daemonLive ?? ((root) => recordedDaemonLiveness(root))
+  };
+}
+var HEARTBEAT_MS, LEASE_TTL_MS2, HOUR_MS;
+var init_lease = __esm({
+  "src/core/runner-host/remote/lease.ts"() {
+    "use strict";
+    init_ensure();
+    init_machines_store();
+    init_presence();
+    init_provider();
+    HEARTBEAT_MS = 6e4;
+    LEASE_TTL_MS2 = 10 * 6e4;
+    HOUR_MS = 36e5;
+  }
+});
+
 // src/core/runner-host/remote/prune-unused.ts
 var prune_unused_exports = {};
 __export(prune_unused_exports, {
@@ -68168,6 +68507,7 @@ __export(prune_unused_exports, {
   causeText: () => causeText3,
   detachedSince: () => detachedSince,
   durationText: () => durationText2,
+  shareableCauses: () => shareableCauses,
   stillUnused: () => stillUnused,
   unusedCause: () => unusedCause
 });
@@ -68189,7 +68529,7 @@ function unusedCause(record2, context2) {
     how2 = "crashed";
   } else return null;
   const idleMs = context2.now - since;
-  if (idleMs < hours * HOUR_MS) return null;
+  if (idleMs < hours * HOUR_MS2) return null;
   const live = daemonOf(record2, context2);
   if (live === "alive") return null;
   if (live === "unknown") return DAEMON_UNKNOWN;
@@ -68208,6 +68548,33 @@ function own(record2, context2) {
 function daemonOf(record2, context2) {
   return own(record2, context2) ? context2.daemonLive(record2.worktreeRoot) : "absent";
 }
+function shareableCauses(machines, context2) {
+  const clock = {
+    now: context2.now,
+    here: context2.here,
+    daemonLive: context2.daemonLive
+  };
+  const expired = machines.filter((m) => m.lease != null && leaseExpired(m.lease, clock));
+  const evicted = [];
+  const seen2 = /* @__PURE__ */ new Set();
+  for (const m of machines) {
+    const group = {
+      provider: m.provider,
+      repositoryKey: m.repositoryKey,
+      template: m.template ?? ""
+    };
+    const name3 = JSON.stringify(group);
+    const lane = context2.lanes[m.repositoryKey];
+    if (seen2.has(name3) || heldBy3(m, clock) !== null) continue;
+    seen2.add(name3);
+    if (lane === void 0 || lane.provider !== m.provider) continue;
+    const cap2 = { keep: keepOf(lane), keepHours: keepHoursOf(lane) };
+    for (const { record: record2, why: why2, idleMs, gone: gone6 } of evictions(machines, group, cap2, clock)) {
+      evicted.push({ record: record2, cause: { kind: "evicted", why: why2, idleMs, gone: gone6, ...cap2 } });
+    }
+  }
+  return { expired, evicted };
+}
 function durationText2(ms2) {
   const minutes2 = Math.max(0, Math.floor(ms2 / 6e4));
   const hours = Math.floor(minutes2 / 60);
@@ -68217,15 +68584,20 @@ function causeText3(cause, worktreeRoot2) {
   if (cause.kind === "worktree-removed") return `of removed worktree ${worktreeRoot2}`;
   if (cause.kind === "unfinished")
     return `of worktree ${worktreeRoot2}, whose delete was not finished`;
+  if (cause.kind === "evicted") {
+    const last = `of ${cause.gone ? "removed " : ""}worktree ${worktreeRoot2}, unleased`;
+    return cause.why === "age" ? `${last} for ${durationText2(cause.idleMs)} (keepHours ${cause.keepHours})` : `${last}, over keep ${cause.keep} for its repository and template`;
+  }
   const idle2 = durationText2(cause.idleMs);
   return cause.how === "detached" ? `of worktree ${worktreeRoot2}, no daemon for ${idle2}` : `of worktree ${worktreeRoot2}, no live daemon and unused for ${idle2}`;
 }
-var HOUR_MS, WORKTREE_REMOVED, UNFINISHED, DAEMON_LIVE, DAEMON_UNKNOWN;
+var HOUR_MS2, WORKTREE_REMOVED, UNFINISHED, DAEMON_LIVE, DAEMON_UNKNOWN;
 var init_prune_unused2 = __esm({
   "src/core/runner-host/remote/prune-unused.ts"() {
     "use strict";
+    init_lease();
     init_settings();
-    HOUR_MS = 36e5;
+    HOUR_MS2 = 36e5;
     WORKTREE_REMOVED = { kind: "worktree-removed" };
     UNFINISHED = { kind: "unfinished" };
     DAEMON_LIVE = "a daemon of its worktree is live";
@@ -68249,7 +68621,7 @@ async function claimForDelete(record2, cause, options) {
   await changeMachinesSoon(
     options.env,
     (machines) => machines.map((now) => {
-      if (now.provider !== record2.provider || now.worktreeId !== record2.worktreeId) return now;
+      if (!sameRecord(now, record2)) return now;
       const why2 = keptBecause(record2, cause, now, options);
       if (why2 !== void 0) {
         result = why2;
@@ -68269,16 +68641,30 @@ function keptBecause(record2, cause, now, options) {
   if (now.status === "deleting") return void 0;
   if (cause.kind === "unfinished") return "it was used again";
   if (cause.kind === "unused") return stillUnused(record2, now, options.context) ?? void 0;
+  if (cause.kind === "evicted") return stillUnleased(record2, now, options.context);
   const presence = worktreePresence(now.worktreeRoot);
   if (presence === "present") return "its worktree is there again";
   return presence === "unknown" ? UNCHECKED : void 0;
+}
+function sameRecord(now, record2) {
+  if (now.provider !== record2.provider) return false;
+  return shareable(record2) ? now.id === record2.id : now.worktreeId === record2.worktreeId;
+}
+function stillUnleased(record2, now, context2) {
+  if (now.status !== record2.status || now.lastUsedAt !== record2.lastUsedAt || now.detachedAt !== record2.detachedAt) {
+    return "it was used again";
+  }
+  const clock = { now: context2.now, here: context2.here, daemonLive: context2.daemonLive };
+  return heldBy3(now, clock) === null ? void 0 : "it is leased again";
 }
 var UNCHECKED;
 var init_machine_claim = __esm({
   "src/core/runner-host/remote/machine-claim.ts"() {
     "use strict";
+    init_lease();
     init_machines_store();
     init_presence();
+    init_provider();
     init_prune_unused2();
     UNCHECKED = "its worktree could not be checked";
   }
@@ -68298,6 +68684,7 @@ async function pruneRemovedWorktrees(options) {
       problem: { path: read7.path, text: read7.problem },
       gone: 0,
       unused: 0,
+      evicted: 0,
       outcomes: [],
       aborted: false
     };
@@ -68308,12 +68695,12 @@ async function pruneRemovedWorktrees(options) {
     options.report?.(outcome2);
   };
   const context2 = unusedContext(options);
-  const { targets: targets3, gone: gone6, claim } = sorted4(read7.machines, scope3, context2, note);
-  const counts = { gone: gone6, unused: targets3.length - gone6 };
+  const { targets: targets3, gone: gone6, claim, expired, evicted } = sorted4(read7.machines, scope3, context2, note);
+  const counts = { gone: gone6, unused: targets3.length - gone6, evicted };
   const aborted2 = () => ({ ...counts, outcomes: outcomes2, aborted: true });
-  if (claim.length > 0 && options.dryRun !== true) {
+  if (claim.length + expired.length > 0 && options.dryRun !== true) {
     try {
-      await changeMachinesSoon(env, claiming(claim, scope3), signal3);
+      await changeMachinesSoon(env, claiming(claim, scope3, expired), signal3);
     } catch {
       if (signal3?.aborted === true) return aborted2();
     }
@@ -68343,8 +68730,15 @@ function sorted4(machines, scope3, context2, note) {
   const gone6 = [];
   const unused = [];
   const claim = [];
+  const shared2 = [];
   for (const record2 of machines) {
     if (scope3 !== void 0 && (record2.scope ?? scope3) !== scope3) continue;
+    if (shareable(record2)) {
+      if (scope3 !== void 0 && record2.scope === void 0) claim.push(record2);
+      if (record2.status === "deleting") unused.push({ record: record2, cause: UNFINISHED });
+      else shared2.push(record2);
+      continue;
+    }
     const presence = worktreePresence(record2.worktreeRoot);
     if (presence === "gone") gone6.push({ record: record2, cause: WORKTREE_REMOVED });
     else if (presence === "unknown") note({ kind: "kept", record: record2, reason: UNKNOWN3 });
@@ -68355,7 +68749,14 @@ function sorted4(machines, scope3, context2, note) {
       else if (cause !== null) unused.push({ record: record2, cause });
     }
   }
-  return { targets: [...gone6, ...unused], gone: gone6.length, claim };
+  const { expired, evicted } = shareableCauses(shared2, context2);
+  return {
+    targets: [...gone6, ...unused, ...evicted],
+    gone: gone6.length,
+    claim,
+    expired,
+    evicted: evicted.length
+  };
 }
 async function releaseOne(target, options, context2) {
   const { env, signal: signal3 } = options;
@@ -68389,11 +68790,14 @@ async function releaseOne(target, options, context2) {
     };
   }
 }
-function claiming(records, scope3) {
+function claiming(records, scope3, expired) {
   const ids = new Set(records.map((r) => `${r.provider}\0${r.worktreeId}\0${r.id}`));
-  return (machines) => machines.map(
-    (m) => m.scope === void 0 && ids.has(`${m.provider}\0${m.worktreeId}\0${m.id}`) ? { ...m, scope: scope3 } : m
-  );
+  const stale3 = new Map(expired.map((r) => [`${r.provider}\0${r.id}`, r.lease]));
+  return (machines) => machines.map((m) => {
+    const seen2 = stale3.get(`${m.provider}\0${m.id}`);
+    const unleased = seen2 != null && m.lease?.worktreeId === seen2.worktreeId && m.lease.leaseSeenAt === seen2.leaseSeenAt ? { ...m, lease: null } : m;
+    return scope3 !== void 0 && unleased.scope === void 0 && ids.has(`${m.provider}\0${m.worktreeId}\0${m.id}`) ? { ...unleased, scope: scope3 } : unleased;
+  });
 }
 function message2(error) {
   return error instanceof Error ? error.message : String(error);
@@ -68433,6 +68837,7 @@ var init_prune3 = __esm({
     init_machine_claim();
     init_machines_store();
     init_presence();
+    init_provider();
     init_providers();
     init_prune_unused2();
     init_settings();
@@ -68799,10 +69204,10 @@ var init_compute = __esm({
 });
 
 // src/core/lint/pass/keys.ts
-import { createHash as createHash50 } from "node:crypto";
+import { createHash as createHash51 } from "node:crypto";
 import { extname as extname10 } from "node:path";
 function sha2563(text3) {
-  return createHash50("sha256").update(text3).digest("hex");
+  return createHash51("sha256").update(text3).digest("hex");
 }
 function sortedUnique(paths) {
   return [...new Set(paths)].sort();
@@ -71622,14 +72027,14 @@ var init_install = __esm({
 });
 
 // src/core/scheduler/install-stamp.ts
-import { createHash as createHash51 } from "node:crypto";
+import { createHash as createHash52 } from "node:crypto";
 import { lstat as lstat11, readdir as readdir7 } from "node:fs/promises";
 import { join as join159 } from "node:path";
 async function entriesPart(dir2) {
   try {
     const names9 = (await readdir7(dir2)).filter((name3) => !name3.startsWith(".")).sort();
     if (names9.length === 0) return "-";
-    return createHash51("sha1").update(names9.join("\0")).digest("hex");
+    return createHash52("sha1").update(names9.join("\0")).digest("hex");
   } catch (error) {
     if (isMissing(error) || error.code === "ENOTDIR") return "-";
     throw error;
@@ -71995,6 +72400,24 @@ var init_narrow_run = __esm({
     init_slow();
     REINSTALLED_REASON = "dependencies were removed under the running daemon (a reinstall)";
     NARROW_PROMOTION_MS = 1e4;
+  }
+});
+
+// src/core/scheduler/owed-at-start.ts
+function storeOwesAtStart(store, worktreeId, rows = store.testFileKeys.list(worktreeId)) {
+  if (rows.some((row2) => row2.pending !== null)) return true;
+  if (readHeldFiles(store, worktreeId).length > 0) return true;
+  const failureKeys2 = failureKeysOnce(store, worktreeId);
+  return rows.some(
+    // `usedAt` 0: reading for a wake is not a lookup hit (D8).
+    (row2) => row2.key !== null && heldFailure(store, worktreeId, store.results.byKey(row2.key, 0), failureKeys2) !== void 0
+  );
+}
+var init_owed_at_start = __esm({
+  "src/core/scheduler/owed-at-start.ts"() {
+    "use strict";
+    init_inherited();
+    init_held();
   }
 });
 
@@ -74809,6 +75232,80 @@ var init_stored_keys = __esm({
   }
 });
 
+// src/core/scheduler/wake-hint.ts
+function isRunnerConfigPath(path) {
+  return RUNNER_CONFIG.test(path);
+}
+function anyTestRelevant(paths, sources) {
+  if (paths.length === 0) return false;
+  const quick = paths.some(
+    (path) => sources.listed.has(path) || sources.inClosureIndex(path) || touchesInstall(path) || LOCKFILE.test(path) || isRunnerConfigPath(path)
+  );
+  if (quick) return true;
+  const inputs2 = declaredInputs(sources.policy);
+  if (paths.some(inputs2)) return true;
+  if (!sources.hasClosureIndex) {
+    const included = includedTests(sources.policy);
+    if (paths.some((path) => isCodePath(path) || included(path))) return true;
+  }
+  const stored4 = sources.storedClosurePaths();
+  return paths.some((path) => stored4.has(path));
+}
+async function dirtyPaths(root) {
+  try {
+    const status4 = await runGit(root, [
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all",
+      "--ignore-submodules=all",
+      "--no-renames"
+    ]);
+    return splitNul(status4).map((line) => line.slice(3));
+  } catch {
+    return null;
+  }
+}
+function isCodePath(path) {
+  const dot = path.lastIndexOf(".");
+  return dot > path.lastIndexOf("/") && Object.hasOwn(CODE_EXTENSIONS, path.slice(dot));
+}
+function declaredInputs(policy) {
+  const { inputs: inputs2 } = policy;
+  const globs4 = Array.isArray(inputs2) ? inputs2 : Object.values(inputs2).flat();
+  return safeMatcher(globs4);
+}
+function includedTests(policy) {
+  const globs4 = [...policy.nodeTest, ...policy.pytest].flatMap(
+    (entry4) => entry4.include.map((glob2) => under3(entry4.cwd, glob2))
+  );
+  return safeMatcher(globs4);
+}
+function under3(cwd, glob2) {
+  const base = (cwd ?? "").replace(/^\.\/?/, "").replace(/\/+$/, "");
+  const rest2 = glob2.replace(/^\.\//, "");
+  return base === "" ? rest2 : `${base}/${rest2}`;
+}
+function safeMatcher(globs4) {
+  try {
+    return createInputMatcher(globs4);
+  } catch {
+    return () => true;
+  }
+}
+var RUNNER_CONFIG, LOCKFILE;
+var init_wake_hint = __esm({
+  "src/core/scheduler/wake-hint.ts"() {
+    "use strict";
+    init_git();
+    init_glob();
+    init_code();
+    init_install();
+    RUNNER_CONFIG = /(?:^|\/)(?:(?:vitest|vite|jest)\.(?:config|workspace)(?:\.[\w-]+)*\.[cm]?[jt]sx?|vitest\.workspace\.json|jest\.config\.json|pytest\.ini|pyproject\.toml|setup\.cfg|tox\.ini|conftest\.py|tsconfig[\w.-]*\.json|squeal\.config\.json)$/;
+    LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|Pipfile\.lock|requirements[\w.-]*\.txt)$/;
+  }
+});
+
 // src/core/scheduler/wakes.ts
 import { AsyncLocalStorage as AsyncLocalStorage3 } from "node:async_hooks";
 function inOrder2(a, b) {
@@ -75224,6 +75721,7 @@ var init_scheduler2 = __esm({
     init_mutex();
     init_narrow_asks_row();
     init_narrow_run();
+    init_owed_at_start();
     init_pool_wait();
     init_proven_observed();
     init_queue();
@@ -75244,6 +75742,7 @@ var init_scheduler2 = __esm({
     init_store_decision();
     init_stored_keys();
     init_tiers();
+    init_wake_hint();
     init_wakes();
     init_warm_up();
     init_yields();
@@ -75409,7 +75908,7 @@ var init_scheduler2 = __esm({
         pump: () => this.#pump(),
         backgroundError: (subject, error) => this.#backgroundError(subject, error),
         applied: () => this.#stepOutside([{ kind: "runner-work-applied" }]),
-        deferred: () => this.#keyingDeferred(),
+        deferred: () => this.#runnerDeferred(),
         // Spec 021 D2: a refinement's writes wait a slice and are tried again, as the pump's are.
         busy: () => {
           const waits2 = this.options.busyWaits;
@@ -75501,6 +76000,8 @@ var init_scheduler2 = __esm({
       #awaitingInstall = false;
       /** Spec 026 D1: the start keyed nothing (`deferredStart`); the first explicit request runs the baseline. */
       #baselineOwed = false;
+      /** Spec 026 D14.3: work owed at start wakes the dormant remote once the start ends. */
+      #wakeAtStart = false;
       /** Paths no runner saw change: edits the baseline queues recent (review wave 11, S2; `scan`). */
       #waitChanges = [];
       /** The install went under this scheduler: it stores nothing more (`#reinstall`, task 001-113). */
@@ -75618,9 +76119,16 @@ var init_scheduler2 = __esm({
           this.#awaitingInstall = missing2 !== null;
           if (missing2 !== null) startWaiting(context2, ledger, missing2);
           else await this.#start(context2, ledger);
-          if (missing2 === null && this.#takeRetries(context2, ledger)) ledger.commit();
+          if (missing2 === null && this.#takeRetries(context2, ledger)) {
+            ledger.commit();
+            this.#wakeDormant();
+          }
           this.#context = context2;
         }, "starting the scheduler");
+        if (this.#wakeAtStart) {
+          this.#wakeAtStart = false;
+          this.#wakeDormant();
+        }
         this.#pump();
       }
       /**
@@ -75674,6 +76182,7 @@ var init_scheduler2 = __esm({
         if (this.#baselineOwed && committing.length > 0) {
           const { head: head2 } = await context2.head();
           if (head2 !== ledger.revision.head) {
+            this.#gate?.wakeRemote();
             const hold = this.#gate?.hold(committing);
             try {
               await this.#catchUp(context2, ledger);
@@ -75699,7 +76208,10 @@ var init_scheduler2 = __esm({
         this.#groups.preempt();
         this.#stepOutside([{ kind: "revision", revision: applied.revision }]);
         this.#runnerWork.queueRefine(applied.revision, applied.content, touched2);
-        if (this.#owesKeying() && !this.#keyingDeferred()) this.#wakeLater([]);
+        if (this.#owesKeying() && !this.#runnerDeferred()) this.#wakeLater([]);
+        else if (this.#dormantWakes(applied.revision.changes.map((change4) => change4.path))) {
+          this.#wakeDormant();
+        }
       }
       /**
        * Spec 011 C4 step 3 as amended (task 011-23): files with no result at
@@ -75759,14 +76271,75 @@ var init_scheduler2 = __esm({
        * request (`#wakeKeying`).
        */
       async #start(context2, ledger) {
-        if (!this.#keyingDeferred()) return this.#baseline(context2, ledger);
+        if (!this.#runnerDeferred()) return this.#baseline(context2, ledger);
+        const stored4 = this.#remoteDormant() && !this.#keyingDeferred() && storeOwesAtStart(context2.store, context2.worktreeId);
         stopWaiting(context2);
         deferredStart(context2, ledger);
         this.#baselineOwed = true;
+        if (this.#remoteDormant() && (stored4 || await this.#owedAtStart(context2, ledger))) {
+          this.#wakeDormant();
+        }
       }
       /** Spec 026 D1: whether runner keying waits for no request; read from the policy each time. */
       #keyingDeferred() {
         return keyingDeferred(this.#context?.policy ?? this.options.policy);
+      }
+      /**
+       * Spec 026 D14.2: runner work waits for a request or a wake: the policy
+       * defers the keying (D1), or the remote is dormant. The D2 exit and the
+       * listing wait read `keyingDeferred` alone.
+       */
+      #runnerDeferred() {
+        return this.#keyingDeferred() || this.#remoteDormant();
+      }
+      /** Spec 026 D14.2: the remote lane is dormant (`RunnerGate.remoteDormant`). */
+      #remoteDormant() {
+        return this.#gate?.remoteDormant() ?? false;
+      }
+      /**
+       * Spec 026 D14.4, D14.5: whether `paths` wake a dormant remote: one is
+       * test-relevant, and the policy keys without a request. Under a policy
+       * that defers the keying, D1's explicit requests wake it.
+       */
+      #dormantWakes(paths) {
+        if (!this.#remoteDormant() || this.#keyingDeferred()) return false;
+        const { context: context2, ledger } = this.#started();
+        return anyTestRelevant(paths, this.#wakeHint(context2, ledger));
+      }
+      /** D14.4: what the wake hint reads, from this worktree's ledger and key index and the store. */
+      #wakeHint(context2, ledger) {
+        const { reverse } = context2.keys.index;
+        return {
+          policy: context2.policy,
+          listed: new Set([...ledger.files.values()].map((file) => file.ref.path)),
+          inClosureIndex: (path) => reverse.referencing([path]).length > 0,
+          hasClosureIndex: ledger.files.size > 0,
+          storedClosurePaths: () => new Set(context2.store.testFiles.list().flatMap((record2) => record2.closure.paths))
+        };
+      }
+      /**
+       * D14.3: work owed at start beside the store's (`storeOwesAtStart`, read
+       * before the rows lose their keys): a test-relevant path dirty against
+       * `HEAD`. A queued retry is told apart (`start`). Under a policy that
+       * defers the keying, nothing is owed here (`#wakeDormant`).
+       */
+      async #owedAtStart(context2, ledger) {
+        if (this.#keyingDeferred()) return false;
+        const dirty = await dirtyPaths(this.options.root);
+        return dirty === null || anyTestRelevant(dirty, this.#wakeHint(context2, ledger));
+      }
+      /**
+       * D14.5: wakes a dormant remote and runs D1's catch-up once the turn
+       * ends; asked during the start, once the start has set its context.
+       */
+      #wakeDormant() {
+        if (!this.#remoteDormant() || this.#keyingDeferred()) return;
+        if (this.#context === null) {
+          this.#wakeAtStart = true;
+          return;
+        }
+        this.#gate?.wakeRemote();
+        this.#wakeLater(ALL_RUNNERS);
       }
       /** Spec 026 D1.2: the start's baseline or runner work is owed to the next wake. */
       #owesKeying() {
@@ -75785,6 +76358,7 @@ var init_scheduler2 = __esm({
        */
       async #wakeKeying(runners2) {
         if (this.#closed || this.#context === null) return;
+        this.#gate?.wakeRemote();
         const hold = this.#gate?.hold(runners2);
         try {
           const opened3 = this.#gate?.owing(hold?.runners ?? []) ?? [];
@@ -75846,10 +76420,14 @@ var init_scheduler2 = __esm({
        * that keyed nothing, opens when a path is neither a listed test file
        * nor read by one, such as a test file added since.
        */
-      #namedWake(paths) {
+      #namedWake(paths, read7) {
         const context2 = this.#context;
         const ledger = this.#ledger;
         if (context2 === null || !ledger || paths.length === 0) return null;
+        if (read7 === "snapshot") return null;
+        if (this.#remoteDormant()) {
+          return anyTestRelevant(paths, this.#wakeHint(context2, ledger)) ? ALL_RUNNERS : null;
+        }
         const { reverse } = context2.keys.index;
         const listed15 = new Set([...ledger.files.values()].map((file) => file.ref.path));
         const unresolved = paths.some(
@@ -76114,7 +76692,7 @@ var init_scheduler2 = __esm({
         if (this.#closed || !this.#context || !this.#ledger) return;
         const ledger = this.#ledger;
         const stopping = stopRunners(this.#started().context.policy);
-        if (stopping.length > 0 && this.#owesFor(stopping)) {
+        if (stopping.length > 0 && !this.#remoteDormant() && this.#owesFor(stopping)) {
           void this.#wakes.track(
             () => this.#wakeKeying(stopping).then(() => this.#groups.nudge(ledger)).catch(
               (error) => this.#backgroundError("could not open the runner for Stop", error)
@@ -76134,7 +76712,7 @@ var init_scheduler2 = __esm({
       }
       /** Row 018-28: an import's observed reads (`importRequest`), its mark busy-retried (row 011-323). */
       requestImports(projects2, imports2) {
-        const waits2 = !this.#keyingDeferred();
+        const waits2 = !this.#runnerDeferred();
         return this.#intake.take(
           importRequest(projects2, imports2, () => this.#runnerWork.queueObserved(), waits2)
         );
@@ -76147,8 +76725,8 @@ var init_scheduler2 = __esm({
        * worktree's key index holds each of `paths`, read from memory under the
        * lock with the revision they hold at. Before the start, the revision only.
        */
-      async readers(paths) {
-        const wake = this.#namedWake(paths);
+      async readers(paths, read7 = "wait") {
+        const wake = this.#namedWake(paths, read7);
         if (wake !== null) await this.#wakeKeying(wake);
         return this.#lock.run(() => {
           const revision = this.status().revision;
@@ -76397,7 +76975,7 @@ var init_scheduler2 = __esm({
        */
       async #queueRewalk() {
         if (this.#admit().halted || this.#context === null) return false;
-        if (this.#keyingDeferred()) return false;
+        if (this.#runnerDeferred()) return false;
         this.#rewalk ??= new ImportRewalk(this.options.squealVersion);
         const rewalk = this.#rewalk;
         return this.#lock.run(() => {
@@ -77143,9 +77721,9 @@ var init_readdirp = __esm({
       }
       // Synchronous in dirent mode; returns a promise only when stats are needed.
       _formatEntry(dirent, path) {
-        const basename48 = this._isDirent ? dirent.name : dirent;
-        const fullPath = pjoin(path, basename48);
-        const entry4 = { path: fullPath.slice(this._relStart), fullPath, basename: basename48 };
+        const basename49 = this._isDirent ? dirent.name : dirent;
+        const fullPath = pjoin(path, basename49);
+        const entry4 = { path: fullPath.slice(this._relStart), fullPath, basename: basename49 };
         if (this._isDirent) {
           entry4.dirent = dirent;
           return entry4;
@@ -77686,9 +78264,9 @@ var init_handler = __esm({
       _watchWithNodeFs(path, listener) {
         const opts = this.fsw.options;
         const directory = sp.dirname(path);
-        const basename48 = sp.basename(path);
+        const basename49 = sp.basename(path);
         const parent2 = this.fsw._getWatchedDir(directory);
-        parent2.add(basename48);
+        parent2.add(basename49);
         const absolutePath = sp.resolve(path);
         const options = {
           persistent: opts.persistent
@@ -77698,7 +78276,7 @@ var init_handler = __esm({
         let closer;
         if (opts.usePolling) {
           const enableBin = opts.interval !== opts.binaryInterval;
-          options.interval = enableBin && isBinaryPath(basename48) ? opts.binaryInterval : opts.interval;
+          options.interval = enableBin && isBinaryPath(basename49) ? opts.binaryInterval : opts.interval;
           closer = setFsWatchFileListener(path, absolutePath, options, {
             listener,
             rawEmitter: this.fsw._emitRaw
@@ -77720,11 +78298,11 @@ var init_handler = __esm({
         if (this.fsw.closed) {
           return;
         }
-        const dirname92 = sp.dirname(file);
-        const basename48 = sp.basename(file);
-        const parent2 = this.fsw._getWatchedDir(dirname92);
+        const dirname93 = sp.dirname(file);
+        const basename49 = sp.basename(file);
+        const parent2 = this.fsw._getWatchedDir(dirname93);
         let prevStats = stats;
-        if (parent2.has(basename48))
+        if (parent2.has(basename49))
           return;
         const listener = async (path, newStats) => {
           if (!this.fsw._throttle(THROTTLE_MODE_WATCH, file, 5))
@@ -77749,9 +78327,9 @@ var init_handler = __esm({
                 prevStats = newStats2;
               }
             } catch (error) {
-              this.fsw._remove(dirname92, basename48);
+              this.fsw._remove(dirname93, basename49);
             }
-          } else if (parent2.has(basename48)) {
+          } else if (parent2.has(basename49)) {
             const at2 = newStats.atimeMs;
             const mt = newStats.mtimeMs;
             if (!at2 || at2 <= mt || mt !== prevStats.mtimeMs) {
@@ -80705,7 +81283,7 @@ var init_enumerate2 = __esm({
 });
 
 // src/runners/pytest/environment/fingerprint.ts
-import { createHash as createHash52 } from "node:crypto";
+import { createHash as createHash53 } from "node:crypto";
 import { realpathSync as realpathSync27, statSync as statSync42 } from "node:fs";
 import { join as join172 } from "node:path";
 function readEnvironmentFiles(env, python) {
@@ -80730,7 +81308,7 @@ function readEnvironmentFiles(env, python) {
   };
 }
 function environmentFingerprint2(files6) {
-  return createHash52("sha256").update(JSON.stringify(files6)).digest("hex");
+  return createHash53("sha256").update(JSON.stringify(files6)).digest("hex");
 }
 function interpreterStat(python) {
   try {
@@ -80932,7 +81510,7 @@ async function runProject(context2, testFiles3, runOptions) {
   const { root, project, environment, options } = context2;
   const note = syncNote(project, environment.fingerprint, currentFingerprint(root, environment));
   if (note !== null) return { kind: "moved", report: unavailable4(note) };
-  const inGroup = groupRun2(runOptions.lane);
+  const inGroup2 = groupRun2(runOptions.lane);
   const run10 = await runPytest({
     root,
     project,
@@ -80941,9 +81519,9 @@ async function runProject(context2, testFiles3, runOptions) {
     logDir: join174(runOptions.logDir, "pytest", encodeURIComponent(project.name)),
     timeoutMs: runOptions.timeoutMs,
     // A group's tier starts every file it holds, each alone (004 D2, 007 D6, 019 D3).
-    ...concurrencyOf2(inGroup, options.concurrency?.(), runOptions.workers),
+    ...concurrencyOf2(inGroup2, options.concurrency?.(), runOptions.workers),
     ...options.batchSize === void 0 ? {} : { batchSize: options.batchSize() },
-    ...inGroup ? { alone: () => true } : {},
+    ...inGroup2 ? { alone: () => true } : {},
     ...options.cacheDir === void 0 ? {} : { cacheDir: options.cacheDir },
     childEnv: childEnvOf2(options, runOptions.childEnv),
     ...runOptions.stop === void 0 ? {} : { signal: runOptions.stop },
@@ -80963,8 +81541,8 @@ async function runProject(context2, testFiles3, runOptions) {
   };
   return { kind: "ran", run: run10, report: report4 };
 }
-function concurrencyOf2(inGroup, size, workers) {
-  if (inGroup) return {};
+function concurrencyOf2(inGroup2, size, workers) {
+  if (inGroup2) return {};
   if (workers === void 0) return size === void 0 ? {} : { concurrency: size };
   const granted = Math.max(1, Math.floor(workers));
   return { concurrency: size === void 0 ? granted : Math.min(size, granted) };
@@ -81015,7 +81593,7 @@ var init_adapter_run = __esm({
 });
 
 // src/runners/pytest/environment/hash.ts
-import { createHash as createHash53 } from "node:crypto";
+import { createHash as createHash54 } from "node:crypto";
 import { realpathSync as realpathSync29 } from "node:fs";
 import { delimiter as delimiter10, join as join175 } from "node:path";
 function runEnvironment(env, project, source2 = process.env) {
@@ -81061,7 +81639,7 @@ function environmentHash2(inputs2) {
     Object.entries(project.env).sort(([a], [b]) => compare(a, b)),
     Object.entries(inputs2.variables).sort(([a], [b]) => compare(a, b))
   ]);
-  return createHash53("sha256").update(encoded).digest("hex");
+  return createHash54("sha256").update(encoded).digest("hex");
 }
 function worktreeEditables(root, directUrls) {
   const stems = [];
@@ -82301,8 +82879,8 @@ var init_graph4 = __esm({
         for (const path of changed2.map((p) => this.abs(p))) {
           if (index.closures.has(path)) direct2.add(path);
           if (basename36(path) === "conftest.py") {
-            const under5 = dirname75(path) + sep34;
-            for (const file of this.testFiles) if (file.startsWith(under5)) direct2.add(file);
+            const under6 = dirname75(path) + sep34;
+            for (const file of this.testFiles) if (file.startsWith(under6)) direct2.add(file);
           }
           for (const file of index.holdersOf(path)) {
             const node2 = this.table.node(file);
@@ -82678,10 +83256,10 @@ __export(pytest_runners_exports, {
   createPytestRunners: () => createPytestRunners,
   pytestCacheDir: () => pytestCacheDir
 });
-import { createHash as createHash54 } from "node:crypto";
+import { createHash as createHash55 } from "node:crypto";
 import { join as join183 } from "node:path";
 function pytestCacheDir(stateDir, root, project) {
-  const id = createHash54("sha256").update(`${root}\0${project}`).digest("hex").slice(0, 16);
+  const id = createHash55("sha256").update(`${root}\0${project}`).digest("hex").slice(0, 16);
   return join183(stateDir, "pytest", id);
 }
 function createPytestRunners(projects2, options) {
@@ -83895,10 +84473,10 @@ __export(jest_runners_exports, {
   createJestRunners: () => createJestRunners,
   jestCacheDir: () => jestCacheDir
 });
-import { createHash as createHash55 } from "node:crypto";
+import { createHash as createHash56 } from "node:crypto";
 import { join as join188 } from "node:path";
 function jestCacheDir(stateDir, root, project) {
-  const id = createHash55("sha256").update(`${root}\0${project}`).digest("hex").slice(0, 16);
+  const id = createHash56("sha256").update(`${root}\0${project}`).digest("hex").slice(0, 16);
   return join188(stateDir, "jest", id);
 }
 function createJestRunners(projects2, options) {
@@ -84669,7 +85247,7 @@ var init_pace = __esm({
 });
 
 // src/core/code/crap/file.ts
-import { createHash as createHash56 } from "node:crypto";
+import { createHash as createHash57 } from "node:crypto";
 function fileCondition(loaders, listed15, set = () => loaderSet(loaders)) {
   if (!listed15) return { state: "pending", reason: "run", waiting: 0, ready: [] };
   if (loaders.length === 0) return { state: "unknown", cause: "no-loader", ready: [], set: set() };
@@ -84701,7 +85279,7 @@ function first(order2, value, at2) {
 function loaderSet(loaders) {
   const files6 = loaders.filter((l) => l.condition.kind !== "pending" || l.condition.reason !== "imports").map((l) => `${l.testFile.project}\0${l.testFile.path}`).sort(compare);
   if (files6.length === 0) return NO_LOADER_SET;
-  return createHash56("sha1").update(files6.join("\n")).digest("hex").slice(0, 16);
+  return createHash57("sha1").update(files6.join("\n")).digest("hex").slice(0, 16);
 }
 function runnersOf2(loaders) {
   const runners2 = loaders.flatMap(
@@ -84906,10 +85484,10 @@ var init_loader_map = __esm({
 });
 
 // src/core/code/crap/cache.ts
-import { createHash as createHash57 } from "node:crypto";
+import { createHash as createHash58 } from "node:crypto";
 function signatureOf2(file, threshold, loaders) {
   const records = loaders.map((l) => `${l.key} ${l.storedAt}`).sort(compare);
-  return createHash57("sha1").update(
+  return createHash58("sha1").update(
     [file.blob, `counter ${file.counterVersion}`, `crap ${threshold}`, ...records].join("\n")
   ).digest("hex");
 }
@@ -85065,7 +85643,7 @@ var init_cache = __esm({
           this.#records.delete(key3);
           return null;
         }
-        const digest2 = createHash57("sha1").update(bytes2).digest("hex");
+        const digest2 = createHash58("sha1").update(bytes2).digest("hex");
         const record2 = known4?.digest === digest2 ? known4.record : decodeRecord(bytes2);
         this.#records.set(key3, { digest: digest2, record: record2, epoch: this.#epoch });
         return record2;
@@ -89124,6 +89702,42 @@ var init_disk_check = __esm({
   }
 });
 
+// src/core/runner-host/remote/dormant.ts
+function runnersUsed(root, policy) {
+  const used = [];
+  if (runsVitest(root, policy)) used.push("vitest");
+  if (policy.nodeTest.length > 0) used.push("node-test");
+  if (policy.pytest.length > 0) used.push("pytest");
+  if ((policy.jest?.length ?? 0) > 0) used.push("jest");
+  return used;
+}
+function remoteDormancy(options) {
+  const { lane } = options;
+  const onDemand = startOf3(lane) === "on-demand";
+  let woken = !onDemand;
+  const keptEagerBy = () => {
+    if (!onDemand) return null;
+    const used = runnersUsed(options.root, options.policy());
+    return used.find((runner) => !lane.runners.includes(runner)) ?? null;
+  };
+  return {
+    dormant: () => !woken && keptEagerBy() === null,
+    wake: () => {
+      if (woken) return;
+      woken = true;
+      options.woke?.();
+    },
+    keptEagerBy
+  };
+}
+var init_dormant = __esm({
+  "src/core/runner-host/remote/dormant.ts"() {
+    "use strict";
+    init_runner2();
+    init_settings();
+  }
+});
+
 // src/core/runner-host/remote/admission.ts
 import { setTimeout as sleep22 } from "node:timers/promises";
 function createHostAdmission(open8, holdMs = ADMITTED_HOLD_MS) {
@@ -90823,7 +91437,11 @@ function withRemoteLane(options) {
     }
   }) : null;
   if (options.eager !== false) connect2();
+  const connectNow = () => {
+    if (!tried && !closed) connect2();
+  };
   return {
+    connectNow,
     ...here,
     name: local3.name,
     adapterVersion: local3.adapterVersion,
@@ -90950,6 +91568,140 @@ var init_lane = __esm({
   }
 });
 
+// src/core/runner-host/remote/share-lease.ts
+function shareLease(options) {
+  const { claimant, env } = options;
+  const live = options.daemonLive === void 0 ? {} : { daemonLive: options.daemonLive };
+  let held4 = null;
+  let timer = null;
+  let generation = 0;
+  const stop2 = () => {
+    if (timer !== null) clearInterval(timer);
+    timer = null;
+  };
+  const hold = (id) => {
+    stop2();
+    held4 = id;
+    const at2 = ++generation;
+    let renewing = false;
+    timer = setInterval(() => {
+      if (renewing) return;
+      renewing = true;
+      renewLease({ provider: claimant.provider, id }, claimant.worktreeId, {
+        env,
+        at: options.now()
+      }).then((still) => {
+        if (still || generation !== at2) return;
+        stop2();
+        held4 = null;
+        generation++;
+        options.lost(id);
+      }).catch((error) => {
+        options.log(`remote machine ${id}: lease not renewed: ${String(error)}`);
+      }).finally(() => {
+        renewing = false;
+      });
+    }, options.heartbeatMs);
+    timer.unref();
+  };
+  const drop2 = () => {
+    stop2();
+    held4 = null;
+    generation++;
+  };
+  return {
+    async claim(signal3) {
+      const claimed = await claimLease(claimant, {
+        env,
+        at: options.now(),
+        ...live,
+        ...signal3 === void 0 ? {} : { signal: signal3 }
+      });
+      if (claimed === null) drop2();
+      else hold(claimed.id);
+      return claimed;
+    },
+    hold,
+    holds: (id) => held4 === id,
+    held: () => held4,
+    drop: drop2,
+    async release(key3, status4) {
+      drop2();
+      const { evicted } = await releaseLease(key3, claimant.worktreeId, {
+        env,
+        at: options.now(),
+        status: status4,
+        cap: options.cap,
+        ...live
+      });
+      return evicted;
+    }
+  };
+}
+function recordingAcquired(record2, stale3) {
+  const mine = (m) => m.provider === record2.provider && (m.id === record2.id || !shareable(m) && !shareable(record2) && m.worktreeId === record2.worktreeId || stale3 !== null && m.id === stale3.id && m.lease?.worktreeId === record2.worktreeId);
+  return (machines) => {
+    const before5 = machines.find((m) => m.provider === record2.provider && m.id === record2.id);
+    return [
+      ...machines.filter((m) => !mine(m)),
+      before5 === void 0 ? record2 : { ...record2, createdAt: before5.createdAt }
+    ];
+  };
+}
+function forgettingMachine(key3) {
+  return (machines) => machines.filter((m) => m.provider !== key3.provider || m.id !== key3.id);
+}
+async function releaseEvicted(evicted, options) {
+  const { env, signal: signal3 } = options;
+  await Promise.all(
+    evicted.map(async (record2) => {
+      try {
+        await options.provider.reattach(record2, options.config, env).release("unused", signal3);
+        await changeMachinesSoon(env, forgettingClaim(record2), signal3);
+        options.log(`remote machine ${record2.id} released: over the lane's keep cap`);
+      } catch (error) {
+        options.log(
+          `remote machine ${record2.id} not released, left deleting for the next prune: ${String(error)}`
+        );
+      }
+    })
+  );
+}
+async function releaseEvictedAtExit(evicted, options, ms2 = EXIT_EVICT_MS) {
+  if (evicted.length === 0) return;
+  const bound = new AbortController();
+  const open8 = new Set(evicted.map((record2) => record2.id));
+  let timer;
+  const deadline = new Promise((resolve62) => {
+    timer = setTimeout(() => {
+      bound.abort(new Error(`not released within ${ms2 / 1e3} s of the daemon's exit`));
+      for (const id of open8) {
+        options.log(
+          `remote machine ${id} not released within ${ms2 / 1e3} s of the daemon's exit, left deleting for the next prune`
+        );
+      }
+      resolve62();
+    }, ms2);
+  });
+  const each = evicted.map(
+    (record2) => releaseEvicted([record2], { ...options, signal: bound.signal }).finally(
+      () => open8.delete(record2.id)
+    )
+  );
+  await Promise.race([Promise.all(each), deadline]);
+  clearTimeout(timer);
+}
+var EXIT_EVICT_MS;
+var init_share_lease = __esm({
+  "src/core/runner-host/remote/share-lease.ts"() {
+    "use strict";
+    init_lease();
+    init_machines_store();
+    init_provider();
+    EXIT_EVICT_MS = 2e4;
+  }
+});
+
 // src/core/runner-host/remote/machine-share.ts
 function shareMachine(options) {
   const { lane, request, env } = options;
@@ -90957,6 +91709,8 @@ function shareMachine(options) {
   const provider = providerOf(lane.provider);
   if (provider === null) throw new Error(`no remote provider "${lane.provider}"`);
   const key3 = { provider: provider.kind, worktreeId: request.worktreeId };
+  const registry = env ?? process.env;
+  const template = machineTemplate(provider.kind, lane.providerConfig);
   const lanes = /* @__PURE__ */ new Set();
   let machine = null;
   let awake = false;
@@ -90991,6 +91745,81 @@ function shareMachine(options) {
       request.log(`remote machines file not written: ${String(error)}`);
     }
   };
+  const leaseLost = (id) => {
+    const m = machine;
+    if (m?.id !== id || exited2()) return;
+    request.log(`remote machine ${id}: its lease was taken; the next run claims a machine again`);
+    awake = false;
+    verdict = null;
+    disarm();
+    void sleepAll(m, async () => {
+      const at2 = socket(m);
+      if (at2 !== null) await closeMaster(m.ssh, at2);
+    }).catch(() => {
+    });
+  };
+  const lease = shareLease({
+    claimant: {
+      provider: provider.kind,
+      repositoryKey: request.repositoryKey,
+      template,
+      worktreeId: request.worktreeId,
+      worktreeRoot: request.worktreeRoot
+    },
+    env: registry,
+    cap: { keep: keepOf(lane), keepHours: keepHoursOf(lane) },
+    heartbeatMs: options.heartbeatMs ?? HEARTBEAT_MS,
+    now,
+    log: request.log,
+    lost: leaseLost,
+    ...options.daemonLive === void 0 ? {} : { daemonLive: options.daemonLive }
+  });
+  const evicting = new AbortController();
+  const evictedRelease = { provider, config: lane.providerConfig, env: registry, log: request.log };
+  const leases = () => {
+    if (machine !== null) return shareable(machine);
+    if (provider.kind === "agent37") return true;
+    if (provider.kind !== "command") return false;
+    return !readMachines(registry).machines.some(
+      (m) => m.provider === key3.provider && m.worktreeId === key3.worktreeId && !shareable(m)
+    );
+  };
+  const reclaim = async () => {
+    const claimed = await lease.claim(exiting.signal).catch((error) => {
+      throw exited2() ? refused() : error;
+    });
+    const m = machine;
+    if (claimed !== null && m !== null && claimed.id === m.id) return null;
+    if (m !== null) {
+      request.log(`remote machine ${m.id} is no longer this worktree's; reaching another`);
+      machine = null;
+      awake = false;
+      verdict = null;
+      disarm();
+      const at2 = socket(m);
+      if (at2 !== null) await closeMaster(m.ssh, at2).catch(() => {
+      });
+    }
+    return claimed;
+  };
+  const recordAcquired = async (acquired, claimed) => {
+    const record2 = recordOf2(acquired, request, now(), template);
+    const stale3 = claimed !== null && claimed.id !== acquired.id ? claimed : null;
+    try {
+      await changeMachinesSoon(registry, recordingAcquired(record2, stale3));
+    } catch (error) {
+      request.log(`remote machines file not written: ${String(error)}`);
+    }
+    if (shareable(acquired)) lease.hold(acquired.id);
+    else lease.drop();
+  };
+  const releaseAtSleep = async (m) => {
+    const evicted = await lease.release(m, "sleeping").catch((error) => {
+      request.log(`remote machine ${m.id}: lease not released: ${String(error)}`);
+      return [];
+    });
+    void releaseEvicted(evicted, { ...evictedRelease, signal: evicting.signal });
+  };
   const idleMs = (m) => idleSleepMinutesOf(lane, m.capabilities.sleepOnIdle) * 6e4;
   const socket = (m) => controlSocket(m.ssh, m.id, request.worktreeRoot);
   const target = (m) => {
@@ -91018,18 +91847,19 @@ function shareMachine(options) {
     });
     if (slept === "slept") {
       request.log(`remote machine ${m.id}: idle ${idleMs(m) / 6e4} min; asleep`);
+      if (shareable(m)) options.idleReleased?.(idleMs(m) / 6e4);
     } else {
       last = now();
       arm(m);
     }
   };
-  const sleepAll = (m) => {
-    const run10 = sleepChain(m);
+  const sleepAll = (m, inner) => {
+    const run10 = sleepChain(m, inner);
     sleeping = run10.catch(() => {
     });
     return run10;
   };
-  const sleepChain = async (m) => {
+  const sleepChain = async (m, inner) => {
     const busy2 = [...lanes].map((l) => l.busy()).find((why2) => why2 !== null);
     if (busy2 !== void 0) return { busy: busy2 };
     const asleep = async () => {
@@ -91038,14 +91868,18 @@ function shareMachine(options) {
       awake = false;
       disarm();
       await m.sleep();
-      if (m.capabilities.sleepOnIdle) track(() => updateMachine(key3, { status: "sleeping" }, env));
+      if (shareable(m)) {
+        if (lease.holds(m.id)) await releaseAtSleep(m);
+      } else if (m.capabilities.sleepOnIdle) {
+        track(() => updateMachine(key3, { status: "sleeping" }, env));
+      }
     };
     const chain = [...lanes].reduceRight(
-      (inner, shared2) => async () => {
-        const slept = await shared2.sleep(inner);
+      (inner2, shared2) => async () => {
+        const slept = await shared2.sleep(inner2);
         if (slept !== "slept") throw new Busy(slept.busy);
       },
-      asleep
+      inner ?? asleep
     );
     try {
       await chain();
@@ -91055,7 +91889,12 @@ function shareMachine(options) {
       throw error;
     }
   };
-  const reachOnce = async () => {
+  const claimFirst = async (leased2) => {
+    if (leased2) {
+      const claimed = machine === null || !awake || !lease.holds(machine.id) ? await reclaim() : null;
+      if (released) throw refused();
+      return claimed;
+    }
     if (machine === null || !awake) {
       const gone6 = await claimBeforeUse({
         key: key3,
@@ -91075,18 +91914,27 @@ function shareMachine(options) {
       }
       if (released) throw refused();
     }
+    return null;
+  };
+  const reachOnce = async () => {
+    const leased2 = leases();
+    const claimed = await claimFirst(leased2);
     if (machine === null) {
-      const acquired = await provider.acquire(asked, lane.providerConfig);
+      const acquired = await provider.acquire(
+        claimed === null ? asked : { ...asked, claimed },
+        lane.providerConfig
+      );
       machine = acquired;
       acquiredAt = ++incarnation;
-      track(() => recordMachine(recordOf2(acquired, request, now()), env));
+      if (leased2) await recordAcquired(acquired, claimed);
+      else track(() => recordMachine(recordOf2(acquired, request, now(), template), env));
       if (released) throw refused();
     } else if (!awake) {
       const m = machine;
       await (m.syncGit === void 0 ? m.wake() : asWriter(() => m.wake()));
       incarnation++;
       if (released) throw refused();
-      track(() => updateMachine(key3, { status: "awake", lastUsedAt: now() }, env));
+      if (!leased2) track(() => updateMachine(key3, { status: "awake", lastUsedAt: now() }, env));
     }
     awake = true;
     last = now();
@@ -91194,7 +92042,14 @@ function shareMachine(options) {
     machine = null;
     replaced = true;
     verdict = null;
-    track(() => forgetMachine(key3, env));
+    if (shareable(m)) {
+      lease.drop();
+      await changeMachinesSoon(registry, forgettingMachine(m)).catch((error) => {
+        request.log(`remote machines file not written: ${String(error)}`);
+      });
+    } else {
+      track(() => forgetMachine(key3, env));
+    }
     if (released) throw refused();
     throw new FreshMachine(text3);
   };
@@ -91213,8 +92068,9 @@ function shareMachine(options) {
     });
     await sleeping;
     await removing;
+    evicting.abort();
     const m = machine;
-    if (m === null) return;
+    if (m === null || shareable(m)) return exitLeased(m);
     awake = false;
     const at2 = socket(m);
     if (at2 !== null) await closeMaster(m.ssh, at2);
@@ -91238,6 +92094,35 @@ function shareMachine(options) {
         updateMachine(key3, { status: "detached", detachedAt: now() }, env)
       )
     );
+  };
+  const exitLeased = async (m) => {
+    const held4 = lease.held();
+    if (m === null && held4 === null) return;
+    const ours = m !== null && lease.holds(m.id);
+    if (m !== null) {
+      awake = false;
+      const at2 = socket(m);
+      if (at2 !== null) await closeMaster(m.ssh, at2);
+    }
+    const removed = m !== null && unremoved === m;
+    if (m !== null && (ours || removed)) {
+      try {
+        await m.release(removed ? "worktree-removed" : "daemon-exit");
+        if (removed) {
+          lease.drop();
+          await changeMachinesSoon(registry, forgettingMachine(m));
+          return;
+        }
+      } catch (error) {
+        request.log(`remote machine ${m.id} not released: ${String(error)}`);
+      }
+    }
+    const of = m ?? { provider: provider.kind, id: held4 };
+    const evicted = await lease.release(of, "detached").catch((error) => {
+      request.log(`remote machine ${of.id}: lease not released at the exit: ${String(error)}`);
+      return [];
+    });
+    await releaseEvictedAtExit(evicted, evictedRelease, options.evictMs ?? EXIT_EVICT_MS);
   };
   return {
     current: () => machine,
@@ -91321,12 +92206,14 @@ var init_machine_share = __esm({
     "use strict";
     init_connect();
     init_disk_check();
+    init_lease();
     init_machine_claim();
     init_machines_store();
     init_presence();
     init_provider();
     init_providers();
     init_settings();
+    init_share_lease();
     init_ssh();
     PERSIST_SECONDS = 600;
     Busy = class extends Error {
@@ -91341,6 +92228,7 @@ var init_machine_share = __esm({
 // src/core/runner-host/remote/daemon-lane.ts
 var daemon_lane_exports = {};
 __export(daemon_lane_exports, {
+  DORMANT_TEXT: () => DORMANT_TEXT,
   REMOTE_COMMANDS_TOPIC: () => REMOTE_COMMANDS_TOPIC,
   REMOTE_DISK_TOPIC: () => REMOTE_DISK_TOPIC,
   REMOTE_REPOSITORY_TOPIC: () => REMOTE_REPOSITORY_TOPIC,
@@ -91393,28 +92281,45 @@ function createDaemonRemote(options) {
     return null;
   }
   const meanwhile = lane.whenLost === "local" ? "run here" : "are not run";
+  const wakes = /* @__PURE__ */ new Set();
+  const dormancy = remoteDormancy({
+    lane,
+    root,
+    policy: options.policy,
+    woke: () => {
+      say(`remote ${target}: woken for test work`);
+      for (const made of wakes) made.connectNow();
+      summarize2();
+    }
+  });
   const eager = (runner) => runner === "jest" || !runnerKeyingDeferred(options.policy(), runner === "node-test" ? "nodeTest" : runner);
   const runs2 = `${tiersText(lane.lanes)} runs of ${lane.runners.join(", ")}`;
+  const keptEager = dormancy.keptEagerBy();
   say(
-    lane.runners.some(eager) ? `remote ${target}: connecting; ${runs2} ${meanwhile} until it answers` : `remote ${target}: connects at the first ${runs2.replace(" runs ", " run ")}`
+    dormancy.dormant() ? `remote ${target}: ${DORMANT_TEXT}` : lane.runners.some(eager) ? `remote ${target}: connecting; ${runs2} ${meanwhile} until it answers${keptEagerText(keptEager)}` : `remote ${target}: connects at the first ${runs2.replace(" runs ", " run ")}`
   );
   const own2 = /* @__PURE__ */ new Set();
   let degradedDisk = null;
   let released = false;
-  const summarize2 = () => say(
-    remoteSummaryLine({
-      provider: lane.provider,
-      machine: share2.current()?.id ?? lane.target ?? null,
-      lanes: lane.lanes,
-      runners: lane.runners,
-      planning: lane.planning,
-      environmentMode: lane.environmentMode,
-      reports: [...own2].map((l) => l.report()),
-      degradedDisk,
-      released
-    }),
-    REMOTE_SUMMARY_TOPIC
-  );
+  let idleReleased = null;
+  const summarize2 = () => {
+    const reports = [...own2].map((l) => l.report());
+    if (reports.some((r) => r.state !== "asleep")) idleReleased = null;
+    say(
+      dormancy.dormant() ? `${lane.provider} ${DORMANT_TEXT}` : idleReleased !== null && !released ? idleReleasedLine(idleReleased) : remoteSummaryLine({
+        provider: lane.provider,
+        machine: share2.current()?.id ?? lane.target ?? null,
+        lanes: lane.lanes,
+        runners: lane.runners,
+        planning: lane.planning,
+        environmentMode: lane.environmentMode,
+        reports,
+        degradedDisk,
+        released
+      }),
+      REMOTE_SUMMARY_TOPIC
+    );
+  };
   const share2 = shareMachine({
     lane,
     request: {
@@ -91434,11 +92339,16 @@ function createDaemonRemote(options) {
       const slow = / (degraded disk: [^;]+); runs go there anyway/.exec(text3);
       degradedDisk = slow?.[1] ?? null;
       summarize2();
+    },
+    idleReleased: (minutes2) => {
+      idleReleased = minutes2;
+      summarize2();
     }
   });
   summarize2();
   return {
     lane,
+    dormancy,
     wrap: (spec) => {
       const tiers = lane.lanes.filter((tier) => spec.tiers?.includes(tier) ?? true);
       if (!lane.runners.includes(spec.runner)) return spec.here ?? spec.local;
@@ -91448,10 +92358,12 @@ function createDaemonRemote(options) {
       }
       const topic = spec.name === void 0 ? REMOTE_TOPIC : `${REMOTE_TOPIC}:${spec.name}`;
       const counted4 = spec.perPass !== true;
+      const lazy = spec.perPass === true || !eager(spec.runner);
       const made = laneOver(share2, spec, tiers, {
         target,
         lane,
-        eager: spec.perPass !== true && eager(spec.runner),
+        // D14.2: no lane connects while the remote is dormant; the wake connects those that would.
+        eager: !lazy && !dormancy.dormant(),
         status: (text3) => {
           say(text3, topic);
           if (counted4) summarize2();
@@ -91462,6 +92374,7 @@ function createDaemonRemote(options) {
       });
       if (counted4) {
         own2.add(made);
+        if (!lazy) wakes.add(made);
         summarize2();
       }
       return made;
@@ -91478,6 +92391,9 @@ function createDaemonRemote(options) {
       }
     }
   };
+}
+function keptEagerText(runner) {
+  return runner === null ? "" : ` (started at once: ${runner} runs here, not on the remote)`;
 }
 function coreHere(version2) {
   return coreEnvironmentInputs({
@@ -91648,7 +92564,7 @@ function withDaemonRemoteLane(options) {
   adapter.sleepRemote = () => remote.sleepRemote();
   return withRemoteRelease(adapter, remote);
 }
-var REMOTE_TOPIC, REMOTE_SETTINGS_TOPIC, REMOTE_REPOSITORY_TOPIC, REMOTE_COMMANDS_TOPIC, REMOTE_DISK_TOPIC;
+var REMOTE_TOPIC, REMOTE_SETTINGS_TOPIC, REMOTE_REPOSITORY_TOPIC, REMOTE_COMMANDS_TOPIC, REMOTE_DISK_TOPIC, DORMANT_TEXT;
 var init_daemon_lane = __esm({
   "src/core/runner-host/remote/daemon-lane.ts"() {
     "use strict";
@@ -91658,11 +92574,13 @@ var init_daemon_lane = __esm({
     init_git_index();
     init_environment();
     init_deferred_keying();
+    init_remote_status();
     init_runner();
     init_vitest_host();
     init_connect();
     init_coverage6();
     init_disk_check();
+    init_dormant();
     init_lane();
     init_lane_tiers();
     init_machine_share();
@@ -91674,6 +92592,7 @@ var init_daemon_lane = __esm({
     REMOTE_REPOSITORY_TOPIC = "remote-lane:repository";
     REMOTE_COMMANDS_TOPIC = "remote-lane:commands";
     REMOTE_DISK_TOPIC = "remote-lane:disk";
+    DORMANT_TEXT = "dormant: starts on first code edit or squeal run";
   }
 });
 
@@ -91905,7 +92824,7 @@ var init_look_again = __esm({
 });
 
 // src/core/shared/served.ts
-import { createHash as createHash58 } from "node:crypto";
+import { createHash as createHash59 } from "node:crypto";
 function triedHere(store, worktreeId, imports2, candidates2, nearestHeld) {
   if (nearestHeld === -1) return candidates2.length;
   const commit = candidates2[nearestHeld];
@@ -91936,7 +92855,7 @@ function environmentsOf(store, worktreeId) {
   return JSON.stringify(worktreeEnvironments(store, worktreeId).map((e) => [e.project, e.hash]));
 }
 function ownId(fileHash, environments3) {
-  return createHash58("sha256").update(`${fileHash}
+  return createHash59("sha256").update(`${fileHash}
 ${environments3}`).digest("hex").slice(0, 16);
 }
 var init_served = __esm({
@@ -91956,7 +92875,7 @@ __export(reader_exports, {
   LIST_TIMEOUT_MS: () => LIST_TIMEOUT_MS,
   createSharedReader: () => createSharedReader
 });
-import { createHash as createHash59 } from "node:crypto";
+import { createHash as createHash60 } from "node:crypto";
 function createSharedReader(options) {
   return new Reader(options);
 }
@@ -92164,7 +93083,7 @@ var init_reader = __esm({
           this.#refused(ref3, commit, bundle, refusal4);
           return;
         }
-        const fileHash = createHash59("sha256").update(bytes2).digest("hex");
+        const fileHash = createHash60("sha256").update(bytes2).digest("hex");
         const blobs = await this.#live((signal3) => blobsAt2(this.o.root, commit, signal3));
         const { store, worktreeId } = this.o;
         const revision = store.revisions.latest(worktreeId)?.number ?? 0;
@@ -94799,10 +95718,10 @@ function lintCheckName(check3) {
 }
 
 // src/core/lint/surface/report.ts
-function closedAs(read7, empty2) {
+function closedAs(read7, empty3) {
   if ("read" in read7) return read7.read;
-  if (read7.closed === "missing") return empty2({});
-  if (read7.closed === "unreadable") return empty2({ unreadable: read7.reason });
+  if (read7.closed === "missing") return empty3({});
+  if (read7.closed === "unreadable") return empty3({ unreadable: read7.reason });
   return void 0;
 }
 var NOT_STARTED = { linting: { done: 0, total: 0 } };
@@ -94882,32 +95801,32 @@ function detailOf(store, s) {
 function heldBy2(states, paths) {
   const shown3 = [];
   const seen2 = /* @__PURE__ */ new Set();
-  const empty2 = [];
+  const empty3 = [];
   for (const asked of paths) {
     const held4 = states.filter((s) => holderOf(asked)(s.check.path));
-    if (held4.length === 0) empty2.push(asked);
+    if (held4.length === 0) empty3.push(asked);
     for (const s of held4) {
       if (seen2.has(lintCheckName(s.check))) continue;
       seen2.add(lintCheckName(s.check));
       shown3.push(s);
     }
   }
-  return { shown: shown3, empty: empty2 };
+  return { shown: shown3, empty: empty3 };
 }
 function lintDetails(source2, worktreeId, paths) {
   const read7 = withLint(
     source2,
     ({ store }) => store.read(() => {
       const states = store.states.list(worktreeId);
-      const { shown: shown3, empty: empty2 } = paths === void 0 ? { shown: states.filter((s) => s.outcome === "fail").sort(newestFirst), empty: [] } : heldBy2(states, paths);
+      const { shown: shown3, empty: empty3 } = paths === void 0 ? { shown: states.filter((s) => s.outcome === "fail").sort(newestFirst), empty: [] } : heldBy2(states, paths);
       const { pending, stale: stale3, unknown: unknown5 } = countsOf3(states);
       const linting = progressOf(store, worktreeId, states);
       const keyed = anyKeyed(store.meta, worktreeId);
       return {
         v: 1,
         files: shown3.map((s) => detailOf(store, s)),
-        notLinted: keyed ? empty2 : [],
-        waiting: keyed ? [] : empty2,
+        notLinted: keyed ? empty3 : [],
+        waiting: keyed ? [] : empty3,
         pending,
         stale: stale3,
         unknown: unknown5,
@@ -95335,7 +96254,7 @@ function nextStep(s, context2 = { named: true }) {
     }
     case "unlisted":
       return same2(
-        unlistedText2(s),
+        unlistedText3(s),
         context2.named ? { kind: "none", text: "" } : { kind: "command", args: "status --wait 60000", text: "{command} waits for it" }
       );
     case "stale": {
@@ -95452,7 +96371,7 @@ function same2(reason2, step2) {
 function lookupOnly(on) {
   return on ? " (the baseline is lookup-only)" : "";
 }
-function unlistedText2(s) {
+function unlistedText3(s) {
   const listed15 = `${runnersHave(s.runners, false)} not listed revision ${s.revision}'s test files yet`;
   if (s.run === void 0 && s.yields === void 0) {
     return `${listed15}; no tier starts until the listing ends`;
@@ -95783,38 +96702,8 @@ function phaseLine(label3, phase, shown3, marks2) {
   return [`${label3}: ${plural(total, "test file")}: ${names9.join(", ")}${rest2}`];
 }
 
-// src/core/status/remote-status.ts
-init_store();
-var LISTING_FAILED = "runner testFiles failed: ";
-function remoteSummaryMetaKey(worktreeId) {
-  return worktreeMetaKey("remoteSummary", worktreeId);
-}
-function readRemoteSummary(store, worktreeId) {
-  const text3 = store.meta.get(remoteSummaryMetaKey(worktreeId));
-  return text3 === null || text3 === "" ? void 0 : text3;
-}
-function writeRemoteSummary(store, worktreeId, text3) {
-  const key3 = remoteSummaryMetaKey(worktreeId);
-  if (text3 === "") store.meta.delete(key3);
-  else store.meta.set(key3, text3);
-}
-function remoteOf2(store, worktreeId) {
-  const text3 = readRemoteSummary(store, worktreeId);
-  return text3 === void 0 ? {} : { remote: text3 };
-}
-function listingFailedOf(notes, header2, daemon) {
-  if (header2.testFilesListed !== false || daemon.state !== "alive") return {};
-  const note = notes.findLast((n) => n.text.startsWith(LISTING_FAILED));
-  if (note === void 0 || note.revision !== header2.revision) return {};
-  return { listingFailed: note.text.slice(LISTING_FAILED.length) };
-}
-function remoteLines(s) {
-  return s.remote === void 0 ? [] : [`Remote: ${s.remote}`];
-}
-function unlistedText3(s, fallback2) {
-  if (s.listingFailed === void 0) return fallback2;
-  return `The daemon could not list this worktree's test files: ${s.listingFailed}. It lists them again at the next revision.`;
-}
+// src/core/status/format-status.ts
+init_remote_status();
 
 // src/core/status/squeal-mismatch.ts
 init_key_format();
@@ -95849,7 +96738,7 @@ function formatStatus(result, now, command = "squeal", options = {}) {
     ...delaysLines(result, command),
     // Row 005-90: before the listing, no count reads as all clear; one sentence says why.
     // Row 026-20 (lessons D1): or why the live daemon could not list them.
-    ...result.testFilesListed === false ? [unlistedText3(result, noResultsText(command))] : [],
+    ...result.testFilesListed === false ? [unlistedText2(result, noResultsText(command))] : [],
     // Spec 011 C6 as amended (gh-34): only current failures are counted; (gh-45) then what is not current.
     ...knownFailuresLine(result),
     ...earlierFailuresLines(knownFailureCounts(result.knownFailures)),
@@ -97511,6 +98400,7 @@ function retryStandings(reads2, worktreeId, policy) {
 }
 
 // src/core/status/snapshot.ts
+init_remote_status();
 function readStatus(cwd, options = {}) {
   const now = options.now ?? Date.now;
   const result = withStatusStore(
@@ -101375,9 +102265,9 @@ function shardRefusal(parts3) {
   if (parts3.length === 0) return { kind: "shards", text: "no part to export" };
   const sets2 = projectSets(parts3);
   if (sets2.length === 1) return sequenceRefusal(parts3, "");
-  const empty2 = sets2.find((set) => set.names.length === 0);
-  if (empty2 !== void 0) {
-    const text3 = `${files2(empty2.parts)} ran no project, beside parts of other project sets: export one run's parts, or parts of runs over disjoint projects`;
+  const empty3 = sets2.find((set) => set.names.length === 0);
+  if (empty3 !== void 0) {
+    const text3 = `${files2(empty3.parts)} ran no project, beside parts of other project sets: export one run's parts, or parts of runs over disjoint projects`;
     return { kind: "shards", text: text3 };
   }
   const owner2 = /* @__PURE__ */ new Map();
@@ -103175,6 +104065,7 @@ init_text();
 init_notes();
 init_unknown_files();
 init_header();
+init_remote_status();
 var NOT_RUN2 = 'whenLost "not-run"';
 var LISTING_FAILED2 = "runner testFiles failed: ";
 var DOWN = /* @__PURE__ */ new Set(["unreachable", "refused", "not connected"]);
@@ -104144,7 +105035,7 @@ function parseRequest(line) {
       return { type: request.type };
     // An older CLI's `after` and `resolvedSince` are ignored (task 001-258).
     case "sync":
-      return parseSync(request.paths);
+      return parseSync(request.paths, request.read);
     case "run-all":
       if (request.force !== void 0 && typeof request.force !== "boolean") {
         return '"force" must be true or false';
@@ -104250,12 +105141,16 @@ function parseCommitAsk(request) {
     ...root === void 0 ? {} : { root }
   };
 }
-function parseSync(paths) {
-  if (paths === void 0) return { type: "sync" };
+function parseSync(paths, read7) {
+  if (read7 !== void 0 && read7 !== "snapshot" && read7 !== "wait") {
+    return '"read" must be "snapshot" or "wait"';
+  }
+  const kind = read7 === "snapshot" ? { read: "snapshot" } : {};
+  if (paths === void 0) return { type: "sync", ...kind };
   if (!Array.isArray(paths) || !paths.every(isText4)) {
     return '"paths" must be a list of non-empty strings';
   }
-  return { type: "sync", paths: [...paths] };
+  return { type: "sync", paths: [...paths], ...kind };
 }
 function parseGroupPaths(request) {
   const { group, paths, at: at2, lead } = request;
@@ -104295,11 +105190,11 @@ function errorResponse(error) {
 // src/cli/status-sync.ts
 var UNSUPPORTED = { state: "unsupported" };
 var SYNC_POLL_MS = 250;
-function syncDaemon(root, pollMs, paths = [], deadline = Number.POSITIVE_INFINITY) {
+function syncDaemon(root, pollMs, paths = [], deadline = Number.POSITIVE_INFINITY, read7 = "wait") {
   let current2 = { state: "pending" };
   const abort2 = new AbortController();
   const isStopped = () => abort2.signal.aborted;
-  const request = syncRequest(paths);
+  const request = syncRequest(paths, read7);
   const timeoutMs = () => Math.min(CLI_SOCKET_TIMEOUT_MS, Math.ceil(deadline - performance.now()));
   const answered2 = (async () => {
     for (; ; ) {
@@ -104334,12 +105229,13 @@ async function pollPause(ms2, sync) {
   await Promise.race([timer, sync.answered]);
   abort2.abort();
 }
-function syncRequest(paths) {
-  if (paths.length === 0) return { type: "sync" };
-  const request = { type: "sync", paths };
+function syncRequest(paths, read7 = "wait") {
+  const kind = read7 === "snapshot" ? { read: read7 } : {};
+  if (paths.length === 0) return { type: "sync", ...kind };
+  const request = { type: "sync", paths, ...kind };
   const fits = Buffer.byteLength(`${JSON.stringify(request)}
 `) <= MAX_LINE_BYTES;
-  return fits ? request : { type: "sync" };
+  return fits ? request : { type: "sync", ...kind };
 }
 function syncedOf(response, revision) {
   const incarnation = response.moves === true ? response.incarnation ?? null : null;
@@ -105141,13 +106037,13 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
   for (const path of paths) {
     const folder = folderPath(root, cwd, path);
     if (folder !== null) {
-      const under5 = rows.filter((row2) => selects3([folder], row2.testFile.path));
+      const under6 = rows.filter((row2) => selects3([folder], row2.testFile.path));
       const shown3 = folder === "" ? "." : folder;
-      if (under5.length === 0) {
+      if (under6.length === 0) {
         unmatched2.push({ resolved: shown3, given: path, base: baseOf(root, cwd), folder: true });
       }
-      for (const row2 of under5) selected2.set(testFileId(row2.testFile), row2.testFile);
-      named4.push({ path: shown3, kind: "directory", selects: under5.length });
+      for (const row2 of under6) selected2.set(testFileId(row2.testFile), row2.testFile);
+      named4.push({ path: shown3, kind: "directory", selects: under6.length });
       continue;
     }
     const rel2 = worktreePath(root, cwd, path);
@@ -106117,7 +107013,10 @@ async function namedSnapshot(cwd, paths, options) {
         cwd,
         paths
       );
-      sync = options.sync === void 0 ? syncDaemon(context2.root, pollMs, sources, started2 + settleMs) : options.sync(context2.root, pollMs, sources);
+      sync = options.sync === void 0 ? (
+        // Spec 026 D14.5: a snapshot read never wakes a deferred runner or a dormant remote.
+        syncDaemon(context2.root, pollMs, sources, started2 + settleMs, "snapshot")
+      ) : options.sync(context2.root, pollMs, sources);
       return { root: context2.root };
     });
     if ("available" in found4) return unread(found4);
@@ -116354,6 +117253,7 @@ var ImportsSeen = class {
 init_slot();
 init_optimizer_note();
 init_git_head();
+init_remote_status();
 init_busy();
 init_connection();
 init_open();
@@ -117553,7 +118453,7 @@ function removalText(text3, root, outcome2) {
       return `${text3}; the commit worktree may still be there (${root}): Squeal could not read it`;
   }
 }
-function commitCheck(life, at2, lastActive, active) {
+function commitCheck(life, at2, lastActive2, active) {
   const { mode } = life;
   if (at2 - life.startedAt >= mode.maxLifeMs) {
     return { reason: "lifetime-cap", text: capText(mode.maxLifeMs) };
@@ -117563,7 +118463,7 @@ function commitCheck(life, at2, lastActive, active) {
     active(at2);
     return null;
   }
-  if (at2 - lastActive() < mode.idleMs) return null;
+  if (at2 - lastActive2() < mode.idleMs) return null;
   return { reason: "idle", text: idleText(mode.idleMs) };
 }
 function capText(maxLifeMs) {
@@ -118700,7 +119600,7 @@ function createHandlers(context2) {
         const requestId = randomUUID15();
         const state = { revision: null, readers: null, error: null };
         remember3(syncRequests, requestId, state);
-        context2.requestSync(request.paths).then(
+        context2.requestSync(request.paths, request.read).then(
           (answer4) => {
             state.revision = answer4.revision;
             state.readers = answer4.readers ?? null;
@@ -118823,13 +119723,13 @@ function remember3(requests, requestId, state) {
 init_run_group();
 
 // src/core/daemon/server.ts
-import { randomBytes as randomBytes8 } from "node:crypto";
-import { chmodSync as chmodSync5, mkdirSync as mkdirSync32, renameSync as renameSync13, rmSync as rmSync33, statSync as statSync37 } from "node:fs";
+import { randomBytes as randomBytes9 } from "node:crypto";
+import { chmodSync as chmodSync5, mkdirSync as mkdirSync31, renameSync as renameSync12, rmSync as rmSync33, statSync as statSync36 } from "node:fs";
 import { createServer } from "node:net";
-import { basename as basename25, dirname as dirname61, join as join151 } from "node:path";
+import { basename as basename25, dirname as dirname60, join as join150 } from "node:path";
 var IDLE_CONNECTION_MS = 2e3;
 async function createDaemonServer(socketPath, handle2) {
-  mkdirSync32(dirname61(socketPath), { recursive: true, mode: 448 });
+  mkdirSync31(dirname60(socketPath), { recursive: true, mode: 448 });
   const connections2 = /* @__PURE__ */ new Set();
   const server = createServer((socket) => {
     connections2.add(socket);
@@ -118851,11 +119751,11 @@ async function createDaemonServer(socketPath, handle2) {
   };
 }
 async function bindAt(server, socketPath) {
-  const name3 = `.${randomBytes8(8).toString("hex")}`.slice(
+  const name3 = `.${randomBytes9(8).toString("hex")}`.slice(
     0,
     Math.max(2, basename25(socketPath).length)
   );
-  const staging = join151(dirname61(socketPath), name3);
+  const staging = join150(dirname60(socketPath), name3);
   await new Promise((resolve62, reject) => {
     server.once("error", reject);
     server.listen(staging, () => {
@@ -118865,8 +119765,8 @@ async function bindAt(server, socketPath) {
   });
   try {
     chmodSync5(staging, 384);
-    const { dev, ino } = statSync37(staging);
-    renameSync13(staging, socketPath);
+    const { dev, ino } = statSync36(staging);
+    renameSync12(staging, socketPath);
     return { dev, ino };
   } catch (error) {
     await new Promise((resolve62) => server.close(() => resolve62()));
@@ -118875,7 +119775,7 @@ async function bindAt(server, socketPath) {
 }
 function stillBound(socketPath, bound) {
   try {
-    const { dev, ino } = statSync37(socketPath);
+    const { dev, ino } = statSync36(socketPath);
     return dev === bound.dev && ino === bound.ino;
   } catch {
     return false;
@@ -119087,7 +119987,7 @@ async function inWorker(worker, identity4, events) {
           return;
         }
         case "sync":
-          events.requestSync(message4.paths).then(
+          events.requestSync(message4.paths, message4.read).then(
             (answer4) => post({ type: "sync-result", id: message4.id, answer: answer4, error: null }),
             (error) => post({
               type: "sync-result",
@@ -119311,7 +120211,7 @@ init_git();
 init_git_layout();
 init_events2();
 import { existsSync as existsSync56, realpathSync as realpathSync26 } from "node:fs";
-import { join as join152 } from "node:path";
+import { join as join151 } from "node:path";
 import { setTimeout as sleep20 } from "node:timers/promises";
 init_connection();
 init_open();
@@ -119320,7 +120220,7 @@ init_store2();
 init_ensure();
 
 // src/core/daemon/idle-checkpoint.ts
-import { statSync as statSync38 } from "node:fs";
+import { statSync as statSync37 } from "node:fs";
 var IDLE_CHECKPOINT_MS = 6e4;
 var CHECKPOINT_BUSY_MS = 100;
 function truncateWal(db, busyMs) {
@@ -119342,7 +120242,7 @@ var PASSIVE_CHECKPOINT_BYTES = 4 * 1024 * 1024;
 var PASSIVE_CHECKPOINT_MS = 15e3;
 function passiveCheckpoint(db, walPath, minBytes = PASSIVE_CHECKPOINT_BYTES) {
   if (db.isTransaction) return null;
-  const wal = statSync38(walPath, { throwIfNoEntry: false });
+  const wal = statSync37(walPath, { throwIfNoEntry: false });
   if (wal === void 0 || wal.size < minBytes) return null;
   const row2 = db.prepare("PRAGMA wal_checkpoint(PASSIVE)").get() ?? {};
   return {
@@ -119434,12 +120334,12 @@ init_scratch();
 // src/core/daemon/store-file.ts
 init_mark();
 init_paths();
-import { statSync as statSync39 } from "node:fs";
+import { statSync as statSync38 } from "node:fs";
 function sameFile3(a, b) {
   return a.dev === b.dev && a.ino === b.ino;
 }
 function storeFileOf(commonDir) {
-  const stat11 = statSync39(storePaths(commonDir).database, { throwIfNoEntry: false });
+  const stat11 = statSync38(storePaths(commonDir).database, { throwIfNoEntry: false });
   return stat11 === void 0 ? null : { dev: stat11.dev, ino: stat11.ino };
 }
 function storeCondemned(commonDir, opened3) {
@@ -119467,7 +120367,7 @@ async function openDaemon(rootArgument, now, awaitLockMs, vacantLockWaitMs = VAC
   let commonDir;
   try {
     root = realpathSync26(rootArgument);
-    if (!existsSync56(join152(root, ".git"))) throw new Error(`${root} has no .git entry`);
+    if (!existsSync56(join151(root, ".git"))) throw new Error(`${root} has no .git entry`);
     const out2 = await runGit(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
     commonDir = realpathSync26(out2.trim());
   } catch (error) {
@@ -119884,7 +120784,7 @@ function failed5(context2, file, mark) {
 init_host_idle();
 
 // src/core/daemon/idle-gc.ts
-import { readFileSync as readFileSync77 } from "node:fs";
+import { readFileSync as readFileSync75 } from "node:fs";
 import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 var IDLE_GC_AFTER_MS = 6e4;
@@ -120062,7 +120962,7 @@ function exposeGc() {
 }
 function readMemory() {
   try {
-    const status4 = readFileSync77("/proc/self/status", "utf8");
+    const status4 = readFileSync75("/proc/self/status", "utf8");
     const kib2 = (field) => Number(new RegExp(`^${field}:\\s+(\\d+)`, "m").exec(status4)?.[1]);
     const bytes2 = (kib2("RssAnon") + kib2("RssShmem")) * 1024;
     if (Number.isFinite(bytes2)) return { kind: "private", bytes: bytes2 };
@@ -120081,7 +120981,7 @@ init_connection();
 init_sliced_write();
 init_transfer_bundle();
 init_transfer_import();
-import { createHash as createHash47 } from "node:crypto";
+import { createHash as createHash48 } from "node:crypto";
 import { readFile as readFile15 } from "node:fs/promises";
 var COMMAND_IMPORT_STEP = "importing an export for squeal import";
 async function importInDaemon(context2, request) {
@@ -120092,7 +120992,7 @@ async function importInDaemon(context2, request) {
   } catch (error) {
     return { failed: `cannot read ${file}: ${error.message}` };
   }
-  const fileHash = createHash47("sha256").update(bytes2).digest("hex");
+  const fileHash = createHash48("sha256").update(bytes2).digest("hex");
   if (fileHash !== request.fileHash) {
     return { failed: `${file} changed after squeal import read it; run the command again` };
   }
@@ -120263,13 +121163,13 @@ init_store();
 init_store_records();
 
 // src/core/waiter-lock/waiter-lock.ts
-import { createHash as createHash48 } from "node:crypto";
-import { existsSync as existsSync57, mkdirSync as mkdirSync33, rmSync as rmSync34 } from "node:fs";
-import { join as join153 } from "node:path";
+import { createHash as createHash49 } from "node:crypto";
+import { existsSync as existsSync57, mkdirSync as mkdirSync32, rmSync as rmSync34 } from "node:fs";
+import { join as join152 } from "node:path";
 import { DatabaseSync as DatabaseSync14 } from "node:sqlite";
 function waiterLockPath(locksDir, consumer) {
-  const id = createHash48("sha256").update(JSON.stringify([consumer.worktreeId, consumer.sessionId, consumer.agentId])).digest("hex").slice(0, 16);
-  return join153(locksDir, `waiter-${id}.sqlite`);
+  const id = createHash49("sha256").update(JSON.stringify([consumer.worktreeId, consumer.sessionId, consumer.agentId])).digest("hex").slice(0, 16);
+  return join152(locksDir, `waiter-${id}.sqlite`);
 }
 function removeWaiterLock(locksDir, consumer) {
   const path = waiterLockPath(locksDir, consumer);
@@ -121067,19 +121967,19 @@ init_run_group();
 // src/core/daemon/run-groups.ts
 init_json();
 init_paths();
-import { createHash as createHash49 } from "node:crypto";
-import { mkdirSync as mkdirSync34, readFileSync as readFileSync78, renameSync as renameSync14, rmSync as rmSync35, writeFileSync as writeFileSync25 } from "node:fs";
-import { dirname as dirname62, join as join154 } from "node:path";
+import { createHash as createHash50 } from "node:crypto";
+import { mkdirSync as mkdirSync33, readFileSync as readFileSync76, renameSync as renameSync13, rmSync as rmSync35, writeFileSync as writeFileSync23 } from "node:fs";
+import { dirname as dirname61, join as join153 } from "node:path";
 var RUN_GROUP_VARIABLE = "SQUEAL_RUN_GROUP";
 var RECORD_VERSION = 2;
 function runGroupsFile(commonDir, root) {
-  const key3 = createHash49("sha256").update(root).digest("hex").slice(0, 16);
-  return join154(storePaths(commonDir).dir, "run-groups", `${key3}.json`);
+  const key3 = createHash50("sha256").update(root).digest("hex").slice(0, 16);
+  return join153(storePaths(commonDir).dir, "run-groups", `${key3}.json`);
 }
 function readRuns(file) {
   let value;
   try {
-    value = JSON.parse(readFileSync78(file, "utf8"));
+    value = JSON.parse(readFileSync76(file, "utf8"));
   } catch {
     return [];
   }
@@ -121102,11 +122002,11 @@ function writeRuns(file, runs2) {
     rmSync35(file, { force: true });
     return;
   }
-  mkdirSync34(dirname62(file), { recursive: true });
+  mkdirSync33(dirname61(file), { recursive: true });
   const temp = `${file}.${process.pid}`;
-  writeFileSync25(temp, `${JSON.stringify({ v: RECORD_VERSION, runs: runs2 })}
+  writeFileSync23(temp, `${JSON.stringify({ v: RECORD_VERSION, runs: runs2 })}
 `);
-  renameSync14(temp, file);
+  renameSync13(temp, file);
 }
 var RunRecord = class {
   #file;
@@ -121151,7 +122051,7 @@ function sameGroup(a, b) {
 }
 
 // src/core/daemon/run-groups-stop.ts
-import { readdirSync as readdirSync44, readFileSync as readFileSync79 } from "node:fs";
+import { readdirSync as readdirSync44, readFileSync as readFileSync77 } from "node:fs";
 import { setTimeout as sleep21 } from "node:timers/promises";
 init_terminate();
 var ROUNDS2 = 3;
@@ -121271,7 +122171,7 @@ function processes() {
 function tokenOf(pid) {
   let environ;
   try {
-    environ = `\0${readFileSync79(`/proc/${pid}/environ`, "latin1")}`;
+    environ = `\0${readFileSync77(`/proc/${pid}/environ`, "latin1")}`;
   } catch {
     return null;
   }
@@ -122193,6 +123093,7 @@ var Daemon = class {
         }
       });
       this.#adoptRemote(remote);
+      runnerGate.attachRemote(remote);
       const onRemote = remote === null ? {} : { remote: remote.wrap };
       const host = this.#processHost();
       const inContainers = this.#containerWiring(
@@ -122505,7 +123406,7 @@ var Daemon = class {
         requestGroup: watch2(
           (group, held4, paths, options) => this.#requestGroup(group, held4, paths, options)
         ),
-        requestSync: watch2((paths) => this.#requestSync(paths)),
+        requestSync: watch2((paths, read7) => this.#requestSync(paths, read7)),
         onActivity: () => {
           this.#lastActive = this.#now();
           this.#lastUsed = this.#lastActive;
@@ -122664,7 +123565,7 @@ var Daemon = class {
    * nothing waits here for the refinement, and nothing is held per request.
    * With `paths`, the readers of each at that revision (row 011-234).
    */
-  async #requestSync(paths) {
+  async #requestSync(paths, read7) {
     await this.#starting;
     if (this.#loop === null || this.#phase === "stopping") {
       throw new Error("the daemon is not running a scheduler");
@@ -122674,7 +123575,7 @@ var Daemon = class {
     if (paths === void 0 || scheduler.readers === void 0) {
       return { revision: scheduler.status().revision };
     }
-    return scheduler.readers(paths);
+    return scheduler.readers(paths, read7);
   }
   /** What the newest Vitest instance's config turns the optimizer on in (D4, task 001-181). */
   #optimizerOff(projects2) {
@@ -123280,7 +124181,7 @@ import { join as join204 } from "node:path";
 // src/core/lint/provider/oxlint/cache.ts
 init_git();
 init_open3();
-import { createHash as createHash60 } from "node:crypto";
+import { createHash as createHash61 } from "node:crypto";
 var CACHE_VERSION = 1;
 var entryKey = (root) => `oxlint.cache:${root}`;
 var MEMORY = /* @__PURE__ */ new Map();
@@ -123356,7 +124257,7 @@ function defaultCache() {
 function cacheKey(tool, format2, blobs) {
   const files6 = [...blobs].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   const text3 = JSON.stringify([CACHE_VERSION, tool.version, tool.bin, format2, files6]);
-  return createHash60("sha256").update(text3).digest("hex");
+  return createHash61("sha256").update(text3).digest("hex");
 }
 function memoryBacking() {
   const map = /* @__PURE__ */ new Map();
@@ -124740,7 +125641,7 @@ async function withStore(root, fn, options) {
 }
 
 // src/cli/import.ts
-import { createHash as createHash61 } from "node:crypto";
+import { createHash as createHash62 } from "node:crypto";
 import { readFileSync as readFileSync90 } from "node:fs";
 import { resolve as resolve50 } from "node:path";
 init_git_layout();
@@ -124816,7 +125717,7 @@ ${USAGE6}`);
 `);
     return 1;
   }
-  const fileHash = createHash61("sha256").update(bytes2).digest("hex");
+  const fileHash = createHash62("sha256").update(bytes2).digest("hex");
   const worktreeId = worktreeIdFor(root);
   const clock = io.now ?? Date.now;
   const now = clock();
@@ -126141,9 +127042,9 @@ function stringLiterals(facts, file) {
 }
 function names7(facts, from, pkg, s, dir2) {
   if (s === "" || s.startsWith("/") || s.includes("${")) return false;
-  const under5 = (base) => posix24.join(base, s).startsWith(`${dir2}/`);
-  if (/^\.\.?\//.test(s) && under5(from)) return true;
-  if (![from, pkg, ""].some(under5)) return false;
+  const under6 = (base) => posix24.join(base, s).startsWith(`${dir2}/`);
+  if (/^\.\.?\//.test(s) && under6(from)) return true;
+  if (![from, pkg, ""].some(under6)) return false;
   const tail2 = s.replace(/^(\.\.?\/)+/, "");
   return !facts.tracked.some(
     (file) => !file.startsWith(`${dir2}/`) && (file === tail2 || file.endsWith(`/${tail2}`))
@@ -126505,9 +127406,9 @@ function projectFiles(facts, project) {
   return facts.tracked.filter(selects4(project));
 }
 function selects4(project) {
-  const under5 = (globs4) => matcher4(globs4.map((g2) => posix27.join(project.cwd ?? "", g2)));
-  const include = under5(project.include);
-  const exclude = under5(project.exclude ?? []);
+  const under6 = (globs4) => matcher4(globs4.map((g2) => posix27.join(project.cwd ?? "", g2)));
+  const include = under6(project.include);
+  const exclude = under6(project.exclude ?? []);
   return (path) => include(path) && !exclude(path);
 }
 function unselected(policy, files6) {
@@ -126625,16 +127526,16 @@ function pytestOverlaps(facts, pytest) {
   return overlaps3;
 }
 function overlapFix(a, b, aFiles, bFiles) {
-  const wide = a.cwd === b.cwd ? null : under3(b.cwd, a.cwd) ? a : under3(a.cwd, b.cwd) ? b : null;
+  const wide = a.cwd === b.cwd ? null : under4(b.cwd, a.cwd) ? a : under4(a.cwd, b.cwd) ? b : null;
   const narrow2 = wide === a ? b : a;
   const [wideFiles, narrowFiles] = wide === a ? [aFiles, bFiles] : [bFiles, aFiles];
-  const covered = wide !== null && [...wideFiles].every((f) => !under3(f, narrow2.cwd) || narrowFiles.has(f));
+  const covered = wide !== null && [...wideFiles].every((f) => !under4(f, narrow2.cwd) || narrowFiles.has(f));
   if (wide === null || !covered) {
     return `keep each test file in one project: narrow the include of pytest project "${(wide ?? b).name}" or add the shared files to its exclude`;
   }
   return `add "${posix28.relative(wide.cwd, narrow2.cwd)}/**" to the exclude of pytest project "${wide.name}"`;
 }
-function under3(dir2, parent2) {
+function under4(dir2, parent2) {
   return parent2 === "" || dir2 === parent2 || dir2.startsWith(`${parent2}/`);
 }
 function warmupOf(facts, runners2, projects2) {
@@ -127430,20 +128331,20 @@ var NO_CONDITIONS = { env: [], without: [], keep: [] };
 function hasConditions(conditions) {
   return conditions.env.length > 0 || conditions.without.length > 0;
 }
-function under4(from, to) {
+function under5(from, to) {
   const rel2 = relative39(from, to);
   if (rel2 === ".." || rel2.startsWith(`..${sep42}`) || isAbsolute34(rel2)) return null;
   return rel2.split(sep42).join("/");
 }
 function placeWithout(given2, cwd, root, home) {
   const path = resolve52(cwd, given2);
-  const inRepo = under4(root, path);
+  const inRepo = under5(root, path);
   if (inRepo !== null) {
     if (inRepo === "" || inRepo === ".git" || inRepo.startsWith(".git/"))
       return { usage: `--without ${given2}: the repository and its .git cannot be hidden` };
     return { given: given2, where: "repository", path: inRepo };
   }
-  const inHome = home === void 0 || home === "" ? null : under4(resolve52(home), path);
+  const inHome = home === void 0 || home === "" ? null : under5(resolve52(home), path);
   if (inHome !== null) return { given: given2, where: "home", path: inHome };
   return {
     usage: `--without ${given2}: only a path in the repository or under HOME can be hidden`
@@ -130109,19 +131010,19 @@ async function askCommit(input) {
   input.queued?.(own2?.phase === "queued" ? [...own2.files, ...own2.withResult ?? []] : []);
   return { ...await waitFor(daemons, tree, read7, deadline), change: changeOf(input.changed) };
 }
-async function joinCommit(daemons, tree, bound, join246 = { listed: [], paths: null, sources: [], change: null, askBy: bound }) {
-  if (tree === null) return { ...NOTHING2, setup: null, asks: [], change: join246.change };
+async function joinCommit(daemons, tree, bound, join247 = { listed: [], paths: null, sources: [], change: null, askBy: bound }) {
+  if (tree === null) return { ...NOTHING2, setup: null, asks: [], change: join247.change };
   const read7 = await readUntilQueued(daemons, tree, void 0, bound, bound);
-  const readers = await readersAt(daemons, tree, read7, join246);
-  const keep = keeper2(join246.paths, read7, readers);
+  const readers = await readersAt(daemons, tree, read7, join247);
+  const keep = keeper2(join247.paths, read7, readers);
   const asks = read7.asks.map((ask2) => ({ ...ask2, files: ask2.files.filter(keep) }));
-  const began = join246.listed.filter(keep);
+  const began = join247.listed.filter(keep);
   const joined2 = await waitFor(daemons, tree, { ...read7, asks }, bound, began);
-  return { ...joined2, change: join246.change, readers, began };
+  return { ...joined2, change: join247.change, readers, began };
 }
-async function readersAt(daemons, tree, read7, join246) {
-  if (join246.sources.length === 0 || read7.setup?.phase !== "ready") return /* @__PURE__ */ new Map();
-  const asked = await daemons.now(tree, join246.sources, join246.askBy).catch(() => null);
+async function readersAt(daemons, tree, read7, join247) {
+  if (join247.sources.length === 0 || read7.setup?.phase !== "ready") return /* @__PURE__ */ new Map();
+  const asked = await daemons.now(tree, join247.sources, join247.askBy).catch(() => null);
   return asked?.kind === "read" ? asked.readers ?? /* @__PURE__ */ new Map() : /* @__PURE__ */ new Map();
 }
 function keeper2(paths, read7, readers) {
@@ -130331,7 +131232,7 @@ async function keptAlive(pending) {
 }
 async function askNow(root, paths, deadline) {
   const until2 = performance.now() + Math.max(0, deadline - Date.now());
-  const sync = syncDaemon(root, SYNC_POLL_MS, paths, until2);
+  const sync = syncDaemon(root, SYNC_POLL_MS, paths, until2, "snapshot");
   try {
     if (sync.answered !== void 0) await keptAlive(sync.answered);
   } finally {
@@ -131900,7 +132801,7 @@ init_version();
 init_harness_process();
 
 // src/core/delivery/stopped.ts
-import { createHash as createHash62 } from "node:crypto";
+import { createHash as createHash63 } from "node:crypto";
 init_git();
 init_git_layout();
 init_events2();
@@ -131921,7 +132822,7 @@ async function treePrint(root, timeoutMs) {
         options
       )
     ]);
-    const hash4 = createHash62("sha1").update(head2 ?? "").update("\0").update(status4);
+    const hash4 = createHash63("sha1").update(head2 ?? "").update("\0").update(status4);
     for (const path of listedPaths(status4)) {
       const stat11 = lstatOrNull(join225(root, path));
       hash4.update(stat11 === null ? "-\0" : `${stat11.size} ${stat11.mtimeMs} ${stat11.ino}\0`);
@@ -133417,7 +134318,7 @@ init_git3();
 init_environments();
 init_transfer_bundle();
 init_transfer_rekey();
-import { createHash as createHash63 } from "node:crypto";
+import { createHash as createHash64 } from "node:crypto";
 import { mkdtempSync as mkdtempSync14, rmSync as rmSync44, writeFileSync as writeFileSync35 } from "node:fs";
 import { tmpdir as tmpdir17 } from "node:os";
 import { join as join229 } from "node:path";
@@ -133470,7 +134371,7 @@ function envPart(allowlist, env) {
     env
   });
   const entries3 = Object.entries(core.env).sort(([a], [b]) => compare(a, b));
-  const hash4 = createHash63("sha256").update(JSON.stringify(entries3)).digest("hex");
+  const hash4 = createHash64("sha256").update(JSON.stringify(entries3)).digest("hex");
   return { names: entries3.map(([name3]) => name3), hash: hash4 };
 }
 function sameMachine2(d) {
@@ -133962,7 +134863,7 @@ function conditionsOf(args2, cwd, root, home, deadline) {
   }
   return { env, without: without2, keep };
 }
-async function dirtyPaths(root) {
+async function dirtyPaths2(root) {
   const changed2 = await runGit(root, ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"]);
   const untracked = await runGit(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
   return [.../* @__PURE__ */ new Set([...splitNul(changed2), ...splitNul(untracked)])].filter((path) => path !== "").sort();
@@ -134507,7 +135408,7 @@ async function proofCommand2(args2, io, options = {}) {
     ...proved,
     base,
     head: head2,
-    dirty: await dirtyPaths(root),
+    dirty: await dirtyPaths2(root),
     timeoutSeconds: args2.timeoutSeconds,
     usedMs: Math.round(performance.now() - started2),
     conditions,
@@ -135425,12 +136326,12 @@ ${why2}`);
       name3(what, NO_MARKS);
   const boot = source2.bootTime();
   const ticks = source2.clockTicks();
-  const startOf3 = (row2) => boot === null ? null : boot + ticksToMs(row2.startTicks, ticks);
+  const startOf4 = (row2) => boot === null ? null : boot + ticksToMs(row2.startTicks, ticks);
   const ageOf = (row2) => {
-    const start2 = startOf3(row2);
+    const start2 = startOf4(row2);
     return start2 === null ? null : model.now - start2;
   };
-  const c = { model, phase: phaseOn(source2), ageOf, startOf: startOf3, name: name3 };
+  const c = { model, phase: phaseOn(source2), ageOf, startOf: startOf4, name: name3 };
   const daemons = /* @__PURE__ */ new Map();
   const states = /* @__PURE__ */ new Map();
   const drainLeftMs2 = /* @__PURE__ */ new Map();
@@ -135691,14 +136592,14 @@ function duplicates(c) {
         if (others.length > 0)
           add3(
             d,
-            `${heldBy3(others)} a lock of its root ${root} too`,
+            `${heldBy4(others)} a lock of its root ${root} too`,
             `kill ${d.row.pid}  # or ${pids(others)}: keep one`
           );
       } else if (byLock.size > 0 && waited(d)) {
         const mine = byLock.get(d.lockPath);
         const by = mine ?? [...byLock.values()].flat();
         const turn = (mine?.length ?? 0) > 1 ? " in turn" : "";
-        add3(d, `${heldBy3(by)} the lock of its root ${root}${turn}`, `kill ${d.row.pid}`);
+        add3(d, `${heldBy4(by)} the lock of its root ${root}${turn}`, `kill ${d.row.pid}`);
       }
     }
   }
@@ -135707,7 +136608,7 @@ function duplicates(c) {
 function pids(daemons) {
   return daemons.map((d) => d.row.pid).join(", ");
 }
-function heldBy3(daemons) {
+function heldBy4(daemons) {
   return daemons.length === 1 ? `daemon ${pids(daemons)} holds` : `daemons ${pids(daemons)} held`;
 }
 function within3(path, dir2) {
@@ -136428,7 +137329,7 @@ function shapeOf3(r, findings, o) {
   const { model, costs } = r;
   const { first: first2, second } = model;
   const ticks = model.source.clockTicks();
-  const startOf3 = (startTicks) => r.bootTime === null ? null : r.bootTime + ticksToMs(startTicks, ticks);
+  const startOf4 = (startTicks) => r.bootTime === null ? null : r.bootTime + ticksToMs(startTicks, ticks);
   const phase = phaseOn(model.source);
   const table = first2.sample.table;
   let tracked = null;
@@ -136450,7 +137351,7 @@ function shapeOf3(r, findings, o) {
       ...costOf2(costs.get(p.pid)),
       // `attribute` takes its processes from this table.
       nice: row2?.nice ?? 0,
-      startedAt: row2 === void 0 ? null : startOf3(row2.startTicks),
+      startedAt: row2 === void 0 ? null : startOf4(row2.startTicks),
       descendants: {
         count: p.descendants.length,
         ...sum3,
@@ -136477,7 +137378,7 @@ function shapeOf3(r, findings, o) {
       // A checkout's `dist` names no version; its store row's own record does (D2).
       version: d.version ?? work?.record?.squealVersion ?? null,
       harness: d.harness,
-      startedAt: startOf3(d.row.startTicks),
+      startedAt: startOf4(d.row.startTicks),
       ...costOf2(costs.get(pid)),
       permits: model.pool.pool.held === null ? null : model.pool.permits.get(pid) ?? 0,
       work: workOf2(work, findings.drainLeftMs.get(pid) ?? null),
@@ -136502,7 +137403,7 @@ function shapeOf3(r, findings, o) {
           runner: h.runner,
           target: h.target,
           ...machineOf2(machines(), h.target, worktreeId),
-          startedAt: row2 === void 0 ? null : startOf3(row2.startTicks),
+          startedAt: row2 === void 0 ? null : startOf4(row2.startTicks),
           ...costOf2(costs.get(h.pid))
         };
       })
@@ -137674,7 +138575,7 @@ var GatewayPairs = class {
   }
   /** The broad readers' keys merged into their groups'. */
   #merged(readers) {
-    const rename6 = /* @__PURE__ */ new Map();
+    const rename7 = /* @__PURE__ */ new Map();
     const groups3 = /* @__PURE__ */ new Map();
     for (const [key3, group] of this.#groups) {
       if (group.reader === void 0) {
@@ -137687,14 +138588,14 @@ var GatewayPairs = class {
         mode: "broad test reader"
       };
       const merged5 = keyOf2(resolved2);
-      rename6.set(key3, merged5);
+      rename7.set(key3, merged5);
       groups3.set(merged5, resolved2);
     }
     const byPath4 = /* @__PURE__ */ new Map();
     for (const [path, byKey] of this.#byPath) {
       const out2 = /* @__PURE__ */ new Map();
       for (const [key3, set] of byKey) {
-        const to = rename6.get(key3) ?? key3;
+        const to = rename7.get(key3) ?? key3;
         out2.set(to, /* @__PURE__ */ new Set([...out2.get(to) ?? [], ...set]));
       }
       byPath4.set(path, out2);
@@ -138080,7 +138981,7 @@ function testReach(test, pairs, edits) {
 // src/core/reach/entries.ts
 init_compare();
 init_reverse_index();
-import { createHash as createHash64 } from "node:crypto";
+import { createHash as createHash65 } from "node:crypto";
 import { posix as posix32 } from "node:path";
 
 // src/core/reach/suggest.ts
@@ -138236,11 +139137,11 @@ function groups2(files6, snapshot3) {
   const out2 = /* @__PURE__ */ new Map();
   for (const file of files6) {
     const route = mainRoute(file);
-    const reach2 = createHash64("sha1").update(file.reach.join(",")).digest("hex");
+    const reach2 = createHash65("sha1").update(file.reach.join(",")).digest("hex");
     const via = route?.gateway ?? `${route?.declared?.tests}\0${route?.declared?.input}`;
     const typesOnly = route !== null && typesOnlyThrough(file.path, route, snapshot3);
     const second = route === null ? null : secondGateway([file.path], route, snapshot3, file);
-    const observed3 = observedOutweighsImports(file.kinds) ? createHash64("sha1").update(observerKey(file.observers)).digest("hex") : "";
+    const observed3 = observedOutweighsImports(file.kinds) ? createHash65("sha1").update(observerKey(file.observers)).digest("hex") : "";
     const apart = `${typesOnly}\0${second?.gateway ?? ""}\0${observed3}`;
     const key3 = route === null ? `\0${file.path}` : `${route.kind}\0${via}\0${reach2}\0${apart}`;
     const group = out2.get(key3) ?? { files: [], route, lead: file };
@@ -138851,10 +139752,14 @@ Usage: ${IMPACT_USAGE}
 }
 
 // src/cli/remote.ts
+init_ensure();
+init_lease();
 init_machines_store();
 init_presence();
+init_provider();
 init_prune3();
 init_prune_unused2();
+init_settings();
 import { existsSync as existsSync100, realpathSync as realpathSync44 } from "node:fs";
 import { resolve as resolve58, sep as sep46 } from "node:path";
 var USAGE8 = "usage: squeal remote list [--json] | sleep [<worktree>] | prune [--dry-run]\n";
@@ -138886,10 +139791,17 @@ function list2(io, env, json3) {
   if (read7 === null) return FAILED2;
   const presence = new Map(read7.machines.map((m) => [m, worktreePresence(m.worktreeRoot)]));
   const at2 = Date.now();
+  const lanes = loadRemoteSettings(env).repositories;
+  const clock = {
+    now: at2,
+    here: machineScope(),
+    daemonLive: (root) => recordedDaemonLiveness(root)
+  };
   const rows = read7.machines.map((m) => ({
     ...m,
     worktreeExists: presence.get(m) === "present",
-    ...m.status === "detached" ? { noDaemonForMs: Math.max(0, at2 - detachedSince(m)) } : {}
+    ...m.status === "detached" ? { noDaemonForMs: Math.max(0, at2 - detachedSince(m)) } : {},
+    ...sharing(m, read7.machines, lanes[m.repositoryKey], clock)
   }));
   if (json3) {
     io.stdout(`${JSON.stringify({ path: read7.path, machines: rows }, null, 2)}
@@ -138902,15 +139814,59 @@ function list2(io, env, json3) {
     return 0;
   }
   const lines = rows.map(
-    (m) => `${m.id}  ${m.provider}  ${m.status}  ${m.worktreeRoot}${m.worktreeExists ? "" : " (worktree removed)"}  last used ${new Date(m.lastUsedAt).toISOString()}${m.noDaemonForMs === void 0 ? "" : `  no daemon for ${durationText2(m.noDaemonForMs)}`}`
+    (m) => `${m.id}  ${m.provider}  ${m.status}  ${m.worktreeRoot}${m.worktreeExists ? "" : " (worktree removed)"}  last used ${new Date(m.lastUsedAt).toISOString()}${m.noDaemonForMs === void 0 ? "" : `  no daemon for ${durationText2(m.noDaemonForMs)}`}${sharingText(m)}`
   );
-  const orphans2 = read7.machines.filter((m) => presence.get(m) === "gone").length;
+  const orphans2 = read7.machines.filter((m) => presence.get(m) === "gone" && !shareable(m)).length;
   const tail2 = orphans2 === 0 ? "" : `${orphans2} machine${orphans2 === 1 ? "" : "s"} of removed worktrees; \`squeal remote prune\` releases ${orphans2 === 1 ? "it" : "them"}.
 `;
   io.stdout(`Remote machines (${read7.path}):
 ${lines.map((l) => `  ${l}
 `).join("")}${tail2}`);
   return 0;
+}
+function sharing(m, machines, lane, clock) {
+  if (!shareable(m)) return {};
+  const ours = lane !== void 0 && lane.provider === m.provider ? lane : void 0;
+  const cap2 = {
+    keep: ours === void 0 ? null : keepOf(ours),
+    keepHours: ours === void 0 ? null : keepHoursOf(ours)
+  };
+  const lease = heldBy3(m, clock);
+  if (lease !== null) {
+    return {
+      shareable: true,
+      leaseHeld: true,
+      heartbeatAgeMs: clock.now - lease.leaseSeenAt,
+      ...cap2
+    };
+  }
+  if (m.status === "deleting") return { shareable: true, leaseHeld: false, ...cap2 };
+  const group = {
+    provider: m.provider,
+    repositoryKey: m.repositoryKey,
+    template: m.template ?? ""
+  };
+  const kept6 = machines.filter(
+    (o) => shareable(o) && o.status !== "deleting" && inGroup(o, group) && heldBy3(o, clock) === null
+  ).length;
+  const left = cap2.keepHours === null || cap2.keepHours === 0 ? null : Math.max(0, unleasedSince(m) + cap2.keepHours * 36e5 - clock.now);
+  return { shareable: true, leaseHeld: false, ...cap2, kept: kept6, keepHoursLeftMs: left };
+}
+function sharingText(m) {
+  if (m.shareable !== true) return "";
+  const head2 = `  template ${m.template === "" ? "unknown" : m.template}`;
+  if (m.leaseHeld === true) {
+    const lease = m.lease;
+    const scope3 = lease.scope === "" ? "" : ` (${lease.scope})`;
+    return `${head2}  leased by ${lease.worktreeRoot}${scope3}, heartbeat ${ageText3(m.heartbeatAgeMs ?? 0)} ago`;
+  }
+  if (m.status === "deleting" || m.kept === void 0 || m.keep === null)
+    return `${head2}  unleased`;
+  const left = m.keepHoursLeftMs == null ? "no keepHours limit" : `${durationText2(m.keepHoursLeftMs)} left of keepHours ${m.keepHours}`;
+  return `${head2}  unleased, kept ${m.kept} of keep ${m.keep}, ${left}`;
+}
+function ageText3(ms2) {
+  return ms2 < 6e4 ? `${Math.max(0, Math.floor(ms2 / 1e3))} s` : durationText2(ms2);
 }
 function recordsOf(machines, path) {
   const holding2 = machines.filter(
@@ -140086,7 +141042,7 @@ async function serveRunnerHost(options) {
         await stopAll();
         return true;
       case "tree":
-        return treeOf().tree(args2[0]);
+        return treeOf().tree(args2[0], args2[1]);
       case "write":
         return treeOf().write(args2[0]);
       case "blobs":
@@ -140193,12 +141149,12 @@ init_admission2();
 // src/core/runner-host/remote/tree-host.ts
 init_environment();
 init_remote_setup();
-import { randomBytes as randomBytes9 } from "node:crypto";
+import { randomBytes as randomBytes10 } from "node:crypto";
 import {
   closeSync as closeSync9,
   linkSync as linkSync4,
   openSync as openSync7,
-  readFileSync as readFileSync104,
+  readFileSync as readFileSync105,
   rmSync as rmSync47,
   statSync as statSync53,
   unlinkSync as unlinkSync6,
@@ -140207,17 +141163,17 @@ import {
 import {
   chmod,
   lstat as lstat16,
-  mkdir as mkdir6,
-  readdir as readdir12,
+  mkdir as mkdir7,
+  readdir as readdir13,
   readFile as readFile22,
   readlink as readlink5,
   realpath as realpath7,
-  rename as rename5,
-  rm as rm7,
+  rename as rename6,
+  rm as rm8,
   symlink,
-  writeFile as writeFile4
+  writeFile as writeFile5
 } from "node:fs/promises";
-import { basename as basename47, dirname as dirname91, join as join242 } from "node:path";
+import { basename as basename48, dirname as dirname92, join as join243 } from "node:path";
 
 // src/core/runner-host/remote/tree-git.ts
 init_tree_wire();
@@ -140330,11 +141286,104 @@ async function materializeFromGit(root, entries3, writeEntry) {
 
 // src/core/runner-host/remote/tree-host.ts
 init_tree_install();
+
+// src/core/runner-host/remote/tree-owner.ts
+import { readFileSync as readFileSync104 } from "node:fs";
+import { mkdir as mkdir6, readdir as readdir12, rename as rename5, rm as rm7, writeFile as writeFile4 } from "node:fs/promises";
+import { basename as basename47, dirname as dirname91, join as join242 } from "node:path";
+var KEPT_TMP = /* @__PURE__ */ new Set(["coverage"]);
+async function handOver(root, owner2, given2, live) {
+  const state = dirname91(root);
+  const at2 = join242(state, "owner.json");
+  const before5 = readOwner(at2);
+  if (before5 === owner2.worktreeId) return { switched: false, deleted: 0 };
+  if (owner2.sole === true) await removeOtherTrees(state);
+  let deleted = 0;
+  const switched = before5 !== null;
+  if (switched) {
+    deleted = await sweep2(root, given2);
+    await empty2(
+      join242(state, "tmp"),
+      (name3) => KEPT_TMP.has(name3),
+      () => false
+    );
+    await empty2(join242(state, "runs"), () => false, live);
+  }
+  const next = `${at2}.${process.pid}.squeal-part`;
+  await writeFile4(next, `${JSON.stringify({ worktreeId: owner2.worktreeId })}
+`);
+  await rename5(next, at2);
+  return { switched, deleted };
+}
+function readOwner(at2) {
+  try {
+    const value = JSON.parse(readFileSync104(at2, "utf8"));
+    return typeof value.worktreeId === "string" ? value.worktreeId : null;
+  } catch {
+    return null;
+  }
+}
+async function sweep2(root, given2) {
+  const parents = /* @__PURE__ */ new Set();
+  for (const path of given2) {
+    for (let at2 = path.lastIndexOf("/"); at2 > 0; at2 = path.lastIndexOf("/", at2 - 1))
+      parents.add(path.slice(0, at2));
+  }
+  let deleted = 0;
+  const walk8 = async (rel2) => {
+    const dir2 = rel2 === "" ? root : join242(root, rel2);
+    const found4 = await readdir12(dir2, { withFileTypes: true }).catch(() => []);
+    let kept6 = false;
+    for (const entry4 of found4) {
+      const path = rel2 === "" ? entry4.name : `${rel2}/${entry4.name}`;
+      if (entry4.name === "node_modules" || rel2 === "" && entry4.name === ".git") kept6 = true;
+      else if (entry4.isDirectory()) {
+        if (await walk8(path) && !parents.has(path)) {
+          await rm7(join242(root, path), { recursive: true, force: true });
+          deleted += 1;
+        } else kept6 = true;
+      } else if (given2.has(path)) kept6 = true;
+      else {
+        await rm7(join242(root, path), { force: true });
+        deleted += 1;
+      }
+    }
+    return !kept6;
+  };
+  await walk8("");
+  return deleted;
+}
+async function empty2(dir2, kept6, live) {
+  const found4 = await readdir12(dir2, { withFileTypes: true }).catch(() => []);
+  for (const entry4 of found4) {
+    if (live(entry4.name)) continue;
+    const at2 = join242(dir2, entry4.name);
+    if (entry4.isDirectory() && kept6(entry4.name)) {
+      await empty2(
+        at2,
+        () => false,
+        () => false
+      );
+      continue;
+    }
+    await rm7(at2, { recursive: true, force: true });
+  }
+  await mkdir6(dir2, { recursive: true });
+}
+async function removeOtherTrees(state) {
+  const trees = dirname91(state);
+  const own2 = basename47(state);
+  for (const name3 of await readdir12(trees).catch(() => [])) {
+    if (name3 !== own2) await rm7(join242(trees, name3), { recursive: true, force: true });
+  }
+}
+
+// src/core/runner-host/remote/tree-host.ts
 init_tree_wire();
 function createTreeHost(root, output, env = process.env, tools2) {
-  const state = dirname91(root);
-  const recordPath = join242(state, "files.json");
-  const installedPath = join242(state, "installed.json");
+  const state = dirname92(root);
+  const recordPath = join243(state, "files.json");
+  const installedPath = join243(state, "installed.json");
   const files6 = readJson6(recordPath) ?? {};
   const running2 = /* @__PURE__ */ new Set();
   const mine = `${process.pid}-`;
@@ -140342,16 +141391,16 @@ function createTreeHost(root, output, env = process.env, tools2) {
   const part2 = (at2) => `${at2}.${process.pid}-${++parts3}.squeal-part`;
   const save = async () => {
     const next = part2(recordPath);
-    await writeFile4(next, JSON.stringify(files6));
-    await rename5(next, recordPath);
+    await writeFile5(next, JSON.stringify(files6));
+    await rename6(next, recordPath);
   };
   const place2 = async (path) => {
     if (!insideRoot2(path))
       throw new Error(`runner host: the path ${JSON.stringify(path)} leaves the root`);
-    const at2 = join242(root, path);
-    await mkdir6(dirname91(at2), { recursive: true });
+    const at2 = join243(root, path);
+    await mkdir7(dirname92(at2), { recursive: true });
     const realRoot = await realpath7(root);
-    const parent2 = await realpath7(dirname91(at2));
+    const parent2 = await realpath7(dirname92(at2));
     if (parent2 !== realRoot && !parent2.startsWith(`${realRoot}/`)) {
       throw new Error(`runner host: the path ${path} leads outside the root through a link`);
     }
@@ -140360,17 +141409,17 @@ function createTreeHost(root, output, env = process.env, tools2) {
   const remove2 = async (path) => {
     if (files6[path] === void 0) return;
     delete files6[path];
-    if (insideRoot2(path)) await rm7(join242(root, path), { force: true, recursive: true });
+    if (insideRoot2(path)) await rm8(join243(root, path), { force: true, recursive: true });
   };
   const writeEntry = async (file, bytes2) => {
     const at2 = await place2(file.path);
-    await rm7(at2, { force: true, recursive: true });
+    await rm8(at2, { force: true, recursive: true });
     if (file.mode === "link") await symlink(bytes2.toString("utf8"), at2);
     else {
-      const next = part2(join242(dirname91(at2), `.${basename47(at2)}`));
-      await writeFile4(next, bytes2);
+      const next = part2(join243(dirname92(at2), `.${basename48(at2)}`));
+      await writeFile5(next, bytes2);
       await chmod(next, file.mode === "x" ? 493 : 420);
-      await rename5(next, at2);
+      await rename6(next, at2);
     }
     files6[file.path] = {
       blob: file.blob,
@@ -140379,14 +141428,25 @@ function createTreeHost(root, output, env = process.env, tools2) {
   };
   return {
     root,
-    async tree(entries3) {
+    async tree(entries3, owner2) {
       const given2 = new Set(entries3.map((entry4) => entry4.path));
+      if (owner2 !== void 0) {
+        const handed = await handOver(root, owner2, given2, hostRuns);
+        if (handed.switched) {
+          for (const [path, held4] of Object.entries(files6)) {
+            if (!given2.has(path) || await blobOf3(join243(root, path)) !== held4.blob)
+              delete files6[path];
+          }
+          if (handed.deleted > 0) await rm8(installedPath, { force: true });
+          await save();
+        }
+      }
       for (const path of Object.keys(files6)) if (!given2.has(path)) await remove2(path);
       const need = [];
       for (const entry4 of entries3) {
         const held4 = files6[entry4.path];
         const same5 = held4?.blob === entry4.blob && held4.mode === entry4.mode;
-        if (!same5 || !await present2(join242(root, entry4.path))) need.push(entry4);
+        if (!same5 || !await present2(join243(root, entry4.path))) need.push(entry4);
       }
       const materialized = await materializeFromGit(root, need, writeEntry);
       const missing2 = need.filter((entry4) => !materialized.has(entry4.path)).map((entry4) => entry4.path);
@@ -140406,7 +141466,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     async blobs(paths) {
       const answer4 = {};
       for (const path of paths)
-        answer4[path] = insideRoot2(path) ? await blobOf3(join242(root, path)) : null;
+        answer4[path] = insideRoot2(path) ? await blobOf3(join243(root, path)) : null;
       return answer4;
     },
     install() {
@@ -140415,7 +141475,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       );
       const keepModules = Object.keys(files6).some((path) => path.startsWith("node_modules/"));
       return locked3(
-        join242(state, "install.lock"),
+        join243(state, "install.lock"),
         () => installTree({
           root,
           record: installedPath,
@@ -140431,19 +141491,19 @@ function createTreeHost(root, output, env = process.env, tools2) {
       );
     },
     setup(path) {
-      const marks2 = join242(dirname91(dirname91(state)), "setup");
+      const marks2 = join243(dirname92(dirname92(state)), "setup");
       return runSetup({ root, path, marks: marks2, env, output, locked: locked3 });
     },
     async runDir(runId) {
-      const runs2 = join242(state, "runs");
-      await mkdir6(runs2, { recursive: true });
-      for (const old of await readdir12(runs2)) {
-        const ended2 = old.startsWith(mine) ? !running2.has(join242(runs2, old)) : !hostRuns(old);
-        if (ended2) await rm7(join242(runs2, old), { recursive: true, force: true });
+      const runs2 = join243(state, "runs");
+      await mkdir7(runs2, { recursive: true });
+      for (const old of await readdir13(runs2)) {
+        const ended2 = old.startsWith(mine) ? !running2.has(join243(runs2, old)) : !hostRuns(old);
+        if (ended2) await rm8(join243(runs2, old), { recursive: true, force: true });
       }
-      const dir2 = join242(runs2, `${mine}${runId.replace(/[^A-Za-z0-9_.-]/g, "_")}`);
+      const dir2 = join243(runs2, `${mine}${runId.replace(/[^A-Za-z0-9_.-]/g, "_")}`);
       running2.add(dir2);
-      await mkdir6(dir2, { recursive: true }).catch((error) => {
+      await mkdir7(dir2, { recursive: true }).catch((error) => {
         running2.delete(dir2);
         throw error;
       });
@@ -140456,7 +141516,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     async differing(expected) {
       const differ = [];
       for (const [path, blob] of Object.entries(expected)) {
-        const here = insideRoot2(path) ? await blobOf3(join242(root, path)) : null;
+        const here = insideRoot2(path) ? await blobOf3(join243(root, path)) : null;
         if (here !== blob) differ.push(path);
       }
       return differ;
@@ -140479,9 +141539,9 @@ function createTreeHost(root, output, env = process.env, tools2) {
       running2.delete(dir2);
       const logs = [];
       let left = LOG_BYTES;
-      for (const entry4 of await readdir12(dir2, { withFileTypes: true, recursive: true })) {
+      for (const entry4 of await readdir13(dir2, { withFileTypes: true, recursive: true })) {
         if (!entry4.isFile() || left <= 0) continue;
-        const at2 = join242(entry4.parentPath, entry4.name);
+        const at2 = join243(entry4.parentPath, entry4.name);
         const bytes2 = await readFile22(at2);
         const kept6 = bytes2.byteLength > left ? bytes2.subarray(bytes2.byteLength - left) : bytes2;
         left -= kept6.byteLength;
@@ -140496,7 +141556,7 @@ var STALE_BREAK_MS = 1e4;
 var LOCK_RETRY_MS2 = 100;
 var NO_HARD_LINKS2 = /* @__PURE__ */ new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
 async function locked3(lock2, work) {
-  const owner2 = `${process.pid} ${randomBytes9(8).toString("hex")}
+  const owner2 = `${process.pid} ${randomBytes10(8).toString("hex")}
 `;
   while (!acquire3(lock2, owner2)) {
     if (takeOverStale2(lock2)) continue;
@@ -140505,7 +141565,7 @@ async function locked3(lock2, work) {
   try {
     return await work();
   } finally {
-    if (readOwner(lock2) === owner2) removeIfThere2(lock2);
+    if (readOwner2(lock2) === owner2) removeIfThere2(lock2);
   }
 }
 function acquire3(lock2, owner2) {
@@ -140536,7 +141596,7 @@ function acquire3(lock2, owner2) {
   return true;
 }
 function takeOverStale2(lock2) {
-  const owner2 = readOwner(lock2);
+  const owner2 = readOwner2(lock2);
   if (owner2 === null) return true;
   if (!stale2(lock2, owner2)) return false;
   const breaker = `${lock2}.break`;
@@ -140548,7 +141608,7 @@ function takeOverStale2(lock2) {
     return false;
   }
   try {
-    if (readOwner(lock2) !== owner2) return false;
+    if (readOwner2(lock2) !== owner2) return false;
     rmSync47(lock2, { recursive: true, force: true });
     return true;
   } finally {
@@ -140560,9 +141620,9 @@ function stale2(lock2, owner2) {
   if (holder !== void 0) return !hostRuns(`${holder}-`);
   return ageMs2(lock2) > UNOWNED_LOCK_MS;
 }
-function readOwner(lock2) {
+function readOwner2(lock2) {
   try {
-    return readFileSync104(lock2, "utf8");
+    return readFileSync105(lock2, "utf8");
   } catch (error) {
     return error.code === "ENOENT" ? null : "";
   }
@@ -140609,7 +141669,7 @@ async function blobOf3(at2) {
 }
 function readJson6(path) {
   try {
-    return JSON.parse(readFileSync104(path, "utf8"));
+    return JSON.parse(readFileSync105(path, "utf8"));
   } catch {
     return null;
   }
@@ -142230,11 +143290,11 @@ import {
   existsSync as existsSync106,
   mkdtempSync as mkdtempSync16,
   readdirSync as readdirSync55,
-  readFileSync as readFileSync106,
+  readFileSync as readFileSync107,
   rmSync as rmSync48
 } from "node:fs";
 import { tmpdir as tmpdir19 } from "node:os";
-import { delimiter as delimiter11, join as join245 } from "node:path";
+import { delimiter as delimiter11, join as join246 } from "node:path";
 
 // src/cli/antigravity/update.ts
 import { existsSync as existsSync105 } from "node:fs";
@@ -142262,7 +143322,7 @@ function antigravityVersion(env) {
 }
 
 // src/cli/update-codex.ts
-import { join as join243 } from "node:path";
+import { join as join244 } from "node:path";
 async function updateCodexRuntime(env, deps) {
   const pluginRoot = codexAdapterRoot(env);
   if (pluginRoot === null) return null;
@@ -142290,7 +143350,7 @@ function codexLauncherDir(env) {
   if (adapter === null) return null;
   const data2 = codexRuntimeData(env);
   const current2 = readCurrent(data2);
-  if (current2 === null) return join243(adapter, SEED);
+  if (current2 === null) return join244(adapter, SEED);
   if (current2 === "invalid") return null;
   const root = runtimeRoot(data2, current2.version);
   try {
@@ -142303,19 +143363,19 @@ function codexLauncherDir(env) {
 
 // src/cli/update-packages.ts
 init_json();
-import { readFileSync as readFileSync105 } from "node:fs";
-import { join as join244, resolve as resolve61 } from "node:path";
+import { readFileSync as readFileSync106 } from "node:fs";
+import { join as join245, resolve as resolve61 } from "node:path";
 function packagesHome(harness, env) {
-  return join244(env.XDG_DATA_HOME || join244(env.HOME ?? "", ".local", "share"), "squeal", harness);
+  return join245(env.XDG_DATA_HOME || join245(env.HOME ?? "", ".local", "share"), "squeal", harness);
 }
 function piPackage(env) {
   const home = env.HOME ?? "";
-  let agent = env.PI_CODING_AGENT_DIR || join244(home, ".pi", "agent");
+  let agent = env.PI_CODING_AGENT_DIR || join245(home, ".pi", "agent");
   if (agent === "~") agent = home;
-  else if (agent.startsWith("~/")) agent = join244(home, agent.slice(2));
+  else if (agent.startsWith("~/")) agent = join245(home, agent.slice(2));
   let packages = [];
   try {
-    const file = JSON.parse(readFileSync105(join244(agent, "settings.json"), "utf8"));
+    const file = JSON.parse(readFileSync106(join245(agent, "settings.json"), "utf8"));
     if (isRecord(file)) packages = file.packages;
   } catch {
     return null;
@@ -142327,7 +143387,7 @@ function piPackage(env) {
     const dir2 = resolve61(agent, source2);
     if (resolve61(dir2, "..") !== resolve61(packagesHome("pi", env))) continue;
     try {
-      const manifest = JSON.parse(readFileSync105(join244(dir2, "package.json"), "utf8"));
+      const manifest = JSON.parse(readFileSync106(join245(dir2, "package.json"), "utf8"));
       if (isRecord(manifest) && typeof manifest.version === "string")
         versions2.push(manifest.version);
     } catch {
@@ -142337,13 +143397,13 @@ function piPackage(env) {
   return newest === void 0 ? null : { version: newest };
 }
 function openCodePackage(env) {
-  const link2 = join244(packagesHome("opencode", env), "current");
+  const link2 = join245(packagesHome("opencode", env), "current");
   const spec = `file:${link2}`;
-  const config = join244(env.XDG_CONFIG_HOME || join244(env.HOME ?? "", ".config"), "opencode");
+  const config = join245(env.XDG_CONFIG_HOME || join245(env.HOME ?? "", ".config"), "opencode");
   const listed15 = ["opencode.json", "opencode.jsonc", "config.json"].some((name3) => {
     let text3;
     try {
-      text3 = readFileSync105(join244(config, name3), "utf8");
+      text3 = readFileSync106(join245(config, name3), "utf8");
     } catch {
       return false;
     }
@@ -142357,7 +143417,7 @@ function openCodePackage(env) {
   });
   if (!listed15) return null;
   try {
-    const manifest = JSON.parse(readFileSync105(join244(link2, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync106(join245(link2, "package.json"), "utf8"));
     return isRecord(manifest) && typeof manifest.version === "string" ? { version: manifest.version } : null;
   } catch {
     return null;
@@ -142458,7 +143518,7 @@ function updateTargets(cwd, env, io, agy) {
         update: () => UPDATE_COMMANDS[h.id].every((command) => run9(command, cwd, env, io)),
         versionAfter: () => after3().get(h.id) ?? null,
         ...h.id === "codex" ? {
-          adapter: (version2) => version2 !== null && isAdapterRoot(join245(codexCache(env), version2))
+          adapter: (version2) => version2 !== null && isAdapterRoot(join246(codexCache(env), version2))
         } : {}
       }
     ] : []
@@ -142493,9 +143553,9 @@ function updateTargets(cwd, env, io, agy) {
   return targets3;
 }
 function runInstallSh(flag3, cwd, env, io) {
-  const dir2 = mkdtempSync16(join245(tmpdir19(), "squeal-update-"));
+  const dir2 = mkdtempSync16(join246(tmpdir19(), "squeal-update-"));
   try {
-    const script2 = join245(dir2, "install.sh");
+    const script2 = join246(dir2, "install.sh");
     const url = env.SQUEAL_INSTALL_SH ?? LATEST_INSTALL_SH;
     return run9(["curl", "-fsSL", "-o", script2, url], cwd, env, io) && run9(["sh", script2, flag3], cwd, env, io);
   } finally {
@@ -142530,19 +143590,19 @@ function run9(command, cwd, env, io) {
 var FORMAT = /^# squeal-launcher format (\d+)$/m;
 function launcherFormat(path) {
   try {
-    const match2 = FORMAT.exec(readFileSync106(path, "utf8"));
+    const match2 = FORMAT.exec(readFileSync107(path, "utf8"));
     return match2 === null ? null : Number(match2[1]);
   } catch {
     return null;
   }
 }
 function recopyLauncher(env, io) {
-  const target = join245(env.SQUEAL_BIN_DIR ?? join245(env.HOME ?? "", ".local", "bin"), "squeal");
+  const target = join246(env.SQUEAL_BIN_DIR ?? join246(env.HOME ?? "", ".local", "bin"), "squeal");
   const current2 = launcherFormat(target);
   if (current2 === null) return;
   let newest = null;
   for (const dir2 of pluginDirs(env)) {
-    const path = join245(dir2, "bin", "squeal-launcher");
+    const path = join246(dir2, "bin", "squeal-launcher");
     const format2 = launcherFormat(path);
     if (format2 !== null && format2 > (newest?.format ?? current2)) newest = { path, format: format2 };
   }
@@ -142552,8 +143612,8 @@ function recopyLauncher(env, io) {
   io.stdout(`Copied the launcher (format ${current2}, now ${newest.format}) to ${target}
 `);
 }
-var codexCache = (env) => join245(
-  env.CODEX_HOME ?? join245(env.HOME ?? "", ".codex"),
+var codexCache = (env) => join246(
+  env.CODEX_HOME ?? join246(env.HOME ?? "", ".codex"),
   "plugins",
   "cache",
   MARKETPLACE_NAME,
@@ -142562,19 +143622,19 @@ var codexCache = (env) => join245(
 function pluginDirs(env) {
   const home = env.HOME ?? "";
   const dirs = [];
-  const config = env.CLAUDE_CONFIG_DIR ?? join245(home, ".claude");
-  for (const { installPath } of claudeInstalls(join245(config, "plugins"), MARKETPLACE_NAME))
+  const config = env.CLAUDE_CONFIG_DIR ?? join246(home, ".claude");
+  for (const { installPath } of claudeInstalls(join246(config, "plugins"), MARKETPLACE_NAME))
     if (installPath !== null) dirs.push(installPath);
   const cache2 = codexCache(env);
   if (existsSync106(cache2)) {
     for (const version2 of readdirSync55(cache2))
-      if (!isAdapterRoot(join245(cache2, version2))) dirs.push(join245(cache2, version2));
+      if (!isAdapterRoot(join246(cache2, version2))) dirs.push(join246(cache2, version2));
   }
   const runtime = codexLauncherDir(env);
   if (runtime !== null) dirs.push(runtime);
   for (const packages of [packagesHome("pi", env), packagesHome("opencode", env)]) {
     if (existsSync106(packages))
-      for (const version2 of readdirSync55(packages)) dirs.push(join245(packages, version2));
+      for (const version2 of readdirSync55(packages)) dirs.push(join246(packages, version2));
   }
   if (existsSync106(antigravityPluginDir(env))) dirs.push(antigravityPluginDir(env));
   return dirs;
@@ -142583,7 +143643,7 @@ function onPath5(name3, env) {
   return (env.PATH ?? "").split(delimiter11).some((dir2) => {
     if (dir2 === "") return false;
     try {
-      accessSync6(join245(dir2, name3), constants16.X_OK);
+      accessSync6(join246(dir2, name3), constants16.X_OK);
       return true;
     } catch {
       return false;
