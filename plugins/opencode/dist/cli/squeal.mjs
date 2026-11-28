@@ -157,6 +157,9 @@ function testFileText({ project, path }) {
 function cap(text3, max) {
   return text3.length <= max ? text3 : `${text3.slice(0, max - 3)}...`;
 }
+function capitalize(text3) {
+  return `${text3.charAt(0).toUpperCase()}${text3.slice(1)}`;
+}
 function timeText(at2) {
   const date = new Date(at2);
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
@@ -3765,6 +3768,55 @@ var init_run_log = __esm({
   "src/core/run-log.ts"() {
     "use strict";
     VITEST_LOG = "vitest.log";
+  }
+});
+
+// src/core/status/remote-status.ts
+function remoteSummaryMetaKey(worktreeId) {
+  return worktreeMetaKey("remoteSummary", worktreeId);
+}
+function readRemoteSummary(store, worktreeId) {
+  const text3 = store.meta.get(remoteSummaryMetaKey(worktreeId));
+  return text3 === null || text3 === "" ? void 0 : text3;
+}
+function writeRemoteSummary(store, worktreeId, text3) {
+  const key3 = remoteSummaryMetaKey(worktreeId);
+  if (text3 === "") store.meta.delete(key3);
+  else store.meta.set(key3, text3);
+}
+function remoteOf(store, worktreeId) {
+  const text3 = readRemoteSummary(store, worktreeId);
+  if (text3 === void 0) return {};
+  return remoteDormant(text3) ? { remote: text3, remoteState: "dormant" } : { remote: text3 };
+}
+function remoteDormant(summary) {
+  return summary !== void 0 && /^\S+ dormant: /.test(summary);
+}
+function listingFailedOf(notes, header2, daemon) {
+  if (header2.testFilesListed !== false || daemon.state !== "alive") return {};
+  const note = notes.findLast((n) => n.text.startsWith(LISTING_FAILED));
+  if (note === void 0 || note.revision !== header2.revision) return {};
+  return { listingFailed: note.text.slice(LISTING_FAILED.length) };
+}
+function idleReleasedLine(minutes2) {
+  return `remote machine released after ${minutes2} min idle; the next run claims one`;
+}
+function remoteLines(s) {
+  if (s.remote === void 0) return [];
+  return s.remote.startsWith("remote machine released after ") ? [s.remote] : [`Remote: ${s.remote}`];
+}
+function unlistedText2(s, fallback2) {
+  if (s.listingFailed === void 0)
+    return s.remoteState === "dormant" ? DORMANT_UNLISTED : fallback2;
+  return `The daemon could not list this worktree's test files: ${s.listingFailed}. It lists them again at the next revision.`;
+}
+var LISTING_FAILED, DORMANT_UNLISTED;
+var init_remote_status = __esm({
+  "src/core/status/remote-status.ts"() {
+    "use strict";
+    init_store();
+    LISTING_FAILED = "runner testFiles failed: ";
+    DORMANT_UNLISTED = "tests not listed: remote dormant (starts on first code edit or squeal run)";
   }
 });
 
@@ -10005,7 +10057,7 @@ var init_load = __esm({
 });
 
 // src/core/retry/remote.ts
-function remoteOf(report4, testFile) {
+function remoteOf2(report4, testFile) {
   if (report4.fileRemotes === void 0) return report4.remote;
   const id = testFileId(testFile);
   return report4.fileRemotes.find((f) => testFileId(f.testFile) === id)?.remote;
@@ -10393,7 +10445,7 @@ function recordFailedLoad(context2, runId, load, records) {
   recordRunLoad(context2.store, runId, load);
 }
 function recordFailedRemote(context2, runId, report4, testFile, records) {
-  const remote = remoteOf(report4, testFile);
+  const remote = remoteOf2(report4, testFile);
   if (remote === void 0 || !records.some((r) => r.outcome === "fail")) return;
   recordRunRemote(context2.store, runId, testFile, remote);
 }
@@ -20811,55 +20863,6 @@ var init_install_wait = __esm({
   "src/core/scheduler/install-wait.ts"() {
     "use strict";
     init_store();
-  }
-});
-
-// src/core/status/remote-status.ts
-function remoteSummaryMetaKey(worktreeId) {
-  return worktreeMetaKey("remoteSummary", worktreeId);
-}
-function readRemoteSummary(store, worktreeId) {
-  const text3 = store.meta.get(remoteSummaryMetaKey(worktreeId));
-  return text3 === null || text3 === "" ? void 0 : text3;
-}
-function writeRemoteSummary(store, worktreeId, text3) {
-  const key3 = remoteSummaryMetaKey(worktreeId);
-  if (text3 === "") store.meta.delete(key3);
-  else store.meta.set(key3, text3);
-}
-function remoteOf2(store, worktreeId) {
-  const text3 = readRemoteSummary(store, worktreeId);
-  if (text3 === void 0) return {};
-  return remoteDormant(text3) ? { remote: text3, remoteState: "dormant" } : { remote: text3 };
-}
-function remoteDormant(summary) {
-  return summary !== void 0 && /^\S+ dormant: /.test(summary);
-}
-function listingFailedOf(notes, header2, daemon) {
-  if (header2.testFilesListed !== false || daemon.state !== "alive") return {};
-  const note = notes.findLast((n) => n.text.startsWith(LISTING_FAILED));
-  if (note === void 0 || note.revision !== header2.revision) return {};
-  return { listingFailed: note.text.slice(LISTING_FAILED.length) };
-}
-function idleReleasedLine(minutes2) {
-  return `remote machine released after ${minutes2} min idle; the next run claims one`;
-}
-function remoteLines(s) {
-  if (s.remote === void 0) return [];
-  return s.remote.startsWith("remote machine released after ") ? [s.remote] : [`Remote: ${s.remote}`];
-}
-function unlistedText2(s, fallback2) {
-  if (s.listingFailed === void 0)
-    return s.remoteState === "dormant" ? DORMANT_UNLISTED : fallback2;
-  return `The daemon could not list this worktree's test files: ${s.listingFailed}. It lists them again at the next revision.`;
-}
-var LISTING_FAILED, DORMANT_UNLISTED;
-var init_remote_status = __esm({
-  "src/core/status/remote-status.ts"() {
-    "use strict";
-    init_store();
-    LISTING_FAILED = "runner testFiles failed: ";
-    DORMANT_UNLISTED = "tests not listed: remote dormant (starts on first code edit or squeal run)";
   }
 });
 
@@ -68356,6 +68359,12 @@ var init_machines_store = __esm({
 });
 
 // src/core/runner-host/remote/lease.ts
+function ownedBy(lease, owner2) {
+  return lease != null && lease.scope !== "" && lease.worktreeId === owner2.worktreeId && lease.scope === owner2.scope;
+}
+function ownerOf3(claimant) {
+  return { worktreeId: claimant.worktreeId, scope: claimant.scope ?? machineScope() };
+}
 function leaseExpired(lease, clock) {
   if (lease.scope !== "" && lease.scope === clock.here) {
     const live = clock.daemonLive(lease.worktreeRoot);
@@ -68381,19 +68390,20 @@ function pickForClaim(machines, claimant, clock) {
   const group = machines.filter(
     (m) => shareable(m) && m.status !== "deleting" && inGroup(m, claimant)
   );
-  const own2 = group.find((m) => m.lease?.worktreeId === claimant.worktreeId);
+  const self = { worktreeId: claimant.worktreeId, scope: claimant.scope ?? clock.here };
+  const own2 = group.find((m) => ownedBy(m.lease, self));
   if (own2 !== void 0) return own2;
   const affinity = (m) => m.lastWorktreeId === claimant.worktreeId ? 1 : 0;
   return group.filter((m) => heldBy3(m, clock) === null).sort((a, b) => affinity(b) - affinity(a) || lastActive(b) - lastActive(a))[0];
 }
 async function claimLease(claimant, options) {
-  const scope3 = claimant.scope ?? machineScope();
+  const { scope: scope3 } = ownerOf3(claimant);
   const clock = clockOf2(options, scope3);
   let claimed = null;
   await changeMachinesSoon(
     options.env,
     (machines) => {
-      const pick = pickForClaim(machines, claimant, clock);
+      const pick = pickForClaim(machines, { ...claimant, scope: scope3 }, clock);
       if (pick === void 0) return machines;
       claimed = {
         ...pick,
@@ -68421,7 +68431,7 @@ async function renewLease(key3, holder, options) {
   await changeMachinesSoon(
     options.env,
     (machines) => machines.map((m) => {
-      if (!isKey2(m, key3) || m.status === "deleting" || m.lease?.worktreeId !== holder) return m;
+      if (!isKey2(m, key3) || m.status === "deleting" || !ownedBy(m.lease, holder)) return m;
       held4 = true;
       return { ...m, lease: { ...m.lease, leaseSeenAt: options.at } };
     }),
@@ -68430,14 +68440,14 @@ async function renewLease(key3, holder, options) {
   return held4;
 }
 async function releaseLease(key3, holder, options) {
-  const clock = clockOf2(options, machineScope());
+  const clock = clockOf2(options, holder.scope);
   let released = null;
   let evicted = [];
   await changeMachinesSoon(
     options.env,
     (machines) => {
       const freed = machines.map((m) => {
-        if (!isKey2(m, key3) || m.status === "deleting" || m.lease?.worktreeId !== holder) return m;
+        if (!isKey2(m, key3) || m.status === "deleting" || !ownedBy(m.lease, holder)) return m;
         released = { ...m, status: options.status, lease: null, detachedAt: options.at };
         return released;
       });
@@ -68795,7 +68805,7 @@ function claiming(records, scope3, expired) {
   const stale3 = new Map(expired.map((r) => [`${r.provider}\0${r.id}`, r.lease]));
   return (machines) => machines.map((m) => {
     const seen2 = stale3.get(`${m.provider}\0${m.id}`);
-    const unleased = seen2 != null && m.lease?.worktreeId === seen2.worktreeId && m.lease.leaseSeenAt === seen2.leaseSeenAt ? { ...m, lease: null } : m;
+    const unleased = seen2 != null && m.lease?.worktreeId === seen2.worktreeId && m.lease.scope === seen2.scope && m.lease.leaseSeenAt === seen2.leaseSeenAt ? { ...m, lease: null } : m;
     return scope3 !== void 0 && unleased.scope === void 0 && ids.has(`${m.provider}\0${m.worktreeId}\0${m.id}`) ? { ...unleased, scope: scope3 } : unleased;
   });
 }
@@ -84938,7 +84948,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
       );
     return parts3.flatMap((part2) => part2.value);
   };
-  const ownerOf3 = async (testFile) => {
+  const ownerOf4 = async (testFile) => {
     if (!owners.has(testFile.project)) await environment();
     const owner2 = owners.get(testFile.project);
     if (owner2 === void 0) {
@@ -84998,8 +85008,8 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
         transitive: parts3.flatMap((part2) => part2.transitive).sort(compareRefs2)
       };
     },
-    closure: async (testFile) => gated.closure(await ownerOf3(testFile), testFile),
-    enumerate: async (testFile) => (await ownerOf3(testFile)).enumerate(testFile),
+    closure: async (testFile) => gated.closure(await ownerOf4(testFile), testFile),
+    enumerate: async (testFile) => (await ownerOf4(testFile)).enumerate(testFile),
     async testFiles() {
       const parts3 = await each((adapter) => gated.testFiles(adapter));
       for (const { adapter, value } of parts3)
@@ -85025,7 +85035,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
       if (testFiles3.some((f) => !owners.has(f.project))) await environment();
       const groups3 = /* @__PURE__ */ new Map();
       for (const testFile of testFiles3) {
-        const owner2 = owners.get(testFile.project) ?? await ownerOf3(testFile);
+        const owner2 = owners.get(testFile.project) ?? await ownerOf4(testFile);
         groups3.set(owner2, [...groups3.get(owner2) ?? [], testFile]);
       }
       const order2 = [...members, ...[...groups3.keys()].filter((a) => !members.includes(a))];
@@ -91570,28 +91580,37 @@ var init_lane = __esm({
 
 // src/core/runner-host/remote/share-lease.ts
 function shareLease(options) {
-  const { claimant, env } = options;
+  const { env } = options;
+  const owner2 = ownerOf3(options.claimant);
+  const claimant = { ...options.claimant, scope: owner2.scope };
   const live = options.daemonLive === void 0 ? {} : { daemonLive: options.daemonLive };
   let held4 = null;
+  let confirmedAt = Number.NEGATIVE_INFINITY;
   let timer = null;
   let generation = 0;
   const stop2 = () => {
     if (timer !== null) clearInterval(timer);
     timer = null;
   };
-  const hold = (id) => {
+  const hold = (id, seen2 = options.now()) => {
     stop2();
     held4 = id;
+    confirmedAt = seen2;
     const at2 = ++generation;
     let renewing = false;
     timer = setInterval(() => {
       if (renewing) return;
       renewing = true;
-      renewLease({ provider: claimant.provider, id }, claimant.worktreeId, {
+      const renewedAt = options.now();
+      renewLease({ provider: claimant.provider, id }, owner2, {
         env,
-        at: options.now()
+        at: renewedAt
       }).then((still) => {
-        if (still || generation !== at2) return;
+        if (generation !== at2) return;
+        if (still) {
+          confirmedAt = renewedAt;
+          return;
+        }
         stop2();
         held4 = null;
         generation++;
@@ -91611,23 +91630,25 @@ function shareLease(options) {
   };
   return {
     async claim(signal3) {
+      const at2 = options.now();
       const claimed = await claimLease(claimant, {
         env,
-        at: options.now(),
+        at: at2,
         ...live,
         ...signal3 === void 0 ? {} : { signal: signal3 }
       });
       if (claimed === null) drop2();
-      else hold(claimed.id);
+      else hold(claimed.id, at2);
       return claimed;
     },
-    hold,
+    hold: (id) => hold(id),
     holds: (id) => held4 === id,
+    confirmed: (id) => held4 === id && options.now() - confirmedAt <= options.heartbeatMs,
     held: () => held4,
     drop: drop2,
     async release(key3, status4) {
       drop2();
-      const { evicted } = await releaseLease(key3, claimant.worktreeId, {
+      const { evicted } = await releaseLease(key3, owner2, {
         env,
         at: options.now(),
         status: status4,
@@ -91639,7 +91660,7 @@ function shareLease(options) {
   };
 }
 function recordingAcquired(record2, stale3) {
-  const mine = (m) => m.provider === record2.provider && (m.id === record2.id || !shareable(m) && !shareable(record2) && m.worktreeId === record2.worktreeId || stale3 !== null && m.id === stale3.id && m.lease?.worktreeId === record2.worktreeId);
+  const mine = (m) => m.provider === record2.provider && (m.id === record2.id || !shareable(m) && !shareable(record2) && m.worktreeId === record2.worktreeId || stale3 !== null && m.id === stale3.id && record2.lease != null && ownedBy(m.lease, record2.lease));
   return (machines) => {
     const before5 = machines.find((m) => m.provider === record2.provider && m.id === record2.id);
     return [
@@ -91891,7 +91912,7 @@ function shareMachine(options) {
   };
   const claimFirst = async (leased2) => {
     if (leased2) {
-      const claimed = machine === null || !awake || !lease.holds(machine.id) ? await reclaim() : null;
+      const claimed = machine === null || !awake || !lease.confirmed(machine.id) ? await reclaim() : null;
       if (released) throw refused();
       return claimed;
     }
@@ -93644,6 +93665,7 @@ init_text();
 
 // src/core/status/checks.ts
 init_text();
+init_remote_status();
 function countChecks(checks) {
   const testFiles3 = checks.filter((check3) => check3.kind === "file").length;
   const setups = checks.filter((check3) => check3.kind === "setup").length;
@@ -93692,7 +93714,7 @@ function notCurrentText(header2) {
   const files6 = header2.testFileCounts;
   if (files6 === void 0) return "";
   if (header2.testFilesListed === false) {
-    return "; the daemon has not listed this worktree's test files yet";
+    return header2.remoteState === "dormant" ? `; ${DORMANT_UNLISTED}` : "; the daemon has not listed this worktree's test files yet";
   }
   const unlisted6 = header2.runnerPartPending === true ? [`revision ${header2.revision} is not listed yet, so test files it adds are not counted`] : [];
   return `; ${[filesText2(header2, files6, unlisted6.length > 0), ...unlisted6].join("; ")}`;
@@ -97942,9 +97964,9 @@ function groupWaitOf({ name: name3, at: at2, after: after3, activity }) {
   const lane = activity === null ? null : activity.kind === "running" ? { kind: "running", since: activity.since } : activity;
   return { kind: "group", group: name3, at: at2, after: after3, lane };
 }
-function groupLanesOf(tiers, ownerOf3) {
+function groupLanesOf(tiers, ownerOf4) {
   const byName = new Map((tiers ?? []).map((tier) => [tier.name, tier]));
-  return (ref3) => byName.get(ownerOf3(ref3)) ?? null;
+  return (ref3) => byName.get(ownerOf4(ref3)) ?? null;
 }
 
 // src/core/status/outstanding.ts
@@ -98490,7 +98512,7 @@ function snapshot2(store, worktreeId, root, now, hostLoadNow = hostLoad, shell =
     notes,
     daemonNotes,
     // Row 026-20 (D12.1, lessons D1): the remote's line, and why the listing failed.
-    ...remoteOf2(store, worktreeId),
+    ...remoteOf(store, worktreeId),
     // Spec 027 D7.3 (row 027-06): each container target's state and key mode.
     ...containersOf(store, worktreeId),
     ...listingFailedOf(daemonNotes, header2, daemon),
@@ -103447,11 +103469,13 @@ import { statSync as statSync24 } from "node:fs";
 import { isAbsolute as isAbsolute19, join as join84, relative as relative15, resolve as resolve21, sep as sep22 } from "node:path";
 init_install_wait();
 init_refined();
+init_remote_status();
+init_text();
 function listingOf4(store, worktreeId, rows) {
   if (rows.length === 0) {
     const awaiting2 = readInstallWait(store, worktreeId) !== null;
     if (awaiting2 || store.checkpoints.lastCompletedFull(worktreeId) === null) {
-      return { revision: null };
+      return remoteDormant(readRemoteSummary(store, worktreeId)) ? { revision: null, dormant: true } : { revision: null };
     }
   }
   const latest = store.revisions.latest(worktreeId)?.number ?? 0;
@@ -103481,6 +103505,10 @@ function insideRoot3(root, path) {
   const rel2 = relative15(root, resolve21(root, path));
   return rel2 !== "" && rel2 !== ".." && !rel2.startsWith(`..${sep22}`) && !isAbsolute19(rel2);
 }
+function unlistedHolds(unlisted6, synced) {
+  if (unlisted6 === void 0) return false;
+  return unlisted6.dormant !== true || !synced;
+}
 function withUnlisted(selection, clock) {
   const { unlisted: unlisted6 } = selection;
   if (unlisted6 === void 0) return selection;
@@ -103494,7 +103522,8 @@ function withUnlisted(selection, clock) {
   const forMs = since === void 0 ? waited : Math.max(waited, now - since);
   return { ...selection, partial, unlisted: { ...unlisted6, forMs } };
 }
-function unlistedText4({ revision, paths, forMs }) {
+function unlistedText4({ revision, paths, forMs, dormant }) {
+  if (dormant === true) return capitalize(DORMANT_UNLISTED);
   const what = paths !== void 0 ? `Squeal has not listed ${paths.join(", ")} here yet` : revision === null ? forMs === void 0 ? "Squeal has not listed the test files here yet" : "Squeal is still starting here" : `Squeal has not listed revision ${revision} here yet`;
   if (forMs === void 0) return what;
   return `${what} (${Math.round(forMs / 1e3)} s); wait again with the same command`;
@@ -105738,6 +105767,7 @@ init_policy2();
 init_runner2();
 init_glob();
 init_header();
+init_remote_status();
 init_text();
 function notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: given2 }, keys) {
   const setup2 = store.knownStates.list(worktreeId).some((s) => s.check.kind === "setup" && s.outcome === "fail" && s.check.testPath === rel2);
@@ -105771,7 +105801,8 @@ function unkeyedPath(store, worktreeId, root, rel2, keys, policy = readPolicy(ro
   if (!stat11.isFile() || !mayList(root, rel2, policy)) return { kind: "unlisted-name" };
   const header2 = readHeader(store, worktreeId, void 0, keys);
   if (header2.testFilesListed !== true) {
-    return { kind: "unlisted", clause: "the daemon has not listed this worktree's test files yet" };
+    const clause = header2.remoteState === "dormant" ? DORMANT_UNLISTED : "the daemon has not listed this worktree's test files yet";
+    return { kind: "unlisted", clause };
   }
   const pending = header2.runnerPartPending === true;
   const listed15 = pending ? header2.refinedRevision : header2.revision;
@@ -106602,7 +106633,7 @@ function namedPoll(cwd, paths, options) {
       const { view: daemon, worktree, at: readAt2 } = judgeWait(watch2, store, id, options.now);
       const record2 = worktree?.daemon ?? null;
       const judged2 = readiness(daemon, current2, all2, settled2, checks.length > 0);
-      const ready2 = judged2.ready && selection.unlisted === void 0;
+      const ready2 = judged2.ready && !unlistedHolds(selection.unlisted, current2.state === "synced");
       const { covered } = judged2;
       if (ready2) {
         const open8 = selection.files.filter((f) => !paused.has(testFileId(f)));
@@ -107381,9 +107412,10 @@ function readEvery(store, id, start2, every) {
 // src/cli/wait/listing.ts
 init_policy2();
 init_deferred_keying();
+init_remote_status();
 init_store2();
 function listingSettled(store, id, root, header2) {
-  return header2.testFilesListed === true || connectionOf(store).get("SELECT 1 FROM test_file_keys WHERE worktree_id = ? LIMIT 1", id) !== null || keyingDeferred(readPolicy(root));
+  return header2.testFilesListed === true || connectionOf(store).get("SELECT 1 FROM test_file_keys WHERE worktree_id = ? LIMIT 1", id) !== null || keyingDeferred(readPolicy(root)) || remoteDormant(readRemoteSummary(store, id));
 }
 function anyPending(snapshot3) {
   const { counts, testFilesWithoutChecks, runnerPartPending } = snapshot3;

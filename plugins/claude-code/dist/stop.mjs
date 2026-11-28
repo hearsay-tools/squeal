@@ -4807,6 +4807,18 @@ function retryAdviceText(failures, command) {
   return `${text2.charAt(0).toUpperCase()}${text2.slice(1)}`;
 }
 
+// src/core/status/remote-status.ts
+function remoteSummaryMetaKey(worktreeId) {
+  return worktreeMetaKey("remoteSummary", worktreeId);
+}
+function readRemoteSummary(store, worktreeId) {
+  const text2 = store.meta.get(remoteSummaryMetaKey(worktreeId));
+  return text2 === null || text2 === "" ? void 0 : text2;
+}
+function remoteDormant(summary) {
+  return summary !== void 0 && /^\S+ dormant: /.test(summary);
+}
+
 // src/core/status/checks.ts
 function countChecks(checks) {
   const testFiles2 = checks.filter((check) => check.kind === "file").length;
@@ -9433,18 +9445,6 @@ function parseWorkspaces(raw) {
   } catch {
     return null;
   }
-}
-
-// src/core/status/remote-status.ts
-function remoteSummaryMetaKey(worktreeId) {
-  return worktreeMetaKey("remoteSummary", worktreeId);
-}
-function readRemoteSummary(store, worktreeId) {
-  const text2 = store.meta.get(remoteSummaryMetaKey(worktreeId));
-  return text2 === null || text2 === "" ? void 0 : text2;
-}
-function remoteDormant(summary) {
-  return summary !== void 0 && /^\S+ dormant: /.test(summary);
 }
 
 // src/core/commit/report.ts
