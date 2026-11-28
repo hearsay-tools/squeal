@@ -38,6 +38,7 @@ export type HostMethod =
   | "cancel"
   | "close"
   // Spec 021 D10 (row 021-13): a remote host's tree (`remote/tree-wire.ts`), answered before `start`.
+  // Spec 026 D16.4 (row 026-47): `tree`'s second argument names its owner (`remote/tree-owner.ts`).
   | "tree"
   | "write"
   | "blobs"
