@@ -10,6 +10,7 @@ import {
   type Claimant,
   claimLease,
   LEASE_TTL_MS,
+  type LeaseOwner,
   leaseExpired,
   releaseLease,
   renewLease,
@@ -95,6 +96,12 @@ const claim = (
   daemonLive: (root: AbsolutePath) => Liveness = () => "unknown",
   over: Partial<Claimant> = {},
 ) => claimLease(claimant(who, over), { env, at: NOW, daemonLive });
+
+/** Review 0.1.670 B1: a lease's owner, worktree `who` in `scope`. */
+const owner = (who: string, scope = HERE): LeaseOwner => ({
+  worktreeId: who as WorktreeId,
+  scope,
+});
 
 const byId = (env: NodeJS.ProcessEnv, id: string) =>
   readMachines(env).machines.find((m) => m.id === id);
@@ -217,6 +224,65 @@ describe("a claim picks a machine of the repository and template (D15.3)", () =>
   });
 });
 
+describe("the lease's owner: the worktree in its scope (review 0.1.670 B1)", () => {
+  it("never takes a fresh lease of the same worktree ID in another scope; takes it once expired", async () => {
+    const env = fresh();
+    // Equal paths on two hosts, or in two mount namespaces, give one worktree ID.
+    track(env, machine("a:1"));
+    expect((await claim(env, "w1"))?.id).toBe("a:1");
+    expect(await claim(env, "w1", undefined, { scope: FOREIGN })).toBeNull();
+    expect(byId(env, "a:1")?.lease).toMatchObject({ worktreeId: "w1", scope: HERE });
+    // Its own scope's claim still finds its own lease first.
+    expect((await claim(env, "w1"))?.id).toBe("a:1");
+
+    const later = fresh();
+    track(later, machine("a:stale", { status: "awake", lease: lease("w1", 11) }));
+    const taken = await claimLease(claimant("w1", { scope: FOREIGN }), {
+      env: later,
+      at: NOW,
+      daemonLive: () => "unknown",
+    });
+    expect(taken?.lease).toMatchObject({ worktreeId: "w1", scope: FOREIGN, leaseSeenAt: NOW });
+  });
+
+  it("renews only from the scope that holds the lease", async () => {
+    const env = fresh();
+    track(env, machine("a:mine", { status: "awake", lease: lease("w1", 5) }));
+    const at = NOW + MINUTE;
+    const key = { provider: "agent37", id: "a:mine" };
+    expect(await renewLease(key, owner("w1", FOREIGN), { env, at })).toBe(false);
+    expect(byId(env, "a:mine")?.lease?.leaseSeenAt).toBe(NOW - 5 * MINUTE);
+    expect(await renewLease(key, owner("w1"), { env, at })).toBe(true);
+    expect(byId(env, "a:mine")?.lease?.leaseSeenAt).toBe(at);
+  });
+
+  it("leaves the new scope's lease to it: the old scope neither renews nor releases it", async () => {
+    const env = fresh();
+    track(env, machine("a:1", { status: "awake", lease: lease("w1", 11) }));
+    // The old scope's lease expired; the other scope's daemon of the same path took it.
+    const taken = await claimLease(claimant("w1", { scope: FOREIGN }), {
+      env,
+      at: NOW,
+      daemonLive: () => "unknown",
+    });
+    expect(taken?.id).toBe("a:1");
+    const key = { provider: "agent37", id: "a:1" };
+    expect(await renewLease(key, owner("w1"), { env, at: NOW + MINUTE })).toBe(false);
+    const { released } = await releaseLease(key, owner("w1"), {
+      env,
+      at: NOW + MINUTE,
+      status: "detached",
+      cap: { keep: 1, keepHours: 8 },
+      daemonLive: () => "unknown",
+    });
+    expect(released).toBeNull();
+    expect(byId(env, "a:1")).toMatchObject({
+      status: "awake",
+      lease: { worktreeId: "w1", scope: FOREIGN, leaseSeenAt: NOW },
+    });
+  });
+});
+
 describe("the heartbeat (D15.4)", () => {
   it("renews only a lease the worktree still holds on a machine not being deleted", async () => {
     const env = fresh();
@@ -227,8 +293,7 @@ describe("the heartbeat (D15.4)", () => {
       machine("a:deleting", { status: "deleting", lease: lease("w1", 5) }),
     );
     const at = NOW + MINUTE;
-    const renew = (id: string) =>
-      renewLease({ provider: "agent37", id }, "w1" as WorktreeId, { env, at });
+    const renew = (id: string) => renewLease({ provider: "agent37", id }, owner("w1"), { env, at });
     expect(await renew("a:mine")).toBe(true);
     expect(await renew("a:taken")).toBe(false);
     expect(await renew("a:deleting")).toBe(false);
@@ -246,8 +311,9 @@ describe("a release and the keep cap (D15.5 to D15.7)", () => {
     keep: number,
     keepHours = 8,
     status: "sleeping" | "detached" = "detached",
+    scope = HERE,
   ) =>
-    releaseLease({ provider: "agent37", id }, holder as WorktreeId, {
+    releaseLease({ provider: "agent37", id }, owner(holder, scope), {
       env,
       at: NOW,
       status,
@@ -311,6 +377,14 @@ describe("a release and the keep cap (D15.5 to D15.7)", () => {
     );
     expect((await release(env, "a:mine", "w1", 5, 0)).evicted).toEqual([]);
     expect((await release(env, "a:mine", "w1", 5, 24)).evicted.map((m) => m.id)).toEqual(["a:day"]);
+  });
+
+  it("releases nothing for a worktree of another scope with the same ID (review 0.1.670 B1)", async () => {
+    const env = fresh();
+    track(env, machine("a:mine", { status: "awake", lease: lease("w1", 1) }));
+    const { released } = await release(env, "a:mine", "w1", 1, 8, "detached", FOREIGN);
+    expect(released).toBeNull();
+    expect(byId(env, "a:mine")).toMatchObject({ status: "awake", lease: lease("w1", 1) });
   });
 
   it("releases nothing for a worktree that no longer holds the lease", async () => {

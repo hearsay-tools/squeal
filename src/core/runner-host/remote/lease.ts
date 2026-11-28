@@ -17,6 +17,11 @@ import type { Liveness } from "./prune-unused.js";
  * Releasing writes the machine `sleeping` or `detached`, unleased, and in
  * the same edit claims `deleting` each machine the keep cap evicts
  * (D15.7). A machine is keyed here by `(provider, id)`, never by worktree.
+ *
+ * Review 0.1.670 B1: a lease's owner is its worktree in its scope
+ * (`LeaseOwner`): a worktree ID hashes only the path, so equal paths on two
+ * hosts or mount namespaces share one. A claim prefers its own lease only
+ * when both match, and a renewal or release from another scope is refused.
  */
 
 export const HEARTBEAT_MS = 60_000;
@@ -36,6 +41,31 @@ export interface Claimant extends MachineGroup {
   readonly worktreeRoot: AbsolutePath;
   /** Default `machineScope()`. */
   readonly scope?: string;
+}
+
+/** Review 0.1.670 B1: who holds a lease: a worktree, in the scope its daemon runs in. */
+export interface LeaseOwner {
+  readonly worktreeId: WorktreeId;
+  /** `machineScope()` of the holder; `""`: not known (an older record), which no owner matches. */
+  readonly scope: string;
+}
+
+/** B1: whether `lease` is `owner`'s: its worktree and its scope both. */
+export function ownedBy(
+  lease: MachineLease | null | undefined,
+  owner: LeaseOwner,
+): lease is MachineLease {
+  return (
+    lease != null &&
+    lease.scope !== "" &&
+    lease.worktreeId === owner.worktreeId &&
+    lease.scope === owner.scope
+  );
+}
+
+/** B1: the owner `claimant` claims as, in its scope (default `machineScope()`). */
+export function ownerOf(claimant: Pick<Claimant, "worktreeId" | "scope">): LeaseOwner {
+  return { worktreeId: claimant.worktreeId, scope: claimant.scope ?? machineScope() };
 }
 
 /** What judges a lease: the time, the judge's scope, and its worktrees' daemons. */
@@ -115,7 +145,12 @@ export function inGroup(record: MachineRecord, group: MachineGroup): boolean {
   );
 }
 
-/** D15.3: the machine `claimant` takes, or `undefined` when none may be: a new one is made. */
+/**
+ * D15.3: the machine `claimant` takes, or `undefined` when none may be: a
+ * new one is made. B1: its own lease is one of its worktree in its scope
+ * (default `clock.here`); one of its worktree ID in another scope is
+ * judged as any other's.
+ */
 export function pickForClaim(
   machines: readonly MachineRecord[],
   claimant: Claimant,
@@ -124,7 +159,8 @@ export function pickForClaim(
   const group = machines.filter(
     (m) => shareable(m) && m.status !== "deleting" && inGroup(m, claimant),
   );
-  const own = group.find((m) => m.lease?.worktreeId === claimant.worktreeId);
+  const self = { worktreeId: claimant.worktreeId, scope: claimant.scope ?? clock.here };
+  const own = group.find((m) => ownedBy(m.lease, self));
   if (own !== undefined) return own;
   const affinity = (m: MachineRecord) => (m.lastWorktreeId === claimant.worktreeId ? 1 : 0);
   return group
@@ -141,13 +177,13 @@ export async function claimLease(
   claimant: Claimant,
   options: LeaseOptions,
 ): Promise<MachineRecord | null> {
-  const scope = claimant.scope ?? machineScope();
+  const { scope } = ownerOf(claimant);
   const clock = clockOf(options, scope);
   let claimed: MachineRecord | null = null;
   await changeMachinesSoon(
     options.env,
     (machines) => {
-      const pick = pickForClaim(machines, claimant, clock);
+      const pick = pickForClaim(machines, { ...claimant, scope }, clock);
       if (pick === undefined) return machines;
       claimed = {
         ...pick,
@@ -173,12 +209,13 @@ export async function claimLease(
 
 /**
  * D15.4: the heartbeat. Rewrites `leaseSeenAt` of `key`'s lease while
- * `holder` holds it; false when it no longer does (taken, released, or the
- * machine `deleting` or gone): the daemon claims again before its next use.
+ * `holder` holds it; false when it no longer does (taken, released, the
+ * machine `deleting` or gone, or B1 the lease of its worktree ID in
+ * another scope): the daemon claims again before its next use.
  */
 export async function renewLease(
   key: Key,
-  holder: WorktreeId,
+  holder: LeaseOwner,
   options: Omit<LeaseOptions, "daemonLive">,
 ): Promise<boolean> {
   let held = false;
@@ -186,7 +223,7 @@ export async function renewLease(
     options.env,
     (machines) =>
       machines.map((m) => {
-        if (!isKey(m, key) || m.status === "deleting" || m.lease?.worktreeId !== holder) return m;
+        if (!isKey(m, key) || m.status === "deleting" || !ownedBy(m.lease, holder)) return m;
         held = true;
         return { ...m, lease: { ...m.lease, leaseSeenAt: options.at } };
       }),
@@ -200,22 +237,23 @@ export async function renewLease(
  * `status` (`sleeping` at idle, `detached` at exit), unleased, detached
  * `at`; then the keep cap of its group claims `deleting` each machine it
  * evicts. Resolves the record released (`null` when `holder` no longer
- * held it) and those claimed `deleting`, which the caller releases
- * (`unused`) and forgets (`forgettingClaim`).
+ * held it, B1 also when another scope holds it) and those claimed
+ * `deleting`, which the caller releases (`unused`) and forgets
+ * (`forgettingClaim`).
  */
 export async function releaseLease(
   key: Key,
-  holder: WorktreeId,
+  holder: LeaseOwner,
   options: LeaseOptions & { readonly status: "sleeping" | "detached"; readonly cap: KeepCap },
 ): Promise<{ released: MachineRecord | null; evicted: readonly MachineRecord[] }> {
-  const clock = clockOf(options, machineScope());
+  const clock = clockOf(options, holder.scope);
   let released: MachineRecord | null = null;
   let evicted: MachineRecord[] = [];
   await changeMachinesSoon(
     options.env,
     (machines) => {
       const freed = machines.map((m) => {
-        if (!isKey(m, key) || m.status === "deleting" || m.lease?.worktreeId !== holder) return m;
+        if (!isKey(m, key) || m.status === "deleting" || !ownedBy(m.lease, holder)) return m;
         released = { ...m, status: options.status, lease: null, detachedAt: options.at };
         return released;
       });

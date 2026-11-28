@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { claimLease } from "../../../src/core/runner-host/remote/lease.js";
 import type { MachineShare } from "../../../src/core/runner-host/remote/machine-share.js";
 import {
   changeMachinesSoon,
@@ -197,6 +198,34 @@ describe("the idle sleep lets the lease go (D15.5, D17.1)", () => {
     await a.share.reach();
     expect(cloud.calls).toEqual([`acquire ${id}`, `sleep ${id}`, `wake ${id}`]);
     expect(recordOf(id)).toMatchObject({ status: "awake", lease: { worktreeId: "a" } });
+  });
+});
+
+/** A daemon of worktree `name` in `scope`, another host's or mount namespace's, claiming. */
+const claimFrom = (name: string, scope: string, at = Date.now()) =>
+  claimLease(
+    {
+      provider: "command",
+      repositoryKey: REPO,
+      template: TEMPLATE,
+      worktreeId: name as WorktreeId,
+      worktreeRoot: join(dir, name) as AbsolutePath,
+      scope,
+    },
+    { env, at, daemonLive: () => "unknown" },
+  );
+
+describe("a lease of the same worktree ID in another scope (review 0.1.670 B1)", () => {
+  it("is never taken while fresh: the other scope's claim finds no machine", async () => {
+    const a = open("a");
+    await a.share.reach();
+    const id = idOf(a);
+    // Equal paths in two scopes: the same worktree ID, another daemon and store.
+    expect(await claimFrom("a", "foreign-host mnt:[9]")).toBeNull();
+    expect(recordOf(id)?.lease?.scope).not.toBe("foreign-host mnt:[9]");
+    // The share still holds it: its exit lets it go.
+    await a.share.release();
+    expect(recordOf(id)).toMatchObject({ status: "detached", lease: null });
   });
 });
 
