@@ -61,15 +61,59 @@ export interface WidthTable {
   readonly projects: readonly WidthEntry[];
 }
 
-/** The table of `vitest`'s projects, as their configs resolved at its start. */
-export function widthTable(vitest: Vitest): WidthTable {
+/**
+ * The user's cap on Vitest's workers (row 011-442, option C). Vitest reads it
+ * in every config it resolves and puts it in place of each project's own
+ * `maxWorkers`, a project's 1 included.
+ */
+export const WORKERS_VARIABLE = "VITEST_MAX_WORKERS";
+/** Where Squeal keeps that cap once taken: a name Vitest does not read. */
+export const WORKERS_CEILING_VARIABLE = "SQUEAL_VITEST_MAX_WORKERS";
+
+/** A positive whole number of workers, as Vitest parses the variable; else none. */
+function workersOf(value: string | undefined): number | undefined {
+  const workers = value ? Number.parseInt(value, 10) : Number.NaN;
+  return Number.isFinite(workers) && workers >= 1 ? workers : undefined;
+}
+
+/**
+ * Takes `VITEST_MAX_WORKERS` out of `env`, so no Vitest started with it reads
+ * it, and keeps it as Squeal's ceiling under `WORKERS_CEILING_VARIABLE`. A
+ * second call, or a process started with the result, reads the kept ceiling:
+ * the user's value is read once, at the start of the first process that took
+ * it (the daemon's runner host channel, or an adapter in this process). A
+ * value that is no positive number is removed and caps nothing.
+ */
+export function takeWorkersCeiling(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  if (WORKERS_VARIABLE in env) {
+    const user = workersOf(env[WORKERS_VARIABLE]);
+    delete env[WORKERS_VARIABLE];
+    if (user === undefined) delete env[WORKERS_CEILING_VARIABLE];
+    else env[WORKERS_CEILING_VARIABLE] = String(user);
+  }
+  return workersOf(env[WORKERS_CEILING_VARIABLE]);
+}
+
+/** `width` under the user's `limit`; no width is the limit. */
+function capped(width: number | undefined, limit: number | undefined): number | undefined {
+  if (limit === undefined) return width;
+  return width === undefined ? limit : Math.min(width, limit);
+}
+
+/**
+ * The table of `vitest`'s projects, as their configs resolved at its start,
+ * each ceiling at most the user's `limit` (`takeWorkersCeiling`): a project's
+ * own 1 stays 1.
+ */
+export function widthTable(vitest: Vitest, limit?: number): WidthTable {
   const root = vitest.config.maxWorkers;
   return {
     projects: vitest.projects.map((p) => {
       const own = p.config.maxWorkers;
       const order = p.config.sequence.groupOrder;
       const group = p.config.isolate && order === 0 && own === 1 ? "sequential" : order;
-      return { project: p.name, ceiling: own ?? root ?? null, floor: batches(p) ? 2 : 1, group };
+      const ceiling = capped(own ?? root, limit) ?? null;
+      return { project: p.name, ceiling, floor: batches(p) ? 2 : 1, group };
     }),
   };
 }
@@ -119,8 +163,8 @@ export class WidthAnswers {
  * resolved configs at each run (`resolveMaxWorkers`: the project's, then the
  * root's, then its CPU default), so a warm instance is resized by writing it
  * there before the run (probe P1, `tasks/001-378/notes.md`). The values the
- * configs resolved to at the start are each project's own ceiling, and a run
- * that wants nothing gets them back.
+ * configs resolved to at the start, under the user's `limit`, are each
+ * project's own ceiling, and a run that wants nothing gets them back.
  */
 export class Widths extends WidthAnswers {
   readonly #root: number | undefined;
@@ -128,12 +172,18 @@ export class Widths extends WidthAnswers {
   readonly #projects: ReadonlyMap<TestProject, number | undefined>;
   readonly table: WidthTable;
 
-  constructor(vitest: Vitest) {
-    const table = widthTable(vitest);
+  constructor(vitest: Vitest, limit?: number) {
+    const table = widthTable(vitest, limit);
     super(table);
     this.table = table;
-    this.#root = vitest.config.maxWorkers;
-    this.#projects = new Map(vitest.projects.map((p) => [p, p.config.maxWorkers]));
+    // With no value of its own, the root's limit is written, so Vitest's CPU default is capped too.
+    this.#root = capped(vitest.config.maxWorkers, limit);
+    this.#projects = new Map(
+      vitest.projects.map((p) => {
+        const own = p.config.maxWorkers;
+        return [p, own === undefined ? undefined : capped(own, limit)];
+      }),
+    );
   }
 
   /**
@@ -160,15 +210,24 @@ export class Widths extends WidthAnswers {
  * instance it started last, each run sized under them, and the table the
  * traits' widths answer from. `maxWorkers` is the width of a run
  * without a grant (spec 004 D2: the slow tier's instance), under the
- * project's own as a grant is (D11, task 001-378).
+ * project's own as a grant is (D11, task 001-378). Built before the
+ * instance starts, it takes the user's `VITEST_MAX_WORKERS` out of this
+ * process's environment first, so Vitest resolves each project's own value,
+ * and caps every width at it (row 011-442).
  */
 export class VitestWidths implements VitestHints {
   #widths: Widths | null = null;
+  readonly #limit: number | undefined;
 
-  constructor(readonly maxWorkers?: number) {}
+  constructor(
+    readonly maxWorkers?: number,
+    limit: number | undefined = takeWorkersCeiling(),
+  ) {
+    this.#limit = limit;
+  }
 
   started(vitest: Vitest): void {
-    this.#widths = new Widths(vitest);
+    this.#widths = new Widths(vitest, this.#limit);
   }
 
   size(vitest: Vitest, workers: number | undefined, testFiles: readonly TestFileRef[]): void {

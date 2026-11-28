@@ -1,5 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import type { Readable } from "node:stream";
+import { takeWorkersCeiling } from "../../runners/vitest/width.js";
 import type { AbsolutePath } from "../types/common.js";
 import type { HostRunner } from "./protocol.js";
 
@@ -9,7 +10,10 @@ import type { HostRunner } from "./protocol.js";
  * its arguments, environment and working directory, never the root (spec 001 D10): the
  * host enters the root for each call (`runner-split.md` Q2). It stays in the
  * daemon's process group, carries no mark (`stopMarked` would stop it), and
- * exits when its input ends.
+ * exits when its input ends. Its environment is the daemon's without the
+ * user's `VITEST_MAX_WORKERS`, which no Vitest the host starts reads: the
+ * host's adapter caps each width at it instead (row 011-442,
+ * `takeWorkersCeiling`).
  */
 
 /**
@@ -61,7 +65,9 @@ export function spawnRunnerHost(
     ? []
     : ["--disable-warning=ExperimentalWarning"];
   const args = [...quiet, ...launch.execArgv, launch.cli, "runner-host", root, "--runner", runner];
-  return channelOf(spawn(launch.execPath, args, { env, stdio: ["pipe", "pipe", "pipe"] }));
+  const hostEnv = { ...env };
+  takeWorkersCeiling(hostEnv);
+  return channelOf(spawn(launch.execPath, args, { env: hostEnv, stdio: ["pipe", "pipe", "pipe"] }));
 }
 
 /**

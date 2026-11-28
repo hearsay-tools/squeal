@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
+import { WORKERS_CEILING_VARIABLE, WORKERS_VARIABLE } from "../../../src/runners/vitest/width.js";
 import { type FixtureProject, openFixture, ref, SLOW } from "./helpers.js";
 
 /*
@@ -16,6 +17,19 @@ import { type FixtureProject, openFixture, ref, SLOW } from "./helpers.js";
  */
 
 const FILES = 8;
+
+/*
+ * Row 011-442: the user's `VITEST_MAX_WORKERS` caps every width below, so
+ * each test starts without it, whatever the shell that started this run set;
+ * a test that wants it sets it.
+ */
+beforeEach(() => {
+  vi.stubEnv(WORKERS_VARIABLE, undefined);
+  vi.stubEnv(WORKERS_CEILING_VARIABLE, undefined);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const config = (test: string) =>
   `import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/w/*.test.ts"]${test} } });\n`;
@@ -183,6 +197,33 @@ export default defineConfig({ test: { maxWorkers: 3, projects: [
     expect(JSON.parse(before ?? "{}")).not.toHaveProperty("maxWorkers");
     await widest(fx, 3);
     expect(await environment()).toBe(before);
+  });
+});
+
+/*
+ * Row 011-442, option C: the user's `VITEST_MAX_WORKERS` is a ceiling. No
+ * Vitest the adapter starts reads it, so a project's own value stays its
+ * own, and each width is at most the variable.
+ */
+describe("vitest adapter: the user's VITEST_MAX_WORKERS as a ceiling (011-442)", SLOW, () => {
+  it("runs a grant of 6 at 2 under a variable of 2, and a run without a grant too", async () => {
+    vi.stubEnv(WORKERS_VARIABLE, "2");
+    const fx = await fixture(", maxWorkers: 6");
+    expect(process.env[WORKERS_VARIABLE]).toBeUndefined();
+    expect(await widest(fx, 6)).toBe(2);
+    expect(await widest(fx, 1)).toBe(1);
+    expect(await widest(fx)).toBe(2);
+    expect(fx.adapter.traits.tierWidth(refs[0] ?? ref("x"), 6)).toBe(2);
+    expect(fx.adapter.traits.slowWidth(refs.slice(0, 4))).toBe(2);
+  });
+
+  it("keeps a project's own maxWorkers of 1 under a variable of 4", async () => {
+    vi.stubEnv(WORKERS_VARIABLE, "4");
+    const fx = await fixture(", maxWorkers: 1");
+    expect(await widest(fx, 4)).toBe(1);
+    expect(await widest(fx)).toBe(1);
+    expect(fx.adapter.traits.tierWidth(refs[0] ?? ref("x"), 4)).toBe(1);
+    expect(fx.adapter.traits.slowWidth(refs.slice(0, 4))).toBe(1);
   });
 });
 
