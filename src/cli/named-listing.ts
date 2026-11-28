@@ -3,6 +3,12 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { lastScannedBy } from "../core/daemon/bootstrapped.js";
 import { readInstallWait } from "../core/scheduler/install-wait.js";
 import { covers, readRefined } from "../core/scheduler/refined.js";
+import {
+  DORMANT_UNLISTED,
+  readRemoteSummary,
+  remoteDormant,
+} from "../core/status/remote-status.js";
+import { capitalize } from "../core/text.js";
 import type { AbsolutePath, EpochMs, RevisionNumber, WorktreeId } from "../core/types/common.js";
 import type { Store } from "../core/types/store.js";
 import type { DaemonRecord, TestFileKeyRecord } from "../core/types/store-records.js";
@@ -38,6 +44,11 @@ export interface SelectionUnlisted {
    * revision was recorded, in ms.
    */
   readonly forMs?: number;
+  /**
+   * Spec 026 D14.6 (row 026-44): the worktree is not listed because its
+   * remote is dormant; it lists only once a code edit or a run wakes it.
+   */
+  readonly dormant?: true;
 }
 
 /**
@@ -54,7 +65,10 @@ export function listingOf(
   if (rows.length === 0) {
     const awaiting = readInstallWait(store, worktreeId) !== null;
     if (awaiting || store.checkpoints.lastCompletedFull(worktreeId) === null) {
-      return { revision: null };
+      // D14.6: a dormant remote is why, while its summary says so.
+      return remoteDormant(readRemoteSummary(store, worktreeId))
+        ? { revision: null, dormant: true }
+        : { revision: null };
     }
   }
   const latest = store.revisions.latest(worktreeId)?.number ?? 0;
@@ -114,6 +128,18 @@ export function insideRoot(root: AbsolutePath, path: string): boolean {
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
+/**
+ * Whether `unlisted` still holds a named wait. Spec 026 D14.6 (repair wave
+ * 19.5): a dormant listing holds only until the wait's own sync answered:
+ * the daemon wakes the remote before it answers a wait on a test-relevant
+ * path, and writes the summary that ends `dormant` first, so a listing still
+ * dormant then is one this wait did not wake, which never comes unasked.
+ */
+export function unlistedHolds(unlisted: SelectionUnlisted | undefined, synced: boolean): boolean {
+  if (unlisted === undefined) return false;
+  return unlisted.dormant !== true || !synced;
+}
+
 /** What a named wait that returned with a daemon reads its time so far from (`withUnlisted`). */
 export interface UnlistedClock {
   readonly store: Store;
@@ -156,7 +182,9 @@ export function withUnlisted(selection: NamedSelection, clock?: UnlistedClock): 
  * Without the time, a snapshot's or a wait's that found no daemon, only what
  * is not listed: no daemon may be starting.
  */
-export function unlistedText({ revision, paths, forMs }: SelectionUnlisted): string {
+export function unlistedText({ revision, paths, forMs, dormant }: SelectionUnlisted): string {
+  // Spec 026 D14.6: waiting again lists nothing until the remote wakes.
+  if (dormant === true) return capitalize(DORMANT_UNLISTED);
   const what =
     paths !== undefined
       ? `Squeal has not listed ${paths.join(", ")} here yet`

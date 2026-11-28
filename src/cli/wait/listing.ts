@@ -1,5 +1,6 @@
 import { readPolicy } from "../../core/daemon/policy.js";
 import { keyingDeferred } from "../../core/scheduler/deferred-keying.js";
+import { readRemoteSummary, remoteDormant } from "../../core/status/remote-status.js";
 import { connectionOf } from "../../core/store/store.js";
 import type { AbsolutePath, WorktreeId } from "../../core/types/common.js";
 import type { StatusHeader, StatusSnapshot } from "../../core/types/status.js";
@@ -22,7 +23,10 @@ import type { Store } from "../../core/types/store.js";
  * deferred (spec 026 D1, `keyingDeferred`), no runner lists until a request
  * opens it, so the wait settles on quiet once the daemon synced the
  * revision instead of holding until its timeout for a listing that never
- * comes.
+ * comes. Spec 026 D14.6 (repair wave 19.5): so too while the remote is
+ * dormant, its summary read after the sync: a revision that wakes it writes
+ * the summary that ends `dormant` before the sync answers, and that wait
+ * holds for the listing.
  */
 export function listingSettled(
   store: Store,
@@ -34,7 +38,8 @@ export function listingSettled(
     header.testFilesListed === true ||
     connectionOf(store).get("SELECT 1 FROM test_file_keys WHERE worktree_id = ? LIMIT 1", id) !==
       null ||
-    keyingDeferred(readPolicy(root))
+    keyingDeferred(readPolicy(root)) ||
+    remoteDormant(readRemoteSummary(store, id))
   );
 }
 
