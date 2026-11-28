@@ -85,9 +85,24 @@ export function listingFailedOf(
   return { listingFailed: note.text.slice(LISTING_FAILED.length) };
 }
 
-/** `Remote: <line>` while a remote lane is named for the worktree (D12.1). */
+/**
+ * Spec 026 D17.1 (row 026-46): the summary line once the idle sleep let
+ * the worktree's shared machine go: `remote machine released after 5 min
+ * idle; the next run claims one`.
+ */
+export function idleReleasedLine(minutes: number): string {
+  return `remote machine released after ${minutes} min idle; the next run claims one`;
+}
+
+/**
+ * `Remote: <line>` while a remote lane is named for the worktree (D12.1);
+ * D17.1: the idle release's line as it is.
+ */
 export function remoteLines(s: Pick<StatusSnapshot, "remote">): string[] {
-  return s.remote === undefined ? [] : [`Remote: ${s.remote}`];
+  if (s.remote === undefined) return [];
+  return s.remote.startsWith("remote machine released after ")
+    ? [s.remote]
+    : [`Remote: ${s.remote}`];
 }
 
 /**

@@ -363,7 +363,8 @@ describe("one machine for every runner (row 026-11)", () => {
   });
 
   it("deletes the machine at the exit when its worktree is already gone, and forgets it (row 026-37)", async () => {
-    const m = machine();
+    // Row 026-46 (D15.8): a shared machine is kept under the keep cap instead; this one is not shared.
+    const m = machine({}, { answer: { sleepOnIdle: false } });
     await connectAll(m);
     await Promise.all(m.lanes.map((lane) => lane.close()));
     rmSync(m.root, { recursive: true, force: true });
@@ -386,7 +387,8 @@ describe("one machine for every runner (row 026-11)", () => {
   });
 
   it("releases a machine a prune is deleting and acquires another, never reusing it (row 026-43)", async () => {
-    const m = machine();
+    // Row 026-46: a machine that does not sleep on idle is keyed by its worktree, as before.
+    const m = machine({}, { answer: { sleepOnIdle: false } });
     // Review 0.1.667 B2: a prune claimed the worktree's machine and ended before its release.
     recordMachine(
       {
@@ -398,7 +400,7 @@ describe("one machine for every runner (row 026-11)", () => {
         destination: "dev@old-box",
         sshArgs: [],
         places: { node: "node", cache: ".squeal-remote" },
-        capabilities: { hasGitRepository: false, sleepOnIdle: true, ephemeralHostKey: false },
+        capabilities: { hasGitRepository: false, sleepOnIdle: false, ephemeralHostKey: false },
         status: "deleting",
         createdAt: 1,
         lastUsedAt: 2,
@@ -425,6 +427,20 @@ describe("an idle machine's sleep (row 026-11, spec 026 D7.3)", () => {
     await m.runAll();
     await m.connected();
     expect(m.calls()).toEqual(["acquire", "sleep", "wake"]);
+  });
+
+  it("lets the shared machine's lease go and says so in the summary until the next run (row 026-46)", async () => {
+    const m = machine({ idleSleepMinutes: 0.005 });
+    await connectAll(m);
+    const summary = () => m.notes.findLast(([topic]) => topic === "remote-lane:summary")?.[1];
+    await until(() => readMachines(m.env).machines[0]?.status === "sleeping", 5_000);
+    expect(readMachines(m.env).machines[0]?.lease).toBeNull();
+    await until(() => /released after/.test(summary() ?? ""), 5_000);
+    expect(summary()).toBe("remote machine released after 0.005 min idle; the next run claims one");
+    await m.runAll();
+    await m.connected();
+    expect(summary()).toMatch(/^command cmd:lan: awake; /);
+    expect(readMachines(m.env).machines[0]?.lease?.worktreeId).toBe(worktreeIdFor(m.root));
   });
 
   it("does not sleep while a run is on the machine", async () => {
