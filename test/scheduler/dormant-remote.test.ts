@@ -4,11 +4,18 @@ import { describe, expect, it } from "vitest";
 import { createCompositeRunner } from "../../src/core/daemon/composite-runner.js";
 import { daemonExits } from "../../src/core/daemon/policy.js";
 import { keyingDeferred } from "../../src/core/scheduler/deferred-keying.js";
+import { addHeldFile } from "../../src/core/scheduler/held.js";
 import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
 import type { CheckGroup } from "../../src/core/types/check-groups.js";
 import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
 import type { RunnerAdapter } from "../../src/core/types/runner.js";
-import { type CatchUpFile, CatchUpRunner, catchUpRepo, catchUpSide } from "./catch-up-fixture.js";
+import {
+  type CatchUpFile,
+  type CatchUpRepo,
+  CatchUpRunner,
+  catchUpRepo,
+  catchUpSide,
+} from "./catch-up-fixture.js";
 import { groupPolicy } from "./group-lanes-fixture.js";
 
 /*
@@ -65,8 +72,17 @@ function fakeDormancy() {
   };
 }
 
-async function dormantSide(options: { checks?: readonly CheckGroup[]; dirty?: string } = {}) {
-  const repo = catchUpRepo(FILES, ["docs/foo.md"]);
+interface SideOptions {
+  readonly checks?: readonly CheckGroup[];
+  readonly dirty?: string;
+  /** The repository of an earlier side; absent, a new one. */
+  readonly repo?: CatchUpRepo;
+  /** `false`: no remote lane, as a daemon that keyed the worktree before. Default `true`. */
+  readonly dormant?: boolean;
+}
+
+async function dormantSide(options: SideOptions = {}) {
+  const repo = options.repo ?? catchUpRepo(FILES, ["docs/foo.md"]);
   if (options.dirty !== undefined) appendFileSync(join(repo.main, options.dirty), "// dirty\n");
   const policy: Policy = {
     ...DEFAULT_POLICY,
@@ -74,7 +90,7 @@ async function dormantSide(options: { checks?: readonly CheckGroup[]; dirty?: st
   };
   const gate = new RunnerGate(() => policy);
   const remote = fakeDormancy();
-  gate.attachRemote(remote);
+  if (options.dormant !== false) gate.attachRemote(remote);
   const counts = new Map<string, number>();
   const runner = new CatchUpRunner(FILES);
   const side = catchUpSide(repo, repo.main, {
@@ -86,7 +102,7 @@ async function dormantSide(options: { checks?: readonly CheckGroup[]; dirty?: st
   });
   await side.scheduler.start();
   await side.rest();
-  return { side, counts, remote, policy, gate };
+  return { side, counts, remote, policy, gate, repo };
 }
 
 const calls = (counts: Map<string, number>) => Object.fromEntries(counts);
@@ -168,5 +184,61 @@ describe("dormant remote start (spec 026 D14)", { timeout: 60_000 }, () => {
     await side.rest();
     expect(remote.wakes()).toBe(0);
     expect(calls(counts)).toEqual({});
+  });
+});
+
+/*
+ * D14.3 (coordinator request 5be45f42): failures held from before the start
+ * are work owed at start. A worktree keyed by an earlier daemon, whose row
+ * key now holds another worktree's fail it never confirmed (spec 001 D6,
+ * `heldFailure`), or a file a heal left held, wakes the remote at start;
+ * with neither, the same worktree stays dormant.
+ */
+describe("held failures at a dormant start (spec 026 D14.3)", { timeout: 60_000 }, () => {
+  /** A worktree an earlier daemon keyed and ran in full, all passing; that daemon closed. */
+  async function keyedBefore() {
+    const first = await dormantSide({ dormant: false });
+    await first.side.scheduler.requestFullSuite();
+    await expect
+      .poll(() => first.side.current(A) && first.side.current(B), { timeout: 20_000 })
+      .toBe(true);
+    await first.side.rest();
+    await first.side.scheduler.close();
+    const { store, worktreeId } = first.side;
+    const row = store.testFileKeys.list(worktreeId).find((r) => r.testFile.path === A);
+    if (row?.key === null || row === undefined) throw new Error("a.test.ts has no key");
+    return { repo: first.repo, store, worktreeId, row };
+  }
+
+  it("stays dormant with no held failure", async () => {
+    const { repo } = await keyedBefore();
+    const { counts, remote } = await dormantSide({ repo });
+    expect(remote.wakes()).toBe(0);
+    expect(calls(counts)).toEqual({});
+  });
+
+  it("another worktree's unconfirmed fail at a row's key wakes it at start", async () => {
+    const { repo, store, row } = await keyedBefore();
+    const ours = store.results.byKey(row.key, 0);
+    expect(ours.length).toBeGreaterThan(0);
+    store.results.putMany(
+      ours.map((result) => ({
+        ...result,
+        outcome: "fail" as const,
+        provenance: { ...result.provenance, worktreeId: "other-worktree" },
+      })),
+    );
+    const { side, counts, remote } = await dormantSide({ repo });
+    await side.rest();
+    expect(remote.wakes()).toBe(1);
+    expect(counts.get("testFiles")).toBeGreaterThan(0);
+  });
+
+  it("a file a heal left held wakes it at start", async () => {
+    const { repo, store, worktreeId, row } = await keyedBefore();
+    addHeldFile(store, worktreeId, { testFile: row.testFile, key: row.key as never });
+    const { side, remote } = await dormantSide({ repo });
+    await side.rest();
+    expect(remote.wakes()).toBe(1);
   });
 });
