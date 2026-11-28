@@ -90,6 +90,12 @@ export interface RemotePlaces {
   readonly node: string;
   /** The remote cache directory; Squeal's part is `<cache>/squeal`. */
   readonly cache: string;
+  /**
+   * Spec 026 D16.1 (row 026-47): the remote tree directory the provider
+   * chose, one per repository on a shareable machine (`treeDir`). Absent:
+   * the per-worktree directory of `hostname` and the worktree's root.
+   */
+  readonly tree?: string;
 }
 
 /** `<cache>/squeal/<version>`. */
