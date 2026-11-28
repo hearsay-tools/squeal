@@ -93,7 +93,8 @@ export function pruneUser(
           destination: "dev@host",
           sshArgs: [],
           places: { node: "node", cache: "c" },
-          capabilities: { hasGitRepository: false, sleepOnIdle: true, ephemeralHostKey: false },
+          // Row 026-45: always on, so not shareable (D15.1): 026-37 and 026-43 judge it.
+          capabilities: { hasGitRepository: false, sleepOnIdle: false, ephemeralHostKey: false },
           status: "detached",
           // Row 026-43: used a minute ago, so no record is unused unless a test makes it so.
           createdAt: Date.now() - 3_600_000,

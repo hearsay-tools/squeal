@@ -3,7 +3,8 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { isRecord } from "../../fs/json.js";
 import type { AbsolutePath, EpochMs } from "../../types/common.js";
-import type { MachineRecord } from "./provider.js";
+import { machineScope } from "./presence.js";
+import { type MachineLease, type MachineRecord, templateFromState } from "./provider.js";
 import { LOCK_WAIT_MS, locked, tryLocked } from "./registry-lock.js";
 
 /*
@@ -16,6 +17,12 @@ import { LOCK_WAIT_MS, locked, tryLocked } from "./registry-lock.js";
  * read-change-write holds `remote-machines.json.lock`, so two daemons'
  * writes at once lose no record; a lock whose holder died, or older than
  * `STALE_LOCK_MS`, is taken over.
+ *
+ * Spec 026 D15.2 (row 026-45): a record read here always carries
+ * `template`, `lastWorktreeId` and `lease`, an older one with their
+ * defaults. The functions below stay keyed by `(provider, worktreeId)`
+ * for `machine-share.ts`; `lease.ts` keys a shareable machine by
+ * `(provider, id)`.
  */
 
 export const MACHINES_FILE = "remote-machines.json";
@@ -54,7 +61,7 @@ export function readMachinesAt(path: AbsolutePath): Machines {
   try {
     const value: unknown = JSON.parse(text);
     if (isRecord(value) && value.v === 1 && Array.isArray(value.machines)) {
-      return { path, machines: value.machines.filter(isMachineRecord) };
+      return { path, machines: value.machines.filter(isMachineRecord).map(withDefaults) };
     }
   } catch {
     // Below.
@@ -77,8 +84,29 @@ export function updateMachine(
   env: NodeJS.ProcessEnv = process.env,
 ): void {
   change(env, (machines) =>
-    machines.map((m) => (same(m, key) && m.status !== "deleting" ? { ...m, ...patch } : m)),
+    machines.map((m) => (same(m, key) && m.status !== "deleting" ? patched(m, patch) : m)),
   );
+}
+
+/**
+ * Row 026-45 (D15.2): `patch` of `m`, its lease kept coherent for the
+ * worktree-keyed callers: `detached` drops it, and `awake` (a daemon's
+ * use) leases it to the record's worktree, seen now.
+ */
+function patched(
+  m: MachineRecord,
+  patch: Partial<Pick<MachineRecord, "status" | "lastUsedAt" | "detachedAt">>,
+): MachineRecord {
+  const next = { ...m, ...patch };
+  if (patch.status === "detached") return { ...next, lease: null };
+  if (patch.status !== "awake") return next;
+  const lease = {
+    worktreeId: m.worktreeId,
+    worktreeRoot: m.worktreeRoot,
+    scope: machineScope(),
+    leaseSeenAt: next.lastUsedAt,
+  };
+  return { ...next, lastWorktreeId: m.worktreeId, lease };
 }
 
 /**
@@ -102,7 +130,7 @@ export async function claimForUse(
     (machines) =>
       machines.map((m) => {
         if (!same(m, key)) return m;
-        found = m.status === "deleting" ? m : { ...m, status: "awake", lastUsedAt: at };
+        found = m.status === "deleting" ? m : patched(m, { status: "awake", lastUsedAt: at });
         return found;
       }),
     signal,
@@ -231,4 +259,42 @@ function isMachineRecord(value: unknown): value is MachineRecord {
     typeof value.createdAt === "number" &&
     typeof value.lastUsedAt === "number"
   );
+}
+
+/** D15.2: `record` with `template`, `lastWorktreeId` and `lease`, an absent or malformed one by its default. */
+function withDefaults(record: MachineRecord): MachineRecord {
+  const raw = record as unknown as Record<string, unknown>;
+  const held = record.status === "awake" || record.status === "sleeping";
+  return {
+    ...record,
+    template:
+      typeof raw.template === "string"
+        ? raw.template
+        : templateFromState(record.provider, record.state),
+    lastWorktreeId:
+      typeof raw.lastWorktreeId === "string"
+        ? (raw.lastWorktreeId as MachineRecord["worktreeId"])
+        : record.worktreeId,
+    lease:
+      raw.lease !== undefined
+        ? leaseOf(raw.lease)
+        : held
+          ? {
+              worktreeId: record.worktreeId,
+              worktreeRoot: record.worktreeRoot,
+              scope: record.scope ?? "",
+              leaseSeenAt: record.lastUsedAt,
+            }
+          : null,
+  };
+}
+
+function leaseOf(value: unknown): MachineLease | null {
+  return isRecord(value) &&
+    typeof value.worktreeId === "string" &&
+    typeof value.worktreeRoot === "string" &&
+    typeof value.scope === "string" &&
+    typeof value.leaseSeenAt === "number"
+    ? (value as unknown as MachineLease)
+    : null;
 }

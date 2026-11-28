@@ -71,9 +71,17 @@ export interface RemoteLane {
   readonly idleSleepMinutes?: number;
   /**
    * Row 026-43: the hours a kept machine may go with no daemon before the
-   * prune deletes it; `0` never. A loaded lane has it; absent: 24.
+   * prune deletes it; `0` never. Row 026-45 (D15.7): an alias of
+   * `keepHours`, which wins when both are set; read `keepHoursOf`.
    */
   readonly deleteUnusedHours?: number;
+  /**
+   * Spec 026 D15.7 (row 026-45): the most unleased shareable machines kept
+   * per provider, repository and template. A loaded lane has it; absent: 1.
+   */
+  readonly keep?: number;
+  /** D15.7: the hours an unleased machine is kept; `0` never by age. A loaded lane has it; absent: 8. */
+  readonly keepHours?: number;
   readonly diskCheck: DiskCheck;
   readonly whenLost: WhenLost;
   /** The user's Node on the remote: `node` on the login's `PATH`, or a path. */
@@ -97,17 +105,29 @@ export const LANE_DEFAULTS = {
   whenLost: "local",
   node: "node",
   cache: ".squeal-remote",
-  deleteUnusedHours: 24,
+  keep: 1,
+  keepHours: 8,
 } as const satisfies Partial<RemoteLane>;
 
-/** D6.4: `idleSleepMinutes`, else 10 for a machine that sleeps on idle, 0 for one that does not. */
+/**
+ * D6.4: `idleSleepMinutes`, else (D15.5, row 026-45) 5 for a machine that
+ * sleeps on idle (Agent37's `auto_sleep` minimum), 0 for one that does not.
+ */
 export function idleSleepMinutesOf(lane: RemoteLane, sleepOnIdle: boolean): number {
-  return lane.idleSleepMinutes ?? (sleepOnIdle ? 10 : 0);
+  return lane.idleSleepMinutes ?? (sleepOnIdle ? 5 : 0);
 }
 
-/** Row 026-43: the lane's `deleteUnusedHours`, else 24; `0` never deletes. */
-export function deleteUnusedHoursOf(lane: RemoteLane): number {
-  return lane.deleteUnusedHours ?? LANE_DEFAULTS.deleteUnusedHours;
+/** D15.7: the lane's `keepHours`, else its `deleteUnusedHours` (026-43's name), else 8; `0` never deletes. */
+export function keepHoursOf(lane: RemoteLane): number {
+  return lane.keepHours ?? lane.deleteUnusedHours ?? LANE_DEFAULTS.keepHours;
+}
+
+/** Row 026-43's name of `keepHoursOf`. */
+export const deleteUnusedHoursOf = keepHoursOf;
+
+/** D15.7: the lane's `keep`, else 1. */
+export function keepOf(lane: RemoteLane): number {
+  return lane.keep ?? LANE_DEFAULTS.keep;
 }
 
 /** Spec 026 D14.1: when a lane's remote starts. */
@@ -207,6 +227,8 @@ const ENTRY_KEYS = [
   "environmentMode",
   "idleSleepMinutes",
   "deleteUnusedHours",
+  "keep",
+  "keepHours",
   "diskCheck",
   "whenLost",
   "node",
@@ -231,8 +253,8 @@ const quoted = (known: readonly string[]) => known.map((k) => `"${k}"`).join(", 
 type Made<T> = T | { readonly problem: string };
 type Entry = Record<string, unknown>;
 
-/** Why `entry` is not a lane, or the lane it makes. */
-function laneOf(entry: unknown): { lane: RemoteLane } | { problem: string } {
+/** Why `entry` is not a lane, or the lane it makes and (row 026-45) a problem that keeps it. */
+function laneOf(entry: unknown): { lane: RemoteLane; note?: string } | { problem: string } {
   if (!isRecord(entry)) return { problem: `must be an object, got ${JSON.stringify(entry)}` };
   const unknown = Object.keys(entry).find(
     (key) => !(ENTRY_KEYS as readonly string[]).includes(key),
@@ -246,7 +268,14 @@ function laneOf(entry: unknown): { lane: RemoteLane } | { problem: string } {
   if (typeof start === "string") return { problem: start };
   const lifecycle = lifecycleOf(entry, machine.provider);
   if ("problem" in lifecycle) return lifecycle;
-  return { lane: { ...machine, ...tiers, ...start, ...lifecycle } };
+  const note =
+    entry.keepHours !== undefined && entry.deleteUnusedHours !== undefined
+      ? 'names both "keepHours" and "deleteUnusedHours"; "keepHours" is used'
+      : undefined;
+  return {
+    lane: { ...machine, ...tiers, ...start, ...lifecycle },
+    ...(note === undefined ? {} : { note }),
+  };
 }
 
 /** D14.1: the entry's `start`, absent when it names none; why not, as text. */
@@ -325,7 +354,7 @@ function tiersOf(
 function lifecycleOf(
   entry: Entry,
   provider: string,
-): Made<Pick<RemoteLane, "idleSleepMinutes" | "deleteUnusedHours" | "diskCheck" | "whenLost">> {
+): Made<Pick<RemoteLane, "idleSleepMinutes" | "keep" | "keepHours" | "diskCheck" | "whenLost">> {
   const idle = entry.idleSleepMinutes;
   if (idle !== undefined && !nonNegative(idle)) {
     return { problem: '"idleSleepMinutes" must be a number of 0 or more' };
@@ -334,13 +363,22 @@ function lifecycleOf(
   if (unused !== undefined && !nonNegative(unused)) {
     return { problem: '"deleteUnusedHours" must be a number of 0 or more (0: never delete)' };
   }
+  const hours = entry.keepHours;
+  if (hours !== undefined && !nonNegative(hours)) {
+    return { problem: '"keepHours" must be a number of 0 or more (0: never delete by age)' };
+  }
+  const keep = entry.keep;
+  if (keep !== undefined && !(Number.isInteger(keep) && (keep as number) >= 0)) {
+    return { problem: '"keep" must be a whole number of 0 or more' };
+  }
   const diskCheck = diskCheckOf(entry.diskCheck, provider);
   if (typeof diskCheck === "string") return { problem: diskCheck };
   const whenLost = oneOf(entry.whenLost, ["local", "not-run"], LANE_DEFAULTS.whenLost);
   if (whenLost === null) return { problem: '"whenLost" must be "local" or "not-run"' };
   return {
     ...(idle === undefined ? {} : { idleSleepMinutes: idle as number }),
-    deleteUnusedHours: (unused as number | undefined) ?? LANE_DEFAULTS.deleteUnusedHours,
+    keep: (keep as number | undefined) ?? LANE_DEFAULTS.keep,
+    keepHours: (hours ?? unused ?? LANE_DEFAULTS.keepHours) as number,
     diskCheck,
     whenLost,
   };
@@ -395,6 +433,7 @@ const repositories = (value: unknown): string | Kept => {
       continue;
     }
     kept[isAbsolute(key) ? normalize(key) : key] = made.lane;
+    if (made.note !== undefined) problems.push(`"repositories[${key}]" ${made.note}`);
   }
   return { kept, problems };
 };

@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
+import { isRecord } from "../../fs/json.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../../types/common.js";
 import type { RemotePlaces } from "./bundle.js";
 import { machineScope } from "./presence.js";
+import { AGENT37_DEFAULTS } from "./providers/agent37/config.js";
 import type { SshTarget } from "./ssh.js";
 
 /*
@@ -131,6 +134,76 @@ export interface MachineRecord {
    * detached; a stale one on a record awake again is not read.
    */
   readonly detachedAt?: EpochMs;
+  /**
+   * Spec 026 D15.2 (row 026-45): which machines may stand in for this one
+   * (`machineTemplate`). A record read from the file always has it; an
+   * older record's comes from its `state` (`templateFromState`).
+   */
+  readonly template?: string;
+  /** D15.2: the worktree that last held it; an older record's is its `worktreeId`. */
+  readonly lastWorktreeId?: WorktreeId;
+  /**
+   * D15.2: the daemon holding a shareable machine, `null` when none does.
+   * An older record `awake` or `sleeping` reads as leased to its worktree,
+   * seen at `lastUsedAt`; else `null`.
+   */
+  readonly lease?: MachineLease | null;
+}
+
+/** Spec 026 D15.2: a worktree's daemon's hold on a shareable machine. */
+export interface MachineLease {
+  readonly worktreeId: WorktreeId;
+  readonly worktreeRoot: AbsolutePath;
+  /** The filesystem scope the holder wrote it in (`machineScope`); `""`: not known. */
+  readonly scope: string;
+  /** D15.4: when its daemon last rewrote it (the heartbeat). */
+  readonly leaseSeenAt: EpochMs;
+}
+
+/**
+ * Spec 026 D15.1: a machine worktrees of one repository may share in turn:
+ * an `agent37` one, or a `command` one that sleeps on idle. Any other
+ * (`ssh`, a `command` machine always on) stays one per worktree.
+ */
+export function shareable(record: Pick<MachineRecord, "provider" | "capabilities">): boolean {
+  return (
+    record.provider === "agent37" ||
+    (record.provider === "command" && record.capabilities.sleepOnIdle)
+  );
+}
+
+/**
+ * Spec 026 D15.2: the template a lane's new machine is made from. agent37:
+ * its `template` when one other than the default is named, else
+ * `<region>/<type>`; `command`: the SHA-256 of its `acquire` argument
+ * list; other providers: `""`.
+ */
+export function machineTemplate(
+  provider: string,
+  config: Readonly<Record<string, unknown>>,
+): string {
+  if (provider === "agent37") return agent37Template(config);
+  if (provider === "command") {
+    return createHash("sha256")
+      .update(JSON.stringify(config.acquire ?? null))
+      .digest("hex");
+  }
+  return "";
+}
+
+/** D15.2: an older record's template, from the provider's `state` it kept; `""` when not known. */
+export function templateFromState(provider: string, state: unknown): string {
+  if (provider !== "agent37" || !isRecord(state)) return "";
+  return agent37Template(state);
+}
+
+/** `template` unless absent or the default, else `<region>/<type>` (Agent37's defaults filled in). */
+function agent37Template(from: Readonly<Record<string, unknown>>): string {
+  const { template } = from;
+  if (typeof template === "string" && template !== AGENT37_DEFAULTS.template) return template;
+  const region = typeof from.region === "string" ? from.region : AGENT37_DEFAULTS.region;
+  const type = typeof from.type === "string" ? from.type : AGENT37_DEFAULTS.type;
+  return `${region}/${type}`;
 }
 
 export interface RemoteMachineProvider {
@@ -153,12 +226,18 @@ export interface RemoteMachineProvider {
   ): RemoteMachine;
 }
 
-/** The record of `machine`, acquired for `request`, at `now`. */
+/**
+ * The record of `machine`, acquired for `request`, at `now`: leased to
+ * its worktree (D15.2). `template`: the lane's (`machineTemplate`); absent,
+ * the one `machine.state` names.
+ */
 export function recordOf(
   machine: RemoteMachine,
   request: Pick<MachineRequest, "worktreeId" | "worktreeRoot" | "repositoryKey">,
   now: EpochMs,
+  template?: string,
 ): MachineRecord {
+  const scope = machineScope();
   return {
     provider: machine.provider,
     id: machine.id,
@@ -170,9 +249,17 @@ export function recordOf(
     places: machine.places,
     capabilities: machine.capabilities,
     ...(machine.state === undefined ? {} : { state: machine.state }),
-    scope: machineScope(),
+    scope,
     status: "awake",
     createdAt: now,
     lastUsedAt: now,
+    template: template ?? templateFromState(machine.provider, machine.state),
+    lastWorktreeId: request.worktreeId,
+    lease: {
+      worktreeId: request.worktreeId,
+      worktreeRoot: request.worktreeRoot,
+      scope,
+      leaseSeenAt: now,
+    },
   };
 }

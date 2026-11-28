@@ -1,6 +1,7 @@
 import type { AbsolutePath, EpochMs } from "../../types/common.js";
+import { type Eviction, evictions, heldBy, type LeaseClock, leaseExpired } from "./lease.js";
 import type { MachineRecord } from "./provider.js";
-import { deleteUnusedHoursOf, type RemoteLane } from "./settings.js";
+import { deleteUnusedHoursOf, keepHoursOf, keepOf, type RemoteLane } from "./settings.js";
 
 /*
  * Row 026-43 (spec 026 D7.3 item 4, D12.5): a tracked machine whose
@@ -18,6 +19,12 @@ import { deleteUnusedHoursOf, type RemoteLane } from "./settings.js";
  * corrupt or busy) keeps the machine, at the choice and at the claim.
  * N1: the automatic prune takes a record of no scope as its own, as it
  * claims it in the same run, so an old awake record is judged at once.
+ *
+ * Row 026-45 (D15.8): a shareable machine (`shareable`) is judged by its
+ * group's keep cap instead (`shareableCauses`): its expired lease is
+ * dropped, and of the unleased ones those over `keep` or unused past
+ * `keepHours` are released, a gone last worktree first. Its worktree
+ * being gone does not release it alone.
  */
 
 const HOUR_MS = 3_600_000;
@@ -33,7 +40,16 @@ export type PruneCause =
       readonly how: "detached" | "crashed";
     }
   /** Review 0.1.667 B2: a record left `deleting` by a prune that ended before its release. */
-  | { readonly kind: "unfinished" };
+  | { readonly kind: "unfinished" }
+  /** Row 026-45 (D15.7): an unleased shareable machine over its lane's `keep`, or past `keepHours`. */
+  | {
+      readonly kind: "evicted";
+      readonly why: Eviction["why"];
+      readonly idleMs: number;
+      readonly gone: boolean;
+      readonly keep: number;
+      readonly keepHours: number;
+    };
 
 export const WORKTREE_REMOVED: PruneCause = { kind: "worktree-removed" };
 export const UNFINISHED: PruneCause = { kind: "unfinished" };
@@ -124,6 +140,42 @@ function daemonOf(
   return own(record, context) ? context.daemonLive(record.worktreeRoot) : "absent";
 }
 
+/**
+ * D15.8: of the shareable `machines` (none `deleting`), those whose lease
+ * expired (`expired`) and those the keep cap of each group evicts. Only
+ * a group whose lane names its provider is capped.
+ */
+export function shareableCauses(
+  machines: readonly MachineRecord[],
+  context: UnusedContext,
+): { expired: MachineRecord[]; evicted: { record: MachineRecord; cause: PruneCause }[] } {
+  const clock: LeaseClock = {
+    now: context.now,
+    here: context.here,
+    daemonLive: context.daemonLive,
+  };
+  const expired = machines.filter((m) => m.lease != null && leaseExpired(m.lease, clock));
+  const evicted: { record: MachineRecord; cause: PruneCause }[] = [];
+  const seen = new Set<string>();
+  for (const m of machines) {
+    const group = {
+      provider: m.provider,
+      repositoryKey: m.repositoryKey,
+      template: m.template ?? "",
+    };
+    const name = JSON.stringify(group);
+    const lane = context.lanes[m.repositoryKey];
+    if (seen.has(name) || heldBy(m, clock) !== null) continue;
+    seen.add(name);
+    if (lane === undefined || lane.provider !== m.provider) continue;
+    const cap = { keep: keepOf(lane), keepHours: keepHoursOf(lane) };
+    for (const { record, why, idleMs, gone } of evictions(machines, group, cap, clock)) {
+      evicted.push({ record, cause: { kind: "evicted", why, idleMs, gone, ...cap } });
+    }
+  }
+  return { expired, evicted };
+}
+
 /** `3 h 10 min`, `40 min`: whole minutes, rounded down. */
 export function durationText(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / 60_000));
@@ -136,6 +188,12 @@ export function causeText(cause: PruneCause, worktreeRoot: string): string {
   if (cause.kind === "worktree-removed") return `of removed worktree ${worktreeRoot}`;
   if (cause.kind === "unfinished")
     return `of worktree ${worktreeRoot}, whose delete was not finished`;
+  if (cause.kind === "evicted") {
+    const last = `of ${cause.gone ? "removed " : ""}worktree ${worktreeRoot}, unleased`;
+    return cause.why === "age"
+      ? `${last} for ${durationText(cause.idleMs)} (keepHours ${cause.keepHours})`
+      : `${last}, over keep ${cause.keep} for its repository and template`;
+  }
   const idle = durationText(cause.idleMs);
   return cause.how === "detached"
     ? `of worktree ${worktreeRoot}, no daemon for ${idle}`

@@ -8,6 +8,8 @@ import {
   readMachines,
   recordMachine,
 } from "../../../../src/core/runner-host/remote/machines-store.js";
+import { machineScope } from "../../../../src/core/runner-host/remote/presence.js";
+import type { MachineRecord } from "../../../../src/core/runner-host/remote/provider.js";
 import { remoteSettingsPath } from "../../../../src/core/runner-host/remote/settings.js";
 import type { AbsolutePath, WorktreeId } from "../../../../src/core/types/common.js";
 import { mockAgent37Api } from "./agent37-api-mock.js";
@@ -44,7 +46,12 @@ async function user() {
   );
   const worktree = join(dir, "worktree");
   mkdirSync(worktree, { recursive: true });
-  const track = (instanceId: string, worktreeRoot: string, worktreeId: string) =>
+  const track = (
+    instanceId: string,
+    worktreeRoot: string,
+    worktreeId: string,
+    over: Partial<MachineRecord> = {},
+  ) =>
     recordMachine(
       {
         provider: "agent37",
@@ -60,6 +67,7 @@ async function user() {
         status: "awake",
         createdAt: 1,
         lastUsedAt: 2,
+        ...over,
       },
       env,
     );
@@ -100,16 +108,23 @@ describe("squeal remote sleep|prune on agent37 (row 026-15)", () => {
     expect(readMachines(u.env).machines[0]?.status).toBe("sleeping");
   });
 
-  it("prune deletes the instance of a removed worktree and forgets it; a kept one stays", async () => {
+  it("prune deletes the unleased instance of a removed worktree first over keep 1 and forgets it; the other stays (row 026-45)", async () => {
     const u = await user();
     u.api.instances.set("inst00002", "sleeping");
     u.api.instances.set("inst00003", "running");
-    u.track("inst00002", u.gone, "w2");
-    u.track("inst00003", u.worktree, "w3");
+    const detached = (minutes: number): Partial<MachineRecord> => ({
+      status: "detached",
+      lastUsedAt: Date.now() - minutes * 60_000,
+      detachedAt: Date.now() - minutes * 60_000,
+      scope: machineScope(),
+    });
+    // The removed worktree's is the newer: it goes first all the same.
+    u.track("inst00002", u.gone, "w2", detached(1));
+    u.track("inst00003", u.worktree, "w3", detached(30));
     const out = await remote(["prune"], u.env);
     expect(out.code).toBe(0);
     expect(out.stdout).toBe(
-      `released agent37:eu:vm:inst00002 (agent37) of removed worktree ${u.gone}\n`,
+      `released agent37:eu:vm:inst00002 (agent37) of removed worktree ${u.gone}, unleased, over keep 1 for its repository and template\n`,
     );
     expect(u.api.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       "DELETE /v1/instances/inst00002",

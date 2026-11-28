@@ -3,8 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  deleteUnusedHoursOf,
+  idleSleepMinutesOf,
+  keepHoursOf,
+  keepOf,
   LANE_DEFAULTS,
   loadRemoteSettings,
+  type RemoteLane,
   remoteLaneFor,
   remoteSettingsPath,
   settingsNote,
@@ -177,23 +182,61 @@ describe("remote.json under spec 026 D6.4 (row 026-10)", () => {
     });
   });
 
-  it("reads deleteUnusedHours, 24 by default and 0 for never; leaves out a bad one (row 026-43)", () => {
+  it("reads keepHours, 8 by default and 0 for never, with deleteUnusedHours its alias; leaves out a bad one (rows 026-43, 026-45)", () => {
     const loaded = settings({
       repositories: {
         "/default": { target: "box" },
-        "/short": { target: "box", deleteUnusedHours: 2.5 },
+        "/short": { target: "box", keepHours: 2.5 },
+        "/alias": { target: "box", deleteUnusedHours: 3 },
         "/never": { target: "box", deleteUnusedHours: 0 },
+        "/both": { target: "box", keepHours: 1, deleteUnusedHours: 30 },
         "/negative": { target: "box", deleteUnusedHours: -1 },
-        "/text": { target: "box", deleteUnusedHours: "24" },
+        "/text": { target: "box", keepHours: "24" },
       },
     });
-    const hours = (key: string) => loaded.repositories[key]?.deleteUnusedHours;
-    expect([hours("/default"), hours("/short"), hours("/never")]).toEqual([24, 2.5, 0]);
-    expect(Object.keys(loaded.repositories)).toEqual(["/default", "/short", "/never"]);
-    expect(loaded.problems).toEqual([
-      '"repositories[/negative]" "deleteUnusedHours" must be a number of 0 or more (0: never delete); it is left out',
-      '"repositories[/text]" "deleteUnusedHours" must be a number of 0 or more (0: never delete); it is left out',
+    const hours = (key: string) => keepHoursOf(loaded.repositories[key] as RemoteLane);
+    expect(["/default", "/short", "/alias", "/never", "/both"].map(hours)).toEqual([
+      8, 2.5, 3, 0, 1,
     ]);
+    expect(deleteUnusedHoursOf(loaded.repositories["/alias"] as RemoteLane)).toBe(3);
+    expect(Object.keys(loaded.repositories)).toEqual([
+      "/default",
+      "/short",
+      "/alias",
+      "/never",
+      "/both",
+    ]);
+    expect(loaded.problems).toEqual([
+      '"repositories[/both]" names both "keepHours" and "deleteUnusedHours"; "keepHours" is used',
+      '"repositories[/negative]" "deleteUnusedHours" must be a number of 0 or more (0: never delete); it is left out',
+      '"repositories[/text]" "keepHours" must be a number of 0 or more (0: never delete by age); it is left out',
+    ]);
+  });
+
+  it("reads keep, 1 by default and 0 for none; leaves out one not a whole number (row 026-45, D15.7)", () => {
+    const loaded = settings({
+      repositories: {
+        "/default": { provider: "agent37" },
+        "/none": { provider: "agent37", keep: 0 },
+        "/three": { provider: "agent37", keep: 3 },
+        "/half": { provider: "agent37", keep: 1.5 },
+        "/negative": { provider: "agent37", keep: -1 },
+      },
+    });
+    const keep = (key: string) => keepOf(loaded.repositories[key] as RemoteLane);
+    expect(["/default", "/none", "/three"].map(keep)).toEqual([1, 0, 3]);
+    expect(loaded.problems).toEqual([
+      '"repositories[/half]" "keep" must be a whole number of 0 or more; it is left out',
+      '"repositories[/negative]" "keep" must be a whole number of 0 or more; it is left out',
+    ]);
+  });
+
+  it("sleeps a machine that sleeps on idle after 5 minutes by default (row 026-45, D15.5)", () => {
+    const lane = settings({ repositories: { "/r": { provider: "agent37" } } }).repositories[
+      "/r"
+    ] as RemoteLane;
+    expect([idleSleepMinutesOf(lane, true), idleSleepMinutesOf(lane, false)]).toEqual([5, 0]);
+    expect(idleSleepMinutesOf({ ...lane, idleSleepMinutes: 12 }, true)).toBe(12);
   });
 
   it("defaults onSlowDisk to warn for ssh and command, refuse for agent37, and keeps an explicit one (D11.2)", () => {
