@@ -1,5 +1,14 @@
 import type { AbsolutePath, EpochMs } from "../../types/common.js";
-import { type Claimant, claimLease, type KeepCap, releaseLease, renewLease } from "./lease.js";
+import {
+  type Claimant,
+  claimLease,
+  type KeepCap,
+  type LeaseOwner,
+  ownedBy,
+  ownerOf,
+  releaseLease,
+  renewLease,
+} from "./lease.js";
 import { changeMachinesSoon, forgettingClaim } from "./machines-store.js";
 import { type MachineRecord, type RemoteMachineProvider, shareable } from "./provider.js";
 import type { Liveness } from "./prune-unused.js";
@@ -58,7 +67,10 @@ export interface ShareLease {
 }
 
 export function shareLease(options: ShareLeaseOptions): ShareLease {
-  const { claimant, env } = options;
+  const { env } = options;
+  // Review 0.1.670 B1: claimed, renewed and released as one owner, its scope fixed now.
+  const owner: LeaseOwner = ownerOf(options.claimant);
+  const claimant = { ...options.claimant, scope: owner.scope };
   const live = options.daemonLive === undefined ? {} : { daemonLive: options.daemonLive };
   let held: string | null = null;
   let timer: NodeJS.Timeout | null = null;
@@ -77,7 +89,7 @@ export function shareLease(options: ShareLeaseOptions): ShareLease {
     timer = setInterval(() => {
       if (renewing) return;
       renewing = true;
-      renewLease({ provider: claimant.provider, id }, claimant.worktreeId, {
+      renewLease({ provider: claimant.provider, id }, owner, {
         env,
         at: options.now() as EpochMs,
       })
@@ -121,7 +133,7 @@ export function shareLease(options: ShareLeaseOptions): ShareLease {
     drop,
     async release(key, status) {
       drop();
-      const { evicted } = await releaseLease(key, claimant.worktreeId, {
+      const { evicted } = await releaseLease(key, owner, {
         env,
         at: options.now() as EpochMs,
         status,
@@ -146,7 +158,10 @@ export function recordingAcquired(record: MachineRecord, stale: MachineRecord | 
     m.provider === record.provider &&
     (m.id === record.id ||
       (!shareable(m) && !shareable(record) && m.worktreeId === record.worktreeId) ||
-      (stale !== null && m.id === stale.id && m.lease?.worktreeId === record.worktreeId));
+      (stale !== null &&
+        m.id === stale.id &&
+        record.lease != null &&
+        ownedBy(m.lease, record.lease)));
   return (machines) => {
     const before = machines.find((m) => m.provider === record.provider && m.id === record.id);
     return [
