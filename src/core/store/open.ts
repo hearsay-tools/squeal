@@ -274,17 +274,39 @@ function moveAside(database: string, at: EpochMs): string {
  * when it cannot be read or is at another schema version than `version`.
  */
 export function openReadOnly(path: AbsolutePath, version: number): DatabaseSync | "missing" | null {
+  const opened = readOnlyOrWhy(path, version);
+  return opened === "missing" || opened instanceof DatabaseSync ? opened : null;
+}
+
+/**
+ * Row 011-440: why `openReadOnly` gave `null`. `found` is the schema version
+ * the file holds (0 for a file whose creator has not migrated it yet);
+ * `error` is the open's or the read's error, `busy` when the store was
+ * locked past the busy timeout.
+ */
+export type ReadOnlyRefusal =
+  | { readonly found: number }
+  | { readonly error: string; readonly busy: boolean };
+
+/** `openReadOnly`, with why it could not read the store in place of `null`. */
+export function readOnlyOrWhy(
+  path: AbsolutePath,
+  version: number,
+): DatabaseSync | "missing" | ReadOnlyRefusal {
   if (!existsSync(path)) return "missing";
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(path, { readOnly: true });
     db.exec(`PRAGMA busy_timeout = ${DEFAULT_BUSY_TIMEOUT_MS}`);
-    if (userVersion(db) === version) return db;
-  } catch {
+    const found = userVersion(db);
+    if (found === version) return db;
+    db.close();
+    return { found };
+  } catch (error) {
     // An unreadable store is no store to its reader.
+    db?.close();
+    return { error: error instanceof Error ? error.message : String(error), busy: isBusy(error) };
   }
-  db?.close();
-  return null;
 }
 
 /**
