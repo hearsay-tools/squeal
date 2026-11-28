@@ -1,7 +1,8 @@
 import type { EpochMs } from "../../types/common.js";
+import { heldBy } from "./lease.js";
 import { changeMachinesSoon, claimForUse, forgettingClaim } from "./machines-store.js";
 import { worktreePresence } from "./presence.js";
-import type { MachineRecord, RemoteMachineProvider } from "./provider.js";
+import { type MachineRecord, type RemoteMachineProvider, shareable } from "./provider.js";
 import { type PruneCause, stillUnused, type UnusedContext } from "./prune-unused.js";
 
 /*
@@ -17,6 +18,10 @@ import { type PruneCause, stillUnused, type UnusedContext } from "./prune-unused
  * only the record it claimed and forgets only that claim
  * (`forgettingClaim`); a `deleting` record a prune left is claimed again
  * by the next.
+ *
+ * Row 026-45 (D15.7): a shareable record is the prune's by `(provider,
+ * id)`, as its worktree changes with each lease; one the keep cap evicts
+ * is claimed only while unchanged and still unleased.
  */
 
 export interface ClaimBeforeUse {
@@ -72,7 +77,7 @@ export async function claimForDelete(
     options.env,
     (machines) =>
       machines.map((now) => {
-        if (now.provider !== record.provider || now.worktreeId !== record.worktreeId) return now;
+        if (!sameRecord(now, record)) return now;
         const why = keptBecause(record, cause, now, options);
         if (why !== undefined) {
           result = why;
@@ -99,7 +104,31 @@ function keptBecause(
   if (now.status === "deleting") return undefined;
   if (cause.kind === "unfinished") return "it was used again";
   if (cause.kind === "unused") return stillUnused(record, now, options.context) ?? undefined;
+  if (cause.kind === "evicted") return stillUnleased(record, now, options.context);
   const presence = worktreePresence(now.worktreeRoot);
   if (presence === "present") return "its worktree is there again";
   return presence === "unknown" ? UNCHECKED : undefined;
+}
+
+/** The record `now` is of `record`'s machine: by `(provider, id)` when shareable, else by worktree. */
+function sameRecord(now: MachineRecord, record: MachineRecord): boolean {
+  if (now.provider !== record.provider) return false;
+  return shareable(record) ? now.id === record.id : now.worktreeId === record.worktreeId;
+}
+
+/** D15.7: why the keep cap's `now` is no longer to evict; `undefined`: claim it. */
+function stillUnleased(
+  record: MachineRecord,
+  now: MachineRecord,
+  context: UnusedContext,
+): string | undefined {
+  if (
+    now.status !== record.status ||
+    now.lastUsedAt !== record.lastUsedAt ||
+    now.detachedAt !== record.detachedAt
+  ) {
+    return "it was used again";
+  }
+  const clock = { now: context.now, here: context.here, daemonLive: context.daemonLive };
+  return heldBy(now, clock) === null ? undefined : "it is leased again";
 }

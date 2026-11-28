@@ -3,11 +3,17 @@ import type { AbsolutePath } from "../../types/common.js";
 import { claimForDelete } from "./machine-claim.js";
 import { changeMachinesSoon, forgettingClaim, readMachines } from "./machines-store.js";
 import { machineScope, worktreePresence } from "./presence.js";
-import type { MachineRecord, RemoteMachine, RemoteMachineProvider } from "./provider.js";
+import {
+  type MachineRecord,
+  type RemoteMachine,
+  type RemoteMachineProvider,
+  shareable,
+} from "./provider.js";
 import { providerOf } from "./providers/index.js";
 import {
   type Liveness,
   type PruneCause,
+  shareableCauses,
   UNFINISHED,
   type UnusedContext,
   unusedCause,
@@ -47,6 +53,11 @@ import { loadRemoteSettings } from "./settings.js";
  * moved, its id changed, or its worktree's daemon is live or unreadable.
  * Only the claimed record is released and forgotten. A record left
  * `deleting` by a prune that ended first is released by the next.
+ *
+ * Row 026-45 (D15.8): a shareable machine is pruned by its group's keep
+ * cap (`shareableCauses`), never for its worktree being gone alone: the
+ * prune drops its expired lease, and claims and releases (`unused`) each
+ * unleased one over `keep` or unused past `keepHours`.
  */
 
 /** One machine of a removed worktree or unused: released, would be (a dry run), kept and why, or failed. */
@@ -94,6 +105,8 @@ export interface PruneResult {
   readonly gone: number;
   /** Row 026-43: the unused machines found. */
   readonly unused: number;
+  /** Row 026-45: the shareable machines the keep cap evicts, also counted in `unused`. */
+  readonly evicted: number;
   readonly outcomes: readonly PruneOutcome[];
   /** `signal` ended the prune before every machine was released. */
   readonly aborted: boolean;
@@ -108,6 +121,7 @@ export async function pruneRemovedWorktrees(options: PruneOptions): Promise<Prun
       problem: { path: read.path, text: read.problem },
       gone: 0,
       unused: 0,
+      evicted: 0,
       outcomes: [],
       aborted: false,
     };
@@ -118,12 +132,12 @@ export async function pruneRemovedWorktrees(options: PruneOptions): Promise<Prun
     options.report?.(outcome);
   };
   const context = unusedContext(options);
-  const { targets, gone, claim } = sorted(read.machines, scope, context, note);
-  const counts = { gone, unused: targets.length - gone };
+  const { targets, gone, claim, expired, evicted } = sorted(read.machines, scope, context, note);
+  const counts = { gone, unused: targets.length - gone, evicted };
   const aborted = () => ({ ...counts, outcomes, aborted: true });
-  if (claim.length > 0 && options.dryRun !== true) {
+  if (claim.length + expired.length > 0 && options.dryRun !== true) {
     try {
-      await changeMachinesSoon(env, claiming(claim, scope as string), signal);
+      await changeMachinesSoon(env, claiming(claim, scope, expired), signal);
     } catch {
       // Not claimed this time: the next start claims it. Nothing was released.
       if (signal?.aborted === true) return aborted();
@@ -163,12 +177,19 @@ function sorted(
   scope: string | undefined,
   context: UnusedContext,
   note: (outcome: PruneOutcome) => void,
-): { targets: Target[]; gone: number; claim: MachineRecord[] } {
+): { targets: Target[]; gone: number; claim: MachineRecord[] } & Shared {
   const gone: Target[] = [];
   const unused: Target[] = [];
   const claim: MachineRecord[] = [];
+  const shared: MachineRecord[] = [];
   for (const record of machines) {
     if (scope !== undefined && (record.scope ?? scope) !== scope) continue;
+    if (shareable(record)) {
+      if (scope !== undefined && record.scope === undefined) claim.push(record);
+      if (record.status === "deleting") unused.push({ record, cause: UNFINISHED });
+      else shared.push(record);
+      continue;
+    }
     const presence = worktreePresence(record.worktreeRoot);
     if (presence === "gone") gone.push({ record, cause: WORKTREE_REMOVED });
     else if (presence === "unknown") note({ kind: "kept", record, reason: UNKNOWN });
@@ -179,7 +200,20 @@ function sorted(
       else if (cause !== null) unused.push({ record, cause });
     }
   }
-  return { targets: [...gone, ...unused], gone: gone.length, claim };
+  const { expired, evicted } = shareableCauses(shared, context);
+  return {
+    targets: [...gone, ...unused, ...evicted],
+    gone: gone.length,
+    claim,
+    expired,
+    evicted: evicted.length,
+  };
+}
+
+/** Row 026-45: the shareable machines whose lease expired, and how many the keep cap evicts. */
+interface Shared {
+  readonly expired: readonly MachineRecord[];
+  readonly evicted: number;
 }
 
 /** Releases and forgets `target`'s record if it still stands; its outcome, `null` when it is no longer this prune's. */
@@ -223,18 +257,32 @@ async function releaseOne(
 
 const UNKNOWN = "its worktree could not be checked";
 
-/** N1: the edit writing `scope` into each of `records` still without one. */
+/**
+ * N1: the edit writing `scope` into each of `records` still without one.
+ * Row 026-45 (D15.8): and dropping each `expired` lease still as read.
+ */
 function claiming(
   records: readonly MachineRecord[],
-  scope: string,
+  scope: string | undefined,
+  expired: readonly MachineRecord[],
 ): (machines: readonly MachineRecord[]) => readonly MachineRecord[] {
   const ids = new Set(records.map((r) => `${r.provider}\0${r.worktreeId}\0${r.id}`));
+  const stale = new Map(expired.map((r) => [`${r.provider}\0${r.id}`, r.lease]));
   return (machines) =>
-    machines.map((m) =>
-      m.scope === undefined && ids.has(`${m.provider}\0${m.worktreeId}\0${m.id}`)
-        ? { ...m, scope }
-        : m,
-    );
+    machines.map((m) => {
+      const seen = stale.get(`${m.provider}\0${m.id}`);
+      const unleased =
+        seen != null &&
+        m.lease?.worktreeId === seen.worktreeId &&
+        m.lease.leaseSeenAt === seen.leaseSeenAt
+          ? { ...m, lease: null }
+          : m;
+      return scope !== undefined &&
+        unleased.scope === undefined &&
+        ids.has(`${m.provider}\0${m.worktreeId}\0${m.id}`)
+        ? { ...unleased, scope }
+        : unleased;
+    });
 }
 
 function message(error: unknown): string {

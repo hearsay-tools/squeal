@@ -110,7 +110,10 @@ describe("an Agent37 machine no daemon used for a day (row 026-43)", () => {
       scope: machineScope(),
       daemonLive: () => "absent",
     });
-    expect(result.outcomes).toMatchObject([{ kind: "released", cause: { kind: "unused" } }]);
+    // Row 026-45 (D15.8): a shareable machine goes by the keep cap's `keepHours` (8).
+    expect(result.outcomes).toMatchObject([
+      { kind: "released", cause: { kind: "evicted", why: "age" } },
+    ]);
     expect(s.api.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       `DELETE /v1/instances/${first}`,
     ]);

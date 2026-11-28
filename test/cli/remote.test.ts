@@ -97,6 +97,11 @@ if (${exit}) { console.error("${name} failed"); process.exit(${exit}); }`,
   };
 }
 
+/** Row 026-45: an always-on machine, not shareable (D15.1), as rows 026-10 to 026-43 judged every one. */
+const ALWAYS_ON: Partial<MachineRecord> = {
+  capabilities: { hasGitRepository: false, sleepOnIdle: false, ephemeralHostKey: false },
+};
+
 function track(env: NodeJS.ProcessEnv, over: Partial<MachineRecord>): void {
   recordMachine(
     {
@@ -154,8 +159,14 @@ describe("squeal remote list (row 026-10)", () => {
 
   it("lists each machine with its status and whether its worktree exists, in text and JSON", async () => {
     const { env, worktree, gone } = user();
-    track(env, { worktreeId: "a", worktreeRoot: worktree });
-    track(env, { worktreeId: "b", worktreeRoot: gone, id: "cmd:old", status: "sleeping" });
+    track(env, { ...ALWAYS_ON, worktreeId: "a", worktreeRoot: worktree });
+    track(env, {
+      ...ALWAYS_ON,
+      worktreeId: "b",
+      worktreeRoot: gone,
+      id: "cmd:old",
+      status: "sleeping",
+    });
     const text = await remote(["list"], env);
     expect(text.code).toBe(0);
     expect(text.stdout).toBe(
@@ -180,8 +191,14 @@ describe("squeal remote list (row 026-10)", () => {
   it("shows how long each detached machine has had no daemon, in text and JSON (row 026-43)", async () => {
     const { env, worktree } = user();
     const detachedAt = Date.now() - (3 * 60 + 10) * 60_000 - 30_000;
-    track(env, { worktreeId: "a", worktreeRoot: worktree, status: "detached", detachedAt });
-    track(env, { worktreeId: "b", worktreeRoot: worktree, id: "cmd:on" });
+    track(env, {
+      ...ALWAYS_ON,
+      worktreeId: "a",
+      worktreeRoot: worktree,
+      status: "detached",
+      detachedAt,
+    });
+    track(env, { ...ALWAYS_ON, worktreeId: "b", worktreeRoot: worktree, id: "cmd:on" });
     const text = await remote(["list"], env);
     expect(text.stdout.split("\n").slice(1, 3)).toEqual([
       `  cmd:lan  command  detached  ${worktree}  last used 2026-11-24T09:00:00.000Z  no daemon for 3 h 10 min`,
@@ -197,6 +214,7 @@ describe("squeal remote list (row 026-10)", () => {
   it("times an older detached record without detachedAt by lastUsedAt (row 026-43)", async () => {
     const { env, worktree } = user();
     track(env, {
+      ...ALWAYS_ON,
       worktreeRoot: worktree,
       status: "detached",
       lastUsedAt: Date.now() - 40 * 60_000,
@@ -206,7 +224,7 @@ describe("squeal remote list (row 026-10)", () => {
 
   it("names no prune when every tracked worktree exists (row 026-37)", async () => {
     const { env, worktree } = user();
-    track(env, { worktreeId: "a", worktreeRoot: worktree });
+    track(env, { ...ALWAYS_ON, worktreeId: "a", worktreeRoot: worktree });
     const text = await remote(["list"], env);
     expect(text.stdout).not.toContain("squeal remote prune");
   });
@@ -398,8 +416,8 @@ describe("squeal remote sleep through the worktree's daemon (review 0.1.616 B7)"
 describe("squeal remote prune (row 026-10)", () => {
   it("--dry-run lists the machines of removed worktrees and releases none", async () => {
     const u = user();
-    track(u.env, { worktreeId: "a", worktreeRoot: u.worktree });
-    track(u.env, { worktreeId: "b", worktreeRoot: u.gone, id: "cmd:old" });
+    track(u.env, { ...ALWAYS_ON, worktreeId: "a", worktreeRoot: u.worktree });
+    track(u.env, { ...ALWAYS_ON, worktreeId: "b", worktreeRoot: u.gone, id: "cmd:old" });
     const out = await remote(["prune", "--dry-run"], u.env);
     expect(out).toEqual({
       code: 0,
@@ -412,8 +430,8 @@ describe("squeal remote prune (row 026-10)", () => {
 
   it("releases each with worktree-removed and forgets it; keeps live worktrees' machines", async () => {
     const u = user();
-    track(u.env, { worktreeId: "a", worktreeRoot: u.worktree });
-    track(u.env, { worktreeId: "b", worktreeRoot: u.gone, id: "cmd:old" });
+    track(u.env, { ...ALWAYS_ON, worktreeId: "a", worktreeRoot: u.worktree });
+    track(u.env, { ...ALWAYS_ON, worktreeId: "b", worktreeRoot: u.gone, id: "cmd:old" });
     const out = await remote(["prune"], u.env);
     expect(out).toEqual({
       code: 0,
@@ -429,8 +447,14 @@ describe("squeal remote prune (row 026-10)", () => {
 
   it("keeps a machine whose release fails or whose remote.json entry is gone, and exits 1", async () => {
     const u = user({ releaseExit: 2 });
-    track(u.env, { worktreeId: "b", worktreeRoot: u.gone, id: "cmd:old" });
-    track(u.env, { worktreeId: "c", worktreeRoot: u.gone, id: "cmd:lost", repositoryKey: "/nope" });
+    track(u.env, { ...ALWAYS_ON, worktreeId: "b", worktreeRoot: u.gone, id: "cmd:old" });
+    track(u.env, {
+      ...ALWAYS_ON,
+      worktreeId: "c",
+      worktreeRoot: u.gone,
+      id: "cmd:lost",
+      repositoryKey: "/nope",
+    });
     const out = await remote(["prune"], u.env);
     expect(out.code).toBe(1);
     expect(out.stdout).toBe("");
@@ -442,8 +466,15 @@ describe("squeal remote prune (row 026-10)", () => {
   it("--dry-run names an unused machine and why; the prune releases it unused (row 026-43)", async () => {
     const u = user();
     const detachedAt = Date.now() - 25 * 3_600_000 - 5 * 60_000;
-    track(u.env, { worktreeId: "a", worktreeRoot: u.worktree, status: "detached", detachedAt });
     track(u.env, {
+      ...ALWAYS_ON,
+      worktreeId: "a",
+      worktreeRoot: u.worktree,
+      status: "detached",
+      detachedAt,
+    });
+    track(u.env, {
+      ...ALWAYS_ON,
       worktreeId: "b",
       worktreeRoot: u.worktree,
       id: "cmd:fresh",
@@ -467,7 +498,13 @@ describe("squeal remote prune (row 026-10)", () => {
 
   it("names the scope of another host's record it releases (review 0.1.658 N1)", async () => {
     const u = user();
-    track(u.env, { worktreeId: "b", worktreeRoot: u.gone, id: "cmd:old", scope: "box mnt:[7]" });
+    track(u.env, {
+      ...ALWAYS_ON,
+      worktreeId: "b",
+      worktreeRoot: u.gone,
+      id: "cmd:old",
+      scope: "box mnt:[7]",
+    });
     const out = await remote(["prune"], u.env);
     expect(out).toEqual({
       code: 0,
@@ -481,7 +518,12 @@ describe("squeal remote prune (row 026-10)", () => {
     const parent = join(u.gone, "locked");
     const live = join(parent, "live");
     mkdirSync(live, { recursive: true });
-    track(u.env, { worktreeId: "b", worktreeRoot: live as AbsolutePath, id: "cmd:hid" });
+    track(u.env, {
+      ...ALWAYS_ON,
+      worktreeId: "b",
+      worktreeRoot: live as AbsolutePath,
+      id: "cmd:hid",
+    });
     chmodSync(parent, 0o000);
     onTestFinished(() => chmodSync(parent, 0o700));
     const out = await remote(["prune"], u.env);

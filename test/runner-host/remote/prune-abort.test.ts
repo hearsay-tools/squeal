@@ -30,7 +30,11 @@ import type { AbsolutePath, WorktreeId } from "../../../src/core/types/common.js
  * the record stays tracked for the next prune.
  */
 
-/** A user whose `remote.json` names `lane` for `/repo`, and one tracked machine of a removed worktree. */
+/**
+ * A user whose `remote.json` names `lane` for `/repo`, and one tracked
+ * machine of a removed worktree. Row 026-45 (D15.8): it is shareable and
+ * unused since 1970, so the keep cap evicts it past `keepHours`.
+ */
 function user(lane: Record<string, unknown>, record: Partial<MachineRecord>) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "squeal-prune-abort-")));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
@@ -191,7 +195,7 @@ describe("the prune's abort ends the provider's release (review 0.1.658 B1)", ()
     await waitFor(() => api.seen.length === 1, 10_000, "the DELETE sent");
     expect(api.seen).toEqual(["DELETE /v1/instances/inst0abort"]);
     stop.abort();
-    expect(await pruning).toMatchObject({ gone: 1, outcomes: [], aborted: true });
+    expect(await pruning).toMatchObject({ gone: 0, evicted: 1, outcomes: [], aborted: true });
     await waitFor(() => api.closed() === 1, 5_000, "the DELETE's socket closed");
     expect(api.open()).toBe(0);
     expect(readMachines(u.env).machines.map((m) => m.id)).toEqual(["agent37:eu:vm:inst0abort"]);
@@ -226,7 +230,7 @@ describe("the prune's abort ends the provider's release (review 0.1.658 B1)", ()
     });
     expect(alive(pid)).toBe(true);
     stop.abort();
-    expect(await pruning).toMatchObject({ gone: 1, outcomes: [], aborted: true });
+    expect(await pruning).toMatchObject({ gone: 0, evicted: 1, outcomes: [], aborted: true });
     await waitFor(() => !alive(pid), 5_000, "the hook killed");
     expect(readMachines(u.env).machines.map((m) => m.id)).toEqual(["cmd:hook"]);
   });
@@ -253,7 +257,7 @@ describe("the prune's abort ends the provider's release (review 0.1.658 B1)", ()
         await waitFor(() => proxy.after() > 0, 5_000, "the TLS hello through the tunnel");
       }
       stop.abort();
-      expect(await pruning).toMatchObject({ gone: 1, outcomes: [], aborted: true });
+      expect(await pruning).toMatchObject({ gone: 0, evicted: 1, outcomes: [], aborted: true });
       await waitFor(() => proxy.open() === 0, 3_000, "the proxy's socket closed");
       expect(live.size).toBe(0);
       expect(readMachines(u.env).machines.map((m) => m.id)).toEqual(["agent37:eu:vm:inst0proxy"]);

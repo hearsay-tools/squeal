@@ -14,7 +14,8 @@ import { pruneUser } from "./prune-fakes.js";
 /*
  * Row 026-43 (spec 026 D7.3 item 4, D12.5): the prune releases `unused`
  * and forgets a machine whose worktree is there but which no daemon has
- * used for its lane's `deleteUnusedHours` (default 24). Every worktree
+ * used for its lane's `deleteUnusedHours` (row 026-45: an alias of
+ * `keepHours`, default 8). Every worktree
  * here is a live directory; `daemonLive` stands for the store's daemon
  * record of each worktree.
  */
@@ -40,8 +41,8 @@ function liveness(live: (root: AbsolutePath) => Liveness = () => "absent") {
 describe("a detached machine no daemon used for deleteUnusedHours (row 026-43)", () => {
   it("is released unused and forgotten past the limit; one under it stays", async () => {
     const u = pruneUser();
-    u.track({ id: "cmd:old", detachedAt: ago(25) });
-    u.track({ id: "cmd:recent", detachedAt: ago(23) });
+    u.track({ id: "cmd:old", detachedAt: ago(9) });
+    u.track({ id: "cmd:recent", detachedAt: ago(7) });
     const result = await pruneRemovedWorktrees({ env: u.env, providerOf: u.providerOf });
     expect(result).toMatchObject({ gone: 0, unused: 1, aborted: false });
     expect(result.outcomes).toMatchObject([
@@ -181,7 +182,7 @@ describe("the unused check reads a daemon only when it must (row 026-43)", () =>
     const u = pruneUser();
     const scope = machineScope();
     u.track({ id: "cmd:awake", status: "awake", lastUsedAt: ago(1), scope });
-    u.track({ id: "cmd:detached", detachedAt: ago(23), scope });
+    u.track({ id: "cmd:detached", detachedAt: ago(7), scope });
     const live = liveness();
     const result = await pruneRemovedWorktrees({
       env: u.env,
