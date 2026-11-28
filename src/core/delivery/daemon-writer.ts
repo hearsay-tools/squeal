@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { requestDaemon } from "../daemon/client.js";
 import { leaseProcess } from "../daemon/lease-process.js";
@@ -77,7 +78,10 @@ export class DaemonWriter implements WriteSender {
       // Review 0.1.442 B3: the lease lasts while this process lives, paused or not.
       this.#process ??= leaseProcess();
       const process = this.#process;
-      const answer = await this.#ask(socket, { type: "lease", worktreeId, holder, process });
+      const token = randomUUID();
+      const answer = await this.#ask(socket, { type: "lease", worktreeId, holder, process, token });
+      // Row 011-439: unanswered in time, the lease may be granted later: released by its token.
+      if (answer === null) return this.#notTaken(false, socket, token);
       if (!isLease(answer)) return this.#notTaken(false);
       if (answer.token !== null) {
         this.#token = answer.token;
@@ -110,13 +114,7 @@ export class DaemonWriter implements WriteSender {
       const pause = pauseOf(STATUS_PAUSES_MS, attempt);
       if (Date.now() + pause >= deadline) throw writeBusy();
       await sleep(pause);
-      const next = await requestDaemon(
-        socket,
-        { type: "write-status", requestId: answer.requestId },
-        SMALL_REQUEST_TIMEOUT_MS,
-      );
-      if (!isWrite(next)) throw new Error(`squeal: ${errorOf(next)}`);
-      state = next;
+      state = (await this.#status(socket, answer.requestId)) ?? state;
     }
     if (state.written) return "written";
     // The daemon rolled it back: written here instead, where a failure surfaces as it would have.
@@ -130,6 +128,27 @@ export class DaemonWriter implements WriteSender {
     if (token === null || socket === null || socket === undefined) return;
     const { worktreeId } = this.#options;
     await this.#ask(socket, { type: "release", worktreeId, token });
+  }
+
+  /**
+   * How the write `requestId` went; `null` when the daemon did not answer
+   * in time (row 011-439): the write was taken, so it is asked again within
+   * the bound, as a busy answer is.
+   */
+  async #status(socket: AbsolutePath, requestId: string): Promise<WriteResponse | null> {
+    let next: DaemonResponse;
+    try {
+      next = await requestDaemon(
+        socket,
+        { type: "write-status", requestId },
+        SMALL_REQUEST_TIMEOUT_MS,
+      );
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "ETIMEDOUT") return null;
+      throw error;
+    }
+    if (!isWrite(next)) throw new Error(`squeal: ${errorOf(next)}`);
+    return next;
   }
 
   #socketPath(): AbsolutePath | null {
