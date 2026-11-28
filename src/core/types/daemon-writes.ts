@@ -53,6 +53,13 @@ export interface LeaseRequest {
   readonly holder: string;
   /** The client's process; absent (a client before review 0.1.442 B3), the lease ends by time alone. */
   readonly process?: LeaseProcess;
+  /**
+   * Row 011-439: the token the client asks the lease to be issued under, so
+   * that a client that stopped waiting for the answer can release a lease
+   * granted after it (`ReleaseRequest`). The answer's token is the one in
+   * force; absent, the daemon makes one.
+   */
+  readonly token?: string;
 }
 
 /**

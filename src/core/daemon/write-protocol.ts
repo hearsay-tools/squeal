@@ -58,18 +58,8 @@ export function parseWriteRequest(
   request: Record<string, unknown>,
 ): WriteRequests | ImportRequests | KeepRequests | string | undefined {
   switch (request.type) {
-    case "lease": {
-      if (!isText(request.worktreeId)) return '"worktreeId" must be a non-empty string';
-      if (typeof request.holder !== "string") return '"holder" must be a string';
-      const process = parseProcess(request.process);
-      if (typeof process === "string") return process;
-      return {
-        type: "lease",
-        worktreeId: request.worktreeId as WorktreeId,
-        holder: request.holder,
-        ...(process === null ? {} : { process }),
-      };
-    }
+    case "lease":
+      return parseLease(request);
     case "release":
       if (!isText(request.worktreeId)) return '"worktreeId" must be a non-empty string';
       if (!isText(request.token)) return '"token" must be a non-empty string';
@@ -97,6 +87,24 @@ export function parseWriteRequest(
     default:
       return undefined;
   }
+}
+
+/** A lease request; `token` (row 011-439), when sent, is a non-empty string. */
+function parseLease(request: Record<string, unknown>): LeaseRequest | string {
+  if (!isText(request.worktreeId)) return '"worktreeId" must be a non-empty string';
+  if (typeof request.holder !== "string") return '"holder" must be a string';
+  const process = parseProcess(request.process);
+  if (typeof process === "string") return process;
+  if (request.token !== undefined && !isText(request.token)) {
+    return '"token" must be a non-empty string';
+  }
+  return {
+    type: "lease",
+    worktreeId: request.worktreeId as WorktreeId,
+    holder: request.holder,
+    ...(process === null ? {} : { process }),
+    ...(request.token === undefined ? {} : { token: request.token }),
+  };
 }
 
 /** How a write went, or (spec 021 D22.4, row 021-36) a store process's batch withdrawn. */
