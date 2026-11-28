@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import type { Worker } from "node:worker_threads";
 import type { FromWorker, PiAnswer, PiAnswers, PiRequest, ToWorker } from "./protocol.js";
 
@@ -43,6 +44,39 @@ interface Pending {
 /** Missed deadlines in a row after which the worker counts as wedged (row 011-438). */
 const MISSES_TO_DISCARD = 2;
 
+/** One line of the test-only call trace (`callTrace`). */
+export interface TracedCall {
+  readonly event: "asked" | "missed";
+  readonly id: number;
+  readonly kind: PiRequest["kind"];
+  readonly toolName?: string;
+}
+
+/**
+ * Test only (review 0.1.669 B1): with `SQUEAL_TEST_PI_CALLS` naming a file,
+ * the host appends one JSON line when it posts a call and one when that call
+ * misses its deadline, so a real-Pi test can tell a missed gate from an
+ * answered one. Unset, as in every user's run, it writes nothing.
+ */
+function callTrace(path = process.env.SQUEAL_TEST_PI_CALLS): (line: TracedCall) => void {
+  if (!path) return () => {};
+  return (line) => {
+    try {
+      appendFileSync(path, `${JSON.stringify(line)}\n`);
+    } catch {
+      // A trace is never worth a handler's silence.
+    }
+  };
+}
+
+/** The trace line of `request`'s call `id`. */
+const traced = (event: TracedCall["event"], id: number, request: PiRequest): TracedCall => ({
+  event,
+  id,
+  kind: request.kind,
+  ...(request.kind === "toolCall" ? { toolName: request.toolName } : {}),
+});
+
 /**
  * A host on `start`, which creates the worker; it runs on the first call,
  * never before (D4: not in the factory, which also runs without a session).
@@ -65,6 +99,7 @@ export function createDeliveryHost(start: (verdicts: SharedArrayBuffer) => Worke
   /** Deadlines the current worker missed since it last answered a call in time (row 011-438). */
   let misses = 0;
   const pending = new Map<number, Pending>();
+  const trace = callTrace();
 
   const settle = (id: number, answer: PiAnswer | null) => {
     const call = pending.get(id);
@@ -128,7 +163,9 @@ export function createDeliveryHost(start: (verdicts: SharedArrayBuffer) => Worke
         }
         if (target === null) return resolve(null);
         const id = next++;
+        trace(traced("asked", id, request));
         const timer = setTimeout(() => {
+          trace(traced("missed", id, request));
           // Row 011-438: one miss drops the call, not the worker, so a loaded
           // machine does not pay a cold start at the next event too. Two misses
           // in a row mean the worker is wedged: every call on it goes silent.
@@ -189,7 +226,7 @@ export function createDeliveryHost(start: (verdicts: SharedArrayBuffer) => Worke
  * was still pending, abandon when not. Blocked, the worker starts no other
  * write that would wait on its own lock. The slot holds the id it waits for,
  * shifted, and the verdict in its low bits, so a late verdict for another id
- * never lands. It lives here because this module imports nothing at run
+ * never lands. It lives here because this module imports only Node at run
  * time (`host-exit.test.ts` runs it alone); the worker imports `awaitVerdict`.
  */
 
