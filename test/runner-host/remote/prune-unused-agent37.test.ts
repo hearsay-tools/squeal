@@ -78,9 +78,19 @@ async function setup() {
     log: (line: string) => log.push(line),
     env,
   };
-  /** A daemon's start: acquires the worktree's machine and records it, as `machine-share.ts` does. */
+  /**
+   * A daemon's start: acquires the worktree's machine and records it, as
+   * `machine-share.ts` does. Spec 026 D15.3: the claim passes the record
+   * of this worktree a prune is not deleting as `claimed`.
+   */
   const daemonAcquires = async () => {
-    const machine = await provider.acquire(request, config);
+    const claimed = readMachines(env).machines.find(
+      (m) => m.worktreeId === request.worktreeId && m.status !== "deleting",
+    );
+    const machine = await provider.acquire(
+      claimed === undefined ? request : { ...request, claimed },
+      config,
+    );
     recordMachine(recordOf(machine, request, Date.now()), env);
     return machine;
   };
