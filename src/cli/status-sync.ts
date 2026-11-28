@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { MAX_LINE_BYTES } from "../core/daemon/protocol.js";
 import type { AbsolutePath, RelativePath, RevisionNumber } from "../core/types/common.js";
-import type { SyncRequest, SyncResponse } from "../core/types/daemon.js";
+import type { SyncRead, SyncRequest, SyncResponse } from "../core/types/daemon.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import { askDaemon, CLI_SOCKET_TIMEOUT_MS, daemonSocket } from "./daemon-access.js";
 
@@ -71,11 +71,12 @@ export function syncDaemon(
   pollMs: number,
   paths: readonly RelativePath[] = [],
   deadline = Number.POSITIVE_INFINITY,
+  read: SyncRead = "wait",
 ): DaemonSync {
   let current: SyncState = { state: "pending" };
   const abort = new AbortController();
   const isStopped = () => abort.signal.aborted;
-  const request = syncRequest(paths);
+  const request = syncRequest(paths, read);
   const timeoutMs = () => Math.min(CLI_SOCKET_TIMEOUT_MS, Math.ceil(deadline - performance.now()));
   const answered = (async () => {
     for (;;) {
@@ -125,11 +126,13 @@ export async function pollPause(ms: number, sync: DaemonSync | undefined): Promi
  * line stays within the daemon's bound (`MAX_LINE_BYTES`); else without,
  * and the wait selects by the stored closures.
  */
-export function syncRequest(paths: readonly RelativePath[]): SyncRequest {
-  if (paths.length === 0) return { type: "sync" };
-  const request: SyncRequest = { type: "sync", paths };
+export function syncRequest(paths: readonly RelativePath[], read: SyncRead = "wait"): SyncRequest {
+  // Spec 026 D14.5 (row 026-44, agreed with coordinator 89a1b584): only a snapshot says so.
+  const kind = read === "snapshot" ? { read } : {};
+  if (paths.length === 0) return { type: "sync", ...kind };
+  const request: SyncRequest = { type: "sync", paths, ...kind };
   const fits = Buffer.byteLength(`${JSON.stringify(request)}\n`) <= MAX_LINE_BYTES;
-  return fits ? request : { type: "sync" };
+  return fits ? request : { type: "sync", ...kind };
 }
 
 /** A stored pass's answer; its readers by path only when it names some (row 011-234). */

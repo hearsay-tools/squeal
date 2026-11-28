@@ -45,7 +45,13 @@ import { CodeRelay } from "../store-process/relay.js";
 import type { Capacity } from "../types/capacity.js";
 import type { CommitAskRequest } from "../types/commit-ask.js";
 import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../types/common.js";
-import type { DaemonExit, DaemonExitReason, DaemonPhase, SyncAnswer } from "../types/daemon.js";
+import type {
+  DaemonExit,
+  DaemonExitReason,
+  DaemonPhase,
+  SyncAnswer,
+  SyncRead,
+} from "../types/daemon.js";
 import { daemonIncarnation, predecessorIncarnation } from "../types/daemon.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { LintTool } from "../types/lint.js";
@@ -1120,6 +1126,8 @@ class Daemon {
         },
       });
       this.#adoptRemote(remote);
+      // Spec 026 D14.2 (row 026-44): a dormant remote shuts every runner until a wake.
+      runnerGate.attachRemote(remote);
       const onRemote = remote === null ? {} : { remote: remote.wrap };
       // Spec 021 D8 (row 021-12): node:test and pytest in local runner hosts, as Vitest.
       const host = this.#processHost();
@@ -1484,7 +1492,7 @@ class Daemon {
         requestGroup: watch((group, held, paths, options) =>
           this.#requestGroup(group, held, paths, options),
         ),
-        requestSync: watch((paths) => this.#requestSync(paths)),
+        requestSync: watch((paths, read) => this.#requestSync(paths, read)),
         onActivity: () => {
           this.#lastActive = this.#now();
           this.#lastUsed = this.#lastActive;
@@ -1676,7 +1684,7 @@ class Daemon {
    * nothing waits here for the refinement, and nothing is held per request.
    * With `paths`, the readers of each at that revision (row 011-234).
    */
-  async #requestSync(paths?: readonly RelativePath[]): Promise<SyncAnswer> {
+  async #requestSync(paths?: readonly RelativePath[], read?: SyncRead): Promise<SyncAnswer> {
     await this.#starting;
     if (this.#loop === null || this.#phase === "stopping") {
       throw new Error("the daemon is not running a scheduler");
@@ -1686,7 +1694,8 @@ class Daemon {
     if (paths === undefined || scheduler.readers === undefined) {
       return { revision: scheduler.status().revision };
     }
-    return scheduler.readers(paths);
+    // Spec 026 D14.5 (row 026-44, agreed with coordinator 89a1b584): a snapshot read never wakes.
+    return scheduler.readers(paths, read);
   }
 
   /** What the newest Vitest instance's config turns the optimizer on in (D4, task 001-181). */

@@ -257,6 +257,11 @@ export interface RemoteLaneRunner extends RunnerAdapter {
   sleep(machineSleep: () => Promise<void>): Promise<LaneSleep>;
   /** Row 026-20 (spec 026 D12.1): where the lane stands now, for status's `Remote:` line. */
   report(): LaneReport;
+  /**
+   * Spec 026 D14.5: a lane made not `eager` connects now, as an eager one
+   * does at its start, unless it connected before or closed.
+   */
+  connectNow(): void;
 }
 
 const BACKOFF_MS = [30_000, 60_000, 120_000, 300_000, 600_000];
@@ -1279,7 +1284,11 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     : null;
 
   if (options.eager !== false) connect();
+  const connectNow = () => {
+    if (!tried && !closed) connect();
+  };
   return {
+    connectNow,
     ...here,
     name: local.name,
     adapterVersion: local.adapterVersion,

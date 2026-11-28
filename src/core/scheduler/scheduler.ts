@@ -14,7 +14,7 @@ import { isBusy, withBusySlice } from "../store/connection.js";
 import { plural } from "../text.js";
 import type { CheckRunner } from "../types/check-groups.js";
 import type { EpochMs, ProjectName, RelativePath, RevisionNumber } from "../types/common.js";
-import { daemonIncarnation, type SyncAnswer } from "../types/daemon.js";
+import { daemonIncarnation, type SyncAnswer, type SyncRead } from "../types/daemon.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
 import { BESIDE_LANE_PREFIX, isBesideLane, type ObservedInputs } from "../types/runner.js";
@@ -105,6 +105,7 @@ import { STEP_OPERATION, StepLive, unplaced } from "./step-live.js";
 import { supersededIn } from "./store-decision.js";
 import { StoredKeys } from "./stored-keys.js";
 import { cancels, endTier, executeTier, laneOf, type Tier } from "./tiers.js";
+import { anyTestRelevant, dirtyPaths, type WakeHintSources } from "./wake-hint.js";
 import { type WakeSlot, Wakes } from "./wakes.js";
 import { WarmUp } from "./warm-up.js";
 import { TierYields } from "./yields.js";
@@ -155,7 +156,7 @@ class TierScheduler implements Scheduler {
     pump: () => this.#pump(),
     backgroundError: (subject, error) => this.#backgroundError(subject, error),
     applied: () => this.#stepOutside([{ kind: "runner-work-applied" }]),
-    deferred: () => this.#keyingDeferred(),
+    deferred: () => this.#runnerDeferred(),
     // Spec 021 D2: a refinement's writes wait a slice and are tried again, as the pump's are.
     busy: () => {
       const waits = this.options.busyWaits;
@@ -252,6 +253,8 @@ class TierScheduler implements Scheduler {
   #awaitingInstall = false;
   /** Spec 026 D1: the start keyed nothing (`deferredStart`); the first explicit request runs the baseline. */
   #baselineOwed = false;
+  /** Spec 026 D14.3: work owed at start wakes the dormant remote once the start ends. */
+  #wakeAtStart = false;
   /** Paths no runner saw change: edits the baseline queues recent (review wave 11, S2; `scan`). */
   #waitChanges: UnseenChanges = [];
   /** The install went under this scheduler: it stores nothing more (`#reinstall`, task 001-113). */
@@ -525,9 +528,17 @@ class TierScheduler implements Scheduler {
       if (missing !== null) startWaiting(context, ledger, missing);
       else await this.#start(context, ledger);
       // A retry an earlier daemon or another worktree's session asked for (001-368).
-      if (missing === null && this.#takeRetries(context, ledger)) ledger.commit();
+      if (missing === null && this.#takeRetries(context, ledger)) {
+        ledger.commit();
+        // Spec 026 D14.3: a queued retry is work owed at start; it wakes a dormant remote.
+        this.#wakeDormant();
+      }
       this.#context = context;
     }, "starting the scheduler");
+    if (this.#wakeAtStart) {
+      this.#wakeAtStart = false;
+      this.#wakeDormant();
+    }
     this.#pump();
   }
 
@@ -590,6 +601,8 @@ class TierScheduler implements Scheduler {
     if (this.#baselineOwed && committing.length > 0) {
       const { head } = await context.head();
       if (head !== ledger.revision.head) {
+        // Spec 026 D14.5: a `commit` group's trigger on a HEAD move wakes a dormant remote.
+        this.#gate?.wakeRemote();
         const hold = this.#gate?.hold(committing);
         try {
           await this.#catchUp(context, ledger);
@@ -622,7 +635,11 @@ class TierScheduler implements Scheduler {
     this.#stepOutside([{ kind: "revision", revision: applied.revision }]);
     this.#runnerWork.queueRefine(applied.revision, applied.content, touched);
     // Spec 026 D1: a reload that makes a group eager wakes the runner for what was owed.
-    if (this.#owesKeying() && !this.#keyingDeferred()) this.#wakeLater([]);
+    if (this.#owesKeying() && !this.#runnerDeferred()) this.#wakeLater([]);
+    // Spec 026 D14.5: a revision with a test-relevant path wakes a dormant remote.
+    else if (this.#dormantWakes(applied.revision.changes.map((change) => change.path))) {
+      this.#wakeDormant();
+    }
   }
 
   /**
@@ -691,15 +708,82 @@ class TierScheduler implements Scheduler {
    * request (`#wakeKeying`).
    */
   async #start(context: SchedulerContext, ledger: Ledger): Promise<void> {
-    if (!this.#keyingDeferred()) return this.#baseline(context, ledger);
+    if (!this.#runnerDeferred()) return this.#baseline(context, ledger);
     stopWaiting(context);
     deferredStart(context, ledger);
     this.#baselineOwed = true;
+    // Spec 026 D14.3: work owed at start wakes a dormant remote at once.
+    if (this.#remoteDormant() && (await this.#owedAtStart(context, ledger))) this.#wakeDormant();
   }
 
   /** Spec 026 D1: whether runner keying waits for no request; read from the policy each time. */
   #keyingDeferred(): boolean {
     return keyingDeferred(this.#context?.policy ?? this.options.policy);
+  }
+
+  /**
+   * Spec 026 D14.2: runner work waits for a request or a wake: the policy
+   * defers the keying (D1), or the remote is dormant. The D2 exit and the
+   * listing wait read `keyingDeferred` alone.
+   */
+  #runnerDeferred(): boolean {
+    return this.#keyingDeferred() || this.#remoteDormant();
+  }
+
+  /** Spec 026 D14.2: the remote lane is dormant (`RunnerGate.remoteDormant`). */
+  #remoteDormant(): boolean {
+    return this.#gate?.remoteDormant() ?? false;
+  }
+
+  /**
+   * Spec 026 D14.4, D14.5: whether `paths` wake a dormant remote: one is
+   * test-relevant, and the policy keys without a request. Under a policy
+   * that defers the keying, D1's explicit requests wake it.
+   */
+  #dormantWakes(paths: readonly RelativePath[]): boolean {
+    if (!this.#remoteDormant() || this.#keyingDeferred()) return false;
+    const { context, ledger } = this.#started();
+    return anyTestRelevant(paths, this.#wakeHint(context, ledger));
+  }
+
+  /** D14.4: what the wake hint reads, from this worktree's ledger and key index and the store. */
+  #wakeHint(context: SchedulerContext, ledger: Ledger): WakeHintSources {
+    const { reverse } = context.keys.index;
+    return {
+      policy: context.policy,
+      listed: new Set([...ledger.files.values()].map((file) => file.ref.path)),
+      inClosureIndex: (path) => reverse.referencing([path]).length > 0,
+      hasClosureIndex: ledger.files.size > 0,
+      storedClosurePaths: () =>
+        new Set(context.store.testFiles.list().flatMap((record) => record.closure.paths)),
+    };
+  }
+
+  /**
+   * D14.3: work owed at start: a test-relevant path dirty against `HEAD`,
+   * or a row a predecessor left pending. A queued retry is told apart
+   * (`start`). Under a policy that defers the keying, nothing is owed here.
+   */
+  async #owedAtStart(context: SchedulerContext, ledger: Ledger): Promise<boolean> {
+    if (this.#keyingDeferred()) return false;
+    const rows = context.store.testFileKeys.list(context.worktreeId);
+    if (rows.some((row) => row.pending !== null)) return true;
+    const dirty = await dirtyPaths(this.options.root);
+    return dirty === null || anyTestRelevant(dirty, this.#wakeHint(context, ledger));
+  }
+
+  /**
+   * D14.5: wakes a dormant remote and runs D1's catch-up once the turn
+   * ends; asked during the start, once the start has set its context.
+   */
+  #wakeDormant(): void {
+    if (!this.#remoteDormant() || this.#keyingDeferred()) return;
+    if (this.#context === null) {
+      this.#wakeAtStart = true;
+      return;
+    }
+    this.#gate?.wakeRemote();
+    this.#wakeLater(ALL_RUNNERS);
   }
 
   /** Spec 026 D1.2: the start's baseline or runner work is owed to the next wake. */
@@ -720,6 +804,8 @@ class TierScheduler implements Scheduler {
    */
   async #wakeKeying(runners: readonly CheckRunner[]): Promise<void> {
     if (this.#closed || this.#context === null) return;
+    // Spec 026 D14.5: an explicit request wakes a dormant remote for the daemon's life.
+    this.#gate?.wakeRemote();
     const hold = this.#gate?.hold(runners);
     try {
       const opened = this.#gate?.owing(hold?.runners ?? []) ?? [];
@@ -787,10 +873,15 @@ class TierScheduler implements Scheduler {
    * that keyed nothing, opens when a path is neither a listed test file
    * nor read by one, such as a test file added since.
    */
-  #namedWake(paths: readonly RelativePath[]): readonly CheckRunner[] | null {
+  #namedWake(paths: readonly RelativePath[], read: SyncRead): readonly CheckRunner[] | null {
     const context = this.#context;
     const ledger = this.#ledger;
     if (context === null || !ledger || paths.length === 0) return null;
+    // Spec 026 D14.5: a snapshot read never wakes; a wait wakes a dormant remote on a test-relevant path.
+    if (read === "snapshot") return null;
+    if (this.#remoteDormant()) {
+      return anyTestRelevant(paths, this.#wakeHint(context, ledger)) ? ALL_RUNNERS : null;
+    }
     const { reverse } = context.keys.index;
     const listed = new Set([...ledger.files.values()].map((file) => file.ref.path));
     const unresolved = paths.some(
@@ -1109,7 +1200,8 @@ class TierScheduler implements Scheduler {
     const ledger = this.#ledger;
     // Spec 026 D1.4: Stop's required group keys its files first.
     const stopping = stopRunners(this.#started().context.policy);
-    if (stopping.length > 0 && this.#owesFor(stopping)) {
+    // Spec 026 D14.5: while the remote is dormant nothing is owed; Stop answers from stored results.
+    if (stopping.length > 0 && !this.#remoteDormant() && this.#owesFor(stopping)) {
       void this.#wakes.track(() =>
         this.#wakeKeying(stopping)
           .then(() => this.#groups.nudge(ledger))
@@ -1135,7 +1227,7 @@ class TierScheduler implements Scheduler {
   /** Row 018-28: an import's observed reads (`importRequest`), its mark busy-retried (row 011-323). */
   requestImports(projects: readonly ProjectName[], imports: readonly string[]): Promise<boolean> {
     // Spec 026 D1.2: while deferred, the import's re-key waits for no runner regrow.
-    const waits = !this.#keyingDeferred();
+    const waits = !this.#runnerDeferred();
     return this.#intake.take(
       importRequest(projects, imports, () => this.#runnerWork.queueObserved(), waits),
     );
@@ -1150,9 +1242,9 @@ class TierScheduler implements Scheduler {
    * worktree's key index holds each of `paths`, read from memory under the
    * lock with the revision they hold at. Before the start, the revision only.
    */
-  async readers(paths: readonly RelativePath[]): Promise<SyncAnswer> {
+  async readers(paths: readonly RelativePath[], read: SyncRead = "wait"): Promise<SyncAnswer> {
     // Review 0.1.616 B2: a path no listing holds opens the deferred runners first.
-    const wake = this.#namedWake(paths);
+    const wake = this.#namedWake(paths, read);
     if (wake !== null) await this.#wakeKeying(wake);
     return this.#lock.run(() => {
       const revision = this.status().revision;
@@ -1442,7 +1534,7 @@ class TierScheduler implements Scheduler {
   async #queueRewalk(): Promise<boolean> {
     if (this.#admit().halted || this.#context === null) return false;
     // Spec 026 D1.2: the re-walk asks the runner, so it waits while the keying is deferred.
-    if (this.#keyingDeferred()) return false;
+    if (this.#runnerDeferred()) return false;
     this.#rewalk ??= new ImportRewalk(this.options.squealVersion);
     const rewalk = this.#rewalk;
     return this.#lock.run(() => {

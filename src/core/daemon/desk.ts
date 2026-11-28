@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { CommitAskRequest, CommitSnapshot } from "../types/commit-ask.js";
 import type { RelativePath } from "../types/common.js";
-import type { DaemonPhase, RemoteSleepOutcome, SyncAnswer } from "../types/daemon.js";
+import type { DaemonPhase, RemoteSleepOutcome, SyncAnswer, SyncRead } from "../types/daemon.js";
 import type {
   FailedOutcome,
   ImportOutcome,
@@ -74,7 +74,7 @@ export interface DeskEvents {
     options?: NarrowRunOptions,
   ) => Promise<GroupRequested | null>;
   /** A `status --wait` reconciliation pass (lessons, defect 30); with `paths`, their readers (row 011-234). */
-  readonly requestSync: (paths?: readonly RelativePath[]) => Promise<SyncAnswer>;
+  readonly requestSync: (paths?: readonly RelativePath[], read?: SyncRead) => Promise<SyncAnswer>;
   readonly onStop: () => void;
   readonly onStepDown: (version: string) => void;
   /**
@@ -359,7 +359,7 @@ async function inWorker(
           return;
         }
         case "sync":
-          events.requestSync(message.paths).then(
+          events.requestSync(message.paths, message.read).then(
             (answer) => post({ type: "sync-result", id: message.id, answer, error: null }),
             (error: unknown) =>
               post({

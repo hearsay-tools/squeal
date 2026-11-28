@@ -995,6 +995,11 @@ export interface StatusSnapshot extends StatusHeader {
    */
   readonly remote?: string;
   /**
+   * Spec 026 D14.6 (row 026-44): `dormant` while the remote waits for test
+   * work before it connects. Absent otherwise.
+   */
+  readonly remoteState?: "dormant";
+  /**
    * Spec 027 D7.3 (row 027-06): each container target's state and key
    * mode in one line, which plain status prints as `Containers:`, such as
    * `container backend (ready, build-content)`. Absent while the daemon

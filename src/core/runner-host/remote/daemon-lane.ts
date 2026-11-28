@@ -17,6 +17,7 @@ import { hostedOptions } from "../vitest-host.js";
 import { startRemoteHost } from "./connect.js";
 import { sharedOf } from "./coverage.js";
 import { probeDisk } from "./disk-check.js";
+import { type RemoteDormancy, remoteDormancy } from "./dormant.js";
 import { type RemoteLaneRunner, withRemoteLane } from "./lane.js";
 import type { ProvenObserved } from "./lane-proof.js";
 import { tiersText } from "./lane-tiers.js";
@@ -169,6 +170,8 @@ export interface LaneSpec<R extends RunnerAdapter> {
 /** The repository's remote: its runners' lanes over one machine. */
 export interface DaemonRemote {
   readonly lane: RemoteLane;
+  /** Spec 026 D14.2: whether the remote waits for test work before it connects. */
+  readonly dormancy: RemoteDormancy;
   /**
    * `spec.local` with its tiers on the shared machine, when the entry names
    * its runner and one of its tiers; else `spec.local` itself (or `here`).
@@ -239,15 +242,30 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
     return null;
   }
   const meanwhile = lane.whenLost === "local" ? "run here" : "are not run";
+  /** D1.1, D14.2: the runner's own lanes a wake connects, those not deferred by the policy. */
+  const wakes = new Set<RemoteLaneRunner>();
+  const dormancy = remoteDormancy({
+    lane,
+    root,
+    policy: options.policy,
+    woke: () => {
+      say(`remote ${target}: woken for test work`);
+      for (const made of wakes) made.connectNow();
+      summarize();
+    },
+  });
   // Spec 028 D7.4: no check group selects Jest projects, so Jest keying is never deferred.
   const eager = (runner: RemoteRunner) =>
     runner === "jest" ||
     !runnerKeyingDeferred(options.policy(), runner === "node-test" ? "nodeTest" : runner);
   const runs = `${tiersText(lane.lanes)} runs of ${lane.runners.join(", ")}`;
+  const keptEager = dormancy.keptEagerBy();
   say(
-    lane.runners.some(eager)
-      ? `remote ${target}: connecting; ${runs} ${meanwhile} until it answers`
-      : `remote ${target}: connects at the first ${runs.replace(" runs ", " run ")}`,
+    dormancy.dormant()
+      ? `remote ${target}: ${DORMANT_TEXT}`
+      : lane.runners.some(eager)
+        ? `remote ${target}: connecting; ${runs} ${meanwhile} until it answers${keptEagerText(keptEager)}`
+        : `remote ${target}: connects at the first ${runs.replace(" runs ", " run ")}`,
   );
   /** D12.1: the runner's own lanes, whose states the summary line names. */
   const own = new Set<RemoteLaneRunner>();
@@ -255,17 +273,19 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
   let released = false;
   const summarize = () =>
     say(
-      remoteSummaryLine({
-        provider: lane.provider,
-        machine: share.current()?.id ?? lane.target ?? null,
-        lanes: lane.lanes,
-        runners: lane.runners,
-        planning: lane.planning,
-        environmentMode: lane.environmentMode,
-        reports: [...own].map((l) => l.report()),
-        degradedDisk,
-        released,
-      }),
+      dormancy.dormant()
+        ? `${lane.provider} ${DORMANT_TEXT}`
+        : remoteSummaryLine({
+            provider: lane.provider,
+            machine: share.current()?.id ?? lane.target ?? null,
+            lanes: lane.lanes,
+            runners: lane.runners,
+            planning: lane.planning,
+            environmentMode: lane.environmentMode,
+            reports: [...own].map((l) => l.report()),
+            degradedDisk,
+            released,
+          }),
       REMOTE_SUMMARY_TOPIC,
     );
   const share = shareMachine({
@@ -293,6 +313,7 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
   summarize();
   return {
     lane,
+    dormancy,
     wrap: <R extends RunnerAdapter>(spec: LaneSpec<R>): R => {
       const tiers = lane.lanes.filter((tier) => spec.tiers?.includes(tier) ?? true);
       if (!lane.runners.includes(spec.runner)) return (spec.here ?? spec.local) as R;
@@ -302,10 +323,12 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
       }
       const topic = spec.name === undefined ? REMOTE_TOPIC : `${REMOTE_TOPIC}:${spec.name}`;
       const counted = spec.perPass !== true;
+      const lazy = spec.perPass === true || !eager(spec.runner);
       const made = laneOver(share, spec, tiers, {
         target,
         lane,
-        eager: spec.perPass !== true && eager(spec.runner),
+        // D14.2: no lane connects while the remote is dormant; the wake connects those that would.
+        eager: !lazy && !dormancy.dormant(),
         status: (text) => {
           say(text, topic);
           if (counted) summarize();
@@ -316,6 +339,7 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
       });
       if (counted) {
         own.add(made);
+        if (!lazy) wakes.add(made);
         summarize();
       }
       return made as unknown as R;
@@ -333,6 +357,14 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
       }
     },
   };
+}
+
+/** Spec 026 D14.6, D17.1: what status says of a dormant remote. */
+export const DORMANT_TEXT = "dormant: starts on first code edit or squeal run";
+
+/** D14.2: the clause naming the runner the lane leaves here, which kept the start eager. */
+function keptEagerText(runner: string | null): string {
+  return runner === null ? "" : ` (started at once: ${runner} runs here, not on the remote)`;
 }
 
 /** This machine's core, as the lane tags a run here with it (`lane.ts`). */

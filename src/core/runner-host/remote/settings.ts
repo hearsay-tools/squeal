@@ -62,6 +62,11 @@ export interface RemoteLane {
   readonly planning: "local" | "remote";
   readonly coverage: "off" | "remote";
   readonly environmentMode: "match-local" | "remote-key";
+  /**
+   * Spec 026 D14.1: whether the lane connects at the daemon's start or at
+   * the first test work owed. Absent: the provider's default (`startOf`).
+   */
+  readonly start?: LaneStart;
   /** Absent: the machine's default (`idleSleepMinutesOf`). */
   readonly idleSleepMinutes?: number;
   /**
@@ -103,6 +108,18 @@ export function idleSleepMinutesOf(lane: RemoteLane, sleepOnIdle: boolean): numb
 /** Row 026-43: the lane's `deleteUnusedHours`, else 24; `0` never deletes. */
 export function deleteUnusedHoursOf(lane: RemoteLane): number {
   return lane.deleteUnusedHours ?? LANE_DEFAULTS.deleteUnusedHours;
+}
+
+/** Spec 026 D14.1: when a lane's remote starts. */
+export type LaneStart = "on-demand" | "eager";
+
+/**
+ * D14.1: the lane's `start`, else `on-demand` for `agent37` and `eager` for
+ * `ssh` and `command` (a `command` machine's `sleepOnIdle` is known only
+ * after its `acquire` runs).
+ */
+export function startOf(lane: Pick<RemoteLane, "provider" | "start">): LaneStart {
+  return lane.start ?? (lane.provider === "agent37" ? "on-demand" : "eager");
 }
 
 /** A display name for the lane's notes before a machine is acquired: the target, else the provider. */
@@ -184,6 +201,7 @@ const ENTRY_KEYS = [
   "runner",
   "runners",
   "lanes",
+  "start",
   "planning",
   "coverage",
   "environmentMode",
@@ -224,9 +242,18 @@ function laneOf(entry: unknown): { lane: RemoteLane } | { problem: string } {
   if ("problem" in machine) return machine;
   const tiers = tiersOf(entry);
   if ("problem" in tiers) return tiers;
+  const start = startEntry(entry.start);
+  if (typeof start === "string") return { problem: start };
   const lifecycle = lifecycleOf(entry, machine.provider);
   if ("problem" in lifecycle) return lifecycle;
-  return { lane: { ...machine, ...tiers, ...lifecycle } };
+  return { lane: { ...machine, ...tiers, ...start, ...lifecycle } };
+}
+
+/** D14.1: the entry's `start`, absent when it names none; why not, as text. */
+function startEntry(value: unknown): { start?: LaneStart } | string {
+  if (value === undefined) return {};
+  if (value === "on-demand" || value === "eager") return { start: value };
+  return '"start" must be "on-demand" or "eager"';
 }
 
 /** D6.4: the provider and its config, with the entry's `node`, `cache` and `target`. */

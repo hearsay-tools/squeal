@@ -60,7 +60,7 @@ export function parseRequest(line: string): DaemonRequest | string {
       return { type: request.type };
     // An older CLI's `after` and `resolvedSince` are ignored (task 001-258).
     case "sync":
-      return parseSync(request.paths);
+      return parseSync(request.paths, request.read);
     case "run-all":
       if (request.force !== undefined && typeof request.force !== "boolean") {
         return '"force" must be true or false';
@@ -173,12 +173,17 @@ function parseCommitAsk(request: Record<string, unknown>): DaemonRequest | strin
 }
 
 /** Row 011-234: a sync with a named wait's source paths, whose readers its answer names. */
-function parseSync(paths: unknown): SyncRequest | string {
-  if (paths === undefined) return { type: "sync" };
+function parseSync(paths: unknown, read: unknown): SyncRequest | string {
+  // Spec 026 D14.5 (row 026-44, agreed with coordinator 89a1b584): absent is a wait.
+  if (read !== undefined && read !== "snapshot" && read !== "wait") {
+    return '"read" must be "snapshot" or "wait"';
+  }
+  const kind = read === "snapshot" ? { read: "snapshot" as const } : {};
+  if (paths === undefined) return { type: "sync", ...kind };
   if (!Array.isArray(paths) || !paths.every(isText)) {
     return '"paths" must be a list of non-empty strings';
   }
-  return { type: "sync", paths: [...paths] };
+  return { type: "sync", paths: [...paths], ...kind };
 }
 
 /** Row 019-49: a narrow run names its group and at least one path. */

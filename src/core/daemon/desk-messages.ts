@@ -1,6 +1,6 @@
 import type { CommitAskRequest, CommitSnapshot } from "../types/commit-ask.js";
 import type { EpochMs, RelativePath, WorktreeId } from "../types/common.js";
-import type { DaemonPhase, RemoteSleepOutcome, SyncAnswer } from "../types/daemon.js";
+import type { DaemonPhase, RemoteSleepOutcome, SyncAnswer, SyncRead } from "../types/daemon.js";
 import type {
   ImportOutcome,
   ImportRequest,
@@ -126,7 +126,13 @@ export type FromDesk =
       /** Row 023-34: a `status --at --run` narrow run's identity and lead. */
       readonly options?: NarrowRunOptions;
     }
-  | { readonly type: "sync"; readonly id: string; readonly paths?: readonly RelativePath[] }
+  | {
+      readonly type: "sync";
+      readonly id: string;
+      readonly paths?: readonly RelativePath[];
+      /** Spec 026 D14.5: absent, a wait. */
+      readonly read?: SyncRead;
+    }
   | { readonly type: "hold"; readonly id: string }
   | { readonly type: "remote-sleep"; readonly id: string }
   /** Row 023-40c: a `status --at --run` call's ask of a commit daemon. */

@@ -47,11 +47,27 @@ export function writeRemoteSummary(
   else store.meta.set(key, text);
 }
 
-/** The snapshot's `remote` field: the daemon's summary line, when it has one. */
-export function remoteOf(store: Pick<Store, "meta">, worktreeId: WorktreeId): { remote?: string } {
+/** The snapshot's `remote` field: the daemon's summary line, when it has one; D14.6: its state. */
+export function remoteOf(
+  store: Pick<Store, "meta">,
+  worktreeId: WorktreeId,
+): { remote?: string; remoteState?: "dormant" } {
   const text = readRemoteSummary(store, worktreeId);
-  return text === undefined ? {} : { remote: text };
+  if (text === undefined) return {};
+  return remoteDormant(text) ? { remote: text, remoteState: "dormant" } : { remote: text };
 }
+
+/**
+ * Spec 026 D14.6: the summary line of a dormant remote, `<provider> dormant:
+ * ...` (`daemon-lane.ts`, `DORMANT_TEXT`).
+ */
+export function remoteDormant(summary: string | undefined): boolean {
+  return summary !== undefined && /^\S+ dormant: /.test(summary);
+}
+
+/** D14.6: the unlisted line of a dormant worktree with no listing of its own. */
+export const DORMANT_UNLISTED =
+  "tests not listed: remote dormant (starts on first code edit or squeal run)";
 
 /**
  * The snapshot's `listingFailed` field: the reason of the latest listing
@@ -74,8 +90,16 @@ export function remoteLines(s: Pick<StatusSnapshot, "remote">): string[] {
   return s.remote === undefined ? [] : [`Remote: ${s.remote}`];
 }
 
-/** The unlisted line: why the listing failed, or that Squeal is still starting (`fallback`). */
-export function unlistedText(s: Pick<StatusSnapshot, "listingFailed">, fallback: string): string {
-  if (s.listingFailed === undefined) return fallback;
+/**
+ * The unlisted line: why the listing failed, that the remote is dormant
+ * (D14.6: it never borrows another worktree's list), or that Squeal is
+ * still starting (`fallback`).
+ */
+export function unlistedText(
+  s: Pick<StatusSnapshot, "listingFailed" | "remoteState">,
+  fallback: string,
+): string {
+  if (s.listingFailed === undefined)
+    return s.remoteState === "dormant" ? DORMANT_UNLISTED : fallback;
   return `The daemon could not list this worktree's test files: ${s.listingFailed}. It lists them again at the next revision.`;
 }

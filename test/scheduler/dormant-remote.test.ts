@@ -1,0 +1,168 @@
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { createCompositeRunner } from "../../src/core/daemon/composite-runner.js";
+import { keyingDeferred } from "../../src/core/scheduler/deferred-keying.js";
+import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
+import type { CheckGroup } from "../../src/core/types/check-groups.js";
+import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
+import type { RunnerAdapter } from "../../src/core/types/runner.js";
+import { type CatchUpFile, CatchUpRunner, catchUpRepo, catchUpSide } from "./catch-up-fixture.js";
+import { groupPolicy } from "./group-lanes-fixture.js";
+
+/*
+ * Spec 026 D14 (row 026-44): a remote lane that starts `on-demand` is
+ * dormant at the daemon's start: the scheduler makes no runner call, whatever
+ * the policy, until test work is owed. A docs edit, a snapshot read of a
+ * path and Stop with nothing owed keep it dormant; a code edit, `squeal run`
+ * or a waiting read of a test-relevant path wakes it once, and a dirty test
+ * file at start wakes it at start. The D2 exit still reads the policy alone.
+ */
+
+const A = "test/a.test.ts";
+const B = "test/b.test.ts";
+const FILES: readonly CatchUpFile[] = [
+  { path: A, ms: 10, imports: ["src/core.ts"] },
+  { path: B, ms: 10, imports: ["src/other.ts"] },
+];
+const UNIT: CheckGroup = { name: "unit", runner: "vitest", at: "edit" };
+const STOP: CheckGroup = { name: "s", runner: "vitest", at: "stop", tests: ["test/b.test.ts"] };
+
+const KEYING = ["environment", "testFiles", "closure", "invalidate", "affected", "recheck", "run"];
+
+/** `runner` as the daemon's `vitest` member, each call counted. */
+function counted(runner: CatchUpRunner, counts: Map<string, number>): RunnerAdapter {
+  return new Proxy(runner, {
+    get(target, key, receiver) {
+      if (key === "name") return "vitest";
+      const value: unknown = Reflect.get(target, key, receiver);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        if (typeof key === "string" && KEYING.includes(key)) {
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        return value.apply(target, args) as unknown;
+      };
+    },
+  }) as RunnerAdapter;
+}
+
+/** A remote's dormancy as `remote/dormant.ts` gives it, its wakes counted. */
+function fakeDormancy() {
+  let woken = false;
+  let wakes = 0;
+  return {
+    dormancy: {
+      dormant: () => !woken,
+      wake: () => {
+        if (woken) return;
+        woken = true;
+        wakes++;
+      },
+    },
+    wakes: () => wakes,
+  };
+}
+
+async function dormantSide(options: { checks?: readonly CheckGroup[]; dirty?: string } = {}) {
+  const repo = catchUpRepo(FILES, ["docs/foo.md"]);
+  if (options.dirty !== undefined) appendFileSync(join(repo.main, options.dirty), "// dirty\n");
+  const policy: Policy = {
+    ...DEFAULT_POLICY,
+    ...groupPolicy({ checks: options.checks ?? [UNIT] }),
+  };
+  const gate = new RunnerGate(() => policy);
+  const remote = fakeDormancy();
+  gate.attachRemote(remote);
+  const counts = new Map<string, number>();
+  const runner = new CatchUpRunner(FILES);
+  const side = catchUpSide(repo, repo.main, {
+    files: FILES,
+    hostSlots: 4,
+    policy,
+    wrapRunner: () => createCompositeRunner([counted(runner, counts)], [], gate),
+    scheduler: { runnerGate: gate },
+  });
+  await side.scheduler.start();
+  await side.rest();
+  return { side, counts, remote, policy, gate };
+}
+
+const calls = (counts: Map<string, number>) => Object.fromEntries(counts);
+
+describe("dormant remote start (spec 026 D14)", { timeout: 60_000 }, () => {
+  it("starts with no runner call and stays dormant through docs edits, snapshots and Stop", async () => {
+    const { side, counts, remote, policy } = await dormantSide();
+    expect(keyingDeferred(policy), "a policy with tests at edit").toBe(false);
+    expect(calls(counts), "no runner call at start").toEqual({});
+
+    await side.edit("watch", "docs/foo.md");
+    await side.rest();
+    expect(calls(counts), "a docs edit wakes nothing").toEqual({});
+
+    const snapshot = await side.scheduler.readers?.(["src/core.ts"], "snapshot");
+    await side.rest();
+    expect(snapshot?.revision).toBeGreaterThan(0);
+    expect(calls(counts), "a snapshot read wakes nothing").toEqual({});
+
+    side.scheduler.nudge();
+    await side.rest();
+    expect(calls(counts), "Stop with nothing owed wakes nothing").toEqual({});
+    expect(remote.wakes()).toBe(0);
+  });
+
+  it("a code edit wakes the remote once and keys the worktree", async () => {
+    const { side, counts, remote } = await dormantSide();
+    await side.edit("watch", "src/core.ts");
+    await side.rest();
+    expect(remote.wakes(), "the code edit wakes it").toBe(1);
+    expect(counts.get("testFiles"), "the catch-up lists the files").toBeGreaterThan(0);
+    await expect.poll(() => side.current(A) && side.current(B), { timeout: 20_000 }).toBe(true);
+
+    await side.edit("watch", "src/other.ts");
+    await side.rest();
+    expect(remote.wakes(), "awake for the daemon's life").toBe(1);
+  });
+
+  it("squeal run wakes it", async () => {
+    const { side, counts, remote } = await dormantSide();
+    await side.scheduler.requestFullSuite();
+    await side.rest();
+    expect(remote.wakes()).toBe(1);
+    expect(counts.get("testFiles")).toBeGreaterThan(0);
+    await expect.poll(() => side.current(A) && side.current(B), { timeout: 20_000 }).toBe(true);
+  });
+
+  it("a waiting read wakes it on a test-relevant path only", async () => {
+    const { side, counts, remote } = await dormantSide();
+    await side.scheduler.readers?.(["docs/foo.md"], "wait");
+    await side.rest();
+    expect(remote.wakes(), "a docs path does not wake").toBe(0);
+    expect(calls(counts)).toEqual({});
+
+    const answer = await side.scheduler.readers?.(["src/core.ts"]);
+    expect(remote.wakes(), "an absent read is a wait").toBe(1);
+    expect(answer?.readers?.["src/core.ts"]?.map((ref) => ref.path)).toEqual([A]);
+  });
+
+  it("a test file dirty at start wakes it at start", async () => {
+    const { side, counts, remote } = await dormantSide({ dirty: A });
+    await side.rest();
+    expect(remote.wakes()).toBe(1);
+    expect(counts.get("testFiles")).toBeGreaterThan(0);
+  });
+
+  it("a dirty docs file at start leaves it dormant", async () => {
+    const { counts, remote } = await dormantSide({ dirty: "docs/foo.md" });
+    expect(remote.wakes()).toBe(0);
+    expect(calls(counts)).toEqual({});
+  });
+
+  it("Stop's required group stays dormant while nothing is owed", async () => {
+    const { side, counts, remote } = await dormantSide({ checks: [STOP, UNIT] });
+    side.scheduler.nudge();
+    await side.rest();
+    expect(remote.wakes()).toBe(0);
+    expect(calls(counts)).toEqual({});
+  });
+});
