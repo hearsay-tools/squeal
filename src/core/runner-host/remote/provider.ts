@@ -50,6 +50,13 @@ export interface MachineRequest {
    * so none is left billing untracked. Absent: never.
    */
   readonly signal?: AbortSignal;
+  /**
+   * Spec 026 D15.3 (Slice 1): the shareable machine the core claimed and
+   * leased for this worktree before calling `acquire`. A provider reuses it
+   * and never looks a machine up by `worktreeId`. Absent: none was free, or
+   * the machine is not shareable; the provider creates or finds one as before.
+   */
+  readonly claimed?: MachineRecord;
 }
 
 /**
