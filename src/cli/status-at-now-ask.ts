@@ -66,7 +66,8 @@ export async function askNow(
   deadline: number,
 ): Promise<NowAsked> {
   const until = performance.now() + Math.max(0, deadline - Date.now());
-  const sync = syncDaemon(root, SYNC_POLL_MS, paths, until);
+  // Spec 026 D14.5: a `status --at` snapshot never wakes a deferred runner or a dormant remote.
+  const sync = syncDaemon(root, SYNC_POLL_MS, paths, until, "snapshot");
   try {
     if (sync.answered !== undefined) await keptAlive(sync.answered);
   } finally {

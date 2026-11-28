@@ -76,7 +76,8 @@ export async function namedSnapshot(
       // Row 011-49: its sync's requests end by the read, and the process with them.
       sync =
         options.sync === undefined
-          ? syncDaemon(context.root, pollMs, sources, started + settleMs)
+          ? // Spec 026 D14.5: a snapshot read never wakes a deferred runner or a dormant remote.
+            syncDaemon(context.root, pollMs, sources, started + settleMs, "snapshot")
           : options.sync(context.root, pollMs, sources);
       return { root: context.root };
     });

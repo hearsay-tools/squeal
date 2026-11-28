@@ -32,6 +32,12 @@ const ADAPTER_RUNNERS: ReadonlyMap<string, CheckRunner> = new Map([
   ["pytest", "pytest"],
 ]);
 
+/** Spec 026 D14.2: what the gate reads of a remote's dormancy (`remote/dormant.ts`). */
+export interface Dormancy {
+  dormant(): boolean;
+  wake(): void;
+}
+
 /** One explicit request's hold on the runners it opened (`RunnerGate.hold`). */
 export interface RunnerHold {
   /** The deferred runners the hold keeps open; empty: it holds none. */
@@ -47,17 +53,37 @@ export class RunnerGate {
   /** Runners an open `testFiles` has listed in this daemon. */
   readonly #listed = new Set<CheckRunner>();
   readonly #owed = new Map<CheckRunner, { paths: InvalidatedPath[]; recheck: boolean }>();
+  /** Spec 026 D14.2: the remote lane's dormancy; absent: no lane, never dormant. */
+  #remote: Dormancy | null = null;
 
   constructor(private readonly policy: () => Policy) {}
+
+  /** D14.2: the remote lane's dormancy, given once the daemon made its lane; `null`: no lane. */
+  attachRemote(remote: { readonly dormancy: Dormancy } | null): void {
+    this.#remote = remote === null ? null : remote.dormancy;
+  }
+
+  /** D14.2: the remote is dormant: no runner gets a keying call until it wakes. */
+  remoteDormant(): boolean {
+    return this.#remote?.dormant() ?? false;
+  }
+
+  /** D14.5: wakes a dormant remote for the daemon's life. */
+  wakeRemote(): void {
+    this.#remote?.wake();
+  }
 
   /** The runner of a composite member, by its adapter name; `null`: never gated. */
   runnerOf(adapterName: string): CheckRunner | null {
     return ADAPTER_RUNNERS.get(adapterName) ?? null;
   }
 
-  /** D1.1: `runner` waits for an explicit request under the policy as it is now. */
+  /**
+   * D1.1: `runner` waits for an explicit request under the policy as it is
+   * now; spec 026 D14.2: or the remote is dormant.
+   */
   deferred(runner: CheckRunner): boolean {
-    return runnerKeyingDeferred(this.policy(), runner);
+    return runnerKeyingDeferred(this.policy(), runner) || this.remoteDormant();
   }
 
   /** D1.2: `runner` gets no keying call now: deferred, and no request holds it open. */

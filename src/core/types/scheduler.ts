@@ -1,5 +1,5 @@
 import type { CommitSha, EpochMs, ProjectName, RelativePath, RevisionNumber } from "./common.js";
-import type { SyncAnswer } from "./daemon.js";
+import type { SyncAnswer, SyncRead } from "./daemon.js";
 import type { CheckKey, TestFileRef } from "./keys.js";
 import { type CancelCause, type ObservedInputs, SLOW_LANE_PREFIX } from "./runner.js";
 import type { CheckpointKind, CheckpointLane, CheckpointRecord } from "./store-records.js";
@@ -534,7 +534,7 @@ export interface Scheduler {
    * key index holds it (`SyncAnswer.readers`). Absent: the daemon names no
    * readers, and the wait selects by the stored closures.
    */
-  readers?(paths: readonly RelativePath[]): Promise<SyncAnswer>;
+  readers?(paths: readonly RelativePath[], read?: SyncRead): Promise<SyncAnswer>;
   /**
    * Spec 023 D4.5, D7.3 as amended (row 023-40c): the test files `paths`
    * select, from the key index alone (closures, environment files,

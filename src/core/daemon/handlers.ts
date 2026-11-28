@@ -21,6 +21,7 @@ import {
   type RunAllResponse,
   type RunSlowResponse,
   type SyncAnswer,
+  type SyncRead,
   type SyncReaders,
   type SyncResponse,
 } from "../types/daemon.js";
@@ -100,7 +101,7 @@ export interface HandlerContext {
    * The files a wait holds for are read from the store (task 001-258).
    * With `paths`, it names their readers too (row 011-234).
    */
-  readonly requestSync?: (paths?: readonly RelativePath[]) => Promise<SyncAnswer>;
+  readonly requestSync?: (paths?: readonly RelativePath[], read?: SyncRead) => Promise<SyncAnswer>;
   /**
    * `squeal retry` (001-368): the scheduler takes the stored requests that
    * may run now, like `requestFullSuite`, never awaited. Absent: the
@@ -421,7 +422,7 @@ export function createHandlers(context: HandlerContext): DaemonHandler {
         const requestId = randomUUID();
         const state: SyncState = { revision: null, readers: null, error: null };
         remember(syncRequests, requestId, state);
-        context.requestSync(request.paths).then(
+        context.requestSync(request.paths, request.read).then(
           (answer) => {
             state.revision = answer.revision;
             state.readers = answer.readers ?? null;

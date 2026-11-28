@@ -165,7 +165,17 @@ export interface SyncRequest {
    * before it ignores it and answers none.
    */
   readonly paths?: readonly RelativePath[];
+  /**
+   * Spec 026 D14.5 (row 026-44): whether the request is a snapshot read
+   * (`squeal status`, `status <path>`, `status --at`), which never wakes a
+   * deferred runner or a dormant remote, or a wait, which may. Absent: a
+   * wait, as a CLI before it asks.
+   */
+  readonly read?: SyncRead;
 }
+
+/** Spec 026 D14.5: a `sync` request's kind of read. */
+export type SyncRead = "snapshot" | "wait";
 
 /** The revision a `sync` request's pass left, once it was stored. */
 export interface SyncStatusRequest {

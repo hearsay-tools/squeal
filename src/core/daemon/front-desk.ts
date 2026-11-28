@@ -107,11 +107,16 @@ function bind(identity: DeskIdentity): void {
         post({ type: "run-group", id, group, ...narrow });
       }),
     mainStep: () => steps.current(),
-    requestSync: (paths) =>
+    requestSync: (paths, read) =>
       new Promise((resolve, reject) => {
         const id = randomUUID();
         waitingSync.set(id, { resolve, reject });
-        post({ type: "sync", id, ...(paths === undefined ? {} : { paths }) });
+        post({
+          type: "sync",
+          id,
+          ...(paths === undefined ? {} : { paths }),
+          ...(read === "snapshot" ? { read } : {}),
+        });
       }),
     requestHold: () =>
       new Promise((resolve, reject) => {
