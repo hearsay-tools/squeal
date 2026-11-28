@@ -20,7 +20,9 @@ import { type PiMode, type PiRun, piUnavailable, textOf } from "../helpers/pi.js
  * Spec 009 goals 1 to 4 against the real Pi 1.0.4 and the shipped extension
  * bundle, built into a temp dir: each delivery in the next model request,
  * once per batch; the end of a run speaks once, as a continuation; an edit
- * over an undelivered regression is blocked once and can be re-issued.
+ * over an undelivered regression is blocked once and can be re-issued, or,
+ * when the gate misses its deadline, lands and the regression is told once
+ * at the next boundary (row 011-438).
  */
 
 const unavailable = piUnavailable();
@@ -127,7 +129,7 @@ describe.skipIf(unavailable !== undefined)("the Pi events with real Pi", () => {
   );
 
   it.each<PiMode>(["print", "rpc"])(
-    "%s: an edit over an undelivered regression is blocked once and can be re-issued",
+    "%s: an edit over an undelivered regression is blocked once and can be re-issued, or told once after a gate miss",
     { timeout: 60_000 },
     async (mode) => {
       const r = passing();
@@ -153,16 +155,28 @@ describe.skipIf(unavailable !== undefined)("the Pi events with real Pi", () => {
 
       expect(run.exitCode, run.stderr).toBe(0);
       const [, , blocked, reissued, after] = run.requests;
-      const denial = lastMessage(blocked);
-      expect(denial).toMatchObject({ role: "toolResult", toolName: "write", isError: true });
-      expect(textOf(denial)).toMatch(/^SQUEAL · /);
-      expect(textOf(denial)).toContain(FAIL);
-      expect(textOf(denial)).toContain("denied this write call, so the edit was not applied");
-      // The block delivered the regression: no entry repeats it.
-      expect(mentions(FAIL)(blocked)).toBe(0);
+      const writeResult = blocked?.messages.findLast((m) => m.role === "toolResult");
+      expect(writeResult).toMatchObject({ role: "toolResult", toolName: "write" });
+      if (writeResult?.isError === true) {
+        // The gate answered in time: the write is denied with the regression.
+        const denial = lastMessage(blocked);
+        expect(denial).toBe(writeResult);
+        expect(textOf(denial)).toMatch(/^SQUEAL · /);
+        expect(textOf(denial)).toContain(FAIL);
+        expect(textOf(denial)).toContain("denied this write call, so the edit was not applied");
+        // The block delivered the regression: no entry repeats it.
+        expect(mentions(FAIL)(blocked)).toBe(0);
+        expect(mentions(FAIL)(reissued)).toBe(0);
+      } else {
+        // Row 011-438, spec 009 D4: a gate that misses its deadline is silent,
+        // so the write lands; the regression stays owed and the boundary
+        // after that tool batch tells it, once.
+        expect(textOf(lastMessage(blocked))).toContain(FAIL);
+        expect(mentions(FAIL)(blocked)).toBe(1);
+        expect(mentions(FAIL)(reissued)).toBe(1);
+      }
       expect(lastMessage(reissued)).toMatchObject({ role: "toolResult", isError: false });
       expect(readFileSync(join(r.root, "out.txt"), "utf8")).toBe("x\n");
-      expect(mentions(FAIL)(reissued)).toBe(0);
       expect(after).toBeUndefined();
     },
   );

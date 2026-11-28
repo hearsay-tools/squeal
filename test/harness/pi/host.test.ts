@@ -5,7 +5,8 @@ import { createDeliveryHost, type DeliveryHost } from "../../../src/harness/pi/h
 /*
  * Spec 009 D4: each handler posts one request to the worker and awaits it
  * against a deadline; a missed deadline, a dead worker and a throw are
- * silence, and the next request starts a fresh worker.
+ * silence. A dead worker, or one that missed two deadlines in a row, is
+ * replaced by a fresh one at the next request (row 011-438).
  */
 
 /** A worker from inline source; `parentPort` and the posted `{ id, request }` are in scope. */
@@ -45,13 +46,48 @@ describe("DeliveryHost", () => {
     expect(ms).toBeLessThan(1_000);
   });
 
-  it("replaces a worker that missed its deadline", async () => {
+  it("keeps a worker that missed one deadline: the next request is answered by the same worker (row 011-438)", async () => {
+    let starts = 0;
+    // The first `toolCall` stalls past its deadline; every other request is answered at once.
+    const h = host(() => {
+      starts++;
+      return inline(
+        `if (request.kind === "toolCall" && !globalThis.stalled) { globalThis.stalled = true; return; }
+         parentPort.postMessage({ id, ok: true, answer: request.kind });`,
+      )();
+    });
+    expect(
+      await h.call({ kind: "toolCall", toolName: "write", sessionId: "s", cwd: "/" }, 100),
+    ).toBeNull();
+    expect(await h.call(PING, 2_000)).toBe("ping");
+    expect(starts).toBe(1);
+  });
+
+  it("replaces a worker after two missed deadlines in a row", async () => {
     let starts = 0;
     // The first worker stalls, every later one answers.
     const h = host(() => (starts++ === 0 ? STALL() : ECHO()));
     expect(await h.call(PING, 100)).toBeNull();
+    expect(starts).toBe(1);
+    expect(await h.call(PING, 100)).toBeNull();
     expect(await h.call(PING, 2_000)).toBe("ping");
     expect(starts).toBe(2);
+  });
+
+  it("counts misses in a row: an answer in time between two misses keeps the worker", async () => {
+    let starts = 0;
+    // Every odd request stalls, every even one is answered.
+    const h = host(() => {
+      starts++;
+      return inline(
+        `if (id % 2 === 1) return; parentPort.postMessage({ id, ok: true, answer: request.kind });`,
+      )();
+    });
+    for (let round = 0; round < 3; round++) {
+      expect(await h.call(PING, 100)).toBeNull();
+      expect(await h.call(PING, 2_000)).toBe("ping");
+    }
+    expect(starts).toBe(1);
   });
 
   it("is silent when the worker dies, and starts a fresh one for the next request", async () => {
