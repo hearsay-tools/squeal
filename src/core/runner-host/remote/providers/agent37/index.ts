@@ -1,5 +1,5 @@
-import { treeDir } from "../../connect.js";
-import { readMachines } from "../../machines-store.js";
+import { randomBytes } from "node:crypto";
+import { repositoryHash, repositoryTreeDir, treeDir } from "../../connect.js";
 import type {
   MachineRecord,
   MachineRequest,
@@ -32,10 +32,13 @@ import {
 import { tunnelHost, validInstanceId } from "./tunnel.js";
 
 /*
- * Spec 026 D7.3 (row 026-15): one Agent37 instance per worktree, EU `vm`
- * by default. `acquire` reuses the instance `remote-machines.json` tracks
- * for the worktree while Agent37 still has it (waking it), else creates
- * one, brings Node to the local version and, for `git-bundle`, sends the
+ * Spec 026 D7.3 (row 026-15): Agent37 instances, EU `vm` by default.
+ * Spec 026 D16 (row 026-47): an instance is shared by the worktrees of one
+ * repository in turn. `acquire` reuses the instance the core claimed for
+ * the worktree (`MachineRequest.claimed`) while Agent37 still has it
+ * (starting it when asleep), else creates one named
+ * `squeal-<repository hash 8>-<random 6>`; it never looks an instance up
+ * by worktree. The tree is the repository's (`repositoryTreeDir`). It brings Node to the local version and, for `git-bundle`, sends the
  * worktree's history. SSH goes through `squeal remote-tunnel agent37`
  * (D7.3.2). `sleep` stops compute billing; `worktree-removed` deletes the
  * instance so its disk stops billing too.
@@ -108,15 +111,20 @@ export function agent37Ssh(
   };
 }
 
-/**
- * The tracked instance of `request`'s worktree, when there is one. Row
- * 026-43 (review 0.1.667 B2): never one a prune is deleting; a new one is created.
- */
-function trackedState(request: MachineRequest, env: NodeJS.ProcessEnv): Agent37State | null {
-  const record = readMachines(env).machines.find(
-    (m) => m.provider === AGENT37 && m.worktreeId === request.worktreeId && m.status !== "deleting",
-  );
-  return record === undefined ? null : stateOf(record.state);
+/** D15.3: the instance the core claimed for `request`; `null` when none, or not an Agent37 one. */
+function claimedState(request: MachineRequest): Agent37State | null {
+  const record = request.claimed;
+  if (record === undefined || record.provider !== AGENT37) return null;
+  return stateOf(record.state);
+}
+
+/** D16.2: a new instance's name, `squeal-<repository hash 8>-<random 6>`. */
+export function instanceName(repositoryKey: string): string {
+  const random = randomBytes(6)
+    .toString("base64url")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "0");
+  return `squeal-${repositoryHash(repositoryKey).slice(0, 8)}-${random.slice(0, 6)}`;
 }
 
 async function acquire(
@@ -136,10 +144,10 @@ async function acquire(
     if (signal?.aborted === true) throw new AcquireAborted();
   };
   const api = apiOf(settings, env, timing);
-  const tracked = trackedState(request, env);
+  const claimed = claimedState(request);
   let state: Agent37State | null = null;
   stop();
-  if (tracked !== null) state = await reuse(request, api, tracked, settings, timing, stop);
+  if (claimed !== null) state = await reuse(request, api, claimed, settings, timing, stop);
   const created = state === null;
   if (state === null) {
     stop();
@@ -151,7 +159,7 @@ async function acquire(
       resources: { cpu: settings.vcpu, memory: settings.memoryGb, disk: settings.diskGb },
       auto_sleep: true,
       idle_timeout_seconds: settings.autoSleepMinutes * 60,
-      name: `squeal-${request.worktreeId.slice(0, 12)}`,
+      name: instanceName(request.repositoryKey),
     });
     if (!validInstanceId(made.id))
       throw new Error("Agent37 created an instance with an unusable id");
@@ -196,10 +204,10 @@ async function acquire(
 }
 
 /**
- * The tracked instance, woken, when it is still usable: `null` when it is
- * gone, or (row 026-29) made from another template than the configured
- * one, which is deleted then. An older record names no template: it was
- * made from the default.
+ * The claimed instance, started when asleep, while Agent37 still has it:
+ * `null` when it is gone. D16.3: its template is the lane's, since the
+ * claim (D15.3) takes only a machine of the lane's template; an older
+ * record names no template: it was made from the default.
  */
 async function reuse(
   request: MachineRequest,
@@ -211,13 +219,6 @@ async function reuse(
 ): Promise<Agent37State | null> {
   const id = tracked.instanceId;
   const template = tracked.template ?? AGENT37_DEFAULTS.template;
-  if (template !== settings.template) {
-    await api.remove(id).catch(() => {});
-    request.log(
-      `Agent37 instance ${id} uses template ${template}, not ${settings.template}; replacing`,
-    );
-    return null;
-  }
   const { signal } = request;
   const found = await api.inspect(id, signal).catch(aborted(stop));
   stop();
@@ -225,7 +226,7 @@ async function reuse(
     request.log(`Agent37 instance ${id} is gone; creating another`);
     return null;
   }
-  // A tracked instance stays tracked: an abort leaves it to the record and `remote prune`.
+  // A claimed instance stays tracked: an abort leaves it to the record and `remote prune`.
   await untilRunning(api, id, found, timing, signal).catch(aborted(stop));
   request.log(`Agent37 instance ${id} reused (${found.status} before)`);
   const sshUser = settings.sshUser ?? tracked.sshUser ?? defaultSshUser(template, found.mount_path);
@@ -256,7 +257,12 @@ async function bootstrap(
     timing.bootstrap.nodeMs,
     signal,
   );
-  const places = { node, cache: settings.cache };
+  // D16.1: one tree per repository, warm across its worktrees.
+  const places = {
+    node,
+    cache: settings.cache,
+    tree: repositoryTreeDir(settings.cache, request.repositoryKey),
+  };
   let keeper: GitKeeper | null = null;
   if (settings.bootstrap === "git-bundle") {
     // Review 0.1.619 B3: `.git` at the worktree's Git state, on a fresh instance and a reused one.

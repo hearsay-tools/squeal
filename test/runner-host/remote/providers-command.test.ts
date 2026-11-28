@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { MachineRequest } from "../../../src/core/runner-host/remote/provider.js";
+import { repositoryTreeDir, treeDir } from "../../../src/core/runner-host/remote/connect.js";
+import { type MachineRequest, recordOf } from "../../../src/core/runner-host/remote/provider.js";
 import { commandProvider } from "../../../src/core/runner-host/remote/providers/command.js";
 import { providerOf } from "../../../src/core/runner-host/remote/providers/index.js";
 
@@ -124,7 +125,50 @@ describe("the command provider (row 026-10)", () => {
   it("takes node and cache from the answer over the config's", async () => {
     const acquire = hook(printing({ ...ANSWER, node: "/opt/node", cache: "/srv/c" }));
     const machine = await commandProvider.acquire(REQUEST, config({ acquire: acquire.argv }));
-    expect(machine.places).toEqual({ node: "/opt/node", cache: "/srv/c" });
+    // Spec 026 D16.1: a machine that sleeps on idle is shareable, with the repository's one tree.
+    expect(machine.places).toEqual({
+      node: "/opt/node",
+      cache: "/srv/c",
+      tree: repositoryTreeDir("/srv/c", "/repo"),
+    });
+  });
+
+  it("keeps one tree per worktree on a machine that never sleeps (D16.1)", async () => {
+    const acquire = hook(printing({ ...ANSWER, sleepOnIdle: false }));
+    const machine = await commandProvider.acquire(REQUEST, config({ acquire: acquire.argv }));
+    expect(machine.places).toEqual({ node: "node", cache: ".squeal-remote" });
+    const other = treeDir(machine.places, "/repo-other");
+    expect(treeDir(machine.places, "/repo")).not.toBe(other);
+  });
+
+  it("reuses the claimed machine with wake, naming the claimant, and runs no acquire (D16.3)", async () => {
+    const acquire = hook(printing(ANSWER));
+    const wake = hook("");
+    const hooks = config({ acquire: acquire.argv, wake: wake.argv });
+    const first = await commandProvider.acquire(REQUEST, hooks);
+    const claimed = recordOf(first, REQUEST, 1);
+    const claimant: MachineRequest = {
+      ...REQUEST,
+      worktreeId: "ffff0000ffff0000",
+      worktreeRoot: "/repo-b",
+      claimed,
+    };
+    const again = await commandProvider.acquire(claimant, hooks);
+    expect(acquire.calls()).toHaveLength(1);
+    expect(again).toMatchObject({
+      id: "cmd:lan-ryzen",
+      ssh: { destination: "dev@192.168.1.50", args: ["-p", "2222"] },
+      places: first.places,
+      state: ANSWER.state,
+    });
+    expect(wake.calls()).toHaveLength(1);
+    expect(wake.calls()[0]?.env).toMatchObject({
+      SQUEAL_WORKTREE_ID: "ffff0000ffff0000",
+      SQUEAL_WORKTREE_ROOT: "/repo-b",
+      SQUEAL_MACHINE_ID: "lan-ryzen",
+      SQUEAL_MACHINE_STATE: JSON.stringify(ANSWER.state),
+    });
+    expect(logs.at(-1)).toBe("remote machine cmd:lan-ryzen reused at dev@192.168.1.50");
   });
 
   it("runs wake, sleep and release(reason) with the machine's id and state", async () => {

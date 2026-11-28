@@ -8,6 +8,7 @@ import {
   type RemoteHost,
   type RemoteHostOptions,
   remoteHostOver,
+  repositoryTreeDir,
   treeDir,
 } from "../../../../src/core/runner-host/remote/connect.js";
 import {
@@ -100,7 +101,9 @@ async function attached(second = false) {
   // The instance's Node is this one, at the version the daemon asks for.
   writeFileSync(node, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} -v\n`, { mode: 0o755 });
   const places = { node, cache: ".squeal-remote" };
-  const remoteRoot = join(ssh.home, treeDir(places, real), "root");
+  // Spec 026 D16.1: the repository's one tree, as the agent37 bootstrap places it.
+  const tree = repositoryTreeDir(places.cache, real);
+  const remoteRoot = join(ssh.home, treeDir({ ...places, tree }, real), "root");
   const env = {
     XDG_CONFIG_HOME: join(dir, "xdg"),
     XDG_STATE_HOME: join(dir, "state"),
