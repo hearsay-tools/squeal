@@ -80,40 +80,63 @@ function createRepo(observe: boolean): string {
   return realpathSync(main);
 }
 
+/** A `git` stand-in's directory and the log of every call it took. */
+interface Shim {
+  readonly dir: string;
+  readonly log: string;
+}
+
 /**
  * A directory holding a `git` that, once, at the first call after Vite made
  * its cache directory under `root`, waits for an optimizer bundle there
  * holding NEW, writes OLD to `src/mod.js` and marks `planted`; every call
- * then runs the real git.
+ * then runs the real git. Each call appends one line to `log`: time, pid,
+ * ppid, whether it claimed the write, and its arguments.
  */
-function gitShim(root: string, planted: string): string {
+function gitShim(root: string, planted: string): Shim {
   const dir = join(shims, randomUUID());
   mkdirSync(dir);
   const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   const once = join(dir, "once");
+  const log = join(dir, "calls.log");
+  const old = join(dir, "old");
+  writeFileSync(old, OLD);
   const cache = join(root, "node_modules/.vite");
+  const target = join(root, "src/mod.js");
+  // Same file system as the target, so `mv` is one rename; outside the
+  // watched tree.
+  const temp = join(root, ".git/sq-old.$$");
   const script = [
     "#!/bin/sh",
+    "claimed=no",
     // `mkdir` claims the call atomically: the daemon starts several git
     // calls within milliseconds, and a test-then-create let three of them
-    // through, each writing OLD and then appending its own newline.
+    // through.
     `if [ -d '${cache}' ] && mkdir '${once}' 2>/dev/null; then`,
+    "  claimed=yes",
     "  i=0",
     `  while ! grep -rqs '"new"' '${cache}'; do`,
     "    i=$((i+1)); [ $i -gt 1200 ] && break; sleep 0.1",
     "  done",
-    `  if [ $i -le 1200 ]; then printf '%s' '${OLD.trimEnd()}' > '${join(root, "src/mod.js")}'; echo >> '${join(root, "src/mod.js")}'; : > '${planted}'; fi`,
+    // OLD lands whole in one rename: no reader sees it half-written, and a
+    // second writer would write the same bytes.
+    `  if [ $i -le 1200 ]; then cp '${old}' "${temp}" && mv -f "${temp}" '${target}' && : > '${planted}'; else claimed=timeout; fi`,
     "fi",
+    `printf '%s pid=%s ppid=%s claimed=%s args=%s\\n' "$(date +%s.%N)" "$$" "$PPID" "$claimed" "$*" >> '${log}'`,
     `exec '${real}' "$@"`,
     "",
   ].join("\n");
   writeFileSync(join(dir, "git"), script);
   chmodSync(join(dir, "git"), 0o755);
-  return dir;
+  return { dir, log };
 }
 
-async function startDaemon(root: string, shim: string): Promise<void> {
-  const env = { ...childEnv(runtime), PATH: `${shim}:${process.env.PATH ?? ""}` };
+/** The shim's call log, for a failure message. */
+const callsOf = (shim: Shim) =>
+  existsSync(shim.log) ? readFileSync(shim.log, "utf8") : "(no git call logged)";
+
+async function startDaemon(root: string, shim: Shim): Promise<void> {
+  const env = { ...childEnv(runtime), PATH: `${shim.dir}:${process.env.PATH ?? ""}` };
   const child = spawn(process.execPath, [...VERSION_ARGS, "--import", TSX, CLI, "daemon", root], {
     cwd: root,
     env,
@@ -163,11 +186,18 @@ describe("an optimizer bundle built as the daemon's Vitest instance opens (revie
       const root = createRepo(observe);
       const planted = join(shims, `planted-${randomUUID()}`);
       writeFileSync(join(root, "src/mod.js"), NEW);
-      await startDaemon(root, gitShim(root, planted));
+      const shim = gitShim(root, planted);
+      await startDaemon(root, shim);
       await settle(root);
 
-      expect(existsSync(planted), "the bundle held NEW at the open").toBe(true);
-      expect(readFileSync(join(root, "src/mod.js"), "utf8")).toBe(OLD);
+      expect(
+        existsSync(planted),
+        `the bundle held NEW at the open; git calls:\n${callsOf(shim)}`,
+      ).toBe(true);
+      expect(
+        readFileSync(join(root, "src/mod.js"), "utf8"),
+        `src/mod.js holds OLD once; git calls:\n${callsOf(shim)}`,
+      ).toBe(OLD);
       expect(stateOf(root, "test/optimized.test.ts")).toEqual(["current fail"]);
       expect(await freshOutcomes(root, [{ project: "", path: "test/optimized.test.ts" }])).toEqual([
         ["", "test/optimized.test.ts", "fail"],
