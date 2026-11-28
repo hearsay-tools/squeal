@@ -1,7 +1,7 @@
 import { appendFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { treeDir } from "../../src/core/runner-host/remote/connect.js";
+import { repositoryTreeDir } from "../../src/core/runner-host/remote/connect.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import {
   daemonSuite,
@@ -128,7 +128,9 @@ describe("spec 026 Track 2 end to end (row 026-16)", { timeout: 600_000 }, () =>
     const woke = await cli(repo, "status", "--wait", "120000", "src/strings.ts");
     expect(woke.out, why()).toMatch(/no known failures; 2 test files, each with a current result/);
 
-    // Daemon exit releases it as such; a removed worktree's machine is pruned.
+    // Daemon exit releases it as such. Spec 026 D15.8 (Slice 1): this machine
+    // sleeps on idle, so it is shared by the repository's worktrees and a
+    // removed worktree alone does not delete it; it stays kept under `keep` 1.
     await stopProcess(spawned);
     expect(sampler.stop(), "local runner hosts seen at once").toBe(0);
     expect(hooks.calls()).toEqual(["acquire", "sleep", "wake", "release daemon-exit"]);
@@ -137,13 +139,13 @@ describe("spec 026 Track 2 end to end (row 026-16)", { timeout: 600_000 }, () =>
       const pruned = await cli({ ...repo, root: repo.runtimeDir }, "remote", "prune");
       expect({ code: pruned.code, stdout: pruned.stdout }).toEqual({
         code: 0,
-        stdout: `released cmd:lan-1 (command) of removed worktree ${repo.root}\n`,
+        stdout: "No tracked remote machine has a removed worktree or is unused.\n",
       });
     } finally {
       renameSync(`${repo.root}-gone`, repo.root);
     }
-    expect(hooks.calls().at(-1)).toBe("release worktree-removed");
-    expect((await cli({ ...repo, root: repo.runtimeDir }, "remote", "list")).out).not.toContain(
+    expect(hooks.calls().at(-1)).toBe("release daemon-exit");
+    expect((await cli({ ...repo, root: repo.runtimeDir }, "remote", "list")).out).toContain(
       "cmd:lan-1",
     );
   });
@@ -343,7 +345,8 @@ describe.skipIf(AGENT37_MISSING !== undefined)(
         idle_timeout_seconds: 600,
       });
       expect(new Set(api.calls.map((c) => c.authorization))).toEqual(new Set([`Bearer ${KEY}`]));
-      const remoteRoot = join(world.home, treeDir(places, repo.root as never), "root");
+      // D16.1: one tree per repository on a shareable machine.
+      const remoteRoot = join(world.home, repositoryTreeDir(places.cache, repo.root), "root");
       expect(git(remoteRoot, ["rev-parse", "HEAD"])).toBe(git(repo.root, ["rev-parse", "HEAD"]));
       // The API and SSH both went through the proxy; the tunnel carried the key.
       expect(proxy.targets).toContain(`${id}.squeal.test:443`);
@@ -375,15 +378,16 @@ describe.skipIf(AGENT37_MISSING !== undefined)(
       await stopProcess(spawned);
       expect(sampler.stop(), "local runner hosts seen at once").toBe(0);
 
-      // A removed worktree's instance is deleted.
+      // D15.8 (Slice 1): a removed worktree alone no longer deletes a shared
+      // instance; it stays kept, sleeping, under `keep` 1.
       renameSync(repo.root, `${repo.root}-gone`);
       try {
         await cli({ ...repo, root: repo.runtimeDir }, "remote", "prune");
       } finally {
         renameSync(`${repo.root}-gone`, repo.root);
       }
-      expect(api.calls.at(-1)).toMatchObject({ method: "DELETE", path: `/v1/instances/${id}` });
-      expect(api.instances.size).toBe(0);
+      expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);
+      expect(api.instances.get(id as string)).toBe("sleeping");
     });
   },
 );
