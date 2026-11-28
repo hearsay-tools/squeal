@@ -2,6 +2,7 @@ import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createCompositeRunner } from "../../src/core/daemon/composite-runner.js";
+import { daemonExits } from "../../src/core/daemon/policy.js";
 import { keyingDeferred } from "../../src/core/scheduler/deferred-keying.js";
 import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
 import type { CheckGroup } from "../../src/core/types/check-groups.js";
@@ -92,8 +93,11 @@ const calls = (counts: Map<string, number>) => Object.fromEntries(counts);
 
 describe("dormant remote start (spec 026 D14)", { timeout: 60_000 }, () => {
   it("starts with no runner call and stays dormant through docs edits, snapshots and Stop", async () => {
-    const { side, counts, remote, policy } = await dormantSide();
+    const { side, counts, remote, policy, gate } = await dormantSide();
+    expect(gate.remoteDormant()).toBe(true);
     expect(keyingDeferred(policy), "a policy with tests at edit").toBe(false);
+    // D14.2: the D2 exit reads the policy alone: a dormant remote keeps the 30-minute bound.
+    expect(daemonExits(policy).unusedExitMinutes).toBe(30);
     expect(calls(counts), "no runner call at start").toEqual({});
 
     await side.edit("watch", "docs/foo.md");

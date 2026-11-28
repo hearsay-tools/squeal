@@ -37,6 +37,10 @@ export interface WakeHintSources {
 const RUNNER_CONFIG =
   /(?:^|\/)(?:(?:vitest|vite|jest)\.(?:config|workspace)(?:\.[\w-]+)*\.[cm]?[jt]sx?|vitest\.workspace\.json|jest\.config\.json|pytest\.ini|pyproject\.toml|setup\.cfg|tox\.ini|conftest\.py|tsconfig[\w.-]*\.json|squeal\.config\.json)$/;
 
+/** Project lockfiles: an install follows a change to one, which may change every key. */
+const LOCKFILE =
+  /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|Pipfile\.lock|requirements[\w.-]*\.txt)$/;
+
 /** D14.4: whether `path` is a runner config file. */
 export function isRunnerConfigPath(path: RelativePath): boolean {
   return RUNNER_CONFIG.test(path);
@@ -50,6 +54,7 @@ export function anyTestRelevant(paths: readonly RelativePath[], sources: WakeHin
       sources.listed.has(path) ||
       sources.inClosureIndex(path) ||
       touchesInstall(path) ||
+      LOCKFILE.test(path) ||
       isRunnerConfigPath(path),
   );
   if (quick) return true;
