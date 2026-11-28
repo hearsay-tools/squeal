@@ -46,7 +46,8 @@ export function takeHeldFiles(store: Store, worktreeId: WorktreeId): HeldFile[] 
   });
 }
 
-function readHeldFiles(store: Store, worktreeId: WorktreeId): HeldFile[] {
+/** The worktree's held files, read with no write (spec 026 D14.3 reads them at a dormant start). */
+export function readHeldFiles(store: Store, worktreeId: WorktreeId): HeldFile[] {
   const raw = store.meta.get(heldFilesMetaKey(worktreeId));
   if (raw === null) return [];
   try {

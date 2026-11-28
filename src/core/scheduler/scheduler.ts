@@ -83,6 +83,7 @@ import { Mutex } from "./mutex.js";
 import { publishNarrowAsks } from "./narrow-asks-row.js";
 import { narrowRequest, REINSTALLED_REASON } from "./narrow-run.js";
 import type { SchedulerOptions } from "./options.js";
+import { storeOwesAtStart } from "./owed-at-start.js";
 import { PoolWaits, poolWaitsPublish } from "./pool-wait.js";
 import { provenObserved } from "./proven-observed.js";
 import { priorityOf } from "./queue.js";
@@ -709,11 +710,18 @@ class TierScheduler implements Scheduler {
    */
   async #start(context: SchedulerContext, ledger: Ledger): Promise<void> {
     if (!this.#runnerDeferred()) return this.#baseline(context, ledger);
+    // Spec 026 D14.3: read before `deferredStart` commits the rows with no key.
+    const stored =
+      this.#remoteDormant() &&
+      !this.#keyingDeferred() &&
+      storeOwesAtStart(context.store, context.worktreeId);
     stopWaiting(context);
     deferredStart(context, ledger);
     this.#baselineOwed = true;
     // Spec 026 D14.3: work owed at start wakes a dormant remote at once.
-    if (this.#remoteDormant() && (await this.#owedAtStart(context, ledger))) this.#wakeDormant();
+    if (this.#remoteDormant() && (stored || (await this.#owedAtStart(context, ledger)))) {
+      this.#wakeDormant();
+    }
   }
 
   /** Spec 026 D1: whether runner keying waits for no request; read from the policy each time. */
@@ -760,14 +768,13 @@ class TierScheduler implements Scheduler {
   }
 
   /**
-   * D14.3: work owed at start: a test-relevant path dirty against `HEAD`,
-   * or a row a predecessor left pending. A queued retry is told apart
-   * (`start`). Under a policy that defers the keying, nothing is owed here.
+   * D14.3: work owed at start beside the store's (`storeOwesAtStart`, read
+   * before the rows lose their keys): a test-relevant path dirty against
+   * `HEAD`. A queued retry is told apart (`start`). Under a policy that
+   * defers the keying, nothing is owed here (`#wakeDormant`).
    */
   async #owedAtStart(context: SchedulerContext, ledger: Ledger): Promise<boolean> {
     if (this.#keyingDeferred()) return false;
-    const rows = context.store.testFileKeys.list(context.worktreeId);
-    if (rows.some((row) => row.pending !== null)) return true;
     const dirty = await dirtyPaths(this.options.root);
     return dirty === null || anyTestRelevant(dirty, this.#wakeHint(context, ledger));
   }
