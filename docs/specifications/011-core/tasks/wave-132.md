@@ -40,3 +40,19 @@ No artificial load on this host. Use /researcher.
 - **011-441.** `test/harness/fast-path.test.ts:175` asserts a wall-time p95 under 10 ms. Lead: the fast path's claim is that the shell answers without starting Node; check that by counted work (for example a `PATH` shim that counts `node` starts) and remove the wall bound, naming the `bench/` cell it belongs in (do not edit `bench/`). Owns that test file.
 
 Use /worker.
+
+## The human's decisions (2026-11-28, card in coordinator session 96504e70)
+
+"Pi gate: A+B (recommended)", "Silent hook: B+C (recommended)", "Vitest env: C, ceiling (recommended)". Options as in `research/ci-flake-remaining.md`.
+
+## 011-438 (worker, product repair; option A+B)
+
+A `tool_call` gate miss still lets the edit through (spec 009 D4, unchanged). New: the Pi host keeps its worker after one missed request; it terminates it only after two misses in a row (`src/harness/pi/host.ts:122-127`). Test first with a stub worker that stalls one `toolCall`: the next request is answered by the same worker. The e2e case in `test/integration/pi-events.test.ts` accepts the documented miss path beside the denial: the write applied and the FAIL told exactly once at the next boundary. Owns `src/harness/pi/host.ts`, `src/harness/pi/extension.ts` only if needed, their unit tests, `test/integration/pi-events.test.ts`. Final message: the spec 009 text this changes. Use /worker.
+
+## 011-439 (worker, product repair; option B+C)
+
+B: in `src/core/delivery/daemon-writer.ts`, a `write-status` poll with no answer in time is asked again within the hook's existing 1 s bound, as a busy answer is, not thrown. C: no orphaned lease: the lease request carries an id the client makes, and a client that stopped waiting releases by that id (or the desk ends a lease with no write within its TTL; pick the smaller and say why; keep review 0.1.442 B3: a paused client keeps a lease it wrote under). Tests: a daemon stub that drops one status answer (the hook still prints the header); a desk that answers a lease late (the next write proceeds). `test/integration/node-test.test.ts:209,286` pass without retries. Owns `src/core/delivery/daemon-writer.ts`, `src/core/daemon/write-desk.ts` and their tests. Bench before review: coordinator runs the `@hooks` group pair on boat.dev (`docs/process.md` 6c). Use /worker.
+
+## 011-442 (worker, product repair; option C)
+
+Squeal reads `VITEST_MAX_WORKERS` once at daemon start, removes it from the environment of every Vitest it starts (`src/core/runner-host/channel.ts`), and caps each project's width at `min(project's own maxWorkers, variable)` in `widthTable` (`src/runners/vitest/width.ts`). A project's own 1 stays 1. Tests: `width.test.ts` passes with the variable set; grant 6 with variable 2 runs at 2; project 1 with variable 4 runs at 1. Owns those two files and their tests. Final message: the spec text (011 or 016) this changes and a line for the user docs. Use /worker.
