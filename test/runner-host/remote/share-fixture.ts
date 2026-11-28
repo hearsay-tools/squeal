@@ -6,6 +6,10 @@ import {
   type RemoteHostOptions,
   remoteHostOver,
 } from "../../../src/core/runner-host/remote/connect.js";
+import type {
+  RemoteMachine,
+  RemoteMachineProvider,
+} from "../../../src/core/runner-host/remote/provider.js";
 import type { RemoteRunner } from "../../../src/core/runner-host/remote/settings.js";
 import { createTreeHost } from "../../../src/core/runner-host/remote/tree-host.js";
 import type { RunnerEnvironment } from "../../../src/core/types/runner.js";
@@ -93,5 +97,79 @@ export function servedHosts(
       await close();
     };
     return host;
+  };
+}
+
+/**
+ * Row 026-46: a fake cloud of machines for `shareMachine`, as a provider
+ * per kind (`fakeProviderOf`, for a `vi.mock` of `providers/index.js`).
+ * `ssh` machines never sleep, any other kind's do (so `command` ones are
+ * shareable). `acquire` reuses `request.claimed`, else makes `<kind>:mN`;
+ * each call is logged in `calls` as `<call> <id>[ <detail>]`.
+ */
+export interface FakeCloud {
+  readonly calls: string[];
+  /** The worktree whose lease the registry held on the claimed machine as `acquire` began. */
+  readonly leasedAtAcquire: (string | null)[];
+  /** How long a release `unused` takes, ignoring its signal; default none. */
+  unusedMs: number;
+  /** Read at `acquire`: the registry's lease of the claimed machine. */
+  leaseOf: (id: string) => string | null;
+}
+
+export const cloud: FakeCloud = {
+  calls: [],
+  leasedAtAcquire: [],
+  unusedMs: 0,
+  leaseOf: () => null,
+};
+let made = 0;
+
+/** A fresh fake cloud for the next test. */
+export function resetCloud(leaseOf: (id: string) => string | null): void {
+  cloud.calls.length = 0;
+  cloud.leasedAtAcquire.length = 0;
+  cloud.unusedMs = 0;
+  cloud.leaseOf = leaseOf;
+}
+
+function fakeMachine(kind: string, id: string): RemoteMachine {
+  return {
+    id,
+    provider: kind,
+    ssh: { destination: id, ssh: "/bin/false" },
+    places: { node: "node", cache: ".cache" },
+    capabilities: { hasGitRepository: false, sleepOnIdle: kind !== "ssh", ephemeralHostKey: false },
+    wake: async () => {
+      cloud.calls.push(`wake ${id}`);
+    },
+    sleep: async () => {
+      cloud.calls.push(`sleep ${id}`);
+    },
+    release: async (reason) => {
+      cloud.calls.push(`release ${id} ${reason}`);
+      if (reason === "unused" && cloud.unusedMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, cloud.unusedMs));
+      }
+    },
+  };
+}
+
+export function fakeProviderOf(kind: string): RemoteMachineProvider {
+  return {
+    kind,
+    validate: () => null,
+    acquire: async (request) => {
+      const { claimed } = request;
+      if (claimed !== undefined) {
+        cloud.leasedAtAcquire.push(cloud.leaseOf(claimed.id));
+        cloud.calls.push(`acquire ${claimed.id} claimed`);
+        return fakeMachine(kind, claimed.id);
+      }
+      const id = `${kind}:m${++made}`;
+      cloud.calls.push(`acquire ${id}`);
+      return fakeMachine(kind, id);
+    },
+    reattach: (record) => fakeMachine(kind, record.id),
   };
 }
