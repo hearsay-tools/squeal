@@ -28,6 +28,7 @@ import type { ManagerTools } from "./package-manager.js";
 import { runSetup, type SetupAnswer } from "./remote-setup.js";
 import { materializeFromGit } from "./tree-git.js";
 import { installTree, LOCKFILES } from "./tree-install.js";
+import { handOver, type TreeOwner } from "./tree-owner.js";
 import {
   type HostCore,
   type InstallAnswer,
@@ -59,12 +60,18 @@ import {
  * name of this host's own before it replaces the old one, and one host at
  * a time installs (`install.lock`, taken over from a host that died, and
  * removed only by the host that holds it: review 0.1.617 B2).
+ *
+ * Spec 026 D16.4 (row 026-47): the first `tree` request names its owner,
+ * the claimant worktree; another owner's leftovers go first (`tree-owner.ts`),
+ * the record keeps only what is on disk as it says, and a hand-over that
+ * removed a path drops the install's record, so the install runs again.
  */
 
 /** What the host answers of its tree. */
 export interface TreeHost {
   readonly root: string;
-  tree(entries: readonly TreeEntry[]): Promise<TreeAnswer>;
+  /** D16.4: with `owner`, the leftovers of another owner go first. */
+  tree(entries: readonly TreeEntry[], owner?: TreeOwner): Promise<TreeAnswer>;
   write(write: TreeWrite): Promise<void>;
   blobs(paths: readonly string[]): Promise<Record<string, string | null>>;
   install(): Promise<InstallAnswer>;
@@ -159,8 +166,20 @@ export function createTreeHost(
 
   return {
     root,
-    async tree(entries) {
+    async tree(entries, owner) {
       const given = new Set(entries.map((entry) => entry.path));
+      if (owner !== undefined) {
+        const handed = await handOver(root, owner, given, hostRuns);
+        if (handed.switched) {
+          // The record keeps a file only while it is on disk as written; the others are sent again.
+          for (const [path, held] of Object.entries(files)) {
+            if (!given.has(path) || (await blobOf(join(root, path))) !== held.blob)
+              delete files[path];
+          }
+          if (handed.deleted > 0) await rm(installedPath, { force: true });
+          await save();
+        }
+      }
       for (const path of Object.keys(files)) if (!given.has(path)) await remove(path);
       const need: TreeEntry[] = [];
       for (const entry of entries) {

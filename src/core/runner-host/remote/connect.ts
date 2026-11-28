@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { worktreeIdOfRealPath } from "../../fs/git-layout.js";
 import type { ObjectFormat } from "../../hash/blob.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { RequiredCommands } from "../../types/policy.js";
@@ -17,6 +18,7 @@ import type { RemoteRunner } from "./settings.js";
 import { type SshTarget, shellQuote, spawnSsh, sshFailure, sshRun } from "./ssh.js";
 import { treeEntries, treePathsFor, writesFor } from "./tree.js";
 import { LOCKFILES } from "./tree-install.js";
+import type { TreeOwner } from "./tree-owner.js";
 import {
   HOST_PROVIDER,
   type HostCore,
@@ -143,15 +145,37 @@ export interface RemoteHostOptions {
   readonly coverage?: "off" | "remote";
   /** Spec 026 D9: the worktree's object format, the blob ids of remote records. Absent: none asked for. */
   readonly coverageFormat?: ObjectFormat;
+  /**
+   * Spec 026 D16.1: the tree is the machine's only one, one per repository
+   * (`places.tree` set), so the others there go at a new owner's first
+   * attach. `startRemoteHost` sets it from `places`. Absent: false.
+   */
+  readonly soleTree?: boolean;
 }
 
 /** A connect the remote refuses, as for a missing command (D19.1): the lane names it a refusal, not a loss. */
 export class RemoteRefusal extends Error {}
 
-/** The remote directory of the worktree at `root` on this machine: one per local worktree. */
+/**
+ * The remote tree directory of the worktree at `root` on the machine at
+ * `places`: the one its provider chose (`places.tree`, one per repository
+ * on a shareable machine, spec 026 D16.1), else one per local worktree.
+ * `connect.ts` and the agent37 bootstrap both decide by this function.
+ */
 export function treeDir(places: RemotePlaces, root: AbsolutePath): string {
+  if (places.tree !== undefined) return places.tree;
   const key = createHash("sha256").update(`${hostname()}\0${root}`).digest("hex").slice(0, 16);
   return `${places.cache}/squeal/trees/${key}`;
+}
+
+/** D16.1, D16.2: the SHA-256 of `repositoryKey`, hex; its first 16 name the tree, its first 8 a new instance. */
+export function repositoryHash(repositoryKey: string): string {
+  return createHash("sha256").update(repositoryKey).digest("hex");
+}
+
+/** D16.1: the one tree of the repository `repositoryKey` on a shareable machine whose cache is `cache`. */
+export function repositoryTreeDir(cache: string, repositoryKey: string): string {
+  return `${cache}/squeal/trees/repo-${repositoryHash(repositoryKey).slice(0, 16)}`;
 }
 
 /** The remote command that runs the host from the copied bundle over the tree at `tree`. */
@@ -227,7 +251,7 @@ export async function startRemoteHost(options: RemoteHostOptions): Promise<Remot
   const host = await remoteHostOver(
     channelOf(spawnSsh(target, command)),
     ensured.check.node,
-    { ...options, options: adapterOptions },
+    { ...options, options: adapterOptions, soleTree: places.tree !== undefined },
     setup === null ? undefined : look,
   );
   const git = ensured.check.git;
@@ -355,7 +379,12 @@ export async function remoteHostOver(
     prepare: async (on) => {
       requests = on;
       const entries = await treeEntries(root);
-      const { missing } = (await on.request("tree", [entries], callMs)) as TreeAnswer;
+      // D16.4: the claimant names itself; another owner's leftovers go before anything lists or runs.
+      const owner: TreeOwner = {
+        worktreeId: worktreeIdOfRealPath(root),
+        ...(options.soleTree === true ? { sole: true } : {}),
+      };
+      const { missing } = (await on.request("tree", [entries, owner], callMs)) as TreeAnswer;
       const paths = new Set(entries.map((entry) => entry.path));
       let bytes = 0;
       let wire = 0;

@@ -22,6 +22,7 @@ import {
 import type { AdmitAsk, HostAdmission } from "./remote/admission.js";
 import { remoteCoverage } from "./remote/coverage.js";
 import type { TreeHost } from "./remote/tree-host.js";
+import type { TreeOwner } from "./remote/tree-owner.js";
 import type { RemoteRunOptions, RemoteRunReply, TreeEntry, TreeWrite } from "./remote/tree-wire.js";
 import type { RunAround } from "./workers.js";
 
@@ -347,7 +348,7 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
         await stopAll();
         return true;
       case "tree":
-        return treeOf().tree(args[0] as readonly TreeEntry[]);
+        return treeOf().tree(args[0] as readonly TreeEntry[], args[1] as TreeOwner | undefined);
       case "write":
         return treeOf().write(args[0] as TreeWrite);
       case "blobs":
