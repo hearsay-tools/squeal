@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.668";
+  if (true) return "0.1.669";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -15142,10 +15142,10 @@ var init_quiet_demand = __esm({
 // src/core/capacity/share.ts
 function fairShares(hostSlots, demands) {
   const senior = [...demands].sort(bySeniority);
-  const capped4 = /* @__PURE__ */ new Map();
+  const capped5 = /* @__PURE__ */ new Map();
   const projects2 = /* @__PURE__ */ new Map();
   for (const demand of senior) {
-    capped4.set(demand.id, Math.max(1, demand.want));
+    capped5.set(demand.id, Math.max(1, demand.want));
     if (demand.project === void 0) continue;
     const group = projects2.get(demand.project.id) ?? { slots: demand.project.slots, members: [] };
     group.slots = Math.min(group.slots, demand.project.slots);
@@ -15155,21 +15155,21 @@ function fairShares(hostSlots, demands) {
   for (const { slots: slots2, members } of projects2.values()) {
     const shares2 = waterFill(
       slots2,
-      members.map((m) => ({ id: m.id, want: capped4.get(m.id) ?? 1 }))
+      members.map((m) => ({ id: m.id, want: capped5.get(m.id) ?? 1 }))
     );
-    for (const [id, share2] of shares2) capped4.set(id, share2);
+    for (const [id, share2] of shares2) capped5.set(id, share2);
   }
   const shares = waterFill(
     hostSlots,
-    senior.map((d) => ({ id: d.id, want: capped4.get(d.id) ?? 1 }))
+    senior.map((d) => ({ id: d.id, want: capped5.get(d.id) ?? 1 }))
   );
-  raiseToLeast(senior, shares, capped4);
+  raiseToLeast(senior, shares, capped5);
   return shares;
 }
-function raiseToLeast(senior, shares, capped4) {
+function raiseToLeast(senior, shares, capped5) {
   senior.forEach((demand, i3) => {
     const share2 = shares.get(demand.id) ?? 0;
-    const least = Math.min(demand.least ?? 1, capped4.get(demand.id) ?? 1);
+    const least = Math.min(demand.least ?? 1, capped5.get(demand.id) ?? 1);
     if (share2 === 0 || share2 >= least) return;
     const juniors = senior.slice(i3 + 1).reverse();
     if (juniors.reduce((sum3, j) => sum3 + (shares.get(j.id) ?? 0), 0) < least - share2) return;
@@ -23327,16 +23327,23 @@ function moveAside(database, at2) {
   return movedTo;
 }
 function openReadOnly(path, version2) {
+  const opened3 = readOnlyOrWhy(path, version2);
+  return opened3 === "missing" || opened3 instanceof DatabaseSync5 ? opened3 : null;
+}
+function readOnlyOrWhy(path, version2) {
   if (!existsSync9(path)) return "missing";
   let db;
   try {
     db = new DatabaseSync5(path, { readOnly: true });
     db.exec(`PRAGMA busy_timeout = ${DEFAULT_BUSY_TIMEOUT_MS}`);
-    if (userVersion(db) === version2) return db;
-  } catch {
+    const found4 = userVersion(db);
+    if (found4 === version2) return db;
+    db.close();
+    return { found: found4 };
+  } catch (error) {
+    db?.close();
+    return { error: error instanceof Error ? error.message : String(error), busy: isBusy(error) };
   }
-  db?.close();
-  return null;
 }
 function setBusyTimeout(store, ms2) {
   connectionOf(store).db.exec(`PRAGMA busy_timeout = ${busyTimeout({ busyTimeoutMs: ms2 })}`);
@@ -52732,21 +52739,41 @@ function batches(project) {
   const { isolate, pool: pool2 } = project.config;
   return isolate === false && pool2 !== "vmThreads" && pool2 !== "vmForks";
 }
-function widthTable(vitest) {
+function workersOf(value) {
+  const workers = value ? Number.parseInt(value, 10) : Number.NaN;
+  return Number.isFinite(workers) && workers >= 1 ? workers : void 0;
+}
+function takeWorkersCeiling(env = process.env) {
+  if (WORKERS_VARIABLE in env) {
+    const user = workersOf(env[WORKERS_VARIABLE]);
+    delete env[WORKERS_VARIABLE];
+    if (user === void 0) delete env[WORKERS_CEILING_VARIABLE];
+    else env[WORKERS_CEILING_VARIABLE] = String(user);
+  }
+  return workersOf(env[WORKERS_CEILING_VARIABLE]);
+}
+function capped3(width, limit) {
+  if (limit === void 0) return width;
+  return width === void 0 ? limit : Math.min(width, limit);
+}
+function widthTable(vitest, limit) {
   const root = vitest.config.maxWorkers;
   return {
     projects: vitest.projects.map((p) => {
       const own2 = p.config.maxWorkers;
       const order2 = p.config.sequence.groupOrder;
       const group = p.config.isolate && order2 === 0 && own2 === 1 ? "sequential" : order2;
-      return { project: p.name, ceiling: own2 ?? root ?? null, floor: batches(p) ? 2 : 1, group };
+      const ceiling = capped3(own2 ?? root, limit) ?? null;
+      return { project: p.name, ceiling, floor: batches(p) ? 2 : 1, group };
     })
   };
 }
-var WidthAnswers, Widths, VitestWidths;
+var WORKERS_VARIABLE, WORKERS_CEILING_VARIABLE, WidthAnswers, Widths, VitestWidths;
 var init_width = __esm({
   "src/runners/vitest/width.ts"() {
     "use strict";
+    WORKERS_VARIABLE = "VITEST_MAX_WORKERS";
+    WORKERS_CEILING_VARIABLE = "SQUEAL_VITEST_MAX_WORKERS";
     WidthAnswers = class {
       /** By project name: its own ceiling, else the root's, its floor and its group. */
       #byName;
@@ -52786,12 +52813,17 @@ var init_width = __esm({
       /** Each project's own `maxWorkers`, written in place of the config's for a run. */
       #projects;
       table;
-      constructor(vitest) {
-        const table = widthTable(vitest);
+      constructor(vitest, limit) {
+        const table = widthTable(vitest, limit);
         super(table);
         this.table = table;
-        this.#root = vitest.config.maxWorkers;
-        this.#projects = new Map(vitest.projects.map((p) => [p, p.config.maxWorkers]));
+        this.#root = capped3(vitest.config.maxWorkers, limit);
+        this.#projects = new Map(
+          vitest.projects.map((p) => {
+            const own2 = p.config.maxWorkers;
+            return [p, own2 === void 0 ? void 0 : capped3(own2, limit)];
+          })
+        );
       }
       /**
        * Sizes `vitest`'s next run of `testFiles` for `want` workers. Vitest
@@ -52811,13 +52843,15 @@ var init_width = __esm({
       }
     };
     VitestWidths = class {
-      constructor(maxWorkers) {
+      constructor(maxWorkers, limit = takeWorkersCeiling()) {
         this.maxWorkers = maxWorkers;
+        this.#limit = limit;
       }
       maxWorkers;
       #widths = null;
+      #limit;
       started(vitest) {
-        this.#widths = new Widths(vitest);
+        this.#widths = new Widths(vitest, this.#limit);
       }
       size(vitest, workers, testFiles3) {
         this.#widths?.apply(vitest, workers ?? this.maxWorkers, testFiles3);
@@ -58690,7 +58724,9 @@ import { spawn as spawn11 } from "node:child_process";
 function spawnRunnerHost(launch, root, runner, env = process.env) {
   const quiet = launch.execArgv.some((arg) => arg.startsWith("--disable-warning")) ? [] : ["--disable-warning=ExperimentalWarning"];
   const args2 = [...quiet, ...launch.execArgv, launch.cli, "runner-host", root, "--runner", runner];
-  return channelOf(spawn11(launch.execPath, args2, { env, stdio: ["pipe", "pipe", "pipe"] }));
+  const hostEnv = { ...env };
+  takeWorkersCeiling(hostEnv);
+  return channelOf(spawn11(launch.execPath, args2, { env: hostEnv, stdio: ["pipe", "pipe", "pipe"] }));
 }
 function channelOf(child) {
   let tail2 = "";
@@ -58727,6 +58763,7 @@ var TAIL, DRAIN_MS2;
 var init_channel = __esm({
   "src/core/runner-host/channel.ts"() {
     "use strict";
+    init_width();
     TAIL = 2e3;
     DRAIN_MS2 = 200;
   }
@@ -70067,15 +70104,15 @@ var init_refine_apply = __esm({
 });
 
 // src/core/scheduler/checkpoint-requests.ts
-import { randomUUID as randomUUID16 } from "node:crypto";
+import { randomUUID as randomUUID17 } from "node:crypto";
 function abandonFullSuite(ledger) {
   const files6 = [...ledger.files.values()].map((file) => file.ref);
-  const record2 = ledger.checkpoints.abandon(randomUUID16(), "run-all", ledger.revision.number, files6);
+  const record2 = ledger.checkpoints.abandon(randomUUID17(), "run-all", ledger.revision.number, files6);
   ledger.commit();
   return { ...record2, owner: record2.id };
 }
 function queueFullSuite(ledger, force, fresh2 = false, only2) {
-  const id = randomUUID16();
+  const id = randomUUID17();
   const revision = ledger.revision.number;
   const { checkpoints } = ledger;
   const lane = only2?.lane;
@@ -70325,7 +70362,7 @@ var init_proven_walks = __esm({
 });
 
 // src/core/scheduler/bootstrap.ts
-import { randomUUID as randomUUID17 } from "node:crypto";
+import { randomUUID as randomUUID18 } from "node:crypto";
 async function scan(context2, ledger, resumesRest2 = false) {
   const { store, keys, worktreeId } = context2;
   const latest = store.revisions.latest(worktreeId);
@@ -70390,7 +70427,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     unseen.push(new Set(runtimeRevision.changes.map((change4) => change4.path)));
     await readEnvironments(context2, failures, bound);
   }
-  const checkpointId = randomUUID17();
+  const checkpointId = randomUUID18();
   const heldFails = /* @__PURE__ */ new Set();
   const lookup = (files6) => ledger.settle(files6, NOTHING_CHANGED, { checkpointId, queueMisses: false, heldFails });
   const first2 = lookup(refs2);
@@ -72343,7 +72380,7 @@ var init_record2 = __esm({
 });
 
 // src/core/scheduler/request-intake.ts
-import { randomUUID as randomUUID18 } from "node:crypto";
+import { randomUUID as randomUUID19 } from "node:crypto";
 var NO_PASS, DEFERRED, RequestIntake;
 var init_request_intake = __esm({
   "src/core/scheduler/request-intake.ts"() {
@@ -72400,7 +72437,7 @@ var init_request_intake = __esm({
       #locked(request) {
         const { operation, runnerWork, store } = request;
         const { lock: lock2 } = this.#host;
-        const id = randomUUID18();
+        const id = randomUUID19();
         if ("apply" in store) {
           return lock2.run(() => {
             const { context: context2, ledger } = this.#host.started();
@@ -75034,10 +75071,10 @@ function addIgnoredReads(store, worktreeId, checkpoint2, read7) {
   const record2 = readIgnoredReads(store, worktreeId);
   if (record2 === null || record2.checkpoint !== checkpoint2 || read7.size === 0) return;
   const files6 = { ...record2.files };
-  for (const [id, paths] of read7) files6[id] = capped3(paths);
+  for (const [id, paths] of read7) files6[id] = capped4(paths);
   store.meta.set(ignoredReadsMetaKey(worktreeId), JSON.stringify({ ...record2, files: files6 }));
 }
-function capped3(paths) {
+function capped4(paths) {
   const sorted6 = [...new Set(paths)].sort(compare);
   return {
     paths: sorted6.slice(0, IGNORED_READS_CAP),
@@ -96163,11 +96200,11 @@ function changedLine(since) {
   if (since === void 0) return [];
   const paths = since.paths.map(({ path, revisions, revisionCount }) => {
     const numbers2 = `${revisionCount === 1 ? "revision" : "revisions"} ${revisions.join(", ")}`;
-    const capped5 = revisionCount > revisions.length;
-    return `${path} (${numbers2}${capped5 ? ` (first ${revisions.length} of ${revisionCount} revisions)` : ""})`;
+    const capped6 = revisionCount > revisions.length;
+    return `${path} (${numbers2}${capped6 ? ` (first ${revisions.length} of ${revisionCount} revisions)` : ""})`;
   });
-  const capped4 = since.total > since.paths.length ? ` (first ${since.paths.length} of ${since.total} paths)` : "";
-  return [`  Changed since revision ${since.revision}${capped4}: ${paths.join(", ")}`];
+  const capped5 = since.total > since.paths.length ? ` (first ${since.paths.length} of ${since.total} paths)` : "";
+  return [`  Changed since revision ${since.revision}${capped5}: ${paths.join(", ")}`];
 }
 function rankedLine(rankedBy) {
   if (rankedBy === void 0) return [];
@@ -101999,6 +102036,7 @@ init_transfer_bundle();
 
 // src/core/delivery/daemon-writer.ts
 init_client();
+import { randomUUID as randomUUID8 } from "node:crypto";
 import { setTimeout as sleep6 } from "node:timers/promises";
 
 // src/core/daemon/lease-process.ts
@@ -102219,7 +102257,9 @@ var DaemonWriter = class {
       const { worktreeId, holder } = this.#options;
       this.#process ??= leaseProcess();
       const process2 = this.#process;
-      const answer4 = await this.#ask(socket, { type: "lease", worktreeId, holder, process: process2 });
+      const token2 = randomUUID8();
+      const answer4 = await this.#ask(socket, { type: "lease", worktreeId, holder, process: process2, token: token2 });
+      if (answer4 === null) return this.#notTaken(false, socket, token2);
       if (!isLease(answer4)) return this.#notTaken(false);
       if (answer4.token !== null) {
         this.#token = answer4.token;
@@ -102251,13 +102291,7 @@ var DaemonWriter = class {
       const pause2 = pauseOf(STATUS_PAUSES_MS, attempt2);
       if (Date.now() + pause2 >= deadline) throw writeBusy();
       await sleep6(pause2);
-      const next = await requestDaemon(
-        socket,
-        { type: "write-status", requestId: answer4.requestId },
-        SMALL_REQUEST_TIMEOUT_MS
-      );
-      if (!isWrite(next)) throw new Error(`squeal: ${errorOf2(next)}`);
-      state = next;
+      state = await this.#status(socket, answer4.requestId) ?? state;
     }
     if (state.written) return "written";
     return this.#notTaken("not-taken", socket, release3 ? null : token2);
@@ -102269,6 +102303,26 @@ var DaemonWriter = class {
     if (token2 === null || socket === null || socket === void 0) return;
     const { worktreeId } = this.#options;
     await this.#ask(socket, { type: "release", worktreeId, token: token2 });
+  }
+  /**
+   * How the write `requestId` went; `null` when the daemon did not answer
+   * in time (row 011-439): the write was taken, so it is asked again within
+   * the bound, as a busy answer is.
+   */
+  async #status(socket, requestId) {
+    let next;
+    try {
+      next = await requestDaemon(
+        socket,
+        { type: "write-status", requestId },
+        SMALL_REQUEST_TIMEOUT_MS
+      );
+    } catch (error) {
+      if (error.code === "ETIMEDOUT") return null;
+      throw error;
+    }
+    if (!isWrite(next)) throw new Error(`squeal: ${errorOf2(next)}`);
+    return next;
   }
   #socketPath() {
     if (this.#off) return null;
@@ -103932,18 +103986,8 @@ function isKeepRequest(request) {
 }
 function parseWriteRequest(request) {
   switch (request.type) {
-    case "lease": {
-      if (!isText3(request.worktreeId)) return '"worktreeId" must be a non-empty string';
-      if (typeof request.holder !== "string") return '"holder" must be a string';
-      const process2 = parseProcess(request.process);
-      if (typeof process2 === "string") return process2;
-      return {
-        type: "lease",
-        worktreeId: request.worktreeId,
-        holder: request.holder,
-        ...process2 === null ? {} : { process: process2 }
-      };
-    }
+    case "lease":
+      return parseLease(request);
     case "release":
       if (!isText3(request.worktreeId)) return '"worktreeId" must be a non-empty string';
       if (!isText3(request.token)) return '"token" must be a non-empty string';
@@ -103971,6 +104015,22 @@ function parseWriteRequest(request) {
     default:
       return void 0;
   }
+}
+function parseLease(request) {
+  if (!isText3(request.worktreeId)) return '"worktreeId" must be a non-empty string';
+  if (typeof request.holder !== "string") return '"holder" must be a string';
+  const process2 = parseProcess(request.process);
+  if (typeof process2 === "string") return process2;
+  if (request.token !== void 0 && !isText3(request.token)) {
+    return '"token" must be a non-empty string';
+  }
+  return {
+    type: "lease",
+    worktreeId: request.worktreeId,
+    holder: request.holder,
+    ...process2 === null ? {} : { process: process2 },
+    ...request.token === void 0 ? {} : { token: request.token }
+  };
 }
 function parseWriteQuery(request) {
   if (request.type === "write-status") {
@@ -107532,7 +107592,7 @@ function leftOut2(counts) {
 }
 
 // src/cli/ci-parts.ts
-import { randomUUID as randomUUID8 } from "node:crypto";
+import { randomUUID as randomUUID9 } from "node:crypto";
 import { performance as performance3 } from "node:perf_hooks";
 init_version();
 init_head();
@@ -107565,7 +107625,7 @@ async function writeParts(bodies2, out2, root, env, io, command) {
   const head2 = await readHead(root);
   const { recorded: recorded2, endpoints } = command;
   const cost = {
-    command: randomUUID8(),
+    command: randomUUID9(),
     hooksMs: Math.round(recorded2.hooks.ms),
     threads: recorded2.hooks.threads,
     afterMs: Math.round(performance3.now() - command.commandEnd),
@@ -110839,7 +110899,7 @@ async function exceptionsOf(cwd, file) {
 }
 
 // src/cli/code-gate-log.ts
-import { randomUUID as randomUUID9 } from "node:crypto";
+import { randomUUID as randomUUID10 } from "node:crypto";
 import { cpSync as cpSync2, rmSync as rmSync20 } from "node:fs";
 import { join as join94 } from "node:path";
 init_policy2();
@@ -110859,7 +110919,7 @@ function runLogKeeper(root, options) {
     if (commonDir === null) return notKept2(`${root} has no git directory`);
     const store = openFor(commonDir, options.busyTimeoutMs ?? LOG_BUSY_TIMEOUT_MS);
     if (typeof store === "string") return notKept2(`the store did not open: ${store}`);
-    const id = `gate-${randomUUID9()}`;
+    const id = `gate-${randomUUID10()}`;
     const path = join94(storePaths(commonDir).runsDir, id);
     try {
       let registered3;
@@ -111570,6 +111630,7 @@ init_reverse_index();
 import { mkdtempSync as mkdtempSync10, rmSync as rmSync21 } from "node:fs";
 import { tmpdir as tmpdir11 } from "node:os";
 import { join as join96 } from "node:path";
+import { DatabaseSync as DatabaseSync10 } from "node:sqlite";
 init_connection();
 init_open();
 init_paths();
@@ -111583,7 +111644,7 @@ init_store4();
 // src/core/code/gate/keep.ts
 init_reverse_index();
 init_run_evidence();
-import { randomUUID as randomUUID11 } from "node:crypto";
+import { randomUUID as randomUUID12 } from "node:crypto";
 
 // src/core/code/gate/keep-expected.ts
 init_reverse_index();
@@ -111906,7 +111967,7 @@ var OlderDaemon = class extends Error {
 // src/core/code/gate/keep-sent.ts
 init_client();
 init_heartbeat();
-import { randomUUID as randomUUID10 } from "node:crypto";
+import { randomUUID as randomUUID11 } from "node:crypto";
 import { setTimeout as sleep13 } from "node:timers/promises";
 var DAEMON_WAITS = { answerMs: 2e3, reconcileMs: 1e4 };
 var STATUS_PAUSES_MS2 = [5, 10, 25, 50];
@@ -111946,7 +112007,7 @@ function writeThroughDaemon(target) {
     }
   };
   const tryOnce = async (write5) => {
-    const id = randomUUID10();
+    const id = randomUUID11();
     let state;
     try {
       const answer4 = await ask2({ type: "keep", id, worktreeId, storeSchema, write: write5 });
@@ -112727,7 +112788,7 @@ var Keeper = class {
           seen: seen2,
           report: run10.report,
           pending,
-          runId: `gate-${randomUUID11()}`
+          runId: `gate-${randomUUID12()}`
         });
       }
     } catch (error) {
@@ -112828,17 +112889,70 @@ function fileOf4(file) {
   return `${testFileId(file.ref)}\0${file.key}`;
 }
 
+// src/core/code/gate/stored-unread.ts
+var NotRead = class {
+  /** Why no store was read at all; every runner's lookup gives nothing. */
+  #all;
+  #runners = /* @__PURE__ */ new Map();
+  #files = [];
+  #decided;
+  #keeper = { kept: [], notKept: [] };
+  constructor(all2, decided) {
+    this.#all = all2;
+    this.#decided = decided;
+  }
+  /** Why no store was read, when none was. */
+  get all() {
+    return this.#all;
+  }
+  /** Why `runner`'s lookup read nothing; `undefined` when it read the stores. */
+  why(runner) {
+    return this.#runners.get(runner) ?? this.#all;
+  }
+  /** `runner`'s lookup failed with `why`. */
+  failed(runner, why2) {
+    this.#runners.set(runner, why2);
+  }
+  /** Each file `run` completed, not kept because its runner read no store. */
+  ran(run10, why2) {
+    const reason2 = `the stores were not read: ${why2}`;
+    for (const ref3 of run10.report.completedFiles) this.#files.push({ ...ref3, reason: reason2 });
+    this.#tell();
+  }
+  /** `KeepOptions.decided` for the keeper: its decisions, with these files after them. */
+  keeperDecided() {
+    if (this.#decided === void 0) return void 0;
+    return (so) => {
+      this.#keeper = so;
+      this.#tell();
+    };
+  }
+  /** The files not kept here, by path, as `Keeper.notKeptFiles` gives its own. */
+  files() {
+    return new Map(this.#files.map((f) => [f.path, f.reason]));
+  }
+  #tell() {
+    try {
+      this.#decided?.({ ...this.#keeper, notKept: [...this.#keeper.notKept, ...this.#files] });
+    } catch {
+    }
+  }
+};
+
 // src/core/code/gate/stored.ts
 function openStored(options) {
-  const stores = readStores(options.commonDir);
-  if (stores === null) return null;
+  const read7 = readStoresOrWhy(options.commonDir);
+  const stores = "unread" in read7 ? { close: () => {
+  } } : read7;
+  const notRead2 = new NotRead("unread" in read7 ? read7.unread : void 0, options.decided);
+  const decided = notRead2.keeperDecided();
   const keeper3 = new Keeper({
     root: options.root,
     commonDir: options.commonDir,
     policy: options.policy,
     head: () => readHead(options.root),
     ...options.note === void 0 ? {} : { note: options.note },
-    ...options.decided === void 0 ? {} : { decided: options.decided }
+    ...decided === void 0 ? {} : { decided }
   });
   let keyer = null;
   const keyerOf = () => {
@@ -112850,8 +112964,15 @@ function openStored(options) {
     return new Map(files6.map((ref3) => [ref3, keyed.get(ref3)?.key ?? null]));
   };
   let told2 = false;
+  const unread = (runner, why2) => {
+    if (!told2) options.note?.(`the stores were not read, so every selected file runs: ${why2}`);
+    told2 = true;
+    notRead2.failed(runner, why2);
+    return /* @__PURE__ */ new Map();
+  };
   const worktreeId = worktreeIdFor(options.root);
   const stored4 = async (runner, files6) => {
+    if (notRead2.all !== void 0) return unread(runner, notRead2.all);
     try {
       const keyer2 = await keyerOf();
       const found4 = /* @__PURE__ */ new Map();
@@ -112877,10 +112998,7 @@ function openStored(options) {
       keeper3.expect(runner, keyer2.keys, keyer2.hasher, again2, { runtime, ...revisions });
       return found4;
     } catch (error) {
-      const why2 = error instanceof Error ? error.message : String(error);
-      if (!told2) options.note?.(`the stores were not read, so every selected file runs: ${why2}`);
-      told2 = true;
-      return /* @__PURE__ */ new Map();
+      return unread(runner, error instanceof Error ? error.message : String(error));
     }
   };
   const close = async () => {
@@ -112897,6 +113015,7 @@ function openStored(options) {
   };
   const peek = async (runner, files6) => {
     const found4 = /* @__PURE__ */ new Map();
+    if (notRead2.all !== void 0) return found4;
     for (const [ref3, at2] of await (await keyerOf()).keyed(files6)) {
       const evidence = evidenceAt(stores, runner, ref3, at2);
       if (evidence !== null) found4.set(ref3, evidence);
@@ -112906,9 +113025,13 @@ function openStored(options) {
   return {
     stored: stored4,
     peek,
-    ran: (run10) => keeper3.ran(run10),
+    ran: async (run10) => {
+      const why2 = notRead2.why(run10.runner);
+      if (why2 === void 0) await keeper3.ran(run10);
+      else notRead2.ran(run10, why2);
+    },
     flush: () => keeper3.flush(),
-    notKept: () => keeper3.notKeptFiles(),
+    notKept: () => new Map([...keeper3.notKeptFiles(), ...notRead2.files()]),
     kept: () => keeper3.keptFiles(),
     keys,
     close
@@ -112945,14 +113068,24 @@ function evidenceAt(stores, runner, ref3, { key: key3, loads: loads2 }) {
   };
 }
 function readStores(commonDir) {
+  const read7 = readStoresOrWhy(commonDir);
+  return "unread" in read7 ? null : read7;
+}
+function readStoresOrWhy(commonDir) {
   const paths = storePaths(commonDir);
   const codePath = codeStorePath(commonDir);
-  const mainDb = openReadOnly(paths.database, SCHEMA_VERSION);
-  const codeDb = openReadOnly(codePath, CODE_SCHEMA_VERSION);
-  if (mainDb === null || codeDb === null) {
-    if (mainDb !== null && mainDb !== "missing") mainDb.close();
-    if (codeDb !== null && codeDb !== "missing") codeDb.close();
-    return null;
+  const mainDb = readable2(readOnlyOrWhy(paths.database, SCHEMA_VERSION), "main", SCHEMA_VERSION);
+  const codeDb = readable2(
+    readOnlyOrWhy(codePath, CODE_SCHEMA_VERSION),
+    "code",
+    CODE_SCHEMA_VERSION
+  );
+  if (isUnread(mainDb) || isUnread(codeDb)) {
+    if (mainDb instanceof DatabaseSync10) mainDb.close();
+    if (codeDb instanceof DatabaseSync10) codeDb.close();
+    return {
+      unread: [mainDb, codeDb].flatMap((db) => isUnread(db) ? [db.unread] : []).join("; ")
+    };
   }
   const main2 = mainDb === "missing" ? void 0 : createStore(new Connection(mainDb), SCHEMA_VERSION, paths);
   const code = codeDb === "missing" ? void 0 : createCodeStore(new Connection(codeDb), CODE_SCHEMA_VERSION, codePath);
@@ -112964,6 +113097,17 @@ function readStores(commonDir) {
       code?.close();
     }
   };
+}
+var isUnread = (db) => typeof db === "object" && !(db instanceof DatabaseSync10);
+function readable2(opened3, name3, version2) {
+  if (opened3 === "missing" || opened3 instanceof DatabaseSync10) return opened3;
+  if ("found" in opened3) {
+    if (opened3.found === 0) return "missing";
+    return {
+      unread: `the ${name3} store has schema version ${opened3.found}, not this Squeal's ${version2}`
+    };
+  }
+  return opened3.busy ? "missing" : { unread: `the ${name3} store could not be read: ${opened3.error}` };
 }
 async function openKeyer(options, main2) {
   const temp = mkdtempSync10(join96(tmpdir11(), "squeal-gate-keys-"));
@@ -114840,7 +114984,7 @@ async function prepareRuntimeUpdate(options) {
 // src/harness/codex/runtime-update/lock.ts
 import { mkdirSync as mkdirSync22, readFileSync as readFileSync58, rmSync as rmSync24 } from "node:fs";
 import { dirname as dirname41 } from "node:path";
-import { DatabaseSync as DatabaseSync10 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync11 } from "node:sqlite";
 var STALE_LOCK_MS = 10 * 6e4;
 var POLL_MS = 100;
 async function acquireLock(data2, options = {}) {
@@ -114856,7 +115000,7 @@ async function acquireLock(data2, options = {}) {
 function tryLock2(data2, now) {
   const path = lockFile(data2);
   mkdirSync22(dirname41(path), { recursive: true });
-  const db = new DatabaseSync10(`${path}.sqlite`);
+  const db = new DatabaseSync11(`${path}.sqlite`);
   try {
     db.exec("PRAGMA busy_timeout = 0");
     db.exec("BEGIN EXCLUSIVE");
@@ -116081,7 +116225,7 @@ init_schema2();
 init_git_layout();
 init_notes();
 init_events2();
-import { randomUUID as randomUUID19 } from "node:crypto";
+import { randomUUID as randomUUID20 } from "node:crypto";
 import { dirname as dirname81 } from "node:path";
 import { setTimeout as sleep24 } from "node:timers/promises";
 import { fileURLToPath as fileURLToPath23 } from "node:url";
@@ -116092,7 +116236,7 @@ init_marks();
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { mkdirSync as mkdirSync23, renameSync as renameSync8, rmSync as rmSync26, unlinkSync as unlinkSync2, writeFileSync as writeFileSync16 } from "node:fs";
 import { dirname as dirname43 } from "node:path";
-import { DatabaseSync as DatabaseSync11 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync12 } from "node:sqlite";
 function markStart(lockFile2, lock2) {
   const own2 = { pid: process.pid, startTime: startTimeOf(process.pid) };
   writeMark3(startMarkFor(lockFile2), own2);
@@ -116126,7 +116270,7 @@ function writeStopFile(lockFile2, mark) {
 var STOP_LOCK_BUSY_MS = 2e3;
 function withStopFileLock(lockFile2, fn, busyTimeoutMs = STOP_LOCK_BUSY_MS) {
   mkdirSync23(dirname43(lockFile2), { recursive: true });
-  const db = new DatabaseSync11(stopLockFor(lockFile2));
+  const db = new DatabaseSync12(stopLockFor(lockFile2));
   try {
     db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(busyTimeoutMs))}`);
     db.exec("PRAGMA locking_mode = EXCLUSIVE");
@@ -118117,11 +118261,11 @@ var CommitDesk = class {
 // src/core/daemon/handlers.ts
 init_common();
 init_daemon();
-import { randomUUID as randomUUID14 } from "node:crypto";
+import { randomUUID as randomUUID15 } from "node:crypto";
 
 // src/core/daemon/request-desk.ts
 init_common();
-import { randomUUID as randomUUID12 } from "node:crypto";
+import { randomUUID as randomUUID13 } from "node:crypto";
 var REMEMBERED = 16;
 var RequestDesk = class {
   #context;
@@ -118141,7 +118285,7 @@ var RequestDesk = class {
         `the daemon's store is at schema ${storeSchema}, not ${request.storeSchema}`
       );
     }
-    const requestId = this.#context.idOf?.(request) ?? randomUUID12();
+    const requestId = this.#context.idOf?.(request) ?? randomUUID13();
     const taken2 = this.#states.get(requestId);
     if (taken2 !== void 0) return this.#answer(requestId, taken2.outcome);
     const state = { outcome: null };
@@ -118191,7 +118335,7 @@ init_version();
 
 // src/core/daemon/write-desk.ts
 init_common();
-import { randomUUID as randomUUID13 } from "node:crypto";
+import { randomUUID as randomUUID14 } from "node:crypto";
 var LEASE_TTL_MS = 5e3;
 var STOPPING = "daemon is stopping";
 var REMEMBERED2 = 64;
@@ -118199,6 +118343,8 @@ var WriteDesk = class {
   #context;
   #lease = null;
   #issued = /* @__PURE__ */ new Set();
+  /** Tokens released before they were issued: a lease asked under one is not granted (row 011-439). */
+  #withdrawn = /* @__PURE__ */ new Set();
   #writes = /* @__PURE__ */ new Map();
   constructor(context2) {
     this.#context = context2;
@@ -118228,9 +118374,13 @@ var WriteDesk = class {
   lease(request) {
     const other = this.#otherWorktree(request.worktreeId);
     if (other !== null) return other;
+    if (request.token !== void 0 && this.#withdrawn.has(request.token)) {
+      return errorResponse("the lease was released before it was granted");
+    }
     const current2 = this.#current();
     if (current2 !== null) return this.#leaseAnswer(null, current2.holder);
-    const token2 = randomUUID13();
+    const asked = request.token;
+    const token2 = asked === void 0 || this.#issued.has(asked) ? randomUUID14() : asked;
     this.#lease = {
       token: token2,
       holder: request.holder,
@@ -118246,9 +118396,20 @@ var WriteDesk = class {
   get leased() {
     return this.#current() !== null;
   }
+  /**
+   * Ends the lease `request.token` holds. A token not issued yet is
+   * withdrawn (row 011-439): its client stopped waiting for the lease's
+   * answer, so a lease asked under it later is not granted, and one granted
+   * before ends here. Neither is left with no write and no release.
+   */
   release(request) {
-    const refused = this.#otherWorktree(request.worktreeId) ?? this.#unknownToken(request.token);
-    if (refused !== null) return refused;
+    const other = this.#otherWorktree(request.worktreeId);
+    if (other !== null) return other;
+    const refused = this.#unknownToken(request.token);
+    if (refused !== null) {
+      remember2(this.#withdrawn, request.token);
+      return refused;
+    }
     const lease = this.#lease;
     if (lease?.token === request.token) {
       if (lease.pending > 0) lease.releasing = true;
@@ -118270,7 +118431,7 @@ var WriteDesk = class {
       lease.pending++;
       if (request.release) lease.releasing = true;
     }
-    const requestId = randomUUID13();
+    const requestId = randomUUID14();
     const state = { written: null, error: null };
     this.#writes.set(requestId, state);
     for (const old of this.#writes.keys()) {
@@ -118473,7 +118634,7 @@ function createHandlers(context2) {
       case "run-all": {
         if (context2.phase() === "stopping") return errorResponse("daemon is stopping");
         context2.onActivity();
-        const requestId = randomUUID14();
+        const requestId = randomUUID15();
         const state = { checkpoint: null, error: null };
         remember3(requests, requestId, state);
         const full = {
@@ -118499,7 +118660,7 @@ function createHandlers(context2) {
       case "run-slow": {
         if (context2.phase() === "stopping") return errorResponse("daemon is stopping");
         context2.onActivity();
-        const requestId = randomUUID14();
+        const requestId = randomUUID15();
         const state = { requested: null, error: null };
         remember3(slowRequests, requestId, state);
         const request2 = context2.requestSlowSuite?.() ?? Promise.reject(new Error(SLOW_NOT_SUPPORTED));
@@ -118536,7 +118697,7 @@ function createHandlers(context2) {
         if (context2.phase() === "stopping") return errorResponse("daemon is stopping");
         if (context2.requestSync === void 0) return errorResponse("this daemon cannot sync");
         context2.onActivity();
-        const requestId = randomUUID14();
+        const requestId = randomUUID15();
         const state = { revision: null, readers: null, error: null };
         remember3(syncRequests, requestId, state);
         context2.requestSync(request.paths).then(
@@ -118558,7 +118719,7 @@ function createHandlers(context2) {
       case "hold": {
         if (context2.phase() === "stopping") return errorResponse("daemon is stopping");
         if (context2.requestHold === void 0) return errorResponse("this daemon cannot hold");
-        const requestId = randomUUID14();
+        const requestId = randomUUID15();
         const state = { holding: null, error: null };
         remember3(holdRequests, requestId, state);
         context2.requestHold().then(
@@ -118581,7 +118742,7 @@ function createHandlers(context2) {
         if (context2.requestRemoteSleep === void 0) {
           return errorResponse("this daemon has no remote lane to sleep");
         }
-        const requestId = randomUUID14();
+        const requestId = randomUUID15();
         const state = { outcome: null, error: null };
         remember3(sleepRequests, requestId, state);
         context2.requestRemoteSleep().then(
@@ -119232,7 +119393,7 @@ var VACANT_LOCK_WAIT_MS = 3e4;
 // src/core/daemon/notes.ts
 init_notes();
 init_paths();
-import { DatabaseSync as DatabaseSync12 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync13 } from "node:sqlite";
 function writeNote(store, worktreeId, note, log) {
   try {
     appendNote(store, worktreeId, note);
@@ -119243,7 +119404,7 @@ function writeNote(store, worktreeId, note, log) {
 function noteInNewerStore(commonDir, worktreeId, note) {
   let db;
   try {
-    db = new DatabaseSync12(storePaths(commonDir).database);
+    db = new DatabaseSync13(storePaths(commonDir).database);
     db.exec("PRAGMA busy_timeout = 2000");
     const columns = db.prepare("SELECT name FROM pragma_table_info('meta')").all();
     const names9 = new Set(columns.map((c) => String(c.name)));
@@ -120105,7 +120266,7 @@ init_store_records();
 import { createHash as createHash48 } from "node:crypto";
 import { existsSync as existsSync57, mkdirSync as mkdirSync33, rmSync as rmSync34 } from "node:fs";
 import { join as join153 } from "node:path";
-import { DatabaseSync as DatabaseSync13 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync14 } from "node:sqlite";
 function waiterLockPath(locksDir, consumer) {
   const id = createHash48("sha256").update(JSON.stringify([consumer.worktreeId, consumer.sessionId, consumer.agentId])).digest("hex").slice(0, 16);
   return join153(locksDir, `waiter-${id}.sqlite`);
@@ -120130,7 +120291,7 @@ function waiterLockState(locksDir, consumer) {
   return "free";
 }
 function lock(path) {
-  const db = new DatabaseSync13(path);
+  const db = new DatabaseSync14(path);
   try {
     db.exec("PRAGMA busy_timeout = 0");
     db.exec("PRAGMA locking_mode = EXCLUSIVE");
@@ -121063,7 +121224,7 @@ function sparedBy(byToken, entry4) {
       if (group.pgid === entry4.pgrp && entry4.start >= group.start) return run10;
   return null;
 }
-function workersOf(self = process.pid) {
+function workersOf2(self = process.pid) {
   const tree = /* @__PURE__ */ new Set([self]);
   for (const queue = [self]; queue.length > 0; ) {
     const pid = queue.pop();
@@ -121136,7 +121297,7 @@ var PROC_RUNS = process.platform === "linux" ? {
 
 // src/core/daemon/run-groups-watch.ts
 init_reverse_index();
-import { randomUUID as randomUUID15 } from "node:crypto";
+import { randomUUID as randomUUID16 } from "node:crypto";
 var AT_RUN_TTL_MS = 60 * 60 * 1e3;
 var AtRunRequests = class {
   #requests = /* @__PURE__ */ new Map();
@@ -121172,11 +121333,11 @@ var AtRunRequests = class {
 function flagAccepted(requests, requested, options) {
   const files6 = requested?.newlyQueued ?? [];
   if (options?.at !== true || requested === null || files6.length === 0) return;
-  requests.accepted(requested.coveredId ?? randomUUID15(), files6);
+  requests.accepted(requested.coveredId ?? randomUUID16(), files6);
 }
 function withRunGroups(runner, options) {
   const stop2 = options.stop ?? stopRuns;
-  const workers = options.workers ?? (() => workersOf());
+  const workers = options.workers ?? (() => workersOf2());
   const releaseLane = runner.releaseLane?.bind(runner);
   const recheck = runner.recheck?.bind(runner);
   const globalSetups = runner.globalSetups?.bind(runner);
@@ -121196,7 +121357,7 @@ function withRunGroups(runner, options) {
     async run(testFiles3, runOptions) {
       if (process.platform !== "linux" || !options.requests.flagged(testFiles3))
         return runner.run(testFiles3, runOptions);
-      const run10 = { token: randomUUID15(), runId: runOptions.runId, groups: [] };
+      const run10 = { token: randomUUID16(), runId: runOptions.runId, groups: [] };
       options.record.add(run10);
       const childEnv2 = { ...runOptions.childEnv, [RUN_GROUP_VARIABLE]: run10.token };
       try {
@@ -121353,7 +121514,7 @@ var Daemon = class {
   #socketPath;
   #startedAt;
   /** Drawn at start: with the version and `#startedAt`, its incarnation (task 001-270). */
-  #token = randomUUID19();
+  #token = randomUUID20();
   /** The incarnation registered before this daemon's (`predecessorIncarnation`, task 001-268). */
   #predecessor = void 0;
   /** Its start resumes a rest (`resumesRest`, read before it registers; row 011-91). */
@@ -124403,7 +124564,7 @@ init_git_layout();
 init_command_hold();
 init_hold_rows();
 import { spawn as spawn21 } from "node:child_process";
-import { randomUUID as randomUUID20 } from "node:crypto";
+import { randomUUID as randomUUID21 } from "node:crypto";
 import { constants as constants14 } from "node:os";
 import { setTimeout as sleep25 } from "node:timers/promises";
 var HOLD_WAIT_MS = 3e3;
@@ -124511,7 +124672,7 @@ function parse14(args2) {
 }
 async function begin(root, parsed3, since, boundMs) {
   const held4 = {
-    token: randomUUID20(),
+    token: randomUUID21(),
     since,
     until: since + parsed3.maxMs,
     command: parsed3.command.join(" ")
@@ -127765,7 +127926,7 @@ function endOf5(files6, ref3) {
 }
 
 // src/cli/proof-green.ts
-import { randomUUID as randomUUID22 } from "node:crypto";
+import { randomUUID as randomUUID23 } from "node:crypto";
 import { setTimeout as sleep34 } from "node:timers/promises";
 
 // src/core/commit/at-keys-checkout.ts
@@ -130435,7 +130596,7 @@ function bucketsOf(policy, side) {
 init_reverse_index();
 
 // src/cli/status-at-call-sides.ts
-import { randomUUID as randomUUID21 } from "node:crypto";
+import { randomUUID as randomUUID22 } from "node:crypto";
 import { existsSync as existsSync89 } from "node:fs";
 import { join as join224 } from "node:path";
 init_git();
@@ -130459,7 +130620,7 @@ async function queueBoth(input, side) {
   const { root, commit, paths } = input.place;
   const { daemons, bound, askBy } = side;
   const changed2 = await changedPaths4(root, commit);
-  const owner2 = randomUUID21();
+  const owner2 = randomUUID22();
   let selected2 = () => {
   };
   const later = new Promise((resolve62) => {
@@ -133111,7 +133272,7 @@ async function withGreenDaemon(input, body2) {
   }
   let ran = 0;
   const run10 = { daemons: input.daemons, root: input.root, tree, commonDir, by, at: at2 };
-  const owner2 = randomUUID22();
+  const owner2 = randomUUID23();
   let asked = null;
   const open8 = {
     keyed,
@@ -136449,7 +136610,7 @@ function machineOf2(records, target, worktreeId) {
 
 // src/core/ps/work.ts
 import { existsSync as existsSync98, statSync as statSync52 } from "node:fs";
-import { DatabaseSync as DatabaseSync14 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync15 } from "node:sqlite";
 init_policy2();
 init_harness_process();
 init_json();
@@ -136520,7 +136681,7 @@ function openReadOnly3(path) {
     const held4 = wal !== void 0 && existsSync98(`${path}-shm`);
     if (!held4 && (wal?.size ?? 0) > 0)
       return `its store ${path} has a WAL whose commits cannot be read without creating its -shm`;
-    db = new DatabaseSync14(held4 ? path : immutableUrl(path), { readOnly: true });
+    db = new DatabaseSync15(held4 ? path : immutableUrl(path), { readOnly: true });
     db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
     const version2 = Number(db.prepare("PRAGMA user_version").get()?.user_version);
     if (version2 >= READS_SCHEMA) return { db, file: held4 ? null : file };
@@ -136776,7 +136937,7 @@ async function readWindow2(o) {
   const costs = measure(source2, first2, read7, measured2(found4, attribution));
   const locksAgain = source2.locks();
   const discovery = lockedAgain(source2, found4, [locks, locksAgain]);
-  const readable2 = [locks, locksAgain].filter((l) => l !== null).length;
+  const readable3 = [locks, locksAgain].filter((l) => l !== null).length;
   const daemonPids = new Set(discovery.daemons.map((d) => d.row.pid));
   const pool2 = readPool(source2, places, daemonPids, [locks, locksAgain], read7.host.cpus);
   const second = { ...read7, table: only(read7.table, pids3) };
@@ -136788,7 +136949,7 @@ async function readWindow2(o) {
     now,
     places,
     source: source2,
-    locksRead: readable2 === 2 ? "both" : readable2 === 1 ? "one" : "none",
+    locksRead: readable3 === 2 ? "both" : readable3 === 1 ? "one" : "none",
     discovery,
     first: { sample: first2, work: work.work, attribution },
     second: {
@@ -141448,7 +141609,7 @@ init_open2();
 init_lock();
 init_paths4();
 import { existsSync as existsSync104, statSync as statSync55 } from "node:fs";
-import { DatabaseSync as DatabaseSync15 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync16 } from "node:sqlite";
 init_test_pause();
 init_version();
 init_common();
@@ -141993,7 +142154,7 @@ function statKey2(path) {
 function readUserVersion(path) {
   let db = null;
   try {
-    db = new DatabaseSync15(path, { readOnly: true });
+    db = new DatabaseSync16(path, { readOnly: true });
     return Number(Object.values(db.prepare("PRAGMA user_version").get() ?? {})[0] ?? 0);
   } catch {
     return 0;

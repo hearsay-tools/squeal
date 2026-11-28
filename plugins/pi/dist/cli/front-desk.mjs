@@ -501,18 +501,8 @@ function isKeepRequest(request) {
 }
 function parseWriteRequest(request) {
   switch (request.type) {
-    case "lease": {
-      if (!isText2(request.worktreeId)) return '"worktreeId" must be a non-empty string';
-      if (typeof request.holder !== "string") return '"holder" must be a string';
-      const process2 = parseProcess(request.process);
-      if (typeof process2 === "string") return process2;
-      return {
-        type: "lease",
-        worktreeId: request.worktreeId,
-        holder: request.holder,
-        ...process2 === null ? {} : { process: process2 }
-      };
-    }
+    case "lease":
+      return parseLease(request);
     case "release":
       if (!isText2(request.worktreeId)) return '"worktreeId" must be a non-empty string';
       if (!isText2(request.token)) return '"token" must be a non-empty string';
@@ -540,6 +530,22 @@ function parseWriteRequest(request) {
     default:
       return void 0;
   }
+}
+function parseLease(request) {
+  if (!isText2(request.worktreeId)) return '"worktreeId" must be a non-empty string';
+  if (typeof request.holder !== "string") return '"holder" must be a string';
+  const process2 = parseProcess(request.process);
+  if (typeof process2 === "string") return process2;
+  if (request.token !== void 0 && !isText2(request.token)) {
+    return '"token" must be a non-empty string';
+  }
+  return {
+    type: "lease",
+    worktreeId: request.worktreeId,
+    holder: request.holder,
+    ...process2 === null ? {} : { process: process2 },
+    ...request.token === void 0 ? {} : { token: request.token }
+  };
 }
 function parseWriteQuery(request) {
   if (request.type === "write-status") {
@@ -1043,6 +1049,8 @@ var WriteDesk = class {
   #context;
   #lease = null;
   #issued = /* @__PURE__ */ new Set();
+  /** Tokens released before they were issued: a lease asked under one is not granted (row 011-439). */
+  #withdrawn = /* @__PURE__ */ new Set();
   #writes = /* @__PURE__ */ new Map();
   constructor(context) {
     this.#context = context;
@@ -1072,9 +1080,13 @@ var WriteDesk = class {
   lease(request) {
     const other = this.#otherWorktree(request.worktreeId);
     if (other !== null) return other;
+    if (request.token !== void 0 && this.#withdrawn.has(request.token)) {
+      return errorResponse("the lease was released before it was granted");
+    }
     const current = this.#current();
     if (current !== null) return this.#leaseAnswer(null, current.holder);
-    const token = randomUUID3();
+    const asked = request.token;
+    const token = asked === void 0 || this.#issued.has(asked) ? randomUUID3() : asked;
     this.#lease = {
       token,
       holder: request.holder,
@@ -1090,9 +1102,20 @@ var WriteDesk = class {
   get leased() {
     return this.#current() !== null;
   }
+  /**
+   * Ends the lease `request.token` holds. A token not issued yet is
+   * withdrawn (row 011-439): its client stopped waiting for the lease's
+   * answer, so a lease asked under it later is not granted, and one granted
+   * before ends here. Neither is left with no write and no release.
+   */
   release(request) {
-    const refused = this.#otherWorktree(request.worktreeId) ?? this.#unknownToken(request.token);
-    if (refused !== null) return refused;
+    const other = this.#otherWorktree(request.worktreeId);
+    if (other !== null) return other;
+    const refused = this.#unknownToken(request.token);
+    if (refused !== null) {
+      remember(this.#withdrawn, request.token);
+      return refused;
+    }
     const lease = this.#lease;
     if (lease?.token === request.token) {
       if (lease.pending > 0) lease.releasing = true;
