@@ -382,6 +382,12 @@ export interface StatusHeader {
    */
   readonly testFilesListed?: boolean;
   /**
+   * Spec 026 D14.6 (row 026-44): `dormant` while the remote waits for test
+   * work before it connects. Absent otherwise. The header reads it only
+   * while the test files are not listed; status reads it always.
+   */
+  readonly remoteState?: "dormant";
+  /**
    * `true` while the daemon waits for an install and lists and runs nothing
    * (`readInstallWait`; spec 001 D5 as amended, task 001-100). Set by
    * `readHeader` only when `true`; absent reads as not waiting.
@@ -994,11 +1000,6 @@ export interface StatusSnapshot extends StatusHeader {
    * no remote lane is named for the worktree.
    */
   readonly remote?: string;
-  /**
-   * Spec 026 D14.6 (row 026-44): `dormant` while the remote waits for test
-   * work before it connects. Absent otherwise.
-   */
-  readonly remoteState?: "dormant";
   /**
    * Spec 027 D7.3 (row 027-06): each container target's state and key
    * mode in one line, which plain status prints as `Containers:`, such as

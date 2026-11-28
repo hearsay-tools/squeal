@@ -2,6 +2,7 @@ import { readPolicy } from "../daemon/policy.js";
 import { runsVitest } from "../daemon/runner.js";
 import { readInstallWait } from "../scheduler/install-wait.js";
 import { covers, readRefined } from "../scheduler/refined.js";
+import { readRemoteSummary, remoteDormant } from "../status/remote-status.js";
 import type { RevisionNumber, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
@@ -119,6 +120,7 @@ export function headerWith(
     part.counted;
   const optimizerOff = readOptimizerOff(store, worktreeId);
   const runnerPartPending = !covers(refinedRevision, revision);
+  const testFilesListed = part.listed || (!awaiting && last !== null);
   return {
     revision,
     ...(commit === undefined ? {} : { commit }),
@@ -131,7 +133,9 @@ export function headerWith(
       lastCompletedRevision: last?.revision ?? null,
       ...(lane === null ? {} : { lane }),
     },
-    testFilesListed: part.listed || (!awaiting && last !== null),
+    testFilesListed,
+    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant.
+    ...(testFilesListed ? {} : dormantField(store, worktreeId)),
     inheritedCount,
     inheritedFileLevelCount,
     ...(importedCount === 0 ? {} : { importedCount }),
@@ -144,6 +148,11 @@ export function headerWith(
     ...installFields(wait),
     ...(optimizerOff === undefined ? {} : { optimizerOff }),
   };
+}
+
+/** Spec 026 D14.6: `remoteState` while the remote summary says it is dormant. */
+function dormantField(store: Store, worktreeId: WorktreeId): Pick<StatusHeader, "remoteState"> {
+  return remoteDormant(readRemoteSummary(store, worktreeId)) ? { remoteState: "dormant" } : {};
 }
 
 /** The install wait's fields: awaited, the workspaces it misses, and the command that ends it. */
