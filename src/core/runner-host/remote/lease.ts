@@ -221,7 +221,12 @@ export async function releaseLease(
       });
       const record = released ?? freed.find((m) => isKey(m, key));
       if (record === undefined || !shareable(record)) return freed;
-      const doomed = evictions(freed, record as MachineGroup, options.cap, clock);
+      const group = {
+        provider: record.provider,
+        repositoryKey: record.repositoryKey,
+        template: record.template ?? "",
+      };
+      const doomed = evictions(freed, group, options.cap, clock);
       evicted = doomed.map(({ record: r }) => ({ ...r, status: "deleting" }));
       return freed.map((m) => evicted.find((e) => isKey(e, m)) ?? m);
     },
