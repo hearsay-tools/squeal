@@ -3140,6 +3140,26 @@ Spec folder `specifications/026-tiered-and-cloud-execution/` (stage: approved, h
 |---|---|---|---|
 | 026-43 (from `remote-parked-machines`) delete a remote machine no daemon has used for `deleteUnusedHours` | released 2026-11-28 in 0.1.668 (tag `squeal--v0.1.668` at `ee8a0fecb`, hub `faf33de`, released by coordinator b468025e); was: done (on main in 0.1.667, not released, coordinator 09786adb, 2026-11-28; candidate `cand/0.1.667` at `14f8c9917`, CI 46090990933 green; reviews `reviews/0.1.667.md` FAIL (B1, B2), `reviews/0.1.667-r2.md` PASS after wave 16.5; worker 0a8f9945, reviewer 0bb40f0b); was: repair (review `reviews/0.1.667.md` FAIL on `5f1a55e7c`: B1 unreadable store read as no daemon, B2 a reattach after the recheck still deleted; wave 16.5 brief `tasks/wave-16.5.md`, worker 0a8f9945 resumed, coordinator 09786adb, 2026-11-28; approved, the human, 2026-11-28) | D7.3 item 4, D12.3, D12.5. A `detached` record gets `detachedAt`; the prune at daemon start and `squeal remote prune` release (new reason `unused`: agent37 deletes) and forget a record detached longer than `deleteUnusedHours` (`remote.json` lane, default 24, `0` never), or one of this scope marked awake or sleeping whose worktree has no live daemon and whose `lastUsedAt` is older. Recheck before release as 026-37 does. `remote list` shows how long each detached machine has had no daemon. | Tests: past and under the limit, `0`, old record without `detachedAt`, crashed and live daemon, a reattach between read and release keeps the machine, a later daemon gets a new machine, `remote list` text and JSON. Lint, typecheck, affected checks. |
 
+### Wave 17: Slice 1, dormant remote start and the shared-machine registry (approved, the human 2026-11-28, session `1f47b4e0`; spec Part 3; brief `specifications/026-tiered-and-cloud-execution/tasks/wave-17.md`)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 026-44 dormant remote start | planned (coordinator 89a1b584) | D14, D17.1: `start` lane field (`on-demand` default for agent37), `remoteDormant` predicate apart from `keyingDeferred`, test-relevant wake hint, snapshot reads never wake, `tests not listed: remote dormant`, first wake waits for the remote | Fresh worktree: 0 provider calls, 0 runner hosts; docs edit, snapshot status and Stop with nothing owed stay dormant; code edit or `squeal run` wakes once; `ssh` stays eager |
+| 026-45 shared-machine registry: leases and keep cap | planned (coordinator 89a1b584) | D15.1-3, D15.7-8, D17.2: `template`, `lastWorktreeId`, `lease` on records; claim by repository and template; 60 s heartbeat, 10 min expiry; `keep` (default 1) and `keepHours` (default 8, `deleteUnusedHours` alias); prune; `remote list` | Claim order and exclusion proven with two processes; foreign fresh lease never taken; keep cap evicts gone-worktree then oldest; old records parse |
+
+### Wave 18: Slice 1, daemon side and handoff (planned; briefs written after wave 17 integrates)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 026-46 daemon claims, heartbeats and releases leases | planned | D15.3-6: `machine-share.ts` claims before acquire and passes `MachineRequest.claimed`; heartbeat timer; lease release at idle sleep (default 5 min) and exit; re-claim on reach; exit eviction bounded to 20 s | Idle release lets a second worktree claim the machine; the first re-claims another with no lost result; 3 exits with `keep: 1` delete 2 at once |
+| 026-47 per-repository remote tree and machine handoff | planned | D16: one tree per repository on shareable machines, agent37 and `command` reuse of the claimed record, repo-scoped names, switch cleanup with `owner.json` | Worktree A's test-created file is gone before worktree B lists or runs; `node_modules` and `.git` stay; install reruns after a cleanup that deleted files |
+
+### Wave 19: Slice 1 proof (planned)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 026-48 Slice 1 end-to-end tests | planned | Slice 1 required tests 1-7 through the shipped daemon with the mock Agent37 API (`test/e2e/spec-026-remote*.ts`) | All seven cases pass; old `remote.json` with `deleteUnusedHours` and static `ssh` unchanged |
+
 ## Feature 027: Docker execution
 
 Spec folder `specifications/027-docker-execution/` (stage: approved, human 2026-11-26: Stage 1 slot isolation + env templating + empty-editable refinement; Stage 2 container runner-host over `docker exec -i` requiring Node 22.19+ in image, `build-content` default / `image-id` opt-in keying). Coordinator `017fb3d3`.
