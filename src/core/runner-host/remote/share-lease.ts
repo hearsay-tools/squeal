@@ -54,6 +54,13 @@ export interface ShareLease {
   hold(id: string): void;
   /** Whether this share holds the lease on machine `id`, as far as it knows. */
   holds(id: string): boolean;
+  /**
+   * Review 0.1.670 B2: `holds(id)`, and the registry confirmed it (a claim,
+   * the record written, or a renewal) within the heartbeat's period on the
+   * share's clock. False after a longer pause, such as a suspended host,
+   * whatever renewal is still pending: the share then claims again.
+   */
+  confirmed(id: string): boolean;
   /** The machine whose lease it holds; `null`: none. */
   held(): string | null;
   /** The heartbeat stopped and the lease forgotten here, the registry left as it is. */
@@ -73,6 +80,8 @@ export function shareLease(options: ShareLeaseOptions): ShareLease {
   const claimant = { ...options.claimant, scope: owner.scope };
   const live = options.daemonLive === undefined ? {} : { daemonLive: options.daemonLive };
   let held: string | null = null;
+  /** B2: when the registry last confirmed the lease held, on the share's clock. */
+  let confirmedAt = Number.NEGATIVE_INFINITY;
   let timer: NodeJS.Timeout | null = null;
   /** Each hold or drop; a renewal answered after another began says nothing. */
   let generation = 0;
@@ -81,20 +90,27 @@ export function shareLease(options: ShareLeaseOptions): ShareLease {
     if (timer !== null) clearInterval(timer);
     timer = null;
   };
-  const hold = (id: string) => {
+  /** The lease on `id` held, as the registry confirmed it `seen` (the time its edit wrote). */
+  const hold = (id: string, seen = options.now()) => {
     stop();
     held = id;
+    confirmedAt = seen;
     const at = ++generation;
     let renewing = false;
     timer = setInterval(() => {
       if (renewing) return;
       renewing = true;
+      const renewedAt = options.now();
       renewLease({ provider: claimant.provider, id }, owner, {
         env,
-        at: options.now() as EpochMs,
+        at: renewedAt as EpochMs,
       })
         .then((still) => {
-          if (still || generation !== at) return;
+          if (generation !== at) return;
+          if (still) {
+            confirmedAt = renewedAt;
+            return;
+          }
           stop();
           held = null;
           generation++;
@@ -117,18 +133,20 @@ export function shareLease(options: ShareLeaseOptions): ShareLease {
 
   return {
     async claim(signal) {
+      const at = options.now();
       const claimed = await claimLease(claimant, {
         env,
-        at: options.now() as EpochMs,
+        at: at as EpochMs,
         ...live,
         ...(signal === undefined ? {} : { signal }),
       });
       if (claimed === null) drop();
-      else hold(claimed.id);
+      else hold(claimed.id, at);
       return claimed;
     },
-    hold,
+    hold: (id) => hold(id),
     holds: (id) => held === id,
+    confirmed: (id) => held === id && options.now() - confirmedAt <= options.heartbeatMs,
     held: () => held,
     drop,
     async release(key, status) {

@@ -429,8 +429,9 @@ export function shareMachine(options: ShareOptions): MachineShare {
    */
   const claimFirst = async (leased: boolean): Promise<MachineRecord | null> => {
     if (leased) {
+      // Review 0.1.670 B2: after a pause longer than the heartbeat, the registry says whose it is.
       const claimed =
-        machine === null || !awake || !lease.holds(machine.id) ? await reclaim() : null;
+        machine === null || !awake || !lease.confirmed(machine.id) ? await reclaim() : null;
       if (released) throw refused();
       return claimed;
     }
