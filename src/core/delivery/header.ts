@@ -67,7 +67,22 @@ function unlistedLine(header: StatusHeader, command: string): string | null {
       `running; \`${command} start\` starts one.${diedText(daemon)}`
     );
   }
+  // Spec 026 D14.6 (row 026-44): a dormant remote is why, not a start still going on.
+  if (header.remoteState === "dormant") {
+    return `${revisionPrefix(header)}${dormantText(command)}${daemonText(header, command, true)}`;
+  }
   return `${revisionPrefix(header)}${noResultsText(command)}${daemonText(header, command, true)}`;
+}
+
+/**
+ * Spec 026 D14.6: the unlisted line of a dormant worktree, in place of "still starting". It
+ * never borrows another worktree's list; a code edit or a run wakes the remote.
+ */
+export function dormantText(command: string): string {
+  return (
+    "Tests not listed: remote dormant (starts on first code edit or squeal run). " +
+    `\`${command} status --wait 60000 <path>...\` on a code path wakes it and waits for its files.`
+  );
 }
 
 /**
