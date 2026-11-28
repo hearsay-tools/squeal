@@ -62,7 +62,7 @@ interface Opened {
 function open(
   name: string,
   extra: Partial<RemoteLane> = {},
-  more: { heartbeatMs?: number; evictMs?: number; kind?: string } = {},
+  more: { heartbeatMs?: number; evictMs?: number; kind?: string; now?: () => number } = {},
 ): Opened {
   const root = join(dir, name) as AbsolutePath;
   mkdirSync(root, { recursive: true });
@@ -101,6 +101,7 @@ function open(
     idleReleased: (minutes) => idle.push(minutes),
     ...(more.heartbeatMs === undefined ? {} : { heartbeatMs: more.heartbeatMs }),
     ...(more.evictMs === undefined ? {} : { evictMs: more.evictMs }),
+    ...(more.now === undefined ? {} : { now: more.now }),
   });
   onTestFinished(() => share.release());
   return { share, logs, idle, root };
@@ -226,6 +227,66 @@ describe("a lease of the same worktree ID in another scope (review 0.1.670 B1)",
     // The share still holds it: its exit lets it go.
     await a.share.release();
     expect(recordOf(id)).toMatchObject({ status: "detached", lease: null });
+  });
+});
+
+describe("a reach after a pause longer than the heartbeat (review 0.1.670 B2)", () => {
+  const MINUTE = 60_000;
+  /** Worktree `a`'s share on a clock the test moves, as a suspended host's would jump. */
+  async function paused() {
+    let clock = Date.now();
+    const a = open("a", {}, { now: () => clock });
+    await a.share.reach();
+    const first = idOf(a) as string;
+    // 11 minutes pass with no heartbeat delivered: the timer is still pending.
+    clock += 11 * MINUTE;
+    return { a, first, at: () => clock, move: (ms: number) => (clock += ms) };
+  }
+
+  it("claims another machine when another scope took the expired lease meanwhile", async () => {
+    const { a, first, at } = await paused();
+    const taken = await claimFrom("b", "foreign-host mnt:[9]", at());
+    expect(taken?.id).toBe(first);
+    expect(a.share.awake()).toBe(true);
+    const { machine } = await a.share.reach();
+    expect(machine.id).not.toBe(first);
+    expect(cloud.calls).toEqual([`acquire ${first}`, `acquire ${machine.id}`]);
+    expect(recordOf(first)?.lease).toMatchObject({ worktreeId: "b" });
+    expect(recordOf(machine.id)?.lease).toMatchObject({ worktreeId: "a" });
+    expect(a.logs).toContainEqual(expect.stringMatching(/is no longer this worktree's/));
+  });
+
+  it("claims another machine when a prune is deleting its machine", async () => {
+    const { a, first } = await paused();
+    await changeMachinesSoon(env, (machines) =>
+      machines.map((m) => (m.id === first ? { ...m, status: "deleting" } : m)),
+    );
+    const { machine } = await a.share.reach();
+    expect(machine.id).not.toBe(first);
+    expect(cloud.calls).toEqual([`acquire ${first}`, `acquire ${machine.id}`]);
+    // The prune that claimed it releases it.
+    expect(recordOf(first)?.status).toBe("deleting");
+  });
+
+  it("keeps its machine after the pause while its lease still stands, renewed by the claim", async () => {
+    const { a, first, at } = await paused();
+    const { machine } = await a.share.reach();
+    expect(machine.id).toBe(first);
+    expect(cloud.calls).toEqual([`acquire ${first}`]);
+    expect(recordOf(first)?.lease?.leaseSeenAt).toBe(at());
+  });
+
+  it("reads no registry for a reach within the heartbeat of the last claim or renewal", async () => {
+    let clock = Date.now();
+    const a = open("a", {}, { now: () => clock });
+    await a.share.reach();
+    const id = idOf(a);
+    const seen = recordOf(id)?.lastUsedAt;
+    clock += 30_000;
+    await a.share.reach();
+    // No claim was written: the record is as the first reach left it.
+    expect(recordOf(id)?.lastUsedAt).toBe(seen);
+    expect(cloud.calls).toEqual([`acquire ${id}`]);
   });
 });
 
