@@ -65,13 +65,14 @@ export function readName(event: string): string {
 
 /**
  * What `readLiveHeader` reads before the daemon's presence: its header's rows, then the holds.
- * With a live daemon its open runs come first (row 011-26, `openRuns`): `in-flight`.
+ * With a live daemon its open runs come first (row 011-26, `openRuns`): `in-flight`. While the
+ * test files are not listed, the remote summary follows the optimizer (spec 026 D14.6, row 026-44).
  */
 export const HEADER_ALIVE =
-  "row in-flight head-move refined awaiting-install row optimizer-off merge-hold command-hold";
-export const HEADER_DOWN = "row head-move refined awaiting-install row optimizer-off command-hold";
+  "row in-flight head-move refined awaiting-install row optimizer-off remote-summary merge-hold command-hold";
+export const HEADER_DOWN = "row head-move refined awaiting-install row optimizer-off remote-summary command-hold";
 /** With no worktree row, no command hold is read. */
-export const HEADER_NO_ROW = "row head-move refined awaiting-install row optimizer-off";
+export const HEADER_NO_ROW = "row head-move refined awaiting-install row optimizer-off remote-summary";
 
 /** The views whose reads the table states, each as its production caller calls it. */
 export const VIEWS = [
