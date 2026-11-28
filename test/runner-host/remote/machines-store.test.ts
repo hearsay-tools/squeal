@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   forgetMachine,
@@ -10,7 +10,14 @@ import {
   recordMachine,
   updateMachine,
 } from "../../../src/core/runner-host/remote/machines-store.js";
-import type { MachineRecord } from "../../../src/core/runner-host/remote/provider.js";
+import { machineScope } from "../../../src/core/runner-host/remote/presence.js";
+import {
+  type MachineRecord,
+  machineTemplate,
+  recordOf,
+  shareable,
+  templateFromState,
+} from "../../../src/core/runner-host/remote/provider.js";
 
 /*
  * Spec 026 D12 (row 026-10): `remote-machines.json` under the user's
@@ -94,5 +101,142 @@ describe("the remote machines file (row 026-10)", () => {
     const read = readMachines(env);
     expect(read.machines).toEqual([]);
     expect(read.problem).toBe("is not a remote machines file");
+  });
+});
+
+describe("shareable records' fields (row 026-45, spec 026 D15.2)", () => {
+  /** The file as an older Squeal wrote it: no template, lastWorktreeId or lease. */
+  function older(env: NodeJS.ProcessEnv, machines: unknown[]): void {
+    mkdirSync(dirname(machinesPath(env)), { recursive: true });
+    writeFileSync(machinesPath(env), JSON.stringify({ v: 1, machines }));
+  }
+  const agent37 = (over: Record<string, unknown>) => ({
+    ...machineRecord({ provider: "agent37", scope: "host mnt:[1]", lastUsedAt: 50 }),
+    state: { instanceId: "inst0old01", region: "eu", type: "vm", bootstrap: "git-bundle" },
+    ...over,
+  });
+
+  it("reads an older record with lastWorktreeId its worktree, the template from its state, and a lease while awake or sleeping", () => {
+    const env = fresh();
+    older(env, [
+      agent37({ id: "a:awake", worktreeId: "w1", status: "awake" }),
+      agent37({ id: "a:sleeping", worktreeId: "w2", status: "sleeping" }),
+      agent37({ id: "a:detached", worktreeId: "w3", status: "detached" }),
+      agent37({
+        id: "a:pinned",
+        worktreeId: "w4",
+        status: "deleting",
+        state: { instanceId: "inst0old02", region: "us", type: "vm", template: "my-vm@2" },
+      }),
+      machineRecord({ id: "cmd:old", worktreeId: "w5", status: "awake", lastUsedAt: 7 }),
+    ]);
+    const read = readMachines(env).machines;
+    expect(read.map((m) => [m.id, m.template, m.lastWorktreeId, m.lease])).toEqual([
+      [
+        "a:awake",
+        "eu/vm",
+        "w1",
+        { worktreeId: "w1", worktreeRoot: "/repo", scope: "host mnt:[1]", leaseSeenAt: 50 },
+      ],
+      [
+        "a:sleeping",
+        "eu/vm",
+        "w2",
+        { worktreeId: "w2", worktreeRoot: "/repo", scope: "host mnt:[1]", leaseSeenAt: 50 },
+      ],
+      ["a:detached", "eu/vm", "w3", null],
+      ["a:pinned", "my-vm@2", "w4", null],
+      // A command machine's template is its acquire list, which its state does not keep; no scope: "".
+      ["cmd:old", "", "w5", { worktreeId: "w5", worktreeRoot: "/repo", scope: "", leaseSeenAt: 7 }],
+    ]);
+  });
+
+  it("keeps the fields a newer record has, and reads a malformed lease as none", () => {
+    const env = fresh();
+    const lease = { worktreeId: "w9", worktreeRoot: "/w9", scope: "s", leaseSeenAt: 3 };
+    older(env, [
+      agent37({ id: "a:new", template: "t1", lastWorktreeId: "w8", lease }),
+      agent37({ id: "a:bad", worktreeId: "w2", lease: { worktreeId: 4 } }),
+    ]);
+    const [kept, bad] = readMachines(env).machines;
+    expect([kept?.template, kept?.lastWorktreeId, kept?.lease]).toEqual(["t1", "w8", lease]);
+    expect(bad?.lease).toBeNull();
+  });
+
+  it("keeps a worktree-keyed writer's lease coherent: awake leases it to its worktree, detached drops it", () => {
+    const env = fresh();
+    recordMachine(machineRecord({ status: "sleeping", lastUsedAt: 1 }), env);
+    const key = { provider: "command", worktreeId: "w1" };
+    updateMachine(key, { status: "awake", lastUsedAt: 99 }, env);
+    expect(readMachines(env).machines[0]?.lease).toEqual({
+      worktreeId: "w1",
+      worktreeRoot: "/repo",
+      scope: machineScope(),
+      leaseSeenAt: 99,
+    });
+    updateMachine(key, { status: "detached", detachedAt: 100 }, env);
+    expect(readMachines(env).machines[0]?.lease).toBeNull();
+  });
+});
+
+describe("a machine's template (row 026-45, spec 026 D15.2)", () => {
+  it("is agent37's named template, else <region>/<type>; a command lane's acquire list hashed", () => {
+    expect(machineTemplate("agent37", { template: "my-vm@2", region: "us" })).toBe("my-vm@2");
+    expect(machineTemplate("agent37", {})).toBe("eu/vm");
+    expect(machineTemplate("agent37", { template: "agent37-base", type: "performance" })).toBe(
+      "eu/performance",
+    );
+    const command = machineTemplate("command", { acquire: ["~/bin/lan-up", "--big"] });
+    expect(command).toMatch(/^[0-9a-f]{64}$/);
+    expect(machineTemplate("command", { acquire: ["~/bin/lan-up", "--big"] })).toBe(command);
+    expect(machineTemplate("command", { acquire: ["~/bin/lan-up"] })).not.toBe(command);
+    expect(machineTemplate("ssh", { target: "box" })).toBe("");
+  });
+
+  it("of an older agent37 record matches the lane's that made it", () => {
+    const state = (over: Record<string, unknown>) => ({
+      instanceId: "i",
+      region: "eu",
+      type: "vm",
+      ...over,
+    });
+    expect(templateFromState("agent37", state({ template: "agent37-base" }))).toBe(
+      machineTemplate("agent37", {}),
+    );
+    expect(templateFromState("agent37", state({ template: "x@1" }))).toBe(
+      machineTemplate("agent37", { template: "x@1" }),
+    );
+    expect(templateFromState("command", { anything: 1 })).toBe("");
+  });
+
+  it("goes into a new record with its lease (recordOf)", () => {
+    const record = recordOf(
+      {
+        id: "agent37:eu:vm:i",
+        provider: "agent37",
+        ssh: { destination: "node@i" },
+        places: { node: "node", cache: "c" },
+        capabilities: { hasGitRepository: true, sleepOnIdle: true, ephemeralHostKey: true },
+        state: { instanceId: "i", region: "eu", type: "performance" },
+        wake: async () => {},
+        sleep: async () => {},
+        release: async () => {},
+      },
+      { worktreeId: "w1", worktreeRoot: "/w1", repositoryKey: "/repo" },
+      5,
+    );
+    expect(record).toMatchObject({
+      template: "eu/performance",
+      lastWorktreeId: "w1",
+      lease: { worktreeId: "w1", worktreeRoot: "/w1", scope: machineScope(), leaseSeenAt: 5 },
+    });
+    expect(shareable(record)).toBe(true);
+    expect(
+      shareable({
+        provider: "command",
+        capabilities: { ...record.capabilities, sleepOnIdle: false },
+      }),
+    ).toBe(false);
+    expect(shareable({ provider: "ssh", capabilities: record.capabilities })).toBe(false);
   });
 });

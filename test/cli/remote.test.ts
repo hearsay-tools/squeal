@@ -239,6 +239,83 @@ describe("squeal remote list (row 026-10)", () => {
   });
 });
 
+describe("squeal remote list of shareable machines (row 026-45, D17.2)", () => {
+  const MINUTE = 60_000;
+  const lease = {
+    worktreeId: "holder" as WorktreeId,
+    worktreeRoot: "/w/holder" as AbsolutePath,
+    scope: "far mnt:[1]",
+    leaseSeenAt: Date.now() - 30_000,
+  };
+
+  it("names the template, the lease holder and its heartbeat, or unleased with the keep cap and keepHours left, in text and JSON", async () => {
+    const { env, worktree } = user();
+    track(env, { id: "cmd:held", worktreeId: "h", template: "t", lease });
+    const detached = (minutes: number) => ({
+      status: "detached" as const,
+      template: "t",
+      lease: null,
+      // 30 s more, so no reading lands on a minute's edge.
+      detachedAt: Date.now() - minutes * MINUTE - 30_000,
+      worktreeRoot: worktree,
+    });
+    track(env, { id: "cmd:free", worktreeId: "f", ...detached(60) });
+    track(env, { id: "cmd:spare", worktreeId: "s", ...detached(120) });
+    track(env, { id: "cmd:doomed", worktreeId: "d", ...detached(1), status: "deleting" });
+    const text = (await remote(["list"], env)).stdout.split("\n");
+    expect(text[1]).toMatch(
+      /^ {2}cmd:held .* {2}template t {2}leased by \/w\/holder \(far mnt:\[1\]\), heartbeat 3\d s ago$/,
+    );
+    expect(text[2]).toMatch(
+      /no daemon for 1 h 0 min {2}template t {2}unleased, kept 2 of keep 1, 6 h 59 min left of keepHours 8$/,
+    );
+    expect(text[3]).toMatch(
+      / {2}template t {2}unleased, kept 2 of keep 1, 5 h 59 min left of keepHours 8$/,
+    );
+    expect(text[4]).toMatch(/^ {2}cmd:doomed {2}command {2}deleting .* {2}template t {2}unleased$/);
+    const json = JSON.parse((await remote(["list", "--json"], env)).stdout);
+    const [held, free, , doomed] = json.machines;
+    expect(held).toMatchObject({
+      shareable: true,
+      template: "t",
+      lastWorktreeId: "h",
+      lease,
+      leaseHeld: true,
+      keep: 1,
+      keepHours: 8,
+    });
+    expect(held.heartbeatAgeMs).toBeGreaterThanOrEqual(30_000);
+    expect(free).toMatchObject({ leaseHeld: false, lease: null, kept: 2, keep: 1, keepHours: 8 });
+    expect(free.keepHoursLeftMs).toBeLessThanOrEqual(7 * 60 * MINUTE);
+    expect(free.keepHoursLeftMs).toBeGreaterThan(7 * 60 * MINUTE - MINUTE);
+    expect(doomed).toMatchObject({ status: "deleting", leaseHeld: false });
+    expect(doomed).not.toHaveProperty("kept");
+  });
+
+  it("names no prune for a shareable machine of a removed worktree, which the keep cap judges (D15.8)", async () => {
+    const { env, gone } = user();
+    track(env, {
+      id: "cmd:gone",
+      worktreeRoot: gone,
+      template: "t",
+      status: "detached",
+      lease: null,
+    });
+    const text = (await remote(["list"], env)).stdout;
+    expect(text).toContain(`${gone} (worktree removed)`);
+    expect(text).not.toContain("squeal remote prune");
+  });
+
+  it("names no keep cap when remote.json has no lane of its provider, and an unknown template", async () => {
+    const { env, worktree } = user();
+    track(env, { repositoryKey: "/nope", worktreeRoot: worktree, status: "detached", lease: null });
+    const text = (await remote(["list"], env)).stdout;
+    expect(text).toMatch(/ {2}template unknown {2}unleased\n/);
+    const [m] = JSON.parse((await remote(["list", "--json"], env)).stdout).machines;
+    expect(m).toMatchObject({ template: "", keep: null, keepHours: null, leaseHeld: false });
+  });
+});
+
 describe("squeal remote sleep (row 026-10)", () => {
   it("runs the sleep hook of the worktree holding the directory, and marks it sleeping", async () => {
     const u = user();
