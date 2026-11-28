@@ -70,9 +70,11 @@ export function readName(event: string): string {
  */
 export const HEADER_ALIVE =
   "row in-flight head-move refined awaiting-install row optimizer-off remote-summary merge-hold command-hold";
-export const HEADER_DOWN = "row head-move refined awaiting-install row optimizer-off remote-summary command-hold";
+export const HEADER_DOWN =
+  "row head-move refined awaiting-install row optimizer-off remote-summary command-hold";
 /** With no worktree row, no command hold is read. */
-export const HEADER_NO_ROW = "row head-move refined awaiting-install row optimizer-off remote-summary";
+export const HEADER_NO_ROW =
+  "row head-move refined awaiting-install row optimizer-off remote-summary";
 
 /** The views whose reads the table states, each as its production caller calls it. */
 export const VIEWS = [
