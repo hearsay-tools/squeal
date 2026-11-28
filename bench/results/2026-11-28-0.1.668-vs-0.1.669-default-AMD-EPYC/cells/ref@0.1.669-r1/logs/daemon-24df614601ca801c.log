@@ -1,0 +1,22 @@
+2026-11-28T17:03:13.969Z [26791] squeal daemon: serving /home/user/results/cells/ref@0.1.669-r1/work/wt0 on /home/user/results/cells/ref@0.1.669-r1/work/run/squeal-24df614601ca801c.sock
+2026-11-28T17:03:14.006Z [26791] squeal daemon: full integrity check: ok
+2026-11-28T17:04:10.074Z [26791] squeal daemon: code store: last minute: 109 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T17:05:05.948Z [26791] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 299 to 227 MiB in a 51 ms pause
+2026-11-28T17:05:10.052Z [26791] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-11-28T17:06:10.518Z [26791] squeal daemon: hook writes: 12 taken, queue wait p95 125 ms max 125 ms
+2026-11-28T17:06:10.518Z [26791] squeal daemon: code store: last minute: 67 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T17:06:25.274Z [26791] squeal daemon: coverage: no result of run f861f5fb-e5fe-4feb-9ca1-b31744a92fe4 for test/m258.test.ts
+2026-11-28T17:06:25.275Z [26791] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 no-result (its run's result was not found at its key); the last: test/m258.test.ts: its run's result was not found at its key
+2026-11-28T17:06:25.289Z [26791] squeal daemon: coverage: no result of run f861f5fb-e5fe-4feb-9ca1-b31744a92fe4 for test/m260.test.ts
+2026-11-28T17:06:25.289Z [26791] squeal daemon: coverage: 2 completed test files got no record since this daemon started: 2 no-result (its run's result was not found at its key); the last: test/m260.test.ts: its run's result was not found at its key
+2026-11-28T17:06:45.644Z [26791] squeal daemon: long write wait: hook write waited 471 ms for the daemon main thread
+2026-11-28T17:07:10.520Z [26791] squeal daemon: hook writes: 10 taken, queue wait p95 471 ms max 471 ms
+2026-11-28T17:07:10.521Z [26791] squeal daemon: code store: last minute: 75 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T17:08:10.520Z [26791] squeal daemon: hook writes: 12 taken, queue wait p95 1 ms max 1 ms
+2026-11-28T17:08:10.520Z [26791] squeal daemon: code store: last minute: 58 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T17:09:10.521Z [26791] squeal daemon: hook writes: 12 taken, queue wait p95 14 ms max 14 ms
+2026-11-28T17:09:10.522Z [26791] squeal daemon: code store: last minute: 65 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T17:09:33.297Z [26791] squeal daemon: daemon stopped: squeal stop
+2026-11-28T17:09:33.305Z [26791] squeal daemon: code store: last minute: 24 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T17:09:33.777Z [26791] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-28T17:09:33.923Z [26791] squeal daemon: daemon stopped: squeal stop

@@ -1,0 +1,12 @@
+2026-11-28T21:43:01.566Z [757417] store process: serving /home/user/results/cells/store-7g-wt3@0.1.668-r3/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/store-7g-wt3@0.1.668-r3/work/run/squeal-code-f4d74f76f932e2e8.sock
+2026-11-28T21:43:36.702Z [757417] store process: stopping (stopped): edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 100 ms; record: 50 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1614 ms
+2026-11-28T21:43:37.230Z [757417] store process: ended (stopped)
+2026-11-28T21:47:21.355Z [762887] store process: serving /home/user/results/cells/store-7g-wt3@0.1.668-r3/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/store-7g-wt3@0.1.668-r3/work/run/squeal-code-f4d74f76f932e2e8.sock
+2026-11-28T21:48:21.354Z [762887] store process: last minute: edit: 76 written, 0 failed, queue wait p50 0 ms max 29 ms, busy 137 ms; record: 6 written, 0 failed, queue wait p50 0 ms max 16 ms, busy 135 ms
+2026-11-28T21:49:21.355Z [762887] store process: last minute: edit: 45 written, 0 failed, queue wait p50 0 ms max 16 ms, busy 1720 ms; record: 141 written, 0 failed, queue wait p50 0 ms max 79 ms, busy 2676 ms
+2026-11-28T21:50:21.355Z [762887] store process: last minute: edit: 54 written, 0 failed, queue wait p50 0 ms max 98 ms, busy 1496 ms; record: 194 written, 0 failed, queue wait p50 0 ms max 136 ms, busy 5240 ms
+2026-11-28T21:51:21.355Z [762887] store process: last minute: edit: 54 written, 0 failed, queue wait p50 0 ms max 23 ms, busy 1840 ms; record: 228 written, 0 failed, queue wait p50 0 ms max 147 ms, busy 5550 ms
+2026-11-28T21:52:21.355Z [762887] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 936 ms; record: 52 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 521 ms
+2026-11-28T21:53:21.355Z [762887] store process: last minute: record: 87 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1880 ms
+2026-11-28T21:53:34.199Z [762887] store process: stopping (stopped): record: 16 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 591 ms
+2026-11-28T21:53:34.528Z [762887] store process: ended (stopped)

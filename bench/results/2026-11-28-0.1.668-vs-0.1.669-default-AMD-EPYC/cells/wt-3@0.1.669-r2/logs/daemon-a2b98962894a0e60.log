@@ -1,0 +1,27 @@
+2026-11-28T18:02:32.982Z [179420] squeal daemon: serving /home/user/results/cells/wt-3@0.1.669-r2/work/wt1 on /home/user/results/cells/wt-3@0.1.669-r2/work/run/squeal-a2b98962894a0e60.sock
+2026-11-28T18:03:30.420Z [179420] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T18:03:35.541Z [179420] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 249 to 174 MiB in a 19 ms pause
+2026-11-28T18:04:05.384Z [179420] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (0 of 4 cores in use; Squeal's daemons hold 0 of 3 test slots); the daemon asks again every 2 s
+2026-11-28T18:04:06.281Z [179420] squeal daemon: the background ceiling refused a backlog tier: 3 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-11-28T18:04:06.931Z [179420] squeal daemon: the pool granted the vitest lane's tier after 2 s of waiting for CPU
+2026-11-28T18:04:30.490Z [179420] squeal daemon: hook writes: 14 taken, queue wait p95 0 ms max 0 ms
+2026-11-28T18:04:30.490Z [179420] squeal daemon: code store: last minute: 39 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T18:04:42.729Z [179420] squeal daemon: long write wait: hook write waited 1214 ms for the daemon main thread
+2026-11-28T18:05:26.720Z [179420] squeal daemon: busy, heap in use 53 MiB over twice the last live size of 25 MiB: a last-resort GC took private memory from 221 to 163 MiB in a 20 ms pause; 28 MiB of heap in use after it
+2026-11-28T18:05:30.490Z [179420] squeal daemon: hook writes: 12 taken, queue wait p95 1214 ms max 1214 ms
+2026-11-28T18:05:30.490Z [179420] squeal daemon: code store: last minute: 92 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T18:06:10.864Z [179420] squeal daemon: long write wait: hook write waited 701 ms for the daemon main thread
+2026-11-28T18:06:30.492Z [179420] squeal daemon: hook writes: 13 taken, queue wait p95 701 ms max 701 ms
+2026-11-28T18:06:30.492Z [179420] squeal daemon: code store: last minute: 77 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T18:06:35.716Z [179420] squeal daemon: busy, heap in use 57 MiB over twice the last live size of 28 MiB: a last-resort GC took private memory from 224 to 175 MiB in a 41 ms pause; 29 MiB of heap in use after it
+2026-11-28T18:07:01.571Z [179420] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (3 of 4 cores in use; Squeal's daemons hold 3 of 3 test slots); the daemon asks again every 2 s
+2026-11-28T18:07:03.573Z [179420] squeal daemon: the background ceiling refused a backlog tier: 3.1 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-11-28T18:07:14.109Z [179420] squeal daemon: the background ceiling let a backlog tier start after 10 s and 5 refused looks
+2026-11-28T18:07:14.110Z [179420] squeal daemon: the pool granted the vitest lane's tier after 13 s of waiting for CPU
+2026-11-28T18:07:30.492Z [179420] squeal daemon: hook writes: 9 taken, queue wait p95 1 ms max 1 ms
+2026-11-28T18:07:30.492Z [179420] squeal daemon: code store: last minute: 50 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T18:08:30.492Z [179420] squeal daemon: code store: last minute: 14 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T18:08:40.294Z [179420] squeal daemon: daemon stopped: squeal stop
+2026-11-28T18:08:40.298Z [179420] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T18:08:40.697Z [179420] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-28T18:08:40.806Z [179420] squeal daemon: daemon stopped: squeal stop

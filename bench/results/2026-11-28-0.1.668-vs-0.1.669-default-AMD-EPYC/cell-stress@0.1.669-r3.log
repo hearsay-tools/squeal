@@ -1,0 +1,7 @@
+[2026-11-28T20:22:58.714Z] stress@0.1.669-r3: squeal start + run --all
+[2026-11-28T20:26:49.072Z] stress@0.1.669-r3: wait for the other worktrees' baselines
+[2026-11-28T20:26:55.154Z] stress@0.1.669-r3: wait for the store process to go quiet
+[2026-11-28T20:27:01.163Z] stress@0.1.669-r3: idle
+[2026-11-28T20:28:01.170Z] stress@0.1.669-r3: sessions
+[2026-11-28T20:38:35.591Z] stress@0.1.669-r3: collect
+[2026-11-28T20:38:41.812Z] stress@0.1.669-r3: done

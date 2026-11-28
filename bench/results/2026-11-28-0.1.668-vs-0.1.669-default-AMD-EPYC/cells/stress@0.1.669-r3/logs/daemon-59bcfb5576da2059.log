@@ -1,0 +1,25 @@
+2026-11-28T20:26:54.126Z [600573] squeal daemon: serving /home/user/results/cells/stress@0.1.669-r3/work/wt2 on /home/user/results/cells/stress@0.1.669-r3/work/run/squeal-59bcfb5576da2059.sock
+2026-11-28T20:27:46.371Z [600573] squeal daemon: code store: last minute: 44 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T20:27:56.627Z [600573] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 256 to 177 MiB in a 52 ms pause
+2026-11-28T20:28:18.834Z [600573] squeal daemon: coverage: test/m389.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/22ead09ce231ec88/coverage-qK08CA/.tmp/coverage-5ab8c034-72f2-488f-8f51-dfc65c3274c9.json'
+2026-11-28T20:28:18.834Z [600573] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 map-error (its payload did not map); the last: test/m389.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/22ead09ce231ec88/coverage-qK08CA/.tmp/coverage-5ab8c034-72f2-488f-8f51-dfc65c3274c9.json'
+2026-11-28T20:28:46.302Z [600573] squeal daemon: hook writes: 8 taken, queue wait p95 4 ms max 4 ms
+2026-11-28T20:28:46.374Z [600573] squeal daemon: code store: last minute: 25 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T20:29:46.301Z [600573] squeal daemon: hook writes: 16 taken, queue wait p95 57 ms max 57 ms
+2026-11-28T20:29:46.376Z [600573] squeal daemon: code store: last minute: 52 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T20:30:46.301Z [600573] squeal daemon: hook writes: 19 taken, queue wait p95 4 ms max 4 ms
+2026-11-28T20:30:46.377Z [600573] squeal daemon: code store: last minute: 63 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T20:31:46.301Z [600573] squeal daemon: hook writes: 12 taken, queue wait p95 2 ms max 2 ms
+2026-11-28T20:31:46.379Z [600573] squeal daemon: code store: last minute: 52 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T20:32:09.481Z [600573] squeal daemon: long write: store.sqlite write lock held 326 ms by reconcileBatch < process.processTicksAndRejections < #pass; 8005 rows written
+2026-11-28T20:32:12.062Z [600573] squeal daemon: the background ceiling refused a backlog tier: 4.1 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-11-28T20:32:12.062Z [600573] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (4 of 4 cores in use; Squeal's daemons hold 1 of 3 test slots); the daemon asks again every 2 s
+2026-11-28T20:32:46.301Z [600573] squeal daemon: hook writes: 4 taken, queue wait p95 5 ms max 5 ms
+2026-11-28T20:32:46.379Z [600573] squeal daemon: code store: last minute: 17 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-28T20:33:13.282Z [600573] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 183 to 146 MiB in a 50 ms pause
+2026-11-28T20:35:45.922Z [600573] squeal daemon: the background ceiling let a backlog tier start after 214 s and 108 refused looks
+2026-11-28T20:35:45.923Z [600573] squeal daemon: the pool granted the vitest lane's tier after 214 s of waiting for CPU
+2026-11-28T20:37:16.159Z [600573] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-11-28T20:37:30.875Z [600573] squeal daemon: coverage: 109 completed test files got no record since this daemon started: 1 map-error (its payload did not map), 108 closed (the writer closed first); the last: test/m111.test.ts: the writer closed first
+2026-11-28T20:37:30.930Z [600573] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-28T20:37:31.091Z [600573] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
