@@ -1,0 +1,20 @@
+{"kind":"environment","node":"v26.13.0","esbuild":"0.28.2","cpus":16,"load":[3.51,2.46,2.12]}
+{"kind":"sizes","scope":"all","files":1459,"over300":199,"over500":34}
+{"kind":"sizes","scope":"ts","files":1427,"over300":189,"over500":31}
+{"kind":"sizes","scope":"js-ts","files":1453,"over300":196,"over500":32}
+{"kind":"complex","path":"src/cli/setup/questions.ts","name":"answerPlan","line":60,"cc":41}
+{"kind":"complex","path":"src/core/daemon/front-desk.ts","name":"receive","line":182,"cc":48}
+{"kind":"complex","path":"src/core/daemon/handlers.ts","name":"createHandlers.<anonymous>","line":332,"cc":53}
+{"kind":"complex","path":"src/core/daemon/protocol.ts","name":"parseRequest","line":42,"cc":53}
+{"kind":"complex","path":"src/core/delivery/delivery.ts","name":"createDelivery.deliver.<transaction>","line":297,"cc":47}
+{"kind":"complex","path":"src/core/ps/measure.ts","name":"measure","line":62,"cc":49}
+{"kind":"parse","path":"src/core/runner-host/remote/blob-cache.ts","errors":[{"startLine":115,"startColumn":23,"endLine":115,"endColumn":30}],"esbuildSyntax":"accepted","excerpts":["        while (next < unique.length) {\n          const path = unique[next++];"]}
+{"kind":"complex","path":"src/core/scheduler/bootstrap.ts","name":"baseline","line":124,"cc":54}
+{"kind":"complex","path":"src/core/scheduler/tier-pick.ts","name":"pickFiles","line":84,"cc":50}
+{"kind":"parse","path":"src/core/state/sink.ts","errors":[{"startLine":43,"startColumn":17,"endLine":43,"endColumn":24}],"esbuildSyntax":"accepted","excerpts":["  while (size < unique.length) size *= 2;\n  while (unique.length < size) unique.push(last);"]}
+{"kind":"complex","path":"src/core/status/standing.ts","name":"standingsOf.<anonymous>.<map>","line":194,"cc":52}
+{"kind":"parse","path":"src/core/store/repos/results.ts","errors":[{"startLine":137,"startColumn":27,"endLine":137,"endColumn":34}],"esbuildSyntax":"accepted","excerpts":["      for (let i = 0; i < unique.length; i += KEYS_WITH_RESULTS_CHUNK) {\n        const chunk = JSON.stringify(unique.slice(i, i + KEYS_WITH_RESULTS_CHUNK));"]}
+{"kind":"complex","path":"src/runners/observe/preloads.cjs","name":"shellCommands","line":170,"cc":59}
+{"kind":"totals","parsed":1453,"atLeast20":78,"over20":50,"over40":10,"load":[3.31,2.44,2.12]}
+{"kind":"minimal","input":"function f(size, unique) { while (size < unique.length) size *= 2; }","errors":[{"startLine":1,"startColumn":42,"endLine":1,"endColumn":49}],"esbuildSyntax":"accepted"}
+{"kind":"minimal","input":"function f(size, values) { while (size < values.length) size *= 2; }","errors":[],"esbuildSyntax":"accepted"}
