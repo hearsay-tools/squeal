@@ -116,6 +116,9 @@ async function attached(second = false) {
           provider: "agent37",
           providerConfig: { ...places, apiBaseUrl: api.url },
           lanes: ["edit", "background"],
+          // Spec 026 D14.1: agent37 starts on demand by default; these cases
+          // need the lane connected before their first run.
+          start: "eager",
         },
       },
     }),
