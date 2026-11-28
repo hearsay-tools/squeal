@@ -1,4 +1,5 @@
 import { isRecord } from "../../../fs/json.js";
+import { repositoryTreeDir } from "../connect.js";
 import type {
   MachineCapabilities,
   MachineRecord,
@@ -16,6 +17,13 @@ import { runHook } from "./hook.js";
  * Tailscale host or any CLI. `acquire` prints one JSON line naming the
  * machine; the other hooks get its id and state in their env. The config
  * lives only in the user's `remote.json`, never in a repository.
+ *
+ * Spec 026 D16 (row 026-47): a machine that sleeps on idle is shared by
+ * the worktrees of one repository in turn. Given the record the core
+ * claimed (`MachineRequest.claimed`), `acquire` runs no `acquire` hook: it
+ * reaches that machine again from its record and runs `wake`, the hooks'
+ * `SQUEAL_WORKTREE_ID` and `SQUEAL_WORKTREE_ROOT` naming the claimant. Its
+ * tree is the repository's (`repositoryTreeDir`).
  */
 
 const HOOKS = ["acquire", "wake", "sleep", "release"] as const;
@@ -157,6 +165,7 @@ function commandMachine(
       ...(signal === undefined ? {} : { signal }),
     });
   };
+  const cache = acquired.cache ?? (config.cache as string);
   return {
     id: `${ID_PREFIX}${acquired.id}`,
     provider: "command",
@@ -167,7 +176,11 @@ function commandMachine(
     },
     places: {
       node: acquired.node ?? (config.node as string),
-      cache: acquired.cache ?? (config.cache as string),
+      cache,
+      // D16.1: a machine that sleeps on idle is shareable (D15.1): one tree per repository.
+      ...(acquired.capabilities.sleepOnIdle
+        ? { tree: repositoryTreeDir(cache, context.repositoryKey) }
+        : {}),
     },
     capabilities: acquired.capabilities,
     ...(acquired.state === undefined ? {} : { state: acquired.state }),
@@ -180,11 +193,32 @@ function commandMachine(
   };
 }
 
+/** What the machine of `record` was acquired as, read back from its record. */
+function acquiredOf(record: MachineRecord): Acquired {
+  return {
+    id: record.id.startsWith(ID_PREFIX) ? record.id.slice(ID_PREFIX.length) : record.id,
+    destination: record.destination,
+    sshArgs: record.sshArgs,
+    node: record.places.node,
+    cache: record.places.cache,
+    capabilities: record.capabilities,
+    ...(record.state === undefined ? {} : { state: record.state }),
+  };
+}
+
 export const commandProvider: RemoteMachineProvider = {
   kind: "command",
   validate,
   acquire: async (request, config) => {
     const context: HookContext = { ...request, env: request.env ?? process.env };
+    const { claimed } = request;
+    if (claimed !== undefined && claimed.provider === "command") {
+      // D16.3: the claimed machine, woken for the claimant; no `acquire` hook runs.
+      const machine = commandMachine(context, acquiredOf(claimed), config);
+      await machine.wake(request.signal);
+      request.log(`remote machine ${machine.id} reused at ${claimed.destination}`);
+      return machine;
+    }
     const stdout = await runHook({
       name: "acquire",
       argv: config.acquire as readonly string[],
@@ -204,15 +238,7 @@ export const commandProvider: RemoteMachineProvider = {
         nodeVersion: process.version,
         env: env ?? process.env,
       },
-      {
-        id: record.id.startsWith(ID_PREFIX) ? record.id.slice(ID_PREFIX.length) : record.id,
-        destination: record.destination,
-        sshArgs: record.sshArgs,
-        node: record.places.node,
-        cache: record.places.cache,
-        capabilities: record.capabilities,
-        ...(record.state === undefined ? {} : { state: record.state }),
-      },
+      acquiredOf(record),
       config,
     ),
 };

@@ -5,12 +5,17 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, onTestFinished } from "vitest";
-import { treeDir } from "../../../../src/core/runner-host/remote/connect.js";
+import {
+  repositoryHash,
+  repositoryTreeDir,
+  treeDir,
+} from "../../../../src/core/runner-host/remote/connect.js";
 import {
   readMachines,
   recordMachine,
 } from "../../../../src/core/runner-host/remote/machines-store.js";
 import {
+  type MachineRecord,
   type MachineRequest,
   type RemoteMachine,
   recordOf,
@@ -109,6 +114,12 @@ function remoteRoot(s: Setup, machine: RemoteMachine): string {
 }
 
 const calls = (api: MockApi) => api.calls.map((c) => `${c.method} ${c.path}`);
+
+/** Spec 026 D15.3: the request with the record the core claimed for it, the one `s` tracks. */
+function claiming(s: Setup): MachineRequest {
+  const [claimed] = readMachines(s.env).machines;
+  return { ...s.request, claimed: claimed as MachineRecord };
+}
 
 describe("agent37 config (row 026-15)", () => {
   const validate = (config: Record<string, unknown>) =>
@@ -222,7 +233,10 @@ describe("agent37 acquire (row 026-15)", () => {
       resources: { cpu: 4, memory: 8, disk: 10 },
       auto_sleep: true,
       idle_timeout_seconds: 600,
-      name: expect.stringMatching(/^squeal-wt-/),
+      // D16.2: named by the repository, never by the worktree.
+      name: expect.stringMatching(
+        new RegExp(`^squeal-${repositoryHash(s.request.repositoryKey).slice(0, 8)}-[a-z0-9]{6}$`),
+      ),
     });
     const id = [...s.api.instances.keys()][0] as string;
     expect(machine.id).toBe(`agent37:eu:vm:${id}`);
@@ -239,10 +253,15 @@ describe("agent37 acquire (row 026-15)", () => {
       template: "agent37-base",
       sshUser: "node",
     });
+    // D16.1: the repository's one tree.
     expect(machine.places).toEqual({
       node: join(s.ssh.bin, "remote-node"),
       cache: ".squeal-remote",
+      tree: repositoryTreeDir(".squeal-remote", s.request.repositoryKey),
     });
+    expect(treeDir(machine.places, s.request.worktreeRoot)).toMatch(
+      /^\.squeal-remote\/squeal\/trees\/repo-[0-9a-f]{16}$/,
+    );
     expect(machine.ssh.destination).toBe(`node@${id}.agent37.app`);
     expect(machine.ssh.args).toEqual([
       "-o",
@@ -283,7 +302,7 @@ describe("agent37 acquire (row 026-15)", () => {
     for (const argv of s.ssh.argv()) expect(argv.join(" ")).not.toContain(KEY);
   });
 
-  it("reuses the tracked instance of the worktree, waking it, without a second bundle", async () => {
+  it("reuses the claimed instance, starting it, with no create and no second bundle (D16.3)", async () => {
     const s = await setup();
     const first = await provider.acquire(s.request, s.config);
     recordMachine(recordOf(first, s.request, Date.now()), s.env);
@@ -292,7 +311,7 @@ describe("agent37 acquire (row 026-15)", () => {
     s.api.tryAgain = 1;
     s.api.calls.length = 0;
     const sshBefore = s.ssh.argv().length;
-    const again = await provider.acquire(s.request, s.config);
+    const again = await provider.acquire(claiming(s), s.config);
     expect(again.id).toBe(first.id);
     expect(calls(s.api)).toEqual([
       `GET /v1/instances/${id}`,
@@ -309,13 +328,37 @@ describe("agent37 acquire (row 026-15)", () => {
     expect(s.log.at(-1)).toBe(`Agent37 instance ${id} reused (sleeping before)`);
   });
 
-  it("creates another instance when the tracked one is gone", async () => {
+  it("reuses the claimed instance for another worktree of the repository (D16.3)", async () => {
+    const s = await setup({ bootstrap: "tree-sync" });
+    const first = await provider.acquire(s.request, s.config);
+    recordMachine(recordOf(first, s.request, Date.now()), s.env);
+    s.api.calls.length = 0;
+    const other = { ...claiming(s), worktreeId: "wt-other" as WorktreeId };
+    const again = await provider.acquire(other, s.config);
+    expect(again.id).toBe(first.id);
+    expect(again.places).toEqual(first.places);
+    expect(calls(s.api)).not.toContain("POST /v1/instances");
+  });
+
+  it("creates when no machine was claimed, though a record of the worktree is there (D15.3)", async () => {
+    const s = await setup({ bootstrap: "tree-sync" });
+    const first = await provider.acquire(s.request, s.config);
+    recordMachine(recordOf(first, s.request, Date.now()), s.env);
+    s.api.calls.length = 0;
+    const again = await provider.acquire(s.request, s.config);
+    expect(again.id).not.toBe(first.id);
+    expect(calls(s.api)[0]).toBe("POST /v1/instances");
+    const id = (first.state as { instanceId: string }).instanceId;
+    expect(calls(s.api).some((call) => call.includes(id))).toBe(false);
+  });
+
+  it("creates another instance when the claimed one is gone", async () => {
     const s = await setup();
     const first = await provider.acquire(s.request, s.config);
     recordMachine(recordOf(first, s.request, Date.now()), s.env);
     const id = (first.state as { instanceId: string }).instanceId;
     s.api.instances.delete(id);
-    const again = await provider.acquire(s.request, s.config);
+    const again = await provider.acquire(claiming(s), s.config);
     expect(again.id).not.toBe(first.id);
     expect(s.log).toContain(`Agent37 instance ${id} is gone; creating another`);
   });
@@ -427,24 +470,6 @@ describe("agent37 template and SSH user at acquire (row 026-29)", () => {
     expect(set.state).toMatchObject({ template: "my-custom", sshUser: "ubuntu" });
   });
 
-  it("deletes the tracked instance and creates another when the template changed", async () => {
-    const s = await setup({ bootstrap: "tree-sync" });
-    const { id: old } = await acquiredAs(s, {});
-    s.api.calls.length = 0;
-    const { machine, id } = await acquiredAs(s, { template: "agent37-ubuntu@2026.11.17a" });
-    expect(id).not.toBe(old);
-    expect(s.api.instances.has(old)).toBe(false);
-    expect(calls(s.api)).toEqual([`DELETE /v1/instances/${old}`, "POST /v1/instances"]);
-    expect(s.api.calls[1]?.body).toMatchObject({ template: "agent37-ubuntu@2026.11.17a" });
-    expect(s.log).toContain(
-      `Agent37 instance ${old} uses template agent37-base, not agent37-ubuntu@2026.11.17a; replacing`,
-    );
-    expect(machine.ssh.destination).toBe(`root@${id}.agent37.app`);
-    // The record now names the new instance and its template.
-    const [record] = readMachines(s.env).machines;
-    expect(record?.state).toMatchObject({ instanceId: id, template: "agent37-ubuntu@2026.11.17a" });
-  });
-
   it("reuses a record older than row 026-29 under the default template, as node", async () => {
     const s = await setup({ bootstrap: "tree-sync" });
     const { machine: first, id } = await acquiredAs(s, {});
@@ -454,7 +479,7 @@ describe("agent37 template and SSH user at acquire (row 026-29)", () => {
     expect(legacy).toEqual({ instanceId: id, region: "eu", type: "vm", bootstrap: "tree-sync" });
     recordMachine({ ...record, state: legacy }, s.env);
     s.api.calls.length = 0;
-    const again = await provider.acquire(s.request, s.config);
+    const again = await provider.acquire(claiming(s), s.config);
     expect(again.id).toBe(first.id);
     expect(calls(s.api)).toEqual([`GET /v1/instances/${id}`]);
     expect(again.ssh.destination).toBe(`node@${id}.agent37.app`);
@@ -464,10 +489,10 @@ describe("agent37 template and SSH user at acquire (row 026-29)", () => {
   it("keeps a reused instance's login, unless sshUser is set now", async () => {
     const s = await setup({ template: "agent37-ubuntu", bootstrap: "tree-sync" });
     const { machine: first, id } = await acquiredAs(s, {});
-    const kept = await provider.acquire(s.request, s.config);
+    const kept = await provider.acquire(claiming(s), s.config);
     expect(kept.state).toEqual(first.state);
     expect(kept.ssh.destination).toBe(`root@${id}.agent37.app`);
-    const changed = await provider.acquire(s.request, { ...s.config, sshUser: "ubuntu" });
+    const changed = await provider.acquire(claiming(s), { ...s.config, sshUser: "ubuntu" });
     expect(changed.ssh.destination).toBe(`ubuntu@${id}.agent37.app`);
     expect(changed.state).toMatchObject({ instanceId: id, sshUser: "ubuntu" });
   });
