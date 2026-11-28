@@ -264,3 +264,44 @@ describe("a lease's process (review 0.1.442 B3)", () => {
     expect(d.answer(asked, "stopping")).toMatchObject({ ok: false, error: "daemon is stopping" });
   });
 });
+
+describe("a lease asked under the client's token (row 011-439)", () => {
+  const PROCESS: LeaseProcess = { pid: 4242, startTime: 7, pidNamespace: "pid:[1]" };
+  const ask = (d: WriteDesk, holder: string, token?: string) =>
+    d.answer(
+      {
+        type: "lease",
+        worktreeId: ID,
+        holder,
+        process: PROCESS,
+        ...(token === undefined ? {} : { token }),
+      },
+      "ready",
+    );
+  const release = (d: WriteDesk, token: string) =>
+    d.answer({ type: "release", worktreeId: ID, token }, "ready");
+
+  it("is issued under that token, and a release by it after a late answer ends it at once", () => {
+    const { d } = desk({ alive: () => true });
+    expect(tokenOf(ask(d, "1 hook", "client-1"))).toBe("client-1");
+    // Its client stopped waiting: the answer above reached no one. Its process lives on.
+    expect(release(d, "client-1")).toMatchObject({ ok: true });
+    expect(tokenOf(ask(d, "1 next write"))).not.toBe("client-1");
+  });
+
+  it("is not granted once its token was released first, and the next client gets the lease", () => {
+    const { d } = desk({ alive: () => true });
+    expect(release(d, "client-1")).toMatchObject({ ok: false, error: "unknown lease token" });
+    expect(ask(d, "1 hook", "client-1")).toMatchObject({ ok: false });
+    expect(d.leased).toBe(false);
+    expect(tokenOf(ask(d, "2 next hook"))).not.toBe("client-1");
+  });
+
+  it("never merges with a held lease: the same token is answered busy, an issued one is replaced", () => {
+    const { d } = desk({ alive: () => true });
+    const held = tokenOf(ask(d, "1 hook", "client-1"));
+    expect(ask(d, "2 hook", held)).toMatchObject({ ok: true, token: null, holder: "1 hook" });
+    release(d, held);
+    expect(tokenOf(ask(d, "3 hook", held))).not.toBe(held);
+  });
+});

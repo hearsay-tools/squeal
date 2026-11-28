@@ -79,6 +79,8 @@ export class WriteDesk {
   readonly #context: WriteDeskContext;
   #lease: Lease | null = null;
   readonly #issued = new Set<string>();
+  /** Tokens released before they were issued: a lease asked under one is not granted (row 011-439). */
+  readonly #withdrawn = new Set<string>();
   readonly #writes = new Map<string, WriteState>();
 
   constructor(context: WriteDeskContext) {
@@ -112,9 +114,13 @@ export class WriteDesk {
   lease(request: LeaseRequest): LeaseResponse | DaemonErrorResponse {
     const other = this.#otherWorktree(request.worktreeId);
     if (other !== null) return other;
+    if (request.token !== undefined && this.#withdrawn.has(request.token)) {
+      return errorResponse("the lease was released before it was granted");
+    }
     const current = this.#current();
     if (current !== null) return this.#leaseAnswer(null, current.holder);
-    const token = randomUUID();
+    const asked = request.token;
+    const token = asked === undefined || this.#issued.has(asked) ? randomUUID() : asked;
     this.#lease = {
       token,
       holder: request.holder,
@@ -132,9 +138,20 @@ export class WriteDesk {
     return this.#current() !== null;
   }
 
+  /**
+   * Ends the lease `request.token` holds. A token not issued yet is
+   * withdrawn (row 011-439): its client stopped waiting for the lease's
+   * answer, so a lease asked under it later is not granted, and one granted
+   * before ends here. Neither is left with no write and no release.
+   */
   release(request: ReleaseRequest): ReleaseResponse | DaemonErrorResponse {
-    const refused = this.#otherWorktree(request.worktreeId) ?? this.#unknownToken(request.token);
-    if (refused !== null) return refused;
+    const other = this.#otherWorktree(request.worktreeId);
+    if (other !== null) return other;
+    const refused = this.#unknownToken(request.token);
+    if (refused !== null) {
+      remember(this.#withdrawn, request.token);
+      return refused;
+    }
     const lease = this.#lease;
     if (lease?.token === request.token) {
       if (lease.pending > 0) lease.releasing = true;
