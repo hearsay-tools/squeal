@@ -6,6 +6,7 @@ import { worktreeIdOfRealPath } from "../../fs/git-layout.js";
 import { readObjectFormat } from "../../hash/git-index.js";
 import { coreEnvironmentInputs } from "../../keys/environment.js";
 import { runnerKeyingDeferred } from "../../scheduler/deferred-keying.js";
+import { idleReleasedLine } from "../../status/remote-status.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { RemoteSleepOutcome } from "../../types/daemon.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
@@ -89,6 +90,9 @@ import { REMOTE_SUMMARY_TOPIC, remoteSummaryLine } from "./summary.js";
  * `REMOTE_SUMMARY_TOPIC`, unless it is the same as the last; plain `squeal
  * status` prints it as `Remote:`. A lane made per pass is left out of it.
  * A repository whose lane was removed gets an empty summary once.
+ *
+ * Spec 026 D17.1 (row 026-46): once the idle sleep let a shared machine's
+ * lease go, the summary is `idleReleasedLine` until a lane wakes.
  */
 
 /** The note topic of the runner's own lane's one status line. */
@@ -271,23 +275,30 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
   const own = new Set<RemoteLaneRunner>();
   let degradedDisk: string | null = null;
   let released = false;
-  const summarize = () =>
+  /** D17.1: the idle minutes after which the idle sleep let the lease go, until a lane is not asleep. */
+  let idleReleased: number | null = null;
+  const summarize = () => {
+    const reports = [...own].map((l) => l.report());
+    if (reports.some((r) => r.state !== "asleep")) idleReleased = null;
     say(
       dormancy.dormant()
         ? `${lane.provider} ${DORMANT_TEXT}`
-        : remoteSummaryLine({
-            provider: lane.provider,
-            machine: share.current()?.id ?? lane.target ?? null,
-            lanes: lane.lanes,
-            runners: lane.runners,
-            planning: lane.planning,
-            environmentMode: lane.environmentMode,
-            reports: [...own].map((l) => l.report()),
-            degradedDisk,
-            released,
-          }),
+        : idleReleased !== null && !released
+          ? idleReleasedLine(idleReleased)
+          : remoteSummaryLine({
+              provider: lane.provider,
+              machine: share.current()?.id ?? lane.target ?? null,
+              lanes: lane.lanes,
+              runners: lane.runners,
+              planning: lane.planning,
+              environmentMode: lane.environmentMode,
+              reports,
+              degradedDisk,
+              released,
+            }),
       REMOTE_SUMMARY_TOPIC,
     );
+  };
   const share = shareMachine({
     lane,
     request: {
@@ -307,6 +318,10 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
       // D12.1: a disk the runs go to anyway is named in the summary until a healthy one clears it.
       const slow = / (degraded disk: [^;]+); runs go there anyway/.exec(text);
       degradedDisk = slow?.[1] ?? null;
+      summarize();
+    },
+    idleReleased: (minutes) => {
+      idleReleased = minutes;
       summarize();
     },
   });

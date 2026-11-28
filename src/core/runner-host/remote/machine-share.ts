@@ -1,13 +1,37 @@
+import type { AbsolutePath } from "../../types/common.js";
 import type { RemoteSleepOutcome } from "../../types/daemon.js";
 import { RemoteRefusal } from "./connect.js";
 import { type DiskProbe, judgeDisk } from "./disk-check.js";
 import type { LaneSleep } from "./lane.js";
+import { HEARTBEAT_MS } from "./lease.js";
 import { claimBeforeUse } from "./machine-claim.js";
-import { forgetMachine, recordMachine, updateMachine } from "./machines-store.js";
+import {
+  changeMachinesSoon,
+  forgetMachine,
+  readMachines,
+  recordMachine,
+  updateMachine,
+} from "./machines-store.js";
 import { worktreePresence } from "./presence.js";
-import { type MachineRequest, type RemoteMachine, recordOf } from "./provider.js";
+import {
+  type MachineRecord,
+  type MachineRequest,
+  machineTemplate,
+  type RemoteMachine,
+  recordOf,
+  shareable,
+} from "./provider.js";
 import { providerOf } from "./providers/index.js";
-import { idleSleepMinutesOf, type RemoteLane } from "./settings.js";
+import type { Liveness } from "./prune-unused.js";
+import { idleSleepMinutesOf, keepHoursOf, keepOf, type RemoteLane } from "./settings.js";
+import {
+  EXIT_EVICT_MS,
+  forgettingMachine,
+  recordingAcquired,
+  releaseEvicted,
+  releaseEvictedAtExit,
+  shareLease,
+} from "./share-lease.js";
 import { closeMaster, controlSocket, multiplexed, type SshTarget } from "./ssh.js";
 
 /*
@@ -75,6 +99,18 @@ import { closeMaster, controlSocket, multiplexed, type SshTarget } from "./ssh.j
  * Row 026-30: once the exit began (`exitSignal`), a Git refresh only
  * reads the worktree's Git state here and no write starts, and one waiting for the runs' leases is refused at once,
  * so a lane that no longer runs anything holds the exit up no more.
+ *
+ * Spec 026 D15.3 to D15.6 (row 026-46): a shareable machine (`shareable`)
+ * is the worktree's by lease (`share-lease.ts`). Each reach that finds the
+ * machine asleep, lost, unknown or its lease gone claims first, before any
+ * provider call: the same machine is woken; another, or none, means the
+ * provider's `acquire`, given the record claimed (`MachineRequest.claimed`).
+ * The idle sleep lets the lease go (`sleeping`), so another worktree may
+ * claim the machine, and the exit lets it go `detached`; both release the
+ * machines the keep cap evicts `unused`, the exit within `EXIT_EVICT_MS`.
+ * A shareable machine whose worktree is gone is not deleted for that alone
+ * (D15.8): it is first in the keep cap's order. An `ssh` machine, and a
+ * `command` one that does not sleep on idle, stays keyed by worktree.
  */
 
 /** What the machine asks of each lane on it: whether it may sleep, and its sleep (`RemoteLaneRunner`). */
@@ -150,6 +186,14 @@ export interface ShareOptions {
   readonly now?: () => number;
   /** D11: the machine's disk status line (`degraded disk: ...`). Absent: the log alone. */
   readonly note?: (text: string) => void;
+  /** D17.1: the idle sleep let the machine's lease go after `minutes` idle. Absent: none. */
+  readonly idleReleased?: (minutes: number) => void;
+  /** D15.4: the lease's renewal period; absent, `HEARTBEAT_MS`. For tests. */
+  readonly heartbeatMs?: number;
+  /** D15.6: the exit's bound on the evicted machines' releases; absent, `EXIT_EVICT_MS`. For tests. */
+  readonly evictMs?: number;
+  /** D15.4: a lease holder's daemon; absent, `recordedDaemonLiveness`. For tests. */
+  readonly daemonLive?: (root: AbsolutePath) => Liveness;
 }
 
 /** How long the shared connection stays after its last channel on a machine with no idle sleep. */
@@ -171,6 +215,8 @@ export function shareMachine(options: ShareOptions): MachineShare {
   const provider = providerOf(lane.provider);
   if (provider === null) throw new Error(`no remote provider "${lane.provider}"`);
   const key = { provider: provider.kind, worktreeId: request.worktreeId };
+  const registry = env ?? process.env;
+  const template = machineTemplate(provider.kind, lane.providerConfig);
   const lanes = new Set<SharedLane>();
   let machine: RemoteMachine | null = null;
   /** Woken or acquired, and not put to sleep or lost since. */
@@ -218,6 +264,90 @@ export function shareMachine(options: ShareOptions): MachineShare {
       request.log(`remote machines file not written: ${String(error)}`);
     }
   };
+  /** D15.4: a renewal found the lease taken: the channels close, and the next reach claims again. */
+  const leaseLost = (id: string) => {
+    const m = machine;
+    if (m?.id !== id || exited()) return;
+    request.log(`remote machine ${id}: its lease was taken; the next run claims a machine again`);
+    awake = false;
+    verdict = null;
+    disarm();
+    void sleepAll(m, async () => {
+      const at = socket(m);
+      if (at !== null) await closeMaster(m.ssh, at);
+    }).catch(() => {});
+  };
+  const lease = shareLease({
+    claimant: {
+      provider: provider.kind,
+      repositoryKey: request.repositoryKey,
+      template,
+      worktreeId: request.worktreeId,
+      worktreeRoot: request.worktreeRoot,
+    },
+    env: registry,
+    cap: { keep: keepOf(lane), keepHours: keepHoursOf(lane) },
+    heartbeatMs: options.heartbeatMs ?? HEARTBEAT_MS,
+    now,
+    log: request.log,
+    lost: leaseLost,
+    ...(options.daemonLive === undefined ? {} : { daemonLive: options.daemonLive }),
+  });
+  /** The evicted machines' releases of idle sleeps, which the exit aborts and never waits for. */
+  const evicting = new AbortController();
+  const evictedRelease = { provider, config: lane.providerConfig, env: registry, log: request.log };
+  /**
+   * D15.1: whether the machine is the worktree's by lease. Before any is
+   * known: an `agent37` lane, or a `command` one unless the worktree's
+   * record names a machine that does not sleep on idle.
+   */
+  const leases = (): boolean => {
+    if (machine !== null) return shareable(machine);
+    if (provider.kind === "agent37") return true;
+    if (provider.kind !== "command") return false;
+    return !readMachines(registry).machines.some(
+      (m) => m.provider === key.provider && m.worktreeId === key.worktreeId && !shareable(m),
+    );
+  };
+  /** D15.3: claimed before any provider call; the record `acquire` is to reuse, else `null`. */
+  const reclaim = async (): Promise<MachineRecord | null> => {
+    const claimed = await lease.claim(exiting.signal).catch((error: unknown) => {
+      throw exited() ? refused() : error;
+    });
+    const m = machine;
+    if (claimed !== null && m !== null && claimed.id === m.id) return null;
+    if (m !== null) {
+      // Its lease was taken or let go, and another machine, or none, is the worktree's now.
+      request.log(`remote machine ${m.id} is no longer this worktree's; reaching another`);
+      machine = null;
+      awake = false;
+      verdict = null;
+      disarm();
+      const at = socket(m);
+      if (at !== null) await closeMaster(m.ssh, at).catch(() => {});
+    }
+    return claimed;
+  };
+  /** The record of `acquired`, leased to the worktree, by `(provider, id)`. */
+  const recordAcquired = async (acquired: RemoteMachine, claimed: MachineRecord | null) => {
+    const record = recordOf(acquired, request, now(), template);
+    const stale = claimed !== null && claimed.id !== acquired.id ? claimed : null;
+    try {
+      await changeMachinesSoon(registry, recordingAcquired(record, stale));
+    } catch (error) {
+      request.log(`remote machines file not written: ${String(error)}`);
+    }
+    if (shareable(acquired)) lease.hold(acquired.id);
+    else lease.drop();
+  };
+  /** D15.5: the lease let go at a sleep, and the machines the keep cap evicts released, unawaited. */
+  const releaseAtSleep = async (m: RemoteMachine) => {
+    const evicted = await lease.release(m, "sleeping").catch((error: unknown) => {
+      request.log(`remote machine ${m.id}: lease not released: ${String(error)}`);
+      return [];
+    });
+    void releaseEvicted(evicted, { ...evictedRelease, signal: evicting.signal });
+  };
   const idleMs = (m: RemoteMachine) =>
     idleSleepMinutesOf(lane, m.capabilities.sleepOnIdle) * 60_000;
   const socket = (m: RemoteMachine) => controlSocket(m.ssh, m.id, request.worktreeRoot);
@@ -247,6 +377,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
     });
     if (slept === "slept") {
       request.log(`remote machine ${m.id}: idle ${idleMs(m) / 60_000} min; asleep`);
+      if (shareable(m)) options.idleReleased?.(idleMs(m) / 60_000);
     } else {
       // Busy, or its sleep failed: idle again from now.
       last = now();
@@ -255,12 +386,13 @@ export function shareMachine(options: ShareOptions): MachineShare {
   };
 
   /** Every lane's channel closed, the connection ended, then the machine's own sleep, once. */
-  const sleepAll = (m: RemoteMachine): Promise<LaneSleep> => {
-    const run = sleepChain(m);
+  const sleepAll = (m: RemoteMachine, inner?: () => Promise<void>): Promise<LaneSleep> => {
+    const run = sleepChain(m, inner);
     sleeping = run.catch(() => {});
     return run;
   };
-  const sleepChain = async (m: RemoteMachine): Promise<LaneSleep> => {
+  /** Every lane's channel closed, then `inner`: by default the machine's sleep. */
+  const sleepChain = async (m: RemoteMachine, inner?: () => Promise<void>): Promise<LaneSleep> => {
     const busy = [...lanes].map((l) => l.busy()).find((why) => why !== null);
     if (busy !== undefined) return { busy };
     const asleep = async () => {
@@ -269,14 +401,18 @@ export function shareMachine(options: ShareOptions): MachineShare {
       awake = false;
       disarm();
       await m.sleep();
-      if (m.capabilities.sleepOnIdle) track(() => updateMachine(key, { status: "sleeping" }, env));
+      if (shareable(m)) {
+        if (lease.holds(m.id)) await releaseAtSleep(m);
+      } else if (m.capabilities.sleepOnIdle) {
+        track(() => updateMachine(key, { status: "sleeping" }, env));
+      }
     };
     const chain = [...lanes].reduceRight<() => Promise<void>>(
       (inner, shared) => async () => {
         const slept = await shared.sleep(inner);
         if (slept !== "slept") throw new Busy(slept.busy);
       },
-      asleep,
+      inner ?? asleep,
     );
     try {
       await chain();
@@ -287,7 +423,17 @@ export function shareMachine(options: ShareOptions): MachineShare {
     }
   };
 
-  const reachOnce = async (): Promise<RemoteMachine> => {
+  /**
+   * Before any provider call: a leased machine's claim (D15.3), the record
+   * `acquire` is to reuse; else the worktree's record's (row 026-43).
+   */
+  const claimFirst = async (leased: boolean): Promise<MachineRecord | null> => {
+    if (leased) {
+      const claimed =
+        machine === null || !awake || !lease.holds(machine.id) ? await reclaim() : null;
+      if (released) throw refused();
+      return claimed;
+    }
     if (machine === null || !awake) {
       // Row 026-43 (review 0.1.667 B2): claimed before any reuse, so no prune deletes it meanwhile.
       const gone = await claimBeforeUse({
@@ -308,12 +454,22 @@ export function shareMachine(options: ShareOptions): MachineShare {
       }
       if (released) throw refused();
     }
+    return null;
+  };
+
+  const reachOnce = async (): Promise<RemoteMachine> => {
+    const leased = leases();
+    const claimed = await claimFirst(leased);
     if (machine === null) {
-      const acquired = await provider.acquire(asked, lane.providerConfig);
+      const acquired = await provider.acquire(
+        claimed === null ? asked : { ...asked, claimed },
+        lane.providerConfig,
+      );
       // Acquired during the exit too: recorded, and `release` waits for this and releases it.
       machine = acquired;
       acquiredAt = ++incarnation;
-      track(() => recordMachine(recordOf(acquired, request, now()), env));
+      if (leased) await recordAcquired(acquired, claimed);
+      else track(() => recordMachine(recordOf(acquired, request, now(), template), env));
       if (released) throw refused();
     } else if (!awake) {
       const m = machine;
@@ -321,7 +477,8 @@ export function shareMachine(options: ShareOptions): MachineShare {
       await (m.syncGit === undefined ? m.wake() : asWriter(() => m.wake()));
       incarnation++;
       if (released) throw refused();
-      track(() => updateMachine(key, { status: "awake", lastUsedAt: now() }, env));
+      // D15.3: a leased machine's claim marked it awake and used already.
+      if (!leased) track(() => updateMachine(key, { status: "awake", lastUsedAt: now() }, env));
     }
     awake = true;
     last = now();
@@ -446,7 +603,14 @@ export function shareMachine(options: ShareOptions): MachineShare {
     machine = null;
     replaced = true;
     verdict = null;
-    track(() => forgetMachine(key, env));
+    if (shareable(m)) {
+      lease.drop();
+      await changeMachinesSoon(registry, forgettingMachine(m)).catch((error: unknown) => {
+        request.log(`remote machines file not written: ${String(error)}`);
+      });
+    } else {
+      track(() => forgetMachine(key, env));
+    }
     if (released) throw refused();
     throw new FreshMachine(text);
   };
@@ -469,8 +633,9 @@ export function shareMachine(options: ShareOptions): MachineShare {
     await reaching?.catch(() => {});
     await sleeping;
     await removing;
+    evicting.abort();
     const m = machine;
-    if (m === null) return;
+    if (m === null || shareable(m)) return exitLeased(m);
     awake = false;
     const at = socket(m);
     if (at !== null) await closeMaster(m.ssh, at);
@@ -499,6 +664,43 @@ export function shareMachine(options: ShareOptions): MachineShare {
         : // Row 026-43: from now the machine has no daemon; the prune deletes it after `deleteUnusedHours`.
           updateMachine(key, { status: "detached", detachedAt: now() }, env),
     );
+  };
+
+  /**
+   * D15.6: the exit of a share whose machine is leased (or none reached,
+   * a claim held): the machine released `daemon-exit` while still the
+   * worktree's, or removed after a failed removal; then, in one edit, the
+   * lease let go `detached` and the keep cap's evictions claimed, which are
+   * released `unused` within `EXIT_EVICT_MS`.
+   */
+  const exitLeased = async (m: RemoteMachine | null): Promise<void> => {
+    const held = lease.held();
+    if (m === null && held === null) return;
+    const ours = m !== null && lease.holds(m.id);
+    if (m !== null) {
+      awake = false;
+      const at = socket(m);
+      if (at !== null) await closeMaster(m.ssh, at);
+    }
+    const removed = m !== null && unremoved === m;
+    if (m !== null && (ours || removed)) {
+      try {
+        await m.release(removed ? "worktree-removed" : "daemon-exit");
+        if (removed) {
+          lease.drop();
+          await changeMachinesSoon(registry, forgettingMachine(m));
+          return;
+        }
+      } catch (error) {
+        request.log(`remote machine ${m.id} not released: ${String(error)}`);
+      }
+    }
+    const of = m ?? { provider: provider.kind, id: held as string };
+    const evicted = await lease.release(of, "detached").catch((error: unknown) => {
+      request.log(`remote machine ${of.id}: lease not released at the exit: ${String(error)}`);
+      return [];
+    });
+    await releaseEvictedAtExit(evicted, evictedRelease, options.evictMs ?? EXIT_EVICT_MS);
   };
 
   return {
