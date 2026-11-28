@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { EVENT_DEADLINE_MS } from "../../src/harness/pi/extension.js";
 import { PRIMER_OPENING } from "../../src/harness/shared/primer.js";
 import { type SquealRepo, squealRepo } from "../harness/helpers.js";
 import { buildPiBundles } from "../harness/pi/helpers.js";
@@ -15,14 +16,16 @@ import {
   squealMessages,
 } from "../harness/pi/real-pi.js";
 import { type PiMode, type PiRun, piUnavailable, textOf } from "../helpers/pi.js";
+import { CALL_TRACE_ENV, firstGate, stallingWrites, tracedCalls } from "../helpers/pi-gate.js";
 
 /*
  * Spec 009 goals 1 to 4 against the real Pi 1.0.4 and the shipped extension
  * bundle, built into a temp dir: each delivery in the next model request,
  * once per batch; the end of a run speaks once, as a continuation; an edit
  * over an undelivered regression is blocked once and can be re-issued, or,
- * when the gate misses its deadline, lands and the regression is told once
- * at the next boundary (row 011-438).
+ * when the host records that the gate missed its deadline, lands and the
+ * regression is told once at the next boundary (row 011-438); a worker
+ * stalled past that deadline forces the miss (review 0.1.669 B1).
  */
 
 const unavailable = piUnavailable();
@@ -129,11 +132,12 @@ describe.skipIf(unavailable !== undefined)("the Pi events with real Pi", () => {
   );
 
   it.each<PiMode>(["print", "rpc"])(
-    "%s: an edit over an undelivered regression is blocked once and can be re-issued, or told once after a gate miss",
+    "%s: an edit over an undelivered regression is blocked once and can be re-issued, or told once after a witnessed gate miss",
     { timeout: 60_000 },
     async (mode) => {
       const r = passing();
       const world = await piWorld(r);
+      const trace = join(world.marks, "calls.jsonl");
       const write = { name: "write", arguments: { path: "out.txt", content: "x\n" } };
       const run = await runWithExtension(
         extension,
@@ -141,7 +145,7 @@ describe.skipIf(unavailable !== undefined)("the Pi events with real Pi", () => {
           mode,
           cwd: r.root,
           prompts: ["work"],
-          env: world.env,
+          env: { ...world.env, [CALL_TRACE_ENV]: trace },
           plan: [
             { tools: [gateCall(0)] },
             { tools: [write], delayMs: 1_500 },
@@ -157,9 +161,13 @@ describe.skipIf(unavailable !== undefined)("the Pi events with real Pi", () => {
       const [, , blocked, reissued, after] = run.requests;
       const writeResult = blocked?.messages.findLast((m) => m.role === "toolResult");
       expect(writeResult).toMatchObject({ role: "toolResult", toolName: "write" });
-      if (writeResult?.isError === true) {
+      // The host's own record of the first write's gate call, never the write's outcome.
+      const gate = firstGate(tracedCalls(trace), "write");
+      expect(gate, "the host never asked about the write").toBeDefined();
+      if (gate?.missed !== true) {
         // The gate answered in time: the write is denied with the regression.
         const denial = lastMessage(blocked);
+        expect(writeResult).toMatchObject({ isError: true });
         expect(denial).toBe(writeResult);
         expect(textOf(denial)).toMatch(/^SQUEAL · /);
         expect(textOf(denial)).toContain(FAIL);
@@ -168,15 +176,51 @@ describe.skipIf(unavailable !== undefined)("the Pi events with real Pi", () => {
         expect(mentions(FAIL)(blocked)).toBe(0);
         expect(mentions(FAIL)(reissued)).toBe(0);
       } else {
-        // Row 011-438, spec 009 D4: a gate that misses its deadline is silent,
-        // so the write lands; the regression stays owed and the boundary
-        // after that tool batch tells it, once.
+        // Row 011-438, spec 009 D4: the host saw the gate miss its deadline,
+        // so the write lands; the boundary after that tool batch tells it, once.
+        expect(writeResult).toMatchObject({ isError: false });
         expect(textOf(lastMessage(blocked))).toContain(FAIL);
         expect(mentions(FAIL)(blocked)).toBe(1);
         expect(mentions(FAIL)(reissued)).toBe(1);
       }
       expect(lastMessage(reissued)).toMatchObject({ role: "toolResult", isError: false });
       expect(readFileSync(join(r.root, "out.txt"), "utf8")).toBe("x\n");
+      expect(after).toBeUndefined();
+    },
+  );
+
+  it.each<PiMode>(["print", "rpc"])(
+    "%s: a gate that misses its deadline lets the write land, and the next boundary tells the regression once (row 011-438)",
+    { timeout: 60_000 },
+    async (mode) => {
+      const r = passing();
+      const world = await piWorld(r);
+      const trace = join(world.marks, "calls.jsonl");
+      // The worker stalls past the 2 s deadline on the write's gate request only.
+      const stalled = stallingWrites(extension, EVENT_DEADLINE_MS + 500);
+      const write = { name: "write", arguments: { path: "out.txt", content: "x\n" } };
+      const run = await runWithExtension(
+        stalled,
+        {
+          mode,
+          cwd: r.root,
+          prompts: ["work"],
+          env: { ...world.env, [CALL_TRACE_ENV]: trace },
+          plan: [{ tools: [gateCall(0)] }, { tools: [write], delayMs: 1_500 }, { text: "done" }],
+        },
+        (done) => duringRequest(world, 1, done, () => r.apply(r.fail())),
+      );
+      runs.push(run);
+
+      expect(run.exitCode, run.stderr).toBe(0);
+      expect(firstGate(tracedCalls(trace), "write")).toMatchObject({ missed: true });
+      const [, , told, after] = run.requests;
+      const writeResult = told?.messages.findLast((m) => m.role === "toolResult");
+      expect(writeResult).toMatchObject({ role: "toolResult", toolName: "write", isError: false });
+      expect(readFileSync(join(r.root, "out.txt"), "utf8")).toBe("x\n");
+      expect(textOf(lastMessage(told))).toContain(FAIL);
+      expect(mentions(FAIL)(told)).toBe(1);
+      // Told once: no continuation repeats it after the run's last turn.
       expect(after).toBeUndefined();
     },
   );
