@@ -1,0 +1,9 @@
+
+ RUN  v5.0.3 <worktree>
+
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  20:27:40
+   Duration  1.71s (transform 60%, tests 28%, import 12%)
+

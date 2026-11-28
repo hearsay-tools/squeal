@@ -1,0 +1,18 @@
+{
+  "label": "normal-completion",
+  "revision": 1,
+  "refinedRevision": 1,
+  "runnerPartPending": false,
+  "counts": {
+    "current": 8,
+    "pending": 0,
+    "stale": 0,
+    "unknown": 0
+  },
+  "testFilesByPhase": {
+    "running": 0,
+    "queued": 0
+  },
+  "activeRuns": 0,
+  "progress": null
+}
