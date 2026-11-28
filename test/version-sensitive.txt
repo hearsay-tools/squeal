@@ -98,6 +98,7 @@
 #   test/policy/node-test.test.ts
 #   test/policy/slow.test.ts
 #   test/policy/vitest-exclude.test.ts
+#   test/runner-host/remote/settings-start.test.ts
 #   test/scheduler/deferred-keying.test.ts
 #   test/scheduler/stored-affected-walk.test.ts
 #   test/slow/classify.test.ts
@@ -141,6 +142,8 @@ test/runner-host/remote/connect-process
 # An Agent37 lane whose fake instance's Node answers this process's version,
 # so its bootstrap installs none (review 0.1.623 B1).
 test/runner-host/remote/daemon-lane-exit
+# A dormant Agent37 lane whose fake instance answers this Node version (row 026-44).
+test/runner-host/remote/daemon-lane-dormant
 # A real `node --test` through the scheduler: the slow tier, preloads,
 # observed and environment growth, capacity, lanes, scratch inputs, the idle
 # pass (beside pytest), warm-up, the backlog's turn among its one-file
