@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { readPolicy } from "../../daemon/policy.js";
 import { readHead } from "../../daemon-loop/head.js";
 import { compare } from "../../fs/compare.js";
@@ -10,7 +11,12 @@ import { testFileId } from "../../keys/reverse-index.js";
 import { type DaemonKeying, openDaemonKeying } from "../../scheduler/daemon-keying.js";
 import type { WorktreeKeys } from "../../scheduler/keying.js";
 import { Connection } from "../../store/connection.js";
-import { isStoreOpenFailure, openReadOnly, openStore } from "../../store/open.js";
+import {
+  isStoreOpenFailure,
+  openStore,
+  type ReadOnlyRefusal,
+  readOnlyOrWhy,
+} from "../../store/open.js";
 import { storePaths } from "../../store/paths.js";
 import { SCHEMA_VERSION } from "../../store/schema.js";
 import { createStore } from "../../store/store.js";
@@ -28,6 +34,7 @@ import type { CodeStore } from "../store/types.js";
 import type { GateRun, StoredEvidence } from "./collect.js";
 import { FILE_ERROR } from "./evidence.js";
 import { Keeper, type KeepOptions, type KeptAt } from "./keep.js";
+import { NotRead } from "./stored-unread.js";
 import type { TestFileEvidence } from "./types.js";
 
 /*
@@ -107,21 +114,25 @@ export interface StoredFiles {
 }
 
 /**
- * The stores of `options.commonDir`, read-only; `null` when either store
- * cannot be read, or has another schema than this Squeal's. Then every
- * selected file runs, and none is kept. With a store missing, every file
- * runs, and the keeper creates it. The adapters start at the first lookup.
+ * The stores of `options.commonDir`, read-only. When either store cannot
+ * be read, or has another schema than this Squeal's, every selected file
+ * runs and none is kept: the lookup tells why once, and each completed
+ * file is not kept with that reason (row 011-440). With a store missing,
+ * or still being created by another process, every file runs, and the
+ * keeper creates it. The adapters start at the first lookup.
  */
-export function openStored(options: StoredOptions): StoredFiles | null {
-  const stores = readStores(options.commonDir);
-  if (stores === null) return null;
+export function openStored(options: StoredOptions): StoredFiles {
+  const read = readStoresOrWhy(options.commonDir);
+  const stores = "unread" in read ? { close: () => {} } : read;
+  const notRead = new NotRead("unread" in read ? read.unread : undefined, options.decided);
+  const decided = notRead.keeperDecided();
   const keeper = new Keeper({
     root: options.root,
     commonDir: options.commonDir,
     policy: options.policy,
     head: () => readHead(options.root),
     ...(options.note === undefined ? {} : { note: options.note }),
-    ...(options.decided === undefined ? {} : { decided: options.decided }),
+    ...(decided === undefined ? {} : { decided }),
   });
   let keyer: Promise<Keyer> | null = null;
   const keyerOf = () => {
@@ -133,8 +144,16 @@ export function openStored(options: StoredOptions): StoredFiles | null {
     return new Map(files.map((ref) => [ref, keyed.get(ref)?.key ?? null]));
   };
   let told = false;
+  // A store or an adapter that fails here costs only the runs it would have saved.
+  const unread = (runner: GateRun["runner"], why: string) => {
+    if (!told) options.note?.(`the stores were not read, so every selected file runs: ${why}`);
+    told = true;
+    notRead.failed(runner, why);
+    return new Map<TestFileRef, TestFileEvidence>();
+  };
   const worktreeId = worktreeIdFor(options.root);
   const stored: StoredEvidence = async (runner, files) => {
+    if (notRead.all !== undefined) return unread(runner, notRead.all);
     try {
       const keyer = await keyerOf();
       const found = new Map<TestFileRef, TestFileEvidence>();
@@ -165,11 +184,7 @@ export function openStored(options: StoredOptions): StoredFiles | null {
       keeper.expect(runner, keyer.keys, keyer.hasher, again, { runtime, ...revisions });
       return found;
     } catch (error) {
-      // A store or an adapter that fails here costs only the runs it would have saved.
-      const why = error instanceof Error ? error.message : String(error);
-      if (!told) options.note?.(`the stores were not read, so every selected file runs: ${why}`);
-      told = true;
-      return new Map();
+      return unread(runner, error instanceof Error ? error.message : String(error));
     }
   };
   const close = async () => {
@@ -185,6 +200,7 @@ export function openStored(options: StoredOptions): StoredFiles | null {
   };
   const peek: StoredEvidence = async (runner, files) => {
     const found = new Map<TestFileRef, TestFileEvidence>();
+    if (notRead.all !== undefined) return found;
     for (const [ref, at] of await (await keyerOf()).keyed(files)) {
       const evidence = evidenceAt(stores, runner, ref, at);
       if (evidence !== null) found.set(ref, evidence);
@@ -194,9 +210,13 @@ export function openStored(options: StoredOptions): StoredFiles | null {
   return {
     stored,
     peek,
-    ran: (run) => keeper.ran(run),
+    ran: async (run) => {
+      const why = notRead.why(run.runner);
+      if (why === undefined) await keeper.ran(run);
+      else notRead.ran(run, why);
+    },
     flush: () => keeper.flush(),
-    notKept: () => keeper.notKeptFiles(),
+    notKept: () => new Map([...keeper.notKeptFiles(), ...notRead.files()]),
     kept: () => keeper.keptFiles(),
     keys,
     close,
@@ -253,22 +273,35 @@ export interface Stores {
   close(): void;
 }
 
+type ReadStores = Partial<Stores> & Pick<Stores, "close">;
+
 /**
- * Each store over a read-only connection, absent when its file is missing;
- * `null` when one exists that cannot be read as this Squeal's.
+ * Each store over a read-only connection, absent when its file is missing
+ * or still being created; `null` when one exists that cannot be read as
+ * this Squeal's.
  */
-export function readStores(
-  commonDir: AbsolutePath,
-): (Partial<Stores> & Pick<Stores, "close">) | null {
+export function readStores(commonDir: AbsolutePath): ReadStores | null {
+  const read = readStoresOrWhy(commonDir);
+  return "unread" in read ? null : read;
+}
+
+/** Row 011-440: `readStores`, with why the stores were not read in place of `null`. */
+export function readStoresOrWhy(commonDir: AbsolutePath): ReadStores | { readonly unread: string } {
   const paths = storePaths(commonDir);
   const codePath = codeStorePath(commonDir);
   // An unreadable store is no store: every file runs.
-  const mainDb = openReadOnly(paths.database, SCHEMA_VERSION);
-  const codeDb = openReadOnly(codePath, CODE_SCHEMA_VERSION);
-  if (mainDb === null || codeDb === null) {
-    if (mainDb !== null && mainDb !== "missing") mainDb.close();
-    if (codeDb !== null && codeDb !== "missing") codeDb.close();
-    return null;
+  const mainDb = readable(readOnlyOrWhy(paths.database, SCHEMA_VERSION), "main", SCHEMA_VERSION);
+  const codeDb = readable(
+    readOnlyOrWhy(codePath, CODE_SCHEMA_VERSION),
+    "code",
+    CODE_SCHEMA_VERSION,
+  );
+  if (isUnread(mainDb) || isUnread(codeDb)) {
+    if (mainDb instanceof DatabaseSync) mainDb.close();
+    if (codeDb instanceof DatabaseSync) codeDb.close();
+    return {
+      unread: [mainDb, codeDb].flatMap((db) => (isUnread(db) ? [db.unread] : [])).join("; "),
+    };
   }
   const main =
     mainDb === "missing" ? undefined : createStore(new Connection(mainDb), SCHEMA_VERSION, paths);
@@ -284,6 +317,36 @@ export function readStores(
       code?.close();
     },
   };
+}
+
+interface Unread {
+  readonly unread: string;
+}
+
+const isUnread = (db: DatabaseSync | "missing" | Unread): db is Unread =>
+  typeof db === "object" && !(db instanceof DatabaseSync);
+
+/**
+ * Row 011-440: the `name` store as the gate reads it. One another process
+ * is still creating, at schema version 0 or locked at open, is missing: the
+ * keeper opens it with create, waits for its creator under the lock and
+ * migrates. Any other refusal is why the stores are not read.
+ */
+function readable(
+  opened: DatabaseSync | "missing" | ReadOnlyRefusal,
+  name: "main" | "code",
+  version: number,
+): DatabaseSync | "missing" | Unread {
+  if (opened === "missing" || opened instanceof DatabaseSync) return opened;
+  if ("found" in opened) {
+    if (opened.found === 0) return "missing";
+    return {
+      unread: `the ${name} store has schema version ${opened.found}, not this Squeal's ${version}`,
+    };
+  }
+  return opened.busy
+    ? "missing"
+    : { unread: `the ${name} store could not be read: ${opened.error}` };
 }
 
 export interface Keyer {
