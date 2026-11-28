@@ -274,6 +274,7 @@ function claiming(
       const unleased =
         seen != null &&
         m.lease?.worktreeId === seen.worktreeId &&
+        m.lease.scope === seen.scope &&
         m.lease.leaseSeenAt === seen.leaseSeenAt
           ? { ...m, lease: null }
           : m;
