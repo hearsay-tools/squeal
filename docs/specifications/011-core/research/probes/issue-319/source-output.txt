@@ -1,0 +1,47 @@
+$ git rev-parse HEAD
+3a0af24505ecdd2e6c1f68cf5dbe7c5672561eee
+exit: 0
+
+$ node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version"
+0.1.668
+exit: 0
+
+$ cat /proc/loadavg
+4.30 2.00 1.95 4/1469 894142
+exit: 0
+
+$ getconf _NPROCESSORS_ONLN
+16
+exit: 0
+
+$ rg -n -C 3 'setTimeout' test/cli/run-all-verdict-daemon.test.ts test/cli/warmup.test.ts
+test/cli/warmup.test.ts-38-const HELD = `import { expect, it } from "vitest";
+test/cli/warmup.test.ts-39-
+test/cli/warmup.test.ts-40-it("takes a while", async () => {
+test/cli/warmup.test.ts:41:  await new Promise((resolve) => setTimeout(resolve, 3_000));
+test/cli/warmup.test.ts-42-  expect(1).toBe(1);
+test/cli/warmup.test.ts-43-});
+test/cli/warmup.test.ts-44-`;
+--
+test/cli/warmup.test.ts-154-  for (let i = 0; i < 300; i++) {
+test/cli/warmup.test.ts-155-    const { testFiles, byClass } = withStore(repo, (store) => readVerdict(store, repo.worktreeId));
+test/cli/warmup.test.ts-156-    if (byClass.current < testFiles) return;
+test/cli/warmup.test.ts:157:    await new Promise((resolve) => setTimeout(resolve, 100));
+test/cli/warmup.test.ts-158-  }
+test/cli/warmup.test.ts-159-  throw new Error("the daemon never saw the edit");
+test/cli/warmup.test.ts-160-}
+--
+test/cli/run-all-verdict-daemon.test.ts-20-const HELD = `import { expect, it } from "vitest";
+test/cli/run-all-verdict-daemon.test.ts-21-
+test/cli/run-all-verdict-daemon.test.ts-22-it("takes a while", async () => {
+test/cli/run-all-verdict-daemon.test.ts:23:  await new Promise((resolve) => setTimeout(resolve, 5_000));
+test/cli/run-all-verdict-daemon.test.ts-24-  expect(1).toBe(1);
+test/cli/run-all-verdict-daemon.test.ts-25-});
+test/cli/run-all-verdict-daemon.test.ts-26-`;
+exit: 0
+
+$ rg -n 'opencode-dispose|exclude' .github/workflows/ci.yml
+45:    --exclude test/harness/opencode-dispose.test.ts
+111:        run: pnpm exec vitest run test/harness/opencode-dispose.test.ts
+244:        run: pnpm exec vitest run test/harness/opencode-dispose.test.ts
+exit: 0
