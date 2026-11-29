@@ -21,6 +21,8 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), "squeal-slot-tree-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const CACHE = ".squeal-remote";
+/** The fake Agent37 instance's Node: no pool here is agent37, so none reads it. */
+const NO_AGENT37 = "v0.0.0";
 
 /** A daemon's remote at `root`; `trees` gets the tree each host started on (`undefined`: none named). */
 function daemon(repo: StackRepo, root: string) {
@@ -73,7 +75,7 @@ describe("one remote tree per slot on a capped ssh pool (row 026-55, D22)", {
   timeout: 30_000,
 }, () => {
   it("two worktrees bound to one pool use slot 0 and slot 1", async () => {
-    const repo = await stackRepo(scratch, process.version);
+    const repo = await stackRepo(scratch, NO_AGENT37);
     repo.settings(capped, { stack: ["lan"] });
     const a = daemon(repo, repo.main);
     await until(() => a.trees.length === 1);
@@ -85,7 +87,7 @@ describe("one remote tree per slot on a capped ssh pool (row 026-55, D22)", {
   });
 
   it("a third worktree takes the freed slot's tree", async () => {
-    const repo = await stackRepo(scratch, process.version);
+    const repo = await stackRepo(scratch, NO_AGENT37);
     repo.settings(capped, { stack: ["lan"] });
     const a = daemon(repo, repo.main);
     await until(() => a.trees.length === 1);
@@ -105,13 +107,13 @@ describe("one remote tree per slot on a capped ssh pool (row 026-55, D22)", {
   });
 
   it("an uncapped ssh pool and a legacy entry name no tree: the per-worktree directory", async () => {
-    const repo = await stackRepo(scratch, process.version);
+    const repo = await stackRepo(scratch, NO_AGENT37);
     repo.settings({ lan: lan("lan-box", { cache: CACHE }) }, { stack: ["lan"] });
     const pooled = daemon(repo, repo.main);
     await until(() => pooled.trees.length === 1);
     expect(pooled.trees).toEqual([undefined]);
 
-    const legacy = await stackRepo(scratch, process.version);
+    const legacy = await stackRepo(scratch, NO_AGENT37);
     legacy.settings({}, lan("lan-box", { cache: CACHE }));
     const old = daemon(legacy, legacy.main);
     await until(() => old.trees.length === 1);
