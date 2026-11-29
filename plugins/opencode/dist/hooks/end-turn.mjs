@@ -91,6 +91,7 @@ var WORKTREE_META_ROWS = {
   importsWaiting: { prefix: "imports-waiting:", owner: "scheduler/imports-waiting" },
   sharedRefused: { prefix: "shared-refused:", owner: "shared/refused" },
   remoteSummary: { prefix: "remote-summary:", owner: "status/remote-status" },
+  remotePool: { prefix: "remote-pool:", owner: "status/remote-status" },
   containerSummary: { prefix: "container-summary:", owner: "status/container-status" }
 };
 function worktreeMetaKey(row, worktreeId) {
@@ -12826,7 +12827,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.671";
+  if (true) return "0.1.672";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

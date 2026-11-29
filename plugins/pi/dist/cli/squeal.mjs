@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.671";
+  if (true) return "0.1.672";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -544,6 +544,7 @@ var init_store = __esm({
       importsWaiting: { prefix: "imports-waiting:", owner: "scheduler/imports-waiting" },
       sharedRefused: { prefix: "shared-refused:", owner: "shared/refused" },
       remoteSummary: { prefix: "remote-summary:", owner: "status/remote-status" },
+      remotePool: { prefix: "remote-pool:", owner: "status/remote-status" },
       containerSummary: { prefix: "container-summary:", owner: "status/container-status" }
     };
   }
@@ -3784,10 +3785,24 @@ function writeRemoteSummary(store, worktreeId, text3) {
   if (text3 === "") store.meta.delete(key3);
   else store.meta.set(key3, text3);
 }
+function readRemotePool(store, worktreeId) {
+  const pool2 = store.meta.get(worktreeMetaKey("remotePool", worktreeId));
+  return pool2 === null || pool2 === "" ? void 0 : pool2;
+}
+function writeRemotePool(store, worktreeId, pool2) {
+  const key3 = worktreeMetaKey("remotePool", worktreeId);
+  if (pool2 === "") store.meta.delete(key3);
+  else store.meta.set(key3, pool2);
+}
 function remoteOf(store, worktreeId) {
   const text3 = readRemoteSummary(store, worktreeId);
   if (text3 === void 0) return {};
-  return remoteDormant(text3) ? { remote: text3, remoteState: "dormant" } : { remote: text3 };
+  const pool2 = readRemotePool(store, worktreeId);
+  return {
+    remote: text3,
+    ...remoteDormant(text3) ? { remoteState: "dormant" } : {},
+    ...pool2 === void 0 ? {} : { remotePool: pool2 }
+  };
 }
 function remoteDormant(summary) {
   return summary !== void 0 && /^\S+ dormant: /.test(summary);
@@ -5261,7 +5276,7 @@ function containerTargets(value) {
 }
 function settleContainers(policy) {
   const problems = [];
-  let settled2 = policy;
+  let settled3 = policy;
   for (const list3 of RUNNER_LISTS) {
     const projects2 = policy[list3];
     const kept6 = projects2.filter((project) => {
@@ -5272,9 +5287,9 @@ function settleContainers(policy) {
       );
       return false;
     });
-    if (kept6.length !== projects2.length) settled2 = { ...settled2, [list3]: kept6 };
+    if (kept6.length !== projects2.length) settled3 = { ...settled3, [list3]: kept6 };
   }
-  return { policy: settled2, problems };
+  return { policy: settled3, problems };
 }
 var token, KEY_MODES, keyMode, workdir, listOf, repositoryPath, FIELDS2, RUNNER_LISTS;
 var init_policy_containers2 = __esm({
@@ -6081,12 +6096,12 @@ function loadPolicy(root) {
 function settle(loaded) {
   const named4 = settleJestNames(loaded.value);
   const contained = settleContainers(named4.policy);
-  const settled2 = settleChecks(contained.policy);
+  const settled3 = settleChecks(contained.policy);
   return {
     policy: withExits(
-      settled2.problems.length === 0 ? contained.policy : { ...contained.policy, checks: settled2.checks }
+      settled3.problems.length === 0 ? contained.policy : { ...contained.policy, checks: settled3.checks }
     ),
-    problems: [...loaded.problems, ...named4.problems, ...contained.problems, ...settled2.problems],
+    problems: [...loaded.problems, ...named4.problems, ...contained.problems, ...settled3.problems],
     ...loaded.unparsed === true ? { unparsed: true } : {},
     ...loaded.unknownKeys === void 0 ? {} : { unknownKeys: loaded.unknownKeys }
   };
@@ -6837,9 +6852,9 @@ var init_editor_scratch = __esm({
 });
 
 // src/core/scheduler/context.ts
-async function tryRunner(context2, subject, call2, onFailure) {
+async function tryRunner(context2, subject, call3, onFailure) {
   try {
-    return await call2();
+    return await call3();
   } catch (error) {
     const reason2 = `runner ${subject} failed: ${error instanceof Error ? error.message : String(error)}`;
     context2.note(reason2);
@@ -8667,8 +8682,8 @@ var init_promotions = __esm({
        * review `reviews/0.1.296-r2.md` B2).
        */
       rankAt(id, now) {
-        const member = this.#promotions.find((p) => p.members.has(id));
-        if (member !== void 0) return rankIn(member, id);
+        const member2 = this.#promotions.find((p) => p.members.has(id));
+        if (member2 !== void 0) return rankIn(member2, id);
         const open8 = this.#promotions.filter((p) => p.until > now && p.files.has(id));
         if (open8.length === 0) return null;
         const first2 = open8.reduce((a, p) => p.rank < a.rank ? p : a);
@@ -11541,15 +11556,15 @@ function ignoredAsDirectories(root, links) {
   const scratch = join12(tmpdir2(), `squeal-links-${hashOf(root)}`);
   const previous = scratchQueue.get(scratch) ?? Promise.resolve();
   const run10 = previous.then(() => askAsDirectories(root, scratch, links));
-  const settled2 = run10.then(
+  const settled3 = run10.then(
     () => {
     },
     () => {
     }
   );
-  scratchQueue.set(scratch, settled2);
-  void settled2.then(() => {
-    if (scratchQueue.get(scratch) === settled2) scratchQueue.delete(scratch);
+  scratchQueue.set(scratch, settled3);
+  void settled3.then(() => {
+    if (scratchQueue.get(scratch) === settled3) scratchQueue.delete(scratch);
   });
   return run10;
 }
@@ -13247,10 +13262,10 @@ function adoptScratch(scratch) {
 }
 function inRootWhileRunning(root, scratch) {
   let inFlight = 0;
-  return async (call2) => {
+  return async (call3) => {
     if (inFlight++ === 0) chdirQuietly(root);
     try {
-      return await call2();
+      return await call3();
     } finally {
       if (--inFlight === 0) chdirQuietly(scratch.workDir);
     }
@@ -14342,16 +14357,16 @@ function afterEachRun(runner, children, note, table = HOST) {
       }
       if (!overlapped.includes(options.runId)) overlapped.push(options.runId);
       inFlight += 1;
-      const settled2 = new AbortController();
+      const settled3 = new AbortController();
       const priority = runPriority(options.priority, at2);
-      const lowering = lowerWhile(children, mark, priority, since, settled2.signal);
+      const lowering = lowerWhile(children, mark, priority, since, settled3.signal);
       const reading = cutReading(CHILD_VARIABLE, table);
       try {
         const childEnv2 = { ...options.childEnv, ...children.envFor(mark) };
         const { beforeForce } = reading;
         return await runner.run(testFiles3, { ...options, lane: at2, childEnv: childEnv2, beforeForce });
       } finally {
-        settled2.abort();
+        settled3.abort();
         await lowering;
         inFlight -= 1;
         const alone = inFlight === 0 ? first2 : null;
@@ -14673,14 +14688,14 @@ var init_escaped = __esm({
         const marks2 = await Promise.all(
           others.map(({ pid, start: start2 }) => start2 >= since ? this.#markOf(pid) : void 0)
         );
-        const orphaned2 = (entry4) => strangers !== null && entry4.pgrp === this.#self && !foreign3.has(entry4.pid) && (scope3 === null || !descendants.has(entry4.pid));
+        const orphaned3 = (entry4) => strangers !== null && entry4.pgrp === this.#self && !foreign3.has(entry4.pid) && (scope3 === null || !descendants.has(entry4.pid));
         return others.flatMap((entry4, i3) => {
           const mark = marks2[i3];
           if (scope3 === null)
-            return mark !== void 0 || orphaned2(entry4) ? [{ entry: entry4, own: false }] : [];
+            return mark !== void 0 || orphaned3(entry4) ? [{ entry: entry4, own: false }] : [];
           if (mark === scope3.lane) return entry4.start >= scope3.since ? [{ entry: entry4, own: true }] : [];
           if (scope3.alone === null || entry4.start < scope3.alone) return [];
-          const shared2 = mark === null || mark === void 0 && orphaned2(entry4);
+          const shared2 = mark === null || mark === void 0 && orphaned3(entry4);
           return shared2 ? [{ entry: entry4, own: false }] : [];
         });
       }
@@ -18086,9 +18101,9 @@ var init_runner_work_bound = __esm({
       ms;
       #abandoned = null;
       #wakes;
-      call(call2) {
+      call(call3) {
         if (this.#abandoned !== null) return Promise.reject(new Error(this.#abandoned));
-        const answer4 = call2();
+        const answer4 = call3();
         answer4.catch(() => {
         });
         let reject = () => {
@@ -19234,9 +19249,9 @@ function* pass(view, asks, p) {
   asks.endPass();
   if (shape.batch !== null && picked.length === 0)
     return yield* pass(view, asks, { ...p, wide: false, origin: "after-claims" });
-  const settled2 = picked.some((f) => !view.has(f.file.ref));
+  const settled3 = picked.some((f) => !view.has(f.file.ref));
   const slots2 = pick.skipped && picked.length === 0 && !view.hasFirstGroup(shape.free);
-  return settled2 || slots2 ? yield* pass(view, asks, p) : null;
+  return settled3 || slots2 ? yield* pass(view, asks, p) : null;
 }
 function candidateOf(view, p, shape, pick) {
   const { backlog, asEdit, offer } = shape;
@@ -20628,7 +20643,7 @@ function createRecoveringRunner(options) {
   let replaced = false;
   let parked = null;
   let answered2 = null;
-  const around = options.around ?? ((call3) => call3());
+  const around = options.around ?? ((call4) => call4());
   let closing = null;
   const park2 = () => {
     const current2 = live();
@@ -20691,7 +20706,7 @@ function createRecoveringRunner(options) {
     if (creating !== null || retry2 || error === null) return attempt2();
     throw error;
   };
-  const call2 = (work) => around(async () => {
+  const call3 = (work) => around(async () => {
     clock.begin(true);
     try {
       return await work(await adapter());
@@ -20753,16 +20768,16 @@ function createRecoveringRunner(options) {
         clock.end();
       }
     }),
-    affected: (changedPaths5) => call2((a) => a.affected(changedPaths5)),
-    closure: (testFile) => call2((a) => a.closure(testFile)),
-    enumerate: (testFile) => call2((a) => a.enumerate(testFile)),
-    testFiles: () => call2((a) => a.testFiles()),
-    environment: () => call2(async (a) => {
+    affected: (changedPaths5) => call3((a) => a.affected(changedPaths5)),
+    closure: (testFile) => call3((a) => a.closure(testFile)),
+    enumerate: (testFile) => call3((a) => a.enumerate(testFile)),
+    testFiles: () => call3((a) => a.testFiles()),
+    environment: () => call3(async (a) => {
       const answer4 = await a.environment();
       if (a === inner) answered2 = answer4;
       return answer4;
     }),
-    run: (testFiles3, runOptions) => call2((a) => a.run(testFiles3, runOptions)),
+    run: (testFiles3, runOptions) => call3((a) => a.run(testFiles3, runOptions)),
     close: () => around(async () => {
       if (closed) return;
       closed = true;
@@ -20918,7 +20933,7 @@ function parseCommitReport(raw) {
 function lintOf(raw) {
   const counts = countsOf(raw, LINT_KEYS);
   if (counts === null) return null;
-  const { tools: tools2, notRun } = raw;
+  const { tools: tools2, notRun: notRun2 } = raw;
   const own2 = Array.isArray(tools2) ? tools2.flatMap((entry4) => {
     const tool = countsOf(entry4, TOOL_KEYS);
     const name3 = entry4?.tool;
@@ -20937,7 +20952,7 @@ function lintOf(raw) {
     notDetermined: counts.notDetermined,
     running: counts.running,
     ...own2 === null ? {} : { tools: own2 },
-    ...isText(notRun) ? { notRun } : {}
+    ...isText(notRun2) ? { notRun: notRun2 } : {}
   };
 }
 function entriesOf5(raw, keys) {
@@ -21143,10 +21158,10 @@ function requestDaemon(socketPath, request, timeoutMs, endpoint, signal3) {
     }
     const socket = createConnection(socketPath);
     let buffer = "";
-    let settled2 = false;
+    let settled3 = false;
     const settle4 = (error, response) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       clearTimeout(timer);
       signal3?.removeEventListener("abort", aborted2);
       socket.destroy();
@@ -30189,9 +30204,9 @@ var init_reporter = __esm({
         if (this.ended !== void 0) this.#hook("fileEnded", ref3, () => this.ended?.(ref3));
       }
       /** `call`, a caller's hook of `ref`, inside Vitest's reporter hook: a throw goes to the run log (`#tell`). */
-      #hook(name3, ref3, call2) {
+      #hook(name3, ref3, call3) {
         try {
-          call2();
+          call3();
         } catch (error) {
           this.note(`${name3} of ${label(ref3)} threw: ${String(error)}`);
         }
@@ -38461,11 +38476,11 @@ function visit(node2, scope3, bindings, source2, found4) {
     } else if (isNode2(value)) visit(value, scope3, bindings, source2, found4);
   }
 }
-function declare(call2, kind, scope3, bindings, source2, found4) {
-  const start2 = call2.loc?.start ?? { line: 0, column: -1 };
+function declare(call3, kind, scope3, bindings, source2, found4) {
+  const start2 = call3.loc?.start ?? { line: 0, column: -1 };
   const position2 = { line: start2.line, column: start2.column + 1 };
-  const first2 = call2.arguments[0];
-  const callback2 = call2.arguments.findLast(isFunction);
+  const first2 = call3.arguments[0];
+  const callback2 = call3.arguments.findLast(isFunction);
   const name3 = first2 ? declaredName(first2, callback2) : null;
   if (name3 === null) {
     const template = first2 ? source2.slice(first2.start, first2.end) : "<anonymous>";
@@ -38479,7 +38494,7 @@ function declare(call2, kind, scope3, bindings, source2, found4) {
   const prefix = [...scope3.prefix, name3];
   if (kind === "test")
     found4.push({ fullName: prefix.join(NAME_SEPARATOR), templated: false, ...position2 });
-  if (!callback2 || skipped(call2)) return;
+  if (!callback2 || skipped(call3)) return;
   const param = callback2.params[0];
   const context2 = param?.type === "Identifier" ? param.name : null;
   visit(callback2.body, { prefix, context: context2 }, bindings, source2, found4);
@@ -38494,13 +38509,13 @@ function declaredName(first2, callback2) {
   const fn = callback2?.type === "FunctionExpression" ? callback2.id : null;
   return fn?.name ?? "<anonymous>";
 }
-function skipped(call2) {
-  let callee = call2.callee;
+function skipped(call3) {
+  let callee = call3.callee;
   while (callee.type === "MemberExpression" && !callee.computed) {
     if (callee.property.type === "Identifier" && callee.property.name === "skip") return true;
     callee = callee.object;
   }
-  return call2.arguments.some(
+  return call3.arguments.some(
     (arg) => arg.type === "ObjectExpression" && arg.properties.some(
       (p) => p.type === "Property" && !p.computed && (p.key.type === "Identifier" && p.key.name === "skip" || p.key.type === "Literal" && p.key.value === "skip") && p.value.type === "Literal" && Boolean(p.value.value)
     )
@@ -38509,13 +38524,13 @@ function skipped(call2) {
 function classify3(callee, scope3, bindings) {
   if (callee.type === "Identifier") return bindings.calls.get(callee.name) ?? null;
   if (callee.type !== "MemberExpression") return null;
-  const member = callee;
-  if (member.computed || member.property.type !== "Identifier") return null;
-  const property2 = member.property.name;
-  if (MODIFIERS.has(property2)) return classify3(member.object, scope3, bindings);
-  if (member.object.type !== "Identifier") return null;
-  if (property2 === "test" && member.object.name === scope3.context) return "test";
-  if (bindings.namespaces.has(member.object.name)) return KINDS5.get(property2) ?? null;
+  const member2 = callee;
+  if (member2.computed || member2.property.type !== "Identifier") return null;
+  const property2 = member2.property.name;
+  if (MODIFIERS.has(property2)) return classify3(member2.object, scope3, bindings);
+  if (member2.object.type !== "Identifier") return null;
+  if (property2 === "test" && member2.object.name === scope3.context) return "test";
+  if (bindings.namespaces.has(member2.object.name)) return KINDS5.get(property2) ?? null;
   return null;
 }
 function literalName(arg) {
@@ -38707,15 +38722,15 @@ var init_closures = __esm({
               low.set(parent2, Math.min(low.get(parent2) ?? 0, low.get(file) ?? 0));
             if (low.get(file) !== index.get(file)) continue;
             const component = [];
-            for (let member = stack.pop(); member !== void 0; member = stack.pop()) {
-              onStack.delete(member);
-              component.push(member);
-              if (member === file) break;
+            for (let member2 = stack.pop(); member2 !== void 0; member2 = stack.pop()) {
+              onStack.delete(member2);
+              component.push(member2);
+              if (member2 === file) break;
             }
             const bits2 = this.empty();
-            for (const member of component) {
-              const node2 = nodes(member);
-              this.set(bits2, member);
+            for (const member2 of component) {
+              const node2 = nodes(member2);
+              this.set(bits2, member2);
               for (const p of node2?.reads ?? []) this.set(bits2, p);
               for (const p of node2?.candidates ?? []) this.set(bits2, p);
               for (const dep of node2?.deps ?? []) {
@@ -38723,7 +38738,7 @@ var init_closures = __esm({
                 if (done !== void 0) or(bits2, done);
               }
             }
-            for (const member of component) closureOf.set(member, bits2);
+            for (const member2 of component) closureOf.set(member2, bits2);
           }
         }
         return closureOf;
@@ -53744,8 +53759,8 @@ var init_delta = __esm({
 
 // src/core/shared/git.ts
 import { spawn as spawn7 } from "node:child_process";
-function gitCall(cwd, args2, call2) {
-  const { signal: signal3 } = call2;
+function gitCall(cwd, args2, call3) {
+  const { signal: signal3 } = call3;
   if (signal3?.aborted) {
     return Promise.resolve({
       code: null,
@@ -53754,17 +53769,17 @@ function gitCall(cwd, args2, call2) {
       timedOut: false
     });
   }
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", ...call2.env };
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", ...call3.env };
   for (const name3 of REPOSITORY_VARIABLES2) delete env[name3];
   return new Promise((resolve62) => {
     const child = spawn7("git", args2, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     const stdout = [];
     const stderr = [];
     let timedOut = false;
-    let settled2 = false;
+    let settled3 = false;
     const settle4 = (answer4) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       clearTimeout(timer);
       signal3?.removeEventListener("abort", stop2);
       resolve62(answer4);
@@ -53779,7 +53794,7 @@ function gitCall(cwd, args2, call2) {
     const timer = setTimeout(() => {
       timedOut = true;
       kill("");
-    }, call2.timeoutMs);
+    }, call3.timeoutMs);
     signal3?.addEventListener("abort", stop2, { once: true });
     child.stdout.on("data", (chunk) => stdout.push(chunk));
     child.stderr.on("data", (chunk) => stderr.push(chunk));
@@ -53798,7 +53813,7 @@ function gitCall(cwd, args2, call2) {
     );
     child.stdin.on("error", () => {
     });
-    child.stdin.end(call2.input ?? "");
+    child.stdin.end(call3.input ?? "");
   });
 }
 function textOf(answer4) {
@@ -53848,8 +53863,8 @@ function isSha(text3) {
 function refOf3(prefix, commit) {
   return `${prefix}/${commit}`;
 }
-async function remoteExports(root, remote, prefix, call2) {
-  const answer4 = await gitCall(root, ["ls-remote", remote, `${prefix}/*`], call2);
+async function remoteExports(root, remote, prefix, call3) {
+  const answer4 = await gitCall(root, ["ls-remote", remote, `${prefix}/*`], call3);
   if (answer4.code !== 0) return answer4;
   const exports = /* @__PURE__ */ new Map();
   for (const line of answer4.stdout.toString("utf8").split("\n")) {
@@ -58072,8 +58087,8 @@ function underscored(input, escapes) {
 function isTaggedEscape(root, at2) {
   if (!spans(root, "escape_sequence", at2, at2 + 2)) return false;
   const template = root.descendantForIndex(at2, at2 + 2)?.parent;
-  const call2 = template?.parent;
-  return template?.type === "template_string" && call2?.type === "call_expression" && call2.childForFieldName("arguments")?.equals(template) === true;
+  const call3 = template?.parent;
+  return template?.type === "template_string" && call3?.type === "call_expression" && call3.childForFieldName("arguments")?.equals(template) === true;
 }
 function withTypeImports(parser2, parsed3) {
   if (!parsed3.input.includes("import")) return parsed3;
@@ -58224,13 +58239,13 @@ function anonymousName(node2, text3) {
       return "<anonymous>";
   }
 }
-function callSite(call2, text3) {
-  if (call2?.type === "call_expression") {
-    const callee = calleeName(call2.childForFieldName("function"), text3);
+function callSite(call3, text3) {
+  if (call3?.type === "call_expression") {
+    const callee = calleeName(call3.childForFieldName("function"), text3);
     return callee === null ? "<anonymous>" : `<${callee}>`;
   }
-  if (call2?.type === "new_expression") {
-    const callee = calleeName(call2.childForFieldName("constructor"), text3);
+  if (call3?.type === "new_expression") {
+    const callee = calleeName(call3.childForFieldName("constructor"), text3);
     return callee === null ? "<anonymous>" : `<new ${callee}>`;
   }
   return "<anonymous>";
@@ -58245,8 +58260,8 @@ function receiver(target, text3) {
   if (target.type === "member_expression") return property(target, text3) ?? "<anonymous>";
   return keyText(target, text3);
 }
-function property(member, text3) {
-  const name3 = member.childForFieldName("property");
+function property(member2, text3) {
+  const name3 = member2.childForFieldName("property");
   return name3 === null ? null : source(name3, text3);
 }
 function keyText(key3, text3) {
@@ -59243,11 +59258,34 @@ function reasonOf4(reason2) {
 function listText3(parts3) {
   return parts3.length < 2 ? parts3.join("") : `${parts3.slice(0, -1).join(", ")} and ${parts3[parts3.length - 1]}`;
 }
-var REMOTE_SUMMARY_TOPIC;
+function poolNames(pools2) {
+  return pools2.map((pool2) => pool2.name ?? pool2.provider).join(", ");
+}
+function stackSummaryLine(state, pools2, passed) {
+  const why2 = passed.join("; ");
+  const after3 = passed.length === 0 ? "" : ` (passed ${why2})`;
+  switch (state.kind) {
+    case "dormant":
+      return `stack ${DORMANT_TEXT} (${pools2})`;
+    case "walking":
+      return `stack: finding a free pool of ${pools2}`;
+    case "remote":
+      return state.line.startsWith("remote machine released after ") ? state.line : `pool ${state.pool}: ${state.line}${after3}`;
+    case "local":
+      return `pool ${state.pool}: runs are here${state.lease === null ? "" : ` (lease ${state.lease})`}${after3}`;
+    case "here":
+      return `stack: runs are here, no pool free (${why2}; whenFull "local")`;
+    case "none":
+      return `stack dormant: no pool free (${why2}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`;
+  }
+}
+var REMOTE_SUMMARY_TOPIC, DORMANT_TEXT, REMOTE_POOL_TOPIC;
 var init_summary2 = __esm({
   "src/core/runner-host/remote/summary.ts"() {
     "use strict";
     REMOTE_SUMMARY_TOPIC = "remote-lane:summary";
+    DORMANT_TEXT = "dormant: starts on first code edit or squeal run";
+    REMOTE_POOL_TOPIC = "remote-lane:pool";
   }
 });
 
@@ -59481,8 +59519,8 @@ function locked(message4) {
     errcode: 5
   });
 }
-function failureOf3(settled2) {
-  return settled2.busy ? locked(`a code-store batch could not be written: ${settled2.failed}`) : new Error(`squeal: a code-store batch failed: ${settled2.failed}`);
+function failureOf3(settled3) {
+  return settled3.busy ? locked(`a code-store batch could not be written: ${settled3.failed}`) : new Error(`squeal: a code-store batch failed: ${settled3.failed}`);
 }
 var kinds, REPORT_MS, CLOSE_MS, CodeRelay;
 var init_relay = __esm({
@@ -59645,19 +59683,19 @@ var init_relay = __esm({
         if (this.#posted.size === 0) this.#port?.unref();
         this.#count(answer4.settled);
         if (posted === void 0) return;
-        const { settled: settled2 } = answer4;
-        if (!("failed" in settled2)) posted.resolve();
+        const { settled: settled3 } = answer4;
+        if (!("failed" in settled3)) posted.resolve();
         else if (posted.epochNow() > posted.epoch) posted.resolve();
-        else posted.reject(failureOf3(settled2));
+        else posted.reject(failureOf3(settled3));
       }
-      #count(settled2) {
-        if ("failed" in settled2) this.counts.failed++;
-        else if (settled2.by === "store") {
+      #count(settled3) {
+        if ("failed" in settled3) this.counts.failed++;
+        else if (settled3.by === "store") {
           this.counts.sent++;
-          if (settled2.marked) this.counts.superseded++;
+          if (settled3.marked) this.counts.superseded++;
         } else {
           this.counts.direct++;
-          this.counts.fallback[settled2.why]++;
+          this.counts.fallback[settled3.why]++;
         }
       }
       /** Every batch not settled is told it was not written. */
@@ -59727,6 +59765,779 @@ var init_install_command = __esm({
       { path: "bun.lockb", manager: "bun" }
     ];
     YARN_CLASSIC_HEADER = "# yarn lockfile v1";
+  }
+});
+
+// src/core/runner-host/remote/presence.ts
+var presence_exports = {};
+__export(presence_exports, {
+  machineScope: () => machineScope,
+  worktreePresence: () => worktreePresence
+});
+import { lstatSync as lstatSync11, readlinkSync as readlinkSync6 } from "node:fs";
+import { hostname } from "node:os";
+function worktreePresence(path) {
+  try {
+    lstatSync11(path);
+    return "present";
+  } catch (error) {
+    const code = error.code;
+    return code === "ENOENT" || code === "ENOTDIR" ? "gone" : "unknown";
+  }
+}
+function machineScope() {
+  if (scope !== null) return scope;
+  let namespace2 = "";
+  try {
+    namespace2 = readlinkSync6("/proc/self/ns/mnt");
+  } catch {
+  }
+  scope = namespace2 === "" ? hostname() : `${hostname()} ${namespace2}`;
+  return scope;
+}
+var scope;
+var init_presence = __esm({
+  "src/core/runner-host/remote/presence.ts"() {
+    "use strict";
+    scope = null;
+  }
+});
+
+// src/core/runner-host/remote/providers/config.ts
+function unknownKey2(config, known4) {
+  const unknown5 = Object.keys(config).find((key3) => !known4.includes(key3));
+  return unknown5 === void 0 ? null : `has unknown key "${unknown5}"`;
+}
+function plainString(value) {
+  return typeof value === "string" && !new RegExp("\\p{Cc}", "u").test(value);
+}
+function argumentList(value, nonEmpty2) {
+  return Array.isArray(value) && value.every(plainString) && (!nonEmpty2 || value.length > 0 && value[0] !== "");
+}
+function placesProblem(config) {
+  for (const key3 of ["node", "cache"]) {
+    const value = config[key3];
+    if (!plainString(value) || value === "") return `"${key3}" must be a non-empty string`;
+  }
+  return null;
+}
+var init_config = __esm({
+  "src/core/runner-host/remote/providers/config.ts"() {
+    "use strict";
+  }
+});
+
+// src/core/runner-host/remote/providers/agent37/net.ts
+import { readFileSync as readFileSync65 } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { isIP, connect as netConnect } from "node:net";
+import { rootCertificates, connect as tlsConnect } from "node:tls";
+function safeReason(error) {
+  if (error instanceof LocalError) return error.message;
+  const code = typeof error === "object" && error !== null ? Reflect.get(error, "code") : void 0;
+  if (typeof code !== "string" || !/^[A-Z][A-Z0-9_]{1,63}$/.test(code)) return "connection failed";
+  return /CERT|SIGNATURE|ISSUER/.test(code) ? `untrusted certificate (${code})` : code;
+}
+function envValue(env, names9) {
+  for (const name3 of names9) {
+    const value = env[name3];
+    if (value !== void 0 && value !== "") return value;
+  }
+  return void 0;
+}
+function bypassesProxy(host, port, env) {
+  const list3 = envValue(env, ["no_proxy", "NO_PROXY"]);
+  if (list3 === void 0) return false;
+  const name3 = host.toLowerCase().replace(/^\[|\]$/g, "");
+  for (const raw of list3.split(/[\s,]+/)) {
+    let entry4 = raw.trim().toLowerCase();
+    if (entry4 === "") continue;
+    if (entry4 === "*") return true;
+    const at2 = /^(.*):(\d+)$/.exec(entry4);
+    if (at2 !== null && !entry4.includes("]")) {
+      if (Number(at2[2]) !== port) continue;
+      entry4 = at2[1] ?? "";
+    }
+    entry4 = entry4.replace(/^\*?\./, "");
+    if (name3 === entry4 || name3.endsWith(`.${entry4}`)) return true;
+  }
+  return false;
+}
+function proxyFor(host, port, env) {
+  const value = envValue(env, ["https_proxy", "HTTPS_PROXY"]);
+  if (value === void 0 || bypassesProxy(host, port, env)) return null;
+  let proxy2;
+  try {
+    proxy2 = new URL(value.includes("://") ? value : `http://${value}`);
+  } catch {
+    throw new LocalError("HTTPS_PROXY is not a URL");
+  }
+  if (proxy2.protocol !== "http:" && proxy2.protocol !== "https:") {
+    throw new LocalError(`HTTPS_PROXY must be an http: or https: URL, not ${proxy2.protocol}`);
+  }
+  return proxy2;
+}
+function proxyName(proxy2) {
+  return `${proxy2.hostname}:${proxyPort(proxy2)}`;
+}
+function proxyPort(proxy2) {
+  return proxy2.port === "" ? proxy2.protocol === "https:" ? 443 : 80 : Number(proxy2.port);
+}
+function trustedCa(env) {
+  const ca = [...rootCertificates];
+  for (const name3 of ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
+    const file = env[name3];
+    if (file === void 0 || file === "") continue;
+    try {
+      ca.push(readFileSync65(file, "utf8"));
+    } catch {
+    }
+  }
+  return ca;
+}
+function apiKeyFor(keyEnv, proxied, env) {
+  const key3 = env[keyEnv];
+  if (key3 !== void 0 && key3 !== "") return key3;
+  if (proxied) return "placeholder";
+  throw new LocalError(`no Agent37 API key: set ${keyEnv}, or HTTPS_PROXY to a proxy that adds it`);
+}
+function cancelling(signal3, cancel2) {
+  if (signal3 === void 0) return () => {
+  };
+  signal3.addEventListener("abort", cancel2, { once: true });
+  return () => signal3.removeEventListener("abort", cancel2);
+}
+function stopped(what) {
+  return new LocalError(`${what}: stopped`);
+}
+function connectThrough(proxy2, target, env, timeoutMs, signal3) {
+  const authority = `${target.host.includes(":") ? `[${target.host}]` : target.host}:${target.port}`;
+  const headers = { Host: authority };
+  if (proxy2.username !== "") {
+    const user = `${decodeURIComponent(proxy2.username)}:${decodeURIComponent(proxy2.password)}`;
+    headers["Proxy-Authorization"] = `Basic ${Buffer.from(user).toString("base64")}`;
+  }
+  const host = proxy2.hostname.replace(/^\[|\]$/g, "");
+  const port = proxyPort(proxy2);
+  let raw;
+  const options = {
+    host,
+    port,
+    method: "CONNECT",
+    path: authority,
+    headers,
+    // Always our own socket, never an Agent: Node 26's Agent reads the process's own
+    // proxy settings (NODE_USE_ENV_PROXY), which are not this call's `env`.
+    createConnection: () => {
+      raw = proxy2.protocol === "https:" ? tlsConnect({ host, port, ca: trustedCa(env) }) : netConnect({ host, port });
+      return raw;
+    }
+  };
+  return new Promise((resolve62, reject) => {
+    const asked = httpRequest(options);
+    const timer = setTimeout(() => {
+      asked.destroy(
+        new LocalError(`proxy ${proxyName(proxy2)} did not answer within ${timeoutMs} ms`)
+      );
+    }, timeoutMs);
+    const detach = cancelling(signal3, () => {
+      asked.destroy(stopped(`proxy ${proxyName(proxy2)}`));
+      raw?.destroy();
+    });
+    const settle4 = () => {
+      clearTimeout(timer);
+      detach();
+    };
+    asked.on("error", (error) => {
+      settle4();
+      raw?.destroy();
+      reject(
+        error instanceof LocalError ? error : new LocalError(`proxy ${proxyName(proxy2)}: ${safeReason(error)}`)
+      );
+    });
+    asked.on("connect", (response, socket) => {
+      settle4();
+      if (response.statusCode !== 200) {
+        socket.destroy();
+        reject(
+          new LocalError(
+            `proxy ${proxyName(proxy2)} refused CONNECT ${authority}: ${response.statusCode}`
+          )
+        );
+        return;
+      }
+      resolve62(socket);
+    });
+    if (signal3?.aborted === true) asked.destroy(stopped(`proxy ${proxyName(proxy2)}`));
+    else asked.end();
+  });
+}
+function ready(socket, event2, timeoutMs, what, signal3) {
+  return new Promise((resolve62, reject) => {
+    const fail3 = (error) => {
+      settle4();
+      socket.destroy();
+      reject(error);
+    };
+    const timer = setTimeout(() => {
+      fail3(new LocalError(`${what}: no connection within ${timeoutMs} ms`));
+    }, timeoutMs);
+    const detach = cancelling(signal3, () => fail3(stopped(what)));
+    const settle4 = () => {
+      clearTimeout(timer);
+      detach();
+    };
+    socket.once("error", (error) => fail3(new LocalError(`${what}: ${safeReason(error)}`)));
+    socket.once(event2, () => {
+      settle4();
+      resolve62(socket);
+    });
+    if (signal3?.aborted === true) fail3(stopped(what));
+  });
+}
+async function openEndpoint(target, env, timeoutMs, signal3) {
+  const what = `${target.host}:${target.port}`;
+  const proxy2 = target.tls ? proxyFor(target.host, target.port, env) : null;
+  if (signal3?.aborted === true) throw stopped(what);
+  if (!target.tls) {
+    const socket = netConnect({ host: target.host, port: target.port });
+    return { socket: await ready(socket, "connect", timeoutMs, what, signal3), proxied: false };
+  }
+  const tunnel = proxy2 === null ? void 0 : await connectThrough(proxy2, target, env, timeoutMs, signal3);
+  const secure = tlsConnect({
+    ...tunnel === void 0 ? { host: target.host, port: target.port } : { socket: tunnel },
+    // SNI names a host, never an address.
+    ...isIP(target.host) === 0 ? { servername: target.host } : {},
+    ca: trustedCa(env),
+    ALPNProtocols: ["http/1.1"]
+  });
+  try {
+    return {
+      socket: await ready(secure, "secureConnect", timeoutMs, what, signal3),
+      proxied: proxy2 !== null
+    };
+  } catch (error) {
+    tunnel?.destroy();
+    throw error;
+  }
+}
+var LocalError;
+var init_net = __esm({
+  "src/core/runner-host/remote/providers/agent37/net.ts"() {
+    "use strict";
+    LocalError = class extends Error {
+    };
+  }
+});
+
+// src/core/runner-host/remote/providers/agent37/websocket.ts
+import { createHash as createHash37, randomBytes as randomBytes5 } from "node:crypto";
+function webSocketKey() {
+  return randomBytes5(16).toString("base64");
+}
+function acceptOf(key3) {
+  return createHash37("sha1").update(key3 + GUID).digest("base64");
+}
+function upgradeRequest(host, path, key3, headers) {
+  const lines = [
+    `GET ${path} HTTP/1.1`,
+    `Host: ${host}`,
+    "Upgrade: websocket",
+    "Connection: Upgrade",
+    "Sec-WebSocket-Version: 13",
+    `Sec-WebSocket-Key: ${key3}`,
+    ...Object.entries(headers).map(([name3, value]) => `${name3}: ${value}`)
+  ];
+  return `${lines.join("\r\n")}\r
+\r
+`;
+}
+function upgradeAnswer(buffer, key3) {
+  const end = buffer.indexOf("\r\n\r\n");
+  if (end < 0) return null;
+  const lines = buffer.subarray(0, end).toString("latin1").split("\r\n");
+  const status4 = /^HTTP\/1\.[01] (\d{3})(?: |$)/.exec(lines[0] ?? "")?.[1];
+  if (status4 === void 0) return { refused: "not an HTTP response" };
+  if (status4 !== "101") return { refused: `HTTP ${status4}` };
+  const accept = lines.find((line) => /^sec-websocket-accept:/i.test(line))?.slice("sec-websocket-accept:".length).trim();
+  if (accept !== acceptOf(key3))
+    return { refused: "the server's Sec-WebSocket-Accept does not match" };
+  return { rest: buffer.subarray(end + 4) };
+}
+function encodeFrame(opcode, payload) {
+  const n = payload.length;
+  let head2;
+  if (n < 126) head2 = Buffer.from([128 | opcode, 128 | n]);
+  else if (n < 65536) {
+    head2 = Buffer.alloc(4);
+    head2[0] = 128 | opcode;
+    head2[1] = 128 | 126;
+    head2.writeUInt16BE(n, 2);
+  } else {
+    head2 = Buffer.alloc(10);
+    head2[0] = 128 | opcode;
+    head2[1] = 128 | 127;
+    head2.writeBigUInt64BE(BigInt(n), 2);
+  }
+  const mask = randomBytes5(4);
+  const body2 = Buffer.allocUnsafe(n);
+  for (let i3 = 0; i3 < n; i3++) body2[i3] = (payload[i3] ?? 0) ^ (mask[i3 & 3] ?? 0);
+  return Buffer.concat([head2, mask, body2]);
+}
+var GUID, OPCODE, FrameDecoder;
+var init_websocket = __esm({
+  "src/core/runner-host/remote/providers/agent37/websocket.ts"() {
+    "use strict";
+    GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    OPCODE = {
+      continuation: 0,
+      text: 1,
+      binary: 2,
+      close: 8,
+      ping: 9,
+      pong: 10
+    };
+    FrameDecoder = class {
+      #buffer = Buffer.alloc(0);
+      /** The frames `chunk` completes; a partial frame waits for the next chunk. */
+      push(chunk) {
+        this.#buffer = this.#buffer.length === 0 ? chunk : Buffer.concat([this.#buffer, chunk]);
+        const frames = [];
+        let at2 = 0;
+        const buffer = this.#buffer;
+        while (buffer.length - at2 >= 2) {
+          const first2 = buffer[at2] ?? 0;
+          const second = buffer[at2 + 1] ?? 0;
+          let length = second & 127;
+          let p = at2 + 2;
+          if (length === 126) {
+            if (buffer.length - p < 2) break;
+            length = buffer.readUInt16BE(p);
+            p += 2;
+          } else if (length === 127) {
+            if (buffer.length - p < 8) break;
+            const big = buffer.readBigUInt64BE(p);
+            if (big > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("a WebSocket frame too long");
+            length = Number(big);
+            p += 8;
+          }
+          const masked = (second & 128) !== 0;
+          const mask = masked ? buffer.subarray(p, p + 4) : null;
+          if (masked) p += 4;
+          if (buffer.length - p < length) break;
+          let payload = buffer.subarray(p, p + length);
+          if (mask !== null) {
+            payload = Buffer.from(payload);
+            for (let i3 = 0; i3 < payload.length; i3++)
+              payload[i3] = (payload[i3] ?? 0) ^ (mask[i3 & 3] ?? 0);
+          }
+          frames.push({ fin: (first2 & 128) !== 0, opcode: first2 & 15, payload });
+          at2 = p + length;
+        }
+        this.#buffer = at2 === 0 ? buffer : buffer.subarray(at2);
+        return frames;
+      }
+    };
+  }
+});
+
+// src/core/runner-host/remote/providers/agent37/tunnel.ts
+function validInstanceId(id) {
+  return typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/i.test(id);
+}
+function tunnelHost(template, id) {
+  return template.replaceAll("{id}", id);
+}
+async function runTunnel(options) {
+  const { host, port, env } = options;
+  const connectMs = options.connectMs ?? CONNECT_MS;
+  const deadline = Date.now() + connectMs;
+  let apiKey;
+  try {
+    apiKey = apiKeyFor(options.keyEnv, proxyFor(host, port, env) !== null, env);
+  } catch (error) {
+    options.fail(`tunnel to ${host}:${port}: ${safeReason(error)}`);
+    return TUNNEL_FAILED;
+  }
+  const opening = openEndpoint({ host, port, tls: true }, env, connectMs).then(({ socket }) => {
+    const key3 = webSocketKey();
+    socket.write(upgradeRequest(host, "/", key3, { "X-Agent37-Key": apiKey }));
+    return { socket, key: key3 };
+  });
+  return bridge(opening, options, deadline);
+}
+function closedBy(payload) {
+  if (payload.length < 2) return "server closed WebSocket (no status code)";
+  const code = payload.readUInt16BE(0);
+  const reason2 = payload.subarray(2).toString("utf8").replace(new RegExp("\\p{Cc}+", "gu"), " ").trim().slice(0, REASON_CHARS).trim();
+  return reason2 === "" ? `server closed WebSocket (code ${code})` : `server closed WebSocket (code ${code}: ${reason2})`;
+}
+function bridge(opening, options, deadline) {
+  const { input, output, host } = options;
+  const closeMs = options.closeMs ?? CLOSE_MS2;
+  return new Promise((resolve62) => {
+    let socket;
+    let key3 = "";
+    let open8 = false;
+    let closing = false;
+    let ended2 = false;
+    let head2 = Buffer.alloc(0);
+    let early = [];
+    let earlyBytes = 0;
+    let closeTimer;
+    const decoder2 = new FrameDecoder();
+    const removals = [];
+    const on = (emitter, event2, listener) => {
+      emitter.on(event2, listener);
+      removals.push(() => emitter.removeListener(event2, listener));
+    };
+    const finish = (code, why2) => {
+      if (ended2) return;
+      ended2 = true;
+      clearTimeout(upgradeTimer);
+      clearTimeout(closeTimer);
+      for (const remove2 of removals) remove2();
+      socket?.on("error", ignore);
+      output.on("error", ignore);
+      input.destroy();
+      socket?.destroy();
+      if (why2 !== void 0) options.fail(`tunnel to ${host}: ${why2}`);
+      resolve62(code);
+    };
+    const upgradeTimer = setTimeout(
+      () => finish(TUNNEL_FAILED, "no upgrade answer in time"),
+      Math.max(0, deadline - Date.now())
+    );
+    const send = (chunk) => {
+      const more2 = socket.write(encodeFrame(OPCODE.binary, chunk));
+      if (!more2) input.pause();
+      return more2;
+    };
+    const fromSsh = (chunk) => {
+      if (open8) {
+        send(chunk);
+        return;
+      }
+      early.push(chunk);
+      earlyBytes += chunk.length;
+      if (earlyBytes > EARLY_LIMIT) input.pause();
+    };
+    const sshEnded = () => {
+      if (!open8 || socket === void 0) return finish(0);
+      if (closing) return;
+      closing = true;
+      socket.end(encodeFrame(OPCODE.close, NORMAL_CLOSE));
+      closeTimer = setTimeout(() => finish(0), closeMs);
+    };
+    const receive = (bytes2) => {
+      let frames;
+      try {
+        frames = decoder2.push(bytes2);
+      } catch {
+        finish(TUNNEL_FAILED, "an undecodable WebSocket frame");
+        return;
+      }
+      for (const frame of frames) {
+        if (ended2) return;
+        const to = socket;
+        if (frame.opcode === OPCODE.close) {
+          if (closing) return finish(0);
+          to.end(encodeFrame(OPCODE.close, frame.payload.subarray(0, 2)));
+          finish(0, closedBy(frame.payload));
+          return;
+        }
+        if (frame.opcode === OPCODE.ping) to.write(encodeFrame(OPCODE.pong, frame.payload));
+        else if (frame.opcode <= OPCODE.binary && frame.payload.length > 0) {
+          if (!output.write(frame.payload)) to.pause();
+        }
+      }
+    };
+    const upgrade = (chunk) => {
+      head2 = Buffer.concat([head2, chunk]);
+      const answer4 = upgradeAnswer(head2, key3);
+      if (answer4 === null) {
+        if (head2.length > 65536) finish(TUNNEL_FAILED, "no end to the upgrade answer");
+        return;
+      }
+      if ("refused" in answer4) return finish(TUNNEL_FAILED, `refused: ${answer4.refused}`);
+      clearTimeout(upgradeTimer);
+      open8 = true;
+      head2 = Buffer.alloc(0);
+      let more2 = true;
+      for (const chunk2 of early) more2 = send(chunk2);
+      early = [];
+      if (more2) input.resume();
+      if (answer4.rest.length > 0) receive(answer4.rest);
+    };
+    const attach = (opened3) => {
+      if (ended2) {
+        opened3.socket.on("error", ignore);
+        opened3.socket.destroy();
+        return;
+      }
+      socket = opened3.socket;
+      key3 = opened3.key;
+      const to = socket;
+      on(output, "drain", () => to.resume());
+      on(to, "drain", () => input.resume());
+      on(to, "error", (error) => finish(open8 ? 0 : TUNNEL_FAILED, safeReason(error)));
+      on(to, "close", () => {
+        if (!open8) return finish(TUNNEL_FAILED, "closed during the upgrade");
+        finish(0, closing ? void 0 : "connection closed by peer");
+      });
+      on(to, "data", (chunk) => open8 ? receive(chunk) : upgrade(chunk));
+    };
+    on(output, "error", () => finish(0));
+    on(input, "data", fromSsh);
+    on(input, "end", sshEnded);
+    on(input, "close", sshEnded);
+    on(input, "error", sshEnded);
+    if (input.destroyed || input.readableEnded) sshEnded();
+    opening.then(attach, (error) => {
+      if (ended2) return;
+      ended2 = true;
+      clearTimeout(upgradeTimer);
+      for (const remove2 of removals) remove2();
+      output.on("error", ignore);
+      input.destroy();
+      options.fail(`tunnel to ${host}:${options.port}: ${safeReason(error)}`);
+      resolve62(TUNNEL_FAILED);
+    });
+  });
+}
+var TUNNEL_HOST_TEMPLATE, TUNNEL_FAILED, CONNECT_MS, CLOSE_MS2, NORMAL_CLOSE, EARLY_LIMIT, ignore, REASON_CHARS;
+var init_tunnel = __esm({
+  "src/core/runner-host/remote/providers/agent37/tunnel.ts"() {
+    "use strict";
+    init_net();
+    init_websocket();
+    TUNNEL_HOST_TEMPLATE = "{id}-22022.agent37.app";
+    TUNNEL_FAILED = 255;
+    CONNECT_MS = 3e4;
+    CLOSE_MS2 = 5e3;
+    NORMAL_CLOSE = Buffer.from([3, 232]);
+    EARLY_LIMIT = 1 << 20;
+    ignore = () => {
+    };
+    REASON_CHARS = 120;
+  }
+});
+
+// src/core/runner-host/remote/providers/agent37/config.ts
+function defaultSshUser(template, mountPath) {
+  if (mountPath === "/root" || template === UBUNTU || template.startsWith(`${UBUNTU}@`)) {
+    return "root";
+  }
+  return "node";
+}
+function oneOf4(key3, value, allowed) {
+  if (value === void 0 || allowed.includes(value)) return null;
+  return `"${key3}" must be one of ${allowed.map((a) => `"${a}"`).join(", ")}`;
+}
+function positiveInteger5(key3, value) {
+  if (value === void 0 || Number.isInteger(value) && value > 0) return null;
+  return `"${key3}" must be a positive integer`;
+}
+function httpUrl(value) {
+  if (!plainString(value)) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.username === "";
+  } catch {
+    return false;
+  }
+}
+function regionProblem(config) {
+  const region = config.region ?? AGENT37_DEFAULTS.region;
+  if (config.type !== "default" || region === "us") return null;
+  return `Agent37 ${String(region)} does not support "default" (gVisor); use "vm" or "performance"`;
+}
+function autoSleepProblem(config) {
+  const minutes2 = config.autoSleepMinutes;
+  if (minutes2 === void 0) return null;
+  const { min, max } = AUTO_SLEEP_MINUTES;
+  if (Number.isInteger(minutes2) && minutes2 >= min && minutes2 <= max) {
+    return null;
+  }
+  return `"autoSleepMinutes" must be a whole number of minutes from ${min} to ${max}`;
+}
+function apiKeyEnvProblem(config) {
+  const name3 = config.apiKeyEnv;
+  if (name3 === void 0 || plainString(name3) && ENV_NAME.test(name3) && !/^sk_/i.test(name3)) {
+    return null;
+  }
+  return '"apiKeyEnv" must name an environment variable, such as "AGENT37_API_KEY" (never the key itself)';
+}
+function sshKeyPathProblem(config) {
+  const path = config.sshKeyPath;
+  if (path === void 0 || plainString(path) && path !== "") return null;
+  return '"sshKeyPath" must be a non-empty path';
+}
+function templateProblem(config) {
+  const template = config.template;
+  if (template === void 0 || plainString(template) && TEMPLATE.test(template)) return null;
+  return '"template" must be a template name, optionally pinned, such as "agent37-ubuntu" or "my-vm@2"';
+}
+function sshUserProblem(config) {
+  const user = config.sshUser;
+  if (user === void 0 || plainString(user) && SSH_USER.test(user)) return null;
+  return '"sshUser" must be a login name, such as "root" or "node"';
+}
+function apiBaseUrlProblem(config) {
+  if (config.apiBaseUrl === void 0 || httpUrl(config.apiBaseUrl)) return null;
+  return '"apiBaseUrl" must be an http: or https: URL with no credential';
+}
+function tunnelHostProblem(config) {
+  const template = config.tunnelHostTemplate;
+  if (template === void 0) return null;
+  if (plainString(template) && template.includes("{id}") && /^[A-Za-z0-9.{}-]+$/.test(template)) {
+    return null;
+  }
+  return '"tunnelHostTemplate" must be a host name with "{id}", such as "{id}-22022.agent37.app"';
+}
+function validateAgent37(config) {
+  for (const check3 of CHECKS) {
+    const problem = check3(config);
+    if (problem !== null) return problem;
+  }
+  return null;
+}
+function agent37Settings(config) {
+  const merged5 = { ...AGENT37_DEFAULTS, ...config };
+  return {
+    ...merged5,
+    apiBaseUrl: merged5.apiBaseUrl.replace(/\/+$/, "")
+  };
+}
+var REGIONS, TYPES2, BOOTSTRAPS, AGENT37_DEFAULTS, KEYS2, AUTO_SLEEP_MINUTES, ENV_NAME, TEMPLATE, SSH_USER, UBUNTU, CHECKS;
+var init_config2 = __esm({
+  "src/core/runner-host/remote/providers/agent37/config.ts"() {
+    "use strict";
+    init_config();
+    init_tunnel();
+    REGIONS = ["eu", "us", "ap-south"];
+    TYPES2 = ["vm", "performance", "default"];
+    BOOTSTRAPS = ["git-bundle", "tree-sync"];
+    AGENT37_DEFAULTS = {
+      region: "eu",
+      type: "vm",
+      vcpu: 4,
+      memoryGb: 8,
+      diskGb: 10,
+      autoSleepMinutes: 10,
+      apiKeyEnv: "AGENT37_API_KEY",
+      bootstrap: "git-bundle",
+      apiBaseUrl: "https://api.agent37.com",
+      tunnelHostTemplate: TUNNEL_HOST_TEMPLATE,
+      template: "agent37-base"
+    };
+    KEYS2 = [
+      "region",
+      "type",
+      "vcpu",
+      "memoryGb",
+      "diskGb",
+      "autoSleepMinutes",
+      "apiKeyEnv",
+      "sshKeyPath",
+      "bootstrap",
+      "apiBaseUrl",
+      "tunnelHostTemplate",
+      "node",
+      "cache",
+      "template",
+      "sshUser"
+    ];
+    AUTO_SLEEP_MINUTES = { min: 5, max: 1440 };
+    ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    TEMPLATE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:@[A-Za-z0-9._-]{1,64})?$/;
+    SSH_USER = /^[A-Za-z_][A-Za-z0-9._-]{0,63}$/;
+    UBUNTU = "agent37-ubuntu";
+    CHECKS = [
+      (config) => unknownKey2(config, KEYS2),
+      (config) => oneOf4("region", config.region, REGIONS),
+      (config) => oneOf4("type", config.type, TYPES2),
+      (config) => oneOf4("bootstrap", config.bootstrap, BOOTSTRAPS),
+      (config) => positiveInteger5("vcpu", config.vcpu),
+      (config) => positiveInteger5("memoryGb", config.memoryGb),
+      (config) => positiveInteger5("diskGb", config.diskGb),
+      regionProblem,
+      autoSleepProblem,
+      apiKeyEnvProblem,
+      sshKeyPathProblem,
+      templateProblem,
+      sshUserProblem,
+      apiBaseUrlProblem,
+      tunnelHostProblem,
+      placesProblem
+    ];
+  }
+});
+
+// src/core/runner-host/remote/provider.ts
+import { createHash as createHash38 } from "node:crypto";
+function shareable(record2) {
+  return record2.provider === "agent37" || record2.provider === "command" && record2.capabilities.sleepOnIdle;
+}
+function machineTemplate(provider, config) {
+  if (provider === "agent37") return agent37Template(config);
+  if (provider === "command") {
+    return createHash38("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex");
+  }
+  return "";
+}
+function templateFromState(provider, state) {
+  if (provider !== "agent37" || !isRecord(state)) return "";
+  return agent37Template(state);
+}
+function agent37Template(from) {
+  const { template } = from;
+  if (typeof template === "string" && template !== AGENT37_DEFAULTS.template) return template;
+  const region = typeof from.region === "string" ? from.region : AGENT37_DEFAULTS.region;
+  const type = typeof from.type === "string" ? from.type : AGENT37_DEFAULTS.type;
+  return `${region}/${type}`;
+}
+function recordOf2(machine, request, now, template) {
+  const scope3 = machineScope();
+  return {
+    provider: machine.provider,
+    id: machine.id,
+    worktreeId: request.worktreeId,
+    worktreeRoot: request.worktreeRoot,
+    repositoryKey: request.repositoryKey,
+    destination: machine.ssh.destination,
+    sshArgs: machine.ssh.args ?? [],
+    places: machine.places,
+    capabilities: machine.capabilities,
+    ...machine.state === void 0 ? {} : { state: machine.state },
+    scope: scope3,
+    status: "awake",
+    createdAt: now,
+    lastUsedAt: now,
+    template: template ?? templateFromState(machine.provider, machine.state),
+    lastWorktreeId: request.worktreeId,
+    lease: {
+      worktreeId: request.worktreeId,
+      worktreeRoot: request.worktreeRoot,
+      scope: scope3,
+      leaseSeenAt: now
+    },
+    ...request.pool === void 0 ? {} : { pool: request.pool }
+  };
+}
+var STATIC_CAPABILITIES, SLOT_PROVIDER;
+var init_provider = __esm({
+  "src/core/runner-host/remote/provider.ts"() {
+    "use strict";
+    init_json();
+    init_presence();
+    init_config2();
+    STATIC_CAPABILITIES = {
+      hasGitRepository: false,
+      sleepOnIdle: false,
+      ephemeralHostKey: false
+    };
+    SLOT_PROVIDER = "slot";
   }
 });
 
@@ -59834,11 +60645,48 @@ function startOfStack(value, pools2) {
   const only2 = pools2.length === 1 ? pools2[0] : void 0;
   return only2?.provider === "ssh" || only2?.provider === "command" ? "eager" : "on-demand";
 }
+function stackFor(settings, repositoryRoot, commonDir) {
+  const root = normalize5(repositoryRoot);
+  const byRoot = stackAt(settings, root);
+  if (byRoot !== null) return { key: root, stack: byRoot };
+  for (const url of remoteUrls(commonDir)) {
+    const stack = stackAt(settings, url);
+    if (stack !== null) return { key: url, stack };
+  }
+  return null;
+}
+function stackAt(settings, key3) {
+  const lane = Object.hasOwn(settings.repositories, key3) ? settings.repositories[key3] : void 0;
+  if (lane !== void 0) return { pools: [lane], start: startOf3(lane), whenFull: "wait" };
+  return (Object.hasOwn(settings.stacks, key3) ? settings.stacks[key3] : void 0) ?? null;
+}
+function laneOfRecord(settings, record2) {
+  if (record2.pool !== void 0) {
+    const pool2 = Object.hasOwn(settings.pools, record2.pool) ? settings.pools[record2.pool] : void 0;
+    if (pool2 === void 0) return null;
+    return record2.provider === SLOT_PROVIDER || record2.provider === pool2.provider ? pool2 : null;
+  }
+  const key3 = record2.repositoryKey;
+  const lane = Object.hasOwn(settings.repositories, key3) ? settings.repositories[key3] : void 0;
+  if (lane !== void 0) return lane;
+  const stack = Object.hasOwn(settings.stacks, key3) ? settings.stacks[key3] : void 0;
+  return stack?.pools.find((pool2) => pool2.provider === record2.provider) ?? null;
+}
+function machineLaneOf(settings, record2) {
+  const pool2 = laneOfRecord(settings, record2);
+  return pool2 === null || isLocalPool(pool2) || pool2.provider !== record2.provider ? void 0 : pool2;
+}
+function maxLeasesOf(env, pool2, loaded) {
+  const { pools: pools2 } = loadRemoteSettings(env);
+  const now = Object.hasOwn(pools2, pool2) ? pools2[pool2] : void 0;
+  return now === void 0 ? loaded : now.maxLeases;
+}
 var WHEN_FULL, LOCAL_POOL, POOL_NAME, STACK_KEYS;
 var init_pools = __esm({
   "src/core/runner-host/remote/pools.ts"() {
     "use strict";
     init_json();
+    init_provider();
     init_settings();
     WHEN_FULL = ["wait", "local", "not-run"];
     LOCAL_POOL = "local";
@@ -59848,7 +60696,7 @@ var init_pools = __esm({
 });
 
 // src/core/runner-host/slots.ts
-import { createHash as createHash37 } from "node:crypto";
+import { createHash as createHash39 } from "node:crypto";
 import { delimiter as delimiter6 } from "node:path";
 function slotPool(root, project, max) {
   const key3 = `${root}\0${project}\0${max ?? ""}`;
@@ -59860,7 +60708,7 @@ function slotPool(root, project, max) {
   return pool2;
 }
 function worktreeSlotToken(root) {
-  return createHash37("sha256").update(root).digest("hex").slice(0, 8);
+  return createHash39("sha256").update(root).digest("hex").slice(0, 8);
 }
 function slotOf2(root, slot2) {
   return { slot: slot2, worktreeSlot: `${worktreeSlotToken(root)}_${slot2}` };
@@ -59940,13 +60788,13 @@ var init_slots3 = __esm({
 });
 
 // src/runners/jest/coverage.ts
-import { readdirSync as readdirSync40, readFileSync as readFileSync65, rmSync as rmSync30 } from "node:fs";
+import { readdirSync as readdirSync40, readFileSync as readFileSync66, rmSync as rmSync30 } from "node:fs";
 import { join as join126 } from "node:path";
 function executedSources2(file, paths, interned = /* @__PURE__ */ new Map()) {
   const sources = /* @__PURE__ */ new Map();
   let written2;
   try {
-    written2 = JSON.parse(readFileSync65(file, "utf8"));
+    written2 = JSON.parse(readFileSync66(file, "utf8"));
   } catch {
     return sources;
   } finally {
@@ -60112,7 +60960,7 @@ var init_coverage5 = __esm({
 });
 
 // src/runners/jest/resolve.ts
-import { existsSync as existsSync47, readFileSync as readFileSync66, realpathSync as realpathSync20 } from "node:fs";
+import { existsSync as existsSync47, readFileSync as readFileSync67, realpathSync as realpathSync20 } from "node:fs";
 import { createRequire as createRequire4 } from "node:module";
 import { dirname as dirname49, extname as extname9, join as join127 } from "node:path";
 function resolveJest(project, cwd, root) {
@@ -60185,7 +61033,7 @@ function packageFrom(name3, from) {
   }
 }
 function readManifest6(dir2) {
-  return JSON.parse(readFileSync66(join127(dir2, "package.json"), "utf8"));
+  return JSON.parse(readFileSync67(join127(dir2, "package.json"), "utf8"));
 }
 function binOf(jest, manifest) {
   const bin = manifest.bin;
@@ -60216,7 +61064,7 @@ var init_resolve = __esm({
 });
 
 // src/runners/jest/run/events.ts
-import { readFileSync as readFileSync67, statSync as statSync31 } from "node:fs";
+import { readFileSync as readFileSync68, statSync as statSync31 } from "node:fs";
 function parseJestEvents(text3) {
   const events = [];
   for (const line of text3.split("\n")) {
@@ -60233,7 +61081,7 @@ function parseJestEvents(text3) {
 }
 function readEvents2(path, cut) {
   try {
-    const bytes2 = readFileSync67(path);
+    const bytes2 = readFileSync68(path);
     return (cut === null ? bytes2 : bytes2.subarray(0, cut)).toString("utf8");
   } catch {
     return "";
@@ -60248,7 +61096,7 @@ function sizeOf(path) {
 }
 function readOr(path) {
   try {
-    return readFileSync67(path, "utf8");
+    return readFileSync68(path, "utf8");
   } catch {
     return "";
   }
@@ -60817,13 +61665,13 @@ var init_warm = __esm({
 });
 
 // src/runners/jest/run/wrapper-config.ts
-import { createHash as createHash38 } from "node:crypto";
+import { createHash as createHash40 } from "node:crypto";
 import { existsSync as existsSync48, mkdirSync as mkdirSync28, renameSync as renameSync11, writeFileSync as writeFileSync19 } from "node:fs";
 import { dirname as dirname50, join as join130 } from "node:path";
 function writeWrapperConfig(options) {
   const runtime = options.observeRuntimePath != null && existsSync48(options.observeRuntimePath) ? options.observeRuntimePath : null;
   const text3 = wrapperText(options.config, options.jestConfig, runtime, options.project);
-  const hash4 = createHash38("sha256").update(text3).digest("hex").slice(0, 16);
+  const hash4 = createHash40("sha256").update(text3).digest("hex").slice(0, 16);
   mkdirSync28(options.cacheDir, { recursive: true });
   const path = join130(options.cacheDir, `wrap-${hash4}.cjs`);
   if (!existsSync48(path)) {
@@ -60912,7 +61760,7 @@ const inlineOptions = (selected, configDir) => {
 });
 
 // src/runners/jest/run/run.ts
-import { createHash as createHash39 } from "node:crypto";
+import { createHash as createHash41 } from "node:crypto";
 import { existsSync as existsSync49, writeFileSync as writeFileSync20 } from "node:fs";
 import { tmpdir as tmpdir12 } from "node:os";
 import { dirname as dirname51, join as join131 } from "node:path";
@@ -61185,7 +62033,7 @@ function split2(files6, size, alone) {
   return batches2;
 }
 function defaultCacheDir(root, project) {
-  const id = createHash39("sha256").update(`${root}\0${project.name}`).digest("hex").slice(0, 16);
+  const id = createHash41("sha256").update(`${root}\0${project.name}`).digest("hex").slice(0, 16);
   return join131(tmpdir12(), "squeal-jest", id);
 }
 function jestRuntimeDir(module2 = new URL(import.meta.url)) {
@@ -61351,7 +62199,7 @@ var init_basetemp = __esm({
 });
 
 // src/runners/pytest/run/batches.ts
-import { readFileSync as readFileSync68, realpathSync as realpathSync23, writeFileSync as writeFileSync21 } from "node:fs";
+import { readFileSync as readFileSync69, realpathSync as realpathSync23, writeFileSync as writeFileSync21 } from "node:fs";
 import { join as join134 } from "node:path";
 function split3(files6, size, alone) {
   const batches2 = [];
@@ -61404,7 +62252,7 @@ function realOr(path) {
 }
 function readOr2(path) {
   try {
-    return readFileSync68(path, "utf8");
+    return readFileSync69(path, "utf8");
   } catch {
     return "";
   }
@@ -62245,7 +63093,7 @@ var init_dist = __esm({
 });
 
 // src/runners/pytest/environment/site.ts
-import { readdirSync as readdirSync42, readFileSync as readFileSync69 } from "node:fs";
+import { readdirSync as readdirSync42, readFileSync as readFileSync70 } from "node:fs";
 import { isAbsolute as isAbsolute28, join as join135, resolve as resolve34 } from "node:path";
 function parsePyvenvCfg(text3) {
   const pairs = {};
@@ -62284,7 +63132,7 @@ function listOptional(dir2) {
 }
 function readOptional(path) {
   try {
-    return readFileSync69(path, "utf8");
+    return readFileSync70(path, "utf8");
   } catch (error) {
     if (isMissing(error)) return null;
     throw error;
@@ -62646,23 +63494,23 @@ function joinPhases(item, testFile, phases, rootdir, paths, scrubAll) {
   const own2 = phases.get(item.nodeid) ?? [];
   const phase = (when) => own2.find((p) => p.when === when);
   const setup2 = phase("setup");
-  const call2 = phase("call");
+  const call3 = phase("call");
   const teardown = phase("teardown");
   const errors = [];
   let outcome2 = "pass";
   if (setup2?.outcome === "failed") {
     outcome2 = "fail";
     errors.push(phaseError(setup2, paths, scrub));
-  } else if (setup2?.outcome === "skipped" || call2?.outcome === "skipped") outcome2 = "skip";
-  else if (call2?.outcome === "failed") {
+  } else if (setup2?.outcome === "skipped" || call3?.outcome === "skipped") outcome2 = "skip";
+  else if (call3?.outcome === "failed") {
     outcome2 = "fail";
-    errors.push(phaseError(call2, paths, scrub));
+    errors.push(phaseError(call3, paths, scrub));
   }
   if (teardown?.outcome === "failed") {
     outcome2 = "fail";
     errors.push(phaseError(teardown, paths, scrub));
   }
-  const first2 = setup2 ?? call2 ?? teardown;
+  const first2 = setup2 ?? call3 ?? teardown;
   return {
     check: {
       kind: "test",
@@ -62727,7 +63575,7 @@ var init_report3 = __esm({
 });
 
 // src/runners/pytest/run/run.ts
-import { createHash as createHash40 } from "node:crypto";
+import { createHash as createHash42 } from "node:crypto";
 import { existsSync as existsSync51, mkdirSync as mkdirSync30, writeFileSync as writeFileSync22 } from "node:fs";
 import { tmpdir as tmpdir13 } from "node:os";
 import { delimiter as delimiter7, join as join137, relative as relative22, sep as sep29 } from "node:path";
@@ -62981,7 +63829,7 @@ function refusal3(note, started2) {
   };
 }
 function defaultCacheDir2(root, project) {
-  const id = createHash40("sha256").update(`${root}\0${project.name}`).digest("hex").slice(0, 16);
+  const id = createHash42("sha256").update(`${root}\0${project.name}`).digest("hex").slice(0, 16);
   return join137(tmpdir13(), "squeal-pytest", id);
 }
 function pytestRuntimeDir(module2 = new URL(import.meta.url)) {
@@ -63508,7 +64356,7 @@ var init_proxy = __esm({
 
 // src/core/runner-host/remote/ssh.ts
 import { spawn as spawn14 } from "node:child_process";
-import { createHash as createHash41 } from "node:crypto";
+import { createHash as createHash43 } from "node:crypto";
 import { existsSync as existsSync52 } from "node:fs";
 function shellQuote(word2) {
   return /^[A-Za-z0-9_./:=@%+,-]+$/.test(word2) ? word2 : `'${word2.replaceAll("'", `'\\''`)}'`;
@@ -63559,10 +64407,10 @@ function sshRun(target, command, options) {
     child.on("error", (error) => {
       failure2 ??= `could not start ssh: ${error.message}`;
     });
-    let settled2 = false;
+    let settled3 = false;
     const ended2 = (code) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       clearTimeout(timer);
       signal3?.removeEventListener("abort", onAbort);
       resolve62({
@@ -63591,7 +64439,7 @@ function sshFailure(what, result) {
 }
 function controlSocket(target, machineId, root) {
   if (target.ssh !== void 0 || process.platform === "win32") return null;
-  const key3 = createHash41("sha256").update(`${machineId}\0${root}`).digest("hex").slice(0, 16);
+  const key3 = createHash43("sha256").update(`${machineId}\0${root}`).digest("hex").slice(0, 16);
   return `/tmp/squeal-ssh-${key3}`;
 }
 function multiplexed(target, socket, persistSeconds) {
@@ -63691,8 +64539,8 @@ var init_tar = __esm({
 });
 
 // src/core/runner-host/remote/bundle.ts
-import { createHash as createHash42 } from "node:crypto";
-import { readdirSync as readdirSync43, readFileSync as readFileSync70 } from "node:fs";
+import { createHash as createHash44 } from "node:crypto";
+import { readdirSync as readdirSync43, readFileSync as readFileSync71 } from "node:fs";
 import { basename as basename23, dirname as dirname54, join as join138 } from "node:path";
 function readBundle(cli) {
   if (!cli.endsWith(".mjs")) return null;
@@ -63716,9 +64564,9 @@ function readBundle(cli) {
   return { root, files: files6, cli: relCli, checksum: checksumOf(root, files6) };
 }
 function checksumOf(root, files6) {
-  const hash4 = createHash42("sha256");
+  const hash4 = createHash44("sha256");
   for (const file of files6) {
-    const bytes2 = readFileSync70(join138(root, file));
+    const bytes2 = readFileSync71(join138(root, file));
     hash4.update(`${file}
 ${bytes2.byteLength}
 `);
@@ -63756,7 +64604,7 @@ async function ensureBundle(options) {
     `if ${verify(q)}; then rm -rf "$t"; else rm -rf ${q}.old.$$; if [ -e ${q} ]; then mv ${q} ${q}.old.$$; fi; mv "$t" ${q}; rm -rf ${q}.old.$$; fi`
   ].join("\n");
   const archive = tarOf(
-    bundle.files.map((path) => ({ path, bytes: readFileSync70(join138(bundle.root, path)) }))
+    bundle.files.map((path) => ({ path, bytes: readFileSync71(join138(bundle.root, path)) }))
   );
   const copied = await sshRun(target, `sh -c ${shellQuote(copy)}`, { input: archive, deadlineMs });
   if (copied.code !== 0) {
@@ -63950,7 +64798,7 @@ var init_commands_there = __esm({
 
 // src/core/runner-host/remote/remote-setup.ts
 import { spawn as spawn15 } from "node:child_process";
-import { createHash as createHash43 } from "node:crypto";
+import { createHash as createHash45 } from "node:crypto";
 import { mkdir as mkdir2, readFile as readFile13, rename, writeFile } from "node:fs/promises";
 import { join as join140 } from "node:path";
 async function runSetup(place2) {
@@ -63964,7 +64812,7 @@ async function runSetup(place2) {
   } catch {
     return { ran: false, sha256: null, failed: "no such file in the tree", output: "" };
   }
-  const sha2564 = createHash43("sha256").update(bytes2).digest("hex");
+  const sha2564 = createHash45("sha256").update(bytes2).digest("hex");
   const mark = join140(place2.marks, SETUP_MARK);
   await mkdir2(place2.marks, { recursive: true });
   return place2.locked(`${mark}.lock`, async () => {
@@ -64250,8 +65098,8 @@ var init_tree2 = __esm({
 
 // src/core/runner-host/remote/package-manager.ts
 import { spawn as spawn16 } from "node:child_process";
-import { randomBytes as randomBytes5 } from "node:crypto";
-import { accessSync as accessSync5, constants as constants11, existsSync as existsSync53, readFileSync as readFileSync71, statSync as statSync35 } from "node:fs";
+import { randomBytes as randomBytes6 } from "node:crypto";
+import { accessSync as accessSync5, constants as constants11, existsSync as existsSync53, readFileSync as readFileSync72, statSync as statSync35 } from "node:fs";
 import { mkdir as mkdir3, open as open3, rename as rename2, rm as rm3, unlink } from "node:fs/promises";
 import { delimiter as delimiter9, dirname as dirname55, join as join142, resolve as resolve35 } from "node:path";
 import { setTimeout as sleep19 } from "node:timers/promises";
@@ -64335,7 +65183,7 @@ async function installedManager(spec, env, place2) {
   const made = () => executable2(join142(binOf3(dir2), spec.name));
   if (made()) return binOf3(dir2);
   await mkdir3(place2.managers, { recursive: true });
-  const part2 = `${dir2}.${process.pid}-${randomBytes5(4).toString("hex")}.part`;
+  const part2 = `${dir2}.${process.pid}-${randomBytes6(4).toString("hex")}.part`;
   try {
     await mkdir3(part2);
     const [file, ...first2] = place2.tools.npm;
@@ -64361,7 +65209,7 @@ async function installedManager(spec, env, place2) {
 }
 function readJson3(path) {
   try {
-    return JSON.parse(readFileSync71(path, "utf8"));
+    return JSON.parse(readFileSync72(path, "utf8"));
   } catch {
     return null;
   }
@@ -64400,7 +65248,7 @@ var init_package_manager = __esm({
 });
 
 // src/core/runner-host/remote/tree-install.ts
-import { existsSync as existsSync54, readFileSync as readFileSync72 } from "node:fs";
+import { existsSync as existsSync54, readFileSync as readFileSync73 } from "node:fs";
 import { rename as rename3, rm as rm4, writeFile as writeFile2 } from "node:fs/promises";
 import { dirname as dirname56, join as join143 } from "node:path";
 async function installTree(place2) {
@@ -64441,7 +65289,7 @@ function readInstalled(path) {
 }
 function readJson4(path) {
   try {
-    return JSON.parse(readFileSync72(path, "utf8"));
+    return JSON.parse(readFileSync73(path, "utf8"));
   } catch {
     return null;
   }
@@ -64465,17 +65313,17 @@ var init_tree_install = __esm({
 });
 
 // src/core/runner-host/remote/connect.ts
-import { createHash as createHash44 } from "node:crypto";
+import { createHash as createHash46 } from "node:crypto";
 import { mkdir as mkdir4, writeFile as writeFile3 } from "node:fs/promises";
-import { hostname } from "node:os";
+import { hostname as hostname2 } from "node:os";
 import { basename as basename24, dirname as dirname57, join as join144 } from "node:path";
 function treeDir(places, root) {
   if (places.tree !== void 0) return places.tree;
-  const key3 = createHash44("sha256").update(`${hostname()}\0${root}`).digest("hex").slice(0, 16);
+  const key3 = createHash46("sha256").update(`${hostname2()}\0${root}`).digest("hex").slice(0, 16);
   return `${places.cache}/squeal/trees/${key3}`;
 }
 function repositoryHash(repositoryKey) {
-  return createHash44("sha256").update(repositoryKey).digest("hex");
+  return createHash46("sha256").update(repositoryKey).digest("hex");
 }
 function repositoryTreeDir(cache2, repositoryKey) {
   return `${cache2}/squeal/trees/repo-${repositoryHash(repositoryKey).slice(0, 16)}`;
@@ -64718,13 +65566,13 @@ var init_connect = __esm({
 
 // src/core/runner-host/remote/providers/agent37/bundle-cache.ts
 import { execFile as execFile8 } from "node:child_process";
-import { createHash as createHash45, randomBytes as randomBytes6 } from "node:crypto";
+import { createHash as createHash47, randomBytes as randomBytes7 } from "node:crypto";
 import { copyFile as copyFile2, link, mkdir as mkdir5, readdir as readdir5, rename as rename4, rm as rm5, stat as stat5 } from "node:fs/promises";
 import { join as join145, resolve as resolve36 } from "node:path";
 import { promisify as promisify4 } from "node:util";
 function fullBundleKey(local3) {
   const lines = local3.refs.split("\n").filter((line) => !line.startsWith("ref "));
-  return createHash45("sha256").update(lines.join("\n")).digest("hex").slice(0, 24);
+  return createHash47("sha256").update(lines.join("\n")).digest("hex").slice(0, 24);
 }
 function expectedBundleRefs(local3) {
   const tags = /* @__PURE__ */ new Map();
@@ -64747,7 +65595,7 @@ async function currentFullBundleKey(root, signal3) {
     if (head2 === void 0 || !/^[0-9a-f]{40,64}$/.test(head2)) return null;
     const tags = shown3.filter(([object2, name3]) => object2 !== void 0 && name3?.startsWith("refs/tags/") === true).map(([object2, name3]) => `tag ${object2} ${name3}`).sort();
     const text3 = [`head ${head2}`, ...tags].join("\n");
-    return createHash45("sha256").update(text3).digest("hex").slice(0, 24);
+    return createHash47("sha256").update(text3).digest("hex").slice(0, 24);
   } catch {
     return null;
   }
@@ -64849,7 +65697,7 @@ async function ensureCachedBundle(root, local3, cacheDir, cached, key3, signal3)
   if (await hasBundle(cached) && await bundleMatchesState(cached, local3, signal3)) return true;
   signal3?.throwIfAborted();
   if (await currentFullBundleKey(root, signal3) !== key3) return false;
-  const tmp = join145(cacheDir, `${key3}.${process.pid}.${randomBytes6(4).toString("hex")}.tmp`);
+  const tmp = join145(cacheDir, `${key3}.${process.pid}.${randomBytes7(4).toString("hex")}.tmp`);
   try {
     await createGitBundle(root, tmp, ["HEAD", "--tags"], signal3);
     signal3?.throwIfAborted();
@@ -65280,677 +66128,6 @@ sed -n 's/^tag [^ ]* //p' "$R" > "$N"
 if [ -n "$S" ]; then git symbolic-ref HEAD "$S"; else git update-ref --no-deref HEAD "$H" || exit 3; fi
 git read-tree --reset HEAD
 ${STATE}`;
-  }
-});
-
-// src/core/runner-host/remote/providers/config.ts
-function unknownKey2(config, known4) {
-  const unknown5 = Object.keys(config).find((key3) => !known4.includes(key3));
-  return unknown5 === void 0 ? null : `has unknown key "${unknown5}"`;
-}
-function plainString(value) {
-  return typeof value === "string" && !new RegExp("\\p{Cc}", "u").test(value);
-}
-function argumentList(value, nonEmpty2) {
-  return Array.isArray(value) && value.every(plainString) && (!nonEmpty2 || value.length > 0 && value[0] !== "");
-}
-function placesProblem(config) {
-  for (const key3 of ["node", "cache"]) {
-    const value = config[key3];
-    if (!plainString(value) || value === "") return `"${key3}" must be a non-empty string`;
-  }
-  return null;
-}
-var init_config = __esm({
-  "src/core/runner-host/remote/providers/config.ts"() {
-    "use strict";
-  }
-});
-
-// src/core/runner-host/remote/providers/agent37/net.ts
-import { readFileSync as readFileSync73 } from "node:fs";
-import { request as httpRequest } from "node:http";
-import { isIP, connect as netConnect } from "node:net";
-import { rootCertificates, connect as tlsConnect } from "node:tls";
-function safeReason(error) {
-  if (error instanceof LocalError) return error.message;
-  const code = typeof error === "object" && error !== null ? Reflect.get(error, "code") : void 0;
-  if (typeof code !== "string" || !/^[A-Z][A-Z0-9_]{1,63}$/.test(code)) return "connection failed";
-  return /CERT|SIGNATURE|ISSUER/.test(code) ? `untrusted certificate (${code})` : code;
-}
-function envValue(env, names9) {
-  for (const name3 of names9) {
-    const value = env[name3];
-    if (value !== void 0 && value !== "") return value;
-  }
-  return void 0;
-}
-function bypassesProxy(host, port, env) {
-  const list3 = envValue(env, ["no_proxy", "NO_PROXY"]);
-  if (list3 === void 0) return false;
-  const name3 = host.toLowerCase().replace(/^\[|\]$/g, "");
-  for (const raw of list3.split(/[\s,]+/)) {
-    let entry4 = raw.trim().toLowerCase();
-    if (entry4 === "") continue;
-    if (entry4 === "*") return true;
-    const at2 = /^(.*):(\d+)$/.exec(entry4);
-    if (at2 !== null && !entry4.includes("]")) {
-      if (Number(at2[2]) !== port) continue;
-      entry4 = at2[1] ?? "";
-    }
-    entry4 = entry4.replace(/^\*?\./, "");
-    if (name3 === entry4 || name3.endsWith(`.${entry4}`)) return true;
-  }
-  return false;
-}
-function proxyFor(host, port, env) {
-  const value = envValue(env, ["https_proxy", "HTTPS_PROXY"]);
-  if (value === void 0 || bypassesProxy(host, port, env)) return null;
-  let proxy2;
-  try {
-    proxy2 = new URL(value.includes("://") ? value : `http://${value}`);
-  } catch {
-    throw new LocalError("HTTPS_PROXY is not a URL");
-  }
-  if (proxy2.protocol !== "http:" && proxy2.protocol !== "https:") {
-    throw new LocalError(`HTTPS_PROXY must be an http: or https: URL, not ${proxy2.protocol}`);
-  }
-  return proxy2;
-}
-function proxyName(proxy2) {
-  return `${proxy2.hostname}:${proxyPort(proxy2)}`;
-}
-function proxyPort(proxy2) {
-  return proxy2.port === "" ? proxy2.protocol === "https:" ? 443 : 80 : Number(proxy2.port);
-}
-function trustedCa(env) {
-  const ca = [...rootCertificates];
-  for (const name3 of ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
-    const file = env[name3];
-    if (file === void 0 || file === "") continue;
-    try {
-      ca.push(readFileSync73(file, "utf8"));
-    } catch {
-    }
-  }
-  return ca;
-}
-function apiKeyFor(keyEnv, proxied, env) {
-  const key3 = env[keyEnv];
-  if (key3 !== void 0 && key3 !== "") return key3;
-  if (proxied) return "placeholder";
-  throw new LocalError(`no Agent37 API key: set ${keyEnv}, or HTTPS_PROXY to a proxy that adds it`);
-}
-function cancelling(signal3, cancel2) {
-  if (signal3 === void 0) return () => {
-  };
-  signal3.addEventListener("abort", cancel2, { once: true });
-  return () => signal3.removeEventListener("abort", cancel2);
-}
-function stopped(what) {
-  return new LocalError(`${what}: stopped`);
-}
-function connectThrough(proxy2, target, env, timeoutMs, signal3) {
-  const authority = `${target.host.includes(":") ? `[${target.host}]` : target.host}:${target.port}`;
-  const headers = { Host: authority };
-  if (proxy2.username !== "") {
-    const user = `${decodeURIComponent(proxy2.username)}:${decodeURIComponent(proxy2.password)}`;
-    headers["Proxy-Authorization"] = `Basic ${Buffer.from(user).toString("base64")}`;
-  }
-  const host = proxy2.hostname.replace(/^\[|\]$/g, "");
-  const port = proxyPort(proxy2);
-  let raw;
-  const options = {
-    host,
-    port,
-    method: "CONNECT",
-    path: authority,
-    headers,
-    // Always our own socket, never an Agent: Node 26's Agent reads the process's own
-    // proxy settings (NODE_USE_ENV_PROXY), which are not this call's `env`.
-    createConnection: () => {
-      raw = proxy2.protocol === "https:" ? tlsConnect({ host, port, ca: trustedCa(env) }) : netConnect({ host, port });
-      return raw;
-    }
-  };
-  return new Promise((resolve62, reject) => {
-    const asked = httpRequest(options);
-    const timer = setTimeout(() => {
-      asked.destroy(
-        new LocalError(`proxy ${proxyName(proxy2)} did not answer within ${timeoutMs} ms`)
-      );
-    }, timeoutMs);
-    const detach = cancelling(signal3, () => {
-      asked.destroy(stopped(`proxy ${proxyName(proxy2)}`));
-      raw?.destroy();
-    });
-    const settle4 = () => {
-      clearTimeout(timer);
-      detach();
-    };
-    asked.on("error", (error) => {
-      settle4();
-      raw?.destroy();
-      reject(
-        error instanceof LocalError ? error : new LocalError(`proxy ${proxyName(proxy2)}: ${safeReason(error)}`)
-      );
-    });
-    asked.on("connect", (response, socket) => {
-      settle4();
-      if (response.statusCode !== 200) {
-        socket.destroy();
-        reject(
-          new LocalError(
-            `proxy ${proxyName(proxy2)} refused CONNECT ${authority}: ${response.statusCode}`
-          )
-        );
-        return;
-      }
-      resolve62(socket);
-    });
-    if (signal3?.aborted === true) asked.destroy(stopped(`proxy ${proxyName(proxy2)}`));
-    else asked.end();
-  });
-}
-function ready(socket, event2, timeoutMs, what, signal3) {
-  return new Promise((resolve62, reject) => {
-    const fail3 = (error) => {
-      settle4();
-      socket.destroy();
-      reject(error);
-    };
-    const timer = setTimeout(() => {
-      fail3(new LocalError(`${what}: no connection within ${timeoutMs} ms`));
-    }, timeoutMs);
-    const detach = cancelling(signal3, () => fail3(stopped(what)));
-    const settle4 = () => {
-      clearTimeout(timer);
-      detach();
-    };
-    socket.once("error", (error) => fail3(new LocalError(`${what}: ${safeReason(error)}`)));
-    socket.once(event2, () => {
-      settle4();
-      resolve62(socket);
-    });
-    if (signal3?.aborted === true) fail3(stopped(what));
-  });
-}
-async function openEndpoint(target, env, timeoutMs, signal3) {
-  const what = `${target.host}:${target.port}`;
-  const proxy2 = target.tls ? proxyFor(target.host, target.port, env) : null;
-  if (signal3?.aborted === true) throw stopped(what);
-  if (!target.tls) {
-    const socket = netConnect({ host: target.host, port: target.port });
-    return { socket: await ready(socket, "connect", timeoutMs, what, signal3), proxied: false };
-  }
-  const tunnel = proxy2 === null ? void 0 : await connectThrough(proxy2, target, env, timeoutMs, signal3);
-  const secure = tlsConnect({
-    ...tunnel === void 0 ? { host: target.host, port: target.port } : { socket: tunnel },
-    // SNI names a host, never an address.
-    ...isIP(target.host) === 0 ? { servername: target.host } : {},
-    ca: trustedCa(env),
-    ALPNProtocols: ["http/1.1"]
-  });
-  try {
-    return {
-      socket: await ready(secure, "secureConnect", timeoutMs, what, signal3),
-      proxied: proxy2 !== null
-    };
-  } catch (error) {
-    tunnel?.destroy();
-    throw error;
-  }
-}
-var LocalError;
-var init_net = __esm({
-  "src/core/runner-host/remote/providers/agent37/net.ts"() {
-    "use strict";
-    LocalError = class extends Error {
-    };
-  }
-});
-
-// src/core/runner-host/remote/providers/agent37/websocket.ts
-import { createHash as createHash46, randomBytes as randomBytes7 } from "node:crypto";
-function webSocketKey() {
-  return randomBytes7(16).toString("base64");
-}
-function acceptOf(key3) {
-  return createHash46("sha1").update(key3 + GUID).digest("base64");
-}
-function upgradeRequest(host, path, key3, headers) {
-  const lines = [
-    `GET ${path} HTTP/1.1`,
-    `Host: ${host}`,
-    "Upgrade: websocket",
-    "Connection: Upgrade",
-    "Sec-WebSocket-Version: 13",
-    `Sec-WebSocket-Key: ${key3}`,
-    ...Object.entries(headers).map(([name3, value]) => `${name3}: ${value}`)
-  ];
-  return `${lines.join("\r\n")}\r
-\r
-`;
-}
-function upgradeAnswer(buffer, key3) {
-  const end = buffer.indexOf("\r\n\r\n");
-  if (end < 0) return null;
-  const lines = buffer.subarray(0, end).toString("latin1").split("\r\n");
-  const status4 = /^HTTP\/1\.[01] (\d{3})(?: |$)/.exec(lines[0] ?? "")?.[1];
-  if (status4 === void 0) return { refused: "not an HTTP response" };
-  if (status4 !== "101") return { refused: `HTTP ${status4}` };
-  const accept = lines.find((line) => /^sec-websocket-accept:/i.test(line))?.slice("sec-websocket-accept:".length).trim();
-  if (accept !== acceptOf(key3))
-    return { refused: "the server's Sec-WebSocket-Accept does not match" };
-  return { rest: buffer.subarray(end + 4) };
-}
-function encodeFrame(opcode, payload) {
-  const n = payload.length;
-  let head2;
-  if (n < 126) head2 = Buffer.from([128 | opcode, 128 | n]);
-  else if (n < 65536) {
-    head2 = Buffer.alloc(4);
-    head2[0] = 128 | opcode;
-    head2[1] = 128 | 126;
-    head2.writeUInt16BE(n, 2);
-  } else {
-    head2 = Buffer.alloc(10);
-    head2[0] = 128 | opcode;
-    head2[1] = 128 | 127;
-    head2.writeBigUInt64BE(BigInt(n), 2);
-  }
-  const mask = randomBytes7(4);
-  const body2 = Buffer.allocUnsafe(n);
-  for (let i3 = 0; i3 < n; i3++) body2[i3] = (payload[i3] ?? 0) ^ (mask[i3 & 3] ?? 0);
-  return Buffer.concat([head2, mask, body2]);
-}
-var GUID, OPCODE, FrameDecoder;
-var init_websocket = __esm({
-  "src/core/runner-host/remote/providers/agent37/websocket.ts"() {
-    "use strict";
-    GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-    OPCODE = {
-      continuation: 0,
-      text: 1,
-      binary: 2,
-      close: 8,
-      ping: 9,
-      pong: 10
-    };
-    FrameDecoder = class {
-      #buffer = Buffer.alloc(0);
-      /** The frames `chunk` completes; a partial frame waits for the next chunk. */
-      push(chunk) {
-        this.#buffer = this.#buffer.length === 0 ? chunk : Buffer.concat([this.#buffer, chunk]);
-        const frames = [];
-        let at2 = 0;
-        const buffer = this.#buffer;
-        while (buffer.length - at2 >= 2) {
-          const first2 = buffer[at2] ?? 0;
-          const second = buffer[at2 + 1] ?? 0;
-          let length = second & 127;
-          let p = at2 + 2;
-          if (length === 126) {
-            if (buffer.length - p < 2) break;
-            length = buffer.readUInt16BE(p);
-            p += 2;
-          } else if (length === 127) {
-            if (buffer.length - p < 8) break;
-            const big = buffer.readBigUInt64BE(p);
-            if (big > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("a WebSocket frame too long");
-            length = Number(big);
-            p += 8;
-          }
-          const masked = (second & 128) !== 0;
-          const mask = masked ? buffer.subarray(p, p + 4) : null;
-          if (masked) p += 4;
-          if (buffer.length - p < length) break;
-          let payload = buffer.subarray(p, p + length);
-          if (mask !== null) {
-            payload = Buffer.from(payload);
-            for (let i3 = 0; i3 < payload.length; i3++)
-              payload[i3] = (payload[i3] ?? 0) ^ (mask[i3 & 3] ?? 0);
-          }
-          frames.push({ fin: (first2 & 128) !== 0, opcode: first2 & 15, payload });
-          at2 = p + length;
-        }
-        this.#buffer = at2 === 0 ? buffer : buffer.subarray(at2);
-        return frames;
-      }
-    };
-  }
-});
-
-// src/core/runner-host/remote/providers/agent37/tunnel.ts
-function validInstanceId(id) {
-  return typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/i.test(id);
-}
-function tunnelHost(template, id) {
-  return template.replaceAll("{id}", id);
-}
-async function runTunnel(options) {
-  const { host, port, env } = options;
-  const connectMs = options.connectMs ?? CONNECT_MS;
-  const deadline = Date.now() + connectMs;
-  let apiKey;
-  try {
-    apiKey = apiKeyFor(options.keyEnv, proxyFor(host, port, env) !== null, env);
-  } catch (error) {
-    options.fail(`tunnel to ${host}:${port}: ${safeReason(error)}`);
-    return TUNNEL_FAILED;
-  }
-  const opening = openEndpoint({ host, port, tls: true }, env, connectMs).then(({ socket }) => {
-    const key3 = webSocketKey();
-    socket.write(upgradeRequest(host, "/", key3, { "X-Agent37-Key": apiKey }));
-    return { socket, key: key3 };
-  });
-  return bridge(opening, options, deadline);
-}
-function closedBy(payload) {
-  if (payload.length < 2) return "server closed WebSocket (no status code)";
-  const code = payload.readUInt16BE(0);
-  const reason2 = payload.subarray(2).toString("utf8").replace(new RegExp("\\p{Cc}+", "gu"), " ").trim().slice(0, REASON_CHARS).trim();
-  return reason2 === "" ? `server closed WebSocket (code ${code})` : `server closed WebSocket (code ${code}: ${reason2})`;
-}
-function bridge(opening, options, deadline) {
-  const { input, output, host } = options;
-  const closeMs = options.closeMs ?? CLOSE_MS2;
-  return new Promise((resolve62) => {
-    let socket;
-    let key3 = "";
-    let open8 = false;
-    let closing = false;
-    let ended2 = false;
-    let head2 = Buffer.alloc(0);
-    let early = [];
-    let earlyBytes = 0;
-    let closeTimer;
-    const decoder2 = new FrameDecoder();
-    const removals = [];
-    const on = (emitter, event2, listener) => {
-      emitter.on(event2, listener);
-      removals.push(() => emitter.removeListener(event2, listener));
-    };
-    const finish = (code, why2) => {
-      if (ended2) return;
-      ended2 = true;
-      clearTimeout(upgradeTimer);
-      clearTimeout(closeTimer);
-      for (const remove2 of removals) remove2();
-      socket?.on("error", ignore);
-      output.on("error", ignore);
-      input.destroy();
-      socket?.destroy();
-      if (why2 !== void 0) options.fail(`tunnel to ${host}: ${why2}`);
-      resolve62(code);
-    };
-    const upgradeTimer = setTimeout(
-      () => finish(TUNNEL_FAILED, "no upgrade answer in time"),
-      Math.max(0, deadline - Date.now())
-    );
-    const send = (chunk) => {
-      const more2 = socket.write(encodeFrame(OPCODE.binary, chunk));
-      if (!more2) input.pause();
-      return more2;
-    };
-    const fromSsh = (chunk) => {
-      if (open8) {
-        send(chunk);
-        return;
-      }
-      early.push(chunk);
-      earlyBytes += chunk.length;
-      if (earlyBytes > EARLY_LIMIT) input.pause();
-    };
-    const sshEnded = () => {
-      if (!open8 || socket === void 0) return finish(0);
-      if (closing) return;
-      closing = true;
-      socket.end(encodeFrame(OPCODE.close, NORMAL_CLOSE));
-      closeTimer = setTimeout(() => finish(0), closeMs);
-    };
-    const receive = (bytes2) => {
-      let frames;
-      try {
-        frames = decoder2.push(bytes2);
-      } catch {
-        finish(TUNNEL_FAILED, "an undecodable WebSocket frame");
-        return;
-      }
-      for (const frame of frames) {
-        if (ended2) return;
-        const to = socket;
-        if (frame.opcode === OPCODE.close) {
-          if (closing) return finish(0);
-          to.end(encodeFrame(OPCODE.close, frame.payload.subarray(0, 2)));
-          finish(0, closedBy(frame.payload));
-          return;
-        }
-        if (frame.opcode === OPCODE.ping) to.write(encodeFrame(OPCODE.pong, frame.payload));
-        else if (frame.opcode <= OPCODE.binary && frame.payload.length > 0) {
-          if (!output.write(frame.payload)) to.pause();
-        }
-      }
-    };
-    const upgrade = (chunk) => {
-      head2 = Buffer.concat([head2, chunk]);
-      const answer4 = upgradeAnswer(head2, key3);
-      if (answer4 === null) {
-        if (head2.length > 65536) finish(TUNNEL_FAILED, "no end to the upgrade answer");
-        return;
-      }
-      if ("refused" in answer4) return finish(TUNNEL_FAILED, `refused: ${answer4.refused}`);
-      clearTimeout(upgradeTimer);
-      open8 = true;
-      head2 = Buffer.alloc(0);
-      let more2 = true;
-      for (const chunk2 of early) more2 = send(chunk2);
-      early = [];
-      if (more2) input.resume();
-      if (answer4.rest.length > 0) receive(answer4.rest);
-    };
-    const attach = (opened3) => {
-      if (ended2) {
-        opened3.socket.on("error", ignore);
-        opened3.socket.destroy();
-        return;
-      }
-      socket = opened3.socket;
-      key3 = opened3.key;
-      const to = socket;
-      on(output, "drain", () => to.resume());
-      on(to, "drain", () => input.resume());
-      on(to, "error", (error) => finish(open8 ? 0 : TUNNEL_FAILED, safeReason(error)));
-      on(to, "close", () => {
-        if (!open8) return finish(TUNNEL_FAILED, "closed during the upgrade");
-        finish(0, closing ? void 0 : "connection closed by peer");
-      });
-      on(to, "data", (chunk) => open8 ? receive(chunk) : upgrade(chunk));
-    };
-    on(output, "error", () => finish(0));
-    on(input, "data", fromSsh);
-    on(input, "end", sshEnded);
-    on(input, "close", sshEnded);
-    on(input, "error", sshEnded);
-    if (input.destroyed || input.readableEnded) sshEnded();
-    opening.then(attach, (error) => {
-      if (ended2) return;
-      ended2 = true;
-      clearTimeout(upgradeTimer);
-      for (const remove2 of removals) remove2();
-      output.on("error", ignore);
-      input.destroy();
-      options.fail(`tunnel to ${host}:${options.port}: ${safeReason(error)}`);
-      resolve62(TUNNEL_FAILED);
-    });
-  });
-}
-var TUNNEL_HOST_TEMPLATE, TUNNEL_FAILED, CONNECT_MS, CLOSE_MS2, NORMAL_CLOSE, EARLY_LIMIT, ignore, REASON_CHARS;
-var init_tunnel = __esm({
-  "src/core/runner-host/remote/providers/agent37/tunnel.ts"() {
-    "use strict";
-    init_net();
-    init_websocket();
-    TUNNEL_HOST_TEMPLATE = "{id}-22022.agent37.app";
-    TUNNEL_FAILED = 255;
-    CONNECT_MS = 3e4;
-    CLOSE_MS2 = 5e3;
-    NORMAL_CLOSE = Buffer.from([3, 232]);
-    EARLY_LIMIT = 1 << 20;
-    ignore = () => {
-    };
-    REASON_CHARS = 120;
-  }
-});
-
-// src/core/runner-host/remote/providers/agent37/config.ts
-function defaultSshUser(template, mountPath) {
-  if (mountPath === "/root" || template === UBUNTU || template.startsWith(`${UBUNTU}@`)) {
-    return "root";
-  }
-  return "node";
-}
-function oneOf4(key3, value, allowed) {
-  if (value === void 0 || allowed.includes(value)) return null;
-  return `"${key3}" must be one of ${allowed.map((a) => `"${a}"`).join(", ")}`;
-}
-function positiveInteger5(key3, value) {
-  if (value === void 0 || Number.isInteger(value) && value > 0) return null;
-  return `"${key3}" must be a positive integer`;
-}
-function httpUrl(value) {
-  if (!plainString(value)) return false;
-  try {
-    const url = new URL(value);
-    return (url.protocol === "http:" || url.protocol === "https:") && url.username === "";
-  } catch {
-    return false;
-  }
-}
-function regionProblem(config) {
-  const region = config.region ?? AGENT37_DEFAULTS.region;
-  if (config.type !== "default" || region === "us") return null;
-  return `Agent37 ${String(region)} does not support "default" (gVisor); use "vm" or "performance"`;
-}
-function autoSleepProblem(config) {
-  const minutes2 = config.autoSleepMinutes;
-  if (minutes2 === void 0) return null;
-  const { min, max } = AUTO_SLEEP_MINUTES;
-  if (Number.isInteger(minutes2) && minutes2 >= min && minutes2 <= max) {
-    return null;
-  }
-  return `"autoSleepMinutes" must be a whole number of minutes from ${min} to ${max}`;
-}
-function apiKeyEnvProblem(config) {
-  const name3 = config.apiKeyEnv;
-  if (name3 === void 0 || plainString(name3) && ENV_NAME.test(name3) && !/^sk_/i.test(name3)) {
-    return null;
-  }
-  return '"apiKeyEnv" must name an environment variable, such as "AGENT37_API_KEY" (never the key itself)';
-}
-function sshKeyPathProblem(config) {
-  const path = config.sshKeyPath;
-  if (path === void 0 || plainString(path) && path !== "") return null;
-  return '"sshKeyPath" must be a non-empty path';
-}
-function templateProblem(config) {
-  const template = config.template;
-  if (template === void 0 || plainString(template) && TEMPLATE.test(template)) return null;
-  return '"template" must be a template name, optionally pinned, such as "agent37-ubuntu" or "my-vm@2"';
-}
-function sshUserProblem(config) {
-  const user = config.sshUser;
-  if (user === void 0 || plainString(user) && SSH_USER.test(user)) return null;
-  return '"sshUser" must be a login name, such as "root" or "node"';
-}
-function apiBaseUrlProblem(config) {
-  if (config.apiBaseUrl === void 0 || httpUrl(config.apiBaseUrl)) return null;
-  return '"apiBaseUrl" must be an http: or https: URL with no credential';
-}
-function tunnelHostProblem(config) {
-  const template = config.tunnelHostTemplate;
-  if (template === void 0) return null;
-  if (plainString(template) && template.includes("{id}") && /^[A-Za-z0-9.{}-]+$/.test(template)) {
-    return null;
-  }
-  return '"tunnelHostTemplate" must be a host name with "{id}", such as "{id}-22022.agent37.app"';
-}
-function validateAgent37(config) {
-  for (const check3 of CHECKS) {
-    const problem = check3(config);
-    if (problem !== null) return problem;
-  }
-  return null;
-}
-function agent37Settings(config) {
-  const merged5 = { ...AGENT37_DEFAULTS, ...config };
-  return {
-    ...merged5,
-    apiBaseUrl: merged5.apiBaseUrl.replace(/\/+$/, "")
-  };
-}
-var REGIONS, TYPES2, BOOTSTRAPS, AGENT37_DEFAULTS, KEYS2, AUTO_SLEEP_MINUTES, ENV_NAME, TEMPLATE, SSH_USER, UBUNTU, CHECKS;
-var init_config2 = __esm({
-  "src/core/runner-host/remote/providers/agent37/config.ts"() {
-    "use strict";
-    init_config();
-    init_tunnel();
-    REGIONS = ["eu", "us", "ap-south"];
-    TYPES2 = ["vm", "performance", "default"];
-    BOOTSTRAPS = ["git-bundle", "tree-sync"];
-    AGENT37_DEFAULTS = {
-      region: "eu",
-      type: "vm",
-      vcpu: 4,
-      memoryGb: 8,
-      diskGb: 10,
-      autoSleepMinutes: 10,
-      apiKeyEnv: "AGENT37_API_KEY",
-      bootstrap: "git-bundle",
-      apiBaseUrl: "https://api.agent37.com",
-      tunnelHostTemplate: TUNNEL_HOST_TEMPLATE,
-      template: "agent37-base"
-    };
-    KEYS2 = [
-      "region",
-      "type",
-      "vcpu",
-      "memoryGb",
-      "diskGb",
-      "autoSleepMinutes",
-      "apiKeyEnv",
-      "sshKeyPath",
-      "bootstrap",
-      "apiBaseUrl",
-      "tunnelHostTemplate",
-      "node",
-      "cache",
-      "template",
-      "sshUser"
-    ];
-    AUTO_SLEEP_MINUTES = { min: 5, max: 1440 };
-    ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-    TEMPLATE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:@[A-Za-z0-9._-]{1,64})?$/;
-    SSH_USER = /^[A-Za-z_][A-Za-z0-9._-]{0,63}$/;
-    UBUNTU = "agent37-ubuntu";
-    CHECKS = [
-      (config) => unknownKey2(config, KEYS2),
-      (config) => oneOf4("region", config.region, REGIONS),
-      (config) => oneOf4("type", config.type, TYPES2),
-      (config) => oneOf4("bootstrap", config.bootstrap, BOOTSTRAPS),
-      (config) => positiveInteger5("vcpu", config.vcpu),
-      (config) => positiveInteger5("memoryGb", config.memoryGb),
-      (config) => positiveInteger5("diskGb", config.diskGb),
-      regionProblem,
-      autoSleepProblem,
-      apiKeyEnvProblem,
-      sshKeyPathProblem,
-      templateProblem,
-      sshUserProblem,
-      apiBaseUrlProblem,
-      tunnelHostProblem,
-      placesProblem
-    ];
   }
 });
 
@@ -66529,10 +66706,10 @@ function runHook(run10) {
     }
     let stdout = "";
     let stderr = "";
-    let settled2 = false;
+    let settled3 = false;
     const finish = (error) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       clearTimeout(timer);
       run10.signal?.removeEventListener("abort", onAbort);
       if (error === null) resolve62(stdout);
@@ -66662,7 +66839,7 @@ function commandMachine(context2, acquired, config) {
     SQUEAL_MACHINE_STATE: JSON.stringify(acquired.state ?? null),
     ...more2
   });
-  const call2 = async (hook, env, signal3) => {
+  const call3 = async (hook, env, signal3) => {
     const argv = config[hook];
     if (argv === void 0) return;
     await runHook({
@@ -66690,11 +66867,11 @@ function commandMachine(context2, acquired, config) {
     },
     capabilities: acquired.capabilities,
     ...acquired.state === void 0 ? {} : { state: acquired.state },
-    wake: (signal3) => call2("wake", machineEnv(), signal3),
-    sleep: () => call2("sleep", machineEnv()),
+    wake: (signal3) => call3("wake", machineEnv(), signal3),
+    sleep: () => call3("sleep", machineEnv()),
     // Review 0.1.658 B1: an abort kills the release hook's process group.
     // Row 026-43: `SQUEAL_RELEASE_REASON` is `unused` for a machine no daemon used for a day.
-    release: (reason2, signal3) => call2("release", machineEnv({ SQUEAL_RELEASE_REASON: reason2 }), signal3)
+    release: (reason2, signal3) => call3("release", machineEnv({ SQUEAL_RELEASE_REASON: reason2 }), signal3)
   };
 }
 function acquiredOf(record2) {
@@ -66760,108 +66937,6 @@ var init_command2 = __esm({
         config
       )
     };
-  }
-});
-
-// src/core/runner-host/remote/presence.ts
-var presence_exports = {};
-__export(presence_exports, {
-  machineScope: () => machineScope,
-  worktreePresence: () => worktreePresence
-});
-import { lstatSync as lstatSync11, readlinkSync as readlinkSync6 } from "node:fs";
-import { hostname as hostname2 } from "node:os";
-function worktreePresence(path) {
-  try {
-    lstatSync11(path);
-    return "present";
-  } catch (error) {
-    const code = error.code;
-    return code === "ENOENT" || code === "ENOTDIR" ? "gone" : "unknown";
-  }
-}
-function machineScope() {
-  if (scope !== null) return scope;
-  let namespace2 = "";
-  try {
-    namespace2 = readlinkSync6("/proc/self/ns/mnt");
-  } catch {
-  }
-  scope = namespace2 === "" ? hostname2() : `${hostname2()} ${namespace2}`;
-  return scope;
-}
-var scope;
-var init_presence = __esm({
-  "src/core/runner-host/remote/presence.ts"() {
-    "use strict";
-    scope = null;
-  }
-});
-
-// src/core/runner-host/remote/provider.ts
-import { createHash as createHash47 } from "node:crypto";
-function shareable(record2) {
-  return record2.provider === "agent37" || record2.provider === "command" && record2.capabilities.sleepOnIdle;
-}
-function machineTemplate(provider, config) {
-  if (provider === "agent37") return agent37Template(config);
-  if (provider === "command") {
-    return createHash47("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex");
-  }
-  return "";
-}
-function templateFromState(provider, state) {
-  if (provider !== "agent37" || !isRecord(state)) return "";
-  return agent37Template(state);
-}
-function agent37Template(from) {
-  const { template } = from;
-  if (typeof template === "string" && template !== AGENT37_DEFAULTS.template) return template;
-  const region = typeof from.region === "string" ? from.region : AGENT37_DEFAULTS.region;
-  const type = typeof from.type === "string" ? from.type : AGENT37_DEFAULTS.type;
-  return `${region}/${type}`;
-}
-function recordOf2(machine, request, now, template) {
-  const scope3 = machineScope();
-  return {
-    provider: machine.provider,
-    id: machine.id,
-    worktreeId: request.worktreeId,
-    worktreeRoot: request.worktreeRoot,
-    repositoryKey: request.repositoryKey,
-    destination: machine.ssh.destination,
-    sshArgs: machine.ssh.args ?? [],
-    places: machine.places,
-    capabilities: machine.capabilities,
-    ...machine.state === void 0 ? {} : { state: machine.state },
-    scope: scope3,
-    status: "awake",
-    createdAt: now,
-    lastUsedAt: now,
-    template: template ?? templateFromState(machine.provider, machine.state),
-    lastWorktreeId: request.worktreeId,
-    lease: {
-      worktreeId: request.worktreeId,
-      worktreeRoot: request.worktreeRoot,
-      scope: scope3,
-      leaseSeenAt: now
-    },
-    ...request.pool === void 0 ? {} : { pool: request.pool }
-  };
-}
-var STATIC_CAPABILITIES, SLOT_PROVIDER;
-var init_provider = __esm({
-  "src/core/runner-host/remote/provider.ts"() {
-    "use strict";
-    init_json();
-    init_presence();
-    init_config2();
-    STATIC_CAPABILITIES = {
-      hasGitRepository: false,
-      sleepOnIdle: false,
-      ephemeralHostKey: false
-    };
-    SLOT_PROVIDER = "slot";
   }
 });
 
@@ -66976,15 +67051,6 @@ function loadRemoteSettings(env = process.env) {
 }
 function settingsNote(settings) {
   return settings.problems.length === 0 ? null : `${settings.path}: ${describeProblems(settings.problems)}`;
-}
-function remoteLaneFor(settings, repositoryRoot, commonDir) {
-  const byRoot = settings.repositories[normalize5(repositoryRoot)];
-  if (byRoot !== void 0) return { key: normalize5(repositoryRoot), lane: byRoot };
-  for (const url of remoteUrls(commonDir)) {
-    const lane = settings.repositories[url];
-    if (lane !== void 0) return { key: url, lane };
-  }
-  return null;
 }
 function remoteUrls(commonDir) {
   let text3;
@@ -68675,6 +68741,7 @@ var init_lease = __esm({
 // src/core/runner-host/remote/prune-unused.ts
 var prune_unused_exports = {};
 __export(prune_unused_exports, {
+  SLOT_EXPIRED: () => SLOT_EXPIRED,
   UNFINISHED: () => UNFINISHED,
   WORKTREE_REMOVED: () => WORKTREE_REMOVED,
   causeText: () => causeText3,
@@ -68688,8 +68755,8 @@ function detachedSince(record2) {
   return typeof record2.detachedAt === "number" ? record2.detachedAt : record2.lastUsedAt;
 }
 function unusedCause(record2, context2) {
-  const lane = context2.lanes[record2.repositoryKey];
-  if (lane === void 0 || lane.provider !== record2.provider) return null;
+  const lane = machineLaneOf(context2.settings, record2);
+  if (lane === void 0) return null;
   const hours = deleteUnusedHoursOf(lane);
   if (!(hours > 0)) return null;
   let since;
@@ -68731,16 +68798,12 @@ function shareableCauses(machines, context2) {
   const evicted = [];
   const seen2 = /* @__PURE__ */ new Set();
   for (const m of machines) {
-    const group = {
-      provider: m.provider,
-      repositoryKey: m.repositoryKey,
-      template: m.template ?? ""
-    };
-    const name3 = JSON.stringify(group);
-    const lane = context2.lanes[m.repositoryKey];
+    const group = groupOf4(m);
+    const name3 = JSON.stringify([group.provider, group.repositoryKey, group.template, group.pool]);
     if (seen2.has(name3) || heldBy3(m, clock) !== null) continue;
     seen2.add(name3);
-    if (lane === void 0 || lane.provider !== m.provider) continue;
+    const lane = machineLaneOf(context2.settings, m);
+    if (lane === void 0) continue;
     const cap2 = { keep: keepOf(lane), keepHours: keepHoursOf(lane) };
     for (const { record: record2, why: why2, idleMs, gone: gone6 } of evictions(machines, group, cap2, clock)) {
       evicted.push({ record: record2, cause: { kind: "evicted", why: why2, idleMs, gone: gone6, ...cap2 } });
@@ -68755,6 +68818,7 @@ function durationText2(ms2) {
 }
 function causeText3(cause, worktreeRoot2) {
   if (cause.kind === "worktree-removed") return `of removed worktree ${worktreeRoot2}`;
+  if (cause.kind === "slot-expired") return `of worktree ${worktreeRoot2}, whose lease expired`;
   if (cause.kind === "unfinished")
     return `of worktree ${worktreeRoot2}, whose delete was not finished`;
   if (cause.kind === "evicted") {
@@ -68764,15 +68828,17 @@ function causeText3(cause, worktreeRoot2) {
   const idle2 = durationText2(cause.idleMs);
   return cause.how === "detached" ? `of worktree ${worktreeRoot2}, no daemon for ${idle2}` : `of worktree ${worktreeRoot2}, no live daemon and unused for ${idle2}`;
 }
-var HOUR_MS2, WORKTREE_REMOVED, UNFINISHED, DAEMON_LIVE, DAEMON_UNKNOWN;
+var HOUR_MS2, WORKTREE_REMOVED, UNFINISHED, SLOT_EXPIRED, DAEMON_LIVE, DAEMON_UNKNOWN;
 var init_prune_unused2 = __esm({
   "src/core/runner-host/remote/prune-unused.ts"() {
     "use strict";
     init_lease();
+    init_pools();
     init_settings();
     HOUR_MS2 = 36e5;
     WORKTREE_REMOVED = { kind: "worktree-removed" };
     UNFINISHED = { kind: "unfinished" };
+    SLOT_EXPIRED = { kind: "slot-expired" };
     DAEMON_LIVE = "a daemon of its worktree is live";
     DAEMON_UNKNOWN = "its worktree's daemon could not be read";
   }
@@ -68843,6 +68909,152 @@ var init_machine_claim = __esm({
   }
 });
 
+// src/core/runner-host/remote/prune-registry.ts
+function slotExpired(slot2, clock) {
+  return slot2.lease == null || leaseExpired(slot2.lease, clock);
+}
+function droppingSlots(expired, removed) {
+  return (machines) => machines.filter((m) => {
+    const read7 = expired.find((r) => asRead(m, r));
+    if (read7 !== void 0) removed.push(m);
+    return read7 === void 0;
+  });
+}
+function asRead(now, read7) {
+  if (now.provider !== read7.provider || now.id !== read7.id || now.pool !== read7.pool) return false;
+  const a = now.lease ?? null;
+  const b = read7.lease ?? null;
+  if (a === null || b === null) return a === b;
+  return a.worktreeId === b.worktreeId && a.scope === b.scope && a.leaseSeenAt === b.leaseSeenAt;
+}
+function claiming(records, scope3, expired) {
+  const ids = new Set(records.map((r) => `${r.provider}\0${r.worktreeId}\0${r.id}`));
+  const stale3 = new Map(expired.map((r) => [`${r.provider}\0${r.id}`, r.lease]));
+  return (machines) => machines.map((m) => {
+    const seen2 = stale3.get(`${m.provider}\0${m.id}`);
+    const unleased = seen2 != null && m.lease?.worktreeId === seen2.worktreeId && m.lease.scope === seen2.scope && m.lease.leaseSeenAt === seen2.leaseSeenAt ? { ...m, lease: null } : m;
+    return scope3 !== void 0 && unleased.scope === void 0 && ids.has(`${m.provider}\0${m.worktreeId}\0${m.id}`) ? { ...unleased, scope: scope3 } : unleased;
+  });
+}
+var init_prune_registry = __esm({
+  "src/core/runner-host/remote/prune-registry.ts"() {
+    "use strict";
+    init_lease();
+  }
+});
+
+// src/core/runner-host/remote/slot-lease.ts
+function isSlot(record2) {
+  return record2.provider === SLOT_PROVIDER;
+}
+function slotId(pool2, slotIndex) {
+  return `${SLOT_PROVIDER}:${pool2}:${slotIndex}`;
+}
+async function claimSlot(claimant, options) {
+  const owner2 = ownerOf3(claimant);
+  const clock = clockOf2(options, owner2.scope);
+  const { pool: pool2 } = claimant;
+  let answer4 = { kind: "uncapped" };
+  await changeMachinesSoon(
+    options.env,
+    (machines) => {
+      const ofPool = (m) => isSlot(m) && m.pool === pool2;
+      const kept6 = machines.filter((m) => !ofPool(m) || !slotExpired2(m, clock));
+      const own2 = kept6.find((m) => ofPool(m) && ownedBy(m.lease, owner2));
+      const maxLeases = options.maxLeases();
+      if (maxLeases === void 0) {
+        answer4 = { kind: "uncapped" };
+        return kept6.filter((m) => m !== own2);
+      }
+      if (own2 !== void 0) {
+        const slot3 = slotRecord(claimant, owner2, own2.slotIndex ?? 0, options.at, own2);
+        answer4 = { kind: "held", slot: slot3 };
+        return kept6.map((m) => m === own2 ? slot3 : m);
+      }
+      const held4 = kept6.filter(ofPool);
+      if (held4.length >= maxLeases) {
+        answer4 = { kind: "full", leased: held4.length, maxLeases };
+        return kept6;
+      }
+      const taken2 = new Set(held4.map((m) => m.slotIndex));
+      let index = 0;
+      while (taken2.has(index)) index++;
+      const slot2 = slotRecord(claimant, owner2, index, options.at);
+      answer4 = { kind: "held", slot: slot2 };
+      return [...kept6, slot2];
+    },
+    options.signal
+  );
+  return answer4;
+}
+async function renewSlot(slot2, holder, options) {
+  let held4 = false;
+  await changeMachinesSoon(
+    options.env,
+    (machines) => machines.map((m) => {
+      if (!isSlotKey(m, slot2) || !ownedBy(m.lease, holder)) return m;
+      held4 = true;
+      return { ...m, lease: { ...m.lease, leaseSeenAt: options.at } };
+    }),
+    options.signal
+  );
+  return held4;
+}
+async function releaseSlot(slot2, holder, options) {
+  let released = false;
+  await changeMachinesSoon(
+    options.env,
+    (machines) => machines.filter((m) => {
+      const mine = isSlotKey(m, slot2) && ownedBy(m.lease, holder);
+      if (mine) released = true;
+      return !mine;
+    }),
+    options.signal
+  );
+  return released;
+}
+function slotExpired2(record2, clock) {
+  return record2.lease == null || leaseExpired(record2.lease, clock);
+}
+function isSlotKey(m, key3) {
+  return isSlot(m) && m.provider === key3.provider && m.id === key3.id;
+}
+function slotRecord(claimant, owner2, slotIndex, at2, before5) {
+  return {
+    provider: SLOT_PROVIDER,
+    id: slotId(claimant.pool, slotIndex),
+    pool: claimant.pool,
+    slotIndex,
+    worktreeId: claimant.worktreeId,
+    worktreeRoot: claimant.worktreeRoot,
+    repositoryKey: claimant.repositoryKey,
+    scope: owner2.scope,
+    status: "awake",
+    createdAt: before5?.createdAt ?? at2,
+    lastUsedAt: at2,
+    lease: {
+      worktreeId: claimant.worktreeId,
+      worktreeRoot: claimant.worktreeRoot,
+      scope: owner2.scope,
+      leaseSeenAt: at2
+    },
+    destination: "",
+    sshArgs: [],
+    places: { node: "", cache: "" },
+    capabilities: { hasGitRepository: false, sleepOnIdle: false, ephemeralHostKey: false },
+    template: "",
+    lastWorktreeId: claimant.worktreeId
+  };
+}
+var init_slot_lease = __esm({
+  "src/core/runner-host/remote/slot-lease.ts"() {
+    "use strict";
+    init_lease();
+    init_machines_store();
+    init_provider();
+  }
+});
+
 // src/core/runner-host/remote/prune.ts
 var prune_exports = {};
 __export(prune_exports, {
@@ -68858,6 +69070,7 @@ async function pruneRemovedWorktrees(options) {
       gone: 0,
       unused: 0,
       evicted: 0,
+      slots: 0,
       outcomes: [],
       aborted: false
     };
@@ -68868,15 +69081,29 @@ async function pruneRemovedWorktrees(options) {
     options.report?.(outcome2);
   };
   const context2 = unusedContext(options);
-  const { targets: targets3, gone: gone6, claim, expired, evicted } = sorted4(read7.machines, scope3, context2, note);
-  const counts = { gone: gone6, unused: targets3.length - gone6, evicted };
+  const { targets: targets3, gone: gone6, claim, expired, evicted, slots: slots2 } = sorted4(
+    read7.machines,
+    scope3,
+    context2,
+    note
+  );
+  const counts = { gone: gone6, unused: targets3.length - gone6, evicted, slots: slots2.length };
   const aborted2 = () => ({ ...counts, outcomes: outcomes2, aborted: true });
-  if (claim.length + expired.length > 0 && options.dryRun !== true) {
+  if (options.dryRun === true) {
+    for (const record2 of slots2) note({ kind: "would-release", record: record2, cause: SLOT_EXPIRED });
+  } else if (claim.length + expired.length + slots2.length > 0) {
+    const removed = [];
+    const dropping = droppingSlots(slots2, removed);
     try {
-      await changeMachinesSoon(env, claiming(claim, scope3, expired), signal3);
+      await changeMachinesSoon(
+        env,
+        (machines) => claiming(claim, scope3, expired)(dropping(machines)),
+        signal3
+      );
     } catch {
       if (signal3?.aborted === true) return aborted2();
     }
+    for (const record2 of removed) note({ kind: "released", record: record2, cause: SLOT_EXPIRED });
   }
   for (const { record: record2, cause } of targets3) {
     if (signal3?.aborted === true) return aborted2();
@@ -68893,19 +69120,33 @@ async function pruneRemovedWorktrees(options) {
 function unusedContext(options) {
   return {
     now: (options.now ?? Date.now)(),
-    lanes: loadRemoteSettings(options.env).repositories,
+    settings: loadRemoteSettings(options.env),
     here: options.scope ?? machineScope(),
     automatic: options.scope !== void 0,
     daemonLive: options.daemonLive ?? ((root) => recordedDaemonLiveness(root))
   };
 }
 function sorted4(machines, scope3, context2, note) {
+  const clock = {
+    now: context2.now,
+    here: context2.here,
+    daemonLive: context2.daemonLive
+  };
+  const slots2 = [];
   const gone6 = [];
   const unused = [];
   const claim = [];
   const shared2 = [];
   for (const record2 of machines) {
     if (scope3 !== void 0 && (record2.scope ?? scope3) !== scope3) continue;
+    if (isSlot(record2)) {
+      if (slotExpired(record2, clock)) slots2.push(record2);
+      continue;
+    }
+    if (record2.pool !== void 0 && machineLaneOf(context2.settings, record2) === void 0) {
+      note({ kind: "kept", record: record2, reason: orphaned2(record2.pool) });
+      continue;
+    }
     if (shareable(record2)) {
       if (scope3 !== void 0 && record2.scope === void 0) claim.push(record2);
       if (record2.status === "deleting") unused.push({ record: record2, cause: UNFINISHED });
@@ -68927,6 +69168,7 @@ function sorted4(machines, scope3, context2, note) {
     targets: [...gone6, ...unused, ...evicted],
     gone: gone6.length,
     claim,
+    slots: slots2,
     expired,
     evicted: evicted.length
   };
@@ -68963,14 +69205,8 @@ async function releaseOne(target, options, context2) {
     };
   }
 }
-function claiming(records, scope3, expired) {
-  const ids = new Set(records.map((r) => `${r.provider}\0${r.worktreeId}\0${r.id}`));
-  const stale3 = new Map(expired.map((r) => [`${r.provider}\0${r.id}`, r.lease]));
-  return (machines) => machines.map((m) => {
-    const seen2 = stale3.get(`${m.provider}\0${m.id}`);
-    const unleased = seen2 != null && m.lease?.worktreeId === seen2.worktreeId && m.lease.scope === seen2.scope && m.lease.leaseSeenAt === seen2.leaseSeenAt ? { ...m, lease: null } : m;
-    return scope3 !== void 0 && unleased.scope === void 0 && ids.has(`${m.provider}\0${m.worktreeId}\0${m.id}`) ? { ...unleased, scope: scope3 } : unleased;
-  });
+function orphaned2(pool2) {
+  return `orphaned: remote.json has no pool "${pool2}" of its provider`;
 }
 function message2(error) {
   return error instanceof Error ? error.message : String(error);
@@ -68978,9 +69214,10 @@ function message2(error) {
 function reattach(record2, env, providers = providerOf) {
   const provider = providers(record2.provider);
   if (provider === null) return `no remote provider "${record2.provider}" in this Squeal`;
-  const lane = loadRemoteSettings(env).repositories[record2.repositoryKey];
-  if (lane === void 0 || lane.provider !== record2.provider) {
-    return `remote.json names no ${record2.provider} lane for ${record2.repositoryKey}`;
+  if (isSlot(record2)) return `${record2.id} is a lease slot, not a machine`;
+  const lane = machineLaneOf(loadRemoteSettings(env), record2);
+  if (lane === void 0) {
+    return record2.pool === void 0 ? `remote.json names no ${record2.provider} lane for ${record2.repositoryKey}` : `remote.json names no ${record2.provider} pool "${record2.pool}"`;
   }
   return provider.reattach(record2, lane.providerConfig, env);
 }
@@ -69009,11 +69246,14 @@ var init_prune3 = __esm({
     init_ensure();
     init_machine_claim();
     init_machines_store();
+    init_pools();
     init_presence();
     init_provider();
     init_providers();
+    init_prune_registry();
     init_prune_unused2();
     init_settings();
+    init_slot_lease();
     UNKNOWN3 = "its worktree could not be checked";
   }
 });
@@ -69605,8 +69845,8 @@ function withNotRun(store, worktreeId, tools2, counts, waits2 = false) {
   if ((counts.tools?.length ?? 0) > 0) return counts;
   const { off } = reasonsOf(store, worktreeId);
   const keyed = tools2.some((tool) => readCursor2(store.meta, lintScope(worktreeId, tool)) !== null);
-  const notRun = off !== void 0 ? `off: ${off}` : keyed && !waits2 ? "no changed file is linted" : "the lint pass has not listed the changed files yet";
-  return { ...counts, notRun };
+  const notRun2 = off !== void 0 ? `off: ${off}` : keyed && !waits2 ? "no changed file is linted" : "the lint pass has not listed the changed files yet";
+  return { ...counts, notRun: notRun2 };
 }
 function perScope(worktreeId, read7) {
   const known4 = /* @__PURE__ */ new Map();
@@ -80716,7 +80956,7 @@ function createRunnerSet(entries3, build) {
   const make = (entry4) => ({ runner: build(entry4), stamp: stampOf(entry4) });
   let built = new Map(entries3().map((entry4) => [entry4.name, make(entry4)]));
   return {
-    members: () => [...built.values()].map((member) => member.runner),
+    members: () => [...built.values()].map((member2) => member2.runner),
     reconcile() {
       const next = /* @__PURE__ */ new Map();
       const replaced = [];
@@ -80735,7 +80975,7 @@ function createRunnerSet(entries3, build) {
       for (const [name3] of removed) projects2.add(name3);
       built = next;
       return {
-        removed: removed.map(([, member]) => member.runner),
+        removed: removed.map(([, member2]) => member2.runner),
         replaced,
         projects: [...projects2].sort(compare)
       };
@@ -81213,10 +81453,10 @@ async function admit2(project, read7, fingerprint, clock = REAL_CLOCK) {
         since = clock.now();
       }
     }
-    const settled2 = last;
+    const settled3 = last;
     environment = await read7();
-    if (environment.state === "ready" && environment.fingerprint === settled2) {
-      return { outcome: "stable", environment, fingerprint: settled2 };
+    if (environment.state === "ready" && environment.fingerprint === settled3) {
+      return { outcome: "stable", environment, fingerprint: settled3 };
     }
     if (clock.now() >= end) return unsettled(project);
   }
@@ -81344,14 +81584,14 @@ function enumerateSource2(source2, testFile, names9 = {}) {
       }
       const all2 = new Map([...inherited2, ...body2.defs]);
       const marked4 = templated || body2.parametrized || hasParametrize(def);
-      for (const [name3, member] of all2) {
-        const inner = definition(member);
+      for (const [name3, member2] of all2) {
+        const inner = definition(member2);
         if (inner.type === "function_definition") {
           const collected = unittest ? name3.startsWith("test") : matches4(name3, functions);
           if (collected)
-            out2.push(entry3(`${prefix}${name3}`, member, marked4 || hasParametrize(member)));
+            out2.push(entry3(`${prefix}${name3}`, member2, marked4 || hasParametrize(member2)));
         } else if (inner.type === "class_definition" && !unittest && matches4(name3, classes)) {
-          visitClass(member, `${prefix}${name3}::`, marked4, false);
+          visitClass(member2, `${prefix}${name3}::`, marked4, false);
         }
       }
     };
@@ -81966,10 +82206,10 @@ function finderLiterals(site, module2) {
       });
     }
   }
-  for (const call2 of text3.matchAll(MAP_MODULE)) {
+  for (const call3 of text3.matchAll(MAP_MODULE)) {
     found4.push({
-      module: unquote(call2[2]),
-      path: unquote(call2[4]),
+      module: unquote(call3[2]),
+      path: unquote(call3[4]),
       finder: "editables"
     });
   }
@@ -82230,11 +82470,11 @@ function fromImport(node2, line) {
 function importedNames(node2) {
   return node2.childrenForFieldName("name").map((c) => (c?.type === "aliased_import" ? c.childForFieldName("name") : c)?.text ?? "").filter((name3) => name3 !== "");
 }
-function dynamicTarget(call2) {
-  const fn = call2.childForFieldName("function");
+function dynamicTarget(call3) {
+  const fn = call3.childForFieldName("function");
   const name3 = fn?.type === "attribute" ? fn.childForFieldName("attribute")?.text : fn?.text;
   if (name3 !== "import_module" && name3 !== "__import__") return void 0;
-  const first2 = call2.childForFieldName("arguments")?.namedChildren[0];
+  const first2 = call3.childForFieldName("arguments")?.namedChildren[0];
   if (first2 === void 0 || first2 === null) return void 0;
   const text3 = stringLiteral(first2);
   return text3 !== null && DOTTED.test(text3) ? text3 : null;
@@ -82644,10 +82884,10 @@ function deriveRoots(root) {
       if (seen2.has(dep)) continue;
       seen2.add(dep);
       const source2 = Object.entries(sources).find(([name3]) => normalize9(name3) === dep)?.[1];
-      const member = members.get(dep);
-      if (member !== void 0 && (source2 === void 0 || source2.workspace === true)) {
-        if (isPackage(member.project)) installed2.set(member.dir, member.project);
-        walk8(member.dir, member.project);
+      const member2 = members.get(dep);
+      if (member2 !== void 0 && (source2 === void 0 || source2.workspace === true)) {
+        if (isPackage(member2.project)) installed2.set(member2.dir, member2.project);
+        walk8(member2.dir, member2.project);
       } else if (typeof source2?.path === "string" && source2.editable === true) {
         const path = resolve45(dir2, source2.path);
         const inside2 = path.startsWith(root + sep33);
@@ -83591,9 +83831,9 @@ function quietly2(strip) {
 }
 function visit2(node2, ancestors2, source2, found4) {
   if (node2.type === "CallExpression") {
-    const call2 = classify5(node2);
-    if (call2 !== null) {
-      declare2(node2, call2, ancestors2, source2, found4);
+    const call3 = classify5(node2);
+    if (call3 !== null) {
+      declare2(node2, call3, ancestors2, source2, found4);
       return;
     }
   }
@@ -83603,8 +83843,8 @@ function visit2(node2, ancestors2, source2, found4) {
     } else if (isNode3(value)) visit2(value, ancestors2, source2, found4);
   }
 }
-function classify5(call2) {
-  const { callee } = call2;
+function classify5(call3) {
+  const { callee } = call3;
   if (callee.type === "CallExpression") {
     const inner = callee.callee;
     if (inner.type !== "MemberExpression" || inner.computed) return null;
@@ -83622,10 +83862,10 @@ function kindOf2(callee) {
   if (callee.property.type !== "Identifier" || !MODIFIERS2.has(callee.property.name)) return null;
   return kindOf2(callee.object);
 }
-function declare2(call2, { kind, each }, ancestors2, source2, found4) {
-  const start2 = call2.loc?.start ?? { line: 0, column: -1 };
+function declare2(call3, { kind, each }, ancestors2, source2, found4) {
+  const start2 = call3.loc?.start ?? { line: 0, column: -1 };
   const location2 = { line: start2.line, column: start2.column + 1 };
-  const first2 = call2.arguments[0];
+  const first2 = call3.arguments[0];
   const title = first2 === void 0 ? null : literalName2(first2);
   if (each || title === null) {
     const template = title ?? (first2 === void 0 ? "<anonymous>" : source2.slice(first2.start, first2.end));
@@ -83636,7 +83876,7 @@ function declare2(call2, { kind, each }, ancestors2, source2, found4) {
     found4.push({ ancestors: ancestors2, title, templated: false, location: location2 });
     return;
   }
-  const callback2 = call2.arguments[1];
+  const callback2 = call3.arguments[1];
   if (callback2?.type === "ArrowFunctionExpression" || callback2?.type === "FunctionExpression") {
     visit2(callback2.body, [...ancestors2, title], source2, found4);
   }
@@ -85101,7 +85341,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
     }
     return changes.flatMap((change4) => change4.projects);
   };
-  const each = (call2) => Promise.all(members.map(async (adapter) => ({ adapter, value: await call2(adapter) })));
+  const each = (call3) => Promise.all(members.map(async (adapter) => ({ adapter, value: await call3(adapter) })));
   const environment = async () => {
     const parts3 = await each((adapter) => gated.environment(adapter));
     for (const { adapter, value } of parts3)
@@ -85990,7 +86230,7 @@ function createCoverageWriter(options) {
   let running2 = null;
   let closed = false;
   let settle4 = null;
-  let settled2 = null;
+  let settled3 = null;
   const pace = options.pace ?? new Pace(now);
   const script2 = mapWorkerScript();
   let worker = options.worker === void 0 ? script2 === null ? null : { script: script2 } : options.worker;
@@ -86216,14 +86456,14 @@ function createCoverageWriter(options) {
     dropped: () => drops.counts(),
     idle() {
       if (quiet()) return Promise.resolve();
-      settled2 ??= new Promise((resolve62) => {
+      settled3 ??= new Promise((resolve62) => {
         settle4 = () => {
           settle4 = null;
-          settled2 = null;
+          settled3 = null;
           resolve62();
         };
       });
-      return settled2;
+      return settled3;
     },
     async close() {
       closed = true;
@@ -86278,13 +86518,13 @@ function conditionAt(inputs2, testFile, key3, queued) {
     inputs2.settled?.set(key3, condition);
     return condition;
   };
-  const settled2 = inputs2.settled?.get(key3);
-  if (settled2?.kind === "ready") {
+  const settled3 = inputs2.settled?.get(key3);
+  if (settled3?.kind === "ready") {
     const storedAt3 = inputs2.coverage.storedAt(record2);
-    if (storedAt3 === settled2.storedAt) return settled2;
+    if (storedAt3 === settled3.storedAt) return settled3;
     if (storedAt3 !== null) return keep({ kind: "ready", key: key3, storedAt: storedAt3 });
     inputs2.settled?.delete(key3);
-  } else if (settled2 !== void 0) return settled2;
+  } else if (settled3 !== void 0) return settled3;
   const results3 = inputs2.main.results.byKey(key3, 0).filter((r) => r.check.project === testFile.project && r.check.testPath === testFile.path);
   if (results3.length === 0) return { kind: "pending", reason: "run" };
   if (results3.some((r) => r.outcome === "skip")) return keep({ kind: "unknown", cause: "skipped" });
@@ -87611,7 +87851,7 @@ function createCodePass(options) {
   let soonTimer = null;
   let coverageWake = null;
   let coverageDue = true;
-  const settled2 = /* @__PURE__ */ new Map();
+  const settled3 = /* @__PURE__ */ new Map();
   const cache2 = new StepCache();
   const pace = options.coverage?.pace ?? new Pace(now);
   let reseedDue = false;
@@ -87622,7 +87862,7 @@ function createCodePass(options) {
     store?.close();
     store = null;
     budgeted = false;
-    settled2.clear();
+    settled3.clear();
     cache2.invalidate();
     cache2.settle();
     cache2.dropSeed();
@@ -87741,7 +87981,7 @@ function createCodePass(options) {
         threshold: policy.crap.threshold,
         now,
         writing: inputs2.writing(),
-        settled: settled2,
+        settled: settled3,
         reseed: reseedDue,
         cache: cache2,
         checks: judged2
@@ -88054,7 +88294,7 @@ function readClosure(snapshot3, segment) {
   }
   return joined2.sort();
 }
-function disagreement(snapshot3, blobOf4, settled2) {
+function disagreement(snapshot3, blobOf4, settled3) {
   const closure = /* @__PURE__ */ new Set([...snapshot3.closure, ...snapshot3.declaration.configFiles]);
   const program = new Set(snapshot3.program);
   const out2 = {
@@ -88067,7 +88307,7 @@ function disagreement(snapshot3, blobOf4, settled2) {
   for (const [path, held4] of snapshot3.held ?? []) {
     if (underModules(path) || held4.unobserved === true) continue;
     const blob = blobOf4(path);
-    if (heldAt3(held4, blob) || settled2(path, blob)) continue;
+    if (heldAt3(held4, blob) || settled3(path, blob)) continue;
     const typescript = held4.typescript !== void 0 && held4.typescript !== blob;
     const others = held4.others.some((other) => other !== blob);
     if (blob === null) out2.renew.push(path);
@@ -88078,7 +88318,7 @@ function disagreement(snapshot3, blobOf4, settled2) {
   }
   for (const [path, blob] of snapshot3.walked ?? []) {
     const now = blobOf4(path);
-    if (!underModules(path) && now !== blob && !settled2(path, now)) out2.walked.push(path);
+    if (!underModules(path) && now !== blob && !settled3(path, now)) out2.walked.push(path);
   }
   return { ...out2, lookups: false };
 }
@@ -88246,9 +88486,9 @@ async function lintFiles(ctx, keyer, files6, judged2, quiet) {
     if (stored5 === null) misses.push(file);
     else hits.push([file, stored5]);
   }
-  const call2 = files6.filter((f) => ctx.feed.has(f.path) || misses.includes(f));
-  const asked = call2.length === 0 ? null : await ask(ctx, keyer, call2, misses);
-  for (const file of call2) ctx.feed.delete(file.path);
+  const call3 = files6.filter((f) => ctx.feed.has(f.path) || misses.includes(f));
+  const asked = call3.length === 0 ? null : await ask(ctx, keyer, call3, misses);
+  for (const file of call3) ctx.feed.delete(file.path);
   if (asked !== null && "off" in asked) return { ...NONE5, off: asked.off };
   const moved4 = (f) => asked?.grew.closure === true || asked?.grew.program === true && f.wholeProgram;
   const bad2 = asked?.spoiled ?? CLEAN;
@@ -88302,10 +88542,10 @@ function kept5(asked, misses, moved4) {
   }
   return answers2;
 }
-async function ask(ctx, keyer, call2, misses) {
+async function ask(ctx, keyer, call3, misses) {
   let report4;
   try {
-    const files6 = call2.map(({ path, text: text3, blob }) => ({ path, text: text3, blob }));
+    const files6 = call3.map(({ path, text: text3, blob }) => ({ path, text: text3, blob }));
     const given2 = await keyer.provider.lint(files6);
     if ("off" in given2) return ctx.session.turnOff(given2.off, ctx.latest);
     report4 = given2;
@@ -90036,16 +90276,16 @@ function cancelOf(run10) {
   return signals.length > 1 ? AbortSignal.any(signals) : signals[0];
 }
 function cancelledFirst(promise2, cancel2) {
-  const settled2 = promise2.then(
+  const settled3 = promise2.then(
     () => false,
     () => false
   );
-  if (cancel2 === void 0) return settled2;
+  if (cancel2 === void 0) return settled3;
   if (cancel2.aborted) return Promise.resolve(true);
   return new Promise((resolve62) => {
     const aborted2 = () => resolve62(true);
     cancel2.addEventListener("abort", aborted2, { once: true });
-    void settled2.then((value) => {
+    void settled3.then((value) => {
       cancel2.removeEventListener("abort", aborted2);
       resolve62(value);
     });
@@ -91027,10 +91267,10 @@ function withRemoteLane(options) {
   });
   let state = { kind: "down", since: now(), retryAt: 0, refused: false };
   let failures = 0;
-  let notRun = 0;
+  let notRun2 = 0;
   let hadOutage = false;
   const leftNotRun = (count5) => {
-    notRun += count5;
+    notRun2 += count5;
     if (count5 > 0) hadOutage = true;
   };
   let remoteRuns = 0;
@@ -91093,7 +91333,7 @@ function withRemoteLane(options) {
   };
   const tell = () => {
     if (state.kind !== "down") return;
-    const then2 = options.whenLost === "local" ? "running here" : `${notRun} files not run`;
+    const then2 = options.whenLost === "local" ? "running here" : `${notRun2} files not run`;
     options.status(
       state.refused ? `remote ${target} refused: ${why2}; ${then2}` : `remote ${target} unreachable since ${new Date(state.since).toISOString()} (${why2}); ${then2}`
     );
@@ -91238,7 +91478,7 @@ function withRemoteLane(options) {
       remaining = onward.again;
       counted4 += onward.spent ? 1 : 0;
     } while (remaining.length > 0 && counted4 < 2);
-    return settled2(host, tally3, remaining, inputs2.all.length);
+    return settled3(host, tally3, remaining, inputs2.all.length);
   };
   const failedToStart = (tally3, { part: part2 }) => {
     if (part2 === null) return false;
@@ -91278,7 +91518,7 @@ function withRemoteLane(options) {
     if (ran) return { again: split6.retry, spent };
     return { again: files6.filter((file) => !split6.unsyncable.includes(file)), spent };
   };
-  const settled2 = (host, tally3, stayed, paths) => {
+  const settled3 = (host, tally3, stayed, paths) => {
     const joined2 = joinParts(tally3.parts, `remote ${target}`);
     if (joined2 !== null) {
       proven2(host, paths);
@@ -91448,16 +91688,18 @@ function withRemoteLane(options) {
     return remoteKey ? tagReportCore(report5, localCore()) : report5;
   };
   const instead = async (testFiles3, run10, refusal4) => {
+    const full = refusal4 === void 0 && options.poolFull !== void 0 ? await options.poolFull().catch(() => null) : null;
     if (options.whenLost === "local") return runHere(testFiles3, run10, "here");
     leftNotRun(testFiles3.length);
     tell();
+    if (full !== null) {
+      const text3 = `remote ${target} unreachable: ${full}; not run here`;
+      options.log(`${text3}: ${testFiles3.map((f) => f.path).join(", ")}`);
+      return { ...NOT_RUN3, failure: text3 };
+    }
     const reason2 = refusal4 ?? (state.kind === "down" && state.refused ? why2 : null);
     return Promise.resolve({
-      end: "crashed",
-      durationMs: 0,
-      completedFiles: [],
-      results: [],
-      fileErrors: [],
+      ...NOT_RUN3,
       failure: reason2 === null ? `remote ${target} unreachable; not run here (whenLost "not-run")` : refusedText2(reason2)
     });
   };
@@ -91505,7 +91747,7 @@ function withRemoteLane(options) {
   };
   const kept6 = async (report5, run10, refused) => {
     failures = 0;
-    notRun = 0;
+    notRun2 = 0;
     const failed7 = route.guard(report5);
     const records = recordsWithout(coverageOf4.get(report5) ?? [], failed7);
     if (records.length > 0) options.remoteCoverage?.(run10.runId, records);
@@ -91615,6 +91857,11 @@ function withRemoteLane(options) {
   };
   return {
     connectNow,
+    async firstConnect() {
+      connectNow();
+      await connecting;
+      return report4();
+    },
     ...here,
     name: local3.name,
     adapterVersion: local3.adapterVersion,
@@ -91712,7 +91959,7 @@ function stripped(report4) {
   } = report4;
   return rest2;
 }
-var BACKOFF_MS2, NOTHING, NO_LEASE, LATE_RUNS, CANCELLED2;
+var BACKOFF_MS2, NOTHING, NOT_RUN3, NO_LEASE, LATE_RUNS, CANCELLED2;
 var init_lane = __esm({
   "src/core/runner-host/remote/lane.ts"() {
     "use strict";
@@ -91734,6 +91981,14 @@ var init_lane = __esm({
     init_tree2();
     BACKOFF_MS2 = [3e4, 6e4, 12e4, 3e5, 6e5];
     NOTHING = { recreatedProjects: [] };
+    NOT_RUN3 = {
+      end: "crashed",
+      durationMs: 0,
+      completedFiles: [],
+      results: [],
+      fileErrors: [],
+      failure: null
+    };
     NO_LEASE = Promise.resolve(() => {
     });
     LATE_RUNS = 3;
@@ -91754,6 +92009,13 @@ function shareLease(options) {
   const stop2 = () => {
     if (timer !== null) clearInterval(timer);
     timer = null;
+    options.slot?.carry(false);
+  };
+  const renewed = async (id, at2) => {
+    const key3 = { provider: claimant.provider, id };
+    const slot2 = options.slot?.held() ?? null;
+    if (slot2 === null) return { machine: await renewLease(key3, owner2, { env, at: at2 }), slot: true };
+    return renewLease(key3, owner2, { env, at: at2, slot: slot2 });
   };
   const hold = (id, seen2 = options.now()) => {
     stop2();
@@ -91765,11 +92027,12 @@ function shareLease(options) {
       if (renewing) return;
       renewing = true;
       const renewedAt = options.now();
-      renewLease({ provider: claimant.provider, id }, owner2, {
-        env,
-        at: renewedAt
-      }).then((still) => {
+      renewed(id, renewedAt).then(({ machine: still, slot: slot2 }) => {
         if (generation !== at2) return;
+        if (!slot2) {
+          options.slot?.forget();
+          options.slotLost?.();
+        }
         if (still) {
           confirmedAt = renewedAt;
           return;
@@ -91785,6 +92048,7 @@ function shareLease(options) {
       });
     }, options.heartbeatMs);
     timer.unref();
+    options.slot?.carry(true);
   };
   const drop2 = () => {
     stop2();
@@ -91811,13 +92075,16 @@ function shareLease(options) {
     drop: drop2,
     async release(key3, status4) {
       drop2();
+      const slot2 = options.slot?.held() ?? null;
       const { evicted } = await releaseLease(key3, owner2, {
         env,
         at: options.now(),
         status: status4,
         cap: options.cap,
-        ...live
+        ...live,
+        ...slot2 === null ? {} : { slot: slot2 }
       });
+      if (slot2 !== null) options.slot?.forget();
       return evicted;
     }
   };
@@ -91948,9 +92215,24 @@ function shareMachine(options) {
       repositoryKey: request.repositoryKey,
       template,
       worktreeId: request.worktreeId,
-      worktreeRoot: request.worktreeRoot
+      worktreeRoot: request.worktreeRoot,
+      // D19.7: a named pool's share claims and evicts that pool's machines only.
+      ...request.pool === void 0 ? {} : { pool: request.pool }
     },
     env: registry,
+    ...options.slot === void 0 ? {} : { slot: options.slot },
+    slotLost: () => {
+      request.log(`pool ${request.pool ?? ""}: its slot was gone at a heartbeat; claimed again`);
+      const m = machine;
+      void options.slot?.claim().then((free) => {
+        if (free || m === null || machine !== m || exited2()) return;
+        request.log(`pool ${request.pool ?? ""} is full; remote machine ${m.id} let go`);
+        return sleepAll(m).then(() => {
+        });
+      }).catch((error) => {
+        request.log(`pool ${request.pool ?? ""}: slot not claimed again: ${String(error)}`);
+      });
+    },
     cap: { keep: keepOf(lane), keepHours: keepHoursOf(lane) },
     heartbeatMs: options.heartbeatMs ?? HEARTBEAT_MS,
     now,
@@ -92073,8 +92355,17 @@ function shareMachine(options) {
       throw error;
     }
   };
+  const claimSlot2 = async () => {
+    const { slot: slot2 } = options;
+    if (slot2 === void 0 || slot2.held() !== null) return;
+    const free = await slot2.claim(exiting.signal).catch((error) => {
+      throw exited2() ? refused() : error;
+    });
+    if (!free) throw new PoolFull(`pool ${request.pool ?? ""} is full: no lease is free now`);
+  };
   const claimFirst = async (leased2) => {
     if (leased2) {
+      await claimSlot2();
       const claimed = machine === null || !awake || !lease.confirmed(machine.id) ? await reclaim() : null;
       if (released) throw refused();
       return claimed;
@@ -92384,7 +92675,7 @@ function shareMachine(options) {
     }
   };
 }
-var PERSIST_SECONDS, Busy, MachineEnding, FreshMachine;
+var PERSIST_SECONDS, Busy, MachineEnding, FreshMachine, PoolFull;
 var init_machine_share = __esm({
   "src/core/runner-host/remote/machine-share.ts"() {
     "use strict";
@@ -92406,13 +92697,380 @@ var init_machine_share = __esm({
     };
     FreshMachine = class extends RemoteRefusal {
     };
+    PoolFull = class extends Error {
+    };
+  }
+});
+
+// src/core/runner-host/remote/pool-router.ts
+function stackLabel(stack) {
+  return `stack ${poolNames(stack.pools)}`;
+}
+function createPoolRouter(router) {
+  const { options, say, stack } = router;
+  const env = options.env ?? process.env;
+  const now = options.now ?? Date.now;
+  const names9 = poolNames(stack.pools);
+  const worktreeId = worktreeIdOfRealPath(options.root);
+  const live = options.daemonLive === void 0 ? {} : { daemonLive: options.daemonLive };
+  const entries3 = /* @__PURE__ */ new Set();
+  const exiting = new AbortController();
+  let state = { kind: "dormant" };
+  let passed = [];
+  let binding = null;
+  let attempt2 = null;
+  let walking = null;
+  let heartbeat = null;
+  const summarize2 = () => {
+    say(stackSummaryLine(state, names9, passed), REMOTE_SUMMARY_TOPIC);
+  };
+  const tellPool = (pool2) => say(pool2 ?? "", REMOTE_POOL_TOPIC);
+  const slotOf3 = (pool2) => routerSlot(pool2, {
+    claimant: {
+      pool: pool2.name,
+      repositoryKey: router.key,
+      worktreeId,
+      worktreeRoot: options.root
+    },
+    env,
+    now,
+    live,
+    log: options.log
+  });
+  const build = (spec, bound) => bound.remote === null ? spec.here ?? spec.local : bound.remote.wrap(spec);
+  const bind = (bound, line) => {
+    binding = bound;
+    state = line;
+    for (const entry4 of entries3)
+      entry4.target ??= bound.made?.get(entry4) ?? build(entry4.spec, bound);
+    bound.remote?.connectWakes();
+    if (bound.slot !== null) {
+      const slot2 = bound.slot;
+      heartbeat = setInterval(() => {
+        slot2.beat().catch((error) => {
+          options.log(`pool ${bound.pool}: slot not renewed: ${String(error)}`);
+        });
+      }, options.heartbeatMs ?? HEARTBEAT_MS);
+      heartbeat.unref();
+    }
+    tellPool(bound.pool);
+    if (bound.remote === null) summarize2();
+    else bound.remote.summarize();
+    options.log(`remote ${router.label}: bound to ${bound.pool ?? "this machine"}`);
+  };
+  const tryRemote = async (pool2, name3, slot2, signal3) => {
+    const full = () => slot2?.last()?.kind === "full";
+    let remote = null;
+    remote = router.poolRemote({
+      lane: pool2,
+      dormancy: poolDormancy(() => binding !== null && binding.remote === remote),
+      summary: (line) => {
+        if (binding === null || binding.remote !== remote) return;
+        state = { kind: "remote", pool: name3, line };
+        summarize2();
+      },
+      // D20.8: a reach that finds the pool full goes by `whenFull`; until row 026-54 "wait" is "not-run".
+      whenLost: () => full() ? stack.whenFull === "local" ? "local" : "not-run" : pool2.whenLost,
+      ...slot2 === null ? {} : { slot: slot2, poolFull: () => fullNow(slot2, name3) }
+    });
+    const tried = { remote, made: /* @__PURE__ */ new Map() };
+    attempt2 = tried;
+    for (const entry4 of entries3) tried.made.set(entry4, remote.wrap(entry4.spec));
+    const outcome2 = await firstConnect(remote);
+    attempt2 = null;
+    if (signal3.aborted || outcome2.state !== "ready") {
+      if (signal3.aborted || outcome2.state !== "refused") {
+        remote.beginExit();
+        await remote.release().catch((error) => {
+          options.log(`pool ${name3}: machine not released: ${String(error)}`);
+        });
+        await slot2?.release();
+      }
+    }
+    if (!signal3.aborted && (outcome2.state === "ready" || outcome2.state === "refused")) {
+      bind(
+        { pool: name3, remote, slot: slot2, made: tried.made },
+        { kind: "remote", pool: name3, line: "" }
+      );
+    }
+    return outcome2;
+  };
+  const fullNow = async (slot2, name3) => {
+    if (slot2.held() !== null || await slot2.claim()) return null;
+    const claim = slot2.last();
+    const counts = claim?.kind === "full" ? ` ${claim.leased}/${claim.maxLeases}` : "";
+    return `pool ${name3} full${counts} (whenFull "${stack.whenFull}")`;
+  };
+  const walkOnce = async (signal3) => {
+    const passing = [];
+    passed = passing;
+    const used = runnersUsed(options.root, options.policy());
+    for (const pool2 of stack.pools) {
+      if (signal3.aborted) return;
+      const name3 = pool2.name ?? pool2.provider;
+      if (!isLocalPool(pool2)) {
+        const lacks = used.find((runner) => !pool2.runners.includes(runner));
+        if (lacks !== void 0) {
+          passing.push(`${name3} lacks ${lacks}`);
+          continue;
+        }
+      }
+      const slot2 = pool2.maxLeases === void 0 ? null : slotOf3({ ...pool2, name: name3 });
+      if (slot2 !== null) {
+        const free = await slot2.claim(signal3).catch((error) => {
+          if (!signal3.aborted) passing.push(`${name3} unavailable (${String(error)})`);
+          return null;
+        });
+        if (signal3.aborted) {
+          await slot2.release();
+          return;
+        }
+        if (free === null) continue;
+        const claim = slot2.last();
+        if (claim?.kind === "full") {
+          passing.push(`${name3} full ${claim.leased}/${claim.maxLeases}`);
+          continue;
+        }
+      }
+      if (isLocalPool(pool2)) {
+        bind(
+          { pool: name3, remote: null, slot: slot2 },
+          { kind: "local", pool: name3, lease: slot2?.leaseText() ?? null }
+        );
+        return;
+      }
+      const outcome2 = await tryRemote(pool2, name3, slot2, signal3);
+      if (signal3.aborted) return;
+      if (outcome2.state === "ready" || outcome2.state === "refused") return;
+      passing.push(
+        `${name3} unreachable${outcome2.reason === void 0 ? "" : ` (${outcome2.reason})`}`
+      );
+    }
+    if (stack.whenFull === "local") {
+      bind({ pool: null, remote: null, slot: null }, { kind: "here" });
+      return;
+    }
+    state = { kind: "none", whenFull: stack.whenFull };
+    tellPool(null);
+    summarize2();
+    options.log(`remote ${router.label}: no pool bound (${passing.join("; ")})`);
+  };
+  const startWalk = () => {
+    if (walking !== null || binding !== null || exiting.signal.aborted) return;
+    state = { kind: "walking" };
+    summarize2();
+    walking = walkOnce(exiting.signal).catch((error) => {
+      options.log(`remote ${router.label}: the walk failed: ${String(error)}`);
+      if (binding === null) state = { kind: "none", whenFull: stack.whenFull };
+    }).finally(() => {
+      walking = null;
+      if (binding === null && state.kind === "walking") state = { kind: "dormant" };
+    });
+  };
+  const unboundWhy = () => `remote ${stackSummaryLine(state, names9, passed)}`;
+  const unbound = (entry4, name3, args2) => {
+    if (name3 === "close") {
+      entries3.delete(entry4);
+      return entry4.base.close();
+    }
+    if (name3 === "run") return Promise.resolve(notRun(unboundWhy()));
+    if (name3 === "invalidate" || name3 === "recheck")
+      return Promise.resolve({ recreatedProjects: [] });
+    if (name3 === "releaseLane") return call(entry4.base, name3, args2);
+    return Promise.reject(new Error(`${unboundWhy()}; not planned here`));
+  };
+  const dispatch = async (entry4, name3, args2) => {
+    while (entry4.target === null && walking !== null) await walking;
+    if (entry4.target !== null) return call(entry4.target, name3, args2);
+    return unbound(entry4, name3, args2);
+  };
+  const wrap = (spec) => {
+    if (binding !== null) return build(spec, binding);
+    const base = spec.here ?? spec.local;
+    const entry4 = { spec, base, target: null };
+    entries3.add(entry4);
+    if (attempt2 !== null) attempt2.made.set(entry4, attempt2.remote.wrap(entry4.spec));
+    return new Proxy(base, {
+      get(target, name3) {
+        const bound = entry4.target;
+        if (bound !== null) return member(bound, name3);
+        const value = Reflect.get(target, name3, target);
+        if (typeof value !== "function") return value;
+        if (ASYNC.has(name3)) return (...args2) => dispatch(entry4, name3, args2);
+        return (...args2) => call(entry4.target ?? target, name3, args2);
+      }
+    });
+  };
+  const dormancy = {
+    dormant: () => binding === null && walking === null && state.kind !== "here" && !exiting.signal.aborted,
+    wake: startWalk,
+    keptEagerBy: () => null
+  };
+  if (stack.start === "eager") startWalk();
+  else summarize2();
+  if (binding === null) tellPool(null);
+  return {
+    dormancy,
+    wrap,
+    sleepRemote: async () => {
+      const remote = binding?.remote ?? null;
+      if (remote !== null) return remote.sleepRemote();
+      return {
+        kind: "none",
+        reason: binding === null ? `no remote lane: ${router.label} is bound to no pool yet` : `no remote lane: ${binding.pool === null ? "this machine" : `pool ${binding.pool}`} runs this worktree's tests here`
+      };
+    },
+    beginExit: () => {
+      exiting.abort();
+      attempt2?.remote.beginExit();
+      binding?.remote?.beginExit();
+    },
+    release: async () => {
+      exiting.abort();
+      attempt2?.remote.beginExit();
+      await walking;
+      if (heartbeat !== null) clearInterval(heartbeat);
+      heartbeat = null;
+      const bound = binding;
+      if (bound === null) return;
+      if (bound.remote !== null) {
+        bound.remote.beginExit();
+        await bound.remote.release();
+      }
+      await bound.slot?.release();
+    }
+  };
+}
+function poolDormancy(bound) {
+  return { dormant: () => !bound(), wake: () => {
+  }, keptEagerBy: () => null };
+}
+async function firstConnect(remote) {
+  const probe2 = remote.ownLanes()[0];
+  if (probe2 !== void 0) return settled2(await probe2.firstConnect());
+  const reached = await remote.reach().then(
+    () => ({ state: "ready" }),
+    (error) => ({
+      state: error instanceof RemoteRefusal ? "refused" : "unreachable",
+      reason: error instanceof Error ? error.message : String(error)
+    })
+  );
+  const late = remote.ownLanes()[0];
+  return reached.state === "ready" && late !== void 0 ? settled2(await late.firstConnect()) : reached;
+}
+function settled2(report4) {
+  return report4.state === "ready" || report4.state === "refused" || report4.state === "unreachable" ? report4 : { state: "unreachable", reason: report4.reason ?? `its connect ended ${report4.state}` };
+}
+function member(target, name3) {
+  const value = Reflect.get(target, name3, target);
+  return typeof value === "function" ? value.bind(target) : value;
+}
+function call(target, name3, args2) {
+  const fn = Reflect.get(target, name3, target);
+  return fn.apply(target, args2);
+}
+function notRun(why2) {
+  return {
+    end: "crashed",
+    durationMs: 0,
+    completedFiles: [],
+    results: [],
+    fileErrors: [],
+    failure: `${why2}; not run here`
+  };
+}
+function routerSlot(pool2, context2) {
+  const { claimant, env, live } = context2;
+  const owner2 = ownerOf3(claimant);
+  const scoped2 = { ...claimant, scope: owner2.scope };
+  let held4 = null;
+  let index = null;
+  let carried = false;
+  let last = null;
+  const at2 = () => context2.now();
+  let claiming2 = null;
+  const claimOnce = async (signal3) => {
+    last = await claimSlot(scoped2, {
+      env,
+      at: at2(),
+      ...live,
+      ...signal3 === void 0 ? {} : { signal: signal3 },
+      maxLeases: () => maxLeasesOf(env, pool2.name, pool2.maxLeases)
+    });
+    if (last.kind === "held") {
+      held4 = { provider: last.slot.provider, id: last.slot.id };
+      index = last.slot.slotIndex ?? 0;
+    }
+    return last.kind !== "full";
+  };
+  const self = {
+    held: () => held4,
+    last: () => last,
+    leaseText: () => index === null || pool2.maxLeases === void 0 ? null : `${index + 1} of ${pool2.maxLeases}`,
+    claim(signal3) {
+      if (held4 !== null) return Promise.resolve(true);
+      claiming2 ??= claimOnce(signal3).finally(() => {
+        claiming2 = null;
+      });
+      return claiming2;
+    },
+    forget: () => {
+      held4 = null;
+      index = null;
+    },
+    carry: (on) => {
+      carried = on;
+    },
+    async beat() {
+      if (held4 === null || carried) return;
+      if (await renewSlot(held4, owner2, { env, at: at2() })) return;
+      self.forget();
+      if (!await self.claim()) {
+        context2.log(`pool ${pool2.name}: its slot was gone and the pool is full; held without one`);
+      }
+    },
+    async release() {
+      const slot2 = held4;
+      self.forget();
+      if (slot2 === null) return;
+      await releaseSlot(slot2, owner2, { env, at: at2() }).catch((error) => {
+        context2.log(`pool ${pool2.name}: slot not released: ${String(error)}`);
+      });
+    }
+  };
+  return self;
+}
+var ASYNC;
+var init_pool_router = __esm({
+  "src/core/runner-host/remote/pool-router.ts"() {
+    "use strict";
+    init_git_layout();
+    init_connect();
+    init_dormant();
+    init_lease();
+    init_pools();
+    init_slot_lease();
+    init_summary2();
+    ASYNC = /* @__PURE__ */ new Set([
+      "invalidate",
+      "recheck",
+      "affected",
+      "closure",
+      "enumerate",
+      "testFiles",
+      "globalSetups",
+      "environment",
+      "run",
+      "releaseLane",
+      "close"
+    ]);
   }
 });
 
 // src/core/runner-host/remote/daemon-lane.ts
 var daemon_lane_exports = {};
 __export(daemon_lane_exports, {
-  DORMANT_TEXT: () => DORMANT_TEXT,
+  DORMANT_TEXT: () => DORMANT_TEXT2,
   REMOTE_COMMANDS_TOPIC: () => REMOTE_COMMANDS_TOPIC,
   REMOTE_DISK_TOPIC: () => REMOTE_DISK_TOPIC,
   REMOTE_REPOSITORY_TOPIC: () => REMOTE_REPOSITORY_TOPIC,
@@ -92420,6 +93078,7 @@ __export(daemon_lane_exports, {
   REMOTE_TOPIC: () => REMOTE_TOPIC,
   createDaemonRemote: () => createDaemonRemote,
   isRemoteOutageReason: () => isRemoteOutageReason,
+  poolRemote: () => poolRemote,
   remoteLaneOf: () => remoteLaneOf,
   sleepsRemote: () => sleepsRemote,
   vitestOver: () => vitestOver,
@@ -92437,14 +93096,17 @@ function remoteLaneOf(adapter) {
   return adapter !== null && sleepsRemote(adapter) ? adapter : null;
 }
 function createDaemonRemote(options) {
-  const { root, commonDir, launch, version: version2 } = options;
-  const say = (text3, topic = REMOTE_TOPIC) => {
-    if (options.lastNote(topic) !== text3) options.note(text3, topic);
-  };
+  const { root, commonDir, launch } = options;
+  const say = sayOf(options);
   const settings = loadRemoteSettings(options.env);
   const problems = settingsNote(settings);
   if (problems !== null) say(problems, REMOTE_SETTINGS_TOPIC);
-  const found4 = remoteLaneFor(settings, repositoryRootOf(root, commonDir), commonDir);
+  const found4 = stackFor(settings, repositoryRootOf(root, commonDir), commonDir);
+  const only2 = found4?.stack.pools.length === 1 ? found4.stack.pools[0] : void 0;
+  const legacy = only2 !== void 0 && !isLocalPool(only2) && only2.name === void 0 ? only2 : null;
+  if (legacy !== null || found4 === null || !options.policy().remote.allowed || launch === void 0) {
+    if (![void 0, ""].includes(options.lastNote(REMOTE_POOL_TOPIC))) say("", REMOTE_POOL_TOPIC);
+  }
   if (found4 === null) {
     if (options.lastNote(REMOTE_TOPIC) !== void 0) say("no remote lane: every run is here");
     if (![void 0, ""].includes(options.lastNote(REMOTE_SUMMARY_TOPIC))) {
@@ -92452,8 +93114,8 @@ function createDaemonRemote(options) {
     }
     return null;
   }
-  const { lane } = found4;
-  const target = laneLabel(lane);
+  const { stack } = found4;
+  const target = legacy === null ? stackLabel(stack) : laneLabel(legacy);
   if (!options.policy().remote.allowed) {
     say(
       `remote ${target} not used: this repository's squeal.config.json forbids remote lanes (remote.allowed: false); every run is here`
@@ -92464,24 +93126,61 @@ function createDaemonRemote(options) {
     say(`remote ${target} not used: this daemon starts no runner hosts; every run is here`);
     return null;
   }
+  if (legacy === null) {
+    return createPoolRouter({
+      options,
+      say,
+      key: found4.key,
+      stack,
+      label: target,
+      poolRemote: (context2) => poolRemote({ ...context2, options, say, key: found4.key })
+    });
+  }
+  return legacyRemote(options, say, found4.key, legacy);
+}
+function sayOf(options) {
+  return (text3, topic = REMOTE_TOPIC) => {
+    if (options.lastNote(topic) !== text3) options.note(text3, topic);
+  };
+}
+function legacyRemote(options, say, key3, lane) {
+  const target = laneLabel(lane);
   const meanwhile = lane.whenLost === "local" ? "run here" : "are not run";
-  const wakes = /* @__PURE__ */ new Set();
+  let pool2 = null;
   const dormancy = remoteDormancy({
     lane,
-    root,
+    root: options.root,
     policy: options.policy,
     woke: () => {
       say(`remote ${target}: woken for test work`);
-      for (const made of wakes) made.connectNow();
-      summarize2();
+      pool2?.connectWakes();
+      pool2?.summarize();
     }
   });
-  const eager = (runner) => runner === "jest" || !runnerKeyingDeferred(options.policy(), runner === "node-test" ? "nodeTest" : runner);
   const runs2 = `${tiersText(lane.lanes)} runs of ${lane.runners.join(", ")}`;
   const keptEager = dormancy.keptEagerBy();
   say(
-    dormancy.dormant() ? `remote ${target}: ${DORMANT_TEXT}` : lane.runners.some(eager) ? `remote ${target}: connecting; ${runs2} ${meanwhile} until it answers${keptEagerText(keptEager)}` : `remote ${target}: connects at the first ${runs2.replace(" runs ", " run ")}`
+    dormancy.dormant() ? `remote ${target}: ${DORMANT_TEXT2}` : lane.runners.some((runner) => eagerRunner(options, runner)) ? `remote ${target}: connecting; ${runs2} ${meanwhile} until it answers${keptEagerText(keptEager)}` : `remote ${target}: connects at the first ${runs2.replace(" runs ", " run ")}`
   );
+  pool2 = poolRemote({
+    options,
+    say,
+    key: key3,
+    lane,
+    dormancy,
+    summary: (line) => say(line, REMOTE_SUMMARY_TOPIC)
+  });
+  pool2.summarize();
+  return pool2;
+}
+function eagerRunner(options, runner) {
+  return runner === "jest" || !runnerKeyingDeferred(options.policy(), runner === "node-test" ? "nodeTest" : runner);
+}
+function poolRemote(context2) {
+  const { options, say, lane, dormancy } = context2;
+  const { root, commonDir, version: version2 } = options;
+  const target = laneLabel(lane);
+  const wakes = /* @__PURE__ */ new Set();
   const own2 = /* @__PURE__ */ new Set();
   let degradedDisk = null;
   let released = false;
@@ -92489,8 +93188,8 @@ function createDaemonRemote(options) {
   const summarize2 = () => {
     const reports = [...own2].map((l) => l.report());
     if (reports.some((r) => r.state !== "asleep")) idleReleased = null;
-    say(
-      dormancy.dormant() ? `${lane.provider} ${DORMANT_TEXT}` : idleReleased !== null && !released ? idleReleasedLine(idleReleased) : remoteSummaryLine({
+    context2.summary(
+      dormancy.dormant() ? `${lane.provider} ${DORMANT_TEXT2}` : idleReleased !== null && !released ? idleReleasedLine(idleReleased) : remoteSummaryLine({
         provider: lane.provider,
         machine: share2.current()?.id ?? lane.target ?? null,
         lanes: lane.lanes,
@@ -92500,24 +93199,29 @@ function createDaemonRemote(options) {
         reports,
         degradedDisk,
         released
-      }),
-      REMOTE_SUMMARY_TOPIC
+      })
     );
   };
   const share2 = shareMachine({
     lane,
     request: {
-      repositoryKey: found4.key,
+      repositoryKey: context2.key,
       worktreeId: worktreeIdOfRealPath(root),
       worktreeRoot: root,
       commonDir,
       remoteUrls: remoteUrls(commonDir),
       nodeVersion: process.version,
       log: options.log,
+      // D19.7: a machine acquired for a named pool records it.
+      ...lane.name === void 0 ? {} : { pool: lane.name },
       // The provider's own processes (`ssh`, hooks, its API key) take the daemon's env.
       ...options.env === void 0 ? {} : { env: options.env }
     },
     ...options.env === void 0 ? {} : { env: options.env },
+    ...options.now === void 0 ? {} : { now: options.now },
+    ...options.heartbeatMs === void 0 ? {} : { heartbeatMs: options.heartbeatMs },
+    ...options.daemonLive === void 0 ? {} : { daemonLive: options.daemonLive },
+    ...context2.slot === void 0 ? {} : { slot: context2.slot },
     note: (text3) => {
       say(text3, REMOTE_DISK_TOPIC);
       const slow = / (degraded disk: [^;]+); runs go there anyway/.exec(text3);
@@ -92529,10 +93233,17 @@ function createDaemonRemote(options) {
       summarize2();
     }
   });
-  summarize2();
   return {
     lane,
     dormancy,
+    connectWakes: () => {
+      for (const made of wakes) made.connectNow();
+    },
+    ownLanes: () => [...own2],
+    reach: async () => {
+      await share2.reach();
+    },
+    summarize: summarize2,
     wrap: (spec) => {
       const tiers = lane.lanes.filter((tier) => spec.tiers?.includes(tier) ?? true);
       if (!lane.runners.includes(spec.runner)) return spec.here ?? spec.local;
@@ -92542,10 +93253,12 @@ function createDaemonRemote(options) {
       }
       const topic = spec.name === void 0 ? REMOTE_TOPIC : `${REMOTE_TOPIC}:${spec.name}`;
       const counted4 = spec.perPass !== true;
-      const lazy = spec.perPass === true || !eager(spec.runner);
+      const lazy = spec.perPass === true || !eagerRunner(options, spec.runner);
       const made = laneOver(share2, spec, tiers, {
         target,
         lane,
+        whenLost: context2.whenLost ?? (() => lane.whenLost),
+        ...context2.poolFull === void 0 ? {} : { poolFull: context2.poolFull },
         // D14.2: no lane connects while the remote is dormant; the wake connects those that would.
         eager: !lazy && !dormancy.dormant(),
         status: (text3) => {
@@ -92609,7 +93322,11 @@ function laneOver(share2, spec, tiers, context2) {
     // A lane made per pass waits for its connect while the machine is known awake; while it is
     // asleep or lost, its first tier runs here as the connect goes on, not after a failing one.
     ...spec.perPass === true && share2.awake() ? { awaitConnect: true } : {},
-    whenLost: context2.lane.whenLost,
+    // D20.8: a full pool at a later reach goes by the stack's `whenFull` (`PoolContext.whenLost`).
+    get whenLost() {
+      return context2.whenLost();
+    },
+    ...context2.poolFull === void 0 ? {} : { poolFull: context2.poolFull },
     planning: context2.lane.planning,
     environmentMode: context2.lane.environmentMode,
     hasGitRepository: () => share2.gitCurrent(),
@@ -92748,7 +93465,7 @@ function withDaemonRemoteLane(options) {
   adapter.sleepRemote = () => remote.sleepRemote();
   return withRemoteRelease(adapter, remote);
 }
-var REMOTE_TOPIC, REMOTE_SETTINGS_TOPIC, REMOTE_REPOSITORY_TOPIC, REMOTE_COMMANDS_TOPIC, REMOTE_DISK_TOPIC, DORMANT_TEXT;
+var REMOTE_TOPIC, REMOTE_SETTINGS_TOPIC, REMOTE_REPOSITORY_TOPIC, REMOTE_COMMANDS_TOPIC, REMOTE_DISK_TOPIC, DORMANT_TEXT2;
 var init_daemon_lane = __esm({
   "src/core/runner-host/remote/daemon-lane.ts"() {
     "use strict";
@@ -92768,6 +93485,8 @@ var init_daemon_lane = __esm({
     init_lane();
     init_lane_tiers();
     init_machine_share();
+    init_pool_router();
+    init_pools();
     init_remote_key();
     init_settings();
     init_summary2();
@@ -92776,7 +93495,7 @@ var init_daemon_lane = __esm({
     REMOTE_REPOSITORY_TOPIC = "remote-lane:repository";
     REMOTE_COMMANDS_TOPIC = "remote-lane:commands";
     REMOTE_DISK_TOPIC = "remote-lane:disk";
-    DORMANT_TEXT = "dormant: starts on first code edit or squeal run";
+    DORMANT_TEXT2 = DORMANT_TEXT;
   }
 });
 
@@ -92814,15 +93533,15 @@ async function upstreamOf(root, signal3) {
   }
   return null;
 }
-async function advertisedUpstream(root, call2) {
-  const [remote] = await remotesOf2(root, call2.signal);
+async function advertisedUpstream(root, call3) {
+  const [remote] = await remotesOf2(root, call3.signal);
   if (remote === void 0) return null;
-  const answer4 = await gitCall(root, ["ls-remote", "--symref", remote, "HEAD"], call2);
+  const answer4 = await gitCall(root, ["ls-remote", "--symref", remote, "HEAD"], call3);
   const name3 = ADVERTISED_HEAD.exec(textOf(answer4) ?? "")?.[1];
   if (name3 === void 0) return null;
   const branch = `refs/remotes/${remote}/${name3}`;
   const args2 = ["rev-parse", "--verify", "-q", `${branch}^{commit}`];
-  const held4 = textOf(await gitCall(root, args2, local2(call2.signal)));
+  const held4 = textOf(await gitCall(root, args2, local2(call3.signal)));
   return held4 === null || held4 === "" ? null : { remote, branch };
 }
 async function startPoint(root, head2, upstream, signal3) {
@@ -92853,7 +93572,7 @@ var init_choose = __esm({
 });
 
 // src/core/shared/fetch.ts
-async function fetchExport(root, remote, ref3, oid, call2) {
+async function fetchExport(root, remote, ref3, oid, call3) {
   const fetched = await gitCall(
     root,
     [
@@ -92869,14 +93588,14 @@ async function fetchExport(root, remote, ref3, oid, call2) {
       remote,
       ref3
     ],
-    call2
+    call3
   );
   if (fetched.code !== 0) {
-    return { failed: failureOf(fetched, call2.timeoutMs), timedOut: fetched.timedOut };
+    return { failed: failureOf(fetched, call3.timeoutMs), timedOut: fetched.timedOut };
   }
   const blob = await gitCall(root, ["cat-file", "blob", `${oid}:${EXPORT_NAME}`], {
-    timeoutMs: call2.timeoutMs,
-    ...call2.signal === void 0 ? {} : { signal: call2.signal }
+    timeoutMs: call3.timeoutMs,
+    ...call3.signal === void 0 ? {} : { signal: call3.signal }
   });
   if (blob.code === 0) return blob.stdout;
   return { failed: `${ref3} holds no ${EXPORT_NAME} at ${oid.slice(0, 8)}`, timedOut: false };
@@ -92892,12 +93611,12 @@ var init_fetch = __esm({
 // src/core/shared/local.ts
 import { existsSync as existsSync71 } from "node:fs";
 import { join as join199 } from "node:path";
-async function headOf(root, call2) {
+async function headOf(root, call3) {
   const head2 = readGitHead(root);
   if (head2 !== null) return head2;
   const common = resolveCommonDir(root);
   if (common === null || !existsSync71(join199(common, "reftable"))) return null;
-  const answer4 = await gitCall(root, ["rev-parse", "--verify", "-q", "HEAD"], call2);
+  const answer4 = await gitCall(root, ["rev-parse", "--verify", "-q", "HEAD"], call3);
   const text3 = textOf(answer4)?.trim() ?? "";
   return text3 === "" ? null : text3;
 }
@@ -100461,13 +101180,13 @@ function runCommand2(command, cwd, env) {
   const [program, ...args2] = command;
   return new Promise((resolve62) => {
     let started2 = false;
-    let settled2 = false;
+    let settled3 = false;
     const child = spawn3(program, args2, { cwd, env, stdio: "inherit" });
     const forward = (signal3) => child.kill(signal3);
     for (const signal3 of FORWARDED) process.on(signal3, forward);
     const done = (result) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       for (const signal3 of FORWARDED) process.off(signal3, forward);
       resolve62(result);
     };
@@ -100735,10 +101454,10 @@ function hashInChild(relaunch, work, clock, stop2) {
     child.unref();
   };
   return new Promise((resolve62, reject) => {
-    let settled2 = false;
+    let settled3 = false;
     const settle4 = (end) => {
-      if (settled2 || stop2.aborted) return;
-      settled2 = true;
+      if (settled3 || stop2.aborted) return;
+      settled3 = true;
       stop2.removeEventListener("abort", abandon4);
       release3();
       end();
@@ -100757,7 +101476,7 @@ function hashInChild(relaunch, work, clock, stop2) {
     });
     child.once("error", (error) => settle4(() => reject(error)));
     child.once("exit", (code, signal3) => {
-      if (!settled2 && !WINDOWS) endTree(child.pid);
+      if (!settled3 && !WINDOWS) endTree(child.pid);
       const how2 = signal3 === null ? `with exit code ${code}` : `on ${signal3}`;
       const why2 = stderr.trim() === "" ? "" : `: ${stderr.trim()}`;
       settle4(() => reject(new Error(`its process ended ${how2} without a result${why2}`)));
@@ -103901,8 +104620,8 @@ function partialLine(selection) {
 }
 var NOT_LISTED = "not a test file any runner here lists";
 function pathsText(selection) {
-  const notRun = selection.paths.filter((p) => p.kind === "not-run").map((p) => p.path);
-  const skip = new Set(notRun);
+  const notRun2 = selection.paths.filter((p) => p.kind === "not-run").map((p) => p.path);
+  const skip = new Set(notRun2);
   const unmatched2 = selection.unmatched.filter((p) => !skip.has(p));
   const rest2 = {
     ...selection,
@@ -103910,7 +104629,7 @@ function pathsText(selection) {
     unmatchedPaths: selection.unmatchedPaths.filter((p) => !skip.has(p.resolved))
   };
   return [
-    ...notRun.map((path) => `Squeal does not run ${path}, which is ${NOT_LISTED}`),
+    ...notRun2.map((path) => `Squeal does not run ${path}, which is ${NOT_LISTED}`),
     ...unmatched2.length === 0 ? [] : [unmatchedText2(rest2)]
   ].join("; ");
 }
@@ -104445,8 +105164,8 @@ function passReached(sync, revision, fallback2) {
 function holdsPass(revision, pass2) {
   return revision >= pass2;
 }
-function fallbackOf(row2, settled2) {
-  return row2.unsupported === "after settle" && settled2;
+function fallbackOf(row2, settled3) {
+  return row2.unsupported === "after settle" && settled3;
 }
 function selectionReady(sync, all2, fallback2) {
   return passReached(sync, all2.revision, fallback2) && !(sync.state === "synced" && all2.unlisted);
@@ -106224,7 +106943,7 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
   const named4 = [];
   let policy;
   const listing = listingOf4(store, worktreeId, rows);
-  const notRun = (rel2) => {
+  const notRun2 = (rel2) => {
     policy ??= readPolicy(root);
     return notRunTestFile(store, worktreeId, root, rel2, rows, policy);
   };
@@ -106245,7 +106964,7 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
     const hits = rel2 === null ? [] : own2.length > 0 ? own2 : readersOf(rel2);
     if (hits.length === 0) unmatched2.push(unmatchedOf(root, cwd, path, rel2, listing ? null : rows));
     for (const row2 of hits) selected2.set(testFileId(row2.testFile), row2.testFile);
-    const kind = own2.length > 0 ? "test-file" : rel2 !== null && notRun(rel2) ? "not-run" : hits.length > 0 ? "source" : "unmatched";
+    const kind = own2.length > 0 ? "test-file" : rel2 !== null && notRun2(rel2) ? "not-run" : hits.length > 0 ? "source" : "unmatched";
     named4.push({ path: rel2 ?? path, kind, selects: hits.length });
   }
   const resolved2 = unmatched2.map((p) => p.resolved);
@@ -106791,11 +107510,11 @@ function namedPoll(cwd, paths, options) {
       const selection = selectNamedFiles(store, id, root, cwd, paths, readers, stored4);
       const fixed = fixedSelection(selection.paths);
       const all2 = readClasses(store, id, selection.files, fixed);
-      const settled2 = final || elapsed2() >= options.settleMs;
+      const settled3 = final || elapsed2() >= options.settleMs;
       watch2 ??= watchOf(id, commonDir, options.downMs);
       const { view: daemon, worktree, at: readAt2 } = judgeWait(watch2, store, id, options.now);
       const record2 = worktree?.daemon ?? null;
-      const judged2 = readiness(daemon, current2, all2, settled2, checks.length > 0);
+      const judged2 = readiness(daemon, current2, all2, settled3, checks.length > 0);
       const ready2 = judged2.ready && !unlistedHolds(selection.unlisted, current2.state === "synced");
       const { covered } = judged2;
       if (ready2) {
@@ -106839,7 +107558,7 @@ function namedPoll(cwd, paths, options) {
       const read7 = {
         store: "read",
         late: final,
-        settled: settled2,
+        settled: settled3,
         daemon: daemon.state,
         decided
       };
@@ -106911,11 +107630,11 @@ function namedPoll(cwd, paths, options) {
     }
   };
 }
-function readiness(daemon, current2, all2, settled2, focusing) {
+function readiness(daemon, current2, all2, settled3, focusing) {
   const synced = current2.state === "synced" && selectionReady(current2, all2, false);
   const covered = daemon.state === "lapsed" && !focusing && synced && all2.testFiles > 0 && all2.byClass.current === all2.testFiles;
   if (daemon.state !== "alive") return { ready: covered, covered };
-  const ready2 = selectionReady(current2, all2, fallbackOf(ROW, settled2));
+  const ready2 = selectionReady(current2, all2, fallbackOf(ROW, settled3));
   return { ready: ready2, covered: false };
 }
 function livenessOf(daemon) {
@@ -107623,8 +108342,8 @@ function editPoll(options) {
       const window2 = syncing.window;
       const held4 = syncing.slow;
       const heldFiles2 = held4 === void 0 ? [] : [...held4.values()];
-      const settled2 = final || elapsed2() >= options.settleMs;
-      const fallback2 = fallbackOf(ROW3, settled2);
+      const settled3 = final || elapsed2() >= options.settleMs;
+      const fallback2 = fallbackOf(ROW3, settled3);
       watch2 ??= watchOf(id, commonDir, options.downMs);
       const { view: daemon, at: at2 } = judgeWait(watch2, store, id, now);
       const naming = window2 === void 0 && (current2.state === "pending" || current2.state === "synced" && !syncing.fallback);
@@ -107636,7 +108355,7 @@ function editPoll(options) {
       const record2 = {
         store: "read",
         late: final,
-        settled: settled2,
+        settled: settled3,
         daemon: daemon.state,
         news: news.transitions,
         quiet
@@ -108843,16 +109562,16 @@ async function publishExport(input) {
   };
 }
 async function resultCommit(root, bytes2, commit, header2) {
-  const call2 = (args2, input, env = {}) => gitCall(root, args2, { timeoutMs: LOCAL_TIMEOUT_MS, input, env });
-  const blob = await call2(["hash-object", "-w", "--stdin"], bytes2);
+  const call3 = (args2, input, env = {}) => gitCall(root, args2, { timeoutMs: LOCAL_TIMEOUT_MS, input, env });
+  const blob = await call3(["hash-object", "-w", "--stdin"], bytes2);
   const blobId = textOf(blob);
   if (blobId === null) return { refused: `cannot store the export: ${failureOf(blob, 0)}` };
-  const tree = await call2(["mktree"], `100644 blob ${blobId}	${EXPORT_NAME}
+  const tree = await call3(["mktree"], `100644 blob ${blobId}	${EXPORT_NAME}
 `);
   const treeId = textOf(tree);
   if (treeId === null) return { refused: `cannot store the export: ${failureOf(tree, 0)}` };
   const date = `${Math.floor(header2.createdAt / 1e3)} +0000`;
-  const made = await call2(
+  const made = await call3(
     ["commit-tree", "--no-gpg-sign", treeId],
     `Squeal results for ${commit}
 
@@ -110293,10 +111012,10 @@ function runCommand3(command, options) {
       for (const [signal3, listener] of listeners) signals.off(signal3, listener);
     };
     for (const [signal3, listener] of listeners) signals.on(signal3, listener);
-    let settled2 = false;
+    let settled3 = false;
     const settle4 = () => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       clearTimeout(timer);
       unlisten();
       const durationMs2 = Math.round(performance.now() - started2);
@@ -110492,8 +111211,8 @@ async function runLanes2(runs2, context2) {
   let timedOut = false;
   for (const planned of runs2) {
     const { runner } = planned.pick;
-    const { chosen, evidence: notRun } = await stoppedEarly(runner, planned, context2.children);
-    testFiles3.push(...notRun);
+    const { chosen, evidence: notRun2 } = await stoppedEarly(runner, planned, context2.children);
+    testFiles3.push(...notRun2);
     if (chosen.length === 0) continue;
     const before5 = await preparedBefore(runner, chosen, context2);
     prepares.push(...before5.prepares);
@@ -120051,16 +120770,16 @@ function guarded2(events) {
     } catch {
     }
   };
-  const safe = (call2) => (...args2) => {
+  const safe = (call3) => (...args2) => {
     try {
-      call2(...args2);
+      call3(...args2);
     } catch (error) {
       caught(error);
     }
   };
-  const asked = (call2) => (...args2) => {
+  const asked = (call3) => (...args2) => {
     try {
-      return call2(...args2);
+      return call3(...args2);
     } catch (error) {
       return Promise.reject(error);
     }
@@ -120813,7 +121532,7 @@ function storeFaults(context2) {
     return true;
   };
 }
-function watched(seen2, call2) {
+function watched(seen2, call3) {
   const shown3 = (error) => {
     seen2(error);
     throw error;
@@ -120821,7 +121540,7 @@ function watched(seen2, call2) {
   return (...args2) => {
     let result;
     try {
-      result = call2(...args2);
+      result = call3(...args2);
     } catch (error) {
       return shown3(error);
     }
@@ -123269,8 +123988,9 @@ var Daemon = class {
         launch: this.options.runnerHost,
         policy: () => this.#policy,
         // Review 0.1.623 B2: the summary line in its own row, which no other note evicts.
-        note: (text3, topic) => topic === REMOTE_SUMMARY_TOPIC ? this.#remoteSummary(text3) : this.#note(text3, void 0, void 0, topic),
-        lastNote: (topic) => topic === REMOTE_SUMMARY_TOPIC ? readRemoteSummary(store, worktreeId) : readDaemonNotes(store, worktreeId).findLast((n) => n.topic === topic)?.text,
+        // Spec 026 D23.1 (row 026-52): the bound pool in its own row beside the summary.
+        note: (text3, topic) => topic === REMOTE_SUMMARY_TOPIC ? this.#remoteSummary(text3) : topic === REMOTE_POOL_TOPIC ? this.#remoteSummary(text3, "pool") : this.#note(text3, void 0, void 0, topic),
+        lastNote: (topic) => topic === REMOTE_SUMMARY_TOPIC ? readRemoteSummary(store, worktreeId) : topic === REMOTE_POOL_TOPIC ? readRemotePool(store, worktreeId) : readDaemonNotes(store, worktreeId).findLast((n) => n.topic === topic)?.text,
         log: this.#log,
         ...this.options.env === void 0 ? {} : { env: this.options.env },
         // Spec 026 D9 (row 026-13): a proven remote run's records, mapped there, stored as ours.
@@ -123582,7 +124302,7 @@ var Daemon = class {
     }
   }
   #openDesk(desk) {
-    const watch2 = (call2) => watched(this.#storeFault, call2);
+    const watch2 = (call3) => watched(this.#storeFault, call3);
     const writeWaits = this.#startWriteWaits();
     return desk.open(
       {
@@ -123829,14 +124549,17 @@ var Daemon = class {
   }
   /**
    * Spec 026 D12.1 (review 0.1.623 B2): the remote's summary line, kept in
-   * its own row (`writeRemoteSummary`); an empty one removes it.
+   * its own row (`writeRemoteSummary`); an empty one removes it. Spec 026
+   * D23.1 (row 026-52): `pool`, the bound pool's name in its row beside it
+   * (`writeRemotePool`).
    */
-  #remoteSummary(text3) {
-    if (text3 !== "") this.#log(text3);
+  #remoteSummary(text3, row2 = "summary") {
+    if (text3 !== "" && row2 === "summary") this.#log(text3);
     try {
-      writeRemoteSummary(this.opened.store, this.opened.worktreeId, text3);
+      const write5 = row2 === "summary" ? writeRemoteSummary : writeRemotePool;
+      write5(this.opened.store, this.opened.worktreeId, text3);
     } catch (error) {
-      this.#log(`could not persist the remote's summary (${text3}): ${String(error)}`);
+      this.#log(`could not persist the remote's ${row2} (${text3}): ${String(error)}`);
     }
   }
   /** Review 0.1.623 B1: `remote` kept; an exit that began during the start aborts its acquire. */
@@ -125804,13 +126527,13 @@ function run8(command, cwd, spawned) {
   const [program, ...args2] = command;
   return new Promise((resolve62) => {
     let started2 = false;
-    let settled2 = false;
+    let settled3 = false;
     const child = spawn21(program, args2, { cwd, stdio: "inherit" });
     const forward = (signal3) => child.kill(signal3);
     for (const signal3 of FORWARDED3) process.on(signal3, forward);
     const done = (result) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       for (const signal3 of FORWARDED3) process.off(signal3, forward);
       resolve62(result);
     };
@@ -128761,8 +129484,8 @@ function redVerdict(red, redErrors) {
   return null;
 }
 function verdictOf3(red, green, redErrors = []) {
-  const settled2 = redVerdict(red, redErrors);
-  if (settled2 !== null) return settled2;
+  const settled3 = redVerdict(red, redErrors);
+  if (settled3 !== null) return settled3;
   if (green?.end === "unknown" && green.reason === NOT_RUN_BUDGET)
     return { verdict: "not comparable", reason: "budget" };
   if (green === null || green.end === "unknown") {
@@ -129163,8 +129886,8 @@ function readMainStore(root, none3, read7) {
     store.close();
   }
 }
-function namedRun(runs2, call2, running2, seconds7, at2) {
-  const own2 = new Set(call2.map(testFileId));
+function namedRun(runs2, call3, running2, seconds7, at2) {
+  const own2 = new Set(call3.map(testFileId));
   const newest = [...runs2].sort((a, b) => b.startedAt - a.startedAt);
   const holding2 = /* @__PURE__ */ new Map();
   const lone = /* @__PURE__ */ new Map();
@@ -130036,9 +130759,9 @@ function queuedSide(queue, state, other) {
     late: queue.late === true
   };
 }
-function narrowQueue(queue, call2) {
-  if (call2 === null) return queue;
-  const ids = new Set(call2.map(testFileId));
+function narrowQueue(queue, call3) {
+  if (call3 === null) return queue;
+  const ids = new Set(call3.map(testFileId));
   return { ...queue, files: queue.files.filter((ref3) => ids.has(testFileId(ref3))) };
 }
 function waitAgain(given2, paths) {
@@ -130503,11 +131226,11 @@ init_compare();
 
 // src/cli/code-gate-files-env.ts
 init_compare();
-function effectiveEnvironment(call2) {
-  if (call2.env === void 0 && call2.tempDir === void 0) return null;
-  const env = { ...call2.env ?? process.env };
+function effectiveEnvironment(call3) {
+  if (call3.env === void 0 && call3.tempDir === void 0) return null;
+  const env = { ...call3.env ?? process.env };
   for (const [name3, value] of Object.entries(env)) if (value === void 0) delete env[name3];
-  if (call2.tempDir !== void 0) env.TMPDIR = call2.tempDir;
+  if (call3.tempDir !== void 0) env.TMPDIR = call3.tempDir;
   return env;
 }
 function conditionsOutsideKey(env, base, allowlist) {
@@ -131117,7 +131840,7 @@ async function worktreeQueue(input, root) {
   return queueSide({ ...input, root });
 }
 async function queueSide(input) {
-  const { daemons, root, files: files6, deadline, call: call2 } = input;
+  const { daemons, root, files: files6, deadline, call: call3 } = input;
   const view = groupView(readPolicy(root));
   const groupOf6 = (ref3) => view.of(ref3).name;
   const byGroup3 = /* @__PURE__ */ new Map();
@@ -131141,7 +131864,7 @@ async function queueSide(input) {
       late = true;
       continue;
     }
-    const asked = await daemons.ask(root, group, paths, bound, call2).catch((error) => ({ problem: String(error) }));
+    const asked = await daemons.ask(root, group, paths, bound, call3).catch((error) => ({ problem: String(error) }));
     if (asked === "taken") waited.push(...refs2);
     else if (asked === "pending") for (const ref3 of refs2) pending.add(testFileId(ref3));
     else problems.push(`group ${group}: ${asked.problem}`);
@@ -131230,9 +131953,9 @@ async function readUntilQueued(daemons, tree, owners, askBy, deadline) {
   for (; ; ) {
     const answer4 = await daemons.commitRead(tree, owners, askBy).catch((error) => String(error));
     if (typeof answer4 === "string") return { setup: null, asks: [], problem: answer4 };
-    const settled2 = answer4.asks.every((a) => a.phase === "queued" || a.phase === "failed");
+    const settled3 = answer4.asks.every((a) => a.phase === "queued" || a.phase === "failed");
     const over2 = answer4.setup.phase === "failed" || answer4.setup.phase === "changed";
-    if (settled2 || over2 || Date.now() >= deadline)
+    if (settled3 || over2 || Date.now() >= deadline)
       return {
         setup: answer4.setup,
         asks: answer4.asks,
@@ -131850,18 +132573,18 @@ function countOf(files6, runs2) {
 }
 
 // src/cli/status-at-call-run.ts
-function restOf2(main2, id, call2) {
+function restOf2(main2, id, call3) {
   if (main2 === null || id === null) return [];
-  const ids = new Set(call2.map(testFileId));
+  const ids = new Set(call3.map(testFileId));
   return main2.testFileKeys.list(id).filter((row2) => row2.pending !== null && row2.pending !== void 0).map((row2) => row2.testFile).filter((ref3) => !ids.has(testFileId(ref3)));
 }
 function queuedRun(input, waitMs, [atQueue, nowQueue], after3, queue) {
   const finite = Number.isFinite(waitMs);
   const { paths } = input.args;
   const narrowed2 = input.place.paths !== null;
-  const call2 = narrowed2 ? after3.refs : null;
-  const atCalled = narrowQueue(atQueue, call2);
-  const nowCalled = narrowQueue(nowQueue, call2);
+  const call3 = narrowed2 ? after3.refs : null;
+  const atCalled = narrowQueue(atQueue, call3);
+  const nowCalled = narrowQueue(nowQueue, call3);
   const atState = after3.at.state;
   const nowState = after3.current.state;
   const usedMs = Date.now() - input.startedMs;
@@ -132458,16 +133181,16 @@ function narrowText(group, requested, narrow2, command, orCi = false) {
   const { name: name3 } = group;
   const selected2 = narrow2.selected.length;
   const { queued } = requested;
-  const { current: current2, notRun } = narrow2;
+  const { current: current2, notRun: notRun2 } = narrow2;
   const when = group.after.length === 0 ? "now" : `once ${andList2(group.after)} ${group.after.length === 1 ? "has" : "have"} nothing pending`;
   const head2 = `Group ${name3} at revision ${requested.revision}: `;
   const parts3 = [
     ...current2 > 0 ? [`${current2} current`] : [],
-    ...notRun.length > 0 ? [`${notRun.length} not run`] : [],
+    ...notRun2.length > 0 ? [`${notRun2.length} not run`] : [],
     ...queued > 0 ? [`${queued} queued${promotedText(queued, narrow2.promoted)}, which run ${when}`] : []
   ];
   const what = selected2 === 0 ? "these paths select no test file of it." : current2 === selected2 ? `these paths select ${plural(selected2, "test file")}, ${selected2 === 1 ? "current" : "all current"}; none runs again.` : `these paths select ${plural(selected2, "test file")}; ${parts3.join(", ")}.`;
-  const lines = [`${head2}${what}`, ...notRunLines(notRun)];
+  const lines = [`${head2}${what}`, ...notRunLines(notRun2)];
   if (narrow2.reached > 0) {
     const other = LEFT_FOR[group.at];
     const n = narrow2.reached;
@@ -132495,9 +133218,9 @@ function promotedText(queued, promoted) {
   const which = promoted >= queued ? "" : ` ${promoted} of them`;
   return `,${which} promoted ahead of the other queued files`;
 }
-function notRunLines(notRun) {
+function notRunLines(notRun2) {
   const byReason = /* @__PURE__ */ new Map();
-  for (const { testFile, reason: reason2 } of notRun) {
+  for (const { testFile, reason: reason2 } of notRun2) {
     byReason.set(reason2, [...byReason.get(reason2) ?? [], testFile.path]);
   }
   return [...byReason].map(([reason2, paths]) => {
@@ -132711,17 +133434,17 @@ async function testJson({ root, group, waitMs }, changes, taken2, io) {
   }
   const initial = new Map(covered?.files.map((file) => [testFileId(file.testFile), file]) ?? []);
   const files6 = narrow2.selected.map((ref3) => {
-    const notRun = narrow2.notRun.find((entry4) => testFileId(entry4.testFile) === testFileId(ref3));
-    const state = notRun !== void 0 ? "not-run" : initial.get(testFileId(ref3))?.state ?? null;
-    return { ref: ref3, initial: state, notRun };
+    const notRun2 = narrow2.notRun.find((entry4) => testFileId(entry4.testFile) === testFileId(ref3));
+    const state = notRun2 !== void 0 ? "not-run" : initial.get(testFileId(ref3))?.state ?? null;
+    return { ref: ref3, initial: state, notRun: notRun2 };
   });
   const finals = waitMs === null ? null : finalVerdicts(root, files6);
-  const selected2 = files6.map(({ ref: ref3, initial: state, notRun }, index) => ({
+  const selected2 = files6.map(({ ref: ref3, initial: state, notRun: notRun2 }, index) => ({
     path: ref3.path,
     project: ref3.project,
     // `current`: its stored or imported result counted; `queued`: the request ran it.
     initialState: state,
-    ...notRun === void 0 ? {} : { reason: notRun.reason },
+    ...notRun2 === void 0 ? {} : { reason: notRun2.reason },
     ...finals?.[index] ?? {}
   }));
   const omitted = narrow2.reached;
@@ -134094,14 +134817,14 @@ function realDaemons(starts = {}) {
       const failed7 = await startWorktree(root, bound);
       return failed7 === null ? null : `this worktree's daemon did not start: ${failed7}`;
     },
-    async ask(root, group, paths, bound, call2) {
+    async ask(root, group, paths, bound, call3) {
       const socketPath = await socketOf(root, bound);
       const request = {
         type: "run-group-paths",
         group,
         paths,
         at: true,
-        ...call2.lead ? { lead: true } : {}
+        ...call3.lead ? { lead: true } : {}
       };
       const first2 = await askWithin(socketPath, request, bound);
       if (first2 === null) return { problem: "no daemon answered" };
@@ -134583,15 +135306,15 @@ function sameList4(a, b) {
 
 // src/core/commit/at-keys-ci.ts
 var NONE6 = { files: /* @__PURE__ */ new Map(), source: null, missed: null };
-async function ciSettled(input, asked, call2 = {}) {
+async function ciSettled(input, asked, call3 = {}) {
   if (input.main === null || asked?.length === 0) return NONE6;
-  const read7 = await exportOf2(input, call2);
+  const read7 = await exportOf2(input, call3);
   if (typeof read7 === "string") return { ...NONE6, missed: read7 };
   if (read7 === null) return NONE6;
   const files6 = await settle3({ ...input, main: input.main }, read7, asked);
   return { files: files6, source: sourceLabel(read7.header), missed: null };
 }
-async function exportOf2(input, call2) {
+async function exportOf2(input, call3) {
   const { root, commit, policy } = input;
   const prefix = policy.shared.ref ?? DEFAULT_SHARED_REF;
   const ref3 = refOf3(prefix, commit);
@@ -134601,7 +135324,7 @@ async function exportOf2(input, call2) {
   let bytes2 = local3;
   if (bytes2 === null) {
     if (policy.shared.ref === null) return null;
-    const fetched = await fetched1(root, upstream.remote, ref3, call2);
+    const fetched = await fetched1(root, upstream.remote, ref3, call3);
     if (fetched === null || typeof fetched === "string") return fetched;
     bytes2 = fetched;
   }
@@ -134626,15 +135349,15 @@ async function localExport(root, ref3) {
   const blob = await gitCall(root, ["cat-file", "blob", `${oid}:${EXPORT_NAME}`], { timeoutMs });
   return blob.code === 0 ? blob.stdout : null;
 }
-async function fetched1(root, remote, ref3, call2) {
+async function fetched1(root, remote, ref3, call3) {
   const env = await networkEnv(root);
-  const listMs = call2.listTimeoutMs ?? LIST_TIMEOUT_MS;
+  const listMs = call3.listTimeoutMs ?? LIST_TIMEOUT_MS;
   const listed15 = await gitCall(root, ["ls-remote", remote, ref3], { timeoutMs: listMs, env });
   if (listed15.code !== 0) return `listing ${ref3} on ${remote}: ${failureOf(listed15, listMs)}`;
   const line = listed15.stdout.toString("utf8").split("\n").find((l) => l.endsWith(`	${ref3}`));
   const oid = line?.split("	")[0];
   if (oid === void 0 || oid === "") return null;
-  const timeoutMs = call2.fetchTimeoutMs ?? FETCH_TIMEOUT_MS;
+  const timeoutMs = call3.fetchTimeoutMs ?? FETCH_TIMEOUT_MS;
   const bytes2 = await fetchExport(root, remote, ref3, oid, { timeoutMs, env });
   return Buffer.isBuffer(bytes2) ? bytes2 : `fetching ${ref3} from ${remote}: ${bytes2.failed}`;
 }
@@ -134706,10 +135429,10 @@ async function keysAtCommit(options) {
     let ci;
     if (options.ci !== false) {
       const input = { root, commit, main: main2, policy: readPolicy(root), blobs, env: options.env };
-      const settled2 = await ciSettled(input, asked, options.ci);
-      for (const [id, key3] of settled2.files) files6.set(id, key3);
-      ci = { source: settled2.source, settled: settled2.files.size, missed: settled2.missed };
-      if (asked !== null) asked = asked.filter((ref3) => !settled2.files.has(testFileId(ref3)));
+      const settled3 = await ciSettled(input, asked, options.ci);
+      for (const [id, key3] of settled3.files) files6.set(id, key3);
+      ci = { source: settled3.source, settled: settled3.files.size, missed: settled3.missed };
+      if (asked !== null) asked = asked.filter((ref3) => !settled3.files.has(testFileId(ref3)));
     }
     const ciPart = ci === void 0 ? {} : { ci };
     if (asked !== null && asked.length === 0)
@@ -135596,7 +136319,7 @@ async function proofCommand2(args2, io, options = {}) {
   const proved = await prove(common, args2, base, head2, named4, at2);
   if ("usage" in proved) return fail3(proved.usage);
   const fromCwd = (path) => relative43(cwd, join231(root, path)).split(sep45).join("/");
-  const notRun = proved.files.filter(
+  const notRun2 = proved.files.filter(
     (f) => f.reason === "budget" || f.control?.end.end === "unknown" && f.control.end.reason === NOT_RUN_BUDGET
   ).length;
   const report4 = {
@@ -135609,8 +136332,8 @@ async function proofCommand2(args2, io, options = {}) {
     conditions,
     repeat: common.repeat,
     redErrors: args2.redErrors ?? [],
-    notRun,
-    rerun: notRun === 0 ? null : rerunCommand2(args2, conditions),
+    notRun: notRun2,
+    rerun: notRun2 === 0 ? null : rerunCommand2(args2, conditions),
     with: at2.with,
     source: at2.source,
     ...stopReruns(proved.files, args2, conditions, fromCwd)
@@ -137390,6 +138113,7 @@ function filesOf2(args2) {
 init_paths4();
 init_compare();
 init_machines_store();
+init_provider();
 init_paths();
 import { basename as basename45 } from "node:path";
 init_measure();
@@ -137698,7 +138422,7 @@ function ofKept(what, kept6) {
 }
 function machineOf2(records, target, worktreeId) {
   if (target === null) return {};
-  const reached = records.filter((m) => m.destination === target);
+  const reached = records.filter((m) => m.provider !== SLOT_PROVIDER && m.destination === target);
   const record2 = reached.find((m) => m.worktreeId === worktreeId) ?? reached[0];
   if (record2 === void 0) return {};
   return { machine: { provider: record2.provider, id: record2.id, state: record2.status } };
@@ -139947,16 +140671,151 @@ Usage: ${IMPACT_USAGE}
 }
 
 // src/cli/remote.ts
-init_ensure();
-init_lease();
 init_machines_store();
 init_presence();
-init_provider();
 init_prune3();
 init_prune_unused2();
 init_settings();
+init_slot_lease();
 import { existsSync as existsSync100, realpathSync as realpathSync44 } from "node:fs";
 import { resolve as resolve58, sep as sep46 } from "node:path";
+
+// src/cli/remote-list.ts
+init_ensure();
+init_lease();
+init_pools();
+init_presence();
+init_provider();
+init_prune_registry();
+init_prune_unused2();
+init_settings();
+init_slot_lease();
+function listMachines(io, read7, settings, json3) {
+  const at2 = Date.now();
+  const clock = {
+    now: at2,
+    here: machineScope(),
+    daemonLive: (root) => recordedDaemonLiveness(root)
+  };
+  const machines = read7.machines.filter((m) => !isSlot(m));
+  const presence = new Map(machines.map((m) => [m, worktreePresence(m.worktreeRoot)]));
+  const rows = machines.map((m) => ({
+    ...m,
+    worktreeExists: presence.get(m) === "present",
+    ...m.status === "detached" ? { noDaemonForMs: Math.max(0, at2 - detachedSince(m)) } : {},
+    ...m.pool !== void 0 && laneOfRecord(settings, m) === null ? { orphaned: true } : {},
+    ...sharing(m, machines, machineLaneOf(settings, m), clock)
+  }));
+  const slots2 = read7.machines.filter(isSlot).map((s) => ({
+    ...s,
+    leaseHeld: !slotExpired(s, clock),
+    ...s.lease == null ? {} : { heartbeatAgeMs: at2 - s.lease.leaseSeenAt }
+  }));
+  const pools2 = poolsOf(settings, machines, read7.machines.filter(isSlot), clock);
+  if (json3) {
+    io.stdout(`${JSON.stringify({ path: read7.path, machines: rows, slots: slots2, pools: pools2 }, null, 2)}
+`);
+    return 0;
+  }
+  if (rows.length === 0 && slots2.length === 0 && Object.keys(pools2).length === 0) {
+    io.stdout(`No remote machines tracked (${read7.path}).
+`);
+    return 0;
+  }
+  const line = (m) => `  ${m.id}  ${m.provider}  ${m.status}  ${m.worktreeRoot}${m.worktreeExists ? "" : " (worktree removed)"}  last used ${new Date(m.lastUsedAt).toISOString()}${m.noDaemonForMs === void 0 ? "" : `  no daemon for ${durationText2(m.noDaemonForMs)}`}${m.orphaned === true && Object.hasOwn(settings.pools, m.pool ?? "") ? "  orphaned: its pool is of another provider now" : ""}${sharingText(m)}
+`;
+  const out2 = rows.filter((m) => m.pool === void 0).map(line);
+  for (const [name3, pool2] of Object.entries(pools2)) {
+    out2.push(poolHead(name3, pool2));
+    for (const s of slots2.filter((r) => r.pool === name3)) out2.push(slotLine(s));
+    for (const m of rows.filter((r) => r.pool === name3)) out2.push(line(m));
+  }
+  const orphans2 = machines.filter((m) => presence.get(m) === "gone" && !shareable(m)).length;
+  const tail2 = orphans2 === 0 ? "" : `${orphans2} machine${orphans2 === 1 ? "" : "s"} of removed worktrees; \`squeal remote prune\` releases ${orphans2 === 1 ? "it" : "them"}.
+`;
+  io.stdout(`Remote machines (${read7.path}):
+${out2.join("")}${tail2}`);
+  return 0;
+}
+function poolsOf(settings, machines, slots2, clock) {
+  const pools2 = {};
+  const names9 = [
+    ...Object.keys(settings.pools),
+    ...[...slots2, ...machines].flatMap((r) => r.pool === void 0 ? [] : [r.pool])
+  ];
+  for (const name3 of names9) {
+    if (Object.hasOwn(pools2, name3)) continue;
+    const pool2 = Object.hasOwn(settings.pools, name3) ? settings.pools[name3] : void 0;
+    const own2 = machines.filter((m) => m.pool === name3);
+    const held4 = slots2.filter((s) => s.pool === name3 && !slotExpired(s, clock)).length;
+    const lane = pool2 === void 0 || isLocalPool(pool2) ? void 0 : pool2;
+    pools2[name3] = {
+      provider: pool2?.provider ?? null,
+      maxLeases: pool2?.maxLeases ?? null,
+      leased: pool2?.maxLeases === void 0 ? own2.filter((m) => heldBy3(m, clock) !== null).length : held4,
+      keep: lane === void 0 ? null : keepOf(lane),
+      kept: own2.filter((m) => shareable(m) && m.status !== "deleting" && heldBy3(m, clock) === null).length,
+      orphaned: pool2 === void 0
+    };
+  }
+  return pools2;
+}
+function poolHead(name3, pool2) {
+  if (pool2.orphaned) return `pool ${name3}: orphaned, remote.json has no such pool
+`;
+  const cap2 = pool2.maxLeases === null ? "no maxLeases" : String(pool2.maxLeases);
+  return `pool ${name3} (${pool2.provider}): leased ${pool2.leased} / ${cap2}
+`;
+}
+function slotLine(s) {
+  const lease = s.lease;
+  const scope3 = lease == null || lease.scope === "" ? "" : ` (${lease.scope})`;
+  const age3 = s.heartbeatAgeMs === void 0 ? "" : `, heartbeat ${ageText3(s.heartbeatAgeMs)} ago`;
+  const state = s.leaseHeld ? "" : "  expired, `squeal remote prune` removes it";
+  return `  slot ${s.slotIndex ?? "?"}  ${lease?.worktreeRoot ?? s.worktreeRoot}${scope3}${age3}${state}
+`;
+}
+function sharing(m, machines, lane, clock) {
+  if (!shareable(m)) return {};
+  const cap2 = {
+    keep: lane === void 0 ? null : keepOf(lane),
+    keepHours: lane === void 0 ? null : keepHoursOf(lane)
+  };
+  const lease = heldBy3(m, clock);
+  if (lease !== null) {
+    return {
+      shareable: true,
+      leaseHeld: true,
+      heartbeatAgeMs: clock.now - lease.leaseSeenAt,
+      ...cap2
+    };
+  }
+  if (m.status === "deleting") return { shareable: true, leaseHeld: false, ...cap2 };
+  const group = groupOf4(m);
+  const kept6 = machines.filter(
+    (o) => shareable(o) && o.status !== "deleting" && inGroup(o, group) && heldBy3(o, clock) === null
+  ).length;
+  const left = cap2.keepHours === null || cap2.keepHours === 0 ? null : Math.max(0, unleasedSince(m) + cap2.keepHours * 36e5 - clock.now);
+  return { shareable: true, leaseHeld: false, ...cap2, kept: kept6, keepHoursLeftMs: left };
+}
+function sharingText(m) {
+  if (m.shareable !== true) return "";
+  const head2 = `  template ${m.template === "" ? "unknown" : m.template}`;
+  if (m.leaseHeld === true) {
+    const lease = m.lease;
+    const scope3 = lease.scope === "" ? "" : ` (${lease.scope})`;
+    return `${head2}  leased by ${lease.worktreeRoot}${scope3}, heartbeat ${ageText3(m.heartbeatAgeMs ?? 0)} ago`;
+  }
+  if (m.status === "deleting" || m.kept === void 0 || m.keep === null)
+    return `${head2}  unleased`;
+  const left = m.keepHoursLeftMs == null ? "no keepHours limit" : `${durationText2(m.keepHoursLeftMs)} left of keepHours ${m.keepHours}`;
+  return `${head2}  unleased, kept ${m.kept} of keep ${m.keep}, ${left}`;
+}
+function ageText3(ms2) {
+  return ms2 < 6e4 ? `${Math.max(0, Math.floor(ms2 / 1e3))} s` : durationText2(ms2);
+}
+
+// src/cli/remote.ts
 var USAGE8 = "usage: squeal remote list [--json] | sleep [<worktree>] | prune [--dry-run]\n";
 var FAILED2 = 1;
 var SLEEP_WAIT_MS = 18e4;
@@ -139984,88 +140843,11 @@ function machinesOf(io, env) {
 function list2(io, env, json3) {
   const read7 = machinesOf(io, env);
   if (read7 === null) return FAILED2;
-  const presence = new Map(read7.machines.map((m) => [m, worktreePresence(m.worktreeRoot)]));
-  const at2 = Date.now();
-  const lanes = loadRemoteSettings(env).repositories;
-  const clock = {
-    now: at2,
-    here: machineScope(),
-    daemonLive: (root) => recordedDaemonLiveness(root)
-  };
-  const rows = read7.machines.map((m) => ({
-    ...m,
-    worktreeExists: presence.get(m) === "present",
-    ...m.status === "detached" ? { noDaemonForMs: Math.max(0, at2 - detachedSince(m)) } : {},
-    ...sharing(m, read7.machines, lanes[m.repositoryKey], clock)
-  }));
-  if (json3) {
-    io.stdout(`${JSON.stringify({ path: read7.path, machines: rows }, null, 2)}
-`);
-    return 0;
-  }
-  if (rows.length === 0) {
-    io.stdout(`No remote machines tracked (${read7.path}).
-`);
-    return 0;
-  }
-  const lines = rows.map(
-    (m) => `${m.id}  ${m.provider}  ${m.status}  ${m.worktreeRoot}${m.worktreeExists ? "" : " (worktree removed)"}  last used ${new Date(m.lastUsedAt).toISOString()}${m.noDaemonForMs === void 0 ? "" : `  no daemon for ${durationText2(m.noDaemonForMs)}`}${sharingText(m)}`
-  );
-  const orphans2 = read7.machines.filter((m) => presence.get(m) === "gone" && !shareable(m)).length;
-  const tail2 = orphans2 === 0 ? "" : `${orphans2} machine${orphans2 === 1 ? "" : "s"} of removed worktrees; \`squeal remote prune\` releases ${orphans2 === 1 ? "it" : "them"}.
-`;
-  io.stdout(`Remote machines (${read7.path}):
-${lines.map((l) => `  ${l}
-`).join("")}${tail2}`);
-  return 0;
-}
-function sharing(m, machines, lane, clock) {
-  if (!shareable(m)) return {};
-  const ours = lane !== void 0 && lane.provider === m.provider ? lane : void 0;
-  const cap2 = {
-    keep: ours === void 0 ? null : keepOf(ours),
-    keepHours: ours === void 0 ? null : keepHoursOf(ours)
-  };
-  const lease = heldBy3(m, clock);
-  if (lease !== null) {
-    return {
-      shareable: true,
-      leaseHeld: true,
-      heartbeatAgeMs: clock.now - lease.leaseSeenAt,
-      ...cap2
-    };
-  }
-  if (m.status === "deleting") return { shareable: true, leaseHeld: false, ...cap2 };
-  const group = {
-    provider: m.provider,
-    repositoryKey: m.repositoryKey,
-    template: m.template ?? ""
-  };
-  const kept6 = machines.filter(
-    (o) => shareable(o) && o.status !== "deleting" && inGroup(o, group) && heldBy3(o, clock) === null
-  ).length;
-  const left = cap2.keepHours === null || cap2.keepHours === 0 ? null : Math.max(0, unleasedSince(m) + cap2.keepHours * 36e5 - clock.now);
-  return { shareable: true, leaseHeld: false, ...cap2, kept: kept6, keepHoursLeftMs: left };
-}
-function sharingText(m) {
-  if (m.shareable !== true) return "";
-  const head2 = `  template ${m.template === "" ? "unknown" : m.template}`;
-  if (m.leaseHeld === true) {
-    const lease = m.lease;
-    const scope3 = lease.scope === "" ? "" : ` (${lease.scope})`;
-    return `${head2}  leased by ${lease.worktreeRoot}${scope3}, heartbeat ${ageText3(m.heartbeatAgeMs ?? 0)} ago`;
-  }
-  if (m.status === "deleting" || m.kept === void 0 || m.keep === null)
-    return `${head2}  unleased`;
-  const left = m.keepHoursLeftMs == null ? "no keepHours limit" : `${durationText2(m.keepHoursLeftMs)} left of keepHours ${m.keepHours}`;
-  return `${head2}  unleased, kept ${m.kept} of keep ${m.keep}, ${left}`;
-}
-function ageText3(ms2) {
-  return ms2 < 6e4 ? `${Math.max(0, Math.floor(ms2 / 1e3))} s` : durationText2(ms2);
+  return listMachines(io, read7, loadRemoteSettings(env), json3);
 }
 function recordsOf(machines, path) {
   const holding2 = machines.filter(
-    (m) => path === m.worktreeRoot || path.startsWith(`${m.worktreeRoot}${sep46}`)
+    (m) => !isSlot(m) && (path === m.worktreeRoot || path.startsWith(`${m.worktreeRoot}${sep46}`))
   );
   const longest2 = Math.max(...holding2.map((m) => m.worktreeRoot.length));
   return holding2.filter((m) => m.worktreeRoot.length === longest2);
@@ -140136,7 +140918,7 @@ function foreign2(record2) {
   return record2.scope === void 0 || record2.scope === machineScope() ? "" : ` (recorded in ${record2.scope})`;
 }
 async function prune6(io, env, dryRun) {
-  const what = (r, cause) => `${r.id} (${r.provider}) ${causeText3(cause, r.worktreeRoot)}`;
+  const what = (r, cause) => isSlot(r) ? `lease slot ${r.slotIndex ?? "?"} of pool ${r.pool ?? "?"} ${causeText3(cause, r.worktreeRoot)}` : `${r.id} (${r.provider}) ${causeText3(cause, r.worktreeRoot)}`;
   const result = await pruneRemovedWorktrees({
     env,
     dryRun,
@@ -140152,6 +140934,10 @@ async function prune6(io, env, dryRun) {
           `kept ${r.id} (${r.provider}) of worktree ${r.worktreeRoot}: ${outcome2.reason}
 `
         );
+      } else if (isSlot(outcome2.record)) {
+        const verb = outcome2.kind === "released" ? "removed" : "would remove";
+        io.stdout(`${verb} ${what(outcome2.record, outcome2.cause)}${foreign2(outcome2.record)}
+`);
       } else {
         const verb = outcome2.kind === "released" ? "released" : "would release";
         io.stdout(`${verb} ${what(outcome2.record, outcome2.cause)}${foreign2(outcome2.record)}
@@ -140164,7 +140950,7 @@ async function prune6(io, env, dryRun) {
 `);
     return FAILED2;
   }
-  if (result.gone === 0 && result.unused === 0) {
+  if (result.gone === 0 && result.unused === 0 && result.slots === 0) {
     io.stdout("No tracked remote machine has a removed worktree or is unused.\n");
     return 0;
   }
@@ -141031,7 +141817,7 @@ var CLOSE_MS3 = 5e3;
 async function serveRunnerHost(options) {
   const send = (message4) => options.write(encodeLine(message4));
   const around = options.around ?? ((_, run11) => run11());
-  const within4 = options.within ?? ((call2) => call2());
+  const within4 = options.within ?? ((call3) => call3());
   let adapter = null;
   let building = null;
   let policy = null;
@@ -141254,9 +142040,9 @@ async function serveRunnerHost(options) {
       }
       case "invalidate":
         if (args2[1] !== void 0) await treeOf().write(args2[1]);
-        return call(started2(), method, args2);
+        return call2(started2(), method, args2);
       default:
-        return call(started2(), method, args2);
+        return call2(started2(), method, args2);
     }
   };
   const treeOf = () => {
@@ -141314,7 +142100,7 @@ function hostLog(text3) {
   process.stderr.write(`${text3}
 `);
 }
-function call(adapter, method, args2) {
+function call2(adapter, method, args2) {
   switch (method) {
     case "invalidate":
       return adapter.invalidate(args2[0]);
@@ -142003,13 +142789,13 @@ function hostWorkers(self = process.pid) {
       children.set(mark.token, own2);
     }
     const since = own2.mark();
-    const settled2 = new AbortController();
+    const settled3 = new AbortController();
     const priority = runPriority(options.priority, options.lane ?? mark.lane);
-    const lowering = lowerWhile(own2, mark.lane, priority, since, settled2.signal);
+    const lowering = lowerWhile(own2, mark.lane, priority, since, settled3.signal);
     try {
       return await run10();
     } finally {
-      settled2.abort();
+      settled3.abort();
       await lowering;
       await workersGone(self, `${mark.token}:${mark.lane}`, since);
     }
@@ -142089,10 +142875,10 @@ function inRootWhileAnswering(root, away) {
     } catch {
     }
   };
-  return async (call2) => {
+  return async (call3) => {
     if (inFlight++ === 0) move2(root);
     try {
-      return await call2();
+      return await call3();
     } finally {
       if (--inFlight === 0) move2(away);
     }

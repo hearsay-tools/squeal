@@ -1010,6 +1010,7 @@ var WORKTREE_META_ROWS = {
   importsWaiting: { prefix: "imports-waiting:", owner: "scheduler/imports-waiting" },
   sharedRefused: { prefix: "shared-refused:", owner: "shared/refused" },
   remoteSummary: { prefix: "remote-summary:", owner: "status/remote-status" },
+  remotePool: { prefix: "remote-pool:", owner: "status/remote-status" },
   containerSummary: { prefix: "container-summary:", owner: "status/container-status" }
 };
 function worktreeMetaKey(row2, worktreeId) {
@@ -3669,7 +3670,7 @@ function ofKept(what, kept2) {
 }
 function machineOf(records, target, worktreeId) {
   if (target === null) return {};
-  const reached = records.filter((m) => m.destination === target);
+  const reached = records.filter((m) => m.provider !== SLOT_PROVIDER && m.destination === target);
   const record = reached.find((m) => m.worktreeId === worktreeId) ?? reached[0];
   if (record === void 0) return {};
   return { machine: { provider: record.provider, id: record.id, state: record.status } };
