@@ -10,7 +10,7 @@ Status values: `planned`, `running`, `review`, `done`, `dropped`; phases, partia
 | --- | --- |
 | `docs/board.md` | This index: purpose, status values, the layout, one link per open-rows file, grep recipes, standing models. No task rows, no release notes. |
 | `docs/board/active/<NNN-slug>.md` | One per spec with open rows (slug = the spec directory name), plus `repository.md` (Repository coordination and Later) and `triage.md` (open Triage rows that are neither proposed nor approved, such as held or in part done): open rows verbatim under their wave headings. |
-| `docs/board/proposed/gh-<N>.md` | One Triage row awaiting the human's decision: a heading, then the one-row table. The file name is the row's key. |
+| `docs/board/proposed/gh-<N>.md` | One Triage row awaiting the human's decision: a heading, then the one-row table. The file name is the row's key: `gh-<N>` for an issue; a few older rows keep other keys (`023-54`, `vitest-env-owner`). |
 | `docs/board/approved/gh-<N>.md` | One Triage row the human approved that its coordinator has not yet numbered and moved into a spec. |
 | `docs/board/archived/<NNN-slug>.md`, `repository.md`, `triage.md`, `releases.md` | Finished rows verbatim under their original wave headings; release notes; finished Triage rows. |
 
