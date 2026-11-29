@@ -184,4 +184,28 @@ describe("the slot around the bind (D19.5, D19.6, D20.8, D20.10)", { timeout: 30
     expect(repo.slots().map((s) => s.pool)).toEqual(["cloud"]);
     expect(repo.machines()[0]?.lease?.worktreeRoot).toBe(repo.main);
   });
+
+  it('a full pool at a later reach goes by whenFull: "local" runs here (D20.8)', async () => {
+    const repo = await newRepo();
+    repo.settings(
+      { cloud: repo.agent37({ maxLeases: 1, whenLost: "not-run" }) },
+      { stack: ["cloud"], whenFull: "local" },
+    );
+    const a = must(daemonAt(repo, repo.main));
+    const runner = a.wrap();
+    a.remote.dormancy.wake();
+    await runner.run([fileOf("vitest")], background());
+    expect((await a.remote.sleepRemote()).kind).toBe("slept");
+    // Another worktree takes the pool's one lease while this one's machine sleeps.
+    const w2 = repo.worktree("w2");
+    const b = must(daemonAt(repo, w2));
+    b.wrap();
+    b.remote.dormancy.wake();
+    await until(() => b.pools.at(-1) === "cloud");
+    const report = await runner.run([fileOf("vitest")], background());
+    expect(a.ran).toEqual(["remote vitest", "here vitest"]);
+    expect(report.completedFiles).toEqual([fileOf("vitest")]);
+    expect(repo.slots().map((slot) => slot.worktreeRoot)).toEqual([w2]);
+    expect(a.pools.at(-1), "still bound to its pool").toBe("cloud");
+  });
 });
