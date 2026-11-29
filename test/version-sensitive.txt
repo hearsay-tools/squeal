@@ -144,6 +144,8 @@ test/runner-host/remote/connect-process
 test/runner-host/remote/daemon-lane-exit
 # A dormant Agent37 lane whose fake instance answers this Node version (row 026-44).
 test/runner-host/remote/daemon-lane-dormant
+# Stacked pools whose fake Agent37 instance answers this Node version (row 026-52).
+test/runner-host/remote/pool-router
 # A real `node --test` through the scheduler: the slow tier, preloads,
 # observed and environment growth, capacity, lanes, scratch inputs, the idle
 # pass (beside pytest), warm-up, the backlog's turn among its one-file
