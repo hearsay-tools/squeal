@@ -9,6 +9,7 @@ import {
 import { userConfigPath } from "../../daemon/user-config.js";
 import { isRecord } from "../../fs/json.js";
 import type { AbsolutePath } from "../../types/common.js";
+import { type PoolsKept, poolsLeaf, type RemotePool, type RemoteStack, stacksOf } from "./pools.js";
 import { PROVIDER_KINDS, providerOf } from "./providers/index.js";
 
 /*
@@ -149,8 +150,15 @@ export function laneLabel(lane: RemoteLane): string {
 
 export interface RemoteSettings {
   readonly path: AbsolutePath;
-  /** By repository root path (as `realpath` gives it) or remote URL. */
+  /**
+   * The legacy entries (spec 026 D18.3), by repository root path (as
+   * `realpath` gives it) or remote URL. A stacked entry is in `stacks`.
+   */
   readonly repositories: Readonly<Record<string, RemoteLane>>;
+  /** Spec 026 D18.1 (row 026-49): the pools kept, by name. */
+  readonly pools: Readonly<Record<string, RemotePool>>;
+  /** D18.3: the stacked entries kept, keyed as `repositories`. */
+  readonly stacks: Readonly<Record<string, RemoteStack>>;
   readonly problems: readonly string[];
 }
 
@@ -162,8 +170,17 @@ export function remoteSettingsPath(env: NodeJS.ProcessEnv = process.env): Absolu
 /** Reads `remote.json`; never throws; a missing file names no lane. */
 export function loadRemoteSettings(env: NodeJS.ProcessEnv = process.env): RemoteSettings {
   const path = remoteSettingsPath(env);
-  const { value, problems } = loadConfigFile(path, SHAPE, { repositories: {} });
-  return { path, repositories: value.repositories as Record<string, RemoteLane>, problems };
+  const { value, problems } = loadConfigFile(path, SHAPE, DEFAULTS);
+  const { lanes, stacked } = value.repositories;
+  const { pools, leftOut } = value.pools;
+  const made = stacksOf(stacked, pools, leftOut);
+  return {
+    path,
+    repositories: lanes,
+    pools,
+    stacks: made.stacks,
+    problems: [...problems, ...made.problems],
+  };
 }
 
 /** The settings' problems as one note's text, or `null`. */
@@ -214,7 +231,8 @@ export function remoteUrls(commonDir: AbsolutePath): string[] {
   return urls;
 }
 
-const ENTRY_KEYS = [
+/** The keys of a legacy repository entry (D18.3); a remote pool takes them but `start` (D18.2). */
+export const ENTRY_KEYS = [
   "provider",
   "providerConfig",
   "target",
@@ -253,12 +271,17 @@ const quoted = (known: readonly string[]) => known.map((k) => `"${k}"`).join(", 
 type Made<T> = T | { readonly problem: string };
 type Entry = Record<string, unknown>;
 
-/** Why `entry` is not a lane, or the lane it makes and (row 026-45) a problem that keeps it. */
-function laneOf(entry: unknown): { lane: RemoteLane; note?: string } | { problem: string } {
+/**
+ * Why `entry` is not a lane, or the lane it makes and (row 026-45) a problem
+ * that keeps it. `keys`: the keys it may have; a remote pool's (D18.2) are
+ * `ENTRY_KEYS` without `start`, with `maxLeases`, which the lane leaves to the pool.
+ */
+export function laneOf(
+  entry: unknown,
+  keys: readonly string[] = ENTRY_KEYS,
+): { lane: RemoteLane; note?: string } | { problem: string } {
   if (!isRecord(entry)) return { problem: `must be an object, got ${JSON.stringify(entry)}` };
-  const unknown = Object.keys(entry).find(
-    (key) => !(ENTRY_KEYS as readonly string[]).includes(key),
-  );
+  const unknown = Object.keys(entry).find((key) => !keys.includes(key));
   if (unknown !== undefined) return { problem: `has unknown key "${unknown}"` };
   const machine = machineOf(entry);
   if ("problem" in machine) return machine;
@@ -421,12 +444,27 @@ function diskCheckOf(value: unknown, provider: string): DiskCheck | string {
   return check as DiskCheck;
 }
 
-/** `repositories`: from a root path or a remote URL to a lane; a bad entry is left out. */
+/** What the `repositories` leaf keeps: the legacy lanes, and each stacked entry as written (D18.3). */
+interface RepositoriesKept {
+  readonly lanes: Readonly<Record<string, RemoteLane>>;
+  /** Checked against the pools kept, after the load (`stacksOf`). */
+  readonly stacked: Readonly<Record<string, Record<string, unknown>>>;
+}
+
+/**
+ * `repositories`: from a root path or a remote URL to a lane; a bad entry is
+ * left out. D18.3: an entry with `stack` is a stacked entry, kept as written.
+ */
 const repositories = (value: unknown): string | Kept => {
   if (!isRecord(value)) return "an object from repository root path or remote URL to a lane";
   const kept: Record<string, RemoteLane> = {};
+  const stacked: Record<string, Record<string, unknown>> = {};
   const problems: string[] = [];
   for (const [key, entry] of Object.entries(value)) {
+    if (isRecord(entry) && Object.hasOwn(entry, "stack")) {
+      stacked[isAbsolute(key) ? normalize(key) : key] = entry;
+      continue;
+    }
     const made = laneOf(entry);
     if ("problem" in made) {
       problems.push(`"repositories[${key}]" ${made.problem}; it is left out`);
@@ -435,12 +473,18 @@ const repositories = (value: unknown): string | Kept => {
     kept[isAbsolute(key) ? normalize(key) : key] = made.lane;
     if (made.note !== undefined) problems.push(`"repositories[${key}]" ${made.note}`);
   }
-  return { kept, problems };
+  return { kept: { lanes: kept, stacked } satisfies RepositoriesKept, problems };
 };
 
-const SHAPE: Shape = { repositories };
+/** `pools` is read at the call, so the import of `pools.ts` (which imports this module) may come in either order. */
+const SHAPE: Shape = { repositories, pools: (value) => poolsLeaf(value) };
+const DEFAULTS: { repositories: RepositoriesKept; pools: PoolsKept } = {
+  repositories: { lanes: {}, stacked: {} },
+  pools: { pools: {}, leftOut: [] },
+};
 
-function normalize(path: string): string {
+/** A repository key's root path as `realpath` gives it, else resolved. */
+export function normalize(path: string): string {
   try {
     return realpathSync(path);
   } catch {
