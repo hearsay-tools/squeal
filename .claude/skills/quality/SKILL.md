@@ -15,7 +15,7 @@ Judge against `docs/vision.md` with its decision filter and `docs/styleguide.md`
 
 ## 3. File
 
-Write `quality/YYYY-MM.md` under the spec folder, or `YYYY-MM-2.md` when the month has one; never overwrite. Each finding is exactly one of three outputs: a drop candidate with the vision clause it fails; a proposed board row in the board's column shape (`docs/board/active/<spec>.md`) with a one-worker scope; or one small slice described in a sentence. Each names file and line. Commit that file alone. Never edit the board, the spec, or code. Done when the coordinator can paste the rows into `docs/board.md` unchanged.
+Write `quality/YYYY-MM.md` under the spec folder, or `YYYY-MM-2.md` when the month has one; never overwrite. Each finding is exactly one of three outputs: a drop candidate with the vision clause it fails; a proposed board row in the board's column shape (`docs/board/active/<spec>.md`) with a one-worker scope; or one small slice described in a sentence. Each names file and line. Commit that file alone. Never edit the board, the spec, or code. Done when the coordinator can paste the rows into `docs/board/active/<spec>.md` unchanged.
 
 ## 4. Report
 
