@@ -100,6 +100,45 @@ The project owns the system tools its tests need on the remote machine: browsers
 
 Earlier versions of Squeal kept the cache in `".cache"`. A remote that holds `~/.cache/squeal` from an earlier version gets a new copy and tree under `~/.squeal-remote/squeal/` at its next connect; remove `~/.cache/squeal` there, or set `"cache": ".cache"` to keep using it on a host that keeps `~/.cache`.
 
+### Pools: several machines tried in order
+
+A repository can name an ordered list of places instead of one machine: this machine first, then a LAN host, then a cloud machine, for example. Each place is a pool under the top-level `pools`, shared by every repository on this machine; a repository's entry then holds only `stack`, `start` and `whenFull`.
+
+```json
+{
+  "pools": {
+    "local": { "provider": "local", "maxLeases": 2 },
+    "lan-1": { "provider": "ssh", "target": "build-box", "maxLeases": 2 },
+    "cloud": { "provider": "agent37", "maxLeases": 6 }
+  },
+  "repositories": {
+    "/home/user/app": { "stack": ["local", "lan-1", "cloud"], "whenFull": "wait" }
+  }
+}
+```
+
+A pool's name is letters, digits, `.`, `_` and `-`, starting with a letter or digit; it appears in `squeal status` and `squeal remote list`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `provider` | `"ssh"` | `"local"`, this machine, or `"ssh"`, `"command"` or `"agent37"` as above. A `"local"` pool takes only `provider` and `maxLeases`. Any other pool takes every key of a repository entry above, with the same defaults, except `start`. |
+| `maxLeases` | no cap | A whole number of 1 or more: the most worktrees that use the pool at once, counted over every repository on this machine. Each worktree using it holds one lease. An edit to it counts at the next lease taken, also by daemons already running; a lowered cap takes no lease away. |
+| `stack` | required | The pool names, tried in order. Every pool of one stack has the same `environmentMode`, and it is `"match-local"` when `local` is in the stack. |
+| `start` | `"eager"` for a stack of one `ssh` or `command` pool, else `"on-demand"` | `"on-demand"` takes a pool at the first code edit or `squeal run` that owes test work; `"eager"` takes one when the daemon starts. |
+| `whenFull` | `"wait"` | What happens when no pool of the stack can be used. |
+
+A session that owes no test work holds no lease, on any pool, `local` too. When test work is owed, Squeal tries the stack in order and uses the first pool with a free lease that can take the work: a pool whose cap is reached is passed as full, one that does not run every runner the repository uses is passed, and one that does not answer (an unreachable host, a provider out of capacity, a missing API key) is passed as unavailable. The worktree's daemon then stays on that pool until it exits; an outage after that goes as the pool's `whenLost` says. A failing `remote.setup` does not spill to the next pool, and neither does a missing required command or a different environment: the worktree stays on that pool, `squeal status` names the cause, and its runs go as `whenLost` says, so a broken setup is seen rather than hidden behind a cloud machine.
+
+A lease on a `local` or `ssh` pool, or a `command` pool whose machine never sleeps, is held until the daemon exits: when its sessions end, or 30 minutes after its last use by default (`daemon.unusedExitMinutes`). An idle coding session therefore keeps its place for up to that long, and a later worktree starts from the top of the stack once it is free. An `agent37` pool, or a `command` pool whose machine sleeps when idle, gives its lease back as the machine sleeps; the next run takes a lease on that pool again, and when the pool is full then, `whenFull` decides for that run.
+
+`whenFull` decides when every pool is full, passed or unavailable:
+
+- `"wait"`: the files stay not run, and `squeal status` names the wait and each pool's state, as in `stack dormant: waiting for lease: local 2/2, lan-1 2/2, cloud 6/6`. `squeal run`, a status wait on a path and Stop answer at once from the results Squeal has and name the wait. Squeal looks again every few seconds, runs the owed files as soon as a pool has room, and reports them as any run.
+- `"local"`: the files run here, with no lease and no cap beyond this machine's own limits.
+- `"not-run"`: the files stay not run, their checks `unknown`; the next code edit or `squeal run` tries the stack again.
+
+`squeal status` names the pool in use, as in `pool local: runs are here (lease 1 of 2)`, or the pools passed and why. `squeal remote list` lists each pool's leases, with the worktree holding each, and its machines. On an `ssh` pool with `maxLeases`, the remote host keeps one tree per lease rather than one per worktree. A repository with `remote.allowed: false` runs here, takes no lease and is held back by neither `local`'s `maxLeases` nor `whenFull`. An entry without `stack` works as before. An older Squeal ignores a stacked entry and runs here, with no lease and no cap, and reports `pools` as an unknown key; its other entries work as before.
+
 ## Complexity
 
 With `complexity.enabled`, Squeal counts the cyclomatic complexity of each function in the files it sees after each edit, with no test run: ESLint's classic `complexity` rule for `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`, radon's for `.py`. A function over `complexity.threshold` fails, and its state is kept as a test's is.
