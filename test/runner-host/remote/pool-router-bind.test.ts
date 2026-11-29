@@ -1,6 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, describe, expect, it } from "vitest";
 import type { RemoteLaneRunner } from "../../../src/core/runner-host/remote/lane.js";
 import { remoteDormant } from "../../../src/core/status/remote-status.js";
@@ -10,6 +11,7 @@ import {
   daemonAt,
   fileOf,
   lan,
+  type StackRepo,
   stackRepo,
   until,
 } from "./pool-router-fixture.js";
@@ -23,6 +25,8 @@ import {
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "squeal-pool-router-bind-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+/** Its fake Agent37 instance's Node answers this process's version (`version-sensitive.txt`). */
+const newRepo = () => stackRepo(scratch, process.version);
 
 const LOCAL_1 = { provider: "local", maxLeases: 1 };
 
@@ -32,7 +36,7 @@ function must(d: Daemon | null): Daemon {
 }
 
 /** A first worktree's daemon bound to `local`, so the pool is full for the next. */
-async function holdLocal(repo: Awaited<ReturnType<typeof stackRepo>>): Promise<Daemon> {
+async function holdLocal(repo: StackRepo): Promise<Daemon> {
   const first = must(daemonAt(repo, repo.main));
   first.wrap();
   first.remote.dormancy.wake();
@@ -42,7 +46,7 @@ async function holdLocal(repo: Awaited<ReturnType<typeof stackRepo>>): Promise<D
 
 describe("whenFull when every pool is full (D21)", { timeout: 30_000 }, () => {
   it('"local" runs here with no slot', async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings({ local: LOCAL_1 }, { stack: ["local"], whenFull: "local" });
     await holdLocal(repo);
     const d = must(daemonAt(repo, repo.worktree("w2")));
@@ -59,7 +63,7 @@ describe("whenFull when every pool is full (D21)", { timeout: 30_000 }, () => {
   });
 
   it('"not-run" leaves the files not run naming each pool, and a later wake walks again', async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings({ local: LOCAL_1 }, { stack: ["local"], whenFull: "not-run" });
     const first = await holdLocal(repo);
     const d = must(daemonAt(repo, repo.worktree("w2")));
@@ -83,7 +87,7 @@ describe("whenFull when every pool is full (D21)", { timeout: 30_000 }, () => {
 
 describe("runners wrapped before and after the bind (D20.7)", { timeout: 30_000 }, () => {
   it("both run on the bound pool, and a synchronous member switches at the bind", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     // A lane connecting after the bind waits for it under "not-run" (Slice 1 rules after the bind).
     repo.settings(
       { lan: lan("lan-box", { maxLeases: 1, whenLost: "not-run" }) },
@@ -106,7 +110,7 @@ describe("runners wrapped before and after the bind (D20.7)", { timeout: 30_000 
 
 describe("the slot around the bind (D19.5, D19.6, D20.8, D20.10)", { timeout: 30_000 }, () => {
   it("an exit during the walk aborts it and leaves no slot record", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings({ lan: lan("lan-box", { maxLeases: 1 }) }, { stack: ["lan"] });
     const d = must(daemonAt(repo, repo.main, { connectMs: 2_000 }));
     d.wrap();
@@ -120,7 +124,7 @@ describe("the slot around the bind (D19.5, D19.6, D20.8, D20.10)", { timeout: 30
   });
 
   it("an exit after the bind removes the slot", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings({ lan: lan("lan-box", { maxLeases: 1 }) }, { stack: ["lan"] });
     const d = must(daemonAt(repo, repo.main));
     d.wrap();
@@ -133,7 +137,7 @@ describe("the slot around the bind (D19.5, D19.6, D20.8, D20.10)", { timeout: 30
   });
 
   it("renews a slot held alone at each heartbeat", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings({ local: LOCAL_1 }, { stack: ["local"] });
     let t = Date.now();
     const d = must(daemonAt(repo, repo.main, { heartbeatMs: 50, now: () => ++t }));
@@ -145,7 +149,7 @@ describe("the slot around the bind (D19.5, D19.6, D20.8, D20.10)", { timeout: 30
   });
 
   it("a capped Agent37 pool renews slot and lease in one write, lets both go at the idle sleep and claims both again", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings(
       { cloud: repo.agent37({ maxLeases: 2, whenLost: "not-run" }) },
       { stack: ["cloud"] },
@@ -159,9 +163,16 @@ describe("the slot around the bind (D19.5, D19.6, D20.8, D20.10)", { timeout: 30
     const leased = () => repo.machines()[0]?.lease?.leaseSeenAt ?? 0;
     const first = leased();
     await until(() => leased() > first);
-    // One edit a heartbeat: the slot's heartbeat is the machine lease's, to the millisecond.
+    // One edit a heartbeat: at every look, the slot's heartbeat is the machine lease's, to the
+    // millisecond of a clock that never repeats, so no other edit renews the slot.
     await until(() => repo.slots()[0]?.lease?.leaseSeenAt === leased());
-    expect(repo.slots()[0]?.lease?.leaseSeenAt).toBe(leased());
+    const differing: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      await sleep(10);
+      const slot = repo.slots()[0]?.lease?.leaseSeenAt;
+      if (slot !== leased()) differing.push(i);
+    }
+    expect(differing).toEqual([]);
 
     const slept = await d.remote.sleepRemote();
     expect(slept.kind).toBe("slept");

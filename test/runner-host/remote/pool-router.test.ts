@@ -29,6 +29,8 @@ import {
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "squeal-pool-router-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+/** Its fake Agent37 instance's Node answers this process's version (`version-sensitive.txt`). */
+const newRepo = () => stackRepo(scratch, process.version);
 
 const LOCAL_1 = { provider: "local", maxLeases: 1 };
 
@@ -39,7 +41,7 @@ function must(d: Daemon | null): Daemon {
 
 describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
   it("holds no lease, calls no provider and stays dormant until a wake", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings(
       { local: LOCAL_1, cloud: repo.agent37({ maxLeases: 2 }) },
       { stack: ["local", "cloud"] },
@@ -64,7 +66,7 @@ describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
   });
 
   it("binds local for the first worktree and the next pool after its connect for the second", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings({ local: LOCAL_1, lan: lan("lan-box") }, { stack: ["local", "lan"] });
     const first = must(daemonAt(repo, repo.main));
     const one = first.wrap();
@@ -95,7 +97,7 @@ describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
   });
 
   it("passes an unreachable pool and an Agent37 pool answering 503, each losing its slot", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings(
       {
         down: lan(DOWN, { maxLeases: 2 }),
@@ -118,7 +120,7 @@ describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
   });
 
   it("binds a pool whose connect is refused, names the refusal and does not spill", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings(
       { bad: lan(REFUSED, { maxLeases: 1, whenLost: "not-run" }), lan: lan("lan-box") },
       { stack: ["bad", "lan"] },
@@ -138,7 +140,7 @@ describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
   });
 
   it('runs no file here during the walk, under a pool\'s whenLost "local"', async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings(
       { down: lan(DOWN, { whenLost: "local" }), lan: lan("lan-box", { whenLost: "local" }) },
       { stack: ["down", "lan"] },
@@ -157,7 +159,7 @@ describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
   });
 
   it("passes a pool that lacks a runner the policy uses", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     const policy: Policy = {
       ...DEFAULT_POLICY,
       nodeTest: [{ name: "unit", argv: [], env: {}, include: ["test/**/*.test.ts"] }],
@@ -176,7 +178,7 @@ describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
   });
 
   it('binds at the start under start: "eager"', async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings({ lan: lan("lan-box", { maxLeases: 1 }) }, { stack: ["lan"], start: "eager" });
     const d = must(daemonAt(repo, repo.main));
     d.wrap();
@@ -187,7 +189,7 @@ describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
   });
 
   it("is no remote when the repository forbids remote lanes: runs here, no slot", async () => {
-    const repo = await stackRepo(scratch);
+    const repo = await newRepo();
     repo.settings({ local: LOCAL_1 }, { stack: ["local"], start: "eager" });
     const policy: Policy = {
       ...DEFAULT_POLICY,

@@ -56,8 +56,12 @@ export interface StackRepo {
   agent37(extra?: Record<string, unknown>, down?: boolean): Record<string, unknown>;
 }
 
-/** A repository under `scratch`, which the test file removes. */
-export async function stackRepo(scratch: string): Promise<StackRepo> {
+/**
+ * A repository under `scratch`, which the test file removes. `nodeVersion`
+ * is what the fake Agent37 instance's Node answers: this process's, so its
+ * bootstrap installs none (`test/version-sensitive.txt`).
+ */
+export async function stackRepo(scratch: string, nodeVersion: string): Promise<StackRepo> {
   const dir = realpathSync(mkdtempSync(join(scratch, "r-")));
   const main = join(dir, "repo");
   mkdirSync(join(main, "src"), { recursive: true });
@@ -82,7 +86,7 @@ export async function stackRepo(scratch: string): Promise<StackRepo> {
   onTestFinished(() => new Promise<void>((resolve) => down.server.close(() => resolve())));
   const ssh = fakeSshAt(dir);
   const node = join(ssh.bin, "remote-node");
-  writeFileSync(node, `#!/bin/sh\necho ${process.version}\n`, { mode: 0o755 });
+  writeFileSync(node, `#!/bin/sh\necho ${nodeVersion}\n`, { mode: 0o755 });
   const env = {
     XDG_CONFIG_HOME: join(dir, "xdg"),
     XDG_STATE_HOME: join(dir, "state"),
