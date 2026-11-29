@@ -22,3 +22,29 @@ Later words, such as `was: done`, never decide the classification. All other
 rows remain a separate bucket, including 76 nonstandard status phrases.
 `(empty)` means no initial alphabetic word, not necessarily an empty cell.
 Row bytes include the whole line and its newline. No row is edited or removed.
+
+## The split (row 010-40)
+
+`board-split.py` performs the migration the human approved on 2026-11-29
+(`tasks/wave-5.md`). Python 3 standard library only, deterministic; it writes the
+working tree, unlike the census. Run from the repository root on a tree whose
+`docs/board.md` is still the single board:
+
+```sh
+python3 docs/specifications/010-ci-cost/research/probes/issue-317/board-split.py
+```
+
+It rewrites `docs/board.md` as the index, replaces `docs/board/`, moves
+`docs/specifications/001-core-loop/board-archive.md` to
+`docs/board/archived/001-core-loop.md`, and writes `board-split-result.json`.
+It fails when a task row is lost, in two files or changed (beyond the one
+rewrite of `](specifications/` links to `](../../specifications/`), when a prose
+line other than the three the index rewrites is in no new file, or when a
+hand-classified row (`FINISHED_BY_HAND`) matches no row or several.
+
+Re-running at landing, since main's board moves hourly: on the newest
+`origin/main`, cherry-pick the script commit, run the script, stage
+`docs/board.md`, `docs/board/`, the old archive path and the result file as the
+output commit, then cherry-pick the check and docs commits. Rows added since
+are classified by the rule; a hand override only ever moves a row to its
+archive, so `pnpm run check:board` still agrees with the result.
