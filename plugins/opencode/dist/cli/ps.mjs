@@ -3307,6 +3307,7 @@ var AGENT37_DEFAULTS = {
 };
 
 // src/core/runner-host/remote/provider.ts
+var SLOT_PROVIDER = "slot";
 function templateFromState(provider, state) {
   if (provider !== "agent37" || !isRecord(state)) return "";
   return agent37Template(state);
@@ -3348,7 +3349,7 @@ function isMachineRecord(value) {
 }
 function withDefaults(record) {
   const raw = record;
-  const held = record.status === "awake" || record.status === "sleeping";
+  const held = record.provider !== SLOT_PROVIDER && (record.status === "awake" || record.status === "sleeping");
   return {
     ...record,
     template: typeof raw.template === "string" ? raw.template : templateFromState(record.provider, record.state),

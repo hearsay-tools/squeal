@@ -59814,7 +59814,7 @@ function stackOf(entry4, pools2, leftOut3) {
   if (mixed !== null) return mixed;
   const start2 = startOfStack(entry4.start, kept6);
   if (start2 === null) return '"start" must be "on-demand" or "eager"';
-  const whenFull = entry4.whenFull ?? "wait";
+  const whenFull = entry4.whenFull === void 0 ? "wait" : entry4.whenFull;
   if (!WHEN_FULL.includes(whenFull)) {
     return '"whenFull" must be "wait", "local" or "not-run"';
   }
@@ -66849,7 +66849,7 @@ function recordOf2(machine, request, now, template) {
     ...request.pool === void 0 ? {} : { pool: request.pool }
   };
 }
-var STATIC_CAPABILITIES;
+var STATIC_CAPABILITIES, SLOT_PROVIDER;
 var init_provider = __esm({
   "src/core/runner-host/remote/provider.ts"() {
     "use strict";
@@ -66861,6 +66861,7 @@ var init_provider = __esm({
       sleepOnIdle: false,
       ephemeralHostKey: false
     };
+    SLOT_PROVIDER = "slot";
   }
 });
 
@@ -68478,7 +68479,7 @@ function isMachineRecord(value) {
 }
 function withDefaults4(record2) {
   const raw = record2;
-  const held4 = record2.status === "awake" || record2.status === "sleeping";
+  const held4 = record2.provider !== SLOT_PROVIDER && (record2.status === "awake" || record2.status === "sleeping");
   return {
     ...record2,
     template: typeof raw.template === "string" ? raw.template : templateFromState(record2.provider, record2.state),
