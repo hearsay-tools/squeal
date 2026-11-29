@@ -19,7 +19,7 @@ import {
  *
  *     { "pools": { "local": { "provider": "local", "maxLeases": 2 },
  *                  "lan-1": { "target": "box", "maxLeases": 4 } },
- *       "repositories": { "/home/me/app": { "stack": ["local", "lan-1"] } } }
+ *       "repositories": { "/work/app": { "stack": ["local", "lan-1"] } } }
  *
  * A legacy repository entry reads as an anonymous stack of one pool with no
  * name and no cap (D18.4). Nothing here is wired into the daemon yet:
