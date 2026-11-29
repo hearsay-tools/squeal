@@ -140,3 +140,30 @@ Left as it was: the hook headers (registration, deliveries) still say "still sta
 
 - Row 026-20 closed D1 to D3 and O1 (above).
 - Spec 026 can move to `shipped` once 026-20 lands.
+
+## Slice 2: stacked execution pools (rows 026-49 to 026-57, released in 0.1.673)
+
+What shipped: named pools in `remote.json` shared by every repository on the host, a per-repository `stack`, hard `maxLeases` caps held as slot records in the one machine registry, a pool router that binds a worktree to the first pool with a free lease and keeps it there until its daemon exits, `whenFull` `"wait"`, `"local"` and `"not-run"`, one remote tree per lease on a capped `ssh` pool, prune and `remote list` by pool, and the Jest dormancy repair of Slice 1.
+
+Evidence: 9 end-to-end tests with real daemons over the mock Agent37 API and a fake `ssh` (`test/e2e/spec-026-slice2-*.test.ts`): a race for the last lease, spill on 503 and on a connect timeout, no spill on a failing `remote.setup`, a dormant stack with a Jest project, a `local` lease kept while idle and freed at exit, a 0.1.670 writer beside slot records, an old `remote.json`, and a worktree waiting for a lease whose `run --all` gives no verdict and runs once the holder exits. Full-suite CI green on the released commit.
+
+What the reviews found, one per wave, each after green CI:
+
+- Wave 20: `whenFull: null` read as the default. A wrong type must be a problem, not a default.
+- Wave 21: a cap added to `remote.json` after a daemon started was ignored, and a heartbeat waiting on the registry lock wrote the slot back after the exit removed it. Both lived between the daemon and the registry, where the unit tests of each side passed.
+- Wave 22: `squeal run --all --wait` on a worktree waiting for a lease stored a completed full-suite checkpoint over zero test files. The scheduler test used a fake gate and the router test a fake scheduler; only the reviewer's real-daemon run joined them. The repair added a scheduler test over the real router and an end-to-end case.
+
+Lessons:
+
+- A new "not yet" state (dormant, waiting for a lease) needs a test at every request that can complete work, with the real parts joined. An unlisted worktree reads as an empty suite unless each request path is told otherwise.
+- Two workers editing one file in consecutive waves cost a hand merge (`pool-router.ts`, review repair against the wait row). Naming the lines to leave alone kept it to four small conflicts.
+- The coordinator's own slips were caught by reading output before pushing: an archive file truncated by a script (the staged stat showed 93 deletions), an example home path in a comment (the Private material check), an unformatted test line (lint).
+
+Not verified:
+
+- No run with real pools: no LAN host, no live Agent37 pool, no two real worktrees competing for a `local` cap on this host.
+- Slot trees have unit tests and a router test over a fake `ssh`, no end-to-end case.
+- The benchmark is one run per version at 12 steps and no cell configures a remote lane.
+- A 0.1.670 daemon on a legacy entry of the same provider, repository and template can still claim or evict an unleased pooled machine until it exits (D19.9).
+
+Next: a dogfooding run on this host with a stack such as `["local", "agent37-..."]` and a small `local` cap; an end-to-end case for slot trees; the `/quality` scan over rows 026-21 to 026-57. Over the 300-line guide after Slice 2: `daemon-lane.ts`, `pool-router.ts`, `prune.ts`, `lease.ts`.
