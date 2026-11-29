@@ -88,7 +88,7 @@ export function stackLabel(stack: RemoteStack): string {
   return `stack ${poolNames(stack.pools)}`;
 }
 
-/** The slot of one capped pool, as the router holds it. */
+/** The slot of one named pool, as the router holds it; it holds none while the pool has no cap. */
 interface RouterSlot extends CarriedSlot {
   /** The last claim's answer. */
   last(): SlotClaim | null;
@@ -96,7 +96,9 @@ interface RouterSlot extends CarriedSlot {
   leaseText(): string | null;
   /** D19.5: renews the slot when no machine lease carries it; a slot gone is claimed again. */
   beat(): Promise<void>;
-  /** D19.6: removes the slot record while this worktree holds it. */
+  /** B2: the daemon's exit began: no beat or claim starts from now. */
+  close(): void;
+  /** D19.6: closes, waits for a beat or claim in flight, then removes the slot record while held. */
   release(): Promise<void>;
 }
 
@@ -153,6 +155,8 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
   let attempt: Attempt | null = null;
   let walking: Promise<void> | null = null;
   let heartbeat: NodeJS.Timeout | null = null;
+  /** Every slot holder made, so the exit closes and releases each (B2). */
+  const slots = new Set<RouterSlot>();
 
   const summarize = () => {
     say(stackSummaryLine(state, names, passed), REMOTE_SUMMARY_TOPIC);
@@ -160,8 +164,8 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
   /** D23.1: the bound pool's name beside the summary; empty when bound to none. */
   const tellPool = (pool: string | null) => say(pool ?? "", REMOTE_POOL_TOPIC);
 
-  const slotOf = (pool: RemotePool & { readonly name: string }): RouterSlot =>
-    routerSlot(pool, {
+  const slotOf = (pool: RemotePool & { readonly name: string }): RouterSlot => {
+    const slot = routerSlot(pool, {
       claimant: {
         pool: pool.name,
         repositoryKey: router.key,
@@ -173,6 +177,17 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       live,
       log: options.log,
     });
+    slots.add(slot);
+    if (exiting.signal.aborted) slot.close();
+    return slot;
+  };
+
+  /** B2: the exit began: no heartbeat, and no slot holder starts a beat or a claim. */
+  const stopBeating = () => {
+    if (heartbeat !== null) clearInterval(heartbeat);
+    heartbeat = null;
+    for (const slot of slots) slot.close();
+  };
 
   /** D20.7: the runner of `spec` on the bound pool. */
   const build = (spec: LaneSpec<RunnerAdapter>, bound: Binding): RunnerAdapter =>
@@ -203,10 +218,10 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
   const tryRemote = async (
     pool: LanePool,
     name: string,
-    slot: RouterSlot | null,
+    slot: RouterSlot,
     signal: AbortSignal,
   ): Promise<LaneReport> => {
-    const full = () => slot?.last()?.kind === "full";
+    const full = () => slot.last()?.kind === "full";
     let remote: PoolRemote | null = null;
     remote = router.poolRemote({
       lane: pool,
@@ -218,7 +233,8 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       },
       // D20.8: a reach that finds the pool full goes by `whenFull`; until row 026-54 "wait" is "not-run".
       whenLost: () => (full() ? (stack.whenFull === "local" ? "local" : "not-run") : pool.whenLost),
-      ...(slot === null ? {} : { slot, poolFull: () => fullNow(slot, name) }),
+      slot,
+      poolFull: () => fullNow(slot, name),
     });
     const tried: Attempt = { remote, made: new Map() };
     attempt = tried;
@@ -231,7 +247,7 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
         await remote.release().catch((error: unknown) => {
           options.log(`pool ${name}: machine not released: ${String(error)}`);
         });
-        await slot?.release();
+        await slot.release();
       }
     }
     if (!signal.aborted && (outcome.state === "ready" || outcome.state === "refused")) {
@@ -270,27 +286,26 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
           continue;
         }
       }
-      const slot = pool.maxLeases === undefined ? null : slotOf({ ...pool, name });
-      if (slot !== null) {
-        const free = await slot.claim(signal).catch((error: unknown) => {
-          if (!signal.aborted) passing.push(`${name} unavailable (${String(error)})`);
-          return null;
-        });
-        if (signal.aborted) {
-          await slot.release();
-          return;
-        }
-        if (free === null) continue;
-        const claim = slot.last();
-        if (claim?.kind === "full") {
-          passing.push(`${name} full ${claim.leased}/${claim.maxLeases}`);
-          continue;
-        }
+      // B1: every named pool claims, its cap read live: one loaded with none may have one now.
+      const slot = slotOf({ ...pool, name });
+      const free = await slot.claim(signal).catch((error: unknown) => {
+        if (!signal.aborted) passing.push(`${name} unavailable (${String(error)})`);
+        return null;
+      });
+      if (signal.aborted) {
+        await slot.release();
+        return;
+      }
+      if (free === null) continue;
+      const claim = slot.last();
+      if (claim?.kind === "full") {
+        passing.push(`${name} full ${claim.leased}/${claim.maxLeases}`);
+        continue;
       }
       if (isLocalPool(pool)) {
         bind(
           { pool: name, remote: null, slot },
-          { kind: "local", pool: name, lease: slot?.leaseText() ?? null },
+          { kind: "local", pool: name, lease: slot.leaseText() },
         );
         return;
       }
@@ -395,22 +410,22 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
     },
     beginExit: () => {
       exiting.abort();
+      stopBeating();
       attempt?.remote.beginExit();
       binding?.remote?.beginExit();
     },
     release: async () => {
       exiting.abort();
+      stopBeating();
       attempt?.remote.beginExit();
       await walking;
-      if (heartbeat !== null) clearInterval(heartbeat);
-      heartbeat = null;
       const bound = binding;
-      if (bound === null) return;
-      if (bound.remote !== null) {
+      if (bound?.remote != null) {
         bound.remote.beginExit();
         await bound.remote.release();
       }
-      await bound.slot?.release();
+      // B2: every slot holder, the bound pool's and any a cut walk left, after its work in flight.
+      await Promise.all([...slots].map((slot) => slot.release()));
     },
   };
 }
@@ -478,7 +493,14 @@ interface SlotContext {
   readonly log: (line: string) => void;
 }
 
-/** D19.3 to D19.6: `pool`'s slot as the router holds it; its cap read live at each claim (D18.6). */
+/**
+ * D19.3 to D19.6: `pool`'s slot as the router holds it. Review 0.1.672 B1:
+ * every named pool has one, whatever cap the daemon loaded: each claim
+ * reads the cap as `remote.json` says it then (D18.6), `uncapped` holds no
+ * slot, and `full` is honoured even when the daemon loaded no cap. B2: once
+ * closed (the daemon's exit began) no beat or claim starts; `release` waits
+ * for those in flight, then removes the slot, so none lands after it.
+ */
 function routerSlot(
   pool: RemotePool & { readonly name: string },
   context: SlotContext,
@@ -488,30 +510,51 @@ function routerSlot(
   const scoped = { ...claimant, scope: owner.scope };
   let held: SlotKey | null = null;
   let index: number | null = null;
+  /** The cap the last claim read. */
+  let cap: number | undefined;
   let carried = false;
+  let closed = false;
   let last: SlotClaim | null = null;
   const at = () => context.now() as EpochMs;
   let claiming: Promise<boolean> | null = null;
+  let beating: Promise<void> | null = null;
+  const ended = () => new Error(`pool ${pool.name}: the daemon's exit began; no slot is claimed`);
   const claimOnce = async (signal?: AbortSignal): Promise<boolean> => {
     last = await claimSlot(scoped, {
       env,
       at: at(),
       ...live,
       ...(signal === undefined ? {} : { signal }),
-      maxLeases: () => maxLeasesOf(env, pool.name, pool.maxLeases),
+      maxLeases: () => {
+        cap = maxLeasesOf(env, pool.name, pool.maxLeases);
+        return cap;
+      },
     });
     if (last.kind === "held") {
       held = { provider: last.slot.provider, id: last.slot.id };
       index = last.slot.slotIndex ?? 0;
+    } else {
+      // Uncapped now: no slot (a held one went in the edit); full: none was given.
+      held = null;
+      index = null;
     }
     return last.kind !== "full";
+  };
+  const renewOnce = async (slot: SlotKey): Promise<void> => {
+    if (await renewSlot(slot, owner, { env, at: at() })) return;
+    if (held === slot) self.forget();
+    if (closed) return;
+    // D19.5: a slot gone is claimed again; bound for life, the daemon keeps its pool when full.
+    if (!(await self.claim())) {
+      context.log(`pool ${pool.name}: its slot was gone and the pool is full; held without one`);
+    }
   };
   const self: RouterSlot = {
     held: () => held,
     last: () => last,
-    leaseText: () =>
-      index === null || pool.maxLeases === undefined ? null : `${index + 1} of ${pool.maxLeases}`,
+    leaseText: () => (index === null || cap === undefined ? null : `${index + 1} of ${cap}`),
     claim(signal) {
+      if (closed) return Promise.reject(ended());
       if (held !== null) return Promise.resolve(true);
       // D20.8: a reach's claim and a fallback's at once share one registry edit.
       claiming ??= claimOnce(signal).finally(() => {
@@ -526,16 +569,21 @@ function routerSlot(
     carry: (on) => {
       carried = on;
     },
-    async beat() {
-      if (held === null || carried) return;
-      if (await renewSlot(held, owner, { env, at: at() })) return;
-      self.forget();
-      // D19.5: a slot gone is claimed again; bound for life, the daemon keeps its pool when full.
-      if (!(await self.claim())) {
-        context.log(`pool ${pool.name}: its slot was gone and the pool is full; held without one`);
-      }
+    beat() {
+      const slot = held;
+      if (closed || slot === null || carried || beating !== null) return Promise.resolve();
+      beating = renewOnce(slot).finally(() => {
+        beating = null;
+      });
+      return beating;
+    },
+    close: () => {
+      closed = true;
     },
     async release() {
+      closed = true;
+      // B2: a beat or claim in flight (each bounded by the registry lock's wait) lands first.
+      await Promise.allSettled([beating, claiming]);
       const slot = held;
       self.forget();
       if (slot === null) return;
