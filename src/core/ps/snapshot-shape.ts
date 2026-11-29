@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { socketWorktreeId } from "../daemon/paths.js";
 import { compare } from "../fs/compare.js";
 import { readMachinesAt } from "../runner-host/remote/machines-store.js";
-import type { MachineRecord } from "../runner-host/remote/provider.js";
+import { type MachineRecord, SLOT_PROVIDER } from "../runner-host/remote/provider.js";
 import { lockFileWorktreeId, storePaths } from "../store/paths.js";
 import type { AbsolutePath, EpochMs } from "../types/common.js";
 import { phaseOn } from "./discover.js";
@@ -283,7 +283,7 @@ export function machineOf(
   if (target === null) return {};
   // Row 026-53 (D23.3): a slot record (provider `SLOT_PROVIDER`, `slot-lease.ts`, not
   // imported: it reaches the daemon's store) is a lease, never the machine a host runs on.
-  const reached = records.filter((m) => m.provider !== "slot" && m.destination === target);
+  const reached = records.filter((m) => m.provider !== SLOT_PROVIDER && m.destination === target);
   const record = reached.find((m) => m.worktreeId === worktreeId) ?? reached[0];
   if (record === undefined) return {};
   return { machine: { provider: record.provider, id: record.id, state: record.status } };

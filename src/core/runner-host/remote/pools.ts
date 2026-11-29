@@ -1,6 +1,7 @@
 import type { Kept } from "../../daemon/config-file.js";
 import { isRecord } from "../../fs/json.js";
 import type { AbsolutePath } from "../../types/common.js";
+import { SLOT_PROVIDER } from "./provider.js";
 import {
   ENTRY_KEYS,
   type LaneStart,
@@ -229,13 +230,6 @@ function stackAt(settings: RemoteSettings, key: string): RemoteStack | null {
 }
 
 /**
- * The reserved provider kind of a slot record (D19.2), `SLOT_PROVIDER` of
- * `slot-lease.ts`, not imported from there: that module reaches the
- * daemon's store through `lease.ts`, and `settings.ts` imports this one.
- */
-const SLOT = "slot";
-
-/**
  * D19.8: the one way from a registry record to its configuration. A record
  * with `pool` reads that pool (a machine record only while the pool's
  * provider is still the record's); one without reads its repository's
@@ -251,7 +245,7 @@ export function laneOfRecord(
       ? settings.pools[record.pool]
       : undefined;
     if (pool === undefined) return null;
-    return record.provider === SLOT || record.provider === pool.provider ? pool : null;
+    return record.provider === SLOT_PROVIDER || record.provider === pool.provider ? pool : null;
   }
   const key = record.repositoryKey;
   const lane = Object.hasOwn(settings.repositories, key) ? settings.repositories[key] : undefined;
