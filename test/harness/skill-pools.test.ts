@@ -26,7 +26,7 @@ describe("the policy reference on pools (026-57)", () => {
 
   it("names every key of a pool and of a stacked entry, with its default", () => {
     for (const row of [
-      "| `provider` | `\"ssh\"` |",
+      '| `provider` | `"ssh"` |',
       "| `maxLeases` | no cap |",
       "| `stack` | required |",
       "| `start` |",
