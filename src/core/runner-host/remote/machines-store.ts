@@ -4,7 +4,12 @@ import { dirname, isAbsolute, join } from "node:path";
 import { isRecord } from "../../fs/json.js";
 import type { AbsolutePath, EpochMs } from "../../types/common.js";
 import { machineScope } from "./presence.js";
-import { type MachineLease, type MachineRecord, templateFromState } from "./provider.js";
+import {
+  type MachineLease,
+  type MachineRecord,
+  SLOT_PROVIDER,
+  templateFromState,
+} from "./provider.js";
 import { LOCK_WAIT_MS, locked, tryLocked } from "./registry-lock.js";
 
 /*
@@ -264,7 +269,10 @@ function isMachineRecord(value: unknown): value is MachineRecord {
 /** D15.2: `record` with `template`, `lastWorktreeId` and `lease`, an absent or malformed one by its default. */
 function withDefaults(record: MachineRecord): MachineRecord {
   const raw = record as unknown as Record<string, unknown>;
-  const held = record.status === "awake" || record.status === "sleeping";
+  // Review 0.1.671 S2: a slot record is a lease or nothing; one with no lease is never read as held.
+  const held =
+    record.provider !== SLOT_PROVIDER &&
+    (record.status === "awake" || record.status === "sleeping");
   return {
     ...record,
     template:

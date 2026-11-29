@@ -9,7 +9,9 @@ import {
   ownerOf,
 } from "./lease.js";
 import { changeMachinesSoon } from "./machines-store.js";
-import type { MachineRecord } from "./provider.js";
+import { type MachineRecord, SLOT_PROVIDER } from "./provider.js";
+
+export { SLOT_PROVIDER };
 
 /*
  * Spec 026 D19.1 to D19.6 (row 026-50): the leases of a capped pool
@@ -29,9 +31,6 @@ import type { MachineRecord } from "./provider.js";
  * of a slot alone are here; with a machine lease they ride on
  * `renewLease` and `releaseLease` (D19.5, D19.6).
  */
-
-/** D19.2: the provider kind of every slot record, of every pool kind. */
-export const SLOT_PROVIDER = "slot";
 
 /** Whether `record` is a slot record, never a machine. */
 export function isSlot(record: Pick<MachineRecord, "provider">): boolean {
@@ -90,7 +89,9 @@ export function slotsOf(
  * D19.3: claims a lease of `claimant.pool`, in one edit under the
  * registry lock. The pool's expired slots are dropped first; an
  * unexpired slot the claimant holds in its scope is kept, its index
- * unchanged and its heartbeat written, even past a lowered cap.
+ * unchanged and its heartbeat written, even past a lowered cap. Review
+ * 0.1.671 S1: once the pool has no cap, the claimant's own slot is removed
+ * and the answer is `uncapped`.
  * Rejects as `changeMachinesSoon` does; nothing is written then.
  */
 export async function claimSlot(claimant: SlotClaimant, options: SlotOptions): Promise<SlotClaim> {
@@ -104,15 +105,17 @@ export async function claimSlot(claimant: SlotClaimant, options: SlotOptions): P
       const ofPool = (m: MachineRecord) => isSlot(m) && m.pool === pool;
       const kept = machines.filter((m) => !ofPool(m) || !slotExpired(m, clock));
       const own = kept.find((m) => ofPool(m) && ownedBy(m.lease, owner));
+      // Review 0.1.671 S1: the cap is read at every claim, the holder's too.
+      const maxLeases = options.maxLeases();
+      if (maxLeases === undefined) {
+        // A pool with no cap has no slot records: the claimant's own goes.
+        answer = { kind: "uncapped" };
+        return kept.filter((m) => m !== own);
+      }
       if (own !== undefined) {
         const slot = slotRecord(claimant, owner, own.slotIndex ?? 0, options.at, own);
         answer = { kind: "held", slot };
         return kept.map((m) => (m === own ? slot : m));
-      }
-      const maxLeases = options.maxLeases();
-      if (maxLeases === undefined) {
-        answer = { kind: "uncapped" };
-        return kept;
       }
       const held = kept.filter(ofPool);
       if (held.length >= maxLeases) {

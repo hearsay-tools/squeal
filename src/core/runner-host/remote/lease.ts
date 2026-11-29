@@ -242,16 +242,17 @@ export async function claimLease(
  * edit, and the answer says which of the two it still held; a slot gone
  * is claimed again (`claimSlot`).
  */
-export function renewLease(
-  key: Key,
-  holder: LeaseOwner,
-  options: Omit<LeaseOptions, "daemonLive">,
-): Promise<boolean>;
+// Review 0.1.671 S3: the slot-bearing overload first, so options held in a variable resolve to it.
 export function renewLease(
   key: Key,
   holder: LeaseOwner,
   options: Omit<LeaseOptions, "daemonLive"> & { readonly slot: Key },
 ): Promise<Renewal>;
+export function renewLease(
+  key: Key,
+  holder: LeaseOwner,
+  options: Omit<LeaseOptions, "daemonLive">,
+): Promise<boolean>;
 export async function renewLease(
   key: Key,
   holder: LeaseOwner,

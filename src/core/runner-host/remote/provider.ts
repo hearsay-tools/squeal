@@ -182,6 +182,12 @@ export interface MachineLease {
 }
 
 /**
+ * Spec 026 D19.2: the provider kind of every slot record, of every pool
+ * kind (`slot-lease.ts`). Never a machine: no lane has this provider.
+ */
+export const SLOT_PROVIDER = "slot";
+
+/**
  * Spec 026 D15.1: a machine worktrees of one repository may share in turn:
  * an `agent37` one, or a `command` one that sleeps on idle. Any other
  * (`ssh`, a `command` machine always on) stays one per worktree.

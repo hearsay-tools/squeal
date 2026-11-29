@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -25,7 +25,7 @@ import {
   slotId,
   slotsOf,
 } from "../../../src/core/runner-host/remote/slot-lease.js";
-import type { AbsolutePath, WorktreeId } from "../../../src/core/types/common.js";
+import type { AbsolutePath, EpochMs, WorktreeId } from "../../../src/core/types/common.js";
 
 /*
  * Spec 026 D19.2 to D19.6 (row 026-50): a capped pool's leases as slot
@@ -178,6 +178,24 @@ describe("a slot claim (D19.2, D19.3)", () => {
     expect(slots(env)).toEqual([]);
   });
 
+  it("removes a holder's slot once its pool has no cap (review 0.1.671 S1)", async () => {
+    const env = fresh();
+    expect(await indexOf(claim(env, "w1", { cap: 1 }))).toBe(0);
+    expect(await claim(env, "w1", { cap: undefined })).toEqual({ kind: "uncapped" });
+    expect(slots(env)).toEqual([]);
+  });
+
+  it("counts a slot whose lease is absent from the file as expired (review 0.1.671 S2)", async () => {
+    const env = fresh();
+    expect(await indexOf(claim(env, "w1", { cap: 1 }))).toBe(0);
+    const path = store.machinesPath(env);
+    const file = JSON.parse(readFileSync(path, "utf8")) as { machines: Record<string, unknown>[] };
+    for (const m of file.machines) delete m.lease;
+    writeFileSync(path, JSON.stringify(file));
+    expect(await indexOf(claim(env, "w2", { cap: 1 }))).toBe(0);
+    expect(slots(env).map((m) => m.worktreeId)).toEqual(["w2"]);
+  });
+
   it("counts each pool's slots apart, and leaves machine records alone", async () => {
     const env = fresh();
     store.recordMachine(
@@ -315,6 +333,13 @@ describe("a slot's heartbeat and release (D19.5, D19.6)", () => {
       [SLOT.id, NOW + MINUTE],
       [MACHINE.id, NOW + MINUTE],
     ]);
+  });
+
+  it("answers both outcomes for options held in a variable (review 0.1.671 S3)", async () => {
+    const env = await bound();
+    const options = { env, at: (NOW + MINUTE) as EpochMs, slot: SLOT };
+    const renewed = await renewLease(MACHINE, owner("w1"), options);
+    expect([renewed.machine, renewed.slot]).toEqual([true, true]);
   });
 
   it("says which of the two is gone; renews a slot held alone; not another scope's", async () => {
