@@ -1,0 +1,72 @@
+{
+  "startedAt": "2026-11-29T21:28:10.823Z",
+  "squealVersion": "0.1.670 vs 0.1.673",
+  "plugins": [
+    {
+      "version": "0.1.670",
+      "label": "0.1.670"
+    },
+    {
+      "version": "0.1.673",
+      "label": "0.1.673"
+    }
+  ],
+  "repeat": 1,
+  "node": "v24.22.1",
+  "cpuModel": "AMD EPYC",
+  "vcpus": 4,
+  "memGiB": 7.8,
+  "freeMemGiB": 6.9,
+  "sha256MiBPerS": [
+    2605.6666666666665,
+    2615.3333333333335,
+    2617
+  ],
+  "loadavgAtStart": "0.44 0.14 0.05 1/388 6652",
+  "cells": [
+    {
+      "name": "ref@0.1.670",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.670",
+      "rep": 1
+    },
+    {
+      "name": "ref@0.1.673",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.673",
+      "rep": 1
+    },
+    {
+      "name": "wt-3@0.1.673",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.673",
+      "rep": 1
+    },
+    {
+      "name": "wt-3@0.1.670",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.670",
+      "rep": 1
+    }
+  ],
+  "deps": {
+    "p500": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    }
+  },
+  "endedAt": "2026-11-29T21:47:17.899Z"
+}

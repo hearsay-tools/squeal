@@ -1,0 +1,15 @@
+2026-11-29T21:37:44.738Z [38493] squeal daemon: serving /home/user/results/cells/wt-3@0.1.673/work/wt1 on /home/user/results/cells/wt-3@0.1.673/work/run/squeal-6e2fef0130b55565.sock
+2026-11-29T21:38:42.735Z [38493] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:38:47.757Z [38493] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 259 to 181 MiB in a 19 ms pause
+2026-11-29T21:39:42.719Z [38493] squeal daemon: hook writes: 16 taken, queue wait p95 1 ms max 1 ms
+2026-11-29T21:39:42.735Z [38493] squeal daemon: code store: last minute: 55 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:40:05.545Z [38493] squeal daemon: busy, heap in use 51 MiB over twice the last live size of 25 MiB: a last-resort GC took private memory from 227 to 175 MiB in a 19 ms pause; 28 MiB of heap in use after it
+2026-11-29T21:40:29.415Z [38493] squeal daemon: coverage: no result of run b3764fcf-6fd5-4f93-8ac6-89ffc3a8e079 for test/m396.test.ts
+2026-11-29T21:40:29.416Z [38493] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 no-result (its run's result was not found at its key); the last: test/m396.test.ts: its run's result was not found at its key
+2026-11-29T21:40:42.719Z [38493] squeal daemon: hook writes: 10 taken, queue wait p95 2 ms max 2 ms
+2026-11-29T21:40:42.735Z [38493] squeal daemon: code store: last minute: 80 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:41:42.735Z [38493] squeal daemon: code store: last minute: 26 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:41:50.764Z [38493] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-11-29T21:41:50.771Z [38493] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:41:50.827Z [38493] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-11-29T21:41:50.829Z [38493] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

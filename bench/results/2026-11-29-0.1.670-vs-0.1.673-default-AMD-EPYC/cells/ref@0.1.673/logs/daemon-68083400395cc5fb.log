@@ -1,0 +1,18 @@
+2026-11-29T21:33:17.912Z [24593] squeal daemon: serving /home/user/results/cells/ref@0.1.673/work/wt0 on /home/user/results/cells/ref@0.1.673/work/run/squeal-68083400395cc5fb.sock
+2026-11-29T21:33:17.931Z [24593] squeal daemon: full integrity check: ok
+2026-11-29T21:34:16.497Z [24593] squeal daemon: code store: last minute: 97 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:34:51.522Z [24593] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 323 to 261 MiB in a 19 ms pause
+2026-11-29T21:35:16.482Z [24593] squeal daemon: hook writes: 8 taken, queue wait p95 0 ms max 0 ms
+2026-11-29T21:35:16.498Z [24593] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:35:55.347Z [24593] squeal daemon: coverage: no result of run b29657fc-6dcd-44b8-b8c9-d42b224358b4 for test/m266.test.ts
+2026-11-29T21:35:55.347Z [24593] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 no-result (its run's result was not found at its key); the last: test/m266.test.ts: its run's result was not found at its key
+2026-11-29T21:35:55.351Z [24593] squeal daemon: coverage: no result of run b29657fc-6dcd-44b8-b8c9-d42b224358b4 for test/m270.test.ts
+2026-11-29T21:35:55.351Z [24593] squeal daemon: coverage: 2 completed test files got no record since this daemon started: 2 no-result (its run's result was not found at its key); the last: test/m270.test.ts: its run's result was not found at its key
+2026-11-29T21:36:16.482Z [24593] squeal daemon: hook writes: 16 taken, queue wait p95 1 ms max 1 ms
+2026-11-29T21:36:16.498Z [24593] squeal daemon: code store: last minute: 107 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:36:32.745Z [24593] squeal daemon: coverage: no result of run 28de9789-6e73-47c2-ade3-bef5eda1a3db for test/m371.test.ts
+2026-11-29T21:36:54.265Z [24593] squeal daemon: daemon stopped: squeal stop
+2026-11-29T21:36:54.272Z [24593] squeal daemon: coverage: 3 completed test files got no record since this daemon started: 3 no-result (its run's result was not found at its key); the last: test/m371.test.ts: its run's result was not found at its key
+2026-11-29T21:36:54.274Z [24593] squeal daemon: code store: last minute: 40 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:36:54.321Z [24593] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-11-29T21:36:54.321Z [24593] squeal daemon: daemon stopped: squeal stop

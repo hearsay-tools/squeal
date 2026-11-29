@@ -1,0 +1,14 @@
+2026-11-29T21:37:45.039Z [38548] squeal daemon: serving /home/user/results/cells/wt-3@0.1.673/work/wt2 on /home/user/results/cells/wt-3@0.1.673/work/run/squeal-12cdb6b47976cb66.sock
+2026-11-29T21:38:43.007Z [38548] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:38:48.030Z [38548] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 265 to 183 MiB in a 19 ms pause
+2026-11-29T21:39:03.143Z [38548] squeal daemon: coverage: test/m388.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/f45fb55ad7f7c804/coverage-W6fwvj/.tmp/coverage-7e4374b6-e743-4dd1-a1b7-b553d4471b36.json'
+2026-11-29T21:39:03.144Z [38548] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 map-error (its payload did not map); the last: test/m388.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/f45fb55ad7f7c804/coverage-W6fwvj/.tmp/coverage-7e4374b6-e743-4dd1-a1b7-b553d4471b36.json'
+2026-11-29T21:39:42.983Z [38548] squeal daemon: hook writes: 12 taken, queue wait p95 0 ms max 0 ms
+2026-11-29T21:39:43.007Z [38548] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:40:42.983Z [38548] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-11-29T21:40:43.007Z [38548] squeal daemon: code store: last minute: 53 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:41:43.007Z [38548] squeal daemon: code store: last minute: 13 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:42:00.321Z [38548] squeal daemon: daemon stopped: squeal stop
+2026-11-29T21:42:00.323Z [38548] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:42:00.372Z [38548] squeal daemon: hook writes: 2 taken, queue wait p95 20 ms max 20 ms
+2026-11-29T21:42:00.373Z [38548] squeal daemon: daemon stopped: squeal stop

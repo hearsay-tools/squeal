@@ -1,0 +1,12 @@
+2026-11-29T21:28:58.369Z [10770] squeal daemon: serving /home/user/results/cells/ref@0.1.670/work/wt0 on /home/user/results/cells/ref@0.1.670/work/run/squeal-2076965895589999.sock
+2026-11-29T21:28:58.391Z [10770] squeal daemon: full integrity check: ok
+2026-11-29T21:29:56.932Z [10770] squeal daemon: code store: last minute: 97 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:30:31.974Z [10770] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 379 to 276 MiB in a 29 ms pause
+2026-11-29T21:30:56.916Z [10770] squeal daemon: hook writes: 8 taken, queue wait p95 1 ms max 1 ms
+2026-11-29T21:30:56.932Z [10770] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:31:56.916Z [10770] squeal daemon: hook writes: 16 taken, queue wait p95 1 ms max 1 ms
+2026-11-29T21:31:56.933Z [10770] squeal daemon: code store: last minute: 105 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:32:34.734Z [10770] squeal daemon: daemon stopped: squeal stop
+2026-11-29T21:32:34.737Z [10770] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:32:34.789Z [10770] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-11-29T21:32:34.790Z [10770] squeal daemon: daemon stopped: squeal stop

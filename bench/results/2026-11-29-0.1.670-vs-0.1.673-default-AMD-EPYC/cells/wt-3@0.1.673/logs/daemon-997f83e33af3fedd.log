@@ -1,0 +1,14 @@
+2026-11-29T21:37:10.419Z [34848] squeal daemon: serving /home/user/results/cells/wt-3@0.1.673/work/wt0 on /home/user/results/cells/wt-3@0.1.673/work/run/squeal-997f83e33af3fedd.sock
+2026-11-29T21:37:10.444Z [34848] squeal daemon: full integrity check: ok
+2026-11-29T21:38:08.980Z [34848] squeal daemon: code store: last minute: 97 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:38:44.002Z [34848] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 291 to 231 MiB in a 17 ms pause
+2026-11-29T21:39:08.965Z [34848] squeal daemon: hook writes: 6 taken, queue wait p95 0 ms max 0 ms
+2026-11-29T21:39:08.980Z [34848] squeal daemon: code store: last minute: 16 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:40:08.965Z [34848] squeal daemon: hook writes: 16 taken, queue wait p95 0 ms max 0 ms
+2026-11-29T21:40:08.980Z [34848] squeal daemon: code store: last minute: 97 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:41:08.965Z [34848] squeal daemon: hook writes: 4 taken, queue wait p95 0 ms max 0 ms
+2026-11-29T21:41:08.980Z [34848] squeal daemon: code store: last minute: 46 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:41:57.005Z [34848] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-11-29T21:41:57.011Z [34848] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:41:57.051Z [34848] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-11-29T21:41:57.052Z [34848] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

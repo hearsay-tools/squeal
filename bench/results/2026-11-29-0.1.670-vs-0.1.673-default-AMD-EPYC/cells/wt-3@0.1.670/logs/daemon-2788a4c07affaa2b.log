@@ -1,0 +1,14 @@
+2026-11-29T21:42:50.902Z [58686] squeal daemon: serving /home/user/results/cells/wt-3@0.1.670/work/wt1 on /home/user/results/cells/wt-3@0.1.670/work/run/squeal-2788a4c07affaa2b.sock
+2026-11-29T21:43:48.835Z [58686] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:43:53.866Z [58686] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 275 to 184 MiB in a 24 ms pause
+2026-11-29T21:44:48.819Z [58686] squeal daemon: hook writes: 16 taken, queue wait p95 0 ms max 0 ms
+2026-11-29T21:44:48.837Z [58686] squeal daemon: code store: last minute: 48 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:45:00.051Z [58686] squeal daemon: coverage: no result of run 56130565-6602-4f26-ab5a-b50f7f4f55bc for test/m38.test.ts
+2026-11-29T21:45:00.051Z [58686] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 no-result (its run's result was not found at its key); the last: test/m38.test.ts: its run's result was not found at its key
+2026-11-29T21:45:12.560Z [58686] squeal daemon: busy, heap in use 51 MiB over twice the last live size of 25 MiB: a last-resort GC took private memory from 230 to 177 MiB in a 18 ms pause; 28 MiB of heap in use after it
+2026-11-29T21:45:48.819Z [58686] squeal daemon: hook writes: 10 taken, queue wait p95 1 ms max 1 ms
+2026-11-29T21:45:48.837Z [58686] squeal daemon: code store: last minute: 94 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:46:16.860Z [58686] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-11-29T21:46:16.868Z [58686] squeal daemon: code store: last minute: 19 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-29T21:46:16.915Z [58686] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-29T21:46:16.916Z [58686] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
