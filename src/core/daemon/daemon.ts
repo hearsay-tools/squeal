@@ -1134,6 +1134,8 @@ class Daemon {
               this.#log(`remote recovery: could not re-queue unknown files: ${message(error)}`),
             );
         },
+        // Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one; the owed work runs.
+        onBound: () => runnerGate.remoteBound(),
       });
       this.#adoptRemote(remote);
       // Spec 026 D14.2 (row 026-44): a dormant remote shuts every runner until a wake.

@@ -7,6 +7,7 @@ import { testFileId } from "../keys/reverse-index.js";
 import { appendNote } from "../notes.js";
 import { hostLoad } from "../retry/load.js";
 import { statCandidates } from "../revision/reconcile.js";
+import { isLeaseWaitReason } from "../runner-host/remote/summary.js";
 import { readGroupActivity, readSlowActivity } from "../slow/state.js";
 import { describeFailure } from "../state/fingerprint.js";
 import { retryWhileBusy } from "../store/busy.js";
@@ -431,6 +432,8 @@ class TierScheduler implements Scheduler {
     });
     // Row 011-377: told once every owner above exists.
     this.#steps.onStep((ms, at) => this.#shift(ms, at));
+    // Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one.
+    options.runnerGate?.onRemoteBound(() => this.#remoteBound());
   }
 
   async start(): Promise<void> {
@@ -603,10 +606,11 @@ class TierScheduler implements Scheduler {
       const { head } = await context.head();
       if (head !== ledger.revision.head) {
         // Spec 026 D14.5: a `commit` group's trigger on a HEAD move wakes a dormant remote.
-        this.#gate?.wakeRemote();
+        // D21.3: a stack that found no pool free keeps the work owed.
+        const waiting = await this.#wokeWaiting();
         const hold = this.#gate?.hold(committing);
         try {
-          await this.#catchUp(context, ledger);
+          if (!waiting) await this.#catchUp(context, ledger);
         } finally {
           hold?.release();
         }
@@ -709,6 +713,8 @@ class TierScheduler implements Scheduler {
    * request (`#wakeKeying`).
    */
   async #start(context: SchedulerContext, ledger: Ledger): Promise<void> {
+    // Spec 026 D21.3: an eager stack's walk ends first; one that found no pool free defers the start.
+    if (this.#gate?.waitsForLease() === true) await this.#gate.remoteSettled();
     if (!this.#runnerDeferred()) return this.#baseline(context, ledger);
     // Spec 026 D14.3: read before `deferredStart` commits the rows with no key.
     const stored =
@@ -789,8 +795,38 @@ class TierScheduler implements Scheduler {
       this.#wakeAtStart = true;
       return;
     }
-    this.#gate?.wakeRemote();
+    // D21.3: a stack that may wait for a lease walks once, in `#wakeKeying`.
+    if (this.#gate?.waitsForLease() !== true) void this.#gate?.wakeRemote();
     this.#wakeLater(ALL_RUNNERS);
+  }
+
+  /**
+   * Spec 026 D21.3 (row 026-54): wakes the remote; true when it is a stack
+   * that found no pool free and waits for a lease, so the work stays owed.
+   * Only the walk is awaited (its claims and connects), never a lease.
+   */
+  async #wokeWaiting(): Promise<boolean> {
+    const woke = this.#gate?.wakeRemote();
+    if (this.#gate?.waitsForLease() !== true) return false;
+    await woke;
+    return this.#remoteDormant();
+  }
+
+  /**
+   * D21.3: a stack that waited for a lease got one (`RunnerGate.remoteBound`):
+   * the files a run left waiting are queued again, and the work owed since
+   * runs, with no new edit.
+   */
+  #remoteBound(): void {
+    if (this.#closed || this.#context === null) return;
+    if (this.#owesFor(ALL_RUNNERS)) this.#wakeLater(ALL_RUNNERS);
+    void this.#wakes.track(() =>
+      this.requeueUnknown(isLeaseWaitReason).then(
+        () => {},
+        (error: unknown) =>
+          this.#backgroundError("could not queue the files that waited for a lease", error),
+      ),
+    );
   }
 
   /** Spec 026 D1.2: the start's baseline or runner work is owed to the next wake. */
@@ -812,7 +848,8 @@ class TierScheduler implements Scheduler {
   async #wakeKeying(runners: readonly CheckRunner[]): Promise<void> {
     if (this.#closed || this.#context === null) return;
     // Spec 026 D14.5: an explicit request wakes a dormant remote for the daemon's life.
-    this.#gate?.wakeRemote();
+    // D21.3: a stack that found no pool free keeps the work owed; the request answers now.
+    if ((await this.#wokeWaiting()) || this.#closed) return;
     const hold = this.#gate?.hold(runners);
     try {
       const opened = this.#gate?.owing(hold?.runners ?? []) ?? [];
