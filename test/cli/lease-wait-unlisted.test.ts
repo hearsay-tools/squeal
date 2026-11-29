@@ -1,7 +1,10 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listingOf, unlistedHolds, unlistedText } from "../../src/cli/named-listing.js";
+import { notKeyed } from "../../src/cli/retry-unlisted.js";
 import { writeRemoteSummary } from "../../src/core/status/remote-status.js";
-import type { AbsolutePath } from "../../src/core/types/common.js";
+import type { AbsolutePath, RelativePath } from "../../src/core/types/common.js";
 import { appendRevisions, fakeRepo, seedStore } from "../status/helpers.js";
 
 /*
@@ -40,5 +43,20 @@ describe("unlisted lines while a stack waits for a lease (D21.4)", () => {
     expect(listing).toEqual({ revision: null, dormant: true, text: LINE });
     expect(unlistedText({ ...listing, forMs: 20_000 } as never)).toBe(`T${LINE.slice(1)}`);
     expect(unlistedHolds(listing ?? undefined, true), "answers at once").toBe(false);
+  });
+
+  it("retry's clause names the lease wait", () => {
+    const w = worktree(WAITING);
+    mkdirSync(join(w.root, "test"), { recursive: true });
+    writeFileSync(join(w.root, "test/new.test.ts"), "");
+    const rel = "test/new.test.ts" as RelativePath;
+    const answer = notKeyed(
+      w.store,
+      { root: w.root, worktreeId: w.id, rel, shown: rel, given: rel },
+      [],
+    );
+    expect(answer.unlisted).toBe(true);
+    expect(answer.text).toContain(`because ${LINE}`);
+    expect(answer.text).not.toContain("first code edit");
   });
 });

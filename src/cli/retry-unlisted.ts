@@ -5,7 +5,7 @@ import { readPolicy } from "../core/daemon/policy.js";
 import { runsVitest } from "../core/daemon/runner.js";
 import { createInputMatcher } from "../core/keys/glob.js";
 import { readHeader } from "../core/state/header.js";
-import { DORMANT_UNLISTED } from "../core/status/remote-status.js";
+import { dormantUnlisted, readRemoteSummary } from "../core/status/remote-status.js";
 import { shellWord } from "../core/text.js";
 import type { AbsolutePath, WorktreeId } from "../core/types/common.js";
 import type { Policy } from "../core/types/policy.js";
@@ -98,10 +98,10 @@ function unkeyedPath(
   if (!stat.isFile() || !mayList(root, rel, policy)) return { kind: "unlisted-name" };
   const header = readHeader(store, worktreeId, undefined, keys);
   if (header.testFilesListed !== true) {
-    // Spec 026 D14.6: a dormant remote is why, not a start still going on.
+    // Spec 026 D14.6: a dormant remote is why, not a start still going on; D21.4: or a lease wait.
     const clause =
       header.remoteState === "dormant"
-        ? DORMANT_UNLISTED
+        ? dormantUnlisted(readRemoteSummary(store, worktreeId))
         : "the daemon has not listed this worktree's test files yet";
     return { kind: "unlisted", clause };
   }
