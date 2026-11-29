@@ -174,6 +174,10 @@ export interface DaemonSetup {
   readonly now?: () => number;
   /** While it holds, every host's connect fails as unreachable. */
   readonly unreachable?: () => boolean;
+  /** Row 026-54: told when a stack that waited for a lease got one. */
+  readonly onBound?: () => void;
+  /** Row 026-54: how often a waiting stack reads the registry. */
+  readonly leaseRetryMs?: number;
 }
 
 /** A daemon's remote for the worktree at `root` of `repo`. */
@@ -216,6 +220,8 @@ export function daemonAt(repo: StackRepo, root: string, setup: DaemonSetup = {})
     daemonLive: () => "alive",
     ...(setup.heartbeatMs === undefined ? {} : { heartbeatMs: setup.heartbeatMs }),
     ...(setup.now === undefined ? {} : { now: setup.now }),
+    ...(setup.onBound === undefined ? {} : { onBound: setup.onBound }),
+    ...(setup.leaseRetryMs === undefined ? {} : { leaseRetryMs: setup.leaseRetryMs }),
     startHost: async (options) => {
       const target = options.target.destination;
       started.push(`${target} ${options.runner}`);

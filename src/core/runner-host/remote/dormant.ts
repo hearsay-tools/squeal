@@ -15,8 +15,20 @@ import { type RemoteLane, type RemoteRunner, startOf } from "./settings.js";
 export interface RemoteDormancy {
   /** D14.2: no connect, acquire or remote planning call is made while this holds. */
   dormant(): boolean;
-  /** D14.5: ends the dormancy for this daemon's life; the lanes connect. Idempotent. */
-  wake(): void;
+  /**
+   * D14.5: ends the dormancy for this daemon's life; the lanes connect.
+   * Idempotent. Spec 026 D21.3 (row 026-54): a stack's wake answers its
+   * walk, which ends once a pool is bound or none is.
+   */
+  wake(): void | Promise<void>;
+  /**
+   * D21.3: a wake that finds no pool free leaves the remote dormant and
+   * waiting for a lease, so the scheduler keeps the work owed (`whenFull:
+   * "wait"`). Absent: never.
+   */
+  waitsForLease?(): boolean;
+  /** D21.3: resolves once no walk is in flight. Absent: none ever is. */
+  settled?(): Promise<void>;
   /**
    * D14.2: the runner the policy uses that the lane leaves to local hosts,
    * which kept the start eager; `null`: none, or the lane starts `eager`.

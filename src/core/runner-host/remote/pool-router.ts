@@ -12,6 +12,7 @@ import type {
 } from "./daemon-lane.js";
 import { type RemoteDormancy, runnersUsed } from "./dormant.js";
 import { HEARTBEAT_MS, ownerOf } from "./lease.js";
+import { LEASE_RETRY_MS, LeaseWatch, Passes, poolHasRoom, retryTimer } from "./lease-wait.js";
 import {
   isLocalPool,
   type LanePool,
@@ -20,6 +21,7 @@ import {
   type RemoteStack,
 } from "./pools.js";
 import type { Liveness } from "./prune-unused.js";
+import type { RemoteRunner } from "./settings.js";
 import type { CarriedSlot } from "./share-lease.js";
 import {
   claimSlot,
@@ -31,6 +33,7 @@ import {
 } from "./slot-lease.js";
 import {
   type LaneReport,
+  LEASE_WAIT_TEXT,
   poolNames,
   REMOTE_POOL_TOPIC,
   REMOTE_SUMMARY_TOPIC,
@@ -55,8 +58,14 @@ import {
  * cloud spend); unreachable, it loses its slot and its machine and the
  * walk goes on. No pool bound: `whenFull` (D21): `"local"` runs here with
  * no slot; `"not-run"` leaves the work not run and the stack dormant
- * again, so the next wake walks again. Until row 026-54, `"wait"` is
- * `"not-run"`. Once bound, the daemon never walks again (D20.6).
+ * again, so the next wake walks again; `"wait"` (row 026-54) leaves the
+ * stack dormant, waiting for a lease: the scheduler keeps the work owed
+ * (`waitsForLease`), and a timer (`lease-wait.ts`) walks again once a pool
+ * shows room; a walk it started that binds calls `onBound`, so the owed
+ * work runs. An unavailable pool is passed untried for a minute. Once
+ * bound, the daemon never walks again (D20.6); a later reach that finds
+ * the bound pool full under `"wait"` leaves its files not run, and the
+ * timer claims the slot once the pool shows room, then calls `onBound`.
  *
  * A runner wrapped before the bind (D20.7) is `spec.local`'s, its members
  * unchanged: its calls during a walk wait for it (so no file runs here
@@ -157,6 +166,13 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
   let heartbeat: NodeJS.Timeout | null = null;
   /** Every slot holder made, so the exit closes and releases each (B2). */
   const slots = new Set<RouterSlot>();
+  const watch = new LeaseWatch({
+    env,
+    now,
+    scope: ownerOf({ worktreeId }).scope,
+    ...live,
+  });
+  const retry = retryTimer(options.leaseRetryMs ?? LEASE_RETRY_MS, exiting.signal, options.log);
 
   const summarize = () => {
     say(stackSummaryLine(state, names, passed), REMOTE_SUMMARY_TOPIC);
@@ -194,6 +210,7 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
     bound.remote === null ? (spec.here ?? spec.local) : bound.remote.wrap(spec);
 
   const bind = (bound: Binding, line: StackState) => {
+    retry.stop();
     binding = bound;
     state = line;
     for (const entry of entries)
@@ -231,10 +248,10 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
         state = { kind: "remote", pool: name, line };
         summarize();
       },
-      // D20.8: a reach that finds the pool full goes by `whenFull`; until row 026-54 "wait" is "not-run".
+      // D20.8: a reach that finds the pool full goes by `whenFull`; "wait" leaves it not run for now.
       whenLost: () => (full() ? (stack.whenFull === "local" ? "local" : "not-run") : pool.whenLost),
       slot,
-      poolFull: () => fullNow(slot, name),
+      poolFull: () => fullNow(slot, name, pool.maxLeases),
     });
     const tried: Attempt = { remote, made: new Map() };
     attempt = tried;
@@ -264,44 +281,94 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
    * (one registry edit, bounded by its lock; it never waits for a lease),
    * and full. `null`: held, or free and claimed now.
    */
-  const fullNow = async (slot: RouterSlot, name: string): Promise<string | null> => {
+  const fullNow = async (
+    slot: RouterSlot,
+    name: string,
+    loaded: number | undefined,
+  ): Promise<string | null> => {
     if (slot.held() !== null || (await slot.claim())) return null;
     const claim = slot.last();
     const counts = claim?.kind === "full" ? ` ${claim.leased}/${claim.maxLeases}` : "";
-    return `pool ${name} full${counts} (whenFull "${stack.whenFull}")`;
+    if (stack.whenFull !== "wait")
+      return `pool ${name} full${counts} (whenFull "${stack.whenFull}")`;
+    // D21.3: the files wait for the slot, claimed once the pool shows room.
+    retry.start(() => claimWhenFree(slot, name, loaded));
+    return `pool ${name} full${counts}, ${LEASE_WAIT_TEXT} (whenFull "wait")`;
+  };
+
+  /** D20.8, D21.3: the bound pool's slot claimed once it shows room; then the owed work runs. */
+  const claimWhenFree = async (slot: RouterSlot, name: string, loaded: number | undefined) => {
+    if (slot.held() !== null) return retry.stop();
+    // D20.10: no claim starts once the exit began.
+    if (exiting.signal.aborted || !poolHasRoom(watch.context, name, loaded)) return;
+    if (!(await slot.claim(exiting.signal)) || exiting.signal.aborted) return;
+    retry.stop();
+    options.log(`pool ${name}: a lease was free again; the files left waiting run`);
+    // The files run as any reach of the pool does: its machine next (D15.3), else its `whenLost`.
+    options.onBound?.();
+  };
+
+  /** D20.3, D21.3: whether the walk passes `pool` untried: not eligible, or resting after an outage. */
+  const untried = (
+    pool: RemotePool,
+    name: string,
+    used: readonly RemoteRunner[],
+    passes: Passes,
+  ) => {
+    const lacks = isLocalPool(pool)
+      ? undefined
+      : used.find((runner) => !pool.runners.includes(runner));
+    if (lacks !== undefined) passes.pass(`${name} lacks ${lacks}`, `${name} lacks ${lacks}`);
+    // D21.3: a pool found unavailable less than a minute ago is passed untried.
+    else if (watch.resting(name))
+      passes.unavailable(name, `${name} unreachable (tried less than a minute ago)`, false);
+    else return false;
+    return true;
+  };
+
+  /** D19.3: `slot` claimed for the walk: `"go"`, or passed as full or unavailable, or the exit came. */
+  const claimed = async (
+    slot: RouterSlot,
+    name: string,
+    signal: AbortSignal,
+    passes: Passes,
+  ): Promise<"go" | "pass" | "aborted"> => {
+    let failed: unknown = null;
+    const free = await slot.claim(signal).catch((error: unknown) => {
+      failed = error;
+      return null;
+    });
+    if (signal.aborted) {
+      await slot.release();
+      return "aborted";
+    }
+    if (free === null) {
+      passes.unavailable(name, `${name} unavailable (${String(failed)})`);
+      return "pass";
+    }
+    const claim = slot.last();
+    if (claim?.kind !== "full") return "go";
+    const counts = `${claim.leased}/${claim.maxLeases}`;
+    passes.pass(`${name} full ${counts}`, `${name} ${counts}`);
+    watch.full(name, claim.maxLeases);
+    return "pass";
   };
 
   /** One walk of the stack (D20.3 to D20.5, D21). */
   const walkOnce = async (signal: AbortSignal): Promise<void> => {
-    const passing: string[] = [];
-    passed = passing;
+    const passes = new Passes(watch);
+    passed = passes.passing;
+    watch.reset();
     const used = runnersUsed(options.root, options.policy());
     for (const pool of stack.pools) {
       if (signal.aborted) return;
       const name = pool.name ?? pool.provider;
-      if (!isLocalPool(pool)) {
-        const lacks = used.find((runner) => !pool.runners.includes(runner));
-        if (lacks !== undefined) {
-          passing.push(`${name} lacks ${lacks}`);
-          continue;
-        }
-      }
-      // B1: every named pool claims, its cap read live: one loaded with none may have one now.
+      if (untried(pool, name, used, passes)) continue;
+      // Review 0.1.672 B1: every named pool claims, its cap read live: one loaded with none may have one now.
       const slot = slotOf({ ...pool, name });
-      const free = await slot.claim(signal).catch((error: unknown) => {
-        if (!signal.aborted) passing.push(`${name} unavailable (${String(error)})`);
-        return null;
-      });
-      if (signal.aborted) {
-        await slot.release();
-        return;
-      }
-      if (free === null) continue;
-      const claim = slot.last();
-      if (claim?.kind === "full") {
-        passing.push(`${name} full ${claim.leased}/${claim.maxLeases}`);
-        continue;
-      }
+      const go = await claimed(slot, name, signal, passes);
+      if (go === "aborted") return;
+      if (go === "pass") continue;
       if (isLocalPool(pool)) {
         bind(
           { pool: name, remote: null, slot },
@@ -312,7 +379,8 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       const outcome = await tryRemote(pool, name, slot, signal);
       if (signal.aborted) return;
       if (outcome.state === "ready" || outcome.state === "refused") return;
-      passing.push(
+      passes.unavailable(
+        name,
         `${name} unreachable${outcome.reason === undefined ? "" : ` (${outcome.reason})`}`,
       );
     }
@@ -321,10 +389,24 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       bind({ pool: null, remote: null, slot: null }, { kind: "here" });
       return;
     }
-    state = { kind: "none", whenFull: stack.whenFull };
+    state =
+      stack.whenFull === "wait"
+        ? { kind: "waiting", pools: passes.waits }
+        : { kind: "none", whenFull: stack.whenFull };
     tellPool(null);
     summarize();
-    options.log(`remote ${router.label}: no pool bound (${passing.join("; ")})`);
+    options.log(`remote ${router.label}: no pool bound (${passes.passing.join("; ")})`);
+    // D21.3: a timer the exit stops walks again once a pool shows room.
+    if (stack.whenFull === "wait") retry.start(walkWhenFree);
+  };
+
+  /** D21.3: a walk once a pool shows room; one that binds runs the owed work (`onBound`). */
+  const walkWhenFree = async () => {
+    if (binding !== null) return retry.stop();
+    if (walking !== null || !watch.room()) return;
+    startWalk();
+    await walking;
+    if (binding !== null && !exiting.signal.aborted) options.onBound?.();
   };
 
   const startWalk = () => {
@@ -386,8 +468,13 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
   const dormancy: RemoteDormancy = {
     dormant: () =>
       binding === null && walking === null && state.kind !== "here" && !exiting.signal.aborted,
-    wake: startWalk,
+    wake: () => {
+      startWalk();
+      return walking ?? Promise.resolve();
+    },
     keptEagerBy: () => null,
+    waitsForLease: () => stack.whenFull === "wait",
+    settled: () => walking ?? Promise.resolve(),
   };
 
   if (stack.start === "eager") startWalk();
@@ -419,6 +506,7 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       stopBeating();
       attempt?.remote.beginExit();
       await walking;
+      await retry.inFlight();
       const bound = binding;
       if (bound?.remote != null) {
         bound.remote.beginExit();

@@ -143,6 +143,15 @@ export interface DaemonRemoteOptions {
    */
   readonly onRecovered?: () => void;
   /**
+   * Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one:
+   * a walk its retry timer started bound a pool, or the bound pool's slot
+   * was claimed again after a reach found it full. The scheduler runs the
+   * work owed meanwhile. Absent: none.
+   */
+  readonly onBound?: () => void;
+  /** D21.3: how often a stack waiting for a lease reads the registry; absent, `LEASE_RETRY_MS`. For tests. */
+  readonly leaseRetryMs?: number;
+  /**
    * Row 026-38 (#304): the paths of a remote run's observation that its
    * reader's key keeps, which the run's proof weighs
    * (`RemoteLaneOptions.provenObserved`). Absent: every observed path.

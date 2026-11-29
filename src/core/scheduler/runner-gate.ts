@@ -47,7 +47,12 @@ const ADAPTER_RUNNERS: ReadonlyMap<string, GatedRunner> = new Map<string, GatedR
 /** Spec 026 D14.2: what the gate reads of a remote's dormancy (`remote/dormant.ts`). */
 export interface Dormancy {
   dormant(): boolean;
-  wake(): void;
+  /** D14.5; D21.3 (row 026-54): a stack's wake answers its walk. */
+  wake(): void | Promise<void>;
+  /** D21.3: a wake that finds no pool free keeps the remote dormant, waiting for a lease. */
+  waitsForLease?(): boolean;
+  /** D21.3: resolves once no walk is in flight. */
+  settled?(): Promise<void>;
 }
 
 /** One explicit request's hold on the runners it opened (`RunnerGate.hold`). */
@@ -67,6 +72,8 @@ export class RunnerGate {
   readonly #owed = new Map<GatedRunner, { paths: InvalidatedPath[]; recheck: boolean }>();
   /** Spec 026 D14.2: the remote lane's dormancy; absent: no lane, never dormant. */
   #remote: Dormancy | null = null;
+  /** Spec 026 D21.3: told when a stack that waited for a lease got one (`remoteBound`). */
+  readonly #bound = new Set<() => void>();
 
   constructor(private readonly policy: () => Policy) {}
 
@@ -80,9 +87,40 @@ export class RunnerGate {
     return this.#remote?.dormant() ?? false;
   }
 
-  /** D14.5: wakes a dormant remote for the daemon's life. */
-  wakeRemote(): void {
-    this.#remote?.wake();
+  /**
+   * D14.5: wakes a dormant remote for the daemon's life. D21.3: resolves
+   * once a stack's walk ended; else at once.
+   */
+  wakeRemote(): Promise<void> {
+    return Promise.resolve(this.#remote?.wake());
+  }
+
+  /**
+   * Spec 026 D21.3 (row 026-54): a wake that finds no pool free leaves the
+   * remote dormant and waiting for a lease (`whenFull: "wait"`), so the work
+   * stays owed until `remoteBound`.
+   */
+  waitsForLease(): boolean {
+    return this.#remote?.waitsForLease?.() ?? false;
+  }
+
+  /** D21.3: resolves once the remote's walk in flight, if any, ended. */
+  remoteSettled(): Promise<void> {
+    return this.#remote?.settled?.() ?? Promise.resolve();
+  }
+
+  /**
+   * D21.3: a stack that waited for a lease got one (the daemon's
+   * `DaemonRemoteOptions.onBound`); each listener runs the owed work.
+   */
+  remoteBound(): void {
+    for (const listener of this.#bound) listener();
+  }
+
+  /** D21.3: `listener` runs at each `remoteBound` until the returned function is called. */
+  onRemoteBound(listener: () => void): () => void {
+    this.#bound.add(listener);
+    return () => this.#bound.delete(listener);
   }
 
   /** The runner of a composite member, by its adapter name; `null`: never gated. */

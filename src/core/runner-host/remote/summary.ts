@@ -134,13 +134,16 @@ export type StackState =
   | { readonly kind: "remote"; readonly pool: string; readonly line: string }
   | { readonly kind: "local"; readonly pool: string; readonly lease: string | null }
   | { readonly kind: "here" }
-  | { readonly kind: "none"; readonly whenFull: string };
+  | { readonly kind: "none"; readonly whenFull: string }
+  | { readonly kind: "waiting"; readonly pools: readonly string[] };
 
 /**
  * D23.1: the summary line of a stacked entry. `passed` names each pool the
  * walk passed and why (`local full 2/2`, `lan-1 unreachable (...)`). A
  * dormant line, and the line after a walk that bound none, match `^\S+
  * dormant: ` (`remote-status.ts`), so a listing wait settles at once.
+ * D21.3: waiting for a lease, each pool's state as `local 2/2`, `lan-1
+ * unreachable` or `lan-1 lacks jest`.
  */
 export function stackSummaryLine(
   state: StackState,
@@ -165,5 +168,15 @@ export function stackSummaryLine(
       return `stack: runs are here, no pool free (${why}; whenFull "local")`;
     case "none":
       return `stack dormant: no pool free (${why}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`;
+    case "waiting":
+      return `stack dormant: ${LEASE_WAIT_TEXT}: ${state.pools.join(", ")}`;
   }
+}
+
+/** D21.3: what a stack waiting for a lease says, in its summary and in a reason of files not run. */
+export const LEASE_WAIT_TEXT = "waiting for lease";
+
+/** D21.3, D21.4: whether a reason of files not run names a lease wait; they run once a lease is claimed. */
+export function isLeaseWaitReason(reason: string): boolean {
+  return reason.includes(LEASE_WAIT_TEXT);
 }
