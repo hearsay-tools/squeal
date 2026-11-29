@@ -1,11 +1,10 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { daemonSuite, diagnose, type FixtureRepo, stopProcess } from "../daemon/helpers.js";
-import { git } from "../hash/git-repo.js";
 import { buildPluginDist } from "./spec-026-build.js";
 import { cliIn, served as servedIn } from "./spec-026-remote-fixture.js";
-import { poolOf, slice2World } from "./spec-026-slice2-fixture.js";
+import { configure, poolOf, slice2World } from "./spec-026-slice2-fixture.js";
 
 /*
  * Spec 026 row 026-56, Slice 2 cases 1 to 3 (D19.3, D20.3, D20.4): real
@@ -112,9 +111,13 @@ describe("spec 026 Slice 2 walk end to end (row 026-56)", { timeout: 600_000 }, 
   it("3. a failing remote.setup on the first pool binds it and does not spill", async () => {
     const world = await slice2World(suite);
     const { repo } = world;
-    withSetup(
+    configure(
       repo,
-      '#!/bin/sh\ncase "$HOME" in */lan-1) echo "no toolchain on lan-1" >&2; exit 3 ;; esac\n',
+      { remote: { setup: ".squeal/setup.sh" } },
+      {
+        ".squeal/setup.sh":
+          '#!/bin/sh\ncase "$HOME" in */lan-1) echo "no toolchain on lan-1" >&2; exit 3 ;; esac\n',
+      },
     );
     world.stack({ "lan-1": world.lan("lan-1", { maxLeases: 1 }), "lan-2": world.lan("lan-2") }, [
       "lan-1",
@@ -135,14 +138,3 @@ describe("spec 026 Slice 2 walk end to end (row 026-56)", { timeout: 600_000 }, 
     ).toEqual([["lan-1", repo.worktreeId]]);
   });
 });
-
-/** Commits `script` as `.squeal/setup.sh` and names it `remote.setup` in `squeal.config.json`. */
-function withSetup(repo: FixtureRepo, script: string): void {
-  const config = join(repo.root, "squeal.config.json");
-  const value = JSON.parse(readFileSync(config, "utf8")) as Record<string, unknown>;
-  writeFileSync(config, `${JSON.stringify({ ...value, remote: { setup: ".squeal/setup.sh" } })}\n`);
-  mkdirSync(join(repo.root, ".squeal"), { recursive: true });
-  writeFileSync(join(repo.root, ".squeal/setup.sh"), script, { mode: 0o755 });
-  git(repo.root, ["add", "-A"]);
-  git(repo.root, ["commit", "-qm", "remote setup"]);
-}

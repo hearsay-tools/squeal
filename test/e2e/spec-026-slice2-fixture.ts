@@ -8,6 +8,7 @@ import type { MachineRecord } from "../../src/core/runner-host/remote/provider.j
 import { remoteSettingsPath } from "../../src/core/runner-host/remote/settings.js";
 import { isSlot } from "../../src/core/runner-host/remote/slot-lease.js";
 import type { DaemonSuite, FixtureRepo } from "../daemon/helpers.js";
+import { git } from "../hash/git-repo.js";
 import { cliIn } from "./spec-026-remote-fixture.js";
 import { CACHE, ORIGIN, type Slice1World, slice1World } from "./spec-026-slice1-fixture.js";
 
@@ -148,4 +149,21 @@ export async function poolOf(
 ): Promise<{ remotePool?: string | null; remoteState?: string; remote?: string }> {
   const out = (await cliIn(suite, repo, "status", "--json")).stdout;
   return JSON.parse(out) as { remotePool?: string | null; remoteState?: string; remote?: string };
+}
+
+/** Merges `more` into the fixture's `squeal.config.json` and commits it with `files`. */
+export function configure(
+  repo: FixtureRepo,
+  more: Record<string, unknown>,
+  files: Record<string, string> = {},
+): void {
+  const config = join(repo.root, "squeal.config.json");
+  const value = JSON.parse(readFileSync(config, "utf8")) as Record<string, unknown>;
+  writeFileSync(config, `${JSON.stringify({ ...value, ...more })}\n`);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo.root, path)), { recursive: true });
+    writeFileSync(join(repo.root, path), text, { mode: 0o755 });
+  }
+  git(repo.root, ["add", "-A"]);
+  git(repo.root, ["commit", "-qm", "configure"]);
 }
