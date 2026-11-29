@@ -62,6 +62,13 @@ export interface MachineRequest {
    * for; its record carries it. Absent: a legacy entry's anonymous pool.
    */
   readonly pool?: string;
+  /**
+   * Spec 026 D22 (row 026-55): the index of the capped pool's slot the
+   * daemon holds as the machine is acquired. An `ssh` provider keeps one
+   * tree per slot (`slotTreeDir`). Absent: no slot is held (no cap, or a
+   * legacy entry).
+   */
+  readonly slotIndex?: number;
 }
 
 /**

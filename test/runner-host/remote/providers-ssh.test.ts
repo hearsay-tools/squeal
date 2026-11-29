@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { slotTreeDir } from "../../../src/core/runner-host/remote/connect.js";
 import { STATIC_CAPABILITIES } from "../../../src/core/runner-host/remote/provider.js";
 import { sshProvider } from "../../../src/core/runner-host/remote/providers/ssh.js";
 import { sshArgs } from "../../../src/core/runner-host/remote/ssh.js";
@@ -62,6 +63,19 @@ describe("the ssh provider (row 026-10)", () => {
     await expect(machine.wake()).resolves.toBeUndefined();
     await expect(machine.sleep()).resolves.toBeUndefined();
     await expect(machine.release("worktree-removed")).resolves.toBeUndefined();
+  });
+
+  it("takes the slot's tree with a slot held, and names none without (row 026-55, D22)", async () => {
+    const config = { target: "lan-1", node: "node", cache: "c" };
+    const slotted = await sshProvider.acquire({ ...REQUEST, slotIndex: 1 }, config);
+    expect(slotted.places).toEqual({
+      node: "node",
+      cache: "c",
+      tree: slotTreeDir("c", "/repo", 1),
+    });
+    // No slot (no `maxLeases`, a legacy entry): the places of today, the per-worktree tree.
+    const plain = await sshProvider.acquire(REQUEST, config);
+    expect(plain.places).toEqual({ node: "node", cache: "c" });
   });
 
   it("passes its args to ssh", async () => {

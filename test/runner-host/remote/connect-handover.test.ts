@@ -7,7 +7,9 @@ import { squealVersion } from "../../../src/core/daemon/version.js";
 import { worktreeIdOfRealPath } from "../../../src/core/fs/git-layout.js";
 import type { RemotePlaces } from "../../../src/core/runner-host/remote/bundle.js";
 import {
+  isSlotTree,
   repositoryTreeDir,
+  slotTreeDir,
   startRemoteHost,
   treeDir,
 } from "../../../src/core/runner-host/remote/connect.js";
@@ -123,5 +125,53 @@ describe("a shareable machine's tree handed to another worktree (row 026-47, D16
         worktreeId: worktreeIdOfRealPath(root),
       });
     }
+  });
+});
+
+describe("a slot's tree on a capped ssh pool (row 026-55, D22)", SLOW, () => {
+  it("is named by the slot, apart from the repository's tree", () => {
+    const tree = slotTreeDir(CACHE, "the-repo", 1);
+    expect(tree).toBe(`${repositoryTreeDir(CACHE, "the-repo")}-slot-1`);
+    expect(isSlotTree(tree)).toBe(true);
+    expect(isSlotTree(repositoryTreeDir(CACHE, "the-repo"))).toBe(false);
+    expect(isSlotTree(treeDir(STATIC, "/w/a"))).toBe(false);
+  });
+
+  it("keeps its sibling slots, cleans for another worktree, and not for its own again", async () => {
+    const { home, ssh } = remote();
+    const slot0 = { ...STATIC, tree: slotTreeDir(CACHE, "the-repo", 0) };
+    const slot1 = { ...STATIC, tree: slotTreeDir(CACHE, "the-repo", 1) };
+    const tree = join(home, slot0.tree);
+    const a = worktree();
+    const b = worktree();
+    await (await connect(b, ssh, slot1)).close();
+    await connect(a, ssh, slot0);
+    // D22: the sibling slot is another worktree's in use; no attach removes it.
+    expect(existsSync(join(home, slot1.tree, "owner.json"))).toBe(true);
+    const leave = (path: string) => {
+      mkdirSync(dirname(join(tree, "root", path)), { recursive: true });
+      writeFileSync(join(tree, "root", path), "export {};\n");
+    };
+    leave("test/made-by-a.test.ts");
+    leave("node_modules/.cache/x.js");
+    mkdirSync(join(tree, "root/.git"), { recursive: true });
+    writeFileSync(join(tree, "root/.git/HEAD"), "ref: refs/heads/main\n");
+
+    // A takes its own slot again: nothing is cleaned.
+    const again = await connect(a, ssh, slot0);
+    expect((await again.testFiles()).map((f) => f.path)).toContain("test/made-by-a.test.ts");
+    await again.close();
+
+    // C takes the slot A freed: A's leftovers go, `node_modules` and `.git` stay.
+    const c = worktree();
+    const third = await connect(c, ssh, slot0);
+    expect((await third.testFiles()).map((f) => f.path)).not.toContain("test/made-by-a.test.ts");
+    expect(existsSync(join(tree, "root/test/made-by-a.test.ts"))).toBe(false);
+    expect(existsSync(join(tree, "root/node_modules/.cache/x.js"))).toBe(true);
+    expect(existsSync(join(tree, "root/.git/HEAD"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(tree, "owner.json"), "utf8"))).toEqual({
+      worktreeId: worktreeIdOfRealPath(c),
+    });
+    expect(existsSync(join(home, slot1.tree, "owner.json"))).toBe(true);
   });
 });

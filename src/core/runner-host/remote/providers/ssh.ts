@@ -1,3 +1,4 @@
+import { slotTreeDir } from "../connect.js";
 import {
   type MachineRecord,
   type RemoteMachine,
@@ -12,6 +13,10 @@ import { argumentList, placesProblem, unknownKey } from "./config.js";
  * its SSH destination, as spec 021 Part 3 did: no capability, and `wake`,
  * `sleep` and `release` do nothing. Its config is the entry's `target`,
  * `node` and `cache`, and `args`: extra ssh flags before the destination.
+ *
+ * Spec 026 D22 (row 026-55): acquired with a slot of a capped pool
+ * (`MachineRequest.slotIndex`), the tree is that slot's (`slotTreeDir`);
+ * else the per-worktree directory of today.
  */
 
 const KEYS = ["target", "args", "node", "cache"] as const;
@@ -58,7 +63,15 @@ export const sshProvider: RemoteMachineProvider = {
     staticMachine(
       config.target as string,
       (config.args as readonly string[] | undefined) ?? [],
-      { node: config.node as string, cache: config.cache as string },
+      {
+        node: config.node as string,
+        cache: config.cache as string,
+        ...(request.slotIndex === undefined
+          ? {}
+          : {
+              tree: slotTreeDir(config.cache as string, request.repositoryKey, request.slotIndex),
+            }),
+      },
       request.env,
     ),
   reattach: (record: MachineRecord, _config, env) =>

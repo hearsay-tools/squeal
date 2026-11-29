@@ -148,7 +148,8 @@ export interface RemoteHostOptions {
   /**
    * Spec 026 D16.1: the tree is the machine's only one, one per repository
    * (`places.tree` set), so the others there go at a new owner's first
-   * attach. `startRemoteHost` sets it from `places`. Absent: false.
+   * attach. `startRemoteHost` sets it from `places`; never for a slot's
+   * tree (D22), whose siblings are other slots in use. Absent: false.
    */
   readonly soleTree?: boolean;
 }
@@ -176,6 +177,25 @@ export function repositoryHash(repositoryKey: string): string {
 /** D16.1: the one tree of the repository `repositoryKey` on a shareable machine whose cache is `cache`. */
 export function repositoryTreeDir(cache: string, repositoryKey: string): string {
   return `${cache}/squeal/trees/repo-${repositoryHash(repositoryKey).slice(0, 16)}`;
+}
+
+/**
+ * Spec 026 D22 (row 026-55): the tree of lease `slotIndex` of an `ssh`
+ * pool with `maxLeases`, one per slot of the repository `repositoryKey`.
+ * Its siblings are other slots in use, so it is never a sole tree (D16.1).
+ */
+export function slotTreeDir(cache: string, repositoryKey: string, slotIndex: number): string {
+  return `${repositoryTreeDir(cache, repositoryKey)}-slot-${slotIndex}`;
+}
+
+/** D22: whether the tree directory `tree` is a slot's (`slotTreeDir`). */
+export function isSlotTree(tree: string): boolean {
+  return /\/repo-[0-9a-f]{16}-slot-\d+$/.test(tree);
+}
+
+/** D16.1, D22: a provider's tree is the machine's only one, unless it is a slot's. */
+function soleTree(places: RemotePlaces): boolean {
+  return places.tree !== undefined && !isSlotTree(places.tree);
 }
 
 /** The remote command that runs the host from the copied bundle over the tree at `tree`. */
@@ -251,7 +271,7 @@ export async function startRemoteHost(options: RemoteHostOptions): Promise<Remot
   const host = await remoteHostOver(
     channelOf(spawnSsh(target, command)),
     ensured.check.node,
-    { ...options, options: adapterOptions, soleTree: places.tree !== undefined },
+    { ...options, options: adapterOptions, soleTree: soleTree(places) },
     setup === null ? undefined : look,
   );
   const git = ensured.check.git;

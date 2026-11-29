@@ -505,8 +505,13 @@ export function shareMachine(options: ShareOptions): MachineShare {
     const leased = leases();
     const claimed = await claimFirst(leased);
     if (machine === null) {
+      const slotIndex = heldSlotIndex(options.slot);
       const acquired = await provider.acquire(
-        claimed === null ? asked : { ...asked, claimed },
+        {
+          ...asked,
+          ...(claimed === null ? {} : { claimed }),
+          ...(slotIndex === null ? {} : { slotIndex }),
+        },
         lane.providerConfig,
       );
       // Acquired during the exit too: recorded, and `release` waits for this and releases it.
@@ -827,4 +832,16 @@ export function shareMachine(options: ShareOptions): MachineShare {
       return releasing;
     },
   };
+}
+
+/**
+ * Spec 026 D22 (row 026-55): the index of the slot `slot` holds now, read
+ * from its record's id (`slotId`: `slot:<pool>:<slotIndex>`); `null` when
+ * none is held. The router claimed it before the acquire (D20.3).
+ */
+export function heldSlotIndex(slot: CarriedSlot | undefined): number | null {
+  const held = slot?.held() ?? null;
+  if (held === null) return null;
+  const index = /:(\d+)$/.exec(held.id)?.[1];
+  return index === undefined ? null : Number(index);
 }
