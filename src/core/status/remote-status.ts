@@ -102,6 +102,29 @@ export const DORMANT_UNLISTED =
   "tests not listed: remote dormant (starts on first code edit or squeal run)";
 
 /**
+ * Spec 026 D21.3, D21.4 (row 026-54): the pools a stack waits on for a
+ * lease, as its summary names them (`local 2/2, lan-1 unreachable`);
+ * `null`: the summary names no lease wait.
+ */
+export function leaseWaitOf(summary: string | undefined): string | null {
+  const match =
+    summary === undefined ? null : /^\S+ dormant: waiting for lease: (.*)$/.exec(summary);
+  return match === null ? null : (match[1] ?? "");
+}
+
+/**
+ * D14.6; D21.4: the unlisted line of a dormant worktree, from its summary:
+ * a stack waiting for a lease says so and that the work runs once one is
+ * free, not that it starts on the first code edit.
+ */
+export function dormantUnlisted(summary: string | undefined): string {
+  const pools = leaseWaitOf(summary);
+  return pools === null
+    ? DORMANT_UNLISTED
+    : `tests not listed: remote dormant, waiting for a lease (${pools}); they run once one is free`;
+}
+
+/**
  * The snapshot's `listingFailed` field: the reason of the latest listing
  * failure at the current revision, while the live daemon has listed no test
  * file. A note of an earlier revision, or one a stopped daemon left, says nothing.
@@ -139,14 +162,14 @@ export function remoteLines(s: Pick<StatusSnapshot, "remote">): string[] {
 
 /**
  * The unlisted line: why the listing failed, that the remote is dormant
- * (D14.6: it never borrows another worktree's list), or that Squeal is
- * still starting (`fallback`).
+ * (D14.6: it never borrows another worktree's list; D21.4: or waits for a
+ * lease), or that Squeal is still starting (`fallback`).
  */
 export function unlistedText(
-  s: Pick<StatusSnapshot, "listingFailed" | "remoteState">,
+  s: Pick<StatusSnapshot, "listingFailed" | "remoteState" | "remote">,
   fallback: string,
 ): string {
   if (s.listingFailed === undefined)
-    return s.remoteState === "dormant" ? DORMANT_UNLISTED : fallback;
+    return s.remoteState === "dormant" ? dormantUnlisted(s.remote) : fallback;
   return `The daemon could not list this worktree's test files: ${s.listingFailed}. It lists them again at the next revision.`;
 }
