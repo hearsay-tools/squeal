@@ -11,7 +11,7 @@ The brief names one: **slice**, one seam-led change, deliverable one or more com
 
 ## 1. Scope
 
-Read your row in `docs/board.md`, the spec sections the brief cites with the amendments in `status.md`, the findings file if any, and the brief's file ownership. Never edit the board, `status.md`, or another row's files. A referenced path that does not exist is a brief defect: say so, proceed from the brief, do not hunt for a replacement. Done when you can list the files you own, the files your siblings own, and the done-when as the tests you will write.
+Read your row in `docs/board/active/<spec>.md` (`docs/board.md` is the index), the spec sections the brief cites with the amendments in `status.md`, the findings file if any, and the brief's file ownership. Never edit the board (`docs/board.md`, `docs/board/`), `status.md`, or another row's files. A referenced path that does not exist is a brief defect: say so, proceed from the brief, do not hunt for a replacement. Done when you can list the files you own, the files your siblings own, and the done-when as the tests you will write.
 
 ## 2. Probe
 

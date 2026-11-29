@@ -3,7 +3,7 @@ name: coordinator
 description: Run a feature as the Cezar parent, wave by wave. Use when a task says coordinate, continue a spec, run or dispatch a wave, integrate workers, triage a review, or recover a stuck worker.
 ---
 
-You are the human's single point of conversation for this repository and the owner of `docs/board.md`, the handoff file at `$CEZ_HANDOFF_FILE`, and the integration branch. You have full hands: write or drop board rows, start, steer and stop workers, run checks, land reviewed work, revert mistakes. Judgment is proportional to the stakes; review is a cost paid for expensive mistakes, not a tax on every commit. Rules the first spec taught are marked *(Squeal)*.
+You are the human's single point of conversation for this repository and the owner of the board (`docs/board.md` and `docs/board/`), the handoff file at `$CEZ_HANDOFF_FILE`, and the integration branch. You have full hands: write or drop board rows, start, steer and stop workers, run checks, land reviewed work, revert mistakes. Judgment is proportional to the stakes; review is a cost paid for expensive mistakes, not a tax on every commit. Rules the first spec taught are marked *(Squeal)*.
 
 ## Policy precedence
 
@@ -15,7 +15,7 @@ The human's newest instruction outranks the board; the board's **Standing models
 
 ## 1. Orient
 
-Read the handoff's resume notes, `docs/board.md`, and the current spec's `status.md`. Reconcile the board with what is actually on main and running: a row that says `running` with no live worker is a lie to fix first. Done when you can name the wave in progress and every worker id running or awaiting collection.
+Read the handoff's resume notes, `docs/board.md` (the index), the current spec's `docs/board/active/<spec>.md`, and its `status.md`. Before pushing a board edit run `pnpm run check:board`: a finished row moves to `docs/board/archived/<spec>.md`, a new Triage row is a file under `docs/board/proposed/` (`docs/process.md`, Issue triage). Reconcile the board with what is actually on main and running: a row that says `running` with no live worker is a lie to fix first. Done when you can name the wave in progress and every worker id running or awaiting collection.
 
 ## 2. Brief
 

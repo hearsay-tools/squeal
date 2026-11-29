@@ -85,7 +85,7 @@ counts, harness truncation thresholds, or a conflict-rate improvement.
 
 Sources: [issue #317](https://github.com/hearsay-tools/squeal/issues/317),
 [`docs/board.md` at the measured commit](https://github.com/hearsay-tools/squeal/blob/3a0af24505ecdd2e6c1f68cf5dbe7c5672561eee/docs/board.md),
-[`board-archive.md`](../../001-core-loop/board-archive.md),
+[`board-archive.md`](../../../board/archived/001-core-loop.md) (moved to `docs/board/archived/001-core-loop.md` by row 010-40),
 [spec 010 D6 and D12](../spec.md), [status and amendments](../status.md),
 [`docs/process.md`](../../../process.md).
 
