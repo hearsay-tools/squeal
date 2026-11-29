@@ -5,6 +5,8 @@ import { readInstallWait } from "../core/scheduler/install-wait.js";
 import { covers, readRefined } from "../core/scheduler/refined.js";
 import {
   DORMANT_UNLISTED,
+  dormantUnlisted,
+  leaseWaitOf,
   readRemoteSummary,
   remoteDormant,
 } from "../core/status/remote-status.js";
@@ -49,6 +51,11 @@ export interface SelectionUnlisted {
    * remote is dormant; it lists only once a code edit or a run wakes it.
    */
   readonly dormant?: true;
+  /**
+   * Spec 026 D21.4 (row 026-54): the dormant remote's unlisted line when it
+   * is a stack waiting for a lease (`dormantUnlisted`); absent: the plain one.
+   */
+  readonly text?: string;
 }
 
 /**
@@ -65,10 +72,12 @@ export function listingOf(
   if (rows.length === 0) {
     const awaiting = readInstallWait(store, worktreeId) !== null;
     if (awaiting || store.checkpoints.lastCompletedFull(worktreeId) === null) {
-      // D14.6: a dormant remote is why, while its summary says so.
-      return remoteDormant(readRemoteSummary(store, worktreeId))
+      // D14.6: a dormant remote is why, while its summary says so; D21.4: and a lease wait.
+      const summary = readRemoteSummary(store, worktreeId);
+      if (!remoteDormant(summary)) return { revision: null };
+      return leaseWaitOf(summary) === null
         ? { revision: null, dormant: true }
-        : { revision: null };
+        : { revision: null, dormant: true, text: dormantUnlisted(summary) };
     }
   }
   const latest = store.revisions.latest(worktreeId)?.number ?? 0;
@@ -182,9 +191,9 @@ export function withUnlisted(selection: NamedSelection, clock?: UnlistedClock): 
  * Without the time, a snapshot's or a wait's that found no daemon, only what
  * is not listed: no daemon may be starting.
  */
-export function unlistedText({ revision, paths, forMs, dormant }: SelectionUnlisted): string {
-  // Spec 026 D14.6: waiting again lists nothing until the remote wakes.
-  if (dormant === true) return capitalize(DORMANT_UNLISTED);
+export function unlistedText({ revision, paths, forMs, dormant, text }: SelectionUnlisted): string {
+  // Spec 026 D14.6: waiting again lists nothing until the remote wakes; D21.4: or a lease.
+  if (dormant === true) return capitalize(text ?? DORMANT_UNLISTED);
   const what =
     paths !== undefined
       ? `Squeal has not listed ${paths.join(", ")} here yet`
