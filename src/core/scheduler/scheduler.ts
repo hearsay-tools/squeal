@@ -796,7 +796,9 @@ class TierScheduler implements Scheduler {
       return;
     }
     // D21.3: a stack that may wait for a lease walks once, in `#wakeKeying`.
-    if (this.#gate?.waitsForLease() !== true) void this.#gate?.wakeRemote();
+    const gate = this.#gate;
+    if (gate !== undefined && !gate.waitsForLease())
+      void this.#wakes.track(() => gate.wakeRemote());
     this.#wakeLater(ALL_RUNNERS);
   }
 
