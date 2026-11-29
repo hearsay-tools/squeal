@@ -92721,22 +92721,33 @@ function createPoolRouter(router) {
   let attempt2 = null;
   let walking = null;
   let heartbeat = null;
+  const slots2 = /* @__PURE__ */ new Set();
   const summarize2 = () => {
     say(stackSummaryLine(state, names9, passed), REMOTE_SUMMARY_TOPIC);
   };
   const tellPool = (pool2) => say(pool2 ?? "", REMOTE_POOL_TOPIC);
-  const slotOf3 = (pool2) => routerSlot(pool2, {
-    claimant: {
-      pool: pool2.name,
-      repositoryKey: router.key,
-      worktreeId,
-      worktreeRoot: options.root
-    },
-    env,
-    now,
-    live,
-    log: options.log
-  });
+  const slotOf3 = (pool2) => {
+    const slot2 = routerSlot(pool2, {
+      claimant: {
+        pool: pool2.name,
+        repositoryKey: router.key,
+        worktreeId,
+        worktreeRoot: options.root
+      },
+      env,
+      now,
+      live,
+      log: options.log
+    });
+    slots2.add(slot2);
+    if (exiting.signal.aborted) slot2.close();
+    return slot2;
+  };
+  const stopBeating = () => {
+    if (heartbeat !== null) clearInterval(heartbeat);
+    heartbeat = null;
+    for (const slot2 of slots2) slot2.close();
+  };
   const build = (spec, bound) => bound.remote === null ? spec.here ?? spec.local : bound.remote.wrap(spec);
   const bind = (bound, line) => {
     binding = bound;
@@ -92759,7 +92770,7 @@ function createPoolRouter(router) {
     options.log(`remote ${router.label}: bound to ${bound.pool ?? "this machine"}`);
   };
   const tryRemote = async (pool2, name3, slot2, signal3) => {
-    const full = () => slot2?.last()?.kind === "full";
+    const full = () => slot2.last()?.kind === "full";
     let remote = null;
     remote = router.poolRemote({
       lane: pool2,
@@ -92771,7 +92782,8 @@ function createPoolRouter(router) {
       },
       // D20.8: a reach that finds the pool full goes by `whenFull`; until row 026-54 "wait" is "not-run".
       whenLost: () => full() ? stack.whenFull === "local" ? "local" : "not-run" : pool2.whenLost,
-      ...slot2 === null ? {} : { slot: slot2, poolFull: () => fullNow(slot2, name3) }
+      slot: slot2,
+      poolFull: () => fullNow(slot2, name3)
     });
     const tried = { remote, made: /* @__PURE__ */ new Map() };
     attempt2 = tried;
@@ -92784,7 +92796,7 @@ function createPoolRouter(router) {
         await remote.release().catch((error) => {
           options.log(`pool ${name3}: machine not released: ${String(error)}`);
         });
-        await slot2?.release();
+        await slot2.release();
       }
     }
     if (!signal3.aborted && (outcome2.state === "ready" || outcome2.state === "refused")) {
@@ -92815,27 +92827,25 @@ function createPoolRouter(router) {
           continue;
         }
       }
-      const slot2 = pool2.maxLeases === void 0 ? null : slotOf3({ ...pool2, name: name3 });
-      if (slot2 !== null) {
-        const free = await slot2.claim(signal3).catch((error) => {
-          if (!signal3.aborted) passing.push(`${name3} unavailable (${String(error)})`);
-          return null;
-        });
-        if (signal3.aborted) {
-          await slot2.release();
-          return;
-        }
-        if (free === null) continue;
-        const claim = slot2.last();
-        if (claim?.kind === "full") {
-          passing.push(`${name3} full ${claim.leased}/${claim.maxLeases}`);
-          continue;
-        }
+      const slot2 = slotOf3({ ...pool2, name: name3 });
+      const free = await slot2.claim(signal3).catch((error) => {
+        if (!signal3.aborted) passing.push(`${name3} unavailable (${String(error)})`);
+        return null;
+      });
+      if (signal3.aborted) {
+        await slot2.release();
+        return;
+      }
+      if (free === null) continue;
+      const claim = slot2.last();
+      if (claim?.kind === "full") {
+        passing.push(`${name3} full ${claim.leased}/${claim.maxLeases}`);
+        continue;
       }
       if (isLocalPool(pool2)) {
         bind(
           { pool: name3, remote: null, slot: slot2 },
-          { kind: "local", pool: name3, lease: slot2?.leaseText() ?? null }
+          { kind: "local", pool: name3, lease: slot2.leaseText() }
         );
         return;
       }
@@ -92922,22 +92932,21 @@ function createPoolRouter(router) {
     },
     beginExit: () => {
       exiting.abort();
+      stopBeating();
       attempt2?.remote.beginExit();
       binding?.remote?.beginExit();
     },
     release: async () => {
       exiting.abort();
+      stopBeating();
       attempt2?.remote.beginExit();
       await walking;
-      if (heartbeat !== null) clearInterval(heartbeat);
-      heartbeat = null;
       const bound = binding;
-      if (bound === null) return;
-      if (bound.remote !== null) {
+      if (bound?.remote != null) {
         bound.remote.beginExit();
         await bound.remote.release();
       }
-      await bound.slot?.release();
+      await Promise.all([...slots2].map((slot2) => slot2.release()));
     }
   };
 }
@@ -92985,29 +92994,48 @@ function routerSlot(pool2, context2) {
   const scoped2 = { ...claimant, scope: owner2.scope };
   let held4 = null;
   let index = null;
+  let cap2;
   let carried = false;
+  let closed = false;
   let last = null;
   const at2 = () => context2.now();
   let claiming2 = null;
+  let beating = null;
+  const ended2 = () => new Error(`pool ${pool2.name}: the daemon's exit began; no slot is claimed`);
   const claimOnce = async (signal3) => {
     last = await claimSlot(scoped2, {
       env,
       at: at2(),
       ...live,
       ...signal3 === void 0 ? {} : { signal: signal3 },
-      maxLeases: () => maxLeasesOf(env, pool2.name, pool2.maxLeases)
+      maxLeases: () => {
+        cap2 = maxLeasesOf(env, pool2.name, pool2.maxLeases);
+        return cap2;
+      }
     });
     if (last.kind === "held") {
       held4 = { provider: last.slot.provider, id: last.slot.id };
       index = last.slot.slotIndex ?? 0;
+    } else {
+      held4 = null;
+      index = null;
     }
     return last.kind !== "full";
+  };
+  const renewOnce = async (slot2) => {
+    if (await renewSlot(slot2, owner2, { env, at: at2() })) return;
+    if (held4 === slot2) self.forget();
+    if (closed) return;
+    if (!await self.claim()) {
+      context2.log(`pool ${pool2.name}: its slot was gone and the pool is full; held without one`);
+    }
   };
   const self = {
     held: () => held4,
     last: () => last,
-    leaseText: () => index === null || pool2.maxLeases === void 0 ? null : `${index + 1} of ${pool2.maxLeases}`,
+    leaseText: () => index === null || cap2 === void 0 ? null : `${index + 1} of ${cap2}`,
     claim(signal3) {
+      if (closed) return Promise.reject(ended2());
       if (held4 !== null) return Promise.resolve(true);
       claiming2 ??= claimOnce(signal3).finally(() => {
         claiming2 = null;
@@ -93021,15 +93049,20 @@ function routerSlot(pool2, context2) {
     carry: (on) => {
       carried = on;
     },
-    async beat() {
-      if (held4 === null || carried) return;
-      if (await renewSlot(held4, owner2, { env, at: at2() })) return;
-      self.forget();
-      if (!await self.claim()) {
-        context2.log(`pool ${pool2.name}: its slot was gone and the pool is full; held without one`);
-      }
+    beat() {
+      const slot2 = held4;
+      if (closed || slot2 === null || carried || beating !== null) return Promise.resolve();
+      beating = renewOnce(slot2).finally(() => {
+        beating = null;
+      });
+      return beating;
+    },
+    close: () => {
+      closed = true;
     },
     async release() {
+      closed = true;
+      await Promise.allSettled([beating, claiming2]);
       const slot2 = held4;
       self.forget();
       if (slot2 === null) return;
