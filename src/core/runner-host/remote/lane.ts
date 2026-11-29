@@ -262,6 +262,13 @@ export interface RemoteLaneRunner extends RunnerAdapter {
    * does at its start, unless it connected before or closed.
    */
   connectNow(): void;
+  /**
+   * Spec 026 D20.3, D20.4 (row 026-52): connects now as `connectNow` does
+   * and answers the state once that connect ended: `ready`, `refused` (a
+   * `RemoteRefusal` or an environment that differs) or `unreachable`. A
+   * lane that connected before answers how its last connect ended.
+   */
+  firstConnect(): Promise<LaneReport>;
 }
 
 const BACKOFF_MS = [30_000, 60_000, 120_000, 300_000, 600_000];
@@ -1289,6 +1296,11 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   };
   return {
     connectNow,
+    async firstConnect() {
+      connectNow();
+      await connecting;
+      return report();
+    },
     ...here,
     name: local.name,
     adapterVersion: local.adapterVersion,

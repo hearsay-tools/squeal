@@ -25,6 +25,7 @@ import { providerOf } from "./providers/index.js";
 import type { Liveness } from "./prune-unused.js";
 import { idleSleepMinutesOf, keepHoursOf, keepOf, type RemoteLane } from "./settings.js";
 import {
+  type CarriedSlot,
   EXIT_EVICT_MS,
   forgettingMachine,
   recordingAcquired,
@@ -111,6 +112,14 @@ import { closeMaster, controlSocket, multiplexed, type SshTarget } from "./ssh.j
  * A shareable machine whose worktree is gone is not deleted for that alone
  * (D15.8): it is first in the keep cap's order. An `ssh` machine, and a
  * `command` one that does not sleep on idle, stays keyed by worktree.
+ *
+ * Spec 026 D19.5 to D19.7, D20.8 (row 026-52): a share of a named pool
+ * claims machines of that pool only (`MachineRequest.pool`). A capped
+ * pool's slot (`ShareOptions.slot`) is claimed before the lease claim of
+ * any reach that has none, and the lease carries it (`share-lease.ts`):
+ * renewed with it, and let go with it at the idle sleep and the exit.
+ * A reach that finds the pool full fails with `PoolFull`, a loss and not
+ * a refusal, so the lane retries it with its backoff.
  */
 
 /** What the machine asks of each lane on it: whether it may sleep, and its sleep (`RemoteLaneRunner`). */
@@ -194,6 +203,8 @@ export interface ShareOptions {
   readonly evictMs?: number;
   /** D15.4: a lease holder's daemon; absent, `recordedDaemonLiveness`. For tests. */
   readonly daemonLive?: (root: AbsolutePath) => Liveness;
+  /** D19.5, D19.6: the capped pool's slot a leased machine carries; absent, no cap. */
+  readonly slot?: CarriedSlot;
 }
 
 /** How long the shared connection stays after its last channel on a machine with no idle sleep. */
@@ -207,6 +218,9 @@ export class MachineEnding extends Error {}
 
 /** D11: a slow disk refused a machine released to be replaced: its lane connects once more. */
 export class FreshMachine extends RemoteRefusal {}
+
+/** D20.8: a reach found its capped pool full: no lease is free now. */
+export class PoolFull extends Error {}
 
 export function shareMachine(options: ShareOptions): MachineShare {
   const { lane, request, env } = options;
@@ -284,8 +298,26 @@ export function shareMachine(options: ShareOptions): MachineShare {
       template,
       worktreeId: request.worktreeId,
       worktreeRoot: request.worktreeRoot,
+      // D19.7: a named pool's share claims and evicts that pool's machines only.
+      ...(request.pool === undefined ? {} : { pool: request.pool }),
     },
     env: registry,
+    ...(options.slot === undefined ? {} : { slot: options.slot }),
+    slotLost: () => {
+      request.log(`pool ${request.pool ?? ""}: its slot was gone at a heartbeat; claimed again`);
+      const m = machine;
+      // D19.5: a slot gone is claimed again; when the pool is full then, the machine goes as at idle.
+      void options.slot
+        ?.claim()
+        .then((free) => {
+          if (free || m === null || machine !== m || exited()) return;
+          request.log(`pool ${request.pool ?? ""} is full; remote machine ${m.id} let go`);
+          return sleepAll(m).then(() => {});
+        })
+        .catch((error: unknown) => {
+          request.log(`pool ${request.pool ?? ""}: slot not claimed again: ${String(error)}`);
+        });
+    },
     cap: { keep: keepOf(lane), keepHours: keepHoursOf(lane) },
     heartbeatMs: options.heartbeatMs ?? HEARTBEAT_MS,
     now,
@@ -423,12 +455,23 @@ export function shareMachine(options: ShareOptions): MachineShare {
     }
   };
 
+  /** D19.3, D20.8: a capped pool's slot claimed before the lease when none is held; `PoolFull` when refused. */
+  const claimSlot = async () => {
+    const { slot } = options;
+    if (slot === undefined || slot.held() !== null) return;
+    const free = await slot.claim(exiting.signal).catch((error: unknown) => {
+      throw exited() ? refused() : error;
+    });
+    if (!free) throw new PoolFull(`pool ${request.pool ?? ""} is full: no lease is free now`);
+  };
+
   /**
    * Before any provider call: a leased machine's claim (D15.3), the record
    * `acquire` is to reuse; else the worktree's record's (row 026-43).
    */
   const claimFirst = async (leased: boolean): Promise<MachineRecord | null> => {
     if (leased) {
+      await claimSlot();
       // Review 0.1.670 B2: after a pause longer than the heartbeat, the registry says whose it is.
       const claimed =
         machine === null || !awake || !lease.confirmed(machine.id) ? await reclaim() : null;

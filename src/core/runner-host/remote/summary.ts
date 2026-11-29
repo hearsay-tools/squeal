@@ -106,3 +106,64 @@ function listText(parts: readonly string[]): string {
     ? parts.join("")
     : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
+
+/** Spec 026 D14.6, D17.1: what status says of a dormant remote. */
+export const DORMANT_TEXT = "dormant: starts on first code edit or squeal run";
+
+/**
+ * Spec 026 D23.1 (row 026-52): the note topic of the pool a stacked
+ * entry's daemon is bound to; an empty note says it is bound to none.
+ * The daemon keeps it beside the summary line (`remote-status.ts`).
+ */
+export const REMOTE_POOL_TOPIC = "remote-lane:pool";
+
+/** D23.1: the pools of a stack by name: `local, lan-1, agent37-squeal`. */
+export function poolNames(pools: readonly { readonly name?: string; readonly provider: string }[]) {
+  return pools.map((pool) => pool.name ?? pool.provider).join(", ");
+}
+
+/**
+ * Where a stacked entry's daemon stands (D20, D21, D23.1): dormant before
+ * its first walk; walking; bound to a remote pool (its pool's own line),
+ * to `local` (`lease` its slot as `1 of 2`), or here by `whenFull:
+ * "local"`; or bound to none after a walk, and dormant again.
+ */
+export type StackState =
+  | { readonly kind: "dormant" }
+  | { readonly kind: "walking" }
+  | { readonly kind: "remote"; readonly pool: string; readonly line: string }
+  | { readonly kind: "local"; readonly pool: string; readonly lease: string | null }
+  | { readonly kind: "here" }
+  | { readonly kind: "none"; readonly whenFull: string };
+
+/**
+ * D23.1: the summary line of a stacked entry. `passed` names each pool the
+ * walk passed and why (`local full 2/2`, `lan-1 unreachable (...)`). A
+ * dormant line, and the line after a walk that bound none, match `^\S+
+ * dormant: ` (`remote-status.ts`), so a listing wait settles at once.
+ */
+export function stackSummaryLine(
+  state: StackState,
+  pools: string,
+  passed: readonly string[],
+): string {
+  const why = passed.join("; ");
+  const after = passed.length === 0 ? "" : ` (passed ${why})`;
+  switch (state.kind) {
+    case "dormant":
+      return `stack ${DORMANT_TEXT} (${pools})`;
+    case "walking":
+      return `stack: finding a free pool of ${pools}`;
+    case "remote":
+      // D17.1: the idle release's line stands alone, as status prints it bare.
+      return state.line.startsWith("remote machine released after ")
+        ? state.line
+        : `pool ${state.pool}: ${state.line}${after}`;
+    case "local":
+      return `pool ${state.pool}: runs are here${state.lease === null ? "" : ` (lease ${state.lease})`}${after}`;
+    case "here":
+      return `stack: runs are here, no pool free (${why}; whenFull "local")`;
+    case "none":
+      return `stack dormant: no pool free (${why}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`;
+  }
+}

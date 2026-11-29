@@ -6,12 +6,14 @@ import {
   type LeaseOwner,
   ownedBy,
   ownerOf,
+  type Renewal,
   releaseLease,
   renewLease,
 } from "./lease.js";
 import { changeMachinesSoon, forgettingClaim } from "./machines-store.js";
 import { type MachineRecord, type RemoteMachineProvider, shareable } from "./provider.js";
 import type { Liveness } from "./prune-unused.js";
+import type { SlotKey } from "./slot-lease.js";
 
 /*
  * Spec 026 D15.3 to D15.6 (row 026-46): the lease side of a worktree's
@@ -25,7 +27,32 @@ import type { Liveness } from "./prune-unused.js";
  * machines the keep cap evicts, which are then released `unused` and
  * forgotten. At the exit those releases are bounded to `EXIT_EVICT_MS` in
  * total; one not finished stays `deleting` for the next prune.
+ *
+ * Spec 026 D19.5, D19.6 (row 026-52): a capped pool's slot rides on the
+ * machine lease (`CarriedSlot`): while the share holds a lease, each
+ * heartbeat renews both in one edit, and the idle sleep's and the exit's
+ * release remove the slot in the lease's edit. A renewal that finds the
+ * slot gone forgets it and says so (`slotLost`); the share claims again.
  */
+
+/**
+ * D19.5, D19.6: a capped pool's slot as a machine share sees it. The pool
+ * router holds it (`pool-router.ts`); the share's lease carries its
+ * heartbeat and its release while a machine lease is held.
+ */
+export interface CarriedSlot {
+  /** The slot record held now; `null`: none. */
+  held(): SlotKey | null;
+  /**
+   * D20.8: claims the slot when none is held, before any provider call;
+   * false when the pool is full now. Rejects as the registry edit does.
+   */
+  claim(signal?: AbortSignal): Promise<boolean>;
+  /** The registry no longer holds it for this worktree: a lease's edit removed it, or it was gone. */
+  forget(): void;
+  /** Whether a machine lease renews it now: true from a hold until the lease is dropped. */
+  carry(on: boolean): void;
+}
 
 /** D15.6: how long the daemon's exit waits for the releases of the machines the keep cap evicted. */
 export const EXIT_EVICT_MS = 20_000;
@@ -44,6 +71,10 @@ export interface ShareLeaseOptions {
   readonly lost: (id: string) => void;
   /** A worktree's daemon, as a lease's holder; absent, `recordedDaemonLiveness`. For tests. */
   readonly daemonLive?: (root: AbsolutePath) => Liveness;
+  /** D19.5: the capped pool's slot the lease carries; absent, no cap. */
+  readonly slot?: CarriedSlot;
+  /** D19.5: a renewal found the slot gone (forgotten already); the share claims again. */
+  readonly slotLost?: () => void;
 }
 
 /** One worktree's lease on a shareable machine, as its share holds it. */
@@ -89,6 +120,14 @@ export function shareLease(options: ShareLeaseOptions): ShareLease {
   const stop = () => {
     if (timer !== null) clearInterval(timer);
     timer = null;
+    options.slot?.carry(false);
+  };
+  /** D19.5: one edit renews the machine lease and the slot it carries; `slot` true with none held. */
+  const renewed = async (id: string, at: EpochMs): Promise<Renewal> => {
+    const key = { provider: claimant.provider, id };
+    const slot = options.slot?.held() ?? null;
+    if (slot === null) return { machine: await renewLease(key, owner, { env, at }), slot: true };
+    return renewLease(key, owner, { env, at, slot });
   };
   /** The lease on `id` held, as the registry confirmed it `seen` (the time its edit wrote). */
   const hold = (id: string, seen = options.now()) => {
@@ -101,12 +140,13 @@ export function shareLease(options: ShareLeaseOptions): ShareLease {
       if (renewing) return;
       renewing = true;
       const renewedAt = options.now();
-      renewLease({ provider: claimant.provider, id }, owner, {
-        env,
-        at: renewedAt as EpochMs,
-      })
-        .then((still) => {
+      renewed(id, renewedAt as EpochMs)
+        .then(({ machine: still, slot }) => {
           if (generation !== at) return;
+          if (!slot) {
+            options.slot?.forget();
+            options.slotLost?.();
+          }
           if (still) {
             confirmedAt = renewedAt;
             return;
@@ -124,6 +164,7 @@ export function shareLease(options: ShareLeaseOptions): ShareLease {
         });
     }, options.heartbeatMs);
     timer.unref();
+    options.slot?.carry(true);
   };
   const drop = () => {
     stop();
@@ -151,13 +192,17 @@ export function shareLease(options: ShareLeaseOptions): ShareLease {
     drop,
     async release(key, status) {
       drop();
+      // D19.6: the slot goes in the lease's edit.
+      const slot = options.slot?.held() ?? null;
       const { evicted } = await releaseLease(key, owner, {
         env,
         at: options.now() as EpochMs,
         status,
         cap: options.cap,
         ...live,
+        ...(slot === null ? {} : { slot }),
       });
+      if (slot !== null) options.slot?.forget();
       return evicted;
     },
   };
