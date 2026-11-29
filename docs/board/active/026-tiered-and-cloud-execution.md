@@ -21,13 +21,6 @@ Spec folder `specifications/026-tiered-and-cloud-execution/` (stage: approved, h
 |---|---|---|---|
 | 026-42 an intent-to-add file whose name begins with a space reaches the remote index | proposed (from `reviews/0.1.662-r2.md` N2, coordinator c507f083, 2026-11-27; awaits the human) | `agent37/git-index.ts` `intentToAdd` reads `git ls-files --debug`, which prints a leading-space name unquoted; the parser takes it as stat data, so that entry is not transferred. The freshness hash sees the difference, so the remote stays not current (no false current result) and each check tries the sync again. | A `git add -N " leading.txt"` reaches the remote index as intent-to-add; the staged diffs match; an unchanged index makes no SSH call. |
 
-### Wave 21: Slice 2, the pool router and the prune by pool (brief `specifications/026-tiered-and-cloud-execution/tasks/wave-21.md`)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 026-52 pool router | review (candidate `cand/0.1.672` at `c4e432efa`, CI 46305879780, reviewer 538bee15; worker e4a6d680, 2026-11-29) | D20, D21.1 and 2, D23.1: dormant stack, bind walk, spill, deferred `wrap()`, bound to `local`, idle release and re-claim, exit; `whenFull` `"local"` and `"not-run"`. | Tests: a stacked worktree holds no lease until a wake; fills `local`, then the next pool; spills on unreachable and 503, not on a refusal; `wrap()` after the bind; exit removes the slot; legacy entries unchanged. |
-| 026-53 prune and CLI by pool | review (candidate `cand/0.1.672` at `c4e432efa`, CI 46305879780, reviewer 538bee15; worker 4952dc6f, 2026-11-29) | D19.8, D23.2 and 3: every record-to-config lookup through `laneOfRecord`; expired slots pruned; `remote list` by pool with orphans; `ps` shows no slot as a machine. | Tests: a stacked agent37 machine is pruned and released by its pool's `keep` and `keepHours`; an expired slot is removed, a held one kept; `remote list` text and JSON of D23.2. |
-
 ### Wave 22: Slice 2, waiting for a lease, slot trees and proof (brief `specifications/026-tiered-and-cloud-execution/tasks/wave-22.md`)
 
 | Task | Status | Scope | Done when |
