@@ -480,6 +480,8 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
     keptEagerBy: () => null,
     waitsForLease: () => stack.whenFull === "wait",
     settled: () => walking ?? Promise.resolve(),
+    // Review 0.1.673 B1, N1: unbound and dormant, also while a timer's walk is in flight.
+    why: () => (dormancy.dormant() ? stackSummaryLine(state, names, passed) : null),
   };
 
   if (stack.start === "eager") startWalk();

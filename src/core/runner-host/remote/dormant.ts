@@ -30,6 +30,11 @@ export interface RemoteDormancy {
   /** D21.3: resolves once no walk is in flight. Absent: none ever is. */
   settled?(): Promise<void>;
   /**
+   * Review 0.1.673 B1: why the remote takes no request after a wake bound
+   * no pool, as its summary says it; `null`: it is not so. Absent: never.
+   */
+  why?(): string | null;
+  /**
    * D14.2: the runner the policy uses that the lane leaves to local hosts,
    * which kept the start eager; `null`: none, or the lane starts `eager`.
    */

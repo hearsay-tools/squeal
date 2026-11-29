@@ -53,6 +53,8 @@ export interface Dormancy {
   waitsForLease?(): boolean;
   /** D21.3: resolves once no walk is in flight. */
   settled?(): Promise<void>;
+  /** Review 0.1.673 B1: why a wake bound no pool, as the remote's summary says it; `null`: bound. */
+  why?(): string | null;
 }
 
 /** One explicit request's hold on the runners it opened (`RunnerGate.hold`). */
@@ -102,6 +104,15 @@ export class RunnerGate {
    */
   waitsForLease(): boolean {
     return this.#remote?.waitsForLease?.() ?? false;
+  }
+
+  /**
+   * Review 0.1.673 B1: why the remote, a stack bound to no pool after a
+   * wake, takes no request; `null` when it is not so.
+   */
+  remoteUnbound(): string | null {
+    if (!this.remoteDormant()) return null;
+    return this.#remote?.why?.() ?? null;
   }
 
   /** D21.3: resolves once the remote's walk in flight, if any, ended. */

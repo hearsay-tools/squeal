@@ -218,6 +218,7 @@ describe('whenFull "wait" (D21.3)', { timeout: 30_000 }, () => {
       "fulfilled",
     ]);
     expect(gate.remoteDormant()).toBe(true);
+    expect(gate.remoteUnbound()).toBe("stack dormant: waiting for lease: local 1/1");
     expect(d.summaries.at(-1)).toBe("stack dormant: waiting for lease: local 1/1");
   });
 });

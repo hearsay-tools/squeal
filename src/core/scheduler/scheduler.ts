@@ -90,6 +90,7 @@ import { provenObserved } from "./proven-observed.js";
 import { priorityOf } from "./queue.js";
 import { BacklogQuiet, publishQuiet } from "./quiet.js";
 import { TierRecords } from "./record.js";
+import { RemoteUnbound } from "./remote-unbound.js";
 import { RequestIntake } from "./request-intake.js";
 import { focusRequest, groupRequest, promoteRequest } from "./request-intake-requests.js";
 import { RequestProgress } from "./request-progress.js";
@@ -290,6 +291,8 @@ class TierScheduler implements Scheduler {
   readonly #released: RelativePath[] = [];
   /** Row 011-365: the step's ports and its carry-out. */
   readonly #live: StepLive;
+  /** Review 0.1.673 B1 (spec 026 D21.4): requests a stack waiting for a lease owes, by kind. */
+  readonly #leaseOwed = new Map<string, () => Promise<unknown>>();
 
   constructor(private readonly options: SchedulerOptions) {
     this.#clock = steppedClock(clockOf(options), this.#steps);
@@ -829,6 +832,18 @@ class TierScheduler implements Scheduler {
           this.#backgroundError("could not queue the files that waited for a lease", error),
       ),
     );
+    // Review 0.1.673 B1: the requests owed meanwhile run now, after the catch-up.
+    const owed = [...this.#leaseOwed.values()];
+    this.#leaseOwed.clear();
+    for (const take of owed) {
+      void this.#wakes.track(() =>
+        this.#afterWake(ALL_RUNNERS, take).then(
+          () => {},
+          (error: unknown) =>
+            this.#backgroundError("could not run a request that waited for a lease", error),
+        ),
+      );
+    }
   }
 
   /** Spec 026 D1.2: the start's baseline or runner work is owed to the next wake. */
@@ -899,8 +914,33 @@ class TierScheduler implements Scheduler {
    * taken in this turn, so a request still joins the pass queued before it
    * (row 011-198).
    */
-  #afterWake<T>(runners: readonly CheckRunner[], take: () => Promise<T>): Promise<T> {
-    return this.#owesFor(runners) ? this.#wakeKeying(runners).then(take) : take();
+  #afterWake<T>(runners: readonly CheckRunner[], take: () => Promise<T>, owe?: string): Promise<T> {
+    if (!this.#owesFor(runners) && !this.#remoteDormant()) return take();
+    return this.#wakeKeying(runners).then(async () => {
+      // Review 0.1.673 B1: a stack the wake bound to no pool takes no request over an unlisted ledger.
+      await this.#gate?.remoteSettled();
+      const why = this.#gate?.remoteUnbound() ?? null;
+      if (why === null) return take();
+      throw this.#notTaken(why, take, owe);
+    });
+  }
+
+  /**
+   * Review 0.1.673 B1 (spec 026 D21.2, D21.4): the answer to a request a
+   * stack bound to no pool does not take: nothing completes over a ledger
+   * no runner listed. A stack waiting for a lease owes `take` under `owe`
+   * and takes it once a lease is claimed (`#remoteBound`); one of them
+   * per kind, the latest.
+   */
+  #notTaken(why: string, take: () => Promise<unknown>, owe: string | undefined): Error {
+    const waits = this.#gate?.waitsForLease() === true;
+    if (waits && owe !== undefined) this.#leaseOwed.set(owe, take);
+    const after = !waits
+      ? ""
+      : owe === undefined
+        ? "; nothing runs until a lease is claimed"
+        : "; the request runs once a lease is claimed";
+    return new RemoteUnbound(`remote ${why}${after}`);
   }
 
   /** `#wakeKeying` from inside a lock turn: it runs once the turn ends. */
@@ -1112,8 +1152,11 @@ class TierScheduler implements Scheduler {
 
   /** `squeal run --all` (`fullSuiteRequest`): the checkpoint, after a pass delivered after it. */
   requestFullSuite(request: FullSuiteRequest = {}): Promise<FullSuiteCheckpoint> {
-    return this.#afterWake(ALL_RUNNERS, () =>
-      this.#intake.take(fullSuiteRequest(request, { quiet: this.#quiet, warmUp: this.#warmUp })),
+    return this.#afterWake(
+      ALL_RUNNERS,
+      () =>
+        this.#intake.take(fullSuiteRequest(request, { quiet: this.#quiet, warmUp: this.#warmUp })),
+      "run-all",
     );
   }
 
@@ -1188,8 +1231,10 @@ class TierScheduler implements Scheduler {
 
   /** Spec 019 D6: `squeal run <group>` (`groupRequest`); `null` for a group the policy lacks. */
   requestGroup(group: string, paths?: readonly RelativePath[]): Promise<SlowSuiteRequest | null> {
-    return this.#afterWake(groupRunners(this.#policy(), group), () =>
-      this.#intake.take(groupRequest(group, this.#groups, this.options.passes, paths)),
+    return this.#afterWake(
+      groupRunners(this.#policy(), group),
+      () => this.#intake.take(groupRequest(group, this.#groups, this.options.passes, paths)),
+      `group ${group}`,
     );
   }
 
@@ -1199,14 +1244,16 @@ class TierScheduler implements Scheduler {
     paths: readonly RelativePath[],
     options: NarrowRunOptions = {},
   ): Promise<NarrowRunRequest | null> {
-    return this.#afterWake(groupRunners(this.#policy(), group), () =>
-      this.#intake.take(narrowRequest(group, paths, this.#groups, options)),
+    return this.#afterWake(
+      groupRunners(this.#policy(), group),
+      () => this.#intake.take(narrowRequest(group, paths, this.#groups, options)),
+      `group ${group} ${paths.join(" ")}`,
     );
   }
 
   /** `squeal retry` (001-368): queues the requests in the store that may run now. */
   requestRetries(): Promise<void> {
-    return this.#afterWake(ALL_RUNNERS, () => this.#intake.take(retryRequest()));
+    return this.#afterWake(ALL_RUNNERS, () => this.#intake.take(retryRequest()), "retry");
   }
 
   /**
