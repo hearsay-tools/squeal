@@ -9,6 +9,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   type Claimant,
   claimLease,
+  evictions,
+  groupOf,
+  inGroup,
   LEASE_TTL_MS,
   type LeaseOwner,
   leaseExpired,
@@ -393,5 +396,64 @@ describe("a release and the keep cap (D15.5 to D15.7)", () => {
     const { released, evicted } = await release(env, "a:taken", "w1", 1);
     expect([released, evicted]).toEqual([null, []]);
     expect(byId(env, "a:taken")?.lease?.worktreeId).toBe("w2");
+  });
+});
+
+describe("pools of one provider, repository and template (D19.7, row 026-50)", () => {
+  const clock = { now: NOW, here: HERE, daemonLive: (): Liveness => "unknown" };
+
+  it("a claim takes only a machine of its own pool; the anonymous pool only a legacy record", async () => {
+    const env = fresh();
+    track(
+      env,
+      machine("a:legacy", { detachedAt: NOW - MINUTE }),
+      machine("a:pool-a", { pool: "A", detachedAt: NOW - 30 * MINUTE }),
+      machine("a:pool-b", { pool: "B", detachedAt: NOW - 2 * MINUTE }),
+    );
+    expect((await claim(env, "w1", undefined, { pool: "A" }))?.id).toBe("a:pool-a");
+    // Pool A has no other machine: the others, newer, stay theirs; a new one is made.
+    expect(await claim(env, "w2", undefined, { pool: "A" })).toBeNull();
+    expect((await claim(env, "w3"))?.id).toBe("a:legacy");
+    expect(await claim(env, "w4")).toBeNull();
+    expect(byId(env, "a:pool-b")?.lease).toBeNull();
+  });
+
+  it("the keep cap of one pool never evicts another's machine nor a legacy one", async () => {
+    const env = fresh();
+    track(
+      env,
+      machine("a:mine", { pool: "A", lease: lease("w1", 1) }),
+      machine("a:other-a", { pool: "A" }),
+      machine("a:pool-b", { pool: "B" }),
+      machine("a:legacy"),
+    );
+    const { evicted } = await releaseLease({ provider: "agent37", id: "a:mine" }, owner("w1"), {
+      env,
+      at: NOW,
+      status: "detached",
+      cap: { keep: 0, keepHours: 8 },
+      daemonLive: () => "unknown",
+    });
+    expect(evicted.map((m) => m.id).sort()).toEqual(["a:mine", "a:other-a"]);
+    expect(byId(env, "a:pool-b")?.status).toBe("sleeping");
+    expect(byId(env, "a:legacy")?.status).toBe("sleeping");
+    const machines = readMachines(env).machines;
+    const group = { provider: "agent37", repositoryKey: "/repo", template: "eu/vm" };
+    expect(
+      evictions(machines, group, { keep: 0, keepHours: 0 }, clock).map((e) => e.record.id),
+    ).toEqual(["a:legacy"]);
+  });
+
+  it("a legacy record is in no named pool's group, and a pooled one not in the anonymous group", () => {
+    const legacy = machine("a:legacy");
+    const pooled = machine("a:pool-a", { pool: "A" });
+    const group = { provider: "agent37", repositoryKey: "/repo", template: "eu/vm" };
+    expect(inGroup(legacy, group)).toBe(true);
+    expect(inGroup(legacy, { ...group, pool: "A" })).toBe(false);
+    expect(inGroup(pooled, group)).toBe(false);
+    expect(inGroup(pooled, { ...group, pool: "A" })).toBe(true);
+    expect(inGroup(pooled, { ...group, pool: "B" })).toBe(false);
+    expect(groupOf(pooled)).toEqual({ ...group, pool: "A" });
+    expect(groupOf(legacy)).toEqual(group);
   });
 });

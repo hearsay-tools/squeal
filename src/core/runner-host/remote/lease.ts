@@ -22,20 +22,27 @@ import type { Liveness } from "./prune-unused.js";
  * (`LeaseOwner`): a worktree ID hashes only the path, so equal paths on two
  * hosts or mount namespaces share one. A claim prefers its own lease only
  * when both match, and a renewal or release from another scope is refused.
+ *
+ * Spec 026 D19.5 to D19.7 (row 026-50): a group is also its pool, so two
+ * pools of one provider, repository and template never claim or evict
+ * each other's machines; and a heartbeat or a release may carry a capped
+ * pool's slot record (`slot-lease.ts`) so one edit covers both.
  */
 
 export const HEARTBEAT_MS = 60_000;
 export const LEASE_TTL_MS = 10 * 60_000;
 const HOUR_MS = 3_600_000;
 
-/** Which machines may stand in for each other (D15.3). */
+/** Which machines may stand in for each other (D15.3, D19.7). */
 export interface MachineGroup {
   readonly provider: string;
   readonly repositoryKey: string;
   readonly template: string;
+  /** D19.7: the named pool; absent, the anonymous pool of a legacy entry, which matches only a record with none. */
+  readonly pool?: string;
 }
 
-/** A worktree's daemon asking for a machine of `MachineGroup`. */
+/** A worktree's daemon asking for a machine of `MachineGroup` (its `pool` included). */
 export interface Claimant extends MachineGroup {
   readonly worktreeId: WorktreeId;
   readonly worktreeRoot: AbsolutePath;
@@ -102,6 +109,12 @@ export interface LeaseOptions {
 
 type Key = Pick<MachineRecord, "provider" | "id">;
 
+/** D19.5: what one heartbeat found still held: the machine lease, and the slot it carried. */
+export interface Renewal {
+  readonly machine: boolean;
+  readonly slot: boolean;
+}
+
 /**
  * D15.4: whether `lease` no longer holds. Its own scope's holder confirmed
  * absent: expired; confirmed live: held, however old (row 026-45's choice:
@@ -137,12 +150,24 @@ export function unleasedSince(record: MachineRecord): EpochMs {
     : lastActive(record);
 }
 
+/** D15.3, D19.7: whether `record` is of `group`: provider, repository, template and pool all match. */
 export function inGroup(record: MachineRecord, group: MachineGroup): boolean {
   return (
     record.provider === group.provider &&
     record.repositoryKey === group.repositoryKey &&
-    (record.template ?? "") === group.template
+    (record.template ?? "") === group.template &&
+    record.pool === group.pool
   );
+}
+
+/** The group `record` is of (D19.7: its pool included). */
+export function groupOf(record: MachineRecord): MachineGroup {
+  return {
+    provider: record.provider,
+    repositoryKey: record.repositoryKey,
+    template: record.template ?? "",
+    ...(record.pool === undefined ? {} : { pool: record.pool }),
+  };
 }
 
 /**
@@ -212,24 +237,42 @@ export async function claimLease(
  * `holder` holds it; false when it no longer does (taken, released, the
  * machine `deleting` or gone, or B1 the lease of its worktree ID in
  * another scope): the daemon claims again before its next use.
+ *
+ * D19.5: with `slot`, the holder's slot record is renewed in the same
+ * edit, and the answer says which of the two it still held; a slot gone
+ * is claimed again (`claimSlot`).
  */
-export async function renewLease(
+export function renewLease(
   key: Key,
   holder: LeaseOwner,
   options: Omit<LeaseOptions, "daemonLive">,
-): Promise<boolean> {
-  let held = false;
+): Promise<boolean>;
+export function renewLease(
+  key: Key,
+  holder: LeaseOwner,
+  options: Omit<LeaseOptions, "daemonLive"> & { readonly slot: Key },
+): Promise<Renewal>;
+export async function renewLease(
+  key: Key,
+  holder: LeaseOwner,
+  options: Omit<LeaseOptions, "daemonLive"> & { readonly slot?: Key },
+): Promise<boolean | Renewal> {
+  const { slot } = options;
+  let machine = false;
+  let slotHeld = false;
   await changeMachinesSoon(
     options.env,
     (machines) =>
       machines.map((m) => {
-        if (!isKey(m, key) || m.status === "deleting" || !ownedBy(m.lease, holder)) return m;
-        held = true;
+        if (m.status === "deleting" || !ownedBy(m.lease, holder)) return m;
+        if (isKey(m, key)) machine = true;
+        else if (slot !== undefined && isKey(m, slot)) slotHeld = true;
+        else return m;
         return { ...m, lease: { ...m.lease, leaseSeenAt: options.at } };
       }),
     options.signal,
   );
-  return held;
+  return slot === undefined ? machine : { machine, slot: slotHeld };
 }
 
 /**
@@ -240,18 +283,32 @@ export async function renewLease(
  * held it, B1 also when another scope holds it) and those claimed
  * `deleting`, which the caller releases (`unused`) and forgets
  * (`forgettingClaim`).
+ *
+ * D19.6: with `slot`, the holder's slot record is removed in the same
+ * edit; `slot` in the answer says whether it was there to remove.
  */
 export async function releaseLease(
   key: Key,
   holder: LeaseOwner,
-  options: LeaseOptions & { readonly status: "sleeping" | "detached"; readonly cap: KeepCap },
-): Promise<{ released: MachineRecord | null; evicted: readonly MachineRecord[] }> {
+  options: LeaseOptions & {
+    readonly status: "sleeping" | "detached";
+    readonly cap: KeepCap;
+    readonly slot?: Key;
+  },
+): Promise<{ released: MachineRecord | null; evicted: readonly MachineRecord[]; slot: boolean }> {
   const clock = clockOf(options, holder.scope);
+  const { slot } = options;
   let released: MachineRecord | null = null;
   let evicted: MachineRecord[] = [];
+  let slotFreed = false;
   await changeMachinesSoon(
     options.env,
-    (machines) => {
+    (all) => {
+      const machines = all.filter((m) => {
+        const mine = slot !== undefined && isKey(m, slot) && ownedBy(m.lease, holder);
+        if (mine) slotFreed = true;
+        return !mine;
+      });
       const freed = machines.map((m) => {
         if (!isKey(m, key) || m.status === "deleting" || !ownedBy(m.lease, holder)) return m;
         released = { ...m, status: options.status, lease: null, detachedAt: options.at };
@@ -259,18 +316,13 @@ export async function releaseLease(
       });
       const record = released ?? freed.find((m) => isKey(m, key));
       if (record === undefined || !shareable(record)) return freed;
-      const group = {
-        provider: record.provider,
-        repositoryKey: record.repositoryKey,
-        template: record.template ?? "",
-      };
-      const doomed = evictions(freed, group, options.cap, clock);
+      const doomed = evictions(freed, groupOf(record), options.cap, clock);
       evicted = doomed.map(({ record: r }) => ({ ...r, status: "deleting" }));
       return freed.map((m) => evicted.find((e) => isKey(e, m)) ?? m);
     },
     options.signal,
   );
-  return { released, evicted };
+  return { released, evicted, slot: slotFreed };
 }
 
 /**
@@ -315,7 +367,8 @@ function isKey(m: Key, key: Key): boolean {
   return m.provider === key.provider && m.id === key.id;
 }
 
-function clockOf(options: LeaseOptions, here: string): LeaseClock {
+/** The clock `options` judge leases by, from scope `here` (default liveness: the store's daemon record). */
+export function clockOf(options: LeaseOptions, here: string): LeaseClock {
   return {
     now: options.at,
     here,

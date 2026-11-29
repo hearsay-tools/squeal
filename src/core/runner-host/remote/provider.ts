@@ -57,6 +57,11 @@ export interface MachineRequest {
    * the machine is not shareable; the provider creates or finds one as before.
    */
   readonly claimed?: MachineRecord;
+  /**
+   * Spec 026 D19.7 (row 026-50): the named pool the machine is acquired
+   * for; its record carries it. Absent: a legacy entry's anonymous pool.
+   */
+  readonly pool?: string;
 }
 
 /**
@@ -155,6 +160,15 @@ export interface MachineRecord {
    * seen at `lastUsedAt`; else `null`.
    */
   readonly lease?: MachineLease | null;
+  /**
+   * Spec 026 D19.7 (row 026-50): the named pool a machine was acquired
+   * for, or a slot record's pool (D19.2). Absent: the anonymous pool of a
+   * legacy entry, as every record 0.1.670 wrote. A 0.1.670 rewrite keeps
+   * it (D19.1).
+   */
+  readonly pool?: string;
+  /** D19.2: a slot record's lease number in its pool, the lowest free at its claim; absent on a machine. */
+  readonly slotIndex?: number;
 }
 
 /** Spec 026 D15.2: a worktree's daemon's hold on a shareable machine. */
@@ -235,12 +249,13 @@ export interface RemoteMachineProvider {
 
 /**
  * The record of `machine`, acquired for `request`, at `now`: leased to
- * its worktree (D15.2). `template`: the lane's (`machineTemplate`); absent,
- * the one `machine.state` names.
+ * its worktree (D15.2), of `request.pool` when it names one (D19.7).
+ * `template`: the lane's (`machineTemplate`); absent, the one
+ * `machine.state` names.
  */
 export function recordOf(
   machine: RemoteMachine,
-  request: Pick<MachineRequest, "worktreeId" | "worktreeRoot" | "repositoryKey">,
+  request: Pick<MachineRequest, "worktreeId" | "worktreeRoot" | "repositoryKey" | "pool">,
   now: EpochMs,
   template?: string,
 ): MachineRecord {
@@ -268,5 +283,6 @@ export function recordOf(
       scope,
       leaseSeenAt: now,
     },
+    ...(request.pool === undefined ? {} : { pool: request.pool }),
   };
 }

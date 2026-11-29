@@ -240,3 +240,35 @@ describe("a machine's template (row 026-45, spec 026 D15.2)", () => {
     expect(shareable({ provider: "ssh", capabilities: record.capabilities })).toBe(false);
   });
 });
+
+describe("a machine's pool (row 026-50, spec 026 D19.7)", () => {
+  const machine = {
+    id: "agent37:eu:vm:i",
+    provider: "agent37",
+    ssh: { destination: "node@i" },
+    places: { node: "node", cache: "c" },
+    capabilities: { hasGitRepository: true, sleepOnIdle: true, ephemeralHostKey: true },
+    wake: async () => {},
+    sleep: async () => {},
+    release: async () => {},
+  };
+  const request = { worktreeId: "w1", worktreeRoot: "/w1", repositoryKey: "/repo" } as const;
+
+  it("goes into a record acquired for a named pool, and none for the anonymous pool (recordOf)", () => {
+    expect(recordOf(machine, { ...request, pool: "cloud" }, 5).pool).toBe("cloud");
+    expect("pool" in recordOf(machine, request, 5)).toBe(false);
+  });
+
+  it("is read back with a slot record's slotIndex, both unchanged", () => {
+    const env = fresh();
+    recordMachine({ ...recordOf(machine, { ...request, pool: "cloud" }, 5) }, env);
+    recordMachine(
+      machineRecord({ provider: "slot", id: "slot:lan:2", pool: "lan", slotIndex: 2 }),
+      env,
+    );
+    const [pooled, slot] = readMachines(env).machines;
+    expect(pooled).toMatchObject({ pool: "cloud" });
+    expect(pooled?.slotIndex).toBeUndefined();
+    expect(slot).toMatchObject({ pool: "lan", slotIndex: 2 });
+  });
+});
