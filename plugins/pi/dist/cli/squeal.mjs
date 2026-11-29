@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.670";
+  if (true) return "0.1.671";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -17547,16 +17547,18 @@ function listingGap(listed15) {
 function listsInFull(listed15, ref3) {
   return listingGap(listed15)?.projects.has(ref3.project) ?? true;
 }
-var ADAPTER_RUNNERS, RunnerGate, GAPS, ALL_RUNNERS;
+var JEST, ADAPTER_RUNNERS, RunnerGate, GAPS, ALL_RUNNERS;
 var init_runner_gate = __esm({
   "src/core/scheduler/runner-gate.ts"() {
     "use strict";
     init_check_groups();
     init_deferred_keying();
+    JEST = "jest";
     ADAPTER_RUNNERS = /* @__PURE__ */ new Map([
       ["vitest", "vitest"],
       ["node-test", "nodeTest"],
-      ["pytest", "pytest"]
+      ["pytest", "pytest"],
+      [JEST, JEST]
     ]);
     RunnerGate = class {
       constructor(policy) {
@@ -17590,10 +17592,12 @@ var init_runner_gate = __esm({
       }
       /**
        * D1.1: `runner` waits for an explicit request under the policy as it is
-       * now; spec 026 D14.2: or the remote is dormant.
+       * now; spec 026 D14.2: or the remote is dormant. D24: Jest waits for the
+       * remote only; the policy is never asked about it.
        */
       deferred(runner) {
-        return runnerKeyingDeferred(this.policy(), runner) || this.remoteDormant();
+        if (this.remoteDormant()) return true;
+        return runner !== JEST && runnerKeyingDeferred(this.policy(), runner);
       }
       /** D1.2: `runner` gets no keying call now: deferred, and no request holds it open. */
       shut(runner) {
@@ -17623,9 +17627,13 @@ var init_runner_gate = __esm({
         this.#owed.delete(runner);
         return { owed, stale: stale3 };
       }
-      /** A start that keyed `runners` afresh (`baseline`): nothing they missed before is owed. */
+      /**
+       * A start that keyed `runners` afresh (`baseline`): nothing they missed
+       * before is owed. D24: the baseline keys every open member, so Jest's
+       * debt goes with them.
+       */
       keyed(runners2) {
-        for (const runner of runners2) {
+        for (const runner of [...runners2, JEST]) {
           if (this.shut(runner)) continue;
           this.#stale.delete(runner);
           this.#owed.delete(runner);
@@ -17640,9 +17648,14 @@ var init_runner_gate = __esm({
           (runner) => this.deferred(runner) && this.#stale.has(runner) && (!unlistedOnly || !this.#listed.has(runner))
         );
       }
-      /** D1.4: holds the deferred ones of `runners` open until `release`. */
+      /**
+       * D1.4: holds the deferred ones of `runners` open until `release`. D24:
+       * while the remote is dormant the hold keeps Jest open too, as the
+       * request's wake would (D14.5): no request names Jest's runner.
+       */
       hold(runners2) {
-        const held4 = runners2.filter((runner) => this.deferred(runner));
+        const asked = this.remoteDormant() && !runners2.includes(JEST) ? [...runners2, JEST] : runners2;
+        const held4 = asked.filter((runner) => this.deferred(runner));
         for (const runner of held4) this.#holds.set(runner, (this.#holds.get(runner) ?? 0) + 1);
         let released = false;
         return {
@@ -59717,6 +59730,123 @@ var init_install_command = __esm({
   }
 });
 
+// src/core/runner-host/remote/pools.ts
+function isLocalPool(pool2) {
+  return pool2.provider === LOCAL_POOL;
+}
+function poolsLeaf(value) {
+  if (!isRecord(value)) return "an object from pool name to pool";
+  const pools2 = {};
+  const leftOut3 = [];
+  const problems = [];
+  for (const [name3, entry4] of Object.entries(value)) {
+    const made = poolOf(name3, entry4);
+    if ("problem" in made) {
+      problems.push(`"pools[${name3}]" ${made.problem}; it is left out`);
+      leftOut3.push(name3);
+      continue;
+    }
+    pools2[name3] = made.pool;
+    if (made.note !== void 0) problems.push(`"pools[${name3}]" ${made.note}`);
+  }
+  return { kept: { pools: pools2, leftOut: leftOut3 }, problems };
+}
+function poolOf(name3, entry4) {
+  if (!POOL_NAME.test(name3)) {
+    return {
+      problem: "has a bad name: it starts with a letter or digit and holds only letters, digits, '.', '_' and '-'"
+    };
+  }
+  if (!isRecord(entry4)) return { problem: `must be an object, got ${JSON.stringify(entry4)}` };
+  const cap2 = entry4.maxLeases;
+  if (cap2 !== void 0 && !(Number.isInteger(cap2) && cap2 >= 1)) {
+    return { problem: '"maxLeases" must be a whole number of 1 or more' };
+  }
+  const maxLeases = cap2 === void 0 ? {} : { maxLeases: cap2 };
+  if (entry4.provider === LOCAL_POOL) {
+    const other = Object.keys(entry4).find((key3) => key3 !== "provider" && key3 !== "maxLeases");
+    if (other !== void 0) {
+      return {
+        problem: `is a "local" pool: it takes only "provider" and "maxLeases", not "${other}"`
+      };
+    }
+    return { pool: { name: name3, provider: LOCAL_POOL, ...maxLeases } };
+  }
+  if (Object.hasOwn(entry4, "start")) {
+    return { problem: `names "start", which belongs to the repository's stack, not a pool` };
+  }
+  const made = laneOf2(entry4, [...ENTRY_KEYS.filter((key3) => key3 !== "start"), "maxLeases"]);
+  if ("problem" in made) return made;
+  return {
+    pool: { ...made.lane, name: name3, ...maxLeases },
+    ...made.note === void 0 ? {} : { note: made.note }
+  };
+}
+function stacksOf(stacked, pools2, leftOut3) {
+  const stacks = {};
+  const problems = [];
+  for (const [key3, entry4] of Object.entries(stacked)) {
+    const made = stackOf(entry4, pools2, leftOut3);
+    if (typeof made === "string") problems.push(`"repositories[${key3}]" ${made}; it is left out`);
+    else stacks[key3] = made;
+  }
+  return { stacks, problems };
+}
+function stackOf(entry4, pools2, leftOut3) {
+  const other = Object.keys(entry4).find((key3) => !STACK_KEYS.includes(key3));
+  if (other !== void 0) {
+    return `names "${other}" beside "stack": a stacked entry has only "stack", "start" and "whenFull"`;
+  }
+  const names9 = entry4.stack;
+  if (!Array.isArray(names9) || names9.length === 0 || !names9.every((n) => typeof n === "string")) {
+    return '"stack" must be a non-empty array of pool names';
+  }
+  const kept6 = [];
+  for (const [i3, name3] of names9.entries()) {
+    if (names9.indexOf(name3) !== i3) return `"stack" names "${name3}" twice`;
+    const pool2 = Object.hasOwn(pools2, name3) ? pools2[name3] : void 0;
+    if (pool2 === void 0) {
+      return leftOut3.includes(name3) ? `"stack" names "${name3}", a pool left out for its own problem` : `"stack" names "${name3}", which "pools" does not have`;
+    }
+    kept6.push(pool2);
+  }
+  const mixed = mixedEnvironments(kept6);
+  if (mixed !== null) return mixed;
+  const start2 = startOfStack(entry4.start, kept6);
+  if (start2 === null) return '"start" must be "on-demand" or "eager"';
+  const whenFull = entry4.whenFull ?? "wait";
+  if (!WHEN_FULL.includes(whenFull)) {
+    return '"whenFull" must be "wait", "local" or "not-run"';
+  }
+  return { pools: kept6, start: start2, whenFull };
+}
+function mixedEnvironments(pools2) {
+  const modes = new Set(pools2.flatMap((pool2) => isLocalPool(pool2) ? [] : [pool2.environmentMode]));
+  if (modes.size > 1) return '"stack" mixes pools of different "environmentMode"';
+  if (pools2.some(isLocalPool) && modes.has("remote-key")) {
+    return '"stack" has a "local" pool beside pools of "environmentMode" "remote-key"; they must be "match-local"';
+  }
+  return null;
+}
+function startOfStack(value, pools2) {
+  if (value === "on-demand" || value === "eager") return value;
+  if (value !== void 0) return null;
+  const only2 = pools2.length === 1 ? pools2[0] : void 0;
+  return only2?.provider === "ssh" || only2?.provider === "command" ? "eager" : "on-demand";
+}
+var WHEN_FULL, LOCAL_POOL, POOL_NAME, STACK_KEYS;
+var init_pools = __esm({
+  "src/core/runner-host/remote/pools.ts"() {
+    "use strict";
+    init_json();
+    init_settings();
+    WHEN_FULL = ["wait", "local", "not-run"];
+    LOCAL_POOL = "local";
+    POOL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+    STACK_KEYS = ["stack", "start", "whenFull"];
+  }
+});
+
 // src/core/runner-host/slots.ts
 import { createHash as createHash37 } from "node:crypto";
 import { delimiter as delimiter6 } from "node:path";
@@ -62329,7 +62459,7 @@ function pytestArgs(inputs2, cwd) {
   ];
 }
 function loads(inputs2, distribution) {
-  const own2 = inputs2.plugins.filter((p) => normalize5(p.distribution) === distribution);
+  const own2 = inputs2.plugins.filter((p) => normalize6(p.distribution) === distribution);
   if (own2.length === 0) return false;
   const tokens = [
     ...inputs2.inherited.addopts,
@@ -62347,7 +62477,7 @@ function loads(inputs2, distribution) {
   const autoload = (inputs2.env.PYTEST_DISABLE_PLUGIN_AUTOLOAD ?? "") === "";
   return autoload || own2.some((p) => named4.has(p.name) || named4.has(p.module));
 }
-function normalize5(distribution) {
+function normalize6(distribution) {
   return distribution.toLowerCase().replace(/[-.]+/g, "_");
 }
 var REFUSED2;
@@ -66715,7 +66845,8 @@ function recordOf2(machine, request, now, template) {
       worktreeRoot: request.worktreeRoot,
       scope: scope3,
       leaseSeenAt: now
-    }
+    },
+    ...request.pool === void 0 ? {} : { pool: request.pool }
   };
 }
 var STATIC_CAPABILITIES;
@@ -66830,15 +66961,24 @@ function remoteSettingsPath(env = process.env) {
 }
 function loadRemoteSettings(env = process.env) {
   const path = remoteSettingsPath(env);
-  const { value, problems } = loadConfigFile(path, SHAPE3, { repositories: {} });
-  return { path, repositories: value.repositories, problems };
+  const { value, problems } = loadConfigFile(path, SHAPE3, DEFAULTS);
+  const { lanes, stacked } = value.repositories;
+  const { pools: pools2, leftOut: leftOut3 } = value.pools;
+  const made = stacksOf(stacked, pools2, leftOut3);
+  return {
+    path,
+    repositories: lanes,
+    pools: pools2,
+    stacks: made.stacks,
+    problems: [...problems, ...made.problems]
+  };
 }
 function settingsNote(settings) {
   return settings.problems.length === 0 ? null : `${settings.path}: ${describeProblems(settings.problems)}`;
 }
 function remoteLaneFor(settings, repositoryRoot, commonDir) {
-  const byRoot = settings.repositories[normalize6(repositoryRoot)];
-  if (byRoot !== void 0) return { key: normalize6(repositoryRoot), lane: byRoot };
+  const byRoot = settings.repositories[normalize5(repositoryRoot)];
+  if (byRoot !== void 0) return { key: normalize5(repositoryRoot), lane: byRoot };
   for (const url of remoteUrls(commonDir)) {
     const lane = settings.repositories[url];
     if (lane !== void 0) return { key: url, lane };
@@ -66874,11 +67014,9 @@ function oneOf5(value, known4, fallback2) {
   if (value === void 0) return fallback2;
   return known4.includes(value) ? value : null;
 }
-function laneOf2(entry4) {
+function laneOf2(entry4, keys = ENTRY_KEYS) {
   if (!isRecord(entry4)) return { problem: `must be an object, got ${JSON.stringify(entry4)}` };
-  const unknown5 = Object.keys(entry4).find(
-    (key3) => !ENTRY_KEYS.includes(key3)
-  );
+  const unknown5 = Object.keys(entry4).find((key3) => !keys.includes(key3));
   if (unknown5 !== void 0) return { problem: `has unknown key "${unknown5}"` };
   const machine = machineOf(entry4);
   if ("problem" in machine) return machine;
@@ -67008,20 +67146,21 @@ function diskCheckOf(value, provider) {
   }
   return check3;
 }
-function normalize6(path) {
+function normalize5(path) {
   try {
     return realpathSync24(path);
   } catch {
     return resolve37(path);
   }
 }
-var REMOTE_FILE, REMOTE_RUNNERS, REMOTE_TIERS, LANE_DEFAULTS, deleteUnusedHoursOf, ENTRY_KEYS, quoted2, MANAGED_PROVIDERS, repositories, SHAPE3;
+var REMOTE_FILE, REMOTE_RUNNERS, REMOTE_TIERS, LANE_DEFAULTS, deleteUnusedHoursOf, ENTRY_KEYS, quoted2, MANAGED_PROVIDERS, repositories, SHAPE3, DEFAULTS;
 var init_settings = __esm({
   "src/core/runner-host/remote/settings.ts"() {
     "use strict";
     init_config_file();
     init_user_config();
     init_json();
+    init_pools();
     init_providers();
     REMOTE_FILE = "remote.json";
     REMOTE_RUNNERS = ["vitest", "node-test", "pytest", "jest"];
@@ -67064,19 +67203,28 @@ var init_settings = __esm({
     repositories = (value) => {
       if (!isRecord(value)) return "an object from repository root path or remote URL to a lane";
       const kept6 = {};
+      const stacked = {};
       const problems = [];
       for (const [key3, entry4] of Object.entries(value)) {
+        if (isRecord(entry4) && Object.hasOwn(entry4, "stack")) {
+          stacked[isAbsolute29(key3) ? normalize5(key3) : key3] = entry4;
+          continue;
+        }
         const made = laneOf2(entry4);
         if ("problem" in made) {
           problems.push(`"repositories[${key3}]" ${made.problem}; it is left out`);
           continue;
         }
-        kept6[isAbsolute29(key3) ? normalize6(key3) : key3] = made.lane;
+        kept6[isAbsolute29(key3) ? normalize5(key3) : key3] = made.lane;
         if (made.note !== void 0) problems.push(`"repositories[${key3}]" ${made.note}`);
       }
-      return { kept: kept6, problems };
+      return { kept: { lanes: kept6, stacked }, problems };
     };
-    SHAPE3 = { repositories };
+    SHAPE3 = { repositories, pools: (value) => poolsLeaf(value) };
+    DEFAULTS = {
+      repositories: { lanes: {}, stacked: {} },
+      pools: { pools: {}, leftOut: [] }
+    };
   }
 });
 
@@ -68384,7 +68532,15 @@ function unleasedSince(record2) {
   return record2.lease == null && record2.detachedAt !== void 0 ? record2.detachedAt : lastActive(record2);
 }
 function inGroup(record2, group) {
-  return record2.provider === group.provider && record2.repositoryKey === group.repositoryKey && (record2.template ?? "") === group.template;
+  return record2.provider === group.provider && record2.repositoryKey === group.repositoryKey && (record2.template ?? "") === group.template && record2.pool === group.pool;
+}
+function groupOf4(record2) {
+  return {
+    provider: record2.provider,
+    repositoryKey: record2.repositoryKey,
+    template: record2.template ?? "",
+    ...record2.pool === void 0 ? {} : { pool: record2.pool }
+  };
 }
 function pickForClaim(machines, claimant, clock) {
   const group = machines.filter(
@@ -68427,25 +68583,36 @@ async function claimLease(claimant, options) {
   return claimed;
 }
 async function renewLease(key3, holder, options) {
-  let held4 = false;
+  const { slot: slot2 } = options;
+  let machine = false;
+  let slotHeld2 = false;
   await changeMachinesSoon(
     options.env,
     (machines) => machines.map((m) => {
-      if (!isKey2(m, key3) || m.status === "deleting" || !ownedBy(m.lease, holder)) return m;
-      held4 = true;
+      if (m.status === "deleting" || !ownedBy(m.lease, holder)) return m;
+      if (isKey2(m, key3)) machine = true;
+      else if (slot2 !== void 0 && isKey2(m, slot2)) slotHeld2 = true;
+      else return m;
       return { ...m, lease: { ...m.lease, leaseSeenAt: options.at } };
     }),
     options.signal
   );
-  return held4;
+  return slot2 === void 0 ? machine : { machine, slot: slotHeld2 };
 }
 async function releaseLease(key3, holder, options) {
   const clock = clockOf2(options, holder.scope);
+  const { slot: slot2 } = options;
   let released = null;
   let evicted = [];
+  let slotFreed = false;
   await changeMachinesSoon(
     options.env,
-    (machines) => {
+    (all2) => {
+      const machines = all2.filter((m) => {
+        const mine = slot2 !== void 0 && isKey2(m, slot2) && ownedBy(m.lease, holder);
+        if (mine) slotFreed = true;
+        return !mine;
+      });
       const freed = machines.map((m) => {
         if (!isKey2(m, key3) || m.status === "deleting" || !ownedBy(m.lease, holder)) return m;
         released = { ...m, status: options.status, lease: null, detachedAt: options.at };
@@ -68453,18 +68620,13 @@ async function releaseLease(key3, holder, options) {
       });
       const record2 = released ?? freed.find((m) => isKey2(m, key3));
       if (record2 === void 0 || !shareable(record2)) return freed;
-      const group = {
-        provider: record2.provider,
-        repositoryKey: record2.repositoryKey,
-        template: record2.template ?? ""
-      };
-      const doomed = evictions(freed, group, options.cap, clock);
+      const doomed = evictions(freed, groupOf4(record2), options.cap, clock);
       evicted = doomed.map(({ record: r }) => ({ ...r, status: "deleting" }));
       return freed.map((m) => evicted.find((e) => isKey2(e, m)) ?? m);
     },
     options.signal
   );
-  return { released, evicted };
+  return { released, evicted, slot: slotFreed };
 }
 function evictions(machines, group, cap2, clock) {
   const of = (record2, why2) => ({
@@ -72251,7 +72413,7 @@ var init_covered_files2 = __esm({
 // src/core/scheduler/narrow-run.ts
 async function selectNarrow(context2, ledger, paths) {
   const { of } = groupView(context2.policy);
-  const groupOf5 = new Map([...ledger.files.values()].map((f) => [f.id, of(f.ref).name]));
+  const groupOf6 = new Map([...ledger.files.values()].map((f) => [f.id, of(f.ref).name]));
   const selection = {
     selected: /* @__PURE__ */ new Map(),
     paths: /* @__PURE__ */ new Map(),
@@ -72259,7 +72421,7 @@ async function selectNarrow(context2, ledger, paths) {
     unmatched: []
   };
   const add3 = (id, path) => {
-    const group = groupOf5.get(id);
+    const group = groupOf6.get(id);
     if (group === void 0) return;
     selection.selected.set(group, (selection.selected.get(group) ?? /* @__PURE__ */ new Set()).add(id));
     selection.paths.set(group, (selection.paths.get(group) ?? /* @__PURE__ */ new Set()).add(path));
@@ -72283,10 +72445,10 @@ async function selectNarrow(context2, ledger, paths) {
     const changed2 = /* @__PURE__ */ new Set([path]);
     const { reached } = editWork(context2, ledger, cut, changed2, direct2, observed3);
     for (const id of reached) selection.reached.add(id);
-    const groups3 = new Set([...reached].flatMap((id) => groupOf5.get(id) ?? []));
+    const groups3 = new Set([...reached].flatMap((id) => groupOf6.get(id) ?? []));
     let any = false;
     for (const group of groups3) {
-      const within4 = (id) => groupOf5.get(id) === group;
+      const within4 = (id) => groupOf6.get(id) === group;
       const { kept: kept6 } = editWork(context2, ledger, cut, changed2, direct2, observed3, within4);
       for (const id of kept6) add3(id, path);
       any ||= kept6.size > 0;
@@ -94466,7 +94628,7 @@ var OUTPUT_FLAGS = /* @__PURE__ */ new Set([
   "--ci",
   "--runInBand"
 ]);
-var JEST = {
+var JEST2 = {
   runner: "jest",
   name: "Jest",
   unconfigured: {},
@@ -94828,12 +94990,12 @@ function rootScripts(root) {
 }
 
 // src/runners/descriptions.ts
-var DESCRIPTIONS = [VITEST, NODE_TEST, PYTEST, JEST];
+var DESCRIPTIONS = [VITEST, NODE_TEST, PYTEST, JEST2];
 var UNCONFIGURED3 = {
   ...VITEST.unconfigured,
   ...NODE_TEST.unconfigured,
   ...PYTEST.unconfigured,
-  ...JEST.unconfigured
+  ...JEST2.unconfigured
 };
 function configuredProjects(policy) {
   return DESCRIPTIONS.flatMap((description2) => description2.projects(policy));
@@ -94850,7 +95012,7 @@ function runnerCoverage(policy, root) {
     ...VITEST.coverage(read7(VITEST)),
     ...NODE_TEST.coverage(read7(NODE_TEST)),
     ...PYTEST.coverage(read7(PYTEST)),
-    ...JEST.coverage(read7(JEST))
+    ...JEST2.coverage(read7(JEST2))
   };
 }
 function fromRoot({ name: name3, cwd, include }) {
@@ -97935,13 +98097,13 @@ init_reverse_index();
 init_reverse_index();
 var UNKNOWN = { kind: "unknown" };
 function retryWaitOf(ref3, reads2) {
-  const { isSlow, activity, runs: runs2, groupOf: groupOf5 } = reads2;
+  const { isSlow, activity, runs: runs2, groupOf: groupOf6 } = reads2;
   const id = testFileId(ref3);
   const own2 = runs2.find((run10) => run10.testFiles.some((f) => testFileId(f) === id));
   if (own2 !== void 0) return { kind: "running", since: own2.startedAt };
-  const group = groupOf5?.(ref3) ?? null;
+  const group = groupOf6?.(ref3) ?? null;
   if (group !== null) return groupWaitOf(group);
-  const fastFile = (f) => !isSlow(f) && (groupOf5?.(f) ?? null) === null;
+  const fastFile = (f) => !isSlow(f) && (groupOf6?.(f) ?? null) === null;
   if (!isSlow(ref3)) {
     const since = earliest2(runs2, (f) => f.project === ref3.project && fastFile(f));
     return since === null ? UNKNOWN : { kind: "tier", since };
@@ -110653,8 +110815,8 @@ async function narrowRun(input) {
 }
 function narrowing(scope3, options) {
   return async (kind, adapter, listed15, run10) => {
-    const groupOf5 = (ref3) => placeFile(scope3, kind, ref3).group;
-    const { kept: kept6, dropped } = await narrowRun({ ...options, adapter, listed: listed15, run: run10, groupOf: groupOf5 });
+    const groupOf6 = (ref3) => placeFile(scope3, kind, ref3).group;
+    const { kept: kept6, dropped } = await narrowRun({ ...options, adapter, listed: listed15, run: run10, groupOf: groupOf6 });
     const leftOut3 = dropped.map((ref3) => ({ ref: ref3, group: placeFile(scope3, kind, ref3).group }));
     return { run: kept6, leftOut: leftOut3 };
   };
@@ -130956,10 +131118,10 @@ async function worktreeQueue(input, root) {
 async function queueSide(input) {
   const { daemons, root, files: files6, deadline, call: call2 } = input;
   const view = groupView(readPolicy(root));
-  const groupOf5 = (ref3) => view.of(ref3).name;
+  const groupOf6 = (ref3) => view.of(ref3).name;
   const byGroup3 = /* @__PURE__ */ new Map();
   for (const ref3 of files6) {
-    const group = groupOf5(ref3);
+    const group = groupOf6(ref3);
     byGroup3.set(group, [...byGroup3.get(group) ?? [], ref3]);
   }
   const pending = /* @__PURE__ */ new Set();
@@ -130985,12 +131147,12 @@ async function queueSide(input) {
   }
   const lateness = late ? { late } : {};
   if (input.waits === false)
-    return { root, files: files6, pending, problems, groupOf: groupOf5, taken: waited, ...lateness };
+    return { root, files: files6, pending, problems, groupOf: groupOf6, taken: waited, ...lateness };
   if (waited.length > 0) {
     const ended2 = await daemons.wait(root, waited, deadline).catch((error) => String(error));
     if (ended2 !== null) problems.push(ended2);
   }
-  return { root, files: files6, pending, problems, groupOf: groupOf5, ...lateness };
+  return { root, files: files6, pending, problems, groupOf: groupOf6, ...lateness };
 }
 async function worktreeTwice(input, root, later) {
   const first2 = await worktreeQueue({ ...input, waits: false }, root);
@@ -131010,8 +131172,8 @@ async function worktreeTwice(input, root, later) {
     if (ended2 !== null) problems.push(ended2);
   }
   const view = groupView(readPolicy(reached));
-  const groupOf5 = (ref3) => view.of(ref3).name;
-  return { root: reached, files: files6, pending, problems, groupOf: groupOf5, ...late ? { late } : {} };
+  const groupOf6 = (ref3) => view.of(ref3).name;
+  return { root: reached, files: files6, pending, problems, groupOf: groupOf6, ...late ? { late } : {} };
 }
 
 // src/cli/status-at-commit-ask.ts
@@ -132773,8 +132935,8 @@ async function joinSide(daemons, root, without2, listed15, { deadline, askBy }) 
   if (without2.length === 0) return NOTHING2;
   const recorded2 = await daemons.recorded?.(root, askBy()).catch(() => []) ?? [];
   const view = groupView(readPolicy(root));
-  const groupOf5 = (ref3) => view.of(ref3).name;
-  const covers2 = (request, ref3) => groupOf5(ref3) === request.group && selects3(request.paths, ref3.path);
+  const groupOf6 = (ref3) => view.of(ref3).name;
+  const covers2 = (request, ref3) => groupOf6(ref3) === request.group && selects3(request.paths, ref3.path);
   const joined2 = recorded2.filter((request) => without2.some((ref3) => covers2(request, ref3)));
   const files6 = without2.filter((ref3) => listed15(ref3) || joined2.some((r) => covers2(r, ref3)));
   if (files6.length === 0) return NOTHING2;
@@ -132797,7 +132959,7 @@ async function joinSide(daemons, root, without2, listed15, { deadline, askBy }) 
     const ended2 = await daemons.wait(root, waited, deadline).catch((error) => String(error));
     if (ended2 !== null) problems.push(ended2);
   }
-  return { root, files: files6, pending, problems, groupOf: groupOf5 };
+  return { root, files: files6, pending, problems, groupOf: groupOf6 };
 }
 var problemOf = (error) => ({ problem: String(error) });
 async function recordedAt(socketPath, deadline) {
@@ -138536,7 +138698,7 @@ var GatewayPairs = class {
   #groups = /* @__PURE__ */ new Map();
   /** Adds `pair` of the suite's test file at `index`, which re-runs on `outside` modules outside its walk. */
   add(pair2, test, index, outside2) {
-    const group = groupOf4(pair2, test, outside2);
+    const group = groupOf5(pair2, test, outside2);
     if (group === null) return;
     const key3 = keyOf2(group);
     this.#groups.set(key3, group);
@@ -138636,7 +138798,7 @@ var GatewayPairs = class {
   }
 };
 var keyOf2 = (g2) => `${g2.kind}\0${g2.mode ?? ""}\0${g2.reader ?? g2.gateway}\0${g2.declared?.tests ?? ""}`;
-function groupOf4(pair2, test, outside2) {
+function groupOf5(pair2, test, outside2) {
   switch (pair2.kind) {
     case "setup":
       return { kind: "setup", gateway: pair2.chain[0] ?? pair2.path };
@@ -140324,8 +140486,8 @@ function queueReads(store, worktreeId, states) {
   if (policy === null) return { isSlow, activity: tier?.activity ?? null, runs: runs2 };
   const groups3 = groupView(policy);
   const tiers = readGroupTiers(store, worktreeId, states, keys, policy);
-  const groupOf5 = groupLanesOf(tiers, (ref3) => groups3.of(ref3).name);
-  return { isSlow, activity: tier?.activity ?? null, runs: runs2, groupOf: groupOf5 };
+  const groupOf6 = groupLanesOf(tiers, (ref3) => groups3.of(ref3).name);
+  return { isSlow, activity: tier?.activity ?? null, runs: runs2, groupOf: groupOf6 };
 }
 
 // src/cli/retry.ts
