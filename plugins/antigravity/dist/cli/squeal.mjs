@@ -17625,6 +17625,14 @@ var init_runner_gate = __esm({
       waitsForLease() {
         return this.#remote?.waitsForLease?.() ?? false;
       }
+      /**
+       * Review 0.1.673 B1: why the remote, a stack bound to no pool after a
+       * wake, takes no request; `null` when it is not so.
+       */
+      remoteUnbound() {
+        if (!this.remoteDormant()) return null;
+        return this.#remote?.why?.() ?? null;
+      }
       /** D21.3: resolves once the remote's walk in flight, if any, ended. */
       remoteSettled() {
         return this.#remote?.settled?.() ?? Promise.resolve();
@@ -73283,6 +73291,18 @@ var init_record2 = __esm({
   }
 });
 
+// src/core/scheduler/remote-unbound.ts
+var RemoteUnbound;
+var init_remote_unbound = __esm({
+  "src/core/scheduler/remote-unbound.ts"() {
+    "use strict";
+    RemoteUnbound = class extends Error {
+      // Empty, so `String(error)` is the message alone, as the daemon's answer carries it.
+      name = "";
+    };
+  }
+});
+
 // src/core/scheduler/request-intake.ts
 import { randomUUID as randomUUID19 } from "node:crypto";
 var NO_PASS, DEFERRED, RequestIntake;
@@ -76209,6 +76229,7 @@ var init_scheduler2 = __esm({
     init_queue();
     init_quiet();
     init_record2();
+    init_remote_unbound();
     init_request_intake();
     init_request_intake_requests();
     init_request_progress();
@@ -76518,6 +76539,8 @@ var init_scheduler2 = __esm({
       #released = [];
       /** Row 011-365: the step's ports and its carry-out. */
       #live;
+      /** Review 0.1.673 B1 (spec 026 D21.4): requests a stack waiting for a lease owes, by kind. */
+      #leaseOwed = /* @__PURE__ */ new Map();
       async start() {
         await this.#lock.run(async () => {
           if (this.#context) throw new Error("squeal scheduler: started twice");
@@ -76853,6 +76876,17 @@ var init_scheduler2 = __esm({
             (error) => this.#backgroundError("could not queue the files that waited for a lease", error)
           )
         );
+        const owed = [...this.#leaseOwed.values()];
+        this.#leaseOwed.clear();
+        for (const take of owed) {
+          void this.#wakes.track(
+            () => this.#afterWake(ALL_RUNNERS, take).then(
+              () => {
+              },
+              (error) => this.#backgroundError("could not run a request that waited for a lease", error)
+            )
+          );
+        }
       }
       /** Spec 026 D1.2: the start's baseline or runner work is owed to the next wake. */
       #owesKeying() {
@@ -76915,8 +76949,27 @@ var init_scheduler2 = __esm({
        * taken in this turn, so a request still joins the pass queued before it
        * (row 011-198).
        */
-      #afterWake(runners2, take) {
-        return this.#owesFor(runners2) ? this.#wakeKeying(runners2).then(take) : take();
+      #afterWake(runners2, take, owe) {
+        if (!this.#owesFor(runners2) && !this.#remoteDormant()) return take();
+        return this.#wakeKeying(runners2).then(async () => {
+          await this.#gate?.remoteSettled();
+          const why2 = this.#gate?.remoteUnbound() ?? null;
+          if (why2 === null) return take();
+          throw this.#notTaken(why2, take, owe);
+        });
+      }
+      /**
+       * Review 0.1.673 B1 (spec 026 D21.2, D21.4): the answer to a request a
+       * stack bound to no pool does not take: nothing completes over a ledger
+       * no runner listed. A stack waiting for a lease owes `take` under `owe`
+       * and takes it once a lease is claimed (`#remoteBound`); one of them
+       * per kind, the latest.
+       */
+      #notTaken(why2, take, owe) {
+        const waits2 = this.#gate?.waitsForLease() === true;
+        if (waits2 && owe !== void 0) this.#leaseOwed.set(owe, take);
+        const after3 = !waits2 ? "" : owe === void 0 ? "; nothing runs until a lease is claimed" : "; the request runs once a lease is claimed";
+        return new RemoteUnbound(`remote ${why2}${after3}`);
       }
       /** `#wakeKeying` from inside a lock turn: it runs once the turn ends. */
       #wakeLater(runners2) {
@@ -77099,7 +77152,8 @@ var init_scheduler2 = __esm({
       requestFullSuite(request = {}) {
         return this.#afterWake(
           ALL_RUNNERS,
-          () => this.#intake.take(fullSuiteRequest(request, { quiet: this.#quiet, warmUp: this.#warmUp }))
+          () => this.#intake.take(fullSuiteRequest(request, { quiet: this.#quiet, warmUp: this.#warmUp })),
+          "run-all"
         );
       }
       /** Row 011-356: each scheduler step, as it ends, until the returned function is called. */
@@ -77168,19 +77222,21 @@ var init_scheduler2 = __esm({
       requestGroup(group, paths) {
         return this.#afterWake(
           groupRunners(this.#policy(), group),
-          () => this.#intake.take(groupRequest(group, this.#groups, this.options.passes, paths))
+          () => this.#intake.take(groupRequest(group, this.#groups, this.options.passes, paths)),
+          `group ${group}`
         );
       }
       /** Spec 019 D6 "Narrow run" (row 019-49): `narrowRequest`. */
       requestGroupPaths(group, paths, options = {}) {
         return this.#afterWake(
           groupRunners(this.#policy(), group),
-          () => this.#intake.take(narrowRequest(group, paths, this.#groups, options))
+          () => this.#intake.take(narrowRequest(group, paths, this.#groups, options)),
+          `group ${group} ${paths.join(" ")}`
         );
       }
       /** `squeal retry` (001-368): queues the requests in the store that may run now. */
       requestRetries() {
-        return this.#afterWake(ALL_RUNNERS, () => this.#intake.take(retryRequest()));
+        return this.#afterWake(ALL_RUNNERS, () => this.#intake.take(retryRequest()), "retry");
       }
       /**
        * `takeRetries`, each retry it claims and queues asked (row 018-12): in a
@@ -93175,14 +93231,18 @@ function createPoolRouter(router) {
     });
   };
   const dormancy = {
-    dormant: () => binding === null && walking === null && state.kind !== "here" && !exiting.signal.aborted,
+    // Review 0.1.673 B2: under "wait" a walk does not end the dormancy, only a bind does, so no
+    // keying call reaches an unbound pool during a walk and fails when it binds none.
+    dormant: () => binding === null && (walking === null || stack.whenFull === "wait") && state.kind !== "here" && !exiting.signal.aborted,
     wake: () => {
       startWalk();
       return walking ?? Promise.resolve();
     },
     keptEagerBy: () => null,
     waitsForLease: () => stack.whenFull === "wait",
-    settled: () => walking ?? Promise.resolve()
+    settled: () => walking ?? Promise.resolve(),
+    // Review 0.1.673 B1, N1: unbound and dormant, also while a timer's walk is in flight.
+    why: () => dormancy.dormant() ? stackSummaryLine(state, names9, passed) : null
   };
   if (stack.start === "eager") startWalk();
   else summarize2();
