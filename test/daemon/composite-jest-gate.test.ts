@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createCompositeRunner } from "../../src/core/daemon/composite-runner.js";
 import * as deferredKeying from "../../src/core/scheduler/deferred-keying.js";
-import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
+import { ALL_RUNNERS, RunnerGate } from "../../src/core/scheduler/runner-gate.js";
 import type { CheckGroup } from "../../src/core/types/check-groups.js";
 import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
 import type { InvalidatedPath, RunnerAdapter } from "../../src/core/types/runner.js";
@@ -170,7 +170,7 @@ describe("Jest members and the runner gate (spec 026 D24)", () => {
         "affected src/x.ts",
         "invalidate src/x.ts",
       ]);
-      expect(gate.hold(["vitest", "nodeTest", "pytest"]).runners).not.toContain("jest");
+      expect(gate.hold(ALL_RUNNERS).runners).not.toContain("jest");
       expect(spy.mock.calls.map(([, runner]) => runner)).not.toContain("jest");
     });
   }
