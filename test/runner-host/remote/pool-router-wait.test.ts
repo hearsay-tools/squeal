@@ -193,4 +193,31 @@ describe('whenFull "wait" (D21.3)', { timeout: 30_000 }, () => {
     const again = await runner.run([fileOf("vitest")], background());
     expect(again.completedFiles).toEqual([fileOf("vitest")]);
   });
+
+  it("review 0.1.673 N1: a walk in flight is no bind: keying calls during it are shut and none fails", async () => {
+    const repo = await newRepo();
+    repo.settings({ local: LOCAL_1 }, { stack: ["local"] });
+    await holder(repo, "w2", "local");
+    const { d } = waiter(repo);
+    const gate = new RunnerGate(() => DEFAULT_POLICY);
+    gate.attachRemote(d.remote);
+    const composite = createCompositeRunner([d.wrap()], [], gate);
+    const first = gate.wakeRemote();
+    // Another wake and the keying calls of a revision, while the walk claims its slot.
+    expect(gate.remoteDormant(), "the walk in flight is not a bind").toBe(true);
+    const calls = await Promise.allSettled([
+      composite.environment(),
+      composite.testFiles(),
+      gate.wakeRemote(),
+      first,
+    ]);
+    expect(calls.map((c) => c.status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect(gate.remoteDormant()).toBe(true);
+    expect(d.summaries.at(-1)).toBe("stack dormant: waiting for lease: local 1/1");
+  });
 });

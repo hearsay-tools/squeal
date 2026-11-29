@@ -466,8 +466,13 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
   };
 
   const dormancy: RemoteDormancy = {
+    // Review 0.1.673 B2: under "wait" a walk does not end the dormancy, only a bind does, so no
+    // keying call reaches an unbound pool during a walk and fails when it binds none.
     dormant: () =>
-      binding === null && walking === null && state.kind !== "here" && !exiting.signal.aborted,
+      binding === null &&
+      (walking === null || stack.whenFull === "wait") &&
+      state.kind !== "here" &&
+      !exiting.signal.aborted,
     wake: () => {
       startWalk();
       return walking ?? Promise.resolve();

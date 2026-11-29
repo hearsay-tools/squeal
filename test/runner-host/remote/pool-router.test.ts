@@ -148,7 +148,8 @@ describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
     const d = must(daemonAt(repo, repo.main, { connectMs: 300 }));
     const runner = d.wrap();
     d.remote.dormancy.wake();
-    expect(d.remote.dormancy.dormant()).toBe(false);
+    // Review 0.1.673 N1: under whenFull "wait" the walk in flight is no bind; the runner's calls wait for it.
+    expect(d.remote.dormancy.dormant()).toBe(true);
     const [files, report] = await Promise.all([
       runner.testFiles(),
       runner.run([fileOf("vitest")], background()),
@@ -182,8 +183,8 @@ describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
     repo.settings({ lan: lan("lan-box", { maxLeases: 1 }) }, { stack: ["lan"], start: "eager" });
     const d = must(daemonAt(repo, repo.main));
     d.wrap();
-    expect(d.remote.dormancy.dormant()).toBe(false);
     await until(() => d.pools.at(-1) === "lan");
+    expect(d.remote.dormancy.dormant(), "bound").toBe(false);
     expect(d.started).toEqual(["lan-box vitest"]);
     expect(repo.slots().map((s) => s.pool)).toEqual(["lan"]);
   });
