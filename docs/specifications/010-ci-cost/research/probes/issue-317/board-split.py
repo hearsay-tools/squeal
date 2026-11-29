@@ -149,6 +149,8 @@ def parse(lines):
         elif line == '':
             flush()
         else:
+            if line.startswith('|') and block and not block[-1].startswith('|'):
+                flush()  # a table row glued to the paragraph above it (old board line 479, gh-258)
             block.append(line)
     flush()
     return sections

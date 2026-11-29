@@ -9,14 +9,14 @@
   "rows_by_state": {
     "active": 182,
     "approved": 1,
-    "archived": 1728,
-    "proposed": 113
+    "archived": 1727,
+    "proposed": 114
   },
   "files_by_state": {
     "active": 23,
     "approved": 1,
     "archived": 30,
-    "proposed": 113
+    "proposed": 114
   },
   "archive_001_rows_unchanged": 390,
   "hand_classified": {
@@ -92,7 +92,7 @@
     "archived/028-jest-runner.md": 8,
     "archived/releases.md": 0,
     "archived/repository.md": 15,
-    "archived/triage.md": 170,
+    "archived/triage.md": 169,
     "proposed/023-54.md": 1,
     "proposed/023-55.md": 1,
     "proposed/023-57.md": 1,
@@ -156,6 +156,7 @@
     "proposed/gh-255.md": 1,
     "proposed/gh-256.md": 1,
     "proposed/gh-257.md": 1,
+    "proposed/gh-258.md": 1,
     "proposed/gh-262.md": 1,
     "proposed/gh-264.md": 1,
     "proposed/gh-265.md": 1,
