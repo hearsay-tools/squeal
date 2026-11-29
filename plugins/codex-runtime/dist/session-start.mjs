@@ -8364,6 +8364,10 @@ function readRemoteSummary(store, worktreeId) {
 function remoteDormant(summary) {
   return summary !== void 0 && /^\S+ dormant: /.test(summary);
 }
+function leaseWaitOf(summary) {
+  const match = summary === void 0 ? null : /^\S+ dormant: waiting for lease: (.*)$/.exec(summary);
+  return match === null ? null : match[1] ?? "";
+}
 
 // src/core/status/checks.ts
 function countChecks(checks) {
@@ -10663,7 +10667,10 @@ function headerWith(store, worktreeId, keys, partOf) {
   };
 }
 function dormantField(store, worktreeId) {
-  return remoteDormant(readRemoteSummary(store, worktreeId)) ? { remoteState: "dormant" } : {};
+  const summary = readRemoteSummary(store, worktreeId);
+  if (!remoteDormant(summary)) return {};
+  const wait = leaseWaitOf(summary);
+  return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
 }
 function installFields(wait) {
   if (wait === null) return {};
@@ -13415,7 +13422,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.672";
+  if (true) return "0.1.673";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

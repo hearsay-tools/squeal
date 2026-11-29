@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.672";
+  if (true) return "0.1.673";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -3807,6 +3807,17 @@ function remoteOf(store, worktreeId) {
 function remoteDormant(summary) {
   return summary !== void 0 && /^\S+ dormant: /.test(summary);
 }
+function leaseWaitOf(summary) {
+  const match2 = summary === void 0 ? null : /^\S+ dormant: waiting for lease: (.*)$/.exec(summary);
+  return match2 === null ? null : match2[1] ?? "";
+}
+function dormantUnlisted(summary) {
+  const pools2 = leaseWaitOf(summary);
+  return pools2 === null ? DORMANT_UNLISTED : leaseWaitUnlisted(pools2);
+}
+function leaseWaitUnlisted(pools2) {
+  return `tests not listed: remote dormant, waiting for a lease (${pools2}); they run once one is free`;
+}
 function listingFailedOf(notes, header2, daemon) {
   if (header2.testFilesListed !== false || daemon.state !== "alive") return {};
   const note = notes.findLast((n) => n.text.startsWith(LISTING_FAILED));
@@ -3822,7 +3833,7 @@ function remoteLines(s) {
 }
 function unlistedText2(s, fallback2) {
   if (s.listingFailed === void 0)
-    return s.remoteState === "dormant" ? DORMANT_UNLISTED : fallback2;
+    return s.remoteState === "dormant" ? dormantUnlisted(s.remote) : fallback2;
   return `The daemon could not list this worktree's test files: ${s.listingFailed}. It lists them again at the next revision.`;
 }
 var LISTING_FAILED, DORMANT_UNLISTED;
@@ -17589,6 +17600,8 @@ var init_runner_gate = __esm({
       #owed = /* @__PURE__ */ new Map();
       /** Spec 026 D14.2: the remote lane's dormancy; absent: no lane, never dormant. */
       #remote = null;
+      /** Spec 026 D21.3: told when a stack that waited for a lease got one (`remoteBound`). */
+      #bound = /* @__PURE__ */ new Set();
       /** D14.2: the remote lane's dormancy, given once the daemon made its lane; `null`: no lane. */
       attachRemote(remote) {
         this.#remote = remote === null ? null : remote.dormancy;
@@ -17597,9 +17610,36 @@ var init_runner_gate = __esm({
       remoteDormant() {
         return this.#remote?.dormant() ?? false;
       }
-      /** D14.5: wakes a dormant remote for the daemon's life. */
+      /**
+       * D14.5: wakes a dormant remote for the daemon's life. D21.3: resolves
+       * once a stack's walk ended; else at once.
+       */
       wakeRemote() {
-        this.#remote?.wake();
+        return Promise.resolve(this.#remote?.wake());
+      }
+      /**
+       * Spec 026 D21.3 (row 026-54): a wake that finds no pool free leaves the
+       * remote dormant and waiting for a lease (`whenFull: "wait"`), so the work
+       * stays owed until `remoteBound`.
+       */
+      waitsForLease() {
+        return this.#remote?.waitsForLease?.() ?? false;
+      }
+      /** D21.3: resolves once the remote's walk in flight, if any, ended. */
+      remoteSettled() {
+        return this.#remote?.settled?.() ?? Promise.resolve();
+      }
+      /**
+       * D21.3: a stack that waited for a lease got one (the daemon's
+       * `DaemonRemoteOptions.onBound`); each listener runs the owed work.
+       */
+      remoteBound() {
+        for (const listener of this.#bound) listener();
+      }
+      /** D21.3: `listener` runs at each `remoteBound` until the returned function is called. */
+      onRemoteBound(listener) {
+        this.#bound.add(listener);
+        return () => this.#bound.delete(listener);
       }
       /** The runner of a composite member, by its adapter name; `null`: never gated. */
       runnerOf(adapterName) {
@@ -21987,7 +22027,10 @@ function headerWith(store, worktreeId, keys, partOf2) {
   };
 }
 function dormantField(store, worktreeId) {
-  return remoteDormant(readRemoteSummary(store, worktreeId)) ? { remoteState: "dormant" } : {};
+  const summary = readRemoteSummary(store, worktreeId);
+  if (!remoteDormant(summary)) return {};
+  const wait = leaseWaitOf(summary);
+  return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
 }
 function installFields(wait) {
   if (wait === null) return {};
@@ -41115,7 +41158,7 @@ var require_graceful_fs = __commonJS({
       fs3[gracefulQueue].push(elem);
       retry2();
     }
-    var retryTimer;
+    var retryTimer2;
     function resetQueue() {
       var now = Date.now();
       for (var i3 = 0; i3 < fs3[gracefulQueue].length; ++i3) {
@@ -41127,8 +41170,8 @@ var require_graceful_fs = __commonJS({
       retry2();
     }
     function retry2() {
-      clearTimeout(retryTimer);
-      retryTimer = void 0;
+      clearTimeout(retryTimer2);
+      retryTimer2 = void 0;
       if (fs3[gracefulQueue].length === 0)
         return;
       var elem = fs3[gracefulQueue].shift();
@@ -41156,8 +41199,8 @@ var require_graceful_fs = __commonJS({
           fs3[gracefulQueue].push(elem);
         }
       }
-      if (retryTimer === void 0) {
-        retryTimer = setTimeout(retry2, 0);
+      if (retryTimer2 === void 0) {
+        retryTimer2 = setTimeout(retry2, 0);
       }
     }
   }
@@ -59277,15 +59320,21 @@ function stackSummaryLine(state, pools2, passed) {
       return `stack: runs are here, no pool free (${why2}; whenFull "local")`;
     case "none":
       return `stack dormant: no pool free (${why2}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`;
+    case "waiting":
+      return `stack dormant: ${LEASE_WAIT_TEXT}: ${state.pools.join(", ")}`;
   }
 }
-var REMOTE_SUMMARY_TOPIC, DORMANT_TEXT, REMOTE_POOL_TOPIC;
+function isLeaseWaitReason(reason2) {
+  return reason2.includes(LEASE_WAIT_TEXT);
+}
+var REMOTE_SUMMARY_TOPIC, DORMANT_TEXT, REMOTE_POOL_TOPIC, LEASE_WAIT_TEXT;
 var init_summary2 = __esm({
   "src/core/runner-host/remote/summary.ts"() {
     "use strict";
     REMOTE_SUMMARY_TOPIC = "remote-lane:summary";
     DORMANT_TEXT = "dormant: starts on first code edit or squeal run";
     REMOTE_POOL_TOPIC = "remote-lane:pool";
+    LEASE_WAIT_TEXT = "waiting for lease";
   }
 });
 
@@ -65328,6 +65377,15 @@ function repositoryHash(repositoryKey) {
 function repositoryTreeDir(cache2, repositoryKey) {
   return `${cache2}/squeal/trees/repo-${repositoryHash(repositoryKey).slice(0, 16)}`;
 }
+function slotTreeDir(cache2, repositoryKey, slotIndex) {
+  return `${repositoryTreeDir(cache2, repositoryKey)}-slot-${slotIndex}`;
+}
+function isSlotTree(tree) {
+  return /\/repo-[0-9a-f]{16}-slot-\d+$/.test(tree);
+}
+function soleTree(places) {
+  return places.tree !== void 0 && !isSlotTree(places.tree);
+}
 function hostCommand(places, version2, cli, tree, runner) {
   return [
     "exec",
@@ -65385,7 +65443,7 @@ async function startRemoteHost(options) {
   const host = await remoteHostOver(
     channelOf(spawnSsh(target, command)),
     ensured.check.node,
-    { ...options, options: adapterOptions, soleTree: places.tree !== void 0 },
+    { ...options, options: adapterOptions, soleTree: soleTree(places) },
     setup2 === null ? void 0 : look
   );
   const git = ensured.check.git;
@@ -66975,6 +67033,7 @@ var KEYS4, sshProvider;
 var init_ssh2 = __esm({
   "src/core/runner-host/remote/providers/ssh.ts"() {
     "use strict";
+    init_connect();
     init_provider();
     init_ssh();
     init_config();
@@ -66985,7 +67044,13 @@ var init_ssh2 = __esm({
       acquire: async (request, config) => staticMachine(
         config.target,
         config.args ?? [],
-        { node: config.node, cache: config.cache },
+        {
+          node: config.node,
+          cache: config.cache,
+          ...request.slotIndex === void 0 ? {} : {
+            tree: slotTreeDir(config.cache, request.repositoryKey, request.slotIndex)
+          }
+        },
         request.env
       ),
       reattach: (record2, _config, env) => staticMachine(record2.destination, record2.sshArgs, record2.places, env)
@@ -68949,6 +69014,9 @@ function isSlot(record2) {
 }
 function slotId(pool2, slotIndex) {
   return `${SLOT_PROVIDER}:${pool2}:${slotIndex}`;
+}
+function slotsOf(machines, pool2, clock) {
+  return machines.filter((m) => isSlot(m) && m.pool === pool2 && !slotExpired2(m, clock)).sort((a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0));
 }
 async function claimSlot(claimant, options) {
   const owner2 = ownerOf3(claimant);
@@ -76096,6 +76164,7 @@ var init_scheduler2 = __esm({
     init_notes();
     init_load();
     init_reconcile();
+    init_summary2();
     init_state2();
     init_fingerprint();
     init_busy();
@@ -76292,6 +76361,7 @@ var init_scheduler2 = __esm({
           queueRewalk: () => this.#queueRewalk()
         });
         this.#steps.onStep((ms2, at2) => this.#shift(ms2, at2));
+        options.runnerGate?.onRemoteBound(() => this.#remoteBound());
       }
       options;
       /**
@@ -76595,10 +76665,10 @@ var init_scheduler2 = __esm({
         if (this.#baselineOwed && committing.length > 0) {
           const { head: head2 } = await context2.head();
           if (head2 !== ledger.revision.head) {
-            this.#gate?.wakeRemote();
+            const waiting2 = await this.#wokeWaiting();
             const hold = this.#gate?.hold(committing);
             try {
-              await this.#catchUp(context2, ledger);
+              if (!waiting2) await this.#catchUp(context2, ledger);
             } finally {
               hold?.release();
             }
@@ -76684,6 +76754,7 @@ var init_scheduler2 = __esm({
        * request (`#wakeKeying`).
        */
       async #start(context2, ledger) {
+        if (this.#gate?.waitsForLease() === true) await this.#gate.remoteSettled();
         if (!this.#runnerDeferred()) return this.#baseline(context2, ledger);
         const stored4 = this.#remoteDormant() && !this.#keyingDeferred() && storeOwesAtStart(context2.store, context2.worktreeId);
         stopWaiting(context2);
@@ -76751,8 +76822,37 @@ var init_scheduler2 = __esm({
           this.#wakeAtStart = true;
           return;
         }
-        this.#gate?.wakeRemote();
+        const gate2 = this.#gate;
+        if (gate2 !== void 0 && !gate2.waitsForLease())
+          void this.#wakes.track(() => gate2.wakeRemote());
         this.#wakeLater(ALL_RUNNERS);
+      }
+      /**
+       * Spec 026 D21.3 (row 026-54): wakes the remote; true when it is a stack
+       * that found no pool free and waits for a lease, so the work stays owed.
+       * Only the walk is awaited (its claims and connects), never a lease.
+       */
+      async #wokeWaiting() {
+        const woke = this.#gate?.wakeRemote();
+        if (this.#gate?.waitsForLease() !== true) return false;
+        await woke;
+        return this.#remoteDormant();
+      }
+      /**
+       * D21.3: a stack that waited for a lease got one (`RunnerGate.remoteBound`):
+       * the files a run left waiting are queued again, and the work owed since
+       * runs, with no new edit.
+       */
+      #remoteBound() {
+        if (this.#closed || this.#context === null) return;
+        if (this.#owesFor(ALL_RUNNERS)) this.#wakeLater(ALL_RUNNERS);
+        void this.#wakes.track(
+          () => this.requeueUnknown(isLeaseWaitReason).then(
+            () => {
+            },
+            (error) => this.#backgroundError("could not queue the files that waited for a lease", error)
+          )
+        );
       }
       /** Spec 026 D1.2: the start's baseline or runner work is owed to the next wake. */
       #owesKeying() {
@@ -76771,7 +76871,7 @@ var init_scheduler2 = __esm({
        */
       async #wakeKeying(runners2) {
         if (this.#closed || this.#context === null) return;
-        this.#gate?.wakeRemote();
+        if (await this.#wokeWaiting() || this.#closed) return;
         const hold = this.#gate?.hold(runners2);
         try {
           const opened3 = this.#gate?.owing(hold?.runners ?? []) ?? [];
@@ -92395,8 +92495,13 @@ function shareMachine(options) {
     const leased2 = leases();
     const claimed = await claimFirst(leased2);
     if (machine === null) {
+      const slotIndex = heldSlotIndex(options.slot);
       const acquired = await provider.acquire(
-        claimed === null ? asked : { ...asked, claimed },
+        {
+          ...asked,
+          ...claimed === null ? {} : { claimed },
+          ...slotIndex === null ? {} : { slotIndex }
+        },
         lane.providerConfig
       );
       machine = acquired;
@@ -92675,6 +92780,12 @@ function shareMachine(options) {
     }
   };
 }
+function heldSlotIndex(slot2) {
+  const held4 = slot2?.held() ?? null;
+  if (held4 === null) return null;
+  const index = /:(\d+)$/.exec(held4.id)?.[1];
+  return index === void 0 ? null : Number(index);
+}
 var PERSIST_SECONDS, Busy, MachineEnding, FreshMachine, PoolFull;
 var init_machine_share = __esm({
   "src/core/runner-host/remote/machine-share.ts"() {
@@ -92702,6 +92813,117 @@ var init_machine_share = __esm({
   }
 });
 
+// src/core/runner-host/remote/lease-wait.ts
+function poolHasRoom(context2, pool2, loaded) {
+  const cap2 = maxLeasesOf(context2.env, pool2, loaded);
+  if (cap2 === void 0) return true;
+  let machines;
+  try {
+    ({ machines } = readMachines(context2.env));
+  } catch {
+    return false;
+  }
+  const clock = clockOf2(
+    {
+      env: context2.env,
+      at: context2.now(),
+      ...context2.daemonLive === void 0 ? {} : { daemonLive: context2.daemonLive }
+    },
+    context2.scope
+  );
+  return slotsOf(machines, pool2, clock).length < cap2;
+}
+function retryTimer(everyMs, signal3, log) {
+  let timer = null;
+  let looking = null;
+  const stop2 = () => {
+    if (timer !== null) clearInterval(timer);
+    timer = null;
+  };
+  signal3.addEventListener("abort", stop2, { once: true });
+  return {
+    start(look) {
+      if (timer !== null || signal3.aborted) return;
+      timer = setInterval(() => {
+        if (looking !== null || signal3.aborted) return;
+        looking = look().catch((error) => log(`waiting for a lease: ${String(error)}`)).finally(() => {
+          looking = null;
+        });
+      }, everyMs);
+      timer.unref();
+    },
+    stop: stop2,
+    running: () => timer !== null,
+    inFlight: () => looking ?? Promise.resolve()
+  };
+}
+var LEASE_RETRY_MS, UNAVAILABLE_RETRY_MS, LeaseWatch, Passes;
+var init_lease_wait = __esm({
+  "src/core/runner-host/remote/lease-wait.ts"() {
+    "use strict";
+    init_lease();
+    init_machines_store();
+    init_pools();
+    init_slot_lease();
+    LEASE_RETRY_MS = 5e3;
+    UNAVAILABLE_RETRY_MS = 6e4;
+    LeaseWatch = class {
+      constructor(context2) {
+        this.context = context2;
+      }
+      context;
+      #waited = /* @__PURE__ */ new Map();
+      #triedAt = /* @__PURE__ */ new Map();
+      /** A walk starts: the pools it passes are watched afresh; unavailable times stay. */
+      reset() {
+        this.#waited.clear();
+      }
+      full(pool2, maxLeases) {
+        this.#waited.set(pool2, { kind: "full", maxLeases });
+      }
+      /** `pool` was unavailable: tried now, or passed untried while it rests (`tried` false). */
+      unavailable(pool2, tried = true) {
+        this.#waited.set(pool2, { kind: "unavailable" });
+        if (tried) this.#triedAt.set(pool2, this.context.now());
+      }
+      /** Whether `pool` was found unavailable less than a minute ago, so a walk passes it untried. */
+      resting(pool2) {
+        const at2 = this.#triedAt.get(pool2);
+        return at2 !== void 0 && this.context.now() - at2 < UNAVAILABLE_RETRY_MS;
+      }
+      /** Whether a pool watched shows room now, or an unavailable one may be tried again. */
+      room() {
+        for (const [pool2, waited] of this.#waited) {
+          if (waited.kind === "unavailable" ? !this.resting(pool2) : this.#hasRoom(pool2, waited)) {
+            return true;
+          }
+        }
+        return false;
+      }
+      #hasRoom(pool2, waited) {
+        return poolHasRoom(this.context, pool2, waited.maxLeases);
+      }
+    };
+    Passes = class {
+      constructor(watch2) {
+        this.watch = watch2;
+      }
+      watch;
+      passing = [];
+      waits = [];
+      pass(why2, wait) {
+        this.passing.push(why2);
+        this.waits.push(wait);
+      }
+      /** `pool` was unavailable: watched; tried now, it rests a minute (`tried` false: it rests already). */
+      unavailable(pool2, why2, tried = true) {
+        this.pass(why2, `${pool2} unreachable`);
+        this.watch.unavailable(pool2, tried);
+      }
+    };
+  }
+});
+
 // src/core/runner-host/remote/pool-router.ts
 function stackLabel(stack) {
   return `stack ${poolNames(stack.pools)}`;
@@ -92722,6 +92944,13 @@ function createPoolRouter(router) {
   let walking = null;
   let heartbeat = null;
   const slots2 = /* @__PURE__ */ new Set();
+  const watch2 = new LeaseWatch({
+    env,
+    now,
+    scope: ownerOf3({ worktreeId }).scope,
+    ...live
+  });
+  const retry2 = retryTimer(options.leaseRetryMs ?? LEASE_RETRY_MS, exiting.signal, options.log);
   const summarize2 = () => {
     say(stackSummaryLine(state, names9, passed), REMOTE_SUMMARY_TOPIC);
   };
@@ -92750,6 +92979,7 @@ function createPoolRouter(router) {
   };
   const build = (spec, bound) => bound.remote === null ? spec.here ?? spec.local : bound.remote.wrap(spec);
   const bind = (bound, line) => {
+    retry2.stop();
     binding = bound;
     state = line;
     for (const entry4 of entries3)
@@ -92780,10 +93010,10 @@ function createPoolRouter(router) {
         state = { kind: "remote", pool: name3, line };
         summarize2();
       },
-      // D20.8: a reach that finds the pool full goes by `whenFull`; until row 026-54 "wait" is "not-run".
+      // D20.8: a reach that finds the pool full goes by `whenFull`; "wait" leaves it not run for now.
       whenLost: () => full() ? stack.whenFull === "local" ? "local" : "not-run" : pool2.whenLost,
       slot: slot2,
-      poolFull: () => fullNow(slot2, name3)
+      poolFull: () => fullNow(slot2, name3, pool2.maxLeases)
     });
     const tried = { remote, made: /* @__PURE__ */ new Map() };
     attempt2 = tried;
@@ -92807,41 +93037,65 @@ function createPoolRouter(router) {
     }
     return outcome2;
   };
-  const fullNow = async (slot2, name3) => {
+  const fullNow = async (slot2, name3, loaded) => {
     if (slot2.held() !== null || await slot2.claim()) return null;
     const claim = slot2.last();
     const counts = claim?.kind === "full" ? ` ${claim.leased}/${claim.maxLeases}` : "";
-    return `pool ${name3} full${counts} (whenFull "${stack.whenFull}")`;
+    if (stack.whenFull !== "wait")
+      return `pool ${name3} full${counts} (whenFull "${stack.whenFull}")`;
+    retry2.start(() => claimWhenFree(slot2, name3, loaded));
+    return `pool ${name3} full${counts}, ${LEASE_WAIT_TEXT} (whenFull "wait")`;
+  };
+  const claimWhenFree = async (slot2, name3, loaded) => {
+    if (slot2.held() !== null) return retry2.stop();
+    if (exiting.signal.aborted || !poolHasRoom(watch2.context, name3, loaded)) return;
+    if (!await slot2.claim(exiting.signal) || exiting.signal.aborted) return;
+    retry2.stop();
+    options.log(`pool ${name3}: a lease was free again; the files left waiting run`);
+    options.onBound?.();
+  };
+  const untried = (pool2, name3, used, passes) => {
+    const lacks = isLocalPool(pool2) ? void 0 : used.find((runner) => !pool2.runners.includes(runner));
+    if (lacks !== void 0) passes.pass(`${name3} lacks ${lacks}`, `${name3} lacks ${lacks}`);
+    else if (watch2.resting(name3))
+      passes.unavailable(name3, `${name3} unreachable (tried less than a minute ago)`, false);
+    else return false;
+    return true;
+  };
+  const claimed = async (slot2, name3, signal3, passes) => {
+    let failed7 = null;
+    const free = await slot2.claim(signal3).catch((error) => {
+      failed7 = error;
+      return null;
+    });
+    if (signal3.aborted) {
+      await slot2.release();
+      return "aborted";
+    }
+    if (free === null) {
+      passes.unavailable(name3, `${name3} unavailable (${String(failed7)})`);
+      return "pass";
+    }
+    const claim = slot2.last();
+    if (claim?.kind !== "full") return "go";
+    const counts = `${claim.leased}/${claim.maxLeases}`;
+    passes.pass(`${name3} full ${counts}`, `${name3} ${counts}`);
+    watch2.full(name3, claim.maxLeases);
+    return "pass";
   };
   const walkOnce = async (signal3) => {
-    const passing = [];
-    passed = passing;
+    const passes = new Passes(watch2);
+    passed = passes.passing;
+    watch2.reset();
     const used = runnersUsed(options.root, options.policy());
     for (const pool2 of stack.pools) {
       if (signal3.aborted) return;
       const name3 = pool2.name ?? pool2.provider;
-      if (!isLocalPool(pool2)) {
-        const lacks = used.find((runner) => !pool2.runners.includes(runner));
-        if (lacks !== void 0) {
-          passing.push(`${name3} lacks ${lacks}`);
-          continue;
-        }
-      }
+      if (untried(pool2, name3, used, passes)) continue;
       const slot2 = slotOf3({ ...pool2, name: name3 });
-      const free = await slot2.claim(signal3).catch((error) => {
-        if (!signal3.aborted) passing.push(`${name3} unavailable (${String(error)})`);
-        return null;
-      });
-      if (signal3.aborted) {
-        await slot2.release();
-        return;
-      }
-      if (free === null) continue;
-      const claim = slot2.last();
-      if (claim?.kind === "full") {
-        passing.push(`${name3} full ${claim.leased}/${claim.maxLeases}`);
-        continue;
-      }
+      const go = await claimed(slot2, name3, signal3, passes);
+      if (go === "aborted") return;
+      if (go === "pass") continue;
       if (isLocalPool(pool2)) {
         bind(
           { pool: name3, remote: null, slot: slot2 },
@@ -92852,7 +93106,8 @@ function createPoolRouter(router) {
       const outcome2 = await tryRemote(pool2, name3, slot2, signal3);
       if (signal3.aborted) return;
       if (outcome2.state === "ready" || outcome2.state === "refused") return;
-      passing.push(
+      passes.unavailable(
+        name3,
         `${name3} unreachable${outcome2.reason === void 0 ? "" : ` (${outcome2.reason})`}`
       );
     }
@@ -92860,10 +93115,18 @@ function createPoolRouter(router) {
       bind({ pool: null, remote: null, slot: null }, { kind: "here" });
       return;
     }
-    state = { kind: "none", whenFull: stack.whenFull };
+    state = stack.whenFull === "wait" ? { kind: "waiting", pools: passes.waits } : { kind: "none", whenFull: stack.whenFull };
     tellPool(null);
     summarize2();
-    options.log(`remote ${router.label}: no pool bound (${passing.join("; ")})`);
+    options.log(`remote ${router.label}: no pool bound (${passes.passing.join("; ")})`);
+    if (stack.whenFull === "wait") retry2.start(walkWhenFree);
+  };
+  const walkWhenFree = async () => {
+    if (binding !== null) return retry2.stop();
+    if (walking !== null || !watch2.room()) return;
+    startWalk();
+    await walking;
+    if (binding !== null && !exiting.signal.aborted) options.onBound?.();
   };
   const startWalk = () => {
     if (walking !== null || binding !== null || exiting.signal.aborted) return;
@@ -92913,8 +93176,13 @@ function createPoolRouter(router) {
   };
   const dormancy = {
     dormant: () => binding === null && walking === null && state.kind !== "here" && !exiting.signal.aborted,
-    wake: startWalk,
-    keptEagerBy: () => null
+    wake: () => {
+      startWalk();
+      return walking ?? Promise.resolve();
+    },
+    keptEagerBy: () => null,
+    waitsForLease: () => stack.whenFull === "wait",
+    settled: () => walking ?? Promise.resolve()
   };
   if (stack.start === "eager") startWalk();
   else summarize2();
@@ -92941,6 +93209,7 @@ function createPoolRouter(router) {
       stopBeating();
       attempt2?.remote.beginExit();
       await walking;
+      await retry2.inFlight();
       const bound = binding;
       if (bound?.remote != null) {
         bound.remote.beginExit();
@@ -93081,6 +93350,7 @@ var init_pool_router = __esm({
     init_connect();
     init_dormant();
     init_lease();
+    init_lease_wait();
     init_pools();
     init_slot_lease();
     init_summary2();
@@ -94629,7 +94899,10 @@ function notCurrentText(header2) {
   const files6 = header2.testFileCounts;
   if (files6 === void 0) return "";
   if (header2.testFilesListed === false) {
-    return header2.remoteState === "dormant" ? `; ${DORMANT_UNLISTED}` : "; the daemon has not listed this worktree's test files yet";
+    if (header2.remoteState !== "dormant") {
+      return "; the daemon has not listed this worktree's test files yet";
+    }
+    return header2.remoteLeaseWait === void 0 ? `; ${DORMANT_UNLISTED}` : `; ${leaseWaitUnlisted(header2.remoteLeaseWait)}`;
   }
   const unlisted6 = header2.runnerPartPending === true ? [`revision ${header2.revision} is not listed yet, so test files it adds are not counted`] : [];
   return `; ${[filesText2(header2, files6, unlisted6.length > 0), ...unlisted6].join("; ")}`;
@@ -104390,7 +104663,9 @@ function listingOf4(store, worktreeId, rows) {
   if (rows.length === 0) {
     const awaiting2 = readInstallWait(store, worktreeId) !== null;
     if (awaiting2 || store.checkpoints.lastCompletedFull(worktreeId) === null) {
-      return remoteDormant(readRemoteSummary(store, worktreeId)) ? { revision: null, dormant: true } : { revision: null };
+      const summary = readRemoteSummary(store, worktreeId);
+      if (!remoteDormant(summary)) return { revision: null };
+      return leaseWaitOf(summary) === null ? { revision: null, dormant: true } : { revision: null, dormant: true, text: dormantUnlisted(summary) };
     }
   }
   const latest = store.revisions.latest(worktreeId)?.number ?? 0;
@@ -104437,8 +104712,8 @@ function withUnlisted(selection, clock) {
   const forMs = since === void 0 ? waited : Math.max(waited, now - since);
   return { ...selection, partial, unlisted: { ...unlisted6, forMs } };
 }
-function unlistedText4({ revision, paths, forMs, dormant }) {
-  if (dormant === true) return capitalize(DORMANT_UNLISTED);
+function unlistedText4({ revision, paths, forMs, dormant, text: text3 }) {
+  if (dormant === true) return capitalize(text3 ?? DORMANT_UNLISTED);
   const what = paths !== void 0 ? `Squeal has not listed ${paths.join(", ")} here yet` : revision === null ? forMs === void 0 ? "Squeal has not listed the test files here yet" : "Squeal is still starting here" : `Squeal has not listed revision ${revision} here yet`;
   if (forMs === void 0) return what;
   return `${what} (${Math.round(forMs / 1e3)} s); wait again with the same command`;
@@ -106716,7 +106991,7 @@ function unkeyedPath(store, worktreeId, root, rel2, keys, policy = readPolicy(ro
   if (!stat11.isFile() || !mayList(root, rel2, policy)) return { kind: "unlisted-name" };
   const header2 = readHeader(store, worktreeId, void 0, keys);
   if (header2.testFilesListed !== true) {
-    const clause = header2.remoteState === "dormant" ? DORMANT_UNLISTED : "the daemon has not listed this worktree's test files yet";
+    const clause = header2.remoteState === "dormant" ? dormantUnlisted(readRemoteSummary(store, worktreeId)) : "the daemon has not listed this worktree's test files yet";
     return { kind: "unlisted", clause };
   }
   const pending = header2.runnerPartPending === true;
@@ -124038,7 +124313,9 @@ var Daemon = class {
           }).catch(
             (error) => this.#log(`remote recovery: could not re-queue unknown files: ${message(error)}`)
           );
-        }
+        },
+        // Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one; the owed work runs.
+        onBound: () => runnerGate.remoteBound()
       });
       this.#adoptRemote(remote);
       runnerGate.attachRemote(remote);
@@ -138617,8 +138894,8 @@ function readOne(db, d, runsOf2, table, namespace2, ownStart, unknown5) {
       files: testFiles2(r).length
     })
   );
-  const harnesses = meta("harnessProcess", "consumer harnesses", slotsOf, {});
-  const versions2 = meta("consumerVersion", "consumer versions", slotsOf, {});
+  const harnesses = meta("harnessProcess", "consumer harnesses", slotsOf2, {});
+  const versions2 = meta("consumerVersion", "consumer versions", slotsOf2, {});
   const slot2 = (slots2, of, what, decode2) => {
     const value = slots2?.[of];
     const decoded = value === void 0 ? null : decode2(value);
@@ -138694,7 +138971,7 @@ function slowOf(activity) {
     running: activity.kind === "running" ? activity.paths ?? [activity.path] : []
   };
 }
-var slotsOf = (v) => isRecord(v) ? v : void 0;
+var slotsOf2 = (v) => isRecord(v) ? v : void 0;
 var text2 = (v) => typeof v === "string" ? v : void 0;
 var finiteNumber = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
 var statIn = (table) => (pid) => {
