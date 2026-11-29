@@ -1,0 +1,37 @@
+# Spec 026 Wave 20: Slice 2, settings, slot registry and the Jest gate (rows `026-49`, `026-50`, `026-51`)
+
+Slice 2 (spec Part 4, D18 to D24), approved by the human 2026-11-29 (session `1f47b4e0`). Three workers on disjoint seams. Wave 21 (`026-52` pool router, `026-53` prune and CLI) builds on W1's and W2's exports; nothing in this wave is wired into the daemon.
+
+All: read `docs/vision.md` principle 2, spec 026 D6.4, D12.5, Part 3 and Part 4. Do not edit `docs/`. Do not run `pnpm run build` and do not commit `plugins/*/dist`. No key-format change. Test first. A direct `vitest` run gets explicit test paths and a timeout. Finish with lint, typecheck, `squeal status --wait 60000 <changed paths>`, and list the decisions the spec did not settle and every exported name and type you added.
+
+## W1: row `026-49`, pools and stacks in `remote.json`. Shape: **slice**. Use /worker.
+
+**Outcome.** `remote.json` loads `pools` and stacked repository entries under the D18 rules, and one function answers a record's configuration (D19.8).
+
+**Seam.** `settings.ts` `laneOf` and `SHAPE` (`{ repositories }`): first edit, add a `pools` shape entry whose remote pools reuse `machineOf`, `tiersOf` and `lifecycleOf` (a pool is a `RemoteLane` plus name and `maxLeases`; `start` is not a pool key), then let `repositories` tell a stacked entry (`stack`, `start`, `whenFull` only) from a legacy one; a stack is checked against the pools kept. `settings.ts` is 449 lines: put pools, stacks, `stackFor`, `laneOfRecord` and `maxLeasesOf` in a new `remote/pools.ts`. Exports wave 21 needs: `RemoteSettings.pools` and `.stacks`, `RemotePool`, `RemoteStack` (pools in order, `start`, `whenFull`), `WhenFull`, `stackFor(settings, repositoryRoot, commonDir)` for both entry shapes (a legacy entry: one pool with no name and no cap, `start` from `startOf`), `laneOfRecord(settings, record)` taking `{ pool?: string; repositoryKey; provider }`, `maxLeasesOf(env, pool, loaded)` reading the file now.
+
+**Owns:** `src/core/runner-host/remote/{settings,pools}.ts`, `test/runner-host/remote/{settings,settings-start,pools}.test.ts`. Leave alone: `provider.ts`, `machines-store.ts`, `lease.ts`, `slot-lease.ts` (W2), `daemon-lane.ts`, `dormant.ts`, `prune*.ts`, `cli/remote.ts` (wave 21). `remoteLaneFor` and `settings.repositories` keep answering legacy entries only, so every caller of today behaves as before.
+
+**Done when** tests show: each D18.1 to D18.3 problem, by name, leaves out only its pool or entry and keeps the rest; a `local` pool with any key but `provider` and `maxLeases` is a problem; `maxLeases` 0, 1.5 and `"2"` are problems; `start` defaults (`eager` only for one `ssh` or `command` pool) and `whenFull` default `"wait"`; a 0.1.670 file loads to the same lanes as before (existing settings tests unchanged); `stackFor` by root, then by remote URL, for both shapes; `laneOfRecord` by pool, by repository, for a legacy record under a now-stacked repository, and `null` for an orphan; `maxLeasesOf` follows an edit of the file and falls back to the loaded value when the file is unreadable or the pool gone. Benchmark cells: none (read once at a daemon's start).
+
+## W2: row `026-50`, slot records and pool-scoped machines. Shape: **slice**. Use /worker. Harder row.
+
+**Outcome.** The registry can lease a capped pool's slots to worktrees with a hard cap, in the file 0.1.670 daemons share, and machines are grouped by pool (D19.1 to 7, 9).
+
+**Seam.** `lease.ts` `MachineGroup` and `inGroup`: first edit, add `pool?: string` (absent matches only absent) and to `Claimant`; `provider.ts` `MachineRecord` gains `pool?` and `slotIndex?`, `recordOf` takes the pool. New `remote/slot-lease.ts`: `SLOT_PROVIDER = "slot"`, `isSlot(record)`, `claimSlot` (one `changeMachinesSoon` edit: drop the pool's expired slots, read the cap through a `maxLeases: () => number | undefined` callback inside the edit, refuse with `{ leased, maxLeases }` or write the record of D19.2 with the lowest free `slotIndex`; a claimant's own unexpired slot is kept), `renewSlot`, `releaseSlot`, `slotsOf(machines, pool, clock)`; expiry is `leaseExpired`. `renewLease` and `releaseLease` take an optional slot so one edit covers both (D19.5, D19.6). Make sure no existing reader takes a slot for a machine where that would act on it (`pickForClaim`, `evictions`, `updateMachine`, `claimForUse`); report, do not edit, the readers in files you do not own.
+
+**B1 proof.** Copy `isMachineRecord`, `withDefaults`, the whole-file `write`, `shareable`, `pickForClaim` and `evictions` as they are at tag `squeal--v0.1.670` (`git show squeal--v0.1.670:src/core/runner-host/remote/<file>`) into a frozen test fixture, with a header saying it is never updated.
+
+**Owns:** `src/core/runner-host/remote/{provider,machines-store,lease,slot-lease}.ts`, `test/runner-host/remote/{machines-store,lease,slot-lease,registry-compat}.test.ts` and their entry and fixture files. Leave alone: `settings.ts`, `pools.ts` (W1), `machine-share.ts`, `share-lease.ts`, `machine-claim.ts`, `daemon-lane.ts`, `prune*.ts`, `cli/remote.ts` (wave 21).
+
+**Done when** tests show: a slot record and a pooled machine record pass the frozen 0.1.670 `isMachineRecord`, survive its whole-file rewrite with `pool`, `slotIndex` and `lease` equal, and its `pickForClaim` and `evictions` never return a slot; `v` stays 1; two processes (the `machines-writer-entry.ts` pattern) racing for the last lease: exactly one gets it; `slotIndex` is the lowest free one and stable while held; the cap is read at the claim (lower it between two claims); a lowered cap removes no slot; own-scope absent holder expires at once, own-scope live holder never, foreign scope after 10 minutes; one registry write renews a slot and a machine lease; release at exit and with an idle release; two pools of one provider, repository and template never claim or evict each other's machines, and a legacy record is in no named pool's group. Benchmark cells: none (off the daemon thread).
+
+## W3: row `026-51`, Jest members gated while the remote is dormant. Shape: **repair**. Use /worker.
+
+**Outcome.** A dormant remote with Jest projects makes no keying call to them and reaches no provider at the daemon's start (D24).
+
+**Seam.** `src/core/scheduler/runner-gate.ts` `ADAPTER_RUNNERS` and `runnerOf` (read by `src/core/daemon/composite-gate.ts` `#runnerOf`): a member named `jest` (`daemon/jest-runners.ts`, `name: "jest"`) maps to nothing, so it is never shut. First the failing test, then gate it for dormancy only: `CheckRunner` has no Jest and no check group selects one (028 D7.4), so `runnerKeyingDeferred` must never be asked about Jest and D1 must never shut it.
+
+**Owns:** `src/core/scheduler/runner-gate.ts`, `src/core/daemon/composite-gate.ts`, their tests (`test/scheduler/{dormant-remote,deferred-keying-mixed}.test.ts`, `test/daemon/composite-runner.test.ts`, or a new file beside them), and one case in `test/runner-host/remote/jest-remote.test.ts` or `daemon-lane-dormant.test.ts`. Leave alone: `daemon-lane.ts`, `dormant.ts`, `settings.ts`, the scheduler.
+
+**Done when** tests show: the regression test fails before the fix and passes after; a dormant gate shuts a Jest member (no `testFiles`, `environment`, `invalidate` or `recheck` reaches it) and hands it what it missed at the wake; an explicit request's hold opens it; with no remote, or a woken one, a Jest member is never shut, also under a policy that defers every other runner. Benchmark cells: none (acts only with a dormant remote).
