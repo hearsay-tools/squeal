@@ -25,11 +25,23 @@ export interface OwedCalls {
   readonly recheck: boolean;
 }
 
+/*
+ * Spec 026 D24 (row 026-51): every Jest member is named `jest`
+ * (`daemon/jest-runners.ts`). No check group selects a Jest project (028
+ * D7.4), so D1's deferral never asks about it; it is gated for a dormant
+ * remote only, owed what it missed as the others are.
+ */
+const JEST = "jest";
+
+/** A runner the gate shuts: a check runner, or Jest for dormancy only (D24). */
+export type GatedRunner = CheckRunner | typeof JEST;
+
 /** The member adapter names the daemon gives each runner (`daemon.ts`). */
-const ADAPTER_RUNNERS: ReadonlyMap<string, CheckRunner> = new Map([
+const ADAPTER_RUNNERS: ReadonlyMap<string, GatedRunner> = new Map<string, GatedRunner>([
   ["vitest", "vitest"],
   ["node-test", "nodeTest"],
   ["pytest", "pytest"],
+  [JEST, JEST],
 ]);
 
 /** Spec 026 D14.2: what the gate reads of a remote's dormancy (`remote/dormant.ts`). */
@@ -41,18 +53,18 @@ export interface Dormancy {
 /** One explicit request's hold on the runners it opened (`RunnerGate.hold`). */
 export interface RunnerHold {
   /** The deferred runners the hold keeps open; empty: it holds none. */
-  readonly runners: readonly CheckRunner[];
+  readonly runners: readonly GatedRunner[];
   release(): void;
 }
 
 export class RunnerGate {
   /** How many explicit requests hold each runner open. */
-  readonly #holds = new Map<CheckRunner, number>();
+  readonly #holds = new Map<GatedRunner, number>();
   /** Runners that missed a call: their next open `invalidate` or `recheck` reports a recreate. */
-  readonly #stale = new Set<CheckRunner>();
+  readonly #stale = new Set<GatedRunner>();
   /** Runners an open `testFiles` has listed in this daemon. */
-  readonly #listed = new Set<CheckRunner>();
-  readonly #owed = new Map<CheckRunner, { paths: InvalidatedPath[]; recheck: boolean }>();
+  readonly #listed = new Set<GatedRunner>();
+  readonly #owed = new Map<GatedRunner, { paths: InvalidatedPath[]; recheck: boolean }>();
   /** Spec 026 D14.2: the remote lane's dormancy; absent: no lane, never dormant. */
   #remote: Dormancy | null = null;
 
@@ -74,25 +86,27 @@ export class RunnerGate {
   }
 
   /** The runner of a composite member, by its adapter name; `null`: never gated. */
-  runnerOf(adapterName: string): CheckRunner | null {
+  runnerOf(adapterName: string): GatedRunner | null {
     return ADAPTER_RUNNERS.get(adapterName) ?? null;
   }
 
   /**
    * D1.1: `runner` waits for an explicit request under the policy as it is
-   * now; spec 026 D14.2: or the remote is dormant.
+   * now; spec 026 D14.2: or the remote is dormant. D24: Jest waits for the
+   * remote only; the policy is never asked about it.
    */
-  deferred(runner: CheckRunner): boolean {
-    return runnerKeyingDeferred(this.policy(), runner) || this.remoteDormant();
+  deferred(runner: GatedRunner): boolean {
+    if (this.remoteDormant()) return true;
+    return runner !== JEST && runnerKeyingDeferred(this.policy(), runner);
   }
 
   /** D1.2: `runner` gets no keying call now: deferred, and no request holds it open. */
-  shut(runner: CheckRunner): boolean {
+  shut(runner: GatedRunner): boolean {
     return this.deferred(runner) && (this.#holds.get(runner) ?? 0) === 0;
   }
 
   /** A shut runner missed a call; `paths` and `recheck` it owes its next open one. */
-  missed(runner: CheckRunner, paths: readonly InvalidatedPath[] = [], recheck = false): void {
+  missed(runner: GatedRunner, paths: readonly InvalidatedPath[] = [], recheck = false): void {
     this.#stale.add(runner);
     if (paths.length === 0 && !recheck) return;
     const owed = this.#owed.get(runner) ?? { paths: [], recheck: false };
@@ -102,7 +116,7 @@ export class RunnerGate {
   }
 
   /** An open `testFiles` listed `runner`. */
-  listed(runner: CheckRunner): void {
+  listed(runner: GatedRunner): void {
     this.#listed.add(runner);
   }
 
@@ -111,16 +125,20 @@ export class RunnerGate {
    * whether it missed a call, so its projects count as recreated. Taken
    * once; the caller hands it to every member of the runner.
    */
-  take(runner: CheckRunner): { readonly owed: OwedCalls; readonly stale: boolean } {
+  take(runner: GatedRunner): { readonly owed: OwedCalls; readonly stale: boolean } {
     const owed = this.#owed.get(runner) ?? { paths: [], recheck: false };
     const stale = this.#stale.delete(runner);
     this.#owed.delete(runner);
     return { owed, stale };
   }
 
-  /** A start that keyed `runners` afresh (`baseline`): nothing they missed before is owed. */
+  /**
+   * A start that keyed `runners` afresh (`baseline`): nothing they missed
+   * before is owed. D24: the baseline keys every open member, so Jest's
+   * debt goes with them.
+   */
   keyed(runners: readonly CheckRunner[]): void {
-    for (const runner of runners) {
+    for (const runner of [...runners, JEST] as const) {
       if (this.shut(runner)) continue;
       this.#stale.delete(runner);
       this.#owed.delete(runner);
@@ -131,7 +149,7 @@ export class RunnerGate {
    * Of `runners`, the deferred ones that owe a wake: each missed a call,
    * and, with `unlistedOnly`, has not been listed in this daemon either.
    */
-  owing(runners: readonly CheckRunner[], unlistedOnly = false): CheckRunner[] {
+  owing<R extends GatedRunner>(runners: readonly R[], unlistedOnly = false): R[] {
     return runners.filter(
       (runner) =>
         this.deferred(runner) &&
@@ -140,9 +158,15 @@ export class RunnerGate {
     );
   }
 
-  /** D1.4: holds the deferred ones of `runners` open until `release`. */
-  hold(runners: readonly CheckRunner[]): RunnerHold {
-    const held = runners.filter((runner) => this.deferred(runner));
+  /**
+   * D1.4: holds the deferred ones of `runners` open until `release`. D24:
+   * while the remote is dormant the hold keeps Jest open too, as the
+   * request's wake would (D14.5): no request names Jest's runner.
+   */
+  hold(runners: readonly GatedRunner[]): RunnerHold {
+    const asked: readonly GatedRunner[] =
+      this.remoteDormant() && !runners.includes(JEST) ? [...runners, JEST] : runners;
+    const held = asked.filter((runner) => this.deferred(runner));
     for (const runner of held) this.#holds.set(runner, (this.#holds.get(runner) ?? 0) + 1);
     let released = false;
     return {
@@ -169,7 +193,7 @@ export class RunnerGate {
 /** What a composite listing leaves out: the deferred runners that gave none. */
 export interface ListingGap {
   /** The deferred runners shut before any listing in this daemon. */
-  readonly runners: readonly CheckRunner[];
+  readonly runners: readonly GatedRunner[];
   /** The projects the listing holds in full: those of the members that answered. */
   readonly projects: ReadonlySet<ProjectName>;
 }

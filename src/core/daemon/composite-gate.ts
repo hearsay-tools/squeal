@@ -1,6 +1,5 @@
 import { testFileId } from "../keys/reverse-index.js";
-import type { RunnerGate } from "../scheduler/runner-gate.js";
-import type { CheckRunner } from "../types/check-groups.js";
+import type { GatedRunner, RunnerGate } from "../scheduler/runner-gate.js";
 import type { ProjectName, RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type {
@@ -55,7 +54,7 @@ export class CompositeGate {
    */
   async testFiles(
     adapter: RunnerAdapter,
-  ): Promise<{ files: readonly TestFileRef[]; unlisted: CheckRunner | null }> {
+  ): Promise<{ files: readonly TestFileRef[]; unlisted: GatedRunner | null }> {
     const shut = this.#shut(adapter);
     const cache = this.#of(adapter);
     if (shut !== null) {
@@ -143,17 +142,17 @@ export class CompositeGate {
    * and an open one takes what it owes once, for all its members.
    */
   #turn() {
-    const missed = new Set<CheckRunner>();
-    const taken = new Map<CheckRunner, ReturnType<RunnerGate["take"]>>();
+    const missed = new Set<GatedRunner>();
+    const taken = new Map<GatedRunner, ReturnType<RunnerGate["take"]>>();
     const gate = this.gate;
     return {
-      shut: (runner: CheckRunner, paths: readonly InvalidatedPath[], recheck: boolean) => {
+      shut: (runner: GatedRunner, paths: readonly InvalidatedPath[], recheck: boolean) => {
         if (gate === undefined || !gate.shut(runner)) return false;
         if (!missed.has(runner)) gate.missed(runner, paths, recheck);
         missed.add(runner);
         return true;
       },
-      take: (runner: CheckRunner) => {
+      take: (runner: GatedRunner) => {
         let owed = taken.get(runner);
         if (owed === undefined) {
           owed = gate?.take(runner) ?? { owed: { paths: [], recheck: false }, stale: false };
@@ -171,12 +170,12 @@ export class CompositeGate {
     return [...new Set([...before, ...now].map((environment) => environment.project))];
   }
 
-  #runnerOf(adapter: RunnerAdapter): CheckRunner | null {
+  #runnerOf(adapter: RunnerAdapter): GatedRunner | null {
     return this.gate?.runnerOf(adapter.name) ?? null;
   }
 
   /** The member's runner when the gate shuts it; `null` when it is open. */
-  #shut(adapter: RunnerAdapter): CheckRunner | null {
+  #shut(adapter: RunnerAdapter): GatedRunner | null {
     const runner = this.#runnerOf(adapter);
     return runner !== null && this.gate?.shut(runner) === true ? runner : null;
   }

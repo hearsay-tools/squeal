@@ -4,14 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, describe, expect, it, onTestFinished } from "vitest";
+import { createCompositeRunner } from "../../../src/core/daemon/composite-runner.js";
 import {
   createDaemonRemote,
   type DaemonRemote,
   DORMANT_TEXT,
 } from "../../../src/core/runner-host/remote/daemon-lane.js";
-import { remoteSettingsPath } from "../../../src/core/runner-host/remote/settings.js";
+import {
+  type RemoteRunner,
+  remoteSettingsPath,
+} from "../../../src/core/runner-host/remote/settings.js";
 import { REMOTE_SUMMARY_TOPIC } from "../../../src/core/runner-host/remote/summary.js";
+import { RunnerGate } from "../../../src/core/scheduler/runner-gate.js";
 import { DEFAULT_POLICY, type Policy } from "../../../src/core/types/policy.js";
+import type { RunnerAdapter } from "../../../src/core/types/runner.js";
 import { POLICY, REPORT } from "../fake-channel.js";
 import { until } from "./lane-fixture.js";
 import { fakeSshAt, type MockApi, mockAgent37Api } from "./providers/agent37-api-mock.js";
@@ -36,9 +42,14 @@ interface Setup {
   readonly started: string[];
   readonly notes: string[];
   readonly summaries: string[];
+  readonly runner: RunnerAdapter;
 }
 
-async function setup(entry: Record<string, unknown>, policy: Policy = DEFAULT_POLICY) {
+async function setup(
+  entry: Record<string, unknown>,
+  policy: Policy = DEFAULT_POLICY,
+  wrapped: RemoteRunner = "vitest",
+) {
   const dir = join(scratch, `s${++n}`);
   const root = join(dir, "repo");
   mkdirSync(join(root, "src"), { recursive: true });
@@ -104,15 +115,15 @@ async function setup(entry: Record<string, unknown>, policy: Policy = DEFAULT_PO
   }) as DaemonRemote;
   expect(remote).not.toBeNull();
   const runner = remote.wrap({
-    runner: "vitest",
-    local: fake("vitest", async (files) => ({ ...REPORT, completedFiles: [...files] })),
+    runner: wrapped,
+    local: fake(wrapped, async (files) => ({ ...REPORT, completedFiles: [...files] })),
     start: { options: { childEnv: {} }, policy: () => POLICY },
   });
   onTestFinished(async () => {
     await runner.close();
     await remote.release();
   });
-  return { api, remote, started, notes, summaries } satisfies Setup;
+  return { api, remote, started, notes, summaries, runner } satisfies Setup;
 }
 
 describe("a dormant agent37 start (spec 026 D14)", { timeout: 30_000 }, () => {
@@ -133,6 +144,26 @@ describe("a dormant agent37 start (spec 026 D14)", { timeout: 30_000 }, () => {
     expect(creates, "one acquire").toHaveLength(1);
     expect(s.notes).toContain("remote agent37: woken for test work");
     expect(s.summaries.at(-1)).not.toContain("dormant");
+  });
+
+  it("a Jest member behind the daemon's gate makes no keying call and no provider call while dormant (D24)", async () => {
+    const entry = { runners: ["vitest", "jest"], planning: "remote" };
+    const s = await setup(entry, DEFAULT_POLICY, "jest");
+    expect(s.remote.dormancy.dormant()).toBe(true);
+    const gate = new RunnerGate(() => DEFAULT_POLICY);
+    gate.attachRemote(s.remote);
+    const composite = createCompositeRunner([s.runner], [], gate);
+    await composite.environment();
+    await composite.testFiles();
+    await composite.affected(["src/a.ts"]);
+    await composite.invalidate([{ path: "src/a.ts", kind: "change" }]);
+    await sleep(300);
+    expect(s.api.calls, "no provider call while dormant").toEqual([]);
+    expect(s.started, "no remote host while dormant").toEqual([]);
+
+    gate.wakeRemote();
+    await composite.testFiles();
+    await until(() => s.started.includes("jest"));
   });
 
   it('connects at once with start: "eager"', async () => {
