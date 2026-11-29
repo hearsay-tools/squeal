@@ -1001,6 +1001,12 @@ export interface StatusSnapshot extends StatusHeader {
    */
   readonly remote?: string;
   /**
+   * Spec 026 D23.1 (row 026-52): the pool of `remote.json` a stacked
+   * entry's daemon is bound to, as the daemon recorded it at the bind.
+   * Absent while bound to none (dormant, whenFull), and for a legacy entry.
+   */
+  readonly remotePool?: string;
+  /**
    * Spec 027 D7.3 (row 027-06): each container target's state and key
    * mode in one line, which plain status prints as `Containers:`, such as
    * `container backend (ready, build-content)`. Absent while the daemon

@@ -47,14 +47,46 @@ export function writeRemoteSummary(
   else store.meta.set(key, text);
 }
 
-/** The snapshot's `remote` field: the daemon's summary line, when it has one; D14.6: its state. */
+/** Spec 026 D23.1 (row 026-52): the pool `worktreeId`'s daemon is bound to; `undefined`: none. */
+export function readRemotePool(
+  store: Pick<Store, "meta">,
+  worktreeId: WorktreeId,
+): string | undefined {
+  const pool = store.meta.get(worktreeMetaKey("remotePool", worktreeId));
+  return pool === null || pool === "" ? undefined : pool;
+}
+
+/**
+ * D23.1: keeps `pool` as the pool `worktreeId`'s daemon is bound to, as
+ * the daemon knows it at the bind; an empty `pool` removes the row.
+ */
+export function writeRemotePool(
+  store: Pick<Store, "meta">,
+  worktreeId: WorktreeId,
+  pool: string,
+): void {
+  const key = worktreeMetaKey("remotePool", worktreeId);
+  if (pool === "") store.meta.delete(key);
+  else store.meta.set(key, pool);
+}
+
+/**
+ * The snapshot's `remote` field: the daemon's summary line, when it has
+ * one; D14.6: its state; D23.1: the pool it is bound to, read only beside
+ * a summary.
+ */
 export function remoteOf(
   store: Pick<Store, "meta">,
   worktreeId: WorktreeId,
-): { remote?: string; remoteState?: "dormant" } {
+): { remote?: string; remoteState?: "dormant"; remotePool?: string } {
   const text = readRemoteSummary(store, worktreeId);
   if (text === undefined) return {};
-  return remoteDormant(text) ? { remote: text, remoteState: "dormant" } : { remote: text };
+  const pool = readRemotePool(store, worktreeId);
+  return {
+    remote: text,
+    ...(remoteDormant(text) ? { remoteState: "dormant" as const } : {}),
+    ...(pool === undefined ? {} : { remotePool: pool }),
+  };
 }
 
 /**
