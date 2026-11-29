@@ -12,6 +12,7 @@ import {
   remoteUrls,
   startOf,
 } from "./settings.js";
+import { SLOT_PROVIDER } from "./slot-lease.js";
 
 /*
  * Spec 026 Part 4, D18 (row 026-49): named pools shared by every repository
@@ -228,9 +229,6 @@ function stackAt(settings: RemoteSettings, key: string): RemoteStack | null {
   return (Object.hasOwn(settings.stacks, key) ? settings.stacks[key] : undefined) ?? null;
 }
 
-/** The reserved provider kind of a slot record (D19.2); row 026-50 owns the record. */
-const SLOT = "slot";
-
 /**
  * D19.8: the one way from a registry record to its configuration. A record
  * with `pool` reads that pool (a machine record only while the pool's
@@ -247,13 +245,26 @@ export function laneOfRecord(
       ? settings.pools[record.pool]
       : undefined;
     if (pool === undefined) return null;
-    return record.provider === SLOT || record.provider === pool.provider ? pool : null;
+    return record.provider === SLOT_PROVIDER || record.provider === pool.provider ? pool : null;
   }
   const key = record.repositoryKey;
   const lane = Object.hasOwn(settings.repositories, key) ? settings.repositories[key] : undefined;
   if (lane !== undefined) return lane;
   const stack = Object.hasOwn(settings.stacks, key) ? settings.stacks[key] : undefined;
   return stack?.pools.find((pool) => pool.provider === record.provider) ?? null;
+}
+
+/**
+ * D19.8 for a machine record: its pool's or entry's lane, `undefined` when
+ * `laneOfRecord` has no answer or answers a pool not of the record's
+ * provider (a slot record's, or the `local` pool).
+ */
+export function machineLaneOf(
+  settings: RemoteSettings,
+  record: { readonly pool?: string; readonly repositoryKey: string; readonly provider: string },
+): LanePool | undefined {
+  const pool = laneOfRecord(settings, record);
+  return pool === null || isLocalPool(pool) || pool.provider !== record.provider ? undefined : pool;
 }
 
 /**

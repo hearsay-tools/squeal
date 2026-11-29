@@ -1,7 +1,9 @@
 import { recordedDaemonLiveness } from "../../daemon/ensure.js";
 import type { AbsolutePath } from "../../types/common.js";
+import type { LeaseClock } from "./lease.js";
 import { claimForDelete } from "./machine-claim.js";
 import { changeMachinesSoon, forgettingClaim, readMachines } from "./machines-store.js";
+import { machineLaneOf } from "./pools.js";
 import { machineScope, worktreePresence } from "./presence.js";
 import {
   type MachineRecord,
@@ -10,9 +12,11 @@ import {
   shareable,
 } from "./provider.js";
 import { providerOf } from "./providers/index.js";
+import { claiming, droppingSlots, slotExpired } from "./prune-registry.js";
 import {
   type Liveness,
   type PruneCause,
+  SLOT_EXPIRED,
   shareableCauses,
   UNFINISHED,
   type UnusedContext,
@@ -20,6 +24,7 @@ import {
   WORKTREE_REMOVED,
 } from "./prune-unused.js";
 import { loadRemoteSettings } from "./settings.js";
+import { isSlot } from "./slot-lease.js";
 
 /*
  * Spec 026 D12.5 (row 026-10), row 026-37 (#301): each tracked machine
@@ -58,6 +63,14 @@ import { loadRemoteSettings } from "./settings.js";
  * cap (`shareableCauses`), never for its worktree being gone alone: the
  * prune drops its expired lease, and claims and releases (`unused`) each
  * unleased one over `keep` or unused past `keepHours`.
+ *
+ * Row 026-53 (D19.8, D23.3): a record's lane is `laneOfRecord`'s, so a
+ * machine of a named pool is judged by that pool's `keep`, `keepHours` and
+ * `deleteUnusedHours` and released with its `providerConfig`; an orphan
+ * (its pool gone) is kept and named. Slot records go before the machine
+ * path (`prune-registry.ts`): an expired one is removed in the prune's first
+ * registry edit (`slot-expired`), a held one kept, and none is ever
+ * reattached or released.
  */
 
 /** One machine of a removed worktree or unused: released, would be (a dry run), kept and why, or failed. */
@@ -107,6 +120,8 @@ export interface PruneResult {
   readonly unused: number;
   /** Row 026-45: the shareable machines the keep cap evicts, also counted in `unused`. */
   readonly evicted: number;
+  /** Row 026-53: the expired slot records found (removed, or would be). */
+  readonly slots: number;
   readonly outcomes: readonly PruneOutcome[];
   /** `signal` ended the prune before every machine was released. */
   readonly aborted: boolean;
@@ -122,6 +137,7 @@ export async function pruneRemovedWorktrees(options: PruneOptions): Promise<Prun
       gone: 0,
       unused: 0,
       evicted: 0,
+      slots: 0,
       outcomes: [],
       aborted: false,
     };
@@ -132,16 +148,30 @@ export async function pruneRemovedWorktrees(options: PruneOptions): Promise<Prun
     options.report?.(outcome);
   };
   const context = unusedContext(options);
-  const { targets, gone, claim, expired, evicted } = sorted(read.machines, scope, context, note);
-  const counts = { gone, unused: targets.length - gone, evicted };
+  const { targets, gone, claim, expired, evicted, slots } = sorted(
+    read.machines,
+    scope,
+    context,
+    note,
+  );
+  const counts = { gone, unused: targets.length - gone, evicted, slots: slots.length };
   const aborted = () => ({ ...counts, outcomes, aborted: true });
-  if (claim.length + expired.length > 0 && options.dryRun !== true) {
+  if (options.dryRun === true) {
+    for (const record of slots) note({ kind: "would-release", record, cause: SLOT_EXPIRED });
+  } else if (claim.length + expired.length + slots.length > 0) {
+    const removed: MachineRecord[] = [];
+    const dropping = droppingSlots(slots, removed);
     try {
-      await changeMachinesSoon(env, claiming(claim, scope, expired), signal);
+      await changeMachinesSoon(
+        env,
+        (machines) => claiming(claim, scope, expired)(dropping(machines)),
+        signal,
+      );
     } catch {
       // Not claimed this time: the next start claims it. Nothing was released.
       if (signal?.aborted === true) return aborted();
     }
+    for (const record of removed) note({ kind: "released", record, cause: SLOT_EXPIRED });
   }
   for (const { record, cause } of targets) {
     if (signal?.aborted === true) return aborted();
@@ -160,7 +190,7 @@ export async function pruneRemovedWorktrees(options: PruneOptions): Promise<Prun
 function unusedContext(options: PruneOptions): UnusedContext {
   return {
     now: (options.now ?? Date.now)(),
-    lanes: loadRemoteSettings(options.env).repositories,
+    settings: loadRemoteSettings(options.env),
     here: options.scope ?? machineScope(),
     automatic: options.scope !== undefined,
     daemonLive: options.daemonLive ?? ((root) => recordedDaemonLiveness(root)),
@@ -170,20 +200,36 @@ function unusedContext(options: PruneOptions): UnusedContext {
 /**
  * The machines to release, those of removed worktrees (`gone` of them)
  * first, then the unused; and those of no scope to claim. One whose
- * worktree cannot be checked is noted kept.
+ * worktree cannot be checked is noted kept. Slot records are sorted
+ * apart: the expired ones to remove (`slots`), never a machine's.
  */
 function sorted(
   machines: readonly MachineRecord[],
   scope: string | undefined,
   context: UnusedContext,
   note: (outcome: PruneOutcome) => void,
-): { targets: Target[]; gone: number; claim: MachineRecord[] } & Shared {
+): { targets: Target[]; gone: number; claim: MachineRecord[]; slots: MachineRecord[] } & Shared {
+  const clock: LeaseClock = {
+    now: context.now,
+    here: context.here,
+    daemonLive: context.daemonLive,
+  };
+  const slots: MachineRecord[] = [];
   const gone: Target[] = [];
   const unused: Target[] = [];
   const claim: MachineRecord[] = [];
   const shared: MachineRecord[] = [];
   for (const record of machines) {
     if (scope !== undefined && (record.scope ?? scope) !== scope) continue;
+    if (isSlot(record)) {
+      if (slotExpired(record, clock)) slots.push(record);
+      continue;
+    }
+    // D19.8, D23.2: a machine whose pool is gone or of another provider now is an orphan.
+    if (record.pool !== undefined && machineLaneOf(context.settings, record) === undefined) {
+      note({ kind: "kept", record, reason: orphaned(record.pool) });
+      continue;
+    }
     if (shareable(record)) {
       if (scope !== undefined && record.scope === undefined) claim.push(record);
       if (record.status === "deleting") unused.push({ record, cause: UNFINISHED });
@@ -205,6 +251,7 @@ function sorted(
     targets: [...gone, ...unused, ...evicted],
     gone: gone.length,
     claim,
+    slots,
     expired,
     evicted: evicted.length,
   };
@@ -257,40 +304,16 @@ async function releaseOne(
 
 const UNKNOWN = "its worktree could not be checked";
 
-/**
- * N1: the edit writing `scope` into each of `records` still without one.
- * Row 026-45 (D15.8): and dropping each `expired` lease still as read.
- */
-function claiming(
-  records: readonly MachineRecord[],
-  scope: string | undefined,
-  expired: readonly MachineRecord[],
-): (machines: readonly MachineRecord[]) => readonly MachineRecord[] {
-  const ids = new Set(records.map((r) => `${r.provider}\0${r.worktreeId}\0${r.id}`));
-  const stale = new Map(expired.map((r) => [`${r.provider}\0${r.id}`, r.lease]));
-  return (machines) =>
-    machines.map((m) => {
-      const seen = stale.get(`${m.provider}\0${m.id}`);
-      const unleased =
-        seen != null &&
-        m.lease?.worktreeId === seen.worktreeId &&
-        m.lease.scope === seen.scope &&
-        m.lease.leaseSeenAt === seen.leaseSeenAt
-          ? { ...m, lease: null }
-          : m;
-      return scope !== undefined &&
-        unleased.scope === undefined &&
-        ids.has(`${m.provider}\0${m.worktreeId}\0${m.id}`)
-        ? { ...unleased, scope }
-        : unleased;
-    });
+/** D23.2: why an orphan is kept. */
+function orphaned(pool: string): string {
+  return `orphaned: remote.json has no pool "${pool}" of its provider`;
 }
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The machine of `record`, reached again with its `remote.json` entry's config; else why not. */
+/** The machine of `record`, reached again with its `remote.json` pool's or entry's config; else why not. */
 export function reattach(
   record: MachineRecord,
   env: NodeJS.ProcessEnv,
@@ -298,9 +321,13 @@ export function reattach(
 ): RemoteMachine | string {
   const provider = providers(record.provider);
   if (provider === null) return `no remote provider "${record.provider}" in this Squeal`;
-  const lane = loadRemoteSettings(env).repositories[record.repositoryKey];
-  if (lane === undefined || lane.provider !== record.provider) {
-    return `remote.json names no ${record.provider} lane for ${record.repositoryKey}`;
+  if (isSlot(record)) return `${record.id} is a lease slot, not a machine`;
+  // D19.8: the record's pool, else its repository's entry or the first pool of its stack.
+  const lane = machineLaneOf(loadRemoteSettings(env), record);
+  if (lane === undefined) {
+    return record.pool === undefined
+      ? `remote.json names no ${record.provider} lane for ${record.repositoryKey}`
+      : `remote.json names no ${record.provider} pool "${record.pool}"`;
   }
   return provider.reattach(record, lane.providerConfig, env);
 }

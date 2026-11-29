@@ -181,7 +181,13 @@ describe("leases and unfinished deletes in the prune (row 026-45, D15.8)", () =>
       signal: undefined,
       context: {
         now: Date.now(),
-        lanes: {},
+        settings: {
+          path: "/r" as AbsolutePath,
+          repositories: {},
+          pools: {},
+          stacks: {},
+          problems: [],
+        },
         here: machineScope(),
         automatic: false,
         daemonLive: () => "unknown" as const,

@@ -1,7 +1,15 @@
 import type { AbsolutePath, EpochMs } from "../../types/common.js";
-import { type Eviction, evictions, heldBy, type LeaseClock, leaseExpired } from "./lease.js";
+import {
+  type Eviction,
+  evictions,
+  groupOf,
+  heldBy,
+  type LeaseClock,
+  leaseExpired,
+} from "./lease.js";
+import { machineLaneOf } from "./pools.js";
 import type { MachineRecord } from "./provider.js";
-import { deleteUnusedHoursOf, keepHoursOf, keepOf, type RemoteLane } from "./settings.js";
+import { deleteUnusedHoursOf, keepHoursOf, keepOf, type RemoteSettings } from "./settings.js";
 
 /*
  * Row 026-43 (spec 026 D7.3 item 4, D12.5): a tracked machine whose
@@ -49,10 +57,13 @@ export type PruneCause =
       readonly gone: boolean;
       readonly keep: number;
       readonly keepHours: number;
-    };
+    }
+  /** D23.3 (row 026-53): a slot record whose lease expired; removed, no provider call. */
+  | { readonly kind: "slot-expired" };
 
 export const WORKTREE_REMOVED: PruneCause = { kind: "worktree-removed" };
 export const UNFINISHED: PruneCause = { kind: "unfinished" };
+export const SLOT_EXPIRED: PruneCause = { kind: "slot-expired" };
 
 /** A worktree's daemon: live, confirmed absent, or not readable (`recordedDaemonLiveness`). */
 export type Liveness = "alive" | "absent" | "unknown";
@@ -62,8 +73,8 @@ const DAEMON_UNKNOWN = "its worktree's daemon could not be read";
 
 export interface UnusedContext {
   readonly now: EpochMs;
-  /** `remote.json`'s lanes: a record's limit is its lane's, as `reattach` finds it. */
-  readonly lanes: Readonly<Record<string, RemoteLane>>;
+  /** `remote.json`: a record's limit is its lane's, as `laneOfRecord` finds it (D19.8). */
+  readonly settings: RemoteSettings;
   /** The prune's own scope: the daemon's, else this host's (`machineScope`). */
   readonly here: string;
   /** The automatic prune: a record of no scope is taken as its own. */
@@ -85,8 +96,8 @@ export function unusedCause(
   record: MachineRecord,
   context: UnusedContext,
 ): PruneCause | string | null {
-  const lane = context.lanes[record.repositoryKey];
-  if (lane === undefined || lane.provider !== record.provider) return null;
+  const lane = machineLaneOf(context.settings, record);
+  if (lane === undefined) return null;
   const hours = deleteUnusedHoursOf(lane);
   if (!(hours > 0)) return null;
   let since: EpochMs;
@@ -143,7 +154,7 @@ function daemonOf(
 /**
  * D15.8: of the shareable `machines` (none `deleting`), those whose lease
  * expired (`expired`) and those the keep cap of each group evicts. Only
- * a group whose lane names its provider is capped.
+ * a group whose records have a lane (`laneOfRecord`, D19.8) is capped.
  */
 export function shareableCauses(
   machines: readonly MachineRecord[],
@@ -158,16 +169,13 @@ export function shareableCauses(
   const evicted: { record: MachineRecord; cause: PruneCause }[] = [];
   const seen = new Set<string>();
   for (const m of machines) {
-    const group = {
-      provider: m.provider,
-      repositoryKey: m.repositoryKey,
-      template: m.template ?? "",
-    };
-    const name = JSON.stringify(group);
-    const lane = context.lanes[m.repositoryKey];
+    // D19.7: two pools of one provider, repository and template keep their own `keep`.
+    const group = groupOf(m);
+    const name = JSON.stringify([group.provider, group.repositoryKey, group.template, group.pool]);
     if (seen.has(name) || heldBy(m, clock) !== null) continue;
     seen.add(name);
-    if (lane === undefined || lane.provider !== m.provider) continue;
+    const lane = machineLaneOf(context.settings, m);
+    if (lane === undefined) continue;
     const cap = { keep: keepOf(lane), keepHours: keepHoursOf(lane) };
     for (const { record, why, idleMs, gone } of evictions(machines, group, cap, clock)) {
       evicted.push({ record, cause: { kind: "evicted", why, idleMs, gone, ...cap } });
@@ -186,6 +194,7 @@ export function durationText(ms: number): string {
 /** `of removed worktree /w`, `of worktree /w, no daemon for 25 h 0 min`: the machine as a log names it. */
 export function causeText(cause: PruneCause, worktreeRoot: string): string {
   if (cause.kind === "worktree-removed") return `of removed worktree ${worktreeRoot}`;
+  if (cause.kind === "slot-expired") return `lease of worktree ${worktreeRoot}, expired`;
   if (cause.kind === "unfinished")
     return `of worktree ${worktreeRoot}, whose delete was not finished`;
   if (cause.kind === "evicted") {
