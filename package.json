@@ -23,6 +23,7 @@
     "package:codex-runtime": "tsx scripts/package-codex-runtime.ts",
     "check:version": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/check-version-bump.ts",
     "check:private": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/check-private.ts",
+    "check:board": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/check-board.ts",
     "typecheck": "tsrs --fast --noEmit",
     "lint": "biome check .",
     "format": "biome format --write .",

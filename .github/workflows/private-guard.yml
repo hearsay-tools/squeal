@@ -38,3 +38,8 @@ jobs:
           else
             pnpm --config.verify-deps-before-run=false run check:private
           fi
+      # Row 010-40 (#317): this workflow runs on docs-only pushes, so it also keeps the board's
+      # layout: `docs/board.md` an index, open, proposed, approved and finished rows in their files
+      # under `docs/board/`. Reads the checked-out tree; needs no package either.
+      - name: Board layout
+        run: pnpm --config.verify-deps-before-run=false run check:board
