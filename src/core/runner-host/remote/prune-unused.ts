@@ -194,7 +194,7 @@ export function durationText(ms: number): string {
 /** `of removed worktree /w`, `of worktree /w, no daemon for 25 h 0 min`: the machine as a log names it. */
 export function causeText(cause: PruneCause, worktreeRoot: string): string {
   if (cause.kind === "worktree-removed") return `of removed worktree ${worktreeRoot}`;
-  if (cause.kind === "slot-expired") return `lease of worktree ${worktreeRoot}, expired`;
+  if (cause.kind === "slot-expired") return `of worktree ${worktreeRoot}, whose lease expired`;
   if (cause.kind === "unfinished")
     return `of worktree ${worktreeRoot}, whose delete was not finished`;
   if (cause.kind === "evicted") {

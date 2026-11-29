@@ -126,6 +126,22 @@ describe("a daemon's runner hosts (spec 021 D17)", () => {
     });
     expect(machineOf(records, "build-box", "wt-1")).toEqual({});
     expect(machineOf(records, null, "wt-1")).toEqual({});
+    // Row 026-53 (D23.3): the worktree's slot record is no machine, even at the host's destination.
+    const slot = {
+      ...record("wt-2", "slot:local:0", "awake"),
+      provider: "slot",
+      pool: "local",
+      slotIndex: 0,
+    } as MachineRecord;
+    expect(
+      machineOf(
+        [slot, record("other", "agent37:eu:vm:zzz", "sleeping")],
+        "node@abc.agent37.app",
+        "wt-2",
+      ),
+    ).toEqual({
+      machine: { provider: "agent37", id: "agent37:eu:vm:zzz", state: "sleeping" },
+    });
 
     const d = exampleDaemon({
       processes: [],

@@ -273,6 +273,7 @@ function ofKept(what: string, kept: ReadonlySet<number>): boolean {
  * Spec 026 D12.2 (row 026-20): the tracked machine a remote host's `ssh`
  * reaches: the record of that destination, of the daemon's worktree when
  * one has it. None for a local host or a destination no record names.
+ * A slot record (spec 026 D19.2) is never one.
  */
 export function machineOf(
   records: readonly MachineRecord[],
@@ -280,7 +281,9 @@ export function machineOf(
   worktreeId: string | null,
 ): Pick<PsRunnerHost, "machine"> {
   if (target === null) return {};
-  const reached = records.filter((m) => m.destination === target);
+  // Row 026-53 (D23.3): a slot record (provider `SLOT_PROVIDER`, `slot-lease.ts`, not
+  // imported: it reaches the daemon's store) is a lease, never the machine a host runs on.
+  const reached = records.filter((m) => m.provider !== "slot" && m.destination === target);
   const record = reached.find((m) => m.worktreeId === worktreeId) ?? reached[0];
   if (record === undefined) return {};
   return { machine: { provider: record.provider, id: record.id, state: record.status } };
