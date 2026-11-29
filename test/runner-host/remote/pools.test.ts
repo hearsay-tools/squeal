@@ -128,6 +128,8 @@ describe("stacked entries (spec 026 D18.3)", () => {
     ["local beside remote-key", { stack: ["local", "keyed"] }, 'a "local" pool beside'],
     ["a bad start", { stack: ["local"], start: "later" }, '"start" must be'],
     ["a bad whenFull", { stack: ["local"], whenFull: "spill" }, '"whenFull" must be'],
+    ["a null whenFull", { stack: ["local"], whenFull: null }, '"whenFull" must be'],
+    ["a null start", { stack: ["local"], start: null }, '"start" must be'],
   ])("leaves out only the entry with %s", (_, entry, problem) => {
     const settings = load({
       pools: { ...POOLS, keyed: { target: "k", environmentMode: "remote-key" }, broken: 1 },

@@ -175,7 +175,8 @@ function stackOf(
   if (mixed !== null) return mixed;
   const start = startOfStack(entry.start, kept);
   if (start === null) return '"start" must be "on-demand" or "eager"';
-  const whenFull = entry.whenFull ?? "wait";
+  // Review 0.1.671 B1: only an absent key takes the default; `null` is a wrong type (001 D11).
+  const whenFull = entry.whenFull === undefined ? "wait" : entry.whenFull;
   if (!(WHEN_FULL as readonly unknown[]).includes(whenFull)) {
     return '"whenFull" must be "wait", "local" or "not-run"';
   }
