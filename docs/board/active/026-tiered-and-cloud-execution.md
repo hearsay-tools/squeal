@@ -25,10 +25,10 @@ Spec folder `specifications/026-tiered-and-cloud-execution/` (stage: approved, h
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 026-52 pool router | running (worker e4a6d680, 2026-11-29) | D20, D21.1 and 2, D23.1: dormant stack, bind walk, spill, deferred `wrap()`, bound to `local`, idle release and re-claim, exit; `whenFull` `"local"` and `"not-run"`. | Tests: a stacked worktree holds no lease until a wake; fills `local`, then the next pool; spills on unreachable and 503, not on a refusal; `wrap()` after the bind; exit removes the slot; legacy entries unchanged. |
-| 026-53 prune and CLI by pool | running (worker 4952dc6f, 2026-11-29) | D19.8, D23.2 and 3: every record-to-config lookup through `laneOfRecord`; expired slots pruned; `remote list` by pool with orphans; `ps` shows no slot as a machine. | Tests: a stacked agent37 machine is pruned and released by its pool's `keep` and `keepHours`; an expired slot is removed, a held one kept; `remote list` text and JSON of D23.2. |
+| 026-52 pool router | review (candidate `cand/0.1.672`; worker e4a6d680, 2026-11-29) | D20, D21.1 and 2, D23.1: dormant stack, bind walk, spill, deferred `wrap()`, bound to `local`, idle release and re-claim, exit; `whenFull` `"local"` and `"not-run"`. | Tests: a stacked worktree holds no lease until a wake; fills `local`, then the next pool; spills on unreachable and 503, not on a refusal; `wrap()` after the bind; exit removes the slot; legacy entries unchanged. |
+| 026-53 prune and CLI by pool | review (candidate `cand/0.1.672`; worker 4952dc6f, 2026-11-29) | D19.8, D23.2 and 3: every record-to-config lookup through `laneOfRecord`; expired slots pruned; `remote list` by pool with orphans; `ps` shows no slot as a machine. | Tests: a stacked agent37 machine is pruned and released by its pool's `keep` and `keepHours`; an expired slot is removed, a held one kept; `remote list` text and JSON of D23.2. |
 
-### Wave 22: Slice 2, waiting for a lease, slot trees and proof (brief `specifications/026-tiered-and-cloud-execution/tasks/wave-22.md`, written when wave 21 is integrated)
+### Wave 22: Slice 2, waiting for a lease, slot trees and proof (brief `specifications/026-tiered-and-cloud-execution/tasks/wave-22.md`)
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
