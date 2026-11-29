@@ -119,9 +119,12 @@ export function leaseWaitOf(summary: string | undefined): string | null {
  */
 export function dormantUnlisted(summary: string | undefined): string {
   const pools = leaseWaitOf(summary);
-  return pools === null
-    ? DORMANT_UNLISTED
-    : `tests not listed: remote dormant, waiting for a lease (${pools}); they run once one is free`;
+  return pools === null ? DORMANT_UNLISTED : leaseWaitUnlisted(pools);
+}
+
+/** D21.4: the unlisted line of a stack waiting for a lease on `pools` (`leaseWaitOf`). */
+export function leaseWaitUnlisted(pools: string): string {
+  return `tests not listed: remote dormant, waiting for a lease (${pools}); they run once one is free`;
 }
 
 /**

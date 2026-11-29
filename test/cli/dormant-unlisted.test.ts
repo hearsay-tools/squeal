@@ -69,6 +69,33 @@ describe("waits and lines in a dormant worktree (spec 026 D14.6)", () => {
     expect(listingSettled(starting.store, starting.id, starting.root, header)).toBe(false);
   });
 
+  it("the counts clause names the lease wait while a stack waits for one (spec 026 D21.4)", () => {
+    const waiting = {
+      revision: 1,
+      counts: { current: 0, pending: 0, stale: 0, unknown: 0 },
+      testFilesWithoutChecks: { pending: 0, unknown: 0 },
+      testFileCounts: { current: 0, pending: 0, stale: 0, unknown: 0 },
+      fullSuite: { atCurrentRevision: false, lastCompletedRevision: null },
+      testFilesListed: false,
+      remoteState: "dormant",
+      remoteLeaseWait: "local 2/2, cloud 6/6",
+    } satisfies StatusHeader;
+    const text = notCurrentText(waiting);
+    expect(text).toBe(
+      "; tests not listed: remote dormant, waiting for a lease (local 2/2, cloud 6/6); they run once one is free",
+    );
+    expect(text).not.toMatch(/first code edit/);
+    const w = worktree("stack dormant: waiting for lease: local 2/2, cloud 6/6");
+    const header = readHeader(w.store, w.id);
+    expect([header.remoteState, header.remoteLeaseWait]).toEqual([
+      "dormant",
+      "local 2/2, cloud 6/6",
+    ]);
+    expect(readHeader(worktree(`agent37 ${DORMANT_TEXT}`).store, w.id).remoteLeaseWait).toBe(
+      undefined,
+    );
+  });
+
   it("the counts' and retry's unlisted clauses name the dormant remote", () => {
     const base = {
       revision: 1,

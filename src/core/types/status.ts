@@ -388,6 +388,12 @@ export interface StatusHeader {
    */
   readonly remoteState?: "dormant";
   /**
+   * Spec 026 D21.4 (row 026-54): the pools a stack waits on for a lease, as
+   * its summary names them (`local 2/2, cloud 6/6`), read with
+   * `remoteState`. Absent: no lease is awaited.
+   */
+  readonly remoteLeaseWait?: string;
+  /**
    * `true` while the daemon waits for an install and lists and runs nothing
    * (`readInstallWait`; spec 001 D5 as amended, task 001-100). Set by
    * `readHeader` only when `true`; absent reads as not waiting.

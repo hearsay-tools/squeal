@@ -2,7 +2,7 @@ import { readPolicy } from "../daemon/policy.js";
 import { runsVitest } from "../daemon/runner.js";
 import { readInstallWait } from "../scheduler/install-wait.js";
 import { covers, readRefined } from "../scheduler/refined.js";
-import { readRemoteSummary, remoteDormant } from "../status/remote-status.js";
+import { leaseWaitOf, readRemoteSummary, remoteDormant } from "../status/remote-status.js";
 import type { RevisionNumber, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
@@ -150,9 +150,18 @@ export function headerWith(
   };
 }
 
-/** Spec 026 D14.6: `remoteState` while the remote summary says it is dormant. */
-function dormantField(store: Store, worktreeId: WorktreeId): Pick<StatusHeader, "remoteState"> {
-  return remoteDormant(readRemoteSummary(store, worktreeId)) ? { remoteState: "dormant" } : {};
+/**
+ * Spec 026 D14.6: `remoteState` while the remote summary says it is dormant;
+ * D21.4: the pools it waits on for a lease, from the same read.
+ */
+function dormantField(
+  store: Store,
+  worktreeId: WorktreeId,
+): Pick<StatusHeader, "remoteState" | "remoteLeaseWait"> {
+  const summary = readRemoteSummary(store, worktreeId);
+  if (!remoteDormant(summary)) return {};
+  const wait = leaseWaitOf(summary);
+  return { remoteState: "dormant", ...(wait === null ? {} : { remoteLeaseWait: wait }) };
 }
 
 /** The install wait's fields: awaited, the workspaces it misses, and the command that ends it. */
