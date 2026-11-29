@@ -40,7 +40,8 @@ describe("the policy reference on pools (026-57)", () => {
   });
 
   it("says when a lease is taken, which pool is used, how long it is held and what never spills", () => {
-    expect(pools).toContain("A session that owes no test work holds no lease");
+    expect(pools).toContain("a session that owes no test work holds no lease");
+    expect(pools).toContain("under `\"eager\"` the daemon takes one at its start");
     expect(pools).toContain("the first pool with a free lease");
     expect(pools).toContain("held until the daemon exits");
     expect(pools).toContain("30 minutes after its last use by default");
