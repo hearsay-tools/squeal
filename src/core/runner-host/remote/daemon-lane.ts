@@ -364,6 +364,8 @@ export interface PoolContext {
   readonly whenLost?: () => WhenLost;
   /** D19.5, D19.6: the capped pool's slot, which the machine lease carries. Absent: no cap. */
   readonly slot?: CarriedSlot;
+  /** D20.8: why the pool is full now, its slot claimed if none is held (`RemoteLaneOptions.poolFull`). */
+  readonly poolFull?: () => Promise<string | null>;
 }
 
 /** Today's body over one remote pool, as the legacy entry and the pool router use it. */
@@ -475,6 +477,7 @@ export function poolRemote(context: PoolContext): PoolRemote {
         target,
         lane,
         whenLost: context.whenLost ?? (() => lane.whenLost),
+        ...(context.poolFull === undefined ? {} : { poolFull: context.poolFull }),
         // D14.2: no lane connects while the remote is dormant; the wake connects those that would.
         eager: !lazy && !dormancy.dormant(),
         status: (text) => {
@@ -545,6 +548,8 @@ interface LaneContext {
   readonly lane: RemoteLane;
   /** D20.8: the policy of a run the remote cannot take, as it stands at each use. */
   readonly whenLost: () => WhenLost;
+  /** D20.8: why the pool is full now; absent, never full. */
+  readonly poolFull?: () => Promise<string | null>;
   readonly eager: boolean;
   readonly status: (text: string) => void;
   readonly repository: (text: string) => void;
@@ -576,6 +581,7 @@ function laneOver<R extends RunnerAdapter>(
     get whenLost() {
       return context.whenLost();
     },
+    ...(context.poolFull === undefined ? {} : { poolFull: context.poolFull }),
     planning: context.lane.planning,
     environmentMode: context.lane.environmentMode,
     hasGitRepository: () => share.gitCurrent(),

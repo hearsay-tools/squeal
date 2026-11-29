@@ -153,6 +153,16 @@ import type { RemoteRecord, RemoteRunReply } from "./tree-wire.js";
  */
 
 export interface RemoteLaneOptions {
+  /**
+   * Spec 026 D20.8 (row 026-52): asked before a run the remote cannot take
+   * falls back here or is left not run: why the bound pool takes no
+   * run now because it is full (its slot claimed now, bounded by the
+   * registry lock, never waiting for a lease), else `null`. When it names
+   * one, the run goes by `whenLost` as read after it (the stack's
+   * `whenFull`): here under `"local"`, else not run with that reason. A
+   * pool that is not full (an outage) goes by its `whenLost`. Absent: never full.
+   */
+  readonly poolFull?: () => Promise<string | null>;
   readonly target: string;
   /**
    * Row 026-28 (spec 026 D12): the name a proven remote report carries in
@@ -274,6 +284,16 @@ export interface RemoteLaneRunner extends RunnerAdapter {
 const BACKOFF_MS = [30_000, 60_000, 120_000, 300_000, 600_000];
 
 const NOTHING: InvalidateResult = { recreatedProjects: [] };
+
+/** A run the lane did not start, here or there; its `failure` says why. */
+const NOT_RUN: RunReport = {
+  end: "crashed",
+  durationMs: 0,
+  completedFiles: [],
+  results: [],
+  fileErrors: [],
+  failure: null,
+};
 
 /** No lease to hold: a machine that keeps no `.git` current. */
 const NO_LEASE: Promise<() => void> = Promise.resolve(() => {});
@@ -1037,16 +1057,23 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     run: RunOptions,
     refusal?: string,
   ): Promise<RunReport> => {
+    // D20.8: a full pool, not an outage, runs nothing here unless `whenFull` says so.
+    const full =
+      refusal === undefined && options.poolFull !== undefined
+        ? await options.poolFull().catch(() => null)
+        : null;
+    // Read after the claim: a full pool's policy is the stack's `whenFull`.
     if (options.whenLost === "local") return runHere(testFiles, run, "here");
     leftNotRun(testFiles.length);
     tell();
+    if (full !== null) {
+      const text = `remote ${target} unreachable: ${full}; not run here`;
+      options.log(`${text}: ${testFiles.map((f) => f.path).join(", ")}`);
+      return { ...NOT_RUN, failure: text };
+    }
     const reason = refusal ?? (state.kind === "down" && state.refused ? why : null);
     return Promise.resolve({
-      end: "crashed",
-      durationMs: 0,
-      completedFiles: [],
-      results: [],
-      fileErrors: [],
+      ...NOT_RUN,
       failure:
         reason === null
           ? `remote ${target} unreachable; not run here (whenLost "not-run")`

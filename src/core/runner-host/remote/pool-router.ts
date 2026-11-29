@@ -218,7 +218,7 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       },
       // D20.8: a reach that finds the pool full goes by `whenFull`; until row 026-54 "wait" is "not-run".
       whenLost: () => (full() ? (stack.whenFull === "local" ? "local" : "not-run") : pool.whenLost),
-      ...(slot === null ? {} : { slot }),
+      ...(slot === null ? {} : { slot, poolFull: () => fullNow(slot, name) }),
     });
     const tried: Attempt = { remote, made: new Map() };
     attempt = tried;
@@ -241,6 +241,18 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       );
     }
     return outcome;
+  };
+
+  /**
+   * D20.8: why `slot`'s pool takes no run now: claimed when none is held
+   * (one registry edit, bounded by its lock; it never waits for a lease),
+   * and full. `null`: held, or free and claimed now.
+   */
+  const fullNow = async (slot: RouterSlot, name: string): Promise<string | null> => {
+    if (slot.held() !== null || (await slot.claim())) return null;
+    const claim = slot.last();
+    const counts = claim?.kind === "full" ? ` ${claim.leased}/${claim.maxLeases}` : "";
+    return `pool ${name} full${counts} (whenFull "${stack.whenFull}")`;
   };
 
   /** One walk of the stack (D20.3 to D20.5, D21). */
@@ -479,25 +491,33 @@ function routerSlot(
   let carried = false;
   let last: SlotClaim | null = null;
   const at = () => context.now() as EpochMs;
+  let claiming: Promise<boolean> | null = null;
+  const claimOnce = async (signal?: AbortSignal): Promise<boolean> => {
+    last = await claimSlot(scoped, {
+      env,
+      at: at(),
+      ...live,
+      ...(signal === undefined ? {} : { signal }),
+      maxLeases: () => maxLeasesOf(env, pool.name, pool.maxLeases),
+    });
+    if (last.kind === "held") {
+      held = { provider: last.slot.provider, id: last.slot.id };
+      index = last.slot.slotIndex ?? 0;
+    }
+    return last.kind !== "full";
+  };
   const self: RouterSlot = {
     held: () => held,
     last: () => last,
     leaseText: () =>
       index === null || pool.maxLeases === undefined ? null : `${index + 1} of ${pool.maxLeases}`,
-    async claim(signal) {
-      if (held !== null) return true;
-      last = await claimSlot(scoped, {
-        env,
-        at: at(),
-        ...live,
-        ...(signal === undefined ? {} : { signal }),
-        maxLeases: () => maxLeasesOf(env, pool.name, pool.maxLeases),
+    claim(signal) {
+      if (held !== null) return Promise.resolve(true);
+      // D20.8: a reach's claim and a fallback's at once share one registry edit.
+      claiming ??= claimOnce(signal).finally(() => {
+        claiming = null;
       });
-      if (last.kind === "held") {
-        held = { provider: last.slot.provider, id: last.slot.id };
-        index = last.slot.slotIndex ?? 0;
-      }
-      return last.kind !== "full";
+      return claiming;
     },
     forget: () => {
       held = null;

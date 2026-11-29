@@ -172,6 +172,8 @@ export interface DaemonSetup {
   readonly connectMs?: number;
   readonly heartbeatMs?: number;
   readonly now?: () => number;
+  /** While it holds, every host's connect fails as unreachable. */
+  readonly unreachable?: () => boolean;
 }
 
 /** A daemon's remote for the worktree at `root` of `repo`. */
@@ -217,7 +219,7 @@ export function daemonAt(repo: StackRepo, root: string, setup: DaemonSetup = {})
     startHost: async (options) => {
       const target = options.target.destination;
       started.push(`${target} ${options.runner}`);
-      if (target === DOWN)
+      if (target === DOWN || setup.unreachable?.() === true)
         throw new Error(`ssh: connect to host ${DOWN} port 22: No route to host`);
       if (target === REFUSED) throw new RemoteRefusal("remote.setup failed: exit 1");
       if (setup.connectMs !== undefined) await new Promise((r) => setTimeout(r, setup.connectMs));
