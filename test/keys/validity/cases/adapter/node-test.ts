@@ -492,4 +492,40 @@ export const NODE_TEST_RUNS: readonly Case[] = [
       runs: [{ files: ["test/keyed.test.ts"] }],
     },
   },
+  {
+    kind: "adapter:node-test",
+    name: "a run stopped mid-file or already aborted completes nothing (row 011-240)",
+    why: "003 D5, row 011-240: stopping a running file whose process ignores SIGTERM escalates to SIGKILL after the grace and keeps nothing from it, and an already-aborted stop starts nothing; both store what the last release stored",
+    input: {
+      files: {
+        "package.json": PACKAGE,
+        "ignore-sigterm.cjs": lines(
+          'process.on("SIGTERM", () => {});',
+          'const block = (fn) => function (ev, cb) { return ev === "SIGTERM" ? this : fn.call(this, ev, cb); };',
+          'for (const m of ["on", "once", "addListener", "prependListener", "prependOnceListener"]) {',
+          "  process[m] = block(process[m]);",
+          "}",
+        ),
+        "test/pass.test.mjs": lines(
+          'import { test } from "node:test";',
+          "",
+          'test("passes", () => {});',
+        ),
+        "test/hang.test.mjs": lines(
+          'import { writeFileSync } from "node:fs";',
+          'import { test } from "node:test";',
+          "",
+          'test("hang", () => new Promise(() => {',
+          '  process.on("SIGTERM", () => {});',
+          '  writeFileSync(process.env.SQUEAL_VALIDITY_PROOF, "");',
+          "}));",
+        ),
+      },
+      argv: ["--require", "./ignore-sigterm.cjs"],
+      runs: [
+        { files: ["test/hang.test.mjs"], stop: "on-proof" },
+        { files: ["test/pass.test.mjs"], stop: "aborted" },
+      ],
+    },
+  },
 ];

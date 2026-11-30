@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, realpathSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { CoverageRun } from "../../../../src/core/code/coverage/types.js";
 import type { AbsolutePath } from "../../../../src/core/types/common.js";
@@ -39,6 +39,34 @@ import { goneLogDir, tell, traitsAsked, writeTree } from "./shared.js";
  */
 
 const PROJECT = "validity";
+const PROOF = "SQUEAL_VALIDITY_PROOF";
+const PROOF_LIMIT_MS = 60_000;
+
+/** Aborts `stop` once the fixture writes `proof` (row 011-240); throws if absent after `PROOF_LIMIT_MS`. */
+async function stopOnProof<T>(proof: string, run: (stop: AbortSignal) => Promise<T>): Promise<T> {
+  rmSync(proof, { force: true });
+  const controller = new AbortController();
+  const since = performance.now();
+  let late = false;
+  const poll = setInterval(() => {
+    if (existsSync(proof)) {
+      clearInterval(poll);
+      controller.abort();
+    } else if (performance.now() - since > PROOF_LIMIT_MS) {
+      late = true;
+      clearInterval(poll);
+      controller.abort();
+    }
+  }, 20);
+  try {
+    const result = await withInherited({ [PROOF]: proof }, () => run(controller.signal));
+    if (late) throw new Error(`the fixture wrote no proof in ${PROOF_LIMIT_MS} ms`);
+    return result;
+  } finally {
+    clearInterval(poll);
+    rmSync(proof, { force: true });
+  }
+}
 
 /** Runs `input`'s runs in turn on one adapter over its fixture, under `scratch`. */
 export function nodeTestCase(input: NodeTestInput, scratch: string): Promise<CaseOutput> {
@@ -115,15 +143,22 @@ async function runCase(input: NodeTestInput, scratch: string): Promise<CaseOutpu
   try {
     await step();
     for (const [at, run] of input.runs.entries()) {
-      const report = await adapter.run(run.files.map(ref), {
-        runId: `validity-${at}`,
-        logDir:
-          run.storeGone === true ? goneLogDir(scratch, at) : join(scratch, "logs", String(at)),
-        timeoutMs: run.timeoutMs ?? 60_000,
-        ...(run.lane === undefined ? {} : { lane: run.lane }),
-        ...(run.workers === undefined ? {} : { workers: run.workers }),
-        ...(run.storeGone === true ? { stop: AbortSignal.abort() } : {}),
-      });
+      const ran = (stop?: AbortSignal) =>
+        adapter.run(run.files.map(ref), {
+          runId: `validity-${at}`,
+          logDir:
+            run.storeGone === true ? goneLogDir(scratch, at) : join(scratch, "logs", String(at)),
+          timeoutMs: run.timeoutMs ?? 60_000,
+          ...(run.lane === undefined ? {} : { lane: run.lane }),
+          ...(run.workers === undefined ? {} : { workers: run.workers }),
+          ...(stop === undefined ? {} : { stop }),
+        });
+      const report =
+        run.stop === "on-proof"
+          ? await stopOnProof(join(scratch, "proof"), ran)
+          : await ran(
+              run.storeGone === true || run.stop === "aborted" ? AbortSignal.abort() : undefined,
+            );
       const stored = storedRun(report, steps[steps.length - 1] as Decided);
       runs.push({ ...stored, completed: [...stored.completed, ...recorded.splice(0)].sort() });
       core.add(report);

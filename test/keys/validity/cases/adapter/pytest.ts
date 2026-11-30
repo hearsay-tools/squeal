@@ -666,4 +666,31 @@ export const PYTEST_RUNS: readonly Case[] = [
       runs: [{ files: ["tests/test_first.py", "tests/test_hang.py"], timeoutMs: 3_000 }],
     },
   },
+  {
+    kind: "adapter:pytest",
+    name: "a run stopped mid-file or already aborted completes nothing (row 011-240)",
+    why: "007 D6, row 011-240: stopping a running batch whose child ignores SIGTERM escalates to SIGKILL after the grace and keeps nothing from that batch, and an already-aborted stop starts nothing; both store what the last release stored",
+    input: {
+      python: "3.13",
+      files: {
+        "pyproject.toml": CONFIG,
+        "tests/test_first.py": lines("def test_first():", "    pass"),
+        "tests/test_hang.py": lines(
+          "import os",
+          "import signal",
+          "import time",
+          "",
+          "",
+          "def test_hang():",
+          "    signal.signal(signal.SIGTERM, signal.SIG_IGN)",
+          '    open(os.environ["SQUEAL_VALIDITY_PROOF"], "w").close()',
+          "    time.sleep(600)",
+        ),
+      },
+      runs: [
+        { files: ["tests/test_first.py", "tests/test_hang.py"], stop: "on-proof" },
+        { files: ["tests/test_first.py"], stop: "aborted" },
+      ],
+    },
+  },
 ];

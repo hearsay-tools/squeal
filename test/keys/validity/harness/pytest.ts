@@ -120,6 +120,30 @@ async function heldDeadline<T>(ms: number, proof: string, run: () => Promise<T>)
   }
 }
 
+/** Aborts `stop` once the fixture writes `proof` (row 011-240); throws if absent after `PROOF_LIMIT_MS`. */
+async function stopOnProof<T>(proof: string, run: (stop: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const since = performance.now();
+  let late = false;
+  const poll = setInterval(() => {
+    if (existsSync(proof)) {
+      clearInterval(poll);
+      controller.abort();
+    } else if (performance.now() - since > PROOF_LIMIT_MS) {
+      late = true;
+      clearInterval(poll);
+      controller.abort();
+    }
+  }, 20);
+  try {
+    const result = await run(controller.signal);
+    if (late) throw new Error(`the fixture wrote no proof in ${PROOF_LIMIT_MS} ms`);
+    return result;
+  } finally {
+    clearInterval(poll);
+  }
+}
+
 /** Writes `edits` under `root`: a text, `null` to delete, absent to write the same bytes again. */
 function write(root: string, edits: NonNullable<PytestInput["runs"][number]["edits"]>) {
   const invalidated: InvalidatedPath[] = [];
@@ -152,6 +176,20 @@ function outsideDir(files: Readonly<Record<string, string>>): string {
     rmSync(aside, { recursive: true, force: true });
   }
   return realpathSync(dir);
+}
+
+/** Runs one pytest step with its deadline or stop control (`timeoutMs`, `stop`, `storeGone`). */
+function runControlled<T>(
+  run: PytestInput["runs"][number],
+  proof: string,
+  start: (stop?: AbortSignal) => Promise<T>,
+): Promise<T> {
+  if (run.stop === "on-proof") return stopOnProof(proof, start);
+  const fixedStop =
+    run.storeGone === true || run.stop === "aborted" ? AbortSignal.abort() : undefined;
+  return run.timeoutMs === undefined
+    ? start(fixedStop)
+    : heldDeadline(run.timeoutMs, proof, () => start(fixedStop));
 }
 
 /** Runs `input`'s runs in turn on one adapter over its fixture, under `scratch`. */
@@ -206,7 +244,7 @@ export async function pytestCase(input: PytestInput, scratch: string): Promise<C
         steps.push(await decided(adapter, affected, core));
       }
       const checks = run.checks?.map(({ path, texts }) => ({ testFile: ref(path), texts }));
-      const ran = () =>
+      const ran = (stop?: AbortSignal) =>
         adapter.run(run.files.map(ref), {
           runId: `validity-${at}`,
           logDir:
@@ -214,13 +252,10 @@ export async function pytestCase(input: PytestInput, scratch: string): Promise<C
           timeoutMs: run.timeoutMs ?? 60_000,
           ...(checks === undefined ? {} : { checks }),
           ...(run.workers === undefined ? {} : { workers: run.workers }),
-          ...(run.storeGone === true ? { stop: AbortSignal.abort() } : {}),
+          ...(stop === undefined ? {} : { stop }),
         });
       rmSync(proof, { force: true });
-      const report = selectedOf(
-        await (run.timeoutMs === undefined ? ran() : heldDeadline(run.timeoutMs, proof, ran)),
-        checks,
-      );
+      const report = selectedOf(await runControlled(run, proof, ran), checks);
       const before = steps[steps.length - 1] as Decided;
       runs.push(storedRun(report, before));
       core.add(report);

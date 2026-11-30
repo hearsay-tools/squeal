@@ -502,6 +502,12 @@ export interface PytestInput {
      */
     readonly storeGone?: true;
     /**
+     * Row 011-240: a `RunOptions.stop` signal for the run: `"aborted"` passes
+     * an already-aborted signal; `"on-proof"` aborts once the fixture writes
+     * `SQUEAL_VALIDITY_PROOF`.
+     */
+    readonly stop?: "aborted" | "on-proof";
+    /**
      * Row 026-33 (#292): the tier's grant (`RunOptions.workers`), which caps
      * the processes a run outside a group's lane starts at once; a release
      * before it ignores it. Default none.
@@ -532,6 +538,12 @@ export interface NodeTestInput {
      * Its processes write their records into that folder.
      */
     readonly storeGone?: true;
+    /**
+     * Row 011-240: a `RunOptions.stop` signal for the run: `"aborted"` passes
+     * an already-aborted signal; `"on-proof"` aborts once the fixture writes
+     * `SQUEAL_VALIDITY_PROOF`.
+     */
+    readonly stop?: "aborted" | "on-proof";
     /** The run's deadline (`RunOptions.timeoutMs`); default 60 s. */
     readonly timeoutMs?: number;
     /**
