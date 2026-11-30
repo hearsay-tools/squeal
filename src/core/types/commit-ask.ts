@@ -137,6 +137,13 @@ export interface CommitSnapshot {
    * were asked. Absent from a daemon before it, and before the first.
    */
   readonly wakesEnded?: number;
+  /**
+   * Row 023-94 (review 0.1.675 S1): why the daemon's last try to open its
+   * runners (`Scheduler.openRunners`, at its start or a wake) failed;
+   * absent once one succeeded, or before any failed. The setup stays
+   * `ready` so a retry can wake it again.
+   */
+  readonly openFailed?: string;
 }
 
 /**

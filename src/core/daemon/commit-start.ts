@@ -53,6 +53,8 @@ export class CommitStart {
   #settle: () => void = () => {};
   /** Row 023-94: the `commit-wake` requests ended, in the order they came. */
   #wakesEnded = 0;
+  /** Review 0.1.675 S1: why the last `#openRunners` failed; `null` once one succeeded. */
+  #openFailed: string | null = null;
   #waking: Promise<void> = Promise.resolve();
   readonly asks: AtAsks;
 
@@ -139,8 +141,11 @@ export class CommitStart {
 
   /** The setup, the asks and the wakes ended, for the socket thread. */
   snapshot(): CommitSnapshot {
-    const snapshot = this.asks.snapshot();
-    return this.#wakesEnded === 0 ? snapshot : { ...snapshot, wakesEnded: this.#wakesEnded };
+    return {
+      ...this.asks.snapshot(),
+      ...(this.#wakesEnded === 0 ? {} : { wakesEnded: this.#wakesEnded }),
+      ...(this.#openFailed === null ? {} : { openFailed: this.#openFailed }),
+    };
   }
 
   /**
@@ -226,9 +231,13 @@ export class CommitStart {
     const scheduler = this.ports.scheduler();
     try {
       await scheduler?.openRunners?.();
+      this.#openFailed = null;
     } catch (error) {
-      this.ports.log(`the commit daemon could not open its runners: ${String(error)}`);
+      // Review 0.1.675 S1: kept for the readers until a later try succeeds; the setup stays ready.
+      this.#openFailed = error instanceof Error ? error.message : String(error);
+      this.ports.log(`the commit daemon could not open its runners: ${this.#openFailed}`);
     }
+    this.ports.changed();
   }
 
   async #start(): Promise<void> {

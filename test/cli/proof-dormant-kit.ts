@@ -37,7 +37,9 @@ export const control: {
   lease: boolean;
   listing: Promise<void> | null;
   outage: "refused" | "lost" | null;
-} = { lease: false, listing: null, outage: null };
+  /** Review 0.1.675 S1: a wake throws this, so `Scheduler.openRunners` rejects. */
+  wakeThrows: string | null;
+} = { lease: false, listing: null, outage: null, wakeThrows: null };
 
 /** When the stand-in's lost remote went down. */
 export const LOST_SINCE = "2026-11-30T08:00:00.000Z";
@@ -65,6 +67,7 @@ export function resetRemotes(): void {
   control.lease = false;
   control.listing = null;
   control.outage = null;
+  control.wakeThrows = null;
 }
 
 /** `createDaemonRemote`'s stand-in: an on-demand `agent37` lane that serves once woken. */
@@ -82,6 +85,7 @@ export function fakeDaemonRemote(options: DaemonRemoteOptions): DaemonRemote {
   const dormancy: RemoteDormancy = {
     dormant: () => real.dormant(),
     wake: () => {
+      if (control.wakeThrows !== null) throw new Error(control.wakeThrows);
       if (!real.dormant()) return;
       made.wakes++;
       waiting = control.lease;

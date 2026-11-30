@@ -102,3 +102,18 @@ export async function wokenKeyed(
   if (first.done || missing.length === 0) return first.keyed;
   return (await wakeCommit(daemons, tree, by)) ? (await read()).keyed : first.keyed;
 }
+
+/**
+ * Review 0.1.675 S1: why the commit daemon of `tree` could not open its
+ * runners, as its snapshot tells it, read by `by`; `undefined` when it
+ * could, or no read answered.
+ */
+export async function openFailedOf(
+  daemons: AtDaemons,
+  tree: AbsolutePath,
+  by: number,
+): Promise<string | undefined> {
+  if (Date.now() >= by) return undefined;
+  const read = await daemons.commitRead(tree, [], by).catch(String);
+  return typeof read === "string" ? undefined : read.openFailed;
+}

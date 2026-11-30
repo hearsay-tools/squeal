@@ -42,16 +42,28 @@ export function dormantWhy(main: Store, id: WorktreeId, retry: string): string |
 }
 
 /**
- * `dormantWhy`, else the remote outage the daemon recorded while it lists
- * nothing (refused or lost under `whenLost: "not-run"`, `outageText`),
- * ending with `retry`; `null` when neither is recorded.
+ * Why a commit daemon whose listing never completed lists nothing, ending
+ * with `retry`: that it could not open its runners (`openFailed`, as it
+ * told, review 0.1.675 S1), else `dormantWhy`, else the remote outage it
+ * recorded (refused or lost under `whenLost: "not-run"`, `outageText`);
+ * `null` once its listing completed, or with none of them.
  */
-export function unlistedWhy(main: Store, id: WorktreeId, retry: string): string | null {
+export function unlistedWhy(
+  main: Store,
+  id: WorktreeId,
+  retry: string,
+  openFailed?: string,
+): string | null {
+  if (openFailed !== undefined && !listingDone(main, id))
+    return `${OPEN_FAILED}: ${openFailed}; ${retry}`;
   const dormant = dormantWhy(main, id, retry);
   if (dormant !== null || listingDone(main, id)) return dormant;
   const outage = listingOutage(main, id, main.testFileKeys.list(id));
   return outage === null ? null : `tests not listed: ${outageText(outage)}; ${retry}`;
 }
+
+/** Review 0.1.675 S1: what a commit daemon that could not open its runners reads, before why. */
+export const OPEN_FAILED = "could not open its runners";
 
 /** The retry of a proof: the call itself, which wakes the commit daemon again. */
 export const PROOF_RETRY = "run the same squeal proof again to wake it";

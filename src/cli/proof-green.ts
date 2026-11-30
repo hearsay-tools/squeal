@@ -9,7 +9,7 @@ import type { CommitSetup } from "../core/types/commit-ask.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
-import { wokenKeyed } from "./proof-green-rows.js";
+import { openFailedOf, wokenKeyed } from "./proof-green-rows.js";
 import { askGreen, type GreenAsk, type RunInput, readGreen } from "./proof-green-run.js";
 import { endOfRecords } from "./proof-run.js";
 import type { OpenSide, SideAnswer, SideFile } from "./proof-side.js";
@@ -26,7 +26,7 @@ import { commitAllowlist, environmentOf } from "./status-at-call.js";
 import { type AtDaemons, type CommitDaemonInput, realDaemons } from "./status-at-daemons.js";
 import { keptAlive } from "./status-at-now-ask.js";
 import { needsOf } from "./status-at-run-select.js";
-import { dormantWhy, PROOF_RETRY } from "./status-at-unlisted.js";
+import { PROOF_RETRY, unlistedWhy } from "./status-at-unlisted.js";
 
 /*
  * Spec 023 D7.6 (row 023-42): a proof's green side with no condition and
@@ -183,10 +183,13 @@ export async function withGreenDaemon<T>(
     return [];
   });
   const id = idOf(tree);
+  const failed = blocked.some((b) => b.listing)
+    ? await openFailedOf(input.daemons, tree, by)
+    : undefined;
   const texts =
     blocked.length === 0
       ? []
-      : await withStores(commonDir, async (main) => blockedTexts(main, id, blocked, at));
+      : await withStores(commonDir, async (main) => blockedTexts(main, id, blocked, at, failed));
   blocked.forEach(({ ref }, i) => {
     files.set(testFileId(ref), unknown(texts[i] ?? ""));
   });
@@ -213,14 +216,17 @@ export function blockedTexts(
   id: WorktreeId,
   blocked: readonly BlockedFile[],
   at?: string,
+  openFailed?: string,
 ): string[] {
   const keys = main?.testFileKeys.list(id) ?? [];
-  // Row 023-94: a daemon whose remote is dormant or waits for a lease listed nothing yet.
-  const dormant = main === null ? null : dormantWhy(main, id, PROOF_RETRY);
+  // Row 023-94, review 0.1.675 B1 and S1: a daemon whose listing never completed reads why, as
+  // status --at does (could not open its runners, dormant, a lease wait, refused or lost);
+  // `no runner lists it` stays for a completed listing.
+  const unlisted = main === null ? null : unlistedWhy(main, id, PROOF_RETRY, openFailed);
   const daemon = at === undefined ? "its commit daemon" : `its commit daemon at ${at}`;
   return blocked.map((b) => {
     if (reasonOutage(b.why) !== null) return sideOutageText(b.why);
-    if (b.listing && dormant !== null) return `${daemon}: ${dormant}`;
+    if (b.listing && unlisted !== null) return `${daemon}: ${unlisted}`;
     const paths = [b.ref.path];
     const outage =
       main === null

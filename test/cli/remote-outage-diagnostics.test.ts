@@ -308,13 +308,15 @@ describe("proof names the recorded remote outage on an unknown side (row 026-31)
         "the side stays unknown; run the proof again once the remote is ready",
     );
 
-    // A commit daemon that keyed nothing: the missing row is the outage's too.
+    // A commit daemon that keyed nothing: the missing row is the outage's too. Row 023-94
+    // (review 0.1.675 B1): its listing never completed, so the file reads that, with the retry
+    // that wakes it, not `no runner lists it`, which stays for a completed listing.
     const { repo, store } = repoWith([], []);
     writeRemoteSummary(store, repo.mainId as never, UNREACHABLE_SUMMARY);
     note(store, repo.mainId, UNREACHABLE_NOTE);
     expect(blockedTexts(store, repo.mainId as never, blocked.slice(0, 1))).toEqual([
-      `no runner lists it at 0123abcde: remote cmd:lan-1 unreachable since ${SINCE} (the host ended); ` +
-        'nothing runs here in its place (whenLost "not-run"); the side stays unknown; run the proof again once the remote is ready',
+      `its commit daemon: tests not listed: remote cmd:lan-1 unreachable since ${SINCE} (the host ended); ` +
+        'nothing runs here in its place (whenLost "not-run"); run the same squeal proof again to wake it',
     ]);
   });
 

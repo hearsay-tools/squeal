@@ -87,7 +87,10 @@ export async function rowsSide(
   const treeId = tree === null ? null : idOf(tree);
   const queued = new Set(asked.files.map(testFileId));
   // Row 023-94: why a daemon whose listing never completed lists nothing, as status says it.
-  const notListed = main === null || treeId === null ? null : unlistedWhy(main, treeId, RUN_RETRY);
+  const notListed =
+    main === null || treeId === null
+      ? null
+      : unlistedWhy(main, treeId, RUN_RETRY, asked.openFailed);
   const chose = input.selection && asked.asks.some((a) => a.phase === "queued");
   // Row 023-40c (row 023-07's whole-checkout check): a tree that is not the commit's runs nothing.
   const changed = asked.setup?.phase === "changed" ? asked.setup : null;

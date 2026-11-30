@@ -93,6 +93,7 @@ export class CommitDesk {
       asks,
       ...(this.#snapshot.incomplete === undefined ? {} : { incomplete: this.#snapshot.incomplete }),
       ...(this.#snapshot.wakesEnded === undefined ? {} : { wakesEnded: this.#snapshot.wakesEnded }),
+      ...(this.#snapshot.openFailed === undefined ? {} : { openFailed: this.#snapshot.openFailed }),
     };
   }
 }

@@ -32,6 +32,8 @@ export interface CommitAsked extends SideQueue {
   readonly setup: CommitSetup | null;
   /** T2: per node:test project, its files with an incomplete static closure, as the daemon told. */
   readonly incomplete?: Readonly<Record<string, readonly RelativePath[]>>;
+  /** Review 0.1.675 S1: why the daemon could not open its runners, as it told (`openFailed`). */
+  readonly openFailed?: string;
   /** The asks read (the call's own with `--run`, every kept one with `--wait`). */
   readonly asks: readonly CommitAskState[];
   /** Review 0.1.599 B4: the identity of this call's change (`changeOf`); `null`: not known. */
@@ -195,6 +197,7 @@ export interface Read {
   readonly asks: readonly CommitAskState[];
   readonly problem: string | null;
   readonly incomplete?: Readonly<Record<string, readonly RelativePath[]>>;
+  readonly openFailed?: string;
 }
 
 /**
@@ -220,6 +223,7 @@ export async function readUntilQueued(
         asks: answer.asks,
         problem: null,
         ...(answer.incomplete === undefined ? {} : { incomplete: answer.incomplete }),
+        ...(answer.openFailed === undefined ? {} : { openFailed: answer.openFailed }),
       };
     await sleep(Math.min(READ_EVERY_MS, Math.max(0, deadline - Date.now())));
   }
@@ -265,6 +269,7 @@ async function waitFor(
     groupOf: groupsOf(tree),
     setup: read.setup,
     ...(read.incomplete === undefined ? {} : { incomplete: read.incomplete }),
+    ...(read.openFailed === undefined ? {} : { openFailed: read.openFailed }),
     asks: read.asks,
   };
 }
