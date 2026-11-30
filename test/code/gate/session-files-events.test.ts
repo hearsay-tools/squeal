@@ -7,7 +7,7 @@ import {
   type FilesEvent,
   type GateRunners,
   gateFilesAt,
-} from "../../../src/core/code/gate/session-files.js";
+} from "../../../src/core/code/gate/session.js";
 import type { AbsolutePath, RelativePath } from "../../../src/core/types/common.js";
 import type { RunnerAdapter } from "../../../src/core/types/runner.js";
 import { createNodeTestAdapter } from "../../../src/runners/node-test/adapter.js";
@@ -25,6 +25,9 @@ import { quiet } from "./host-load.js";
 const SCRATCH = resolve(import.meta.dirname, "../../fixtures/code/gate/.tmp");
 const ENV_KEY = "GATE_SESSION_FILES_VAR";
 const MATH_FILE = "test/math.test.mjs" as RelativePath;
+
+/** These cases run a real node:test runner; the default 5 s is too short on a loaded host (review 0.1.694 B1). */
+const SLOW = { timeout: 120_000 };
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -190,95 +193,107 @@ async function runSession(
 }
 
 describe("gateFilesAt: events, order, and environment hold (row 020-72)", () => {
-  it("store on (fresh run, then stores hit): emits ordered events, holds env at each adapter call, restores after", async () => {
-    ownEnv();
-    const root = scratchRepo(NODE_BASE);
-    process.env[ENV_KEY] = "outer";
-    const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
+  it(
+    "store on (fresh run, then stores hit): emits ordered events, holds env at each adapter call, restores after",
+    SLOW,
+    async () => {
+      ownEnv();
+      const root = scratchRepo(NODE_BASE);
+      process.env[ENV_KEY] = "outer";
+      const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
 
-    const fresh = await runSession(root, { env, store: true });
-    expect(process.env[ENV_KEY]).toBe("outer");
-    expect(fresh.run.kept?.map((k) => k.ref.path)).toEqual(["test/math.test.mjs"]);
-    expect(fresh.run.notKept?.size).toBe(0);
-    expect(fresh.kinds).toEqual([
-      "keep-decided",
-      "run-ended",
-      "keep-decided",
-      "keep-decided",
-      "note",
-    ]);
-    expect(fresh.log).toEqual([
-      "adapter:open unit env=override",
-      "adapter:testFiles unit env=override",
-      "adapter:testFiles unit env=override",
-      "adapter:run test/math.test.mjs env=override",
-      "event:keep-decided kept=[] notKept=[] env=override",
-      "event:run-ended [unit:test/math.test.mjs:true] env=override",
-      "adapter:close unit env=override",
-      "event:keep-decided kept=[unit:test/math.test.mjs] notKept=[] env=override",
-      "event:keep-decided kept=[unit:test/math.test.mjs] notKept=[] env=override",
-      "event:note the 1 completed test file is kept in the stores (1 while the runs went on); the next run on the same bytes reads it from the stores env=override",
-    ]);
+      const fresh = await runSession(root, { env, store: true });
+      expect(process.env[ENV_KEY]).toBe("outer");
+      expect(fresh.run.kept?.map((k) => k.ref.path)).toEqual(["test/math.test.mjs"]);
+      expect(fresh.run.notKept?.size).toBe(0);
+      expect(fresh.kinds).toEqual([
+        "keep-decided",
+        "run-ended",
+        "keep-decided",
+        "keep-decided",
+        "note",
+      ]);
+      expect(fresh.log).toEqual([
+        "adapter:open unit env=override",
+        "adapter:testFiles unit env=override",
+        "adapter:testFiles unit env=override",
+        "adapter:run test/math.test.mjs env=override",
+        "event:keep-decided kept=[] notKept=[] env=override",
+        "event:run-ended [unit:test/math.test.mjs:true] env=override",
+        "adapter:close unit env=override",
+        "event:keep-decided kept=[unit:test/math.test.mjs] notKept=[] env=override",
+        "event:keep-decided kept=[unit:test/math.test.mjs] notKept=[] env=override",
+        "event:note the 1 completed test file is kept in the stores (1 while the runs went on); the next run on the same bytes reads it from the stores env=override",
+      ]);
 
-    const hit = await runSession(root, { env, store: true });
-    expect(process.env[ENV_KEY]).toBe("outer");
-    expect(hit.run.evidence.testFiles[0]?.from).toBe("store");
-    expect(hit.run.kept).toEqual([]);
-    expect(hit.run.notKept?.size).toBe(0);
-    expect(hit.kinds).toEqual(["note", "keep-decided"]);
-    expect(hit.log).toEqual([
-      "adapter:open unit env=override",
-      "adapter:testFiles unit env=override",
-      "adapter:testFiles unit env=override",
-      "adapter:close unit env=override",
-      "event:note 1 of 1 selected test files read from the stores env=override",
-      "event:keep-decided kept=[] notKept=[] env=override",
-    ]);
-  });
+      const hit = await runSession(root, { env, store: true });
+      expect(process.env[ENV_KEY]).toBe("outer");
+      expect(hit.run.evidence.testFiles[0]?.from).toBe("store");
+      expect(hit.run.kept).toEqual([]);
+      expect(hit.run.notKept?.size).toBe(0);
+      expect(hit.kinds).toEqual(["note", "keep-decided"]);
+      expect(hit.log).toEqual([
+        "adapter:open unit env=override",
+        "adapter:testFiles unit env=override",
+        "adapter:testFiles unit env=override",
+        "adapter:close unit env=override",
+        "event:note 1 of 1 selected test files read from the stores env=override",
+        "event:keep-decided kept=[] notKept=[] env=override",
+      ]);
+    },
+  );
 
-  it("store off: skips stores and keep, omits kept/notKept, holds env at each adapter call, restores after", async () => {
-    ownEnv();
-    const root = scratchRepo(NODE_BASE);
-    process.env[ENV_KEY] = "outer";
-    const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override", UNKEYED_VAR: "1" };
+  it(
+    "store off: skips stores and keep, omits kept/notKept, holds env at each adapter call, restores after",
+    SLOW,
+    async () => {
+      ownEnv();
+      const root = scratchRepo(NODE_BASE);
+      process.env[ENV_KEY] = "outer";
+      const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override", UNKEYED_VAR: "1" };
 
-    const { run, log, kinds } = await runSession(root, { env, store: false });
-    expect(process.env[ENV_KEY]).toBe("outer");
-    expect(process.env.UNKEYED_VAR).toBeUndefined();
-    expect(run.kept).toBeUndefined();
-    expect(run.notKept).toBeUndefined();
-    expect(kinds).toEqual(["run-ended"]);
-    expect(log).toEqual([
-      "adapter:open unit env=override",
-      "adapter:testFiles unit env=override",
-      "adapter:run test/math.test.mjs env=override",
-      "event:run-ended [unit:test/math.test.mjs:true] env=override",
-      "adapter:close unit env=override",
-    ]);
-  });
+      const { run, log, kinds } = await runSession(root, { env, store: false });
+      expect(process.env[ENV_KEY]).toBe("outer");
+      expect(process.env.UNKEYED_VAR).toBeUndefined();
+      expect(run.kept).toBeUndefined();
+      expect(run.notKept).toBeUndefined();
+      expect(kinds).toEqual(["run-ended"]);
+      expect(log).toEqual([
+        "adapter:open unit env=override",
+        "adapter:testFiles unit env=override",
+        "adapter:run test/math.test.mjs env=override",
+        "event:run-ended [unit:test/math.test.mjs:true] env=override",
+        "adapter:close unit env=override",
+      ]);
+    },
+  );
 
-  it("emits policy-problem before adapter open and prepare-output before adapter run", async () => {
-    ownEnv();
-    const root = scratchRepo(POLICY_AND_PREPARE_BASE);
-    const head = git(root, ["rev-parse", "HEAD"]).trim();
-    process.env[ENV_KEY] = "outer";
-    const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
+  it(
+    "emits policy-problem before adapter open and prepare-output before adapter run",
+    SLOW,
+    async () => {
+      ownEnv();
+      const root = scratchRepo(POLICY_AND_PREPARE_BASE);
+      const head = git(root, ["rev-parse", "HEAD"]).trim();
+      process.env[ENV_KEY] = "outer";
+      const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
 
-    const { log, kinds } = await runSession(root, { env, store: false });
-    expect(process.env[ENV_KEY]).toBe("outer");
-    expect(kinds).toEqual(["policy-problem", "note", "note", "prepare-output", "run-ended"]);
-    expect(log).toEqual([
-      `event:policy-problem(${head.slice(0, 7)}) "complexity.threshold" must be a positive integer, got -1 env=override`,
-      'event:note squeal.config.json: "complexity.threshold" must be a positive integer, got -1 env=override',
-      "adapter:open unit env=override",
-      "adapter:testFiles unit env=override",
-      `event:note node:test entry "unit": prepare: ${process.execPath} -e console.log('session-prepared') env=override`,
-      "event:prepare-output session-prepared env=override",
-      "adapter:run test/math.test.mjs env=override",
-      "event:run-ended [unit:test/math.test.mjs:true] env=override",
-      "adapter:close unit env=override",
-    ]);
-  });
+      const { log, kinds } = await runSession(root, { env, store: false });
+      expect(process.env[ENV_KEY]).toBe("outer");
+      expect(kinds).toEqual(["policy-problem", "note", "note", "prepare-output", "run-ended"]);
+      expect(log).toEqual([
+        `event:policy-problem(${head.slice(0, 7)}) "complexity.threshold" must be a positive integer, got -1 env=override`,
+        'event:note squeal.config.json: "complexity.threshold" must be a positive integer, got -1 env=override',
+        "adapter:open unit env=override",
+        "adapter:testFiles unit env=override",
+        `event:note node:test entry "unit": prepare: ${process.execPath} -e console.log('session-prepared') env=override`,
+        "event:prepare-output session-prepared env=override",
+        "adapter:run test/math.test.mjs env=override",
+        "event:run-ended [unit:test/math.test.mjs:true] env=override",
+        "adapter:close unit env=override",
+      ]);
+    },
+  );
 
   it("rejects with runGateFiles: prefix for unallowlisted env when store is on", async () => {
     ownEnv();

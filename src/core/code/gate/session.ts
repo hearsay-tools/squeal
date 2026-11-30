@@ -13,6 +13,7 @@ import type { GateRunner } from "./report.js";
 import type { LogRetention } from "./run-log.js";
 import type { GateAdapters } from "./runners.js";
 import { runBaseSession } from "./session-base.js";
+import { runFilesSession } from "./session-files.js";
 import type { WholeProject } from "./setup-selection.js";
 import type { ChangedSet, Evidence, TestFileEvidence } from "./types.js";
 import type { GateKeying } from "./with-stores.js";
@@ -134,4 +135,14 @@ export function gateAtBase<R>(
   report: (run: BaseRun) => R,
 ): Promise<BaseOutcome<R>> {
   return runBaseSession(ask, listen, report);
+}
+
+/**
+ * Runs the named test files only, with no diff and no declared input: holds
+ * `ask.env` and `ask.tempDir` as `process.env` from before the base policy is
+ * read until after the keep, keeps before it resolves, and closes the
+ * durations store after the keep.
+ */
+export function gateFilesAt(ask: FilesAsk, listen: (e: FilesEvent) => void): Promise<FilesRun> {
+  return runFilesSession(ask, listen);
 }

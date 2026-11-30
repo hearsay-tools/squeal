@@ -4,7 +4,7 @@ import {
   type FilesEvent,
   type FilesRun,
   gateFilesAt,
-} from "../core/code/gate/session-files.js";
+} from "../core/code/gate/session.js";
 import type { FailedTest, TestFileEvidence } from "../core/code/gate/types.js";
 import { compare } from "../core/fs/compare.js";
 import type { HostLoad } from "../core/retry/load.js";

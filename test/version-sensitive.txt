@@ -259,6 +259,8 @@ test/cli/code-gate-files-environment.test.ts
 # Row 020-69 (card 4): ordered moment pins for both gate drivers over real node:test runs.
 test/cli/code-gate-moments.test.ts
 test/cli/code-gate-files-moments.test.ts
+# Row 020-72 (card 4): the files-only gate session's events and environment hold over real node:test runs.
+test/code/gate/session-files-events.test.ts
 # The kit (spec 016 D1): a real `node --test` through the node:test adapter,
 # so the same identity path.
 test/kit/node-test

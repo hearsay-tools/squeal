@@ -1,68 +1,22 @@
 import { readPolicy } from "../../daemon/policy.js";
-import type { HostLoad } from "../../retry/load.js";
-import type { AbsolutePath, RelativePath } from "../../types/common.js";
 import type { TestFileRef } from "../../types/keys.js";
 import { mergeBase } from "./changed.js";
 import { collectEvidence } from "./collect.js";
 import { storedDurations } from "./durations.js";
-import type { KeptAt } from "./keep.js";
-import type { KeeperDecisions } from "./keep-pass.js";
 import { loadBasePolicy } from "./policy.js";
-import type { GateAdapters } from "./runners.js";
 import { resolveScope } from "./scope.js";
+import type { FilesAsk, FilesEvent, FilesRun, KeepDecided } from "./session.js";
 import { conditionsOutsideKey, effectiveEnvironment, withEnvironment } from "./session-env.js";
-import type { ChangedSet, Evidence, TestFileEvidence } from "./types.js";
-import { collectWithStores, type GateKeying } from "./with-stores.js";
+import type { ChangedSet, TestFileEvidence } from "./types.js";
+import { collectWithStores } from "./with-stores.js";
 
 /*
- * Spec 020 (row 020-72, card 4): the files-only gate session entry point.
- * Owns the environment hold, base policy, scope, stored durations, store
- * lookup, collection, keep and durations close in today's order, reporting
- * every progress signal through one synchronous event listener.
+ * Spec 020 (row 020-72, card 4): the files-only gate session's body, behind
+ * `gateFilesAt` in `session.ts`, which holds its types. Owns the environment
+ * hold, base policy, scope, stored durations, store lookup, collection, keep
+ * and durations close in today's order, reporting every progress signal
+ * through one synchronous event listener.
  */
-
-/** What the keeper decided so far (`keep-decided` payload). */
-export type KeepDecided = KeeperDecisions;
-
-/** The runner adapters and daemon-equivalent keyers supplied by the CLI. */
-export interface GateRunners {
-  readonly gate: GateAdapters;
-  readonly keying: GateKeying;
-}
-
-/** What `gateFilesAt` runs, and under which environment and store policy. */
-export interface FilesAsk {
-  readonly root: AbsolutePath;
-  readonly files: readonly RelativePath[];
-  readonly budgetSeconds: number;
-  readonly env?: NodeJS.ProcessEnv;
-  readonly tempDir?: AbsolutePath;
-  readonly store: boolean;
-  readonly rerunFailures: boolean;
-  readonly runners: GateRunners;
-  readonly seams?: { hostLoad?: () => HostLoad; chunkFiles?: number };
-}
-
-/** The gate event kinds used by the files-only session entry point. */
-export type GateEvent =
-  | { kind: "policy-problem"; commit: string; text: string }
-  | { kind: "note"; text: string }
-  | { kind: "prepare-output"; text: string }
-  | { kind: "run-ended"; files: readonly { ref: TestFileRef; evidence: TestFileEvidence }[] }
-  | { kind: "keep-decided"; so: KeepDecided };
-
-/** Closed event union emitted by `gateFilesAt` (never `selected`, `estimated`, `overran`, `teardown`). */
-export type FilesEvent = Extract<
-  GateEvent,
-  { kind: "policy-problem" | "note" | "prepare-output" | "run-ended" | "keep-decided" }
->;
-
-/** Result of a files-only gate session; `kept` and `notKept` are absent when `store: false`. */
-export interface FilesRun {
-  readonly evidence: Evidence;
-  readonly kept?: readonly KeptAt[];
-  readonly notKept?: ReadonlyMap<string, string>;
-}
 
 /**
  * Runs `ask.files` in `ask.root` under one budget, holding `ask.env` /
@@ -70,7 +24,7 @@ export interface FilesRun {
  * after the keep, emitting progress events synchronously to `listen`, and
  * closing the durations store after the keep.
  */
-export async function gateFilesAt(
+export async function runFilesSession(
   ask: FilesAsk,
   listen: (e: FilesEvent) => void,
 ): Promise<FilesRun> {
