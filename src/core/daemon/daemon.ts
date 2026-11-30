@@ -48,30 +48,17 @@ import { ensureBirthMarks } from "../store/state-born.js";
 import { ensureWriteMarkers } from "../store/write-markers.js";
 import { CodeRelay } from "../store-process/relay.js";
 import type { Capacity } from "../types/capacity.js";
-import type { CommitAskRequest, CommitWakeRequest } from "../types/commit-ask.js";
 import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../types/common.js";
-import type {
-  DaemonExit,
-  DaemonExitReason,
-  DaemonPhase,
-  SyncAnswer,
-  SyncRead,
-} from "../types/daemon.js";
+import type { DaemonExit, DaemonExitReason, DaemonPhase } from "../types/daemon.js";
 import { daemonIncarnation, predecessorIncarnation } from "../types/daemon.js";
 import type { DormantListingCall } from "../types/dormant-listing.js";
-import type { TestFileRef } from "../types/keys.js";
 import type { LintTool } from "../types/lint.js";
 import type { Policy } from "../types/policy.js";
 import { DEFAULT_POLICY } from "../types/policy.js";
 import type { RunnerAdapter } from "../types/runner.js";
 import { BESIDE_LANE_PREFIX, SLOW_LANE_PREFIX } from "../types/runner.js";
 import { listedKinds, projectsOf } from "../types/runner-kinds.js";
-import type {
-  FullSuiteCheckpoint,
-  FullSuiteRequest,
-  NarrowRunOptions,
-  StoppedProcesses,
-} from "../types/scheduler.js";
+import type { NarrowRunOptions, StoppedProcesses } from "../types/scheduler.js";
 import { markScanned } from "./bootstrapped.js";
 import { DaemonWrites, SHUTDOWN_WRITE_MS, within } from "./busy-writes.js";
 import {
@@ -117,13 +104,15 @@ import {
 import { prepareSocketDir, socketPathFor } from "./paths.js";
 import { lastPolicyNote, loadPolicy, POLICY_FILE } from "./policy.js";
 import { promotionLogLine } from "./promotion-log.js";
+import type { DaemonRequests } from "./requests-port.js";
 import { COMMANDS_TOPIC, commandsLine } from "./required-commands.js";
 import { type GroupRequested, type Held, keyingStep, requestGroup } from "./run-group.js";
 import { RunRecord, runGroupsFile } from "./run-groups.js";
 import { runStopNote, stopRuns } from "./run-groups-stop.js";
 import { AtRunRequests, flagAccepted, withRunGroups } from "./run-groups-watch.js";
-import { requestSlowSuite, type SlowSuiteRequested } from "./run-slow.js";
+import { requestSlowSuite } from "./run-slow.js";
 import type { RecoveringRunner } from "./runner.js";
+import { bindRequests, type DaemonRequestSpecs, type RunningGate, running } from "./running.js";
 import { adoptScratch, inRootWhileRunning, removeScratch } from "./scratch.js";
 import { storeFaults, watched } from "./store-fault.js";
 import { pauseAt } from "./test-pause.js";
@@ -750,43 +739,37 @@ class Daemon {
       used: (at) => {
         this.#lastUsed = at;
       },
-      work: () =>
-        this.#loop === null || this.#phase === "stopping"
+      work: () => {
+        const loop = this.#scheduling();
+        return loop === null
           ? null
           : {
-              revision: this.#loop.scheduler.status().revision,
-              inUse: this.#loop.scheduler.inUse(),
-              queued: this.#loop.scheduler.queued(),
-            },
+              revision: loop.scheduler.status().revision,
+              inUse: loop.scheduler.inUse(),
+              queued: loop.scheduler.queued(),
+            };
+      },
       // Row 018-12: each end of a file an explicit request queued is activity for the idle exit.
-      requestProgress: () =>
-        this.#loop === null || this.#phase === "stopping"
-          ? null
-          : (this.#loop.scheduler.requestProgress?.() ?? null),
+      requestProgress: () => this.#scheduling()?.scheduler.requestProgress?.() ?? null,
       // Task 003-26: queued runner work, never activity; until the scheduler takes it, asked again.
-      observedChanged: () =>
-        this.#loop !== null && this.#phase !== "stopping" && this.#loop.scheduler.refreshObserved(),
+      observedChanged: () => this.#scheduling()?.scheduler.refreshObserved() ?? false,
       observedSeen: this.#observedSeen,
       // Task 004-29: the last session's departure drains these before the exit.
-      slowPending: () =>
-        this.#loop !== null && this.#phase !== "stopping" && this.#loop.scheduler.slowPending(),
+      slowPending: () => this.#scheduling()?.scheduler.slowPending() ?? false,
       // Task 001-219: so are an explicit checkpoint and a new failure's re-run.
-      owedWork: () =>
-        this.#loop !== null && this.#phase !== "stopping" ? this.#loop.scheduler.owedWork() : null,
+      owedWork: () => this.#scheduling()?.scheduler.owedWork() ?? null,
       // Row 011-93: the drain runs its session's work and leaves the backlog queued.
       pauseBacklog: (on) => this.#loop?.scheduler.pauseBacklog(on),
       // Row 011-163: a drain whose slow files had no run for 60 s once its fast work was done ends.
-      slowWaiting: () =>
-        this.#loop !== null && this.#phase !== "stopping"
-          ? this.#loop.scheduler.slowWaiting()
-          : null,
+      slowWaiting: () => this.#scheduling()?.scheduler.slowWaiting() ?? null,
       // Row 021-29: the same check runs the busy GC after a tier.
       idleGc: () => {
         if (this.#phase !== "stopping") this.#idleGc.check();
       },
       // Row 011-74: a holder whose processes are gone, or past its bound, is removed (011 C9).
       commandHolds: () => {
-        if (this.#loop !== null && this.#phase !== "stopping") void this.#requestHold();
+        const loop = this.#scheduling();
+        if (loop !== null) void this.#holdInLoop(loop);
       },
       note: (text) => this.#note(text),
       log: this.#log,
@@ -804,10 +787,12 @@ class Daemon {
             commit: {
               mode: this.commit,
               startedAt: this.#startedAt,
-              work: () =>
-                this.#loop === null || this.#phase === "stopping"
+              work: () => {
+                const loop = this.#scheduling();
+                return loop === null
                   ? null
-                  : { queued: this.#loop.scheduler.queued(), running: this.#idleGc.running() },
+                  : { queued: loop.scheduler.queued(), running: this.#idleGc.running() };
+              },
             },
           }),
     });
@@ -1526,25 +1511,147 @@ class Daemon {
         ...(this.#commitStart === null ? {} : { commit: true as const }),
       },
       {
-        requestFullSuite: watch((request) => this.#requestFullSuite(request)),
-        requestSlowSuite: watch(() => this.#requestSlowSuite()),
-        requestGroup: watch((group, held, paths, options) =>
-          this.#requestGroup(group, held, paths, options),
-        ),
-        requestSync: watch((paths, read) => this.#requestSync(paths, read)),
-        onActivity: () => {
+        ...this.#requests(watch),
+        onWriteWait: (waitMs) => writeWaits.record(waitMs),
+        onFailure: (error) =>
+          void this.#shutdown("start-failed", 1, `daemon exited: socket failed: ${error.message}`),
+        // Caught by the desk, which serves on (review wave-13ak, B1).
+        onError: (error) => this.#log(`front desk: ${error.message}`),
+      },
+    );
+  }
+
+  /** The running scheduler loop, or `null` before start settles or while stopping. */
+  #scheduling(): DaemonLoop | null {
+    return this.#loop === null || this.#phase === "stopping" ? null : this.#loop;
+  }
+
+  #gate(): RunningGate<DaemonLoop> {
+    return {
+      starting: () => this.#starting,
+      loop: () => this.#scheduling(),
+    };
+  }
+
+  /**
+   * Row 011-455 (card 6, `specifications/011-core/research/request-bridge.md`):
+   * every request port method with its stopping rule declared beside it.
+   */
+  #requests(
+    watch: <A extends unknown[], T>(call: (...args: A) => T) => (...args: A) => T,
+  ): DaemonRequests {
+    const readHolds = () => readCommandHolds(this.opened.store, this.opened.worktreeId).length > 0;
+    const specs = {
+      requestFullSuite: {
+        stopped: { refuse: true },
+        watch: true,
+        call: async (loop, request) => {
+          // A runner that never started gets another chance before the checkpoint is planned.
+          this.#vitest?.retry();
+          return loop.scheduler.requestFullSuite(request);
+        },
+      },
+      requestSlowSuite: {
+        stopped: { refuse: true },
+        watch: true,
+        call: (loop) => requestSlowSuite(loop.scheduler),
+      },
+      /**
+       * Spec 019 D6 `squeal run <group>`, as `requestSlowSuite`; `null` for an
+       * unknown group. Row 011-302: `held` hears the daemon's startup while the
+       * request waits for it, then each holder of the scheduler's lock until
+       * the scheduler took the request.
+       */
+      requestGroup: {
+        stopped: { refuse: true },
+        watch: true,
+        before: (_group, held) => {
+          if (this.#phase === "starting") held?.({ kind: "startup", since: this.#startedAt });
+        },
+        call: (loop, group, held, paths, options) =>
+          this.#runGroup(loop, group, held, paths, options),
+      },
+      /**
+       * Lessons, defect 30: the revision of every change made before the
+       * request, once stored. The files a wait holds for are read from the
+       * store, once its runner part is applied (`answerMoves`, task 001-258):
+       * nothing waits here for the refinement, and nothing is held per request.
+       * With `paths`, the readers of each at that revision (row 011-234).
+       */
+      requestSync: {
+        stopped: { refuse: true },
+        watch: true,
+        call: async (loop, paths, read) => {
+          await loop.reconcile();
+          const { scheduler } = loop;
+          if (paths === undefined || scheduler.readers === undefined) {
+            return { revision: scheduler.status().revision };
+          }
+          // Spec 026 D14.5 (row 026-44, agreed with coordinator 89a1b584): a snapshot read never wakes.
+          return scheduler.readers(paths, read);
+        },
+      },
+      onActivity: {
+        call: () => {
           this.#lastActive = this.#now();
           this.#lastUsed = this.#lastActive;
         },
-        onNudge: () => this.#loop?.scheduler.nudge(),
-        requestRetries: () => this.#requestRetries(),
-        requestPromotion: (testFiles, withinMs, wakeCatchUp, selected) =>
-          this.#requestPromotion(testFiles, withinMs, wakeCatchUp, selected),
-        requestFocus: (testFiles, texts, withinMs) =>
-          this.#requestFocus(testFiles, texts, withinMs),
-        requestHold: watch(() => this.#requestHold()),
-        requestResume: watch(async () => void (await this.#requestHold())),
-        requestRemoteSleep: async () => {
+      },
+      onNudge: {
+        call: () => this.#loop?.scheduler.nudge(),
+      },
+      /** `squeal retry` (001-368): the stored requests that may run now are queued. */
+      requestRetries: {
+        stopped: { skip: true },
+        call: async (loop) => {
+          const { scheduler } = loop;
+          // Row 018-28: an import's observed entries key this worktree's files now, as a start would.
+          await this.#imports?.take((projects, imports) =>
+            scheduler.requestImports(projects, imports),
+          );
+          await scheduler.requestRetries();
+        },
+      },
+      /**
+       * Spec 011 C15: a named wait promotes its test files for `withinMs`. Row
+       * 011-445: each promotion it takes is logged (`promotionLogLine`).
+       */
+      requestPromotion: {
+        stopped: { skip: true },
+        call: async (loop, testFiles, withinMs, wakeCatchUp, selected) => {
+          this.#log(promotionLogLine(testFiles.length, withinMs, wakeCatchUp === true, selected));
+          await loop.scheduler.promote(testFiles, withinMs, wakeCatchUp);
+        },
+      },
+      /** Spec 011 C15 (row 011-145): a named wait's focused checks of its test files for `withinMs`. */
+      requestFocus: {
+        stopped: { skip: true },
+        call: async (loop, testFiles, texts, withinMs) => {
+          await loop.scheduler.focus?.(testFiles, texts, withinMs);
+        },
+      },
+      /**
+       * Row 011-74 (011 C9, *Hold command*): `squeal hold` added or removed its
+       * entry, `squeal start` removed all, or a heartbeat came. A loop not
+       * created yet reads them at its start, so only the store rows answer.
+       */
+      requestHold: {
+        stopped: { answer: readHolds },
+        awaitStart: false,
+        watch: true,
+        call: (loop) => this.#holdInLoop(loop),
+      },
+      // Resume calls hold: re-reads command holds with the same store fallback and no start wait.
+      requestResume: {
+        stopped: { answer: () => void readHolds() },
+        awaitStart: false,
+        watch: true,
+        call: async (loop) => void (await this.#holdInLoop(loop)),
+      },
+      requestRemoteSleep: {
+        ungated:
+          "sleeps the remote lane directly after #starting, independent of the scheduler loop",
+        call: async () => {
           await this.#starting;
           return (
             (await this.#remoteLane?.sleepRemote()) ?? {
@@ -1553,26 +1660,37 @@ class Daemon {
             }
           );
         },
-        ...(this.#commitStart === null
-          ? {}
-          : {
-              // Row 023-94: a `commit-wake` comes down the asks' channel; it keeps no ask.
-              commitAsk: (request: CommitAskRequest | CommitWakeRequest) =>
+      },
+      // Row 023-94: a `commit-wake` comes down the asks' channel; it keeps no ask.
+      commitAsk: {
+        ungated:
+          "routes directly to #commitStart while a commit daemon runs, independent of the scheduler loop",
+        call:
+          this.#commitStart === null
+            ? undefined
+            : (request) =>
                 request.type === "commit-wake"
                   ? this.#commitStart?.wake()
                   : this.#commitStart?.asks.ask(request),
-            }),
-        // Spec 021 D15 (row 021-16): a hook's or a command's writes, in the retried path of D2.
-        requestWrite: watch((batch) =>
+      },
+      // Spec 021 D15 (row 021-16): a hook's or a command's writes, in the retried path of D2.
+      requestWrite: {
+        ungated:
+          "passes its own stopping predicate to within(), so sent writes drain through #writes while starting",
+        watch: true,
+        call: (batch) =>
           this.#writes.write(
             "a hook's or command's writes",
             () => writeBatch(this.opened.store, decodeBatch(batch)),
             within(SENT_WRITE_BOUND_MS, () => this.#phase === "stopping"),
           ),
-        ),
-        onWriteWait: (waitMs) => writeWaits.record(waitMs),
-        // Row 021-20, part two: one try of a write of a file the code gate keeps.
-        requestKeep: (request) =>
+      },
+      // Row 021-20, part two: one try of a write of a file the code gate keeps.
+      // Kept outside `watch` (preserved edge, row 011-458): keepInDaemon manages its own store writes.
+      requestKeep: {
+        ungated:
+          "writes through keepInDaemon() to the code and main stores, independent of the scheduler loop",
+        call: (request) =>
           keepInDaemon(
             {
               commonDir: this.opened.commonDir,
@@ -1585,8 +1703,13 @@ class Daemon {
             },
             request,
           ),
-        // Spec 021 D15 (row 021-20): `squeal import`'s export, imported here in slices.
-        requestImport: watch((request) =>
+      },
+      // Spec 021 D15 (row 021-20): `squeal import`'s export, imported here in slices.
+      requestImport: {
+        ungated:
+          "passes its own stopping predicate to importInDaemon(), independent of the scheduler loop",
+        watch: true,
+        call: (request) =>
           importInDaemon(
             {
               root: this.opened.root,
@@ -1595,31 +1718,31 @@ class Daemon {
               writes: this.#writes,
               now: this.#now,
               stopping: () => this.#phase === "stopping",
-              step: (operation, running) => this.#desk?.step(operation, running),
+              step: (operation, runningStep) => this.#desk?.step(operation, runningStep),
             },
             request,
           ),
-        ),
-        // The tiers stop now, under a shutdown already begun too; the shutdown after the answer.
-        onStop: () => {
+      },
+      // The tiers stop now, under a shutdown already begun too; the shutdown after the answer.
+      onStop: {
+        call: () => {
           this.#cancelTiers("stop");
           setImmediate(
             () => void this.#shutdown("stop-requested", 0, "daemon stopped: squeal stop"),
           );
         },
-        // Row 011-31 (C9 as amended 2026-10-20): a step-down cancels its tiers as a stop does.
-        onStepDown: (version) => {
+      },
+      // Row 011-31 (C9 as amended 2026-10-20): a step-down cancels its tiers as a stop does.
+      onStepDown: {
+        call: (version) => {
           this.#cancelTiers("step-down");
           setImmediate(
             () => void this.#shutdown("superseded", 0, stepDownNote(this.#version, version)),
           );
         },
-        onFailure: (error) =>
-          void this.#shutdown("start-failed", 1, `daemon exited: socket failed: ${error.message}`),
-        // Caught by the desk, which serves on (review wave-13ak, B1).
-        onError: (error) => this.#log(`front desk: ${error.message}`),
       },
-    );
+    } satisfies DaemonRequestSpecs<DaemonLoop>;
+    return bindRequests(this.#gate(), watch, specs);
   }
 
   #setPhase(phase: DaemonPhase): void {
@@ -1627,79 +1750,20 @@ class Daemon {
     this.#desk?.setPhase(phase);
   }
 
-  async #requestFullSuite(request: FullSuiteRequest): Promise<FullSuiteCheckpoint> {
-    await this.#starting;
-    if (this.#loop === null || this.#phase === "stopping") {
-      throw new Error("the daemon is not running a scheduler");
-    }
-    // A runner that never started gets another chance before the checkpoint is planned.
-    this.#vitest?.retry();
-    return this.#loop.scheduler.requestFullSuite(request);
-  }
-
-  /** `squeal retry` (001-368): the stored requests that may run now are queued. */
-  async #requestRetries(): Promise<void> {
-    await this.#starting;
-    if (this.#loop === null || this.#phase === "stopping") return;
-    const { scheduler } = this.#loop;
-    // Row 018-28: an import's observed entries key this worktree's files now, as a start would.
-    await this.#imports?.take((projects, imports) => scheduler.requestImports(projects, imports));
-    await scheduler.requestRetries();
-  }
-
   /**
    * Spec 026 D14.5 as amended 2026-11-30 (row 026-61): after a CI import,
    * the import's observed entries, then its retry request, which wakes a
    * deferred runner or a dormant remote only for a retry the store holds.
    */
-  async #imported(): Promise<void> {
-    await this.#starting;
-    if (this.#loop === null || this.#phase === "stopping") return;
-    const { scheduler } = this.#loop;
-    await this.#imports?.take((projects, imports) => scheduler.requestImports(projects, imports));
-    await scheduler.requestImportRetries();
+  #imported(): Promise<void> {
+    return running(this.#gate(), { stopped: { skip: true } }, async (loop) => {
+      const { scheduler } = loop;
+      await this.#imports?.take((projects, imports) => scheduler.requestImports(projects, imports));
+      await scheduler.requestImportRetries();
+    })();
   }
 
-  /**
-   * Spec 011 C15: a named wait promotes its test files for `withinMs`. Row
-   * 011-445: each promotion it takes is logged (`promotionLogLine`).
-   */
-  async #requestPromotion(
-    testFiles: readonly TestFileRef[],
-    withinMs: number,
-    wakeCatchUp?: true,
-    selected?: number,
-  ): Promise<void> {
-    await this.#starting;
-    if (this.#loop === null || this.#phase === "stopping") return;
-    this.#log(promotionLogLine(testFiles.length, withinMs, wakeCatchUp === true, selected));
-    await this.#loop.scheduler.promote(testFiles, withinMs, wakeCatchUp);
-  }
-
-  /** Spec 011 C15 (row 011-145): a named wait's focused checks of its test files for `withinMs`. */
-  async #requestFocus(
-    testFiles: readonly TestFileRef[],
-    texts: readonly string[],
-    withinMs: number,
-  ): Promise<void> {
-    await this.#starting;
-    if (this.#loop === null || this.#phase === "stopping") return;
-    await this.#loop.scheduler.focus?.(testFiles, texts, withinMs);
-  }
-
-  /**
-   * Row 011-74 (011 C9, *Hold command*): `squeal hold` added or removed its
-   * entry, `squeal start` removed all, or a heartbeat came. The scheduler
-   * reads the command holds again: while one holds no tier starts, and the
-   * tiers in flight whose runner cancels are cancelled; this resolves once
-   * they ended. A loop not created yet reads them at its start, so only the
-   * row answers.
-   */
-  async #requestHold(): Promise<boolean> {
-    const loop = this.#loop;
-    if (loop === null || this.#phase === "stopping") {
-      return readCommandHolds(this.opened.store, this.opened.worktreeId).length > 0;
-    }
+  async #holdInLoop(loop: DaemonLoop): Promise<boolean> {
     try {
       return await loop.scheduler.commandHold();
     } catch (error) {
@@ -1708,57 +1772,30 @@ class Daemon {
     }
   }
 
-  async #requestSlowSuite(): Promise<SlowSuiteRequested> {
-    await this.#starting;
-    if (this.#loop === null || this.#phase === "stopping") {
-      throw new Error("the daemon is not running a scheduler");
-    }
-    return requestSlowSuite(this.#loop.scheduler);
-  }
-
-  /**
-   * Spec 019 D6 `squeal run <group>`, as `#requestSlowSuite`; `null` for an
-   * unknown group. Row 011-302: `held` hears the daemon's startup while the
-   * request waits for it, then each holder of the scheduler's lock until
-   * the scheduler took the request.
-   */
-  async #requestGroup(
+  async #runGroup(
+    loop: DaemonLoop,
     group: string,
     held?: Held,
     paths?: readonly RelativePath[],
     options?: NarrowRunOptions,
   ): Promise<GroupRequested | null> {
-    if (this.#phase === "starting") held?.({ kind: "startup", since: this.#startedAt });
-    await this.#starting;
-    if (this.#loop === null || this.#phase === "stopping") {
-      throw new Error("the daemon is not running a scheduler");
-    }
-    const { scheduler } = this.#loop;
+    const { scheduler } = loop;
     const requested = await requestGroup(scheduler, group, held, paths, options, this.#policy);
     // Row 023-36 (T3, review wave-20 B8): only an accepted request flags its files.
     flagAccepted(this.#atRun, requested, options);
     return requested;
   }
 
-  /**
-   * Lessons, defect 30: the revision of every change made before the
-   * request, once stored. The files a wait holds for are read from the
-   * store, once its runner part is applied (`answerMoves`, task 001-258):
-   * nothing waits here for the refinement, and nothing is held per request.
-   * With `paths`, the readers of each at that revision (row 011-234).
-   */
-  async #requestSync(paths?: readonly RelativePath[], read?: SyncRead): Promise<SyncAnswer> {
-    await this.#starting;
-    if (this.#loop === null || this.#phase === "stopping") {
-      throw new Error("the daemon is not running a scheduler");
-    }
-    await this.#loop.reconcile();
-    const { scheduler } = this.#loop;
-    if (paths === undefined || scheduler.readers === undefined) {
-      return { revision: scheduler.status().revision };
-    }
-    // Spec 026 D14.5 (row 026-44, agreed with coordinator 89a1b584): a snapshot read never wakes.
-    return scheduler.readers(paths, read);
+  #requestGroup(
+    group: string,
+    held?: Held,
+    paths?: readonly RelativePath[],
+    options?: NarrowRunOptions,
+  ): Promise<GroupRequested | null> {
+    if (this.#phase === "starting") held?.({ kind: "startup", since: this.#startedAt });
+    return running(this.#gate(), { stopped: { refuse: true } }, (loop) =>
+      this.#runGroup(loop, group, held, paths, options),
+    )();
   }
 
   /** What the newest Vitest instance's config turns the optimizer on in (D4, task 001-181). */
