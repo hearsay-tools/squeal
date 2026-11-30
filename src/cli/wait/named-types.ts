@@ -15,6 +15,7 @@ import type { LeftGroup } from "../status-wait-groups.js";
 import type { FocusNamed, PromoteNamed } from "../status-wait-promote.js";
 import type { FileVerdict } from "../verdict.js";
 import type { HeartbeatLapse } from "../wait-liveness.js";
+import type { PromotedWaitFiles } from "./promotion.js";
 import type { NamedWaitOutcome } from "./status-table.js";
 import type { UnavailableEnd } from "./wait.js";
 
@@ -79,6 +80,8 @@ export interface NamedWaitEnded {
    * them, at the last read; none of them reads as current. Absent with none.
    */
   readonly unseen?: readonly UnseenEdit[];
+  /** Row 011-445: the promotion it sent, when the cap cut it (`promotionField`). */
+  readonly promotion?: PromotedWaitFiles;
 }
 
 export type NamedWait =

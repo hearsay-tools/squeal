@@ -42,6 +42,7 @@ import {
   type SelectionWord,
 } from "./verdict.js";
 
+import { notMovedUpLines, type PromotionPayload, promotionPayload } from "./wait/promotion.js";
 /*
  * The named wait's command and how a named wait or snapshot prints (spec
  * 005 D2, row 011-28): its lines, or with `--json` its payload. Row 011-241
@@ -91,6 +92,8 @@ export interface NamedWaitPayload {
    * files read the paths; absent when no outage holds the listing.
    */
   readonly unknown?: SelectionUnknown;
+  /** Row 011-445 (additive): the promotion the cap cut, and the pending files it did not move up. */
+  readonly promotion?: PromotionPayload;
 }
 
 /**
@@ -280,6 +283,7 @@ export async function printNamed(
     ...withAsked(askedPayload(wait.asked)),
     ...(wait.lint === undefined ? {} : { lint: wait.lint }),
     ...unknownOf(wait.selection, command),
+    ...promotionPayload(wait),
   };
   const field = wait.snapshot === true ? "named" : "wait";
   const json = { ...wait.result, [field]: payload, selection: payload };
@@ -293,6 +297,7 @@ export async function printNamed(
     ...askedLines(wait.asked, command, wait.selection.base),
     ...focusLines(wait.focus, wait.selection.base),
     ...namedClassLines(wait, command),
+    ...notMovedUpLines(wait),
   ];
   io.stderr(`${lines.map((line) => `${line}\n`).join("")}${namedLine(wait, command)}\n`);
   return code;
