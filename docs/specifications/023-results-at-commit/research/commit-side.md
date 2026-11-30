@@ -205,7 +205,7 @@ Each line is one state the two commands, or two readers, word differently today.
 | W23 | its project's setup failed in the daemon | `status-at-after.ts:60` `not run`, reason `setup`, "<group>: <summary>" | no such state |
 | W24 | the change did not select it | `status-at-commit-rows.ts:144-145` `no result`, `notSelected`, with the closure | no such state |
 
-Three of these differ in what happens, not in words (W10, W17, and W11's two sources); they are decision 3's facts and `needs`'s source. `status-at-after.ts:57` ("the daemon stored it at key ...") is not reachable for the commit side since row 023-40c, because `rowsSide` asks at the row's own key; it stays for the current side.
+Three of these differ in what happens, not in words (W10, W17, and W11's two sources); they are decision 3's facts and `needs`'s source. `status-at-after.ts:57` ("the daemon stored it at key ...") was taken here as not reachable for the commit side. Wrong (review `reviews/0.1.685.md` B1, 2026-11-30): `rowsSide` reads the daemon's rows at two moments, before its git read for each file's row and key, and after it, inside `reasonOf`, for why a queued file has no result at that key. A row that changes in between reaches that answer, and the same gap decides which key and result the command prints. The daemon adapter keeps both observations as facts: the caller's early rows for the listing and the key, the later rows for pending and the other-key reason, and the early row's own pending mark, read last. Reading the rows once would change what the command prints in that gap, so it is a proposed row (023-105), not part of this card.
 
 ## Tests: replace, don't layer
 
