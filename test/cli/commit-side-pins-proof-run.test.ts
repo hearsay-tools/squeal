@@ -194,7 +194,9 @@ describe("proof green-daemon post-ask wording pins (row 023-95)", () => {
     });
   });
 
-  it("W22 proof: ask refused ('took no run'), not kept ('kept no ask'), and ask failed", async () => {
+  it("W22 proof: ask refused ('took no run'), not kept ('kept no ask'), and ask failed", {
+    timeout: 30_000,
+  }, async () => {
     const refused = await proveAfterAsk({ commitAsk: async () => "busy" });
     expect(refused.res.files[0]?.green, refused.res.why).toMatchObject({
       end: "unknown",

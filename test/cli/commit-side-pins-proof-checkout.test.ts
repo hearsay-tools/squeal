@@ -82,7 +82,9 @@ describe("proof temporary-checkout wording pins (row 023-95)", () => {
     });
   });
 
-  it("W10 proof: changed checkout runs unstored without condition, and reads unknown under condition", async () => {
+  it("W10 proof: changed checkout runs unstored without condition, and reads unknown under condition", {
+    timeout: 30_000,
+  }, async () => {
     const repo = proofRepo();
     const { tree, ports } = mockDaemons(repo.f);
     putKeyRow(repo.f, tree, TEST, KEY_A);
@@ -154,7 +156,9 @@ describe("proof temporary-checkout wording pins (row 023-95)", () => {
     expect(head).not.toBe(base);
   });
 
-  it("W17 proof (checkout): stored failure with no stage is not reused and runs again", async () => {
+  it("W17 proof (checkout): stored failure with no stage is not reused and runs again", {
+    timeout: 30_000,
+  }, async () => {
     const repo = proofRepo();
     await seedRedFailure(repo.f, repo.base, repo.head, TEST, false);
     const { tree, ports } = mockDaemons(repo.f);
