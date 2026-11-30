@@ -26,7 +26,7 @@ import { RELAUNCH, testOf } from "./status-at-kit.js";
  * Row 023-95 (spec 023, card 3): command-level pins of `squeal proof`'s
  * temporary-checkout words (`proof-side.ts`, `proof-run.ts`), pairs W2
  * (checkout), W8, W9, W10 (unconditioned and conditioned), W11 (checkout),
- * W17 (checkout), W19 (checkout `sideOutageText`), and W20 (`withSide`).
+ * W17 (checkout), W19 (a checkout's failure detail), and W20 (`withSide`).
  */
 
 const EXCLUDE_OTHER =
@@ -178,7 +178,9 @@ describe("proof temporary-checkout wording pins (row 023-95)", () => {
     });
   });
 
-  it("W19 proof (checkout): remote outage detail passes through sideOutageText", async () => {
+  // Row 026-74: a checkout's failure detail is printed as it is. No producer of that detail (git, the
+  // install, `--without`) writes a not-run sentence, so proof reads none back from it.
+  it("W19 proof (checkout): a failed install's detail is printed as it is", async () => {
     const repo = proofRepo();
     const outage =
       'remote cmd:lan-1 refused (degraded disk: 12 MB/s); not run here (whenLost "not-run")';
@@ -189,7 +191,7 @@ describe("proof temporary-checkout wording pins (row 023-95)", () => {
     );
     expect(res.files[0]?.red, res.why).toMatchObject({
       end: "unknown",
-      reason: `install: ${outage}; the side stays unknown; run the proof again once the remote is ready`,
+      reason: `install: ${outage}`,
     });
   });
 

@@ -11,12 +11,7 @@ import { leaseWaitUnlisted } from "../core/status/remote-status.js";
 import type { AbsolutePath } from "../core/types/common.js";
 import { endOfRecords } from "./proof-run.js";
 import type { SideFile } from "./proof-side.js";
-import {
-  outageProofText,
-  outageText,
-  type RemoteOutage,
-  sideOutageText,
-} from "./remote-outage-text.js";
+import { outageProofText, outageText, type RemoteOutage } from "./remote-outage-text.js";
 import { COMMIT_DORMANT, OPEN_FAILED, PROOF_RETRY } from "./status-at-unlisted.js";
 
 /*
@@ -56,7 +51,7 @@ export function proofWords(state: CommitSideState, context: ProofWordsContext): 
     case "absent":
       return unknown(
         state.detail !== null
-          ? sideOutageText(state.detail)
+          ? state.detail
           : // not reached by proof's adapters
             `does not exist at ${at}`,
       );
@@ -90,7 +85,7 @@ function notComparableText(why: NotComparable): string {
         ? `${changedText(why.changed)}; the condition is not known to hold`
         : changedText(why.changed);
     case "keyer changed":
-      return sideOutageText(why.detail);
+      return why.detail;
     case "imports":
       return `imports ${why.path}, absent at ${why.code.slice(0, 9)}`;
     case "needs":
@@ -111,13 +106,13 @@ function notDeterminedText(why: NotDetermined, at: string, context: ProofWordsCo
       return askText(why.why, why.text, at);
     case "keyer":
     case "checkout failed":
-      return sideOutageText(why.detail);
+      return why.detail;
     case "listing incomplete":
       return `its commit daemon at ${at}: ${unlistedText(why.why)}`;
     case "no runner lists it":
       return why.source === "daemon"
         ? withBlockedOutage(`no runner lists it at ${at}`, context)
-        : sideOutageText(`no runner lists it at ${at}`);
+        : `no runner lists it at ${at}`;
     case "no longer listed":
       return "its commit daemon no longer lists it";
     case "unkeyed":

@@ -227,8 +227,8 @@ const rows: readonly Row[] = [
     proof: unknownProof(`no runner lists it at ${AT}`),
   },
   {
-    // W19 (sideOutageText on checkout keyer): proof-side.ts:209
-    name: "W19: remote outage in checkout keyer detail",
+    // W19, row 026-74: a checkout keyer's detail is printed as it is (no not-run sentence is read back).
+    name: "W19: a checkout keyer's detail is printed as it is",
     side: checkoutSide(),
     file: {
       listing: {
@@ -251,7 +251,7 @@ const rows: readonly Row[] = [
         'unlisted: remote cmd:lan-1 refused: slow disk; not planned here (whenLost "not-run")',
     },
     proof: unknownProof(
-      'remote cmd:lan-1 refused: slow disk; not planned here (whenLost "not-run"); the side stays unknown; run the proof again once the remote is ready',
+      'remote cmd:lan-1 refused: slow disk; not planned here (whenLost "not-run")',
     ),
   },
   {
