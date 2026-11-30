@@ -58,8 +58,11 @@ export interface DormantWorld {
   readonly api: MockApi;
   /** The `ssh` argument lists run so far. */
   readonly ssh: () => string[][];
-  /** Writes `remote.json` with the agent37 lane plus `more` under the repository's root; `null` names none. */
-  lane(more: Record<string, unknown> | null): void;
+  /**
+   * Writes `remote.json` with the agent37 lane plus `more` under the
+   * repository's root, or `at`'s (another clone's); `null` names none.
+   */
+  lane(more: Record<string, unknown> | null, at?: FixtureRepo): void;
   /** A new worktree of the clone on a branch of its own, at the main commit. */
   worktree(name: string): FixtureRepo;
   /** A daemon of `repo`, with runner hosts from the sources, stopped when the test finishes. */
@@ -87,7 +90,7 @@ export async function dormantWorld(
     delete repo.env[name];
   }
   mkdirSync(repo.env.HOME as string, { recursive: true });
-  const lane = (more: Record<string, unknown> | null) => {
+  const lane = (more: Record<string, unknown> | null, at: FixtureRepo = repo) => {
     const path = remoteSettingsPath(repo.env);
     mkdirSync(dirname(path), { recursive: true });
     const entry = {
@@ -100,7 +103,7 @@ export async function dormantWorld(
     };
     writeFileSync(
       path,
-      JSON.stringify({ repositories: more === null ? {} : { [repo.root]: entry } }),
+      JSON.stringify({ repositories: more === null ? {} : { [at.root]: entry } }),
     );
   };
   const world: DormantWorld = {
