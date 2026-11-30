@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { proofWords } from "../../src/cli/proof-side-words.js";
 import { statusWords } from "../../src/cli/status-at-side-words.js";
-import { COMMIT, OWN, PATH } from "./helpers.js";
+import { COMMIT, OWN } from "./helpers.js";
 
 describe("commit-side words exhaustiveness", () => {
   it("enforces exhaustiveness over CommitSideState and every reason union at compile time", () => {
@@ -9,7 +9,7 @@ describe("commit-side words exhaustiveness", () => {
       // @ts-expect-error unknown CommitSideState variant does not compile
       statusWords({ state: "invented" }, { commit: COMMIT, own: OWN });
       // @ts-expect-error unknown CommitSideState variant does not compile
-      proofWords({ state: "invented" }, { commit: COMMIT, path: PATH });
+      proofWords({ state: "invented" }, { commit: COMMIT });
       statusWords(
         // @ts-expect-error unknown NotComparable reason does not compile
         { state: "not comparable", why: { kind: "invented" } },
@@ -18,7 +18,7 @@ describe("commit-side words exhaustiveness", () => {
       proofWords(
         // @ts-expect-error unknown NotComparable reason does not compile
         { state: "not comparable", why: { kind: "invented" } },
-        { commit: COMMIT, path: PATH },
+        { commit: COMMIT },
       );
       statusWords(
         // @ts-expect-error unknown NotDetermined reason does not compile
@@ -28,7 +28,7 @@ describe("commit-side words exhaustiveness", () => {
       proofWords(
         // @ts-expect-error unknown NotDetermined reason does not compile
         { state: "not determined", why: { kind: "invented" } },
-        { commit: COMMIT, path: PATH },
+        { commit: COMMIT },
       );
       statusWords(
         // @ts-expect-error unknown Unreached reason does not compile
@@ -38,7 +38,7 @@ describe("commit-side words exhaustiveness", () => {
       proofWords(
         // @ts-expect-error unknown Unreached reason does not compile
         { state: "not determined", why: { kind: "unreached", why: { kind: "invented" } } },
-        { commit: COMMIT, path: PATH },
+        { commit: COMMIT },
       );
       statusWords(
         // @ts-expect-error unknown UnlistedWhy reason does not compile
@@ -48,7 +48,7 @@ describe("commit-side words exhaustiveness", () => {
       proofWords(
         // @ts-expect-error unknown UnlistedWhy reason does not compile
         { state: "not determined", why: { kind: "listing incomplete", why: { kind: "invented" } } },
-        { commit: COMMIT, path: PATH },
+        { commit: COMMIT },
       );
       statusWords(
         // @ts-expect-error unknown KeptWhy reason does not compile
@@ -58,7 +58,7 @@ describe("commit-side words exhaustiveness", () => {
       proofWords(
         // @ts-expect-error unknown KeptWhy reason does not compile
         { state: "not determined", why: { kind: "kept", why: { kind: "invented" } } },
-        { commit: COMMIT, path: PATH },
+        { commit: COMMIT },
       );
     };
     expect(typeof check).toBe("function");

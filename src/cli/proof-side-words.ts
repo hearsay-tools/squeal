@@ -8,7 +8,7 @@ import type {
 } from "../core/commit-side/side.js";
 import { NOT_RUN_BUDGET } from "../core/proof/verdict.js";
 import { leaseWaitUnlisted } from "../core/status/remote-status.js";
-import type { AbsolutePath, RelativePath } from "../core/types/common.js";
+import type { AbsolutePath } from "../core/types/common.js";
 import { endOfRecords } from "./proof-run.js";
 import type { SideFile } from "./proof-side.js";
 import {
@@ -27,13 +27,6 @@ import { COMMIT_DORMANT, OPEN_FAILED, PROOF_RETRY } from "./status-at-unlisted.j
 
 export interface ProofWordsContext {
   readonly commit: string;
-  readonly path: RelativePath;
-  /**
-   * Where an absent file is missing (`at-keys-checkout.ts:178`): `null` for the
-   * working tree (`in this worktree`), a short commit string, or omitted to
-   * default to `commit.slice(0, 9)`.
-   */
-  readonly where?: string | null;
   /** Row 026-31 (`blockedTexts`): recorded remote outage explaining this file on a daemon. */
   readonly outage?: RemoteOutage | null;
   /** Review 0.1.676 B3: the commit daemon's worktree root, named in `remote sleep`. */
@@ -54,21 +47,27 @@ export function proofWords(state: CommitSideState, context: ProofWordsContext): 
       };
     case "to run":
     case "no result":
+      return unknown("not run (not needed)");
     case "not selected":
+      // not reached by proof's adapters
       return unknown("not run (not needed)");
     case "pending":
       return unknown(NOT_RUN_BUDGET);
-    case "absent": {
-      const location = context.where === null ? "in this worktree" : `at ${context.where ?? at}`;
-      return unknown(`${context.path} does not exist ${location}`);
-    }
+    case "absent":
+      return unknown(
+        state.detail !== null
+          ? sideOutageText(state.detail)
+          : // not reached by proof's adapters
+            `does not exist at ${at}`,
+      );
     case "not run":
       switch (state.why.kind) {
         case "setup":
           return unknown(
             state.why.group === undefined
               ? `the commit daemon's setup at ${at} failed: ${state.why.text}`
-              : `${state.why.group}: ${state.why.text}`,
+              : // not reached by proof's adapters
+                `${state.why.group}: ${state.why.text}`,
           );
         case "budget":
           return unknown(NOT_RUN_BUDGET);
@@ -133,6 +132,8 @@ function notDeterminedText(why: NotDetermined, at: string, context: ProofWordsCo
     case "kept":
       switch (why.why.kind) {
         case "summary":
+          // not reached by proof's adapters
+          return "its commit daemon kept no result for it";
         case "no result":
           return "its commit daemon kept no result for it";
         default:
@@ -151,6 +152,7 @@ function withBlockedOutage(base: string, context: ProofWordsContext): string {
 function unreachedText(why: Unreached, at: string): string {
   switch (why.kind) {
     case "none":
+      // not reached by proof's adapters
       return `no commit daemon serves ${at}`;
     case "problem":
       return why.late === true ? NOT_RUN_BUDGET : why.text;

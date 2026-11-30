@@ -120,9 +120,9 @@ export function runTable(title: string, rows: readonly Row[]): void {
         const state = decide(row.side, row.file);
         expect(state).toEqual(row.state);
         expect(statusWords(state, { commit: row.side.commit, own: OWN })).toEqual(row.status);
-        expect(
-          proofWords(state, { commit: row.side.commit, path: PATH, ...row.proofContext }),
-        ).toEqual(row.proof);
+        expect(proofWords(state, { commit: row.side.commit, ...row.proofContext })).toEqual(
+          row.proof,
+        );
       });
     }
   });

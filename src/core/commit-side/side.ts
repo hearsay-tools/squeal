@@ -88,7 +88,7 @@ export type CommitSideState =
       readonly closure: "complete" | "incomplete" | "unchecked";
     }
   | { readonly state: "no result"; readonly key: CheckKey }
-  | { readonly state: "absent" }
+  | { readonly state: "absent"; readonly detail: string | null }
   | {
       readonly state: "not run";
       readonly why:
@@ -153,7 +153,7 @@ function unkeyedOrUnlisted(
     return { state: "not determined", why: { kind: "unkeyed", at: listing.at } };
   }
   if (listing.kind === "keyer") {
-    if (listing.reason === "absent") return { state: "absent" };
+    if (listing.reason === "absent") return { state: "absent", detail: listing.detail };
     if (listing.reason === "changed") {
       return { state: "not comparable", why: { kind: "keyer changed", detail: listing.detail } };
     }
@@ -165,7 +165,7 @@ function unkeyedOrUnlisted(
   // Unlisted daemon files read unreached, failed, and installing setup before absent (status-at-commit-rows.ts:181-188).
   const setup = unlistedSetupState(side.setup);
   if (setup !== null) return setup;
-  if (file.inCommit === false) return { state: "absent" };
+  if (file.inCommit === false) return { state: "absent", detail: null };
   if (side.checkoutFailed !== undefined) {
     return {
       state: "not determined",

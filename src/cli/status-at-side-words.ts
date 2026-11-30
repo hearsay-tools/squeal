@@ -54,6 +54,7 @@ export function statusWords(state: CommitSideState, context: StatusWordsContext)
                 : `${state.why.group}: ${state.why.text}`,
           };
         case "budget":
+          // not reached by status's adapters
           return { state: "not run", reason: "budget" };
         default:
           return exhaustive(state.why);
@@ -74,8 +75,10 @@ function notComparableText(why: NotComparable): string {
     case "keyer changed":
       return why.detail;
     case "imports":
+      // not reached by status's adapters
       return `imports ${why.path}, absent at ${why.code.slice(0, 9)}`;
     case "needs":
+      // not reached by status's adapters
       return `needs ${why.path}`;
     case "daemon refused":
     case "own only":
@@ -115,6 +118,7 @@ function notDeterminedState(why: NotDetermined, at: string): SideState {
     case "unkeyed":
       return { state: "not determined", reason: "its commit daemon could not key it" };
     case "closure not stored":
+      // not reached by status's adapters
       return {
         state: "not determined",
         reason: "its closure at the commit is not stored for its key",
@@ -136,13 +140,16 @@ function notDeterminedState(why: NotDetermined, at: string): SideState {
 function unreachedText(why: Unreached, at: string): string {
   switch (why.kind) {
     case "none":
+      return `no commit daemon serves ${at}`;
     case "budget":
+      // not reached by status's adapters
       return `no commit daemon serves ${at}`;
     case "problem":
       return why.text;
     case "read failed":
       return why.detail;
     case "tree read failed":
+      // not reached by status's adapters
       return `the commit's tree at ${at}: ${why.detail}`;
     default:
       return exhaustive(why);
@@ -155,6 +162,7 @@ function askText(why: "refused" | "failed" | "not kept", text: string | null, at
     case "failed":
       return text ?? "the ask failed";
     case "not kept":
+      // not reached by status's adapters
       return text ?? `its commit daemon at ${at} kept no ask`;
     default:
       return exhaustive(why);

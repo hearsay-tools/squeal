@@ -11,16 +11,31 @@ import {
 
 const rows: readonly Row[] = [
   {
-    // W9 (unlisted, absent from tree): status-at-commit.ts:107; status-at-commit-rows.ts:188; proof-side.ts:204 (at-keys-checkout.ts:177)
+    // W9 (unlisted, absent from tree): status-at-commit.ts:107; status-at-commit-rows.ts:188; proof detail: null not reached by proof's adapters
     name: "W9: version lacks the file (unlisted)",
     side: checkoutSide(),
     file: unlistedFile({ inCommit: false }),
-    state: { state: "absent" },
+    state: { state: "absent", detail: null },
     status: { state: "absent" },
-    proof: unknownProof(`test/a.test.ts does not exist at ${AT}`),
+    proof: unknownProof(`does not exist at ${AT}`),
   },
   {
-    // W9 (keyer absent, worktree): status-at-report.ts:144; proof-side.ts:204 (at-keys-checkout.ts:178)
+    // W9 / F3 (keyer absent, test commit differs from code commit): status-at-report.ts:144; proof-side.ts:203-204 (at-keys-checkout.ts:177-180)
+    name: "W9 / F3: version lacks the file (keyer absent at test commit)",
+    side: checkoutSide(),
+    file: {
+      listing: {
+        kind: "keyer",
+        reason: "absent",
+        detail: "test/a.test.ts does not exist at deadbeef0",
+      },
+    },
+    state: { state: "absent", detail: "test/a.test.ts does not exist at deadbeef0" },
+    status: { state: "absent" },
+    proof: unknownProof("test/a.test.ts does not exist at deadbeef0"),
+  },
+  {
+    // W9 (keyer absent, worktree): status-at-report.ts:144; proof-side.ts:203-204 (at-keys-checkout.ts:178)
     name: "W9: version lacks the file (keyer absent, worktree)",
     side: checkoutSide(),
     file: {
@@ -30,10 +45,9 @@ const rows: readonly Row[] = [
         detail: "test/a.test.ts does not exist in this worktree",
       },
     },
-    state: { state: "absent" },
+    state: { state: "absent", detail: "test/a.test.ts does not exist in this worktree" },
     status: { state: "absent" },
     proof: unknownProof("test/a.test.ts does not exist in this worktree"),
-    proofContext: { where: null },
   },
   {
     // W8 (checkout failed): status-at-commit.ts:94,108; proof-side.ts:204,209
@@ -263,13 +277,13 @@ const rows: readonly Row[] = [
     },
   },
   {
-    // W21 (unlisted absent in changed checkout): status-at-commit.ts:103,107
+    // W21 (unlisted absent in changed checkout): status-at-commit.ts:103,107; proof detail: null not reached by proof's adapters
     name: "W21: absent unlisted file in a changed checkout is absent, not changed",
     side: checkoutSide({ changed: { path: "package-lock.json", by: "install" } }),
     file: unlistedFile({ inCommit: false }),
-    state: { state: "absent" },
+    state: { state: "absent", detail: null },
     status: { state: "absent" },
-    proof: unknownProof(`test/a.test.ts does not exist at ${AT}`),
+    proof: unknownProof(`does not exist at ${AT}`),
   },
   {
     // W21 (unlisted present in changed checkout): status-at-commit.ts:103,109
