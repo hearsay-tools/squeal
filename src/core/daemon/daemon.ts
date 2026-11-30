@@ -58,6 +58,7 @@ import type {
   SyncRead,
 } from "../types/daemon.js";
 import { daemonIncarnation, predecessorIncarnation } from "../types/daemon.js";
+import type { DormantListingCall } from "../types/dormant-listing.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { LintTool } from "../types/lint.js";
 import type { Policy } from "../types/policy.js";
@@ -87,6 +88,7 @@ import { CommitStart } from "./commit-start.js";
 import { describeProblems } from "./config-file.js";
 import { consentFor } from "./container-guard.js";
 import { type FrontDesk, type PreparedDesk, prepareFrontDesk } from "./desk.js";
+import type { DormantListingWiring } from "./dormant-listing-wiring.js";
 import { afterEachRun, EscapedChildren } from "./escaped.js";
 import { startFullCheck } from "./full-check.js";
 import { defaultHostIdleMinutes, hostIdleMs } from "./host-idle.js";
@@ -315,6 +317,10 @@ class Daemon {
   #remoteLane: DaemonRemote | null = null;
   /** Row 026-37: aborts the start's prune of removed worktrees' machines at the exit. */
   readonly #pruning = new AbortController();
+  /** Spec 026 D27.4 (row 026-68): the exit aborts a dormant listing in flight. */
+  readonly #listingExit = new AbortController();
+  /** Row 026-68: the dormant listing the scheduler got, whose close the exit waits for. */
+  #listing: DormantListingWiring | null = null;
   /** Review 0.1.644 N1: drops retired container projects from the status line at a reload. */
   #reconcileContainers: (policy: Policy) => void = () => {};
   #loop: DaemonLoop | null = null;
@@ -1146,6 +1152,8 @@ class Daemon {
         },
         // Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one; the owed work runs.
         onBound: () => runnerGate.remoteBound(),
+        // Spec 026 D29.3 (row 026-70): the dormant line names the recorded machine under remote-key.
+        machineRecords: store,
       });
       this.#adoptRemote(remote);
       // Spec 026 D14.2 (row 026-44): a dormant remote shuts every runner until a wake.
@@ -1158,6 +1166,17 @@ class Daemon {
         storePaths(commonDir).dir,
         storePaths(commonDir).runsDir,
         idleMs,
+      );
+      // Spec 026 D27, D28.1 (row 026-68): a dormant worktree lists on this machine with hosts
+      // of its own, never the shared runners, gates or lanes below.
+      this.#listing = await this.#dormantListing(remote, host, () =>
+        vitest.create({
+          ...vitestOptions,
+          // D27.5: what the listing's adapter tells goes to the log, no note.
+          note: this.#log,
+          optimizer: (projects) => this.#optimizerOff(projects),
+          childEnv: this.#children.envFor("vitest"),
+        }),
       );
       // Row 011-78 (011 C10, *Projects at a reload*): the sets read the live entries.
       const nodeTestRunners = nodeTest.createNodeTestRunnerSet(() => this.#policy.nodeTest, {
@@ -1384,6 +1403,7 @@ class Daemon {
         store,
         runner,
         runnerGate,
+        ...this.#listingOption(),
         // Row 015-12: stored results nudge the coverage step; nothing while coverage is off.
         sink: afterResults(createStateSink(store, { now: this.#now }), () => code.soon()),
         policy: this.#policy,
@@ -1448,6 +1468,8 @@ class Daemon {
           void this.#imported().catch((error: unknown) =>
             this.#log(`CI results: ${message(error)}`),
           ),
+        // Spec 026 D29.1 (row 026-68): the first import keys into the environments a listing records.
+        firstPassAfter: loop.scheduler.dormantListingSettled(),
         step: (operation, running) => this.#desk?.step(operation, running),
       });
       // A stop during the start closed nothing yet made: no fetch starts.
@@ -1817,6 +1839,58 @@ class Daemon {
     }
   }
 
+  /**
+   * Spec 026 D25.2, D27, D28.2 (row 026-68): the dormant listing the
+   * scheduler gets, over adapters of its own: Vitest through `vitest` when
+   * the daemon runs it, node:test through `localNodeTestAdapter`. `null`
+   * with no remote, an eager entry or `listWhenDormant: false`.
+   */
+  async #dormantListing(
+    remote: DaemonRemote | null,
+    host: { readonly launch: RunnerHostLaunch; readonly version: string } | undefined,
+    vitest: () => Promise<RunnerAdapter>,
+  ): Promise<DormantListingWiring | null> {
+    if (remote === null) return null;
+    const { root, commonDir, worktreeId, store } = this.opened;
+    const [{ createDormantListing }, { dormantListingFor, remoteStackOf }, nodeTest, runner] =
+      await Promise.all([
+        import("./dormant-listing.js"),
+        import("./dormant-listing-wiring.js"),
+        import("./node-test-runners.js"),
+        import("./runner.js"),
+      ]);
+    return dormantListingFor({
+      found: remoteStackOf(root, commonDir, this.options.env),
+      store,
+      squealVersion: this.#version,
+      exit: this.#listingExit.signal,
+      log: this.#log,
+      list: () =>
+        createDormantListing({
+          policy: () => this.#policy,
+          ...(runner.runsVitest(root, this.#policy) ? { vitest } : {}),
+          nodeTest: (project) =>
+            nodeTest.localNodeTestAdapter(project, {
+              root,
+              tempDir: this.opened.scratch.tempDir,
+              childEnv: this.#children.env,
+              tierSize: () => this.#policy.runner.tierSize,
+              inputs: () => this.#policy.inputs,
+              note: this.#log,
+              ...(host === undefined ? {} : { host }),
+            }),
+          permitDir: slowSlotDir(this.options.env),
+          owner: { pid: process.pid, worktreeId },
+          log: this.#log,
+        }),
+    });
+  }
+
+  /** The scheduler's `dormantListing` option (D28.1), when the daemon offers one. */
+  #listingOption(): { readonly dormantListing?: DormantListingCall } {
+    return this.#listing === null ? {} : { dormantListing: this.#listing.call };
+  }
+
   /** Review 0.1.623 B1: `remote` kept; an exit that began during the start aborts its acquire. */
   #adoptRemote(remote: DaemonRemote | null): void {
     this.#remoteLane = remote;
@@ -1841,6 +1915,8 @@ class Daemon {
       this.#remoteLane?.beginExit();
       // Row 026-37: the start's prune ends here; the exit waits for none of its releases.
       this.#pruning.abort();
+      // Spec 026 D27.4 (row 026-68): a dormant listing in flight ends; its close is awaited below.
+      this.#listingExit.abort();
       this.#setPhase("stopping");
       this.#stopTimers();
       this.#shared?.close();
@@ -1861,6 +1937,8 @@ class Daemon {
       // Spec 021 D22.2: a daemon stopped on purpose lets the store process go now if it was the last.
       await this.#step("relay.close", () => this.#relay?.close(LEAVING.has(reason)));
       await this.#step("runner.close", () => this.#runner?.close());
+      // Row 026-68: the listing's hosts closed and its permit released (bounded, D27.4).
+      await this.#step("dormant listing", () => this.#listing?.idle());
       await this.#step("escaped children", async () => {
         const stop = await this.#children.atExit();
         if (stop !== null) this.#note(stop.text, stop.stopped);

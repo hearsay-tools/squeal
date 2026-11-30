@@ -82,6 +82,13 @@ export interface SharedReaderOptions {
   readonly imported: () => void;
   /** The main thread's import, for the socket to name meanwhile. */
   readonly step?: (operation: string, running: boolean) => void;
+  /**
+   * Spec 026 D29.1 (row 026-68): awaited before the first pass, so an
+   * import keys into the environments a dormant listing records
+   * (`Scheduler.dormantListingSettled`). Absent: the first pass starts at
+   * once. The reader's stop ends the wait.
+   */
+  readonly firstPassAfter?: Promise<void>;
   readonly listTimeoutMs?: number;
   readonly fetchTimeoutMs?: number;
   /** The kill timer of `HEAD` read through git (`HEAD_TIMEOUT_MS`). */
@@ -127,9 +134,12 @@ class Reader implements SharedReader {
   readonly #stop = new AbortController();
   /** Row 018-70: the looks again while the start point's own export is missing. */
   readonly #looks: LookAgain;
+  /** D29.1: what the first pass waits for; `null` once waited. */
+  #first: Promise<void> | null;
 
   constructor(private readonly o: SharedReaderOptions) {
     this.#looks = new LookAgain(o.timer ?? unrefTimer, () => this.nudge());
+    this.#first = o.firstPassAfter ?? null;
   }
 
   nudge(): void {
@@ -153,6 +163,18 @@ class Reader implements SharedReader {
   }
 
   async #loop(): Promise<void> {
+    if (this.#first !== null) {
+      const first = this.#first;
+      // A rejection is no reason to keep CI's results out: the pass runs as without a wait.
+      await this.#live((signal) =>
+        untilAborted(
+          first.catch(() => {}),
+          signal,
+        ),
+      ).catch(() => {});
+      this.#first = null;
+      if (this.#stop.signal.aborted) return;
+    }
     do {
       this.#again = false;
       try {
@@ -402,4 +424,17 @@ class Reader implements SharedReader {
       throw error;
     }
   }
+}
+
+/** `wait`, or sooner once `signal` aborts. */
+function untilAborted(wait: Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    signal.addEventListener("abort", done, { once: true });
+    void wait.then(done);
+  });
 }
