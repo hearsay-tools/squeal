@@ -128,7 +128,7 @@ Corrected 2026-11-30 (row 020-72): `keying` is the whole `GateKeying` value. The
 
 Invariants a caller must know:
 
-- `listen` is synchronous and never awaited. A throw from it on `run-ended` is swallowed, as `lanes.ts` does today; any other throw rejects the run.
+- `listen` is synchronous and never awaited. A throw from it travels exactly as a throw from the callback it replaces did: swallowed on `run-ended`, as `lanes.ts` does today; inside the collector, the collector's own handling; while a policy problem is told, rethrown. The session adds no handling of its own (corrected 2026-11-30: the first text said "any other throw rejects the run", and row 020-71's first pass built a recorder and an extra keep for it, which the old driver never had).
 - `gateAtBase` resolves `refused` for a base ref that does not resolve (usage false), a scope error (usage true), a collector usage error (usage true) and any other collector setup error (usage false), each with today's text; other git errors reject, as today. The stores are closed before a refusal.
 - `keep()` is called once, after the report is out; it never throws, and its notes reach `listen`. Until it is called the stores stay open.
 - `gateFilesAt` holds `ask.env` as `process.env` from before the base policy is read until after the keep, rejects with today's texts (`runGateFiles: env sets ...`, one call with its own environment at a time), and keeps before it resolves.
