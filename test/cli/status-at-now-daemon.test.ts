@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { commitAllowlist, environmentOf } from "../../src/cli/status-at-call.js";
+import { commitAllowlist, environmentOf } from "../../src/cli/commit-daemon/environment.js";
 import { type AtDaemons, realDaemons } from "../../src/cli/status-at-daemons.js";
 import { RUN_WAIT_MS } from "../../src/cli/status-at-report-queued.js";
 import { installCommitWorktree } from "../../src/core/checkout/commit-setup.js";

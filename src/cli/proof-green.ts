@@ -11,6 +11,7 @@ import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/commo
 import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
+import { commitAllowlist, environmentOf } from "./commit-daemon/environment.js";
 import {
   askGreen,
   type GreenAsk,
@@ -26,7 +27,6 @@ import { proofWords } from "./proof-side-words.js";
 import { listingOutage, storeOutage } from "./remote-outage-text.js";
 import type { AtOptions } from "./status-at.js";
 import { idOf } from "./status-at-after.js";
-import { commitAllowlist, environmentOf } from "./status-at-call.js";
 import { type AtDaemons, realDaemons } from "./status-at-daemons.js";
 import { keptAlive } from "./status-at-now-ask.js";
 
