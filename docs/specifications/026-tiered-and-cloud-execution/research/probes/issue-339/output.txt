@@ -1,0 +1,18 @@
+Command (repository root):
+pnpm exec vitest run --config docs/specifications/026-tiered-and-cloud-execution/research/probes/issue-339/vitest.config.ts
+
+Vitest 5.0.3; Node v26.13.0; source 0.1.679 at 8c901c9dc85f16791fb441f3e98c810ad5c8cfe5
+Workspace path omitted from runner banner.
+
+{"busy":false,"oldMachine":"command:m1","oldMachineOwner":"B","closedAfterLoss":1,"runs":[{"machine":"command:m2","owner":"0c3a1b27d8f667fc"},{"machine":"command:m2","owner":"0c3a1b27d8f667fc"}],"calls":["acquire command:m1","acquire command:m2"],"lossNotices":1}
+{"busy":true,"oldMachine":"command:m3","oldMachineOwner":"B","closedAfterLoss":0,"runs":[{"machine":"command:m3","owner":"7276b31f47d24859"},{"machine":"command:m3","owner":"B"},{"machine":"command:m3","owner":"B"}],"calls":["acquire command:m3"],"lossNotices":1}
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  17:04:01
+   Duration  2.32s (transform 68%, tests 20%, import 12%)
+Exit 0.
+
+Earlier probe-development runs:
+- First run: 2 failed, TypeError options.lastNote is not a function (fixture omitted a required callback); no product verdict.
+- Added lastNote: 2 passed, 2.46 s. Console output was suppressed, so changed only the evidence output to process.stdout.write and reran above.
