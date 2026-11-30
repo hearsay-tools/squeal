@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.681";
+  if (true) return "0.1.682";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -132027,6 +132027,24 @@ async function resolveCommit2(root, commit) {
   return (await runGit(root, args2)).trim();
 }
 
+// src/core/commit-side/needs.ts
+import { existsSync as existsSync82 } from "node:fs";
+import { join as join219 } from "node:path";
+async function needsOf(input) {
+  const { root, tree } = input;
+  const atCommit2 = await heldAt2(root, input.commit, input.within?.());
+  const atHead = await heldAt2(root, "HEAD", input.within?.());
+  return (file) => {
+    if (!("key" in file.at)) return null;
+    for (const path of file.at.loads ?? []) {
+      if (atCommit2.has(path) || input.copied?.has(path) === true) continue;
+      const generated = !atHead.has(path) && existsSync82(join219(root, path));
+      if (existsSync82(join219(tree, path)) || generated) return path;
+    }
+    return null;
+  };
+}
+
 // src/cli/proof-green.ts
 init_policy2();
 init_reverse_index();
@@ -132036,8 +132054,716 @@ init_compare();
 init_reverse_index();
 
 // src/cli/status-at-after.ts
-import { existsSync as existsSync84 } from "node:fs";
+import { existsSync as existsSync83 } from "node:fs";
 init_git_layout();
+init_reverse_index();
+function idOf3(root) {
+  return existsSync83(root) ? worktreeIdFor(root) : worktreeIdOfRealPath(root);
+}
+function reasonOf5(main2, queue) {
+  if (queue.root === null) return () => null;
+  const id = idOf3(queue.root);
+  const rows = new Map(main2.testFileKeys.list(id).map((row2) => [testFileId(row2.testFile), row2]));
+  const states = main2.knownStates.list(id, queue.files);
+  const setups = /* @__PURE__ */ new Map();
+  for (const s of main2.knownStates.list(id))
+    if (s.check.kind === "setup" && s.outcome === "fail")
+      setups.set(s.check.project, s.summary ?? "no text");
+  const asked = new Set(queue.files.map(testFileId));
+  return (ref3, key3) => {
+    const fileId3 = testFileId(ref3);
+    if (!asked.has(fileId3)) return null;
+    if (queue.pending.has(fileId3)) return { state: "no result", key: key3, pending: "queued" };
+    const row2 = rows.get(fileId3);
+    if (row2?.pending !== null && row2?.pending !== void 0)
+      return { state: "no result", key: key3, pending: row2.pending };
+    if (row2?.key !== null && row2?.key !== void 0 && row2.key !== key3 && resultsAt(main2, ref3, row2.key).length > 0)
+      return {
+        state: "not determined",
+        reason: `the daemon stored it at key ${row2.key.slice(0, 12)}, not at this call's ${key3.slice(0, 12)}`
+      };
+    const setup2 = setups.get(ref3.project);
+    if (setup2 !== void 0)
+      return { state: "not run", reason: "setup", setup: `${queue.groupOf(ref3)}: ${setup2}` };
+    const own2 = states.find(
+      (s) => s.check.testPath === ref3.path && s.check.project === ref3.project && s.summary !== null
+    );
+    if (own2?.validity === "unknown" && own2.summary !== null)
+      return { state: "not determined", reason: `its run kept no result: ${own2.summary}` };
+    return null;
+  };
+}
+function nowAfter(main2, current2, queue) {
+  if (main2 === null || queue.files.length === 0) return current2;
+  const reason3 = reasonOf5(main2, queue);
+  const states = /* @__PURE__ */ new Map();
+  for (const ref3 of queue.files) {
+    const now = current2(ref3);
+    if (now.state !== "no result" || now.pending !== void 0) continue;
+    const why2 = reason3(ref3, now.key);
+    if (why2 !== null) states.set(testFileId(ref3), why2);
+  }
+  return (ref3) => states.get(testFileId(ref3)) ?? current2(ref3);
+}
+
+// src/cli/status-at-commit-ask.ts
+import { setTimeout as sleep27 } from "node:timers/promises";
+init_policy2();
+init_reverse_index();
+init_slow();
+
+// src/cli/status-at-queue.ts
+init_policy2();
+init_reverse_index();
+init_slow();
+var NO_GROUP = () => "";
+var RECORD_WAIT_MS2 = 1e4;
+function unreached(files6, problem, late = false) {
+  const side = { root: null, files: files6, pending: /* @__PURE__ */ new Set(), problems: [problem] };
+  return { ...side, groupOf: NO_GROUP, ...late ? { late } : {} };
+}
+var NOTHING2 = {
+  root: null,
+  files: [],
+  pending: /* @__PURE__ */ new Set(),
+  problems: [],
+  groupOf: NO_GROUP
+};
+async function worktreeQueue(input, root) {
+  if (input.files.length === 0) return NOTHING2;
+  if (input.ask && input.started !== true) {
+    if (Date.now() >= input.askBy())
+      return unreached(
+        input.files,
+        "the call's wait ended before this worktree's daemon was asked (starting)",
+        true
+      );
+    const problem = await input.daemons.worktree(root, input.askBy());
+    if (problem !== null) return unreached(input.files, problem);
+  }
+  return queueSide({ ...input, root });
+}
+async function queueSide(input) {
+  const { daemons, root, files: files6, deadline, call: call3 } = input;
+  const view = groupView(readPolicy(root));
+  const groupOf6 = (ref3) => view.of(ref3).name;
+  const byGroup3 = /* @__PURE__ */ new Map();
+  for (const ref3 of files6) {
+    const group = groupOf6(ref3);
+    byGroup3.set(group, [...byGroup3.get(group) ?? [], ref3]);
+  }
+  const pending = /* @__PURE__ */ new Set();
+  const problems = [];
+  const waited = [];
+  let late = false;
+  for (const [group, refs2] of byGroup3) {
+    if (!input.ask) {
+      waited.push(...refs2);
+      continue;
+    }
+    const paths = [...new Set(refs2.map((ref3) => ref3.path))];
+    const bound = input.askBy();
+    if (Date.now() >= bound) {
+      problems.push(`group ${group}: not asked: the call's wait ended`);
+      late = true;
+      continue;
+    }
+    const asked = await daemons.ask(root, group, paths, bound, call3).catch((error) => ({ problem: String(error) }));
+    if (asked === "taken") waited.push(...refs2);
+    else if (asked === "pending") for (const ref3 of refs2) pending.add(testFileId(ref3));
+    else problems.push(`group ${group}: ${asked.problem}`);
+  }
+  const lateness = late ? { late } : {};
+  if (input.waits === false)
+    return { root, files: files6, pending, problems, groupOf: groupOf6, taken: waited, ...lateness };
+  if (waited.length > 0) {
+    const ended2 = await daemons.wait(root, waited, deadline).catch((error) => String(error));
+    if (ended2 !== null) problems.push(ended2);
+  }
+  return { root, files: files6, pending, problems, groupOf: groupOf6, ...lateness };
+}
+async function worktreeTwice(input, root, later) {
+  const first2 = await worktreeQueue({ ...input, waits: false }, root);
+  const ids = new Set(input.files.map(testFileId));
+  const extra = (await later).filter((ref3) => !ids.has(testFileId(ref3)));
+  const second = extra.length === 0 ? NOTHING2 : await worktreeQueue({ ...input, files: extra, waits: false }, root);
+  const files6 = [...first2.files, ...second.files];
+  const reached = first2.root ?? second.root;
+  const problems = [...first2.problems, ...second.problems];
+  const late = first2.late === true || second.late === true;
+  if (reached === null)
+    return files6.length === 0 ? NOTHING2 : unreached(files6, problems.join("; "), late);
+  const pending = /* @__PURE__ */ new Set([...first2.pending, ...second.pending]);
+  const taken2 = [...first2.taken ?? [], ...second.taken ?? []];
+  if (taken2.length > 0) {
+    const ended2 = await input.daemons.wait(reached, taken2, input.deadline).catch((error) => String(error));
+    if (ended2 !== null) problems.push(ended2);
+  }
+  const view = groupView(readPolicy(reached));
+  const groupOf6 = (ref3) => view.of(ref3).name;
+  return { root: reached, files: files6, pending, problems, groupOf: groupOf6, ...late ? { late } : {} };
+}
+
+// src/cli/status-at-commit-ask.ts
+var READ_EVERY_MS = 250;
+function groupsOf3(tree) {
+  const view = groupView(readPolicy(tree));
+  return (ref3) => view.of(ref3).name;
+}
+function notReached(problem, late) {
+  return { ...unreached([], problem, late), setup: null, asks: [], change: null };
+}
+async function askCommit(input) {
+  const { daemons, askBy, deadline, owner: owner2 } = input;
+  const tree = await daemons.commit({ ...input.commit, deadline: askBy });
+  if (typeof tree !== "string") return notReached(tree.problem, Date.now() >= askBy);
+  const ask2 = {
+    owner: owner2,
+    changed: input.changed,
+    named: input.named,
+    allMissing: input.allMissing,
+    // D4.9: an input generated in the caller's worktree counts as one git does not hold.
+    root: input.commit.root
+  };
+  const refused = await daemons.commitAsk(tree, ask2, askBy).catch((error) => String(error));
+  if (refused !== null) return { ...notReached(refused, false), root: tree };
+  const read7 = await readUntilQueued(daemons, tree, [owner2], askBy, deadline);
+  const own2 = read7.asks.find((a) => a.owner === owner2);
+  input.queued?.(own2?.phase === "queued" ? [...own2.files, ...own2.withResult ?? []] : []);
+  return { ...await waitFor(daemons, tree, read7, deadline), change: changeOf(input.changed) };
+}
+async function joinCommit(daemons, tree, bound, join249 = { listed: [], paths: null, sources: [], change: null, askBy: bound }) {
+  if (tree === null) return { ...NOTHING2, setup: null, asks: [], change: join249.change };
+  const read7 = await readUntilQueued(daemons, tree, void 0, bound, bound);
+  const readers = await readersAt(daemons, tree, read7, join249);
+  const keep = keeper(join249.paths, read7, readers);
+  const asks = read7.asks.map((ask2) => ({ ...ask2, files: ask2.files.filter(keep) }));
+  const began = join249.listed.filter(keep);
+  const joined2 = await waitFor(daemons, tree, { ...read7, asks }, bound, began);
+  return { ...joined2, change: join249.change, readers, began };
+}
+async function readersAt(daemons, tree, read7, join249) {
+  if (join249.sources.length === 0 || read7.setup?.phase !== "ready") return /* @__PURE__ */ new Map();
+  const asked = await daemons.now(tree, join249.sources, join249.askBy).catch(() => null);
+  return asked?.kind === "read" ? asked.readers ?? /* @__PURE__ */ new Map() : /* @__PURE__ */ new Map();
+}
+function keeper(paths, read7, readers) {
+  if (paths === null) return () => true;
+  const kept6 = read7.asks.flatMap((ask2) => paths.flatMap((path) => ask2.readers[path] ?? []));
+  const ids = new Set([...kept6, ...[...readers.values()].flat()].map(testFileId));
+  return (ref3) => selects3(paths, ref3.path) || ids.has(testFileId(ref3));
+}
+var WAKE_READ_MS = 250;
+async function wakeCommit(daemons, tree, deadline) {
+  if (daemons.commitWake === void 0 || Date.now() >= deadline) return false;
+  const wake = await daemons.commitWake(tree, deadline).catch(String);
+  if (typeof wake === "string") return false;
+  for (; ; ) {
+    const read7 = await daemons.commitRead(tree, [], deadline).catch(String);
+    if (typeof read7 === "string") return false;
+    if ((read7.wakesEnded ?? 0) >= wake) return true;
+    if (Date.now() >= deadline) return false;
+    await sleep27(Math.min(WAKE_READ_MS, Math.max(0, deadline - Date.now())));
+  }
+}
+async function readUntilQueued(daemons, tree, owners, askBy, deadline) {
+  for (; ; ) {
+    const answer4 = await daemons.commitRead(tree, owners, askBy).catch((error) => String(error));
+    if (typeof answer4 === "string") return { setup: null, asks: [], problem: answer4 };
+    const settled3 = answer4.asks.every((a) => a.phase === "queued" || a.phase === "failed");
+    const over2 = answer4.setup.phase === "failed" || answer4.setup.phase === "changed";
+    if (settled3 || over2 || Date.now() >= deadline)
+      return {
+        setup: answer4.setup,
+        asks: answer4.asks,
+        problem: null,
+        ...answer4.incomplete === void 0 ? {} : { incomplete: answer4.incomplete },
+        ...answer4.openFailed === void 0 ? {} : { openFailed: answer4.openFailed }
+      };
+    await sleep27(Math.min(READ_EVERY_MS, Math.max(0, deadline - Date.now())));
+  }
+}
+async function waitFor(daemons, tree, read7, bound, listed15 = []) {
+  const files6 = /* @__PURE__ */ new Map();
+  const pending = /* @__PURE__ */ new Set();
+  const problems = read7.problem === null ? [] : [read7.problem];
+  for (const ask2 of read7.asks) {
+    if (ask2.phase === "failed") problems.push(ask2.text ?? "the ask failed");
+    problems.push(...ask2.problems);
+    for (const ref3 of ask2.files) files6.set(testFileId(ref3), ref3);
+  }
+  for (const ref3 of listed15) files6.set(testFileId(ref3), ref3);
+  const queued = [
+    ...new Map(
+      [...read7.asks.filter((a) => a.phase === "queued").flatMap((a) => a.files), ...listed15].map(
+        (ref3) => [testFileId(ref3), ref3]
+      )
+    ).values()
+  ];
+  if (queued.length > 0) {
+    const ended2 = await daemons.wait(tree, queued, bound).catch((error) => String(error));
+    if (ended2 !== null) problems.push(ended2);
+  }
+  for (const ask2 of read7.asks)
+    if (ask2.phase === "waiting" || ask2.phase === "selecting")
+      for (const ref3 of ask2.files) pending.add(testFileId(ref3));
+  return {
+    root: tree,
+    files: [...files6.values()],
+    pending,
+    problems: [...new Set(problems)],
+    groupOf: groupsOf3(tree),
+    setup: read7.setup,
+    ...read7.incomplete === void 0 ? {} : { incomplete: read7.incomplete },
+    ...read7.openFailed === void 0 ? {} : { openFailed: read7.openFailed },
+    asks: read7.asks
+  };
+}
+
+// src/cli/proof-green-rows.ts
+function daemonKeyed(main2, tree, named4) {
+  if (main2 === null) return [];
+  const id = idOf3(tree);
+  const rows = main2.testFileKeys.list(id).filter((row2) => named4.has(row2.testFile.path));
+  return rows.map((row2) => ({ ref: row2.testFile, at: keyAt(main2, row2, id) }));
+}
+function keyAt(main2, row2, id) {
+  const ref3 = row2.testFile;
+  if (row2.key === null)
+    return notDetermined("its commit daemon could not key it (a runner call failed there)");
+  const loads2 = loadsOf3(main2, ref3, row2.key, id);
+  if (loads2 === null) return notDetermined("its closure at the commit is not stored for its key");
+  return { key: row2.key, stored: resultsAt(main2, ref3, row2.key), loads: loads2 };
+}
+function loadsOf3(main2, ref3, key3, id) {
+  const record2 = main2.testFiles.get(ref3);
+  if (record2 === null) return null;
+  const writer = record2.updatedBy;
+  if (writer !== id) {
+    const [theirs] = main2.testFileKeys.list(writer, [ref3]);
+    if (theirs?.key !== key3) return null;
+  }
+  return [...record2.closure.paths].sort(compare);
+}
+function notDetermined(detail2) {
+  return { notDetermined: { reason: "unlisted", detail: detail2 } };
+}
+function liveRows(main2, tree, refs2) {
+  if (main2 === null || refs2.length === 0) return /* @__PURE__ */ new Map();
+  const rows = main2.testFileKeys.list(idOf3(tree), refs2);
+  return new Map(rows.map((row2) => [testFileId(row2.testFile), row2]));
+}
+async function wokenKeyed(daemons, root, tree, named4, by) {
+  const read7 = () => withStores(commonDirOf(root), async (main2) => ({
+    keyed: daemonKeyed(main2, tree, named4),
+    done: main2 === null || listingDone(main2, idOf3(tree))
+  }));
+  const first2 = await read7();
+  const keyed = new Set(first2.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
+  const missing2 = [...named4].filter((path) => !keyed.has(path)).sort(compare);
+  if (first2.done || missing2.length === 0) return first2.keyed;
+  return await wakeCommit(daemons, tree, by) ? (await read7()).keyed : first2.keyed;
+}
+async function openFailedOf(daemons, tree, by) {
+  if (Date.now() >= by) return void 0;
+  const read7 = await daemons.commitRead(tree, [], by).catch(String);
+  return typeof read7 === "string" ? void 0 : read7.openFailed;
+}
+
+// src/cli/proof-green-run.ts
+init_reverse_index();
+
+// src/cli/proof-run.ts
+init_runtime2();
+import { join as join222 } from "node:path";
+init_policy2();
+init_compare();
+init_reverse_index();
+
+// src/core/proof/own-home.ts
+import { constants as constants15, copyFileSync as copyFileSync5, lstatSync as lstatSync14, mkdirSync as mkdirSync36, readdirSync as readdirSync51 } from "node:fs";
+import { isAbsolute as isAbsolute35, join as join220, relative as relative40, resolve as resolve53, sep as sep43 } from "node:path";
+var OutOfBudget = class extends Error {
+  constructor() {
+    super("the budget ended while the kept paths were copied into the own HOME");
+  }
+};
+var over = (deadline) => deadline !== void 0 && performance.now() > deadline;
+function within2(path, folder) {
+  return folder === "" || path === folder || path.startsWith(`${folder}/`);
+}
+function placeKeep(given2, cwd, home, hidden, deadline) {
+  const problem = (why2) => ({ usage: `--home-keep ${given2}: ${why2}` });
+  if (home === void 0 || home === "") return problem("HOME is not set");
+  const rel2 = relative40(resolve53(home), resolve53(cwd, given2));
+  if (rel2 === ".." || rel2.startsWith(`..${sep43}`) || isAbsolute35(rel2))
+    return problem("only a path under HOME can be kept");
+  const path = rel2.split(sep43).join("/");
+  const hiding = hidden.find((h) => within2(path, h));
+  if (hiding !== void 0)
+    return problem(`it lies in the hidden path ${hiding === "" ? "HOME" : `~/${hiding}`}`);
+  const link2 = linkIn(home, path, hidden, deadline);
+  if (link2 === void 0) return problem("no such file or folder");
+  if (link2 !== null) return problem(`~/${link2} is a link; a kept path must hold none`);
+  return { given: given2, path };
+}
+function linkIn(home, path, hidden, deadline) {
+  const parts3 = path === "" ? [] : path.split("/");
+  for (let at2 = 1; at2 < parts3.length; at2++) {
+    const above = parts3.slice(0, at2).join("/");
+    const stats = lstatSync14(join220(home, above), { throwIfNoEntry: false });
+    if (stats === void 0) return void 0;
+    if (stats.isSymbolicLink() || !stats.isDirectory()) return above;
+  }
+  if (over(deadline)) return null;
+  return linkBelow(home, path, hidden, deadline);
+}
+function linkBelow(home, path, hidden, deadline) {
+  if (hidden.some((h) => within2(path, h)) || over(deadline)) return null;
+  const stats = lstatSync14(join220(home, path), { throwIfNoEntry: false });
+  if (stats === void 0) return void 0;
+  if (stats.isSymbolicLink()) return path;
+  if (!stats.isDirectory()) return null;
+  for (const name3 of readdirSync51(join220(home, path))) {
+    const found4 = linkBelow(home, path === "" ? name3 : `${path}/${name3}`, hidden, deadline);
+    if (found4 !== null && found4 !== void 0) return found4;
+  }
+  return null;
+}
+function ownHome(home, hidden, keep, into, deadline) {
+  mkdirSync36(into, { recursive: true });
+  const sorted6 = [...new Set(keep)].sort();
+  const roots = sorted6.filter((path, at2) => !sorted6.slice(0, at2).some((k) => within2(path, k)));
+  for (const path of roots) {
+    const parts3 = path === "" ? [] : path.split("/");
+    for (let at2 = 1; at2 < parts3.length; at2++) {
+      const above = parts3.slice(0, at2).join("/");
+      const stats = lstatSync14(join220(home, above));
+      if (stats.isSymbolicLink() || !stats.isDirectory())
+        throw new Error(`~/${above} is not a folder; the kept ~/${path} is not copied`);
+      mkdirSync36(join220(into, above), { recursive: true });
+    }
+    copyTree(home, into, path, hidden, deadline);
+  }
+}
+function copyTree(home, into, path, hidden, deadline) {
+  if (hidden.some((h) => within2(path, h))) return;
+  if (over(deadline)) throw new OutOfBudget();
+  const from = join220(home, path);
+  const stats = lstatSync14(from);
+  if (stats.isSymbolicLink()) throw new Error(`~/${path} is a link; a kept path must hold none`);
+  if (stats.isDirectory()) {
+    if (path !== "") mkdirSync36(join220(into, path), { recursive: true });
+    for (const name3 of readdirSync51(from))
+      copyTree(home, into, path === "" ? name3 : `${path}/${name3}`, hidden, deadline);
+  } else if (stats.isFile()) {
+    copyFileSync5(from, join220(into, path), constants15.COPYFILE_EXCL);
+  }
+}
+
+// src/cli/status-at-run-child.ts
+import { spawn as spawn22 } from "node:child_process";
+import { existsSync as existsSync84, readFileSync as readFileSync100, renameSync as renameSync15, rmSync as rmSync43, writeFileSync as writeFileSync34 } from "node:fs";
+import { availableParallelism as availableParallelism9 } from "node:os";
+import { join as join221 } from "node:path";
+
+// src/cli/code-gate-files.ts
+init_policy2();
+init_compare();
+
+// src/cli/code-gate-files-env.ts
+init_compare();
+function effectiveEnvironment(call3) {
+  if (call3.env === void 0 && call3.tempDir === void 0) return null;
+  const env = { ...call3.env ?? process.env };
+  for (const [name3, value] of Object.entries(env)) if (value === void 0) delete env[name3];
+  if (call3.tempDir !== void 0) env.TMPDIR = call3.tempDir;
+  return env;
+}
+function conditionsOutsideKey(env, base, allowlist) {
+  const keyed = /* @__PURE__ */ new Set([...allowlist, "TMPDIR"]);
+  const names9 = /* @__PURE__ */ new Set([...Object.keys(env), ...Object.keys(base)]);
+  return [...names9].filter((name3) => !keyed.has(name3) && env[name3] !== base[name3]).sort(compare);
+}
+var running2 = 0;
+var held3 = false;
+async function withEnvironment(env, run10) {
+  if (held3 || env !== null && running2 > 0) {
+    throw new Error("runGateFiles: another call runs in this process with its own environment");
+  }
+  running2 += 1;
+  const saved = env === null ? null : { ...process.env };
+  if (env !== null) {
+    held3 = true;
+    replace(env);
+  }
+  try {
+    return await run10();
+  } finally {
+    if (saved !== null) {
+      replace(saved);
+      held3 = false;
+    }
+    running2 -= 1;
+  }
+}
+function replace(env) {
+  for (const name3 of Object.keys(process.env)) if (!(name3 in env)) delete process.env[name3];
+  for (const [name3, value] of Object.entries(env)) {
+    if (value === void 0) delete process.env[name3];
+    else process.env[name3] = value;
+  }
+}
+
+// src/cli/code-gate-files.ts
+async function runGateFiles(options) {
+  const effective = effectiveEnvironment(options);
+  if (effective !== null && options.store !== false) {
+    const allowlist = readPolicy(options.root).env.allowlist;
+    const outside2 = conditionsOutsideKey(effective, process.env, allowlist);
+    if (outside2.length > 0) {
+      throw new Error(
+        `runGateFiles: env sets ${outside2.join(", ")} otherwise than this process, outside the key's env.allowlist; a run under it must not store (store: false)`
+      );
+    }
+  }
+  return await withEnvironment(effective, () => gateFiles(options, process.env));
+}
+async function gateFiles(options, env) {
+  const { root, budgetSeconds } = options;
+  const note = options.note ?? (() => {
+  });
+  const head2 = await mergeBase(root, "HEAD");
+  const { policy, problems } = await loadBasePolicy(root, head2);
+  for (const problem of problems) note(problem);
+  const scope3 = resolveScope(policy.scope, []);
+  if ("error" in scope3) throw new Error(scope3.error);
+  const durations2 = storedDurations(root);
+  const collect2 = {
+    tests: options.files,
+    budgetSeconds,
+    adapters: options.adapters ?? ADAPTERS,
+    note,
+    children: policy.children,
+    // Files-only: no `inputs`, so no declared input selects a file (`temp-checkout.md` 5.2).
+    ...policy.prepares === void 0 ? {} : { prepares: policy.prepares },
+    scope: scope3,
+    ...options.output === void 0 ? {} : { output: options.output },
+    ...durations2 === null ? {} : { durations: durations2.of },
+    ...options.hostLoad === void 0 ? {} : { hostLoad: options.hostLoad },
+    ...options.chunkFiles === void 0 ? {} : { chunkFiles: options.chunkFiles },
+    ...progressHooks(options.progress)
+  };
+  const changed2 = namedOnly(head2);
+  try {
+    if (options.store === false) {
+      const evidence2 = await collectEvidence(root, changed2, collect2);
+      return { runs: evidence2.testFiles.map(fileRun), timedOut: evidence2.timedOut, budgetSeconds };
+    }
+    const collected = await collectWithStores(
+      root,
+      env,
+      changed2,
+      collect2,
+      [],
+      options.rerunFailures === true
+    );
+    await collected.keep();
+    const { evidence } = collected;
+    const notKept2 = [...collected.notKept()].map(([path, reason3]) => ({ path, reason: reason3 }));
+    const runs2 = evidence.testFiles.map(fileRun);
+    const kept6 = collected.kept().map(({ ref: ref3, key: key3 }) => ({ project: ref3.project, path: ref3.path, key: key3 }));
+    return { runs: runs2, timedOut: evidence.timedOut, budgetSeconds, notKept: notKept2, kept: kept6 };
+  } finally {
+    durations2?.close();
+  }
+}
+function namedOnly(head2) {
+  return {
+    ref: "HEAD",
+    baseCommit: head2,
+    headCommit: head2,
+    dirty: false,
+    paths: [],
+    functions: [],
+    counted: [],
+    inErrors: [],
+    uncounted: []
+  };
+}
+function fileRun(file) {
+  const base = {
+    runner: file.runner,
+    path: file.path,
+    from: file.from ?? "run",
+    skipped: file.skipped
+  };
+  if (file.completed) {
+    const failed7 = [...file.failures ?? file.failed.map((test) => ({ test, errors: [] }))];
+    failed7.sort((a, b) => compare(a.test, b.test));
+    return { ...base, outcome: failed7.length > 0 ? "failed" : "passed", failed: failed7 };
+  }
+  if (file.notPrepared === true)
+    return { ...base, outcome: "not-run", failed: [], reason: "prepare" };
+  if (file.notStarted === true || file.overBudget === true) {
+    return { ...base, outcome: "not-run", failed: [], reason: "budget" };
+  }
+  return { ...base, outcome: "not-finished", failed: [] };
+}
+function progressHooks(tell) {
+  if (tell === void 0) return {};
+  const runs2 = /* @__PURE__ */ new Map();
+  let kept6 = [];
+  let notKept2 = [];
+  const told2 = () => tell({ runs: [...runs2.values()], kept: kept6, notKept: notKept2 });
+  return {
+    ended: (files6) => {
+      for (const { ref: ref3, evidence } of files6) {
+        const run10 = { ...fileRun(evidence), project: ref3.project };
+        runs2.set(`${evidence.runner}\0${ref3.project}\0${ref3.path}`, run10);
+      }
+      told2();
+    },
+    decided: (so) => {
+      kept6 = so.kept.map(({ ref: ref3, key: key3 }) => ({ project: ref3.project, path: ref3.path, key: key3 }));
+      notKept2 = [...so.notKept];
+      told2();
+    }
+  };
+}
+
+// src/cli/status-at-run-child.ts
+var RUN_REQUEST_VARIABLE = "SQUEAL_STATUS_AT_RUN_REQUEST";
+var GRACE_SECONDS = 60;
+function noLoadRetry() {
+  return { oneMinute: null, cpus: availableParallelism9() };
+}
+function takeRunRequest(env = process.env) {
+  const value = env[RUN_REQUEST_VARIABLE];
+  if (value === void 0) return void 0;
+  delete env[RUN_REQUEST_VARIABLE];
+  return value;
+}
+async function runChild(request) {
+  const parent2 = takeParentPid();
+  if (parent2 !== void 0) watchParent(parent2);
+  const asked = JSON.parse(readFileSync100(request, "utf8"));
+  let answer4;
+  try {
+    const result = await runGateFiles({
+      root: asked.tree,
+      files: asked.files,
+      budgetSeconds: asked.budgetSeconds,
+      tempDir: asked.tempDir,
+      store: asked.store,
+      ...asked.rerunFailures === true ? { rerunFailures: true } : {},
+      ...asked.retry === false ? { hostLoad: noLoadRetry } : {},
+      ...asked.progress === void 0 ? {} : { progress: keeper2(asked.progress) },
+      note: (text3) => process.stderr.write(`squeal: ${text3}
+`),
+      output: () => {
+      }
+    });
+    answer4 = { result };
+  } catch (error) {
+    answer4 = { error: error instanceof Error ? error.message : String(error) };
+  }
+  writeFileSync34(asked.answer, JSON.stringify(answer4));
+  return 0;
+}
+function keeper2(path) {
+  const next = `${path}.next`;
+  return (record2) => {
+    try {
+      writeFileSync34(next, JSON.stringify(record2));
+      renameSync15(next, path);
+    } catch {
+    }
+  };
+}
+function recordAt(path) {
+  try {
+    return JSON.parse(readFileSync100(path, "utf8"));
+  } catch {
+    return void 0;
+  }
+}
+async function runInChild(run10) {
+  const [command, ...flags3] = run10.relaunch ?? [];
+  if (command === void 0) return { error: "no command to start the run's process with" };
+  const { checkout } = run10;
+  const request = join221(checkout.folder, "at-run-request.json");
+  const answer4 = join221(checkout.folder, "at-run-answer.json");
+  const progress2 = join221(checkout.folder, "at-run-record.json");
+  const asked = {
+    tree: checkout.tree,
+    files: run10.files,
+    budgetSeconds: run10.budgetSeconds,
+    tempDir: checkout.run,
+    answer: answer4,
+    store: run10.store,
+    ...run10.retry === void 0 ? {} : { retry: run10.retry },
+    ...run10.rerunFailures === true ? { rerunFailures: true } : {},
+    progress: progress2
+  };
+  writeFileSync34(request, JSON.stringify(asked));
+  rmSync43(answer4, { force: true });
+  rmSync43(progress2, { force: true });
+  const child = spawn22(command, [...flags3, "status", "--at", checkout.commit], {
+    cwd: checkout.tree,
+    env: {
+      ...run10.env,
+      [RUN_REQUEST_VARIABLE]: request,
+      [PARENT_PID_VARIABLE]: String(process.pid)
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true
+  });
+  const exited2 = new Promise((done) => {
+    child.once("error", (error) => done(`could not start: ${error.message}`));
+    child.once("exit", (code, signal3) => done(signal3 === null ? `exit ${code}` : `on ${signal3}`));
+  });
+  if (child.pid !== void 0) {
+    try {
+      recordGroup(checkout.folder, leaseProcess(child.pid));
+    } catch {
+    }
+  }
+  for (const pipe of [child.stdout, child.stderr]) {
+    pipe?.on("data", (chunk) => run10.forward(chunk.toString("utf8")));
+  }
+  const pid = child.pid;
+  let stopped2 = false;
+  const limit = setTimeout(
+    () => {
+      stopped2 = true;
+      if (pid !== void 0) void stopGroup(pid).catch(() => {
+      });
+    },
+    (run10.budgetSeconds + GRACE_SECONDS) * 1e3
+  );
+  const how2 = await exited2;
+  clearTimeout(limit);
+  if (pid !== void 0) await stopGroup(pid).catch(() => {
+  });
+  if (!existsSync84(answer4)) {
+    const error = `the run's process ended ${how2} with no answer`;
+    const record2 = recordAt(progress2);
+    return {
+      error,
+      ...stopped2 ? { stopped: true } : {},
+      ...record2 === void 0 ? {} : { record: record2 }
+    };
+  }
+  try {
+    return JSON.parse(readFileSync100(answer4, "utf8"));
+  } catch {
+    return { error: `the run's process ended ${how2} with an unreadable answer` };
+  }
+}
+
+// src/cli/status-at-run-outcome.ts
+init_compare();
 init_reverse_index();
 
 // src/cli/status-at-report.ts
@@ -132234,7 +132960,7 @@ init_policy2();
 init_slow();
 init_state2();
 init_store2();
-import { existsSync as existsSync82 } from "node:fs";
+import { existsSync as existsSync85 } from "node:fs";
 
 // src/cli/status-at-estimate-holder.ts
 init_user_config();
@@ -132346,7 +133072,7 @@ function sideWaits(storeRoot, sides) {
 var SIDE_NAMES = ["the commit worktree", "the working tree"];
 function waitOf2(store, side, ids) {
   const { root, id, queued } = side;
-  if (root === null || id === null || queued.length === 0 || !existsSync82(root)) return null;
+  if (root === null || id === null || queued.length === 0 || !existsSync85(root)) return null;
   const view = groupView(readPolicy(root));
   const groups3 = new Map(queued.map((ref3) => [view.of(ref3).name, view.of(ref3)]));
   const waits2 = [];
@@ -132522,8 +133248,6 @@ function estimateOf(files6, durationOf2, width = runWidth(files6.length)) {
 }
 
 // src/cli/status-at-run-select.ts
-import { existsSync as existsSync83 } from "node:fs";
-import { join as join219 } from "node:path";
 init_git();
 init_closure();
 init_reverse_index();
@@ -132569,20 +133293,6 @@ async function refuse(input, keyed, wanted) {
   const asked = new Set(wanted.map((f) => testFileId(f.ref)));
   for (const id of [...states.keys()]) if (!asked.has(id)) states.delete(id);
   return { run: run10, states };
-}
-async function needsOf(input) {
-  const { root, tree } = input;
-  const atCommit2 = await heldAt2(root, input.commit, input.within?.());
-  const atHead = await heldAt2(root, "HEAD", input.within?.());
-  return (file) => {
-    if (!("key" in file.at)) return null;
-    for (const path of file.at.loads ?? []) {
-      if (atCommit2.has(path) || input.copied?.has(path) === true) continue;
-      const generated = !atHead.has(path) && existsSync83(join219(root, path));
-      if (existsSync83(join219(tree, path)) || generated) return path;
-    }
-    return null;
-  };
 }
 async function changedSince4(root, commit) {
   const out2 = await runGit(root, ["diff", "--name-only", "--no-renames", "-z", commit, "HEAD"]);
@@ -133243,715 +133953,7 @@ function jsonAt(report4) {
 `;
 }
 
-// src/cli/status-at-after.ts
-function idOf3(root) {
-  return existsSync84(root) ? worktreeIdFor(root) : worktreeIdOfRealPath(root);
-}
-function reasonOf5(main2, queue) {
-  if (queue.root === null) return () => null;
-  const id = idOf3(queue.root);
-  const rows = new Map(main2.testFileKeys.list(id).map((row2) => [testFileId(row2.testFile), row2]));
-  const states = main2.knownStates.list(id, queue.files);
-  const setups = /* @__PURE__ */ new Map();
-  for (const s of main2.knownStates.list(id))
-    if (s.check.kind === "setup" && s.outcome === "fail")
-      setups.set(s.check.project, s.summary ?? "no text");
-  const asked = new Set(queue.files.map(testFileId));
-  return (ref3, key3) => {
-    const fileId3 = testFileId(ref3);
-    if (!asked.has(fileId3)) return null;
-    if (queue.pending.has(fileId3)) return { state: "no result", key: key3, pending: "queued" };
-    const row2 = rows.get(fileId3);
-    if (row2?.pending !== null && row2?.pending !== void 0)
-      return { state: "no result", key: key3, pending: row2.pending };
-    if (row2?.key !== null && row2?.key !== void 0 && row2.key !== key3 && resultsAt(main2, ref3, row2.key).length > 0)
-      return {
-        state: "not determined",
-        reason: `the daemon stored it at key ${row2.key.slice(0, 12)}, not at this call's ${key3.slice(0, 12)}`
-      };
-    const setup2 = setups.get(ref3.project);
-    if (setup2 !== void 0)
-      return { state: "not run", reason: "setup", setup: `${queue.groupOf(ref3)}: ${setup2}` };
-    const own2 = states.find(
-      (s) => s.check.testPath === ref3.path && s.check.project === ref3.project && s.summary !== null
-    );
-    if (own2?.validity === "unknown" && own2.summary !== null)
-      return { state: "not determined", reason: `its run kept no result: ${own2.summary}` };
-    return null;
-  };
-}
-function nowAfter(main2, current2, queue) {
-  if (main2 === null || queue.files.length === 0) return current2;
-  const reason3 = reasonOf5(main2, queue);
-  const states = /* @__PURE__ */ new Map();
-  for (const ref3 of queue.files) {
-    const now = current2(ref3);
-    if (now.state !== "no result" || now.pending !== void 0) continue;
-    const why2 = reason3(ref3, now.key);
-    if (why2 !== null) states.set(testFileId(ref3), why2);
-  }
-  return (ref3) => states.get(testFileId(ref3)) ?? current2(ref3);
-}
-
-// src/cli/status-at-commit-ask.ts
-import { setTimeout as sleep27 } from "node:timers/promises";
-init_policy2();
-init_reverse_index();
-init_slow();
-
-// src/cli/status-at-queue.ts
-init_policy2();
-init_reverse_index();
-init_slow();
-var NO_GROUP = () => "";
-var RECORD_WAIT_MS2 = 1e4;
-function unreached(files6, problem, late = false) {
-  const side = { root: null, files: files6, pending: /* @__PURE__ */ new Set(), problems: [problem] };
-  return { ...side, groupOf: NO_GROUP, ...late ? { late } : {} };
-}
-var NOTHING2 = {
-  root: null,
-  files: [],
-  pending: /* @__PURE__ */ new Set(),
-  problems: [],
-  groupOf: NO_GROUP
-};
-async function worktreeQueue(input, root) {
-  if (input.files.length === 0) return NOTHING2;
-  if (input.ask && input.started !== true) {
-    if (Date.now() >= input.askBy())
-      return unreached(
-        input.files,
-        "the call's wait ended before this worktree's daemon was asked (starting)",
-        true
-      );
-    const problem = await input.daemons.worktree(root, input.askBy());
-    if (problem !== null) return unreached(input.files, problem);
-  }
-  return queueSide({ ...input, root });
-}
-async function queueSide(input) {
-  const { daemons, root, files: files6, deadline, call: call3 } = input;
-  const view = groupView(readPolicy(root));
-  const groupOf6 = (ref3) => view.of(ref3).name;
-  const byGroup3 = /* @__PURE__ */ new Map();
-  for (const ref3 of files6) {
-    const group = groupOf6(ref3);
-    byGroup3.set(group, [...byGroup3.get(group) ?? [], ref3]);
-  }
-  const pending = /* @__PURE__ */ new Set();
-  const problems = [];
-  const waited = [];
-  let late = false;
-  for (const [group, refs2] of byGroup3) {
-    if (!input.ask) {
-      waited.push(...refs2);
-      continue;
-    }
-    const paths = [...new Set(refs2.map((ref3) => ref3.path))];
-    const bound = input.askBy();
-    if (Date.now() >= bound) {
-      problems.push(`group ${group}: not asked: the call's wait ended`);
-      late = true;
-      continue;
-    }
-    const asked = await daemons.ask(root, group, paths, bound, call3).catch((error) => ({ problem: String(error) }));
-    if (asked === "taken") waited.push(...refs2);
-    else if (asked === "pending") for (const ref3 of refs2) pending.add(testFileId(ref3));
-    else problems.push(`group ${group}: ${asked.problem}`);
-  }
-  const lateness = late ? { late } : {};
-  if (input.waits === false)
-    return { root, files: files6, pending, problems, groupOf: groupOf6, taken: waited, ...lateness };
-  if (waited.length > 0) {
-    const ended2 = await daemons.wait(root, waited, deadline).catch((error) => String(error));
-    if (ended2 !== null) problems.push(ended2);
-  }
-  return { root, files: files6, pending, problems, groupOf: groupOf6, ...lateness };
-}
-async function worktreeTwice(input, root, later) {
-  const first2 = await worktreeQueue({ ...input, waits: false }, root);
-  const ids = new Set(input.files.map(testFileId));
-  const extra = (await later).filter((ref3) => !ids.has(testFileId(ref3)));
-  const second = extra.length === 0 ? NOTHING2 : await worktreeQueue({ ...input, files: extra, waits: false }, root);
-  const files6 = [...first2.files, ...second.files];
-  const reached = first2.root ?? second.root;
-  const problems = [...first2.problems, ...second.problems];
-  const late = first2.late === true || second.late === true;
-  if (reached === null)
-    return files6.length === 0 ? NOTHING2 : unreached(files6, problems.join("; "), late);
-  const pending = /* @__PURE__ */ new Set([...first2.pending, ...second.pending]);
-  const taken2 = [...first2.taken ?? [], ...second.taken ?? []];
-  if (taken2.length > 0) {
-    const ended2 = await input.daemons.wait(reached, taken2, input.deadline).catch((error) => String(error));
-    if (ended2 !== null) problems.push(ended2);
-  }
-  const view = groupView(readPolicy(reached));
-  const groupOf6 = (ref3) => view.of(ref3).name;
-  return { root: reached, files: files6, pending, problems, groupOf: groupOf6, ...late ? { late } : {} };
-}
-
-// src/cli/status-at-commit-ask.ts
-var READ_EVERY_MS = 250;
-function groupsOf3(tree) {
-  const view = groupView(readPolicy(tree));
-  return (ref3) => view.of(ref3).name;
-}
-function notReached(problem, late) {
-  return { ...unreached([], problem, late), setup: null, asks: [], change: null };
-}
-async function askCommit(input) {
-  const { daemons, askBy, deadline, owner: owner2 } = input;
-  const tree = await daemons.commit({ ...input.commit, deadline: askBy });
-  if (typeof tree !== "string") return notReached(tree.problem, Date.now() >= askBy);
-  const ask2 = {
-    owner: owner2,
-    changed: input.changed,
-    named: input.named,
-    allMissing: input.allMissing,
-    // D4.9: an input generated in the caller's worktree counts as one git does not hold.
-    root: input.commit.root
-  };
-  const refused = await daemons.commitAsk(tree, ask2, askBy).catch((error) => String(error));
-  if (refused !== null) return { ...notReached(refused, false), root: tree };
-  const read7 = await readUntilQueued(daemons, tree, [owner2], askBy, deadline);
-  const own2 = read7.asks.find((a) => a.owner === owner2);
-  input.queued?.(own2?.phase === "queued" ? [...own2.files, ...own2.withResult ?? []] : []);
-  return { ...await waitFor(daemons, tree, read7, deadline), change: changeOf(input.changed) };
-}
-async function joinCommit(daemons, tree, bound, join249 = { listed: [], paths: null, sources: [], change: null, askBy: bound }) {
-  if (tree === null) return { ...NOTHING2, setup: null, asks: [], change: join249.change };
-  const read7 = await readUntilQueued(daemons, tree, void 0, bound, bound);
-  const readers = await readersAt(daemons, tree, read7, join249);
-  const keep = keeper(join249.paths, read7, readers);
-  const asks = read7.asks.map((ask2) => ({ ...ask2, files: ask2.files.filter(keep) }));
-  const began = join249.listed.filter(keep);
-  const joined2 = await waitFor(daemons, tree, { ...read7, asks }, bound, began);
-  return { ...joined2, change: join249.change, readers, began };
-}
-async function readersAt(daemons, tree, read7, join249) {
-  if (join249.sources.length === 0 || read7.setup?.phase !== "ready") return /* @__PURE__ */ new Map();
-  const asked = await daemons.now(tree, join249.sources, join249.askBy).catch(() => null);
-  return asked?.kind === "read" ? asked.readers ?? /* @__PURE__ */ new Map() : /* @__PURE__ */ new Map();
-}
-function keeper(paths, read7, readers) {
-  if (paths === null) return () => true;
-  const kept6 = read7.asks.flatMap((ask2) => paths.flatMap((path) => ask2.readers[path] ?? []));
-  const ids = new Set([...kept6, ...[...readers.values()].flat()].map(testFileId));
-  return (ref3) => selects3(paths, ref3.path) || ids.has(testFileId(ref3));
-}
-var WAKE_READ_MS = 250;
-async function wakeCommit(daemons, tree, deadline) {
-  if (daemons.commitWake === void 0 || Date.now() >= deadline) return false;
-  const wake = await daemons.commitWake(tree, deadline).catch(String);
-  if (typeof wake === "string") return false;
-  for (; ; ) {
-    const read7 = await daemons.commitRead(tree, [], deadline).catch(String);
-    if (typeof read7 === "string") return false;
-    if ((read7.wakesEnded ?? 0) >= wake) return true;
-    if (Date.now() >= deadline) return false;
-    await sleep27(Math.min(WAKE_READ_MS, Math.max(0, deadline - Date.now())));
-  }
-}
-async function readUntilQueued(daemons, tree, owners, askBy, deadline) {
-  for (; ; ) {
-    const answer4 = await daemons.commitRead(tree, owners, askBy).catch((error) => String(error));
-    if (typeof answer4 === "string") return { setup: null, asks: [], problem: answer4 };
-    const settled3 = answer4.asks.every((a) => a.phase === "queued" || a.phase === "failed");
-    const over2 = answer4.setup.phase === "failed" || answer4.setup.phase === "changed";
-    if (settled3 || over2 || Date.now() >= deadline)
-      return {
-        setup: answer4.setup,
-        asks: answer4.asks,
-        problem: null,
-        ...answer4.incomplete === void 0 ? {} : { incomplete: answer4.incomplete },
-        ...answer4.openFailed === void 0 ? {} : { openFailed: answer4.openFailed }
-      };
-    await sleep27(Math.min(READ_EVERY_MS, Math.max(0, deadline - Date.now())));
-  }
-}
-async function waitFor(daemons, tree, read7, bound, listed15 = []) {
-  const files6 = /* @__PURE__ */ new Map();
-  const pending = /* @__PURE__ */ new Set();
-  const problems = read7.problem === null ? [] : [read7.problem];
-  for (const ask2 of read7.asks) {
-    if (ask2.phase === "failed") problems.push(ask2.text ?? "the ask failed");
-    problems.push(...ask2.problems);
-    for (const ref3 of ask2.files) files6.set(testFileId(ref3), ref3);
-  }
-  for (const ref3 of listed15) files6.set(testFileId(ref3), ref3);
-  const queued = [
-    ...new Map(
-      [...read7.asks.filter((a) => a.phase === "queued").flatMap((a) => a.files), ...listed15].map(
-        (ref3) => [testFileId(ref3), ref3]
-      )
-    ).values()
-  ];
-  if (queued.length > 0) {
-    const ended2 = await daemons.wait(tree, queued, bound).catch((error) => String(error));
-    if (ended2 !== null) problems.push(ended2);
-  }
-  for (const ask2 of read7.asks)
-    if (ask2.phase === "waiting" || ask2.phase === "selecting")
-      for (const ref3 of ask2.files) pending.add(testFileId(ref3));
-  return {
-    root: tree,
-    files: [...files6.values()],
-    pending,
-    problems: [...new Set(problems)],
-    groupOf: groupsOf3(tree),
-    setup: read7.setup,
-    ...read7.incomplete === void 0 ? {} : { incomplete: read7.incomplete },
-    ...read7.openFailed === void 0 ? {} : { openFailed: read7.openFailed },
-    asks: read7.asks
-  };
-}
-
-// src/cli/proof-green-rows.ts
-function daemonKeyed(main2, tree, named4) {
-  if (main2 === null) return [];
-  const id = idOf3(tree);
-  const rows = main2.testFileKeys.list(id).filter((row2) => named4.has(row2.testFile.path));
-  return rows.map((row2) => ({ ref: row2.testFile, at: keyAt(main2, row2, id) }));
-}
-function keyAt(main2, row2, id) {
-  const ref3 = row2.testFile;
-  if (row2.key === null)
-    return notDetermined("its commit daemon could not key it (a runner call failed there)");
-  const loads2 = loadsOf3(main2, ref3, row2.key, id);
-  if (loads2 === null) return notDetermined("its closure at the commit is not stored for its key");
-  return { key: row2.key, stored: resultsAt(main2, ref3, row2.key), loads: loads2 };
-}
-function loadsOf3(main2, ref3, key3, id) {
-  const record2 = main2.testFiles.get(ref3);
-  if (record2 === null) return null;
-  const writer = record2.updatedBy;
-  if (writer !== id) {
-    const [theirs] = main2.testFileKeys.list(writer, [ref3]);
-    if (theirs?.key !== key3) return null;
-  }
-  return [...record2.closure.paths].sort(compare);
-}
-function notDetermined(detail2) {
-  return { notDetermined: { reason: "unlisted", detail: detail2 } };
-}
-function liveRows(main2, tree, refs2) {
-  if (main2 === null || refs2.length === 0) return /* @__PURE__ */ new Map();
-  const rows = main2.testFileKeys.list(idOf3(tree), refs2);
-  return new Map(rows.map((row2) => [testFileId(row2.testFile), row2]));
-}
-async function wokenKeyed(daemons, root, tree, named4, by) {
-  const read7 = () => withStores(commonDirOf(root), async (main2) => ({
-    keyed: daemonKeyed(main2, tree, named4),
-    done: main2 === null || listingDone(main2, idOf3(tree))
-  }));
-  const first2 = await read7();
-  const keyed = new Set(first2.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
-  const missing2 = [...named4].filter((path) => !keyed.has(path)).sort(compare);
-  if (first2.done || missing2.length === 0) return first2.keyed;
-  return await wakeCommit(daemons, tree, by) ? (await read7()).keyed : first2.keyed;
-}
-async function openFailedOf(daemons, tree, by) {
-  if (Date.now() >= by) return void 0;
-  const read7 = await daemons.commitRead(tree, [], by).catch(String);
-  return typeof read7 === "string" ? void 0 : read7.openFailed;
-}
-
-// src/cli/proof-green-run.ts
-init_reverse_index();
-
-// src/cli/proof-run.ts
-init_runtime2();
-import { join as join222 } from "node:path";
-init_policy2();
-init_compare();
-init_reverse_index();
-
-// src/core/proof/own-home.ts
-import { constants as constants15, copyFileSync as copyFileSync5, lstatSync as lstatSync14, mkdirSync as mkdirSync36, readdirSync as readdirSync51 } from "node:fs";
-import { isAbsolute as isAbsolute35, join as join220, relative as relative40, resolve as resolve53, sep as sep43 } from "node:path";
-var OutOfBudget = class extends Error {
-  constructor() {
-    super("the budget ended while the kept paths were copied into the own HOME");
-  }
-};
-var over = (deadline) => deadline !== void 0 && performance.now() > deadline;
-function within2(path, folder) {
-  return folder === "" || path === folder || path.startsWith(`${folder}/`);
-}
-function placeKeep(given2, cwd, home, hidden, deadline) {
-  const problem = (why2) => ({ usage: `--home-keep ${given2}: ${why2}` });
-  if (home === void 0 || home === "") return problem("HOME is not set");
-  const rel2 = relative40(resolve53(home), resolve53(cwd, given2));
-  if (rel2 === ".." || rel2.startsWith(`..${sep43}`) || isAbsolute35(rel2))
-    return problem("only a path under HOME can be kept");
-  const path = rel2.split(sep43).join("/");
-  const hiding = hidden.find((h) => within2(path, h));
-  if (hiding !== void 0)
-    return problem(`it lies in the hidden path ${hiding === "" ? "HOME" : `~/${hiding}`}`);
-  const link2 = linkIn(home, path, hidden, deadline);
-  if (link2 === void 0) return problem("no such file or folder");
-  if (link2 !== null) return problem(`~/${link2} is a link; a kept path must hold none`);
-  return { given: given2, path };
-}
-function linkIn(home, path, hidden, deadline) {
-  const parts3 = path === "" ? [] : path.split("/");
-  for (let at2 = 1; at2 < parts3.length; at2++) {
-    const above = parts3.slice(0, at2).join("/");
-    const stats = lstatSync14(join220(home, above), { throwIfNoEntry: false });
-    if (stats === void 0) return void 0;
-    if (stats.isSymbolicLink() || !stats.isDirectory()) return above;
-  }
-  if (over(deadline)) return null;
-  return linkBelow(home, path, hidden, deadline);
-}
-function linkBelow(home, path, hidden, deadline) {
-  if (hidden.some((h) => within2(path, h)) || over(deadline)) return null;
-  const stats = lstatSync14(join220(home, path), { throwIfNoEntry: false });
-  if (stats === void 0) return void 0;
-  if (stats.isSymbolicLink()) return path;
-  if (!stats.isDirectory()) return null;
-  for (const name3 of readdirSync51(join220(home, path))) {
-    const found4 = linkBelow(home, path === "" ? name3 : `${path}/${name3}`, hidden, deadline);
-    if (found4 !== null && found4 !== void 0) return found4;
-  }
-  return null;
-}
-function ownHome(home, hidden, keep, into, deadline) {
-  mkdirSync36(into, { recursive: true });
-  const sorted6 = [...new Set(keep)].sort();
-  const roots = sorted6.filter((path, at2) => !sorted6.slice(0, at2).some((k) => within2(path, k)));
-  for (const path of roots) {
-    const parts3 = path === "" ? [] : path.split("/");
-    for (let at2 = 1; at2 < parts3.length; at2++) {
-      const above = parts3.slice(0, at2).join("/");
-      const stats = lstatSync14(join220(home, above));
-      if (stats.isSymbolicLink() || !stats.isDirectory())
-        throw new Error(`~/${above} is not a folder; the kept ~/${path} is not copied`);
-      mkdirSync36(join220(into, above), { recursive: true });
-    }
-    copyTree(home, into, path, hidden, deadline);
-  }
-}
-function copyTree(home, into, path, hidden, deadline) {
-  if (hidden.some((h) => within2(path, h))) return;
-  if (over(deadline)) throw new OutOfBudget();
-  const from = join220(home, path);
-  const stats = lstatSync14(from);
-  if (stats.isSymbolicLink()) throw new Error(`~/${path} is a link; a kept path must hold none`);
-  if (stats.isDirectory()) {
-    if (path !== "") mkdirSync36(join220(into, path), { recursive: true });
-    for (const name3 of readdirSync51(from))
-      copyTree(home, into, path === "" ? name3 : `${path}/${name3}`, hidden, deadline);
-  } else if (stats.isFile()) {
-    copyFileSync5(from, join220(into, path), constants15.COPYFILE_EXCL);
-  }
-}
-
-// src/cli/status-at-run-child.ts
-import { spawn as spawn22 } from "node:child_process";
-import { existsSync as existsSync85, readFileSync as readFileSync100, renameSync as renameSync15, rmSync as rmSync43, writeFileSync as writeFileSync34 } from "node:fs";
-import { availableParallelism as availableParallelism9 } from "node:os";
-import { join as join221 } from "node:path";
-
-// src/cli/code-gate-files.ts
-init_policy2();
-init_compare();
-
-// src/cli/code-gate-files-env.ts
-init_compare();
-function effectiveEnvironment(call3) {
-  if (call3.env === void 0 && call3.tempDir === void 0) return null;
-  const env = { ...call3.env ?? process.env };
-  for (const [name3, value] of Object.entries(env)) if (value === void 0) delete env[name3];
-  if (call3.tempDir !== void 0) env.TMPDIR = call3.tempDir;
-  return env;
-}
-function conditionsOutsideKey(env, base, allowlist) {
-  const keyed = /* @__PURE__ */ new Set([...allowlist, "TMPDIR"]);
-  const names9 = /* @__PURE__ */ new Set([...Object.keys(env), ...Object.keys(base)]);
-  return [...names9].filter((name3) => !keyed.has(name3) && env[name3] !== base[name3]).sort(compare);
-}
-var running2 = 0;
-var held3 = false;
-async function withEnvironment(env, run10) {
-  if (held3 || env !== null && running2 > 0) {
-    throw new Error("runGateFiles: another call runs in this process with its own environment");
-  }
-  running2 += 1;
-  const saved = env === null ? null : { ...process.env };
-  if (env !== null) {
-    held3 = true;
-    replace(env);
-  }
-  try {
-    return await run10();
-  } finally {
-    if (saved !== null) {
-      replace(saved);
-      held3 = false;
-    }
-    running2 -= 1;
-  }
-}
-function replace(env) {
-  for (const name3 of Object.keys(process.env)) if (!(name3 in env)) delete process.env[name3];
-  for (const [name3, value] of Object.entries(env)) {
-    if (value === void 0) delete process.env[name3];
-    else process.env[name3] = value;
-  }
-}
-
-// src/cli/code-gate-files.ts
-async function runGateFiles(options) {
-  const effective = effectiveEnvironment(options);
-  if (effective !== null && options.store !== false) {
-    const allowlist = readPolicy(options.root).env.allowlist;
-    const outside2 = conditionsOutsideKey(effective, process.env, allowlist);
-    if (outside2.length > 0) {
-      throw new Error(
-        `runGateFiles: env sets ${outside2.join(", ")} otherwise than this process, outside the key's env.allowlist; a run under it must not store (store: false)`
-      );
-    }
-  }
-  return await withEnvironment(effective, () => gateFiles(options, process.env));
-}
-async function gateFiles(options, env) {
-  const { root, budgetSeconds } = options;
-  const note = options.note ?? (() => {
-  });
-  const head2 = await mergeBase(root, "HEAD");
-  const { policy, problems } = await loadBasePolicy(root, head2);
-  for (const problem of problems) note(problem);
-  const scope3 = resolveScope(policy.scope, []);
-  if ("error" in scope3) throw new Error(scope3.error);
-  const durations2 = storedDurations(root);
-  const collect2 = {
-    tests: options.files,
-    budgetSeconds,
-    adapters: options.adapters ?? ADAPTERS,
-    note,
-    children: policy.children,
-    // Files-only: no `inputs`, so no declared input selects a file (`temp-checkout.md` 5.2).
-    ...policy.prepares === void 0 ? {} : { prepares: policy.prepares },
-    scope: scope3,
-    ...options.output === void 0 ? {} : { output: options.output },
-    ...durations2 === null ? {} : { durations: durations2.of },
-    ...options.hostLoad === void 0 ? {} : { hostLoad: options.hostLoad },
-    ...options.chunkFiles === void 0 ? {} : { chunkFiles: options.chunkFiles },
-    ...progressHooks(options.progress)
-  };
-  const changed2 = namedOnly(head2);
-  try {
-    if (options.store === false) {
-      const evidence2 = await collectEvidence(root, changed2, collect2);
-      return { runs: evidence2.testFiles.map(fileRun), timedOut: evidence2.timedOut, budgetSeconds };
-    }
-    const collected = await collectWithStores(
-      root,
-      env,
-      changed2,
-      collect2,
-      [],
-      options.rerunFailures === true
-    );
-    await collected.keep();
-    const { evidence } = collected;
-    const notKept2 = [...collected.notKept()].map(([path, reason3]) => ({ path, reason: reason3 }));
-    const runs2 = evidence.testFiles.map(fileRun);
-    const kept6 = collected.kept().map(({ ref: ref3, key: key3 }) => ({ project: ref3.project, path: ref3.path, key: key3 }));
-    return { runs: runs2, timedOut: evidence.timedOut, budgetSeconds, notKept: notKept2, kept: kept6 };
-  } finally {
-    durations2?.close();
-  }
-}
-function namedOnly(head2) {
-  return {
-    ref: "HEAD",
-    baseCommit: head2,
-    headCommit: head2,
-    dirty: false,
-    paths: [],
-    functions: [],
-    counted: [],
-    inErrors: [],
-    uncounted: []
-  };
-}
-function fileRun(file) {
-  const base = {
-    runner: file.runner,
-    path: file.path,
-    from: file.from ?? "run",
-    skipped: file.skipped
-  };
-  if (file.completed) {
-    const failed7 = [...file.failures ?? file.failed.map((test) => ({ test, errors: [] }))];
-    failed7.sort((a, b) => compare(a.test, b.test));
-    return { ...base, outcome: failed7.length > 0 ? "failed" : "passed", failed: failed7 };
-  }
-  if (file.notPrepared === true)
-    return { ...base, outcome: "not-run", failed: [], reason: "prepare" };
-  if (file.notStarted === true || file.overBudget === true) {
-    return { ...base, outcome: "not-run", failed: [], reason: "budget" };
-  }
-  return { ...base, outcome: "not-finished", failed: [] };
-}
-function progressHooks(tell) {
-  if (tell === void 0) return {};
-  const runs2 = /* @__PURE__ */ new Map();
-  let kept6 = [];
-  let notKept2 = [];
-  const told2 = () => tell({ runs: [...runs2.values()], kept: kept6, notKept: notKept2 });
-  return {
-    ended: (files6) => {
-      for (const { ref: ref3, evidence } of files6) {
-        const run10 = { ...fileRun(evidence), project: ref3.project };
-        runs2.set(`${evidence.runner}\0${ref3.project}\0${ref3.path}`, run10);
-      }
-      told2();
-    },
-    decided: (so) => {
-      kept6 = so.kept.map(({ ref: ref3, key: key3 }) => ({ project: ref3.project, path: ref3.path, key: key3 }));
-      notKept2 = [...so.notKept];
-      told2();
-    }
-  };
-}
-
-// src/cli/status-at-run-child.ts
-var RUN_REQUEST_VARIABLE = "SQUEAL_STATUS_AT_RUN_REQUEST";
-var GRACE_SECONDS = 60;
-function noLoadRetry() {
-  return { oneMinute: null, cpus: availableParallelism9() };
-}
-function takeRunRequest(env = process.env) {
-  const value = env[RUN_REQUEST_VARIABLE];
-  if (value === void 0) return void 0;
-  delete env[RUN_REQUEST_VARIABLE];
-  return value;
-}
-async function runChild(request) {
-  const parent2 = takeParentPid();
-  if (parent2 !== void 0) watchParent(parent2);
-  const asked = JSON.parse(readFileSync100(request, "utf8"));
-  let answer4;
-  try {
-    const result = await runGateFiles({
-      root: asked.tree,
-      files: asked.files,
-      budgetSeconds: asked.budgetSeconds,
-      tempDir: asked.tempDir,
-      store: asked.store,
-      ...asked.rerunFailures === true ? { rerunFailures: true } : {},
-      ...asked.retry === false ? { hostLoad: noLoadRetry } : {},
-      ...asked.progress === void 0 ? {} : { progress: keeper2(asked.progress) },
-      note: (text3) => process.stderr.write(`squeal: ${text3}
-`),
-      output: () => {
-      }
-    });
-    answer4 = { result };
-  } catch (error) {
-    answer4 = { error: error instanceof Error ? error.message : String(error) };
-  }
-  writeFileSync34(asked.answer, JSON.stringify(answer4));
-  return 0;
-}
-function keeper2(path) {
-  const next = `${path}.next`;
-  return (record2) => {
-    try {
-      writeFileSync34(next, JSON.stringify(record2));
-      renameSync15(next, path);
-    } catch {
-    }
-  };
-}
-function recordAt(path) {
-  try {
-    return JSON.parse(readFileSync100(path, "utf8"));
-  } catch {
-    return void 0;
-  }
-}
-async function runInChild(run10) {
-  const [command, ...flags3] = run10.relaunch ?? [];
-  if (command === void 0) return { error: "no command to start the run's process with" };
-  const { checkout } = run10;
-  const request = join221(checkout.folder, "at-run-request.json");
-  const answer4 = join221(checkout.folder, "at-run-answer.json");
-  const progress2 = join221(checkout.folder, "at-run-record.json");
-  const asked = {
-    tree: checkout.tree,
-    files: run10.files,
-    budgetSeconds: run10.budgetSeconds,
-    tempDir: checkout.run,
-    answer: answer4,
-    store: run10.store,
-    ...run10.retry === void 0 ? {} : { retry: run10.retry },
-    ...run10.rerunFailures === true ? { rerunFailures: true } : {},
-    progress: progress2
-  };
-  writeFileSync34(request, JSON.stringify(asked));
-  rmSync43(answer4, { force: true });
-  rmSync43(progress2, { force: true });
-  const child = spawn22(command, [...flags3, "status", "--at", checkout.commit], {
-    cwd: checkout.tree,
-    env: {
-      ...run10.env,
-      [RUN_REQUEST_VARIABLE]: request,
-      [PARENT_PID_VARIABLE]: String(process.pid)
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: true
-  });
-  const exited2 = new Promise((done) => {
-    child.once("error", (error) => done(`could not start: ${error.message}`));
-    child.once("exit", (code, signal3) => done(signal3 === null ? `exit ${code}` : `on ${signal3}`));
-  });
-  if (child.pid !== void 0) {
-    try {
-      recordGroup(checkout.folder, leaseProcess(child.pid));
-    } catch {
-    }
-  }
-  for (const pipe of [child.stdout, child.stderr]) {
-    pipe?.on("data", (chunk) => run10.forward(chunk.toString("utf8")));
-  }
-  const pid = child.pid;
-  let stopped2 = false;
-  const limit = setTimeout(
-    () => {
-      stopped2 = true;
-      if (pid !== void 0) void stopGroup(pid).catch(() => {
-      });
-    },
-    (run10.budgetSeconds + GRACE_SECONDS) * 1e3
-  );
-  const how2 = await exited2;
-  clearTimeout(limit);
-  if (pid !== void 0) await stopGroup(pid).catch(() => {
-  });
-  if (!existsSync85(answer4)) {
-    const error = `the run's process ended ${how2} with no answer`;
-    const record2 = recordAt(progress2);
-    return {
-      error,
-      ...stopped2 ? { stopped: true } : {},
-      ...record2 === void 0 ? {} : { record: record2 }
-    };
-  }
-  try {
-    return JSON.parse(readFileSync100(answer4, "utf8"));
-  } catch {
-    return { error: `the run's process ended ${how2} with an unreadable answer` };
-  }
-}
-
 // src/cli/status-at-run-outcome.ts
-init_compare();
-init_reverse_index();
 async function outcomesOf2(input) {
   const { answer: answer4, commit } = input;
   const states = /* @__PURE__ */ new Map();
