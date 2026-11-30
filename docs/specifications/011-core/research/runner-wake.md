@@ -120,8 +120,13 @@ export class RunnerWake {
   take<A, P>(request: Request<A, P>): Promise<A>;
   /** Outside any lock turn. `null`: nothing opens, the asker goes on in this turn; else it resolves once open and caught up. */
   ask(asker: Asker): Promise<void> | null;
-  /** Inside the caller's lock turn: what must run in the turn runs now, the rest after it, tracked. */
-  inTurn(asker: TurnAsker, turn: { readonly context: SchedulerContext; readonly ledger: Ledger }): Promise<void>;
+  /**
+   * Inside the caller's lock turn: what must run in the turn runs now, the rest after it, tracked.
+   * As built (review `reviews/0.1.692.md` S2): an asker whose part in the turn awaits nothing answers
+   * synchronously, as the code before the move did. `start` gives a promise, `head-move` a promise or
+   * `null` (no commit group owes a baseline), `retry-taken`, `revision` and `commit-ask` nothing.
+   */
+  inTurn(asker: TurnAsker, turn: { readonly context: SchedulerContext; readonly ledger: Ledger }): Promise<void> | null | void;
   /** `deferred`: background runner work is owed, not queued (D14.2). `holdsTiers`: the admission fact `remoteDormant` (D28.5). */
   facts(): { readonly deferred: boolean; readonly holdsTiers: boolean };
   /** D29.1: the dormant listing was applied, dropped or never started. */
