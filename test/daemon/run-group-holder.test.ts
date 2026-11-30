@@ -249,12 +249,11 @@ describe("what holds a request, through the front desk (row 011-302)", () => {
     });
   });
 
-  it("posts no run-group-held message while no request waits", async () => {
+  it("posts no progress message while no request waits", async () => {
     const posted = vi.spyOn(Worker.prototype, "postMessage");
     const heldPosts = () =>
-      posted.mock.calls.filter(
-        ([message]) => (message as { type: string }).type === "run-group-held",
-      ).length;
+      posted.mock.calls.filter(([message]) => (message as { type: string }).type === "progress")
+        .length;
     const { lock, scheduler, hold } = lockedScheduler();
     const { socketPath } = await open(true, (group, held) => requestGroup(scheduler, group, held));
     await turnOver(lock);

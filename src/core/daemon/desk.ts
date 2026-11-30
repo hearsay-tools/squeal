@@ -3,12 +3,18 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { CommitSnapshot } from "../types/commit-ask.js";
 import type { DaemonPhase } from "../types/daemon.js";
-import type { FailedOutcome } from "../types/daemon-writes.js";
 import { CommitDesk } from "./commit-desk.js";
 import type { DeskIdentity, FromDesk, ToDesk } from "./desk-messages.js";
 import { createHandlers } from "./handlers.js";
-import type { DaemonRequests, DeskLifecycle } from "./requests-port.js";
-import { GROUP_NOT_SUPPORTED, type Held, MainSteps } from "./run-group.js";
+import {
+  type DaemonRequests,
+  type DeskLifecycle,
+  type MethodRule,
+  PORT_METHODS,
+  type PortMethod,
+} from "./requests-port.js";
+import { rpcServer } from "./requests-rpc.js";
+import { MainSteps } from "./run-group.js";
 import { createDaemonServer } from "./server.js";
 
 /** The daemon's socket, answering for the main thread. */
@@ -128,62 +134,20 @@ export function guarded(events: DeskEvents): DeskEvents {
         return Promise.reject(error);
       }
     };
-  const {
-    onNudge,
-    requestRetries,
-    requestPromotion,
-    requestFocus,
-    requestGroup,
-    requestHold,
-    requestResume,
-    requestRemoteSleep,
-    commitAsk,
-    requestWrite,
-    onWriteWait,
-    requestImport,
-    requestKeep,
-  } = events;
-  return {
-    onActivity: safe(events.onActivity),
-    ...(onNudge === undefined ? {} : { onNudge: safe(onNudge) }),
-    ...(requestRetries === undefined ? {} : { requestRetries: asked(requestRetries) }),
-    ...(requestPromotion === undefined ? {} : { requestPromotion: asked(requestPromotion) }),
-    ...(requestFocus === undefined ? {} : { requestFocus: asked(requestFocus) }),
-    requestFullSuite: asked(events.requestFullSuite),
-    requestSlowSuite: asked(events.requestSlowSuite),
-    ...(requestGroup === undefined ? {} : { requestGroup: asked(requestGroup) }),
-    requestSync: asked(events.requestSync),
-    ...(requestHold === undefined ? {} : { requestHold: asked(requestHold) }),
-    ...(requestResume === undefined ? {} : { requestResume: asked(requestResume) }),
-    ...(requestRemoteSleep === undefined ? {} : { requestRemoteSleep: asked(requestRemoteSleep) }),
-    ...(commitAsk === undefined ? {} : { commitAsk: safe(commitAsk) }),
-    ...(requestWrite === undefined ? {} : { requestWrite: asked(requestWrite) }),
-    ...(onWriteWait === undefined ? {} : { onWriteWait: safe(onWriteWait) }),
-    ...(requestImport === undefined ? {} : { requestImport: asked(requestImport) }),
-    ...(requestKeep === undefined ? {} : { requestKeep: asked(requestKeep) }),
-    onStop: safe(events.onStop),
-    onStepDown: safe(events.onStepDown),
+  const out: Record<string, unknown> = {
+    ...(events.onWriteWait === undefined ? {} : { onWriteWait: safe(events.onWriteWait) }),
     onFailure: safe(events.onFailure),
     onError: caught,
   };
-}
-
-const NO_WRITES = "this daemon takes no writes";
-const NO_IMPORTS = "this daemon takes no imports";
-const NO_KEEPS = "this daemon takes no kept files";
-
-/**
- * Row 021-20: posts how a request the main thread ran ended (`import`,
- * `keep`); one it rejected, or one this daemon has no event for, as failed.
- */
-function relay<O>(
-  run: Promise<O> | undefined,
-  missing: string,
-  post: (outcome: O | FailedOutcome) => void,
-): void {
-  (run ?? Promise.reject(new Error(missing))).then(post, (error: unknown) =>
-    post({ failed: error instanceof Error ? error.message : String(error) }),
-  );
+  for (const [method, rule] of Object.entries(PORT_METHODS) as [PortMethod, MethodRule][]) {
+    const fn = events[method];
+    if (fn === undefined) continue;
+    out[method] =
+      rule.kind === "tell"
+        ? safe(fn as (...args: unknown[]) => void)
+        : asked(fn as (...args: unknown[]) => Promise<unknown>);
+  }
+  return out as unknown as DeskEvents;
 }
 
 async function inWorker(
@@ -192,6 +156,7 @@ async function inWorker(
   events: DeskEvents,
 ): Promise<FrontDesk> {
   const post = (message: ToDesk) => worker.postMessage(message);
+  const handleCall = rpcServer(events, events, post);
   let listening = false;
   let closing = false;
   let closed: (() => void) | null = null;
@@ -205,146 +170,8 @@ async function inWorker(
         case "failed":
           reject(new Error(message.error));
           return;
-        case "activity":
-          events.onActivity();
-          return;
-        case "nudge":
-          events.onNudge?.();
-          return;
-        case "retry":
-          events.requestRetries?.().catch(() => {});
-          return;
-        case "promote":
-          events
-            .requestPromotion?.(
-              message.testFiles,
-              message.withinMs,
-              message.wakeCatchUp,
-              message.selected,
-            )
-            .catch(() => {});
-          return;
-        case "focus":
-          events.requestFocus?.(message.testFiles, message.texts, message.withinMs).catch(() => {});
-          return;
-        case "run-all":
-          events.requestFullSuite(message.request).then(
-            (checkpoint) =>
-              post({ type: "run-all-result", id: message.id, checkpoint, error: null }),
-            (error: unknown) =>
-              post({
-                type: "run-all-result",
-                id: message.id,
-                checkpoint: null,
-                error: String(error),
-              }),
-          );
-          return;
-        case "run-slow":
-          events.requestSlowSuite().then(
-            (requested) =>
-              post({ type: "run-slow-result", id: message.id, requested, error: null }),
-            (error: unknown) =>
-              post({
-                type: "run-slow-result",
-                id: message.id,
-                requested: null,
-                error: error instanceof Error ? error.message : String(error),
-              }),
-          );
-          return;
-        case "run-group": {
-          // Row 011-302: posted only while the request waits; the daemon stops telling once taken.
-          const held: Held = (holder) => post({ type: "run-group-held", id: message.id, holder });
-          (
-            events.requestGroup?.(message.group, held, message.paths, message.options) ??
-            Promise.reject(new Error(GROUP_NOT_SUPPORTED))
-          ).then(
-            (requested) =>
-              post({ type: "run-group-result", id: message.id, requested, error: null }),
-            (error: unknown) =>
-              post({
-                type: "run-group-result",
-                id: message.id,
-                requested: null,
-                error: error instanceof Error ? error.message : String(error),
-              }),
-          );
-          return;
-        }
-        case "sync":
-          events.requestSync(message.paths, message.read).then(
-            (answer) => post({ type: "sync-result", id: message.id, answer, error: null }),
-            (error: unknown) =>
-              post({
-                type: "sync-result",
-                id: message.id,
-                answer: null,
-                error: error instanceof Error ? error.message : String(error),
-              }),
-          );
-          return;
-        case "hold":
-          (events.requestHold?.() ?? Promise.reject(new Error("this daemon cannot hold"))).then(
-            (holding) => post({ type: "hold-result", id: message.id, holding, error: null }),
-            (error: unknown) =>
-              post({
-                type: "hold-result",
-                id: message.id,
-                holding: null,
-                error: error instanceof Error ? error.message : String(error),
-              }),
-          );
-          return;
-        case "remote-sleep":
-          (
-            events.requestRemoteSleep?.() ??
-            Promise.reject(new Error("this daemon has no remote lane to sleep"))
-          ).then(
-            (outcome) =>
-              post({ type: "remote-sleep-result", id: message.id, outcome, error: null }),
-            (error: unknown) =>
-              post({
-                type: "remote-sleep-result",
-                id: message.id,
-                outcome: null,
-                error: error instanceof Error ? error.message : String(error),
-              }),
-          );
-          return;
-        case "resume":
-          events.requestResume?.().catch(() => {});
-          return;
-        case "commit-ask":
-          events.commitAsk?.(message.request);
-          return;
-        case "write":
-          events.onWriteWait?.(Math.max(0, Date.now() - message.queuedAt));
-          (events.requestWrite?.(message.batch) ?? Promise.reject(new Error(NO_WRITES))).then(
-            () => post({ type: "write-result", id: message.id, error: null }),
-            (error: unknown) =>
-              post({
-                type: "write-result",
-                id: message.id,
-                error: error instanceof Error ? error.message : String(error),
-              }),
-          );
-          return;
-        case "import":
-          relay(events.requestImport?.(message.request), NO_IMPORTS, (outcome) =>
-            post({ type: "import-result", id: message.id, outcome }),
-          );
-          return;
-        case "keep":
-          relay(events.requestKeep?.(message.request), NO_KEEPS, (outcome) =>
-            post({ type: "keep-result", id: message.id, outcome }),
-          );
-          return;
-        case "stop":
-          events.onStop();
-          return;
-        case "step-down":
-          events.onStepDown(message.version);
+        case "call":
+          handleCall(message);
           return;
         case "closed":
           closed?.();
@@ -383,52 +210,49 @@ async function inWorker(
     },
   };
 }
+
 async function inThread(identity: DeskIdentity, events: DeskEvents): Promise<FrontDesk> {
   let phase: DaemonPhase = "starting";
   const steps = new MainSteps();
-  const { commitAsk } = events;
+  const {
+    commitAsk,
+    requestWrite,
+    requestImport,
+    requestKeep,
+    onWriteWait: _onWriteWait,
+    onFailure: _onFailure,
+    onError: _onError,
+    ...common
+  } = events;
   const commitDesk =
     identity.commit === true && commitAsk !== undefined
       ? new CommitDesk(commitAsk, commitAsk)
       : null;
+  const store =
+    identity.storeSchema === undefined
+      ? {}
+      : {
+          ...(requestWrite === undefined
+            ? {}
+            : { requestWrite, storeSchema: identity.storeSchema }),
+          ...(requestImport === undefined
+            ? {}
+            : { requestImport, storeSchema: identity.storeSchema }),
+          ...(requestKeep === undefined ? {} : { requestKeep, storeSchema: identity.storeSchema }),
+        };
   const server = await createDaemonServer(
     identity.socketPath,
     createHandlers({
+      ...common,
       worktreeId: identity.worktreeId,
       root: identity.root,
       squealVersion: identity.squealVersion,
       startedAt: identity.startedAt,
       token: identity.token,
       phase: () => phase,
-      requestFullSuite: events.requestFullSuite,
-      requestSlowSuite: events.requestSlowSuite,
-      ...(events.requestGroup === undefined ? {} : { requestGroup: events.requestGroup }),
       mainStep: () => steps.current(),
-      requestSync: events.requestSync,
-      ...(events.requestHold === undefined ? {} : { requestHold: events.requestHold }),
-      ...(events.requestResume === undefined ? {} : { requestResume: events.requestResume }),
-      ...(events.requestRemoteSleep === undefined
-        ? {}
-        : { requestRemoteSleep: events.requestRemoteSleep }),
       ...(commitDesk === null ? {} : { commitDesk }),
-      onActivity: events.onActivity,
-      ...(events.onNudge === undefined ? {} : { onNudge: events.onNudge }),
-      ...(events.requestRetries === undefined ? {} : { requestRetries: events.requestRetries }),
-      ...(events.requestPromotion === undefined
-        ? {}
-        : { requestPromotion: events.requestPromotion }),
-      ...(events.requestFocus === undefined ? {} : { requestFocus: events.requestFocus }),
-      onStop: events.onStop,
-      onStepDown: events.onStepDown,
-      ...(events.requestWrite === undefined || identity.storeSchema === undefined
-        ? {}
-        : { requestWrite: events.requestWrite, storeSchema: identity.storeSchema }),
-      ...(events.requestImport === undefined || identity.storeSchema === undefined
-        ? {}
-        : { requestImport: events.requestImport, storeSchema: identity.storeSchema }),
-      ...(events.requestKeep === undefined || identity.storeSchema === undefined
-        ? {}
-        : { requestKeep: events.requestKeep, storeSchema: identity.storeSchema }),
+      ...store,
     }),
   );
   return {
