@@ -11,6 +11,7 @@ Spec folder `specifications/021-remote-store-and-execution/` (stage: research; t
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 021-15 proof on a real second machine | boat.dev part done (`research/boat-trial.md`, researcher d649a293, 2026-11-12: lane works over a real network, not usable as shipped: D1 coverage refuses every remote run, D2 Git-reading tests store false failures, D3 a resume onto a new machine refuses every run, D4 `~/.cache` lost; sandbox stopped, cost $0.0502 of plan hours; fix rows 021-22 to 021-25 done in 0.1.454 and 0.1.457); the team LXC host later (`tasks/021-15-host.md`) | This repository over a real network: save to verdict, install, stop and resume. | Findings file. |
+| 021-41 the long-write test's rounding boundary | planned (found 2026-11-30 by coordinator 7a72a9c4: main CI [46388390182](https://github.com/hearsay-tools/squeal/actions/runs/46388390182) Node 22 shard 5 failed on it, passed on rerun) | `test/store-process/guard.test.ts` "tells D3's long-write log of a write that held the lock past 250 ms" asserts `ms > 250`, but `src/core/store/long-write.ts` logs a write above `LONG_WRITE_MS` and reports `Math.round(ms)`, so a 250.3 ms write is logged as 250 and fails the test ("expected 250 to be greater than 250"). Decide whether the log reports the unrounded or ceiling duration, or the test asserts `>= LONG_WRITE_MS`. | The test cannot fail on a logged write at the boundary; the logged `ms` and the logging condition agree. |
 
 ### Wave 9: after the week-after measurements (2026-11-19, coordinator 585446dc)
 
