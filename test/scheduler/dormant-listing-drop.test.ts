@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { keyingDeferred } from "../../src/core/scheduler/deferred-keying.js";
@@ -6,13 +6,14 @@ import type { CheckGroup } from "../../src/core/types/check-groups.js";
 import type { DormantListing } from "../../src/core/types/dormant-listing.js";
 import type { Policy } from "../../src/core/types/policy.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
-import type { CatchUpSide } from "./catch-up-fixture.js";
+import { type CatchUpSide, catchUpRepo } from "./catch-up-fixture.js";
 import {
   A,
   B,
   calls,
   type DormantSideOptions,
   dormantSide,
+  FILES,
   fakeListing,
   keyedBefore,
   keyOf,
@@ -86,6 +87,60 @@ describe("a dormant listing dropped in its apply turn (spec 026 D28.3)", {
   it("an install happened", async () => {
     const { side, counts, listing, log } = await beside(undefined, true);
     mkdirSync(join(side.root, "node_modules", "pkg"), { recursive: true });
+    listing.release();
+    await within(side.scheduler.dormantListingSettled());
+    await side.rest();
+    unlisted(side, counts);
+    expect(log).toContain("dormant listing dropped: an install happened");
+  });
+
+  it("an installed lockfile present from start is not mistaken for an install after pump's check", async () => {
+    const repo = catchUpRepo(FILES, ["docs/foo.md"]);
+    mkdirSync(join(repo.main, ".git/info"), { recursive: true });
+    writeFileSync(join(repo.main, ".git/info/exclude"), "node_modules/\n");
+    for (const root of [repo.main, repo.other]) {
+      mkdirSync(join(root, "node_modules/.pnpm"), { recursive: true });
+      writeFileSync(join(root, "node_modules/.pnpm/lock.yaml"), "lockfileVersion: '9.0'\n");
+    }
+    const before = await keyedBefore({ repo });
+    const listing = fakeListing(() => listingOf(), true);
+    const log: string[] = [];
+    const { side, counts, remote } = await dormantSide({
+      repo: before.repo,
+      root: before.repo.other,
+      listing: listing.call,
+      policy: LOOKUP_ONLY,
+      log: (line) => log.push(line),
+    });
+    // Let `#pump()` finish its initial `read-install` (`InstallStamps.check`) while the listing is in flight.
+    await side.rest();
+    listing.release();
+    await within(side.scheduler.dormantListingSettled());
+    await side.rest();
+    expect(log).not.toContain("dormant listing dropped: an install happened");
+    expect(calls(counts), "no runner call").toEqual({});
+    expect(remote.wakes(), "no wake").toBe(0);
+    expect(side.current(A) && side.current(B), "stored results adopted").toBe(true);
+  });
+
+  it("a lockfile rewrite during the listing drops it as an install", async () => {
+    const before = await keyedBefore();
+    mkdirSync(join(before.repo.main, ".git/info"), { recursive: true });
+    writeFileSync(join(before.repo.main, ".git/info/exclude"), "node_modules/\n");
+    mkdirSync(join(before.repo.other, "node_modules/.pnpm"), { recursive: true });
+    const lockfile = join(before.repo.other, "node_modules/.pnpm/lock.yaml");
+    writeFileSync(lockfile, "lockfileVersion: '9.0'\n");
+    const listing = fakeListing(() => listingOf(), true);
+    const log: string[] = [];
+    const { side, counts } = await dormantSide({
+      repo: before.repo,
+      root: before.repo.other,
+      listing: listing.call,
+      policy: LOOKUP_ONLY,
+      log: (line) => log.push(line),
+    });
+    await side.rest();
+    writeFileSync(lockfile, "lockfileVersion: '9.0'\nimporters: {}\n");
     listing.release();
     await within(side.scheduler.dormantListingSettled());
     await side.rest();

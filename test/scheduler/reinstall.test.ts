@@ -269,6 +269,21 @@ describe(
       });
     });
 
+    it("stamp() before check() equals stamp() after check() with an installed lockfile or workspaces", async () => {
+      const h = await workspaceRepo();
+      const workspaceStamps = new InstallStamps(h.root);
+      const beforeWs = await workspaceStamps.stamp();
+      expect((await workspaceStamps.check()).missing).toBeNull();
+      expect(await workspaceStamps.stamp()).toBe(beforeWs);
+
+      const repo = createRepo();
+      write(repo.main, "node_modules/.pnpm/lock.yaml", "lockfileVersion: '9.0'\n");
+      const rootStamps = new InstallStamps(repo.main);
+      const beforeRoot = await rootStamps.stamp();
+      expect((await rootStamps.check()).missing).toBeNull();
+      expect(await rootStamps.stamp()).toBe(beforeRoot);
+    });
+
     it("exits at the next reconciliation pass", async () => {
       const told: string[] = [];
       const h = await workspaceRepo({ onReinstall: (note) => told.push(note) });
