@@ -1,17 +1,11 @@
-import { mergeBase } from "../core/code/gate/changed.js";
-import { type CollectOptions, collectEvidence } from "../core/code/gate/collect.js";
-import { storedDurations } from "../core/code/gate/durations.js";
-import { loadBasePolicy } from "../core/code/gate/policy.js";
 import type { GateAdapters } from "../core/code/gate/runners.js";
-import { resolveScope } from "../core/code/gate/scope.js";
 import {
-  conditionsOutsideKey,
-  effectiveEnvironment,
-  withEnvironment,
-} from "../core/code/gate/session-env.js";
-import type { ChangedSet, FailedTest, TestFileEvidence } from "../core/code/gate/types.js";
-import { collectWithStores } from "../core/code/gate/with-stores.js";
-import { readPolicy } from "../core/daemon/policy.js";
+  type FilesAsk,
+  type FilesEvent,
+  type FilesRun,
+  gateFilesAt,
+} from "../core/code/gate/session-files.js";
+import type { FailedTest, TestFileEvidence } from "../core/code/gate/types.js";
 import { compare } from "../core/fs/compare.js";
 import type { HostLoad } from "../core/retry/load.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
@@ -166,89 +160,41 @@ export interface GateFilesProgress {
  * provider), as the gate exits 2.
  */
 export async function runGateFiles(options: GateFilesOptions): Promise<GateFilesResult> {
-  const effective = effectiveEnvironment(options);
-  if (effective !== null && options.store !== false) {
-    const allowlist = readPolicy(options.root).env.allowlist;
-    const outside = conditionsOutsideKey(effective, process.env, allowlist);
-    if (outside.length > 0) {
-      throw new Error(
-        `runGateFiles: env sets ${outside.join(", ")} otherwise than this process, outside the key's env.allowlist; a run under it must not store (store: false)`,
-      );
-    }
-  }
-  // B2: from here `process.env` is the call's environment, which every step reads.
-  return await withEnvironment(effective, () => gateFiles(options, process.env));
+  const seams =
+    options.hostLoad === undefined && options.chunkFiles === undefined
+      ? undefined
+      : {
+          ...(options.hostLoad === undefined ? {} : { hostLoad: options.hostLoad }),
+          ...(options.chunkFiles === undefined ? {} : { chunkFiles: options.chunkFiles }),
+        };
+  const ask: FilesAsk = {
+    root: options.root,
+    files: options.files,
+    budgetSeconds: options.budgetSeconds,
+    ...(options.env === undefined ? {} : { env: options.env }),
+    ...(options.tempDir === undefined ? {} : { tempDir: options.tempDir }),
+    store: options.store !== false,
+    rerunFailures: options.rerunFailures === true,
+    runners: { gate: options.adapters ?? ADAPTERS, keying: GATE_KEYING.adapters },
+    ...(seams === undefined ? {} : { seams }),
+  };
+  const record = progressRecorder(options.progress);
+  const run = await gateFilesAt(ask, (e) => {
+    if (e.kind === "policy-problem" || e.kind === "note") options.note?.(e.text);
+    else if (e.kind === "prepare-output") options.output?.(e.text);
+    else record?.(e);
+  });
+  return answerOf(run, options.budgetSeconds);
 }
 
-async function gateFiles(
-  options: GateFilesOptions,
-  env: NodeJS.ProcessEnv,
-): Promise<GateFilesResult> {
-  const { root, budgetSeconds } = options;
-  const note = options.note ?? (() => {});
-  const head = await mergeBase(root, "HEAD");
-  // The checkout's own policy, read at its commit as the gate reads the base's (020 D6).
-  const { policy, problems } = await loadBasePolicy(root, head);
-  for (const problem of problems) note(problem);
-  const scope = resolveScope(policy.scope, []);
-  if ("error" in scope) throw new Error(scope.error);
-  const durations = storedDurations(root);
-  const collect = {
-    tests: options.files,
-    budgetSeconds,
-    adapters: options.adapters ?? ADAPTERS,
-    note,
-    children: policy.children,
-    // Files-only: no `inputs`, so no declared input selects a file (`temp-checkout.md` 5.2).
-    ...(policy.prepares === undefined ? {} : { prepares: policy.prepares }),
-    scope,
-    ...(options.output === undefined ? {} : { output: options.output }),
-    ...(durations === null ? {} : { durations: durations.of }),
-    ...(options.hostLoad === undefined ? {} : { hostLoad: options.hostLoad }),
-    ...(options.chunkFiles === undefined ? {} : { chunkFiles: options.chunkFiles }),
-    ...progressHooks(options.progress),
-  };
-  const changed = namedOnly(head);
-  try {
-    if (options.store === false) {
-      const evidence = await collectEvidence(root, changed, collect);
-      return { runs: evidence.testFiles.map(fileRun), timedOut: evidence.timedOut, budgetSeconds };
-    }
-    const collected = await collectWithStores(
-      root,
-      env,
-      changed,
-      collect,
-      GATE_KEYING,
-      [],
-      options.rerunFailures === true,
-    );
-    await collected.keep();
-    const { evidence } = collected;
-    const notKept = [...collected.notKept()].map(([path, reason]) => ({ path, reason }));
-    const runs = evidence.testFiles.map(fileRun);
-    const kept = collected
-      .kept()
-      .map(({ ref, key }) => ({ project: ref.project, path: ref.path, key }));
-    return { runs, timedOut: evidence.timedOut, budgetSeconds, notKept, kept };
-  } finally {
-    durations?.close();
-  }
-}
-
-/** A changed set with no changed path, so only the `--test` files select (020 D3.1). */
-function namedOnly(head: string): ChangedSet {
-  return {
-    ref: "HEAD",
-    baseCommit: head,
-    headCommit: head,
-    dirty: false,
-    paths: [],
-    functions: [],
-    counted: [],
-    inErrors: [],
-    uncounted: [],
-  };
+/** Maps a `FilesRun` from the core session to `runGateFiles`' answer shape. */
+function answerOf(run: FilesRun, budgetSeconds: number): GateFilesResult {
+  const runs = run.evidence.testFiles.map(fileRun);
+  const base = { runs, timedOut: run.evidence.timedOut, budgetSeconds };
+  if (run.kept === undefined || run.notKept === undefined) return base;
+  const notKept = [...run.notKept].map(([path, reason]) => ({ path, reason }));
+  const kept = run.kept.map(({ ref, key }) => ({ project: ref.project, path: ref.path, key }));
+  return { ...base, notKept, kept };
 }
 
 /** One file's evidence as its outcome. */
@@ -272,30 +218,34 @@ export function fileRun(file: TestFileEvidence): GateFileRun {
   return { ...base, outcome: "not-finished", failed: [] };
 }
 
+type ProgressEvent = Extract<FilesEvent, { kind: "run-ended" | "keep-decided" }>;
+
 /**
- * Row 023-19 (review wave-13 B2): `CollectOptions.ended` and `decided`
- * that build the call's completion record and tell it as it grows.
+ * Row 023-19 (review wave-13 B2): builds the call's completion record from
+ * `run-ended` and `keep-decided` session events and tells it as it grows.
  */
-function progressHooks(
+function progressRecorder(
   tell: GateFilesOptions["progress"],
-): Pick<CollectOptions, "ended" | "decided"> {
-  if (tell === undefined) return {};
+): ((event: ProgressEvent) => void) | null {
+  if (tell === undefined) return null;
   const runs = new Map<string, GateFileRun>();
   let kept: GateFilesProgress["kept"] = [];
   let notKept: GateFilesProgress["notKept"] = [];
   const told = () => tell({ runs: [...runs.values()], kept, notKept });
-  return {
-    ended: (files) => {
-      for (const { ref, evidence } of files) {
+  return (event) => {
+    if (event.kind === "run-ended") {
+      for (const { ref, evidence } of event.files) {
         const run = { ...fileRun(evidence), project: ref.project };
         runs.set(`${evidence.runner}\0${ref.project}\0${ref.path}`, run);
       }
-      told();
-    },
-    decided: (so) => {
-      kept = so.kept.map(({ ref, key }) => ({ project: ref.project, path: ref.path, key }));
-      notKept = [...so.notKept];
-      told();
-    },
+    } else {
+      kept = event.so.kept.map(({ ref, key }) => ({
+        project: ref.project,
+        path: ref.path,
+        key,
+      }));
+      notKept = [...event.so.notKept];
+    }
+    told();
   };
 }
