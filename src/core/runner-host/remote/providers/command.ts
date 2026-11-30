@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isRecord } from "../../../fs/json.js";
 import { repositoryTreeDir } from "../connect.js";
 import type {
@@ -208,6 +209,16 @@ function acquiredOf(record: MachineRecord): Acquired {
 
 export const commandProvider: RemoteMachineProvider = {
   kind: "command",
+  // Spec 026 D15.1, D14.1, D11.2 (spec 029 D1): shared when its machine sleeps on idle,
+  // which only its `acquire` tells, so it starts eagerly; a slow disk warns.
+  sharing: "when-sleeps-on-idle",
+  // D15.2: the SHA-256 of its `acquire` argument list.
+  template: (config) =>
+    createHash("sha256")
+      .update(JSON.stringify(config.acquire ?? null))
+      .digest("hex"),
+  defaults: { start: "eager", onSlowDisk: "warn" },
+  replaceOnSlowDisk: true,
   validate,
   acquire: async (request, config) => {
     const context: HookContext = { ...request, env: request.env ?? process.env };

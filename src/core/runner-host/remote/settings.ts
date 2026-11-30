@@ -148,12 +148,12 @@ export function keepOf(lane: RemoteLane): number {
 export type LaneStart = "on-demand" | "eager";
 
 /**
- * D14.1: the lane's `start`, else `on-demand` for `agent37` and `eager` for
- * `ssh` and `command` (a `command` machine's `sleepOnIdle` is known only
- * after its `acquire` runs).
+ * D14.1: the lane's `start`, else its provider's default (spec 029 D1):
+ * `on-demand` for `agent37`, `eager` for `ssh` and `command` (a `command`
+ * machine's `sleepOnIdle` is known only after its `acquire` runs).
  */
 export function startOf(lane: Pick<RemoteLane, "provider" | "start">): LaneStart {
-  return lane.start ?? (lane.provider === "agent37" ? "on-demand" : "eager");
+  return lane.start ?? providerOf(lane.provider)?.defaults.start ?? "eager";
 }
 
 /** A display name for the lane's notes before a machine is acquired: the target, else the provider. */
@@ -445,16 +445,15 @@ function nonNegative(value: unknown): boolean {
 }
 
 /**
- * Spec 026 D11.2: the providers whose machines are managed cloud instances,
- * which a slow disk refuses by default: another instance is a fresh acquire away.
+ * Spec 026 D11.2: the disk check's defaults on `provider`, with its
+ * provider's `onSlowDisk` (spec 029 D1): `agent37` refuses a slow disk,
+ * others warn.
  */
-export const MANAGED_PROVIDERS: readonly string[] = ["agent37"];
-
-/** D11.2: the disk check's defaults on `provider`: a managed one refuses a slow disk, others warn. */
 export function diskCheckDefaults(provider: string): DiskCheck {
-  return MANAGED_PROVIDERS.includes(provider)
-    ? { ...LANE_DEFAULTS.diskCheck, onSlowDisk: "refuse" }
-    : LANE_DEFAULTS.diskCheck;
+  const onSlowDisk = providerOf(provider)?.defaults.onSlowDisk ?? "warn";
+  return onSlowDisk === LANE_DEFAULTS.diskCheck.onSlowDisk
+    ? LANE_DEFAULTS.diskCheck
+    : { ...LANE_DEFAULTS.diskCheck, onSlowDisk };
 }
 
 /** `diskCheck` with the defaults of `provider` filled in, or why it is not one. */

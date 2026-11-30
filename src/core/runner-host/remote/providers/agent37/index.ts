@@ -297,10 +297,33 @@ function gitPlace(
 }
 
 /** The `agent37` provider with `timing`; tests shorten the waits. */
+/**
+ * Spec 026 D15.2: the template key of a config or of an older record's
+ * state: its `template` when one other than the default is named, else
+ * `<region>/<type>` (Agent37's defaults filled in).
+ */
+function agent37Template(from: Readonly<Record<string, unknown>>): string {
+  const { template } = from;
+  if (typeof template === "string" && template !== AGENT37_DEFAULTS.template) return template;
+  const region = typeof from.region === "string" ? from.region : AGENT37_DEFAULTS.region;
+  const type = typeof from.type === "string" ? from.type : AGENT37_DEFAULTS.type;
+  return `${region}/${type}`;
+}
+
 export function createAgent37Provider(timing: Partial<Agent37Timing> = {}): RemoteMachineProvider {
   const t: Agent37Timing = { ...TIMING, ...timing };
   return {
     kind: AGENT37,
+    // Spec 026 D15.1, D14.1, D11.2 (spec 029 D1): shared, started on demand; a slow
+    // disk is refused and the instance replaced by a fresh one, on another host.
+    sharing: "always",
+    template: agent37Template,
+    templateFromState: (state) =>
+      typeof state === "object" && state !== null && !Array.isArray(state)
+        ? agent37Template(state as Readonly<Record<string, unknown>>)
+        : "",
+    defaults: { start: "on-demand", onSlowDisk: "refuse" },
+    replaceOnSlowDisk: true,
     validate: validateAgent37,
     acquire: (request, config) => acquire(request, config, t),
     reattach: (record: MachineRecord, config, env) => {
