@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -32,12 +33,18 @@ interface SideOptions {
   readonly repo?: CatchUpRepo;
   readonly dormant?: boolean;
   readonly dirty?: string;
+  /** Review 0.1.679 N2: `git add` the dirty path, so `git status` reads it `A`, not `??`. */
+  readonly staged?: boolean;
   readonly policy?: Partial<Policy>;
 }
 
 async function side(options: SideOptions = {}) {
   const repo = options.repo ?? catchUpRepo(FILES, ["docs/foo.md", UNREAD]);
-  if (options.dirty !== undefined) appendFileSync(join(repo.main, options.dirty), "// dirty\n");
+  if (options.dirty !== undefined) {
+    mkdirSync(dirname(join(repo.main, options.dirty)), { recursive: true });
+    appendFileSync(join(repo.main, options.dirty), "// dirty\n");
+    if (options.staged === true) execFileSync("git", ["-C", repo.main, "add", options.dirty]);
+  }
   const policy: Policy = {
     ...DEFAULT_POLICY,
     ...groupPolicy({ checks: [UNIT] }),
@@ -110,15 +117,20 @@ describe("a dormant worktree with a stored listing (spec 026 D14.4, row 026-62)"
     expect(dormant.wakes()).toBe(0);
   });
 
-  it.each([
-    ["a new source file", "src/x.ts", 1],
-    ["a new test file", "test/x.test.ts", 1],
-    ["an edited setup file", SETUP, 1],
-    ["a new docs file", "docs/new.md", 0],
-    ["an edited code file outside every closure", UNREAD, 0],
-  ])("dirty at start, %s (%s) wakes it %i times", async (_, path, wakes) => {
+  it.each<[string, string, number, Partial<Policy> | undefined, boolean]>([
+    ["a new source file", "src/x.ts", 1, undefined, false],
+    ["a new test file", "test/x.test.ts", 1, undefined, false],
+    ["an edited setup file", SETUP, 1, undefined, false],
+    ["a new docs file", "docs/new.md", 0, undefined, false],
+    ["an edited code file outside every closure", UNREAD, 0, undefined, false],
+    // Review 0.1.679 N2: the include-glob test at start, untracked and staged.
+    ["a new path an include glob names", "pkg/checks/new.txt", 1, INCLUDE, false],
+    ["a staged new path an include glob names", "pkg/checks/new.txt", 1, INCLUDE, true],
+    ["a staged new source file", "src/x.ts", 1, undefined, true],
+    ["a staged new docs file", "docs/new.md", 0, undefined, true],
+  ])("dirty at start, %s (%s) wakes it %i times", async (_, path, wakes, policy, staged) => {
     const repo = await listedBefore();
-    const dormant = await side({ repo, dirty: path });
+    const dormant = await side({ repo, dirty: path, staged, ...(policy ? { policy } : {}) });
     await dormant.side.rest();
     expect(dormant.wakes()).toBe(wakes);
   });
