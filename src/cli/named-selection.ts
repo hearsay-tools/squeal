@@ -199,8 +199,10 @@ function withAdds(
   unmatched: readonly string[],
 ): SelectionUnlisted {
   if (unlisted.paths !== undefined) return unlisted;
-  const adds = addedPaths(store, worktreeId, unmatched);
-  return adds.length === 0 ? unlisted : { ...unlisted, adds };
+  const addedAt = addedPaths(store, worktreeId, unmatched);
+  return addedAt.length === 0
+    ? unlisted
+    : { ...unlisted, adds: addedAt.map((a) => a.path), addedAt };
 }
 
 /**

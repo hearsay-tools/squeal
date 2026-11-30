@@ -14,7 +14,7 @@ import { capitalize } from "../core/text.js";
 import type { AbsolutePath, EpochMs, RevisionNumber, WorktreeId } from "../core/types/common.js";
 import type { Store } from "../core/types/store.js";
 import type { DaemonRecord, TestFileKeyRecord } from "../core/types/store-records.js";
-import { type DiscoveryProgress, progressOf } from "./named-discovery.js";
+import { type AddedPath, type DiscoveryProgress, progressOf } from "./named-discovery.js";
 import type { NamedSelection, UnmatchedPath } from "./named-selection.js";
 import { type RemoteOutage, storeOutage } from "./remote-outage-text.js";
 
@@ -74,6 +74,11 @@ export interface SelectionUnlisted {
    * not listed yet adds (a change with no old content); absent with none.
    */
   readonly adds?: readonly string[];
+  /**
+   * Review 0.1.677 S1: `adds`, each with the pending revision that adds it,
+   * which with several revisions pending may be earlier than `revision`.
+   */
+  readonly addedAt?: readonly AddedPath[];
 }
 
 /**

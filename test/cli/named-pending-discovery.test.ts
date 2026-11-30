@@ -105,6 +105,7 @@ describe("a named path in a revision not listed yet reads pending discovery (row
       revision: 5,
       pending: [NEW_TEST],
       adds: [NEW_TEST],
+      addedAt: [{ path: NEW_TEST, revision: 5 }],
       progress: { listed: 2, queued: 1, running: 0 },
     });
     expect(json.stderr).not.toMatch(OLD);
@@ -190,5 +191,63 @@ describe("a test file keyed after the last listing (row 011-443, the 0.1.675 cas
       reason: "revision 5, which keys it, is not listed yet; its listing queues it",
     });
     expect(own.cause).toBeUndefined();
+  });
+});
+
+describe("several revisions not listed yet (review 0.1.677 S1)", () => {
+  /** `unlistedRepo`, with a never-run `src/a.test.ts` keyed at 5 and revision 6 editing `src/other.ts`. */
+  function twoPending() {
+    const { repo, store } = unlistedRepo();
+    store.testFileKeys.upsertMany([
+      {
+        worktreeId: repo.mainId,
+        testFile: ref(NEW_TEST),
+        key: "key-new" as CheckKey,
+        revision: 5 as RevisionNumber,
+        pending: null,
+      },
+    ]);
+    store.revisions.append({
+      worktreeId: repo.mainId,
+      createdAt: NOW - 2_000,
+      head: null,
+      dirty: false,
+      trigger: "watch",
+      changes: [{ path: "src/other.ts", oldHash: "o", newHash: "p" }] as never,
+    });
+    return { repo, store };
+  }
+
+  it("names revision 5 as the one that adds the path, and 6 as the listing target", async () => {
+    const { repo } = twoPending();
+
+    const json = await named(repo.main, [NEW_SOURCE], true, synced(6));
+
+    // Before: "the daemon has not yet listed revision 6, which adds it".
+    expect(json.stderr).toContain(
+      "src/new.ts is pending discovery: the daemon has not yet listed revision 6; revision 5 adds it (",
+    );
+    expect(json.stderr).not.toContain("revision 6, which adds");
+    const { selection } = JSON.parse(json.stdout);
+    expect(selection.unknown).toMatchObject({
+      revision: 6,
+      adds: [NEW_SOURCE],
+      addedAt: [{ path: NEW_SOURCE, revision: 5 }],
+    });
+  });
+
+  it("names revision 5 as the one that keys the test file, and 6 as the listing that queues it", async () => {
+    const { repo } = twoPending();
+
+    const json = await named(repo.main, [NEW_TEST], true, synced(6));
+
+    const { unknownTestFiles } = JSON.parse(json.stdout);
+    const own = unknownTestFiles.files.find(
+      (f: { testFile: { path: string } }) => f.testFile.path === NEW_TEST,
+    );
+    // Before: "revision 6, which keys it, is not listed yet; its listing queues it".
+    expect(own.reason).toBe(
+      "revision 5, which keys it, is not listed yet; the listing of revision 6 queues it",
+    );
   });
 });
