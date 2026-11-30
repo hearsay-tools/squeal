@@ -129,7 +129,7 @@ Rule order, written once in `decide`:
 4. Changed tree (rule 1), by the side's fact: not comparable, or go on with `store: false`.
 5. Closure (rule 2): a missing import, then needs.
 6. Folder (rule 3): only another tree's records is not comparable; otherwise only the tree's own records count.
-7. Records: a readable result; else why the daemon kept none; else pending; else not selected; else to run (checkout) or no result.
+7. Records: a readable result; else the ask's or the budget's answer; else pending; else its project's failed setup; else why the daemon kept none; else not selected; else to run (checkout) or no result. Pending comes before the kept reason, as both readers have it today (`status-at-after.ts:44-66`, `proof-green-run.ts:162-164`): a file queued again reads pending, not a stale summary (corrected 2026-11-30 on the worker's question in row 023-96, which also adds an unreached reason for a failed read of the commit's tree, `proof-green.ts:291`).
 
 Invariants a caller must know:
 
