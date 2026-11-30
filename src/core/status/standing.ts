@@ -41,7 +41,7 @@ import { retriedRuns } from "./retried.js";
 import { slowSlotOf } from "./slot-holders.js";
 import { type Facts, once, setupsOf, unknownStanding } from "./standing-facts.js";
 import { endOf, liveYieldRow, withYieldFacts } from "./standing-yields.js";
-import { checksByFile, unknownReasons } from "./unknown-files.js";
+import { checksByFile, keyedUnlisted, unknownReasons } from "./unknown-files.js";
 
 /*
  * Task 011-12 (011 C15, issues 17, 23, 24): what a named wait says of each
@@ -217,11 +217,13 @@ export function standingsOf(
       if (state === "unknown") {
         if (row === undefined) return { testFile: ref, state };
         const unknown = reasons.ofCounted(row, own.count, notable.get(testFileId(ref)) ?? []);
+        // Row 011-443 (gh-142): a file keyed after the last listing waits for it, never "nothing queued it".
+        const listing = unlisted !== null && keyedUnlisted(row, header.refinedRevision, own.count);
         return {
           testFile: ref,
           state,
           unknown,
-          standing: claim ?? unknownStanding(unknown, facts),
+          standing: claim ?? (listing ? unlisted : unknownStanding(unknown, facts)),
         };
       }
       const running = row?.pending === "running" || own.running;

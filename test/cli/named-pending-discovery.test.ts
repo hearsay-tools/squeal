@@ -6,6 +6,7 @@ import type { DaemonSync, SyncState } from "../../src/cli/status-sync.js";
 import { waitForNamed } from "../../src/cli/status-wait-paths.js";
 import { recordRefinedApplied } from "../../src/core/scheduler/refined.js";
 import type { RelativePath, RevisionNumber } from "../../src/core/types/common.js";
+import type { CheckKey } from "../../src/core/types/keys.js";
 import { A, B, NOW, ref, repoWith } from "./status-wait-fixture.js";
 
 /*
@@ -156,5 +157,38 @@ describe("a named path in a revision not listed yet reads pending discovery (row
     expect(selection.unknown).toBeUndefined();
     expect(json.stderr).toContain("no test file's closure holds src/none.ts");
     expect(json.stderr).not.toContain("pending discovery");
+  });
+});
+
+describe("a test file keyed after the last listing (row 011-443, the 0.1.675 case)", () => {
+  it("waits for the listing, never 'nothing queued it', exit 3", async () => {
+    const { repo, store } = unlistedRepo();
+    // A content pass keyed the new test file at revision 5; the runner has not listed 5.
+    store.testFileKeys.upsertMany([
+      {
+        worktreeId: repo.mainId,
+        testFile: ref(NEW_TEST),
+        key: "key-new" as CheckKey,
+        revision: 5 as RevisionNumber,
+        pending: null,
+      },
+    ]);
+
+    const text = await named(repo.main, [NEW_TEST], false, synced(5));
+    const json = await named(repo.main, [NEW_TEST], true, synced(5));
+
+    expect(text.code).toBe(3);
+    // Before: "Unknown (1): never run at its inputs, nothing queued it (the baseline is lookup-only)".
+    expect(text.stdout).not.toMatch(OLD);
+    expect(text.stdout).toContain("not listed revision 5's test files yet");
+    const { selection, unknownTestFiles } = JSON.parse(json.stdout);
+    expect(selection.paths).toEqual([{ path: NEW_TEST, kind: "test-file", selects: 1 }]);
+    const own = unknownTestFiles.files.find(
+      (f: { testFile: { path: string } }) => f.testFile.path === NEW_TEST,
+    );
+    expect(own).toMatchObject({
+      reason: "revision 5, which keys it, is not listed yet; its listing queues it",
+    });
+    expect(own.cause).toBeUndefined();
   });
 });
