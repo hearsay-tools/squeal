@@ -9,12 +9,21 @@ import {
   type FileFacts,
   type SideFacts,
 } from "../../src/core/commit-side/side.js";
-import type { AbsolutePath, RelativePath, WorktreeId } from "../../src/core/types/common.js";
+import type {
+  AbsolutePath,
+  EpochMs,
+  RelativePath,
+  RevisionNumber,
+  WorktreeId,
+} from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
+import type { ResultRecord } from "../../src/core/types/store-records.js";
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const AT = COMMIT.slice(0, 9);
 const OWN = "wt-own" as WorktreeId;
+const OTHER = "wt-other" as WorktreeId;
+const COMMIT_WT = "wt-commit" as WorktreeId;
 const PATH = "test/a.test.ts" as RelativePath;
 const KEY = "key-aaaa1111" as CheckKey;
 const TREE_ROOT = "/tmp/commit-wt" as AbsolutePath;
@@ -36,6 +45,49 @@ const unknownProof = (reason: string): SideFile => ({
   notStored: null,
   runs: 0,
 });
+
+function makeRecord(opts: {
+  readonly outcome: "pass" | "fail";
+  readonly worktreeId: WorktreeId;
+  readonly recordedAt: number;
+  readonly fullName?: string;
+}): ResultRecord {
+  const fullName = opts.fullName ?? "adds numbers";
+  return {
+    check: { kind: "test", project: "", testPath: PATH, fullName },
+    key: KEY,
+    outcome: opts.outcome,
+    durationMs: 10,
+    location: null,
+    fingerprint: null,
+    summary: opts.outcome === "fail" ? "expected 1 to be 2" : null,
+    errors:
+      opts.outcome === "fail"
+        ? [
+            {
+              name: "AssertionError",
+              message: "expected 1 to be 2",
+              stack: null,
+              location: null,
+              diff: null,
+            },
+          ]
+        : [],
+    provenance: {
+      worktreeId: opts.worktreeId,
+      revision: 1 as RevisionNumber,
+      commit: COMMIT,
+      dirty: false,
+      runId: "run-1",
+      recordedAt: opts.recordedAt as EpochMs,
+    },
+  };
+}
+
+const PASS_COMMIT = makeRecord({ outcome: "pass", worktreeId: COMMIT_WT, recordedAt: 200 });
+const PASS_OWN = makeRecord({ outcome: "pass", worktreeId: OWN, recordedAt: 300 });
+const PASS_OTHER = makeRecord({ outcome: "pass", worktreeId: OTHER, recordedAt: 150 });
+const FAIL_OWN = makeRecord({ outcome: "fail", worktreeId: OWN, recordedAt: 250 });
 
 const rows: readonly Row[] = [
   // --- Rule 1: Setup ---
@@ -500,6 +552,25 @@ const rows: readonly Row[] = [
     proof: unknownProof("its commit daemon could not key it (a runner call failed there)"),
   },
   {
+    // W1 + W19 (at open, with storeOutage suffix): proof-green.ts:238-239
+    name: "W1 + W19: daemon unkeyed at open with remote outage suffix in proof",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: { listing: { kind: "unkeyed", at: "open" } },
+    state: { state: "not determined", why: { kind: "unkeyed", at: "open" } },
+    status: { state: "not determined", reason: "its commit daemon could not key it" },
+    proof: unknownProof(
+      'its commit daemon could not key it (a runner call failed there): remote cmd:lan-1 refused (slow disk); nothing runs here in its place (whenLost "not-run"); the side stays unknown; run the proof again once the remote is ready',
+    ),
+    proofContext: {
+      outage: {
+        remote: "cmd:lan-1",
+        state: "refused",
+        reason: "slow disk",
+        since: null,
+      },
+    },
+  },
+  {
     // W1 (at read): status-at-commit-rows.ts:133; proof-green-run.ts:145
     name: "W1: daemon could not key it (at read)",
     side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
@@ -520,6 +591,582 @@ const rows: readonly Row[] = [
     },
     proof: unknownProof("its closure at the commit is not stored for its key"),
   },
+
+  // --- Rule 4: Changed tree (rule 1, checkout) ---
+  {
+    // W10 (status --at, git changed): status-at-commit.ts:104 (at-keys-walk.ts:81)
+    name: "W10: keyed file in changed checkout (onChanged: not comparable)",
+    side: {
+      source: "checkout",
+      commit: COMMIT,
+      changed: { path: "src/a.ts", by: "git" },
+      onChanged: "not comparable",
+    },
+    file: { listing: { kind: "keyed", key: KEY } },
+    state: {
+      state: "not comparable",
+      why: { kind: "changed", changed: { path: "src/a.ts", by: "git" }, condition: false },
+    },
+    status: { state: "not comparable", reason: "git's checkout rules changed src/a.ts" },
+    proof: unknownProof("git's checkout rules changed src/a.ts"),
+  },
+  {
+    // W10 (unconditioned proof): proof-side.ts:157,165; proof-run.ts:164
+    name: "W10: keyed file in changed checkout (onChanged: run unstored, skips stored results)",
+    side: {
+      source: "checkout",
+      commit: COMMIT,
+      changed: { path: "src/a.ts", by: "install" },
+      onChanged: "run unstored",
+      stored: "reusable",
+    },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      records: [{ record: PASS_OWN, byTree: false }],
+    },
+    state: { state: "to run", key: KEY, store: false },
+    status: { state: "no result", key: KEY },
+    proof: unknownProof("not run (not needed)"),
+  },
+  {
+    // W10 (conditioned proof): proof-side.ts:140-149
+    name: "W10: keyed file in changed checkout under a condition",
+    side: {
+      source: "checkout",
+      commit: COMMIT,
+      changed: { path: "src/a.ts", by: "install" },
+      onChanged: "not comparable (condition)",
+    },
+    file: { listing: { kind: "keyed", key: KEY } },
+    state: {
+      state: "not comparable",
+      why: { kind: "changed", changed: { path: "src/a.ts", by: "install" }, condition: true },
+    },
+    status: { state: "not comparable", reason: "install changed the checkout: src/a.ts" },
+    proof: unknownProof(
+      "install changed the checkout: src/a.ts; the condition is not known to hold",
+    ),
+  },
+
+  // --- Rule 5: Closure (rule 2) ---
+  {
+    // W11 / D5.2 (missing import): proof-side.ts:154-155
+    name: "Rule 5 (D5.2): test imports a source absent at code commit",
+    side: { source: "checkout", commit: COMMIT },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      missingImport: { path: "src/new.ts", code: COMMIT },
+      needs: "dist/gen.js",
+    },
+    state: { state: "not comparable", why: { kind: "imports", path: "src/new.ts", code: COMMIT } },
+    status: { state: "not comparable", reason: `imports src/new.ts, absent at ${AT}` },
+    proof: unknownProof(`imports src/new.ts, absent at ${AT}`),
+  },
+  {
+    // W11 (call's own needsOf check): proof-side.ts:156; proof-green.ts:147
+    name: "W11: needs a path git does not hold (call's own check)",
+    side: { source: "checkout", commit: COMMIT },
+    file: { listing: { kind: "keyed", key: KEY }, needs: "dist/gen.js" },
+    state: { state: "not comparable", why: { kind: "needs", path: "dist/gen.js" } },
+    status: { state: "not comparable", reason: "needs dist/gen.js" },
+    proof: unknownProof("needs dist/gen.js"),
+  },
+  {
+    // W11 (daemon's refusal text): status-at-commit-rows.ts:129; proof-green-run.ts:143
+    name: "W11: needs a path git does not hold (daemon's refusal)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      daemonRefused: `it needs dist/gen.js, which git does not hold at ${AT}`,
+    },
+    state: {
+      state: "not comparable",
+      why: {
+        kind: "daemon refused",
+        text: `it needs dist/gen.js, which git does not hold at ${AT}`,
+      },
+    },
+    status: {
+      state: "not comparable",
+      reason: `it needs dist/gen.js, which git does not hold at ${AT}`,
+    },
+    proof: unknownProof(`it needs dist/gen.js, which git does not hold at ${AT}`),
+  },
+
+  // --- Rule 6: Folder (rule 3) ---
+  {
+    // W12 (only foreign records): status-at-commit-rows.ts:111,135; proof-green-run.ts:148-149
+    name: "W12: folder reader with only another tree's result",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      ownOnly: "its closure lists test/fixtures/; only the commit worktree's own result counts",
+      records: [{ record: PASS_OTHER, byTree: false }],
+    },
+    state: {
+      state: "not comparable",
+      why: {
+        kind: "own only",
+        text: "its closure lists test/fixtures/; only the commit worktree's own result counts",
+      },
+    },
+    status: {
+      state: "not comparable",
+      reason: "its closure lists test/fixtures/; only the commit worktree's own result counts",
+    },
+    proof: unknownProof(
+      "its closure lists test/fixtures/; only the commit worktree's own result counts",
+    ),
+  },
+  {
+    // W12 (own + foreign records: only own counts): status-at-commit-rows.ts:110-111; proof-green-run.ts:150
+    name: "W12: folder reader keeps only the commit worktree's own records",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      ownOnly: "its closure lists test/fixtures/; only the commit worktree's own result counts",
+      records: [
+        { record: PASS_OWN, byTree: false },
+        { record: PASS_COMMIT, byTree: true },
+      ],
+      queued: true,
+    },
+    state: {
+      state: "result",
+      key: KEY,
+      records: [PASS_COMMIT],
+      byTree: true,
+      ranHere: true,
+    },
+    status: {
+      state: "pass",
+      key: KEY,
+      origin: { kind: "commit", worktreeId: COMMIT_WT, commit: COMMIT },
+    },
+    proof: {
+      end: { end: "pass" },
+      from: "run",
+      stored: true,
+      notStored: null,
+      runs: 1,
+    },
+  },
+  {
+    // Rule 6 (folder reader with zero records falls through to rule 7): status-at-commit-rows.ts:111
+    name: "Rule 6: folder reader with no records is no result, not own only",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      ownOnly: "its closure lists test/fixtures/; only the commit worktree's own result counts",
+      records: [],
+    },
+    state: { state: "no result", key: KEY },
+    status: { state: "no result", key: KEY },
+    proof: unknownProof("not run (not needed)"),
+  },
+
+  // --- Rule 7: Records, ask/budget, pending, project setup, kept, not selected, to run / no result ---
+  {
+    // W18 (commit tree wrote it, queued here): status-at-commit-rows.ts:137-138; proof-green-run.ts:153-161
+    name: "W18: commit tree wrote result and ask queued it",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      records: [{ record: PASS_COMMIT, byTree: true }],
+      queued: true,
+    },
+    state: {
+      state: "result",
+      key: KEY,
+      records: [PASS_COMMIT],
+      byTree: true,
+      ranHere: true,
+    },
+    status: {
+      state: "pass",
+      key: KEY,
+      origin: { kind: "commit", worktreeId: COMMIT_WT, commit: COMMIT },
+    },
+    proof: {
+      end: { end: "pass" },
+      from: "run",
+      stored: true,
+      notStored: null,
+      runs: 1,
+    },
+  },
+  {
+    // W18 (commit tree wrote it, not queued by this call): status-at-commit-rows.ts:137-138; proof-green-run.ts:153
+    name: "W18: commit tree wrote result earlier (not queued here)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      records: [{ record: PASS_COMMIT, byTree: true }],
+      queued: false,
+    },
+    state: {
+      state: "result",
+      key: KEY,
+      records: [PASS_COMMIT],
+      byTree: true,
+      ranHere: false,
+    },
+    status: {
+      state: "pass",
+      key: KEY,
+      origin: { kind: "commit", worktreeId: COMMIT_WT, commit: COMMIT },
+    },
+    proof: {
+      end: { end: "pass" },
+      from: "store",
+      stored: true,
+      notStored: null,
+      runs: 0,
+    },
+  },
+  {
+    // W18 (caller's own worktree wrote it, even when queued): status-at-report.ts:154; proof-green-run.ts:153
+    name: "W18: caller's own worktree wrote result (not commit tree)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      records: [{ record: PASS_OWN, byTree: false }],
+      queued: true,
+    },
+    state: {
+      state: "result",
+      key: KEY,
+      records: [PASS_OWN],
+      byTree: false,
+      ranHere: false,
+    },
+    status: {
+      state: "pass",
+      key: KEY,
+      origin: { kind: "own", worktreeId: OWN, commit: COMMIT },
+    },
+    proof: {
+      end: { end: "pass" },
+      from: "store",
+      stored: true,
+      notStored: null,
+      runs: 0,
+    },
+  },
+  {
+    // W18 (another worktree wrote it): status-at-report.ts:154; proof-green.ts:148
+    name: "W18: another worktree wrote result",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      records: [{ record: PASS_OTHER, byTree: false }],
+    },
+    state: {
+      state: "result",
+      key: KEY,
+      records: [PASS_OTHER],
+      byTree: false,
+      ranHere: false,
+    },
+    status: {
+      state: "pass",
+      key: KEY,
+      origin: { kind: "worktree", worktreeId: OTHER, commit: COMMIT },
+    },
+    proof: {
+      end: { end: "pass" },
+      from: "store",
+      stored: true,
+      notStored: null,
+      runs: 0,
+    },
+  },
+  {
+    // W18 (mixed records: newest is own, older is commit tree, queued): status-at-commit-rows.ts:137; proof-green-run.ts:153
+    name: "W18: mixed records (newest by own, older by commit tree, queued)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      records: [
+        { record: PASS_COMMIT, byTree: true },
+        { record: PASS_OWN, byTree: false },
+      ],
+      queued: true,
+    },
+    state: {
+      state: "result",
+      key: KEY,
+      records: [PASS_COMMIT, PASS_OWN],
+      byTree: false,
+      ranHere: true,
+    },
+    status: {
+      state: "pass",
+      key: KEY,
+      origin: { kind: "own", worktreeId: OWN, commit: COMMIT },
+    },
+    proof: {
+      end: { end: "pass" },
+      from: "run",
+      stored: true,
+      notStored: null,
+      runs: 1,
+    },
+  },
+  {
+    // W17 (stored: "any", failure without stage): status-at-report.ts:136; proof-green.ts:148
+    name: "W17: stored failure with no stage is read when stored policy is any",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" }, stored: "any" },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      records: [{ record: FAIL_OWN, byTree: false }],
+      lacksStage: true,
+    },
+    state: {
+      state: "result",
+      key: KEY,
+      records: [FAIL_OWN],
+      byTree: false,
+      ranHere: false,
+    },
+    status: {
+      state: "fail",
+      key: KEY,
+      origin: { kind: "own", worktreeId: OWN, commit: COMMIT },
+      failed: ["adds numbers"],
+    },
+    proof: {
+      end: {
+        end: "fail",
+        failures: [
+          {
+            test: "adds numbers",
+            errors: [
+              {
+                name: "AssertionError",
+                message: "expected 1 to be 2",
+                stack: null,
+                location: null,
+                diff: null,
+              },
+            ],
+          },
+        ],
+      },
+      from: "store",
+      stored: true,
+      notStored: null,
+      runs: 0,
+    },
+  },
+  {
+    // W17 (stored: "reusable", failure without stage on checkout): proof-side.ts:157,233
+    name: "W17: stored failure with no stage runs again on checkout when stored policy is reusable",
+    side: { source: "checkout", commit: COMMIT, stored: "reusable" },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      records: [{ record: FAIL_OWN, byTree: false }],
+      lacksStage: true,
+    },
+    state: { state: "to run", key: KEY, store: true },
+    status: { state: "no result", key: KEY },
+    proof: unknownProof("not run (not needed)"),
+  },
+  {
+    // W17 (stored: "none", conditioned/repeated checkout): proof-side.ts:127,157
+    name: "W17: stored policy none skips stored records and runs unstored",
+    side: { source: "checkout", commit: COMMIT, stored: "none" },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      records: [{ record: PASS_OWN, byTree: false }],
+    },
+    state: { state: "to run", key: KEY, store: false },
+    status: { state: "no result", key: KEY },
+    proof: unknownProof("not run (not needed)"),
+  },
+  {
+    // W22 (ask refused): status-at-commit-ask.ts:90; proof-green-run.ts:62
+    name: "W22: ask refused",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      ask: { why: "refused", text: "busy" },
+    },
+    state: { state: "not determined", why: { kind: "ask", why: "refused", text: "busy" } },
+    status: { state: "not determined", reason: "busy" },
+    proof: unknownProof(`its commit daemon at ${AT} took no run: busy`),
+  },
+  {
+    // W22 (ask not kept, no problem text): proof-green-run.ts:66
+    name: "W22: ask not kept (no problem text)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      ask: { why: "not kept", text: null },
+    },
+    state: { state: "not determined", why: { kind: "ask", why: "not kept", text: null } },
+    status: { state: "not determined", reason: `its commit daemon at ${AT} kept no ask` },
+    proof: unknownProof(`its commit daemon at ${AT} kept no ask`),
+  },
+  {
+    // W22 (ask not kept, with read problem): proof-green-run.ts:66
+    name: "W22: ask not kept (with read problem)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      ask: { why: "not kept", text: "socket closed" },
+    },
+    state: {
+      state: "not determined",
+      why: { kind: "ask", why: "not kept", text: "socket closed" },
+    },
+    status: { state: "not determined", reason: "socket closed" },
+    proof: unknownProof("socket closed"),
+  },
+  {
+    // W22 (ask failed, no text): status-at-commit-ask.ts:244; proof-green-run.ts:68
+    name: "W22: ask failed (no text)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      ask: { why: "failed", text: null },
+    },
+    state: { state: "not determined", why: { kind: "ask", why: "failed", text: null } },
+    status: { state: "not determined", reason: "the ask failed" },
+    proof: unknownProof("the commit daemon's ask failed"),
+  },
+  {
+    // W22 (ask failed, with text): status-at-commit-ask.ts:244; proof-green-run.ts:68
+    name: "W22: ask failed (with text)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      ask: { why: "failed", text: "runner crashed" },
+    },
+    state: { state: "not determined", why: { kind: "ask", why: "failed", text: "runner crashed" } },
+    status: { state: "not determined", reason: "runner crashed" },
+    proof: unknownProof("runner crashed"),
+  },
+  {
+    // W22 / Rule 7 (budget expired before ask): proof-green-run.ts:57
+    name: "Rule 7: budget expired before ask",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: { listing: { kind: "keyed", key: KEY }, budget: true },
+    state: { state: "not run", why: { kind: "budget" } },
+    status: { state: "not run", reason: "budget" },
+    proof: unknownProof("not run (budget)"),
+  },
+  {
+    // W15 (queued): status-at-commit-rows.ts:143; status-at-after.ts:44; proof-green-run.ts:162-163
+    name: "W15: still queued at end of wait",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: { listing: { kind: "keyed", key: KEY }, pending: "queued" },
+    state: { state: "pending", key: KEY, phase: "queued" },
+    status: { state: "no result", key: KEY, pending: "queued" },
+    proof: unknownProof("not run (budget)"),
+  },
+  {
+    // W15 (running): status-at-commit-rows.ts:143; status-at-after.ts:47; proof-green-run.ts:162-163
+    name: "W15: still running at end of wait",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: { listing: { kind: "keyed", key: KEY }, pending: "running" },
+    state: { state: "pending", key: KEY, phase: "running" },
+    status: { state: "no result", key: KEY, pending: "running" },
+    proof: unknownProof("not run (budget)"),
+  },
+  {
+    // Rule 7 order: pending beats projectSetup and stale kept summary (status-at-after.ts:44-66; proof-green-run.ts:162-164)
+    name: "Rule 7 order: queued again beats stale unknown summary and project setup",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      pending: "queued",
+      projectSetup: { group: "unit", text: "old setup failure" },
+      kept: { kind: "summary", summary: "stale unknown summary" },
+    },
+    state: { state: "pending", key: KEY, phase: "queued" },
+    status: { state: "no result", key: KEY, pending: "queued" },
+    proof: unknownProof("not run (budget)"),
+  },
+  {
+    // W23: status-at-after.ts:60-61
+    name: "W23: project setup failed in daemon",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      projectSetup: { group: "unit", text: "beforeAll threw" },
+      kept: { kind: "summary", summary: "stale unknown summary" },
+    },
+    state: { state: "not run", why: { kind: "setup", text: "beforeAll threw", group: "unit" } },
+    status: { state: "not run", reason: "setup", setup: "unit: beforeAll threw" },
+    proof: unknownProof("unit: beforeAll threw"),
+  },
+  {
+    // W14 (with unknown summary): status-at-after.ts:66; proof-green-run.ts:164
+    name: "W14: daemon kept no result after wait (with summary)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      kept: { kind: "summary", summary: "runner exited 1" },
+    },
+    state: {
+      state: "not determined",
+      why: { kind: "kept", why: { kind: "summary", summary: "runner exited 1" } },
+    },
+    status: { state: "not determined", reason: "its run kept no result: runner exited 1" },
+    proof: unknownProof("its commit daemon kept no result for it"),
+  },
+  {
+    // W14 (without summary): status-at-commit-rows.ts:146; proof-green-run.ts:164
+    name: "W14: daemon kept no result after wait (without summary)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: {
+      listing: { kind: "keyed", key: KEY },
+      kept: { kind: "no result", key: KEY },
+    },
+    state: {
+      state: "not determined",
+      why: { kind: "kept", why: { kind: "no result", key: KEY } },
+    },
+    status: { state: "no result", key: KEY },
+    proof: unknownProof("its commit daemon kept no result for it"),
+  },
+  {
+    // W24 (complete closure): status-at-commit-rows.ts:144-145
+    name: "W24: change did not select it (complete closure)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" }, selection: true },
+    file: { listing: { kind: "keyed", key: KEY }, queued: false, closure: "complete" },
+    state: { state: "not selected", key: KEY, closure: "complete" },
+    status: { state: "no result", key: KEY, notSelected: true, closure: "complete" },
+    proof: unknownProof("not run (not needed)"),
+  },
+  {
+    // W24 (unchecked default closure): status-at-commit-rows.ts:116,144-145
+    name: "W24: change did not select it (unchecked closure)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" }, selection: true },
+    file: { listing: { kind: "keyed", key: KEY }, queued: false },
+    state: { state: "not selected", key: KEY, closure: "unchecked" },
+    status: { state: "no result", key: KEY, notSelected: true, closure: "unchecked" },
+    proof: unknownProof("not run (not needed)"),
+  },
+  {
+    // W20 (checkout, left undecided by body): proof-side.ts:206; status-at-report.ts:126
+    name: "W20: checkout file with no stored result (left undecided by body)",
+    side: { source: "checkout", commit: COMMIT },
+    file: { listing: { kind: "keyed", key: KEY } },
+    state: { state: "to run", key: KEY, store: true },
+    status: { state: "no result", key: KEY },
+    proof: unknownProof("not run (not needed)"),
+  },
+  {
+    // W20 (daemon, left undecided by body): proof-green.ts:127; status-at-commit-rows.ts:146
+    name: "W20: daemon file with no stored result (left undecided by body)",
+    side: { source: "daemon", commit: COMMIT, setup: { phase: "ready" } },
+    file: { listing: { kind: "keyed", key: KEY } },
+    state: { state: "no result", key: KEY },
+    status: { state: "no result", key: KEY },
+    proof: unknownProof("not run (not needed)"),
+  },
 ];
 
 describe("commit-side decide and command words", () => {
@@ -533,4 +1180,64 @@ describe("commit-side decide and command words", () => {
       ).toEqual(row.proof);
     });
   }
+
+  it("enforces exhaustiveness over CommitSideState and every reason union at compile time", () => {
+    const check = () => {
+      // @ts-expect-error unknown CommitSideState variant does not compile
+      statusWords({ state: "invented" }, { commit: COMMIT, own: OWN });
+      // @ts-expect-error unknown CommitSideState variant does not compile
+      proofWords({ state: "invented" }, { commit: COMMIT, path: PATH });
+      // @ts-expect-error unknown NotComparable reason does not compile
+      statusWords(
+        { state: "not comparable", why: { kind: "invented" } },
+        { commit: COMMIT, own: OWN },
+      );
+      // @ts-expect-error unknown NotComparable reason does not compile
+      proofWords(
+        { state: "not comparable", why: { kind: "invented" } },
+        { commit: COMMIT, path: PATH },
+      );
+      // @ts-expect-error unknown NotDetermined reason does not compile
+      statusWords(
+        { state: "not determined", why: { kind: "invented" } },
+        { commit: COMMIT, own: OWN },
+      );
+      // @ts-expect-error unknown NotDetermined reason does not compile
+      proofWords(
+        { state: "not determined", why: { kind: "invented" } },
+        { commit: COMMIT, path: PATH },
+      );
+      statusWords(
+        // @ts-expect-error unknown Unreached reason does not compile
+        { state: "not determined", why: { kind: "unreached", why: { kind: "invented" } } },
+        { commit: COMMIT, own: OWN },
+      );
+      proofWords(
+        // @ts-expect-error unknown Unreached reason does not compile
+        { state: "not determined", why: { kind: "unreached", why: { kind: "invented" } } },
+        { commit: COMMIT, path: PATH },
+      );
+      statusWords(
+        // @ts-expect-error unknown UnlistedWhy reason does not compile
+        { state: "not determined", why: { kind: "listing incomplete", why: { kind: "invented" } } },
+        { commit: COMMIT, own: OWN },
+      );
+      proofWords(
+        // @ts-expect-error unknown UnlistedWhy reason does not compile
+        { state: "not determined", why: { kind: "listing incomplete", why: { kind: "invented" } } },
+        { commit: COMMIT, path: PATH },
+      );
+      statusWords(
+        // @ts-expect-error unknown KeptWhy reason does not compile
+        { state: "not determined", why: { kind: "kept", why: { kind: "invented" } } },
+        { commit: COMMIT, own: OWN },
+      );
+      proofWords(
+        // @ts-expect-error unknown KeptWhy reason does not compile
+        { state: "not determined", why: { kind: "kept", why: { kind: "invented" } } },
+        { commit: COMMIT, path: PATH },
+      );
+    };
+    expect(typeof check).toBe("function");
+  });
 });
