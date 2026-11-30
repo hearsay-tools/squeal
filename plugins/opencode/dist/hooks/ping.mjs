@@ -106,6 +106,15 @@ function excludedFilesText(globs4) {
   return `Vitest test files matching ${quoted.length === 0 ? last : `${quoted.join(", ")} or ${last}`}`;
 }
 
+// src/core/types/runner-kinds.ts
+var RUNNER_KINDS = {
+  vitest: { key: "vitest", grouped: true, name: "Vitest", focuses: true },
+  "node-test": { key: "nodeTest", grouped: true, name: "node:test", focuses: false },
+  pytest: { key: "pytest", grouped: true, name: "pytest", focuses: true },
+  jest: { key: "jest", grouped: false, name: "Jest", focuses: false }
+};
+var KINDS = ["vitest", "node-test", "pytest", "jest"];
+
 // src/core/daemon/check-groups.ts
 var CHECK_MOMENTS = ["edit", "pause", "stop", "commit", "manual"];
 var CHECK_RUNNERS = ["vitest", "nodeTest", "pytest"];
@@ -1586,15 +1595,6 @@ import { isAbsolute as isAbsolute5, join as join6, relative as relative3, resolv
 // src/core/daemon/runner.ts
 import { readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
 import { join as join5, posix as posix4 } from "node:path";
-
-// src/core/types/runner-kinds.ts
-var RUNNER_KINDS = {
-  vitest: { key: "vitest", grouped: true, name: "Vitest", focuses: true },
-  "node-test": { key: "nodeTest", grouped: true, name: "node:test", focuses: false },
-  pytest: { key: "pytest", grouped: true, name: "pytest", focuses: true },
-  jest: { key: "jest", grouped: false, name: "Jest", focuses: false }
-};
-var KINDS = ["vitest", "node-test", "pytest", "jest"];
 
 // src/core/types/runner-traits.ts
 function declareTraits(stated = {}) {
