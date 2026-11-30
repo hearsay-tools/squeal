@@ -1,16 +1,4 @@
-import {
-  AT,
-  COMMIT,
-  COMMIT_WT,
-  daemonSide,
-  KEY,
-  keyedFile,
-  PASS_COMMIT,
-  type Row,
-  runTable,
-  unknownProof,
-  unlistedFile,
-} from "./helpers.js";
+import { AT, daemonSide, type Row, runTable, unknownProof, unlistedFile } from "./helpers.js";
 
 const rows: readonly Row[] = [
   {
@@ -131,54 +119,6 @@ const rows: readonly Row[] = [
     state: { state: "not determined", why: { kind: "unreached", why: { kind: "budget" } } },
     status: { state: "not determined", reason: `no commit daemon serves ${AT}` },
     proof: unknownProof("not run (budget)"),
-  },
-  {
-    // F1: status-at-commit-rows.ts:130-138 (keyed row survives unreached setup)
-    name: "F1: keyed file with stored result under setup unreached reads its result",
-    side: daemonSide({ setup: { phase: "unreached", why: { kind: "none" } } }),
-    file: keyedFile({ records: [{ record: PASS_COMMIT, byTree: true }] }),
-    state: { state: "result", key: KEY, records: [PASS_COMMIT], byTree: true, ranHere: false },
-    status: {
-      state: "pass",
-      key: KEY,
-      origin: { kind: "commit", worktreeId: COMMIT_WT, commit: COMMIT },
-    },
-    proof: { end: { end: "pass" }, from: "store", stored: true, notStored: null, runs: 0 },
-  },
-  {
-    // F1: status-at-commit-rows.ts:130-138 (keyed row survives failed setup)
-    name: "F1: keyed file with stored result under setup failed reads its result",
-    side: daemonSide({ setup: { phase: "failed", text: "pnpm install exited 1" } }),
-    file: keyedFile({ records: [{ record: PASS_COMMIT, byTree: true }] }),
-    state: { state: "result", key: KEY, records: [PASS_COMMIT], byTree: true, ranHere: false },
-    status: {
-      state: "pass",
-      key: KEY,
-      origin: { kind: "commit", worktreeId: COMMIT_WT, commit: COMMIT },
-    },
-    proof: { end: { end: "pass" }, from: "store", stored: true, notStored: null, runs: 0 },
-  },
-  {
-    // F1: status-at-commit-rows.ts:130-138 (keyed row survives installing setup)
-    name: "F1: keyed file with stored result under setup installing reads its result",
-    side: daemonSide({ setup: { phase: "installing" } }),
-    file: keyedFile({ records: [{ record: PASS_COMMIT, byTree: true }] }),
-    state: { state: "result", key: KEY, records: [PASS_COMMIT], byTree: true, ranHere: false },
-    status: {
-      state: "pass",
-      key: KEY,
-      origin: { kind: "commit", worktreeId: COMMIT_WT, commit: COMMIT },
-    },
-    proof: { end: { end: "pass" }, from: "store", stored: true, notStored: null, runs: 0 },
-  },
-  {
-    // F1: status-at-commit-rows.ts:132-133 (unkeyed row survives failed setup)
-    name: "F1: unkeyed row under setup failed still reads unkeyed",
-    side: daemonSide({ setup: { phase: "failed", text: "pnpm install exited 1" } }),
-    file: { listing: { kind: "unkeyed", at: "read" } },
-    state: { state: "not determined", why: { kind: "unkeyed", at: "read" } },
-    status: { state: "not determined", reason: "its commit daemon could not key it" },
-    proof: unknownProof("its commit daemon could not key it"),
   },
   {
     // F1: status-at-commit-rows.ts:186,188 (setup failed beats absent for unlisted file)

@@ -70,12 +70,22 @@ export type ChangedPolicy = "not comparable" | "not comparable (condition)" | "r
 /** Which stored results may be read without re-running (decision 3). */
 export type StoredPolicy = "any" | "reusable" | "none";
 
+/** Which files a non-`changed` daemon setup (`unreached`, `failed`, `installing`) covers. */
+export type SetupCovers = "files with no row" | "every file";
+
 /** Facts that hold for the whole commit side. */
 export interface SideFacts {
   readonly source: "checkout" | "daemon";
   readonly commit: string;
   /** Daemon side: the daemon's setup state (`asked.setup` / `readyTree`). */
   readonly setup?: SideSetup;
+  /**
+   * Daemon side: which files `unreached`, `failed` and `installing` cover:
+   * `"files with no row"` (`status --at`, `status-at-commit-rows.ts:131,172-192`), or
+   * `"every file"` (`proof`, `proof-green.ts:131-133,248-269`). `changed` always covers
+   * every file. Defaults to `"files with no row"`.
+   */
+  readonly setupCovers?: SetupCovers;
   /** Checkout side: the first path changed by git, install, or run (`at.changed` / `change`). */
   readonly changed?: Changed;
   /** Checkout side: why the checkout failed (`at.failure`). */

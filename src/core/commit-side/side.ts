@@ -31,6 +31,7 @@ export type {
   KeptWhy,
   NotDeterminedReason,
   ProjectSetupFailure,
+  SetupCovers,
   SideFacts,
   SideRecord,
   SideSetup,
@@ -106,6 +107,11 @@ export function decide(side: SideFacts, file: FileFacts): CommitSideState {
       state: "not comparable",
       why: { kind: "changed", changed: side.setup.changed, condition: false },
     };
+  }
+  // Under setupCovers "every file" (proof), unreached/failed/installing answer every file before refusal/listing/key.
+  if (side.setupCovers === "every file") {
+    const setup = unlistedSetupState(side.setup);
+    if (setup !== null) return setup;
   }
   // Daemon refusal (D4.9) precedes row and key lookup (status-at-commit-rows.ts:128-131; proof-green-run.ts:143-145).
   if (file.daemonRefused !== undefined) {
