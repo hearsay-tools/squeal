@@ -3,8 +3,16 @@ import { dirname, join } from "node:path";
 import { onTestFinished } from "vitest";
 import { requestDaemon } from "../../src/core/daemon/client.js";
 import { type RunningDaemon, startDaemon } from "../../src/core/daemon/daemon.js";
+import { remoteStackOf } from "../../src/core/daemon/dormant-listing-wiring.js";
 import { socketPathFor } from "../../src/core/daemon/paths.js";
 import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
+import { coreEnvironmentInputs } from "../../src/core/keys/environment.js";
+import {
+  recordVerifiedMachine,
+  verifiedPool,
+} from "../../src/core/runner-host/remote/machine-record.js";
+import { isLocalPool } from "../../src/core/runner-host/remote/pools.js";
+import type { MachineCore } from "../../src/core/runner-host/remote/remote-key.js";
 import { remoteSettingsPath } from "../../src/core/runner-host/remote/settings.js";
 import type { WorktreeId } from "../../src/core/types/common.js";
 import type { KnownState } from "../../src/core/types/state.js";
@@ -25,9 +33,6 @@ import { createFixtureRepo, type FixtureRepo, waitFor, withStore } from "./helpe
  * worktree of the clone starts with the lane and lists on this machine.
  * HOME, the user's config and state are the fixture's own.
  */
-
-/** The fixture's `origin`: the lane's key in `remote.json`. */
-export const ORIGIN = "https://git.example.test/squeal/part5-daemon.git";
 
 /** The test files of the scheduler fixture (`createFixtureRepo`). */
 export const FILES = 5;
@@ -53,12 +58,14 @@ export interface DormantWorld {
   readonly api: MockApi;
   /** The `ssh` argument lists run so far. */
   readonly ssh: () => string[][];
-  /** Writes `remote.json` with the agent37 lane plus `more` under the `origin` key; `null` names none. */
+  /** Writes `remote.json` with the agent37 lane plus `more` under the repository's root; `null` names none. */
   lane(more: Record<string, unknown> | null): void;
   /** A new worktree of the clone on a branch of its own, at the main commit. */
   worktree(name: string): FixtureRepo;
   /** A daemon of `repo`, with runner hosts from the sources, stopped when the test finishes. */
   start(repo: FixtureRepo): Promise<Started>;
+  /** Records `machine` as the lane's last verified machine (D26), as a connect under remote-key does. */
+  record(machine: MachineCore): void;
 }
 
 /** The fixture with `files` committed; its main worktree's results stored unless `seed` is false. */
@@ -68,7 +75,6 @@ export async function dormantWorld(
 ): Promise<DormantWorld> {
   const repo = createFixtureRepo({ files });
   onTestFinished(repo.cleanup);
-  git(repo.root, ["remote", "add", "origin", ORIGIN]);
   const api = await mockAgent37Api();
   onTestFinished(() => api.close());
   const fake = fakeSshAt(join(repo.runtimeDir, "fake-remote"));
@@ -92,7 +98,10 @@ export async function dormantWorld(
       whenLost: "not-run",
       ...more,
     };
-    writeFileSync(path, JSON.stringify({ repositories: more === null ? {} : { [ORIGIN]: entry } }));
+    writeFileSync(
+      path,
+      JSON.stringify({ repositories: more === null ? {} : { [repo.root]: entry } }),
+    );
   };
   const world: DormantWorld = {
     repo,
@@ -101,6 +110,13 @@ export async function dormantWorld(
     lane,
     worktree: (name) => worktreeOf(repo, name),
     start: (at) => started(at),
+    record: (machine) =>
+      withStore(repo, (store) => {
+        const found = remoteStackOf(repo.root, repo.commonDir, repo.env);
+        const pool = found?.stack.pools[0];
+        if (found === null || pool === undefined || isLocalPool(pool)) throw new Error("no lane");
+        recordVerifiedMachine(store, verifiedPool(found.key, pool), machine, Date.now());
+      }),
   };
   if (seed) await seeded(world);
   return world;
@@ -159,6 +175,11 @@ export function testStates(repo: FixtureRepo): KnownState[] {
   );
 }
 
+/** This machine, as a connect under remote-key would record it when the remote equals it. */
+export const THIS_MACHINE: MachineCore = machineOf(
+  coreEnvironmentInputs({ squealVersion: "", installedDependencies: "", allowlist: [] }),
+);
+
 /** How many test files of `repo`'s worktree pass with a current result. */
 export function currentPasses(repo: FixtureRepo): number {
   const files = new Set(
@@ -167,4 +188,8 @@ export function currentPasses(repo: FixtureRepo): number {
       .flatMap((k) => (k.check.kind === "test" ? [k.check.testPath] : [])),
   );
   return files.size;
+}
+
+function machineOf({ nodeVersion, platform, arch }: MachineCore): MachineCore {
+  return { nodeVersion, platform, arch };
 }
