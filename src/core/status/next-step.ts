@@ -216,6 +216,9 @@ export function nextStep(s: Standing, context: StepContext = { named: true }): N
           ? { kind: "none", text: "none of Squeal's commands advances {it}" }
           : { kind: "command", args: "start", text: "{command} ends the hold" },
       );
+    case "remote-unbound":
+      // Spec 026 D21.4, D29.2 (row 026-70): the stack's lease wait or no-pool state holds it.
+      return same(`queued, not started: ${s.reason}`, { kind: "none", text: "" });
     case "checkpoint":
       return same("a checkpoint in progress", {
         kind: "command",

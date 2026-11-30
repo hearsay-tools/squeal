@@ -53,6 +53,7 @@ import {
 import { watchOf } from "./socket.js";
 import { type Decided, STATUS_WAITS, type StatusRecord } from "./status-table.js";
 import { fallbackOf, selectionReady } from "./synced.js";
+import { heldByUnboundStack } from "./unbound.js";
 import type { PollStep, StatusPoll } from "./wait.js";
 
 /*
@@ -182,7 +183,11 @@ export function namedPoll(
       const untaken = asks.untaken(store, id);
       // Row 026-58 (#333): an outage-held run holds the wait until the daemon asked the remote once.
       const holding = asks.holding(store, id);
-      const named = heldOutcome(ready ? decidedOutcome(selection, held, classes) : null, holding);
+      const classed = ready ? decidedOutcome(selection, held, classes) : null;
+      // Spec 026 D21.4, D29.2 (row 026-70): files queued behind a stack bound to no pool decide it.
+      const unbound =
+        ready && classed === null && heldByUnboundStack(store, id, held, classes.byClass.pending);
+      const named = heldOutcome(unbound ? "settled" : classed, holding);
       if (checks.length > 0 && ready) whole ??= wholeFileReasons(root, own);
       const focus =
         whole === undefined ? undefined : focusOf(store, id, own, checks, whole, reply, record);

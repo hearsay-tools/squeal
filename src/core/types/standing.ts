@@ -302,6 +302,13 @@ export type Standing =
   | { readonly kind: "asked" }
   /** Queued while the worktree is on hold (C9, row 011-73): the first hold `holds` names. */
   | { readonly kind: "on-hold"; readonly hold: StatusHold }
+  /**
+   * Spec 026 D21.4, D29.2 (row 026-70): queued while the worktree's stack is
+   * bound to no pool, waiting for a lease or under `whenFull: "not-run"`, so
+   * nothing runs it until a lease is claimed or the next code edit or
+   * `squeal run`; `reason` says which (`unboundNotRun`).
+   */
+  | { readonly kind: "remote-unbound"; readonly reason: string }
   | {
       readonly kind: "slow";
       readonly pausesOnly?: true;

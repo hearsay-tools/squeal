@@ -32,6 +32,7 @@ const ORDER: readonly OutstandingStanding["kind"][] = [
   "listing",
   "unlisted",
   "on-hold",
+  "remote-unbound",
   "checkpoint",
   "retry",
   "no-install",

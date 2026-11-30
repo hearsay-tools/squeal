@@ -37,6 +37,7 @@ import type { RunRecord, TestFileKeyRecord } from "../types/store-records.js";
 import { readHolds } from "./holds.js";
 import { claimantOf, liveStartedAt, openRuns, openRunsOf } from "./open-runs.js";
 import { overrunOf } from "./overrun-facts.js";
+import { readRemoteSummary, unboundNotRun } from "./remote-status.js";
 import { retriedRuns } from "./retried.js";
 import { slowSlotOf } from "./slot-holders.js";
 import { type Facts, once, setupsOf, unknownStanding } from "./standing-facts.js";
@@ -62,7 +63,16 @@ export type NamedVerdict = "pass" | "fail" | "skip";
  */
 export type PendingReason = Extract<
   Standing,
-  { readonly kind: "running" | "queued" | "claim" | "slow" | "unlisted" | "on-hold" }
+  {
+    readonly kind:
+      | "running"
+      | "queued"
+      | "claim"
+      | "slow"
+      | "unlisted"
+      | "on-hold"
+      | "remote-unbound";
+  }
 >;
 
 export interface NamedFile {
@@ -165,6 +175,7 @@ export function standingsOf(
   const alive = daemon.state === "alive";
   // Row 011-73 (C9, C15): while on hold no tier starts, so a queued file waits for the hold.
   const hold = (reads?.holds ?? readHolds(store, worktree, daemon, now))[0];
+  const unboundOf = once(() => unboundNotRun(readRemoteSummary(store, worktreeId)));
   const slot = once(() =>
     reads?.slowSlot === undefined
       ? slowSlotOf(store, worktreeId, root, header, alive, now)
@@ -252,6 +263,12 @@ export function standingsOf(
             : told;
       if (hold !== undefined && (pending.kind === "queued" || pending.kind === "slow")) {
         const held: PendingReason = { kind: "on-hold", hold };
+        return { testFile: ref, state, pending: held, standing: held };
+      }
+      // Spec 026 D21.4, D29.2 (row 026-70): a stack bound to no pool runs no queued file.
+      const unbound = pending.kind === "queued" ? unboundOf() : null;
+      if (unbound !== null) {
+        const held: PendingReason = { kind: "remote-unbound", reason: unbound };
         return { testFile: ref, state, pending: held, standing: held };
       }
       // Row 011-82: no tier runs in its lane, which waits for quiet; the wait holds no promoted file.

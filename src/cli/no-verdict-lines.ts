@@ -165,6 +165,9 @@ export function waitAgainText(wait: EndedNamed, result: SelectionResult, command
     return `. For the verdict, ${again} once a daemon runs: \`${waitAgainCommand(wait, command)}\``;
   }
   if (!WAITED.has(result.reason)) return "";
+  // Spec 026 D21.4, D29.2 (row 026-70): a stack bound to no pool holds them; a wait answers at once.
+  const pending = wait.files.filter((f) => f.state === "pending");
+  if (pending.length > 0 && pending.every((f) => f.standing?.kind === "remote-unbound")) return "";
   return (
     ". A later pass is not reported. A failure arrives with a later tool call. " +
     `For the verdict, ${again}: \`${waitAgainCommand(wait, command)}\``

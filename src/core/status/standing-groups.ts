@@ -23,6 +23,8 @@ export function groupId(s: OutstandingStanding): string {
       return `unlisted ${yieldId(s.yields)}`;
     case "claim":
       return `claim ${s.worktree}`;
+    case "remote-unbound":
+      return `remote-unbound ${s.reason}`;
     case "stale":
       return `stale ${s.verdict} ${s.lookupOnly}`;
     case "timed-out":
