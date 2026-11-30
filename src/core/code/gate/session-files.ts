@@ -18,6 +18,8 @@ import { collectWithStores } from "./with-stores.js";
  * through one synchronous event listener.
  */
 
+type Ended = readonly { readonly ref: TestFileRef; readonly evidence: TestFileEvidence }[];
+
 /**
  * Runs `ask.files` in `ask.root` under one budget, holding `ask.env` /
  * `ask.tempDir` as `process.env` from before the base policy is read until
@@ -55,6 +57,7 @@ async function runFiles(
   const scope = resolveScope(policy.scope, []);
   if ("error" in scope) throw new Error(scope.error);
   const durations = storedDurations(root);
+  const hears = (kind: FilesEvent["kind"]) => ask.hears === undefined || ask.hears.has(kind);
   const collect = {
     tests: ask.files,
     budgetSeconds,
@@ -64,13 +67,18 @@ async function runFiles(
     // Files-only: no `inputs`, so no declared input selects a file (`temp-checkout.md` 5.2).
     ...(policy.prepares === undefined ? {} : { prepares: policy.prepares }),
     scope,
-    output: (text: string) => listen({ kind: "prepare-output", text }),
+    ...(hears("prepare-output")
+      ? { output: (text: string) => listen({ kind: "prepare-output", text }) }
+      : {}),
     ...(durations === null ? {} : { durations: durations.of }),
     ...(ask.seams?.hostLoad === undefined ? {} : { hostLoad: ask.seams.hostLoad }),
     ...(ask.seams?.chunkFiles === undefined ? {} : { chunkFiles: ask.seams.chunkFiles }),
-    ended: (files: readonly { readonly ref: TestFileRef; readonly evidence: TestFileEvidence }[]) =>
-      listen({ kind: "run-ended", files }),
-    decided: (so: KeepDecided) => listen({ kind: "keep-decided", so }),
+    ...(hears("run-ended")
+      ? { ended: (files: Ended) => listen({ kind: "run-ended", files }) }
+      : {}),
+    ...(hears("keep-decided")
+      ? { decided: (so: KeepDecided) => listen({ kind: "keep-decided", so }) }
+      : {}),
   };
   const changed = namedOnly(head);
   try {

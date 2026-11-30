@@ -83,10 +83,25 @@ describe("gateAtBase: keying, refusals and throws (row 020-71)", () => {
       // @ts-expect-error keep-decided belongs only to FilesEvent
       if (event.kind === "keep-decided") return;
     };
+    // Review 0.1.696 N3: the keep is observed inside the collector's own result.
+    const actual = await vi.importActual<
+      typeof import("../../../src/core/code/gate/with-stores.js")
+    >("../../../src/core/code/gate/with-stores.js");
+    const log: string[] = [];
+    vi.mocked(collectWithStores).mockImplementationOnce(async (...args) => {
+      const collected = await actual.collectWithStores(...args);
+      const keep = async () => {
+        log.push("keep");
+        await collected.keep();
+      };
+      return { ...collected, keep };
+    });
     await expect(
       gateAtBase(baseAsk(scratchRepo(), fakeAdapters([])), checkTypeOnly, () => {
+        log.push("report");
         throw new Error("report exploded");
       }),
     ).rejects.toThrow("report exploded");
+    expect(log).toEqual(["report", "keep"]);
   });
 });

@@ -67,6 +67,13 @@ export interface FilesAsk {
   readonly store: boolean;
   readonly rerunFailures: boolean;
   readonly runners: GateRunners;
+  /**
+   * The kinds the listener owns; absent, every kind of `FilesEvent`. The
+   * session gives the collector no callback for `prepare-output`, `run-ended`
+   * or `keep-decided` outside it, as the driver gave none without a handler
+   * (review 0.1.696 N1). `policy-problem` and `note` are always told.
+   */
+  readonly hears?: ReadonlySet<FilesEvent["kind"]>;
   readonly seams?: { readonly hostLoad?: () => HostLoad; readonly chunkFiles?: number };
 }
 

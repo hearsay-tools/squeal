@@ -176,6 +176,13 @@ export async function runGateFiles(options: GateFilesOptions): Promise<GateFiles
     store: options.store !== false,
     rerunFailures: options.rerunFailures === true,
     runners: { gate: options.adapters ?? ADAPTERS, keying: GATE_KEYING },
+    // Review 0.1.696 N1: a kind with no handler here gets no collector callback, as before.
+    hears: new Set<FilesEvent["kind"]>([
+      "policy-problem",
+      "note",
+      ...(options.output === undefined ? [] : (["prepare-output"] as const)),
+      ...(options.progress === undefined ? [] : (["run-ended", "keep-decided"] as const)),
+    ]),
     ...(seams === undefined ? {} : { seams }),
   };
   const record = progressRecorder(options.progress);
