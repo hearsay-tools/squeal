@@ -1,11 +1,16 @@
-import { describe, expect, it } from "vitest";
-import { ADAPTERS, codeGateCommand, type GateIo } from "../../src/cli/code-gate.js";
-import type { GateAdapters } from "../../src/core/code/gate/runners.js";
-import type { TestFileRef } from "../../src/core/types/keys.js";
-import type { RunnerAdapter, RunOptions } from "../../src/core/types/runner.js";
-import { quiet } from "../code/gate/host-load.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { git } from "../hash/git-repo.js";
 import { edit, KEPT_ONE, noEstimate, ownHomeAndTmp, repo } from "./code-gate-fixture.js";
+import {
+  DOUBLED,
+  failingSetupAdapters,
+  NODE_BASE,
+  overrunningAdapters,
+  runMoments,
+  writeUnusablePart,
+} from "./code-gate-moments-kit.js";
 
 /*
  * Spec 020 (row 020-69, card 4): ordered moment pins for `squeal code --base`.
@@ -13,92 +18,37 @@ import { edit, KEPT_ONE, noEstimate, ownHomeAndTmp, repo } from "./code-gate-fix
  * and command return into one shared log and asserts the whole log as literals.
  */
 
-const NODE_BASE: Readonly<Record<string, string>> = {
-  "package.json": `${JSON.stringify({ name: "gate-moments", private: true, type: "module" })}\n`,
-  "squeal.config.json": `${JSON.stringify({
-    nodeTest: [{ name: "unit", include: ["test/*.test.mjs"] }],
-  })}\n`,
-  "src/math.mjs": "export function double(x) {\n  return x * 2;\n}\n",
-  "test/math.test.mjs":
-    'import test from "node:test";\nimport assert from "node:assert/strict";\nimport { double } from "../src/math.mjs";\n\ntest("doubles", () => assert.equal(double(2), 4));\n',
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const TWO_FILES: Readonly<Record<string, string>> = {
+  ...NODE_BASE,
+  "src/fail.mjs": "export function wrong(x) {\n  return x * 2;\n}\n",
+  "test/fail.test.mjs":
+    'import test from "node:test";\nimport assert from "node:assert/strict";\nimport { wrong } from "../src/fail.mjs";\n\ntest("wrong", () => assert.equal(wrong(2), 5));\n',
 };
 
-const DOUBLED = "export function double(x) {\n  return x + x;\n}\n";
-
-function loggingAdapters(log: string[], base: GateAdapters = ADAPTERS): GateAdapters {
-  const wrap = (runner: string, adapter: RunnerAdapter): RunnerAdapter =>
-    new Proxy(adapter, {
-      get(target, key) {
-        const value: unknown = Reflect.get(target, key, target);
-        if (typeof value !== "function") return value;
-        if (key === "run") {
-          return (files: readonly TestFileRef[], options: RunOptions) => {
-            for (const file of files) log.push(`run ${file.path}`);
-            return target.run(files, options);
-          };
-        }
-        if (key === "close") {
-          return () => {
-            log.push(`close ${runner}`);
-            return target.close();
-          };
-        }
-        return value.bind(target);
+const PREPARE_BASE: Readonly<Record<string, string>> = {
+  ...NODE_BASE,
+  "squeal.config.json": `${JSON.stringify({
+    nodeTest: [
+      {
+        name: "unit",
+        include: ["test/*.test.mjs"],
+        prepare: { command: [process.execPath, "-e", "console.log('prepared-ok')"] },
       },
-    });
-  return {
-    vitest: async (options) => {
-      log.push("open vitest");
-      return wrap("vitest", await base.vitest(options));
-    },
-    nodeTest: async (project, options) => {
-      log.push(`open node:test:${project.name}`);
-      return wrap(`node:test:${project.name}`, await base.nodeTest(project, options));
-    },
-  };
-}
+    ],
+  })}\n`,
+};
 
-function appendLines(log: string[], prefix: string, text: string, onLine?: (line: string) => void) {
-  for (const line of text.split("\n")) {
-    if (line === "") continue;
-    log.push(`${prefix}: ${line}`);
-    onLine?.(line);
-  }
-}
-
-async function runMoments(
-  cwd: string,
-  args: readonly string[],
-  options: {
-    readonly env?: GateIo["env"];
-    readonly adapters?: GateAdapters;
-    readonly now?: () => number;
-  } = {},
-) {
-  const log: string[] = [];
-  let stdout = "";
-  let stderr = "";
-  const adapters = loggingAdapters(log, options.adapters);
-  const io: GateIo = {
-    cwd,
-    env: options.env ?? {},
-    hostLoad: quiet,
-    now: options.now ?? (() => 0),
-    stdout: (text) => {
-      stdout += text;
-      appendLines(log, "stdout", text);
-    },
-    stderr: (text) => {
-      stderr += text;
-      appendLines(log, "stderr", text, (line) => {
-        if (line.includes("kept in the stores")) log.push("keep-last-line");
-      });
-    },
-  };
-  const code = await codeGateCommand(args, io, adapters);
-  log.push(`return ${code}`);
-  return { code, stdout, stderr, log };
-}
+const POLICY_PROBLEM_BASE: Readonly<Record<string, string>> = {
+  ...NODE_BASE,
+  "squeal.config.json": `${JSON.stringify({
+    nodeTest: [{ name: "unit", include: ["test/*.test.mjs"] }],
+    complexity: { threshold: -1 },
+  })}\n`,
+};
 
 describe("squeal code --base: ordered moments (row 020-69)", () => {
   it("a plain run", async () => {
@@ -115,12 +65,182 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
       "stderr: squeal code: node:test: 1 test file to run (tests 1)",
       `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
       "run test/math.test.mjs",
+      "run-end test/math.test.mjs",
       "close node:test:unit",
       `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
       "stdout: JSON report: squeal code --base main --json",
       `stderr: ${KEPT_ONE.trimEnd()}`,
       "keep-last-line",
       "return 0",
+    ]);
+  });
+
+  it("parts with an unusable part: unusable-part note prints before adapters open", async () => {
+    ownHomeAndTmp();
+    const root = repo(NODE_BASE);
+    const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+    const partsDir = join(root, ".parts");
+    const partFile = writeUnusablePart(partsDir);
+    edit(root, { "src/math.mjs": DOUBLED });
+
+    const ran = await runMoments(root, ["--base", "main", "--parts", partsDir]);
+
+    expect(ran.code).toBe(0);
+    expect(ran.log).toEqual([
+      `stderr: squeal code: 1 part gives no evidence, so its test files run: squeal-ci-part/3 holds no coverage record (${partFile})`,
+      "open node:test:unit",
+      "stderr: squeal code: node:test: 1 test file to run (tests 1)",
+      `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
+      "run test/math.test.mjs",
+      "run-end test/math.test.mjs",
+      "close node:test:unit",
+      `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
+      `stdout: JSON report: squeal code --base main --parts ${partsDir} --json`,
+      `stderr: ${KEPT_ONE.trimEnd()}`,
+      "keep-last-line",
+      "return 0",
+    ]);
+  });
+
+  it("a stores hit: read count after close, nothing runs for the stored file, after-verdict before keep", async () => {
+    ownHomeAndTmp();
+    const root = repo(TWO_FILES);
+    const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+    edit(root, { "src/fail.mjs": "export function wrong(x) {\n  return x + x;\n}\n" });
+    await runMoments(root, ["--base", "main"]);
+    edit(root, { "src/math.mjs": DOUBLED });
+
+    const ran = await runMoments(root, ["--base", "main"]);
+
+    expect(ran.code).toBe(3);
+    expect(ran.log).toEqual([
+      "open node:test:unit",
+      "stderr: squeal code: node:test: 2 test files selected (tests 2): 1 to run, 1 read from the stores",
+      `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
+      "run test/math.test.mjs",
+      "run-end test/math.test.mjs",
+      "close node:test:unit",
+      "stderr: squeal code: 1 of 2 selected test files read from the stores",
+      `stdout: Code gate: incomplete. 2 changed functions against main (merge base ${base}): 2 incomplete.`,
+      "stdout:   src/fail.mjs:1  wrong  CC 1, coverage 100%, CRAP 1: incomplete: a selected test failed",
+      "stdout:   src/math.mjs:1  double  CC 1, coverage 100%, CRAP 1: incomplete: a selected test failed outside its loaders: test/fail.test.mjs › wrong",
+      "stdout:   test/fail.test.mjs: failed: wrong",
+      "stdout: JSON report: squeal code --base main --json",
+      "stderr: squeal code: 1 failed test file was read from the stores and did not run here (test/fail.test.mjs). To run it once more: squeal code --base main --rerun-stored-failures",
+      `stderr: ${KEPT_ONE.trimEnd()}`,
+      "keep-last-line",
+      "return 3",
+    ]);
+  });
+
+  it("a prepare: announcement and output after estimate and before its run (rule 5)", async () => {
+    ownHomeAndTmp();
+    const root = repo(PREPARE_BASE);
+    const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+    edit(root, { "src/math.mjs": DOUBLED });
+
+    const ran = await runMoments(root, ["--base", "main"]);
+
+    expect(ran.code).toBe(0);
+    expect(ran.log).toEqual([
+      "open node:test:unit",
+      "stderr: squeal code: node:test: 1 test file to run (tests 1)",
+      `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
+      `stderr: squeal code: node:test entry "unit": prepare: ${process.execPath} -e console.log('prepared-ok')`,
+      "stderr: prepared-ok",
+      "run test/math.test.mjs",
+      "run-end test/math.test.mjs",
+      "close node:test:unit",
+      `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
+      "stdout: JSON report: squeal code --base main --json",
+      "return 0",
+    ]);
+  });
+
+  it("an overrun: overrun line prints between the run's start and end", async () => {
+    ownHomeAndTmp();
+    const root = repo(NODE_BASE);
+    const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+    edit(root, { "src/math.mjs": DOUBLED });
+
+    const ran = await runMoments(root, ["--base", "main", "--timeout", "20"], {
+      adapters: overrunningAdapters(),
+    });
+
+    expect(ran.code).toBe(0);
+    expect(ran.log).toEqual([
+      "open node:test:unit",
+      "stderr: squeal code: node:test: 1 test file to run (tests 1)",
+      `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
+      "run test/math.test.mjs",
+      "stderr: squeal code: node:test is still running test/math.test.mjs after 10 s (no stored duration); 10 s of the 20 s budget used",
+      "run-end test/math.test.mjs",
+      "close node:test:unit",
+      `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
+      "stdout: JSON report: squeal code --base main --timeout 20 --json",
+      `stderr: ${KEPT_ONE.trimEnd()}`,
+      "keep-last-line",
+      "return 0",
+    ]);
+  });
+
+  it("a base policy problem: prints as the first line before adapters open", async () => {
+    ownHomeAndTmp();
+    const root = repo(POLICY_PROBLEM_BASE);
+    const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+    edit(root, { "src/math.mjs": DOUBLED });
+
+    const ran = await runMoments(root, ["--base", "main"]);
+
+    expect(ran.code).toBe(0);
+    expect(ran.log).toEqual([
+      `stderr: squeal code: squeal.config.json at ${base}: "complexity.threshold" must be a positive integer, got -1`,
+      'stderr: squeal code: squeal.config.json: "complexity.threshold" must be a positive integer, got -1',
+      "open node:test:unit",
+      "stderr: squeal code: node:test: 1 test file to run (tests 1)",
+      `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
+      "run test/math.test.mjs",
+      "run-end test/math.test.mjs",
+      "close node:test:unit",
+      `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
+      "stdout: JSON report: squeal code --base main --json",
+      `stderr: ${KEPT_ONE.trimEnd()}`,
+      "keep-last-line",
+      "return 0",
+    ]);
+  });
+
+  it("a scope usage error: exits 2 before any store or adapter is touched", async () => {
+    ownHomeAndTmp();
+    const root = repo(NODE_BASE);
+    edit(root, { "src/math.mjs": DOUBLED });
+
+    const ran = await runMoments(root, ["--base", "main", "--group", "nonexistent"]);
+
+    expect(ran.code).toBe(2);
+    expect(existsSync(join(root, ".git", "squeal"))).toBe(false);
+    expect(ran.log).toEqual([
+      "stderr: squeal code: --group nonexistent: no test group of that name at the merge base; its test groups are tests, slow",
+      "stderr: Usage: squeal code --base <ref> [<path>...] [--test <file>...] [--group <name>...] [--parts <dir|file>...] [--timeout <seconds>] [--exceptions <file>] [--narrow] [--rerun-stored-failures] [--json]",
+      "return 2",
+    ]);
+  });
+
+  it("a collector setup error: prints after the adapters' notes with no report", async () => {
+    ownHomeAndTmp();
+    const root = repo(NODE_BASE);
+    edit(root, { "src/math.mjs": DOUBLED });
+
+    const ran = await runMoments(root, ["--base", "main"], {
+      adapters: failingSetupAdapters("adapter setup note", "runner failed to start"),
+    });
+
+    expect(ran.code).toBe(2);
+    expect(ran.log).toEqual([
+      "open node:test:unit",
+      "stderr: squeal code: adapter setup note",
+      "stderr: squeal code: runner failed to start",
+      "return 2",
     ]);
   });
 });
