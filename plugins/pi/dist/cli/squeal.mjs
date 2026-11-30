@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.694";
+  if (true) return "0.1.697";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -72705,22 +72705,18 @@ var init_install_stamp = __esm({
         this.root = root;
       }
       root;
-      /** Absolute directories and their installed lockfiles, as the last `check` found them. */
+      /** Absolute directories and their installed lockfiles, as last discovered. */
       #dirs = [];
       #last = null;
       /** The stamp `takeChange` saw last; `null` before its first call. */
       #taken = null;
       /** Before a tier: the stamp and, when it moved since the last check, the wait decided again. */
       async check() {
-        const stamp2 = await this.stamp();
-        if (this.#last?.stamp === stamp2) return this.#last;
+        if (this.#last !== null && await this.stamp() === this.#last.stamp) return this.#last;
         const missing2 = await missingInstall(this.root);
-        this.#dirs = [];
-        for (const relative45 of await installDirs(this.root)) {
-          const dir2 = join158(this.root, relative45);
-          this.#dirs.push({ dir: dir2, lockfile: (await findInstalledLockfile(dir2, dir2))?.path ?? null });
-        }
-        this.#last = { stamp: await this.stamp(), missing: missing2 };
+        const dirs = await this.#discoverDirs();
+        this.#dirs = dirs;
+        this.#last = { stamp: await this.#readStamp(dirs), missing: missing2 };
         return this.#last;
       }
       /**
@@ -72735,9 +72731,24 @@ var init_install_stamp = __esm({
         this.#taken = check3.stamp;
         return moved4;
       }
-      /** One directory listing and stats; no file is read. */
+      /**
+       * One directory listing and stats; discovers the install directories once
+       * before the first `check()`, so a stamp taken before `check()` (such as the
+       * dormant listing's baseline) matches the one after it when nothing changed.
+       */
       async stamp() {
-        const dirs = this.#dirs.length > 0 ? this.#dirs : [{ dir: this.root, lockfile: null }];
+        if (this.#dirs.length === 0) this.#dirs = await this.#discoverDirs();
+        return this.#readStamp(this.#dirs);
+      }
+      async #discoverDirs() {
+        const dirs = [];
+        for (const relative45 of await installDirs(this.root)) {
+          const dir2 = join158(this.root, relative45);
+          dirs.push({ dir: dir2, lockfile: (await findInstalledLockfile(dir2, dir2))?.path ?? null });
+        }
+        return dirs;
+      }
+      async #readStamp(dirs) {
         const parts3 = await Promise.all(
           dirs.map(async ({ dir: dir2, lockfile }) => {
             const paths = [join158(dir2, "package.json"), ...lockfile === null ? [] : [lockfile]];
