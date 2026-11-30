@@ -11,7 +11,8 @@ import {
 } from "./helpers.js";
 
 const STORED_KEY = "stored-key-9876543210fedcba";
-const OTHER_KEY_REASON = `the daemon stored it at key ${STORED_KEY.slice(0, 12)}, not at this call's ${KEY.slice(0, 12)}`;
+const OTHER_KEY_REASON =
+  "the daemon stored it at key stored-key-9, not at this call's key-aaaa1111";
 
 const rows: readonly Row[] = [
   {
