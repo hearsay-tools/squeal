@@ -1,0 +1,114 @@
+{
+ "worktreeId": "5bc718b03322b3b5",
+ "by": {
+  "api-client": {
+   "listed": 1,
+   "runtime": 0,
+   "noStoredClosure": 0,
+   "listingPath": 0,
+   "noEnv": 0,
+   "rebuilt": 1,
+   "matchesOwnKey": 1,
+   "hit": 1,
+   "hitFail": 0,
+   "missWalkProven": 0,
+   "missNeedsClosure": 0,
+   "segment": {
+    "empty": 1
+   }
+  },
+  "contract": {
+   "listed": 35,
+   "runtime": 0,
+   "noStoredClosure": 0,
+   "listingPath": 0,
+   "noEnv": 0,
+   "rebuilt": 35,
+   "matchesOwnKey": 35,
+   "hit": 35,
+   "hitFail": 0,
+   "missWalkProven": 0,
+   "missNeedsClosure": 0,
+   "segment": {
+    "empty": 35
+   }
+  },
+  "e2e": {
+   "listed": 101,
+   "runtime": 101,
+   "noStoredClosure": 0,
+   "listingPath": 0,
+   "noEnv": 0,
+   "rebuilt": 0,
+   "matchesOwnKey": 0,
+   "hit": 0,
+   "hitFail": 0,
+   "missWalkProven": 0,
+   "missNeedsClosure": 0,
+   "segment": {}
+  },
+  "server": {
+   "listed": 1438,
+   "runtime": 0,
+   "noStoredClosure": 0,
+   "listingPath": 1438,
+   "noEnv": 0,
+   "rebuilt": 0,
+   "matchesOwnKey": 0,
+   "hit": 0,
+   "hitFail": 0,
+   "missWalkProven": 0,
+   "missNeedsClosure": 0,
+   "segment": {}
+  },
+  "web": {
+   "listed": 420,
+   "runtime": 0,
+   "noStoredClosure": 0,
+   "listingPath": 5,
+   "noEnv": 0,
+   "rebuilt": 415,
+   "matchesOwnKey": 415,
+   "hit": 415,
+   "hitFail": 0,
+   "missWalkProven": 0,
+   "missNeedsClosure": 0,
+   "segment": {
+    "empty": 415
+   }
+  },
+  "test:unit": {
+   "listed": 8,
+   "runtime": 0,
+   "noStoredClosure": 0,
+   "listingPath": 0,
+   "noEnv": 0,
+   "rebuilt": 8,
+   "matchesOwnKey": 8,
+   "hit": 8,
+   "hitFail": 0,
+   "missWalkProven": 0,
+   "missNeedsClosure": 0,
+   "segment": {
+    "empty": 8
+   }
+  },
+  "root:test:unit": {
+   "listed": 146,
+   "runtime": 0,
+   "noStoredClosure": 0,
+   "listingPath": 0,
+   "noEnv": 0,
+   "rebuilt": 146,
+   "matchesOwnKey": 145,
+   "hit": 145,
+   "hitFail": 0,
+   "missWalkProven": 0,
+   "missNeedsClosure": 1,
+   "segment": {
+    "empty": 145,
+    "none": 1
+   }
+  }
+ }
+}

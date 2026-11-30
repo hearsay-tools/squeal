@@ -1,0 +1,53 @@
+{
+ "worktreeId": "8a4a441281cdc0d7",
+ "by": {
+  "isolated": {
+   "listed": 1953,
+   "runtime": 0,
+   "noStoredClosure": 0,
+   "listingPath": 198,
+   "noEnv": 0,
+   "rebuilt": 1755,
+   "matchesOwnKey": 0,
+   "hit": 0,
+   "hitFail": 0,
+   "missWalkProven": 0,
+   "missNeedsClosure": 1755,
+   "segment": {
+    "none": 1755
+   }
+  },
+  "unit": {
+   "listed": 422,
+   "runtime": 0,
+   "noStoredClosure": 0,
+   "listingPath": 75,
+   "noEnv": 0,
+   "rebuilt": 347,
+   "matchesOwnKey": 0,
+   "hit": 0,
+   "hitFail": 0,
+   "missWalkProven": 0,
+   "missNeedsClosure": 347,
+   "segment": {
+    "none": 347
+   }
+  },
+  "unit-isolated": {
+   "listed": 30,
+   "runtime": 0,
+   "noStoredClosure": 0,
+   "listingPath": 3,
+   "noEnv": 0,
+   "rebuilt": 27,
+   "matchesOwnKey": 0,
+   "hit": 0,
+   "hitFail": 0,
+   "missWalkProven": 0,
+   "missNeedsClosure": 27,
+   "segment": {
+    "none": 27
+   }
+  }
+ }
+}

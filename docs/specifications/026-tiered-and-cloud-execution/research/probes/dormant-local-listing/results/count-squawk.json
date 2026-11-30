@@ -1,0 +1,119 @@
+{
+ "worktreeId": "5bc718b03322b3b5",
+ "registered": true,
+ "head": "3b58356330ea21313fdda1756295bbcb8efcf2c6",
+ "lastRevision": {
+  "number": 4,
+  "head": "3b58356330ea21313fdda1756295bbcb8efcf2c6",
+  "dirty": 0,
+  "created_at": 1796044986361
+ },
+ "headMatches": true,
+ "failureKeys": 0,
+ "total": {
+  "listed": 2149,
+  "runtime": 101,
+  "stored": 2048,
+  "ownOrSameKey": 964,
+  "keyed": 2048,
+  "current": 2048,
+  "currentPass": 2048,
+  "currentFail": 0,
+  "held": 0,
+  "heldOwnFail": 0,
+  "walk": 1892
+ },
+ "by": {
+  "api-client": {
+   "listed": 1,
+   "runtime": 0,
+   "stored": 1,
+   "ownOrSameKey": 1,
+   "keyed": 1,
+   "current": 1,
+   "currentPass": 1,
+   "currentFail": 0,
+   "held": 0,
+   "heldOwnFail": 0,
+   "walk": 1
+  },
+  "contract": {
+   "listed": 35,
+   "runtime": 0,
+   "stored": 35,
+   "ownOrSameKey": 32,
+   "keyed": 35,
+   "current": 35,
+   "currentPass": 35,
+   "currentFail": 0,
+   "held": 0,
+   "heldOwnFail": 0,
+   "walk": 35
+  },
+  "e2e": {
+   "listed": 101,
+   "runtime": 101,
+   "stored": 0,
+   "ownOrSameKey": 0,
+   "keyed": 0,
+   "current": 0,
+   "currentPass": 0,
+   "currentFail": 0,
+   "held": 0,
+   "heldOwnFail": 0,
+   "walk": 0
+  },
+  "server": {
+   "listed": 1438,
+   "runtime": 0,
+   "stored": 1438,
+   "ownOrSameKey": 575,
+   "keyed": 1438,
+   "current": 1438,
+   "currentPass": 1438,
+   "currentFail": 0,
+   "held": 0,
+   "heldOwnFail": 0,
+   "walk": 1436
+  },
+  "web": {
+   "listed": 420,
+   "runtime": 0,
+   "stored": 420,
+   "ownOrSameKey": 213,
+   "keyed": 420,
+   "current": 420,
+   "currentPass": 420,
+   "currentFail": 0,
+   "held": 0,
+   "heldOwnFail": 0,
+   "walk": 420
+  },
+  "test:unit": {
+   "listed": 8,
+   "runtime": 0,
+   "stored": 8,
+   "ownOrSameKey": 6,
+   "keyed": 8,
+   "current": 8,
+   "currentPass": 8,
+   "currentFail": 0,
+   "held": 0,
+   "heldOwnFail": 0,
+   "walk": 0
+  },
+  "root:test:unit": {
+   "listed": 146,
+   "runtime": 0,
+   "stored": 146,
+   "ownOrSameKey": 137,
+   "keyed": 146,
+   "current": 146,
+   "currentPass": 146,
+   "currentFail": 0,
+   "held": 0,
+   "heldOwnFail": 0,
+   "walk": 0
+  }
+ }
+}

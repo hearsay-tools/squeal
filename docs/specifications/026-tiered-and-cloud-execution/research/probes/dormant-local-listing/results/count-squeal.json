@@ -1,0 +1,67 @@
+{
+ "worktreeId": "8a4a441281cdc0d7",
+ "registered": true,
+ "head": "2fe32048ba0a66c1fe7eee2734b145e8fa3f56a6",
+ "lastRevision": {
+  "number": 21,
+  "head": "2fe32048ba0a66c1fe7eee2734b145e8fa3f56a6",
+  "dirty": 0,
+  "created_at": 1796039572023
+ },
+ "headMatches": true,
+ "failureKeys": 0,
+ "total": {
+  "listed": 2405,
+  "runtime": 0,
+  "stored": 2405,
+  "ownOrSameKey": 532,
+  "keyed": 2405,
+  "current": 2402,
+  "currentPass": 2402,
+  "currentFail": 0,
+  "held": 0,
+  "heldOwnFail": 0,
+  "walk": 2404
+ },
+ "by": {
+  "isolated": {
+   "listed": 1953,
+   "runtime": 0,
+   "stored": 1953,
+   "ownOrSameKey": 349,
+   "keyed": 1953,
+   "current": 1951,
+   "currentPass": 1951,
+   "currentFail": 0,
+   "held": 0,
+   "heldOwnFail": 0,
+   "walk": 1953
+  },
+  "unit": {
+   "listed": 422,
+   "runtime": 0,
+   "stored": 422,
+   "ownOrSameKey": 181,
+   "keyed": 422,
+   "current": 421,
+   "currentPass": 421,
+   "currentFail": 0,
+   "held": 0,
+   "heldOwnFail": 0,
+   "walk": 421
+  },
+  "unit-isolated": {
+   "listed": 30,
+   "runtime": 0,
+   "stored": 30,
+   "ownOrSameKey": 2,
+   "keyed": 30,
+   "current": 30,
+   "currentPass": 30,
+   "currentFail": 0,
+   "held": 0,
+   "heldOwnFail": 0,
+   "walk": 30
+  }
+ }
+}
