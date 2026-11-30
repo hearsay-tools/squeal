@@ -110,10 +110,7 @@ export async function runBaseSession<R>(
     ask.env,
     changed,
     options,
-    {
-      adapters: ask.runners.keying,
-      observedSuffix: ask.runners.observedSuffix ?? "",
-    },
+    ask.runners.keying,
     ask.parts,
     ask.rerunStoredFailures,
   )

@@ -185,11 +185,7 @@ async function gate(
     rerunStoredFailures: parsed.rerunStoredFailures === true,
     env,
     rerunCommand: rerunCommand(parsed, statusCommand(env)),
-    runners: {
-      gate: adapters,
-      keying: GATE_KEYING.adapters,
-      observedSuffix: GATE_KEYING.observedSuffix,
-    },
+    runners: { gate: adapters, keying: GATE_KEYING },
     ...(io.hostLoad === undefined && io.chunkFiles === undefined
       ? {}
       : {

@@ -9,15 +9,18 @@ import {
   type BaseRun,
   gateAtBase,
 } from "../../../src/core/code/gate/session.js";
+import { collectWithStores, type GateKeying } from "../../../src/core/code/gate/with-stores.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { RunnerAdapter, RunReport } from "../../../src/core/types/runner.js";
 import { NO_TRAITS } from "../../../src/core/types/runner-traits.js";
 import { initRepo, writeFile } from "../../hash/git-repo.js";
 import { quiet } from "./host-load.js";
 
+vi.mock("../../../src/core/code/gate/with-stores.js", { spy: true });
+
 /*
- * Spec 020 (row 020-71): event kinds, order and keep-after-report pins for
- * `gateAtBase` using fake adapters and scratch repositories.
+ * Spec 020 (row 020-71): event kinds, order, keying pass-through and
+ * keep-after-report pins for `gateAtBase` with fake adapters and scratch repos.
  */
 
 const TEST_REF: TestFileRef = { project: "unit", path: "test/math.test.mjs" };
@@ -27,6 +30,7 @@ const EMPTY_REPORT = {
   results: [],
   fileErrors: [],
 } as unknown as RunReport;
+const TEST_KEYING: GateKeying = { adapters: async () => [], observedSuffix: "+test-observed" };
 
 const BASE_FILES: Readonly<Record<string, string>> = {
   "package.json": '{"name":"session-events","private":true,"type":"module"}\n',
@@ -47,26 +51,24 @@ afterEach(() => {
 function scratchRepo(config?: Record<string, unknown>): string {
   const root = mkdtempSync(join(tmpdir(), "squeal-session-events-"));
   roots.push(root);
-  initRepo(
-    root,
+  const files =
     config === undefined
       ? BASE_FILES
-      : { ...BASE_FILES, "squeal.config.json": `${JSON.stringify(config)}\n` },
-  );
+      : { ...BASE_FILES, "squeal.config.json": `${JSON.stringify(config)}\n` };
+  initRepo(root, files);
   writeFile(root, "src/math.mjs", "export function double(x) {\n  return x + x;\n}\n");
   return root;
 }
 
-function fakeAdapters(
-  log: string[],
-  hooks: {
-    readonly onRun?: (
-      files: readonly TestFileRef[],
-      fileStarted: (ref: TestFileRef) => () => void,
-    ) => Promise<void>;
-    readonly failOpen?: { readonly note: string; readonly message: string };
-  } = {},
-): GateAdapters {
+interface FakeHooks {
+  readonly onRun?: (
+    files: readonly TestFileRef[],
+    fileStarted: (ref: TestFileRef) => () => void,
+  ) => Promise<void>;
+  readonly failOpen?: { readonly note: string; readonly message: string };
+}
+
+function fakeAdapters(log: string[], hooks: FakeHooks = {}): GateAdapters {
   return {
     vitest: async () => {
       throw new Error("unexpected vitest open");
@@ -113,22 +115,21 @@ const baseAsk = (
   rerunStoredFailures: false,
   env: {},
   rerunCommand: (seconds) => `squeal code --base main --timeout ${seconds}`,
-  runners: { gate: adapters, keying: async () => [] },
+  runners: { gate: adapters, keying: TEST_KEYING },
   seams: { hostLoad: quiet },
   ...overrides,
 });
 
 describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
-  it("plain run: emits selected then estimated before the run, calls report, and returns keep only after report", async () => {
+  it("plain run: emits selected then estimated, calls report, and returns keep only after report", async () => {
     const log: string[] = [];
     const events: BaseEvent[] = [];
-    const adapters = fakeAdapters(log);
     let reportedRun: BaseRun | null = null;
     const outcome = await gateAtBase(
-      baseAsk(scratchRepo(), adapters),
-      (event) => {
-        events.push(event);
-        log.push(event.kind);
+      baseAsk(scratchRepo(), fakeAdapters(log)),
+      (e) => {
+        events.push(e);
+        log.push(e.kind);
       },
       (run) => {
         reportedRun = run;
@@ -136,7 +137,6 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
         return "verdict-token";
       },
     );
-
     if ("refused" in outcome) throw new Error(outcome.refused);
     expect(outcome.reported).toBe("verdict-token");
     expect(reportedRun).not.toBeNull();
@@ -155,6 +155,24 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
     ]);
     const estimated = events.find((e) => e.kind === "estimated");
     expect(estimated?.kind === "estimated" && estimated.wholeProjects).toEqual([]);
+  });
+
+  it("hands the driver's keying value unchanged to collectWithStores", async () => {
+    const keying: GateKeying = { adapters: async () => [], observedSuffix: "+driver-observed" };
+    const spy = vi.mocked(collectWithStores);
+    spy.mockClear();
+    const outcome = await gateAtBase(
+      baseAsk(scratchRepo(), fakeAdapters([]), {
+        runners: { gate: fakeAdapters([]), keying },
+      }),
+      () => {},
+      () => 0,
+    );
+    if ("refused" in outcome) throw new Error(outcome.refused);
+    await outcome.keep();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]?.[4]).toBe(keying);
   });
 
   it("base policy problem: emits policy-problem before selected and estimated", async () => {
@@ -208,9 +226,9 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
     let prepareText = "";
     const outcome = await gateAtBase(
       baseAsk(root, fakeAdapters(log)),
-      (event) => {
-        if (event.kind === "prepare-output") prepareText += event.text;
-        log.push(event.kind);
+      (e) => {
+        if (e.kind === "prepare-output") prepareText += e.text;
+        log.push(e.kind);
       },
       () => {
         log.push("report");
@@ -246,9 +264,9 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
     });
     const outcome = await gateAtBase(
       baseAsk(scratchRepo(), adapters, { budgetSeconds: 20 }),
-      (event) => {
-        if (event.kind === "overran") overruns.push(event.file.path);
-        log.push(event.kind);
+      (e) => {
+        if (e.kind === "overran") overruns.push(e.file.path);
+        log.push(e.kind);
       },
       () => {
         log.push("report");
@@ -274,7 +292,6 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
   it("refusals: bad ref, unknown scope group, and setup error resolve refused without calling report", async () => {
     const root = scratchRepo();
     const report = vi.fn(() => 0);
-
     expect(
       await gateAtBase(
         baseAsk(root, fakeAdapters([]), { ref: "no-such-ref-xyz" }),
@@ -296,8 +313,8 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
         root,
         fakeAdapters([], { failOpen: { note: "setup note", message: "runner failed" } }),
       ),
-      (event) => {
-        if (event.kind === "note") notes.push(event.text);
+      (e) => {
+        if (e.kind === "note") notes.push(e.text);
       },
       report,
     );
@@ -306,7 +323,7 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
     expect(report).not.toHaveBeenCalled();
   });
 
-  it("rethrows when report throws and rejects files-only event kinds at the type level", async () => {
+  it("rethrows when report throws and excludes files-only event kinds from BaseEvent", async () => {
     const checkTypeOnly = (event: BaseEvent) => {
       // @ts-expect-error run-ended belongs only to FilesEvent
       if (event.kind === "run-ended") return;

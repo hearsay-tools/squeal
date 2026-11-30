@@ -2,8 +2,6 @@ import type { NamedPart } from "../../ci/export-check.js";
 import type { HostLoad } from "../../retry/load.js";
 import type { AbsolutePath, RelativePath } from "../../types/common.js";
 import type { TestFileRef } from "../../types/keys.js";
-import type { Policy } from "../../types/policy.js";
-import type { RunnerAdapter } from "../../types/runner.js";
 import type { RunEstimate } from "./estimate.js";
 import type { KeptAt } from "./keep.js";
 import type { KeeperDecisions } from "./keep-pass.js";
@@ -17,6 +15,7 @@ import type { GateAdapters } from "./runners.js";
 import { runBaseSession } from "./session-base.js";
 import type { WholeProject } from "./setup-selection.js";
 import type { ChangedSet, Evidence, TestFileEvidence } from "./types.js";
+import type { GateKeying } from "./with-stores.js";
 
 /*
  * Spec 020 (row 020-71): the gate session's public contract. Drivers state
@@ -29,13 +28,8 @@ export type KeepDecided = KeeperDecisions;
 export interface GateRunners {
   /** The runs' adapters. */
   readonly gate: GateAdapters;
-  readonly keying: (
-    root: AbsolutePath,
-    policy: Policy,
-    tempDir: AbsolutePath,
-  ) => Promise<RunnerAdapter[]>;
-  /** Suffix added to the Vitest adapter version when observing runtime reads (for `--parts`). */
-  readonly observedSuffix?: string;
+  /** The keying adapters and observed suffix handed from the CLI. */
+  readonly keying: GateKeying;
 }
 
 export interface BaseAsk {
