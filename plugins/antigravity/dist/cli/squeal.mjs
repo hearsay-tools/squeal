@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.687";
+  if (true) return "0.1.689";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -189,10 +189,10 @@ function pathsReason(lead, paths, verb, task) {
   return `${lead}${plural(paths.length, "file")} ${verb(false)} (${task}): ${listPaths(paths)}; every path: ${all2}`;
 }
 function excludedProjectsText(entries3) {
-  const quoted3 = (list3, join248) => {
+  const quoted3 = (list3, join247) => {
     const all2 = list3.map((entry4) => JSON.stringify(entry4));
     const last = all2.pop();
-    return all2.length === 0 ? last : `${all2.join(", ")} ${join248} ${last}`;
+    return all2.length === 0 ? last : `${all2.join(", ")} ${join247} ${last}`;
   };
   const names9 = entries3.filter((entry4) => !entry4.includes("*"));
   const patterns = entries3.filter((entry4) => entry4.includes("*"));
@@ -3125,9 +3125,9 @@ function storedKind(origin) {
   return origin === null || origin.kind === "imported" ? null : origin.kind;
 }
 function toOrigin(row2) {
-  const stored4 = strOrNull(row2, "origin_kind");
-  const kind = stored4 === "own" || stored4 === "inherited" ? stored4 : null;
-  if (stored4 !== null && kind === null) return null;
+  const stored3 = strOrNull(row2, "origin_kind");
+  const kind = stored3 === "own" || stored3 === "inherited" ? stored3 : null;
+  if (stored3 !== null && kind === null) return null;
   if (kind === null) {
     const marked4 = strOrNull(row2, "origin_worktree");
     const importId = marked4 === null ? null : importIdOf(marked4);
@@ -3422,19 +3422,19 @@ function createRevisionRepo(conn) {
         "SELECT coalesce(max(number), 0) AS n FROM revisions WHERE worktree_id = ?",
         revision.worktreeId
       );
-      const stored4 = { ...revision, number: (row2 === null ? 0 : num(row2, "n")) + 1 };
+      const stored3 = { ...revision, number: (row2 === null ? 0 : num(row2, "n")) + 1 };
       conn.run(
         `INSERT INTO revisions (worktree_id, number, created_at, head, dirty, trigger, changes)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        stored4.worktreeId,
-        stored4.number,
-        stored4.createdAt,
-        stored4.head,
-        flag(stored4.dirty),
-        stored4.trigger,
-        JSON.stringify(stored4.changes)
+        stored3.worktreeId,
+        stored3.number,
+        stored3.createdAt,
+        stored3.head,
+        flag(stored3.dirty),
+        stored3.trigger,
+        JSON.stringify(stored3.changes)
       );
-      return stored4;
+      return stored3;
     }),
     latest: (worktreeId) => {
       const row2 = conn.get(
@@ -3917,8 +3917,8 @@ function outageOf(reason3) {
       return reason3.reasons.map(outageOf).find((outage) => outage !== null) ?? null;
   }
 }
-function storedNotRun(stored4, sentence) {
-  return parseNotRunReason(stored4) ?? legacyNotRun(sentence);
+function storedNotRun(stored3, sentence) {
+  return parseNotRunReason(stored3) ?? legacyNotRun(sentence);
 }
 function parseNotRunReason(value) {
   if (!isRecord(value) || typeof value.kind !== "string") return void 0;
@@ -5158,9 +5158,9 @@ var init_policy_node_test = __esm({
     PREPARE_SHAPE = "{ command: [executable, ...arguments], timeoutSeconds?: seconds }";
     prepare = (v) => {
       if (!isRecord(v)) return PREPARE_SHAPE;
-      const unknown5 = Object.keys(v).find((key3) => key3 !== "command" && key3 !== "timeoutSeconds");
-      if (unknown5 !== void 0) {
-        return { problem: `has an unknown key "${unknown5}"; it takes ${PREPARE_SHAPE}` };
+      const unknown3 = Object.keys(v).find((key3) => key3 !== "command" && key3 !== "timeoutSeconds");
+      if (unknown3 !== void 0) {
+        return { problem: `has an unknown key "${unknown3}"; it takes ${PREPARE_SHAPE}` };
       }
       const { command, timeoutSeconds } = v;
       const list3 = Array.isArray(command) && command.every((s) => typeof s === "string");
@@ -5626,8 +5626,8 @@ function dockerToken(value) {
 }
 function targetProblem(entry4) {
   if (!isRecord(entry4)) return `must be an object, got ${JSON.stringify(entry4)}`;
-  const unknown5 = Object.keys(entry4).find((key3) => !Object.hasOwn(FIELDS2, key3));
-  if (unknown5 !== void 0) return `has unknown key "${unknown5}"`;
+  const unknown3 = Object.keys(entry4).find((key3) => !Object.hasOwn(FIELDS2, key3));
+  if (unknown3 !== void 0) return `has unknown key "${unknown3}"`;
   if (entry4.image === void 0) return 'has no "image"';
   for (const [key3, field] of Object.entries(FIELDS2)) {
     const given2 = entry4[key3];
@@ -5886,11 +5886,11 @@ function readSharedEntries(store, key3, shape = "map") {
   return parse2(store.meta.get(key3), shape);
 }
 function addMissingEntries(store, key3, entries3, shape = "map") {
-  const stored4 = parse2(store.meta.get(key3), shape);
-  const added = Object.keys(entries3).filter((entry4) => stored4[entry4] === void 0);
+  const stored3 = parse2(store.meta.get(key3), shape);
+  const added = Object.keys(entries3).filter((entry4) => stored3[entry4] === void 0);
   if (added.length === 0) return [];
-  for (const entry4 of added) stored4[entry4] = [...new Set(entries3[entry4])].sort(compare);
-  store.meta.set(key3, format(stored4, shape));
+  for (const entry4 of added) stored3[entry4] = [...new Set(entries3[entry4])].sort(compare);
+  store.meta.set(key3, format(stored3, shape));
   return added;
 }
 function merge2(sets2, entry4, paths) {
@@ -6042,19 +6042,19 @@ var init_observed = __esm({
         if (this.#unwritten.size === 0) return;
         const { key: key3 } = this;
         this.store.transaction(() => {
-          const stored4 = parse2(this.store.meta.get(key3), this.shape);
+          const stored3 = parse2(this.store.meta.get(key3), this.shape);
           let missing2 = false;
           for (const [entry4, paths] of this.#unwritten) {
-            const held4 = new Set(stored4[entry4] ?? []);
+            const held4 = new Set(stored3[entry4] ?? []);
             const lacked = [...paths].filter((p) => !held4.has(p));
             if (lacked.length === 0) this.#unwritten.delete(entry4);
             else {
-              stored4[entry4] = [...held4, ...lacked].sort(compare);
+              stored3[entry4] = [...held4, ...lacked].sort(compare);
               missing2 = true;
             }
           }
           if (!missing2) return;
-          this.store.meta.set(key3, format(stored4, this.shape));
+          this.store.meta.set(key3, format(stored3, this.shape));
         });
       }
     };
@@ -6390,10 +6390,10 @@ var init_policy_runtime = __esm({
       for (const [i3, rule3] of value.entries()) {
         try {
           if (!isRecord(rule3)) throw new Error("must be an object");
-          const unknown5 = Object.keys(rule3).filter(
+          const unknown3 = Object.keys(rule3).filter(
             (key3) => !["project", "tests", "paths"].includes(key3)
           );
-          if (unknown5.length) throw new Error(`unknown fields: ${unknown5.join(", ")}`);
+          if (unknown3.length) throw new Error(`unknown fields: ${unknown3.join(", ")}`);
           if (typeof rule3.project !== "string") throw new Error("project must be a string");
           for (const key3 of ["tests", "paths"]) {
             if (!Array.isArray(rule3[key3]) || rule3[key3].length === 0 || !rule3[key3].every((v) => typeof v === "string" && v.length > 0))
@@ -6731,8 +6731,8 @@ function knownFields(entry4) {
     const { cause: _cause, ...rest3 } = next;
     next = rest3;
   }
-  const { notRun: stored4, ...rest2 } = next;
-  const notRun = storedNotRun(stored4, next.reason);
+  const { notRun: stored3, ...rest2 } = next;
+  const notRun = storedNotRun(stored3, next.reason);
   return notRun === void 0 ? rest2 : { ...rest2, notRun };
 }
 var UNKNOWN_SAMPLES_KEPT, UNKNOWN_FILES_KEPT, CAUSES;
@@ -7486,10 +7486,10 @@ var init_rank = __esm({
         }
         const memo2 = this.#memo.get(path);
         if (memo2?.hash === hash4) return memo2;
-        const stored4 = this.records?.get(path) ?? null;
-        if (stored4?.hash === hash4) {
-          this.#memo.set(path, stored4);
-          return stored4;
+        const stored3 = this.records?.get(path) ?? null;
+        if (stored3?.hash === hash4) {
+          this.#memo.set(path, stored3);
+          return stored3;
         }
         text3 ??= this.source.read(path);
         if (text3 === null) return null;
@@ -9268,8 +9268,8 @@ function sorted(entries3, durationOf2, turn, promoted, ranked = false) {
     const catchUp = group2 === Group.catchUp;
     groups3.set(entry4, order2.indexOf(group2));
     classes.set(entry4, catchUp ? Number(entry4.priority !== Priority.failing) : entry4.priority);
-    const unknown5 = catchUp ? Number.POSITIVE_INFINITY : unknownDuration(entry4.priority);
-    durations2.set(entry4, durationOf2(entry4.ref) ?? unknown5);
+    const unknown3 = catchUp ? Number.POSITIVE_INFINITY : unknownDuration(entry4.priority);
+    durations2.set(entry4, durationOf2(entry4.ref) ?? unknown3);
   }
   const group = (entry4) => groups3.get(entry4) ?? 0;
   const classOf2 = (entry4) => classes.get(entry4) ?? 0;
@@ -11662,7 +11662,7 @@ var init_ledger = __esm({
         const { store, sink: sink2, worktreeId } = this.context;
         const revision = this.revision.number;
         const rows = [];
-        const { removed, applied, unknown: unknown5, retired, setups } = drained;
+        const { removed, applied, unknown: unknown3, retired, setups } = drained;
         const rekeyed = drained.rekeyed.flatMap(([id, moved4]) => {
           const file = this.files.get(id);
           return file ? [{ id, open: file.keyedAt, moved: moved4 }] : [];
@@ -11678,7 +11678,7 @@ var init_ledger = __esm({
           revision,
           at: this.context.now()
         }));
-        const quiet = this.#adopted && options.refined === void 0 && [rows, removed, rekeyed, applied, unknown5, unknownFiles, retired, setups].every(
+        const quiet = this.#adopted && options.refined === void 0 && [rows, removed, rekeyed, applied, unknown3, unknownFiles, retired, setups].every(
           (list3) => list3.length === 0
         );
         const writer = { writer: this.context.incarnation ?? null };
@@ -11705,11 +11705,11 @@ var init_ledger = __esm({
           for (const { results: results3, checkpointId } of mergeApplied(applied)) {
             sink2.applyResults(worktreeId, revision, results3, { checkpointId });
           }
-          for (const { testFiles: testFiles3, reason: reason3 } of unknown5) {
+          for (const { testFiles: testFiles3, reason: reason3 } of unknown3) {
             sink2.markUnknown(worktreeId, revision, testFiles3, reason3);
           }
-          if (unknown5.length > 0) {
-            store.failures.recordUnknownRuns(worktreeId, revision, unknown5, this.context.now());
+          if (unknown3.length > 0) {
+            store.failures.recordUnknownRuns(worktreeId, revision, unknown3, this.context.now());
           }
           if (unknownFiles.length > 0) {
             recordUnknownFiles(store, worktreeId, unknownFiles, ({ testFile, key: key3 }) => {
@@ -16532,13 +16532,13 @@ function staleHiddenLockfile(dir2, lockfile) {
   const lockTime = lstatSync4(join23(dir2, HIDDEN_LOCKFILE)).mtimeMs;
   const folders = packageFolders(dir2, workspaces(listed15));
   const seen2 = new Set(folders.map((folder) => folder.path));
-  const unlisted5 = folders.filter((folder) => !Object.hasOwn(listed15, folder.path)).map((folder) => folder.path);
+  const unlisted4 = folders.filter((folder) => !Object.hasOwn(listed15, folder.path)).map((folder) => folder.path);
   const newer = folders.filter(
     (folder) => Object.hasOwn(listed15, folder.path) && folder.mtimeMs > lockTime
   );
   const missing2 = Object.keys(listed15).filter((path) => isInstalledFolder(path) && !seen2.has(path));
   const parts3 = [
-    ["not listed in it", unlisted5],
+    ["not listed in it", unlisted4],
     ["newer than it", newer.map((folder) => folder.path)],
     ["missing", missing2]
   ];
@@ -19908,8 +19908,8 @@ function startsSooner(cut, promoted, marks2) {
   }
 }
 function orderOf(file, rank4, priority) {
-  const unknown5 = priority === Priority.edited ? 0 : Number.POSITIVE_INFINITY;
-  return [rank4, priority, file.durationMs ?? unknown5];
+  const unknown3 = priority === Priority.edited ? 0 : Number.POSITIVE_INFINITY;
+  return [rank4, priority, file.durationMs ?? unknown3];
 }
 function compare2(a, b) {
   for (let i3 = 0; i3 < a.length; i3++) {
@@ -20558,9 +20558,9 @@ function yieldReach(event2, view) {
     case "install-missing":
       return NONE2;
     default: {
-      const unknown5 = event2;
+      const unknown3 = event2;
       throw new Error(
-        `squeal scheduler: an event the yield check does not place: ${String(unknown5)}`
+        `squeal scheduler: an event the yield check does not place: ${String(unknown3)}`
       );
     }
   }
@@ -21417,12 +21417,12 @@ function lintOf(raw) {
     const tool = countsOf(entry4, TOOL_KEYS);
     const name3 = entry4?.tool;
     if (tool === null || !isText(name3)) return [];
-    const { unlisted: unlisted5 } = entry4;
+    const { unlisted: unlisted4 } = entry4;
     return [
       {
         tool: name3,
         ...Object.fromEntries(TOOL_KEYS.map((k) => [k, tool[k]])),
-        ...isCount3(unlisted5) && unlisted5 > 0 ? { unlisted: unlisted5 } : {}
+        ...isCount3(unlisted4) && unlisted4 > 0 ? { unlisted: unlisted4 } : {}
       }
     ];
   }) : null;
@@ -21561,18 +21561,18 @@ function lintParts(lint2) {
   return lint2.tools.map(toolPart);
 }
 function toolPart(counts) {
-  const { tool, files: files6, findings, notDetermined: notDetermined2, running: running3, unlisted: unlisted5 = 0 } = counts;
-  const listed15 = unlisted5 > 0 ? "listed file" : "file";
+  const { tool, files: files6, findings, notDetermined, running: running3, unlisted: unlisted4 = 0 } = counts;
+  const listed15 = unlisted4 > 0 ? "listed file" : "file";
   const of = `of ${plural(files6, listed15)}`;
-  const complete = files6 - notDetermined2 - running3;
-  if (complete === files6 && unlisted5 === 0) {
+  const complete = files6 - notDetermined - running3;
+  if (complete === files6 && unlisted4 === 0) {
     return `lint (${tool}): ${plural(findings, "finding")} in ${files6} ${of}`;
   }
   const open8 = [];
-  if (unlisted5 > 0) open8.push(`${plural(unlisted5, "changed file")} not listed yet`);
+  if (unlisted4 > 0) open8.push(`${plural(unlisted4, "changed file")} not listed yet`);
   if (running3 > 0) open8.push(`${running3} ${of} still running`);
-  if (notDetermined2 > 0) {
-    open8.push(`${notDetermined2}${running3 > 0 ? "" : ` ${of}`} not determined`);
+  if (notDetermined > 0) {
+    open8.push(`${notDetermined}${running3 > 0 ? "" : ` ${of}`} not determined`);
   }
   if (complete > 0) {
     const where3 = complete === files6 ? `${files6} ${of}` : `the other ${complete}`;
@@ -21580,9 +21580,9 @@ function toolPart(counts) {
   }
   return `lint (${tool}): ${open8.join(", ")}`;
 }
-function legacyLint({ findings, notDetermined: notDetermined2, running: running3 }) {
+function legacyLint({ findings, notDetermined, running: running3 }) {
   const more2 = [
-    ...notDetermined2 > 0 ? [`${plural(notDetermined2, "file")} not determined`] : [],
+    ...notDetermined > 0 ? [`${plural(notDetermined, "file")} not determined`] : [],
     ...running3 > 0 ? [`${plural(running3, "file")} still running`] : []
   ];
   return [`lint ${plural(findings, "finding")}`, ...more2].join(", ");
@@ -23429,12 +23429,12 @@ function writeTooBigEdits(store, worktreeId, changed2, entries3) {
   const edits = readTooBigEdits(meta, worktreeId);
   const big = entries3.flatMap((e) => e.kind === "big" && changed2.has(e.path) ? [e.path] : []);
   const rows = big.length === 0 ? [] : store.files.list(worktreeId, big);
-  const stored4 = new Map(rows.map((f) => [f.path, f.blob]));
+  const stored3 = new Map(rows.map((f) => [f.path, f.blob]));
   let writes = false;
   for (const e of entries3) {
     const at2 = changed2.get(e.path);
     if (e.kind !== "big") writes = edits.delete(e.path) || writes;
-    else if (at2 !== void 0 && stored4.get(e.path) !== e.file.hash && edits.get(e.path) !== at2) {
+    else if (at2 !== void 0 && stored3.get(e.path) !== e.file.hash && edits.get(e.path) !== at2) {
       edits.set(e.path, at2);
       writes = true;
     }
@@ -24895,7 +24895,7 @@ function createCoverageRepo(conn, sent) {
   };
   const writeParts2 = ({ key: key3, record: record2, at: at2 }) => {
     const before5 = storedAt2(key3);
-    const stored4 = before5 === null ? at2 : Math.max(at2, before5 + 1);
+    const stored3 = before5 === null ? at2 : Math.max(at2, before5 + 1);
     const known4 = /* @__PURE__ */ new Map();
     for (const row2 of conn.all(
       `SELECT j.key AS i, p.used_at FROM json_each(?) j JOIN coverage_parts p ON p.hash = j.value`,
@@ -24905,28 +24905,28 @@ function createCoverageRepo(conn, sent) {
     }
     for (const part2 of record2.parts) {
       if (known4.has(part2.hash)) continue;
-      known4.set(part2.hash, stored4);
+      known4.set(part2.hash, stored3);
       conn.run(
         `INSERT INTO coverage_parts (hash, part, used_at) VALUES (?, ?, ?)
          ON CONFLICT (hash) DO UPDATE SET used_at = max(used_at, excluded.used_at)`,
         part2.hash,
         part2.bytes,
-        stored4
+        stored3
       );
     }
-    const stale3 = [...known4].filter(([, usedAt]) => usedAt < stored4 - PART_REFRESH_MS);
+    const stale3 = [...known4].filter(([, usedAt]) => usedAt < stored3 - PART_REFRESH_MS);
     if (stale3.length > 0) {
       conn.run(
         `UPDATE coverage_parts SET used_at = ?
          WHERE hash IN (SELECT value FROM json_each(?)) AND used_at < ?`,
-        stored4,
+        stored3,
         JSON.stringify(stale3.map(([hash4]) => hash4)),
-        stored4 - PART_REFRESH_MS
+        stored3 - PART_REFRESH_MS
       );
     }
-    return stored4;
+    return stored3;
   };
-  const writeManifest = ({ key: key3, record: record2 }, stored4) => {
+  const writeManifest = ({ key: key3, record: record2 }, stored3) => {
     const ids = /* @__PURE__ */ new Map();
     for (const row2 of conn.all(
       `SELECT j.value AS hash, p.id FROM json_each(?) j JOIN coverage_parts p ON p.hash = j.value`,
@@ -24943,16 +24943,16 @@ function createCoverageRepo(conn, sent) {
       key3.resultKey,
       key3.providerVersion,
       manifestBytes(record2, listed15),
-      stored4
+      stored3
     );
   };
   const putPartsBatch = async (items) => {
     if (items.length === 0) return;
-    const stored4 = conn.transaction(() => items.map(writeParts2));
+    const stored3 = conn.transaction(() => items.map(writeParts2));
     if (sent !== void 0) await sent();
     conn.transaction(() => {
       items.forEach((item, i3) => {
-        writeManifest(item, stored4[i3] ?? item.at);
+        writeManifest(item, stored3[i3] ?? item.at);
       });
     });
     if (sent !== void 0) await sent();
@@ -27402,8 +27402,8 @@ function coreWorktree(commonDir) {
 }
 function entryProblem3(entry4) {
   if (!isRecord(entry4)) return `must be { "slots": n }, got ${JSON.stringify(entry4)}`;
-  const unknown5 = Object.keys(entry4).find((key3) => key3 !== "slots");
-  if (unknown5 !== void 0) return `has unknown key "${unknown5}"`;
+  const unknown3 = Object.keys(entry4).find((key3) => key3 !== "slots");
+  if (unknown3 !== void 0) return `has unknown key "${unknown3}"`;
   const expected = positiveInteger(entry4.slots);
   return expected === null ? null : `"slots" must be ${String(expected)}, got ${JSON.stringify(entry4.slots) ?? "undefined"}`;
 }
@@ -31598,9 +31598,9 @@ var init_keying = __esm({
         );
         const known4 = new Set(listed15);
         const candidates2 = new Set(this.#runtime.candidates());
-        const unlisted5 = [...this.cache.paths()].filter((path) => !known4.has(path));
+        const unlisted4 = [...this.cache.paths()].filter((path) => !known4.has(path));
         const scratch = [];
-        for (const path of await checkIgnored(this.options.root, unlisted5)) {
+        for (const path of await checkIgnored(this.options.root, unlisted4)) {
           if (candidates2.has(path)) {
             this.#staged.add(path);
             this.#extra.add(path);
@@ -42087,7 +42087,7 @@ var require_path = __commonJS({
       }
       return posixNormalize(maybePath);
     };
-    var join248 = (rootPath, request) => {
+    var join247 = (rootPath, request) => {
       if (!request) return normalize12(rootPath);
       const requestType = getType(request);
       switch (requestType) {
@@ -42132,7 +42132,7 @@ var require_path = __commonJS({
           cacheEntry = inner.get(request);
           if (cacheEntry !== void 0) return cacheEntry;
         }
-        cacheEntry = join248(rootPath, request);
+        cacheEntry = join247(rootPath, request);
         inner.set(request, cacheEntry);
         return cacheEntry;
       };
@@ -42248,7 +42248,7 @@ var require_path = __commonJS({
     module2.exports.isRelativeRequest = isRelativeRequest;
     module2.exports.isSubPath = isSubPath;
     module2.exports.isWindowsPath = isWindowsPath;
-    module2.exports.join = join248;
+    module2.exports.join = join247;
     module2.exports.normalize = normalize12;
     module2.exports.toPath = toPath;
   }
@@ -48263,7 +48263,7 @@ var require_ResolverFactory = __commonJS({
     var TsconfigPathsPlugin = require_TsconfigPathsPlugin();
     var UnsafeCachePlugin = require_UnsafeCachePlugin();
     var UseFilePlugin = require_UseFilePlugin();
-    var { PathType, getType, join: join248, toPath } = require_path();
+    var { PathType, getType, join: join247, toPath } = require_path();
     function processPnpApiOption(option) {
       if (option === void 0 && /** @type {NodeJS.ProcessVersions & { pnp: string }} */
       versions2.pnp) {
@@ -48318,7 +48318,7 @@ var require_ResolverFactory = __commonJS({
           "The 'packageMap' option needs an absolute 'configFile' in an environment without a working directory"
         );
       }
-      return join248(cwd(), file);
+      return join247(cwd(), file);
     }
     function normalizePackageMap(packageMap) {
       if (packageMap === void 0) return null;
@@ -51701,8 +51701,8 @@ async function exclusion(node2, root, names9) {
   if (names9.length === 0) return { project: void 0, unknown: Promise.resolve([]) };
   const configured = await resolveProjects(node2, { root, watch: false });
   const project = [...configured.filter, ...names9.map((name3) => `!${name3}`)];
-  const unknown5 = configured.filter.length === 0 ? Promise.resolve(unknownIn(names9, configured.known)) : unknownExclusions(node2, root, names9);
-  return { project, unknown: unknown5 };
+  const unknown3 = configured.filter.length === 0 ? Promise.resolve(unknownIn(names9, configured.known)) : unknownExclusions(node2, root, names9);
+  return { project, unknown: unknown3 };
 }
 async function unknownExclusions(node2, root, names9) {
   if (names9.length === 0) return [];
@@ -52830,7 +52830,7 @@ var init_adapter2 = __esm({
         const config = await ConfigStamps.take(this.paths, this.#configFiles);
         const excluded = [...this.#exclude()];
         const excludedFiles = [...this.#excludeFiles()];
-        const { project, unknown: unknown5 } = await exclusion(this.#node, this.paths.root, excluded);
+        const { project, unknown: unknown3 } = await exclusion(this.#node, this.paths.root, excluded);
         const coverageOn2 = coverageWanted(this.#coverage);
         const coverage = this.#startCoverage(coverageOn2);
         const vitest = await this.#node.createVitest("test", {
@@ -52873,7 +52873,7 @@ var init_adapter2 = __esm({
           this.#coverageOn = coverageOn2;
           this.#instanceCoverage = coverage;
           if (coverage !== null) this.#noteUnisolated(vitest);
-          for (const problem of await unknown5) {
+          for (const problem of await unknown3) {
             noteOnce2(this.paths.root, `${POLICY_FILE}: ${problem}`, this.#note);
           }
         } catch (error) {
@@ -60363,8 +60363,8 @@ var init_presence = __esm({
 
 // src/core/runner-host/remote/providers/config.ts
 function unknownKey2(config, known4) {
-  const unknown5 = Object.keys(config).find((key3) => !known4.includes(key3));
-  return unknown5 === void 0 ? null : `has unknown key "${unknown5}"`;
+  const unknown3 = Object.keys(config).find((key3) => !known4.includes(key3));
+  return unknown3 === void 0 ? null : `has unknown key "${unknown3}"`;
 }
 function plainString(value) {
   return typeof value === "string" && !new RegExp("\\p{Cc}", "u").test(value);
@@ -66919,8 +66919,8 @@ var init_hook = __esm({
 
 // src/core/runner-host/remote/providers/command.ts
 function validate(config) {
-  const unknown5 = unknownKey2(config, KEYS3);
-  if (unknown5 !== null) return unknown5;
+  const unknown3 = unknownKey2(config, KEYS3);
+  if (unknown3 !== null) return unknown3;
   if (!argumentList(config.acquire, true)) {
     return '"acquire" must be a non-empty argument list such as ["~/bin/lan-up"]';
   }
@@ -67098,8 +67098,8 @@ var init_command2 = __esm({
 
 // src/core/runner-host/remote/providers/ssh.ts
 function validate2(config) {
-  const unknown5 = unknownKey2(config, KEYS4);
-  if (unknown5 !== null) return unknown5;
+  const unknown3 = unknownKey2(config, KEYS4);
+  if (unknown3 !== null) return unknown3;
   if (!validTarget(config.target)) {
     return '"target" must be an SSH destination such as "build-box" or "me@host"';
   }
@@ -67246,8 +67246,8 @@ function oneOf5(value, known4, fallback2) {
 }
 function laneOf2(entry4, keys = ENTRY_KEYS) {
   if (!isRecord(entry4)) return { problem: `must be an object, got ${JSON.stringify(entry4)}` };
-  const unknown5 = Object.keys(entry4).find((key3) => !keys.includes(key3));
-  if (unknown5 !== void 0) return { problem: `has unknown key "${unknown5}"` };
+  const unknown3 = Object.keys(entry4).find((key3) => !keys.includes(key3));
+  if (unknown3 !== void 0) return { problem: `has unknown key "${unknown3}"` };
   const machine = machineOf(entry4);
   if ("problem" in machine) return machine;
   const tiers = tiersOf(entry4);
@@ -67374,10 +67374,10 @@ function diskCheckOf(value, provider) {
   const defaults = diskCheckDefaults(provider);
   if (value === void 0) return defaults;
   if (!isRecord(value)) return '"diskCheck" must be an object';
-  const unknown5 = Object.keys(value).find(
+  const unknown3 = Object.keys(value).find(
     (k) => !["enabled", "maxWriteMs", "onSlowDisk"].includes(k)
   );
-  if (unknown5 !== void 0) return `"diskCheck" has unknown key "${unknown5}"`;
+  if (unknown3 !== void 0) return `"diskCheck" has unknown key "${unknown3}"`;
   const check3 = { ...defaults, ...value };
   if (typeof check3.enabled !== "boolean") return '"diskCheck.enabled" must be true or false';
   if (!(typeof check3.maxWriteMs === "number" && check3.maxWriteMs > 0)) {
@@ -67519,8 +67519,8 @@ function unconsentedNote(project, targetName, settingsPath) {
 }
 function consentOf(entry4) {
   if (!isRecord(entry4)) return { problem: `must be an object, got ${JSON.stringify(entry4)}` };
-  const unknown5 = Object.keys(entry4).find((key3) => !ENTRY_KEYS2.includes(key3));
-  if (unknown5 !== void 0) return { problem: `has unknown key "${unknown5}"` };
+  const unknown3 = Object.keys(entry4).find((key3) => !ENTRY_KEYS2.includes(key3));
+  if (unknown3 !== void 0) return { problem: `has unknown key "${unknown3}"` };
   const { enabled, targets: targets3, composeProject, networkOverride } = entry4;
   if (typeof enabled !== "boolean") return { problem: '"enabled" must be true or false' };
   const named4 = Array.isArray(targets3) && targets3.length > 0 && targets3.every((t) => typeof t === "string" && commandName(t));
@@ -68028,8 +68028,8 @@ function rekeyFiles(store, bundle, rekeying) {
       local3.set(file.project, localHash(store, rekeying.worktreeId, environment));
     }
     const here = local3.get(file.project) ?? null;
-    const stored4 = store.testFiles.get(file)?.closure.paths;
-    if (here === null || stored4 === void 0) continue;
+    const stored3 = store.testFiles.get(file)?.closure.paths;
+    if (here === null || stored3 === void 0) continue;
     const observed3 = {};
     for (const map of OBSERVED_MAPS) {
       const paths = shared2(map, file.project)[file.path];
@@ -68037,7 +68037,7 @@ function rekeyFiles(store, bundle, rekeying) {
     }
     const ref3 = { project: file.project, path: file.path };
     const closure = assembleClosure(
-      { testFile: ref3, paths: stored4 },
+      { testFile: ref3, paths: stored3 },
       [],
       (observed3.observed ?? []).filter(isClosurePath)
     ).paths;
@@ -68207,9 +68207,9 @@ function addResults(store, bundle, group, options) {
   const records = [];
   let alreadyStored = 0;
   for (const [r, key3] of group) {
-    const stored4 = held4.get(key3) ?? holdsKey(conn, key3);
-    held4.set(key3, stored4);
-    if (stored4) {
+    const stored3 = held4.get(key3) ?? holdsKey(conn, key3);
+    held4.set(key3, stored3);
+    if (stored3) {
       alreadyStored++;
       continue;
     }
@@ -69676,8 +69676,8 @@ async function differingPaths(view, committed) {
   if (absent4.length > 0) for (const path of await view.ignoredAmong(absent4)) differing.delete(path);
   if (both.size === 0) return { differing, unanswered: /* @__PURE__ */ new Set() };
   const { blobs, unanswered: unanswered2 } = await view.storedBlobs(both);
-  for (const [path, stored4] of blobs) {
-    if (stored4 === committed.get(path)) differing.delete(path);
+  for (const [path, stored3] of blobs) {
+    if (stored3 === committed.get(path)) differing.delete(path);
   }
   return { differing, unanswered: unanswered2 };
 }
@@ -69988,18 +69988,18 @@ function tallyOf2(tools2, tool) {
   return own2;
 }
 function unlistedPaths(states, side, behind2) {
-  const unlisted5 = /* @__PURE__ */ new Map();
+  const unlisted4 = /* @__PURE__ */ new Map();
   for (const tool of behind2) {
     const known4 = new Set(states.filter((s) => s.check.tool === tool).map((s) => s.check.path));
     const paths = [...side.changed].filter((p) => side.committed.has(p) && !known4.has(p)).sort();
-    if (paths.length > 0) unlisted5.set(tool, paths);
+    if (paths.length > 0) unlisted4.set(tool, paths);
   }
-  return unlisted5;
+  return unlisted4;
 }
-function withUnlisted2(counts, unlisted5) {
-  if (unlisted5.size === 0) return counts;
+function withUnlisted2(counts, unlisted4) {
+  if (unlisted4.size === 0) return counts;
   const tools2 = new Map((counts.tools ?? []).map((t) => [t.tool, t]));
-  for (const [tool, paths] of unlisted5) {
+  for (const [tool, paths] of unlisted4) {
     const own2 = tools2.get(tool) ?? { tool, files: 0, findings: 0, notDetermined: 0, running: 0 };
     tools2.set(tool, { ...own2, unlisted: paths.length });
   }
@@ -70080,8 +70080,8 @@ function commitLint(commonDir, policy, worktreeId, side, listedAt) {
       const cursor = readCursor2(store.meta, scope3);
       return cursor !== null && cursor.revision < listedAt && !passOff(store.meta, scope3);
     });
-    const unlisted5 = unlistedPaths(view.states, side, behind2);
-    const counts = withUnlisted2(tally3.counts, unlisted5);
+    const unlisted4 = unlistedPaths(view.states, side, behind2);
+    const counts = withUnlisted2(tally3.counts, unlisted4);
     const waiting2 = /* @__PURE__ */ new Map();
     const wait = (tool, path, blob) => {
       if (blob !== void 0) waiting2.set(`${tool}\0${path}`, { tool, path, blob });
@@ -70092,7 +70092,7 @@ function commitLint(commonDir, policy, worktreeId, side, listedAt) {
     for (const [tool, paths] of released) {
       for (const path of changed2) if (paths.has(path)) wait(tool, path, paths.get(path));
     }
-    for (const [tool, paths] of unlisted5) {
+    for (const [tool, paths] of unlisted4) {
       for (const path of paths) {
         if (!side.differing.has(path)) wait(tool, path, side.committed.get(path));
       }
@@ -70165,14 +70165,14 @@ async function storedBlobs(root, hashes) {
   const blobs = out2.split("\n").filter((line) => line !== "");
   if (blobs.length !== files6.length) return unanswered2;
   const still = await mapConcurrent(files6, (file) => statOf2(join154(root, file.path)));
-  const stored4 = /* @__PURE__ */ new Map();
+  const stored3 = /* @__PURE__ */ new Map();
   files6.forEach((file, i3) => {
     const after3 = still[i3];
     if (after3 !== null && after3 !== void 0 && sameStat2(file.stat, after3)) {
-      stored4.set(file.path, blobs[i3]);
+      stored3.set(file.path, blobs[i3]);
     }
   });
-  return { blobs: stored4, unanswered: none3.unanswered };
+  return { blobs: stored3, unanswered: none3.unanswered };
 }
 async function keyRead(root, path, cached) {
   if (path.includes("\n") || path.startsWith('"')) return null;
@@ -70603,7 +70603,7 @@ var init_resolution = __esm({
 });
 
 // src/core/scheduler/edit-cut.ts
-async function fetchEditCut(context2, testFiles3, paths, affected2, bound, closures = [], stored4) {
+async function fetchEditCut(context2, testFiles3, paths, affected2, bound, closures = [], stored3) {
   const { keys, runner } = context2;
   const reached = new Set([...affected2.direct, ...affected2.transitive].map(testFileId));
   for (const ref3 of keys.index.reverse.referencing(paths)) reached.add(testFileId(ref3));
@@ -70615,7 +70615,7 @@ async function fetchEditCut(context2, testFiles3, paths, affected2, bound, closu
   if (bare3.size === 0) return { namesakes, bare: bare3, fallback: /* @__PURE__ */ new Set(), transitive };
   if (bare3.size === namesakes.size)
     return { namesakes, bare: bare3, fallback: new Set(direct2), transitive };
-  const own2 = stored4?.([...bare3]) ?? await tryRunner(
+  const own2 = stored3?.([...bare3]) ?? await tryRunner(
     context2,
     `affected (${listPaths([...bare3])})`,
     () => bound.call(() => runner.affected([...bare3]))
@@ -70884,7 +70884,7 @@ async function fetchRunnerPart(context2, ledger, revision, content, carried, tou
   pick(closuresToReresolve(moved4, keys.index.reverse, keys.isDeclaredInput));
   const ask2 = affectedAsk(changes, content, { recreated, retrying, listed: listed15, failures });
   onProgress("affected");
-  const { affected: affected2, stored: stored4 } = await askAffected(
+  const { affected: affected2, stored: stored3 } = await askAffected(
     context2,
     ledger,
     ask2,
@@ -70906,7 +70906,7 @@ async function fetchRunnerPart(context2, ledger, revision, content, carried, tou
   );
   const cuts = affected2 !== null && content.catchUp !== true;
   if (cuts) onProgress("edit-cut");
-  const cut = !cuts ? void 0 : await fetchEditCut(context2, refsOf(ledger, listed15), paths, affected2, bound, closures, stored4);
+  const cut = !cuts ? void 0 : await fetchEditCut(context2, refsOf(ledger, listed15), paths, affected2, bound, closures, stored3);
   return {
     revision,
     retrying,
@@ -72411,7 +72411,7 @@ function keysAlike(context2, runner) {
   );
 }
 function unwalked(context2, ledger) {
-  const stored4 = storedWalkKeys(context2.store);
+  const stored3 = storedWalkKeys(context2.store);
   const runners2 = context2.store.checks.runnersOf(context2.worktreeId);
   const out2 = [];
   for (const file of ledger.files.values()) {
@@ -72419,7 +72419,7 @@ function unwalked(context2, ledger) {
     const runner = runners2.get(ref3.project);
     if (runner !== void 0 && runner !== "vitest") continue;
     const key3 = context2.keys.index.key(ref3);
-    if (key3 === null || stored4.has(`${ref3.project}\0${ref3.path}\0${key3}`)) continue;
+    if (key3 === null || stored3.has(`${ref3.project}\0${ref3.path}\0${key3}`)) continue;
     out2.push(ref3);
   }
   return out2.sort((a, b) => testFileId(a) < testFileId(b) ? -1 : 1);
@@ -72487,11 +72487,11 @@ var init_import_rewalk = __esm({
           return keysAlike(context2, closure);
         });
         if (kept6.length > 0) recordImportGraph(context2, { closures: kept6 });
-        const stored4 = new Set(kept6.map((closure) => testFileId(closure.testFile)));
+        const stored3 = new Set(kept6.map((closure) => testFileId(closure.testFile)));
         for (const ref3 of chunk) {
           const id = testFileId(ref3);
           const key3 = context2.keys.index.key(ref3);
-          if (stored4.has(id) || key3 === null) this.#givenUp.delete(id);
+          if (stored3.has(id) || key3 === null) this.#givenUp.delete(id);
           else this.#givenUp.set(id, { ref: ref3, key: key3 });
         }
       }
@@ -76068,8 +76068,8 @@ function anyTestRelevant(paths, sources, added = []) {
     const included = includedTests(sources.policy);
     if (unclosed.some((path) => isCodePath(path) || included(path))) return true;
   }
-  const stored4 = sources.storedClosurePaths();
-  return paths.some((path) => stored4.has(path));
+  const stored3 = sources.storedClosurePaths();
+  return paths.some((path) => stored3.has(path));
 }
 async function dirtyPaths(root) {
   try {
@@ -77179,11 +77179,11 @@ var init_scheduler2 = __esm({
       async #start(context2, ledger) {
         await this.#gate?.remoteSettled();
         if (!this.#runnerDeferred()) return this.#baseline(context2, ledger);
-        const stored4 = this.#remoteDormant() && !this.#keyingDeferred() && storeOwesAtStart(context2.store, context2.worktreeId);
+        const stored3 = this.#remoteDormant() && !this.#keyingDeferred() && storeOwesAtStart(context2.store, context2.worktreeId);
         stopWaiting(context2);
         deferredStart(context2, ledger);
         this.#baselineOwed = true;
-        if (this.#remoteDormant() && (stored4 || await this.#owedAtStart(context2, ledger))) {
+        if (this.#remoteDormant() && (stored3 || await this.#owedAtStart(context2, ledger))) {
           this.#wakeDormant();
         }
       }
@@ -77234,7 +77234,7 @@ var init_scheduler2 = __esm({
       /** D14.4: what the wake hint reads, from this worktree's ledger and key index and the store. */
       #wakeHint(context2, ledger) {
         const { reverse } = context2.keys.index;
-        let stored4;
+        let stored3;
         return {
           policy: context2.policy,
           listed: new Set([...ledger.files.values()].map((file) => file.ref.path)),
@@ -77243,8 +77243,8 @@ var init_scheduler2 = __esm({
           storedClosurePaths: () => new Set(context2.store.testFiles.list().flatMap((record2) => record2.closure.paths)),
           isEnvironmentInput: (path) => {
             if (context2.keys.isEnvironmentInput(path)) return true;
-            stored4 ??= storedEnvironmentFiles(context2.store, context2.worktreeId);
-            return stored4.has(path);
+            stored3 ??= storedEnvironmentFiles(context2.store, context2.worktreeId);
+            return stored3.has(path);
           }
         };
       }
@@ -81447,9 +81447,9 @@ function passRetry(scheduler, waits2) {
     delayMs: busyBackoffMs,
     ran: () => {
       const revision = scheduler.status().revision;
-      const stored4 = before5 !== null && revision !== before5;
+      const stored3 = before5 !== null && revision !== before5;
       before5 = null;
-      waits2.ran(PASS2, stored4 ? `revision ${revision}` : "a reconciliation pass");
+      waits2.ran(PASS2, stored3 ? `revision ${revision}` : "a reconciliation pass");
     }
   };
 }
@@ -86297,9 +86297,9 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
         ({ adapter, value }) => value.unlisted === null ? [] : [{ adapter, runner: value.unlisted }]
       );
       if (gaps.length > 0) {
-        const unlisted5 = new Set(gaps.map((gap) => gap.adapter));
+        const unlisted4 = new Set(gaps.map((gap) => gap.adapter));
         const projects2 = new Set(
-          [...owners].filter(([, owner2]) => !unlisted5.has(owner2)).map(([project]) => project)
+          [...owners].filter(([, owner2]) => !unlisted4.has(owner2)).map(([project]) => project)
         );
         markListingGap(listed15, { runners: gaps.map((gap) => gap.runner), projects: projects2 });
       }
@@ -86548,11 +86548,11 @@ function fileCondition(loaders, listed15, set = () => loaderSet(loaders)) {
       reason3 = first(REASONS4, c.reason, reason3);
     }
   }
-  const unknown5 = CAUSES4[cause];
-  if (unknown5 !== void 0) {
-    const runners2 = unknown5 === "no-record" ? runnersOf2(loaders) : [];
+  const unknown3 = CAUSES4[cause];
+  if (unknown3 !== void 0) {
+    const runners2 = unknown3 === "no-record" ? runnersOf2(loaders) : [];
     const named4 = runners2.length === 0 ? {} : { runners: runners2 };
-    return { state: "unknown", cause: unknown5, ready: ready2, set: set(), ...named4 };
+    return { state: "unknown", cause: unknown3, ready: ready2, set: set(), ...named4 };
   }
   if (waiting2 > 0) return { state: "pending", reason: REASONS4[reason3] ?? "record", waiting: waiting2, ready: ready2 };
   return { state: "ready", loaders: ready2, set: set() };
@@ -87185,24 +87185,24 @@ function createCoverageWriter(options) {
     }
   };
   const alone = async (batch) => {
-    let stored4 = 0;
+    let stored3 = 0;
     for (const job of batch) {
       if (stalled.length > 0) stall(job);
-      else stored4 += await write5([job]);
+      else stored3 += await write5([job]);
     }
-    return stored4;
+    return stored3;
   };
   const flush = async () => {
     const batch = ready2.splice(0, MAX_BATCH_FILES);
     if (ready2.length === 0) endWindow();
     if (batch.length === 0) return;
-    const stored4 = await pace.measure(() => write5(batch));
-    if (stored4 === 0) return;
+    const stored3 = await pace.measure(() => write5(batch));
+    if (stored3 === 0) return;
     retries = 0;
     try {
       options.onStored?.();
     } catch (error) {
-      const more2 = stored4 > 1 ? ` and ${stored4 - 1} more` : "";
+      const more2 = stored3 > 1 ? ` and ${stored3 - 1} more` : "";
       options.log(`coverage: after storing ${batch[0]?.testFile.path}${more2}: ${String(error)}`);
     }
   };
@@ -87402,8 +87402,8 @@ function conditionAt(inputs2, testFile, key3, queued) {
   if (results3.some((r) => r.outcome === "skip")) return keep({ kind: "unknown", cause: "skipped" });
   const storedAt2 = inputs2.coverage.storedAt(record2);
   if (storedAt2 !== null) return keep({ kind: "ready", key: key3, storedAt: storedAt2 });
-  const stored4 = Math.max(...results3.map((r) => r.provenance.recordedAt));
-  const until2 = stored4 + RECORD_WAIT_MS;
+  const stored3 = Math.max(...results3.map((r) => r.provenance.recordedAt));
+  const until2 = stored3 + RECORD_WAIT_MS;
   if (until2 > inputs2.now) return { kind: "pending", reason: "record", until: until2 };
   if (inputs2.writing) {
     return { kind: "pending", reason: "record", until: inputs2.now + BUSY_RECHECK_MS };
@@ -87841,8 +87841,8 @@ async function countMissing(ctx, entries3, failed7, attempt2) {
     if (start2 > 0) await nextTurn4();
     for (const group of groups3.slice(start2, start2 + size)) {
       const [e] = group;
-      const stored4 = e === void 0 || store.counts.get(e.file.hash, e.language, counter.version);
-      if (stored4 === null) missing2.push(group);
+      const stored3 = e === void 0 || store.counts.get(e.file.hash, e.language, counter.version);
+      if (stored3 === null) missing2.push(group);
     }
   }
   const skipped3 = /* @__PURE__ */ new Set();
@@ -88339,8 +88339,8 @@ function plan(ctx, paths) {
     return { kind: file.size > complexity.maxFileBytes ? "big" : "count", path, file, language };
   });
   const gone6 = entries3.filter((e) => e.kind === "gone").map((e) => e.path);
-  const stored4 = new Set(store.files.list(worktreeId, gone6).map((f) => f.path));
-  return entries3.filter((e) => e.kind !== "gone" || stored4.has(e.path));
+  const stored3 = new Set(store.files.list(worktreeId, gone6).map((f) => f.path));
+  return entries3.filter((e) => e.kind !== "gone" || stored3.has(e.path));
 }
 var init_plan = __esm({
   "src/core/code/pass/plan.ts"() {
@@ -89035,11 +89035,11 @@ var init_keyer = __esm({
     init_keys();
     YIELD_EVERY = 256;
     Keyer = class {
-      constructor(basis, provider, source2, unlisted5, extensions) {
+      constructor(basis, provider, source2, unlisted4, extensions) {
         this.basis = basis;
         this.provider = provider;
         this.source = source2;
-        this.unlisted = unlisted5;
+        this.unlisted = unlisted4;
         this.#extensions = extensions;
         this.blobOf = (path) => {
           let blob = this.#blobs.get(path);
@@ -89049,7 +89049,7 @@ var init_keyer = __esm({
           }
           return blob ?? null;
         };
-        this.inputBlobOf = (path) => this.blobOf(path) ?? unlisted5.blobOf(path) ?? null;
+        this.inputBlobOf = (path) => this.blobOf(path) ?? unlisted4.blobOf(path) ?? null;
       }
       basis;
       provider;
@@ -89197,7 +89197,7 @@ function disagreement(snapshot3, blobOf4, settled3) {
 function spoiled(env, keys, misses) {
   const own2 = new Map(misses.map((miss) => [miss.path, miss]));
   const bad2 = /* @__PURE__ */ new Set();
-  const unknown5 = /* @__PURE__ */ new Map();
+  const unknown3 = /* @__PURE__ */ new Map();
   const stuck = [];
   for (const [path, held4] of env.held ?? []) {
     if (underModules(path)) continue;
@@ -89212,14 +89212,14 @@ function spoiled(env, keys, misses) {
     if (heldAt3(held4, blob) && (mine === void 0 || heldAt3(held4, mine.blob))) continue;
     const why2 = held4.unobserved === true ? `ESLint read ${path} in a way the worker cannot hash` : keys.settled(path, blob) ? `ESLint reads ${path} at other bytes than its blob` : null;
     if (why2 !== null) {
-      for (const miss of affected2) unknown5.set(miss.path, why2);
+      for (const miss of affected2) unknown3.set(miss.path, why2);
       continue;
     }
     for (const miss of affected2) bad2.add(miss.path);
     if (held4.others.some((other) => other !== blob)) stuck.push(path);
   }
-  for (const path of unknown5.keys()) bad2.delete(path);
-  return { spoiled: bad2, unknown: unknown5, stuck };
+  for (const path of unknown3.keys()) bad2.delete(path);
+  return { spoiled: bad2, unknown: unknown3, stuck };
 }
 var init_held2 = __esm({
   "src/core/lint/pass/held.ts"() {
@@ -89304,8 +89304,8 @@ function changeOf2(results3, prior, after3, cause) {
   const judged2 = prior?.judged ?? null;
   if (prior === null || judged2 === null) return lintTransition(null, after3, cause);
   if (judged2.outcome === "pass") return lintTransition([], after3, cause);
-  const stored4 = results3.get(prior.check, judged2.key);
-  if (stored4 !== null) return lintTransition(stored4.findings, after3, cause);
+  const stored3 = results3.get(prior.check, judged2.key);
+  if (stored3 !== null) return lintTransition(stored3.findings, after3, cause);
   const now = after3 === null ? null : lintFingerprint(after3);
   if (cause === "config" || now === judged2.fingerprint) return null;
   const kind = after3 === null ? "removed" : now === null ? "fail-to-pass" : "fail-changed";
@@ -89354,9 +89354,9 @@ async function lintFiles(ctx, keyer, files6, judged2, quiet) {
   const hits = [];
   const misses = [];
   for (const file of files6.filter(waiting2)) {
-    const stored5 = store.results.get(lintCheck(file.path, tool), file.key);
-    if (stored5 === null) misses.push(file);
-    else hits.push([file, stored5]);
+    const stored4 = store.results.get(lintCheck(file.path, tool), file.key);
+    if (stored4 === null) misses.push(file);
+    else hits.push([file, stored4]);
   }
   const call3 = files6.filter((f) => ctx.feed.has(f.path) || misses.includes(f));
   const asked = call3.length === 0 ? null : await ask(ctx, keyer, call3, misses);
@@ -89378,7 +89378,7 @@ async function lintFiles(ctx, keyer, files6, judged2, quiet) {
   };
   const usable2 = hits.filter(([file]) => !moved4(file));
   for (const [file, result] of usable2) judge3(file, result);
-  const stored4 = [];
+  const stored3 = [];
   for (const [path, answer4] of answers2) {
     const file = misses.find((f) => f.path === path);
     if ("unknown" in answer4) {
@@ -89386,10 +89386,10 @@ async function lintFiles(ctx, keyer, files6, judged2, quiet) {
       continue;
     }
     judge3(file, answer4);
-    stored4.push(answer4);
+    stored3.push(answer4);
   }
   store.transaction(() => {
-    for (const result of stored4) store.results.put(result, at2.now);
+    for (const result of stored3) store.results.put(result, at2.now);
     for (const [, result] of usable2) store.results.use(result.check, result.key, at2.now);
     store.states.upsertMany(states);
     store.transitions.append(transitions);
@@ -89409,8 +89409,8 @@ function kept5(asked, misses, moved4) {
   for (const [path, answer4] of asked.answers) {
     const file = misses.find((f) => f.path === path);
     if (moved4(file) || asked.spoiled.spoiled.has(path)) continue;
-    const unknown5 = asked.spoiled.unknown.get(path);
-    answers2.set(path, unknown5 === void 0 ? answer4 : { unknown: unknown5 });
+    const unknown3 = asked.spoiled.unknown.get(path);
+    answers2.set(path, unknown3 === void 0 ? answer4 : { unknown: unknown3 });
   }
   return answers2;
 }
@@ -90053,13 +90053,13 @@ async function inputsOf2(ctx, keyer, plan2, known4) {
 }
 function failKeying(ctx, plan2, error) {
   const reason3 = error instanceof Error ? error.message : String(error);
-  const unknown5 = plan2.candidates.flatMap((path) => {
+  const unknown3 = plan2.candidates.flatMap((path) => {
     const prior = plan2.states.get(path);
     return prior === void 0 ? [] : [unknownState2(prior, path, plan2.at, reason3)];
   });
   const scope3 = lintScope(ctx.worktreeId, ctx.tool);
   ctx.store.transaction(() => {
-    ctx.store.states.upsertMany(unknown5);
+    ctx.store.states.upsertMany(unknown3);
     writeReason(ctx.store.meta, failedKey(scope3), reason3);
     countOne(ctx.store.meta, failuresKey(scope3));
   });
@@ -90291,10 +90291,10 @@ var init_session = __esm({
     ROUNDS3 = 3;
     same4 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     ProviderSession = class {
-      constructor(factory, installed2, unlisted5, format2 = "sha1", tool = "eslint") {
+      constructor(factory, installed2, unlisted4, format2 = "sha1", tool = "eslint") {
         this.factory = factory;
         this.installed = installed2;
-        this.unlisted = unlisted5;
+        this.unlisted = unlisted4;
         this.format = format2;
         this.tool = tool;
       }
@@ -90600,8 +90600,8 @@ function createLintPass(options) {
   const installed2 = options.installed ?? (() => installedDependenciesFingerprint(options.root, options.root));
   const recorded2 = options.onRecorded ?? (() => {
   });
-  const unlisted5 = new Unlisted({ root: options.root, format: options.format });
-  const session = new ProviderSession(options.provider, installed2, unlisted5, options.format, tool);
+  const unlisted4 = new Unlisted({ root: options.root, format: options.format });
+  const session = new ProviderSession(options.provider, installed2, unlisted4, options.format, tool);
   const feed = /* @__PURE__ */ new Set();
   let store = null;
   let retired = false;
@@ -90666,7 +90666,7 @@ function createLintPass(options) {
       store: opened4,
       policy,
       session,
-      unlisted: unlisted5,
+      unlisted: unlisted4,
       nodeMajor,
       feed,
       now,
@@ -91727,8 +91727,8 @@ function environmentDifferences(given2, local3, options = {}) {
       (p) => local3.blob(p),
       false
     );
-    const stored4 = { project: here.project, ...b, recordedAt: 0 };
-    if (compareEnvironment(a, stored4).kind === "equal") continue;
+    const stored3 = { project: here.project, ...b, recordedAt: 0 };
+    if (compareEnvironment(a, stored3).kind === "equal") continue;
     const found4 = describeDifferences(a.descriptor, b.descriptor).map(
       (d) => d.text.replace(" in the export, ", " on the remote, ").replace("in the export", "on the remote")
     );
@@ -96133,14 +96133,14 @@ function notCurrentText(header2) {
     }
     return header2.remoteLeaseWait === void 0 ? `; ${DORMANT_UNLISTED}` : `; ${leaseWaitUnlisted(header2.remoteLeaseWait)}`;
   }
-  const unlisted5 = header2.runnerPartPending === true ? [`revision ${header2.revision} is not listed yet, so test files it adds are not counted`] : [];
-  return `; ${[filesText2(header2, files6, unlisted5.length > 0), ...unlisted5, ...dormantListed(header2)].join("; ")}`;
+  const unlisted4 = header2.runnerPartPending === true ? [`revision ${header2.revision} is not listed yet, so test files it adds are not counted`] : [];
+  return `; ${[filesText2(header2, files6, unlisted4.length > 0), ...unlisted4, ...dormantListed(header2)].join("; ")}`;
 }
 function dormantListed(header2) {
   if (header2.remoteState !== "dormant") return [];
   return header2.remoteLeaseWait === void 0 ? [`remote ${DORMANT_REASON}`] : [`remote dormant, waiting for a lease (${header2.remoteLeaseWait})`];
 }
-function filesText2(header2, files6, unlisted5) {
+function filesText2(header2, files6, unlisted4) {
   const total = files6.current + files6.pending + files6.stale + files6.unknown;
   if (total > files6.current) {
     const fileParts = partsText({
@@ -96153,7 +96153,7 @@ function filesText2(header2, files6, unlisted5) {
   }
   if (total === 0) return "the daemon listed no test files";
   const live = header2.daemon?.state === "alive" && header2.daemon.late === void 0;
-  if (unlisted5 || !live || header2.awaitingInstall === true) {
+  if (unlisted4 || !live || header2.awaitingInstall === true) {
     return `${plural(total, "test file")} current`;
   }
   return `all ${plural(total, "test file")} current`;
@@ -96188,12 +96188,12 @@ function partsText(parts3) {
 init_text();
 function commitLines(line, full) {
   if (line === void 0) return [];
-  const { notDetermined: notDetermined2 } = line;
-  if (!full || notDetermined2 === void 0) return [line.text];
-  const more2 = notDetermined2.count - notDetermined2.files.length;
+  const { notDetermined } = line;
+  if (!full || notDetermined === void 0) return [line.text];
+  const more2 = notDetermined.count - notDetermined.files.length;
   return [
     line.text,
-    ...notDetermined2.files.map((file) => `  ${notDeterminedText(file)}`),
+    ...notDetermined.files.map((file) => `  ${notDeterminedText(file)}`),
     ...more2 > 0 ? [`  ${plural(more2, "more test file")} not determined`] : []
   ];
 }
@@ -96401,9 +96401,9 @@ init_text();
 init_remote_status();
 
 // src/core/status/standing-facts.ts
-function unknownStanding(unknown5, facts) {
-  const reason3 = unknown5.reason ?? "no reason was kept";
-  switch (unknown5.cause) {
+function unknownStanding(unknown3, facts) {
+  const reason3 = unknown3.reason ?? "no reason was kept";
+  switch (unknown3.cause) {
     case "timeout":
       return { kind: "timed-out", reason: reason3, load: facts.load(), notCurrent: facts.notCurrent() };
     case "install":
@@ -96412,7 +96412,7 @@ function unknownStanding(unknown5, facts) {
       return {
         kind: "runner",
         reason: reason3,
-        ...unknown5.notRun === void 0 ? {} : { notRun: unknown5.notRun }
+        ...unknown3.notRun === void 0 ? {} : { notRun: unknown3.notRun }
       };
     case "setup":
       return { kind: "setup-failed" };
@@ -96421,7 +96421,7 @@ function unknownStanding(unknown5, facts) {
     default:
       return {
         kind: "no-result",
-        reason: `${unknown5.ran ? "ran, nothing recorded" : "no result"}: ${reason3}`,
+        reason: `${unknown3.ran ? "ran, nothing recorded" : "no result"}: ${reason3}`,
         notCurrent: facts.notCurrent()
       };
   }
@@ -96445,18 +96445,18 @@ function once2(read7) {
 var UNKNOWN_FILES_LISTED = 20;
 function unknownTestFilesOf(store, worktreeId, states, keys, root, now = Date.now()) {
   const tally3 = (row2) => states.files.get(testFileId(row2.testFile))?.all ?? NO_STATES;
-  const unknown5 = keys.filter((row2) => {
+  const unknown3 = keys.filter((row2) => {
     const own2 = tally3(row2);
     if (row2.key !== null && row2.pending !== null || own2.validity.pending > 0) return false;
     return row2.key === null || own2.count === 0 || own2.validity.unknown > 0;
   });
-  if (unknown5.length === 0) return {};
+  if (unknown3.length === 0) return {};
   const notable = checksByFile(states.notable);
   const reasons = unknownReasons(store, worktreeId, states.notable, root, now);
-  const files6 = unknown5.sort((a, b) => testFileId(a.testFile).localeCompare(testFileId(b.testFile))).slice(0, UNKNOWN_FILES_LISTED).map(
+  const files6 = unknown3.sort((a, b) => testFileId(a.testFile).localeCompare(testFileId(b.testFile))).slice(0, UNKNOWN_FILES_LISTED).map(
     (row2) => reasons.ofCounted(row2, tally3(row2).count, notable.get(testFileId(row2.testFile)) ?? [])
   );
-  return { unknownTestFiles: { total: unknown5.length, files: files6 } };
+  return { unknownTestFiles: { total: unknown3.length, files: files6 } };
 }
 function checksByFile(states) {
   const checks = /* @__PURE__ */ new Map();
@@ -96586,14 +96586,14 @@ function detailLines(s, now, command, allNotes) {
 }
 function hiddenParts(s, command) {
   const sources = new Set(s.inherited.sources.map((source2) => source2.worktreeId)).size;
-  const unknown5 = s.unknownTestFiles?.total ?? 0;
+  const unknown3 = s.unknownTestFiles?.total ?? 0;
   const notes = Math.max(0, notesLines(s, command, false).length - 1);
   return [
     "the worktree and daemon",
     ...s.inherited.count === 0 ? [] : [
       `the ${plural(s.inherited.count, "current result")} inherited from ${plural(sources, "worktree")}`
     ],
-    ...unknown5 === 0 ? [] : [`the ${plural(unknown5, "test file")} without a result one by one`],
+    ...unknown3 === 0 ? [] : [`the ${plural(unknown3, "test file")} without a result one by one`],
     // Row 019-37 (lessons P11): the commit line's not-determined files, by name.
     ...commitHiddenParts(s.commitLine),
     ...notes === 0 ? [] : [plural(notes, "note")]
@@ -97580,7 +97580,7 @@ function writeParked(store, consumer, at2, value) {
 }
 function changedAfter(store, worktreeId, r, revision) {
   const changed2 = /* @__PURE__ */ new Set();
-  const unknown5 = /* @__PURE__ */ new Set();
+  const unknown3 = /* @__PURE__ */ new Set();
   for (const { number, trigger, changes } of store.revisions.range(
     worktreeId,
     Math.max(r.since - 1, 0),
@@ -97589,9 +97589,9 @@ function changedAfter(store, worktreeId, r, revision) {
     if (r.gaps.some(([after3, upTo2]) => number > after3 && number <= upTo2)) continue;
     const start2 = trigger === "start";
     if (number === r.since && (!start2 || r.scanned !== void 0)) continue;
-    for (const change4 of changes) (start2 ? unknown5 : changed2).add(change4.path);
+    for (const change4 of changes) (start2 ? unknown3 : changed2).add(change4.path);
   }
-  return { changed: changed2, unknown: unknown5 };
+  return { changed: changed2, unknown: unknown3 };
 }
 
 // src/core/delivery/code-since.ts
@@ -97723,10 +97723,10 @@ function codeStatusLines(s, command) {
   if (code.pending > 0 && code.over === 0) return [`Complexity: ${progress2}${uncountable}.`];
   const since = code.since === null ? "" : `, ${code.sinceRegistration} ${SINCE[code.since]}`;
   const counting = code.pending === 0 ? "" : `; ${progress2}`;
-  const unknown5 = code.unknown === 0 ? "" : `; ${plural(code.unknown, "function")} in parse errors not judged`;
+  const unknown3 = code.unknown === 0 ? "" : `; ${plural(code.unknown, "function")} in parse errors not judged`;
   const over2 = `${plural(code.over, "function")} over ${code.threshold}`;
   return [
-    `Complexity: ${over2}${since}${counting}${unknown5}${uncountable}; ${command} code lists them.`
+    `Complexity: ${over2}${since}${counting}${unknown3}${uncountable}; ${command} code lists them.`
   ];
 }
 var waits = (n) => n === 1 ? "waits" : "wait";
@@ -97772,12 +97772,12 @@ function coverageStatusLines(s, command) {
       `${plural(c.waitingForRecords, "file")} ${waits(c.waitingForRecords)} for coverage records`
     );
   }
-  const unknown5 = Object.entries(c.unknown);
-  if (unknown5.length > 0) {
-    const why2 = unknown5.map(([cause, n]) => `${n} ${CAUSES2[cause]}`).join(", ");
+  const unknown3 = Object.entries(c.unknown);
+  if (unknown3.length > 0) {
+    const why2 = unknown3.map(([cause, n]) => `${n} ${CAUSES2[cause]}`).join(", ");
     parts3.push(
       `${plural(
-        unknown5.reduce((n, [, k]) => n + k, 0),
+        unknown3.reduce((n, [, k]) => n + k, 0),
         "file"
       )} unknown (${why2})`
     );
@@ -97829,13 +97829,13 @@ function liveDaemonVersion(worktree, liveness) {
 }
 function ignoredConfigLines(result, command, own2 = squealVersion()) {
   const rules = result.ignoredConfig ?? [];
-  const unknown5 = /* @__PURE__ */ new Map();
+  const unknown3 = /* @__PURE__ */ new Map();
   for (const rule3 of rules.filter((r) => r.by === "command")) {
     const group = `${rule3.version} ${rule3.daemonVersion ?? ""}`;
-    unknown5.set(group, [...unknown5.get(group) ?? [], rule3]);
+    unknown3.set(group, [...unknown3.get(group) ?? [], rule3]);
   }
   return [
-    ...[...unknown5.values()].map((group) => unknownLine(group, command)),
+    ...[...unknown3.values()].map((group) => unknownLine(group, command)),
     ...rules.filter((r) => r.by === "daemon").map(
       (r) => `Not applied: ${POLICY_FILE} key "${r.key}": the daemon runs squeal ${r.version}${r.addedIn === void 0 ? ", which does not apply it" : `, older than ${r.addedIn}, which added it`}.${r.cost === void 0 ? "" : ` Cost: ${r.cost}.`} \`${command} stop\`, then \`${command} start\`, starts squeal ${own2} in its place.`
     )
@@ -98338,7 +98338,7 @@ function lintDetails(source2, worktreeId, paths) {
     ({ store }) => store.read(() => {
       const states = store.states.list(worktreeId);
       const { shown: shown3, empty: empty3 } = paths === void 0 ? { shown: states.filter((s) => s.outcome === "fail").sort(newestFirst), empty: [] } : heldBy2(states, paths);
-      const { pending, stale: stale3, unknown: unknown5 } = countsOf3(states);
+      const { pending, stale: stale3, unknown: unknown3 } = countsOf3(states);
       const linting = progressOf(store, worktreeId, states);
       const keyed = anyKeyed(store.meta, worktreeId);
       return {
@@ -98348,7 +98348,7 @@ function lintDetails(source2, worktreeId, paths) {
         waiting: keyed ? [] : empty3,
         pending,
         stale: stale3,
-        unknown: unknown5,
+        unknown: unknown3,
         ...linting === void 0 ? {} : { linting },
         ...reasonsOf(store, worktreeId)
       };
@@ -99509,10 +99509,10 @@ function unknownRunOf(store, worktreeId, check3, knownState2, logOf) {
   const at2 = { runId, worktreeId: run10.worktreeId, revision: run10.revision, error };
   return log.state === "pruned" ? { ...at2, missing: "never-written" } : { ...at2, log };
 }
-function unknownRunLines(why2, unknown5) {
-  const where3 = unknown5.worktreeId === why2.worktreeId ? `${why2.worktreeRoot} (this worktree)` : why2.worktreeRoots[unknown5.worktreeId] ?? `removed worktree ${unknown5.worktreeId}`;
-  const run10 = `run ${unknown5.runId ?? "unknown"} in ${where3}${unknown5.revision === null ? "" : ` at revision ${unknown5.revision}`}`;
-  switch (unknown5.missing) {
+function unknownRunLines(why2, unknown3) {
+  const where3 = unknown3.worktreeId === why2.worktreeId ? `${why2.worktreeRoot} (this worktree)` : why2.worktreeRoots[unknown3.worktreeId] ?? `removed worktree ${unknown3.worktreeId}`;
+  const run10 = `run ${unknown3.runId ?? "unknown"} in ${where3}${unknown3.revision === null ? "" : ` at revision ${unknown3.revision}`}`;
+  switch (unknown3.missing) {
     case "older-daemon":
       return [
         "Run log: none; a Squeal daemon older than this release recorded this UNKNOWN and kept no record of its run"
@@ -99522,11 +99522,11 @@ function unknownRunLines(why2, unknown5) {
         `Run log: none; ${run10} ended this check UNKNOWN, and its run record and log were pruned`
       ];
     case "never-written":
-      return unknown5.runId === null ? [
+      return unknown3.runId === null ? [
         "Run log: none; no run ended this check UNKNOWN (its runner, install or environment failed before one ran), so none was written"
       ] : [`Run log: none; ${run10} ended this check UNKNOWN and never wrote its log`];
     default:
-      return logLines(unknown5.log, run10);
+      return logLines(unknown3.log, run10);
   }
 }
 function logLines(log, run10) {
@@ -100342,9 +100342,9 @@ function countsFrom(current2, imported) {
   };
 }
 function originOf2(row2) {
-  const stored4 = strOrNull(row2, "origin_kind");
-  const kind = stored4 === "own" || stored4 === "inherited" ? stored4 : null;
-  if (stored4 !== null && kind === null) return null;
+  const stored3 = strOrNull(row2, "origin_kind");
+  const kind = stored3 === "own" || stored3 === "inherited" ? stored3 : null;
+  if (stored3 !== null && kind === null) return null;
   if (kind === null) {
     const marked4 = strOrNull(row2, "origin_worktree");
     const importId = marked4 === null ? null : importIdOf(marked4);
@@ -100605,7 +100605,7 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
   const quiet = startedAt === null ? null : publishedWaits(store, worktreeId, startedAt, now);
   const pool2 = startedAt === null ? null : publishedPoolWaits(store, worktreeId, startedAt, now);
   const header2 = reads2?.header ?? readHeaderOf(store, worktreeId, states, keys);
-  const unlisted5 = unlistedReason(header2, policy);
+  const unlisted4 = unlistedReason(header2, policy);
   const reasons = unknownReasons(store, worktreeId, states.notable, root, now);
   const setups = setupsOf(states.notable);
   const retried = retriedRuns(store, worktreeId);
@@ -100654,13 +100654,13 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
     }
     if (state === "unknown") {
       if (row3 === void 0) return { testFile: ref3, state };
-      const unknown5 = reasons.ofCounted(row3, own2.count, notable.get(testFileId(ref3)) ?? []);
-      const listing = unlisted5 !== null && keyedUnlisted(row3, header2.refinedRevision, own2.count);
+      const unknown3 = reasons.ofCounted(row3, own2.count, notable.get(testFileId(ref3)) ?? []);
+      const listing = unlisted4 !== null && keyedUnlisted(row3, header2.refinedRevision, own2.count);
       return {
         testFile: ref3,
         state,
-        unknown: unknown5,
-        standing: claim ?? (listing ? unlisted5 : unknownStanding(unknown5, facts))
+        unknown: unknown3,
+        standing: claim ?? (listing ? unlisted4 : unknownStanding(unknown3, facts))
       };
     }
     const running3 = row3?.pending === "running" || own2.running;
@@ -100673,7 +100673,7 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
       since: run10?.startedAt ?? null,
       ...run10 === void 0 ? {} : { files: run10.testFiles.length },
       ...setup2 === void 0 ? {} : { setup: setup2 }
-    } : unlisted5 ?? queuedReason(store, worktreeId, ref3, key3, lane, runs2, policy, now);
+    } : unlisted4 ?? queuedReason(store, worktreeId, ref3, key3, lane, runs2, policy, now);
     const told2 = yieldFacts(base, lane, run10);
     const asRetry = told2.kind === "queued" && !promoted.has(testFileId(ref3)) && retried(ref3, key3);
     const pending = told2.kind === "running" ? { ...told2, ...batchOf2(ref3), ...overrunOf(ref3, told2, run10, yieldReads.row, now) } : asRetry ? { ...told2, retried: true } : told2;
@@ -101309,9 +101309,9 @@ function replacedOfCheck(store, check3, worktreeRoots, kept6) {
     errors: failure2.failureId === null ? null : store.failures.text(failure2.failureId)?.errors ?? null
   }));
 }
-function mergeFailures(store, stored4, replaced, perCheck, limit, context2) {
+function mergeFailures(store, stored3, replaced, perCheck, limit, context2) {
   const all2 = [
-    ...stored4.map((r) => ({
+    ...stored3.map((r) => ({
       at: r.provenance.recordedAt,
       check: r.check,
       entry: () => storedEntry(r, context2)
@@ -105001,9 +105001,9 @@ function entryRefusal(entry4, parts3) {
 }
 function allowlistRefusal(project, entry4, runs2) {
   const names9 = Object.keys(entry4.allowlisted).sort(compare);
-  const unknown5 = names9.filter((name3) => runs2.some((run10) => !Object.hasOwn(run10.env, name3)));
-  if (unknown5.length > 0) {
-    return `the node:test parts of ${project} do not say what ${unknown5.join(", ")} held`;
+  const unknown3 = names9.filter((name3) => runs2.some((run10) => !Object.hasOwn(run10.env, name3)));
+  if (unknown3.length > 0) {
+    return `the node:test parts of ${project} do not say what ${unknown3.join(", ")} held`;
   }
   const other = names9.filter(
     (name3) => runs2.some((run10) => ownValue(run10.env, name3) !== entry4.allowlisted[name3])
@@ -105075,12 +105075,12 @@ function assignNodeTest(parts3, entries3, head2) {
     );
     if (why2 !== null) refused.set(entry4.name, why2);
   }
-  const { kept: kept6, unlisted: unlisted5, shared: shared2, byEntry: byEntry2 } = filesOf(processes3, refused);
+  const { kept: kept6, unlisted: unlisted4, shared: shared2, byEntry: byEntry2 } = filesOf(processes3, refused);
   for (const [name3, why2] of [...refused].sort(([a], [b]) => compare(a, b))) {
     leave(byEntry2.get(name3) ?? 0, `${why2}: left out${filesText3(byEntry2.get(name3) ?? 0)}`);
   }
-  if (unlisted5.length > 0) {
-    leave(unlisted5.length, `no nodeTest entry here lists ${namesText(unlisted5)}: left out`);
+  if (unlisted4.length > 0) {
+    leave(unlisted4.length, `no nodeTest entry here lists ${namesText(unlisted4)}: left out`);
   }
   if (shared2.length > 0) {
     leave(shared2.length, `two nodeTest entries here list ${namesText(shared2)}: left out`);
@@ -105089,7 +105089,7 @@ function assignNodeTest(parts3, entries3, head2) {
 }
 function filesOf(processes3, refused) {
   const kept6 = /* @__PURE__ */ new Map();
-  const unlisted5 = [];
+  const unlisted4 = [];
   const shared2 = [];
   const byEntry2 = /* @__PURE__ */ new Map();
   for (const { named: named4, unusable: unusable2, entries: matched } of processes3) {
@@ -105099,7 +105099,7 @@ function filesOf(processes3, refused) {
     for (const file of named4.part.testFiles) {
       const owners = matched.filter((entry4) => entry4.files.has(file.path));
       const [owner2, ...more2] = owners;
-      if (owner2 === void 0) unlisted5.push(file.path);
+      if (owner2 === void 0) unlisted4.push(file.path);
       else if (more2.length > 0)
         shared2.push(`${file.path} (${owners.map((o) => o.name).join(", ")})`);
       else if (refused.has(owner2.name)) byEntry2.set(owner2.name, (byEntry2.get(owner2.name) ?? 0) + 1);
@@ -105107,7 +105107,7 @@ function filesOf(processes3, refused) {
         files6.set(owner2.name, [...files6.get(owner2.name) ?? [], { ...file, project: owner2.name }]);
     }
   }
-  return { kept: kept6, unlisted: unlisted5, shared: shared2, byEntry: byEntry2 };
+  return { kept: kept6, unlisted: unlisted4, shared: shared2, byEntry: byEntry2 };
 }
 function owning(processes3) {
   const filed = processes3.map((p) => {
@@ -105389,10 +105389,10 @@ async function exportWith(input, nodeTestParts, runners2) {
   const ran = parts3.filter((p) => providerRan(p.part));
   const watched2 = ran.map((p) => inspectorFiles(p.part));
   const loaded = new Set(watched2.flatMap((w2) => w2.loaded));
-  const unknown5 = new Set(watched2.flatMap((w2) => w2.unknown));
+  const unknown3 = new Set(watched2.flatMap((w2) => w2.unknown));
   const proved = (file) => file.noRecord === "inspector" || loaded.has(fileId(file));
-  const unwatched = named4.filter((file) => !proved(file) && unknown5.has(fileId(file))).length;
-  const kept6 = named4.filter((file) => !proved(file) && !unknown5.has(fileId(file)));
+  const unwatched = named4.filter((file) => !proved(file) && unknown3.has(fileId(file))).length;
+  const kept6 = named4.filter((file) => !proved(file) && !unknown3.has(fileId(file)));
   const covered = new Set(ran.flatMap((p) => p.part.testFiles.map(fileId)));
   const inspects = (file, closure) => covered.has(fileId(file)) && (closure.packages?.builtins ?? []).includes(INSPECTOR);
   const { closures, report: report4, inspected } = await keyFiles(keying, kept6, inspects);
@@ -105472,11 +105472,11 @@ var fileId = (file) => testFileId(refOf2(file));
 function inspectorFiles(part2) {
   const inspector = part2.header.coverage?.inspector;
   if (inspector === void 0) return { loaded: [], unknown: [] };
-  const { loaded, unknown: unknown5 } = inspector ?? {};
-  if (!Array.isArray(loaded) || !Array.isArray(unknown5)) {
+  const { loaded, unknown: unknown3 } = inspector ?? {};
+  if (!Array.isArray(loaded) || !Array.isArray(unknown3)) {
     return { loaded: [], unknown: part2.testFiles.map(fileId) };
   }
-  return { loaded: loaded.map(testFileId), unknown: unknown5.map(testFileId) };
+  return { loaded: loaded.map(testFileId), unknown: unknown3.map(testFileId) };
 }
 var INSPECTOR = "inspector";
 
@@ -106022,19 +106022,19 @@ function addedPaths(store, worktreeId, rels) {
 function pendingPaths(selection) {
   return selection.paths.filter((p) => p.kind === "pending-discovery").map((p) => p.path);
 }
-function discoveryHeld(unlisted5) {
-  return unlisted5 !== void 0 && unlisted5.revision !== null && unlisted5.paths === void 0 && unlisted5.dormant !== true && unlisted5.outage === void 0;
+function discoveryHeld(unlisted4) {
+  return unlisted4 !== void 0 && unlisted4.revision !== null && unlisted4.paths === void 0 && unlisted4.dormant !== true && unlisted4.outage === void 0;
 }
-function discoveryText(unlisted5, paths) {
+function discoveryText(unlisted4, paths) {
   const names9 = paths.join(", ");
   const is = paths.length === 1 ? "is" : "are";
-  const adds = addsText(unlisted5.revision, unlisted5.addedAt ?? [], paths.length);
-  const time = unlisted5.forMs === void 0 ? [] : [`${Math.round(unlisted5.forMs / 1e3)} s`];
-  const progress2 = unlisted5.progress === void 0 ? [] : [progressText(unlisted5.progress)];
+  const adds = addsText(unlisted4.revision, unlisted4.addedAt ?? [], paths.length);
+  const time = unlisted4.forMs === void 0 ? [] : [`${Math.round(unlisted4.forMs / 1e3)} s`];
+  const progress2 = unlisted4.progress === void 0 ? [] : [progressText(unlisted4.progress)];
   const both = [...time, ...progress2];
   const shown3 = both.length === 0 ? "" : ` (${both.join("; ")})`;
-  const step2 = unlisted5.forMs === void 0 ? "" : "; wait again with the same command";
-  return `${names9} ${is} pending discovery: the daemon has not yet listed revision ${unlisted5.revision}${adds}${shown3}${step2}`;
+  const step2 = unlisted4.forMs === void 0 ? "" : "; wait again with the same command";
+  return `${names9} ${is} pending discovery: the daemon has not yet listed revision ${unlisted4.revision}${adds}${shown3}${step2}`;
 }
 function addsText(target, added, named4) {
   if (added.length === 0) return "";
@@ -106423,29 +106423,29 @@ function enriched(found4, others) {
 function sameRemote(a, b) {
   return a === b || a.endsWith(` ${b}`) || b.endsWith(` ${a}`);
 }
-function snapshotOutage(s, reasons, unlisted5 = false) {
+function snapshotOutage(s, reasons, unlisted4 = false) {
   return outageOf2({
     summary: s.remote,
     notes: s.daemonNotes,
     listingFailed: s.listingFailedNotRun,
     reasons: reasons.filter((r) => r != null),
-    unlisted: unlisted5
+    unlisted: unlisted4
   });
 }
-function storeOutage(store, worktreeId, paths = [], unlisted5 = false) {
+function storeOutage(store, worktreeId, paths = [], unlisted4 = false) {
   const wanted = new Set(paths);
   const reasons = [...readUnknownFiles(store, worktreeId).values()].filter((f) => wanted.has(f.testFile.path)).flatMap((f) => f.notRun === void 0 ? [] : [f.notRun]);
   return outageOf2({
     summary: readRemoteSummary(store, worktreeId),
     notes: readStatusDaemonNotes(store, worktreeId),
     reasons,
-    unlisted: unlisted5
+    unlisted: unlisted4
   });
 }
 function listingOutage(store, worktreeId, keys, paths = []) {
   const header2 = readHeader(store, worktreeId, void 0, keys);
-  const unlisted5 = header2.testFilesListed !== true || header2.runnerPartPending === true || keys.length === 0;
-  return unlisted5 ? storeOutage(store, worktreeId, paths, true) : null;
+  const unlisted4 = header2.testFilesListed !== true || header2.runnerPartPending === true || keys.length === 0;
+  return unlisted4 ? storeOutage(store, worktreeId, paths, true) : null;
 }
 function fileOutage(store, worktreeId, notRun) {
   const direct2 = notRun == null ? null : toRemoteOutage(notRun);
@@ -106495,16 +106495,16 @@ function retryText3(command, paths) {
   return `\`${command} retry ${paths}\` runs them again`;
 }
 function waitOutage(wait) {
-  const unlisted5 = wait.result.testFilesListed === false;
+  const unlisted4 = wait.result.testFilesListed === false;
   const held4 = wait.files.filter((f) => f.state !== "current");
-  if (!unlisted5 && held4.length === 0) return null;
+  if (!unlisted4 && held4.length === 0) return null;
   const listed15 = new Map(
     (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.notRun])
   );
   return snapshotOutage(
     wait.result,
     held4.map((f) => f.unknown?.notRun ?? listed15.get(testFileId(f.testFile))),
-    unlisted5
+    unlisted4
   );
 }
 function namedRemoteLines(wait, command) {
@@ -106584,9 +106584,9 @@ function listingOf4(store, worktreeId, rows) {
   if (covers(readRefined(store, worktreeId), latest)) return null;
   return withOutage(store, worktreeId, { revision: latest, progress: progressOf2(rows) });
 }
-function withOutage(store, worktreeId, unlisted5) {
+function withOutage(store, worktreeId, unlisted4) {
   const outage = storeOutage(store, worktreeId, [], true);
-  return outage === null ? unlisted5 : { ...unlisted5, outage };
+  return outage === null ? unlisted4 : { ...unlisted4, outage };
 }
 function newToListing(store, worktreeId, root, rels) {
   if (rels.length === 0) return [];
@@ -106612,22 +106612,22 @@ function insideRoot3(root, path) {
   const rel2 = relative15(root, resolve21(root, path));
   return rel2 !== "" && rel2 !== ".." && !rel2.startsWith(`..${sep22}`) && !isAbsolute19(rel2);
 }
-function unlistedHolds(unlisted5, synced) {
-  if (unlisted5 === void 0) return false;
-  return unlisted5.dormant !== true || !synced;
+function unlistedHolds(unlisted4, synced) {
+  if (unlisted4 === void 0) return false;
+  return unlisted4.dormant !== true || !synced;
 }
 function withUnlisted(selection, clock) {
-  const { unlisted: unlisted5 } = selection;
-  if (unlisted5 === void 0) return selection;
+  const { unlisted: unlisted4 } = selection;
+  if (unlisted4 === void 0) return selection;
   const partial = selection.partial ?? {
-    revision: unlisted5.paths === void 0 ? unlisted5.revision : null
+    revision: unlisted4.paths === void 0 ? unlisted4.revision : null
   };
   if (clock === void 0) return { ...selection, partial };
   const { store, worktreeId, record: record2, now } = clock;
-  const since = unlisted5.paths !== void 0 ? void 0 : unlisted5.revision === null ? record2?.startedAt : store.revisions.get(worktreeId, unlisted5.revision)?.createdAt;
+  const since = unlisted4.paths !== void 0 ? void 0 : unlisted4.revision === null ? record2?.startedAt : store.revisions.get(worktreeId, unlisted4.revision)?.createdAt;
   const waited = clock.elapsed();
   const forMs = since === void 0 ? waited : Math.max(waited, now - since);
-  return { ...selection, partial, unlisted: { ...unlisted5, forMs } };
+  return { ...selection, partial, unlisted: { ...unlisted4, forMs } };
 }
 function unlistedText5({
   revision,
@@ -106767,17 +106767,17 @@ function filesCounted(parts3) {
   return named4.length === 0 ? last : `${named4.join(", ")} and ${last}`;
 }
 function unmatchedText2(selection) {
-  const { unlisted: unlisted5 } = selection;
-  if (discoveryHeld(unlisted5)) return discoveryText(unlisted5, selection.unmatched);
-  if (unlisted5 !== void 0 && unlisted5.paths === void 0) return unlistedText5(unlisted5);
-  const fresh2 = new Set(unlisted5?.paths ?? []);
+  const { unlisted: unlisted4 } = selection;
+  if (discoveryHeld(unlisted4)) return discoveryText(unlisted4, selection.unmatched);
+  if (unlisted4 !== void 0 && unlisted4.paths === void 0) return unlistedText5(unlisted4);
+  const fresh2 = new Set(unlisted4?.paths ?? []);
   const listed15 = selection.unmatchedPaths.filter((p) => !fresh2.has(p.resolved)).map((p) => {
     const base = p.base === void 0 || p.base === "" && p.given === p.resolved ? "" : ` (${p.given}, resolved against ${p.base === "" ? "the worktree root" : p.base})`;
     const root = p.fromRoot === void 0 ? "" : `; from the worktree root that path is the listed test file ${p.fromRoot}`;
     if (p.folder === true) return `no listed test file is under the folder ${p.resolved}${base}`;
     return `no test file's closure holds ${p.resolved}${base}${root}${startsText(p.startsWith)}`;
   }).join("; ");
-  const late = unlisted5 === void 0 ? "" : unlistedText5(unlisted5);
+  const late = unlisted4 === void 0 ? "" : unlistedText5(unlisted4);
   return [listed15, late].filter((t) => t !== "").join("; ");
 }
 function startsText(starts) {
@@ -107012,9 +107012,9 @@ function unseenField(unseen) {
 // src/cli/status-wait-ask-lines.ts
 init_text();
 function askedPayload(ends) {
-  const stored4 = (ends ?? []).filter((e) => e.answer === "queued");
-  if (stored4.length === 0) return void 0;
-  return stored4.map((e) => ({
+  const stored3 = (ends ?? []).filter((e) => e.answer === "queued");
+  if (stored3.length === 0) return void 0;
+  return stored3.map((e) => ({
     project: e.testFile.project,
     path: e.testFile.path,
     pending: e.pending,
@@ -107175,8 +107175,8 @@ function focusedFileOf(read7, texts2, whole) {
   const reason3 = whole.get(testFileId(testFile));
   if (reason3 !== void 0) return { testFile, key: key3, whole: reason3 };
   if (results3.length > 0) {
-    const stored4 = storedOf(results3, texts2);
-    return { testFile, key: key3, stored: stored4, tally: focusedTally({ checks: stored4.checks, more: 0 }) };
+    const stored3 = storedOf(results3, texts2);
+    return { testFile, key: key3, stored: stored3, tally: focusedTally({ checks: stored3.checks, more: 0 }) };
   }
   const answer4 = run10 !== void 0 && read7.applies ? answerOf(run10, texts2) : void 0;
   if (answer4 === void 0) return { testFile, key: key3 };
@@ -107248,16 +107248,16 @@ function fileLines(file, texts2, base) {
   const path = fromBase(base, file.testFile.path);
   if (file.whole !== void 0)
     return [`Focused: ${path}: ${file.whole}; waiting for the file's run`];
-  const { stored: stored4, run: run10 } = file;
-  if (stored4 !== void 0) {
-    if (stored4.checks.length === 0) {
+  const { stored: stored3, run: run10 } = file;
+  if (stored3 !== void 0) {
+    if (stored3.checks.length === 0) {
       return [
-        `No check of ${path} holds ${textsText(texts2)} in the result its own run stored at revision ${stored4.revision} (${plural(stored4.collected, "check")}).`
+        `No check of ${path} holds ${textsText(texts2)} in the result its own run stored at revision ${stored3.revision} (${plural(stored3.collected, "check")}).`
       ];
     }
     return [
-      `Focused: ${plural(stored4.checks.length, "check")} of ${path} from the result its own run stored at revision ${stored4.revision}, at its current key.`,
-      ...focusedCheckLines(stored4.checks, 0, "  ")
+      `Focused: ${plural(stored3.checks.length, "check")} of ${path} from the result its own run stored at revision ${stored3.revision}, at its current key.`,
+      ...focusedCheckLines(stored3.checks, 0, "  ")
     ];
   }
   const { tally: tally3 } = file;
@@ -107313,7 +107313,7 @@ function focusPayload(focus) {
   };
 }
 function fileEntry2(file, texts2) {
-  const { stored: stored4, run: run10 } = file;
+  const { stored: stored3, run: run10 } = file;
   const none3 = {
     ...file.testFile,
     source: null,
@@ -107331,15 +107331,15 @@ function fileEntry2(file, texts2) {
     more: 0,
     count: file.tally ?? null
   };
-  if (stored4 !== void 0) {
+  if (stored3 !== void 0) {
     return {
       ...none3,
       source: "stored",
-      revision: stored4.revision,
-      runId: stored4.runId,
-      matched: stored4.checks.length,
-      collected: stored4.collected,
-      checks: stored4.checks
+      revision: stored3.revision,
+      runId: stored3.runId,
+      matched: stored3.checks.length,
+      collected: stored3.collected,
+      checks: stored3.checks
     };
   }
   if (run10 === void 0) return none3;
@@ -108822,16 +108822,16 @@ var StoredWalks = class {
       const known4 = this.#walks.get(id);
       if (known4 !== void 0) return known4;
       conn ??= walkConnection(store);
-      const stored4 = conn?.get(
+      const stored3 = conn?.get(
         "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
         row2.testFile.project,
         row2.testFile.path,
         row2.key
       );
-      if (stored4 === null || stored4 === void 0) return void 0;
+      if (stored3 === null || stored3 === void 0) return void 0;
       const visited = /* @__PURE__ */ new Set();
       const imports2 = /* @__PURE__ */ new Set();
-      for (const [path, statics, dynamics] of decode(stored4.imports)) {
+      for (const [path, statics, dynamics] of decode(stored3.imports)) {
         visited.add(path);
         for (const target of [...statics, ...dynamics]) {
           visited.add(target);
@@ -108931,7 +108931,7 @@ function writerKeys(store, rows, writerOf) {
 }
 
 // src/cli/named-selection.ts
-function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 = new StoredClosures()) {
+function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored3 = new StoredClosures()) {
   const rows = store.testFileKeys.list(worktreeId);
   const readersOf = (rel2) => {
     const named5 = readers?.get(rel2);
@@ -108939,9 +108939,9 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
       const ids2 = new Set(named5.map(testFileId));
       return rows.filter((row2) => ids2.has(testFileId(row2.testFile)));
     }
-    const closures = storedReaders(store, worktreeId, rows, stored4.read(store), rel2);
+    const closures = storedReaders(store, worktreeId, rows, stored3.read(store), rel2);
     const ids = new Set(
-      [...closures, ...stored4.walks.readers(store, rows, rel2)].map((r) => testFileId(r.testFile))
+      [...closures, ...stored3.walks.readers(store, rows, rel2)].map((r) => testFileId(r.testFile))
     );
     return rows.filter((row2) => ids.has(testFileId(row2.testFile)));
   };
@@ -108980,14 +108980,14 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
   }
   const resolved2 = unmatched2.map((p) => p.resolved);
   const found4 = listing ?? newPaths(store, worktreeId, root, unmatched2);
-  const unlisted5 = unmatched2.length === 0 || found4 === null ? null : withAdds(store, worktreeId, found4, resolved2);
+  const unlisted4 = unmatched2.length === 0 || found4 === null ? null : withAdds(store, worktreeId, found4, resolved2);
   return {
     files: [...selected2.values()],
     unmatched: resolved2,
     unmatchedPaths: unmatched2,
     base: baseOf(root, cwd),
-    paths: unlisted5 === null ? named4 : pendingDiscovery(named4, unlisted5, resolved2),
-    ...unlisted5 === null ? {} : { unlisted: unlisted5 }
+    paths: unlisted4 === null ? named4 : pendingDiscovery(named4, unlisted4, resolved2),
+    ...unlisted4 === null ? {} : { unlisted: unlisted4 }
   };
 }
 function kindOf2(listed15, notRun, selects5) {
@@ -108995,13 +108995,13 @@ function kindOf2(listed15, notRun, selects5) {
   if (notRun) return "not-run";
   return selects5 ? "source" : "unmatched";
 }
-function withAdds(store, worktreeId, unlisted5, unmatched2) {
-  if (unlisted5.paths !== void 0) return unlisted5;
+function withAdds(store, worktreeId, unlisted4, unmatched2) {
+  if (unlisted4.paths !== void 0) return unlisted4;
   const addedAt = addedPaths(store, worktreeId, unmatched2);
-  return addedAt.length === 0 ? unlisted5 : { ...unlisted5, adds: addedAt.map((a) => a.path), addedAt };
+  return addedAt.length === 0 ? unlisted4 : { ...unlisted4, adds: addedAt.map((a) => a.path), addedAt };
 }
-function pendingDiscovery(named4, unlisted5, unmatched2) {
-  const held4 = new Set(unlisted5.paths ?? unmatched2);
+function pendingDiscovery(named4, unlisted4, unmatched2) {
+  const held4 = new Set(unlisted4.paths ?? unmatched2);
   return named4.map(
     (p) => p.kind === "unmatched" && held4.has(p.path) ? { ...p, kind: "pending-discovery" } : p
   );
@@ -109233,8 +109233,8 @@ function askableFiles(store, worktreeId, files6, now) {
     return heldReason(reasons.of(row2, own2)) === null ? [] : [{ testFile: ref3, key: key3, state }];
   });
 }
-function heldReason(unknown5) {
-  return unknown5.reason !== null && unknown5.notRun !== void 0 && outageOf(unknown5.notRun) !== null ? unknown5.reason : null;
+function heldReason(unknown3) {
+  return unknown3.reason !== null && unknown3.notRun !== void 0 && outageOf(unknown3.notRun) !== null ? unknown3.reason : null;
 }
 function askableState(store, worktreeId, row2, own2, now) {
   if (row2.key === null || row2.pending !== null) return null;
@@ -109410,8 +109410,8 @@ var focusNamed = async (root, testFiles3, texts2, withinMs) => {
     const answer4 = await askDaemon(await daemonSocket(root), request);
     if (answer4 === null) return "none";
     if (answer4.ok) return "accepted";
-    const unknown5 = answer4.error.startsWith("unknown request type");
-    return unknown5 || answer4.error === "this daemon cannot focus" ? "refused" : "none";
+    const unknown3 = answer4.error.startsWith("unknown request type");
+    return unknown3 || answer4.error === "this daemon cannot focus" ? "refused" : "none";
   } catch {
     return "none";
   }
@@ -109752,7 +109752,7 @@ function namedPoll(cwd, paths, options) {
   const asks = new WaitAsks(checks.length === 0);
   const promote = options.promote ?? promoteNamed;
   const paused = /* @__PURE__ */ new Set();
-  const stored4 = new StoredClosures();
+  const stored3 = new StoredClosures();
   const lintOf2 = namedLintReads(cwd, paths, deadline, options.now);
   return {
     name: "named",
@@ -109764,7 +109764,7 @@ function namedPoll(cwd, paths, options) {
       sync ??= options.sync(root, pollMs, sourcePaths(store, id, root, cwd, paths));
       const current2 = sync.current();
       const readers = syncedReaders(current2);
-      const selection = selectNamedFiles(store, id, root, cwd, paths, readers, stored4);
+      const selection = selectNamedFiles(store, id, root, cwd, paths, readers, stored3);
       const fixed = fixedSelection(selection.paths);
       const all2 = readClasses(store, id, selection.files, fixed);
       const settled3 = final || elapsed2() >= options.settleMs;
@@ -109775,7 +109775,7 @@ function namedPoll(cwd, paths, options) {
       const unseen = unseenReaders(
         unseenEdits({ store, root, commonDir }, cwd, paths, daemon.state, record2),
         selection.files,
-        (path) => selectNamedFiles(store, id, root, root, [path], readers, stored4)
+        (path) => selectNamedFiles(store, id, root, root, [path], readers, stored3)
       );
       const ready2 = judged2.ready && unseen.length === 0 && !unlistedHolds(selection.unlisted, current2.state === "synced");
       const { covered } = judged2;
@@ -109837,7 +109837,7 @@ function namedPoll(cwd, paths, options) {
       if (step2.kind !== "end") {
         if (ready2 && !promoted) {
           promoted = true;
-          const importers = directImportersOf(store, id, stored4.walks);
+          const importers = directImportersOf(store, id, stored3.walks);
           const promotion = promotedWaitFiles(root, cwd, paths, selection, importers);
           sent = promotion;
           promote(root, promotion.files, deadline - options.now(), {
@@ -111131,10 +111131,10 @@ function unlistedText6({ revision, runnerPartPending, listingRunners }) {
 
 // src/cli/named-print.ts
 function unknownOf(selection, command) {
-  const { unlisted: unlisted5 } = selection;
-  const outage = unlisted5?.outage;
+  const { unlisted: unlisted4 } = selection;
+  const outage = unlisted4?.outage;
   if (outage === void 0) {
-    return unlisted5?.dormant === true ? dormantOf(selection, command) : discoveryOf(selection);
+    return unlisted4?.dormant === true ? dormantOf(selection, command) : discoveryOf(selection);
   }
   const reason3 = `remote-${outage.state.replace(" ", "-")}`;
   return {
@@ -111161,9 +111161,9 @@ function dormantOf(selection, command) {
   };
 }
 function discoveryOf(selection) {
-  const { unlisted: unlisted5 } = selection;
+  const { unlisted: unlisted4 } = selection;
   const pending = pendingPaths(selection);
-  if (unlisted5 === void 0 || pending.length === 0) return {};
+  if (unlisted4 === void 0 || pending.length === 0) return {};
   return {
     unknown: {
       reason: "pending-discovery",
@@ -111171,11 +111171,11 @@ function discoveryOf(selection) {
       detail: null,
       since: null,
       nextCheck: null,
-      revision: unlisted5.paths === void 0 ? unlisted5.revision : null,
+      revision: unlisted4.paths === void 0 ? unlisted4.revision : null,
       pending,
-      adds: unlisted5.adds ?? [],
-      addedAt: unlisted5.addedAt ?? [],
-      progress: unlisted5.progress ?? null
+      adds: unlisted4.adds ?? [],
+      addedAt: unlisted4.addedAt ?? [],
+      progress: unlisted4.progress ?? null
     }
   };
 }
@@ -112832,13 +112832,13 @@ var vitestWidth = () => Math.max(1, availableParallelism6() - 1);
 function chunksFor(pick, files6, at2) {
   if (at2.chunkFiles !== void 0) return chunksOf(files6, Math.max(1, Math.floor(at2.chunkFiles)));
   const bound = at2.seconds ?? CHUNK_SECONDS;
-  const stored4 = files6.map((ref3) => at2.durations?.(ref3) ?? null);
-  const known4 = stored4.filter((s) => s !== null).sort((a, b) => a - b);
+  const stored3 = files6.map((ref3) => at2.durations?.(ref3) ?? null);
+  const known4 = stored3.filter((s) => s !== null).sort((a, b) => a - b);
   if (known4.length === 0) return [[...files6]];
   const median3 = known4[Math.floor(known4.length / 2)] ?? 0;
   const grant = pick.kind === "vitest" ? vitestWidth() : at2.tierSize;
   const width = Math.max(1, ...files6.map((ref3) => pick.adapter.traits.tierWidth(ref3, grant)));
-  const work = stored4.map((s) => (s ?? median3) / width);
+  const work = stored3.map((s) => (s ?? median3) / width);
   if (work.reduce((sum3, w2) => sum3 + w2, 0) < 2 * bound) return [[...files6]];
   const chunks2 = [];
   let chunk = [];
@@ -112933,10 +112933,10 @@ function median2(values) {
   return sorted6.length % 2 === 1 ? upper2 : (sorted6[half - 1] + upper2) / 2;
 }
 function estimateRun(runner, groups3) {
-  const stored4 = groups3.flatMap((g2) => g2.seconds.filter((s) => s !== null));
+  const stored3 = groups3.flatMap((g2) => g2.seconds.filter((s) => s !== null));
   const files6 = groups3.reduce((sum3, g2) => sum3 + g2.seconds.length, 0);
   const width = Math.max(1, ...groups3.filter((g2) => g2.seconds.length > 0).map((g2) => g2.width));
-  const middle = median2(stored4);
+  const middle = median2(stored3);
   if (middle === null) return { runner, seconds: null, files: files6, known: 0, width };
   let total = 0;
   for (const group of groups3) {
@@ -112945,7 +112945,7 @@ function estimateRun(runner, groups3) {
     const longest2 = each.reduce((a, b) => Math.max(a, b), 0);
     total += Math.max(longest2, sum3 / Math.max(1, group.width));
   }
-  return { runner, seconds: Math.ceil(total), files: files6, known: stored4.length, width };
+  return { runner, seconds: Math.ceil(total), files: files6, known: stored3.length, width };
 }
 var RERUN_FACTOR = 2;
 var EARLY_FACTOR = 2;
@@ -112954,10 +112954,10 @@ function runSeconds(runners2) {
   return runners2.reduce((longest2, seconds7) => Math.max(longest2, seconds7), 0);
 }
 function estimateAll(runners2) {
-  const stored4 = runners2.flatMap(
+  const stored3 = runners2.flatMap(
     ({ groups: groups3 }) => groups3.flatMap((g2) => g2.seconds.filter((s) => s !== null))
   );
-  const middle = median2(stored4);
+  const middle = median2(stored3);
   if (middle === null) return { seconds: null, known: 0 };
   const each = runners2.map(({ runner, groups: groups3 }) => {
     const own2 = estimateRun(runner, groups3).seconds;
@@ -112965,7 +112965,7 @@ function estimateAll(runners2) {
     const atMedian = groups3.map((g2) => ({ ...g2, seconds: g2.seconds.map(() => middle) }));
     return estimateRun(runner, atMedian).seconds ?? 0;
   });
-  return { seconds: runSeconds(each), known: stored4.length };
+  return { seconds: runSeconds(each), known: stored3.length };
 }
 function fitBudget(run10, budget2) {
   const { seconds: seconds7, known: known4, load } = run10;
@@ -112981,8 +112981,8 @@ function fitBudget(run10, budget2) {
 // src/core/code/gate/order.ts
 init_compare();
 function loaderOrder(files6, changed2, inputs2) {
-  const stored4 = files6.map(inputs2.seconds);
-  const fallback2 = median2(stored4.filter((s) => s !== null)) ?? 1;
+  const stored3 = files6.map(inputs2.seconds);
+  const fallback2 = median2(stored3.filter((s) => s !== null)) ?? 1;
   const byPath4 = new Map(
     changed2.map((path) => [path, { path, loaders: [], seconds: 0 }])
   );
@@ -112995,7 +112995,7 @@ function loaderOrder(files6, changed2, inputs2) {
       const entry4 = byPath4.get(path);
       if (entry4 === void 0) continue;
       entry4.loaders.push(ref3);
-      entry4.seconds += stored4[i3] ?? fallback2;
+      entry4.seconds += stored3[i3] ?? fallback2;
     }
   }
   const paths = [...byPath4.values()].filter((p) => p.loaders.length > 0).sort((a, b) => a.seconds - b.seconds || compare(a.path, b.path));
@@ -113020,10 +113020,10 @@ function splitEarly(files6, functions, inputs2) {
 
 // src/core/code/gate/runner-order.ts
 function runnerOrder(runners2) {
-  const stored4 = runners2.flatMap(
+  const stored3 = runners2.flatMap(
     ({ groups: groups3 }) => groups3.flatMap((g2) => g2.seconds.filter((s) => s !== null))
   );
-  const middle = median2(stored4);
+  const middle = median2(stored3);
   const cost = ({ runner, groups: groups3 }) => {
     if (middle === null) return groups3.reduce((sum3, g2) => sum3 + g2.seconds.length, 0);
     const own2 = estimateRun(runner, groups3).seconds;
@@ -113235,11 +113235,11 @@ function afterStoredRerun(testFiles3, known4, reruns) {
   const replaced = /* @__PURE__ */ new Map();
   for (const { files: files6, ran } of reruns) {
     files6.forEach((ref3, i3) => {
-      const stored4 = known4.get(ref3);
+      const stored3 = known4.get(ref3);
       const second = ran[i3];
-      if (stored4 === void 0 || second?.completed !== true) return;
+      if (stored3 === void 0 || second?.completed !== true) return;
       const outcome2 = second.failed.length > 0 ? "failed" : "passed";
-      replaced.set(stored4, { ...second, storedRerun: { outcome: outcome2 } });
+      replaced.set(stored3, { ...second, storedRerun: { outcome: outcome2 } });
     });
   }
   return testFiles3.map((f) => replaced.get(f) ?? f);
@@ -113573,8 +113573,8 @@ async function runLanes2(runs2, context2) {
     );
     const files6 = planned.files.filter((ref3) => !before5.known.has(ref3));
     if (files6.length > 0) toRun2.push({ planned, files: files6 });
-    const stored4 = storedToRerun(chosen, context2.known);
-    if (stored4.length > 0) storedRuns.push({ planned, files: stored4 });
+    const stored3 = storedToRerun(chosen, context2.known);
+    if (stored3.length > 0) storedRuns.push({ planned, files: stored3 });
   }
   const first2 = await Promise.all(toRun2.map((run10) => runChunks(run10.planned, run10.files, context2)));
   const reruns = await Promise.all(
@@ -113866,9 +113866,9 @@ async function narrowRun(input) {
     const affected2 = await adapter.affected([source2]);
     const direct2 = idsOf(affected2.direct);
     const transitive = idsOf(affected2.transitive);
-    const stored4 = (of) => idsOf(listed15.filter((ref3) => observed3?.[of](ref3).includes(source2) === true));
-    const observedDirect = new Set([...stored4("directOf")].filter((id) => !direct2.has(id)));
-    const read7 = stored4("readsOf");
+    const stored3 = (of) => idsOf(listed15.filter((ref3) => observed3?.[of](ref3).includes(source2) === true));
+    const observedDirect = new Set([...stored3("directOf")].filter((id) => !direct2.has(id)));
+    const read7 = stored3("readsOf");
     const reached = /* @__PURE__ */ new Set([...direct2, ...observedDirect, ...transitive, ...read7]);
     const { namesakes, bare: bare3 } = namesakeCut(listed15, [source2], reached, () => reached.size > 0);
     const cut = { namesakes, bare: bare3, fallback: bare3.size > 0 ? direct2 : /* @__PURE__ */ new Set() };
@@ -114335,10 +114335,10 @@ async function select(runners2, {
     const declaredOnly = byInputs.length === 0 ? {} : { byInputs: byInputs.sort(byPath) };
     picked.push({ runner, kind, adapter, listed: listed15, run: run10, leftOut: leftOut3, ...declaredOnly });
   }
-  const unknown5 = tests2.filter((path) => !matched.has(path));
-  if (unknown5.length > 0) {
+  const unknown3 = tests2.filter((path) => !matched.has(path));
+  if (unknown3.length > 0) {
     throw new CollectUsageError(
-      `--test ${unknown5.join(", ")}: no Vitest or node:test project lists ${unknown5.length === 1 ? "it" : "them"} as a test file`
+      `--test ${unknown3.join(", ")}: no Vitest or node:test project lists ${unknown3.length === 1 ? "it" : "them"} as a test file`
     );
   }
   return picked;
@@ -115466,9 +115466,9 @@ function estimateOptions(args2, io) {
 
 // src/cli/code-gate-progress.ts
 function overrunText2(file) {
-  const stored4 = file.storedSeconds === null ? "no stored duration" : `stored: ${Math.round(file.storedSeconds)} s`;
+  const stored3 = file.storedSeconds === null ? "no stored duration" : `stored: ${Math.round(file.storedSeconds)} s`;
   const used = `${file.usedSeconds} s of the ${file.budgetSeconds} s budget used`;
-  return `squeal code: ${RUNNER_NAMES[file.runner]} is still running ${file.path} after ${file.seconds} s (${stored4}); ${used}
+  return `squeal code: ${RUNNER_NAMES[file.runner]} is still running ${file.path} after ${file.seconds} s (${stored3}); ${used}
 `;
 }
 function timed(adapters, durations2) {
@@ -115990,9 +115990,9 @@ async function keepFile(stores, at2) {
     describe: describeFailure
   });
   if (!await steady()) return "changed";
-  const stored4 = await sliced(() => writer.results(file, records, keys), paused(databases.main));
-  if (stored4 === "kept") at2.landed?.();
-  return stored4;
+  const stored3 = await sliced(() => writer.results(file, records, keys), paused(databases.main));
+  if (stored3 === "kept") at2.landed?.();
+  return stored3;
 }
 async function sliced(attempt2, paused) {
   let lost = 0;
@@ -116024,11 +116024,11 @@ function changedAfterLoss(count5) {
 function keptCount(counts) {
   const { completed: all2, early } = counts;
   const kept6 = Math.min(counts.kept, all2);
-  const unknown5 = Math.min(counts.unknown ?? 0, all2 - kept6);
+  const unknown3 = Math.min(counts.unknown ?? 0, all2 - kept6);
   const during = early === 0 ? "" : ` (${early} while the runs went on)`;
-  if (unknown5 > 0) {
+  if (unknown3 > 0) {
     const are2 = kept6 === 1 ? "is" : "are";
-    const them = `${unknown5} of them`;
+    const them = `${unknown3} of them`;
     return `${kept6} of ${all2} completed test files ${are2} kept in the stores${during}, and whether the daemon kept ${them} is not known; the next run on the same bytes reads what was kept and runs the rest`;
   }
   if (kept6 === all2) {
@@ -116515,13 +116515,13 @@ function afterFailure(error, state, runs2, at2) {
   const written2 = state?.written ?? 0;
   const kept6 = state?.kept ?? [];
   const inFlight = state?.inFlight ?? null;
-  const unknown5 = error instanceof KeepUnknown && inFlight !== null ? [inFlight] : [];
+  const unknown3 = error instanceof KeepUnknown && inFlight !== null ? [inFlight] : [];
   if (at2.early) {
-    return { written: written2, kept: kept6, unknown: unknown5, left: unchecked(state === null ? runs2 : state.left()) };
+    return { written: written2, kept: kept6, unknown: unknown3, left: unchecked(state === null ? runs2 : state.left()) };
   }
   const all2 = state?.all.length ?? runs2.flatMap((q) => q.files).length;
-  at2.tell(failed3(all2 - written2, error, unknown5.length > 0));
-  return { written: written2, kept: kept6, unknown: unknown5, left: [] };
+  at2.tell(failed3(all2 - written2, error, unknown3.length > 0));
+  return { written: written2, kept: kept6, unknown: unknown3, left: [] };
 }
 function unchecked(runs2) {
   return runs2.map(({ checked: _, ...q }) => q);
@@ -117135,7 +117135,7 @@ function openStored(options) {
     return /* @__PURE__ */ new Map();
   };
   const worktreeId = worktreeIdFor(options.root);
-  const stored4 = async (runner, files6) => {
+  const stored3 = async (runner, files6) => {
     if (notRead2.all !== void 0) return unread(runner, notRead2.all);
     try {
       const keyer2 = await keyerOf();
@@ -117187,7 +117187,7 @@ function openStored(options) {
     return found4;
   };
   return {
-    stored: stored4,
+    stored: stored3,
     peek,
     ran: async (run10) => {
       const why2 = notRead2.why(run10.runner);
@@ -117349,7 +117349,7 @@ async function collectWithStores(root, env, changed2, options, parts3 = [], reru
     refused: (refusal4) => refused.push(refusal4)
   });
   const opened4 = [];
-  const stored4 = storedFiles(
+  const stored3 = storedFiles(
     root,
     env,
     note,
@@ -117360,15 +117360,15 @@ async function collectWithStores(root, env, changed2, options, parts3 = [], reru
   );
   let evidence;
   try {
-    const known4 = inOrder([fromParts, stored4?.stored]);
+    const known4 = inOrder([fromParts, stored3?.stored]);
     evidence = await collectEvidence(root, changed2, {
       ...options,
       adapters: told(options.adapters, opened4),
       ...known4 === null ? {} : { stored: known4 },
       // Spec 026 D5.1: the left-out files' current stored failures are named, never run.
-      ...stored4 === null ? {} : { leftOutStored: stored4.peek },
+      ...stored3 === null ? {} : { leftOutStored: stored3.peek },
       // D17.3: each file a run completes is kept at its key, for the next run and a daemon.
-      ...stored4 === null ? {} : { ran: stored4.ran }
+      ...stored3 === null ? {} : { ran: stored3.ran }
     });
     if (refused.length > 0) evidence = { ...evidence, refused };
     const selected2 = evidence.testFiles.length;
@@ -117380,21 +117380,21 @@ async function collectWithStores(root, env, changed2, options, parts3 = [], reru
       if (read7 > 0) note(`${read7} of ${selected2} selected test files read from ${where3}`);
     }
   } catch (error) {
-    await stored4?.close();
+    await stored3?.close();
     throw error;
   }
   const keep = async () => {
     try {
-      await stored4?.flush();
+      await stored3?.flush();
     } finally {
-      await stored4?.close();
+      await stored3?.close();
     }
   };
   return {
     evidence,
     keep,
-    notKept: () => stored4?.notKept() ?? /* @__PURE__ */ new Map(),
-    kept: () => stored4?.kept() ?? []
+    notKept: () => stored3?.notKept() ?? /* @__PURE__ */ new Map(),
+    kept: () => stored3?.kept() ?? []
   };
 }
 function told(adapters, opened4) {
@@ -118000,9 +118000,9 @@ function behindOnDisk(root, files6, states, uncountable) {
   return behind2;
 }
 function notJudged(code, files6, states, behind2, uncountable) {
-  const unknown5 = /* @__PURE__ */ new Map();
+  const unknown3 = /* @__PURE__ */ new Map();
   for (const s of states) {
-    if (s.outcome === "unknown") unknown5.set(s.check.path, (unknown5.get(s.check.path) ?? 0) + 1);
+    if (s.outcome === "unknown") unknown3.set(s.check.path, (unknown3.get(s.check.path) ?? 0) + 1);
   }
   return files6.flatMap((f) => {
     const late = behind2.get(f.path);
@@ -118016,7 +118016,7 @@ function notJudged(code, files6, states, behind2, uncountable) {
     if (count5 === null) return [{ path: f.path, reason: "not-counted", size: f.size }];
     if (count5.errors.length === 0) return [];
     return [
-      { path: f.path, reason: "parse-error", size: f.size, unknown: unknown5.get(f.path) ?? 0 }
+      { path: f.path, reason: "parse-error", size: f.size, unknown: unknown3.get(f.path) ?? 0 }
     ];
   });
 }
@@ -118176,9 +118176,9 @@ function codeCommand(args2, io, options = {}) {
   const json3 = args2.includes("--json");
   const changed2 = args2.includes("--changed");
   const told2 = args2.includes("--told");
-  const unknown5 = args2.find((a) => a.startsWith("--") && !OPTIONS.includes(a));
-  if (unknown5 !== void 0) {
-    io.stderr(`squeal code: unknown option "${unknown5}"
+  const unknown3 = args2.find((a) => a.startsWith("--") && !OPTIONS.includes(a));
+  if (unknown3 !== void 0) {
+    io.stderr(`squeal code: unknown option "${unknown3}"
 
 Usage: ${CODE_USAGE}
 `);
@@ -121647,10 +121647,6 @@ function minutes(ms2) {
   return ms2 >= 36e5 && ms2 % 36e5 === 0 ? `${ms2 / 36e5} h` : `${Number((ms2 / 6e4).toFixed(1))} min`;
 }
 
-// src/core/daemon/commit-start.ts
-import { existsSync as existsSync46 } from "node:fs";
-import { join as join125 } from "node:path";
-
 // src/core/commit/held.ts
 init_git();
 init_tree();
@@ -121756,6 +121752,38 @@ function foldersOf(blobs) {
   return folders;
 }
 
+// src/core/commit-side/needs.ts
+import { existsSync as existsSync46 } from "node:fs";
+import { join as join123 } from "node:path";
+function notHeld(input) {
+  const { atCommit: atCommit2, tree, copied, listed: listed15, caller } = input;
+  return (path) => {
+    if (atCommit2.has(path)) return false;
+    if (copied?.has(path) === true) return false;
+    if (listed15?.(path) === true) return false;
+    if (existsSync46(join123(tree, path))) return true;
+    return caller !== void 0 && !caller.atHead.has(path) && existsSync46(join123(caller.root, path));
+  };
+}
+async function needsOf(input) {
+  const { root, tree } = input;
+  const atCommit2 = await heldAt2(root, input.commit, input.within?.());
+  const atHead = await heldAt2(root, "HEAD", input.within?.());
+  const missing2 = notHeld({
+    atCommit: atCommit2,
+    tree,
+    copied: input.copied,
+    caller: { root, atHead }
+  });
+  return (file) => {
+    if (!("key" in file.at)) return null;
+    for (const path of file.at.loads ?? []) {
+      if (missing2(path)) return path;
+    }
+    return null;
+  };
+}
+
 // src/core/daemon/commit-start.ts
 init_observed();
 init_reverse_index();
@@ -121766,7 +121794,7 @@ import { createHash as createHash36 } from "node:crypto";
 
 // src/core/commit/at-keys-walk.ts
 import { readFile as readFile12 } from "node:fs/promises";
-import { join as join123 } from "node:path";
+import { join as join124 } from "node:path";
 init_policy2();
 init_reverse_index();
 init_install_command();
@@ -121858,7 +121886,7 @@ async function withCheckout(input, options, body2) {
 }
 async function manifestOf4(root) {
   try {
-    return JSON.parse(await readFile12(join123(root, "package.json"), "utf8"));
+    return JSON.parse(await readFile12(join124(root, "package.json"), "utf8"));
   } catch {
     return null;
   }
@@ -122008,13 +122036,13 @@ async function choose(request, ports) {
   const first2 = [];
   const rest2 = [];
   const withResult = [];
-  const stored4 = [];
+  const stored3 = [];
   for (const { testFile, key: key3 } of rows) {
     if (!candidate(testFile)) continue;
     const id = testFileId(testFile);
     const runs3 = own2.has(testFile.path) || request.allMissing || selected2.has(id) || key3 === null;
     if (key3 !== null && ports.stored(testFile, key3)) {
-      stored4.push({ ref: testFile, key: key3 });
+      stored3.push({ ref: testFile, key: key3 });
       if (runs3) withResult.push(testFile);
       continue;
     }
@@ -122023,10 +122051,10 @@ async function choose(request, ports) {
   }
   const needs = await ports.needs(request);
   const refused = refusals([...first2, ...rest2], needs);
-  const chosen = [...first2, ...rest2, ...stored4.map(({ ref: ref3 }) => ref3)];
+  const chosen = [...first2, ...rest2, ...stored3.map(({ ref: ref3 }) => ref3)];
   const listed15 = await ports.listings?.(chosen) ?? /* @__PURE__ */ new Map();
   const wrote = (at2) => ports.ownResult?.(at2.ref, at2.key) ?? false;
-  for (const refusal4 of storedRefusals(stored4, needs, listed15, wrote))
+  for (const refusal4 of storedRefusals(stored3, needs, listed15, wrote))
     refused.set(testFileId(refusal4.ref), refusal4);
   const runs2 = (ref3) => !refused.has(testFileId(ref3));
   const ownOnly = chosen.filter(runs2).flatMap((ref3) => {
@@ -122043,8 +122071,8 @@ async function choose(request, ports) {
     ownOnly
   };
 }
-function storedRefusals(stored4, needs, listed15, own2) {
-  return stored4.flatMap((at2) => {
+function storedRefusals(stored3, needs, listed15, own2) {
+  return stored3.flatMap((at2) => {
     const { ref: ref3 } = at2;
     const path = needs.get(testFileId(ref3));
     if (path !== void 0) return [{ ref: ref3, reason: `needs ${path}` }];
@@ -122080,7 +122108,7 @@ function refusals(chosen, needs) {
 // src/core/daemon/commit-listings.ts
 init_observed();
 import { readdirSync as readdirSync39, realpathSync as realpathSync19 } from "node:fs";
-import { dirname as dirname48, isAbsolute as isAbsolute27, join as join124, relative as relative20, sep as sep25 } from "node:path";
+import { dirname as dirname48, isAbsolute as isAbsolute27, join as join125, relative as relative20, sep as sep25 } from "node:path";
 function listingsHeld(root, blobs) {
   let tracked;
   let top2;
@@ -122108,7 +122136,7 @@ function walk4(top2, directory) {
   let at2 = top2;
   for (const name3 of directory.split("/")) {
     if (name3 === "" || name3 === ".") continue;
-    const next = name3 === ".." ? dirname48(at2) : real3(join124(at2, name3));
+    const next = name3 === ".." ? dirname48(at2) : real3(join125(at2, name3));
     if (next === null) return null;
     at2 = next;
   }
@@ -122179,11 +122207,14 @@ var CommitStart = class {
         const listed15 = listingsHeld(ports.root, atCommit2.blobs);
         const caller = request.root;
         const atHead = caller === void 0 ? null : await heldAt2(caller, "HEAD").catch(() => null);
-        return scheduler.closureReads((path) => {
-          if (atCommit2.has(path) || listed15(path)) return false;
-          if (existsSync46(join125(ports.root, path))) return true;
-          return caller !== void 0 && atHead !== null && !atHead.has(path) && existsSync46(join125(caller, path));
-        });
+        return scheduler.closureReads(
+          notHeld({
+            atCommit: atCommit2,
+            tree: ports.root,
+            listed: listed15,
+            caller: caller !== void 0 && atHead !== null ? { root: caller, atHead } : void 0
+          })
+        );
       },
       // Row 023-70 (the coordinator agreed, request 47cad2c0), review 0.1.611 B1: a result
       // another tree wrote holds no folder read, since nothing records the names its run listed.
@@ -128670,9 +128701,9 @@ function readFailures(cwd, options = {}) {
       ...base,
       checks: store.failures.failingChecks(base).filter((check3) => texts2.some((text3) => formatCheck(check3).includes(text3)))
     };
-    const stored4 = store.failures.count(filter);
+    const stored3 = store.failures.count(filter);
     const replaced = selectReplaced(store.failures.replaced(), base, texts2);
-    const totals = selection.perCheck ? perCheckTotals(store, filter, stored4, replaced) : { total: stored4 + replaced.length, replaced: replaced.length };
+    const totals = selection.perCheck ? perCheckTotals(store, filter, stored3, replaced) : { total: stored3 + replaced.length, replaced: replaced.length };
     const { total } = totals;
     const limit = options.limit === "all" ? total : options.limit ?? FAILURES_LIMIT;
     const context2 = {
@@ -131536,11 +131567,11 @@ function notJudgedLine(f) {
   return `  ${lintSubject(f)}: pending: ${since}`;
 }
 var judged = (f) => f.outcome === "pass" || f.outcome === "fail";
-function notCurrentLine({ pending, stale: stale3, unknown: unknown5 }) {
+function notCurrentLine({ pending, stale: stale3, unknown: unknown3 }) {
   const parts3 = [
     ...pending === 0 ? [] : [`${pending} pending`],
     ...stale3 === 0 ? [] : [`${stale3} stale`],
-    ...unknown5 === 0 ? [] : [`${unknown5} unknown`]
+    ...unknown3 === 0 ? [] : [`${unknown3} unknown`]
   ];
   return parts3.length === 0 ? [] : [`Not current in this worktree: ${parts3.join(", ")}.`];
 }
@@ -131637,9 +131668,9 @@ function answer3({ store, root, commonDir }, positional, changed2, io) {
 async function lintCommand(args2, io) {
   const json3 = args2.includes("--json");
   const changed2 = args2.includes("--changed");
-  const unknown5 = args2.find((a) => a.startsWith("--") && !OPTIONS2.includes(a));
-  if (unknown5 !== void 0) {
-    io.stderr(`squeal lint: unknown option "${unknown5}"
+  const unknown3 = args2.find((a) => a.startsWith("--") && !OPTIONS2.includes(a));
+  if (unknown3 !== void 0) {
+    io.stderr(`squeal lint: unknown option "${unknown3}"
 
 Usage: ${LINT_USAGE}
 `);
@@ -131687,7 +131718,7 @@ function print2(read7, json3, io, notice = null) {
 }
 
 // src/cli/proof.ts
-import { join as join231, relative as relative43, sep as sep45 } from "node:path";
+import { join as join230, relative as relative43, sep as sep45 } from "node:path";
 init_tree();
 init_version();
 init_git_layout();
@@ -131891,9 +131922,6 @@ function failureKind(failure2, redErrors = []) {
 // src/core/proof/verdict.ts
 var NOT_RUN_BUDGET = "not run (budget)";
 var UNSTAGED = "the red side's failure does not record where in its test it happened (stored before Squeal recorded it, or a runner that does not); run the proof again to refresh it";
-function lacksStage(end) {
-  return end.end === "fail" && end.failures.some((f) => f.errors.some((error) => recordedKind(error) === "unstaged"));
-}
 var KIND_TEXT = {
   import: "the file failed to load (an import, a syntax error or a top-level throw)",
   setup: "the project's setup failed",
@@ -132196,7 +132224,6 @@ function endOf5(files6, ref3) {
 
 // src/cli/proof-green.ts
 import { randomUUID as randomUUID23 } from "node:crypto";
-import { setTimeout as sleep34 } from "node:timers/promises";
 
 // src/core/commit/at-keys-checkout.ts
 init_git();
@@ -132273,362 +132300,371 @@ async function resolveCommit2(root, commit) {
   return (await runGit(root, args2)).trim();
 }
 
-// src/core/commit-side/needs.ts
+// src/core/commit-side/daemon-proof.ts
+init_reverse_index();
+
+// src/core/commit-side/daemon-store.ts
 import { existsSync as existsSync82 } from "node:fs";
-import { join as join218 } from "node:path";
-async function needsOf(input) {
-  const { root, tree } = input;
-  const atCommit2 = await heldAt2(root, input.commit, input.within?.());
-  const atHead = await heldAt2(root, "HEAD", input.within?.());
-  return (file) => {
-    if (!("key" in file.at)) return null;
-    for (const path of file.at.loads ?? []) {
-      if (atCommit2.has(path) || input.copied?.has(path) === true) continue;
-      const generated = !atHead.has(path) && existsSync82(join218(root, path));
-      if (existsSync82(join218(tree, path)) || generated) return path;
+init_compare();
+init_git_layout();
+init_reverse_index();
+init_remote_status();
+function daemonListing(main2, treeId, named4) {
+  const closureNotStored = /* @__PURE__ */ new Set();
+  const records = /* @__PURE__ */ new Map();
+  const keyed = [];
+  if (main2 === null) return { rows: [], keyed, closureNotStored, records, done: true };
+  const rows = main2.testFileKeys.list(treeId).filter((row2) => named4.has(row2.testFile.path));
+  for (const row2 of rows) {
+    const ref3 = row2.testFile;
+    const id = testFileId(ref3);
+    if (row2.key === null) {
+      keyed.push({ ref: ref3, at: { notDetermined: { reason: "unlisted", detail: "" } } });
+      continue;
     }
-    return null;
+    const loads2 = loadsOf3(main2, ref3, row2.key, treeId);
+    if (loads2 === null) {
+      closureNotStored.add(id);
+      keyed.push({ ref: ref3, at: { notDetermined: { reason: "unlisted", detail: "" } } });
+      continue;
+    }
+    const stored3 = resultsAt(main2, ref3, row2.key);
+    records.set(
+      id,
+      stored3.map((record2) => ({ record: record2, byTree: record2.provenance.worktreeId === treeId }))
+    );
+    keyed.push({ ref: ref3, at: { key: row2.key, stored: stored3, loads: loads2 } });
+  }
+  return { rows, keyed, closureNotStored, records, done: listingDone(main2, treeId) };
+}
+function loadsOf3(main2, ref3, key3, id) {
+  const record2 = main2.testFiles.get(ref3);
+  if (record2 === null) return null;
+  if (record2.updatedBy !== id) {
+    const [theirs] = main2.testFileKeys.list(record2.updatedBy, [ref3]);
+    if (theirs?.key !== key3) return null;
+  }
+  return [...record2.closure.paths].sort(compare);
+}
+function listingOf5(row2, unkeyedAt, wasListed) {
+  if (row2 === void 0) {
+    return wasListed ? { kind: "unlisted", wasListed: true } : { kind: "unlisted" };
+  }
+  return row2.key === null ? { kind: "unkeyed", at: unkeyedAt } : { kind: "keyed", key: row2.key };
+}
+function refusalMap(asks, pick) {
+  return new Map(asks.flatMap((ask2) => pick(ask2) ?? []).map((r) => [testFileId(r.ref), r.reason]));
+}
+function readKnownStates(main2, treeId, files6) {
+  const setups = /* @__PURE__ */ new Map();
+  if (main2 === null || treeId === null || files6.length === 0) return { states: [], setups };
+  const states = main2.knownStates.list(treeId, files6);
+  for (const s of main2.knownStates.list(treeId)) {
+    if (s.check.kind === "setup" && s.outcome === "fail") {
+      setups.set(s.check.project, s.summary ?? "no text");
+    }
+  }
+  return { states, setups };
+}
+function recordsOf(main2, treeId, ref3, row2) {
+  if (row2 === void 0 || row2.key === null) return void 0;
+  const all2 = main2 === null ? [] : resultsAt(main2, ref3, row2.key);
+  return all2.map((record2) => ({
+    record: record2,
+    byTree: treeId !== null && record2.provenance.worktreeId === treeId
+  }));
+}
+function otherKeyOf(main2, isQueued, ref3, earlyRow, lateRow) {
+  if (!isQueued || main2 === null) return void 0;
+  const asked = earlyRow?.key;
+  const stored3 = lateRow?.key;
+  if (asked == null || stored3 == null || stored3 === asked) return void 0;
+  return resultsAt(main2, ref3, stored3).length > 0 ? { stored: stored3, asked } : void 0;
+}
+function unlistedOf(main2, id, rows, openFailed, outageOf3) {
+  if (listingDone(main2, id)) return void 0;
+  if (openFailed !== void 0) return { kind: "open failed", detail: openFailed };
+  const summary = readRemoteSummary(main2, id);
+  if (remoteDormant(summary)) return { kind: "dormant", pools: leaseWaitOf(summary) };
+  const outage = outageOf3?.(main2, id, rows) ?? null;
+  if (outage === null) return void 0;
+  const root = main2.worktrees.get(id)?.root;
+  return root === void 0 ? { kind: "outage", outage } : { kind: "outage", outage, root };
+}
+function keptOf(states, ref3) {
+  const own2 = states.find(
+    (s) => s.check.testPath === ref3.path && s.check.project === ref3.project && s.summary !== null
+  );
+  return own2?.validity === "unknown" && own2.summary !== null ? { kind: "summary", summary: own2.summary } : void 0;
+}
+function treeIdOf(root, explicit2) {
+  if (explicit2 !== void 0) return explicit2;
+  if (root === null) return null;
+  return existsSync82(root) ? worktreeIdFor(root) : worktreeIdOfRealPath(root);
+}
+
+// src/core/commit-side/daemon-proof.ts
+function daemonOpenFacts(main2, input) {
+  const { treeId } = input;
+  const rows = input.listing?.rows ?? input.rows ?? [];
+  const byId2 = new Map(rows.map((row2) => [testFileId(row2.testFile), row2]));
+  const lateRows = main2 === null || treeId === null ? [] : main2.testFileKeys.list(treeId);
+  const unlisted4 = main2 === null || treeId === null ? void 0 : unlistedOf(main2, treeId, lateRows, input.openFailed, input.outageOf);
+  const side = {
+    source: "daemon",
+    commit: input.commit,
+    setup: input.setup ?? { phase: "ready" },
+    setupCovers: "every file",
+    ...unlisted4 === void 0 ? {} : { unlisted: unlisted4 },
+    selection: false,
+    stored: "any"
   };
+  return {
+    side,
+    file: (ref3) => {
+      const fileId3 = testFileId(ref3);
+      const row2 = byId2.get(fileId3);
+      const closureMissing = input.listing?.closureNotStored?.has(fileId3) === true;
+      const needs = input.needs?.get(fileId3);
+      const records = input.listing?.records !== void 0 ? row2?.key != null ? input.listing.records.get(fileId3) ?? [] : void 0 : recordsOf(main2, treeId, ref3, row2);
+      return {
+        inCommit: true,
+        listing: listingOf5(row2, "open", false),
+        ...closureMissing ? { closureNotStored: true } : {},
+        ...needs === void 0 ? {} : { needs },
+        ...records === void 0 ? {} : { records },
+        queued: false
+      };
+    }
+  };
+}
+function daemonWaitedFacts(main2, input) {
+  const { treeId, own: own2 } = input;
+  const byId2 = new Map(input.rows.map((row2) => [testFileId(row2.testFile), row2]));
+  const asks = own2 === void 0 ? [] : [own2];
+  const queued = new Set((own2?.files ?? []).map(testFileId));
+  const refused = refusalMap(asks, (a) => a.refused);
+  const ownOnly = refusalMap(asks, (a) => a.ownOnly);
+  const askNotQueued = own2 !== void 0 && own2.phase !== "queued";
+  const side = {
+    source: "daemon",
+    commit: input.commit,
+    setup: { phase: "ready" },
+    setupCovers: "every file",
+    selection: false,
+    stored: "any"
+  };
+  return {
+    side,
+    file: (ref3) => {
+      const fileId3 = testFileId(ref3);
+      const row2 = byId2.get(fileId3);
+      const daemonRefused = refused.get(fileId3);
+      const only2 = ownOnly.get(fileId3);
+      const records = recordsOf(main2, treeId, ref3, row2);
+      const pending = askNotQueued ? "queued" : row2?.pending ?? void 0;
+      const kept6 = row2?.key != null ? { kind: "no result", key: row2.key } : void 0;
+      return {
+        inCommit: true,
+        listing: listingOf5(row2, "read", true),
+        ...daemonRefused === void 0 ? {} : { daemonRefused },
+        ...only2 === void 0 ? {} : { ownOnly: only2 },
+        ...records === void 0 ? {} : { records },
+        ...input.terminalBudget === true ? { terminalBudget: true } : {},
+        ...input.terminalAsk === void 0 ? {} : { terminalAsk: input.terminalAsk },
+        ...pending === void 0 ? {} : { pending },
+        ...kept6 === void 0 ? {} : { kept: kept6 },
+        queued: queued.has(fileId3)
+      };
+    }
+  };
+}
+
+// src/core/commit-side/side.ts
+function decide2(side, file) {
+  if (side.setup?.phase === "changed") {
+    return {
+      state: "not comparable",
+      why: { kind: "changed", changed: side.setup.changed, condition: false }
+    };
+  }
+  if (side.setupCovers === "every file") {
+    const setup2 = unlistedSetupState(side.setup);
+    if (setup2 !== null) return setup2;
+  }
+  const terminal = terminalAskState(file);
+  if (terminal !== null) return terminal;
+  if (file.daemonRefused !== void 0) {
+    return { state: "not comparable", why: { kind: "daemon refused", text: file.daemonRefused } };
+  }
+  const listing = file.listing ?? { kind: "unlisted" };
+  if (listing.kind !== "keyed") return unkeyedOrUnlisted(side, file, listing);
+  const { key: key3 } = listing;
+  if (file.closureNotStored === true) {
+    return { state: "not determined", why: { kind: "closure not stored" } };
+  }
+  const changed2 = changedState(side);
+  if (changed2 !== null) return changed2;
+  const closure = closureState(file);
+  if (closure !== null) return closure;
+  return folderAndRecords(side, file, key3);
+}
+function terminalAskState(file) {
+  if (file.terminalBudget === true) return { state: "not run", why: { kind: "budget" } };
+  if (file.terminalAsk !== void 0) {
+    return {
+      state: "not determined",
+      why: { kind: "ask", why: file.terminalAsk.why, text: file.terminalAsk.text }
+    };
+  }
+  return null;
+}
+function unlistedSetupState(setup2) {
+  if (setup2 === void 0 || setup2.phase === "ready" || setup2.phase === "changed") return null;
+  switch (setup2.phase) {
+    case "unreached":
+      return { state: "not determined", why: { kind: "unreached", why: setup2.why } };
+    case "failed":
+      return { state: "not run", why: { kind: "setup", text: setup2.text } };
+    case "installing":
+      return { state: "pending", key: "", phase: "setting up" };
+  }
+}
+function unkeyedOrUnlisted(side, file, listing) {
+  if (listing.kind === "unkeyed") {
+    return { state: "not determined", why: { kind: "unkeyed", at: listing.at } };
+  }
+  if (listing.kind === "keyer") {
+    if (listing.reason === "absent") return { state: "absent", detail: listing.detail };
+    if (listing.reason === "changed") {
+      return { state: "not comparable", why: { kind: "keyer changed", detail: listing.detail } };
+    }
+    return {
+      state: "not determined",
+      why: { kind: "keyer", reason: listing.reason, detail: listing.detail }
+    };
+  }
+  const setup2 = unlistedSetupState(side.setup);
+  if (setup2 !== null) return setup2;
+  if (file.inCommit === false) return { state: "absent", detail: null };
+  if (side.checkoutFailed !== void 0) {
+    return {
+      state: "not determined",
+      why: {
+        kind: "checkout failed",
+        reason: side.checkoutFailed.reason,
+        detail: side.checkoutFailed.detail
+      }
+    };
+  }
+  if (side.unlisted !== void 0) {
+    return { state: "not determined", why: { kind: "listing incomplete", why: side.unlisted } };
+  }
+  if (listing.wasListed === true) {
+    return { state: "not determined", why: { kind: "no longer listed" } };
+  }
+  return { state: "not determined", why: { kind: "no runner lists it", source: side.source } };
+}
+function changedState(side) {
+  if (side.changed === void 0) return null;
+  const onChanged = side.onChanged ?? "not comparable";
+  if (onChanged === "run unstored") return null;
+  return {
+    state: "not comparable",
+    why: {
+      kind: "changed",
+      changed: side.changed,
+      condition: onChanged === "not comparable (condition)"
+    }
+  };
+}
+function closureState(file) {
+  if (file.missingImport !== void 0) {
+    return {
+      state: "not comparable",
+      why: { kind: "imports", path: file.missingImport.path, code: file.missingImport.code }
+    };
+  }
+  if (file.needs !== void 0) {
+    return { state: "not comparable", why: { kind: "needs", path: file.needs } };
+  }
+  return null;
+}
+function folderAndRecords(side, file, key3) {
+  const all2 = file.records ?? [];
+  const mine = all2.filter((r) => r.byTree);
+  if (file.ownOnly !== void 0 && mine.length === 0 && all2.length > 0) {
+    return { state: "not comparable", why: { kind: "own only", text: file.ownOnly } };
+  }
+  const effective = file.ownOnly === void 0 ? all2 : mine;
+  const result = readableResult(side, file, key3, effective);
+  if (result !== null) return result;
+  return afterRecords(side, file, key3);
+}
+function readableResult(side, file, key3, effective) {
+  if (effective.length === 0 || side.changed !== void 0) return null;
+  const stored3 = side.stored ?? "any";
+  if (stored3 === "none" || stored3 === "reusable" && file.lacksStage === true) return null;
+  const newest = effective.reduce(
+    (a, b) => b.record.provenance.recordedAt > a.record.provenance.recordedAt ? b : a
+  );
+  return {
+    state: "result",
+    key: key3,
+    records: effective.map((r) => r.record),
+    byTree: newest.byTree,
+    ranHere: file.queued === true && effective.some((r) => r.byTree)
+  };
+}
+function afterRecords(side, file, key3) {
+  if (file.pending !== void 0) return { state: "pending", key: key3, phase: file.pending };
+  if (file.otherKey !== void 0) {
+    return {
+      state: "not determined",
+      why: { kind: "other key", stored: file.otherKey.stored, asked: file.otherKey.asked }
+    };
+  }
+  if (file.projectSetup !== void 0) {
+    return {
+      state: "not run",
+      why: { kind: "setup", text: file.projectSetup.text, group: file.projectSetup.group }
+    };
+  }
+  if (file.kept !== void 0) {
+    return { state: "not determined", why: { kind: "kept", why: file.kept } };
+  }
+  if (file.rowPending !== void 0) return { state: "pending", key: key3, phase: file.rowPending };
+  if (side.selection === true && file.queued !== true) {
+    return { state: "not selected", key: key3, closure: file.closure ?? "unchecked" };
+  }
+  if (side.source === "checkout") {
+    return { state: "to run", key: key3, store: side.changed === void 0 && side.stored !== "none" };
+  }
+  return { state: "no result", key: key3 };
 }
 
 // src/cli/proof-green.ts
 init_policy2();
 init_reverse_index();
 
-// src/cli/proof-green-rows.ts
+// src/cli/proof-green-steps.ts
+import { setTimeout as sleep28 } from "node:timers/promises";
 init_compare();
 init_reverse_index();
 
-// src/cli/status-at-after.ts
-import { existsSync as existsSync83 } from "node:fs";
-init_git_layout();
-init_reverse_index();
-function idOf3(root) {
-  return existsSync83(root) ? worktreeIdFor(root) : worktreeIdOfRealPath(root);
-}
-function reasonOf5(main2, queue) {
-  if (queue.root === null) return () => null;
-  const id = idOf3(queue.root);
-  const rows = new Map(main2.testFileKeys.list(id).map((row2) => [testFileId(row2.testFile), row2]));
-  const states = main2.knownStates.list(id, queue.files);
-  const setups = /* @__PURE__ */ new Map();
-  for (const s of main2.knownStates.list(id))
-    if (s.check.kind === "setup" && s.outcome === "fail")
-      setups.set(s.check.project, s.summary ?? "no text");
-  const asked = new Set(queue.files.map(testFileId));
-  return (ref3, key3) => {
-    const fileId3 = testFileId(ref3);
-    if (!asked.has(fileId3)) return null;
-    if (queue.pending.has(fileId3)) return { state: "no result", key: key3, pending: "queued" };
-    const row2 = rows.get(fileId3);
-    if (row2?.pending !== null && row2?.pending !== void 0)
-      return { state: "no result", key: key3, pending: row2.pending };
-    if (row2?.key !== null && row2?.key !== void 0 && row2.key !== key3 && resultsAt(main2, ref3, row2.key).length > 0)
-      return {
-        state: "not determined",
-        reason: `the daemon stored it at key ${row2.key.slice(0, 12)}, not at this call's ${key3.slice(0, 12)}`
-      };
-    const setup2 = setups.get(ref3.project);
-    if (setup2 !== void 0)
-      return { state: "not run", reason: "setup", setup: `${queue.groupOf(ref3)}: ${setup2}` };
-    const own2 = states.find(
-      (s) => s.check.testPath === ref3.path && s.check.project === ref3.project && s.summary !== null
-    );
-    if (own2?.validity === "unknown" && own2.summary !== null)
-      return { state: "not determined", reason: `its run kept no result: ${own2.summary}` };
-    return null;
-  };
-}
-function nowAfter(main2, current2, queue) {
-  if (main2 === null || queue.files.length === 0) return current2;
-  const reason3 = reasonOf5(main2, queue);
-  const states = /* @__PURE__ */ new Map();
-  for (const ref3 of queue.files) {
-    const now = current2(ref3);
-    if (now.state !== "no result" || now.pending !== void 0) continue;
-    const why2 = reason3(ref3, now.key);
-    if (why2 !== null) states.set(testFileId(ref3), why2);
-  }
-  return (ref3) => states.get(testFileId(ref3)) ?? current2(ref3);
-}
-
-// src/cli/status-at-commit-ask.ts
-import { setTimeout as sleep27 } from "node:timers/promises";
-init_policy2();
-init_reverse_index();
-init_slow();
-
-// src/cli/status-at-queue.ts
-init_policy2();
-init_reverse_index();
-init_slow();
-var NO_GROUP = () => "";
-var RECORD_WAIT_MS2 = 1e4;
-function unreached(files6, problem, late = false) {
-  const side = { root: null, files: files6, pending: /* @__PURE__ */ new Set(), problems: [problem] };
-  return { ...side, groupOf: NO_GROUP, ...late ? { late } : {} };
-}
-var NOTHING2 = {
-  root: null,
-  files: [],
-  pending: /* @__PURE__ */ new Set(),
-  problems: [],
-  groupOf: NO_GROUP
-};
-async function worktreeQueue(input, root) {
-  if (input.files.length === 0) return NOTHING2;
-  if (input.ask && input.started !== true) {
-    if (Date.now() >= input.askBy())
-      return unreached(
-        input.files,
-        "the call's wait ended before this worktree's daemon was asked (starting)",
-        true
-      );
-    const problem = await input.daemons.worktree(root, input.askBy());
-    if (problem !== null) return unreached(input.files, problem);
-  }
-  return queueSide({ ...input, root });
-}
-async function queueSide(input) {
-  const { daemons, root, files: files6, deadline, call: call3 } = input;
-  const view = groupView(readPolicy(root));
-  const groupOf6 = (ref3) => view.of(ref3).name;
-  const byGroup3 = /* @__PURE__ */ new Map();
-  for (const ref3 of files6) {
-    const group = groupOf6(ref3);
-    byGroup3.set(group, [...byGroup3.get(group) ?? [], ref3]);
-  }
-  const pending = /* @__PURE__ */ new Set();
-  const problems = [];
-  const waited = [];
-  let late = false;
-  for (const [group, refs2] of byGroup3) {
-    if (!input.ask) {
-      waited.push(...refs2);
-      continue;
-    }
-    const paths = [...new Set(refs2.map((ref3) => ref3.path))];
-    const bound = input.askBy();
-    if (Date.now() >= bound) {
-      problems.push(`group ${group}: not asked: the call's wait ended`);
-      late = true;
-      continue;
-    }
-    const asked = await daemons.ask(root, group, paths, bound, call3).catch((error) => ({ problem: String(error) }));
-    if (asked === "taken") waited.push(...refs2);
-    else if (asked === "pending") for (const ref3 of refs2) pending.add(testFileId(ref3));
-    else problems.push(`group ${group}: ${asked.problem}`);
-  }
-  const lateness = late ? { late } : {};
-  if (input.waits === false)
-    return { root, files: files6, pending, problems, groupOf: groupOf6, taken: waited, ...lateness };
-  if (waited.length > 0) {
-    const ended2 = await daemons.wait(root, waited, deadline).catch((error) => String(error));
-    if (ended2 !== null) problems.push(ended2);
-  }
-  return { root, files: files6, pending, problems, groupOf: groupOf6, ...lateness };
-}
-async function worktreeTwice(input, root, later) {
-  const first2 = await worktreeQueue({ ...input, waits: false }, root);
-  const ids = new Set(input.files.map(testFileId));
-  const extra = (await later).filter((ref3) => !ids.has(testFileId(ref3)));
-  const second = extra.length === 0 ? NOTHING2 : await worktreeQueue({ ...input, files: extra, waits: false }, root);
-  const files6 = [...first2.files, ...second.files];
-  const reached = first2.root ?? second.root;
-  const problems = [...first2.problems, ...second.problems];
-  const late = first2.late === true || second.late === true;
-  if (reached === null)
-    return files6.length === 0 ? NOTHING2 : unreached(files6, problems.join("; "), late);
-  const pending = /* @__PURE__ */ new Set([...first2.pending, ...second.pending]);
-  const taken2 = [...first2.taken ?? [], ...second.taken ?? []];
-  if (taken2.length > 0) {
-    const ended2 = await input.daemons.wait(reached, taken2, input.deadline).catch((error) => String(error));
-    if (ended2 !== null) problems.push(ended2);
-  }
-  const view = groupView(readPolicy(reached));
-  const groupOf6 = (ref3) => view.of(ref3).name;
-  return { root: reached, files: files6, pending, problems, groupOf: groupOf6, ...late ? { late } : {} };
-}
-
-// src/cli/status-at-commit-ask.ts
-var READ_EVERY_MS = 250;
-function groupsOf3(tree) {
-  const view = groupView(readPolicy(tree));
-  return (ref3) => view.of(ref3).name;
-}
-function notReached(problem, late) {
-  return { ...unreached([], problem, late), setup: null, asks: [], change: null };
-}
-async function askCommit(input) {
-  const { daemons, askBy, deadline, owner: owner2 } = input;
-  const tree = await daemons.commit({ ...input.commit, deadline: askBy });
-  if (typeof tree !== "string") return notReached(tree.problem, Date.now() >= askBy);
-  const ask2 = {
-    owner: owner2,
-    changed: input.changed,
-    named: input.named,
-    allMissing: input.allMissing,
-    // D4.9: an input generated in the caller's worktree counts as one git does not hold.
-    root: input.commit.root
-  };
-  const refused = await daemons.commitAsk(tree, ask2, askBy).catch((error) => String(error));
-  if (refused !== null) return { ...notReached(refused, false), root: tree };
-  const read7 = await readUntilQueued(daemons, tree, [owner2], askBy, deadline);
-  const own2 = read7.asks.find((a) => a.owner === owner2);
-  input.queued?.(own2?.phase === "queued" ? [...own2.files, ...own2.withResult ?? []] : []);
-  return { ...await waitFor(daemons, tree, read7, deadline), change: changeOf(input.changed) };
-}
-async function joinCommit(daemons, tree, bound, join248 = { listed: [], paths: null, sources: [], change: null, askBy: bound }) {
-  if (tree === null) return { ...NOTHING2, setup: null, asks: [], change: join248.change };
-  const read7 = await readUntilQueued(daemons, tree, void 0, bound, bound);
-  const readers = await readersAt(daemons, tree, read7, join248);
-  const keep = keeper(join248.paths, read7, readers);
-  const asks = read7.asks.map((ask2) => ({ ...ask2, files: ask2.files.filter(keep) }));
-  const began = join248.listed.filter(keep);
-  const joined2 = await waitFor(daemons, tree, { ...read7, asks }, bound, began);
-  return { ...joined2, change: join248.change, readers, began };
-}
-async function readersAt(daemons, tree, read7, join248) {
-  if (join248.sources.length === 0 || read7.setup?.phase !== "ready") return /* @__PURE__ */ new Map();
-  const asked = await daemons.now(tree, join248.sources, join248.askBy).catch(() => null);
-  return asked?.kind === "read" ? asked.readers ?? /* @__PURE__ */ new Map() : /* @__PURE__ */ new Map();
-}
-function keeper(paths, read7, readers) {
-  if (paths === null) return () => true;
-  const kept6 = read7.asks.flatMap((ask2) => paths.flatMap((path) => ask2.readers[path] ?? []));
-  const ids = new Set([...kept6, ...[...readers.values()].flat()].map(testFileId));
-  return (ref3) => selects3(paths, ref3.path) || ids.has(testFileId(ref3));
-}
-var WAKE_READ_MS = 250;
-async function wakeCommit(daemons, tree, deadline) {
-  if (daemons.commitWake === void 0 || Date.now() >= deadline) return false;
-  const wake = await daemons.commitWake(tree, deadline).catch(String);
-  if (typeof wake === "string") return false;
-  for (; ; ) {
-    const read7 = await daemons.commitRead(tree, [], deadline).catch(String);
-    if (typeof read7 === "string") return false;
-    if ((read7.wakesEnded ?? 0) >= wake) return true;
-    if (Date.now() >= deadline) return false;
-    await sleep27(Math.min(WAKE_READ_MS, Math.max(0, deadline - Date.now())));
-  }
-}
-async function readUntilQueued(daemons, tree, owners, askBy, deadline) {
-  for (; ; ) {
-    const answer4 = await daemons.commitRead(tree, owners, askBy).catch((error) => String(error));
-    if (typeof answer4 === "string") return { setup: null, asks: [], problem: answer4 };
-    const settled3 = answer4.asks.every((a) => a.phase === "queued" || a.phase === "failed");
-    const over2 = answer4.setup.phase === "failed" || answer4.setup.phase === "changed";
-    if (settled3 || over2 || Date.now() >= deadline)
-      return {
-        setup: answer4.setup,
-        asks: answer4.asks,
-        problem: null,
-        ...answer4.incomplete === void 0 ? {} : { incomplete: answer4.incomplete },
-        ...answer4.openFailed === void 0 ? {} : { openFailed: answer4.openFailed }
-      };
-    await sleep27(Math.min(READ_EVERY_MS, Math.max(0, deadline - Date.now())));
-  }
-}
-async function waitFor(daemons, tree, read7, bound, listed15 = []) {
-  const files6 = /* @__PURE__ */ new Map();
-  const pending = /* @__PURE__ */ new Set();
-  const problems = read7.problem === null ? [] : [read7.problem];
-  for (const ask2 of read7.asks) {
-    if (ask2.phase === "failed") problems.push(ask2.text ?? "the ask failed");
-    problems.push(...ask2.problems);
-    for (const ref3 of ask2.files) files6.set(testFileId(ref3), ref3);
-  }
-  for (const ref3 of listed15) files6.set(testFileId(ref3), ref3);
-  const queued = [
-    ...new Map(
-      [...read7.asks.filter((a) => a.phase === "queued").flatMap((a) => a.files), ...listed15].map(
-        (ref3) => [testFileId(ref3), ref3]
-      )
-    ).values()
-  ];
-  if (queued.length > 0) {
-    const ended2 = await daemons.wait(tree, queued, bound).catch((error) => String(error));
-    if (ended2 !== null) problems.push(ended2);
-  }
-  for (const ask2 of read7.asks)
-    if (ask2.phase === "waiting" || ask2.phase === "selecting")
-      for (const ref3 of ask2.files) pending.add(testFileId(ref3));
-  return {
-    root: tree,
-    files: [...files6.values()],
-    pending,
-    problems: [...new Set(problems)],
-    groupOf: groupsOf3(tree),
-    setup: read7.setup,
-    ...read7.incomplete === void 0 ? {} : { incomplete: read7.incomplete },
-    ...read7.openFailed === void 0 ? {} : { openFailed: read7.openFailed },
-    asks: read7.asks
-  };
-}
-
-// src/cli/proof-green-rows.ts
-function daemonKeyed(main2, tree, named4) {
-  if (main2 === null) return [];
-  const id = idOf3(tree);
-  const rows = main2.testFileKeys.list(id).filter((row2) => named4.has(row2.testFile.path));
-  return rows.map((row2) => ({ ref: row2.testFile, at: keyAt(main2, row2, id) }));
-}
-function keyAt(main2, row2, id) {
-  const ref3 = row2.testFile;
-  if (row2.key === null)
-    return notDetermined("its commit daemon could not key it (a runner call failed there)");
-  const loads2 = loadsOf3(main2, ref3, row2.key, id);
-  if (loads2 === null) return notDetermined("its closure at the commit is not stored for its key");
-  return { key: row2.key, stored: resultsAt(main2, ref3, row2.key), loads: loads2 };
-}
-function loadsOf3(main2, ref3, key3, id) {
-  const record2 = main2.testFiles.get(ref3);
-  if (record2 === null) return null;
-  const writer = record2.updatedBy;
-  if (writer !== id) {
-    const [theirs] = main2.testFileKeys.list(writer, [ref3]);
-    if (theirs?.key !== key3) return null;
-  }
-  return [...record2.closure.paths].sort(compare);
-}
-function notDetermined(detail2) {
-  return { notDetermined: { reason: "unlisted", detail: detail2 } };
-}
-function liveRows(main2, tree, refs2) {
-  if (main2 === null || refs2.length === 0) return /* @__PURE__ */ new Map();
-  const rows = main2.testFileKeys.list(idOf3(tree), refs2);
-  return new Map(rows.map((row2) => [testFileId(row2.testFile), row2]));
-}
-async function wokenKeyed(daemons, root, tree, named4, by) {
-  const read7 = () => withStores(commonDirOf(root), async (main2) => ({
-    keyed: daemonKeyed(main2, tree, named4),
-    done: main2 === null || listingDone(main2, idOf3(tree))
-  }));
-  const first2 = await read7();
-  const keyed = new Set(first2.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
-  const missing2 = [...named4].filter((path) => !keyed.has(path)).sort(compare);
-  if (first2.done || missing2.length === 0) return first2.keyed;
-  return await wakeCommit(daemons, tree, by) ? (await read7()).keyed : first2.keyed;
-}
-async function openFailedOf(daemons, tree, by) {
-  if (Date.now() >= by) return void 0;
-  const read7 = await daemons.commitRead(tree, [], by).catch(String);
-  return typeof read7 === "string" ? void 0 : read7.openFailed;
-}
-
-// src/cli/proof-green-run.ts
-init_reverse_index();
+// src/cli/proof-side-words.ts
+init_remote_status();
 
 // src/cli/proof-run.ts
 init_runtime2();
-import { join as join221 } from "node:path";
+import { join as join220 } from "node:path";
 init_policy2();
 init_compare();
 init_reverse_index();
 
 // src/core/proof/own-home.ts
 import { constants as constants15, copyFileSync as copyFileSync5, lstatSync as lstatSync14, mkdirSync as mkdirSync36, readdirSync as readdirSync51 } from "node:fs";
-import { isAbsolute as isAbsolute35, join as join219, relative as relative40, resolve as resolve53, sep as sep43 } from "node:path";
+import { isAbsolute as isAbsolute35, join as join218, relative as relative40, resolve as resolve53, sep as sep43 } from "node:path";
 var OutOfBudget = class extends Error {
   constructor() {
     super("the budget ended while the kept paths were copied into the own HOME");
@@ -132657,7 +132693,7 @@ function linkIn(home, path, hidden, deadline) {
   const parts3 = path === "" ? [] : path.split("/");
   for (let at2 = 1; at2 < parts3.length; at2++) {
     const above = parts3.slice(0, at2).join("/");
-    const stats = lstatSync14(join219(home, above), { throwIfNoEntry: false });
+    const stats = lstatSync14(join218(home, above), { throwIfNoEntry: false });
     if (stats === void 0) return void 0;
     if (stats.isSymbolicLink() || !stats.isDirectory()) return above;
   }
@@ -132666,11 +132702,11 @@ function linkIn(home, path, hidden, deadline) {
 }
 function linkBelow(home, path, hidden, deadline) {
   if (hidden.some((h) => within2(path, h)) || over(deadline)) return null;
-  const stats = lstatSync14(join219(home, path), { throwIfNoEntry: false });
+  const stats = lstatSync14(join218(home, path), { throwIfNoEntry: false });
   if (stats === void 0) return void 0;
   if (stats.isSymbolicLink()) return path;
   if (!stats.isDirectory()) return null;
-  for (const name3 of readdirSync51(join219(home, path))) {
+  for (const name3 of readdirSync51(join218(home, path))) {
     const found4 = linkBelow(home, path === "" ? name3 : `${path}/${name3}`, hidden, deadline);
     if (found4 !== null && found4 !== void 0) return found4;
   }
@@ -132684,10 +132720,10 @@ function ownHome(home, hidden, keep, into, deadline) {
     const parts3 = path === "" ? [] : path.split("/");
     for (let at2 = 1; at2 < parts3.length; at2++) {
       const above = parts3.slice(0, at2).join("/");
-      const stats = lstatSync14(join219(home, above));
+      const stats = lstatSync14(join218(home, above));
       if (stats.isSymbolicLink() || !stats.isDirectory())
         throw new Error(`~/${above} is not a folder; the kept ~/${path} is not copied`);
-      mkdirSync36(join219(into, above), { recursive: true });
+      mkdirSync36(join218(into, above), { recursive: true });
     }
     copyTree(home, into, path, hidden, deadline);
   }
@@ -132695,23 +132731,23 @@ function ownHome(home, hidden, keep, into, deadline) {
 function copyTree(home, into, path, hidden, deadline) {
   if (hidden.some((h) => within2(path, h))) return;
   if (over(deadline)) throw new OutOfBudget();
-  const from = join219(home, path);
+  const from = join218(home, path);
   const stats = lstatSync14(from);
   if (stats.isSymbolicLink()) throw new Error(`~/${path} is a link; a kept path must hold none`);
   if (stats.isDirectory()) {
-    if (path !== "") mkdirSync36(join219(into, path), { recursive: true });
+    if (path !== "") mkdirSync36(join218(into, path), { recursive: true });
     for (const name3 of readdirSync51(from))
       copyTree(home, into, path === "" ? name3 : `${path}/${name3}`, hidden, deadline);
   } else if (stats.isFile()) {
-    copyFileSync5(from, join219(into, path), constants15.COPYFILE_EXCL);
+    copyFileSync5(from, join218(into, path), constants15.COPYFILE_EXCL);
   }
 }
 
 // src/cli/status-at-run-child.ts
 import { spawn as spawn22 } from "node:child_process";
-import { existsSync as existsSync84, readFileSync as readFileSync100, renameSync as renameSync15, rmSync as rmSync43, writeFileSync as writeFileSync34 } from "node:fs";
+import { existsSync as existsSync83, readFileSync as readFileSync100, renameSync as renameSync15, rmSync as rmSync43, writeFileSync as writeFileSync34 } from "node:fs";
 import { availableParallelism as availableParallelism9 } from "node:os";
-import { join as join220 } from "node:path";
+import { join as join219 } from "node:path";
 
 // src/cli/code-gate-files.ts
 init_policy2();
@@ -132904,7 +132940,7 @@ async function runChild(request) {
       store: asked.store,
       ...asked.rerunFailures === true ? { rerunFailures: true } : {},
       ...asked.retry === false ? { hostLoad: noLoadRetry } : {},
-      ...asked.progress === void 0 ? {} : { progress: keeper2(asked.progress) },
+      ...asked.progress === void 0 ? {} : { progress: keeper(asked.progress) },
       note: (text3) => process.stderr.write(`squeal: ${text3}
 `),
       output: () => {
@@ -132917,7 +132953,7 @@ async function runChild(request) {
   writeFileSync34(asked.answer, JSON.stringify(answer4));
   return 0;
 }
-function keeper2(path) {
+function keeper(path) {
   const next = `${path}.next`;
   return (record2) => {
     try {
@@ -132938,9 +132974,9 @@ async function runInChild(run10) {
   const [command, ...flags3] = run10.relaunch ?? [];
   if (command === void 0) return { error: "no command to start the run's process with" };
   const { checkout } = run10;
-  const request = join220(checkout.folder, "at-run-request.json");
-  const answer4 = join220(checkout.folder, "at-run-answer.json");
-  const progress2 = join220(checkout.folder, "at-run-record.json");
+  const request = join219(checkout.folder, "at-run-request.json");
+  const answer4 = join219(checkout.folder, "at-run-answer.json");
+  const progress2 = join219(checkout.folder, "at-run-record.json");
   const asked = {
     tree: checkout.tree,
     files: run10.files,
@@ -132992,7 +133028,7 @@ async function runInChild(run10) {
   clearTimeout(limit);
   if (pid !== void 0) await stopGroup(pid).catch(() => {
   });
-  if (!existsSync84(answer4)) {
+  if (!existsSync83(answer4)) {
     const error = `the run's process ended ${how2} with no answer`;
     const record2 = recordAt(progress2);
     return {
@@ -133206,7 +133242,7 @@ init_policy2();
 init_slow();
 init_state2();
 init_store2();
-import { existsSync as existsSync85 } from "node:fs";
+import { existsSync as existsSync84 } from "node:fs";
 
 // src/cli/status-at-estimate-holder.ts
 init_user_config();
@@ -133318,7 +133354,7 @@ function sideWaits(storeRoot, sides) {
 var SIDE_NAMES = ["the commit worktree", "the working tree"];
 function waitOf2(store, side, ids) {
   const { root, id, queued } = side;
-  if (root === null || id === null || queued.length === 0 || !existsSync85(root)) return null;
+  if (root === null || id === null || queued.length === 0 || !existsSync84(root)) return null;
   const view = groupView(readPolicy(root));
   const groups3 = new Map(queued.map((ref3) => [view.of(ref3).name, view.of(ref3)]));
   const waits2 = [];
@@ -133456,8 +133492,8 @@ function ownText(e) {
   if (e.basis === "measured" && e.rate !== void 0)
     return `${time}, at this call's rate ${e.group === void 0 ? "there" : `for the ${e.group} group`} (${e.rate.done} results in ${e.rate.seconds} s)`;
   const load = e.load === void 0 ? "" : `, times ${e.load} for the host's load per CPU`;
-  const unknown5 = e.limits === "unknown" ? " (its group limits not read)" : "";
-  const width = `up to ${e.width} at once${unknown5}`;
+  const unknown3 = e.limits === "unknown" ? " (its group limits not read)" : "";
+  const width = `up to ${e.width} at once${unknown3}`;
   if (e.basis === "guess")
     return `${time}, ${width}${load}; a guess: ${e.known} of them have a stored duration, the others count at their median`;
   return `${time}, ${width}, from their stored durations${load}`;
@@ -134101,10 +134137,10 @@ function nowText(now) {
     return "This worktree's daemon is still setting up (it starts or loads its configuration): now is not known yet.";
   if (now.kind === "unserved")
     return `No daemon answers in this worktree (${now.why}): now is not known.`;
-  const stored4 = "now is the stored results at the working tree's keys";
+  const stored3 = "now is the stored results at the working tree's keys";
   if (now.kind === "stored" && now.why === "listing")
-    return `This worktree's daemon has not listed its test files yet: ${stored4}.`;
-  if (now.kind === "stored") return `No daemon runs in this worktree: ${stored4}.`;
+    return `This worktree's daemon has not listed its test files yet: ${stored3}.`;
+  if (now.kind === "stored") return `No daemon runs in this worktree: ${stored3}.`;
   const revision = now.revision === null ? "" : ` at revision ${now.revision}`;
   const late = now.late ?? 0;
   if (late === 0) return `Now is this worktree's daemon${revision}.`;
@@ -134251,8 +134287,8 @@ function notTheCommits(state, changed2) {
   const failed7 = state.state === "fail" ? { failed: state.failed } : {};
   return { state: "not comparable", reason: reason3, ran: state.state, ...failed7 };
 }
-function asRun2(state, commit, stored4) {
-  const origin = { kind: "run", worktreeId: null, commit, stored: stored4 };
+function asRun2(state, commit, stored3) {
+  const origin = { kind: "run", worktreeId: null, commit, stored: stored3 };
   return state.state === "pass" || state.state === "fail" ? { ...state, origin } : state;
 }
 function runOf2(run10, ref3) {
@@ -134348,7 +134384,7 @@ function runEnv(input, checkout) {
   const real4 = input.env.HOME;
   if (hidden.length === 0 || real4 === void 0 || real4 === "")
     return conditionedEnv(input.env, input.conditions, null);
-  const home = join221(checkout.folder, "home");
+  const home = join220(checkout.folder, "home");
   ownHome(
     real4,
     hidden,
@@ -134430,7 +134466,7 @@ function ranSide(state, answer4, path, notStored, records) {
     return { end: endOfRecords(records), from: "run", stored: true, notStored: null, runs: 1 };
   }
   const ranAs = (outcome2) => {
-    const why2 = notStored ?? reasonOf6(state);
+    const why2 = notStored ?? reasonOf5(state);
     if (outcome2 === "pass") return { ...unstored(why2), end: { end: "pass" } };
     const failures = sharedFailures(runs2);
     if (failures === null)
@@ -134456,7 +134492,7 @@ function ranSide(state, answer4, path, notStored, records) {
     return unknown(state.reason);
   return unknown(state.state);
 }
-function reasonOf6(state) {
+function reasonOf5(state) {
   return "origin" in state ? state.origin.notStored ?? null : null;
 }
 function unstored(notStored) {
@@ -134476,14 +134512,388 @@ function sharedFailures(runs2) {
   return runs2.every((r) => evidence(r) === evidence(first2)) ? first2.failed : null;
 }
 
+// src/cli/status-at-unlisted.ts
+init_remote_status();
+var COMMIT_DORMANT = "tests not listed: remote dormant";
+var OPEN_FAILED = "could not open its runners";
+var PROOF_RETRY = "run the same squeal proof again to wake it";
+var RUN_RETRY = "run the same squeal status --at --run again to wake it";
+
+// src/cli/proof-side-words.ts
+function proofWords(state, context2) {
+  const at2 = context2.commit.slice(0, 9);
+  switch (state.state) {
+    case "result":
+      return {
+        end: endOfRecords(state.records),
+        from: state.ranHere ? "run" : "store",
+        stored: true,
+        notStored: null,
+        runs: state.ranHere ? 1 : 0
+      };
+    case "to run":
+    case "no result":
+      return unknown2("not run (not needed)");
+    case "not selected":
+      return unknown2("not run (not needed)");
+    case "pending":
+      return unknown2(NOT_RUN_BUDGET);
+    case "absent":
+      return unknown2(
+        state.detail !== null ? state.detail : (
+          // not reached by proof's adapters
+          `does not exist at ${at2}`
+        )
+      );
+    case "not run":
+      switch (state.why.kind) {
+        case "setup":
+          return unknown2(
+            state.why.group === void 0 ? `the commit daemon's setup at ${at2} failed: ${state.why.text}` : (
+              // not reached by proof's adapters
+              `${state.why.group}: ${state.why.text}`
+            )
+          );
+        case "budget":
+          return unknown2(NOT_RUN_BUDGET);
+        default:
+          return exhaustive(state.why);
+      }
+    case "not comparable":
+      return unknown2(notComparableText(state.why));
+    case "not determined":
+      return unknown2(notDeterminedText2(state.why, at2, context2));
+    default:
+      return exhaustive(state);
+  }
+}
+function notComparableText(why2) {
+  switch (why2.kind) {
+    case "changed":
+      return why2.condition ? `${changedText(why2.changed)}; the condition is not known to hold` : changedText(why2.changed);
+    case "keyer changed":
+      return why2.detail;
+    case "imports":
+      return `imports ${why2.path}, absent at ${why2.code.slice(0, 9)}`;
+    case "needs":
+      return `needs ${why2.path}`;
+    case "daemon refused":
+    case "own only":
+      return why2.text;
+    default:
+      return exhaustive(why2);
+  }
+}
+function notDeterminedText2(why2, at2, context2) {
+  switch (why2.kind) {
+    case "unreached":
+      return unreachedText(why2.why, at2);
+    case "ask":
+      return askText(why2.why, why2.text, at2);
+    case "keyer":
+    case "checkout failed":
+      return why2.detail;
+    case "listing incomplete":
+      return `its commit daemon at ${at2}: ${unlistedText7(why2.why)}`;
+    case "no runner lists it":
+      return why2.source === "daemon" ? withBlockedOutage(`no runner lists it at ${at2}`, context2) : `no runner lists it at ${at2}`;
+    case "no longer listed":
+      return "its commit daemon no longer lists it";
+    case "unkeyed":
+      return why2.at === "open" ? withBlockedOutage(
+        "its commit daemon could not key it (a runner call failed there)",
+        context2
+      ) : "its commit daemon could not key it";
+    case "closure not stored":
+      return withBlockedOutage("its closure at the commit is not stored for its key", context2);
+    case "other key":
+      return `the daemon stored it at key ${why2.stored.slice(0, 12)}, not at this call's ${why2.asked.slice(0, 12)}`;
+    case "kept":
+      switch (why2.why.kind) {
+        case "summary":
+          return "its commit daemon kept no result for it";
+        case "no result":
+          return "its commit daemon kept no result for it";
+        default:
+          return exhaustive(why2.why);
+      }
+    default:
+      return exhaustive(why2);
+  }
+}
+function withBlockedOutage(base, context2) {
+  if (context2.outage == null) return base;
+  return `${base}: ${outageProofText(context2.outage, context2.treeRoot)}`;
+}
+function unreachedText(why2, at2) {
+  switch (why2.kind) {
+    case "none":
+      return `no commit daemon serves ${at2}`;
+    case "problem":
+      return why2.late === true ? NOT_RUN_BUDGET : why2.text;
+    case "read failed":
+      return `its commit daemon at ${at2}: ${why2.detail}`;
+    case "tree read failed":
+      return `the commit's tree at ${at2}: ${why2.detail}`;
+    case "budget":
+      return NOT_RUN_BUDGET;
+    default:
+      return exhaustive(why2);
+  }
+}
+function askText(why2, text3, at2) {
+  switch (why2) {
+    case "refused":
+      return `its commit daemon at ${at2} took no run: ${text3 ?? ""}`;
+    case "not kept":
+      return text3 ?? `its commit daemon at ${at2} kept no ask`;
+    case "failed":
+      return text3 ?? "the commit daemon's ask failed";
+    default:
+      return exhaustive(why2);
+  }
+}
+function unlistedText7(why2) {
+  switch (why2.kind) {
+    case "open failed":
+      return `${OPEN_FAILED}: ${why2.detail}; ${PROOF_RETRY}`;
+    case "dormant":
+      return `${why2.pools === null ? COMMIT_DORMANT : leaseWaitUnlisted(why2.pools)}; ${PROOF_RETRY}`;
+    case "outage":
+      return `tests not listed: ${outageText(why2.outage, "squeal", why2.root)}; ${PROOF_RETRY}`;
+    default:
+      return exhaustive(why2);
+  }
+}
+function unknown2(reason3) {
+  return { end: { end: "unknown", reason: reason3 }, from: null, stored: false, notStored: null, runs: 0 };
+}
+function exhaustive(value) {
+  throw new Error(`unhandled commit-side state: ${JSON.stringify(value)}`);
+}
+
+// src/cli/status-at-commit-ask.ts
+import { setTimeout as sleep27 } from "node:timers/promises";
+init_policy2();
+init_reverse_index();
+init_slow();
+
+// src/cli/status-at-queue.ts
+init_policy2();
+init_reverse_index();
+init_slow();
+var NO_GROUP = () => "";
+var RECORD_WAIT_MS2 = 1e4;
+function unreached(files6, problem, late = false) {
+  const side = { root: null, files: files6, pending: /* @__PURE__ */ new Set(), problems: [problem] };
+  return { ...side, groupOf: NO_GROUP, ...late ? { late } : {} };
+}
+var NOTHING2 = {
+  root: null,
+  files: [],
+  pending: /* @__PURE__ */ new Set(),
+  problems: [],
+  groupOf: NO_GROUP
+};
+async function worktreeQueue(input, root) {
+  if (input.files.length === 0) return NOTHING2;
+  if (input.ask && input.started !== true) {
+    if (Date.now() >= input.askBy())
+      return unreached(
+        input.files,
+        "the call's wait ended before this worktree's daemon was asked (starting)",
+        true
+      );
+    const problem = await input.daemons.worktree(root, input.askBy());
+    if (problem !== null) return unreached(input.files, problem);
+  }
+  return queueSide({ ...input, root });
+}
+async function queueSide(input) {
+  const { daemons, root, files: files6, deadline, call: call3 } = input;
+  const view = groupView(readPolicy(root));
+  const groupOf6 = (ref3) => view.of(ref3).name;
+  const byGroup3 = /* @__PURE__ */ new Map();
+  for (const ref3 of files6) {
+    const group = groupOf6(ref3);
+    byGroup3.set(group, [...byGroup3.get(group) ?? [], ref3]);
+  }
+  const pending = /* @__PURE__ */ new Set();
+  const problems = [];
+  const waited = [];
+  let late = false;
+  for (const [group, refs2] of byGroup3) {
+    if (!input.ask) {
+      waited.push(...refs2);
+      continue;
+    }
+    const paths = [...new Set(refs2.map((ref3) => ref3.path))];
+    const bound = input.askBy();
+    if (Date.now() >= bound) {
+      problems.push(`group ${group}: not asked: the call's wait ended`);
+      late = true;
+      continue;
+    }
+    const asked = await daemons.ask(root, group, paths, bound, call3).catch((error) => ({ problem: String(error) }));
+    if (asked === "taken") waited.push(...refs2);
+    else if (asked === "pending") for (const ref3 of refs2) pending.add(testFileId(ref3));
+    else problems.push(`group ${group}: ${asked.problem}`);
+  }
+  const lateness = late ? { late } : {};
+  if (input.waits === false)
+    return { root, files: files6, pending, problems, groupOf: groupOf6, taken: waited, ...lateness };
+  if (waited.length > 0) {
+    const ended2 = await daemons.wait(root, waited, deadline).catch((error) => String(error));
+    if (ended2 !== null) problems.push(ended2);
+  }
+  return { root, files: files6, pending, problems, groupOf: groupOf6, ...lateness };
+}
+async function worktreeTwice(input, root, later) {
+  const first2 = await worktreeQueue({ ...input, waits: false }, root);
+  const ids = new Set(input.files.map(testFileId));
+  const extra = (await later).filter((ref3) => !ids.has(testFileId(ref3)));
+  const second = extra.length === 0 ? NOTHING2 : await worktreeQueue({ ...input, files: extra, waits: false }, root);
+  const files6 = [...first2.files, ...second.files];
+  const reached = first2.root ?? second.root;
+  const problems = [...first2.problems, ...second.problems];
+  const late = first2.late === true || second.late === true;
+  if (reached === null)
+    return files6.length === 0 ? NOTHING2 : unreached(files6, problems.join("; "), late);
+  const pending = /* @__PURE__ */ new Set([...first2.pending, ...second.pending]);
+  const taken2 = [...first2.taken ?? [], ...second.taken ?? []];
+  if (taken2.length > 0) {
+    const ended2 = await input.daemons.wait(reached, taken2, input.deadline).catch((error) => String(error));
+    if (ended2 !== null) problems.push(ended2);
+  }
+  const view = groupView(readPolicy(reached));
+  const groupOf6 = (ref3) => view.of(ref3).name;
+  return { root: reached, files: files6, pending, problems, groupOf: groupOf6, ...late ? { late } : {} };
+}
+
+// src/cli/status-at-commit-ask.ts
+var READ_EVERY_MS = 250;
+function groupsOf3(tree) {
+  const view = groupView(readPolicy(tree));
+  return (ref3) => view.of(ref3).name;
+}
+function notReached(problem, late) {
+  return { ...unreached([], problem, late), setup: null, asks: [], change: null };
+}
+async function askCommit(input) {
+  const { daemons, askBy, deadline, owner: owner2 } = input;
+  const tree = await daemons.commit({ ...input.commit, deadline: askBy });
+  if (typeof tree !== "string") return notReached(tree.problem, Date.now() >= askBy);
+  const ask2 = {
+    owner: owner2,
+    changed: input.changed,
+    named: input.named,
+    allMissing: input.allMissing,
+    // D4.9: an input generated in the caller's worktree counts as one git does not hold.
+    root: input.commit.root
+  };
+  const refused = await daemons.commitAsk(tree, ask2, askBy).catch((error) => String(error));
+  if (refused !== null) return { ...notReached(refused, false), root: tree };
+  const read7 = await readUntilQueued(daemons, tree, [owner2], askBy, deadline);
+  const own2 = read7.asks.find((a) => a.owner === owner2);
+  input.queued?.(own2?.phase === "queued" ? [...own2.files, ...own2.withResult ?? []] : []);
+  return { ...await waitFor(daemons, tree, read7, deadline), change: changeOf(input.changed) };
+}
+async function joinCommit(daemons, tree, bound, join247 = { listed: [], paths: null, sources: [], change: null, askBy: bound }) {
+  if (tree === null) return { ...NOTHING2, setup: null, asks: [], change: join247.change };
+  const read7 = await readUntilQueued(daemons, tree, void 0, bound, bound);
+  const readers = await readersAt(daemons, tree, read7, join247);
+  const keep = keeper2(join247.paths, read7, readers);
+  const asks = read7.asks.map((ask2) => ({ ...ask2, files: ask2.files.filter(keep) }));
+  const began = join247.listed.filter(keep);
+  const joined2 = await waitFor(daemons, tree, { ...read7, asks }, bound, began);
+  return { ...joined2, change: join247.change, readers, began };
+}
+async function readersAt(daemons, tree, read7, join247) {
+  if (join247.sources.length === 0 || read7.setup?.phase !== "ready") return /* @__PURE__ */ new Map();
+  const asked = await daemons.now(tree, join247.sources, join247.askBy).catch(() => null);
+  return asked?.kind === "read" ? asked.readers ?? /* @__PURE__ */ new Map() : /* @__PURE__ */ new Map();
+}
+function keeper2(paths, read7, readers) {
+  if (paths === null) return () => true;
+  const kept6 = read7.asks.flatMap((ask2) => paths.flatMap((path) => ask2.readers[path] ?? []));
+  const ids = new Set([...kept6, ...[...readers.values()].flat()].map(testFileId));
+  return (ref3) => selects3(paths, ref3.path) || ids.has(testFileId(ref3));
+}
+var WAKE_READ_MS = 250;
+async function wakeCommit(daemons, tree, deadline) {
+  if (daemons.commitWake === void 0 || Date.now() >= deadline) return false;
+  const wake = await daemons.commitWake(tree, deadline).catch(String);
+  if (typeof wake === "string") return false;
+  for (; ; ) {
+    const read7 = await daemons.commitRead(tree, [], deadline).catch(String);
+    if (typeof read7 === "string") return false;
+    if ((read7.wakesEnded ?? 0) >= wake) return true;
+    if (Date.now() >= deadline) return false;
+    await sleep27(Math.min(WAKE_READ_MS, Math.max(0, deadline - Date.now())));
+  }
+}
+async function readUntilQueued(daemons, tree, owners, askBy, deadline) {
+  for (; ; ) {
+    const answer4 = await daemons.commitRead(tree, owners, askBy).catch((error) => String(error));
+    if (typeof answer4 === "string") return { setup: null, asks: [], problem: answer4 };
+    const settled3 = answer4.asks.every((a) => a.phase === "queued" || a.phase === "failed");
+    const over2 = answer4.setup.phase === "failed" || answer4.setup.phase === "changed";
+    if (settled3 || over2 || Date.now() >= deadline)
+      return {
+        setup: answer4.setup,
+        asks: answer4.asks,
+        problem: null,
+        ...answer4.incomplete === void 0 ? {} : { incomplete: answer4.incomplete },
+        ...answer4.openFailed === void 0 ? {} : { openFailed: answer4.openFailed }
+      };
+    await sleep27(Math.min(READ_EVERY_MS, Math.max(0, deadline - Date.now())));
+  }
+}
+async function waitFor(daemons, tree, read7, bound, listed15 = []) {
+  const files6 = /* @__PURE__ */ new Map();
+  const pending = /* @__PURE__ */ new Set();
+  const problems = read7.problem === null ? [] : [read7.problem];
+  for (const ask2 of read7.asks) {
+    if (ask2.phase === "failed") problems.push(ask2.text ?? "the ask failed");
+    problems.push(...ask2.problems);
+    for (const ref3 of ask2.files) files6.set(testFileId(ref3), ref3);
+  }
+  for (const ref3 of listed15) files6.set(testFileId(ref3), ref3);
+  const queued = [
+    ...new Map(
+      [...read7.asks.filter((a) => a.phase === "queued").flatMap((a) => a.files), ...listed15].map(
+        (ref3) => [testFileId(ref3), ref3]
+      )
+    ).values()
+  ];
+  if (queued.length > 0) {
+    const ended2 = await daemons.wait(tree, queued, bound).catch((error) => String(error));
+    if (ended2 !== null) problems.push(ended2);
+  }
+  for (const ask2 of read7.asks)
+    if (ask2.phase === "waiting" || ask2.phase === "selecting")
+      for (const ref3 of ask2.files) pending.add(testFileId(ref3));
+  return {
+    root: tree,
+    files: [...files6.values()],
+    pending,
+    problems: [...new Set(problems)],
+    groupOf: groupsOf3(tree),
+    setup: read7.setup,
+    ...read7.incomplete === void 0 ? {} : { incomplete: read7.incomplete },
+    ...read7.openFailed === void 0 ? {} : { openFailed: read7.openFailed },
+    asks: read7.asks
+  };
+}
+
 // src/cli/status-at-now-ask.ts
-import { existsSync as existsSync87 } from "node:fs";
-import { join as join223 } from "node:path";
+import { existsSync as existsSync86 } from "node:fs";
+import { join as join222 } from "node:path";
 init_reverse_index();
 
 // src/cli/status-at-now.ts
-import { existsSync as existsSync86 } from "node:fs";
-import { join as join222 } from "node:path";
+import { existsSync as existsSync85 } from "node:fs";
+import { join as join221 } from "node:path";
 init_reverse_index();
 init_heartbeat();
 async function nowSide(input) {
@@ -134580,7 +134990,7 @@ async function keyedSide(input, how2 = {}) {
   });
 }
 async function listLate(input, now, refs2) {
-  const late = refs2.filter((ref3) => now.unlisted(ref3) && existsSync86(join222(input.root, ref3.path)));
+  const late = refs2.filter((ref3) => now.unlisted(ref3) && existsSync85(join221(input.root, ref3.path)));
   if (late.length === 0) return now;
   const paths = [...new Set(late.map((ref3) => ref3.path))];
   const keyed = await withStores(
@@ -134595,7 +135005,7 @@ async function listLate(input, now, refs2) {
   };
 }
 function unlisted3(root, ref3, why2) {
-  if (!existsSync86(join222(root, ref3.path))) return { state: "absent" };
+  if (!existsSync85(join221(root, ref3.path))) return { state: "absent" };
   return { state: "not determined", reason: why2 };
 }
 function select2(all2, paths) {
@@ -134603,7 +135013,7 @@ function select2(all2, paths) {
 }
 function sourcePaths2(root, listed15, paths) {
   return (paths ?? []).filter(
-    (path) => existsSync86(join222(root, path)) && !listed15.some((ref3) => selects3([path], ref3.path))
+    (path) => existsSync85(join221(root, path)) && !listed15.some((ref3) => selects3([path], ref3.path))
   );
 }
 function union2(selected2, sources) {
@@ -134677,7 +135087,7 @@ function unknownSide(place2, listed15, why2) {
   const { root } = place2;
   const refs2 = select2(listed15, place2.paths);
   const state = (ref3) => {
-    if (!existsSync87(join223(root, ref3.path))) return unlisted3(root, ref3, "");
+    if (!existsSync86(join222(root, ref3.path))) return unlisted3(root, ref3, "");
     return why2 === null ? { state: "no result", key: "", pending: "setting up" } : { state: "not determined", reason: why2 };
   };
   const ids = new Set(refs2.map(testFileId));
@@ -134690,87 +135100,164 @@ function unknownSide(place2, listed15, why2) {
   };
 }
 
-// src/cli/proof-green-run.ts
-async function askGreen(input, toRun2, owner2) {
-  const { daemons, tree, by, at: at2 } = input;
-  if (Date.now() >= by) return { side: unknown2(NOT_RUN_BUDGET) };
-  const named4 = [...new Set(toRun2.map((f) => f.ref.path))].sort();
-  const ask2 = { owner: owner2, changed: [], named: named4, allMissing: false, root: input.root };
-  const refused = await keptAlive(daemons.commitAsk(tree, ask2, by)).catch(String);
-  if (refused !== null)
-    return { side: unknown2(`its commit daemon at ${at2} took no run: ${refused}`) };
-  const read7 = await keptAlive(readUntilQueued(daemons, tree, [owner2], by, by));
-  const own2 = read7.asks.find((a) => a.owner === owner2);
-  if (own2 === void 0)
-    return { side: unknown2(read7.problem ?? `its commit daemon at ${at2} kept no ask`) };
-  if (own2.phase === "failed")
-    return { side: unknown2(own2.text ?? "the commit daemon's ask failed") };
-  return { own: own2 };
-}
-async function readGreen(input, asked, toRun2, owner2) {
-  const { daemons, tree, by } = input;
-  const out2 = /* @__PURE__ */ new Map();
-  if ("side" in asked) {
-    for (const file of toRun2) out2.set(testFileId(file.ref), asked.side);
-    return out2;
+// src/cli/proof-green-steps.ts
+var SETUP_EVERY_MS = 250;
+async function readyTree(input, by) {
+  const stop2 = (tree2, setup2) => ({
+    ready: false,
+    tree: tree2,
+    setup: setup2
+  });
+  if (input.commit === null || Date.now() >= by) {
+    return stop2(null, { phase: "unreached", why: { kind: "budget" } });
   }
-  const own2 = asked.own.phase === "queued" ? asked.own : (await keptAlive(readUntilQueued(daemons, tree, [owner2], by, by))).asks.find(
-    (a) => a.owner === owner2
-  ) ?? asked.own;
-  const ids = new Set(toRun2.map((f) => testFileId(f.ref)));
-  const mine = own2.files.filter((ref3) => ids.has(testFileId(ref3)));
-  if (own2.phase === "queued" && mine.length > 0)
-    await keptAlive(daemons.wait(tree, mine, by)).catch(String);
-  const queued = new Set(own2.files.map(testFileId));
-  const refusals2 = new Map((own2.refused ?? []).map((r) => [testFileId(r.ref), r.reason]));
-  const ownOnly = new Map((own2.ownOnly ?? []).map((r) => [testFileId(r.ref), r.reason]));
-  const treeId = idOf3(tree);
-  await withStores(input.commonDir, async (main2) => {
-    const rows = liveRows(
-      main2,
-      tree,
-      toRun2.map((f) => f.ref)
-    );
-    for (const file of toRun2) {
-      const id = testFileId(file.ref);
-      const results3 = (key3) => main2 === null ? [] : resultsAt(main2, file.ref, key3);
-      out2.set(
-        id,
-        sideOf(own2, rows.get(id), results3, {
-          refused: refusals2.get(id),
-          queued: queued.has(id),
-          ownOnly: ownOnly.get(id),
-          treeId
-        })
-      );
+  const tree = await keptAlive(input.daemons.commit({ ...input.commit, deadline: by }));
+  if (typeof tree !== "string") {
+    return stop2(null, {
+      phase: "unreached",
+      why: { kind: "problem", text: tree.problem, ...Date.now() >= by ? { late: true } : {} }
+    });
+  }
+  for (; ; ) {
+    const read7 = await keptAlive(input.daemons.commitRead(tree, [], by)).catch(String);
+    if (typeof read7 === "string") {
+      return stop2(tree, { phase: "unreached", why: { kind: "read failed", detail: read7 } });
+    }
+    const { setup: setup2 } = read7;
+    if (setup2.phase === "ready") return { ready: true, tree };
+    if (setup2.phase === "failed") return stop2(tree, { phase: "failed", text: setup2.text });
+    if (setup2.phase === "changed") {
+      return stop2(tree, { phase: "changed", changed: { path: setup2.path, by: setup2.by } });
+    }
+    if (Date.now() >= by) return stop2(tree, { phase: "installing" });
+    await keptAlive(sleep28(Math.min(SETUP_EVERY_MS, Math.max(0, by - Date.now()))));
+  }
+}
+async function wokenListing(s) {
+  const read7 = () => withStores(s.commonDir, async (main2) => daemonListing(main2, s.treeId, s.input.named));
+  const first2 = await read7();
+  const keyed = new Set(first2.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
+  const missing2 = [...s.input.named].filter((path) => !keyed.has(path)).sort(compare);
+  if (first2.done || missing2.length === 0) return first2;
+  return await wakeCommit(s.input.daemons, s.tree, s.by) ? await read7() : first2;
+}
+async function greenNeeds(s) {
+  const within4 = () => s.by - Date.now();
+  if (within4() <= 0) return { phase: "unreached", why: { kind: "budget" } };
+  const opts = {
+    root: s.input.root,
+    commit: s.input.head,
+    tree: s.tree,
+    copied: s.input.named,
+    within: within4
+  };
+  return keptAlive(needsOf(opts)).catch(
+    (error) => within4() <= 0 ? { phase: "unreached", why: { kind: "budget" } } : { phase: "unreached", why: { kind: "tree read failed", detail: String(error) } }
+  );
+}
+async function askGreen(s, toAsk, owner2) {
+  if (Date.now() >= s.by) return { kind: "budget" };
+  const named4 = [...new Set(toAsk.map((f) => f.ref.path))].sort();
+  const ask2 = { owner: owner2, changed: [], named: named4, allMissing: false, root: s.input.root };
+  const refused = await keptAlive(s.input.daemons.commitAsk(s.tree, ask2, s.by)).catch(String);
+  if (refused !== null) return { kind: "error", error: { why: "refused", text: refused } };
+  const read7 = await keptAlive(readUntilQueued(s.input.daemons, s.tree, [owner2], s.by, s.by));
+  const own2 = read7.asks.find((a) => a.owner === owner2);
+  if (own2 === void 0) {
+    return { kind: "error", error: { why: "not kept", text: read7.problem ?? null } };
+  }
+  if (own2.phase === "failed") {
+    return { kind: "error", error: { why: "failed", text: own2.text ?? null } };
+  }
+  return { kind: "ask", own: own2 };
+}
+async function runGreen(s, asked, toRun2, owner2, files6) {
+  let own2;
+  if (asked.kind === "ask") {
+    own2 = asked.own.phase === "queued" ? asked.own : (await keptAlive(readUntilQueued(s.input.daemons, s.tree, [owner2], s.by, s.by))).asks.find((a) => a.owner === owner2) ?? asked.own;
+    const ids = new Set(toRun2.map((f) => testFileId(f.ref)));
+    const mine = own2.files.filter((ref3) => ids.has(testFileId(ref3)));
+    if (own2.phase === "queued" && mine.length > 0) {
+      await keptAlive(s.input.daemons.wait(s.tree, mine, s.by)).catch(String);
+    }
+  }
+  let ran = 0;
+  await withStores(s.commonDir, async (main2) => {
+    const refs2 = toRun2.map((f) => f.ref);
+    const rows = main2 === null ? [] : main2.testFileKeys.list(s.treeId, refs2);
+    const terminal = asked.kind === "budget" ? { terminalBudget: true } : asked.kind === "error" ? { terminalAsk: asked.error } : {};
+    const facts = daemonWaitedFacts(main2, {
+      commit: s.input.head,
+      treeId: s.treeId,
+      rows,
+      ...own2 === void 0 ? {} : { own: own2 },
+      ...terminal
+    });
+    for (const ref3 of refs2) {
+      const side = proofWords(decide2(facts.side, facts.file(ref3)), { commit: s.input.head });
+      files6.set(testFileId(ref3), side);
+      if (side.from === "run") ran += 1;
     }
   });
-  return out2;
+  return ran;
 }
-function sideOf(own2, row2, results3, facts) {
-  if (facts.refused !== void 0) return unknown2(facts.refused);
-  if (row2 === void 0) return unknown2("its commit daemon no longer lists it");
-  if (row2.key === null) return unknown2("its commit daemon could not key it");
-  const all2 = results3(row2.key);
-  const mine = all2.filter((r) => r.provenance.worktreeId === facts.treeId);
-  if (facts.ownOnly !== void 0 && mine.length === 0 && all2.length > 0)
-    return unknown2(facts.ownOnly);
-  const records = facts.ownOnly === void 0 ? all2 : mine;
-  const ran = facts.queued && mine.length > 0;
-  if (records.length > 0)
-    return {
-      end: endOfRecords(records),
-      from: ran ? "run" : "store",
-      stored: true,
-      notStored: null,
-      runs: ran ? 1 : 0
-    };
-  if (own2.phase !== "queued" || row2.pending !== null && row2.pending !== void 0)
-    return unknown2(NOT_RUN_BUDGET);
-  return unknown2("its commit daemon kept no result for it");
+async function openFailedOf(s) {
+  if (Date.now() >= s.by) return void 0;
+  const read7 = await s.input.daemons.commitRead(s.tree, [], s.by).catch(String);
+  return typeof read7 === "string" ? void 0 : read7.openFailed;
 }
-function unknown2(reason3) {
-  return { end: { end: "unknown", reason: reason3 }, from: null, stored: false, notStored: null, runs: 0 };
+
+// src/cli/status-at-after.ts
+import { existsSync as existsSync87 } from "node:fs";
+init_git_layout();
+init_reverse_index();
+function idOf3(root) {
+  return existsSync87(root) ? worktreeIdFor(root) : worktreeIdOfRealPath(root);
+}
+function reasonOf6(main2, queue) {
+  if (queue.root === null) return () => null;
+  const id = idOf3(queue.root);
+  const rows = new Map(main2.testFileKeys.list(id).map((row2) => [testFileId(row2.testFile), row2]));
+  const states = main2.knownStates.list(id, queue.files);
+  const setups = /* @__PURE__ */ new Map();
+  for (const s of main2.knownStates.list(id))
+    if (s.check.kind === "setup" && s.outcome === "fail")
+      setups.set(s.check.project, s.summary ?? "no text");
+  const asked = new Set(queue.files.map(testFileId));
+  return (ref3, key3) => {
+    const fileId3 = testFileId(ref3);
+    if (!asked.has(fileId3)) return null;
+    if (queue.pending.has(fileId3)) return { state: "no result", key: key3, pending: "queued" };
+    const row2 = rows.get(fileId3);
+    if (row2?.pending !== null && row2?.pending !== void 0)
+      return { state: "no result", key: key3, pending: row2.pending };
+    if (row2?.key !== null && row2?.key !== void 0 && row2.key !== key3 && resultsAt(main2, ref3, row2.key).length > 0)
+      return {
+        state: "not determined",
+        reason: `the daemon stored it at key ${row2.key.slice(0, 12)}, not at this call's ${key3.slice(0, 12)}`
+      };
+    const setup2 = setups.get(ref3.project);
+    if (setup2 !== void 0)
+      return { state: "not run", reason: "setup", setup: `${queue.groupOf(ref3)}: ${setup2}` };
+    const own2 = states.find(
+      (s) => s.check.testPath === ref3.path && s.check.project === ref3.project && s.summary !== null
+    );
+    if (own2?.validity === "unknown" && own2.summary !== null)
+      return { state: "not determined", reason: `its run kept no result: ${own2.summary}` };
+    return null;
+  };
+}
+function nowAfter(main2, current2, queue) {
+  if (main2 === null || queue.files.length === 0) return current2;
+  const reason3 = reasonOf6(main2, queue);
+  const states = /* @__PURE__ */ new Map();
+  for (const ref3 of queue.files) {
+    const now = current2(ref3);
+    if (now.state !== "no result" || now.pending !== void 0) continue;
+    const why2 = reason3(ref3, now.key);
+    if (why2 !== null) states.set(testFileId(ref3), why2);
+  }
+  return (ref3) => states.get(testFileId(ref3)) ?? current2(ref3);
 }
 
 // src/cli/status-at-call.ts
@@ -134844,7 +135331,7 @@ function workGroups(sides, seconds7) {
       };
     });
   });
-  const unknown5 = read7.map((buckets, i3) => buckets === null && (sides[i3]?.files.length ?? 0) > 0);
+  const unknown3 = read7.map((buckets, i3) => buckets === null && (sides[i3]?.files.length ?? 0) > 0);
   const doneIn = read7.map((buckets, i3) => {
     const done = counts[i3] ?? null;
     const policy = buckets?.values().next().value?.policy;
@@ -134852,7 +135339,7 @@ function workGroups(sides, seconds7) {
     const view = groupView(policy);
     return (ref3) => done.get(view.of(ref3).name) ?? 0;
   });
-  return { groups: groups3, unknown: unknown5, doneIn };
+  return { groups: groups3, unknown: unknown3, doneIn };
 }
 function countsOf7(buckets, done) {
   const policy = buckets.values().next().value?.policy;
@@ -134892,7 +135379,7 @@ init_reverse_index();
 // src/cli/status-at-call-sides.ts
 import { randomUUID as randomUUID22 } from "node:crypto";
 import { existsSync as existsSync89 } from "node:fs";
-import { join as join224 } from "node:path";
+import { join as join223 } from "node:path";
 init_git();
 init_reverse_index();
 
@@ -134944,7 +135431,7 @@ async function queueBoth(input, side) {
     }
     const ids = new Set(first2.map(testFileId));
     const extra = (await later).filter(
-      (ref3) => !ids.has(testFileId(ref3)) && existsSync89(join224(root, ref3.path))
+      (ref3) => !ids.has(testFileId(ref3)) && existsSync89(join223(root, ref3.path))
     );
     const files6 = [...first2, ...extra];
     const problem = read7.asked.kind === "unserved" ? read7.asked.problem : SETTING_UP;
@@ -134986,11 +135473,11 @@ async function joinedCommit(daemons, input, commonDir, paths, bounds) {
   const changed2 = await changedPaths4(input.root, input.commit).catch(() => null);
   const change4 = changed2 === null ? null : changeOf(changed2);
   if (tree === null) return joinCommit(daemons, null, bound);
-  const unlisted5 = await withStores(
+  const unlisted4 = await withStores(
     commonDir,
     async (main2) => main2 !== null && !listingDone(main2, idOf3(tree))
   );
-  if (unlisted5) await wakeCommit(daemons, tree, askBy);
+  if (unlisted4) await wakeCommit(daemons, tree, askBy);
   const rows = await withStores(
     commonDir,
     async (main2) => main2?.testFileKeys.list(idOf3(tree)) ?? []
@@ -135005,7 +135492,7 @@ async function formerTree(input, commonDir) {
   const name3 = commitFolderName(input.commit, environmentFingerprint(input.environment));
   const cacheRoot = input.cacheRoot ?? cacheCheckoutsRoot();
   const dirs = [cacheCheckoutsDir(cacheRoot, commonDir), gitCheckoutsDir(commonDir)];
-  const trees = dirs.map((dir2) => treePath(join224(dir2, name3)));
+  const trees = dirs.map((dir2) => treePath(join223(dir2, name3)));
   return withStores(commonDir, async (main2) => {
     if (main2 === null) return null;
     return trees.find((tree) => main2.testFileKeys.list(idOf3(tree)).length > 0) ?? null;
@@ -135228,13 +135715,10 @@ function notSelectedOf(at2) {
 init_tree();
 
 // src/core/commit-side/daemon.ts
-import { existsSync as existsSync90 } from "node:fs";
-init_git_layout();
 init_reverse_index();
-init_remote_status();
 function daemonFacts(main2, input) {
   const { asked } = input;
-  const treeId = treeIdOf(asked, input.treeId);
+  const treeId = treeIdOf(asked.root, input.treeId);
   const earlyById = new Map(input.rows.map((row2) => [testFileId(row2.testFile), row2]));
   const lateRows = main2 === null || treeId === null ? [] : main2.testFileKeys.list(treeId);
   const lateById = new Map(lateRows.map((row2) => [testFileId(row2.testFile), row2]));
@@ -135247,13 +135731,13 @@ function daemonFacts(main2, input) {
     ownOnly: refusalMap(asked.asks, (ask2) => ask2.ownOnly),
     ...readKnownStates(main2, treeId, asked.files)
   };
-  const unlisted5 = main2 === null || treeId === null ? void 0 : unlistedOf(main2, treeId, lateRows, asked.openFailed, input.outageOf);
+  const unlisted4 = main2 === null || treeId === null ? void 0 : unlistedOf(main2, treeId, lateRows, asked.openFailed, input.outageOf);
   const side = {
     source: "daemon",
     commit: input.commit,
     setup: setupOf2(asked),
     ...input.setupCovers === void 0 ? {} : { setupCovers: input.setupCovers },
-    ...unlisted5 === void 0 ? {} : { unlisted: unlisted5 },
+    ...unlisted4 === void 0 ? {} : { unlisted: unlisted4 },
     selection: input.selection === true && asked.asks.some((a) => a.phase === "queued"),
     ...input.stored === void 0 ? {} : { stored: input.stored }
   };
@@ -135276,7 +135760,7 @@ function fileFactsOf(main2, treeId, input, index, ref3) {
   const rowPending = earlyRow?.pending ?? void 0;
   return {
     inCommit: input.inCommit(ref3.path),
-    listing: listingOf5(earlyRow),
+    listing: listingOf5(earlyRow, "read", false),
     ...daemonRefused === void 0 ? {} : { daemonRefused },
     ...only2 === void 0 ? {} : { ownOnly: only2 },
     ...records === void 0 ? {} : { records },
@@ -135289,47 +135773,9 @@ function fileFactsOf(main2, treeId, input, index, ref3) {
     closure: closureOf(asked.incomplete, ref3)
   };
 }
-function treeIdOf(asked, explicit2) {
-  if (explicit2 !== void 0) return explicit2;
-  if (asked.root === null) return null;
-  return existsSync90(asked.root) ? worktreeIdFor(asked.root) : worktreeIdOfRealPath(asked.root);
-}
-function refusalMap(asks, pick) {
-  return new Map(asks.flatMap((ask2) => pick(ask2) ?? []).map((r) => [testFileId(r.ref), r.reason]));
-}
-function readKnownStates(main2, treeId, files6) {
-  const setups = /* @__PURE__ */ new Map();
-  if (main2 === null || treeId === null || files6.length === 0) return { states: [], setups };
-  const states = main2.knownStates.list(treeId, files6);
-  for (const s of main2.knownStates.list(treeId)) {
-    if (s.check.kind === "setup" && s.outcome === "fail") {
-      setups.set(s.check.project, s.summary ?? "no text");
-    }
-  }
-  return { states, setups };
-}
-function listingOf5(row2) {
-  if (row2 === void 0) return { kind: "unlisted" };
-  return row2.key === null ? { kind: "unkeyed", at: "read" } : { kind: "keyed", key: row2.key };
-}
-function recordsOf(main2, treeId, ref3, row2) {
-  if (row2 === void 0 || row2.key === null) return void 0;
-  const all2 = main2 === null ? [] : resultsAt(main2, ref3, row2.key);
-  return all2.map((record2) => ({
-    record: record2,
-    byTree: treeId !== null && record2.provenance.worktreeId === treeId
-  }));
-}
 function latePendingOf(canReadLate, isQueued, queuePending, lateRow) {
   if (!canReadLate || !isQueued) return void 0;
   return queuePending ? "queued" : lateRow?.pending ?? void 0;
-}
-function otherKeyOf(main2, isQueued, ref3, earlyRow, lateRow) {
-  if (!isQueued || main2 === null) return void 0;
-  const asked = earlyRow?.key;
-  const stored4 = lateRow?.key;
-  if (asked == null || stored4 == null || stored4 === asked) return void 0;
-  return resultsAt(main2, ref3, stored4).length > 0 ? { stored: stored4, asked } : void 0;
 }
 function setupOf2(asked) {
   const { setup: setup2 } = asked;
@@ -135353,193 +135799,14 @@ function setupOf2(asked) {
       return { phase: "installing" };
   }
 }
-function unlistedOf(main2, id, rows, openFailed, outageOf3) {
-  if (listingDone(main2, id)) return void 0;
-  if (openFailed !== void 0) return { kind: "open failed", detail: openFailed };
-  const summary = readRemoteSummary(main2, id);
-  if (remoteDormant(summary)) return { kind: "dormant", pools: leaseWaitOf(summary) };
-  const outage = outageOf3?.(main2, id, rows) ?? null;
-  if (outage === null) return void 0;
-  const root = main2.worktrees.get(id)?.root;
-  return root === void 0 ? { kind: "outage", outage } : { kind: "outage", outage, root };
-}
 function projectSetupOf(setups, groupOf6, ref3) {
   const text3 = setups.get(ref3.project);
   return text3 === void 0 ? void 0 : { group: groupOf6(ref3), text: text3 };
-}
-function keptOf(states, ref3) {
-  const own2 = states.find(
-    (s) => s.check.testPath === ref3.path && s.check.project === ref3.project && s.summary !== null
-  );
-  return own2?.validity === "unknown" && own2.summary !== null ? { kind: "summary", summary: own2.summary } : void 0;
 }
 function closureOf(incomplete2, ref3) {
   const list3 = incomplete2?.[ref3.project];
   if (list3 === void 0) return "unchecked";
   return list3.includes(ref3.path) ? "incomplete" : "complete";
-}
-
-// src/core/commit-side/side.ts
-function decide2(side, file) {
-  if (side.setup?.phase === "changed") {
-    return {
-      state: "not comparable",
-      why: { kind: "changed", changed: side.setup.changed, condition: false }
-    };
-  }
-  if (side.setupCovers === "every file") {
-    const setup2 = unlistedSetupState(side.setup);
-    if (setup2 !== null) return setup2;
-  }
-  const terminal = terminalAskState(file);
-  if (terminal !== null) return terminal;
-  if (file.daemonRefused !== void 0) {
-    return { state: "not comparable", why: { kind: "daemon refused", text: file.daemonRefused } };
-  }
-  const listing = file.listing ?? { kind: "unlisted" };
-  if (listing.kind !== "keyed") return unkeyedOrUnlisted(side, file, listing);
-  const { key: key3 } = listing;
-  if (file.closureNotStored === true) {
-    return { state: "not determined", why: { kind: "closure not stored" } };
-  }
-  const changed2 = changedState(side);
-  if (changed2 !== null) return changed2;
-  const closure = closureState(file);
-  if (closure !== null) return closure;
-  return folderAndRecords(side, file, key3);
-}
-function terminalAskState(file) {
-  if (file.terminalBudget === true) return { state: "not run", why: { kind: "budget" } };
-  if (file.terminalAsk !== void 0) {
-    return {
-      state: "not determined",
-      why: { kind: "ask", why: file.terminalAsk.why, text: file.terminalAsk.text }
-    };
-  }
-  return null;
-}
-function unlistedSetupState(setup2) {
-  if (setup2 === void 0 || setup2.phase === "ready" || setup2.phase === "changed") return null;
-  switch (setup2.phase) {
-    case "unreached":
-      return { state: "not determined", why: { kind: "unreached", why: setup2.why } };
-    case "failed":
-      return { state: "not run", why: { kind: "setup", text: setup2.text } };
-    case "installing":
-      return { state: "pending", key: "", phase: "setting up" };
-  }
-}
-function unkeyedOrUnlisted(side, file, listing) {
-  if (listing.kind === "unkeyed") {
-    return { state: "not determined", why: { kind: "unkeyed", at: listing.at } };
-  }
-  if (listing.kind === "keyer") {
-    if (listing.reason === "absent") return { state: "absent", detail: listing.detail };
-    if (listing.reason === "changed") {
-      return { state: "not comparable", why: { kind: "keyer changed", detail: listing.detail } };
-    }
-    return {
-      state: "not determined",
-      why: { kind: "keyer", reason: listing.reason, detail: listing.detail }
-    };
-  }
-  const setup2 = unlistedSetupState(side.setup);
-  if (setup2 !== null) return setup2;
-  if (file.inCommit === false) return { state: "absent", detail: null };
-  if (side.checkoutFailed !== void 0) {
-    return {
-      state: "not determined",
-      why: {
-        kind: "checkout failed",
-        reason: side.checkoutFailed.reason,
-        detail: side.checkoutFailed.detail
-      }
-    };
-  }
-  if (side.unlisted !== void 0) {
-    return { state: "not determined", why: { kind: "listing incomplete", why: side.unlisted } };
-  }
-  if (listing.wasListed === true) {
-    return { state: "not determined", why: { kind: "no longer listed" } };
-  }
-  return { state: "not determined", why: { kind: "no runner lists it", source: side.source } };
-}
-function changedState(side) {
-  if (side.changed === void 0) return null;
-  const onChanged = side.onChanged ?? "not comparable";
-  if (onChanged === "run unstored") return null;
-  return {
-    state: "not comparable",
-    why: {
-      kind: "changed",
-      changed: side.changed,
-      condition: onChanged === "not comparable (condition)"
-    }
-  };
-}
-function closureState(file) {
-  if (file.missingImport !== void 0) {
-    return {
-      state: "not comparable",
-      why: { kind: "imports", path: file.missingImport.path, code: file.missingImport.code }
-    };
-  }
-  if (file.needs !== void 0) {
-    return { state: "not comparable", why: { kind: "needs", path: file.needs } };
-  }
-  return null;
-}
-function folderAndRecords(side, file, key3) {
-  const all2 = file.records ?? [];
-  const mine = all2.filter((r) => r.byTree);
-  if (file.ownOnly !== void 0 && mine.length === 0 && all2.length > 0) {
-    return { state: "not comparable", why: { kind: "own only", text: file.ownOnly } };
-  }
-  const effective = file.ownOnly === void 0 ? all2 : mine;
-  const result = readableResult(side, file, key3, effective);
-  if (result !== null) return result;
-  return afterRecords(side, file, key3);
-}
-function readableResult(side, file, key3, effective) {
-  if (effective.length === 0 || side.changed !== void 0) return null;
-  const stored4 = side.stored ?? "any";
-  if (stored4 === "none" || stored4 === "reusable" && file.lacksStage === true) return null;
-  const newest = effective.reduce(
-    (a, b) => b.record.provenance.recordedAt > a.record.provenance.recordedAt ? b : a
-  );
-  return {
-    state: "result",
-    key: key3,
-    records: effective.map((r) => r.record),
-    byTree: newest.byTree,
-    ranHere: file.queued === true && effective.some((r) => r.byTree)
-  };
-}
-function afterRecords(side, file, key3) {
-  if (file.pending !== void 0) return { state: "pending", key: key3, phase: file.pending };
-  if (file.otherKey !== void 0) {
-    return {
-      state: "not determined",
-      why: { kind: "other key", stored: file.otherKey.stored, asked: file.otherKey.asked }
-    };
-  }
-  if (file.projectSetup !== void 0) {
-    return {
-      state: "not run",
-      why: { kind: "setup", text: file.projectSetup.text, group: file.projectSetup.group }
-    };
-  }
-  if (file.kept !== void 0) {
-    return { state: "not determined", why: { kind: "kept", why: file.kept } };
-  }
-  if (file.rowPending !== void 0) return { state: "pending", key: key3, phase: file.rowPending };
-  if (side.selection === true && file.queued !== true) {
-    return { state: "not selected", key: key3, closure: file.closure ?? "unchecked" };
-  }
-  if (side.source === "checkout") {
-    return { state: "to run", key: key3, store: side.changed === void 0 && side.stored !== "none" };
-  }
-  return { state: "no result", key: key3 };
 }
 
 // src/cli/status-at-commit-rows.ts
@@ -135548,31 +135815,6 @@ init_reverse_index();
 
 // src/cli/status-at-side-words.ts
 init_remote_status();
-
-// src/cli/status-at-unlisted.ts
-init_remote_status();
-var COMMIT_DORMANT = "tests not listed: remote dormant";
-function dormantWhy(main2, id, retry2) {
-  if (listingDone(main2, id)) return null;
-  const summary = readRemoteSummary(main2, id);
-  if (!remoteDormant(summary)) return null;
-  const pools2 = leaseWaitOf(summary);
-  return `${pools2 === null ? COMMIT_DORMANT : leaseWaitUnlisted(pools2)}; ${retry2}`;
-}
-function unlistedWhy(main2, id, retry2, openFailed) {
-  if (openFailed !== void 0 && !listingDone(main2, id))
-    return `${OPEN_FAILED}: ${openFailed}; ${retry2}`;
-  const dormant = dormantWhy(main2, id, retry2);
-  if (dormant !== null || listingDone(main2, id)) return dormant;
-  const outage = listingOutage(main2, id, main2.testFileKeys.list(id));
-  if (outage === null) return null;
-  return `tests not listed: ${outageText(outage, "squeal", main2.worktrees.get(id)?.root)}; ${retry2}`;
-}
-var OPEN_FAILED = "could not open its runners";
-var PROOF_RETRY = "run the same squeal proof again to wake it";
-var RUN_RETRY = "run the same squeal status --at --run again to wake it";
-
-// src/cli/status-at-side-words.ts
 function statusWords(state, context2) {
   const at2 = context2.commit.slice(0, 9);
   switch (state.state) {
@@ -135602,17 +135844,17 @@ function statusWords(state, context2) {
         case "budget":
           return { state: "not run", reason: "budget" };
         default:
-          return exhaustive(state.why);
+          return exhaustive2(state.why);
       }
     case "not comparable":
-      return { state: "not comparable", reason: notComparableText(state.why) };
+      return { state: "not comparable", reason: notComparableText2(state.why) };
     case "not determined":
       return notDeterminedState(state.why, at2);
     default:
-      return exhaustive(state);
+      return exhaustive2(state);
   }
 }
-function notComparableText(why2) {
+function notComparableText2(why2) {
   switch (why2.kind) {
     case "changed":
       return changedText(why2.changed);
@@ -135626,22 +135868,22 @@ function notComparableText(why2) {
     case "own only":
       return why2.text;
     default:
-      return exhaustive(why2);
+      return exhaustive2(why2);
   }
 }
 function notDeterminedState(why2, at2) {
   switch (why2.kind) {
     case "unreached":
-      return { state: "not determined", reason: unreachedText(why2.why, at2) };
+      return { state: "not determined", reason: unreachedText2(why2.why, at2) };
     case "ask":
-      return { state: "not determined", reason: askText(why2.why, why2.text, at2) };
+      return { state: "not determined", reason: askText2(why2.why, why2.text, at2) };
     case "keyer":
     case "checkout failed":
       return { state: "not determined", reason: `${why2.reason}: ${why2.detail}` };
     case "listing incomplete":
       return {
         state: "not determined",
-        reason: `its commit daemon at ${at2}: ${unlistedText7(why2.why)}`
+        reason: `its commit daemon at ${at2}: ${unlistedText8(why2.why)}`
       };
     case "no runner lists it":
       return {
@@ -135672,13 +135914,13 @@ function notDeterminedState(why2, at2) {
         case "no result":
           return { state: "no result", key: why2.why.key };
         default:
-          return exhaustive(why2.why);
+          return exhaustive2(why2.why);
       }
     default:
-      return exhaustive(why2);
+      return exhaustive2(why2);
   }
 }
-function unreachedText(why2, at2) {
+function unreachedText2(why2, at2) {
   switch (why2.kind) {
     case "none":
       return `no commit daemon serves ${at2}`;
@@ -135691,10 +135933,10 @@ function unreachedText(why2, at2) {
     case "tree read failed":
       return `the commit's tree at ${at2}: ${why2.detail}`;
     default:
-      return exhaustive(why2);
+      return exhaustive2(why2);
   }
 }
-function askText(why2, text3, at2) {
+function askText2(why2, text3, at2) {
   switch (why2) {
     case "refused":
     case "failed":
@@ -135702,10 +135944,10 @@ function askText(why2, text3, at2) {
     case "not kept":
       return text3 ?? `its commit daemon at ${at2} kept no ask`;
     default:
-      return exhaustive(why2);
+      return exhaustive2(why2);
   }
 }
-function unlistedText7(why2) {
+function unlistedText8(why2) {
   switch (why2.kind) {
     case "open failed":
       return `${OPEN_FAILED}: ${why2.detail}; ${RUN_RETRY}`;
@@ -135714,10 +135956,10 @@ function unlistedText7(why2) {
     case "outage":
       return `tests not listed: ${outageText(why2.outage, "squeal", why2.root)}; ${RUN_RETRY}`;
     default:
-      return exhaustive(why2);
+      return exhaustive2(why2);
   }
 }
-function exhaustive(value) {
+function exhaustive2(value) {
   throw new Error(`unhandled commit-side state: ${JSON.stringify(value)}`);
 }
 
@@ -136250,7 +136492,7 @@ function lintGroupVerdictLine(outcome2, group, command) {
         `the deadline passed with ${plural(outcome2.counts.linting, "lint check")} pending; the group goes on in the daemon`
       );
     case "ended": {
-      const { files: files6, failing, held: held4, unknown: unknown5 } = outcome2.counts;
+      const { files: files6, failing, held: held4, unknown: unknown3 } = outcome2.counts;
       if (files6 === 0) return none3("the group has no lint checks");
       if (held4 > 0) {
         const next = group.at === "manual" ? `another \`squeal run ${group.name}\`` : "a commit";
@@ -136258,7 +136500,7 @@ function lintGroupVerdictLine(outcome2, group, command) {
           `${plural(held4, "lint check")} changed after the request and ${held4 === 1 ? "waits" : "wait"} for ${next}`
         );
       }
-      if (unknown5 > 0) return none3(`${plural(unknown5, "lint check")} could not be linted`);
+      if (unknown3 > 0) return none3(`${plural(unknown3, "lint check")} could not be linted`);
       if (failing > 0) {
         return [
           `completed: lint findings in ${failing} of ${plural(files6, "file")}; \`squeal lint\` lists them`,
@@ -136639,7 +136881,7 @@ async function joinRequestAt(socketPath, request, deadline) {
 }
 
 // src/cli/status-at-start.ts
-import { setTimeout as sleep33 } from "node:timers/promises";
+import { setTimeout as sleep34 } from "node:timers/promises";
 init_ensure();
 init_version();
 init_harness_process();
@@ -136649,7 +136891,7 @@ import { createHash as createHash63 } from "node:crypto";
 init_git();
 init_git_layout();
 init_events2();
-import { dirname as dirname85, join as join225 } from "node:path";
+import { dirname as dirname85, join as join224 } from "node:path";
 init_marks();
 init_stored();
 init_git_head();
@@ -136668,7 +136910,7 @@ async function treePrint(root, timeoutMs) {
     ]);
     const hash4 = createHash63("sha1").update(head2 ?? "").update("\0").update(status4);
     for (const path of listedPaths(status4)) {
-      const stat11 = lstatOrNull(join225(root, path));
+      const stat11 = lstatOrNull(join224(root, path));
       hash4.update(stat11 === null ? "-\0" : `${stat11.size} ${stat11.mtimeMs} ${stat11.ino}\0`);
     }
     return hash4.digest("hex");
@@ -136773,7 +137015,7 @@ init_open();
 
 // src/cli/start-ready.ts
 init_ensure();
-import { setTimeout as sleep28 } from "node:timers/promises";
+import { setTimeout as sleep29 } from "node:timers/promises";
 var SPAWN_WAIT_MS = 3e4;
 async function spawnedFailed(root, { pid, ended: ended2 }, io, waitMs = SPAWN_WAIT_MS) {
   const lives = () => !ended2();
@@ -136799,7 +137041,7 @@ async function served(root, deadline, accepts, lives = () => true) {
     if (answered2 && registered2(root, probe2.ping)) return "served";
     if (ended2 && !answered2) return "ended";
     if (Date.now() > deadline) return answered2 ? "served" : "starting";
-    await sleep28(50);
+    await sleep29(50);
   }
 }
 function registered2(root, ping2) {
@@ -136810,7 +137052,7 @@ function registered2(root, ping2) {
 init_ensure();
 import { realpathSync as realpathSync42 } from "node:fs";
 import { resolve as resolve54 } from "node:path";
-import { setTimeout as sleep32 } from "node:timers/promises";
+import { setTimeout as sleep33 } from "node:timers/promises";
 init_lock();
 init_test_pause();
 init_git_layout();
@@ -136818,19 +137060,19 @@ init_marks();
 init_paths();
 
 // src/cli/stop-at.ts
-import { existsSync as existsSync91 } from "node:fs";
-import { setTimeout as sleep30 } from "node:timers/promises";
+import { existsSync as existsSync90 } from "node:fs";
+import { setTimeout as sleep31 } from "node:timers/promises";
 init_lock();
 init_git_layout();
 init_paths();
 
 // src/cli/stop-waits.ts
-import { setTimeout as sleep29 } from "node:timers/promises";
+import { setTimeout as sleep30 } from "node:timers/promises";
 async function socketClosed(socketPath, ms2) {
   const deadline = Date.now() + ms2;
   while (await askDaemon(socketPath, { type: "ping" }).catch(() => "busy") !== null) {
     if (Date.now() > deadline) return false;
-    await sleep29(50);
+    await sleep30(50);
   }
   return true;
 }
@@ -136839,7 +137081,7 @@ async function leftoversGone(marks2, ms2) {
   for (; ; ) {
     const left = await leftovers(marks2);
     if (left.length === 0 || Date.now() > deadline) return left;
-    await sleep29(100);
+    await sleep30(100);
   }
 }
 function refusedLine2(error) {
@@ -136916,7 +137158,7 @@ async function stopOne(tree, short6, io, bounds) {
     await treeOrLockGone(tree, lockPath, bounds.lockMs);
   await removeCommitWorktree(tree, { note: (text3) => io.stdout(`${text3}
 `) });
-  if (existsSync91(tree)) {
+  if (existsSync90(tree)) {
     io.stdout(`The commit worktree at ${short6} is still there: ${tree}
 `);
     return 1;
@@ -136935,9 +137177,9 @@ function lockPathOf(tree, commonDir) {
 }
 async function treeOrLockGone(tree, path, ms2) {
   const deadline = Date.now() + ms2;
-  while (existsSync91(tree) && existsSync91(path) && !lockFree2(path)) {
+  while (existsSync90(tree) && existsSync90(path) && !lockFree2(path)) {
     if (Date.now() > deadline) return;
-    await sleep30(50);
+    await sleep31(50);
   }
 }
 function lockFree2(path) {
@@ -136953,15 +137195,15 @@ async function gone4(daemon, ms2) {
   const deadline = Date.now() + ms2;
   while (leaseProcessAlive(daemon) === true) {
     if (Date.now() > deadline) return false;
-    await sleep30(50);
+    await sleep31(50);
   }
   return true;
 }
 
 // src/cli/stop-removed.ts
 import { realpathSync as realpathSync40 } from "node:fs";
-import { basename as basename42, dirname as dirname86, join as join226 } from "node:path";
-import { setTimeout as sleep31 } from "node:timers/promises";
+import { basename as basename42, dirname as dirname86, join as join225 } from "node:path";
+import { setTimeout as sleep32 } from "node:timers/promises";
 init_paths4();
 init_terminate();
 init_git_layout();
@@ -137095,7 +137337,7 @@ function formerRoot(named4) {
     at2 = dirname86(at2);
   }
   const ancestor = realpathSync40(at2);
-  return { root: join226(ancestor, ...below3), ancestor };
+  return { root: join225(ancestor, ...below3), ancestor };
 }
 function savedToken(ping2) {
   if (process.platform !== "linux") return null;
@@ -137126,7 +137368,7 @@ async function processEnded(pid, start2, ms2) {
     const gone6 = start2 === null ? processGone(pid) : statOf(pid)?.start !== start2;
     if (gone6) return true;
     if (Date.now() > deadline) return false;
-    await sleep31(50);
+    await sleep32(50);
   }
 }
 
@@ -137163,8 +137405,8 @@ async function endRunGroups(root) {
 
 // src/cli/stopped-mark.ts
 init_policy2();
-import { existsSync as existsSync92 } from "node:fs";
-import { join as join227 } from "node:path";
+import { existsSync as existsSync91 } from "node:fs";
+import { join as join226 } from "node:path";
 init_git_layout();
 init_events2();
 init_marks();
@@ -137182,8 +137424,8 @@ async function leaveStoppedMark(root, at2, tree, untilStart = false, busyBoundMs
   const id = worktreeIdFor(root);
   const lockFile2 = lockFileFor(commonDir, id);
   const database = storePaths(commonDir).database;
-  if (!existsSync92(database)) {
-    if (!untilStart || !existsSync92(join227(root, POLICY_FILE))) return { error: null, untilStart };
+  if (!existsSync91(database)) {
+    if (!untilStart || !existsSync91(join226(root, POLICY_FILE))) return { error: null, untilStart };
     const error = createStore2(commonDir, busyBoundMs);
     if (error !== null) return { error, untilStart: false };
   }
@@ -137204,7 +137446,7 @@ async function clearStoppedMark(root, busyBoundMs) {
   const id = worktreeIdFor(root);
   const lockFile2 = lockFileFor(commonDir, id);
   try {
-    if (existsSync92(stopMarkFor(lockFile2)))
+    if (existsSync91(stopMarkFor(lockFile2)))
       withStopFileLock(lockFile2, () => removeStopFile(lockFile2));
   } catch (error) {
     return error.message;
@@ -137388,7 +137630,7 @@ async function lockFreed(root, daemon, ms2) {
     if (missing(path) || daemon !== null && gone5(root, daemon)) return { state: "free" };
     const probe2 = marked3(path, daemon) ?? probeLock(path);
     if (probe2.state === "free" || Date.now() > deadline) return probe2;
-    await sleep32(50);
+    await sleep33(50);
   }
 }
 function marked3(path, daemon) {
@@ -137639,7 +137881,7 @@ async function serveWait(tree, started2, bound) {
     if (!await started2.lives()) return `the commit daemon exited before it served ${tree}`;
     if (Date.now() >= until2)
       return Date.now() >= bound ? `the call's wait ended before the commit daemon in ${tree} answered (starting)` : `the commit daemon in ${tree} did not answer in ${SERVE_WAIT_MS / 1e3} s`;
-    await sleep33(Math.min(SERVE_POLL_MS, Math.max(0, until2 - Date.now())));
+    await sleep34(Math.min(SERVE_POLL_MS, Math.max(0, until2 - Date.now())));
   }
 }
 async function worktreeStops(root) {
@@ -137822,8 +138064,8 @@ function messageOf5(error) {
 
 // src/cli/status-at-refs.ts
 import { spawnSync as spawnSync5 } from "node:child_process";
-import { existsSync as existsSync93 } from "node:fs";
-import { join as join228 } from "node:path";
+import { existsSync as existsSync92 } from "node:fs";
+import { join as join227 } from "node:path";
 init_reverse_index();
 function unionRefs(now, at2, paths, sides, root, commit) {
   const all2 = new Map([...now, ...at2].map((ref3) => [testFileId(ref3), ref3]));
@@ -137832,7 +138074,7 @@ function unionRefs(now, at2, paths, sides, root, commit) {
     if ([...all2.values()].some((ref3) => selects3([path], ref3.path))) continue;
     const readers = [...sides.now.get(path) ?? [], ...sides.at.get(path) ?? []];
     if (readers.length > 0) continue;
-    if (!sides.failed && (existsSync93(join228(root, path)) || inCommit(root, commit, path)))
+    if (!sides.failed && (existsSync92(join227(root, path)) || inCommit(root, commit, path)))
       unmatched2.push(path);
     else all2.set(testFileId({ project: "", path }), { project: "", path });
   }
@@ -137972,7 +138214,6 @@ function defined(value) {
 }
 
 // src/cli/proof-green.ts
-var SETUP_EVERY_MS = 250;
 async function greenDaemon(root, head2, env, note, options, deadline) {
   const daemons = options.daemons ?? realDaemons({ note });
   const allowlist = await keptAlive(
@@ -137980,135 +138221,153 @@ async function greenDaemon(root, head2, env, note, options, deadline) {
   ).catch(() => null);
   if (allowlist === null) return { daemons, commit: null };
   const limit = readPolicy(root).daemon.maxCommitDaemons;
-  const commit = {
-    root,
-    commit: head2,
-    environment: environmentOf5(allowlist, env),
-    note,
-    ...limit === null || limit === void 0 ? {} : { limit },
-    ...options.cacheRoot === void 0 ? {} : { cacheRoot: options.cacheRoot },
-    ...options.placeWaitMs === void 0 ? {} : { placeWaitMs: options.placeWaitMs }
+  return {
+    daemons,
+    commit: {
+      root,
+      commit: head2,
+      environment: environmentOf5(allowlist, env),
+      note,
+      ...limit == null ? {} : { limit },
+      ...options.cacheRoot === void 0 ? {} : { cacheRoot: options.cacheRoot },
+      ...options.placeWaitMs === void 0 ? {} : { placeWaitMs: options.placeWaitMs }
+    }
   };
-  return { daemons, commit };
 }
 async function withGreenDaemon(input, body2) {
   const started2 = performance.now();
   const by = Date.now() + Math.max(0, input.deadline - performance.now());
-  const at2 = input.head.slice(0, 9);
+  const words = { commit: input.head };
   const files6 = /* @__PURE__ */ new Map();
-  const ready2 = await readyTree(input, by);
-  const answer4 = (refs3, ran2, value2) => {
-    for (const ref3 of refs3)
-      if (!files6.has(testFileId(ref3))) files6.set(testFileId(ref3), unknown3("not run (not needed)"));
-    const checkoutMs = Math.round(performance.now() - started2);
-    return { files: files6, refs: refs3, ran: ran2, changed: null, checkoutMs, value: value2 };
-  };
-  if ("side" in ready2) {
-    for (const ref3 of input.files) files6.set(testFileId(ref3), ready2.side);
-    return answer4(input.files, 0, void 0);
-  }
-  const { tree } = ready2;
-  const commonDir = commonDirOf(input.root);
-  const keyed = await wokenKeyed(input.daemons, input.root, tree, input.named, by);
-  const needs = await greenNeeds(input, tree, by);
-  if (typeof needs !== "function") {
-    for (const ref3 of input.files) files6.set(testFileId(ref3), needs);
-    return answer4(input.files, 0, void 0);
-  }
-  const pending = /* @__PURE__ */ new Map();
-  for (const file of keyed) {
-    if (!("key" in file.at)) continue;
-    const needed = needs(file);
-    if (needed !== null) files6.set(testFileId(file.ref), unknown3(`needs ${needed}`));
-    else if (file.at.stored.length > 0) files6.set(testFileId(file.ref), stored3(file));
-    else pending.set(testFileId(file.ref), file);
-  }
-  let ran = 0;
-  const run10 = { daemons: input.daemons, root: input.root, tree, commonDir, by, at: at2 };
-  const owner2 = randomUUID23();
-  let asked = null;
-  const open8 = {
-    keyed,
-    admit: async (refs3) => {
-      const toAsk = refs3.map((ref3) => pending.get(testFileId(ref3))).filter((f) => f !== void 0);
-      if (toAsk.length > 0 && asked === null) asked = await askGreen(run10, toAsk, owner2);
-    },
-    run: async (refs3) => {
-      const toRun2 = refs3.map((ref3) => pending.get(testFileId(ref3))).filter((f) => f !== void 0 && !files6.has(testFileId(f.ref)));
-      if (toRun2.length === 0 || asked === null) return;
-      const sides = await readGreen(run10, asked, toRun2, owner2);
-      for (const [id2, side] of sides) files6.set(id2, side);
-      ran += [...sides.values()].filter((side) => side.from === "run").length;
+  const finish = (refs3, ran2, value2) => ({
+    files: files6,
+    refs: refs3,
+    ran: ran2,
+    changed: null,
+    checkoutMs: Math.round(performance.now() - started2),
+    value: value2
+  });
+  const setAll = (facts, refs3) => {
+    for (const ref3 of refs3) {
+      files6.set(testFileId(ref3), proofWords(decide2(facts.side, facts.file(ref3)), words));
     }
   };
-  const value = await body2(open8);
-  const refs2 = [...keyed.map((f) => f.ref), ...unlisted4(input.files, keyed)];
-  const blocked = refs2.flatMap((ref3) => {
-    const file = keyed.find((f) => testFileId(f.ref) === testFileId(ref3));
-    if (file === void 0) return [{ ref: ref3, why: `no runner lists it at ${at2}`, listing: true }];
-    if ("notDetermined" in file.at)
-      return [{ ref: ref3, why: file.at.notDetermined.detail, listing: false }];
-    return [];
-  });
-  const id = idOf3(tree);
-  const failed7 = blocked.some((b) => b.listing) ? await openFailedOf(input.daemons, tree, by) : void 0;
-  const texts2 = blocked.length === 0 ? [] : await withStores(commonDir, async (main2) => blockedTexts(main2, id, blocked, at2, failed7));
-  blocked.forEach(({ ref: ref3 }, i3) => {
-    files6.set(testFileId(ref3), unknown3(texts2[i3] ?? ""));
-  });
-  return answer4(refs2, ran, value);
-}
-function blockedTexts(main2, id, blocked, at2, openFailed) {
-  const keys = main2?.testFileKeys.list(id) ?? [];
-  const unlisted5 = main2 === null ? null : unlistedWhy(main2, id, PROOF_RETRY, openFailed);
-  const daemon = at2 === void 0 ? "its commit daemon" : `its commit daemon at ${at2}`;
-  const root = main2?.worktrees.get(id)?.root;
-  return blocked.map((b) => {
-    if (b.listing && unlisted5 !== null) return `${daemon}: ${unlisted5}`;
-    const paths = [b.ref.path];
-    const outage = main2 === null ? null : b.listing ? listingOutage(main2, id, keys, paths) : storeOutage(main2, id, paths);
-    return outage === null ? b.why : `${b.why}: ${outageProofText(outage, root)}`;
-  });
-}
-async function readyTree(input, by) {
-  const { daemons } = input;
-  const at2 = input.head.slice(0, 9);
-  if (input.commit === null || Date.now() >= by) return { side: unknown3(NOT_RUN_BUDGET) };
-  const tree = await keptAlive(daemons.commit({ ...input.commit, deadline: by }));
-  if (typeof tree !== "string") {
-    const late = Date.now() >= by;
-    return { side: late ? unknown3(NOT_RUN_BUDGET) : unknown3(tree.problem) };
+  const ready2 = await readyTree(input, by);
+  if (!ready2.ready) {
+    const decideSetup = (main2) => {
+      const treeId = ready2.tree === null ? null : idOf3(ready2.tree);
+      const rows = main2 === null || treeId === null ? [] : main2.testFileKeys.list(treeId);
+      const facts = daemonOpenFacts(main2, {
+        commit: input.head,
+        treeId,
+        rows,
+        setup: ready2.setup
+      });
+      setAll(facts, input.files);
+    };
+    if (ready2.tree === null) decideSetup(null);
+    else await withStores(commonDirOf(input.root), async (main2) => decideSetup(main2));
+    return finish(input.files, 0, void 0);
   }
-  let setup2 = null;
-  for (; ; ) {
-    const read7 = await keptAlive(daemons.commitRead(tree, [], by)).catch(String);
-    if (typeof read7 === "string") return { side: unknown3(`its commit daemon at ${at2}: ${read7}`) };
-    setup2 = read7.setup;
-    if (setup2.phase === "ready") return { tree };
-    if (setup2.phase === "failed")
-      return { side: unknown3(`the commit daemon's setup at ${at2} failed: ${setup2.text}`) };
-    if (setup2.phase === "changed") return { side: unknown3(changedText(setup2)) };
-    if (Date.now() >= by) return { side: unknown3(NOT_RUN_BUDGET) };
-    await keptAlive(sleep34(Math.min(SETUP_EVERY_MS, Math.max(0, by - Date.now()))));
+  const s = {
+    input,
+    tree: ready2.tree,
+    treeId: idOf3(ready2.tree),
+    commonDir: commonDirOf(input.root),
+    by
+  };
+  const listing = await wokenListing(s);
+  const needs = await greenNeeds(s);
+  if (typeof needs !== "function") {
+    const facts = daemonOpenFacts(null, {
+      commit: input.head,
+      treeId: s.treeId,
+      listing,
+      setup: needs
+    });
+    setAll(facts, input.files);
+    return finish(input.files, 0, void 0);
   }
-}
-async function greenNeeds(input, tree, by) {
-  const within4 = () => by - Date.now();
-  if (within4() <= 0) return unknown3(NOT_RUN_BUDGET);
-  const copied = input.named;
-  return keptAlive(needsOf({ root: input.root, commit: input.head, tree, copied, within: within4 })).catch(
-    (error) => within4() <= 0 ? unknown3(NOT_RUN_BUDGET) : unknown3(`the commit's tree at ${input.head.slice(0, 9)}: ${String(error)}`)
+  const needsByFile = /* @__PURE__ */ new Map();
+  for (const file of listing.keyed) {
+    const needed = needs(file);
+    if (needed !== null) needsByFile.set(testFileId(file.ref), needed);
+  }
+  const openFacts = daemonOpenFacts(null, {
+    commit: input.head,
+    treeId: s.treeId,
+    listing,
+    needs: needsByFile
+  });
+  const pending = /* @__PURE__ */ new Map();
+  for (const file of listing.keyed) {
+    const id = testFileId(file.ref);
+    const state = decide2(openFacts.side, openFacts.file(file.ref));
+    if (state.state === "no result") pending.set(id, file);
+    else if (state.state === "result" || state.state === "not comparable") {
+      files6.set(id, proofWords(state, words));
+    }
+  }
+  let ran = 0;
+  const owner2 = randomUUID23();
+  let asked = null;
+  const pick = (refs3, skipDone) => refs3.map((r) => pending.get(testFileId(r))).filter(
+    (f) => f !== void 0 && (!skipDone || !files6.has(testFileId(f.ref)))
   );
+  const value = await body2({
+    keyed: listing.keyed,
+    admit: async (refs3) => {
+      const toAsk = pick(refs3, false);
+      if (toAsk.length > 0 && asked === null) asked = await askGreen(s, toAsk, owner2);
+    },
+    run: async (refs3) => {
+      const toRun2 = pick(refs3, true);
+      if (toRun2.length > 0 && asked !== null) ran += await runGreen(s, asked, toRun2, owner2, files6);
+    }
+  });
+  const missing2 = input.files.filter((ref3) => !listing.keyed.some((k) => k.ref.path === ref3.path));
+  const refs2 = [...listing.keyed.map((f) => f.ref), ...missing2];
+  const blocked = refs2.filter((r) => !files6.has(testFileId(r)) && !pending.has(testFileId(r)));
+  const openFailed = missing2.length > 0 ? await openFailedOf(s) : void 0;
+  if (blocked.length > 0) await fillBlocked(s, listing, blocked, openFailed, files6);
+  setAll(
+    openFacts,
+    refs2.filter((r) => !files6.has(testFileId(r)))
+  );
+  return finish(refs2, ran, value);
 }
-function unlisted4(named4, keyed) {
-  return named4.filter((ref3) => !keyed.some((k) => k.ref.path === ref3.path));
+async function fillBlocked(s, listing, blocked, openFailed, files6) {
+  await withStores(s.commonDir, async (main2) => {
+    const keys = main2 === null ? [] : main2.testFileKeys.list(s.treeId);
+    const treeRoot = main2?.worktrees.get(s.treeId)?.root;
+    const facts = daemonOpenFacts(main2, {
+      commit: s.input.head,
+      treeId: s.treeId,
+      listing,
+      outageOf: listingOutage,
+      ...openFailed === void 0 ? {} : { openFailed }
+    });
+    for (const ref3 of blocked) {
+      const state = decide2(facts.side, facts.file(ref3));
+      const outage = blockedOutage(main2, s.treeId, keys, ref3, state);
+      files6.set(
+        testFileId(ref3),
+        proofWords(state, {
+          commit: s.input.head,
+          outage,
+          ...treeRoot === void 0 ? {} : { treeRoot }
+        })
+      );
+    }
+  });
 }
-function stored3(file) {
-  const records = "key" in file.at ? file.at.stored : [];
-  return { end: endOfRecords(records), from: "store", stored: true, notStored: null, runs: 0 };
-}
-function unknown3(reason3) {
-  return { end: { end: "unknown", reason: reason3 }, from: null, stored: false, notStored: null, runs: 0 };
+function blockedOutage(main2, treeId, keys, ref3, state) {
+  if (main2 === null || state.state !== "not determined") return null;
+  if (state.why.kind === "no runner lists it") return listingOutage(main2, treeId, keys, [ref3.path]);
+  if (state.why.kind === "unkeyed" || state.why.kind === "closure not stored") {
+    return storeOutage(main2, treeId, [ref3.path]);
+  }
+  return null;
 }
 
 // src/cli/proof-inputs.ts
@@ -138138,7 +138397,7 @@ function observedOf3(main2, ref3) {
 init_git();
 
 // src/cli/status-at.ts
-import { existsSync as existsSync94, realpathSync as realpathSync43 } from "node:fs";
+import { existsSync as existsSync93, realpathSync as realpathSync43 } from "node:fs";
 import { isAbsolute as isAbsolute36, relative as relative41, resolve as resolve55, sep as sep44 } from "node:path";
 init_version();
 init_git_layout();
@@ -138177,7 +138436,7 @@ init_transfer_rekey();
 import { createHash as createHash64 } from "node:crypto";
 import { mkdtempSync as mkdtempSync14, rmSync as rmSync44, writeFileSync as writeFileSync35 } from "node:fs";
 import { tmpdir as tmpdir17 } from "node:os";
-import { join as join229 } from "node:path";
+import { join as join228 } from "node:path";
 var MAP_KEY6 = {
   observed: observedMetaKey,
   observedDirect: observedDirectMetaKey,
@@ -138206,13 +138465,13 @@ function sameObserved(main2, bundle, file) {
   return sameList4(startup, exported2);
 }
 async function commitPolicy2(input) {
-  const dir2 = mkdtempSync14(join229(tmpdir17(), "squeal-at-policy-"));
+  const dir2 = mkdtempSync14(join228(tmpdir17(), "squeal-at-policy-"));
   try {
     if (input.blobs.has(POLICY_FILE)) {
       const args2 = ["cat-file", "blob", `${input.commit}:${POLICY_FILE}`];
       const blob = await gitCall(input.root, args2, { timeoutMs: 3e4 });
       if (blob.code !== 0) throw new Error(`squeal: cannot read ${POLICY_FILE} at ${input.commit}`);
-      writeFileSync35(join229(dir2, POLICY_FILE), blob.stdout);
+      writeFileSync35(join228(dir2, POLICY_FILE), blob.stdout);
     }
     return readPolicy(dir2);
   } finally {
@@ -138429,6 +138688,63 @@ function fileFacts(found4, inCommit2) {
     }
   };
 }
+function sideFacts(input) {
+  const { commit, change: change4, conditioned, forced } = input;
+  const side = {
+    source: "checkout",
+    commit,
+    ...change4 !== void 0 && change4 !== null ? { changed: change4 } : {},
+    onChanged: conditioned ? "not comparable (condition)" : "run unstored",
+    stored: forced ? "none" : "reusable"
+  };
+  const byKeyed = /* @__PURE__ */ new Map();
+  for (const item of input.keyed ?? []) {
+    byKeyed.set(testFileId(item.ref), item.at);
+  }
+  return {
+    side,
+    file: (ref3) => {
+      const id = testFileId(ref3);
+      const found4 = input.keys?.get(id) ?? byKeyed.get(id);
+      return sideFileFacts(id, found4, input);
+    }
+  };
+}
+function sideFileFacts(id, found4, input) {
+  if (found4 === void 0) {
+    return { inCommit: true, listing: { kind: "unlisted" } };
+  }
+  if ("key" in found4) {
+    const listing = { kind: "keyed", key: found4.key };
+    const records = found4.stored.map((record2) => ({
+      record: record2,
+      byTree: false
+    }));
+    const missing2 = input.missingImport?.get(id);
+    const needed = input.needs?.get(id);
+    return {
+      inCommit: true,
+      listing,
+      records,
+      ...recordsLackStage(found4.stored) ? { lacksStage: true } : {},
+      ...missing2 !== void 0 ? { missingImport: { path: missing2, code: input.commit } } : {},
+      ...needed !== void 0 ? { needs: needed } : {}
+    };
+  }
+  return {
+    inCommit: true,
+    listing: {
+      kind: "keyer",
+      reason: found4.notDetermined.reason,
+      detail: found4.notDetermined.detail
+    }
+  };
+}
+function recordsLackStage(stored3) {
+  return stored3.some(
+    (r) => r.outcome === "fail" && r.errors.some((error) => recordedKind(error) === "unstaged")
+  );
+}
 
 // src/cli/status-at-commit.ts
 init_reverse_index();
@@ -138602,7 +138918,7 @@ async function locate2(args2, io) {
 }
 function worktreeOf(io) {
   const given2 = resolve55(io.cwd ?? process.cwd());
-  const cwd = existsSync94(given2) ? realpathSync43(given2) : given2;
+  const cwd = existsSync93(given2) ? realpathSync43(given2) : given2;
   const root = findWorktreeRoot(cwd);
   const commonDir = root === null ? null : resolveCommonDir(root);
   if (root === null || commonDir === null) return `${cwd} is not in a git worktree`;
@@ -138832,9 +139148,9 @@ function endText2(side) {
   const { end } = side;
   const what = end.end === "unknown" ? end.reason.startsWith("not run") ? end.reason : `unknown (${end.reason})` : end.end === "prepare" ? "prepare failed" : end.end;
   const from = side.from === null ? "" : `, ${FROM_TEXT[side.from]}`;
-  const stored4 = side.from !== "run" ? "" : side.stored ? ", stored" : `, not stored (${side.notStored ?? ""})`;
+  const stored3 = side.from !== "run" ? "" : side.stored ? ", stored" : `, not stored (${side.notStored ?? ""})`;
   const runs2 = side.runs > 1 ? `, ${side.runs} runs` : "";
-  return `${what}${from}${stored4}${runs2}`;
+  return `${what}${from}${stored3}${runs2}`;
 }
 function failuresOf(end) {
   return end.end === "fail" ? end.failures : [];
@@ -139038,7 +139354,7 @@ function stopReruns(files6, args2, conditions, fromCwd) {
 import { execFileSync as execFileSync6 } from "node:child_process";
 import {
   chmodSync as chmodSync6,
-  existsSync as existsSync95,
+  existsSync as existsSync94,
   lstatSync as lstatSync15,
   mkdirSync as mkdirSync37,
   mkdtempSync as mkdtempSync15,
@@ -139048,7 +139364,7 @@ import {
   writeFileSync as writeFileSync36
 } from "node:fs";
 import { tmpdir as tmpdir18 } from "node:os";
-import { dirname as dirname87, join as join230, relative as relative42 } from "node:path";
+import { dirname as dirname87, join as join229, relative as relative42 } from "node:path";
 init_reverse_index();
 init_tree();
 async function sideKeys(options) {
@@ -139070,8 +139386,8 @@ async function sideKeys(options) {
       const prepare2 = async (checkout) => {
         copyIntoCheckout(checkout, source2.from, paths);
         for (const [path, target] of source2.links) {
-          unlinkSync5(join230(checkout.tree, path));
-          symlinkSync3(target, join230(checkout.tree, path));
+          unlinkSync5(join229(checkout.tree, path));
+          symlinkSync3(target, join229(checkout.tree, path));
         }
         for (const path of hidden) removeHidden(checkout.tree, path);
       };
@@ -139104,7 +139420,7 @@ function removeHidden(tree, path) {
     throw new CheckoutFailed("checkout", `--without ${path} is not a path inside the checkout`);
   let folder = tree;
   for (const part2 of parts3) {
-    folder = join230(folder, part2);
+    folder = join229(folder, part2);
     const stats = lstatSync15(folder, { throwIfNoEntry: false });
     if (stats === void 0) return;
     if (stats.isSymbolicLink() || !stats.isDirectory())
@@ -139113,13 +139429,13 @@ function removeHidden(tree, path) {
         `--without ${path} lies under ${stats.isSymbolicLink() ? "a link" : "a file"} in the checkout: ${relative42(tree, folder)}`
       );
   }
-  rmSync45(join230(folder, name3), { recursive: true, force: true });
+  rmSync45(join229(folder, name3), { recursive: true, force: true });
 }
 var MAX_BLOB_BYTES = 256 * 1024 * 1024;
 async function testSource(root, tests2, paths) {
   const unique2 = [...new Set(paths)];
   if (tests2 === null) {
-    const missing2 = new Set(unique2.filter((path) => !existsSync95(join230(root, path))));
+    const missing2 = new Set(unique2.filter((path) => !existsSync94(join229(root, path))));
     const written3 = unique2.filter((path) => !missing2.has(path));
     const none3 = { expected: /* @__PURE__ */ new Map(), links: /* @__PURE__ */ new Map() };
     return { from: root, absent: missing2, written: written3, ...none3, remove: () => {
@@ -139127,7 +139443,7 @@ async function testSource(root, tests2, paths) {
   }
   const commit = await resolveCommit2(root, tests2);
   const entries3 = await commitEntries(root, commit);
-  const from = mkdtempSync15(join230(tmpdir18(), "squeal-side-tests-"));
+  const from = mkdtempSync15(join229(tmpdir18(), "squeal-side-tests-"));
   const absentAt = /* @__PURE__ */ new Set();
   const written2 = [];
   const expected = /* @__PURE__ */ new Map();
@@ -139143,10 +139459,10 @@ async function testSource(root, tests2, paths) {
       maxBuffer: MAX_BLOB_BYTES,
       timeout: LS_TREE_TIMEOUT_MS
     });
-    mkdirSync37(dirname87(join230(from, path)), { recursive: true });
-    writeFileSync36(join230(from, path), bytes2);
+    mkdirSync37(dirname87(join229(from, path)), { recursive: true });
+    writeFileSync36(join229(from, path), bytes2);
     written2.push(path);
-    if (entry4.mode === "100755") chmodSync6(join230(from, path), 493);
+    if (entry4.mode === "100755") chmodSync6(join229(from, path), 493);
     if (entry4.mode === "120000") links.set(path, bytes2);
     expected.set(path, entry4);
   }
@@ -139164,41 +139480,47 @@ async function withSide(input, body2) {
   let changed2 = null;
   let value;
   let keyedRefs = [];
+  const missingByFile = /* @__PURE__ */ new Map();
+  const needsByFile = /* @__PURE__ */ new Map();
   const started2 = performance.now();
-  const forced = forcedReason(input);
+  const conditioned = hasConditions(input.conditions);
+  const forced = forcedReason(input) !== null;
+  const words = { commit: side.code };
   const beforeRemove = async (checkout, keyed, change4) => {
     changed2 = change4;
     keyedRefs = keyed.map((f) => f.ref);
+    missingByFile.clear();
+    needsByFile.clear();
     const needs = await needsOf({
       root: input.root,
       commit: side.code,
       tree: checkout.tree,
       copied: /* @__PURE__ */ new Set([...input.named, ...input.also])
     });
-    const pending = /* @__PURE__ */ new Map();
-    const broken = change4 !== null && hasConditions(input.conditions) ? `${changedText(change4)}; the condition is not known to hold` : null;
     for (const file of keyed) {
-      const id = testFileId(file.ref);
       if (!("key" in file.at)) continue;
-      if (broken !== null) {
-        files6.set(id, unknown4(broken));
-        continue;
-      }
+      const id = testFileId(file.ref);
       const loads2 = file.at.loads ?? [];
       const missing2 = missingImport(loads2, input.tests, input.code, input.named, input.source);
-      const needed = missing2 === null ? needs(file) : null;
-      if (missing2 !== null)
-        files6.set(id, unknown4(`imports ${missing2}, absent at ${side.code.slice(0, 9)}`));
-      else if (needed !== null) files6.set(id, unknown4(`needs ${needed}`));
-      else if (change4 === null && forced === null && reusable(file.at.stored))
-        files6.set(id, {
-          end: endOfRecords(file.at.stored),
-          from: "store",
-          stored: true,
-          notStored: null,
-          runs: 0
-        });
-      else pending.set(id, file);
+      if (missing2 !== null) missingByFile.set(id, missing2);
+      const needed = needs(file);
+      if (needed !== null) needsByFile.set(id, needed);
+    }
+    const facts = sideFacts({
+      commit: side.code,
+      keyed,
+      change: change4,
+      conditioned,
+      forced,
+      missingImport: missingByFile,
+      needs: needsByFile
+    });
+    const pending = /* @__PURE__ */ new Map();
+    for (const file of keyed) {
+      const id = testFileId(file.ref);
+      const state = decide2(facts.side, facts.file(file.ref));
+      if (state.state === "to run") pending.set(id, file);
+      else files6.set(id, proofWords(state, words));
     }
     const run10 = async (refs3) => {
       const toRun2 = refs3.map((ref3) => pending.get(testFileId(ref3))).filter((f) => f !== void 0 && !files6.has(testFileId(f.ref)));
@@ -139229,12 +139551,19 @@ async function withSide(input, body2) {
     installTimeoutMs: Math.min(INSTALL_TIMEOUT_MS2, left)
   });
   const refs2 = listed15 ? [...keyedRefs, ...unlistedOf2(input.files, keyedRefs)] : input.files;
+  const after3 = sideFacts({
+    commit: side.code,
+    keys,
+    change: changed2,
+    conditioned,
+    forced,
+    missingImport: missingByFile,
+    needs: needsByFile
+  });
   for (const ref3 of refs2) {
     const id = testFileId(ref3);
     if (files6.has(id)) continue;
-    const at2 = keys.get(id);
-    const why2 = at2 !== void 0 && "notDetermined" in at2 ? at2.notDetermined.detail : keyedRefs.some((r) => testFileId(r) === id) ? "not run (not needed)" : `no runner lists it at ${side.code.slice(0, 9)}`;
-    files6.set(id, unknown4(why2));
+    files6.set(id, proofWords(decide2(after3.side, after3.file(ref3)), words));
   }
   const checkoutMs = Math.round(performance.now() - started2);
   return { files: files6, refs: refs2, ran, changed: changed2, checkoutMs, value };
@@ -139244,12 +139573,6 @@ async function runSide(input) {
 }
 function unlistedOf2(named4, keyed) {
   return named4.filter((ref3) => !keyed.some((k) => k.path === ref3.path));
-}
-function reusable(stored4) {
-  return stored4.length > 0 && !lacksStage(endOfRecords(stored4));
-}
-function unknown4(reason3) {
-  return { end: { end: "unknown", reason: reason3 }, from: null, stored: false, notStored: null, runs: 0 };
 }
 
 // src/cli/proof.ts
@@ -139288,7 +139611,7 @@ async function proofCommand2(args2, io, options = {}) {
     );
   const proved = await prove(common, args2, base, head2, named4, at2);
   if ("usage" in proved) return fail3(proved.usage);
-  const fromCwd = (path) => relative43(cwd, join231(root, path)).split(sep45).join("/");
+  const fromCwd = (path) => relative43(cwd, join230(root, path)).split(sep45).join("/");
   const notRun = proved.files.filter(
     (f) => f.reason === "budget" || f.control?.end.end === "unknown" && f.control.end.reason === NOT_RUN_BUDGET
   ).length;
@@ -139354,10 +139677,10 @@ async function prove(common, args2, base, head2, named4, given2) {
       if (typeof kind2 === "object") return kind2;
       await open8.admit(proving);
       const sides2 = sidesOf2(kind2, base, head2);
-      const red = proving.length === 0 ? null : await sideOf2(common, sides2.red, proving, testSide, source2);
+      const red = proving.length === 0 ? null : await sideOf(common, sides2.red, proving, testSide, source2);
       const decided = red === null ? [] : proving.filter((ref3) => redCounts(endOf5(red.files, ref3).end, args2.redErrors));
       await open8.run(decided);
-      const control = hasConditions(common.conditions) && decided.length > 0 ? await sideOf2(
+      const control = hasConditions(common.conditions) && decided.length > 0 ? await sideOf(
         { ...common, conditions: NO_CONDITIONS },
         sides2.red,
         decided,
@@ -139402,7 +139725,7 @@ function withGreen(common, input, body2) {
     body2
   );
 }
-async function sideOf2(common, side, refs2, named4, source2) {
+async function sideOf(common, side, refs2, named4, source2) {
   const tests2 = await commitEntries(common.root, side.tests);
   const code = await commitEntries(common.root, side.code);
   const same5 = side.tests === side.code;
@@ -139645,22 +139968,22 @@ function cpuTime2(cpus3) {
 }
 
 // src/core/ps/flags.ts
-import { existsSync as existsSync97 } from "node:fs";
-import { dirname as dirname88, join as join236 } from "node:path";
+import { existsSync as existsSync96 } from "node:fs";
+import { dirname as dirname88, join as join235 } from "node:path";
 
 // src/core/daemon/codex-runtime-version.ts
-import { existsSync as existsSync96 } from "node:fs";
-import { join as join232 } from "node:path";
+import { existsSync as existsSync95 } from "node:fs";
+import { join as join231 } from "node:path";
 init_version();
 function codexRuntimeVersion(plugins, marketplace) {
   const installed2 = codexNewest(plugins, marketplace);
   if (installed2 === null) return null;
-  const root = join232(plugins, "cache", marketplace, "squeal", installed2);
-  const fixed = existsSync96(join232(root, "hooks", "hooks.json")) && (existsSync96(join232(root, "seed")) || !existsSync96(join232(root, "dist", "cli", "squeal.mjs")));
+  const root = join231(plugins, "cache", marketplace, "squeal", installed2);
+  const fixed = existsSync95(join231(root, "hooks", "hooks.json")) && (existsSync95(join231(root, "seed")) || !existsSync95(join231(root, "dist", "cli", "squeal.mjs")));
   if (!fixed) return installed2;
   const { current: current2, seed } = runtimeReadiness({
     pluginRoot: root,
-    data: join232(plugins, "data", `squeal-${marketplace}`)
+    data: join231(plugins, "data", `squeal-${marketplace}`)
   });
   if (current2.ready && current2.version !== null) {
     return seed.ready && seed.version !== null && isNewerVersion(seed.version, current2.version) ? seed.version : current2.version;
@@ -139676,7 +139999,7 @@ init_text();
 
 // src/core/ps/discover.ts
 import { readFileSync as readFileSync102, statSync as statSync51 } from "node:fs";
-import { isAbsolute as isAbsolute37, join as join234 } from "node:path";
+import { isAbsolute as isAbsolute37, join as join233 } from "node:path";
 init_paths4();
 init_git_layout();
 init_heartbeat();
@@ -139686,7 +140009,7 @@ init_paths();
 // src/core/ps/reads.ts
 init_slot();
 import { lstatSync as lstatSync16, readdirSync as readdirSync53 } from "node:fs";
-import { join as join233 } from "node:path";
+import { join as join232 } from "node:path";
 var NODE_COMMS = /* @__PURE__ */ new Set(["node-MainThread", "MainThread", "node"]);
 function names8(dir2) {
   try {
@@ -139703,7 +140026,7 @@ function lstatOrNull3(path) {
   }
 }
 function poolDirs(places) {
-  const userDir = join233(places.tempDir, `squeal-${places.uid}`);
+  const userDir = join232(places.tempDir, `squeal-${places.uid}`);
   const envs = places.runtimeDir === null ? [{}] : [{}, { XDG_RUNTIME_DIR: places.runtimeDir }];
   return [...new Set(envs.map((env) => slowSlotDir(env, userDir)))];
 }
@@ -139740,10 +140063,10 @@ var CACHE_INSTALL = /^(.*\/\.(claude|codex)\/plugins)\/cache\/([^/]+)\/squeal\/(
 var PACKAGE_INSTALL = /\/squeal-(pi|opencode)\/dist\/cli\/squeal\.mjs$/;
 var ANTIGRAVITY_INSTALL = /^(.*\/\.gemini)\/(?:config\/plugins\/squeal|antigravity-cli\/plugin_data\/squeal\/versions\/([^/]+))\/dist\//;
 var discover = (source2, table, places, locks = source2.locks()) => {
-  const unknown5 = [];
+  const unknown3 = [];
   if (locks === null) {
     const why2 = "they cannot be read: a phase is serving by its heartbeat, or unknown (D10)";
-    unknown5.push({ what: HOLDERS, why: why2 });
+    unknown3.push({ what: HOLDERS, why: why2 });
   }
   const daemons = [];
   const stores = [];
@@ -139758,12 +140081,12 @@ var discover = (source2, table, places, locks = source2.locks()) => {
     const daemon = found3(source2, row2, args2, at2, locks);
     if (daemon.worktreeId === null) {
       const why2 = daemon.root === null ? "no lock file is open and the root in its arguments is relative" : `no lock file is open and its root ${daemon.root} cannot be read`;
-      unknown5.push({ what: `daemon ${row2.pid} worktreeId`, why: why2 });
+      unknown3.push({ what: `daemon ${row2.pid} worktreeId`, why: why2 });
     }
     daemons.push(daemon);
   }
   const sockets = socketFiles(source2, places, daemons);
-  return { daemons, sockets, unknown: unknown5, ...stores.length === 0 ? {} : { storeProcesses: stores } };
+  return { daemons, sockets, unknown: unknown3, ...stores.length === 0 ? {} : { storeProcesses: stores } };
 };
 function lockedAgain(source2, discovery, [first2, second]) {
   const both = first2 !== null && second !== null;
@@ -139780,8 +140103,8 @@ function lockedAgain(source2, discovery, [first2, second]) {
   if (both) return { ...discovery, daemons, sockets };
   const [lost, read7] = first2 === null ? ["first", "second"] : ["second", "first"];
   const why2 = `the window's ${lost} /proc/locks reading cannot be read, so a lock the ${read7} misses is unknown, not absent: a phase is serving by its heartbeat, or unknown`;
-  const unknown5 = discovery.unknown.filter((u) => u.what !== HOLDERS);
-  return { daemons, sockets, unknown: [...unknown5, { what: HOLDERS, why: why2 }] };
+  const unknown3 = discovery.unknown.filter((u) => u.what !== HOLDERS);
+  return { daemons, sockets, unknown: [...unknown3, { what: HOLDERS, why: why2 }] };
 }
 function ownStartOn(source2) {
   const boot = source2.bootTime();
@@ -139889,7 +140212,7 @@ function installOf(script2) {
 function antigravityInstalled(script2) {
   const gemini = ANTIGRAVITY_INSTALL.exec(script2)?.[1];
   if (gemini === void 0) return null;
-  const manifest = join234(gemini, "config", "plugins", "squeal", "plugin.json");
+  const manifest = join233(gemini, "config", "plugins", "squeal", "plugin.json");
   try {
     const version2 = JSON.parse(readFileSync102(manifest, "utf8")).version;
     return { manifest, version: typeof version2 === "string" && version2 !== "" ? version2 : null };
@@ -139899,14 +140222,14 @@ function antigravityInstalled(script2) {
 }
 function socketFiles(source2, places, daemons) {
   const listeners = source2.unixListeners();
-  const dirs = /* @__PURE__ */ new Set([places.runtimeDir, join234(places.tempDir, `squeal-${places.uid}`)]);
+  const dirs = /* @__PURE__ */ new Set([places.runtimeDir, join233(places.tempDir, `squeal-${places.uid}`)]);
   const sockets = [];
   for (const dir2 of dirs) {
     if (dir2 === null) continue;
     for (const name3 of names8(dir2)) {
       const worktreeId = socketWorktreeId(name3);
       if (worktreeId === null) continue;
-      const path = join234(dir2, name3);
+      const path = join233(dir2, name3);
       let stat11;
       try {
         stat11 = statSync51(path);
@@ -139932,7 +140255,7 @@ function holderOf5(daemons, worktreeId) {
 init_slot_files();
 init_paths();
 init_text();
-import { join as join235 } from "node:path";
+import { join as join234 } from "node:path";
 
 // src/core/ps/render-units.ts
 var KIB = 1024;
@@ -139997,20 +140320,20 @@ var WAITER_LOCK = /^waiter-.+\.sqlite$/;
 var PERMIT = /^pool\.(\d+)\.lock$/;
 var MARK3 = /^pool\.mark\.[^.]+$/;
 function fileFlags(model) {
-  const unknown5 = [];
+  const unknown3 = [];
   return {
-    files: [...staleSockets(model, unknown5), ...stalePoolMarks(model)],
+    files: [...staleSockets(model, unknown3), ...stalePoolMarks(model)],
     unflagged: unflagged(model),
-    unknown: unknown5
+    unknown: unknown3
   };
 }
-function staleSockets(model, unknown5) {
+function staleSockets(model, unknown3) {
   const flags3 = [];
   for (const socket of model.discovery.sockets) {
     if (socket.daemonPid !== null) continue;
     if (socket.listening === true) {
       const why2 = `a process listens at it, but no daemon of worktree ${socket.worktreeId} was found`;
-      unknown5.push({ what: `socket ${socket.path}`, why: why2 });
+      unknown3.push({ what: `socket ${socket.path}`, why: why2 });
       continue;
     }
     flags3.push({
@@ -140029,7 +140352,7 @@ function stalePoolMarks(model) {
   for (const dir2 of poolDirs(model.places)) {
     for (const name3 of names8(dir2)) {
       if (!MARK3.test(name3)) continue;
-      const path = join235(dir2, name3);
+      const path = join234(dir2, name3);
       const stat11 = lstatOrNull3(path);
       if (stat11 === null || !stat11.isFile() || model.now - stat11.mtimeMs <= SLOT_WAITER_FRESH_MS)
         continue;
@@ -140080,8 +140403,8 @@ function unflagged(model) {
   });
 }
 function sessionDirs(places) {
-  const dirs = [join235(places.tempDir, `squeal-${places.uid}`, "squeal-sessions")];
-  if (places.runtimeDir !== null) dirs.push(join235(places.runtimeDir, "squeal-sessions"));
+  const dirs = [join234(places.tempDir, `squeal-${places.uid}`, "squeal-sessions")];
+  if (places.runtimeDir !== null) dirs.push(join234(places.runtimeDir, "squeal-sessions"));
   return dirs;
 }
 
@@ -140196,14 +140519,14 @@ var NO_LOCKS = "the source has no lock state (D10)";
 var ONE_READING = "one of the window's two /proc/locks readings cannot be read, so a lock the other misses is unknown, not absent";
 var NO_MARKS = "the source reads no marks (D10)";
 var flag2 = (model) => {
-  const unknown5 = [];
+  const unknown3 = [];
   const named4 = /* @__PURE__ */ new Set();
   const name3 = (what, why2) => {
     if (named4.has(`${what}
 ${why2}`)) return;
     named4.add(`${what}
 ${why2}`);
-    unknown5.push({ what, why: why2 });
+    unknown3.push({ what, why: why2 });
   };
   const { source: source2 } = model;
   if (model.locksRead !== "both")
@@ -140240,7 +140563,7 @@ ${why2}`);
     orphans: orphans(c),
     files: files6.files,
     unflagged: files6.unflagged,
-    unknown: [...unknown5, ...files6.unknown]
+    unknown: [...unknown3, ...files6.unknown]
   };
 };
 function drainLeftMs(work, now) {
@@ -140269,7 +140592,7 @@ function daemonFlags(c, d) {
     if (gone6 !== null) add3("root-gone", gone6, kill);
   }
   const bundle = bundleOf2(d.script);
-  if (!existsSync97(bundle)) add3("install-gone", `its bundle ${bundle} is missing`, stop2);
+  if (!existsSync96(bundle)) add3("install-gone", `its bundle ${bundle} is missing`, stop2);
   const older = olderOf(c, d, work);
   const life = phase === "serving" && work?.record != null ? lifeOf2(c, pid, work, work.record.heartbeatIntervalMs) : null;
   let state = life?.state ?? null;
@@ -140294,7 +140617,7 @@ function daemonFlags(c, d) {
   if (life?.flag != null) add3(life.flag.flag, life.flag.reason, stop2);
   for (const reason3 of deadConsumers(c, pid)) add3("dead-consumer", reason3, null);
   const home = model.places.home;
-  const installed2 = d.harness !== null && within3(d.script, home) || within3(d.script, join236(home, ".local"));
+  const installed2 = d.harness !== null && within3(d.script, home) || within3(d.script, join235(home, ".local"));
   if (!installed2 && d.root !== null && within3(d.root, model.places.tempDir)) {
     if (age3 === null) c.name(`daemon ${pid} flag not-installed`, NO_BOOT);
     else if (age3 > NOT_INSTALLED_MS)
@@ -140310,14 +140633,14 @@ function noLockBound(d) {
   return d.lockWaitMs + NO_LOCK_MARGIN_MS;
 }
 function rootGone(root) {
-  if (!existsSync97(root)) return `its root ${root} is missing`;
+  if (!existsSync96(root)) return `its root ${root} is missing`;
   let linked;
   try {
     linked = linkedWorktreeDir(root);
   } catch {
     return null;
   }
-  return linked !== null && !existsSync97(linked) ? `the gitdir ${linked} its .git names is missing` : null;
+  return linked !== null && !existsSync96(linked) ? `the gitdir ${linked} its .git names is missing` : null;
 }
 function bundleOf2(script2) {
   const at2 = script2.lastIndexOf("/dist/");
@@ -140504,8 +140827,8 @@ function within3(path, dir2) {
 }
 
 // src/core/ps/locks.ts
-import { existsSync as existsSync98 } from "node:fs";
-import { join as join237 } from "node:path";
+import { existsSync as existsSync97 } from "node:fs";
+import { join as join236 } from "node:path";
 init_paths();
 var PS_LOCKS_VERSION = 1;
 function readLocks(source2, places, repo) {
@@ -140520,10 +140843,10 @@ function readLocks(source2, places, repo) {
   return { version: PS_LOCKS_VERSION, repositories: repositories2 };
 }
 function codeStoreOf(commonDir) {
-  return join237(storePaths(commonDir).dir, "code.sqlite");
+  return join236(storePaths(commonDir).dir, "code.sqlite");
 }
 function lockedFile(source2, path) {
-  return { path, exists: existsSync98(path), holders: holdersFrom(source2, path) ?? null };
+  return { path, exists: existsSync97(path), holders: holdersFrom(source2, path) ?? null };
 }
 function renderLocks(locks, cwd) {
   if (locks.repositories.length === 0) {
@@ -140532,7 +140855,7 @@ function renderLocks(locks, cwd) {
   }
   const lines = ["Write locks of each Squeal store, from /proc/locks:", ""];
   for (const r of locks.repositories) {
-    lines.push(`${join237(r.commonDir, "squeal")}${r.current ? " (this repository)" : ""}`);
+    lines.push(`${join236(r.commonDir, "squeal")}${r.current ? " (this repository)" : ""}`);
     lines.push(...fileLines3("store.sqlite", r.store), ...fileLines3("code.sqlite", r.codeStore));
   }
   const files6 = locks.repositories.flatMap((r) => [r.store, r.codeStore]);
@@ -140859,7 +141182,7 @@ init_background();
 init_config_file();
 init_user_config();
 init_slot_files();
-import { join as join238 } from "node:path";
+import { join as join237 } from "node:path";
 init_source();
 var hostTotals = (first2, second) => {
   const a = first2.cpuTime;
@@ -140934,12 +141257,12 @@ function capacityOf(path, cpus3) {
 function permitFiles(places) {
   const files6 = [];
   const add3 = (dir2, permit) => {
-    for (const name3 of names8(dir2)) if (permit.test(name3)) files6.push(join238(dir2, name3));
+    for (const name3 of names8(dir2)) if (permit.test(name3)) files6.push(join237(dir2, name3));
   };
   for (const base of poolDirs(places)) {
     add3(base, PERMIT2);
     for (const name3 of names8(base)) {
-      const dir2 = join238(base, name3);
+      const dir2 = join237(base, name3);
       if (isRepositorySlotDir(dir2)) add3(dir2, REPOSITORY_PERMIT);
     }
   }
@@ -141399,7 +141722,7 @@ function machineOf2(records, target, worktreeId) {
 }
 
 // src/core/ps/work.ts
-import { existsSync as existsSync99, statSync as statSync52 } from "node:fs";
+import { existsSync as existsSync98, statSync as statSync52 } from "node:fs";
 import { DatabaseSync as DatabaseSync15 } from "node:sqlite";
 init_policy2();
 init_harness_process();
@@ -141414,13 +141737,13 @@ var BUSY_TIMEOUT_MS = 100;
 var READS_SCHEMA = 1;
 var readWork = (source2, table, daemons) => {
   const work = /* @__PURE__ */ new Map();
-  const unknown5 = [];
+  const unknown3 = [];
   const namespace2 = source2.pidNamespace();
   const ownStart = ownStartOn(source2);
   for (const [path, group] of byStore(daemons)) {
     const store = openReadOnly3(path);
     if (typeof store === "string") {
-      for (const d of group) unknown5.push({ what: `daemon ${d.row.pid} work`, why: store });
+      for (const d of group) unknown3.push({ what: `daemon ${d.row.pid} work`, why: store });
       continue;
     }
     const { db, file } = store;
@@ -141447,13 +141770,13 @@ var readWork = (source2, table, daemons) => {
     }
     if (file !== null && changed(path, file)) {
       const why2 = `its store ${path} changed while it was read without its WAL`;
-      for (const d of group) unknown5.push({ what: `daemon ${d.row.pid} work`, why: why2 });
+      for (const d of group) unknown3.push({ what: `daemon ${d.row.pid} work`, why: why2 });
       continue;
     }
     for (const [pid, w2] of read7) work.set(pid, w2);
-    unknown5.push(...named4);
+    unknown3.push(...named4);
   }
-  return { work, unknown: unknown5 };
+  return { work, unknown: unknown3 };
 };
 function byStore(daemons) {
   const stores = /* @__PURE__ */ new Map();
@@ -141468,7 +141791,7 @@ function openReadOnly3(path) {
   try {
     const file = statSync52(path, { bigint: true });
     const wal = statSync52(`${path}-wal`, { throwIfNoEntry: false });
-    const held4 = wal !== void 0 && existsSync99(`${path}-shm`);
+    const held4 = wal !== void 0 && existsSync98(`${path}-shm`);
     if (!held4 && (wal?.size ?? 0) > 0)
       return `its store ${path} has a WAL whose commits cannot be read without creating its -shm`;
     db = new DatabaseSync15(held4 ? path : immutableUrl(path), { readOnly: true });
@@ -141499,9 +141822,9 @@ function openRuns2(db) {
   }
   return byWorktree;
 }
-function readOne(db, d, runsOf2, table, namespace2, ownStart, unknown5) {
+function readOne(db, d, runsOf2, table, namespace2, ownStart, unknown3) {
   const id = d.worktreeId;
-  const name3 = (what, why2) => unknown5.push({ what: `daemon ${d.row.pid} ${what}`, why: why2 });
+  const name3 = (what, why2) => unknown3.push({ what: `daemon ${d.row.pid} ${what}`, why: why2 });
   const meta = (row3, what, decode2, absent4) => {
     const key3 = worktreeMetaKey(row3, id);
     const text3 = get2(db, "SELECT value FROM meta WHERE key = ?", key3)?.value;
@@ -141688,12 +142011,12 @@ async function takeSnapshot(options) {
   const read7 = await readWindow2(options);
   const shape = shapeOf3(read7, options.flag(read7.model), options);
   let checkouts = [];
-  let unknown5 = shape.unknown;
+  let unknown3 = shape.unknown;
   try {
     checkouts = readCheckouts(options.places, options.repo);
   } catch (error) {
     const why2 = error instanceof Error ? error.message : String(error);
-    unknown5 = [...unknown5, { what: "checkouts", why: `not read: ${why2}` }];
+    unknown3 = [...unknown3, { what: "checkouts", why: `not read: ${why2}` }];
   }
   const flags3 = checkouts.reduce((n, c) => n + c.flags.length, 0);
   const storeProcesses = read7.model.discovery.storeProcesses ?? [];
@@ -141704,7 +142027,7 @@ async function takeSnapshot(options) {
     storeProcesses,
     ...containers,
     flags: shape.flags + flags3,
-    unknown: unknown5
+    unknown: unknown3
   };
 }
 async function readWindow2(o) {
@@ -141850,8 +142173,8 @@ ${USAGE7}`);
 }
 function parseArgs(args2) {
   const known4 = /* @__PURE__ */ new Set(["--repo", "--full", "--json", "--locks"]);
-  const unknown5 = args2.find((a) => !known4.has(a));
-  if (unknown5 !== void 0) return `unknown option "${unknown5}"`;
+  const unknown3 = args2.find((a) => !known4.has(a));
+  if (unknown3 !== void 0) return `unknown option "${unknown3}"`;
   if (args2.includes("--locks") && args2.includes("--full"))
     return "--full does not apply to --locks";
   return {
@@ -141918,8 +142241,8 @@ import { relative as relative44, resolve as resolve57 } from "node:path";
 
 // src/core/reach/modules.ts
 init_lexer();
-import { existsSync as existsSync100, readFileSync as readFileSync103 } from "node:fs";
-import { join as join239, posix as posix30 } from "node:path";
+import { existsSync as existsSync99, readFileSync as readFileSync103 } from "node:fs";
+import { join as join238, posix as posix30 } from "node:path";
 
 // src/core/reach/chains.ts
 init_compare();
@@ -142026,7 +142349,7 @@ var LEXED = /\.(?:[mc]?[jt]s|[jt]sx)$/;
 function lex(root, path) {
   if (!LEXED.test(path)) return null;
   try {
-    const [imports2, exports, facade] = parse8(readFileSync103(join239(root, path), "utf8"), path);
+    const [imports2, exports, facade] = parse8(readFileSync103(join238(root, path), "utf8"), path);
     const values = imports2.filter(
       (i3) => (i3.type === "static" || i3.type === "reexport-star") && !i3.typeOnly
     );
@@ -142055,7 +142378,7 @@ function moduleFacts(root, graph) {
     hasBytes(path) {
       let known4 = present3.get(path);
       if (known4 === void 0) {
-        known4 = existsSync100(join239(root, path));
+        known4 = existsSync99(join238(root, path));
         present3.set(path, known4);
       }
       return known4;
@@ -143102,10 +143425,10 @@ function testEntries(analysis) {
       via,
       avoidablePairSeconds: seconds7 * t.uncalled
     };
-    const unknown5 = t.test.coverage.kind === "unknown";
+    const unknown3 = t.test.coverage.kind === "unknown";
     return {
       entry: entry4,
-      rank: seconds7 * (unknown5 ? t.imports : t.uncalled),
+      rank: seconds7 * (unknown3 ? t.imports : t.uncalled),
       all: seconds7 * t.sources
     };
   });
@@ -143445,10 +143768,10 @@ function entryName2(entry4) {
   return `${entry4.files.length} files in ${entry4.folder}/${via}`;
 }
 function ordered(entry4) {
-  const unknown5 = `on import paths with called unknown ${secs(entry4.unknownSeconds)}`;
+  const unknown3 = `on import paths with called unknown ${secs(entry4.unknownSeconds)}`;
   if (entry4.unknownSeconds === 0) return `avoidable ${secs(entry4.avoidableSeconds)}`;
-  if (entry4.avoidableSeconds === 0) return unknown5;
-  return `avoidable ${secs(entry4.avoidableSeconds)}, ${unknown5}`;
+  if (entry4.avoidableSeconds === 0) return unknown3;
+  return `avoidable ${secs(entry4.avoidableSeconds)}, ${unknown3}`;
 }
 function advice(entry4, indent2) {
   return [
@@ -143654,7 +143977,7 @@ init_prune3();
 init_prune_unused2();
 init_settings();
 init_slot_lease();
-import { existsSync as existsSync101, realpathSync as realpathSync44 } from "node:fs";
+import { existsSync as existsSync100, realpathSync as realpathSync44 } from "node:fs";
 import { resolve as resolve58, sep as sep46 } from "node:path";
 
 // src/cli/remote-list.ts
@@ -143833,7 +144156,7 @@ async function sleep36(io, env, worktree, deps) {
   const read7 = machinesOf(io, env);
   if (read7 === null) return FAILED2;
   const asked = resolve58(io.cwd ?? process.cwd(), worktree ?? ".");
-  const path = existsSync101(asked) ? realpathSync44(asked) : asked;
+  const path = existsSync100(asked) ? realpathSync44(asked) : asked;
   const records = recordsOf2(read7.machines, path);
   if (records.length === 0) {
     io.stderr(`squeal remote sleep: no remote machine is tracked for ${path}
@@ -143996,8 +144319,8 @@ init_json();
 init_open();
 init_paths();
 init_paths5();
-import { existsSync as existsSync102, lstatSync as lstatSync17, readdirSync as readdirSync54, readFileSync as readFileSync104, rmSync as rmSync46 } from "node:fs";
-import { basename as basename46, dirname as dirname90, join as join240 } from "node:path";
+import { existsSync as existsSync101, lstatSync as lstatSync17, readdirSync as readdirSync54, readFileSync as readFileSync104, rmSync as rmSync46 } from "node:fs";
+import { basename as basename46, dirname as dirname90, join as join239 } from "node:path";
 import { setTimeout as sleep37 } from "node:timers/promises";
 var STOP_WAIT_MS = 5e3;
 var PARTIAL_EXIT = 3;
@@ -144016,7 +144339,7 @@ async function removeCommand(args2, io, options = {}) {
     return 1;
   }
   const storeDir = storePaths(commonDir).dir;
-  const configPath2 = join240(root, "squeal.config.json");
+  const configPath2 = join239(root, "squeal.config.json");
   const removed = [];
   const failed7 = [];
   const remove2 = (path, line) => {
@@ -144028,7 +144351,7 @@ async function removeCommand(args2, io, options = {}) {
       failed7.push(`${path}: could not delete it (${code}); delete it by hand`);
     }
   };
-  if (existsSync102(storeDir)) {
+  if (existsSync101(storeDir)) {
     const worktrees = recordedWorktrees(commonDir);
     const stopped2 = [];
     for (const worktree of worktrees) if (await askToStop(worktree)) stopped2.push(worktree.root);
@@ -144051,7 +144374,7 @@ ${stopped2.map((r) => `  ${r}
       for (const lock2 of locks) lock2.release();
     }
   }
-  if (config && existsSync102(configPath2)) {
+  if (config && existsSync101(configPath2)) {
     const tracked = await isTracked(root, "squeal.config.json");
     remove2(
       configPath2,
@@ -144059,7 +144382,7 @@ ${stopped2.map((r) => `  ${r}
     );
   }
   for (const edit of removeBlocks(root, await blockFiles(root))) {
-    const path = join240(root, edit.path);
+    const path = join239(root, edit.path);
     if (edit.result === "unterminated") {
       failed7.push(
         `${path}: its Squeal block begins at line ${edit.line} with no end marker; delete it by hand`
@@ -144079,7 +144402,7 @@ ${removed.map((line) => `  ${line}
   io.stdout("Still there:\n");
   for (const line of failed7) io.stdout(`  ${line}
 `);
-  if (existsSync102(configPath2)) {
+  if (existsSync101(configPath2)) {
     io.stdout(
       `  ${configPath2}: the next Claude Code session here starts Squeal again. It is committed; delete it, or run squeal remove --config.
 `
@@ -144097,7 +144420,7 @@ ${removed.map((line) => `  ${line}
 function pluginLine(root) {
   let settings = null;
   try {
-    settings = JSON.parse(readFileSync104(join240(root, ".claude", "settings.json"), "utf8"));
+    settings = JSON.parse(readFileSync104(join239(root, ".claude", "settings.json"), "utf8"));
   } catch {
   }
   const keys = (field, names9) => {
@@ -144123,7 +144446,7 @@ async function isTracked(root, path) {
 }
 async function otherConfigs(root) {
   const out2 = await runGit(root, ["worktree", "list", "--porcelain", "-z"]).catch(() => "");
-  return splitNul(out2).filter((field) => field.startsWith("worktree ") && field !== `worktree ${root}`).map((field) => join240(field.slice("worktree ".length), "squeal.config.json")).filter((path) => existsSync102(path));
+  return splitNul(out2).filter((field) => field.startsWith("worktree ") && field !== `worktree ${root}`).map((field) => join239(field.slice("worktree ".length), "squeal.config.json")).filter((path) => existsSync101(path));
 }
 function recordedWorktrees(commonDir) {
   const store = openStore(commonDir, { create: false, busyTimeoutMs: CLI_SOCKET_TIMEOUT_MS });
@@ -144135,7 +144458,7 @@ function recordedWorktrees(commonDir) {
   }
 }
 async function askToStop(worktree) {
-  const socketPath = existsSync102(worktree.root) ? (await locateDaemon(worktree.root, CLI_SOCKET_TIMEOUT_MS, { record: worktree.daemon })).socketPath : worktree.daemon?.socketPath ?? socketPathFor(worktree.id);
+  const socketPath = existsSync101(worktree.root) ? (await locateDaemon(worktree.root, CLI_SOCKET_TIMEOUT_MS, { record: worktree.daemon })).socketPath : worktree.daemon?.socketPath ?? socketPathFor(worktree.id);
   const response = await askDaemon(socketPath, { type: "stop" }).catch(() => null);
   return response?.ok === true;
 }
@@ -144151,7 +144474,7 @@ async function holdDaemonLocks(commonDir, waitMs) {
   const held4 = [];
   const deadline = Date.now() + waitMs;
   for (const name3 of ordered2) {
-    const lockPath = join240(locksDir, name3);
+    const lockPath = join239(locksDir, name3);
     const store = storeProcessLockFile(name3);
     for (; ; ) {
       if (store !== null) await askStoreProcessToStop(commonDir, store, deadline);
@@ -144181,7 +144504,7 @@ async function askStoreProcessToStop(commonDir, file, deadline) {
   await askDaemon(socketPath, { type: "stop" }, timeoutMs).catch(() => null);
 }
 function tempDirs(commonDir, worktrees) {
-  if (!existsSync102(join240(storePaths(commonDir).dir, "repository-id"))) return [];
+  if (!existsSync101(join239(storePaths(commonDir).dir, "repository-id"))) return [];
   const uid = currentUid();
   const dirs = [];
   for (const { root } of worktrees) {
@@ -144190,7 +144513,7 @@ function tempDirs(commonDir, worktrees) {
     if (isPrivate(scratch.userDir, uid)) {
       const tmp = dirname90(scratch.tempDir);
       dirs.push(...entries2(tmp).filter((path) => isOwnDir(path, uid, `${scratch.tempDir}.old-`)));
-      if (existsSync102(scratch.tempDir)) dirs.push(scratch.tempDir);
+      if (existsSync101(scratch.tempDir)) dirs.push(scratch.tempDir);
     }
     const fallback2 = `${userTmpDir(uid)}-${key3}-`;
     dirs.push(...entries2(dirname90(fallback2)).filter((path) => isOwnDir(path, uid, fallback2)));
@@ -144211,7 +144534,7 @@ function isOwnDir(path, uid, prefix) {
   return stat11?.isDirectory() === true && stat11.uid === uid;
 }
 function entries2(dir2) {
-  return safeList2(dir2).map((name3) => join240(dir2, name3));
+  return safeList2(dir2).map((name3) => join239(dir2, name3));
 }
 function safeList2(dir2) {
   try {
@@ -144281,7 +144604,7 @@ ${USAGE10}`);
   const deadline = Date.now() + boundMs;
   const write5 = (fn) => opened4.write(fn, deadline);
   let refused = 0;
-  let unlisted5 = 0;
+  let unlisted4 = 0;
   try {
     const keys = store.testFileKeys.list(worktreeId);
     for (const path of parsed4.paths) {
@@ -144290,7 +144613,7 @@ ${USAGE10}`);
       const shown3 = rel2 ?? path;
       const where3 = { root, worktreeId, shown: shown3, write: write5 };
       const answer4 = row2 === void 0 || row2.key === null ? { ok: false, ...notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: path }, keys) } : parsed4.kind === "cancel" ? await cancelLine(store, row2, where3) : await askLine(store, row2, where3, parsed4.reason, sessionOf(io), load);
-      if (answer4.unlisted === true) unlisted5++;
+      if (answer4.unlisted === true) unlisted4++;
       else if (!answer4.ok) refused++;
       io.stdout(`${answer4.text}
 `);
@@ -144298,8 +144621,8 @@ ${USAGE10}`);
   } finally {
     store.close();
   }
-  if (refused + unlisted5 < parsed4.paths.length) io.stdout(await tellDaemon(root));
-  return refused > 0 ? 1 : unlisted5 > 0 ? 3 : 0;
+  if (refused + unlisted4 < parsed4.paths.length) io.stdout(await tellDaemon(root));
+  return refused > 0 ? 1 : unlisted4 > 0 ? 3 : 0;
 }
 function parse17(args2) {
   let reason3 = null;
@@ -144401,15 +144724,15 @@ async function noResultLine(input) {
   }
   const answer4 = await write5(() => askNoResultRun(store, ask2));
   if (isBusyAnswer(answer4)) return busyLine("Not queued", shown3, answer4);
-  const unknown5 = unknownOf4(store, row2, own2, where3, states);
-  const held4 = fileOutage(store, worktreeId, unknown5.notRun);
+  const unknown3 = unknownOf4(store, row2, own2, where3, states);
+  const held4 = fileOutage(store, worktreeId, unknown3.notRun);
   if (answer4.kind === "joined") {
     return {
       ok: true,
       text: unbound !== null ? `${shown3} has a run asked at its inputs already, not started: ${unbound}.` : held4 === null ? `${shown3} has a run asked at its inputs already, pending, so nothing more is queued. ${waitText3(shown3)}` : `${shown3} has a run asked at its inputs already, not started: ${heldRunText(held4)} ${waitText3(shown3)}`
     };
   }
-  const state = noResultText(own2, unknown5.reason);
+  const state = noResultText(own2, unknown3.reason);
   if (held4 !== null) {
     return {
       ok: true,
@@ -144604,9 +144927,9 @@ async function runCommand4(args2, io, internal = {}) {
   const wait = takeAllWait(args2);
   const group = groupArgs(lanes, wait);
   if (group !== null) return runGroupCommand(group, io, USAGE11);
-  const unknown5 = typeof wait === "string" ? [] : wait.rest.filter((a) => a !== "--force" && !LANE_FLAGS.includes(a));
-  if (typeof wait === "string" || lanes === null || unknown5.length > 0) {
-    const problem = typeof wait === "string" ? wait : unknown5.length > 0 ? `unknown argument "${unknown5[0]}"` : "--all, --fast or --slow is required";
+  const unknown3 = typeof wait === "string" ? [] : wait.rest.filter((a) => a !== "--force" && !LANE_FLAGS.includes(a));
+  if (typeof wait === "string" || lanes === null || unknown3.length > 0) {
+    const problem = typeof wait === "string" ? wait : unknown3.length > 0 ? `unknown argument "${unknown3[0]}"` : "--all, --fast or --slow is required";
     io.stderr(`squeal run: ${problem}
 ${USAGE11}`);
     return 2;
@@ -145161,18 +145484,18 @@ import {
   symlink,
   writeFile as writeFile5
 } from "node:fs/promises";
-import { basename as basename48, dirname as dirname92, join as join243 } from "node:path";
+import { basename as basename48, dirname as dirname92, join as join242 } from "node:path";
 
 // src/core/runner-host/remote/tree-git.ts
 init_tree_wire();
 import { spawn as spawn23 } from "node:child_process";
-import { existsSync as existsSync103 } from "node:fs";
-import { join as join241 } from "node:path";
+import { existsSync as existsSync102 } from "node:fs";
+import { join as join240 } from "node:path";
 var SHA1_HEX = /^[0-9a-f]{40}$/;
 async function materializeFromGit(root, entries3, writeEntry) {
   const done = /* @__PURE__ */ new Set();
-  const gitDir = join241(root, ".git");
-  if (entries3.length === 0 || !existsSync103(gitDir)) return done;
+  const gitDir = join240(root, ".git");
+  if (entries3.length === 0 || !existsSync102(gitDir)) return done;
   const byBlob = /* @__PURE__ */ new Map();
   for (const entry4 of entries3) {
     if (!SHA1_HEX.test(entry4.blob)) continue;
@@ -145278,11 +145601,11 @@ init_tree_install();
 // src/core/runner-host/remote/tree-owner.ts
 import { readFileSync as readFileSync105 } from "node:fs";
 import { mkdir as mkdir6, readdir as readdir12, rename as rename5, rm as rm7, writeFile as writeFile4 } from "node:fs/promises";
-import { basename as basename47, dirname as dirname91, join as join242 } from "node:path";
+import { basename as basename47, dirname as dirname91, join as join241 } from "node:path";
 var KEPT_TMP = /* @__PURE__ */ new Set(["coverage"]);
 async function handOver(root, owner2, given2, live) {
   const state = dirname91(root);
-  const at2 = join242(state, "owner.json");
+  const at2 = join241(state, "owner.json");
   const before5 = readOwner(at2);
   if (before5 === owner2.worktreeId) return { switched: false, deleted: 0 };
   if (owner2.sole === true) await removeOtherTrees(state);
@@ -145291,11 +145614,11 @@ async function handOver(root, owner2, given2, live) {
   if (switched) {
     deleted = await sweep2(root, given2);
     await empty2(
-      join242(state, "tmp"),
+      join241(state, "tmp"),
       (name3) => KEPT_TMP.has(name3),
       () => false
     );
-    await empty2(join242(state, "runs"), () => false, live);
+    await empty2(join241(state, "runs"), () => false, live);
   }
   const next = `${at2}.${process.pid}.squeal-part`;
   await writeFile4(next, `${JSON.stringify({ worktreeId: owner2.worktreeId })}
@@ -145319,7 +145642,7 @@ async function sweep2(root, given2) {
   }
   let deleted = 0;
   const walk8 = async (rel2) => {
-    const dir2 = rel2 === "" ? root : join242(root, rel2);
+    const dir2 = rel2 === "" ? root : join241(root, rel2);
     const found4 = await readdir12(dir2, { withFileTypes: true }).catch(() => []);
     let kept6 = false;
     for (const entry4 of found4) {
@@ -145327,12 +145650,12 @@ async function sweep2(root, given2) {
       if (entry4.name === "node_modules" || rel2 === "" && entry4.name === ".git") kept6 = true;
       else if (entry4.isDirectory()) {
         if (await walk8(path) && !parents.has(path)) {
-          await rm7(join242(root, path), { recursive: true, force: true });
+          await rm7(join241(root, path), { recursive: true, force: true });
           deleted += 1;
         } else kept6 = true;
       } else if (given2.has(path)) kept6 = true;
       else {
-        await rm7(join242(root, path), { force: true });
+        await rm7(join241(root, path), { force: true });
         deleted += 1;
       }
     }
@@ -145345,7 +145668,7 @@ async function empty2(dir2, kept6, live) {
   const found4 = await readdir12(dir2, { withFileTypes: true }).catch(() => []);
   for (const entry4 of found4) {
     if (live(entry4.name)) continue;
-    const at2 = join242(dir2, entry4.name);
+    const at2 = join241(dir2, entry4.name);
     if (entry4.isDirectory() && kept6(entry4.name)) {
       await empty2(
         at2,
@@ -145362,7 +145685,7 @@ async function removeOtherTrees(state) {
   const trees = dirname91(state);
   const own2 = basename47(state);
   for (const name3 of await readdir12(trees).catch(() => [])) {
-    if (name3 !== own2) await rm7(join242(trees, name3), { recursive: true, force: true });
+    if (name3 !== own2) await rm7(join241(trees, name3), { recursive: true, force: true });
   }
 }
 
@@ -145370,8 +145693,8 @@ async function removeOtherTrees(state) {
 init_tree_wire();
 function createTreeHost(root, output, env = process.env, tools2) {
   const state = dirname92(root);
-  const recordPath = join243(state, "files.json");
-  const installedPath = join243(state, "installed.json");
+  const recordPath = join242(state, "files.json");
+  const installedPath = join242(state, "installed.json");
   const files6 = readJson6(recordPath) ?? {};
   const running3 = /* @__PURE__ */ new Set();
   const mine = `${process.pid}-`;
@@ -145385,7 +145708,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
   const place2 = async (path) => {
     if (!insideRoot2(path))
       throw new Error(`runner host: the path ${JSON.stringify(path)} leaves the root`);
-    const at2 = join243(root, path);
+    const at2 = join242(root, path);
     await mkdir7(dirname92(at2), { recursive: true });
     const realRoot = await realpath7(root);
     const parent2 = await realpath7(dirname92(at2));
@@ -145397,14 +145720,14 @@ function createTreeHost(root, output, env = process.env, tools2) {
   const remove2 = async (path) => {
     if (files6[path] === void 0) return;
     delete files6[path];
-    if (insideRoot2(path)) await rm8(join243(root, path), { force: true, recursive: true });
+    if (insideRoot2(path)) await rm8(join242(root, path), { force: true, recursive: true });
   };
   const writeEntry = async (file, bytes2) => {
     const at2 = await place2(file.path);
     await rm8(at2, { force: true, recursive: true });
     if (file.mode === "link") await symlink(bytes2.toString("utf8"), at2);
     else {
-      const next = part2(join243(dirname92(at2), `.${basename48(at2)}`));
+      const next = part2(join242(dirname92(at2), `.${basename48(at2)}`));
       await writeFile5(next, bytes2);
       await chmod(next, file.mode === "x" ? 493 : 420);
       await rename6(next, at2);
@@ -145422,7 +145745,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
         const handed = await handOver(root, owner2, given2, hostRuns);
         if (handed.switched) {
           for (const [path, held4] of Object.entries(files6)) {
-            if (!given2.has(path) || await blobOf3(join243(root, path)) !== held4.blob)
+            if (!given2.has(path) || await blobOf3(join242(root, path)) !== held4.blob)
               delete files6[path];
           }
           if (handed.deleted > 0) await rm8(installedPath, { force: true });
@@ -145434,7 +145757,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       for (const entry4 of entries3) {
         const held4 = files6[entry4.path];
         const same5 = held4?.blob === entry4.blob && held4.mode === entry4.mode;
-        if (!same5 || !await present2(join243(root, entry4.path))) need.push(entry4);
+        if (!same5 || !await present2(join242(root, entry4.path))) need.push(entry4);
       }
       const materialized = await materializeFromGit(root, need, writeEntry);
       const missing2 = need.filter((entry4) => !materialized.has(entry4.path)).map((entry4) => entry4.path);
@@ -145454,7 +145777,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     async blobs(paths) {
       const answer4 = {};
       for (const path of paths)
-        answer4[path] = insideRoot2(path) ? await blobOf3(join243(root, path)) : null;
+        answer4[path] = insideRoot2(path) ? await blobOf3(join242(root, path)) : null;
       return answer4;
     },
     install() {
@@ -145463,7 +145786,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       );
       const keepModules = Object.keys(files6).some((path) => path.startsWith("node_modules/"));
       return locked3(
-        join243(state, "install.lock"),
+        join242(state, "install.lock"),
         () => installTree({
           root,
           record: installedPath,
@@ -145479,17 +145802,17 @@ function createTreeHost(root, output, env = process.env, tools2) {
       );
     },
     setup(path) {
-      const marks2 = join243(dirname92(dirname92(state)), "setup");
+      const marks2 = join242(dirname92(dirname92(state)), "setup");
       return runSetup({ root, path, marks: marks2, env, output, locked: locked3 });
     },
     async runDir(runId) {
-      const runs2 = join243(state, "runs");
+      const runs2 = join242(state, "runs");
       await mkdir7(runs2, { recursive: true });
       for (const old of await readdir13(runs2)) {
-        const ended2 = old.startsWith(mine) ? !running3.has(join243(runs2, old)) : !hostRuns(old);
-        if (ended2) await rm8(join243(runs2, old), { recursive: true, force: true });
+        const ended2 = old.startsWith(mine) ? !running3.has(join242(runs2, old)) : !hostRuns(old);
+        if (ended2) await rm8(join242(runs2, old), { recursive: true, force: true });
       }
-      const dir2 = join243(runs2, `${mine}${runId.replace(/[^A-Za-z0-9_.-]/g, "_")}`);
+      const dir2 = join242(runs2, `${mine}${runId.replace(/[^A-Za-z0-9_.-]/g, "_")}`);
       running3.add(dir2);
       await mkdir7(dir2, { recursive: true }).catch((error) => {
         running3.delete(dir2);
@@ -145504,7 +145827,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     async differing(expected) {
       const differ = [];
       for (const [path, blob] of Object.entries(expected)) {
-        const here = insideRoot2(path) ? await blobOf3(join243(root, path)) : null;
+        const here = insideRoot2(path) ? await blobOf3(join242(root, path)) : null;
         if (here !== blob) differ.push(path);
       }
       return differ;
@@ -145529,7 +145852,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       let left = LOG_BYTES;
       for (const entry4 of await readdir13(dir2, { withFileTypes: true, recursive: true })) {
         if (!entry4.isFile() || left <= 0) continue;
-        const at2 = join243(entry4.parentPath, entry4.name);
+        const at2 = join242(entry4.parentPath, entry4.name);
         const bytes2 = await readFile22(at2);
         const kept6 = bytes2.byteLength > left ? bytes2.subarray(bytes2.byteLength - left) : bytes2;
         left -= kept6.byteLength;
@@ -146589,8 +146912,8 @@ var HARNESS_VALUES = ["claude-code", "codex", "antigravity", "none"];
 function parseSetupArgs(args2) {
   const flags3 = new Set(args2);
   if (flags3.has("--plan") || flags3.has("--check")) {
-    const unknown6 = args2.find((arg) => !["--plan", "--check", "--json"].includes(arg));
-    if (unknown6 !== void 0) return `unknown argument "${unknown6}"`;
+    const unknown4 = args2.find((arg) => !["--plan", "--check", "--json"].includes(arg));
+    if (unknown4 !== void 0) return `unknown argument "${unknown4}"`;
     if (flags3.has("--plan") && flags3.has("--check")) return "takes --plan or --check, not both";
     return { mode: flags3.has("--check") ? "check" : "plan", json: flags3.has("--json") };
   }
@@ -146613,8 +146936,8 @@ function parseSetupArgs(args2) {
   const setup2 = takeSetupFlags(rest2);
   if (typeof setup2 === "string") return setup2;
   const own2 = ["--yes", "--no-trust", "--no-warmup", "--json"];
-  const unknown5 = setup2.rest.find((arg) => !own2.includes(arg));
-  if (unknown5 !== void 0) return `unknown argument "${unknown5}"`;
+  const unknown3 = setup2.rest.find((arg) => !own2.includes(arg));
+  if (unknown3 !== void 0) return `unknown argument "${unknown3}"`;
   if (setup2.rest.includes("--json")) return "--json goes with --plan or --check";
   if (blocks.includes("none") && blocks.length > 1) return "--block none goes alone";
   const noHarness = harnesses.includes("none");
@@ -146650,11 +146973,11 @@ async function namedSnapshotCommand(paths, how2, io, options) {
 
 // src/cli/status-timing.ts
 init_git_layout();
-import { appendFileSync as appendFileSync4, existsSync as existsSync104, mkdirSync as mkdirSync39 } from "node:fs";
-import { join as join244 } from "node:path";
+import { appendFileSync as appendFileSync4, existsSync as existsSync103, mkdirSync as mkdirSync39 } from "node:fs";
+import { join as join243 } from "node:path";
 init_paths();
 function cliLogFor(commonDir, worktreeId) {
-  return join244(storePaths(commonDir).dir, "logs", `cli-${worktreeId}.log`);
+  return join243(storePaths(commonDir).dir, "logs", `cli-${worktreeId}.log`);
 }
 function timedStatus(args2, io, run10, clock = () => performance.now()) {
   const origin = io.relaunch === void 0 ? clock() : 0;
@@ -146696,9 +147019,9 @@ function writeRecord(timing, args2, io, code) {
   try {
     const root = findWorktreeRoot(io.cwd ?? process.cwd());
     const commonDir = root === null ? null : resolveCommonDir(root);
-    if (root === null || commonDir === null || !existsSync104(storePaths(commonDir).dir)) return;
+    if (root === null || commonDir === null || !existsSync103(storePaths(commonDir).dir)) return;
     const log = cliLogFor(commonDir, worktreeIdFor(root));
-    mkdirSync39(join244(storePaths(commonDir).dir, "logs"), { recursive: true });
+    mkdirSync39(join243(storePaths(commonDir).dir, "logs"), { recursive: true });
     const line = `${at2} slow status call: ${timing.total} ms (${callTimingText(timing)}), exit ${exit2 ?? "thrown"}: squeal status ${args2.join(" ")}
 `;
     appendFileSync4(log, line);
@@ -146716,7 +147039,7 @@ import { isAbsolute as isAbsolute40 } from "node:path";
 init_open2();
 init_lock();
 init_paths4();
-import { existsSync as existsSync106, statSync as statSync55 } from "node:fs";
+import { existsSync as existsSync105, statSync as statSync55 } from "node:fs";
 import { DatabaseSync as DatabaseSync16 } from "node:sqlite";
 init_test_pause();
 init_version();
@@ -146892,7 +147215,7 @@ var WriteStats = class {
 
 // src/core/store-process/writer.ts
 init_open2();
-import { existsSync as existsSync105 } from "node:fs";
+import { existsSync as existsSync104 } from "node:fs";
 import { fileURLToPath as fileURLToPath25 } from "node:url";
 import { Worker as Worker5 } from "node:worker_threads";
 init_connection();
@@ -146961,11 +147284,11 @@ function runJob(writer, job, schema) {
 function writerScript(module2 = new URL(import.meta.url)) {
   for (const name3 of ["./writer-thread.js", "./store-writer.mjs"]) {
     const script2 = fileURLToPath25(new URL(name3, module2));
-    if (existsSync105(script2)) return { script: script2 };
+    if (existsSync104(script2)) return { script: script2 };
   }
   const source2 = fileURLToPath25(new URL("./writer-thread.ts", module2));
   const loader = process.execArgv.some((arg) => arg === "--import" || arg.startsWith("--import="));
-  return loader && existsSync105(source2) ? { script: source2 } : null;
+  return loader && existsSync104(source2) ? { script: source2 } : null;
 }
 function startWriter(commonDir, script2, log) {
   return script2 === null ? inThread2(commonDir, log) : inWorker2(commonDir, script2, log);
@@ -147191,7 +147514,7 @@ async function startStoreProcess(options) {
     if ([...desks.values()].some((desk) => desk.leased) || queue.size > 0) lastClient = now();
     else if (now() - lastClient >= graceMs) void stop2("idle");
     if (fileSchema() > ready2.schema) void stop2("newer-schema");
-    if (!existsSync106(codeStorePath(commonDir))) void stop2("removed");
+    if (!existsSync105(codeStorePath(commonDir))) void stop2("removed");
   };
   const timer = setInterval(check3, Math.min(options.checkMs ?? CHECK_MS2, graceMs));
   const report4 = setInterval(() => {
@@ -147335,20 +147658,20 @@ import {
   chmodSync as chmodSync7,
   constants as constants16,
   copyFileSync as copyFileSync6,
-  existsSync as existsSync108,
+  existsSync as existsSync107,
   mkdtempSync as mkdtempSync16,
   readdirSync as readdirSync55,
   readFileSync as readFileSync108,
   rmSync as rmSync48
 } from "node:fs";
 import { tmpdir as tmpdir19 } from "node:os";
-import { delimiter as delimiter11, join as join247 } from "node:path";
+import { delimiter as delimiter11, join as join246 } from "node:path";
 
 // src/cli/antigravity/update.ts
-import { existsSync as existsSync107 } from "node:fs";
+import { existsSync as existsSync106 } from "node:fs";
 function antigravityUpdate(env) {
   const dir2 = antigravityPluginDir(env);
-  if (!existsSync107(dir2)) return { state: "absent" };
+  if (!existsSync106(dir2)) return { state: "absent" };
   const plugin = antigravityPlugin(env);
   if (plugin === null) {
     return {
@@ -147370,7 +147693,7 @@ function antigravityVersion(env) {
 }
 
 // src/cli/update-codex.ts
-import { join as join245 } from "node:path";
+import { join as join244 } from "node:path";
 async function updateCodexRuntime(env, deps) {
   const pluginRoot = codexAdapterRoot(env);
   if (pluginRoot === null) return null;
@@ -147398,7 +147721,7 @@ function codexLauncherDir(env) {
   if (adapter === null) return null;
   const data2 = codexRuntimeData(env);
   const current2 = readCurrent(data2);
-  if (current2 === null) return join245(adapter, SEED);
+  if (current2 === null) return join244(adapter, SEED);
   if (current2 === "invalid") return null;
   const root = runtimeRoot(data2, current2.version);
   try {
@@ -147412,18 +147735,18 @@ function codexLauncherDir(env) {
 // src/cli/update-packages.ts
 init_json();
 import { readFileSync as readFileSync107 } from "node:fs";
-import { join as join246, resolve as resolve61 } from "node:path";
+import { join as join245, resolve as resolve61 } from "node:path";
 function packagesHome(harness, env) {
-  return join246(env.XDG_DATA_HOME || join246(env.HOME ?? "", ".local", "share"), "squeal", harness);
+  return join245(env.XDG_DATA_HOME || join245(env.HOME ?? "", ".local", "share"), "squeal", harness);
 }
 function piPackage(env) {
   const home = env.HOME ?? "";
-  let agent = env.PI_CODING_AGENT_DIR || join246(home, ".pi", "agent");
+  let agent = env.PI_CODING_AGENT_DIR || join245(home, ".pi", "agent");
   if (agent === "~") agent = home;
-  else if (agent.startsWith("~/")) agent = join246(home, agent.slice(2));
+  else if (agent.startsWith("~/")) agent = join245(home, agent.slice(2));
   let packages = [];
   try {
-    const file = JSON.parse(readFileSync107(join246(agent, "settings.json"), "utf8"));
+    const file = JSON.parse(readFileSync107(join245(agent, "settings.json"), "utf8"));
     if (isRecord(file)) packages = file.packages;
   } catch {
     return null;
@@ -147435,7 +147758,7 @@ function piPackage(env) {
     const dir2 = resolve61(agent, source2);
     if (resolve61(dir2, "..") !== resolve61(packagesHome("pi", env))) continue;
     try {
-      const manifest = JSON.parse(readFileSync107(join246(dir2, "package.json"), "utf8"));
+      const manifest = JSON.parse(readFileSync107(join245(dir2, "package.json"), "utf8"));
       if (isRecord(manifest) && typeof manifest.version === "string")
         versions2.push(manifest.version);
     } catch {
@@ -147445,13 +147768,13 @@ function piPackage(env) {
   return newest === void 0 ? null : { version: newest };
 }
 function openCodePackage(env) {
-  const link2 = join246(packagesHome("opencode", env), "current");
+  const link2 = join245(packagesHome("opencode", env), "current");
   const spec = `file:${link2}`;
-  const config = join246(env.XDG_CONFIG_HOME || join246(env.HOME ?? "", ".config"), "opencode");
+  const config = join245(env.XDG_CONFIG_HOME || join245(env.HOME ?? "", ".config"), "opencode");
   const listed15 = ["opencode.json", "opencode.jsonc", "config.json"].some((name3) => {
     let text3;
     try {
-      text3 = readFileSync107(join246(config, name3), "utf8");
+      text3 = readFileSync107(join245(config, name3), "utf8");
     } catch {
       return false;
     }
@@ -147465,7 +147788,7 @@ function openCodePackage(env) {
   });
   if (!listed15) return null;
   try {
-    const manifest = JSON.parse(readFileSync107(join246(link2, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync107(join245(link2, "package.json"), "utf8"));
     return isRecord(manifest) && typeof manifest.version === "string" ? { version: manifest.version } : null;
   } catch {
     return null;
@@ -147566,7 +147889,7 @@ function updateTargets(cwd, env, io, agy) {
         update: () => UPDATE_COMMANDS[h.id].every((command) => run9(command, cwd, env, io)),
         versionAfter: () => after3().get(h.id) ?? null,
         ...h.id === "codex" ? {
-          adapter: (version2) => version2 !== null && isAdapterRoot(join247(codexCache(env), version2))
+          adapter: (version2) => version2 !== null && isAdapterRoot(join246(codexCache(env), version2))
         } : {}
       }
     ] : []
@@ -147601,9 +147924,9 @@ function updateTargets(cwd, env, io, agy) {
   return targets3;
 }
 function runInstallSh(flag3, cwd, env, io) {
-  const dir2 = mkdtempSync16(join247(tmpdir19(), "squeal-update-"));
+  const dir2 = mkdtempSync16(join246(tmpdir19(), "squeal-update-"));
   try {
-    const script2 = join247(dir2, "install.sh");
+    const script2 = join246(dir2, "install.sh");
     const url = env.SQUEAL_INSTALL_SH ?? LATEST_INSTALL_SH;
     return run9(["curl", "-fsSL", "-o", script2, url], cwd, env, io) && run9(["sh", script2, flag3], cwd, env, io);
   } finally {
@@ -147645,12 +147968,12 @@ function launcherFormat(path) {
   }
 }
 function recopyLauncher(env, io) {
-  const target = join247(env.SQUEAL_BIN_DIR ?? join247(env.HOME ?? "", ".local", "bin"), "squeal");
+  const target = join246(env.SQUEAL_BIN_DIR ?? join246(env.HOME ?? "", ".local", "bin"), "squeal");
   const current2 = launcherFormat(target);
   if (current2 === null) return;
   let newest = null;
   for (const dir2 of pluginDirs(env)) {
-    const path = join247(dir2, "bin", "squeal-launcher");
+    const path = join246(dir2, "bin", "squeal-launcher");
     const format2 = launcherFormat(path);
     if (format2 !== null && format2 > (newest?.format ?? current2)) newest = { path, format: format2 };
   }
@@ -147660,8 +147983,8 @@ function recopyLauncher(env, io) {
   io.stdout(`Copied the launcher (format ${current2}, now ${newest.format}) to ${target}
 `);
 }
-var codexCache = (env) => join247(
-  env.CODEX_HOME ?? join247(env.HOME ?? "", ".codex"),
+var codexCache = (env) => join246(
+  env.CODEX_HOME ?? join246(env.HOME ?? "", ".codex"),
   "plugins",
   "cache",
   MARKETPLACE_NAME,
@@ -147670,28 +147993,28 @@ var codexCache = (env) => join247(
 function pluginDirs(env) {
   const home = env.HOME ?? "";
   const dirs = [];
-  const config = env.CLAUDE_CONFIG_DIR ?? join247(home, ".claude");
-  for (const { installPath } of claudeInstalls(join247(config, "plugins"), MARKETPLACE_NAME))
+  const config = env.CLAUDE_CONFIG_DIR ?? join246(home, ".claude");
+  for (const { installPath } of claudeInstalls(join246(config, "plugins"), MARKETPLACE_NAME))
     if (installPath !== null) dirs.push(installPath);
   const cache2 = codexCache(env);
-  if (existsSync108(cache2)) {
+  if (existsSync107(cache2)) {
     for (const version2 of readdirSync55(cache2))
-      if (!isAdapterRoot(join247(cache2, version2))) dirs.push(join247(cache2, version2));
+      if (!isAdapterRoot(join246(cache2, version2))) dirs.push(join246(cache2, version2));
   }
   const runtime = codexLauncherDir(env);
   if (runtime !== null) dirs.push(runtime);
   for (const packages of [packagesHome("pi", env), packagesHome("opencode", env)]) {
-    if (existsSync108(packages))
-      for (const version2 of readdirSync55(packages)) dirs.push(join247(packages, version2));
+    if (existsSync107(packages))
+      for (const version2 of readdirSync55(packages)) dirs.push(join246(packages, version2));
   }
-  if (existsSync108(antigravityPluginDir(env))) dirs.push(antigravityPluginDir(env));
+  if (existsSync107(antigravityPluginDir(env))) dirs.push(antigravityPluginDir(env));
   return dirs;
 }
 function onPath5(name3, env) {
   return (env.PATH ?? "").split(delimiter11).some((dir2) => {
     if (dir2 === "") return false;
     try {
-      accessSync6(join247(dir2, name3), constants16.X_OK);
+      accessSync6(join246(dir2, name3), constants16.X_OK);
       return true;
     } catch {
       return false;
