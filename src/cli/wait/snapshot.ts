@@ -12,6 +12,7 @@ import { buildSnapshotWithReads } from "../../core/status/snapshot.js";
 import { pauseOnlyIds, readNamedFiles } from "../../core/status/standing.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { StatusUnavailable } from "../../core/types/status.js";
+import { withUnlisted } from "../named-listing.js";
 import { selectNamedFiles, sourcePaths } from "../named-selection.js";
 import {
   type DaemonSync,
@@ -160,7 +161,8 @@ function readOnce(
     ...(hold === null ? {} : { hold }),
     ...(focus === undefined ? {} : { focus }),
     // Row 011-401 (gh-242): whether the list may still grow.
-    selection: withPartial(selection, verdict, current, true),
+    // Row 011-443: and while a listing not done holds it, a dormant remote's included.
+    selection: withUnlisted(withPartial(selection, verdict, current, true)),
     leftForPause,
     ...leftGroupsOf(root, leftForPause),
     verdict,

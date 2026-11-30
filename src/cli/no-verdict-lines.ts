@@ -184,7 +184,7 @@ export function waitAgainCommand(wait: EndedNamed, command: string): string {
 }
 
 /** The wait's paths from the directory they were given in, `<same paths>` past `PATHS_IN_COMMAND`. */
-export function namedPaths(wait: EndedNamed): string {
+export function namedPaths(wait: Pick<EndedNamed, "selection">): string {
   const named = wait.selection.paths.map((p) => p.path);
   return named.length > PATHS_IN_COMMAND
     ? "<same paths>"

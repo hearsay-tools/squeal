@@ -1,6 +1,8 @@
+import { DORMANT_UNLISTED } from "../core/status/remote-status.js";
 import { plural } from "../core/text.js";
 import { unmatchedText } from "./named-file-lines.js";
 import type { NamedSelection } from "./named-selection.js";
+import { namedPaths, WAIT_AGAIN_MS } from "./no-verdict-lines.js";
 import type { RemoteOutage } from "./remote-outage-text.js";
 import type { SelectionResult } from "./verdict.js";
 
@@ -13,7 +15,7 @@ import type { SelectionResult } from "./verdict.js";
  * path that selects nothing is named on the verdict line (row 011-63).
  * Row 011-401: a partial list (`NamedSelection.partial`) is said first.
  */
-export function namedPathLines(selection: NamedSelection): string[] {
+export function namedPathLines(selection: NamedSelection, command = "squeal"): string[] {
   // Row 011-401 (gh-242): a list that may still grow gives its counts as lower bounds.
   const some = selection.partial === undefined ? "the" : "at least";
   const lines = selection.paths.flatMap((p) => {
@@ -29,7 +31,7 @@ export function namedPathLines(selection: NamedSelection): string[] {
       ? [`Not run by Squeal: ${p.path} is ${NOT_LISTED}; ${readers}, whose verdict is not its own`]
       : [`Not a listed test file: ${p.path}; ${readers}`];
   });
-  return selection.partial === undefined ? lines : [partialLine(selection), ...lines];
+  return selection.partial === undefined ? lines : [partialLine(selection, command), ...lines];
 }
 
 /**
@@ -37,10 +39,12 @@ export function namedPathLines(selection: NamedSelection): string[] {
  * catches up with revision 14`, or with the edits the daemon's pass has not stored;
  * `no test file yet` when it selects none so far.
  */
-function partialLine(selection: NamedSelection): string {
+function partialLine(selection: NamedSelection, command: string): string {
   // Row 026-59 (#330): a listing a remote outage holds is unknown, never an empty list.
   const outage = selection.unlisted?.outage;
   if (outage !== undefined) return unknownLine(outage, selection.files.length);
+  // Row 011-443: a dormant remote's listing is unknown too, until a wait wakes it.
+  if (selection.unlisted?.dormant === true) return dormantLine(selection, command);
   const revision = selection.partial?.revision ?? null;
   const target = revision === null ? "your latest edits" : `revision ${revision}`;
   const n = selection.files.length;
@@ -60,6 +64,18 @@ function unknownLine(outage: RemoteOutage, found: number): string {
     `Selection: unknown, not empty: the test files here are not listed while remote ${outage.remote} is ${outage.state}${why}; ` +
     `which test files read these paths is not known yet${some}`
   );
+}
+
+/**
+ * Row 011-443 (the human, 2026-11-30): `Selection: unknown, not empty: tests
+ * not listed: remote dormant (…); \`squeal status --wait 60000 a.ts\` wakes
+ * it and waits for the test files these paths select`. A snapshot never
+ * wakes a dormant remote (spec 026 D14.5), so its empty list says nothing.
+ */
+function dormantLine(selection: NamedSelection, command: string): string {
+  const why = selection.unlisted?.text ?? DORMANT_UNLISTED;
+  const wake = `${command} status --wait ${WAIT_AGAIN_MS} ${namedPaths({ selection })}`;
+  return `Selection: unknown, not empty: ${why}; \`${wake}\` wakes it and waits for the test files these paths select`;
 }
 
 const NOT_LISTED = "not a test file any runner here lists";

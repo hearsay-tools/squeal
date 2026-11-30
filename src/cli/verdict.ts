@@ -282,6 +282,8 @@ export interface SelectionRead {
   /** How many paths select nothing, and how many name a test file Squeal does not run. */
   readonly unmatched: number;
   readonly notRun: number;
+  /** Row 011-443: of `unmatched`, how many are pending discovery (`NamedPath.kind`); absent, none. */
+  readonly pendingDiscovery?: number;
 }
 
 /**
@@ -300,7 +302,7 @@ export function selectionResult(read: SelectionRead): SelectionResult {
   if (read.outcome === "slow") return none("paused");
   if (read.outcome === "focused")
     return read.focusFailed === true ? { result: "fail" } : none("focused");
-  if (read.outcome === "unmatched") return none(read.notRun > 0 ? "not-run" : "unmatched");
+  if (read.outcome === "unmatched") return none(unmatchedReason(read));
   if (read.outcome === "timeout" && unsynced(read.sync, read.verdict.revision, read.snapshot)) {
     return none("unsynced");
   }
@@ -312,6 +314,16 @@ export function selectionResult(read: SelectionRead): SelectionResult {
   if (read.notRun > 0) return none("not-run");
   if (read.unmatched > 0) return none("unmatched");
   return { result: "pass" };
+}
+
+/**
+ * A read whose paths select nothing: a test file Squeal does not run, else
+ * row 011-443's listing not done (a dormant remote's, which a snapshot never
+ * wakes), else D2's path that selects nothing.
+ */
+function unmatchedReason(read: SelectionRead): NoVerdictReason {
+  if (read.notRun > 0) return "not-run";
+  return (read.pendingDiscovery ?? 0) > 0 ? "unlisted" : "unmatched";
 }
 
 /** Spec 005 D1's exit code for a result word. */
