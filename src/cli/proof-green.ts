@@ -1,18 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { commonDirOf, type KeyedFile, withStores } from "../core/commit/at-keys-checkout.js";
-import type { CommitDaemonInput } from "../core/commit-side/client.js";
+import type { CommitDaemonClient, CommitDaemonInput } from "../core/commit-side/client.js";
 import type { DaemonFacts } from "../core/commit-side/daemon.js";
 import { daemonOpenFacts } from "../core/commit-side/daemon-proof.js";
 import type { DaemonListing } from "../core/commit-side/daemon-store.js";
 import { type CommitSideState, decide } from "../core/commit-side/side.js";
-import { readPolicy } from "../core/daemon/policy.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
-import { commitAllowlist, environmentOf } from "./commit-daemon/environment.js";
-import { keptAlive } from "./commit-daemon/keep-alive.js";
 import { idOf } from "./commit-daemon/worktree-id.js";
 import {
   askGreen,
@@ -27,8 +24,6 @@ import {
 import type { OpenSide, SideAnswer, SideFile } from "./proof-side.js";
 import { proofWords } from "./proof-side-words.js";
 import { listingOutage, storeOutage } from "./remote-outage-text.js";
-import type { AtOptions } from "./status-at.js";
-import { type AtDaemons, realDaemons } from "./status-at-daemons.js";
 
 /*
  * Spec 023 D7.6 (row 023-42; card 3, row 023-100): a proof's green side with
@@ -54,7 +49,7 @@ export interface GreenInput {
   /** The named files, as named (the default project). */
   readonly files: readonly TestFileRef[];
   readonly named: ReadonlySet<RelativePath>;
-  readonly daemons: AtDaemons;
+  readonly daemons: CommitDaemonClient;
   /**
    * The commit worktree's input (fingerprint, ceiling, cache root, notes), less its deadline;
    * `null` when the budget ended before it was read.
@@ -62,48 +57,6 @@ export interface GreenInput {
   readonly commit: CommitDaemonInput | null;
   /** `performance.now()` when the proof's budget ends. */
   readonly deadline: number;
-}
-
-/**
- * D7.6: the commit daemon the green side reads and runs on, its worktree's input `null` when
- * the budget ended before it was read.
- */
-export interface GreenDaemon {
-  readonly daemons: AtDaemons;
-  readonly commit: CommitDaemonInput | null;
-}
-
-/**
- * D7.6: the commit daemon at `head` and its worktree's input (D7.1's fingerprint, D7.4's
- * ceiling); its input `null` when the commit's allowlist is not read by `deadline` (review
- * 0.1.597 B3: an allowlist not read would name another worktree).
- */
-export async function greenDaemon(
-  root: AbsolutePath,
-  head: string,
-  env: NodeJS.ProcessEnv,
-  note: (text: string) => void,
-  options: AtOptions,
-  deadline: number,
-): Promise<GreenDaemon> {
-  const daemons = options.daemons ?? realDaemons({ note });
-  const allowlist = await keptAlive(
-    commitAllowlist(root, head, deadline - performance.now()),
-  ).catch(() => null);
-  if (allowlist === null) return { daemons, commit: null };
-  const limit = readPolicy(root).daemon.maxCommitDaemons;
-  return {
-    daemons,
-    commit: {
-      root,
-      commit: head,
-      environment: environmentOf(allowlist, env),
-      note,
-      ...(limit == null ? {} : { limit }),
-      ...(options.cacheRoot === undefined ? {} : { cacheRoot: options.cacheRoot }),
-      ...(options.placeWaitMs === undefined ? {} : { placeWaitMs: options.placeWaitMs }),
-    },
-  };
 }
 
 /**
