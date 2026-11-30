@@ -4,6 +4,7 @@ import type { ProjectName } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
 import type { InvalidatedPath } from "../types/runner.js";
+import { type ConfigKey, KINDS, RUNNER_KINDS, type RunnerKind } from "../types/runner-kinds.js";
 import { runnerKeyingDeferred } from "./deferred-keying.js";
 
 /*
@@ -25,24 +26,21 @@ export interface OwedCalls {
   readonly recheck: boolean;
 }
 
+/** A runner the gate shuts: a check runner, or an ungrouped runner for dormancy only (D24). */
+export type GatedRunner = ConfigKey;
+
 /*
- * Spec 026 D24 (row 026-51): every Jest member is named `jest`
- * (`daemon/jest-runners.ts`). No check group selects a Jest project (028
- * D7.4), so D1's deferral never asks about it; it is gated for a dormant
+ * Spec 026 D24 (row 026-51): no check group selects an ungrouped runner (028
+ * D7.4: Jest), so D1's deferral never asks about it; it is gated for a dormant
  * remote only, owed what it missed as the others are.
  */
-const JEST = "jest";
+const UNGROUPED: readonly GatedRunner[] = KINDS.filter((kind) => !RUNNER_KINDS[kind].grouped).map(
+  (kind) => RUNNER_KINDS[kind].key,
+);
 
-/** A runner the gate shuts: a check runner, or Jest for dormancy only (D24). */
-export type GatedRunner = CheckRunner | typeof JEST;
-
-/** The member adapter names the daemon gives each runner (`daemon.ts`). */
-const ADAPTER_RUNNERS: ReadonlyMap<string, GatedRunner> = new Map<string, GatedRunner>([
-  ["vitest", "vitest"],
-  ["node-test", "nodeTest"],
-  ["pytest", "pytest"],
-  [JEST, JEST],
-]);
+function isGrouped(runner: GatedRunner): runner is CheckRunner {
+  return !UNGROUPED.includes(runner);
+}
 
 /** Spec 026 D14.2: what the gate reads of a remote's dormancy (`remote/dormant.ts`). */
 export interface Dormancy {
@@ -136,17 +134,19 @@ export class RunnerGate {
 
   /** The runner of a composite member, by its adapter name; `null`: never gated. */
   runnerOf(adapterName: string): GatedRunner | null {
-    return ADAPTER_RUNNERS.get(adapterName) ?? null;
+    return Object.hasOwn(RUNNER_KINDS, adapterName)
+      ? RUNNER_KINDS[adapterName as RunnerKind].key
+      : null;
   }
 
   /**
    * D1.1: `runner` waits for an explicit request under the policy as it is
-   * now; spec 026 D14.2: or the remote is dormant. D24: Jest waits for the
-   * remote only; the policy is never asked about it.
+   * now; spec 026 D14.2: or the remote is dormant. D24: an ungrouped runner
+   * waits for the remote only; the policy is never asked about it.
    */
   deferred(runner: GatedRunner): boolean {
     if (this.remoteDormant()) return true;
-    return runner !== JEST && runnerKeyingDeferred(this.policy(), runner);
+    return isGrouped(runner) && runnerKeyingDeferred(this.policy(), runner);
   }
 
   /** D1.2: `runner` gets no keying call now: deferred, and no request holds it open. */
@@ -187,7 +187,7 @@ export class RunnerGate {
    * debt goes with them.
    */
   keyed(runners: readonly CheckRunner[]): void {
-    for (const runner of [...runners, JEST] as const) {
+    for (const runner of [...runners, ...UNGROUPED]) {
       if (this.shut(runner)) continue;
       this.#stale.delete(runner);
       this.#owed.delete(runner);
@@ -213,8 +213,9 @@ export class RunnerGate {
    * request's wake would (D14.5): no request names Jest's runner.
    */
   hold(runners: readonly GatedRunner[]): RunnerHold {
-    const asked: readonly GatedRunner[] =
-      this.remoteDormant() && !runners.includes(JEST) ? [...runners, JEST] : runners;
+    const asked: readonly GatedRunner[] = this.remoteDormant()
+      ? [...runners, ...UNGROUPED.filter((runner) => !runners.includes(runner))]
+      : runners;
     const held = asked.filter((runner) => this.deferred(runner));
     for (const runner of held) this.#holds.set(runner, (this.#holds.get(runner) ?? 0) + 1);
     let released = false;

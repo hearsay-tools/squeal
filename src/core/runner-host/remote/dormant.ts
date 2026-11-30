@@ -1,5 +1,6 @@
 import { runsVitest } from "../../daemon/runner.js";
 import type { Policy } from "../../types/policy.js";
+import { listedKinds } from "../../types/runner-kinds.js";
 import { type RemoteLane, type RemoteRunner, startOf } from "./settings.js";
 
 /*
@@ -51,11 +52,8 @@ export interface DormancyOptions {
 
 /** D14.2: the runners `policy` uses, by their remote names; Vitest as the daemon decides it. */
 export function runnersUsed(root: string, policy: Policy): RemoteRunner[] {
-  const used: RemoteRunner[] = [];
-  if (runsVitest(root, policy)) used.push("vitest");
-  if (policy.nodeTest.length > 0) used.push("node-test");
-  if (policy.pytest.length > 0) used.push("pytest");
-  if ((policy.jest?.length ?? 0) > 0) used.push("jest");
+  const used: RemoteRunner[] = runsVitest(root, policy) ? ["vitest"] : [];
+  used.push(...listedKinds(policy));
   return used;
 }
 

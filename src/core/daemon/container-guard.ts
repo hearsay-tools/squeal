@@ -21,6 +21,7 @@ import {
 import type { HostAdapterOptions, HostPolicy } from "../runner-host/protocol.js";
 import type { AbsolutePath } from "../types/common.js";
 import type { RunnerAdapter, RunReport } from "../types/runner.js";
+import type { ListedKind } from "../types/runner-kinds.js";
 import type { RunnerTraits } from "../types/runner-traits.js";
 import { createRecoveringRunner, type RecoveringRunner } from "./runner.js";
 
@@ -46,7 +47,7 @@ export type ContainerStart = (dirs: { readonly tempDir: string; readonly cacheDi
 };
 
 export interface ContainerGuardOptions {
-  readonly runner: "node-test" | "pytest" | "jest";
+  readonly runner: ListedKind;
   readonly adapterVersion: string;
   readonly root: AbsolutePath;
   readonly project: { readonly name: string; readonly container: string };

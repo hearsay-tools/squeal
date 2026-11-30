@@ -9,6 +9,7 @@ import {
 import { userConfigPath } from "../../daemon/user-config.js";
 import { isRecord } from "../../fs/json.js";
 import type { AbsolutePath } from "../../types/common.js";
+import { KINDS, type RunnerKind } from "../../types/runner-kinds.js";
 import { type PoolsKept, poolsLeaf, type RemotePool, type RemoteStack, stacksOf } from "./pools.js";
 import { PROVIDER_KINDS, providerOf } from "./providers/index.js";
 
@@ -32,8 +33,8 @@ export const REMOTE_FILE = "remote.json";
 export type WhenLost = "local" | "not-run";
 
 /** The runners a remote may serve (spec 026 D6.4; Jest since spec 028 D7.4). */
-export const REMOTE_RUNNERS = ["vitest", "node-test", "pytest", "jest"] as const;
-export type RemoteRunner = (typeof REMOTE_RUNNERS)[number];
+export const REMOTE_RUNNERS = KINDS;
+export type RemoteRunner = RunnerKind;
 /** The tiers a remote may serve (spec 026 D6.4). */
 export const REMOTE_TIERS = ["background", "edit", "slow", "group"] as const;
 export type RemoteTier = (typeof REMOTE_TIERS)[number];

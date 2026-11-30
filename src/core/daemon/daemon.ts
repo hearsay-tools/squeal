@@ -65,6 +65,7 @@ import type { Policy } from "../types/policy.js";
 import { DEFAULT_POLICY } from "../types/policy.js";
 import type { RunnerAdapter } from "../types/runner.js";
 import { BESIDE_LANE_PREFIX, SLOW_LANE_PREFIX } from "../types/runner.js";
+import { listedKinds, projectsOf } from "../types/runner-kinds.js";
 import type {
   FullSuiteCheckpoint,
   FullSuiteRequest,
@@ -503,7 +504,7 @@ class Daemon {
       this.#log(`could not clear the container summary: ${message(error)}`);
     }
     if (launch === undefined) return {};
-    const projects = [...this.#policy.nodeTest, ...this.#policy.pytest, ...this.#policy.jest];
+    const projects = listedKinds(this.#policy).flatMap((kind) => projectsOf(this.#policy, kind));
     const consented = projects.some(
       (p) => p.container !== undefined && consentFor(root, p.container, this.options.env) !== null,
     );
@@ -2071,16 +2072,9 @@ export async function openedAtStart(
 
 /** Review 0.1.644 N1: the container projects `policy` configures, by runner. */
 function activeContainerProjects(policy: Policy): ActiveContainerProject[] {
-  const of = (
-    runner: string,
-    projects: readonly { readonly name: string; readonly container?: string }[],
-  ) =>
-    projects.flatMap((p) =>
+  return listedKinds(policy).flatMap((runner) =>
+    projectsOf(policy, runner).flatMap((p) =>
       p.container === undefined ? [] : [{ runner, project: p.name, target: p.container }],
-    );
-  return [
-    ...of("node-test", policy.nodeTest),
-    ...of("pytest", policy.pytest),
-    ...of("jest", policy.jest),
-  ];
+    ),
+  );
 }
