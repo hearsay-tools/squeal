@@ -1095,6 +1095,7 @@ class Daemon {
         vitestRemoteStart,
         withRemoteRelease,
       } = await import("../runner-host/remote/daemon-lane.js");
+      const { recordVerifiedMachine } = await import("../runner-host/remote/machine-record.js");
       const remote = createDaemonRemote({
         root,
         commonDir,
@@ -1134,6 +1135,14 @@ class Daemon {
             .catch((error: unknown) =>
               this.#log(`remote recovery: could not re-queue unknown files: ${message(error)}`),
             );
+        },
+        // Spec 026 D26.1 (row 026-65): the machine a remote-key connect verified, for the clone.
+        onVerifiedMachine: (pool, machine) => {
+          try {
+            recordVerifiedMachine(store, pool, machine, this.#now());
+          } catch (error) {
+            this.#log(`remote ${pool.name}: verified machine not recorded: ${message(error)}`);
+          }
         },
         // Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one; the owed work runs.
         onBound: () => runnerGate.remoteBound(),

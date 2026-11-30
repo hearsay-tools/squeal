@@ -23,11 +23,12 @@ import { type RemoteDormancy, remoteDormancy } from "./dormant.js";
 import { type RemoteLaneRunner, withRemoteLane } from "./lane.js";
 import type { ProvenObserved } from "./lane-proof.js";
 import { tiersText } from "./lane-tiers.js";
+import { type VerifiedPool, verifiedPool } from "./machine-record.js";
 import { FreshMachine, MachineEnding, type MachineShare, shareMachine } from "./machine-share.js";
 import { createPoolRouter, stackLabel } from "./pool-router.js";
 import { isLocalPool, stackFor } from "./pools.js";
 import type { Liveness } from "./prune-unused.js";
-import { tagReportCore } from "./remote-key.js";
+import { type MachineCore, tagReportCore } from "./remote-key.js";
 import {
   laneLabel,
   loadRemoteSettings,
@@ -143,6 +144,12 @@ export interface DaemonRemoteOptions {
    * run (`RemoteLaneOptions.onRecovered`). Absent: none.
    */
   readonly onRecovered?: () => void;
+  /**
+   * Spec 026 D26.1 (row 026-65): a lane's connect verified `machine` under
+   * `"remote-key"` for `pool` (`RemoteLaneOptions.onVerified`), to be
+   * recorded in the clone's store (`recordVerifiedMachine`). Absent: none.
+   */
+  readonly onVerifiedMachine?: (pool: VerifiedPool, machine: MachineCore) => void;
   /**
    * Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one:
    * a walk its retry timer started bound a pool, or the bound pool's slot
@@ -488,6 +495,7 @@ export function poolRemote(context: PoolContext): PoolRemote {
       const lazy = spec.perPass === true || !eagerRunner(options, spec.runner);
       const made = laneOver(share, spec, tiers, {
         target,
+        key: context.key,
         lane,
         whenLost: context.whenLost ?? (() => lane.whenLost),
         ...(context.poolFull === undefined ? {} : { poolFull: context.poolFull }),
@@ -558,7 +566,9 @@ function ranHere(adapter: RunnerAdapter, version: string): RunnerAdapter {
 
 interface LaneContext {
   readonly target: string;
-  readonly lane: RemoteLane;
+  /** The repository's key in `remote.json`, which names a legacy entry's pool (D26.2). */
+  readonly key: string;
+  readonly lane: RemoteLane & { readonly name?: string };
   /** D20.8: the policy of a run the remote cannot take, as it stands at each use. */
   readonly whenLost: () => WhenLost;
   /** D20.8: why the pool is full now; absent, never full. */
@@ -605,6 +615,12 @@ function laneOver<R extends RunnerAdapter>(
     // Row 026-30: the exit ends a wait for remote permits and starts no reconnect.
     exitSignal: share.exitSignal,
     ...(options.onRecovered === undefined ? {} : { onRecovered: options.onRecovered }),
+    ...(options.onVerifiedMachine === undefined
+      ? {}
+      : {
+          onVerified: (machine: MachineCore) =>
+            options.onVerifiedMachine?.(verifiedPool(context.key, context.lane), machine),
+        }),
     ...(options.provenObserved === undefined ? {} : { provenObserved: options.provenObserved }),
     remoteCoverage: (runId, records) => {
       for (const remote of records) {

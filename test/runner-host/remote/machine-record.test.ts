@@ -33,7 +33,7 @@ function pool(overrides: Partial<LanePool> = {}): LanePool {
 }
 
 function stack(...pools: RemoteStack["pools"]): RemoteStack {
-  return { pools, start: "dormant", whenFull: "wait" } as RemoteStack;
+  return { pools, start: "on-demand", whenFull: "wait" };
 }
 
 describe("the last verified remote machine (026 D26)", () => {
