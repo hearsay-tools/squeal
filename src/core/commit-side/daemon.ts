@@ -5,37 +5,38 @@ import type { TestFileRef } from "../types/keys.js";
 import type { Store } from "../types/store.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import {
-  isClosureNotStored,
   keptOf,
+  listingOf,
   type OutageOf,
   otherKeyOf,
   readKnownStates,
   recordsOf,
+  refusalMap,
   treeIdOf,
   unlistedOf,
 } from "./daemon-store.js";
 import type {
-  FileAskError,
   FileFacts,
-  FileListing,
   ProjectSetupFailure,
   SetupCovers,
   SideFacts,
-  SideRecord,
   SideSetup,
   StoredPolicy,
 } from "./facts.js";
 
 /*
- * Spec 023 (card 3, rows 023-98, 023-100): the commit daemon adapter.
- * Gathers every fact a daemon reader reads from the shared store, the
- * daemon's setup and its asks, without dropping facts to force a
- * precedence order: `decide` owns the rule order.
+ * Spec 023 (card 3, row 023-98): the commit daemon adapter for `status --at`.
+ * Gathers every fact `rowsSide` reads from the shared store (early `rows` plus
+ * later store rows and `knownStates`), the daemon's setup and its asks, without
+ * dropping facts to force a precedence order: `decide` owns the rule order.
  */
 
 export type { OutageOf };
 
-/** The daemon's setup, asks and queue state (`CommitAsked` satisfies this structurally). */
+/**
+ * The daemon's setup, asks and queue state that `daemonFacts` reads.
+ * `CommitAsked` satisfies this structurally.
+ */
 export interface DaemonAsked {
   readonly root: AbsolutePath | null;
   readonly setup: CommitSetup | null;
@@ -52,36 +53,24 @@ export interface DaemonAsked {
 export interface DaemonFactsInput {
   readonly commit: string;
   readonly asked: DaemonAsked;
+  /** The commit daemon's worktree id; derived from `asked.root` when omitted. */
   readonly treeId?: WorktreeId | null;
-  /** Primary row snapshot captured by the caller at its read moment. */
-  readonly rows: readonly TestFileKeyRecord[];
-  readonly inCommit: (path: RelativePath) => boolean;
-  readonly selection?: boolean;
-  readonly outageOf?: OutageOf;
-  readonly setupCovers?: SetupCovers;
-  readonly stored?: StoredPolicy;
-  /** Explicit setup when the caller already mapped a `SideSetup` (budget, read/tree failure). */
-  readonly setup?: SideSetup;
-  /** Where a `key: null` row was observed; defaults to `"read"`. */
-  readonly unkeyedAt?: "open" | "read";
-  /** Queried files were listed at open, so a missing row is `{ kind: "unlisted", wasListed: true }`. */
-  readonly wasListed?: boolean;
-  /** Files lacking a stored closure for their key (`testFileId` set) or `"store"` to check `main`. */
-  readonly closureNotStored?: ReadonlySet<string> | "store";
-  /** Pre-captured per-file records (`testFileId` map) from an earlier snapshot. */
-  readonly records?: ReadonlyMap<string, readonly SideRecord[]>;
-  /** Call's own D4.9 needs check (`testFileId` -> path git does not hold). */
-  readonly needs?: ReadonlyMap<string, RelativePath>;
-  /** Terminal pre-ask budget for every file of this read. */
-  readonly terminalBudget?: boolean;
-  /** Terminal ask failure/refusal/not-kept for every file of this read. */
-  readonly terminalAsk?: FileAskError;
   /**
-   * Post-wait gathering mode: omitted uses two-snapshot status facts (late rows,
-   * `knownStates`, `otherKey`, `rowPending`); `false` is an open/listing read with
-   * no post-wait facts; `true` is a post-wait read (`pending` from ask/row, `kept` no result).
+   * The commit daemon's early row snapshot, captured by the caller before any
+   * async step (`status-at-commit-rows.ts:70-71`, review 0.1.685 B1). Supplies
+   * each file's primary listing, key, records key and early `rowPending`.
    */
-  readonly waited?: boolean;
+  readonly rows: readonly TestFileKeyRecord[];
+  /** Whether the commit's tree holds a path. */
+  readonly inCommit: (path: RelativePath) => boolean;
+  /** Whether the call knows the change's selection (`--run` or wide `--wait` join). */
+  readonly selection?: boolean;
+  /** Remote-outage reader for an incomplete listing; omitted when the caller does not read outages. */
+  readonly outageOf?: OutageOf;
+  /** Which files a non-`changed` setup covers; defaults to `"files with no row"` in `decide`. */
+  readonly setupCovers?: SetupCovers;
+  /** Which stored results are readable; defaults to `"any"` in `decide`. */
+  readonly stored?: StoredPolicy;
 }
 
 export interface DaemonFacts {
@@ -89,38 +78,33 @@ export interface DaemonFacts {
   readonly file: (ref: TestFileRef) => FileFacts;
 }
 
-/** Gather side and per-file facts for a commit daemon reader. Call `file(ref)` while `main` is open. */
+/**
+ * Gather the side and per-file facts for `status --at` from the shared store,
+ * the daemon's setup and its asks. Call `file(ref)` while `main` is still open.
+ */
 export function daemonFacts(main: Store | null, input: DaemonFactsInput): DaemonFacts {
-  const { asked, waited } = input;
+  const { asked } = input;
   const treeId = treeIdOf(asked.root, input.treeId);
   const earlyById = new Map(input.rows.map((row) => [testFileId(row.testFile), row]));
-  const readUnlisted = waited !== true && main !== null && treeId !== null;
-  const lateRows = readUnlisted ? main.testFileKeys.list(treeId) : [];
-  const lateById =
-    waited === undefined
-      ? new Map(lateRows.map((row) => [testFileId(row.testFile), row]))
-      : new Map<string, TestFileKeyRecord>();
+  const lateRows = main === null || treeId === null ? [] : main.testFileKeys.list(treeId);
+  const lateById = new Map(lateRows.map((row) => [testFileId(row.testFile), row]));
   const queued = new Set(asked.files.map(testFileId));
-  const known =
-    waited === undefined
-      ? readKnownStates(main, treeId, asked.files)
-      : { states: [], setups: new Map<string, string>() };
   const index: GatheredIndex = {
     earlyById,
     lateById,
     queued,
     refused: refusalMap(asked.asks, (ask) => ask.refused),
     ownOnly: refusalMap(asked.asks, (ask) => ask.ownOnly),
-    askNotQueued: asked.asks.some((a) => a.phase !== "queued"),
-    ...known,
+    ...readKnownStates(main, treeId, asked.files),
   };
-  const unlisted = readUnlisted
-    ? unlistedOf(main, treeId, lateRows, asked.openFailed, input.outageOf)
-    : undefined;
+  const unlisted =
+    main === null || treeId === null
+      ? undefined
+      : unlistedOf(main, treeId, lateRows, asked.openFailed, input.outageOf);
   const side: SideFacts = {
     source: "daemon",
     commit: input.commit,
-    setup: input.setup ?? setupOf(asked),
+    setup: setupOf(asked),
     ...(input.setupCovers === undefined ? {} : { setupCovers: input.setupCovers }),
     ...(unlisted === undefined ? {} : { unlisted }),
     selection: input.selection === true && asked.asks.some((a) => a.phase === "queued"),
@@ -135,7 +119,6 @@ interface GatheredIndex {
   readonly queued: ReadonlySet<string>;
   readonly refused: ReadonlyMap<string, string>;
   readonly ownOnly: ReadonlyMap<string, string>;
-  readonly askNotQueued: boolean;
   readonly states: ReturnType<Store["knownStates"]["list"]>;
   readonly setups: ReadonlyMap<string, string>;
 }
@@ -147,108 +130,34 @@ function fileFactsOf(
   index: GatheredIndex,
   ref: TestFileRef,
 ): FileFacts {
-  const { asked, waited } = input;
+  const { asked } = input;
   const fileId = testFileId(ref);
   const earlyRow = index.earlyById.get(fileId);
   const lateRow = index.lateById.get(fileId);
   const isQueued = index.queued.has(fileId);
+  const canReadLate = main !== null && treeId !== null;
   const daemonRefused = index.refused.get(fileId);
   const only = index.ownOnly.get(fileId);
-  const needs = input.needs?.get(fileId);
-  const closureMissing = isClosureNotStored(
-    main,
-    treeId,
-    input.closureNotStored,
-    ref,
-    fileId,
-    earlyRow,
-  );
-  const records =
-    input.records !== undefined
-      ? earlyRow?.key != null
-        ? (input.records.get(fileId) ?? [])
-        : undefined
-      : recordsOf(main, treeId, ref, earlyRow);
-  const post = postWaitFacts(
-    main,
-    treeId,
-    asked,
-    index,
-    waited,
-    isQueued,
-    ref,
-    fileId,
-    earlyRow,
-    lateRow,
-  );
-  return {
-    inCommit: input.inCommit(ref.path),
-    listing: listingOf(earlyRow, input.unkeyedAt ?? "read", input.wasListed === true),
-    ...(closureMissing ? { closureNotStored: true } : {}),
-    ...(needs === undefined ? {} : { needs }),
-    ...(daemonRefused === undefined ? {} : { daemonRefused }),
-    ...(only === undefined ? {} : { ownOnly: only }),
-    ...(records === undefined ? {} : { records }),
-    ...(input.terminalBudget === true ? { terminalBudget: true } : {}),
-    ...(input.terminalAsk === undefined ? {} : { terminalAsk: input.terminalAsk }),
-    ...post,
-    queued: isQueued,
-    closure: closureOf(asked.incomplete, ref),
-  };
-}
-
-function postWaitFacts(
-  main: Store | null,
-  treeId: WorktreeId | null,
-  asked: DaemonAsked,
-  index: GatheredIndex,
-  waited: boolean | undefined,
-  isQueued: boolean,
-  ref: TestFileRef,
-  fileId: string,
-  earlyRow: TestFileKeyRecord | undefined,
-  lateRow: TestFileKeyRecord | undefined,
-): Pick<FileFacts, "pending" | "otherKey" | "projectSetup" | "kept" | "rowPending"> {
-  if (waited === false) return {};
-  if (waited === true) {
-    const pending = index.askNotQueued ? "queued" : (earlyRow?.pending ?? undefined);
-    const kept =
-      earlyRow?.key != null ? ({ kind: "no result", key: earlyRow.key } as const) : undefined;
-    return {
-      ...(pending === undefined ? {} : { pending }),
-      ...(kept === undefined ? {} : { kept }),
-    };
-  }
-  const canReadLate = main !== null && treeId !== null;
+  const records = recordsOf(main, treeId, ref, earlyRow);
   const pending = latePendingOf(canReadLate, isQueued, asked.pending.has(fileId), lateRow);
   const otherKey = otherKeyOf(main, isQueued, ref, earlyRow, lateRow);
   const projectSetup = isQueued ? projectSetupOf(index.setups, asked.groupOf, ref) : undefined;
   const kept = isQueued ? keptOf(index.states, ref) : undefined;
   const rowPending = earlyRow?.pending ?? undefined;
   return {
+    inCommit: input.inCommit(ref.path),
+    listing: listingOf(earlyRow, "read", false),
+    ...(daemonRefused === undefined ? {} : { daemonRefused }),
+    ...(only === undefined ? {} : { ownOnly: only }),
+    ...(records === undefined ? {} : { records }),
     ...(pending === undefined ? {} : { pending }),
     ...(otherKey === undefined ? {} : { otherKey }),
     ...(projectSetup === undefined ? {} : { projectSetup }),
     ...(kept === undefined ? {} : { kept }),
     ...(rowPending === undefined ? {} : { rowPending }),
+    queued: isQueued,
+    closure: closureOf(asked.incomplete, ref),
   };
-}
-
-function refusalMap(
-  asks: readonly CommitAskState[],
-  pick: (ask: CommitAskState) => CommitAskState["refused"],
-): Map<string, string> {
-  return new Map(asks.flatMap((ask) => pick(ask) ?? []).map((r) => [testFileId(r.ref), r.reason]));
-}
-
-function listingOf(
-  row: TestFileKeyRecord | undefined,
-  unkeyedAt: "open" | "read",
-  wasListed: boolean,
-): FileListing {
-  if (row === undefined)
-    return wasListed ? { kind: "unlisted", wasListed: true } : { kind: "unlisted" };
-  return row.key === null ? { kind: "unkeyed", at: unkeyedAt } : { kind: "keyed", key: row.key };
 }
 
 function latePendingOf(

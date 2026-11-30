@@ -7,7 +7,7 @@ import { proofWords } from "../../src/cli/proof-side-words.js";
 import { remoteCommand } from "../../src/cli/remote.js";
 import { listingOutage } from "../../src/cli/remote-outage-text.js";
 import { PROOF_RETRY, RUN_RETRY, unlistedWhy } from "../../src/cli/status-at-unlisted.js";
-import { daemonFacts } from "../../src/core/commit-side/daemon.js";
+import { daemonOpenFacts } from "../../src/core/commit-side/daemon-proof.js";
 import { decide } from "../../src/core/commit-side/side.js";
 import { appendNote } from "../../src/core/notes.js";
 import { readMachines, recordMachine } from "../../src/core/runner-host/remote/machines-store.js";
@@ -154,23 +154,10 @@ describe("a commit daemon's force command targets its own worktree (review 0.1.6
 
   it("proof names it for a file the commit daemon does not list", () => {
     const w = worktrees();
-    const facts = daemonFacts(w.store, {
+    const facts = daemonOpenFacts(w.store, {
       commit: "0123abcde",
-      asked: {
-        root: w.commit as AbsolutePath,
-        setup: { phase: "ready" },
-        asks: [],
-        files: [],
-        pending: new Set(),
-        problems: [],
-        groupOf: () => "",
-      },
       treeId: COMMIT_ID,
-      rows: [],
-      inCommit: () => true,
       outageOf: listingOutage,
-      setupCovers: "every file",
-      waited: false,
     });
     const side = proofWords(decide(facts.side, facts.file(ref("src/new.test.ts"))), {
       commit: "0123abcde",

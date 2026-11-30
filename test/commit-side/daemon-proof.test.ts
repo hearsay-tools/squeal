@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { proofWords } from "../../src/cli/proof-side-words.js";
-import { daemonFacts } from "../../src/core/commit-side/daemon.js";
+import { daemonOpenFacts, daemonWaitedFacts } from "../../src/core/commit-side/daemon-proof.js";
 import { daemonListing } from "../../src/core/commit-side/daemon-store.js";
 import { decide, type SideSetup } from "../../src/core/commit-side/side.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
@@ -15,7 +15,6 @@ import type {
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { Store } from "../../src/core/types/store.js";
 import {
-  baseAsked,
   COMMIT,
   KEY_A,
   KEY_B,
@@ -31,10 +30,10 @@ import {
 } from "./daemon-kit.js";
 
 /*
- * Spec 023 (card 3, row 023-100): scratch-store unit tests of `daemonFacts`
- * and `daemonListing` for proof's green side: setupCovers "every file" (B1),
- * terminal ask/budget (B2), open listing + closureNotStored, needs, and
- * post-wait reads (`waited: true`).
+ * Spec 023 (card 3, row 023-100): scratch-store unit tests of
+ * `daemonOpenFacts`, `daemonWaitedFacts` and `daemonListing` for proof's green
+ * side: setupCovers "every file" (B1), terminal ask/budget (B2), open listing
+ * + closureNotStored, needs, and post-wait reads.
  */
 
 const AT = COMMIT.slice(0, 9);
@@ -59,21 +58,17 @@ function putClosure(
   });
 }
 
-describe("daemonFacts proof green-side facts (row 023-100)", () => {
+describe("daemonOpenFacts and daemonWaitedFacts (row 023-100)", () => {
   it("B1: setupCovers 'every file' overrides a keyed row with a stored pass", () => {
     withScratchStore((store) => {
       putRow(store, TEST, KEY_A);
       putPass(store, TEST, KEY_A, TREE_ID);
 
-      const facts = daemonFacts(store, {
+      const facts = daemonOpenFacts(store, {
         commit: COMMIT,
-        asked: baseAsked({ setup: { phase: "failed", text: "install: exit 1" } }),
         treeId: TREE_ID,
         rows: rowsOf(store),
-        inCommit: () => true,
-        setupCovers: "every file",
-        stored: "any",
-        waited: false,
+        setup: { phase: "failed", text: "install: exit 1" },
       });
 
       const file = facts.file(TEST);
@@ -108,15 +103,7 @@ describe("daemonFacts proof green-side facts (row 023-100)", () => {
       [{ phase: "installing" }, "not run (budget)"],
     ];
     for (const [setup, reason] of cases) {
-      const facts = daemonFacts(null, {
-        commit: COMMIT,
-        asked: baseAsked({ root: null, setup: null }),
-        rows: [],
-        inCommit: () => true,
-        setup,
-        setupCovers: "every file",
-        waited: false,
-      });
+      const facts = daemonOpenFacts(null, { commit: COMMIT, treeId: null, setup });
       expect(proofWords(decide(facts.side, facts.file(TEST)), WORDS).end).toEqual({
         end: "unknown",
         reason,
@@ -146,19 +133,11 @@ describe("daemonFacts proof green-side facts (row 023-100)", () => {
       // Mutate store after Moment-2 capture: open facts stay fixed on Moment-2 snapshot.
       store.testFileKeys.remove(TREE_ID, [TEST]);
 
-      const openFacts = daemonFacts(null, {
+      const openFacts = daemonOpenFacts(null, {
         commit: COMMIT,
-        asked: baseAsked(),
         treeId: TREE_ID,
-        rows: listing.rows,
-        inCommit: () => true,
-        setupCovers: "every file",
-        stored: "any",
-        unkeyedAt: "open",
-        closureNotStored: listing.closureNotStored,
-        records: listing.records,
+        listing,
         needs: new Map([[testFileId(sharedClosure), "src/gen.ts" as RelativePath]]),
-        waited: false,
       });
 
       expect(proofWords(decide(openFacts.side, openFacts.file(TEST)), WORDS)).toMatchObject({
@@ -182,17 +161,13 @@ describe("daemonFacts proof green-side facts (row 023-100)", () => {
     });
   });
 
-  it("open read (waited: false) ignores row.pending so a pending file stays no result", () => {
+  it("daemonOpenFacts ignores row.pending so a pending file stays no result", () => {
     withScratchStore((store) => {
       putRow(store, TEST, KEY_A, "running");
-      const facts = daemonFacts(store, {
+      const facts = daemonOpenFacts(store, {
         commit: COMMIT,
-        asked: baseAsked(),
         treeId: TREE_ID,
         rows: rowsOf(store),
-        inCommit: () => true,
-        setupCovers: "every file",
-        waited: false,
       });
       const file = facts.file(TEST);
       expect(file.pending).toBeUndefined();
@@ -205,20 +180,15 @@ describe("daemonFacts proof green-side facts (row 023-100)", () => {
     });
   });
 
-  it("B2: waited read gathers rows and records beside terminalAsk/terminalBudget and decide orders terminal first", () => {
+  it("B2: daemonWaitedFacts gathers rows and records beside terminalAsk/terminalBudget and decide orders terminal first", () => {
     withScratchStore((store) => {
       putRow(store, TEST, KEY_A);
       putPass(store, TEST, KEY_A, TREE_ID);
 
-      const refused = daemonFacts(store, {
+      const refused = daemonWaitedFacts(store, {
         commit: COMMIT,
-        asked: baseAsked(),
         treeId: TREE_ID,
         rows: rowsOf(store),
-        inCommit: () => true,
-        setupCovers: "every file",
-        wasListed: true,
-        waited: true,
         terminalAsk: { why: "refused", text: "busy" },
       });
       const file = refused.file(TEST);
@@ -230,15 +200,10 @@ describe("daemonFacts proof green-side facts (row 023-100)", () => {
         reason: `its commit daemon at ${AT} took no run: busy`,
       });
 
-      const budget = daemonFacts(store, {
+      const budget = daemonWaitedFacts(store, {
         commit: COMMIT,
-        asked: baseAsked(),
         treeId: TREE_ID,
         rows: rowsOf(store),
-        inCommit: () => true,
-        setupCovers: "every file",
-        wasListed: true,
-        waited: true,
         terminalBudget: true,
       });
       expect(proofWords(decide(budget.side, budget.file(TEST)), WORDS).end).toEqual({
@@ -248,7 +213,7 @@ describe("daemonFacts proof green-side facts (row 023-100)", () => {
     });
   });
 
-  it("waited read distinguishes kept no result, pending, non-queued ask, and wasListed without knownStates or unlisted", () => {
+  it("daemonWaitedFacts distinguishes kept no result, pending, non-queued ask, and wasListed without knownStates or unlisted", () => {
     withScratchStore((store) => {
       putRow(store, TEST, KEY_A, null);
       writeRemoteSummary(store, TREE_ID, `agent37 ${DORMANT_TEXT}`);
@@ -269,16 +234,11 @@ describe("daemonFacts proof green-side facts (row 023-100)", () => {
         },
       ]);
 
-      // Queued ask with empty files: TEST gets kept no result (not projectSetup, not not-needed); OTHER gets no longer listed (not dormant).
-      const queued = daemonFacts(store, {
+      const queued = daemonWaitedFacts(store, {
         commit: COMMIT,
-        asked: baseAsked({ asks: [queuedAsk({ files: [] })], files: [] }),
         treeId: TREE_ID,
         rows: rowsOf(store),
-        inCommit: () => true,
-        setupCovers: "every file",
-        wasListed: true,
-        waited: true,
+        own: queuedAsk({ files: [] }),
       });
       expect(queued.side.unlisted).toBeUndefined();
       expect(queued.file(TEST).projectSetup).toBeUndefined();
@@ -292,16 +252,11 @@ describe("daemonFacts proof green-side facts (row 023-100)", () => {
         reason: "its commit daemon no longer lists it",
       });
 
-      // Waiting ask phase with no records: pending -> budget.
-      const waiting = daemonFacts(store, {
+      const waiting = daemonWaitedFacts(store, {
         commit: COMMIT,
-        asked: baseAsked({ asks: [queuedAsk({ phase: "waiting", files: [] })], files: [] }),
         treeId: TREE_ID,
         rows: rowsOf(store),
-        inCommit: () => true,
-        setupCovers: "every file",
-        wasListed: true,
-        waited: true,
+        own: queuedAsk({ phase: "waiting", files: [] }),
       });
       expect(waiting.file(TEST).pending).toBe("queued");
       expect(proofWords(decide(waiting.side, waiting.file(TEST)), WORDS).end).toEqual({

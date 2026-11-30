@@ -7,7 +7,7 @@ import {
   RUN_RETRY,
   unlistedWhy,
 } from "../../src/cli/status-at-unlisted.js";
-import { daemonFacts } from "../../src/core/commit-side/daemon.js";
+import { daemonOpenFacts } from "../../src/core/commit-side/daemon-proof.js";
 import { decide } from "../../src/core/commit-side/side.js";
 import { appendNote } from "../../src/core/notes.js";
 import { DORMANT_TEXT } from "../../src/core/runner-host/remote/summary.js";
@@ -100,23 +100,10 @@ describe("why a commit daemon lists nothing (row 023-94)", () => {
 
   it("proof's blocked file reads the lease wait, not no runner lists it; a listed daemon's keeps it", () => {
     const unlistedReason = (d: ReturnType<typeof daemon>) => {
-      const facts = daemonFacts(d.store, {
+      const facts = daemonOpenFacts(d.store, {
         commit: "0123abcde",
-        asked: {
-          root: null,
-          setup: { phase: "ready" },
-          asks: [],
-          files: [],
-          pending: new Set(),
-          problems: [],
-          groupOf: () => "",
-        },
         treeId: d.id,
-        rows: [],
-        inCommit: () => true,
         outageOf: listingOutage,
-        setupCovers: "every file",
-        waited: false,
       });
       const side = proofWords(decide(facts.side, facts.file(ref("src/new.test.ts"))), {
         commit: "0123abcde",

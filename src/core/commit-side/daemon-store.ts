@@ -5,12 +5,14 @@ import { compare } from "../fs/compare.js";
 import { worktreeIdFor, worktreeIdOfRealPath } from "../fs/git-layout.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { leaseWaitOf, readRemoteSummary, remoteDormant } from "../status/remote-status.js";
+import type { CommitAskState } from "../types/commit-ask.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Store } from "../types/store.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import type {
   CommitSideOutage,
+  FileListing,
   KeptWhy,
   OtherKeyStored,
   SideRecord,
@@ -18,9 +20,9 @@ import type {
 } from "./facts.js";
 
 /*
- * Spec 023 (card 3, rows 023-98, 023-100): store-reading helpers for the
- * commit daemon adapter (`daemon.ts`): open listing snapshots, stored
- * closures, results, known states and incomplete-listing diagnostics.
+ * Spec 023 (card 3, rows 023-98, 023-100): shared store-reading and
+ * row-indexing helpers for the commit daemon adapter (`daemon.ts` and
+ * `daemon-proof.ts`).
  */
 
 /** Remote-outage reader for an incomplete listing (`listingOutage` from `src/cli`). */
@@ -39,7 +41,12 @@ export interface DaemonListing {
   readonly done: boolean;
 }
 
-/** Read a commit daemon's open listing snapshot (rows, closures, stored records) from `main`. */
+/**
+ * D7.6: read the named files the commit daemon lists in `main`, each at its
+ * live key with the results stored there and its stored closure when it holds
+ * for the key (written by the daemon, or its writer's current key matches,
+ * task 001-94).
+ */
 export function daemonListing(
   main: Store | null,
   treeId: WorktreeId,
@@ -87,6 +94,24 @@ export function loadsOf(
     if (theirs?.key !== key) return null;
   }
   return [...record.closure.paths].sort(compare);
+}
+
+export function listingOf(
+  row: TestFileKeyRecord | undefined,
+  unkeyedAt: "open" | "read",
+  wasListed: boolean,
+): FileListing {
+  if (row === undefined) {
+    return wasListed ? { kind: "unlisted", wasListed: true } : { kind: "unlisted" };
+  }
+  return row.key === null ? { kind: "unkeyed", at: unkeyedAt } : { kind: "keyed", key: row.key };
+}
+
+export function refusalMap(
+  asks: readonly CommitAskState[],
+  pick: (ask: CommitAskState) => CommitAskState["refused"],
+): Map<string, string> {
+  return new Map(asks.flatMap((ask) => pick(ask) ?? []).map((r) => [testFileId(r.ref), r.reason]));
 }
 
 export function readKnownStates(
@@ -169,24 +194,4 @@ export function treeIdOf(
   if (explicit !== undefined) return explicit;
   if (root === null) return null;
   return existsSync(root) ? worktreeIdFor(root) : worktreeIdOfRealPath(root);
-}
-
-export function isClosureNotStored(
-  main: Store | null,
-  treeId: WorktreeId | null,
-  option: ReadonlySet<string> | "store" | undefined,
-  ref: TestFileRef,
-  fileId: string,
-  row: TestFileKeyRecord | undefined,
-): boolean {
-  if (option === undefined) return false;
-  if (option === "store") {
-    return (
-      main !== null &&
-      treeId !== null &&
-      row?.key != null &&
-      loadsOf(main, ref, row.key, treeId) === null
-    );
-  }
-  return option.has(fileId);
 }

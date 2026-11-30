@@ -11,7 +11,7 @@ import {
 import type { DaemonSync, SyncState } from "../../src/cli/status-sync.js";
 import { namedText } from "../../src/cli/status-wait-lines.js";
 import { waitForNamed } from "../../src/cli/status-wait-paths.js";
-import { daemonFacts } from "../../src/core/commit-side/daemon.js";
+import { daemonOpenFacts } from "../../src/core/commit-side/daemon-proof.js";
 import { decide } from "../../src/core/commit-side/side.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
 import { appendNote } from "../../src/core/notes.js";
@@ -296,25 +296,11 @@ function proofReasons(
   const closureNotStored = new Set(
     items.filter((i) => i.closureNotStored === true).map((i) => testFileId(i.ref)),
   );
-  const facts = daemonFacts(store, {
+  const facts = daemonOpenFacts(store, {
     commit: "0123abcde",
-    asked: {
-      root: null,
-      setup: { phase: "ready" },
-      asks: [],
-      files: [],
-      pending: new Set(),
-      problems: [],
-      groupOf: () => "",
-    },
     treeId: worktreeId,
-    rows,
-    inCommit: () => true,
-    unkeyedAt: "open",
-    closureNotStored,
+    listing: { rows, closureNotStored },
     outageOf: listingOutage,
-    setupCovers: "every file",
-    waited: false,
   });
   const treeRoot = store?.worktrees.get(worktreeId)?.root;
   return items.map((item) => {
