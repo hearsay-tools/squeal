@@ -61,7 +61,10 @@ describe("spec 026 Slice 2 daemon life end to end (row 026-56)", { timeout: 600_
     configure(repo, { jest: [{ name: "j", config: "j/jest.config.js" }] }, JEST_FILES);
     mkdirSync(join(repo.root, "node_modules"), { recursive: true });
     symlinkSync(join(installJest(30), "node_modules/jest"), join(repo.root, "node_modules/jest"));
-    world.stack({ cloud: world.cloud({ maxLeases: 2, planning: "remote" }) }, ["cloud"]);
+    // Spec 026 D25.1: a stack with no local pool keys to the remote by default; the planning
+    // line read below is this machine's key's.
+    const cloud = world.cloud({ maxLeases: 2, planning: "remote", environmentMode: "match-local" });
+    world.stack({ cloud }, ["cloud"]);
     const sampler = sampleLocalHosts(repo.root);
     const daemon = await served(repo);
     const why = () => diagnose(repo, daemon);

@@ -59,7 +59,10 @@ function vitest(entry: Record<string, unknown>) {
   };
   writeFileSync(
     remoteSettingsPath(env),
-    JSON.stringify({ repositories: { [real]: { target: "build-box", ...entry } } }),
+    // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
+    JSON.stringify({
+      repositories: { [real]: { target: "build-box", environmentMode: "match-local", ...entry } },
+    }),
   );
   /** Each remote run, by the lane its host started for. */
   const remoteRuns: string[] = [];

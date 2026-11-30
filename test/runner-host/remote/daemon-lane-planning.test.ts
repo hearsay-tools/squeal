@@ -84,6 +84,8 @@ function daemon(
             sleep: hook("sleep"),
             release: hook("release"),
           },
+          // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
+          environmentMode: "match-local",
           ...entry,
         },
       },

@@ -83,7 +83,8 @@ describe("spec 026 Slice 1 shared machines end to end (row 026-48)", { timeout: 
     expect(existsSync(join(tree, "test/leftover.test.ts")), "cleaned before B listed").toBe(false);
     expect(existsSync(join(tree, "coverage"))).toBe(false);
     const notes = readNotes(b).join("\n");
-    expect(notes).toMatch(/go there; proven/);
+    // Spec 026 D25.1: the legacy entry keys to the remote, whose proof line names it.
+    expect(notes).toMatch(/results keyed to remote environment; proven/);
     expect(notes).not.toMatch(/exists only on the remote/);
     expect(treesOn(home), "one tree directory").toHaveLength(1);
     expect(world.count("POST", CREATE), "no second create").toBe(1);

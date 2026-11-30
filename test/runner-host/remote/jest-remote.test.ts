@@ -256,6 +256,8 @@ function writeSettings(dir: string, root: string, entry: Record<string, unknown>
           runners: ["jest"],
           lanes: ["edit", "background"],
           diskCheck: { enabled: false },
+          // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
+          environmentMode: "match-local",
           ...entry,
         },
       },

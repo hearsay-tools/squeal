@@ -73,6 +73,8 @@ function machine(entry: Record<string, unknown> = {}, extra: MachineExtra = {}) 
           provider: "command",
           providerConfig: hooks.providerConfig,
           runners: "all",
+          // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
+          environmentMode: "match-local",
           ...entry,
         },
       },

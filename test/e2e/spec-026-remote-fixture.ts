@@ -258,6 +258,8 @@ export function commandLane(
     lanes: "all",
     runners: "all",
     whenLost: "not-run",
+    // Spec 026 D25.1: a legacy entry keys to the remote by default; the cases name this machine's key.
+    environmentMode: "match-local",
     ...entry,
   });
   return hooks;

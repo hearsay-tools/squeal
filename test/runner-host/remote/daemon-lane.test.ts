@@ -197,6 +197,8 @@ ${body}`,
             acquire: script("acquire", `console.log(${JSON.stringify(JSON.stringify(answer))});`),
             release: script("release"),
           },
+          // Spec 026 D25.1: a legacy entry keys to the remote by default; this case names this machine's key.
+          environmentMode: "match-local",
         },
       },
     }));

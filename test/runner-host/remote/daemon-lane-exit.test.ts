@@ -88,6 +88,8 @@ async function setup(holdNode = false, admission?: HostAdmission): Promise<Setup
             bootstrap: "tree-sync",
           },
           runners: ["vitest"],
+          // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
+          environmentMode: "match-local",
           // Spec 026 D14.1: agent37 starts on demand by default; this lane connects at once.
           start: "eager",
         },

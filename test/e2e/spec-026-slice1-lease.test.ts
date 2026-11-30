@@ -151,7 +151,8 @@ describe("spec 026 Slice 1 leases end to end (row 026-48)", { timeout: 600_000 }
     expect(status).not.toContain("dormant");
     expect(status).toMatch(/^Remote: ssh dev@lan-box: awake; /m);
     const notes = readNotes(repo).join("\n");
-    expect(notes).toMatch(/go there; proven/);
+    // Spec 026 D25.1: an old file's entry keys to the remote now, whose proof line names it.
+    expect(notes).toMatch(/results keyed to remote environment; proven/);
     expect(notes).not.toMatch(/deleteUnusedHours|keepHours/);
     expect(world.api.calls).toEqual([]);
   });
