@@ -11,6 +11,7 @@ import type {
   PoolRemote,
 } from "./daemon-lane.js";
 import { type RemoteDormancy, runnersUsed } from "./dormant.js";
+import { dormantLine, stackDormantMachine } from "./dormant-line.js";
 import { HEARTBEAT_MS, ownerOf } from "./lease.js";
 import { LEASE_RETRY_MS, LeaseWatch, Passes, poolHasRoom, retryTimer } from "./lease-wait.js";
 import {
@@ -175,7 +176,16 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
   const retry = retryTimer(options.leaseRetryMs ?? LEASE_RETRY_MS, exiting.signal, options.log);
 
   const summarize = () => {
-    say(stackSummaryLine(state, names, passed), REMOTE_SUMMARY_TOPIC);
+    // Spec 026 D29.3 (row 026-71): a dormant stack names the machine its keys are for.
+    const machine =
+      state.kind === "dormant"
+        ? stackDormantMachine(options.machineRecords, router.key, stack)
+        : null;
+    const line =
+      machine === null
+        ? stackSummaryLine(state, names, passed)
+        : `${dormantLine("stack", machine)} (${names})`;
+    say(line, REMOTE_SUMMARY_TOPIC);
   };
   /** D23.1: the bound pool's name beside the summary; empty when bound to none. */
   const tellPool = (pool: string | null) => say(pool ?? "", REMOTE_POOL_TOPIC);

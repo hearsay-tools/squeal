@@ -41,6 +41,9 @@ const WAITING = "stack dormant: waiting for lease: local 2/2, cloud 6/6";
 /** D23.1: a stack bound to no pool under `whenFull: "not-run"`. */
 const NO_POOL =
   'stack dormant: no pool free (local full 2/2; cloud full 6/6); not run until the next code edit or squeal run (whenFull "not-run")';
+/** Row 026-71: a stack under `"remote-key"` with a machine record. */
+const STACK_NAMED =
+  "stack (linux/x64, Node v26.13.0, dormant): starts on first code edit or squeal run (lan-1, cloud)";
 /** Under `"remote-key"` with a machine record (`dormantLine`). */
 const NAMED =
   "agent37 (linux/x64, Node v26.13.0, dormant): starts on first code edit or squeal run";
@@ -92,7 +95,7 @@ async function cli(cwd: string, args: readonly string[]) {
 
 describe("a listed dormant worktree keeps its dormant state (spec 026 D29.3)", () => {
   it("the header keeps remoteState beside the listing, for a legacy entry and a stack", () => {
-    for (const summary of [LEGACY, STACK, NAMED]) {
+    for (const summary of [LEGACY, STACK, NAMED, STACK_NAMED]) {
       const w = listed(summary);
       const header = readHeader(w.store, w.id);
       expect(header.testFilesListed).toBe(true);
@@ -229,7 +232,7 @@ describe("a listed dormant worktree keeps its dormant state (spec 026 D29.3)", (
   });
 
   it("a listing wait on a listed dormant worktree settles at once", () => {
-    for (const summary of [LEGACY, NAMED, WAITING, NO_POOL]) {
+    for (const summary of [LEGACY, NAMED, STACK_NAMED, WAITING, NO_POOL]) {
       const w = listed(summary);
       expect(listingSettled(w.store, w.id, w.root, readHeader(w.store, w.id)), summary).toBe(true);
     }

@@ -40,6 +40,27 @@ let n = 0;
 
 /** The dormant summary of an `ssh` legacy entry `entry`; with `recorded`, the clone holds a record. */
 function summaryOf(entry: Record<string, unknown>, recorded: boolean, withStore = true): string {
+  return dormantSummary(
+    (real) => ({
+      repositories: {
+        [real]: { target: "box", start: "on-demand", runners: ["vitest"], ...entry },
+      },
+    }),
+    recorded ? 0 : null,
+    withStore,
+  );
+}
+
+/**
+ * The dormant summary of the repository `settings(root)` names; `recorded`:
+ * the index in its stack of the remote pool whose machine the clone holds a
+ * record of, `null` none.
+ */
+function dormantSummary(
+  settings: (root: string) => unknown,
+  recorded: number | null,
+  withStore = true,
+): string {
   const dir = join(scratch, `s${++n}`);
   const root = join(dir, "repo");
   mkdirSync(root, { recursive: true });
@@ -48,19 +69,17 @@ function summaryOf(entry: Record<string, unknown>, recorded: boolean, withStore 
   const real = realpathSync(root) as AbsolutePath;
   const commonDir = join(real, ".git") as AbsolutePath;
   const env = { XDG_CONFIG_HOME: join(dir, "xdg"), XDG_STATE_HOME: join(dir, "state") };
-  writeFileSync(
-    remoteSettingsPath(env),
-    JSON.stringify({
-      repositories: {
-        [real]: { target: "box", start: "on-demand", runners: ["vitest"], ...entry },
-      },
-    }),
-  );
+  writeFileSync(remoteSettingsPath(env), JSON.stringify(settings(real)));
   const store = open(commonDir);
-  const found = stackFor(loadRemoteSettings(env), real, commonDir);
-  const pool = found?.stack.pools[0];
-  if (found === null || pool === undefined || isLocalPool(pool)) throw new Error("no lane");
-  if (recorded) recordVerifiedMachine(store, verifiedPool(found.key, pool), MACHINE, 1 as EpochMs);
+  const loaded = loadRemoteSettings(env);
+  expect(loaded.problems).toEqual([]);
+  const found = stackFor(loaded, real, commonDir);
+  if (found === null) throw new Error("no entry");
+  if (recorded !== null) {
+    const pool = found.stack.pools[recorded];
+    if (pool === undefined || isLocalPool(pool)) throw new Error("no remote pool");
+    recordVerifiedMachine(store, verifiedPool(found.key, pool), MACHINE, 1 as EpochMs);
+  }
   const summaries: string[] = [];
   const remote = createDaemonRemote({
     root: real,
@@ -93,5 +112,45 @@ describe("the dormant summary names the machine its keys are for (spec 026 D29.3
     expect(summaryOf({}, false)).toBe(`ssh ${DORMANT_TEXT}`);
     expect(summaryOf({}, true, false)).toBe(`ssh ${DORMANT_TEXT}`);
     expect(summaryOf({ environmentMode: "match-local" }, true)).toBe(`ssh ${DORMANT_TEXT}`);
+  });
+});
+
+describe("a dormant stack names the machine its keys are for (spec 026 D29.3; row 026-71)", () => {
+  const pools = {
+    "lan-1": { target: "box", maxLeases: 2 },
+    "lan-2": { target: "box2", maxLeases: 2 },
+    local: { provider: "local", maxLeases: 1 },
+  };
+  const stacked =
+    (stack: readonly string[], pool: Record<string, unknown> = {}) =>
+    (real: string) => ({
+      pools: {
+        ...pools,
+        "lan-1": { ...pools["lan-1"], ...pool },
+        "lan-2": { ...pools["lan-2"], ...pool },
+      },
+      repositories: { [real]: { stack, start: "on-demand" } },
+    });
+  const STARTS = "starts on first code edit or squeal run";
+
+  it('names the first pool\'s record in stack order under "remote-key", and still reads as dormant', () => {
+    const line = dormantSummary(stacked(["lan-1", "lan-2"]), 1);
+    expect(line).toBe(`stack (linux/x64, Node v26.13.0, dormant): ${STARTS} (lan-1, lan-2)`);
+    expect(remoteDormant(line)).toBe(true);
+  });
+
+  it('reads as before with no record, with no store, and beside a local pool ("match-local")', () => {
+    expect(dormantSummary(stacked(["lan-1", "lan-2"]), null)).toBe(
+      `stack dormant: ${STARTS} (lan-1, lan-2)`,
+    );
+    expect(dormantSummary(stacked(["lan-1", "lan-2"]), 1, false)).toBe(
+      `stack dormant: ${STARTS} (lan-1, lan-2)`,
+    );
+    expect(dormantSummary(stacked(["local", "lan-2"]), 1)).toBe(
+      `stack dormant: ${STARTS} (local, lan-2)`,
+    );
+    expect(dormantSummary(stacked(["lan-1", "lan-2"], { environmentMode: "match-local" }), 1)).toBe(
+      `stack dormant: ${STARTS} (lan-1, lan-2)`,
+    );
   });
 });
