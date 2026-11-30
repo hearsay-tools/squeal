@@ -8,7 +8,7 @@ export type PromoteNamed = (
   root: AbsolutePath,
   testFiles: readonly TestFileRef[],
   withinMs: number,
-  options?: { readonly wakeCatchUp?: boolean },
+  options?: { readonly wakeCatchUp?: boolean; readonly selected?: number },
 ) => void;
 
 /**
@@ -17,7 +17,9 @@ export type PromoteNamed = (
  * daemon answers an unknown request, and with no daemon or an error the
  * wait reads only, the order as it was. Row 024-01 (spec 024 D1): with
  * `wakeCatchUp`, the daemon also ends its waits for catch-up quiet, which
- * an older daemon ignores. No files and no wake, no request.
+ * an older daemon ignores. Row 011-445: `selected`, how many files the
+ * wait's paths select, for the daemon's log line; an older daemon ignores
+ * it too. No files and no wake, no request.
  */
 export const promoteNamed: PromoteNamed = (root, testFiles, withinMs, options) => {
   const wake = options?.wakeCatchUp === true;
@@ -27,6 +29,7 @@ export const promoteNamed: PromoteNamed = (root, testFiles, withinMs, options) =
     testFiles,
     withinMs: Math.max(0, Math.round(withinMs)),
     ...(wake ? { wakeCatchUp: true as const } : {}),
+    ...(options?.selected === undefined ? {} : { selected: options.selected }),
   };
   void daemonSocket(root)
     .then((socketPath) => askDaemon(socketPath, request))

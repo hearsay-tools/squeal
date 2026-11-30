@@ -130,9 +130,9 @@ export function parseRequest(line: string): DaemonRequest | string {
   }
 }
 
-/** Spec 011 C15: a named wait's promotion; row 024-01, its optional `wakeCatchUp`. */
+/** Spec 011 C15: a named wait's promotion; row 024-01, its optional `wakeCatchUp`; row 011-445, `selected`. */
 function parsePromote(request: Record<string, unknown>): PromoteRequest | string {
-  const { testFiles, withinMs, wakeCatchUp } = request;
+  const { testFiles, withinMs, wakeCatchUp, selected } = request;
   if (!Array.isArray(testFiles) || !testFiles.every(isTestFileRef)) {
     return '"testFiles" must be a list of { project, path } strings';
   }
@@ -142,10 +142,15 @@ function parsePromote(request: Record<string, unknown>): PromoteRequest | string
   if (wakeCatchUp !== undefined && typeof wakeCatchUp !== "boolean") {
     return '"wakeCatchUp" must be a boolean';
   }
+  if (selected !== undefined && !(Number.isInteger(selected) && (selected as number) >= 0)) {
+    return '"selected" must be a count of test files';
+  }
   const refs = testFiles.map(({ project, path }) => ({ project, path }));
   // Row 024-01: present only when true.
   const wake = wakeCatchUp === true ? { wakeCatchUp: true as const } : {};
-  return { type: "promote", testFiles: refs, withinMs, ...wake };
+  // Row 011-445: present only when the wait sent it.
+  const count = selected === undefined ? {} : { selected: selected as number };
+  return { type: "promote", testFiles: refs, withinMs, ...wake, ...count };
 }
 
 /** Row 023-40c (spec 023 D7.3 as amended): a commit daemon's ask, or a read of its asks. */

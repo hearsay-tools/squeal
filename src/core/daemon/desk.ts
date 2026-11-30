@@ -53,6 +53,7 @@ export interface DeskEvents {
     testFiles: readonly TestFileRef[],
     withinMs: number,
     wakeCatchUp?: true,
+    selected?: number,
   ) => Promise<void>;
   /** A named wait's focused checks (C15, row 011-145); absent: the daemon answers it cannot focus. */
   readonly requestFocus?: (
@@ -310,7 +311,12 @@ async function inWorker(
           return;
         case "promote":
           events
-            .requestPromotion?.(message.testFiles, message.withinMs, message.wakeCatchUp)
+            .requestPromotion?.(
+              message.testFiles,
+              message.withinMs,
+              message.wakeCatchUp,
+              message.selected,
+            )
             .catch(() => {});
           return;
         case "focus":

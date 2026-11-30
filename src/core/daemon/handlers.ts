@@ -121,6 +121,7 @@ export interface HandlerContext {
     testFiles: readonly TestFileRef[],
     withinMs: number,
     wakeCatchUp?: true,
+    selected?: number,
   ) => Promise<void>;
   /**
    * A named wait's focused checks (spec 011 C15, row 011-145), like
@@ -500,7 +501,12 @@ export function createHandlers(context: HandlerContext): DaemonHandler {
           return errorResponse("this daemon cannot promote");
         context.onActivity();
         context
-          .requestPromotion(request.testFiles, request.withinMs, request.wakeCatchUp)
+          .requestPromotion(
+            request.testFiles,
+            request.withinMs,
+            request.wakeCatchUp,
+            request.selected,
+          )
           .catch(() => {});
         return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "promote" };
       case "focus":
