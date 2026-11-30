@@ -43,7 +43,13 @@ import { decideStatusWait } from "./decide.js";
 import { lintDecided, lintField, namedLintReads } from "./named-lint.js";
 import type { NamedWaitEnded, NamedWaitOptions } from "./named-types.js";
 import { judgeWait } from "./presence.js";
-import { type DirectImporters, directPromotion, type PromotedWaitFiles } from "./promotion.js";
+import {
+  type DirectImporters,
+  directImportersOf,
+  directPromotion,
+  type PromotedWaitFiles,
+  promotionField,
+} from "./promotion.js";
 import { watchOf } from "./socket.js";
 import { type Decided, STATUS_WAITS, type StatusRecord } from "./status-table.js";
 import { fallbackOf, selectionReady } from "./synced.js";
@@ -89,6 +95,7 @@ export function namedPoll(
   let sync: DaemonSync | undefined;
   let watch: DaemonWatch | undefined;
   let promoted = false;
+  let sent: PromotedWaitFiles | undefined;
   let reply: FocusReply | undefined;
   let whole: ReadonlyMap<string, string> | undefined;
   const checks = options.checks ?? [];
@@ -203,9 +210,12 @@ export function namedPoll(
           // On the clock the daemon adds it to, so the promotion lasts at least to `deadline`. The
           // daemon keeps it until then, so an asked file it queues later joins (row 011-283).
           // Row 024-01 (spec 024 D1): with the files its source paths select, up to a cap.
-          const promotion = promotedWaitFiles(root, cwd, paths, selection);
+          const importers = directImportersOf(store, id, stored.walks);
+          const promotion = promotedWaitFiles(root, cwd, paths, selection, importers);
+          sent = promotion;
           promote(root, promotion.files, deadline - options.now(), {
             wakeCatchUp: promotion.wakeCatchUp,
+            selected: promotion.selected,
           });
           const focusing = (focus?.files ?? []).filter((f) => f.whole === undefined);
           if (focus !== undefined && focusing.length > 0) {
@@ -268,6 +278,7 @@ export function namedPoll(
           ...lintField(lint, readLint),
           ...asks.ends(store, id),
           ...unseenField(unseen),
+          ...promotionField(sent),
         },
       };
     },

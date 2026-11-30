@@ -34,6 +34,7 @@ import { type NamedWait, namedResult } from "./status-wait-paths.js";
 import { nothingRunsLine } from "./status-wait-settled.js";
 import { failuresText, noVerdictText, verdictCode } from "./verdict.js";
 import { anyPending } from "./wait/listing.js";
+import { notMovedUpLines } from "./wait/promotion.js";
 import type { HeartbeatLapse } from "./wait-liveness.js";
 
 /** A wait that ended with a snapshot. */
@@ -434,6 +435,7 @@ export function namedText(
     // Row 011-146 (C15): the focused block, before the classes it leaves pending.
     ...focusLines(wait.focus, wait.selection.base),
     ...namedClassLines(wait, command),
+    ...notMovedUpLines(wait),
     // Row 017-37 (gh-238): the named paths' lint, apart from the repository's.
     ...namedLintLines(wait.lint, command, wait.selection.base),
     namedLine(wait, command),
