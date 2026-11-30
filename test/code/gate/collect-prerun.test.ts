@@ -69,12 +69,12 @@ async function told(
   paths: readonly string[],
   excluded: (path: string) => boolean = () => false,
   stored?: CollectOptions["stored"],
+  calls: string[] = [],
 ): Promise<{ summary: SelectionSummary | null; calls: string[]; evidence: Evidence }> {
   const root = project("selection");
   const scope = resolveScope(undefined, []);
   if ("error" in scope) throw new Error(scope.error);
   let summary: SelectionSummary | null = null;
-  const calls: string[] = [];
   const evidence = await collectEvidence(root, await changedSet(root, paths), {
     hostLoad: quiet,
     tests: [],
@@ -105,8 +105,9 @@ const known = (ref: TestFileRef, from: "store" | "parts"): TestFileEvidence => (
 
 /** A `stored` that gives the evidence of each selected file `from` names, read from there. */
 const knownFrom =
-  (from: Readonly<Record<string, "store" | "parts">>): CollectOptions["stored"] =>
+  (from: Readonly<Record<string, "store" | "parts">>, calls?: string[]): CollectOptions["stored"] =>
   async (_runner, files) => {
+    calls?.push("stored");
     const found = new Map<TestFileRef, TestFileEvidence>();
     for (const ref of files) {
       const where = from[ref.path];
@@ -123,11 +124,15 @@ describe("collectEvidence: the selection told before the first run (spec 020 D14
       closures: { [LOADS.path]: [LOADS.path, "src/changed.ts"] },
       calls,
     });
-    const { summary, calls: order } = await told({ ...NO_ADAPTERS, vitest: async () => vitest }, [
-      "src/changed.ts",
-    ]);
+    const { summary } = await told(
+      { ...NO_ADAPTERS, vitest: async () => vitest },
+      ["src/changed.ts"],
+      undefined,
+      undefined,
+      calls,
+    );
 
-    expect([...order, ...calls]).toEqual(["told", "run test/loads.test.ts"]);
+    expect(calls).toEqual(["told", "run test/loads.test.ts"]);
     expect(summary).toEqual({
       runners: [
         {
@@ -173,18 +178,15 @@ describe("collectEvidence: the selection told before the first run (spec 020 D14
       const calls: string[] = [];
       const closures = { [LOADS.path]: [LOADS.path, "src/changed.ts"] };
       const vitest = fake({ setups: SETUPS, closures, calls });
-      const {
-        summary,
-        calls: order,
-        evidence,
-      } = await told(
+      const { summary, evidence } = await told(
         { ...NO_ADAPTERS, vitest: async () => vitest },
         ["src/changed.ts"],
         () => false,
-        knownFrom({ [LOADS.path]: from }),
+        knownFrom({ [LOADS.path]: from }, calls),
+        calls,
       );
 
-      expect([...order, ...calls]).toEqual(["told"]);
+      expect(calls).toEqual(["stored", "told"]);
       expect(summary).toEqual({
         runners: [
           {
@@ -209,20 +211,17 @@ describe("collectEvidence: the selection told before the first run (spec 020 D14
     const runs: TestFileRef = { project: "browser", path: "test/loads.test.ts" };
     const parted: TestFileRef = { project: "browser", path: "test/fails.test.ts" };
     const vitest = fake({ listed: [served, runs, parted], setups: SETUPS, calls });
-    const stored = knownFrom({ [served.path]: "store", [parted.path]: "parts" });
+    const stored = knownFrom({ [served.path]: "store", [parted.path]: "parts" }, calls);
 
-    const {
-      summary,
-      calls: order,
-      evidence,
-    } = await told(
+    const { summary, evidence } = await told(
       { ...NO_ADAPTERS, vitest: async () => vitest },
       ["src/changed.ts"],
       () => false,
       stored,
+      calls,
     );
 
-    expect([...order, ...calls]).toEqual(["told", "run test/loads.test.ts"]);
+    expect(calls).toEqual(["stored", "told", "run test/loads.test.ts"]);
     expect(summary?.runners).toEqual([
       {
         runner: "vitest",
