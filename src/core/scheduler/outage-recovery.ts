@@ -33,7 +33,7 @@ export function isRemoteOutageReason(reason: string): boolean {
 }
 
 /** Whether `ledger` holds a file blocked for a reason `match` accepts. */
-export function blockedFor(ledger: Ledger, match: (reason: string) => boolean): boolean {
+function blockedFor(ledger: Ledger, match: (reason: string) => boolean): boolean {
   for (const file of ledger.files.values()) {
     if (file.blocked !== null && match(file.blocked)) return true;
   }
