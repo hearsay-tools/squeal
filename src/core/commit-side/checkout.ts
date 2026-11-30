@@ -72,9 +72,9 @@ function fileFacts(found: KeyAt | undefined, inCommit: boolean): FileFacts {
 /** Input to `sideFacts` for a proof side in a temporary checkout (`sideKeys`). */
 export interface SideFactsInput {
   readonly commit: string;
-  /** Keyed files passed to `beforeRemove`; takes precedence over `keys` when both hold a file. */
+  /** Keyed files passed to `beforeRemove` (used when `keys` is not given). */
   readonly keyed?: readonly KeyedFile[];
-  /** Returned `KeyAt` map from `sideKeys`, keyed by `testFileId`. */
+  /** Returned `KeyAt` map from `sideKeys`, keyed by `testFileId`; takes precedence when given. */
   readonly keys?: ReadonlyMap<string, KeyAt>;
   /** First path changed in the checkout (`beforeRemove`'s `change`); `null` when none. */
   readonly change?: Changed | null;
@@ -90,7 +90,7 @@ export interface SideFactsInput {
 
 /**
  * Row 023-99: gather a proof side's and each test file's facts from its
- * temporary checkout (`beforeRemove` and/or `sideKeys`). Records from a
+ * temporary checkout (`beforeRemove` or returned `sideKeys`). Records from a
  * temporary checkout are never the side's own tree's (`byTree: false`).
  */
 export function sideFacts(input: SideFactsInput): CheckoutFacts {
@@ -110,7 +110,7 @@ export function sideFacts(input: SideFactsInput): CheckoutFacts {
     side,
     file: (ref) => {
       const id = testFileId(ref);
-      const found = byKeyed.get(id) ?? input.keys?.get(id);
+      const found = input.keys?.get(id) ?? byKeyed.get(id);
       return sideFileFacts(id, found, input);
     },
   };

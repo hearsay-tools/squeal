@@ -66,18 +66,11 @@ describe("sideFacts (row 023-99)", () => {
     );
   });
 
-  it("W10 (unconditioned): changed checkout gives onChanged run unstored and prefers keyed over keys", () => {
+  it("W10 (unconditioned): changed checkout inside beforeRemove gives onChanged run unstored", () => {
     const change: Changed = { path: "src/a.ts" as RelativePath, by: "install" };
-    const keys = new Map<string, KeyAt>([
-      [
-        ID,
-        { notDetermined: { reason: "changed", detail: "install changed the checkout: src/a.ts" } },
-      ],
-    ]);
     const facts = sideFacts({
       commit: COMMIT,
       keyed: [{ ref: REF, at: { key: KEY, stored: [PASS_OWN] } }],
-      keys,
       change,
       conditioned: false,
       forced: false,
@@ -91,6 +84,21 @@ describe("sideFacts (row 023-99)", () => {
     });
     const state = decide(facts.side, facts.file(REF));
     expect(state).toEqual({ state: "to run", key: KEY, store: false });
+  });
+
+  it("F1 (returned keyer changed): after-pass reads keyer changed as not comparable with changed text", () => {
+    const detail = "install changed the checkout: src/a.ts";
+    const keys = new Map<string, KeyAt>([[ID, { notDetermined: { reason: "changed", detail } }]]);
+    const facts = sideFacts({ commit: COMMIT, keys, conditioned: false, forced: false });
+    expect(facts.file(REF)).toEqual({
+      inCommit: true,
+      listing: { kind: "keyer", reason: "changed", detail },
+    });
+    const state = decide(facts.side, facts.file(REF));
+    expect(state).toEqual({ state: "not comparable", why: { kind: "keyer changed", detail } });
+    expect(proofWords(state, { commit: COMMIT })).toEqual(
+      unknownProof("install changed the checkout: src/a.ts"),
+    );
   });
 
   it("W17 (unstaged failure): stored failure with no stage sets lacksStage and is run again", () => {

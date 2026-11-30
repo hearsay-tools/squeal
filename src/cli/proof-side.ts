@@ -118,7 +118,7 @@ export async function withSide<T>(
   let ran = 0;
   let changed: Changed | null = null;
   let value: T | undefined;
-  let keyedFiles: readonly KeyedFile[] = [];
+  let keyedRefs: TestFileRef[] = [];
   const missingByFile = new Map<string, RelativePath>();
   const needsByFile = new Map<string, RelativePath>();
   const started = performance.now();
@@ -128,7 +128,7 @@ export async function withSide<T>(
   const words = { commit: side.code };
   const beforeRemove: BeforeRemove = async (checkout, keyed, change) => {
     changed = change;
-    keyedFiles = keyed;
+    keyedRefs = keyed.map((f) => f.ref);
     missingByFile.clear();
     needsByFile.clear();
     const needs = await needsOf({
@@ -191,12 +191,10 @@ export async function withSide<T>(
     beforeRemove,
     installTimeoutMs: Math.min(INSTALL_TIMEOUT_MS, left),
   });
-  const keyedRefs = keyedFiles.map((f) => f.ref);
   // Listed by the checkout: the keyed files, and a named path no runner there lists.
   const refs = listed ? [...keyedRefs, ...unlistedOf(input.files, keyedRefs)] : input.files;
   const after = sideFacts({
     commit: side.code,
-    keyed: keyedFiles,
     keys,
     change: changed,
     conditioned,
