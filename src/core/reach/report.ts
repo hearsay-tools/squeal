@@ -1,5 +1,6 @@
 import { compare } from "../fs/compare.js";
 import type { RelativePath } from "../types/common.js";
+import { type ConfigKey, KINDS, RUNNER_KINDS } from "../types/runner-kinds.js";
 import { analyze } from "./analyze.js";
 import { fileEntries, gatewayEntries, testEntries } from "./entries.js";
 import { named, namedFiles, page } from "./named.js";
@@ -48,7 +49,7 @@ export function buildReport(snapshot: ReachSnapshot, options: ReportOptions): Re
   const unmeasured = snapshot.coverage.on
     ? analysis.tests
         .filter((t) => t.test.coverage.kind === "unknown")
-        .map((t) => RUNNER_NAMES[t.test.runner])
+        .map((t) => runnerName(t.test.runner))
     : [];
   return {
     v: REACH_REPORT_VERSION,
@@ -89,4 +90,9 @@ export function buildReport(snapshot: ReachSnapshot, options: ReportOptions): Re
   };
 }
 
-const RUNNER_NAMES = { vitest: "Vitest", nodeTest: "node:test", pytest: "pytest" } as const;
+function runnerName(key: ConfigKey): string {
+  for (const kind of KINDS) {
+    if (RUNNER_KINDS[kind].key === key) return RUNNER_KINDS[kind].name;
+  }
+  return key;
+}

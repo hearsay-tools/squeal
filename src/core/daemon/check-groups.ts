@@ -10,6 +10,7 @@ import type {
   ResolvedLimits,
 } from "../types/check-groups.js";
 import type { Policy } from "../types/policy.js";
+import { listedKinds, projectsOf, RUNNER_KINDS } from "../types/runner-kinds.js";
 
 /*
  * Spec 019 D1, D2: the groups of a policy, in the order that decides
@@ -52,18 +53,19 @@ const NO_LIMITS: ResolvedLimits = {
  */
 export function defaultGroups(policy: Policy): readonly [ResolvedGroup, ResolvedGroup] {
   const { slow, stop } = policy;
+  const slowProjects = listedKinds(policy).flatMap((kind) => {
+    // Jest left out: row 011-452
+    if (kind === "jest") return [];
+    const runner = RUNNER_KINDS[kind].key;
+    return projectsOf(policy, kind)
+      .filter((p) => p.slow === true)
+      .map((p) => ({ runner, name: p.name }));
+  });
   const marked = (isSlow: boolean): GroupSelector => ({
     kind: "marked",
     slow: isSlow,
     include: slow.include,
-    projects: [
-      ...policy.nodeTest
-        .filter((p) => p.slow === true)
-        .map((p) => ({ runner: "nodeTest", name: p.name }) as const),
-      ...policy.pytest
-        .filter((p) => p.slow === true)
-        .map((p) => ({ runner: "pytest", name: p.name }) as const),
-    ],
+    projects: slowProjects,
   });
   const continuous = slow.trigger === "continuous";
   const slowAt: CheckMoment = continuous ? "edit" : stop.requireSlowSuite ? "stop" : "pause";

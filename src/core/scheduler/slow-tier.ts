@@ -13,6 +13,7 @@ import { publishGroupActivity, readGroupActivity } from "../slow/state.js";
 import type { DeferUnderLoad, ResolvedGroup } from "../types/check-groups.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
+import { kindOfProject } from "../types/runner-kinds.js";
 import { SLOW_GROUP } from "../types/scheduler.js";
 import type { SlowTierActivity } from "../types/status.js";
 import type { Store } from "../types/store.js";
@@ -890,8 +891,9 @@ export class SlowTier {
  */
 function runnerOf(context: SchedulerContext, ref: TestFileRef): string {
   const lane = laneOf(context, ref);
-  const { nodeTest, pytest } = context.policy;
-  const own = [...nodeTest, ...pytest].some((project) => project.name === ref.project);
+  const kind = kindOfProject(context.policy, ref.project);
+  // Jest left out: row 011-452
+  const own = kind !== "vitest" && kind !== "jest";
   return own ? `${lane}\0${ref.project}` : lane;
 }
 

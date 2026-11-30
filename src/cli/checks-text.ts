@@ -1,6 +1,7 @@
 import { lintGroupOf } from "../core/lint/pass/moment.js";
-import type { CheckMoment, CheckRunner, ResolvedGroup } from "../core/types/check-groups.js";
+import type { CheckMoment, ResolvedGroup } from "../core/types/check-groups.js";
 import type { Policy } from "../core/types/policy.js";
+import { type ConfigKey, KINDS, RUNNER_KINDS } from "../core/types/runner-kinds.js";
 import { TESTS_GROUP } from "../core/types/scheduler.js";
 
 /*
@@ -38,11 +39,12 @@ const WHEN: Readonly<Record<Exclude<CheckMoment, "manual">, string>> = {
   commit: "when you commit: Squeal starts it when it sees a new commit, not after an edit",
 };
 
-const RUNNER: Readonly<Record<CheckRunner, string>> = {
-  vitest: "Vitest",
-  nodeTest: "node:test",
-  pytest: "pytest",
-};
+function runnerName(key: ConfigKey): string {
+  for (const kind of KINDS) {
+    if (RUNNER_KINDS[kind].key === key) return RUNNER_KINDS[kind].name;
+  }
+  return key;
+}
 
 /**
  * Every block of `squeal checks` for `groups` (`resolveGroups`' order) under
@@ -136,7 +138,7 @@ function selects(group: ResolvedGroup, policy: Policy): string {
     case "tests": {
       const project = select.project === null ? "" : ` of project "${select.project}"`;
       const tests = select.tests === null ? "" : ` matching ${select.tests.join(", ")}`;
-      return `${RUNNER[select.runner]} test files${project}${tests}`;
+      return `${runnerName(select.runner)} test files${project}${tests}`;
     }
     case "lint": {
       const owned = ownedTools(group, policy);
@@ -148,7 +150,7 @@ function selects(group: ResolvedGroup, policy: Policy): string {
     case "marked": {
       const named = [
         ...(select.include.length === 0 ? [] : [`slow.include ${select.include.join(", ")}`]),
-        ...select.projects.map(({ runner, name }) => `${RUNNER[runner]} entry "${name}"`),
+        ...select.projects.map(({ runner, name }) => `${runnerName(runner)} entry "${name}"`),
       ].join("; ");
       if (select.slow) return `test files marked slow: ${named}`;
       return `the test files no other check selects${marks(select) ? ", except those marked slow" : ""}`;

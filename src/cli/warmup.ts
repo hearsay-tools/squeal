@@ -11,6 +11,7 @@ import { withStatusStore } from "../core/status/open.js";
 import { plural } from "../core/text.js";
 import type { AbsolutePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
+import { projectsOf } from "../core/types/runner-kinds.js";
 import type { Store } from "../core/types/store.js";
 import type { CliIo } from "./main.js";
 import { runCommand } from "./run.js";
@@ -206,7 +207,7 @@ function ignoredReads(
   candidates: readonly SlowCandidate[],
 ): SlowFileReads {
   const { policy } = loadPolicy(root);
-  const inTier = slowFiles(policy, policy.nodeTest);
+  const inTier = slowFiles(policy, projectsOf(policy, "node-test"));
   const longer = new Set(candidates.map((c) => c.path));
   const found = withStatusStore(root, {}, ({ store }) =>
     slowFileReads(
@@ -242,7 +243,7 @@ async function reportProgress(
   running: () => boolean,
 ): Promise<void> {
   const { policy } = loadPolicy(root);
-  const isSlow = slowFiles(policy, policy.nodeTest);
+  const isSlow = slowFiles(policy, projectsOf(policy, "node-test"));
   let last = "";
   while (running()) {
     await new Promise((resolve) => setTimeout(resolve, PROGRESS_POLL_MS));
@@ -279,7 +280,7 @@ export function progressText(done: number, total: number, waitingForLoad: number
  */
 export function slowCandidates(root: AbsolutePath, id: WorktreeId): SlowCandidate[] {
   const { policy } = loadPolicy(root);
-  const isSlow = slowFiles(policy, policy.nodeTest);
+  const isSlow = slowFiles(policy, projectsOf(policy, "node-test"));
   const found = withStatusStore(root, {}, ({ store }) => durations(store, id));
   if (!Array.isArray(found)) return [];
   return found

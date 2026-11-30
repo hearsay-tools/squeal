@@ -10,7 +10,7 @@ import { createDeclaredInputs, type DeclaredInputs } from "../keys/closure.js";
 import { createInputMatcher } from "../keys/glob.js";
 import { ObservedSets } from "../keys/observed.js";
 import { durationOf } from "../scheduler/files.js";
-import { groupView, runnerOf } from "../scheduler/slow.js";
+import { groupView } from "../scheduler/slow.js";
 import { hasImportGraphTables } from "../store/import-edges.js";
 import { readImportGraph, type TestWalk } from "../store/import-graph.js";
 import { readEdits } from "../store/repos/edits.js";
@@ -19,6 +19,7 @@ import type { FunctionCount } from "../types/code.js";
 import type { RelativePath, WorktreeId } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
+import { kindOfProject, RUNNER_KINDS } from "../types/runner-kinds.js";
 import type { Store } from "../types/store.js";
 import { sourceCalls } from "./called.js";
 import { moduleFacts } from "./modules.js";
@@ -59,7 +60,9 @@ export function readSnapshot({ store, root, code }: SnapshotSource): {
   const counted = countedFunctions(code, id);
   const walkPaths = closureOfWalk(store, id, policy);
   const testFiles = rows.map(({ testFile: ref, key }): ReachTestFile => {
-    const runner = runnerOf(policy, ref.project);
+    const kind = kindOfProject(policy, ref.project);
+    // Jest read as Vitest: row 011-450
+    const runner = kind === "jest" ? "vitest" : RUNNER_KINDS[kind].key;
     // `usedAt` 0: reading a duration is not a lookup hit (spec 001 D8) and writes nothing.
     const atKey = store.results.byKey(key, 0);
     const ms = durationOf(atKey) ?? durationOf(store.results.newestForTestFile(ref));

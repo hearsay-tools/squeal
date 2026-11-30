@@ -11,6 +11,7 @@ import {
 } from "../core/status/focused.js";
 import type { AbsolutePath, RevisionNumber, WorktreeId } from "../core/types/common.js";
 import type { CheckKey, TestFileRef } from "../core/types/keys.js";
+import { kindOfProject, RUNNER_KINDS } from "../core/types/runner-kinds.js";
 import type { StatusFocused, StatusFocusedCheck } from "../core/types/status.js";
 import type { Store } from "../core/types/store.js";
 import type { ResultRecord } from "../core/types/store-records.js";
@@ -85,10 +86,15 @@ export function wholeFileReasons(
   const policy = readPolicy(root);
   const slow = slowView(policy);
   for (const ref of files) {
-    if (slow.isSlow(ref))
+    if (slow.isSlow(ref)) {
       reasons.set(testFileId(ref), "slow file: focused checks run for fast files only");
-    else if (policy.nodeTest.some((p) => p.name === ref.project)) {
-      reasons.set(testFileId(ref), "node:test runs whole files only");
+      continue;
+    }
+    const kind = kindOfProject(policy, ref.project);
+    // Jest read as Vitest: row 011-450
+    if (kind === "jest") continue;
+    if (!RUNNER_KINDS[kind].focuses) {
+      reasons.set(testFileId(ref), `${RUNNER_KINDS[kind].name} runs whole files only`);
     }
   }
   return reasons;

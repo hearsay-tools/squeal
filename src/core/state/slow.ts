@@ -6,6 +6,7 @@ import { stopSlowWaitMs } from "../slow/stop-wait.js";
 import type { RevisionNumber, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
+import { projectsOf } from "../types/runner-kinds.js";
 import { SLOW_GROUP } from "../types/scheduler.js";
 import type { KnownState } from "../types/state.js";
 import type { SlowTierActivity, SlowTierState } from "../types/status.js";
@@ -41,13 +42,14 @@ export interface SlowPolicyView {
  * configured group's file is outside the fast lane too (`slowView`).
  */
 export function slowPolicyView(policy: Policy): SlowPolicyView | null {
-  const globs = slowGlobs(policy, policy.nodeTest);
+  const nodeTest = projectsOf(policy, "node-test");
+  const globs = slowGlobs(policy, nodeTest);
   if (globs.length === 0) return null;
   const groups = groupView(policy);
   return {
     isSlow:
       policy.checks.length === 0
-        ? slowFiles(policy, policy.nodeTest)
+        ? slowFiles(policy, nodeTest)
         : (ref) => groups.of(ref).name === SLOW_GROUP,
     slowGlobs: globs,
     stopWaitMs: stopSlowWaitMs(policy),

@@ -21,6 +21,7 @@ import type { ResolvedGroup } from "../types/check-groups.js";
 import type { AbsolutePath, EpochMs, ProjectName, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
+import { kindOfProject } from "../types/runner-kinds.js";
 import { isGroupLane, SLOW_GROUP, TESTS_GROUP } from "../types/scheduler.js";
 import type {
   BatchPlace,
@@ -438,9 +439,9 @@ function runIn(runs: readonly RunRecord[], lane: string, policy: Policy): RunRec
  * Vitest's. Learned at run time by the daemon; the policy names the same.
  */
 function runnerLaneOf(policy: Policy, project: ProjectName): string {
-  if (policy.nodeTest.some((p) => p.name === project)) return "node-test";
-  if (policy.pytest.some((p) => p.name === project)) return "pytest";
-  return "vitest";
+  const kind = kindOfProject(policy, project);
+  // Jest read as Vitest: row 011-450
+  return kind === "jest" ? "vitest" : kind;
 }
 
 /** Why a file not running is still queued, past the runner part (`readNamedFiles`). */
