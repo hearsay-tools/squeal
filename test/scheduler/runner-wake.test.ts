@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { healsOnRecovery } from "../../src/core/not-run.js";
 import { askRetry } from "../../src/core/retry/records.js";
 import { fullSuiteRequest } from "../../src/core/scheduler/checkpoint-requests.js";
+import type { SchedulerContext } from "../../src/core/scheduler/context.js";
 import { importRequest, observedRequest } from "../../src/core/scheduler/imports-waiting.js";
+import type { Ledger } from "../../src/core/scheduler/ledger.js";
 import { narrowRequest } from "../../src/core/scheduler/narrow-run.js";
-import { outageRecoveryRequest } from "../../src/core/scheduler/outage-recovery.js";
+import { blockedRequest, outageRecoveryRequest } from "../../src/core/scheduler/outage-recovery.js";
 import { BacklogQuiet } from "../../src/core/scheduler/quiet.js";
 import { RemoteUnbound } from "../../src/core/scheduler/remote-unbound.js";
 import {
@@ -14,13 +17,15 @@ import {
 import type { NowRequest, Request } from "../../src/core/scheduler/request-intake-types.js";
 import { retryRequest } from "../../src/core/scheduler/retries.js";
 import type { GatedRunner } from "../../src/core/scheduler/runner-gate.js";
+import type { Asker, Turn, TurnAsker } from "../../src/core/scheduler/runner-wake.js";
 import { WarmUp } from "../../src/core/scheduler/warm-up.js";
-import type { RelativePath } from "../../src/core/types/common.js";
+import type { CommitSha, EpochMs, RelativePath, WorktreeId } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
 import type { FileChange } from "../../src/core/types/revision.js";
 import {
   createWakeHarness,
   DOC_README,
+  fixtureEnvironments,
   SRC_CORE,
   TEST_A,
   TEST_B,
@@ -31,11 +36,12 @@ import {
 /*
  * Row 011-459: runner-wake table test (`research/runner-wake.md`, "Tests").
  * Pins today's behaviour for every asker and state that differ, keeping and
- * naming the ten disagreements K1 to K10. A `Record<AskerName, ...>` makes a
- * new asker fail typecheck without rows.
+ * naming the ten disagreements K1 to K10. The non-request keys derive from
+ * `Asker["kind"]` and `TurnAsker["kind"]` (N2), so a new module asker kind
+ * fails typecheck here without rows.
  */
 
-type AskerName =
+type RequestAsker =
   | "run --all"
   | "run <group>"
   | "run <group> (lint)"
@@ -45,23 +51,33 @@ type AskerName =
   | "promote"
   | "promote (no file)"
   | "focus"
+  | "focus (no file)"
   | "import"
   | "refreshObserved"
-  | "requeueUnknown"
-  | "start"
-  | "retry-taken"
-  | "head-move"
-  | "revision (code)"
-  | "revision (doc)"
-  | "commit-ask"
-  | "started"
-  | "stop"
-  | "named-wait (resolved)"
-  | "named-wait (unresolved)"
-  | "named-wait (snapshot)"
-  | "commit-wake"
-  | "lease-bind"
-  | "listing-applied";
+  | "requeueUnknown";
+
+/** Derives table keys from a module union, splitting `Split` into variant labels (N2). */
+type WithVariants<
+  Base extends string,
+  Split extends Base,
+  Variants extends `${Split} (${string})`,
+> = Exclude<Base, Split> | Variants;
+
+type TurnAskerKey = WithVariants<
+  TurnAsker["kind"],
+  "revision",
+  "revision (code)" | "revision (doc)"
+>;
+
+type OutsideAskerKey = WithVariants<
+  Asker["kind"],
+  "named-wait",
+  "named-wait (resolved)" | "named-wait (unresolved)" | "named-wait (doc)" | "named-wait (snapshot)"
+>;
+
+type EventAsker = "lease-bind" | "listing-applied";
+type NonRequestAsker = TurnAskerKey | OutsideAskerKey | EventAsker;
+type AskerName = RequestAsker | NonRequestAsker;
 
 type CatchUpKind = "baseline" | "owed work" | "recheck" | null;
 type WhenKind = "this turn" | "awaited" | "after the turn";
@@ -79,14 +95,68 @@ interface Row {
   readonly answer: AnswerKind;
   /** Optional state preparation after the fixture's base state is set up. */
   readonly setup?: (h: WakeHarness) => Promise<void> | void;
-  /** Optional extra assertion (e.g. K1 pump count, K5 background error, K7 replay count). */
+  /** Optional read-only assertion on the asker's immediate effects (before `observeOwed`). */
   readonly check?: (h: WakeHarness) => Promise<void> | void;
+  /** Optional follow-up action and assertion after `observeOwed` (e.g. lease bind replay). */
+  readonly after?: (h: WakeHarness) => Promise<void> | void;
 }
 
 const CODE_CHANGE: FileChange = { path: SRC_CORE, oldHash: "a", newHash: "b" };
 const DOC_CHANGE: FileChange = { path: DOC_README, oldHash: "a", newHash: "b" };
 const UNRESOLVED_PATH = "src/brand-new.ts" as RelativePath;
 const FAKE_KEY = "a".repeat(64) as CheckKey;
+const OTHER_WORKTREE = "wt-other" as WorktreeId;
+const FAKE_SHA = "0".repeat(40) as CommitSha;
+
+/** Real outage recovery callback passed as `first` on `retry` / `import-retry` (as `scheduler.ts`). */
+function retryRecovery(context: SchedulerContext, ledger: Ledger): Request<number> | null {
+  return blockedRequest(context.store, ledger, healsOnRecovery)
+    ? outageRecoveryRequest(healsOnRecovery, () => {})
+    : null;
+}
+
+/** Sets up `TEST_A` blocked by a remote outage with a pending retry at `FAKE_KEY`. */
+function setupBlockedOutageRetry(h: WakeHarness): void {
+  const file = h.ledger.file(TEST_A);
+  if (file === undefined) throw new Error("fixture missing TEST_A");
+  file.key = FAKE_KEY;
+  file.blocked = "remote box unreachable";
+  file.blockedNotRun = { kind: "remote-unreachable", remote: "box" };
+  askRetry(h.store, {
+    testFile: TEST_A,
+    key: FAKE_KEY,
+    session: "s1",
+    reason: "environment",
+    at: 1,
+    worktreeId: h.context.worktreeId,
+  });
+}
+
+/** Stores `TEST_A`'s closure and configures a listing with real runner environments. */
+async function setupKeyedDormantListing(h: WakeHarness): Promise<CheckKey> {
+  const environments = await fixtureEnvironments();
+  h.store.testFiles.put({
+    testFile: TEST_A,
+    closure: {
+      testFile: TEST_A,
+      paths: [TEST_A.path, SRC_CORE],
+      complete: false,
+      method: "static imports plus declared inputs",
+    },
+    updatedAt: 1 as EpochMs,
+    updatedBy: OTHER_WORKTREE,
+  });
+  await h.context.keys.setEnvironments(environments);
+  h.context.keys.setClosure({ testFile: TEST_A, paths: [TEST_A.path, SRC_CORE] }, true);
+  await h.context.keys.trackUntracked();
+  const key = h.context.keys.index.key(TEST_A);
+  if (key === null) throw new Error("expected a real key for TEST_A");
+  h.dormantListing = async () => {
+    h.listingCalls += 1;
+    return { testFiles: [TEST_A], environments, omitted: 0 };
+  };
+  return key;
+}
 
 function askRequest(h: WakeHarness, asker: AskerName): Promise<unknown> | boolean | null {
   switch (asker) {
@@ -99,15 +169,17 @@ function askRequest(h: WakeHarness, asker: AskerName): Promise<unknown> | boolea
     case "run <group> <path>":
       return h.wake.take(narrowRequest("manual", [TEST_A.path], h.groups));
     case "retry":
-      return h.wake.take(retryRequest());
+      return h.wake.take(retryRequest({ first: retryRecovery }));
     case "import-retry":
-      return h.wake.take(retryRequest({ importRetries: true }));
+      return h.wake.take(retryRequest({ first: retryRecovery, importRetries: true }));
     case "promote":
       return h.wake.take(promoteRequest([TEST_A], 10_000));
     case "promote (no file)":
       return h.wake.take(promoteRequest([], 10_000));
     case "focus":
       return h.wake.take(focusRequest([TEST_A], ["runs"], 10_000));
+    case "focus (no file)":
+      return h.wake.take(focusRequest([], ["runs"], 10_000));
     case "import":
       return h.wake.take(importRequest([], [], () => {}, !h.wake.facts().deferred));
     case "refreshObserved":
@@ -149,61 +221,103 @@ async function runAsker(
       answer: takenSync ? "taken" : "taken after",
     };
   }
-  return runNonRequestAsker(h, asker);
+  return runNonRequestAsker(h, asker as NonRequestAsker);
+}
+
+function lockWorkCount(h: WakeHarness): number {
+  return h.baselineCalls + h.catchUpCalls + h.queueWakeCalls + h.pumpCalls;
+}
+
+/**
+ * S1: runs an `inTurn` asker while holding the real fixture `Mutex` so
+ * `"this turn"`, `"awaited"` and `"after the turn"` are observed directly
+ * across the mutex boundary, not inferred from counters.
+ */
+async function runInTurn(
+  h: WakeHarness,
+  expectedReturn: "promise" | "promise-or-null" | "void",
+  call: (turn: Turn) => Promise<void> | null | void,
+): Promise<{ when: WhenKind; answer: AnswerKind; returned: Promise<void> | null | undefined }> {
+  let returned: Promise<void> | null | undefined;
+  let workBefore = 0;
+  let workBeforeRelease = 0;
+  let wakesBefore = 0;
+  let trackedDuringTurn = 0;
+
+  await h.lock.run(async () => {
+    const turn: Turn = { context: h.context, ledger: h.ledger };
+    workBefore = lockWorkCount(h);
+    wakesBefore = h.remote.wakes;
+    const raw = call(turn);
+    returned = raw === undefined ? undefined : raw;
+
+    if (expectedReturn === "void") {
+      expect(returned, "void inTurn asker must return undefined").toBeUndefined();
+    } else if (expectedReturn === "promise") {
+      expect(returned, "start inTurn asker must return a Promise").toBeInstanceOf(Promise);
+    } else if (returned !== null) {
+      expect(returned, "head-move inTurn asker returns Promise or null").toBeInstanceOf(Promise);
+    }
+
+    if (returned !== undefined && returned !== null) {
+      await returned;
+    }
+
+    // Yield microtasks while still holding the mutex: after-turn work must wait on `h.lock`.
+    await Promise.resolve();
+    await Promise.resolve();
+    workBeforeRelease = lockWorkCount(h);
+    trackedDuringTurn = h.trackedStarts;
+  }, "test inTurn");
+
+  await h.drainTracked();
+  const workAfterDrain = lockWorkCount(h);
+
+  const ranInTurn = workBeforeRelease > workBefore;
+  const ranAfterTurn =
+    !ranInTurn &&
+    trackedDuringTurn > 0 &&
+    (workAfterDrain > workBeforeRelease || h.remote.wakes > wakesBefore);
+
+  let when: WhenKind;
+  if (returned !== undefined && returned !== null) {
+    when = ranInTurn ? "awaited" : ranAfterTurn ? "after the turn" : "this turn";
+  } else {
+    when = ranAfterTurn ? "after the turn" : "this turn";
+  }
+  return { when, answer: "at once", returned };
 }
 
 const NON_REQUEST_HANDLERS: Readonly<
-  Record<string, (h: WakeHarness) => Promise<{ when: WhenKind; answer: AnswerKind }>>
+  Record<NonRequestAsker, (h: WakeHarness) => Promise<{ when: WhenKind; answer: AnswerKind }>>
 > = {
-  start: async (h) => {
-    await h.wake.inTurn({ kind: "start" }, { context: h.context, ledger: h.ledger });
-    await h.drainTracked();
-    return { when: h.baselineCalls > 0 ? "awaited" : "this turn", answer: "at once" };
-  },
-  "retry-taken": async (h) => {
-    await h.wake.inTurn({ kind: "retry-taken" }, { context: h.context, ledger: h.ledger });
-    await h.drainTracked();
-    return { when: h.remote.wakes > 0 ? "after the turn" : "this turn", answer: "at once" };
-  },
-  "head-move": async (h) => {
-    await h.wake.inTurn({ kind: "head-move" }, { context: h.context, ledger: h.ledger });
-    return { when: h.baselineCalls > 0 ? "awaited" : "this turn", answer: "at once" };
-  },
-  "revision (code)": async (h) => {
-    await h.wake.inTurn(
-      { kind: "revision", changes: [CODE_CHANGE] },
-      { context: h.context, ledger: h.ledger },
-    );
-    await h.drainTracked();
-    return {
-      when: h.remote.wakes > 0 || h.baselineCalls > 0 ? "after the turn" : "this turn",
-      answer: "at once",
-    };
-  },
-  "revision (doc)": async (h) => {
-    await h.wake.inTurn(
-      { kind: "revision", changes: [DOC_CHANGE] },
-      { context: h.context, ledger: h.ledger },
-    );
-    await h.drainTracked();
-    return { when: "this turn", answer: "at once" };
-  },
-  "commit-ask": async (h) => {
-    await h.wake.inTurn(
-      { kind: "commit-ask", group: "commit-tests" },
-      { context: h.context, ledger: h.ledger },
-    );
-    await h.drainTracked();
-    return {
-      when: h.heldRunners.length > 0 || h.baselineCalls > 0 ? "after the turn" : "this turn",
-      answer: "at once",
-    };
-  },
+  start: (h) => runInTurn(h, "promise", (turn) => h.wake.inTurn({ kind: "start" }, turn)),
+  "retry-taken": (h) =>
+    runInTurn(h, "void", (turn) => h.wake.inTurn({ kind: "retry-taken" }, turn)),
+  "head-move": (h) =>
+    runInTurn(h, "promise-or-null", (turn) => h.wake.inTurn({ kind: "head-move" }, turn)),
+  "revision (code)": (h) =>
+    runInTurn(h, "void", (turn) =>
+      h.wake.inTurn({ kind: "revision", changes: [CODE_CHANGE] }, turn),
+    ),
+  "revision (doc)": (h) =>
+    runInTurn(h, "void", (turn) =>
+      h.wake.inTurn({ kind: "revision", changes: [DOC_CHANGE] }, turn),
+    ),
+  "commit-ask": (h) =>
+    runInTurn(h, "void", (turn) =>
+      h.wake.inTurn({ kind: "commit-ask", group: "commit-tests" }, turn),
+    ),
   started: async (h) => {
-    h.wake.ask({ kind: "started" });
+    const trackedBefore = h.trackedStarts;
+    const workBefore = lockWorkCount(h);
+    const opening = h.wake.ask({ kind: "started" });
+    expect(opening).toBeNull();
+    const syncWork = lockWorkCount(h) > workBefore;
+    const startedTracked = h.trackedStarts > trackedBefore;
     await h.drainTracked();
     return {
-      when: h.remote.wakes > 0 || h.listingCalls > 0 ? "after the turn" : "this turn",
+      when: !syncWork && startedTracked ? "after the turn" : "this turn",
       answer: "at once",
     };
   },
@@ -215,6 +329,7 @@ const NON_REQUEST_HANDLERS: Readonly<
   },
   "named-wait (resolved)": (h) => runNamedWait(h, [SRC_CORE], "wait"),
   "named-wait (unresolved)": (h) => runNamedWait(h, [UNRESOLVED_PATH], "wait"),
+  "named-wait (doc)": (h) => runNamedWait(h, [DOC_README], "wait"),
   "named-wait (snapshot)": (h) => runNamedWait(h, [SRC_CORE], "snapshot"),
   "commit-wake": async (h) => {
     const opening = h.wake.ask({ kind: "commit-wake" });
@@ -223,18 +338,22 @@ const NON_REQUEST_HANDLERS: Readonly<
     return { when: "awaited", answer: "at once" };
   },
   "lease-bind": async (h) => {
+    const trackedBefore = h.trackedStarts;
     h.gate.remoteBound();
+    const startedTracked = h.trackedStarts > trackedBefore;
     await h.drainTracked();
     return {
-      when: "after the turn",
+      when: startedTracked ? "after the turn" : "this turn",
       answer: h.intakeCalls.length > 0 ? "taken after" : "at once",
     };
   },
   "listing-applied": async (h) => {
+    const trackedBefore = h.trackedStarts;
     h.wake.ask({ kind: "started" });
+    const startedTracked = h.trackedStarts > trackedBefore;
     await h.wake.listingSettled();
     await h.drainTracked();
-    return { when: "after the turn", answer: "at once" };
+    return { when: startedTracked ? "after the turn" : "this turn", answer: "at once" };
   },
 };
 
@@ -251,11 +370,9 @@ async function runNamedWait(
 
 function runNonRequestAsker(
   h: WakeHarness,
-  asker: AskerName,
+  asker: NonRequestAsker,
 ): Promise<{ when: WhenKind; answer: AnswerKind }> {
-  const handler = NON_REQUEST_HANDLERS[asker];
-  if (handler === undefined) throw new Error(`unhandled asker: ${asker}`);
-  return handler(h);
+  return NON_REQUEST_HANDLERS[asker](h);
 }
 
 function summarizeCatchUp(h: WakeHarness): CatchUpKind {
@@ -265,12 +382,33 @@ function summarizeCatchUp(h: WakeHarness): CatchUpKind {
   return null;
 }
 
-function summarizeOwed(h: WakeHarness, hadBaselineOwed: boolean): string[] {
+/**
+ * Observes remaining debt through the module interface (`facts()` while the
+ * remote is still dormant; otherwise a second `take(fullSuiteRequest)`), with
+ * no inference that a baseline call discharged the debt (B1).
+ */
+async function observeOwed(
+  h: WakeHarness,
+): Promise<{ readonly owed: string[]; readonly secondRequestSameTurn: boolean | null }> {
   const owed: string[] = [];
-  const stillBaselineOwed = h.wake.facts().holdsTiers || (hadBaselineOwed && h.baselineCalls === 0);
-  if (stillBaselineOwed) owed.push("baseline");
-  if (h.workOwes) owed.push("runner work");
-  return owed;
+  const workStillOwed = h.workOwes;
+  let secondRequestSameTurn: boolean | null = null;
+
+  if (h.gate.remoteDormant()) {
+    if (h.wake.facts().holdsTiers) owed.push("baseline");
+  } else {
+    const baselinesBefore = h.baselineCalls;
+    const intakesBefore = h.intakeCalls.length;
+    const probe = h.wake.take(
+      fullSuiteRequest({}, { quiet: new BacklogQuiet(), warmUp: new WarmUp() }),
+    );
+    secondRequestSameTurn = h.intakeCalls.length > intakesBefore;
+    await probe;
+    if (h.baselineCalls > baselinesBefore) owed.push("baseline");
+  }
+
+  if (workStillOwed) owed.push("runner work");
+  return { owed, secondRequestSameTurn };
 }
 
 const BY_ASKER: Record<AskerName, readonly Row[]> = {
@@ -308,6 +446,31 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       },
     },
     {
+      rule: "wake-hold-stays-open-until-after-tier-catch-up-applies",
+      asker: "run --all",
+      state: "deferred, baseline owed",
+      opens: ["vitest", "nodeTest", "pytest"],
+      remoteWakes: 0,
+      catchUp: "baseline",
+      when: "awaited",
+      owed: [],
+      answer: "taken after",
+      setup: (h) => {
+        h.onAfterTier = async () => {
+          // While afterTier waits for the queued catch-up to apply, the hold stays open.
+          expect(h.gate.shut("vitest"), "vitest stays held open during afterTier").toBe(false);
+          expect(h.intakeCalls, "request not taken before afterTier completes").toHaveLength(0);
+          await Promise.resolve();
+          expect(h.gate.shut("vitest"), "vitest still held open before afterTier resolves").toBe(
+            false,
+          );
+        };
+      },
+      check: (h) => {
+        expect(h.gate.shut("vitest"), "hold released once catch-up applied").toBe(true);
+      },
+    },
+    {
       rule: "deferred-work-owed-catch-up",
       asker: "run --all",
       state: "deferred, work owed",
@@ -341,6 +504,22 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       answer: "taken after",
     },
     {
+      rule: "close-during-remote-walk-skips-hold-and-catch-up",
+      asker: "run --all",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 1,
+      catchUp: null,
+      when: "awaited",
+      owed: [],
+      answer: "taken after",
+      setup: (h) => {
+        h.remote.onWake = () => {
+          h.closed = true;
+        };
+      },
+    },
+    {
       rule: "lease-wait-refuses-and-owes-run-all",
       asker: "run --all",
       state: "lease wait",
@@ -351,7 +530,7 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       owed: ["baseline"],
       answer:
         "refused: remote pool full (waiting for a lease); the request runs once a lease is claimed",
-      check: async (h) => {
+      after: async (h) => {
         // Replaying once bound proves the request was owed under "run-all".
         h.remote.bind();
         h.gate.remoteBound();
@@ -455,7 +634,7 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       owed: ["baseline"],
       answer:
         "refused: remote pool full (waiting for a lease); the request runs once a lease is claimed",
-      check: async (h) => {
+      after: async (h) => {
         // A second narrow run with a different path list gets its own owed key, so both replay on bind.
         await expect(h.wake.take(narrowRequest("manual", [TEST_B.path], h.groups))).rejects.toThrow(
           RemoteUnbound,
@@ -481,6 +660,36 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       when: "awaited",
       owed: [],
       answer: "taken after",
+      check: (h) => {
+        expect(h.intakeCalls.map((c) => c.operation)).toEqual(["taking squeal retry requests"]);
+      },
+    },
+    {
+      rule: "retry-with-blocked-outage-takes-recovery-before-retry",
+      asker: "retry",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 1,
+      catchUp: "baseline",
+      when: "awaited",
+      owed: [],
+      answer: "taken after",
+      setup: (h) => {
+        setupBlockedOutageRetry(h);
+      },
+      check: (h) => {
+        expect(h.intakeCalls.map((c) => c.operation)).toEqual([
+          "taking a remote's recovery",
+          "taking squeal retry requests",
+        ]);
+        expect(h.events).toEqual([
+          "forgetOwed",
+          "baseline",
+          "pump",
+          "intake:taking a remote's recovery",
+          "intake:taking squeal retry requests",
+        ]);
+      },
     },
   ],
   "import-retry": [
@@ -515,6 +724,43 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
           worktreeId: h.context.worktreeId,
         });
       },
+      check: (h) => {
+        expect(h.intakeCalls.map((c) => c.operation)).toEqual(["taking squeal retry requests"]);
+      },
+    },
+    {
+      rule: "import-retry-deferred-with-blocked-outage-takes-recovery-before-retry",
+      asker: "import-retry",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 1,
+      catchUp: "baseline",
+      when: "awaited",
+      owed: [],
+      answer: "taken after",
+      setup: (h) => {
+        setupBlockedOutageRetry(h);
+      },
+      check: (h) => {
+        expect(h.intakeCalls.map((c) => c.operation)).toEqual([
+          "taking a remote's recovery",
+          "taking squeal retry requests",
+        ]);
+      },
+    },
+    {
+      rule: "import-retry-eager-takes-even-with-no-owed-retry",
+      asker: "import-retry",
+      state: "eager",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "this turn",
+      owed: [],
+      answer: "taken",
+      check: (h) => {
+        expect(h.intakeCalls.map((c) => c.operation)).toEqual(["taking squeal retry requests"]);
+      },
     },
   ],
   promote: [
@@ -529,7 +775,7 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       owed: ["baseline"],
       answer:
         "refused: remote pool full (waiting for a lease); nothing runs until a lease is claimed",
-      check: async (h) => {
+      after: async (h) => {
         h.remote.bind();
         h.gate.remoteBound();
         await h.drainTracked();
@@ -563,6 +809,19 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       when: "awaited",
       owed: [],
       answer: "taken after",
+    },
+  ],
+  "focus (no file)": [
+    {
+      rule: "focus-empty-skips-wake-even-when-dormant",
+      asker: "focus (no file)",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "this turn",
+      owed: ["baseline"],
+      answer: "taken",
     },
   ],
   import: [
@@ -669,6 +928,24 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
         expect(h.queueWakeCalls, "K2: head-move queues no recheck").toBe(0);
       },
     },
+    {
+      rule: "head-move-with-no-baseline-owed-returns-null-synchronously",
+      asker: "head-move",
+      state: "deferred",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "this turn",
+      owed: [],
+      answer: "at once",
+      check: (h) => {
+        const direct = h.wake.inTurn(
+          { kind: "head-move" },
+          { context: h.context, ledger: h.ledger },
+        );
+        expect(direct).toBeNull();
+      },
+    },
   ],
   "revision (code)": [
     {
@@ -707,6 +984,20 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       owed: [],
       answer: "at once",
     },
+    {
+      rule: "revision-owes-keying-eager-wakes-later-after-turn",
+      asker: "revision (code)",
+      state: "eager",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: "owed work",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: (h) => {
+        h.workOwes = true;
+      },
+    },
   ],
   "revision (doc)": [
     {
@@ -733,6 +1024,17 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       owed: [],
       answer: "at once",
     },
+    {
+      rule: "commit-ask-nothing-owed-does-not-wake",
+      asker: "commit-ask",
+      state: "deferred",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "this turn",
+      owed: [],
+      answer: "at once",
+    },
   ],
   started: [
     {
@@ -754,6 +1056,36 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       check: async (h) => {
         await h.wake.listingSettled();
         expect(h.listingCalls).toBe(1);
+      },
+    },
+    {
+      rule: "started-consumes-wake-asked-during-start",
+      asker: "started",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 2,
+      catchUp: "baseline",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: async (h) => {
+        h.started = false;
+        h.dirty = { paths: [SRC_CORE], added: [] };
+        h.dormantListing = async () => {
+          h.listingCalls += 1;
+          return { testFiles: [TEST_A], environments: [], omitted: 0 };
+        };
+        await h.lock.run(
+          () => h.wake.inTurn({ kind: "start" }, { context: h.context, ledger: h.ledger }),
+          "start with dirty path before context is set",
+        );
+        expect(h.remote.wakes, "wake deferred while context is still null").toBe(0);
+        h.started = true;
+        h.resetTraces();
+      },
+      check: async (h) => {
+        await h.wake.listingSettled();
+        expect(h.listingCalls, "listing skipped when start owed a wake").toBe(0);
       },
     },
   ],
@@ -793,6 +1125,17 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       owed: ["runner work"],
       answer: "at once",
     },
+    {
+      rule: "named-wait-relevant-path-wakes-dormant-and-runs-baseline",
+      asker: "named-wait (resolved)",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 1,
+      catchUp: "baseline",
+      when: "awaited",
+      owed: [],
+      answer: "taken after",
+    },
   ],
   "named-wait (unresolved)": [
     {
@@ -805,6 +1148,19 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       when: "awaited",
       owed: [],
       answer: "taken after",
+    },
+  ],
+  "named-wait (doc)": [
+    {
+      rule: "named-wait-doc-path-leaves-dormant-quiet",
+      asker: "named-wait (doc)",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "this turn",
+      owed: ["baseline"],
+      answer: "at once",
     },
   ],
   "named-wait (snapshot)": [
@@ -907,6 +1263,193 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
         expect(h.pumpCalls).toBe(1);
       },
     },
+    {
+      rule: "listing-applied-with-held-failure-wakes-dormant",
+      asker: "listing-applied",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 2,
+      catchUp: "baseline",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: async (h) => {
+        const key = await setupKeyedDormantListing(h);
+        h.store.results.putMany([
+          {
+            check: { kind: "test", project: "", testPath: TEST_A.path, fullName: "fails" },
+            key,
+            outcome: "fail",
+            durationMs: 1,
+            location: null,
+            fingerprint: "Error: boom",
+            summary: "Error: boom",
+            errors: [],
+            provenance: {
+              worktreeId: OTHER_WORKTREE,
+              revision: 1,
+              commit: FAKE_SHA,
+              dirty: false,
+              runId: "run-other-1",
+              recordedAt: 1 as EpochMs,
+            },
+          },
+        ]);
+      },
+      check: (h) => {
+        expect(h.listingCalls).toBe(1);
+      },
+    },
+    {
+      rule: "listing-applied-with-miss-under-run-missing-wakes-dormant",
+      asker: "listing-applied",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 2,
+      catchUp: "baseline",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: async (h) => {
+        h.policy = { ...h.policy, baseline: { onStart: "lookup-then-run-missing" } };
+        await setupKeyedDormantListing(h);
+      },
+      check: (h) => {
+        expect(h.listingCalls).toBe(1);
+      },
+    },
+    {
+      rule: "listing-dropped-when-scheduler-closed",
+      asker: "listing-applied",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "after the turn",
+      owed: ["baseline"],
+      answer: "at once",
+      setup: (h) => {
+        h.dormantListing = async () => {
+          h.listingCalls += 1;
+          h.closed = true;
+          return { testFiles: [TEST_A], environments: [], omitted: 0 };
+        };
+      },
+      check: (h) => {
+        expect(h.pumpCalls).toBe(0);
+        expect(h.events).toContain("log:dormant listing dropped: the scheduler closed");
+      },
+    },
+    {
+      rule: "listing-dropped-when-install-awaited",
+      asker: "listing-applied",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "after the turn",
+      owed: ["baseline"],
+      answer: "at once",
+      setup: (h) => {
+        h.dormantListing = async () => {
+          h.listingCalls += 1;
+          h.awaitingInstall = true;
+          return { testFiles: [TEST_A], environments: [], omitted: 0 };
+        };
+      },
+      check: (h) => {
+        expect(h.pumpCalls).toBe(0);
+        expect(h.events).toContain("log:dormant listing dropped: an install is awaited");
+      },
+    },
+    {
+      rule: "listing-aborted-when-baseline-wakes-in-flight",
+      asker: "listing-applied",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 2,
+      catchUp: "baseline",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: (h) => {
+        h.dormantListing = async () => {
+          h.listingCalls += 1;
+          h.wake.inTurn({ kind: "retry-taken" }, { context: h.context, ledger: h.ledger });
+          return { testFiles: [TEST_A], environments: [], omitted: 0 };
+        };
+      },
+      check: (h) => {
+        expect(h.pumpCalls, "only wakeKeying pumped, not listing apply").toBe(1);
+        expect(h.events).toContain("log:dormant listing ended: a wake or the close aborted it");
+      },
+    },
+    {
+      rule: "listing-dropped-when-remote-woke",
+      asker: "listing-applied",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "after the turn",
+      owed: ["baseline"],
+      answer: "at once",
+      setup: (h) => {
+        h.dormantListing = async () => {
+          h.listingCalls += 1;
+          h.remote.bind();
+          return { testFiles: [TEST_A], environments: [], omitted: 0 };
+        };
+      },
+      check: (h) => {
+        expect(h.pumpCalls).toBe(0);
+        expect(h.events).toContain("log:dormant listing dropped: the remote woke");
+      },
+    },
+    {
+      rule: "listing-dropped-when-revision-moved",
+      asker: "listing-applied",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "after the turn",
+      owed: ["baseline"],
+      answer: "at once",
+      setup: (h) => {
+        h.dormantListing = async () => {
+          h.listingCalls += 1;
+          h.ledger.revision = { ...h.ledger.revision, number: h.ledger.revision.number + 1 };
+          return { testFiles: [TEST_A], environments: [], omitted: 0 };
+        };
+      },
+      check: (h) => {
+        expect(h.pumpCalls).toBe(0);
+        expect(h.events).toContain("log:dormant listing dropped: the revision moved");
+      },
+    },
+    {
+      rule: "listing-dropped-when-install-happened",
+      asker: "listing-applied",
+      state: "dormant",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "after the turn",
+      owed: ["baseline"],
+      answer: "at once",
+      setup: (h) => {
+        h.dormantListing = async () => {
+          h.listingCalls += 1;
+          h.installStamp = "stamp-2";
+          return { testFiles: [TEST_A], environments: [], omitted: 0 };
+        };
+      },
+      check: (h) => {
+        expect(h.pumpCalls).toBe(0);
+        expect(h.events).toContain("log:dormant listing dropped: an install happened");
+      },
+    },
   ],
 };
 
@@ -915,7 +1458,6 @@ const ROWS: readonly Row[] = Object.values(BY_ASKER).flat();
 describe("runner wake table (row 011-459)", () => {
   it.each(ROWS)("$rule [$asker | $state]", async (row) => {
     const h = await createWakeHarness(row.state);
-    const hadBaselineOwed = h.wake.facts().holdsTiers || row.state === "deferred, baseline owed";
     if (row.setup !== undefined) await row.setup(h);
     const { when, answer } = await runAsker(h, row.asker);
 
@@ -923,9 +1465,18 @@ describe("runner wake table (row 011-459)", () => {
     expect(h.remote.wakes).toBe(row.remoteWakes);
     expect(summarizeCatchUp(h)).toBe(row.catchUp);
     expect(when).toBe(row.when);
-    expect(summarizeOwed(h, hadBaselineOwed)).toEqual(row.owed);
     expect(answer).toBe(row.answer);
     if (row.check !== undefined) await row.check(h);
+
+    const { owed, secondRequestSameTurn } = await observeOwed(h);
+    expect(owed).toEqual(row.owed);
+    if (row.catchUp === "baseline" && !row.owed.includes("baseline")) {
+      expect(
+        secondRequestSameTurn,
+        "a second request after the baseline runs no second baseline and is taken in the same turn",
+      ).toBe(true);
+    }
+    if (row.after !== undefined) await row.after(h);
   });
 
   it("does not compile a Request or NowRequest without runnerWake", () => {

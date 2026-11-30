@@ -23,8 +23,9 @@ import type { AbsolutePath, RelativePath, WorktreeId } from "../../src/core/type
 import type { DormantListingCall } from "../../src/core/types/dormant-listing.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
+import type { RunnerEnvironment } from "../../src/core/types/runner.js";
 import type { Store } from "../../src/core/types/store.js";
-import { type CatchUpFile, catchUpRepo } from "./catch-up-fixture.js";
+import { type CatchUpFile, CatchUpRunner, catchUpRepo } from "./catch-up-fixture.js";
 import { groupPolicy } from "./group-lanes-fixture.js";
 import { HARNESS_DAEMON } from "./store-wait.js";
 
@@ -65,6 +66,8 @@ export interface ScriptedDormancy {
   bound: boolean;
   waits: boolean;
   whyText: string | null;
+  /** Optional hook called inside `dormancy.wake()` to mutate state during the remote walk. */
+  onWake?: () => Promise<void> | void;
   bind(): void;
 }
 
@@ -85,6 +88,7 @@ export function scriptedDormancy(
       wake: async () => {
         state.wakes += 1;
         await Promise.resolve();
+        await state.onWake?.();
         if (state.whyText === null && !state.waits) state.bound = true;
       },
       waitsForLease: () => state.waits,
@@ -118,19 +122,28 @@ export interface WakeHarness {
   queueWakeCalls: number;
   pumpCalls: number;
   listingCalls: number;
+  trackedStarts: number;
   workOwes: boolean;
   awaitingInstall: boolean;
   reinstalled: boolean;
   closed: boolean;
   started: boolean;
   headSha: string;
+  installStamp: string;
   policy: Policy;
   dirty: DirtyPaths | null;
   dormantListing: DormantListingCall | undefined;
+  /** Optional hook awaited inside `work.afterTier` before completing the catch-up wait. */
+  onAfterTier?: () => Promise<void> | void;
   /** Awaits all tracked background tasks started by `RunnerWake`. */
   drainTracked(): Promise<void>;
   /** Clears recorded counters and traces after priming. */
   resetTraces(): void;
+}
+
+/** Real runner environments for `FIXTURE_FILES`, for dormant-listing tests that key files. */
+export function fixtureEnvironments(): Promise<readonly RunnerEnvironment[]> {
+  return new CatchUpRunner(FIXTURE_FILES).environment();
 }
 
 const DEFERRED_POLICY: Policy = {
@@ -223,7 +236,7 @@ function buildContextAndLedger(
   root: AbsolutePath,
   worktreeId: WorktreeId,
   store: Store,
-  policy: Policy,
+  getPolicy: () => Policy,
   headSha: () => string,
 ): { context: SchedulerContext; ledger: Ledger } {
   const hasher = createFsHasher(root, "sha1");
@@ -233,7 +246,7 @@ function buildContextAndLedger(
     store,
     hasher,
     objectFormat: "sha1",
-    policy,
+    policy: getPolicy(),
     squealVersion: "0.0.0-test",
     onExtraFiles: () => {},
     note: () => {},
@@ -245,7 +258,9 @@ function buildContextAndLedger(
     worktreeId,
     store,
     sink: createStateSink(store),
-    policy,
+    get policy() {
+      return getPolicy();
+    },
     keys,
     hasher,
     head: async () => ({ head: headSha(), dirty: false }),
@@ -288,6 +303,7 @@ function buildWakeHost(
       },
       afterTier: async (task, operation) => {
         harness.events.push(`afterTier:${operation}`);
+        await harness.onAfterTier?.();
         return harness.lock.run(task, operation);
       },
     },
@@ -327,10 +343,20 @@ function buildWakeHost(
         store: { skip: "test", covers: { skip: "test" }, apply: () => 0 },
         wake: { skip: "test" },
       }) as Request<number>,
-    track: (work) => {
-      const p = Promise.resolve().then(work);
+    track: <T>(work: () => Promise<T>): Promise<T> => {
+      // S1: start `work` synchronously, as real `Wakes.track` does (`src/core/scheduler/wakes.ts`).
+      harness.trackedStarts += 1;
+      let p: Promise<T>;
+      try {
+        p = work();
+      } catch (error) {
+        p = Promise.reject(error);
+      }
       tracked.add(p);
-      void p.finally(() => tracked.delete(p));
+      const done = () => {
+        tracked.delete(p);
+      };
+      p.then(done, done);
       return p;
     },
     waitForCall: (call) => call,
@@ -339,7 +365,7 @@ function buildWakeHost(
       harness.events.push(`error:${subject}`);
     },
     dormantListing: () => harness.dormantListing,
-    installStamp: async () => "stamp-1",
+    installStamp: async () => harness.installStamp,
     log: (line) => harness.events.push(`log:${line}`),
     dirtyPaths: async () => harness.dirty,
     pump: () => {
@@ -399,7 +425,7 @@ export async function createWakeHarness(state: WakeState): Promise<WakeHarness> 
     root,
     worktreeId,
     store,
-    initialPolicy,
+    () => currentPolicy,
     () => headSha,
   );
   const tracked = new Set<Promise<unknown>>();
@@ -427,6 +453,7 @@ export async function createWakeHarness(state: WakeState): Promise<WakeHarness> 
     queueWakeCalls: 0,
     pumpCalls: 0,
     listingCalls: 0,
+    trackedStarts: 0,
     workOwes: state === "deferred, work owed",
     awaitingInstall: state === "install awaited",
     reinstalled: false,
@@ -438,7 +465,13 @@ export async function createWakeHarness(state: WakeState): Promise<WakeHarness> 
     set headSha(value: string) {
       headSha = value;
     },
-    policy: initialPolicy,
+    installStamp: "stamp-1",
+    get policy() {
+      return currentPolicy;
+    },
+    set policy(value: Policy) {
+      currentPolicy = value;
+    },
     dirty: { paths: [], added: [] },
     dormantListing: undefined,
     async drainTracked() {
@@ -454,6 +487,7 @@ export async function createWakeHarness(state: WakeState): Promise<WakeHarness> 
       harness.queueWakeCalls = 0;
       harness.pumpCalls = 0;
       harness.listingCalls = 0;
+      harness.trackedStarts = 0;
       remote.wakes = 0;
     },
   };
