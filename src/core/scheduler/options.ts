@@ -5,6 +5,7 @@ import type { HeadState } from "../revision/reconcile.js";
 import type { BusyWaits } from "../store/busy.js";
 import type { GroupSlotScope } from "../types/capacity.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
+import type { DormantListingCall } from "../types/dormant-listing.js";
 import type { Policy } from "../types/policy.js";
 import type { FileChange } from "../types/revision.js";
 import type { RunnerAdapter } from "../types/runner.js";
@@ -27,6 +28,12 @@ export interface SchedulerOptions {
    * Absent: no member is gated, and deferral is the scheduler's alone.
    */
   readonly runnerGate?: RunnerGate;
+  /**
+   * Spec 026 D28.1: the local listing of a dormant worktree, called after
+   * the start with no lock held. Absent: a dormant start lists nothing
+   * (`listWhenDormant: false`, D25.2, or no remote).
+   */
+  readonly dormantListing?: DormantListingCall;
   /** Known state and transitions (task 001-21). */
   readonly sink: StateSink;
   readonly policy: Policy;
