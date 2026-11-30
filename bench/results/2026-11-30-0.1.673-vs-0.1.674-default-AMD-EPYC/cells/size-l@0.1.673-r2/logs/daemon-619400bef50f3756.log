@@ -1,0 +1,25 @@
+2026-11-30T09:54:37.381Z [214633] squeal daemon: serving /home/user/results/cells/size-l@0.1.673-r2/work/wt0 on /home/user/results/cells/size-l@0.1.673-r2/work/run/squeal-619400bef50f3756.sock
+2026-11-30T09:54:37.414Z [214633] squeal daemon: full integrity check: ok
+2026-11-30T09:55:32.496Z [214633] squeal daemon: code store: last minute: 242 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T09:56:32.508Z [214633] squeal daemon: code store: last minute: 84 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T09:57:32.509Z [214633] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T09:57:52.589Z [214633] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 513 to 395 MiB in a 44 ms pause
+2026-11-30T09:58:15.330Z [214633] squeal daemon: coverage: test/m38.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/0b512039671770b6/coverage-VcaLBR/.tmp/coverage-125965a5-2e87-4a5f-8d73-43ce3ffe4d66.json'
+2026-11-30T09:58:15.331Z [214633] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 map-error (its payload did not map); the last: test/m38.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/0b512039671770b6/coverage-VcaLBR/.tmp/coverage-125965a5-2e87-4a5f-8d73-43ce3ffe4d66.json'
+2026-11-30T09:58:32.509Z [214633] squeal daemon: hook writes: 12 taken, queue wait p95 2 ms max 2 ms
+2026-11-30T09:58:32.509Z [214633] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T09:59:32.510Z [214633] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T09:59:32.510Z [214633] squeal daemon: code store: last minute: 101 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:00:03.910Z [214633] squeal daemon: busy, heap in use 114 MiB over twice the last live size of 50 MiB: a last-resort GC took private memory from 412 to 294 MiB in a 51 ms pause; 52 MiB of heap in use after it
+2026-11-30T10:00:32.510Z [214633] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T10:00:32.510Z [214633] squeal daemon: code store: last minute: 69 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:00:45.831Z [214633] squeal daemon: long write: store.sqlite write lock held 1396 ms by reconcileBatch < #pass < withBusySlice; 32005 rows written
+2026-11-30T10:01:32.530Z [214633] squeal daemon: hook writes: 4 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T10:01:32.530Z [214633] squeal daemon: code store: last minute: 55 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:02:09.344Z [214633] squeal daemon: busy, heap in use 107 MiB over twice the last live size of 52 MiB: a last-resort GC took private memory from 452 to 325 MiB in a 56 ms pause; 56 MiB of heap in use after it
+2026-11-30T10:02:32.541Z [214633] squeal daemon: code store: last minute: 53 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:02:51.241Z [214633] squeal daemon: long write: store.sqlite write lock held 258 ms by #write < #record; 4603 rows written
+2026-11-30T10:03:06.768Z [214633] squeal daemon: daemon stopped: squeal stop
+2026-11-30T10:03:06.789Z [214633] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:03:06.988Z [214633] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T10:03:06.989Z [214633] squeal daemon: daemon stopped: squeal stop

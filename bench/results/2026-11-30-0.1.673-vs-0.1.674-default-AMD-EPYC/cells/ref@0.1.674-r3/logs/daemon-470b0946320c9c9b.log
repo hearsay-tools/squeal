@@ -1,0 +1,16 @@
+2026-11-30T09:26:41.461Z [90638] squeal daemon: serving /home/user/results/cells/ref@0.1.674-r3/work/wt0 on /home/user/results/cells/ref@0.1.674-r3/work/run/squeal-470b0946320c9c9b.sock
+2026-11-30T09:26:41.483Z [90638] squeal daemon: full integrity check: ok
+2026-11-30T09:27:39.744Z [90638] squeal daemon: code store: last minute: 98 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T09:28:14.790Z [90638] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 292 to 206 MiB in a 22 ms pause
+2026-11-30T09:28:39.727Z [90638] squeal daemon: hook writes: 6 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T09:28:39.744Z [90638] squeal daemon: code store: last minute: 16 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T09:29:39.727Z [90638] squeal daemon: hook writes: 18 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T09:29:39.745Z [90638] squeal daemon: code store: last minute: 96 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T09:30:36.398Z [90638] squeal daemon: coverage: no result of run 801937ff-339f-498a-95e1-022320de2b53 for test/m489.test.ts
+2026-11-30T09:30:36.399Z [90638] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 no-result (its run's result was not found at its key); the last: test/m489.test.ts: its run's result was not found at its key
+2026-11-30T09:30:39.727Z [90638] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T09:30:39.746Z [90638] squeal daemon: code store: last minute: 84 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T09:31:37.710Z [90638] squeal daemon: daemon stopped: squeal stop
+2026-11-30T09:31:37.713Z [90638] squeal daemon: code store: last minute: 58 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T09:31:37.768Z [90638] squeal daemon: hook writes: 8 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T09:31:37.768Z [90638] squeal daemon: daemon stopped: squeal stop

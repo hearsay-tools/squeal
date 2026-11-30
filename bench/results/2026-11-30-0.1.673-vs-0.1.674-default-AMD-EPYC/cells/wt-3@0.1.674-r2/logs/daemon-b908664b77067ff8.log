@@ -1,0 +1,25 @@
+2026-11-30T10:48:22.706Z [446297] squeal daemon: serving /home/user/results/cells/wt-3@0.1.674-r2/work/wt2 on /home/user/results/cells/wt-3@0.1.674-r2/work/run/squeal-b908664b77067ff8.sock
+2026-11-30T10:49:20.811Z [446297] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:49:25.836Z [446297] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 252 to 172 MiB in a 20 ms pause
+2026-11-30T10:49:40.886Z [446297] squeal daemon: coverage: test/m387.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/c6d478a098102993/coverage-TIWGZE/.tmp/coverage-c93395df-ba41-45ae-b7b5-77b0cae5fdca.json'
+2026-11-30T10:49:40.886Z [446297] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 map-error (its payload did not map); the last: test/m387.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/c6d478a098102993/coverage-TIWGZE/.tmp/coverage-c93395df-ba41-45ae-b7b5-77b0cae5fdca.json'
+2026-11-30T10:50:20.792Z [446297] squeal daemon: hook writes: 12 taken, queue wait p95 3 ms max 3 ms
+2026-11-30T10:50:20.811Z [446297] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:51:18.647Z [446297] squeal daemon: coverage: no result of run 85489261-1731-4e5b-9146-045dbe2675e5 for test/m343.test.ts
+2026-11-30T10:51:18.647Z [446297] squeal daemon: coverage: 2 completed test files got no record since this daemon started: 1 map-error (its payload did not map), 1 no-result (its run's result was not found at its key); the last: test/m343.test.ts: its run's result was not found at its key
+2026-11-30T10:51:18.649Z [446297] squeal daemon: coverage: no result of run 85489261-1731-4e5b-9146-045dbe2675e5 for test/m333.test.ts
+2026-11-30T10:51:20.792Z [446297] squeal daemon: hook writes: 17 taken, queue wait p95 3 ms max 3 ms
+2026-11-30T10:51:20.812Z [446297] squeal daemon: code store: last minute: 65 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:52:20.792Z [446297] squeal daemon: hook writes: 17 taken, queue wait p95 4 ms max 4 ms
+2026-11-30T10:52:20.811Z [446297] squeal daemon: code store: last minute: 78 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:52:29.566Z [446297] squeal daemon: the background ceiling refused a backlog tier: 3.1 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-11-30T10:52:29.566Z [446297] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (3 of 4 cores in use; Squeal's daemons hold 3 of 3 test slots); the daemon asks again every 2 s
+2026-11-30T10:52:45.582Z [446297] squeal daemon: the background ceiling let a backlog tier start after 16 s and 8 refused looks
+2026-11-30T10:52:45.583Z [446297] squeal daemon: the pool granted the vitest lane's tier after 16 s of waiting for CPU
+2026-11-30T10:53:20.792Z [446297] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T10:53:20.812Z [446297] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:54:04.330Z [446297] squeal daemon: daemon stopped: squeal stop
+2026-11-30T10:54:04.330Z [446297] squeal daemon: coverage: 3 completed test files got no record since this daemon started: 1 map-error (its payload did not map), 2 no-result (its run's result was not found at its key); the last: test/m333.test.ts: its run's result was not found at its key
+2026-11-30T10:54:04.332Z [446297] squeal daemon: code store: last minute: 33 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:54:04.388Z [446297] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T10:54:04.389Z [446297] squeal daemon: daemon stopped: squeal stop
