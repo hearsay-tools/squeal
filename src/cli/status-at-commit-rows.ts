@@ -1,17 +1,18 @@
-import { resultsAt } from "../core/commit/at-keys-checkout.js";
 import { selects } from "../core/commit/at-keys-narrow.js";
-import { changedText } from "../core/commit/at-keys-walk.js";
 import { committedBlobs } from "../core/commit/tree.js";
+import { daemonFacts } from "../core/commit-side/daemon.js";
+import { decide } from "../core/commit-side/side.js";
 import { runGit } from "../core/fs/git.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
-import type { CheckKey, TestFileRef } from "../core/types/keys.js";
+import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
-import { idOf, reasonOf } from "./status-at-after.js";
+import { listingOutage } from "./remote-outage-text.js";
+import { idOf } from "./status-at-after.js";
 import type { CommitSide } from "./status-at-commit.js";
 import type { CommitAsked } from "./status-at-commit-ask.js";
-import { type SideState, stateOf } from "./status-at-report.js";
-import { RUN_RETRY, unlistedWhy } from "./status-at-unlisted.js";
+import type { SideState } from "./status-at-report.js";
+import { statusWords } from "./status-at-side-words.js";
 
 /*
  * Spec 023 D7.3 as amended 2026-11-21 (row 023-40c): the commit side of a
@@ -67,8 +68,8 @@ export async function rowsSide(
 ): Promise<{ readonly at: CommitSide; readonly state: (ref: TestFileRef) => SideState }> {
   const { asked, paths } = input;
   const tree = asked.root;
-  const rows = main === null || tree === null ? [] : main.testFileKeys.list(idOf(tree));
-  const byId = new Map(rows.map((row) => [testFileId(row.testFile), row]));
+  const treeId = tree === null ? null : idOf(tree);
+  const rows = main === null || treeId === null ? [] : main.testFileKeys.list(treeId);
   const sources = new Map<RelativePath, TestFileRef[]>();
   const add = (path: RelativePath, refs: readonly TestFileRef[]) =>
     sources.set(path, [
@@ -83,74 +84,29 @@ export async function rowsSide(
     .map((row) => row.testFile)
     .filter((ref) => paths === null || selects(paths, ref.path) || read.has(testFileId(ref)));
   const committed = await committedBlobs(input.root, input.commit);
-  const why = main === null ? () => null : reasonOf(main, asked);
-  const treeId = tree === null ? null : idOf(tree);
-  const queued = new Set(asked.files.map(testFileId));
-  // Row 023-94: why a daemon whose listing never completed lists nothing, as status says it.
-  const notListed =
-    main === null || treeId === null
-      ? null
-      : unlistedWhy(main, treeId, RUN_RETRY, asked.openFailed);
-  const chose = input.selection && asked.asks.some((a) => a.phase === "queued");
-  // Row 023-40c (row 023-07's whole-checkout check): a tree that is not the commit's runs nothing.
-  const changed = asked.setup?.phase === "changed" ? asked.setup : null;
-  // D4.9: the files the commit daemon would not run, their closure reading a path git does not hold.
-  const refused = new Map(
-    asked.asks.flatMap((ask) => ask.refused ?? []).map((r) => [testFileId(r.ref), r.reason]),
-  );
-  // Review 0.1.611 B1 (row 023-70): a file that lists a folder holds only the commit worktree's
-  // own result, whenever it arrived; the reader judges each record by its writer.
-  const ownOnly = new Map(
-    asked.asks.flatMap((ask) => ask.ownOnly ?? []).map((r) => [testFileId(r.ref), r.reason]),
-  );
-  const recordsAt = (ref: TestFileRef, key: CheckKey) => {
-    const all = main === null ? [] : resultsAt(main, ref, key);
-    const only = ownOnly.get(testFileId(ref));
-    if (only === undefined) return { records: all, foreign: null };
-    const mine = all.filter((r) => r.provenance.worktreeId === treeId);
-    return { records: mine, foreign: mine.length === 0 && all.length > 0 ? only : null };
-  };
-  // Row 023-35 (T2): a node:test project tells its incomplete static closures; Vitest tells none.
-  const closureOf = (ref: TestFileRef): "complete" | "incomplete" | "unchecked" => {
-    const list = asked.incomplete?.[ref.project];
-    if (list === undefined) return "unchecked";
-    return list.includes(ref.path) ? "incomplete" : "complete";
-  };
+  const facts = daemonFacts(main, {
+    commit: input.commit,
+    asked,
+    treeId,
+    inCommit: (path) => committed.has(path),
+    selection: input.selection,
+    outageOf: listingOutage,
+  });
   // Row 023-73 (Y3): the test files that differ between the commit and the working tree.
   const differs = await differsAt(input.root, input.commit);
   const marked = (ref: TestFileRef, side: SideState): SideState =>
     (side.state === "pass" || side.state === "fail") && differs.has(ref.path)
       ? { ...side, changedSince: true }
       : side;
-  const state = (ref: TestFileRef): SideState => marked(ref, stateAt(ref));
-  const stateAt = (ref: TestFileRef): SideState => {
-    if (changed !== null) return { state: "not comparable", reason: changedText(changed) };
-    const no = refused.get(testFileId(ref));
-    if (no !== undefined) return { state: "not comparable", reason: no };
-    const row = byId.get(testFileId(ref));
-    if (row === undefined) return unlisted(asked, committed.has(ref.path), input.commit, notListed);
-    if (row.key === null)
-      return { state: "not determined", reason: "its commit daemon could not key it" };
-    const { records, foreign } = recordsAt(ref, row.key);
-    if (foreign !== null) return { state: "not comparable", reason: foreign };
-    const now = stateOf(row.key, records, input.own);
-    if ("origin" in now && now.origin.worktreeId === treeId)
-      return { ...now, origin: { ...now.origin, kind: "commit" } };
-    if (now.state !== "no result") return now;
-    const reason = why(ref, row.key);
-    if (reason !== null) return reason;
-    if (row.pending !== null && row.pending !== undefined)
-      return { state: "no result", key: row.key, pending: row.pending };
-    if (chose && !queued.has(testFileId(ref)))
-      return { state: "no result", key: row.key, notSelected: true, closure: closureOf(ref) };
-    return now;
-  };
+  const words = { commit: input.commit, own: input.own };
+  const state = (ref: TestFileRef): SideState =>
+    marked(ref, statusWords(decide(facts.side, facts.file(ref)), words));
   const at: CommitSide = {
     refs,
     state,
     checkoutMs: null,
     inputCheckMs: null,
-    changed: changed === null ? null : { path: changed.path, by: changed.by },
+    changed: facts.side.setup?.phase === "changed" ? facts.side.setup.changed : null,
     failure: null,
     sources,
   };
@@ -167,26 +123,4 @@ async function differsAt(root: AbsolutePath, commit: string): Promise<ReadonlySe
     () => "",
   );
   return new Set(out.split("\0").filter((path) => path !== "") as RelativePath[]);
-}
-
-/** A file the commit daemon does not list: setting up, its setup failed, absent at the commit, or unknown. */
-function unlisted(
-  asked: CommitAsked,
-  inCommit: boolean,
-  commit: string,
-  notListed: string | null,
-): SideState {
-  const at = commit.slice(0, 9);
-  const { setup } = asked;
-  if (setup === null)
-    return {
-      state: "not determined",
-      reason: asked.problems[0] ?? `no commit daemon serves ${at}`,
-    };
-  if (setup.phase === "failed") return { state: "not run", reason: "setup", setup: setup.text };
-  if (setup.phase !== "ready") return { state: "no result", key: "", pending: "setting up" };
-  if (!inCommit) return { state: "absent" };
-  if (notListed !== null)
-    return { state: "not determined", reason: `its commit daemon at ${at}: ${notListed}` };
-  return { state: "not determined", reason: `its commit daemon lists no such test file at ${at}` };
 }
