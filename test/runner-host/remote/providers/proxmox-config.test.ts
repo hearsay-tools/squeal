@@ -110,7 +110,7 @@ describe("proxmoxSettings", () => {
   it("fills defaults by guest type and expands ~", () => {
     const vm = proxmoxSettings(
       config({ apiUrl: "https://pve.example:8006/", sshKeyPath: "~/.ssh/k" }),
-      "/home/u",
+      "/srv/u",
     );
     expect(vm).toMatchObject({
       apiUrl: "https://pve.example:8006",
@@ -123,21 +123,21 @@ describe("proxmoxSettings", () => {
       bootstrap: "git-bundle",
       node: "node",
       cache: ".squeal-remote",
-      sshKeyPath: "/home/u/.ssh/k",
+      sshKeyPath: "/srv/u/.ssh/k",
     });
     expect(vm).not.toHaveProperty("storage");
-    const ct = proxmoxSettings(config({ guestType: "lxc", storage: null }), "/home/u");
+    const ct = proxmoxSettings(config({ guestType: "lxc", storage: null }), "/srv/u");
     expect(ct).toMatchObject({ sshUser: "root", sleep: "stop" });
     expect(ct).not.toHaveProperty("storage");
   });
 
   it("normalizes each TLS form", () => {
-    const home = "/home/u";
+    const home = "/srv/u";
     expect(
       proxmoxSettings(config({ tls: { caFile: "~/ca.pem", serverName: "pve2" } }), home).tls,
     ).toEqual({
       mode: "ca",
-      caFile: "/home/u/ca.pem",
+      caFile: "/srv/u/ca.pem",
       serverName: "pve2",
     });
     expect(proxmoxSettings(config({ tls: { fingerprint: "ab".repeat(32) } }), home).tls).toEqual({
