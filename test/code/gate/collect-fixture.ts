@@ -3,7 +3,6 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } fro
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach } from "vitest";
-import { ADAPTERS } from "../../../src/cli/code-gate-runners.js";
 import { countFile } from "../../../src/core/code/count/index.js";
 import { type CollectOptions, collectEvidence } from "../../../src/core/code/gate/collect.js";
 import { evaluate } from "../../../src/core/code/gate/evaluate.js";
@@ -17,6 +16,8 @@ import type { AbsolutePath } from "../../../src/core/types/common.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { Policy } from "../../../src/core/types/policy.js";
 import type { RunnerAdapter, RunOptions } from "../../../src/core/types/runner.js";
+import { createNodeTestAdapter } from "../../../src/runners/node-test/adapter.js";
+import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
 import { git, initRepo } from "../../hash/git-repo.js";
 import { TIMES, VERSIONS } from "./evaluate-fixture.js";
 import { quiet } from "./host-load.js";
@@ -30,8 +31,11 @@ import { quiet } from "./host-load.js";
 const FIXTURES = resolve(import.meta.dirname, "../../fixtures/code/gate");
 const SCRATCH = join(FIXTURES, ".tmp");
 
-/** The adapters as the CLI gives them (row 020-05). */
-export { ADAPTERS };
+/** The runners' adapters as the CLI gives them to the collector (D3.2). */
+export const ADAPTERS: GateAdapters = {
+  vitest: createVitestAdapter,
+  nodeTest: createNodeTestAdapter,
+};
 
 /** Adapters that throw when started: a case that must start none. */
 export const NO_ADAPTERS: GateAdapters = {

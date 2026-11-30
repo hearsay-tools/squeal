@@ -1,23 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { CODE_GATE_USAGE, parseGateArgs } from "../../../src/cli/code-gate-args.js";
-import { formatGateReport } from "../../../src/cli/code-gate-text.js";
-import { leftOutFailures } from "../../../src/core/code/gate/left-out-stored.js";
-import { narrowRun } from "../../../src/core/code/gate/narrow.js";
-import type { GateReport } from "../../../src/core/code/gate/report.js";
+import { CODE_GATE_USAGE, parseGateArgs } from "../../src/cli/code-gate-args.js";
+import { formatGateReport } from "../../src/cli/code-gate-text.js";
+import { leftOutFailures } from "../../src/core/code/gate/left-out-stored.js";
+import { narrowRun } from "../../src/core/code/gate/narrow.js";
+import type { GateReport } from "../../src/core/code/gate/report.js";
 import {
   type LeftOutGroup,
   readScope,
   resolveScope,
   type ScopeGroup,
   tallyScope,
-} from "../../../src/core/code/gate/scope.js";
-import type { TestFileEvidence } from "../../../src/core/code/gate/types.js";
-import type { CheckGroup } from "../../../src/core/types/check-groups.js";
-import type { RelativePath } from "../../../src/core/types/common.js";
-import type { TestFileRef } from "../../../src/core/types/keys.js";
-import { DEFAULT_POLICY, type Policy } from "../../../src/core/types/policy.js";
-import type { AffectedTestFiles } from "../../../src/core/types/runner.js";
-import { functionRow, gateReport } from "../../cli/code-gate-text-kit.js";
+} from "../../src/core/code/gate/scope.js";
+import type { TestFileEvidence } from "../../src/core/code/gate/types.js";
+import type { CheckGroup } from "../../src/core/types/check-groups.js";
+import type { RelativePath } from "../../src/core/types/common.js";
+import type { TestFileRef } from "../../src/core/types/keys.js";
+import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
+import type { AffectedTestFiles } from "../../src/core/types/runner.js";
+import { functionRow, gateReport } from "./code-gate-text-kit.js";
 
 /*
  * Spec 026 D5 (row 026-08): `squeal code --base` under a tiered policy.
