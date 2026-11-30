@@ -6,6 +6,7 @@ import type { NamedLint } from "../../core/types/lint-delivery.js";
 import type { StatusHold } from "../../core/types/standing.js";
 import type { StatusSnapshot } from "../../core/types/status.js";
 import type { NamedSelection } from "../named-selection.js";
+import type { UnseenEdit } from "../status-stale.js";
 import type { DaemonSync, SyncState } from "../status-sync.js";
 import type { AskedEnd } from "../status-wait-ask.js";
 import type { AskNamed } from "../status-wait-ask-store.js";
@@ -73,6 +74,11 @@ export interface NamedWaitEnded {
    * count; absent when lint is off or includes no named path.
    */
   readonly lint?: NamedLint;
+  /**
+   * Row 011-444 (#336): the named paths edited on disk since Squeal recorded
+   * them, at the last read; none of them reads as current. Absent with none.
+   */
+  readonly unseen?: readonly UnseenEdit[];
 }
 
 export type NamedWait =
