@@ -7,7 +7,7 @@ import type { GateAdapters } from "../../../src/core/code/gate/runners.js";
 import { compare } from "../../../src/core/fs/compare.js";
 import type { AbsolutePath } from "../../../src/core/types/common.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
-import { ADAPTERS, changedSet, onRun, project } from "./collect-fixture.js";
+import { ADAPTERS, changedSet, onRun, project, tellOf } from "./collect-fixture.js";
 import { TIMES, VERSIONS } from "./evaluate-fixture.js";
 import { quiet } from "./host-load.js";
 
@@ -54,10 +54,12 @@ async function gate(byPath: boolean) {
     adapters: adapters(events, byPath),
     // The hub's file is stored as long; the leaf's as short.
     durations: (ref) => (ref.path === HUB ? 600 : 2),
-    estimated: (estimates, left) => {
-      events.push("estimate");
-      told.push({ estimates, left });
-    },
+    tell: tellOf({
+      estimated: (estimates, left) => {
+        events.push("estimate");
+        told.push({ estimates, left });
+      },
+    }),
   });
   const { policy } = await loadBasePolicy(root, changed.baseCommit);
   const report = evaluate(changed, evidence, policy, VERSIONS, TIMES);

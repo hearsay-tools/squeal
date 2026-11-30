@@ -7,7 +7,7 @@ import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { PolicyInputs } from "../../../src/core/types/policy.js";
 import type { RunnerAdapter, RunReport } from "../../../src/core/types/runner.js";
 import { NO_TRAITS } from "../../../src/core/types/runner-traits.js";
-import { changedSet, NO_ADAPTERS, project, scopeOf } from "./collect-fixture.js";
+import { changedSet, NO_ADAPTERS, project, scopeOf, tellOf } from "./collect-fixture.js";
 import { quiet } from "./host-load.js";
 
 /*
@@ -83,9 +83,11 @@ async function told(
     budgetSeconds: 600,
     adapters,
     scope: scoped?.(root) ?? fallback,
-    selected: (s) => {
-      summary = s;
-    },
+    tell: tellOf({
+      selected: (s) => {
+        summary = s;
+      },
+    }),
     ...options,
   });
   return { summary, ran: [...ran].sort() };

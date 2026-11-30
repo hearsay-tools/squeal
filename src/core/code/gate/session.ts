@@ -1,21 +1,15 @@
 import type { NamedPart } from "../../ci/export-check.js";
 import type { HostLoad } from "../../retry/load.js";
 import type { AbsolutePath, RelativePath } from "../../types/common.js";
-import type { TestFileRef } from "../../types/keys.js";
-import type { RunEstimate } from "./estimate.js";
+import type { GateEvent } from "./events.js";
 import type { KeptAt } from "./keep.js";
-import type { KeeperDecisions } from "./keep-pass.js";
-import type { BudgetTold } from "./plan.js";
 import type { BasePolicy } from "./policy.js";
-import type { SelectionSummary } from "./prerun.js";
-import type { Overrun } from "./progress.js";
 import type { GateRunner } from "./report.js";
 import type { LogRetention } from "./run-log.js";
 import type { GateAdapters } from "./runners.js";
 import { runBaseSession } from "./session-base.js";
 import { runFilesSession } from "./session-files.js";
-import type { WholeProject } from "./setup-selection.js";
-import type { ChangedSet, Evidence, TestFileEvidence } from "./types.js";
+import type { ChangedSet, Evidence } from "./types.js";
 import type { GateKeying } from "./with-stores.js";
 
 /*
@@ -23,8 +17,6 @@ import type { GateKeying } from "./with-stores.js";
  * their ask, listen to typed events, and receive run evidence; the core owns
  * the sequence of policy, scope, durations, stores, collector and keep.
  */
-
-export type KeepDecided = KeeperDecisions;
 
 export interface GateRunners {
   /** The runs' adapters. */
@@ -86,29 +78,6 @@ export interface FilesAsk {
   /** For tests, as `BaseAsk.seams`: a reader, called once among the collector's options. */
   readonly seams?: () => { readonly hostLoad?: () => HostLoad; readonly chunkFiles?: number };
 }
-
-export type GateEvent =
-  | { readonly kind: "policy-problem"; readonly commit: string; readonly text: string }
-  | { readonly kind: "note"; readonly text: string }
-  | { readonly kind: "selected"; readonly summary: SelectionSummary; readonly changed: ChangedSet }
-  | {
-      readonly kind: "estimated";
-      readonly estimates: readonly RunEstimate[];
-      readonly leftSeconds: number;
-      readonly budget: BudgetTold;
-      readonly wholeProjects: readonly WholeProject[];
-    }
-  | { readonly kind: "prepare-output"; readonly text: string }
-  | { readonly kind: "overran"; readonly file: Overrun }
-  | { readonly kind: "teardown"; readonly files: readonly RelativePath[] }
-  | {
-      readonly kind: "run-ended";
-      readonly files: readonly {
-        readonly ref: TestFileRef;
-        readonly evidence: TestFileEvidence;
-      }[];
-    }
-  | { readonly kind: "keep-decided"; readonly so: KeepDecided };
 
 export type BaseEvent = Extract<
   GateEvent,

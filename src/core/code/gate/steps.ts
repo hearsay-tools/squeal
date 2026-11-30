@@ -3,11 +3,13 @@ import type { TestFileRef } from "../../types/keys.js";
 import type { RunReport } from "../../types/runner.js";
 import type { CollectOptions, GateRun } from "./collect.js";
 import type { RunEstimate } from "./estimate.js";
+import { type GateEvent, hears } from "./events.js";
 import { evidenceOf } from "./evidence.js";
 import type { BudgetTold } from "./plan.js";
 import { declaresPrepare, type PrepareRun, prepareEntry } from "./prepare.js";
 import type { KnownEvidence, Picked } from "./prerun.js";
 import type { Runner } from "./runners.js";
+import type { WholeProject } from "./setup-selection.js";
 import type { Evidence, TestFileEvidence } from "./types.js";
 
 /*
@@ -70,13 +72,18 @@ export async function preparedBefore(
   },
 ): Promise<Before> {
   const { options } = at;
+  const hearOutput = hears(options.tell, "prepare-output");
+  const output =
+    hearOutput === undefined
+      ? () => {}
+      : (text: string) => hearOutput({ kind: "prepare-output", text });
   const prepared =
     runner.project === undefined
       ? null
       : await prepareEntry(
           runner.project,
           chosen.map((ref) => ref.path),
-          { ...at, base: options.prepares, output: options.output ?? (() => {}) },
+          { ...at, base: options.prepares, output },
         );
   if (prepared === null) return { known: new Map(), prepares: [], budgetEnded: false };
   const known = new Map<TestFileRef, TestFileEvidence>();
@@ -96,12 +103,19 @@ export async function preparedBefore(
  * Evidence's fields, absent when no file is to run or no rerun is named.
  */
 export function tellEstimates(
-  estimated: CollectOptions["estimated"],
+  estimated: ((event: Extract<GateEvent, { kind: "estimated" }>) => void) | undefined,
   estimates: readonly RunEstimate[],
   told: BudgetTold,
+  wholeProjects: readonly WholeProject[],
 ): Pick<Evidence, "estimates" | "rerun"> {
   if (estimates.length === 0) return {};
-  estimated?.(estimates, told.fit.leftSeconds, told);
+  estimated?.({
+    kind: "estimated",
+    estimates,
+    leftSeconds: told.fit.leftSeconds,
+    budget: told,
+    wholeProjects,
+  });
   return { estimates, ...(told.rerun === undefined ? {} : { rerun: told.rerun }) };
 }
 

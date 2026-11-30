@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BudgetTold } from "../../../src/core/code/gate/plan.js";
 import type { ChangedSet } from "../../../src/core/code/gate/types.js";
-import { changedSet, collect, judged, project, SLOW } from "./collect-fixture.js";
+import { changedSet, collect, judged, project, SLOW, tellOf } from "./collect-fixture.js";
 
 /*
  * Rows 020-45 and 020-46 (#196, #198): the fixture `early` is #198's
@@ -34,7 +34,7 @@ async function gate(budgetSeconds: number, seconds: (path: string) => number) {
   const { evidence } = await collect(root, changed, {
     budgetSeconds,
     durations: (ref) => seconds(ref.path),
-    estimated: (_estimates, _left, budget) => told.push(budget),
+    tell: tellOf({ estimated: (_estimates, _left, budget) => told.push(budget) }),
   });
   const { report, states } = await judged(root, changed, evidence);
   const byPath = new Map(evidence.testFiles.map((f) => [f.path, f]));

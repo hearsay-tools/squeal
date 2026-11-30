@@ -3,7 +3,7 @@ import type { RunEstimate } from "../../../src/core/code/gate/estimate.js";
 import type { BudgetTold } from "../../../src/core/code/gate/plan.js";
 import type { ChangedSet } from "../../../src/core/code/gate/types.js";
 import type { HostLoad } from "../../../src/core/retry/load.js";
-import { changedSet, collect, judged, project, SLOW } from "./collect-fixture.js";
+import { changedSet, collect, judged, project, SLOW, tellOf } from "./collect-fixture.js";
 import { OVER, QUIET } from "./host-load.js";
 
 /*
@@ -33,7 +33,7 @@ async function gate(load: HostLoad) {
   const { evidence } = await collect(root, changed, {
     durations: () => 150,
     hostLoad: () => load,
-    estimated: (estimates, _left, budget) => told.push({ estimates, budget }),
+    tell: tellOf({ estimated: (estimates, _left, budget) => told.push({ estimates, budget }) }),
   });
   const { report, states } = await judged(root, changed, evidence);
   const run = report.runs.find((r) => r.runner === "node-test");

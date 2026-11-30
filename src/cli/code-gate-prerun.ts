@@ -127,7 +127,15 @@ export function preRunOptions(
   changed: ChangedSet,
   policy: BasePolicy,
   stderr: (text: string) => void,
-): Pick<CollectOptions, "selected" | "excluded" | "estimated"> {
+): {
+  readonly selected: (summary: SelectionSummary) => void;
+  readonly excluded: NonNullable<CollectOptions["excluded"]>;
+  readonly estimated: (
+    estimates: readonly RunEstimate[],
+    leftSeconds: number,
+    budget: BudgetTold,
+  ) => void;
+} {
   let whole: readonly WholeProject[] = [];
   return {
     selected: (summary) => {

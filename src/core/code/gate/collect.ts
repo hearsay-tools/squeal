@@ -14,13 +14,12 @@ import type { PolicyInputs } from "../../types/policy.js";
 import type { RunnerClosure, RunnerEnvironment, RunReport } from "../../types/runner.js";
 import type { BlobCache } from "../coverage/record.js";
 import { coverageProvider, PROVIDER_MISSING_NOTE } from "../coverage/runtime.js";
-import type { RunEstimate } from "./estimate.js";
+import { type GateTell, hears } from "./events.js";
 import { keptLogs, leftOutFiles, type RunLog } from "./evidence.js";
-import type { KeepOptions } from "./keep-pass.js";
 import { runLanes, SlotPool } from "./lanes.js";
 import { leftOutFailures } from "./left-out-stored.js";
 import { type Narrowing, narrowing, type StoredObserved } from "./narrow.js";
-import { type BudgetTold, fitRuns, orderRuns } from "./plan.js";
+import { fitRuns, orderRuns } from "./plan.js";
 import type { BasePrepares } from "./prepare.js";
 import { type Picked, type SelectionSummary, tellSelection } from "./prerun.js";
 import { FileProgress, type Overrun } from "./progress.js";
@@ -62,8 +61,8 @@ export interface CollectOptions {
   /** The one deadline over every run, from the call (D3.4). */
   readonly budgetSeconds: number;
   readonly adapters: GateAdapters;
-  /** The adapters' notes, such as a file run with coverage off; dropped when absent. */
-  readonly note?: (text: string) => void;
+  /** The progress events one run's listener owns; work for any other kind is skipped. */
+  readonly tell?: GateTell;
   /** D11.7, D13.2: the evidence known of a runner's selected files without a run; those do not run. */
   readonly stored?: StoredEvidence;
   /**
@@ -96,13 +95,6 @@ export interface CollectOptions {
   readonly leftOutStored?: StoredEvidence;
   /** D15.2: the base's `prepare` of each node:test entry, by name; absent, the base declares none. */
   readonly prepares?: BasePrepares;
-  /** D15.3: a `prepare` command's output, as it comes, for stderr; dropped when absent. */
-  readonly output?: (text: string) => void;
-  /**
-   * D14.4: told the selection once, after it and before the first run, so
-   * before any setup runs. Not called when no runner opens.
-   */
-  readonly selected?: (summary: SelectionSummary) => void;
   /** D6: `coverage.exclude` at the base; `selected` looks for no loader of a path it matches. */
   readonly excluded?: (path: RelativePath) => boolean;
   /**
@@ -111,16 +103,6 @@ export interface CollectOptions {
    * the estimate is unknown and the order counts loaders.
    */
   readonly durations?: (ref: TestFileRef) => number | null;
-  /**
-   * D17.1: told each runner's estimate once, after the stored lookup and
-   * the selection (D14.4) and before the first run or `prepare`, with the
-   * whole seconds left of the budget. Not called when no file is to run.
-   */
-  readonly estimated?: (
-    estimates: readonly RunEstimate[],
-    leftSeconds: number,
-    budget: BudgetTold,
-  ) => void;
   /**
    * Row 020-45: the command that runs this check again with `seconds` as
    * its `--timeout`; absent, `squeal code --base <ref> --timeout <seconds>`.
@@ -133,37 +115,11 @@ export interface CollectOptions {
    */
   readonly ran?: (run: GateRun) => Promise<void>;
   /**
-   * Row 023-19 (review wave-13 B2): told each run's files as the run
-   * ended, each with its project and its evidence (the third look: a path
-   * two projects run is two files), before the other runs end; a rerun's
-   * files are told again. Absent, none is told.
-   */
-  readonly ended?: (
-    files: readonly { readonly ref: TestFileRef; readonly evidence: TestFileEvidence }[],
-  ) => void;
-  /**
-   * Row 023-19 (review wave-13 B2): with the stores, the keeper's
-   * decisions as they are made (`KeepOptions.decided`); read by
-   * `collectWithStores`, not here.
-   */
-  readonly decided?: KeepOptions["decided"];
-  /**
    * #197 (row 020-40): keeps the log folders of a runner kind's runs with a failed or unfinished
    * file as one, after the runs and before the temporary folder goes; gives where, `null` when it
    * kept none. Absent, no log is kept.
    */
   readonly keepLog?: (run: RunLog) => Promise<AbsolutePath | null>;
-  /**
-   * Row 020-43 (#196): told each file that runs past its estimate, once,
-   * while it still runs (`FileProgress`). Absent, none is told.
-   */
-  readonly overran?: (file: Overrun) => void;
-  /**
-   * Row 020-50 (#207): told the files of each worker Vitest timed out
-   * terminating, as Vitest logs it, during a run or the adapters' close,
-   * which ends before this returns. Absent, none is told.
-   */
-  readonly teardown?: (files: readonly RelativePath[]) => void;
   /**
    * Row 020-54 (#210): the host's load, read when a run with a failed file
    * ends, to rerun that file once when the load is at or over the CPU
@@ -251,7 +207,9 @@ export async function collectEvidence(
   if (root === null) throw new Error(`${cwd} is not inside a git worktree`);
   const provider = coverageProvider();
   if (provider === null) throw new Error(PROVIDER_MISSING_NOTE);
-  const note = options.note ?? (() => {});
+  const hearNote = hears(options.tell, "note");
+  const note =
+    hearNote === undefined ? () => {} : (text: string) => hearNote({ kind: "note", text });
   const children = options.children === true;
   const format = await readObjectFormat(root);
   const temp = mkdtempSync(join(tmpdir(), "squeal-gate-"));
@@ -264,12 +222,21 @@ export async function collectEvidence(
       lists.set(project, files);
     const keeping = options.ran !== undefined;
     // Row 020-43: the runners tell each file's start, and the files past their estimate are named.
-    const { durations, overran } = options;
+    const { durations } = options;
+    const hearOverran = hears(options.tell, "overran");
+    const overran =
+      hearOverran === undefined
+        ? undefined
+        : (file: Overrun) => hearOverran({ kind: "overran", file });
     const progress = new FileProgress({ budgetSeconds, since: start, durations, overran });
     // D18 as amended (row 020-44): the node:test entries' processes, `runner.tierSize` at once.
     const slots = new SlotPool(policy.runner.tierSize).take;
     const started = progress.started.bind(progress);
-    const { teardown } = options;
+    const hearTeardown = hears(options.tell, "teardown");
+    const teardown =
+      hearTeardown === undefined
+        ? undefined
+        : (files: readonly RelativePath[]) => hearTeardown({ kind: "teardown", files });
     const opening = { provider, temp, note, children, keeping, closures, slots, started, teardown };
     await openRunners(options.adapters, root, policy, opening, runners);
     const { tierSize } = policy.runner;
@@ -296,10 +263,27 @@ export async function collectEvidence(
     const { runs, told } = await fitRuns(order, changed, { ...options, deadline });
     const scheduled = new Set(runs.flatMap((run) => run.files).map(testFileId));
     const planned = (ref: TestFileRef) => scheduled.has(testFileId(ref));
-    await tellSelection(options.selected, inOrder, changed, { ...options, tally, known, planned });
+    const hearSelected = hears(options.tell, "selected");
+    let summary: SelectionSummary | undefined;
+    await tellSelection(
+      hearSelected === undefined
+        ? undefined
+        : (toldSummary) => {
+            summary = toldSummary;
+            hearSelected({ kind: "selected", summary: toldSummary, changed });
+          },
+      inOrder,
+      changed,
+      { ...options, tally, known, planned },
+    );
     // #193: each project's files with an incomplete closure, once, scoped to this selection.
     const gaps = tellClosures(lists, picked, note);
-    const estimates = tellEstimates(options.estimated, order.estimates, told);
+    const estimates = tellEstimates(
+      hears(options.tell, "estimated"),
+      order.estimates,
+      told,
+      summary?.wholeProjects ?? [],
+    );
     const blobs: BlobCache = new Map();
     const mapping = { format, blobs, provider, children, note };
     const context = { root, deadline, note, options, children, temp, known, mapping, progress };

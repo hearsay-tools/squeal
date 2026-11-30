@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Overrun } from "../../../src/core/code/gate/progress.js";
 import { git } from "../../hash/git-repo.js";
-import { changedSet, collect, judged, project } from "./collect-fixture.js";
+import { changedSet, collect, judged, project, tellOf } from "./collect-fixture.js";
 
 /*
  * Review 0.1.464 B1 (row 020-43): the reviewer's probe. In the `lanes`
@@ -38,7 +38,7 @@ describe("collectEvidence: a Vitest worker dies beside a running node:test lane 
     const overran: Overrun[] = [];
     const { evidence } = await collect(root, changed, {
       budgetSeconds: BUDGET,
-      overran: (file) => overran.push(file),
+      tell: tellOf({ overran: (file) => overran.push(file) }),
     });
 
     expect(overran.map((o) => [o.runner, o.path])).toEqual([["node-test", "n1/slow.test.ts"]]);

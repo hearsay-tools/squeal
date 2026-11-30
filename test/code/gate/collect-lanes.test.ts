@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Overrun } from "../../../src/core/code/gate/progress.js";
 import { runsOf } from "../../../src/core/code/gate/runs.js";
-import { changedSet, collect, judged, project } from "./collect-fixture.js";
+import { changedSet, collect, judged, project, tellOf } from "./collect-fixture.js";
 
 /*
  * Spec 020 D18 as amended (row 020-44, #196) and row 020-43: the starve
@@ -29,7 +29,7 @@ describe("collectEvidence: runners at once, one node:test pool (rows 020-43, 020
     const started = performance.now();
     const { evidence } = await collect(root, changed, {
       budgetSeconds: BUDGET,
-      overran: (file) => overran.push(file),
+      tell: tellOf({ overran: (file) => overran.push(file) }),
     });
     // The deadline ended it, not the 600 s sleep.
     expect(performance.now() - started).toBeLessThan((BUDGET + 30) * 1000);

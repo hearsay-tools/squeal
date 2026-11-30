@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type CollectOptions, collectEvidence } from "../../../src/core/code/gate/collect.js";
 import type { TestFileEvidence } from "../../../src/core/code/gate/types.js";
-import { ADAPTERS, changedSet, project } from "./collect-fixture.js";
+import { ADAPTERS, changedSet, project, tellOf } from "./collect-fixture.js";
 import { quiet } from "./host-load.js";
 
 /*
@@ -33,8 +33,10 @@ async function collect(durations?: CollectOptions["durations"]) {
     budgetSeconds: BUDGET,
     adapters: ADAPTERS,
     ...(durations === undefined ? {} : { durations }),
-    selected: (summary) => told.runners.push(...summary.runners.map((r) => r.runner)),
-    estimated: (estimates) => told.estimates.push(...estimates.map((e) => e.runner)),
+    tell: tellOf({
+      selected: (summary) => told.runners.push(...summary.runners.map((r) => r.runner)),
+      estimated: (estimates) => told.estimates.push(...estimates.map((e) => e.runner)),
+    }),
   });
   // The deadline ended it, not the 600 s sleep: Vitest's cancel grace is a few seconds.
   expect(performance.now() - started).toBeLessThan((BUDGET + 30) * 1000);

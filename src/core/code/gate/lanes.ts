@@ -5,6 +5,7 @@ import type { TestFileRef } from "../../types/keys.js";
 import type { RunReport } from "../../types/runner.js";
 import { chunksFor, joinedLogs } from "./chunks.js";
 import type { CollectOptions } from "./collect.js";
+import { hears } from "./events.js";
 import { type EndedRun, evidenceOf } from "./evidence.js";
 import { type PlannedRun, stoppedEarly } from "./plan.js";
 import type { PrepareRun } from "./prepare.js";
@@ -277,10 +278,16 @@ async function runOne(
     ran.push(started ? evidence : { ...evidence, notStarted: true });
   }
   // Row 023-19 (review wave-13 B2): a caller that may be stopped records each run as it ends.
-  try {
-    options.ended?.(files.map((ref, i) => ({ ref, evidence: ran[i] as TestFileEvidence })));
-  } catch {
-    // A listener's failure only costs its own record.
+  const ended = hears(options.tell, "run-ended");
+  if (ended !== undefined) {
+    try {
+      ended({
+        kind: "run-ended",
+        files: files.map((ref, i) => ({ ref, evidence: ran[i] as TestFileEvidence })),
+      });
+    } catch {
+      // A listener's failure only costs its own record.
+    }
   }
   return {
     runner: runner.kind,

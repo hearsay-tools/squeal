@@ -1,13 +1,13 @@
 import { readPolicy } from "../../daemon/policy.js";
-import type { TestFileRef } from "../../types/keys.js";
 import { mergeBase } from "./changed.js";
 import { collectEvidence } from "./collect.js";
 import { storedDurations } from "./durations.js";
+import type { GateEvent, GateTell } from "./events.js";
 import { loadBasePolicy } from "./policy.js";
 import { resolveScope } from "./scope.js";
-import type { FilesAsk, FilesEvent, FilesRun, KeepDecided } from "./session.js";
+import type { FilesAsk, FilesEvent, FilesRun } from "./session.js";
 import { conditionsOutsideKey, effectiveEnvironment, withEnvironment } from "./session-env.js";
-import type { ChangedSet, TestFileEvidence } from "./types.js";
+import type { ChangedSet } from "./types.js";
 import { collectWithStores } from "./with-stores.js";
 
 /*
@@ -18,7 +18,12 @@ import { collectWithStores } from "./with-stores.js";
  * through one synchronous event listener.
  */
 
-type Ended = readonly { readonly ref: TestFileRef; readonly evidence: TestFileEvidence }[];
+const FILES_KINDS: ReadonlySet<GateEvent["kind"]> = new Set([
+  "note",
+  "prepare-output",
+  "run-ended",
+  "keep-decided",
+]);
 
 /**
  * Runs `ask.files` in `ask.root` under one budget, holding `ask.env` /
@@ -57,27 +62,31 @@ async function runFiles(
   const scope = resolveScope(policy.scope, []);
   if ("error" in scope) throw new Error(scope.error);
   const durations = storedDurations(root);
-  const hears = (kind: FilesEvent["kind"]) => ask.hears === undefined || ask.hears.has(kind);
+  const tell: GateTell = {
+    kinds: FILES_KINDS,
+    to: (event) => {
+      if (
+        event.kind === "note" ||
+        event.kind === "prepare-output" ||
+        event.kind === "run-ended" ||
+        event.kind === "keep-decided"
+      ) {
+        listen(event);
+      }
+    },
+  };
   const collect = {
     tests: ask.files,
     budgetSeconds,
     adapters: ask.runners.gate,
-    note: (text: string) => listen({ kind: "note", text }),
+    tell,
     children: policy.children,
     // Files-only: no `inputs`, so no declared input selects a file (`temp-checkout.md` 5.2).
     ...(policy.prepares === undefined ? {} : { prepares: policy.prepares }),
     scope,
-    ...(hears("prepare-output")
-      ? { output: (text: string) => listen({ kind: "prepare-output", text }) }
-      : {}),
     ...(durations === null ? {} : { durations: durations.of }),
-    ...seamsOf(ask.seams?.()),
-    ...(hears("run-ended")
-      ? { ended: (files: Ended) => listen({ kind: "run-ended", files }) }
-      : {}),
-    ...(hears("keep-decided")
-      ? { decided: (so: KeepDecided) => listen({ kind: "keep-decided", so }) }
-      : {}),
+    ...(ask.seams?.hostLoad === undefined ? {} : { hostLoad: ask.seams.hostLoad }),
+    ...(ask.seams?.chunkFiles === undefined ? {} : { chunkFiles: ask.seams.chunkFiles }),
   };
   const changed = namedOnly(head);
   try {
@@ -101,15 +110,6 @@ async function runFiles(
   } finally {
     durations?.close();
   }
-}
-
-/** What a test gives the collector through `seams`: host load (020-54) and chunk size (020-59). */
-function seamsOf(given: ReturnType<NonNullable<FilesAsk["seams"]>> | undefined) {
-  if (given === undefined) return {};
-  return {
-    ...(given.hostLoad === undefined ? {} : { hostLoad: given.hostLoad }),
-    ...(given.chunkFiles === undefined ? {} : { chunkFiles: given.chunkFiles }),
-  };
 }
 
 /** A changed set with no changed path, so only the `--test` files select (020 D3.1). */

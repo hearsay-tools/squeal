@@ -7,7 +7,7 @@ import type { Evidence, TestFileEvidence } from "../../../src/core/code/gate/typ
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { GlobalSetupEntry, RunnerAdapter, RunReport } from "../../../src/core/types/runner.js";
 import { NO_TRAITS } from "../../../src/core/types/runner-traits.js";
-import { changedSet, NO_ADAPTERS, project } from "./collect-fixture.js";
+import { changedSet, NO_ADAPTERS, project, tellOf } from "./collect-fixture.js";
 import { quiet } from "./host-load.js";
 
 /*
@@ -81,10 +81,12 @@ async function told(
     budgetSeconds: 600,
     adapters,
     scope,
-    selected: (s) => {
-      calls.push("told");
-      summary = s;
-    },
+    tell: tellOf({
+      selected: (s) => {
+        calls.push("told");
+        summary = s;
+      },
+    }),
     excluded,
     ...(stored === undefined ? {} : { stored }),
   });

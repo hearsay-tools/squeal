@@ -8,7 +8,9 @@ import type { Policy } from "../../types/policy.js";
 import type { RunnerAdapter } from "../../types/runner.js";
 import { coverageOn } from "../coverage/runtime.js";
 import { type CollectOptions, collectEvidence, type StoredEvidence } from "./collect.js";
+import { hears, type KeepDecided } from "./events.js";
 import type { KeptAt } from "./keep.js";
+import type { KeepOptions } from "./keep-pass.js";
 import { partsEvidence } from "./parts.js";
 import type { PartRefusal } from "./parts-refused.js";
 import type { GateAdapters } from "./runners.js";
@@ -79,7 +81,14 @@ export async function collectWithStores(
   parts: readonly NamedPart[] = [],
   rerunFailures = false,
 ): Promise<Collected> {
-  const note = options.note ?? (() => {});
+  const hearNote = hears(options.tell, "note");
+  const note =
+    hearNote === undefined ? () => {} : (text: string) => hearNote({ kind: "note", text });
+  const hearDecided = hears(options.tell, "keep-decided");
+  const decided =
+    hearDecided === undefined
+      ? undefined
+      : (so: KeepDecided) => hearDecided({ kind: "keep-decided", so });
   const children = options.children === true;
   // Row 020-49 (#205): why the parts did not give each file they hold, for the report.
   const refused: PartRefusal[] = [];
@@ -110,7 +119,7 @@ export async function collectWithStores(
     children,
     () => opened,
     rerunFailures,
-    options.decided,
+    decided,
   );
   let evidence: Evidence;
   try {
@@ -203,7 +212,7 @@ export function storedFiles(
   children = false,
   runners?: () => readonly RunnerAdapter[],
   rerunFailures = false,
-  decided?: CollectOptions["decided"],
+  decided?: KeepOptions["decided"],
 ): StoredFiles | null {
   const commonDir = resolveCommonDir(root);
   if (commonDir === null) return null;

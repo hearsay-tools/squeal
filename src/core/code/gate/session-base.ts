@@ -3,13 +3,13 @@ import type { AbsolutePath, RelativePath } from "../../types/common.js";
 import { BaseRefError, changedFunctions, mergeBase } from "./changed.js";
 import { type CollectOptions, CollectUsageError } from "./collect.js";
 import { storedDurations } from "./durations.js";
+import type { GateEvent, GateTell } from "./events.js";
 import { type BasePolicy, loadBasePolicy } from "./policy.js";
 import type { GateRunner } from "./report.js";
 import { runLogKeeper } from "./run-log.js";
 import { timed } from "./run-times.js";
 import { resolveScope } from "./scope.js";
 import type { BaseAsk, BaseEvent, BaseOutcome, BaseRun } from "./session.js";
-import type { WholeProject } from "./setup-selection.js";
 import type { ChangedSet } from "./types.js";
 import { collectWithStores } from "./with-stores.js";
 
@@ -19,6 +19,15 @@ import { collectWithStores } from "./with-stores.js";
  * `collectWithStores`, closing the durations store before `report` and
  * returning `keep` only after `report` returns.
  */
+
+const BASE_KINDS: ReadonlySet<GateEvent["kind"]> = new Set([
+  "note",
+  "selected",
+  "estimated",
+  "prepare-output",
+  "overran",
+  "teardown",
+]);
 
 /** D1: the paths narrow the changed set to those files or directories; none keeps all. */
 export function narrow(changed: ChangedSet, paths: readonly RelativePath[]): ChangedSet {
@@ -62,46 +71,36 @@ export async function runBaseSession<R>(
   const durations = storedDurations(ask.root);
   const note = (text: string) => emit({ kind: "note", text });
   const logs = runLogKeeper(ask.root, { note });
-  let whole: readonly WholeProject[] = [];
+  const tell: GateTell = {
+    kinds: BASE_KINDS,
+    to: (event) => {
+      if (event.kind !== "run-ended" && event.kind !== "keep-decided") emit(event);
+    },
+  };
 
-  // The stores' environment first, then the options (the rerun command reads it again), as before.
-  const env = ask.env();
   const options: CollectOptions = {
     tests: ask.tests,
     budgetSeconds: ask.budgetSeconds,
     adapters: timed(ask.runners.gate, durationsMs),
-    note,
+    tell,
     ...fromBase(policy),
     scope,
     ...(ask.narrow ? { narrow: true as const } : {}),
-    // D15: a `prepare` command's output goes to stderr.
-    output: (text) => emit({ kind: "prepare-output", text }),
-    // D14.4: the selection on stderr, after it and before the first run.
-    selected: (summary) => {
-      whole = summary.wholeProjects ?? [];
-      emit({ kind: "selected", summary, changed });
-    },
     excluded: createInputMatcher(policy.coverageExclude),
     // D17.1: the estimate on stderr, after the stored lookup and before the first run.
     ...(durations === null ? {} : { durations: durations.of }),
     // Row 026-21: `--narrow` counts stored direct marks and run reads as `run --base` does.
     ...(durations === null ? {} : { observed: durations.observed }),
-    estimated: (estimates, leftSeconds, budget) =>
-      emit({ kind: "estimated", estimates, leftSeconds, budget, wholeProjects: whole }),
     // Rows 020-45, 020-46: over what is left, one rerun command with a fitted --timeout.
     rerun: ask.rerunCommand(),
-    // Row 020-43: a file still running past its estimate, named once on stderr.
-    overran: (file) => emit({ kind: "overran", file }),
     // #197: a run with a failed or unfinished file keeps its log where a daemon keeps its runs'.
     keepLog: logs.keep,
-    // Row 020-50 (#207): the files of each worker Vitest timed out terminating, until its close.
-    teardown: (files) => emit({ kind: "teardown", files }),
-    ...seams(ask.seams?.()),
+    ...seams(ask.seams),
   };
 
   const collected = await collectWithStores(
     ask.root,
-    env,
+    ask.env,
     changed,
     options,
     ask.runners.keying,
@@ -134,9 +133,7 @@ export async function runBaseSession<R>(
 }
 
 /** What a test gives the collector through `seams`: host load (020-54) and chunk size (020-59). */
-function seams(
-  given: ReturnType<NonNullable<BaseAsk["seams"]>> | undefined,
-): Pick<CollectOptions, "hostLoad" | "chunkFiles"> {
+function seams(given: BaseAsk["seams"]): Pick<CollectOptions, "hostLoad" | "chunkFiles"> {
   if (given === undefined) return {};
   return {
     ...(given.hostLoad === undefined ? {} : { hostLoad: given.hostLoad }),

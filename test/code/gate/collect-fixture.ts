@@ -5,14 +5,25 @@ import { join, resolve } from "node:path";
 import { afterEach } from "vitest";
 import { countFile } from "../../../src/core/code/count/index.js";
 import { type CollectOptions, collectEvidence } from "../../../src/core/code/gate/collect.js";
+import type { RunEstimate } from "../../../src/core/code/gate/estimate.js";
 import { evaluate } from "../../../src/core/code/gate/evaluate.js";
+import type { GateEvent, GateTell, KeepDecided } from "../../../src/core/code/gate/events.js";
+import type { BudgetTold } from "../../../src/core/code/gate/plan.js";
 import { loadBasePolicy } from "../../../src/core/code/gate/policy.js";
+import type { SelectionSummary } from "../../../src/core/code/gate/prerun.js";
+import type { Overrun } from "../../../src/core/code/gate/progress.js";
 import type { GateAdapters } from "../../../src/core/code/gate/runners.js";
 import { type GateScope, readScope, resolveScope } from "../../../src/core/code/gate/scope.js";
-import type { ChangedSet, CountedPath, Evidence } from "../../../src/core/code/gate/types.js";
+import type { WholeProject } from "../../../src/core/code/gate/setup-selection.js";
+import type {
+  ChangedSet,
+  CountedPath,
+  Evidence,
+  TestFileEvidence,
+} from "../../../src/core/code/gate/types.js";
 import { loadPolicy } from "../../../src/core/daemon/policy.js";
 import { blobHash } from "../../../src/core/hash/blob.js";
-import type { AbsolutePath } from "../../../src/core/types/common.js";
+import type { AbsolutePath, RelativePath } from "../../../src/core/types/common.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { Policy } from "../../../src/core/types/policy.js";
 import type { RunnerAdapter, RunOptions } from "../../../src/core/types/runner.js";
@@ -136,6 +147,75 @@ export async function changedSet(root: string, paths: readonly string[]): Promis
   };
 }
 
+export interface TellCallbacks {
+  readonly note?: (text: string) => void;
+  readonly output?: (text: string) => void;
+  readonly selected?: (summary: SelectionSummary, changed: ChangedSet) => void;
+  readonly estimated?: (
+    estimates: readonly RunEstimate[],
+    leftSeconds: number,
+    budget: BudgetTold,
+    wholeProjects: readonly WholeProject[],
+  ) => void;
+  readonly ended?: (
+    files: readonly { readonly ref: TestFileRef; readonly evidence: TestFileEvidence }[],
+  ) => void;
+  readonly decided?: (so: KeepDecided) => void;
+  readonly overran?: (file: Overrun) => void;
+  readonly teardown?: (files: readonly RelativePath[]) => void;
+}
+
+/** Builds a `GateTell` whose `kinds` are exactly the callbacks given in `callbacks`. */
+export function tellOf(callbacks: TellCallbacks): GateTell {
+  const kinds = new Set<GateEvent["kind"]>();
+  if (callbacks.note !== undefined) kinds.add("note");
+  if (callbacks.output !== undefined) kinds.add("prepare-output");
+  if (callbacks.selected !== undefined) kinds.add("selected");
+  if (callbacks.estimated !== undefined) kinds.add("estimated");
+  if (callbacks.ended !== undefined) kinds.add("run-ended");
+  if (callbacks.decided !== undefined) kinds.add("keep-decided");
+  if (callbacks.overran !== undefined) kinds.add("overran");
+  if (callbacks.teardown !== undefined) kinds.add("teardown");
+  return {
+    kinds,
+    to: (event) => {
+      switch (event.kind) {
+        case "note":
+          callbacks.note?.(event.text);
+          return;
+        case "prepare-output":
+          callbacks.output?.(event.text);
+          return;
+        case "selected":
+          callbacks.selected?.(event.summary, event.changed);
+          return;
+        case "estimated":
+          callbacks.estimated?.(
+            event.estimates,
+            event.leftSeconds,
+            event.budget,
+            event.wholeProjects,
+          );
+          return;
+        case "run-ended":
+          callbacks.ended?.(event.files);
+          return;
+        case "keep-decided":
+          callbacks.decided?.(event.so);
+          return;
+        case "overran":
+          callbacks.overran?.(event.file);
+          return;
+        case "teardown":
+          callbacks.teardown?.(event.files);
+          return;
+        case "policy-problem":
+          return;
+      }
+    },
+  };
+}
+
 /**
  * The collector over the fixture: a 600 s budget, the CLI's adapters and a
  * host load below the rerun's threshold (`quiet`, row 020-54), `options`
@@ -148,16 +228,29 @@ export async function collect(
 ): Promise<{ evidence: Evidence; notes: string[]; output: string }> {
   const notes: string[] = [];
   let output = "";
+  const defaults = tellOf({
+    note: (text) => notes.push(text),
+    output: (text) => {
+      output += text;
+    },
+  });
+  const tell: GateTell =
+    options.tell === undefined
+      ? defaults
+      : {
+          kinds: new Set([...defaults.kinds, ...options.tell.kinds]),
+          to: (event) => {
+            if (options.tell?.kinds.has(event.kind)) options.tell.to(event);
+            else defaults.to(event);
+          },
+        };
   const evidence = await collectEvidence(root as AbsolutePath, changed, {
     tests: [],
     budgetSeconds: 600,
     adapters: ADAPTERS,
     hostLoad: quiet,
-    note: (text) => notes.push(text),
-    output: (text) => {
-      output += text;
-    },
     ...options,
+    tell,
   });
   return { evidence, notes, output };
 }
