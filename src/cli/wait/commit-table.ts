@@ -21,17 +21,13 @@ export const COMMIT_PROBE_MAX_MS = 1_000;
 /** The four commit-daemon polling loops by name. */
 export type CommitLoopName = "wake" | "asks" | "serve" | "setup";
 
-/** One commit-daemon polling loop's row: its pause, cap, read kind, read bound and keep-alive rule. */
+/** One commit-daemon polling loop's row: its pause, cap and keep-alive policy. */
 export interface CommitLoopRow<L extends CommitLoopName = CommitLoopName> {
   readonly loop: L;
   /** Pause between turns, capped at the time left before the loop's deadline. */
   readonly pauseMs: number;
   /** Max elapsed wait from loop start (`null`: bounded by the caller's deadline alone). */
   readonly capMs: number | null;
-  /** What each turn reads: a `commit-read` snapshot or a `ping` probe plus process liveness. */
-  readonly reads: "snapshot" | "probe";
-  /** Which deadline bounds each turn's read. */
-  readonly readBound: "deadline" | "askBy" | "until";
   /** Whether each read and each pause is held inside `keptAlive`. */
   readonly keepAlive: boolean;
 }
@@ -42,32 +38,24 @@ export const COMMIT_LOOPS: { readonly [L in CommitLoopName]: CommitLoopRow<L> } 
     loop: "wake",
     pauseMs: COMMIT_POLL_MS,
     capMs: null,
-    reads: "snapshot",
-    readBound: "deadline",
     keepAlive: false,
   },
   asks: {
     loop: "asks",
     pauseMs: COMMIT_POLL_MS,
     capMs: null,
-    reads: "snapshot",
-    readBound: "askBy",
     keepAlive: false,
   },
   serve: {
     loop: "serve",
     pauseMs: COMMIT_SERVE_POLL_MS,
     capMs: COMMIT_SERVE_CAP_MS,
-    reads: "probe",
-    readBound: "until",
     keepAlive: false,
   },
   setup: {
     loop: "setup",
     pauseMs: COMMIT_POLL_MS,
     capMs: null,
-    reads: "snapshot",
-    readBound: "deadline",
     keepAlive: true,
   },
 };

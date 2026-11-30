@@ -24,7 +24,11 @@ export interface CommitStarted {
   readonly lives: () => Promise<boolean>;
 }
 
-/** One commit-daemon wait by row name with its read inputs and deadline. */
+/**
+ * One commit-daemon wait by row name with its read inputs and deadline.
+ * Each variant's own shape is the authority for what a turn reads and with
+ * which bound (`COMMIT_LOOPS` holds only the pause, cap and keep-alive policy).
+ */
 export type CommitWaitAsk =
   | {
       readonly loop: "wake";

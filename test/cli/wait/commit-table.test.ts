@@ -229,34 +229,30 @@ describe("COMMIT_LOOPS and decideCommit (row 023-102)", () => {
     expect(decideCommit(row, record as CommitRecordOf[typeof loop])).toEqual(step);
   });
 
-  it("declares the four rows with their pauses, caps, reads and keep-alive flags", () => {
+  it("declares the four rows with their pauses, caps and keep-alive flags", () => {
     expect(Object.keys(COMMIT_LOOPS)).toEqual(["wake", "asks", "serve", "setup"]);
-    expect(COMMIT_LOOPS.wake).toMatchObject({
+    expect(COMMIT_LOOPS.wake).toEqual({
+      loop: "wake",
       pauseMs: COMMIT_POLL_MS,
       capMs: null,
-      reads: "snapshot",
-      readBound: "deadline",
       keepAlive: false,
     });
-    expect(COMMIT_LOOPS.asks).toMatchObject({
+    expect(COMMIT_LOOPS.asks).toEqual({
+      loop: "asks",
       pauseMs: COMMIT_POLL_MS,
       capMs: null,
-      reads: "snapshot",
-      readBound: "askBy",
       keepAlive: false,
     });
-    expect(COMMIT_LOOPS.serve).toMatchObject({
+    expect(COMMIT_LOOPS.serve).toEqual({
+      loop: "serve",
       pauseMs: COMMIT_SERVE_POLL_MS,
       capMs: COMMIT_SERVE_CAP_MS,
-      reads: "probe",
-      readBound: "until",
       keepAlive: false,
     });
-    expect(COMMIT_LOOPS.setup).toMatchObject({
+    expect(COMMIT_LOOPS.setup).toEqual({
+      loop: "setup",
       pauseMs: COMMIT_POLL_MS,
       capMs: null,
-      reads: "snapshot",
-      readBound: "deadline",
       keepAlive: true,
     });
   });
