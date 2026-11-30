@@ -383,8 +383,8 @@ export interface StatusHeader {
   readonly testFilesListed?: boolean;
   /**
    * Spec 026 D14.6 (row 026-44): `dormant` while the remote waits for test
-   * work before it connects. Absent otherwise. The header reads it only
-   * while the test files are not listed; status reads it always.
+   * work before it connects. Absent otherwise. The header and status read it
+   * always, also once the test files are listed (D29.3, row 026-70).
    */
   readonly remoteState?: "dormant";
   /**
