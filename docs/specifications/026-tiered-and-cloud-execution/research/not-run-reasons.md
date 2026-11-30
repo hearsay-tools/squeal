@@ -73,6 +73,7 @@ A discriminated union. Each kind carries what its sentence names and what a read
 | `lane-closed` | the remote | 8 |
 | `container` | the container's note | 9 |
 | `cancelled` | nothing | 10 |
+| `several` | the reasons of a run's parts, in the parts' order, when more than one part did not run (rule 2) | a merged report |
 
 The worker fixes the member names. A sub-text that another module renders (the stack's summary line, a pool's counts, a container's note, a host's own error) is carried as text: the set closes the reasons, not every word inside one.
 
@@ -95,11 +96,16 @@ export function healsOnRecovery(reason: NotRunReason): boolean;
 export function healsOnLease(reason: NotRunReason): boolean;
 /** The remote outage that holds the files under `whenLost: "not-run"`: remote, state, why, since; `null` for any other reason. */
 export function outageOf(reason: NotRunReason): Outage | null;
+
+/** The reason of a run whose parts gave these reasons: none, the one, or `several` (rule 2). */
+export function mergedNotRun(reasons: readonly (NotRunReason | undefined)[]): NotRunReason | undefined;
+/** The reason a stored record holds: its stored value when this reader knows it, else what the sentence of a record from before 0.1.684 says (decision 7). */
+export function storedNotRun(stored: unknown, sentence: string): NotRunReason | undefined;
 ```
 
 `RunReport` gains one optional member, `notRun?: NotRunReason`. Absent means the run started, or an older runner host wrote the report.
 
-Seven functions and one type. A caller learns nothing about wording, and a reader learns nothing about regexes. The three questions are the only places that list kinds:
+Nine functions and one type (seven as designed; `mergedNotRun` and `storedNotRun` came with the repair of review `reviews/0.1.684.md`). A caller learns nothing about wording, and a reader learns nothing about regexes. The three questions are the only places that list kinds:
 
 - `healsOnRecovery`: `remote-unreachable`, `remote-lost`, `remote-refused`, `pool-full`, and `not-planned` whose state is `unreachable` or `refused`. This is what the regex matches today, kind by kind.
 - `healsOnLease`: `pool-full` under `whenFull: "wait"`, and `unbound` while the stack waits for a lease.
@@ -108,10 +114,11 @@ Seven functions and one type. A caller learns nothing about wording, and a reade
 ### Rules the module keeps
 
 1. **A not-run report's sentence is rendered from its reason.** `notRunReport(reason).failure === notRunText(reason)`. `end` follows the kind: `completed` for `cancelled` (as `notStarted` has it today, so the scheduler queues the files again), `crashed` for every other kind.
-2. **A merge keeps the sentence as today and one reason.** The report merge joins the parts' sentences as it does now. Its rule for `notRun`: the first part's reason that `healsOnRecovery`, else the first that `healsOnLease`, else the first, else none. This is what "the regex matches somewhere in the joined sentence" answers today. The lane's `kept` (a part refused, the rest run) keeps today's joined sentence and carries `remote-refused`.
+2. **A merge keeps the sentence as today and every part's reason.** The report merge joins the parts' sentences as it does now. Its rule for `notRun` is `mergedNotRun`: no reason when no part has one, the one reason when one part has one, else the kind `several` with the parts' reasons in order. Each question answers for any of them (`healsOnRecovery` and `healsOnLease`: some part; `outageOf`: the first part's that names one), which is what a match somewhere in the joined sentence answered. The lane's `kept` (a part refused, the rest run) merges the same way.
+   Amended 2026-11-30 (review `reviews/0.1.684.md` B2, accepted): the rule first chose one reason, recovery before lease before the first. A report of a refusal and a full pool that waits then lost the lease answer, and in the other order the outage. One reason cannot hold three independent answers.
 3. **A timeout drops the reason, as it drops the sentence.** `record-tier.ts:358` prefers the timeout's reason over the report's; the value follows the sentence it belongs to.
 4. **An error keeps its reason through wrappers.** Where a layer between the lane and `tryRunner` builds a new `Error` from a caught one, it carries the reason over. `composite-flights.ts:104` (a run that threw) puts `notRunOf(error)` on the report it builds.
-5. **Nothing recognises a reason from a sentence.** No reader in `src/` matches a not-run sentence after row 026-74.
+5. **Nothing recognises a reason from a sentence a current release wrote.** No reader in `src/` matches a not-run sentence after row 026-74, except the module's own reader of records that a release before 0.1.684 stored (decision 7).
 
 ### What stays outside
 
@@ -128,10 +135,13 @@ Seven functions and one type. A caller learns nothing about wording, and a reade
 4. **One accident is dropped.** Today an `unbound` sentence can match the outage regex when a pool's own reason inside it happens to contain `remote X unreachable`. No test or spec line asks for it. `healsOnRecovery` answers `false` for `unbound`. Row 026-73's notes name it.
 5. **`not connected` stays out of the recovery and out of the `retry` next step.** The two core regexes require `unreachable` or `refused`, so a file blocked while its deferred lane was not yet connected is not asked again by the remote's recovery; the CLI's parser accepts all three states. The card keeps both readings, each as a named line in one question. Whether the first is a defect is proposed row 026-76.
 6. **`status --json` does not change.** The CLI can read the reason only if the stored record and the status snapshot carry it. Row 026-74 stores it and puts it on the snapshot, and the snapshot's JSON form leaves it out, from one function that the three print sites share (`src/cli/main.ts:571`, `status-wait.ts:178,192`, `named-print.ts:296`). Showing it is a product change, the human's to take: proposed row 026-75. Deleting the leave-out is then that row's whole edit.
-7. **No reader of old sentences is kept.** A record a daemon before row 026-74 wrote has a sentence and no reason. It prints its sentence whole, as today, and until the daemon marks the file again the CLI adds no `Remote:` line or outage hint for it. Reasons: the record is written again at the file's next mark; the scheduler never read stored sentences (its reasons are in memory only); keeping the parser for old records keeps the thing this card removes. It goes into `status.md` and the release note.
+7. **A record of an older release is read from its sentence, in the module, and nowhere else.** A record a daemon before 0.1.684 wrote has a sentence and no value, and it stands while its file stays unknown at the same key, also across an upgrade. `storedNotRun(stored, sentence)` gives every stored-record reader (the unknown-files record, the unknown-run record, a failed listing's note) the stored value when it knows its kind, else the reason the old sentence names: the outage of a run or of a planning call under `whenLost: "not-run"`, which is what the CLI's parser of 0.1.680 recognised. So an upgrade changes nothing for such a file: the `Remote:` line, the `retry` next step, and a named wait's join of a stored request and its acknowledgment all read as before.
+   Amended 2026-11-30 (review `reviews/0.1.684.md` B1, accepted). The first decision kept no reader of old sentences and accepted a missing outage hint. The review proved more than a missing line: a named wait no longer joined a stored request or took the daemon's acknowledgment (two waits: one tell and a timeout, where 0.1.680 gave two tells and two settled waits), and the next step read `run --all --wait` for `retry`. Rejected: joining on the cause `runner` alone, without the sentence (it would join requests of files a remote outage does not hold, a new behaviour). Why this is not the parser the card removes: it reads only what releases before 0.1.684 wrote, whose wording no longer changes; every reason written since carries its value; the module's table reads each old sentence back to the reason that wrote it. It goes when no such record can stand, which a later row decides.
 8. **The reason is stored beside every stored sentence of a file.** Status reads a file's reason from the worktree's unknown-files record (the newest 256 files) and, past that sample, from the file's known state, whose summary is the sentence. So row 026-74 writes the reason into both the unknown-files record and the unknown-run record (one per unknown file, not capped, `store/repos/unknown-runs.ts`), and `unknownReasons` answers it from the entry, else from the file's unknown-run record whose reason is that summary. A named file past the sample keeps its outage, as today. Both are JSON rows in `meta`: no schema change, no key change.
 9. **The listing failure carries its reason on its note.** A failed `testFiles` call blocks nothing; it leaves a daemon note. Row 026-74 puts the reason on that note (one optional member), and `listingFailed` gets it from there.
 10. **Location.** `src/core/not-run.ts`, beside `notes.ts` and `run-log.ts`: its writers are in `runner-host/`, its readers in `scheduler/`, `status/` and `src/cli`, and it belongs to none of them.
+11. **Proof's recovery sentence on a checkout's failure detail is gone** (2026-11-30, at the rebase onto 0.1.682). `sideOutageText` appended it when the detail held a not-run sentence. No producer of that detail writes one: git's checkout error, the install's command and exit, `--without`'s own errors, the fixed texts of `proof-green-rows.ts`; a remote's planning rejection is not turned into that detail. Review `reviews/0.1.684.md` tried to refute it and found no path. Card 3's two W19 pins follow.
+12. **The key-relevant bundle stays as released where it can.** `readDaemonNotes` (`src/core/notes.ts`) keeps its emitted code; status reads the notes row once and adds each note's reason beside it (`readStatusDaemonNotes`; review B4: a second read took `status` from 70 to 71 SQL statements). The unknown-run record's write did change, so the key-validity harness records an unknown run beside the states, as the ledger does, and `test/keys/key-format.test.ts` passes with no raise.
 
 ## Tests
 
@@ -154,6 +164,7 @@ Replace, don't layer.
 | `LOST_REMOTE` in `status/next-step.ts` | 1 | 1 | 1 | 0 |
 | Regexes over a reason in `cli/remote-outage-text.ts` (`reasonOutage`) | 2, 10 calls | 2 | 2 | 0 |
 | Regexes over the summary line and the lane note there | 2 | 2 | 2 | 2 (card 1) |
+| Readers of a sentence a release before 0.1.684 stored | n/a | 0 | 0 | 1, in the module (`storedNotRun`, decision 7) |
 | Sentences changed | | 0 | 0 | 0 |
 
 ## Rows (spec 026; approved, the human, 2026-11-30, task 8e9f68fe: implement all Strong cards)
