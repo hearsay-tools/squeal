@@ -1187,23 +1187,23 @@ describe("commit-side decide and command words", () => {
       statusWords({ state: "invented" }, { commit: COMMIT, own: OWN });
       // @ts-expect-error unknown CommitSideState variant does not compile
       proofWords({ state: "invented" }, { commit: COMMIT, path: PATH });
-      // @ts-expect-error unknown NotComparable reason does not compile
       statusWords(
+        // @ts-expect-error unknown NotComparable reason does not compile
         { state: "not comparable", why: { kind: "invented" } },
         { commit: COMMIT, own: OWN },
       );
-      // @ts-expect-error unknown NotComparable reason does not compile
       proofWords(
+        // @ts-expect-error unknown NotComparable reason does not compile
         { state: "not comparable", why: { kind: "invented" } },
         { commit: COMMIT, path: PATH },
       );
-      // @ts-expect-error unknown NotDetermined reason does not compile
       statusWords(
+        // @ts-expect-error unknown NotDetermined reason does not compile
         { state: "not determined", why: { kind: "invented" } },
         { commit: COMMIT, own: OWN },
       );
-      // @ts-expect-error unknown NotDetermined reason does not compile
       proofWords(
+        // @ts-expect-error unknown NotDetermined reason does not compile
         { state: "not determined", why: { kind: "invented" } },
         { commit: COMMIT, path: PATH },
       );
