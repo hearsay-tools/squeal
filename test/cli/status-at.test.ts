@@ -5,7 +5,6 @@ import { select } from "../../src/cli/status-at-now.js";
 import {
   type AtReport,
   change,
-  commitState,
   compareSides,
   exitCode,
   formatAt,
@@ -102,18 +101,10 @@ describe("status --at arguments (rows 023-06, 023-07)", () => {
 });
 
 describe("status --at states and comparison (D3)", () => {
-  it("reads pass, fail with its failed tests, no result, absent and not determined", () => {
+  it("reads pass, fail with its failed tests and no result", () => {
     expect(pass).toMatchObject({ state: "pass", key: "k1", origin: { kind: "own" } });
     expect(fail).toMatchObject({ state: "fail", failed: ["adds"] });
     expect(stateOf("k3", [], OWN)).toEqual({ state: "no result", key: "k3" });
-    expect(commitState(undefined, OWN)).toEqual({ state: "absent" });
-    const absent = { notDetermined: { reason: "absent", detail: "gone" } } as const;
-    expect(commitState(absent, OWN)).toEqual({ state: "absent" });
-    const install = { notDetermined: { reason: "install", detail: "npm ci: exit 1" } } as const;
-    expect(commitState(install, OWN)).toEqual({
-      state: "not determined",
-      reason: "install: npm ci: exit 1",
-    });
   });
 
   it("names each origin: CI's export, an import, this worktree, another worktree", () => {

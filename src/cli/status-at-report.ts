@@ -1,5 +1,4 @@
 import { FILE_ERROR } from "../core/code/gate/evidence.js";
-import type { KeyAt } from "../core/commit/at-keys-checkout.js";
 import type { Changed } from "../core/commit/at-keys-walk.js";
 import { compare } from "../core/fs/compare.js";
 import type { CommitSha, WorktreeId } from "../core/types/common.js";
@@ -134,17 +133,6 @@ export function stateOf(key: string, records: readonly ResultRecord[], own: Work
     failed.map((r) => (r.check.kind === "test" ? r.check.fullName : FILE_ERROR)),
   );
   return { state: "fail", key, origin, failed: [...names].sort(compare) };
-}
-
-/** The commit side of one file from `keysAtCommit`'s answer. */
-export function commitState(at: KeyAt | undefined, own: WorktreeId): SideState {
-  if (at === undefined) return { state: "absent" };
-  if ("key" in at) return stateOf(at.key, at.stored, own);
-  const { reason, detail } = at.notDetermined;
-  if (reason === "absent") return { state: "absent" };
-  // Row 023-07 (re-review B5): the checkout's file is not the commit's.
-  if (reason === "changed") return { state: "not comparable", reason: detail };
-  return { state: "not determined", reason: `${reason}: ${detail}` };
 }
 
 export function originOf(record: ResultRecord, own: WorktreeId): Origin {

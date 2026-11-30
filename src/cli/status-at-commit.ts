@@ -1,12 +1,15 @@
 import { type KeysAt, type KeysAtOptions, keysAtCommit } from "../core/commit/at-keys.js";
 import type { BeforeRemove, KeyedFile, WhileOpen } from "../core/commit/at-keys-checkout.js";
 import { narrowedOrAll, selects } from "../core/commit/at-keys-narrow.js";
-import { type Changed, changedText } from "../core/commit/at-keys-walk.js";
+import type { Changed } from "../core/commit/at-keys-walk.js";
 import { committedBlobs } from "../core/commit/tree.js";
+import { checkoutFacts } from "../core/commit-side/checkout.js";
+import { decide } from "../core/commit-side/side.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import type { RelativePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
-import { commitState, type SideState } from "./status-at-report.js";
+import type { SideState } from "./status-at-report.js";
+import { statusWords } from "./status-at-side-words.js";
 
 /*
  * Spec 023 D1 and D3 (row 023-06, review wave-6 B4 and B5): the commit
@@ -97,17 +100,9 @@ export async function commitSide(options: CommitSideOptions): Promise<CommitSide
     // CI's export may settle files beyond the paths; P4: a source path selects by closure.
     .filter((ref) => paths === null || selects(paths, ref.path) || bySource.has(testFileId(ref)));
   const changed = at.changed ?? null;
-  const state = (ref: TestFileRef): SideState => {
-    const found = at.files.get(testFileId(ref));
-    // Row 023-07 ("Whole-checkout check"): a key from a changed checkout is not the commit's.
-    if (found !== undefined && "key" in found && changed !== null)
-      return { state: "not comparable", reason: changedText(changed) };
-    if (found !== undefined) return commitState(found, worktreeId);
-    // The commit's tree proves absence; B4: a failed checkout's empty listing proves nothing.
-    if (!tree.has(ref.path)) return { state: "absent" };
-    if (failure !== null) return { state: "not determined", reason: failure };
-    return { state: "not determined", reason: `no runner lists it at ${commit.slice(0, 9)}` };
-  };
+  const facts = checkoutFacts({ commit, at, inCommit: (path) => tree.has(path) });
+  const state = (ref: TestFileRef): SideState =>
+    statusWords(decide(facts.side, facts.file(ref)), { commit, own: worktreeId });
   return {
     refs,
     state,
