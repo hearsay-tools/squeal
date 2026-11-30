@@ -1,23 +1,19 @@
-import { createInputMatcher } from "../../keys/glob.js";
-import type { AbsolutePath, RelativePath } from "../../types/common.js";
-import { BaseRefError, changedFunctions, mergeBase } from "./changed.js";
-import { type CollectOptions, CollectUsageError } from "./collect.js";
-import { storedDurations } from "./durations.js";
-import type { GateEvent, GateTell } from "./events.js";
-import { type BasePolicy, loadBasePolicy } from "./policy.js";
+import type { RelativePath } from "../../types/common.js";
+import { BaseRefError, changedFunctions } from "./changed.js";
+import { CollectUsageError } from "./collect.js";
+import type { GateEvent } from "./events.js";
 import type { GateRunner } from "./report.js";
 import { runLogKeeper } from "./run-log.js";
 import { timed } from "./run-times.js";
-import { resolveScope } from "./scope.js";
 import type { BaseAsk, BaseEvent, BaseOutcome, BaseRun } from "./session.js";
+import { orderedStream, runSession, type SessionResult } from "./session-run.js";
 import type { ChangedSet } from "./types.js";
-import { collectWithStores } from "./with-stores.js";
 
 /*
- * Spec 020 (row 020-71): body of `gateAtBase`. Preserves the exact sequence
- * of `squeal code --base` from `mergeBase` and `loadBasePolicy` through
- * `collectWithStores`, closing the durations store before `report` and
- * returning `keep` only after `report` returns.
+ * Spec 020 (rows 020-71, 020-73): body of `gateAtBase`, thin over `runSession`.
+ * Owns only what belongs to `--base`: narrowing changed functions, translating
+ * base-ref / scope / collector refusals, calling `report` after the durations
+ * store closes, and returning `keep` only after `report` returns.
  */
 
 const BASE_KINDS: ReadonlySet<GateEvent["kind"]> = new Set([
@@ -49,131 +45,70 @@ export function narrow(changed: ChangedSet, paths: readonly RelativePath[]): Cha
   };
 }
 
-/** Runs `gateAtBase` (row 020-71). */
+/** Runs `gateAtBase` (rows 020-71, 020-73). */
 export async function runBaseSession<R>(
   ask: BaseAsk,
   listen: (e: BaseEvent) => void,
   report: (run: BaseRun) => R,
 ): Promise<BaseOutcome<R>> {
-  const emit = listen;
-
-  const inventory = await inventoryOf(ask.root, ask.ref, ask.paths, emit);
-  if ("error" in inventory) return { refused: inventory.error, usage: false };
-  const { changed, policy } = inventory;
-
-  // D14.1: the scope at the base, and `--group`; a name no test group has there is a usage error.
-  // Spec 026 D5.2: `--narrow` alone takes every test group unless `gate.groups` names them.
-  const scope = resolveScope(policy.scope, ask.groups, ask.narrow);
-  if ("error" in scope) return { refused: scope.error, usage: true };
-
+  const emit = orderedStream(listen);
   const durationsMs: Partial<Record<GateRunner, number>> = {};
-  // D17: the stored durations, for the estimate and the order.
-  const durations = storedDurations(ask.root);
   const note = (text: string) => emit({ kind: "note", text });
   const logs = runLogKeeper(ask.root, { note });
-  const tell: GateTell = {
-    kinds: BASE_KINDS,
-    to: (event) => {
-      if (event.kind !== "run-ended" && event.kind !== "keep-decided") emit(event);
-    },
-  };
 
-  const options: CollectOptions = {
-    tests: ask.tests,
-    budgetSeconds: ask.budgetSeconds,
-    adapters: timed(ask.runners.gate, durationsMs),
-    tell,
-    ...fromBase(policy),
-    scope,
-    ...(ask.narrow ? { narrow: true as const } : {}),
-    excluded: createInputMatcher(policy.coverageExclude),
-    // D17.1: the estimate on stderr, after the stored lookup and before the first run.
-    ...(durations === null ? {} : { durations: durations.of }),
-    // Row 026-21: `--narrow` counts stored direct marks and run reads as `run --base` does.
-    ...(durations === null ? {} : { observed: durations.observed }),
-    // Rows 020-45, 020-46: over what is left, one rerun command with a fitted --timeout.
-    rerun: ask.rerunCommand(),
-    // #197: a run with a failed or unfinished file keeps its log where a daemon keeps its runs'.
-    keepLog: logs.keep,
-    ...seams(ask.seams),
-  };
+  let result: SessionResult;
+  try {
+    result = await runSession({
+      root: ask.root,
+      ref: ask.ref,
+      changed: async (_baseCommit, policy) =>
+        narrow(await changedFunctions(ask.root, ask.ref, policy), ask.paths),
+      tests: ask.tests,
+      groups: ask.groups,
+      narrow: ask.narrow,
+      useDeclaredInputs: true,
+      excludeCoverage: true,
+      useObserved: true,
+      budgetSeconds: ask.budgetSeconds,
+      adapters: timed(ask.runners.gate, durationsMs),
+      env: ask.env,
+      keying: ask.runners.keying,
+      store: true,
+      parts: ask.parts,
+      rerunFailures: ask.rerunStoredFailures,
+      closeDurations: "after-collect",
+      kinds: BASE_KINDS,
+      listen: (event) => {
+        if (event.kind !== "run-ended" && event.kind !== "keep-decided") emit(event);
+      },
+      rerun: ask.rerunCommand,
+      keepLog: logs.keep,
+      ...(ask.seams === undefined ? {} : { seams: ask.seams }),
+    });
+  } catch (error) {
+    if (error instanceof BaseRefError) return { refused: `--base ${error.message}`, usage: false };
+    throw error;
+  }
 
-  const collected = await collectWithStores(
-    ask.root,
-    ask.env,
-    changed,
-    options,
-    ask.runners.keying,
-    ask.parts,
-    ask.rerunStoredFailures,
-  )
-    .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
-    .finally(() => durations?.close());
-
-  // D1: a configured runner that cannot start, or no coverage provider, is a setup error.
-  if (collected instanceof Error) {
-    return { refused: collected.message, usage: collected instanceof CollectUsageError };
+  if (result.kind === "scope-error") return { refused: result.message, usage: true };
+  if (result.kind === "collect-error") {
+    const error = result.error instanceof Error ? result.error : new Error(String(result.error));
+    return { refused: error.message, usage: error instanceof CollectUsageError };
   }
 
   let reported: R;
   try {
     reported = report({
-      changed,
-      policy,
-      evidence: collected.evidence,
+      changed: result.changed,
+      policy: result.policy,
+      evidence: result.evidence,
       runMs: durationsMs,
       logRetention: logs.retention(),
     });
   } catch (error) {
-    await collected.keep();
+    await result.keep();
     throw error;
   }
 
-  return { reported, keep: collected.keep };
-}
-
-/** What a test gives the collector through `seams`: host load (020-54) and chunk size (020-59). */
-function seams(given: BaseAsk["seams"]): Pick<CollectOptions, "hostLoad" | "chunkFiles"> {
-  if (given === undefined) return {};
-  return {
-    ...(given.hostLoad === undefined ? {} : { hostLoad: given.hostLoad }),
-    ...(given.chunkFiles === undefined ? {} : { chunkFiles: given.chunkFiles }),
-  };
-}
-
-/** The collector's options read at the base, as the limits are (D6). */
-function fromBase(policy: BasePolicy): Pick<CollectOptions, "children" | "inputs" | "prepares"> {
-  return {
-    // D12.1: how the runs collect.
-    children: policy.children,
-    // D3.1 (row 020-35): the declared inputs select too, as the daemon re-runs them.
-    ...(policy.inputs === undefined ? {} : { inputs: policy.inputs }),
-    // D15: the node:test `prepare` commands.
-    ...(policy.prepares === undefined ? {} : { prepares: policy.prepares }),
-  };
-}
-
-/**
- * D2 and D6: the policy at the merge base, its problems told through `emit`,
- * and the changed functions narrowed to `paths`; or why `ref` gives none.
- */
-async function inventoryOf(
-  root: AbsolutePath,
-  ref: string,
-  paths: readonly RelativePath[],
-  emit: (e: BaseEvent) => void,
-): Promise<
-  { readonly changed: ChangedSet; readonly policy: BasePolicy } | { readonly error: string }
-> {
-  try {
-    const baseCommit = await mergeBase(root, ref);
-    const { policy, problems } = await loadBasePolicy(root, baseCommit);
-    for (const text of problems) {
-      emit({ kind: "policy-problem", commit: baseCommit, text });
-    }
-    return { changed: narrow(await changedFunctions(root, ref, policy), paths), policy };
-  } catch (error) {
-    if (error instanceof BaseRefError) return { error: `--base ${error.message}` };
-    throw error;
-  }
+  return { reported, keep: result.keep };
 }

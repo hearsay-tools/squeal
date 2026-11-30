@@ -1,21 +1,15 @@
 import { readPolicy } from "../../daemon/policy.js";
-import { mergeBase } from "./changed.js";
-import { collectEvidence } from "./collect.js";
-import { storedDurations } from "./durations.js";
-import type { GateEvent, GateTell } from "./events.js";
-import { loadBasePolicy } from "./policy.js";
-import { resolveScope } from "./scope.js";
+import type { GateEvent } from "./events.js";
 import type { FilesAsk, FilesEvent, FilesRun } from "./session.js";
 import { conditionsOutsideKey, effectiveEnvironment, withEnvironment } from "./session-env.js";
+import { orderedStream, runSession } from "./session-run.js";
 import type { ChangedSet } from "./types.js";
-import { collectWithStores } from "./with-stores.js";
 
 /*
- * Spec 020 (row 020-72, card 4): the files-only gate session's body, behind
- * `gateFilesAt` in `session.ts`, which holds its types. Owns the environment
- * hold, base policy, scope, stored durations, store lookup, collection, keep
- * and durations close in today's order, reporting every progress signal
- * through one synchronous event listener.
+ * Spec 020 (rows 020-72, 020-73, card 4): the files-only gate session's body,
+ * thin over `runSession`. Owns only what belongs to files-only runs: the
+ * environment allowlist check and hold, and keeping before resolving while
+ * closing the durations store after the keep.
  */
 
 const FILES_KINDS: ReadonlySet<GateEvent["kind"]> = new Set([
@@ -35,6 +29,7 @@ export async function runFilesSession(
   ask: FilesAsk,
   listen: (e: FilesEvent) => void,
 ): Promise<FilesRun> {
+  const emit = orderedStream(listen);
   const effective = effectiveEnvironment(ask);
   if (effective !== null && ask.store) {
     const allowlist = readPolicy(ask.root).env.allowlist;
@@ -46,70 +41,57 @@ export async function runFilesSession(
     }
   }
   // Rule 8: from here `process.env` is the call's environment, which every step reads.
-  return await withEnvironment(effective, () => runFiles(ask, listen, process.env));
+  return await withEnvironment(effective, () => runFiles(ask, emit, process.env));
 }
 
 async function runFiles(
   ask: FilesAsk,
-  listen: (e: FilesEvent) => void,
+  emit: (e: FilesEvent) => void,
   env: NodeJS.ProcessEnv,
 ): Promise<FilesRun> {
-  const { root, budgetSeconds } = ask;
-  const head = await mergeBase(root, "HEAD");
-  // The checkout's own policy, read at its commit as the gate reads the base's (020 D6).
-  const { policy, problems } = await loadBasePolicy(root, head);
-  for (const problem of problems) listen({ kind: "policy-problem", commit: head, text: problem });
-  const scope = resolveScope(policy.scope, []);
-  if ("error" in scope) throw new Error(scope.error);
-  const durations = storedDurations(root);
-  const tell: GateTell = {
+  const result = await runSession({
+    root: ask.root,
+    ref: "HEAD",
+    changed: (head) => namedOnly(head),
+    tests: ask.files,
+    groups: [],
+    narrow: false,
+    useDeclaredInputs: false,
+    excludeCoverage: false,
+    useObserved: false,
+    budgetSeconds: ask.budgetSeconds,
+    adapters: ask.runners.gate,
+    env,
+    keying: ask.runners.keying,
+    store: ask.store,
+    parts: [],
+    rerunFailures: ask.rerunFailures,
+    closeDurations: "after-keep",
     kinds: FILES_KINDS,
-    to: (event) => {
+    listen: (event) => {
       if (
+        event.kind === "policy-problem" ||
         event.kind === "note" ||
         event.kind === "prepare-output" ||
         event.kind === "run-ended" ||
         event.kind === "keep-decided"
       ) {
-        listen(event);
+        emit(event);
       }
     },
+    ...(ask.seams === undefined ? {} : { seams: ask.seams }),
+  });
+  if (result.kind === "scope-error") throw new Error(result.message);
+  if (result.kind === "collect-error") throw result.error;
+  if (!ask.store) return { evidence: result.evidence };
+  await result.keep();
+  const notKept = result.notKept?.();
+  const kept = result.kept?.();
+  return {
+    evidence: result.evidence,
+    ...(kept === undefined ? {} : { kept }),
+    ...(notKept === undefined ? {} : { notKept }),
   };
-  const collect = {
-    tests: ask.files,
-    budgetSeconds,
-    adapters: ask.runners.gate,
-    tell,
-    children: policy.children,
-    // Files-only: no `inputs`, so no declared input selects a file (`temp-checkout.md` 5.2).
-    ...(policy.prepares === undefined ? {} : { prepares: policy.prepares }),
-    scope,
-    ...(durations === null ? {} : { durations: durations.of }),
-    ...(ask.seams?.hostLoad === undefined ? {} : { hostLoad: ask.seams.hostLoad }),
-    ...(ask.seams?.chunkFiles === undefined ? {} : { chunkFiles: ask.seams.chunkFiles }),
-  };
-  const changed = namedOnly(head);
-  try {
-    if (!ask.store) {
-      const evidence = await collectEvidence(root, changed, collect);
-      return { evidence };
-    }
-    const collected = await collectWithStores(
-      root,
-      env,
-      changed,
-      collect,
-      ask.runners.keying,
-      [],
-      ask.rerunFailures,
-    );
-    await collected.keep();
-    const notKept = collected.notKept();
-    const kept = collected.kept();
-    return { evidence: collected.evidence, kept, notKept };
-  } finally {
-    durations?.close();
-  }
 }
 
 /** A changed set with no changed path, so only the `--test` files select (020 D3.1). */
