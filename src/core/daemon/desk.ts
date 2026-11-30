@@ -1,28 +1,14 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import type { CommitAskRequest, CommitSnapshot, CommitWakeRequest } from "../types/commit-ask.js";
-import type { RelativePath } from "../types/common.js";
-import type { DaemonPhase, RemoteSleepOutcome, SyncAnswer, SyncRead } from "../types/daemon.js";
-import type {
-  FailedOutcome,
-  ImportOutcome,
-  ImportRequest,
-  KeepOutcome,
-  KeepRequest,
-  SentBatch,
-} from "../types/daemon-writes.js";
-import type { TestFileRef } from "../types/keys.js";
-import type {
-  FullSuiteCheckpoint,
-  FullSuiteRequest,
-  NarrowRunOptions,
-} from "../types/scheduler.js";
+import type { CommitSnapshot } from "../types/commit-ask.js";
+import type { DaemonPhase } from "../types/daemon.js";
+import type { FailedOutcome } from "../types/daemon-writes.js";
 import { CommitDesk } from "./commit-desk.js";
 import type { DeskIdentity, FromDesk, ToDesk } from "./desk-messages.js";
 import { createHandlers } from "./handlers.js";
-import { GROUP_NOT_SUPPORTED, type GroupRequested, type Held, MainSteps } from "./run-group.js";
-import type { SlowSuiteRequested } from "./run-slow.js";
+import type { DaemonRequests, DeskLifecycle } from "./requests-port.js";
+import { GROUP_NOT_SUPPORTED, type Held, MainSteps } from "./run-group.js";
 import { createDaemonServer } from "./server.js";
 
 /** The daemon's socket, answering for the main thread. */
@@ -42,88 +28,7 @@ export interface FrontDesk {
 }
 
 /** What the front desk hands to the main thread. */
-export interface DeskEvents {
-  readonly onActivity: () => void;
-  /** A hook's nudge (task 001-281); absent: a nudge is only activity. */
-  readonly onNudge?: () => void;
-  /** `squeal retry` stored or withdrew a request (001-368); absent: it waits in the store. */
-  readonly requestRetries?: () => Promise<void>;
-  /** A named wait's promotion (spec 011 C15); absent: the daemon answers it cannot promote. */
-  readonly requestPromotion?: (
-    testFiles: readonly TestFileRef[],
-    withinMs: number,
-    wakeCatchUp?: true,
-    selected?: number,
-  ) => Promise<void>;
-  /** A named wait's focused checks (C15, row 011-145); absent: the daemon answers it cannot focus. */
-  readonly requestFocus?: (
-    testFiles: readonly TestFileRef[],
-    texts: readonly string[],
-    withinMs: number,
-  ) => Promise<void>;
-  readonly requestFullSuite: (request: FullSuiteRequest) => Promise<FullSuiteCheckpoint>;
-  readonly requestSlowSuite: () => Promise<SlowSuiteRequested>;
-  /**
-   * `squeal run <group>` (spec 019 D6); `null` for a group the policy in
-   * force does not have. Absent: the daemon answers it cannot run groups.
-   * Row 011-302: `held` hears what holds the request until it is taken.
-   */
-  readonly requestGroup?: (
-    group: string,
-    held: Held,
-    paths?: readonly RelativePath[],
-    options?: NarrowRunOptions,
-  ) => Promise<GroupRequested | null>;
-  /** A `status --wait` reconciliation pass (lessons, defect 30); with `paths`, their readers (row 011-234). */
-  readonly requestSync: (paths?: readonly RelativePath[], read?: SyncRead) => Promise<SyncAnswer>;
-  readonly onStop: () => void;
-  readonly onStepDown: (version: string) => void;
-  /**
-   * `squeal hold` (row 011-74): the command holds read again; resolves with
-   * whether one holds. Absent: the daemon answers that it cannot hold.
-   */
-  readonly requestHold?: () => Promise<boolean>;
-  /** `squeal hold` ended, or `squeal start`: the command holds read again. */
-  readonly requestResume?: () => Promise<void>;
-  /** Review 0.1.616 B7: `squeal remote sleep`; absent: the daemon has no remote lane to sleep. */
-  readonly requestRemoteSleep?: () => Promise<RemoteSleepOutcome>;
-  /**
-   * Row 023-40c (spec 023 D7.3 as amended): a commit daemon's ask; row
-   * 023-94: or its wake. Absent: no commit daemon.
-   */
-  readonly commitAsk?: (request: CommitAskRequest | CommitWakeRequest) => void;
-  /**
-   * Spec 021 D15 (row 021-16): writes a batch a hook or command sent, in
-   * the retried path; rejects with why not. Absent, or without
-   * `DeskIdentity.storeSchema`: the daemon answers that it takes no writes.
-   */
-  readonly requestWrite?: (batch: SentBatch) => Promise<void>;
-  /**
-   * Spec 025 D9 (row 025-09): how long a sent write waited between the
-   * front desk worker posting it and the main thread taking it, told
-   * before `requestWrite`. Served on the main thread, a write never waits.
-   */
-  readonly onWriteWait?: (waitMs: number) => void;
-  /**
-   * Spec 021 D15 (row 021-20): imports the export file `squeal import`
-   * names, in the retried path. Absent, or without
-   * `DeskIdentity.storeSchema`: the daemon answers that it takes no imports.
-   */
-  readonly requestImport?: (request: ImportRequest) => Promise<ImportOutcome>;
-  /**
-   * Row 021-20, part two: one try of one write of a file the code gate
-   * keeps. Absent, or without `DeskIdentity.storeSchema`: the daemon
-   * answers that it takes no kept files.
-   */
-  readonly requestKeep?: (request: KeepRequest) => Promise<KeepOutcome>;
-  /** The worker died after it started listening. */
-  readonly onFailure: (error: Error) => void;
-  /**
-   * One of these events threw; the desk caught it and goes on serving
-   * (review wave-13ak, B1). Absent: written to stderr.
-   */
-  readonly onError?: (error: Error) => void;
-}
+export type DeskEvents = DaemonRequests & DeskLifecycle;
 
 /** A front desk worker booting while the daemon takes its lock. */
 export interface PreparedDesk {
