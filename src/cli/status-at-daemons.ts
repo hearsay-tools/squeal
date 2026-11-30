@@ -1,41 +1,24 @@
-import { environmentFingerprint } from "../core/checkout/commit-places.js";
-import { ownedByStart } from "../core/checkout/commit-setup.js";
-import {
-  ensureCommitWorktree,
-  PLACE_WAIT_MS,
-  readCommitWorktree,
-} from "../core/checkout/commit-worktree.js";
-import { cacheCheckoutsRoot, gitCheckoutsDir } from "../core/checkout/location.js";
-import { cacheRepositoryDirs, listCheckouts } from "../core/checkout/sweep.js";
-import type { CommitDaemonClient, CommitDaemonInput } from "../core/commit-side/client.js";
+import type { CommitDaemonClient } from "../core/commit-side/client.js";
 import { probeDaemon } from "../core/daemon/ensure.js";
 import { NARROW_NOT_SUPPORTED } from "../core/daemon/run-group.js";
-import { resolveCommonDir } from "../core/fs/git-layout.js";
-import type { CommitReadRequest, CommitWakeRequest } from "../core/types/commit-ask.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
 import { DAEMON_SOCKET_TIMEOUT_MS, type RunGroupPathsRequest } from "../core/types/daemon.js";
-import { type StartCommit, serveWait, spawnCommitDaemon } from "./commit-daemon/start.js";
+import { type CommitDaemonStarts, realCommitDaemons } from "./commit-daemon/client.js";
 import { daemonSocket } from "./daemon-access.js";
 import { takenRequest } from "./run-group.js";
 import { joinRequestAt, type RecordedJoins, recordedAt } from "./status-at-join.js";
 import { askNow, type NowAsked } from "./status-at-now-ask.js";
 import { quietStart, worktreeStops } from "./status-at-start.js";
 import { askWithin, socketBound } from "./wait/socket.js";
-import { runWait } from "./wait/wait.js";
 
 /*
  * Spec 023 D7.3 (row 023-40; row 023-40c, D7.3 as amended 2026-11-21, the
  * human: "A: daemon owns setup"): the two daemons a `status --at --run`
- * call talks to. The commit side: the commit worktree
- * (`ensureCommitWorktree`, row 023-38) made with no install, its daemon
- * spawned in the tree as `squeal start` spawns one and the owner of the
- * worktree from its spawn (`ownedByStart`), then one `commit-ask` with the
- * call's change and named paths and `commit-read`s of it; the daemon
- * installs, keys, selects and runs. The working tree's side: the user's
- * worktree daemon, started as `squeal start` does when none runs, one
- * narrow `run-group-paths` request per group, and the wait of `run <group>
- * --wait`. Every step ends by the bound the call gives. Tests pass their
- * own (`AtDaemons`).
+ * call talks to. The commit side lives in `commit-daemon/client.ts`. The
+ * working tree's side: the user's worktree daemon, started as `squeal start`
+ * does when none runs, one narrow `run-group-paths` request per group, and
+ * the wait of `run <group> --wait`. Every step ends by the bound the call
+ * gives. Tests pass their own (`AtDaemons`).
  */
 
 /** One call's daemon requests, as their daemons see them (rows 023-34, 023-36). */
@@ -68,84 +51,33 @@ export interface AtDaemons extends RecordedJoins, CommitDaemonClient {
 }
 
 /** How the real daemons start; tests give their own. */
-export interface DaemonStarts {
-  /** The commit daemon's: `spawnCommitDaemon` by default. */
-  readonly start?: StartCommit;
+export interface DaemonStarts extends CommitDaemonStarts {
   /** The working tree's: `squeal start`'s, quiet (`quietStart`), ending by `bound`, by default. */
   readonly startWorktree?: (root: AbsolutePath, bound: number) => Promise<string | null>;
   /** Where a start's warnings go. */
   readonly note?: (text: string) => void;
-  /** Tests: the socket of the daemon of `root`; `daemonSocket` by default. */
-  readonly socket?: (root: AbsolutePath, timeoutMs: number) => Promise<AbsolutePath>;
 }
 
 /** The real daemons, started as `starts` says. */
 export function realDaemons(starts: DaemonStarts = {}): AtDaemons {
-  const start = starts.start ?? spawnCommitDaemon;
   const note = starts.note ?? (() => undefined);
   const startWorktree =
     starts.startWorktree ?? ((root: AbsolutePath, bound: number) => quietStart(root, note, bound));
   const sockets = new Map<string, AbsolutePath>();
-  const socketOf = async (root: AbsolutePath, deadline: number) => {
+  const resolveSocket = async (root: AbsolutePath, timeoutMs: number) => {
     const known = sockets.get(root);
     if (known !== undefined) return known;
-    const socket = await (starts.socket ?? daemonSocket)(root, socketBound(deadline));
+    const socket = await (starts.socket ?? daemonSocket)(root, timeoutMs);
     sockets.set(root, socket);
     return socket;
   };
+  const socketOf = (root: AbsolutePath, deadline: number) =>
+    resolveSocket(root, socketBound(deadline));
   const alive = async (root: AbsolutePath) =>
     (await probeDaemon(root, DAEMON_SOCKET_TIMEOUT_MS)).state === "alive";
   return {
-    async commit(input) {
-      const deadline = input.deadline ?? Number.POSITIVE_INFINITY;
-      let tree: AbsolutePath;
-      try {
-        ({ tree } = await ensureCommitWorktree(withinCall(input, deadline)));
-      } catch (error) {
-        return { problem: notMade(messageOf(error), deadline) };
-      }
-      if (await alive(tree)) return tree;
-      const started = await start(tree);
-      if (typeof started === "string")
-        return { problem: `the commit daemon did not start: ${started}` };
-      // Review wave-23 re-review B1: the spawned process owns the worktree from now on.
-      if (started.pid !== undefined) ownedByStart(tree, started.pid);
-      const served = await serveWait(tree, started, deadline);
-      return served === null ? tree : { problem: served };
-    },
-    async commitAsk(tree, ask, bound) {
-      const answer = await askWithin(
-        await socketOf(tree, bound),
-        { type: "commit-ask", ...ask },
-        bound,
-      );
-      if (answer === null) return "no daemon answered";
-      if ("unanswered" in answer) return `the daemon did not answer${answer.unanswered}`;
-      return answer.ok ? null : answer.error;
-    },
-    async commitRead(tree, owners, bound) {
-      const request: CommitReadRequest = {
-        type: "commit-read",
-        ...(owners === undefined ? {} : { owners }),
-      };
-      const answer = await askWithin(await socketOf(tree, bound), request, bound);
-      if (answer === null) return "no daemon answered";
-      if ("unanswered" in answer) return `the daemon did not answer${answer.unanswered}`;
-      if (!answer.ok) return answer.error;
-      return answer.type === "commit-read" ? answer : "the daemon reads no asks (an older Squeal)";
-    },
-    find: findCommitWorktree,
+    ...realCommitDaemons({ ...starts, socket: resolveSocket }),
     now: askNow,
-    async commitWake(tree, bound) {
-      const request: CommitWakeRequest = { type: "commit-wake" };
-      const answer = await askWithin(await socketOf(tree, bound), request, bound);
-      if (answer === null) return "no daemon answered";
-      if ("unanswered" in answer) return `the daemon did not answer${answer.unanswered}`;
-      if (!answer.ok) return answer.error;
-      return answer.type === "commit-wake"
-        ? answer.wake
-        : "the daemon takes no wake (an older Squeal)";
-    },
     async worktree(root, bound = Number.POSITIVE_INFINITY) {
       if (await alive(root)) return null;
       // Review wave-23 S1: the user's stop and command holds stay; nothing is started over them.
@@ -172,72 +104,10 @@ export function realDaemons(starts: DaemonStarts = {}): AtDaemons {
       if (typeof taken === "string") return { problem: taken };
       return "pending" in taken ? "pending" : "taken";
     },
-    async wait(root, files, deadline) {
-      const socketPath = await socketOf(root, deadline);
-      const list = { kind: "list", files } as const;
-      const outcome = await runWait({ wait: "group", root, socketPath, deadline, files: list });
-      if (outcome.kind === "ended" || outcome.kind === "deadline") return null;
-      if (outcome.kind === "on-hold") return "the worktree is on hold";
-      if (outcome.kind === "stopped") return "the daemon stopped";
-      return outcome.unavailable;
-    },
     // Review wave-23 B2: `--wait` alone joins requests recorded and not taken yet; it starts nothing.
     // Review wave-23 B1: the join's reads end by the call's deadline too.
     recorded: async (root, deadline) => recordedAt(await socketOf(root, deadline), deadline),
     joinRequest: async (root, request, deadline) =>
       joinRequestAt(await socketOf(root, deadline), request, deadline),
   };
-}
-
-/** D7.1: the commit worktree of this repository at `input.commit` (resolved) for this environment. */
-export function findCommitWorktree(input: CommitDaemonInput): AbsolutePath | null {
-  const commonDir = resolveCommonDir(input.root);
-  if (commonDir === null) return null;
-  const fingerprint = environmentFingerprint(input.environment);
-  const cacheRoot = input.cacheRoot ?? cacheCheckoutsRoot();
-  const found = listCheckouts([...cacheRepositoryDirs(cacheRoot), gitCheckoutsDir(commonDir)]).find(
-    (c) =>
-      c.marker?.fingerprint === fingerprint &&
-      c.marker.commit === input.commit &&
-      c.marker.commonDir === commonDir &&
-      readCommitWorktree(c.tree) !== null,
-  );
-  return found?.tree ?? null;
-}
-
-/**
- * Review wave-23 B1, row 023-40c: `ensureCommitWorktree`'s options within
- * the call's bound: no install (the daemon installs), the checkout lock
- * and a place under the ceiling waited for at most until `deadline`. A
- * place not free by then is given up with no worktree made.
- */
-function withinCall(input: CommitDaemonInput, deadline: number) {
-  const left = () => Math.max(0, deadline - Date.now());
-  return {
-    root: input.root,
-    commit: input.commit,
-    environment: input.environment,
-    note: input.note,
-    installs: false,
-    placeWaitMs: Math.min(input.placeWaitMs ?? PLACE_WAIT_MS, left()),
-    // Review wave-23-third B1: the package store's query and git's worktree steps end by it too.
-    ...(Number.isFinite(deadline) ? { lockWaitMs: left(), deadline } : {}),
-    ...(input.limit === undefined ? {} : { limit: input.limit }),
-    ...(input.cacheRoot === undefined ? {} : { cacheRoot: input.cacheRoot }),
-  };
-}
-
-/** Why no commit worktree serves: with the call's wait over, while it waited for what. */
-function notMade(message: string, deadline: number): string {
-  if (Date.now() < deadline) return `the commit worktree could not be made: ${message}`;
-  const place = /^(waiting for a place: [^;]*?)(?:; one frees[^;]*)?; gave up after \d+ s$/.exec(
-    message,
-  );
-  if (place !== null)
-    return `the call's wait ended before a commit worktree was free (${place[1]})`;
-  return `the call's wait ended while its commit worktree was made: ${message} (starting)`;
-}
-
-function messageOf(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).trim().replace(/^squeal: /, "");
 }
