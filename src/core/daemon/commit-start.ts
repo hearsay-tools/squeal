@@ -125,6 +125,7 @@ export class CommitStart {
       },
       changed: ports.changed,
       incomplete: () => this.incomplete(),
+      wake: () => this.#openRunners(),
     });
   }
 

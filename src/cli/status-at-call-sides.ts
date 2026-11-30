@@ -24,6 +24,7 @@ import type { AtDaemons, CommitDaemonInput } from "./status-at-daemons.js";
 import { uncommitted } from "./status-at-dirty.js";
 import { type NowRead, SETTING_UP } from "./status-at-now-ask.js";
 import { NOTHING, type SideQueue, unreached, worktreeTwice } from "./status-at-queue.js";
+import { listingDone } from "./status-at-unlisted.js";
 
 /*
  * Spec 023 D7.3 as amended 2026-11-21 (row 023-40c): the two sides of a
@@ -160,10 +161,10 @@ export async function joinedCommit(
   const changed = await changedPaths(input.root, input.commit).catch(() => null);
   const change = changed === null ? null : changeOf(changed);
   if (tree === null) return joinCommit(daemons, null, bound);
-  const rows = await withStores(
-    commonDir,
-    async (main) => main?.testFileKeys.list(idOf(tree)) ?? [],
-  );
+  const { rows, unlisted } = await withStores(commonDir, async (main) => ({
+    rows: main?.testFileKeys.list(idOf(tree)) ?? [],
+    unlisted: main !== null && !listingDone(main, idOf(tree)),
+  }));
   const listed = rows
     .filter((row) => row.pending !== null && row.pending !== undefined)
     .map((row) => row.testFile);
@@ -171,7 +172,7 @@ export async function joinedCommit(
   const sources = (paths ?? []).filter(
     (path) => !rows.some((row) => selects([path], row.testFile.path)),
   );
-  return joinCommit(daemons, tree, bound, { listed, paths, sources, change, askBy });
+  return joinCommit(daemons, tree, bound, { listed, paths, sources, change, askBy, unlisted });
 }
 
 /** A commit worktree of this commit and environment whose tree is gone, if the store still holds its daemon's rows. */

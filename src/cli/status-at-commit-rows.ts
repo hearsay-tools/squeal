@@ -11,6 +11,7 @@ import { idOf, reasonOf } from "./status-at-after.js";
 import type { CommitSide } from "./status-at-commit.js";
 import type { CommitAsked } from "./status-at-commit-ask.js";
 import { type SideState, stateOf } from "./status-at-report.js";
+import { RUN_RETRY, unlistedWhy } from "./status-at-unlisted.js";
 
 /*
  * Spec 023 D7.3 as amended 2026-11-21 (row 023-40c): the commit side of a
@@ -85,6 +86,8 @@ export async function rowsSide(
   const why = main === null ? () => null : reasonOf(main, asked);
   const treeId = tree === null ? null : idOf(tree);
   const queued = new Set(asked.files.map(testFileId));
+  // Row 023-94: why a daemon whose listing never completed lists nothing, as status says it.
+  const notListed = main === null || treeId === null ? null : unlistedWhy(main, treeId, RUN_RETRY);
   const chose = input.selection && asked.asks.some((a) => a.phase === "queued");
   // Row 023-40c (row 023-07's whole-checkout check): a tree that is not the commit's runs nothing.
   const changed = asked.setup?.phase === "changed" ? asked.setup : null;
@@ -122,7 +125,7 @@ export async function rowsSide(
     const no = refused.get(testFileId(ref));
     if (no !== undefined) return { state: "not comparable", reason: no };
     const row = byId.get(testFileId(ref));
-    if (row === undefined) return unlisted(asked, committed.has(ref.path), input.commit);
+    if (row === undefined) return unlisted(asked, committed.has(ref.path), input.commit, notListed);
     if (row.key === null)
       return { state: "not determined", reason: "its commit daemon could not key it" };
     const { records, foreign } = recordsAt(ref, row.key);
@@ -164,7 +167,12 @@ async function differsAt(root: AbsolutePath, commit: string): Promise<ReadonlySe
 }
 
 /** A file the commit daemon does not list: setting up, its setup failed, absent at the commit, or unknown. */
-function unlisted(asked: CommitAsked, inCommit: boolean, commit: string): SideState {
+function unlisted(
+  asked: CommitAsked,
+  inCommit: boolean,
+  commit: string,
+  notListed: string | null,
+): SideState {
   const at = commit.slice(0, 9);
   const { setup } = asked;
   if (setup === null)
@@ -175,5 +183,7 @@ function unlisted(asked: CommitAsked, inCommit: boolean, commit: string): SideSt
   if (setup.phase === "failed") return { state: "not run", reason: "setup", setup: setup.text };
   if (setup.phase !== "ready") return { state: "no result", key: "", pending: "setting up" };
   if (!inCommit) return { state: "absent" };
+  if (notListed !== null)
+    return { state: "not determined", reason: `its commit daemon at ${at}: ${notListed}` };
   return { state: "not determined", reason: `its commit daemon lists no such test file at ${at}` };
 }

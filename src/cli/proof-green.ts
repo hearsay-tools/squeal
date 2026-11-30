@@ -9,7 +9,7 @@ import type { CommitSetup } from "../core/types/commit-ask.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
-import { daemonKeyed } from "./proof-green-rows.js";
+import { wokenKeyed } from "./proof-green-rows.js";
 import { askGreen, type GreenAsk, type RunInput, readGreen } from "./proof-green-run.js";
 import { endOfRecords } from "./proof-run.js";
 import type { OpenSide, SideAnswer, SideFile } from "./proof-side.js";
@@ -26,6 +26,7 @@ import { commitAllowlist, environmentOf } from "./status-at-call.js";
 import { type AtDaemons, type CommitDaemonInput, realDaemons } from "./status-at-daemons.js";
 import { keptAlive } from "./status-at-now-ask.js";
 import { needsOf } from "./status-at-run-select.js";
+import { dormantWhy, PROOF_RETRY } from "./status-at-unlisted.js";
 
 /*
  * Spec 023 D7.6 (row 023-42): a proof's green side with no condition and
@@ -133,7 +134,7 @@ export async function withGreenDaemon<T>(
   }
   const { tree } = ready;
   const commonDir = commonDirOf(input.root);
-  const keyed = await withStores(commonDir, async (main) => daemonKeyed(main, tree, input.named));
+  const keyed = await wokenKeyed(input.daemons, input.root, tree, input.named, by);
   const needs = await greenNeeds(input, tree, by);
   if (typeof needs !== "function") {
     for (const ref of input.files) files.set(testFileId(ref), needs);
@@ -185,7 +186,7 @@ export async function withGreenDaemon<T>(
   const texts =
     blocked.length === 0
       ? []
-      : await withStores(commonDir, async (main) => blockedTexts(main, id, blocked));
+      : await withStores(commonDir, async (main) => blockedTexts(main, id, blocked, at));
   blocked.forEach(({ ref }, i) => {
     files.set(testFileId(ref), unknown(texts[i] ?? ""));
   });
@@ -211,10 +212,15 @@ export function blockedTexts(
   main: Store | null,
   id: WorktreeId,
   blocked: readonly BlockedFile[],
+  at?: string,
 ): string[] {
   const keys = main?.testFileKeys.list(id) ?? [];
+  // Row 023-94: a daemon whose remote is dormant or waits for a lease listed nothing yet.
+  const dormant = main === null ? null : dormantWhy(main, id, PROOF_RETRY);
+  const daemon = at === undefined ? "its commit daemon" : `its commit daemon at ${at}`;
   return blocked.map((b) => {
     if (reasonOutage(b.why) !== null) return sideOutageText(b.why);
+    if (b.listing && dormant !== null) return `${daemon}: ${dormant}`;
     const paths = [b.ref.path];
     const outage =
       main === null

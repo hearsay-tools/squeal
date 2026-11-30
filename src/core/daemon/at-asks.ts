@@ -104,6 +104,12 @@ export interface AtAskPorts {
   readonly changed: () => void;
   /** T2: per node:test project, its files with an incomplete static closure; absent: none told. */
   readonly incomplete?: () => Record<string, readonly RelativePath[]>;
+  /**
+   * Row 023-94 (issue #329): opens every runner (`Scheduler.openRunners`),
+   * asked when the daemon keys no test file yet: its start's wake found no
+   * pool free, or its remote was refused or lost. Absent: never.
+   */
+  readonly wake?: () => Promise<void>;
 }
 
 /** A test file with a result stored at its live key. */
@@ -197,6 +203,8 @@ export class AtAsks {
     }
     kept.phase = "selecting";
     this.ports.changed();
+    // Row 023-94: a reused daemon that keys nothing is woken again before it selects.
+    if (this.ports.rows().every((row) => row.key === null)) await this.ports.wake?.();
     const chosen = await choose(request, this.ports);
     if (chosen === null) {
       kept.phase = "failed";

@@ -105,6 +105,8 @@ export interface CommitJoin {
   readonly change: string | null;
   /** Epoch ms by which the readers' query ends (the call's `askBy`). */
   readonly askBy: number;
+  /** Row 023-94: the daemon's listing never completed: the readers' query wakes it first. */
+  readonly unlisted?: boolean;
 }
 
 /**
@@ -142,6 +144,9 @@ async function readersAt(
   join: CommitJoin,
 ): Promise<ReadonlyMap<RelativePath, readonly TestFileRef[]>> {
   if (join.sources.length === 0 || read.setup?.phase !== "ready") return new Map();
+  // Row 023-94: `--wait` wakes a commit daemon whose listing never completed, as `--run` does.
+  if (join.unlisted === true)
+    await daemons.wake?.(tree, join.sources, join.askBy).catch(() => undefined);
   const asked = await daemons.now(tree, join.sources, join.askBy).catch(() => null);
   return asked?.kind === "read" ? (asked.readers ?? new Map()) : new Map();
 }

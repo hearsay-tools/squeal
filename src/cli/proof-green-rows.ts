@@ -1,5 +1,5 @@
 import type { KeyedFile } from "../core/commit/at-keys-checkout.js";
-import { resultsAt } from "../core/commit/at-keys-checkout.js";
+import { commonDirOf, resultsAt, withStores } from "../core/commit/at-keys-checkout.js";
 import { compare } from "../core/fs/compare.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
@@ -7,6 +7,8 @@ import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import { idOf } from "./status-at-after.js";
+import type { AtDaemons } from "./status-at-daemons.js";
+import { listingDone } from "./status-at-unlisted.js";
 
 /*
  * Spec 023 D7.6 (row 023-42): the green side's files as the commit daemon
@@ -71,4 +73,31 @@ export function liveRows(
   if (main === null || refs.length === 0) return new Map();
   const rows = main.testFileKeys.list(idOf(tree), refs);
   return new Map(rows.map((row) => [testFileId(row.testFile), row]));
+}
+
+/**
+ * Row 023-94 (issue #329): the named files as `daemonKeyed` reads them,
+ * once a commit daemon whose listing never completed (its first wake found
+ * no pool free, or its remote was refused or lost) was woken again by a
+ * waiting sync of the named paths it does not key (`AtDaemons.wake`), by
+ * `by`. A daemon that completed its listing is not asked again.
+ */
+export async function wokenKeyed(
+  daemons: AtDaemons,
+  root: AbsolutePath,
+  tree: AbsolutePath,
+  named: ReadonlySet<RelativePath>,
+  by: number,
+): Promise<KeyedFile[]> {
+  const read = () =>
+    withStores(commonDirOf(root), async (main) => ({
+      keyed: daemonKeyed(main, tree, named),
+      done: main === null || listingDone(main, idOf(tree)),
+    }));
+  const first = await read();
+  const keyed = new Set(first.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
+  const missing = [...named].filter((path) => !keyed.has(path)).sort(compare);
+  if (first.done || missing.length === 0 || daemons.wake === undefined) return first.keyed;
+  await daemons.wake(tree, missing, by).catch(() => {});
+  return (await read()).keyed;
 }
