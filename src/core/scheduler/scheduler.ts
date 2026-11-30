@@ -42,7 +42,7 @@ import type { CandidateBatch } from "../types/watcher.js";
 import { type Admission, admit, checkTurn, type StartFacts } from "./admission.js";
 import { reconcileBatch } from "./batch.js";
 import { besideFiles } from "./beside.js";
-import { baseline, deferredStart, scan, type UnseenChanges } from "./bootstrap.js";
+import { baseline, deferredStart, dormantLookup, scan, type UnseenChanges } from "./bootstrap.js";
 import { BusyResume } from "./busy-resume.js";
 import { CalendarSteps, steppedClock } from "./calendar-steps.js";
 import { TierCapacity } from "./capacity.js";
@@ -60,6 +60,7 @@ import {
   keyingDeferred,
   stopRunners,
 } from "./deferred-keying.js";
+import { DormantListingTask, type ListingBegan } from "./dormant-listing.js";
 import { focusedWaiting } from "./focused.js";
 import { requeueFocusedTier } from "./focused-record.js";
 import { GroupTiers } from "./group-tiers.js";
@@ -264,6 +265,8 @@ class TierScheduler implements Scheduler {
   #baselineOwed = false;
   /** Spec 026 D14.3: work owed at start wakes the dormant remote once the start ends. */
   #wakeAtStart = false;
+  /** Spec 026 D28 (row 026-67): the local listing of a dormant worktree, after the start. */
+  readonly #dormantListing = new DormantListingTask();
   /** Paths no runner saw change: edits the baseline queues recent (review wave 11, S2; `scan`). */
   #waitChanges: UnseenChanges = [];
   /** The install went under this scheduler: it stores nothing more (`#reinstall`, task 001-113). */
@@ -548,11 +551,74 @@ class TierScheduler implements Scheduler {
       }
       this.#context = context;
     }, "starting the scheduler");
+    const owedAtStart = this.#wakeAtStart;
     if (this.#wakeAtStart) {
       this.#wakeAtStart = false;
       this.#wakeDormant();
     }
+    this.#listDormant(owedAtStart);
     this.#pump();
+  }
+
+  dormantListingSettled(): Promise<void> {
+    return this.#dormantListing.settled();
+  }
+
+  /**
+   * Spec 026 D28.1 (row 026-67): once the start left its lock, the listing
+   * of a dormant worktree runs as a tracked task when the start keyed
+   * nothing (`deferredStart`), the remote is dormant, nothing was owed at
+   * start, the policy keys without a request and no install is awaited. The
+   * daemon's call decides the rest (D27.2, D26.3) and answers `null` then.
+   */
+  #listDormant(owedAtStart: boolean): void {
+    const call = this.options.dormantListing;
+    const ledger = this.#ledger;
+    const context = this.#context;
+    if (
+      call === undefined ||
+      owedAtStart ||
+      context === null ||
+      ledger === null ||
+      this.#closed ||
+      !this.#baselineOwed ||
+      this.#awaitingInstall ||
+      !this.#remoteDormant() ||
+      this.#keyingDeferred()
+    ) {
+      this.#dormantListing.skip();
+      return;
+    }
+    this.#dormantListing.launch({
+      call,
+      track: (work) => this.#wakes.track(work),
+      lock: this.#lock,
+      begin: async () => ({
+        revision: ledger.revision.number,
+        install: await this.#install.stamp(),
+      }),
+      dropped: (began) => this.#listingDropped(ledger, began),
+      apply: async (listing) => {
+        const looked = await dormantLookup(context, ledger, listing);
+        // D28.4: an unconfirmed inherited failure is owed work, and so is a miss under run-missing.
+        const runsMissing = context.policy.baseline.onStart === "lookup-then-run-missing";
+        if (looked.heldFail || (runsMissing && looked.misses > 0)) this.#wakeDormant();
+      },
+      applied: () => this.#pump(),
+      log: (line) => this.options.log?.(line),
+      error: (subject, error) => this.#backgroundError(subject, error),
+    });
+  }
+
+  /** D28.3: why the listing is dropped in its apply turn; `null` when it applies. */
+  async #listingDropped(ledger: Ledger, began: ListingBegan): Promise<string | null> {
+    if (this.#closed) return "the scheduler closed";
+    if (this.#awaitingInstall || this.#reinstalled) return "an install is awaited";
+    if (!this.#baselineOwed) return "the baseline ran";
+    if (!this.#remoteDormant()) return "the remote woke";
+    if (ledger.revision.number !== began.revision) return "the revision moved";
+    if ((await this.#install.stamp()) !== began.install) return "an install happened";
+    return null;
   }
 
   /**
@@ -807,6 +873,8 @@ class TierScheduler implements Scheduler {
    * ends; asked during the start, once the start has set its context.
    */
   #wakeDormant(): void {
+    // D28.3: a wake ends the dormant listing at once.
+    this.#dormantListing.abort();
     if (!this.#remoteDormant() || this.#keyingDeferred()) return;
     if (this.#context === null) {
       this.#wakeAtStart = true;
@@ -825,6 +893,7 @@ class TierScheduler implements Scheduler {
    * Only the walk is awaited (its claims and connects), never a lease.
    */
   async #wokeWaiting(): Promise<boolean> {
+    this.#dormantListing.abort();
     const woke = this.#gate?.wakeRemote();
     if (this.#gate?.waitsForLease() !== true) return false;
     await woke;
@@ -1628,6 +1697,9 @@ class TierScheduler implements Scheduler {
 
   async #close(): Promise<void> {
     this.#closed = true;
+    // Spec 026 D28.3: the close ends the dormant listing; its apply turn finds it closed.
+    this.#dormantListing.abort();
+    if (!this.#dormantListing.running) this.#dormantListing.skip();
     this.#hold.close();
     this.#commandHold.close();
     this.#yields.close();

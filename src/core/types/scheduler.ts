@@ -564,6 +564,12 @@ export interface Scheduler {
    */
   openRunners?(): Promise<void>;
   /**
+   * Spec 026 D28.1, D29.1 (row 026-67): resolves once the local listing of a
+   * dormant worktree was applied, dropped, answered `null`, or was never
+   * started (the start decided so, or the scheduler closed). Never rejects.
+   */
+  dormantListingSettled(): Promise<void>;
+  /**
    * Row 011-352: resolves once the scheduler rests (`GLOSSARY.md`, "Rest"):
    * no wake pass runs, none of its own async work is open, its lock has
    * nothing queued or running, no wake is due, and this still holds after

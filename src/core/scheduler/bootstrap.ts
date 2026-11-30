@@ -4,6 +4,7 @@ import { type BusyRetry, retryWhileBusy } from "../store/busy.js";
 import { isBusy } from "../store/connection.js";
 import type { CheckId } from "../types/check.js";
 import type { RelativePath } from "../types/common.js";
+import type { DormantListing } from "../types/dormant-listing.js";
 import type { TestFileRef } from "../types/keys.js";
 import { owedStrict, resumeOwed } from "./checkpoint-requests.js";
 import { NOTHING_CHANGED, type SchedulerContext, tryRunner } from "./context.js";
@@ -14,7 +15,7 @@ import { handover, inheritedOf } from "./handover.js";
 import { takeHeldFiles } from "./held.js";
 import type { Ledger } from "./ledger.js";
 import { persistedNoteTexts, unmatchedInputNotes } from "./notes.js";
-import { listTestFilesOf } from "./omitted-test-files.js";
+import { listTestFilesOf, recordOmittedTestFiles } from "./omitted-test-files.js";
 import { unprovenWalks } from "./proven-walks.js";
 import { priorityOf } from "./queue.js";
 import { readRefined } from "./refined.js";
@@ -303,6 +304,66 @@ export function deferredStart(context: SchedulerContext, ledger: Ledger): void {
       keys.setClosure({ testFile: row.testFile, paths: record.closure.paths }, true);
   }
   ledger.commit({ refined: ledger.revision.number });
+}
+
+/** What `dormantLookup` left owed: a held inherited failure, and the misses. */
+export interface DormantLookup {
+  /** A miss whose key holds another worktree's unconfirmed fail (D28.4). */
+  readonly heldFail: boolean;
+  /** Keyed files with no result at their key; each stays unknown. */
+  readonly misses: number;
+}
+
+/**
+ * Spec 026 D28.3 (row 026-67): applies the local listing of a dormant
+ * worktree over the state `deferredStart` made, with no runner call: the
+ * listing's environments, each listed file, its closure from the store
+ * only (a runtime-selected file and one with no stored closure stay
+ * unkeyed, so unknown), the untracked closure paths, the runtime
+ * reconciliation (its revision keyed again with the same environments),
+ * the omitted count, then one lookup. Nothing is queued, no checkpoint
+ * starts, nothing is handed over; the commit, in slices, records the
+ * ledger's revision as refined. The baseline stays owed, the caller's to keep: the first
+ * wake runs it in full and walks every closure taken from the store.
+ */
+export async function dormantLookup(
+  context: SchedulerContext,
+  ledger: Ledger,
+  listing: DormantListing,
+): Promise<DormantLookup> {
+  const { store, keys, worktreeId } = context;
+  await keys.setEnvironments(listing.environments);
+  const known = knownChecks(context, ledger);
+  for (const ref of listing.testFiles) {
+    const file = ledger.addFile(ref);
+    restore(file, known.get(file.id));
+    const record = store.testFiles.get(ref);
+    if (record !== null && !keys.runtimeSelected(ref))
+      keys.setClosure({ testFile: ref, paths: record.closure.paths }, true);
+  }
+  await keys.trackUntracked();
+  const runtimeRevision = await keys.reconcileRuntime(context.head);
+  if (runtimeRevision !== null) {
+    ledger.revision = {
+      number: runtimeRevision.number,
+      head: runtimeRevision.head,
+      dirty: runtimeRevision.dirty,
+    };
+    await keys.setEnvironments(listing.environments);
+  }
+  recordOmittedTestFiles(store, worktreeId, listing.omitted);
+  const heldFails = new Set<string>();
+  const misses = ledger.settle(listing.testFiles, NOTHING_CHANGED, {
+    queueMisses: false,
+    heldFails,
+  });
+  // In slices, as the baseline's (row 025-10); a busy store leaves it owed to the next commit (011-126).
+  try {
+    await ledger.commitInSlices({ refined: ledger.revision.number });
+  } catch (error) {
+    if (!isBusy(error)) throw error;
+  }
+  return { heldFail: heldFails.size > 0, misses: misses.length };
 }
 
 /**

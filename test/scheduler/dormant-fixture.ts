@@ -4,6 +4,7 @@ import { expect } from "vitest";
 import { createCompositeRunner } from "../../src/core/daemon/composite-runner.js";
 import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
 import type { CheckGroup } from "../../src/core/types/check-groups.js";
+import type { DormantListingCall } from "../../src/core/types/dormant-listing.js";
 import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
 import type { RunnerAdapter } from "../../src/core/types/runner.js";
 import {
@@ -75,11 +76,19 @@ export interface DormantSideOptions {
   readonly dormant?: boolean;
   /** The policy over `DEFAULT_POLICY`; absent, `groupPolicy` of `checks`. */
   readonly policy?: Partial<Policy>;
+  /** The worktree's root in `repo`; absent, its main checkout. */
+  readonly root?: string;
+  /** `SchedulerOptions.dormantListing` (spec 026 D28); absent, none. */
+  readonly listing?: DormantListingCall;
+  /** Further test files the runner lists beside `FILES`. */
+  readonly files?: readonly CatchUpFile[];
 }
 
 export async function dormantSide(options: DormantSideOptions = {}) {
   const repo = options.repo ?? catchUpRepo(FILES, ["docs/foo.md"]);
-  if (options.dirty !== undefined) appendFileSync(join(repo.main, options.dirty), "// dirty\n");
+  const root = options.root ?? repo.main;
+  const files = options.files ?? FILES;
+  if (options.dirty !== undefined) appendFileSync(join(root, options.dirty), "// dirty\n");
   const policy: Policy = {
     ...DEFAULT_POLICY,
     ...(options.policy ?? groupPolicy({ checks: options.checks ?? [UNIT] })),
@@ -88,17 +97,20 @@ export async function dormantSide(options: DormantSideOptions = {}) {
   const remote = fakeDormancy();
   if (options.dormant !== false) gate.attachRemote(remote);
   const counts = new Map<string, number>();
-  const runner = new CatchUpRunner(FILES);
-  const side = catchUpSide(repo, repo.main, {
-    files: FILES,
+  const runner = new CatchUpRunner(files);
+  const side = catchUpSide(repo, root, {
+    files,
     hostSlots: 4,
     policy,
     wrapRunner: () => createCompositeRunner([counted(runner, counts)], [], gate),
-    scheduler: { runnerGate: gate },
+    scheduler: {
+      runnerGate: gate,
+      ...(options.listing === undefined ? {} : { dormantListing: options.listing }),
+    },
   });
   await side.scheduler.start();
   await side.rest();
-  return { side, counts, remote, policy, gate, repo };
+  return { side, counts, remote, policy, gate, repo, runner };
 }
 
 export const calls = (counts: Map<string, number>) => Object.fromEntries(counts);
