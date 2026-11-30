@@ -4891,7 +4891,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.680";
+  if (true) return "0.1.681";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -5999,6 +5999,23 @@ import { isAbsolute as isAbsolute6, join as join13, relative as relative3, resol
 import { readdirSync as readdirSync4, readFileSync as readFileSync10 } from "node:fs";
 import { join as join12, posix as posix5 } from "node:path";
 
+// src/core/types/runner-kinds.ts
+var RUNNER_KINDS = {
+  vitest: { key: "vitest", grouped: true, name: "Vitest", focuses: true },
+  "node-test": { key: "nodeTest", grouped: true, name: "node:test", focuses: false },
+  pytest: { key: "pytest", grouped: true, name: "pytest", focuses: true },
+  jest: { key: "jest", grouped: false, name: "Jest", focuses: false }
+};
+var KINDS2 = ["vitest", "node-test", "pytest", "jest"];
+function listedKinds(policy) {
+  const kinds = [];
+  for (const kind of KINDS2) {
+    if (kind === "vitest") continue;
+    if ((policy[RUNNER_KINDS[kind].key]?.length ?? 0) > 0) kinds.push(kind);
+  }
+  return kinds;
+}
+
 // src/core/types/runner-traits.ts
 function declareTraits(stated = {}) {
   const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated;
@@ -6032,7 +6049,7 @@ function vitestDetected(root) {
   return listsVitest(readManifest(join12(root, "package.json")));
 }
 function runsVitest(root, policy) {
-  return policy.nodeTest.length + policy.pytest.length + (policy.jest?.length ?? 0) === 0 || vitestDetected(root);
+  return listedKinds(policy).length === 0 || vitestDetected(root);
 }
 function listsVitest(manifest) {
   if (!isRecord(manifest)) return false;
@@ -8345,6 +8362,11 @@ var LOCKFILES2 = [
 function isInstalledLockfile(path) {
   return LOCKFILES2.some((format) => path === format.path || path.endsWith(`/${format.path}`));
 }
+
+// src/core/scheduler/runner-gate.ts
+var UNGROUPED = KINDS2.filter((kind) => !RUNNER_KINDS[kind].grouped).map(
+  (kind) => RUNNER_KINDS[kind].key
+);
 
 // src/core/scheduler/record-tier.ts
 var HERE = coreEnvironmentInputs({
@@ -10919,7 +10941,7 @@ function toEdit(row) {
 }
 
 // src/core/code/store/transitions.ts
-var KINDS2 = [
+var KINDS3 = [
   "first-seen-fail",
   "pass-to-fail",
   "fail-to-pass",
@@ -10988,7 +11010,7 @@ function toTransition2(row) {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom2(row),
     measure: oneOf(row, "measure", MEASURES),
-    kind: oneOf(row, "kind", KINDS2),
+    kind: oneOf(row, "kind", KINDS3),
     from: oneOfOrNull(row, "from_outcome", OUTCOMES5),
     to: oneOfOrNull(row, "to_outcome", OUTCOMES5),
     fromValue: numOrNull(row, "from_value"),
@@ -11871,7 +11893,7 @@ function judgedFrom(row) {
 }
 
 // src/core/lint/store/transitions.ts
-var KINDS3 = [
+var KINDS4 = [
   "first-seen-fail",
   "pass-to-fail",
   "fail-to-pass",
@@ -11939,7 +11961,7 @@ function toTransition3(row) {
   return {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom3(row),
-    kind: oneOf(row, "kind", KINDS3),
+    kind: oneOf(row, "kind", KINDS4),
     added: json(row, "added"),
     removed: json(row, "removed"),
     revision: num(row, "revision"),

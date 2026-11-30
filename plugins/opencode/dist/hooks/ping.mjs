@@ -1587,6 +1587,15 @@ import { isAbsolute as isAbsolute5, join as join6, relative as relative3, resolv
 import { readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
 import { join as join5, posix as posix4 } from "node:path";
 
+// src/core/types/runner-kinds.ts
+var RUNNER_KINDS = {
+  vitest: { key: "vitest", grouped: true, name: "Vitest", focuses: true },
+  "node-test": { key: "nodeTest", grouped: true, name: "node:test", focuses: false },
+  pytest: { key: "pytest", grouped: true, name: "pytest", focuses: true },
+  jest: { key: "jest", grouped: false, name: "Jest", focuses: false }
+};
+var KINDS = ["vitest", "node-test", "pytest", "jest"];
+
 // src/core/types/runner-traits.ts
 function declareTraits(stated = {}) {
   const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated;
@@ -2139,6 +2148,11 @@ var MARK = Buffer.from(`${CHILD_VARIABLE}=`);
 
 // src/core/capacity/pool.ts
 var MARK_REFRESH_MS = SLOT_WAITER_FRESH_MS / 3;
+
+// src/core/scheduler/runner-gate.ts
+var UNGROUPED = KINDS.filter((kind) => !RUNNER_KINDS[kind].grouped).map(
+  (kind) => RUNNER_KINDS[kind].key
+);
 
 // src/core/scheduler/record-tier.ts
 var HERE = coreEnvironmentInputs({
