@@ -129,6 +129,37 @@ describe("serveWait (row 023-102)", () => {
     expect(c.pauses).toEqual([100, 100, 50]);
     expect(c.at()).toBe(c.start + SERVE_WAIT_MS);
   });
+
+  it("re-reads the clock for call bound after cap is reached (review 0.1.691 B1)", async () => {
+    const { tree } = serveTree();
+    const ticks = [0, 0, 60_000, 60_001];
+    let reads = 0;
+    const pauses: number[] = [];
+    const ports = {
+      now: () => ticks[Math.min(reads++, ticks.length - 1)] as number,
+      pause: async (ms: number) => {
+        pauses.push(ms);
+      },
+    };
+    let livesCalls = 0;
+    const result = await serveWait(
+      tree,
+      {
+        lives: async () => {
+          livesCalls += 1;
+          return true;
+        },
+      },
+      60_001,
+      ports,
+    );
+    expect(result).toBe(
+      `the call's wait ended before the commit daemon in ${tree} answered (starting)`,
+    );
+    expect(livesCalls).toBe(1);
+    expect(reads).toBe(4);
+    expect(pauses).toEqual([]);
+  });
 });
 
 describe("readyTree (row 023-102)", () => {
