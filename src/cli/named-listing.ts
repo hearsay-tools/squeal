@@ -15,6 +15,7 @@ import type { AbsolutePath, EpochMs, RevisionNumber, WorktreeId } from "../core/
 import type { Store } from "../core/types/store.js";
 import type { DaemonRecord, TestFileKeyRecord } from "../core/types/store-records.js";
 import type { NamedSelection, UnmatchedPath } from "./named-selection.js";
+import { type RemoteOutage, storeOutage } from "./remote-outage-text.js";
 
 /*
  * Row 023-26 (spec 023 lessons, round 3, Q7): while the daemon is starting,
@@ -56,6 +57,12 @@ export interface SelectionUnlisted {
    * is a stack waiting for a lease (`dormantUnlisted`); absent: the plain one.
    */
   readonly text?: string;
+  /**
+   * Row 026-59 (#330): a remote refused or lost under `whenLost: "not-run"`
+   * holds the listing (`storeOutage`), so the selection is unknown, not
+   * empty, until the remote is ready.
+   */
+  readonly outage?: RemoteOutage;
 }
 
 /**
@@ -74,14 +81,25 @@ export function listingOf(
     if (awaiting || store.checkpoints.lastCompletedFull(worktreeId) === null) {
       // D14.6: a dormant remote is why, while its summary says so; D21.4: and a lease wait.
       const summary = readRemoteSummary(store, worktreeId);
-      if (!remoteDormant(summary)) return { revision: null };
+      if (!remoteDormant(summary)) return withOutage(store, worktreeId, { revision: null });
       return leaseWaitOf(summary) === null
         ? { revision: null, dormant: true }
         : { revision: null, dormant: true, text: dormantUnlisted(summary) };
     }
   }
   const latest = store.revisions.latest(worktreeId)?.number ?? 0;
-  return covers(readRefined(store, worktreeId), latest) ? null : { revision: latest };
+  if (covers(readRefined(store, worktreeId), latest)) return null;
+  return withOutage(store, worktreeId, { revision: latest });
+}
+
+/** Row 026-59: `unlisted` with the remote outage that holds the listing, when one is recorded. */
+function withOutage(
+  store: Store,
+  worktreeId: WorktreeId,
+  unlisted: SelectionUnlisted,
+): SelectionUnlisted {
+  const outage = storeOutage(store, worktreeId, [], true);
+  return outage === null ? unlisted : { ...unlisted, outage };
 }
 
 /**
@@ -191,9 +209,21 @@ export function withUnlisted(selection: NamedSelection, clock?: UnlistedClock): 
  * Without the time, a snapshot's or a wait's that found no daemon, only what
  * is not listed: no daemon may be starting.
  */
-export function unlistedText({ revision, paths, forMs, dormant, text }: SelectionUnlisted): string {
+export function unlistedText({
+  revision,
+  paths,
+  forMs,
+  dormant,
+  text,
+  outage,
+}: SelectionUnlisted): string {
   // Spec 026 D14.6: waiting again lists nothing until the remote wakes; D21.4: or a lease.
   if (dormant === true) return capitalize(text ?? DORMANT_UNLISTED);
+  // Row 026-59: not still starting: the remote that would list them is refused or lost.
+  if (outage !== undefined && paths === undefined) {
+    const so = forMs === undefined ? "" : ` (${Math.round(forMs / 1_000)} s)`;
+    return `Squeal cannot list the test files here while remote ${outage.remote} is ${outage.state}${so}; they are listed once it is ready`;
+  }
   const what =
     paths !== undefined
       ? `Squeal has not listed ${paths.join(", ")} here yet`

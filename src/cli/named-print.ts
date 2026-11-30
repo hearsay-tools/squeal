@@ -6,6 +6,7 @@ import type { CliIo } from "./main.js";
 import { fileEntry, type NamedFileEntry } from "./named-file-lines.js";
 import { namedPathLines } from "./named-path-lines.js";
 import type { NamedPath } from "./named-selection.js";
+import type { NextCheck, RemoteOutage } from "./remote-outage-text.js";
 import { statusCommand } from "./status-command.js";
 import { type AskedPayload, askedLines, askedPayload } from "./status-wait-ask-lines.js";
 import { CheckUsageError } from "./status-wait-focus.js";
@@ -79,6 +80,41 @@ export interface NamedWaitPayload {
    * includes no named path.
    */
   readonly lint?: NamedLint;
+  /**
+   * Row 026-59 (#330, additive): the list is unknown, not empty: the test
+   * files are not listed while a remote is refused or lost under `whenLost:
+   * "not-run"`. `testFiles` and `unmatched` then say nothing of which test
+   * files read the paths; absent when no outage holds the listing.
+   */
+  readonly unknown?: SelectionUnknown;
+}
+
+/** Row 026-59: why a named selection is unknown (`NamedWaitPayload.unknown`). */
+export interface SelectionUnknown {
+  readonly reason: "remote-refused" | "remote-unreachable" | "remote-not-connected";
+  /** The remote, as its lane or summary names it. */
+  readonly remote: string;
+  /** The recorded reason, such as `degraded disk: 22 ms/sync, limit 10 ms`; `null`: none recorded. */
+  readonly detail: string | null;
+  /** When the remote went down, ISO; `null`: not recorded. */
+  readonly since: string | null;
+  /** A refused disk's next check (`RemoteOutage.nextCheck`); `null`: none recorded. */
+  readonly nextCheck: NextCheck | null;
+}
+
+/** Row 026-59: the payload's `unknown` of an outage that holds the listing, else nothing. */
+function unknownOf(outage: RemoteOutage | undefined): { unknown?: SelectionUnknown } {
+  if (outage === undefined) return {};
+  const reason = `remote-${outage.state.replace(" ", "-")}` as SelectionUnknown["reason"];
+  return {
+    unknown: {
+      reason,
+      remote: outage.remote,
+      detail: outage.reason,
+      since: outage.since,
+      nextCheck: outage.nextCheck ?? null,
+    },
+  };
 }
 
 /** How a named wait or snapshot prints (`printNamed`). */
@@ -161,6 +197,7 @@ export async function printNamed(
     ...(wait.focus === undefined ? {} : { focused: focusPayload(wait.focus) }),
     ...withAsked(askedPayload(wait.asked)),
     ...(wait.lint === undefined ? {} : { lint: wait.lint }),
+    ...unknownOf(wait.selection.unlisted?.outage),
   };
   const field = wait.snapshot === true ? "named" : "wait";
   const json = { ...wait.result, [field]: payload, selection: payload };

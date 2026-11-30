@@ -1,5 +1,6 @@
 import { testFileId } from "../core/keys/reverse-index.js";
 import { readDaemonNotes } from "../core/notes.js";
+import { nextCheckOf } from "../core/runner-host/remote/summary.js";
 import { readUnknownFiles } from "../core/scheduler/unknown-files.js";
 import { readHeader } from "../core/state/header.js";
 import { readRemoteSummary } from "../core/status/remote-status.js";
@@ -36,6 +37,18 @@ export interface RemoteOutage {
   readonly reason: string | null;
   /** When the remote went down, ISO, as the lane recorded it; `null` when not recorded. */
   readonly since: string | null;
+  /**
+   * Row 026-59: a slow disk refused it; from `at` (ISO) the first run or
+   * wait measures it again, and with `force` a `squeal remote sleep` makes
+   * the next one measure at once. Absent or `null`: no check is recorded.
+   */
+  readonly nextCheck?: NextCheck | null;
+}
+
+/** Row 026-59: a refused disk's next check, as the summary line names it (`nextCheckOf`). */
+export interface NextCheck {
+  readonly at: string;
+  readonly force: boolean;
 }
 
 /** The recorded evidence of one worktree, from a snapshot or the store. */
@@ -114,10 +127,12 @@ export function outageOf(evidence: OutageEvidence): RemoteOutage | null {
 /** `found` with the reason and the time it lacks, from the first of `others` of the same remote that records it. */
 function enriched(found: RemoteOutage, others: readonly RemoteOutage[]): RemoteOutage {
   const same = others.filter((o) => sameRemote(o.remote, found.remote));
+  const nextCheck = found.nextCheck ?? same.find((o) => o.nextCheck != null)?.nextCheck ?? null;
   return {
     ...found,
     reason: found.reason ?? same.find((o) => o.reason !== null)?.reason ?? null,
     since: found.since ?? same.find((o) => o.since !== null)?.since ?? null,
+    ...(nextCheck === null || found.state !== "refused" ? {} : { nextCheck }),
   };
 }
 
@@ -215,8 +230,10 @@ export function fileOutage(
  */
 export function heldRunText(o: FileOutage): string {
   if (o.now === null) {
+    // Row 026-59: a refused disk names its next check instead.
+    const when = o.outage.nextCheck == null ? "; when it is ready again is not known" : "";
     return (
-      `${outageText(o.outage)}; when it is ready again is not known. ` +
+      `${outageText(o.outage)}${when}. ` +
       "This request asks the daemon to try the remote once more now; nothing tries it again on its own: " +
       "the stored run starts once a later retry, named wait or edit reaches the remote while it is ready."
     );
@@ -230,19 +247,42 @@ export function heldRunText(o: FileOutage): string {
   );
 }
 
-/** `remote cmd:lan-1 unreachable since <ISO> (the host ended); nothing runs here in its place (whenLost "not-run")`. */
-export function outageText(o: RemoteOutage): string {
+/**
+ * `remote cmd:lan-1 unreachable since <ISO> (the host ended); nothing runs
+ * here in its place (whenLost "not-run")`. Row 026-59: a refused disk adds
+ * when it is measured again, and how to measure it at once (`command`'s
+ * `remote sleep`, then a wait).
+ */
+export function outageText(o: RemoteOutage, command = "squeal"): string {
   const since = o.since === null ? "" : ` since ${o.since}`;
   const reason = o.reason === null ? "" : ` (${o.reason})`;
-  return `remote ${o.remote} ${o.state}${since}${reason}; nothing runs here in its place (${NOT_RUN})`;
+  const check = o.nextCheck == null ? "" : `; ${checkText(o.nextCheck, command)}`;
+  return `remote ${o.remote} ${o.state}${since}${reason}; nothing runs here in its place (${NOT_RUN})${check}`;
+}
+
+/** Row 026-59: `its disk is measured again at the first run or wait from <ISO>, or at once ...`. */
+function checkText(check: NextCheck, command: string): string {
+  const force = check.force ? `, or at once by a wait after \`${command} remote sleep\`` : "";
+  return `its disk is measured again at the first run or wait from ${check.at}${force}`;
 }
 
 /**
  * The recovery: status for the remote, then once it is ready the named wait,
  * and `retry` for keyed files (an unlisted file has no key to retry at).
  */
-export function recoveryText(command: string, paths: string, listed: boolean): string {
+export function recoveryText(
+  command: string,
+  paths: string,
+  listed: boolean,
+  outage?: RemoteOutage,
+): string {
   const wait = `\`${command} status --wait 60000 ${paths}\` waits for ${listed ? "the result" : "the listing and the result"}`;
+  // Row 026-59: a refused disk's check is named (`outageText`); whether it passes is not known.
+  if (outage?.nextCheck != null) {
+    return listed
+      ? `once a check finds the disk healthy, ${retryText(command, paths)} and ${wait}`
+      : `once a check finds the disk healthy, ${wait}`;
+  }
   // Row 026-58: nothing records when a lost remote is back, so the time is not given.
   const check = `check \`${command} status\`; when the remote is ready again is not known`;
   return listed
@@ -282,7 +322,9 @@ export function namedRemoteLines(wait: EndedNamed, command: string): string[] {
   const o = waitOutage(wait);
   if (o === null) return healedLines(wait, command);
   const listed = wait.result.testFilesListed !== false;
-  return [`Remote: ${outageText(o)}; ${recoveryText(command, namedPaths(wait), listed)}.`];
+  return [
+    `Remote: ${outageText(o, command)}; ${recoveryText(command, namedPaths(wait), listed, o)}.`,
+  ];
 }
 
 /**
@@ -397,10 +439,12 @@ function summaryState(
   if (summary === undefined) return null;
   const m = SUMMARY_STATE.exec(summary);
   if (m === null) return null;
+  const nextCheck = m[1] === "refused" ? nextCheckOf(summary) : null;
   return {
     remote: summary.slice(0, m.index),
     state: m[1] as string,
     reason: m[2] ?? null,
     since: null,
+    ...(nextCheck === null ? {} : { nextCheck }),
   };
 }

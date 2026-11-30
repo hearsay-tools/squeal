@@ -1,6 +1,7 @@
 import { plural } from "../core/text.js";
 import { unmatchedText } from "./named-file-lines.js";
 import type { NamedSelection } from "./named-selection.js";
+import type { RemoteOutage } from "./remote-outage-text.js";
 import type { SelectionResult } from "./verdict.js";
 
 /**
@@ -37,11 +38,28 @@ export function namedPathLines(selection: NamedSelection): string[] {
  * `no test file yet` when it selects none so far.
  */
 function partialLine(selection: NamedSelection): string {
+  // Row 026-59 (#330): a listing a remote outage holds is unknown, never an empty list.
+  const outage = selection.unlisted?.outage;
+  if (outage !== undefined) return unknownLine(outage, selection.files.length);
   const revision = selection.partial?.revision ?? null;
   const target = revision === null ? "your latest edits" : `revision ${revision}`;
   const n = selection.files.length;
   const count = n === 0 ? "no test file yet" : `at least ${plural(n, "test file")}`;
   return `Selection: ${count}; the list is partial while Squeal catches up with ${target}`;
+}
+
+/**
+ * Row 026-59: `Selection: unknown, not empty: no test file is listed here
+ * while remote X is refused (why); which test files read these paths is not
+ * known yet`.
+ */
+function unknownLine(outage: RemoteOutage, found: number): string {
+  const why = outage.reason === null ? "" : ` (${outage.reason})`;
+  const some = found === 0 ? "" : `; at least ${plural(found, "test file")} so far`;
+  return (
+    `Selection: unknown, not empty: the test files here are not listed while remote ${outage.remote} is ${outage.state}${why}; ` +
+    `which test files read these paths is not known yet${some}`
+  );
 }
 
 const NOT_LISTED = "not a test file any runner here lists";
