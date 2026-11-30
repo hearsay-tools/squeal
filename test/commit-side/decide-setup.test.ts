@@ -189,6 +189,48 @@ const rows: readonly Row[] = [
     status: { state: "not run", reason: "setup", setup: "pnpm install exited 1" },
     proof: unknownProof(`the commit daemon's setup at ${AT} failed: pnpm install exited 1`),
   },
+  {
+    // F2: status-at-commit-rows.ts:128-131; proof-green-run.ts:143-144 (refusal beats missing row)
+    name: "F2: daemon-refused file whose row is gone reads the refusal text",
+    side: daemonSide(),
+    file: unlistedFile({
+      listing: { kind: "unlisted", wasListed: true },
+      daemonRefused: `it needs dist/gen.js, which git does not hold at ${AT}`,
+    }),
+    state: {
+      state: "not comparable",
+      why: {
+        kind: "daemon refused",
+        text: `it needs dist/gen.js, which git does not hold at ${AT}`,
+      },
+    },
+    status: {
+      state: "not comparable",
+      reason: `it needs dist/gen.js, which git does not hold at ${AT}`,
+    },
+    proof: unknownProof(`it needs dist/gen.js, which git does not hold at ${AT}`),
+  },
+  {
+    // F2: status-at-commit-rows.ts:128-133; proof-green-run.ts:143-145 (refusal beats null key)
+    name: "F2: daemon-refused file whose key is null reads the refusal text",
+    side: daemonSide(),
+    file: {
+      listing: { kind: "unkeyed", at: "read" },
+      daemonRefused: `it needs dist/gen.js, which git does not hold at ${AT}`,
+    },
+    state: {
+      state: "not comparable",
+      why: {
+        kind: "daemon refused",
+        text: `it needs dist/gen.js, which git does not hold at ${AT}`,
+      },
+    },
+    status: {
+      state: "not comparable",
+      reason: `it needs dist/gen.js, which git does not hold at ${AT}`,
+    },
+    proof: unknownProof(`it needs dist/gen.js, which git does not hold at ${AT}`),
+  },
 ];
 
 runTable("commit-side decide: setup", rows);

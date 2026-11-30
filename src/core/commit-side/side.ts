@@ -107,6 +107,10 @@ export function decide(side: SideFacts, file: FileFacts): CommitSideState {
       why: { kind: "changed", changed: side.setup.changed, condition: false },
     };
   }
+  // Daemon refusal (D4.9) precedes row and key lookup (status-at-commit-rows.ts:128-131; proof-green-run.ts:143-145).
+  if (file.daemonRefused !== undefined) {
+    return { state: "not comparable", why: { kind: "daemon refused", text: file.daemonRefused } };
+  }
 
   // 2. Listing (rule 5) and 3. Key (rule 4)
   const listing: FileListing = file.listing ?? { kind: "unlisted" };
@@ -204,9 +208,6 @@ function closureState(file: FileFacts): CommitSideState | null {
   }
   if (file.needs !== undefined) {
     return { state: "not comparable", why: { kind: "needs", path: file.needs } };
-  }
-  if (file.daemonRefused !== undefined) {
-    return { state: "not comparable", why: { kind: "daemon refused", text: file.daemonRefused } };
   }
   return null;
 }
