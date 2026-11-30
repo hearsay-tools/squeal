@@ -71,6 +71,7 @@
 #   test/cli/setup/setup-exclude.test.ts
 #   test/code/gate/narrow-parity.test.ts
 #   test/code/gate/prepare.test.ts
+#   test/code/gate/session-events.test.ts
 #   test/daemon/composite-reconcile.test.ts
 #   test/daemon/dormant-listing-host.test.ts
 #   test/daemon/dormant-listing.test.ts
