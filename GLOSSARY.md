@@ -64,6 +64,36 @@ _Avoid_: unchanged (it is not the same as never written)
 `squeal code` saves the results of a test file it ran at the key a daemon would give that file, so the next run and a daemon read them.
 _Avoid_: cache
 
+## Results at a commit
+
+**Commit side**:
+A test file's result at a code version other than the working tree as it is now: at a commit, or at a proof side's code version with its test version. It is read from a temporary checkout or from a commit daemon, and it is one state from a closed set.
+_Avoid_: the at side, the base side (a proof's red side is one commit side, its green side another)
+
+**Current side**:
+A test file's result in the working tree as it is now, as this worktree's daemon knows it. `squeal status --at` compares it with the commit side.
+_Avoid_: the now side, HEAD's side (uncommitted changes are part of it)
+
+**Temporary checkout**:
+A checkout at one commit that a single command makes, keys or runs test files in, and removes when it ends. Nothing outlives the command but the results it stored.
+_Avoid_: scratch worktree, commit worktree (that one is kept)
+
+**Commit worktree**:
+A worktree Squeal keeps at one commit for one environment, so that calls about that commit reuse its install and its results. A commit daemon serves it.
+_Avoid_: checkout (when you mean the kept one), cache worktree
+
+**Commit daemon**:
+The daemon that serves a commit worktree. It installs, lists and keys the commit's test files and runs those a command asks for; its work goes on after the command that asked has ended.
+_Avoid_: background checkout, at-daemon
+
+**Commit ask**:
+What a command asks a commit daemon to run: the change it compares, the paths it names, or every file with no result. The daemon keeps the ask with the files it chose, so a later call reads it or waits for it.
+_Avoid_: request (a request is what a worktree's own daemon takes), job
+
+**Not comparable**:
+A commit side whose result, if it had one, would not be the commit's: the tree is not the commit's, the test reads a path git does not hold there, or a test that lists a folder has only another worktree's result. It differs from not determined, where it is not known whether the commit has a result.
+_Avoid_: unknown (the comparison's word for both), invalid
+
 ## Requests
 
 **Request**:
