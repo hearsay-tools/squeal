@@ -1436,7 +1436,7 @@ class Daemon {
         note: (text) => this.#note(text),
         log: this.#log,
         imported: () =>
-          void this.#requestRetries().catch((error: unknown) =>
+          void this.#imported().catch((error: unknown) =>
             this.#log(`CI results: ${message(error)}`),
           ),
         step: (operation, running) => this.#desk?.step(operation, running),
@@ -1619,6 +1619,19 @@ class Daemon {
     // Row 018-28: an import's observed entries key this worktree's files now, as a start would.
     await this.#imports?.take((projects, imports) => scheduler.requestImports(projects, imports));
     await scheduler.requestRetries();
+  }
+
+  /**
+   * Spec 026 D14.5 as amended 2026-11-30 (row 026-61): after a CI import,
+   * the import's observed entries, then its retry request, which wakes a
+   * deferred runner or a dormant remote only for a retry the store holds.
+   */
+  async #imported(): Promise<void> {
+    await this.#starting;
+    if (this.#loop === null || this.#phase === "stopping") return;
+    const { scheduler } = this.#loop;
+    await this.#imports?.take((projects, imports) => scheduler.requestImports(projects, imports));
+    await scheduler.requestImportRetries();
   }
 
   /**

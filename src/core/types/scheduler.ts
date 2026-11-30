@@ -527,6 +527,14 @@ export interface Scheduler {
    * D2). False as `refreshObserved`'s; the caller asks again.
    */
   requestImports(projects: readonly ProjectName[], imports: readonly string[]): Promise<boolean>;
+  /**
+   * Spec 026 D14.5 as amended 2026-11-30 (row 026-61): a CI import's retry
+   * request, after `requestImports`. `requestRetries` while runner work
+   * waits for no request; while it is deferred (D1, a dormant remote) only
+   * a pending retry request for a file this worktree lists takes it, so the
+   * import wakes nothing otherwise.
+   */
+  requestImportRetries(): Promise<void>;
   status(): SchedulerStatus;
   /**
    * Row 011-234 (005 D2 as amended): a named wait's sync, its revision and,
