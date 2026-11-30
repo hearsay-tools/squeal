@@ -46,17 +46,9 @@ export async function runBaseSession<R>(
   listen: (e: BaseEvent) => void,
   report: (run: BaseRun) => R,
 ): Promise<BaseOutcome<R>> {
-  let listenError: { readonly value: unknown } | null = null;
-  const emit = (event: BaseEvent) => {
-    try {
-      listen(event);
-    } catch (error) {
-      listenError = { value: error };
-      throw error;
-    }
-  };
+  const emit = listen;
 
-  const inventory = await inventoryOf(ask.root, ask.ref, ask.paths, emit, () => listenError);
+  const inventory = await inventoryOf(ask.root, ask.ref, ask.paths, emit);
   if ("error" in inventory) return { refused: inventory.error, usage: false };
   const { changed, policy } = inventory;
 
@@ -117,10 +109,6 @@ export async function runBaseSession<R>(
     .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
     .finally(() => durations?.close());
 
-  if (listenError !== null) {
-    if (!(collected instanceof Error)) await collected.keep();
-    throw (listenError as { readonly value: unknown }).value;
-  }
   // D1: a configured runner that cannot start, or no coverage provider, is a setup error.
   if (collected instanceof Error) {
     return { refused: collected.message, usage: collected instanceof CollectUsageError };
@@ -173,7 +161,6 @@ async function inventoryOf(
   ref: string,
   paths: readonly RelativePath[],
   emit: (e: BaseEvent) => void,
-  thrownByListen: () => { readonly value: unknown } | null,
 ): Promise<
   { readonly changed: ChangedSet; readonly policy: BasePolicy } | { readonly error: string }
 > {
@@ -185,8 +172,6 @@ async function inventoryOf(
     }
     return { changed: narrow(await changedFunctions(root, ref, policy), paths), policy };
   } catch (error) {
-    const listenErr = thrownByListen();
-    if (listenErr !== null) throw listenErr.value;
     if (error instanceof BaseRefError) return { error: `--base ${error.message}` };
     throw error;
   }

@@ -323,6 +323,19 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
     expect(report).not.toHaveBeenCalled();
   });
 
+  it("listener throw on selected: resolves refused with the error message and does not call report", async () => {
+    const report = vi.fn(() => 0);
+    const outcome = await gateAtBase(
+      baseAsk(scratchRepo(), fakeAdapters([])),
+      (e) => {
+        if (e.kind === "selected") throw new Error("listener exploded on selected");
+      },
+      report,
+    );
+    expect(outcome).toEqual({ refused: "listener exploded on selected", usage: false });
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it("rethrows when report throws and excludes files-only event kinds from BaseEvent", async () => {
     const checkTypeOnly = (event: BaseEvent) => {
       // @ts-expect-error run-ended belongs only to FilesEvent
