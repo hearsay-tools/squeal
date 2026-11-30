@@ -39,6 +39,10 @@ export function promoteRequest(
 ): Request<void> {
   return {
     operation: "promoting the test files of a named wait",
+    runnerWake:
+      testFiles.length === 0
+        ? { skip: "D1.4: no test files to promote, so no runner opens" }
+        : { open: { files: testFiles }, leaseWait: { skip: "D21.4: refused, never owed" } },
     start: { closed: undefined },
     installWait: { skip: WRITES_NO_STORE },
     runnerWork: { skip: "waits for no runner work: it orders files queued at their keys" },
@@ -70,6 +74,10 @@ export function focusRequest(
 ): Request<void> {
   return {
     operation: "focusing the checks of a named wait",
+    runnerWake:
+      testFiles.length === 0
+        ? { skip: "D1.4: no test files to focus, so no runner opens" }
+        : { open: { files: testFiles }, leaseWait: { skip: "D21.4: refused, never owed" } },
     // With no texts it asks for nothing.
     start: { closed: undefined, nothing: texts.length === 0 },
     installWait: { skip: WRITES_NO_STORE },
@@ -115,6 +123,7 @@ export function groupRequest(
   };
   return {
     operation: `taking a squeal run ${group} request`,
+    runnerWake: { open: { group }, leaseWait: { owed: `group ${group}` } },
     start: {
       skip: "no closed answer: before the start the scheduler throws (`started`)",
       afterPass: `nothing was queued for group ${group}`,

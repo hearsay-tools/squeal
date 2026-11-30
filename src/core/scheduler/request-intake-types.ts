@@ -1,3 +1,4 @@
+import type { TestFileRef } from "../types/keys.js";
 import type { SchedulerContext } from "./context.js";
 import type { FileState } from "./files.js";
 import type { Ledger } from "./ledger.js";
@@ -144,9 +145,30 @@ export type WakeRule =
   | { readonly checkYields: true }
   | Skip;
 
+/** The runners an asker names, resolved against the policy in force when applied. */
+export type Opens = "all" | { readonly group: string } | { readonly files: readonly TestFileRef[] };
+
+/** Before the intake, not one of its rules: the runner wake a request needs (row 011-459). */
+export type RunnerWakeRule<A> =
+  | {
+      readonly open: Opens;
+      /** D21.4: unbound under a lease wait, the request is kept under `owed` (the latest per key) and taken at the bind. */
+      readonly leaseWait: { readonly owed: string } | Skip;
+      /** A request taken after the wake and before this one (the retry's outage recovery); `null`: none. */
+      readonly first?: (context: SchedulerContext, ledger: Ledger) => Request<unknown> | null;
+      /** Row 026-61: while runner work is deferred, taken only if `onlyIf`; else it answers `else` and opens nothing. */
+      readonly whileDeferred?: {
+        readonly onlyIf: (context: SchedulerContext, ledger: Ledger) => boolean;
+        readonly else: A;
+      };
+    }
+  | Skip;
+
 export interface Request<A, P = undefined> {
   /** What it does, for a lock watcher (row 011-302) and a busy wait: "taking ...". */
   readonly operation: string;
+  /** Before the intake: the runner wake this request needs; the intake never reads it. */
+  readonly runnerWake: RunnerWakeRule<A>;
   readonly start: StartRule<A>;
   readonly installWait: InstallWaitRule<A, P>;
   readonly runnerWork: RunnerWorkRule<A, P>;
@@ -157,6 +179,8 @@ export interface Request<A, P = undefined> {
 /** A request answered synchronously, with no lock and no store transaction. */
 export interface NowRequest<A> {
   readonly operation: string;
+  /** Before the intake: synchronous requests never wake a runner; the intake never reads it. */
+  readonly runnerWake: Skip;
   readonly start: { readonly closed: A };
   readonly installWait: { readonly atOnce: A };
   readonly runnerWork: Skip;

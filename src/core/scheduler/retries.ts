@@ -65,6 +65,14 @@ export function takeRetries(
   return queueDue(context, ledger, pending, claimed) || dropped;
 }
 
+/** Options for `retryRequest`'s runner wake (rows 026-58, 026-61, 011-459). */
+export interface RetryRequestOptions {
+  /** Row 026-58: outage recovery taken after the wake and before the retry when a blocked request waits. */
+  readonly first?: (context: SchedulerContext, ledger: Ledger) => Request<unknown> | null;
+  /** Row 026-61: while runner work is deferred, taken only when `retryOwed` holds. */
+  readonly importRetries?: true;
+}
+
 /**
  * `squeal retry` (001-368) as the request intake takes it (row 011-322):
  * claims and queues the requests in the store that may run now. Its covered
@@ -72,9 +80,22 @@ export function takeRetries(
  * carries no id; the record is for its progress and a later reader); their
  * lanes are woken (row 011-323).
  */
-export function retryRequest(): Request<void> {
+export function retryRequest(options?: RetryRequestOptions): Request<void> {
   return {
     operation: "taking squeal retry requests",
+    runnerWake: {
+      open: "all",
+      leaseWait: { owed: "retry" },
+      ...(options?.first === undefined ? {} : { first: options.first }),
+      ...(options?.importRetries === true
+        ? {
+            whileDeferred: {
+              onlyIf: (context, ledger) => retryOwed(context.store, ledger),
+              else: undefined,
+            },
+          }
+        : {}),
+    },
     start: { closed: undefined },
     installWait: { atOnce: undefined },
     runnerWork: { skip: "waits for no runner work: a retry runs at the key its file holds" },

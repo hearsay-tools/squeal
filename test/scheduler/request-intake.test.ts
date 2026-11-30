@@ -252,6 +252,7 @@ describe("request intake: the stop", () => {
     const p = probeHost();
     const request: NowRequest<boolean> = {
       operation: "refreshing a probe",
+      runnerWake: { skip: "the probe tests the intake directly" },
       start: { closed: false },
       installWait: { atOnce: false },
       runnerWork: NO_RUNNER,

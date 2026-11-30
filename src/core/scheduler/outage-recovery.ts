@@ -75,6 +75,7 @@ export function outageRecoveryRequest(
   let attempted = false;
   return {
     operation: "taking a remote's recovery",
+    runnerWake: { skip: "D14.5: outage recovery wakes no deferred or dormant runner" },
     start: { closed: 0 },
     installWait: { atOnce: 0 },
     runnerWork: {

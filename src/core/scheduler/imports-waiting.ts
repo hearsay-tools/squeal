@@ -85,6 +85,7 @@ export function importRequest(
 ): Request<boolean> {
   return {
     operation: "taking the observed reads of an import",
+    runnerWake: { skip: "D1.2: an import is background work; its refresh is owed" },
     start: { closed: false },
     installWait: { atOnce: false },
     runnerWork: { skip: "waits for no runner work: it queues its own (`queueObserved`)" },
@@ -114,6 +115,7 @@ export function importRequest(
 export function observedRequest(queueObserved: () => void): NowRequest<boolean> {
   return {
     operation: "refreshing the observed reads",
+    runnerWake: { skip: "D1.2: an observed refresh is background work, synchronous" },
     start: { closed: false },
     installWait: { atOnce: false },
     runnerWork: { skip: "waits for no runner work: it queues its own (`queueObserved`)" },

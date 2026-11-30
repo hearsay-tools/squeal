@@ -250,6 +250,7 @@ export function queueA(p: Probe) {
 export function probe(p: Probe, rules: Partial<Request<string>> = {}): Request<string> {
   return {
     operation: OPERATION,
+    runnerWake: { skip: "the probe tests the intake directly" },
     start: { skip: "the probe's host throws before the start" },
     installWait: { atOnce: "waiting" },
     runnerWork: NO_RUNNER,

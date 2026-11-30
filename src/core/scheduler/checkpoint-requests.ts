@@ -131,6 +131,7 @@ export function fullSuiteRequest(
     lane === undefined ? undefined : { lane, isSlow: slowView(context.policy).isSlow };
   return {
     operation: "taking a squeal run --all request",
+    runnerWake: { open: "all", leaseWait: { owed: "run-all" } },
     start: {
       skip: "no closed answer: before the start the scheduler throws (`started`)",
       afterPass: "no checkpoint was planned",

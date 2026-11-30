@@ -124,6 +124,10 @@ export function narrowRequest(
 ): Request<NarrowRunRequest | null, NarrowPlan> {
   return {
     operation: `taking a squeal run ${group} <path>... request`,
+    runnerWake: {
+      open: { group },
+      leaseWait: { owed: `group ${group} ${paths.join(" ")}` },
+    },
     start: {
       skip: "no closed answer: once closed its runner-work wait rejects; before the start it throws",
       afterPass: `no test file of group ${group} that the paths select was queued`,
