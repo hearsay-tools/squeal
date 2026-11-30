@@ -85,6 +85,7 @@ export interface MomentsOptions {
   readonly env?: GateIo["env"];
   readonly adapters?: GateAdapters;
   readonly now?: () => number;
+  readonly tag?: () => string;
 }
 
 export async function runMoments(
@@ -97,6 +98,7 @@ export async function runMoments(
   let stderr = "";
   const adapters = loggingAdapters(log, {
     ...(options.adapters === undefined ? {} : { base: options.adapters }),
+    ...(options.tag === undefined ? {} : { tag: options.tag }),
   });
   const io: GateIo = {
     cwd,

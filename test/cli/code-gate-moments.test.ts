@@ -18,8 +18,13 @@ import {
  * and command return into one shared log and asserts the whole log as literals.
  */
 
+const BASE_ENV_KEY = "GATE_BASE_MOMENTS_VAR";
+const savedBaseEnv = process.env[BASE_ENV_KEY];
+
 afterEach(() => {
   vi.useRealTimers();
+  if (savedBaseEnv === undefined) delete process.env[BASE_ENV_KEY];
+  else process.env[BASE_ENV_KEY] = savedBaseEnv;
 });
 
 const TWO_FILES: Readonly<Record<string, string>> = {
@@ -56,17 +61,22 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
     const root = repo(NODE_BASE);
     const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
     edit(root, { "src/math.mjs": DOUBLED });
+    process.env[BASE_ENV_KEY] = "outer";
 
-    const ran = await runMoments(root, ["--base", "main"]);
+    const ran = await runMoments(root, ["--base", "main"], {
+      env: { [BASE_ENV_KEY]: "io-only" },
+      tag: () => `env=${process.env[BASE_ENV_KEY] ?? "<unset>"}`,
+    });
 
     expect(ran.code).toBe(0);
+    expect(process.env[BASE_ENV_KEY]).toBe("outer");
     expect(ran.log).toEqual([
-      "open node:test:unit",
+      "open node:test:unit env=outer",
       "stderr: squeal code: node:test: 1 test file to run (tests 1)",
       `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
-      "run test/math.test.mjs",
-      "run-end test/math.test.mjs",
-      "close node:test:unit",
+      "run test/math.test.mjs env=outer",
+      "run-end test/math.test.mjs env=outer",
+      "close node:test:unit env=outer",
       `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
       "stdout: JSON report: squeal code --base main --json",
       `stderr: ${KEPT_ONE.trimEnd()}`,
