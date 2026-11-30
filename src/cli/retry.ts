@@ -20,6 +20,7 @@ import {
 } from "../core/retry/text.js";
 import { retryWaitOf } from "../core/retry/waits.js";
 import { SUMMARY_MAX_CHARS } from "../core/state/fingerprint.js";
+import { readRemoteSummary, unboundNotRun } from "../core/status/remote-status.js";
 import { unknownReasons } from "../core/status/unknown-files.js";
 import { cap } from "../core/text.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../core/types/common.js";
@@ -187,6 +188,8 @@ async function askLine(
 ): Promise<Answer> {
   const { worktreeId, shown, write } = where;
   const key = row.key as string;
+  // Spec 026 D21.4, D29.2 (row 026-70): a stack bound to no pool stores the request, not started.
+  const unbound = unboundNotRun(readRemoteSummary(store, worktreeId));
   const states = store.knownStates.list(worktreeId);
   const own = states.filter(
     (s) =>
@@ -196,53 +199,7 @@ async function askLine(
   );
   // Only a current FAIL is a counted failure (011-15); a stale one has no result at these inputs.
   if (!own.some((s) => s.outcome === "fail" && s.validity === "current")) {
-    // Its run starts at once whatever the reason; the record keeps one for older readers.
-    const kept = reason ?? "environment";
-    const ask = {
-      testFile: row.testFile,
-      key,
-      session: asker,
-      reason: kept,
-      at: Date.now(),
-      worktreeId,
-    };
-    const pending = row.pending !== null || own.some((s) => s.validity === "pending");
-    if (pending)
-      return {
-        ok: true,
-        text: `${shown} has a run queued or running at its inputs already, so nothing more is queued. ${waitText(shown)}`,
-      };
-    if (own.length > 0 && own.every((s) => s.validity === "current")) {
-      return refuse(`Not retried: ${shown} has no known failure in this worktree.`);
-    }
-    const answer = await write(() => askNoResultRun(store, ask));
-    if (isBusyAnswer(answer)) return busyLine("Not queued", shown, answer);
-    // Row 026-58 (#333): a lost remote's outage holds the run, whose words name it, never "pending".
-    const why = unknownWhy(store, row, own, where, states);
-    const held = fileOutage(store, worktreeId, why);
-    if (answer.kind === "joined") {
-      return {
-        ok: true,
-        text:
-          held === null
-            ? `${shown} has a run asked at its inputs already, pending, so nothing more is queued. ${waitText(shown)}`
-            : `${shown} has a run asked at its inputs already, not started: ${heldRunText(held)} ${waitText(shown)}`,
-      };
-    }
-    const state = noResultText(own, why);
-    if (held !== null) {
-      return {
-        ok: true,
-        text: `Run queued: ${shown} has no result at its inputs (${state}), not started: ${heldRunText(held)} ${waitText(shown)}`,
-      };
-    }
-    const whatever = reason === null ? "" : ", whatever the reason";
-    return {
-      ok: true,
-      text:
-        `Run queued: ${shown} has no result at its inputs (${state}). It runs once in its turn at its normal priority${whatever}; ` +
-        `that is its one run at these inputs, and it spends no retry of this session. ${waitText(shown)}`,
-    };
+    return noResultLine({ store, row, own, states, where, reason, asker, unbound });
   }
   if (reason === null) {
     return refuse(
@@ -268,12 +225,100 @@ async function askLine(
   const wait = gated ? null : retryWaitOf(row.testFile, queueReads(store, worktreeId, states));
   const start = wait === null ? "" : `; ${retryStartText(wait)}`;
   const joins = others.length > 0 ? " It joins a retry another session asked for." : "";
+  if (unbound !== null) {
+    return {
+      ok: true,
+      text:
+        `Retry queued (reason: ${reason}): ${shown} is not started: ${unbound}.${joins} ` +
+        "Its FAIL stays counted until a retry passes; squeal status lists the retry while it is pending.",
+    };
+  }
   return {
     ok: true,
     text:
       `Retry queued (reason: ${reason}): ${shown} ${when}${start}.${joins} ` +
       "Its FAIL stays counted until a retry passes; squeal status lists the retry while it is pending. " +
       retryWaitText(shown),
+  };
+}
+
+/** What `noResultLine` reads: `askLine`'s file, its states and the stack's unbound state. */
+interface NoResultAsk {
+  readonly store: Store;
+  readonly row: TestFileKeyRecord;
+  readonly own: readonly KnownState[];
+  readonly states: readonly KnownState[];
+  readonly where: Where;
+  readonly reason: RetryReason | null;
+  readonly asker: string;
+  readonly unbound: string | null;
+}
+
+/**
+ * `askLine` for a file with no counted failure: its one run at these
+ * inputs is stored. Spec 026 D21.4, D29.2 (row 026-70): a stack bound to
+ * no pool says the run is not started and why (`unboundNotRun`).
+ */
+async function noResultLine(input: NoResultAsk): Promise<Answer> {
+  const { store, row, own, states, where, reason, asker, unbound } = input;
+  const { worktreeId, shown, write } = where;
+  const key = row.key as string;
+  // Its run starts at once whatever the reason; the record keeps one for older readers.
+  const kept = reason ?? "environment";
+  const ask = {
+    testFile: row.testFile,
+    key,
+    session: asker,
+    reason: kept,
+    at: Date.now(),
+    worktreeId,
+  };
+  const pending = row.pending !== null || own.some((s) => s.validity === "pending");
+  if (pending)
+    return {
+      ok: true,
+      text: `${shown} has a run queued or running at its inputs already, so nothing more is queued. ${waitText(shown)}`,
+    };
+  if (own.length > 0 && own.every((s) => s.validity === "current")) {
+    return refuse(`Not retried: ${shown} has no known failure in this worktree.`);
+  }
+  const answer = await write(() => askNoResultRun(store, ask));
+  if (isBusyAnswer(answer)) return busyLine("Not queued", shown, answer);
+  // Row 026-58 (#333): a lost remote's outage holds the run, whose words name it, never "pending".
+  const why = unknownWhy(store, row, own, where, states);
+  const held = fileOutage(store, worktreeId, why);
+  if (answer.kind === "joined") {
+    return {
+      ok: true,
+      text:
+        unbound !== null
+          ? `${shown} has a run asked at its inputs already, not started: ${unbound}.`
+          : held === null
+            ? `${shown} has a run asked at its inputs already, pending, so nothing more is queued. ${waitText(shown)}`
+            : `${shown} has a run asked at its inputs already, not started: ${heldRunText(held)} ${waitText(shown)}`,
+    };
+  }
+  const state = noResultText(own, why);
+  if (held !== null) {
+    return {
+      ok: true,
+      text: `Run queued: ${shown} has no result at its inputs (${state}), not started: ${heldRunText(held)} ${waitText(shown)}`,
+    };
+  }
+  if (unbound !== null) {
+    return {
+      ok: true,
+      text:
+        `Run queued: ${shown} has no result at its inputs, not started: ${unbound}; ` +
+        "that is its one run at these inputs, and it spends no retry of this session.",
+    };
+  }
+  const whatever = reason === null ? "" : ", whatever the reason";
+  return {
+    ok: true,
+    text:
+      `Run queued: ${shown} has no result at its inputs (${state}). It runs once in its turn at its normal priority${whatever}; ` +
+      `that is its one run at these inputs, and it spends no retry of this session. ${waitText(shown)}`,
   };
 }
 

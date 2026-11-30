@@ -107,15 +107,38 @@ export const DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
 /**
  * Spec 026 D29.3 (row 026-70): why a keyed file of a dormant worktree with
  * no result is not run, from its summary: the remote is dormant and a code
- * edit or `squeal run` starts it; D21.4: a stack waiting for a lease runs
- * it once one is free. `null` while the summary is not dormant.
+ * edit or `squeal run` starts it; or, for a stack bound to no pool, what
+ * `unboundNotRun` says. `null` while the summary is not dormant.
  */
 export function dormantNotRun(summary: string | undefined): string | null {
   if (!remoteDormant(summary)) return null;
-  const pools = leaseWaitOf(summary);
-  return pools === null
+  const unbound = unboundNotRun(summary);
+  return unbound === null
     ? "not run: the remote is dormant; a code edit or `squeal run` starts it"
-    : `not run: the remote is dormant, waiting for a lease (${pools}); it runs once one is free`;
+    : `not run: ${unbound}`;
+}
+
+/**
+ * D21.4, D29.2 (row 026-70): why work of a stack bound to no pool is not
+ * started, from its summary: under `whenFull: "wait"` the lease it waits
+ * for and that it runs once a lease is claimed; under `"not-run"` the
+ * pools' state and that it is not run until the next code edit or `squeal
+ * run` (D23.1). `null` for any other summary.
+ */
+export function unboundNotRun(summary: string | undefined): string | null {
+  const pools = leaseWaitOf(summary);
+  if (pools !== null) {
+    return `the remote is dormant, waiting for a lease (${pools}); it runs once a lease is claimed`;
+  }
+  const full =
+    summary === undefined
+      ? null
+      : /^\S+ dormant: no pool free \((.*)\); not run until the next code edit or squeal run/.exec(
+          summary,
+        );
+  return full === null
+    ? null
+    : `no pool is free (${full[1] ?? ""}); it is not run until the next code edit or squeal run`;
 }
 
 /**

@@ -38,6 +38,9 @@ const B = "test/b.test.ts";
 const LEGACY = `agent37 ${DORMANT_TEXT}`;
 const STACK = "stack dormant: starts on first code edit or squeal run (local, lan-1, cloud)";
 const WAITING = "stack dormant: waiting for lease: local 2/2, cloud 6/6";
+/** D23.1: a stack bound to no pool under `whenFull: "not-run"`. */
+const NO_POOL =
+  'stack dormant: no pool free (local full 2/2; cloud full 6/6); not run until the next code edit or squeal run (whenFull "not-run")';
 /** Under `"remote-key"` with a machine record (`dormantLine`). */
 const NAMED =
   "agent37 (linux/x64, Node v26.13.0, dormant): starts on first code edit or squeal run";
@@ -112,9 +115,9 @@ describe("a listed dormant worktree keeps its dormant state (spec 026 D29.3)", (
     const header = readHeader(w.store, w.id);
     const dormant = "The remote is dormant: `squeal run` or a code edit starts it.";
     expect(headerLines(header, "squeal", "full").join("\n")).toContain(dormant);
-    expect(headerLines(header, "squeal", "news", { countsOwed: { lookupOnly: false } }).join("\n")).toContain(
-      dormant,
-    );
+    expect(
+      headerLines(header, "squeal", "news", { countsOwed: { lookupOnly: false } }).join("\n"),
+    ).toContain(dormant);
     expect(notCurrentText(header)).toBe(
       "; not current: 1 of 2 test files (1 unknown); remote dormant (starts on first code edit or squeal run)",
     );
@@ -179,12 +182,54 @@ describe("a listed dormant worktree keeps its dormant state (spec 026 D29.3)", (
       unknownTestFiles: { files: { reason: string }[] };
     };
     expect(lease.unknownTestFiles.files[0]?.reason).toBe(
-      "not run: the remote is dormant, waiting for a lease (local 2/2, cloud 6/6); it runs once one is free",
+      "not run: the remote is dormant, waiting for a lease (local 2/2, cloud 6/6); it runs once a lease is claimed",
     );
   });
 
+  it("squeal retry of a listed file stores its run, exits 0, and says why it is not started in each mode", async () => {
+    const cases = [
+      [
+        WAITING,
+        "not started: the remote is dormant, waiting for a lease (local 2/2, cloud 6/6); it runs once a lease is claimed",
+      ],
+      [
+        NO_POOL,
+        "not started: no pool is free (local full 2/2; cloud full 6/6); it is not run until the next code edit or squeal run",
+      ],
+    ] as const;
+    for (const [summary, why] of cases) {
+      const w = listed(summary);
+      const first = await cli(w.root, ["retry", B]);
+      expect(first.code, summary).toBe(0);
+      expect(first.out).toContain(
+        `Run queued: ${B} has no result at its inputs, ${why}; that is its one run at these inputs`,
+      );
+      expect(first.out).not.toMatch(/runs once in its turn|runs once one is free/);
+      const again = await cli(w.root, ["retry", B]);
+      expect(again.code).toBe(0);
+      expect(again.out).toContain(`${B} has a run asked at its inputs already, ${why}.`);
+
+      w.store.knownStates.upsertMany([
+        state(w.id, check(B, "b"), { outcome: "fail", summary: "boom", fingerprint: "f" }),
+      ]);
+      const failed = await cli(w.root, ["retry", B, "--reason", "load"]);
+      expect(failed.code).toBe(0);
+      expect(failed.out).toContain(`Retry queued (reason: load): ${B} is ${why}.`);
+    }
+    const reason = JSON.parse((await cli(listed(NO_POOL).root, ["status", "--json"])).out) as {
+      unknownTestFiles: { files: { reason: string }[] };
+    };
+    expect(reason.unknownTestFiles.files[0]?.reason).toBe(
+      "not run: no pool is free (local full 2/2; cloud full 6/6); it is not run until the next code edit or squeal run",
+    );
+
+    // A plain dormant remote keeps today's line: the retry is the wake.
+    const plain = await cli(listed(LEGACY).root, ["retry", B]);
+    expect(plain.out).toContain("It runs once in its turn");
+  });
+
   it("a listing wait on a listed dormant worktree settles at once", () => {
-    for (const summary of [LEGACY, NAMED, WAITING]) {
+    for (const summary of [LEGACY, NAMED, WAITING, NO_POOL]) {
       const w = listed(summary);
       expect(listingSettled(w.store, w.id, w.root, readHeader(w.store, w.id)), summary).toBe(true);
     }
