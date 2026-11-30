@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.673";
+  if (true) return "0.1.674";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -10531,9 +10531,25 @@ function unblock(ledger) {
   ledger.broken = false;
   return refs2;
 }
+function settleRecovered(ledger, failures, only2) {
+  const every = failures.get(null);
+  const freed = [];
+  for (const file of ledger.files.values()) {
+    if (file.blocked === null || !only2(file)) continue;
+    file.blocked = null;
+    if ((every ?? failures.get(file.ref.project)) !== void 0) continue;
+    clearUnknown(file);
+    ledger.touch(file);
+    freed.push(file.ref);
+  }
+  if (failures.size > 0) block(ledger, failures);
+  ledger.broken = [...ledger.files.values()].some((file) => file.blocked !== null);
+  if (freed.length > 0) ledger.settle(freed, NOTHING_CHANGED);
+}
 var init_failures2 = __esm({
   "src/core/scheduler/failures.ts"() {
     "use strict";
+    init_context();
     init_files();
   }
 });
@@ -18232,7 +18248,7 @@ function reloadPolicy(context2, ledger, changes) {
   }
   return applied;
 }
-async function fetchRunnerRetry(context2, ledger) {
+async function fetchRunnerRetry(context2, ledger, only2 = () => true) {
   if (!ledger.broken) return null;
   const bound = runnerPartBound(context2);
   const failures = /* @__PURE__ */ new Map();
@@ -18250,7 +18266,7 @@ async function fetchRunnerRetry(context2, ledger) {
   });
   const kept6 = listed15 === null ? null : new Set(listed15.map(testFileId));
   const blocked = [...ledger.files.values()].filter(
-    (file) => file.blocked !== null && (listed15 === null || kept6?.has(file.id) === true || !listsInFull(listed15, file.ref))
+    (file) => file.blocked !== null && only2(file) && (listed15 === null || kept6?.has(file.id) === true || !listsInFull(listed15, file.ref))
   ).map((file) => file.ref);
   const refs2 = [...(listed15 ?? []).filter((ref3) => !context2.keys.index.closure(ref3)), ...blocked];
   const closures = [];
@@ -18283,7 +18299,7 @@ async function keyRunnerRetry(context2, retry2, retouched = []) {
   touched2.push(...(await keys.trackUntracked()).map((change4) => change4.testFile));
   return [...touched2, ...retry2.refs, ...retouched];
 }
-function storeRunnerRetry(context2, ledger, retry2, touched2) {
+function storeRunnerRetry(context2, ledger, retry2, touched2, only2) {
   if (retry2.environments !== null) {
     recordImportGraph(context2, { environments: retry2.environments });
   }
@@ -18294,7 +18310,8 @@ function storeRunnerRetry(context2, ledger, retry2, touched2) {
   const resolved2 = retry2.closures.map((closure) => closure.testFile);
   storeClosures(context2, resolved2, { closures: retry2.closures });
   ledger.settle(touched2, NOTHING_CHANGED);
-  settleFailures(ledger, retry2.failures, true, NOTHING_CHANGED);
+  if (only2 === void 0) settleFailures(ledger, retry2.failures, true, NOTHING_CHANGED);
+  else settleRecovered(ledger, retry2.failures, only2);
 }
 async function readEnvironments(context2, failures, bound) {
   const read7 = () => context2.runner.environment();
@@ -72892,6 +72909,90 @@ var init_narrow_run = __esm({
   }
 });
 
+// src/core/scheduler/outage-recovery.ts
+function isRemoteOutageReason(reason2) {
+  return /\bremote \S+ (?:unreachable|refused)\b/.test(reason2);
+}
+function blockedFor(ledger, match2) {
+  for (const file of ledger.files.values()) {
+    if (file.blocked !== null && match2(file.blocked)) return true;
+  }
+  return false;
+}
+function blockedRequest(store, ledger, match2) {
+  if (!blockedFor(ledger, match2)) return false;
+  return readRetries(store).some((r) => {
+    if (r.end !== null) return false;
+    const file = ledger.file(r.testFile);
+    return file?.blocked != null && file.key === r.key && match2(file.blocked);
+  });
+}
+function outageRecoveryRequest(match2, claimed) {
+  const only2 = (file) => file.blocked !== null && match2(file.blocked);
+  return {
+    operation: "taking a remote's recovery",
+    start: { closed: 0 },
+    installWait: { atOnce: 0 },
+    runnerWork: {
+      whenPending: async (context2, ledger) => {
+        if (!blockedFor(ledger, match2)) return null;
+        const retry2 = await fetchRunnerRetry(context2, ledger, only2);
+        if (retry2 === null) return null;
+        let touched2 = [];
+        return {
+          key: async () => {
+            touched2 = await keyRunnerRetry(context2, retry2);
+          },
+          store: (held4) => storeRunnerRetry(context2, held4, retry2, touched2, only2)
+        };
+      }
+    },
+    store: {
+      stage: (context2, ledger) => {
+        const requeued = requeueMatching(ledger, match2);
+        const covered = [...requeued];
+        takeRetries(context2, ledger, (file) => {
+          covered.push(file);
+          claimed(file);
+        });
+        ledger.commit();
+        return { answer: requeued.length, covered };
+      },
+      record: { skip: "its answer carries no id: no wait reads its covered files" }
+    },
+    wake: {
+      coveredLanes: "a file it queued again joins its lane's next tier, as a retry's does"
+    }
+  };
+}
+function requeueMatching(ledger, match2) {
+  const files6 = [];
+  for (const file of ledger.files.values()) {
+    if (file.key === null || file.unknownKey !== file.key || file.unknownReason === null) continue;
+    if (file.blocked !== null || file.phase !== null) continue;
+    if (!match2(file.unknownReason)) continue;
+    clearUnknown(file);
+    ledger.touch(file);
+    files6.push(file);
+  }
+  if (files6.length > 0)
+    ledger.settle(
+      files6.map((f) => f.ref),
+      NOTHING_CHANGED
+    );
+  return files6;
+}
+var init_outage_recovery = __esm({
+  "src/core/scheduler/outage-recovery.ts"() {
+    "use strict";
+    init_records();
+    init_context();
+    init_files();
+    init_retries();
+    init_revision();
+  }
+});
+
 // src/core/scheduler/owed-at-start.ts
 function storeOwesAtStart(store, worktreeId, rows = store.testFileKeys.list(worktreeId)) {
   if (rows.some((row2) => row2.pending !== null)) return true;
@@ -76207,7 +76308,6 @@ var init_scheduler2 = __esm({
     init_commit_moment();
     init_context();
     init_deferred_keying();
-    init_files();
     init_focused();
     init_focused_record();
     init_group_tiers();
@@ -76223,6 +76323,7 @@ var init_scheduler2 = __esm({
     init_mutex();
     init_narrow_asks_row();
     init_narrow_run();
+    init_outage_recovery();
     init_owed_at_start();
     init_pool_wait();
     init_proven_observed();
@@ -77180,37 +77281,17 @@ var init_scheduler2 = __esm({
       /**
        * Row 026-32: queues again the `unknown` files whose recorded reason
        * `match`es and whose key is still the one they were marked at
-       * (`Scheduler.requeueUnknown`). A blocked file waits for its runner to
-       * recover (`settleFailures`); a queued or running one needs nothing.
+       * (`Scheduler.requeueUnknown`). Row 026-58: the files blocked for such a
+       * reason first get one runner retry (`outageRecoveryRequest`); another
+       * runner failure stays blocked; a queued or running file needs nothing.
        */
       async requeueUnknown(match2) {
         if (this.#closed || this.#context === null || this.#ledger === null) return 0;
-        const count5 = await this.#lock.run(async () => {
-          if (this.#closed) return 0;
-          const { ledger } = this.#started();
-          const refs2 = [];
-          for (const file of ledger.files.values()) {
-            if (file.key === null || file.unknownKey !== file.key || file.unknownReason === null)
-              continue;
-            if (file.blocked !== null || file.phase !== null) continue;
-            if (!match2(file.unknownReason)) continue;
-            clearUnknown(file);
-            ledger.touch(file);
-            refs2.push(file.ref);
-          }
-          if (refs2.length === 0) return 0;
-          ledger.settle(refs2, NOTHING_CHANGED);
-          try {
-            ledger.commit();
-          } catch (error) {
-            if (this.#busy === null || !isBusy(error)) {
-              this.#note(`could not record the re-queued unknown test files: ${String(error)}`);
-            }
-          }
-          return refs2.length;
-        }, "re-queueing recovered unknown test files");
-        if (count5 > 0) this.#pump();
-        return count5;
+        return this.#intake.take(this.#recovery(match2));
+      }
+      /** Row 026-58: the recovery of `match`'s outage, its claimed retries asked (row 018-12). */
+      #recovery(match2) {
+        return outageRecoveryRequest(match2, (file) => this.#requests.ask([file]));
       }
       /** Spec 004 D2 trigger (b); the slow tier still waits for pending fast work. */
       async requestSlowSuite() {
@@ -77236,7 +77317,18 @@ var init_scheduler2 = __esm({
       }
       /** `squeal retry` (001-368): queues the requests in the store that may run now. */
       requestRetries() {
-        return this.#afterWake(ALL_RUNNERS, () => this.#intake.take(retryRequest()), "retry");
+        return this.#afterWake(
+          ALL_RUNNERS,
+          async () => {
+            const context2 = this.#context;
+            const ledger = this.#ledger;
+            if (context2 !== null && ledger !== null && blockedRequest(context2.store, ledger, isRemoteOutageReason)) {
+              await this.#intake.take(this.#recovery(isRemoteOutageReason));
+            }
+            await this.#intake.take(retryRequest());
+          },
+          "retry"
+        );
       }
       /**
        * `takeRetries`, each retry it claims and queues asked (row 018-12): in a
@@ -91111,6 +91203,7 @@ function remotePlanning(context2) {
     }
     if (context2.ending()) throw new Error(`remote ${target}: its lane closed; not planned here`);
     if (context2.whenLost === "not-run") {
+      context2.notPlanned?.();
       throw new Error(`remote ${target} ${context2.why()}; not planned here (whenLost "not-run")`);
     }
     context2.opened();
@@ -92005,6 +92098,10 @@ function withRemoteLane(options) {
     ending: ending4,
     opened: () => {
       opened3 = true;
+    },
+    // Row 026-58: a planning call refused is an outage the next ready recovers from.
+    notPlanned: () => {
+      hadOutage = true;
     }
   }) : null;
   if (options.eager !== false) connect2();
@@ -93440,7 +93537,7 @@ __export(daemon_lane_exports, {
   REMOTE_SETTINGS_TOPIC: () => REMOTE_SETTINGS_TOPIC,
   REMOTE_TOPIC: () => REMOTE_TOPIC,
   createDaemonRemote: () => createDaemonRemote,
-  isRemoteOutageReason: () => isRemoteOutageReason,
+  isRemoteOutageReason: () => isRemoteOutageReason2,
   poolRemote: () => poolRemote,
   remoteLaneOf: () => remoteLaneOf,
   sleepsRemote: () => sleepsRemote,
@@ -93449,9 +93546,6 @@ __export(daemon_lane_exports, {
   withDaemonRemoteLane: () => withDaemonRemoteLane,
   withRemoteRelease: () => withRemoteRelease
 });
-function isRemoteOutageReason(reason2) {
-  return /\bremote \S+ (?:unreachable|refused)\b/.test(reason2);
-}
 function sleepsRemote(adapter) {
   return typeof adapter.sleepRemote === "function";
 }
@@ -93828,7 +93922,7 @@ function withDaemonRemoteLane(options) {
   adapter.sleepRemote = () => remote.sleepRemote();
   return withRemoteRelease(adapter, remote);
 }
-var REMOTE_TOPIC, REMOTE_SETTINGS_TOPIC, REMOTE_REPOSITORY_TOPIC, REMOTE_COMMANDS_TOPIC, REMOTE_DISK_TOPIC, DORMANT_TEXT2;
+var REMOTE_TOPIC, REMOTE_SETTINGS_TOPIC, REMOTE_REPOSITORY_TOPIC, REMOTE_COMMANDS_TOPIC, REMOTE_DISK_TOPIC, isRemoteOutageReason2, DORMANT_TEXT2;
 var init_daemon_lane = __esm({
   "src/core/runner-host/remote/daemon-lane.ts"() {
     "use strict";
@@ -93838,6 +93932,7 @@ var init_daemon_lane = __esm({
     init_git_index();
     init_environment();
     init_deferred_keying();
+    init_outage_recovery();
     init_remote_status();
     init_runner();
     init_vitest_host();
@@ -93858,6 +93953,7 @@ var init_daemon_lane = __esm({
     REMOTE_REPOSITORY_TOPIC = "remote-lane:repository";
     REMOTE_COMMANDS_TOPIC = "remote-lane:commands";
     REMOTE_DISK_TOPIC = "remote-lane:disk";
+    isRemoteOutageReason2 = isRemoteOutageReason;
     DORMANT_TEXT2 = DORMANT_TEXT;
   }
 });
@@ -97480,6 +97576,7 @@ function overrunText(o) {
 }
 
 // src/core/status/next-step.ts
+var LOST_REMOTE = /\bremote \S+ (?:unreachable|refused)\b.*\(whenLost "not-run"\)/;
 var NOT_INTERRUPTED = "no command runs {it} sooner (a running tier is not interrupted)";
 var SHOWS_RUN = "{command} shows its run and the run log";
 var NOT_YIELDING = "no command runs {it} sooner (a running tier that does not yield is waited for)";
@@ -97563,15 +97660,7 @@ function nextStep(s, context2 = { named: true }) {
         }
       };
     case "runner":
-      return {
-        reason: s.reason,
-        short: "no key, a runner call failed",
-        step: {
-          kind: "command",
-          args: "run --all --wait",
-          text: "the next edit or {command} calls the runner again"
-        }
-      };
+      return runnerStep(s.reason);
     case "no-install":
       return same2(
         "no dependencies are installed in this worktree",
@@ -97607,6 +97696,24 @@ function nextStep(s, context2 = { named: true }) {
         text: "{command} waits for it"
       });
   }
+}
+function runnerStep(reason2) {
+  if (LOST_REMOTE.test(reason2)) {
+    return {
+      reason: reason2,
+      short: 'left unknown by a lost remote (whenLost "not-run")',
+      step: { kind: "retry", note: ", asking the remote again: while it is lost nothing runs" }
+    };
+  }
+  return {
+    reason: reason2,
+    short: "no key, a runner call failed",
+    step: {
+      kind: "command",
+      args: "run --all --wait",
+      text: "the next edit or {command} calls the runner again"
+    }
+  };
 }
 function slowStep(s) {
   const when = s.pausesOnly === true ? "when the agent pauses" : "after the fast tests";
@@ -105341,6 +105448,7 @@ init_reverse_index();
 init_text();
 
 // src/cli/remote-outage-text.ts
+init_reverse_index();
 init_notes();
 init_unknown_files();
 init_header();
@@ -105413,6 +105521,24 @@ function listingOutage(store, worktreeId, keys, paths = []) {
   const unlisted6 = header2.testFilesListed !== true || header2.runnerPartPending === true || keys.length === 0;
   return unlisted6 ? storeOutage(store, worktreeId, paths, true) : null;
 }
+function fileOutage(store, worktreeId, reason2) {
+  const direct2 = reason2 === null ? null : reasonOutage(reason2);
+  if (reason2 === null || direct2 === null) return null;
+  const summary = readRemoteSummary(store, worktreeId);
+  const down = outageOf({ summary, notes: readDaemonNotes(store, worktreeId), reasons: [reason2] });
+  if (down !== null) return { outage: down, now: null };
+  const state = summaryState(summary)?.state ?? null;
+  return { outage: direct2, now: state === null || DOWN.has(state) ? null : state };
+}
+function heldRunText(o) {
+  if (o.now === null) {
+    return `${outageText(o.outage)}; when it is ready again is not known. This request asks the daemon to try the remote once more now; once it is ready, the asked run starts with no new request.`;
+  }
+  const { remote, state, since, reason: reason2 } = o.outage;
+  const at2 = since === null ? "" : ` since ${since}`;
+  const why2 = reason2 === null ? "" : ` (${reason2})`;
+  return `it has no result because remote ${remote} was ${state}${at2}${why2} and nothing ran here in its place (${NOT_RUN2}); the remote reads ${o.now} now, so this request asks the daemon to call it again, and the asked run starts once it answers.`;
+}
 function outageText(o) {
   const since = o.since === null ? "" : ` since ${o.since}`;
   const reason2 = o.reason === null ? "" : ` (${o.reason})`;
@@ -105420,7 +105546,8 @@ function outageText(o) {
 }
 function recoveryText(command, paths, listed15) {
   const wait = `\`${command} status --wait 60000 ${paths}\` waits for ${listed15 ? "the result" : "the listing and the result"}`;
-  return listed15 ? `check \`${command} status\`; once the remote is ready, ${retryText3(command, paths)} and ${wait}` : `check \`${command} status\`; once the remote is ready, ${wait}`;
+  const check3 = `check \`${command} status\`; when the remote is ready again is not known`;
+  return listed15 ? `${check3}; once it is ready, ${retryText3(command, paths)} and ${wait}` : `${check3}; once it is ready, ${wait}`;
 }
 function retryText3(command, paths) {
   return `\`${command} retry ${paths}\` runs them again`;
@@ -105429,17 +105556,35 @@ function waitOutage(wait) {
   const unlisted6 = wait.result.testFilesListed === false;
   const held4 = wait.files.filter((f) => f.state !== "current");
   if (!unlisted6 && held4.length === 0) return null;
+  const listed15 = new Map(
+    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.reason])
+  );
   return snapshotOutage(
     wait.result,
-    held4.map((f) => f.unknown?.reason),
+    held4.map((f) => f.unknown?.reason ?? listed15.get(testFileId(f.testFile))),
     unlisted6
   );
 }
 function namedRemoteLines(wait, command) {
   const o = waitOutage(wait);
-  if (o === null) return [];
+  if (o === null) return healedLines(wait, command);
   const listed15 = wait.result.testFilesListed !== false;
   return [`Remote: ${outageText(o)}; ${recoveryText(command, namedPaths(wait), listed15)}.`];
+}
+function healedLines(wait, command) {
+  const now = summaryState(wait.result.remote);
+  if (now === null || DOWN.has(now.state)) return [];
+  const listed15 = new Map(
+    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.reason])
+  );
+  const lost = wait.files.filter((f) => f.state !== "current").map((f) => f.unknown?.reason ?? listed15.get(testFileId(f.testFile)) ?? null).map((r) => r === null ? null : reasonOutage(r)).find((o) => o !== null && sameRemote(now.remote, o.remote));
+  if (lost == null) return [];
+  const since = lost.since === null ? "" : ` since ${lost.since}`;
+  const reason2 = lost.reason === null ? "" : ` (${lost.reason})`;
+  const paths = namedPaths(wait);
+  return [
+    `Remote: remote ${lost.remote} was ${lost.state}${since}${reason2}, and nothing ran here in its place (${NOT_RUN2}); it reads ${now.state} now: \`${command} retry ${paths}\` asks it again and \`${command} status --wait 60000 ${paths}\` waits for the result.`
+  ];
 }
 var proofRecoveryText = "the side stays unknown; run the proof again once the remote is ready";
 function sideOutageText(why2) {
@@ -124344,7 +124489,7 @@ var Daemon = class {
       });
       const {
         createDaemonRemote: createDaemonRemote2,
-        isRemoteOutageReason: isRemoteOutageReason2,
+        isRemoteOutageReason: isRemoteOutageReason3,
         vitestOver: vitestOver2,
         vitestRemoteStart: vitestRemoteStart2,
         withRemoteRelease: withRemoteRelease2
@@ -124368,7 +124513,7 @@ var Daemon = class {
         // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
         // files left unknown by that outage so they heal automatically.
         onRecovered: () => {
-          void this.#loop?.scheduler.requeueUnknown?.(isRemoteOutageReason2).then((count5) => {
+          void this.#loop?.scheduler.requeueUnknown?.(isRemoteOutageReason3).then((count5) => {
             if (count5 > 0) this.#log(`remote recovery: re-queued ${count5} unknown test file(s)`);
           }).catch(
             (error) => this.#log(`remote recovery: could not re-queue unknown files: ${message(error)}`)
@@ -141752,13 +141897,21 @@ async function askLine(store, row2, where3, reason2, asker, load) {
     }
     const answer5 = await write5(() => askNoResultRun(store, ask2));
     if (isBusyAnswer(answer5)) return busyLine("Not queued", shown3, answer5);
+    const why2 = unknownWhy(store, row2, own2, where3, states);
+    const held4 = fileOutage(store, worktreeId, why2);
     if (answer5.kind === "joined") {
       return {
         ok: true,
-        text: `${shown3} has a run asked at its inputs already, pending, so nothing more is queued. ${waitText3(shown3)}`
+        text: held4 === null ? `${shown3} has a run asked at its inputs already, pending, so nothing more is queued. ${waitText3(shown3)}` : `${shown3} has a run asked at its inputs already, not started: ${heldRunText(held4)} ${waitText3(shown3)}`
       };
     }
-    const state = noResultText(store, row2, own2, where3, states);
+    const state = noResultText(own2, why2);
+    if (held4 !== null) {
+      return {
+        ok: true,
+        text: `Run queued: ${shown3} has no result at its inputs (${state}), not started: ${heldRunText(held4)} ${waitText3(shown3)}`
+      };
+    }
     const whatever = reason2 === null ? "" : ", whatever the reason";
     return {
       ok: true,
@@ -141799,13 +141952,15 @@ function waitText3(shown3) {
 function retryWaitText(shown3) {
   return `squeal status --wait 60000 ${shown3} waits for its result; the wait leaves the retry at its normal priority.`;
 }
-function noResultText(store, row2, own2, { root, worktreeId }, states) {
+function noResultText(own2, why2) {
   if (own2.length > 0 && own2.every((s) => s.validity !== "unknown")) {
     return "stale: its last result is at other inputs";
   }
-  const why2 = unknownReasons(store, worktreeId, states, root, Date.now()).of(row2, own2).reason;
   const line = why2?.split("\n")[0]?.trim() || "no reason was kept";
   return `unknown: ${cap(line, SUMMARY_MAX_CHARS)}`;
+}
+function unknownWhy(store, row2, own2, { root, worktreeId }, states) {
+  return unknownReasons(store, worktreeId, states, root, Date.now()).of(row2, own2).reason;
 }
 function spentLine(shown3, record2) {
   const how2 = record2.end === null ? "it is still pending" : `${outcomeText(record2.end.outcome)}`;
