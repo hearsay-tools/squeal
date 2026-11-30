@@ -19,6 +19,7 @@ import { createBlobCache, createInstalledFingerprintCache } from "./blob-cache.j
 import type { CommandsThere } from "./commands-there.js";
 import { type RemoteHost, RemoteRefusal } from "./connect.js";
 import { recordsWithout } from "./coverage.js";
+import { DiskRefusal } from "./disk-recheck.js";
 import { memoCommandRoute } from "./lane-commands.js";
 import { compareRemoteEnvironment } from "./lane-compare.js";
 import { type Planning, remotePlanning } from "./lane-planning.js";
@@ -315,6 +316,8 @@ type State =
       readonly since: number;
       readonly retryAt: number;
       readonly refused: boolean;
+      /** Row 026-59: a slow disk refused it; the next connect, from `retryAt`, measures it again. */
+      readonly diskCheck: boolean;
     };
 
 /** What a tier's remote run came to (`remoteRun`). */
@@ -376,7 +379,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       installedDependencies: "",
       allowlist: [],
     });
-  let state: State = { kind: "down", since: now(), retryAt: 0, refused: false };
+  let state: State = { kind: "down", since: now(), retryAt: 0, refused: false, diskCheck: false };
   let failures = 0;
   let notRun = 0;
   /** Row 026-30: files were left not run since the lane was last ready (`onRecovered`). */
@@ -454,7 +457,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
    * Row 026-23: a `host` already down, or one the lane moved on from, is
    * only closed: no second failure, no new reason, no newer host down.
    */
-  const down = (reason: string, refused: boolean, host?: RemoteHost) => {
+  const down = (reason: string, refused: boolean, host?: RemoteHost, recheckAt?: number) => {
     void host?.adapter.close().catch(() => {});
     if (host !== undefined && host !== standing) return;
     standing = null;
@@ -462,7 +465,9 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     const since = state.kind === "down" ? state.since : now();
     const wait = backoff[Math.min(failures, backoff.length - 1)] ?? 0;
     why = reason;
-    state = { kind: "down", since, retryAt: now() + wait, refused };
+    // Row 026-59: no reconnect before a slow disk's recheck, which would only meet its refusal again.
+    const retryAt = Math.max(now() + wait, recheckAt ?? 0);
+    state = { kind: "down", since, retryAt, refused, diskCheck: recheckAt !== undefined };
     failures++;
     if (!refused) options.lost?.();
     options.log(`remote ${target}: ${reason}`);
@@ -493,6 +498,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
           down(
             error instanceof Error ? error.message : String(error),
             error instanceof RemoteRefusal,
+            undefined,
+            error instanceof DiskRefusal ? error.recheckAt : undefined,
           );
         }
       });
@@ -1227,7 +1234,11 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         return { state: "ready", ...(provenAt === null ? {} : { provenAt }), ...machine };
       default:
         if (closed || !tried) return { state: "not connected" };
-        return { state: state.refused ? "refused" : "unreachable", reason: why };
+        if (!state.refused) return { state: "unreachable", reason: why };
+        // Row 026-59: the next disk check, not the connection backoff, is named.
+        return state.diskCheck
+          ? { state: "refused", reason: why, nextCheckAt: state.retryAt }
+          : { state: "refused", reason: why };
     }
   };
 
@@ -1422,7 +1433,13 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       comparing = null;
       standing = null;
       closed = true;
-      state = { kind: "down", since: now(), retryAt: Number.POSITIVE_INFINITY, refused: false };
+      state = {
+        kind: "down",
+        since: now(),
+        retryAt: Number.POSITIVE_INFINITY,
+        refused: false,
+        diskCheck: false,
+      };
       closing.abort();
       // A connect in flight ends too; it closes any host it reaches later (`compareFirst`).
       await Promise.allSettled([connecting, host?.adapter.close(), here.close()]);

@@ -158,7 +158,7 @@ export interface DaemonRemoteOptions {
    * (`RemoteLaneOptions.provenObserved`). Absent: every observed path.
    */
   readonly provenObserved?: ProvenObserved;
-  /** The clock of leases and slots; absent, `Date.now`. For tests. */
+  /** The clock of leases, slots, the disk check and the lanes' retries; absent, `Date.now`. For tests. */
   readonly now?: () => number;
   /** D15.4, D19.5: the heartbeat of leases and slots; absent, `HEARTBEAT_MS`. For tests. */
   readonly heartbeatMs?: number;
@@ -429,6 +429,7 @@ export function poolRemote(context: PoolContext): PoolRemote {
               reports,
               degradedDisk,
               released,
+              sleepsOnIdle: share.current()?.capabilities.sleepOnIdle === true,
             }),
     );
   };
@@ -586,6 +587,8 @@ function laneOver<R extends RunnerAdapter>(
     remoteLabel: () => share.current()?.id ?? target,
     eager: context.eager,
     lanes: tiers,
+    // Row 026-59: the lane's retry and the disk's recheck read one clock.
+    ...(options.now === undefined ? {} : { now: options.now }),
     // A lane made per pass waits for its connect while the machine is known awake; while it is
     // asleep or lost, its first tier runs here as the connect goes on, not after a failing one.
     ...(spec.perPass === true && share.awake() ? { awaitConnect: true } : {}),

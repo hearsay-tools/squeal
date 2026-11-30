@@ -35,6 +35,11 @@ export interface LaneReport {
   readonly provenAt?: number;
   /** Under `remote-key`, the remote machine its results are keyed to: `linux/x64, Node v26.13.0`. */
   readonly machine?: string;
+  /**
+   * Row 026-59: a slow disk refused it; from this time the next run or wait
+   * connects again and measures the disk.
+   */
+  readonly nextCheckAt?: number;
 }
 
 export interface SummaryInput {
@@ -51,18 +56,26 @@ export interface SummaryInput {
   readonly degradedDisk: string | null;
   /** The daemon's exit released the machine. */
   readonly released: boolean;
+  /** Row 026-59: the machine sleeps on idle, so `squeal remote sleep` ends its refused incarnation. */
+  readonly sleepsOnIdle?: boolean;
 }
 
 /** The state and reason of the remote: the worst of its lanes, a refusal first. */
 export function remoteState(input: SummaryInput): {
   readonly state: RemoteState;
   readonly reason?: string;
+  /** Row 026-59: a slow disk's refusal: when the next run or wait measures it again. */
+  readonly nextCheckAt?: number;
 } {
   if (input.released) return { state: "released" };
   const { reports } = input;
   for (const state of ["refused", "unreachable"] as const) {
     const found = reports.find((r) => r.state === state);
-    if (found !== undefined) return { state, ...reasonOf(found.reason) };
+    if (found === undefined) continue;
+    const checks = reports.flatMap((r) => (r.nextCheckAt === undefined ? [] : [r.nextCheckAt]));
+    const next =
+      state === "refused" && checks.length > 0 ? { nextCheckAt: Math.min(...checks) } : {};
+    return { state, ...reasonOf(found.reason), ...next };
   }
   if (reports.some((r) => r.state === "connecting")) return { state: "connecting" };
   if (reports.some((r) => r.state === "ready")) {
@@ -80,13 +93,14 @@ export function remoteState(input: SummaryInput): {
  * planning remote; environment match-local; proven at <ISO time>`.
  */
 export function remoteSummaryLine(input: SummaryInput): string {
-  const { state, reason } = remoteState(input);
+  const { state, reason, nextCheckAt } = remoteState(input);
   const who = input.machine === null ? input.provider : `${input.provider} ${input.machine}`;
   const keyed = input.reports.find((r) => r.machine !== undefined)?.machine;
   const proven = input.reports.flatMap((r) => (r.provenAt === undefined ? [] : [r.provenAt]));
   const last = state === "awake" || state === "degraded-disk" ? Math.max(...proven) : null;
   return [
     `${who}: ${state}${reason === undefined ? "" : ` (${reason})`}`,
+    ...(nextCheckAt === undefined ? [] : [nextCheckText(nextCheckAt, input.sleepsOnIdle === true)]),
     `${listText(input.lanes)} runs of ${input.runners.join(", ")}`,
     `planning ${input.planning}`,
     `environment ${input.environmentMode}${keyed === undefined ? "" : ` (${keyed})`}`,
@@ -94,6 +108,29 @@ export function remoteSummaryLine(input: SummaryInput): string {
       ? []
       : [`proven at ${new Date(last).toISOString()}`]),
   ].join("; ");
+}
+
+/**
+ * Row 026-59: the summary's part that names a slow disk's next check, `disk
+ * measured again at the first run or wait from <ISO>`, and on a machine that
+ * sleeps on idle `, or at once after squeal remote sleep`; `nextCheckOf` reads it.
+ */
+export function nextCheckText(at: number, sleepsOnIdle: boolean): string {
+  const force = sleepsOnIdle ? `, ${FORCE_TEXT}` : "";
+  return `${NEXT_CHECK_TEXT} ${new Date(at).toISOString()}${force}`;
+}
+
+const NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
+const FORCE_TEXT = "or at once after squeal remote sleep";
+const NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
+
+/** Row 026-59: the next disk check a summary line names (`nextCheckText`); `null`: none. */
+export function nextCheckOf(
+  summary: string | undefined,
+): { readonly at: string; readonly force: boolean } | null {
+  const m = summary === undefined ? null : NEXT_CHECK.exec(summary);
+  if (m === null) return null;
+  return { at: m[1] as string, force: m[2] !== undefined };
 }
 
 function reasonOf(reason: string | undefined): { reason?: string } {

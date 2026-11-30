@@ -1,13 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it, onTestFinished } from "vitest";
@@ -21,26 +13,20 @@ import {
   type DaemonRemote,
 } from "../../../src/core/runner-host/remote/daemon-lane.js";
 import type { DiskProbe } from "../../../src/core/runner-host/remote/disk-check.js";
-import {
-  FreshMachine,
-  MachineEnding,
-  shareMachine,
-} from "../../../src/core/runner-host/remote/machine-share.js";
+import { FreshMachine, MachineEnding } from "../../../src/core/runner-host/remote/machine-share.js";
 import {
   readMachines,
   recordMachine,
 } from "../../../src/core/runner-host/remote/machines-store.js";
-import type { MachineRequest } from "../../../src/core/runner-host/remote/provider.js";
 import {
-  type RemoteLane,
   type RemoteRunner,
   remoteSettingsPath,
 } from "../../../src/core/runner-host/remote/settings.js";
 import type { SshTarget } from "../../../src/core/runner-host/remote/ssh.js";
-import type { AbsolutePath } from "../../../src/core/types/common.js";
 import { DEFAULT_POLICY } from "../../../src/core/types/policy.js";
 import type { RunnerAdapter, RunOptions } from "../../../src/core/types/runner.js";
 import { POLICY, REPORT } from "../fake-channel.js";
+import { commandHooks, disk, type MachineExtra, slowShare } from "./command-machine-fixture.js";
 import { until } from "./lane-fixture.js";
 import { fake, PROJECTS, refOf, servedHosts, VERSION } from "./share-fixture.js";
 
@@ -58,75 +44,6 @@ const scratch = mkdtempSync(join(tmpdir(), "squeal-machine-share-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 let n = 0;
-
-/** A disk probe's answer: every write at `ms`. */
-const disk = (ms: number): DiskProbe => ({ medianMs: ms, samplesMs: Array(20).fill(ms) });
-
-interface MachineExtra {
-  /** What `acquire` prints beside its id and destination. Default: sleeps on idle. */
-  readonly answer?: Record<string, unknown>;
-  /** Each disk probe's answer in turn, the last repeating. Default: a healthy disk. */
-  readonly disks?: readonly DiskProbe[];
-  /** How many `release` calls fail first, as a provider's HTTP 503 would. Default: none. */
-  readonly releaseFails?: number;
-  /** How long each `release` call takes. Default: no wait. */
-  readonly releaseMs?: number;
-}
-
-/** A `command` machine's hooks in `dir`, each logging its call; `release` its reason too. */
-function commandHooks(dir: string, extra: MachineExtra) {
-  const calls = join(dir, "calls.log");
-  const reasons = join(dir, "reasons.log");
-  const hook = (name: string, body = "") => {
-    const path = join(dir, `${name}.mjs`);
-    writeFileSync(
-      path,
-      `import { appendFileSync } from "node:fs";
-appendFileSync(${JSON.stringify(calls)}, "${name} " + Date.now() + "\\n");
-${body}`,
-    );
-    return [process.execPath, path];
-  };
-  const answer = {
-    v: 1,
-    id: "lan",
-    destination: "dev@lan-box",
-    sleepOnIdle: true,
-    ...extra.answer,
-  };
-  const release = `import { readFileSync } from "node:fs";
-appendFileSync(${JSON.stringify(reasons)}, process.env.SQUEAL_RELEASE_REASON + "\\n");
-const count = readFileSync(${JSON.stringify(reasons)}, "utf8").trim().split("\\n").length;
-await new Promise((resolve) => setTimeout(resolve, ${extra.releaseMs ?? 0}));
-if (count <= ${extra.releaseFails ?? 0}) {
-  console.error("HTTP 503 Service Unavailable");
-  process.exit(1);
-}`;
-  const lines = (file: string): string[] => {
-    try {
-      return readFileSync(file, "utf8").trim().split("\n");
-    } catch {
-      return [];
-    }
-  };
-  return {
-    providerConfig: {
-      acquire: hook("acquire", `console.log(${JSON.stringify(JSON.stringify(answer))});`),
-      wake: hook("wake"),
-      sleep: hook("sleep"),
-      release: hook("release", release),
-    },
-    calls: (): string[] => lines(calls).map((line) => line.split(" ")[0] ?? ""),
-    /** Each `release` call's reason. */
-    reasons: (): string[] => lines(reasons),
-    callAt: (name: string): number =>
-      Number(
-        lines(calls)
-          .find((line) => line.startsWith(`${name} `))
-          ?.split(" ")[1],
-      ),
-  };
-}
 
 function machine(entry: Record<string, unknown> = {}, extra: MachineExtra = {}) {
   const dir = join(scratch, `m${++n}`);
@@ -543,70 +460,6 @@ describe("the connect-time disk check (row 026-13, spec 026 D11)", () => {
     expect(readMachines(m.env).machines).toHaveLength(1);
   });
 });
-
-/**
- * Review 0.1.620 B2, S1: a machine share by itself over a `command`
- * machine, its disk check refusing a slow disk; `probe` counts each
- * measurement.
- */
-function slowShare(extra: MachineExtra = {}) {
-  const dir = join(scratch, `s${++n}`);
-  mkdirSync(dir, { recursive: true });
-  const hooks = commandHooks(dir, extra);
-  const env = {
-    XDG_STATE_HOME: join(dir, "state"),
-    HOME: join(dir, "home"),
-    PATH: process.env.PATH,
-  };
-  const lane: RemoteLane = {
-    provider: "command",
-    providerConfig: { ...hooks.providerConfig, node: "node", cache: ".squeal-remote" },
-    runners: ["vitest"],
-    lanes: ["background"],
-    planning: "local",
-    coverage: "off",
-    environmentMode: "match-local",
-    diskCheck: { enabled: true, maxWriteMs: 10, onSlowDisk: "refuse" },
-    whenLost: "local",
-    node: "node",
-    cache: ".squeal-remote",
-  };
-  const logs: string[] = [];
-  const request: MachineRequest = {
-    repositoryKey: dir,
-    worktreeId: `w${n}`,
-    worktreeRoot: dir as AbsolutePath,
-    commonDir: join(dir, ".git") as AbsolutePath,
-    remoteUrls: [],
-    // A command machine's hooks are given it; none of them reads it.
-    nodeVersion: "v24.0.0",
-    log: (line) => logs.push(line),
-    env,
-  };
-  const share = shareMachine({ lane, request, env });
-  onTestFinished(() => share.release());
-  let probes = 0;
-  const disks = extra.disks ?? [disk(40)];
-  const probe = async () => disks[Math.min(++probes, disks.length) - 1] as DiskProbe;
-  return {
-    ...hooks,
-    share,
-    logs,
-    probes: () => probes,
-    tracked: () => readMachines(env).machines,
-    /** The machine reached, and its disk check's rejection. */
-    check: async () => {
-      const { machine } = await share.reach();
-      return {
-        machine,
-        error: await share.checkDisk(machine, probe).then(
-          () => null,
-          (e) => e,
-        ),
-      };
-    },
-  };
-}
 
 /** A refusal that keeps the machine: no replacement follows it. */
 const keptRefusal = (error: unknown) =>

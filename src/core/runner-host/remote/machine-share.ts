@@ -2,6 +2,7 @@ import type { AbsolutePath } from "../../types/common.js";
 import type { RemoteSleepOutcome } from "../../types/daemon.js";
 import { RemoteRefusal } from "./connect.js";
 import { type DiskProbe, judgeDisk } from "./disk-check.js";
+import { DISK_RECHECK_MS, DiskRefusal, replacementBudget } from "./disk-recheck.js";
 import type { LaneSleep } from "./lane.js";
 import { HEARTBEAT_MS } from "./lease.js";
 import { claimBeforeUse } from "./machine-claim.js";
@@ -80,8 +81,12 @@ import { closeMaster, controlSocket, multiplexed, type SshTarget } from "./ssh.j
  * sleeps on idle (a managed cloud instance) is replaced once first: it is
  * released as removed, and the next connect acquires a fresh one.
  *
- * Review 0.1.620 B2, S1: the verdict, a refusal too, holds for the whole
- * incarnation, so a second lane or a reconnect measures nothing. A slow
+ * Review 0.1.620 B2, S1: the verdict holds for the whole incarnation, so a
+ * second lane or a reconnect measures nothing. Row 026-59 (#330): a
+ * refusal holds until its recheck is due (`DISK_RECHECK_MS` after its
+ * measurement, `DiskRefusal.recheckAt`); the next connect then measures the
+ * disk again. A machine that sleeps on idle, acquired or woken, is replaced
+ * within `replacementBudget`: once per check, a bounded number an hour. A slow
  * machine stays the share's, and tracked, until its removal succeeded:
  * when it fails the machine is refused, not replaced, and the daemon's
  * exit, which waits for a removal in flight, removes it again.
@@ -243,16 +248,22 @@ export function shareMachine(options: ShareOptions): MachineShare {
   let queue: Promise<unknown> = Promise.resolve();
   /** A sleep in flight, which the daemon's exit waits for. */
   let sleeping: Promise<unknown> = Promise.resolve();
-  /** D11: each acquire or wake starts an incarnation; S1: its disk verdict, a refusal's reason or none. */
+  /**
+   * D11: each acquire or wake starts an incarnation; S1: its disk verdict, a
+   * refusal's reason or none. Row 026-59: a refusal's, until `recheckAt`.
+   */
   let incarnation = 0;
-  let verdict: { readonly at: number; readonly refusal: string | null } | null = null;
+  let verdict: {
+    readonly at: number;
+    readonly refusal: string | null;
+    readonly recheckAt: number;
+  } | null = null;
   /** B2: a slow machine's removal in flight, which the daemon's exit waits for. */
   let removing: Promise<unknown> | null = null;
   /** B2: the machine whose removal failed: the daemon's exit removes it again. */
   let unremoved: RemoteMachine | null = null;
-  /** The incarnation acquired by this daemon, which a slow disk may replace once. */
-  let acquiredAt = -1;
-  let replaced = false;
+  /** Row 026-59: the replacements of slow machines, bounded. */
+  const budget = replacementBudget();
   let degraded = false;
   /** N1: remote runs holding the Git lease, and the refresh that waits for none or writes now. */
   let leased = 0;
@@ -516,7 +527,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
       );
       // Acquired during the exit too: recorded, and `release` waits for this and releases it.
       machine = acquired;
-      acquiredAt = ++incarnation;
+      incarnation++;
       if (leased) await recordAcquired(acquired, claimed);
       else track(() => recordMachine(recordOf(acquired, request, now(), template), env));
       if (released) throw refused();
@@ -591,8 +602,10 @@ export function shareMachine(options: ShareOptions): MachineShare {
   const checkDisk = async (m: RemoteMachine, probe: () => Promise<DiskProbe>) => {
     const at = incarnation;
     if (verdict?.at === at && machine === m) {
-      if (verdict.refusal === null) return;
-      throw new RemoteRefusal(verdict.refusal);
+      const { refusal, recheckAt } = verdict;
+      if (refusal === null) return;
+      // Row 026-59: a refusal holds until its recheck is due; then the disk is measured again.
+      if (now() < recheckAt) throw new DiskRefusal(refusal, recheckAt);
     }
     const judged = await judgeDisk(lane.diskCheck, probe);
     if (judged.kind === "unmeasured") {
@@ -605,20 +618,27 @@ export function shareMachine(options: ShareOptions): MachineShare {
         request.log(`remote machine ${m.id}: disk ${judged.probe.medianMs.toFixed(2)} ms/sync`);
         diskNote(m, null);
       }
-      verdict = { at, refusal: null };
+      verdict = { at, refusal: null, recheckAt: Number.POSITIVE_INFINITY };
       return;
     }
     request.log(`remote machine ${m.id}: ${judged.text}`);
     if (lane.diskCheck.onSlowDisk === "warn") {
       diskNote(m, `${judged.text}; runs go there anyway (onSlowDisk "warn")`);
-      verdict = { at, refusal: null };
+      verdict = { at, refusal: null, recheckAt: Number.POSITIVE_INFINITY };
       return;
     }
-    const fresh = acquiredAt === at && m.capabilities.sleepOnIdle && !replaced;
-    if (fresh && machine === m && !released && removing === null) await replace(m, judged.text);
+    const measuredAt = now();
+    if (m.capabilities.sleepOnIdle && machine === m && !released && removing === null) {
+      const kept = budget.refusal(measuredAt);
+      if (kept === null) {
+        budget.spend(measuredAt);
+        await replace(m, judged.text);
+      } else request.log(`remote machine ${m.id} kept: ${kept}`);
+    }
     diskNote(m, `${judged.text}; refused (onSlowDisk "refuse")`);
-    verdict = { at, refusal: judged.text };
-    throw new RemoteRefusal(judged.text);
+    const recheckAt = measuredAt + DISK_RECHECK_MS;
+    verdict = { at, refusal: judged.text, recheckAt };
+    throw new DiskRefusal(judged.text, recheckAt);
   };
 
   /**
@@ -650,7 +670,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
       removing = null;
     }
     machine = null;
-    replaced = true;
+    if (unremoved === m) unremoved = null;
     verdict = null;
     if (shareable(m)) {
       lease.drop();
