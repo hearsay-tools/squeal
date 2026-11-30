@@ -73,8 +73,13 @@ export interface SessionPlan {
   readonly store: boolean;
   readonly parts: readonly NamedPart[];
   readonly rerunFailures: boolean;
-  /** When the durations store closes (base: before report; files: after keep). */
-  readonly closeDurations: "after-collect" | "after-keep";
+  /**
+   * When the durations store closes after a run with the stores: `after-collect`
+   * (base: before `report`), or `by-caller` (files: the caller closes it through
+   * the result's `closeDurations`, after its keep and its kept and not-kept sets).
+   * A refusal, a collector error and a run without the stores close it here.
+   */
+  readonly closeDurations: "after-collect" | "by-caller";
   /** The collector event kinds `listen` owns; work for any other kind is skipped. */
   readonly kinds: ReadonlySet<GateEvent["kind"]>;
   /** Ordered event listener (wrapped with `orderedStream` by the entry point). */
@@ -99,6 +104,8 @@ export type SessionResult =
       readonly kept?: () => readonly KeptAt[];
       readonly notKept?: () => ReadonlyMap<string, string>;
       keep(): Promise<void>;
+      /** Closes the durations store when the plan left it to the caller; else nothing is open. */
+      closeDurations(): void;
     };
 
 /**
@@ -124,7 +131,8 @@ export async function runSession(plan: SessionPlan): Promise<SessionResult> {
   if (!plan.store) {
     try {
       const evidence = await collectEvidence(plan.root, changed, options);
-      return { kind: "collected", changed, policy, evidence, keep: async () => {} };
+      const done = { keep: async () => {}, closeDurations: () => {} };
+      return { kind: "collected", changed, policy, evidence, ...done };
     } catch (error) {
       return { kind: "collect-error", error };
     } finally {
@@ -149,13 +157,6 @@ export async function runSession(plan: SessionPlan): Promise<SessionResult> {
   }
 
   if (plan.closeDurations === "after-collect") durations?.close();
-  const keep = async () => {
-    try {
-      await collected.keep();
-    } finally {
-      if (plan.closeDurations === "after-keep") durations?.close();
-    }
-  };
   return {
     kind: "collected",
     changed,
@@ -163,7 +164,10 @@ export async function runSession(plan: SessionPlan): Promise<SessionResult> {
     evidence: collected.evidence,
     kept: collected.kept,
     notKept: collected.notKept,
-    keep,
+    keep: collected.keep,
+    closeDurations: () => {
+      if (plan.closeDurations === "by-caller") durations?.close();
+    },
   };
 }
 

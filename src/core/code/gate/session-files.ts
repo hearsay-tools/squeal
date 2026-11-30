@@ -12,12 +12,16 @@ import type { ChangedSet } from "./types.js";
  * closing the durations store after the keep.
  */
 
-const FILES_KINDS: ReadonlySet<GateEvent["kind"]> = new Set([
-  "note",
-  "prepare-output",
-  "run-ended",
-  "keep-decided",
-]);
+/** The collector kinds a handler may be absent for; `note` is always owned (review 0.1.696 N1). */
+const OPTIONAL_KINDS = ["prepare-output", "run-ended", "keep-decided"] as const;
+
+/** The collector kinds this call's listener owns: `note`, and each optional kind `ask.hears` holds. */
+function kindsOf(hears: FilesAsk["hears"]): ReadonlySet<GateEvent["kind"]> {
+  return new Set<GateEvent["kind"]>([
+    "note",
+    ...OPTIONAL_KINDS.filter((kind) => hears === undefined || hears.has(kind)),
+  ]);
+}
 
 /**
  * Runs `ask.files` in `ask.root` under one budget, holding `ask.env` /
@@ -66,8 +70,8 @@ async function runFiles(
     store: ask.store,
     parts: [],
     rerunFailures: ask.rerunFailures,
-    closeDurations: "after-keep",
-    kinds: FILES_KINDS,
+    closeDurations: "by-caller",
+    kinds: kindsOf(ask.hears),
     listen: (event) => {
       if (
         event.kind === "policy-problem" ||
@@ -84,14 +88,19 @@ async function runFiles(
   if (result.kind === "scope-error") throw new Error(result.message);
   if (result.kind === "collect-error") throw result.error;
   if (!ask.store) return { evidence: result.evidence };
-  await result.keep();
-  const notKept = result.notKept?.();
-  const kept = result.kept?.();
-  return {
-    evidence: result.evidence,
-    ...(kept === undefined ? {} : { kept }),
-    ...(notKept === undefined ? {} : { notKept }),
-  };
+  try {
+    await result.keep();
+    const notKept = result.notKept?.();
+    const kept = result.kept?.();
+    return {
+      evidence: result.evidence,
+      ...(kept === undefined ? {} : { kept }),
+      ...(notKept === undefined ? {} : { notKept }),
+    };
+  } finally {
+    // After the keep and the kept and not-kept sets, as the old driver's `finally` closed it.
+    result.closeDurations();
+  }
 }
 
 /** A changed set with no changed path, so only the `--test` files select (020 D3.1). */
