@@ -1,9 +1,7 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { createServer as createHttpServer, type IncomingMessage } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
-import { type AddressInfo, connect, createServer, type Server, type Socket } from "node:net";
-import { dirname, join } from "node:path";
+import { type AddressInfo, connect, type Server, type Socket } from "node:net";
 import {
   acceptOf,
   FrameDecoder,
@@ -11,6 +9,7 @@ import {
 } from "../../src/core/runner-host/remote/providers/agent37/websocket.js";
 import type { Certificates } from "../runner-host/remote/providers/agent37-servers.js";
 import { serverFrame } from "../runner-host/remote/providers/agent37-servers.js";
+import { certificates, remoteSshdMissing, type Sshd, startSshd } from "./remote-sshd.js";
 
 /*
  * Spec 026 row 026-16: Agent37 as the daemon meets it, all on this
@@ -23,7 +22,12 @@ import { serverFrame } from "../runner-host/remote/providers/agent37-servers.js"
  * so the "instance" is a directory; an `ssh` first on PATH logs in as this
  * user (Agent37's `node` login does not exist here) and reads no real
  * `~/.ssh`.
+ *
+ * Spec 029 D2.5: `certificates` and `startSshd` live in `remote-sshd.ts`
+ * now; kept here as bindings for the tests that import them from this file.
  */
+export type { Sshd };
+export { certificates, startSshd };
 
 /** The tunnel host template the provider is given: certificates and the proxy know its domain. */
 export const TUNNEL_TEMPLATE = "{id}.squeal.test";
@@ -31,43 +35,8 @@ export const TUNNEL_TEMPLATE = "{id}.squeal.test";
 /** Why this machine cannot run the Agent37 world, or `undefined`. */
 export function agent37WorldMissing(): string | undefined {
   if (process.platform === "win32") return "Windows";
-  for (const tool of ["openssl", "ssh", "ssh-keygen"]) {
-    if (spawnSync("sh", ["-c", `command -v ${tool}`]).status !== 0) return `no ${tool}`;
-  }
-  return existsSync("/usr/sbin/sshd") ? undefined : "no /usr/sbin/sshd";
-}
-
-/** A CA and a server certificate for `localhost`, 127.0.0.1 and `*.squeal.test`. */
-export function certificates(dir: string): Certificates {
-  mkdirSync(dir, { recursive: true });
-  const ssl = (args: string[]) => execFileSync("openssl", args, { cwd: dir, stdio: "pipe" });
-  const ec = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"];
-  ssl(
-    ["req", "-x509", ...ec, "-keyout", "ca.key", "-out", "ca.pem", "-days", "2"]
-      .concat(["-subj", "/CN=squeal-e2e-ca", "-addext", "basicConstraints=critical,CA:TRUE"])
-      .concat(["-addext", "keyUsage=critical,keyCertSign"]),
-  );
-  ssl(["req", ...ec, "-keyout", "server.key", "-out", "server.csr", "-subj", "/CN=localhost"]);
-  writeFileSync(
-    join(dir, "san.ext"),
-    "subjectAltName=DNS:localhost,IP:127.0.0.1,DNS:*.squeal.test\n",
-  );
-  ssl(
-    ["x509", "-req", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key"].concat([
-      "-CAcreateserial",
-      "-out",
-      "server.pem",
-      "-days",
-      "2",
-      "-extfile",
-      "san.ext",
-    ]),
-  );
-  return {
-    caFile: join(dir, "ca.pem"),
-    key: readFileSync(join(dir, "server.key"), "utf8"),
-    cert: readFileSync(join(dir, "server.pem"), "utf8"),
-  };
+  if (spawnSync("sh", ["-c", "command -v openssl"]).status !== 0) return "no openssl";
+  return remoteSshdMissing();
 }
 
 const portOf = (server: Server) => (server.address() as AddressInfo).port;
@@ -170,73 +139,4 @@ export async function sshBridge(
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return { port: portOf(server), keys, close: closing(server, sockets) };
-}
-
-/** A free TCP port on 127.0.0.1, by listening on 0 and closing. */
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const port = portOf(probe);
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
-}
-
-export interface Sshd {
-  readonly port: number;
-  /** The private key it accepts: the `sshKeyPath` the provider is given. */
-  readonly key: string;
-  /** A directory to put first on PATH: its `ssh` logs in as this user and reads only `-F /dev/null`. */
-  readonly bin: string;
-  stop(): void;
-}
-
-/** A non-root `sshd` on 127.0.0.1 whose logins run in `home` with it as HOME and this Node on PATH. */
-export async function startSshd(dir: string, home: string): Promise<Sshd> {
-  mkdirSync(dir, { recursive: true });
-  mkdirSync(home, { recursive: true });
-  const at = (name: string) => join(dir, name);
-  const runtime = at("runtime");
-  mkdirSync(runtime, { recursive: true });
-  execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", at("host")]);
-  execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", at("id")]);
-  writeFileSync(at("authorized_keys"), readFileSync(at("id.pub")));
-  const port = await freePort();
-  writeFileSync(
-    at("sshd_config"),
-    [
-      `Port ${port}`,
-      "ListenAddress 127.0.0.1",
-      `HostKey ${at("host")}`,
-      `AuthorizedKeysFile ${at("authorized_keys")}`,
-      "StrictModes no",
-      "UsePAM no",
-      "PidFile none",
-      // This machine's Node first on PATH, as Squeal's Node install puts its own there,
-      // and a private XDG_RUNTIME_DIR so the mock instance has its own capacity pool.
-      `ForceCommand HOME=${home}; XDG_RUNTIME_DIR=${runtime}; PATH=${dirname(process.execPath)}:/usr/bin:/bin; export HOME XDG_RUNTIME_DIR PATH; cd "$HOME" && exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"`,
-      "",
-    ].join("\n"),
-  );
-  const sshd = spawn("/usr/sbin/sshd", ["-D", "-e", "-f", at("sshd_config")], {
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  let log = "";
-  sshd.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-    log += chunk;
-  });
-  const deadline = Date.now() + 15_000;
-  while (!log.includes("Server listening")) {
-    if (Date.now() > deadline || sshd.exitCode !== null) throw new Error(`sshd: ${log}`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  const ssh = execFileSync("sh", ["-c", "command -v ssh"], { encoding: "utf8" }).trim();
-  const user = execFileSync("id", ["-un"], { encoding: "utf8" }).trim();
-  const bin = at("bin");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(
-    join(bin, "ssh"),
-    `#!/bin/sh\nexec ${JSON.stringify(ssh)} -F /dev/null -o User=${user} "$@"\n`,
-  );
-  chmodSync(join(bin, "ssh"), 0o755);
-  return { port, key: at("id"), bin, stop: () => sshd.kill("SIGTERM") };
 }

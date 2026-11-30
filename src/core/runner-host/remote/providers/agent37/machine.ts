@@ -1,13 +1,11 @@
 import { isRecord } from "../../../../fs/json.js";
 import type { MachineRecord, ReleaseReason, RemoteMachine } from "../../provider.js";
 import type { SshTarget } from "../../ssh.js";
+import { type GitKeeper, gitKeeper } from "../bootstrap/git-keeper.js";
+import type { BootstrapDeadlines } from "../bootstrap/timing.js";
+import { pause } from "../bootstrap/timing.js";
+import { unusable as unusableMachine } from "../bootstrap/unusable.js";
 import { Agent37Api, type Instance } from "./api.js";
-import {
-  type BootstrapDeadlines,
-  ensureGitTree,
-  type GitState,
-  localGitState,
-} from "./bootstrap.js";
 import type { Agent37Settings } from "./config.js";
 import { validInstanceId } from "./tunnel.js";
 
@@ -18,8 +16,7 @@ import { validInstanceId } from "./tunnel.js";
  * gone). A lost instance is named, so the lane knows it was lost.
  *
  * Review 0.1.619 B3: a `git-bundle` machine keeps its tree's `.git` at the
- * worktree's Git state (`gitKeeper`): at acquire, at each wake, and when a
- * lane asks (`syncGit`) after a commit, a branch switch or a tag here.
+ * worktree's Git state (`gitKeeper`, shared since spec 029 D2).
  */
 
 export const AGENT37 = "agent37";
@@ -79,22 +76,6 @@ function goneError(id: string): Error {
   return new Error(`Agent37 instance ${id} is gone (deleted, or not in this workspace)`);
 }
 
-/** `ms` passed, or `signal` aborted: then it rejects at once (row 026-20). */
-function pause(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted === true) return reject(signal.reason);
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", stop);
-      resolve();
-    }, ms);
-    const stop = () => {
-      clearTimeout(timer);
-      reject(signal?.reason);
-    };
-    signal?.addEventListener("abort", stop, { once: true });
-  });
-}
-
 /** Polls `id` until `running`, waking it first when it is not; throws when it is gone or not up in time. */
 export async function untilRunning(
   api: Agent37Api,
@@ -120,56 +101,9 @@ export async function untilRunning(
   }
 }
 
-/** A machine's `.git`, kept at the worktree's Git state (`RemoteMachine.syncGit`). */
-export interface GitKeeper {
-  current(): boolean;
-  sync(ssh: SshTarget | null, signal?: AbortSignal): Promise<boolean>;
-}
-
-export interface GitPlace {
-  /** The remote tree's directory (`treeDir`), whose `root` holds `.git`. */
-  readonly tree: string;
-  /** The worktree here. */
-  readonly root: string;
-  readonly deadlines: BootstrapDeadlines;
-  readonly log: (line: string) => void;
-}
-
-/**
- * The `.git` of `place.tree`, last found at `reached` (`null`: unknown).
- * Syncs run one at a time; one whose worktree state equals the last one
- * found there makes no SSH call.
- */
-export function gitKeeper(place: GitPlace, reached: GitState | null): GitKeeper {
-  let found = reached?.key ?? null;
-  let here = found;
-  let turn: Promise<unknown> = Promise.resolve();
-  const current = () => found !== null && here === found;
-  const bring = async (ssh: SshTarget | null, signal?: AbortSignal) => {
-    here = (await localGitState(place.root).catch(() => null))?.key ?? null;
-    if (here === null || ssh === null || current() || signal?.aborted === true) return current();
-    try {
-      const got = await ensureGitTree(ssh, place.tree, place.root, place.deadlines);
-      found = got.kind === "none" ? null : (got.state?.key ?? null);
-      if (got.kind === "sent")
-        place.log(`${ssh.destination}: git history brought to ${got.commit}`);
-      if (got.kind === "none") place.log(`${ssh.destination}: no git history (${got.why})`);
-    } catch (error) {
-      // What `.git` holds there now is unknown: not current until a sync succeeds.
-      found = null;
-      place.log(`${ssh.destination}: git history not brought current: ${(error as Error).message}`);
-    }
-    return current();
-  };
-  return {
-    current,
-    sync(ssh, signal) {
-      const run = turn.then(() => bring(ssh, signal));
-      turn = run.catch(() => {});
-      return run.catch(() => false);
-    },
-  };
-}
+// Spec 029 D2: the Git keeper moved to the shared SSH bootstrap; bindings for Agent37's callers.
+export type { GitKeeper, GitPlace } from "../bootstrap/git-keeper.js";
+export { gitKeeper };
 
 export interface MachineParts {
   readonly settings: Agent37Settings;
@@ -230,15 +164,5 @@ export function agent37Machine(parts: MachineParts): RemoteMachine {
 
 /** A machine whose every call fails with `why`. */
 export function unusable(record: MachineRecord, why: string): RemoteMachine {
-  const fail = () => Promise.reject(new Error(why));
-  return {
-    id: record.id,
-    provider: AGENT37,
-    ssh: { destination: record.destination, args: record.sshArgs },
-    places: record.places,
-    capabilities: record.capabilities,
-    wake: fail,
-    sleep: fail,
-    release: fail,
-  };
+  return unusableMachine(AGENT37, record, why);
 }
