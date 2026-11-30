@@ -463,12 +463,12 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     standing = null;
     remoteCore = null;
     const since = state.kind === "down" ? state.since : now();
-    const wait = backoff[Math.min(failures, backoff.length - 1)] ?? 0;
     why = reason;
-    // Row 026-59: no reconnect before a slow disk's recheck, which would only meet its refusal again.
-    const retryAt = Math.max(now() + wait, recheckAt ?? 0);
+    // Row 026-59 (review 0.1.676 B2): a slow disk is connected again at its own recheck, which the
+    // connection backoff never moves; only a connection that failed counts toward that backoff.
+    const retryAt = recheckAt ?? now() + (backoff[Math.min(failures, backoff.length - 1)] ?? 0);
     state = { kind: "down", since, retryAt, refused, diskCheck: recheckAt !== undefined };
-    failures++;
+    if (recheckAt === undefined) failures++;
     if (!refused) options.lost?.();
     options.log(`remote ${target}: ${reason}`);
     tell();

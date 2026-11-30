@@ -78,6 +78,10 @@ export interface Setup {
   readonly refusal?: string;
   /** Row 026-58: while it answers true, each connect fails, the host unreachable (not refused). */
   readonly unreachable?: () => boolean;
+  /** Review 0.1.676 B2: each connect's error at the lane's clock `at`, such as a disk refusal; `null` connects. */
+  readonly connectError?: (at: number) => Error | null;
+  /** Waits before each reconnect after a loss; absent, one minute. */
+  readonly backoffMs?: readonly number[];
   /** The local adapter's run; absent, each file completes with no result. */
   readonly localRun?: (files: readonly TestFileRef[]) => Promise<RunReport>;
   /** Review 0.1.616 S2: false connects at the first background run, and setup does not wait. */
@@ -123,6 +127,8 @@ export async function setup({
   alwaysLocal,
   refusal,
   unreachable,
+  connectError,
+  backoffMs = [60_000],
   localRun,
   eager,
   lanes,
@@ -204,6 +210,8 @@ export async function setup({
     events.push("connect");
     if (refusal !== undefined) throw new RemoteRefusal(refusal);
     if (unreachable?.() === true) throw new Error("the host ended");
+    const failed = connectError?.(clock) ?? null;
+    if (failed !== null) throw failed;
     const host = inProcessHost(
       async () =>
         fake(
@@ -292,7 +300,7 @@ export async function setup({
     commands: (text) => commandLines.push(text),
     remoteCoverage: (runId, records) => coverage.push({ runId, records: [...records] }),
     now: () => clock,
-    backoffMs: [60_000],
+    backoffMs,
     ...(admitEveryMs === undefined ? {} : { admitEveryMs }),
     ...(eager === undefined ? {} : { eager }),
     ...(lanes === undefined ? {} : { lanes }),
@@ -332,6 +340,8 @@ export async function setup({
     advance: (ms: number) => {
       clock += ms;
     },
+    /** The lane's clock now. */
+    now: () => clock,
   };
 }
 
