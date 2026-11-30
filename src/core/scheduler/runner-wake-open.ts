@@ -310,7 +310,8 @@ export class RunnerWakeOpen {
     this.abortListing();
     // Spec 026 D14.5 / D21.3: wake a dormant remote; a stack that bound no pool keeps work owed.
     const gate = this.host.gate;
-    if (gate !== undefined) await gate.wakeRemote();
+    // Awaited also with no gate, as before the row: the lock turn is asked for one turn later.
+    await gate?.wakeRemote();
     if (this.#stillWaiting() || (turn === undefined && this.host.closed())) return;
 
     const hold = gate === undefined ? undefined : gate.hold(runners);
