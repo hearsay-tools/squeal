@@ -162,7 +162,7 @@ const TURN: NextWake = { kind: "turn" };
 /** What the rules of one step share: the decisions so far and the answers of earlier rules. */
 class Out {
   readonly decisions: Decision[] = [];
-  /** A hold stands: nothing starts, the idle slow lanes close. */
+  /** A hold stands, or a dormant remote owes its baseline: nothing starts, the idle slow lanes close. */
   held = false;
   /** The fast plan ran: its idle answer, `null` when it started none and no plan ran. */
   idle: Idle | null = null;
@@ -324,7 +324,8 @@ const startFastTier: Rule = (turn, out) => {
   out.selected = true;
   const admitted = ports.admit(at);
   const fast = admitted.fast;
-  if (fast === "held") out.held = true;
+  // Spec 026 D28.5: a dormant remote with the baseline owed starts nothing, as a hold.
+  if (fast === "held" || fast === "remote-dormant") out.held = true;
   else if (fast === "runner-work") return AGAIN;
   if (fast !== null) return undefined;
   const stamp = reads?.install?.stamp ?? "";

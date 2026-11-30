@@ -592,6 +592,7 @@ class TierScheduler implements Scheduler {
     this.#dormantListing.launch({
       call,
       track: (work) => this.#wakes.track(work),
+      waitForCall: (call) => this.#wakes.waitFor({ for: "run" }, call),
       lock: this.#lock,
       begin: async () => ({
         revision: ledger.revision.number,
@@ -673,7 +674,11 @@ class TierScheduler implements Scheduler {
     // Another worktree's heal may have left a file held here (review wave 13i, B1).
     if (ledger.confirmHeld()) ledger.commit();
     // Each pass looks again for a load retry's load, and another worktree's requests (001-368).
-    if (batch.trigger === "interval" && this.#takeRetries(context, ledger)) ledger.commit();
+    if (batch.trigger === "interval" && this.#takeRetries(context, ledger)) {
+      ledger.commit();
+      // Spec 026 D14.3, D28.5: a retry taken here is owed work; once listed, a dormant remote wakes.
+      this.#wakeDormant();
+    }
     this.#adopt(context, ledger);
     // Spec 026 D1.4: a commit asks a `commit` group for keyed files, so a start that keyed none keys them first.
     const committing = commitRunners(context.policy);
@@ -1156,6 +1161,8 @@ class TierScheduler implements Scheduler {
       reinstalled: this.#reinstalled,
       held: this.#hold.holding || this.#commandHold.holding,
       installMissing: this.#live.installMissing,
+      // Spec 026 D28.5: no tier while the baseline is owed and the remote dormant.
+      remoteDormant: this.#baselineOwed && this.#remoteDormant(),
       runnerWork: work.size,
       refining: work.refining,
       inFlight: [...this.#inFlight.values()].map(({ tier }) => ({

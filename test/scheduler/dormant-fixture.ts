@@ -4,13 +4,14 @@ import { expect } from "vitest";
 import { createCompositeRunner } from "../../src/core/daemon/composite-runner.js";
 import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
 import type { CheckGroup } from "../../src/core/types/check-groups.js";
-import type { DormantListingCall } from "../../src/core/types/dormant-listing.js";
+import type { DormantListing, DormantListingCall } from "../../src/core/types/dormant-listing.js";
 import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
 import type { RunnerAdapter } from "../../src/core/types/runner.js";
 import {
   type CatchUpFile,
   type CatchUpRepo,
   CatchUpRunner,
+  type CatchUpSide,
   catchUpRepo,
   catchUpSide,
 } from "./catch-up-fixture.js";
@@ -50,8 +51,12 @@ function counted(runner: CatchUpRunner, counts: Map<string, number>): RunnerAdap
   }) as RunnerAdapter;
 }
 
-/** A remote's dormancy as `remote/dormant.ts` gives it, its wakes counted. */
-function fakeDormancy() {
+/**
+ * A remote's dormancy as `remote/dormant.ts` gives it, its wakes counted.
+ * `unbound`: a stack whose wake finds no pool free, so it stays dormant and
+ * waits for a lease (spec 026 D21.3).
+ */
+function fakeDormancy(unbound = false) {
   let woken = false;
   let wakes = 0;
   return {
@@ -59,9 +64,10 @@ function fakeDormancy() {
       dormant: () => !woken,
       wake: () => {
         if (woken) return;
-        woken = true;
+        woken = !unbound;
         wakes++;
       },
+      ...(unbound ? { waitsForLease: () => true, why: () => "stack: no pool free" } : {}),
     },
     wakes: () => wakes,
   };
@@ -80,8 +86,12 @@ export interface DormantSideOptions {
   readonly root?: string;
   /** `SchedulerOptions.dormantListing` (spec 026 D28); absent, none. */
   readonly listing?: DormantListingCall;
-  /** Further test files the runner lists beside `FILES`. */
+  /** The test files the runner lists; absent, `FILES`. */
   readonly files?: readonly CatchUpFile[];
+  /** A stack whose wake binds no pool: it stays dormant (spec 026 D21.3). */
+  readonly unbound?: boolean;
+  /** `SchedulerOptions.log`. */
+  readonly log?: (line: string) => void;
 }
 
 export async function dormantSide(options: DormantSideOptions = {}) {
@@ -94,7 +104,7 @@ export async function dormantSide(options: DormantSideOptions = {}) {
     ...(options.policy ?? groupPolicy({ checks: options.checks ?? [UNIT] })),
   };
   const gate = new RunnerGate(() => policy);
-  const remote = fakeDormancy();
+  const remote = fakeDormancy(options.unbound === true);
   if (options.dormant !== false) gate.attachRemote(remote);
   const counts = new Map<string, number>();
   const runner = new CatchUpRunner(files);
@@ -106,6 +116,7 @@ export async function dormantSide(options: DormantSideOptions = {}) {
     scheduler: {
       runnerGate: gate,
       ...(options.listing === undefined ? {} : { dormantListing: options.listing }),
+      ...(options.log === undefined ? {} : { log: options.log }),
     },
   });
   await side.scheduler.start();
@@ -115,9 +126,23 @@ export async function dormantSide(options: DormantSideOptions = {}) {
 
 export const calls = (counts: Map<string, number>) => Object.fromEntries(counts);
 
-/** A worktree an earlier daemon keyed and ran in full, all passing; that daemon closed. */
-export async function keyedBefore() {
-  const first = await dormantSide({ dormant: false });
+export interface KeyedBeforeOptions {
+  /** The repository; absent, a new one of `FILES`. */
+  readonly repo?: CatchUpRepo;
+  /** Test files whose run fails. */
+  readonly failing?: readonly string[];
+}
+
+/**
+ * A worktree an earlier daemon keyed and ran in full, all passing but
+ * `failing`; that daemon closed.
+ */
+export async function keyedBefore(options: KeyedBeforeOptions = {}) {
+  const first = await dormantSide({
+    dormant: false,
+    ...(options.repo === undefined ? {} : { repo: options.repo }),
+  });
+  for (const path of options.failing ?? []) first.runner.failing.add(path);
   await first.side.scheduler.requestFullSuite();
   await expect
     .poll(() => first.side.current(A) && first.side.current(B), { timeout: 20_000 })
@@ -128,4 +153,52 @@ export async function keyedBefore() {
   const row = store.testFileKeys.list(worktreeId).find((r) => r.testFile.path === A);
   if (row?.key === null || row === undefined) throw new Error("a.test.ts has no key");
   return { repo: first.repo, store, worktreeId, row };
+}
+
+/** What the daemon's listing answers for `files`: the local adapters' environments and files. */
+export async function listingOf(files: readonly CatchUpFile[] = FILES): Promise<DormantListing> {
+  const runner = new CatchUpRunner(files);
+  return {
+    environments: await runner.environment(),
+    testFiles: await runner.testFiles(),
+    omitted: 0,
+  };
+}
+
+/**
+ * A fake `dormantListing` (spec 026 D27) answering `answer`, its signals
+ * kept. With `held`, it answers only once `release` is called, and never
+ * heeds its signal, as a call that hangs.
+ */
+export function fakeListing(
+  answer: () => Promise<DormantListing | null> = () => listingOf(),
+  held = false,
+) {
+  const signals: AbortSignal[] = [];
+  let release = () => {};
+  const gate = held
+    ? new Promise<void>((resolve) => {
+        release = resolve;
+      })
+    : Promise.resolve();
+  const call: DormantListingCall = async (signal) => {
+    signals.push(signal);
+    await gate;
+    return answer();
+  };
+  return { call, signals, calls: () => signals.length, release: () => release() };
+}
+
+/** The key the store holds for `path` in the side's worktree; `null` when unkeyed or not listed. */
+export function keyOf(side: CatchUpSide, path: string): string | null {
+  const row = side.store.testFileKeys.list(side.worktreeId).find((r) => r.testFile.path === path);
+  return row?.key ?? null;
+}
+
+/** The side's rows the store holds `queued` or `running`. */
+export function pendingOf(side: CatchUpSide): string[] {
+  return side.store.testFileKeys
+    .list(side.worktreeId)
+    .filter((row) => row.pending !== null)
+    .map((row) => row.testFile.path);
 }

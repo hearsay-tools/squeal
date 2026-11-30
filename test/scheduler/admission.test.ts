@@ -48,6 +48,7 @@ function facts(overrides: Partial<StartFacts> = {}): StartFacts {
     reinstalled: false,
     held: false,
     installMissing: false,
+    remoteDormant: false,
     runnerWork: 0,
     refining: false,
     inFlight: [],
@@ -73,6 +74,7 @@ const HALT_FACTS: Record<HaltReason, Partial<StartFacts>> = {
   reinstalled: { reinstalled: true },
   held: { held: true },
   "install-missing": { installMissing: true },
+  "remote-dormant": { remoteDormant: true },
 };
 
 const tier = (lane: string, edit = false) => ({ lane, edit });

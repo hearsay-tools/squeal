@@ -16,6 +16,11 @@ export interface DormantListingPorts {
   readonly call: DormantListingCall;
   /** `Wakes.track`: the task is a piece of the scheduler's work. */
   readonly track: <T>(work: () => Promise<T>) => Promise<T>;
+  /**
+   * `Wakes.waitFor` a run: while the daemon's hosts answer, the piece does
+   * not count, as a runner's run is set aside from a rest (row 011-352).
+   */
+  readonly waitForCall: <T>(call: Promise<T>) => Promise<T>;
   readonly lock: Mutex;
   /** D28.3: what the apply turn compares, read as the listing begins. */
   readonly begin: () => Promise<ListingBegan>;
@@ -75,7 +80,9 @@ export class DormantListingTask {
     void ports.track(async () => {
       try {
         const began = await ports.begin();
-        const listing = await this.#list(ports.call, controller.signal, ports.log);
+        const listing = await ports.waitForCall(
+          this.#list(ports.call, controller.signal, ports.log),
+        );
         if (listing === null) return;
         const applied = await ports.lock.run(async () => {
           const why = controller.signal.aborted ? "aborted" : await ports.dropped(began);
@@ -114,7 +121,9 @@ export class DormantListingTask {
     answer.catch(() => {});
     try {
       const listing = await Promise.race([answer, aborted]);
-      return signal.aborted ? null : listing;
+      if (!signal.aborted) return listing;
+      log("dormant listing ended: a wake or the close aborted it");
+      return null;
     } catch (error) {
       log(`dormant listing failed: ${String(error)}`);
       return null;

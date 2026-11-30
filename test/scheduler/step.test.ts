@@ -47,6 +47,7 @@ function facts(over: Partial<StartFacts> = {}): StartFacts {
     reinstalled: false,
     held: false,
     installMissing: false,
+    remoteDormant: false,
     runnerWork: 0,
     refining: false,
     inFlight: [],

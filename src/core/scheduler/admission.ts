@@ -20,6 +20,7 @@ export const HALT_REASONS = [
   "reinstalled",
   "held",
   "install-missing",
+  "remote-dormant",
 ] as const;
 
 export type HaltReason = (typeof HALT_REASONS)[number];
@@ -68,6 +69,12 @@ export interface StartFacts {
   readonly held: boolean;
   /** The pump's last install check found it missing (task 001-113). */
   readonly installMissing: boolean;
+  /**
+   * Spec 026 D28.5 (row 026-67): the baseline is owed and the remote is
+   * dormant, so no closure taken from the store has been confirmed by a
+   * woken baseline and no lane may connect behind the scheduler.
+   */
+  readonly remoteDormant: boolean;
   /** Runner work queued, not applied yet (`RunnerWork.size`). */
   readonly runnerWork: number;
   /** A refinement is being applied (`RunnerWork.refining`). */
@@ -145,6 +152,7 @@ export class Admission {
       reinstalled: facts.reinstalled,
       held: facts.held,
       "install-missing": facts.installMissing,
+      "remote-dormant": facts.remoteDormant,
     };
     this.halts = new Set(HALT_REASONS.filter((reason) => holding[reason]));
   }
@@ -290,7 +298,8 @@ export class Admission {
   get hasWork(): boolean {
     const facts = this.#facts;
     if (facts.awaitingInstall || facts.reinstalled) return false;
-    if (facts.held) return facts.runnerWork > 0;
+    // Spec 026 D28.5: a dormant remote that owes its baseline waits for its wake, as a hold.
+    if (facts.held || facts.remoteDormant) return facts.runnerWork > 0;
     return facts.runnerWork > 0 || facts.fastQueued() || facts.focused();
   }
 
@@ -305,6 +314,8 @@ export class Admission {
     if (facts.stopping) return { reason: "stopping" };
     if (facts.runtimeGone) return { reason: "runtime-gone" };
     if (facts.held) return { reason: "held" };
+    // Spec 026 D28.5: a group lane selects no tier while the baseline is owed and the remote dormant.
+    if (facts.remoteDormant) return { reason: "remote-dormant" };
     return facts.runnerWork > 0 ? { reason: "runner-work" } : null;
   }
 
