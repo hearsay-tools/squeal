@@ -7,7 +7,7 @@ import { storeResults } from "../../../../src/core/scheduler/store-results.js";
 import { stateFromResult } from "../../../../src/core/state/derive.js";
 import { describeFailure } from "../../../../src/core/state/fingerprint.js";
 import { createStateSink } from "../../../../src/core/state/sink.js";
-import type { WorktreeId } from "../../../../src/core/types/common.js";
+import type { EpochMs, WorktreeId } from "../../../../src/core/types/common.js";
 import type { StateSink } from "../../../../src/core/types/state.js";
 import type { Store } from "../../../../src/core/types/store.js";
 import type { ResultRecord, TestFileKeyRecord } from "../../../../src/core/types/store-records.js";
@@ -174,6 +174,13 @@ function timeOut(
     changes: [],
   });
   sink.markUnknown(worktreeId, number, [input.testFile], reason);
+  // Row 026-74: the run is recorded beside the states, as the ledger's write does (row 011-108).
+  store.failures.recordUnknownRuns(
+    worktreeId,
+    number,
+    [{ testFiles: [input.testFile], reason, runId: null }],
+    2_000 as EpochMs,
+  );
 }
 
 /**

@@ -1,5 +1,6 @@
 import { readPolicy } from "../daemon/policy.js";
 import { testFileId } from "../keys/reverse-index.js";
+import { parseNotRunReason } from "../not-run.js";
 import { covers, readRefined } from "../scheduler/refined.js";
 import { readUnknownFiles } from "../scheduler/unknown-files.js";
 import { testFileKeyOf } from "../state/derive.js";
@@ -130,7 +131,9 @@ export function unknownReasons(
     const summary = own.find((s) => s.validity === "unknown")?.summary ?? null;
     if (summary !== null) {
       const run = unknownRuns().get(testFileId(row.testFile));
-      const notRun = run !== undefined && run.reason === summary ? run.notRun : undefined;
+      // The store hands the value as written; a kind this reader does not know is left out.
+      const notRun =
+        run !== undefined && run.reason === summary ? parseNotRunReason(run.notRun) : undefined;
       return { reason: summary, ...(notRun === undefined ? {} : { notRun }) };
     }
     if (row.key === null) {

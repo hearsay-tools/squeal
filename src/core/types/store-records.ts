@@ -173,7 +173,11 @@ export interface UnknownRun {
   /** The worker's error, the state's summary. */
   readonly reason: string;
   readonly at: EpochMs;
-  /** Row 026-74: why the run or planning call did not happen, as a value; absent otherwise or in older records. */
+  /**
+   * Row 026-74: why the run or planning call did not happen, as a value; absent otherwise or in
+   * older records. As stored: its reader checks it (`parseNotRunReason`), since a newer daemon may
+   * have written a kind this one does not know.
+   */
   readonly notRun?: NotRunReason;
 }
 
