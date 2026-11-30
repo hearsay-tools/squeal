@@ -51,18 +51,20 @@ const CHECKS_PER_FILE = 10;
 /**
  * The most work each call may do: SQL statements and sync file calls, counted
  * at 0.1.655. Lower a limit when the test says the count fell; raise it only
- * for work the change means to add.
+ * for work the change means to add. Spec 026 D29.3 (row 026-70): the header
+ * reads the remote summary row also once test files are listed, one more
+ * statement at session start and in `status`, two at Stop.
  */
 const LIMITS: Readonly<Record<string, { readonly sql: number; readonly files: number }>> = {
-  "session-start": { sql: 182, files: 29 },
+  "session-start": { sql: 183, files: 29 },
   "user-prompt-submit": { sql: 114, files: 15 },
   "pre-tool-use (Edit)": { sql: 61, files: 12 },
   "post-tool-batch (Read)": { sql: 117, files: 14 },
-  stop: { sql: 146, files: 16 },
+  stop: { sql: 148, files: 16 },
   "stop-slow": { sql: 0, files: 5 },
   "waiter (-p)": { sql: 0, files: 4 },
-  status: { sql: 69, files: 20 },
-  "status --json": { sql: 69, files: 20 },
+  status: { sql: 70, files: 20 },
+  "status --json": { sql: 70, files: 20 },
   "session-end": { sql: 68, files: 15 },
 };
 
