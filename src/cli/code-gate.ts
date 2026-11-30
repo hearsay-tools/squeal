@@ -169,7 +169,6 @@ async function gate(
   const parts = readPartsIn((parsed.parts ?? []).map((dir) => resolve(cwd, dir)));
   if (typeof parts === "string") return fail(parts);
 
-  const env = io.env ?? process.env;
   // Row 020-50 (#207): the files of each worker Vitest timed out terminating, until its close.
   const teardowns = new TeardownWarnings();
   const ask: BaseAsk = {
@@ -182,10 +181,11 @@ async function gate(
     parts,
     budgetSeconds: parsed.budgetSeconds,
     rerunStoredFailures: parsed.rerunStoredFailures === true,
-    env,
-    // Rows 020-45, 020-46: the session builds it where the old driver did, after the base
-    // policy and the durations store, so the environment is read at that moment (review 0.1.696 B1).
-    rerunCommand: () => rerunCommand(parsed, statusCommand(env)),
+    // Review 0.1.696 B1: the session asks for both where the old driver read `io.env`, after
+    // the base policy and the durations store: first for the stores, then for the rerun command
+    // (rows 020-45, 020-46). Neither is read on a refusal before that.
+    env: () => io.env ?? process.env,
+    rerunCommand: () => rerunCommand(parsed, statusCommand(io.env ?? process.env)),
     runners: { gate: adapters, keying: GATE_KEYING },
     ...(io.hostLoad === undefined && io.chunkFiles === undefined
       ? {}

@@ -86,6 +86,8 @@ export interface MomentsOptions {
   readonly env?: GateIo["env"];
   /** Keys of the environment whose every read joins the log as `env <KEY>`. */
   readonly envReads?: readonly string[];
+  /** Every read of `io.env` itself joins the log as `io.env`. */
+  readonly ioEnvReads?: true;
   readonly adapters?: GateAdapters;
   readonly now?: () => number;
   readonly tag?: () => string;
@@ -116,7 +118,10 @@ export async function runMoments(
         });
   const io: GateIo = {
     cwd,
-    env,
+    get env() {
+      if (options.ioEnvReads === true) log.push("io.env");
+      return env;
+    },
     hostLoad: quiet,
     now: options.now ?? (() => 0),
     stdout: (text) => {

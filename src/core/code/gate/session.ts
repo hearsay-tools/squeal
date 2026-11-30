@@ -44,8 +44,13 @@ export interface BaseAsk {
   readonly parts: readonly NamedPart[];
   readonly budgetSeconds: number;
   readonly rerunStoredFailures: boolean;
-  /** Read for keys and parts; never swapped. */
-  readonly env: NodeJS.ProcessEnv;
+  /**
+   * Gives the environment the stores' keys and the parts are read under;
+   * never swapped. Called once, after the durations store opened and before
+   * the collector's options are built, where the old driver read `io.env`
+   * (review 0.1.696 B1); never on a refusal before that.
+   */
+  readonly env: () => NodeJS.ProcessEnv;
   /**
    * Builds the command that runs this check again with `seconds` as its
    * `--timeout`; its words reach the JSON report. Called once, where the

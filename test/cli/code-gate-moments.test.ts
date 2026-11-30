@@ -243,11 +243,18 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
       const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
       edit(root, { "src/math.mjs": DOUBLED });
 
-      const ran = await runMoments(root, ["--base", "main"], { envReads: ["CODEX_SESSION_ID"] });
+      const ran = await runMoments(root, ["--base", "main"], {
+        envReads: ["CODEX_SESSION_ID"],
+        ioEnvReads: true,
+      });
 
       expect(ran.code).toBe(0);
-      expect(ran.log.slice(0, 4)).toEqual([
+      // `io.env` itself is taken there too: for the stores, then for the rerun command.
+      const problem = ran.log.findIndex((line) => line.includes(` at ${base}: `));
+      expect(ran.log.slice(problem, problem + 6)).toEqual([
         `stderr: squeal code: squeal.config.json at ${base}: "complexity.threshold" must be a positive integer, got -1`,
+        "io.env",
+        "io.env",
         "env CODEX_SESSION_ID",
         'stderr: squeal code: squeal.config.json: "complexity.threshold" must be a positive integer, got -1',
         "open node:test:unit",
@@ -256,17 +263,19 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
     },
   );
 
-  it("a scope usage error: reads no environment for the rerun command", SLOW, async () => {
+  it("a scope usage error: takes no environment", SLOW, async () => {
     ownHomeAndTmp();
     const root = repo(NODE_BASE);
     edit(root, { "src/math.mjs": DOUBLED });
 
-    const ran = await runMoments(root, ["--base", "main", "--group", "no-such-group"], {
+    const refused = await runMoments(root, ["--base", "main", "--group", "no-such-group"], {
       envReads: ["CODEX_SESSION_ID"],
+      ioEnvReads: true,
     });
 
-    expect(ran.code).toBe(2);
-    expect(ran.log.filter((line) => line === "env CODEX_SESSION_ID")).toEqual([]);
+    expect(refused.code).toBe(2);
+    // The refusal comes before the stores: `io.env` is not taken at all.
+    expect(refused.log.filter((line) => line.includes("env"))).toEqual([]);
   });
 
   it("a scope usage error: exits 2 before any store or adapter is touched", SLOW, async () => {

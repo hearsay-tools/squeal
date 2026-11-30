@@ -64,6 +64,8 @@ export async function runBaseSession<R>(
   const logs = runLogKeeper(ask.root, { note });
   let whole: readonly WholeProject[] = [];
 
+  // The stores' environment first, then the options (the rerun command reads it again), as before.
+  const env = ask.env();
   const options: CollectOptions = {
     tests: ask.tests,
     budgetSeconds: ask.budgetSeconds,
@@ -99,7 +101,7 @@ export async function runBaseSession<R>(
 
   const collected = await collectWithStores(
     ask.root,
-    ask.env,
+    env,
     changed,
     options,
     ask.runners.keying,
