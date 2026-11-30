@@ -312,9 +312,10 @@ function buildWakeHost(
       onPolicyRead(harness.policy);
       return harness.policy;
     },
-    baseline: async () => {
+    baseline: async (_context, _ledger, _extraChanges, ran) => {
       harness.baselineCalls += 1;
       harness.events.push("baseline");
+      ran();
     },
     recovery: () =>
       ({

@@ -58,10 +58,12 @@ export interface WakeOpenHost {
   awaitingInstall(): boolean;
   reinstalled(): boolean;
   policy(): Policy;
+  /** The scheduler's baseline; `ran` is called right after it ends, inside the same call. */
   baseline(
     context: SchedulerContext,
     ledger: Ledger,
-    extraChanges?: ReadonlySet<RelativePath>,
+    extraChanges: ReadonlySet<RelativePath> | undefined,
+    ran: () => void,
   ): Promise<void>;
   recovery(match: (reason: NotRunReason) => boolean): Request<number>;
   track<T>(work: () => Promise<T>): Promise<T>;
@@ -111,15 +113,17 @@ export class RunnerWakeOpen {
   }
 
   /** Runs the scheduler's baseline and clears unproven listing and gate debt. */
-  async runBaseline(
+  runBaseline(
     context: SchedulerContext,
     ledger: Ledger,
     extraChanges?: ReadonlySet<RelativePath>,
   ): Promise<void> {
-    await this.host.baseline(context, ledger, extraChanges);
-    this.listedUnproven = false;
-    // Review 0.1.616 B1: what an open runner missed before is listed afresh now.
-    this.host.gate?.keyed(ALL_RUNNERS);
+    // Review 0.1.692 S2: in the baseline's own call, as before the move, with no turn between.
+    return this.host.baseline(context, ledger, extraChanges, () => {
+      this.listedUnproven = false;
+      // Review 0.1.616 B1: what an open runner missed before is listed afresh now.
+      this.host.gate?.keyed(ALL_RUNNERS);
+    });
   }
 
   /**
@@ -169,9 +173,18 @@ export class RunnerWakeOpen {
    * Spec 026 D1.4, D14.5: HEAD-move catch-up inside `#pass` before
    * reconciling a batch when a `commit` group is configured and baseline is owed.
    */
-  async headMoveInTurn(context: SchedulerContext, ledger: Ledger): Promise<void> {
+  headMoveInTurn(context: SchedulerContext, ledger: Ledger): Promise<void> | null {
     const committing = commitWakeRunners(context.policy);
-    if (!this.baselineOwed || committing.length === 0) return;
+    // Nothing awaited when no commit group owes a baseline, as before the move (review 0.1.692 S2).
+    if (!this.baselineOwed || committing.length === 0) return null;
+    return this.#headMove(context, ledger, committing);
+  }
+
+  async #headMove(
+    context: SchedulerContext,
+    ledger: Ledger,
+    committing: readonly CheckRunner[],
+  ): Promise<void> {
     const { head } = await context.head();
     if (head === ledger.revision.head) return;
     // Spec 026 D14.5: a `commit` group's trigger on a HEAD move wakes a dormant remote.

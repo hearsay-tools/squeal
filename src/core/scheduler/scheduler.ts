@@ -442,7 +442,8 @@ class TierScheduler implements Scheduler {
       awaitingInstall: () => this.#awaitingInstall,
       reinstalled: () => this.#reinstalled,
       policy: () => this.#context?.policy ?? this.options.policy,
-      baseline: (context, ledger, extraChanges) => this.#baseline(context, ledger, extraChanges),
+      baseline: (context, ledger, extraChanges, ran) =>
+        this.#baseline(context, ledger, extraChanges, ran),
       recovery: (match) => this.#recovery(match),
       track: (work) => this.#wakes.track(work),
       waitForCall: (answer) => this.#wakes.waitFor({ for: "run" }, answer),
@@ -515,9 +516,7 @@ class TierScheduler implements Scheduler {
           this.#groups.lanes(context.policy);
           this.#groups.get(group)?.asks.add(asks, ledger);
           // Spec 026 D1.4: a `commit` group's ask opens a deferred runner once the turn ends.
-          void this.#wakes.track(() =>
-            this.#runnerWake.inTurn({ kind: "commit-ask", group }, { context, ledger }),
-          );
+          this.#runnerWake.inTurn({ kind: "commit-ask", group }, { context, ledger });
         },
         asked: (ref) => {
           const lane = this.#groups.get(groupView(context.policy).of(ref).name);
@@ -554,7 +553,7 @@ class TierScheduler implements Scheduler {
       if (missing === null && this.#takeRetries(context, ledger)) {
         ledger.commit();
         // Spec 026 D14.3: a queued retry is work owed at start; it wakes a dormant remote.
-        await this.#runnerWake.inTurn({ kind: "retry-taken" }, { context, ledger });
+        this.#runnerWake.inTurn({ kind: "retry-taken" }, { context, ledger });
       }
       this.#context = context;
     }, "starting the scheduler");
@@ -623,11 +622,12 @@ class TierScheduler implements Scheduler {
     if (batch.trigger === "interval" && this.#takeRetries(context, ledger)) {
       ledger.commit();
       // Spec 026 D14.3, D28.5: a retry taken here is owed work; once listed, a dormant remote wakes.
-      await this.#runnerWake.inTurn({ kind: "retry-taken" }, { context, ledger });
+      this.#runnerWake.inTurn({ kind: "retry-taken" }, { context, ledger });
     }
     this.#adopt(context, ledger);
     // Spec 026 D1.4: a commit asks a `commit` group for keyed files, so a start that keyed none keys them first.
-    await this.#runnerWake.inTurn({ kind: "head-move" }, { context, ledger });
+    const moved = this.#runnerWake.inTurn({ kind: "head-move" }, { context, ledger });
+    if (moved !== null) await moved;
     const { applied, touched } = await reconcileBatch(context, ledger, batch);
     // Every reconciliation pass looks too: a workspace's `node_modules` is not watched (D5).
     const install = applied?.revision.changes.some((change) => touchesInstall(change.path));
@@ -651,7 +651,7 @@ class TierScheduler implements Scheduler {
     // The runner part waits for the runner: a tier in flight may yield first (C4 step 5, row 011-51).
     this.#stepOutside([{ kind: "revision", revision: applied.revision }]);
     this.#runnerWork.queueRefine(applied.revision, applied.content, touched);
-    await this.#runnerWake.inTurn(
+    this.#runnerWake.inTurn(
       { kind: "revision", changes: applied.revision.changes },
       { context, ledger },
     );
@@ -720,7 +720,8 @@ class TierScheduler implements Scheduler {
   async #baseline(
     context: SchedulerContext,
     ledger: Ledger,
-    extraChanges?: ReadonlySet<RelativePath>,
+    extraChanges: ReadonlySet<RelativePath> | undefined,
+    ran: () => void,
   ): Promise<void> {
     if (extraChanges !== undefined && extraChanges.size > 0) {
       this.#waitChanges.push(extraChanges);
@@ -735,6 +736,8 @@ class TierScheduler implements Scheduler {
         ? undefined
         : { sliceMs: this.options.busySliceMs, waits, stopped: () => this.#closed };
     await baseline(context, ledger, unseen, this.options.resumesRest === true, retry);
+    // The runner wake's part of a baseline (what was listed is proven; the gate's debt is cleared).
+    ran();
   }
 
   /**

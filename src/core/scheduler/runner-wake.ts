@@ -7,12 +7,7 @@ import type { Ledger } from "./ledger.js";
 import type { NowRequest, Request } from "./request-intake-types.js";
 import { ALL_RUNNERS } from "./runner-gate.js";
 import { RunnerWakeListing } from "./runner-wake-listing.js";
-import {
-  RunnerWakeOpen,
-  type WakeIntake,
-  type WakeOpenHost,
-  type WakeRunnerWork,
-} from "./runner-wake-open.js";
+import { RunnerWakeOpen, type WakeOpenHost } from "./runner-wake-open.js";
 import {
   decideNamedWake,
   doesDormantWake,
@@ -25,8 +20,6 @@ import {
  * the one module that holds a scheduler's wake state and decides every
  * runner wake. `TierScheduler` asks it through `take`, `ask` and `inTurn`.
  */
-
-export type { WakeIntake, WakeRunnerWork };
 
 /** Askers inside the caller's lock turn. */
 export type TurnAsker =
@@ -46,6 +39,12 @@ export type Asker =
       readonly read: SyncRead;
     }
   | { readonly kind: "commit-wake" };
+
+/** The caller's lock turn: its context and ledger. */
+export interface Turn {
+  readonly context: SchedulerContext;
+  readonly ledger: Ledger;
+}
 
 /** The scheduler ports `RunnerWake` reads and calls. */
 export interface RunnerWakeHost extends WakeOpenHost {
@@ -166,17 +165,26 @@ export class RunnerWake {
     }
   }
 
-  /** Inside the caller's lock turn: what must run in the turn runs now, the rest after it, tracked. */
+  /**
+   * Inside the caller's lock turn: what must run in the turn runs now, the
+   * rest after it, tracked. An asker whose part in the turn awaits nothing
+   * answers synchronously, as the code it replaced did (review 0.1.692 S2):
+   * `retry-taken`, `revision` and `commit-ask` return nothing, and
+   * `head-move` returns `null` when no commit group owes a baseline.
+   */
+  inTurn(asker: Extract<TurnAsker, { kind: "start" }>, turn: Turn): Promise<void>;
+  inTurn(asker: Extract<TurnAsker, { kind: "head-move" }>, turn: Turn): Promise<void> | null;
   inTurn(
-    asker: TurnAsker,
-    turn: { readonly context: SchedulerContext; readonly ledger: Ledger },
-  ): Promise<void> {
+    asker: Extract<TurnAsker, { kind: "retry-taken" | "revision" | "commit-ask" }>,
+    turn: Turn,
+  ): void;
+  inTurn(asker: TurnAsker, turn: Turn): Promise<void> | null | undefined {
     switch (asker.kind) {
       case "start":
         return this.#open.startInTurn(turn.context, turn.ledger);
       case "retry-taken":
         this.#open.wakeDormant();
-        return Promise.resolve();
+        return undefined;
       case "head-move":
         return this.#open.headMoveInTurn(turn.context, turn.ledger);
       case "revision":
@@ -194,11 +202,11 @@ export class RunnerWake {
         ) {
           this.#open.wakeDormant();
         }
-        return Promise.resolve();
+        return undefined;
       case "commit-ask": {
         const runners = resolveOpens(turn.context.policy, { group: asker.group });
         if (this.#open.owesFor(runners)) this.#open.wakeLater(runners);
-        return Promise.resolve();
+        return undefined;
       }
     }
   }
