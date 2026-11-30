@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.694";
+  if (true) return "0.1.695";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -75040,6 +75040,69 @@ var init_wake_hint = __esm({
 });
 
 // src/core/scheduler/runner-wake-rules.ts
+function owesKeying(facts) {
+  return facts.baselineOwed() || facts.workOwes();
+}
+function owesFor(facts, runners2) {
+  return owesKeying(facts) || facts.gateOwing(runners2);
+}
+function runnerDeferred(facts) {
+  return facts.keyingDeferred() || facts.remoteDormant();
+}
+function dormantAllows(rule3, facts) {
+  if (!rule3.wakesDormant || !facts.remoteDormant()) return false;
+  return !(rule3.skipWhenKeyingDeferred && facts.keyingDeferred());
+}
+function resolveCaseRunners(opens, payload, facts, resolveNamedWait) {
+  switch (opens) {
+    case "all":
+      return ALL_RUNNERS;
+    case "declared":
+      return payload.open === void 0 ? [] : resolveOpens(facts.policy(), payload.open);
+    case "group":
+      return payload.group === void 0 ? [] : groupRunners(facts.policy(), payload.group);
+    case "stop":
+      return stopRunners(facts.policy());
+    case "commit":
+      return commitRunners(facts.policy());
+    case "named-wait":
+      return resolveNamedWait() ?? [];
+    case "none":
+      return [];
+  }
+}
+function decideWake(kind, payload, facts) {
+  const rule3 = RULES[kind];
+  let namedWaitResult;
+  const resolveNamedWait = () => {
+    if (namedWaitResult === void 0) {
+      namedWaitResult = facts.namedWait?.(rule3.wakesDormant) ?? null;
+    }
+    return namedWaitResult;
+  };
+  for (const wakeCase of rule3.cases) {
+    let resolved2;
+    const runners2 = () => {
+      if (resolved2 === void 0) {
+        resolved2 = resolveCaseRunners(wakeCase.opens, payload, facts, resolveNamedWait);
+      }
+      return resolved2;
+    };
+    if (CONDITIONS[wakeCase.when]({ rule: rule3, facts, runners: runners2, resolveNamedWait })) {
+      return {
+        runners: runners2(),
+        route: wakeCase.route,
+        readsHead: wakeCase.readsHead ?? false,
+        rule: rule3
+      };
+    }
+  }
+  return null;
+}
+function resolveOwedKey(owed, rule3) {
+  if (rule3.k7KeepNarrowPathsInOwedKey) return owed;
+  return owed.replace(/^(group \S+) .+$/, "$1");
+}
 function resolveOpens(policy, opens) {
   if (opens === "all") return ALL_RUNNERS;
   if ("group" in opens) return groupRunners(policy, opens.group);
@@ -75053,12 +75116,6 @@ function isRemoteDormant(gate2) {
 }
 function isRunnerDeferred(policy, gate2) {
   return isKeyingDeferred(policy) || isRemoteDormant(gate2);
-}
-function stopWakeRunners(policy) {
-  return stopRunners(policy);
-}
-function commitWakeRunners(policy) {
-  return commitRunners(policy);
 }
 function hasClosureIndex(context2, ledger, listedUnproven) {
   if (ledger.files.size === 0 || listedUnproven) return false;
@@ -75084,17 +75141,17 @@ function buildWakeHint(context2, ledger, listedUnproven) {
     }
   };
 }
-function doesDormantWake(changes, context2, ledger, policy, gate2, listedUnproven) {
-  if (!isRemoteDormant(gate2) || isKeyingDeferred(policy)) return false;
+function changesTestRelevant(changes, context2, ledger, listedUnproven) {
   const paths = changes.map((change4) => change4.path);
   const added = changes.filter((change4) => change4.oldHash === null).map((c) => c.path);
   return anyTestRelevant(paths, buildWakeHint(context2, ledger, listedUnproven), added);
 }
-function decideNamedWake(paths, read7, input) {
+function decideNamedWake(paths, read7, input, wakesDormant) {
   const { context: context2, ledger, gate: gate2, baselineOwed, workOwes, listedUnproven } = input;
   if (context2 === null || ledger === null || paths.length === 0) return null;
   if (read7 === "snapshot") return null;
   if (isRemoteDormant(gate2)) {
+    if (!wakesDormant) return null;
     return anyTestRelevant(paths, buildWakeHint(context2, ledger, listedUnproven)) ? ALL_RUNNERS : null;
   }
   const { reverse } = context2.keys.index;
@@ -75110,6 +75167,7 @@ function remoteUnboundError(why2, waits2, owe) {
   const after3 = !waits2 ? "" : owe === void 0 ? "; nothing runs until a lease is claimed" : "; the request runs once a lease is claimed";
   return new RemoteUnbound(`remote ${why2}${after3}`);
 }
+var DEFAULT_RULE, OPEN_ERROR_SUBJECT, RULES, CONDITIONS;
 var init_runner_wake_rules = __esm({
   "src/core/scheduler/runner-wake-rules.ts"() {
     "use strict";
@@ -75117,6 +75175,144 @@ var init_runner_wake_rules = __esm({
     init_remote_unbound();
     init_runner_gate();
     init_wake_hint();
+    DEFAULT_RULE = {
+      wakesDormant: true,
+      skipWhenKeyingDeferred: false,
+      abortsListing: "on-wake",
+      rememberBeforeStart: false,
+      consumesWakeAtStart: false,
+      k2SkipRecheckAndWait: false,
+      k5ReplayAllWithoutKey: false,
+      k7KeepNarrowPathsInOwedKey: false,
+      k8EmptyRunnersWakeBaseline: false,
+      k9UnlockedBaselineWriteOnListingFailed: false,
+      k10SkipDormantListing: false,
+      launchesListing: false,
+      requeuesLeaseWaited: false,
+      replaysLeaseOwed: false
+    };
+    OPEN_ERROR_SUBJECT = "could not open the runner for a request";
+    RULES = {
+      request: {
+        ...DEFAULT_RULE,
+        cases: [{ when: "request-needs-wake", opens: "declared", route: "awaited" }],
+        k7KeepNarrowPathsInOwedKey: true,
+        // K7 (proposed 011-465)
+        k8EmptyRunnersWakeBaseline: true
+        // K8 (proposed 011-466)
+      },
+      start: {
+        ...DEFAULT_RULE,
+        cases: [{ when: "dormant-owed-at-start", opens: "all", route: "after-turn" }],
+        skipWhenKeyingDeferred: true,
+        rememberBeforeStart: true,
+        k10SkipDormantListing: true,
+        // K10 (proposed 011-467)
+        backgroundErrorSubject: OPEN_ERROR_SUBJECT
+      },
+      "retry-taken": {
+        ...DEFAULT_RULE,
+        cases: [{ when: "dormant-not-deferred", opens: "all", route: "after-turn" }],
+        skipWhenKeyingDeferred: true,
+        abortsListing: "always",
+        rememberBeforeStart: true,
+        backgroundErrorSubject: OPEN_ERROR_SUBJECT
+      },
+      "head-move": {
+        ...DEFAULT_RULE,
+        cases: [{ when: "baseline-owed-nonempty", opens: "commit", route: "in-turn", readsHead: true }],
+        k2SkipRecheckAndWait: true
+        // K2 (proposed 011-463)
+      },
+      revision: {
+        ...DEFAULT_RULE,
+        cases: [
+          { when: "keying-owed-not-deferred", opens: "none", route: "after-turn" },
+          { when: "dormant-relevant-change", opens: "all", route: "after-turn" }
+        ],
+        skipWhenKeyingDeferred: true,
+        rememberBeforeStart: true,
+        backgroundErrorSubject: OPEN_ERROR_SUBJECT
+      },
+      "commit-ask": {
+        ...DEFAULT_RULE,
+        cases: [{ when: "owes-runners", opens: "group", route: "after-turn" }],
+        backgroundErrorSubject: OPEN_ERROR_SUBJECT
+      },
+      started: {
+        ...DEFAULT_RULE,
+        cases: [{ when: "dormant-owed-at-start", opens: "all", route: "after-turn" }],
+        skipWhenKeyingDeferred: true,
+        abortsListing: "always",
+        rememberBeforeStart: true,
+        consumesWakeAtStart: true,
+        launchesListing: true,
+        backgroundErrorSubject: OPEN_ERROR_SUBJECT
+      },
+      stop: {
+        ...DEFAULT_RULE,
+        cases: [{ when: "started-nonempty-owes", opens: "stop", route: "awaited" }],
+        wakesDormant: false
+        // K3 (proposed 011-462)
+      },
+      "named-wait": {
+        ...DEFAULT_RULE,
+        cases: [{ when: "named-wait-resolves", opens: "named-wait", route: "awaited" }]
+      },
+      "commit-wake": {
+        ...DEFAULT_RULE,
+        cases: [{ when: "always", opens: "all", route: "awaited" }],
+        k9UnlockedBaselineWriteOnListingFailed: true
+        // K9 (first half)
+      },
+      "lease-bind": {
+        ...DEFAULT_RULE,
+        cases: [{ when: "owes-runners", opens: "all", route: "after-turn" }],
+        k5ReplayAllWithoutKey: true,
+        // K5 (proposed 011-464)
+        requeuesLeaseWaited: true,
+        replaysLeaseOwed: true,
+        backgroundErrorSubject: OPEN_ERROR_SUBJECT
+      },
+      "listing-applied": {
+        ...DEFAULT_RULE,
+        cases: [{ when: "dormant-not-deferred", opens: "all", route: "after-turn" }],
+        skipWhenKeyingDeferred: true,
+        abortsListing: "always",
+        rememberBeforeStart: true,
+        backgroundErrorSubject: OPEN_ERROR_SUBJECT
+      }
+    };
+    CONDITIONS = {
+      always: () => true,
+      "request-needs-wake": ({ rule: rule3, facts, runners: runners2 }) => {
+        const chosen = runners2();
+        if (chosen.length === 0 && !rule3.k8EmptyRunnersWakeBaseline) return false;
+        if (!rule3.wakesDormant) return !facts.remoteDormant() && owesFor(facts, chosen);
+        return owesFor(facts, chosen) || facts.remoteDormant();
+      },
+      "owes-runners": ({ rule: rule3, facts, runners: runners2 }) => {
+        const chosen = runners2();
+        if (!rule3.wakesDormant && facts.remoteDormant()) return false;
+        return owesFor(facts, chosen);
+      },
+      "started-nonempty-owes": ({ rule: rule3, facts, runners: runners2 }) => {
+        if (!facts.started()) return false;
+        const chosen = runners2();
+        if (chosen.length === 0) return false;
+        if (!rule3.wakesDormant && facts.remoteDormant()) return false;
+        return owesFor(facts, chosen);
+      },
+      "baseline-owed-nonempty": ({ facts, runners: runners2 }) => facts.baselineOwed() && runners2().length > 0,
+      "keying-owed-not-deferred": ({ facts }) => owesKeying(facts) && !runnerDeferred(facts),
+      "dormant-not-deferred": ({ rule: rule3, facts }) => dormantAllows(rule3, facts),
+      "dormant-owed-at-start": ({ rule: rule3, facts }) => (facts.owedAtStart?.() ?? false) && dormantAllows(rule3, facts),
+      "dormant-relevant-change": ({ rule: rule3, facts }) => dormantAllows(rule3, facts) && (facts.hasTestRelevantChange?.() ?? false),
+      "named-wait-resolves": ({ resolveNamedWait }) => {
+        const resolved2 = resolveNamedWait();
+        return resolved2 !== null && resolved2.length > 0;
+      }
+    };
   }
 });
 
@@ -75133,12 +75329,14 @@ var init_runner_wake_open = __esm({
     init_runner_wake_rules();
     init_wake_hint();
     RunnerWakeOpen = class {
-      constructor(host, abortListing) {
+      constructor(host, abortListing, replayOwed) {
         this.host = host;
         this.abortListing = abortListing;
+        this.replayOwed = replayOwed;
       }
       host;
       abortListing;
+      replayOwed;
       /** Spec 026 D1: the start keyed nothing (`deferredStart`); the first explicit request runs the baseline. */
       baselineOwed = false;
       /** Spec 026 D14.3: work owed at start wakes the dormant remote once the start ends. */
@@ -75148,7 +75346,10 @@ var init_runner_wake_open = __esm({
        * since, so its closures from the store are unproven (`buildWakeHint`).
        */
       listedUnproven = false;
-      /** Review 0.1.673 B1 (spec 026 D21.4): requests a stack waiting for a lease owes, by kind. */
+      /**
+       * Review 0.1.673 B1 (spec 026 D21.4), row 011-460: requests a stack waiting
+       * for a lease owes, kept as their declarations by key and replayed through `take`.
+       */
       leaseOwed = /* @__PURE__ */ new Map();
       keyingDeferred() {
         return isKeyingDeferred(this.host.policy());
@@ -75163,9 +75364,20 @@ var init_runner_wake_open = __esm({
       owesKeying() {
         return this.baselineOwed || this.host.work.owes();
       }
-      /** Spec 026 D1.4: whether a request for `runners` owes a wake first. */
-      owesFor(runners2) {
-        return this.owesKeying() || (this.host.gate?.owing(runners2).length ?? 0) > 0;
+      /** Consumes and clears any wake remembered before the scheduler set its context. */
+      consumeWakeAtStart() {
+        const owed = this.wakeAtStart;
+        if (owed) this.wakeAtStart = false;
+        return owed;
+      }
+      /** Remembers a wake decided before the scheduler set its context and aborts any listing. */
+      rememberWake() {
+        this.abortListing();
+        this.wakeAtStart = true;
+      }
+      /** Row 011-460 (K9, second half): clears owed lease-wait requests on close. */
+      close() {
+        this.leaseOwed.clear();
       }
       /** Runs the scheduler's baseline and clears unproven listing and gate debt. */
       runBaseline(context2, ledger, extraChanges) {
@@ -75178,18 +75390,18 @@ var init_runner_wake_open = __esm({
        * Spec 026 D1.2: the start's keying, at start or at the install that
        * ends a wait: the baseline, or, while the runner keying is deferred, a
        * start with no runner call that owes the baseline to the first explicit
-       * request (`wakeKeying`).
+       * request.
        */
-      async startInTurn(context2, ledger) {
+      async startInTurn(context2, ledger, onOwed) {
         await this.host.gate?.remoteSettled();
         if (!this.runnerDeferred()) return this.runBaseline(context2, ledger);
         const stored3 = this.remoteDormant() && !this.keyingDeferred() && storeOwesAtStart(context2.store, context2.worktreeId);
         stopWaiting(context2);
         deferredStart(context2, ledger);
         this.baselineOwed = true;
-        if (this.remoteDormant() && (stored3 || await this.owedAtStart(context2, ledger))) {
-          this.wakeDormant();
-        }
+        const owed = this.remoteDormant() && (stored3 || await this.owedAtStart(context2, ledger));
+        const opening = onOwed(owed);
+        if (opening !== void 0) return opening;
       }
       /**
        * D14.3: work owed at start beside the store's (`storeOwesAtStart`, read
@@ -75206,61 +75418,8 @@ var init_runner_wake_open = __esm({
           dirty.added
         );
       }
-      /**
-       * Spec 026 D1.4, D14.5: HEAD-move catch-up inside `#pass` before
-       * reconciling a batch when a `commit` group is configured and baseline is owed.
-       */
-      headMoveInTurn(context2, ledger) {
-        const committing = commitWakeRunners(context2.policy);
-        if (!this.baselineOwed || committing.length === 0) return null;
-        return this.#headMove(context2, ledger, committing);
-      }
-      async #headMove(context2, ledger, committing) {
-        const { head: head2 } = await context2.head();
-        if (head2 === ledger.revision.head) return;
-        const waiting2 = await this.wokeWaiting();
-        const hold = this.host.gate?.hold(committing);
-        try {
-          if (!waiting2) await this.catchUp(context2, ledger);
-        } finally {
-          hold?.release();
-        }
-      }
-      /**
-       * D14.5: wakes a dormant remote and runs D1's catch-up once the turn
-       * ends; asked during the start, once the start has set its context.
-       */
-      wakeDormant() {
-        this.abortListing();
-        if (!this.remoteDormant() || this.keyingDeferred()) return;
-        if (this.host.context() === null) {
-          this.wakeAtStart = true;
-          return;
-        }
-        const gate2 = this.host.gate;
-        if (gate2 !== void 0 && !gate2.waitsForLease()) {
-          void this.host.track(() => gate2.wakeRemote());
-        }
-        this.wakeLater(ALL_RUNNERS);
-      }
-      /**
-       * Spec 026 D21.3 (row 026-54): wakes the remote; true when it is a stack
-       * whose walk bound no pool, so the work stays owed.
-       */
-      async wokeWaiting() {
-        this.abortListing();
-        await this.host.gate?.wakeRemote();
-        if (this.host.gate?.waitsForLease() === true) return this.remoteDormant();
-        return (this.host.gate?.remoteUnbound() ?? null) !== null;
-      }
-      /**
-       * D21.3: a stack that waited for a lease got one (`RunnerGate.remoteBound`):
-       * the files a run left waiting are queued again, and the work owed since
-       * runs, with no new edit.
-       */
-      remoteBound() {
-        if (this.host.closed() || this.host.context() === null) return;
-        if (this.owesFor(ALL_RUNNERS)) this.wakeLater(ALL_RUNNERS);
+      /** D21.3: queues files that waited for a lease once a lease is bound. */
+      requeueLeaseWaited() {
         void this.host.track(
           () => this.#requeueForLease().then(
             () => {
@@ -75268,11 +75427,14 @@ var init_runner_wake_open = __esm({
             (error) => this.host.backgroundError("could not queue the files that waited for a lease", error)
           )
         );
+      }
+      /** Review 0.1.673 B1: replays requests owed during a lease wait through `take`. */
+      replayLeaseOwed() {
         const owed = [...this.leaseOwed.values()];
         this.leaseOwed.clear();
-        for (const take of owed) {
+        for (const request of owed) {
           void this.host.track(
-            () => this.afterWake(ALL_RUNNERS, take).then(
+            () => this.replayOwed(request).then(
               () => {
               },
               (error) => this.host.backgroundError("could not run a request that waited for a lease", error)
@@ -75286,27 +75448,68 @@ var init_runner_wake_open = __esm({
         }
         return this.host.intake.take(this.host.recovery(healsOnLease));
       }
+      /** Runs the one wake procedure for a decided wake (awaited outside or inline inside `turn`). */
+      wake(decision, turn) {
+        return this.#wake(decision, turn);
+      }
       /**
-       * Spec 026 D1.4: an explicit request opens `runners`. A start that keyed
-       * nothing runs its baseline now, with the paths changed since as edits;
-       * otherwise the runner work owed since the last wake is queued, so the
-       * request waits for it.
+       * Spec 026 D1.4: carries out a decided request wake, then settles the remote
+       * and either takes the request or throws `RemoteUnbound`.
        */
-      async wakeKeying(runners2) {
-        if (this.host.closed() || this.host.context() === null) return;
-        if (await this.wokeWaiting() || this.host.closed()) return;
-        const hold = this.host.gate?.hold(runners2);
+      afterWake(decision, request, take, owe) {
+        return this.#wake(decision).then(async () => {
+          await this.host.gate?.remoteSettled();
+          const why2 = this.host.gate?.remoteUnbound() ?? null;
+          if (why2 === null) return take();
+          throw this.notTaken(why2, request, owe);
+        });
+      }
+      /**
+       * Review 0.1.673 B1 (spec 026 D21.2, D21.4): records `request` under `owe`
+       * when waiting for a lease and returns the `RemoteUnbound` refusal.
+       */
+      notTaken(why2, request, owe) {
+        const waits2 = this.host.gate?.waitsForLease() === true;
+        if (waits2 && owe !== void 0) this.leaseOwed.set(owe, request);
+        return remoteUnboundError(why2, waits2, owe);
+      }
+      /** Runs `#wake` tracked once the caller's lock turn ends (or after a background wake). */
+      wakeLater(decision) {
+        const subject = decision.rule.backgroundErrorSubject ?? "could not open the runner for a request";
+        void this.host.track(
+          () => this.#wake(decision).catch((error) => this.host.backgroundError(subject, error))
+        );
+      }
+      /**
+       * Row 011-460: the one wake procedure shared by requests, HEAD moves,
+       * commit asks and background wakes, whose differences are `decision` data.
+       * Review 0.1.695: its awaits are those of the paths it replaces, one for
+       * one (`#wokeWaiting` and `#catchUp` stay `async` helpers), so a wake asks
+       * for its lock turn no sooner and no later than before the row: a request
+       * that came beside it keeps its place.
+       */
+      async #wake(decision, turn) {
+        const { runners: runners2, rule: rule3, readsHead } = decision;
+        if (turn !== void 0 && readsHead) {
+          const { head: head2 } = await turn.context.head();
+          if (head2 === turn.ledger.revision.head) return;
+        }
+        if (!this.#mayWake(rule3, turn === void 0)) return;
+        const waiting2 = await this.#wokeWaiting();
+        if (turn === void 0 && (waiting2 || this.host.closed())) return;
+        const gate2 = this.host.gate;
+        const hold = gate2 === void 0 ? void 0 : gate2.hold(runners2);
         try {
-          const opened4 = this.host.gate?.owing(hold?.runners ?? []) ?? [];
+          const opened4 = this.#owing(hold);
+          if (turn !== void 0) {
+            if (waiting2) return;
+            const listed15 = await this.#catchUp(turn.context, turn.ledger);
+            this.#afterTurnCatchUp(listed15, opened4, rule3);
+            return;
+          }
           if (!this.owesKeying() && opened4.length === 0) return;
-          await this.host.lock.run(async () => {
-            if (this.host.closed() || this.host.awaitingInstall() || this.host.reinstalled()) return;
-            const { context: context2, ledger } = this.host.started();
-            const listed15 = await this.catchUp(context2, ledger);
-            if (!listed15 && opened4.length > 0) this.host.work.queueWake();
-          }, "opening the runner for a request");
-          this.host.pump();
-          if ((hold?.runners.length ?? 0) === 0) return;
+          await this.#catchUpInLock(opened4);
+          if (!this.#pumps(rule3, hold)) return;
           await this.host.work.afterTier(async () => {
           }, "waiting for an opened runner's catch-up").catch(() => {
           });
@@ -75314,11 +75517,53 @@ var init_runner_wake_open = __esm({
           hold?.release();
         }
       }
+      /** Whether a wake goes on: outside a lock turn only once started and not closed; K3 for every asker. */
+      #mayWake(rule3, outside2) {
+        if (outside2 && (this.host.closed() || this.host.context() === null)) return false;
+        return rule3.wakesDormant || !this.remoteDormant();
+      }
+      /** Of the held runners, those that owe a wake (a pure read of the gate). */
+      #owing(hold) {
+        if (hold === void 0) return [];
+        return this.host.gate?.owing(hold.runners) ?? [];
+      }
+      /** After a catch-up in the caller's turn: K2 skips the recheck and the pump. */
+      #afterTurnCatchUp(listed15, opened4, rule3) {
+        if (rule3.k2SkipRecheckAndWait) return;
+        if (!listed15 && opened4.length > 0) this.host.work.queueWake();
+        this.host.pump();
+      }
+      /** The catch-up in a lock turn of the wake's own (row 011-461 hands it to the intake). */
+      #catchUpInLock(opened4) {
+        return this.host.lock.run(async () => {
+          if (this.host.closed() || this.host.awaitingInstall() || this.host.reinstalled()) return;
+          const { context: context2, ledger } = this.host.started();
+          const listed15 = await this.#catchUp(context2, ledger);
+          if (!listed15 && opened4.length > 0) this.host.work.queueWake();
+        }, "opening the runner for a request");
+      }
+      /** Starts work after the catch-up; true when held runners wait for the applied work. */
+      #pumps(rule3, hold) {
+        if (rule3.k2SkipRecheckAndWait) return false;
+        this.host.pump();
+        return hold !== void 0 && hold.runners.length > 0;
+      }
       /**
-       * `wakeKeying`'s work, under the lock: the owed baseline, or the owed
+       * Spec 026 D21.3 (row 026-54): wakes the remote; true when it is a stack
+       * whose walk bound no pool, so the work stays owed. Only the walk is
+       * awaited (its claims and connects), never a lease.
+       */
+      async #wokeWaiting() {
+        this.abortListing();
+        await this.host.gate?.wakeRemote();
+        if (this.host.gate?.waitsForLease() === true) return this.remoteDormant();
+        return (this.host.gate?.remoteUnbound() ?? null) !== null;
+      }
+      /**
+       * The wake's work, under a lock turn: the owed baseline, or the owed
        * runner work queued. True: the baseline ran, which listed every open runner.
        */
-      async catchUp(context2, ledger) {
+      async #catchUp(context2, ledger) {
         if (!this.baselineOwed) {
           this.host.work.catchUp();
           return false;
@@ -75327,37 +75572,6 @@ var init_runner_wake_open = __esm({
         const changed2 = this.host.work.forgetOwed();
         await this.runBaseline(context2, ledger, changed2);
         return true;
-      }
-      /**
-       * Spec 026 D1.4: `take` once `runners` are awake. With nothing owed it is
-       * taken in this turn, so a request still joins the pass queued before it
-       * (row 011-198).
-       */
-      afterWake(runners2, take, owe) {
-        if (!this.owesFor(runners2) && !this.remoteDormant()) return take();
-        return this.wakeKeying(runners2).then(async () => {
-          await this.host.gate?.remoteSettled();
-          const why2 = this.host.gate?.remoteUnbound() ?? null;
-          if (why2 === null) return take();
-          throw this.notTaken(why2, take, owe);
-        });
-      }
-      /**
-       * Review 0.1.673 B1 (spec 026 D21.2, D21.4): records `take` under `owe`
-       * when waiting for a lease and returns the `RemoteUnbound` refusal.
-       */
-      notTaken(why2, take, owe) {
-        const waits2 = this.host.gate?.waitsForLease() === true;
-        if (waits2 && owe !== void 0) this.leaseOwed.set(owe, take);
-        return remoteUnboundError(why2, waits2, owe);
-      }
-      /** `wakeKeying` from inside a lock turn: it runs once the turn ends. */
-      wakeLater(runners2) {
-        void this.host.track(
-          () => this.wakeKeying(runners2).catch(
-            (error) => this.host.backgroundError("could not open the runner for a request", error)
-          )
-        );
       }
     };
   }
@@ -75368,7 +75582,6 @@ var RunnerWake;
 var init_runner_wake = __esm({
   "src/core/scheduler/runner-wake.ts"() {
     "use strict";
-    init_runner_gate();
     init_runner_wake_listing();
     init_runner_wake_open();
     init_runner_wake_rules();
@@ -75379,7 +75592,11 @@ var init_runner_wake = __esm({
       #unsubBound;
       constructor(host) {
         this.#host = host;
-        this.#open = new RunnerWakeOpen(host, () => this.#listing.abort());
+        this.#open = new RunnerWakeOpen(
+          host,
+          () => this.#listing.abort(),
+          (req) => RULES["lease-bind"].k5ReplayAllWithoutKey ? this.#takeRequest(req, true) : this.take(req)
+        );
         this.#listing = new RunnerWakeListing({
           lock: host.lock,
           call: () => host.dormantListing(),
@@ -75397,29 +75614,45 @@ var init_runner_wake = __esm({
           onListed: () => {
             this.#open.listedUnproven = true;
           },
-          wakeDormant: () => this.#open.wakeDormant(),
+          wakeDormant: () => this.#onListingApplied(),
           pump: () => host.pump(),
           log: (line) => host.log?.(line),
           backgroundError: (subject, error) => host.backgroundError(subject, error)
         });
-        this.#unsubBound = host.gate?.onRemoteBound(() => this.#open.remoteBound()) ?? null;
+        this.#unsubBound = host.gate?.onRemoteBound(() => this.#onLeaseBind()) ?? null;
       }
       take(request) {
         if ("now" in request.store) return this.#host.intake.take(request);
-        const req = request;
+        return this.#takeRequest(request);
+      }
+      #takeRequest(req, k5Replay = false) {
         const rule3 = req.runnerWake;
         if ("skip" in rule3) return this.#host.intake.take(req);
-        if (rule3.whileDeferred !== void 0 && this.#open.runnerDeferred()) {
+        if (!k5Replay && rule3.whileDeferred !== void 0 && this.#open.runnerDeferred()) {
           const context2 = this.#host.context();
           const ledger = this.#host.ledger();
           if (context2 === null || ledger === null || !rule3.whileDeferred.onlyIf(context2, ledger)) {
             return Promise.resolve(rule3.whileDeferred.else);
           }
         }
-        const runners2 = resolveOpens(this.#host.policy(), rule3.open);
-        const owe = "owed" in rule3.leaseWait ? rule3.leaseWait.owed : void 0;
-        const first2 = rule3.first;
-        const run10 = first2 === void 0 ? () => this.#host.intake.take(req) : async () => {
+        const open8 = k5Replay ? "all" : rule3.open;
+        const owe = k5Replay ? void 0 : "owed" in rule3.leaseWait ? resolveOwedKey(rule3.leaseWait.owed, RULES.request) : void 0;
+        const run10 = this.#requestRunner(req, rule3.first);
+        const decision = decideWake("request", { open: open8 }, this.#facts());
+        if (decision === null) return run10();
+        switch (decision.route) {
+          case "awaited":
+            return this.#open.afterWake(decision, req, run10, owe);
+          case "after-turn":
+            this.#open.wakeLater(decision);
+            return run10();
+          case "in-turn":
+            throw new Error("request wake cannot run in-turn without a lock turn");
+        }
+      }
+      #requestRunner(req, first2) {
+        if (first2 === void 0) return () => this.#host.intake.take(req);
+        return async () => {
           const context2 = this.#host.context();
           const ledger = this.#host.ledger();
           if (context2 !== null && ledger !== null) {
@@ -75428,79 +75661,156 @@ var init_runner_wake = __esm({
           }
           return this.#host.intake.take(req);
         };
-        return this.#open.afterWake(runners2, run10, owe);
       }
       /**
        * Outside any lock turn. `null`: nothing opens, the asker goes on in this
        * turn; else it resolves once open and caught up.
        */
       ask(asker) {
-        switch (asker.kind) {
-          case "started": {
-            const owedAtStart = this.#open.wakeAtStart;
-            if (this.#open.wakeAtStart) {
-              this.#open.wakeAtStart = false;
-              this.#open.wakeDormant();
-            }
-            this.#listing.launch(owedAtStart);
-            return null;
-          }
-          case "stop": {
-            if (this.#host.closed() || this.#host.context() === null || this.#host.ledger() === null) {
-              return null;
-            }
-            const stopping = stopWakeRunners(this.#host.started().context.policy);
-            if (stopping.length > 0 && !this.#open.remoteDormant() && this.#open.owesFor(stopping)) {
-              return this.#open.wakeKeying(stopping);
-            }
-            return null;
-          }
-          case "named-wait": {
-            const wake = decideNamedWake(asker.paths, asker.read, {
-              context: this.#host.context(),
-              ledger: this.#host.ledger(),
-              gate: this.#host.gate,
-              baselineOwed: this.#open.baselineOwed,
-              workOwes: this.#host.work.owes(),
-              listedUnproven: this.#open.listedUnproven
-            });
-            return wake === null ? null : this.#open.wakeKeying(wake);
-          }
-          case "commit-wake": {
-            if (this.#host.ledger()?.listingFailed === true) this.#open.baselineOwed = true;
-            return this.#open.wakeKeying(ALL_RUNNERS);
-          }
+        const rule3 = RULES[asker.kind];
+        if (rule3.k9UnlockedBaselineWriteOnListingFailed && this.#host.ledger()?.listingFailed === true) {
+          this.#open.baselineOwed = true;
         }
+        const owedAtStart = rule3.consumesWakeAtStart ? this.#open.consumeWakeAtStart() : false;
+        const decision = decideWake(
+          asker.kind,
+          {},
+          this.#facts({
+            policy: () => this.#host.context()?.policy ?? this.#host.policy(),
+            owedAtStart: () => owedAtStart,
+            ...asker.kind === "named-wait" ? {
+              namedWait: (wakesDormant) => decideNamedWake(asker.paths, asker.read, this.#namedWaitInput(), wakesDormant)
+            } : {}
+          })
+        );
+        const opening = this.#carryOutOutside(rule3, decision);
+        if (rule3.launchesListing) this.#listing.launch(owedAtStart);
+        return opening;
       }
       inTurn(asker, turn) {
-        switch (asker.kind) {
-          case "start":
-            return this.#open.startInTurn(turn.context, turn.ledger);
-          case "retry-taken":
-            this.#open.wakeDormant();
-            return void 0;
-          case "head-move":
-            return this.#open.headMoveInTurn(turn.context, turn.ledger);
-          case "revision":
-            if (this.#open.owesKeying() && !this.#open.runnerDeferred()) {
-              this.#open.wakeLater([]);
-            } else if (doesDormantWake(
-              asker.changes,
-              turn.context,
-              turn.ledger,
-              this.#host.policy(),
-              this.#host.gate,
-              this.#open.listedUnproven
-            )) {
-              this.#open.wakeDormant();
-            }
-            return void 0;
-          case "commit-ask": {
-            const runners2 = resolveOpens(turn.context.policy, { group: asker.group });
-            if (this.#open.owesFor(runners2)) this.#open.wakeLater(runners2);
-            return void 0;
+        if (asker.kind === "start") {
+          const start2 = this.#open.startInTurn(turn.context, turn.ledger, (owedAtStart) => {
+            const decision2 = decideWake(
+              "start",
+              {},
+              this.#facts({ policy: () => turn.context.policy, owedAtStart: () => owedAtStart })
+            );
+            return this.#carryOutInTurn(RULES.start, decision2, turn, false) ?? void 0;
+          });
+          if (!RULES.start.k10SkipDormantListing) {
+            return start2.then(() => {
+              if (this.#host.dormantListing() !== void 0) {
+                this.#listing.launch(this.#open.wakeAtStart);
+              }
+            });
           }
+          return start2;
         }
+        const rule3 = RULES[asker.kind];
+        const payload = asker.kind === "commit-ask" ? { group: asker.group } : {};
+        const decision = decideWake(
+          asker.kind,
+          payload,
+          this.#facts({
+            policy: () => turn.context.policy,
+            ...asker.kind === "revision" ? {
+              hasTestRelevantChange: () => changesTestRelevant(
+                asker.changes,
+                turn.context,
+                turn.ledger,
+                this.#open.listedUnproven
+              )
+            } : {}
+          })
+        );
+        return this.#carryOutInTurn(rule3, decision, turn, asker.kind === "head-move");
+      }
+      #onLeaseBind() {
+        if (this.#host.closed() || this.#host.context() === null) return;
+        const rule3 = RULES["lease-bind"];
+        const decision = decideWake("lease-bind", {}, this.#facts());
+        this.#carryOutEvent(rule3, decision);
+        if (rule3.requeuesLeaseWaited) this.#open.requeueLeaseWaited();
+        if (rule3.replaysLeaseOwed) this.#open.replayLeaseOwed();
+      }
+      #onListingApplied() {
+        const rule3 = RULES["listing-applied"];
+        const decision = decideWake("listing-applied", {}, this.#facts());
+        this.#carryOutEvent(rule3, decision);
+      }
+      #carryOutOutside(rule3, decision) {
+        if (rule3.abortsListing === "always") this.#listing.abort();
+        if (decision === null) return null;
+        if (rule3.rememberBeforeStart && this.#host.context() === null) {
+          this.#open.rememberWake();
+          return null;
+        }
+        switch (decision.route) {
+          case "awaited":
+            return this.#open.wake(decision);
+          case "after-turn":
+            this.#open.wakeLater(decision);
+            return null;
+          case "in-turn":
+            throw new Error("wake route in-turn requires a lock turn");
+        }
+      }
+      #carryOutInTurn(rule3, decision, turn, nullWhenNone) {
+        const none3 = nullWhenNone ? null : void 0;
+        if (rule3.abortsListing === "always") this.#listing.abort();
+        if (decision === null) return none3;
+        if (rule3.rememberBeforeStart && this.#host.context() === null) {
+          this.#open.rememberWake();
+          return none3;
+        }
+        switch (decision.route) {
+          case "in-turn":
+            return this.#open.wake(decision, turn);
+          case "after-turn":
+            this.#open.wakeLater(decision);
+            return none3;
+          case "awaited":
+            throw new Error("wake route awaited requires an outside-turn caller");
+        }
+      }
+      #carryOutEvent(rule3, decision) {
+        if (rule3.abortsListing === "always") this.#listing.abort();
+        if (decision === null) return;
+        if (rule3.rememberBeforeStart && this.#host.context() === null) {
+          this.#open.rememberWake();
+          return;
+        }
+        switch (decision.route) {
+          case "after-turn":
+            this.#open.wakeLater(decision);
+            return;
+          case "awaited":
+            throw new Error("wake route awaited requires an awaiting caller");
+          case "in-turn":
+            throw new Error("wake route in-turn requires a lock turn");
+        }
+      }
+      #facts(overrides) {
+        return {
+          policy: () => this.#host.policy(),
+          started: () => !this.#host.closed() && this.#host.context() !== null && this.#host.ledger() !== null,
+          baselineOwed: () => this.#open.baselineOwed,
+          workOwes: () => this.#host.work.owes(),
+          remoteDormant: () => this.#open.remoteDormant(),
+          keyingDeferred: () => this.#open.keyingDeferred(),
+          gateOwing: (runners2) => (this.#host.gate?.owing(runners2).length ?? 0) > 0,
+          ...overrides
+        };
+      }
+      #namedWaitInput() {
+        return {
+          context: this.#host.context(),
+          ledger: this.#host.ledger(),
+          gate: this.#host.gate,
+          baselineOwed: this.#open.baselineOwed,
+          workOwes: this.#host.work.owes(),
+          listedUnproven: this.#open.listedUnproven
+        };
       }
       /**
        * `deferred`: background runner work is owed, not queued (D14.2).
@@ -75519,6 +75829,7 @@ var init_runner_wake = __esm({
       close() {
         this.#unsubBound?.();
         this.#unsubBound = null;
+        this.#open.close();
         this.#listing.close();
       }
     };
@@ -76056,7 +76367,7 @@ function step(turn) {
     return { decisions, wake, selected: selected2, laneAnswered, error };
   };
   try {
-    for (const rule3 of RULES) {
+    for (const rule3 of RULES2) {
       if (outside2 && !OUTSIDE.has(rule3)) continue;
       const wake = rule3(turn, out2);
       if (wake !== void 0) return answer4(wake, null);
@@ -76066,7 +76377,7 @@ function step(turn) {
     return answer4(END2, error);
   }
 }
-var END2, EVENT, AGAIN, READS, TURN, Out, pumpEnded, holdBegan, inTurnEnds, stallHolds, drainRunnerWork, installWait2, nothingMayStart, readInstallStamp, probeDiskFacts, rewalkRead, reinstallMissing, startFastTier, askSlowLanes, closeSlowLanes, closeBesideLane, idleAnswer, RULES, OUTSIDE;
+var END2, EVENT, AGAIN, READS, TURN, Out, pumpEnded, holdBegan, inTurnEnds, stallHolds, drainRunnerWork, installWait2, nothingMayStart, readInstallStamp, probeDiskFacts, rewalkRead, reinstallMissing, startFastTier, askSlowLanes, closeSlowLanes, closeBesideLane, idleAnswer, RULES2, OUTSIDE;
 var init_step = __esm({
   "src/core/scheduler/step.ts"() {
     "use strict";
@@ -76226,7 +76537,7 @@ var init_step = __esm({
       out2.decide({ kind: "queue-rewalk" });
       return READS;
     };
-    RULES = [
+    RULES2 = [
       pumpEnded,
       holdBegan,
       yieldCheck,
@@ -133123,7 +133434,7 @@ function decideCommit(row2, record2) {
 function decide2(loop, record2) {
   switch (loop) {
     case "wake":
-      return decideWake(record2);
+      return decideWake2(record2);
     case "asks":
       return decideAsks(record2);
     case "serve":
@@ -133136,7 +133447,7 @@ function decide2(loop, record2) {
     }
   }
 }
-function decideWake(r) {
+function decideWake2(r) {
   if (typeof r.read === "string") return end({ kind: "read failed", detail: r.read });
   if ((r.read.wakesEnded ?? 0) >= r.wake) return end({ kind: "woken" });
   if (r.late === void 0) return READ_LATE;
