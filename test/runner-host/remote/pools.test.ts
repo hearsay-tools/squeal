@@ -122,7 +122,7 @@ describe("stacked entries (spec 026 D18.3)", () => {
     ["a legacy key", { stack: ["lan-1"], target: "box" }, 'names "target" beside "stack"'],
     [
       "mixed environments",
-      { stack: ["lan-1", "keyed"] },
+      { stack: ["matched", "keyed"] },
       'mixes pools of different "environmentMode"',
     ],
     ["local beside remote-key", { stack: ["local", "keyed"] }, 'a "local" pool beside'],
@@ -132,7 +132,12 @@ describe("stacked entries (spec 026 D18.3)", () => {
     ["a null start", { stack: ["local"], start: null }, '"start" must be'],
   ])("leaves out only the entry with %s", (_, entry, problem) => {
     const settings = load({
-      pools: { ...POOLS, keyed: { target: "k", environmentMode: "remote-key" }, broken: 1 },
+      pools: {
+        ...POOLS,
+        keyed: { target: "k", environmentMode: "remote-key" },
+        matched: { target: "m", environmentMode: "match-local" },
+        broken: 1,
+      },
       repositories: { ...legacy, "/app": entry, "/other": { stack: ["cloud"] } },
     });
     expect(Object.keys(settings.stacks)).toEqual(["/other"]);
@@ -211,6 +216,7 @@ describe("stackFor (spec 026 D18.4)", () => {
       pools: [settings.repositories["/legacy"]],
       start: "on-demand",
       whenFull: "wait",
+      listWhenDormant: true,
     });
     expect(byRoot?.stack.pools[0]).not.toHaveProperty("name");
     expect(byRoot?.stack.pools[0]).not.toHaveProperty("maxLeases");
@@ -247,11 +253,13 @@ describe("laneOfRecord (spec 026 D19.8)", () => {
   });
 
   it("reads a legacy record under a now-stacked repository by the first pool of its provider", () => {
+    // D25.1: the stack's pools, which carry the stack's environmentMode default.
+    const pools = settings.stacks["/stacked"]?.pools;
     const record = { repositoryKey: "/stacked", provider: "agent37" };
-    expect(laneOfRecord(settings, record)).toBe(settings.pools.cloud);
-    expect(laneOfRecord(settings, { repositoryKey: "/stacked", provider: "ssh" })).toBe(
-      settings.pools["lan-1"],
-    );
+    expect(laneOfRecord(settings, record)).toBe(pools?.[2]);
+    expect(pools?.[2]).toMatchObject({ name: "cloud", environmentMode: "match-local" });
+    expect(laneOfRecord(settings, { repositoryKey: "/stacked", provider: "ssh" })).toBe(pools?.[1]);
+    expect(pools?.[1]).toMatchObject({ name: "lan-1", environmentMode: "match-local" });
   });
 
   it("answers null for an orphan", () => {

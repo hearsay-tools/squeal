@@ -62,7 +62,18 @@ export interface RemoteLane {
   readonly lanes: readonly RemoteTier[];
   readonly planning: "local" | "remote";
   readonly coverage: "off" | "remote";
+  /**
+   * Spec 026 D10, D25.1: `"remote-key"` unless the entry says otherwise; a
+   * pool's default is its stack's (`stackFor`), `"match-local"` beside a
+   * `local` pool.
+   */
   readonly environmentMode: "match-local" | "remote-key";
+  /**
+   * Spec 026 D25.2 (row 026-64): whether a dormant worktree lists its tests
+   * on this machine. A legacy entry's; a pool never has it. A loaded entry
+   * has it; absent: `true`.
+   */
+  readonly listWhenDormant?: boolean;
   /**
    * Spec 026 D14.1: whether the lane connects at the daemon's start or at
    * the first test work owed. Absent: the provider's default (`startOf`).
@@ -101,7 +112,8 @@ export const LANE_DEFAULTS = {
   provider: "ssh",
   runners: ["vitest"],
   lanes: ["background"],
-  environmentMode: "match-local",
+  environmentMode: "remote-key",
+  listWhenDormant: true,
   diskCheck: { enabled: true, maxWriteMs: 10, onSlowDisk: "warn" },
   whenLost: "local",
   node: "node",
@@ -231,7 +243,10 @@ export function remoteUrls(commonDir: AbsolutePath): string[] {
   return urls;
 }
 
-/** The keys of a legacy repository entry (D18.3); a remote pool takes them but `start` (D18.2). */
+/**
+ * The keys of a legacy repository entry (D18.3); a remote pool takes them
+ * but `start` (D18.2) and `listWhenDormant` (D25.2).
+ */
 export const ENTRY_KEYS = [
   "provider",
   "providerConfig",
@@ -243,6 +258,7 @@ export const ENTRY_KEYS = [
   "planning",
   "coverage",
   "environmentMode",
+  "listWhenDormant",
   "idleSleepMinutes",
   "deleteUnusedHours",
   "keep",
@@ -289,6 +305,8 @@ export function laneOf(
   if ("problem" in tiers) return tiers;
   const start = startEntry(entry.start);
   if (typeof start === "string") return { problem: start };
+  const listing = listWhenDormantOf(entry.listWhenDormant);
+  if (listing === null) return { problem: LIST_WHEN_DORMANT_PROBLEM };
   const lifecycle = lifecycleOf(entry, machine.provider);
   if ("problem" in lifecycle) return lifecycle;
   const note =
@@ -296,7 +314,13 @@ export function laneOf(
       ? 'names both "keepHours" and "deleteUnusedHours"; "keepHours" is used'
       : undefined;
   return {
-    lane: { ...machine, ...tiers, ...start, ...lifecycle },
+    lane: {
+      ...machine,
+      ...tiers,
+      ...start,
+      ...(keys.includes("listWhenDormant") ? { listWhenDormant: listing } : {}),
+      ...lifecycle,
+    },
     ...(note === undefined ? {} : { note }),
   };
 }
@@ -307,6 +331,14 @@ function startEntry(value: unknown): { start?: LaneStart } | string {
   if (value === "on-demand" || value === "eager") return { start: value };
   return '"start" must be "on-demand" or "eager"';
 }
+
+/** D25.2: an entry's `listWhenDormant`, `true` when absent; `null` for anything but a boolean. */
+export function listWhenDormantOf(value: unknown): boolean | null {
+  if (value === undefined) return LANE_DEFAULTS.listWhenDormant;
+  return typeof value === "boolean" ? value : null;
+}
+
+export const LIST_WHEN_DORMANT_PROBLEM = '"listWhenDormant" must be true or false';
 
 /** D6.4: the provider and its config, with the entry's `node`, `cache` and `target`. */
 function machineOf(

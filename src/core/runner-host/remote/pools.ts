@@ -5,7 +5,9 @@ import { SLOT_PROVIDER } from "./provider.js";
 import {
   ENTRY_KEYS,
   type LaneStart,
+  LIST_WHEN_DORMANT_PROBLEM,
   laneOf,
+  listWhenDormantOf,
   loadRemoteSettings,
   normalize,
   type RemoteLane,
@@ -46,6 +48,13 @@ export interface LocalPool {
 export interface LanePool extends RemoteLane {
   readonly name?: string;
   readonly maxLeases?: number;
+  /**
+   * D25.1 (row 026-64): the pool sets no `environmentMode`, so each stack
+   * that names it fills its own default (`stackOf`): `"match-local"` beside
+   * a `local` pool, `"remote-key"` otherwise. Until then `environmentMode`
+   * holds `"remote-key"`.
+   */
+  readonly defaultsEnvironmentMode?: true;
 }
 
 export type RemotePool = LocalPool | LanePool;
@@ -56,6 +65,12 @@ export interface RemoteStack {
   readonly pools: readonly RemotePool[];
   readonly start: LaneStart;
   readonly whenFull: WhenFull;
+  /**
+   * D25.2 (row 026-64): whether a dormant worktree lists its tests on this
+   * machine; the entry's, for a legacy entry its lane's. A loaded stack has
+   * it; absent: `true`.
+   */
+  readonly listWhenDormant?: boolean;
 }
 
 /** The provider kind of the local pool. */
@@ -122,15 +137,22 @@ function poolOf(
   if (Object.hasOwn(entry, "start")) {
     return { problem: 'names "start", which belongs to the repository\'s stack, not a pool' };
   }
-  const made = laneOf(entry, [...ENTRY_KEYS.filter((key) => key !== "start"), "maxLeases"]);
+  if (Object.hasOwn(entry, "listWhenDormant")) {
+    return {
+      problem: 'names "listWhenDormant", which belongs to the repository\'s entry, not a pool',
+    };
+  }
+  const keys = ENTRY_KEYS.filter((key) => key !== "start" && key !== "listWhenDormant");
+  const made = laneOf(entry, [...keys, "maxLeases"]);
   if ("problem" in made) return made;
+  const unset = entry.environmentMode === undefined ? { defaultsEnvironmentMode: true } : {};
   return {
-    pool: { ...made.lane, name, ...maxLeases },
+    pool: { ...made.lane, name, ...maxLeases, ...unset } as LanePool,
     ...(made.note === undefined ? {} : { note: made.note }),
   };
 }
 
-const STACK_KEYS = ["stack", "start", "whenFull"];
+const STACK_KEYS = ["stack", "start", "whenFull", "listWhenDormant"];
 
 /** D18.3: each stacked entry checked against the pools kept; a bad one is one problem and is left out. */
 export function stacksOf(
@@ -155,7 +177,7 @@ function stackOf(
 ): RemoteStack | string {
   const other = Object.keys(entry).find((key) => !STACK_KEYS.includes(key));
   if (other !== undefined) {
-    return `names "${other}" beside "stack": a stacked entry has only "stack", "start" and "whenFull"`;
+    return `names "${other}" beside "stack": a stacked entry has only "stack", "start", "whenFull" and "listWhenDormant"`;
   }
   const names = entry.stack;
   if (!Array.isArray(names) || names.length === 0 || !names.every((n) => typeof n === "string")) {
@@ -172,7 +194,8 @@ function stackOf(
     }
     kept.push(pool);
   }
-  const mixed = mixedEnvironments(kept);
+  const filled = withDefaultModes(kept);
+  const mixed = mixedEnvironments(filled);
   if (mixed !== null) return mixed;
   const start = startOfStack(entry.start, kept);
   if (start === null) return '"start" must be "on-demand" or "eager"';
@@ -181,7 +204,23 @@ function stackOf(
   if (!(WHEN_FULL as readonly unknown[]).includes(whenFull)) {
     return '"whenFull" must be "wait", "local" or "not-run"';
   }
-  return { pools: kept, start, whenFull: whenFull as WhenFull };
+  const listWhenDormant = listWhenDormantOf(entry.listWhenDormant);
+  if (listWhenDormant === null) return LIST_WHEN_DORMANT_PROBLEM;
+  return { pools: filled, start, whenFull: whenFull as WhenFull, listWhenDormant };
+}
+
+/**
+ * D25.1: each pool that sets no `environmentMode` takes the stack's default,
+ * `"match-local"` beside a `local` pool (this machine's key space), else
+ * `"remote-key"`; an explicit value stands for `mixedEnvironments` to judge.
+ */
+function withDefaultModes(pools: readonly RemotePool[]): RemotePool[] {
+  const environmentMode = pools.some(isLocalPool) ? "match-local" : "remote-key";
+  return pools.map((pool) =>
+    isLocalPool(pool) || pool.defaultsEnvironmentMode !== true
+      ? pool
+      : { ...pool, environmentMode },
+  );
 }
 
 /** Decision 2: one stack's results are keyed one way wherever they ran. */
@@ -225,7 +264,10 @@ export function stackFor(
 
 function stackAt(settings: RemoteSettings, key: string): RemoteStack | null {
   const lane = Object.hasOwn(settings.repositories, key) ? settings.repositories[key] : undefined;
-  if (lane !== undefined) return { pools: [lane], start: startOf(lane), whenFull: "wait" };
+  if (lane !== undefined) {
+    const listWhenDormant = lane.listWhenDormant ?? true;
+    return { pools: [lane], start: startOf(lane), whenFull: "wait", listWhenDormant };
+  }
   return (Object.hasOwn(settings.stacks, key) ? settings.stacks[key] : undefined) ?? null;
 }
 

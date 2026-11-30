@@ -126,7 +126,7 @@ describe("the remote lane setting (row 021-13)", () => {
 });
 
 describe("remote.json under spec 026 D6.4 (row 026-10)", () => {
-  it("reads a { target } entry as the ssh provider with 021's defaults", () => {
+  it("reads a { target } entry as the ssh provider with 021's defaults, keyed to the remote since D25.1", () => {
     const lane = settings({ repositories: { "/r": { target: "box" } } }).repositories["/r"];
     expect(lane).toMatchObject({
       provider: "ssh",
@@ -135,7 +135,8 @@ describe("remote.json under spec 026 D6.4 (row 026-10)", () => {
       lanes: ["background"],
       planning: "local",
       coverage: "off",
-      environmentMode: "match-local",
+      environmentMode: "remote-key",
+      listWhenDormant: true,
       diskCheck: { enabled: true, maxWriteMs: 10, onSlowDisk: "warn" },
     });
     expect(lane?.idleSleepMinutes).toBeUndefined();
