@@ -93,6 +93,7 @@ function notDeterminedState(why: NotDetermined, at: string): SideState {
     case "unreached":
       return { state: "not determined", reason: unreachedText(why.why, at) };
     case "ask":
+      // not reached by status's adapters
       return { state: "not determined", reason: askText(why.why, why.text, at) };
     case "keyer":
     case "checkout failed":
@@ -156,13 +157,13 @@ function unreachedText(why: Unreached, at: string): string {
   }
 }
 
+// not reached by status's adapters
 function askText(why: "refused" | "failed" | "not kept", text: string | null, at: string): string {
   switch (why) {
     case "refused":
     case "failed":
       return text ?? "the ask failed";
     case "not kept":
-      // not reached by status's adapters
       return text ?? `its commit daemon at ${at} kept no ask`;
     default:
       return exhaustive(why);

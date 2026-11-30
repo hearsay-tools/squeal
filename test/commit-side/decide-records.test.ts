@@ -1,5 +1,4 @@
 import {
-  AT,
   COMMIT,
   COMMIT_WT,
   checkoutSide,
@@ -157,61 +156,30 @@ const rows: readonly Row[] = [
     proof: unknownProof("not run (not needed)"),
   },
   {
-    // W22 (ask refused): status-at-commit-ask.ts:90; proof-green-run.ts:62
-    name: "W22: ask refused",
+    // W22 (status): status-at-commit-ask.ts:244 adds "the ask failed" to run problems; keyed file keeps its row (no result)
+    name: "W22 (status): failed status ask leaves a keyed row with no result",
     side: daemonSide(),
-    file: keyedFile({ ask: { why: "refused", text: "busy" } }),
-    state: { state: "not determined", why: { kind: "ask", why: "refused", text: "busy" } },
-    status: { state: "not determined", reason: "busy" },
-    proof: unknownProof(`its commit daemon at ${AT} took no run: busy`),
+    file: keyedFile(),
+    state: { state: "no result", key: KEY },
+    status: { state: "no result", key: KEY },
+    proof: unknownProof("not run (not needed)"),
   },
   {
-    // W22 (ask not kept, no problem text): proof-green-run.ts:66
-    name: "W22: ask not kept (no problem text)",
+    // B2: successful ask order stays unchanged: stored records beat pending
+    name: "B2: successful ask reads stored pass before pending",
     side: daemonSide(),
-    file: keyedFile({ ask: { why: "not kept", text: null } }),
-    state: { state: "not determined", why: { kind: "ask", why: "not kept", text: null } },
-    status: { state: "not determined", reason: `its commit daemon at ${AT} kept no ask` },
-    proof: unknownProof(`its commit daemon at ${AT} kept no ask`),
-  },
-  {
-    // W22 (ask not kept, with read problem): proof-green-run.ts:66
-    name: "W22: ask not kept (with read problem)",
-    side: daemonSide(),
-    file: keyedFile({ ask: { why: "not kept", text: "socket closed" } }),
-    state: {
-      state: "not determined",
-      why: { kind: "ask", why: "not kept", text: "socket closed" },
+    file: keyedFile({
+      records: [{ record: PASS_COMMIT, byTree: true }],
+      queued: true,
+      pending: "running",
+    }),
+    state: { state: "result", key: KEY, records: [PASS_COMMIT], byTree: true, ranHere: true },
+    status: {
+      state: "pass",
+      key: KEY,
+      origin: { kind: "commit", worktreeId: COMMIT_WT, commit: COMMIT },
     },
-    status: { state: "not determined", reason: "socket closed" },
-    proof: unknownProof("socket closed"),
-  },
-  {
-    // W22 (ask failed, no text): status-at-commit-ask.ts:244; proof-green-run.ts:68
-    name: "W22: ask failed (no text)",
-    side: daemonSide(),
-    file: keyedFile({ ask: { why: "failed", text: null } }),
-    state: { state: "not determined", why: { kind: "ask", why: "failed", text: null } },
-    status: { state: "not determined", reason: "the ask failed" },
-    proof: unknownProof("the commit daemon's ask failed"),
-  },
-  {
-    // W22 (ask failed, with text): status-at-commit-ask.ts:244; proof-green-run.ts:68
-    name: "W22: ask failed (with text)",
-    side: daemonSide(),
-    file: keyedFile({ ask: { why: "failed", text: "runner crashed" } }),
-    state: { state: "not determined", why: { kind: "ask", why: "failed", text: "runner crashed" } },
-    status: { state: "not determined", reason: "runner crashed" },
-    proof: unknownProof("runner crashed"),
-  },
-  {
-    // W22 / Rule 7 (budget expired before ask): proof-green-run.ts:57
-    name: "Rule 7: budget expired before ask",
-    side: daemonSide(),
-    file: keyedFile({ budget: true }),
-    state: { state: "not run", why: { kind: "budget" } },
-    status: { state: "not run", reason: "budget" },
-    proof: unknownProof("not run (budget)"),
+    proof: PASS_RUN,
   },
   {
     // W15 (queued): status-at-commit-rows.ts:143; status-at-after.ts:44; proof-green-run.ts:162-163

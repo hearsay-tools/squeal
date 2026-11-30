@@ -146,10 +146,16 @@ export interface FileFacts {
   readonly records?: readonly SideRecord[];
   /** Checkout side (`proof-side.ts:233`): stored failure lacks stage (cannot prove a side). */
   readonly lacksStage?: boolean;
-  /** Daemon side (`proof-green-run.ts:57`): budget expired before the ask for this file ran. */
-  readonly budget?: boolean;
-  /** Daemon side (`proof-green-run.ts:62-68`, `status-at-commit-ask.ts:90,244`): the ask was refused, failed, or not kept. */
-  readonly ask?: FileAskError;
+  /**
+   * Proof green daemon (`proof-green-run.ts:57,81-83`): terminal for this file —
+   * budget expired before `askGreen` ran; overrides refusal, listing, key and records.
+   */
+  readonly terminalBudget?: boolean;
+  /**
+   * Proof green daemon (`proof-green-run.ts:62-68,81-83`): terminal for this file —
+   * `askGreen` was refused, failed or not kept; overrides refusal, listing, key and records.
+   */
+  readonly terminalAsk?: FileAskError;
   /** Daemon side (`status-at-commit-rows.ts:142-143`, `status-at-after.ts:44-47`, `proof-green-run.ts:162`): pending phase. */
   readonly pending?: "queued" | "running";
   /** Daemon side (`status-at-after.ts:59-61`): the file's project setup failed. */

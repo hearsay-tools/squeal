@@ -113,6 +113,9 @@ export function decide(side: SideFacts, file: FileFacts): CommitSideState {
     const setup = unlistedSetupState(side.setup);
     if (setup !== null) return setup;
   }
+  // Terminal ask / pre-ask budget (proof-green-run.ts:57-68,81-83) precedes refusal, row, key and records.
+  const terminal = terminalAskState(file);
+  if (terminal !== null) return terminal;
   // Daemon refusal (D4.9) precedes row and key lookup (status-at-commit-rows.ts:128-131; proof-green-run.ts:143-145).
   if (file.daemonRefused !== undefined) {
     return { state: "not comparable", why: { kind: "daemon refused", text: file.daemonRefused } };
@@ -136,6 +139,17 @@ export function decide(side: SideFacts, file: FileFacts): CommitSideState {
 
   // 6. Folder (rule 3) and 7. Records
   return folderAndRecords(side, file, key);
+}
+
+function terminalAskState(file: FileFacts): CommitSideState | null {
+  if (file.terminalBudget === true) return { state: "not run", why: { kind: "budget" } };
+  if (file.terminalAsk !== undefined) {
+    return {
+      state: "not determined",
+      why: { kind: "ask", why: file.terminalAsk.why, text: file.terminalAsk.text },
+    };
+  }
+  return null;
 }
 
 function unlistedSetupState(setup: SideSetup | undefined): CommitSideState | null {
@@ -252,13 +266,6 @@ function readableResult(
 }
 
 function afterRecords(side: SideFacts, file: FileFacts, key: CheckKey): CommitSideState {
-  if (file.budget === true) return { state: "not run", why: { kind: "budget" } };
-  if (file.ask !== undefined) {
-    return {
-      state: "not determined",
-      why: { kind: "ask", why: file.ask.why, text: file.ask.text },
-    };
-  }
   if (file.pending !== undefined) return { state: "pending", key, phase: file.pending };
   if (file.projectSetup !== undefined) {
     return {
