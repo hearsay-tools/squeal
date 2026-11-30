@@ -20,9 +20,10 @@ import { anyTestRelevant, storedEnvironmentFiles, type WakeHintSources } from ".
 
 /*
  * Row 011-460 (`research/runner-wake.md`, decisions 3 and 5): every asker's
- * wake rule lives in one value, `RULES satisfies Record<AskerKind, WakeRule>`,
- * and each kept K rule (K2, K3, K5, K7, K8, K9's unlocked write, K10) is a
- * named flag on it.
+ * wake rule lives in one value, `RULES satisfies Record<AskerKind, WakeRule>`.
+ * Each entry owns its ordered wake cases (`when`, `opens`, `route`, `readsHead`),
+ * its named rule effects, and each preserved K-table flag (K2, K3, K5, K7, K8,
+ * K9's unlocked write, K10). `decideWake` is the one pure decision function.
  */
 
 /** Every asker kind the runner wake decides for. */
@@ -33,16 +34,51 @@ export type AskerKind =
   | "lease-bind"
   | "listing-applied";
 
-/** One asker's wake rule, with preserved K-table flags named explicitly. */
+/** Closed union of wake conditions evaluated lazily against `WakeFacts`. */
+export type WakeCondition =
+  | "always"
+  | "request-needs-wake"
+  | "owes-runners"
+  | "started-nonempty-owes"
+  | "baseline-owed-nonempty"
+  | "keying-owed-not-deferred"
+  | "dormant-not-deferred"
+  | "dormant-owed-at-start"
+  | "dormant-relevant-change"
+  | "named-wait-resolves";
+
+/** Closed union of runner sets an asker case opens. */
+export type WakeOpens = "all" | "declared" | "group" | "stop" | "commit" | "named-wait" | "none";
+
+/** Closed union of routes by which the carrier runs a decided wake. */
+export type WakeRoute = "awaited" | "in-turn" | "after-turn";
+
+/** When this asker aborts an in-flight dormant listing: on any wake, or even when no case holds. */
+export type ListingAbort = "on-wake" | "always";
+
+/** One ordered decision case on an asker's rule. First matching case wins. */
+export interface WakeCase {
+  readonly when: WakeCondition;
+  readonly opens: WakeOpens;
+  readonly route: WakeRoute;
+  /** Whether the carrier reads HEAD first and skips the wake when HEAD matches the ledger. */
+  readonly readsHead?: boolean;
+}
+
+/** One asker's wake rule: its ordered cases, named effects, and preserved K-table flags. */
 export interface WakeRule {
-  /**
-   * K3 (proposed 011-462): whether this asker may wake a dormant remote (`false` on `stop`).
-   * The wake procedure reads it for every asker. Where a wake runs relative to a lock turn is
-   * not a rule of this table: it is the entry the asker comes through (`take`, `ask`, `inTurn`).
-   */
+  /** Ordered wake cases; first whose `when` holds is the decision, none means no wake. */
+  readonly cases: readonly WakeCase[];
+  /** K3 (proposed 011-462): whether this asker may wake a dormant remote (`false` on `stop`). */
   readonly wakesDormant: boolean;
   /** Dormant-only background wakes skip when the policy defers keying (D14.4, D14.5). */
   readonly skipWhenKeyingDeferred: boolean;
+  /** D28.3: `"always"` aborts an in-flight dormant listing even when no case holds. */
+  readonly abortsListing: ListingAbort;
+  /** D14.3: a wake decided before the scheduler sets its context is remembered for `started`. */
+  readonly rememberBeforeStart: boolean;
+  /** D14.3: consumes the wake remembered before the start (`started`). */
+  readonly consumesWakeAtStart: boolean;
   /**
    * K2 (proposed 011-463): HEAD move runs only the owed baseline inline inside `#pass`,
    * skipping recheck (`queueWake`), `pump()`, and `afterTier`.
@@ -73,13 +109,20 @@ export interface WakeRule {
   readonly k10SkipDormantListing: boolean;
   /** Whether this asker launches the dormant listing after the start turn (`started`). */
   readonly launchesListing: boolean;
+  /** D21.3: whether this asker queues files that waited for a lease (`lease-bind`). */
+  readonly requeuesLeaseWaited: boolean;
+  /** D21.4: whether this asker replays requests owed during a lease wait (`lease-bind`). */
+  readonly replaysLeaseOwed: boolean;
   /** Background error subject for wakes tracked after the turn. */
   readonly backgroundErrorSubject?: string;
 }
 
-const DEFAULT_RULE: WakeRule = {
+const DEFAULT_RULE: Omit<WakeRule, "cases"> = {
   wakesDormant: true,
   skipWhenKeyingDeferred: false,
+  abortsListing: "on-wake",
+  rememberBeforeStart: false,
+  consumesWakeAtStart: false,
   k2SkipRecheckAndWait: false,
   k5ReplayAllWithoutKey: false,
   k7KeepNarrowPathsInOwedKey: false,
@@ -87,6 +130,8 @@ const DEFAULT_RULE: WakeRule = {
   k9UnlockedBaselineWriteOnListingFailed: false,
   k10SkipDormantListing: false,
   launchesListing: false,
+  requeuesLeaseWaited: false,
+  replaysLeaseOwed: false,
 };
 
 const OPEN_ERROR_SUBJECT = "could not open the runner for a request";
@@ -98,60 +143,235 @@ const OPEN_ERROR_SUBJECT = "could not open the runner for a request";
 export const RULES = {
   request: {
     ...DEFAULT_RULE,
+    cases: [{ when: "request-needs-wake", opens: "declared", route: "awaited" }],
     k7KeepNarrowPathsInOwedKey: true, // K7 (proposed 011-465)
     k8EmptyRunnersWakeBaseline: true, // K8 (proposed 011-466)
   },
   start: {
     ...DEFAULT_RULE,
+    cases: [{ when: "dormant-owed-at-start", opens: "all", route: "after-turn" }],
     skipWhenKeyingDeferred: true,
+    rememberBeforeStart: true,
     k10SkipDormantListing: true, // K10 (proposed 011-467)
+    backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   "retry-taken": {
     ...DEFAULT_RULE,
+    cases: [{ when: "dormant-not-deferred", opens: "all", route: "after-turn" }],
     skipWhenKeyingDeferred: true,
+    abortsListing: "always",
+    rememberBeforeStart: true,
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   "head-move": {
     ...DEFAULT_RULE,
+    cases: [{ when: "baseline-owed-nonempty", opens: "commit", route: "in-turn", readsHead: true }],
     k2SkipRecheckAndWait: true, // K2 (proposed 011-463)
   },
   revision: {
     ...DEFAULT_RULE,
+    cases: [
+      { when: "keying-owed-not-deferred", opens: "none", route: "after-turn" },
+      { when: "dormant-relevant-change", opens: "all", route: "after-turn" },
+    ],
     skipWhenKeyingDeferred: true,
+    rememberBeforeStart: true,
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   "commit-ask": {
     ...DEFAULT_RULE,
+    cases: [{ when: "owes-runners", opens: "group", route: "after-turn" }],
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   started: {
     ...DEFAULT_RULE,
+    cases: [{ when: "dormant-owed-at-start", opens: "all", route: "after-turn" }],
     skipWhenKeyingDeferred: true,
+    abortsListing: "always",
+    rememberBeforeStart: true,
+    consumesWakeAtStart: true,
     launchesListing: true,
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   stop: {
     ...DEFAULT_RULE,
+    cases: [{ when: "started-nonempty-owes", opens: "stop", route: "awaited" }],
     wakesDormant: false, // K3 (proposed 011-462)
   },
   "named-wait": {
     ...DEFAULT_RULE,
+    cases: [{ when: "named-wait-resolves", opens: "named-wait", route: "awaited" }],
   },
   "commit-wake": {
     ...DEFAULT_RULE,
+    cases: [{ when: "always", opens: "all", route: "awaited" }],
     k9UnlockedBaselineWriteOnListingFailed: true, // K9 (first half)
   },
   "lease-bind": {
     ...DEFAULT_RULE,
+    cases: [{ when: "owes-runners", opens: "all", route: "after-turn" }],
     k5ReplayAllWithoutKey: true, // K5 (proposed 011-464)
+    requeuesLeaseWaited: true,
+    replaysLeaseOwed: true,
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   "listing-applied": {
     ...DEFAULT_RULE,
+    cases: [{ when: "dormant-not-deferred", opens: "all", route: "after-turn" }],
     skipWhenKeyingDeferred: true,
+    abortsListing: "always",
+    rememberBeforeStart: true,
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
 } as const satisfies Record<AskerKind, WakeRule>;
+
+/** Unpacked asker payload passed to `decideWake`. */
+export interface WakePayload {
+  readonly open?: Opens;
+  readonly group?: string;
+}
+
+/** Lazy read functions the carrier supplies to `decideWake`. */
+export interface WakeFacts {
+  readonly policy: () => Policy;
+  readonly started: () => boolean;
+  readonly baselineOwed: () => boolean;
+  readonly workOwes: () => boolean;
+  readonly remoteDormant: () => boolean;
+  readonly keyingDeferred: () => boolean;
+  readonly gateOwing: (runners: readonly CheckRunner[]) => boolean;
+  readonly owedAtStart?: () => boolean;
+  readonly hasTestRelevantChange?: () => boolean;
+  readonly namedWait?: (wakesDormant: boolean) => readonly CheckRunner[] | null;
+}
+
+/** Pure wake decision returned by `decideWake`. */
+export interface WakeDecision {
+  readonly runners: readonly CheckRunner[];
+  readonly route: WakeRoute;
+  readonly readsHead: boolean;
+  readonly rule: WakeRule;
+}
+
+interface ConditionContext {
+  readonly rule: WakeRule;
+  readonly facts: WakeFacts;
+  readonly runners: () => readonly CheckRunner[];
+  readonly resolveNamedWait: () => readonly CheckRunner[] | null;
+}
+
+function owesKeying(facts: WakeFacts): boolean {
+  return facts.baselineOwed() || facts.workOwes();
+}
+
+function owesFor(facts: WakeFacts, runners: readonly CheckRunner[]): boolean {
+  return owesKeying(facts) || facts.gateOwing(runners);
+}
+
+function runnerDeferred(facts: WakeFacts): boolean {
+  return facts.keyingDeferred() || facts.remoteDormant();
+}
+
+function dormantAllows(rule: WakeRule, facts: WakeFacts): boolean {
+  if (!rule.wakesDormant || !facts.remoteDormant()) return false;
+  return !(rule.skipWhenKeyingDeferred && facts.keyingDeferred());
+}
+
+/** Each closed `WakeCondition` name is implemented once here. */
+const CONDITIONS: Readonly<Record<WakeCondition, (ctx: ConditionContext) => boolean>> = {
+  always: () => true,
+  "request-needs-wake": ({ rule, facts, runners }) => {
+    const chosen = runners();
+    if (chosen.length === 0 && !rule.k8EmptyRunnersWakeBaseline) return false;
+    if (!rule.wakesDormant) return !facts.remoteDormant() && owesFor(facts, chosen);
+    return owesFor(facts, chosen) || facts.remoteDormant();
+  },
+  "owes-runners": ({ rule, facts, runners }) => {
+    const chosen = runners();
+    if (!rule.wakesDormant && facts.remoteDormant()) return false;
+    return owesFor(facts, chosen);
+  },
+  "started-nonempty-owes": ({ rule, facts, runners }) => {
+    if (!facts.started()) return false;
+    const chosen = runners();
+    if (chosen.length === 0) return false;
+    if (!rule.wakesDormant && facts.remoteDormant()) return false;
+    return owesFor(facts, chosen);
+  },
+  "baseline-owed-nonempty": ({ facts, runners }) => facts.baselineOwed() && runners().length > 0,
+  "keying-owed-not-deferred": ({ facts }) => owesKeying(facts) && !runnerDeferred(facts),
+  "dormant-not-deferred": ({ rule, facts }) => dormantAllows(rule, facts),
+  "dormant-owed-at-start": ({ rule, facts }) =>
+    (facts.owedAtStart?.() ?? false) && dormantAllows(rule, facts),
+  "dormant-relevant-change": ({ rule, facts }) =>
+    dormantAllows(rule, facts) && (facts.hasTestRelevantChange?.() ?? false),
+  "named-wait-resolves": ({ resolveNamedWait }) => {
+    const resolved = resolveNamedWait();
+    return resolved !== null && resolved.length > 0;
+  },
+};
+
+function resolveCaseRunners(
+  opens: WakeOpens,
+  payload: WakePayload,
+  facts: WakeFacts,
+  resolveNamedWait: () => readonly CheckRunner[] | null,
+): readonly CheckRunner[] {
+  switch (opens) {
+    case "all":
+      return ALL_RUNNERS;
+    case "declared":
+      return payload.open === undefined ? [] : resolveOpens(facts.policy(), payload.open);
+    case "group":
+      return payload.group === undefined ? [] : groupRunners(facts.policy(), payload.group);
+    case "stop":
+      return stopRunners(facts.policy());
+    case "commit":
+      return commitRunners(facts.policy());
+    case "named-wait":
+      return resolveNamedWait() ?? [];
+    case "none":
+      return [];
+  }
+}
+
+/**
+ * Pure entry decision: reads `RULES[kind].cases` in order, evaluates each
+ * condition lazily against `facts`, and returns the first matching decision
+ * or `null` when no case holds.
+ */
+export function decideWake(
+  kind: AskerKind,
+  payload: WakePayload,
+  facts: WakeFacts,
+): WakeDecision | null {
+  const rule: WakeRule = RULES[kind];
+  let namedWaitResult: readonly CheckRunner[] | null | undefined;
+  const resolveNamedWait = (): readonly CheckRunner[] | null => {
+    if (namedWaitResult === undefined) {
+      namedWaitResult = facts.namedWait?.(rule.wakesDormant) ?? null;
+    }
+    return namedWaitResult;
+  };
+  for (const wakeCase of rule.cases) {
+    let resolved: readonly CheckRunner[] | undefined;
+    const runners = (): readonly CheckRunner[] => {
+      if (resolved === undefined) {
+        resolved = resolveCaseRunners(wakeCase.opens, payload, facts, resolveNamedWait);
+      }
+      return resolved;
+    };
+    if (CONDITIONS[wakeCase.when]({ rule, facts, runners, resolveNamedWait })) {
+      return {
+        runners: runners(),
+        route: wakeCase.route,
+        readsHead: wakeCase.readsHead ?? false,
+        rule,
+      };
+    }
+  }
+  return null;
+}
 
 /**
  * K7 (proposed 011-465): resolves a request's lease-wait owed key under `rule`.
@@ -187,16 +407,6 @@ export function isRemoteDormant(gate: RunnerGate | undefined): boolean {
  */
 export function isRunnerDeferred(policy: Policy, gate: RunnerGate | undefined): boolean {
   return isKeyingDeferred(policy) || isRemoteDormant(gate);
-}
-
-/** D1.4: the runners Stop opens under `policy`. */
-export function stopWakeRunners(policy: Policy): readonly CheckRunner[] {
-  return stopRunners(policy);
-}
-
-/** D1.4: the runners a commit opens under `policy`. */
-export function commitWakeRunners(policy: Policy): readonly CheckRunner[] {
-  return commitRunners(policy);
 }
 
 /**
@@ -244,22 +454,16 @@ export function buildWakeHint(
 }
 
 /**
- * Spec 026 D14.4, D14.5: whether a revision's `changes` wake a dormant
- * remote: one is test-relevant, a change with no earlier content counted
- * as added (row 026-62), and the policy keys without a request. Under a
- * policy that defers the keying, D1's explicit requests wake it.
+ * Spec 026 D14.4 (row 026-62): whether any change in `changes` is
+ * test-relevant under the wake hint, counting changes with no earlier content
+ * as added.
  */
-export function doesDormantWake(
+export function changesTestRelevant(
   changes: readonly FileChange[],
   context: SchedulerContext,
   ledger: Ledger,
-  policy: Policy,
-  gate: RunnerGate | undefined,
   listedUnproven: boolean,
 ): boolean {
-  const rule = RULES.revision;
-  if (!rule.wakesDormant || !isRemoteDormant(gate)) return false;
-  if (rule.skipWhenKeyingDeferred && isKeyingDeferred(policy)) return false;
   const paths = changes.map((change) => change.path);
   const added = changes.filter((change) => change.oldHash === null).map((c) => c.path);
   return anyTestRelevant(paths, buildWakeHint(context, ledger, listedUnproven), added);
@@ -286,13 +490,14 @@ export function decideNamedWake(
   paths: readonly RelativePath[],
   read: SyncRead,
   input: NamedWakeInput,
+  wakesDormant: boolean,
 ): readonly CheckRunner[] | null {
   const { context, ledger, gate, baselineOwed, workOwes, listedUnproven } = input;
   if (context === null || ledger === null || paths.length === 0) return null;
   // Spec 026 D14.5: a snapshot read never wakes; a wait wakes a dormant remote on a test-relevant path.
   if (read === "snapshot") return null;
   if (isRemoteDormant(gate)) {
-    if (!RULES["named-wait"].wakesDormant) return null;
+    if (!wakesDormant) return null;
     return anyTestRelevant(paths, buildWakeHint(context, ledger, listedUnproven))
       ? ALL_RUNNERS
       : null;

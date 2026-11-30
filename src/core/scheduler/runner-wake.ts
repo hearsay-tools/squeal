@@ -1,4 +1,3 @@
-import type { CheckRunner } from "../types/check-groups.js";
 import type { RelativePath } from "../types/common.js";
 import type { SyncRead } from "../types/daemon.js";
 import type { DormantListingCall } from "../types/dormant-listing.js";
@@ -6,22 +5,26 @@ import type { FileChange } from "../types/revision.js";
 import type { SchedulerContext } from "./context.js";
 import type { Ledger } from "./ledger.js";
 import type { NowRequest, Request } from "./request-intake-types.js";
-import { ALL_RUNNERS } from "./runner-gate.js";
 import { RunnerWakeListing } from "./runner-wake-listing.js";
 import { RunnerWakeOpen, type WakeOpenHost } from "./runner-wake-open.js";
 import {
+  changesTestRelevant,
   decideNamedWake,
-  doesDormantWake,
+  decideWake,
+  type NamedWakeInput,
   RULES,
-  resolveOpens,
   resolveOwedKey,
-  stopWakeRunners,
+  type WakeDecision,
+  type WakeFacts,
+  type WakePayload,
+  type WakeRule,
 } from "./runner-wake-rules.js";
 
 /*
  * Row 011-459 / 011-460 (spec 011 `research/runner-wake.md`; GLOSSARY "Runner wake"):
- * the one module that holds a scheduler's wake state and decides every
- * runner wake. `TierScheduler` asks it through `take`, `ask` and `inTurn`.
+ * the one module that holds a scheduler's wake state and carries out every
+ * runner wake decided by `RULES` and `decideWake`. `TierScheduler` asks it
+ * through `take`, `ask` and `inTurn`.
  */
 
 /** Askers inside the caller's lock turn. */
@@ -69,9 +72,7 @@ export class RunnerWake {
       host,
       () => this.#listing.abort(),
       (req) =>
-        RULES["lease-bind"].k5ReplayAllWithoutKey
-          ? this.#takeRequest(req, { runners: ALL_RUNNERS, owe: undefined })
-          : this.take(req),
+        RULES["lease-bind"].k5ReplayAllWithoutKey ? this.#takeRequest(req, true) : this.take(req),
     );
     this.#listing = new RunnerWakeListing({
       lock: host.lock,
@@ -90,13 +91,13 @@ export class RunnerWake {
       onListed: () => {
         this.#open.listedUnproven = true;
       },
-      wakeDormant: () => this.#open.wakeDormant(RULES["listing-applied"]),
+      wakeDormant: () => this.#onListingApplied(),
       pump: () => host.pump(),
       log: (line) => host.log?.(line),
       backgroundError: (subject, error) => host.backgroundError(subject, error),
     });
     // Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one.
-    this.#unsubBound = host.gate?.onRemoteBound(() => this.#open.remoteBound()) ?? null;
+    this.#unsubBound = host.gate?.onRemoteBound(() => this.#onLeaseBind()) ?? null;
   }
 
   /** A request: its declared wake, then the intake. Synchronous for a `NowRequest`. */
@@ -107,43 +108,50 @@ export class RunnerWake {
     return this.#takeRequest(request as Request<A, P>);
   }
 
-  #takeRequest<A, P>(
-    req: Request<A, P>,
-    replay?: { readonly runners: readonly CheckRunner[]; readonly owe: undefined },
-  ): Promise<A> {
+  #takeRequest<A, P>(req: Request<A, P>, k5Replay = false): Promise<A> {
     const rule = req.runnerWake;
     if ("skip" in rule) return this.#host.intake.take(req);
-    if (replay === undefined && rule.whileDeferred !== undefined && this.#open.runnerDeferred()) {
+    if (!k5Replay && rule.whileDeferred !== undefined && this.#open.runnerDeferred()) {
       const context = this.#host.context();
       const ledger = this.#host.ledger();
       if (context === null || ledger === null || !rule.whileDeferred.onlyIf(context, ledger)) {
         return Promise.resolve(rule.whileDeferred.else);
       }
     }
-    const runners = replay?.runners ?? resolveOpens(this.#host.policy(), rule.open);
-    const owe =
-      replay !== undefined
-        ? replay.owe
-        : "owed" in rule.leaseWait
-          ? resolveOwedKey(rule.leaseWait.owed, RULES.request)
-          : undefined;
-    const first = rule.first;
-    const run =
-      first === undefined
-        ? () => this.#host.intake.take(req)
-        : async () => {
-            const context = this.#host.context();
-            const ledger = this.#host.ledger();
-            if (context !== null && ledger !== null) {
-              const before = first(context, ledger);
-              if (before !== null) await this.#host.intake.take(before);
-            }
-            return this.#host.intake.take(req);
-          };
-    if (replay === undefined && runners.length === 0 && !RULES.request.k8EmptyRunnersWakeBaseline) {
-      return run();
+    const open = k5Replay ? ("all" as const) : rule.open;
+    const owe = k5Replay
+      ? undefined
+      : "owed" in rule.leaseWait
+        ? resolveOwedKey(rule.leaseWait.owed, RULES.request)
+        : undefined;
+    const run = this.#requestRunner(req, rule.first);
+    const decision = decideWake("request", { open }, this.#facts());
+    if (decision === null) return run();
+    switch (decision.route) {
+      case "awaited":
+        return this.#open.afterWake(decision, req as Request<unknown, unknown>, run, owe);
+      case "after-turn":
+        this.#open.wakeLater(decision);
+        return run();
+      case "in-turn":
+        throw new Error("request wake cannot run in-turn without a lock turn");
     }
-    return this.#open.afterWake(runners, req as Request<unknown, unknown>, run, owe);
+  }
+
+  #requestRunner<A, P>(
+    req: Request<A, P>,
+    first: ((context: SchedulerContext, ledger: Ledger) => Request<unknown> | null) | undefined,
+  ): () => Promise<A> {
+    if (first === undefined) return () => this.#host.intake.take(req);
+    return async () => {
+      const context = this.#host.context();
+      const ledger = this.#host.ledger();
+      if (context !== null && ledger !== null) {
+        const before = first(context, ledger);
+        if (before !== null) await this.#host.intake.take(before);
+      }
+      return this.#host.intake.take(req);
+    };
   }
 
   /**
@@ -151,48 +159,31 @@ export class RunnerWake {
    * turn; else it resolves once open and caught up.
    */
   ask(asker: Asker): Promise<void> | null {
-    switch (asker.kind) {
-      case "started": {
-        const owedAtStart = this.#open.wakeAtStart;
-        if (this.#open.wakeAtStart) {
-          this.#open.wakeAtStart = false;
-          this.#open.wakeDormant(RULES.started);
-        }
-        if (RULES.started.launchesListing) this.#listing.launch(owedAtStart);
-        return null;
-      }
-      case "stop": {
-        if (this.#host.closed() || this.#host.context() === null || this.#host.ledger() === null) {
-          return null;
-        }
-        const stopping = stopWakeRunners(this.#host.started().context.policy);
-        const dormantOk = RULES.stop.wakesDormant || !this.#open.remoteDormant();
-        if (stopping.length > 0 && dormantOk && this.#open.owesFor(stopping)) {
-          return this.#open.wake(stopping, RULES.stop);
-        }
-        return null;
-      }
-      case "named-wait": {
-        const wake = decideNamedWake(asker.paths, asker.read, {
-          context: this.#host.context(),
-          ledger: this.#host.ledger(),
-          gate: this.#host.gate,
-          baselineOwed: this.#open.baselineOwed,
-          workOwes: this.#host.work.owes(),
-          listedUnproven: this.#open.listedUnproven,
-        });
-        return wake === null ? null : this.#open.wake(wake, RULES["named-wait"]);
-      }
-      case "commit-wake": {
-        if (
-          RULES["commit-wake"].k9UnlockedBaselineWriteOnListingFailed &&
-          this.#host.ledger()?.listingFailed === true
-        ) {
-          this.#open.baselineOwed = true;
-        }
-        return this.#open.wake(ALL_RUNNERS, RULES["commit-wake"]);
-      }
+    const rule = RULES[asker.kind];
+    if (
+      rule.k9UnlockedBaselineWriteOnListingFailed &&
+      this.#host.ledger()?.listingFailed === true
+    ) {
+      this.#open.baselineOwed = true;
     }
+    const owedAtStart = rule.consumesWakeAtStart ? this.#open.consumeWakeAtStart() : false;
+    const decision = decideWake(
+      asker.kind,
+      {},
+      this.#facts({
+        policy: () => this.#host.context()?.policy ?? this.#host.policy(),
+        owedAtStart: () => owedAtStart,
+        ...(asker.kind === "named-wait"
+          ? {
+              namedWait: (wakesDormant: boolean) =>
+                decideNamedWake(asker.paths, asker.read, this.#namedWaitInput(), wakesDormant),
+            }
+          : {}),
+      }),
+    );
+    const opening = this.#carryOutOutside(rule, decision);
+    if (rule.launchesListing) this.#listing.launch(owedAtStart);
+    return opening;
   }
 
   /**
@@ -209,45 +200,145 @@ export class RunnerWake {
     turn: Turn,
   ): void;
   inTurn(asker: TurnAsker, turn: Turn): Promise<void> | null | undefined {
-    switch (asker.kind) {
-      case "start": {
-        const start = this.#open.startInTurn(turn.context, turn.ledger);
-        if (!RULES.start.k10SkipDormantListing) {
-          return start.then(() => {
-            if (this.#host.dormantListing() !== undefined) {
-              this.#listing.launch(this.#open.wakeAtStart);
-            }
-          });
-        }
-        return start;
+    if (asker.kind === "start") {
+      const start = this.#open.startInTurn(turn.context, turn.ledger, (owedAtStart) => {
+        const decision = decideWake(
+          "start",
+          {},
+          this.#facts({ policy: () => turn.context.policy, owedAtStart: () => owedAtStart }),
+        );
+        return this.#carryOutInTurn(RULES.start, decision, turn, false) ?? undefined;
+      });
+      if (!RULES.start.k10SkipDormantListing) {
+        return start.then(() => {
+          if (this.#host.dormantListing() !== undefined) {
+            this.#listing.launch(this.#open.wakeAtStart);
+          }
+        });
       }
-      case "retry-taken":
-        this.#open.wakeDormant(RULES["retry-taken"]);
-        return undefined;
-      case "head-move":
-        return this.#open.headMoveInTurn(turn.context, turn.ledger);
-      case "revision":
-        if (this.#open.owesKeying() && !this.#open.runnerDeferred()) {
-          this.#open.wakeLater([], RULES.revision);
-        } else if (
-          doesDormantWake(
-            asker.changes,
-            turn.context,
-            turn.ledger,
-            this.#host.policy(),
-            this.#host.gate,
-            this.#open.listedUnproven,
-          )
-        ) {
-          this.#open.wakeDormant(RULES.revision);
-        }
-        return undefined;
-      case "commit-ask": {
-        const runners = resolveOpens(turn.context.policy, { group: asker.group });
-        if (this.#open.owesFor(runners)) this.#open.wakeLater(runners, RULES["commit-ask"]);
-        return undefined;
-      }
+      return start;
     }
+    const rule = RULES[asker.kind];
+    const payload: WakePayload = asker.kind === "commit-ask" ? { group: asker.group } : {};
+    const decision = decideWake(
+      asker.kind,
+      payload,
+      this.#facts({
+        policy: () => turn.context.policy,
+        ...(asker.kind === "revision"
+          ? {
+              hasTestRelevantChange: () =>
+                changesTestRelevant(
+                  asker.changes,
+                  turn.context,
+                  turn.ledger,
+                  this.#open.listedUnproven,
+                ),
+            }
+          : {}),
+      }),
+    );
+    return this.#carryOutInTurn(rule, decision, turn, asker.kind === "head-move");
+  }
+
+  #onLeaseBind(): void {
+    if (this.#host.closed() || this.#host.context() === null) return;
+    const rule = RULES["lease-bind"];
+    const decision = decideWake("lease-bind", {}, this.#facts());
+    this.#carryOutEvent(rule, decision);
+    if (rule.requeuesLeaseWaited) this.#open.requeueLeaseWaited();
+    if (rule.replaysLeaseOwed) this.#open.replayLeaseOwed();
+  }
+
+  #onListingApplied(): void {
+    const rule = RULES["listing-applied"];
+    const decision = decideWake("listing-applied", {}, this.#facts());
+    this.#carryOutEvent(rule, decision);
+  }
+
+  #carryOutOutside(rule: WakeRule, decision: WakeDecision | null): Promise<void> | null {
+    if (rule.abortsListing === "always") this.#listing.abort();
+    if (decision === null) return null;
+    if (rule.rememberBeforeStart && this.#host.context() === null) {
+      this.#open.rememberWake();
+      return null;
+    }
+    switch (decision.route) {
+      case "awaited":
+        return this.#open.wake(decision);
+      case "after-turn":
+        this.#open.wakeLater(decision);
+        return null;
+      case "in-turn":
+        throw new Error("wake route in-turn requires a lock turn");
+    }
+  }
+
+  #carryOutInTurn(
+    rule: WakeRule,
+    decision: WakeDecision | null,
+    turn: Turn,
+    nullWhenNone: boolean,
+  ): Promise<void> | null | undefined {
+    const none = nullWhenNone ? null : undefined;
+    if (rule.abortsListing === "always") this.#listing.abort();
+    if (decision === null) return none;
+    if (rule.rememberBeforeStart && this.#host.context() === null) {
+      this.#open.rememberWake();
+      return none;
+    }
+    switch (decision.route) {
+      case "in-turn":
+        return this.#open.wake(decision, turn);
+      case "after-turn":
+        this.#open.wakeLater(decision);
+        return none;
+      case "awaited":
+        throw new Error("wake route awaited requires an outside-turn caller");
+    }
+  }
+
+  #carryOutEvent(rule: WakeRule, decision: WakeDecision | null): void {
+    if (rule.abortsListing === "always") this.#listing.abort();
+    if (decision === null) return;
+    if (rule.rememberBeforeStart && this.#host.context() === null) {
+      this.#open.rememberWake();
+      return;
+    }
+    switch (decision.route) {
+      case "after-turn":
+        this.#open.wakeLater(decision);
+        return;
+      case "awaited":
+        throw new Error("wake route awaited requires an awaiting caller");
+      case "in-turn":
+        throw new Error("wake route in-turn requires a lock turn");
+    }
+  }
+
+  #facts(overrides?: Partial<WakeFacts>): WakeFacts {
+    return {
+      policy: () => this.#host.policy(),
+      started: () =>
+        !this.#host.closed() && this.#host.context() !== null && this.#host.ledger() !== null,
+      baselineOwed: () => this.#open.baselineOwed,
+      workOwes: () => this.#host.work.owes(),
+      remoteDormant: () => this.#open.remoteDormant(),
+      keyingDeferred: () => this.#open.keyingDeferred(),
+      gateOwing: (runners) => (this.#host.gate?.owing(runners).length ?? 0) > 0,
+      ...overrides,
+    };
+  }
+
+  #namedWaitInput(): NamedWakeInput {
+    return {
+      context: this.#host.context(),
+      ledger: this.#host.ledger(),
+      gate: this.#host.gate,
+      baselineOwed: this.#open.baselineOwed,
+      workOwes: this.#host.work.owes(),
+      listedUnproven: this.#open.listedUnproven,
+    };
   }
 
   /**
