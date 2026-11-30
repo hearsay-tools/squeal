@@ -10,6 +10,7 @@ import { ASKED_KEYS_META_KEY } from "../../src/core/retry/kept.js";
 import { RUN_LOADS_META_KEY } from "../../src/core/retry/load.js";
 import { RETRIES_META_KEY } from "../../src/core/retry/records.js";
 import { RUN_REMOTES_META_KEY } from "../../src/core/retry/remote.js";
+import { machineRecordMetaKey } from "../../src/core/runner-host/remote/machine-record.js";
 import { slowTokensMetaKey } from "../../src/core/slow/rank-store.js";
 import { FLAKY_META_KEY } from "../../src/core/state/flaky.js";
 import { RERUN_FIRST_META_KEY } from "../../src/core/state/rerun-first.js";
@@ -39,6 +40,7 @@ const SHARED_KEY_FUNCTIONS = [
   "observedModulesMetaKey",
   "globListingsMetaKey",
   "slowTokensMetaKey",
+  "machineRecordMetaKey",
 ];
 /** `meta` key constants of rows shared across worktrees. */
 const SHARED_KEY_CONSTANTS = [
@@ -89,6 +91,7 @@ describe("worktree removal and its meta rows (task 001-254, review wave 13u S1)"
       observedStartupMetaKey("gone"),
       observedModulesMetaKey("gone"),
       slowTokensMetaKey("gone"),
+      machineRecordMetaKey({ name: "gone", provider: "ssh", node: "v26", providerConfig: {} }),
       "unlisted:gone",
     ];
     for (const key of shared) store.meta.set(key, "{}");
