@@ -1150,6 +1150,11 @@ class TierScheduler implements Scheduler {
     }
   }
 
+  /** Row 023-94: an explicit request that opens every runner (`Scheduler.openRunners`). */
+  openRunners(): Promise<void> {
+    return this.#wakeKeying(ALL_RUNNERS);
+  }
+
   /** `squeal run --all` (`fullSuiteRequest`): the checkpoint, after a pass delivered after it. */
   requestFullSuite(request: FullSuiteRequest = {}): Promise<FullSuiteCheckpoint> {
     return this.#afterWake(

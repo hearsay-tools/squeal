@@ -180,6 +180,25 @@ export class CommitStart {
     this.ports.changed();
   }
 
+  /**
+   * Row 023-94 (issue #329): the start is an explicit request. A commit
+   * worktree is a clean checkout with no watcher, so neither an edit nor a
+   * dirty path ever opens a runner deferred by a dormant remote (spec 026
+   * D14) or by a policy with no test group at `edit` or `pause` (D1): the
+   * start wakes the remote, opens every runner and runs the owed baseline,
+   * and setup reads `starting` until that ended. A wake that lists nothing
+   * (a stack waiting for a lease, a remote refused or lost) still ends the
+   * setup; the asks read why from the remote's summary.
+   */
+  async #openRunners(): Promise<void> {
+    const scheduler = this.ports.scheduler();
+    try {
+      await scheduler?.openRunners?.();
+    } catch (error) {
+      this.ports.log(`the commit daemon could not open its runners: ${String(error)}`);
+    }
+  }
+
   async #start(): Promise<void> {
     const { mode, root, log } = this.ports;
     // Row 023-40c (row 023-07's whole-checkout check): git's own checkout rules, before the install.
@@ -199,6 +218,7 @@ export class CommitStart {
     this.#set({ phase: "starting" });
     try {
       await this.ports.run();
+      await this.#openRunners();
     } finally {
       this.#setup =
         this.ports.scheduler() === null

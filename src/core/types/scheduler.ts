@@ -548,6 +548,14 @@ export interface Scheduler {
    */
   closureReads?(picks: (path: RelativePath) => boolean): Promise<ReadonlyMap<string, RelativePath>>;
   /**
+   * Row 023-94 (spec 023 D7.3, spec 026 D1.4, D14.5): an explicit request
+   * to open every runner: wakes a dormant remote, holds the runners open
+   * and runs the owed baseline; resolves once that is done, or at once
+   * when a stack waits for a lease. A commit daemon's start asks it.
+   * Absent: a scheduler before it.
+   */
+  openRunners?(): Promise<void>;
+  /**
    * Row 011-352: resolves once the scheduler rests (`GLOSSARY.md`, "Rest"):
    * no wake pass runs, none of its own async work is open, its lock has
    * nothing queued or running, no wake is due, and this still holds after
