@@ -7,6 +7,7 @@ import {
 } from "../../../src/core/runner-host/remote/disk-recheck.js";
 import { FreshMachine } from "../../../src/core/runner-host/remote/machine-share.js";
 import { disk, slowShare } from "./command-machine-fixture.js";
+import { until } from "./lane-fixture.js";
 
 /*
  * Row 026-59 (#330; spec 026 D11): a slow disk's refusal holds until its
@@ -123,6 +124,20 @@ describe("a refused disk measured again (row 026-59, #330)", () => {
     // The idle sleep lets the lease go; the next reach claims the same machine and wakes it.
     t.to(MINUTE);
     expect((await s.share.sleep()).kind).toBe("slept");
+    expect((await s.check()).error).toBeNull();
+    expect(s.probes()).toBe(3);
+    expect(s.calls()).toEqual(["acquire", "release", "acquire", "sleep", "wake"]);
+  });
+
+  it("measures again at the next reach after the idle timer let the lease go", async () => {
+    // A real clock: the idle timer is a real one, here 60 ms.
+    const s = slowShare({ disks: [disk(40), disk(40), disk(0.5)] }, undefined, {
+      idleSleepMinutes: 0.001,
+    });
+    expect((await s.check()).error).toBeInstanceOf(FreshMachine);
+    expect(kept((await s.check()).error)).toBe(true);
+    await until(() => s.tracked()[0]?.status === "sleeping");
+    expect(s.tracked()).toMatchObject([{ status: "sleeping", lease: null }]);
     expect((await s.check()).error).toBeNull();
     expect(s.probes()).toBe(3);
     expect(s.calls()).toEqual(["acquire", "release", "acquire", "sleep", "wake"]);

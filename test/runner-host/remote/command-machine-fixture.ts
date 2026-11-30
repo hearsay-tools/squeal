@@ -94,7 +94,11 @@ if (count <= ${extra.releaseFails ?? 0}) {
  * machine, its disk check refusing a slow disk; `probe` counts each
  * measurement.
  */
-export function slowShare(extra: MachineExtra = {}, clock?: () => number) {
+export function slowShare(
+  extra: MachineExtra = {},
+  clock?: () => number,
+  more: Partial<RemoteLane> = {},
+) {
   const dir = join(scratch, `s${++n}`);
   mkdirSync(dir, { recursive: true });
   const hooks = commandHooks(dir, extra);
@@ -115,6 +119,7 @@ export function slowShare(extra: MachineExtra = {}, clock?: () => number) {
     whenLost: "local",
     node: "node",
     cache: ".squeal-remote",
+    ...more,
   };
   const logs: string[] = [];
   const request: MachineRequest = {
