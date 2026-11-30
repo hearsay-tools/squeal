@@ -61,18 +61,19 @@ export function block(
   cause: RecordedCause = "runner",
 ): FileState[] {
   const every = failures.get(null);
-  const byFailure = new Map<RecordedFailure, FileState[]>();
+  // By the sentence, as before the value: files of two projects with one reason are one mark.
+  const byReason = new Map<string, { failure: RecordedFailure; files: FileState[] }>();
   for (const file of ledger.files.values()) {
     const failure = every ?? failures.get(file.ref.project);
     if (failure === undefined || file.blocked !== null || !only(file)) continue;
     file.blocked = failure.reason;
     file.blockedNotRun = failure.notRun;
     if (!ledger.queue.isForced(file.ref)) ledger.queue.remove(file.ref);
-    const files = byFailure.get(failure);
-    if (files) files.push(file);
-    else byFailure.set(failure, [file]);
+    const marked = byReason.get(failure.reason);
+    if (marked) marked.files.push(file);
+    else byReason.set(failure.reason, { failure, files: [file] });
   }
-  for (const [failure, files] of byFailure) {
+  for (const { failure, files } of byReason.values()) {
     ledger.markUnknown(
       files.map((file) => ({ file, key: file.key })),
       failure.reason,
@@ -80,7 +81,7 @@ export function block(
     );
   }
   ledger.broken = true;
-  return [...byFailure.values()].flat();
+  return [...byReason.values()].flatMap((marked) => marked.files);
 }
 
 /** The runner works again: every blocked file is settled anew. Returns them. */
