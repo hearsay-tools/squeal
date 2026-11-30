@@ -1,0 +1,10 @@
+PASS unrelated project start does not clear e2e setup failure
+PASS restore retains failure; e2e project start emits recovery
+PASS unit project selection: 0 setup failure(s)
+PASS e2e project selection: 1 setup failure(s)
+PASS whole worktree selection: 1 setup failure(s)
+HINT `squeal retry <test file>...` runs each once, `squeal run --all --wait` runs all 116 test files not current here
+Runtime v24.22.1; all direct-source assertions passed
+PASS default checkpoint selection includes both queued projects without a moment filter
+GROUP browser: 103 test files; 103 pending, waiting for `squeal run browser`. Squeal runs them only on request; `squeal run browser --wait 60000` runs them now and waits for their results.
+exit 0 · 3s · small · $0.0000 · bx_s4w4fvxg deleted
