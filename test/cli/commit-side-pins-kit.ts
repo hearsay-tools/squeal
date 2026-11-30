@@ -1,4 +1,4 @@
-import { idOf } from "../../src/cli/status-at-after.js";
+import { idOf } from "../../src/cli/commit-daemon/worktree-id.js";
 import type { AtDaemons } from "../../src/cli/status-at-daemons.js";
 import type { InstallResult } from "../../src/core/checkout/install.js";
 import { sideKeys } from "../../src/core/commit/at-keys-side.js";

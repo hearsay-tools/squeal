@@ -13,6 +13,7 @@ import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import { commitAllowlist, environmentOf } from "./commit-daemon/environment.js";
 import { keptAlive } from "./commit-daemon/keep-alive.js";
+import { idOf } from "./commit-daemon/worktree-id.js";
 import {
   askGreen,
   type GreenAsk,
@@ -27,7 +28,6 @@ import type { OpenSide, SideAnswer, SideFile } from "./proof-side.js";
 import { proofWords } from "./proof-side-words.js";
 import { listingOutage, storeOutage } from "./remote-outage-text.js";
 import type { AtOptions } from "./status-at.js";
-import { idOf } from "./status-at-after.js";
 import { type AtDaemons, realDaemons } from "./status-at-daemons.js";
 
 /*

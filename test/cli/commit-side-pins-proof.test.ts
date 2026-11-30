@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { withGreenDaemon } from "../../src/cli/proof-green.js";
-import { idOf } from "../../src/cli/status-at-after.js";
+import { idOf } from "../../src/cli/commit-daemon/worktree-id.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
 import { DORMANT_TEXT } from "../../src/core/runner-host/remote/summary.js";
 import { linkInstall, write } from "../commit/at-keys-fixture.js";

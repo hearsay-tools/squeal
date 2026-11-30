@@ -7,7 +7,7 @@ import type { Store } from "../core/types/store.js";
 import type { RunRecord } from "../core/types/store-records.js";
 import { storedDurations } from "./code-gate-durations.js";
 import type { CommitAsked } from "./commit-daemon/ask.js";
-import { idOf } from "./status-at-after.js";
+import { idOf } from "./commit-daemon/worktree-id.js";
 import type { CallInput } from "./status-at-call.js";
 import type { CommitSide } from "./status-at-commit.js";
 import {

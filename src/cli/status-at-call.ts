@@ -6,9 +6,10 @@ import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/commo
 import type { TestFileRef } from "../core/types/keys.js";
 import type { CommitAsked } from "./commit-daemon/ask.js";
 import { commitAllowlist, environmentOf } from "./commit-daemon/environment.js";
+import { idOf } from "./commit-daemon/worktree-id.js";
 import type { CliIo } from "./main.js";
 import type { AtArgs, AtOptions } from "./status-at.js";
-import { idOf, nowAfter } from "./status-at-after.js";
+import { nowAfter } from "./status-at-after.js";
 import { assembleReport } from "./status-at-assemble.js";
 import { type After, queuedRun, restOf } from "./status-at-call-run.js";
 import { joinedCommit, queueBoth } from "./status-at-call-sides.js";

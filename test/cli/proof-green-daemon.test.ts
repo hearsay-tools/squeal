@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { idOf } from "../../src/cli/status-at-after.js";
+import { idOf } from "../../src/cli/commit-daemon/worktree-id.js";
 import { commonDirOf, resultsAt, withStores } from "../../src/core/commit/at-keys-checkout.js";
 import { sideKeys } from "../../src/core/commit/at-keys-side.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";

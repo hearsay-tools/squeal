@@ -8,8 +8,8 @@ import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/commo
 import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
 import type { CommitAsked } from "./commit-daemon/ask.js";
+import { idOf } from "./commit-daemon/worktree-id.js";
 import { listingOutage } from "./remote-outage-text.js";
-import { idOf } from "./status-at-after.js";
 import type { CommitSide } from "./status-at-commit.js";
 import type { SideState } from "./status-at-report.js";
 import { statusWords } from "./status-at-side-words.js";

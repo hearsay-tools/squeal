@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withSide } from "../../src/cli/proof-side.js";
-import { idOf } from "../../src/cli/status-at-after.js";
+import { idOf } from "../../src/cli/commit-daemon/worktree-id.js";
 import { commitEntries } from "../../src/core/commit/at-keys-verify.js";
 import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";

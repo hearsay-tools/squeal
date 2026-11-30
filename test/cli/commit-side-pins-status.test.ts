@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idOf } from "../../src/cli/status-at-after.js";
+import { idOf } from "../../src/cli/commit-daemon/worktree-id.js";
 import { storedReason } from "../../src/core/daemon/at-asks.js";
 import { DORMANT_TEXT } from "../../src/core/runner-host/remote/summary.js";
 import { ref } from "../commit/at-keys-fixture.js";

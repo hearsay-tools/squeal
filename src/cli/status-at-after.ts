@@ -1,10 +1,8 @@
-import { existsSync } from "node:fs";
 import { resultsAt } from "../core/commit/at-keys-checkout.js";
-import { worktreeIdFor, worktreeIdOfRealPath } from "../core/fs/git-layout.js";
 import { testFileId } from "../core/keys/reverse-index.js";
-import type { AbsolutePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
+import { idOf } from "./commit-daemon/worktree-id.js";
 import type { SideQueue } from "./status-at-queue.js";
 import type { SideState } from "./status-at-report.js";
 
@@ -18,11 +16,6 @@ import type { SideState } from "./status-at-report.js";
  * daemon kept no result and why. The working tree's side is the daemon's
  * state as `nowSide` reads it, with the same reasons for its files.
  */
-
-/** The daemon's worktree id, also once its tree is gone (a commit daemon's exit removes it). */
-export function idOf(root: AbsolutePath): WorktreeId {
-  return existsSync(root) ? worktreeIdFor(root) : worktreeIdOfRealPath(root);
-}
 
 /** Why a queued file has no result yet, from the daemon of `queue`. */
 export function reasonOf(

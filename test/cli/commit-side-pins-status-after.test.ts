@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idOf } from "../../src/cli/status-at-after.js";
+import { idOf } from "../../src/cli/commit-daemon/worktree-id.js";
 import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
 import type { CommitSha, EpochMs, RevisionNumber } from "../../src/core/types/common.js";
 import { ref } from "../commit/at-keys-fixture.js";

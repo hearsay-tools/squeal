@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idOf } from "../../src/cli/status-at-after.js";
+import { idOf } from "../../src/cli/commit-daemon/worktree-id.js";
 import { DORMANT_TEXT } from "../../src/core/runner-host/remote/summary.js";
 import { recordUnknownFiles } from "../../src/core/scheduler/unknown-files.js";
 import type { CommitSha, EpochMs, RevisionNumber } from "../../src/core/types/common.js";
