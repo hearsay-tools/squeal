@@ -18,6 +18,7 @@ import type { EpochMs, ProjectName, RelativePath, RevisionNumber } from "../type
 import { daemonIncarnation, type SyncAnswer, type SyncRead } from "../types/daemon.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
+import type { FileChange } from "../types/revision.js";
 import { BESIDE_LANE_PREFIX, isBesideLane, type ObservedInputs } from "../types/runner.js";
 import {
   type ClosureIndex,
@@ -108,7 +109,12 @@ import { STEP_OPERATION, StepLive, unplaced } from "./step-live.js";
 import { supersededIn } from "./store-decision.js";
 import { StoredKeys } from "./stored-keys.js";
 import { cancels, endTier, executeTier, laneOf, type Tier } from "./tiers.js";
-import { anyTestRelevant, dirtyPaths, type WakeHintSources } from "./wake-hint.js";
+import {
+  anyTestRelevant,
+  dirtyPaths,
+  storedEnvironmentFiles,
+  type WakeHintSources,
+} from "./wake-hint.js";
 import { type WakeSlot, Wakes } from "./wakes.js";
 import { WarmUp } from "./warm-up.js";
 import { TierYields } from "./yields.js";
@@ -645,9 +651,7 @@ class TierScheduler implements Scheduler {
     // Spec 026 D1: a reload that makes a group eager wakes the runner for what was owed.
     if (this.#owesKeying() && !this.#runnerDeferred()) this.#wakeLater([]);
     // Spec 026 D14.5: a revision with a test-relevant path wakes a dormant remote.
-    else if (this.#dormantWakes(applied.revision.changes.map((change) => change.path))) {
-      this.#wakeDormant();
-    }
+    else if (this.#dormantWakes(applied.revision.changes)) this.#wakeDormant();
   }
 
   /**
@@ -753,19 +757,23 @@ class TierScheduler implements Scheduler {
   }
 
   /**
-   * Spec 026 D14.4, D14.5: whether `paths` wake a dormant remote: one is
-   * test-relevant, and the policy keys without a request. Under a policy
-   * that defers the keying, D1's explicit requests wake it.
+   * Spec 026 D14.4, D14.5: whether a revision's `changes` wake a dormant
+   * remote: one is test-relevant, a change with no earlier content counted
+   * as added (row 026-62), and the policy keys without a request. Under a
+   * policy that defers the keying, D1's explicit requests wake it.
    */
-  #dormantWakes(paths: readonly RelativePath[]): boolean {
+  #dormantWakes(changes: readonly FileChange[]): boolean {
     if (!this.#remoteDormant() || this.#keyingDeferred()) return false;
     const { context, ledger } = this.#started();
-    return anyTestRelevant(paths, this.#wakeHint(context, ledger));
+    const paths = changes.map((change) => change.path);
+    const added = changes.filter((change) => change.oldHash === null).map((c) => c.path);
+    return anyTestRelevant(paths, this.#wakeHint(context, ledger), added);
   }
 
   /** D14.4: what the wake hint reads, from this worktree's ledger and key index and the store. */
   #wakeHint(context: SchedulerContext, ledger: Ledger): WakeHintSources {
     const { reverse } = context.keys.index;
+    let stored: ReadonlySet<RelativePath> | undefined;
     return {
       policy: context.policy,
       listed: new Set([...ledger.files.values()].map((file) => file.ref.path)),
@@ -773,6 +781,11 @@ class TierScheduler implements Scheduler {
       hasClosureIndex: ledger.files.size > 0,
       storedClosurePaths: () =>
         new Set(context.store.testFiles.list().flatMap((record) => record.closure.paths)),
+      isEnvironmentInput: (path) => {
+        if (context.keys.isEnvironmentInput(path)) return true;
+        stored ??= storedEnvironmentFiles(context.store, context.worktreeId);
+        return stored.has(path);
+      },
     };
   }
 
@@ -785,7 +798,8 @@ class TierScheduler implements Scheduler {
   async #owedAtStart(context: SchedulerContext, ledger: Ledger): Promise<boolean> {
     if (this.#keyingDeferred()) return false;
     const dirty = await dirtyPaths(this.options.root);
-    return dirty === null || anyTestRelevant(dirty, this.#wakeHint(context, ledger));
+    if (dirty === null) return true;
+    return anyTestRelevant(dirty.paths, this.#wakeHint(context, ledger), dirty.added);
   }
 
   /**

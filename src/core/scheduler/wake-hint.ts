@@ -1,8 +1,10 @@
 import { runGit, splitNul } from "../fs/git.js";
 import { createInputMatcher } from "../keys/glob.js";
+import { worktreeEnvironments } from "../store/environments.js";
 import { CODE_EXTENSIONS } from "../types/code.js";
-import type { AbsolutePath, RelativePath } from "../types/common.js";
+import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
 import type { Policy } from "../types/policy.js";
+import type { Store } from "../types/store.js";
 import { touchesInstall } from "./install.js";
 
 /*
@@ -11,9 +13,11 @@ import { touchesInstall } from "./install.js";
  * test file or a path of this worktree's closure index; a path of any
  * closure the clone's store holds (all branches; read here only to decide a
  * wake, never as a listing, a key or a result); a declared `inputs` path; an
- * install file; a runner config file; and, while this worktree has no
- * closure index, any code file or one a node:test or pytest `include` glob
- * names. Anything else, such as `docs/foo.md` outside every stored closure,
+ * install file; a runner config file; a setup or environment file the keys
+ * read; and any code file or one a node:test or pytest `include` glob names,
+ * while this worktree has no closure index, or once it has one, when the
+ * revision added the path (row 026-62: a new file is in no closure yet).
+ * Anything else, such as `docs/foo.md` outside every stored closure,
  * leaves the remote dormant. The rule errs toward waking.
  */
 
@@ -28,6 +32,11 @@ export interface WakeHintSources {
   readonly hasClosureIndex: boolean;
   /** Every path of every closure the clone's store holds (`store.testFiles`). */
   readonly storedClosurePaths: () => ReadonlySet<RelativePath>;
+  /**
+   * Row 026-62: whether `path` is a setup or environment file the keys read
+   * (`keys.isEnvironmentInput`, or the worktree's stored environments).
+   */
+  readonly isEnvironmentInput: (path: RelativePath) => boolean;
 }
 
 /**
@@ -46,8 +55,17 @@ export function isRunnerConfigPath(path: RelativePath): boolean {
   return RUNNER_CONFIG.test(path);
 }
 
-/** D14.4: whether any of `paths` is test-relevant. */
-export function anyTestRelevant(paths: readonly RelativePath[], sources: WakeHintSources): boolean {
+/**
+ * D14.4: whether any of `paths` is test-relevant. `added`, a subset of
+ * `paths`, are the ones with no earlier content (a new file; at start, an untracked or
+ * added one): the code and include test holds for them whatever the closure
+ * index says (row 026-62).
+ */
+export function anyTestRelevant(
+  paths: readonly RelativePath[],
+  sources: WakeHintSources,
+  added: readonly RelativePath[] = [],
+): boolean {
   if (paths.length === 0) return false;
   const quick = paths.some(
     (path) =>
@@ -55,26 +73,35 @@ export function anyTestRelevant(paths: readonly RelativePath[], sources: WakeHin
       sources.inClosureIndex(path) ||
       touchesInstall(path) ||
       LOCKFILE.test(path) ||
-      isRunnerConfigPath(path),
+      isRunnerConfigPath(path) ||
+      sources.isEnvironmentInput(path),
   );
   if (quick) return true;
   const inputs = declaredInputs(sources.policy);
   if (paths.some(inputs)) return true;
-  if (!sources.hasClosureIndex) {
+  const unclosed = sources.hasClosureIndex ? added : paths;
+  if (unclosed.length > 0) {
     const included = includedTests(sources.policy);
-    if (paths.some((path) => isCodePath(path) || included(path))) return true;
+    if (unclosed.some((path) => isCodePath(path) || included(path))) return true;
   }
   const stored = sources.storedClosurePaths();
   return paths.some((path) => stored.has(path));
 }
 
+/** D14.3: the paths dirty against `HEAD`; `added` are those `HEAD` lacks (row 026-62). */
+export interface DirtyPaths {
+  readonly paths: readonly RelativePath[];
+  readonly added: readonly RelativePath[];
+}
+
 /**
  * D14.3: the paths dirty against `HEAD`, untracked ones included, as `git
  * status` lists them: a new worktree's scan seeds every path, so the scan's
- * changes cannot tell what changed. A failed read lists `null`: the caller
+ * changes cannot tell what changed. An untracked path, or one added to the
+ * index (`A` on either side), is added. A failed read is `null`: the caller
  * wakes, erring toward waking.
  */
-export async function dirtyPaths(root: AbsolutePath): Promise<RelativePath[] | null> {
+export async function dirtyPaths(root: AbsolutePath): Promise<DirtyPaths | null> {
   try {
     const status = await runGit(root, [
       "status",
@@ -84,10 +111,31 @@ export async function dirtyPaths(root: AbsolutePath): Promise<RelativePath[] | n
       "--ignore-submodules=all",
       "--no-renames",
     ]);
-    return splitNul(status).map((line) => line.slice(3) as RelativePath);
+    const paths: RelativePath[] = [];
+    const added: RelativePath[] = [];
+    for (const line of splitNul(status)) {
+      const path = line.slice(3) as RelativePath;
+      paths.push(path);
+      const xy = line.slice(0, 2);
+      if (xy === "??" || xy.includes("A")) added.push(path);
+    }
+    return { paths, added };
   } catch {
     return null;
   }
+}
+
+/**
+ * Row 026-62: the config and setup files of the environments `worktreeId`
+ * keyed with last, as stored. A dormant daemon has read no environment, so
+ * `keys.isEnvironmentInput` knows none of them yet.
+ */
+export function storedEnvironmentFiles(store: Store, worktreeId: WorktreeId): Set<RelativePath> {
+  const files = new Set<RelativePath>();
+  for (const { descriptor } of worktreeEnvironments(store, worktreeId)) {
+    for (const [path] of descriptor?.files ?? []) files.add(path);
+  }
+  return files;
 }
 
 /** Whether `path` has an extension the complexity counter reads (`CODE_EXTENSIONS`). */
