@@ -269,7 +269,8 @@ describe("sideFacts (row 023-99)", () => {
     );
   });
 
-  it("W19: remote outage detail passes through proofWords' sideOutageText", () => {
+  // Row 026-74 (lane A's card 2): proof prints a checkout failure's detail as it is.
+  it("W19: a keyer detail that names a remote outage reads as it is", () => {
     const outage =
       'install: remote cmd:lan-1 refused (degraded disk: 12 MB/s); not run here (whenLost "not-run")';
     const keys = new Map<string, KeyAt>([
@@ -277,11 +278,7 @@ describe("sideFacts (row 023-99)", () => {
     ]);
     const facts = sideFacts({ commit: COMMIT, keys, conditioned: false, forced: false });
     const state = decide(facts.side, facts.file(REF));
-    expect(proofWords(state, { commit: COMMIT })).toEqual(
-      unknownProof(
-        `${outage}; the side stays unknown; run the proof again once the remote is ready`,
-      ),
-    );
+    expect(proofWords(state, { commit: COMMIT })).toEqual(unknownProof(outage));
   });
 
   it("W20: keyed file with no stored result decides to run and maps to not run (not needed)", () => {

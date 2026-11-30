@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { main } from "../../src/cli/main.js";
 import { timeoutText } from "../../src/cli/no-verdict-lines.js";
 import { proofWords } from "../../src/cli/proof-side-words.js";
-import {
-  listingOutage,
-  outageOf,
-  reasonOutage,
-  sideOutageText,
-  storeOutage,
-} from "../../src/cli/remote-outage-text.js";
+import { listingOutage, outageOf, storeOutage } from "../../src/cli/remote-outage-text.js";
 import type { DaemonSync, SyncState } from "../../src/cli/status-sync.js";
 import { namedText } from "../../src/cli/status-wait-lines.js";
 import { waitForNamed } from "../../src/cli/status-wait-paths.js";
@@ -15,18 +10,25 @@ import { daemonOpenFacts } from "../../src/core/commit-side/daemon-proof.js";
 import { decide } from "../../src/core/commit-side/side.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
 import { appendNote } from "../../src/core/notes.js";
-import { recordUnknownFiles } from "../../src/core/scheduler/unknown-files.js";
+import {
+  readUnknownFiles,
+  recordUnknownFiles,
+  UNKNOWN_FILES_KEPT,
+} from "../../src/core/scheduler/unknown-files.js";
 import { writeRemoteSummary } from "../../src/core/status/remote-status.js";
+import { readStatus } from "../../src/core/status/snapshot.js";
 import type { EpochMs, RevisionNumber } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
+import type { NotRunReason } from "../../src/core/types/not-run.js";
 import type { Store } from "../../src/core/types/store.js";
+import { check, state } from "../status/helpers.js";
 import { key, NOW, ref, repoWith } from "./status-wait-fixture.js";
 
 /*
- * Row 026-31 (gh-278): a recorded remote outage under `whenLost: "not-run"`
- * is named, with its reason, time, policy and recovery, by a named wait's
- * text and its no-verdict clause, and by proof's unknown side; with none
- * recorded, or under `whenLost: "local"`, or with the selected files
+ * Row 026-31 (gh-278), row 026-74: a recorded remote outage under `whenLost:
+ * "not-run"` is named, with its reason, time, policy and recovery, by a named
+ * wait's text and its no-verdict clause, and by proof's unknown side; with
+ * none recorded, or under `whenLost: "local"`, or with the selected files
  * current, every text stays as before. `retry` is
  * `remote-outage-retry.test.ts`'s.
  */
@@ -39,12 +41,31 @@ const UNREACHABLE_SUMMARY =
   "command cmd:lan-1: unreachable (the host ended); background and edit runs of vitest; planning remote; environment match-local";
 const REFUSED_RUN =
   'remote cmd:lan-1 refused (degraded disk: 12 MB/s); not run here (whenLost "not-run")';
+const REFUSED_NOT_RUN: NotRunReason = {
+  kind: "remote-refused",
+  remote: "cmd:lan-1",
+  why: "degraded disk: 12 MB/s",
+};
 const REFUSED_SUMMARY =
   "command cmd:lan-1: refused (degraded disk: 12 MB/s); background and edit runs of vitest; planning remote; environment match-local";
 const MISSING_PNPM = `remote cmd:lan-1 unreachable since ${SINCE} (missing pnpm); not planned here (whenLost "not-run")`;
+const MISSING_PNPM_NOT_RUN: NotRunReason = {
+  kind: "not-planned",
+  remote: "cmd:lan-1",
+  state: "unreachable",
+  why: "missing pnpm",
+  since: SINCE,
+};
 /** `lane.ts`'s `lostReport` under `whenLost: "not-run"` (row 026-30). */
 const lost = (target: string, why: string) =>
   `remote ${target} unreachable during the run of 1 files (${why}); not run here (whenLost "not-run"); waits retry once ${target} reconnects or run squeal retry`;
+const lostReason = (remote: string, why: string): NotRunReason => ({
+  kind: "remote-lost",
+  remote,
+  files: 1,
+  why,
+  whenLost: "not-run",
+});
 const SIGKILL = "the vitest runner host exited (signal SIGKILL)";
 
 const synced = (): SyncState => ({
@@ -74,16 +95,30 @@ async function timedOut(root: string, paths: readonly string[]) {
   return { wait, text: namedText(wait, NOW) };
 }
 
-function note(store: Store, id: string, text: string, topic = "remote-lane") {
+function note(
+  store: Store,
+  id: string,
+  text: string,
+  topic = "remote-lane",
+  notRun?: NotRunReason,
+) {
   appendNote(store, id as never, {
     at: NOW as EpochMs,
     revision: 4 as RevisionNumber,
     text,
-    topic,
+    ...(topic === "" ? {} : { topic }),
+    ...(notRun === undefined ? {} : { notRun }),
   });
 }
 
-function unknownReason(store: Store, id: string, path: string, reason: string) {
+function unknownReason(
+  store: Store,
+  id: string,
+  path: string,
+  reason: string,
+  notRun?: NotRunReason,
+  cause?: "runner",
+) {
   store.transaction(() =>
     recordUnknownFiles(
       store,
@@ -97,6 +132,8 @@ function unknownReason(store: Store, id: string, path: string, reason: string) {
           samples: [],
           revision: 4 as RevisionNumber,
           at: NOW as EpochMs,
+          ...(cause === undefined ? {} : { cause }),
+          ...(notRun === undefined ? {} : { notRun }),
         },
       ],
       () => true,
@@ -110,7 +147,13 @@ describe("a named wait names the recorded remote outage that holds its files (ro
   it("unreachable: a Remote line under the revision, with reason, time, policy and recovery", async () => {
     const w = worktree();
     // The file's own reason names the outage; the lane's note adds its time.
-    unknownReason(w.store, w.id, U, lost("cmd:lan-1", "the host ended"));
+    unknownReason(
+      w.store,
+      w.id,
+      U,
+      lost("cmd:lan-1", "the host ended"),
+      lostReason("cmd:lan-1", "the host ended"),
+    );
     const before = (await timedOut(w.root, [U])).text;
     writeRemoteSummary(w.store, w.id as never, UNREACHABLE_SUMMARY);
     note(w.store, w.id, UNREACHABLE_NOTE);
@@ -133,7 +176,7 @@ describe("a named wait names the recorded remote outage that holds its files (ro
   it("refused: the selected file's own recorded reason names the remote and the refusal", async () => {
     const w = worktree();
     writeRemoteSummary(w.store, w.id as never, REFUSED_SUMMARY);
-    unknownReason(w.store, w.id, U, REFUSED_RUN);
+    unknownReason(w.store, w.id, U, REFUSED_RUN, REFUSED_NOT_RUN);
 
     const { text, wait } = await timedOut(w.root, [U]);
 
@@ -159,7 +202,12 @@ describe("a named wait names the recorded remote outage that holds its files (ro
     const { wait } = await timedOut(w.root, [U]);
     const unlisted = {
       ...wait,
-      result: { ...wait.result, testFilesListed: false, listingFailed: MISSING_PNPM },
+      result: {
+        ...wait.result,
+        testFilesListed: false,
+        listingFailed: MISSING_PNPM,
+        listingFailedNotRun: MISSING_PNPM_NOT_RUN,
+      },
     } as typeof wait;
     const plain = {
       ...wait,
@@ -212,6 +260,118 @@ describe("a named wait names the recorded remote outage that holds its files (ro
     const current = await timedOut(w.root, [C]);
     expect(current.text).not.toContain("Remote:");
   });
+
+  it("a record of a release before 0.1.684 (a sentence, no value) names its outage as one with the value does (review 0.1.684 B1)", async () => {
+    const old = worktree();
+    writeRemoteSummary(old.store, old.id as never, REFUSED_SUMMARY);
+    // No `notRun` member, as 0.1.680 wrote the record.
+    unknownReason(old.store, old.id, U, REFUSED_RUN);
+    const valued = worktree();
+    writeRemoteSummary(valued.store, valued.id as never, REFUSED_SUMMARY);
+    unknownReason(valued.store, valued.id, U, REFUSED_RUN, {
+      kind: "remote-refused",
+      remote: "cmd:lan-1",
+      why: "degraded disk: 12 MB/s",
+    });
+
+    const before = await timedOut(old.root, [U]);
+    const after = await timedOut(valued.root, [U]);
+
+    expect(lines(before.text).filter((l) => l.startsWith("Remote: "))).toHaveLength(1);
+    expect(lines(before.text).filter((l) => l.startsWith("Remote: "))).toEqual(
+      lines(after.text).filter((l) => l.startsWith("Remote: ")),
+    );
+    const clause = (w: typeof before) =>
+      timeoutText(w.wait, { result: "none", reason: "lapsed" }, "squeal");
+    expect(clause(before)).toBe(clause(after));
+    expect(clause(before)).toContain("remote cmd:lan-1 refused (degraded disk: 12 MB/s)");
+  });
+
+  it("a stored value of a kind this reader does not know leaves the record its sentence and no reason (review 0.1.684 B3)", () => {
+    for (const kind of ["constructor", "toString", "valueOf", "future-kind"]) {
+      const w = worktree();
+      unknownReason(
+        w.store,
+        w.id,
+        U,
+        "timed out after 60 s",
+        { kind, remote: "box" } as never,
+        "runner",
+      );
+      const snap = readStatus(w.root, { now: () => NOW });
+      expect(snap.available, kind).toBe(true);
+      if (!snap.available) continue;
+      expect(snap.unknownTestFiles?.files[0], kind).toMatchObject({
+        reason: "timed out after 60 s",
+      });
+      expect(snap.unknownTestFiles?.files[0]?.notRun, kind).toBeUndefined();
+      expect(JSON.stringify(snap), kind).not.toContain("notRun");
+    }
+  });
+
+  it("a named file past the 256-file sample still names its outage from unknownRuns (decision 8)", async () => {
+    const w = worktree();
+    const oldest = U;
+    const oldestReason = lost("cmd:lan-1", "the host ended");
+    const oldestNotRun = lostReason("cmd:lan-1", "the host ended");
+    // Seed a known check state for `oldest` whose summary is `oldestReason`, plus its unknown-run record.
+    const oldestCheck = check(oldest, "works");
+    w.store.transaction(() => {
+      w.store.knownStates.upsertMany([
+        state(w.id, oldestCheck, {
+          outcome: "unknown",
+          validity: "unknown",
+          observedAt: 4 as RevisionNumber,
+          summary: oldestReason,
+        }),
+      ]);
+      w.store.failures.recordUnknownRuns(
+        w.id as never,
+        4 as RevisionNumber,
+        [{ testFiles: [ref(oldest)], reason: oldestReason, runId: null, notRun: oldestNotRun }],
+        NOW as EpochMs,
+      );
+      // Push UNKNOWN_FILES_KEPT + 2 newer entries so `oldest` is evicted from the 256-file sample.
+      const entries = [
+        {
+          testFile: ref(oldest),
+          key: `key-${oldest}-done` as CheckKey,
+          reason: oldestReason,
+          notRun: oldestNotRun,
+          ran: false,
+          samples: [],
+          revision: 4 as RevisionNumber,
+          at: NOW as EpochMs,
+        },
+        ...Array.from({ length: UNKNOWN_FILES_KEPT + 2 }, (_, i) => ({
+          testFile: ref(`src/other-${i}.test.ts`),
+          key: `key-other-${i}-done` as CheckKey,
+          reason: "timed out after 60 s",
+          ran: false,
+          samples: [],
+          revision: 4 as RevisionNumber,
+          at: NOW as EpochMs,
+        })),
+      ];
+      recordUnknownFiles(w.store, w.id as never, entries, () => true);
+    });
+    // Confirm `oldest` was evicted from the 256-file unknown-files sample.
+    expect(readUnknownFiles(w.store, w.id as never).size).toBe(UNKNOWN_FILES_KEPT);
+    expect(
+      [...readUnknownFiles(w.store, w.id as never).values()].some(
+        (e) => e.testFile.path === oldest,
+      ),
+    ).toBe(false);
+
+    writeRemoteSummary(w.store, w.id as never, UNREACHABLE_SUMMARY);
+    note(w.store, w.id, UNREACHABLE_NOTE);
+
+    const { text } = await timedOut(w.root, [oldest]);
+    expect(lines(text)[1]).toBe(
+      `Remote: remote cmd:lan-1 unreachable since ${SINCE} (the host ended); nothing runs here in its place (whenLost "not-run"); ` +
+        `check \`squeal status\`; when the remote is ready again is not known; once it is ready, \`squeal retry ${oldest}\` runs them again and \`squeal status --wait 60000 ${oldest}\` waits for the result.`,
+    );
+  });
 });
 
 describe("the recorded evidence (row 026-31)", () => {
@@ -238,51 +398,13 @@ describe("the recorded evidence (row 026-31)", () => {
   it("ends with a summary that says the remote is healthy, whatever older reasons record", () => {
     const awake =
       "command cmd:lan-1: awake; background and edit runs of vitest; planning remote; environment match-local";
-    expect(outageOf({ summary: awake, notes: [], reasons: [REFUSED_RUN] })).toBeNull();
+    expect(outageOf({ summary: awake, notes: [], reasons: [REFUSED_NOT_RUN] })).toBeNull();
     expect(
-      outageOf({ summary: awake, notes: [], listingFailed: MISSING_PNPM, reasons: [] }),
+      outageOf({ summary: awake, notes: [], listingFailed: MISSING_PNPM_NOT_RUN, reasons: [] }),
     ).toBeNull();
-    expect(outageOf({ notes: [], listingFailed: MISSING_PNPM, reasons: [] })?.reason).toBe(
+    expect(outageOf({ notes: [], listingFailed: MISSING_PNPM_NOT_RUN, reasons: [] })?.reason).toBe(
       "missing pnpm",
     );
-  });
-
-  it("reads a run's and a listing's recorded failures, and only under whenLost not-run", () => {
-    expect(reasonOutage(REFUSED_RUN)).toEqual({
-      remote: "cmd:lan-1",
-      state: "refused",
-      reason: "degraded disk: 12 MB/s",
-      since: null,
-    });
-    expect(reasonOutage('remote cmd:lan-1 unreachable; not run here (whenLost "not-run")')).toEqual(
-      {
-        remote: "cmd:lan-1",
-        state: "unreachable",
-        reason: null,
-        since: null,
-      },
-    );
-    expect(reasonOutage(MISSING_PNPM)).toEqual({
-      remote: "cmd:lan-1",
-      state: "unreachable",
-      reason: "missing pnpm",
-      since: SINCE,
-    });
-    expect(
-      reasonOutage('remote cmd:lan-1 refused: HTTP 409; not planned here (whenLost "not-run")'),
-    ).toEqual({ remote: "cmd:lan-1", state: "refused", reason: "HTTP 409", since: null });
-    expect(reasonOutage("timed out after 600 s")).toBeNull();
-  });
-
-  it("reads the lost run's enriched message, its cause's own parentheses kept (review 0.1.637 B3)", () => {
-    const box = { remote: "box", state: "unreachable", since: null };
-    expect(reasonOutage(lost("box", SIGKILL))).toEqual({ ...box, reason: SIGKILL });
-    expect(reasonOutage(`vitest: ${lost("box", "ssh exited (code 255)")}`)).toEqual({
-      ...box,
-      reason: "ssh exited (code 255)",
-    });
-    // Under whenLost "local" the lane runs the files here: no outage.
-    expect(reasonOutage("remote box unreachable during the run of 1 files")).toBeNull();
   });
 });
 
@@ -353,7 +475,7 @@ describe("proof names the recorded remote outage on an unknown side (row 026-31)
     expect(proofReasons(w.store, w.id, blocked)).toEqual(base);
 
     // The file's own recorded reason names the outage.
-    unknownReason(w.store, w.id, U, REFUSED_RUN);
+    unknownReason(w.store, w.id, U, REFUSED_RUN, REFUSED_NOT_RUN);
     const [listed, keyed] = proofReasons(w.store, w.id, blocked);
     expect(listed).toBe("no runner lists it at 0123abcde");
     expect(keyed).toBe(
@@ -373,16 +495,6 @@ describe("proof names the recorded remote outage on an unknown side (row 026-31)
         'nothing runs here in its place (whenLost "not-run"); run the same squeal proof again to wake it',
     ]);
   });
-
-  it("a temporary checkout's detail that records a remote outage names its policy and recovery", () => {
-    expect(sideOutageText(MISSING_PNPM)).toBe(
-      `${MISSING_PNPM}; the side stays unknown; run the proof again once the remote is ready`,
-    );
-    expect(sideOutageText("no runner lists it at 0123abcde")).toBe(
-      "no runner lists it at 0123abcde",
-    );
-    expect(sideOutageText("not run (not needed)")).toBe("not run (not needed)");
-  });
 });
 
 describe("an outage names only the files it explains (review 0.1.637 B3, B4)", () => {
@@ -397,7 +509,7 @@ describe("an outage names only the files it explains (review 0.1.637 B3, B4)", (
 
   it("the lost run's message alone names the remote, its cause, the policy and the recovery", async () => {
     const w = worktree();
-    unknownReason(w.store, w.id, U, lost("box", SIGKILL));
+    unknownReason(w.store, w.id, U, lost("box", SIGKILL), lostReason("box", SIGKILL));
     const { text, wait } = await timedOut(w.root, [U]);
     const named = `remote box unreachable (${SIGKILL}); nothing runs here in its place (whenLost "not-run")`;
 
@@ -411,18 +523,10 @@ describe("an outage names only the files it explains (review 0.1.637 B3, B4)", (
     );
     expect(wait.files.map((f) => f.state)).toEqual(["unknown"]);
     expect(text).not.toMatch(/\bpass\b/);
-    // Proof: the side's detail gains the recovery once, and stays unknown.
-    const side = sideOutageText(lost("box", SIGKILL));
-    expect(side).toBe(
-      `${lost("box", SIGKILL)}; the side stays unknown; run the proof again once the remote is ready`,
-    );
-    expect(sideOutageText(side)).toBe(side);
   });
 
   it("a local timeout beside another runner's outage keeps its local words", async () => {
-    expect(
-      outageOf({ summary: BOX_SUMMARY, notes: [BOX_NOTE], reasons: ["timed out after 60 s"] }),
-    ).toBeNull();
+    expect(outageOf({ summary: BOX_SUMMARY, notes: [BOX_NOTE], reasons: [] })).toBeNull();
 
     const w = worktree();
     unknownReason(w.store, w.id, U, "timed out after 60 s");
@@ -444,28 +548,228 @@ describe("an outage names only the files it explains (review 0.1.637 B3, B4)", (
     const w = worktree();
     writeRemoteSummary(w.store, w.id as never, BOX_SUMMARY);
     note(w.store, w.id, BOX_NOTE.text, BOX_NOTE.topic);
-    const keyerLost = proofWords(
-      decide(
-        { source: "checkout", commit: "0123abcde" },
-        { listing: { kind: "keyer", reason: "unlisted", detail: lost("box", SIGKILL) } },
-      ),
-      { commit: "0123abcde" },
-    );
-    const [closureMissing, unlisted] = proofReasons(w.store, w.id, [
+    unknownReason(w.store, w.id, U, lost("box", SIGKILL), lostReason("box", SIGKILL));
+    w.store.testFileKeys.upsertMany([
+      {
+        worktreeId: w.id as never,
+        testFile: ref(U),
+        key: null,
+        revision: 4 as RevisionNumber,
+        pending: null,
+      },
+    ]);
+    const texts = proofReasons(w.store, w.id, [
+      { ref: ref(U) },
       { ref: ref(C), closureNotStored: true },
       { ref: ref("src/new.test.ts") },
     ]);
-    const texts = [
-      keyerLost.end.end === "unknown" ? keyerLost.end.reason : "",
-      closureMissing ?? "",
-      unlisted ?? "",
-    ];
 
     expect(texts).toEqual([
-      `${lost("box", SIGKILL)}; the side stays unknown; run the proof again once the remote is ready`,
+      "its commit daemon could not key it (a runner call failed there): " +
+        `remote box unreachable since 2026-11-26T00:00:00.000Z (${SIGKILL}); nothing runs here in its place (whenLost "not-run"); ` +
+        "the side stays unknown; run the proof again once the remote is ready",
       "its closure at the commit is not stored for its key",
       "no runner lists it at 0123abcde",
     ]);
     for (const text of texts) expect(text).not.toMatch(/\b(pass|proven)\b/);
+  });
+});
+
+describe("status JSON leaves every notRun member out byte for byte (row 026-74, decision 6)", () => {
+  it("status --json, status --wait --json and status <path> --json match pre-026-74 output byte for byte", async () => {
+    const w = worktree();
+    const runReason = lost("cmd:lan-1", "the host ended");
+    const runNotRun = lostReason("cmd:lan-1", "the host ended");
+    writeRemoteSummary(w.store, w.id as never, UNREACHABLE_SUMMARY);
+    note(w.store, w.id, `runner testFiles failed: ${MISSING_PNPM}`, "", MISSING_PNPM_NOT_RUN);
+    unknownReason(w.store, w.id, U, runReason, runNotRun, "runner");
+
+    // In-memory snapshot carries `notRun` on the unknown file, its `runner` standing, and the daemon note.
+    const snap = readStatus(w.root, { now: () => NOW });
+    expect(snap.available).toBe(true);
+    if (!snap.available) throw new Error("unavailable");
+    expect(snap.unknownTestFiles?.files[0]?.notRun).toEqual(runNotRun);
+    expect(snap.daemonNotes[0]?.notRun).toEqual(MISSING_PNPM_NOT_RUN);
+    const runnerGroup = snap.outstanding?.find((g) => g.standing.kind === "runner");
+    expect(runnerGroup?.standing).toMatchObject({ kind: "runner", notRun: runNotRun });
+
+    // Build the exact pre-026-74 snapshot (every key in order, without any `notRun` member).
+    const pre02674Base = {
+      schemaVersion: 1,
+      available: true,
+      worktreeId: w.id,
+      worktreeRoot: w.root,
+      revision: 4,
+      counts: { current: 1, pending: 0, stale: 0, unknown: 0 },
+      fileLevelCounts: { current: 0, pending: 0, stale: 0, unknown: 0 },
+      testFilesWithoutChecks: { pending: 0, unknown: 1 },
+      testFileCounts: { current: 1, pending: 0, stale: 0, unknown: 1 },
+      testFilesByPhase: { running: 0, queued: 0 },
+      testsByPhase: { running: 0, queued: 0 },
+      fullSuite: { atCurrentRevision: false, lastCompletedRevision: null },
+      testFilesListed: true,
+      inheritedCount: 0,
+      inheritedFileLevelCount: 0,
+      refinedRevision: null,
+      runnerPartPending: false,
+      head: null,
+      dirty: false,
+      dirtyObservedAt: 4,
+      daemon: { state: "alive", lastHeartbeatAt: NOW - 1_000 },
+      knownFailures: [],
+      knownFailureCounts: { current: 0, pending: 0, stale: 0 },
+      inherited: { count: 0, sources: [] },
+      breakdown: {
+        currentByOutcome: { pass: 1, fail: 0, skip: 0, unknown: 0 },
+        pendingByPhase: { queued: 0, running: 0 },
+        fileLevelByOutcome: { pass: 0, fail: 0, skip: 0, unknown: 0 },
+        fileLevelByPhase: { queued: 0, running: 0 },
+        testFiles: 2,
+        testFilesWithoutChecks: 1,
+        testFilesWithoutChecksRunning: 0,
+      },
+      closureMethod: "static imports plus declared inputs",
+      storeSchemaVersion: 1,
+      notes: [],
+      daemonNotes: [{ at: NOW, revision: 4, text: `runner testFiles failed: ${MISSING_PNPM}` }],
+      remote: UNREACHABLE_SUMMARY,
+      unknownTestFiles: {
+        total: 1,
+        files: [
+          {
+            testFile: { project: "", path: U },
+            ran: false,
+            reason: runReason,
+            samples: [],
+            cause: "runner",
+          },
+        ],
+      },
+      runsOpen: 0,
+      outstanding: [
+        {
+          standing: { kind: "runner", reason: runReason },
+          files: [{ project: "", path: U }],
+        },
+      ],
+      pendingTestFiles: {
+        running: { files: [], omitted: 0 },
+        queued: { files: [], omitted: 0 },
+      },
+      code: {
+        v: 1,
+        threshold: 20,
+        over: 0,
+        sinceRegistration: 0,
+        since: null,
+        pending: 0,
+        files: 0,
+        unknown: 0,
+      },
+    };
+
+    const run = async (argv: readonly string[]) => {
+      let stdout = "";
+      let stderr = "";
+      await main(argv, {
+        cwd: w.root,
+        now: () => NOW,
+        env: {},
+        stdout: (t) => {
+          stdout += t;
+        },
+        stderr: (t) => {
+          stderr += t;
+        },
+      });
+      return { stdout, stderr };
+    };
+
+    // 1. `status --json`
+    const plain = await run(["status", "--json"]);
+    expect(plain.stdout).toBe(`${JSON.stringify(pre02674Base, null, 2)}\n`);
+    expect(plain.stdout).not.toContain("notRun");
+
+    // 2. `status --wait 10 --json`
+    const waited = await run(["status", "--wait", "10", "--json"]);
+    const waitedParsed = JSON.parse(waited.stdout);
+    const expectedWaited = {
+      ...pre02674Base,
+      wait: {
+        outcome: "quiet",
+        waitedMs: waitedParsed.wait.waitedMs,
+        transitions: 0,
+        nothingRunsByItself: true,
+      },
+    };
+    expect(waited.stdout).toBe(`${JSON.stringify(expectedWaited, null, 2)}\n`);
+    expect(waited.stdout).not.toContain("notRun");
+
+    // 3. `status <path> --json`
+    const named = await run(["status", U, "--json"]);
+    const namedParsed = JSON.parse(named.stdout);
+    const expectedNamedPayload = {
+      outcome: "snapshot",
+      waitedMs: namedParsed.named.waitedMs,
+      code: 3,
+      result: "none",
+      reason: "unsynced",
+      testFiles: [
+        {
+          project: "",
+          path: U,
+          state: "unknown",
+          reason: `no result: ${runReason}`,
+          next: `\`squeal retry ${U}\` runs it once, asking the remote again: while it is lost nothing runs`,
+          command: `squeal retry ${U}`,
+        },
+      ],
+      unmatched: [],
+      paths: [{ path: U, kind: "test-file", selects: 1 }],
+      complete: true,
+      leftForPause: [],
+      verdict: {
+        revision: 4,
+        testFiles: 1,
+        byClass: { current: 0, pending: 0, stale: 0, unknown: 1 },
+        unlisted: false,
+        failures: { tests: 0, testFiles: 0 },
+      },
+    };
+    const expectedNamed = {
+      ...pre02674Base,
+      named: expectedNamedPayload,
+      selection: expectedNamedPayload,
+    };
+    expect(named.stdout).toBe(`${JSON.stringify(expectedNamed, null, 2)}\n`);
+    expect(named.stdout).not.toContain("notRun");
+
+    // 4. An unlisted worktree with a failed listing note: snapshot carries `listingFailedNotRun`, JSON leaves it out.
+    const unlisted = repoWith([], []);
+    note(
+      unlisted.store,
+      unlisted.repo.mainId,
+      `runner testFiles failed: ${MISSING_PNPM}`,
+      "",
+      MISSING_PNPM_NOT_RUN,
+    );
+    const unlistedSnap = readStatus(unlisted.repo.main, { now: () => NOW });
+    expect(unlistedSnap.available).toBe(true);
+    if (!unlistedSnap.available) throw new Error("unavailable");
+    expect(unlistedSnap.listingFailed).toBe(MISSING_PNPM);
+    expect(unlistedSnap.listingFailedNotRun).toEqual(MISSING_PNPM_NOT_RUN);
+    let unlistedJson = "";
+    await main(["status", "--json"], {
+      cwd: unlisted.repo.main,
+      now: () => NOW,
+      env: {},
+      stdout: (t) => {
+        unlistedJson += t;
+      },
+      stderr: () => {},
+    });
+    expect(JSON.parse(unlistedJson).listingFailed).toBe(MISSING_PNPM);
+    expect(unlistedJson).not.toContain("listingFailedNotRun");
+    expect(unlistedJson).not.toContain("notRun");
   });
 });
