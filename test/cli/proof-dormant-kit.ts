@@ -16,7 +16,10 @@ import type { RunnerAdapter } from "../../src/core/types/runner.js";
  * dormant. Woken, it serves: every run stays here (`wrap` gives `local`).
  * While `control.lease` holds, a wake finds no pool free and stays dormant,
  * waiting for a lease, as a stack's does (D21.3). While `control.listing`
- * is set, a listing waits for it, as a listing waits for the connect. No
+ * is set, a listing waits for it, as a listing waits for the connect.
+ * While `control.outage` is set, the woken remote is refused or lost: its
+ * summary says so and a listing throws what the lane throws under
+ * `whenLost: "not-run"` (`lane-planning.ts`); cleared, it serves again. No
  * machine, provider API or remote host is reached.
  */
 
@@ -30,10 +33,29 @@ export interface FakeRemote {
 export const remotes: FakeRemote[] = [];
 
 /** How the next wakes and listings go. */
-export const control: { lease: boolean; listing: Promise<void> | null } = {
-  lease: false,
-  listing: null,
-};
+export const control: {
+  lease: boolean;
+  listing: Promise<void> | null;
+  outage: "refused" | "lost" | null;
+} = { lease: false, listing: null, outage: null };
+
+/** When the stand-in's lost remote went down. */
+export const LOST_SINCE = "2026-11-30T08:00:00.000Z";
+
+const MACHINE = "agent37:eu:vm:i1";
+const LANES = "background and edit runs of vitest; planning remote; environment match-local";
+const CONNECTED = `agent37 ${MACHINE}: awake; ${LANES}`;
+/** Each outage's summary line (`remoteSummaryLine`) and the listing's error (`lane-planning.ts`). */
+const OUTAGES = {
+  refused: {
+    summary: `agent37 ${MACHINE}: refused (degraded disk: 12 MB/s); ${LANES}`,
+    error: `remote ${MACHINE} refused: degraded disk: 12 MB/s; not planned here (whenLost "not-run")`,
+  },
+  lost: {
+    summary: `agent37 ${MACHINE}: unreachable (the host ended); ${LANES}`,
+    error: `remote ${MACHINE} unreachable since ${LOST_SINCE} (the host ended); not planned here (whenLost "not-run")`,
+  },
+} as const;
 
 /** The summary of a stack whose wake found no pool free (`stackSummaryLine`, "waiting"). */
 export const LEASE_SUMMARY = "stack dormant: waiting for lease: local 2/2";
@@ -42,6 +64,7 @@ export function resetRemotes(): void {
   remotes.splice(0);
   control.lease = false;
   control.listing = null;
+  control.outage = null;
 }
 
 /** `createDaemonRemote`'s stand-in: an on-demand `agent37` lane that serves once woken. */
@@ -53,7 +76,7 @@ export function fakeDaemonRemote(options: DaemonRemoteOptions): DaemonRemote {
     lane: { provider: "agent37", runners: ["vitest"] },
     root: options.root,
     policy: options.policy,
-    woke: () => summary("agent37 agent37:eu:vm:i1: connected"),
+    woke: () => summary(CONNECTED),
   });
   let waiting = false;
   const dormancy: RemoteDormancy = {
@@ -73,15 +96,19 @@ export function fakeDaemonRemote(options: DaemonRemoteOptions): DaemonRemote {
   summary(`agent37 ${DORMANT_TEXT}`);
   return {
     dormancy,
-    wrap: <R extends RunnerAdapter>(spec: LaneSpec<R>): R => held(spec.local),
+    wrap: <R extends RunnerAdapter>(spec: LaneSpec<R>): R => held(spec.local, summary),
     sleepRemote: async () => ({ kind: "none", reason: "a stand-in remote" }),
     beginExit: () => {},
     release: async () => {},
   };
 }
 
-/** `runner` whose listing waits for `control.listing` while it is set. */
-function held<R extends RunnerAdapter>(runner: R): R {
+/**
+ * `runner` whose listing waits for `control.listing` while it is set, and
+ * throws the outage's error, its summary down, while `control.outage` is.
+ */
+function held<R extends RunnerAdapter>(runner: R, summary: (line: string) => void): R {
+  let down = false;
   return new Proxy(runner, {
     get(target, key, receiver) {
       const value: unknown = Reflect.get(target, key, receiver);
@@ -89,6 +116,14 @@ function held<R extends RunnerAdapter>(runner: R): R {
       if (key !== "testFiles") return value.bind(target);
       return async (...args: unknown[]) => {
         if (control.listing !== null) await control.listing;
+        const outage = control.outage === null ? null : OUTAGES[control.outage];
+        if (outage !== null) {
+          down = true;
+          summary(outage.summary);
+          throw new Error(outage.error);
+        }
+        if (down) summary(CONNECTED);
+        down = false;
         return value.apply(target, args) as unknown;
       };
     },

@@ -1,9 +1,13 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { idOf } from "../../src/cli/status-at-after.js";
+import type { AbsolutePath } from "../../src/core/types/common.js";
 import { fixture, git, linkInstall, ref } from "../commit/at-keys-fixture.js";
 import { SLOW } from "../scheduler/cleanup.js";
 import { control, remotes, resetRemotes } from "./proof-dormant-kit.js";
 import { prove } from "./proof-kit.js";
-import { testOf } from "./status-at-kit.js";
+import { testOf, withStore } from "./status-at-kit.js";
 import { inProcessCommitDaemons } from "./status-at-real-daemon.js";
 
 vi.mock("../../src/core/runner-host/remote/daemon-lane.js", async (importActual) => {
@@ -25,6 +29,15 @@ vi.mock("../../src/core/runner-host/remote/daemon-lane.js", async (importActual)
  */
 
 const TEST = ref("test/a.test.ts");
+
+/** Whether the commit daemon of `tree` keys `TEST`. */
+function listedIn(f: Parameters<typeof withStore>[0], tree: AbsolutePath): boolean {
+  let keyed = false;
+  withStore(f, (store) => {
+    keyed = store.testFileKeys.list(idOf(tree), [TEST]).some((row) => row.key !== null);
+  });
+  return keyed;
+}
 const LEASE =
   "tests not listed: remote dormant, waiting for a lease (local 2/2); they run once one is free; " +
   "run the same squeal proof again to wake it";
@@ -54,7 +67,14 @@ describe("proof on a commit daemon whose wake listed nothing (row 023-94)", SLOW
     const reason = `its commit daemon at ${at}: ${LEASE}`;
     expect(json.files[0], json.why).toMatchObject({ verdict: "not comparable", reason });
     expect(json.out).not.toContain("no runner lists it");
-    const text = await prove(f, { files: [TEST.path], base: a, json: false }, options);
+    // The retry while no pool is free answers at once, not after its --timeout.
+    const asked = Date.now();
+    const text = await prove(
+      f,
+      { files: [TEST.path], base: a, json: false, timeoutSeconds: 120 },
+      options,
+    );
+    expect(Date.now() - asked).toBeLessThan(20_000);
     expect(text.out).toContain(`${TEST.path}: not comparable (${reason})`);
     expect(kit.started).toHaveLength(1);
     expect(remotes[0]?.wakes, "the start's wake and each call's").toBe(3);
@@ -70,6 +90,77 @@ describe("proof on a commit daemon whose wake listed nothing (row 023-94)", SLOW
     expect(kit.started).toHaveLength(1);
     expect(remotes).toHaveLength(1);
     expect(remotes[0]?.wakes).toBe(4);
+  });
+
+  it("a daemon that refuses commit-wake is not woken: the stored reason stays", async () => {
+    const { f, a, at, kit, options } = sourceFix();
+    control.lease = true;
+    const first = await prove(f, { files: [TEST.path], base: a }, options);
+    expect(first.files[0], first.why).toMatchObject({
+      reason: `its commit daemon at ${at}: ${LEASE}`,
+    });
+    const woke = remotes[0]?.wakes;
+
+    // An older daemon answers an unknown type; a pool is free, but nothing wakes it.
+    control.lease = false;
+    const older = {
+      ...options,
+      daemons: {
+        ...kit.daemons,
+        commitWake: async () => 'unknown request type "commit-wake"',
+      },
+    };
+    const refused = await prove(f, { files: [TEST.path], base: a }, older);
+    expect(refused.files[0], refused.why).toMatchObject({
+      verdict: "not comparable",
+      reason: `its commit daemon at ${at}: ${LEASE}`,
+    });
+    expect(remotes[0]?.wakes).toBe(woke);
+  });
+
+  it("the wake queues no run: a proof D5.2 stops runs nothing in the commit daemon (review 0.1.597 B2)", async () => {
+    resetRemotes();
+    control.lease = true;
+    const marked = [
+      'import { writeFileSync } from "node:fs";',
+      'import { expect, it } from "vitest";',
+      'import { value } from "../src/a";',
+      'it("value", () => {',
+      '  writeFileSync(new URL("../ran.marker", import.meta.url), "");',
+      "  expect(value).toBe(2);",
+      "});",
+      "",
+    ].join("\n");
+    const f = fixture({
+      "squeal.config.json": "{}\n",
+      "src/a.ts": "export const value = 1;\n",
+      "docs/info.md": "a\n",
+      [TEST.path]: marked,
+    });
+    const a = git(f.root, "rev-parse", "HEAD").trim();
+    f.commit({ "src/a.ts": "export const value = 2;\n", "docs/info.md": "b\n" });
+    const kit = inProcessCommitDaemons({ install: linkInstall().install });
+    onTestFinished(() => kit.stop());
+    const options = {
+      cacheRoot: f.cacheRoot,
+      install: linkInstall().install,
+      daemons: kit.daemons,
+    };
+    const args = { files: [TEST.path], base: a, source: ["src/a.ts"] };
+    const waiting = await prove(f, args, options);
+    expect(waiting.out).toContain("waiting for a lease");
+
+    // A pool is free: the proof's wake lists and keys the file, then D5.2 stops it.
+    control.lease = false;
+    const stopped = await prove(f, args, options);
+    expect(stopped.code, stopped.why).toBe(3);
+    expect(stopped.out).toContain("docs/info.md");
+    expect(stopped.report.runs).toBe(0);
+    const tree = kit.started[0] as AbsolutePath;
+    expect(remotes[0]?.wakes).toBe(3);
+    expect(listedIn(f, tree), "the wake listed the file").toBe(true);
+    expect(await kit.daemons.wait(tree, [TEST], Date.now() + 60_000)).toBeNull();
+    expect(existsSync(join(tree, "ran.marker"))).toBe(false);
   });
 
   it("does not wake a reused daemon that listed; a file the listing leaves out reads no runner lists it", async () => {

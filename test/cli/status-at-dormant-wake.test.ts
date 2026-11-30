@@ -89,4 +89,31 @@ describe("status --at on a commit daemon whose wake listed nothing (row 023-94)"
       key: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
   });
+
+  it("--wait with no paths wakes it too, and names the lease wait with a retry that works", {
+    timeout: 300_000,
+  }, async () => {
+    const { at } = leaseWaiting();
+    await at(RUN);
+    expect(remotes[0]?.wakes).toBe(2);
+
+    const all = { paths: [], waitMs: 5_000 };
+    const waiting = await at(all);
+    expect(remotes[0]?.wakes, "--wait with no paths wakes it").toBe(3);
+    expect(atOf(waiting.out, A.path), waiting.err + waiting.out).toEqual({
+      state: "not determined",
+      reason: expect.stringContaining(LEASE),
+    });
+    const text = await at({ ...all, json: false });
+    expect(text.out).toContain(LEASE);
+    expect(text.out).not.toContain("lists no such test file");
+
+    control.lease = false;
+    const listed = await at(all);
+    expect(remotes[0]?.wakes).toBe(5);
+    expect(atOf(listed.out, A.path), listed.err + listed.out).toMatchObject({
+      state: "no result",
+      key: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+  });
 });
