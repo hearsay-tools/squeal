@@ -154,3 +154,24 @@ Questions to answer:
 3. **End-to-end edit-to-verdict latency over SSH (`ProxyCommand agent37 tunnel`) and `exec`.** Run `probes/boat-sandboxes/driver.mjs` (1-file Vitest, 10-file Vitest, 1-file source edit, coverage off/on, 1-file `node:test`, plus the 3 Git-dependent D2 test files) on each tested type. Note RTT, SSH tunnel stability, and whether `ProxyCommand agent37 tunnel` works cleanly with `ControlMaster` and `squeal runner-host` stdio framing.
 4. **CPU consistency and throttling.** On US `default` (gVisor) vs EU `vm` (shared cores) vs EU `performance` (dedicated cores), check `/proc/cpuinfo`, sustained CPU behavior across a 50-file Vitest slice, and whether gVisor syscall overhead or throttling breaks or slows Squeal's tests (including `nice`, process groups, SQLite WAL, `fs.watch`, `realpath`).
 5. **Cost, limits, and recommendation against boat.dev.** Compare monthly cost (solo 3 worktrees; coordinator 12 worktrees with `auto_sleep`), limits (concurrent awake RAM vs boat.dev's 200 starts/day), EU data residency, and recommend boat.dev vs Agent37 (and which type) vs provider-agnostic SSH driver.
+
+---
+
+## Topic: dormant-local-listing (row 026-63, the human, 2026-11-30)
+
+Spec 026 Part 5 lets a worktree whose remote is dormant list its tests on this machine: a dedicated local Vitest host and a `node:test` host answer `environment()` and `testFiles()` (and `omittedTestFiles()`), then close. No `closure()`, no `affected()`, no test run. Closures and results come from the store only. Before it is built we need its cost on real repositories.
+
+Read first: `spec.md` D14 and Part 5; `src/core/daemon/daemon.ts` where the daemon builds its Vitest instances (`vitestInstance`) and `src/core/daemon/node-test-runners.ts` (`createHostedNodeTest`); `src/core/scheduler/bootstrap.ts` (`baseline`, `deferredStart`); `src/core/slow/slot.ts` (`takePermit`).
+
+Repositories: Squawk, the checkout the shared notes name for it (5 Vitest projects, 2 `node:test` entries, 101 `e2e` runtime files), and Squeal (this repository). Use an existing checkout with dependencies installed; do not install, edit or commit there.
+
+Safety: read-only on both repositories and their stores. Do not start, stop or signal any Squeal daemon; do not connect to, wake or create any remote machine; do not touch `~/.config/squeal/remote.json`. Read a store from a copy of its SQLite file (`VACUUM INTO` or a file copy), never through a live daemon's handle. A probe that starts a runner host gets a deadline and closes its host in `finally`; scan for leftover hosts before you finish. Measure on this host as it is and state its load per run (1-minute load average and CPU count); make no artificial load. Never run a script to see what it does.
+
+Questions:
+
+1. **Wall time.** For each repository, at least 5 runs: time from host start to `environment()` answered, to `testFiles()` answered, and to the host closed. Vitest and `node:test` separately and together. Median and worst, with the load beside each run.
+2. **Memory.** Peak private memory (`Private_Clean + Private_Dirty` from `smaps_rollup`, or PSS) of the host process tree during those calls. Compare with one run that also calls `closure()` on 20 files, to show what leaving it out saves.
+3. **What a lookup leaves.** From a store copy of one clean worktree per repository at its current HEAD: of the files `testFiles()` lists, how many have a stored closure, how many of those have a current stored result under this machine's environment, how many are runtime-selected (`runtimeFiles`), and how many held (inherited failing) results a lookup-only start would find. Say how you counted.
+4. **Fit.** Does a single 10 s deadline cover the worst run under today's load? Does a 1-slot host-wide lock held for the listing delay a second worktree by more than its own listing? Name any call that would force a longer bound.
+
+Tag every finding `verified by experiment`, `read in source code` or `inferred`.
