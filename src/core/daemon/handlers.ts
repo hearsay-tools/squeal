@@ -1,33 +1,10 @@
-import { randomUUID } from "node:crypto";
+import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../types/common.js";
 import type {
-  CommitAskRequest,
-  CommitReadRequest,
-  CommitWakeRequest,
-} from "../types/commit-ask.js";
-import {
-  type AbsolutePath,
-  type EpochMs,
-  PAYLOAD_SCHEMA_VERSION,
-  type RelativePath,
-  type RevisionNumber,
-  type WorktreeId,
-} from "../types/common.js";
-import {
-  type DaemonPhase,
-  type DaemonRequest,
-  type DaemonResponse,
-  daemonIncarnation,
-  type HoldResponse,
-  type PingResponse,
-  type RecordedRequest,
-  type RemoteSleepOutcome,
-  type RemoteSleepResponse,
-  type RunAllResponse,
-  type RunSlowResponse,
-  type SyncAnswer,
-  type SyncRead,
-  type SyncReaders,
-  type SyncResponse,
+  DaemonPhase,
+  DaemonResponse,
+  RemoteSleepOutcome,
+  SyncAnswer,
+  SyncRead,
 } from "../types/daemon.js";
 import type {
   ImportOutcome,
@@ -43,26 +20,12 @@ import type {
   NarrowRunOptions,
 } from "../types/scheduler.js";
 import type { CommitDesk } from "./commit-desk.js";
-import { errorResponse, narrowOptionsOf } from "./protocol.js";
 import { RequestDesk } from "./request-desk.js";
 import { type GroupRequested, groupRequests, type Held, type MainStep } from "./run-group.js";
-import { SLOW_NOT_SUPPORTED, type SlowSuiteRequested } from "./run-slow.js";
+import type { SlowSuiteRequested } from "./run-slow.js";
 import type { DaemonHandler } from "./server.js";
-import { isNewerVersion } from "./version.js";
+import { createSocketState, dispatchSocketRequest, MAX_REQUESTS } from "./socket-requests.js";
 import { WriteDesk } from "./write-desk.js";
-import {
-  type ImportRequests,
-  isImportRequest,
-  isKeepRequest,
-  isWriteRequest,
-  type KeepRequests,
-} from "./write-protocol.js";
-
-/**
- * `run-all`, `run-slow`, `run-group` and `sync` requests remembered for
- * their status requests; older ones are dropped.
- */
-const MAX_REQUESTS = 32;
 
 export interface HandlerContext {
   readonly worktreeId: WorktreeId;
@@ -191,376 +154,6 @@ export interface HandlerContext {
   readonly commitDesk?: Pick<CommitDesk, "ask" | "read" | "wake">;
 }
 
-interface RunAllState {
-  checkpoint: FullSuiteCheckpoint | null;
-  error: string | null;
-}
-
-interface RunSlowState {
-  requested: RunSlowResponse["requested"];
-  error: string | null;
-}
-
-interface SyncState {
-  revision: RevisionNumber | null;
-  readers: SyncReaders | null;
-  error: string | null;
-}
-
-interface HoldState {
-  holding: boolean | null;
-  error: string | null;
-}
-
-interface RemoteSleepState {
-  outcome: RemoteSleepOutcome | null;
-  error: string | null;
-}
-
-/**
- * The `ping` answer. Review wave-23 B2: with the narrow requests not taken
- * yet, so a later `status --at --wait` joins them; none: no field.
- */
-function pingAnswer(context: HandlerContext, recorded: readonly RecordedRequest[]): PingResponse {
-  return {
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    ok: true,
-    type: "ping",
-    pid: process.pid,
-    worktreeId: context.worktreeId,
-    root: context.root,
-    squealVersion: context.squealVersion,
-    phase: context.phase(),
-    startedAt: context.startedAt,
-    ...(recorded.length === 0 ? {} : { recorded }),
-  };
-}
-
-/**
- * Row 023-40c: a commit daemon's ask or read; row 023-94: or wake. Another
- * daemon says it serves no commit worktree.
- */
-function atAnswer(
-  context: HandlerContext,
-  request: CommitAskRequest | CommitReadRequest | CommitWakeRequest,
-): DaemonResponse {
-  const desk = context.commitDesk;
-  if (desk === undefined) return errorResponse("this daemon serves no commit worktree");
-  if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-  // D7.2: an ask and a read are activity: the commit daemon does not exit under a waiting call.
-  context.onActivity();
-  if (request.type === "commit-wake") return desk.wake();
-  return request.type === "commit-ask" ? desk.ask(request) : desk.read(request);
-}
-
-/**
- * Socket request handlers. Every answer comes from memory, so each one fits
- * the hooks' 100 ms socket budget while a tier runs (spec 001 D9). Review
- * wave 2: "never await scheduler work in the socket handler".
- */
-export function createHandlers(context: HandlerContext): DaemonHandler {
-  const requests = new Map<string, RunAllState>();
-  const slowRequests = new Map<string, RunSlowState>();
-  const groups = groupRequests(context.requestGroup, MAX_REQUESTS, context.mainStep);
-  const syncRequests = new Map<string, SyncState>();
-  const holdRequests = new Map<string, HoldState>();
-  const sleepRequests = new Map<string, RemoteSleepState>();
-  const { requestWrite, storeSchema } = context;
-  const writes =
-    requestWrite === undefined || storeSchema === undefined
-      ? null
-      : new WriteDesk({ worktreeId: context.worktreeId, storeSchema, requestWrite });
-  const { requestImport, requestKeep, worktreeId } = context;
-  const imports =
-    requestImport === undefined || storeSchema === undefined
-      ? null
-      : new RequestDesk({ type: "import", worktreeId, storeSchema, run: requestImport });
-  const keeps =
-    requestKeep === undefined || storeSchema === undefined
-      ? null
-      : new RequestDesk({
-          type: "keep",
-          worktreeId,
-          storeSchema,
-          run: requestKeep,
-          // Review 0.1.450 B2: a lost answer is asked again by the gate's own id.
-          idOf: (request) => request.id,
-          remembered: KEEPS_REMEMBERED,
-        });
-  const runAll = (requestId: string, state: RunAllState): RunAllResponse => {
-    const answer = {
-      schemaVersion: PAYLOAD_SCHEMA_VERSION,
-      ok: true,
-      type: "run-all",
-      requestId,
-      error: state.error,
-    } as const;
-    if (state.checkpoint === null) return { ...answer, checkpoint: null };
-    // Row 011-325: the id of its covered files beside `owner`, never in the checkpoint's row.
-    const { owner, coveredId, ...checkpoint } = state.checkpoint;
-    return { ...answer, checkpoint, owner, ...(coveredId === undefined ? {} : { coveredId }) };
-  };
-  const runSlow = (requestId: string, state: RunSlowState): RunSlowResponse => ({
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    ok: true,
-    type: "run-slow",
-    requestId,
-    requested: state.requested,
-    error: state.error,
-  });
-  const sync = (requestId: string, state: SyncState): SyncResponse => ({
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    ok: true,
-    type: "sync",
-    requestId,
-    revision: state.revision,
-    error: state.error,
-    moves: true,
-    incarnation: daemonIncarnation(context),
-    ...(state.readers === null ? {} : { readers: state.readers }),
-  });
-  const hold = (requestId: string, state: HoldState): HoldResponse => ({
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    ok: true,
-    type: "hold",
-    requestId,
-    settled: state.holding !== null || state.error !== null,
-    holding: state.holding,
-    error: state.error,
-  });
-
-  const remoteSleep = (requestId: string, state: RemoteSleepState): RemoteSleepResponse => ({
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    ok: true,
-    type: "remote-sleep",
-    requestId,
-    settled: state.outcome !== null || state.error !== null,
-    outcome: state.outcome,
-    error: state.error,
-  });
-
-  return (request): DaemonResponse => {
-    if (isWriteRequest(request)) {
-      return writes?.answer(request, context.phase()) ?? errorResponse(NO_WRITES);
-    }
-    if (isDeskRequest(request)) return deskAnswer(request, { imports, keeps }, context.phase());
-    switch (request.type) {
-      case "ping":
-        return pingAnswer(context, groups.recorded());
-      case "nudge":
-        context.onActivity();
-        context.onNudge?.();
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "nudge" };
-      case "retry":
-        context.onActivity();
-        context.requestRetries?.().catch(() => {});
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "retry" };
-      case "run-all": {
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        context.onActivity();
-        const requestId = randomUUID();
-        const state: RunAllState = { checkpoint: null, error: null };
-        remember(requests, requestId, state);
-        const full = {
-          force: request.force === true,
-          observeIgnored: request.observeIgnored === true,
-          ...(request.lane === undefined ? {} : { lane: request.lane }),
-        };
-        context.requestFullSuite(full).then(
-          (checkpoint) => {
-            state.checkpoint = checkpoint;
-          },
-          (error: unknown) => {
-            state.error = error instanceof Error ? error.message : String(error);
-          },
-        );
-        return runAll(requestId, state);
-      }
-      case "run-all-status": {
-        const state = requests.get(request.requestId);
-        if (state === undefined) return errorResponse(`unknown request id ${request.requestId}`);
-        return runAll(request.requestId, state);
-      }
-      case "run-slow": {
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        context.onActivity();
-        const requestId = randomUUID();
-        const state: RunSlowState = { requested: null, error: null };
-        remember(slowRequests, requestId, state);
-        const request =
-          context.requestSlowSuite?.() ?? Promise.reject(new Error(SLOW_NOT_SUPPORTED));
-        request.then(
-          (requested) => {
-            state.requested = requested;
-          },
-          (error: unknown) => {
-            state.error = error instanceof Error ? error.message : String(error);
-          },
-        );
-        return runSlow(requestId, state);
-      }
-      case "run-slow-status": {
-        const state = slowRequests.get(request.requestId);
-        if (state === undefined) return errorResponse(`unknown request id ${request.requestId}`);
-        return runSlow(request.requestId, state);
-      }
-      case "run-group":
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        context.onActivity();
-        return groups.start(request.group);
-      case "run-group-paths":
-        // Row 019-49: a narrow run; a daemon before it answers "unknown request type".
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        context.onActivity();
-        // Row 023-34 (review wave-20 B1-B3): the call's identity and whether it leads.
-        return groups.start(request.group, request.paths, narrowOptionsOf(request));
-      case "run-group-status":
-        return (
-          groups.status(request.requestId) ??
-          errorResponse(`unknown request id ${request.requestId}`)
-        );
-      // Row 023-34 (T1): it only takes queued files out, so a stopping daemon takes it too.
-      case "commit-ask":
-      case "commit-read":
-      case "commit-wake":
-        return atAnswer(context, request);
-      case "sync": {
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        if (context.requestSync === undefined) return errorResponse("this daemon cannot sync");
-        // A wait (`status --wait`) is use (D10 as amended, task 001-415).
-        context.onActivity();
-        const requestId = randomUUID();
-        const state: SyncState = { revision: null, readers: null, error: null };
-        remember(syncRequests, requestId, state);
-        context.requestSync(request.paths, request.read).then(
-          (answer) => {
-            state.revision = answer.revision;
-            state.readers = answer.readers ?? null;
-          },
-          (error: unknown) => {
-            state.error = error instanceof Error ? error.message : String(error);
-          },
-        );
-        return sync(requestId, state);
-      }
-      case "sync-status": {
-        const state = syncRequests.get(request.requestId);
-        if (state === undefined) return errorResponse(`unknown request id ${request.requestId}`);
-        return sync(request.requestId, state);
-      }
-      case "hold": {
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        if (context.requestHold === undefined) return errorResponse("this daemon cannot hold");
-        const requestId = randomUUID();
-        const state: HoldState = { holding: null, error: null };
-        remember(holdRequests, requestId, state);
-        context.requestHold().then(
-          (holding) => {
-            state.holding = holding;
-          },
-          (error: unknown) => {
-            state.error = error instanceof Error ? error.message : String(error);
-          },
-        );
-        return hold(requestId, state);
-      }
-      case "hold-status": {
-        const state = holdRequests.get(request.requestId);
-        if (state === undefined) return errorResponse(`unknown request id ${request.requestId}`);
-        return hold(request.requestId, state);
-      }
-      case "remote-sleep": {
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        if (context.requestRemoteSleep === undefined) {
-          return errorResponse("this daemon has no remote lane to sleep");
-        }
-        const requestId = randomUUID();
-        const state: RemoteSleepState = { outcome: null, error: null };
-        remember(sleepRequests, requestId, state);
-        context.requestRemoteSleep().then(
-          (outcome) => {
-            state.outcome = outcome;
-          },
-          (error: unknown) => {
-            state.error = error instanceof Error ? error.message : String(error);
-          },
-        );
-        return remoteSleep(requestId, state);
-      }
-      case "remote-sleep-status": {
-        const state = sleepRequests.get(request.requestId);
-        if (state === undefined) return errorResponse(`unknown request id ${request.requestId}`);
-        return remoteSleep(request.requestId, state);
-      }
-      case "resume":
-        if (context.requestResume === undefined) return errorResponse("this daemon cannot hold");
-        context.requestResume().catch(() => {});
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "resume" };
-      case "promote":
-        if (context.requestPromotion === undefined)
-          return errorResponse("this daemon cannot promote");
-        context.onActivity();
-        context
-          .requestPromotion(
-            request.testFiles,
-            request.withinMs,
-            request.wakeCatchUp,
-            request.selected,
-          )
-          .catch(() => {});
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "promote" };
-      case "focus":
-        if (context.requestFocus === undefined) return errorResponse("this daemon cannot focus");
-        context.onActivity();
-        context.requestFocus(request.testFiles, request.texts, request.withinMs).catch(() => {});
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "focus" };
-      case "stop":
-        context.onStop();
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "stop" };
-      case "step-down": {
-        const steppingDown = isNewerVersion(request.version, context.squealVersion);
-        if (steppingDown) context.onStepDown(request.version);
-        return {
-          schemaVersion: PAYLOAD_SCHEMA_VERSION,
-          ok: true,
-          type: "step-down",
-          squealVersion: context.squealVersion,
-          steppingDown,
-        };
-      }
-    }
-  };
-}
-
-const NO_WRITES = "this daemon takes no writes";
-/** Row 021-20: an import or a keep request, or how one goes, which a request desk answers. */
-function isDeskRequest(request: DaemonRequest): request is ImportRequests | KeepRequests {
-  return isImportRequest(request) || isKeepRequest(request);
-}
-
-/** Row 021-20: the answer to `request` from its desk, or that this daemon takes none. */
-function deskAnswer(
-  request: ImportRequests | KeepRequests,
-  desks: {
-    readonly imports: RequestDesk<"import", ImportRequest, ImportOutcome> | null;
-    readonly keeps: RequestDesk<"keep", KeepRequest, KeepOutcome> | null;
-  },
-  phase: DaemonPhase,
-): DaemonResponse {
-  const { imports, keeps } = desks;
-  if (isImportRequest(request)) {
-    if (imports === null) return errorResponse(NO_IMPORTS);
-    return request.type === "import"
-      ? imports.take(request, phase)
-      : imports.status(request.requestId);
-  }
-  if (keeps === null) return errorResponse(NO_KEEPS);
-  return request.type === "keep" ? keeps.take(request, phase) : keeps.status(request.requestId);
-}
-
-const NO_IMPORTS = "this daemon takes no imports";
-const NO_KEEPS = "this daemon takes no kept files";
-
 /**
  * Keep outcomes remembered for a gate that lost an answer: a gate tries a
  * write about every 0.5 s while the store is busy and asks again within
@@ -568,11 +161,35 @@ const NO_KEEPS = "this daemon takes no kept files";
  */
 const KEEPS_REMEMBERED = 1_024;
 
-/** Remembers `requestId`; the oldest are dropped past `MAX_REQUESTS`. */
-function remember<T>(requests: Map<string, T>, requestId: string, state: T): void {
-  requests.set(requestId, state);
-  for (const old of requests.keys()) {
-    if (requests.size <= MAX_REQUESTS) break;
-    requests.delete(old);
-  }
+/**
+ * Socket request handlers. Every answer comes from memory, so each one fits
+ * the hooks' 100 ms socket budget while a tier runs (spec 001 D9). Review
+ * wave 2: "never await scheduler work in the socket handler".
+ */
+export function createHandlers(context: HandlerContext): DaemonHandler {
+  const { requestWrite, requestImport, requestKeep, storeSchema, worktreeId } = context;
+  const state = createSocketState({
+    groups: groupRequests(context.requestGroup, MAX_REQUESTS, context.mainStep),
+    writes:
+      requestWrite === undefined || storeSchema === undefined
+        ? null
+        : new WriteDesk({ worktreeId, storeSchema, requestWrite }),
+    imports:
+      requestImport === undefined || storeSchema === undefined
+        ? null
+        : new RequestDesk({ type: "import", worktreeId, storeSchema, run: requestImport }),
+    keeps:
+      requestKeep === undefined || storeSchema === undefined
+        ? null
+        : new RequestDesk({
+            type: "keep",
+            worktreeId,
+            storeSchema,
+            run: requestKeep,
+            // Review 0.1.450 B2: a lost answer is asked again by the gate's own id.
+            idOf: (request) => request.id,
+            remembered: KEEPS_REMEMBERED,
+          }),
+  });
+  return (request): DaemonResponse => dispatchSocketRequest(request, context, state);
 }
