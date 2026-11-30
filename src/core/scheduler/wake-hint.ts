@@ -4,6 +4,7 @@ import { worktreeEnvironments } from "../store/environments.js";
 import { CODE_EXTENSIONS } from "../types/code.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
 import type { Policy } from "../types/policy.js";
+import { listedKinds, projectsOf } from "../types/runner-kinds.js";
 import type { Store } from "../types/store.js";
 import { touchesInstall } from "./install.js";
 
@@ -153,9 +154,14 @@ function declaredInputs(policy: Policy): (path: RelativePath) => boolean {
 
 /** The node:test and pytest `include` globs, each under its entry's `cwd`. */
 function includedTests(policy: Policy): (path: RelativePath) => boolean {
-  const globs = [...policy.nodeTest, ...policy.pytest].flatMap((entry) =>
-    entry.include.map((glob) => under(entry.cwd, glob)),
-  );
+  const globs: string[] = [];
+  for (const kind of listedKinds(policy)) {
+    // Jest left out: row 011-452
+    if (kind === "jest") continue;
+    for (const entry of projectsOf(policy, kind)) {
+      for (const glob of entry.include) globs.push(under(entry.cwd, glob));
+    }
+  }
   return safeMatcher(globs);
 }
 

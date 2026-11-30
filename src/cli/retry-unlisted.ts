@@ -9,6 +9,7 @@ import { dormantUnlisted, readRemoteSummary } from "../core/status/remote-status
 import { shellWord } from "../core/text.js";
 import type { AbsolutePath, WorktreeId } from "../core/types/common.js";
 import type { Policy } from "../core/types/policy.js";
+import { type ListedProject, listedKinds, projectsOf } from "../core/types/runner-kinds.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import { listingOutage, outageText, recoveryText } from "./remote-outage-text.js";
@@ -166,8 +167,8 @@ export function unlistedTestFile(
  * `vitest.exclude` keeps, since only Vitest reads its own patterns.
  */
 function mayList(root: AbsolutePath, rel: string, policy: Policy): boolean {
-  const others = [...policy.nodeTest, ...policy.pytest];
-  const selects = (project: (typeof others)[number]) =>
+  const others = listedProjects(policy);
+  const selects = (project: ProjectPolicy) =>
     includes(project, rel) && !createInputMatcher(project.exclude ?? [])(projectPath(project, rel));
   if (others.some(selects)) return true;
   return runsVitest(root, policy) && !createInputMatcher(policy.vitest.exclude)(rel);
@@ -187,13 +188,23 @@ const VITEST_INCLUDE = ["**/*.{test,spec}.{,c,m}{j,t}s{,x}"];
  * its `vitest.config.ts`).
  */
 function testFileName(root: AbsolutePath, rel: string, policy: Policy): boolean {
-  const others = [...policy.nodeTest, ...policy.pytest];
+  const others = listedProjects(policy);
   if (others.some((project) => includes(project, rel))) return true;
   if (!runsVitest(root, policy)) return false;
   return createInputMatcher([...VITEST_INCLUDE, ...policy.vitest.exclude])(rel);
 }
 
-type ProjectPolicy = Policy["nodeTest"][number] | Policy["pytest"][number];
+type ProjectPolicy = ListedProject<"node-test" | "pytest">;
+
+function listedProjects(policy: Policy): ProjectPolicy[] {
+  const projects: ProjectPolicy[] = [];
+  for (const kind of listedKinds(policy)) {
+    // Jest left out: row 011-452
+    if (kind === "jest") continue;
+    projects.push(...projectsOf(policy, kind));
+  }
+  return projects;
+}
 
 function includes(project: ProjectPolicy, rel: string): boolean {
   const from = projectPath(project, rel);

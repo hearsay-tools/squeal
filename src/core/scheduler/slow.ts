@@ -5,6 +5,7 @@ import type { CheckRunner, ResolvedGroup } from "../types/check-groups.js";
 import type { ProjectName } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
+import { kindOfProject, projectsOf, RUNNER_KINDS } from "../types/runner-kinds.js";
 import { groupLane, TESTS_GROUP } from "../types/scheduler.js";
 
 /**
@@ -54,9 +55,9 @@ function fallback(groups: readonly ResolvedGroup[]): ResolvedGroup {
  * runners, spec 003 D7).
  */
 export function runnerOf(policy: Policy, project: ProjectName): CheckRunner {
-  if (policy.nodeTest.some((p) => p.name === project)) return "nodeTest";
-  if (policy.pytest.some((p) => p.name === project)) return "pytest";
-  return "vitest";
+  const kind = kindOfProject(policy, project);
+  // Jest read as Vitest: row 011-450
+  return kind === "jest" ? "vitest" : RUNNER_KINDS[kind].key;
 }
 
 /** Spec 004 D1 under one policy: which test files are slow, and the globs that say so (D6). */
@@ -79,7 +80,7 @@ const views = new WeakMap<Policy, SlowView>();
 export function slowView(policy: Policy): SlowView {
   let view = views.get(policy);
   if (view === undefined) {
-    const globs = slowGlobs(policy, policy.nodeTest);
+    const globs = slowGlobs(policy, projectsOf(policy, "node-test"));
     const groups = groupView(policy);
     view = {
       isSlow: (ref) => groups.of(ref).name !== TESTS_GROUP,

@@ -6,6 +6,7 @@ import { leaseWaitOf, readRemoteSummary, remoteDormant } from "../status/remote-
 import type { RevisionNumber, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
+import { listedKinds, RUNNER_KINDS } from "../types/runner-kinds.js";
 import { SLOW_GROUP } from "../types/scheduler.js";
 import type { KnownState } from "../types/state.js";
 import type { FullSuiteState, KnownFailure, StatusHeader } from "../types/status.js";
@@ -270,9 +271,11 @@ function listingRunnersField(
   if (!pending || root === undefined || policy === null) return {};
   return {
     listingRunners: [
-      ...(runsVitest(root, policy) ? ["Vitest"] : []),
-      ...(policy.nodeTest.length > 0 ? ["node:test"] : []),
-      ...(policy.pytest.length > 0 ? ["pytest"] : []),
+      ...(runsVitest(root, policy) ? [RUNNER_KINDS.vitest.name] : []),
+      ...listedKinds(policy)
+        // Jest left out: row 011-452
+        .filter((kind) => kind !== "jest")
+        .map((kind) => RUNNER_KINDS[kind].name),
     ],
   };
 }

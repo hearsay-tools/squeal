@@ -1,5 +1,6 @@
 import type { CheckGroup, CheckMoment } from "../types/check-groups.js";
 import type { Policy } from "../types/policy.js";
+import { KINDS, projectsOf, RUNNER_KINDS } from "../types/runner-kinds.js";
 import { CHECK_MOMENTS, defaultGroups } from "./check-groups.js";
 
 /*
@@ -58,7 +59,9 @@ function keyProblem(policy: Policy, group: CheckGroup): string | null {
   }
   // A Vitest project is known only once the daemon reads the Vitest config: `coverageProblems`.
   if (group.project === undefined || group.runner === "vitest") return null;
-  const projects = group.runner === "nodeTest" ? policy.nodeTest : policy.pytest;
+  const kind = KINDS.find((k) => k !== "vitest" && RUNNER_KINDS[k].key === group.runner);
+  if (kind === undefined || kind === "vitest") return null;
+  const projects = projectsOf(policy, kind);
   return projects.some((project) => project.name === group.project)
     ? null
     : `"project" names no ${group.runner} project "${group.project}"`;

@@ -3,7 +3,8 @@ import type { CheckMoment, CheckRunner, ResolvedGroup } from "../types/check-gro
 import type { RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
-import { groupView, runnerOf } from "./slow.js";
+import { KINDS, kindOfProject, projectsOf, RUNNER_KINDS } from "../types/runner-kinds.js";
+import { groupView } from "./slow.js";
 import { type QueuedRefine, supersede } from "./superseded.js";
 
 /*
@@ -79,9 +80,15 @@ export function groupRunners(policy: Policy, name: string): readonly CheckRunner
   return runnersOf(groupView(policy).groups.filter((group) => group.name === name));
 }
 
-/** D1.4: the runners of `testFiles`, by project (`runnerOf`). */
+/** D1.4: the runners of `testFiles`, by project. */
 export function fileRunners(policy: Policy, testFiles: readonly TestFileRef[]): CheckRunner[] {
-  return [...new Set(testFiles.map((ref) => runnerOf(policy, ref.project)))];
+  const runners = new Set<CheckRunner>();
+  for (const ref of testFiles) {
+    const kind = kindOfProject(policy, ref.project);
+    // Jest read as Vitest: row 011-450
+    runners.add(kind === "jest" ? "vitest" : RUNNER_KINDS[kind].key);
+  }
+  return [...runners];
 }
 
 /** The runners whose files `groups` may own; a group of no one runner may own any. */
@@ -108,8 +115,12 @@ function ownsAny(group: ResolvedGroup, runner: CheckRunner): boolean {
  * `null` for Vitest, whose projects come from its own config.
  */
 function entryNames(policy: Policy, runner: CheckRunner): readonly string[] | null {
-  if (runner === "nodeTest") return policy.nodeTest.map((entry) => entry.name);
-  if (runner === "pytest") return policy.pytest.map((entry) => entry.name);
+  for (const kind of KINDS) {
+    if (kind === "vitest") continue;
+    if (RUNNER_KINDS[kind].key === runner) {
+      return projectsOf(policy, kind).map((entry) => entry.name);
+    }
+  }
   return null;
 }
 

@@ -3,6 +3,7 @@ import { createInputMatcher } from "../keys/glob.js";
 import type { ProjectName } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { NodeTestProject, Policy } from "../types/policy.js";
+import { listedKinds, projectsOf } from "../types/runner-kinds.js";
 
 /** What marks a runner entry's files slow (spec 004 D1, 007 D1): a `nodeTest` or `pytest` entry. */
 type Marking = Pick<NodeTestProject, "name" | "cwd" | "include" | "slow">;
@@ -10,10 +11,10 @@ type Marking = Pick<NodeTestProject, "name" | "cwd" | "include" | "slow">;
 /**
  * Spec 004 D1: which test files are slow. A file is slow when its
  * worktree-relative path matches a `slow.include` glob, whatever its runner,
- * or when its project is one of `projects` or of `policy.pytest` marked
- * `slow: true` (007 D1: "an entry's `slow: true` marks all of them"; row
- * 019-10). `projects` are the node:test projects the daemon runs, normally
- * `policy.nodeTest`; project names are unique across runners (spec 003 D7),
+ * or when its project is one of `projects` or of the policy's `pytest` entries
+ * marked `slow: true` (007 D1: "an entry's `slow: true` marks all of them"; row
+ * 019-10). `projects` are the node:test projects the daemon runs, normally the
+ * policy's `nodeTest` list; project names are unique across runners (spec 003 D7),
  * so the name is enough. The loader has left out every glob that does not
  * compile.
  */
@@ -42,7 +43,14 @@ export function slowGlobs(policy: Policy, projects: readonly NodeTestProject[]):
   return globs;
 }
 
-/** The entries of `projects` and `policy.pytest` marked `slow: true`, in that order. */
+/** The entries of `projects` and `policy`'s other listed kinds marked `slow: true`, in that order. */
 function marked(policy: Policy, projects: readonly NodeTestProject[]): Marking[] {
-  return [...projects, ...policy.pytest].filter((project) => project.slow === true);
+  const entries: Marking[] = [...projects];
+  for (const kind of listedKinds(policy)) {
+    if (kind === "node-test") continue;
+    // Jest left out: row 011-452
+    if (kind === "jest") continue;
+    entries.push(...projectsOf(policy, kind));
+  }
+  return entries.filter((project) => project.slow === true);
 }

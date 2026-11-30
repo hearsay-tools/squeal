@@ -13,6 +13,7 @@ import { listPaths, plural } from "../text.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../types/common.js";
 import type { DaemonExitReason } from "../types/daemon.js";
 import type { Policy } from "../types/policy.js";
+import { listedKinds, projectsOf } from "../types/runner-kinds.js";
 import type { SlowWaiting } from "../types/scheduler.js";
 import type { Store } from "../types/store.js";
 import { oncePerClone } from "./clone-prune.js";
@@ -459,9 +460,14 @@ export function startTimers(context: TimerContext): () => void {
   };
   // Runtime-selected readers must revoke exclusions when another worktree adds protection.
   // Timers restart on reload, so adding or removing rules also changes this subscription.
+  const listedProjects: string[] = [];
+  for (const kind of listedKinds(context.policy)) {
+    // Jest left out: row 011-452
+    if (kind === "jest") continue;
+    for (const { name } of projectsOf(context.policy, kind)) listedProjects.push(name);
+  }
   const projects = new Set([
-    ...context.policy.nodeTest.map(({ name }) => name),
-    ...context.policy.pytest.map(({ name }) => name),
+    ...listedProjects,
     ...context.policy.runtimeFiles.map(({ project }) => project),
   ]);
   const observedKeys = [...projects]
