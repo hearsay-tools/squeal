@@ -1,5 +1,4 @@
 import { stripVTControlCharacters } from "node:util";
-import { parseNotRunReason } from "./not-run.js";
 import type { WorktreeId } from "./types/common.js";
 import { type DaemonNote, MAX_PERSISTED_NOTES, type StoppedProcesses } from "./types/scheduler.js";
 import { type Store, worktreeMetaKey } from "./types/store.js";
@@ -102,9 +101,8 @@ function toNote(item: unknown): DaemonNote[] {
   const { at, revision, text } = item as Record<string, unknown>;
   if (typeof at !== "number" || typeof text !== "string") return [];
   if (revision !== null && typeof revision !== "number") return [];
-  const { stopped: rawStopped, exitOf, topic, notRun: rawNotRun } = item as Record<string, unknown>;
+  const { stopped: rawStopped, exitOf, topic } = item as Record<string, unknown>;
   const stopped = stoppedOf(rawStopped);
-  const notRun = parseNotRunReason(rawNotRun);
   return [
     {
       at,
@@ -113,7 +111,6 @@ function toNote(item: unknown): DaemonNote[] {
       ...(stopped === undefined ? {} : { stopped }),
       ...(typeof exitOf === "string" ? { exitOf } : {}),
       ...(typeof topic === "string" ? { topic } : {}),
-      ...(notRun === undefined ? {} : { notRun }),
     },
   ];
 }

@@ -1,10 +1,9 @@
 import { testFileId } from "../core/keys/reverse-index.js";
 import { outageOf as notRunOutage } from "../core/not-run.js";
-import { readDaemonNotes } from "../core/notes.js";
 import { nextCheckOf } from "../core/runner-host/remote/summary.js";
 import { readUnknownFiles } from "../core/scheduler/unknown-files.js";
 import { readHeader } from "../core/state/header.js";
-import { readRemoteSummary } from "../core/status/remote-status.js";
+import { readRemoteSummary, readStatusDaemonNotes } from "../core/status/remote-status.js";
 import { shellWord } from "../core/text.js";
 import type { WorktreeId } from "../core/types/common.js";
 import type { NotRunReason } from "../core/types/not-run.js";
@@ -176,7 +175,7 @@ export function storeOutage(
     .flatMap((f) => (f.notRun === undefined ? [] : [f.notRun]));
   return outageOf({
     summary: readRemoteSummary(store, worktreeId),
-    notes: readDaemonNotes(store, worktreeId),
+    notes: readStatusDaemonNotes(store, worktreeId),
     reasons,
     unlisted,
   });
@@ -220,7 +219,11 @@ export function fileOutage(
   const direct = notRun == null ? null : toRemoteOutage(notRun);
   if (notRun == null || direct === null) return null;
   const summary = readRemoteSummary(store, worktreeId);
-  const down = outageOf({ summary, notes: readDaemonNotes(store, worktreeId), reasons: [notRun] });
+  const down = outageOf({
+    summary,
+    notes: readStatusDaemonNotes(store, worktreeId),
+    reasons: [notRun],
+  });
   if (down !== null) return { outage: down, now: null };
   const state = summaryState(summary)?.state ?? null;
   return { outage: direct, now: state === null || DOWN.has(state) ? null : state };

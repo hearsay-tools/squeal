@@ -9,6 +9,7 @@ import { formatStatus } from "../../src/core/status/format-status.js";
 import {
   listingFailedOf,
   readRemoteSummary,
+  readStatusDaemonNotes,
   unlistedText,
   writeRemoteSummary,
 } from "../../src/core/status/remote-status.js";
@@ -117,7 +118,7 @@ describe("status's listing failure and remote line (row 026-20)", () => {
       text: `runner testFiles failed: ${REFUSED}`,
       notRun: reason,
     });
-    expect(readDaemonNotes(store, wt)[0]?.notRun).toEqual(reason);
+    expect(readStatusDaemonNotes(store, wt)[0]?.notRun).toEqual(reason);
 
     // A note from a newer daemon with an unknown `notRun.kind` keeps its text and drops `notRun`.
     store.meta.set(
@@ -131,7 +132,7 @@ describe("status's listing failure and remote line (row 026-20)", () => {
         },
       ]),
     );
-    expect(readDaemonNotes(store, wt)).toEqual([
+    expect(readStatusDaemonNotes(store, wt)).toEqual([
       { at: 2, revision: 0, text: "runner testFiles failed: future" },
     ]);
   });

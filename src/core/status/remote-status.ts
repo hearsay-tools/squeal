@@ -1,6 +1,7 @@
+import { parseNotRunReason } from "../not-run.js";
 import type { WorktreeId } from "../types/common.js";
 import type { NotRunReason } from "../types/not-run.js";
-import type { DaemonNote } from "../types/scheduler.js";
+import { type DaemonNote, MAX_PERSISTED_NOTES, type StoppedProcesses } from "../types/scheduler.js";
 import type { DaemonLiveness, StatusHeader, StatusSnapshot } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 
@@ -166,6 +167,66 @@ export function dormantUnlisted(summary: string | undefined): string {
 /** D21.4: the unlisted line of a stack waiting for a lease on `pools` (`leaseWaitOf`). */
 export function leaseWaitUnlisted(pools: string): string {
   return `tests not listed: remote dormant, waiting for a lease (${pools}); they run once one is free`;
+}
+
+/**
+ * Row 026-74 (decision 9): reads a worktree's persisted daemon notes with each
+ * note's optional `notRun` reason (validated via `parseNotRunReason`, unknown
+ * kinds dropped). Two readers exist because the key-relevant validity bundle
+ * (`test/keys/validity/entries/global.ts`) reads notes through `readDaemonNotes`
+ * in `src/core/notes.ts`, and a change there moves the key-format baseline.
+ */
+export function readStatusDaemonNotes(store: Store, worktreeId: WorktreeId): readonly DaemonNote[] {
+  const raw = store.meta.get(worktreeMetaKey("notes", worktreeId));
+  const notes = parseNoteList(raw).flatMap(toStatusNote).slice(-MAX_PERSISTED_NOTES);
+  const latest = new Map<string, DaemonNote>();
+  for (const note of notes) if (note.topic !== undefined) latest.set(note.topic, note);
+  return notes.filter((note) => note.topic === undefined || latest.get(note.topic) === note);
+}
+
+function parseNoteList(raw: unknown): unknown[] {
+  if (typeof raw !== "string") return [];
+  try {
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+function toStatusNote(item: unknown): DaemonNote[] {
+  if (typeof item !== "object" || item === null) return [];
+  const {
+    at,
+    revision,
+    text,
+    stopped: rawStopped,
+    exitOf,
+    topic,
+    notRun: rawNotRun,
+  } = item as Record<string, unknown>;
+  if (typeof at !== "number" || typeof text !== "string") return [];
+  if (revision !== null && typeof revision !== "number") return [];
+  const stopped = stoppedOf(rawStopped);
+  const notRun = parseNotRunReason(rawNotRun);
+  return [
+    {
+      at,
+      revision,
+      text,
+      ...(stopped === undefined ? {} : { stopped }),
+      ...(typeof exitOf === "string" ? { exitOf } : {}),
+      ...(typeof topic === "string" ? { topic } : {}),
+      ...(notRun === undefined ? {} : { notRun }),
+    },
+  ];
+}
+
+function stoppedOf(value: unknown): StoppedProcesses | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { what, commands } = value as Record<string, unknown>;
+  if (typeof what !== "string" || !Array.isArray(commands)) return undefined;
+  return commands.every((c) => typeof c === "string") ? { what, commands } : undefined;
 }
 
 /**

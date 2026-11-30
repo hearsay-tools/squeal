@@ -6,7 +6,6 @@ import { resolveCommonDir, worktreeIdFor } from "../fs/git-layout.js";
 import { CLOSURE_METHOD } from "../keys/closure.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { pinnedNode } from "../node-pin.js";
-import { readDaemonNotes } from "../notes.js";
 import { readPresence } from "../presence/decide.js";
 import { statusView } from "../presence/views.js";
 import { hostLoad } from "../retry/load.js";
@@ -53,7 +52,7 @@ import { type StatusStoreOptions, unavailable, withStatusStore } from "./open.js
 import { openRuns } from "./open-runs.js";
 import { outstandingOf } from "./outstanding.js";
 import { pendingPhasesOf, pendingTestFilesOf } from "./phase-files.js";
-import { listingFailedOf, remoteOf } from "./remote-status.js";
+import { listingFailedOf, readStatusDaemonNotes, remoteOf } from "./remote-status.js";
 import { runtimeFilesStatus } from "./runtime-files.js";
 import { slowSlotOf } from "./slot-holders.js";
 import { squealMismatchOf } from "./squeal-mismatch.js";
@@ -210,7 +209,7 @@ function snapshot(
     load,
   );
 
-  const daemonNotes = readDaemonNotes(store, worktreeId);
+  const daemonNotes = readStatusDaemonNotes(store, worktreeId);
   const snapshot: StatusSnapshot = {
     schemaVersion: PAYLOAD_SCHEMA_VERSION,
     available: true,
