@@ -11,6 +11,7 @@ import type { NamedPath, NamedSelection } from "./named-selection.js";
 import { namedPaths, WAIT_AGAIN_MS } from "./no-verdict-lines.js";
 import type { NextCheck } from "./remote-outage-text.js";
 import { statusCommand } from "./status-command.js";
+import { markUnseen } from "./status-unseen.js";
 import { type AskedPayload, askedLines, askedPayload } from "./status-wait-ask-lines.js";
 import { CheckUsageError } from "./status-wait-focus.js";
 import {
@@ -266,7 +267,10 @@ export async function printNamed(
     code,
     result: result.result,
     ...(result.result === "none" ? { reason: result.reason } : {}),
-    testFiles: wait.files.map((f) => fileEntry(f, command, wait.selection.base)),
+    testFiles: markUnseen(
+      wait.files.map((f) => fileEntry(f, command, wait.selection.base)),
+      wait.unseen,
+    ),
     unmatched: wait.selection.unmatched,
     paths: wait.selection.paths,
     complete: wait.selection.partial === undefined,

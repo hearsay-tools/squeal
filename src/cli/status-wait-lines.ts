@@ -24,6 +24,7 @@ import { classLines, namedFailures, reasonGroups } from "./named-file-lines.js";
 import { heldByPaths, namedPathLines, pathsText } from "./named-path-lines.js";
 import { timeoutText, waitAgainText } from "./no-verdict-lines.js";
 import { namedRemoteLines } from "./remote-outage-text.js";
+import { unseenLines, unseenVerdictText, withoutUnseen } from "./status-unseen.js";
 import type { StatusWait, StatusWaitEdit, StatusWaitSlow } from "./status-wait.js";
 import { askedLines } from "./status-wait-ask-lines.js";
 import { focusedVerdictText, focusLines, refusedLine } from "./status-wait-focus-lines.js";
@@ -285,7 +286,7 @@ export function namedLine(wait: EndedNamed, command = "squeal"): string {
           : holdVerdictLine(wait.hold, command);
       break;
     case "timeout": {
-      const why = timeoutText(wait, result, command);
+      const why = namedTimeoutText(wait, result, command);
       line = none(snapshot ? why : `the deadline passed ${after}: ${why}`);
       break;
     }
@@ -328,6 +329,18 @@ export function namedLine(wait: EndedNamed, command = "squeal"): string {
   const next = waitAgainText(wait, result, command);
   const nothingLine = nothing === null ? "" : `. ${nothing}`;
   return `${line}${beside}${pause}${live}${worktreeText(wait.result)}${next}${nothingLine}`;
+}
+
+/** Row 011-444 (#336): at the deadline, an edit Squeal has not recorded is the reason, never the old results. */
+function namedTimeoutText(
+  wait: EndedNamed,
+  result: ReturnType<typeof namedResult>,
+  command: string,
+): string {
+  const unseen = wait.unseen ?? [];
+  return unseen.length > 0
+    ? unseenVerdictText(unseen, wait.selection.base)
+    : timeoutText(wait, result, command);
 }
 
 /**
@@ -452,8 +465,14 @@ export function namedText(
  */
 export function namedClassLines(wait: EndedNamed, command = "squeal"): string[] {
   if (wait.outcome === "unmatched") return [];
-  if (wait.outcome === "settled" && verdictCode(wait.verdict) !== 3) return [];
-  return classLines(wait.files, command, wait.selection.base);
+  const { unseen = [] } = wait;
+  if (wait.outcome === "settled" && verdictCode(wait.verdict) !== 3 && unseen.length === 0) {
+    return [];
+  }
+  // Row 011-444 (#336): a file edited since Squeal recorded it reads apart, never as current.
+  const base = wait.selection.base;
+  const files = withoutUnseen(wait.files, unseen);
+  return [...unseenLines(unseen, base), ...classLines(files, command, base)];
 }
 
 /**

@@ -15,7 +15,9 @@ import {
   sourcePaths,
   worktreePath,
 } from "../named-selection.js";
+import { unseenEdits } from "../status-stale.js";
 import { type DaemonSync, SYNC_POLL_MS, type SyncState, syncedReaders } from "../status-sync.js";
+import { unseenField } from "../status-unseen.js";
 import { heldAsFiles, heldAsVerdict, heldOutcome, WaitAsks } from "../status-wait-ask.js";
 import { askNamedRuns } from "../status-wait-ask-store.js";
 import {
@@ -118,9 +120,14 @@ export function namedPoll(
       const { view: daemon, worktree, at: readAt } = judgeWait(watch, store, id, options.now);
       const record = worktree?.daemon ?? null;
       const judged = readiness(daemon, current, all, settled, checks.length > 0);
+      // Row 011-444 (#336): a named path edited on disk since Squeal recorded it decides nothing.
+      const unseen = unseenEdits({ store, root, commonDir }, cwd, paths, daemon.state, record);
       // Row 023-26 (Q7): a path that selects nothing before the listing is done decides nothing.
       // Spec 026 D14.6 (repair wave 19.5): a dormant listing this wait did not wake decides it.
-      const ready = judged.ready && !unlistedHolds(selection.unlisted, current.state === "synced");
+      const ready =
+        judged.ready &&
+        unseen.length === 0 &&
+        !unlistedHolds(selection.unlisted, current.state === "synced");
       const { covered } = judged;
       if (ready) {
         const open = selection.files.filter((f) => !paused.has(testFileId(f)));
@@ -259,6 +266,7 @@ export function namedPoll(
           ...(focus === undefined ? {} : { focus }),
           ...lintField(lint, readLint),
           ...asks.ends(store, id),
+          ...unseenField(unseen),
         },
       };
     },

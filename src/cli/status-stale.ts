@@ -1,19 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { lastScannedHead } from "../core/daemon/bootstrapped.js";
 import { splitNul } from "../core/fs/git.js";
 import { worktreeIdFor } from "../core/fs/git-layout.js";
+import { blobHash } from "../core/hash/blob.js";
 import { sameStat } from "../core/hash/stat-cache.js";
 import { worktreeLiveness } from "../core/presence/heartbeat.js";
 import { readRevisionCommit } from "../core/state/revision-commit.js";
 import { readGitHead } from "../core/status/git-head.js";
 import { CLI_READ_RETRY_MS, type StatusContext, withStatusStore } from "../core/status/open.js";
 import { listPaths, plural, utcTimeText } from "../core/text.js";
-import type { AbsolutePath, EpochMs, RelativePath } from "../core/types/common.js";
+import type { AbsolutePath, EpochMs, RelativePath, RevisionNumber } from "../core/types/common.js";
 import type { Revision } from "../core/types/revision.js";
 import type { StatusResult } from "../core/types/status.js";
-import type { FileHashRecord } from "../core/types/store-records.js";
+import type { DaemonRecord, FileHashRecord } from "../core/types/store-records.js";
+import { worktreePath } from "./named-selection.js";
 
 /*
  * Spec 026 D2.4 (row 026-09, vision principle 2): `squeal status`, `code`
@@ -155,4 +157,65 @@ function gitStatusPaths(root: AbsolutePath): RelativePath[] | null {
     if (field[0] === "R" || field[0] === "C") i++;
   }
   return paths;
+}
+
+/**
+ * Row 011-444 (#336): why a named file's edit is not tested yet: the daemon
+ * is starting (no revision recorded since it started), it serves but has not
+ * recorded the edit, or no daemon runs.
+ */
+export type UnseenWhy = "starting" | "not synced" | "no daemon";
+
+/** A named path whose bytes on disk differ from those Squeal last recorded (row 011-444). */
+export interface UnseenEdit {
+  readonly path: RelativePath;
+  /** The latest recorded revision, which holds the old bytes; 0 before the first. */
+  readonly since: RevisionNumber;
+  readonly why: UnseenWhy;
+}
+
+/**
+ * Row 011-444 (#336): the named `paths` (as the caller gave them, from `cwd`)
+ * the daemon's stat cache holds with other bytes than are on disk now. Only
+ * a cached path counts: one never recorded is the listing's to say. A stat
+ * that moved with the same bytes (a touch, a never-settled record) is seen,
+ * by the blob hash; a path gone or not a regular file is the selection's.
+ */
+export function unseenEdits(
+  { store, root }: StatusContext,
+  cwd: AbsolutePath,
+  paths: readonly string[],
+  daemon: "alive" | "lapsed" | "down",
+  record: DaemonRecord | null,
+): UnseenEdit[] {
+  const id = worktreeIdFor(root);
+  const edited = paths.flatMap((p) => {
+    const path = worktreePath(root, cwd, p);
+    const cached = path === null ? null : store.fileHashes.get(id, path);
+    return path !== null && cached !== null && editedOnDisk(root, cached) ? [path] : [];
+  });
+  if (edited.length === 0) return [];
+  const latest = store.revisions.latest(id);
+  const since = (latest?.number ?? 0) as RevisionNumber;
+  const why: UnseenWhy =
+    daemon === "down"
+      ? "no daemon"
+      : record !== null && (latest === null || latest.createdAt < record.startedAt)
+        ? "starting"
+        : "not synced";
+  return [...new Set(edited)].map((path) => ({ path, since, why }));
+}
+
+/** Whether a regular file at `record.path` holds other bytes than `record.hash`. */
+function editedOnDisk(root: AbsolutePath, record: FileHashRecord): boolean {
+  if (seen(record, root, record.path)) return false;
+  const at = join(root, record.path);
+  try {
+    if (!lstatSync(at).isFile()) return false;
+    // The hash's length names the repository's object format (spec 001 D3).
+    const format = record.hash.length === 64 ? "sha256" : "sha1";
+    return blobHash(readFileSync(at), format) !== record.hash;
+  } catch {
+    return false;
+  }
 }
