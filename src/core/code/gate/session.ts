@@ -60,7 +60,11 @@ export interface BaseAsk {
    */
   readonly rerunCommand: () => (seconds: number) => string;
   readonly runners: GateRunners;
-  readonly seams?: { readonly hostLoad?: () => HostLoad; readonly chunkFiles?: number };
+  /**
+   * For tests: the host's load and the chunk size. A reader, called once as
+   * the last of the collector's options, where the old driver read them.
+   */
+  readonly seams?: () => { readonly hostLoad?: () => HostLoad; readonly chunkFiles?: number };
 }
 
 export interface FilesAsk {
@@ -79,7 +83,8 @@ export interface FilesAsk {
    * (review 0.1.696 N1). `policy-problem` and `note` are always told.
    */
   readonly hears?: ReadonlySet<FilesEvent["kind"]>;
-  readonly seams?: { readonly hostLoad?: () => HostLoad; readonly chunkFiles?: number };
+  /** For tests, as `BaseAsk.seams`: a reader, called once among the collector's options. */
+  readonly seams?: () => { readonly hostLoad?: () => HostLoad; readonly chunkFiles?: number };
 }
 
 export type GateEvent =

@@ -160,13 +160,6 @@ export interface GateFilesProgress {
  * provider), as the gate exits 2.
  */
 export async function runGateFiles(options: GateFilesOptions): Promise<GateFilesResult> {
-  const seams =
-    options.hostLoad === undefined && options.chunkFiles === undefined
-      ? undefined
-      : {
-          ...(options.hostLoad === undefined ? {} : { hostLoad: options.hostLoad }),
-          ...(options.chunkFiles === undefined ? {} : { chunkFiles: options.chunkFiles }),
-        };
   const ask: FilesAsk = {
     root: options.root,
     files: options.files,
@@ -183,7 +176,11 @@ export async function runGateFiles(options: GateFilesOptions): Promise<GateFiles
       ...(options.output === undefined ? [] : (["prepare-output"] as const)),
       ...(options.progress === undefined ? [] : (["run-ended", "keep-decided"] as const)),
     ]),
-    ...(seams === undefined ? {} : { seams }),
+    // Read by the session among the collector's options, as the old driver read them.
+    seams: () => ({
+      ...(options.hostLoad === undefined ? {} : { hostLoad: options.hostLoad }),
+      ...(options.chunkFiles === undefined ? {} : { chunkFiles: options.chunkFiles }),
+    }),
   };
   const record = progressRecorder(options.progress);
   const run = await gateFilesAt(ask, (e) => {

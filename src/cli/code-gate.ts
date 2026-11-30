@@ -187,17 +187,16 @@ async function gate(
     env: () => io.env ?? process.env,
     rerunCommand: () => rerunCommand(parsed, statusCommand(io.env ?? process.env)),
     runners: { gate: adapters, keying: GATE_KEYING },
-    ...(io.hostLoad === undefined && io.chunkFiles === undefined
-      ? {}
-      : {
-          seams: {
-            ...(io.hostLoad === undefined ? {} : { hostLoad: io.hostLoad }),
-            ...(io.chunkFiles === undefined ? {} : { chunkFiles: io.chunkFiles }),
-          },
-        }),
+    // Read by the session as the last of the collector's options, as the old driver read them.
+    seams: () => ({
+      ...(io.hostLoad === undefined ? {} : { hostLoad: io.hostLoad }),
+      ...(io.chunkFiles === undefined ? {} : { chunkFiles: io.chunkFiles }),
+    }),
   };
 
-  const outcome = await gateAtBase(ask, baseWords(io.stderr, teardowns), (run) => {
+  // `io.stderr` is read at each line, as the old driver's notes read it.
+  const words = baseWords((text) => io.stderr(text), teardowns);
+  const outcome = await gateAtBase(ask, words, (run) => {
     // Row 020-50 (#207): whether each warned file's result counts, before the report.
     teardowns.tell(run.evidence.testFiles, io.stderr);
     const createdAt = new Date((io.now ?? Date.now)()).toISOString();

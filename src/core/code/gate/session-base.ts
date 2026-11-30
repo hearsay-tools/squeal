@@ -96,7 +96,7 @@ export async function runBaseSession<R>(
     keepLog: logs.keep,
     // Row 020-50 (#207): the files of each worker Vitest timed out terminating, until its close.
     teardown: (files) => emit({ kind: "teardown", files }),
-    ...seams(ask.seams),
+    ...seams(ask.seams?.()),
   };
 
   const collected = await collectWithStores(
@@ -134,7 +134,9 @@ export async function runBaseSession<R>(
 }
 
 /** What a test gives the collector through `seams`: host load (020-54) and chunk size (020-59). */
-function seams(given: BaseAsk["seams"]): Pick<CollectOptions, "hostLoad" | "chunkFiles"> {
+function seams(
+  given: ReturnType<NonNullable<BaseAsk["seams"]>> | undefined,
+): Pick<CollectOptions, "hostLoad" | "chunkFiles"> {
   if (given === undefined) return {};
   return {
     ...(given.hostLoad === undefined ? {} : { hostLoad: given.hostLoad }),

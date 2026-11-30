@@ -112,6 +112,6 @@ export const baseAsk = (
   env: () => ({}),
   rerunCommand: () => (seconds) => `squeal code --base main --timeout ${seconds}`,
   runners: { gate: adapters, keying: TEST_KEYING },
-  seams: { hostLoad: quiet },
+  seams: () => ({ hostLoad: quiet }),
   ...overrides,
 });

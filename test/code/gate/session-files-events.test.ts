@@ -182,7 +182,7 @@ async function runSession(
       store: options.store,
       rerunFailures: false,
       runners: runnersWithLog(log),
-      seams: { hostLoad: quiet },
+      seams: () => ({ hostLoad: quiet }),
     },
     (event) => {
       kinds.push(event.kind);

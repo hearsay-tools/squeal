@@ -71,8 +71,7 @@ async function runFiles(
       ? { output: (text: string) => listen({ kind: "prepare-output", text }) }
       : {}),
     ...(durations === null ? {} : { durations: durations.of }),
-    ...(ask.seams?.hostLoad === undefined ? {} : { hostLoad: ask.seams.hostLoad }),
-    ...(ask.seams?.chunkFiles === undefined ? {} : { chunkFiles: ask.seams.chunkFiles }),
+    ...seamsOf(ask.seams?.()),
     ...(hears("run-ended")
       ? { ended: (files: Ended) => listen({ kind: "run-ended", files }) }
       : {}),
@@ -102,6 +101,15 @@ async function runFiles(
   } finally {
     durations?.close();
   }
+}
+
+/** What a test gives the collector through `seams`: host load (020-54) and chunk size (020-59). */
+function seamsOf(given: ReturnType<NonNullable<FilesAsk["seams"]>> | undefined) {
+  if (given === undefined) return {};
+  return {
+    ...(given.hostLoad === undefined ? {} : { hostLoad: given.hostLoad }),
+    ...(given.chunkFiles === undefined ? {} : { chunkFiles: given.chunkFiles }),
+  };
 }
 
 /** A changed set with no changed path, so only the `--test` files select (020 D3.1). */

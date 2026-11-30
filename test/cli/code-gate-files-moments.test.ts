@@ -76,6 +76,8 @@ async function runFilesMoments(
     readonly files?: readonly string[];
     readonly env?: NodeJS.ProcessEnv;
     readonly store?: boolean;
+    /** Every read of the call's environment and seams joins the log as `options.<name>`. */
+    readonly optionReads?: true;
   } = {},
 ) {
   const log: string[] = [];
@@ -95,7 +97,17 @@ async function runFilesMoments(
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.store === undefined ? {} : { store: options.store }),
   };
-  const result = await runGateFiles(call);
+  const watched = new Set(["env", "tempDir", "hostLoad", "chunkFiles"]);
+  const given =
+    options.optionReads === true
+      ? new Proxy(call, {
+          get(target, key, receiver) {
+            if (typeof key === "string" && watched.has(key)) log.push(`options.${key}`);
+            return Reflect.get(target, key, receiver);
+          },
+        })
+      : call;
+  const result = await runGateFiles(given);
   const runs = result.runs.map((r) => `${r.path}:${r.outcome}:${r.from}`).join(",");
   const kept = result.kept === undefined ? "<none>" : result.kept.map((k) => k.path).join(",");
   const notKept =
@@ -103,6 +115,17 @@ async function runFilesMoments(
   log.push(`return: runs=[${runs}] kept=[${kept}] notKept=[${notKept}] ${envTag()}`);
   return { result, log };
 }
+
+/** As the 0.1.694 driver read them (taken from a run of this pin on it), repeats of one read as one. */
+const OPTION_READS: string[] = [
+  "options.env",
+  "options.tempDir",
+  'note: "complexity.threshold" must be a positive integer, got -1 env=override',
+  "options.hostLoad",
+  "options.chunkFiles",
+  'note: squeal.config.json: "complexity.threshold" must be a positive integer, got -1 env=override',
+  "open node:test:unit env=override",
+];
 
 describe("runGateFiles: ordered moments (row 020-69)", () => {
   it(
@@ -207,4 +230,20 @@ describe("runGateFiles: ordered moments (row 020-69)", () => {
       ]);
     },
   );
+  // Review 0.1.696 B1: the call's environment is copied first and its seams are read as the
+  // last of the collector's options, after the checkout's policy is read.
+  it("the call's environment and seams: each read at its moment", SLOW, async () => {
+    ownHomeAndTmp();
+    const root = repo(POLICY_AND_PREPARE_BASE);
+    const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
+
+    const { log } = await runFilesMoments(root, { env, store: false, optionReads: true });
+
+    const marks = (line: string) =>
+      line.startsWith("options.") || line.startsWith("note: ") || line.startsWith("open ");
+    const once = log.filter(marks).filter((line, i, all) => line !== all[i - 1]);
+    expect(once.slice(0, once.findIndex((line) => line.startsWith("open ")) + 1)).toEqual(
+      OPTION_READS,
+    );
+  });
 });

@@ -82,12 +82,17 @@ export function appendLines(
   }
 }
 
+const IO_VALUES: ReadonlySet<string> = new Set(["cwd", "env", "now", "hostLoad", "chunkFiles"]);
+
 export interface MomentsOptions {
   readonly env?: GateIo["env"];
   /** Keys of the environment whose every read joins the log as `env <KEY>`. */
   readonly envReads?: readonly string[];
-  /** Every read of `io.env` itself joins the log as `io.env`. */
-  readonly ioEnvReads?: true;
+  /**
+   * Every read of an injected value of `io` (`cwd`, `env`, `now`, `hostLoad`,
+   * `chunkFiles`) joins the log as `io.<name>`.
+   */
+  readonly ioReads?: true;
   readonly adapters?: GateAdapters;
   readonly now?: () => number;
   readonly tag?: () => string;
@@ -116,12 +121,9 @@ export async function runMoments(
             return Reflect.get(target, key, receiver);
           },
         });
-  const io: GateIo = {
+  const plain: GateIo = {
     cwd,
-    get env() {
-      if (options.ioEnvReads === true) log.push("io.env");
-      return env;
-    },
+    env,
     hostLoad: quiet,
     now: options.now ?? (() => 0),
     stdout: (text) => {
@@ -135,6 +137,15 @@ export async function runMoments(
       });
     },
   };
+  const io =
+    options.ioReads === true
+      ? new Proxy(plain, {
+          get(target, key, receiver) {
+            if (typeof key === "string" && IO_VALUES.has(key)) log.push(`io.${key}`);
+            return Reflect.get(target, key, receiver);
+          },
+        })
+      : plain;
   const code = await codeGateCommand(args, io, adapters);
   log.push(`return ${code}`);
   return { code, stdout, stderr, log };

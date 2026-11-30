@@ -28,7 +28,7 @@ async function registered(hears?: readonly FilesEvent["kind"][]): Promise<string
     store: true,
     rerunFailures: false,
     runners: { gate: fakeAdapters([]), keying: TEST_KEYING },
-    seams: { hostLoad: quiet },
+    seams: () => ({ hostLoad: quiet }),
     ...(hears === undefined ? {} : { hears: new Set(hears) }),
   };
   await gateFilesAt(ask, () => {});

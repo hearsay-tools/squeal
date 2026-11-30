@@ -27,6 +27,32 @@ afterEach(() => {
   else process.env[BASE_ENV_KEY] = savedBaseEnv;
 });
 
+/** As the 0.1.694 driver read them (taken from a run of this pin on it). */
+const INJECTED_READS = (base: string): string[] => [
+  "io.cwd",
+  `stderr: squeal code: squeal.config.json at ${base}: "complexity.threshold" must be a positive integer, got -1`,
+  // The stores' environment, then the rerun command's own read, once the durations store is open.
+  "io.env",
+  "io.env",
+  "env CODEX_SESSION_ID",
+  // The test seams, last of the collector's options.
+  "io.hostLoad",
+  "io.hostLoad",
+  "io.chunkFiles",
+  "open node:test:unit",
+  "close node:test:unit",
+  // The report: its time, then the command of its `--json` line.
+  "io.now",
+  "io.env",
+  "env CODEX_SESSION_ID",
+  `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
+  "stdout: JSON report: squeal code --base main --json",
+  // After the verdict: the command of the stored-failures line.
+  "io.env",
+  "env CODEX_SESSION_ID",
+];
+const REFUSED_READS: string[] = ["io.cwd"];
+
 const TWO_FILES: Readonly<Record<string, string>> = {
   ...NODE_BASE,
   "src/fail.mjs": "export function wrong(x) {\n  return x * 2;\n}\n",
@@ -232,50 +258,46 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
     ]);
   });
 
-  // Review 0.1.696 B1: the rerun command names Squeal as it runs under the environment, read
-  // once the base policy's problems are out and before the adapters open; the report reads it twice.
-  it(
-    "the rerun command's environment read: after the base policy's problems, before the adapters open",
-    SLOW,
-    async () => {
-      ownHomeAndTmp();
-      const root = repo(POLICY_PROBLEM_BASE);
-      const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
-      edit(root, { "src/math.mjs": DOUBLED });
+  // Review 0.1.696 B1 and its residual: every read of a value the caller injects (`io.cwd`,
+  // `io.env`, `io.hostLoad`, `io.chunkFiles`, `io.now`) and of the session marker in the
+  // environment, in order, among the lines and adapter calls around them.
+  it("the injected values: each read at its moment, in one log", SLOW, async () => {
+    ownHomeAndTmp();
+    const root = repo(POLICY_PROBLEM_BASE);
+    const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+    edit(root, { "src/math.mjs": DOUBLED });
 
-      const ran = await runMoments(root, ["--base", "main"], {
-        envReads: ["CODEX_SESSION_ID"],
-        ioEnvReads: true,
-      });
+    const ran = await runMoments(root, ["--base", "main"], {
+      envReads: ["CODEX_SESSION_ID"],
+      ioReads: true,
+    });
 
-      expect(ran.code).toBe(0);
-      // `io.env` itself is taken there too: for the stores, then for the rerun command.
-      const problem = ran.log.findIndex((line) => line.includes(` at ${base}: `));
-      expect(ran.log.slice(problem, problem + 6)).toEqual([
-        `stderr: squeal code: squeal.config.json at ${base}: "complexity.threshold" must be a positive integer, got -1`,
-        "io.env",
-        "io.env",
-        "env CODEX_SESSION_ID",
-        'stderr: squeal code: squeal.config.json: "complexity.threshold" must be a positive integer, got -1',
-        "open node:test:unit",
-      ]);
-      expect(ran.log.filter((line) => line === "env CODEX_SESSION_ID")).toHaveLength(3);
-    },
-  );
+    expect(ran.code).toBe(0);
+    const injected = (line: string) => line.startsWith("io.") || line.startsWith("env ");
+    const marks = (line: string) =>
+      injected(line) ||
+      line.includes(` at ${base}: `) ||
+      line.startsWith("open ") ||
+      line.startsWith("close ") ||
+      line.startsWith("stdout: ");
+    expect(ran.log.filter(marks)).toEqual(INJECTED_READS(base));
+  });
 
-  it("a scope usage error: takes no environment", SLOW, async () => {
+  it("a scope usage error: takes the working directory and nothing else", SLOW, async () => {
     ownHomeAndTmp();
     const root = repo(NODE_BASE);
     edit(root, { "src/math.mjs": DOUBLED });
 
     const refused = await runMoments(root, ["--base", "main", "--group", "no-such-group"], {
       envReads: ["CODEX_SESSION_ID"],
-      ioEnvReads: true,
+      ioReads: true,
     });
 
     expect(refused.code).toBe(2);
-    // The refusal comes before the stores: `io.env` is not taken at all.
-    expect(refused.log.filter((line) => line.includes("env"))).toEqual([]);
+    // The refusal comes before the stores: no environment, seam or clock is taken.
+    expect(refused.log.filter((line) => line.startsWith("io.") || line.startsWith("env "))).toEqual(
+      REFUSED_READS,
+    );
   });
 
   it("a scope usage error: exits 2 before any store or adapter is touched", SLOW, async () => {
