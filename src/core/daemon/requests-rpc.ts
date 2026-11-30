@@ -35,21 +35,14 @@ export type RpcReply =
       readonly event: unknown;
     };
 
-/**
- * Row 011-454: preserves the pre-existing `String(error)` drift on
- * `requestFullSuite` (`desk.ts:334` before card 6) so this refactor keeps
- * identical wire answers. Row 011-457 removes this list.
- */
-export const LEGACY_STRING_ERROR: readonly PortMethod[] = ["requestFullSuite"];
-
 interface PendingCall {
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: Error) => void;
   readonly progress: Readonly<Record<number, (event: unknown) => void>> | null;
 }
 
-function formatError(method: PortMethod, error: unknown): string {
-  if (LEGACY_STRING_ERROR.includes(method)) return String(error);
+/** Row 011-457: every ask's failure crosses as its message, as in-thread answers it. */
+function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -193,7 +186,7 @@ export function rpcServer(
       result = fn(...args);
     } catch (error) {
       settled = true;
-      post({ type: "reply", id, ok: false, error: formatError(call.method, error) });
+      post({ type: "reply", id, ok: false, error: formatError(error) });
       return;
     }
     Promise.resolve(result).then(
@@ -203,7 +196,7 @@ export function rpcServer(
       },
       (error: unknown) => {
         settled = true;
-        post({ type: "reply", id, ok: false, error: formatError(call.method, error) });
+        post({ type: "reply", id, ok: false, error: formatError(error) });
       },
     );
   };

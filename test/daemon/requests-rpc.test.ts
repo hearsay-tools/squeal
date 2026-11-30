@@ -5,7 +5,6 @@ import {
   PORT_METHODS,
 } from "../../src/core/daemon/requests-port.js";
 import {
-  LEGACY_STRING_ERROR,
   type RpcCall,
   type RpcReply,
   rpcClient,
@@ -116,8 +115,7 @@ describe("requests-rpc", () => {
     ]);
   });
 
-  it("preserves LEGACY_STRING_ERROR on requestFullSuite and uses error.message on other asks", async () => {
-    expect(LEGACY_STRING_ERROR).toEqual(["requestFullSuite"]);
+  it("answers every failed ask with its error's message (row 011-457)", async () => {
     const { port } = wire({
       requestFullSuite: () => Promise.reject(new Error("the daemon is not running a scheduler")),
       requestSlowSuite: () => Promise.reject(new Error("the daemon is not running a scheduler")),
@@ -125,7 +123,7 @@ describe("requests-rpc", () => {
     });
 
     await expect(port.requestFullSuite({ force: false })).rejects.toThrow(
-      "Error: the daemon is not running a scheduler",
+      /^the daemon is not running a scheduler$/,
     );
     await expect(port.requestSlowSuite()).rejects.toThrow("the daemon is not running a scheduler");
     await expect(port.requestSync()).rejects.toThrow("plain rejection");
@@ -280,9 +278,9 @@ describe("requests-rpc", () => {
     expect(errors).toHaveLength(1);
     expect(replies).toEqual([]);
 
-    // ask: turned into an error reply (with LEGACY_STRING_ERROR on requestFullSuite)
+    // ask: turned into an error reply
     await expect(port.requestSlowSuite()).rejects.toThrow("sync boom");
-    await expect(port.requestFullSuite({ force: false })).rejects.toThrow("Error: sync boom");
+    await expect(port.requestFullSuite({ force: false })).rejects.toThrow(/^sync boom$/);
     expect(errors).toHaveLength(1);
   });
 
