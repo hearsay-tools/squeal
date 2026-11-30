@@ -9973,6 +9973,17 @@ function releaseRetries(store, testFile, worktreeId, keep = null) {
 function endRetries(store, testFile, key3, end) {
   return endWhere(store, pendingAt(testFile, key3), end);
 }
+function markOutageTried(store, ids, at2) {
+  if (ids.size === 0) return;
+  store.transaction(() => {
+    const records = readRetries(store);
+    if (!records.some((r) => ids.has(r.id) && r.end === null)) return;
+    writeRetries(
+      store,
+      records.map((r) => ids.has(r.id) && r.end === null ? { ...r, outageTriedAt: at2 } : r)
+    );
+  });
+}
 function endWhere(store, match2, end) {
   return store.transaction(() => {
     const records = readRetries(store);
@@ -72929,6 +72940,7 @@ function blockedRequest(store, ledger, match2) {
 }
 function outageRecoveryRequest(match2, claimed) {
   const only2 = (file) => file.blocked !== null && match2(file.blocked);
+  let attempted = false;
   return {
     operation: "taking a remote's recovery",
     start: { closed: 0 },
@@ -72938,6 +72950,7 @@ function outageRecoveryRequest(match2, claimed) {
         if (!blockedFor(ledger, match2)) return null;
         const retry2 = await fetchRunnerRetry(context2, ledger, only2);
         if (retry2 === null) return null;
+        attempted = true;
         let touched2 = [];
         return {
           key: async () => {
@@ -72956,6 +72969,8 @@ function outageRecoveryRequest(match2, claimed) {
           claimed(file);
         });
         ledger.commit();
+        if (attempted)
+          markOutageTried(context2.store, stillHeld(context2.store, ledger, only2), context2.now());
         return { answer: requeued.length, covered };
       },
       record: { skip: "its answer carries no id: no wait reads its covered files" }
@@ -72981,6 +72996,15 @@ function requeueMatching(ledger, match2) {
       NOTHING_CHANGED
     );
   return files6;
+}
+function stillHeld(store, ledger, only2) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const r of readRetries(store)) {
+    if (r.end !== null) continue;
+    const file = ledger.file(r.testFile);
+    if (file !== void 0 && file.key === r.key && only2(file)) ids.add(r.id);
+  }
+  return ids;
 }
 var init_outage_recovery = __esm({
   "src/core/scheduler/outage-recovery.ts"() {
@@ -105125,7 +105149,8 @@ function askedPayload(ends) {
   }));
 }
 function waitAsked(ends) {
-  if (!ends.some((e) => e.answer === "queued" || e.answer === "busy")) return void 0;
+  const named4 = (e) => e.answer === "queued" || e.answer === "busy" || e.answer === "joined" && e.held !== void 0;
+  if (!ends.some(named4)) return void 0;
   return ends.filter((e) => e.answer === "queued" || e.answer === "joined" || e.answer === "busy");
 }
 function askedLines(ends, command, base) {
@@ -105134,6 +105159,8 @@ function askedLines(ends, command, base) {
   const shown3 = (of) => of.map((e) => fromBase(base, e.testFile.path));
   const lines = [];
   if (queued.length > 0) lines.push(`Run asked: ${queuedText(queued, shown3(queued), command)}`);
+  const joined2 = (ends ?? []).filter((e) => e.answer === "joined" && e.held !== void 0);
+  if (joined2.length > 0) lines.push(heldLine2(joined2, shown3(joined2)));
   if (busy2.length > 0) {
     const paths = shown3(busy2);
     const them = busy2.length === 1 ? "it" : "them";
@@ -105144,17 +105171,36 @@ function askedLines(ends, command, base) {
   return lines;
 }
 function queuedText(queued, paths, command) {
-  const pending = queued.filter((e) => e.pending);
+  const pending = queued.filter((e) => e.pending && e.held === void 0);
+  const held4 = queued.filter((e) => e.held !== void 0);
   if (queued.length === 1) {
     const [only2] = queued;
     const [path] = paths;
-    const tail3 = !only2.pending ? "" : only2.untaken ? "; the run is pending: the daemon has not taken the request yet" : "; the run is pending";
+    const tail3 = only2.held !== void 0 ? `; ${HELD}${triedText(only2.held)}` : !only2.pending ? "" : only2.untaken ? "; the run is pending: the daemon has not taken the request yet" : "; the run is pending";
     return `${path} was ${only2.state} with nothing queued, so this wait asked its one run at these inputs, as \`${command} retry ${shellWord(path)}\` does${tail3}.`;
   }
   const states = new Set(queued.map((e) => e.state));
   const were2 = states.size === 2 ? "stale or unknown" : [...states][0];
-  const tail2 = pending.length === 0 ? "" : pending.length === 1 ? `; 1 run is pending: ${paths[queued.indexOf(pending[0])]}` : `; ${pending.length} runs are pending: ${pending.map((e) => paths[queued.indexOf(e)]).join(", ")}`;
-  return `${plural(queued.length, "test file")} were ${were2} with nothing queued, so this wait asked one run of each at these inputs, as \`${command} retry\` does: ${paths.join(", ")}${tail2}.`;
+  const at2 = (of) => of.map((e) => paths[queued.indexOf(e)]).join(", ");
+  const tail2 = pending.length === 0 ? "" : pending.length === 1 ? `; 1 run is pending: ${at2(pending)}` : `; ${pending.length} runs are pending: ${at2(pending)}`;
+  const kept6 = held4.length === 0 ? "" : `; ${heldCount(held4)}: ${at2(held4)}`;
+  return `${plural(queued.length, "test file")} were ${were2} with nothing queued, so this wait asked one run of each at these inputs, as \`${command} retry\` does: ${paths.join(", ")}${tail2}${kept6}.`;
+}
+var HELD = "the request is stored, not started: the recorded remote outage holds it and no runner has queued it, so the file stays unknown";
+function triedText(held4) {
+  return held4.tried ? "; the daemon asked the remote once more for this wait, and it is still lost" : "; the daemon has not asked the remote again yet";
+}
+function heldCount(held4) {
+  return held4.length === 1 ? "1 request is stored, not started, held by the recorded remote outage" : `${held4.length} requests are stored, not started, held by the recorded remote outage`;
+}
+function heldLine2(joined2, paths) {
+  if (joined2.length === 1) {
+    const [only2] = joined2;
+    return `Run held: ${paths[0]} has a run asked at its inputs before this wait; ${HELD}${triedText(only2.held)}.`;
+  }
+  const tried = joined2.every((e) => e.held?.tried === true);
+  const tail2 = tried ? "; the daemon asked the remote once more for this wait, and it is still lost" : "; the daemon has not asked the remote again for every one yet";
+  return `Run held: ${paths.join(", ")}: ${heldCount(joined2)} before this wait, so their files stay unknown${tail2}.`;
 }
 
 // src/cli/status-wait-focus.ts
@@ -105532,7 +105578,7 @@ function fileOutage(store, worktreeId, reason2) {
 }
 function heldRunText(o) {
   if (o.now === null) {
-    return `${outageText(o.outage)}; when it is ready again is not known. This request asks the daemon to try the remote once more now; once it is ready, the asked run starts with no new request.`;
+    return `${outageText(o.outage)}; when it is ready again is not known. This request asks the daemon to try the remote once more now; nothing tries it again on its own: the stored run starts once a later retry, named wait or edit reaches the remote while it is ready.`;
   }
   const { remote, state, since, reason: reason2 } = o.outage;
   const at2 = since === null ? "" : ` since ${since}`;
@@ -107582,15 +107628,23 @@ function askableFiles(store, worktreeId, files6, now) {
   );
   let records;
   let asked;
+  let reasons;
   return rows.flatMap((row2) => {
     const ref3 = row2.testFile;
-    const state = askableState(store, worktreeId, row2, checks.get(testFileId(ref3)) ?? [], now);
+    const own2 = checks.get(testFileId(ref3)) ?? [];
+    const state = askableState(store, worktreeId, row2, own2, now);
     if (state === null) return [];
     records ??= readRetries(store);
     asked ??= readAskedKeys(store);
     const key3 = row2.key;
-    return storedAt(records, asked, ref3, key3) ? [] : [{ testFile: ref3, key: key3, state }];
+    if (!storedAt(records, asked, ref3, key3)) return [{ testFile: ref3, key: key3, state }];
+    if (!records.some(pendingAt(ref3, key3))) return [];
+    reasons ??= unknownReasons(store, worktreeId, [], void 0, now);
+    return heldReason(reasons.of(row2, own2).reason) === null ? [] : [{ testFile: ref3, key: key3, state }];
   });
+}
+function heldReason(reason2) {
+  return reason2 !== null && reasonOutage(reason2) !== null ? reason2 : null;
 }
 function askableState(store, worktreeId, row2, own2, now) {
   if (row2.key === null || row2.pending !== null) return null;
@@ -107598,7 +107652,7 @@ function askableState(store, worktreeId, row2, own2, now) {
   if (state !== "stale" && state !== "unknown") return null;
   return claimantOf(store, worktreeId, row2.testFile, row2.key, now) === null ? state : null;
 }
-function askedEnds(store, worktreeId, runs2, all2) {
+function askedEnds(store, worktreeId, runs2, all2, asks) {
   const held4 = runs2.filter((r) => r.record !== void 0);
   const none3 = { pending: false, untaken: false };
   if (held4.length === 0) return runs2.map((r) => ({ ...r, ...none3 }));
@@ -107616,11 +107670,19 @@ function askedEnds(store, worktreeId, runs2, all2) {
   );
   if (!all2 && noResult2.size === 0) return runs2.map((r) => ({ ...r, ...none3 }));
   const records = new Map(readRetries(store).map((r) => [r.id, r]));
+  const reasons = unknownReasons(store, worktreeId, [], void 0, Date.now());
   return runs2.map((run10) => {
     if (run10.record === void 0) return { ...run10, ...none3 };
-    const end = records.get(run10.record)?.end ?? null;
+    const record2 = records.get(run10.record);
+    const end = record2?.end ?? null;
     if (end !== null) return { ...run10, outcome: end.outcome, ...none3 };
-    return { ...run10, pending: true, untaken: noResult2.has(run10.record) };
+    const untaken = noResult2.has(run10.record);
+    const row2 = rows.get(testFileId(run10.testFile));
+    const own2 = checks.get(testFileId(run10.testFile)) ?? [];
+    const reason2 = untaken && row2 !== void 0 ? heldReason(reasons.of(row2, own2).reason) : null;
+    if (reason2 === null) return { ...run10, pending: true, untaken };
+    const tried = (record2?.outageTriedAt ?? 0) >= (asks.get(run10.record) ?? Infinity);
+    return { ...run10, pending: true, untaken: false, held: { reason: reason2, tried } };
   });
 }
 var WaitAsks = class {
@@ -107631,6 +107693,8 @@ var WaitAsks = class {
   asks;
   /** The runs it asked, decided once: absent until the first decided read. */
   #runs;
+  /** Row 026-58: when this wait asked, wall-clock ms, by request id, as `outageTriedAt` is. */
+  #at = /* @__PURE__ */ new Map();
   /**
    * At a decided read, the first only: the files to ask one run of, which
    * `asked` then gets the answers for. None decides that it asks nothing.
@@ -107641,22 +107705,36 @@ var WaitAsks = class {
     if (ask2.length === 0) this.#runs = [];
     return ask2;
   }
-  /** What the asks `toAsk` gave got. */
-  asked(runs2) {
+  /** What the asks `toAsk` gave got; `at`, wall-clock ms before they were asked. */
+  asked(runs2, at2 = Date.now()) {
     this.#runs = runs2;
+    for (const run10 of runs2) if (run10.record !== void 0) this.#at.set(run10.record, at2);
   }
   /** The asked runs whose request the daemon has not taken at this read: each holds the wait. */
   untaken(store, worktreeId) {
-    return askedEnds(store, worktreeId, this.#runs ?? [], false).filter((e) => e.untaken);
+    return this.#ends(store, worktreeId, false).filter((e) => e.untaken);
+  }
+  /**
+   * Row 026-58 (#333): the untaken ones, and those a remote outage holds
+   * until the daemon has asked the remote once for this wait: each holds the
+   * wait, but only the untaken read as pending (`heldAsFiles`).
+   */
+  holding(store, worktreeId) {
+    return this.#ends(store, worktreeId, false).filter(
+      (e) => e.untaken || e.held !== void 0 && !e.held.tried
+    );
   }
   /** The wait's `asked` field at its last read: the runs its lines name (`waitAsked`), absent with none. */
   ends(store, worktreeId) {
-    const asked = waitAsked(askedEnds(store, worktreeId, this.#runs ?? [], true));
+    const asked = waitAsked(this.#ends(store, worktreeId, true));
     return asked === void 0 ? {} : { asked };
   }
+  #ends(store, worktreeId, all2) {
+    return askedEnds(store, worktreeId, this.#runs ?? [], all2, this.#at);
+  }
 };
-function heldOutcome(outcome2, untaken) {
-  return outcome2 === "settled" && untaken.length > 0 ? null : outcome2;
+function heldOutcome(outcome2, holding2) {
+  return outcome2 === "settled" && holding2.length > 0 ? null : outcome2;
 }
 function heldAsFiles(files6, untaken) {
   if (untaken.length === 0) return files6;
@@ -107684,35 +107762,38 @@ function stillAskable(store, worktreeId, file, now) {
   const own2 = store.knownStates.list(worktreeId, [file.testFile]);
   return askableState(store, worktreeId, row2, own2, now) !== null;
 }
-var askNamedRuns = async (root, files6, asker, withinMs, now) => {
-  const boundMs = Math.max(1, Math.min(BUSY_BOUND_MS, withinMs));
-  const opened3 = openCommandStore(root, { boundMs });
-  if ("not" in opened3) return [];
-  const { store } = opened3;
-  const deadline = Date.now() + boundMs;
-  const worktreeId = worktreeIdFor(root);
-  const runs2 = [];
-  try {
-    for (const file of files6) {
-      const ask2 = { ...file, session: asker, reason: "environment", worktreeId };
-      const answer4 = await opened3.write(
-        () => askNamedRun(
-          store,
-          { ...ask2, at: Date.now() },
-          () => stillAskable(store, worktreeId, file, now())
-        ),
-        deadline
-      );
-      runs2.push(
-        isBusyAnswer(answer4) ? { ...file, answer: "busy" } : answer4.kind === "queued" || answer4.kind === "joined" ? { ...file, answer: answer4.kind, record: answer4.record.id } : { ...file, answer: answer4.kind }
-      );
+var askNamedRuns = (root, files6, asker, withinMs, now) => askNamedRunsTelling(tellDaemonRetries)(root, files6, asker, withinMs, now);
+function askNamedRunsTelling(tell) {
+  return async (root, files6, asker, withinMs, now) => {
+    const boundMs = Math.max(1, Math.min(BUSY_BOUND_MS, withinMs));
+    const opened3 = openCommandStore(root, { boundMs });
+    if ("not" in opened3) return [];
+    const { store } = opened3;
+    const deadline = Date.now() + boundMs;
+    const worktreeId = worktreeIdFor(root);
+    const runs2 = [];
+    try {
+      for (const file of files6) {
+        const ask2 = { ...file, session: asker, reason: "environment", worktreeId };
+        const answer4 = await opened3.write(
+          () => askNamedRun(
+            store,
+            { ...ask2, at: Date.now() },
+            () => stillAskable(store, worktreeId, file, now())
+          ),
+          deadline
+        );
+        runs2.push(
+          isBusyAnswer(answer4) ? { ...file, answer: "busy" } : answer4.kind === "queued" || answer4.kind === "joined" ? { ...file, answer: answer4.kind, record: answer4.record.id } : { ...file, answer: answer4.kind }
+        );
+      }
+    } finally {
+      store.close();
     }
-  } finally {
-    store.close();
-  }
-  if (runs2.some((r) => r.answer === "queued")) await tellDaemonRetries(root);
-  return runs2;
-};
+    if (runs2.some((r) => r.answer === "queued" || r.answer === "joined")) await tell(root);
+    return runs2;
+  };
+}
 
 // src/cli/status-wait-promote.ts
 var promoteNamed = (root, testFiles3, withinMs, options) => {
@@ -108056,13 +108137,15 @@ function namedPoll(cwd, paths, options) {
             act: async () => {
               const ask2 = options.ask ?? askNamedRuns;
               const within4 = deadline - options.now();
-              asks.asked(await ask2(root, toAsk, options.asker ?? "", within4, options.now));
+              const at2 = Date.now();
+              asks.asked(await ask2(root, toAsk, options.asker ?? "", within4, options.now), at2);
             }
           };
         }
       }
       const untaken = asks.untaken(store, id);
-      const named4 = heldOutcome(ready2 ? decidedOutcome(selection, held4, classes) : null, untaken);
+      const holding2 = asks.holding(store, id);
+      const named4 = heldOutcome(ready2 ? decidedOutcome(selection, held4, classes) : null, holding2);
       if (checks.length > 0 && ready2) whole ??= wholeFileReasons(root, own2);
       const focus = whole === void 0 ? void 0 : focusOf(store, id, own2, checks, whole, reply, record2);
       const tested2 = focusOutcome(named4, focus, reply);
@@ -114808,7 +114891,7 @@ async function openingCheck(runs2, at2) {
 function tellUnwaited(changed2, held4, at2) {
   const lost = changed2 - held4.length;
   if (lost > 0 && at2.check.lost) at2.tell(changedAfterLoss(lost));
-  for (const file of held4) at2.notKept.add(file.ref.path, HELD, file.ref.project);
+  for (const file of held4) at2.notKept.add(file.ref.path, HELD2, file.ref.project);
 }
 function withoutGrown(runs2, notKept2) {
   return runs2.map((q) => {
@@ -114819,7 +114902,7 @@ function withoutGrown(runs2, notKept2) {
     return { ...q, files: files6 };
   });
 }
-var HELD = {
+var HELD2 = {
   cause: { kind: "held", paths: [] },
   reason: "a merge holds a path its key names"
 };
@@ -135144,7 +135227,7 @@ async function finishHandoff(root, cli, stopping, io, bounds) {
   const own2 = squealVersion();
   const deadline = Date.now() + bounds.socketMs + bounds.lockMs;
   if (await served(root, deadline, (ping3) => follows(ping3, old, own2)) !== "served") {
-    return stillHeld(root, stopping, marks2, io, bounds);
+    return stillHeld2(root, stopping, marks2, io, bounds);
   }
   const { from } = stopping;
   const took = ((performance.now() - began) / 1e3).toFixed(1);
@@ -135183,7 +135266,7 @@ async function claims(root, old, now, busyBoundMs) {
   if (!("not" in claimed)) return claimed.wrote;
   return claimed.not === "busy" ? claimed : true;
 }
-async function stillHeld(root, stopping, marks2, io, bounds) {
+async function stillHeld2(root, stopping, marks2, io, bounds) {
   const { ping: ping2, from } = stopping;
   const after3 = `${(bounds.socketMs + bounds.lockMs) / 1e3} s`;
   const daemon = `the ${from === "" ? "" : `${from} `}daemon for ${root}${ping2 === null ? "" : ` (pid ${ping2.pid})`}`;
