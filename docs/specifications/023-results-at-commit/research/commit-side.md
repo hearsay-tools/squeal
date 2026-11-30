@@ -198,7 +198,7 @@ Each line is one state the two commands, or two readers, word differently today.
 | W16 | its closure is not stored for its key | no such state | `proof-green-rows.ts:43` |
 | W17 | a stored failure with no stage | read as stored | checkout: run again (`proof-side.ts:157`); daemon: read as stored (`proof-green.ts:148`) |
 | W18 | who wrote the result | `status-at-commit-rows.ts:137` origin `commit` when the commit worktree wrote it | `proof-green-run.ts:153` from `run` when the ask queued it and the commit worktree wrote it, else `store` |
-| W19 | a remote outage in the reason | only inside `unlistedWhy` | every reason through `sideOutageText` (`proof-side.ts:209`) and `blockedTexts` (`proof-green.ts:230-239`) |
+| W19 | a remote outage in the reason | only inside `unlistedWhy` | at 0.1.680: every reason through `sideOutageText` (`proof-side.ts:209`) and `blockedTexts` (`proof-green.ts:230-239`). Since 0.1.687 (lane A's card 2, row 026-74): a checkout failure's detail reads as it is, `sideOutageText` is gone, and the blocked texts take the outage from the stored reason's value |
 | W20 | left undecided by the body | no such state | "not run (not needed)" (`proof-side.ts:206`, `proof-green.ts:127`) |
 | W21 | an unlisted file in a changed checkout | `absent` or not determined: only a keyed file reads not comparable | no such state |
 | W22 | the ask refused, failed or not kept | `status-at-commit-ask.ts:90` the refusal as the problem; `:244` "the ask failed" | `proof-green-run.ts:62` "... took no run: <refusal>", `:66` "... kept no ask", `:68` "the commit daemon's ask failed" (none asserted) |
