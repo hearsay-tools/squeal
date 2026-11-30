@@ -92,7 +92,7 @@
       "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "f1efe6040ab2be951b2b1633ccd146c43fa1e59a9b0bd1ce6f5bc0be07da00cd",
+      "sha256": "a5fb09e2d47f5ab4c0ea36d4f4a532da8735932ea3affcaeee4f3ee0d1cbd10d",
       "mode": 493
     },
     "dist/cli/store-relay.mjs": {
@@ -216,7 +216,7 @@
       "mode": 420
     },
     "skills/squeal/references/commands.md": {
-      "sha256": "b992ea9fb1da0610ab1a4482695c00ff3a6b6812daaa6bf51e955d4212261285",
+      "sha256": "230f29814215c5bc0f629a17f9f671674fb268dc74ea81125af3c272278c59d7",
       "mode": 420
     },
     "skills/squeal/references/policy.md": {
