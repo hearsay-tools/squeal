@@ -80,13 +80,12 @@ export function groupRunners(policy: Policy, name: string): readonly CheckRunner
   return runnersOf(groupView(policy).groups.filter((group) => group.name === name));
 }
 
-/** D1.4: the runners of `testFiles`, by project. */
+/** D1.4: the grouped runners of `testFiles`, by project. */
 export function fileRunners(policy: Policy, testFiles: readonly TestFileRef[]): CheckRunner[] {
   const runners = new Set<CheckRunner>();
   for (const ref of testFiles) {
-    const kind = kindOfProject(policy, ref.project);
-    // Jest read as Vitest: row 011-450
-    runners.add(kind === "jest" ? "vitest" : RUNNER_KINDS[kind].key);
+    const facts = RUNNER_KINDS[kindOfProject(policy, ref.project)];
+    if (facts.grouped) runners.add(facts.key);
   }
   return [...runners];
 }

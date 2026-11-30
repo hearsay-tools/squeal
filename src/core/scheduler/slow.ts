@@ -1,11 +1,11 @@
 import { groupOf, resolveGroups } from "../daemon/check-groups.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { slowGlobs } from "../slow/classify.js";
-import type { CheckRunner, ResolvedGroup } from "../types/check-groups.js";
+import type { ResolvedGroup } from "../types/check-groups.js";
 import type { ProjectName } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
-import { kindOfProject, projectsOf, RUNNER_KINDS } from "../types/runner-kinds.js";
+import { type ConfigKey, kindOfProject, projectsOf, RUNNER_KINDS } from "../types/runner-kinds.js";
 import { groupLane, TESTS_GROUP } from "../types/scheduler.js";
 
 /**
@@ -50,14 +50,12 @@ function fallback(groups: readonly ResolvedGroup[]): ResolvedGroup {
 }
 
 /**
- * The runner of `project` by its `squeal.config.json` key: a `nodeTest` or
- * `pytest` entry's name, else a Vitest project (names are unique across
- * runners, spec 003 D7).
+ * The runner of `project` by its `squeal.config.json` key: a `nodeTest`,
+ * `pytest` or `jest` entry's name, else a Vitest project (names are unique
+ * across runners, spec 003 D7).
  */
-export function runnerOf(policy: Policy, project: ProjectName): CheckRunner {
-  const kind = kindOfProject(policy, project);
-  // Jest read as Vitest: row 011-450
-  return kind === "jest" ? "vitest" : RUNNER_KINDS[kind].key;
+export function runnerOf(policy: Policy, project: ProjectName): ConfigKey {
+  return RUNNER_KINDS[kindOfProject(policy, project)].key;
 }
 
 /** Spec 004 D1 under one policy: which test files are slow, and the globs that say so (D6). */

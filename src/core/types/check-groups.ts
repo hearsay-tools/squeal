@@ -1,4 +1,5 @@
 import type { LintTool } from "./lint.js";
+import type { ConfigKey } from "./runner-kinds.js";
 
 /*
  * Spec 019 D1 to D3: check groups, their moments and limits. `CheckGroup` is
@@ -100,7 +101,7 @@ export type GroupSelector =
       /** `slow.include`. */
       readonly include: readonly string[];
       /** The `nodeTest` and `pytest` entries marked `slow: true`. */
-      readonly projects: readonly { readonly runner: CheckRunner; readonly name: string }[];
+      readonly projects: readonly { readonly runner: ConfigKey; readonly name: string }[];
     };
 
 /** One group with every default applied (D1, D2). */
@@ -127,7 +128,7 @@ export interface ResolvedGroup {
 export type GroupCheck =
   | {
       readonly kind: "test";
-      readonly runner: CheckRunner;
+      readonly runner: ConfigKey;
       readonly project: string;
       /** Worktree-relative. */
       readonly path: string;

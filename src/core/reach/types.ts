@@ -1,8 +1,8 @@
 import type { ImportGraph } from "../store/import-graph.js";
-import type { CheckRunner } from "../types/check-groups.js";
 import type { EpochMs, RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
+import type { ConfigKey } from "../types/runner-kinds.js";
 
 /*
  * Spec 015 D11 (row 015-109): what `squeal impact` reads, as plain data. The
@@ -31,7 +31,7 @@ export type CoverageView =
 /** One listed test file of the worktree. */
 export interface ReachTestFile {
   readonly ref: TestFileRef;
-  readonly runner: CheckRunner;
+  readonly runner: ConfigKey;
   /** False for a file of a group at `manual` (spec 019): it runs on no edit. */
   readonly inSuite: boolean;
   /** Recorded seconds: at its current key, else its newest result; `null` when none. */

@@ -435,13 +435,11 @@ function runIn(runs: readonly RunRecord[], lane: string, policy: Policy): RunRec
 
 /**
  * The lane the daemon's composite runner gives `project` (`RunnerAdapter.lane`
- * is its owner's name): a configured node:test or pytest project's, else
+ * is its owner's name): a configured node:test, pytest or jest project's, else
  * Vitest's. Learned at run time by the daemon; the policy names the same.
  */
 function runnerLaneOf(policy: Policy, project: ProjectName): string {
-  const kind = kindOfProject(policy, project);
-  // Jest read as Vitest: row 011-450
-  return kind === "jest" ? "vitest" : kind;
+  return kindOfProject(policy, project);
 }
 
 /** Why a file not running is still queued, past the runner part (`readNamedFiles`). */
