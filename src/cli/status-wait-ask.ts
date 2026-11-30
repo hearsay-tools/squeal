@@ -1,15 +1,21 @@
 import { testFileId } from "../core/keys/reverse-index.js";
 import { type AskedKey, readAskedKeys, storedAt } from "../core/retry/kept.js";
-import { type RetryOutcome, type RetryRecord, readRetries } from "../core/retry/records.js";
+import {
+  pendingAt,
+  type RetryOutcome,
+  type RetryRecord,
+  readRetries,
+} from "../core/retry/records.js";
 import { fileClassOf } from "../core/state/file-class.js";
 import { claimantOf } from "../core/status/open-runs.js";
 import type { NamedFile } from "../core/status/standing.js";
-import { checksByFile } from "../core/status/unknown-files.js";
+import { checksByFile, type UnknownReasons, unknownReasons } from "../core/status/unknown-files.js";
 import type { EpochMs, WorktreeId } from "../core/types/common.js";
 import type { CheckKey, TestFileRef } from "../core/types/keys.js";
 import type { KnownState } from "../core/types/state.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
+import { reasonOutage } from "./remote-outage-text.js";
 import { waitAsked } from "./status-wait-ask-lines.js";
 import type { FileVerdict } from "./verdict.js";
 
@@ -41,6 +47,17 @@ export interface AskedRun extends AskFile {
   readonly record?: string;
 }
 
+/**
+ * Row 026-58 (#333): a pending request a recorded remote outage holds: its
+ * file is unknown at the key with the outage as its reason and no runner
+ * has queued it. `tried`: the daemon asked the remote again for it since
+ * this wait asked (`RetryRecord.outageTriedAt`), and it stayed held.
+ */
+export interface HeldRun {
+  readonly reason: string;
+  readonly tried: boolean;
+}
+
 /** An asked run as the wait's last read found it (`NamedWait.asked`). */
 export interface AskedEnd extends AskedRun {
   /** Its request had not ended. */
@@ -48,6 +65,8 @@ export interface AskedEnd extends AskedRun {
   /** Pending with the file not queued at the key yet: the daemon has not taken it. */
   readonly untaken: boolean;
   readonly outcome?: RetryOutcome;
+  /** Pending and held by a recorded remote outage (never `untaken`): the file reads unknown. */
+  readonly held?: HeldRun;
 }
 
 /**
@@ -74,15 +93,27 @@ function askableFiles(
   );
   let records: readonly RetryRecord[] | undefined;
   let asked: readonly AskedKey[] | undefined;
+  let reasons: UnknownReasons | undefined;
   return rows.flatMap((row): AskFile[] => {
     const ref = row.testFile;
-    const state = askableState(store, worktreeId, row, checks.get(testFileId(ref)) ?? [], now);
+    const own = checks.get(testFileId(ref)) ?? [];
+    const state = askableState(store, worktreeId, row, own, now);
     if (state === null) return [];
     records ??= readRetries(store);
     asked ??= readAskedKeys(store);
     const key = row.key as CheckKey;
-    return storedAt(records, asked, ref, key) ? [] : [{ testFile: ref, key, state }];
+    if (!storedAt(records, asked, ref, key)) return [{ testFile: ref, key, state }];
+    // Row 026-58 (#333): a stored request a remote outage holds is joined, so the wait
+    // asks the remote once (`askNamedRunsTelling`); any other stored request is not.
+    if (!records.some(pendingAt(ref, key))) return [];
+    reasons ??= unknownReasons(store, worktreeId, [], undefined, now);
+    return heldReason(reasons.of(row, own).reason) === null ? [] : [{ testFile: ref, key, state }];
   });
+}
+
+/** `reason` when it records a remote outage under `whenLost: "not-run"`, else `null`. */
+function heldReason(reason: string | null): string | null {
+  return reason !== null && reasonOutage(reason) !== null ? reason : null;
 }
 
 /**
@@ -117,6 +148,7 @@ function askedEnds(
   worktreeId: WorktreeId,
   runs: readonly AskedRun[],
   all: boolean,
+  asks: ReadonlyMap<string, number>,
 ): readonly AskedEnd[] {
   const held = runs.filter((r) => r.record !== undefined);
   const none = { pending: false, untaken: false } as const;
@@ -137,11 +169,20 @@ function askedEnds(
   );
   if (!all && noResult.size === 0) return runs.map((r) => ({ ...r, ...none }));
   const records = new Map(readRetries(store).map((r) => [r.id, r]));
+  const reasons = unknownReasons(store, worktreeId, [], undefined, Date.now() as EpochMs);
   return runs.map((run): AskedEnd => {
     if (run.record === undefined) return { ...run, ...none };
-    const end = records.get(run.record)?.end ?? null;
+    const record = records.get(run.record);
+    const end = record?.end ?? null;
     if (end !== null) return { ...run, outcome: end.outcome, ...none };
-    return { ...run, pending: true, untaken: noResult.has(run.record) };
+    const untaken = noResult.has(run.record);
+    const row = rows.get(testFileId(run.testFile));
+    const own = checks.get(testFileId(run.testFile)) ?? [];
+    const reason = untaken && row !== undefined ? heldReason(reasons.of(row, own).reason) : null;
+    if (reason === null) return { ...run, pending: true, untaken };
+    // Row 026-58: held by the outage, the file stays unknown; tried once the daemon asked since.
+    const tried = (record?.outageTriedAt ?? 0) >= (asks.get(run.record) ?? Infinity);
+    return { ...run, pending: true, untaken: false, held: { reason, tried } };
   });
 }
 
@@ -155,6 +196,8 @@ function askedEnds(
 export class WaitAsks {
   /** The runs it asked, decided once: absent until the first decided read. */
   #runs: readonly AskedRun[] | undefined;
+  /** Row 026-58: when this wait asked, wall-clock ms, by request id, as `outageTriedAt` is. */
+  readonly #at = new Map<string, number>();
 
   /** `asks` is false with `--check`: a focused wait asks nothing. */
   constructor(private readonly asks: boolean) {}
@@ -170,20 +213,36 @@ export class WaitAsks {
     return ask;
   }
 
-  /** What the asks `toAsk` gave got. */
-  asked(runs: readonly AskedRun[]): void {
+  /** What the asks `toAsk` gave got; `at`, wall-clock ms before they were asked. */
+  asked(runs: readonly AskedRun[], at: number = Date.now()): void {
     this.#runs = runs;
+    for (const run of runs) if (run.record !== undefined) this.#at.set(run.record, at);
   }
 
   /** The asked runs whose request the daemon has not taken at this read: each holds the wait. */
   untaken(store: Store, worktreeId: WorktreeId): readonly AskedEnd[] {
-    return askedEnds(store, worktreeId, this.#runs ?? [], false).filter((e) => e.untaken);
+    return this.#ends(store, worktreeId, false).filter((e) => e.untaken);
+  }
+
+  /**
+   * Row 026-58 (#333): the untaken ones, and those a remote outage holds
+   * until the daemon has asked the remote once for this wait: each holds the
+   * wait, but only the untaken read as pending (`heldAsFiles`).
+   */
+  holding(store: Store, worktreeId: WorktreeId): readonly AskedEnd[] {
+    return this.#ends(store, worktreeId, false).filter(
+      (e) => e.untaken || (e.held !== undefined && !e.held.tried),
+    );
   }
 
   /** The wait's `asked` field at its last read: the runs its lines name (`waitAsked`), absent with none. */
   ends(store: Store, worktreeId: WorktreeId): { readonly asked?: readonly AskedEnd[] } {
-    const asked = waitAsked(askedEnds(store, worktreeId, this.#runs ?? [], true));
+    const asked = waitAsked(this.#ends(store, worktreeId, true));
     return asked === undefined ? {} : { asked };
+  }
+
+  #ends(store: Store, worktreeId: WorktreeId, all: boolean): readonly AskedEnd[] {
+    return askedEnds(store, worktreeId, this.#runs ?? [], all, this.#at);
   }
 }
 
@@ -192,8 +251,8 @@ export class WaitAsks {
  * daemon queues it, so a read that settles the classes with one untaken
  * keeps waiting.
  */
-export function heldOutcome<T>(outcome: T | null, untaken: readonly AskedEnd[]): T | null {
-  return outcome === "settled" && untaken.length > 0 ? null : outcome;
+export function heldOutcome<T>(outcome: T | null, holding: readonly AskedEnd[]): T | null {
+  return outcome === "settled" && holding.length > 0 ? null : outcome;
 }
 
 /**

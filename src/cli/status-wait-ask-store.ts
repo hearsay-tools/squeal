@@ -43,37 +43,48 @@ function stillAskable(store: Store, worktreeId: WorktreeId, file: AskFile, now: 
  * store asks nothing. Spec 021 D15: while a daemon serves, the requests go
  * to it, which writes them.
  */
-export const askNamedRuns: AskNamed = async (root, files, asker, withinMs, now) => {
-  const boundMs = Math.max(1, Math.min(BUSY_BOUND_MS, withinMs));
-  const opened = openCommandStore(root, { boundMs });
-  if ("not" in opened) return [];
-  const { store } = opened;
-  const deadline = (Date.now() + boundMs) as EpochMs;
-  const worktreeId = worktreeIdFor(root);
-  const runs: AskedRun[] = [];
-  try {
-    for (const file of files) {
-      // Its run starts at once whatever the reason; the record keeps one for older readers.
-      const ask = { ...file, session: asker, reason: "environment" as const, worktreeId };
-      // Each try reads the file again under the write lock.
-      const answer = await opened.write(
-        () =>
-          askNamedRun(store, { ...ask, at: Date.now() as EpochMs }, () =>
-            stillAskable(store, worktreeId, file, now()),
-          ),
-        deadline,
-      );
-      runs.push(
-        isBusyAnswer(answer)
-          ? { ...file, answer: "busy" }
-          : answer.kind === "queued" || answer.kind === "joined"
-            ? { ...file, answer: answer.kind, record: answer.record.id }
-            : { ...file, answer: answer.kind },
-      );
+export const askNamedRuns: AskNamed = (root, files, asker, withinMs, now) =>
+  askNamedRunsTelling(tellDaemonRetries)(root, files, asker, withinMs, now);
+
+/**
+ * `askNamedRuns` with `tell` in place of the daemon's socket, for a test
+ * over the scheduler. Row 026-58 (#333): a run it joins tells too, since the
+ * wait asks a join only for a file a recorded remote outage holds
+ * (`askableFiles`): the daemon's `requestRetries` then asks the remote once.
+ */
+export function askNamedRunsTelling(tell: (root: AbsolutePath) => Promise<unknown>): AskNamed {
+  return async (root, files, asker, withinMs, now) => {
+    const boundMs = Math.max(1, Math.min(BUSY_BOUND_MS, withinMs));
+    const opened = openCommandStore(root, { boundMs });
+    if ("not" in opened) return [];
+    const { store } = opened;
+    const deadline = (Date.now() + boundMs) as EpochMs;
+    const worktreeId = worktreeIdFor(root);
+    const runs: AskedRun[] = [];
+    try {
+      for (const file of files) {
+        // Its run starts at once whatever the reason; the record keeps one for older readers.
+        const ask = { ...file, session: asker, reason: "environment" as const, worktreeId };
+        // Each try reads the file again under the write lock.
+        const answer = await opened.write(
+          () =>
+            askNamedRun(store, { ...ask, at: Date.now() as EpochMs }, () =>
+              stillAskable(store, worktreeId, file, now()),
+            ),
+          deadline,
+        );
+        runs.push(
+          isBusyAnswer(answer)
+            ? { ...file, answer: "busy" }
+            : answer.kind === "queued" || answer.kind === "joined"
+              ? { ...file, answer: answer.kind, record: answer.record.id }
+              : { ...file, answer: answer.kind },
+        );
+      }
+    } finally {
+      store.close();
     }
-  } finally {
-    store.close();
-  }
-  if (runs.some((r) => r.answer === "queued")) await tellDaemonRetries(root);
-  return runs;
-};
+    if (runs.some((r) => r.answer === "queued" || r.answer === "joined")) await tell(root);
+    return runs;
+  };
+}

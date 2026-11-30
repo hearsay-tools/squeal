@@ -80,6 +80,13 @@ export interface RetryRecord {
    * `LOAD_RETRY_WAIT_MS` later if the gate stays closed. Absent until then.
    */
   readonly gateClosedAt?: EpochMs;
+  /**
+   * Row 026-58 (#333): when a daemon last asked the runner again for its
+   * file, blocked by a recorded remote outage, and the file stayed blocked
+   * (`outageRecoveryRequest`); a named wait that asked or joined it then
+   * stops holding for that attempt. Absent until one did.
+   */
+  readonly outageTriedAt?: EpochMs;
 }
 
 /** Every kept request, oldest first; empty when the row is absent or does not parse. */
@@ -335,6 +342,19 @@ export function endRetries(
   end: RetryEnd,
 ): RetryRecord[] {
   return endWhere(store, pendingAt(testFile, key), end);
+}
+
+/** Row 026-58: stamps the pending requests `ids` as tried at `at` while an outage held their files. */
+export function markOutageTried(store: Store, ids: ReadonlySet<string>, at: EpochMs): void {
+  if (ids.size === 0) return;
+  store.transaction(() => {
+    const records = readRetries(store);
+    if (!records.some((r) => ids.has(r.id) && r.end === null)) return;
+    writeRetries(
+      store,
+      records.map((r) => (ids.has(r.id) && r.end === null ? { ...r, outageTriedAt: at } : r)),
+    );
+  });
 }
 
 function endWhere(

@@ -152,13 +152,17 @@ export function namedPoll(
             act: async () => {
               const ask = options.ask ?? askNamedRuns;
               const within = deadline - options.now();
-              asks.asked(await ask(root, toAsk, options.asker ?? "", within, options.now));
+              // Row 026-58: before the ask, so an outage attempt it starts is later.
+              const at = Date.now();
+              asks.asked(await ask(root, toAsk, options.asker ?? "", within, options.now), at);
             },
           };
         }
       }
       const untaken = asks.untaken(store, id);
-      const named = heldOutcome(ready ? decidedOutcome(selection, held, classes) : null, untaken);
+      // Row 026-58 (#333): an outage-held run holds the wait until the daemon asked the remote once.
+      const holding = asks.holding(store, id);
+      const named = heldOutcome(ready ? decidedOutcome(selection, held, classes) : null, holding);
       if (checks.length > 0 && ready) whole ??= wholeFileReasons(root, own);
       const focus =
         whole === undefined ? undefined : focusOf(store, id, own, checks, whole, reply, record);

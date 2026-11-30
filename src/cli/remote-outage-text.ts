@@ -217,7 +217,8 @@ export function heldRunText(o: FileOutage): string {
   if (o.now === null) {
     return (
       `${outageText(o.outage)}; when it is ready again is not known. ` +
-      "This request asks the daemon to try the remote once more now; once it is ready, the asked run starts with no new request."
+      "This request asks the daemon to try the remote once more now; nothing tries it again on its own: " +
+      "the stored run starts once a later retry, named wait or edit reaches the remote while it is ready."
     );
   }
   const { remote, state, since, reason } = o.outage;
