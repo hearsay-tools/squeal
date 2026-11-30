@@ -114,7 +114,7 @@ User-owned `~/.config/squeal/remote.json` only (never in repository files; `sque
   "provider": "proxmox",
   "providerConfig": {
     "apiUrl": "https://pve.example:8006",
-    "node": "pve2",
+    "pveNode": "pve2",
     "tokenId": "squeal@pve!runner",
     "tokenSecretEnv": "PROXMOX_TOKEN_SECRET",
     "tls": { "caFile": "~/.config/squeal/pve-root-ca.pem", "serverName": "pve2" },
@@ -134,7 +134,7 @@ User-owned `~/.config/squeal/remote.json` only (never in repository files; `sque
     "ipFilter": null,
     "sleep": "hibernate",
     "bootstrap": "git-bundle",
-    "nodeBin": "node",
+    "node": "node",
     "cache": ".squeal-remote"
   }
 }
@@ -142,7 +142,7 @@ User-owned `~/.config/squeal/remote.json` only (never in repository files; `sque
 
 Validation rules (001 D11 loader rules; unknown keys rejected):
 - `apiUrl`: required `https://` URL (no query/fragment, no embedded credentials; `http://` allowed only for loopback test mocks or rejected unless `https://`).
-- `node`: required non-empty Proxmox node name matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`.
+- `pveNode`: required non-empty Proxmox node name matching `^[A-Za-z0-9][A-Za-z0-9._-]*$` (amended 2026-12-01, row 029-06: renamed from `node` to avoid colliding with `settings.ts` `machineOf()`'s standard `node` binary field).
 - `tokenId`: required `user@realm!tokenname` format (never secret).
 - `tokenSecretEnv`: optional env var name (default `"PROXMOX_TOKEN_SECRET"`); secret read only from `env[tokenSecretEnv]`, never logged, persisted, or passed on any CLI.
 - `tls`: optional object, mutually exclusive forms:
@@ -166,9 +166,9 @@ Validation rules (001 D11 loader rules; unknown keys rejected):
   - for `qemu`: `"hibernate"` (default) | `"pause"` | `"stop"` | `"shutdown"`;
   - for `lxc`: `"stop"` (default) | `"shutdown"` (`"hibernate"` and `"pause"` rejected by validation because `lxc-checkpoint` fails on Proxmox VE).
 - `bootstrap`: `"git-bundle"` (default) | `"tree-sync"`.
-- `nodeBin` / `cache`: remote binary and cache directory defaults (`"node"`, `".squeal-remote"`). Note: named `nodeBin` (or `nodePath`) to avoid colliding with Proxmox `node`.
+- `node` / `cache`: standard remote Node.js binary and cache directory defaults (`"node"`, `".squeal-remote"`, inherited from `settings.ts` `machineOf()`).
 
-**Template key (`template(config)`):** SHA-256 over canonical JSON of `{ apiUrl, node, guestType, template, pool, clone, storage, cores, memoryMb, diskGb, cpu, sshUser, bootstrap }` so changing template, guest type, clone mode, sizing, or login user never reuses an incompatible guest.
+**Template key (`template(config)`):** SHA-256 over canonical JSON of `{ apiUrl, pveNode, guestType, template, pool, clone, storage, cores, memoryMb, diskGb, cpu, sshUser, bootstrap }` so changing template, guest type, clone mode, sizing, or login user never reuses an incompatible guest.
 
 ### D5. Proxmox VE HTTP client and TLS (`providers/proxmox/{tls,api}.ts`)
 

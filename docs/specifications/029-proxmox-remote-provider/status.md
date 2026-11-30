@@ -16,6 +16,8 @@ Started: 2026-11-30
 - 2026-12-01, the coordinator (`de6dc156`): drafted `spec.md` (D1 to D10, proposed Waves 1 to 3 rows `029-03` to `029-09`).
 - 2026-12-01, the human (task `de6dc156`): approved Spec 029 ("Approve and build"), settled slow-disk default ("Warn, no replace"), confirmed VM sleep should be configurable (`providerConfig.sleep`), and asked about LXC `ssh-public-keys` on `POST /nodes/{node}/lxc` (clarified: `POST /nodes/{node}/lxc` accepts `ssh-public-keys` for fresh `ostemplate` creation, while `clone` and `PUT /config` do not). Coordinator moved spec to `approved`, merged D1+D3 (`029-03` + `029-05`) into row `029-03` to keep Wave 1 ownership strictly disjoint, briefed `tasks/wave-1.md`, and dispatched parallel Wave 1 (`029-03`, `029-04`, `029-06`).
 
+- 2026-12-01, the coordinator (`de6dc156`): Wave 1 amendment folded into `spec.md` D4 (`029-06` `a6a228ba` caught a collision with `settings.ts` `machineOf()`): renamed Proxmox node config key from `node` to `pveNode` so core's standard `node` (remote Node.js binary) and `cache` keys stay uniform with zero vendor branching in `settings.ts`.
+
 ## Open questions
 
 - Optional LXC `ostemplate` create mode (`POST /nodes/{node}/lxc` with `ssh-public-keys`, ~42 s cold bootstrap) alongside clone-from-template (pre-baked key, 1 s linked clone): confirm before Wave 2 (`029-07`). Owner: human.
