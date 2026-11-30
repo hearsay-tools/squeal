@@ -1,4 +1,4 @@
-import { DEFAULT_BATCH_SIZE, jestRuntimeDir, KILL_GRACE_MS, runJest } from "./run.js";
+import { DEFAULT_BATCH_SIZE, jestRuntimeDir, runJest } from "./run.js";
 
 export type { JestFileReport } from "./results.js";
 /*
@@ -7,4 +7,4 @@ export type { JestFileReport } from "./results.js";
  * `noBarrelFile` asks.
  */
 export type { JestRun, JestRunOptions } from "./run.js";
-export { DEFAULT_BATCH_SIZE, jestRuntimeDir, KILL_GRACE_MS, runJest };
+export { DEFAULT_BATCH_SIZE, jestRuntimeDir, runJest };

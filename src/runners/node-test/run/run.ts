@@ -17,6 +17,7 @@ import {
   quoteNodeOption,
   tokenizeNodeOptions,
 } from "../../process/node-options.js";
+import { runProcessPool } from "../../process/pool.js";
 import { projectEnv } from "../recorders.js";
 import { type NodeTestRuntime, nodeTestRuntime } from "../runtime.js";
 import { CoverageLinks, type Covering, coverageDir, coverageEnv } from "./coverage.js";
@@ -74,9 +75,6 @@ export interface NodeTestRun {
   readonly reads?: readonly ObservedInputs[];
 }
 
-/** SIGKILL follows SIGTERM after this long (001 D12). */
-export const KILL_GRACE_MS = 2_000;
-
 interface FileRun {
   readonly index: number;
   readonly testFile: TestFileRef;
@@ -90,7 +88,7 @@ interface FileRun {
   exit: ProcessExit | null;
   stream: FileReport | null;
   /**
-   * A stop or the deadline came while its process ran, so `stopAll` signalled
+   * A stop or the deadline came while its process ran, so the pool signalled
    * it: no stream completes it (row 011-230).
    */
   signalled: boolean;
@@ -163,57 +161,26 @@ export async function runNodeTest(options: NodeTestRunOptions): Promise<NodeTest
   const node = options.project.node ?? "node";
   // Spec 005 D3 (row 005-88): the leader shows the project first, when `node` is this Node.
   const argv0 = ownNodeArgv0("node-test", options.root, node, cwd, env);
-  const running = new Set<{ kill(signal: NodeJS.Signals): void }>();
+  const links = new CoverageLinks();
+  const fileEnded = new Map<FileRun, () => void>();
   let expired = false;
   let cancelled = false;
-  const timers: NodeJS.Timeout[] = [];
-  // Ends a wait for a shared slot (`slots`): a file waiting for one when the run stops never starts.
-  const stopping = new AbortController();
-  const stopAll = () => {
-    stopping.abort();
-    for (const group of running) group.kill("SIGTERM");
-    timers.push(
-      setTimeout(() => {
-        for (const group of running) group.kill("SIGKILL");
-      }, KILL_GRACE_MS),
-    );
-  };
-  if (options.timeoutMs !== null) {
-    timers.push(
-      setTimeout(() => {
-        expired = true;
-        stopAll();
-      }, options.timeoutMs),
-    );
-  }
-  // A `squeal stop` (001 D10, task 001-367): what runs is stopped, nothing more starts.
-  const onAbort = () => {
-    cancelled = true;
-    stopAll();
-  };
-  if (options.signal?.aborted === true) cancelled = true;
-  else options.signal?.addEventListener("abort", onAbort, { once: true });
-
-  const queue = [...runs];
-  const links = new CoverageLinks();
-  // Row 018-38: no file starts once the log folder is no longer the run's.
-  const worker = async () => {
-    for (
-      let run = queue.shift();
-      run !== undefined && !expired && !cancelled && ours();
-      run = queue.shift()
-    ) {
-      const slot = options.slots === undefined ? () => {} : await options.slots(stopping.signal);
-      if (slot === null) break;
-      if (expired || cancelled || !ours()) {
-        slot();
-        break;
-      }
-      // Review 0.1.464 S1: the slot goes back however the file ends, a hook's throw too.
-      let ended: (() => void) | undefined;
-      try {
-        ended = options.fileStarted?.(run.testFile);
-        const group = startGroup({
+  try {
+    ({ expired, cancelled } = await runProcessPool({
+      units: runs,
+      slots:
+        options.slots === undefined
+          ? undefined
+          : { acquire: options.slots, release: (release) => release() },
+      timeoutMs: options.timeoutMs,
+      signal: options.signal,
+      concurrency: options.concurrency,
+      shouldContinue: ours,
+      start: (run) => {
+        // Review 0.1.464 S1: the slot and `fileStarted`'s end hook run however the file ends.
+        const done = options.fileStarted?.(run.testFile);
+        if (done !== undefined) fileEnded.set(run, done);
+        return startGroup({
           command: node,
           args: run.args,
           argv0,
@@ -228,33 +195,24 @@ export async function runNodeTest(options: NodeTestRunOptions): Promise<NodeTest
           stdout: join(options.logDir, `stdout-${run.index}.log`),
           stderr: join(options.logDir, `stderr-${run.index}.log`),
         });
-        running.add(group);
-        run.exit = await group.exited;
-        // This runs in the exit's own turn, so a stop or deadline flag set by now came while the
-        // process ran, and `stopAll` signalled it.
-        run.signalled = expired || cancelled;
-        running.delete(group);
-      } finally {
-        try {
-          ended?.();
-        } finally {
-          slot();
-        }
-      }
-      run.stream = readFileStream(
-        { testFile: run.testFile, arg: run.arg, events: readEvents(options.logDir, run.index) },
-        paths,
-      );
-    }
-  };
-  const width = Math.max(1, Math.min(options.concurrency ?? runs.length, runs.length));
-  try {
-    await Promise.all(Array.from({ length: width }, worker));
+      },
+      ended: (run, exit, signalled) => {
+        run.exit = exit;
+        run.signalled = signalled;
+        run.stream = readFileStream(
+          { testFile: run.testFile, arg: run.arg, events: readEvents(options.logDir, run.index) },
+          paths,
+        );
+      },
+      cleanup: (run) => {
+        const done = fileEnded.get(run);
+        fileEnded.delete(run);
+        done?.();
+      },
+    }));
   } finally {
     links.remove();
   }
-  for (const timer of timers) clearTimeout(timer);
-  options.signal?.removeEventListener("abort", onAbort);
   // Row 018-38: the files' graphs went with a log folder removed, or made again, while they ran.
   if (!ours()) return { report: logGoneReport(options.logDir), observed: [] };
 
