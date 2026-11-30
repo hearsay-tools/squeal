@@ -4367,6 +4367,33 @@ function excludedFilesText(globs4) {
   return `Vitest test files matching ${quoted.length === 0 ? last : `${quoted.join(", ")} or ${last}`}`;
 }
 
+// src/core/types/runner-kinds.ts
+var RUNNER_KINDS = {
+  vitest: { key: "vitest", grouped: true, name: "Vitest", focuses: true },
+  "node-test": { key: "nodeTest", grouped: true, name: "node:test", focuses: false },
+  pytest: { key: "pytest", grouped: true, name: "pytest", focuses: true },
+  jest: { key: "jest", grouped: false, name: "Jest", focuses: false }
+};
+var KINDS3 = ["vitest", "node-test", "pytest", "jest"];
+function kindOfProject(policy, project) {
+  for (const kind of KINDS3) {
+    if (kind === "vitest") continue;
+    if (policy[RUNNER_KINDS[kind].key]?.some((p) => p.name === project)) return kind;
+  }
+  return "vitest";
+}
+function listedKinds(policy) {
+  const kinds = [];
+  for (const kind of KINDS3) {
+    if (kind === "vitest") continue;
+    if ((policy[RUNNER_KINDS[kind].key]?.length ?? 0) > 0) kinds.push(kind);
+  }
+  return kinds;
+}
+function projectsOf(policy, kind) {
+  return policy[RUNNER_KINDS[kind].key];
+}
+
 // src/core/daemon/check-groups.ts
 var CHECK_MOMENTS = ["edit", "pause", "stop", "commit", "manual"];
 function heldUntilAsked(at) {
@@ -4382,14 +4409,16 @@ var NO_LIMITS = {
 };
 function defaultGroups(policy) {
   const { slow, stop } = policy;
+  const slowProjects = listedKinds(policy).flatMap((kind) => {
+    if (kind === "jest") return [];
+    const runner = RUNNER_KINDS[kind].key;
+    return projectsOf(policy, kind).filter((p) => p.slow === true).map((p) => ({ runner, name: p.name }));
+  });
   const marked2 = (isSlow) => ({
     kind: "marked",
     slow: isSlow,
     include: slow.include,
-    projects: [
-      ...policy.nodeTest.filter((p) => p.slow === true).map((p) => ({ runner: "nodeTest", name: p.name })),
-      ...policy.pytest.filter((p) => p.slow === true).map((p) => ({ runner: "pytest", name: p.name }))
-    ]
+    projects: slowProjects
   });
   const continuous = slow.trigger === "continuous";
   const slowAt = continuous ? "edit" : stop.requireSlowSuite ? "stop" : "pause";
@@ -4502,7 +4531,13 @@ function slowGlobs(policy, projects) {
   return globs4;
 }
 function marked(policy, projects) {
-  return [...projects, ...policy.pytest].filter((project) => project.slow === true);
+  const entries = [...projects];
+  for (const kind of listedKinds(policy)) {
+    if (kind === "node-test") continue;
+    if (kind === "jest") continue;
+    entries.push(...projectsOf(policy, kind));
+  }
+  return entries.filter((project) => project.slow === true);
 }
 
 // src/core/scheduler/slow.ts
@@ -4533,9 +4568,7 @@ function fallback(groups2) {
   return tests2;
 }
 function runnerOf(policy, project) {
-  if (policy.nodeTest.some((p) => p.name === project)) return "nodeTest";
-  if (policy.pytest.some((p) => p.name === project)) return "pytest";
-  return "vitest";
+  return RUNNER_KINDS[kindOfProject(policy, project)].key;
 }
 
 // src/core/types/policy.ts
@@ -4933,7 +4966,9 @@ function keyProblem(policy, group) {
     return missing === void 0 ? null : `"lint" names "${missing}", which "lint.tools" does not run`;
   }
   if (group.project === void 0 || group.runner === "vitest") return null;
-  const projects = group.runner === "nodeTest" ? policy.nodeTest : policy.pytest;
+  const kind = KINDS3.find((k) => k !== "vitest" && RUNNER_KINDS[k].key === group.runner);
+  if (kind === void 0 || kind === "vitest") return null;
+  const projects = projectsOf(policy, kind);
   return projects.some((project) => project.name === group.project) ? null : `"project" names no ${group.runner} project "${group.project}"`;
 }
 function afterProblem(group, byName, defaults, all) {
@@ -5832,23 +5867,6 @@ import { isAbsolute as isAbsolute5, join as join12, relative as relative3, resol
 // src/core/daemon/runner.ts
 import { readdirSync as readdirSync2, readFileSync as readFileSync5 } from "node:fs";
 import { join as join11, posix as posix5 } from "node:path";
-
-// src/core/types/runner-kinds.ts
-var RUNNER_KINDS = {
-  vitest: { key: "vitest", grouped: true, name: "Vitest", focuses: true },
-  "node-test": { key: "nodeTest", grouped: true, name: "node:test", focuses: false },
-  pytest: { key: "pytest", grouped: true, name: "pytest", focuses: true },
-  jest: { key: "jest", grouped: false, name: "Jest", focuses: false }
-};
-var KINDS3 = ["vitest", "node-test", "pytest", "jest"];
-function listedKinds(policy) {
-  const kinds = [];
-  for (const kind of KINDS3) {
-    if (kind === "vitest") continue;
-    if ((policy[RUNNER_KINDS[kind].key]?.length ?? 0) > 0) kinds.push(kind);
-  }
-  return kinds;
-}
 
 // src/core/types/runner-traits.ts
 function declareTraits(stated = {}) {
@@ -10119,11 +10137,12 @@ function permitsNow(dir, permits, group, published) {
 
 // src/core/state/slow.ts
 function slowPolicyView(policy) {
-  const globs4 = slowGlobs(policy, policy.nodeTest);
+  const nodeTest = projectsOf(policy, "node-test");
+  const globs4 = slowGlobs(policy, nodeTest);
   if (globs4.length === 0) return null;
   const groups2 = groupView(policy);
   return {
-    isSlow: policy.checks.length === 0 ? slowFiles(policy, policy.nodeTest) : (ref2) => groups2.of(ref2).name === SLOW_GROUP,
+    isSlow: policy.checks.length === 0 ? slowFiles(policy, nodeTest) : (ref2) => groups2.of(ref2).name === SLOW_GROUP,
     slowGlobs: globs4,
     stopWaitMs: stopSlowWaitMs(policy),
     maxHolds: Math.max(1, policy.stop.maxHolds),
@@ -10527,9 +10546,8 @@ function listingRunnersField(pending, root, policy) {
   if (!pending || root === void 0 || policy === null) return {};
   return {
     listingRunners: [
-      ...runsVitest(root, policy) ? ["Vitest"] : [],
-      ...policy.nodeTest.length > 0 ? ["node:test"] : [],
-      ...policy.pytest.length > 0 ? ["pytest"] : []
+      ...runsVitest(root, policy) ? [RUNNER_KINDS.vitest.name] : [],
+      ...listedKinds(policy).filter((kind) => kind !== "jest").map((kind) => RUNNER_KINDS[kind].name)
     ]
   };
 }
@@ -12928,7 +12946,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.682";
+  if (true) return "0.1.683";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

@@ -289,6 +289,33 @@ function parsePs(text2) {
   });
 }
 
+// src/core/types/runner-kinds.ts
+var RUNNER_KINDS = {
+  vitest: { key: "vitest", grouped: true, name: "Vitest", focuses: true },
+  "node-test": { key: "nodeTest", grouped: true, name: "node:test", focuses: false },
+  pytest: { key: "pytest", grouped: true, name: "pytest", focuses: true },
+  jest: { key: "jest", grouped: false, name: "Jest", focuses: false }
+};
+var KINDS = ["vitest", "node-test", "pytest", "jest"];
+function kindOfProject(policy, project) {
+  for (const kind of KINDS) {
+    if (kind === "vitest") continue;
+    if (policy[RUNNER_KINDS[kind].key]?.some((p) => p.name === project)) return kind;
+  }
+  return "vitest";
+}
+function listedKinds(policy) {
+  const kinds = [];
+  for (const kind of KINDS) {
+    if (kind === "vitest") continue;
+    if ((policy[RUNNER_KINDS[kind].key]?.length ?? 0) > 0) kinds.push(kind);
+  }
+  return kinds;
+}
+function projectsOf(policy, kind) {
+  return policy[RUNNER_KINDS[kind].key];
+}
+
 // src/core/runner-host/container/manager.ts
 function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -3796,14 +3823,16 @@ var NO_LIMITS = {
 };
 function defaultGroups(policy) {
   const { slow, stop } = policy;
+  const slowProjects = listedKinds(policy).flatMap((kind) => {
+    if (kind === "jest") return [];
+    const runner = RUNNER_KINDS[kind].key;
+    return projectsOf(policy, kind).filter((p) => p.slow === true).map((p) => ({ runner, name: p.name }));
+  });
   const marked = (isSlow) => ({
     kind: "marked",
     slow: isSlow,
     include: slow.include,
-    projects: [
-      ...policy.nodeTest.filter((p) => p.slow === true).map((p) => ({ runner: "nodeTest", name: p.name })),
-      ...policy.pytest.filter((p) => p.slow === true).map((p) => ({ runner: "pytest", name: p.name }))
-    ]
+    projects: slowProjects
   });
   const continuous = slow.trigger === "continuous";
   const slowAt = continuous ? "edit" : stop.requireSlowSuite ? "stop" : "pause";
@@ -3926,9 +3955,7 @@ function fallback(groups2) {
   return tests2;
 }
 function runnerOf2(policy, project) {
-  if (policy.nodeTest.some((p) => p.name === project)) return "nodeTest";
-  if (policy.pytest.some((p) => p.name === project)) return "pytest";
-  return "vitest";
+  return RUNNER_KINDS[kindOfProject(policy, project)].key;
 }
 
 // src/core/scheduler/deferred-keying.ts
@@ -3958,8 +3985,12 @@ function ownsAny(group, runner) {
   return true;
 }
 function entryNames(policy, runner) {
-  if (runner === "nodeTest") return policy.nodeTest.map((entry) => entry.name);
-  if (runner === "pytest") return policy.pytest.map((entry) => entry.name);
+  for (const kind of KINDS) {
+    if (kind === "vitest") continue;
+    if (RUNNER_KINDS[kind].key === runner) {
+      return projectsOf(policy, kind).map((entry) => entry.name);
+    }
+  }
   return null;
 }
 
@@ -4276,7 +4307,9 @@ function keyProblem(policy, group) {
     return missing === void 0 ? null : `"lint" names "${missing}", which "lint.tools" does not run`;
   }
   if (group.project === void 0 || group.runner === "vitest") return null;
-  const projects = group.runner === "nodeTest" ? policy.nodeTest : policy.pytest;
+  const kind = KINDS.find((k) => k !== "vitest" && RUNNER_KINDS[k].key === group.runner);
+  if (kind === void 0 || kind === "vitest") return null;
+  const projects = projectsOf(policy, kind);
   return projects.some((project) => project.name === group.project) ? null : `"project" names no ${group.runner} project "${group.project}"`;
 }
 function afterProblem(group, byName, defaults, all2) {
