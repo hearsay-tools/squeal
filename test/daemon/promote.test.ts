@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { requestDaemon } from "../../src/core/daemon/client.js";
 import { prepareFrontDesk } from "../../src/core/daemon/desk.js";
 import { createHandlers, type HandlerContext } from "../../src/core/daemon/handlers.js";
+import { promotionLogLine } from "../../src/core/daemon/promotion-log.js";
 import { parseRequest } from "../../src/core/daemon/protocol.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
@@ -67,6 +68,45 @@ describe("the promote request (spec 011 C15)", () => {
     expect(parseRequest(line("yes"))).toBe('"wakeCatchUp" must be a boolean');
   });
 
+  it("row 011-445: keeps `selected` when sent, absent when not, and refuses a non-count", () => {
+    const line = (extra: object) =>
+      JSON.stringify({ type: "promote", testFiles: [Z], withinMs: 5, ...extra });
+    expect(parseRequest(line({ wakeCatchUp: true, selected: 512 }))).toEqual({
+      type: "promote",
+      testFiles: [Z],
+      withinMs: 5,
+      wakeCatchUp: true,
+      selected: 512,
+    });
+    // An older CLI sends no count.
+    expect(parseRequest(line({}))).toEqual({ type: "promote", testFiles: [Z], withinMs: 5 });
+    expect(parseRequest(line({ selected: 1.5 }))).toBe('"selected" must be a count of test files');
+    expect(parseRequest(line({ selected: "9" }))).toBe('"selected" must be a count of test files');
+  });
+
+  it("row 011-445: hands `selected` on, undefined from an older CLI", () => {
+    const counts: (number | undefined)[] = [];
+    const handle = handler((_files, _withinMs, _wake, selected) => {
+      counts.push(selected);
+      return new Promise(() => {});
+    });
+    handle({ type: "promote", testFiles: [Z], withinMs: 1, wakeCatchUp: true, selected: 60 });
+    handle({ type: "promote", testFiles: [Z], withinMs: 1 });
+    expect(counts).toEqual([60, undefined]);
+  });
+
+  it("row 011-445: the daemon's log line names the count, whether capped, and the wake", () => {
+    expect(promotionLogLine(31, 118_400, true, 512)).toBe(
+      "promotion: 31 test files for 118 s, 512 selected, capped: yes, catch-up woken: yes",
+    );
+    expect(promotionLogLine(1, 60_000, false, 1)).toBe(
+      "promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no",
+    );
+    expect(promotionLogLine(0, 5_000, false, undefined)).toBe(
+      "promotion: 0 test files for 5 s, selected unknown, capped: no, catch-up woken: no",
+    );
+  });
+
   it("row 024-01: hands `wakeCatchUp` to the scheduler", () => {
     const wakes: (true | undefined)[] = [];
     const handle = handler((_files, _withinMs, wake) => {
@@ -109,6 +149,7 @@ describe("promote through the front desk", () => {
     const socketPath = join(dir, "d.sock") as AbsolutePath;
     const calls: [readonly TestFileRef[], number][] = [];
     const wakes: (true | undefined)[] = [];
+    const counts: (number | undefined)[] = [];
     const prepared = prepareFrontDesk(
       worker
         ? {
@@ -135,9 +176,10 @@ describe("promote through the front desk", () => {
         requestFullSuite: () => new Promise(() => {}),
         requestSlowSuite: () => new Promise(() => {}),
         requestSync: () => new Promise(() => {}),
-        requestPromotion: async (files, withinMs, wake) => {
+        requestPromotion: async (files, withinMs, wake, selected) => {
           calls.push([files, withinMs]);
           wakes.push(wake);
+          counts.push(selected);
         },
         onStop: () => {},
         onStepDown: () => {},
@@ -156,5 +198,8 @@ describe("promote through the front desk", () => {
     // Row 024-01: `wakeCatchUp` crosses the desk, absent when not sent.
     await requestDaemon(socketPath, { ...request, testFiles: [], wakeCatchUp: true }, 2_000);
     await expect.poll(() => wakes).toEqual([undefined, true]);
+    // Row 011-445: `selected` crosses the desk too, absent when not sent.
+    await requestDaemon(socketPath, { ...request, selected: 7 }, 2_000);
+    await expect.poll(() => counts).toEqual([undefined, undefined, 7]);
   });
 });

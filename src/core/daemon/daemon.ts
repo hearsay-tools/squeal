@@ -113,6 +113,7 @@ import {
 } from "./open.js";
 import { prepareSocketDir, socketPathFor } from "./paths.js";
 import { lastPolicyNote, loadPolicy, POLICY_FILE } from "./policy.js";
+import { promotionLogLine } from "./promotion-log.js";
 import { COMMANDS_TOPIC, commandsLine } from "./required-commands.js";
 import { type GroupRequested, type Held, keyingStep, requestGroup } from "./run-group.js";
 import { RunRecord, runGroupsFile } from "./run-groups.js";
@@ -1511,8 +1512,8 @@ class Daemon {
         },
         onNudge: () => this.#loop?.scheduler.nudge(),
         requestRetries: () => this.#requestRetries(),
-        requestPromotion: (testFiles, withinMs, wakeCatchUp) =>
-          this.#requestPromotion(testFiles, withinMs, wakeCatchUp),
+        requestPromotion: (testFiles, withinMs, wakeCatchUp, selected) =>
+          this.#requestPromotion(testFiles, withinMs, wakeCatchUp, selected),
         requestFocus: (testFiles, texts, withinMs) =>
           this.#requestFocus(testFiles, texts, withinMs),
         requestHold: watch(() => this.#requestHold()),
@@ -1620,14 +1621,19 @@ class Daemon {
     await scheduler.requestRetries();
   }
 
-  /** Spec 011 C15: a named wait promotes its test files for `withinMs`. */
+  /**
+   * Spec 011 C15: a named wait promotes its test files for `withinMs`. Row
+   * 011-445: each promotion it takes is logged (`promotionLogLine`).
+   */
   async #requestPromotion(
     testFiles: readonly TestFileRef[],
     withinMs: number,
     wakeCatchUp?: true,
+    selected?: number,
   ): Promise<void> {
     await this.#starting;
     if (this.#loop === null || this.#phase === "stopping") return;
+    this.#log(promotionLogLine(testFiles.length, withinMs, wakeCatchUp === true, selected));
     await this.#loop.scheduler.promote(testFiles, withinMs, wakeCatchUp);
   }
 

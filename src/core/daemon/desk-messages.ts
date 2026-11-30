@@ -153,6 +153,8 @@ export type FromDesk =
       readonly withinMs: number;
       /** Row 024-01: `PromoteRequest.wakeCatchUp`. */
       readonly wakeCatchUp?: true;
+      /** Row 011-445: `PromoteRequest.selected`. */
+      readonly selected?: number;
     }
   | {
       readonly type: "focus";

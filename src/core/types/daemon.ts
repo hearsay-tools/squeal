@@ -202,6 +202,12 @@ export interface PromoteRequest {
    * (`BacklogQuiet.endCatchUp`). An older daemon ignores it.
    */
   readonly wakeCatchUp?: true;
+  /**
+   * Row 011-445: how many test files the wait's paths select for promotion,
+   * for the daemon's log line. An older daemon ignores it; absent from an
+   * older CLI, the log says the count is unknown.
+   */
+  readonly selected?: number;
 }
 
 /**

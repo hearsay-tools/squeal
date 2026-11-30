@@ -181,4 +181,23 @@ describe("promoteNamed", () => {
       .poll(() => requests)
       .toEqual([{ type: "promote", testFiles: [], withinMs: 1_000, wakeCatchUp: true }]);
   });
+
+  it("row 011-445: sends `selected` only when given", async () => {
+    const socketPath = socketDir();
+    const requests: unknown[] = [];
+    await daemonAt(socketPath, (request) => {
+      requests.push(request);
+      return { schemaVersion: 1, ok: true, type: "promote" };
+    });
+    const root = recorded(socketPath) as never;
+    promoteNamed(root, [ref(A)], 1_000, { wakeCatchUp: true, selected: 512 });
+    await expect.poll(() => requests.length).toBe(1);
+    promoteNamed(root, [ref(A)], 1_000);
+    await expect
+      .poll(() => requests)
+      .toEqual([
+        { type: "promote", testFiles: [ref(A)], withinMs: 1_000, wakeCatchUp: true, selected: 512 },
+        { type: "promote", testFiles: [ref(A)], withinMs: 1_000 },
+      ]);
+  });
 });
