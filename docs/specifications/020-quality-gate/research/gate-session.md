@@ -69,7 +69,7 @@ Three interfaces were designed in parallel by read-only designers (design-it-twi
 ```ts
 export interface GateRunners {
   readonly gate: GateAdapters;        // the runs' adapters
-  readonly keying: (root: AbsolutePath, policy: Policy, tempDir: AbsolutePath) => Promise<RunnerAdapter[]>;
+  readonly keying: GateKeying;        // `with-stores.ts`: the keying adapters and the observed suffix, the CLI's `GATE_KEYING`
 }
 export interface BaseAsk {
   readonly root: AbsolutePath; readonly ref: string;
@@ -123,6 +123,8 @@ Order of events (`note` may come at any point):
 base:  policy-problem*  [selected]  [estimated]  (prepare-output | overran | teardown)*   then report(run), then the outcome; keep(): note*
 files: policy-problem*  (prepare-output | run-ended | keep-decided)*                       then the result (kept inside the call)
 ```
+
+Corrected 2026-11-30 (row 020-72, found by the coordinator reading the worker's entry point against the old driver): `keying` is the whole `GateKeying` value. The first text gave only the adapters' function, and the worker filled the suffix with an empty string; the suffix is part of the adapter version the stores' keys hold, so the files-only run would have read and kept results at keys no daemon uses. The core never builds a keying value. Row 020-72 pins it: the key a files-only run keeps at equals the key the base gate's lookup asks.
 
 Invariants a caller must know:
 
