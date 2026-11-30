@@ -1,4 +1,5 @@
 import { resolveCommonDir } from "../fs/git-layout.js";
+import { notRunReport } from "../not-run.js";
 import {
   type ContainerConsent,
   consentSettingsNote,
@@ -20,7 +21,7 @@ import {
 } from "../runner-host/container/runner.js";
 import type { HostAdapterOptions, HostPolicy } from "../runner-host/protocol.js";
 import type { AbsolutePath } from "../types/common.js";
-import type { RunnerAdapter, RunReport } from "../types/runner.js";
+import type { RunnerAdapter } from "../types/runner.js";
 import type { ListedKind } from "../types/runner-kinds.js";
 import type { RunnerTraits } from "../types/runner-traits.js";
 import { createRecoveringRunner, type RecoveringRunner } from "./runner.js";
@@ -139,7 +140,7 @@ export function createContainerGuardRunner(options: ContainerGuardOptions): Reco
         files: [],
       },
     ],
-    run: async () => unavailableReport(state),
+    run: async () => notRunReport({ kind: "container", note: state }),
     close: async () => {},
   };
   /** Consent and the target when the container route may run the project now; else `null`. */
@@ -212,15 +213,4 @@ function status(
     state,
     keyMode: target?.keyMode ?? "build-content",
   });
-}
-
-function unavailableReport(failure: string): RunReport {
-  return {
-    end: "crashed",
-    durationMs: 0,
-    completedFiles: [],
-    results: [],
-    fileErrors: [],
-    failure,
-  };
 }

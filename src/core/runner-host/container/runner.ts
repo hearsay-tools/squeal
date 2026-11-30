@@ -1,3 +1,4 @@
+import { notRunReport } from "../../not-run.js";
 import type { TestFileRef } from "../../types/keys.js";
 import type { ContainerTarget } from "../../types/policy-containers.js";
 import type {
@@ -404,10 +405,15 @@ export class ContainerAdapter implements RunnerAdapter {
   async run(testFiles: readonly TestFileRef[], options: RunOptions): Promise<RunReport> {
     const where = `in container ${this.#options.targetName}`;
     const changed = await this.#reconcile();
-    if (!this.#opened.ok) return unavailableReport(`${this.#opened.note} (${where})`);
+    if (!this.#opened.ok) {
+      return notRunReport({ kind: "container", note: `${this.#opened.note} (${where})` });
+    }
     if (changed !== null) {
       this.#owed = true;
-      return unavailableReport(`${where}: ${changed}; the files are re-keyed before they run`);
+      return notRunReport({
+        kind: "container",
+        note: `${where}: ${changed}; the files are re-keyed before they run`,
+      });
     }
     const { live } = this.#opened;
     // Review 0.1.644 B2: the run happened on the container's machine, which the scheduler stores it for.
@@ -426,16 +432,4 @@ export class ContainerAdapter implements RunnerAdapter {
   async close(): Promise<void> {
     if (this.#opened.ok) await this.#teardown(this.#opened.live);
   }
-}
-
-/** A run that ran nothing: its files stay unknown with `failure`. */
-export function unavailableReport(failure: string): RunReport {
-  return {
-    end: "crashed",
-    durationMs: 0,
-    completedFiles: [],
-    results: [],
-    fileErrors: [],
-    failure,
-  };
 }

@@ -99,6 +99,12 @@ describe('whenFull "wait" (D21.3)', { timeout: 30_000 }, () => {
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(report.completedFiles).toEqual([]);
     expect(isLeaseWaitReason(report.failure ?? "")).toBe(true);
+    expect(report.notRun).toStrictEqual({
+      kind: "unbound",
+      summary: "stack dormant: waiting for lease: local 1/1, lan 1/1",
+      waitsForLease: true,
+      call: "run",
+    });
     expect(d.ran, "no run here, so no local runner host").toEqual([]);
     expect(d.started, "no remote host").toEqual([]);
     expect(bound()).toBe(0);
@@ -184,6 +190,13 @@ describe('whenFull "wait" (D21.3)', { timeout: 30_000 }, () => {
     expect(d.ran, "not run here whatever its whenLost").toEqual(["remote vitest"]);
     expect(report.failure).toMatch(/pool cloud full 1\/1, waiting for lease \(whenFull "wait"\)/);
     expect(isLeaseWaitReason(report.failure ?? "")).toBe(true);
+    expect(report.notRun).toStrictEqual({
+      kind: "pool-full",
+      remote: expect.any(String),
+      pool: "cloud",
+      counts: "1/1",
+      whenFull: "wait",
+    });
     expect(bound()).toBe(0);
 
     await exit(w2);

@@ -2,8 +2,10 @@ import { join } from "node:path";
 import { merge } from "../../daemon/composite-runner.js";
 import { coreEnvironmentInputs } from "../../keys/environment.js";
 import { testFileId } from "../../keys/reverse-index.js";
+import { notRunReport, notRunText } from "../../not-run.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
+import type { NotRunReason, PoolFull } from "../../types/not-run.js";
 import type { RequiredCommands } from "../../types/policy.js";
 import type {
   InvalidatedPath,
@@ -165,7 +167,7 @@ export interface RemoteLaneOptions {
    * `whenFull`): here under `"local"`, else not run with that reason. A
    * pool that is not full (an outage) goes by its `whenLost`. Absent: never full.
    */
-  readonly poolFull?: () => Promise<string | null>;
+  readonly poolFull?: () => Promise<PoolFull | null>;
   readonly target: string;
   /**
    * Row 026-28 (spec 026 D12): the name a proven remote report carries in
@@ -293,16 +295,6 @@ export interface RemoteLaneRunner extends RunnerAdapter {
 const BACKOFF_MS = [30_000, 60_000, 120_000, 300_000, 600_000];
 
 const NOTHING: InvalidateResult = { recreatedProjects: [] };
-
-/** A run the lane did not start, here or there; its `failure` says why. */
-const NOT_RUN: RunReport = {
-  end: "crashed",
-  durationMs: 0,
-  completedFiles: [],
-  results: [],
-  fileErrors: [],
-  failure: null,
-};
 
 /** No lease to hold: a machine that keeps no `.git` current. */
 const NO_LEASE: Promise<() => void> = Promise.resolve(() => {});
@@ -1007,20 +999,14 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
    * `unknown`. Row 026-30 (#278): under `not-run` it names `reason`, the
    * lane's own by default, the policy and how the files run again.
    */
-  const lostReport = (testFiles: readonly TestFileRef[], reason = why): RunReport => {
-    const lost = `remote ${target} unreachable during the run of ${testFiles.length} files`;
-    return {
-      end: "crashed",
-      durationMs: 0,
-      completedFiles: [],
-      results: [],
-      fileErrors: [],
-      failure:
-        options.whenLost === "not-run"
-          ? `${lost} (${reason}); not run here (whenLost "not-run"); waits retry once ${target} reconnects or run squeal retry`
-          : lost,
-    };
-  };
+  const lostReport = (testFiles: readonly TestFileRef[], reason = why): RunReport =>
+    notRunReport({
+      kind: "remote-lost",
+      remote: target,
+      files: testFiles.length,
+      why: reason,
+      whenLost: options.whenLost,
+    });
 
   /** Status names the first proven run of a connection; later ones go to the log alone. */
   const proven = (host: RemoteHost, paths: number) => {
@@ -1090,21 +1076,17 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     leftNotRun(testFiles.length);
     tell();
     if (full !== null) {
-      const text = `remote ${target} unreachable: ${full}; not run here`;
-      options.log(`${text}: ${testFiles.map((f) => f.path).join(", ")}`);
-      return { ...NOT_RUN, failure: text };
+      const reason: NotRunReason = { kind: "pool-full", remote: target, ...full };
+      options.log(`${notRunText(reason)}: ${testFiles.map((f) => f.path).join(", ")}`);
+      return notRunReport(reason);
     }
-    const reason = refusal ?? (state.kind === "down" && state.refused ? why : null);
-    return Promise.resolve({
-      ...NOT_RUN,
-      failure:
-        reason === null
-          ? `remote ${target} unreachable; not run here (whenLost "not-run")`
-          : refusedText(reason),
-    });
+    const refusalWhy = refusal ?? (state.kind === "down" && state.refused ? why : null);
+    return notRunReport(
+      refusalWhy === null
+        ? { kind: "remote-unreachable", remote: target }
+        : { kind: "remote-refused", remote: target, why: refusalWhy },
+    );
   };
-  const refusedText = (reason: string) =>
-    `remote ${target} refused (${reason}); not run here (whenLost "not-run")`;
 
   /** A background tier of files that may go remote: there when the remote takes it, else as D13 says. */
   const remoteTier = async (
@@ -1232,9 +1214,14 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     if (refused === undefined || local) return ran;
     leftNotRun(refusedFiles.length);
     tell();
-    const text = refusedText(refused.refused);
+    const reason: NotRunReason = { kind: "remote-refused", remote: target, why: refused.refused };
+    const text = notRunText(reason);
     options.log(`${text}: ${refusedFiles.map((f) => f.path).join(", ")}`);
-    return { ...ran, failure: ran.failure === null ? text : `${ran.failure}; ${text}` };
+    return {
+      ...ran,
+      failure: ran.failure === null ? text : `${ran.failure}; ${text}`,
+      notRun: reason,
+    };
   };
 
   /** D12.1: the lane's state as status names it. */
@@ -1333,10 +1320,10 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         begin,
         why: () =>
           state.kind !== "down"
-            ? `not connected (${why})`
+            ? { state: "not connected", why }
             : state.refused
-              ? `refused: ${why}`
-              : `unreachable since ${new Date(state.since).toISOString()} (${why})`,
+              ? { state: "refused", why }
+              : { state: "unreachable", why, since: new Date(state.since).toISOString() },
         ending,
         opened: () => {
           opened = true;

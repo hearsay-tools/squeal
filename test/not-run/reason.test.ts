@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reasonOutage } from "../../src/cli/remote-outage-text.js";
+import { Flights } from "../../src/core/daemon/composite-flights.js";
 import { merge } from "../../src/core/daemon/composite-runner.js";
 import {
   healsOnLease,
@@ -13,7 +14,7 @@ import {
 import { isLeaseWaitReason } from "../../src/core/runner-host/remote/summary.js";
 import { isRemoteOutageReason } from "../../src/core/scheduler/outage-recovery.js";
 import type { NotRunReason, Outage } from "../../src/core/types/not-run.js";
-import type { RunEnd, RunReport } from "../../src/core/types/runner.js";
+import type { RunEnd, RunnerAdapter, RunOptions, RunReport } from "../../src/core/types/runner.js";
 
 /*
  * Row 026-72 (spec 026, research/not-run-reasons.md): the closed set of
@@ -490,5 +491,41 @@ describe("not-run reason", () => {
       expect(merged.notRun, c.name).toStrictEqual(c.expected);
       expect(merged.failure, c.name).toBe(c.expectedFailure);
     }
+  });
+
+  it("carries notRunOf(error) onto a crashed composite part report and omits it for other errors (rule 4)", async () => {
+    const flights = new Flights();
+    const runOptions: RunOptions = {
+      runId: "test-run",
+      logDir: "/tmp/squeal-not-run-test",
+      timeoutMs: null,
+      signal: new AbortController().signal,
+    };
+    const throwing = (error: unknown) =>
+      ({
+        run: async () => {
+          throw error;
+        },
+      }) as unknown as RunnerAdapter;
+
+    const reason: NotRunReason = { kind: "lane-closed", remote: "box" };
+    const direct = await flights.run(throwing(new NotRunError(reason)), [], runOptions);
+    expect(direct.end).toBe("crashed");
+    expect(direct.failure).toBe(notRunText(reason));
+    expect(direct.notRun).toStrictEqual(reason);
+
+    const wrapped = await flights.run(
+      throwing(new Error("part failed", { cause: new NotRunError(reason) })),
+      [],
+      runOptions,
+    );
+    expect(wrapped.end).toBe("crashed");
+    expect(wrapped.failure).toBe("part failed");
+    expect(wrapped.notRun).toStrictEqual(reason);
+
+    const plain = await flights.run(throwing(new Error("boom")), [], runOptions);
+    expect(plain.end).toBe("crashed");
+    expect(plain.failure).toBe("boom");
+    expect("notRun" in plain).toBe(false);
   });
 });

@@ -186,6 +186,7 @@ describe("a consented container project (D5, D6)", () => {
     const report = await runner.run([FILE], RUN);
     expect(report).toMatchObject({ end: "crashed", completedFiles: [] });
     expect(report.failure).toMatch(/in container backend/);
+    expect(report.notRun).toStrictEqual({ kind: "container", note: report.failure });
     expect((await runner.environment())[0]?.runnerVersion).toBe("unavailable");
     expect(made.hosts).toEqual([]);
   });
@@ -219,6 +220,7 @@ describe("a consented container project (D5, D6)", () => {
     const report = await runner.run([FILE], RUN);
     expect(report.completedFiles).toEqual([]);
     expect(report.failure).toMatch(/device:inode/);
+    expect(report.notRun).toStrictEqual({ kind: "container", note: report.failure });
   });
 
   it("reports an unreachable Docker as its state", async () => {
@@ -259,6 +261,7 @@ describe("a consented container project (D5, D6)", () => {
     const report = await runner.run([FILE], RUN);
     expect(report.completedFiles).toEqual([]);
     expect(report.failure).toMatch(/rebuilt/);
+    expect(report.notRun).toStrictEqual({ kind: "container", note: report.failure });
     expect(await runner.invalidate([])).toEqual({ recreatedProjects: ["backend"] });
     expect((await runner.run([FILE], RUN)).completedFiles).toEqual([FILE]);
     await runner.close();

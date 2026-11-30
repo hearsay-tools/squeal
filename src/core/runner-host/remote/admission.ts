@@ -6,6 +6,7 @@ import {
   type PoolTierKind,
 } from "../../capacity/pool.js";
 import { loadUserConfig } from "../../daemon/user-config.js";
+import { notRunReport } from "../../not-run.js";
 import { widthLease } from "../../scheduler/capacity.js";
 import { slowSlotDir } from "../../slow/slot.js";
 import type { AbsolutePath } from "../../types/common.js";
@@ -313,12 +314,5 @@ export function cancelledFirst(promise: Promise<unknown>, cancel?: AbortSignal):
  * current, as a stopped run's.
  */
 export function notStarted(): RunReport {
-  return {
-    end: "completed",
-    durationMs: 0,
-    completedFiles: [],
-    results: [],
-    fileErrors: [],
-    failure: "cancelled while it waited for permits",
-  };
+  return notRunReport({ kind: "cancelled" });
 }

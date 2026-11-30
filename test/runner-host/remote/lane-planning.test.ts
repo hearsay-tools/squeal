@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { notRunOf } from "../../../src/core/not-run.js";
 import { background, ENV, options, REF, setup, until } from "./lane-fixture.js";
 
 /*
@@ -91,9 +92,16 @@ describe("planning while the remote is down (026 D8.3)", () => {
 
   it("rejects the call, named, with no call here under whenLost not-run", async () => {
     const s = await setup({ ...REMOTE, refusal: MISSING, whenLost: "not-run" });
-    await expect(s.lane.affected(["src/a.ts"])).rejects.toThrow(
-      `remote box refused: ${MISSING}; not planned here (whenLost "not-run")`,
-    );
+    const refused = await s.lane.affected(["src/a.ts"]).catch((error: unknown) => error);
+    expect(() => {
+      throw refused;
+    }).toThrow(`remote box refused: ${MISSING}; not planned here (whenLost "not-run")`);
+    expect(notRunOf(refused)).toStrictEqual({
+      kind: "not-planned",
+      remote: "box",
+      state: "refused",
+      why: MISSING,
+    });
     await expect(s.lane.testFiles()).rejects.toThrow(/not planned here/);
     await s.lane.invalidate([{ path: "src/a.ts", kind: "change" }]);
     const report = await s.lane.run([REF], background());
@@ -122,7 +130,11 @@ describe("planning and the lane's sleep and close (026 D8.3, review 0.1.617)", (
     const waiting = s.lane.affected([]);
     await until(() => s.connects.length === 1);
     await s.lane.close();
-    await expect(waiting).rejects.toThrow("remote box: its lane closed; not planned here");
+    const closedErr = await waiting.catch((error: unknown) => error);
+    expect(() => {
+      throw closedErr;
+    }).toThrow("remote box: its lane closed; not planned here");
+    expect(notRunOf(closedErr)).toStrictEqual({ kind: "lane-closed", remote: "box" });
     await expect(s.lane.testFiles()).rejects.toThrow(/its lane closed/);
     expect(s.localCalls).toEqual([]);
   });
@@ -178,9 +190,18 @@ describe("recovery after a planning outage (row 026-58, #333)", () => {
       unreachable: () => down,
       onRecovered: () => recovered++,
     });
-    await expect(s.lane.environment()).rejects.toThrow(
+    const unreachableErr = await s.lane.environment().catch((error: unknown) => error);
+    expect(() => {
+      throw unreachableErr;
+    }).toThrow(
       /^remote box unreachable since \S+ \(the host ended\); not planned here \(whenLost "not-run"\)$/,
     );
+    expect(notRunOf(unreachableErr)).toMatchObject({
+      kind: "not-planned",
+      remote: "box",
+      state: "unreachable",
+      why: "the host ended",
+    });
     expect(recovered).toBe(0);
     expect(s.localCalls).toEqual([]);
     // The host is replaced; the next call past the backoff connects there and plans.

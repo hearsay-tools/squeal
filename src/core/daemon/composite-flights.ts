@@ -1,3 +1,4 @@
+import { notRunOf } from "../not-run.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { RunnerAdapter, RunOptions, RunReport } from "../types/runner.js";
 
@@ -100,6 +101,7 @@ async function runPart(
   try {
     return await adapter.run(testFiles, options);
   } catch (error) {
+    const notRun = notRunOf(error);
     return {
       end: "crashed",
       durationMs: Date.now() - started,
@@ -107,6 +109,7 @@ async function runPart(
       results: [],
       fileErrors: [],
       failure: error instanceof Error ? error.message : String(error),
+      ...(notRun === null ? {} : { notRun }),
     };
   }
 }

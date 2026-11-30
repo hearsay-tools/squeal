@@ -1,7 +1,9 @@
 import { worktreeIdOfRealPath } from "../../fs/git-layout.js";
+import { NotRunError, notRunReport } from "../../not-run.js";
 import type { AbsolutePath, EpochMs } from "../../types/common.js";
 import type { RemoteSleepOutcome } from "../../types/daemon.js";
-import type { RunnerAdapter, RunReport } from "../../types/runner.js";
+import type { PoolFull } from "../../types/not-run.js";
+import type { RunnerAdapter } from "../../types/runner.js";
 import { RemoteRefusal } from "./connect.js";
 import type {
   DaemonRemote,
@@ -34,7 +36,6 @@ import {
 } from "./slot-lease.js";
 import {
   type LaneReport,
-  LEASE_WAIT_TEXT,
   poolNames,
   REMOTE_POOL_TOPIC,
   REMOTE_SUMMARY_TOPIC,
@@ -295,15 +296,19 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
     slot: RouterSlot,
     name: string,
     loaded: number | undefined,
-  ): Promise<string | null> => {
+  ): Promise<PoolFull | null> => {
     if (slot.held() !== null || (await slot.claim())) return null;
+    // Under `whenFull: "local"` the lane's `whenLost()` returns `"local"` and runs here.
+    if (stack.whenFull === "local") return null;
     const claim = slot.last();
-    const counts = claim?.kind === "full" ? ` ${claim.leased}/${claim.maxLeases}` : "";
-    if (stack.whenFull !== "wait")
-      return `pool ${name} full${counts} (whenFull "${stack.whenFull}")`;
+    const counts = claim?.kind === "full" ? `${claim.leased}/${claim.maxLeases}` : undefined;
     // D21.3: the files wait for the slot, claimed once the pool shows room.
-    retry.start(() => claimWhenFree(slot, name, loaded));
-    return `pool ${name} full${counts}, ${LEASE_WAIT_TEXT} (whenFull "wait")`;
+    if (stack.whenFull === "wait") retry.start(() => claimWhenFree(slot, name, loaded));
+    return {
+      pool: name,
+      ...(counts === undefined ? {} : { counts }),
+      whenFull: stack.whenFull,
+    };
   };
 
   /** D20.8, D21.3: the bound pool's slot claimed once it shows room; then the owed work runs. */
@@ -435,7 +440,12 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
   };
 
   /** Why a call that found no pool bound does nothing: the stack's summary. */
-  const unboundWhy = () => `remote ${stackSummaryLine(state, names, passed)}`;
+  const unboundReason = (call: "run" | "plan") => ({
+    kind: "unbound" as const,
+    summary: stackSummaryLine(state, names, passed),
+    waitsForLease: state.kind === "waiting",
+    call,
+  });
 
   /** A call of an unbound runner: run, not run; a keying call, refused with why; else nothing here. */
   const unbound = (entry: Entry, name: PropertyKey, args: unknown[]): Promise<unknown> => {
@@ -443,11 +453,11 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       entries.delete(entry);
       return entry.base.close();
     }
-    if (name === "run") return Promise.resolve(notRun(unboundWhy()));
+    if (name === "run") return Promise.resolve(notRunReport(unboundReason("run")));
     if (name === "invalidate" || name === "recheck")
       return Promise.resolve({ recreatedProjects: [] });
     if (name === "releaseLane") return call(entry.base, name, args);
-    return Promise.reject(new Error(`${unboundWhy()}; not planned here`));
+    return Promise.reject(new NotRunError(unboundReason("plan")));
   };
 
   const dispatch = async (entry: Entry, name: PropertyKey, args: unknown[]): Promise<unknown> => {
@@ -576,18 +586,6 @@ function member(target: RunnerAdapter, name: PropertyKey): unknown {
 function call(target: RunnerAdapter, name: PropertyKey, args: unknown[]): Promise<unknown> {
   const fn = Reflect.get(target, name, target) as (...a: unknown[]) => Promise<unknown>;
   return fn.apply(target, args);
-}
-
-/** D21.2: a run no pool takes: its files not run, with why. */
-function notRun(why: string): RunReport {
-  return {
-    end: "crashed",
-    durationMs: 0,
-    completedFiles: [],
-    results: [],
-    fileErrors: [],
-    failure: `${why}; not run here`,
-  };
 }
 
 interface SlotContext {

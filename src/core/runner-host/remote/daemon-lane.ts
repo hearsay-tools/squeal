@@ -23,7 +23,7 @@ import { sharedOf } from "./coverage.js";
 import { probeDisk } from "./disk-check.js";
 import { type RemoteDormancy, remoteDormancy } from "./dormant.js";
 import { dormantLine, dormantMachine } from "./dormant-line.js";
-import { type RemoteLaneRunner, withRemoteLane } from "./lane.js";
+import { type RemoteLaneOptions, type RemoteLaneRunner, withRemoteLane } from "./lane.js";
 import type { ProvenObserved } from "./lane-proof.js";
 import { tiersText } from "./lane-tiers.js";
 import { type VerifiedPool, verifiedPool } from "./machine-record.js";
@@ -392,7 +392,7 @@ export interface PoolContext {
   /** D19.5, D19.6: the capped pool's slot, which the machine lease carries. Absent: no cap. */
   readonly slot?: CarriedSlot;
   /** D20.8: why the pool is full now, its slot claimed if none is held (`RemoteLaneOptions.poolFull`). */
-  readonly poolFull?: () => Promise<string | null>;
+  readonly poolFull?: RemoteLaneOptions["poolFull"];
 }
 
 /** Today's body over one remote pool, as the legacy entry and the pool router use it. */
@@ -580,7 +580,7 @@ interface LaneContext {
   /** D20.8: the policy of a run the remote cannot take, as it stands at each use. */
   readonly whenLost: () => WhenLost;
   /** D20.8: why the pool is full now; absent, never full. */
-  readonly poolFull?: () => Promise<string | null>;
+  readonly poolFull?: RemoteLaneOptions["poolFull"];
   readonly eager: boolean;
   readonly status: (text: string) => void;
   readonly repository: (text: string) => void;

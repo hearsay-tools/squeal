@@ -76,6 +76,13 @@ describe("a full bound pool at a later reach (D20.8)", { timeout: 30_000 }, () =
     expect(report.failure).toMatch(/pool cloud full 1\/1 \(whenFull "not-run"\); not run here$/);
     // The files heal once the lane is ready again (row 026-30's re-queue).
     expect(isRemoteOutageReason(report.failure ?? "")).toBe(true);
+    expect(report.notRun).toStrictEqual({
+      kind: "pool-full",
+      remote: expect.any(String),
+      pool: "cloud",
+      counts: "1/1",
+      whenFull: "not-run",
+    });
     expect(repo.slots().map((s) => s.worktreeRoot)).toEqual([b.root]);
 
     b.daemon.remote.beginExit();

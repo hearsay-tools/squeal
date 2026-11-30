@@ -64,11 +64,18 @@ describe("one reconnect after a dropped channel (row 026-30)", () => {
       /^remote box unreachable during the run of 1 files \(.*exited.*\); not run here \(whenLost "not-run"\); waits retry once box reconnects/,
     );
     expect(isRemoteOutageReason(lost.failure ?? "")).toBe(true);
+    expect(lost.notRun).toMatchObject({
+      kind: "remote-lost",
+      remote: "box",
+      files: 1,
+      whenLost: "not-run",
+    });
     expect(s.connects).toHaveLength(2);
     expect(reconnects(s.logs)).toHaveLength(1);
     // Within the backoff, the next tier neither connects nor waits.
     const next = await s.lane.run([REF], background());
     expect(next.failure).toBe('remote box unreachable; not run here (whenLost "not-run")');
+    expect(next.notRun).toStrictEqual({ kind: "remote-unreachable", remote: "box" });
     expect(s.connects).toHaveLength(2);
     expect(s.localRuns).toHaveLength(0);
   });

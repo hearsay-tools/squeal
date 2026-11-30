@@ -104,6 +104,7 @@ describe("a remote lane (row 021-14)", () => {
     const report = await s.lane.run([REF], background());
     expect(report.end).toBe("crashed");
     expect(report.failure).toBe('remote box unreachable; not run here (whenLost "not-run")');
+    expect(report.notRun).toStrictEqual({ kind: "remote-unreachable", remote: "box" });
     expect(s.localRuns).toHaveLength(0);
     expect(s.statuses.at(-1)).toMatch(/unreachable since .*; 2 files not run$/);
   });
@@ -123,6 +124,11 @@ describe("a remote lane (row 021-14)", () => {
     expect(report.failure).toBe(
       'remote box refused (its tree stayed different at src/a.ts); not run here (whenLost "not-run")',
     );
+    expect(report.notRun).toStrictEqual({
+      kind: "remote-refused",
+      remote: "box",
+      why: "its tree stayed different at src/a.ts",
+    });
   });
 
   it("says refused, with the difference, for a remote whose environment differs under whenLost not-run", async () => {
@@ -133,6 +139,7 @@ describe("a remote lane (row 021-14)", () => {
       /^remote box refused \(.*5\.0\.2 on the remote, 5\.0\.3 here.*\); not run here \(whenLost "not-run"\)$/,
     );
     expect(report.failure).not.toMatch(/unreachable/);
+    expect(report.notRun).toMatchObject({ kind: "remote-refused", remote: "box" });
   });
 
   // Row 026-23: under not-run a run waits for a connect or a wake in flight, as under awaitConnect.
@@ -162,6 +169,7 @@ describe("a remote lane (row 021-14)", () => {
       results: [],
       fileErrors: [],
       failure: "cancelled while it waited for permits",
+      notRun: { kind: "cancelled" },
     });
     expect(s.remoteRuns).toEqual([]);
     expect(s.localRuns).toHaveLength(0);
@@ -174,6 +182,16 @@ describe("a remote lane (row 021-14)", () => {
     expect(report.completedFiles).toEqual([REF]);
     expect(s.localRuns).toHaveLength(1);
     expect(s.remoteRuns).toEqual([]);
+  });
+
+  it("passes a report's notRun through the proxy and stripped unchanged (row 026-72)", async () => {
+    const notRun = { kind: "container", note: "docker daemon is not running" } as const;
+    const s = await setup({
+      remoteRun: async () => ({ ...REPORT, notRun }),
+    });
+    const report = await s.lane.run([REF], background());
+    expect(report).not.toHaveProperty("proof");
+    expect(report.notRun).toStrictEqual(notRun);
   });
 });
 
@@ -364,6 +382,11 @@ describe("a remote lane's proof, file by file (row 026-24)", () => {
     expect(report.failure).toBe(
       'remote box refused (its tree stayed different at src/b.ts); not run here (whenLost "not-run")',
     );
+    expect(report.notRun).toStrictEqual({
+      kind: "remote-refused",
+      remote: "box",
+      why: "its tree stayed different at src/b.ts",
+    });
     expect(s.statuses.at(-1)).toBe(
       "remote box: refused a run whose tree stayed different at src/b.ts after one resend; something on the remote rewrites them: list the test files that read them in remote.alwaysLocal; not run",
     );

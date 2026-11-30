@@ -1,3 +1,5 @@
+import { NotRunError } from "../../not-run.js";
+import type { NotPlannedCause } from "../../types/not-run.js";
 import type { RunnerAdapter } from "../../types/runner.js";
 import { runnerHostGone } from "../proxy.js";
 import type { RemoteHost } from "./connect.js";
@@ -34,8 +36,8 @@ export interface PlanningContext {
   lost(host: RemoteHost): void;
   /** A call on the remote begins: busy until the returned call. */
   begin(): () => void;
-  /** Why the remote is down, as status names it: `unreachable (...)` or `refused: ...`. */
-  why(): string;
+  /** Why the remote is down (`not-planned` cause: `not connected`, `refused`, or `unreachable` with ISO `since`). */
+  why(): NotPlannedCause;
   /** The lane closed or the daemon's exit began: nothing starts here. */
   ending(): boolean;
   /** The runner here was asked: invalidations go there from now on. */
@@ -61,7 +63,7 @@ export function remotePlanning(context: PlanningContext): RemotePlanning {
     there: (adapter: RunnerAdapter) => Promise<T>,
     here: () => Promise<T>,
   ): Promise<T> => {
-    if (context.ending()) throw new Error(`remote ${target}: its lane closed; not planned here`);
+    if (context.ending()) throw new NotRunError({ kind: "lane-closed", remote: target });
     const end = context.begin();
     try {
       const host = await context.host();
@@ -78,10 +80,10 @@ export function remotePlanning(context: PlanningContext): RemotePlanning {
     } finally {
       end();
     }
-    if (context.ending()) throw new Error(`remote ${target}: its lane closed; not planned here`);
+    if (context.ending()) throw new NotRunError({ kind: "lane-closed", remote: target });
     if (context.whenLost === "not-run") {
       context.notPlanned?.();
-      throw new Error(`remote ${target} ${context.why()}; not planned here (whenLost "not-run")`);
+      throw new NotRunError({ kind: "not-planned", remote: target, ...context.why() });
     }
     context.opened();
     return here();
