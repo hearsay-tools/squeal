@@ -516,7 +516,7 @@ export const NODE_TEST_RUNS: readonly Case[] = [
           'import { test } from "node:test";',
           "",
           'test("hang", () => new Promise(() => {',
-          '  process.on("SIGTERM", () => {});',
+          "  setInterval(() => {}, 10_000);",
           '  writeFileSync(process.env.SQUEAL_VALIDITY_PROOF, "");',
           "}));",
         ),

@@ -85,7 +85,7 @@ describe("the pytest adapter's comparison (row 011-48)", () => {
     async (ctx) => {
       requirePythons(ctx);
       const closed = lineOf(RUNTIME, "if _out.closed:") + 1;
-      const aborted = lineOf(RUN, "const onAbort = () => {") + 1;
+      const refused = lineOf(RUN, 'end: "crashed",');
       const result = await compare(
         {
           ...edited(
@@ -96,8 +96,8 @@ describe("the pytest adapter's comparison (row 011-48)", () => {
           ...edited(
             RUN,
             // Reordered, since esbuild would fold an equivalent constant back to the same code.
-            "const onAbort = () => {\n    cancelled = true;\n    stopAll();",
-            "const onAbort = () => {\n    stopAll();\n    cancelled = true;",
+            '      end: "crashed",\n      durationMs: Math.round(performance.now() - started),',
+            '      durationMs: Math.round(performance.now() - started),\n      end: "crashed",',
           ),
         },
         OUTCOMES.filter((c) => c.name.endsWith("3.13")),
@@ -114,7 +114,7 @@ describe("the pytest adapter's comparison (row 011-48)", () => {
       // One of the swapped pair at each side, as the line diff pairs them.
       for (const side of ["baseline", "candidate"]) {
         expect(failed[0]).toMatch(
-          new RegExp(`${RUN}:(${aborted}|${aborted + 1}) \\(${side} bundle line`),
+          new RegExp(`${RUN}:(${refused}|${refused + 1}) \\(${side} bundle line`),
         );
       }
     },
