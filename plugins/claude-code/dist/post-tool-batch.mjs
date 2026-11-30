@@ -1324,7 +1324,15 @@ function readUnknownRuns(conn) {
 }
 function recordUnknownRuns(conn, worktreeId, revision, marked2, at) {
   const added = marked2.flatMap(
-    ({ testFiles: testFiles2, reason, runId }) => testFiles2.map((testFile) => ({ worktreeId, testFile, runId, revision, reason, at }))
+    ({ testFiles: testFiles2, reason, runId, notRun: notRun2 }) => testFiles2.map((testFile) => ({
+      worktreeId,
+      testFile,
+      runId,
+      revision,
+      reason,
+      at,
+      ...notRun2 === void 0 ? {} : { notRun: notRun2 }
+    }))
   );
   if (added.length === 0) return;
   conn.transaction(() => {
@@ -5487,7 +5495,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.685";
+  if (true) return "0.1.687";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
