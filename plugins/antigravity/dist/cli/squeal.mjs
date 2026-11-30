@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.678";
+  if (true) return "0.1.679";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -10405,6 +10405,13 @@ function retryRequest() {
       coveredLanes: "a slow selection in flight plans again, so a file it claimed joins the tier instead of waiting for the lane's next planning"
     }
   };
+}
+function retryOwed(store, ledger) {
+  return readRetries(store).some((request) => {
+    if (request.end !== null) return false;
+    const file = ledger.file(request.testFile);
+    return file !== void 0 && (file.key === null || file.key === request.key);
+  });
 }
 function dropWithdrawn(ledger, pending) {
   let changed2 = false;
@@ -75878,17 +75885,18 @@ var init_stored_keys = __esm({
 function isRunnerConfigPath(path) {
   return RUNNER_CONFIG.test(path);
 }
-function anyTestRelevant(paths, sources) {
+function anyTestRelevant(paths, sources, added = []) {
   if (paths.length === 0) return false;
   const quick = paths.some(
-    (path) => sources.listed.has(path) || sources.inClosureIndex(path) || touchesInstall(path) || LOCKFILE.test(path) || isRunnerConfigPath(path)
+    (path) => sources.listed.has(path) || sources.inClosureIndex(path) || touchesInstall(path) || LOCKFILE.test(path) || isRunnerConfigPath(path) || sources.isEnvironmentInput(path)
   );
   if (quick) return true;
   const inputs2 = declaredInputs(sources.policy);
   if (paths.some(inputs2)) return true;
-  if (!sources.hasClosureIndex) {
+  const unclosed = sources.hasClosureIndex ? added : paths;
+  if (unclosed.length > 0) {
     const included = includedTests(sources.policy);
-    if (paths.some((path) => isCodePath(path) || included(path))) return true;
+    if (unclosed.some((path) => isCodePath(path) || included(path))) return true;
   }
   const stored4 = sources.storedClosurePaths();
   return paths.some((path) => stored4.has(path));
@@ -75903,10 +75911,25 @@ async function dirtyPaths(root) {
       "--ignore-submodules=all",
       "--no-renames"
     ]);
-    return splitNul(status4).map((line) => line.slice(3));
+    const paths = [];
+    const added = [];
+    for (const line of splitNul(status4)) {
+      const path = line.slice(3);
+      paths.push(path);
+      const xy = line.slice(0, 2);
+      if (xy === "??" || xy.includes("A")) added.push(path);
+    }
+    return { paths, added };
   } catch {
     return null;
   }
+}
+function storedEnvironmentFiles(store, worktreeId) {
+  const files6 = /* @__PURE__ */ new Set();
+  for (const { descriptor } of worktreeEnvironments(store, worktreeId)) {
+    for (const [path] of descriptor?.files ?? []) files6.add(path);
+  }
+  return files6;
 }
 function isCodePath(path) {
   const dot = path.lastIndexOf(".");
@@ -75941,6 +75964,7 @@ var init_wake_hint = __esm({
     "use strict";
     init_git();
     init_glob();
+    init_environments();
     init_code();
     init_install();
     RUNNER_CONFIG = /(?:^|\/)(?:(?:vitest|vite|jest)\.(?:config|workspace)(?:\.[\w-]+)*\.[cm]?[jt]sx?|vitest\.workspace\.json|jest\.config\.json|pytest\.ini|pyproject\.toml|setup\.cfg|tox\.ini|conftest\.py|tsconfig[\w.-]*\.json|squeal\.config\.json)$/;
@@ -76856,9 +76880,7 @@ var init_scheduler2 = __esm({
         this.#stepOutside([{ kind: "revision", revision: applied.revision }]);
         this.#runnerWork.queueRefine(applied.revision, applied.content, touched2);
         if (this.#owesKeying() && !this.#runnerDeferred()) this.#wakeLater([]);
-        else if (this.#dormantWakes(applied.revision.changes.map((change4) => change4.path))) {
-          this.#wakeDormant();
-        }
+        else if (this.#dormantWakes(applied.revision.changes)) this.#wakeDormant();
       }
       /**
        * Spec 011 C4 step 3 as amended (task 011-23): files with no result at
@@ -76945,24 +76967,33 @@ var init_scheduler2 = __esm({
         return this.#gate?.remoteDormant() ?? false;
       }
       /**
-       * Spec 026 D14.4, D14.5: whether `paths` wake a dormant remote: one is
-       * test-relevant, and the policy keys without a request. Under a policy
-       * that defers the keying, D1's explicit requests wake it.
+       * Spec 026 D14.4, D14.5: whether a revision's `changes` wake a dormant
+       * remote: one is test-relevant, a change with no earlier content counted
+       * as added (row 026-62), and the policy keys without a request. Under a
+       * policy that defers the keying, D1's explicit requests wake it.
        */
-      #dormantWakes(paths) {
+      #dormantWakes(changes) {
         if (!this.#remoteDormant() || this.#keyingDeferred()) return false;
         const { context: context2, ledger } = this.#started();
-        return anyTestRelevant(paths, this.#wakeHint(context2, ledger));
+        const paths = changes.map((change4) => change4.path);
+        const added = changes.filter((change4) => change4.oldHash === null).map((c) => c.path);
+        return anyTestRelevant(paths, this.#wakeHint(context2, ledger), added);
       }
       /** D14.4: what the wake hint reads, from this worktree's ledger and key index and the store. */
       #wakeHint(context2, ledger) {
         const { reverse } = context2.keys.index;
+        let stored4;
         return {
           policy: context2.policy,
           listed: new Set([...ledger.files.values()].map((file) => file.ref.path)),
           inClosureIndex: (path) => reverse.referencing([path]).length > 0,
           hasClosureIndex: ledger.files.size > 0,
-          storedClosurePaths: () => new Set(context2.store.testFiles.list().flatMap((record2) => record2.closure.paths))
+          storedClosurePaths: () => new Set(context2.store.testFiles.list().flatMap((record2) => record2.closure.paths)),
+          isEnvironmentInput: (path) => {
+            if (context2.keys.isEnvironmentInput(path)) return true;
+            stored4 ??= storedEnvironmentFiles(context2.store, context2.worktreeId);
+            return stored4.has(path);
+          }
         };
       }
       /**
@@ -76974,7 +77005,8 @@ var init_scheduler2 = __esm({
       async #owedAtStart(context2, ledger) {
         if (this.#keyingDeferred()) return false;
         const dirty = await dirtyPaths(this.options.root);
-        return dirty === null || anyTestRelevant(dirty, this.#wakeHint(context2, ledger));
+        if (dirty === null) return true;
+        return anyTestRelevant(dirty.paths, this.#wakeHint(context2, ledger), dirty.added);
       }
       /**
        * D14.5: wakes a dormant remote and runs D1's catch-up once the turn
@@ -77430,6 +77462,19 @@ var init_scheduler2 = __esm({
         return this.#intake.take(
           importRequest(projects2, imports2, () => this.#runnerWork.queueObserved(), waits2)
         );
+      }
+      /**
+       * Spec 026 D14.5 as amended 2026-11-30 (row 026-61): the retry request
+       * after a CI import (`requestImports` first). While runner work is
+       * deferred (D1.2, D14.2) the import is no wake: the pass that keys the
+       * files adopts its results, and only a request in the store for a file
+       * listed here wakes (`retryOwed`), as `squeal retry` does.
+       */
+      requestImportRetries() {
+        const context2 = this.#context;
+        const ledger = this.#ledger;
+        const owed = context2 !== null && ledger !== null && retryOwed(context2.store, ledger);
+        return !this.#runnerDeferred() || owed ? this.requestRetries() : Promise.resolve();
       }
       status() {
         return { revision: this.#ledger?.revision.number ?? 0 };
@@ -125624,7 +125669,7 @@ var Daemon = class {
         now: this.#now,
         note: (text3) => this.#note(text3),
         log: this.#log,
-        imported: () => void this.#requestRetries().catch(
+        imported: () => void this.#imported().catch(
           (error) => this.#log(`CI results: ${message(error)}`)
         ),
         step: (operation, running3) => this.#desk?.step(operation, running3)
@@ -125778,6 +125823,18 @@ var Daemon = class {
     const { scheduler } = this.#loop;
     await this.#imports?.take((projects2, imports2) => scheduler.requestImports(projects2, imports2));
     await scheduler.requestRetries();
+  }
+  /**
+   * Spec 026 D14.5 as amended 2026-11-30 (row 026-61): after a CI import,
+   * the import's observed entries, then its retry request, which wakes a
+   * deferred runner or a dormant remote only for a retry the store holds.
+   */
+  async #imported() {
+    await this.#starting;
+    if (this.#loop === null || this.#phase === "stopping") return;
+    const { scheduler } = this.#loop;
+    await this.#imports?.take((projects2, imports2) => scheduler.requestImports(projects2, imports2));
+    await scheduler.requestImportRetries();
   }
   /**
    * Spec 011 C15: a named wait promotes its test files for `withinMs`. Row
