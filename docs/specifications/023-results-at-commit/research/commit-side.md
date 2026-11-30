@@ -223,7 +223,7 @@ Three of these differ in what happens, not in words (W10, W17, and W11's two sou
 | Commit-side `SideState` literals in `status-at-commit.ts`, `status-at-commit-rows.ts`; `commitState` | 16, and 1 function | 0, gone; built in `status-at-side-words.ts` only | 023-98 |
 | Reader sites that map `changedText` | 4 | 0 (the two words files map it) | 023-100 |
 | `proof-green-rows.ts`, `proof-green-run.ts` | 288 lines | deleted | 023-100 |
-| Different `status-at-*` files `proof*.ts` imports | 11 | at most 4 (`status-at.ts`, `status-at-report.ts`, `status-at-run-child.ts`, `status-at-run-outcome.ts`: the entry's types and the gate child's path) | 023-101 |
+| Different `status-at-*` files `proof*.ts` imports | 11 | at most 4 (`status-at.ts`, `status-at-report.ts`, `status-at-run-child.ts`, `status-at-run-outcome.ts`: the entry's types and the gate child's path) | 023-101, and the cleanup with it: the four listing constants both words files print moved to `src/cli/commit-side-listing-words.ts`, and `status-at-unlisted.ts` went with its two functions, which had lost their callers |
 | `status-at-commit-ask.ts`; client code in `status-at-daemons.ts`, `status-at-start.ts` | 3 files | `status-at-commit-ask.ts` deleted; the commit daemon's members in `src/cli/commit-daemon/` | 023-101 |
 | Loops with their own `sleep` in the client and `proof-green.ts` | 4 | 0; 4 rows of one table in `src/cli/wait/` | 023-102 |
 | Copies of "git does not hold it" | 2 (`needsOf`, `commit-start.ts:86-103`) | 1 predicate, the daemon's folder rule an explicit option | 023-103 |
