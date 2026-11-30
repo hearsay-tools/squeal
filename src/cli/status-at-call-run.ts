@@ -1,3 +1,4 @@
+import { storedDurations } from "../core/code/gate/durations.js";
 import { repositoryRootOf } from "../core/daemon/user-config.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import { shellWord } from "../core/text.js";
@@ -5,7 +6,6 @@ import type { WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
 import type { RunRecord } from "../core/types/store-records.js";
-import { storedDurations } from "./code-gate-durations.js";
 import type { CommitAsked } from "./commit-daemon/ask.js";
 import { idOf } from "./commit-daemon/worktree-id.js";
 import type { CallInput } from "./status-at-call.js";

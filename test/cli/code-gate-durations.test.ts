@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { storedDurations } from "../../src/cli/code-gate-durations.js";
+import { storedDurations } from "../../src/core/code/gate/durations.js";
 import { isStoreOpenFailure, openStore } from "../../src/core/store/open.js";
 import { storePaths } from "../../src/core/store/paths.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";

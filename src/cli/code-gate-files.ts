@@ -1,5 +1,6 @@
 import { mergeBase } from "../core/code/gate/changed.js";
 import { type CollectOptions, collectEvidence } from "../core/code/gate/collect.js";
+import { storedDurations } from "../core/code/gate/durations.js";
 import { loadBasePolicy } from "../core/code/gate/policy.js";
 import type { GateAdapters } from "../core/code/gate/runners.js";
 import { resolveScope } from "../core/code/gate/scope.js";
@@ -9,7 +10,6 @@ import { readPolicy } from "../core/daemon/policy.js";
 import { compare } from "../core/fs/compare.js";
 import type { HostLoad } from "../core/retry/load.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
-import { storedDurations } from "./code-gate-durations.js";
 import {
   conditionsOutsideKey,
   effectiveEnvironment,

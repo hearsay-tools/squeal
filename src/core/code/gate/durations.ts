@@ -1,14 +1,14 @@
-import type { StoredObserved } from "../core/code/gate/narrow.js";
-import { resolveCommonDir } from "../core/fs/git-layout.js";
-import { ObservedSets } from "../core/keys/observed.js";
-import { durationOf } from "../core/scheduler/files.js";
-import { Connection } from "../core/store/connection.js";
-import { openReadOnly } from "../core/store/open.js";
-import { storePaths } from "../core/store/paths.js";
-import { SCHEMA_VERSION } from "../core/store/schema.js";
-import { createStore } from "../core/store/store.js";
-import type { AbsolutePath, RelativePath } from "../core/types/common.js";
-import type { TestFileRef } from "../core/types/keys.js";
+import { resolveCommonDir } from "../../fs/git-layout.js";
+import { ObservedSets } from "../../keys/observed.js";
+import { durationOf } from "../../scheduler/files.js";
+import { Connection } from "../../store/connection.js";
+import { openReadOnly } from "../../store/open.js";
+import { storePaths } from "../../store/paths.js";
+import { SCHEMA_VERSION } from "../../store/schema.js";
+import { createStore } from "../../store/store.js";
+import type { AbsolutePath, RelativePath } from "../../types/common.js";
+import type { TestFileRef } from "../../types/keys.js";
+import type { StoredObserved } from "./narrow.js";
 
 /*
  * Spec 020 D17 (row 020-17ab): each selected test file's stored duration,

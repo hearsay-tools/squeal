@@ -7,6 +7,7 @@ import {
 } from "../core/code/coverage/record.js";
 import { BaseRefError, changedFunctions, mergeBase } from "../core/code/gate/changed.js";
 import { type CollectOptions, CollectUsageError } from "../core/code/gate/collect.js";
+import { storedDurations } from "../core/code/gate/durations.js";
 import { evaluate } from "../core/code/gate/evaluate.js";
 import { TeardownWarnings } from "../core/code/gate/evidence.js";
 import { refusedText } from "../core/code/gate/parts-refused.js";
@@ -29,7 +30,6 @@ import type { HostLoad } from "../core/retry/load.js";
 import { shellWord } from "../core/text.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
 import { CODE_GATE_USAGE, parseGateArgs } from "./code-gate-args.js";
-import { storedDurations } from "./code-gate-durations.js";
 import { exceptionsOf } from "./code-gate-exceptions.js";
 import { keptLogsLine, type LogRetention, runLogKeeper } from "./code-gate-log.js";
 import { takeParentPid, watchParent } from "./code-gate-parent.js";

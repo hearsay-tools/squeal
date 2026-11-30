@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { storedDurations } from "../../../src/cli/code-gate-durations.js";
 import { collectEvidence } from "../../../src/core/code/gate/collect.js";
+import { storedDurations } from "../../../src/core/code/gate/durations.js";
 import { narrowRun, type StoredObserved } from "../../../src/core/code/gate/narrow.js";
 import { readScope, resolveScope } from "../../../src/core/code/gate/scope.js";
 import type { ChangedSet } from "../../../src/core/code/gate/types.js";
