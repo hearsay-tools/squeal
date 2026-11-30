@@ -123,13 +123,16 @@ export function decide(side: SideFacts, file: FileFacts): CommitSideState;
 
 Rule order, written once in `decide`:
 
-1. Setup: unreached is not determined; failed is not run (setup); installing is pending (setting up); a changed daemon tree is not comparable for every file.
-2. Listing (rule 5): an unlisted file is absent when the commit's tree lacks it; else the checkout's failure; else the incomplete listing's reason; else no longer listed; else no runner lists it. What the keyer said: absent, changed (not comparable) or its reason.
+1. Setup: a changed daemon tree is not comparable for every file. The other setup phases answer only a file with no row (step 2): a file that has a row reads its key and results whatever the setup says, as `status-at-commit-rows.ts:127,131,172-192` has it; proof's session reads no row until the setup is ready, so every file of it is unlisted then.
+1a. The daemon's refusal (rule 2, the daemon's words), before the row and the key, as both daemon readers have it (`status-at-commit-rows.ts:128-131`, `proof-green-run.ts:143-145`).
+2. Listing (rule 5): an unlisted file reads the setup first (unreached is not determined; failed is not run (setup); installing is pending (setting up)); else it is absent when the commit's tree lacks it; else the checkout's failure; else the incomplete listing's reason; else no longer listed; else no runner lists it. What the keyer said: absent, changed (not comparable) or its reason.
 3. Key (rule 4): unkeyed, then a closure not stored for the key.
 4. Changed tree (rule 1), by the side's fact: not comparable, or go on with `store: false`.
-5. Closure (rule 2): a missing import, then needs.
+5. Closure (rule 2): a missing import, then needs, the call's own check.
 6. Folder (rule 3): only another tree's records is not comparable; otherwise only the tree's own records count.
 7. Records: a readable result; else the ask's or the budget's answer; else pending; else its project's failed setup; else why the daemon kept none; else not selected; else to run (checkout) or no result. Pending comes before the kept reason, as both readers have it today (`status-at-after.ts:44-66`, `proof-green-run.ts:162-164`): a file queued again reads pending, not a stale summary (corrected 2026-11-30 on the worker's question in row 023-96, which also adds an unreached reason for a failed read of the commit's tree, `proof-green.ts:291`).
+
+Corrected 2026-11-30 after the coordinator read row 023-96's `decide` against the four readers (steps 1, 1a and 2 above; pins O1 and O2 of row 023-95 hold both on the unchanged source). The `absent` state carries the keyer's own detail when the keyer said it, so proof prints the keyer's words and builds none. An adapter gathers a fact only where today's reader reads it: a session that stops early (a failed ask, a setup not ready) gathers nothing further, so the order above gives each command its answer without knowing the command.
 
 Invariants a caller must know:
 
