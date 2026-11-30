@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { budgetLine, preRunOptions, wholeProjectText } from "../../src/cli/code-gate-prerun.js";
-import type { BudgetFit, RunEstimate } from "../../src/core/code/gate/estimate.js";
-import type { BasePolicy } from "../../src/core/code/gate/policy.js";
-import type { SelectionSummary } from "../../src/core/code/gate/prerun.js";
+import { budgetLine, wholeProjectText } from "../../src/cli/code-gate-prerun.js";
+import type { BudgetFit } from "../../src/core/code/gate/estimate.js";
 import type { WholeProject } from "../../src/core/code/gate/setup-selection.js";
-import type { ChangedSet } from "../../src/core/code/gate/types.js";
 import type { RelativePath } from "../../src/core/types/common.js";
 
 /*
@@ -67,44 +64,5 @@ describe("budgetLine under the host's load", () => {
     expect(budgetLine({ fit: LOADED, rerun })).toBe(
       "about 2300 s in all at the host's load, over the 1790 s left of the budget. A rerun that fits: squeal code --base main --timeout 4620",
     );
-  });
-});
-
-describe("preRunOptions", () => {
-  it("tells the setup-selection line after the selection, before the runners' estimates", () => {
-    let stderr = "";
-    const options = preRunOptions(
-      { functions: [] } as unknown as ChangedSet,
-      { coverageExclude: [] } as unknown as BasePolicy,
-      (text) => {
-        stderr += text;
-      },
-    );
-    const summary: SelectionSummary = {
-      runners: [
-        { runner: "vitest", files: 1248, run: 1248, known: { store: 0, parts: 0 }, groups: [] },
-      ],
-      leftOut: [],
-      setups: [],
-      unloaded: [],
-      wholeProjects: [whole()],
-    };
-    options.selected?.(summary);
-    const estimate: RunEstimate = {
-      runner: "vitest",
-      seconds: 2300,
-      files: 1248,
-      known: 1248,
-      width: 23,
-      load: { perCpu: 4.6, unscaled: 500 },
-    };
-    options.estimated?.([estimate], 1790, { fit: LOADED });
-    const lines = stderr.trimEnd().split("\n");
-    expect(lines[0]).toBe("squeal code: Vitest: 1248 test files to run");
-    expect(lines[1]).toMatch(/^squeal code: every test file of Vitest project "server" depends on/);
-    expect(lines[2]).toMatch(
-      /^squeal code: Vitest: 1248 test files to run here, up to 23 at once: about 2300 s from their stored durations, scaled by the host's load \(500 s times 4\.6, its one-minute load per CPU\), over the 1790 s left of the budget\. /,
-    );
-    expect(lines).toHaveLength(3);
   });
 });

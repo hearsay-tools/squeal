@@ -1,17 +1,12 @@
-import type { CollectOptions } from "../core/code/gate/collect.js";
 import type { BudgetFit, EstimateLoad, RunEstimate } from "../core/code/gate/estimate.js";
 import type { BudgetTold } from "../core/code/gate/plan.js";
-import type { BasePolicy } from "../core/code/gate/policy.js";
 import type { SelectionSummary } from "../core/code/gate/prerun.js";
 import type { WholeProject } from "../core/code/gate/setup-selection.js";
 import { type ChangedSet, RUNNER_NAMES } from "../core/code/gate/types.js";
-import { createInputMatcher } from "../core/keys/glob.js";
 import { listPaths, plural, shellWord } from "../core/text.js";
 import type { GlobalSetupEntry } from "../core/types/runner.js";
 import type { GateArgs } from "./code-gate-args.js";
 import { leftOutCountText } from "./code-gate-text-left-out.js";
-import type { CliIo } from "./main.js";
-import { statusCommand } from "./status-command.js";
 
 /*
  * Spec 020 D14.4 (row 020-15b, which carries 020-16a): what `squeal code
@@ -114,38 +109,6 @@ export function preRunText(summary: SelectionSummary, changed: ChangedSet): stri
     ...(summary.childMayLoad ?? []).map((path) => childMayLoadLine(path, functions(path))),
   ];
   return lines.map((line) => `squeal code: ${line}\n`).join("");
-}
-
-/**
- * The collector's options that write the selection (D14.4) and the
- * estimate (D17.1) to `stderr` before the first run. A path
- * `coverage.exclude` matches at the base needs no loader, so it gets no
- * line (D6). Row 020-57: the estimate comes after the selection, so its
- * text leads with the selection's projects selected whole.
- */
-export function preRunOptions(
-  changed: ChangedSet,
-  policy: BasePolicy,
-  stderr: (text: string) => void,
-): {
-  readonly selected: (summary: SelectionSummary) => void;
-  readonly excluded: NonNullable<CollectOptions["excluded"]>;
-  readonly estimated: (
-    estimates: readonly RunEstimate[],
-    leftSeconds: number,
-    budget: BudgetTold,
-  ) => void;
-} {
-  let whole: readonly WholeProject[] = [];
-  return {
-    selected: (summary) => {
-      whole = summary.wholeProjects ?? [];
-      stderr(preRunText(summary, changed));
-    },
-    excluded: createInputMatcher(policy.coverageExclude),
-    estimated: (estimates, left, budget) =>
-      stderr(wholeProjectText(whole, budget.fit) + estimateText(estimates, left, budget)),
-  };
 }
 
 /**
@@ -276,16 +239,4 @@ export function rerunCommand(args: GateArgs, squeal: string): (seconds: number) 
     ];
     return `${squeal} code ${words.map(shellWord).join(" ")}`;
   };
-}
-
-/**
- * Rows 020-45 and 020-46: the collector's option that names the rerun
- * command of `args`, run as Squeal runs under `io.env`, in the estimate
- * `preRunOptions` tells (row 020-57 moved the telling there).
- */
-export function estimateOptions(
-  args: GateArgs,
-  io: Pick<CliIo, "env">,
-): Pick<CollectOptions, "rerun"> {
-  return { rerun: rerunCommand(args, statusCommand(io.env ?? process.env)) };
 }
