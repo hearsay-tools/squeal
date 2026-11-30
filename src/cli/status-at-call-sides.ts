@@ -19,7 +19,7 @@ import type { TestFileRef } from "../core/types/keys.js";
 import type { AtArgs } from "./status-at.js";
 import { idOf } from "./status-at-after.js";
 import type { CallInput } from "./status-at-call.js";
-import { askCommit, type CommitAsked, joinCommit } from "./status-at-commit-ask.js";
+import { askCommit, type CommitAsked, joinCommit, wakeCommit } from "./status-at-commit-ask.js";
 import type { AtDaemons, CommitDaemonInput } from "./status-at-daemons.js";
 import { uncommitted } from "./status-at-dirty.js";
 import { type NowRead, SETTING_UP } from "./status-at-now-ask.js";
@@ -160,10 +160,16 @@ export async function joinedCommit(
   const changed = await changedPaths(input.root, input.commit).catch(() => null);
   const change = changed === null ? null : changeOf(changed);
   if (tree === null) return joinCommit(daemons, null, bound);
-  const { rows, unlisted } = await withStores(commonDir, async (main) => ({
-    rows: main?.testFileKeys.list(idOf(tree)) ?? [],
-    unlisted: main !== null && !listingDone(main, idOf(tree)),
-  }));
+  // Row 023-94: a commit daemon whose listing never completed is woken first, as `--run` does.
+  const unlisted = await withStores(
+    commonDir,
+    async (main) => main !== null && !listingDone(main, idOf(tree)),
+  );
+  if (unlisted) await wakeCommit(daemons, tree, askBy);
+  const rows = await withStores(
+    commonDir,
+    async (main) => main?.testFileKeys.list(idOf(tree)) ?? [],
+  );
   const listed = rows
     .filter((row) => row.pending !== null && row.pending !== undefined)
     .map((row) => row.testFile);
@@ -171,7 +177,7 @@ export async function joinedCommit(
   const sources = (paths ?? []).filter(
     (path) => !rows.some((row) => selects([path], row.testFile.path)),
   );
-  return joinCommit(daemons, tree, bound, { listed, paths, sources, change, askBy, unlisted });
+  return joinCommit(daemons, tree, bound, { listed, paths, sources, change, askBy });
 }
 
 /** A commit worktree of this commit and environment whose tree is gone, if the store still holds its daemon's rows. */

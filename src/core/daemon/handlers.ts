@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { CommitAskRequest, CommitReadRequest } from "../types/commit-ask.js";
+import type {
+  CommitAskRequest,
+  CommitReadRequest,
+  CommitWakeRequest,
+} from "../types/commit-ask.js";
 import {
   type AbsolutePath,
   type EpochMs,
@@ -183,7 +187,7 @@ export interface HandlerContext {
    * `status --at --run`, answered from memory. Absent: this daemon serves
    * no commit worktree.
    */
-  readonly commitDesk?: Pick<CommitDesk, "ask" | "read">;
+  readonly commitDesk?: Pick<CommitDesk, "ask" | "read" | "wake">;
 }
 
 interface RunAllState {
@@ -231,16 +235,20 @@ function pingAnswer(context: HandlerContext, recorded: readonly RecordedRequest[
   };
 }
 
-/** Row 023-40c: a commit daemon's ask or read; another daemon says it serves no commit worktree. */
+/**
+ * Row 023-40c: a commit daemon's ask or read; row 023-94: or wake. Another
+ * daemon says it serves no commit worktree.
+ */
 function atAnswer(
   context: HandlerContext,
-  request: CommitAskRequest | CommitReadRequest,
+  request: CommitAskRequest | CommitReadRequest | CommitWakeRequest,
 ): DaemonResponse {
   const desk = context.commitDesk;
   if (desk === undefined) return errorResponse("this daemon serves no commit worktree");
   if (context.phase() === "stopping") return errorResponse("daemon is stopping");
   // D7.2: an ask and a read are activity: the commit daemon does not exit under a waiting call.
   context.onActivity();
+  if (request.type === "commit-wake") return desk.wake();
   return request.type === "commit-ask" ? desk.ask(request) : desk.read(request);
 }
 
@@ -413,6 +421,7 @@ export function createHandlers(context: HandlerContext): DaemonHandler {
       // Row 023-34 (T1): it only takes queued files out, so a stopping daemon takes it too.
       case "commit-ask":
       case "commit-read":
+      case "commit-wake":
         return atAnswer(context, request);
       case "sync": {
         if (context.phase() === "stopping") return errorResponse("daemon is stopping");

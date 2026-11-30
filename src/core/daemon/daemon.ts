@@ -48,7 +48,7 @@ import { ensureBirthMarks } from "../store/state-born.js";
 import { ensureWriteMarkers } from "../store/write-markers.js";
 import { CodeRelay } from "../store-process/relay.js";
 import type { Capacity } from "../types/capacity.js";
-import type { CommitAskRequest } from "../types/commit-ask.js";
+import type { CommitAskRequest, CommitWakeRequest } from "../types/commit-ask.js";
 import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../types/common.js";
 import type {
   DaemonExit,
@@ -616,7 +616,7 @@ class Daemon {
       run: () => this.#run(),
       request: (group, paths, options) => this.#requestGroup(group, undefined, paths, options),
       changed: () => {
-        if (this.#commitStart !== null) this.#desk?.setCommit(this.#commitStart.asks.snapshot());
+        if (this.#commitStart !== null) this.#desk?.setCommit(this.#commitStart.snapshot());
       },
       log: this.#log,
     });
@@ -1528,7 +1528,13 @@ class Daemon {
         },
         ...(this.#commitStart === null
           ? {}
-          : { commitAsk: (request: CommitAskRequest) => this.#commitStart?.asks.ask(request) }),
+          : {
+              // Row 023-94: a `commit-wake` comes down the asks' channel; it keeps no ask.
+              commitAsk: (request: CommitAskRequest | CommitWakeRequest) =>
+                request.type === "commit-wake"
+                  ? this.#commitStart?.wake()
+                  : this.#commitStart?.asks.ask(request),
+            }),
         // Spec 021 D15 (row 021-16): a hook's or a command's writes, in the retried path of D2.
         requestWrite: watch((batch) =>
           this.#writes.write(

@@ -4,7 +4,7 @@ import { heldAt } from "../commit/held.js";
 import { listedDirectory } from "../keys/observed.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { groupView } from "../scheduler/slow.js";
-import type { CommitSetup } from "../types/commit-ask.js";
+import type { CommitSetup, CommitSnapshot } from "../types/commit-ask.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
@@ -51,6 +51,9 @@ export class CommitStart {
   /** Settles once `start` did; an ask kept before `start` waits for it too. */
   readonly #started: Promise<void>;
   #settle: () => void = () => {};
+  /** Row 023-94: the `commit-wake` requests ended, in the order they came. */
+  #wakesEnded = 0;
+  #waking: Promise<void> = Promise.resolve();
   readonly asks: AtAsks;
 
   private readonly ports: CommitStartPorts;
@@ -132,6 +135,33 @@ export class CommitStart {
 
   get setup(): CommitSetup {
     return this.#setup;
+  }
+
+  /** The setup, the asks and the wakes ended, for the socket thread. */
+  snapshot(): CommitSnapshot {
+    const snapshot = this.asks.snapshot();
+    return this.#wakesEnded === 0 ? snapshot : { ...snapshot, wakesEnded: this.#wakesEnded };
+  }
+
+  /**
+   * Row 023-94 (issue #329): a `commit-wake`, which `squeal proof` and
+   * `status --at --wait` send. Once the start settled, a ready daemon
+   * whose listing never completed opens every runner (`#openRunners`);
+   * nothing is selected or queued. Each ends in the order it came, counted
+   * in the snapshot's `wakesEnded`.
+   */
+  wake(): void {
+    this.#waking = this.#waking.then(async () => {
+      try {
+        await this.#started;
+        const { store, worktreeId } = this.ports;
+        if (this.#setup.phase === "ready" && !listingDone(store, worktreeId))
+          await this.#openRunners();
+      } finally {
+        this.#wakesEnded += 1;
+        this.ports.changed();
+      }
+    });
   }
 
   /**

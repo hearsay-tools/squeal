@@ -1150,8 +1150,17 @@ class TierScheduler implements Scheduler {
     }
   }
 
-  /** Row 023-94: an explicit request that opens every runner (`Scheduler.openRunners`). */
+  /**
+   * Row 023-94: an explicit request that opens every runner
+   * (`Scheduler.openRunners`). A listing that failed (`listingFailed`, a
+   * remote refused or lost) is owed again as the start's baseline. A
+   * worktree lists again at its next revision (`refinement.ts`, `lists`);
+   * a commit worktree never gets one: it is a clean checkout of one commit
+   * with no watcher (`NO_WATCH`, `commit-mode.ts`), so nothing but this
+   * request would list it again.
+   */
   openRunners(): Promise<void> {
+    if (this.#ledger?.listingFailed === true) this.#baselineOwed = true;
     return this.#wakeKeying(ALL_RUNNERS);
   }
 

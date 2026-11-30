@@ -1,4 +1,4 @@
-import type { CommitAskRequest, CommitSnapshot } from "../types/commit-ask.js";
+import type { CommitAskRequest, CommitSnapshot, CommitWakeRequest } from "../types/commit-ask.js";
 import type { EpochMs, RelativePath, WorktreeId } from "../types/common.js";
 import type { DaemonPhase, RemoteSleepOutcome, SyncAnswer, SyncRead } from "../types/daemon.js";
 import type {
@@ -135,8 +135,8 @@ export type FromDesk =
     }
   | { readonly type: "hold"; readonly id: string }
   | { readonly type: "remote-sleep"; readonly id: string }
-  /** Row 023-40c: a `status --at --run` call's ask of a commit daemon. */
-  | { readonly type: "commit-ask"; readonly request: CommitAskRequest }
+  /** Row 023-40c: a `status --at --run` call's ask of a commit daemon; row 023-94: or a wake. */
+  | { readonly type: "commit-ask"; readonly request: CommitAskRequest | CommitWakeRequest }
   | { readonly type: "resume" }
   | {
       readonly type: "write";

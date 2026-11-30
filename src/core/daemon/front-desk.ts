@@ -75,7 +75,10 @@ let commitDesk: CommitDesk | null = null;
 function bind(identity: DeskIdentity): void {
   commitDesk =
     identity.commit === true
-      ? new CommitDesk((request) => post({ type: "commit-ask", request }))
+      ? new CommitDesk(
+          (request) => post({ type: "commit-ask", request }),
+          (request) => post({ type: "commit-ask", request }),
+        )
       : null;
   const handle = createHandlers({
     worktreeId: identity.worktreeId,

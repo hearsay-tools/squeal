@@ -106,6 +106,9 @@ export function parseRequest(line: string): DaemonRequest | string {
     case "commit-ask":
     case "commit-read":
       return parseCommitAsk(request);
+    // Row 023-94: a commit daemon's wake carries nothing.
+    case "commit-wake":
+      return { type: "commit-wake" };
     case "promote":
       return parsePromote(request);
     case "focus": {

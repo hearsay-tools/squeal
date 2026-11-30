@@ -8,6 +8,7 @@ import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import { idOf } from "./status-at-after.js";
+import { wakeCommit } from "./status-at-commit-ask.js";
 import type { AtDaemons } from "./status-at-daemons.js";
 
 /*
@@ -79,8 +80,9 @@ export function liveRows(
  * Row 023-94 (issue #329): the named files as `daemonKeyed` reads them,
  * once a commit daemon whose listing never completed (its first wake found
  * no pool free, or its remote was refused or lost) was woken again by a
- * waiting sync of the named paths it does not key (`AtDaemons.wake`), by
- * `by`. A daemon that completed its listing is not asked again.
+ * `commit-wake` (`wakeCommit`: it opens the runners and queues no run, so
+ * nothing runs before D5.2 admits a file), by `by`, when it keys a named
+ * file not. A daemon that completed its listing is not asked again.
  */
 export async function wokenKeyed(
   daemons: AtDaemons,
@@ -97,7 +99,6 @@ export async function wokenKeyed(
   const first = await read();
   const keyed = new Set(first.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
   const missing = [...named].filter((path) => !keyed.has(path)).sort(compare);
-  if (first.done || missing.length === 0 || daemons.wake === undefined) return first.keyed;
-  await daemons.wake(tree, missing, by).catch(() => {});
-  return (await read()).keyed;
+  if (first.done || missing.length === 0) return first.keyed;
+  return (await wakeCommit(daemons, tree, by)) ? (await read()).keyed : first.keyed;
 }

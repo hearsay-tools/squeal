@@ -105,8 +105,6 @@ export interface CommitJoin {
   readonly change: string | null;
   /** Epoch ms by which the readers' query ends (the call's `askBy`). */
   readonly askBy: number;
-  /** Row 023-94: the daemon's listing never completed: the readers' query wakes it first. */
-  readonly unlisted?: boolean;
 }
 
 /**
@@ -144,9 +142,6 @@ async function readersAt(
   join: CommitJoin,
 ): Promise<ReadonlyMap<RelativePath, readonly TestFileRef[]>> {
   if (join.sources.length === 0 || read.setup?.phase !== "ready") return new Map();
-  // Row 023-94: `--wait` wakes a commit daemon whose listing never completed, as `--run` does.
-  if (join.unlisted === true)
-    await daemons.wake?.(tree, join.sources, join.askBy).catch(() => undefined);
   const asked = await daemons.now(tree, join.sources, join.askBy).catch(() => null);
   return asked?.kind === "read" ? (asked.readers ?? new Map()) : new Map();
 }
@@ -166,6 +161,33 @@ function keeper(
   const kept = read.asks.flatMap((ask) => paths.flatMap((path) => ask.readers[path] ?? []));
   const ids = new Set([...kept, ...[...readers.values()].flat()].map(testFileId));
   return (ref) => selects(paths, ref.path) || ids.has(testFileId(ref));
+}
+
+/** How often a wake's end is read. */
+const WAKE_READ_MS = 250;
+
+/**
+ * Row 023-94 (issue #329): one `commit-wake` of the commit daemon of
+ * `tree` (it opens every runner when its listing never completed, and
+ * selects and queues nothing), read until it ended or `deadline` (epoch
+ * ms). Whether it ended; a daemon that refuses the type, or none answering,
+ * is not woken, and the caller reports the reason the store holds.
+ */
+export async function wakeCommit(
+  daemons: AtDaemons,
+  tree: AbsolutePath,
+  deadline: number,
+): Promise<boolean> {
+  if (daemons.commitWake === undefined || Date.now() >= deadline) return false;
+  const wake = await daemons.commitWake(tree, deadline).catch(String);
+  if (typeof wake === "string") return false;
+  for (;;) {
+    const read = await daemons.commitRead(tree, [], deadline).catch(String);
+    if (typeof read === "string") return false;
+    if ((read.wakesEnded ?? 0) >= wake) return true;
+    if (Date.now() >= deadline) return false;
+    await sleep(Math.min(WAKE_READ_MS, Math.max(0, deadline - Date.now())));
+  }
 }
 
 export interface Read {

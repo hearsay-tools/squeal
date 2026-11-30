@@ -5,6 +5,8 @@ import type {
   CommitReadRequest,
   CommitReadResponse,
   CommitSnapshot,
+  CommitWakeRequest,
+  CommitWakeResponse,
 } from "../types/commit-ask.js";
 import { PAYLOAD_SCHEMA_VERSION } from "../types/common.js";
 
@@ -22,11 +24,31 @@ const FIRST: CommitSnapshot = { setup: { phase: "install" }, asks: [] };
 export class CommitDesk {
   #snapshot: CommitSnapshot = FIRST;
   readonly #forwarded = new Set<string>();
+  /** Row 023-94: the wakes forwarded; the main thread ends them in this order. */
+  #wakes = 0;
   /** The worker loads this file with types stripped: no parameter properties. */
   readonly #forward: (request: CommitAskRequest) => void;
+  readonly #forwardWake: (request: CommitWakeRequest) => void;
 
-  constructor(forward: (request: CommitAskRequest) => void) {
+  /** `forwardWake`, row 023-94: a wake's way to the main thread; absent, a wake ends never. */
+  constructor(
+    forward: (request: CommitAskRequest) => void,
+    forwardWake: (request: CommitWakeRequest) => void = () => {},
+  ) {
     this.#forward = forward;
+    this.#forwardWake = forwardWake;
+  }
+
+  /** Row 023-94: forwards a wake to the main thread and answers its number at once. */
+  wake(): CommitWakeResponse {
+    this.#wakes += 1;
+    this.#forwardWake({ type: "commit-wake" });
+    return {
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "commit-wake",
+      wake: this.#wakes,
+    };
   }
 
   /** The main thread's snapshot, at each change. */
@@ -70,6 +92,7 @@ export class CommitDesk {
       setup: this.#snapshot.setup,
       asks,
       ...(this.#snapshot.incomplete === undefined ? {} : { incomplete: this.#snapshot.incomplete }),
+      ...(this.#snapshot.wakesEnded === undefined ? {} : { wakesEnded: this.#snapshot.wakesEnded }),
     };
   }
 }

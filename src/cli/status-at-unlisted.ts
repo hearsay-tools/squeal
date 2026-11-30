@@ -5,11 +5,9 @@ import {
   readRemoteSummary,
   remoteDormant,
 } from "../core/status/remote-status.js";
-import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
+import type { WorktreeId } from "../core/types/common.js";
 import type { Store } from "../core/types/store.js";
 import { listingOutage, outageText } from "./remote-outage-text.js";
-import { keptAlive } from "./status-at-now-ask.js";
-import { syncDaemon } from "./status-sync.js";
 
 /*
  * Row 023-94 (issue #329; spec 023 D7.3, D7.6, spec 026 D14.6, D21.4): a
@@ -19,11 +17,8 @@ import { syncDaemon } from "./status-sync.js";
  * from what the daemon stored, with the texts plain `squeal status` uses,
  * and ends with the retry, which is the call itself: `squeal proof`,
  * `status --at --run` and `status --at --wait` wake the daemon again
- * (`wakeCommit`). `no runner lists it` stays for a completed listing.
+ * (`commit-wake`, `wakeCommit`). `no runner lists it` stays for a completed listing.
  */
-
-/** How often a waking sync polls a daemon that has not answered yet. */
-const WAKE_POLL_MS = 250;
 
 /**
  * What a commit daemon's dormant remote reads: `dormantUnlisted` names a
@@ -63,24 +58,3 @@ export const PROOF_RETRY = "run the same squeal proof again to wake it";
 
 /** The retry of `status --at --run`: the call itself, which wakes the commit daemon again. */
 export const RUN_RETRY = "run the same squeal status --at --run again to wake it";
-
-/**
- * Row 023-94: wakes the commit daemon of `tree` with a waiting sync of
- * `paths` (spec 026 D14.5: a wait on a test-relevant path wakes a dormant
- * remote or a deferred runner, and the answer waits for the listing), by
- * `deadline` (epoch ms). A plain `status --at` read never calls it.
- */
-export async function wakeCommit(
-  tree: AbsolutePath,
-  paths: readonly RelativePath[],
-  deadline: number,
-): Promise<void> {
-  if (paths.length === 0 || Date.now() >= deadline) return;
-  const until = performance.now() + Math.max(0, deadline - Date.now());
-  const sync = syncDaemon(tree, WAKE_POLL_MS, paths, until, "wait");
-  try {
-    if (sync.answered !== undefined) await keptAlive(sync.answered);
-  } finally {
-    sync.stop();
-  }
-}

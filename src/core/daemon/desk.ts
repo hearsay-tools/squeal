@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import type { CommitAskRequest, CommitSnapshot } from "../types/commit-ask.js";
+import type { CommitAskRequest, CommitSnapshot, CommitWakeRequest } from "../types/commit-ask.js";
 import type { RelativePath } from "../types/common.js";
 import type { DaemonPhase, RemoteSleepOutcome, SyncAnswer, SyncRead } from "../types/daemon.js";
 import type {
@@ -86,8 +86,11 @@ export interface DeskEvents {
   readonly requestResume?: () => Promise<void>;
   /** Review 0.1.616 B7: `squeal remote sleep`; absent: the daemon has no remote lane to sleep. */
   readonly requestRemoteSleep?: () => Promise<RemoteSleepOutcome>;
-  /** Row 023-40c (spec 023 D7.3 as amended): a commit daemon's ask; absent: no commit daemon. */
-  readonly commitAsk?: (request: CommitAskRequest) => void;
+  /**
+   * Row 023-40c (spec 023 D7.3 as amended): a commit daemon's ask; row
+   * 023-94: or its wake. Absent: no commit daemon.
+   */
+  readonly commitAsk?: (request: CommitAskRequest | CommitWakeRequest) => void;
   /**
    * Spec 021 D15 (row 021-16): writes a batch a hook or command sent, in
    * the retried path; rejects with why not. Absent, or without
@@ -474,7 +477,9 @@ async function inThread(identity: DeskIdentity, events: DeskEvents): Promise<Fro
   const steps = new MainSteps();
   const { commitAsk } = events;
   const commitDesk =
-    identity.commit === true && commitAsk !== undefined ? new CommitDesk(commitAsk) : null;
+    identity.commit === true && commitAsk !== undefined
+      ? new CommitDesk(commitAsk, commitAsk)
+      : null;
   const server = await createDaemonServer(
     identity.socketPath,
     createHandlers({

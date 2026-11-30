@@ -132,6 +132,31 @@ export interface CommitSnapshot {
    * here does not tell (Vitest), or has not yet.
    */
   readonly incomplete?: Readonly<Record<string, readonly RelativePath[]>>;
+  /**
+   * Row 023-94: how many `commit-wake` requests ended, in the order they
+   * were asked. Absent from a daemon before it, and before the first.
+   */
+  readonly wakesEnded?: number;
+}
+
+/**
+ * Row 023-94 (issue #329): wakes a commit daemon whose listing never
+ * completed (its start's wake found no pool free, or its remote was refused
+ * or lost): it opens every runner (`Scheduler.openRunners`) and selects
+ * and queues nothing. A daemon that listed does nothing. Answered at once;
+ * the wake ended once a read's `wakesEnded` reaches the answer's `wake`. A
+ * daemon before it refuses the type, and the caller reads it as not woken.
+ */
+export interface CommitWakeRequest {
+  readonly type: "commit-wake";
+}
+
+export interface CommitWakeResponse {
+  readonly schemaVersion: PayloadSchemaVersion;
+  readonly ok: true;
+  readonly type: "commit-wake";
+  /** This wake's number, from 1: it ended once `wakesEnded` reaches it. */
+  readonly wake: number;
 }
 
 export interface CommitReadResponse extends CommitSnapshot {

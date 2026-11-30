@@ -3,6 +3,8 @@ import type {
   CommitAskResponse,
   CommitReadRequest,
   CommitReadResponse,
+  CommitWakeRequest,
+  CommitWakeResponse,
 } from "./commit-ask.js";
 import type {
   AbsolutePath,
@@ -328,6 +330,7 @@ export type DaemonRequest =
   | KeepStatusRequest
   | CommitAskRequest
   | CommitReadRequest
+  | CommitWakeRequest
   | RemoteSleepRequest
   | RemoteSleepStatusRequest;
 
@@ -668,6 +671,7 @@ export type DaemonResponse =
   | KeepResponse
   | CommitAskResponse
   | CommitReadResponse
+  | CommitWakeResponse
   | RemoteSleepResponse
   | DaemonErrorResponse;
 

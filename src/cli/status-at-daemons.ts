@@ -14,6 +14,7 @@ import type {
   CommitAskRequest,
   CommitReadRequest,
   CommitReadResponse,
+  CommitWakeRequest,
 } from "../core/types/commit-ask.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
 import { DAEMON_SOCKET_TIMEOUT_MS, type RunGroupPathsRequest } from "../core/types/daemon.js";
@@ -29,7 +30,6 @@ import {
   spawnCommitDaemon,
   worktreeStops,
 } from "./status-at-start.js";
-import { wakeCommit } from "./status-at-unlisted.js";
 import { askWithin, socketBound } from "./wait/socket.js";
 import { runWait } from "./wait/wait.js";
 
@@ -97,11 +97,11 @@ export interface AtDaemons extends RecordedJoins {
     bound: number,
   ): Promise<CommitReadResponse | string>;
   /**
-   * Row 023-94: wakes the commit daemon of `tree` whose listing never
-   * completed (a waiting sync of `paths`, `wakeCommit`), by `deadline`.
-   * Absent: a test's daemons, which never wake one.
+   * Row 023-94: one `commit-wake` of the commit daemon of `tree`: the
+   * wake's number, or why it was not taken (a daemon before it refuses
+   * the type). Absent: a test's daemons, which never wake one.
    */
-  wake?(tree: AbsolutePath, paths: readonly RelativePath[], deadline: number): Promise<void>;
+  commitWake?(tree: AbsolutePath, bound: number): Promise<number | string>;
   /** `--wait` without `--run`: the commit worktree at the resolved `commit` that serves this environment; `null`: none. */
   find(input: CommitDaemonInput): AbsolutePath | null;
   /** The worktree's own daemon, started when none runs, its start ending by `bound`; `null`, or why none serves. */
@@ -193,7 +193,16 @@ export function realDaemons(starts: DaemonStarts = {}): AtDaemons {
     },
     find: findCommitWorktree,
     now: askNow,
-    wake: wakeCommit,
+    async commitWake(tree, bound) {
+      const request: CommitWakeRequest = { type: "commit-wake" };
+      const answer = await askWithin(await socketOf(tree, bound), request, bound);
+      if (answer === null) return "no daemon answered";
+      if ("unanswered" in answer) return `the daemon did not answer${answer.unanswered}`;
+      if (!answer.ok) return answer.error;
+      return answer.type === "commit-wake"
+        ? answer.wake
+        : "the daemon takes no wake (an older Squeal)";
+    },
     async worktree(root, bound = Number.POSITIVE_INFINITY) {
       if (await alive(root)) return null;
       // Review wave-23 S1: the user's stop and command holds stay; nothing is started over them.
