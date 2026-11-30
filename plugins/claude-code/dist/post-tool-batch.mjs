@@ -5450,7 +5450,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.676";
+  if (true) return "0.1.677";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -5564,6 +5564,22 @@ function stoppingNext(stopping, command) {
 }
 function stoppingText(stopping, command, age) {
   return `${stoppingState(stopping, age)}; ${stoppingNext(stopping, command)}`;
+}
+
+// src/core/scheduler/refined.ts
+function refinedMetaKey(worktreeId) {
+  return worktreeMetaKey("refined", worktreeId);
+}
+function readRefined(store, worktreeId) {
+  const raw = store.meta.get(refinedMetaKey(worktreeId));
+  const value = raw === null ? Number.NaN : Number(raw);
+  return Number.isInteger(value) ? value : null;
+}
+function isRefined(store, worktreeId, revision) {
+  return covers(readRefined(store, worktreeId), revision);
+}
+function covers(refined, revision) {
+  return refined === null || revision <= refined;
 }
 
 // src/core/state/file-class.ts
@@ -7477,22 +7493,6 @@ var GROUP_ORDER = {
   edits: [Group.first, Group.catchUp, Group.second],
   turn: [Group.catchUp, Group.second, Group.first]
 };
-
-// src/core/scheduler/refined.ts
-function refinedMetaKey(worktreeId) {
-  return worktreeMetaKey("refined", worktreeId);
-}
-function readRefined(store, worktreeId) {
-  const raw = store.meta.get(refinedMetaKey(worktreeId));
-  const value = raw === null ? Number.NaN : Number(raw);
-  return Number.isInteger(value) ? value : null;
-}
-function isRefined(store, worktreeId, revision) {
-  return covers(readRefined(store, worktreeId), revision);
-}
-function covers(refined, revision) {
-  return refined === null || revision <= refined;
-}
 
 // src/core/scheduler/rekeyed-moves.ts
 var MOVES_RETENTION_MS = 60 * 6e4;
@@ -13824,22 +13824,22 @@ function entriesOf6(value) {
 // src/core/state/lane-reads.ts
 var NO_REQUESTS2 = { narrow: /* @__PURE__ */ new Map(), commit: /* @__PURE__ */ new Map(), requested: /* @__PURE__ */ new Set() };
 function laneReads(store, worktreeId) {
-  const worktree = once2(() => store.worktrees.get(worktreeId) ?? void 0);
+  const worktree = once3(() => store.worktrees.get(worktreeId) ?? void 0);
   const daemon = () => worktree()?.daemon ?? null;
-  const slowActivity = once2(() => readSlowActivity(store, worktreeId));
-  const groupActivities = once2(() => readGroupActivities(store, worktreeId));
+  const slowActivity = once3(() => readSlowActivity(store, worktreeId));
+  const groupActivities = once3(() => readGroupActivities(store, worktreeId));
   return {
     worktree,
     daemon,
-    requests: once2(() => {
+    requests: once3(() => {
       const live = daemon();
       return live === null ? NO_REQUESTS2 : publishedLaneRequests(store, worktreeId, live.startedAt);
     }),
     activity: (group) => group === SLOW_GROUP ? slowActivity() : groupActivities()(group),
-    inTurn: once2(() => consumerInTurn(store, worktreeId))
+    inTurn: once3(() => consumerInTurn(store, worktreeId))
   };
 }
-function once2(read4) {
+function once3(read4) {
   let done = false;
   let value;
   return () => {
@@ -14811,7 +14811,7 @@ var CODE_NOT_JUDGED_MAX = 3;
 function codeReads(store, worktreeId) {
   const failing = /* @__PURE__ */ new Map();
   const edits = /* @__PURE__ */ new Map();
-  const once3 = (cache, read4) => (measures) => measures.flatMap((measure2) => {
+  const once4 = (cache, read4) => (measures) => measures.flatMap((measure2) => {
     const known = cache.get(measure2);
     if (known !== void 0) return known;
     const states = read4(measure2);
@@ -14819,11 +14819,11 @@ function codeReads(store, worktreeId) {
     return states;
   });
   return {
-    failing: once3(
+    failing: once4(
       failing,
       (measure2) => store.states.list(worktreeId, { measure: measure2, outcome: "fail" })
     ),
-    edits: once3(edits, (measure2) => store.states.edits(worktreeId, measure2))
+    edits: once4(edits, (measure2) => store.states.edits(worktreeId, measure2))
   };
 }
 

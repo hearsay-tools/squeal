@@ -11722,7 +11722,7 @@ var isCoverage = (entry2) => entry2.measure !== "complexity";
 function codeReads(store, worktreeId) {
   const failing = /* @__PURE__ */ new Map();
   const edits = /* @__PURE__ */ new Map();
-  const once3 = (cache, read4) => (measures) => measures.flatMap((measure2) => {
+  const once4 = (cache, read4) => (measures) => measures.flatMap((measure2) => {
     const known = cache.get(measure2);
     if (known !== void 0) return known;
     const states = read4(measure2);
@@ -11730,11 +11730,11 @@ function codeReads(store, worktreeId) {
     return states;
   });
   return {
-    failing: once3(
+    failing: once4(
       failing,
       (measure2) => store.states.list(worktreeId, { measure: measure2, outcome: "fail" })
     ),
-    edits: once3(edits, (measure2) => store.states.edits(worktreeId, measure2))
+    edits: once4(edits, (measure2) => store.states.edits(worktreeId, measure2))
   };
 }
 
@@ -13492,7 +13492,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.676";
+  if (true) return "0.1.677";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
