@@ -100,7 +100,9 @@
 #   test/policy/vitest-exclude.test.ts
 #   test/runner-host/remote/settings-start.test.ts
 #   test/scheduler/deferred-keying.test.ts
+#   test/scheduler/dormant-wake-added.test.ts
 #   test/scheduler/stored-affected-walk.test.ts
+#   test/scheduler/wake-hint.test.ts
 #   test/slow/classify.test.ts
 #   test/types.test.ts
 #   Row 010-35: these run real node:test, but they check the scheduler's slots
