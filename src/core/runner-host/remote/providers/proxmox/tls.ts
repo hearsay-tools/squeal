@@ -151,7 +151,7 @@ export interface RawAnswer {
 
 /**
  * One HTTP exchange over a fresh trusted socket. The request is written
- * only once `openTrusted` resolved; `timeoutMs` covers the whole exchange.
+ * only once `openTrusted` resolved; `timeoutMs` bounds the connect and the exchange each.
  */
 export async function exchange(
   endpoint: Endpoint,
