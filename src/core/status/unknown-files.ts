@@ -132,9 +132,12 @@ export function unknownReasons(
       return { reason: `${claimant.worktree.root}'s daemon is running its key` };
     if (count > 0) return { reason: null };
     // Row 011-443 (gh-142): keyed after the last listing, which queues it.
+    // Review 0.1.677 S1: the revision that keyed it, which may precede the listing target.
     if (pendingListing() && keyedUnlisted(row, refined(), count)) {
+      const queues =
+        row.revision === latest() ? "its listing" : `the listing of revision ${latest()}`;
       return {
-        reason: `revision ${latest()}, which keys it, is not listed yet; its listing queues it`,
+        reason: `revision ${row.revision}, which keys it, is not listed yet; ${queues} queues it`,
       };
     }
     return {

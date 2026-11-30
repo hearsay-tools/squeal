@@ -4,7 +4,7 @@ import type { EpochMs, RevisionNumber } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { NamedLint } from "../core/types/lint-delivery.js";
 import type { CliIo } from "./main.js";
-import { type DiscoveryProgress, pendingPaths } from "./named-discovery.js";
+import { type AddedPath, type DiscoveryProgress, pendingPaths } from "./named-discovery.js";
 import { fileEntry, type NamedFileEntry } from "./named-file-lines.js";
 import { namedPathLines } from "./named-path-lines.js";
 import type { NamedPath, NamedSelection } from "./named-selection.js";
@@ -121,8 +121,13 @@ export interface SelectionUnknown {
   readonly revision?: RevisionNumber | null;
   /** Row 011-443, `pending-discovery` only: the named paths it holds (`NamedPath.kind`). */
   readonly pending?: readonly string[];
-  /** Row 011-443, `pending-discovery` only: of `pending`, those the revision adds. */
+  /**
+   * Row 011-443, `pending-discovery` only: of `pending`, those a revision not
+   * listed yet adds, `revision` or an earlier pending one (review 0.1.677 S1).
+   */
   readonly adds?: readonly string[];
+  /** Review 0.1.677 S1, `pending-discovery` only: `adds`, each with the revision that adds it. */
+  readonly addedAt?: readonly AddedPath[];
   /** Row 011-443, `pending-discovery` only: the listing's progress so far; `null`: not read. */
   readonly progress?: DiscoveryProgress | null;
   /**
@@ -184,6 +189,7 @@ function discoveryOf(selection: NamedSelection): { unknown?: SelectionUnknown } 
       revision: unlisted.paths === undefined ? unlisted.revision : null,
       pending,
       adds: unlisted.adds ?? [],
+      addedAt: unlisted.addedAt ?? [],
       progress: unlisted.progress ?? null,
     },
   };
