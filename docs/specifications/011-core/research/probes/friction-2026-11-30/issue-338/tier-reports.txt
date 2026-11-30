@@ -1,0 +1,43 @@
+run 71e2a9bf end completed durationMs 36553 files 29
+   13771 packages/<reporting-repo>/src/delegation/service-supervised-worker.test.ts
+   9344 packages/<reporting-repo>/src/delegation/service-destroy-cadence.test.ts
+   8399 packages/<reporting-repo>/src/delegation/destruction-results.test.ts
+   8381 packages/<reporting-repo>/src/workflows/worker-destroy.test.ts
+   7787 packages/<reporting-repo>/src/delegation/service-fail-start-release.test.ts
+   6889 packages/<reporting-repo>/src/delegation/service.test.ts
+   5932 packages/<reporting-repo>/src/workflows/worker-destroy-orphaned-generation.test.ts
+   5388 packages/<reporting-repo>/src/workflows/worker-destroy-process-holders.test.ts
+   5329 packages/<reporting-repo>/src/delegation/service-destroy-recovery.test.ts
+   4131 packages/<reporting-repo>/src/delegation/service-shared-workspace-engine.test.ts
+   3457 packages/<reporting-repo>/src/delegation/cli.test.ts
+   3352 packages/<reporting-repo>/src/index-run-slots.test.ts
+   3310 packages/<reporting-repo>/src/delegation/results.test.ts
+   2631 packages/<reporting-repo>/src/server/run-relationships.test.ts
+   2044 packages/<reporting-repo>/src/delegation/routes.test.ts
+   1878 packages/<reporting-repo>/src/delegation/service-engine.test.ts
+   1845 packages/<reporting-repo>/src/server/delegation-cleanup.test.ts
+   1778 packages/<reporting-repo>/src/delegation/destruction-results-engine.test.ts
+   1556 packages/<reporting-repo>/src/delegation/explicit-comparison.test.ts
+   1460 packages/<reporting-repo>/src/delegation/service-shared-workspace.test.ts
+   1378 packages/<reporting-repo>/src/delegation/routes-engine.test.ts
+   1118 packages/<reporting-repo>/src/delegation/task-access.test.ts
+   954 packages/<reporting-repo>/src/delegation/message-cli.test.ts
+   954 packages/<reporting-repo>/src/delegation/collect-removal-case.test.ts
+   919 packages/<reporting-repo>/src/delegation/cli-engine.test.ts
+   903 packages/<reporting-repo>/src/delegation/task-access-engine.test.ts
+   485 packages/<reporting-repo>/src/contract-owner-imports.test.ts
+   450 packages/<reporting-repo>/src/workflows/delegation-integration-spawn-idempotency.test.ts
+   326 packages/<reporting-repo>/src/home/display-surfaces.test.ts
+run c0c4e6b9 end completed durationMs 569 files 4
+   242 packages/<reporting-repo>/src/workflows/run/native-timer-tool.test.ts
+   210 packages/<reporting-repo>/src/ci-wait/wait-tool-jobs.test.ts
+   193 packages/<reporting-repo>/src/core/agent-profiles.test.ts
+   191 packages/<reporting-repo>/src/core/conversation-answer-delivery-registration.test.ts
+run 5c0dfd44 end completed durationMs 73529 files 193
+   2643 packages/<reporting-repo>/src/features/mcp/http.integration.test.ts
+   2560 packages/<reporting-repo>/src/core/owned-attach-placement.test.ts
+   2540 packages/<reporting-repo>/src/core/workflow-autonomous-native-questions-parity.test.ts
+   2431 packages/<reporting-repo>/src/workflows/native-session-continue.test.ts
+   2320 packages/<reporting-repo>/src/workflows/worker-wait-fixture.test.ts
+run 997809c4 end completed durationMs 8596 files 1
+   8505 packages/<reporting-repo>/src/workflows/delegation-integration-reviewed-integration.test.ts

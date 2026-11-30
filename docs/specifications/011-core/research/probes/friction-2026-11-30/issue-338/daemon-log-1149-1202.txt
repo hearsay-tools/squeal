@@ -1,0 +1,116 @@
+2026-11-30T11:49:11.108Z [1101930] squeal daemon: remote agent37: run proven over 533 paths
+2026-11-30T11:49:11.695Z [1101930] squeal daemon: node@82w2ib8crg.agent37.app: Node v26.13.0; Squeal 0.1.675 present
+2026-11-30T11:49:12.870Z [1101930] squeal daemon: node@82w2ib8crg.agent37.app: tree of 5647 files, 0 sent (0.0 MiB, 0.0 MiB on the wire)
+2026-11-30T11:49:13.931Z [1101930] squeal daemon: remote agent37: connected (Node v26.13.0), not yet compared
+2026-11-30T11:49:14.343Z [1101930] squeal daemon: remote agent37: edit runs and planning of vitest go there (Node v26.13.0; environment equal)
+2026-11-30T11:49:16.158Z [1101930] squeal daemon: remote agent37: run proven over 118 paths
+2026-11-30T11:49:16.158Z [1101930] squeal daemon: remote agent37: edit runs of vitest go there; proven at 2026-11-30T11:49:16.158Z (blob ids equal before and after)
+2026-11-30T11:49:44.843Z [1101930] squeal daemon: remote agent37: run proven over 155 paths
+2026-11-30T11:50:09.900Z [1101930] squeal daemon: node@82w2ib8crg.agent37.app: Node v26.13.0; Squeal 0.1.675 present
+2026-11-30T11:50:10.241Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:50:10.578Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:50:10.774Z [1101930] squeal daemon: node@82w2ib8crg.agent37.app: tree of 5647 files, 0 sent (0.0 MiB, 0.0 MiB on the wire)
+2026-11-30T11:50:11.855Z [1101930] squeal daemon: remote agent37: connected (Node v26.13.0), not yet compared
+2026-11-30T11:50:12.151Z [1101930] squeal daemon: remote agent37: on its machine, the background ceiling refused a backlog tier: 3.1 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-11-30T11:50:12.273Z [1101930] squeal daemon: remote agent37: edit runs and planning of vitest go there (Node v26.13.0; environment equal)
+2026-11-30T11:50:13.645Z [1101930] squeal daemon: remote agent37: run proven over 155 paths
+2026-11-30T11:50:13.749Z [1101930] squeal daemon: remote agent37: run proven over 10 paths
+2026-11-30T11:50:14.923Z [1101930] squeal daemon: remote agent37: run proven over 9 paths
+2026-11-30T11:50:15.075Z [1101930] squeal daemon: remote agent37: run proven over 118 paths
+2026-11-30T11:50:15.075Z [1101930] squeal daemon: remote agent37: edit runs of vitest go there; proven at 2026-11-30T11:50:15.075Z (blob ids equal before and after)
+2026-11-30T11:50:15.447Z [1101930] squeal daemon: remote agent37: run proven over 10 paths
+2026-11-30T11:50:26.810Z [1101930] squeal daemon: long write: store.sqlite write lock held 1466 ms by reconcileBatch < process.processTicksAndRejections < #pass; 11769 rows written
+2026-11-30T11:50:42.173Z [1101930] squeal daemon: long write: store.sqlite write lock held 1520 ms by storeClosures < applyRunnerPart < process.processTicksAndRejections; 2371 rows written
+2026-11-30T11:50:42.523Z [1101930] squeal daemon: the background ceiling refused a backlog tier: 15.6 busy CPUs, ceiling 12 (0.75 of 16 CPUs)
+2026-11-30T11:50:42.523Z [1101930] squeal daemon: the pool refused the node-test lane's tier: it waits for CPU (16 of 16 cores in use; Squeal's daemons hold 1 of 8 test slots); the daemon asks again every 2 s
+2026-11-30T11:50:46.104Z [1101930] squeal daemon: remote agent37: run proven over 590 paths
+2026-11-30T11:50:47.507Z [1101930] squeal daemon: remote agent37: run proven over 402 paths
+2026-11-30T11:50:49.109Z [1101930] squeal daemon: remote agent37: run proven over 610 paths
+2026-11-30T11:50:51.213Z [1101930] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T11:50:55.375Z [1101930] squeal daemon: code store: last minute: 6 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T11:51:00.158Z [1101930] squeal daemon: the background ceiling let a backlog tier start after 18 s and 21 refused looks
+2026-11-30T11:51:00.158Z [1101930] squeal daemon: the pool granted the node-test lane's tier after 18 s of waiting for CPU
+2026-11-30T11:51:00.394Z [1101930] squeal daemon: remote agent37: run proven over 733 paths
+2026-11-30T11:51:01.192Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:51:01.409Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:51:01.675Z [1101930] squeal daemon: remote agent37: run proven over 9 paths
+2026-11-30T11:51:04.187Z [1101930] squeal daemon: remote agent37: run proven over 10 paths
+2026-11-30T11:51:04.248Z [1101930] squeal daemon: remote agent37: run proven over 10 paths
+2026-11-30T11:51:25.245Z [1101930] squeal daemon: the background ceiling refused a backlog tier: 15.2 busy CPUs, ceiling 12 (0.75 of 16 CPUs)
+2026-11-30T11:51:25.245Z [1101930] squeal daemon: the pool refused the node-test lane's tier: it waits for CPU (15 of 16 cores in use; Squeal's daemons hold 3 of 8 test slots); the daemon asks again every 2 s
+2026-11-30T11:51:26.238Z [1101930] squeal daemon: the background ceiling let a backlog tier start after 1 s and 1 refused look
+2026-11-30T11:51:26.238Z [1101930] squeal daemon: the pool granted the node-test lane's tier after 1 s of waiting for CPU
+2026-11-30T11:51:26.808Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:51:26.989Z [1101930] squeal daemon: remote agent37: run proven over 489 paths
+2026-11-30T11:51:51.214Z [1101930] squeal daemon: hook writes: 7 taken, queue wait p95 48 ms max 48 ms
+2026-11-30T11:51:52.213Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:51:55.375Z [1101930] squeal daemon: code store: last minute: 2 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T11:52:35.557Z [1101930] squeal daemon: node@82w2ib8crg.agent37.app: git history brought to 441d0a915496260429c2881ce78a1cc7180bbf45
+2026-11-30T11:52:36.378Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:52:36.543Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:52:36.899Z [1101930] squeal daemon: remote agent37: run proven over 9 paths
+2026-11-30T11:52:39.056Z [1101930] squeal daemon: remote agent37: run proven over 10 paths
+2026-11-30T11:52:41.269Z [1101930] squeal daemon: remote agent37: run proven over 804 paths
+2026-11-30T11:52:41.424Z [1101930] squeal daemon: remote agent37: run proven over 10 paths
+2026-11-30T11:52:42.648Z [1101930] squeal daemon: remote agent37: run proven over 117 paths
+2026-11-30T11:52:51.213Z [1101930] squeal daemon: hook writes: 3 taken, queue wait p95 2 ms max 2 ms
+2026-11-30T11:52:55.376Z [1101930] squeal daemon: code store: last minute: 3 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T11:53:08.357Z [1101930] squeal daemon: remote agent37: on its machine, the background ceiling refused a backlog tier: 3.5 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-11-30T11:53:08.598Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:53:09.292Z [1101930] squeal daemon: remote agent37: run proven over 651 paths
+2026-11-30T11:53:10.458Z [1101930] squeal daemon: remote agent37: on its machine, the background ceiling refused a backlog tier: 3.1 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-11-30T11:53:10.821Z [1101930] squeal daemon: remote agent37: run proven over 117 paths
+2026-11-30T11:53:10.941Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:53:11.386Z [1101930] squeal daemon: remote agent37: run proven over 10 paths
+2026-11-30T11:53:13.241Z [1101930] squeal daemon: remote agent37: run proven over 9 paths
+2026-11-30T11:53:13.739Z [1101930] squeal daemon: remote agent37: run proven over 10 paths
+2026-11-30T11:53:42.114Z [1101930] squeal daemon: the background ceiling refused a backlog tier: 14.8 busy CPUs, ceiling 12 (0.75 of 16 CPUs)
+2026-11-30T11:53:42.115Z [1101930] squeal daemon: the pool refused the node-test lane's tier: it waits for CPU (15 of 16 cores in use; Squeal's daemons hold 0 of 8 test slots); the daemon asks again every 2 s
+2026-11-30T11:53:49.641Z [1101930] squeal daemon: the background ceiling let a backlog tier start after 8 s and 2 refused looks
+2026-11-30T11:53:49.641Z [1101930] squeal daemon: the pool granted the node-test lane's tier after 8 s of waiting for CPU
+2026-11-30T11:53:49.653Z [1101930] squeal daemon: the background ceiling refused a backlog tier: 19 busy CPUs, ceiling 12 (0.75 of 16 CPUs)
+2026-11-30T11:53:49.653Z [1101930] squeal daemon: the pool refused the node-test lane's tier: it waits for CPU (16 of 16 cores in use; Squeal's daemons hold 0 of 8 test slots); the daemon asks again every 2 s
+2026-11-30T11:53:49.725Z [1101930] squeal daemon: remote agent37: run proven over 623 paths
+2026-11-30T11:53:50.693Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:53:50.961Z [1101930] squeal daemon: the background ceiling let a backlog tier start after 1 s and 3 refused looks
+2026-11-30T11:53:50.961Z [1101930] squeal daemon: the pool granted the node-test lane's tier after 1 s of waiting for CPU
+2026-11-30T11:53:50.972Z [1101930] squeal daemon: the background ceiling refused a backlog tier: 19 busy CPUs, ceiling 12 (0.75 of 16 CPUs)
+2026-11-30T11:53:50.972Z [1101930] squeal daemon: the pool refused the node-test lane's tier: it waits for CPU (16 of 16 cores in use; Squeal's daemons hold 0 of 8 test slots); the daemon asks again every 2 s
+2026-11-30T11:53:51.213Z [1101930] squeal daemon: hook writes: 3 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T11:53:51.998Z [1101930] squeal daemon: the background ceiling let a backlog tier start after 1 s and 2 refused looks
+2026-11-30T11:53:51.999Z [1101930] squeal daemon: the pool granted the node-test lane's tier after 1 s of waiting for CPU
+2026-11-30T11:53:52.008Z [1101930] squeal daemon: the background ceiling refused a backlog tier: 19 busy CPUs, ceiling 12 (0.75 of 16 CPUs)
+2026-11-30T11:53:52.008Z [1101930] squeal daemon: the pool refused the node-test lane's tier: it waits for CPU (16 of 16 cores in use; Squeal's daemons hold 0 of 8 test slots); the daemon asks again every 2 s
+2026-11-30T11:53:53.048Z [1101930] squeal daemon: the background ceiling let a backlog tier start after 1 s and 2 refused looks
+2026-11-30T11:53:53.048Z [1101930] squeal daemon: the pool granted the node-test lane's tier after 1 s of waiting for CPU
+2026-11-30T11:53:53.068Z [1101930] squeal daemon: the background ceiling refused a backlog tier: 12.7 busy CPUs, ceiling 12 (0.75 of 16 CPUs)
+2026-11-30T11:53:53.069Z [1101930] squeal daemon: the pool refused the node-test lane's tier: it waits for CPU (13 of 16 cores in use; Squeal's daemons hold 0 of 8 test slots); the daemon asks again every 2 s
+2026-11-30T11:53:53.119Z [1101930] squeal daemon: remote agent37: run proven over 9 paths
+2026-11-30T11:53:53.793Z [1101930] squeal daemon: remote agent37: run proven over 8 paths
+2026-11-30T11:53:53.830Z [1101930] squeal daemon: the background ceiling let a backlog tier start after 1 s and 4 refused looks
+2026-11-30T11:53:53.830Z [1101930] squeal daemon: the pool granted the node-test lane's tier after 1 s of waiting for CPU
+2026-11-30T11:53:54.008Z [1101930] squeal daemon: remote agent37: run proven over 555 paths
+2026-11-30T11:53:54.600Z [1101930] squeal daemon: remote agent37: run proven over 10 paths
+2026-11-30T11:53:55.376Z [1101930] squeal daemon: code store: last minute: 9 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T11:53:55.578Z [1101930] squeal daemon: remote agent37: run proven over 117 paths
+2026-11-30T11:53:56.815Z [1101930] squeal daemon: remote agent37: run proven over 10 paths
+2026-11-30T11:53:57.132Z [1101930] squeal daemon: busy, heap in use 507 MiB over twice the last live size of 243 MiB: a last-resort GC took private memory from 806 to 556 MiB in a 297 ms pause; 328 MiB of heap in use after it
+2026-11-30T11:54:33.691Z [1101930] squeal daemon: long write wait: hook write waited 260 ms for the daemon main thread
+2026-11-30T11:54:42.996Z [1101930] squeal daemon: node@82w2ib8crg.agent37.app: git history brought to fe0fa8aec19239a5efbe8167dfa5a133b2344e2c
+2026-11-30T11:54:51.216Z [1101930] squeal daemon: hook writes: 5 taken, queue wait p95 260 ms max 260 ms
+2026-11-30T11:55:20.633Z [1101930] squeal daemon: remote agent37: run proven over 1023 paths
+2026-11-30T11:55:27.727Z [1101930] squeal daemon: remote agent37: run proven over 591 paths
+2026-11-30T11:55:28.199Z [1101930] squeal daemon: long write: store.sqlite write lock held 343 ms by startTier < act < startNext; 4981 rows written
+2026-11-30T11:55:51.217Z [1101930] squeal daemon: hook writes: 9 taken, queue wait p95 11 ms max 11 ms
+2026-11-30T11:56:44.177Z [1101930] squeal daemon: remote agent37: run proven over 1588 paths
+2026-11-30T11:56:45.747Z [1101930] squeal daemon: long write: store.sqlite write lock held 1270 ms by #write < #record < process.processTicksAndRejections; 7210 rows written
+2026-11-30T11:56:51.216Z [1101930] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T11:56:55.123Z [1101930] squeal daemon: remote agent37: run proven over 731 paths
+2026-11-30T11:56:59.522Z [1101930] squeal daemon: remote agent37: run proven over 747 paths
+2026-11-30T11:56:59.893Z [1101930] squeal daemon: long write: store.sqlite write lock held 252 ms by startTier < act < startNext; 4109 rows written
+2026-11-30T11:57:51.217Z [1101930] squeal daemon: hook writes: 1 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T11:59:51.217Z [1101930] squeal daemon: hook writes: 6 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T12:00:51.216Z [1101930] squeal daemon: hook writes: 3 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T12:01:31.127Z [1101930] squeal daemon: remote agent37: run proven over 1511 paths
+2026-11-30T12:01:32.236Z [1101930] squeal daemon: long write: store.sqlite write lock held 906 ms by #write < #record < process.processTicksAndRejections; 6006 rows written
+2026-11-30T12:01:51.217Z [1101930] squeal daemon: hook writes: 10 taken, queue wait p95 27 ms max 27 ms

@@ -1,0 +1,4 @@
+direct readers of worker-cleanup.ts (static grep): 27
+in the 29-file tier at 11:54:39: 24
+not in it: packages/<reporting-repo>/src/delegation/worker-cleanup.test.ts, packages/<reporting-repo>/src/workflows/ci-wait-refusal.test.ts, packages/<reporting-repo>/src/workflows/delegation-integration-reviewed-integration.test.ts
+tier files that are not worker-cleanup readers: packages/<reporting-repo>/src/contract-owner-imports.test.ts, packages/<reporting-repo>/src/delegation/message-cli.test.ts, packages/<reporting-repo>/src/home/display-surfaces.test.ts, packages/<reporting-repo>/src/index-run-slots.test.ts, packages/<reporting-repo>/src/workflows/delegation-integration-spawn-idempotency.test.ts

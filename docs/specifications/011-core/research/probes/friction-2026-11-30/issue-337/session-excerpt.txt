@@ -1,0 +1,16 @@
+Agent session record of the reporting task (W337), Squeal-related events only. Times UTC.
+The issue says the failure was at about 12:00Z; the record puts it at 11:45:31-11:46:07Z
+(the host's uptime prints local time, CET, one hour ahead).
+
+11:41:50.094  store: worktrees.daemon_started_at for W337 (serving from 11:41:51.911)
+11:45:20.756  store: revision 8 (last content revision before the commit)
+11:45:31.104  tool call starts: git commit; git fetch origin main; git merge origin/main; npm run prepr
+11:45:36.899  daemon log: "git history brought to 622cdbe8d..." (the new commit reached the remote runner)
+11:46:07.844  tool result (36.7 s after the call started, commit + fetch + merge + the whole pre-PR gate):
+                "prepr: FAIL"
+                "- FAIL: Squeal: `squeal status --wait` exited 1 without a readable result at load 17.9 on 16 cores,
+                   so the test and lint results are unknown. Run `squeal status`, then prepr again."
+                "- pass: lint: Squeal's lint is unavailable (squeal status was unreadable), so prepr ran `npm run lint`"
+                (no Squeal output lines follow the FAIL line: the captured stdout+stderr tail was empty)
+11:46:27.438  tool call starts: uptime; npm run prepr   (uptime: "12:46:27 up 4 days, load average: 17.50, 9.84, 6.03")
+11:47:14.839  tool result: "prepr: PASS ... - pass: Squeal: 117 affected test file(s) current and passing; lint clean"

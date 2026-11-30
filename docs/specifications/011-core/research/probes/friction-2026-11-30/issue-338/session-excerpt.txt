@@ -1,0 +1,25 @@
+Agent session record of the reporting task (W338), Squeal-related events only. Times UTC.
+
+11:47:33.526  store: revision 8 (packages/<reporting-repo>/src/delegation/worker-cleanup.ts), which the named file imports directly
+11:48:05.126  store: revision 9 (worker-cleanup.ts again)
+11:50:25.343  store: revision 12 (packages/<reporting-repo>/src/ci-wait/client.ts), a widely imported file
+11:53:42.268  store: revision 17, the last content revision before the pre-PR run
+11:54:31.768  tool call: git commit --amend (head fe0fa8aec); start `npm run prepr` as a background job (started 11:54:32)
+11:54:39.852  store runs: a 29-file vitest tier starts (ends 11:55:20.740); the named file is not in it
+11:55:26.564  store runs: a 4-file tier (ends 11:55:27.795)
+11:55:27.877  store runs: a 200-file vitest tier starts (ends 11:56:44.478); the named file is not in it
+~11:56:3x     prepr's 120 s budget ends (job started 11:54:32; the job's own log was deleted with the task's scratch dir)
+11:56:39.984  prepr report read by the agent:
+                "- FAIL: Squeal had no result within 120 s for these edited test files or direct readers of a changed file:
+                   packages/<reporting-repo>/src/workflows/delegation-integration-reviewed-integration.test.ts."
+                "- pending: 521 transitively affected test file(s) have no result (174 ended at revision 17, awaiting the
+                   tier's final checks and 23 files not reported ended as of 12; 324 queued behind the vitest tier of 200
+                   test files running since 12; 23 in the vitest tier of 200 test files running since 12); CI decides."
+              ("since 12" is the caller cutting a local clock time such as 12:55:27 CET at its colon: the 200-file tier
+               started 11:55:27Z)
+11:56:42.827  tool call: squeal status --wait 300000 <the named file>
+11:56:45.758  store runs: the named file runs alone (run 997809c4, 8.5 s of test time; ends 11:56:55.193)
+11:56:58.888  tool result: "Named test files at revision 17: no known failures; 1 test file, each with a current result, after 15.8 s.
+                Worktree: known failures 0; not current: 437 of 2147 test files (4 running, 327 queued, 101 on request, 5 unknown)"
+11:56:59.661  store runs: a 161-file tier starts (ends 12:01:31)
+11:57:01.942  second `npm run prepr` starts; 11:59:05.849 "prepr: PASS" (327 transitively affected files still pending)

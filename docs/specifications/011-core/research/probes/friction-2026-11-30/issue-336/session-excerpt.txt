@@ -1,0 +1,18 @@
+Agent session record of the reporting task (W336), Squeal-related events only. Times UTC.
+Commands are shortened to their Squeal part; the edit itself (a Python string replace) is omitted.
+
+12:15:35.599  daemon log: "daemon stopped: no session registered for 3 s after its last one ended"
+12:29:35.603  SessionStart hook (resume): "SQUEAL · registered at revision 7 / Revision 7 (...): A daemon is starting; results are as of revision 7."
+12:29:35.691  store: worktrees.daemon_started_at for W336
+12:29:43.687  tool call starts: <edit .github/scripts/friction-intake.test.cjs>; squeal status --wait 60000 .github/scripts/friction-intake.test.cjs 2>/dev/null | sed -n 3,4p
+12:29:44.065  file mtime of .github/scripts/friction-intake.test.cjs (store file_hashes and the file on disk agree)
+12:29:50.565  daemon log: "long write: store.sqlite write lock held 12435 ms by #write < Ledger.commit < deferredStart; 82775 rows written"
+12:30:47.275  tool result (63.6 s after the call started): lines 3-4 only, because of `sed -n 3,4p`:
+                "Current (1):"
+                "  1 pass: root:test:unit: .github/scripts/friction-intake.test.cjs"
+              (lines 1-2 of the output, which carry the revision header, were cut by the caller's sed)
+12:30:49.845  tool call starts: sleep 5; squeal status --wait 60000 .github/scripts/friction-intake.test.cjs | head -5
+12:30:53.723  store: revision 8 recorded (trigger watch; change .github/scripts/friction-intake.test.cjs 159a146 -> 2b93480)
+12:30:54.963  daemon log: "serving <worktree-336> on <runtime-dir>/squeal-cd60aaab3303c68c.sock"
+12:31:06.370  store: transition pass -> fail for the file's check 68980 at revision 8
+12:31:11.289  tool result: "Revision: 8 · 8df28e6d + 1, dirty / Selected: ... / FAIL [root:test:unit] ... observed at revision 8, current"

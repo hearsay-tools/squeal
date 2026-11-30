@@ -1,0 +1,40 @@
+checks 23
+2026-11-30T11:45:12.385Z rev 2 pass x22 commit 1c6dfc21a dirty 1 run f4f034a6
+2026-11-30T11:45:12.385Z rev 2 fail x1 commit 1c6dfc21a dirty 1 run f4f034a6
+2026-11-30T11:45:22.288Z rev 3 pass x23 commit 1c6dfc21a dirty 1 run 465e7018
+2026-11-30T11:50:46.551Z rev 6 pass x22 commit d3d0a19ea dirty 1 run 0ac9a831
+2026-11-30T11:50:46.551Z rev 6 fail x1 commit d3d0a19ea dirty 1 run 0ac9a831
+2026-11-30T11:51:06.958Z rev 7 pass x23 commit d3d0a19ea dirty 1 run 7d4c7d4d
+2026-11-30T12:31:07.046Z rev 8 pass x22 commit 8df28e6dd dirty 1 run 7d6dbfc1
+2026-11-30T12:31:07.046Z rev 8 fail x1 commit 8df28e6dd dirty 1 run 7d6dbfc1
+2026-11-30T12:31:29.548Z rev 10 pass x23 commit 8df28e6dd dirty 1 run ccc4e75c
+known 21121 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21128 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21129 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21130 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21131 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21132 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21133 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21134 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21135 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21136 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21137 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21141 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21142 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 21152 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 22582 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 22590 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 27534 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 27535 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 27536 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 39703 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 47739 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 48751 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+known 68980 pass current null 1970-01-01T00:00:00.010Z 8df28e6dd own null
+key root:test:unit 10 99881c3ca9d6 null
+transition 68980 first-seen-fail null -> fail rev 2 2026-11-30T11:45:12.421Z
+transition 68980 fail-to-pass fail -> pass rev 3 2026-11-30T11:45:22.304Z
+transition 68980 pass-to-fail pass -> fail rev 6 2026-11-30T11:50:45.848Z
+transition 68980 fail-to-pass fail -> pass rev 7 2026-11-30T11:51:06.978Z
+transition 68980 pass-to-fail pass -> fail rev 8 2026-11-30T12:31:06.370Z
+transition 68980 fail-to-pass fail -> pass rev 10 2026-11-30T12:31:29.559Z
