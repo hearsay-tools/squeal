@@ -2,6 +2,7 @@ import type { TestFileRef } from "../types/keys.js";
 import type { NodeTestProject, PolicyInputs, PytestProject } from "../types/policy.js";
 import type { JestProject } from "../types/policy-jest.js";
 import type { RunOptions } from "../types/runner.js";
+import { KINDS, type RunnerKind } from "../types/runner-kinds.js";
 import type { WireCoverageRun } from "./coverage-wire.js";
 
 /*
@@ -20,8 +21,8 @@ export const RUNNER_HOST_PROTOCOL = 1;
 export const MARKER = "\u0001squeal-runner-host ";
 
 /** The runners a host builds (spec 021 D8: Vitest first; node:test and pytest, row 021-12; Jest, spec 028 D6). */
-export const HOST_RUNNERS = ["vitest", "node-test", "pytest", "jest"] as const;
-export type HostRunner = (typeof HOST_RUNNERS)[number];
+export const HOST_RUNNERS = KINDS;
+export type HostRunner = RunnerKind;
 
 /** The requests a host answers, each once. */
 export type HostMethod =

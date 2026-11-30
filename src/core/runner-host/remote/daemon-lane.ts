@@ -13,6 +13,7 @@ import type { RemoteSleepOutcome } from "../../types/daemon.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
 import type { Policy } from "../../types/policy.js";
 import { BESIDE_LANE_PREFIX, isSlowLane, type RunnerAdapter } from "../../types/runner.js";
+import { RUNNER_KINDS } from "../../types/runner-kinds.js";
 import type { MetaRepo } from "../../types/store.js";
 import type { RunnerHostLaunch } from "../channel.js";
 import type { HostAdapterOptions, HostPolicy } from "../protocol.js";
@@ -364,12 +365,11 @@ function legacyRemote(
 /** A note writer: `topic` defaults to the runner's own lane's. */
 type Say = (text: string, topic?: string) => void;
 
-/** Spec 028 D7.4: no check group selects Jest projects, so Jest keying is never deferred. */
+/** Spec 028 D7.4: no check group selects an ungrouped runner (Jest), so its keying is never deferred. */
 function eagerRunner(options: DaemonRemoteOptions, runner: RemoteRunner): boolean {
-  return (
-    runner === "jest" ||
-    !runnerKeyingDeferred(options.policy(), runner === "node-test" ? "nodeTest" : runner)
-  );
+  const facts = RUNNER_KINDS[runner];
+  if (!facts.grouped) return true;
+  return !runnerKeyingDeferred(options.policy(), facts.key);
 }
 
 /**

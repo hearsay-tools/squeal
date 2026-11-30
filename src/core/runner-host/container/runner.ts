@@ -8,9 +8,10 @@ import type {
   RunOptions,
   RunReport,
 } from "../../types/runner.js";
+import type { ListedKind } from "../../types/runner-kinds.js";
 import type { RunnerTraits } from "../../types/runner-traits.js";
 import type { HostChannel } from "../channel.js";
-import type { HostAdapterOptions, HostPolicy, HostRunner } from "../protocol.js";
+import type { HostAdapterOptions, HostPolicy } from "../protocol.js";
 import { type HostDeadlines, runnerHostGone, startHostProxy } from "../proxy.js";
 import { tagReportCore } from "../remote/remote-key.js";
 import { type ContainerConsent, resolveContainerNetwork } from "./consent.js";
@@ -52,7 +53,7 @@ import { type ContainerRefusal, type ContainerState, checkImage, proveMount } fr
 export type ContainerTargetState = "ready" | "unconsented" | ContainerState;
 
 export interface ContainerRunnerOptions {
-  readonly runner: Extract<HostRunner, "node-test" | "pytest" | "jest">;
+  readonly runner: ListedKind;
   readonly adapterVersion: string;
   readonly traits: RunnerTraits;
   readonly worktreeId: string;

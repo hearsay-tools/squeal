@@ -18,6 +18,7 @@ import type {
   RunOptions,
   RunReport,
 } from "../types/runner.js";
+import type { RunnerKind } from "../types/runner-kinds.js";
 import type { RunnerTraits } from "../types/runner-traits.js";
 import type { HostChannel } from "./channel.js";
 import { type Deadline, HostConnection, HostLost } from "./connection.js";
@@ -371,6 +372,29 @@ class HostProxy implements RunnerAdapter {
   }
 }
 
+type TraitsFactory = (
+  options: HostProxyOptions,
+  values: () => HostValues,
+  tierSize: () => number | undefined,
+) => RunnerTraits;
+
+const TRAITS: Record<RunnerKind, TraitsFactory> = {
+  vitest: (_options, values) =>
+    vitestTraits({
+      widths: () => values().widths,
+      omitted: () => values().omittedTestFiles,
+    }),
+  "node-test": (_options, _values, tierSize) => nodeTestTraits({ tierSize }),
+  pytest: (options, _values, tierSize) => {
+    const project = options.options.process?.project as PytestProject | undefined;
+    return pytestTraits({ tierSize, batchSize: () => project?.batchSize });
+  },
+  jest: (options, _values, tierSize) => {
+    const project = options.options.process?.project as JestProject | undefined;
+    return jestTraits({ tierSize, batchSize: () => project?.batchSize });
+  },
+};
+
 /**
  * Spec 021 D7 (row 011-329): a proxy's traits, its runner kind's over the
  * values the host sent last, one choice per kind. node:test's and pytest's
@@ -379,21 +403,5 @@ class HostProxy implements RunnerAdapter {
  */
 function hostTraits(options: HostProxyOptions, values: () => HostValues): RunnerTraits {
   const tierSize = () => options.policy().tierSize;
-  switch (options.runner) {
-    case "vitest":
-      return vitestTraits({
-        widths: () => values().widths,
-        omitted: () => values().omittedTestFiles,
-      });
-    case "node-test":
-      return nodeTestTraits({ tierSize });
-    case "pytest": {
-      const project = options.options.process?.project as PytestProject | undefined;
-      return pytestTraits({ tierSize, batchSize: () => project?.batchSize });
-    }
-    case "jest": {
-      const project = options.options.process?.project as JestProject | undefined;
-      return jestTraits({ tierSize, batchSize: () => project?.batchSize });
-    }
-  }
+  return TRAITS[options.runner](options, values, tierSize);
 }
