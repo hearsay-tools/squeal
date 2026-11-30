@@ -94,6 +94,16 @@ _Avoid_: request (a request is what a worktree's own daemon takes), job
 A commit side whose result, if it had one, would not be the commit's: the tree is not the commit's, the test reads a path git does not hold there, or a test that lists a folder has only another worktree's result. It differs from not determined, where it is not known whether the commit has a result.
 _Avoid_: unknown (the comparison's word for both), invalid
 
+## The gate
+
+**Gate session**:
+One run of the quality gate from its ask to its keep: it reads the base's policy and scope, the stored durations and results, opens the runners, selects, reads what the stores and parts already hold, runs the rest within the budget, and keeps what completed. Its steps run in one fixed order, and it tells its progress as gate events.
+_Avoid_: gate run (when you mean the whole sequence, not the tests it ran), collector (one part of it)
+
+**Gate event**:
+One thing a gate session tells while it works, from a closed list: a policy problem, the selection, the estimate, a prepare's output, a file past its estimate, a run that ended, what the keep decided, a note. Events arrive in the session's order; the command words them.
+_Avoid_: callback, hook (how they used to be passed), progress line (the words a command prints for one)
+
 ## Requests
 
 **Request**:
