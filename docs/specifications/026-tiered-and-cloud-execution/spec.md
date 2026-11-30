@@ -511,7 +511,8 @@ Each row ships and works alone. Track 1 and Track 2 are independent and can run 
 | 026-65 | Part 5 / Wave 26 | D26 | The last verified remote machine triple, recorded per lane or pool |
 | 026-66 | Part 5 / Wave 26 | D27 | The daemon's dormant listing call: own hosts, host-wide permit, bounds, silent failure |
 | 026-67 | Part 5 / Wave 26 | D28 | The scheduler's background listing, the apply turn, no tier while dormant, wakes |
-| 026-68 | Part 5 / Wave 26 | D29, Proof | Wiring, CI import order, status and headers, requests while bound to no pool, end-to-end cases |
+| 026-68 | Part 5 / Wave 26 | D29.1, Proof | Wiring, CI import order, end-to-end cases |
+| 026-70 | Part 5 / Wave 26 | D29.2, D29.3 | Status and headers of a listed dormant worktree, requests while bound to no pool |
 
 Wave 1 rows (`026-05` to `026-08`) touch disjoint areas (scheduler keying, oxlint provider, CLI run command, code gate) and can run in parallel. Wave 3 (`026-10`) establishes the reviewed `RemoteMachineProvider` interface before Waves 4 to 6 build on it (`docs/process.md` step 4).
 
