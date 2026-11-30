@@ -4,17 +4,17 @@ import { storedDurations } from "../core/code/gate/durations.js";
 import { loadBasePolicy } from "../core/code/gate/policy.js";
 import type { GateAdapters } from "../core/code/gate/runners.js";
 import { resolveScope } from "../core/code/gate/scope.js";
+import {
+  conditionsOutsideKey,
+  effectiveEnvironment,
+  withEnvironment,
+} from "../core/code/gate/session-env.js";
 import type { ChangedSet, FailedTest, TestFileEvidence } from "../core/code/gate/types.js";
 import { collectWithStores } from "../core/code/gate/with-stores.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { compare } from "../core/fs/compare.js";
 import type { HostLoad } from "../core/retry/load.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
-import {
-  conditionsOutsideKey,
-  effectiveEnvironment,
-  withEnvironment,
-} from "./code-gate-files-env.js";
 import { ADAPTERS, GATE_KEYING } from "./code-gate-runners.js";
 
 /*

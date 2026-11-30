@@ -1,4 +1,4 @@
-import { compare } from "../core/fs/compare.js";
+import { compare } from "../../fs/compare.js";
 
 /*
  * Spec 023 D4.4, D5.3 (row 023-04, review wave 1 B2): the one environment

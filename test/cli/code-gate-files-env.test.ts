@@ -3,7 +3,7 @@ import {
   conditionsOutsideKey,
   effectiveEnvironment,
   withEnvironment,
-} from "../../src/cli/code-gate-files-env.js";
+} from "../../src/core/code/gate/session-env.js";
 
 /*
  * Review wave 1 B2 (row 023-04): the one environment of a `runGateFiles`
