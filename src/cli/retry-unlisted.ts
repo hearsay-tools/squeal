@@ -143,6 +143,23 @@ export function notRunTestFile(
 }
 
 /**
+ * Row 011-443 (gh-142): whether `rel`, a path no listed test file has, is a
+ * file with a test file's name in a revision the daemon has not listed yet
+ * (`notKeyed`'s `unlisted`): a new test file, whose readers it never selects.
+ */
+export function unlistedTestFile(
+  store: Store,
+  worktreeId: WorktreeId,
+  root: AbsolutePath,
+  rel: string,
+  keys: readonly TestFileKeyRecord[],
+  policy: Policy = readPolicy(root),
+): boolean {
+  if (!testFileName(root, rel, policy)) return false;
+  return unkeyedPath(store, worktreeId, root, rel, keys, policy).kind === "unlisted";
+}
+
+/**
  * Whether a runner built here may list `rel`: a node:test or pytest
  * project's `include` minus its `exclude`, from its `cwd`, as the adapters
  * match them; or, with Vitest built (003 D7), any file policy
