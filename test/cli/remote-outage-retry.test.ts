@@ -5,6 +5,7 @@ import type { CliIo } from "../../src/cli/main.js";
 import { retryCommand } from "../../src/cli/retry.js";
 import { appendNote } from "../../src/core/notes.js";
 import { readRetries } from "../../src/core/retry/records.js";
+import { nextCheckText } from "../../src/core/runner-host/remote/summary.js";
 import { recordRefinedApplied } from "../../src/core/scheduler/refined.js";
 import { writeRemoteSummary } from "../../src/core/status/remote-status.js";
 import type { EpochMs, RevisionNumber, WorktreeId } from "../../src/core/types/common.js";
@@ -127,6 +128,38 @@ describe("squeal retry names a recorded remote outage that keeps the listing (ro
     });
     expect(before.code).toBe(3);
     expect(before.stdout).not.toContain("remote");
+    expect(readRetries(w.store)).toEqual([]);
+  });
+
+  it("before the listing, under a refused disk: its known next check, no 'not known' (review 0.1.676 S1)", async () => {
+    const w = worktree(4, 3, 3);
+    w.write(NEW);
+    const disk = "degraded disk: 22 ms/sync, limit 10 ms";
+    const check = Date.UTC(2026, 10, 30, 12, 5);
+    const iso = new Date(check).toISOString();
+    writeRemoteSummary(
+      w.store,
+      w.id,
+      `command cmd:lan-1: refused (${disk}); ${nextCheckText(check, true)}; background runs of vitest; planning remote; environment match-local`,
+    );
+    appendNote(w.store, w.id, {
+      at: 1 as EpochMs,
+      revision: 4 as RevisionNumber,
+      text: `remote cmd:lan-1 refused: ${disk}; 2 files not run`,
+      topic: "remote-lane",
+    });
+
+    const out = await retry([NEW], w.root);
+
+    expect(out).toEqual({
+      code: 3,
+      stdout:
+        `Not listed yet: ${NEW} has no key because remote cmd:lan-1 refused (${disk}); ` +
+        'nothing runs here in its place (whenLost "not-run"); ' +
+        `its disk is measured again at the first run or wait from ${iso}, or at once by a wait after \`squeal remote sleep\`, so it has nothing to retry; ` +
+        `once a check finds the disk healthy, \`squeal status --wait 60000 ${NEW}\` waits for the listing and the result.\n`,
+    });
+    expect(out.stdout).not.toContain("not known");
     expect(readRetries(w.store)).toEqual([]);
   });
 

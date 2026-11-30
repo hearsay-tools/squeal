@@ -58,7 +58,8 @@ export function notKeyed(
       unlisted: true,
       text:
         `Not listed yet: ${shown} has no key because ${outageText(outage)}, so it has nothing to retry; ` +
-        `${recoveryText("squeal", shellWord(given), false)}.`,
+        // Review 0.1.676 S1: a refused disk's known check replaces the generic "not known".
+        `${recoveryText("squeal", shellWord(given), false, outage)}.`,
     };
   }
   if (why?.kind === "unlisted") {
