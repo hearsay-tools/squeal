@@ -7,18 +7,13 @@ import {
 } from "../core/checkout/commit-worktree.js";
 import { cacheCheckoutsRoot, gitCheckoutsDir } from "../core/checkout/location.js";
 import { cacheRepositoryDirs, listCheckouts } from "../core/checkout/sweep.js";
+import type { CommitDaemonClient, CommitDaemonInput } from "../core/commit-side/client.js";
 import { probeDaemon } from "../core/daemon/ensure.js";
 import { NARROW_NOT_SUPPORTED } from "../core/daemon/run-group.js";
 import { resolveCommonDir } from "../core/fs/git-layout.js";
-import type {
-  CommitAskRequest,
-  CommitReadRequest,
-  CommitReadResponse,
-  CommitWakeRequest,
-} from "../core/types/commit-ask.js";
+import type { CommitReadRequest, CommitWakeRequest } from "../core/types/commit-ask.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
 import { DAEMON_SOCKET_TIMEOUT_MS, type RunGroupPathsRequest } from "../core/types/daemon.js";
-import type { TestFileRef } from "../core/types/keys.js";
 import { daemonSocket } from "./daemon-access.js";
 import { takenRequest } from "./run-group.js";
 import { joinRequestAt, type RecordedJoins, recordedAt } from "./status-at-join.js";
@@ -48,29 +43,6 @@ import { runWait } from "./wait/wait.js";
  * own (`AtDaemons`).
  */
 
-export interface CommitDaemonInput {
-  /** The user's worktree: git resolves the commit there. */
-  readonly root: AbsolutePath;
-  readonly commit: string;
-  /** The allow-listed variables the commit worktree's fingerprint covers (D7.1). */
-  readonly environment: Readonly<Record<string, string>>;
-  /** `daemon.maxCommitDaemons`; absent: the memory-derived default (D7.4). */
-  readonly limit?: number;
-  /** The checkouts' cache root; `cacheCheckoutsRoot()` by default. */
-  readonly cacheRoot?: AbsolutePath;
-  /** Tests: how long a new commit waits for a place under the ceiling (10 min by default). */
-  readonly placeWaitMs?: number;
-  /**
-   * Review wave-23 B1, row 023-40c: epoch ms by which every step of the
-   * commit side ends (the call's bound); absent or `Infinity` for a bare
-   * `--wait`. The checkout lock, the place, the start and the socket wait
-   * end by it.
-   */
-  readonly deadline?: number;
-  /** One line to stderr: the "waiting for a place" note, and removal notes. */
-  readonly note: (text: string) => void;
-}
-
 /** One call's daemon requests, as their daemons see them (rows 023-34, 023-36). */
 export interface NarrowCall {
   /** The call named its files: they lead the queue. */
@@ -81,29 +53,7 @@ export interface NarrowCall {
 export type Asked = "taken" | "pending" | { readonly problem: string };
 
 /** Review wave-23 B2: `RecordedJoins`, so `--wait` alone joins requests recorded and not taken yet. */
-export interface AtDaemons extends RecordedJoins {
-  /** D7.1 to D7.3: the commit worktree at `commit`, its daemon serving it; its tree, or why not. */
-  commit(input: CommitDaemonInput): Promise<AbsolutePath | { readonly problem: string }>;
-  /** Row 023-40c: one ask of the commit daemon of `tree`; `null`, or why it was not taken. */
-  commitAsk(
-    tree: AbsolutePath,
-    ask: Omit<CommitAskRequest, "type">,
-    bound: number,
-  ): Promise<string | null>;
-  /** Row 023-40c: the setup and the asks of the commit daemon of `tree`; why not, when it gave none. */
-  commitRead(
-    tree: AbsolutePath,
-    owners: readonly string[] | undefined,
-    bound: number,
-  ): Promise<CommitReadResponse | string>;
-  /**
-   * Row 023-94: one `commit-wake` of the commit daemon of `tree`: the
-   * wake's number, or why it was not taken (a daemon before it refuses
-   * the type). Absent: a test's daemons, which never wake one.
-   */
-  commitWake?(tree: AbsolutePath, bound: number): Promise<number | string>;
-  /** `--wait` without `--run`: the commit worktree at the resolved `commit` that serves this environment; `null`: none. */
-  find(input: CommitDaemonInput): AbsolutePath | null;
+export interface AtDaemons extends RecordedJoins, CommitDaemonClient {
   /** The worktree's own daemon, started when none runs, its start ending by `bound`; `null`, or why none serves. */
   worktree(root: AbsolutePath, bound?: number): Promise<string | null>;
   /**
@@ -120,8 +70,6 @@ export interface AtDaemons extends RecordedJoins {
     deadline: number,
     call: NarrowCall,
   ): Promise<Asked>;
-  /** Until none of `files` is pending in the daemon of `root`, or `deadline`; why it ended early. */
-  wait(root: AbsolutePath, files: readonly TestFileRef[], deadline: number): Promise<string | null>;
 }
 
 /** How the real daemons start; tests give their own. */

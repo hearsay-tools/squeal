@@ -11,6 +11,7 @@ import {
 import { treePath } from "../core/checkout/marker.js";
 import { withStores } from "../core/commit/at-keys-checkout.js";
 import { selects } from "../core/commit/at-keys-narrow.js";
+import type { CommitDaemonInput } from "../core/commit-side/client.js";
 import { atOrder, changeOf, listingDone } from "../core/daemon/at-asks.js";
 import { runGit } from "../core/fs/git.js";
 import { testFileId } from "../core/keys/reverse-index.js";
@@ -20,7 +21,7 @@ import type { AtArgs } from "./status-at.js";
 import { idOf } from "./status-at-after.js";
 import type { CallInput } from "./status-at-call.js";
 import { askCommit, type CommitAsked, joinCommit, wakeCommit } from "./status-at-commit-ask.js";
-import type { AtDaemons, CommitDaemonInput } from "./status-at-daemons.js";
+import type { AtDaemons } from "./status-at-daemons.js";
 import { uncommitted } from "./status-at-dirty.js";
 import { type NowRead, SETTING_UP } from "./status-at-now-ask.js";
 import { NOTHING, type SideQueue, unreached, worktreeTwice } from "./status-at-queue.js";

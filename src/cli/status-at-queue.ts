@@ -1,9 +1,10 @@
+import type { CommitDaemonInput } from "../core/commit-side/client.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import { groupView } from "../core/scheduler/slow.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
-import type { AtDaemons, CommitDaemonInput, NarrowCall } from "./status-at-daemons.js";
+import type { AtDaemons, NarrowCall } from "./status-at-daemons.js";
 
 /*
  * Spec 023 D7.3 (row 023-40): one side of a `status --at --run` call in its

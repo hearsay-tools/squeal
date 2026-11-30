@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { commonDirOf, type KeyedFile, withStores } from "../core/commit/at-keys-checkout.js";
+import type { CommitDaemonInput } from "../core/commit-side/client.js";
 import type { DaemonFacts } from "../core/commit-side/daemon.js";
 import { daemonOpenFacts } from "../core/commit-side/daemon-proof.js";
 import type { DaemonListing } from "../core/commit-side/daemon-store.js";
@@ -26,7 +27,7 @@ import { listingOutage, storeOutage } from "./remote-outage-text.js";
 import type { AtOptions } from "./status-at.js";
 import { idOf } from "./status-at-after.js";
 import { commitAllowlist, environmentOf } from "./status-at-call.js";
-import { type AtDaemons, type CommitDaemonInput, realDaemons } from "./status-at-daemons.js";
+import { type AtDaemons, realDaemons } from "./status-at-daemons.js";
 import { keptAlive } from "./status-at-now-ask.js";
 
 /*

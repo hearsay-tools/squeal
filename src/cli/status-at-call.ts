@@ -1,4 +1,5 @@
 import { withStores } from "../core/commit/at-keys-checkout.js";
+import type { CommitDaemonInput } from "../core/commit-side/client.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { runGit } from "../core/fs/git.js";
 import { testFileId } from "../core/keys/reverse-index.js";
@@ -12,7 +13,7 @@ import { type After, queuedRun, restOf } from "./status-at-call-run.js";
 import { joinedCommit, queueBoth } from "./status-at-call-sides.js";
 import type { CommitAsked } from "./status-at-commit-ask.js";
 import { joinSelects, rowsSide } from "./status-at-commit-rows.js";
-import { type CommitDaemonInput, realDaemons } from "./status-at-daemons.js";
+import { realDaemons } from "./status-at-daemons.js";
 import { joinNow } from "./status-at-join.js";
 import { type NowPlace, type NowRead, nowAgain, worktreeNow } from "./status-at-now-ask.js";
 import { RECORD_WAIT_MS, type SideQueue } from "./status-at-queue.js";
