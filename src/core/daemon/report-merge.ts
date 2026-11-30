@@ -1,4 +1,5 @@
 import { compare } from "../fs/compare.js";
+import { healsOnLease, healsOnRecovery } from "../not-run.js";
 import { mergedExecutedCore, mergedFileCores } from "../runner-host/remote/remote-key.js";
 import type { FileRemote, RunEnd, RunnerAdapter, RunReport } from "../types/runner.js";
 
@@ -93,6 +94,13 @@ export const MERGE_RULES: MergeRules = {
   // Spec 026 D12 (row 026-28): the one remote all parts ran on, else each remote file's.
   remote: (parts) => mergedRemote(parts.map((p) => p.report)),
   fileRemotes: (parts) => mergedFileRemotes(parts.map((p) => p.report)),
+  // Row 026-72 (rule 2): the first reason that heals on recovery, else lease, else first, else none.
+  notRun: (parts) => {
+    const reasons = parts.flatMap(({ report }) =>
+      report.notRun === undefined ? [] : [report.notRun],
+    );
+    return reasons.find(healsOnRecovery) ?? reasons.find(healsOnLease) ?? reasons[0];
+  },
 };
 
 /** The report merge's `remote`: the remote every part ran on, when each part names the same one. */

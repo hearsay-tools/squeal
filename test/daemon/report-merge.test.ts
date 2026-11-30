@@ -376,6 +376,54 @@ const TABLE: { readonly [K in keyof RunReport]-?: readonly Case<K>[] } = {
       },
     },
   ],
+  notRun: [
+    { name: "absent when no part names one", parts: [{}, {}], merged: {} },
+    {
+      name: "recovery beats lease regardless of order",
+      parts: [
+        {
+          notRun: {
+            kind: "unbound",
+            summary: "stack dormant: waiting for lease: local 2/2",
+            waitsForLease: true,
+            call: "run",
+          },
+        },
+        { notRun: { kind: "remote-refused", remote: "box", why: "disk full" } },
+      ],
+      merged: { notRun: { kind: "remote-refused", remote: "box", why: "disk full" } },
+    },
+    {
+      name: "lease beats a non-healing reason",
+      parts: [
+        { notRun: { kind: "container", note: "docker unavailable" } },
+        {
+          notRun: {
+            kind: "unbound",
+            summary: "stack dormant: waiting for lease: local 2/2",
+            waitsForLease: true,
+            call: "run",
+          },
+        },
+      ],
+      merged: {
+        notRun: {
+          kind: "unbound",
+          summary: "stack dormant: waiting for lease: local 2/2",
+          waitsForLease: true,
+          call: "run",
+        },
+      },
+    },
+    {
+      name: "first non-healing reason when none heals",
+      parts: [
+        { notRun: { kind: "container", note: "docker unavailable" } },
+        { notRun: { kind: "cancelled" } },
+      ],
+      merged: { notRun: { kind: "container", note: "docker unavailable" } },
+    },
+  ],
 };
 
 const CELLS = Object.entries(TABLE).flatMap(

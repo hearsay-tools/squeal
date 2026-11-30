@@ -2,6 +2,7 @@ import type { CheckError, RunOutcome, TestCheckId } from "./check.js";
 import type { CheckPriority } from "./check-groups.js";
 import type { AbsolutePath, ProjectName, RelativePath, SourceLocation } from "./common.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "./keys.js";
+import type { NotRunReason } from "./not-run.js";
 import type { RunnerTraits } from "./runner-traits.js";
 
 /**
@@ -547,6 +548,12 @@ export interface RunReport {
    * names that file, so the scheduler's `unknown` reason reads well.
    */
   readonly failure: string | null;
+  /**
+   * Row 026-72 (spec 026, research/not-run-reasons.md): why a run did not
+   * start, as one value from the closed set (`NotRunReason`). Absent: the
+   * run started, or an older runner host wrote the report.
+   */
+  readonly notRun?: NotRunReason;
   /**
    * The duration of each completed file, when the runner reports one (Vitest:
    * the module diagnostic of `onTestModuleEnd`). Optional: a runner without it
