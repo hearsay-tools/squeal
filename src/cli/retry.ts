@@ -28,6 +28,7 @@ import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import { worktreeRoot } from "./daemon-access.js";
 import type { CliIo } from "./main.js";
+import { fileOutage, heldRunText } from "./remote-outage-text.js";
 import { queueReads } from "./retry-queue.js";
 import { notKeyed } from "./retry-unlisted.js";
 import {
@@ -216,13 +217,25 @@ async function askLine(
     }
     const answer = await write(() => askNoResultRun(store, ask));
     if (isBusyAnswer(answer)) return busyLine("Not queued", shown, answer);
+    // Row 026-58 (#333): a lost remote's outage holds the run, whose words name it, never "pending".
+    const why = unknownWhy(store, row, own, where, states);
+    const held = fileOutage(store, worktreeId, why);
     if (answer.kind === "joined") {
       return {
         ok: true,
-        text: `${shown} has a run asked at its inputs already, pending, so nothing more is queued. ${waitText(shown)}`,
+        text:
+          held === null
+            ? `${shown} has a run asked at its inputs already, pending, so nothing more is queued. ${waitText(shown)}`
+            : `${shown} has a run asked at its inputs already, not started: ${heldRunText(held)} ${waitText(shown)}`,
       };
     }
-    const state = noResultText(store, row, own, where, states);
+    const state = noResultText(own, why);
+    if (held !== null) {
+      return {
+        ok: true,
+        text: `Run queued: ${shown} has no result at its inputs (${state}), not started: ${heldRunText(held)} ${waitText(shown)}`,
+      };
+    }
     const whatever = reason === null ? "" : ", whatever the reason";
     return {
       ok: true,
@@ -279,22 +292,26 @@ function retryWaitText(shown: string): string {
 
 /**
  * The state of a file with no result at its key (011 C5, gh-36): `stale`, its
- * last result at other inputs, or `unknown` with why, as status words it.
+ * last result at other inputs, or `unknown` with why (`why`), as status words it.
  */
-function noResultText(
+function noResultText(own: readonly KnownState[], why: string | null): string {
+  if (own.length > 0 && own.every((s) => s.validity !== "unknown")) {
+    return "stale: its last result is at other inputs";
+  }
+  // Its first line: a stack the reason carries stays in status (011-02).
+  const line = why?.split("\n")[0]?.trim() || "no reason was kept";
+  return `unknown: ${cap(line, SUMMARY_MAX_CHARS)}`;
+}
+
+/** Why a file with no result at its key is `unknown`, as status words it; `null` when none was kept. */
+function unknownWhy(
   store: Store,
   row: TestFileKeyRecord,
   own: readonly KnownState[],
   { root, worktreeId }: Where,
   states: readonly KnownState[],
-): string {
-  if (own.length > 0 && own.every((s) => s.validity !== "unknown")) {
-    return "stale: its last result is at other inputs";
-  }
-  const why = unknownReasons(store, worktreeId, states, root, Date.now()).of(row, own).reason;
-  // Its first line: a stack the reason carries stays in status (011-02).
-  const line = why?.split("\n")[0]?.trim() || "no reason was kept";
-  return `unknown: ${cap(line, SUMMARY_MAX_CHARS)}`;
+): string | null {
+  return unknownReasons(store, worktreeId, states, root, Date.now()).of(row, own).reason;
 }
 
 function spentLine(shown: string, record: RetryRecord): string {

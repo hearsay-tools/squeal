@@ -123,7 +123,7 @@ describe("squeal retry names a recorded remote outage that keeps the listing (ro
       stdout:
         `Not listed yet: ${NEW} has no key because remote cmd:lan-1 unreachable since ${SINCE} (the host ended); ` +
         'nothing runs here in its place (whenLost "not-run"), so it has nothing to retry; ' +
-        `check \`squeal status\`; once the remote is ready, \`squeal status --wait 60000 ${NEW}\` waits for the listing and the result.\n`,
+        `check \`squeal status\`; when the remote is ready again is not known; once it is ready, \`squeal status --wait 60000 ${NEW}\` waits for the listing and the result.\n`,
     });
     expect(before.code).toBe(3);
     expect(before.stdout).not.toContain("remote");
