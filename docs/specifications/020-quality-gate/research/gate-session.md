@@ -124,7 +124,7 @@ base:  policy-problem*  [selected]  [estimated]  (prepare-output | overran | tea
 files: policy-problem*  (prepare-output | run-ended | keep-decided)*                       then the result (kept inside the call)
 ```
 
-Corrected 2026-11-30 (row 020-72, found by the coordinator reading the worker's entry point against the old driver): `keying` is the whole `GateKeying` value. The first text gave only the adapters' function, and the worker filled the suffix with an empty string; the suffix is part of the adapter version the stores' keys hold, so the files-only run would have read and kept results at keys no daemon uses. The core never builds a keying value. Row 020-72 pins it: the key a files-only run keeps at equals the key the base gate's lookup asks.
+Corrected 2026-11-30 (row 020-72): `keying` is the whole `GateKeying` value. The first text gave only the adapters' function, and the worker filled the suffix with an empty string. The coordinator first took that for a change of the stores' keys; the worker's pin showed it was not one: the suffix is read only where `--parts` are compared with the gate's environment (`parts-environment.ts`), and a files-only run has no parts, so its keys were the same (the Vitest adapter carries the suffix in its own version). The whole value is passed all the same, so the core holds no made-up keying value when the base run, which does read parts, uses the same type.
 
 Invariants a caller must know:
 
