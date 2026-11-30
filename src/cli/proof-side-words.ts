@@ -7,10 +7,16 @@ import type {
   Unreached,
 } from "../core/commit-side/side.js";
 import { NOT_RUN_BUDGET } from "../core/proof/verdict.js";
-import type { RelativePath } from "../core/types/common.js";
+import { leaseWaitUnlisted } from "../core/status/remote-status.js";
+import type { AbsolutePath, RelativePath } from "../core/types/common.js";
 import { endOfRecords } from "./proof-run.js";
 import type { SideFile } from "./proof-side.js";
-import { sideOutageText } from "./remote-outage-text.js";
+import {
+  outageProofText,
+  outageText,
+  type RemoteOutage,
+  sideOutageText,
+} from "./remote-outage-text.js";
 import { COMMIT_DORMANT, OPEN_FAILED, PROOF_RETRY } from "./status-at-unlisted.js";
 
 /*
@@ -22,6 +28,16 @@ import { COMMIT_DORMANT, OPEN_FAILED, PROOF_RETRY } from "./status-at-unlisted.j
 export interface ProofWordsContext {
   readonly commit: string;
   readonly path: RelativePath;
+  /**
+   * Where an absent file is missing (`at-keys-checkout.ts:178`): `null` for the
+   * working tree (`in this worktree`), a short commit string, or omitted to
+   * default to `commit.slice(0, 9)`.
+   */
+  readonly where?: string | null;
+  /** Row 026-31 (`blockedTexts`): recorded remote outage explaining this file on a daemon. */
+  readonly outage?: RemoteOutage | null;
+  /** Review 0.1.676 B3: the commit daemon's worktree root, named in `remote sleep`. */
+  readonly treeRoot?: AbsolutePath;
 }
 
 /** Map a commit-side state to `squeal proof`'s `SideFile`. */
@@ -42,8 +58,10 @@ export function proofWords(state: CommitSideState, context: ProofWordsContext): 
       return unknown("not run (not needed)");
     case "pending":
       return unknown(NOT_RUN_BUDGET);
-    case "absent":
-      return unknown(`${context.path} does not exist at ${at}`);
+    case "absent": {
+      const location = context.where === null ? "in this worktree" : `at ${context.where ?? at}`;
+      return unknown(`${context.path} does not exist ${location}`);
+    }
     case "not run":
       switch (state.why.kind) {
         case "setup":
@@ -60,7 +78,7 @@ export function proofWords(state: CommitSideState, context: ProofWordsContext): 
     case "not comparable":
       return unknown(notComparableText(state.why));
     case "not determined":
-      return unknown(notDeterminedText(state.why, at));
+      return unknown(notDeterminedText(state.why, at, context));
     default:
       return exhaustive(state);
   }
@@ -86,7 +104,7 @@ function notComparableText(why: NotComparable): string {
   }
 }
 
-function notDeterminedText(why: NotDetermined, at: string): string {
+function notDeterminedText(why: NotDetermined, at: string, context: ProofWordsContext): string {
   switch (why.kind) {
     case "unreached":
       return unreachedText(why.why, at);
@@ -98,15 +116,20 @@ function notDeterminedText(why: NotDetermined, at: string): string {
     case "listing incomplete":
       return `its commit daemon at ${at}: ${unlistedText(why.why)}`;
     case "no runner lists it":
-      return sideOutageText(`no runner lists it at ${at}`);
+      return why.source === "daemon"
+        ? withBlockedOutage(`no runner lists it at ${at}`, context)
+        : sideOutageText(`no runner lists it at ${at}`);
     case "no longer listed":
       return "its commit daemon no longer lists it";
     case "unkeyed":
       return why.at === "open"
-        ? "its commit daemon could not key it (a runner call failed there)"
+        ? withBlockedOutage(
+            "its commit daemon could not key it (a runner call failed there)",
+            context,
+          )
         : "its commit daemon could not key it";
     case "closure not stored":
-      return "its closure at the commit is not stored for its key";
+      return withBlockedOutage("its closure at the commit is not stored for its key", context);
     case "kept":
       switch (why.why.kind) {
         case "summary":
@@ -120,12 +143,17 @@ function notDeterminedText(why: NotDetermined, at: string): string {
   }
 }
 
+function withBlockedOutage(base: string, context: ProofWordsContext): string {
+  if (context.outage == null) return base;
+  return `${base}: ${outageProofText(context.outage, context.treeRoot)}`;
+}
+
 function unreachedText(why: Unreached, at: string): string {
   switch (why.kind) {
     case "none":
       return `no commit daemon serves ${at}`;
     case "problem":
-      return why.text;
+      return why.late === true ? NOT_RUN_BUDGET : why.text;
     case "read failed":
       return `its commit daemon at ${at}: ${why.detail}`;
     case "tree read failed":
@@ -155,9 +183,9 @@ function unlistedText(why: UnlistedWhy): string {
     case "open failed":
       return `${OPEN_FAILED}: ${why.detail}; ${PROOF_RETRY}`;
     case "dormant":
-      return `${why.pools === null ? COMMIT_DORMANT : why.pools.join(", ")}; ${PROOF_RETRY}`;
+      return `${why.pools === null ? COMMIT_DORMANT : leaseWaitUnlisted(why.pools)}; ${PROOF_RETRY}`;
     case "outage":
-      return `tests not listed: ${why.detail}; ${PROOF_RETRY}`;
+      return `tests not listed: ${outageText(why.outage, "squeal", why.root)}; ${PROOF_RETRY}`;
     default:
       return exhaustive(why);
   }

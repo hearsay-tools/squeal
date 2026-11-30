@@ -6,7 +6,9 @@ import type {
   UnlistedWhy,
   Unreached,
 } from "../core/commit-side/side.js";
+import { leaseWaitUnlisted } from "../core/status/remote-status.js";
 import type { WorktreeId } from "../core/types/common.js";
+import { outageText } from "./remote-outage-text.js";
 import { type SideState, stateOf } from "./status-at-report.js";
 import { COMMIT_DORMANT, OPEN_FAILED, RUN_RETRY } from "./status-at-unlisted.js";
 
@@ -164,9 +166,9 @@ function unlistedText(why: UnlistedWhy): string {
     case "open failed":
       return `${OPEN_FAILED}: ${why.detail}; ${RUN_RETRY}`;
     case "dormant":
-      return `${why.pools === null ? COMMIT_DORMANT : why.pools.join(", ")}; ${RUN_RETRY}`;
+      return `${why.pools === null ? COMMIT_DORMANT : leaseWaitUnlisted(why.pools)}; ${RUN_RETRY}`;
     case "outage":
-      return `tests not listed: ${why.detail}; ${RUN_RETRY}`;
+      return `tests not listed: ${outageText(why.outage, "squeal", why.root)}; ${RUN_RETRY}`;
     default:
       return exhaustive(why);
   }
