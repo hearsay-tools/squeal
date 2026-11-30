@@ -12,6 +12,7 @@ import { readGitHead } from "../core/status/git-head.js";
 import { CLI_READ_RETRY_MS, type StatusContext, withStatusStore } from "../core/status/open.js";
 import { listPaths, plural, utcTimeText } from "../core/text.js";
 import type { AbsolutePath, EpochMs, RelativePath, RevisionNumber } from "../core/types/common.js";
+import type { TestFileRef } from "../core/types/keys.js";
 import type { Revision } from "../core/types/revision.js";
 import type { StatusResult } from "../core/types/status.js";
 import type { DaemonRecord, FileHashRecord } from "../core/types/store-records.js";
@@ -172,6 +173,14 @@ export interface UnseenEdit {
   /** The latest recorded revision, which holds the old bytes; 0 before the first. */
   readonly since: RevisionNumber;
   readonly why: UnseenWhy;
+  /**
+   * Review 0.1.678 B1: the selected test files whose stored results the edit
+   * leaves not current (`unseenReaders`): a named test file, itself; a
+   * source path, the readers the selection associates with it.
+   */
+  readonly readers?: readonly TestFileRef[];
+  /** No reader is associated with the edited path, so every selected file may read it. */
+  readonly uncertain?: true;
 }
 
 /**
