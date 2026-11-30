@@ -19,6 +19,7 @@ import {
   storedFailuresText,
   storedRerunText,
 } from "../core/code/gate/retry.js";
+import { type LogRetention, runLogKeeper } from "../core/code/gate/run-log.js";
 import type { GateAdapters } from "../core/code/gate/runners.js";
 import { resolveScope } from "../core/code/gate/scope.js";
 import type { ChangedSet, GateVerdict } from "../core/code/gate/types.js";
@@ -31,7 +32,7 @@ import { shellWord } from "../core/text.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
 import { CODE_GATE_USAGE, parseGateArgs } from "./code-gate-args.js";
 import { exceptionsOf } from "./code-gate-exceptions.js";
-import { keptLogsLine, type LogRetention, runLogKeeper } from "./code-gate-log.js";
+import { keptLogsLine } from "./code-gate-log.js";
 import { takeParentPid, watchParent } from "./code-gate-parent.js";
 import { estimateOptions, preRunOptions } from "./code-gate-prerun.js";
 import { overrunText, timed } from "./code-gate-progress.js";
