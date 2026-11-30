@@ -1,7 +1,7 @@
 import type { RetryOutcome } from "../core/retry/records.js";
 import { fromBase } from "../core/status/next-step-text.js";
 import { plural, shellWord } from "../core/text.js";
-import type { AskedEnd } from "./status-wait-ask.js";
+import type { AskedEnd, HeldRun } from "./status-wait-ask.js";
 
 /*
  * Row 011-207's texts for the runs a named wait asked (011 C15): its lines
@@ -43,7 +43,10 @@ export function askedPayload(
  * joined, and the busy refusals.
  */
 export function waitAsked(ends: readonly AskedEnd[]): readonly AskedEnd[] | undefined {
-  if (!ends.some((e) => e.answer === "queued" || e.answer === "busy")) return undefined;
+  // Row 026-58: a join a remote outage holds is named too (`heldLine`).
+  const named = (e: AskedEnd) =>
+    e.answer === "queued" || e.answer === "busy" || (e.answer === "joined" && e.held !== undefined);
+  if (!ends.some(named)) return undefined;
   return ends.filter((e) => e.answer === "queued" || e.answer === "joined" || e.answer === "busy");
 }
 
@@ -63,6 +66,8 @@ export function askedLines(
   const shown = (of: readonly AskedEnd[]) => of.map((e) => fromBase(base, e.testFile.path));
   const lines: string[] = [];
   if (queued.length > 0) lines.push(`Run asked: ${queuedText(queued, shown(queued), command)}`);
+  const joined = (ends ?? []).filter((e) => e.answer === "joined" && e.held !== undefined);
+  if (joined.length > 0) lines.push(heldLine(joined, shown(joined)));
   if (busy.length > 0) {
     const paths = shown(busy);
     const them = busy.length === 1 ? "it" : "them";
@@ -74,24 +79,65 @@ export function askedLines(
 }
 
 function queuedText(queued: readonly AskedEnd[], paths: readonly string[], command: string) {
-  const pending = queued.filter((e) => e.pending);
+  // Row 026-58 (#333): a request a remote outage holds is stored, never a pending run.
+  const pending = queued.filter((e) => e.pending && e.held === undefined);
+  const held = queued.filter((e) => e.held !== undefined);
   if (queued.length === 1) {
     const [only] = queued as [AskedEnd];
     const [path] = paths as [string];
-    const tail = !only.pending
-      ? ""
-      : only.untaken
-        ? "; the run is pending: the daemon has not taken the request yet"
-        : "; the run is pending";
+    const tail =
+      only.held !== undefined
+        ? `; ${HELD}${triedText(only.held)}`
+        : !only.pending
+          ? ""
+          : only.untaken
+            ? "; the run is pending: the daemon has not taken the request yet"
+            : "; the run is pending";
     return `${path} was ${only.state} with nothing queued, so this wait asked its one run at these inputs, as \`${command} retry ${shellWord(path)}\` does${tail}.`;
   }
   const states = new Set(queued.map((e) => e.state));
   const were = states.size === 2 ? "stale or unknown" : [...states][0];
+  const at = (of: readonly AskedEnd[]) => of.map((e) => paths[queued.indexOf(e)]).join(", ");
   const tail =
     pending.length === 0
       ? ""
       : pending.length === 1
-        ? `; 1 run is pending: ${paths[queued.indexOf(pending[0] as AskedEnd)]}`
-        : `; ${pending.length} runs are pending: ${pending.map((e) => paths[queued.indexOf(e)]).join(", ")}`;
-  return `${plural(queued.length, "test file")} were ${were} with nothing queued, so this wait asked one run of each at these inputs, as \`${command} retry\` does: ${paths.join(", ")}${tail}.`;
+        ? `; 1 run is pending: ${at(pending)}`
+        : `; ${pending.length} runs are pending: ${at(pending)}`;
+  const kept = held.length === 0 ? "" : `; ${heldCount(held)}: ${at(held)}`;
+  return `${plural(queued.length, "test file")} were ${were} with nothing queued, so this wait asked one run of each at these inputs, as \`${command} retry\` does: ${paths.join(", ")}${tail}${kept}.`;
+}
+
+/** Row 026-58: what a request a recorded remote outage holds is; the Remote line names the outage. */
+const HELD =
+  "the request is stored, not started: the recorded remote outage holds it and no runner has queued it, so the file stays unknown";
+
+/** Whether the daemon asked the remote again for it during this wait. */
+function triedText(held: HeldRun): string {
+  return held.tried
+    ? "; the daemon asked the remote once more for this wait, and it is still lost"
+    : "; the daemon has not asked the remote again yet";
+}
+
+/** `2 requests are stored, not started, held by the recorded remote outage`. */
+function heldCount(held: readonly AskedEnd[]): string {
+  return held.length === 1
+    ? "1 request is stored, not started, held by the recorded remote outage"
+    : `${held.length} requests are stored, not started, held by the recorded remote outage`;
+}
+
+/**
+ * Row 026-58 (#333): the runs asked before this wait that a recorded remote
+ * outage holds; the wait joined them and asked the remote once more.
+ */
+function heldLine(joined: readonly AskedEnd[], paths: readonly string[]): string {
+  if (joined.length === 1) {
+    const [only] = joined as [AskedEnd];
+    return `Run held: ${paths[0]} has a run asked at its inputs before this wait; ${HELD}${triedText(only.held as HeldRun)}.`;
+  }
+  const tried = joined.every((e) => e.held?.tried === true);
+  const tail = tried
+    ? "; the daemon asked the remote once more for this wait, and it is still lost"
+    : "; the daemon has not asked the remote again for every one yet";
+  return `Run held: ${paths.join(", ")}: ${heldCount(joined)} before this wait, so their files stay unknown${tail}.`;
 }

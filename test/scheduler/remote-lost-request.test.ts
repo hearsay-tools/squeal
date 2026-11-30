@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
+import type { SyncState } from "../../src/cli/status-sync.js";
+import { askNamedRunsTelling } from "../../src/cli/status-wait-ask-store.js";
+import { namedText } from "../../src/cli/status-wait-lines.js";
+import { waitForNamed } from "../../src/cli/status-wait-paths.js";
 import { askNoResultRun, readRetries } from "../../src/core/retry/records.js";
 import { isRemoteOutageReason } from "../../src/core/scheduler/outage-recovery.js";
 import { readUnknownFiles } from "../../src/core/scheduler/unknown-files.js";
-import type { WorktreeId } from "../../src/core/types/common.js";
+import type {
+  AbsolutePath,
+  EpochMs,
+  RevisionNumber,
+  WorktreeId,
+} from "../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
 import type { RunnerAdapter, RunReport } from "../../src/core/types/runner.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
@@ -46,6 +55,8 @@ function side() {
     /** Closures of these paths fail with a syntax error, the remote reachable. */
     broken: new Set<string>(),
     planningCalls: 0,
+    /** One per runner retry: each asks the environment first (`fetchRunnerRetry`). */
+    environmentCalls: 0,
   };
   const wrap = (runner: CatchUpRunner): RunnerAdapter =>
     new Proxy(runner, {
@@ -56,6 +67,7 @@ function side() {
         return async (...args: unknown[]) => {
           if (PLANNING.has(String(prop))) {
             remote.planningCalls++;
+            if (prop === "environment") remote.environmentCalls++;
             if (remote.down) throw new Error(remote.reason);
             const ref = args[0] as TestFileRef | undefined;
             if (prop === "closure" && ref !== undefined && remote.broken.has(ref.path))
@@ -198,6 +210,88 @@ describe("a run asked of a file a lost remote blocked (row 026-58, #333)", SLOW,
       expect(t.remote.planningCalls).toBe(calls);
       expect(t.reasonOf(B)).toContain(SYNTAX);
       expect(t.s.current(B)).toBe(false);
+    },
+  );
+});
+
+/**
+ * Review 0.1.674 B1: a named wait over the scheduler, as the daemon serves
+ * it: its sync answers from `Scheduler.readers`, its promotion is
+ * `Scheduler.promote`, and its asks tell `Scheduler.requestRetries`, as the
+ * socket's `retry` does.
+ */
+async function namedWait(t: ReturnType<typeof side>, timeoutMs = 5_000) {
+  const { scheduler, root } = t.s;
+  const answer = await scheduler.readers?.([A as never], "wait");
+  if (answer === undefined) throw new Error("no readers");
+  const synced: SyncState = {
+    state: "synced",
+    revision: answer.revision as RevisionNumber,
+    incarnation: null,
+    readers: new Map(Object.entries(answer.readers ?? {})) as never,
+  };
+  const wait = await waitForNamed(root as AbsolutePath, [A], {
+    timeoutMs,
+    pollMs: 20,
+    settleMs: 0,
+    now: () => Date.now() as EpochMs,
+    sync: () => ({ current: () => synced, stop: () => {} }),
+    promote: (_root, files, within) => void scheduler.promote(files, within),
+    ask: askNamedRunsTelling(() => scheduler.requestRetries()),
+  });
+  if (wait.outcome === "unavailable") throw new Error("unavailable");
+  return { wait, text: namedText(wait, Date.now()) };
+}
+
+describe("a later named wait on a run a lost remote holds (review 0.1.674 B1)", SLOW, () => {
+  it(
+    "once the remote is back, the wait's join asks it, and the file gets its verdict",
+    SLOW,
+    async () => {
+      const t = await lostWithAsked();
+      await t.s.scheduler.requestRetries();
+      await t.s.quiet();
+      expect(pending(t)).toHaveLength(1);
+      // The remote is back; nothing asks it until the wait does.
+      t.remote.down = false;
+      t.remote.running = true;
+      const { wait, text } = await namedWait(t);
+      expect(wait.outcome).toBe("settled");
+      expect(t.s.current(A)).toBe(true);
+      expect(pending(t)).toEqual([]);
+      expect(text).not.toContain("pending");
+    },
+  );
+
+  it(
+    "while it stays down, each wait asks the remote exactly once and ends unknown, with no idle loop",
+    SLOW,
+    async () => {
+      const t = await lostWithAsked();
+      await t.s.scheduler.requestRetries();
+      await t.s.quiet();
+      const runs = runsOf(t, A);
+      for (const n of [1, 2]) {
+        const before = t.remote.environmentCalls;
+        const started = Date.now();
+        const { wait, text } = await namedWait(t);
+        // One runner retry for this wait, then the wait ends: it does not wait out its bound.
+        expect(t.remote.environmentCalls - before, `wait ${n}`).toBe(1);
+        expect(Date.now() - started).toBeLessThan(4_000);
+        expect(wait.files.map((f) => f.state)).toEqual(["unknown"]);
+        expect(text).toContain(
+          `Run held: ${A} has a run asked at its inputs before this wait; the request is stored, not started: ` +
+            "the recorded remote outage holds it and no runner has queued it, so the file stays unknown; " +
+            "the daemon asked the remote once more for this wait, and it is still lost.",
+        );
+        expect(text).not.toContain("pending");
+        // Quiet: nothing asks the remote again on its own.
+        const after = t.remote.environmentCalls;
+        await t.s.quiet();
+        expect(t.remote.environmentCalls).toBe(after);
+      }
+      expect(runsOf(t, A)).toBe(runs);
+      expect(pending(t)).toHaveLength(1);
     },
   );
 });

@@ -1,4 +1,4 @@
-import { readRetries } from "../retry/records.js";
+import { markOutageTried, readRetries } from "../retry/records.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Store } from "../types/store.js";
 import { NOTHING_CHANGED } from "./context.js";
@@ -68,6 +68,8 @@ export function outageRecoveryRequest(
   claimed: (file: FileState) => void,
 ): Request<number> {
   const only = (file: FileState) => file.blocked !== null && match(file.blocked);
+  // Whether this recovery asked the runner: the requests still blocked after it are stamped.
+  let attempted = false;
   return {
     operation: "taking a remote's recovery",
     start: { closed: 0 },
@@ -77,6 +79,7 @@ export function outageRecoveryRequest(
         if (!blockedFor(ledger, match)) return null;
         const retry = await fetchRunnerRetry(context, ledger, only);
         if (retry === null) return null;
+        attempted = true;
         let touched: TestFileRef[] = [];
         return {
           key: async () => {
@@ -95,6 +98,8 @@ export function outageRecoveryRequest(
           claimed(file);
         });
         ledger.commit();
+        if (attempted)
+          markOutageTried(context.store, stillHeld(context.store, ledger, only), context.now());
         return { answer: requeued.length, covered };
       },
       record: { skip: "its answer carries no id: no wait reads its covered files" },
@@ -126,4 +131,15 @@ function requeueMatching(ledger: Ledger, match: (reason: string) => boolean): Fi
       NOTHING_CHANGED,
     );
   return files;
+}
+
+/** The pending requests whose file is still blocked at their key for a reason `only` accepts. */
+function stillHeld(store: Store, ledger: Ledger, only: (file: FileState) => boolean): Set<string> {
+  const ids = new Set<string>();
+  for (const r of readRetries(store)) {
+    if (r.end !== null) continue;
+    const file = ledger.file(r.testFile);
+    if (file !== undefined && file.key === r.key && only(file)) ids.add(r.id);
+  }
+  return ids;
 }
