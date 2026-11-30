@@ -6,7 +6,7 @@ import { createCompositeRunner } from "../../src/core/daemon/composite-runner.js
 import { readDaemonNotes } from "../../src/core/notes.js";
 import { createPoolRouter } from "../../src/core/runner-host/remote/pool-router.js";
 import type { RemoteStack, WhenFull } from "../../src/core/runner-host/remote/pools.js";
-import { claimSlot } from "../../src/core/runner-host/remote/slot-lease.js";
+import { claimSlot, releaseSlot } from "../../src/core/runner-host/remote/slot-lease.js";
 import { REMOTE_SUMMARY_TOPIC } from "../../src/core/runner-host/remote/summary.js";
 import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
 import { readHeader } from "../../src/core/state/header.js";
@@ -31,7 +31,7 @@ import { groupPolicy } from "./group-lanes-fixture.js";
  * worktree keeps its counts and its dormant state.
  *
  * The listing is seeded in the store as `dormantLookup` (row 026-67)
- * leaves it: the scheduler's own listing is not wired yet (row 026-68).
+ * leaves it; this fixture passes no `dormantListing` option.
  */
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "squeal-lease-wait-listed-")));
@@ -59,7 +59,11 @@ async function heldRegistry() {
     { env, at: Date.now() as EpochMs, daemonLive: () => "alive", maxLeases: () => 1 },
   );
   if (claim.kind !== "held") throw new Error(`not held: ${claim.kind}`);
-  return env;
+  const key = { provider: claim.slot.provider, id: claim.slot.id };
+  const holder = { worktreeId: "other-worktree" as WorktreeId, scope: claim.slot.scope ?? "" };
+  /** The other worktree's daemon exits and lets the lease go. */
+  const free = () => releaseSlot(key, holder, { env, at: Date.now() as EpochMs });
+  return { env, free };
 }
 
 /** `runner` as the daemon's `vitest` member, each call counted. */
@@ -78,8 +82,12 @@ function counted(runner: CatchUpRunner, counts: Map<string, number>): RunnerAdap
 }
 
 /** A clean dormant worktree of a stack under `whenFull`, its files listed as a dormant listing leaves them. */
-async function listedSide(whenFull: WhenFull) {
-  const env = await heldRegistry();
+async function listedSide(
+  whenFull: WhenFull,
+  listed = true,
+  start: "on-demand" | "eager" = "on-demand",
+) {
+  const { env, free } = await heldRegistry();
   const repo = catchUpRepo(FILES, ["docs/foo.md"]);
   const policy: Policy = {
     ...DEFAULT_POLICY,
@@ -87,7 +95,7 @@ async function listedSide(whenFull: WhenFull) {
   };
   const stack: RemoteStack = {
     pools: [{ name: "local", provider: "local", maxLeases: 1 }],
-    start: "on-demand",
+    start,
     whenFull,
   };
   const gate = new RunnerGate(() => policy);
@@ -141,16 +149,18 @@ async function listedSide(whenFull: WhenFull) {
   await side.rest();
   const { store, worktreeId: id } = side;
   const latest = store.revisions.latest(id)?.number ?? 0;
-  store.testFileKeys.upsertMany(
-    [A, B].map((path) => ({
-      worktreeId: id,
-      testFile: { project: "", path: path as never },
-      key: `k-${path}` as CheckKey,
-      revision: latest,
-      pending: null,
-    })),
-  );
-  store.knownStates.upsertMany([state(id, check(A, "a")), state(id, fileCheck(A))]);
+  if (listed) {
+    store.testFileKeys.upsertMany(
+      [A, B].map((path) => ({
+        worktreeId: id,
+        testFile: { project: "", path: path as never },
+        key: `k-${path}` as CheckKey,
+        revision: latest,
+        pending: null,
+      })),
+    );
+    store.knownStates.upsertMany([state(id, check(A, "a")), state(id, fileCheck(A))]);
+  }
   // The daemon writes the summary row from the router's line (`REMOTE_SUMMARY_TOPIC`).
   const summarize = () => writeRemoteSummary(store, id, summaries.at(-1) ?? "");
   summarize();
@@ -158,7 +168,7 @@ async function listedSide(whenFull: WhenFull) {
     router.beginExit();
     await router.release();
   };
-  return { side, counts, summaries, summarize, exit };
+  return { side, counts, summaries, summarize, exit, free };
 }
 
 const LINES = {
@@ -219,33 +229,70 @@ describe("requests of a listed worktree whose stack is bound to no pool (spec 02
   });
 
   /*
-   * Known defect, reported to the coordinator (row 026-70): under
-   * `"not-run"` the wake a request starts walks, binds nothing, and its
-   * catch-up baseline still runs; `environment()` is refused ("runner
-   * environment failed: remote stack dormant: no pool free ...") and an
-   * empty baseline completes at revision 0, which `lastCompletedFull`
-   * counts as a full suite, and the listed keys are gone from the counts.
-   * The same baseline completes with nothing listed. The fix
-   * is in the scheduler, outside this row; this test passes once it lands.
+   * Row 026-71: under `"not-run"` the wake a request starts walks and
+   * binds nothing; before the repair its catch-up baseline still ran, the
+   * runner calls were refused ("runner environment failed: remote stack
+   * dormant: no pool free ...") and an empty baseline completed at
+   * revision 0, counted as a full suite. Now the baseline stays owed, and
+   * the first wake that binds runs it in full.
    */
-  it.fails('whenFull "not-run": no checkpoint completes, no runner call fails, and the listing stands', async () => {
-    const { side, exit } = await listedSide("not-run");
-    try {
-      await refuseAll(side, LINES["not-run"], "");
-      expectNothingCompleted(side);
-    } finally {
-      await exit();
-    }
-  });
+  for (const listed of [true, false]) {
+    it(`whenFull "not-run" (${listed ? "listed" : "nothing listed"}): no baseline completes, it stays owed, and a wake that binds runs it`, async () => {
+      const { side, counts, exit, free } = await listedSide("not-run", listed);
+      try {
+        await refuseAll(side, LINES["not-run"], "");
+        if (listed) expectNothingCompleted(side);
+        else {
+          expect(side.store.checkpoints.lastCompleted(side.worktreeId)).toBeNull();
+          expect(runnerFailures(side)).toEqual([]);
+          expect(side.store.testFileKeys.list(side.worktreeId)).toEqual([]);
+        }
+        expect(counts.get("environment") ?? 0, "no keying call").toBe(0);
+        expect(readHeader(side.store, side.worktreeId).fullSuite.lastCompletedRevision).toBeNull();
+
+        // The other worktree lets the lease go; under "not-run" no timer walks: the next request binds.
+        await free();
+        const checkpoint = await side.scheduler.requestFullSuite();
+        await side.rest();
+        await expect
+          .poll(() => side.store.checkpoints.lastCompletedFull(side.worktreeId)?.id, {
+            timeout: 20_000,
+          })
+          .toBe(checkpoint.id);
+        expect(checkpoint.testFiles).toHaveLength(2);
+        await expect.poll(() => side.current(A) && side.current(B), { timeout: 20_000 }).toBe(true);
+        expect(counts.get("testFiles") ?? 0, "the baseline listed").toBeGreaterThan(0);
+        expect(runnerFailures(side)).toEqual([]);
+      } finally {
+        await exit();
+      }
+    });
+  }
+
+  // Row 026-71: an eager stack's start walks at once; one that binds no pool owes its baseline.
+  for (const whenFull of ["wait", "not-run"] as const) {
+    it(`an eager stack whose start binds no pool (whenFull "${whenFull}") completes no baseline`, async () => {
+      const { side, counts, exit } = await listedSide(whenFull, false, "eager");
+      try {
+        expect(side.store.checkpoints.lastCompleted(side.worktreeId)).toBeNull();
+        expect(runnerFailures(side)).toEqual([]);
+        expect(counts.get("environment") ?? 0, "no keying call").toBe(0);
+      } finally {
+        await exit();
+      }
+    });
+  }
 });
+
+const runnerFailures = (side: Awaited<ReturnType<typeof listedSide>>["side"]) =>
+  readDaemonNotes(side.store, side.worktreeId)
+    .map((note) => note.text)
+    .filter((text) => text.startsWith("runner "));
 
 /** D21.4: no checkpoint, no runner failure, and the listed counts as the listing left them. */
 function expectNothingCompleted(side: Awaited<ReturnType<typeof listedSide>>["side"]): void {
   expect(side.store.checkpoints.lastCompleted(side.worktreeId), "no checkpoint").toBeNull();
-  const failures = readDaemonNotes(side.store, side.worktreeId)
-    .map((note) => note.text)
-    .filter((text) => text.startsWith("runner "));
-  expect(failures, "no runner failure").toEqual([]);
+  expect(runnerFailures(side), "no runner failure").toEqual([]);
   const header = readHeader(side.store, side.worktreeId);
   expect(header.testFileCounts).toEqual({ current: 1, pending: 0, stale: 0, unknown: 1 });
 }

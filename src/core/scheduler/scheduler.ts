@@ -792,7 +792,8 @@ class TierScheduler implements Scheduler {
    */
   async #start(context: SchedulerContext, ledger: Ledger): Promise<void> {
     // Spec 026 D21.3: an eager stack's walk ends first; one that found no pool free defers the start.
-    if (this.#gate?.waitsForLease() === true) await this.#gate.remoteSettled();
+    // Row 026-71: under any `whenFull`, since a `"not-run"` stack is not dormant while it walks.
+    await this.#gate?.remoteSettled();
     if (!this.#runnerDeferred()) return this.#baseline(context, ledger);
     // Spec 026 D14.3: read before `deferredStart` commits the rows with no key.
     const stored =
@@ -894,15 +895,17 @@ class TierScheduler implements Scheduler {
 
   /**
    * Spec 026 D21.3 (row 026-54): wakes the remote; true when it is a stack
-   * that found no pool free and waits for a lease, so the work stays owed.
-   * Only the walk is awaited (its claims and connects), never a lease.
+   * whose walk bound no pool, so the work stays owed: under `whenFull:
+   * "wait"` until a lease is claimed, under `"not-run"` until the next
+   * wake (row 026-71: before, the catch-up ran its baseline over refused
+   * runner calls and completed it empty). Only the walk is awaited (its
+   * claims and connects), never a lease; a legacy remote's wake answers at once.
    */
   async #wokeWaiting(): Promise<boolean> {
     this.#dormantListing.abort();
-    const woke = this.#gate?.wakeRemote();
-    if (this.#gate?.waitsForLease() !== true) return false;
-    await woke;
-    return this.#remoteDormant();
+    await this.#gate?.wakeRemote();
+    if (this.#gate?.waitsForLease() === true) return this.#remoteDormant();
+    return (this.#gate?.remoteUnbound() ?? null) !== null;
   }
 
   /**
