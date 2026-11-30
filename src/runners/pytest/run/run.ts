@@ -18,6 +18,7 @@ import type { FocusedFile, RunReport } from "../../../core/types/runner.js";
 import { focusedTexts } from "../../focus.js";
 import { logGoneReport, markLogDir } from "../../log-dir.js";
 import { startGroup } from "../../process/group.js";
+import { runProcessPool } from "../../process/pool.js";
 import type { PytestEnvironment } from "../environment/index.js";
 import { runBasetemp } from "./basetemp.js";
 import { type Batch, ending, names, readOr, realOr, split, writeRunLog } from "./batches.js";
@@ -75,9 +76,6 @@ export interface PytestRun {
 }
 
 export const DEFAULT_BATCH_SIZE = 5;
-
-/** SIGKILL follows SIGTERM after this long (D6). */
-export const KILL_GRACE_MS = 2_000;
 
 /**
  * Runs a tier of pytest files (spec 007 D6): batches of `batchSize` files,
@@ -148,99 +146,59 @@ export async function runPytest(options: PytestRunOptions): Promise<PytestRun> {
   }));
 
   const python = environment.discovery.python;
-  const running = new Set<{ kill(signal: NodeJS.Signals): void }>();
-  let expired = false;
-  let cancelled = false;
-  const timers: NodeJS.Timeout[] = [];
-  // Spec 027 D1: a batch waiting for a slot another run of this project holds stops waiting.
-  const stopped = new AbortController();
-  const stopAll = () => {
-    stopped.abort();
-    for (const group of running) group.kill("SIGTERM");
-    timers.push(
-      setTimeout(() => {
-        for (const group of running) group.kill("SIGKILL");
-      }, KILL_GRACE_MS),
-    );
-  };
-  if (options.timeoutMs !== null) {
-    timers.push(
-      setTimeout(() => {
-        expired = true;
-        stopAll();
-      }, options.timeoutMs),
-    );
-  }
-  // A `squeal stop` (001 D10, task 001-367): what runs is stopped, nothing more starts.
-  const onAbort = () => {
-    cancelled = true;
-    stopAll();
-  };
-  if (options.signal?.aborted === true) cancelled = true;
-  else options.signal?.addEventListener("abort", onAbort, { once: true });
-  const queue = [...batches];
   const bytecode = runBytecode(cacheDir, options.root, [
     ...keptDirs(environment.discovery.env, environment.discovery.python),
     runtimeDir,
   ]);
   const slots = slotPool(options.root, project.name, project.slots?.max);
-  const worker = async () => {
-    for (
-      let batch = queue.shift();
-      batch !== undefined && !expired && !cancelled && ours();
-      batch = queue.shift()
-    ) {
-      const held = await slots.acquire(stopped.signal);
-      if (held === null) break;
-      try {
-        // A stop that came while this batch waited for its slot leaves it unrun.
-        if (expired || cancelled || !ours()) break;
-        await runBatch(batch, held);
-      } finally {
-        slots.release(held);
-      }
-    }
-  };
-  const runBatch = async (batch: Batch, held: number) => {
-    const slot = slotOf(options.root, held);
-    const events = join(options.logDir, `events-${batch.index}.jsonl`);
-    const group = startGroup({
-      command: python,
-      args: batch.args,
-      cwd,
-      env: {
-        // D2.1: the slot expands the project's templates before the explicit `childEnv` and
-        // the runtime directory go over them, in `PATH` behind the activation's `bin` too.
-        ...batchEnv(
-          { ...environment.runEnv, ...expandedVariables(environment.runEnv, project.env, slot) },
-          options,
-          runtimeDir,
-        ),
-        ...slotVariables(slot, project.slots?.toxParallelEnv === true),
-        PYTHONPYCACHEPREFIX: bytecode.prefix,
-        SQUEAL_PYTEST_EVENTS: events,
-        ...focusedEnv(batch),
-      },
-      stdout: join(options.logDir, `stdout-${batch.index}.log`),
-      stderr: join(options.logDir, `stderr-${batch.index}.log`),
-    });
-    running.add(group);
-    batch.exit = await group.exited;
-    // This runs in the exit's own turn, so a stop or deadline flag set by now came while the
-    // process ran, and `stopAll` signalled it.
-    batch.signalled = expired || cancelled;
-    running.delete(group);
-    const parsed = parsePytestEvents(readOr(events));
-    batch.read = readBatch(parsed, batch.files, rootdir, paths, basetemp.dir(batch.index));
-    batch.edges = parsed.filter(isEdge);
-  };
-  // D2.4: a project's `slots.max` caps the batches at once, since a batch waits for its slot.
-  const width = Math.max(1, Math.min(options.concurrency ?? batches.length, batches.length));
+  let expired = false;
+  let cancelled = false;
   try {
-    await Promise.all(Array.from({ length: width }, worker));
+    // D2.4: a project's `slots.max` caps the batches at once, since a batch waits for its slot.
+    ({ expired, cancelled } = await runProcessPool({
+      units: batches,
+      slots,
+      timeoutMs: options.timeoutMs,
+      signal: options.signal,
+      concurrency: options.concurrency,
+      shouldContinue: ours,
+      start: (batch, held) => {
+        const slot = slotOf(options.root, held);
+        const events = join(options.logDir, `events-${batch.index}.jsonl`);
+        return startGroup({
+          command: python,
+          args: batch.args,
+          cwd,
+          env: {
+            // D2.1: the slot expands the project's templates before the explicit `childEnv` and
+            // the runtime directory go over them, in `PATH` behind the activation's `bin` too.
+            ...batchEnv(
+              {
+                ...environment.runEnv,
+                ...expandedVariables(environment.runEnv, project.env, slot),
+              },
+              options,
+              runtimeDir,
+            ),
+            ...slotVariables(slot, project.slots?.toxParallelEnv === true),
+            PYTHONPYCACHEPREFIX: bytecode.prefix,
+            SQUEAL_PYTEST_EVENTS: events,
+            ...focusedEnv(batch),
+          },
+          stdout: join(options.logDir, `stdout-${batch.index}.log`),
+          stderr: join(options.logDir, `stderr-${batch.index}.log`),
+        });
+      },
+      ended: (batch, exit, signalled) => {
+        batch.exit = exit;
+        batch.signalled = signalled;
+        const events = join(options.logDir, `events-${batch.index}.jsonl`);
+        const parsed = parsePytestEvents(readOr(events));
+        batch.read = readBatch(parsed, batch.files, rootdir, paths, basetemp.dir(batch.index));
+        batch.edges = parsed.filter(isEdge);
+      },
+    }));
   } finally {
-    for (const timer of timers) clearTimeout(timer);
-    options.signal?.removeEventListener("abort", onAbort);
     bytecode.remove();
     basetemp.remove();
   }

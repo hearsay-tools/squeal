@@ -16,10 +16,8 @@ import { WorktreePaths } from "../../../core/fs/worktree-paths.js";
 import type { AbsolutePath, RelativePath } from "../../../core/types/common.js";
 import { OBSERVE_VARIABLE } from "../../observe/runtime.js";
 import type { ProcessExit } from "../../process/group.js";
+import { KILL_GRACE_MS } from "../../process/pool.js";
 import type { JestInstall } from "../resolve.js";
-
-/** SIGKILL follows SIGTERM after this long (D4.2). */
-export const KILL_GRACE_MS = 2_000;
 
 /** D7.4: an idle warm worker exits after this long. */
 export const DEFAULT_WARM_IDLE_MS = 60_000;

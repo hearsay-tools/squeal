@@ -19,6 +19,7 @@ import type { RunReport } from "../../../core/types/runner.js";
 import { logGoneReport, makeLogDir, markLogDir } from "../../log-dir.js";
 import { observeEnv, unobservedEnv } from "../../observe/runtime.js";
 import { startGroup } from "../../process/group.js";
+import { runProcessPool } from "../../process/pool.js";
 import { runLogJson } from "../../run-summary.js";
 import {
   batchCoverageDir,
@@ -32,10 +33,8 @@ import {
 import { type JestInstall, tsNodeHygiene } from "../resolve.js";
 import { parseJestEvents, readEvents, sizeOf } from "./events.js";
 import { type BatchOutcome, ending, readJestBatch } from "./results.js";
-import { type JestWarmPool, KILL_GRACE_MS, type WarmRun, type WarmStart } from "./warm.js";
+import type { JestWarmPool, WarmStart } from "./warm.js";
 import { writeWrapperConfig } from "./wrapper-config.js";
-
-export { KILL_GRACE_MS };
 
 export interface JestRunOptions {
   /** The worktree root, a real path. */
@@ -163,38 +162,6 @@ export async function runJest(options: JestRunOptions): Promise<JestRun> {
   const batches = makeBatches(options, wrapper, cacheDir, reporter);
 
   const base = baseEnv(options, config);
-  const running = new Map<Batch, { kill(signal: NodeJS.Signals): void }>();
-  let expired = false;
-  let cancelled = false;
-  const timers: NodeJS.Timeout[] = [];
-  const stopped = new AbortController();
-  const stopAll = () => {
-    stopped.abort();
-    for (const [batch, group] of running) {
-      batch.cut ??= sizeOf(batch.events);
-      group.kill("SIGTERM");
-    }
-    timers.push(
-      setTimeout(() => {
-        for (const group of running.values()) group.kill("SIGKILL");
-      }, KILL_GRACE_MS),
-    );
-  };
-  if (options.timeoutMs !== null) {
-    timers.push(
-      setTimeout(() => {
-        expired = true;
-        stopAll();
-      }, options.timeoutMs),
-    );
-  }
-  const onAbort = () => {
-    cancelled = true;
-    stopAll();
-  };
-  if (options.signal?.aborted === true) cancelled = true;
-  else options.signal?.addEventListener("abort", onAbort, { once: true });
-
   const slots = slotPool(root, project.name, project.slots?.max);
   const warm = warmPoolOf(options);
   const warmStart = (covered: boolean, env: NodeJS.ProcessEnv): WarmStart => ({
@@ -210,37 +177,46 @@ export async function runJest(options: JestRunOptions): Promise<JestRun> {
     env: { ...env, ...observed(options, env) },
     logDir: join(cacheDir, "warm") as AbsolutePath,
   });
-  const runBatch = async (batch: Batch, held: number) => {
-    const slot = slotOf(root, held);
-    // Spec 027 D2.1: the slot expands the project's templates before `childEnv` goes over them.
-    const own = { ...base, ...expandedVariables(base, project.env, slot) };
-    const marks = {
-      ...options.childEnv,
-      ...slotVariables(slot, project.slots?.toxParallelEnv === true),
-    };
-    // Made here, never by the reporter: a removed log folder stays removed (row 018-38).
-    const coverageDir =
-      batch.coverage !== null && makeLogDir(batch.coverage) ? batch.coverage : undefined;
-    const stderr = join(options.logDir, `stderr-${batch.index}.log`);
-    let group: Pick<WarmRun, "exited" | "kill">;
-    let hostModules: Promise<readonly AbsolutePath[]> | null = null;
-    if (warm === undefined) {
-      const env = {
-        ...own,
-        ...marks,
-        SQUEAL_JEST_EVENTS: batch.events,
-        SQUEAL_JEST_RUNTIME: install.runtime,
-        [COVERAGE_DIR_VARIABLE]: coverageDir,
+  const pendingHostModules = new Map<Batch, Promise<readonly AbsolutePath[]>>();
+  const { expired, cancelled } = await runProcessPool({
+    units: batches,
+    slots,
+    timeoutMs: options.timeoutMs,
+    signal: options.signal,
+    concurrency: options.concurrency,
+    shouldContinue: ours,
+    beforeSignal: (batch) => {
+      batch.cut ??= sizeOf(batch.events);
+    },
+    start: (batch, held) => {
+      const slot = slotOf(root, held);
+      // Spec 027 D2.1: the slot expands the project's templates before `childEnv` goes over them.
+      const own = { ...base, ...expandedVariables(base, project.env, slot) };
+      const marks = {
+        ...options.childEnv,
+        ...slotVariables(slot, project.slots?.toxParallelEnv === true),
       };
-      group = startGroup({
-        command: process.execPath,
-        args: batch.args,
-        cwd,
-        env: { ...env, ...observed(options, env) },
-        stdout: join(options.logDir, `stdout-${batch.index}.log`),
-        stderr,
-      });
-    } else {
+      // Made here, never by the reporter: a removed log folder stays removed (row 018-38).
+      const coverageDir =
+        batch.coverage !== null && makeLogDir(batch.coverage) ? batch.coverage : undefined;
+      const stderr = join(options.logDir, `stderr-${batch.index}.log`);
+      if (warm === undefined) {
+        const env = {
+          ...own,
+          ...marks,
+          SQUEAL_JEST_EVENTS: batch.events,
+          SQUEAL_JEST_RUNTIME: install.runtime,
+          [COVERAGE_DIR_VARIABLE]: coverageDir,
+        };
+        return startGroup({
+          command: process.execPath,
+          args: batch.args,
+          cwd,
+          env: { ...env, ...observed(options, env) },
+          stdout: join(options.logDir, `stdout-${batch.index}.log`),
+          stderr,
+        });
+      }
       // D7: a run's marks go per batch, so a worker serves every run of the same start.
       const run = warm.run(
         warmStart(batch.coverage !== null, { ...own, SQUEAL_JEST_RUNTIME: install.runtime }),
@@ -261,47 +237,24 @@ export async function runJest(options: JestRunOptions): Promise<JestRun> {
         },
       );
       batch.worker = run.pid ?? null;
-      hostModules = run.runtimeHostModules;
-      group = run;
-    }
-    running.set(batch, group);
-    batch.exit = await group.exited;
-    running.delete(batch);
-    if (hostModules !== null) batch.hostModules = await hostModules;
-    const events = parseJestEvents(readEvents(batch.events, batch.cut));
-    batch.reports = readJestBatch(events, batch.files, paths);
-    if (batch.coverage !== null) {
-      batch.payloads = payloadsOf(
-        events,
-        batch.reports.map((r) => r.testFile),
-        paths,
-      );
-    }
-  };
-  const queue = [...batches];
-  const worker = async () => {
-    for (
-      let b = queue.shift();
-      b !== undefined && !expired && !cancelled && ours();
-      b = queue.shift()
-    ) {
-      const held = await slots.acquire(stopped.signal);
-      if (held === null) break;
-      try {
-        if (expired || cancelled || !ours()) break;
-        await runBatch(b, held);
-      } finally {
-        slots.release(held);
+      pendingHostModules.set(batch, run.runtimeHostModules);
+      return run;
+    },
+    ended: async (batch, exit) => {
+      batch.exit = exit;
+      const hostModules = pendingHostModules.get(batch);
+      if (hostModules !== undefined) batch.hostModules = await hostModules;
+      const events = parseJestEvents(readEvents(batch.events, batch.cut));
+      batch.reports = readJestBatch(events, batch.files, paths);
+      if (batch.coverage !== null) {
+        batch.payloads = payloadsOf(
+          events,
+          batch.reports.map((r) => r.testFile),
+          paths,
+        );
       }
-    }
-  };
-  const width = Math.max(1, Math.min(options.concurrency ?? batches.length, batches.length));
-  try {
-    await Promise.all(Array.from({ length: width }, worker));
-  } finally {
-    for (const timer of timers) clearTimeout(timer);
-    options.signal?.removeEventListener("abort", onAbort);
-  }
+    },
+  });
 
   const { end, failure, done } = ending(batches, { expired, cancelled }, { ...options, paths });
   const loaded = done.filter((f) => f.loaded.length > 0);
