@@ -5,27 +5,21 @@ import {
   COVERAGE_PROVIDER_VERSION,
   COVERAGE_RECORD_VERSION,
 } from "../core/code/coverage/record.js";
-import { BaseRefError, changedFunctions, mergeBase } from "../core/code/gate/changed.js";
-import { type CollectOptions, CollectUsageError } from "../core/code/gate/collect.js";
-import { storedDurations } from "../core/code/gate/durations.js";
 import { evaluate } from "../core/code/gate/evaluate.js";
 import { TeardownWarnings } from "../core/code/gate/evidence.js";
 import { refusedText } from "../core/code/gate/parts-refused.js";
-import { type BasePolicy, loadBasePolicy } from "../core/code/gate/policy.js";
-import type { EngineVersions, GateRunner, GateRunReport } from "../core/code/gate/report.js";
+import type { EngineVersions, GateRunReport } from "../core/code/gate/report.js";
 import {
   RERUN_STORED_FLAG,
   retriedText,
   storedFailuresText,
   storedRerunText,
 } from "../core/code/gate/retry.js";
-import { type LogRetention, runLogKeeper } from "../core/code/gate/run-log.js";
-import { timed } from "../core/code/gate/run-times.js";
+import type { LogRetention } from "../core/code/gate/run-log.js";
 import type { GateAdapters } from "../core/code/gate/runners.js";
-import { resolveScope } from "../core/code/gate/scope.js";
+import { type BaseAsk, gateAtBase } from "../core/code/gate/session.js";
+import { narrow as narrowChanged } from "../core/code/gate/session-base.js";
 import type { ChangedSet, GateVerdict } from "../core/code/gate/types.js";
-import { collectWithStores } from "../core/code/gate/with-stores.js";
-import { POLICY_FILE } from "../core/daemon/policy.js";
 import { squealVersion } from "../core/daemon/version.js";
 import { findWorktreeRoot } from "../core/fs/git-layout.js";
 import type { HostLoad } from "../core/retry/load.js";
@@ -35,13 +29,18 @@ import { CODE_GATE_USAGE, parseGateArgs } from "./code-gate-args.js";
 import { exceptionsOf } from "./code-gate-exceptions.js";
 import { keptLogsLine } from "./code-gate-log.js";
 import { takeParentPid, watchParent } from "./code-gate-parent.js";
-import { estimateOptions, preRunOptions } from "./code-gate-prerun.js";
-import { overrunText } from "./code-gate-progress.js";
+import { rerunCommand } from "./code-gate-prerun.js";
 import { relaunchGate, runAsChild, takeReportFd } from "./code-gate-relaunch.js";
 import { ADAPTERS, GATE_KEYING } from "./code-gate-runners.js";
 import { formatGateReport } from "./code-gate-text.js";
+import { baseWords } from "./code-gate-told.js";
 import type { CliIo } from "./main.js";
 import { statusCommand } from "./status-command.js";
+
+/** D1: the paths narrow the changed set to those files or directories; none keeps all. */
+export function narrow(changed: ChangedSet, paths: readonly RelativePath[]): ChangedSet {
+  return narrowChanged(changed, paths);
+}
 
 /*
  * Spec 020 D1 (row 020-05): `squeal code --base <ref>`, the one-shot gate.
@@ -87,26 +86,6 @@ function underRoot(
   const relatives = paths.map((p) => relative(root, resolve(cwd, p)));
   const outside = relatives.findIndex((p) => p === ".." || p.startsWith("../"));
   return outside < 0 ? relatives : { outside: paths[outside] as string };
-}
-
-/** D1: the paths narrow the changed set to those files or directories; none keeps all. */
-export function narrow(changed: ChangedSet, paths: readonly RelativePath[]): ChangedSet {
-  if (paths.length === 0) return changed;
-  const inside = (path: RelativePath) =>
-    paths.some((p) => p === "" || path === p || path.startsWith(`${p}/`));
-  const within = ({ path }: { readonly path: RelativePath }) => inside(path);
-  return {
-    ...changed,
-    paths: changed.paths.filter(inside),
-    functions: changed.functions.filter(within),
-    counted: changed.counted.filter(within),
-    inErrors: changed.inErrors.filter(within),
-    uncounted: changed.uncounted.filter(within),
-    ...(changed.baseCounted === undefined
-      ? {}
-      : { baseCounted: changed.baseCounted.filter(within) }),
-    ...(changed.omitted === undefined ? {} : { omitted: changed.omitted.filter(within) }),
-  };
 }
 
 const versions = (): EngineVersions => ({
@@ -189,74 +168,57 @@ async function gate(
   // D13.2: a parts directory that is missing, empty or holds a part that does not read is a setup error.
   const parts = readPartsIn((parsed.parts ?? []).map((dir) => resolve(cwd, dir)));
   if (typeof parts === "string") return fail(parts);
-  const inventory = await inventoryOf(root, parsed.ref, paths, io);
-  if ("error" in inventory) return fail(inventory.error);
-  const { changed, policy } = inventory;
-  // D14.1: the scope at the base, and `--group`; a name no test group has there is a usage error.
-  // Spec 026 D5.2: `--narrow` alone takes every test group unless `gate.groups` names them.
-  const scope = resolveScope(policy.scope, parsed.groups ?? [], parsed.narrow === true);
-  if ("error" in scope) return fail(scope.error, true);
-  const durationsMs: Partial<Record<GateRunner, number>> = {};
-  // D17: the stored durations, for the estimate and the order.
-  const durations = storedDurations(root);
-  const note = (text: string) => io.stderr(`squeal code: ${text}\n`);
-  const logs = runLogKeeper(root, { note });
+
+  const env = io.env ?? process.env;
   // Row 020-50 (#207): the files of each worker Vitest timed out terminating, until its close.
   const teardowns = new TeardownWarnings();
-  const collected = await collectWithStores(
+  // Rows 020-45, 020-46: read the environment for the rerun command before the stores open.
+  const ask: BaseAsk = {
     root,
-    io.env ?? process.env,
-    changed,
-    {
-      tests,
-      budgetSeconds: parsed.budgetSeconds,
-      adapters: timed(adapters, durationsMs),
-      note,
-      ...fromBase(policy),
-      scope,
-      ...(parsed.narrow === true ? { narrow: true as const } : {}),
-      // D15: a `prepare` command's output goes to stderr.
-      output: io.stderr,
-      // D14.4: the selection on stderr, after it and before the first run.
-      ...preRunOptions(changed, policy, io.stderr),
-      // D17.1: the estimate on stderr, after the stored lookup and before the first run.
-      ...(durations === null ? {} : { durations: durations.of }),
-      // Row 026-21: `--narrow` counts stored direct marks and run reads as `run --base` does.
-      ...(durations === null ? {} : { observed: durations.observed }),
-      // Rows 020-45, 020-46: over what is left, one rerun command with a fitted --timeout.
-      // Row 020-57: the estimate lines themselves, with the setup-selection line, come from preRunOptions.
-      ...estimateOptions(parsed, io),
-      // Row 020-43: a file still running past its estimate, named once on stderr.
-      overran: (file) => io.stderr(overrunText(file)),
-      // #197: a run with a failed or unfinished file keeps its log where a daemon keeps its runs'.
-      keepLog: logs.keep,
-      teardown: teardowns.hear,
-      ...seams(io),
-    },
-    GATE_KEYING,
+    ref: parsed.ref,
+    paths,
+    tests,
+    groups: parsed.groups ?? [],
+    narrow: parsed.narrow === true,
     parts,
-    parsed.rerunStoredFailures === true,
-  )
-    .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
-    .finally(() => durations?.close());
-  // D1: a configured runner that cannot start, or no coverage provider, is a setup error.
-  if (collected instanceof Error) {
-    return fail(collected.message, collected instanceof CollectUsageError);
-  }
+    budgetSeconds: parsed.budgetSeconds,
+    rerunStoredFailures: parsed.rerunStoredFailures === true,
+    env,
+    rerunCommand: rerunCommand(parsed, statusCommand(env)),
+    runners: {
+      gate: adapters,
+      keying: GATE_KEYING.adapters,
+      observedSuffix: GATE_KEYING.observedSuffix,
+    },
+    ...(io.hostLoad === undefined && io.chunkFiles === undefined
+      ? {}
+      : {
+          seams: {
+            ...(io.hostLoad === undefined ? {} : { hostLoad: io.hostLoad }),
+            ...(io.chunkFiles === undefined ? {} : { chunkFiles: io.chunkFiles }),
+          },
+        }),
+  };
+
+  const outcome = await gateAtBase(ask, baseWords(io.stderr, teardowns), (run) => {
+    // Row 020-50 (#207): whether each warned file's result counts, before the report.
+    teardowns.tell(run.evidence.testFiles, io.stderr);
+    const createdAt = new Date((io.now ?? Date.now)()).toISOString();
+    const times = { createdAt, durationsMs: run.runMs };
+    const report = evaluate(run.changed, run.evidence, run.policy, versions(), times, exceptions);
+    const command = (flag: string) =>
+      `${statusCommand(io.env ?? process.env)} code ${[...args.map(shellWord), flag].join(" ")}`;
+    const json = command("--json");
+    io.stdout(
+      parsed.json ? `${JSON.stringify(report, null, 2)}\n` : formatGateReport(report, json),
+    );
+    afterVerdict(report.runs, run.logRetention, io, command(RERUN_STORED_FLAG));
+    return EXIT[report.verdict];
+  });
+  if ("refused" in outcome) return fail(outcome.refused, outcome.usage);
   // D17.5: the completed files are kept once the report is out, so a busy store never delays it.
-  afterReport.push(collected.keep);
-  const { evidence } = collected;
-  // Row 020-50 (#207): whether each warned file's result counts, before the report.
-  teardowns.tell(evidence.testFiles, io.stderr);
-  const createdAt = new Date((io.now ?? Date.now)()).toISOString();
-  const times = { createdAt, durationsMs };
-  const report = evaluate(changed, evidence, policy, versions(), times, exceptions);
-  const command = (flag: string) =>
-    `${statusCommand(io.env ?? process.env)} code ${[...args.map(shellWord), flag].join(" ")}`;
-  const json = command("--json");
-  io.stdout(parsed.json ? `${JSON.stringify(report, null, 2)}\n` : formatGateReport(report, json));
-  afterVerdict(report.runs, logs.retention(), io, command(RERUN_STORED_FLAG));
-  return EXIT[report.verdict];
+  afterReport.push(outcome.keep);
+  return outcome.reported;
 }
 
 /**
@@ -284,49 +246,4 @@ function afterVerdict(
   }
   const kept = keptLogsLine(runs, retention);
   if (kept !== null) io.stderr(kept);
-}
-
-/** What a test gives the collector through `io`: the host's load (row 020-54), the chunk size (row 020-59). */
-function seams(io: GateIo): Pick<CollectOptions, "hostLoad" | "chunkFiles"> {
-  return {
-    ...(io.hostLoad === undefined ? {} : { hostLoad: io.hostLoad }),
-    ...(io.chunkFiles === undefined ? {} : { chunkFiles: io.chunkFiles }),
-  };
-}
-
-/** The collector's options read at the base, as the limits are (D6). */
-function fromBase(policy: BasePolicy): Pick<CollectOptions, "children" | "inputs" | "prepares"> {
-  return {
-    // D12.1: how the runs collect.
-    children: policy.children,
-    // D3.1 (row 020-35): the declared inputs select too, as the daemon re-runs them.
-    ...(policy.inputs === undefined ? {} : { inputs: policy.inputs }),
-    // D15: the node:test `prepare` commands.
-    ...(policy.prepares === undefined ? {} : { prepares: policy.prepares }),
-  };
-}
-
-/**
- * D2 and D6: the policy at the merge base, its problems told on stderr, and
- * the changed functions narrowed to `paths`; or why `ref` gives none.
- */
-async function inventoryOf(
-  root: AbsolutePath,
-  ref: string,
-  paths: readonly RelativePath[],
-  io: CliIo,
-): Promise<
-  { readonly changed: ChangedSet; readonly policy: BasePolicy } | { readonly error: string }
-> {
-  try {
-    const baseCommit = await mergeBase(root, ref);
-    const { policy, problems } = await loadBasePolicy(root, baseCommit);
-    for (const problem of problems) {
-      io.stderr(`squeal code: ${POLICY_FILE} at ${baseCommit.slice(0, 8)}: ${problem}\n`);
-    }
-    return { changed: narrow(await changedFunctions(root, ref, policy), paths), policy };
-  } catch (error) {
-    if (error instanceof BaseRefError) return { error: `--base ${error.message}` };
-    throw error;
-  }
 }
