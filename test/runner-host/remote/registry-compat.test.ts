@@ -18,6 +18,7 @@ import {
   pickForClaim,
   type Record670,
   readMachines670,
+  shareable,
   write670,
 } from "./registry-0.1.670.js";
 
@@ -159,6 +160,64 @@ describe("a slot under 0.1.670's pickers (D19.9)", () => {
         );
         expect(evicted.map((e) => e.record.provider)).not.toContain("slot");
       }
+    }
+  });
+});
+
+describe("a proxmox record under 0.1.670 (spec 029 D1.8)", () => {
+  /** A guest a newer Squeal cloned for `w9` and left sleeping and unleased, of a lane's template. */
+  function guest(): MachineRecord {
+    const record = recordOf(
+      {
+        id: "proxmox:pve1:9001",
+        provider: "proxmox",
+        ssh: { destination: "squeal@10.0.0.7" },
+        places: { node: "node", cache: "c" },
+        capabilities: { hasGitRepository: true, sleepOnIdle: true, ephemeralHostKey: true },
+        state: { node: "pve1", vmid: 9001, type: "lxc" },
+        wake: async () => {},
+        sleep: async () => {},
+        release: async () => {},
+      },
+      {
+        worktreeId: "w9" as WorktreeId,
+        worktreeRoot: "/w/w9" as AbsolutePath,
+        repositoryKey: "/repo",
+      },
+      NOW - 120 * MINUTE,
+      "pve1/9001/lxc",
+    );
+    return { ...record, status: "sleeping", lease: null, detachedAt: NOW - 120 * MINUTE };
+  }
+  const late: Clock670 = { now: NOW + 600 * MINUTE, here: HERE, daemonLive: () => "absent" };
+
+  it("passes its record check and survives its whole-file rewrite whole", () => {
+    const env = fresh();
+    recordMachine(guest(), env);
+    const path = machinesPath(env);
+    expect(JSON.parse(readFileSync(path, "utf8")).machines.every(isMachineRecord)).toBe(true);
+    const before = readMachines(env).machines;
+    write670(path, (machines) => machines);
+    expect(readMachines(env).machines).toEqual(before);
+  });
+
+  it("is a machine of one worktree there: never claimed by another, never evicted", () => {
+    const env = fresh();
+    recordMachine(guest(), env);
+    const machines = readMachines670(machinesPath(env));
+    // 0.1.670 decides sharing by name, so it leaves a provider it does not know alone.
+    expect(machines.map(shareable)).toEqual([false]);
+    for (const template of ["", "pve1/9001/lxc"]) {
+      const claimant = {
+        provider: "proxmox",
+        repositoryKey: "/repo",
+        template,
+        worktreeId: "w5",
+        worktreeRoot: "/w/w5",
+      };
+      expect(pickForClaim(machines, claimant, late)).toBeUndefined();
+      const evicted = evictions(machines, claimant, { keep: 0, keepHours: 1 }, late);
+      expect(evicted).toEqual([]);
     }
   });
 });

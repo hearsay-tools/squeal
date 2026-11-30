@@ -2,6 +2,7 @@ import type { Kept } from "../../daemon/config-file.js";
 import { isRecord } from "../../fs/json.js";
 import type { AbsolutePath } from "../../types/common.js";
 import { SLOT_PROVIDER } from "./provider.js";
+import { providerOf } from "./providers/index.js";
 import {
   ENTRY_KEYS,
   type LaneStart,
@@ -233,12 +234,17 @@ function mixedEnvironments(pools: readonly RemotePool[]): string | null {
   return null;
 }
 
-/** D18.3: `eager` by default only for one `ssh` or `command` pool; `null` for a bad value. */
+/**
+ * D18.3: by default, one pool's provider's `start` (spec 029 D1: `eager`
+ * for `ssh` and `command`); `on-demand` for several pools or a `local`
+ * one; `null` for a bad value.
+ */
 function startOfStack(value: unknown, pools: readonly RemotePool[]): LaneStart | null {
   if (value === "on-demand" || value === "eager") return value;
   if (value !== undefined) return null;
   const only = pools.length === 1 ? pools[0] : undefined;
-  return only?.provider === "ssh" || only?.provider === "command" ? "eager" : "on-demand";
+  if (only === undefined || isLocalPool(only)) return "on-demand";
+  return providerOf(only.provider)?.defaults.start ?? "on-demand";
 }
 
 /**

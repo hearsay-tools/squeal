@@ -58,6 +58,12 @@ function staticMachine(
 
 export const sshProvider: RemoteMachineProvider = {
   kind: "ssh",
+  // Spec 026 D15.1, D14.1, D11.2 (spec 029 D1): one static host per worktree, up at once;
+  // a slow disk warns, and is never replaced: there is no other host to acquire.
+  sharing: "never",
+  template: () => "",
+  defaults: { start: "eager", onSlowDisk: "warn" },
+  replaceOnSlowDisk: false,
   validate,
   acquire: async (request, config) =>
     staticMachine(
