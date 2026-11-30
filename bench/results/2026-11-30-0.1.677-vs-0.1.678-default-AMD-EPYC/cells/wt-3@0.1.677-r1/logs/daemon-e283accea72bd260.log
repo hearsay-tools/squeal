@@ -1,0 +1,20 @@
+2026-11-30T16:10:55.841Z [397094] squeal daemon: serving /home/user/results/cells/wt-3@0.1.677-r1/work/wt1 on /home/user/results/cells/wt-3@0.1.677-r1/work/run/squeal-e283accea72bd260.sock
+2026-11-30T16:11:53.687Z [397094] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T16:11:58.714Z [397094] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 262 to 171 MiB in a 20 ms pause
+2026-11-30T16:12:53.664Z [397094] squeal daemon: hook writes: 14 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T16:12:53.688Z [397094] squeal daemon: code store: last minute: 40 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T16:13:04.841Z [397094] squeal daemon: coverage: no result of run d6a52095-f3eb-4ccf-9c53-4c56bc59df8d for test/m38.test.ts
+2026-11-30T16:13:04.841Z [397094] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 no-result (its run's result was not found at its key); the last: test/m38.test.ts: its run's result was not found at its key
+2026-11-30T16:13:18.557Z [397094] squeal daemon: busy, heap in use 52 MiB over twice the last live size of 25 MiB: a last-resort GC took private memory from 217 to 164 MiB in a 21 ms pause; 28 MiB of heap in use after it
+2026-11-30T16:13:42.772Z [397094] squeal daemon: coverage: no result of run 4e651d23-5a9b-412d-a19c-5e6c6a825cd0 for test/m397.test.ts
+2026-11-30T16:13:42.773Z [397094] squeal daemon: coverage: 2 completed test files got no record since this daemon started: 2 no-result (its run's result was not found at its key); the last: test/m397.test.ts: its run's result was not found at its key
+2026-11-30T16:13:53.665Z [397094] squeal daemon: hook writes: 20 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T16:13:53.689Z [397094] squeal daemon: code store: last minute: 133 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T16:14:46.430Z [397094] squeal daemon: coverage: no result of run 9b95539a-29e1-454f-b8ec-ba66db4b3374 for test/m486.test.ts
+2026-11-30T16:14:53.665Z [397094] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T16:14:53.690Z [397094] squeal daemon: code store: last minute: 87 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T16:15:41.729Z [397094] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-11-30T16:15:41.736Z [397094] squeal daemon: coverage: 3 completed test files got no record since this daemon started: 3 no-result (its run's result was not found at its key); the last: test/m486.test.ts: its run's result was not found at its key
+2026-11-30T16:15:41.740Z [397094] squeal daemon: code store: last minute: 34 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T16:15:41.822Z [397094] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T16:15:41.827Z [397094] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

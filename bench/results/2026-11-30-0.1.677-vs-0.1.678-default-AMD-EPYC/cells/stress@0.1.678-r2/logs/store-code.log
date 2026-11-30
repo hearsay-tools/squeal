@@ -1,0 +1,13 @@
+2026-11-30T17:55:19.802Z [680461] store process: serving /home/user/results/cells/stress@0.1.678-r2/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/stress@0.1.678-r2/work/run/squeal-code-c4815a106587b18a.sock
+2026-11-30T17:56:19.802Z [680461] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 120 ms; record: 2 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 88 ms
+2026-11-30T17:57:19.802Z [680461] store process: last minute: record: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 145 ms
+2026-11-30T17:58:19.802Z [680461] store process: last minute: edit: 190 written, 0 failed, queue wait p50 0 ms max 86 ms, busy 1033 ms; record: 67 written, 0 failed, queue wait p50 0 ms max 47 ms, busy 1205 ms
+2026-11-30T18:00:19.802Z [680461] store process: last minute: edit: 84 written, 0 failed, queue wait p50 0 ms max 7 ms, busy 190 ms; record: 219 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 786 ms
+2026-11-30T18:01:19.805Z [680461] store process: last minute: edit: 74 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 121 ms; record: 327 written, 0 failed, queue wait p50 0 ms max 19 ms, busy 1048 ms
+2026-11-30T18:02:19.805Z [680461] store process: last minute: edit: 88 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 169 ms; record: 255 written, 0 failed, queue wait p50 0 ms max 12 ms, busy 917 ms
+2026-11-30T18:03:19.805Z [680461] store process: last minute: edit: 71 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 114 ms; record: 269 written, 0 failed, queue wait p50 0 ms max 11 ms, busy 908 ms
+2026-11-30T18:04:19.805Z [680461] store process: last minute: edit: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 59 ms; record: 70 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 206 ms
+2026-11-30T18:05:19.805Z [680461] store process: last minute: record: 11 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 46 ms
+2026-11-30T18:07:19.806Z [680461] store process: last minute: record: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 64 ms
+2026-11-30T18:09:10.725Z [680461] store process: stopping (stopped): no batches since the last line
+2026-11-30T18:09:10.769Z [680461] store process: ended (stopped)

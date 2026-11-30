@@ -1,0 +1,17 @@
+2026-11-30T17:03:19.952Z [570815] squeal daemon: serving /home/user/results/cells/load-50@0.1.677-r2/work/wt0 on /home/user/results/cells/load-50@0.1.677-r2/work/run/squeal-595d2300cb584371.sock
+2026-11-30T17:03:19.984Z [570815] squeal daemon: full integrity check: ok
+2026-11-30T17:04:18.287Z [570815] squeal daemon: code store: last minute: 98 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T17:05:03.329Z [570815] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 340 to 260 MiB in a 35 ms pause
+2026-11-30T17:05:18.274Z [570815] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T17:05:18.288Z [570815] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T17:06:03.423Z [570815] squeal daemon: busy, heap in use 59 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 271 to 230 MiB in a 49 ms pause; 29 MiB of heap in use after it
+2026-11-30T17:06:18.283Z [570815] squeal daemon: hook writes: 17 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T17:06:18.288Z [570815] squeal daemon: code store: last minute: 107 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T17:07:18.283Z [570815] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T17:07:18.287Z [570815] squeal daemon: code store: last minute: 90 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T17:08:18.290Z [570815] squeal daemon: hook writes: 12 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T17:08:18.291Z [570815] squeal daemon: code store: last minute: 64 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T17:08:41.238Z [570815] squeal daemon: daemon stopped: squeal stop
+2026-11-30T17:08:41.256Z [570815] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T17:08:41.315Z [570815] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T17:08:41.316Z [570815] squeal daemon: daemon stopped: squeal stop

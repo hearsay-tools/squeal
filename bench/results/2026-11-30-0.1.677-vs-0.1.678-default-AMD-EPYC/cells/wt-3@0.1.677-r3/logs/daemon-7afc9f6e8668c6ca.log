@@ -1,0 +1,19 @@
+2026-11-30T16:37:13.690Z [492198] squeal daemon: serving /home/user/results/cells/wt-3@0.1.677-r3/work/wt1 on /home/user/results/cells/wt-3@0.1.677-r3/work/run/squeal-7afc9f6e8668c6ca.sock
+2026-11-30T16:38:11.548Z [492198] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T16:38:16.573Z [492198] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 258 to 173 MiB in a 19 ms pause
+2026-11-30T16:39:11.531Z [492198] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T16:39:11.549Z [492198] squeal daemon: code store: last minute: 40 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T16:39:19.488Z [492198] squeal daemon: the background ceiling refused a backlog tier: 4 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-11-30T16:39:19.489Z [492198] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (4 of 4 cores in use; Squeal's daemons hold 0 of 3 test slots); the daemon asks again every 2 s
+2026-11-30T16:39:19.705Z [492198] squeal daemon: the pool granted the vitest lane's tier after 0 s of waiting for CPU
+2026-11-30T16:39:22.817Z [492198] squeal daemon: coverage: no result of run 0b96a95a-f1b2-40e5-8a28-9cdce9d64eb7 for test/m38.test.ts
+2026-11-30T16:39:22.817Z [492198] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 no-result (its run's result was not found at its key); the last: test/m38.test.ts: its run's result was not found at its key
+2026-11-30T16:39:36.352Z [492198] squeal daemon: busy, heap in use 51 MiB over twice the last live size of 25 MiB: a last-resort GC took private memory from 218 to 164 MiB in a 19 ms pause; 28 MiB of heap in use after it
+2026-11-30T16:40:11.532Z [492198] squeal daemon: hook writes: 20 taken, queue wait p95 0 ms max 2 ms
+2026-11-30T16:40:11.549Z [492198] squeal daemon: code store: last minute: 131 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T16:41:11.532Z [492198] squeal daemon: hook writes: 14 taken, queue wait p95 5 ms max 5 ms
+2026-11-30T16:41:11.567Z [492198] squeal daemon: code store: last minute: 97 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T16:41:59.583Z [492198] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-11-30T16:41:59.592Z [492198] squeal daemon: code store: last minute: 34 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T16:41:59.665Z [492198] squeal daemon: hook writes: 2 taken, queue wait p95 2 ms max 2 ms
+2026-11-30T16:41:59.667Z [492198] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

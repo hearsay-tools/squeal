@@ -1,0 +1,27 @@
+2026-11-30T18:13:47.738Z [710987] squeal daemon: serving /home/user/results/cells/stress@0.1.677-r2/work/wt1 on /home/user/results/cells/stress@0.1.677-r2/work/run/squeal-d75795e0b2cc4e90.sock
+2026-11-30T18:14:37.999Z [710987] squeal daemon: code store: last minute: 50 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:14:48.035Z [710987] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 231 to 145 MiB in a 54 ms pause
+2026-11-30T18:15:37.937Z [710987] squeal daemon: hook writes: 14 taken, queue wait p95 9 ms max 9 ms
+2026-11-30T18:15:38.000Z [710987] squeal daemon: code store: last minute: 33 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:16:37.955Z [710987] squeal daemon: hook writes: 9 taken, queue wait p95 3 ms max 3 ms
+2026-11-30T18:16:38.000Z [710987] squeal daemon: code store: last minute: 54 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:17:37.991Z [710987] squeal daemon: hook writes: 8 taken, queue wait p95 26 ms max 26 ms
+2026-11-30T18:17:38.000Z [710987] squeal daemon: code store: last minute: 62 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:18:37.991Z [710987] squeal daemon: hook writes: 13 taken, queue wait p95 5 ms max 5 ms
+2026-11-30T18:18:38.054Z [710987] squeal daemon: code store: last minute: 58 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:19:37.990Z [710987] squeal daemon: hook writes: 8 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T18:19:38.046Z [710987] squeal daemon: code store: last minute: 40 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:20:37.561Z [710987] squeal daemon: long write: store.sqlite write lock held 372 ms by reconcileBatch < #pass < withBusySlice; 8005 rows written
+2026-11-30T18:20:37.999Z [710987] squeal daemon: hook writes: 10 taken, queue wait p95 3 ms max 3 ms
+2026-11-30T18:20:38.048Z [710987] squeal daemon: code store: last minute: 61 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:20:40.281Z [710987] squeal daemon: the background ceiling refused a backlog tier: 3.5 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-11-30T18:20:40.282Z [710987] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (3 of 4 cores in use; Squeal's daemons hold 1 of 3 test slots); the daemon asks again every 2 s
+2026-11-30T18:21:16.168Z [710987] squeal daemon: the store was busy for 0 s (another connection held its write lock); ran once it was free: the next tier
+2026-11-30T18:21:38.047Z [710987] squeal daemon: code store: last minute: 4 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:21:43.224Z [710987] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 228 to 161 MiB in a 120 ms pause
+2026-11-30T18:24:56.154Z [710987] squeal daemon: the background ceiling let a backlog tier start after 256 s and 128 refused looks
+2026-11-30T18:24:56.155Z [710987] squeal daemon: the pool granted the vitest lane's tier after 256 s of waiting for CPU
+2026-11-30T18:25:38.007Z [710987] squeal daemon: hook writes: 2 taken, queue wait p95 2 ms max 2 ms
+2026-11-30T18:25:41.127Z [710987] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-11-30T18:26:18.000Z [710987] squeal daemon: coverage: 54 completed test files got no record since this daemon started: 54 closed (the writer closed first); the last: test/m270.test.ts: the writer closed first
+2026-11-30T18:26:18.107Z [710987] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
