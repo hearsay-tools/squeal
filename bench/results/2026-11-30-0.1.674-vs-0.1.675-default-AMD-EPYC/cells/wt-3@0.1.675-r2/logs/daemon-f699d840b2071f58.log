@@ -1,0 +1,25 @@
+2026-11-30T10:46:37.759Z [176821] squeal daemon: serving /home/user/results/cells/wt-3@0.1.675-r2/work/wt2 on /home/user/results/cells/wt-3@0.1.675-r2/work/run/squeal-f699d840b2071f58.sock
+2026-11-30T10:47:33.216Z [176821] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:47:38.260Z [176821] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 259 to 179 MiB in a 40 ms pause
+2026-11-30T10:47:56.957Z [176821] squeal daemon: coverage: test/m386.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/c012ddb98778de4c/coverage-Afo0fH/.tmp/coverage-26634ff4-1884-409b-b04f-2e9da0855397.json'
+2026-11-30T10:47:56.958Z [176821] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 map-error (its payload did not map); the last: test/m386.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/c012ddb98778de4c/coverage-Afo0fH/.tmp/coverage-26634ff4-1884-409b-b04f-2e9da0855397.json'
+2026-11-30T10:48:22.681Z [176821] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (4 of 4 cores in use; Squeal's daemons hold 0 of 3 test slots); the daemon asks again every 2 s
+2026-11-30T10:48:22.717Z [176821] squeal daemon: the pool granted the vitest lane's tier after 0 s of waiting for CPU
+2026-11-30T10:48:33.179Z [176821] squeal daemon: hook writes: 12 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T10:48:33.217Z [176821] squeal daemon: code store: last minute: 48 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:49:33.180Z [176821] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T10:49:33.217Z [176821] squeal daemon: code store: last minute: 53 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:50:33.179Z [176821] squeal daemon: hook writes: 18 taken, queue wait p95 9 ms max 9 ms
+2026-11-30T10:50:33.217Z [176821] squeal daemon: code store: last minute: 88 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:50:54.066Z [176821] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (2 of 4 cores in use; Squeal's daemons hold 2 of 3 test slots); the daemon asks again every 2 s
+2026-11-30T10:50:56.041Z [176821] squeal daemon: the background ceiling refused a backlog tier: 3 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-11-30T10:51:18.082Z [176821] squeal daemon: the background ceiling let a backlog tier start after 22 s and 11 refused looks
+2026-11-30T10:51:18.083Z [176821] squeal daemon: the pool granted the vitest lane's tier after 24 s of waiting for CPU
+2026-11-30T10:51:33.182Z [176821] squeal daemon: hook writes: 4 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T10:51:33.221Z [176821] squeal daemon: code store: last minute: 16 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:52:33.221Z [176821] squeal daemon: code store: last minute: 13 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:52:52.074Z [176821] squeal daemon: busy, heap in use 52 MiB over twice the last live size of 25 MiB: a last-resort GC took private memory from 256 to 211 MiB in a 33 ms pause; 31 MiB of heap in use after it
+2026-11-30T10:52:53.121Z [176821] squeal daemon: daemon stopped: squeal stop
+2026-11-30T10:52:53.126Z [176821] squeal daemon: code store: last minute: 21 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T10:52:53.237Z [176821] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T10:52:53.239Z [176821] squeal daemon: daemon stopped: squeal stop
