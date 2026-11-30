@@ -60,9 +60,7 @@ export function readSnapshot({ store, root, code }: SnapshotSource): {
   const counted = countedFunctions(code, id);
   const walkPaths = closureOfWalk(store, id, policy);
   const testFiles = rows.map(({ testFile: ref, key }): ReachTestFile => {
-    const kind = kindOfProject(policy, ref.project);
-    // Jest read as Vitest: row 011-450
-    const runner = kind === "jest" ? "vitest" : RUNNER_KINDS[kind].key;
+    const runner = RUNNER_KINDS[kindOfProject(policy, ref.project)].key;
     // `usedAt` 0: reading a duration is not a lookup hit (spec 001 D8) and writes nothing.
     const atKey = store.results.byKey(key, 0);
     const ms = durationOf(atKey) ?? durationOf(store.results.newestForTestFile(ref));

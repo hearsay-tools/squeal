@@ -75,7 +75,7 @@ export function focusTexts(texts: readonly string[], files: readonly TestFileRef
 /**
  * Why the daemon gives `ref` no focused run, read from the policy as the
  * daemon decides it (row 011-145): a slow file, or a runner that runs whole
- * files only (node:test); `null` for a file it focuses.
+ * files only (node:test, Jest); `null` for a file it focuses.
  */
 export function wholeFileReasons(
   root: AbsolutePath,
@@ -91,8 +91,6 @@ export function wholeFileReasons(
       continue;
     }
     const kind = kindOfProject(policy, ref.project);
-    // Jest read as Vitest: row 011-450
-    if (kind === "jest") continue;
     if (!RUNNER_KINDS[kind].focuses) {
       reasons.set(testFileId(ref), `${RUNNER_KINDS[kind].name} runs whole files only`);
     }
