@@ -1,0 +1,43 @@
+2026-11-30T18:08:32.100Z [197725] squeal daemon: serving /home/user/results/cells/wt-3@0.1.680-r3/work/wt0 on /home/user/results/cells/wt-3@0.1.680-r3/work/run/squeal-b87e9b81475fb8b1.sock
+2026-11-30T18:08:32.125Z [197725] squeal daemon: full integrity check: ok
+2026-11-30T18:09:30.272Z [197725] squeal daemon: code store: last minute: 99 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:10:10.538Z [197725] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 338 to 265 MiB in a 21 ms pause
+2026-11-30T18:10:30.272Z [197725] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T18:10:30.272Z [197725] squeal daemon: code store: last minute: 6 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:10:42.337Z [197725] squeal daemon: long write wait: hook write waited 953 ms for the daemon main thread
+2026-11-30T18:10:42.712Z [197725] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-11-30T18:11:00.458Z [197725] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-11-30T18:11:08.909Z [197725] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T18:11:27.001Z [197725] squeal daemon: coverage: no result of run fdbdb6c9-e339-43e9-ba2f-37c2a6b36241 for test/m272.test.ts
+2026-11-30T18:11:27.002Z [197725] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 no-result (its run's result was not found at its key); the last: test/m272.test.ts: its run's result was not found at its key
+2026-11-30T18:11:27.003Z [197725] squeal daemon: coverage: no result of run fdbdb6c9-e339-43e9-ba2f-37c2a6b36241 for test/m259.test.ts
+2026-11-30T18:11:27.003Z [197725] squeal daemon: coverage: 2 completed test files got no record since this daemon started: 2 no-result (its run's result was not found at its key); the last: test/m259.test.ts: its run's result was not found at its key
+2026-11-30T18:11:27.004Z [197725] squeal daemon: coverage: no result of run fdbdb6c9-e339-43e9-ba2f-37c2a6b36241 for test/m257.test.ts
+2026-11-30T18:11:28.131Z [197725] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T18:11:30.298Z [197725] squeal daemon: hook writes: 12 taken, queue wait p95 953 ms max 953 ms
+2026-11-30T18:11:30.298Z [197725] squeal daemon: code store: last minute: 67 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:11:42.226Z [197725] squeal daemon: long write wait: hook write waited 518 ms for the daemon main thread
+2026-11-30T18:11:42.592Z [197725] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-11-30T18:11:58.691Z [197725] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T18:12:19.912Z [197725] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T18:12:30.298Z [197725] squeal daemon: hook writes: 10 taken, queue wait p95 518 ms max 518 ms
+2026-11-30T18:12:30.298Z [197725] squeal daemon: code store: last minute: 63 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:12:34.735Z [197725] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (3 of 4 cores in use; Squeal's daemons hold 3 of 3 test slots); the daemon asks again every 2 s
+2026-11-30T18:12:36.243Z [197725] squeal daemon: the pool granted the vitest lane's tier after 2 s of waiting for CPU
+2026-11-30T18:12:36.245Z [197725] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-11-30T18:12:50.338Z [197725] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-11-30T18:13:09.692Z [197725] squeal daemon: promotion: 9 test files for 59 s, 9 selected, capped: no, catch-up woken: no
+2026-11-30T18:13:18.203Z [197725] squeal daemon: long write wait: hook write waited 287 ms for the daemon main thread
+2026-11-30T18:13:18.748Z [197725] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-11-30T18:13:26.754Z [197725] squeal daemon: busy, heap in use 53 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 266 to 212 MiB in a 38 ms pause; 29 MiB of heap in use after it
+2026-11-30T18:13:30.299Z [197725] squeal daemon: hook writes: 18 taken, queue wait p95 287 ms max 287 ms
+2026-11-30T18:13:30.299Z [197725] squeal daemon: code store: last minute: 69 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:13:38.441Z [197725] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-11-30T18:13:46.589Z [197725] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-11-30T18:14:30.301Z [197725] squeal daemon: hook writes: 4 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T18:14:30.301Z [197725] squeal daemon: code store: last minute: 29 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:15:30.301Z [197725] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T18:15:30.302Z [197725] squeal daemon: code store: last minute: 24 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:15:31.056Z [197725] squeal daemon: daemon stopped: squeal stop
+2026-11-30T18:15:31.057Z [197725] squeal daemon: coverage: 3 completed test files got no record since this daemon started: 3 no-result (its run's result was not found at its key); the last: test/m257.test.ts: its run's result was not found at its key
+2026-11-30T18:15:31.236Z [197725] squeal daemon: daemon stopped: squeal stop
