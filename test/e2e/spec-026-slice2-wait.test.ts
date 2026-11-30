@@ -44,6 +44,10 @@ describe("a worktree waiting for a lease end to end (review 0.1.673)", { timeout
     const da = await served(a);
     const db = await served(b);
     const why = () => diagnose(b, db);
+    // Spec 026 D28 (Part 5): B, clean and dormant, lists its tests on this machine before any edit.
+    await expect
+      .poll(async () => (await json(b)).testFilesListed, { timeout: 60_000, interval: 250 })
+      .toBe(true);
 
     appendFileSync(join(a.root, "src/math.ts"), "\nexport const twice = (n: number) => 2 * n;\n");
     expect((await cli(a, "status", "--wait", "180000", "src/math.ts")).out).toMatch(
@@ -77,7 +81,8 @@ describe("a worktree waiting for a lease end to end (review 0.1.673)", { timeout
 
     const before = await json(b);
     expect(before.fullSuite?.lastCompletedRevision ?? null, "no false completion").toBeNull();
-    expect(before.testFilesListed, "no listing evidence").toBe(false);
+    // D29.2: listed by the local listing, and still no completion over files no pool confirmed.
+    expect(before.testFilesListed, "listed by the local listing").toBe(true);
     expect(before.remoteState).toBe("dormant");
     expect(before.remoteLeaseWait).toBe("local 1/1");
     expect((await cli(b, "status")).out).not.toMatch(/listed no test files/);
