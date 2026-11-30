@@ -21,12 +21,13 @@ function sources(given: Partial<WakeHintSources> = {}): WakeHintSources {
     inClosureIndex: () => false,
     hasClosureIndex: true,
     storedClosurePaths: () => new Set(),
+    isEnvironmentInput: () => false,
     ...given,
   };
 }
 
-const relevant = (paths: string[], given?: Partial<WakeHintSources>) =>
-  anyTestRelevant(paths as RelativePath[], sources(given));
+const relevant = (paths: string[], given?: Partial<WakeHintSources>, added: string[] = []) =>
+  anyTestRelevant(paths as RelativePath[], sources(given), added as RelativePath[]);
 
 describe("the wake hint (spec 026 D14.4)", () => {
   it("a docs file outside every closure is not test-relevant", () => {
@@ -68,5 +69,31 @@ describe("the wake hint (spec 026 D14.4)", () => {
       pytest: [{ name: "py", args: [], env: {}, cwd: "py", include: ["tests/**/*.txt"] }],
     };
     expect(relevant(["py/tests/case.txt"], { hasClosureIndex: false, policy })).toBe(true);
+  });
+
+  /*
+   * D14.4 as amended 2026-11-30 (row 026-62): a path the revision added is
+   * in no closure yet, so the code and include test holds for it whatever
+   * the closure index says; an edit to an existing code file outside every
+   * closure still wakes nothing.
+   */
+  it("with a closure index, an added code file or include glob's file is", () => {
+    expect(relevant(["src/x.ts"], {}, ["src/x.ts"])).toBe(true);
+    expect(relevant(["test/x.test.ts"], {}, ["test/x.test.ts"])).toBe(true);
+    expect(relevant(["src/a.ts", "src/x.ts"], {}, ["src/x.ts"])).toBe(true);
+    const policy: Policy = {
+      ...DEFAULT_POLICY,
+      nodeTest: [{ name: "n", argv: [], env: {}, cwd: "pkg", include: ["checks/*.txt"] }],
+    };
+    expect(relevant(["pkg/checks/new.txt"], { policy }, ["pkg/checks/new.txt"])).toBe(true);
+    expect(relevant(["pkg/checks/new.txt"], { policy })).toBe(false);
+    expect(relevant(["src/old.ts"], {}, [])).toBe(false);
+    expect(relevant(["docs/foo.md"], {}, ["docs/foo.md"])).toBe(false);
+  });
+
+  it("a setup or environment file the keys read is", () => {
+    const isEnvironmentInput = (path: RelativePath) => path === "test/setup.ts";
+    expect(relevant(["test/setup.ts"], { isEnvironmentInput })).toBe(true);
+    expect(relevant(["test/other.ts"], { isEnvironmentInput })).toBe(false);
   });
 });
