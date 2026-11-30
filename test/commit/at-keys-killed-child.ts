@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { daemonAdapters } from "../../src/cli/code-gate-stored.js";
+import { daemonAdapters } from "../../src/cli/code-gate-runners.js";
 import { keysAtCommit } from "../../src/core/commit/at-keys.js";
 import { squealVersion } from "../../src/core/daemon/version.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";

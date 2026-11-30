@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { daemonAdapters } from "../../src/cli/code-gate-stored.js";
+import { daemonAdapters } from "../../src/cli/code-gate-runners.js";
 import type { InstallResult } from "../../src/core/checkout/install.js";
 import { cacheCheckoutsDir, gitCheckoutsDir } from "../../src/core/checkout/location.js";
 import { listCheckouts } from "../../src/core/checkout/sweep.js";

@@ -11,7 +11,7 @@ import { NOT_RUN_BUDGET, proofExit, redCounts } from "../core/proof/verdict.js";
 import { plural } from "../core/text.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
-import { daemonAdapters } from "./code-gate-stored.js";
+import { daemonAdapters } from "./code-gate-runners.js";
 import { type GreenDaemon, greenDaemon } from "./commit-daemon/green.js";
 import type { CliIo } from "./main.js";
 import { type ProofArgs, parseProof } from "./proof-args.js";

@@ -5,7 +5,7 @@ import type { CheckoutOptions } from "../core/commit/at-keys-walk.js";
 import { squealVersion } from "../core/daemon/version.js";
 import { findWorktreeRoot, resolveCommonDir, worktreeIdFor } from "../core/fs/git-layout.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
-import { daemonAdapters } from "./code-gate-stored.js";
+import { daemonAdapters } from "./code-gate-runners.js";
 import type { CliIo } from "./main.js";
 import { assembleReport } from "./status-at-assemble.js";
 import { daemonCall } from "./status-at-call.js";

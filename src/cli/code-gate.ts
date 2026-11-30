@@ -27,8 +27,6 @@ import { findWorktreeRoot } from "../core/fs/git-layout.js";
 import type { HostLoad } from "../core/retry/load.js";
 import { shellWord } from "../core/text.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
-import { createNodeTestAdapter } from "../runners/node-test/adapter.js";
-import { createVitestAdapter } from "../runners/vitest/index.js";
 import { CODE_GATE_USAGE, parseGateArgs } from "./code-gate-args.js";
 import { storedDurations } from "./code-gate-durations.js";
 import { exceptionsOf } from "./code-gate-exceptions.js";
@@ -37,6 +35,7 @@ import { takeParentPid, watchParent } from "./code-gate-parent.js";
 import { estimateOptions, preRunOptions } from "./code-gate-prerun.js";
 import { overrunText, timed } from "./code-gate-progress.js";
 import { relaunchGate, runAsChild, takeReportFd } from "./code-gate-relaunch.js";
+import { ADAPTERS } from "./code-gate-runners.js";
 import { collectWithStores } from "./code-gate-stored.js";
 import { formatGateReport } from "./code-gate-text.js";
 import type { CliIo } from "./main.js";
@@ -76,12 +75,6 @@ export interface GateIo extends CliIo {
    */
   readonly chunkFiles?: number;
 }
-
-/** The runners' adapters as the CLI gives them to the collector (D3.2). */
-export const ADAPTERS: GateAdapters = {
-  vitest: createVitestAdapter,
-  nodeTest: createNodeTestAdapter,
-};
 
 /** Each path relative to `root`, or the first that is outside it. */
 function underRoot(

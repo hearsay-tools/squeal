@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } fro
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach } from "vitest";
-import { ADAPTERS } from "../../../src/cli/code-gate.js";
+import { ADAPTERS } from "../../../src/cli/code-gate-runners.js";
 import { countFile } from "../../../src/core/code/count/index.js";
 import { type CollectOptions, collectEvidence } from "../../../src/core/code/gate/collect.js";
 import { evaluate } from "../../../src/core/code/gate/evaluate.js";

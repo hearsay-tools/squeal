@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { vi } from "vitest";
-import { ADAPTERS, codeGateCommand, type GateIo } from "../../src/cli/code-gate.js";
+import { codeGateCommand, type GateIo } from "../../src/cli/code-gate.js";
+import { ADAPTERS } from "../../src/cli/code-gate-runners.js";
 import type { GateAdapters } from "../../src/core/code/gate/runners.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { RunnerAdapter, RunOptions } from "../../src/core/types/runner.js";

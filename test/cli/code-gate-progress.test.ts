@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ADAPTERS } from "../../src/cli/code-gate.js";
 import { overrunText, timed } from "../../src/cli/code-gate-progress.js";
+import { ADAPTERS } from "../../src/cli/code-gate-runners.js";
 import type { GateRunner } from "../../src/core/code/gate/report.js";
 import type { GateAdapters } from "../../src/core/code/gate/runners.js";
 import type { RunnerAdapter, RunReport } from "../../src/core/types/runner.js";

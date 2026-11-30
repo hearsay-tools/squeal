@@ -8,13 +8,13 @@ import { readPolicy } from "../core/daemon/policy.js";
 import { compare } from "../core/fs/compare.js";
 import type { HostLoad } from "../core/retry/load.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
-import { ADAPTERS } from "./code-gate.js";
 import { storedDurations } from "./code-gate-durations.js";
 import {
   conditionsOutsideKey,
   effectiveEnvironment,
   withEnvironment,
 } from "./code-gate-files-env.js";
+import { ADAPTERS } from "./code-gate-runners.js";
 import { collectWithStores } from "./code-gate-stored.js";
 
 /*

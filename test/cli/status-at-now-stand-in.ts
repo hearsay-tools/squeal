@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { daemonAdapters } from "../../src/cli/code-gate-stored.js";
+import { daemonAdapters } from "../../src/cli/code-gate-runners.js";
 import type { AtDaemons } from "../../src/cli/status-at-daemons.js";
 import type { NowAsked } from "../../src/cli/status-at-now-ask.js";
 import { withKeyer } from "../../src/core/commit/at-keys-walk.js";

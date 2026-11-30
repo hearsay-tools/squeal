@@ -1,7 +1,7 @@
 import { squealVersion } from "../core/daemon/version.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
-import { daemonAdapters } from "./code-gate-stored.js";
+import { daemonAdapters } from "./code-gate-runners.js";
 import type { AtOptions } from "./status-at.js";
 import { type CommitSide, commitSide } from "./status-at-commit.js";
 import { nextProbe } from "./status-at-next.js";

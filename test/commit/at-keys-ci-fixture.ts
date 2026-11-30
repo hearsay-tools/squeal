@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { daemonAdapters } from "../../src/cli/code-gate-stored.js";
+import { daemonAdapters } from "../../src/cli/code-gate-runners.js";
 import { keyPartsOf } from "../../src/core/ci/export-parts.js";
 import { readPolicy } from "../../src/core/daemon/policy.js";
 import { squealVersion } from "../../src/core/daemon/version.js";
