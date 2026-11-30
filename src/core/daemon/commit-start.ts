@@ -10,7 +10,7 @@ import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
 import type { NarrowRunOptions, Scheduler } from "../types/scheduler.js";
 import type { Store } from "../types/store.js";
-import { AtAsks } from "./at-asks.js";
+import { AtAsks, listingDone } from "./at-asks.js";
 import { listingsHeld } from "./commit-listings.js";
 import type { CommitMode } from "./commit-mode.js";
 
@@ -125,6 +125,7 @@ export class CommitStart {
       },
       changed: ports.changed,
       incomplete: () => this.incomplete(),
+      listed: () => listingDone(store, worktreeId),
       wake: () => this.#openRunners(),
     });
   }

@@ -1,5 +1,6 @@
 import type { KeyedFile } from "../core/commit/at-keys-checkout.js";
 import { commonDirOf, resultsAt, withStores } from "../core/commit/at-keys-checkout.js";
+import { listingDone } from "../core/daemon/at-asks.js";
 import { compare } from "../core/fs/compare.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
@@ -8,7 +9,6 @@ import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import { idOf } from "./status-at-after.js";
 import type { AtDaemons } from "./status-at-daemons.js";
-import { listingDone } from "./status-at-unlisted.js";
 
 /*
  * Spec 023 D7.6 (row 023-42): the green side's files as the commit daemon

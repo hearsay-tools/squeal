@@ -11,7 +11,7 @@ import {
 import { treePath } from "../core/checkout/marker.js";
 import { withStores } from "../core/commit/at-keys-checkout.js";
 import { selects } from "../core/commit/at-keys-narrow.js";
-import { atOrder, changeOf } from "../core/daemon/at-asks.js";
+import { atOrder, changeOf, listingDone } from "../core/daemon/at-asks.js";
 import { runGit } from "../core/fs/git.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
@@ -24,7 +24,6 @@ import type { AtDaemons, CommitDaemonInput } from "./status-at-daemons.js";
 import { uncommitted } from "./status-at-dirty.js";
 import { type NowRead, SETTING_UP } from "./status-at-now-ask.js";
 import { NOTHING, type SideQueue, unreached, worktreeTwice } from "./status-at-queue.js";
-import { listingDone } from "./status-at-unlisted.js";
 
 /*
  * Spec 023 D7.3 as amended 2026-11-21 (row 023-40c): the two sides of a

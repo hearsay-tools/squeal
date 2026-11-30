@@ -8,7 +8,7 @@ import {
 } from "../../src/cli/status-at-unlisted.js";
 import { appendNote } from "../../src/core/notes.js";
 import { DORMANT_TEXT } from "../../src/core/runner-host/remote/summary.js";
-import { DORMANT_UNLISTED, writeRemoteSummary } from "../../src/core/status/remote-status.js";
+import { writeRemoteSummary } from "../../src/core/status/remote-status.js";
 import type { EpochMs, RevisionNumber, WorktreeId } from "../../src/core/types/common.js";
 import { NOW, ref, repoWith } from "./status-wait-fixture.js";
 
@@ -44,8 +44,12 @@ function daemon(listed: boolean, summary?: string, notes: readonly [string, stri
 describe("why a commit daemon lists nothing (row 023-94)", () => {
   it("names a dormant remote and a lease wait with the retry", () => {
     const dormant = daemon(false, `agent37 ${DORMANT_TEXT}`);
+    // A code edit and squeal run never reach a commit daemon: the retry alone says what wakes it.
     expect(unlistedWhy(dormant.store, dormant.id, RUN_RETRY)).toBe(
-      `${DORMANT_UNLISTED}; ${RUN_RETRY}`,
+      "tests not listed: remote dormant; run the same squeal status --at --run again to wake it",
+    );
+    expect(dormantWhy(dormant.store, dormant.id, PROOF_RETRY)).toBe(
+      "tests not listed: remote dormant; run the same squeal proof again to wake it",
     );
     const lease = daemon(false, LEASE);
     expect(dormantWhy(lease.store, lease.id, PROOF_RETRY)).toBe(

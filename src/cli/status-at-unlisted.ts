@@ -1,5 +1,10 @@
-import { readHeader } from "../core/state/header.js";
-import { dormantUnlisted, readRemoteSummary, remoteDormant } from "../core/status/remote-status.js";
+import { listingDone } from "../core/daemon/at-asks.js";
+import {
+  leaseWaitOf,
+  leaseWaitUnlisted,
+  readRemoteSummary,
+  remoteDormant,
+} from "../core/status/remote-status.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
 import type { Store } from "../core/types/store.js";
 import { listingOutage, outageText } from "./remote-outage-text.js";
@@ -20,22 +25,25 @@ import { syncDaemon } from "./status-sync.js";
 /** How often a waking sync polls a daemon that has not answered yet. */
 const WAKE_POLL_MS = 250;
 
-/** Whether the daemon of `id` completed its listing: it listed every runner's test files. */
-export function listingDone(main: Store, id: WorktreeId): boolean {
-  const header = readHeader(main, id);
-  return header.testFilesListed === true && header.runnerPartPending !== true;
-}
+/**
+ * What a commit daemon's dormant remote reads: `dormantUnlisted` names a
+ * code edit and `squeal run`, neither of which reaches a commit daemon, so
+ * here the retry alone says what wakes it. A lease wait reads as plain
+ * status says it (D21.4).
+ */
+export const COMMIT_DORMANT = "tests not listed: remote dormant";
 
 /**
  * Why the commit daemon of `id` lists none of its test files while its
- * remote is dormant or a stack waits for a lease, as plain status says it
- * (`dormantUnlisted`), ending with `retry`; `null` once its listing
- * completed, or with no dormant remote recorded.
+ * remote is dormant or a stack waits for a lease, ending with `retry`;
+ * `null` once its listing completed, or with no dormant remote recorded.
  */
 export function dormantWhy(main: Store, id: WorktreeId, retry: string): string | null {
   if (listingDone(main, id)) return null;
   const summary = readRemoteSummary(main, id);
-  return remoteDormant(summary) ? `${dormantUnlisted(summary)}; ${retry}` : null;
+  if (!remoteDormant(summary)) return null;
+  const pools = leaseWaitOf(summary);
+  return `${pools === null ? COMMIT_DORMANT : leaseWaitUnlisted(pools)}; ${retry}`;
 }
 
 /**

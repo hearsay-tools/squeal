@@ -3,6 +3,7 @@ import { selects } from "../commit/at-keys-narrow.js";
 import { changedText } from "../commit/at-keys-walk.js";
 import { compare } from "../fs/compare.js";
 import { testFileId } from "../keys/reverse-index.js";
+import { readHeader } from "../state/header.js";
 import type {
   CommitAskRequest,
   CommitAskState,
@@ -10,9 +11,10 @@ import type {
   CommitSetup,
   CommitSnapshot,
 } from "../types/commit-ask.js";
-import type { RelativePath } from "../types/common.js";
+import type { RelativePath, WorktreeId } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { NarrowRunOptions } from "../types/scheduler.js";
+import type { Store } from "../types/store.js";
 
 /*
  * Spec 023 D7.3 as amended 2026-11-21 (row 023-40c, the human: "A: daemon
@@ -63,6 +65,18 @@ export function atOrder(
   });
 }
 
+/**
+ * Row 023-94 (issue #329): whether the daemon of `id` completed its
+ * listing, by its stored header: it listed every runner's test files. A
+ * listing that never completed (a dormant remote, a stack waiting for a
+ * lease, a remote refused or lost) is no listing that excludes a file. The
+ * one rule the commit daemon's asks and the CLI's reasons and wakes read.
+ */
+export function listingDone(store: Store, id: WorktreeId): boolean {
+  const header = readHeader(store, id);
+  return header.testFilesListed === true && header.runnerPartPending !== true;
+}
+
 /** What a commit daemon gives its asks. */
 export interface AtAskPorts {
   readonly setup: () => CommitSetup;
@@ -104,10 +118,12 @@ export interface AtAskPorts {
   readonly changed: () => void;
   /** T2: per node:test project, its files with an incomplete static closure; absent: none told. */
   readonly incomplete?: () => Record<string, readonly RelativePath[]>;
+  /** Row 023-94: whether the daemon completed its listing (`listingDone`). Absent: it did. */
+  readonly listed?: () => boolean;
   /**
    * Row 023-94 (issue #329): opens every runner (`Scheduler.openRunners`),
-   * asked when the daemon keys no test file yet: its start's wake found no
-   * pool free, or its remote was refused or lost. Absent: never.
+   * asked when the listing never completed: the start's wake found no pool
+   * free, or the remote was refused or lost. Absent: never.
    */
   readonly wake?: () => Promise<void>;
 }
@@ -204,7 +220,7 @@ export class AtAsks {
     kept.phase = "selecting";
     this.ports.changed();
     // Row 023-94: a reused daemon that keys nothing is woken again before it selects.
-    if (this.ports.rows().every((row) => row.key === null)) await this.ports.wake?.();
+    if (this.ports.listed?.() === false) await this.ports.wake?.();
     const chosen = await choose(request, this.ports);
     if (chosen === null) {
       kept.phase = "failed";
