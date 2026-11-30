@@ -95562,8 +95562,9 @@ function unknownReasons(store, worktreeId, states, root, now) {
       return { reason: `${claimant.worktree.root}'s daemon is running its key` };
     if (count5 > 0) return { reason: null };
     if (pendingListing() && keyedUnlisted(row2, refined(), count5)) {
+      const queues = row2.revision === latest() ? "its listing" : `the listing of revision ${latest()}`;
       return {
-        reason: `revision ${latest()}, which keys it, is not listed yet; its listing queues it`
+        reason: `revision ${row2.revision}, which keys it, is not listed yet; ${queues} queues it`
       };
     }
     return {
@@ -104968,10 +104969,16 @@ function addedPaths(store, worktreeId, rels) {
   const refined = readRefined(store, worktreeId);
   const latest = store.revisions.latest(worktreeId)?.number ?? 0;
   if (refined === null || rels.length === 0 || covers(refined, latest)) return [];
-  const added = new Set(
-    store.revisions.range(worktreeId, refined, latest).flatMap((r) => r.changes.filter((c) => c.oldHash === null && c.newHash !== null)).map((c) => c.path)
-  );
-  return rels.filter((rel2) => added.has(rel2));
+  const added = /* @__PURE__ */ new Map();
+  for (const r of store.revisions.range(worktreeId, refined, latest)) {
+    for (const c of r.changes) {
+      if (c.oldHash === null && c.newHash !== null) added.set(c.path, r.number);
+    }
+  }
+  return rels.flatMap((rel2) => {
+    const revision = added.get(rel2);
+    return revision === void 0 ? [] : [{ path: rel2, revision }];
+  });
 }
 function pendingPaths(selection) {
   return selection.paths.filter((p) => p.kind === "pending-discovery").map((p) => p.path);
@@ -104982,14 +104989,23 @@ function discoveryHeld(unlisted6) {
 function discoveryText(unlisted6, paths) {
   const names9 = paths.join(", ");
   const is = paths.length === 1 ? "is" : "are";
-  const added = unlisted6.adds ?? [];
-  const adds = added.length === 0 ? "" : `, which adds ${paths.length === 1 && added.length === 1 ? "it" : added.join(", ")}`;
+  const adds = addsText(unlisted6.revision, unlisted6.addedAt ?? [], paths.length);
   const time = unlisted6.forMs === void 0 ? [] : [`${Math.round(unlisted6.forMs / 1e3)} s`];
   const progress2 = unlisted6.progress === void 0 ? [] : [progressText(unlisted6.progress)];
   const both = [...time, ...progress2];
   const shown3 = both.length === 0 ? "" : ` (${both.join("; ")})`;
   const step2 = unlisted6.forMs === void 0 ? "" : "; wait again with the same command";
   return `${names9} ${is} pending discovery: the daemon has not yet listed revision ${unlisted6.revision}${adds}${shown3}${step2}`;
+}
+function addsText(target, added, named4) {
+  if (added.length === 0) return "";
+  const pathsOf = (list3) => named4 === 1 && added.length === 1 ? "it" : list3.map((a) => a.path).join(", ");
+  if (added.every((a) => a.revision === target)) return `, which adds ${pathsOf(added)}`;
+  const revisions = [...new Set(added.map((a) => a.revision))].sort((x, y) => x - y);
+  const parts3 = revisions.map(
+    (r) => `revision ${r} adds ${pathsOf(added.filter((a) => a.revision === r))}`
+  );
+  return `; ${parts3.join(", ")}`;
 }
 function progressText({ listed: listed15, queued, running: running2 }) {
   if (listed15 === 0) return "no test file listed yet";
@@ -107806,8 +107822,8 @@ function kindOf2(listed15, notRun2, selects5) {
 }
 function withAdds(store, worktreeId, unlisted6, unmatched2) {
   if (unlisted6.paths !== void 0) return unlisted6;
-  const adds = addedPaths(store, worktreeId, unmatched2);
-  return adds.length === 0 ? unlisted6 : { ...unlisted6, adds };
+  const addedAt = addedPaths(store, worktreeId, unmatched2);
+  return addedAt.length === 0 ? unlisted6 : { ...unlisted6, adds: addedAt.map((a) => a.path), addedAt };
 }
 function pendingDiscovery(named4, unlisted6, unmatched2) {
   const held4 = new Set(unlisted6.paths ?? unmatched2);
@@ -109759,6 +109775,7 @@ function discoveryOf(selection) {
       revision: unlisted6.paths === void 0 ? unlisted6.revision : null,
       pending,
       adds: unlisted6.adds ?? [],
+      addedAt: unlisted6.addedAt ?? [],
       progress: unlisted6.progress ?? null
     }
   };
