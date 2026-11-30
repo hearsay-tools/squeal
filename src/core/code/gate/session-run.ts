@@ -67,7 +67,12 @@ export interface SessionPlan {
   readonly useObserved: boolean;
   readonly budgetSeconds: number;
   readonly adapters: GateAdapters;
-  readonly env: NodeJS.ProcessEnv;
+  /**
+   * Gives the environment the stores are keyed under. Called once, after the
+   * durations store opened and before the collector's options are built
+   * (`BaseAsk.env`, review 0.1.696 B1); the files entry gives the one it holds.
+   */
+  readonly env: () => NodeJS.ProcessEnv;
   readonly keying: GateKeying;
   /** Whether to open the local stores (`collectWithStores`) or run the collector alone. */
   readonly store: boolean;
@@ -90,7 +95,8 @@ export interface SessionPlan {
    */
   readonly rerun?: () => (seconds: number) => string;
   readonly keepLog?: CollectOptions["keepLog"];
-  readonly seams?: { readonly hostLoad?: () => HostLoad; readonly chunkFiles?: number };
+  /** For tests: a reader, called once as the last of the collector's options. */
+  readonly seams?: () => { readonly hostLoad?: () => HostLoad; readonly chunkFiles?: number };
 }
 
 export type SessionResult =
@@ -126,6 +132,8 @@ export async function runSession(plan: SessionPlan): Promise<SessionResult> {
   if ("error" in scope) return { kind: "scope-error", message: scope.error };
 
   const durations = storedDurations(plan.root);
+  // The stores' environment first, then the options (the rerun command reads it again), as before.
+  const env = plan.env();
   const options = collectOptionsOf(plan, policy, scope, durations);
 
   if (!plan.store) {
@@ -144,7 +152,7 @@ export async function runSession(plan: SessionPlan): Promise<SessionResult> {
   try {
     collected = await collectWithStores(
       plan.root,
-      plan.env,
+      env,
       changed,
       options,
       plan.keying,
@@ -193,7 +201,17 @@ function collectOptionsOf(
     ...(durations === null || !plan.useObserved ? {} : { observed: durations.observed }),
     ...(plan.rerun === undefined ? {} : { rerun: plan.rerun() }),
     ...(plan.keepLog === undefined ? {} : { keepLog: plan.keepLog }),
-    ...(plan.seams?.hostLoad === undefined ? {} : { hostLoad: plan.seams.hostLoad }),
-    ...(plan.seams?.chunkFiles === undefined ? {} : { chunkFiles: plan.seams.chunkFiles }),
+    ...seamsOf(plan.seams?.()),
+  };
+}
+
+/** What a test gives the collector through `seams`: host load (020-54) and chunk size (020-59). */
+function seamsOf(
+  given: ReturnType<NonNullable<SessionPlan["seams"]>> | undefined,
+): Pick<CollectOptions, "hostLoad" | "chunkFiles"> {
+  if (given === undefined) return {};
+  return {
+    ...(given.hostLoad === undefined ? {} : { hostLoad: given.hostLoad }),
+    ...(given.chunkFiles === undefined ? {} : { chunkFiles: given.chunkFiles }),
   };
 }

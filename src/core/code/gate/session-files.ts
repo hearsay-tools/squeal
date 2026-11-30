@@ -65,7 +65,7 @@ async function runFiles(
     useObserved: false,
     budgetSeconds: ask.budgetSeconds,
     adapters: ask.runners.gate,
-    env,
+    env: () => env,
     keying: ask.runners.keying,
     store: ask.store,
     parts: [],
