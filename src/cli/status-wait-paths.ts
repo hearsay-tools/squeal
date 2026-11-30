@@ -66,6 +66,7 @@ export function namedResult(wait: Extract<NamedWait, { result: StatusSnapshot }>
     focusFailed: wait.focus !== undefined && anyFailed(wait.focus.files),
     unmatched: wait.selection.unmatched.length,
     notRun: wait.selection.paths.filter((p) => p.kind === "not-run").length,
+    pendingDiscovery: wait.selection.paths.filter((p) => p.kind === "pending-discovery").length,
   });
 }
 

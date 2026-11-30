@@ -1,4 +1,5 @@
 import { formatStatus } from "../core/status/format-status.js";
+import { DORMANT_UNLISTED } from "../core/status/remote-status.js";
 import type { EpochMs, RevisionNumber } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { NamedLint } from "../core/types/lint-delivery.js";
@@ -7,6 +8,7 @@ import { type DiscoveryProgress, pendingPaths } from "./named-discovery.js";
 import { fileEntry, type NamedFileEntry } from "./named-file-lines.js";
 import { namedPathLines } from "./named-path-lines.js";
 import type { NamedPath, NamedSelection } from "./named-selection.js";
+import { namedPaths, WAIT_AGAIN_MS } from "./no-verdict-lines.js";
 import type { NextCheck } from "./remote-outage-text.js";
 import { statusCommand } from "./status-command.js";
 import { type AskedPayload, askedLines, askedPayload } from "./status-wait-ask-lines.js";
@@ -101,8 +103,9 @@ export interface SelectionUnknown {
     | "remote-refused"
     | "remote-unreachable"
     | "remote-not-connected"
+    | "remote-dormant"
     | "pending-discovery";
-  /** The remote, as its lane or summary names it; `null` for `pending-discovery`. */
+  /** The remote, as its lane or summary names it; `null` for `remote-dormant` and `pending-discovery`. */
   readonly remote: string | null;
   /** The recorded reason, such as `degraded disk: 22 ms/sync, limit 10 ms`; `null`: none recorded. */
   readonly detail: string | null;
@@ -122,16 +125,23 @@ export interface SelectionUnknown {
   readonly adds?: readonly string[];
   /** Row 011-443, `pending-discovery` only: the listing's progress so far; `null`: not read. */
   readonly progress?: DiscoveryProgress | null;
+  /**
+   * Row 011-443, `remote-dormant` only: the command that wakes the remote and
+   * waits for the test files the paths select; a snapshot never wakes it.
+   */
+  readonly wake?: string;
 }
 
 /**
  * Row 026-59: the payload's `unknown` of an outage that holds the listing;
  * row 011-443: else of the paths pending discovery; else nothing.
  */
-function unknownOf(selection: NamedSelection): { unknown?: SelectionUnknown } {
+function unknownOf(selection: NamedSelection, command: string): { unknown?: SelectionUnknown } {
   const { unlisted } = selection;
   const outage = unlisted?.outage;
-  if (outage === undefined) return discoveryOf(selection);
+  if (outage === undefined) {
+    return unlisted?.dormant === true ? dormantOf(selection, command) : discoveryOf(selection);
+  }
   const reason = `remote-${outage.state.replace(" ", "-")}` as SelectionUnknown["reason"];
   return {
     unknown: {
@@ -140,6 +150,21 @@ function unknownOf(selection: NamedSelection): { unknown?: SelectionUnknown } {
       detail: outage.reason,
       since: outage.since,
       nextCheck: outage.nextCheck ?? null,
+    },
+  };
+}
+
+/** Row 011-443 (the human, 2026-11-30): a dormant remote's listing, which a wait wakes. */
+function dormantOf(selection: NamedSelection, command: string): { unknown: SelectionUnknown } {
+  return {
+    unknown: {
+      reason: "remote-dormant",
+      remote: null,
+      detail: selection.unlisted?.text ?? DORMANT_UNLISTED,
+      since: null,
+      nextCheck: null,
+      pending: pendingPaths(selection),
+      wake: `${command} status --wait ${WAIT_AGAIN_MS} ${namedPaths({ selection })}`,
     },
   };
 }
@@ -244,7 +269,7 @@ export async function printNamed(
     ...(wait.focus === undefined ? {} : { focused: focusPayload(wait.focus) }),
     ...withAsked(askedPayload(wait.asked)),
     ...(wait.lint === undefined ? {} : { lint: wait.lint }),
-    ...unknownOf(wait.selection),
+    ...unknownOf(wait.selection, command),
   };
   const field = wait.snapshot === true ? "named" : "wait";
   const json = { ...wait.result, [field]: payload, selection: payload };
@@ -254,7 +279,7 @@ export async function printNamed(
   const lines = [
     ...(refused === null ? [] : [refused]),
     ...(selected === null ? [] : [selected]),
-    ...namedPathLines(wait.selection),
+    ...namedPathLines(wait.selection, command),
     ...askedLines(wait.asked, command, wait.selection.base),
     ...focusLines(wait.focus, wait.selection.base),
     ...namedClassLines(wait, command),

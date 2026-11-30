@@ -414,7 +414,7 @@ export function namedText(
   const refused = refusedLine(wait.focus);
   const lines = [
     ...(selected === null ? [] : [selected]),
-    ...namedPathLines(wait.selection),
+    ...namedPathLines(wait.selection, command),
     // Row 011-207 (C15): the runs the wait asked, before the classes that hold for them.
     ...askedLines(wait.asked, command, wait.selection.base),
     ...namedFailures(wait.selection.files, wait.result.knownFailures),
