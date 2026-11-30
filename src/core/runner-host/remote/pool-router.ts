@@ -298,8 +298,6 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
     loaded: number | undefined,
   ): Promise<PoolFull | null> => {
     if (slot.held() !== null || (await slot.claim())) return null;
-    // Under `whenFull: "local"` the lane's `whenLost()` returns `"local"` and runs here.
-    if (stack.whenFull === "local") return null;
     const claim = slot.last();
     const counts = claim?.kind === "full" ? `${claim.leased}/${claim.maxLeases}` : undefined;
     // D21.3: the files wait for the slot, claimed once the pool shows room.

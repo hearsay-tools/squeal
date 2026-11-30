@@ -141,6 +141,22 @@ const ROWS: readonly ReasonRow[] = [
     outage: null,
   },
   {
+    // The lane runs here under `whenFull: "local"` and writes no reason; the sentence stays what `fullNow` gave.
+    name: "pool-full (whenFull local, with counts)",
+    reason: {
+      kind: "pool-full",
+      remote: "box",
+      pool: "lan-1",
+      counts: "2/2",
+      whenFull: "local",
+    },
+    text: 'remote box unreachable: pool lan-1 full 2/2 (whenFull "local"); not run here',
+    end: "crashed",
+    recovery: true,
+    lease: false,
+    outage: null,
+  },
+  {
     name: "pool-full (whenFull wait, with counts)",
     reason: {
       kind: "pool-full",

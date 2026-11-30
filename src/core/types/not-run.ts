@@ -10,7 +10,8 @@ export interface PoolFull {
   readonly pool: string;
   /** Leased and cap as `"2/2"` when the slot claim reported them; absent otherwise. */
   readonly counts?: string;
-  readonly whenFull: "wait" | "not-run";
+  /** The stack's `whenFull` as it stood at the reach; under `"local"` the lane runs the files here and writes no reason. */
+  readonly whenFull: "wait" | "local" | "not-run";
 }
 
 /** Why a remote lane cannot take a planning call under `whenLost: "not-run"`. */

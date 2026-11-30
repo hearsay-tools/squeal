@@ -27,7 +27,7 @@ export function notRunText(reason: NotRunReason): string {
       const detail =
         reason.whenFull === "wait"
           ? `pool ${reason.pool} full${counts}, waiting for lease (whenFull "wait")`
-          : `pool ${reason.pool} full${counts} (whenFull "not-run")`;
+          : `pool ${reason.pool} full${counts} (whenFull "${reason.whenFull}")`;
       return `remote ${reason.remote} unreachable: ${detail}; not run here`;
     }
     case "unbound":
