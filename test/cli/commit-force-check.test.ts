@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { CliIo } from "../../src/cli/main.js";
-import { blockedTexts } from "../../src/cli/proof-green.js";
+import { proofWords } from "../../src/cli/proof-side-words.js";
 import { remoteCommand } from "../../src/cli/remote.js";
+import { listingOutage } from "../../src/cli/remote-outage-text.js";
 import { PROOF_RETRY, RUN_RETRY, unlistedWhy } from "../../src/cli/status-at-unlisted.js";
+import { daemonFacts } from "../../src/core/commit-side/daemon.js";
+import { decide } from "../../src/core/commit-side/side.js";
 import { appendNote } from "../../src/core/notes.js";
 import { readMachines, recordMachine } from "../../src/core/runner-host/remote/machines-store.js";
 import { remoteSettingsPath } from "../../src/core/runner-host/remote/settings.js";
@@ -151,11 +154,29 @@ describe("a commit daemon's force command targets its own worktree (review 0.1.6
 
   it("proof names it for a file the commit daemon does not list", () => {
     const w = worktrees();
-    const blocked = [
-      { ref: ref("src/new.test.ts"), why: "no runner lists it at 0123abcde", listing: true },
-    ];
-    const [text] = blockedTexts(w.store, COMMIT_ID, blocked, "0123abcde");
+    const facts = daemonFacts(w.store, {
+      commit: "0123abcde",
+      asked: {
+        root: w.commit as AbsolutePath,
+        setup: { phase: "ready" },
+        asks: [],
+        files: [],
+        pending: new Set(),
+        problems: [],
+        groupOf: () => "",
+      },
+      treeId: COMMIT_ID,
+      rows: [],
+      inCommit: () => true,
+      outageOf: listingOutage,
+      setupCovers: "every file",
+      waited: false,
+    });
+    const side = proofWords(decide(facts.side, facts.file(ref("src/new.test.ts"))), {
+      commit: "0123abcde",
+    });
+    const text = side.end.end === "unknown" ? side.end.reason : "";
     expect(text).toContain(`\`squeal remote sleep '${w.commit}'\``);
-    expect(text?.endsWith(PROOF_RETRY)).toBe(true);
+    expect(text.endsWith(PROOF_RETRY)).toBe(true);
   });
 });

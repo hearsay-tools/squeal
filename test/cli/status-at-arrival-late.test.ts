@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { askGreen, readGreen } from "../../src/cli/proof-green-run.js";
-import { commonDirOf, type KeyedFile } from "../../src/core/commit/at-keys-checkout.js";
+import { withGreenDaemon } from "../../src/cli/proof-green.js";
+import type { AtDaemons } from "../../src/cli/status-at-daemons.js";
 import { storedReason } from "../../src/core/daemon/at-asks.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
 import {
@@ -12,7 +12,7 @@ import {
   rowOf,
   watched,
 } from "./status-at-arrival-kit.js";
-import { run } from "./status-at-kit.js";
+import { run, withStore } from "./status-at-kit.js";
 
 /*
  * Review 0.1.612 B1 (rows 023-70, 023-76): the reviewer's gate ordering.
@@ -90,7 +90,6 @@ describe("an ignored name written after both keys (review 0.1.612 B1)", {
   it("reads unknown in the proof's green side, asked before the pass arrived", async () => {
     const arrived = await arrival(true, true);
     const { f, a, live, real } = arrived;
-    const by = Date.now() + 120_000;
     // The commit daemon starts with the `status --at` call that stops at its short wait.
     const first = await run(
       f,
@@ -100,14 +99,36 @@ describe("an ignored name written after both keys (review 0.1.612 B1)", {
     expect(rowOf(first.out)?.at.state, first.err).toBe("no result");
     const tree = live[1]?.root;
     if (tree === undefined) throw new Error("no commit daemon");
-    const input = { daemons: real, root: f.root, tree, commonDir: commonDirOf(f.root), by, at: a };
-    // `readGreen` reads each file by its ref at the daemon's live key.
-    const toRun = [{ ref: LISTS } as unknown as KeyedFile];
-    const asked = await askGreen(input, toRun, "proof-late");
-    expect("own" in asked && asked.own.phase).toBe("queued");
-    arrived.open();
-    await expect.poll(() => pending(f, live[0]), { timeout: 60_000 }).toBeNull();
-    const side = (await readGreen(input, asked, toRun, "proof-late")).get(testFileId(LISTS));
+    // Strip the folder from the stored static closure so `greenNeeds` admits the file to
+    // `open.admit`; the commit daemon still sees `observedMetaKey` and marks `ownOnly`.
+    withStore(f, (store) => {
+      const record = store.testFiles.get(LISTS);
+      if (record !== null) {
+        store.testFiles.put({
+          ...record,
+          closure: { ...record.closure, paths: [LISTS.path] },
+        });
+      }
+    });
+    const daemons: AtDaemons = { ...real, commit: async () => tree };
+    const answer = await withGreenDaemon(
+      {
+        root: f.root,
+        head: a,
+        files: [LISTS],
+        named: new Set([LISTS.path]),
+        daemons,
+        commit: { root: f.root, commit: a, environment: {}, note: () => {} },
+        deadline: performance.now() + 120_000,
+      },
+      async (open) => {
+        await open.admit([LISTS]);
+        arrived.open();
+        await expect.poll(() => pending(f, live[0]), { timeout: 60_000 }).toBeNull();
+        await open.run([LISTS]);
+      },
+    );
+    const side = answer.files.get(testFileId(LISTS));
     expect(side).toMatchObject({ end: { end: "unknown", reason: REASON }, runs: 0 });
     sharedPass(arrived);
   });

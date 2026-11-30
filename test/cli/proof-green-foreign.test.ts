@@ -2,16 +2,20 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { readGreen } from "../../src/cli/proof-green-run.js";
+import { withGreenDaemon } from "../../src/cli/proof-green.js";
 import { idOf } from "../../src/cli/status-at-after.js";
 import type { AtDaemons } from "../../src/cli/status-at-daemons.js";
-import { commonDirOf, type KeyedFile } from "../../src/core/commit/at-keys-checkout.js";
 import { storedReason } from "../../src/core/daemon/at-asks.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
 import type { CommitAskState } from "../../src/core/types/commit-ask.js";
-import type { AbsolutePath } from "../../src/core/types/common.js";
+import {
+  type AbsolutePath,
+  type EpochMs,
+  PAYLOAD_SCHEMA_VERSION,
+  type RevisionNumber,
+} from "../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
-import { fixture, ref } from "../commit/at-keys-fixture.js";
+import { fixture, git, ref } from "../commit/at-keys-fixture.js";
 import { result } from "../store/helpers.js";
 import { withStore } from "./status-at-kit.js";
 
@@ -32,10 +36,8 @@ const REASON = storedReason("test/fixtures/");
 const CALLER = "wt-caller";
 
 const keyOf = (r: TestFileRef): CheckKey => `key-${r.path}`;
-// `readGreen` reads each file by its ref at the daemon's live key; the checkout's key is not used.
-const keyed = (r: TestFileRef): KeyedFile => ({ ref: r }) as unknown as KeyedFile;
 
-/** A queued green ask of both files, `LISTS` reading a folder, and the store `stored` fills. */
+/** A queued green ask of both files, `LISTS` reading a folder, and the store `stored` fills during wait. */
 async function green(
   stored: readonly {
     ref: TestFileRef;
@@ -44,7 +46,12 @@ async function green(
     test?: string;
   }[],
 ) {
-  const f = fixture({ "squeal.config.json": "{}\n" });
+  const f = fixture({
+    "squeal.config.json": "{}\n",
+    [LISTS.path]: "// lists\n",
+    [PLAIN.path]: "// plain\n",
+  });
+  const head = git(f.root, "rev-parse", "HEAD").trim();
   const tree = realpathSync(mkdtempSync(join(tmpdir(), "sq-green-tree-"))) as AbsolutePath;
   onTestFinished(() => rmSync(tree, { recursive: true, force: true }));
   const treeId = idOf(tree);
@@ -54,43 +61,83 @@ async function green(
         worktreeId: treeId,
         testFile,
         key: keyOf(testFile),
-        revision: 1,
+        revision: 1 as RevisionNumber,
         pending: null,
       })),
     );
-    store.results.putMany(
-      stored.map(({ ref: r, by, outcome, test }, n) =>
-        result(
-          { kind: "test", project: r.project, testPath: r.path, fullName: test ?? "lists" },
-          keyOf(r),
-          {
-            outcome: outcome ?? "pass",
-            worktreeId: by === "commit" ? treeId : CALLER,
-            runId: `run-${n}`,
-          },
-        ),
-      ),
-    );
+    for (const testFile of [LISTS, PLAIN]) {
+      store.testFiles.put({
+        testFile,
+        closure: {
+          testFile,
+          paths: [testFile.path],
+          complete: false,
+          method: "static imports plus declared inputs",
+        },
+        updatedAt: 1 as EpochMs,
+        updatedBy: treeId,
+      });
+    }
   });
-  const own: CommitAskState = {
-    owner: "proof-1",
-    phase: "queued",
-    files: [LISTS, PLAIN],
-    readers: {},
-    problems: [],
-    ownOnly: [{ ref: LISTS, reason: REASON }],
-  };
-  const daemons = { wait: async () => null } as unknown as AtDaemons;
-  const input = {
-    daemons,
-    root: f.root,
-    tree,
-    commonDir: commonDirOf(f.root),
-    by: Date.now() + 60_000,
-    at: "abc123456",
-  };
-  const sides = await readGreen(input, { own }, [keyed(LISTS), keyed(PLAIN)], "proof-1");
-  return (r: TestFileRef) => sides.get(testFileId(r));
+  let askedOwner = "";
+  const daemons = {
+    commit: async () => tree,
+    commitAsk: async (_tree: AbsolutePath, ask: { owner: string }) => {
+      askedOwner = ask.owner;
+      return null;
+    },
+    commitRead: async () => {
+      const own: CommitAskState = {
+        owner: askedOwner,
+        phase: "queued",
+        files: [LISTS, PLAIN],
+        readers: {},
+        problems: [],
+        ownOnly: [{ ref: LISTS, reason: REASON }],
+      };
+      return {
+        schemaVersion: PAYLOAD_SCHEMA_VERSION,
+        ok: true,
+        type: "commit-read" as const,
+        setup: { phase: "ready" as const },
+        asks: askedOwner === "" ? [] : [own],
+      };
+    },
+    wait: async () => {
+      withStore(f, (store) => {
+        store.results.putMany(
+          stored.map(({ ref: r, by, outcome, test }, n) =>
+            result(
+              { kind: "test", project: r.project, testPath: r.path, fullName: test ?? "lists" },
+              keyOf(r),
+              {
+                outcome: outcome ?? "pass",
+                worktreeId: by === "commit" ? treeId : CALLER,
+                runId: `run-${n}`,
+              },
+            ),
+          ),
+        );
+      });
+      return null;
+    },
+  } as unknown as AtDaemons;
+  const answer = await withGreenDaemon(
+    {
+      root: f.root,
+      head,
+      files: [LISTS, PLAIN],
+      named: new Set([LISTS.path, PLAIN.path]),
+      daemons,
+      commit: { root: f.root, commit: head, environment: {}, note: () => {} },
+      deadline: performance.now() + 60_000,
+    },
+    async (open) => {
+      await open.admit([LISTS, PLAIN]);
+      await open.run([LISTS, PLAIN]);
+    },
+  );
+  return (r: TestFileRef) => answer.files.get(testFileId(r));
 }
 
 describe("the proof's green side judges each result by its writer (review 0.1.611 B1)", () => {

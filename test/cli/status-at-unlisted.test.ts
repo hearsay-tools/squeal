@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { blockedTexts } from "../../src/cli/proof-green.js";
+import { proofWords } from "../../src/cli/proof-side-words.js";
+import { listingOutage } from "../../src/cli/remote-outage-text.js";
 import {
   dormantWhy,
   PROOF_RETRY,
   RUN_RETRY,
   unlistedWhy,
 } from "../../src/cli/status-at-unlisted.js";
+import { daemonFacts } from "../../src/core/commit-side/daemon.js";
+import { decide } from "../../src/core/commit-side/side.js";
 import { appendNote } from "../../src/core/notes.js";
 import { DORMANT_TEXT } from "../../src/core/runner-host/remote/summary.js";
 import { writeRemoteSummary } from "../../src/core/status/remote-status.js";
@@ -96,17 +99,36 @@ describe("why a commit daemon lists nothing (row 023-94)", () => {
   });
 
   it("proof's blocked file reads the lease wait, not no runner lists it; a listed daemon's keeps it", () => {
-    const blocked = [
-      { ref: ref("src/new.test.ts"), why: "no runner lists it at 0123abcde", listing: true },
-    ];
+    const unlistedReason = (d: ReturnType<typeof daemon>) => {
+      const facts = daemonFacts(d.store, {
+        commit: "0123abcde",
+        asked: {
+          root: null,
+          setup: { phase: "ready" },
+          asks: [],
+          files: [],
+          pending: new Set(),
+          problems: [],
+          groupOf: () => "",
+        },
+        treeId: d.id,
+        rows: [],
+        inCommit: () => true,
+        outageOf: listingOutage,
+        setupCovers: "every file",
+        waited: false,
+      });
+      const side = proofWords(decide(facts.side, facts.file(ref("src/new.test.ts"))), {
+        commit: "0123abcde",
+      });
+      return side.end.end === "unknown" ? side.end.reason : "";
+    };
     const lease = daemon(false, LEASE);
-    expect(blockedTexts(lease.store, lease.id, blocked, "0123abcde")).toEqual([
+    expect(unlistedReason(lease)).toBe(
       "its commit daemon at 0123abcde: tests not listed: remote dormant, waiting for a lease (local 2/2); " +
         "they run once one is free; run the same squeal proof again to wake it",
-    ]);
+    );
     const listed = daemon(true, LEASE);
-    expect(blockedTexts(listed.store, listed.id, blocked, "0123abcde")).toEqual([
-      "no runner lists it at 0123abcde",
-    ]);
+    expect(unlistedReason(listed)).toBe("no runner lists it at 0123abcde");
   });
 });
