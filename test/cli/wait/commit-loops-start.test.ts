@@ -29,8 +29,8 @@ import {
 } from "./commit-loops-kit.js";
 
 /*
- * Row 023-102 (card 3 cleanup, C3): stepped-clock pins for `serveWait` and
- * `readyTree` (split from `commit-loops.test.ts`).
+ * Row 023-102 (card 3 cleanup, C3/C4): stepped-clock pins for `serveWait`
+ * and `readyTree`, one named case per end.
  */
 
 const runServe = (tree: AbsolutePath, lives: () => Promise<boolean>, by: number, c: Clock) =>
@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe("serveWait (row 023-102)", () => {
-  it("pauses 100 ms capped, returns null once alive, and gives all three texts with 60 s cap", async () => {
+  it("pauses 100 ms capped to bound and returns null once alive without calling lives", async () => {
     const { tree, sock } = serveTree();
     const c = clock();
     let lives = 0;
@@ -84,36 +84,50 @@ describe("serveWait (row 023-102)", () => {
     expect(await runServe(tree, async () => ++lives > 0, c.start + 150, c)).toBeNull();
     expect(c.pauses).toEqual([100, 50]);
     expect(lives).toBe(2);
-    closeFakeDaemons();
+  });
 
-    const c1 = clock();
+  it("reports exit text when started.lives() returns false", async () => {
+    const { tree } = serveTree();
+    const c = clock();
     let n = 0;
-    const exited = await runServe(tree, async () => ++n === 1, c1.start + 5_000, c1);
+    const exited = await runServe(tree, async () => ++n === 1, c.start + 5_000, c);
     expect(exited).toBe(`the commit daemon exited before it served ${tree}`);
-    expect(c1.pauses).toEqual([100]);
+    expect(c.pauses).toEqual([100]);
+  });
 
-    const callText = `the call's wait ended before the commit daemon in ${tree} answered (starting)`;
-    const c2 = clock();
-    expect(await runServe(tree, async () => true, c2.start + 250, c2)).toBe(callText);
-    expect(c2.pauses).toEqual([100, 100, 50]);
+  it("reports call bound text when bound arrives before 60 s", async () => {
+    const { tree } = serveTree();
+    const c = clock();
+    expect(await runServe(tree, async () => true, c.start + 250, c)).toBe(
+      `the call's wait ended before the commit daemon in ${tree} answered (starting)`,
+    );
+    expect(c.pauses).toEqual([100, 100, 50]);
+  });
 
-    const cPast = clock();
-    expect(await runServe(tree, async () => true, cPast.start - 10, cPast)).toBe(callText);
-    expect(cPast.pauses).toEqual([]);
+  it("reports call bound text after one probe when bound has already passed", async () => {
+    const { tree } = serveTree();
+    const c = clock();
+    expect(await runServe(tree, async () => true, c.start - 10, c)).toBe(
+      `the call's wait ended before the commit daemon in ${tree} answered (starting)`,
+    );
+    expect(c.pauses).toEqual([]);
+  });
 
-    const c3 = clock();
+  it("caps wait at 60 s against a longer bound with the 60 s text", async () => {
+    const { tree } = serveTree();
+    const c = clock();
     let jumped = false;
     const capLives = async () => {
       if (!jumped) {
         jumped = true;
-        c3.step(SERVE_WAIT_MS - 250);
+        c.step(SERVE_WAIT_MS - 250);
       }
       return true;
     };
-    const cap = await runServe(tree, capLives, c3.start + SERVE_WAIT_MS + 60_000, c3);
+    const cap = await runServe(tree, capLives, c.start + SERVE_WAIT_MS + 60_000, c);
     expect(cap).toBe(`the commit daemon in ${tree} did not answer in 60 s`);
-    expect(c3.pauses).toEqual([100, 100, 50]);
-    expect(c3.at()).toBe(c3.start + SERVE_WAIT_MS);
+    expect(c.pauses).toEqual([100, 100, 50]);
+    expect(c.at()).toBe(c.start + SERVE_WAIT_MS);
   });
 });
 
@@ -167,53 +181,76 @@ describe("readyTree (row 023-102)", () => {
     expect(active).toBe(0);
   });
 
-  it("covers pre-commit budget, commit problem, failed, changed, read-failed, and loop budget ends", async () => {
+  it("returns budget before commit when commit input is null", async () => {
     const c = clock();
-    const by = c.start + 500;
-    const budget = stop(null, { phase: "unreached", why: { kind: "budget" } });
-    expect(await runReady(client({}).daemons, by, c, null)).toEqual(budget);
-    expect(await runReady(client({}).daemons, c.start, c)).toEqual(budget);
+    expect(await runReady(client({}).daemons, c.start + 500, c, null)).toEqual(
+      stop(null, { phase: "unreached", why: { kind: "budget" } }),
+    );
+  });
 
-    const p1 = client({ commit: async () => ({ problem: "no place" }) });
-    const r1 = await runReady(p1.daemons, by, c);
-    expect(r1).toEqual(
+  it("returns budget before commit when deadline has passed", async () => {
+    const c = clock();
+    expect(await runReady(client({}).daemons, c.start, c)).toEqual(
+      stop(null, { phase: "unreached", why: { kind: "budget" } }),
+    );
+  });
+
+  it("returns commit problem without late flag before deadline", async () => {
+    const c = clock();
+    const p = client({ commit: async () => ({ problem: "no place" }) });
+    expect(await runReady(p.daemons, c.start + 500, c)).toEqual(
       stop(null, { phase: "unreached", why: { kind: "problem", text: "no place" } }),
     );
+  });
 
-    const p2 = client({
+  it("returns commit problem with late flag at deadline", async () => {
+    const c = clock();
+    const p = client({
       commit: async () => {
         c.step(500);
         return { problem: "timed out" };
       },
     });
-    const r2 = await runReady(p2.daemons, by, c);
-    expect(r2).toEqual(
+    expect(await runReady(p.daemons, c.start + 500, c)).toEqual(
       stop(null, { phase: "unreached", why: { kind: "problem", text: "timed out", late: true } }),
     );
+  });
 
-    const c2 = clock();
-    const cases: Array<readonly [ReadAnswer, unknown]> = [
-      [snap({ setup: { phase: "failed", text: "boom" } }), { phase: "failed", text: "boom" }],
-      [
-        snap({ setup: { phase: "changed", path: "x.lock" as RelativePath, by: "git" } }),
-        { phase: "changed", changed: { path: "x.lock", by: "git" } },
-      ],
-      ["read broken", { phase: "unreached", why: { kind: "read failed", detail: "read broken" } }],
-      [
-        new Error("eof"),
-        { phase: "unreached", why: { kind: "read failed", detail: "Error: eof" } },
-      ],
-    ];
-    for (const [ans, setup] of cases) {
-      const r = await runReady(client({ reads: [ans] }).daemons, c2.start + 500, c2);
-      expect(r).toEqual(stop(TREE, setup));
-    }
+  it.each<[string, ReadAnswer, unknown]>([
+    [
+      "setup failed",
+      snap({ setup: { phase: "failed", text: "boom" } }),
+      { phase: "failed", text: "boom" },
+    ],
+    [
+      "setup changed",
+      snap({ setup: { phase: "changed", path: "x.lock" as RelativePath, by: "git" } }),
+      { phase: "changed", changed: { path: "x.lock", by: "git" } },
+    ],
+    [
+      "string read failure",
+      "read broken",
+      { phase: "unreached", why: { kind: "read failed", detail: "read broken" } },
+    ],
+    [
+      "rejected read",
+      new Error("eof"),
+      { phase: "unreached", why: { kind: "read failed", detail: "Error: eof" } },
+    ],
+  ])("ends on %s", async (_label, ans, setup) => {
+    const c = clock();
+    expect(await runReady(client({ reads: [ans] }).daemons, c.start + 500, c)).toEqual(
+      stop(TREE, setup),
+    );
+  });
 
-    const cBud = clock();
-    const fBud = client({ reads: [snap({ setup: INSTALL })] });
-    const rBud = await runReady(fBud.daemons, cBud.start + 350, cBud);
-    expect(rBud).toEqual(stop(TREE, { phase: "installing" }));
-    expect(cBud.pauses).toEqual([250, 100]);
-    expect(fBud.reads).toHaveLength(3);
+  it("checks budget after read and before pause, returning installing", async () => {
+    const c = clock();
+    const f = client({ reads: [snap({ setup: INSTALL })] });
+    expect(await runReady(f.daemons, c.start + 350, c)).toEqual(
+      stop(TREE, { phase: "installing" }),
+    );
+    expect(c.pauses).toEqual([250, 100]);
+    expect(f.reads).toHaveLength(3);
   });
 });
