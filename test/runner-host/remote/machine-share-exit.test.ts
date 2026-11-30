@@ -22,6 +22,11 @@ let released = 0;
 vi.mock("../../../src/core/runner-host/remote/providers/index.js", () => ({
   providerOf: () => ({
     kind: "fake-git",
+    // Spec 029 D1: one machine per worktree, as `ssh`'s.
+    sharing: "never",
+    template: () => "",
+    defaults: { start: "eager", onSlowDisk: "warn" },
+    replaceOnSlowDisk: false,
     validate: () => null,
     acquire: async () => ({
       id: "fake-1",
