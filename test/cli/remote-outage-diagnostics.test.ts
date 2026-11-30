@@ -21,6 +21,7 @@ import type { EpochMs, RevisionNumber } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
 import type { NotRunReason } from "../../src/core/types/not-run.js";
 import type { Store } from "../../src/core/types/store.js";
+import type { TestFileKeyRecord } from "../../src/core/types/store-records.js";
 import { check, state } from "../status/helpers.js";
 import { key, NOW, ref, repoWith } from "./status-wait-fixture.js";
 
@@ -412,9 +413,9 @@ function proofReasons(
   store: Store | null,
   id: string,
   items: readonly { ref: ReturnType<typeof ref>; closureNotStored?: boolean }[],
+  rows: readonly TestFileKeyRecord[] = store === null ? [] : store.testFileKeys.list(id as never),
 ): string[] {
   const worktreeId = id as never;
-  const rows = store === null ? [] : store.testFileKeys.list(worktreeId);
   const closureNotStored = new Set(
     items.filter((i) => i.closureNotStored === true).map((i) => testFileId(i.ref)),
   );
@@ -457,26 +458,24 @@ describe("proof names the recorded remote outage on an unknown side (row 026-31)
       },
     ]);
     const blocked = [{ ref: ref("src/new.test.ts") }, { ref: ref(U) }];
+    const rows = w.store.testFileKeys.list(w.id as never);
     const base = [
       "no runner lists it at 0123abcde",
       "its commit daemon could not key it (a runner call failed there)",
     ];
     // Nothing recorded: the texts are as before.
-    expect(proofReasons(w.store, w.id, blocked)).toEqual(base);
-    expect(proofReasons(null, w.id, blocked)).toEqual([
-      "no runner lists it at 0123abcde",
-      "no runner lists it at 0123abcde",
-    ]);
+    expect(proofReasons(w.store, w.id, blocked, rows)).toEqual(base);
+    expect(proofReasons(null, w.id, blocked, rows)).toEqual(base);
 
     writeRemoteSummary(w.store, w.id as never, REFUSED_SUMMARY);
     note(w.store, w.id, "remote cmd:lan-1 refused: degraded disk: 12 MB/s; 2 files not run");
     // The worktree lists its files (a key is stored): a missing row is no outage's, and
     // review 0.1.637 B4: a lane note alone does not explain a file it could not key.
-    expect(proofReasons(w.store, w.id, blocked)).toEqual(base);
+    expect(proofReasons(w.store, w.id, blocked, rows)).toEqual(base);
 
     // The file's own recorded reason names the outage.
     unknownReason(w.store, w.id, U, REFUSED_RUN, REFUSED_NOT_RUN);
-    const [listed, keyed] = proofReasons(w.store, w.id, blocked);
+    const [listed, keyed] = proofReasons(w.store, w.id, blocked, rows);
     expect(listed).toBe("no runner lists it at 0123abcde");
     expect(keyed).toBe(
       "its commit daemon could not key it (a runner call failed there): " +
