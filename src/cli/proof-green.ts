@@ -1,78 +1,61 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { commonDirOf, type KeyedFile, withStores } from "../core/commit/at-keys-checkout.js";
-import { changedText } from "../core/commit/at-keys-walk.js";
+import {
+  type DaemonAsked,
+  type DaemonFactsInput,
+  daemonFacts,
+} from "../core/commit-side/daemon.js";
+import { type DaemonListing, daemonListing } from "../core/commit-side/daemon-store.js";
 import { needsOf } from "../core/commit-side/needs.js";
+import {
+  type CommitSideState,
+  decide,
+  type FileAskError,
+  type SideSetup,
+} from "../core/commit-side/side.js";
 import { readPolicy } from "../core/daemon/policy.js";
+import { compare } from "../core/fs/compare.js";
 import { testFileId } from "../core/keys/reverse-index.js";
-import { NOT_RUN_BUDGET } from "../core/proof/verdict.js";
-import type { CommitSetup } from "../core/types/commit-ask.js";
+import type { CommitAskState } from "../core/types/commit-ask.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
-import { openFailedOf, wokenKeyed } from "./proof-green-rows.js";
-import { askGreen, type GreenAsk, type RunInput, readGreen } from "./proof-green-run.js";
-import { endOfRecords } from "./proof-run.js";
+import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import type { OpenSide, SideAnswer, SideFile } from "./proof-side.js";
-import { listingOutage, outageProofText, storeOutage } from "./remote-outage-text.js";
+import { proofWords } from "./proof-side-words.js";
+import { listingOutage, storeOutage } from "./remote-outage-text.js";
 import type { AtOptions } from "./status-at.js";
 import { idOf } from "./status-at-after.js";
 import { commitAllowlist, environmentOf } from "./status-at-call.js";
+import { readUntilQueued, wakeCommit } from "./status-at-commit-ask.js";
 import { type AtDaemons, type CommitDaemonInput, realDaemons } from "./status-at-daemons.js";
 import { keptAlive } from "./status-at-now-ask.js";
-import { PROOF_RETRY, unlistedWhy } from "./status-at-unlisted.js";
 
 /*
- * Spec 023 D7.6 (row 023-42): a proof's green side with no condition and
- * no repeat, on the commit daemon at HEAD, the same commit worktree
- * `status --at` uses (D7.1). The call makes the worktree (no install) and
- * starts its daemon when none serves it, waits for its setup (the daemon
- * installs and keys), then reads each named file's row there: its live
- * key, the result stored at it, its stored closure. A stored result is
- * read, not run (D5.1). A file with none is asked of the daemon by its
- * own path once D5.2 admits it, before the red side runs, and read
- * only when the red side decides (`proof-green-run.ts`). Every step ends
- * by the proof's one deadline; what is not done then reads `not run
- * (budget)` with the rerun line, and goes on in the daemon. The daemon's
- * whole-checkout check (setup `changed`) and D4.9 (`needs <path>`) read
- * not comparable (D5.5). The green side is the committed HEAD: nothing is
- * read from the working tree, whose uncommitted paths the report names.
+ * Spec 023 D7.6 (row 023-42; card 3, row 023-100): a proof's green side
+ * with no condition and no repeat, on the commit daemon at HEAD. Holds the
+ * session only (ready, keyed, admit, run); every file's side comes from
+ * `proofWords(decide(...))` over facts gathered by `daemonFacts`.
  */
 
-/** How often the call reads the commit daemon's setup until it is done. */
 const SETUP_EVERY_MS = 250;
 
 export interface GreenInput {
   readonly root: AbsolutePath;
-  /** The committed HEAD the side is at. */
   readonly head: string;
-  /** The named files, as named (the default project). */
   readonly files: readonly TestFileRef[];
   readonly named: ReadonlySet<RelativePath>;
   readonly daemons: AtDaemons;
-  /**
-   * The commit worktree's input (fingerprint, ceiling, cache root, notes), less its deadline;
-   * `null` when the budget ended before it was read.
-   */
   readonly commit: CommitDaemonInput | null;
-  /** `performance.now()` when the proof's budget ends. */
   readonly deadline: number;
 }
 
-/**
- * D7.6: the commit daemon the green side reads and runs on, its worktree's input `null` when
- * the budget ended before it was read.
- */
 export interface GreenDaemon {
   readonly daemons: AtDaemons;
   readonly commit: CommitDaemonInput | null;
 }
 
-/**
- * D7.6: the commit daemon at `head` and its worktree's input (D7.1's fingerprint, D7.4's
- * ceiling); its input `null` when the commit's allowlist is not read by `deadline` (review
- * 0.1.597 B3: an allowlist not read would name another worktree).
- */
 export async function greenDaemon(
   root: AbsolutePath,
   head: string,
@@ -99,202 +82,322 @@ export async function greenDaemon(
   return { daemons, commit };
 }
 
-/** The commit daemon's tree once its setup is done, or why the side reads none. */
-type Ready = { readonly tree: AbsolutePath } | { readonly side: SideFile };
+type Ready =
+  | { readonly ready: true; readonly tree: AbsolutePath }
+  | { readonly ready: false; readonly tree: AbsolutePath | null; readonly setup: SideSetup };
 
-/**
- * D7.6: the green side on the commit daemon at HEAD, `body` called with
- * its keyed files while the side is open (as `withSide` does), then each
- * named file's side.
- */
+type GreenAsk =
+  | { readonly kind: "ask"; readonly own: CommitAskState }
+  | { readonly kind: "budget" }
+  | { readonly kind: "error"; readonly error: FileAskError };
+
+interface Session {
+  readonly input: GreenInput;
+  readonly tree: AbsolutePath;
+  readonly treeId: WorktreeId;
+  readonly commonDir: AbsolutePath;
+  readonly by: number;
+}
+
+/** D7.6: the green side on the commit daemon at HEAD, `body` called while open. */
 export async function withGreenDaemon<T>(
   input: GreenInput,
   body: (open: OpenSide) => Promise<T>,
 ): Promise<SideAnswer & { readonly value: T | undefined }> {
   const started = performance.now();
   const by = Date.now() + Math.max(0, input.deadline - performance.now());
-  const at = input.head.slice(0, 9);
+  const words = { commit: input.head };
   const files = new Map<string, SideFile>();
+  const finish = (refs: readonly TestFileRef[], ran: number, value: T | undefined) => ({
+    files,
+    refs,
+    ran,
+    changed: null,
+    checkoutMs: Math.round(performance.now() - started),
+    value,
+  });
+
   const ready = await readyTree(input, by);
-  const answer = (refs: readonly TestFileRef[], ran: number, value: T | undefined) => {
-    for (const ref of refs)
-      if (!files.has(testFileId(ref))) files.set(testFileId(ref), unknown("not run (not needed)"));
-    const checkoutMs = Math.round(performance.now() - started);
-    return { files, refs, ran, changed: null, checkoutMs, value };
+  if (!ready.ready) {
+    const setSetup = (main: Store | null) => {
+      const treeId = ready.tree === null ? null : idOf(ready.tree);
+      const rows = main === null || treeId === null ? [] : main.testFileKeys.list(treeId);
+      const facts = factsOf(main, input.head, ready.tree, treeId, {
+        rows,
+        setup: ready.setup,
+        waited: false,
+      });
+      for (const ref of input.files) {
+        files.set(testFileId(ref), proofWords(decide(facts.side, facts.file(ref)), words));
+      }
+    };
+    if (ready.tree === null) setSetup(null);
+    else await withStores(commonDirOf(input.root), async (main) => setSetup(main));
+    return finish(input.files, 0, undefined);
+  }
+  const s: Session = {
+    input,
+    tree: ready.tree,
+    treeId: idOf(ready.tree),
+    commonDir: commonDirOf(input.root),
+    by,
   };
-  if ("side" in ready) {
-    for (const ref of input.files) files.set(testFileId(ref), ready.side);
-    return answer(input.files, 0, undefined);
-  }
-  const { tree } = ready;
-  const commonDir = commonDirOf(input.root);
-  const keyed = await wokenKeyed(input.daemons, input.root, tree, input.named, by);
-  const needs = await greenNeeds(input, tree, by);
+  const listing = await wokenListing(s);
+  const needs = await greenNeeds(s);
   if (typeof needs !== "function") {
-    for (const ref of input.files) files.set(testFileId(ref), needs);
-    return answer(input.files, 0, undefined);
+    const facts = factsOf(null, input.head, s.tree, s.treeId, {
+      rows: listing.rows,
+      setup: needs,
+      closureNotStored: listing.closureNotStored,
+      records: listing.records,
+      waited: false,
+    });
+    for (const ref of input.files) {
+      files.set(testFileId(ref), proofWords(decide(facts.side, facts.file(ref)), words));
+    }
+    return finish(input.files, 0, undefined);
   }
-  const pending = new Map<string, KeyedFile>();
-  for (const file of keyed) {
-    if (!("key" in file.at)) continue;
+
+  const needsByFile = new Map<string, RelativePath>();
+  for (const file of listing.keyed) {
     const needed = needs(file);
-    if (needed !== null) files.set(testFileId(file.ref), unknown(`needs ${needed}`));
-    else if (file.at.stored.length > 0) files.set(testFileId(file.ref), stored(file));
-    else pending.set(testFileId(file.ref), file);
+    if (needed !== null) needsByFile.set(testFileId(file.ref), needed as RelativePath);
   }
+  const openFacts = factsOf(null, input.head, s.tree, s.treeId, {
+    rows: listing.rows,
+    unkeyedAt: "open",
+    closureNotStored: listing.closureNotStored,
+    records: listing.records,
+    needs: needsByFile,
+    waited: false,
+  });
+  const pending = new Map<string, KeyedFile>();
+  for (const file of listing.keyed) {
+    const id = testFileId(file.ref);
+    const state = decide(openFacts.side, openFacts.file(file.ref));
+    if (state.state === "no result") pending.set(id, file);
+    else if (state.state === "result" || state.state === "not comparable") {
+      files.set(id, proofWords(state, words));
+    }
+  }
+
   let ran = 0;
-  const run: RunInput = { daemons: input.daemons, root: input.root, tree, commonDir, by, at };
-  // Asked once D5.2 admits the files (the stop, the case), before the red side runs
-  // (`proof-green-run.ts`); read only when it decides. A stopped proof asks nothing (review
-  // 0.1.597 B2).
   const owner = randomUUID();
   let asked: GreenAsk | null = null;
-  const open: OpenSide = {
-    keyed,
+  const pick = (refs: readonly TestFileRef[], skipDone: boolean) =>
+    refs
+      .map((r) => pending.get(testFileId(r)))
+      .filter((f): f is KeyedFile => f !== undefined && (!skipDone || !files.has(testFileId(f.ref))));
+  const value = await body({
+    keyed: listing.keyed,
     admit: async (refs) => {
-      const toAsk = refs
-        .map((ref) => pending.get(testFileId(ref)))
-        .filter((f): f is KeyedFile => f !== undefined);
-      if (toAsk.length > 0 && asked === null) asked = await askGreen(run, toAsk, owner);
+      const toAsk = pick(refs, false);
+      if (toAsk.length > 0 && asked === null) asked = await askGreen(s, toAsk, owner);
     },
     run: async (refs) => {
-      const toRun = refs
-        .map((ref) => pending.get(testFileId(ref)))
-        .filter((f): f is KeyedFile => f !== undefined && !files.has(testFileId(f.ref)));
-      if (toRun.length === 0 || asked === null) return;
-      const sides = await readGreen(run, asked, toRun, owner);
-      for (const [id, side] of sides) files.set(id, side);
-      ran += [...sides.values()].filter((side) => side.from === "run").length;
+      const toRun = pick(refs, true);
+      if (toRun.length > 0 && asked !== null) ran += await runGreen(s, asked, toRun, owner, files);
     },
-  };
-  const value = await body(open);
-  const refs = [...keyed.map((f) => f.ref), ...unlisted(input.files, keyed)];
-  const blocked = refs.flatMap((ref): BlockedFile[] => {
-    const file = keyed.find((f) => testFileId(f.ref) === testFileId(ref));
-    if (file === undefined) return [{ ref, why: `no runner lists it at ${at}`, listing: true }];
-    if ("notDetermined" in file.at)
-      return [{ ref, why: file.at.notDetermined.detail, listing: false }];
-    return [];
   });
-  const id = idOf(tree);
-  const failed = blocked.some((b) => b.listing)
-    ? await openFailedOf(input.daemons, tree, by)
-    : undefined;
-  const texts =
-    blocked.length === 0
-      ? []
-      : await withStores(commonDir, async (main) => blockedTexts(main, id, blocked, at, failed));
-  blocked.forEach(({ ref }, i) => {
-    files.set(testFileId(ref), unknown(texts[i] ?? ""));
-  });
-  return answer(refs, ran, value);
+  const missing = input.files.filter((ref) => !listing.keyed.some((k) => k.ref.path === ref.path));
+  const refs = [...listing.keyed.map((f) => f.ref), ...missing];
+  const blocked = refs.filter((ref) => !files.has(testFileId(ref)) && !pending.has(testFileId(ref)));
+  const openFailed = missing.length > 0 ? await openFailedOf(s) : undefined;
+  if (blocked.length > 0) await fillBlocked(s, listing, blocked, openFailed, files);
+  for (const ref of refs) {
+    const id = testFileId(ref);
+    if (!files.has(id)) files.set(id, proofWords(decide(openFacts.side, openFacts.file(ref)), words));
+  }
+  return finish(refs, ran, value);
 }
 
-/** A named file the commit daemon does not list (`listing`), or could not key, and why. */
-export interface BlockedFile {
-  readonly ref: TestFileRef;
-  readonly why: string;
-  readonly listing: boolean;
+async function fillBlocked(
+  s: Session,
+  listing: DaemonListing,
+  blocked: readonly TestFileRef[],
+  openFailed: string | undefined,
+  files: Map<string, SideFile>,
+): Promise<void> {
+  await withStores(s.commonDir, async (main) => {
+    const keys = main === null ? [] : main.testFileKeys.list(s.treeId);
+    const treeRoot = main?.worktrees.get(s.treeId)?.root;
+    const facts = factsOf(main, s.input.head, s.tree, s.treeId, {
+      rows: listing.rows,
+      unkeyedAt: "open",
+      closureNotStored: listing.closureNotStored,
+      records: listing.records,
+      outageOf: listingOutage,
+      waited: false,
+      openFailed,
+    });
+    for (const ref of blocked) {
+      const state = decide(facts.side, facts.file(ref));
+      const outage = blockedOutage(main, s.treeId, keys, ref, state);
+      files.set(
+        testFileId(ref),
+        proofWords(state, { commit: s.input.head, outage, ...(treeRoot === undefined ? {} : { treeRoot }) }),
+      );
+    }
+  });
 }
 
-/**
- * Row 026-31 (gh-278): each blocked file's unknown reason, with the remote
- * outage the commit daemon (`id`, in `main`) recorded when it explains that
- * file: its own detail or recorded reason names it, or, for a file the
- * daemon does not list, the remote keeps the daemon's files from being
- * listed. Review 0.1.637 B4: read per file, so a sibling's unrelated detail
- * stays as it was. Never a pass: the side stays unknown.
- */
-export function blockedTexts(
+function blockedOutage(
   main: Store | null,
-  id: WorktreeId,
-  blocked: readonly BlockedFile[],
-  at?: string,
-  openFailed?: string,
-): string[] {
-  const keys = main?.testFileKeys.list(id) ?? [];
-  // Row 023-94, review 0.1.675 B1 and S1: a daemon whose listing never completed reads why, as
-  // status --at does (could not open its runners, dormant, a lease wait, refused or lost);
-  // `no runner lists it` stays for a completed listing.
-  const unlisted = main === null ? null : unlistedWhy(main, id, PROOF_RETRY, openFailed);
-  const daemon = at === undefined ? "its commit daemon" : `its commit daemon at ${at}`;
-  // Review 0.1.676 B3: the commit daemon's worktree, which a force command names.
-  const root = main?.worktrees.get(id)?.root;
-  return blocked.map((b) => {
-    if (b.listing && unlisted !== null) return `${daemon}: ${unlisted}`;
-    const paths = [b.ref.path];
-    const outage =
-      main === null
-        ? null
-        : b.listing
-          ? listingOutage(main, id, keys, paths)
-          : storeOutage(main, id, paths);
-    return outage === null ? b.why : `${b.why}: ${outageProofText(outage, root)}`;
-  });
+  treeId: WorktreeId,
+  keys: readonly TestFileKeyRecord[],
+  ref: TestFileRef,
+  state: CommitSideState,
+) {
+  if (main === null || state.state !== "not determined") return null;
+  if (state.why.kind === "no runner lists it") return listingOutage(main, treeId, keys, [ref.path]);
+  if (state.why.kind === "unkeyed" || state.why.kind === "closure not stored") {
+    return storeOutage(main, treeId, [ref.path]);
+  }
+  return null;
 }
 
-/**
- * The commit worktree at HEAD with its daemon serving it (made, no
- * install, and started when none serves it), read until its setup is
- * done, failed or changed, or `by`.
- */
 async function readyTree(input: GreenInput, by: number): Promise<Ready> {
   const { daemons } = input;
-  const at = input.head.slice(0, 9);
-  if (input.commit === null || Date.now() >= by) return { side: unknown(NOT_RUN_BUDGET) };
+  if (input.commit === null || Date.now() >= by) {
+    return { ready: false, tree: null, setup: { phase: "unreached", why: { kind: "budget" } } };
+  }
   const tree = await keptAlive(daemons.commit({ ...input.commit, deadline: by }));
   if (typeof tree !== "string") {
-    const late = Date.now() >= by;
-    return { side: late ? unknown(NOT_RUN_BUDGET) : unknown(tree.problem) };
+    const why = Date.now() >= by
+      ? { kind: "problem" as const, text: tree.problem, late: true }
+      : { kind: "problem" as const, text: tree.problem };
+    return { ready: false, tree: null, setup: { phase: "unreached", why } };
   }
-  let setup: CommitSetup | null = null;
   for (;;) {
     const read = await keptAlive(daemons.commitRead(tree, [], by)).catch(String);
-    if (typeof read === "string") return { side: unknown(`its commit daemon at ${at}: ${read}`) };
-    setup = read.setup;
-    if (setup.phase === "ready") return { tree };
-    if (setup.phase === "failed")
-      return { side: unknown(`the commit daemon's setup at ${at} failed: ${setup.text}`) };
-    if (setup.phase === "changed") return { side: unknown(changedText(setup)) };
-    if (Date.now() >= by) return { side: unknown(NOT_RUN_BUDGET) };
+    if (typeof read === "string") {
+      return { ready: false, tree, setup: { phase: "unreached", why: { kind: "read failed", detail: read } } };
+    }
+    const { setup } = read;
+    if (setup.phase === "ready") return { ready: true, tree };
+    if (setup.phase === "failed") return { ready: false, tree, setup: { phase: "failed", text: setup.text } };
+    if (setup.phase === "changed") {
+      return { ready: false, tree, setup: { phase: "changed", changed: { path: setup.path, by: setup.by } } };
+    }
+    if (Date.now() >= by) return { ready: false, tree, setup: { phase: "installing" } };
     await keptAlive(sleep(Math.min(SETUP_EVERY_MS, Math.max(0, by - Date.now()))));
   }
 }
 
-/**
- * D4.9 over the daemon's stored closure, which holds the reads Squeal
- * observed too. A listed folder (`test/fixtures/`, or `./`) is no blob, so
- * it reads `needs <folder>`: its key hashes the tracked names only, so a
- * result stored from a listing with ignored or untracked names would
- * stand for the commit's (review 0.1.597 B1). Its git reads end by `by`
- * (B3); one that does not reads `not run (budget)` for every file.
- */
-async function greenNeeds(
-  input: GreenInput,
-  tree: AbsolutePath,
-  by: number,
-): Promise<((file: KeyedFile) => string | null) | SideFile> {
-  const within = () => by - Date.now();
-  if (within() <= 0) return unknown(NOT_RUN_BUDGET);
-  const copied = input.named;
-  return keptAlive(needsOf({ root: input.root, commit: input.head, tree, copied, within })).catch(
-    (error: unknown) =>
-      within() <= 0
-        ? unknown(NOT_RUN_BUDGET)
-        : unknown(`the commit's tree at ${input.head.slice(0, 9)}: ${String(error)}`),
+async function wokenListing(s: Session): Promise<DaemonListing> {
+  const read = () => withStores(s.commonDir, async (main) => daemonListing(main, s.treeId, s.input.named));
+  const first = await read();
+  const keyed = new Set(first.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
+  const missing = [...s.input.named].filter((path) => !keyed.has(path)).sort(compare);
+  if (first.done || missing.length === 0) return first;
+  return (await wakeCommit(s.input.daemons, s.tree, s.by)) ? await read() : first;
+}
+
+async function greenNeeds(s: Session): Promise<((file: KeyedFile) => string | null) | SideSetup> {
+  const within = () => s.by - Date.now();
+  if (within() <= 0) return { phase: "unreached", why: { kind: "budget" } };
+  return keptAlive(
+    needsOf({ root: s.input.root, commit: s.input.head, tree: s.tree, copied: s.input.named, within }),
+  ).catch((error: unknown): SideSetup =>
+    within() <= 0
+      ? { phase: "unreached", why: { kind: "budget" } }
+      : { phase: "unreached", why: { kind: "tree read failed", detail: String(error) } },
   );
 }
 
-/** The named files no runner at HEAD lists, each as it was named. */
-function unlisted(named: readonly TestFileRef[], keyed: readonly KeyedFile[]): TestFileRef[] {
-  return named.filter((ref) => !keyed.some((k) => k.ref.path === ref.path));
+async function askGreen(s: Session, toAsk: readonly KeyedFile[], owner: string): Promise<GreenAsk> {
+  if (Date.now() >= s.by) return { kind: "budget" };
+  const named = [...new Set(toAsk.map((f) => f.ref.path))].sort();
+  const ask = { owner, changed: [], named, allMissing: false, root: s.input.root };
+  const refused = await keptAlive(s.input.daemons.commitAsk(s.tree, ask, s.by)).catch(String);
+  if (refused !== null) return { kind: "error", error: { why: "refused", text: refused } };
+  const read = await keptAlive(readUntilQueued(s.input.daemons, s.tree, [owner], s.by, s.by));
+  const own = read.asks.find((a) => a.owner === owner);
+  if (own === undefined) return { kind: "error", error: { why: "not kept", text: read.problem ?? null } };
+  if (own.phase === "failed") return { kind: "error", error: { why: "failed", text: own.text ?? null } };
+  return { kind: "ask", own };
 }
 
-function stored(file: KeyedFile): SideFile {
-  const records = "key" in file.at ? file.at.stored : [];
-  return { end: endOfRecords(records), from: "store", stored: true, notStored: null, runs: 0 };
+async function runGreen(
+  s: Session,
+  asked: GreenAsk,
+  toRun: readonly KeyedFile[],
+  owner: string,
+  files: Map<string, SideFile>,
+): Promise<number> {
+  let own: CommitAskState | undefined;
+  if (asked.kind === "ask") {
+    own =
+      asked.own.phase === "queued"
+        ? asked.own
+        : ((await keptAlive(readUntilQueued(s.input.daemons, s.tree, [owner], s.by, s.by))).asks.find(
+            (a) => a.owner === owner,
+          ) ?? asked.own);
+    const ids = new Set(toRun.map((f) => testFileId(f.ref)));
+    const mine = own.files.filter((ref) => ids.has(testFileId(ref)));
+    if (own.phase === "queued" && mine.length > 0) {
+      await keptAlive(s.input.daemons.wait(s.tree, mine, s.by)).catch(String);
+    }
+  }
+  let ran = 0;
+  await withStores(s.commonDir, async (main) => {
+    const rows = main === null ? [] : main.testFileKeys.list(s.treeId, toRun.map((f) => f.ref));
+    const facts = factsOf(main, s.input.head, s.tree, s.treeId, {
+      rows,
+      own,
+      unkeyedAt: "read",
+      wasListed: true,
+      waited: true,
+      ...(asked.kind === "budget"
+        ? { terminalBudget: true }
+        : asked.kind === "error"
+          ? { terminalAsk: asked.error }
+          : {}),
+    });
+    for (const file of toRun) {
+      const side = proofWords(decide(facts.side, facts.file(file.ref)), { commit: s.input.head });
+      files.set(testFileId(file.ref), side);
+      if (side.from === "run") ran += 1;
+    }
+  });
+  return ran;
 }
 
-export function unknown(reason: string): SideFile {
-  return { end: { end: "unknown", reason }, from: null, stored: false, notStored: null, runs: 0 };
+async function openFailedOf(s: Session): Promise<string | undefined> {
+  if (Date.now() >= s.by) return undefined;
+  const read = await s.input.daemons.commitRead(s.tree, [], s.by).catch(String);
+  return typeof read === "string" ? undefined : read.openFailed;
+}
+
+function factsOf(
+  main: Store | null,
+  commit: string,
+  root: AbsolutePath | null,
+  treeId: WorktreeId | null,
+  extra: Omit<DaemonFactsInput, "commit" | "asked" | "treeId" | "inCommit" | "setupCovers" | "stored"> & {
+    readonly openFailed?: string | undefined;
+    readonly own?: CommitAskState | undefined;
+  },
+) {
+  const { openFailed, own, ...rest } = extra;
+  const asked: DaemonAsked = {
+    root,
+    setup: { phase: "ready" },
+    asks: own === undefined ? [] : [own],
+    files: own === undefined ? [] : own.files,
+    pending: new Set(),
+    problems: [],
+    groupOf: () => "",
+    ...(openFailed === undefined ? {} : { openFailed }),
+  };
+  return daemonFacts(main, {
+    commit,
+    asked,
+    treeId,
+    inCommit: () => true,
+    setup: { phase: "ready" },
+    setupCovers: "every file",
+    stored: "any",
+    ...rest,
+  });
 }
