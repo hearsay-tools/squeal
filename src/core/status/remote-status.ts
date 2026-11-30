@@ -1,4 +1,4 @@
-import { parseNotRunReason } from "../not-run.js";
+import { storedNotRun } from "../not-run.js";
 import { readDaemonNotes } from "../notes.js";
 import type { WorktreeId } from "../types/common.js";
 import type { NotRunReason } from "../types/not-run.js";
@@ -173,14 +173,16 @@ export function leaseWaitUnlisted(pools: string): string {
 /**
  * Row 026-74 (decision 9): a worktree's daemon notes as `readDaemonNotes`
  * lists them, each with the not-run reason stored on it (a failed listing's;
- * a value of a kind this reader does not know is left out). A second reader
+ * `storedNotRun`). A second reader
  * and not a change of the first: the key-relevant bundle
  * (`test/keys/validity/entries/global.ts`) reads notes through
  * `readDaemonNotes`, and a change there moves the key-format baseline.
  */
 export function readStatusDaemonNotes(store: Store, worktreeId: WorktreeId): readonly DaemonNote[] {
-  const notes = readDaemonNotes(store, worktreeId);
-  const reasons = storedNoteReasons(store.meta.get(worktreeMetaKey("notes", worktreeId)));
+  // One read of the row (review 0.1.684: a second read took status over its SQL budget).
+  const raw = store.meta.get(worktreeMetaKey("notes", worktreeId));
+  const notes = readDaemonNotes({ meta: { get: () => raw } }, worktreeId);
+  const reasons = storedNoteReasons(raw);
   if (reasons.size === 0) return notes;
   return notes.map((note) => {
     const notRun = reasons.get(noteId(note.at, note.topic, note.text));
@@ -202,7 +204,9 @@ function storedNoteReasons(raw: unknown): Map<string, NotRunReason> {
   for (const item of list) {
     if (typeof item !== "object" || item === null) continue;
     const { at, topic, text, notRun } = item as Record<string, unknown>;
-    const reason = parseNotRunReason(notRun);
+    // A failed listing's note of a release before 0.1.684 holds its reason as a sentence.
+    const listing = typeof text === "string" && text.startsWith(LISTING_FAILED);
+    const reason = storedNotRun(notRun, listing ? text.slice(LISTING_FAILED.length) : "");
     if (reason !== undefined) reasons.set(noteId(at, topic, text), reason);
   }
   return reasons;

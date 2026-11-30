@@ -1,5 +1,5 @@
 import { isRecord } from "./fs/json.js";
-import type { NotRunReason, Outage } from "./types/not-run.js";
+import type { NotRunReason, OneNotRunReason, Outage } from "./types/not-run.js";
 import type { RunReport } from "./types/runner.js";
 
 /*
@@ -48,7 +48,24 @@ export function notRunText(reason: NotRunReason): string {
       return reason.note;
     case "cancelled":
       return "cancelled while it waited for permits";
+    case "several":
+      return reason.reasons.map(notRunText).join("; ");
   }
+}
+
+/**
+ * The reason of a run whose parts gave `reasons` (a part that ran gives
+ * none): none, the one, or `several` in the parts' order. The merged
+ * report's sentence stays the report merge's own.
+ */
+export function mergedNotRun(
+  reasons: readonly (NotRunReason | undefined)[],
+): NotRunReason | undefined {
+  const each = reasons.flatMap((reason): readonly OneNotRunReason[] =>
+    reason === undefined ? [] : reason.kind === "several" ? reason.reasons : [reason],
+  );
+  if (each.length < 2) return each[0];
+  return { kind: "several", reasons: each };
 }
 
 /** The report of a run that did not start: no file completed, `failure` the reason's sentence, `notRun` the reason. */
@@ -106,6 +123,8 @@ export function healsOnRecovery(reason: NotRunReason): boolean {
     case "container":
     case "cancelled":
       return false;
+    case "several":
+      return reason.reasons.some(healsOnRecovery);
   }
 }
 
@@ -124,6 +143,8 @@ export function healsOnLease(reason: NotRunReason): boolean {
     case "container":
     case "cancelled":
       return false;
+    case "several":
+      return reason.reasons.some(healsOnLease);
   }
 }
 
@@ -151,22 +172,90 @@ export function outageOf(reason: NotRunReason): Outage | null {
     case "container":
     case "cancelled":
       return null;
+    case "several":
+      return reason.reasons.map(outageOf).find((outage) => outage !== null) ?? null;
   }
 }
 
 /**
- * A stored `NotRunReason` whose `kind` and members this reader knows;
- * `undefined` for an unknown kind (a newer daemon's) or malformed shape,
- * so the caller drops it while keeping the record's sentence (row 026-74).
+ * The reason a stored record holds, as its reader may use it: the value it
+ * stored (`stored`) when this reader knows its kind and members, else what
+ * the record's `sentence` says when a release before 0.1.684 wrote it.
+ * `undefined`: no not-run reason.
  */
-export function parseNotRunReason(value: unknown): NotRunReason | undefined {
+export function storedNotRun(stored: unknown, sentence: string): NotRunReason | undefined {
+  return parseNotRunReason(stored) ?? legacyNotRun(sentence);
+}
+
+/** `value` as a reason whose kind and members this reader knows; a newer daemon's kind is left out. */
+function parseNotRunReason(value: unknown): NotRunReason | undefined {
   if (!isRecord(value) || typeof value.kind !== "string") return undefined;
-  const parse = PARSERS[value.kind as NotRunReason["kind"]];
-  return typeof parse === "function" ? parse(value) : undefined;
+  if (value.kind === "several") {
+    if (!Array.isArray(value.reasons)) return undefined;
+    return mergedNotRun(value.reasons.map(parseOne));
+  }
+  return parseOne(value);
+}
+
+function parseOne(value: unknown): OneNotRunReason | undefined {
+  if (!isRecord(value) || typeof value.kind !== "string") return undefined;
+  // Review 0.1.684: an own entry only, never `constructor` or `toString`.
+  if (!Object.hasOwn(PARSERS, value.kind)) return undefined;
+  return PARSERS[value.kind as OneNotRunReason["kind"]](value);
+}
+
+/*
+ * Records of releases before 0.1.684 (review 0.1.684 B1). Those releases
+ * stored the sentence alone, and their records stand while their files stay
+ * unknown at the same key, also after an upgrade. This is the one reader of
+ * a not-run sentence, for such a record only, and it reads the sentences of
+ * those releases, which no longer change: a reason written since carries its
+ * value. It answers what the CLI's parser of 0.1.680 answered
+ * (`reasonOutage`): the outage a run or a planning call records under
+ * `whenLost: "not-run"`, and nothing for any other sentence.
+ */
+const LEGACY_RUN =
+  /remote (\S+) (?:refused \((.*)\)|unreachable(?: during the run of (\d+) files \((.*)\))?); not run here/;
+const LEGACY_PLAN =
+  /remote (\S+) (?:(refused): (.*)|(unreachable) since (\S+) \((.*)\)|(not connected) \((.*)\)); not planned here/;
+
+function legacyNotRun(sentence: string): NotRunReason | undefined {
+  if (!sentence.includes('whenLost "not-run"')) return undefined;
+  const run = LEGACY_RUN.exec(sentence);
+  if (run !== null) {
+    const [, remote, refusal, files, lost] = run as unknown as [
+      string,
+      string,
+      ...(string | undefined)[],
+    ];
+    if (refusal !== undefined) return { kind: "remote-refused", remote, why: refusal };
+    if (lost === undefined) return { kind: "remote-unreachable", remote };
+    return { kind: "remote-lost", remote, files: Number(files), why: lost, whenLost: "not-run" };
+  }
+  const plan = LEGACY_PLAN.exec(sentence);
+  if (plan === null) return undefined;
+  const [, remote, refused, refusal, unreachable, since, why, waiting, cause] = plan as unknown as [
+    string,
+    string,
+    ...(string | undefined)[],
+  ];
+  if (refused !== undefined)
+    return { kind: "not-planned", remote, state: "refused", why: refusal ?? "" };
+  if (unreachable !== undefined)
+    return {
+      kind: "not-planned",
+      remote,
+      state: "unreachable",
+      why: why ?? "",
+      since: since ?? "",
+    };
+  if (waiting !== undefined)
+    return { kind: "not-planned", remote, state: "not connected", why: cause ?? "" };
+  return undefined;
 }
 
 const PARSERS: Readonly<
-  Record<NotRunReason["kind"], (v: Record<string, unknown>) => NotRunReason | undefined>
+  Record<OneNotRunReason["kind"], (v: Record<string, unknown>) => OneNotRunReason | undefined>
 > = {
   "remote-unreachable": (v) =>
     typeof v.remote === "string" ? { kind: "remote-unreachable", remote: v.remote } : undefined,
@@ -184,7 +273,7 @@ const PARSERS: Readonly<
   cancelled: () => ({ kind: "cancelled" }),
 };
 
-function parseRemoteLost(v: Record<string, unknown>): NotRunReason | undefined {
+function parseRemoteLost(v: Record<string, unknown>): OneNotRunReason | undefined {
   if (typeof v.remote !== "string" || typeof v.files !== "number" || typeof v.why !== "string") {
     return undefined;
   }
@@ -198,7 +287,7 @@ function parseRemoteLost(v: Record<string, unknown>): NotRunReason | undefined {
   };
 }
 
-function parsePoolFull(v: Record<string, unknown>): NotRunReason | undefined {
+function parsePoolFull(v: Record<string, unknown>): OneNotRunReason | undefined {
   if (typeof v.remote !== "string" || typeof v.pool !== "string") return undefined;
   if (v.counts !== undefined && typeof v.counts !== "string") return undefined;
   if (v.whenFull !== "wait" && v.whenFull !== "local" && v.whenFull !== "not-run") return undefined;
@@ -211,13 +300,13 @@ function parsePoolFull(v: Record<string, unknown>): NotRunReason | undefined {
   };
 }
 
-function parseUnbound(v: Record<string, unknown>): NotRunReason | undefined {
+function parseUnbound(v: Record<string, unknown>): OneNotRunReason | undefined {
   if (typeof v.summary !== "string" || typeof v.waitsForLease !== "boolean") return undefined;
   if (v.call !== "run" && v.call !== "plan") return undefined;
   return { kind: "unbound", summary: v.summary, waitsForLease: v.waitsForLease, call: v.call };
 }
 
-function parseNotPlanned(v: Record<string, unknown>): NotRunReason | undefined {
+function parseNotPlanned(v: Record<string, unknown>): OneNotRunReason | undefined {
   if (typeof v.remote !== "string" || typeof v.why !== "string") return undefined;
   if (v.state === "not connected" || v.state === "refused") {
     return { kind: "not-planned", remote: v.remote, state: v.state, why: v.why };

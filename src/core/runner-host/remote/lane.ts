@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { merge } from "../../daemon/composite-runner.js";
 import { coreEnvironmentInputs } from "../../keys/environment.js";
 import { testFileId } from "../../keys/reverse-index.js";
-import { notRunReport, notRunText } from "../../not-run.js";
+import { mergedNotRun, notRunReport, notRunText } from "../../not-run.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
 import type { NotRunReason, PoolFull } from "../../types/not-run.js";
@@ -1220,7 +1220,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     return {
       ...ran,
       failure: ran.failure === null ? text : `${ran.failure}; ${text}`,
-      notRun: reason,
+      // The parts that ran here may have a reason of their own: each question answers for any.
+      notRun: mergedNotRun([ran.notRun, reason]) ?? reason,
     };
   };
 

@@ -9,9 +9,9 @@ import {
   notRunReport,
   notRunText,
   outageOf,
-  parseNotRunReason,
+  storedNotRun,
 } from "../../src/core/not-run.js";
-import type { NotRunReason, Outage } from "../../src/core/types/not-run.js";
+import type { NotRunReason, OneNotRunReason, Outage } from "../../src/core/types/not-run.js";
 import type { RunEnd, RunnerAdapter, RunOptions, RunReport } from "../../src/core/types/runner.js";
 
 /*
@@ -314,6 +314,24 @@ const ROWS: readonly ReasonRow[] = [
     outage: null,
   },
   {
+    // Review 0.1.684: a run whose parts gave different reasons answers each question for any of them.
+    name: "several (a refusal beside a full pool that waits)",
+    reason: {
+      kind: "several",
+      reasons: [
+        { kind: "remote-refused", remote: "box", why: "disk full" },
+        { kind: "pool-full", remote: "box", pool: "lan-1", counts: "2/2", whenFull: "wait" },
+      ],
+    },
+    text:
+      'remote box refused (disk full); not run here (whenLost "not-run"); ' +
+      'remote box unreachable: pool lan-1 full 2/2, waiting for lease (whenFull "wait"); not run here',
+    end: "crashed",
+    recovery: true,
+    lease: true,
+    outage: { remote: "box", state: "refused", why: "disk full", since: null },
+  },
+  {
     name: "cancelled",
     reason: { kind: "cancelled" },
     text: "cancelled while it waited for permits",
@@ -336,6 +354,7 @@ function exhaustiveKind(reason: NotRunReason): NotRunReason["kind"] {
     case "lane-closed":
     case "container":
     case "cancelled":
+    case "several":
       return reason.kind;
   }
 }
@@ -348,6 +367,9 @@ const COMPLETED_REPORT: RunReport = {
   fileErrors: [],
   failure: null,
 };
+
+/** A stored value alone, with no sentence to fall back on. */
+const parseStored = (value: unknown) => storedNotRun(value, "");
 
 describe("not-run reason", () => {
   it.each(ROWS)("$name", (row) => {
@@ -370,20 +392,20 @@ describe("not-run reason", () => {
     expect(healsOnLease(row.reason)).toBe(row.lease);
     expect(outageOf(row.reason)).toStrictEqual(row.outage);
     expect(exhaustiveKind(row.reason)).toBe(row.reason.kind);
-    expect(parseNotRunReason(JSON.parse(JSON.stringify(row.reason)))).toStrictEqual(row.reason);
+    expect(storedNotRun(JSON.parse(JSON.stringify(row.reason)), "")).toStrictEqual(row.reason);
   });
 
   it("drops unknown or malformed stored notRun values (row 026-74)", () => {
-    expect(parseNotRunReason(null)).toBeUndefined();
-    expect(parseNotRunReason("remote box unreachable")).toBeUndefined();
-    expect(parseNotRunReason({ kind: "future-kind", remote: "box" })).toBeUndefined();
+    expect(parseStored(null)).toBeUndefined();
+    expect(parseStored("remote box unreachable")).toBeUndefined();
+    expect(parseStored({ kind: "future-kind", remote: "box" })).toBeUndefined();
     expect(
-      parseNotRunReason({ kind: "not-planned", remote: "box", state: "unknown", why: "x" }),
+      parseStored({ kind: "not-planned", remote: "box", state: "unknown", why: "x" }),
     ).toBeUndefined();
     expect(
-      parseNotRunReason({ kind: "not-planned", remote: "box", state: "unreachable", why: "x" }),
+      parseStored({ kind: "not-planned", remote: "box", state: "unreachable", why: "x" }),
     ).toBeUndefined();
-    expect(parseNotRunReason({ kind: "remote-unreachable" })).toBeUndefined();
+    expect(parseStored({ kind: "remote-unreachable" })).toBeUndefined();
   });
 
   it("carries the reason on NotRunError and through wrapped Error.cause chains", () => {
@@ -413,74 +435,110 @@ describe("not-run reason", () => {
     expect(notRunOf(null)).toBeNull();
   });
 
-  it("merges parts by rule 2: recovery first, else lease, else first, and keeps sentences", () => {
-    const cancelled: NotRunReason = { kind: "cancelled" };
-    const container: NotRunReason = { kind: "container", note: "docker unavailable" };
-    const leaseUnbound: NotRunReason = {
+  it("merges parts by rule 2: every part's reason in the parts' order, and keeps sentences", () => {
+    const cancelled: OneNotRunReason = { kind: "cancelled" };
+    const container: OneNotRunReason = { kind: "container", note: "docker unavailable" };
+    const leaseUnbound: OneNotRunReason = {
       kind: "unbound",
       summary: "stack dormant: waiting for lease: local 2/2",
       waitsForLease: true,
       call: "run",
     };
-    const refused: NotRunReason = { kind: "remote-refused", remote: "box", why: "disk full" };
-    const unreachable: NotRunReason = { kind: "remote-unreachable", remote: "box" };
+    const refused: OneNotRunReason = { kind: "remote-refused", remote: "box", why: "disk full" };
+    const fullWait: OneNotRunReason = {
+      kind: "pool-full",
+      remote: "box",
+      pool: "lan-1",
+      counts: "2/2",
+      whenFull: "wait",
+    };
+    const several = (...reasons: OneNotRunReason[]): NotRunReason => ({ kind: "several", reasons });
 
     const cases: readonly {
       readonly name: string;
       readonly reports: readonly { readonly name: string; readonly report: RunReport }[];
       readonly expected: NotRunReason | undefined;
       readonly expectedFailure: string | null;
+      readonly recovery: boolean;
+      readonly lease: boolean;
     }[] = [
       {
-        name: "recovery beats lease and others regardless of order",
+        // Review 0.1.684 B2: both answers hold, in either order, as the joined sentence gave them.
+        name: "a refusal then a full pool that waits",
+        reports: [
+          { name: "vitest", report: notRunReport(refused) },
+          { name: "node-test", report: notRunReport(fullWait) },
+        ],
+        expected: several(refused, fullWait),
+        expectedFailure: `vitest: ${notRunText(refused)}; node-test: ${notRunText(fullWait)}`,
+        recovery: true,
+        lease: true,
+      },
+      {
+        name: "a lease wait then a refusal",
         reports: [
           { name: "vitest", report: notRunReport(leaseUnbound) },
           { name: "node-test", report: notRunReport(refused) },
         ],
-        expected: refused,
+        expected: several(leaseUnbound, refused),
         expectedFailure: `vitest: ${notRunText(leaseUnbound)}; node-test: ${notRunText(refused)}`,
+        recovery: true,
+        lease: true,
       },
       {
-        name: "first recovery wins when two parts heal on recovery",
-        reports: [
-          { name: "vitest", report: notRunReport(unreachable) },
-          { name: "node-test", report: notRunReport(refused) },
-        ],
-        expected: unreachable,
-        expectedFailure: `vitest: ${notRunText(unreachable)}; node-test: ${notRunText(refused)}`,
-      },
-      {
-        name: "lease beats a non-healing reason",
+        name: "a lease wait beside a reason that heals on neither",
         reports: [
           { name: "vitest", report: notRunReport(container) },
           { name: "node-test", report: notRunReport(leaseUnbound) },
         ],
-        expected: leaseUnbound,
+        expected: several(container, leaseUnbound),
         expectedFailure: `vitest: ${notRunText(container)}; node-test: ${notRunText(leaseUnbound)}`,
+        recovery: false,
+        lease: true,
       },
       {
-        name: "first non-healing reason wins when none heals",
+        name: "two reasons that heal on neither",
         reports: [
           { name: "vitest", report: notRunReport(container) },
           { name: "node-test", report: notRunReport(cancelled) },
         ],
-        expected: container,
+        expected: several(container, cancelled),
         expectedFailure: `vitest: ${notRunText(container)}; node-test: ${notRunText(cancelled)}`,
+        recovery: false,
+        lease: false,
       },
       {
-        name: "refused part beside a completed run part keeps refused",
+        name: "a merged part beside another part is flattened",
+        reports: [
+          {
+            name: "vitest",
+            report: { ...notRunReport(refused), notRun: several(refused, fullWait) },
+          },
+          { name: "node-test", report: notRunReport(container) },
+        ],
+        expected: several(refused, fullWait, container),
+        expectedFailure: `vitest: ${notRunText(refused)}; node-test: ${notRunText(container)}`,
+        recovery: true,
+        lease: true,
+      },
+      {
+        name: "a refused part beside a part that ran keeps the one reason",
         reports: [
           { name: "remote box", report: COMPLETED_REPORT },
           { name: "here", report: notRunReport(refused) },
         ],
         expected: refused,
         expectedFailure: `here: ${notRunText(refused)}`,
+        recovery: true,
+        lease: false,
       },
       {
-        name: "completed parts carry no notRun",
+        name: "parts that ran carry no reason",
         reports: [{ name: "vitest", report: COMPLETED_REPORT }],
         expected: undefined,
         expectedFailure: null,
+        recovery: false,
+        lease: false,
       },
     ];
 
@@ -488,7 +546,65 @@ describe("not-run reason", () => {
       const merged = merge(c.reports.map((r) => ({ adapter: { name: r.name }, report: r.report })));
       expect(merged.notRun, c.name).toStrictEqual(c.expected);
       expect(merged.failure, c.name).toBe(c.expectedFailure);
+      const reason = merged.notRun;
+      expect(reason !== undefined && healsOnRecovery(reason), c.name).toBe(c.recovery);
+      expect(reason !== undefined && healsOnLease(reason), c.name).toBe(c.lease);
+      // The first part's outage, as the first match in the joined sentence was.
+      const first = c.reports.map((r) => r.report.notRun).find((r) => r && outageOf(r) !== null);
+      expect(reason === undefined ? null : outageOf(reason), c.name).toStrictEqual(
+        first === undefined ? null : outageOf(first),
+      );
     }
+  });
+
+  describe("a record of a release before 0.1.684: a sentence and no value (review 0.1.684 B1)", () => {
+    const one = ROWS.filter((row) => row.reason.kind !== "several");
+
+    it.each(one)("$name: its sentence gives the outage it named", (row) => {
+      for (const sentence of [
+        row.text,
+        `vitest: ${row.text}`,
+        `runner closure of src/a.test.ts failed: ${row.text}`,
+      ]) {
+        const read = storedNotRun(undefined, sentence);
+        expect(read === undefined ? null : outageOf(read), sentence).toStrictEqual(row.outage);
+        // A sentence that names an outage reads back as the reason that wrote it.
+        if (row.outage !== null) expect(read, sentence).toStrictEqual(row.reason);
+        else expect(read, sentence).toBeUndefined();
+      }
+    });
+
+    it("the stored value stands before the sentence, and a value of an unknown kind falls back to it", () => {
+      const sentence = 'remote box unreachable; not run here (whenLost "not-run")';
+      const refused: NotRunReason = { kind: "remote-refused", remote: "other", why: "disk full" };
+      expect(storedNotRun(refused, sentence)).toStrictEqual(refused);
+      expect(storedNotRun({ kind: "future-kind" }, sentence)).toStrictEqual({
+        kind: "remote-unreachable",
+        remote: "box",
+      });
+      expect(storedNotRun(undefined, "timed out after 600 s")).toBeUndefined();
+    });
+  });
+
+  it("reads a stored kind by an own entry only (review 0.1.684)", () => {
+    for (const kind of ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]) {
+      expect(parseStored({ kind }), kind).toBeUndefined();
+    }
+    expect(
+      parseStored({
+        kind: "several",
+        reasons: [{ kind: "cancelled" }, { kind: "future-kind" }, { kind: "container", note: "n" }],
+      }),
+    ).toStrictEqual({
+      kind: "several",
+      reasons: [{ kind: "cancelled" }, { kind: "container", note: "n" }],
+    });
+    expect(
+      parseStored({ kind: "several", reasons: [{ kind: "future-kind" }, { kind: "cancelled" }] }),
+    ).toStrictEqual({
+      kind: "cancelled",
+    });
+    expect(parseStored({ kind: "several", reasons: "x" })).toBeUndefined();
   });
 
   it("carries notRunOf(error) onto a crashed composite part report and omits it for other errors (rule 4)", async () => {

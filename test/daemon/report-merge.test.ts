@@ -379,7 +379,12 @@ const TABLE: { readonly [K in keyof RunReport]-?: readonly Case<K>[] } = {
   notRun: [
     { name: "absent when no part names one", parts: [{}, {}], merged: {} },
     {
-      name: "recovery beats lease regardless of order",
+      name: "the one reason when one part names one",
+      parts: [{}, { notRun: { kind: "remote-refused", remote: "box", why: "disk full" } }],
+      merged: { notRun: { kind: "remote-refused", remote: "box", why: "disk full" } },
+    },
+    {
+      name: "every part's reason, in the parts' order (review 0.1.684 B2)",
       parts: [
         {
           notRun: {
@@ -391,37 +396,55 @@ const TABLE: { readonly [K in keyof RunReport]-?: readonly Case<K>[] } = {
         },
         { notRun: { kind: "remote-refused", remote: "box", why: "disk full" } },
       ],
-      merged: { notRun: { kind: "remote-refused", remote: "box", why: "disk full" } },
-    },
-    {
-      name: "lease beats a non-healing reason",
-      parts: [
-        { notRun: { kind: "container", note: "docker unavailable" } },
-        {
-          notRun: {
-            kind: "unbound",
-            summary: "stack dormant: waiting for lease: local 2/2",
-            waitsForLease: true,
-            call: "run",
-          },
-        },
-      ],
       merged: {
         notRun: {
-          kind: "unbound",
-          summary: "stack dormant: waiting for lease: local 2/2",
-          waitsForLease: true,
-          call: "run",
+          kind: "several",
+          reasons: [
+            {
+              kind: "unbound",
+              summary: "stack dormant: waiting for lease: local 2/2",
+              waitsForLease: true,
+              call: "run",
+            },
+            { kind: "remote-refused", remote: "box", why: "disk full" },
+          ],
         },
       },
     },
     {
-      name: "first non-healing reason when none heals",
+      name: "a part that is several already is flattened",
       parts: [
-        { notRun: { kind: "container", note: "docker unavailable" } },
+        {
+          notRun: {
+            kind: "several",
+            reasons: [
+              { kind: "container", note: "docker unavailable" },
+              {
+                kind: "unbound",
+                summary: "stack dormant: waiting for lease: local 2/2",
+                waitsForLease: true,
+                call: "run",
+              },
+            ],
+          },
+        },
         { notRun: { kind: "cancelled" } },
       ],
-      merged: { notRun: { kind: "container", note: "docker unavailable" } },
+      merged: {
+        notRun: {
+          kind: "several",
+          reasons: [
+            { kind: "container", note: "docker unavailable" },
+            {
+              kind: "unbound",
+              summary: "stack dormant: waiting for lease: local 2/2",
+              waitsForLease: true,
+              call: "run",
+            },
+            { kind: "cancelled" },
+          ],
+        },
+      },
     },
   ],
 };

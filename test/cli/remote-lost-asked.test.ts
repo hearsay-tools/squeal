@@ -70,7 +70,8 @@ function worktree(
   reason: string,
   summary?: string,
   queued: readonly string[] = [],
-  notRun: NotRunReason | undefined = reason === PLAN_LOST ? PLAN_LOST_NOT_RUN : undefined,
+  /** `null`: a record of a release before 0.1.684, which stored the sentence alone. */
+  notRun: NotRunReason | null | undefined = reason === PLAN_LOST ? PLAN_LOST_NOT_RUN : undefined,
 ) {
   const { repo, store } = repoWith(queued, []);
   key(store, repo.mainId, U, null);
@@ -84,7 +85,7 @@ function worktree(
           key: `key-${U}-done` as CheckKey,
           reason,
           cause: "runner",
-          ...(notRun === undefined ? {} : { notRun }),
+          ...(notRun == null ? {} : { notRun }),
           ran: false,
           samples: [],
           revision: 4 as RevisionNumber,
@@ -165,31 +166,43 @@ describe("a run asked of a file a lost remote holds (row 026-58, #333)", () => {
     }
   });
 
-  it("a wait whose daemon asked the remote once ends then, unknown, and says so", async () => {
-    const w = worktree(PLAN_LOST, DOWN);
-    // The daemon's recovery, refused again, stamps the request it could not free.
-    const ask = askNamedRunsTelling(async () => {
-      const ids = new Set(pending(w.store).map((r) => r.id));
-      markOutageTried(w.store, ids, Date.now() as EpochMs);
-    });
-    const first = await wait(w.root, ask, 3_000);
-    expect(first.ended.outcome).toBe("settled");
-    expect(first.text).toContain(
-      `; ${HELD}; the daemon asked the remote once more for this wait, and it is still lost.`,
-    );
-    // Settled, not timed out: the Remote line above names the outage.
-    expect(first.text.split("\n")).toContain(REMOTE);
-    expect(first.text).toContain(
-      "Named test files have no verdict: 1 test file without a current result at revision 4 (1 unknown): " +
-        `1 left unknown by a lost remote (whenLost "not-run"): \`squeal retry ${U}\`. Worktree: known failures 0; not current: 1 of 1 test file (1 unknown)`,
-    );
-    expect(first.text).not.toContain("pending");
-    const second = await wait(w.root, ask, 3_000);
-    expect(second.ended.outcome).toBe("settled");
-    expect(second.text).toContain(
-      `Run held: ${U} has a run asked at its inputs before this wait; ${HELD}; the daemon asked the remote once more for this wait, and it is still lost.`,
-    );
-  });
+  // Review 0.1.684 B1: a record 0.1.680 wrote (the sentence, no value) joins and is acknowledged
+  // as one with its value is: two waits, two tells, both settled.
+  it.each([
+    ["a record with its reason's value", undefined],
+    ["a record of a release before 0.1.684, the sentence alone", null],
+  ] as const)(
+    "a wait whose daemon asked the remote once ends then, unknown, and says so: %s",
+    async (_name, stored) => {
+      const w = worktree(PLAN_LOST, DOWN, [], stored);
+      let tells = 0;
+      // The daemon's recovery, refused again, stamps the request it could not free.
+      const ask = askNamedRunsTelling(async () => {
+        tells += 1;
+        const ids = new Set(pending(w.store).map((r) => r.id));
+        markOutageTried(w.store, ids, Date.now() as EpochMs);
+      });
+      const first = await wait(w.root, ask, 3_000);
+      expect(first.ended.outcome).toBe("settled");
+      expect(first.text).toContain(
+        `; ${HELD}; the daemon asked the remote once more for this wait, and it is still lost.`,
+      );
+      // Settled, not timed out: the Remote line above names the outage.
+      expect(first.text.split("\n")).toContain(REMOTE);
+      expect(first.text).toContain(
+        "Named test files have no verdict: 1 test file without a current result at revision 4 (1 unknown): " +
+          `1 left unknown by a lost remote (whenLost "not-run"): \`squeal retry ${U}\`. Worktree: known failures 0; not current: 1 of 1 test file (1 unknown)`,
+      );
+      expect(first.text).not.toContain("pending");
+      const second = await wait(w.root, ask, 3_000);
+      expect(second.ended.outcome).toBe("settled");
+      expect(second.text).toContain(
+        `Run held: ${U} has a run asked at its inputs before this wait; ${HELD}; the daemon asked the remote once more for this wait, and it is still lost.`,
+      );
+      expect(tells).toBe(2);
+      expect(pending(w.store)).toHaveLength(1);
+    },
+  );
 
   it("beside a file really queued: that one stays pending as before, the held one unknown", async () => {
     const w = worktree(PLAN_LOST, DOWN, [Q]);

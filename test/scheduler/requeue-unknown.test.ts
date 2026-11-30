@@ -4,6 +4,7 @@ import { createRecoveringRunner } from "../../src/core/daemon/runner.js";
 import {
   healsOnLease,
   healsOnRecovery,
+  mergedNotRun,
   NotRunError,
   notRunOf,
   notRunReport,
@@ -186,6 +187,44 @@ describe("Scheduler.requeueUnknown (row 026-32)", SLOW, () => {
       expect(f.side.current(A)).toBe(true);
       expect(f.side.runner.runsOf(B).length).toBe(runsB);
       expect(f.side.current(B)).toBe(false);
+    },
+  );
+
+  it(
+    "a report whose parts gave a refusal and a full pool that waits is queued by a lease claim and by a recovery (review 0.1.684 B2)",
+    SLOW,
+    async () => {
+      const refused: NotRunReason = { kind: "remote-refused", remote: "box", why: "disk full" };
+      const waits: NotRunReason = {
+        kind: "pool-full",
+        remote: "box",
+        pool: "lan-1",
+        counts: "2/2",
+        whenFull: "wait",
+      };
+      // Either order of the parts, as the report merge leaves them.
+      for (const [first, second, heals] of [
+        [refused, waits, healsOnLease],
+        [waits, refused, healsOnRecovery],
+      ] as const) {
+        const f = faultySide();
+        await f.side.scheduler.start();
+        await f.side.quiet();
+        const several = mergedNotRun([first, second]);
+        if (several === undefined) throw new Error("no reason");
+        f.reports.set(A, { ...notRunReport(first), notRun: several });
+        await f.side.edit("watch", "src/a.ts");
+        await f.side.quiet();
+        expect(f.side.current(A)).toBe(false);
+        const runs = f.side.runner.runsOf(A).length;
+        f.reports.clear();
+
+        expect(await f.side.scheduler.requeueUnknown?.(heals)).toBe(1);
+        await f.side.quiet();
+        expect(f.side.runner.runsOf(A).length).toBe(runs + 1);
+        expect(f.side.current(A)).toBe(true);
+        await f.side.scheduler.close?.();
+      }
     },
   );
 

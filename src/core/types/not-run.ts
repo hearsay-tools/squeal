@@ -19,8 +19,8 @@ export type NotPlannedCause =
   | { readonly state: "not connected" | "refused"; readonly why: string }
   | { readonly state: "unreachable"; readonly why: string; readonly since: string };
 
-/** The closed set of reasons why a run or a planning call did not happen. */
-export type NotRunReason =
+/** One reason why a run or a planning call did not happen. */
+export type OneNotRunReason =
   | {
       readonly kind: "remote-unreachable";
       readonly remote: string;
@@ -75,8 +75,19 @@ export type NotRunReason =
       readonly kind: "cancelled";
     };
 
+/**
+ * The closed set of reasons why a run or a planning call did not happen. A
+ * run whose parts (one runner's or one machine's share) did not run for
+ * different reasons carries them all as `several`, in the parts' order, and
+ * each question about it answers for any of them (review 0.1.684: one reason
+ * chosen among the parts lost what the others answered).
+ */
+export type NotRunReason =
+  | OneNotRunReason
+  | { readonly kind: "several"; readonly reasons: readonly OneNotRunReason[] };
+
 /** The state of a remote outage holding files under `whenLost: "not-run"`. */
-export type OutageState = "unreachable" | "refused" | "not connected";
+type OutageState = "unreachable" | "refused" | "not connected";
 
 /** The remote outage a not-run reason records under `whenLost: "not-run"`. */
 export interface Outage {

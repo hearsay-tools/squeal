@@ -1,6 +1,6 @@
 import { isRecord } from "../fs/json.js";
 import { testFileId } from "../keys/reverse-index.js";
-import { parseNotRunReason } from "../not-run.js";
+import { storedNotRun } from "../not-run.js";
 import type { EpochMs, RelativePath, RevisionNumber, WorktreeId } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { NotRunReason } from "../types/not-run.js";
@@ -113,21 +113,15 @@ function isEntry(value: unknown): value is UnknownFileRecord {
   );
 }
 
-/** `entry` without a `cause` or `notRun` this reader does not know, a newer daemon's: its reason still stands. */
+/** `entry` without a `cause` this reader does not know, a newer daemon's, and with the not-run reason its reader may use. */
 function knownFields(entry: UnknownFileRecord): UnknownFileRecord {
   let next = entry;
   if (next.cause !== undefined && !CAUSES.includes(next.cause)) {
     const { cause: _cause, ...rest } = next;
     next = rest;
   }
-  if (next.notRun !== undefined) {
-    const parsed = parseNotRunReason(next.notRun);
-    if (parsed === undefined) {
-      const { notRun: _notRun, ...rest } = next;
-      next = rest;
-    } else {
-      next = { ...next, notRun: parsed };
-    }
-  }
-  return next;
+  // The value as stored, else what a record of a release before 0.1.684 says (`storedNotRun`).
+  const { notRun: stored, ...rest } = next;
+  const notRun = storedNotRun(stored, next.reason);
+  return notRun === undefined ? rest : { ...rest, notRun };
 }

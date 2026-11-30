@@ -258,19 +258,52 @@ describe("a named wait names the recorded remote outage that holds its files (ro
     expect(current.text).not.toContain("Remote:");
   });
 
-  it("a record written before row 026-74 (sentence without notRun) prints its sentence and names no outage (decision 7)", async () => {
-    const w = worktree();
-    writeRemoteSummary(w.store, w.id as never, REFUSED_SUMMARY);
-    // No `notRun` member: simulates a record written by an older daemon.
-    unknownReason(w.store, w.id, U, REFUSED_RUN);
+  it("a record of a release before 0.1.684 (a sentence, no value) names its outage as one with the value does (review 0.1.684 B1)", async () => {
+    const old = worktree();
+    writeRemoteSummary(old.store, old.id as never, REFUSED_SUMMARY);
+    // No `notRun` member, as 0.1.680 wrote the record.
+    unknownReason(old.store, old.id, U, REFUSED_RUN);
+    const valued = worktree();
+    writeRemoteSummary(valued.store, valued.id as never, REFUSED_SUMMARY);
+    unknownReason(valued.store, valued.id, U, REFUSED_RUN, {
+      kind: "remote-refused",
+      remote: "cmd:lan-1",
+      why: "degraded disk: 12 MB/s",
+    });
 
-    const { text, wait } = await timedOut(w.root, [U]);
+    const before = await timedOut(old.root, [U]);
+    const after = await timedOut(valued.root, [U]);
 
-    expect(text).toContain(REFUSED_RUN);
-    expect(lines(text).some((l) => l.startsWith("Remote: "))).toBe(false);
-    expect(timeoutText(wait, { result: "none", reason: "lapsed" }, "squeal")).toBe(
-      "the daemon's heartbeat had lapsed at the last read; results are as of revision 4",
+    expect(lines(before.text).filter((l) => l.startsWith("Remote: "))).toHaveLength(1);
+    expect(lines(before.text).filter((l) => l.startsWith("Remote: "))).toEqual(
+      lines(after.text).filter((l) => l.startsWith("Remote: ")),
     );
+    const clause = (w: typeof before) =>
+      timeoutText(w.wait, { result: "none", reason: "lapsed" }, "squeal");
+    expect(clause(before)).toBe(clause(after));
+    expect(clause(before)).toContain("remote cmd:lan-1 refused (degraded disk: 12 MB/s)");
+  });
+
+  it("a stored value of a kind this reader does not know leaves the record its sentence and no reason (review 0.1.684 B3)", () => {
+    for (const kind of ["constructor", "toString", "valueOf", "future-kind"]) {
+      const w = worktree();
+      unknownReason(
+        w.store,
+        w.id,
+        U,
+        "timed out after 60 s",
+        { kind, remote: "box" } as never,
+        "runner",
+      );
+      const snap = readStatus(w.root, { now: () => NOW });
+      expect(snap.available, kind).toBe(true);
+      if (!snap.available) continue;
+      expect(snap.unknownTestFiles?.files[0], kind).toMatchObject({
+        reason: "timed out after 60 s",
+      });
+      expect(snap.unknownTestFiles?.files[0]?.notRun, kind).toBeUndefined();
+      expect(JSON.stringify(snap), kind).not.toContain("notRun");
+    }
   });
 
   it("a named file past the 256-file sample still names its outage from unknownRuns (decision 8)", async () => {

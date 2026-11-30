@@ -77,7 +77,10 @@ function topicOf(item: unknown): unknown {
  * with only the latest of each topic (`withNote`). A missing or malformed
  * value is no notes; a malformed item is skipped.
  */
-export function readDaemonNotes(store: Store, worktreeId: WorktreeId): readonly DaemonNote[] {
+export function readDaemonNotes(
+  store: { readonly meta: Pick<NotesMeta, "get"> },
+  worktreeId: WorktreeId,
+): readonly DaemonNote[] {
   const notes = parseList(store.meta.get(notesMetaKey(worktreeId)))
     .flatMap(toNote)
     .slice(-MAX_PERSISTED_NOTES);
