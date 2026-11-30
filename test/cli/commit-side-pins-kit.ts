@@ -1,10 +1,14 @@
+import { idOf } from "../../src/cli/status-at-after.js";
+import type { AtDaemons } from "../../src/cli/status-at-daemons.js";
+import type { InstallResult } from "../../src/core/checkout/install.js";
+import { sideKeys } from "../../src/core/commit/at-keys-side.js";
 import { appendNote } from "../../src/core/notes.js";
 import { writeRemoteSummary } from "../../src/core/status/remote-status.js";
-import { sideKeys } from "../../src/core/commit/at-keys-side.js";
-import type { InstallResult } from "../../src/core/checkout/install.js";
-import type { AtDaemons } from "../../src/cli/status-at-daemons.js";
-import { idOf } from "../../src/cli/status-at-after.js";
-import type { CommitAskState, CommitReadResponse, CommitSetup } from "../../src/core/types/commit-ask.js";
+import type {
+  CommitAskState,
+  CommitReadResponse,
+  CommitSetup,
+} from "../../src/core/types/commit-ask.js";
 import {
   type AbsolutePath,
   type EpochMs,
@@ -15,7 +19,6 @@ import {
 } from "../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
 import type { KnownState } from "../../src/core/types/state.js";
-import type { ResultRecord } from "../../src/core/types/store-records.js";
 import { type Fixture, fixture, git, keying, link, ref, write } from "../commit/at-keys-fixture.js";
 import { result } from "../store/helpers.js";
 import { run, standIn, standInTree, testOf, withStore } from "./status-at-kit.js";
@@ -43,28 +46,41 @@ export interface TwoCommitRepo {
   readonly head: string;
 }
 
-/** A two-commit repo where `src/a.ts` changes from 1 (base) to 2 (head) and `test/a.test.ts` expects 2. */
-export function twoCommitRepo(
-  baseExtra: Record<string, string> = {},
-  headExtra: Record<string, string> = {},
+function makeRepo(
+  baseFiles: Record<string, string>,
+  headFiles: Record<string, string>,
 ): TwoCommitRepo {
   const f = fixture({
     "squeal.config.json": "{}\n",
     "src/a.ts": "export const value = 1;\n",
-    [TEST.path]: testOf("a", 2),
-    ...baseExtra,
+    ...baseFiles,
   });
   const base = git(f.root, "rev-parse", "HEAD").trim();
-  const head = f.commit({ "src/a.ts": "export const value = 2;\n", ...headExtra });
+  const head = f.commit({ "src/a.ts": "export const value = 2;\n", ...headFiles });
   return { f, base, head };
 }
+
+/** Two-commit repo for `status --at` where both commits hold `test/a.test.ts` and `src/a.ts` changes 1 -> 2. */
+export const twoCommitRepo = (
+  baseExtra: Record<string, string> = {},
+  headExtra: Record<string, string> = {},
+) => makeRepo({ [TEST.path]: testOf("a", 2), ...baseExtra }, headExtra);
+
+/** Two-commit repo for `squeal proof`: `base` has the bug (1); `head` fixes it (2) and adds `test/a.test.ts`. */
+export const proofRepo = (
+  baseExtra: Record<string, string> = {},
+  headExtra: Record<string, string> = {},
+) => makeRepo(baseExtra, { [TEST.path]: testOf("a", 2), ...headExtra });
 
 export interface CommitDaemonMock {
   readonly tree?: AbsolutePath;
   readonly commit?: AtDaemons["commit"];
   readonly commitAsk?: AtDaemons["commitAsk"];
   readonly setup?: CommitSetup;
-  readonly asks?: (owners: readonly string[] | undefined, queued: Map<string, readonly TestFileRef[]>) => readonly CommitAskState[];
+  readonly asks?: (
+    owners: readonly string[] | undefined,
+    queued: Map<string, readonly TestFileRef[]>,
+  ) => readonly CommitAskState[];
   readonly commitRead?: AtDaemons["commitRead"];
   readonly incomplete?: Readonly<Record<string, readonly RelativePath[]>>;
   readonly openFailed?: string;
@@ -82,8 +98,9 @@ export interface CommitDaemonMock {
 export function mockDaemons(f: Fixture, opts: CommitDaemonMock = {}) {
   const tree = opts.tree ?? standInTree(f);
   const queued = new Map<string, readonly TestFileRef[]>();
+  const select = opts.select;
   const base = standIn(tree, (root, files) => opts.onWait?.(root, files), {
-    ...(opts.select === undefined ? {} : { select: (ask) => opts.select!(ask.named) }),
+    ...(select === undefined ? {} : { select: (ask) => select(ask.named) }),
     ...(opts.onAsk === undefined ? {} : { rows: opts.onAsk }),
     ...(opts.incomplete === undefined ? {} : { incomplete: opts.incomplete }),
   });
@@ -127,28 +144,27 @@ export function mockDaemons(f: Fixture, opts: CommitDaemonMock = {}) {
   return { tree, ports };
 }
 
-export function putKeyRow(
+export const putKeyRow = (
   f: Fixture,
   tree: AbsolutePath,
   testFile: TestFileRef,
   key: CheckKey | null,
   pending: "queued" | "running" | null = null,
-): void {
-  withStore(f, (store) => {
-    store.testFileKeys.upsertMany([
+): void =>
+  withStore(f, (s) =>
+    s.testFileKeys.upsertMany([
       { worktreeId: idOf(tree), testFile, key, revision: 1 as RevisionNumber, pending },
-    ]);
-  });
-}
+    ]),
+  );
 
-export function putClosure(
+export const putClosure = (
   f: Fixture,
   tree: AbsolutePath,
   testFile: TestFileRef,
   paths: readonly RelativePath[],
-): void {
-  withStore(f, (store) => {
-    store.testFiles.put({
+): void =>
+  withStore(f, (s) =>
+    s.testFiles.put({
       testFile,
       closure: {
         testFile,
@@ -158,9 +174,8 @@ export function putClosure(
       },
       updatedAt: 1 as EpochMs,
       updatedBy: idOf(tree),
-    });
-  });
-}
+    }),
+  );
 
 export function putResult(
   f: Fixture,
@@ -182,63 +197,52 @@ export function putResult(
             message: "expected 1 to be 2",
             diff: "- 2\n+ 1",
             stack: null,
+            location: null,
             ...(opts.withStage === false ? {} : { stage: "body" as const }),
           },
         ]
       : [];
-  withStore(f, (store) => {
-    store.results.putMany([
+  withStore(f, (s) =>
+    s.results.putMany([
       result(
         { kind: "test", project: testFile.project, testPath: testFile.path, fullName: "value" },
         key,
         { outcome, worktreeId: opts.worktreeId, runId: opts.runId ?? "run-pin", errors },
       ),
-    ]);
-  });
+    ]),
+  );
 }
 
-export function putKnownState(
+export const putKnownState = (
   f: Fixture,
   tree: AbsolutePath,
   state: Omit<KnownState, "worktreeId">,
-): void {
-  withStore(f, (store) => {
-    store.knownStates.upsertMany([{ ...state, worktreeId: idOf(tree) }]);
-  });
-}
+): void => withStore(f, (s) => s.knownStates.upsertMany([{ ...state, worktreeId: idOf(tree) }]));
 
-export function putOutage(
+export const putOutage = (
   f: Fixture,
   tree: AbsolutePath,
   summary: string,
   notes: readonly [string, string][] = [],
-): void {
+): void =>
   withStore(f, (store) => {
     const id = idOf(tree);
     writeRemoteSummary(store, id, summary);
-    for (const [topic, text] of notes) {
+    for (const [topic, text] of notes)
       appendNote(store, id, { at: 1 as EpochMs, revision: 1 as RevisionNumber, text, topic });
-    }
   });
-}
 
-export function installChanged(
-  path: RelativePath,
-  content: string,
-): (tree: AbsolutePath) => Promise<InstallResult> {
-  return async (tree) => {
+export const installChanged =
+  (path: RelativePath, content: string) =>
+  async (tree: AbsolutePath): Promise<InstallResult> => {
     link(tree);
     write(tree, { [path]: content });
-    return { ok: true, command: "link", ms: 0 } as const;
+    return { ok: true, command: "link", ms: 0 };
   };
-}
 
-export function installFailed(
-  reason: string,
-  log = "",
-): (tree: AbsolutePath) => Promise<InstallResult> {
-  return async () => ({ ok: false, command: "install", ms: 0, reason, log }) as const;
-}
+export const installFailed =
+  (reason: string, log = "") =>
+  async (): Promise<InstallResult> => ({ ok: false, command: "install", ms: 0, reason, log });
 
 /** Keys the red side (`code: base, tests: head`) once and stores an assertion failure so green-after-ask pins skip running vitest. */
 export async function seedRedFailure(
@@ -256,7 +260,8 @@ export async function seedRedFailure(
     files: [testFile],
   });
   const at = [...keys.values()][0];
-  if (at === undefined || !("key" in at)) throw new Error(`could not key red side: ${JSON.stringify(at)}`);
+  if (at === undefined || !("key" in at))
+    throw new Error(`could not key red side: ${JSON.stringify(at)}`);
   putResult(f, testFile, at.key, {
     worktreeId: CALLER_WT,
     outcome: "fail",

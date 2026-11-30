@@ -109,7 +109,7 @@ describe("status --at commit-daemon wording pins W1-W13 (row 023-95)", () => {
   it("W6 status: commit daemon still setting up", async () => {
     const repo = twoCommitRepo();
     const { ports } = mockDaemons(repo.f, {
-      setup: { phase: "installing" },
+      setup: { phase: "install" },
       askPhase: "waiting",
     });
     const res = await runDaemon(repo, ports, { waitMs: 0 });
