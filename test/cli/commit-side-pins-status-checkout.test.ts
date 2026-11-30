@@ -13,8 +13,8 @@ import { run, testOf } from "./status-at-kit.js";
 
 /*
  * Row 023-95 (spec 023, card 3): command-level pins of plain `status --at`'s
- * temporary-checkout words (`status-at-commit.ts`, `status-at-report.ts`
- * `commitState`) for wording pairs W2, W8, W9, W10, W17, W21.
+ * temporary-checkout words (`status-at-commit.ts`, through the commit side
+ * module since row 023-97) for wording pairs W2, W8, W9, W10, W17, W21.
  */
 
 interface SideJson {
