@@ -15,6 +15,7 @@ import {
   RunnerGate,
 } from "../../src/core/scheduler/runner-gate.js";
 import { RunnerWake, type RunnerWakeHost } from "../../src/core/scheduler/runner-wake.js";
+import { RunnerWakeOpen } from "../../src/core/scheduler/runner-wake-open.js";
 import type { SlowTier } from "../../src/core/scheduler/slow-tier.js";
 import type { DirtyPaths } from "../../src/core/scheduler/wake-hint.js";
 import { createStateSink } from "../../src/core/state/sink.js";
@@ -166,6 +167,20 @@ const EAGER_POLICY: Policy = {
       { name: "commit-tests", runner: "vitest", at: "commit" },
       { name: "stop-tests", runner: "vitest", at: "stop" },
       { name: "lint", lint: true, at: "manual" },
+    ],
+  }),
+};
+
+/** Eager vitest (so policy does not defer keying overall) with deferred pytest, to observe `opens: "all"` vs `"none"`. */
+export const PARTIAL_DEFERRED_POLICY: Policy = {
+  ...DEFAULT_POLICY,
+  ...groupPolicy({
+    checks: [
+      { name: "unit", runner: "vitest", at: "edit" },
+      { name: "commit-tests", runner: "vitest", at: "commit" },
+      { name: "stop-tests", runner: "vitest", at: "stop" },
+      { name: "lint", lint: true, at: "manual" },
+      { name: "py-manual", runner: "pytest", at: "manual" },
     ],
   }),
 };
@@ -512,4 +527,23 @@ export async function createWakeHarness(state: WakeState): Promise<WakeHarness> 
   (harness as { wake: RunnerWake }).wake = new RunnerWake(host);
   await primeHarness(harness, state);
   return harness;
+}
+
+/**
+ * S1 (row 011-460): constructs `RunnerWakeOpen` directly over a `"lease wait"`
+ * host so tests can observe `leaseOwed` cleanup on `close()` without adding a
+ * public method to `RunnerWake`.
+ */
+export async function createWakeOpen(
+  state: WakeState,
+): Promise<{ readonly open: RunnerWakeOpen; readonly harness: WakeHarness }> {
+  const harness = await createWakeHarness(state);
+  const tracked = new Set<Promise<unknown>>();
+  const host = buildWakeHost(harness, harness.gate, tracked, () => {});
+  const open = new RunnerWakeOpen(
+    host,
+    () => {},
+    async () => {},
+  );
+  return { open, harness };
 }

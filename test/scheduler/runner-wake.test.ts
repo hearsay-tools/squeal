@@ -17,7 +17,7 @@ import {
 } from "../../src/core/scheduler/request-intake-requests.js";
 import type { NowRequest, Request } from "../../src/core/scheduler/request-intake-types.js";
 import { retryRequest } from "../../src/core/scheduler/retries.js";
-import { type GatedRunner, RunnerGate } from "../../src/core/scheduler/runner-gate.js";
+import { ALL_RUNNERS, type GatedRunner, RunnerGate } from "../../src/core/scheduler/runner-gate.js";
 import type { Asker, Turn, TurnAsker } from "../../src/core/scheduler/runner-wake.js";
 import {
   type AskerKind,
@@ -31,8 +31,10 @@ import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import type { FileChange } from "../../src/core/types/revision.js";
 import {
   createWakeHarness,
+  createWakeOpen,
   DOC_README,
   fixtureEnvironments,
+  PARTIAL_DEFERRED_POLICY,
   SRC_CORE,
   TEST_A,
   TEST_B,
@@ -172,6 +174,30 @@ async function setupKeyedDormantListing(h: WakeHarness): Promise<CheckKey> {
     return { testFiles: [TEST_A], environments, omitted: 0 };
   };
   return key;
+}
+
+/** Records a stored failure for `TEST_A` at `key` from another worktree (D28.4). */
+function putStoredFailure(h: WakeHarness, key: CheckKey): void {
+  h.store.results.putMany([
+    {
+      check: { kind: "test", project: "", testPath: TEST_A.path, fullName: "fails" },
+      key,
+      outcome: "fail",
+      durationMs: 1,
+      location: null,
+      fingerprint: "Error: boom",
+      summary: "Error: boom",
+      errors: [],
+      provenance: {
+        worktreeId: OTHER_WORKTREE,
+        revision: 1,
+        commit: FAKE_SHA,
+        dirty: false,
+        runId: "run-other-1",
+        recordedAt: 1 as EpochMs,
+      },
+    },
+  ]);
 }
 
 function askRequest(h: WakeHarness, asker: AskerName): Promise<unknown> | boolean | null {
@@ -918,6 +944,21 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
         expect(h.listingCalls).toBe(0);
       },
     },
+    {
+      rule: "start-dormant-owed-opens-all-after-turn",
+      asker: "start",
+      state: "dormant",
+      opens: ["pytest"],
+      remoteWakes: 1,
+      catchUp: "baseline",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: (h) => {
+        h.policy = PARTIAL_DEFERRED_POLICY;
+        h.dirty = { paths: [SRC_CORE], added: [] };
+      },
+    },
   ],
   "retry-taken": [
     {
@@ -929,6 +970,31 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       catchUp: "baseline",
       when: "after the turn",
       owed: [],
+      answer: "at once",
+    },
+    {
+      rule: "retry-taken-dormant-partial-deferred-opens-all-after-turn",
+      asker: "retry-taken",
+      state: "dormant",
+      opens: ["pytest"],
+      remoteWakes: 1,
+      catchUp: "baseline",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: (h) => {
+        h.policy = PARTIAL_DEFERRED_POLICY;
+      },
+    },
+    {
+      rule: "retry-taken-dormant-deferred-by-policy-stays-dormant",
+      asker: "retry-taken",
+      state: "dormant, deferred by policy",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "this turn",
+      owed: ["baseline"],
       answer: "at once",
     },
   ],
@@ -1088,6 +1154,35 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
         h.workOwes = true;
       },
     },
+    {
+      rule: "revision-owes-keying-partial-deferred-opens-none-after-turn",
+      asker: "revision (code)",
+      state: "eager",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: "owed work",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: (h) => {
+        h.policy = PARTIAL_DEFERRED_POLICY;
+        h.workOwes = true;
+      },
+    },
+    {
+      rule: "revision-dormant-partial-deferred-code-edit-opens-all-after-turn",
+      asker: "revision (code)",
+      state: "dormant",
+      opens: ["pytest"],
+      remoteWakes: 1,
+      catchUp: "baseline",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: (h) => {
+        h.policy = PARTIAL_DEFERRED_POLICY;
+      },
+    },
   ],
   "revision (doc)": [
     {
@@ -1178,6 +1273,28 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
         expect(h.listingCalls, "listing skipped when start owed a wake").toBe(0);
       },
     },
+    {
+      rule: "started-consumes-wake-partial-deferred-opens-all-after-turn",
+      asker: "started",
+      state: "dormant",
+      opens: ["pytest"],
+      remoteWakes: 1,
+      catchUp: "baseline",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: async (h) => {
+        h.policy = PARTIAL_DEFERRED_POLICY;
+        h.started = false;
+        h.dirty = { paths: [SRC_CORE], added: [] };
+        await h.lock.run(
+          () => h.wake.inTurn({ kind: "start" }, { context: h.context, ledger: h.ledger }),
+          "start with dirty path under partial-deferred policy",
+        );
+        h.started = true;
+        h.resetTraces();
+      },
+    },
   ],
   stop: [
     {
@@ -1222,6 +1339,17 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       opens: [],
       remoteWakes: 1,
       catchUp: "baseline",
+      when: "awaited",
+      owed: [],
+      answer: "taken after",
+    },
+    {
+      rule: "named-wait-resolved-deferred-runner-stale-opens-only-owing",
+      asker: "named-wait (resolved)",
+      state: "deferred, runner stale",
+      opens: ["vitest"],
+      remoteWakes: 0,
+      catchUp: "recheck",
       when: "awaited",
       owed: [],
       answer: "taken after",
@@ -1280,6 +1408,28 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       setup: (h) => {
         h.ledger.listingFailed = true;
       },
+    },
+    {
+      rule: "commit-wake-deferred-baseline-owed-opens-all",
+      asker: "commit-wake",
+      state: "deferred, baseline owed",
+      opens: ["vitest", "nodeTest", "pytest"],
+      remoteWakes: 0,
+      catchUp: "baseline",
+      when: "awaited",
+      owed: [],
+      answer: "at once",
+    },
+    {
+      rule: "commit-wake-eager-no-debt-still-awaited",
+      asker: "commit-wake",
+      state: "eager",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "awaited",
+      owed: [],
+      answer: "at once",
     },
   ],
   "lease-bind": [
@@ -1342,6 +1492,38 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
         ]);
       },
     },
+    {
+      rule: "lease-bind-partial-deferred-opens-all-and-tracks-wake",
+      asker: "lease-bind",
+      state: "lease wait",
+      opens: ["pytest"],
+      remoteWakes: 1,
+      catchUp: "baseline",
+      when: "after the turn",
+      owed: [],
+      answer: "taken after",
+      setup: (h) => {
+        h.policy = PARTIAL_DEFERRED_POLICY;
+        h.remote.bind();
+      },
+      check: (h) => {
+        expect(h.trackedStarts, "wake and lease requeue are both tracked").toBe(2);
+      },
+    },
+    {
+      rule: "lease-bind-nothing-owed-skips-wake",
+      asker: "lease-bind",
+      state: "eager",
+      opens: [],
+      remoteWakes: 0,
+      catchUp: null,
+      when: "after the turn",
+      owed: [],
+      answer: "taken after",
+      check: (h) => {
+        expect(h.trackedStarts, "only lease requeue is tracked when nothing is owed").toBe(1);
+      },
+    },
   ],
   "listing-applied": [
     {
@@ -1377,29 +1559,30 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       answer: "at once",
       setup: async (h) => {
         const key = await setupKeyedDormantListing(h);
-        h.store.results.putMany([
-          {
-            check: { kind: "test", project: "", testPath: TEST_A.path, fullName: "fails" },
-            key,
-            outcome: "fail",
-            durationMs: 1,
-            location: null,
-            fingerprint: "Error: boom",
-            summary: "Error: boom",
-            errors: [],
-            provenance: {
-              worktreeId: OTHER_WORKTREE,
-              revision: 1,
-              commit: FAKE_SHA,
-              dirty: false,
-              runId: "run-other-1",
-              recordedAt: 1 as EpochMs,
-            },
-          },
-        ]);
+        putStoredFailure(h, key);
       },
       check: (h) => {
         expect(h.listingCalls).toBe(1);
+      },
+    },
+    {
+      rule: "listing-applied-partial-deferred-held-failure-opens-all",
+      asker: "listing-applied",
+      state: "dormant",
+      opens: ["pytest"],
+      remoteWakes: 1,
+      catchUp: "baseline",
+      when: "after the turn",
+      owed: [],
+      answer: "at once",
+      setup: async (h) => {
+        h.policy = PARTIAL_DEFERRED_POLICY;
+        const key = await setupKeyedDormantListing(h);
+        putStoredFailure(h, key);
+      },
+      check: (h) => {
+        expect(h.listingCalls).toBe(1);
+        expect(h.trackedStarts, "listing task and after-turn wake are both tracked").toBe(2);
       },
     },
     {
@@ -1667,5 +1850,22 @@ describe("runner wake table (row 011-459)", () => {
     h.gate.remoteBound();
     await h.drainTracked();
     expect(h.intakeCalls).toHaveLength(0);
+  });
+
+  it("S1 (011-460): RunnerWakeOpen.close() empties leaseOwed populated by a lease-wait refusal", async () => {
+    const { open } = await createWakeOpen("lease wait");
+    const req = fullSuiteRequest({}, { quiet: new BacklogQuiet(), warmUp: new WarmUp() });
+    await expect(
+      open.afterWake(
+        { runners: ALL_RUNNERS, route: "awaited", readsHead: false, rule: RULES.request },
+        req as Request<unknown, unknown>,
+        async () => undefined,
+        "run-all",
+      ),
+    ).rejects.toThrow(RemoteUnbound);
+    expect(open.leaseOwed.size, "lease-wait refusal recorded owed request").toBe(1);
+    expect(open.leaseOwed.has("run-all")).toBe(true);
+    open.close();
+    expect(open.leaseOwed.size, "RunnerWakeOpen.close() empties leaseOwed").toBe(0);
   });
 });
