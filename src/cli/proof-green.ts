@@ -12,6 +12,7 @@ import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import { commitAllowlist, environmentOf } from "./commit-daemon/environment.js";
+import { keptAlive } from "./commit-daemon/keep-alive.js";
 import {
   askGreen,
   type GreenAsk,
@@ -28,7 +29,6 @@ import { listingOutage, storeOutage } from "./remote-outage-text.js";
 import type { AtOptions } from "./status-at.js";
 import { idOf } from "./status-at-after.js";
 import { type AtDaemons, realDaemons } from "./status-at-daemons.js";
-import { keptAlive } from "./status-at-now-ask.js";
 
 /*
  * Spec 023 D7.6 (row 023-42; card 3, row 023-100): a proof's green side with

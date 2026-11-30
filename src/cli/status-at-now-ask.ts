@@ -4,6 +4,7 @@ import { withStores } from "../core/commit/at-keys-checkout.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
+import { keptAlive } from "./commit-daemon/keep-alive.js";
 import type { AtDaemons } from "./status-at-daemons.js";
 import { daemonSide, type NowSide, select, unlisted } from "./status-at-now.js";
 import { SYNC_POLL_MS, syncDaemon } from "./status-sync.js";
@@ -38,21 +39,6 @@ export type NowAsked =
 /** Why a side not read gives no answer, as the queue line names it. */
 export const SETTING_UP =
   "the call's wait ended while this worktree's daemon set up (it starts or loads its configuration)";
-
-/**
- * Awaits `pending` with a ref'd timer held, so the process lives until it
- * settles: `syncDaemon` polls a pending answer on unref'd sleeps, and with
- * nothing else ref'd a `status --at` call exited 13 ("unsettled top-level
- * await") with no output (`tasks/023-40e-measure.md`: 4 of 16 second calls).
- */
-export async function keptAlive<T>(pending: Promise<T>): Promise<T> {
-  const keep = setInterval(() => {}, 60_000);
-  try {
-    return await pending;
-  } finally {
-    clearInterval(keep);
-  }
-}
 
 /**
  * The real `AtDaemons.now`: one `sync` of the daemon of `root`, with the
