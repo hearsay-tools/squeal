@@ -15,6 +15,7 @@ import {
  * and loops; this file only decides.
  */
 
+const READ_LATE = { kind: "read late" } as const;
 const AGAIN = { kind: "again" } as const;
 const end = <L extends CommitLoopName>(outcome: CommitOutcome<L>): CommitStep<L> => ({
   kind: "end",
@@ -67,6 +68,7 @@ function decide(loop: CommitLoopName, record: CommitRecord): CommitStep {
 function decideWake(r: CommitRecordOf["wake"]): CommitStep<"wake"> {
   if (typeof r.read === "string") return end({ kind: "read failed", detail: r.read });
   if ((r.read.wakesEnded ?? 0) >= r.wake) return end({ kind: "woken" });
+  if (r.late === undefined) return READ_LATE;
   return r.late ? end({ kind: "deadline" }) : AGAIN;
 }
 
@@ -78,12 +80,14 @@ function decideAsks(r: CommitRecordOf["asks"]): CommitStep<"asks"> {
   if (r.read.setup.phase === "failed" || r.read.setup.phase === "changed") {
     return end({ kind: "setup", snapshot: r.read });
   }
+  if (r.late === undefined) return READ_LATE;
   return r.late ? end({ kind: "deadline", snapshot: r.read }) : AGAIN;
 }
 
 function decideServe(r: CommitRecordOf["serve"]): CommitStep<"serve"> {
   if (r.alive) return end({ kind: "alive" });
   if (!r.lives) return end({ kind: "exited" });
+  if (r.late === undefined) return READ_LATE;
   if (r.late) return end({ kind: r.pastBound ? "bound" : "capped" });
   return AGAIN;
 }
@@ -96,5 +100,6 @@ function decideSetup(r: CommitRecordOf["setup"]): CommitStep<"setup"> {
   if (setup.phase === "changed") {
     return end({ kind: "changed", path: setup.path, by: setup.by });
   }
+  if (r.late === undefined) return READ_LATE;
   return r.late ? end({ kind: "deadline" }) : AGAIN;
 }

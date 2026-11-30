@@ -69,8 +69,17 @@ export async function untilCommit<A extends CommitWaitAsk>(
   const until = row.capMs === null ? ask.deadline : commitUntil(row, ask.deadline, ports.now());
   for (;;) {
     const record = await readTurn(ask, row, until, ports);
-    const step = decideCommit(row, record as CommitRecordOf[A["loop"]]);
+    let step = decideCommit(row, record as CommitRecordOf[A["loop"]]);
+    if (step.kind === "read late") {
+      const late = ports.now() >= until;
+      const dated =
+        ask.loop === "serve"
+          ? { ...record, late, ...(late ? { pastBound: ports.now() >= ask.deadline } : {}) }
+          : { ...record, late };
+      step = decideCommit(row, dated as CommitRecordOf[A["loop"]]);
+    }
     if (step.kind === "end") return step.outcome;
+    if (step.kind !== "again") throw new Error("commit loop: the clock was read once");
     await wrap(row, ports.pause(commitPauseMs(row, until, ports.now())));
   }
 }
@@ -86,26 +95,25 @@ async function readTurn(
       const read = await wrap(row, ask.daemons.commitRead(ask.tree, [], ask.deadline)).catch(
         String,
       );
-      return { read, wake: ask.wake, late: ports.now() >= until };
+      return { read, wake: ask.wake };
     }
     case "asks": {
       const read = await wrap(row, ask.daemons.commitRead(ask.tree, ask.owners, ask.askBy)).catch(
         (error) => String(error),
       );
-      return { read, late: ports.now() >= until };
+      return { read };
     }
     case "serve": {
       const probe = await probeDaemon(ask.tree, probeTimeoutMs(until - ports.now()));
       const alive = probe.state === "alive";
       const lives = alive ? true : await ask.started.lives();
-      const at = ports.now();
-      return { alive, lives, late: at >= until, pastBound: at >= ask.deadline };
+      return { alive, lives };
     }
     case "setup": {
       const read = await wrap(row, ask.daemons.commitRead(ask.tree, [], ask.deadline)).catch(
         String,
       );
-      return { read, late: ports.now() >= until };
+      return { read };
     }
     default: {
       const exhaustive: never = ask;

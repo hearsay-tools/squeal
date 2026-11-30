@@ -52,6 +52,7 @@ const ask = (owner: string, phase: CommitAskState["phase"]): CommitAskState => (
   problems: [],
 });
 
+const READ_LATE: CommitStep = { kind: "read late" };
 const AGAIN: CommitStep = { kind: "again" };
 const end = (outcome: object): CommitStep => ({ kind: "end", outcome }) as CommitStep;
 
@@ -195,6 +196,30 @@ const ROWS: readonly Row[] = [
     "setup",
     { read: snap({ setup: STARTING }), late: true },
     end({ kind: "deadline" }),
+  ],
+  [
+    "wake: clock is read only once the read leaves wake open",
+    "wake",
+    { read: snap({ wakesEnded: 1 }), wake: 2 },
+    READ_LATE,
+  ],
+  [
+    "asks: clock is read only once the read leaves asks open",
+    "asks",
+    { read: WAIT_SNAP },
+    READ_LATE,
+  ],
+  [
+    "serve: clock is read only once probe and lives leave serve open",
+    "serve",
+    { alive: false, lives: true },
+    READ_LATE,
+  ],
+  [
+    "setup: clock is read only once the read leaves setup open",
+    "setup",
+    { read: snap({ setup: INSTALL }) },
+    READ_LATE,
   ],
 ];
 

@@ -72,26 +72,26 @@ export const COMMIT_LOOPS: { readonly [L in CommitLoopName]: CommitLoopRow<L> } 
   },
 };
 
-/** What one turn of each loop read, plus whether the loop's deadline passed. */
+/** What one turn of each loop read, plus deadline flags once the read leaves the loop open. */
 export interface CommitRecordOf {
   readonly wake: {
     readonly read: CommitReadResponse | string;
     readonly wake: number;
-    readonly late: boolean;
+    readonly late?: boolean;
   };
   readonly asks: {
     readonly read: CommitReadResponse | string;
-    readonly late: boolean;
+    readonly late?: boolean;
   };
   readonly serve: {
     readonly alive: boolean;
     readonly lives: boolean;
-    readonly late: boolean;
-    readonly pastBound: boolean;
+    readonly late?: boolean;
+    readonly pastBound?: boolean;
   };
   readonly setup: {
     readonly read: CommitReadResponse | string;
-    readonly late: boolean;
+    readonly late?: boolean;
   };
 }
 
@@ -123,7 +123,8 @@ export interface CommitOutcomeOf {
 
 export type CommitOutcome<L extends CommitLoopName = CommitLoopName> = CommitOutcomeOf[L];
 
-/** What a commit loop does after one turn: read again after its pause, or end with an outcome. */
+/** What a commit loop does after one turn: read the clock, read again after its pause, or end. */
 export type CommitStep<L extends CommitLoopName = CommitLoopName> =
+  | { readonly kind: "read late" }
   | { readonly kind: "again" }
   | { readonly kind: "end"; readonly outcome: CommitOutcomeOf[L] };
