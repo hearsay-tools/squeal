@@ -1183,61 +1183,51 @@ class Daemon {
           signal,
         ),
       );
-      // Row 011-78 (011 C10, *Projects at a reload*): the sets read the live entries.
-      const nodeTestRunners = nodeTest.createNodeTestRunnerSet(() => this.#policy.nodeTest, {
-        root,
-        // Spec 023 D7.3 (row 023-40c, T2): a commit daemon's node:test adapters stay in this
-        // process, so they tell their incomplete static closures to its asks.
-        ...this.#commitClosures(host),
-        idleMs,
-        tempDir: this.opened.scratch.tempDir,
-        childEnv: this.#children.env,
-        tierSize: () => this.#policy.runner.tierSize,
-        inputs: () => this.#policy.inputs,
-        note: (text, topic) => this.#note(text, undefined, undefined, topic),
-        // Row 015-86 (agreed with the coordinator): node:test runs hand their coverage over too.
-        coverage: {
-          enabled: () => coverage.coverageOn(this.#policy),
-          children: () => this.#policy.coverage.children,
-          collected: (run) => this.#coverage?.collected(run),
-        },
-        ...onRemote,
-        ...inContainers,
-      });
-      // Spec 007 D8: pytest's cache and bytecode live under the state directory (open question 3).
-      const pytestRunners = pytest.createPytestRunnerSet(() => this.#policy.pytest, {
+      // Row 011-78 (011 C10, *Projects at a reload*), row 011-451: one loop over the listed kinds.
+      const { createListedRunnerSets } = await import("./process-runners.js");
+      const commonRunners = {
         root,
         host,
         idleMs,
-        stateDir: storePaths(commonDir).dir,
         tempDir: this.opened.scratch.tempDir,
         childEnv: this.#children.env,
         tierSize: () => this.#policy.runner.tierSize,
-        note: (text, topic) => this.#note(text, undefined, undefined, topic),
-        latestNote: (topic) =>
-          readDaemonNotes(store, this.opened.worktreeId).findLast((n) => n.topic === topic)?.text,
+        note: (text: string, topic?: string) => this.#note(text, undefined, undefined, topic),
         ...onRemote,
         ...inContainers,
-      });
-      // Spec 028 D6.1, D7.4 (rows 028-05, 028-06b, 028-07): Jest projects in local runner hosts,
-      // managed containers, or on the remote lane.
-      const jestRunners = jest.createJestRunnerSet(() => this.#policy.jest, {
-        root,
-        host,
-        idleMs,
-        stateDir: storePaths(commonDir).dir,
-        tempDir: this.opened.scratch.tempDir,
-        childEnv: this.#children.env,
-        tierSize: () => this.#policy.runner.tierSize,
-        observe: () => this.#policy.observe.runtimeInputs,
-        note: (text, topic) => this.#note(text, undefined, undefined, topic),
-        coverage: {
-          enabled: () => coverage.coverageOn(this.#policy),
-          children: () => this.#policy.coverage.children,
-          collected: (run) => this.#coverage?.collected(run),
-        },
-        ...onRemote,
-        ...inContainers,
+      };
+      const stateDir = storePaths(commonDir).dir;
+      const runnerCoverage = {
+        enabled: () => coverage.coverageOn(this.#policy),
+        children: () => this.#policy.coverage.children,
+        collected: (run: Parameters<CoverageWriter["collected"]>[0]) =>
+          this.#coverage?.collected(run),
+      };
+      const listedSets = createListedRunnerSets(() => this.#policy, {
+        "node-test": (projects) =>
+          nodeTest.createNodeTestRunnerSet(projects, {
+            ...commonRunners,
+            // Spec 023 D7.3 (row 023-40c, T2): a commit daemon's node:test adapters stay in this
+            // process, so they tell their incomplete static closures to its asks.
+            ...this.#commitClosures(host),
+            inputs: () => this.#policy.inputs,
+            coverage: runnerCoverage,
+          }),
+        pytest: (projects) =>
+          pytest.createPytestRunnerSet(projects, {
+            ...commonRunners,
+            stateDir,
+            latestNote: (topic) =>
+              readDaemonNotes(store, this.opened.worktreeId).findLast((n) => n.topic === topic)
+                ?.text,
+          }),
+        jest: (projects) =>
+          jest.createJestRunnerSet(projects, {
+            ...commonRunners,
+            stateDir,
+            observe: () => this.#policy.observe.runtimeInputs,
+            coverage: runnerCoverage,
+          }),
       });
       // Spec 026 D8.1: the runner's own lane sends its edit and background tiers; each slow or
       // group lane, and a tier beside a named wait's batch, gets a remote host of its own per
@@ -1269,7 +1259,7 @@ class Daemon {
             withRemoteRelease(
               createCompositeRunner(
                 vitestRunner === null ? [] : [vitestLanes(vitestRunner)],
-                [nodeTestRunners, pytestRunners, jestRunners],
+                listedSets,
                 runnerGate,
               ),
               remote,
@@ -1291,7 +1281,7 @@ class Daemon {
           () => awaitsInstall(root),
           vitest.hosted ? null : vitestRunner,
           host,
-          [nodeTestRunners, pytestRunners, jestRunners],
+          listedSets,
           runnerGate.shut("vitest"),
         )),
         vitestBelowRoot,
