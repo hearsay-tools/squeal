@@ -1,7 +1,8 @@
 import { parseNotRunReason } from "../not-run.js";
+import { readDaemonNotes } from "../notes.js";
 import type { WorktreeId } from "../types/common.js";
 import type { NotRunReason } from "../types/not-run.js";
-import { type DaemonNote, MAX_PERSISTED_NOTES, type StoppedProcesses } from "../types/scheduler.js";
+import type { DaemonNote } from "../types/scheduler.js";
 import type { DaemonLiveness, StatusHeader, StatusSnapshot } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 
@@ -170,63 +171,45 @@ export function leaseWaitUnlisted(pools: string): string {
 }
 
 /**
- * Row 026-74 (decision 9): reads a worktree's persisted daemon notes with each
- * note's optional `notRun` reason (validated via `parseNotRunReason`, unknown
- * kinds dropped). Two readers exist because the key-relevant validity bundle
- * (`test/keys/validity/entries/global.ts`) reads notes through `readDaemonNotes`
- * in `src/core/notes.ts`, and a change there moves the key-format baseline.
+ * Row 026-74 (decision 9): a worktree's daemon notes as `readDaemonNotes`
+ * lists them, each with the not-run reason stored on it (a failed listing's;
+ * a value of a kind this reader does not know is left out). A second reader
+ * and not a change of the first: the key-relevant bundle
+ * (`test/keys/validity/entries/global.ts`) reads notes through
+ * `readDaemonNotes`, and a change there moves the key-format baseline.
  */
 export function readStatusDaemonNotes(store: Store, worktreeId: WorktreeId): readonly DaemonNote[] {
-  const raw = store.meta.get(worktreeMetaKey("notes", worktreeId));
-  const notes = parseNoteList(raw).flatMap(toStatusNote).slice(-MAX_PERSISTED_NOTES);
-  const latest = new Map<string, DaemonNote>();
-  for (const note of notes) if (note.topic !== undefined) latest.set(note.topic, note);
-  return notes.filter((note) => note.topic === undefined || latest.get(note.topic) === note);
+  const notes = readDaemonNotes(store, worktreeId);
+  const reasons = storedNoteReasons(store.meta.get(worktreeMetaKey("notes", worktreeId)));
+  if (reasons.size === 0) return notes;
+  return notes.map((note) => {
+    const notRun = reasons.get(noteId(note.at, note.topic, note.text));
+    return notRun === undefined ? note : { ...note, notRun };
+  });
 }
 
-function parseNoteList(raw: unknown): unknown[] {
-  if (typeof raw !== "string") return [];
+/** The not-run reason of each stored note that has one, by the note's time, topic and text. */
+function storedNoteReasons(raw: unknown): Map<string, NotRunReason> {
+  const reasons = new Map<string, NotRunReason>();
+  if (typeof raw !== "string") return reasons;
+  let list: unknown;
   try {
-    const value: unknown = JSON.parse(raw);
-    return Array.isArray(value) ? value : [];
+    list = JSON.parse(raw);
   } catch {
-    return [];
+    return reasons;
   }
+  if (!Array.isArray(list)) return reasons;
+  for (const item of list) {
+    if (typeof item !== "object" || item === null) continue;
+    const { at, topic, text, notRun } = item as Record<string, unknown>;
+    const reason = parseNotRunReason(notRun);
+    if (reason !== undefined) reasons.set(noteId(at, topic, text), reason);
+  }
+  return reasons;
 }
 
-function toStatusNote(item: unknown): DaemonNote[] {
-  if (typeof item !== "object" || item === null) return [];
-  const {
-    at,
-    revision,
-    text,
-    stopped: rawStopped,
-    exitOf,
-    topic,
-    notRun: rawNotRun,
-  } = item as Record<string, unknown>;
-  if (typeof at !== "number" || typeof text !== "string") return [];
-  if (revision !== null && typeof revision !== "number") return [];
-  const stopped = stoppedOf(rawStopped);
-  const notRun = parseNotRunReason(rawNotRun);
-  return [
-    {
-      at,
-      revision,
-      text,
-      ...(stopped === undefined ? {} : { stopped }),
-      ...(typeof exitOf === "string" ? { exitOf } : {}),
-      ...(typeof topic === "string" ? { topic } : {}),
-      ...(notRun === undefined ? {} : { notRun }),
-    },
-  ];
-}
-
-function stoppedOf(value: unknown): StoppedProcesses | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const { what, commands } = value as Record<string, unknown>;
-  if (typeof what !== "string" || !Array.isArray(commands)) return undefined;
-  return commands.every((c) => typeof c === "string") ? { what, commands } : undefined;
+function noteId(at: unknown, topic: unknown, text: unknown): string {
+  return JSON.stringify([at, typeof topic === "string" ? topic : null, text]);
 }
 
 /**
