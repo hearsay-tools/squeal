@@ -22,9 +22,15 @@ import type { TestFileKeyRecord } from "../core/types/store-records.js";
 /** One stored walk entry (`encodeImports`): a visited path, its static and dynamic imports. */
 type WalkEntry = [RelativePath, RelativePath[], RelativePath[]];
 
+/** What one stored walk holds: every path it visits, and what the test file's own entry imports. */
+interface ReadWalk {
+  readonly visited: ReadonlySet<RelativePath>;
+  readonly imports: ReadonlySet<RelativePath>;
+}
+
 /** The paths each stored walk visits, by test file and key: a key's walk never changes. */
 export class StoredWalks {
-  readonly #visited = new Map<string, ReadonlySet<RelativePath>>();
+  readonly #walks = new Map<string, ReadWalk>();
 
   /**
    * The rows whose walk at their current key visits `rel`: imports it, or
@@ -36,11 +42,32 @@ export class StoredWalks {
     rows: readonly TestFileKeyRecord[],
     rel: RelativePath,
   ): TestFileKeyRecord[] {
+    const read = this.#reader(store);
+    return rows.filter((row) => read(row)?.visited.has(rel) === true);
+  }
+
+  /**
+   * Row 011-446: the rows whose own entry in their walk at their current key
+   * imports `rel`, statically or dynamically: its direct importers, as the
+   * stored graph splits them for the edit cut (row 021-30). A row with no
+   * walk at its key is not among them.
+   */
+  importers(
+    store: Store,
+    rows: readonly TestFileKeyRecord[],
+    rel: RelativePath,
+  ): TestFileKeyRecord[] {
+    const read = this.#reader(store);
+    return rows.filter((row) => read(row)?.imports.has(rel) === true);
+  }
+
+  /** Reads a row's walk at its key, once per test file and key, on one connection per call. */
+  #reader(store: Store): (row: TestFileKeyRecord) => ReadWalk | undefined {
     let conn: Connection | null | undefined;
-    const visited = (row: TestFileKeyRecord): ReadonlySet<RelativePath> | undefined => {
+    return (row) => {
       if (row.key === null) return undefined;
       const id = `${testFileId(row.testFile)}\0${row.key}`;
-      const known = this.#visited.get(id);
+      const known = this.#walks.get(id);
       if (known !== undefined) return known;
       conn ??= walkConnection(store);
       const stored = conn?.get(
@@ -50,15 +77,19 @@ export class StoredWalks {
         row.key,
       );
       if (stored === null || stored === undefined) return undefined;
-      const paths = new Set<RelativePath>();
+      const visited = new Set<RelativePath>();
+      const imports = new Set<RelativePath>();
       for (const [path, statics, dynamics] of decode(stored.imports as Uint8Array)) {
-        paths.add(path);
-        for (const target of [...statics, ...dynamics]) paths.add(target);
+        visited.add(path);
+        for (const target of [...statics, ...dynamics]) {
+          visited.add(target);
+          if (path === row.testFile.path) imports.add(target);
+        }
       }
-      this.#visited.set(id, paths);
-      return paths;
+      const walk = { visited, imports };
+      this.#walks.set(id, walk);
+      return walk;
     };
-    return rows.filter((row) => visited(row)?.has(rel) === true);
   }
 }
 
