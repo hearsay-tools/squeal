@@ -1,0 +1,29 @@
+2026-11-30T18:56:45.586Z [107755] squeal daemon: serving /home/user/results/cells/wt-3@0.1.678-r3/work/wt1 on /home/user/results/cells/wt-3@0.1.678-r3/work/run/squeal-0c05c6adf2cc40d7.sock
+2026-11-30T18:57:42.243Z [107755] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:57:47.266Z [107755] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 245 to 171 MiB in a 21 ms pause
+2026-11-30T18:57:57.647Z [107755] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-11-30T18:58:34.016Z [107755] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-11-30T18:58:42.233Z [107755] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T18:58:42.243Z [107755] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:58:44.782Z [107755] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T18:58:53.616Z [107755] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T18:59:06.811Z [107755] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T18:59:13.796Z [107755] squeal daemon: busy, heap in use 52 MiB over twice the last live size of 25 MiB: a last-resort GC took private memory from 222 to 170 MiB in a 106 ms pause; 28 MiB of heap in use after it
+2026-11-30T18:59:13.798Z [107755] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-11-30T18:59:24.771Z [107755] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-11-30T18:59:42.239Z [107755] squeal daemon: hook writes: 18 taken, queue wait p95 7 ms max 7 ms
+2026-11-30T18:59:42.243Z [107755] squeal daemon: code store: last minute: 123 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T18:59:44.199Z [107755] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T18:59:56.587Z [107755] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-11-30T19:00:03.087Z [107755] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T19:00:15.983Z [107755] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T19:00:34.925Z [107755] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-11-30T19:00:40.239Z [107755] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-11-30T19:00:42.245Z [107755] squeal daemon: hook writes: 16 taken, queue wait p95 3 ms max 3 ms
+2026-11-30T19:00:42.245Z [107755] squeal daemon: code store: last minute: 126 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T19:00:57.871Z [107755] squeal daemon: long write: store.sqlite write lock held 327 ms by #write < #record; 4603 rows written
+2026-11-30T19:01:42.245Z [107755] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T19:02:20.326Z [107755] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-11-30T19:02:20.337Z [107755] squeal daemon: code store: last minute: 22 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T19:02:20.432Z [107755] squeal daemon: hook writes: 2 taken, queue wait p95 49 ms max 49 ms
+2026-11-30T19:02:20.439Z [107755] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
