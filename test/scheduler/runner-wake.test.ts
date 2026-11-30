@@ -1852,6 +1852,17 @@ describe("runner wake table (row 011-459)", () => {
     expect(h.intakeCalls).toHaveLength(0);
   });
 
+  it("stop with no stop group opens nothing, also while a baseline is owed", async () => {
+    // Stop's rule needs a non-empty runner list: an empty list would read as owing while a baseline is owed.
+    const h = await createWakeHarness("deferred, baseline owed");
+    h.policy = { ...h.policy, checks: h.policy.checks.filter((check) => check.at !== "stop") };
+    h.resetTraces();
+    expect(h.wake.ask({ kind: "stop" })).toBeNull();
+    await h.drainTracked();
+    expect(h.baselineCalls).toBe(0);
+    expect(h.wake.facts().deferred).toBe(true);
+  });
+
   it("S1 (011-460): RunnerWakeOpen.close() empties leaseOwed populated by a lease-wait refusal", async () => {
     const { open } = await createWakeOpen("lease wait");
     const req = fullSuiteRequest({}, { quiet: new BacklogQuiet(), warmUp: new WarmUp() });
