@@ -1,32 +1,30 @@
 import type { BeforeRemove, KeyedFile } from "../core/commit/at-keys-checkout.js";
 import { sideKeys } from "../core/commit/at-keys-side.js";
-import type { CheckoutOptions, KeyingOptions } from "../core/commit/at-keys-walk.js";
-import { type Changed, changedText } from "../core/commit/at-keys-walk.js";
+import type { Changed, CheckoutOptions, KeyingOptions } from "../core/commit/at-keys-walk.js";
+import { sideFacts } from "../core/commit-side/checkout.js";
 import { needsOf } from "../core/commit-side/needs.js";
+import { decide } from "../core/commit-side/side.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import { type Conditions, hasConditions, hiddenInRepository } from "../core/proof/conditions.js";
 import { type Entry, missingImport, type Side } from "../core/proof/sides.js";
-import { lacksStage, type SideEnd } from "../core/proof/verdict.js";
+import type { SideEnd } from "../core/proof/verdict.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
-import type { ResultRecord } from "../core/types/store-records.js";
-import { endOfRecords, forcedReason, runFiles } from "./proof-run.js";
+import { forcedReason, runFiles } from "./proof-run.js";
+import { proofWords } from "./proof-side-words.js";
 
 /*
- * Spec 023 D5.1, D5.2 (row 023-08): one side of a proof for its files, in
- * one temporary checkout at the side's code version with the side's test
- * version copied in (`sideKeys`). Each file is keyed there by the gate's
- * keyer; a stored result at its key is read, not run (D5.1). A file whose
- * test imports a source file the code version lacks is refused (D5.2), as
- * is one whose closure needs a path git does not hold (D4.9). The rest run
- * in that checkout through 023-07's child (`runInChild`) and are read back
- * as 023-07 reads them (`outcomesOf`, in `proof-run.ts`). A run is
- * stored only when the checkout equals the side's expected tree after the
- * install; its outcome counts either way. Row 023-11 (D5.3, D5.4): a side
- * under a condition, or repeated, is never read from the store and never
- * stored; a repository path `--without` names is removed from its checkout.
- * Review wave-14 B2: a stored failure that does not record where in its
- * test an error happened is run again, not read (`reusable`).
+ * Spec 023 D5.1, D5.2 (row 023-08; card 3, row 023-99): one side of a proof
+ * for its files, in one temporary checkout at the side's code version with
+ * the side's test version copied in (`sideKeys`). Facts are gathered by
+ * `sideFacts` and each file's state comes from `decide` through `proofWords`:
+ * a stored result at its key is read when reusable, refused files stay
+ * unknown, and files decided `to run` execute in that checkout through
+ * 023-07's child (`runInChild` via `runFiles`). A run is stored only when
+ * the checkout equals the side's expected tree after the install; its outcome
+ * counts either way. Row 023-11 (D5.3, D5.4): a side under a condition, or
+ * repeated, is never read from the store and never stored; a repository path
+ * `--without` names is removed from its checkout.
  */
 
 /** Where one file's side came from. */
@@ -120,48 +118,49 @@ export async function withSide<T>(
   let ran = 0;
   let changed: Changed | null = null;
   let value: T | undefined;
-  let keyedRefs: TestFileRef[] = [];
+  let keyedFiles: readonly KeyedFile[] = [];
+  const missingByFile = new Map<string, RelativePath>();
+  const needsByFile = new Map<string, RelativePath>();
   const started = performance.now();
+  const conditioned = hasConditions(input.conditions);
   // D5.1, D5.3, D5.4: a side under a condition, or repeated, is never read from the store.
-  const forced = forcedReason(input);
+  const forced = forcedReason(input) !== null;
+  const words = { commit: side.code };
   const beforeRemove: BeforeRemove = async (checkout, keyed, change) => {
     changed = change;
-    keyedRefs = keyed.map((f) => f.ref);
+    keyedFiles = keyed;
+    missingByFile.clear();
+    needsByFile.clear();
     const needs = await needsOf({
       root: input.root,
       commit: side.code,
       tree: checkout.tree,
       copied: new Set([...input.named, ...input.also]),
     });
-    const pending = new Map<string, KeyedFile>();
-    // Review wave-9 B3: a conditioned side runs only on its expected tree. A change after the
-    // install (a hidden path put back, or any other) means the condition is not known to hold.
-    const broken =
-      change !== null && hasConditions(input.conditions)
-        ? `${changedText(change)}; the condition is not known to hold`
-        : null;
     for (const file of keyed) {
-      const id = testFileId(file.ref);
       if (!("key" in file.at)) continue;
-      if (broken !== null) {
-        files.set(id, unknown(broken));
-        continue;
-      }
+      const id = testFileId(file.ref);
       const loads = file.at.loads ?? [];
       const missing = missingImport(loads, input.tests, input.code, input.named, input.source);
-      const needed = missing === null ? needs(file) : null;
-      if (missing !== null)
-        files.set(id, unknown(`imports ${missing}, absent at ${side.code.slice(0, 9)}`));
-      else if (needed !== null) files.set(id, unknown(`needs ${needed}`));
-      else if (change === null && forced === null && reusable(file.at.stored))
-        files.set(id, {
-          end: endOfRecords(file.at.stored),
-          from: "store",
-          stored: true,
-          notStored: null,
-          runs: 0,
-        });
-      else pending.set(id, file);
+      if (missing !== null) missingByFile.set(id, missing);
+      const needed = needs(file);
+      if (needed !== null) needsByFile.set(id, needed);
+    }
+    const facts = sideFacts({
+      commit: side.code,
+      keyed,
+      change,
+      conditioned,
+      forced,
+      missingImport: missingByFile,
+      needs: needsByFile,
+    });
+    const pending = new Map<string, KeyedFile>();
+    for (const file of keyed) {
+      const id = testFileId(file.ref);
+      const state = decide(facts.side, facts.file(file.ref));
+      if (state.state === "to run") pending.set(id, file);
+      else files.set(id, proofWords(state, words));
     }
     const run = async (refs: readonly TestFileRef[]) => {
       const toRun = refs
@@ -192,19 +191,23 @@ export async function withSide<T>(
     beforeRemove,
     installTimeoutMs: Math.min(INSTALL_TIMEOUT_MS, left),
   });
+  const keyedRefs = keyedFiles.map((f) => f.ref);
   // Listed by the checkout: the keyed files, and a named path no runner there lists.
   const refs = listed ? [...keyedRefs, ...unlistedOf(input.files, keyedRefs)] : input.files;
+  const after = sideFacts({
+    commit: side.code,
+    keyed: keyedFiles,
+    keys,
+    change: changed,
+    conditioned,
+    forced,
+    missingImport: missingByFile,
+    needs: needsByFile,
+  });
   for (const ref of refs) {
     const id = testFileId(ref);
     if (files.has(id)) continue;
-    const at = keys.get(id);
-    const why =
-      at !== undefined && "notDetermined" in at
-        ? at.notDetermined.detail
-        : keyedRefs.some((r) => testFileId(r) === id)
-          ? "not run (not needed)"
-          : `no runner lists it at ${side.code.slice(0, 9)}`;
-    files.set(id, unknown(why));
+    files.set(id, proofWords(decide(after.side, after.file(ref)), words));
   }
   const checkoutMs = Math.round(performance.now() - started);
   return { files, refs, ran, changed, checkoutMs, value };
@@ -218,19 +221,4 @@ export async function runSide(input: SideInput): Promise<SideAnswer> {
 /** The named files whose path no runner in the checkout listed, each as it was named. */
 function unlistedOf(named: readonly TestFileRef[], keyed: readonly TestFileRef[]): TestFileRef[] {
   return named.filter((ref) => !keyed.some((k) => k.path === ref.path));
-}
-
-/**
- * Review wave-14 B2: a stored result is read unless it is a failure with
- * an error that does not record where in its test it happened (stored
- * before the runners recorded it). Such a failure can never prove a side,
- * so the side runs it again, unconditioned and stored as any run; if it
- * cannot run, it reads not comparable as any file not run.
- */
-function reusable(stored: readonly ResultRecord[]): boolean {
-  return stored.length > 0 && !lacksStage(endOfRecords(stored));
-}
-
-function unknown(reason: string): SideFile {
-  return { end: { end: "unknown", reason }, from: null, stored: false, notStored: null, runs: 0 };
 }
