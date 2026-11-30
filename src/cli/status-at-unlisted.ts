@@ -59,7 +59,9 @@ export function unlistedWhy(
   const dormant = dormantWhy(main, id, retry);
   if (dormant !== null || listingDone(main, id)) return dormant;
   const outage = listingOutage(main, id, main.testFileKeys.list(id));
-  return outage === null ? null : `tests not listed: ${outageText(outage)}; ${retry}`;
+  if (outage === null) return null;
+  // Review 0.1.676 B3: a force command names the commit daemon's worktree, not the caller's.
+  return `tests not listed: ${outageText(outage, "squeal", main.worktrees.get(id)?.root)}; ${retry}`;
 }
 
 /** Review 0.1.675 S1: what a commit daemon that could not open its runners reads, before why. */

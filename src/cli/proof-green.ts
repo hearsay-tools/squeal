@@ -224,6 +224,8 @@ export function blockedTexts(
   // `no runner lists it` stays for a completed listing.
   const unlisted = main === null ? null : unlistedWhy(main, id, PROOF_RETRY, openFailed);
   const daemon = at === undefined ? "its commit daemon" : `its commit daemon at ${at}`;
+  // Review 0.1.676 B3: the commit daemon's worktree, which a force command names.
+  const root = main?.worktrees.get(id)?.root;
   return blocked.map((b) => {
     if (reasonOutage(b.why) !== null) return sideOutageText(b.why);
     if (b.listing && unlisted !== null) return `${daemon}: ${unlisted}`;
@@ -234,7 +236,7 @@ export function blockedTexts(
         : b.listing
           ? listingOutage(main, id, keys, paths)
           : storeOutage(main, id, paths);
-    return outage === null ? b.why : `${b.why}: ${outageProofText(outage)}`;
+    return outage === null ? b.why : `${b.why}: ${outageProofText(outage, root)}`;
   });
 }
 

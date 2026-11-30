@@ -4,6 +4,7 @@ import { nextCheckOf } from "../core/runner-host/remote/summary.js";
 import { readUnknownFiles } from "../core/scheduler/unknown-files.js";
 import { readHeader } from "../core/state/header.js";
 import { readRemoteSummary } from "../core/status/remote-status.js";
+import { shellWord } from "../core/text.js";
 import type { WorktreeId } from "../core/types/common.js";
 import type { DaemonNote } from "../core/types/scheduler.js";
 import type { StatusSnapshot } from "../core/types/status.js";
@@ -251,19 +252,25 @@ export function heldRunText(o: FileOutage): string {
  * `remote cmd:lan-1 unreachable since <ISO> (the host ended); nothing runs
  * here in its place (whenLost "not-run")`. Row 026-59: a refused disk adds
  * when it is measured again, and how to measure it at once (`command`'s
- * `remote sleep`, then a wait).
+ * `remote sleep`, then a wait). Review 0.1.676 B3: `worktree`, the
+ * worktree of a daemon other than the caller's (a commit daemon's), is
+ * the one `remote sleep` names; absent, the current one's.
  */
-export function outageText(o: RemoteOutage, command = "squeal"): string {
+export function outageText(o: RemoteOutage, command = "squeal", worktree?: string): string {
   const since = o.since === null ? "" : ` since ${o.since}`;
   const reason = o.reason === null ? "" : ` (${o.reason})`;
-  const check = o.nextCheck == null ? "" : `; ${checkText(o.nextCheck, command)}`;
+  const check = o.nextCheck == null ? "" : `; ${checkText(o.nextCheck, command, worktree)}`;
   return `remote ${o.remote} ${o.state}${since}${reason}; nothing runs here in its place (${NOT_RUN})${check}`;
 }
 
 /** Row 026-59: `its disk is measured again at the first run or wait from <ISO>, or at once ...`. */
-function checkText(check: NextCheck, command: string): string {
-  const force = check.force ? `, or at once by a wait after \`${command} remote sleep\`` : "";
-  return `its disk is measured again at the first run or wait from ${check.at}${force}`;
+function checkText(check: NextCheck, command: string, worktree?: string): string {
+  const measured = `its disk is measured again at the first run or wait from ${check.at}`;
+  if (!check.force) return measured;
+  if (worktree === undefined)
+    return `${measured}, or at once by a wait after \`${command} remote sleep\``;
+  // B3: its own worktree's machine; the call that wakes that daemon follows (`PROOF_RETRY`, `RUN_RETRY`).
+  return `${measured}, or at once by the next call after \`${command} remote sleep ${shellWord(worktree)}\``;
 }
 
 /**
@@ -363,9 +370,12 @@ export function sideOutageText(why: string): string {
   return `${why}; ${proofRecoveryText}`;
 }
 
-/** A proof side's outage: the remote, its reason and time, the policy, the recovery. */
-export function outageProofText(o: RemoteOutage): string {
-  return `${outageText(o)}; ${proofRecoveryText}`;
+/**
+ * A proof side's outage: the remote, its reason and time, the policy, the
+ * recovery; B3: `worktree`, its commit daemon's, which `remote sleep` names.
+ */
+export function outageProofText(o: RemoteOutage, worktree?: string): string {
+  return `${outageText(o, "squeal", worktree)}; ${proofRecoveryText}`;
 }
 
 /**
