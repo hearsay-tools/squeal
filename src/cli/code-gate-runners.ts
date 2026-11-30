@@ -1,6 +1,7 @@
 import { coverageOn, coverageProvider } from "../core/code/coverage/runtime.js";
 import type { GateAdapters } from "../core/code/gate/runners.js";
 import type { IncompleteClosure } from "../core/code/gate/select-closures.js";
+import type { GateKeying } from "../core/code/gate/with-stores.js";
 import { runsVitest } from "../core/daemon/runner.js";
 import { daemonVitestOptions } from "../core/daemon/vitest-options.js";
 import type { AbsolutePath } from "../core/types/common.js";
@@ -8,6 +9,7 @@ import type { Policy } from "../core/types/policy.js";
 import type { RunnerAdapter } from "../core/types/runner.js";
 import { createNodeTestAdapter } from "../runners/node-test/adapter.js";
 import { createVitestAdapter } from "../runners/vitest/index.js";
+import { OBSERVED_ADAPTER_SUFFIX } from "../runners/vitest/observe.js";
 
 /*
  * Spec 020 (row 020-70): the runners' table for the gate and its keyers.
@@ -70,3 +72,9 @@ export async function daemonAdapters(
     throw error;
   }
 }
+
+/** The runner-specific keying values the CLI hands to the core gate (row 020-70). */
+export const GATE_KEYING: GateKeying = {
+  adapters: daemonAdapters,
+  observedSuffix: OBSERVED_ADAPTER_SUFFIX,
+};

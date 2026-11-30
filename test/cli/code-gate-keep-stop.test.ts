@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storedFiles } from "../../src/cli/code-gate-stored.js";
+import { GATE_KEYING } from "../../src/cli/code-gate-runners.js";
+import { storedFiles } from "../../src/core/code/gate/with-stores.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
 import { type FixtureRepo, waitFor } from "../daemon/helpers.js";
 import { VERSION_ARGS } from "../fixed-version.js";
@@ -90,7 +91,7 @@ describe("squeal code --base stopped mid-run (spec 020 D17.3)", () => {
       }
     }
 
-    const stored = storedFiles(repo.root, repo.env, () => {});
+    const stored = storedFiles(repo.root, repo.env, () => {}, GATE_KEYING);
     let keys: ReadonlyMap<TestFileRef, CheckKey | null> | undefined;
     try {
       keys = await stored?.keys([QUICK, LATE]);

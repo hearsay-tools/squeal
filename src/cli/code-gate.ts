@@ -21,6 +21,7 @@ import {
 import type { GateAdapters } from "../core/code/gate/runners.js";
 import { resolveScope } from "../core/code/gate/scope.js";
 import type { ChangedSet, GateVerdict } from "../core/code/gate/types.js";
+import { collectWithStores } from "../core/code/gate/with-stores.js";
 import { POLICY_FILE } from "../core/daemon/policy.js";
 import { squealVersion } from "../core/daemon/version.js";
 import { findWorktreeRoot } from "../core/fs/git-layout.js";
@@ -35,8 +36,7 @@ import { takeParentPid, watchParent } from "./code-gate-parent.js";
 import { estimateOptions, preRunOptions } from "./code-gate-prerun.js";
 import { overrunText, timed } from "./code-gate-progress.js";
 import { relaunchGate, runAsChild, takeReportFd } from "./code-gate-relaunch.js";
-import { ADAPTERS } from "./code-gate-runners.js";
-import { collectWithStores } from "./code-gate-stored.js";
+import { ADAPTERS, GATE_KEYING } from "./code-gate-runners.js";
 import { formatGateReport } from "./code-gate-text.js";
 import type { CliIo } from "./main.js";
 import { statusCommand } from "./status-command.js";
@@ -231,6 +231,7 @@ async function gate(
       teardown: teardowns.hear,
       ...seams(io),
     },
+    GATE_KEYING,
     parts,
     parsed.rerunStoredFailures === true,
   )

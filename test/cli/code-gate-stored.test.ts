@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storedFiles } from "../../src/cli/code-gate-stored.js";
+import { GATE_KEYING } from "../../src/cli/code-gate-runners.js";
+import { storedFiles } from "../../src/core/code/gate/with-stores.js";
 import { codeStorePath } from "../../src/core/code/store/open.js";
 import { startDaemon } from "../../src/core/daemon/daemon.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
@@ -84,7 +85,7 @@ describe("squeal code --base reads the stores (spec 020 D11.7)", () => {
   afterAll(() => repo?.cleanup());
 
   it("keys every test file as the daemon keyed it", SLOW, async () => {
-    const stored = storedFiles(repo.root, repo.env, () => {});
+    const stored = storedFiles(repo.root, repo.env, () => {}, GATE_KEYING);
     expect(stored).not.toBeNull();
     try {
       const refs = [...keys.keys()].sort().map(ref);
@@ -219,7 +220,7 @@ describe("squeal code --base keys the stores with the base's coverage.children",
   /** The key of `test/math.test.ts` with `coverage.children` as `children` says. */
   const keyed = async (children: boolean) => {
     const math = ref("test/math.test.ts");
-    const stored = storedFiles(repo.root, repo.env, () => {}, children);
+    const stored = storedFiles(repo.root, repo.env, () => {}, GATE_KEYING, children);
     try {
       return (await stored?.keys([math]))?.get(math);
     } finally {

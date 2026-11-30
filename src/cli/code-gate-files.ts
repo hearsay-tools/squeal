@@ -4,6 +4,7 @@ import { loadBasePolicy } from "../core/code/gate/policy.js";
 import type { GateAdapters } from "../core/code/gate/runners.js";
 import { resolveScope } from "../core/code/gate/scope.js";
 import type { ChangedSet, FailedTest, TestFileEvidence } from "../core/code/gate/types.js";
+import { collectWithStores } from "../core/code/gate/with-stores.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { compare } from "../core/fs/compare.js";
 import type { HostLoad } from "../core/retry/load.js";
@@ -14,8 +15,7 @@ import {
   effectiveEnvironment,
   withEnvironment,
 } from "./code-gate-files-env.js";
-import { ADAPTERS } from "./code-gate-runners.js";
-import { collectWithStores } from "./code-gate-stored.js";
+import { ADAPTERS, GATE_KEYING } from "./code-gate-runners.js";
 
 /*
  * Spec 023 D4.4, D5.2 (row 023-04): 020's gate as a library, for a command
@@ -219,6 +219,7 @@ async function gateFiles(
       env,
       changed,
       collect,
+      GATE_KEYING,
       [],
       options.rerunFailures === true,
     );

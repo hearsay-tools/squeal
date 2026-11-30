@@ -1,25 +1,19 @@
-import type { NamedPart } from "../core/ci/export-check.js";
-import { coverageOn } from "../core/code/coverage/runtime.js";
-import {
-  type CollectOptions,
-  collectEvidence,
-  type StoredEvidence,
-} from "../core/code/gate/collect.js";
-import type { KeptAt } from "../core/code/gate/keep.js";
-import { partsEvidence } from "../core/code/gate/parts.js";
-import type { PartRefusal } from "../core/code/gate/parts-refused.js";
-import type { GateAdapters } from "../core/code/gate/runners.js";
-import { openStored, type StoredFiles } from "../core/code/gate/stored.js";
-import type { ChangedSet, Evidence, TestFileEvidence } from "../core/code/gate/types.js";
-import { readPolicy } from "../core/daemon/policy.js";
-import { squealVersion } from "../core/daemon/version.js";
-import { resolveCommonDir } from "../core/fs/git-layout.js";
-import type { AbsolutePath } from "../core/types/common.js";
-import type { TestFileRef } from "../core/types/keys.js";
-import type { Policy } from "../core/types/policy.js";
-import type { RunnerAdapter } from "../core/types/runner.js";
-import { OBSERVED_ADAPTER_SUFFIX } from "../runners/vitest/observe.js";
-import { daemonAdapters } from "./code-gate-runners.js";
+import type { NamedPart } from "../../ci/export-check.js";
+import { readPolicy } from "../../daemon/policy.js";
+import { squealVersion } from "../../daemon/version.js";
+import { resolveCommonDir } from "../../fs/git-layout.js";
+import type { AbsolutePath } from "../../types/common.js";
+import type { TestFileRef } from "../../types/keys.js";
+import type { Policy } from "../../types/policy.js";
+import type { RunnerAdapter } from "../../types/runner.js";
+import { coverageOn } from "../coverage/runtime.js";
+import { type CollectOptions, collectEvidence, type StoredEvidence } from "./collect.js";
+import type { KeptAt } from "./keep.js";
+import { partsEvidence } from "./parts.js";
+import type { PartRefusal } from "./parts-refused.js";
+import type { GateAdapters } from "./runners.js";
+import { openStored, type StoredFiles } from "./stored.js";
+import type { ChangedSet, Evidence, TestFileEvidence } from "./types.js";
 
 /*
  * Spec 020 D11.7 (row 020-07c): what `squeal code --base` reads of the
@@ -34,6 +28,19 @@ import { daemonAdapters } from "./code-gate-runners.js";
  * one Vitest, not a second one only to key. `daemonAdapters` opens a set
  * of the keys' own when no run opened any (`StoredFiles.keys`).
  */
+
+/**
+ * Runner-specific keying inputs handed from the CLI so the core imports no
+ * runner folder (row 016-36, row 020-70).
+ */
+export interface GateKeying {
+  readonly adapters: (
+    root: AbsolutePath,
+    policy: Policy,
+    tempDir: AbsolutePath,
+  ) => Promise<RunnerAdapter[]>;
+  readonly observedSuffix: string;
+}
 
 /** D3's evidence, and the step that keeps what its runs completed (D17.5). */
 export interface Collected {
@@ -68,6 +75,7 @@ export async function collectWithStores(
   env: NodeJS.ProcessEnv,
   changed: ChangedSet,
   options: CollectOptions,
+  keying: GateKeying,
   parts: readonly NamedPart[] = [],
   rerunFailures = false,
 ): Promise<Collected> {
@@ -87,7 +95,7 @@ export async function collectWithStores(
           environment: {
             env,
             allowlist: readPolicy(root).env.allowlist,
-            observedSuffix: OBSERVED_ADAPTER_SUFFIX,
+            observedSuffix: keying.observedSuffix,
           },
           note,
           refused: (refusal) => refused.push(refusal),
@@ -98,6 +106,7 @@ export async function collectWithStores(
     root,
     env,
     note,
+    keying,
     children,
     () => opened,
     rerunFailures,
@@ -190,6 +199,7 @@ export function storedFiles(
   root: AbsolutePath,
   env: NodeJS.ProcessEnv,
   note: (text: string) => void,
+  keying: GateKeying,
   children = false,
   runners?: () => readonly RunnerAdapter[],
   rerunFailures = false,
@@ -206,7 +216,7 @@ export function storedFiles(
     policy,
     squealVersion: squealVersion(),
     env,
-    adapters: (tempDir) => daemonAdapters(root, policy, tempDir),
+    adapters: (tempDir) => keying.adapters(root, policy, tempDir),
     ...(runners === undefined ? {} : { runners }),
     note,
     ...(rerunFailures ? { rerunFailures } : {}),

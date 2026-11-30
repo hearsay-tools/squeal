@@ -3,9 +3,10 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { storedFiles } from "../../src/cli/code-gate-stored.js";
+import { GATE_KEYING } from "../../src/cli/code-gate-runners.js";
 import { COVERAGE_RECORD_VERSION } from "../../src/core/code/coverage/record.js";
 import type { GateReport } from "../../src/core/code/gate/report.js";
+import { storedFiles } from "../../src/core/code/gate/with-stores.js";
 import { codeStorePath } from "../../src/core/code/store/open.js";
 import { storePaths } from "../../src/core/store/paths.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
@@ -57,7 +58,7 @@ export async function keysNow(
   repo: FixtureRepo,
   refs: readonly TestFileRef[],
 ): Promise<CheckKey[]> {
-  const stored = storedFiles(repo.root, repo.env, () => {});
+  const stored = storedFiles(repo.root, repo.env, () => {}, GATE_KEYING);
   if (stored === null) throw new Error("no keys: coverage is off");
   try {
     const keys = await stored.keys(refs);
