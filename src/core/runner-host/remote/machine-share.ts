@@ -77,8 +77,8 @@ import { closeMaster, controlSocket, multiplexed, type SshTarget } from "./ssh.j
  * (an acquire, or a wake after a sleep or a loss) starts, `checkDisk`
  * measures the machine's disk once for every lane. A degraded disk is
  * named in the log and status (`note`); `onSlowDisk: "warn"` goes on,
- * `"refuse"` refuses the machine. A machine acquired by this daemon that
- * sleeps on idle (a managed cloud instance) is replaced once first: it is
+ * `"refuse"` refuses the machine. A machine that sleeps on idle (a managed
+ * cloud instance) is replaced first, within the budget below: it is
  * released as removed, and the next connect acquires a fresh one.
  *
  * Review 0.1.620 B2, S1: the verdict holds for the whole incarnation, so a

@@ -646,7 +646,7 @@ function laneOver<R extends RunnerAdapter>(
             ...(mapped ? { coverageFormat: await readObjectFormat(root) } : {}),
           });
         };
-        // D11: a managed machine a slow disk refused is replaced once, by a fresh acquire.
+        // D11, row 026-59: a managed machine a slow disk refused is replaced by a fresh acquire, once per connect.
         const host = await start().catch((error: unknown) => {
           if (error instanceof FreshMachine && !gone()) return start();
           throw error;
