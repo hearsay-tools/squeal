@@ -232,6 +232,43 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
     ]);
   });
 
+  // Review 0.1.696 B1: the rerun command names Squeal as it runs under the environment, read
+  // once the base policy's problems are out and before the adapters open; the report reads it twice.
+  it(
+    "the rerun command's environment read: after the base policy's problems, before the adapters open",
+    SLOW,
+    async () => {
+      ownHomeAndTmp();
+      const root = repo(POLICY_PROBLEM_BASE);
+      const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+      edit(root, { "src/math.mjs": DOUBLED });
+
+      const ran = await runMoments(root, ["--base", "main"], { envReads: ["CODEX_SESSION_ID"] });
+
+      expect(ran.code).toBe(0);
+      expect(ran.log.slice(0, 4)).toEqual([
+        `stderr: squeal code: squeal.config.json at ${base}: "complexity.threshold" must be a positive integer, got -1`,
+        "env CODEX_SESSION_ID",
+        'stderr: squeal code: squeal.config.json: "complexity.threshold" must be a positive integer, got -1',
+        "open node:test:unit",
+      ]);
+      expect(ran.log.filter((line) => line === "env CODEX_SESSION_ID")).toHaveLength(3);
+    },
+  );
+
+  it("a scope usage error: reads no environment for the rerun command", SLOW, async () => {
+    ownHomeAndTmp();
+    const root = repo(NODE_BASE);
+    edit(root, { "src/math.mjs": DOUBLED });
+
+    const ran = await runMoments(root, ["--base", "main", "--group", "no-such-group"], {
+      envReads: ["CODEX_SESSION_ID"],
+    });
+
+    expect(ran.code).toBe(2);
+    expect(ran.log.filter((line) => line === "env CODEX_SESSION_ID")).toEqual([]);
+  });
+
   it("a scope usage error: exits 2 before any store or adapter is touched", SLOW, async () => {
     ownHomeAndTmp();
     const root = repo(NODE_BASE);

@@ -87,7 +87,7 @@ export async function runBaseSession<R>(
     estimated: (estimates, leftSeconds, budget) =>
       emit({ kind: "estimated", estimates, leftSeconds, budget, wholeProjects: whole }),
     // Rows 020-45, 020-46: over what is left, one rerun command with a fitted --timeout.
-    rerun: ask.rerunCommand,
+    rerun: ask.rerunCommand(),
     // Row 020-43: a file still running past its estimate, named once on stderr.
     overran: (file) => emit({ kind: "overran", file }),
     // #197: a run with a failed or unfinished file keeps its log where a daemon keeps its runs'.

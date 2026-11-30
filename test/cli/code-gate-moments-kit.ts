@@ -84,6 +84,8 @@ export function appendLines(
 
 export interface MomentsOptions {
   readonly env?: GateIo["env"];
+  /** Keys of the environment whose every read joins the log as `env <KEY>`. */
+  readonly envReads?: readonly string[];
   readonly adapters?: GateAdapters;
   readonly now?: () => number;
   readonly tag?: () => string;
@@ -101,9 +103,20 @@ export async function runMoments(
     ...(options.adapters === undefined ? {} : { base: options.adapters }),
     ...(options.tag === undefined ? {} : { tag: options.tag }),
   });
+  const given = options.env ?? {};
+  const watched = options.envReads ?? [];
+  const env =
+    watched.length === 0
+      ? given
+      : new Proxy(given, {
+          get(target, key, receiver) {
+            if (typeof key === "string" && watched.includes(key)) log.push(`env ${key}`);
+            return Reflect.get(target, key, receiver);
+          },
+        });
   const io: GateIo = {
     cwd,
-    env: options.env ?? {},
+    env,
     hostLoad: quiet,
     now: options.now ?? (() => 0),
     stdout: (text) => {

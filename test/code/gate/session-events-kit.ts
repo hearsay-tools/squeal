@@ -110,7 +110,7 @@ export const baseAsk = (
   budgetSeconds: 600,
   rerunStoredFailures: false,
   env: {},
-  rerunCommand: (seconds) => `squeal code --base main --timeout ${seconds}`,
+  rerunCommand: () => (seconds) => `squeal code --base main --timeout ${seconds}`,
   runners: { gate: adapters, keying: TEST_KEYING },
   seams: { hostLoad: quiet },
   ...overrides,

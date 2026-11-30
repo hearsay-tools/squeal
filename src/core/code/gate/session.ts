@@ -46,8 +46,14 @@ export interface BaseAsk {
   readonly rerunStoredFailures: boolean;
   /** Read for keys and parts; never swapped. */
   readonly env: NodeJS.ProcessEnv;
-  /** Its words reach the JSON report. */
-  readonly rerunCommand: (seconds: number) => string;
+  /**
+   * Builds the command that runs this check again with `seconds` as its
+   * `--timeout`; its words reach the JSON report. Called once, where the
+   * collector's options are built: after the base policy is read and the
+   * durations store opened, and never on a refusal before that. Building it
+   * reads the environment and may read the plugin's files (rows 020-45, 020-46).
+   */
+  readonly rerunCommand: () => (seconds: number) => string;
   readonly runners: GateRunners;
   readonly seams?: { readonly hostLoad?: () => HostLoad; readonly chunkFiles?: number };
 }

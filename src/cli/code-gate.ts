@@ -172,7 +172,6 @@ async function gate(
   const env = io.env ?? process.env;
   // Row 020-50 (#207): the files of each worker Vitest timed out terminating, until its close.
   const teardowns = new TeardownWarnings();
-  // Rows 020-45, 020-46: read the environment for the rerun command before the stores open.
   const ask: BaseAsk = {
     root,
     ref: parsed.ref,
@@ -184,7 +183,9 @@ async function gate(
     budgetSeconds: parsed.budgetSeconds,
     rerunStoredFailures: parsed.rerunStoredFailures === true,
     env,
-    rerunCommand: rerunCommand(parsed, statusCommand(env)),
+    // Rows 020-45, 020-46: the session builds it where the old driver did, after the base
+    // policy and the durations store, so the environment is read at that moment (review 0.1.696 B1).
+    rerunCommand: () => rerunCommand(parsed, statusCommand(env)),
     runners: { gate: adapters, keying: GATE_KEYING },
     ...(io.hostLoad === undefined && io.chunkFiles === undefined
       ? {}
