@@ -90,7 +90,7 @@ export interface SideFacts {
   readonly changed?: Changed;
   /** Checkout side: why the checkout failed (`at.failure`). */
   readonly checkoutFailed?: CheckoutFailure;
-  /** Daemon side: why a daemon whose listing never completed lists nothing (`unlistedWhy` as data). */
+  /** Daemon side: why a daemon whose listing never completed lists nothing (as data). */
   readonly unlisted?: UnlistedWhy;
   /** Daemon side: whether the call knows the change's selection (`chose` in `status-at-commit-rows.ts:94`). */
   readonly selection?: boolean;

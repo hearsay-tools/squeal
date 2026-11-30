@@ -8,9 +8,9 @@ import type {
 } from "../core/commit-side/side.js";
 import { leaseWaitUnlisted } from "../core/status/remote-status.js";
 import type { WorktreeId } from "../core/types/common.js";
+import { COMMIT_DORMANT, OPEN_FAILED, RUN_RETRY } from "./commit-side-listing-words.js";
 import { outageText } from "./remote-outage-text.js";
 import { type SideState, stateOf } from "./status-at-report.js";
-import { COMMIT_DORMANT, OPEN_FAILED, RUN_RETRY } from "./status-at-unlisted.js";
 
 /*
  * Spec 023 (card 3, row 023-96): `status --at`'s words for every commit-side

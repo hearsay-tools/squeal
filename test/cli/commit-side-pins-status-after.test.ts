@@ -133,7 +133,7 @@ describe("status --at commit-daemon wording pins W14-W24 (row 023-95)", () => {
     });
   });
 
-  it("W19 status: remote outage in reason through unlistedWhy", async () => {
+  it("W19 status: remote outage in incomplete-listing reason", async () => {
     const repo = twoCommitRepo();
     const { tree, ports } = mockDaemons(repo.f);
     putOutage(repo.f, tree, REFUSED_SUMMARY, [

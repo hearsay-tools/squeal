@@ -95,7 +95,7 @@ const rows: readonly Row[] = [
     proof: unknownProof("install changed the checkout: package-lock.json"),
   },
   {
-    // W3 (open failed): status-at-commit-rows.ts:190 (status-at-unlisted.ts:58); proof-green.ts:231
+    // W3 (open failed): status-at-side-words.ts / proof-side-words.ts (listing incomplete)
     name: "W3: listing incomplete (open failed)",
     side: daemonSide({ unlisted: { kind: "open failed", detail: "vitest failed to start" } }),
     file: unlistedFile(),
@@ -115,7 +115,7 @@ const rows: readonly Row[] = [
     ),
   },
   {
-    // W3 (dormant): status-at-commit-rows.ts:190 (status-at-unlisted.ts:41); proof-green.ts:231
+    // W3 (dormant): status-at-side-words.ts / proof-side-words.ts (listing incomplete)
     name: "W3: listing incomplete (remote dormant)",
     side: daemonSide({ unlisted: { kind: "dormant", pools: null } }),
     file: unlistedFile(),
@@ -132,7 +132,7 @@ const rows: readonly Row[] = [
     ),
   },
   {
-    // W3 (lease wait): status-at-commit-rows.ts:190 (status-at-unlisted.ts:41); proof-green.ts:231
+    // W3 (lease wait): status-at-side-words.ts / proof-side-words.ts (listing incomplete)
     name: "W3: listing incomplete (waiting for lease)",
     side: daemonSide({ unlisted: { kind: "dormant", pools: "local 2/2, lan-1 unreachable" } }),
     file: unlistedFile(),
@@ -152,7 +152,7 @@ const rows: readonly Row[] = [
     ),
   },
   {
-    // W3 + W19 (remote outage in listing): status-at-unlisted.ts:64; proof-green.ts:231
+    // W3 + W19 (remote outage in listing): status-at-side-words.ts / proof-side-words.ts
     name: "W3 + W19: listing incomplete (remote outage with nextCheck and worktree root)",
     side: daemonSide({
       unlisted: {

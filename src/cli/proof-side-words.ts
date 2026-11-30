@@ -9,10 +9,10 @@ import type {
 import { NOT_RUN_BUDGET } from "../core/proof/verdict.js";
 import { leaseWaitUnlisted } from "../core/status/remote-status.js";
 import type { AbsolutePath } from "../core/types/common.js";
+import { COMMIT_DORMANT, OPEN_FAILED, PROOF_RETRY } from "./commit-side-listing-words.js";
 import { endOfRecords } from "./proof-run.js";
 import type { SideFile } from "./proof-side.js";
 import { outageProofText, outageText, type RemoteOutage } from "./remote-outage-text.js";
-import { COMMIT_DORMANT, OPEN_FAILED, PROOF_RETRY } from "./status-at-unlisted.js";
 
 /*
  * Spec 023 (card 3, row 023-96): `squeal proof`'s words for every commit-side

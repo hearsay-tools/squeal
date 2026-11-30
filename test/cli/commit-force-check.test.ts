@@ -2,11 +2,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { PROOF_RETRY, RUN_RETRY } from "../../src/cli/commit-side-listing-words.js";
 import type { CliIo } from "../../src/cli/main.js";
 import { proofWords } from "../../src/cli/proof-side-words.js";
 import { remoteCommand } from "../../src/cli/remote.js";
 import { listingOutage } from "../../src/cli/remote-outage-text.js";
-import { PROOF_RETRY, RUN_RETRY, unlistedWhy } from "../../src/cli/status-at-unlisted.js";
+import { statusWords } from "../../src/cli/status-at-side-words.js";
+import { daemonFacts } from "../../src/core/commit-side/daemon.js";
 import { daemonOpenFacts } from "../../src/core/commit-side/daemon-proof.js";
 import { decide } from "../../src/core/commit-side/side.js";
 import { appendNote } from "../../src/core/notes.js";
@@ -137,7 +139,27 @@ async function run(args: readonly string[], env: NodeJS.ProcessEnv, cwd: string)
 describe("a commit daemon's force command targets its own worktree (review 0.1.676 B3)", () => {
   it("status --at names the commit worktree, and the command sleeps its machine from an ordinary worktree", async () => {
     const w = worktrees();
-    const text = unlistedWhy(w.store, COMMIT_ID, RUN_RETRY) ?? "";
+    const facts = daemonFacts(w.store, {
+      commit: "0123abcde",
+      asked: {
+        root: w.commit as AbsolutePath,
+        setup: { phase: "ready" },
+        asks: [],
+        files: [],
+        pending: new Set(),
+        problems: [],
+        groupOf: () => "default",
+      },
+      treeId: COMMIT_ID,
+      rows: [],
+      inCommit: () => true,
+      outageOf: listingOutage,
+    });
+    const state = statusWords(decide(facts.side, facts.file(ref("src/new.test.ts"))), {
+      commit: "0123abcde",
+      own: "own" as WorktreeId,
+    });
+    const text = state.state === "not determined" ? state.reason : "";
     expect(text).toContain(`\`squeal remote sleep '${w.commit}'\``);
     expect(text).toContain(
       `its disk is measured again at the first run or wait from ${new Date(CHECK).toISOString()}`,
