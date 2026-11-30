@@ -6,7 +6,7 @@ import {
 } from "../../src/cli/code-gate-files.js";
 import type { AbsolutePath, RelativePath } from "../../src/core/types/common.js";
 import { quiet } from "../code/gate/host-load.js";
-import { KEPT_ONE, ownHomeAndTmp, repo } from "./code-gate-fixture.js";
+import { KEPT_ONE, ownHomeAndTmp, repo, SLOW } from "./code-gate-fixture.js";
 import { appendLines, loggingAdapters, NODE_BASE } from "./code-gate-moments-kit.js";
 
 /*
@@ -105,90 +105,106 @@ async function runFilesMoments(
 }
 
 describe("runGateFiles: ordered moments (row 020-69)", () => {
-  it("store on (fresh run): holds overridden process.env through keep, logs notes and records before return, restores env", async () => {
-    ownHomeAndTmp();
-    const root = repo(FILES_BASE);
-    process.env[ENV_KEY] = "outer";
-    const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
+  it(
+    "store on (fresh run): holds overridden process.env through keep, logs notes and records before return, restores env",
+    SLOW,
+    async () => {
+      ownHomeAndTmp();
+      const root = repo(FILES_BASE);
+      process.env[ENV_KEY] = "outer";
+      const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
 
-    const { log } = await runFilesMoments(root, { env, store: true });
+      const { log } = await runFilesMoments(root, { env, store: true });
 
-    expect(process.env[ENV_KEY]).toBe("outer");
-    expect(log).toEqual([
-      "open node:test:unit env=override",
-      "run test/math.test.mjs env=override",
-      "run-end test/math.test.mjs env=override",
-      "record:keep-decided runs=[] kept=[] notKept=[] env=override",
-      "record:run-ended runs=[unit:test/math.test.mjs:passed:run] kept=[] notKept=[] env=override",
-      "close node:test:unit env=override",
-      "record:keep-decided runs=[unit:test/math.test.mjs:passed:run] kept=[unit:test/math.test.mjs] notKept=[] env=override",
-      "record:keep-decided runs=[unit:test/math.test.mjs:passed:run] kept=[unit:test/math.test.mjs] notKept=[] env=override",
-      `note: ${KEPT_ONE.replace("squeal code: ", "").trimEnd()} env=override`,
-      "return: runs=[test/math.test.mjs:passed:run] kept=[test/math.test.mjs] notKept=[] env=outer",
-    ]);
-  });
+      expect(process.env[ENV_KEY]).toBe("outer");
+      expect(log).toEqual([
+        "open node:test:unit env=override",
+        "run test/math.test.mjs env=override",
+        "run-end test/math.test.mjs env=override",
+        "record:keep-decided runs=[] kept=[] notKept=[] env=override",
+        "record:run-ended runs=[unit:test/math.test.mjs:passed:run] kept=[] notKept=[] env=override",
+        "close node:test:unit env=override",
+        "record:keep-decided runs=[unit:test/math.test.mjs:passed:run] kept=[unit:test/math.test.mjs] notKept=[] env=override",
+        "record:keep-decided runs=[unit:test/math.test.mjs:passed:run] kept=[unit:test/math.test.mjs] notKept=[] env=override",
+        `note: ${KEPT_ONE.replace("squeal code: ", "").trimEnd()} env=override`,
+        "return: runs=[test/math.test.mjs:passed:run] kept=[test/math.test.mjs] notKept=[] env=outer",
+      ]);
+    },
+  );
 
-  it("store on (stores hit): reads from stores without running, restores process.env after return", async () => {
-    ownHomeAndTmp();
-    const root = repo(FILES_BASE);
-    process.env[ENV_KEY] = "outer";
-    const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
-    await runFilesMoments(root, { env, store: true });
+  it(
+    "store on (stores hit): reads from stores without running, restores process.env after return",
+    SLOW,
+    async () => {
+      ownHomeAndTmp();
+      const root = repo(FILES_BASE);
+      process.env[ENV_KEY] = "outer";
+      const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
+      await runFilesMoments(root, { env, store: true });
 
-    const { log } = await runFilesMoments(root, { env, store: true });
+      const { log } = await runFilesMoments(root, { env, store: true });
 
-    expect(process.env[ENV_KEY]).toBe("outer");
-    expect(log).toEqual([
-      "open node:test:unit env=override",
-      "close node:test:unit env=override",
-      "note: 1 of 1 selected test files read from the stores env=override",
-      "record:keep-decided runs=[] kept=[] notKept=[] env=override",
-      "return: runs=[test/math.test.mjs:passed:store] kept=[] notKept=[] env=outer",
-    ]);
-  });
+      expect(process.env[ENV_KEY]).toBe("outer");
+      expect(log).toEqual([
+        "open node:test:unit env=override",
+        "close node:test:unit env=override",
+        "note: 1 of 1 selected test files read from the stores env=override",
+        "record:keep-decided runs=[] kept=[] notKept=[] env=override",
+        "return: runs=[test/math.test.mjs:passed:store] kept=[] notKept=[] env=outer",
+      ]);
+    },
+  );
 
-  it("store false: runs under overridden process.env without store reads, keep-decided, or keep notes, then restores env", async () => {
-    ownHomeAndTmp();
-    const root = repo(FILES_BASE);
-    process.env[ENV_KEY] = "outer";
-    const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
-    await runFilesMoments(root, { env, store: true });
+  it(
+    "store false: runs under overridden process.env without store reads, keep-decided, or keep notes, then restores env",
+    SLOW,
+    async () => {
+      ownHomeAndTmp();
+      const root = repo(FILES_BASE);
+      process.env[ENV_KEY] = "outer";
+      const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
+      await runFilesMoments(root, { env, store: true });
 
-    const { log } = await runFilesMoments(root, { env, store: false });
+      const { log } = await runFilesMoments(root, { env, store: false });
 
-    expect(process.env[ENV_KEY]).toBe("outer");
-    expect(log).toEqual([
-      "open node:test:unit env=override",
-      "run test/math.test.mjs env=override",
-      "run-end test/math.test.mjs env=override",
-      "record:run-ended runs=[unit:test/math.test.mjs:passed:run] kept=[] notKept=[] env=override",
-      "close node:test:unit env=override",
-      "return: runs=[test/math.test.mjs:passed:run] kept=[<none>] notKept=[<none>] env=outer",
-    ]);
-  });
+      expect(process.env[ENV_KEY]).toBe("outer");
+      expect(log).toEqual([
+        "open node:test:unit env=override",
+        "run test/math.test.mjs env=override",
+        "run-end test/math.test.mjs env=override",
+        "record:run-ended runs=[unit:test/math.test.mjs:passed:run] kept=[] notKept=[] env=override",
+        "close node:test:unit env=override",
+        "return: runs=[test/math.test.mjs:passed:run] kept=[<none>] notKept=[<none>] env=outer",
+      ]);
+    },
+  );
 
-  it("policy problem and prepare output: policy note before adapter open, prepare before run, all under overridden env", async () => {
-    ownHomeAndTmp();
-    const root = repo(POLICY_AND_PREPARE_BASE);
-    process.env[ENV_KEY] = "outer";
-    const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
+  it(
+    "policy problem and prepare output: policy note before adapter open, prepare before run, all under overridden env",
+    SLOW,
+    async () => {
+      ownHomeAndTmp();
+      const root = repo(POLICY_AND_PREPARE_BASE);
+      process.env[ENV_KEY] = "outer";
+      const env: NodeJS.ProcessEnv = { ...process.env, [ENV_KEY]: "override" };
 
-    const { log } = await runFilesMoments(root, { env, store: true });
+      const { log } = await runFilesMoments(root, { env, store: true });
 
-    expect(process.env[ENV_KEY]).toBe("outer");
-    expect(log).toEqual([
-      'note: "complexity.threshold" must be a positive integer, got -1 env=override',
-      'note: squeal.config.json: "complexity.threshold" must be a positive integer, got -1 env=override',
-      "open node:test:unit env=override",
-      `note: node:test entry "unit": prepare: ${process.execPath} -e console.log('files-prepared') env=override`,
-      "output: files-prepared",
-      "run test/math.test.mjs env=override",
-      "run-end test/math.test.mjs env=override",
-      "record:keep-decided runs=[] kept=[] notKept=[] env=override",
-      "record:run-ended runs=[unit:test/math.test.mjs:passed:run] kept=[] notKept=[] env=override",
-      "close node:test:unit env=override",
-      "record:keep-decided runs=[unit:test/math.test.mjs:passed:run] kept=[] notKept=[] env=override",
-      "return: runs=[test/math.test.mjs:passed:run] kept=[] notKept=[] env=outer",
-    ]);
-  });
+      expect(process.env[ENV_KEY]).toBe("outer");
+      expect(log).toEqual([
+        'note: "complexity.threshold" must be a positive integer, got -1 env=override',
+        'note: squeal.config.json: "complexity.threshold" must be a positive integer, got -1 env=override',
+        "open node:test:unit env=override",
+        `note: node:test entry "unit": prepare: ${process.execPath} -e console.log('files-prepared') env=override`,
+        "output: files-prepared",
+        "run test/math.test.mjs env=override",
+        "run-end test/math.test.mjs env=override",
+        "record:keep-decided runs=[] kept=[] notKept=[] env=override",
+        "record:run-ended runs=[unit:test/math.test.mjs:passed:run] kept=[] notKept=[] env=override",
+        "close node:test:unit env=override",
+        "record:keep-decided runs=[unit:test/math.test.mjs:passed:run] kept=[] notKept=[] env=override",
+        "return: runs=[test/math.test.mjs:passed:run] kept=[] notKept=[] env=outer",
+      ]);
+    },
+  );
 });

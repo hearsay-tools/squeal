@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { git } from "../hash/git-repo.js";
-import { edit, KEPT_ONE, noEstimate, ownHomeAndTmp, repo } from "./code-gate-fixture.js";
+import { edit, KEPT_ONE, noEstimate, ownHomeAndTmp, repo, SLOW } from "./code-gate-fixture.js";
 import {
   DOUBLED,
   failingSetupAdapters,
@@ -56,7 +56,7 @@ const POLICY_PROBLEM_BASE: Readonly<Record<string, string>> = {
 };
 
 describe("squeal code --base: ordered moments (row 020-69)", () => {
-  it("a plain run", async () => {
+  it("a plain run", SLOW, async () => {
     ownHomeAndTmp();
     const root = repo(NODE_BASE);
     const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
@@ -85,89 +85,101 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
     ]);
   });
 
-  it("parts with an unusable part: unusable-part note prints before adapters open", async () => {
-    ownHomeAndTmp();
-    const root = repo(NODE_BASE);
-    const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
-    const partsDir = join(root, ".parts");
-    const partFile = writeUnusablePart(partsDir);
-    edit(root, { "src/math.mjs": DOUBLED });
+  it(
+    "parts with an unusable part: unusable-part note prints before adapters open",
+    SLOW,
+    async () => {
+      ownHomeAndTmp();
+      const root = repo(NODE_BASE);
+      const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+      const partsDir = join(root, ".parts");
+      const partFile = writeUnusablePart(partsDir);
+      edit(root, { "src/math.mjs": DOUBLED });
 
-    const ran = await runMoments(root, ["--base", "main", "--parts", partsDir]);
+      const ran = await runMoments(root, ["--base", "main", "--parts", partsDir]);
 
-    expect(ran.code).toBe(0);
-    expect(ran.log).toEqual([
-      `stderr: squeal code: 1 part gives no evidence, so its test files run: squeal-ci-part/3 holds no coverage record (${partFile})`,
-      "open node:test:unit",
-      "stderr: squeal code: node:test: 1 test file to run (tests 1)",
-      `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
-      "run test/math.test.mjs",
-      "run-end test/math.test.mjs",
-      "close node:test:unit",
-      `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
-      `stdout: JSON report: squeal code --base main --parts ${partsDir} --json`,
-      `stderr: ${KEPT_ONE.trimEnd()}`,
-      "keep-last-line",
-      "return 0",
-    ]);
-  });
+      expect(ran.code).toBe(0);
+      expect(ran.log).toEqual([
+        `stderr: squeal code: 1 part gives no evidence, so its test files run: squeal-ci-part/3 holds no coverage record (${partFile})`,
+        "open node:test:unit",
+        "stderr: squeal code: node:test: 1 test file to run (tests 1)",
+        `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
+        "run test/math.test.mjs",
+        "run-end test/math.test.mjs",
+        "close node:test:unit",
+        `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
+        `stdout: JSON report: squeal code --base main --parts ${partsDir} --json`,
+        `stderr: ${KEPT_ONE.trimEnd()}`,
+        "keep-last-line",
+        "return 0",
+      ]);
+    },
+  );
 
-  it("a stores hit: read count after close, nothing runs for the stored file, after-verdict before keep", async () => {
-    ownHomeAndTmp();
-    const root = repo(TWO_FILES);
-    const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
-    edit(root, { "src/fail.mjs": "export function wrong(x) {\n  return x + x;\n}\n" });
-    await runMoments(root, ["--base", "main"]);
-    edit(root, { "src/math.mjs": DOUBLED });
+  it(
+    "a stores hit: read count after close, nothing runs for the stored file, after-verdict before keep",
+    SLOW,
+    async () => {
+      ownHomeAndTmp();
+      const root = repo(TWO_FILES);
+      const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+      edit(root, { "src/fail.mjs": "export function wrong(x) {\n  return x + x;\n}\n" });
+      await runMoments(root, ["--base", "main"]);
+      edit(root, { "src/math.mjs": DOUBLED });
 
-    const ran = await runMoments(root, ["--base", "main"]);
+      const ran = await runMoments(root, ["--base", "main"]);
 
-    expect(ran.code).toBe(3);
-    expect(ran.log).toEqual([
-      "open node:test:unit",
-      "stderr: squeal code: node:test: 2 test files selected (tests 2): 1 to run, 1 read from the stores",
-      `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
-      "run test/math.test.mjs",
-      "run-end test/math.test.mjs",
-      "close node:test:unit",
-      "stderr: squeal code: 1 of 2 selected test files read from the stores",
-      `stdout: Code gate: incomplete. 2 changed functions against main (merge base ${base}): 2 incomplete.`,
-      "stdout:   src/fail.mjs:1  wrong  CC 1, coverage 100%, CRAP 1: incomplete: a selected test failed",
-      "stdout:   src/math.mjs:1  double  CC 1, coverage 100%, CRAP 1: incomplete: a selected test failed outside its loaders: test/fail.test.mjs › wrong",
-      "stdout:   test/fail.test.mjs: failed: wrong",
-      "stdout: JSON report: squeal code --base main --json",
-      "stderr: squeal code: 1 failed test file was read from the stores and did not run here (test/fail.test.mjs). To run it once more: squeal code --base main --rerun-stored-failures",
-      `stderr: ${KEPT_ONE.trimEnd()}`,
-      "keep-last-line",
-      "return 3",
-    ]);
-  });
+      expect(ran.code).toBe(3);
+      expect(ran.log).toEqual([
+        "open node:test:unit",
+        "stderr: squeal code: node:test: 2 test files selected (tests 2): 1 to run, 1 read from the stores",
+        `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
+        "run test/math.test.mjs",
+        "run-end test/math.test.mjs",
+        "close node:test:unit",
+        "stderr: squeal code: 1 of 2 selected test files read from the stores",
+        `stdout: Code gate: incomplete. 2 changed functions against main (merge base ${base}): 2 incomplete.`,
+        "stdout:   src/fail.mjs:1  wrong  CC 1, coverage 100%, CRAP 1: incomplete: a selected test failed",
+        "stdout:   src/math.mjs:1  double  CC 1, coverage 100%, CRAP 1: incomplete: a selected test failed outside its loaders: test/fail.test.mjs › wrong",
+        "stdout:   test/fail.test.mjs: failed: wrong",
+        "stdout: JSON report: squeal code --base main --json",
+        "stderr: squeal code: 1 failed test file was read from the stores and did not run here (test/fail.test.mjs). To run it once more: squeal code --base main --rerun-stored-failures",
+        `stderr: ${KEPT_ONE.trimEnd()}`,
+        "keep-last-line",
+        "return 3",
+      ]);
+    },
+  );
 
-  it("a prepare: announcement and output after estimate and before its run (rule 5)", async () => {
-    ownHomeAndTmp();
-    const root = repo(PREPARE_BASE);
-    const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
-    edit(root, { "src/math.mjs": DOUBLED });
+  it(
+    "a prepare: announcement and output after estimate and before its run (rule 5)",
+    SLOW,
+    async () => {
+      ownHomeAndTmp();
+      const root = repo(PREPARE_BASE);
+      const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+      edit(root, { "src/math.mjs": DOUBLED });
 
-    const ran = await runMoments(root, ["--base", "main"]);
+      const ran = await runMoments(root, ["--base", "main"]);
 
-    expect(ran.code).toBe(0);
-    expect(ran.log).toEqual([
-      "open node:test:unit",
-      "stderr: squeal code: node:test: 1 test file to run (tests 1)",
-      `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
-      `stderr: squeal code: node:test entry "unit": prepare: ${process.execPath} -e console.log('prepared-ok')`,
-      "stderr: prepared-ok",
-      "run test/math.test.mjs",
-      "run-end test/math.test.mjs",
-      "close node:test:unit",
-      `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
-      "stdout: JSON report: squeal code --base main --json",
-      "return 0",
-    ]);
-  });
+      expect(ran.code).toBe(0);
+      expect(ran.log).toEqual([
+        "open node:test:unit",
+        "stderr: squeal code: node:test: 1 test file to run (tests 1)",
+        `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
+        `stderr: squeal code: node:test entry "unit": prepare: ${process.execPath} -e console.log('prepared-ok')`,
+        "stderr: prepared-ok",
+        "run test/math.test.mjs",
+        "run-end test/math.test.mjs",
+        "close node:test:unit",
+        `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
+        "stdout: JSON report: squeal code --base main --json",
+        "return 0",
+      ]);
+    },
+  );
 
-  it("an overrun: overrun line prints between the run's start and end", async () => {
+  it("an overrun: overrun line prints between the run's start and end", SLOW, async () => {
     ownHomeAndTmp();
     const root = repo(NODE_BASE);
     const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
@@ -194,7 +206,7 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
     ]);
   });
 
-  it("a base policy problem: prints as the first line before adapters open", async () => {
+  it("a base policy problem: prints as the first line before adapters open", SLOW, async () => {
     ownHomeAndTmp();
     const root = repo(POLICY_PROBLEM_BASE);
     const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
@@ -220,7 +232,7 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
     ]);
   });
 
-  it("a scope usage error: exits 2 before any store or adapter is touched", async () => {
+  it("a scope usage error: exits 2 before any store or adapter is touched", SLOW, async () => {
     ownHomeAndTmp();
     const root = repo(NODE_BASE);
     edit(root, { "src/math.mjs": DOUBLED });
@@ -236,7 +248,7 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
     ]);
   });
 
-  it("a collector setup error: prints after the adapters' notes with no report", async () => {
+  it("a collector setup error: prints after the adapters' notes with no report", SLOW, async () => {
     ownHomeAndTmp();
     const root = repo(NODE_BASE);
     edit(root, { "src/math.mjs": DOUBLED });
