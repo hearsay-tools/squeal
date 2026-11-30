@@ -91664,11 +91664,10 @@ function withRemoteLane(options) {
     standing4 = null;
     remoteCore = null;
     const since = state.kind === "down" ? state.since : now();
-    const wait = backoff[Math.min(failures, backoff.length - 1)] ?? 0;
     why2 = reason2;
-    const retryAt = Math.max(now() + wait, recheckAt ?? 0);
+    const retryAt = recheckAt ?? now() + (backoff[Math.min(failures, backoff.length - 1)] ?? 0);
     state = { kind: "down", since, retryAt, refused, diskCheck: recheckAt !== void 0 };
-    failures++;
+    if (recheckAt === void 0) failures++;
     if (!refused) options.lost?.();
     options.log(`remote ${target}: ${reason2}`);
     tell();
@@ -92429,6 +92428,19 @@ function shareLease(options) {
     confirmed: (id) => held4 === id && options.now() - confirmedAt <= options.heartbeatMs,
     held: () => held4,
     drop: drop2,
+    async claimRemoval(key3) {
+      drop2();
+      let claimed = null;
+      await changeMachinesSoon(
+        env,
+        (machines) => machines.map((m) => {
+          if (m.provider !== key3.provider || m.id !== key3.id || !removable(m, owner2)) return m;
+          claimed = { ...m, status: "deleting", lease: null };
+          return claimed;
+        })
+      );
+      return claimed;
+    },
     async release(key3, status4) {
       drop2();
       const slot2 = options.slot?.held() ?? null;
@@ -92454,6 +92466,11 @@ function recordingAcquired(record2, stale3) {
       before5 === void 0 ? record2 : { ...record2, createdAt: before5.createdAt }
     ];
   };
+}
+function removable(m, owner2) {
+  if (m.status === "deleting") return false;
+  if (m.lease != null) return ownedBy(m.lease, owner2);
+  return (m.lastWorktreeId ?? m.worktreeId) === owner2.worktreeId;
 }
 function forgettingMachine(key3) {
   return (machines) => machines.filter((m) => m.provider !== key3.provider || m.id !== key3.id);
@@ -92832,6 +92849,7 @@ function shareMachine(options) {
       return;
     }
     if (judged2.kind !== "slow") {
+      if (unremoved === m) unremoved = null;
       if (judged2.kind === "healthy") {
         request.log(`remote machine ${m.id}: disk ${judged2.probe.medianMs.toFixed(2)} ms/sync`);
         diskNote(m, null);
@@ -92938,6 +92956,27 @@ function shareMachine(options) {
       )
     );
   };
+  const removeAtExit = async (m) => {
+    unremoved = null;
+    const claim = await lease.claimRemoval(m).catch((error) => {
+      request.log(`remote machine ${m.id}: not claimed for removal: ${String(error)}`);
+      return null;
+    });
+    if (claim === null) {
+      request.log(`remote machine ${m.id} not removed at the exit: another worktree holds it`);
+      return false;
+    }
+    try {
+      await m.release("worktree-removed");
+    } catch (error) {
+      request.log(`remote machine ${m.id} not removed, left to the next prune: ${String(error)}`);
+      return true;
+    }
+    await changeMachinesSoon(registry, forgettingClaim(claim)).catch((error) => {
+      request.log(`remote machines file not written: ${String(error)}`);
+    });
+    return true;
+  };
   const exitLeased = async (m) => {
     const held4 = lease.held();
     if (m === null && held4 === null) return;
@@ -92947,18 +92986,12 @@ function shareMachine(options) {
       const at2 = socket(m);
       if (at2 !== null) await closeMaster(m.ssh, at2);
     }
-    const removed = m !== null && unremoved === m;
-    if (m !== null && (ours || removed)) {
-      try {
-        await m.release(removed ? "worktree-removed" : "daemon-exit");
-        if (removed) {
-          lease.drop();
-          await changeMachinesSoon(registry, forgettingMachine(m));
-          return;
-        }
-      } catch (error) {
+    const retained2 = m !== null && unremoved === m;
+    if (retained2 && await removeAtExit(m)) return;
+    if (m !== null && ours && !retained2) {
+      await m.release("daemon-exit").catch((error) => {
         request.log(`remote machine ${m.id} not released: ${String(error)}`);
-      }
+      });
     }
     const of = m ?? { provider: provider.kind, id: held4 };
     const evicted = await lease.release(of, "detached").catch((error) => {
@@ -104948,6 +104981,7 @@ init_summary2();
 init_unknown_files();
 init_header();
 init_remote_status();
+init_text();
 
 // src/cli/no-verdict-lines.ts
 init_reverse_index();
@@ -105305,15 +105339,18 @@ function heldRunText(o) {
   const why2 = reason2 === null ? "" : ` (${reason2})`;
   return `it has no result because remote ${remote} was ${state}${at2}${why2} and nothing ran here in its place (${NOT_RUN2}); the remote reads ${o.now} now, so this request asks the daemon to call it again, and the asked run starts once it answers.`;
 }
-function outageText(o, command = "squeal") {
+function outageText(o, command = "squeal", worktree) {
   const since = o.since === null ? "" : ` since ${o.since}`;
   const reason2 = o.reason === null ? "" : ` (${o.reason})`;
-  const check3 = o.nextCheck == null ? "" : `; ${checkText(o.nextCheck, command)}`;
+  const check3 = o.nextCheck == null ? "" : `; ${checkText(o.nextCheck, command, worktree)}`;
   return `remote ${o.remote} ${o.state}${since}${reason2}; nothing runs here in its place (${NOT_RUN2})${check3}`;
 }
-function checkText(check3, command) {
-  const force = check3.force ? `, or at once by a wait after \`${command} remote sleep\`` : "";
-  return `its disk is measured again at the first run or wait from ${check3.at}${force}`;
+function checkText(check3, command, worktree) {
+  const measured3 = `its disk is measured again at the first run or wait from ${check3.at}`;
+  if (!check3.force) return measured3;
+  if (worktree === void 0)
+    return `${measured3}, or at once by a wait after \`${command} remote sleep\``;
+  return `${measured3}, or at once by the next call after \`${command} remote sleep ${shellWord(worktree)}\``;
 }
 function recoveryText(command, paths, listed15, outage) {
   const wait = `\`${command} status --wait 60000 ${paths}\` waits for ${listed15 ? "the result" : "the listing and the result"}`;
@@ -105367,8 +105404,8 @@ function sideOutageText(why2) {
   if (reasonOutage(why2) === null || why2.endsWith(proofRecoveryText)) return why2;
   return `${why2}; ${proofRecoveryText}`;
 }
-function outageProofText(o) {
-  return `${outageText(o)}; ${proofRecoveryText}`;
+function outageProofText(o, worktree) {
+  return `${outageText(o, "squeal", worktree)}; ${proofRecoveryText}`;
 }
 function reasonOutage(text3) {
   if (!text3.includes(NOT_RUN2)) return null;
@@ -107361,7 +107398,7 @@ function notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: gi
   if (outage !== null) {
     return {
       unlisted: true,
-      text: `Not listed yet: ${shown3} has no key because ${outageText(outage)}, so it has nothing to retry; ${recoveryText("squeal", shellWord(given2), false)}.`
+      text: `Not listed yet: ${shown3} has no key because ${outageText(outage)}, so it has nothing to retry; ${recoveryText("squeal", shellWord(given2), false, outage)}.`
     };
   }
   if (why2?.kind === "unlisted") {
@@ -133636,7 +133673,8 @@ function unlistedWhy(main2, id, retry2, openFailed) {
   const dormant = dormantWhy(main2, id, retry2);
   if (dormant !== null || listingDone(main2, id)) return dormant;
   const outage = listingOutage(main2, id, main2.testFileKeys.list(id));
-  return outage === null ? null : `tests not listed: ${outageText(outage)}; ${retry2}`;
+  if (outage === null) return null;
+  return `tests not listed: ${outageText(outage, "squeal", main2.worktrees.get(id)?.root)}; ${retry2}`;
 }
 var OPEN_FAILED = "could not open its runners";
 var PROOF_RETRY = "run the same squeal proof again to wake it";
@@ -136034,12 +136072,13 @@ function blockedTexts(main2, id, blocked, at2, openFailed) {
   const keys = main2?.testFileKeys.list(id) ?? [];
   const unlisted6 = main2 === null ? null : unlistedWhy(main2, id, PROOF_RETRY, openFailed);
   const daemon = at2 === void 0 ? "its commit daemon" : `its commit daemon at ${at2}`;
+  const root = main2?.worktrees.get(id)?.root;
   return blocked.map((b) => {
     if (reasonOutage(b.why) !== null) return sideOutageText(b.why);
     if (b.listing && unlisted6 !== null) return `${daemon}: ${unlisted6}`;
     const paths = [b.ref.path];
     const outage = main2 === null ? null : b.listing ? listingOutage(main2, id, keys, paths) : storeOutage(main2, id, paths);
-    return outage === null ? b.why : `${b.why}: ${outageProofText(outage)}`;
+    return outage === null ? b.why : `${b.why}: ${outageProofText(outage, root)}`;
   });
 }
 async function readyTree(input, by) {
