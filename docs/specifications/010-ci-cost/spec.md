@@ -52,7 +52,7 @@ A newer push cancels a superseded run on `cand/*` and on pull requests. Main run
 
 ### D4. One full Node version
 
-The full suite runs on Node 22. It is the engines floor (`>=22.19` since row 011-86, which the job pins literally: `node-version: 22` installed the newest 22.x, so a break on the floor passed CI, review 0.1.239 B1), it had the only real one-version defect (npm 10.9.9 crashing on an e2e install, `ci-test-time.md` 3), and it has the larger flake share. Node 24 and Node 26 (amended 2026-11-24, Wave 4 row 010-35) run only the version-sensitive test files on push and pull requests; both get the full suite nightly (D7).
+The full suite runs on Node 22. It is the engines floor (`>=22.19` since row 011-86, which the job pins literally: `node-version: 22` installed the newest 22.x, so a break on the floor passed CI, review 0.1.239 B1), it had the only real one-version defect (npm 10.9.9 crashing on an e2e install, `ci-test-time.md` 3), and it has the larger flake share. Node 24 and Node 26 (amended 2026-11-24, Wave 4 row 010-35) run only the version-sensitive test files on push and pull requests; both get the full suite nightly (D7). The Node 26 job reads the root `.node-version`, the repository's development pin, `26.13.0` (amended 2026-11-30, row 010-41, #324); the floor job keeps its literal.
 
 Those files are listed in `test/version-sensitive.txt`, which the workflow reads (pruned in row 010-35 to remove slow files that check no Node-version behaviour). The list started from `ci-test-time.md` 3, 47 files and 144 s of file time:
 

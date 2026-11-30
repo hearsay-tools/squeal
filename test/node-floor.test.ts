@@ -108,6 +108,20 @@ describe("Squeal's Node floor", () => {
     );
   });
 
+  it("is not the development pin, which .node-version states exactly and CI's Node 26 job reads", () => {
+    // Row 010-41 (#324): the root `.node-version` pins the Node developers and their Squeal
+    // daemons run, one exact version at or above the floor; the floor job keeps its own literal.
+    const pin = read(".node-version").trim();
+    expect(pin).toMatch(/^\d+\.\d+\.\d+$/);
+    const [major = 0, minor = 0] = pin.split(".").map(Number);
+    const [floorMajor = 0, floorMinor = 0] = nodeFloor().split(".").map(Number);
+    expect(major > floorMajor || (major === floorMajor && minor >= floorMinor)).toBe(true);
+    const ci = read(".github/workflows/ci.yml");
+    const node26 = ci.slice(ci.indexOf("\n  node26:"), ci.indexOf("\n  nightly:"));
+    expect(node26).toContain("node-version-file: .node-version");
+    expect(pin.split(".")[0]).toBe("26");
+  });
+
   it("reads each phrasing a file states it in, and none of a fact about one version", () => {
     const text = [
       "Requires Node 22.13 or later on the PATH.",

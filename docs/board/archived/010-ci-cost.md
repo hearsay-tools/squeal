@@ -53,3 +53,9 @@ Moved verbatim from `docs/board.md`; history only. The coordinator appends finis
 | Task | Status | Scope | Done when |
 | --- | --- | --- | --- |
 | 010-40 split the board into an index and per-state files | done (2026-11-29; worker 30b3458d, coordinator fix for a table row glued to prose; docs and repository tooling only, no version raise, no review: no product change) | `docs/board.md` becomes an index; open rows in `docs/board/active/<spec>.md`, Triage rows in `proposed/` and `approved/gh-<N>.md`, finished rows and release notes in `archived/`; split script `research/probes/issue-317/board-split.py`; `pnpm run check:board`, `test/policy/board-layout.test.ts` (Squeal reruns it on board edits) and a step in `private-guard.yml` enforce it. | All 2,024 old rows in exactly one new file; board index 8.8 KB; check and test pass. |
+
+### Wave 6: the development Node pin (#324; the human, 2026-11-30, task 7a72a9c4: pin 26.13.0; coordinator 7a72a9c4, own hands)
+
+| Task | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| 010-41 pin the development Node and align its CI job | done (2026-11-30; coordinator 7a72a9c4; CI and repository tooling only, no version raise, no review: no product change) | [#324](https://github.com/hearsay-tools/squeal/issues/324), [research/issue-324.md](../../specifications/010-ci-cost/research/issue-324.md); was gh-324. Root `.node-version` pins `26.13.0`, which every worktree's Squeal daemon already ran; CI's Node 26 job reads it through `node-version-file`; the Node 22 full suite keeps its literal `22.19` (010-33/011-86) and the nightly keeps `[24, 26]` (D7). `test/node-floor.test.ts` checks the pin is exact, at or above the floor, and read by the Node 26 job. `CLAUDE.md` (and its `AGENTS.md` link) gives the local floor check on Node 22.19.0. | `.node-version` exists; the Node 26 job reads it; contributor docs show the floor check; `test/node-floor.test.ts` passes on Node 26.13.0 and 22.19.0; CI passes. |
