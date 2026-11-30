@@ -76,6 +76,8 @@ export interface Setup {
   readonly alwaysLocal?: readonly string[];
   /** Spec 021 D19.1: each connect is refused with this text, as for a missing command. */
   readonly refusal?: string;
+  /** Row 026-58: while it answers true, each connect fails, the host unreachable (not refused). */
+  readonly unreachable?: () => boolean;
   /** The local adapter's run; absent, each file completes with no result. */
   readonly localRun?: (files: readonly TestFileRef[]) => Promise<RunReport>;
   /** Review 0.1.616 S2: false connects at the first background run, and setup does not wait. */
@@ -120,6 +122,7 @@ export async function setup({
   needsRepository,
   alwaysLocal,
   refusal,
+  unreachable,
   localRun,
   eager,
   lanes,
@@ -200,6 +203,7 @@ export async function setup({
     connects.push(Date.now());
     events.push("connect");
     if (refusal !== undefined) throw new RemoteRefusal(refusal);
+    if (unreachable?.() === true) throw new Error("the host ended");
     const host = inProcessHost(
       async () =>
         fake(

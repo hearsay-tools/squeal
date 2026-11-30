@@ -1,0 +1,129 @@
+import { readRetries } from "../retry/records.js";
+import type { TestFileRef } from "../types/keys.js";
+import type { Store } from "../types/store.js";
+import { NOTHING_CHANGED } from "./context.js";
+import { clearUnknown, type FileState } from "./files.js";
+import type { Ledger } from "./ledger.js";
+import type { Request } from "./request-intake-types.js";
+import { takeRetries } from "./retries.js";
+import { fetchRunnerRetry, keyRunnerRetry, storeRunnerRetry } from "./revision.js";
+
+/*
+ * Row 026-58 (#333; spec 026 D8.3, D14; 021 D13): a remote that plans
+ * (`planning: "remote"`) and is lost under `whenLost: "not-run"` rejects
+ * the runner's planning calls, so every file is blocked with the remote's
+ * outage as its reason (spec 001 D5), and a request a `squeal retry` or a
+ * named wait stored for one of them is never claimed: a blocked file is not
+ * queued. Only a new revision or `run --all` asked the runner again.
+ *
+ * Once the remote is back (`Scheduler.requeueUnknown` on the lane's
+ * recovery), or when a request is asked for a file it blocked
+ * (`Scheduler.requestRetries`), the runner is asked again once, for the
+ * blocked files whose reason `match`es only: they unblock and are settled,
+ * so the stored request is claimed and runs. A retry that fails again
+ * leaves them blocked with its newer reason, and asks nothing more until
+ * the next recovery or request; a file blocked for another reason stays
+ * blocked. Then the `unknown` files whose reason matches are queued again
+ * (row 026-32) and the pending requests are taken.
+ */
+
+/** Whether an unknown or blocked file's reason came from a remote outage or refusal (rows 026-30, 026-32). */
+export function isRemoteOutageReason(reason: string): boolean {
+  return /\bremote \S+ (?:unreachable|refused)\b/.test(reason);
+}
+
+/** Whether `ledger` holds a file blocked for a reason `match` accepts. */
+export function blockedFor(ledger: Ledger, match: (reason: string) => boolean): boolean {
+  for (const file of ledger.files.values()) {
+    if (file.blocked !== null && match(file.blocked)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a pending `squeal retry` or named-wait request waits on a file
+ * `match`'s outage blocked at its key: one runner retry may free it.
+ */
+export function blockedRequest(
+  store: Store,
+  ledger: Ledger,
+  match: (reason: string) => boolean,
+): boolean {
+  if (!blockedFor(ledger, match)) return false;
+  return readRetries(store).some((r) => {
+    if (r.end !== null) return false;
+    const file = ledger.file(r.testFile);
+    return file?.blocked != null && file.key === r.key && match(file.blocked);
+  });
+}
+
+/**
+ * The recovery as the request intake takes it: the runner asked again for
+ * the files `match`'s outage blocked, then the matching `unknown` files
+ * queued again and the pending requests taken. Answers how many files it
+ * queued again (`claimed` hears those the requests queue).
+ */
+export function outageRecoveryRequest(
+  match: (reason: string) => boolean,
+  claimed: (file: FileState) => void,
+): Request<number> {
+  const only = (file: FileState) => file.blocked !== null && match(file.blocked);
+  return {
+    operation: "taking a remote's recovery",
+    start: { closed: 0 },
+    installWait: { atOnce: 0 },
+    runnerWork: {
+      whenPending: async (context, ledger) => {
+        if (!blockedFor(ledger, match)) return null;
+        const retry = await fetchRunnerRetry(context, ledger, only);
+        if (retry === null) return null;
+        let touched: TestFileRef[] = [];
+        return {
+          key: async () => {
+            touched = await keyRunnerRetry(context, retry);
+          },
+          store: (held) => storeRunnerRetry(context, held, retry, touched, only),
+        };
+      },
+    },
+    store: {
+      stage: (context, ledger) => {
+        const requeued = requeueMatching(ledger, match);
+        const covered: FileState[] = [...requeued];
+        takeRetries(context, ledger, (file) => {
+          covered.push(file);
+          claimed(file);
+        });
+        ledger.commit();
+        return { answer: requeued.length, covered };
+      },
+      record: { skip: "its answer carries no id: no wait reads its covered files" },
+    },
+    wake: {
+      coveredLanes: "a file it queued again joins its lane's next tier, as a retry's does",
+    },
+  };
+}
+
+/**
+ * Row 026-32: the `unknown` files whose reason `match`es, at the key they
+ * were marked at, settled again. The ledger's own reasons, never the stored
+ * 256-file sample (review 0.1.637 B2); a blocked, queued or running file stays.
+ */
+function requeueMatching(ledger: Ledger, match: (reason: string) => boolean): FileState[] {
+  const files: FileState[] = [];
+  for (const file of ledger.files.values()) {
+    if (file.key === null || file.unknownKey !== file.key || file.unknownReason === null) continue;
+    if (file.blocked !== null || file.phase !== null) continue;
+    if (!match(file.unknownReason)) continue;
+    clearUnknown(file);
+    ledger.touch(file);
+    files.push(file);
+  }
+  if (files.length > 0)
+    ledger.settle(
+      files.map((f) => f.ref),
+      NOTHING_CHANGED,
+    );
+  return files;
+}

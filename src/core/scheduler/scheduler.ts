@@ -59,7 +59,6 @@ import {
   keyingDeferred,
   stopRunners,
 } from "./deferred-keying.js";
-import { clearUnknown } from "./files.js";
 import { focusedWaiting } from "./focused.js";
 import { requeueFocusedTier } from "./focused-record.js";
 import { GroupTiers } from "./group-tiers.js";
@@ -84,6 +83,7 @@ import { Mutex } from "./mutex.js";
 import { publishNarrowAsks } from "./narrow-asks-row.js";
 import { narrowRequest, REINSTALLED_REASON } from "./narrow-run.js";
 import type { SchedulerOptions } from "./options.js";
+import { blockedRequest, isRemoteOutageReason, outageRecoveryRequest } from "./outage-recovery.js";
 import { storeOwesAtStart } from "./owed-at-start.js";
 import { PoolWaits, poolWaitsPublish } from "./pool-wait.js";
 import { provenObserved } from "./proven-observed.js";
@@ -1187,39 +1187,18 @@ class TierScheduler implements Scheduler {
   /**
    * Row 026-32: queues again the `unknown` files whose recorded reason
    * `match`es and whose key is still the one they were marked at
-   * (`Scheduler.requeueUnknown`). A blocked file waits for its runner to
-   * recover (`settleFailures`); a queued or running one needs nothing.
+   * (`Scheduler.requeueUnknown`). Row 026-58: the files blocked for such a
+   * reason first get one runner retry (`outageRecoveryRequest`); another
+   * runner failure stays blocked; a queued or running file needs nothing.
    */
   async requeueUnknown(match: (reason: string) => boolean): Promise<number> {
     if (this.#closed || this.#context === null || this.#ledger === null) return 0;
-    const count = await this.#lock.run(async () => {
-      if (this.#closed) return 0;
-      const { ledger } = this.#started();
-      const refs: TestFileRef[] = [];
-      // Review 0.1.637 B2: the ledger's own reasons, never the stored 256-file sample.
-      for (const file of ledger.files.values()) {
-        if (file.key === null || file.unknownKey !== file.key || file.unknownReason === null)
-          continue;
-        if (file.blocked !== null || file.phase !== null) continue;
-        if (!match(file.unknownReason)) continue;
-        clearUnknown(file);
-        ledger.touch(file);
-        refs.push(file.ref);
-      }
-      if (refs.length === 0) return 0;
-      ledger.settle(refs, NOTHING_CHANGED);
-      try {
-        ledger.commit();
-      } catch (error) {
-        // On a busy store the ledger still owes the queue: the pump's commit writes it.
-        if (this.#busy === null || !isBusy(error)) {
-          this.#note(`could not record the re-queued unknown test files: ${String(error)}`);
-        }
-      }
-      return refs.length;
-    }, "re-queueing recovered unknown test files");
-    if (count > 0) this.#pump();
-    return count;
+    return this.#intake.take(this.#recovery(match));
+  }
+
+  /** Row 026-58: the recovery of `match`'s outage, its claimed retries asked (row 018-12). */
+  #recovery(match: (reason: string) => boolean) {
+    return outageRecoveryRequest(match, (file) => this.#requests.ask([file]));
   }
 
   /** Spec 004 D2 trigger (b); the slow tier still waits for pending fast work. */
@@ -1253,7 +1232,23 @@ class TierScheduler implements Scheduler {
 
   /** `squeal retry` (001-368): queues the requests in the store that may run now. */
   requestRetries(): Promise<void> {
-    return this.#afterWake(ALL_RUNNERS, () => this.#intake.take(retryRequest()), "retry");
+    return this.#afterWake(
+      ALL_RUNNERS,
+      async () => {
+        // Row 026-58: a request waits on a file a remote's outage blocked: the runner is asked once.
+        const context = this.#context;
+        const ledger = this.#ledger;
+        if (
+          context !== null &&
+          ledger !== null &&
+          blockedRequest(context.store, ledger, isRemoteOutageReason)
+        ) {
+          await this.#intake.take(this.#recovery(isRemoteOutageReason));
+        }
+        await this.#intake.take(retryRequest());
+      },
+      "retry",
+    );
   }
 
   /**

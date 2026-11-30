@@ -1,5 +1,6 @@
 import type { ProjectName, RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
+import { NOTHING_CHANGED } from "./context.js";
 import { clearUnknown, type FileState } from "./files.js";
 import type { Ledger, SettleOptions } from "./ledger.js";
 import type { RecordedCause } from "./unknown-files.js";
@@ -82,4 +83,33 @@ function unblock(ledger: Ledger): TestFileRef[] {
   }
   ledger.broken = false;
   return refs;
+}
+
+/**
+ * Row 026-58 (#333): a runner retry made for `only`'s blocked files, such
+ * as those a lost remote blocked, once it is back (`outage-recovery.ts`).
+ * Each of them unblocks and is settled anew unless a failure of this retry
+ * applies to its project; then it stays blocked with that newer reason.
+ * Files blocked for another reason stay as they are; a file this retry's
+ * failure reaches is blocked as `block` does.
+ */
+export function settleRecovered(
+  ledger: Ledger,
+  failures: Failures,
+  only: (file: FileState) => boolean,
+): void {
+  const every = failures.get(null);
+  const freed: TestFileRef[] = [];
+  for (const file of ledger.files.values()) {
+    if (file.blocked === null || !only(file)) continue;
+    // Unblocked here, so `block` marks it again with this retry's reason.
+    file.blocked = null;
+    if ((every ?? failures.get(file.ref.project)) !== undefined) continue;
+    clearUnknown(file);
+    ledger.touch(file);
+    freed.push(file.ref);
+  }
+  if (failures.size > 0) block(ledger, failures);
+  ledger.broken = [...ledger.files.values()].some((file) => file.blocked !== null);
+  if (freed.length > 0) ledger.settle(freed, NOTHING_CHANGED);
 }
