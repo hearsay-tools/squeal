@@ -9,10 +9,10 @@ import { testFileId } from "../core/keys/reverse-index.js";
 import type { CommitAskState } from "../core/types/commit-ask.js";
 import type { AbsolutePath, WorktreeId } from "../core/types/common.js";
 import type { Store } from "../core/types/store.js";
+import { readUntilQueued, wakeCommit } from "./commit-daemon/ask.js";
 import type { GreenInput } from "./proof-green.js";
 import type { SideFile } from "./proof-side.js";
 import { proofWords } from "./proof-side-words.js";
-import { readUntilQueued, wakeCommit } from "./status-at-commit-ask.js";
 import { keptAlive } from "./status-at-now-ask.js";
 
 /*

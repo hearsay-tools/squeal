@@ -3,9 +3,9 @@ import { testFileId } from "../core/keys/reverse-index.js";
 import type { CommitAskState } from "../core/types/commit-ask.js";
 import type { RelativePath } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
+import type { CommitAsked } from "./commit-daemon/ask.js";
 import type { After } from "./status-at-call-run.js";
 import { takenBy } from "./status-at-call-sides.js";
-import type { CommitAsked } from "./status-at-commit-ask.js";
 import type { SideState } from "./status-at-report.js";
 import type { QueuedRun } from "./status-at-report-queued.js";
 

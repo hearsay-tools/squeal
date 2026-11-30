@@ -7,10 +7,10 @@ import { testFileId } from "../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
+import type { CommitAsked } from "./commit-daemon/ask.js";
 import { listingOutage } from "./remote-outage-text.js";
 import { idOf } from "./status-at-after.js";
 import type { CommitSide } from "./status-at-commit.js";
-import type { CommitAsked } from "./status-at-commit-ask.js";
 import type { SideState } from "./status-at-report.js";
 import { statusWords } from "./status-at-side-words.js";
 

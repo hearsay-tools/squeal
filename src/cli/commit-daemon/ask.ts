@@ -1,15 +1,15 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { selects } from "../core/commit/at-keys-narrow.js";
-import type { CommitDaemonInput } from "../core/commit-side/client.js";
-import { changeOf } from "../core/daemon/at-asks.js";
-import { readPolicy } from "../core/daemon/policy.js";
-import { testFileId } from "../core/keys/reverse-index.js";
-import { groupView } from "../core/scheduler/slow.js";
-import type { CommitAskState, CommitSetup } from "../core/types/commit-ask.js";
-import type { AbsolutePath, RelativePath } from "../core/types/common.js";
-import type { TestFileRef } from "../core/types/keys.js";
-import type { AtDaemons } from "./status-at-daemons.js";
-import { NOTHING, type SideQueue, unreached } from "./status-at-queue.js";
+import { selects } from "../../core/commit/at-keys-narrow.js";
+import type { CommitDaemonClient, CommitDaemonInput } from "../../core/commit-side/client.js";
+import { changeOf } from "../../core/daemon/at-asks.js";
+import { readPolicy } from "../../core/daemon/policy.js";
+import { testFileId } from "../../core/keys/reverse-index.js";
+import { groupView } from "../../core/scheduler/slow.js";
+import type { CommitAskState, CommitSetup } from "../../core/types/commit-ask.js";
+import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
+import type { TestFileRef } from "../../core/types/keys.js";
+import type { AtDaemons } from "../status-at-daemons.js";
+import { NOTHING, type SideQueue, unreached } from "../status-at-queue.js";
 
 /*
  * Spec 023 D7.3 as amended 2026-11-21 (row 023-40c, the human: "A: daemon
@@ -177,7 +177,7 @@ const WAKE_READ_MS = 250;
  * is not woken, and the caller reports the reason the store holds.
  */
 export async function wakeCommit(
-  daemons: AtDaemons,
+  daemons: CommitDaemonClient,
   tree: AbsolutePath,
   deadline: number,
 ): Promise<boolean> {
@@ -207,7 +207,7 @@ export interface Read {
  * made even when the wait is over.
  */
 export async function readUntilQueued(
-  daemons: AtDaemons,
+  daemons: CommitDaemonClient,
   tree: AbsolutePath,
   owners: readonly string[] | undefined,
   askBy: number,
