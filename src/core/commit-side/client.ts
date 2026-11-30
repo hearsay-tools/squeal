@@ -1,7 +1,4 @@
-import type {
-  CommitAskRequest,
-  CommitReadResponse,
-} from "../types/commit-ask.js";
+import type { CommitAskRequest, CommitReadResponse } from "../types/commit-ask.js";
 import type { AbsolutePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 

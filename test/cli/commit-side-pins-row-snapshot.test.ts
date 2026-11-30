@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { statusAtCommand } from "../../src/cli/status-at.js";
 import { idOf } from "../../src/cli/commit-daemon/worktree-id.js";
+import { statusAtCommand } from "../../src/cli/status-at.js";
 import type { CommitSha, EpochMs, RevisionNumber } from "../../src/core/types/common.js";
 import { keying } from "../commit/at-keys-fixture.js";
 import {
