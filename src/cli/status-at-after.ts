@@ -6,7 +6,7 @@ import type { AbsolutePath, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { Store } from "../core/types/store.js";
 import type { SideQueue } from "./status-at-queue.js";
-import { type SideState, stateOf } from "./status-at-report.js";
+import type { SideState } from "./status-at-report.js";
 
 /*
  * Spec 023 D7.3 (row 023-40): each side as it stands when the wait ends.
@@ -66,32 +66,6 @@ export function reasonOf(
       return { state: "not determined", reason: `its run kept no result: ${own.summary}` };
     return null;
   };
-}
-
-/**
- * The commit side after the wait: `keyed` (the call's keying) read again
- * at its key; a result the commit daemon stored reads `commit` as origin.
- */
-export function commitAfter(
-  main: Store | null,
-  keyed: (ref: TestFileRef) => SideState,
-  queue: SideQueue,
-  own: WorktreeId,
-): (ref: TestFileRef) => SideState {
-  if (main === null || queue.files.length === 0) return keyed;
-  const reason = reasonOf(main, queue);
-  const tree = queue.root === null ? null : idOf(queue.root);
-  const states = new Map<string, SideState>();
-  for (const ref of queue.files) {
-    const before = keyed(ref);
-    if (before.state !== "no result") continue;
-    const now = stateOf(before.key, resultsAt(main, ref, before.key), own);
-    if ("origin" in now && now.origin.worktreeId === tree)
-      states.set(testFileId(ref), { ...now, origin: { ...now.origin, kind: "commit" } });
-    else if (now.state !== "no result") states.set(testFileId(ref), now);
-    else states.set(testFileId(ref), reason(ref, before.key) ?? before);
-  }
-  return (ref) => states.get(testFileId(ref)) ?? keyed(ref);
 }
 
 /** The working tree's side after the wait: `current`, with a reason for each queued file still without a result. */

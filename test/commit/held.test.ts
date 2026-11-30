@@ -11,8 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { needsOf } from "../../src/cli/status-at-run-select.js";
 import { heldAt, parseBatch } from "../../src/core/commit/held.js";
+import { needsOf } from "../../src/core/commit-side/needs.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
 import { onCleanUp } from "../scheduler/cleanup.js";
 

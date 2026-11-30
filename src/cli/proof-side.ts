@@ -2,6 +2,7 @@ import type { BeforeRemove, KeyedFile } from "../core/commit/at-keys-checkout.js
 import { sideKeys } from "../core/commit/at-keys-side.js";
 import type { CheckoutOptions, KeyingOptions } from "../core/commit/at-keys-walk.js";
 import { type Changed, changedText } from "../core/commit/at-keys-walk.js";
+import { needsOf } from "../core/commit-side/needs.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import { type Conditions, hasConditions, hiddenInRepository } from "../core/proof/conditions.js";
 import { type Entry, missingImport, type Side } from "../core/proof/sides.js";
@@ -11,7 +12,6 @@ import type { TestFileRef } from "../core/types/keys.js";
 import type { ResultRecord } from "../core/types/store-records.js";
 import { endOfRecords, forcedReason, runFiles } from "./proof-run.js";
 import { sideOutageText } from "./remote-outage-text.js";
-import { needsOf } from "./status-at-run-select.js";
 
 /*
  * Spec 023 D5.1, D5.2 (row 023-08): one side of a proof for its files, in

@@ -1,7 +1,5 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { KeyedFile, WhileOpen } from "../core/commit/at-keys-checkout.js";
-import { heldAt } from "../core/commit/held.js";
+import { needsOf } from "../core/commit-side/needs.js";
 import { runGit } from "../core/fs/git.js";
 import { createDeclaredInputs } from "../core/keys/closure.js";
 import { testFileId } from "../core/keys/reverse-index.js";
@@ -46,42 +44,6 @@ export interface Selection {
 
 /** A file with a key and no stored result at it. */
 export const noResult = (f: KeyedFile) => "key" in f.at && f.at.stored.length === 0;
-
-/**
- * D4.5: the files with no result the diff selects (all of them with
- * `allMissing`), through the open adapters; D4.9: those that need a path
- * git does not hold are refused, with the other projects of their path.
- */
-export function selector(
-  input: {
-    readonly root: AbsolutePath;
-    readonly commit: string;
-    readonly allMissing: boolean;
-    /**
-     * Row 023-29 (row 023-32's finding): the test files the call names
-     * itself, relative to the root; each runs, selected by the change or not.
-     */
-    readonly named?: ReadonlySet<RelativePath>;
-  },
-  into: (selection: Selection) => void,
-): WhileOpen {
-  return async (open, keyed) => {
-    const missing = keyed.filter(noResult);
-    const named = input.named ?? new Set<RelativePath>();
-    const chosen = input.allMissing ? null : await diffSelected(input, open);
-    const wanted = missing.filter(
-      (f) => chosen === null || chosen.has(testFileId(f.ref)) || named.has(f.ref.path),
-    );
-    const unselected = new Set(
-      missing.filter((f) => !wanted.includes(f)).map((f) => testFileId(f.ref)),
-    );
-    // The working tree's side runs what the change selects and what the call names (R1).
-    const changed = input.allMissing ? [] : await changedSince(input.root, input.commit);
-    const paths = new Set([...changed, ...named]);
-    const selects = { ids: chosen, paths };
-    into({ ...(await refuse({ ...input, tree: open.tree }, keyed, wanted)), unselected, selects });
-  };
-}
 
 /**
  * D4.5 (020 D3.1): the test files, by `testFileId`, the diff
@@ -140,38 +102,6 @@ export async function refuse(
   const asked = new Set(wanted.map((f) => testFileId(f.ref)));
   for (const id of [...states.keys()]) if (!asked.has(id)) states.delete(id);
   return { run, states };
-}
-
-/**
- * D4.9 (review wave-7 B6): the first path a file's closure reads that git
- * does not hold at the commit and that is there to read: in the checkout
- * (the install made it), or in the user's worktree untracked at `HEAD` (a
- * generated input the checkout lacks). A path absent from both, a
- * resolution candidate or a snapshot not written yet, reads absent at the
- * commit as here: no reason. `null` when none. Row 023-08: `copied`
- * names the paths a proof side wrote into the checkout on purpose.
- */
-export async function needsOf(input: {
-  readonly root: AbsolutePath;
-  readonly commit: string;
-  readonly tree: AbsolutePath;
-  readonly copied?: ReadonlySet<RelativePath>;
-  /** Row 023-42 (review 0.1.597 B3): each git read ends by this many ms; the default ceiling otherwise. */
-  readonly within?: () => number;
-}): Promise<(file: KeyedFile) => string | null> {
-  const { root, tree } = input;
-  // Row 023-48 (V1): a path under a tracked symlink is held as the link resolves at each commit.
-  const atCommit = await heldAt(root, input.commit, input.within?.());
-  const atHead = await heldAt(root, "HEAD", input.within?.());
-  return (file) => {
-    if (!("key" in file.at)) return null;
-    for (const path of file.at.loads ?? []) {
-      if (atCommit.has(path) || input.copied?.has(path) === true) continue;
-      const generated = !atHead.has(path) && existsSync(join(root, path));
-      if (existsSync(join(tree, path)) || generated) return path;
-    }
-    return null;
-  };
 }
 
 /** The paths the diff `<commit>..HEAD` changes, renames as both sides. */

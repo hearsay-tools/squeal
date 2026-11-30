@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { commonDirOf, type KeyedFile, withStores } from "../core/commit/at-keys-checkout.js";
 import { changedText } from "../core/commit/at-keys-walk.js";
+import { needsOf } from "../core/commit-side/needs.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import { NOT_RUN_BUDGET } from "../core/proof/verdict.js";
@@ -25,7 +26,6 @@ import { idOf } from "./status-at-after.js";
 import { commitAllowlist, environmentOf } from "./status-at-call.js";
 import { type AtDaemons, type CommitDaemonInput, realDaemons } from "./status-at-daemons.js";
 import { keptAlive } from "./status-at-now-ask.js";
-import { needsOf } from "./status-at-run-select.js";
 import { PROOF_RETRY, unlistedWhy } from "./status-at-unlisted.js";
 
 /*
