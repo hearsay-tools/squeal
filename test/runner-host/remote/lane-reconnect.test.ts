@@ -1,9 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { coreEnvironmentInputs } from "../../../src/core/keys/environment.js";
+import { healsOnRecovery } from "../../../src/core/not-run.js";
 import type { AdmitAsk, HostAdmission } from "../../../src/core/runner-host/remote/admission.js";
 import { UNGRANTED } from "../../../src/core/runner-host/remote/admission.js";
-import { isRemoteOutageReason } from "../../../src/core/runner-host/remote/daemon-lane.js";
 import { withRemoteLane } from "../../../src/core/runner-host/remote/lane.js";
 import type { RunnerAdapter } from "../../../src/core/types/runner.js";
 import { vitestTraits } from "../../../src/runners/vitest/traits.js";
@@ -63,7 +63,7 @@ describe("one reconnect after a dropped channel (row 026-30)", () => {
     expect(lost.failure).toMatch(
       /^remote box unreachable during the run of 1 files \(.*exited.*\); not run here \(whenLost "not-run"\); waits retry once box reconnects/,
     );
-    expect(isRemoteOutageReason(lost.failure ?? "")).toBe(true);
+    expect(lost.notRun !== undefined && healsOnRecovery(lost.notRun)).toBe(true);
     expect(lost.notRun).toMatchObject({
       kind: "remote-lost",
       remote: "box",
@@ -169,7 +169,7 @@ describe("the lane's lost files queued again at its recovery (review 0.1.637 B1)
       whenLost: "not-run",
       // As the daemon's: the scheduler queues again the files the real matcher accepts.
       onRecovered: () => {
-        requeued = side?.scheduler.requeueUnknown?.(isRemoteOutageReason);
+        requeued = side?.scheduler.requeueUnknown?.(healsOnRecovery);
       },
       remoteRun: async (_, _hang, _options, kill) => {
         if (!drop) return { ...REPORT, completedFiles: [REF] };
@@ -281,21 +281,37 @@ describe("the Git lease and the daemon's exit around the wait for permits (row 0
 describe("remote outage matching and concurrent sendPending serialization (wave 12 integration)", () => {
   it("matches only remote outage and refusal unknown reasons", () => {
     expect(
-      isRemoteOutageReason(
-        'remote agent37 unreachable during the run of 6 files (the host ended); not run here (whenLost "not-run")',
-      ),
+      healsOnRecovery({
+        kind: "remote-lost",
+        remote: "agent37",
+        files: 6,
+        why: "the host ended",
+        whenLost: "not-run",
+      }),
+    ).toBe(true);
+    expect(healsOnRecovery({ kind: "remote-refused", remote: "box", why: "degraded disk" })).toBe(
+      true,
+    );
+    expect(
+      healsOnRecovery({
+        kind: "not-planned",
+        remote: "agent37",
+        state: "unreachable",
+        why: "the host ended",
+        since: "2026-11-26T00:00:00.000Z",
+      }),
     ).toBe(true);
     expect(
-      isRemoteOutageReason('remote box refused (degraded disk); not run here (whenLost "not-run")'),
-    ).toBe(true);
-    expect(
-      isRemoteOutageReason(
-        'vitest: remote agent37 unreachable since 2026-11-26T00:00:00.000Z (the host ended); not planned here (whenLost "not-run")',
-      ),
-    ).toBe(true);
-    expect(isRemoteOutageReason("runner crashed")).toBe(false);
-    expect(isRemoteOutageReason("timed out after 60 s")).toBe(false);
-    expect(isRemoteOutageReason("inputs changed during 3 runs in a row")).toBe(false);
+      healsOnRecovery({
+        kind: "not-planned",
+        remote: "agent37",
+        state: "not connected",
+        why: "waiting",
+      }),
+    ).toBe(false);
+    expect(healsOnRecovery({ kind: "lane-closed", remote: "box" })).toBe(false);
+    expect(healsOnRecovery({ kind: "container", note: "docker unavailable" })).toBe(false);
+    expect(healsOnRecovery({ kind: "cancelled" })).toBe(false);
   });
 
   it("holds concurrent remote closure calls until an in-flight invalidation finishes", async () => {

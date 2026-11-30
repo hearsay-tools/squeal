@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { isRemoteOutageReason } from "../../../src/core/runner-host/remote/daemon-lane.js";
+import { healsOnRecovery } from "../../../src/core/not-run.js";
 import {
   background,
   type Daemon,
@@ -75,7 +75,7 @@ describe("a full bound pool at a later reach (D20.8)", { timeout: 30_000 }, () =
     expect(report.completedFiles).toEqual([]);
     expect(report.failure).toMatch(/pool cloud full 1\/1 \(whenFull "not-run"\); not run here$/);
     // The files heal once the lane is ready again (row 026-30's re-queue).
-    expect(isRemoteOutageReason(report.failure ?? "")).toBe(true);
+    expect(report.notRun !== undefined && healsOnRecovery(report.notRun)).toBe(true);
     expect(report.notRun).toStrictEqual({
       kind: "pool-full",
       remote: expect.any(String),

@@ -4,10 +4,10 @@ import { isMissing } from "../fs/errors.js";
 import { readObjectFormat } from "../hash/git-index.js";
 import { createFsHasher } from "../hash/hasher.js";
 import { testFileId } from "../keys/reverse-index.js";
+import { healsOnLease, healsOnRecovery } from "../not-run.js";
 import { appendNote } from "../notes.js";
 import { hostLoad } from "../retry/load.js";
 import { statCandidates } from "../revision/reconcile.js";
-import { isLeaseWaitReason } from "../runner-host/remote/summary.js";
 import { readGroupActivity, readSlowActivity } from "../slow/state.js";
 import { describeFailure } from "../state/fingerprint.js";
 import { retryWhileBusy } from "../store/busy.js";
@@ -17,6 +17,7 @@ import type { CheckRunner } from "../types/check-groups.js";
 import type { EpochMs, ProjectName, RelativePath, RevisionNumber } from "../types/common.js";
 import { daemonIncarnation, type SyncAnswer, type SyncRead } from "../types/daemon.js";
 import type { TestFileRef } from "../types/keys.js";
+import type { NotRunReason } from "../types/not-run.js";
 import type { Policy } from "../types/policy.js";
 import type { FileChange } from "../types/revision.js";
 import { BESIDE_LANE_PREFIX, isBesideLane, type ObservedInputs } from "../types/runner.js";
@@ -85,7 +86,7 @@ import { Mutex } from "./mutex.js";
 import { publishNarrowAsks } from "./narrow-asks-row.js";
 import { narrowRequest, REINSTALLED_REASON } from "./narrow-run.js";
 import type { SchedulerOptions } from "./options.js";
-import { blockedRequest, isRemoteOutageReason, outageRecoveryRequest } from "./outage-recovery.js";
+import { blockedRequest, outageRecoveryRequest } from "./outage-recovery.js";
 import { storeOwesAtStart } from "./owed-at-start.js";
 import { PoolWaits, poolWaitsPublish } from "./pool-wait.js";
 import { provenObserved } from "./proven-observed.js";
@@ -939,7 +940,7 @@ class TierScheduler implements Scheduler {
     if (this.#closed || this.#context === null) return;
     if (this.#owesFor(ALL_RUNNERS)) this.#wakeLater(ALL_RUNNERS);
     void this.#wakes.track(() =>
-      this.requeueUnknown(isLeaseWaitReason).then(
+      this.requeueUnknown(healsOnLease).then(
         () => {},
         (error: unknown) =>
           this.#backgroundError("could not queue the files that waited for a lease", error),
@@ -1321,13 +1322,13 @@ class TierScheduler implements Scheduler {
    * reason first get one runner retry (`outageRecoveryRequest`); another
    * runner failure stays blocked; a queued or running file needs nothing.
    */
-  async requeueUnknown(match: (reason: string) => boolean): Promise<number> {
+  async requeueUnknown(match: (reason: NotRunReason) => boolean): Promise<number> {
     if (this.#closed || this.#context === null || this.#ledger === null) return 0;
     return this.#intake.take(this.#recovery(match));
   }
 
   /** Row 026-58: the recovery of `match`'s outage, its claimed retries asked (row 018-12). */
-  #recovery(match: (reason: string) => boolean) {
+  #recovery(match: (reason: NotRunReason) => boolean) {
     return outageRecoveryRequest(match, (file) => this.#requests.ask([file]));
   }
 
@@ -1371,9 +1372,9 @@ class TierScheduler implements Scheduler {
         if (
           context !== null &&
           ledger !== null &&
-          blockedRequest(context.store, ledger, isRemoteOutageReason)
+          blockedRequest(context.store, ledger, healsOnRecovery)
         ) {
-          await this.#intake.take(this.#recovery(isRemoteOutageReason));
+          await this.#intake.take(this.#recovery(healsOnRecovery));
         }
         await this.#intake.take(retryRequest());
       },

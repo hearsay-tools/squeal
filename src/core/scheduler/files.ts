@@ -2,6 +2,7 @@ import { testFileId } from "../keys/reverse-index.js";
 import type { CheckId } from "../types/check.js";
 import type { EpochMs, RevisionNumber } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
+import type { NotRunReason } from "../types/not-run.js";
 import type { PendingPhase, Validity } from "../types/state.js";
 import type { ResultRecord } from "../types/store-records.js";
 
@@ -58,11 +59,13 @@ export interface FileState {
    */
   unknownKey: CheckKey | null;
   /**
-   * The reason the run at `unknownKey` gave (review 0.1.637 B2): the complete
-   * source `Scheduler.requeueUnknown` matches, where the stored sample is
-   * capped. Set and cleared with `unknownKey` (`clearUnknown`).
+   * The not-run reason the run at `unknownKey` recorded (review 0.1.637 B2,
+   * row 026-73): the complete source `Scheduler.requeueUnknown` matches,
+   * where the stored sample is capped. `null` when the run started, timed
+   * out, or carried no not-run reason. Set and cleared with `unknownKey`
+   * (`clearUnknown`).
    */
-  unknownReason: string | null;
+  unknownNotRun: NotRunReason | null;
   /**
    * Consecutive tiers whose results the stability check discarded at a key
    * that did not move (review S5).
@@ -91,6 +94,12 @@ export interface FileState {
    */
   blocked: string | null;
   /**
+   * The not-run reason of the planning failure that set `blocked`, when it
+   * was a `NotRunError` (row 026-73); `null` otherwise. Cleared with
+   * `blocked` (`clearBlocked`).
+   */
+  blockedNotRun: NotRunReason | null;
+  /**
    * The most files a tier that takes this file may hold, after a timed-out
    * tier left it incomplete (task 001-179): half the files it left so, down
    * to one; `null` when no timeout split it. Cleared when its results land.
@@ -98,10 +107,16 @@ export interface FileState {
   tierCap: number | null;
 }
 
-/** Ends a file's `unknown` mark: its key and reason go together (review 0.1.637 B2). */
+/** Ends a file's `unknown` mark: its key and not-run reason go together (review 0.1.637 B2, row 026-73). */
 export function clearUnknown(file: FileState): void {
   file.unknownKey = null;
-  file.unknownReason = null;
+  file.unknownNotRun = null;
+}
+
+/** Ends a file's `blocked` mark: its text and not-run reason go together (row 026-73). */
+export function clearBlocked(file: FileState): void {
+  file.blocked = null;
+  file.blockedNotRun = null;
 }
 
 export function newFileState(ref: TestFileRef): FileState {
@@ -119,12 +134,13 @@ export function newFileState(ref: TestFileRef): FileState {
     leftPendingAt: null,
     runningKey: null,
     unknownKey: null,
-    unknownReason: null,
+    unknownNotRun: null,
     discards: 0,
     rerunKey: null,
     rerunPending: false,
     retryKey: null,
     blocked: null,
+    blockedNotRun: null,
     tierCap: null,
   };
 }

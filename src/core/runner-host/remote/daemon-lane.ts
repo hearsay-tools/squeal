@@ -6,7 +6,6 @@ import { worktreeIdOfRealPath } from "../../fs/git-layout.js";
 import { readObjectFormat } from "../../hash/git-index.js";
 import { coreEnvironmentInputs } from "../../keys/environment.js";
 import { runnerKeyingDeferred } from "../../scheduler/deferred-keying.js";
-import { isRemoteOutageReason as outageReason } from "../../scheduler/outage-recovery.js";
 import { idleReleasedLine } from "../../status/remote-status.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { RemoteSleepOutcome } from "../../types/daemon.js";
@@ -239,13 +238,6 @@ export interface DaemonRemote {
 export interface DaemonRemoteLane {
   sleepRemote(): Promise<RemoteSleepOutcome>;
 }
-
-/**
- * Whether an unknown-file reason came from a remote outage or refusal (rows
- * 026-30, 026-32); row 026-58 moved it beside the scheduler's recovery,
- * which matches blocked files by it too.
- */
-export const isRemoteOutageReason: (reason: string) => boolean = outageReason;
 
 /** Whether `adapter` is a remote lane that can put its machine to sleep. */
 export function sleepsRemote(adapter: RunnerAdapter): adapter is RunnerAdapter & DaemonRemoteLane {

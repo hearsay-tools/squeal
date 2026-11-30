@@ -1,6 +1,7 @@
 import type { CommitSha, EpochMs, ProjectName, RelativePath, RevisionNumber } from "./common.js";
 import type { SyncAnswer, SyncRead } from "./daemon.js";
 import type { CheckKey, TestFileRef } from "./keys.js";
+import type { NotRunReason } from "./not-run.js";
 import { type CancelCause, type ObservedInputs, SLOW_LANE_PREFIX } from "./runner.js";
 import type { CheckpointKind, CheckpointLane, CheckpointRecord } from "./store-records.js";
 import type { CandidateBatch } from "./watcher.js";
@@ -447,13 +448,14 @@ export interface Scheduler {
    */
   refinementProgress?(): RefinementProgress | null;
   /**
-   * Row 026-32: queues again each `unknown` file whose stored reason
-   * `match`es (a remote runner's outage, once it reconnects) and whose key
-   * has not moved since, then pumps. A blocked, queued or running file and
-   * one marked for another reason stay. Returns how many were queued; `0`
-   * when closed or not started. Absent: a scheduler before it.
+   * Row 026-32, row 026-73: queues again each `unknown` file whose recorded
+   * not-run reason `match`es (a remote runner's outage, once it reconnects,
+   * or a lease wait, once a lease is claimed) and whose key has not moved
+   * since, then pumps. A blocked, queued or running file and one marked for
+   * another reason stay. Returns how many were queued; `0` when closed or
+   * not started. Absent: a scheduler before it.
    */
-  requeueUnknown?(match: (reason: string) => boolean): Promise<number>;
+  requeueUnknown?(match: (reason: NotRunReason) => boolean): Promise<number>;
   /**
    * Row 026-38 (#304; review 0.1.662 B1): the paths of a remote run's
    * observation that its reader's key keeps, which the run's proof weighs.

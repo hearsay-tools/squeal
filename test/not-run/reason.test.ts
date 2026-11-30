@@ -11,8 +11,6 @@ import {
   notRunText,
   outageOf,
 } from "../../src/core/not-run.js";
-import { isLeaseWaitReason } from "../../src/core/runner-host/remote/summary.js";
-import { isRemoteOutageReason } from "../../src/core/scheduler/outage-recovery.js";
 import type { NotRunReason, Outage } from "../../src/core/types/not-run.js";
 import type { RunEnd, RunnerAdapter, RunOptions, RunReport } from "../../src/core/types/runner.js";
 
@@ -22,12 +20,9 @@ import type { RunEnd, RunnerAdapter, RunOptions, RunReport } from "../../src/cor
  * sentence (copied from each writer as it was before the move), the error
  * carrier, the merge rule and the three questions.
  *
- * The bridge assertions verify that today's legacy sentence predicates
- * (`isRemoteOutageReason`, `isLeaseWaitReason`, `reasonOutage`) agree with
- * the structured questions on every rendered sentence, except decision 4's
- * dropped accident (`unbound` whose nested summary text contains `remote X
- * unreachable`). Rows 026-73 and 026-74 delete each bridge column when they
- * delete its legacy predicate.
+ * The remaining bridge assertion verifies that the legacy CLI sentence parser
+ * (`reasonOutage`) agrees with `outageOf` on every rendered sentence; row
+ * 026-74 deletes it when it deletes `reasonOutage`.
  */
 
 interface ReasonRow {
@@ -38,8 +33,6 @@ interface ReasonRow {
   readonly recovery: boolean;
   readonly lease: boolean;
   readonly outage: Outage | null;
-  /** Decision 4: legacy `isRemoteOutageReason` matches an accidental nested substring. */
-  readonly legacyRecoveryDiffers?: boolean;
 }
 
 const ROWS: readonly ReasonRow[] = [
@@ -257,7 +250,6 @@ const ROWS: readonly ReasonRow[] = [
     recovery: false,
     lease: false,
     outage: null,
-    legacyRecoveryDiffers: true,
   },
   {
     name: "not-planned (not connected)",
@@ -383,14 +375,7 @@ describe("not-run reason", () => {
     expect(outageOf(row.reason)).toStrictEqual(row.outage);
     expect(exhaustiveKind(row.reason)).toBe(row.reason.kind);
 
-    // Bridge: legacy sentence predicates match the structured questions on every kind,
-    // except decision 4's dropped accident where an unbound summary embeds `remote X unreachable`.
-    if (row.legacyRecoveryDiffers === true) {
-      expect(isRemoteOutageReason(rendered)).toBe(true);
-    } else {
-      expect(isRemoteOutageReason(rendered)).toBe(row.recovery);
-    }
-    expect(isLeaseWaitReason(rendered)).toBe(row.lease);
+    // Bridge: legacy CLI parser matches `outageOf` on every rendered sentence until row 026-74.
     const legacyOutage = reasonOutage(rendered);
     expect(
       legacyOutage === null

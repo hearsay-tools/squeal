@@ -1,20 +1,32 @@
 import type { ProjectName, RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
+import type { NotRunReason } from "../types/not-run.js";
 import { NOTHING_CHANGED } from "./context.js";
-import { clearUnknown, type FileState } from "./files.js";
+import { clearBlocked, clearUnknown, type FileState } from "./files.js";
 import type { Ledger, SettleOptions } from "./ledger.js";
 import type { RecordedCause } from "./unknown-files.js";
+
+/** One failed runner call: its message and, when it was a `NotRunError`, its reason value (row 026-73). */
+export interface RecordedFailure {
+  readonly reason: string;
+  readonly notRun: NotRunReason | null;
+}
 
 /**
  * Failed runner calls of one revision, by project; `null` is every project.
  * Spec 001 D5: "when environment, invalidation or closure resolution fails
  * for a project, every test file of that project becomes `unknown`".
  */
-export type Failures = Map<ProjectName | null, string>;
+export type Failures = Map<ProjectName | null, RecordedFailure>;
 
 /** Records a failure; the first one of a project gives the reason. */
-export function failed(failures: Failures, project: ProjectName | null, reason: string): void {
-  if (!failures.has(project)) failures.set(project, reason);
+export function failed(
+  failures: Failures,
+  project: ProjectName | null,
+  reason: string,
+  notRun: NotRunReason | null = null,
+): void {
+  if (!failures.has(project)) failures.set(project, { reason, notRun });
 }
 
 /**
@@ -49,25 +61,26 @@ export function block(
   cause: RecordedCause = "runner",
 ): FileState[] {
   const every = failures.get(null);
-  const byReason = new Map<string, FileState[]>();
+  const byFailure = new Map<RecordedFailure, FileState[]>();
   for (const file of ledger.files.values()) {
-    const reason = every ?? failures.get(file.ref.project);
-    if (reason === undefined || file.blocked !== null || !only(file)) continue;
-    file.blocked = reason;
+    const failure = every ?? failures.get(file.ref.project);
+    if (failure === undefined || file.blocked !== null || !only(file)) continue;
+    file.blocked = failure.reason;
+    file.blockedNotRun = failure.notRun;
     if (!ledger.queue.isForced(file.ref)) ledger.queue.remove(file.ref);
-    const files = byReason.get(reason);
+    const files = byFailure.get(failure);
     if (files) files.push(file);
-    else byReason.set(reason, [file]);
+    else byFailure.set(failure, [file]);
   }
-  for (const [reason, files] of byReason) {
+  for (const [failure, files] of byFailure) {
     ledger.markUnknown(
       files.map((file) => ({ file, key: file.key })),
-      reason,
-      { cause },
+      failure.reason,
+      { cause, notRun: failure.notRun },
     );
   }
   ledger.broken = true;
-  return [...byReason.values()].flat();
+  return [...byFailure.values()].flat();
 }
 
 /** The runner works again: every blocked file is settled anew. Returns them. */
@@ -75,7 +88,7 @@ function unblock(ledger: Ledger): TestFileRef[] {
   const refs: TestFileRef[] = [];
   for (const file of ledger.files.values()) {
     if (file.blocked === null) continue;
-    file.blocked = null;
+    clearBlocked(file);
     clearUnknown(file);
     // Its known states are re-derived from the results under its key.
     ledger.touch(file);
@@ -103,7 +116,7 @@ export function settleRecovered(
   for (const file of ledger.files.values()) {
     if (file.blocked === null || !only(file)) continue;
     // Unblocked here, so `block` marks it again with this retry's reason.
-    file.blocked = null;
+    clearBlocked(file);
     if ((every ?? failures.get(file.ref.project)) !== undefined) continue;
     clearUnknown(file);
     ledger.touch(file);

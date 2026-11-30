@@ -212,8 +212,3 @@ export function stackSummaryLine(
 
 /** D21.3: what a stack waiting for a lease says, in its summary and in a reason of files not run. */
 export const LEASE_WAIT_TEXT = "waiting for lease";
-
-/** D21.3, D21.4: whether a reason of files not run names a lease wait; they run once a lease is claimed. */
-export function isLeaseWaitReason(reason: string): boolean {
-  return reason.includes(LEASE_WAIT_TEXT);
-}

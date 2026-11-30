@@ -1,7 +1,9 @@
 import type { Hasher } from "../hash/hasher.js";
+import { notRunOf } from "../not-run.js";
 import type { HostLoad } from "../retry/load.js";
 import type { HeadState } from "../revision/reconcile.js";
 import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../types/common.js";
+import type { NotRunReason } from "../types/not-run.js";
 import type { Policy } from "../types/policy.js";
 import type { FileChange } from "../types/revision.js";
 import type { RunnerAdapter } from "../types/runner.js";
@@ -74,14 +76,14 @@ export async function tryRunner<T>(
   context: Pick<SchedulerContext, "note">,
   subject: string,
   call: () => Promise<T>,
-  onFailure?: (reason: string) => void,
+  onFailure?: (reason: string, notRun: NotRunReason | null) => void,
 ): Promise<T | null> {
   try {
     return await call();
   } catch (error) {
     const reason = `runner ${subject} failed: ${error instanceof Error ? error.message : String(error)}`;
     context.note(reason);
-    onFailure?.(reason);
+    onFailure?.(reason, notRunOf(error));
     return null;
   }
 }

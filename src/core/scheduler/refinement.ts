@@ -9,7 +9,7 @@ import type { InvalidatedPath, RunnerClosure, RunnerEnvironment } from "../types
 import type { RefinementStage } from "../types/scheduler.js";
 import { type SchedulerContext, tryRunner } from "./context.js";
 import { demote, type EditCut, editWork, fetchEditCut, observedDirectOf } from "./edit-cut.js";
-import { type Failures, failed, settleFailures } from "./failures.js";
+import { type Failures, failed, type RecordedFailure, settleFailures } from "./failures.js";
 import { bindWalks } from "./fresh-walks.js";
 import type { Ledger } from "./ledger.js";
 import { listTestFilesOf } from "./omitted-test-files.js";
@@ -158,7 +158,7 @@ export async function fetchRunnerPart(
           context,
           `invalidate (${listPaths(invalidations.map((p) => p.path))})`,
           () => bound.call(() => runner.invalidate(invalidations)),
-          (reason) => failed(failures, null, reason),
+          (reason, notRun) => failed(failures, null, reason, notRun),
         )
       : { recreatedProjects: rechecked };
   const recreated = new Set<ProjectName>(invalidated?.recreatedProjects ?? []);
@@ -169,7 +169,7 @@ export async function fetchRunnerPart(
         context,
         "environment",
         () => bound.call(() => runner.environment()),
-        (reason) => failed(failures, null, reason),
+        (reason, notRun) => failed(failures, null, reason, notRun),
       )
     : null;
   const lists = structural || recreated.size > 0 || ledger.listingFailed;
@@ -258,24 +258,25 @@ async function fetchClosures(
   let done = 0;
   onProgress("closures", done, refs.length);
   const answers = await mapBounded(refs, CLOSURE_CONCURRENCY, async (ref) => {
-    let reason: string | null = null;
+    let failure: RecordedFailure | null = null;
     const closure = await tryRunner(
       context,
       `closure of ${ref.path}`,
       () => bound.call(() => runner.closure(ref)),
-      (why) => {
-        reason = why;
+      (reason, notRun) => {
+        failure = { reason, notRun };
       },
     );
     done += 1;
     onProgress("closures", done, refs.length);
-    return { ref, closure, reason: reason as string | null };
+    return { ref, closure, failure: failure as RecordedFailure | null };
   });
   const closures: RunnerClosure[] = [];
   for (const answer of answers) {
     if (answer === undefined) continue;
     if (answer.closure !== null) closures.push(answer.closure);
-    if (answer.reason !== null) failed(failures, answer.ref.project, answer.reason);
+    if (answer.failure !== null)
+      failed(failures, answer.ref.project, answer.failure.reason, answer.failure.notRun);
   }
   return closures;
 }

@@ -3,8 +3,8 @@ import type { SyncState } from "../../src/cli/status-sync.js";
 import { askNamedRunsTelling } from "../../src/cli/status-wait-ask-store.js";
 import { namedText } from "../../src/cli/status-wait-lines.js";
 import { waitForNamed } from "../../src/cli/status-wait-paths.js";
+import { healsOnRecovery, NotRunError, notRunReport, notRunText } from "../../src/core/not-run.js";
 import { askNoResultRun, readRetries } from "../../src/core/retry/records.js";
-import { isRemoteOutageReason } from "../../src/core/scheduler/outage-recovery.js";
 import { readUnknownFiles } from "../../src/core/scheduler/unknown-files.js";
 import type {
   AbsolutePath,
@@ -13,7 +13,8 @@ import type {
   WorktreeId,
 } from "../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
-import type { RunnerAdapter, RunReport } from "../../src/core/types/runner.js";
+import type { NotRunReason } from "../../src/core/types/not-run.js";
+import type { RunnerAdapter } from "../../src/core/types/runner.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
 import { type CatchUpRunner, catchUpRepo, catchUpSide } from "./catch-up-fixture.js";
 import { SLOW } from "./cleanup.js";
@@ -28,12 +29,24 @@ import { SLOW } from "./cleanup.js";
  * file blocked for another runner failure stays blocked.
  */
 
-const lost = (since: string) =>
-  `remote agent37 unreachable since ${since} (the host ended); not planned here (whenLost "not-run")`;
+const lostReason = (since: string): NotRunReason => ({
+  kind: "not-planned",
+  remote: "agent37",
+  state: "unreachable",
+  why: "the host ended",
+  since,
+});
+const lost = (since: string) => notRunText(lostReason(since));
 const SINCE = "2026-11-29T22:26:56.929Z";
 const LATER = "2026-11-29T22:31:02.000Z";
-const RUN_LOST =
-  'remote agent37 unreachable during the run of 1 files (the host ended); not run here (whenLost "not-run"); waits retry once agent37 reconnects or run squeal retry';
+const RUN_LOST_REASON: NotRunReason = {
+  kind: "remote-lost",
+  remote: "agent37",
+  files: 1,
+  why: "the host ended",
+  whenLost: "not-run",
+};
+const RUN_LOST = notRunText(RUN_LOST_REASON);
 const SYNTAX = "Unexpected token in test/b.test.ts";
 
 const FILES = ["a", "b"].map((name) => ({
@@ -50,7 +63,7 @@ const PLANNING = new Set(["environment", "testFiles", "closure", "affected"]);
 function side() {
   const remote = {
     down: false,
-    reason: lost(SINCE),
+    reason: lostReason(SINCE),
     running: true,
     /** Closures of these paths fail with a syntax error, the remote reachable. */
     broken: new Set<string>(),
@@ -68,20 +81,13 @@ function side() {
           if (PLANNING.has(String(prop))) {
             remote.planningCalls++;
             if (prop === "environment") remote.environmentCalls++;
-            if (remote.down) throw new Error(remote.reason);
+            if (remote.down) throw new NotRunError(remote.reason);
             const ref = args[0] as TestFileRef | undefined;
             if (prop === "closure" && ref !== undefined && remote.broken.has(ref.path))
               throw new Error(SYNTAX);
           }
           if (prop === "run" && !remote.running) {
-            return {
-              end: "crashed",
-              durationMs: 0,
-              completedFiles: [],
-              results: [],
-              fileErrors: [],
-              failure: RUN_LOST,
-            } satisfies RunReport;
+            return notRunReport(RUN_LOST_REASON);
           }
           return method.apply(target, args);
         };
@@ -145,7 +151,7 @@ describe("a run asked of a file a lost remote blocked (row 026-58, #333)", SLOW,
       const t = await lostWithAsked();
       const runs = runsOf(t, A);
       const calls = t.remote.planningCalls;
-      t.remote.reason = lost(LATER);
+      t.remote.reason = lostReason(LATER);
       await t.s.scheduler.requestRetries();
       await t.s.quiet();
       // One runner retry, refused again: nothing runs here, the files keep the newer reason.
@@ -172,7 +178,7 @@ describe("a run asked of a file a lost remote blocked (row 026-58, #333)", SLOW,
       t.remote.down = false;
       t.remote.running = true;
       // The lane's `onRecovered`, as the daemon wires it.
-      await t.s.scheduler.requeueUnknown?.(isRemoteOutageReason);
+      await t.s.scheduler.requeueUnknown?.(healsOnRecovery);
       await t.s.quiet();
       expect(runsOf(t, A)).toBe(runs + 1);
       expect(t.s.current(A)).toBe(true);
@@ -204,7 +210,7 @@ describe("a run asked of a file a lost remote blocked (row 026-58, #333)", SLOW,
       await t.s.quiet();
       expect(t.reasonOf(B)).toContain(SYNTAX);
       const calls = t.remote.planningCalls;
-      expect(await t.s.scheduler.requeueUnknown?.(isRemoteOutageReason)).toBe(0);
+      expect(await t.s.scheduler.requeueUnknown?.(healsOnRecovery)).toBe(0);
       await t.s.scheduler.requestRetries();
       await t.s.quiet();
       expect(t.remote.planningCalls).toBe(calls);

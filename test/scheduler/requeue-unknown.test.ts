@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
+import { createCompositeRunner } from "../../src/core/daemon/composite-runner.js";
+import { createRecoveringRunner } from "../../src/core/daemon/runner.js";
+import {
+  healsOnLease,
+  healsOnRecovery,
+  NotRunError,
+  notRunOf,
+  notRunReport,
+  notRunText,
+} from "../../src/core/not-run.js";
+import { tryRunner } from "../../src/core/scheduler/context.js";
+import { block, type Failures, failed } from "../../src/core/scheduler/failures.js";
+import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
 import { readUnknownFiles, UNKNOWN_FILES_KEPT } from "../../src/core/scheduler/unknown-files.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
+import type { NotRunReason } from "../../src/core/types/not-run.js";
+import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import type { RunEnd, RunnerAdapter, RunReport } from "../../src/core/types/runner.js";
+import { declareTraits } from "../../src/core/types/runner-traits.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
 import {
   type CatchUpFile,
@@ -11,17 +27,19 @@ import {
   catchUpSide,
 } from "./catch-up-fixture.js";
 import { SLOW } from "./cleanup.js";
+import { A as PROBE_A, NOTHING as PROBE_NOTHING, probeHost } from "./request-intake-probe.js";
 
 /*
- * Row 026-32 (gh-283): a remote runner's outage leaves the files it ran
- * `unknown` at their key, which no edit moves. Once the remote reconnects
- * the daemon queues them again with `Scheduler.requeueUnknown`, for the
- * reasons it names only; a timeout, a crash of the file's own, a blocked
- * file stay as they are.
+ * Row 026-32 (gh-283), row 026-73: a remote runner's outage or lease wait
+ * leaves the files it ran `unknown` at their key, which no edit moves. Once
+ * the remote reconnects or a lease is claimed the daemon queues them again
+ * with `Scheduler.requeueUnknown`, deciding from the recorded `NotRunReason`
+ * value alone; a timeout, a crash of the file's own, a sentence without a
+ * `notRun` value, or a blocked file without a matching reason stay as they are.
  */
 
-const OUTAGE = "remote runner unreachable: connection reset by peer";
-const isOutage = (reason: string) => reason.includes("remote runner unreachable");
+const UNREACHABLE: NotRunReason = { kind: "remote-unreachable", remote: "box" };
+const OUTAGE = notRunText(UNREACHABLE);
 const CRASH = "worker exited with code 1";
 
 const FILES = ["a", "b", "c"].map((name) => ({
@@ -33,10 +51,12 @@ const [A, B, C] = FILES.map((file) => file.path) as [string, string, string];
 
 interface Faulty {
   readonly side: CatchUpSide;
+  /** Runs holding one of these return that exact report. */
+  readonly reports: Map<string, RunReport>;
   /** Runs holding one of these end with the remote's outage. */
   readonly outage: Set<string>;
-  /** The failure those runs report. */
-  outageReason: string;
+  /** The not-run reason those runs report. */
+  outageReason: NotRunReason;
   /** Runs holding one of these time out. */
   readonly timesOut: Set<string>;
   /** Runs holding one of these crash on their own, the remote reachable. */
@@ -45,14 +65,32 @@ interface Faulty {
   closureFails: boolean;
 }
 
-function ended(_files: readonly TestFileRef[], end: RunEnd, failure: string | null): RunReport {
-  return { end, durationMs: 1, completedFiles: [], results: [], fileErrors: [], failure };
+function ended(
+  _files: readonly TestFileRef[],
+  end: RunEnd,
+  failure: string | null,
+  notRun?: NotRunReason,
+): RunReport {
+  return {
+    end,
+    durationMs: 1,
+    completedFiles: [],
+    results: [],
+    fileErrors: [],
+    failure,
+    ...(notRun === undefined ? {} : { notRun }),
+  };
 }
 
-function faultySide(files: readonly CatchUpFile[] = FILES, tierSize = 1): Faulty {
+function faultySide(
+  files: readonly CatchUpFile[] = FILES,
+  tierSize = 1,
+  runnerGate?: RunnerGate,
+): Faulty {
   const faulty = {
+    reports: new Map<string, RunReport>(),
     outage: new Set<string>(),
-    outageReason: OUTAGE,
+    outageReason: UNREACHABLE,
     timesOut: new Set<string>(),
     crashes: new Set<string>(),
     closureFails: false,
@@ -67,8 +105,12 @@ function faultySide(files: readonly CatchUpFile[] = FILES, tierSize = 1): Faulty
           if (prop === "closure" && faulty.closureFails) throw new Error("remote gone");
           if (prop === "run") {
             const files = args[0] as readonly TestFileRef[];
+            for (const file of files) {
+              const report = faulty.reports.get(file.path);
+              if (report !== undefined) return report;
+            }
             if (files.some((f) => faulty.outage.has(f.path)))
-              return ended(files, "crashed", faulty.outageReason);
+              return notRunReport(faulty.outageReason);
             if (files.some((f) => faulty.timesOut.has(f.path)))
               return ended(files, "timed-out", null);
             if (files.some((f) => faulty.crashes.has(f.path)))
@@ -85,6 +127,7 @@ function faultySide(files: readonly CatchUpFile[] = FILES, tierSize = 1): Faulty
     tierSize,
     policy: RUN_MISSING,
     wrapRunner: wrap,
+    ...(runnerGate === undefined ? {} : { scheduler: { runnerGate } }),
   });
   return Object.assign(faulty, { side });
 }
@@ -113,6 +156,270 @@ async function outageLeft(): Promise<Faulty> {
 }
 
 describe("Scheduler.requeueUnknown (row 026-32)", SLOW, () => {
+  it(
+    "queues a file by its recorded notRun value and ignores a matching sentence without notRun (row 026-73)",
+    SLOW,
+    async () => {
+      const f = faultySide();
+      await f.side.scheduler.start();
+      await f.side.quiet();
+      for (const path of [A, B, C]) expect(f.side.current(path)).toBe(true);
+
+      const unreachable: NotRunReason = { kind: "remote-unreachable", remote: "box" };
+      f.reports.set(A, notRunReport(unreachable));
+      f.reports.set(B, ended([], "crashed", notRunText(unreachable)));
+      await f.side.edit("watch", "src/a.ts", "src/b.ts");
+      await f.side.quiet();
+      expect(reasonOf(f, A)).toBe(notRunText(unreachable));
+      expect(reasonOf(f, B)).toBe(notRunText(unreachable));
+      expect(f.side.current(A)).toBe(false);
+      expect(f.side.current(B)).toBe(false);
+
+      const runsA = f.side.runner.runsOf(A).length;
+      const runsB = f.side.runner.runsOf(B).length;
+      f.reports.clear();
+
+      expect(await f.side.scheduler.requeueUnknown?.(healsOnRecovery)).toBe(1);
+      await f.side.quiet();
+
+      expect(f.side.runner.runsOf(A).length).toBe(runsA + 1);
+      expect(f.side.current(A)).toBe(true);
+      expect(f.side.runner.runsOf(B).length).toBe(runsB);
+      expect(f.side.current(B)).toBe(false);
+    },
+  );
+
+  it(
+    "queues lost, refused and full-pool files on recovery, and ignores decision 4's unbound summary",
+    SLOW,
+    async () => {
+      const files = ["a", "b", "c", "d"].map((name) => ({
+        path: `test/${name}.test.ts`,
+        ms: 1,
+        imports: [`src/${name}.ts`],
+      }));
+      const [fA, fB, fC, fD] = files.map((file) => file.path) as [string, string, string, string];
+      const f = faultySide(files);
+      await f.side.scheduler.start();
+      await f.side.quiet();
+      for (const path of [fA, fB, fC, fD]) expect(f.side.current(path)).toBe(true);
+
+      f.reports.set(
+        fA,
+        notRunReport({
+          kind: "remote-lost",
+          remote: "box",
+          files: 1,
+          why: "the host ended",
+          whenLost: "not-run",
+        }),
+      );
+      f.reports.set(
+        fB,
+        notRunReport({ kind: "remote-refused", remote: "box", why: "degraded disk" }),
+      );
+      f.reports.set(
+        fC,
+        notRunReport({
+          kind: "pool-full",
+          remote: "box",
+          pool: "lan-1",
+          counts: "2/2",
+          whenFull: "not-run",
+        }),
+      );
+      // Decision 4: an unbound summary that happens to contain `remote box unreachable` is not queued.
+      f.reports.set(
+        fD,
+        notRunReport({
+          kind: "unbound",
+          summary:
+            'stack dormant: no pool free (lan-1 unreachable (remote box unreachable)); not run until the next code edit or squeal run (whenFull "not-run")',
+          waitsForLease: false,
+          call: "run",
+        }),
+      );
+      await f.side.edit("watch", "src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts");
+      await f.side.quiet();
+      for (const path of [fA, fB, fC, fD]) expect(f.side.current(path)).toBe(false);
+
+      const runsD = f.side.runner.runsOf(fD).length;
+      f.reports.clear();
+      expect(await f.side.scheduler.requeueUnknown?.(healsOnRecovery)).toBe(3);
+      await f.side.quiet();
+
+      expect(f.side.current(fA)).toBe(true);
+      expect(f.side.current(fB)).toBe(true);
+      expect(f.side.current(fC)).toBe(true);
+      expect(f.side.current(fD)).toBe(false);
+      expect(f.side.runner.runsOf(fD).length).toBe(runsD);
+    },
+  );
+
+  it(
+    "queues lease-wait files when a lease is claimed, and leaves non-lease reasons unknown",
+    SLOW,
+    async () => {
+      const gate = new RunnerGate(() => DEFAULT_POLICY);
+      const f = faultySide(FILES, 1, gate);
+      await f.side.scheduler.start();
+      await f.side.quiet();
+      for (const path of [A, B, C]) expect(f.side.current(path)).toBe(true);
+
+      f.reports.set(
+        A,
+        notRunReport({
+          kind: "pool-full",
+          remote: "box",
+          pool: "lan-1",
+          counts: "1/1",
+          whenFull: "wait",
+        }),
+      );
+      f.reports.set(
+        B,
+        notRunReport({
+          kind: "unbound",
+          summary: "stack dormant: waiting for lease: local 1/1",
+          waitsForLease: true,
+          call: "run",
+        }),
+      );
+      f.reports.set(C, notRunReport(UNREACHABLE));
+      await f.side.edit("watch", "src/a.ts", "src/b.ts", "src/c.ts");
+      await f.side.quiet();
+      for (const path of [A, B, C]) expect(f.side.current(path)).toBe(false);
+
+      const runsC = f.side.runner.runsOf(C).length;
+      f.reports.clear();
+      // A lease claim notifies the gate (`remoteBound`), which queues `healsOnLease` files again.
+      gate.remoteBound();
+      await f.side.quiet();
+
+      expect(f.side.current(A)).toBe(true);
+      expect(f.side.current(B)).toBe(true);
+      expect(f.side.current(C)).toBe(false);
+      expect(f.side.runner.runsOf(C).length).toBe(runsC);
+      expect(await f.side.scheduler.requeueUnknown?.(healsOnLease)).toBe(0);
+    },
+  );
+
+  it("drops a report's notRun reason when the run timed out (rule 3)", SLOW, async () => {
+    const f = faultySide();
+    await f.side.scheduler.start();
+    await f.side.quiet();
+    expect(f.side.current(A)).toBe(true);
+
+    const lost: NotRunReason = {
+      kind: "remote-lost",
+      remote: "box",
+      files: 1,
+      why: "the host ended",
+      whenLost: "not-run",
+    };
+    f.reports.set(A, ended([], "timed-out", notRunText(lost), lost));
+    await f.side.edit("watch", "src/a.ts");
+    await f.side.quiet();
+    expect(reasonOf(f, A)).toMatch(/time/);
+    expect(f.side.current(A)).toBe(false);
+
+    const runsA = f.side.runner.runsOf(A).length;
+    f.reports.clear();
+    expect(await f.side.scheduler.requeueUnknown?.(healsOnRecovery)).toBe(0);
+    expect(await f.side.scheduler.requeueUnknown?.(() => true)).toBe(0);
+    await f.side.quiet();
+    expect(f.side.runner.runsOf(A).length).toBe(runsA);
+    expect(f.side.current(A)).toBe(false);
+  });
+
+  it("records a planning failure's NotRunError on file state through tryRunner, block, recovering and composite runners (rule 4)", async () => {
+    const reason: NotRunReason = {
+      kind: "not-planned",
+      remote: "box",
+      state: "unreachable",
+      why: "the host ended",
+      since: "2026-11-30T10:00:00.000Z",
+    };
+    const traits = declareTraits({});
+    const inner: RunnerAdapter = {
+      name: "vitest",
+      adapterVersion: "1",
+      traits,
+      invalidate: async () => ({ recreatedProjects: [] }),
+      affected: async () => ({ direct: [], transitive: [] }),
+      closure: async () => {
+        throw new NotRunError(reason);
+      },
+      enumerate: async () => [],
+      testFiles: async () => [PROBE_A],
+      environment: async () => [
+        {
+          project: PROBE_A.project,
+          runnerName: "vitest",
+          runnerVersion: "1",
+          adapterVersion: "1",
+          resolvedConfig: "{}",
+          files: [],
+        },
+      ],
+      run: async () => notRunReport(reason),
+      close: async () => {},
+    };
+    const recovering = createRecoveringRunner({
+      name: "vitest",
+      adapterVersion: "1",
+      traits,
+      create: async () => inner,
+      onFailure: () => {},
+    });
+    const gate = new RunnerGate(() => DEFAULT_POLICY);
+    const composite = createCompositeRunner([recovering], [], gate);
+
+    const p = probeHost();
+    p.ledger.settle([PROBE_A], PROBE_NOTHING);
+    const failures: Failures = new Map();
+    const notes: string[] = [];
+    const result = await tryRunner(
+      { note: (text) => notes.push(text) },
+      `closure of ${PROBE_A.path}`,
+      () => composite.closure(PROBE_A),
+      (why, notRun) => failed(failures, PROBE_A.project, why, notRun),
+    );
+    expect(result).toBeNull();
+    expect(notes).toEqual([`runner closure of ${PROBE_A.path} failed: ${notRunText(reason)}`]);
+    block(p.ledger, failures);
+
+    const state = p.ledger.file(PROBE_A);
+    expect(state?.blocked).toBe(`runner closure of ${PROBE_A.path} failed: ${notRunText(reason)}`);
+    expect(state?.blockedNotRun).toStrictEqual(reason);
+    expect(state?.unknownNotRun).toStrictEqual(reason);
+
+    // Also when creation itself rejects with a NotRunError: `createRecoveringRunner` wraps with `{ cause }`.
+    const failingCreate = createRecoveringRunner({
+      name: "vitest",
+      adapterVersion: "1",
+      traits,
+      create: async () => {
+        throw new NotRunError(reason);
+      },
+      onFailure: () => {},
+    });
+    let caught: NotRunReason | null = null;
+    await tryRunner(
+      { note: () => {} },
+      "environment",
+      () => failingCreate.environment(),
+      (_why, notRun) => {
+        caught = notRun;
+      },
+    );
+    expect(caught).toStrictEqual(reason);
+    expect(notRunOf(await failingCreate.environment().catch((e: unknown) => e))).toStrictEqual(
+      reason,
+    );
+    await composite.close();
+  });
+
   it("queues again only the files the outage left unknown, which then pass", SLOW, async () => {
     const f = await outageLeft();
     // Nothing moved their keys: they stay unknown, never queued again on their own.
@@ -123,7 +430,7 @@ describe("Scheduler.requeueUnknown (row 026-32)", SLOW, () => {
 
     // The remote reconnects; the timeout is still a timeout.
     f.outage.clear();
-    expect(await f.side.scheduler.requeueUnknown?.(isOutage)).toBe(1);
+    expect(await f.side.scheduler.requeueUnknown?.(healsOnRecovery)).toBe(1);
     await f.side.quiet();
 
     expect(f.side.runner.runsOf(A).length).toBe(runsA + 1);
@@ -134,7 +441,7 @@ describe("Scheduler.requeueUnknown (row 026-32)", SLOW, () => {
     expect(f.side.runner.runsOf(C).length).toBe(runsC);
 
     // Nothing left that matches.
-    expect(await f.side.scheduler.requeueUnknown?.(isOutage)).toBe(0);
+    expect(await f.side.scheduler.requeueUnknown?.(healsOnRecovery)).toBe(0);
   });
 
   it("queues nothing for a reason that does not match", SLOW, async () => {
@@ -179,7 +486,7 @@ describe("Scheduler.requeueUnknown (row 026-32)", SLOW, () => {
     const timeout = own("timeout");
     const crash = own("crash");
     const f = faultySide([...many, timeout, crash], 512);
-    f.outageReason = `remote box unreachable; not run here (whenLost "not-run")`;
+    f.outageReason = UNREACHABLE;
     const unknownLeft = () => many.filter((file) => !f.side.current(file.path)).length;
     await f.side.scheduler.start();
     await f.side.quiet();
@@ -202,9 +509,7 @@ describe("Scheduler.requeueUnknown (row 026-32)", SLOW, () => {
     expect(readUnknownFiles(f.side.store, f.side.worktreeId).size).toBe(UNKNOWN_FILES_KEPT);
 
     f.outage.clear();
-    const healed = await f.side.scheduler.requeueUnknown?.((reason) =>
-      reason.startsWith("remote box unreachable"),
-    );
+    const healed = await f.side.scheduler.requeueUnknown?.(healsOnRecovery);
     expect(healed).toBe(count);
     await f.side.quiet();
     expect(unknownLeft()).toBe(0);

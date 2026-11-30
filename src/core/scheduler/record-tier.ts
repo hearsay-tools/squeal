@@ -358,12 +358,14 @@ function markUnknown(record: TierRecord): void {
   const timedOut =
     report.end === "timed-out" ? timedOutReason(context.policy.runner.timeoutMs) : null;
   const reason = timedOut ?? report.failure ?? `run ${report.end}`;
+  const notRun = timedOut === null ? (report.notRun ?? null) : null;
   for (const { file, key } of record.unknown) endRetry(context, file, key, null, tier.runId);
   for (const { file } of record.notStarted)
     if (file.key !== null) endRetry(context, file, file.key, null, tier.runId);
   // Row 011-108 (gh-74): the run is recorded beside the states, never as a keyed result.
   ledger.markUnknown(record.unknown, reason, {
     runId: tier.runId,
+    notRun,
     ...(timedOut === null ? {} : { cause: "timeout" }),
   });
   // Spec 026 D10: unknown at the key they ran for, each with the machine it ran on.

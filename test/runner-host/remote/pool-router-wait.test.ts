@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, describe, expect, it } from "vitest";
 import { createCompositeRunner } from "../../../src/core/daemon/composite-runner.js";
-import { isLeaseWaitReason } from "../../../src/core/runner-host/remote/summary.js";
+import { healsOnLease } from "../../../src/core/not-run.js";
 import { RunnerGate } from "../../../src/core/scheduler/runner-gate.js";
 import { remoteDormant } from "../../../src/core/status/remote-status.js";
 import { DEFAULT_POLICY } from "../../../src/core/types/policy.js";
@@ -98,7 +98,7 @@ describe('whenFull "wait" (D21.3)', { timeout: 30_000 }, () => {
     const report = await runner.run([fileOf("vitest")], background());
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(report.completedFiles).toEqual([]);
-    expect(isLeaseWaitReason(report.failure ?? "")).toBe(true);
+    expect(report.notRun !== undefined && healsOnLease(report.notRun)).toBe(true);
     expect(report.notRun).toStrictEqual({
       kind: "unbound",
       summary: "stack dormant: waiting for lease: local 1/1, lan 1/1",
@@ -189,7 +189,7 @@ describe('whenFull "wait" (D21.3)', { timeout: 30_000 }, () => {
     const report = await runner.run([fileOf("vitest")], background());
     expect(d.ran, "not run here whatever its whenLost").toEqual(["remote vitest"]);
     expect(report.failure).toMatch(/pool cloud full 1\/1, waiting for lease \(whenFull "wait"\)/);
-    expect(isLeaseWaitReason(report.failure ?? "")).toBe(true);
+    expect(report.notRun !== undefined && healsOnLease(report.notRun)).toBe(true);
     expect(report.notRun).toStrictEqual({
       kind: "pool-full",
       remote: expect.any(String),

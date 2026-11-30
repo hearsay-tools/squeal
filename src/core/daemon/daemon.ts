@@ -1095,13 +1095,10 @@ class Daemon {
       // Spec 021 D9, D12 (rows 021-13, 021-14): the remote lane the user names for this
       // repository in remote.json, when its squeal.config.json allows one. Spec 026 D8 (row
       // 026-11): every runner it names, and each tier, over one machine.
-      const {
-        createDaemonRemote,
-        isRemoteOutageReason,
-        vitestOver,
-        vitestRemoteStart,
-        withRemoteRelease,
-      } = await import("../runner-host/remote/daemon-lane.js");
+      const { createDaemonRemote, vitestOver, vitestRemoteStart, withRemoteRelease } = await import(
+        "../runner-host/remote/daemon-lane.js"
+      );
+      const { healsOnRecovery } = await import("../not-run.js");
       const { recordVerifiedMachine } = await import("../runner-host/remote/machine-record.js");
       const remote = createDaemonRemote({
         root,
@@ -1135,7 +1132,7 @@ class Daemon {
         // files left unknown by that outage so they heal automatically.
         onRecovered: () => {
           void this.#loop?.scheduler
-            .requeueUnknown?.(isRemoteOutageReason)
+            .requeueUnknown?.(healsOnRecovery)
             .then((count) => {
               if (count > 0) this.#log(`remote recovery: re-queued ${count} unknown test file(s)`);
             })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { askRetry } from "../../src/core/retry/records.js";
 import { fullSuiteRequest } from "../../src/core/scheduler/checkpoint-requests.js";
-import { block } from "../../src/core/scheduler/failures.js";
+import { block, type Failures, failed } from "../../src/core/scheduler/failures.js";
 import type { FileState } from "../../src/core/scheduler/files.js";
 import { AWAITING_INSTALL_REASON } from "../../src/core/scheduler/install.js";
 import { narrowRequest, REINSTALLED_REASON } from "../../src/core/scheduler/narrow-run.js";
@@ -63,7 +63,9 @@ function listMore(p: Probe, blocked = true): void {
   if (blocked) {
     p.ledger.addFile(D);
     p.ledger.settle([D], NOTHING);
-    block(p.ledger, new Map([[null, RUNNER_FAILED]]), (file) => file.ref.path === D.path);
+    const failures: Failures = new Map();
+    failed(failures, null, RUNNER_FAILED);
+    block(p.ledger, failures, (file) => file.ref.path === D.path);
   }
   p.ledger.commit();
 }

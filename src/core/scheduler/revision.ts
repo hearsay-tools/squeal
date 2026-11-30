@@ -3,6 +3,7 @@ import { testFileId } from "../keys/reverse-index.js";
 import { type FetchedPart, recordImportGraph } from "../store/import-edges.js";
 import type { RelativePath } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
+import type { NotRunReason } from "../types/not-run.js";
 import type { FileChange, Revision } from "../types/revision.js";
 import type { InvalidatedPath, RunnerClosure, RunnerEnvironment } from "../types/runner.js";
 import { NOTHING_CHANGED, type SchedulerContext, tryRunner } from "./context.js";
@@ -221,7 +222,7 @@ export async function fetchRunnerRetry(
     context,
     "environment",
     () => bound.call(() => context.runner.environment()),
-    (reason) => failed(failures, null, reason),
+    (reason, notRun) => failed(failures, null, reason, notRun),
   );
   let omitted = 0;
   const listed = await tryRunner(context, "testFiles", async () => {
@@ -242,8 +243,8 @@ export async function fetchRunnerRetry(
   const refs = [...(listed ?? []).filter((ref) => !context.keys.index.closure(ref)), ...blocked];
   const closures: RunnerClosure[] = [];
   for (const ref of refs) {
-    const closure = await resolveClosure(context, ref, bound, (reason) =>
-      failed(failures, ref.project, reason),
+    const closure = await resolveClosure(context, ref, bound, (reason, notRun) =>
+      failed(failures, ref.project, reason, notRun),
     );
     if (closure !== null) closures.push(closure);
   }
@@ -322,7 +323,7 @@ export async function readEnvironments(
     context,
     "environment",
     () => (bound === undefined ? read() : bound.call(read)),
-    (reason) => failed(failures, null, reason),
+    (reason, notRun) => failed(failures, null, reason, notRun),
   );
   if (environments === null) return context.keys.unverifyRuntime([null]);
   const changes = await context.keys.setEnvironments(environments);
@@ -363,8 +364,8 @@ export async function resolveClosures(
   const resolved: TestFileRef[] = [];
   const closures: RunnerClosure[] = [];
   for (const ref of refs) {
-    const closure = await resolveClosure(context, ref, bound, (reason) =>
-      failed(failures, ref.project, reason),
+    const closure = await resolveClosure(context, ref, bound, (reason, notRun) =>
+      failed(failures, ref.project, reason, notRun),
     );
     if (closure === null) continue;
     changes.push(...context.keys.setClosure(closure));
@@ -381,7 +382,7 @@ async function resolveClosure(
   context: SchedulerContext,
   ref: TestFileRef,
   bound: RunnerPartBound,
-  onFailure?: (reason: string) => void,
+  onFailure?: (reason: string, notRun: NotRunReason | null) => void,
 ): Promise<RunnerClosure | null> {
   const closure = await tryRunner(
     context,

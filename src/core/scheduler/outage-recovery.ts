@@ -1,5 +1,6 @@
 import { markOutageTried, readRetries } from "../retry/records.js";
 import type { TestFileRef } from "../types/keys.js";
+import type { NotRunReason } from "../types/not-run.js";
 import type { Store } from "../types/store.js";
 import { NOTHING_CHANGED } from "./context.js";
 import { clearUnknown, type FileState } from "./files.js";
@@ -19,23 +20,19 @@ import { fetchRunnerRetry, keyRunnerRetry, storeRunnerRetry } from "./revision.j
  * Once the remote is back (`Scheduler.requeueUnknown` on the lane's
  * recovery), or when a request is asked for a file it blocked
  * (`Scheduler.requestRetries`), the runner is asked again once, for the
- * blocked files whose reason `match`es only: they unblock and are settled,
- * so the stored request is claimed and runs. A retry that fails again
- * leaves them blocked with its newer reason, and asks nothing more until
- * the next recovery or request; a file blocked for another reason stays
- * blocked. Then the `unknown` files whose reason matches are queued again
- * (row 026-32) and the pending requests are taken.
+ * blocked files whose not-run reason `match`es only: they unblock and are
+ * settled, so the stored request is claimed and runs. A retry that fails
+ * again leaves them blocked with its newer reason, and asks nothing more
+ * until the next recovery or request; a file blocked for another reason
+ * stays blocked. Then the `unknown` files whose not-run reason matches are
+ * queued again (row 026-32, row 026-73) and the pending requests are taken.
  */
 
-/** Whether an unknown or blocked file's reason came from a remote outage or refusal (rows 026-30, 026-32). */
-export function isRemoteOutageReason(reason: string): boolean {
-  return /\bremote \S+ (?:unreachable|refused)\b/.test(reason);
-}
-
-/** Whether `ledger` holds a file blocked for a reason `match` accepts. */
-function blockedFor(ledger: Ledger, match: (reason: string) => boolean): boolean {
+/** Whether `ledger` holds a file blocked for a not-run reason `match` accepts. */
+function blockedFor(ledger: Ledger, match: (reason: NotRunReason) => boolean): boolean {
   for (const file of ledger.files.values()) {
-    if (file.blocked !== null && match(file.blocked)) return true;
+    if (file.blocked !== null && file.blockedNotRun !== null && match(file.blockedNotRun))
+      return true;
   }
   return false;
 }
@@ -47,13 +44,18 @@ function blockedFor(ledger: Ledger, match: (reason: string) => boolean): boolean
 export function blockedRequest(
   store: Store,
   ledger: Ledger,
-  match: (reason: string) => boolean,
+  match: (reason: NotRunReason) => boolean,
 ): boolean {
   if (!blockedFor(ledger, match)) return false;
   return readRetries(store).some((r) => {
     if (r.end !== null) return false;
     const file = ledger.file(r.testFile);
-    return file?.blocked != null && file.key === r.key && match(file.blocked);
+    return (
+      file?.blocked != null &&
+      file.blockedNotRun !== null &&
+      file.key === r.key &&
+      match(file.blockedNotRun)
+    );
   });
 }
 
@@ -64,10 +66,11 @@ export function blockedRequest(
  * queued again (`claimed` hears those the requests queue).
  */
 export function outageRecoveryRequest(
-  match: (reason: string) => boolean,
+  match: (reason: NotRunReason) => boolean,
   claimed: (file: FileState) => void,
 ): Request<number> {
-  const only = (file: FileState) => file.blocked !== null && match(file.blocked);
+  const only = (file: FileState) =>
+    file.blocked !== null && file.blockedNotRun !== null && match(file.blockedNotRun);
   // Whether this recovery asked the runner: the requests still blocked after it are stamped.
   let attempted = false;
   return {
@@ -111,16 +114,17 @@ export function outageRecoveryRequest(
 }
 
 /**
- * Row 026-32: the `unknown` files whose reason `match`es, at the key they
- * were marked at, settled again. The ledger's own reasons, never the stored
- * 256-file sample (review 0.1.637 B2); a blocked, queued or running file stays.
+ * Row 026-32, row 026-73: the `unknown` files whose not-run reason
+ * `match`es, at the key they were marked at, settled again. The ledger's
+ * own reasons, never the stored 256-file sample (review 0.1.637 B2); a
+ * blocked, queued or running file stays.
  */
-function requeueMatching(ledger: Ledger, match: (reason: string) => boolean): FileState[] {
+function requeueMatching(ledger: Ledger, match: (reason: NotRunReason) => boolean): FileState[] {
   const files: FileState[] = [];
   for (const file of ledger.files.values()) {
-    if (file.key === null || file.unknownKey !== file.key || file.unknownReason === null) continue;
+    if (file.key === null || file.unknownKey !== file.key || file.unknownNotRun === null) continue;
     if (file.blocked !== null || file.phase !== null) continue;
-    if (!match(file.unknownReason)) continue;
+    if (!match(file.unknownNotRun)) continue;
     clearUnknown(file);
     ledger.touch(file);
     files.push(file);

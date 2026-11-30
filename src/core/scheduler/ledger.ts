@@ -5,6 +5,7 @@ import { isBusy } from "../store/connection.js";
 import type { CheckId } from "../types/check.js";
 import type { CommitSha, RelativePath, RevisionNumber } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
+import type { NotRunReason } from "../types/not-run.js";
 import { SLOW_GROUP } from "../types/scheduler.js";
 import type { SetupOutcome } from "../types/state.js";
 import type { MarkedUnknown, ResultRecord, TestFileKeyRecord } from "../types/store-records.js";
@@ -15,6 +16,7 @@ import { NOTHING_CHANGED, type SchedulerContext } from "./context.js";
 import {
   checkId,
   classify,
+  clearBlocked,
   clearKeyedAt,
   clearUnknown,
   durationOf,
@@ -487,7 +489,7 @@ export class Ledger {
     file.durationMs = durationOf(results) ?? file.durationMs;
     clearUnknown(file);
     file.discards = 0;
-    file.blocked = null;
+    clearBlocked(file);
     file.tierCap = null;
     if (key === file.key) this.#discharge(file);
     if (!this.queue.isForced(file.ref)) this.queue.remove(file.ref);
@@ -579,10 +581,12 @@ export class Ledger {
       ran = false,
       cause,
       runId = null,
+      notRun = null,
     }: {
       readonly ran?: boolean;
       readonly cause?: RecordedCause;
       readonly runId?: string | null;
+      readonly notRun?: NotRunReason | null;
     } = {},
   ): void {
     if (entries.length === 0) return;
@@ -596,7 +600,7 @@ export class Ledger {
         ...(cause === undefined ? {} : { cause }),
       });
       file.unknownKey = key;
-      file.unknownReason = reason;
+      file.unknownNotRun = notRun;
       if (key === file.key) this.#discharge(file);
       // A file queued again for a newer key during the run still needs that run.
       if (file.key === key && !this.queue.isForced(file.ref)) this.queue.remove(file.ref);
