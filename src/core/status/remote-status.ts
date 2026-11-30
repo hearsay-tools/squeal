@@ -91,15 +91,32 @@ export function remoteOf(
 
 /**
  * Spec 026 D14.6: the summary line of a dormant remote, `<provider> dormant:
- * ...` (`daemon-lane.ts`, `DORMANT_TEXT`).
+ * ...` (`daemon-lane.ts`, `DORMANT_TEXT`); D29.3 (row 026-70): under
+ * `"remote-key"`, `<provider> (<machine>, dormant): ...` (`dormantLine`).
  */
 export function remoteDormant(summary: string | undefined): boolean {
-  return summary !== undefined && /^\S+ dormant: /.test(summary);
+  return summary !== undefined && /^\S+ (?:dormant|\([^()]*, dormant\)): /.test(summary);
 }
 
+/** D14.6: a dormant remote and what starts it, as the unlisted and listed clauses say it. */
+export const DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
+
 /** D14.6: the unlisted line of a dormant worktree with no listing of its own. */
-export const DORMANT_UNLISTED =
-  "tests not listed: remote dormant (starts on first code edit or squeal run)";
+export const DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
+
+/**
+ * Spec 026 D29.3 (row 026-70): why a keyed file of a dormant worktree with
+ * no result is not run, from its summary: the remote is dormant and a code
+ * edit or `squeal run` starts it; D21.4: a stack waiting for a lease runs
+ * it once one is free. `null` while the summary is not dormant.
+ */
+export function dormantNotRun(summary: string | undefined): string | null {
+  if (!remoteDormant(summary)) return null;
+  const pools = leaseWaitOf(summary);
+  return pools === null
+    ? "not run: the remote is dormant; a code edit or `squeal run` starts it"
+    : `not run: the remote is dormant, waiting for a lease (${pools}); it runs once one is free`;
+}
 
 /**
  * Spec 026 D21.3, D21.4 (row 026-54): the pools a stack waits on for a

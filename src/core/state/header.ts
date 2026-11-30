@@ -134,8 +134,9 @@ export function headerWith(
       ...(lane === null ? {} : { lane }),
     },
     testFilesListed,
-    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant.
-    ...(testFilesListed ? {} : dormantField(store, worktreeId)),
+    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant;
+    // D29.3 (row 026-70): kept once a dormant listing (D28) listed and keyed them.
+    ...dormantField(store, worktreeId),
     inheritedCount,
     inheritedFileLevelCount,
     ...(importedCount === 0 ? {} : { importedCount }),

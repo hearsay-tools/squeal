@@ -7,7 +7,7 @@ import type {
   StatusHeader,
   ValidityCounts,
 } from "../types/status.js";
-import { DORMANT_UNLISTED, leaseWaitUnlisted } from "./remote-status.js";
+import { DORMANT_REASON, DORMANT_UNLISTED, leaseWaitUnlisted } from "./remote-status.js";
 
 /** Checks counted apart (spec 005 D1; 001 D4: one file-level check per test file). */
 export interface CheckCounts {
@@ -153,7 +153,18 @@ export function notCurrentText(header: StatusHeader): string {
     header.runnerPartPending === true
       ? [`revision ${header.revision} is not listed yet, so test files it adds are not counted`]
       : [];
-  return `; ${[filesText(header, files, unlisted.length > 0), ...unlisted].join("; ")}`;
+  return `; ${[filesText(header, files, unlisted.length > 0), ...unlisted, ...dormantListed(header)].join("; ")}`;
+}
+
+/**
+ * Spec 026 D14.6, D29.3 (row 026-70): the clause of a listed dormant worktree after its counts,
+ * `remote dormant (starts on first code edit or squeal run)`; D21.4: or the lease it waits for.
+ */
+function dormantListed(header: StatusHeader): string[] {
+  if (header.remoteState !== "dormant") return [];
+  return header.remoteLeaseWait === undefined
+    ? [`remote ${DORMANT_REASON}`]
+    : [`remote dormant, waiting for a lease (${header.remoteLeaseWait})`];
 }
 
 function filesText(header: StatusHeader, files: ValidityCounts, unlisted: boolean): string {

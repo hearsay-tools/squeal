@@ -13,6 +13,7 @@ import type { RemoteSleepOutcome } from "../../types/daemon.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
 import type { Policy } from "../../types/policy.js";
 import { BESIDE_LANE_PREFIX, isSlowLane, type RunnerAdapter } from "../../types/runner.js";
+import type { MetaRepo } from "../../types/store.js";
 import type { RunnerHostLaunch } from "../channel.js";
 import type { HostAdapterOptions, HostPolicy } from "../protocol.js";
 import { hostedOptions } from "../vitest-host.js";
@@ -20,6 +21,7 @@ import { startRemoteHost } from "./connect.js";
 import { sharedOf } from "./coverage.js";
 import { probeDisk } from "./disk-check.js";
 import { type RemoteDormancy, remoteDormancy } from "./dormant.js";
+import { dormantLine, dormantMachine } from "./dormant-line.js";
 import { type RemoteLaneRunner, withRemoteLane } from "./lane.js";
 import type { ProvenObserved } from "./lane-proof.js";
 import { tiersText } from "./lane-tiers.js";
@@ -157,6 +159,12 @@ export interface DaemonRemoteOptions {
    * work owed meanwhile. Absent: none.
    */
   readonly onBound?: () => void;
+  /**
+   * Spec 026 D29.3 (row 026-70): the clone's store, whose record of the
+   * last verified machine (D26) a dormant summary names under
+   * `"remote-key"` (`dormantLine`). Absent: the line names no machine.
+   */
+  readonly machineRecords?: { readonly meta: MetaRepo };
   /** D21.3: how often a stack waiting for a lease reads the registry; absent, `LEASE_RETRY_MS`. For tests. */
   readonly leaseRetryMs?: number;
   /**
@@ -423,7 +431,7 @@ export function poolRemote(context: PoolContext): PoolRemote {
     if (reports.some((r) => r.state !== "asleep")) idleReleased = null;
     context.summary(
       dormancy.dormant()
-        ? `${lane.provider} ${DORMANT_TEXT}`
+        ? dormantLine(lane.provider, dormantMachine(options.machineRecords, context.key, lane))
         : idleReleased !== null && !released
           ? idleReleasedLine(idleReleased)
           : remoteSummaryLine({

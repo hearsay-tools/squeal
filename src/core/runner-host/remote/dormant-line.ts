@@ -1,0 +1,40 @@
+import type { MetaRepo } from "../../types/store.js";
+import { verifiedMachine } from "./machine-record.js";
+import type { LanePool } from "./pools.js";
+import { type MachineCore, machineText } from "./remote-key.js";
+import { DORMANT_TEXT } from "./summary.js";
+
+/*
+ * Spec 026 D29.3 (row 026-70): the summary line of a dormant pool. Under
+ * `"remote-key"` it names the machine the worktree's keys are for, the
+ * clone's record of the last one a connect verified (D26.3):
+ * `agent37 (linux/x64, Node v26.13.0, dormant): starts on first code edit
+ * or squeal run`; with no record, or under `"match-local"`, whose keys are
+ * this machine's, `agent37 dormant: starts on first code edit or squeal
+ * run` as before. Both match `remoteDormant` (`remote-status.ts`), so a
+ * listing wait settles at once.
+ */
+
+/** The dormant summary line of `provider`; `machine`: the one its keys are for. */
+export function dormantLine(provider: string, machine: MachineCore | null): string {
+  if (machine === null) return `${provider} ${DORMANT_TEXT}`;
+  const starts = DORMANT_TEXT.slice("dormant: ".length);
+  return `${provider} (${machineText(machine)}, dormant): ${starts}`;
+}
+
+/**
+ * D26.3, D29.3: the machine `lane`'s keys are for while dormant: its record
+ * in `records` under `"remote-key"`; `null` under `"match-local"`, with no
+ * record, or with no store to read. `key` is the repository's `remote.json`
+ * key, which names a legacy entry's pool.
+ */
+export function dormantMachine(
+  records: { readonly meta: MetaRepo } | undefined,
+  key: string,
+  lane: LanePool,
+): MachineCore | null {
+  if (records === undefined || lane.environmentMode !== "remote-key") return null;
+  // `verifiedMachine` reads only the stack's pools; this lane is a stack of one.
+  const stack = { pools: [lane], start: "on-demand", whenFull: "wait" } as const;
+  return verifiedMachine(records, { key, stack })?.machine ?? null;
+}

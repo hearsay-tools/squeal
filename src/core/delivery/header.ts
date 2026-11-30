@@ -86,6 +86,19 @@ export function dormantText(command: string): string {
 }
 
 /**
+ * Spec 026 D29.3 (row 026-70): the dormant clause of a listed worktree, beside its counts: the
+ * files a dormant listing left unknown are not run until something starts the remote, and what
+ * does; D21.4: a stack waiting for a lease says so. Empty when listed and not dormant, and
+ * before the listing, whose line says it (`unlistedLine`).
+ */
+function dormantListedText(header: StatusHeader, command: string): string {
+  if (header.testFilesListed === false || header.remoteState !== "dormant") return "";
+  return header.remoteLeaseWait === undefined
+    ? ` The remote is dormant: \`${command} run\` or a code edit starts it.`
+    : ` The remote is dormant, waiting for a lease (${header.remoteLeaseWait}); runs start once one is free.`;
+}
+
+/**
  * `Revision 12 (changed src/a.ts): `, which both forms start with. Row 005-94: no `· sha + N,
  * dirty` in a hook; `squeal status` names the commit.
  */
@@ -132,7 +145,7 @@ function incompleteText(header: StatusHeader, command: string): string {
 function fullLine(header: StatusHeader, command: string): string | null {
   const unlisted = unlistedLine(header, command);
   if (unlisted !== null) return `${unlisted}${holdsText(header, command)}`;
-  const rest = `${incompleteText(header, command)}${daemonText(header, command)}${holdsText(header, command)}`;
+  const rest = `${dormantListedText(header, command)}${incompleteText(header, command)}${daemonText(header, command)}${holdsText(header, command)}`;
   const revision = revisionPrefix(header).slice(0, -2);
   if (rest !== "") return `${revision}:${rest}`;
   return changedText(header) === "" ? null : `${revision}.`;
@@ -201,10 +214,10 @@ function newsLine(
   if (!showsOwnCount(header, "news", told)) {
     const files = currentFilesText(header, command);
     const line = files === null ? `${revision.slice(0, -2)}.` : `${revision}${files}`;
-    return `${line}${delays}${daemonText(header, command)}`;
+    return `${line}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
   }
   const line = own === undefined ? `${revision.slice(0, -2)}.` : `${revision}${ownCountText(own)}`;
-  return `${line}${delays}${daemonText(header, command)}`;
+  return `${line}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
 }
 
 /**
