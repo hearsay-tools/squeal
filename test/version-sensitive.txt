@@ -104,6 +104,7 @@
 #   test/runners/kinds.test.ts
 #   test/scheduler/deferred-keying.test.ts
 #   test/scheduler/dormant-wake-added.test.ts
+#   test/scheduler/runner-wake.test.ts
 #   test/scheduler/stored-affected-walk.test.ts
 #   test/scheduler/wake-hint.test.ts
 #   test/slow/classify.test.ts
