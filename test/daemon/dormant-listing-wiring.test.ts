@@ -24,7 +24,7 @@ import { fakeCommonDir, open } from "../store/helpers.js";
  * aborts a call, and `idle` waits for one in flight.
  */
 
-const ENTRY = "/home/u/repo";
+const ENTRY = "/home/user/repo";
 const ARM: MachineCore = { nodeVersion: "v26.14.0", platform: "linux", arch: "arm64" };
 
 function pool(overrides: Partial<LanePool> = {}): LanePool {

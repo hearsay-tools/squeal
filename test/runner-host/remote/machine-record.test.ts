@@ -19,7 +19,7 @@ import { fakeCommonDir, open } from "../../store/helpers.js";
 
 const LINUX: MachineCore = { nodeVersion: "v26.13.0", platform: "linux", arch: "x64" };
 const ARM: MachineCore = { nodeVersion: "v26.14.0", platform: "linux", arch: "arm64" };
-const ENTRY = "/home/u/repo";
+const ENTRY = "/home/user/repo";
 
 function pool(overrides: Partial<LanePool> = {}): LanePool {
   return {
