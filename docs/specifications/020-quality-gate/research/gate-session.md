@@ -77,15 +77,16 @@ export interface BaseAsk {
   readonly groups: readonly string[]; readonly narrow: boolean;
   readonly parts: readonly NamedPart[];              // read by the CLI before, so its setup errors keep their order
   readonly budgetSeconds: number; readonly rerunStoredFailures: boolean;
-  readonly env: NodeJS.ProcessEnv;                   // read for keys and parts; never swapped
-  readonly rerunCommand: (seconds: number) => string; // its words reach the JSON report
-  readonly runners: GateRunners; readonly seams?: { hostLoad?: () => HostLoad; chunkFiles?: number };
+  readonly env: () => NodeJS.ProcessEnv;             // a reader: see "Injected values" below
+  readonly rerunCommand: () => (seconds: number) => string; // a builder; its words reach the JSON report
+  readonly runners: GateRunners; readonly seams?: () => { hostLoad?: () => HostLoad; chunkFiles?: number };
 }
 export interface FilesAsk {
   readonly root: AbsolutePath; readonly files: readonly RelativePath[]; readonly budgetSeconds: number;
   readonly env?: NodeJS.ProcessEnv; readonly tempDir?: AbsolutePath;
   readonly store: boolean; readonly rerunFailures: boolean;
-  readonly runners: GateRunners; readonly seams?: { hostLoad?: () => HostLoad; chunkFiles?: number };
+  readonly hears?: ReadonlySet<FilesEvent["kind"]>;  // the kinds the listener owns; absent, all
+  readonly runners: GateRunners; readonly seams?: () => { hostLoad?: () => HostLoad; chunkFiles?: number };
 }
 
 export type GateEvent =
@@ -179,6 +180,27 @@ For `squeal code --base`, in order: the report fd and the parent pid from the en
 For the files-only run: the environment copied; the worktree policy's allowlist compared with it (may throw); the environment held; `mergeBase HEAD` and the base policy; its problems through `note`; the scope (may throw); the durations store opens; with `store` off the runs alone; otherwise the stores open, the runs as above without selection, estimate, overruns, teardown or log, with `run-ended` and `keep-decided` writing the completion record; the read count; the keep with its notes; the kept and not-kept sets; the durations store closes; the environment restored.
 
 Two differences between the drivers the pins must hold: the base run closes the durations store before its report and the files-only run after its keep; the base run reads an environment object it is given and never swaps `process.env`, the files-only run swaps it.
+
+### Injected values (added 2026-12-01, after review 0.1.696 failed twice)
+
+A read of a value the caller injects is a moment too, not only a read of the process. The 0.1.694 base driver took `io.env ?? process.env` after the base policy was read and the durations store opened; the first build of row 020-71 took it while it built the ask, before the session ran. A caller that changes the environment in between (the review's probe did so from the first policy warning) got another rerun command in stderr and in `budget.rerun.command`. The first repair moved the command's build and left the reference early; the re-review proved that half too. So the ask carries readers the session calls at the old place, and the pins log every such read in the ordered log.
+
+Every read, in both drivers, at 0.1.694 and in the candidate (taken from a run of the pins on each):
+
+| Value | 0.1.694 | Candidate | Pin |
+|---|---|---|---|
+| `io.cwd` (base) | first, before the worktree root | the same | `code-gate-moments.test.ts`, "the injected values" |
+| `io.env` for the stores (base) | after the base policy's problems print and the durations store opens; never on a refusal before | `BaseAsk.env()`, called by the session at that place | the same pin; "a scope usage error: takes the working directory and nothing else" |
+| `io.env` for the rerun command, then the session marker in it (base) | next, as the collector's options are built | `BaseAsk.rerunCommand()`, called there | the same two pins |
+| `io.hostLoad`, `io.chunkFiles` (base) | last of the collector's options, before the adapters open | `BaseAsk.seams()`, called there (the first build read them with the ask) | the same two pins |
+| `io.now` (base) | at the report, after the adapters close | the same | "the injected values" |
+| `io.env` for the report's two commands (base) | before the report's first line, and after its last | the same | "the injected values" |
+| `io.stderr` (base) | read at each note, policy problem and overrun line; taken once, as the options are built, for the selection, the estimate and a `prepare`'s output | read at each line for every kind (the first build took it once, before the session) | none: a difference only if the caller replaces `io.stderr` between the options and one of those three prints |
+| the call's `env`, `tempDir` (files) | copied first, before the policy's allowlist is read | the same | `code-gate-files-moments.test.ts`, "the call's environment and seams" |
+| the call's `hostLoad`, `chunkFiles` (files) | among the collector's options, after the checkout's policy is read | `FilesAsk.seams()`, called there (the first build read them before the environment hold) | the same pin |
+| the call's `root`, `files`, `budgetSeconds`, `adapters`, `store`, `rerunFailures`, `note`, `output`, `progress` (files) | read as the old body reached each | read once, when the call starts | none: plain arguments of one call; no state of the process or the host stands behind them |
+
+The rule for briefs (process step 6, "what a first review catches"): a row that moves a driver lists every read of an injected value (`io.env`, `io.cwd`, `io.now`, a seam that stands for host state) as its own moment, beside the reads of the stores, the clock and the process, and its pin logs each one.
 
 ## Tests: replace, don't layer
 
