@@ -1868,6 +1868,10 @@ var WATCHER_TIMINGS = {
 // src/core/status/feed-late.ts
 var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
 
+// src/core/status/remote-status.ts
+var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
+var DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
+
 // src/core/types/store-records.ts
 var CONSUMER_EXPIRY_MS = 12 * 60 * 60 * 1e3;
 var HOOK_TIMEOUT_MS = 2e3;

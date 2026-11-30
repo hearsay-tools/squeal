@@ -8215,8 +8215,10 @@ function readRemoteSummary(store, worktreeId) {
   return text2 === null || text2 === "" ? void 0 : text2;
 }
 function remoteDormant(summary) {
-  return summary !== void 0 && /^\S+ dormant: /.test(summary);
+  return summary !== void 0 && /^\S+ (?:dormant|\([^()]*, dormant\)): /.test(summary);
 }
+var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
+var DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
 function leaseWaitOf(summary) {
   const match = summary === void 0 ? null : /^\S+ dormant: waiting for lease: (.*)$/.exec(summary);
   return match === null ? null : match[1] ?? "";
@@ -10457,8 +10459,9 @@ function headerWith(store, worktreeId, keys, partOf) {
       ...lane === null ? {} : { lane }
     },
     testFilesListed,
-    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant.
-    ...testFilesListed ? {} : dormantField(store, worktreeId),
+    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant;
+    // D29.3 (row 026-70): kept once a dormant listing (D28) listed and keyed them.
+    ...dormantField(store, worktreeId),
     inheritedCount,
     inheritedFileLevelCount,
     ...importedCount === 0 ? {} : { importedCount },
@@ -12864,7 +12867,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.679";
+  if (true) return "0.1.680";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

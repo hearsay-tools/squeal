@@ -1,5 +1,5 @@
 {
   "name": "squeal",
-  "version": "0.1.679",
+  "version": "0.1.680",
   "description": "Continuous validation for coding agents: test transitions at tool boundaries, honest status on demand."
 }

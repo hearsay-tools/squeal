@@ -8414,8 +8414,10 @@ function readRemoteSummary(store, worktreeId) {
   return text2 === null || text2 === "" ? void 0 : text2;
 }
 function remoteDormant(summary) {
-  return summary !== void 0 && /^\S+ dormant: /.test(summary);
+  return summary !== void 0 && /^\S+ (?:dormant|\([^()]*, dormant\)): /.test(summary);
 }
+var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
+var DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
 function leaseWaitOf(summary) {
   const match = summary === void 0 ? null : /^\S+ dormant: waiting for lease: (.*)$/.exec(summary);
   return match === null ? null : match[1] ?? "";
@@ -10754,8 +10756,9 @@ function headerWith(store, worktreeId, keys, partOf) {
       ...lane === null ? {} : { lane }
     },
     testFilesListed,
-    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant.
-    ...testFilesListed ? {} : dormantField(store, worktreeId),
+    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant;
+    // D29.3 (row 026-70): kept once a dormant listing (D28) listed and keyed them.
+    ...dormantField(store, worktreeId),
     inheritedCount,
     inheritedFileLevelCount,
     ...importedCount === 0 ? {} : { importedCount },
@@ -13680,7 +13683,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.679";
+  if (true) return "0.1.680";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -14414,6 +14417,10 @@ function unlistedLine(header, command) {
 function dormantText(command) {
   return `Tests not listed: remote dormant (starts on first code edit or squeal run). \`${command} status --wait 60000 <path>...\` on a code path wakes it and waits for its files.`;
 }
+function dormantListedText(header, command) {
+  if (header.testFilesListed === false || header.remoteState !== "dormant") return "";
+  return header.remoteLeaseWait === void 0 ? ` The remote is dormant: \`${command} run\` or a code edit starts it.` : ` The remote is dormant, waiting for a lease (${header.remoteLeaseWait}); runs start once one is free.`;
+}
 function revisionPrefix(header) {
   return `Revision ${header.revision}${changedText(header)}: `;
 }
@@ -14434,7 +14441,7 @@ function incompleteText(header, command) {
 function fullLine(header, command) {
   const unlisted2 = unlistedLine(header, command);
   if (unlisted2 !== null) return `${unlisted2}${holdsText2(header, command)}`;
-  const rest = `${incompleteText(header, command)}${daemonText(header, command)}${holdsText2(header, command)}`;
+  const rest = `${dormantListedText(header, command)}${incompleteText(header, command)}${daemonText(header, command)}${holdsText2(header, command)}`;
   const revision = revisionPrefix(header).slice(0, -2);
   if (rest !== "") return `${revision}:${rest}`;
   return changedText(header) === "" ? null : `${revision}.`;
@@ -14464,10 +14471,10 @@ function newsLine(header, command, told) {
   if (!showsOwnCount(header, "news", told)) {
     const files2 = currentFilesText(header, command);
     const line2 = files2 === null ? `${revision.slice(0, -2)}.` : `${revision}${files2}`;
-    return `${line2}${delays}${daemonText(header, command)}`;
+    return `${line2}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
   }
   const line = own === void 0 ? `${revision.slice(0, -2)}.` : `${revision}${ownCountText(own)}`;
-  return `${line}${delays}${daemonText(header, command)}`;
+  return `${line}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
 }
 function showsOwnCount(header, form, told) {
   return form === "news" && header.testFilesListed !== false && told.countsOwed === void 0;
