@@ -42,4 +42,4 @@ Use `TEMPLATE.md` for a new spec. Reference code by commit hash or PR number; do
 | 026 | Tiered local checks and cloud sandboxes (cheap checks on edit with heavy tests on demand / pre-PR or over remote providers `ssh`, `command`, and `agent37` EU `vm`; the human, 2026-11-23) | shipped (0.1.616–0.1.623) |
 | 027 | Docker execution (per-batch slot isolation and env templating; container runner-host over `docker exec -i` with Node 22.19+, `dev:inode` mount proof, and `build-content` default / `image-id` opt-in keying; the human, 2026-11-26) | approved |
 | 028 | Jest runner (Jest 29/30 adapter implementing `RunnerAdapter` and the Spec 016 kit, VM `runtime` observer, multi-project discovery, subprocess then recycled warm host; the human, 2026-11-26) | approved |
-| 029 | Proxmox remote provider (built-in Proxmox VE provider for LXC and QEMU clone-from-template lifecycle behind Spec 026's `RemoteMachineProvider` seam; the human, 2026-11-30) | draft |
+| 029 | Proxmox remote provider (built-in Proxmox VE provider for LXC and QEMU clone-from-template lifecycle behind Spec 026's `RemoteMachineProvider` seam; the human, 2026-11-30) | approved |

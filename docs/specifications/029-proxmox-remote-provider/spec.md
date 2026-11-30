@@ -1,6 +1,6 @@
 # Proxmox remote provider
 
-Stage: draft (awaiting human review). Written 2026-12-01 from `research/proxmox-api-and-live.md` (row 029-01) and `research/provider-seam-and-bootstrap.md` (row 029-02), after the human asked to add Proxmox VE as a built-in remote provider alongside `agent37` supporting both LXC containers and QEMU VMs cloned from a template.
+Stage: approved (the human, 2026-12-01: "Approve and build", slow disk "Warn, no replace", VM sleep configurable via `providerConfig.sleep`; clarified LXC `POST /nodes/{node}/lxc` vs `clone` key injection). Written 2026-12-01 from `research/proxmox-api-and-live.md` (row 029-01) and `research/provider-seam-and-bootstrap.md` (row 029-02), after the human asked to add Proxmox VE as a built-in remote provider alongside `agent37` supporting both LXC containers and QEMU VMs cloned from a template.
 
 ## Problem
 
@@ -275,10 +275,8 @@ Add a concise Proxmox section to Squeal's remote documentation / skill reference
 
 ## Open questions
 
-1. **Approval & build order:** Approve Spec 029 (D1 to D10) and run Wave 1 (seam traits, shared bootstrap, dynamic-IP `wake()`) -> Wave 2 (`proxmox` provider) -> Wave 3 (E2E, docs, live dogfood)? (Owner: human.)
-2. **LXC SSH key contract:** Confirm that LXC clone-from-template requires the user's SSH public key baked into the LXC template (since Proxmox VE API rejects `ssh-public-keys` on LXC clones), rather than creating fresh LXCs from an `ostemplate` tarball (42 s cold bootstrap)? (Owner: human.)
-3. **QEMU default idle sleep:** Confirm `hibernate` (`suspend todisk=1`: 5 to 10 s sleep freeing full RAM, 3.1 to 3.9 s wake, temporary RAM-sized state volume on guest storage removed on resume) as default for QEMU VMs, or prefer `stop` (0.3 s sleep, 13 s reboot, zero extra storage)? (Owner: human.)
-4. **Slow-disk default:** Confirm `onSlowDisk: "warn"` with `replaceOnSlowDisk: false` for `proxmox` (recommended because a replacement clone lands on the same host storage), or prefer `onSlowDisk: "refuse"` without replacement? (Owner: human.)
+1. **LXC `ostemplate` create mode (follow-up option):** Proxmox VE API accepts `ssh-public-keys` on `POST /nodes/{node}/lxc` (creating a fresh container from an `ostemplate` tarball, ~42 s cold bootstrap), but does not accept it on `POST /nodes/{node}/lxc/{vmid}/clone` or `PUT /nodes/{node}/lxc/{vmid}/config`. Wave 2 ships clone-from-template (pre-baked public key in LXC template, 1 s linked clone); adding an optional `ostemplate` create mode later is additive if the human wants it. (Owner: human.)
+2. **QEMU default `sleep` value:** `providerConfig.sleep` is user-configurable (`"hibernate" | "pause" | "stop" | "shutdown"` on QEMU, `"stop" | "shutdown"` on LXC). Spec defaults to `"hibernate"` on QEMU (3.1 to 3.9 s wake, frees RAM, temporary state volume) and `"stop"` on LXC; easy to flip default before Wave 2 if the human prefers `"stop"`. (Owner: human.)
 
 ## References
 
