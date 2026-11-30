@@ -34,7 +34,7 @@ export interface InstallCheck {
  * when the stamp moves.
  */
 export class InstallStamps {
-  /** Absolute directories and their installed lockfiles, as the last `check` found them. */
+  /** Absolute directories and their installed lockfiles, as last discovered. */
   #dirs: { readonly dir: AbsolutePath; readonly lockfile: AbsolutePath | null }[] = [];
   #last: InstallCheck | null = null;
   /** The stamp `takeChange` saw last; `null` before its first call. */
@@ -44,15 +44,11 @@ export class InstallStamps {
 
   /** Before a tier: the stamp and, when it moved since the last check, the wait decided again. */
   async check(): Promise<InstallCheck> {
-    const stamp = await this.stamp();
-    if (this.#last?.stamp === stamp) return this.#last;
+    if (this.#last !== null && (await this.stamp()) === this.#last.stamp) return this.#last;
     const missing = await missingInstall(this.root);
-    this.#dirs = [];
-    for (const relative of await installDirs(this.root)) {
-      const dir = join(this.root, relative);
-      this.#dirs.push({ dir, lockfile: (await findInstalledLockfile(dir, dir))?.path ?? null });
-    }
-    this.#last = { stamp: await this.stamp(), missing };
+    const dirs = await this.#discoverDirs();
+    this.#dirs = dirs;
+    this.#last = { stamp: await this.#readStamp(dirs), missing };
     return this.#last;
   }
 
@@ -69,9 +65,30 @@ export class InstallStamps {
     return moved;
   }
 
-  /** One directory listing and stats; no file is read. */
+  /**
+   * One directory listing and stats; discovers the install directories once
+   * before the first `check()`, so a stamp taken before `check()` (such as the
+   * dormant listing's baseline) matches the one after it when nothing changed.
+   */
   async stamp(): Promise<string> {
-    const dirs = this.#dirs.length > 0 ? this.#dirs : [{ dir: this.root, lockfile: null }];
+    if (this.#dirs.length === 0) this.#dirs = await this.#discoverDirs();
+    return this.#readStamp(this.#dirs);
+  }
+
+  async #discoverDirs(): Promise<
+    { readonly dir: AbsolutePath; readonly lockfile: AbsolutePath | null }[]
+  > {
+    const dirs: { readonly dir: AbsolutePath; readonly lockfile: AbsolutePath | null }[] = [];
+    for (const relative of await installDirs(this.root)) {
+      const dir = join(this.root, relative);
+      dirs.push({ dir, lockfile: (await findInstalledLockfile(dir, dir))?.path ?? null });
+    }
+    return dirs;
+  }
+
+  async #readStamp(
+    dirs: readonly { readonly dir: AbsolutePath; readonly lockfile: AbsolutePath | null }[],
+  ): Promise<string> {
     const parts = await Promise.all(
       dirs.map(async ({ dir, lockfile }) => {
         const paths = [join(dir, "package.json"), ...(lockfile === null ? [] : [lockfile])];
