@@ -97,6 +97,13 @@ export interface ShareLease {
   /** The heartbeat stopped and the lease forgotten here, the registry left as it is. */
   drop(): void;
   /**
+   * Review 0.1.676 B1: `key`'s machine claimed `deleting` in one edit,
+   * only while it is still this worktree's: leased to it, or unleased with
+   * it as the last worktree. The record claimed, which the caller releases
+   * and forgets (`forgettingClaim`); `null` when another worktree took it.
+   */
+  claimRemoval(key: Key): Promise<MachineRecord | null>;
+  /**
    * D15.5, D15.6: the held lease let go as `status` (none held: only the
    * keep cap of `key`'s group runs); the records the keep cap claimed
    * `deleting`, which the caller releases (`releaseEvicted`).
@@ -190,6 +197,18 @@ export function shareLease(options: ShareLeaseOptions): ShareLease {
     confirmed: (id) => held === id && options.now() - confirmedAt <= options.heartbeatMs,
     held: () => held,
     drop,
+    async claimRemoval(key) {
+      drop();
+      let claimed: MachineRecord | null = null;
+      await changeMachinesSoon(env, (machines) =>
+        machines.map((m) => {
+          if (m.provider !== key.provider || m.id !== key.id || !removable(m, owner)) return m;
+          claimed = { ...m, status: "deleting", lease: null };
+          return claimed;
+        }),
+      );
+      return claimed;
+    },
     async release(key, status) {
       drop();
       // D19.6: the slot goes in the lease's edit.
@@ -232,6 +251,17 @@ export function recordingAcquired(record: MachineRecord, stale: MachineRecord | 
       before === undefined ? record : { ...record, createdAt: before.createdAt },
     ];
   };
+}
+
+/**
+ * B1: whether `m` is still `owner`'s to remove: not claimed `deleting`,
+ * and leased to it, or unleased with its worktree the last to hold it.
+ * A machine another worktree claimed since is that worktree's.
+ */
+function removable(m: MachineRecord, owner: LeaseOwner): boolean {
+  if (m.status === "deleting") return false;
+  if (m.lease != null) return ownedBy(m.lease, owner);
+  return (m.lastWorktreeId ?? m.worktreeId) === owner.worktreeId;
 }
 
 /** The edit that drops the record of `key`'s machine. */

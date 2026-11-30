@@ -9,6 +9,7 @@ import { claimBeforeUse } from "./machine-claim.js";
 import {
   changeMachinesSoon,
   forgetMachine,
+  forgettingClaim,
   readMachines,
   recordMachine,
   updateMachine,
@@ -89,7 +90,10 @@ import { closeMaster, controlSocket, multiplexed, type SshTarget } from "./ssh.j
  * within `replacementBudget`: once per check, a bounded number an hour. A slow
  * machine stays the share's, and tracked, until its removal succeeded:
  * when it fails the machine is refused, not replaced, and the daemon's
- * exit, which waits for a removal in flight, removes it again.
+ * exit, which waits for a removal in flight, removes it again. Review
+ * 0.1.676 B1: only through the worktree's registry claim on it, so a
+ * machine another worktree claimed after an idle sleep stays that
+ * worktree's; a later healthy measure drops the removal.
  *
  * Row 026-20 (lessons O1): the daemon's exit aborts the acquire in flight
  * (`MachineRequest.signal`); a provider deletes a machine it created then.
@@ -614,6 +618,8 @@ export function shareMachine(options: ShareOptions): MachineShare {
       return;
     }
     if (judged.kind !== "slow") {
+      // B1: a disk within its limit again leaves nothing for the exit to remove.
+      if (unremoved === m) unremoved = null;
       if (judged.kind === "healthy") {
         request.log(`remote machine ${m.id}: disk ${judged.probe.medianMs.toFixed(2)} ms/sync`);
         diskNote(m, null);
@@ -736,6 +742,36 @@ export function shareMachine(options: ShareOptions): MachineShare {
   };
 
   /**
+   * Review 0.1.676 B1: a slow machine whose removal failed, removed at the
+   * exit only through the worktree's registry claim (`claimRemoval`): when
+   * another worktree claimed it since, its lease and record stand and the
+   * exit goes on as for a machine not held (false). Claimed, it is removed
+   * and forgotten; a removal that fails again leaves it `deleting`, for the
+   * next prune.
+   */
+  const removeAtExit = async (m: RemoteMachine): Promise<boolean> => {
+    unremoved = null;
+    const claim = await lease.claimRemoval(m).catch((error: unknown) => {
+      request.log(`remote machine ${m.id}: not claimed for removal: ${String(error)}`);
+      return null;
+    });
+    if (claim === null) {
+      request.log(`remote machine ${m.id} not removed at the exit: another worktree holds it`);
+      return false;
+    }
+    try {
+      await m.release("worktree-removed");
+    } catch (error) {
+      request.log(`remote machine ${m.id} not removed, left to the next prune: ${String(error)}`);
+      return true;
+    }
+    await changeMachinesSoon(registry, forgettingClaim(claim)).catch((error: unknown) => {
+      request.log(`remote machines file not written: ${String(error)}`);
+    });
+    return true;
+  };
+
+  /**
    * D15.6: the exit of a share whose machine is leased (or none reached,
    * a claim held): the machine released `daemon-exit` while still the
    * worktree's, or removed after a failed removal; then, in one edit, the
@@ -751,18 +787,13 @@ export function shareMachine(options: ShareOptions): MachineShare {
       const at = socket(m);
       if (at !== null) await closeMaster(m.ssh, at);
     }
-    const removed = m !== null && unremoved === m;
-    if (m !== null && (ours || removed)) {
-      try {
-        await m.release(removed ? "worktree-removed" : "daemon-exit");
-        if (removed) {
-          lease.drop();
-          await changeMachinesSoon(registry, forgettingMachine(m));
-          return;
-        }
-      } catch (error) {
+    // B1: a machine the registry no longer gives this worktree to remove is not released either.
+    const retained = m !== null && unremoved === m;
+    if (retained && (await removeAtExit(m))) return;
+    if (m !== null && ours && !retained) {
+      await m.release("daemon-exit").catch((error: unknown) => {
         request.log(`remote machine ${m.id} not released: ${String(error)}`);
-      }
+      });
     }
     const of = m ?? { provider: provider.kind, id: held as string };
     const evicted = await lease.release(of, "detached").catch((error: unknown) => {

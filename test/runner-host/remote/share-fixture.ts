@@ -113,6 +113,8 @@ export interface FakeCloud {
   readonly leasedAtAcquire: (string | null)[];
   /** How long a release `unused` takes, ignoring its signal; default none. */
   unusedMs: number;
+  /** How many releases `worktree-removed` fail first, as a provider's HTTP 503 would; default none. */
+  removalFails: number;
   /** Read at `acquire`: the registry's lease of the claimed machine. */
   leaseOf: (id: string) => string | null;
 }
@@ -121,6 +123,7 @@ export const cloud: FakeCloud = {
   calls: [],
   leasedAtAcquire: [],
   unusedMs: 0,
+  removalFails: 0,
   leaseOf: () => null,
 };
 let made = 0;
@@ -130,6 +133,7 @@ export function resetCloud(leaseOf: (id: string) => string | null): void {
   cloud.calls.length = 0;
   cloud.leasedAtAcquire.length = 0;
   cloud.unusedMs = 0;
+  cloud.removalFails = 0;
   cloud.leaseOf = leaseOf;
 }
 
@@ -148,6 +152,10 @@ function fakeMachine(kind: string, id: string): RemoteMachine {
     },
     release: async (reason) => {
       cloud.calls.push(`release ${id} ${reason}`);
+      if (reason === "worktree-removed" && cloud.removalFails > 0) {
+        cloud.removalFails--;
+        throw new Error("HTTP 503 Service Unavailable");
+      }
       if (reason === "unused" && cloud.unusedMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, cloud.unusedMs));
       }

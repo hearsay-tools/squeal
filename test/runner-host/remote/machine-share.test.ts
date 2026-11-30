@@ -485,12 +485,13 @@ describe("a slow machine's removal (review 0.1.620 B2)", () => {
     expect(s.tracked()).toEqual([]);
   });
 
-  it("keeps it tracked when the exit's removal fails too", async () => {
+  it("keeps it tracked, claimed deleting for the next prune, when the exit's removal fails too", async () => {
     const s = slowShare({ releaseFails: 2 });
     expect(keptRefusal((await s.check()).error)).toBe(true);
     await s.share.release();
     expect(s.reasons()).toEqual(["worktree-removed", "worktree-removed"]);
-    expect(s.tracked()).toMatchObject([{ status: "detached" }]);
+    // Review 0.1.676 B1: no other worktree claims it meanwhile.
+    expect(s.tracked()).toMatchObject([{ status: "deleting", lease: null }]);
   });
 
   it("lets the daemon's exit wait for a removal in flight, and releases nothing twice", async () => {
