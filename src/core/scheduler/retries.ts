@@ -13,6 +13,7 @@ import { recordRunRemote, remoteOf } from "../retry/remote.js";
 import { loadRetryNoteText } from "../retry/text.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { RunReport } from "../types/runner.js";
+import type { Store } from "../types/store.js";
 import type { ResultRecord } from "../types/store-records.js";
 import { NOTHING_CHANGED, type SchedulerContext } from "./context.js";
 import type { FileState } from "./files.js";
@@ -91,6 +92,20 @@ export function retryRequest(): Request<void> {
         "instead of waiting for the lane's next planning",
     },
   };
+}
+
+/**
+ * Spec 026 D14.5 (row 026-61): whether the store holds a pending request
+ * for a file this worktree lists, at the file's key or at any key while the
+ * file has none (deferred keying, D1.2). It errs toward a wake: the wake's
+ * catch-up keys the file, and `takeRetries` decides whether it runs now.
+ */
+export function retryOwed(store: Store, ledger: Ledger): boolean {
+  return readRetries(store).some((request) => {
+    if (request.end !== null) return false;
+    const file = ledger.file(request.testFile);
+    return file !== undefined && (file.key === null || file.key === request.key);
+  });
 }
 
 /** A queued retry whose request was withdrawn leaves the queue, unless its 001-171 re-run is still to come. */

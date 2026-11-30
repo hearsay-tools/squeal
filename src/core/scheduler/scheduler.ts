@@ -95,7 +95,7 @@ import { RequestIntake } from "./request-intake.js";
 import { focusRequest, groupRequest, promoteRequest } from "./request-intake-requests.js";
 import { RequestProgress } from "./request-progress.js";
 import { RERUN_CAP } from "./rerun.js";
-import { retryRequest, takeRetries } from "./retries.js";
+import { retryOwed, retryRequest, takeRetries } from "./retries.js";
 import { ALL_RUNNERS, type RunnerGate } from "./runner-gate.js";
 import { RunnerWork } from "./runner-work.js";
 import { busyLanes } from "./slots.js";
@@ -1333,6 +1333,20 @@ class TierScheduler implements Scheduler {
     return this.#intake.take(
       importRequest(projects, imports, () => this.#runnerWork.queueObserved(), waits),
     );
+  }
+
+  /**
+   * Spec 026 D14.5 as amended 2026-11-30 (row 026-61): the retry request
+   * after a CI import (`requestImports` first). While runner work is
+   * deferred (D1.2, D14.2) the import is no wake: the pass that keys the
+   * files adopts its results, and only a request in the store for a file
+   * listed here wakes (`retryOwed`), as `squeal retry` does.
+   */
+  requestImportRetries(): Promise<void> {
+    const context = this.#context;
+    const ledger = this.#ledger;
+    const owed = context !== null && ledger !== null && retryOwed(context.store, ledger);
+    return !this.#runnerDeferred() || owed ? this.requestRetries() : Promise.resolve();
   }
 
   status(): SchedulerStatus {
