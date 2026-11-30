@@ -131,3 +131,10 @@ export function othersWaitingForSlot(
     return stat !== undefined && now - stat.mtimeMs < SLOT_WAITER_FRESH_MS;
   });
 }
+
+/**
+ * Spec 026 D27.3 (row 026-66): the host-wide 1-slot permit of the dormant
+ * listing, in the slot's base directory (`slowSlotDir()`). Not a group's
+ * file, so no slot or `Slow slot:` reader counts it.
+ */
+export const DORMANT_LISTING_LOCK_FILE = "dormant-listing.lock";

@@ -165,6 +165,37 @@ function nodeTestRunner(
   );
 }
 
+/** What `localNodeTestAdapter` takes: the daemon's options a listing reads. */
+export type LocalNodeTestOptions = Pick<
+  NodeTestRunnersOptions,
+  "root" | "tempDir" | "childEnv" | "tierSize" | "inputs" | "host" | "note"
+>;
+
+/**
+ * Spec 026 D27.1 (row 026-66): a dedicated node:test adapter of `project`
+ * on this machine for the dormant listing, in a runner host of its own when
+ * the daemon has one. Not behind `createRecoveringRunner`, whose `close()`
+ * is final and whose errors become notes, nor on the remote lane; no
+ * coverage and no closures. The caller closes it. `note` is what the
+ * adapter tells; the listing passes its log (D27.5: no note).
+ */
+export function localNodeTestAdapter(
+  project: NodeTestProject,
+  options: LocalNodeTestOptions,
+): Promise<RunnerAdapter> {
+  const adapterOptions: NodeTestAdapterOptions = {
+    root: options.root,
+    note: options.note,
+    concurrency: options.tierSize,
+    tempDir: options.tempDir,
+    ...(options.inputs === undefined ? {} : { inputs: options.inputs }),
+    ...(options.childEnv === undefined ? {} : { childEnv: options.childEnv }),
+  };
+  return options.host === undefined
+    ? createNodeTestAdapter(project, adapterOptions)
+    : createHostedNodeTest(options.host, project, adapterOptions);
+}
+
 /**
  * What a remote host of `project` starts with (spec 026 D8.2), as a local
  * one's (`createHostedNodeTest`): coverage stays off there (021 D12), and
