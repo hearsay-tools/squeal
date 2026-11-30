@@ -14,17 +14,12 @@ import { resolveCommonDir } from "../core/fs/git-layout.js";
 import type { CommitReadRequest, CommitWakeRequest } from "../core/types/commit-ask.js";
 import type { AbsolutePath, RelativePath } from "../core/types/common.js";
 import { DAEMON_SOCKET_TIMEOUT_MS, type RunGroupPathsRequest } from "../core/types/daemon.js";
+import { type StartCommit, serveWait, spawnCommitDaemon } from "./commit-daemon/start.js";
 import { daemonSocket } from "./daemon-access.js";
 import { takenRequest } from "./run-group.js";
 import { joinRequestAt, type RecordedJoins, recordedAt } from "./status-at-join.js";
 import { askNow, type NowAsked } from "./status-at-now-ask.js";
-import {
-  quietStart,
-  type StartCommit,
-  serveWait,
-  spawnCommitDaemon,
-  worktreeStops,
-} from "./status-at-start.js";
+import { quietStart, worktreeStops } from "./status-at-start.js";
 import { askWithin, socketBound } from "./wait/socket.js";
 import { runWait } from "./wait/wait.js";
 

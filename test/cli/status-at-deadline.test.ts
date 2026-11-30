@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { dirname } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
+import type { Started } from "../../src/cli/commit-daemon/start.js";
 import { type AtDaemons, realDaemons } from "../../src/cli/status-at-daemons.js";
 import { RECORD_WAIT_MS } from "../../src/cli/status-at-queue.js";
-import type { Started } from "../../src/cli/status-at-start.js";
 import {
   ensureCommitWorktree,
   removeCommitWorktree,
