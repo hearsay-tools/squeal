@@ -77,11 +77,10 @@ describe("proof green-daemon post-ask wording pins (row 023-95)", () => {
   });
 
   it("W12 proof: folder reader with only another tree's result reads unknown with ownOnly reason", async () => {
-    const reason = storedReason("test/fixtures/");
     const repo = proofRepo();
     await seedRedFailure(repo.f, repo.base, repo.head, TEST, true);
     const { tree, ports } = mockDaemons(repo.f, {
-      ownOnly: [{ ref: TEST, reason }],
+      ownOnly: [{ ref: TEST, reason: storedReason("test/fixtures/") }],
       onWait: () => putResult(repo.f, TEST, KEY_A, { worktreeId: CALLER_WT }),
     });
     putKeyRow(repo.f, tree, TEST, KEY_A);
@@ -94,7 +93,8 @@ describe("proof green-daemon post-ask wording pins (row 023-95)", () => {
     );
     expect(res.files[0]?.green, res.why).toMatchObject({
       end: "unknown",
-      reason,
+      reason:
+        "needs test/fixtures/: its stored result ran in another worktree, whose listing of it is not recorded",
       from: null,
       stored: false,
       runs: 0,

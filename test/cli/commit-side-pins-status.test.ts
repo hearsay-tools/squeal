@@ -167,16 +167,19 @@ describe("status --at commit-daemon wording pins W1-W13 (row 023-95)", () => {
 
   it("W12 status: folder reader with only another tree's result", async () => {
     const repo = twoCommitRepo();
-    const reason = storedReason("test/fixtures/");
     const { ports } = mockDaemons(repo.f, {
-      ownOnly: [{ ref: TEST, reason }],
+      ownOnly: [{ ref: TEST, reason: storedReason("test/fixtures/") }],
       onAsk: (t) => {
         putKeyRow(repo.f, t, TEST, KEY_A);
         putResult(repo.f, TEST, KEY_A, { worktreeId: CALLER_WT });
       },
     });
     const res = await runDaemon(repo, ports);
-    expect(atOf(res.out, TEST.path), res.err).toEqual({ state: "not comparable", reason });
+    expect(atOf(res.out, TEST.path), res.err).toEqual({
+      state: "not comparable",
+      reason:
+        "needs test/fixtures/: its stored result ran in another worktree, whose listing of it is not recorded",
+    });
   });
 
   it("W13 status: row gone after the ask reads as unlisted (W2)", async () => {
