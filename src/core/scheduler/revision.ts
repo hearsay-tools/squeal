@@ -7,7 +7,8 @@ import type { FileChange, Revision } from "../types/revision.js";
 import type { InvalidatedPath, RunnerClosure, RunnerEnvironment } from "../types/runner.js";
 import { NOTHING_CHANGED, type SchedulerContext, tryRunner } from "./context.js";
 import { onlyEditorScratch } from "./editor-scratch.js";
-import { type Failures, failed, settleFailures } from "./failures.js";
+import { type Failures, failed, settleFailures, settleRecovered } from "./failures.js";
+import type { FileState } from "./files.js";
 import type { Ledger } from "./ledger.js";
 import { unmatchedInputNotes } from "./notes.js";
 import { recordOmittedTestFiles } from "./omitted-test-files.js";
@@ -197,6 +198,8 @@ export interface RunnerRetry {
  * Before `run --all`, while a runner failure is outstanding: reads the
  * environment, the test file list and the blocked files' closures again, so
  * the request covers what the runner can run now. `null` with no failure.
+ * Row 026-58: `only` narrows the blocked files asked again (a lost
+ * remote's, once it is back); `storeRunnerRetry` then unblocks only those.
  *
  * It runs under the lock (D5), so its calls are bounded as a runner part's
  * are (task 001-259): a wedged runner holds the lock, and every wait queued
@@ -209,6 +212,7 @@ export interface RunnerRetry {
 export async function fetchRunnerRetry(
   context: SchedulerContext,
   ledger: Ledger,
+  only: (file: FileState) => boolean = () => true,
 ): Promise<RunnerRetry | null> {
   if (!ledger.broken) return null;
   const bound = runnerPartBound(context);
@@ -231,6 +235,7 @@ export async function fetchRunnerRetry(
     .filter(
       (file) =>
         file.blocked !== null &&
+        only(file) &&
         (listed === null || kept?.has(file.id) === true || !listsInFull(listed, file.ref)),
     )
     .map((file) => file.ref);
@@ -289,6 +294,7 @@ export function storeRunnerRetry(
   ledger: Ledger,
   retry: RunnerRetry,
   touched: readonly TestFileRef[],
+  only?: (file: FileState) => boolean,
 ): void {
   if (retry.environments !== null) {
     recordImportGraph(context, { environments: retry.environments });
@@ -300,7 +306,9 @@ export function storeRunnerRetry(
   const resolved = retry.closures.map((closure) => closure.testFile);
   storeClosures(context, resolved, { closures: retry.closures });
   ledger.settle(touched, NOTHING_CHANGED);
-  settleFailures(ledger, retry.failures, true, NOTHING_CHANGED);
+  // Row 026-58: a retry for some blocked files (`only`) unblocks only those.
+  if (only === undefined) settleFailures(ledger, retry.failures, true, NOTHING_CHANGED);
+  else settleRecovered(ledger, retry.failures, only);
 }
 
 /** Reads the environments under `bound`; unbounded without one. */

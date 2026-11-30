@@ -149,7 +149,8 @@ import type { RemoteRecord, RemoteRunReply } from "./tree-wire.js";
  * connects once more at once and runs there again once; when that fails
  * too its files end not run, and the backoff holds for later tiers. Its
  * failure names the reason and the policy. Once the lane is ready again
- * after files were left not run, `onRecovered` says so.
+ * after files were left not run, `onRecovered` says so; row 026-58 (#333):
+ * also after a planning call was refused, which blocked every file.
  */
 
 export interface RemoteLaneOptions {
@@ -1313,6 +1314,10 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         ending,
         opened: () => {
           opened = true;
+        },
+        // Row 026-58: a planning call refused is an outage the next ready recovers from.
+        notPlanned: () => {
+          hadOutage = true;
         },
       })
     : null;

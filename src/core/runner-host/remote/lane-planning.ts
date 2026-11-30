@@ -40,6 +40,12 @@ export interface PlanningContext {
   ending(): boolean;
   /** The runner here was asked: invalidations go there from now on. */
   opened(): void;
+  /**
+   * Row 026-58 (#333): a call was refused under `whenLost: "not-run"`, so
+   * files stay unknown; the lane's next ready says it recovered
+   * (`RemoteLaneOptions.onRecovered`). Absent: nothing is told.
+   */
+  notPlanned?(): void;
 }
 
 /** The planning members of a lane that plans on its remote. */
@@ -74,6 +80,7 @@ export function remotePlanning(context: PlanningContext): RemotePlanning {
     }
     if (context.ending()) throw new Error(`remote ${target}: its lane closed; not planned here`);
     if (context.whenLost === "not-run") {
+      context.notPlanned?.();
       throw new Error(`remote ${target} ${context.why()}; not planned here (whenLost "not-run")`);
     }
     context.opened();

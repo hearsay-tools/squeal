@@ -167,3 +167,30 @@ describe("a run here under remote planning opens the runner here (review 0.1.619
     expect(s.localFiles).toEqual([]);
   });
 });
+
+describe("recovery after a planning outage (row 026-58, #333)", () => {
+  it("calls onRecovered once ready again after a planning call was refused under not-run", async () => {
+    let down = true;
+    let recovered = 0;
+    const s = await setup({
+      ...REMOTE,
+      whenLost: "not-run",
+      unreachable: () => down,
+      onRecovered: () => recovered++,
+    });
+    await expect(s.lane.environment()).rejects.toThrow(
+      /^remote box unreachable since \S+ \(the host ended\); not planned here \(whenLost "not-run"\)$/,
+    );
+    expect(recovered).toBe(0);
+    expect(s.localCalls).toEqual([]);
+    // The host is replaced; the next call past the backoff connects there and plans.
+    down = false;
+    s.advance(60_000);
+    expect(await s.lane.environment()).toEqual([ENV]);
+    expect(recovered).toBe(1);
+    // A later ready with nothing refused since is no recovery.
+    s.advance(60_000);
+    await s.lane.environment();
+    expect(recovered).toBe(1);
+  });
+});
