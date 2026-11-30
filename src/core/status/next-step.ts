@@ -67,6 +67,9 @@ export interface StepContext {
   readonly named: boolean;
 }
 
+/** A runner call a lost remote refused under `whenLost: "not-run"` (`lane-planning.ts`, `lane.ts`). */
+const LOST_REMOTE = /\bremote \S+ (?:unreachable|refused)\b.*\(whenLost "not-run"\)/;
+
 const NOT_INTERRUPTED = "no command runs {it} sooner (a running tier is not interrupted)";
 
 /** Row 011-399: the step of a file whose tier overruns. */
@@ -178,15 +181,7 @@ export function nextStep(s: Standing, context: StepContext = { named: true }): N
         },
       };
     case "runner":
-      return {
-        reason: s.reason,
-        short: "no key, a runner call failed",
-        step: {
-          kind: "command",
-          args: "run --all --wait",
-          text: "the next edit or {command} calls the runner again",
-        },
-      };
+      return runnerStep(s.reason);
     case "no-install":
       return same(
         "no dependencies are installed in this worktree",
@@ -228,6 +223,31 @@ export function nextStep(s: Standing, context: StepContext = { named: true }): N
         text: "{command} waits for it",
       });
   }
+}
+
+/**
+ * A file whose runner call failed: the next edit or `run --all` calls the
+ * runner again. Row 026-58 (#333): a lost remote refused its planning; the
+ * file keeps its key, and `retry` asks the remote again (the scheduler's
+ * outage recovery), never running it here.
+ */
+function runnerStep(reason: string): NextStep {
+  if (LOST_REMOTE.test(reason)) {
+    return {
+      reason,
+      short: 'left unknown by a lost remote (whenLost "not-run")',
+      step: { kind: "retry", note: ", asking the remote again: while it is lost nothing runs" },
+    };
+  }
+  return {
+    reason,
+    short: "no key, a runner call failed",
+    step: {
+      kind: "command",
+      args: "run --all --wait",
+      text: "the next edit or {command} calls the runner again",
+    },
+  };
 }
 
 /** A slow file queued for the slow tier (004 D2, D8). */

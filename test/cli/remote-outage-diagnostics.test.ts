@@ -110,7 +110,7 @@ describe("a named wait names the recorded remote outage that holds its files (ro
 
     expect(lines(text)[1]).toBe(
       `Remote: remote cmd:lan-1 unreachable since ${SINCE} (the host ended); nothing runs here in its place (whenLost "not-run"); ` +
-        `check \`squeal status\`; once the remote is ready, \`squeal retry ${U}\` runs them again and \`squeal status --wait 60000 ${U}\` waits for the result.`,
+        `check \`squeal status\`; when the remote is ready again is not known; once it is ready, \`squeal retry ${U}\` runs them again and \`squeal status --wait 60000 ${U}\` waits for the result.`,
     );
     // Only that line changes (the note adds the time); every other line is as before.
     const others = (t: string) => lines(t).filter((l) => !l.startsWith("Remote: "));
@@ -346,7 +346,7 @@ describe("an outage names only the files it explains (review 0.1.637 B3, B4)", (
     const named = `remote box unreachable (${SIGKILL}); nothing runs here in its place (whenLost "not-run")`;
 
     expect(lines(text)[1]).toBe(
-      `Remote: ${named}; check \`squeal status\`; once the remote is ready, ` +
+      `Remote: ${named}; check \`squeal status\`; when the remote is ready again is not known; once it is ready, ` +
         `\`squeal retry ${U}\` runs them again and \`squeal status --wait 60000 ${U}\` waits for the result.`,
     );
     expect(timeoutText(wait, { result: "none", reason: "lapsed" }, "squeal")).toBe(

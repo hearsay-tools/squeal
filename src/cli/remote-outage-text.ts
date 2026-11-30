@@ -1,3 +1,4 @@
+import { testFileId } from "../core/keys/reverse-index.js";
 import { readDaemonNotes } from "../core/notes.js";
 import { readUnknownFiles } from "../core/scheduler/unknown-files.js";
 import { readHeader } from "../core/state/header.js";
@@ -180,6 +181,54 @@ export function listingOutage(
   return unlisted ? storeOutage(store, worktreeId, paths, true) : null;
 }
 
+/**
+ * Row 026-58 (#333): the outage a keyed file's own unknown reason records
+ * (`reason`, as status reads it), and the state the remote's summary gives
+ * now when it says the remote is healthy again (`now`, `null` while it is
+ * down or names no state). `null`: the reason names no outage under
+ * `whenLost: "not-run"`.
+ */
+export interface FileOutage {
+  readonly outage: RemoteOutage;
+  readonly now: string | null;
+}
+
+/** `reason`'s outage for a file of `worktreeId`, with the store's notes and summary (`FileOutage`). */
+export function fileOutage(
+  store: Store,
+  worktreeId: WorktreeId,
+  reason: string | null,
+): FileOutage | null {
+  const direct = reason === null ? null : reasonOutage(reason);
+  if (reason === null || direct === null) return null;
+  const summary = readRemoteSummary(store, worktreeId);
+  const down = outageOf({ summary, notes: readDaemonNotes(store, worktreeId), reasons: [reason] });
+  if (down !== null) return { outage: down, now: null };
+  const state = summaryState(summary)?.state ?? null;
+  return { outage: direct, now: state === null || DOWN.has(state) ? null : state };
+}
+
+/**
+ * Why a run asked of a file that `o` holds has not started, and what starts
+ * it: while the remote is down, when it is ready again is not known; once it
+ * reads healthy, the request's runner call (the scheduler's recovery) asks it.
+ */
+export function heldRunText(o: FileOutage): string {
+  if (o.now === null) {
+    return (
+      `${outageText(o.outage)}; when it is ready again is not known. ` +
+      "This request asks the daemon to try the remote once more now; once it is ready, the asked run starts with no new request."
+    );
+  }
+  const { remote, state, since, reason } = o.outage;
+  const at = since === null ? "" : ` since ${since}`;
+  const why = reason === null ? "" : ` (${reason})`;
+  return (
+    `it has no result because remote ${remote} was ${state}${at}${why} and nothing ran here in its place (${NOT_RUN}); ` +
+    `the remote reads ${o.now} now, so this request asks the daemon to call it again, and the asked run starts once it answers.`
+  );
+}
+
 /** `remote cmd:lan-1 unreachable since <ISO> (the host ended); nothing runs here in its place (whenLost "not-run")`. */
 export function outageText(o: RemoteOutage): string {
   const since = o.since === null ? "" : ` since ${o.since}`;
@@ -193,9 +242,11 @@ export function outageText(o: RemoteOutage): string {
  */
 export function recoveryText(command: string, paths: string, listed: boolean): string {
   const wait = `\`${command} status --wait 60000 ${paths}\` waits for ${listed ? "the result" : "the listing and the result"}`;
+  // Row 026-58: nothing records when a lost remote is back, so the time is not given.
+  const check = `check \`${command} status\`; when the remote is ready again is not known`;
   return listed
-    ? `check \`${command} status\`; once the remote is ready, ${retryText(command, paths)} and ${wait}`
-    : `check \`${command} status\`; once the remote is ready, ${wait}`;
+    ? `${check}; once it is ready, ${retryText(command, paths)} and ${wait}`
+    : `${check}; once it is ready, ${wait}`;
 }
 
 /** `\`squeal retry a.test.ts\` runs them again`. */
@@ -213,9 +264,14 @@ export function waitOutage(wait: EndedNamed): RemoteOutage | null {
   const unlisted = wait.result.testFilesListed === false;
   const held = wait.files.filter((f) => f.state !== "current");
   if (!unlisted && held.length === 0) return null;
+  // Row 026-58 (#333): a run this wait asked holds its file as pending, without the
+  // reason it had; the snapshot's unknown files still list it.
+  const listed = new Map(
+    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.reason]),
+  );
   return snapshotOutage(
     wait.result,
-    held.map((f) => f.unknown?.reason),
+    held.map((f) => f.unknown?.reason ?? listed.get(testFileId(f.testFile))),
     unlisted,
   );
 }
@@ -223,9 +279,36 @@ export function waitOutage(wait: EndedNamed): RemoteOutage | null {
 /** A named wait's `Remote:` line under its revision line, while an outage holds its files. */
 export function namedRemoteLines(wait: EndedNamed, command: string): string[] {
   const o = waitOutage(wait);
-  if (o === null) return [];
+  if (o === null) return healedLines(wait, command);
   const listed = wait.result.testFilesListed !== false;
   return [`Remote: ${outageText(o)}; ${recoveryText(command, namedPaths(wait), listed)}.`];
+}
+
+/**
+ * Row 026-58 (#333): the selected files a remote's loss left unknown while
+ * its summary reads healthy again (`outageOf` ends the outage then): the
+ * loss, the state now, and `retry`, whose runner call asks it again.
+ */
+function healedLines(wait: EndedNamed, command: string): string[] {
+  const now = summaryState(wait.result.remote);
+  if (now === null || DOWN.has(now.state)) return [];
+  const listed = new Map(
+    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.reason]),
+  );
+  const lost = wait.files
+    .filter((f) => f.state !== "current")
+    .map((f) => f.unknown?.reason ?? listed.get(testFileId(f.testFile)) ?? null)
+    .map((r) => (r === null ? null : reasonOutage(r)))
+    .find((o) => o !== null && sameRemote(now.remote, o.remote));
+  if (lost == null) return [];
+  const since = lost.since === null ? "" : ` since ${lost.since}`;
+  const reason = lost.reason === null ? "" : ` (${lost.reason})`;
+  const paths = namedPaths(wait);
+  return [
+    `Remote: remote ${lost.remote} was ${lost.state}${since}${reason}, and nothing ran here in its place (${NOT_RUN}); ` +
+      `it reads ${now.state} now: \`${command} retry ${paths}\` asks it again ` +
+      `and \`${command} status --wait 60000 ${paths}\` waits for the result.`,
+  ];
 }
 
 /** Proof's recovery: its sides read unknown until the remote is ready (never a pass). */
