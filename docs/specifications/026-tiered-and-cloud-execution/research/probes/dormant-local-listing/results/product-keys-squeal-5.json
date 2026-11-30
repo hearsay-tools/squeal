@@ -1,0 +1,121 @@
+{
+ "worktreeId": "8a4a441281cdc0d7",
+ "projects": {
+  "isolated": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 2,
+    "opaqueBuiltins": []
+   },
+   "branch": "scoped (per-file packages)",
+   "ofUndefined": "whole:<fingerprint>",
+   "environmentInputMatchesStore": true
+  },
+  "unit": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 3,
+    "opaqueBuiltins": []
+   },
+   "branch": "scoped (per-file packages)",
+   "ofUndefined": "whole:<fingerprint>",
+   "environmentInputMatchesStore": true
+  },
+  "unit-isolated": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 2,
+    "opaqueBuiltins": []
+   },
+   "branch": "scoped (per-file packages)",
+   "ofUndefined": "whole:<fingerprint>",
+   "environmentInputMatchesStore": true
+  }
+ },
+ "files": [
+  {
+   "project": "unit",
+   "path": "test/capacity/ceiling.test.ts",
+   "listing": false,
+   "storedSegment": "whole:<fingerprint>",
+   "walkedSegment": "whole:<fingerprint>",
+   "opaqueBuiltins": [
+    "child_process"
+   ],
+   "storedEqualsOwn": true,
+   "walkedEqualsOwn": true,
+   "packagesJsonBytes": 280
+  },
+  {
+   "project": "unit",
+   "path": "test/delivery/runner-collision.test.ts",
+   "listing": false,
+   "storedSegment": "whole:<fingerprint>",
+   "walkedSegment": "whole:<fingerprint>",
+   "opaqueBuiltins": [
+    "child_process",
+    "module"
+   ],
+   "storedEqualsOwn": false,
+   "walkedEqualsOwn": false,
+   "packagesJsonBytes": 324
+  },
+  {
+   "project": "unit",
+   "path": "test/proof/own-home.test.ts",
+   "listing": false,
+   "storedSegment": "whole:<fingerprint>",
+   "walkedSegment": "per-file packages hash",
+   "opaqueBuiltins": [],
+   "storedEqualsOwn": false,
+   "walkedEqualsOwn": true,
+   "packagesJsonBytes": 210
+  },
+  {
+   "project": "isolated",
+   "path": "test/cli/stop-at.test.ts",
+   "listing": false,
+   "storedSegment": "whole:<fingerprint>",
+   "walkedSegment": "whole:<fingerprint>",
+   "opaqueBuiltins": [
+    "child_process",
+    "module"
+   ],
+   "storedEqualsOwn": false,
+   "walkedEqualsOwn": false,
+   "packagesJsonBytes": 324
+  },
+  {
+   "project": "isolated",
+   "path": "test/lint/transition.test.ts",
+   "listing": false,
+   "storedSegment": "whole:<fingerprint>",
+   "walkedSegment": "whole:<fingerprint>",
+   "opaqueBuiltins": [
+    "child_process"
+   ],
+   "storedEqualsOwn": true,
+   "walkedEqualsOwn": true,
+   "packagesJsonBytes": 360
+  }
+ ],
+ "tally": {
+  "unit": {
+   "keyed": 3,
+   "storedEqualsOwn": 1,
+   "storedHasResults": 1,
+   "hasListing": 0,
+   "listingStoredEqualsOwn": 0
+  },
+  "isolated": {
+   "keyed": 2,
+   "storedEqualsOwn": 1,
+   "storedHasResults": 1,
+   "hasListing": 0,
+   "listingStoredEqualsOwn": 0
+  }
+ }
+}

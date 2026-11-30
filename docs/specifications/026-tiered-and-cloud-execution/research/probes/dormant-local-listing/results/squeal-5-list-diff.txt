@@ -1,0 +1,5 @@
+test/capacity/ceiling.test.ts writer other writerKey=own true stored 26 walked 26 onlyStored 0 [] onlyWalked 0 []
+test/delivery/runner-collision.test.ts writer other writerKey=own false stored 382 walked 381 onlyStored 1 ["src/core/status/standing-facts.ts"] onlyWalked 0 []
+test/proof/own-home.test.ts writer other writerKey=own true stored 3 walked 3 onlyStored 0 [] onlyWalked 0 []
+test/cli/stop-at.test.ts writer other writerKey=own false stored 510 walked 504 onlyStored 6 ["src/cli/named-discovery.ts","src/cli/status-stale.ts","src/cli/status-unseen.ts","src/cli/wait/promotion.ts"] onlyWalked 0 []
+test/lint/transition.test.ts writer other writerKey=own true stored 46 walked 46 onlyStored 0 [] onlyWalked 0 []

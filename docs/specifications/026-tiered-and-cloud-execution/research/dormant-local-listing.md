@@ -8,7 +8,7 @@ Researcher task ec73590d, 2026-11-30. Source read at Squeal `7d932df3dc` (this b
 |---|---|---|
 | 1 | Wall time | **verified by experiment.** Spawn to host closed, median / worst of 7: Squawk Vitest 1,437 / 2,268 ms; Squawk `node:test` 286 / 323 ms and 339 / 1,090 ms; all three Squawk hosts at once 1,526 / 1,599 ms; Squeal Vitest 578 / 947 ms. `testFiles()` answers 20 to 60 ms after `environment()`; the host's `start` is most of the time. |
 | 2 | Memory | **verified by experiment.** Peak private (PSS within 10 MB): Squeal Vitest 146 / 151 MB; Squawk Vitest 324 / 332 MB, `node:test` 56 / 68 and 71 / 73 MB, about 450 MB for the three at once (sum of peaks). With `closure()` on 20 files: Squawk +65 MB and +450 ms, Squeal +280 MB and +2.2 s. |
-| 3 | What a lookup leaves | **verified by experiment, store copies.** Squawk: of 2,149 listed files, 101 are runtime-selected (`e2e`), 2,048 have a stored closure; 604 of the 605 whose key could be rebuilt from the stored closure alone find a result; 1,443 have a folder-listing path and were not rebuilt. Squeal: 2,405 listed, all with a stored closure, and **none** of the 2,129 rebuilt keys finds a result. Held failures: 0 in both. |
+| 3 | What a lookup leaves | **verified by experiment, store copies.** Squawk: of 2,149 listed files, 101 are runtime-selected (`e2e`), 2,048 have a stored closure; 604 of the 605 whose key could be rebuilt from the stored closure alone find a result; 1,443 have a folder-listing path and were not rebuilt. Squeal: 2,405 listed, all with a stored closure. **Corrected in the follow-up below:** with Squeal's own key code, 1,600 of 2,405 Squeal keys (67 percent) and 1,856 of 1,894 non-runtime Squawk Vitest keys (98 percent) rebuilt from the stored closure alone find a result; my first rebuild's Squeal 0 used the wrong fingerprint. Held failures: 0 in both. |
 | 4 | Fit | **verified by experiment** for the deadline, **inferred** for the lock. A 10 s deadline covers the worst listing (2.3 s) with a margin of 4x at today's load. A 1-slot host lock does delay a second worktree by more than its own listing when a small listing waits behind a large one; running both at once cost 3 to 14 percent. `closure()` is the call that would force a longer bound. |
 
 ## Findings
@@ -53,14 +53,14 @@ Stores copied with `VACUUM INTO` (15 to 18 s each) and opened read-only. One cle
 | Stored closure (start's test) / 001 D6 strict subset | 2,048 / 964 | 2,405 / 532 |
 | Own stored key has results (upper bound) | 2,048, all pass | 2,402, all pass |
 | Rebuilt from the stored closure alone | 605 | 2,129 |
-| ... equal to the worktree's own key, with results | 604 | **0** |
+| ... equal to the worktree's own key, with results | 604 | 0 (wrong: see the follow-up) |
 | ... a miss that would need `closure()` | 1 | 2,129 |
 | Not rebuilt (a folder-listing path) | 1,443 (`server` 1,438, `web` 5) | 276 |
 | Held (inherited failing) results at these keys | 0 | 0 |
 
 `verified by experiment` for every count. The rebuild is right where it is checkable: in Squawk 604 of 605 rebuilt keys equal the stored key exactly, and the environment hash used equals the one on each stored walk (`test_file_imports.environment`). In Squeal no rebuilt key equals the stored one under either dependency segment tried.
 
-Why Squeal misses: **inferred**, not proven. The remaining difference is the dependency segment. `dependencies.ts` gives a stored closure, which carries no `packages`, the segment `whole:<fingerprint>` when the install has a package graph, while a walked closure keys per test file. The 023-46 notes say so: "Where packages are keyed per test file (scoped mode, task 001-105), its key takes the whole fingerprint and never equals a walked key" (line 24), and found Squeal's keys equal at that time; Squeal installs with pnpm now. I did not recompute the fingerprint, so `whole:` was tried with the descriptor's `installedDependencies`, which may be a different hash. What decides it: one daemon-side log of the first lookup's hits in a Squeal worktree, or the key index's `dependencies` value for one file.
+Why Squeal misses: **superseded by the follow-up below**, which settles it with Squeal's own key code. The first reading, kept for the record: The remaining difference is the dependency segment. `dependencies.ts` gives a stored closure, which carries no `packages`, the segment `whole:<fingerprint>` when the install has a package graph, while a walked closure keys per test file. The 023-46 notes say so: "Where packages are keyed per test file (scoped mode, task 001-105), its key takes the whole fingerprint and never equals a walked key" (line 24), and found Squeal's keys equal at that time; Squeal installs with pnpm now. I did not recompute the fingerprint, so `whole:` was tried with the descriptor's `installedDependencies`, which may be a different hash. What decides it: one daemon-side log of the first lookup's hits in a Squeal worktree, or the key index's `dependencies` value for one file.
 
 Held failures: no result at any of these keys failed, so a fresh worktree (which has no `failure-keys:` row) would find 0 held failures too. One clean worktree per repository is a small sample.
 
@@ -83,12 +83,10 @@ At once, each listing is 3 percent (Squawk) and 14 percent (Squeal) slower than 
 
 1. The listing is cheap: 0.6 to 1.5 s and 150 to 450 MB on these two repositories, for about 1.5 s. A 10 s deadline fits; a missed deadline can fall back to today's `tests not listed: remote dormant` line.
 2. Skip the 1-slot host lock: concurrency cost 3 to 14 percent here, while the lock makes small listings wait for large ones. If a cap is wanted for many starts at once, derive it from the machine (a share of its CPUs), not one slot.
-3. Before Part 5 is written, settle Q3's Squeal result: in a repository whose keys carry a per-file dependency segment, a listing with no `closure()` finds no stored result, so every file stays unknown and the listing buys only the file count. The choices the coordinator weighs: store what the key needs with the closure (its dependency segment or packages), allow a bounded `closure()` recheck (seconds to tens of seconds, hundreds of MB), or accept unknown files for such repositories.
+3. Q3 as corrected by the follow-up: a listing with no `closure()` finds a result for 67 percent of Squeal's files and 98 percent of Squawk's Vitest files at their current commit. The rest miss for two reasons: a stored list written at another commit (most), and, in a repository keyed per file (scoped), a file whose key carries its own packages. The choices for the rest: keep the packages with the stored closure (closes the second reason only), allow a bounded `closure()` recheck, or leave them unknown.
 
 ## Open questions
 
-- Is Squeal's miss the dependency segment? One log line of the first lookup's hits, or the `dependencies` value of one file, settles it.
-- The folder-listing files (Squawk `server`, 1,438 of 2,149): this probe did not rebuild their keys; their hash needs the names on disk (`observed.ts` `Listings`).
 - Cold-cache listing time and a load above 12: not measured.
 - The pass interval a permit waiter retries at: not determined.
 
@@ -99,3 +97,66 @@ At once, each listing is 3 percent (Squawk) and 14 percent (Squeal) slower than 
 - Squeal 0.1.677 bundle `dist/cli/squeal.mjs` (`runner-host`), the installed plugin.
 - Squawk `squeal.config.json` and `vitest.config.ts` at `6abbbcd1a0`.
 - Store copies of both repositories' `store.sqlite`, 2026-11-30, not committed.
+
+## Follow-up: why stored closures miss
+
+Asked by the coordinator after Q3. Settled with Squeal's own key code, not my rebuild: `probes/dormant-local-listing/keys-product.mts` loads `installedDependencies`, `dependencyKeys`, `encodeSegment`, `keyFromSegments`, `Listings` and `gitEntryByKind` from the installed Squeal checkout at `0a6ea3b7bc` (its `src/core/keys` and `src/core/scheduler` equal `7d932df3dc`, `git diff --quiet`), run with that checkout's tsx. The environments and `closure()` answers come from a runner host (`listing.mjs`, `ENV_DUMP`, `CLOSURE_DUMP`). Fresh store copies (`VACUUM INTO`), the same two clean worktrees at the same `HEAD`s. Check of the method: the computed `dependencyKeys(...).environment` equals the stored descriptor's `installedDependencies` for all 8 projects (3 Squeal, 5 Squawk), and every key below that should match does.
+
+**Correction of Q3.** My first rebuild's Squeal "0 of 2,129" was my error: I used the descriptor's `installedDependencies` as the fingerprint, which in scoped mode is the scoped hash, not the fingerprint, and I skipped folder-listing paths. With the product code:
+
+| Lookup from the stored closure alone (no `closure()`) | Squeal | Squawk Vitest |
+|---|---|---|
+| Keyed files (not runtime-selected) | 2,405 | 1,894 (101 `e2e` are runtime-selected) |
+| Key equal to the worktree's own key | 1,602 | 1,842 |
+| Results at the key | 1,600 (67 percent) | 1,856 (98 percent) |
+| Misses: the stored list's writer holds the same key (same list) | 53 | not split |
+| Misses: the stored list was written at another key | 750 | not split |
+
+`verified by experiment` (`results/product-keys-*.json`, `results/split-squeal.json`). The store moves under these counts: Squawk `web` had 415 of 415 equal at the first copy and 377 of 415 an hour later, because `test_files` keeps one row per file and the last worktree to write it wins.
+
+### (1) Cause
+
+Five Squeal files, `closure()` asked of the runner host; both keys from the stored path list, with the stored closure's dependency segment (`of(undefined)`) and with the walked closure's (`of(closure.packages)`). `verified by experiment` (`results/product-keys-squeal-5.json`, `results/squeal-5-list-diff.txt`).
+
+| File | Opaque builtins in its packages | Segment: stored / walked | Stored key = own | Walked segment = own | Why |
+|---|---|---|---|---|---|
+| `unit` `test/capacity/ceiling.test.ts` | `child_process` | whole / whole | yes | yes | hit |
+| `unit` `test/delivery/runner-collision.test.ts` | `child_process`, `module` | whole / whole | no | no | stored list from another commit: 382 paths, the walk gives 381; `src/core/status/standing-facts.ts` is listed, present here, not imported here |
+| `unit` `test/proof/own-home.test.ts` | none | whole / per-file | no | yes | the dependency segment alone |
+| `isolated` `test/cli/stop-at.test.ts` | `child_process`, `module` | whole / whole | no | no | stored list from another commit: 510 paths, the walk gives 504; some of the 6 extra are present here |
+| `isolated` `test/lint/transition.test.ts` | `child_process` | whole / whole | yes | yes | hit |
+
+Two causes, then. A file whose packages are not opaque keys by its own packages in a scoped repository, and a stored closure carries none (`dependencies.ts` `of`, `keying.ts` `#dependencySegment`; `read in source code`). And the stored list may be another commit's: a path it names that exists here enters the key with its bytes. In Squeal the second is the larger: 750 of 803 misses have a list written at another key; 53 have the same list, so the segment is their only difference.
+
+**Branch per repository** (`verified by experiment`, `results/product-keys-*.json` `projects`):
+
+- Squeal, all 3 projects: **scoped**. pnpm package graph present; environment packages 2 or 3 imports, no opaque builtin.
+- Squawk, all 5 projects: **whole fingerprint**, `of()` gives `""`. pnpm graph present, but each project's environment packages hold the builtin `module` (and `child_process` for `server` and `e2e`). `dependencies.ts` takes the whole branch when `isOpaque(environment)` (lines 37 to 45). Why: the root `vitest.config.ts` imports `scripts/check-workspace-resolution.mjs`, which imports `findPackageJSON` from `node:module` (`read in source code`, Squawk at `3b58356330`).
+
+### (2) How common
+
+`read in source code` (`environment.ts` `LOCKFILES`, `dependencies.ts`). A package graph exists only for npm's hidden lockfile (`node_modules/.package-lock.json`, `npmReading`) and pnpm's (`pnpmReading`), and only while it is not stale. Yarn (state file, PnP, classic integrity), Rush and Bun key by the whole fingerprint and have no per-file segment. With a graph, a project is scoped unless its environment packages (config and setup closure) reach `child_process`, `worker_threads`, `module` or `cluster`. Inside a scoped project, a test file whose packages reach one of those, or that reports none, still keys by the whole fingerprint. So scoped is the default for an npm or pnpm repository with a plain Vitest config. `inferred`: the files it affects are the tests that import no process or module machinery; in Squeal at least 53 of 2,405 (2 percent) miss by the segment alone. An upper bound is not determined: the 750 other-list misses may carry the segment too.
+
+### (3) Today
+
+`read in source code`: `bootstrap.ts` `baseline` keys every stored closure with `keys.setClosure({ testFile, paths }, true)`, which has no `packages`, so its segment is `of(undefined)` (`keying.ts` lines 370 and 461 to 463): `whole:<fingerprint>` in a scoped project. The first lookup therefore hits every file whose real key is whole-based (opaque packages, or none) and whose stored list is this commit's. Measured as above: 1,600 of 2,405 Squeal keys from stored closures have results. A miss is rechecked; `unprovenWalks` skips `closure()` only when a walk is stored at the stored-closure key, and a scoped file's walk is stored at its per-file key, so such a file is always walked.
+
+The daemon log of the Squeal worktree has no hit counts. Its first start shows the walk count: `2026-11-30T09:33:35.860Z ... long write: store.sqlite write lock held 1215 ms by storeClosures < resolveClosures < process.processTicksAndRejections; 2391 rows written` (`daemon-8a4a441281cdc0d7.log`, read only). `inferred`: that start walked 2,391 of 2,405 files. It was the worktree's first start, at an earlier commit, so it does not measure today's hit rate.
+
+### (4) What the store would need
+
+`read in source code` and `verified by experiment`: the per-file packages of a walk are kept nowhere. `test_file_imports.imports` is deflated JSON of `[path, static, dynamic]`, project files only (`import-edges.ts` `encodeImports`, lines 76 to 80); decoded rows in both stores have those three fields. `environment_walks` is the same shape, `loaded_modules` holds observed modules, `test_files.closure_paths` holds paths.
+
+With the walked packages, the key from the stored list equals the worktree's own key in 3 of the 5 Squeal files: every file whose stored list is this commit's (the table above). The 2 others still miss on their list. In Squawk all 5 `server` files are equal either way (no per-file segment).
+
+Size, `verified by experiment` on the 10 files: `RunnerPackages` as JSON is 210 to 360 bytes per Squeal file (mean 300) and 194 to 835 bytes per Squawk file (mean 372). A stored `closure_paths` averages 14,359 bytes (Squeal, 5,162 rows) and 21,675 bytes (Squawk, 3,247 rows), so carrying packages adds about 2 percent. `inferred`: storing the packages, not the computed segment, keeps the key right across installs, since the segment hashes graph identities of the current install.
+
+### (5) Folder-listing closures
+
+`verified by experiment`: yes, with no runner call. `Listings.hashOf` reads the names on disk and the tracked names below the folder, as the start does. All 5 sampled Squawk `server` files rebuild to their own key; across `server`, 1,424 of 1,438 keys are equal and 1,435 have results. In Squeal, 234 of 276 files with a folder-listing path rebuild equal; the rest are among the other-list misses.
+
+### Follow-up sources
+
+- Squeal `src/core/keys/{dependencies,environment,check-key,observed,packages}.ts`, `src/core/scheduler/{bootstrap,keying,lockfiles,proven-walks}.ts`, `src/core/store/import-edges.ts` at `7d932df3dc` (run from `0a6ea3b7bc`, equal for these folders).
+- Squawk `vitest.config.ts` and `scripts/check-workspace-resolution.mjs` at `3b58356330`.
+- The Squeal store's daemon log of worktree `8a4a441281cdc0d7`, line 98, read only.

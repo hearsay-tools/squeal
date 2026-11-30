@@ -1,0 +1,62 @@
+{
+ "worktreeId": "8a4a441281cdc0d7",
+ "projects": {
+  "isolated": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 2,
+    "opaqueBuiltins": []
+   },
+   "branch": "scoped (per-file packages)",
+   "ofUndefined": "whole:<fingerprint>",
+   "environmentInputMatchesStore": true
+  },
+  "unit": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 3,
+    "opaqueBuiltins": []
+   },
+   "branch": "scoped (per-file packages)",
+   "ofUndefined": "whole:<fingerprint>",
+   "environmentInputMatchesStore": true
+  },
+  "unit-isolated": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 2,
+    "opaqueBuiltins": []
+   },
+   "branch": "scoped (per-file packages)",
+   "ofUndefined": "whole:<fingerprint>",
+   "environmentInputMatchesStore": true
+  }
+ },
+ "files": [],
+ "tally": {
+  "isolated": {
+   "keyed": 1953,
+   "storedEqualsOwn": 1314,
+   "storedHasResults": 1312,
+   "hasListing": 198,
+   "listingStoredEqualsOwn": 185
+  },
+  "unit": {
+   "keyed": 422,
+   "storedEqualsOwn": 269,
+   "storedHasResults": 269,
+   "hasListing": 75,
+   "listingStoredEqualsOwn": 48
+  },
+  "unit-isolated": {
+   "keyed": 30,
+   "storedEqualsOwn": 19,
+   "storedHasResults": 19,
+   "hasListing": 3,
+   "listingStoredEqualsOwn": 1
+  }
+ }
+}

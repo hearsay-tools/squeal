@@ -169,6 +169,9 @@ try {
   const envs = await call("environment");
   out.environmentMs = ms();
   out.projects = envs.length;
+  if (process.env.ENV_DUMP !== undefined) {
+    (await import("node:fs")).writeFileSync(process.env.ENV_DUMP, JSON.stringify(envs));
+  }
   phase = "testFiles";
   const files = await call("testFiles");
   out.testFilesMs = ms();
@@ -179,11 +182,18 @@ try {
   const n = Number(arg.closure);
   if (n > 0) {
     phase = "closure";
-    const pick = files.slice(0, n);
+    // CLOSURE_REFS: a JSON file of the refs to ask for instead of the first N listed.
+    const pick =
+      process.env.CLOSURE_REFS === undefined
+        ? files.slice(0, n)
+        : JSON.parse((await import("node:fs")).readFileSync(process.env.CLOSURE_REFS, "utf8"));
     const closures = await Promise.all(pick.map((f) => call("closure", [f])));
     out.closureMs = ms();
     out.closureFiles = pick.length;
     out.closurePaths = closures.reduce((s, c) => s + (c?.paths?.length ?? 0), 0);
+    if (process.env.CLOSURE_DUMP !== undefined) {
+      (await import("node:fs")).writeFileSync(process.env.CLOSURE_DUMP, JSON.stringify(closures));
+    }
   }
 } catch (error) {
   out.error = error instanceof Error ? error.message : String(error);

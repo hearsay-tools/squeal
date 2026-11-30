@@ -1,0 +1,174 @@
+{
+ "worktreeId": "5bc718b03322b3b5",
+ "projects": {
+  "api-client": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 4,
+    "opaqueBuiltins": [
+     "module"
+    ]
+   },
+   "branch": "whole fingerprint (no per-file segment)",
+   "ofUndefined": "\"\"",
+   "environmentInputMatchesStore": true
+  },
+  "contract": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 4,
+    "opaqueBuiltins": [
+     "module"
+    ]
+   },
+   "branch": "whole fingerprint (no per-file segment)",
+   "ofUndefined": "\"\"",
+   "environmentInputMatchesStore": true
+  },
+  "e2e": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 7,
+    "opaqueBuiltins": [
+     "child_process",
+     "module"
+    ]
+   },
+   "branch": "whole fingerprint (no per-file segment)",
+   "ofUndefined": "\"\"",
+   "environmentInputMatchesStore": true
+  },
+  "server": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 5,
+    "opaqueBuiltins": [
+     "child_process",
+     "module"
+    ]
+   },
+   "branch": "whole fingerprint (no per-file segment)",
+   "ofUndefined": "\"\"",
+   "environmentInputMatchesStore": true
+  },
+  "web": {
+   "graph": "present",
+   "note": null,
+   "environmentPackages": {
+    "imports": 7,
+    "opaqueBuiltins": [
+     "module"
+    ]
+   },
+   "branch": "whole fingerprint (no per-file segment)",
+   "ofUndefined": "\"\"",
+   "environmentInputMatchesStore": true
+  }
+ },
+ "files": [
+  {
+   "project": "server",
+   "path": "packages/cezar/src/activity/demand.test.ts",
+   "listing": true,
+   "storedSegment": "\"\"",
+   "walkedSegment": "\"\"",
+   "opaqueBuiltins": [],
+   "storedEqualsOwn": true,
+   "walkedEqualsOwn": true,
+   "packagesJsonBytes": 194
+  },
+  {
+   "project": "server",
+   "path": "packages/cezar/src/delegation/policy.test.ts",
+   "listing": true,
+   "storedSegment": "\"\"",
+   "walkedSegment": "\"\"",
+   "opaqueBuiltins": [],
+   "storedEqualsOwn": true,
+   "walkedEqualsOwn": true,
+   "packagesJsonBytes": 255
+  },
+  {
+   "project": "server",
+   "path": "packages/cezar/src/preview/url.test.ts",
+   "listing": true,
+   "storedSegment": "\"\"",
+   "walkedSegment": "\"\"",
+   "opaqueBuiltins": [],
+   "storedEqualsOwn": true,
+   "walkedEqualsOwn": true,
+   "packagesJsonBytes": 194
+  },
+  {
+   "project": "server",
+   "path": "packages/cezar/src/runs/run-read-flags.test.ts",
+   "listing": true,
+   "storedSegment": "\"\"",
+   "walkedSegment": "\"\"",
+   "opaqueBuiltins": [
+    "child_process",
+    "module",
+    "worker_threads"
+   ],
+   "storedEqualsOwn": true,
+   "walkedEqualsOwn": true,
+   "packagesJsonBytes": 384
+  },
+  {
+   "project": "server",
+   "path": "packages/cezar/src/workflows/check-stop-kill.test.ts",
+   "listing": true,
+   "storedSegment": "\"\"",
+   "walkedSegment": "\"\"",
+   "opaqueBuiltins": [
+    "child_process",
+    "module",
+    "worker_threads"
+   ],
+   "storedEqualsOwn": true,
+   "walkedEqualsOwn": true,
+   "packagesJsonBytes": 835
+  }
+ ],
+ "tally": {
+  "api-client": {
+   "keyed": 1,
+   "storedEqualsOwn": 1,
+   "storedHasResults": 1,
+   "hasListing": 0,
+   "listingStoredEqualsOwn": 0
+  },
+  "contract": {
+   "keyed": 35,
+   "storedEqualsOwn": 35,
+   "storedHasResults": 35,
+   "hasListing": 0,
+   "listingStoredEqualsOwn": 0
+  },
+  "e2e": {
+   "keyed": 101,
+   "storedEqualsOwn": 0,
+   "storedHasResults": 0,
+   "hasListing": 49,
+   "listingStoredEqualsOwn": 0
+  },
+  "server": {
+   "keyed": 1438,
+   "storedEqualsOwn": 1424,
+   "storedHasResults": 1435,
+   "hasListing": 1438,
+   "listingStoredEqualsOwn": 1424
+  },
+  "web": {
+   "keyed": 420,
+   "storedEqualsOwn": 382,
+   "storedHasResults": 385,
+   "hasListing": 5,
+   "listingStoredEqualsOwn": 5
+  }
+ }
+}
