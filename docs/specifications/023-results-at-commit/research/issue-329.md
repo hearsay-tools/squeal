@@ -2,6 +2,21 @@
 
 Date: 2026-11-29. Recommendation: keep a separate proposed Spec 023 diagnosis row; distinguish an unavailable commit inventory from a completed listing that excludes the file. The original incident is **not reproduced end to end**. One deterministic source-seam probe reproduces the final classification when setup reports ready but the named row is temporarily absent.
 
+## Correction, 2026-11-30
+
+The cause below is not the production cause. The root-cause session f9850cc2 read the source at `5f50f50d0d` (0.1.673) and found that the commit daemon's listing never starts. All of it is **read in source code**; none of it is reproduced end to end yet. Row 023-94's first test is that reproduction.
+
+1. Since 0.1.670 (row 026-44, `c24a5b075b`) an `agent37` remote lane with no `start` field starts `on-demand` (`src/core/runner-host/remote/settings.ts`). With `runners: "all"` the remote is dormant, and a dormant remote shuts every runner's listing and keying calls (`src/core/scheduler/runner-gate.ts`).
+2. The scheduler's start then takes `deferredStart` (`src/core/scheduler/scheduler.ts`, `#start`). A wake needs a test-relevant dirty path, a queued retry, a stored failure owed at start, or an explicit request. A commit worktree is a clean checkout with no watcher (`NO_WATCH`, `src/core/daemon/commit-mode.ts`), so none occurs.
+3. `CommitStart` still sets setup `ready`: it checks only that a scheduler exists (`src/core/daemon/commit-start.ts`).
+4. Proof reads the commit daemon's rows once, gets none, and classifies each named file `no runner lists it at <HEAD>`. It asks the daemon to run only files that already have a row, so nothing wakes the remote.
+
+This fits the reports: the first is on 0.1.670, a day after the dormant start landed, and it repeats at every HEAD. Each workaround that worked skips the commit daemon: `--env NAME=value` (which the reporter's regression-proof wrapper passes) and `--repeat N` make proof use temporary checkouts. `squeal stop --at` restarts a daemon that starts dormant again.
+
+The gap this file found, one inventory read after setup `ready`, exists in the code. It did not produce the reports: there was no listing for a second read to find. Evidence 5's inference, that the wrapper's success "could involve changed arguments", is now explained by the wrapper's `--env`.
+
+Two more findings from the same path, read in source only: `status --at --run` selects from the same rows and queues nothing; a policy with no test group at `edit` or `pause` (spec 026 D1) takes the same deferred start with no remote at all.
+
 ## Questions and verdict
 
 | Question | Answer and evidence |
