@@ -14,7 +14,9 @@ import {
   unknownProof,
 } from "./helpers.js";
 
-const OWN_ONLY = "its closure lists test/fixtures/; only the commit worktree's own result counts";
+// Real daemon text from storedReason (src/core/daemon/at-asks.ts:395).
+const OWN_ONLY =
+  "needs test/fixtures/: its stored result ran in another worktree, whose listing of it is not recorded";
 
 const rows: readonly Row[] = [
   // --- Rule 3: Key (rule 4) ---
