@@ -104,6 +104,10 @@ _Avoid_: job, command (when you mean what the daemon takes)
 The one place a daemon's scheduler takes every request. It applies the rules all requests share, in one fixed order: the start or install-wait answer, the runner work the request waits for, the store write tried again while the store is busy, the record of the files the request asked for, waking the lanes, and starting work. A request states only what it queues and what it answers.
 _Avoid_: request handler, entry path
 
+**Request bridge**:
+How a request travels from a client to the daemon's scheduler: over the daemon's socket, into the thread that runs the scheduler, and back with its answer. It answers a stopping daemon, a request the daemon cannot take, and a client that asks again for an answer it missed the same way for every request.
+_Avoid_: desk, front desk (those are its parts), protocol (the messages alone)
+
 **Covered files**:
 The test files a request covers, as the scheduler decided them when it took the request: each queued, already current, or not queued with the reason. They are what the request's progress counts and what a wait on the request waits for.
 _Avoid_: the request's files (when guessed from a lane or a group afterwards)
