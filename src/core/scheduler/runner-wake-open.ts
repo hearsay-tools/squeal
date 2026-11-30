@@ -292,8 +292,10 @@ export class RunnerWakeOpen {
   /**
    * Row 011-460: the one wake procedure shared by requests, HEAD moves,
    * commit asks and background wakes, whose differences are `rule` flags.
-   * No nested `async` wrappers for `wakeRemote` or `runBaseline`, so a moved
-   * HEAD takes no more promise hops than `c4ec9e9246` `#pass` (review 0.1.692-r2 S2).
+   * Review 0.1.695: its awaits are those of the paths it replaces, one for
+   * one (`#wokeWaiting` and `#catchUp` stay `async` helpers), so a wake asks
+   * for its lock turn no sooner and no later than before the row: a request
+   * that came beside it keeps its place.
    */
   async #wake(
     runners: readonly CheckRunner[],
@@ -305,84 +307,95 @@ export class RunnerWakeOpen {
       const { head } = await turn.context.head();
       if (head === turn.ledger.revision.head) return;
     }
-    if (this.#skipOutsideTurn(turn)) return;
-    // D28.3: a wake ends the dormant listing at once.
-    this.abortListing();
-    // Spec 026 D14.5 / D21.3: wake a dormant remote; a stack that bound no pool keeps work owed.
-    const gate = this.host.gate;
-    // Awaited also with no gate, as before the row: the lock turn is asked for one turn later.
-    await gate?.wakeRemote();
-    if (this.#stillWaiting() || (turn === undefined && this.host.closed())) return;
-
-    const hold = gate === undefined ? undefined : gate.hold(runners);
+    if (!this.#mayWake(rule, turn === undefined)) return;
+    // Spec 026 D14.5: a wake opens a dormant remote for the daemon's life.
+    // D21.3: a stack that found no pool free keeps the work owed.
+    const waiting = await this.#wokeWaiting();
+    if (turn === undefined && (waiting || this.host.closed())) return;
+    const hold = this.host.gate?.hold(runners);
     try {
-      const opened = this.#openedOwing(hold?.runners);
-      if (turn === undefined && !this.owesKeying() && opened.length === 0) return;
-
+      const opened = this.#owing(hold);
       if (turn !== undefined) {
-        const baseline = this.#applyCatchUp(turn.context, turn.ledger);
-        if (baseline !== null) await baseline;
-        this.#finishInline(baseline !== null, opened, rule);
+        // Inside the caller's lock turn (the HEAD move): the catch-up runs in it.
+        if (waiting) return;
+        const listed = await this.#catchUp(turn.context, turn.ledger);
+        this.#afterTurnCatchUp(listed, opened, rule);
         return;
       }
-
-      await this.#runCatchUpInLock(opened);
-      await this.#afterCatchUp(hold?.runners, rule);
+      if (!this.owesKeying() && opened.length === 0) return;
+      await this.#catchUpInLock(opened);
+      if (!this.#pumps(rule, hold)) return;
+      // The runners stay open until the work queued for them is applied; a close ends the wait.
+      await this.host.work
+        .afterTier(async () => {}, "waiting for an opened runner's catch-up")
+        .catch(() => {});
     } finally {
       hold?.release();
     }
   }
 
-  #skipOutsideTurn(
-    turn: { readonly context: SchedulerContext; readonly ledger: Ledger } | undefined,
-  ): boolean {
-    return turn === undefined && (this.host.closed() || this.host.context() === null);
+  /** Whether a wake goes on: outside a lock turn only once started and not closed; K3 for every asker. */
+  #mayWake(rule: WakeRule, outside: boolean): boolean {
+    if (outside && (this.host.closed() || this.host.context() === null)) return false;
+    // K3: an asker that may not wake a dormant remote leaves it dormant.
+    return rule.wakesDormant || !this.remoteDormant();
   }
 
-  #stillWaiting(): boolean {
-    const gate = this.host.gate;
-    if (gate === undefined) return false;
-    return gate.waitsForLease() ? this.remoteDormant() : gate.remoteUnbound() !== null;
+  /** Of the held runners, those that owe a wake (a pure read of the gate). */
+  #owing(hold: { readonly runners: readonly GatedRunner[] } | undefined): readonly GatedRunner[] {
+    if (hold === undefined) return [];
+    return this.host.gate?.owing(hold.runners) ?? [];
   }
 
-  #openedOwing(held: readonly GatedRunner[] | undefined): readonly GatedRunner[] {
-    if (this.host.gate === undefined || held === undefined) return [];
-    return this.host.gate.owing(held);
-  }
-
-  /** Runs the owed baseline (returning its promise directly, no async wrapper) or queues owed work. */
-  #applyCatchUp(context: SchedulerContext, ledger: Ledger): Promise<void> | null {
-    if (!this.baselineOwed) {
-      this.host.work.catchUp();
-      return null;
-    }
-    this.baselineOwed = false;
-    return this.runBaseline(context, ledger, this.host.work.forgetOwed());
-  }
-
-  #finishInline(listed: boolean, opened: readonly GatedRunner[], rule: WakeRule): void {
+  /** After a catch-up in the caller's turn: K2 skips the recheck and the pump. */
+  #afterTurnCatchUp(listed: boolean, opened: readonly GatedRunner[], rule: WakeRule): void {
     if (rule.k2SkipRecheckAndWait) return;
     if (!listed && opened.length > 0) this.host.work.queueWake();
     this.host.pump();
   }
 
-  #runCatchUpInLock(opened: readonly GatedRunner[]): Promise<void> {
+  /** The catch-up in a lock turn of the wake's own (row 011-461 hands it to the intake). */
+  #catchUpInLock(opened: readonly GatedRunner[]): Promise<void> {
     return this.host.lock.run(async () => {
       if (this.host.closed() || this.host.awaitingInstall() || this.host.reinstalled()) return;
       const { context, ledger } = this.host.started();
-      const baseline = this.#applyCatchUp(context, ledger);
-      if (baseline !== null) await baseline;
-      else if (opened.length > 0) this.host.work.queueWake();
+      const listed = await this.#catchUp(context, ledger);
+      if (!listed && opened.length > 0) this.host.work.queueWake();
     }, "opening the runner for a request");
   }
 
-  async #afterCatchUp(held: readonly GatedRunner[] | undefined, rule: WakeRule): Promise<void> {
-    if (rule.k2SkipRecheckAndWait) return;
+  /** Starts work after the catch-up; true when held runners wait for the applied work. */
+  #pumps(rule: WakeRule, hold: { readonly runners: readonly GatedRunner[] } | undefined): boolean {
+    if (rule.k2SkipRecheckAndWait) return false;
     this.host.pump();
-    if ((held?.length ?? 0) === 0) return;
-    // The runners stay open until the work queued for them is applied; a close ends the wait.
-    await this.host.work
-      .afterTier(async () => {}, "waiting for an opened runner's catch-up")
-      .catch(() => {});
+    return hold !== undefined && hold.runners.length > 0;
+  }
+
+  /**
+   * Spec 026 D21.3 (row 026-54): wakes the remote; true when it is a stack
+   * whose walk bound no pool, so the work stays owed. Only the walk is
+   * awaited (its claims and connects), never a lease.
+   */
+  async #wokeWaiting(): Promise<boolean> {
+    // D28.3: a wake ends the dormant listing at once.
+    this.abortListing();
+    await this.host.gate?.wakeRemote();
+    if (this.host.gate?.waitsForLease() === true) return this.remoteDormant();
+    return (this.host.gate?.remoteUnbound() ?? null) !== null;
+  }
+
+  /**
+   * The wake's work, under a lock turn: the owed baseline, or the owed
+   * runner work queued. True: the baseline ran, which listed every open runner.
+   */
+  async #catchUp(context: SchedulerContext, ledger: Ledger): Promise<boolean> {
+    if (!this.baselineOwed) {
+      this.host.work.catchUp();
+      return false;
+    }
+    this.baselineOwed = false;
+    const changed = this.host.work.forgetOwed();
+    await this.runBaseline(context, ledger, changed);
+    return true;
   }
 }

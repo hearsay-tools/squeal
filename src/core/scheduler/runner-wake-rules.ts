@@ -33,14 +33,13 @@ export type AskerKind =
   | "lease-bind"
   | "listing-applied";
 
-/** Where a wake runs relative to a lock turn. */
-export type WakeTiming = "awaited" | "inline" | "after-turn" | "start";
-
 /** One asker's wake rule, with preserved K-table flags named explicitly. */
 export interface WakeRule {
-  /** Where the wake runs relative to a lock turn: awaited outside, inline inside, tracked after, or start. */
-  readonly timing: WakeTiming;
-  /** K3 (proposed 011-462): whether this asker may wake a dormant remote (`false` on `stop`). */
+  /**
+   * K3 (proposed 011-462): whether this asker may wake a dormant remote (`false` on `stop`).
+   * The wake procedure reads it for every asker. Where a wake runs relative to a lock turn is
+   * not a rule of this table: it is the entry the asker comes through (`take`, `ask`, `inTurn`).
+   */
   readonly wakesDormant: boolean;
   /** Dormant-only background wakes skip when the policy defers keying (D14.4, D14.5). */
   readonly skipWhenKeyingDeferred: boolean;
@@ -79,7 +78,6 @@ export interface WakeRule {
 }
 
 const DEFAULT_RULE: WakeRule = {
-  timing: "awaited",
   wakesDormant: true,
   skipWhenKeyingDeferred: false,
   k2SkipRecheckAndWait: false,
@@ -100,68 +98,56 @@ const OPEN_ERROR_SUBJECT = "could not open the runner for a request";
 export const RULES = {
   request: {
     ...DEFAULT_RULE,
-    timing: "awaited",
     k7KeepNarrowPathsInOwedKey: true, // K7 (proposed 011-465)
     k8EmptyRunnersWakeBaseline: true, // K8 (proposed 011-466)
   },
   start: {
     ...DEFAULT_RULE,
-    timing: "start",
     skipWhenKeyingDeferred: true,
     k10SkipDormantListing: true, // K10 (proposed 011-467)
   },
   "retry-taken": {
     ...DEFAULT_RULE,
-    timing: "after-turn",
     skipWhenKeyingDeferred: true,
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   "head-move": {
     ...DEFAULT_RULE,
-    timing: "inline",
     k2SkipRecheckAndWait: true, // K2 (proposed 011-463)
   },
   revision: {
     ...DEFAULT_RULE,
-    timing: "after-turn",
     skipWhenKeyingDeferred: true,
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   "commit-ask": {
     ...DEFAULT_RULE,
-    timing: "after-turn", // K2: commit ask wakes owed runners after the turn via wakeLater
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   started: {
     ...DEFAULT_RULE,
-    timing: "after-turn",
     skipWhenKeyingDeferred: true,
     launchesListing: true,
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   stop: {
     ...DEFAULT_RULE,
-    timing: "awaited",
     wakesDormant: false, // K3 (proposed 011-462)
   },
   "named-wait": {
     ...DEFAULT_RULE,
-    timing: "awaited",
   },
   "commit-wake": {
     ...DEFAULT_RULE,
-    timing: "awaited",
     k9UnlockedBaselineWriteOnListingFailed: true, // K9 (first half)
   },
   "lease-bind": {
     ...DEFAULT_RULE,
-    timing: "after-turn",
     k5ReplayAllWithoutKey: true, // K5 (proposed 011-464)
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
   "listing-applied": {
     ...DEFAULT_RULE,
-    timing: "after-turn",
     skipWhenKeyingDeferred: true,
     backgroundErrorSubject: OPEN_ERROR_SUBJECT,
   },
