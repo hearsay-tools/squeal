@@ -33,6 +33,8 @@ import {
   recordingAcquired,
   releaseEvicted,
   releaseEvictedAtExit,
+  retargeting,
+  sameTarget,
   shareLease,
 } from "./share-lease.js";
 import { closeMaster, controlSocket, multiplexed, type SshTarget } from "./ssh.js";
@@ -262,6 +264,10 @@ export function shareMachine(options: ShareOptions): MachineShare {
     readonly refusal: string | null;
     readonly recheckAt: number;
   } | null = null;
+  /** Spec 029 D3.2: the SSH target a wake moved a machine to, which `machine.ssh` no longer is. */
+  const moved = new WeakMap<RemoteMachine, SshTarget>();
+  /** Spec 029 D3.3: the shared connection a lost machine's `lost()` closes, which the next reach waits for. */
+  let closing: Promise<void> = Promise.resolve();
   /** B2: a slow machine's removal in flight, which the daemon's exit waits for. */
   let removing: Promise<unknown> | null = null;
   /** B2: the machine whose removal failed: the daemon's exit removes it again. */
@@ -303,7 +309,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
     disarm();
     void sleepAll(m, async () => {
       const at = socket(m);
-      if (at !== null) await closeMaster(m.ssh, at);
+      if (at !== null) await closeMaster(sshOf(m), at);
     }).catch(() => {});
   };
   const lease = shareLease({
@@ -345,13 +351,13 @@ export function shareMachine(options: ShareOptions): MachineShare {
   const evictedRelease = { provider, config: lane.providerConfig, env: registry, log: request.log };
   /**
    * D15.1: whether the machine is the worktree's by lease. Before any is
-   * known: an `agent37` lane, or a `command` one unless the worktree's
-   * record names a machine that does not sleep on idle.
+   * known, its provider's `sharing` says (spec 029 D1): `always` yes,
+   * `never` no, `when-sleeps-on-idle` unless the worktree's record names a
+   * machine that does not sleep on idle.
    */
   const leases = (): boolean => {
     if (machine !== null) return shareable(machine);
-    if (provider.kind === "agent37") return true;
-    if (provider.kind !== "command") return false;
+    if (provider.sharing !== "when-sleeps-on-idle") return provider.sharing === "always";
     return !readMachines(registry).machines.some(
       (m) => m.provider === key.provider && m.worktreeId === key.worktreeId && !shareable(m),
     );
@@ -371,7 +377,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
       verdict = null;
       disarm();
       const at = socket(m);
-      if (at !== null) await closeMaster(m.ssh, at).catch(() => {});
+      if (at !== null) await closeMaster(sshOf(m), at).catch(() => {});
     }
     return claimed;
   };
@@ -387,6 +393,13 @@ export function shareMachine(options: ShareOptions): MachineShare {
     if (shareable(acquired)) lease.hold(acquired.id);
     else lease.drop();
   };
+  /** Spec 029 D3.2: `m`'s moved SSH target written to its record, by `(provider, id)`. */
+  const recordMoved = async (m: RemoteMachine) => {
+    const ssh = sshOf(m);
+    await changeMachinesSoon(registry, retargeting(m, ssh)).catch((error: unknown) => {
+      request.log(`remote machines file not written: ${String(error)}`);
+    });
+  };
   /** D15.5: the lease let go at a sleep, and the machines the keep cap evicts released, unawaited. */
   const releaseAtSleep = async (m: RemoteMachine) => {
     const evicted = await lease.release(m, "sleeping").catch((error: unknown) => {
@@ -397,11 +410,29 @@ export function shareMachine(options: ShareOptions): MachineShare {
   };
   const idleMs = (m: RemoteMachine) =>
     idleSleepMinutesOf(lane, m.capabilities.sleepOnIdle) * 60_000;
-  const socket = (m: RemoteMachine) => controlSocket(m.ssh, m.id, request.worktreeRoot);
+  /** Spec 029 D3.2: `m`'s SSH target, as its last wake moved it, else as acquired. */
+  const sshOf = (m: RemoteMachine): SshTarget => moved.get(m) ?? m.ssh;
+  const socket = (m: RemoteMachine) => controlSocket(sshOf(m), m.id, request.worktreeRoot);
   const target = (m: RemoteMachine): SshTarget => {
     const at = socket(m);
     const idle = idleMs(m);
-    return at === null ? m.ssh : multiplexed(m.ssh, at, idle > 0 ? idle / 1000 : PERSIST_SECONDS);
+    const ssh = sshOf(m);
+    return at === null ? ssh : multiplexed(ssh, at, idle > 0 ? idle / 1000 : PERSIST_SECONDS);
+  };
+  /**
+   * Spec 029 D3.2: `woke`, the target `m`'s wake resolved, taken when it
+   * moved the machine: the shared connection to the old one closed, and
+   * the new one recorded. False when it did not move.
+   */
+  // biome-ignore lint/suspicious/noConfusingVoidType: what `RemoteMachine.wake` resolves
+  const moveTo = async (m: RemoteMachine, woke: SshTarget | void): Promise<boolean> => {
+    const was = sshOf(m);
+    if (woke === undefined || sameTarget(woke, was)) return false;
+    const at = socket(m);
+    if (at !== null) await closeMaster(was, at);
+    moved.set(m, woke);
+    request.log(`remote machine ${m.id} woke at ${woke.destination} (was ${was.destination})`);
+    return true;
   };
 
   const disarm = () => {
@@ -444,7 +475,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
     if (busy !== undefined) return { busy };
     const asleep = async () => {
       const at = socket(m);
-      if (at !== null) await closeMaster(m.ssh, at);
+      if (at !== null) await closeMaster(sshOf(m), at);
       awake = false;
       disarm();
       await m.sleep();
@@ -517,6 +548,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
   };
 
   const reachOnce = async (): Promise<RemoteMachine> => {
+    await closing;
     const leased = leases();
     const claimed = await claimFirst(leased);
     if (machine === null) {
@@ -537,12 +569,18 @@ export function shareMachine(options: ShareOptions): MachineShare {
       if (released) throw refused();
     } else if (!awake) {
       const m = machine;
+      const wake = () =>
+        m.wake(asked.signal).catch((error: unknown) => {
+          throw exited() ? refused() : error;
+        });
       // N1: the wake moves `.git` too, so it waits for the runs there as `writeGit` does.
-      await (m.syncGit === undefined ? m.wake() : asWriter(() => m.wake()));
+      const woke = await (m.syncGit === undefined ? wake() : asWriter(wake));
       incarnation++;
+      const moves = await moveTo(m, woke);
       if (released) throw refused();
       // D15.3: a leased machine's claim marked it awake and used already.
       if (!leased) track(() => updateMachine(key, { status: "awake", lastUsedAt: now() }, env));
+      if (moves) await recordMoved(m);
     }
     awake = true;
     last = now();
@@ -634,7 +672,9 @@ export function shareMachine(options: ShareOptions): MachineShare {
       return;
     }
     const measuredAt = now();
-    if (m.capabilities.sleepOnIdle && machine === m && !released && removing === null) {
+    // Spec 029 D1: a provider whose fresh machine would land on the same storage keeps it, refused.
+    const replaceable = provider.replaceOnSlowDisk && m.capabilities.sleepOnIdle;
+    if (replaceable && machine === m && !released && removing === null) {
       const kept = budget.refusal(measuredAt);
       if (kept === null) {
         budget.spend(measuredAt);
@@ -659,7 +699,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
     disarm();
     const removal = (async () => {
       const shared = socket(m);
-      if (shared !== null) await closeMaster(m.ssh, shared);
+      if (shared !== null) await closeMaster(sshOf(m), shared);
       await m.release("worktree-removed");
     })();
     removing = removal.catch(() => {});
@@ -713,7 +753,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
     if (m === null || shareable(m)) return exitLeased(m);
     awake = false;
     const at = socket(m);
-    if (at !== null) await closeMaster(m.ssh, at);
+    if (at !== null) await closeMaster(sshOf(m), at);
     // B2: a slow machine whose removal failed is removed now, and forgotten once it is.
     // Row 026-37 (#301): so is one whose worktree is already gone, as `squeal remote prune` would.
     // Review 0.1.658 B2: gone only when confirmed missing; a path that cannot be checked keeps it.
@@ -785,7 +825,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
     if (m !== null) {
       awake = false;
       const at = socket(m);
-      if (at !== null) await closeMaster(m.ssh, at);
+      if (at !== null) await closeMaster(sshOf(m), at);
     }
     // B1: a machine the registry no longer gives this worktree to remove is not released either.
     const retained = m !== null && unremoved === m;
@@ -854,6 +894,10 @@ export function shareMachine(options: ShareOptions): MachineShare {
     lost() {
       awake = false;
       verdict = null;
+      // Spec 029 D3.3: a guest stopped or moved leaves no master bound to its old address.
+      const m = machine;
+      const at = m === null ? null : socket(m);
+      if (m !== null && at !== null) closing = closeMaster(sshOf(m), at);
     },
     join(shared) {
       lanes.add(shared);

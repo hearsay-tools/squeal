@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
-import { isRecord } from "../../fs/json.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../../types/common.js";
 import type { RemotePlaces } from "./bundle.js";
 import { machineScope } from "./presence.js";
-import { AGENT37_DEFAULTS } from "./providers/agent37/config.js";
+// Spec 029 D1: the traits are read through the registry. Its modules import
+// from here only types, or values read inside functions, so the cycle is inert.
+import { providerOf } from "./providers/index.js";
+import type { LaneStart } from "./settings.js";
 import type { SshTarget } from "./ssh.js";
 
 /*
@@ -87,8 +88,13 @@ export interface RemoteMachine {
   readonly capabilities: MachineCapabilities;
   /** The provider's own state for this machine, kept in `remote-machines.json` (JSON). */
   readonly state?: unknown;
-  /** Ensures the machine is awake and SSH-reachable before opening a runner-host channel. */
-  wake(signal?: AbortSignal): Promise<void>;
+  /**
+   * Ensures the machine is awake and SSH-reachable before opening a runner-host channel.
+   * Spec 029 D3.1: resolves the machine's SSH target when waking moved it (a new
+   * address, new args); the core then uses and records that one. `void`: unchanged.
+   */
+  // biome-ignore lint/suspicious/noConfusingVoidType: a provider's `async () => {}` wake (`Promise<void>`) stays one
+  wake(signal?: AbortSignal): Promise<SshTarget | void>;
   /** Notifies the provider after the daemon closes idle SSH channels so compute may sleep. */
   sleep(): Promise<void>;
   /**
@@ -195,53 +201,53 @@ export interface MachineLease {
 export const SLOT_PROVIDER = "slot";
 
 /**
- * Spec 026 D15.1: a machine worktrees of one repository may share in turn:
- * an `agent37` one, or a `command` one that sleeps on idle. Any other
- * (`ssh`, a `command` machine always on) stays one per worktree.
+ * Spec 026 D15.1, spec 029 D1: a machine worktrees of one repository may
+ * share in turn, as its provider's `sharing` says: `always`, or
+ * `when-sleeps-on-idle` and this machine does. Any other (an unknown
+ * provider, `ssh`, a `command` machine always on) stays one per worktree.
  */
 export function shareable(record: Pick<MachineRecord, "provider" | "capabilities">): boolean {
+  const sharing = providerOf(record.provider)?.sharing ?? "never";
   return (
-    record.provider === "agent37" ||
-    (record.provider === "command" && record.capabilities.sleepOnIdle)
+    sharing === "always" || (sharing === "when-sleeps-on-idle" && record.capabilities.sleepOnIdle)
   );
 }
 
-/**
- * Spec 026 D15.2: the template a lane's new machine is made from. agent37:
- * its `template` when one other than the default is named, else
- * `<region>/<type>`; `command`: the SHA-256 of its `acquire` argument
- * list; other providers: `""`.
- */
+/** Spec 026 D15.2, spec 029 D1: the template a lane's new machine is made from, as its provider keys it; `""` when none. */
 export function machineTemplate(
   provider: string,
   config: Readonly<Record<string, unknown>>,
 ): string {
-  if (provider === "agent37") return agent37Template(config);
-  if (provider === "command") {
-    return createHash("sha256")
-      .update(JSON.stringify(config.acquire ?? null))
-      .digest("hex");
-  }
-  return "";
+  return providerOf(provider)?.template(config) ?? "";
 }
 
 /** D15.2: an older record's template, from the provider's `state` it kept; `""` when not known. */
 export function templateFromState(provider: string, state: unknown): string {
-  if (provider !== "agent37" || !isRecord(state)) return "";
-  return agent37Template(state);
-}
-
-/** `template` unless absent or the default, else `<region>/<type>` (Agent37's defaults filled in). */
-function agent37Template(from: Readonly<Record<string, unknown>>): string {
-  const { template } = from;
-  if (typeof template === "string" && template !== AGENT37_DEFAULTS.template) return template;
-  const region = typeof from.region === "string" ? from.region : AGENT37_DEFAULTS.region;
-  const type = typeof from.type === "string" ? from.type : AGENT37_DEFAULTS.type;
-  return `${region}/${type}`;
+  return providerOf(provider)?.templateFromState?.(state) ?? "";
 }
 
 export interface RemoteMachineProvider {
   readonly kind: string;
+  /**
+   * Spec 026 D15.1, spec 029 D1: whether worktrees of one repository share a
+   * machine in turn: `always`, `never`, or only a machine that sleeps on idle.
+   */
+  readonly sharing: "always" | "never" | "when-sleeps-on-idle";
+  /** Spec 026 D15.2: the template key of a lane's `providerConfig`; `""` when none. */
+  template(config: Readonly<Record<string, unknown>>): string;
+  /** D15.2: the template key of a record written before `template` existed, from its `state`; `""` when not known. */
+  templateFromState?(state: unknown): string;
+  /** Spec 026 D14.1, D11.2: what a lane gets when it names no `start` or `diskCheck.onSlowDisk`. */
+  readonly defaults: {
+    readonly start: LaneStart;
+    readonly onSlowDisk: "warn" | "refuse";
+  };
+  /**
+   * Spec 026 D11, spec 029 D1: whether a disk refused as slow destroys a
+   * machine that sleeps on idle and acquires a fresh one, once. False: it is
+   * kept and refused (a fresh one would land on the same storage).
+   */
+  readonly replaceOnSlowDisk: boolean;
   /** Validates provider-specific config under 001 D11 loader rules; returns problem text or `null`. */
   validate(config: Readonly<Record<string, unknown>>): string | null;
   /** Acquires or reuses a machine for one worktree and brings it to an SSH-ready state. */

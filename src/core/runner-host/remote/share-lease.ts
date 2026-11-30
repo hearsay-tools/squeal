@@ -14,6 +14,7 @@ import { changeMachinesSoon, forgettingClaim } from "./machines-store.js";
 import { type MachineRecord, type RemoteMachineProvider, shareable } from "./provider.js";
 import type { Liveness } from "./prune-unused.js";
 import type { SlotKey } from "./slot-lease.js";
+import type { SshTarget } from "./ssh.js";
 
 /*
  * Spec 026 D15.3 to D15.6 (row 026-46): the lease side of a worktree's
@@ -262,6 +263,30 @@ function removable(m: MachineRecord, owner: LeaseOwner): boolean {
   if (m.status === "deleting") return false;
   if (m.lease != null) return ownedBy(m.lease, owner);
   return (m.lastWorktreeId ?? m.worktreeId) === owner.worktreeId;
+}
+
+/**
+ * Spec 029 D3.2: the edit that records `ssh` as the target of `key`'s
+ * machine, which its wake moved there: its `destination` and `sshArgs`,
+ * whoever holds it now, so `squeal ps` and `squeal remote list` name the
+ * address it answers at.
+ */
+export function retargeting(key: Key, ssh: SshTarget): Edit {
+  return (machines) =>
+    machines.map((m) =>
+      m.provider === key.provider && m.id === key.id
+        ? { ...m, destination: ssh.destination, sshArgs: ssh.args ?? [] }
+        : m,
+    );
+}
+
+/** Spec 029 D3.2: whether `a` and `b` reach the same address with the same flags. */
+export function sameTarget(a: SshTarget, b: SshTarget): boolean {
+  const as = a.args ?? [];
+  const bs = b.args ?? [];
+  return (
+    a.destination === b.destination && as.length === bs.length && as.every((x, i) => x === bs[i])
+  );
 }
 
 /** The edit that drops the record of `key`'s machine. */
