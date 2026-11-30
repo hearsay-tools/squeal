@@ -5919,6 +5919,23 @@ function splitNul(output) {
   return fields;
 }
 
+// src/core/types/runner-kinds.ts
+var RUNNER_KINDS = {
+  vitest: { key: "vitest", grouped: true, name: "Vitest", focuses: true },
+  "node-test": { key: "nodeTest", grouped: true, name: "node:test", focuses: false },
+  pytest: { key: "pytest", grouped: true, name: "pytest", focuses: true },
+  jest: { key: "jest", grouped: false, name: "Jest", focuses: false }
+};
+var KINDS3 = ["vitest", "node-test", "pytest", "jest"];
+function listedKinds(policy) {
+  const kinds = [];
+  for (const kind of KINDS3) {
+    if (kind === "vitest") continue;
+    if ((policy[RUNNER_KINDS[kind].key]?.length ?? 0) > 0) kinds.push(kind);
+  }
+  return kinds;
+}
+
 // src/core/types/runner-traits.ts
 function declareTraits(stated = {}) {
   const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated;
@@ -5952,7 +5969,7 @@ function vitestDetected(root) {
   return listsVitest(readManifest2(join11(root, "package.json")));
 }
 function runsVitest(root, policy) {
-  return policy.nodeTest.length + policy.pytest.length + (policy.jest?.length ?? 0) === 0 || vitestDetected(root);
+  return listedKinds(policy).length === 0 || vitestDetected(root);
 }
 function listsVitest(manifest) {
   if (!isRecord(manifest)) return false;
@@ -7008,7 +7025,7 @@ function judgedFrom(row) {
 }
 
 // src/core/lint/store/transitions.ts
-var KINDS3 = [
+var KINDS4 = [
   "first-seen-fail",
   "pass-to-fail",
   "fail-to-pass",
@@ -7076,7 +7093,7 @@ function toTransition3(row) {
   return {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom3(row),
-    kind: oneOf(row, "kind", KINDS3),
+    kind: oneOf(row, "kind", KINDS4),
     added: json(row, "added"),
     removed: json(row, "removed"),
     revision: num(row, "revision"),
@@ -12852,6 +12869,11 @@ var MARK = Buffer.from(`${CHILD_VARIABLE}=`);
 // src/core/capacity/pool.ts
 var MARK_REFRESH_MS = SLOT_WAITER_FRESH_MS / 3;
 
+// src/core/scheduler/runner-gate.ts
+var UNGROUPED = KINDS3.filter((kind) => !RUNNER_KINDS[kind].grouped).map(
+  (kind) => RUNNER_KINDS[kind].key
+);
+
 // src/core/scheduler/record-tier.ts
 var HERE = coreEnvironmentInputs({
   squealVersion: "",
@@ -13425,7 +13447,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.680";
+  if (true) return "0.1.681";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
