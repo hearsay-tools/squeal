@@ -188,6 +188,10 @@ _Avoid_: verdict (the pass or fail of the files), result (a check's)
 The runner instances that run one tier of test files at a time between them. Each test file waits in one lane, and tiers of different lanes run at once: Vitest's fast instance is one lane, its slow instance another, and every node:test project together a third.
 _Avoid_: queue, instance (one lane may hold several instances in turn)
 
+**Runner kind**:
+Which test runner runs a project: Vitest, node:test, pytest or Jest. Every project has exactly one. The kind names the lane its files wait in and the name Squeal's texts give it, and says whether it runs single tests of a file and whether a check group may name it. A project whose name no runner's list holds is Vitest's.
+_Avoid_: runner (when you mean the kind, not a running instance), adapter (the code that drives it)
+
 **Runner traits**:
 What a runner kind states, once, about how its test files may be scheduled: the lane a file waits in, how many files one run starts at once, which part of a tier a file runs in, whether a file may start beside catch-up work, how many files one catch-up slot holds, whether it can run single tests of a file, and how many test files its listing left out. Every layer between the scheduler and the runner carries them whole. They are never part of a test file's key.
 _Avoid_: scheduling hints, scheduling answers, optional members
