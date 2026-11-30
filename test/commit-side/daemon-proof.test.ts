@@ -2,11 +2,16 @@ import { describe, expect, it } from "vitest";
 import { proofWords } from "../../src/cli/proof-side-words.js";
 import { daemonFacts } from "../../src/core/commit-side/daemon.js";
 import { daemonListing } from "../../src/core/commit-side/daemon-store.js";
-import { decide } from "../../src/core/commit-side/side.js";
+import { decide, type SideSetup } from "../../src/core/commit-side/side.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
 import { DORMANT_TEXT } from "../../src/core/runner-host/remote/summary.js";
 import { writeRemoteSummary } from "../../src/core/status/remote-status.js";
-import type { CommitSha, EpochMs, RelativePath, RevisionNumber } from "../../src/core/types/common.js";
+import type {
+  CommitSha,
+  EpochMs,
+  RelativePath,
+  RevisionNumber,
+} from "../../src/core/types/common.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { Store } from "../../src/core/types/store.js";
 import {
@@ -35,10 +40,20 @@ import {
 const AT = COMMIT.slice(0, 9);
 const WORDS = { commit: COMMIT };
 
-function putClosure(store: Store, testFile: TestFileRef, paths: readonly RelativePath[], updatedBy = TREE_ID): void {
+function putClosure(
+  store: Store,
+  testFile: TestFileRef,
+  paths: readonly RelativePath[],
+  updatedBy = TREE_ID,
+): void {
   store.testFiles.put({
     testFile,
-    closure: { testFile, paths: [...paths], complete: false, method: "static imports plus declared inputs" },
+    closure: {
+      testFile,
+      paths: [...paths],
+      complete: false,
+      method: "static imports plus declared inputs",
+    },
     updatedAt: 100 as EpochMs,
     updatedBy,
   });
@@ -66,41 +81,45 @@ describe("daemonFacts proof green-side facts (row 023-100)", () => {
       expect(file.records).toHaveLength(1);
       const state = decide(facts.side, file);
       expect(state).toEqual({ state: "not run", why: { kind: "setup", text: "install: exit 1" } });
-      expect(proofWords(state, WORDS)).toMatchObject({
-        end: { end: "unknown", reason: `the commit daemon's setup at ${AT} failed: install: exit 1` },
+      expect(proofWords(state, WORDS)).toEqual({
+        end: {
+          end: "unknown",
+          reason: `the commit daemon's setup at ${AT} failed: install: exit 1`,
+        },
         from: null,
         stored: false,
+        notStored: null,
         runs: 0,
       });
     });
   });
 
-  it("maps explicit SideSetup variants (budget, read failed, tree read failed, installing) under setupCovers", () => {
-    const cases = [
-      { setup: { phase: "unreached" as const, why: { kind: "budget" as const } }, reason: "not run (budget)" },
-      {
-        setup: { phase: "unreached" as const, why: { kind: "read failed" as const, detail: "eof" } },
-        reason: `its commit daemon at ${AT}: eof`,
-      },
-      {
-        setup: { phase: "unreached" as const, why: { kind: "tree read failed" as const, detail: "git boom" } },
-        reason: `the commit's tree at ${AT}: git boom`,
-      },
-      { setup: { phase: "installing" as const }, reason: "not run (budget)" },
+  it("maps explicit SideSetup variants under setupCovers", () => {
+    const cases: readonly [SideSetup, string][] = [
+      [{ phase: "unreached", why: { kind: "budget" } }, "not run (budget)"],
+      [
+        { phase: "unreached", why: { kind: "read failed", detail: "eof" } },
+        `its commit daemon at ${AT}: eof`,
+      ],
+      [
+        { phase: "unreached", why: { kind: "tree read failed", detail: "git boom" } },
+        `the commit's tree at ${AT}: git boom`,
+      ],
+      [{ phase: "installing" }, "not run (budget)"],
     ];
-    for (const c of cases) {
+    for (const [setup, reason] of cases) {
       const facts = daemonFacts(null, {
         commit: COMMIT,
         asked: baseAsked({ root: null, setup: null }),
         rows: [],
         inCommit: () => true,
-        setup: c.setup,
+        setup,
         setupCovers: "every file",
         waited: false,
       });
       expect(proofWords(decide(facts.side, facts.file(TEST)), WORDS).end).toEqual({
         end: "unknown",
-        reason: c.reason,
+        reason,
       });
     }
   });

@@ -246,7 +246,8 @@ function listingOf(
   unkeyedAt: "open" | "read",
   wasListed: boolean,
 ): FileListing {
-  if (row === undefined) return wasListed ? { kind: "unlisted", wasListed: true } : { kind: "unlisted" };
+  if (row === undefined)
+    return wasListed ? { kind: "unlisted", wasListed: true } : { kind: "unlisted" };
   return row.key === null ? { kind: "unkeyed", at: unkeyedAt } : { kind: "keyed", key: row.key };
 }
 

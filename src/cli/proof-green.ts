@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { commonDirOf, type KeyedFile, withStores } from "../core/commit/at-keys-checkout.js";
-import {
-  type DaemonAsked,
-  type DaemonFactsInput,
-  daemonFacts,
-} from "../core/commit-side/daemon.js";
+import { type DaemonFactsInput, daemonFacts } from "../core/commit-side/daemon.js";
 import { type DaemonListing, daemonListing } from "../core/commit-side/daemon-store.js";
 import { needsOf } from "../core/commit-side/needs.js";
 import {
@@ -70,27 +66,27 @@ export async function greenDaemon(
   ).catch(() => null);
   if (allowlist === null) return { daemons, commit: null };
   const limit = readPolicy(root).daemon.maxCommitDaemons;
-  const commit: CommitDaemonInput = {
-    root,
-    commit: head,
-    environment: environmentOf(allowlist, env),
-    note,
-    ...(limit === null || limit === undefined ? {} : { limit }),
-    ...(options.cacheRoot === undefined ? {} : { cacheRoot: options.cacheRoot }),
-    ...(options.placeWaitMs === undefined ? {} : { placeWaitMs: options.placeWaitMs }),
+  return {
+    daemons,
+    commit: {
+      root,
+      commit: head,
+      environment: environmentOf(allowlist, env),
+      note,
+      ...(limit == null ? {} : { limit }),
+      ...(options.cacheRoot === undefined ? {} : { cacheRoot: options.cacheRoot }),
+      ...(options.placeWaitMs === undefined ? {} : { placeWaitMs: options.placeWaitMs }),
+    },
   };
-  return { daemons, commit };
 }
 
 type Ready =
   | { readonly ready: true; readonly tree: AbsolutePath }
   | { readonly ready: false; readonly tree: AbsolutePath | null; readonly setup: SideSetup };
-
 type GreenAsk =
   | { readonly kind: "ask"; readonly own: CommitAskState }
   | { readonly kind: "budget" }
   | { readonly kind: "error"; readonly error: FileAskError };
-
 interface Session {
   readonly input: GreenInput;
   readonly tree: AbsolutePath;
@@ -98,6 +94,10 @@ interface Session {
   readonly commonDir: AbsolutePath;
   readonly by: number;
 }
+type FactsExtra = Omit<
+  DaemonFactsInput,
+  "commit" | "asked" | "treeId" | "inCommit" | "setupCovers" | "stored"
+> & { readonly openFailed?: string | undefined; readonly own?: CommitAskState | undefined };
 
 /** D7.6: the green side on the commit daemon at HEAD, `body` called while open. */
 export async function withGreenDaemon<T>(
@@ -116,23 +116,24 @@ export async function withGreenDaemon<T>(
     checkoutMs: Math.round(performance.now() - started),
     value,
   });
+  const setAll = (facts: ReturnType<typeof daemonFacts>, refs: readonly TestFileRef[]) => {
+    for (const ref of refs) {
+      files.set(testFileId(ref), proofWords(decide(facts.side, facts.file(ref)), words));
+    }
+  };
 
   const ready = await readyTree(input, by);
   if (!ready.ready) {
-    const setSetup = (main: Store | null) => {
+    const run = (main: Store | null) => {
       const treeId = ready.tree === null ? null : idOf(ready.tree);
       const rows = main === null || treeId === null ? [] : main.testFileKeys.list(treeId);
-      const facts = factsOf(main, input.head, ready.tree, treeId, {
-        rows,
-        setup: ready.setup,
-        waited: false,
-      });
-      for (const ref of input.files) {
-        files.set(testFileId(ref), proofWords(decide(facts.side, facts.file(ref)), words));
-      }
+      setAll(
+        factsOf(main, input.head, ready.tree, treeId, { rows, setup: ready.setup, waited: false }),
+        input.files,
+      );
     };
-    if (ready.tree === null) setSetup(null);
-    else await withStores(commonDirOf(input.root), async (main) => setSetup(main));
+    if (ready.tree === null) run(null);
+    else await withStores(commonDirOf(input.root), async (main) => run(main));
     return finish(input.files, 0, undefined);
   }
   const s: Session = {
@@ -145,16 +146,17 @@ export async function withGreenDaemon<T>(
   const listing = await wokenListing(s);
   const needs = await greenNeeds(s);
   if (typeof needs !== "function") {
-    const facts = factsOf(null, input.head, s.tree, s.treeId, {
-      rows: listing.rows,
-      setup: needs,
-      closureNotStored: listing.closureNotStored,
-      records: listing.records,
-      waited: false,
-    });
-    for (const ref of input.files) {
-      files.set(testFileId(ref), proofWords(decide(facts.side, facts.file(ref)), words));
-    }
+    const { rows, closureNotStored, records } = listing;
+    setAll(
+      factsOf(null, input.head, s.tree, s.treeId, {
+        rows,
+        setup: needs,
+        closureNotStored,
+        records,
+        waited: false,
+      }),
+      input.files,
+    );
     return finish(input.files, 0, undefined);
   }
 
@@ -187,7 +189,9 @@ export async function withGreenDaemon<T>(
   const pick = (refs: readonly TestFileRef[], skipDone: boolean) =>
     refs
       .map((r) => pending.get(testFileId(r)))
-      .filter((f): f is KeyedFile => f !== undefined && (!skipDone || !files.has(testFileId(f.ref))));
+      .filter(
+        (f): f is KeyedFile => f !== undefined && (!skipDone || !files.has(testFileId(f.ref))),
+      );
   const value = await body({
     keyed: listing.keyed,
     admit: async (refs) => {
@@ -201,13 +205,13 @@ export async function withGreenDaemon<T>(
   });
   const missing = input.files.filter((ref) => !listing.keyed.some((k) => k.ref.path === ref.path));
   const refs = [...listing.keyed.map((f) => f.ref), ...missing];
-  const blocked = refs.filter((ref) => !files.has(testFileId(ref)) && !pending.has(testFileId(ref)));
+  const blocked = refs.filter((r) => !files.has(testFileId(r)) && !pending.has(testFileId(r)));
   const openFailed = missing.length > 0 ? await openFailedOf(s) : undefined;
   if (blocked.length > 0) await fillBlocked(s, listing, blocked, openFailed, files);
-  for (const ref of refs) {
-    const id = testFileId(ref);
-    if (!files.has(id)) files.set(id, proofWords(decide(openFacts.side, openFacts.file(ref)), words));
-  }
+  setAll(
+    openFacts,
+    refs.filter((r) => !files.has(testFileId(r))),
+  );
   return finish(refs, ran, value);
 }
 
@@ -235,7 +239,7 @@ async function fillBlocked(
       const outage = blockedOutage(main, s.treeId, keys, ref, state);
       files.set(
         testFileId(ref),
-        proofWords(state, { commit: s.input.head, outage, ...(treeRoot === undefined ? {} : { treeRoot }) }),
+        proofWords(state, { commit: s.input.head, outage, ...(treeRoot ? { treeRoot } : {}) }),
       );
     }
   });
@@ -257,35 +261,40 @@ function blockedOutage(
 }
 
 async function readyTree(input: GreenInput, by: number): Promise<Ready> {
-  const { daemons } = input;
+  const stop = (tree: AbsolutePath | null, setup: SideSetup): Ready => ({
+    ready: false,
+    tree,
+    setup,
+  });
   if (input.commit === null || Date.now() >= by) {
-    return { ready: false, tree: null, setup: { phase: "unreached", why: { kind: "budget" } } };
+    return stop(null, { phase: "unreached", why: { kind: "budget" } });
   }
-  const tree = await keptAlive(daemons.commit({ ...input.commit, deadline: by }));
+  const tree = await keptAlive(input.daemons.commit({ ...input.commit, deadline: by }));
   if (typeof tree !== "string") {
-    const why = Date.now() >= by
-      ? { kind: "problem" as const, text: tree.problem, late: true }
-      : { kind: "problem" as const, text: tree.problem };
-    return { ready: false, tree: null, setup: { phase: "unreached", why } };
+    return stop(null, {
+      phase: "unreached",
+      why: { kind: "problem", text: tree.problem, ...(Date.now() >= by ? { late: true } : {}) },
+    });
   }
   for (;;) {
-    const read = await keptAlive(daemons.commitRead(tree, [], by)).catch(String);
+    const read = await keptAlive(input.daemons.commitRead(tree, [], by)).catch(String);
     if (typeof read === "string") {
-      return { ready: false, tree, setup: { phase: "unreached", why: { kind: "read failed", detail: read } } };
+      return stop(tree, { phase: "unreached", why: { kind: "read failed", detail: read } });
     }
     const { setup } = read;
     if (setup.phase === "ready") return { ready: true, tree };
-    if (setup.phase === "failed") return { ready: false, tree, setup: { phase: "failed", text: setup.text } };
+    if (setup.phase === "failed") return stop(tree, { phase: "failed", text: setup.text });
     if (setup.phase === "changed") {
-      return { ready: false, tree, setup: { phase: "changed", changed: { path: setup.path, by: setup.by } } };
+      return stop(tree, { phase: "changed", changed: { path: setup.path, by: setup.by } });
     }
-    if (Date.now() >= by) return { ready: false, tree, setup: { phase: "installing" } };
+    if (Date.now() >= by) return stop(tree, { phase: "installing" });
     await keptAlive(sleep(Math.min(SETUP_EVERY_MS, Math.max(0, by - Date.now()))));
   }
 }
 
 async function wokenListing(s: Session): Promise<DaemonListing> {
-  const read = () => withStores(s.commonDir, async (main) => daemonListing(main, s.treeId, s.input.named));
+  const read = () =>
+    withStores(s.commonDir, async (m) => daemonListing(m, s.treeId, s.input.named));
   const first = await read();
   const keyed = new Set(first.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
   const missing = [...s.input.named].filter((path) => !keyed.has(path)).sort(compare);
@@ -296,12 +305,18 @@ async function wokenListing(s: Session): Promise<DaemonListing> {
 async function greenNeeds(s: Session): Promise<((file: KeyedFile) => string | null) | SideSetup> {
   const within = () => s.by - Date.now();
   if (within() <= 0) return { phase: "unreached", why: { kind: "budget" } };
-  return keptAlive(
-    needsOf({ root: s.input.root, commit: s.input.head, tree: s.tree, copied: s.input.named, within }),
-  ).catch((error: unknown): SideSetup =>
-    within() <= 0
-      ? { phase: "unreached", why: { kind: "budget" } }
-      : { phase: "unreached", why: { kind: "tree read failed", detail: String(error) } },
+  const opts = {
+    root: s.input.root,
+    commit: s.input.head,
+    tree: s.tree,
+    copied: s.input.named,
+    within,
+  };
+  return keptAlive(needsOf(opts)).catch(
+    (error: unknown): SideSetup =>
+      within() <= 0
+        ? { phase: "unreached", why: { kind: "budget" } }
+        : { phase: "unreached", why: { kind: "tree read failed", detail: String(error) } },
   );
 }
 
@@ -313,8 +328,10 @@ async function askGreen(s: Session, toAsk: readonly KeyedFile[], owner: string):
   if (refused !== null) return { kind: "error", error: { why: "refused", text: refused } };
   const read = await keptAlive(readUntilQueued(s.input.daemons, s.tree, [owner], s.by, s.by));
   const own = read.asks.find((a) => a.owner === owner);
-  if (own === undefined) return { kind: "error", error: { why: "not kept", text: read.problem ?? null } };
-  if (own.phase === "failed") return { kind: "error", error: { why: "failed", text: own.text ?? null } };
+  if (own === undefined)
+    return { kind: "error", error: { why: "not kept", text: read.problem ?? null } };
+  if (own.phase === "failed")
+    return { kind: "error", error: { why: "failed", text: own.text ?? null } };
   return { kind: "ask", own };
 }
 
@@ -330,9 +347,9 @@ async function runGreen(
     own =
       asked.own.phase === "queued"
         ? asked.own
-        : ((await keptAlive(readUntilQueued(s.input.daemons, s.tree, [owner], s.by, s.by))).asks.find(
-            (a) => a.owner === owner,
-          ) ?? asked.own);
+        : ((
+            await keptAlive(readUntilQueued(s.input.daemons, s.tree, [owner], s.by, s.by))
+          ).asks.find((a) => a.owner === owner) ?? asked.own);
     const ids = new Set(toRun.map((f) => testFileId(f.ref)));
     const mine = own.files.filter((ref) => ids.has(testFileId(ref)));
     if (own.phase === "queued" && mine.length > 0) {
@@ -341,22 +358,25 @@ async function runGreen(
   }
   let ran = 0;
   await withStores(s.commonDir, async (main) => {
-    const rows = main === null ? [] : main.testFileKeys.list(s.treeId, toRun.map((f) => f.ref));
+    const refs = toRun.map((f) => f.ref);
+    const rows = main === null ? [] : main.testFileKeys.list(s.treeId, refs);
+    const terminal =
+      asked.kind === "budget"
+        ? { terminalBudget: true }
+        : asked.kind === "error"
+          ? { terminalAsk: asked.error }
+          : {};
     const facts = factsOf(main, s.input.head, s.tree, s.treeId, {
       rows,
       own,
       unkeyedAt: "read",
       wasListed: true,
       waited: true,
-      ...(asked.kind === "budget"
-        ? { terminalBudget: true }
-        : asked.kind === "error"
-          ? { terminalAsk: asked.error }
-          : {}),
+      ...terminal,
     });
-    for (const file of toRun) {
-      const side = proofWords(decide(facts.side, facts.file(file.ref)), { commit: s.input.head });
-      files.set(testFileId(file.ref), side);
+    for (const ref of refs) {
+      const side = proofWords(decide(facts.side, facts.file(ref)), { commit: s.input.head });
+      files.set(testFileId(ref), side);
       if (side.from === "run") ran += 1;
     }
   });
@@ -374,30 +394,25 @@ function factsOf(
   commit: string,
   root: AbsolutePath | null,
   treeId: WorktreeId | null,
-  extra: Omit<DaemonFactsInput, "commit" | "asked" | "treeId" | "inCommit" | "setupCovers" | "stored"> & {
-    readonly openFailed?: string | undefined;
-    readonly own?: CommitAskState | undefined;
-  },
+  { openFailed, own, ...rest }: FactsExtra,
 ) {
-  const { openFailed, own, ...rest } = extra;
-  const asked: DaemonAsked = {
-    root,
-    setup: { phase: "ready" },
-    asks: own === undefined ? [] : [own],
-    files: own === undefined ? [] : own.files,
-    pending: new Set(),
-    problems: [],
-    groupOf: () => "",
-    ...(openFailed === undefined ? {} : { openFailed }),
-  };
   return daemonFacts(main, {
     commit,
-    asked,
     treeId,
     inCommit: () => true,
     setup: { phase: "ready" },
     setupCovers: "every file",
     stored: "any",
+    asked: {
+      root,
+      setup: { phase: "ready" },
+      asks: own === undefined ? [] : [own],
+      files: own === undefined ? [] : own.files,
+      pending: new Set(),
+      problems: [],
+      groupOf: () => "",
+      ...(openFailed === undefined ? {} : { openFailed }),
+    },
     ...rest,
   });
 }
