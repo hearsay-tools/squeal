@@ -165,6 +165,12 @@ function fakeMachine(kind: string, id: string): RemoteMachine {
 
 export function fakeProviderOf(kind: string): RemoteMachineProvider {
   return {
+    // Spec 029 D1: the traits of the built-in `ssh` or `command` provider. Written out:
+    // importing those modules here would reach the `providers/index.js` this fake mocks.
+    sharing: kind === "ssh" ? "never" : "when-sleeps-on-idle",
+    template: () => "",
+    defaults: { start: "eager", onSlowDisk: "warn" },
+    replaceOnSlowDisk: kind !== "ssh",
     kind,
     validate: () => null,
     acquire: async (request) => {

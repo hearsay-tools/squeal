@@ -9,6 +9,7 @@ import type {
   RemoteMachine,
   RemoteMachineProvider,
 } from "../../../src/core/runner-host/remote/provider.js";
+import { commandProvider } from "../../../src/core/runner-host/remote/providers/command.js";
 import { remoteSettingsPath } from "../../../src/core/runner-host/remote/settings.js";
 import type { AbsolutePath, WorktreeId } from "../../../src/core/types/common.js";
 
@@ -70,6 +71,8 @@ export function pruneUser(
     },
   });
   const provider: RemoteMachineProvider = {
+    // Spec 029 D1: the built-in `command` provider's traits.
+    ...commandProvider,
     kind: "command",
     validate: () => null,
     acquire: () => Promise.reject(new Error("no acquire here")),
