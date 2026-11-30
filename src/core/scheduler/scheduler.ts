@@ -592,7 +592,7 @@ class TierScheduler implements Scheduler {
     this.#dormantListing.launch({
       call,
       track: (work) => this.#wakes.track(work),
-      waitForCall: (call) => this.#wakes.waitFor({ for: "run" }, call),
+      waitForCall: (answer) => this.#wakes.waitFor({ for: "run" }, answer),
       lock: this.#lock,
       begin: async () => ({
         revision: ledger.revision.number,
