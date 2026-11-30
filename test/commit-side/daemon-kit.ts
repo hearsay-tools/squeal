@@ -66,6 +66,10 @@ export function queuedAsk(overrides: Partial<CommitAskState> = {}): CommitAskSta
   };
 }
 
+export function rowsOf(store: Store | null, worktreeId: WorktreeId = TREE_ID) {
+  return store === null ? [] : store.testFileKeys.list(worktreeId);
+}
+
 export function putRow(
   store: Store,
   testFile: TestFileRef,

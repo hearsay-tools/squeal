@@ -126,6 +126,15 @@ export interface ProjectSetupFailure {
   readonly text: string;
 }
 
+/**
+ * The daemon stored results at a newer key than the one captured early
+ * (`status-at-after.ts:48-58`, review 0.1.685 B1).
+ */
+export interface OtherKeyStored {
+  readonly stored: CheckKey;
+  readonly asked: CheckKey;
+}
+
 /** Facts gathered for one test file on a commit side. */
 export interface FileFacts {
   /** Whether the commit's tree holds the file (`tree.has(ref.path)` / `committed.has(ref.path)`). */
@@ -156,12 +165,26 @@ export interface FileFacts {
    * `askGreen` was refused, failed or not kept; overrides refusal, listing, key and records.
    */
   readonly terminalAsk?: FileAskError;
-  /** Daemon side (`status-at-commit-rows.ts:142-143`, `status-at-after.ts:44-47`, `proof-green-run.ts:162`): pending phase. */
+  /**
+   * Daemon side: later explanatory pending phase for a queued file (`status-at-after.ts:44-47`:
+   * queue pending or later row's pending) and proof's post-wait pending (`proof-green-run.ts:162`).
+   */
   readonly pending?: "queued" | "running";
+  /**
+   * Daemon side (`status-at-after.ts:48-58`, review 0.1.685 B1): for a queued file,
+   * the later row's key differs from the early captured key and has stored results.
+   */
+  readonly otherKey?: OtherKeyStored;
   /** Daemon side (`status-at-after.ts:59-61`): the file's project setup failed. */
   readonly projectSetup?: ProjectSetupFailure;
   /** Daemon side (`status-at-after.ts:65-66`, `proof-green-run.ts:164`): why the daemon kept no result after a run or wait. */
   readonly kept?: KeptWhy;
+  /**
+   * Daemon side (`status-at-commit-rows.ts:142-143`, review 0.1.685 B1): the early row's
+   * own pending mark, read only after the queued-file reasons (`pending`, `otherKey`,
+   * `projectSetup`, `kept`) answer nothing.
+   */
+  readonly rowPending?: "queued" | "running";
   /** Daemon side (`status-at-commit-rows.ts:88,144`, `proof-green-run.ts:96,153`): this call's ask queued the file. */
   readonly queued?: boolean;
   /** Daemon side (`status-at-commit-rows.ts:114-118,145`): static closure completeness when not selected. */

@@ -14,6 +14,7 @@ import type {
   FileFacts,
   FileListing,
   KeptWhy,
+  OtherKeyStored,
   ProjectSetupFailure,
   SetupCovers,
   SideFacts,
@@ -59,6 +60,12 @@ export interface DaemonFactsInput {
   readonly asked: DaemonAsked;
   /** The commit daemon's worktree id; derived from `asked.root` when omitted. */
   readonly treeId?: WorktreeId | null;
+  /**
+   * The commit daemon's early row snapshot, captured by the caller before any
+   * async step (`status-at-commit-rows.ts:70-71`, review 0.1.685 B1). Supplies
+   * each file's primary listing, key, records key and early `rowPending`.
+   */
+  readonly rows: readonly TestFileKeyRecord[];
   /** Whether the commit's tree holds a path. */
   readonly inCommit: (path: RelativePath) => boolean;
   /** Whether the call knows the change's selection (`--run` or wide `--wait` join). */
@@ -84,35 +91,38 @@ export interface DaemonFacts {
 export function daemonFacts(main: Store | null, input: DaemonFactsInput): DaemonFacts {
   const { asked } = input;
   const treeId = treeIdOf(asked, input.treeId);
-  const rows = main === null || treeId === null ? [] : main.testFileKeys.list(treeId);
-  const byId = new Map(rows.map((row) => [testFileId(row.testFile), row]));
+  const earlyById = new Map(input.rows.map((row) => [testFileId(row.testFile), row]));
+  const lateRows = main === null || treeId === null ? [] : main.testFileKeys.list(treeId);
+  const lateById = new Map(lateRows.map((row) => [testFileId(row.testFile), row]));
   const queued = new Set(asked.files.map(testFileId));
-  const refused = refusalMap(asked.asks, (ask) => ask.refused);
-  const ownOnly = refusalMap(asked.asks, (ask) => ask.ownOnly);
-  const { states, setups } = readKnownStates(main, treeId, asked.files);
+  const index: GatheredIndex = {
+    earlyById,
+    lateById,
+    queued,
+    refused: refusalMap(asked.asks, (ask) => ask.refused),
+    ownOnly: refusalMap(asked.asks, (ask) => ask.ownOnly),
+    ...readKnownStates(main, treeId, asked.files),
+  };
   const unlisted =
     main === null || treeId === null
       ? undefined
-      : unlistedOf(main, treeId, rows, asked.openFailed, input.outageOf);
-  const selection = input.selection === true && asked.asks.some((a) => a.phase === "queued");
+      : unlistedOf(main, treeId, lateRows, asked.openFailed, input.outageOf);
   const side: SideFacts = {
     source: "daemon",
     commit: input.commit,
     setup: setupOf(asked),
     ...(input.setupCovers === undefined ? {} : { setupCovers: input.setupCovers }),
     ...(unlisted === undefined ? {} : { unlisted }),
-    selection,
+    selection: input.selection === true && asked.asks.some((a) => a.phase === "queued"),
     ...(input.stored === undefined ? {} : { stored: input.stored }),
   };
 
-  const file = (ref: TestFileRef): FileFacts =>
-    fileFactsOf(main, treeId, input, { byId, queued, refused, ownOnly, states, setups }, ref);
-
-  return { side, file };
+  return { side, file: (ref) => fileFactsOf(main, treeId, input, index, ref) };
 }
 
 interface GatheredIndex {
-  readonly byId: ReadonlyMap<string, TestFileKeyRecord>;
+  readonly earlyById: ReadonlyMap<string, TestFileKeyRecord>;
+  readonly lateById: ReadonlyMap<string, TestFileKeyRecord>;
   readonly queued: ReadonlySet<string>;
   readonly refused: ReadonlyMap<string, string>;
   readonly ownOnly: ReadonlyMap<string, string>;
@@ -129,33 +139,38 @@ function fileFactsOf(
 ): FileFacts {
   const { asked } = input;
   const fileId = testFileId(ref);
-  const row = index.byId.get(fileId);
-  const listing = listingOf(row);
+  const earlyRow = index.earlyById.get(fileId);
+  const lateRow = index.lateById.get(fileId);
+  const isQueued = index.queued.has(fileId);
+  const canReadLate = main !== null && treeId !== null;
   const daemonRefused = index.refused.get(fileId);
   const only = index.ownOnly.get(fileId);
-  const records = recordsOf(main, treeId, ref, row);
-  const isQueued = index.queued.has(fileId);
-  const pending = pendingOf(isQueued, asked.pending.has(fileId), row);
+  const records = recordsOf(main, treeId, ref, earlyRow);
+  const pending = latePendingOf(canReadLate, isQueued, asked.pending.has(fileId), lateRow);
+  const otherKey = otherKeyOf(main, isQueued, ref, earlyRow, lateRow);
   const projectSetup = isQueued ? projectSetupOf(index.setups, asked.groupOf, ref) : undefined;
   const kept = isQueued ? keptOf(index.states, ref) : undefined;
-  const closure = closureOf(asked.incomplete, ref);
+  const rowPending = earlyRow?.pending ?? undefined;
   return {
     inCommit: input.inCommit(ref.path),
-    listing,
+    listing: listingOf(earlyRow),
     ...(daemonRefused === undefined ? {} : { daemonRefused }),
     ...(only === undefined ? {} : { ownOnly: only }),
     ...(records === undefined ? {} : { records }),
     ...(pending === undefined ? {} : { pending }),
+    ...(otherKey === undefined ? {} : { otherKey }),
     ...(projectSetup === undefined ? {} : { projectSetup }),
     ...(kept === undefined ? {} : { kept }),
+    ...(rowPending === undefined ? {} : { rowPending }),
     queued: isQueued,
-    closure,
+    closure: closureOf(asked.incomplete, ref),
   };
 }
 
 function treeIdOf(asked: DaemonAsked, explicit: WorktreeId | null | undefined): WorktreeId | null {
   if (explicit !== undefined) return explicit;
-  return asked.root === null ? null : worktreeIdOf(asked.root);
+  if (asked.root === null) return null;
+  return existsSync(asked.root) ? worktreeIdFor(asked.root) : worktreeIdOfRealPath(asked.root);
 }
 
 function refusalMap(
@@ -169,10 +184,7 @@ function readKnownStates(
   main: Store | null,
   treeId: WorktreeId | null,
   files: readonly TestFileRef[],
-): {
-  readonly states: ReturnType<Store["knownStates"]["list"]>;
-  readonly setups: Map<string, string>;
-} {
+) {
   const setups = new Map<string, string>();
   if (main === null || treeId === null || files.length === 0) return { states: [], setups };
   const states = main.knownStates.list(treeId, files);
@@ -186,8 +198,7 @@ function readKnownStates(
 
 function listingOf(row: TestFileKeyRecord | undefined): FileListing {
   if (row === undefined) return { kind: "unlisted" };
-  if (row.key === null) return { kind: "unkeyed", at: "read" };
-  return { kind: "keyed", key: row.key };
+  return row.key === null ? { kind: "unkeyed", at: "read" } : { kind: "keyed", key: row.key };
 }
 
 function recordsOf(
@@ -204,17 +215,28 @@ function recordsOf(
   }));
 }
 
-function pendingOf(
+function latePendingOf(
+  canReadLate: boolean,
   isQueued: boolean,
   queuePending: boolean,
-  row: TestFileKeyRecord | undefined,
+  lateRow: TestFileKeyRecord | undefined,
 ): "queued" | "running" | undefined {
-  if (isQueued && queuePending) return "queued";
-  return row?.pending ?? undefined;
+  if (!canReadLate || !isQueued) return undefined;
+  return queuePending ? "queued" : (lateRow?.pending ?? undefined);
 }
 
-function worktreeIdOf(root: AbsolutePath): WorktreeId {
-  return existsSync(root) ? worktreeIdFor(root) : worktreeIdOfRealPath(root);
+function otherKeyOf(
+  main: Store | null,
+  isQueued: boolean,
+  ref: TestFileRef,
+  earlyRow: TestFileKeyRecord | undefined,
+  lateRow: TestFileKeyRecord | undefined,
+): OtherKeyStored | undefined {
+  if (!isQueued || main === null) return undefined;
+  const asked = earlyRow?.key;
+  const stored = lateRow?.key;
+  if (asked == null || stored == null || stored === asked) return undefined;
+  return resultsAt(main, ref, stored).length > 0 ? { stored, asked } : undefined;
 }
 
 function setupOf(asked: DaemonAsked): SideSetup {
@@ -266,8 +288,7 @@ function projectSetupOf(
   ref: TestFileRef,
 ): ProjectSetupFailure | undefined {
   const text = setups.get(ref.project);
-  if (text === undefined) return undefined;
-  return { group: groupOf(ref), text };
+  return text === undefined ? undefined : { group: groupOf(ref), text };
 }
 
 function keptOf(
@@ -277,10 +298,9 @@ function keptOf(
   const own = states.find(
     (s) => s.check.testPath === ref.path && s.check.project === ref.project && s.summary !== null,
   );
-  if (own?.validity === "unknown" && own.summary !== null) {
-    return { kind: "summary", summary: own.summary };
-  }
-  return undefined;
+  return own?.validity === "unknown" && own.summary !== null
+    ? { kind: "summary", summary: own.summary }
+    : undefined;
 }
 
 function closureOf(

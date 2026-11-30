@@ -124,6 +124,11 @@ function notDeterminedState(why: NotDetermined, at: string): SideState {
         state: "not determined",
         reason: "its closure at the commit is not stored for its key",
       };
+    case "other key":
+      return {
+        state: "not determined",
+        reason: `the daemon stored it at key ${why.stored.slice(0, 12)}, not at this call's ${why.asked.slice(0, 12)}`,
+      };
     case "kept":
       switch (why.why.kind) {
         case "summary":

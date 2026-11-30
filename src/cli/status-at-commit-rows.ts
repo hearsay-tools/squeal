@@ -88,6 +88,7 @@ export async function rowsSide(
     commit: input.commit,
     asked,
     treeId,
+    rows,
     inCommit: (path) => committed.has(path),
     selection: input.selection,
     outageOf: listingOutage,

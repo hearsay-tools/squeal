@@ -13,6 +13,7 @@ import {
   putPass,
   putRow,
   queuedAsk,
+  rowsOf,
   TEST,
   TREE_ID,
   withScratchStore,
@@ -37,6 +38,7 @@ describe("daemonFacts records and ownOnly (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked({ files: [TEST] }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
         selection: false,
       });
@@ -72,6 +74,7 @@ describe("daemonFacts records and ownOnly (row 023-98)", () => {
       const facts = daemonFacts(store, {
         commit: COMMIT,
         asked: baseAsked({ root }),
+        rows: rowsOf(store, derived),
         inCommit: () => true,
       });
       expect(decide(facts.side, facts.file(TEST))).toMatchObject({
@@ -100,6 +103,7 @@ describe("daemonFacts records and ownOnly (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked({ asks: [ask] }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
       });
 

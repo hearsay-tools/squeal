@@ -14,6 +14,7 @@ import {
   putPass,
   putRow,
   queuedAsk,
+  rowsOf,
   TEST,
   TREE_ID,
   withScratchStore,
@@ -32,6 +33,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked(),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
         selection: false,
       });
@@ -52,6 +54,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
           setup: { phase: "changed", path: "src/a.ts" as RelativePath, by: "install" },
         }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
       });
       expect(changed.side.setup).toEqual({
@@ -68,6 +71,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
           commit: COMMIT,
           asked: baseAsked({ setup: { phase } }),
           treeId: TREE_ID,
+          rows: rowsOf(store),
           inCommit: () => true,
         });
         expect(installing.side.setup).toEqual({ phase: "installing" });
@@ -82,6 +86,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked({ setup: { phase: "failed", text: "install: exit 1" } }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
       });
       expect(failed.side.setup).toEqual({ phase: "failed", text: "install: exit 1" });
@@ -93,6 +98,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
       const problem = daemonFacts(null, {
         commit: COMMIT,
         asked: baseAsked({ root: null, setup: null, problems: ["daemon busy"], late: true }),
+        rows: [],
         inCommit: () => true,
       });
       expect(problem.side.setup).toEqual({
@@ -107,6 +113,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
       const none = daemonFacts(null, {
         commit: COMMIT,
         asked: baseAsked({ root: null, setup: null, problems: [] }),
+        rows: [],
         inCommit: () => true,
       });
       expect(none.side.setup).toEqual({ phase: "unreached", why: { kind: "none" } });
@@ -124,6 +131,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked({ openFailed: "vitest crashed" }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
       });
       expect(opened.side.unlisted).toEqual({ kind: "open failed", detail: "vitest crashed" });
@@ -138,6 +146,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked(),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
       });
       expect(dormant.side.unlisted).toEqual({ kind: "dormant", pools: null });
@@ -147,6 +156,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked(),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
       });
       expect(leaseWait.side.unlisted).toEqual({ kind: "dormant", pools: "pool-a" });
@@ -172,6 +182,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked(),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
         outageOf: () => outage,
       });
@@ -191,6 +202,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked({ openFailed: "stale" }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
         outageOf: () => outage,
       });
@@ -235,6 +247,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
           commit: COMMIT,
           asked,
           treeId: TREE_ID,
+          rows: rowsOf(store),
           inCommit: () => true,
         });
         // Adapter gathers both the setup and each file's row; decide enforces O1.
@@ -266,6 +279,7 @@ describe("daemonFacts listing, setup and order (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked({ asks: [ask] }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
       });
 

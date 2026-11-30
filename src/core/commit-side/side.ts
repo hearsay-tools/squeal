@@ -30,6 +30,7 @@ export type {
   FileListing,
   KeptWhy,
   NotDeterminedReason,
+  OtherKeyStored,
   ProjectSetupFailure,
   SetupCovers,
   SideFacts,
@@ -64,6 +65,7 @@ export type NotDetermined =
   | { readonly kind: "no longer listed" }
   | { readonly kind: "unkeyed"; readonly at: "open" | "read" }
   | { readonly kind: "closure not stored" }
+  | { readonly kind: "other key"; readonly stored: CheckKey; readonly asked: CheckKey }
   | { readonly kind: "kept"; readonly why: KeptWhy };
 
 /** The closed state set of one test file on a commit side. */
@@ -267,6 +269,12 @@ function readableResult(
 
 function afterRecords(side: SideFacts, file: FileFacts, key: CheckKey): CommitSideState {
   if (file.pending !== undefined) return { state: "pending", key, phase: file.pending };
+  if (file.otherKey !== undefined) {
+    return {
+      state: "not determined",
+      why: { kind: "other key", stored: file.otherKey.stored, asked: file.otherKey.asked },
+    };
+  }
   if (file.projectSetup !== undefined) {
     return {
       state: "not run",
@@ -276,6 +284,7 @@ function afterRecords(side: SideFacts, file: FileFacts, key: CheckKey): CommitSi
   if (file.kept !== undefined) {
     return { state: "not determined", why: { kind: "kept", why: file.kept } };
   }
+  if (file.rowPending !== undefined) return { state: "pending", key, phase: file.rowPending };
   if (side.selection === true && file.queued !== true) {
     return { state: "not selected", key, closure: file.closure ?? "unchecked" };
   }

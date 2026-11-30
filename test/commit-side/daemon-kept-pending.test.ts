@@ -17,6 +17,7 @@ import {
   OTHER,
   putRow,
   queuedAsk,
+  rowsOf,
   TEST,
   TREE_ID,
   withScratchStore,
@@ -40,19 +41,22 @@ describe("daemonFacts pending, selection and kept reasons (row 023-98)", () => {
           pending: new Set([testFileId(TEST), testFileId(OTHER)]),
         }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
       });
 
       // Queued file in asked.pending reads "queued" before row.pending.
       expect(facts.file(TEST).pending).toBe("queued");
+      expect(facts.file(TEST).rowPending).toBe("running");
       expect(decide(facts.side, facts.file(TEST))).toEqual({
         state: "pending",
         key: KEY_A,
         phase: "queued",
       });
 
-      // Unqueued file ignores asked.pending and keeps row.pending.
-      expect(facts.file(OTHER).pending).toBe("running");
+      // Unqueued file ignores asked.pending and keeps early rowPending.
+      expect(facts.file(OTHER).pending).toBeUndefined();
+      expect(facts.file(OTHER).rowPending).toBe("running");
       expect(decide(facts.side, facts.file(OTHER))).toEqual({
         state: "pending",
         key: KEY_B,
@@ -78,6 +82,7 @@ describe("daemonFacts pending, selection and kept reasons (row 023-98)", () => {
           incomplete: { node: [third.path] },
         }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
         selection: true,
       });
@@ -105,6 +110,7 @@ describe("daemonFacts pending, selection and kept reasons (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked({ asks: [queuedAsk({ phase: "selecting" })] }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
         selection: true,
       });
@@ -166,6 +172,7 @@ describe("daemonFacts pending, selection and kept reasons (row 023-98)", () => {
         commit: COMMIT,
         asked: baseAsked({ files: [TEST], groupOf: () => "unit" }),
         treeId: TREE_ID,
+        rows: rowsOf(store),
         inCommit: () => true,
       });
 

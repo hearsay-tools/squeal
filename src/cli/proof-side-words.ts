@@ -129,6 +129,9 @@ function notDeterminedText(why: NotDetermined, at: string, context: ProofWordsCo
         : "its commit daemon could not key it";
     case "closure not stored":
       return withBlockedOutage("its closure at the commit is not stored for its key", context);
+    case "other key":
+      // not reached by proof's adapters
+      return `the daemon stored it at key ${why.stored.slice(0, 12)}, not at this call's ${why.asked.slice(0, 12)}`;
     case "kept":
       switch (why.why.kind) {
         case "summary":
