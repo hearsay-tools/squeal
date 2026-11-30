@@ -37,6 +37,7 @@ import { AT_NO_TIMEOUT, asksAt, parseAt, statusAtCommand } from "./status-at.js"
 import { statusCommand } from "./status-command.js";
 import { namedSnapshotCommand } from "./status-paths.js";
 import { statusLead } from "./status-stale.js";
+import { timedStatus } from "./status-timing.js";
 import { statusWaitCommand, waitConsumer } from "./status-wait.js";
 import { CHECK_NEEDS_TEST_FILE, takeChecks } from "./status-wait-focus.js";
 import { stopCommand } from "./stop.js";
@@ -433,7 +434,8 @@ type Command = (args: readonly string[], io: CliIo) => number | Promise<number>;
 
 /** Every command `main` dispatches, by name. */
 const COMMANDS: Readonly<Record<string, Command>> = {
-  status: (args, io) => (asksAt(args) ? statusAt(args, io) : status(args, io)),
+  status: (args, io) =>
+    timedStatus(args, io, () => (asksAt(args) ? statusAt(args, io) : status(args, io))),
   proof,
   why,
   checks: checksCommand,

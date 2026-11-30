@@ -9,6 +9,7 @@ import { createStore, readTransaction } from "../store/store.js";
 import { type AbsolutePath, PAYLOAD_SCHEMA_VERSION } from "../types/common.js";
 import type { StatusUnavailable } from "../types/status.js";
 import type { Store, StoreOpenFailure } from "../types/store.js";
+import { callClock, notePhase, noteReadEnd, noteReadStart } from "./call-timing.js";
 
 /** Spec 001 D9 and goal 6: status never stalls; one busy timeout bounds every read. */
 export const STATUS_BUSY_TIMEOUT_MS = 1_000;
@@ -80,20 +81,30 @@ export function withStatusStore<T>(
   const busyTimeoutMs = options.busyTimeoutMs ?? STATUS_BUSY_TIMEOUT_MS;
   const retryMs = options.busyRetryMs ?? busyTimeoutMs;
   const started = Date.now();
-  for (;;) {
-    // An attempt's busy timeout never outlasts what is left of `busyRetryMs`, so the bound holds.
-    const left = retryMs - (Date.now() - started);
-    const attemptMs = retryMs > 0 ? Math.max(1, Math.min(busyTimeoutMs, left)) : busyTimeoutMs;
-    const read = readOnce(root, commonDir, attemptMs, fn);
-    if (read !== BUSY) return read;
-    const waited = Date.now() - started;
-    if (waited >= retryMs) {
-      return unavailable(
-        "timeout",
-        `store busy, waited ${waited} ms: another process holds the store's lock; run the command again once it is released`,
-      );
+  // Row 011-447: a timed CLI call notes this read's phases (`call-timing.ts`).
+  noteReadStart(callClock());
+  try {
+    for (;;) {
+      // An attempt's busy timeout never outlasts what is left of `busyRetryMs`, so the bound holds.
+      const left = retryMs - (Date.now() - started);
+      const attemptMs = retryMs > 0 ? Math.max(1, Math.min(busyTimeoutMs, left)) : busyTimeoutMs;
+      const attempt = callClock();
+      const read = readOnce(root, commonDir, attemptMs, fn);
+      if (read !== BUSY) return read;
+      const waited = Date.now() - started;
+      if (waited < retryMs) {
+        Atomics.wait(SLEEP, 0, 0, Math.min(BUSY_RETRY_PAUSE_MS, retryMs - waited));
+      }
+      notePhase("busyRetries", (callClock() ?? 0) - (attempt ?? 0));
+      if (waited >= retryMs) {
+        return unavailable(
+          "timeout",
+          `store busy, waited ${waited} ms: another process holds the store's lock; run the command again once it is released`,
+        );
+      }
     }
-    Atomics.wait(SLEEP, 0, 0, Math.min(BUSY_RETRY_PAUSE_MS, retryMs - waited));
+  } finally {
+    noteReadEnd();
   }
 }
 
@@ -108,7 +119,9 @@ function readOnce<T>(
 ): T | StatusUnavailable | typeof BUSY {
   let store: Store | undefined;
   try {
+    const opening = callClock();
     const opened = openReadOnly(commonDir, busyTimeoutMs);
+    notePhase("storeOpen", (callClock() ?? 0) - (opening ?? 0));
     if ("reason" in opened) {
       switch (opened.reason) {
         case "missing":
@@ -132,7 +145,10 @@ function readOnce<T>(
     }
     store = opened;
     const context = { store, root, commonDir };
-    return readTransaction(store, () => fn(context));
+    const reading = callClock();
+    const read = readTransaction(store, () => fn(context));
+    notePhase("reads", (callClock() ?? 0) - (reading ?? 0));
+    return read;
   } catch (error) {
     if (isBusy(error)) return BUSY;
     return unavailable("store-unreadable", `store unreadable: ${String(error)}`);
