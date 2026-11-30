@@ -1,6 +1,5 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { heldAt } from "../commit/held.js";
+import { notHeld } from "../commit-side/needs.js";
 import { listedDirectory } from "../keys/observed.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { groupView } from "../scheduler/slow.js";
@@ -90,16 +89,14 @@ export class CommitStart {
         const listed = listingsHeld(ports.root, atCommit.blobs);
         const caller = request.root;
         const atHead = caller === undefined ? null : await heldAt(caller, "HEAD").catch(() => null);
-        return scheduler.closureReads((path) => {
-          if (atCommit.has(path) || listed(path)) return false;
-          if (existsSync(join(ports.root, path))) return true;
-          return (
-            caller !== undefined &&
-            atHead !== null &&
-            !atHead.has(path) &&
-            existsSync(join(caller, path))
-          );
-        });
+        return scheduler.closureReads(
+          notHeld({
+            atCommit,
+            tree: ports.root,
+            listed,
+            caller: caller !== undefined && atHead !== null ? { root: caller, atHead } : undefined,
+          }),
+        );
       },
       // Row 023-70 (the coordinator agreed, request 47cad2c0), review 0.1.611 B1: a result
       // another tree wrote holds no folder read, since nothing records the names its run listed.
