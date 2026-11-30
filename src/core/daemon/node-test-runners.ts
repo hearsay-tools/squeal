@@ -177,11 +177,14 @@ export type LocalNodeTestOptions = Pick<
  * the daemon has one. Not behind `createRecoveringRunner`, whose `close()`
  * is final and whose errors become notes, nor on the remote lane; no
  * coverage and no closures. The caller closes it. `note` is what the
- * adapter tells; the listing passes its log (D27.5: no note).
+ * adapter tells; the listing passes its log (D27.5: no note). `signal`
+ * ends a host still starting (D27.4; review 0.1.680); an adapter in this
+ * process ignores it.
  */
 export function localNodeTestAdapter(
   project: NodeTestProject,
   options: LocalNodeTestOptions,
+  signal?: AbortSignal,
 ): Promise<RunnerAdapter> {
   const adapterOptions: NodeTestAdapterOptions = {
     root: options.root,
@@ -193,7 +196,7 @@ export function localNodeTestAdapter(
   };
   return options.host === undefined
     ? createNodeTestAdapter(project, adapterOptions)
-    : createHostedNodeTest(options.host, project, adapterOptions);
+    : createHostedNodeTest(options.host, project, adapterOptions, signal);
 }
 
 /**

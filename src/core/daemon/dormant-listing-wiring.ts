@@ -90,6 +90,8 @@ export function dormantListingFor(
       return null;
     }
     const listing = await list(AbortSignal.any([signal, options.exit]));
+    // Review 0.1.680: an abort after the listing answered still ends the call with `null`.
+    if (signal.aborted || options.exit.aborted) return null;
     if (listing === null || recorded === null) return listing;
     const local = coreEnvironmentInputs({
       squealVersion: options.squealVersion,

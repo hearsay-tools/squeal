@@ -18,6 +18,8 @@ export function createHostedVitest(
   version: string,
   options: VitestAdapterOptions,
   deadlines?: Partial<HostDeadlines>,
+  /** Ends the host while it starts (`HostProxyOptions.signal`). */
+  signal?: AbortSignal,
 ): Promise<RunnerAdapter> {
   const { coverage } = options;
   return startHostProxy({
@@ -29,6 +31,7 @@ export function createHostedVitest(
     ...(options.optimizer === undefined ? {} : { optimizer: options.optimizer }),
     ...(coverage === undefined ? {} : { coverage: coverage.collected }),
     ...(deadlines === undefined ? {} : { deadlines }),
+    ...(signal === undefined ? {} : { signal }),
   });
 }
 
@@ -64,7 +67,11 @@ export function hostedOptions(options: VitestAdapterOptions): {
 export interface VitestInstances {
   /** Whether each runs in a runner host, whose working directory is the root. */
   readonly hosted: boolean;
-  readonly create: (options: VitestAdapterOptions) => Promise<RunnerAdapter>;
+  /**
+   * `signal` ends a hosted instance while it starts (spec 026 D27.4); an
+   * instance in this process ignores it, and the caller closes what it gets.
+   */
+  readonly create: (options: VitestAdapterOptions, signal?: AbortSignal) => Promise<RunnerAdapter>;
   /** For `createRecoveringRunner`: a host that is gone is replaced (D7). */
   readonly recovery: { readonly gone?: (adapter: RunnerAdapter) => boolean };
 }
@@ -78,7 +85,7 @@ export function vitestInstances(
   if (launch === undefined) return { hosted: false, create: inProcess, recovery: {} };
   return {
     hosted: true,
-    create: (options) => createHostedVitest(launch, version, options),
+    create: (options, signal) => createHostedVitest(launch, version, options, undefined, signal),
     recovery: { gone: runnerHostGone },
   };
 }

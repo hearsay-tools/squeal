@@ -100,6 +100,13 @@ export interface HostProxyOptions {
   readonly prepare?: (requests: HostRequests) => Promise<void>;
   /** Spec 021 D10: what rides on each `invalidate`, a remote's changed files; `undefined`, nothing. */
   readonly invalidateWith?: (paths: readonly InvalidatedPath[]) => Promise<unknown>;
+  /**
+   * Spec 026 D27.4 (row 026-66 repair, review 0.1.680): ends a host still
+   * starting. An abort before the start answered kills the host, and the
+   * start rejects; once started, the caller closes the adapter. Absent: the
+   * start ends only at its own deadline, as before.
+   */
+  readonly signal?: AbortSignal;
 }
 
 /** Requests to a host beside the adapter's members (spec 021 D10). */
@@ -116,12 +123,20 @@ export function runnerHostGone(adapter: RunnerAdapter): boolean {
 
 /** Starts the host's adapter over `channel`; rejects with the host's error, and stops it. */
 export async function startHostProxy(options: HostProxyOptions): Promise<RunnerAdapter> {
+  const { signal, channel } = options;
+  const kill = (): void => channel.kill();
+  if (signal?.aborted) kill();
+  else signal?.addEventListener("abort", kill, { once: true });
   const proxy = new HostProxy(options);
   try {
     await proxy.start();
   } catch (error) {
     await proxy.close();
-    throw error;
+    throw signal?.aborted
+      ? new Error("the runner host's start was aborted", { cause: error })
+      : error;
+  } finally {
+    signal?.removeEventListener("abort", kill);
   }
   return proxy;
 }

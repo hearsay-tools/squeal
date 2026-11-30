@@ -1169,14 +1169,18 @@ class Daemon {
       );
       // Spec 026 D27, D28.1 (row 026-68): a dormant worktree lists on this machine with hosts
       // of its own, never the shared runners, gates or lanes below.
-      this.#listing = await this.#dormantListing(remote, host, () =>
-        vitest.create({
-          ...vitestOptions,
-          // D27.5: what the listing's adapter tells goes to the log, no note.
-          note: this.#log,
-          optimizer: (projects) => this.#optimizerOff(projects),
-          childEnv: this.#children.envFor("vitest"),
-        }),
+      this.#listing = await this.#dormantListing(remote, host, (signal) =>
+        vitest.create(
+          {
+            ...vitestOptions,
+            // D27.5: what the listing's adapter tells goes to the log, no note.
+            note: this.#log,
+            optimizer: (projects) => this.#optimizerOff(projects),
+            childEnv: this.#children.envFor("vitest"),
+          },
+          // D27.4 (review 0.1.680): the listing's deadline or abort ends a host still starting.
+          signal,
+        ),
       );
       // Row 011-78 (011 C10, *Projects at a reload*): the sets read the live entries.
       const nodeTestRunners = nodeTest.createNodeTestRunnerSet(() => this.#policy.nodeTest, {
@@ -1848,7 +1852,7 @@ class Daemon {
   async #dormantListing(
     remote: DaemonRemote | null,
     host: { readonly launch: RunnerHostLaunch; readonly version: string } | undefined,
-    vitest: () => Promise<RunnerAdapter>,
+    vitest: (signal: AbortSignal) => Promise<RunnerAdapter>,
   ): Promise<DormantListingWiring | null> {
     if (remote === null) return null;
     const { root, commonDir, worktreeId, store } = this.opened;
@@ -1869,16 +1873,20 @@ class Daemon {
         createDormantListing({
           policy: () => this.#policy,
           ...(runner.runsVitest(root, this.#policy) ? { vitest } : {}),
-          nodeTest: (project) =>
-            nodeTest.localNodeTestAdapter(project, {
-              root,
-              tempDir: this.opened.scratch.tempDir,
-              childEnv: this.#children.env,
-              tierSize: () => this.#policy.runner.tierSize,
-              inputs: () => this.#policy.inputs,
-              note: this.#log,
-              ...(host === undefined ? {} : { host }),
-            }),
+          nodeTest: (project, signal) =>
+            nodeTest.localNodeTestAdapter(
+              project,
+              {
+                root,
+                tempDir: this.opened.scratch.tempDir,
+                childEnv: this.#children.env,
+                tierSize: () => this.#policy.runner.tierSize,
+                inputs: () => this.#policy.inputs,
+                note: this.#log,
+                ...(host === undefined ? {} : { host }),
+              },
+              signal,
+            ),
           permitDir: slowSlotDir(this.options.env),
           owner: { pid: process.pid, worktreeId },
           log: this.#log,

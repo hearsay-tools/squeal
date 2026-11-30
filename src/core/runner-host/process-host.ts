@@ -35,11 +35,15 @@ export function pytestEnvironmentTopic(project: PytestProject): string {
   return `pytest-environment:${project.name}`;
 }
 
-/** A node:test adapter for `project` in a runner host. */
+/**
+ * A node:test adapter for `project` in a runner host. `signal` ends the
+ * host while it starts (`HostProxyOptions.signal`, spec 026 D27.4).
+ */
 export function createHostedNodeTest(
   host: ProcessHost,
   project: NodeTestProject,
   options: NodeTestAdapterOptions,
+  signal?: AbortSignal,
 ): Promise<RunnerAdapter> {
   const { coverage } = options;
   return hosted(host, "node-test", options.root, {
@@ -60,6 +64,7 @@ export function createHostedNodeTest(
     }),
     ...(options.note === undefined ? {} : { note: options.note }),
     ...(coverage === undefined ? {} : { coverage: coverage.collected }),
+    ...(signal === undefined ? {} : { signal }),
   });
 }
 
@@ -153,6 +158,7 @@ interface Hosted {
   readonly policy: () => HostPolicy;
   readonly note?: (text: string, topic?: string) => void;
   readonly coverage?: (run: CoverageRun) => void;
+  readonly signal?: AbortSignal;
 }
 
 function hosted(

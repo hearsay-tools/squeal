@@ -36,11 +36,14 @@ export interface DormantListingOptions {
   readonly policy: () => Policy;
   /**
    * A dedicated local Vitest adapter (the daemon's `vitestInstance("vitest")`);
-   * absent when the daemon runs no Vitest (`runsVitest`).
+   * absent when the daemon runs no Vitest (`runsVitest`). `signal` aborts at
+   * the deadline, at the call's abort and at another adapter's failure: a
+   * host still starting then ends and the promise rejects, so no host is
+   * left before its adapter exists (`HostProxyOptions.signal`).
    */
-  readonly vitest?: () => Promise<RunnerAdapter>;
-  /** A dedicated local node:test adapter of `project` (`localNodeTestAdapter`). */
-  readonly nodeTest: (project: NodeTestProject) => Promise<RunnerAdapter>;
+  readonly vitest?: (signal: AbortSignal) => Promise<RunnerAdapter>;
+  /** A dedicated local node:test adapter of `project` (`localNodeTestAdapter`); `signal` as Vitest's. */
+  readonly nodeTest: (project: NodeTestProject, signal: AbortSignal) => Promise<RunnerAdapter>;
   /** The slot's directory, `slowSlotDir()`: the permit's lock file is in it. */
   readonly permitDir: AbsolutePath;
   /** Recorded in the lock file as its holder. */
@@ -89,7 +92,10 @@ export function createDormantListing(options: DormantListingOptions): DormantLis
       if (refused !== null) throw new NoListing(refused);
       const permit = await waitForPermit(options, clock, signal);
       try {
+        // Review 0.1.680: an abort while the permit was granted is seen here, before any host.
+        unlessAborted(signal);
         const listing = await listWithin(options, clock, signal, opened(policy));
+        unlessAborted(signal);
         options.log(
           `dormant listing: ${listing.testFiles.length} test files in ${clock.now() - began} ms`,
         );
@@ -153,12 +159,14 @@ async function listWithin(
   projects: readonly NodeTestProject[],
 ): Promise<DormantListing> {
   const { deadlineMs, closeMs } = DORMANT_LISTING_BOUNDS;
+  unlessAborted(signal);
   const ended = new AbortController();
   const stop = (): void => ended.abort();
+  // A listener added to an aborted signal never runs: checked once more above, synchronously.
   signal.addEventListener("abort", stop, { once: true });
   const starts: Promise<RunnerAdapter>[] = [
-    ...(options.vitest === undefined ? [] : [options.vitest()]),
-    ...projects.map((project) => options.nodeTest(project)),
+    ...(options.vitest === undefined ? [] : [options.vitest(ended.signal)]),
+    ...projects.map((project) => options.nodeTest(project, ended.signal)),
   ];
   const cut = clock.sleep(deadlineMs, ended.signal).then(() => {
     throw new NoListing(signal.aborted ? "aborted" : `the deadline of ${deadlineMs} ms passed`);
@@ -223,6 +231,11 @@ function merged(parts: readonly Listed[]): DormantListing {
     testFiles: parts.flatMap((part) => part.listing.testFiles),
     omitted: parts.reduce((sum, part) => sum + part.listing.omitted, 0),
   };
+}
+
+/** Ends the call with `null` once `signal` aborted (review 0.1.680: an abort between awaits). */
+function unlessAborted(signal: AbortSignal): void {
+  if (signal.aborted) throw new NoListing("aborted");
 }
 
 function reason(error: unknown): string {
