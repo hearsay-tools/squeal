@@ -74,7 +74,7 @@ describe("the Agent37 Node bootstrap without corepack (row 026-22)", { timeout: 
     }
     expect(() => lstatSync(join(s.links, "corepack"))).toThrow(/ENOENT/);
     expect(existsSync(s.enabled)).toBe(false);
-    expect(readFileSync(join(s.ssh.home, ".profile"), "utf8")).toContain("squeal-agent37");
+    expect(readFileSync(join(s.ssh.home, ".profile"), "utf8")).toContain("# squeal-node");
   });
 
   it("links corepack and enables it when Node has it", async () => {
