@@ -267,6 +267,11 @@ class TierScheduler implements Scheduler {
   #wakeAtStart = false;
   /** Spec 026 D28 (row 026-67): the local listing of a dormant worktree, after the start. */
   readonly #dormantListing = new DormantListingTask();
+  /**
+   * Spec 026 D14.4, D28.5: a dormant listing was applied and no baseline ran
+   * since, so its closures from the store are unproven (`#wakeHint`).
+   */
+  #listedUnproven = false;
   /** Paths no runner saw change: edits the baseline queues recent (review wave 11, S2; `scan`). */
   #waitChanges: UnseenChanges = [];
   /** The install went under this scheduler: it stores nothing more (`#reinstall`, task 001-113). */
@@ -601,6 +606,7 @@ class TierScheduler implements Scheduler {
       dropped: (began) => this.#listingDropped(ledger, began),
       apply: async (listing) => {
         const looked = await dormantLookup(context, ledger, listing);
+        this.#listedUnproven = true;
         // D28.4: an unconfirmed inherited failure is owed work, and so is a miss under run-missing.
         const runsMissing = context.policy.baseline.onStart === "lookup-then-run-missing";
         if (looked.heldFail || (runsMissing && looked.misses > 0)) this.#wakeDormant();
@@ -842,6 +848,22 @@ class TierScheduler implements Scheduler {
     return anyTestRelevant(paths, this.#wakeHint(context, ledger), added);
   }
 
+  /**
+   * D14.4 as the repair of row 026-67 reads it (D28.5): the worktree has a
+   * closure index when every listed file has a closure in the key index and
+   * no dormant listing was applied since the last baseline. After one, until
+   * a woken baseline ran, any code or include-glob path wakes: the closures
+   * came from the store unproven, and an unknown file's text promises that a
+   * code edit starts the remote.
+   */
+  #hasClosureIndex(context: SchedulerContext, ledger: Ledger): boolean {
+    if (ledger.files.size === 0 || this.#listedUnproven) return false;
+    const { index } = context.keys;
+    for (const file of ledger.files.values())
+      if (index.closure(file.ref) === undefined) return false;
+    return true;
+  }
+
   /** D14.4: what the wake hint reads, from this worktree's ledger and key index and the store. */
   #wakeHint(context: SchedulerContext, ledger: Ledger): WakeHintSources {
     const { reverse } = context.keys.index;
@@ -850,7 +872,7 @@ class TierScheduler implements Scheduler {
       policy: context.policy,
       listed: new Set([...ledger.files.values()].map((file) => file.ref.path)),
       inClosureIndex: (path) => reverse.referencing([path]).length > 0,
-      hasClosureIndex: ledger.files.size > 0,
+      hasClosureIndex: this.#hasClosureIndex(context, ledger),
       storedClosurePaths: () =>
         new Set(context.store.testFiles.list().flatMap((record) => record.closure.paths)),
       isEnvironmentInput: (path) => {
@@ -1090,6 +1112,7 @@ class TierScheduler implements Scheduler {
         ? undefined
         : { sliceMs: this.options.busySliceMs, waits, stopped: () => this.#closed };
     await baseline(context, ledger, unseen, this.options.resumesRest === true, retry);
+    this.#listedUnproven = false;
     // Review 0.1.616 B1: what an open runner missed before is listed afresh now.
     this.#gate?.keyed(ALL_RUNNERS);
   }
