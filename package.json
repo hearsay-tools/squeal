@@ -1,6 +1,6 @@
 {
   "name": "squeal",
-  "version": "0.1.675",
+  "version": "0.1.676",
   "private": true,
   "description": "Continuous validation layer for coding agents. Push transitions, pull state.",
   "license": "UNLICENSED",

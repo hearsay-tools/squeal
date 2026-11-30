@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.675";
+  if (true) return "0.1.676";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -53281,6 +53281,95 @@ var init_sliced_write = __esm({
   }
 });
 
+// src/core/runner-host/remote/summary.ts
+function remoteState(input) {
+  if (input.released) return { state: "released" };
+  const { reports } = input;
+  for (const state of ["refused", "unreachable"]) {
+    const found4 = reports.find((r) => r.state === state);
+    if (found4 === void 0) continue;
+    const checks = reports.flatMap((r) => r.nextCheckAt === void 0 ? [] : [r.nextCheckAt]);
+    const next = state === "refused" && checks.length > 0 ? { nextCheckAt: Math.min(...checks) } : {};
+    return { state, ...reasonOf4(found4.reason), ...next };
+  }
+  if (reports.some((r) => r.state === "connecting")) return { state: "connecting" };
+  if (reports.some((r) => r.state === "ready")) {
+    return input.degradedDisk === null ? { state: "awake" } : { state: "degraded-disk", reason: input.degradedDisk };
+  }
+  if (reports.length > 0 && reports.every((r) => r.state === "asleep"))
+    return { state: "sleeping" };
+  return { state: "not connected" };
+}
+function remoteSummaryLine(input) {
+  const { state, reason: reason2, nextCheckAt } = remoteState(input);
+  const who = input.machine === null ? input.provider : `${input.provider} ${input.machine}`;
+  const keyed = input.reports.find((r) => r.machine !== void 0)?.machine;
+  const proven2 = input.reports.flatMap((r) => r.provenAt === void 0 ? [] : [r.provenAt]);
+  const last = state === "awake" || state === "degraded-disk" ? Math.max(...proven2) : null;
+  return [
+    `${who}: ${state}${reason2 === void 0 ? "" : ` (${reason2})`}`,
+    ...nextCheckAt === void 0 ? [] : [nextCheckText(nextCheckAt, input.sleepsOnIdle === true)],
+    `${listText2(input.lanes)} runs of ${input.runners.join(", ")}`,
+    `planning ${input.planning}`,
+    `environment ${input.environmentMode}${keyed === void 0 ? "" : ` (${keyed})`}`,
+    ...last === null || !Number.isFinite(last) ? [] : [`proven at ${new Date(last).toISOString()}`]
+  ].join("; ");
+}
+function nextCheckText(at2, sleepsOnIdle) {
+  const force = sleepsOnIdle ? `, ${FORCE_TEXT}` : "";
+  return `${NEXT_CHECK_TEXT} ${new Date(at2).toISOString()}${force}`;
+}
+function nextCheckOf(summary) {
+  const m = summary === void 0 ? null : NEXT_CHECK.exec(summary);
+  if (m === null) return null;
+  return { at: m[1], force: m[2] !== void 0 };
+}
+function reasonOf4(reason2) {
+  return reason2 === void 0 || reason2 === "" ? {} : { reason: reason2 };
+}
+function listText2(parts3) {
+  return parts3.length < 2 ? parts3.join("") : `${parts3.slice(0, -1).join(", ")} and ${parts3[parts3.length - 1]}`;
+}
+function poolNames(pools2) {
+  return pools2.map((pool2) => pool2.name ?? pool2.provider).join(", ");
+}
+function stackSummaryLine(state, pools2, passed) {
+  const why2 = passed.join("; ");
+  const after3 = passed.length === 0 ? "" : ` (passed ${why2})`;
+  switch (state.kind) {
+    case "dormant":
+      return `stack ${DORMANT_TEXT} (${pools2})`;
+    case "walking":
+      return `stack: finding a free pool of ${pools2}`;
+    case "remote":
+      return state.line.startsWith("remote machine released after ") ? state.line : `pool ${state.pool}: ${state.line}${after3}`;
+    case "local":
+      return `pool ${state.pool}: runs are here${state.lease === null ? "" : ` (lease ${state.lease})`}${after3}`;
+    case "here":
+      return `stack: runs are here, no pool free (${why2}; whenFull "local")`;
+    case "none":
+      return `stack dormant: no pool free (${why2}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`;
+    case "waiting":
+      return `stack dormant: ${LEASE_WAIT_TEXT}: ${state.pools.join(", ")}`;
+  }
+}
+function isLeaseWaitReason(reason2) {
+  return reason2.includes(LEASE_WAIT_TEXT);
+}
+var REMOTE_SUMMARY_TOPIC, NEXT_CHECK_TEXT, FORCE_TEXT, NEXT_CHECK, DORMANT_TEXT, REMOTE_POOL_TOPIC, LEASE_WAIT_TEXT;
+var init_summary2 = __esm({
+  "src/core/runner-host/remote/summary.ts"() {
+    "use strict";
+    REMOTE_SUMMARY_TOPIC = "remote-lane:summary";
+    NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
+    FORCE_TEXT = "or at once after squeal remote sleep";
+    NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
+    DORMANT_TEXT = "dormant: starts on first code edit or squeal run";
+    REMOTE_POOL_TOPIC = "remote-lane:pool";
+    LEASE_WAIT_TEXT = "waiting for lease";
+  }
+});
+
 // src/core/lint/fingerprint.ts
 import { createHash as createHash28 } from "node:crypto";
 function hash3(text3) {
@@ -59298,79 +59387,6 @@ var init_container = __esm({
       join109("jest", "squeal-reporter.cjs"),
       join109("pytest", "squeal_pytest.py")
     ];
-  }
-});
-
-// src/core/runner-host/remote/summary.ts
-function remoteState(input) {
-  if (input.released) return { state: "released" };
-  const { reports } = input;
-  for (const state of ["refused", "unreachable"]) {
-    const found4 = reports.find((r) => r.state === state);
-    if (found4 !== void 0) return { state, ...reasonOf4(found4.reason) };
-  }
-  if (reports.some((r) => r.state === "connecting")) return { state: "connecting" };
-  if (reports.some((r) => r.state === "ready")) {
-    return input.degradedDisk === null ? { state: "awake" } : { state: "degraded-disk", reason: input.degradedDisk };
-  }
-  if (reports.length > 0 && reports.every((r) => r.state === "asleep"))
-    return { state: "sleeping" };
-  return { state: "not connected" };
-}
-function remoteSummaryLine(input) {
-  const { state, reason: reason2 } = remoteState(input);
-  const who = input.machine === null ? input.provider : `${input.provider} ${input.machine}`;
-  const keyed = input.reports.find((r) => r.machine !== void 0)?.machine;
-  const proven2 = input.reports.flatMap((r) => r.provenAt === void 0 ? [] : [r.provenAt]);
-  const last = state === "awake" || state === "degraded-disk" ? Math.max(...proven2) : null;
-  return [
-    `${who}: ${state}${reason2 === void 0 ? "" : ` (${reason2})`}`,
-    `${listText3(input.lanes)} runs of ${input.runners.join(", ")}`,
-    `planning ${input.planning}`,
-    `environment ${input.environmentMode}${keyed === void 0 ? "" : ` (${keyed})`}`,
-    ...last === null || !Number.isFinite(last) ? [] : [`proven at ${new Date(last).toISOString()}`]
-  ].join("; ");
-}
-function reasonOf4(reason2) {
-  return reason2 === void 0 || reason2 === "" ? {} : { reason: reason2 };
-}
-function listText3(parts3) {
-  return parts3.length < 2 ? parts3.join("") : `${parts3.slice(0, -1).join(", ")} and ${parts3[parts3.length - 1]}`;
-}
-function poolNames(pools2) {
-  return pools2.map((pool2) => pool2.name ?? pool2.provider).join(", ");
-}
-function stackSummaryLine(state, pools2, passed) {
-  const why2 = passed.join("; ");
-  const after3 = passed.length === 0 ? "" : ` (passed ${why2})`;
-  switch (state.kind) {
-    case "dormant":
-      return `stack ${DORMANT_TEXT} (${pools2})`;
-    case "walking":
-      return `stack: finding a free pool of ${pools2}`;
-    case "remote":
-      return state.line.startsWith("remote machine released after ") ? state.line : `pool ${state.pool}: ${state.line}${after3}`;
-    case "local":
-      return `pool ${state.pool}: runs are here${state.lease === null ? "" : ` (lease ${state.lease})`}${after3}`;
-    case "here":
-      return `stack: runs are here, no pool free (${why2}; whenFull "local")`;
-    case "none":
-      return `stack dormant: no pool free (${why2}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`;
-    case "waiting":
-      return `stack dormant: ${LEASE_WAIT_TEXT}: ${state.pools.join(", ")}`;
-  }
-}
-function isLeaseWaitReason(reason2) {
-  return reason2.includes(LEASE_WAIT_TEXT);
-}
-var REMOTE_SUMMARY_TOPIC, DORMANT_TEXT, REMOTE_POOL_TOPIC, LEASE_WAIT_TEXT;
-var init_summary2 = __esm({
-  "src/core/runner-host/remote/summary.ts"() {
-    "use strict";
-    REMOTE_SUMMARY_TOPIC = "remote-lane:summary";
-    DORMANT_TEXT = "dormant: starts on first code edit or squeal run";
-    REMOTE_POOL_TOPIC = "remote-lane:pool";
-    LEASE_WAIT_TEXT = "waiting for lease";
   }
 });
 
@@ -90901,6 +90917,45 @@ var init_blob_cache = __esm({
   }
 });
 
+// src/core/runner-host/remote/disk-recheck.ts
+function replacementBudget(budget2 = REPLACEMENT_BUDGET, checkMs = DISK_RECHECK_MS) {
+  let spent = [];
+  return {
+    refusal(at2) {
+      spent = spent.filter((t) => at2 - t < budget2.windowMs);
+      const last = spent[spent.length - 1];
+      if (last !== void 0 && at2 - last < checkMs)
+        return "it replaced a slow machine at this check";
+      if (spent.length < budget2.count) return null;
+      return `${spent.length} of ${budget2.count} replacements for a slow disk in the last ${windowText(budget2.windowMs)} spent`;
+    },
+    spend(at2) {
+      spent.push(at2);
+    }
+  };
+}
+function windowText(ms2) {
+  const minutes2 = ms2 / 6e4;
+  if (minutes2 % 60 !== 0) return `${minutes2} min`;
+  return minutes2 === 60 ? "hour" : `${minutes2 / 60} hours`;
+}
+var DISK_RECHECK_MS, REPLACEMENT_BUDGET, DiskRefusal;
+var init_disk_recheck = __esm({
+  "src/core/runner-host/remote/disk-recheck.ts"() {
+    "use strict";
+    init_connect();
+    DISK_RECHECK_MS = 5 * 6e4;
+    REPLACEMENT_BUDGET = { count: 2, windowMs: 60 * 6e4 };
+    DiskRefusal = class extends RemoteRefusal {
+      constructor(text3, recheckAt) {
+        super(text3);
+        this.recheckAt = recheckAt;
+      }
+      recheckAt;
+    };
+  }
+});
+
 // src/core/runner-host/remote/lane-commands.ts
 function lackOf(needs, there) {
   const missing2 = /* @__PURE__ */ new Set();
@@ -91551,7 +91606,7 @@ function withRemoteLane(options) {
     installedDependencies: "",
     allowlist: []
   });
-  let state = { kind: "down", since: now(), retryAt: 0, refused: false };
+  let state = { kind: "down", since: now(), retryAt: 0, refused: false, diskCheck: false };
   let failures = 0;
   let notRun2 = 0;
   let hadOutage = false;
@@ -91602,7 +91657,7 @@ function withRemoteLane(options) {
     options.alwaysLocal ?? (() => []),
     commandsHere
   );
-  const down = (reason2, refused, host) => {
+  const down = (reason2, refused, host, recheckAt) => {
     void host?.adapter.close().catch(() => {
     });
     if (host !== void 0 && host !== standing4) return;
@@ -91611,7 +91666,8 @@ function withRemoteLane(options) {
     const since = state.kind === "down" ? state.since : now();
     const wait = backoff[Math.min(failures, backoff.length - 1)] ?? 0;
     why2 = reason2;
-    state = { kind: "down", since, retryAt: now() + wait, refused };
+    const retryAt = Math.max(now() + wait, recheckAt ?? 0);
+    state = { kind: "down", since, retryAt, refused, diskCheck: recheckAt !== void 0 };
     failures++;
     if (!refused) options.lost?.();
     options.log(`remote ${target}: ${reason2}`);
@@ -91635,7 +91691,9 @@ function withRemoteLane(options) {
       if (state.kind === "connecting") {
         down(
           error instanceof Error ? error.message : String(error),
-          error instanceof RemoteRefusal
+          error instanceof RemoteRefusal,
+          void 0,
+          error instanceof DiskRefusal ? error.recheckAt : void 0
         );
       }
     });
@@ -92072,7 +92130,8 @@ function withRemoteLane(options) {
         return { state: "ready", ...provenAt === null ? {} : { provenAt }, ...machine };
       default:
         if (closed || !tried) return { state: "not connected" };
-        return { state: state.refused ? "refused" : "unreachable", reason: why2 };
+        if (!state.refused) return { state: "unreachable", reason: why2 };
+        return state.diskCheck ? { state: "refused", reason: why2, nextCheckAt: state.retryAt } : { state: "refused", reason: why2 };
     }
   };
   const busy2 = () => {
@@ -92233,7 +92292,13 @@ function withRemoteLane(options) {
       comparing = null;
       standing4 = null;
       closed = true;
-      state = { kind: "down", since: now(), retryAt: Number.POSITIVE_INFINITY, refused: false };
+      state = {
+        kind: "down",
+        since: now(),
+        retryAt: Number.POSITIVE_INFINITY,
+        refused: false,
+        diskCheck: false
+      };
       closing.abort();
       await Promise.allSettled([connecting, host?.adapter.close(), here.close()]);
     }
@@ -92261,6 +92326,7 @@ var init_lane = __esm({
     init_blob_cache();
     init_connect();
     init_coverage6();
+    init_disk_recheck();
     init_lane_commands();
     init_lane_compare();
     init_lane_planning();
@@ -92466,8 +92532,7 @@ function shareMachine(options) {
   let verdict = null;
   let removing = null;
   let unremoved = null;
-  let acquiredAt = -1;
-  let replaced = false;
+  const budget2 = replacementBudget();
   let degraded = false;
   let leased = 0;
   let quiet = [];
@@ -92695,7 +92760,7 @@ function shareMachine(options) {
         lane.providerConfig
       );
       machine = acquired;
-      acquiredAt = ++incarnation;
+      incarnation++;
       if (leased2) await recordAcquired(acquired, claimed);
       else track(() => recordMachine(recordOf2(acquired, request, now(), template), env));
       if (released) throw refused();
@@ -92757,8 +92822,9 @@ function shareMachine(options) {
   const checkDisk = async (m, probe2) => {
     const at2 = incarnation;
     if (verdict?.at === at2 && machine === m) {
-      if (verdict.refusal === null) return;
-      throw new RemoteRefusal(verdict.refusal);
+      const { refusal: refusal4, recheckAt: recheckAt2 } = verdict;
+      if (refusal4 === null) return;
+      if (now() < recheckAt2) throw new DiskRefusal(refusal4, recheckAt2);
     }
     const judged2 = await judgeDisk(lane.diskCheck, probe2);
     if (judged2.kind === "unmeasured") {
@@ -92770,20 +92836,27 @@ function shareMachine(options) {
         request.log(`remote machine ${m.id}: disk ${judged2.probe.medianMs.toFixed(2)} ms/sync`);
         diskNote(m, null);
       }
-      verdict = { at: at2, refusal: null };
+      verdict = { at: at2, refusal: null, recheckAt: Number.POSITIVE_INFINITY };
       return;
     }
     request.log(`remote machine ${m.id}: ${judged2.text}`);
     if (lane.diskCheck.onSlowDisk === "warn") {
       diskNote(m, `${judged2.text}; runs go there anyway (onSlowDisk "warn")`);
-      verdict = { at: at2, refusal: null };
+      verdict = { at: at2, refusal: null, recheckAt: Number.POSITIVE_INFINITY };
       return;
     }
-    const fresh2 = acquiredAt === at2 && m.capabilities.sleepOnIdle && !replaced;
-    if (fresh2 && machine === m && !released && removing === null) await replace2(m, judged2.text);
+    const measuredAt = now();
+    if (m.capabilities.sleepOnIdle && machine === m && !released && removing === null) {
+      const kept6 = budget2.refusal(measuredAt);
+      if (kept6 === null) {
+        budget2.spend(measuredAt);
+        await replace2(m, judged2.text);
+      } else request.log(`remote machine ${m.id} kept: ${kept6}`);
+    }
     diskNote(m, `${judged2.text}; refused (onSlowDisk "refuse")`);
-    verdict = { at: at2, refusal: judged2.text };
-    throw new RemoteRefusal(judged2.text);
+    const recheckAt = measuredAt + DISK_RECHECK_MS;
+    verdict = { at: at2, refusal: judged2.text, recheckAt };
+    throw new DiskRefusal(judged2.text, recheckAt);
   };
   const replace2 = async (m, text3) => {
     diskNote(m, `${text3}; acquiring a fresh machine instead`);
@@ -92810,7 +92883,7 @@ function shareMachine(options) {
       removing = null;
     }
     machine = null;
-    replaced = true;
+    if (unremoved === m) unremoved = null;
     verdict = null;
     if (shareable(m)) {
       lease.drop();
@@ -92982,6 +93055,7 @@ var init_machine_share = __esm({
     "use strict";
     init_connect();
     init_disk_check();
+    init_disk_recheck();
     init_lease();
     init_machine_claim();
     init_machines_store();
@@ -93692,7 +93766,8 @@ function poolRemote(context2) {
         environmentMode: lane.environmentMode,
         reports,
         degradedDisk,
-        released
+        released,
+        sleepsOnIdle: share2.current()?.capabilities.sleepOnIdle === true
       })
     );
   };
@@ -93813,6 +93888,8 @@ function laneOver(share2, spec, tiers, context2) {
     remoteLabel: () => share2.current()?.id ?? target,
     eager: context2.eager,
     lanes: tiers,
+    // Row 026-59: the lane's retry and the disk's recheck read one clock.
+    ...options.now === void 0 ? {} : { now: options.now },
     // A lane made per pass waits for its connect while the machine is known awake; while it is
     // asleep or lost, its first tier runs here as the connect goes on, not after a failing one.
     ...spec.perPass === true && share2.awake() ? { awaitConnect: true } : {},
@@ -104863,17 +104940,510 @@ init_install_wait();
 init_refined();
 init_remote_status();
 init_text();
+
+// src/cli/remote-outage-text.ts
+init_reverse_index();
+init_notes();
+init_summary2();
+init_unknown_files();
+init_header();
+init_remote_status();
+
+// src/cli/no-verdict-lines.ts
+init_reverse_index();
+init_text();
+
+// src/cli/verdict.ts
+init_reverse_index();
+init_heartbeat();
+init_derive();
+init_file_class();
+init_header();
+init_text();
+
+// src/cli/listing-hold.ts
+import { posix as posix13 } from "node:path";
+function listingMayChangeClosures(store, worktreeId, revision, refined, rows) {
+  if (refined === null || refined === void 0) return false;
+  if (rows.some((row2) => row2 === void 0 || row2.revision > refined)) return true;
+  return store.revisions.range(worktreeId, refined, revision).some((pending) => pending.changes.some(reresolves));
+}
+function reresolves(change4) {
+  if (change4.oldHash === null || change4.newHash === null) return true;
+  return posix13.basename(change4.path) === "package.json";
+}
+
+// src/cli/wait/synced.ts
+function passReached(sync, revision, fallback2) {
+  if (sync.state === "synced") return holdsPass(revision, sync.revision);
+  return sync.state === "unsupported" && fallback2;
+}
+function holdsPass(revision, pass2) {
+  return revision >= pass2;
+}
+function fallbackOf(row2, settled3) {
+  return row2.unsupported === "after settle" && settled3;
+}
+function selectionReady(sync, all2, fallback2) {
+  return passReached(sync, all2.revision, fallback2) && !(sync.state === "synced" && all2.unlisted);
+}
+
+// src/cli/verdict.ts
+function fixedSelection(paths) {
+  return paths.every((path) => path.kind === "test-file");
+}
+function selectionPartial(read7) {
+  const { paths, verdict, sync } = read7;
+  if (fixedSelection(paths)) return null;
+  if (verdict.unlisted) return { revision: verdict.revision };
+  if (!unsynced(sync, verdict.revision, read7.snapshot)) return null;
+  return { revision: sync.state === "synced" ? sync.revision : null };
+}
+function withPartial(selection, verdict, sync, snapshot3 = false) {
+  const partial = selectionPartial({ paths: selection.paths, verdict, sync, snapshot: snapshot3 });
+  return partial === null ? selection : { ...selection, partial };
+}
+function readClasses(store, worktreeId, files6 = null, fixed = false) {
+  const only2 = files6 ?? void 0;
+  const states = worktreeStatesOf(store.knownStates.list(worktreeId, only2));
+  const keys = store.testFileKeys.list(worktreeId, only2);
+  return tally2(store, worktreeId, files6, states, keys, fixed).classes;
+}
+function readVerdict(store, worktreeId, files6 = null, fixed = false, reads2) {
+  const states = reads2?.states ?? readWorktreeStates(store, worktreeId);
+  const keys = reads2 === void 0 ? store.testFileKeys.list(worktreeId, files6 ?? void 0) : keysOf(reads2.keys, files6);
+  const { classes, ids, rows } = tally2(
+    store,
+    worktreeId,
+    files6,
+    states,
+    keys,
+    fixed,
+    reads2?.header
+  );
+  const failures = { tests: 0, testFiles: 0 };
+  const selected2 = new Set(ids);
+  for (const state of states.notable) {
+    if (state.outcome !== "fail" || !selected2.has(testFileKeyOf(state.check))) continue;
+    failures[state.check.kind === "test" ? "tests" : "testFiles"]++;
+  }
+  const projects2 = new Set(ids.map((id) => rows.get(id)?.testFile.project));
+  const setups = states.notable.filter(
+    (s) => s.check.kind === "setup" && s.outcome === "fail" && (files6 === null || projects2.has(s.check.project))
+  ).length;
+  return { ...classes, failures: setups > 0 ? { ...failures, setups } : failures };
+}
+function keysOf(keys, files6) {
+  if (files6 === null) return keys;
+  const ids = new Set(files6.map(testFileId));
+  return keys.filter((row2) => ids.has(testFileId(row2.testFile)));
+}
+function tally2(store, worktreeId, files6, states, keys, fixed, known4) {
+  const header2 = known4 ?? readHeaderOf(store, worktreeId, states, keys);
+  const rows = new Map(keys.map((row2) => [testFileId(row2.testFile), row2]));
+  const ids = files6 === null ? [...rows.keys()] : [...new Set(files6.map(testFileId))];
+  const byClass = { current: 0, pending: 0, stale: 0, unknown: 0 };
+  for (const id of ids) byClass[classOf(rows.get(id), states.files.get(id)?.all)]++;
+  const listingHolds = header2.runnerPartPending === true && (!fixed || files6 === null || listingMayChangeClosures(
+    store,
+    worktreeId,
+    header2.revision,
+    header2.refinedRevision,
+    ids.map((id) => rows.get(id))
+  ));
+  const classes = {
+    revision: header2.revision,
+    testFiles: ids.length,
+    byClass,
+    unlisted: listingHolds || header2.awaitingInstall === true
+  };
+  return { classes, ids, rows };
+}
+function verdictCode(verdict) {
+  if (classReason(verdict) !== null) return 3;
+  return failureCount(verdict.failures) > 0 ? 1 : 0;
+}
+function selectionResult(read7) {
+  const none3 = (reason2) => ({ result: "none", reason: reason2 });
+  if (read7.outcome === "no-daemon") return none3("no-daemon");
+  if (read7.lapsed === true && read7.lapseCovered !== true) return none3("lapsed");
+  if (read7.outcome === "on-hold") return none3("on-hold");
+  if (read7.outcome === "slow") return none3("paused");
+  if (read7.outcome === "focused")
+    return read7.focusFailed === true ? { result: "fail" } : none3("focused");
+  if (read7.outcome === "unmatched") return none3(read7.notRun > 0 ? "not-run" : "unmatched");
+  if (read7.outcome === "timeout" && unsynced(read7.sync, read7.verdict.revision, read7.snapshot)) {
+    return none3("unsynced");
+  }
+  const held4 = classReason(read7.verdict);
+  if (held4 !== null) return none3(held4);
+  if (read7.outcome === "timeout") return none3("pending");
+  if (failureCount(read7.verdict.failures) > 0) return { result: "fail" };
+  if (read7.notRun > 0) return none3("not-run");
+  if (read7.unmatched > 0) return none3("unmatched");
+  return { result: "pass" };
+}
+function resultCode(result) {
+  return result.result === "pass" ? 0 : result.result === "fail" ? 1 : 3;
+}
+function unsynced(sync, revision, snapshot3 = false) {
+  return !passReached(sync, revision, !snapshot3);
+}
+function classReason(verdict) {
+  if (verdict.unlisted) return "unlisted";
+  if (verdict.byClass.pending > 0) return "pending";
+  return verdict.byClass.current < verdict.testFiles ? "not-current" : null;
+}
+function noVerdictText(verdict) {
+  const { byClass, revision } = verdict;
+  const reason2 = classReason(verdict);
+  if (reason2 === "unlisted") {
+    return `the runner has not listed the test files of revision ${revision} yet`;
+  }
+  if (reason2 === "pending") {
+    return `${plural(byClass.pending, "test file")} still pending at revision ${revision}`;
+  }
+  if (reason2 === null) return null;
+  const missing2 = byClass.unknown + byClass.stale;
+  const parts3 = [
+    ...byClass.unknown > 0 ? [`${byClass.unknown} unknown`] : [],
+    ...byClass.stale > 0 ? [`${byClass.stale} stale`] : []
+  ];
+  return `${plural(missing2, "test file")} without a current result at revision ${revision} (${parts3.join(", ")})`;
+}
+function failuresText(failures) {
+  const total = failureCount(failures);
+  if (total === 0) return "no known failures";
+  return `${plural(total, "known failure")}: ${checkPartsText(failures, "that did not load")}`;
+}
+function failureCount(failures) {
+  return failures.tests + failures.testFiles + (failures.setups ?? 0);
+}
+function gapText2(status4) {
+  const listed15 = status4.available ? status4.unknownTestFiles : void 0;
+  const [first2] = listed15?.files ?? [];
+  if (listed15 === void 0 || first2 === void 0) return "";
+  if (listed15.total === 1) return `. Without a result: ${unknownFileText(first2)}`;
+  return `. Without a result: ${listed15.total} test files, listed below; the first: ${unknownFileText(first2)}`;
+}
+function holdOfWait(store, worktreeId, keys, now) {
+  const worktree = store.worktrees.get(worktreeId);
+  const [hold] = readHolds(store, worktree, worktreeLiveness(worktree, now), now);
+  if (hold === void 0) return null;
+  const rows = typeof keys === "function" ? keys() : keys;
+  return rows.some((row2) => row2.pending === "queued") ? hold : null;
+}
+
+// src/cli/no-verdict-lines.ts
+function timeoutText(wait, result, command) {
+  const { verdict } = wait;
+  const reason2 = result.result === "none" ? result.reason : null;
+  const outage = waitOutage(wait);
+  if (reason2 === "lapsed") {
+    const why3 = wait.locked === true ? lockedText(wait.result.daemon) : "the daemon's heartbeat had lapsed at the last read";
+    const remote = outage === null ? "" : `; ${outageNamed(wait, outage, command)}`;
+    return `${why3}; results are as of revision ${verdict.revision}${remote}`;
+  }
+  const paused = new Set((wait.leftForPause ?? []).map(testFileId));
+  const holding2 = wait.files.filter((f) => !paused.has(testFileId(f.testFile)));
+  const these = holding2.filter((f) => f.state === "current").length === 1 ? "this result" : "these results";
+  if (reason2 === "unsynced") {
+    const cover = coverText(holding2, verdict.revision);
+    const why3 = unsyncedText(
+      wait.sync,
+      verdict.revision,
+      wait.snapshot === true,
+      cover === null ? null : these
+    );
+    return cover === null ? why3 : `${cover}; ${why3}`;
+  }
+  if (reason2 === "unlisted") {
+    const listed15 = wait.result.refinedRevision;
+    const cover = coverText(holding2, listed15 != null && listed15 < verdict.revision ? listed15 : null);
+    const why3 = outage === null ? unlistedText4(wait.result, verdict.revision, cover === null ? null : these) : `revision ${verdict.revision} is not listed: ${outageText(outage)}; it is listed once the remote is ready`;
+    const groups4 = reasonGroups(holding2, command, wait.selection.base);
+    const said2 = cover === null ? why3 : `${cover}; ${why3}`;
+    return groups4 === "" ? said2 : `${said2}: ${groups4}`;
+  }
+  const groups3 = reasonGroups(holding2, command, wait.selection.base);
+  const why2 = noVerdictText(verdict);
+  const said = why2 === null ? "no result yet" : groups3 === "" ? why2 : `${why2}: ${groups3}`;
+  return outage === null ? said : `${said}; ${outageNamed(wait, outage, command)}`;
+}
+function outageNamed(wait, outage, command) {
+  const step2 = wait.result.testFilesListed === false ? "they are listed once the remote is ready" : `once the remote is ready, ${retryText3(command, namedPaths(wait))}`;
+  return `${outageText(outage)}; ${step2}`;
+}
+function unsyncedText(sync, revision, snapshot3, these) {
+  if (sync.state === "synced") {
+    return these === null ? `the daemon's pass is at revision ${sync.revision} and results are as of revision ${revision}` : `the daemon's pass is at revision ${sync.revision}, so ${these} may not cover it`;
+  }
+  if (sync.state === "unsupported") {
+    return these === null ? `results are as of revision ${revision}; the daemon did not answer its sync, so they may not hold the latest edits` : `the daemon did not answer its sync, so ${these} may not hold the latest edits`;
+  }
+  const pass2 = `the daemon has not stored its pass over ${snapshot3 ? "the latest edits" : "the edits made before the wait"}`;
+  if (these !== null) return `${pass2}, so ${these} may not cover them`;
+  return snapshot3 ? `results are as of revision ${revision}; ${pass2}` : `${pass2}; results are as of revision ${revision}`;
+}
+function unlistedText4(snapshot3, revision, these) {
+  const { running: running2 = 0, queued = 0 } = snapshot3.testFilesByPhase ?? {};
+  const counted4 = filesCounted([
+    [running2, "running"],
+    [queued, "queued"]
+  ]);
+  const not = `revision ${revision} is not listed yet${counted4 === null ? "" : ` (${counted4})`}`;
+  return these === null ? not : `${not}, so ${these} may not cover it`;
+}
+var WAIT_AGAIN_MS = 6e4;
+var WAITED = /* @__PURE__ */ new Set(["lapsed", "unsynced", "unlisted", "pending"]);
+function waitAgainText(wait, result, command) {
+  if (result.result !== "none") return "";
+  const again2 = wait.snapshot === true ? "wait" : "wait again";
+  if (result.reason === "no-daemon") {
+    return `. For the verdict, ${again2} once a daemon runs: \`${waitAgainCommand(wait, command)}\``;
+  }
+  if (!WAITED.has(result.reason)) return "";
+  return `. A later pass is not reported. A failure arrives with a later tool call. For the verdict, ${again2}: \`${waitAgainCommand(wait, command)}\``;
+}
+function waitAgainCommand(wait, command) {
+  const ms2 = wait.snapshot === true ? WAIT_AGAIN_MS : wait.timeoutMs ?? WAIT_AGAIN_MS;
+  const checks = (wait.focus?.texts ?? []).map((t) => ` --check ${shellWord(t)}`).join("");
+  return `${command} status --wait ${ms2} ${namedPaths(wait)}${checks}`;
+}
+function namedPaths(wait) {
+  const named4 = wait.selection.paths.map((p) => p.path);
+  return named4.length > PATHS_IN_COMMAND ? "<same paths>" : named4.map((p) => shellWord(p.startsWith("/") ? p : fromBase(wait.selection.base, p))).join(" ");
+}
+
+// src/cli/remote-outage-text.ts
+var NOT_RUN2 = 'whenLost "not-run"';
+var LISTING_FAILED2 = "runner testFiles failed: ";
+var DOWN = /* @__PURE__ */ new Set(["unreachable", "refused", "not connected"]);
+var SUMMARY_STATE = /: (awake|sleeping|connecting|not connected|degraded-disk|refused|unreachable|released)(?: \((.*?)\))?(?:;|$)/;
+var PLANNING_REMOTE = /; planning remote(?:;|$)/;
+function outageOf(evidence) {
+  const summary = summaryState(evidence.summary);
+  if (evidence.summary !== void 0 && summary === null) return null;
+  const direct2 = [
+    ...evidence.reasons,
+    ...evidence.listingFailed === void 0 ? [] : [evidence.listingFailed]
+  ].map(reasonOutage).find((o) => o !== null);
+  if (summary !== null && !DOWN.has(summary.state)) {
+    return direct2 === void 0 || sameRemote(summary.remote, direct2.remote) ? null : direct2;
+  }
+  if (summary === null) return direct2 ?? null;
+  const down = summary;
+  const lanes = evidence.notes.filter((n) => n.topic === "remote-lane" || n.topic?.startsWith("remote-lane:") === true).map((n) => laneNoteOutage(n.text)).filter((n) => n !== void 0);
+  const listings = evidence.notes.filter((n) => n.text.startsWith(LISTING_FAILED2)).map((n) => reasonOutage(n.text.slice(LISTING_FAILED2.length))).filter((o) => o !== null);
+  const newest = (remote) => [
+    ...lanes.flatMap((n) => n.outage !== null && sameRemote(n.remote, remote) ? [n.outage] : []),
+    ...listings.filter((o) => sameRemote(o.remote, remote))
+  ];
+  if (direct2 !== void 0) return enriched(direct2, [...newest(direct2.remote).reverse(), down]);
+  if (evidence.unlisted !== true) return null;
+  const lane = lanes.findLast((n) => sameRemote(n.remote, down.remote));
+  if (lane !== void 0 && lane.outage === null) return null;
+  const listing = listings.findLast((o) => sameRemote(o.remote, down.remote));
+  const planned = PLANNING_REMOTE.test(evidence.summary ?? "") ? lane?.outage : void 0;
+  const found4 = planned ?? listing;
+  if (found4 === void 0) return null;
+  return enriched(found4, [...newest(found4.remote).reverse(), down]);
+}
+function enriched(found4, others) {
+  const same5 = others.filter((o) => sameRemote(o.remote, found4.remote));
+  const nextCheck = found4.nextCheck ?? same5.find((o) => o.nextCheck != null)?.nextCheck ?? null;
+  return {
+    ...found4,
+    reason: found4.reason ?? same5.find((o) => o.reason !== null)?.reason ?? null,
+    since: found4.since ?? same5.find((o) => o.since !== null)?.since ?? null,
+    ...nextCheck === null || found4.state !== "refused" ? {} : { nextCheck }
+  };
+}
+function sameRemote(a, b) {
+  return a === b || a.endsWith(` ${b}`) || b.endsWith(` ${a}`);
+}
+function snapshotOutage(s, reasons, unlisted6 = false) {
+  return outageOf({
+    summary: s.remote,
+    notes: s.daemonNotes,
+    listingFailed: s.listingFailed,
+    reasons: reasons.filter((r) => typeof r === "string"),
+    unlisted: unlisted6
+  });
+}
+function storeOutage(store, worktreeId, paths = [], unlisted6 = false) {
+  const wanted = new Set(paths);
+  const reasons = [...readUnknownFiles(store, worktreeId).values()].filter((f) => wanted.has(f.testFile.path)).map((f) => f.reason);
+  return outageOf({
+    summary: readRemoteSummary(store, worktreeId),
+    notes: readDaemonNotes(store, worktreeId),
+    reasons,
+    unlisted: unlisted6
+  });
+}
+function listingOutage(store, worktreeId, keys, paths = []) {
+  const header2 = readHeader(store, worktreeId, void 0, keys);
+  const unlisted6 = header2.testFilesListed !== true || header2.runnerPartPending === true || keys.length === 0;
+  return unlisted6 ? storeOutage(store, worktreeId, paths, true) : null;
+}
+function fileOutage(store, worktreeId, reason2) {
+  const direct2 = reason2 === null ? null : reasonOutage(reason2);
+  if (reason2 === null || direct2 === null) return null;
+  const summary = readRemoteSummary(store, worktreeId);
+  const down = outageOf({ summary, notes: readDaemonNotes(store, worktreeId), reasons: [reason2] });
+  if (down !== null) return { outage: down, now: null };
+  const state = summaryState(summary)?.state ?? null;
+  return { outage: direct2, now: state === null || DOWN.has(state) ? null : state };
+}
+function heldRunText(o) {
+  if (o.now === null) {
+    const when = o.outage.nextCheck == null ? "; when it is ready again is not known" : "";
+    return `${outageText(o.outage)}${when}. This request asks the daemon to try the remote once more now; nothing tries it again on its own: the stored run starts once a later retry, named wait or edit reaches the remote while it is ready.`;
+  }
+  const { remote, state, since, reason: reason2 } = o.outage;
+  const at2 = since === null ? "" : ` since ${since}`;
+  const why2 = reason2 === null ? "" : ` (${reason2})`;
+  return `it has no result because remote ${remote} was ${state}${at2}${why2} and nothing ran here in its place (${NOT_RUN2}); the remote reads ${o.now} now, so this request asks the daemon to call it again, and the asked run starts once it answers.`;
+}
+function outageText(o, command = "squeal") {
+  const since = o.since === null ? "" : ` since ${o.since}`;
+  const reason2 = o.reason === null ? "" : ` (${o.reason})`;
+  const check3 = o.nextCheck == null ? "" : `; ${checkText(o.nextCheck, command)}`;
+  return `remote ${o.remote} ${o.state}${since}${reason2}; nothing runs here in its place (${NOT_RUN2})${check3}`;
+}
+function checkText(check3, command) {
+  const force = check3.force ? `, or at once by a wait after \`${command} remote sleep\`` : "";
+  return `its disk is measured again at the first run or wait from ${check3.at}${force}`;
+}
+function recoveryText(command, paths, listed15, outage) {
+  const wait = `\`${command} status --wait 60000 ${paths}\` waits for ${listed15 ? "the result" : "the listing and the result"}`;
+  if (outage?.nextCheck != null) {
+    return listed15 ? `once a check finds the disk healthy, ${retryText3(command, paths)} and ${wait}` : `once a check finds the disk healthy, ${wait}`;
+  }
+  const check3 = `check \`${command} status\`; when the remote is ready again is not known`;
+  return listed15 ? `${check3}; once it is ready, ${retryText3(command, paths)} and ${wait}` : `${check3}; once it is ready, ${wait}`;
+}
+function retryText3(command, paths) {
+  return `\`${command} retry ${paths}\` runs them again`;
+}
+function waitOutage(wait) {
+  const unlisted6 = wait.result.testFilesListed === false;
+  const held4 = wait.files.filter((f) => f.state !== "current");
+  if (!unlisted6 && held4.length === 0) return null;
+  const listed15 = new Map(
+    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.reason])
+  );
+  return snapshotOutage(
+    wait.result,
+    held4.map((f) => f.unknown?.reason ?? listed15.get(testFileId(f.testFile))),
+    unlisted6
+  );
+}
+function namedRemoteLines(wait, command) {
+  const o = waitOutage(wait);
+  if (o === null) return healedLines(wait, command);
+  const listed15 = wait.result.testFilesListed !== false;
+  return [
+    `Remote: ${outageText(o, command)}; ${recoveryText(command, namedPaths(wait), listed15, o)}.`
+  ];
+}
+function healedLines(wait, command) {
+  const now = summaryState(wait.result.remote);
+  if (now === null || DOWN.has(now.state)) return [];
+  const listed15 = new Map(
+    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.reason])
+  );
+  const lost = wait.files.filter((f) => f.state !== "current").map((f) => f.unknown?.reason ?? listed15.get(testFileId(f.testFile)) ?? null).map((r) => r === null ? null : reasonOutage(r)).find((o) => o !== null && sameRemote(now.remote, o.remote));
+  if (lost == null) return [];
+  const since = lost.since === null ? "" : ` since ${lost.since}`;
+  const reason2 = lost.reason === null ? "" : ` (${lost.reason})`;
+  const paths = namedPaths(wait);
+  return [
+    `Remote: remote ${lost.remote} was ${lost.state}${since}${reason2}, and nothing ran here in its place (${NOT_RUN2}); it reads ${now.state} now: \`${command} retry ${paths}\` asks it again and \`${command} status --wait 60000 ${paths}\` waits for the result.`
+  ];
+}
+var proofRecoveryText = "the side stays unknown; run the proof again once the remote is ready";
+function sideOutageText(why2) {
+  if (reasonOutage(why2) === null || why2.endsWith(proofRecoveryText)) return why2;
+  return `${why2}; ${proofRecoveryText}`;
+}
+function outageProofText(o) {
+  return `${outageText(o)}; ${proofRecoveryText}`;
+}
+function reasonOutage(text3) {
+  if (!text3.includes(NOT_RUN2)) return null;
+  const run10 = /remote (\S+) (?:refused \((.*)\)|unreachable(?: during the run of \d+ files \((.*)\))?); not run here/.exec(
+    text3
+  );
+  if (run10 !== null) {
+    const [, remote2, refusal5, lost] = run10;
+    return {
+      remote: remote2,
+      state: refusal5 === void 0 ? "unreachable" : "refused",
+      reason: refusal5 ?? lost ?? null,
+      since: null
+    };
+  }
+  const listing = /remote (\S+) (?:(refused): (.*)|(unreachable) since (\S+) \((.*)\)|(not connected) \((.*)\)); not planned here/.exec(
+    text3
+  );
+  if (listing === null) return null;
+  const [, remote, refused, refusal4, unreachable2, since, why2, waiting2, cause] = listing;
+  const state = refused ?? unreachable2 ?? waiting2;
+  return {
+    remote,
+    state,
+    reason: refusal4 ?? why2 ?? cause ?? null,
+    since: since ?? null
+  };
+}
+function laneNoteOutage(text3) {
+  const m = /^remote (\S+) (?:refused: (.*)|unreachable since (\S+) \((.*)\)); (.+)$/.exec(text3);
+  if (m === null) return void 0;
+  const [, at2, refusal4, since, why2, then2] = m;
+  const remote = at2;
+  if (then2 === "running here") return { remote, outage: null };
+  return {
+    remote,
+    outage: {
+      remote,
+      state: refusal4 === void 0 ? "unreachable" : "refused",
+      reason: refusal4 ?? why2 ?? null,
+      since: since ?? null
+    }
+  };
+}
+function summaryState(summary) {
+  if (summary === void 0) return null;
+  const m = SUMMARY_STATE.exec(summary);
+  if (m === null) return null;
+  const nextCheck = m[1] === "refused" ? nextCheckOf(summary) : null;
+  return {
+    remote: summary.slice(0, m.index),
+    state: m[1],
+    reason: m[2] ?? null,
+    since: null,
+    ...nextCheck === null ? {} : { nextCheck }
+  };
+}
+
+// src/cli/named-listing.ts
 function listingOf4(store, worktreeId, rows) {
   if (rows.length === 0) {
     const awaiting2 = readInstallWait(store, worktreeId) !== null;
     if (awaiting2 || store.checkpoints.lastCompletedFull(worktreeId) === null) {
       const summary = readRemoteSummary(store, worktreeId);
-      if (!remoteDormant(summary)) return { revision: null };
+      if (!remoteDormant(summary)) return withOutage(store, worktreeId, { revision: null });
       return leaseWaitOf(summary) === null ? { revision: null, dormant: true } : { revision: null, dormant: true, text: dormantUnlisted(summary) };
     }
   }
   const latest = store.revisions.latest(worktreeId)?.number ?? 0;
-  return covers(readRefined(store, worktreeId), latest) ? null : { revision: latest };
+  if (covers(readRefined(store, worktreeId), latest)) return null;
+  return withOutage(store, worktreeId, { revision: latest });
+}
+function withOutage(store, worktreeId, unlisted6) {
+  const outage = storeOutage(store, worktreeId, [], true);
+  return outage === null ? unlisted6 : { ...unlisted6, outage };
 }
 function newToListing(store, worktreeId, root, rels) {
   if (rels.length === 0) return [];
@@ -104916,8 +105486,19 @@ function withUnlisted(selection, clock) {
   const forMs = since === void 0 ? waited : Math.max(waited, now - since);
   return { ...selection, partial, unlisted: { ...unlisted6, forMs } };
 }
-function unlistedText4({ revision, paths, forMs, dormant, text: text3 }) {
+function unlistedText5({
+  revision,
+  paths,
+  forMs,
+  dormant,
+  text: text3,
+  outage
+}) {
   if (dormant === true) return capitalize(text3 ?? DORMANT_UNLISTED);
+  if (outage !== void 0 && paths === void 0) {
+    const so = forMs === void 0 ? "" : ` (${Math.round(forMs / 1e3)} s)`;
+    return `Squeal cannot list the test files here while remote ${outage.remote} is ${outage.state}${so}; they are listed once it is ready`;
+  }
   const what = paths !== void 0 ? `Squeal has not listed ${paths.join(", ")} here yet` : revision === null ? forMs === void 0 ? "Squeal has not listed the test files here yet" : "Squeal is still starting here" : `Squeal has not listed revision ${revision} here yet`;
   if (forMs === void 0) return what;
   return `${what} (${Math.round(forMs / 1e3)} s); wait again with the same command`;
@@ -105044,7 +105625,7 @@ function filesCounted(parts3) {
 }
 function unmatchedText2(selection) {
   const { unlisted: unlisted6 } = selection;
-  if (unlisted6 !== void 0 && unlisted6.paths === void 0) return unlistedText4(unlisted6);
+  if (unlisted6 !== void 0 && unlisted6.paths === void 0) return unlistedText5(unlisted6);
   const fresh2 = new Set(unlisted6?.paths ?? []);
   const listed15 = selection.unmatchedPaths.filter((p) => !fresh2.has(p.resolved)).map((p) => {
     const base = p.base === void 0 || p.base === "" && p.given === p.resolved ? "" : ` (${p.given}, resolved against ${p.base === "" ? "the worktree root" : p.base})`;
@@ -105052,7 +105633,7 @@ function unmatchedText2(selection) {
     if (p.folder === true) return `no listed test file is under the folder ${p.resolved}${base}`;
     return `no test file's closure holds ${p.resolved}${base}${root}${startsText(p.startsWith)}`;
   }).join("; ");
-  const late = unlisted6 === void 0 ? "" : unlistedText4(unlisted6);
+  const late = unlisted6 === void 0 ? "" : unlistedText5(unlisted6);
   return [listed15, late].filter((t) => t !== "").join("; ");
 }
 function startsText(starts) {
@@ -105124,11 +105705,18 @@ function namedPathLines(selection) {
   return selection.partial === void 0 ? lines : [partialLine(selection), ...lines];
 }
 function partialLine(selection) {
+  const outage = selection.unlisted?.outage;
+  if (outage !== void 0) return unknownLine2(outage, selection.files.length);
   const revision = selection.partial?.revision ?? null;
   const target = revision === null ? "your latest edits" : `revision ${revision}`;
   const n = selection.files.length;
   const count5 = n === 0 ? "no test file yet" : `at least ${plural(n, "test file")}`;
   return `Selection: ${count5}; the list is partial while Squeal catches up with ${target}`;
+}
+function unknownLine2(outage, found4) {
+  const why2 = outage.reason === null ? "" : ` (${outage.reason})`;
+  const some = found4 === 0 ? "" : `; at least ${plural(found4, "test file")} so far`;
+  return `Selection: unknown, not empty: the test files here are not listed while remote ${outage.remote} is ${outage.state}${why2}; which test files read these paths is not known yet${some}`;
 }
 var NOT_LISTED = "not a test file any runner here lists";
 function pathsText(selection) {
@@ -105501,474 +106089,6 @@ init_stored();
 init_slow_text();
 init_text();
 init_scheduler();
-
-// src/cli/no-verdict-lines.ts
-init_reverse_index();
-init_text();
-
-// src/cli/remote-outage-text.ts
-init_reverse_index();
-init_notes();
-init_unknown_files();
-init_header();
-init_remote_status();
-var NOT_RUN2 = 'whenLost "not-run"';
-var LISTING_FAILED2 = "runner testFiles failed: ";
-var DOWN = /* @__PURE__ */ new Set(["unreachable", "refused", "not connected"]);
-var SUMMARY_STATE = /: (awake|sleeping|connecting|not connected|degraded-disk|refused|unreachable|released)(?: \((.*?)\))?(?:;|$)/;
-var PLANNING_REMOTE = /; planning remote(?:;|$)/;
-function outageOf(evidence) {
-  const summary = summaryState(evidence.summary);
-  if (evidence.summary !== void 0 && summary === null) return null;
-  const direct2 = [
-    ...evidence.reasons,
-    ...evidence.listingFailed === void 0 ? [] : [evidence.listingFailed]
-  ].map(reasonOutage).find((o) => o !== null);
-  if (summary !== null && !DOWN.has(summary.state)) {
-    return direct2 === void 0 || sameRemote(summary.remote, direct2.remote) ? null : direct2;
-  }
-  if (summary === null) return direct2 ?? null;
-  const down = summary;
-  const lanes = evidence.notes.filter((n) => n.topic === "remote-lane" || n.topic?.startsWith("remote-lane:") === true).map((n) => laneNoteOutage(n.text)).filter((n) => n !== void 0);
-  const listings = evidence.notes.filter((n) => n.text.startsWith(LISTING_FAILED2)).map((n) => reasonOutage(n.text.slice(LISTING_FAILED2.length))).filter((o) => o !== null);
-  const newest = (remote) => [
-    ...lanes.flatMap((n) => n.outage !== null && sameRemote(n.remote, remote) ? [n.outage] : []),
-    ...listings.filter((o) => sameRemote(o.remote, remote))
-  ];
-  if (direct2 !== void 0) return enriched(direct2, [...newest(direct2.remote).reverse(), down]);
-  if (evidence.unlisted !== true) return null;
-  const lane = lanes.findLast((n) => sameRemote(n.remote, down.remote));
-  if (lane !== void 0 && lane.outage === null) return null;
-  const listing = listings.findLast((o) => sameRemote(o.remote, down.remote));
-  const planned = PLANNING_REMOTE.test(evidence.summary ?? "") ? lane?.outage : void 0;
-  const found4 = planned ?? listing;
-  if (found4 === void 0) return null;
-  return enriched(found4, [...newest(found4.remote).reverse(), down]);
-}
-function enriched(found4, others) {
-  const same5 = others.filter((o) => sameRemote(o.remote, found4.remote));
-  return {
-    ...found4,
-    reason: found4.reason ?? same5.find((o) => o.reason !== null)?.reason ?? null,
-    since: found4.since ?? same5.find((o) => o.since !== null)?.since ?? null
-  };
-}
-function sameRemote(a, b) {
-  return a === b || a.endsWith(` ${b}`) || b.endsWith(` ${a}`);
-}
-function snapshotOutage(s, reasons, unlisted6 = false) {
-  return outageOf({
-    summary: s.remote,
-    notes: s.daemonNotes,
-    listingFailed: s.listingFailed,
-    reasons: reasons.filter((r) => typeof r === "string"),
-    unlisted: unlisted6
-  });
-}
-function storeOutage(store, worktreeId, paths = [], unlisted6 = false) {
-  const wanted = new Set(paths);
-  const reasons = [...readUnknownFiles(store, worktreeId).values()].filter((f) => wanted.has(f.testFile.path)).map((f) => f.reason);
-  return outageOf({
-    summary: readRemoteSummary(store, worktreeId),
-    notes: readDaemonNotes(store, worktreeId),
-    reasons,
-    unlisted: unlisted6
-  });
-}
-function listingOutage(store, worktreeId, keys, paths = []) {
-  const header2 = readHeader(store, worktreeId, void 0, keys);
-  const unlisted6 = header2.testFilesListed !== true || header2.runnerPartPending === true || keys.length === 0;
-  return unlisted6 ? storeOutage(store, worktreeId, paths, true) : null;
-}
-function fileOutage(store, worktreeId, reason2) {
-  const direct2 = reason2 === null ? null : reasonOutage(reason2);
-  if (reason2 === null || direct2 === null) return null;
-  const summary = readRemoteSummary(store, worktreeId);
-  const down = outageOf({ summary, notes: readDaemonNotes(store, worktreeId), reasons: [reason2] });
-  if (down !== null) return { outage: down, now: null };
-  const state = summaryState(summary)?.state ?? null;
-  return { outage: direct2, now: state === null || DOWN.has(state) ? null : state };
-}
-function heldRunText(o) {
-  if (o.now === null) {
-    return `${outageText(o.outage)}; when it is ready again is not known. This request asks the daemon to try the remote once more now; nothing tries it again on its own: the stored run starts once a later retry, named wait or edit reaches the remote while it is ready.`;
-  }
-  const { remote, state, since, reason: reason2 } = o.outage;
-  const at2 = since === null ? "" : ` since ${since}`;
-  const why2 = reason2 === null ? "" : ` (${reason2})`;
-  return `it has no result because remote ${remote} was ${state}${at2}${why2} and nothing ran here in its place (${NOT_RUN2}); the remote reads ${o.now} now, so this request asks the daemon to call it again, and the asked run starts once it answers.`;
-}
-function outageText(o) {
-  const since = o.since === null ? "" : ` since ${o.since}`;
-  const reason2 = o.reason === null ? "" : ` (${o.reason})`;
-  return `remote ${o.remote} ${o.state}${since}${reason2}; nothing runs here in its place (${NOT_RUN2})`;
-}
-function recoveryText(command, paths, listed15) {
-  const wait = `\`${command} status --wait 60000 ${paths}\` waits for ${listed15 ? "the result" : "the listing and the result"}`;
-  const check3 = `check \`${command} status\`; when the remote is ready again is not known`;
-  return listed15 ? `${check3}; once it is ready, ${retryText3(command, paths)} and ${wait}` : `${check3}; once it is ready, ${wait}`;
-}
-function retryText3(command, paths) {
-  return `\`${command} retry ${paths}\` runs them again`;
-}
-function waitOutage(wait) {
-  const unlisted6 = wait.result.testFilesListed === false;
-  const held4 = wait.files.filter((f) => f.state !== "current");
-  if (!unlisted6 && held4.length === 0) return null;
-  const listed15 = new Map(
-    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.reason])
-  );
-  return snapshotOutage(
-    wait.result,
-    held4.map((f) => f.unknown?.reason ?? listed15.get(testFileId(f.testFile))),
-    unlisted6
-  );
-}
-function namedRemoteLines(wait, command) {
-  const o = waitOutage(wait);
-  if (o === null) return healedLines(wait, command);
-  const listed15 = wait.result.testFilesListed !== false;
-  return [`Remote: ${outageText(o)}; ${recoveryText(command, namedPaths(wait), listed15)}.`];
-}
-function healedLines(wait, command) {
-  const now = summaryState(wait.result.remote);
-  if (now === null || DOWN.has(now.state)) return [];
-  const listed15 = new Map(
-    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.reason])
-  );
-  const lost = wait.files.filter((f) => f.state !== "current").map((f) => f.unknown?.reason ?? listed15.get(testFileId(f.testFile)) ?? null).map((r) => r === null ? null : reasonOutage(r)).find((o) => o !== null && sameRemote(now.remote, o.remote));
-  if (lost == null) return [];
-  const since = lost.since === null ? "" : ` since ${lost.since}`;
-  const reason2 = lost.reason === null ? "" : ` (${lost.reason})`;
-  const paths = namedPaths(wait);
-  return [
-    `Remote: remote ${lost.remote} was ${lost.state}${since}${reason2}, and nothing ran here in its place (${NOT_RUN2}); it reads ${now.state} now: \`${command} retry ${paths}\` asks it again and \`${command} status --wait 60000 ${paths}\` waits for the result.`
-  ];
-}
-var proofRecoveryText = "the side stays unknown; run the proof again once the remote is ready";
-function sideOutageText(why2) {
-  if (reasonOutage(why2) === null || why2.endsWith(proofRecoveryText)) return why2;
-  return `${why2}; ${proofRecoveryText}`;
-}
-function outageProofText(o) {
-  return `${outageText(o)}; ${proofRecoveryText}`;
-}
-function reasonOutage(text3) {
-  if (!text3.includes(NOT_RUN2)) return null;
-  const run10 = /remote (\S+) (?:refused \((.*)\)|unreachable(?: during the run of \d+ files \((.*)\))?); not run here/.exec(
-    text3
-  );
-  if (run10 !== null) {
-    const [, remote2, refusal5, lost] = run10;
-    return {
-      remote: remote2,
-      state: refusal5 === void 0 ? "unreachable" : "refused",
-      reason: refusal5 ?? lost ?? null,
-      since: null
-    };
-  }
-  const listing = /remote (\S+) (?:(refused): (.*)|(unreachable) since (\S+) \((.*)\)|(not connected) \((.*)\)); not planned here/.exec(
-    text3
-  );
-  if (listing === null) return null;
-  const [, remote, refused, refusal4, unreachable2, since, why2, waiting2, cause] = listing;
-  const state = refused ?? unreachable2 ?? waiting2;
-  return {
-    remote,
-    state,
-    reason: refusal4 ?? why2 ?? cause ?? null,
-    since: since ?? null
-  };
-}
-function laneNoteOutage(text3) {
-  const m = /^remote (\S+) (?:refused: (.*)|unreachable since (\S+) \((.*)\)); (.+)$/.exec(text3);
-  if (m === null) return void 0;
-  const [, at2, refusal4, since, why2, then2] = m;
-  const remote = at2;
-  if (then2 === "running here") return { remote, outage: null };
-  return {
-    remote,
-    outage: {
-      remote,
-      state: refusal4 === void 0 ? "unreachable" : "refused",
-      reason: refusal4 ?? why2 ?? null,
-      since: since ?? null
-    }
-  };
-}
-function summaryState(summary) {
-  if (summary === void 0) return null;
-  const m = SUMMARY_STATE.exec(summary);
-  if (m === null) return null;
-  return {
-    remote: summary.slice(0, m.index),
-    state: m[1],
-    reason: m[2] ?? null,
-    since: null
-  };
-}
-
-// src/cli/verdict.ts
-init_reverse_index();
-init_heartbeat();
-init_derive();
-init_file_class();
-init_header();
-init_text();
-
-// src/cli/listing-hold.ts
-import { posix as posix13 } from "node:path";
-function listingMayChangeClosures(store, worktreeId, revision, refined, rows) {
-  if (refined === null || refined === void 0) return false;
-  if (rows.some((row2) => row2 === void 0 || row2.revision > refined)) return true;
-  return store.revisions.range(worktreeId, refined, revision).some((pending) => pending.changes.some(reresolves));
-}
-function reresolves(change4) {
-  if (change4.oldHash === null || change4.newHash === null) return true;
-  return posix13.basename(change4.path) === "package.json";
-}
-
-// src/cli/wait/synced.ts
-function passReached(sync, revision, fallback2) {
-  if (sync.state === "synced") return holdsPass(revision, sync.revision);
-  return sync.state === "unsupported" && fallback2;
-}
-function holdsPass(revision, pass2) {
-  return revision >= pass2;
-}
-function fallbackOf(row2, settled3) {
-  return row2.unsupported === "after settle" && settled3;
-}
-function selectionReady(sync, all2, fallback2) {
-  return passReached(sync, all2.revision, fallback2) && !(sync.state === "synced" && all2.unlisted);
-}
-
-// src/cli/verdict.ts
-function fixedSelection(paths) {
-  return paths.every((path) => path.kind === "test-file");
-}
-function selectionPartial(read7) {
-  const { paths, verdict, sync } = read7;
-  if (fixedSelection(paths)) return null;
-  if (verdict.unlisted) return { revision: verdict.revision };
-  if (!unsynced(sync, verdict.revision, read7.snapshot)) return null;
-  return { revision: sync.state === "synced" ? sync.revision : null };
-}
-function withPartial(selection, verdict, sync, snapshot3 = false) {
-  const partial = selectionPartial({ paths: selection.paths, verdict, sync, snapshot: snapshot3 });
-  return partial === null ? selection : { ...selection, partial };
-}
-function readClasses(store, worktreeId, files6 = null, fixed = false) {
-  const only2 = files6 ?? void 0;
-  const states = worktreeStatesOf(store.knownStates.list(worktreeId, only2));
-  const keys = store.testFileKeys.list(worktreeId, only2);
-  return tally2(store, worktreeId, files6, states, keys, fixed).classes;
-}
-function readVerdict(store, worktreeId, files6 = null, fixed = false, reads2) {
-  const states = reads2?.states ?? readWorktreeStates(store, worktreeId);
-  const keys = reads2 === void 0 ? store.testFileKeys.list(worktreeId, files6 ?? void 0) : keysOf(reads2.keys, files6);
-  const { classes, ids, rows } = tally2(
-    store,
-    worktreeId,
-    files6,
-    states,
-    keys,
-    fixed,
-    reads2?.header
-  );
-  const failures = { tests: 0, testFiles: 0 };
-  const selected2 = new Set(ids);
-  for (const state of states.notable) {
-    if (state.outcome !== "fail" || !selected2.has(testFileKeyOf(state.check))) continue;
-    failures[state.check.kind === "test" ? "tests" : "testFiles"]++;
-  }
-  const projects2 = new Set(ids.map((id) => rows.get(id)?.testFile.project));
-  const setups = states.notable.filter(
-    (s) => s.check.kind === "setup" && s.outcome === "fail" && (files6 === null || projects2.has(s.check.project))
-  ).length;
-  return { ...classes, failures: setups > 0 ? { ...failures, setups } : failures };
-}
-function keysOf(keys, files6) {
-  if (files6 === null) return keys;
-  const ids = new Set(files6.map(testFileId));
-  return keys.filter((row2) => ids.has(testFileId(row2.testFile)));
-}
-function tally2(store, worktreeId, files6, states, keys, fixed, known4) {
-  const header2 = known4 ?? readHeaderOf(store, worktreeId, states, keys);
-  const rows = new Map(keys.map((row2) => [testFileId(row2.testFile), row2]));
-  const ids = files6 === null ? [...rows.keys()] : [...new Set(files6.map(testFileId))];
-  const byClass = { current: 0, pending: 0, stale: 0, unknown: 0 };
-  for (const id of ids) byClass[classOf(rows.get(id), states.files.get(id)?.all)]++;
-  const listingHolds = header2.runnerPartPending === true && (!fixed || files6 === null || listingMayChangeClosures(
-    store,
-    worktreeId,
-    header2.revision,
-    header2.refinedRevision,
-    ids.map((id) => rows.get(id))
-  ));
-  const classes = {
-    revision: header2.revision,
-    testFiles: ids.length,
-    byClass,
-    unlisted: listingHolds || header2.awaitingInstall === true
-  };
-  return { classes, ids, rows };
-}
-function verdictCode(verdict) {
-  if (classReason(verdict) !== null) return 3;
-  return failureCount(verdict.failures) > 0 ? 1 : 0;
-}
-function selectionResult(read7) {
-  const none3 = (reason2) => ({ result: "none", reason: reason2 });
-  if (read7.outcome === "no-daemon") return none3("no-daemon");
-  if (read7.lapsed === true && read7.lapseCovered !== true) return none3("lapsed");
-  if (read7.outcome === "on-hold") return none3("on-hold");
-  if (read7.outcome === "slow") return none3("paused");
-  if (read7.outcome === "focused")
-    return read7.focusFailed === true ? { result: "fail" } : none3("focused");
-  if (read7.outcome === "unmatched") return none3(read7.notRun > 0 ? "not-run" : "unmatched");
-  if (read7.outcome === "timeout" && unsynced(read7.sync, read7.verdict.revision, read7.snapshot)) {
-    return none3("unsynced");
-  }
-  const held4 = classReason(read7.verdict);
-  if (held4 !== null) return none3(held4);
-  if (read7.outcome === "timeout") return none3("pending");
-  if (failureCount(read7.verdict.failures) > 0) return { result: "fail" };
-  if (read7.notRun > 0) return none3("not-run");
-  if (read7.unmatched > 0) return none3("unmatched");
-  return { result: "pass" };
-}
-function resultCode(result) {
-  return result.result === "pass" ? 0 : result.result === "fail" ? 1 : 3;
-}
-function unsynced(sync, revision, snapshot3 = false) {
-  return !passReached(sync, revision, !snapshot3);
-}
-function classReason(verdict) {
-  if (verdict.unlisted) return "unlisted";
-  if (verdict.byClass.pending > 0) return "pending";
-  return verdict.byClass.current < verdict.testFiles ? "not-current" : null;
-}
-function noVerdictText(verdict) {
-  const { byClass, revision } = verdict;
-  const reason2 = classReason(verdict);
-  if (reason2 === "unlisted") {
-    return `the runner has not listed the test files of revision ${revision} yet`;
-  }
-  if (reason2 === "pending") {
-    return `${plural(byClass.pending, "test file")} still pending at revision ${revision}`;
-  }
-  if (reason2 === null) return null;
-  const missing2 = byClass.unknown + byClass.stale;
-  const parts3 = [
-    ...byClass.unknown > 0 ? [`${byClass.unknown} unknown`] : [],
-    ...byClass.stale > 0 ? [`${byClass.stale} stale`] : []
-  ];
-  return `${plural(missing2, "test file")} without a current result at revision ${revision} (${parts3.join(", ")})`;
-}
-function failuresText(failures) {
-  const total = failureCount(failures);
-  if (total === 0) return "no known failures";
-  return `${plural(total, "known failure")}: ${checkPartsText(failures, "that did not load")}`;
-}
-function failureCount(failures) {
-  return failures.tests + failures.testFiles + (failures.setups ?? 0);
-}
-function gapText2(status4) {
-  const listed15 = status4.available ? status4.unknownTestFiles : void 0;
-  const [first2] = listed15?.files ?? [];
-  if (listed15 === void 0 || first2 === void 0) return "";
-  if (listed15.total === 1) return `. Without a result: ${unknownFileText(first2)}`;
-  return `. Without a result: ${listed15.total} test files, listed below; the first: ${unknownFileText(first2)}`;
-}
-function holdOfWait(store, worktreeId, keys, now) {
-  const worktree = store.worktrees.get(worktreeId);
-  const [hold] = readHolds(store, worktree, worktreeLiveness(worktree, now), now);
-  if (hold === void 0) return null;
-  const rows = typeof keys === "function" ? keys() : keys;
-  return rows.some((row2) => row2.pending === "queued") ? hold : null;
-}
-
-// src/cli/no-verdict-lines.ts
-function timeoutText(wait, result, command) {
-  const { verdict } = wait;
-  const reason2 = result.result === "none" ? result.reason : null;
-  const outage = waitOutage(wait);
-  if (reason2 === "lapsed") {
-    const why3 = wait.locked === true ? lockedText(wait.result.daemon) : "the daemon's heartbeat had lapsed at the last read";
-    const remote = outage === null ? "" : `; ${outageNamed(wait, outage, command)}`;
-    return `${why3}; results are as of revision ${verdict.revision}${remote}`;
-  }
-  const paused = new Set((wait.leftForPause ?? []).map(testFileId));
-  const holding2 = wait.files.filter((f) => !paused.has(testFileId(f.testFile)));
-  const these = holding2.filter((f) => f.state === "current").length === 1 ? "this result" : "these results";
-  if (reason2 === "unsynced") {
-    const cover = coverText(holding2, verdict.revision);
-    const why3 = unsyncedText(
-      wait.sync,
-      verdict.revision,
-      wait.snapshot === true,
-      cover === null ? null : these
-    );
-    return cover === null ? why3 : `${cover}; ${why3}`;
-  }
-  if (reason2 === "unlisted") {
-    const listed15 = wait.result.refinedRevision;
-    const cover = coverText(holding2, listed15 != null && listed15 < verdict.revision ? listed15 : null);
-    const why3 = outage === null ? unlistedText5(wait.result, verdict.revision, cover === null ? null : these) : `revision ${verdict.revision} is not listed: ${outageText(outage)}; it is listed once the remote is ready`;
-    const groups4 = reasonGroups(holding2, command, wait.selection.base);
-    const said2 = cover === null ? why3 : `${cover}; ${why3}`;
-    return groups4 === "" ? said2 : `${said2}: ${groups4}`;
-  }
-  const groups3 = reasonGroups(holding2, command, wait.selection.base);
-  const why2 = noVerdictText(verdict);
-  const said = why2 === null ? "no result yet" : groups3 === "" ? why2 : `${why2}: ${groups3}`;
-  return outage === null ? said : `${said}; ${outageNamed(wait, outage, command)}`;
-}
-function outageNamed(wait, outage, command) {
-  const step2 = wait.result.testFilesListed === false ? "they are listed once the remote is ready" : `once the remote is ready, ${retryText3(command, namedPaths(wait))}`;
-  return `${outageText(outage)}; ${step2}`;
-}
-function unsyncedText(sync, revision, snapshot3, these) {
-  if (sync.state === "synced") {
-    return these === null ? `the daemon's pass is at revision ${sync.revision} and results are as of revision ${revision}` : `the daemon's pass is at revision ${sync.revision}, so ${these} may not cover it`;
-  }
-  if (sync.state === "unsupported") {
-    return these === null ? `results are as of revision ${revision}; the daemon did not answer its sync, so they may not hold the latest edits` : `the daemon did not answer its sync, so ${these} may not hold the latest edits`;
-  }
-  const pass2 = `the daemon has not stored its pass over ${snapshot3 ? "the latest edits" : "the edits made before the wait"}`;
-  if (these !== null) return `${pass2}, so ${these} may not cover them`;
-  return snapshot3 ? `results are as of revision ${revision}; ${pass2}` : `${pass2}; results are as of revision ${revision}`;
-}
-function unlistedText5(snapshot3, revision, these) {
-  const { running: running2 = 0, queued = 0 } = snapshot3.testFilesByPhase ?? {};
-  const counted4 = filesCounted([
-    [running2, "running"],
-    [queued, "queued"]
-  ]);
-  const not = `revision ${revision} is not listed yet${counted4 === null ? "" : ` (${counted4})`}`;
-  return these === null ? not : `${not}, so ${these} may not cover it`;
-}
-var WAIT_AGAIN_MS = 6e4;
-var WAITED = /* @__PURE__ */ new Set(["lapsed", "unsynced", "unlisted", "pending"]);
-function waitAgainText(wait, result, command) {
-  if (result.result !== "none") return "";
-  const again2 = wait.snapshot === true ? "wait" : "wait again";
-  if (result.reason === "no-daemon") {
-    return `. For the verdict, ${again2} once a daemon runs: \`${waitAgainCommand(wait, command)}\``;
-  }
-  if (!WAITED.has(result.reason)) return "";
-  return `. A later pass is not reported. A failure arrives with a later tool call. For the verdict, ${again2}: \`${waitAgainCommand(wait, command)}\``;
-}
-function waitAgainCommand(wait, command) {
-  const ms2 = wait.snapshot === true ? WAIT_AGAIN_MS : wait.timeoutMs ?? WAIT_AGAIN_MS;
-  const checks = (wait.focus?.texts ?? []).map((t) => ` --check ${shellWord(t)}`).join("");
-  return `${command} status --wait ${ms2} ${namedPaths(wait)}${checks}`;
-}
-function namedPaths(wait) {
-  const named4 = wait.selection.paths.map((p) => p.path);
-  return named4.length > PATHS_IN_COMMAND ? "<same paths>" : named4.map((p) => shellWord(p.startsWith("/") ? p : fromBase(wait.selection.base, p))).join(" ");
-}
 
 // src/cli/status-wait-groups.ts
 init_policy2();
@@ -108755,12 +108875,12 @@ function nothingRunsLine(snapshot3, groups3, command) {
   if (!nothingRunsByItself(snapshot3)) return null;
   if (groups3.length === 0) return NOTHING_RUNS_TEXT;
   const runs2 = groups3.map((name3) => `\`${command} run ${name3} --wait\``);
-  const names9 = listText2(groups3);
+  const names9 = listText3(groups3);
   const run10 = runs2.length === 1 ? "runs" : "run";
   const wait = runs2.length === 1 ? "waits" : "wait";
-  return `${NOTHING_RUNS_TEXT} The edits affect ${names9} test files that do not run by themselves: ${listText2(runs2)} ${run10} them and ${wait} for their results.`;
+  return `${NOTHING_RUNS_TEXT} The edits affect ${names9} test files that do not run by themselves: ${listText3(runs2)} ${run10} them and ${wait} for their results.`;
 }
-function listText2(items) {
+function listText3(items) {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
@@ -109451,6 +109571,19 @@ function unlistedText6({ revision, runnerPartPending, listingRunners }) {
 }
 
 // src/cli/named-print.ts
+function unknownOf(outage) {
+  if (outage === void 0) return {};
+  const reason2 = `remote-${outage.state.replace(" ", "-")}`;
+  return {
+    unknown: {
+      reason: reason2,
+      remote: outage.remote,
+      detail: outage.reason,
+      since: outage.since,
+      nextCheck: outage.nextCheck ?? null
+    }
+  };
+}
 function withAsked(asked) {
   return asked === void 0 ? {} : { asked };
 }
@@ -109497,7 +109630,8 @@ async function printNamed(read7, how2, io, now) {
     verdict: wait.verdict,
     ...wait.focus === void 0 ? {} : { focused: focusPayload(wait.focus) },
     ...withAsked(askedPayload(wait.asked)),
-    ...wait.lint === void 0 ? {} : { lint: wait.lint }
+    ...wait.lint === void 0 ? {} : { lint: wait.lint },
+    ...unknownOf(wait.selection.unlisted?.outage)
   };
   const field = wait.snapshot === true ? "named" : "wait";
   const json3 = { ...wait.result, [field]: payload, selection: payload };
@@ -117805,11 +117939,11 @@ function statusText(s) {
   lines.push(
     s.pinned.length === 0 ? "  sessions: none pinned" : `  sessions pinned to: ${s.pinned.map((p) => p.version).join(", ")}${missing2.length === 0 ? "" : `; missing: ${missing2.join(", ")} (those sessions report validation unavailable until restarted)`}`
   );
-  lines.push(checkText(s.update));
+  lines.push(checkText2(s.update));
   return `${lines.join("\n")}
 `;
 }
-function checkText(u) {
+function checkText2(u) {
   if (u === null) return "Update check: none yet";
   const after3 = `; next scheduled check after ${u.nextCheckAt}`;
   if (u.failure === null) {
@@ -126092,7 +126226,7 @@ async function runOxlint(ctx, args2) {
   const text3 = "text" in parsed3 ? parsed3.text || firstLine6(process2.stderr) : null;
   const held4 = observed3 == null ? /* @__PURE__ */ new Map() : heldOf2(ctx.root, ctx.install.packageDir, observed3);
   const failure2 = failureOf4(process2, observed3, report4, ctx.guardMs);
-  return { process: process2, report: report4, text: text3, held: held4, unknown: failure2 ?? unknownOf(observed3, held4), failure: failure2 };
+  return { process: process2, report: report4, text: text3, held: held4, unknown: failure2 ?? unknownOf2(observed3, held4), failure: failure2 };
 }
 function failureOf4(run10, observed3, report4, guardMs) {
   if (run10.timedOut) return `timed out after ${guardMs / 1e3} s`;
@@ -126106,7 +126240,7 @@ function failureOf4(run10, observed3, report4, guardMs) {
   const errors = report4.diagnostics.some((d) => d.severity === "error");
   return run10.code === 0 || run10.code === 1 && errors ? null : `oxlint exited with code ${run10.code}`;
 }
-function unknownOf(observed3, held4) {
+function unknownOf2(observed3, held4) {
   if (observed3?.started != null) return `oxlint's JavaScript side started ${observed3.started}`;
   for (const [path, use] of held4) {
     if (use.unobserved === true)
@@ -131660,7 +131794,7 @@ function nowText(now) {
   const files6 = late === 1 ? "1 test file it has not listed is" : `${late} test files it has not listed are`;
   return `Now is this worktree's daemon${revision}; ${files6} read at the working tree's keys.`;
 }
-var checkText2 = (ms2) => ms2 === null || ms2 === void 0 ? "" : ` (checked against the commit in ${ms2} ms)`;
+var checkText3 = (ms2) => ms2 === null || ms2 === void 0 ? "" : ` (checked against the commit in ${ms2} ms)`;
 function formatAt(report4, nowMs, full = false) {
   const at2 = short2(report4.commit);
   const head2 = `HEAD ${short2(report4.head)}${report4.dirty ? ", dirty" : ""}`;
@@ -131671,7 +131805,7 @@ function formatAt(report4, nowMs, full = false) {
   lines.push(nowText(report4.now));
   if (report4.checkoutMs !== null) {
     lines.push(
-      `Keys at ${at2} from a temporary checkout, ${(report4.checkoutMs / 1e3).toFixed(1)} s${checkText2(report4.inputCheckMs)}.`
+      `Keys at ${at2} from a temporary checkout, ${(report4.checkoutMs / 1e3).toFixed(1)} s${checkText3(report4.inputCheckMs)}.`
     );
   }
   if (report4.failure !== null) lines.push(`The checkout gave no keys: ${report4.failure}`);
@@ -138899,7 +139033,7 @@ var PS_SHAPE_VERSION = 1;
 
 // src/core/ps/snapshot-unknown.ts
 var LISTED2 = 10;
-function unknownOf2({ shape, named: named4, costs }) {
+function unknownOf3({ shape, named: named4, costs }) {
   const all2 = /* @__PURE__ */ new Map();
   const name3 = (what, why2) => {
     if (!all2.has(what)) all2.set(what, { what, why: why2 });
@@ -139163,7 +139297,7 @@ function shapeOf3(r, findings, o) {
   };
   const named4 = [...r.unknown, ...findings.unknown].filter((u) => !o.repo || ofKept(u.what, kept6));
   const covered = new Map(pids3.map((pid) => [pid, costs.get(pid) ?? null]));
-  return { ...shape, unknown: unknownOf2({ shape, named: named4, costs: covered }) };
+  return { ...shape, unknown: unknownOf3({ shape, named: named4, costs: covered }) };
 }
 function costOf2(cost) {
   if (cost === void 0) return { cpuPct: null, cpuMs: null, privateBytes: null, swapBytes: null };
