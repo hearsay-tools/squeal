@@ -14,6 +14,7 @@ import type {
 } from "./common.js";
 import type { CheckKey, ClosureMethod, TestFileRef } from "./keys.js";
 import type { LintStatus } from "./lint-delivery.js";
+import type { NotRunReason } from "./not-run.js";
 import type { RuntimeFilesStatus } from "./policy.js";
 import type { DaemonNote } from "./scheduler.js";
 import type {
@@ -1025,6 +1026,12 @@ export interface StatusSnapshot extends StatusHeader {
    * under `whenLost: "not-run"`. Absent otherwise.
    */
   readonly listingFailed?: string;
+  /**
+   * Row 026-74 (decision 9): why the listing call did not happen, as a value,
+   * beside `listingFailed`. Absent otherwise and left out of `status --json`
+   * until proposed row 026-75.
+   */
+  readonly listingFailedNotRun?: NotRunReason;
   /** The open checkpoint, running or owed (tasks 001-217, 001-219). Absent when none is. */
   readonly checkpoint?: CheckpointInProgress;
   /**
@@ -1186,6 +1193,11 @@ export interface UnknownTestFile {
    * record from a daemon before it.
    */
   readonly cause?: UnknownCause;
+  /**
+   * Row 026-74: why the run or planning call did not happen, as a value.
+   * Absent otherwise and left out of `status --json` until proposed row 026-75.
+   */
+  readonly notRun?: NotRunReason;
 }
 
 /**

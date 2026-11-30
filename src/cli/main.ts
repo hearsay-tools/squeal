@@ -35,6 +35,7 @@ import { SETUP_USAGE, setupCommand } from "./setup/command.js";
 import { startCommand } from "./start.js";
 import { AT_NO_TIMEOUT, asksAt, parseAt, statusAtCommand } from "./status-at.js";
 import { statusCommand } from "./status-command.js";
+import { statusSnapshotJson } from "./status-json.js";
 import { namedSnapshotCommand } from "./status-paths.js";
 import { statusLead } from "./status-stale.js";
 import { timedStatus } from "./status-timing.js";
@@ -568,7 +569,7 @@ function status(args: readonly string[], io: CliIo): number | Promise<number> {
   // Spec 026 D2.4 (row 026-09): with no daemon, edits on disk the stores do not hold lead.
   const human = () =>
     `${statusLead(result, cwd, now(), statusCommand(env))}${formatStatus(result, now(), statusCommand(env), { full, allNotes, base })}${harness ?? ""}`;
-  io.stdout(parsed.json ? json(result) : human());
+  io.stdout(parsed.json ? json(statusSnapshotJson(result)) : human());
   return result.available ? 0 : 1;
 }
 

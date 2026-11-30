@@ -497,7 +497,7 @@ class TierScheduler implements Scheduler {
         head: () => this.#hold.head(options.head),
         // Read at each call: a commit stamps the store's re-key moves with it (`recordMoves`).
         now: this.#now,
-        note: (message) => this.#note(message),
+        note: (message, notRun) => this.#note(message, notRun),
         rerunCap: options.rerunCap ?? RERUN_CAP,
         hostLoad: options.hostLoad ?? hostLoad,
         ...(options.runnerPartMs === undefined ? {} : { runnerPartMs: options.runnerPartMs }),
@@ -2287,11 +2287,16 @@ class TierScheduler implements Scheduler {
   }
 
   /** Persists a note for `squeal status` (D7, review S6). */
-  #note(message: string): void {
+  #note(message: string, notRun?: NotRunReason | null): void {
     const { store, worktreeId } = this.options;
     const revision = this.#ledger?.revision.number ?? null;
     try {
-      appendNote(store, worktreeId, { at: this.#now(), revision, text: message });
+      appendNote(store, worktreeId, {
+        at: this.#now(),
+        revision,
+        text: message,
+        ...(notRun == null ? {} : { notRun }),
+      });
     } catch (error) {
       this.options.onError?.(
         new Error(`squeal scheduler: could not persist a note (${message}): ${String(error)}`),

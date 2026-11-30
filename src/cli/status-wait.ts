@@ -5,6 +5,7 @@ import type { CliIo } from "./main.js";
 import { namedWaitCommand } from "./named-print.js";
 import { baseOf } from "./named-selection.js";
 import { statusCommand } from "./status-command.js";
+import { statusSnapshotJson } from "./status-json.js";
 import { syncDaemon } from "./status-sync.js";
 import { type NamedTextOptions, waitLine, waitText } from "./status-wait-lines.js";
 import { nothingRunsByItself } from "./status-wait-settled.js";
@@ -175,7 +176,11 @@ export async function statusWaitCommand(
   });
   const result: StatusResult = wait.result;
   if (wait.outcome === "unavailable") {
-    io.stdout(json ? `${JSON.stringify(result, null, 2)}\n` : formatStatus(result, now()));
+    io.stdout(
+      json
+        ? `${JSON.stringify(statusSnapshotJson(result), null, 2)}\n`
+        : formatStatus(result, now()),
+    );
     return 1;
   }
   const line = `${waitLine(wait, statusCommand(env))}\n`;
@@ -189,7 +194,7 @@ export async function statusWaitCommand(
         ? { nothingRunsByItself: true as const }
         : {}),
     };
-    io.stdout(`${JSON.stringify({ ...result, wait: payload }, null, 2)}\n`);
+    io.stdout(`${JSON.stringify({ ...statusSnapshotJson(result), wait: payload }, null, 2)}\n`);
     io.stderr(line);
   } else {
     const base = baseOf(wait.result.worktreeRoot, io.cwd ?? process.cwd());

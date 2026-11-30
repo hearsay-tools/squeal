@@ -10,6 +10,7 @@ import { appendNote } from "../../src/core/notes.js";
 import { DORMANT_TEXT } from "../../src/core/runner-host/remote/summary.js";
 import { writeRemoteSummary } from "../../src/core/status/remote-status.js";
 import type { EpochMs, RevisionNumber, WorktreeId } from "../../src/core/types/common.js";
+import type { NotRunReason } from "../../src/core/types/not-run.js";
 import { NOW, ref, repoWith } from "./status-wait-fixture.js";
 
 /*
@@ -26,18 +27,34 @@ const REFUSED_SUMMARY =
   "command cmd:lan-1: refused (degraded disk: 12 MB/s); background and edit runs of vitest; planning remote; environment match-local";
 const REFUSED_LISTING =
   'runner testFiles failed: remote cmd:lan-1 refused: degraded disk: 12 MB/s; not planned here (whenLost "not-run")';
+const REFUSED_LISTING_NOT_RUN: NotRunReason = {
+  kind: "not-planned",
+  remote: "cmd:lan-1",
+  state: "refused",
+  why: "degraded disk: 12 MB/s",
+};
 const LOST_SUMMARY =
   "command cmd:lan-1: unreachable (the host ended); background and edit runs of vitest; planning remote; environment match-local";
 const LOST_NOTE = `remote cmd:lan-1 unreachable since ${SINCE} (the host ended); 3 files not run`;
 const NOT_RUN = 'nothing runs here in its place (whenLost "not-run")';
 
 /** A commit daemon's worktree; `listed`: it listed one test file, else none. */
-function daemon(listed: boolean, summary?: string, notes: readonly [string, string][] = []) {
+function daemon(
+  listed: boolean,
+  summary?: string,
+  notes: readonly (readonly [string, string] | readonly [string, string, NotRunReason])[] = [],
+) {
   const { repo, store } = repoWith([], listed ? ["src/c.test.ts"] : []);
   const id = repo.mainId as WorktreeId;
   if (summary !== undefined) writeRemoteSummary(store, id, summary);
-  for (const [topic, text] of notes)
-    appendNote(store, id, { at: NOW as EpochMs, revision: 4 as RevisionNumber, text, topic });
+  for (const [topic, text, notRun] of notes)
+    appendNote(store, id, {
+      at: NOW as EpochMs,
+      revision: 4 as RevisionNumber,
+      text,
+      topic,
+      ...(notRun === undefined ? {} : { notRun }),
+    });
   return { store, id };
 }
 
@@ -59,7 +76,9 @@ describe("why a commit daemon lists nothing (row 023-94)", () => {
   });
 
   it("names a remote refused or lost with the retry", () => {
-    const refused = daemon(false, REFUSED_SUMMARY, [["daemon", REFUSED_LISTING]]);
+    const refused = daemon(false, REFUSED_SUMMARY, [
+      ["daemon", REFUSED_LISTING, REFUSED_LISTING_NOT_RUN],
+    ]);
     expect(unlistedWhy(refused.store, refused.id, RUN_RETRY)).toBe(
       `tests not listed: remote cmd:lan-1 refused (degraded disk: 12 MB/s); ${NOT_RUN}; ${RUN_RETRY}`,
     );

@@ -1,4 +1,5 @@
 import { isRecord } from "../../fs/json.js";
+import { parseNotRunReason } from "../../not-run.js";
 import type { EpochMs, RevisionNumber, WorktreeId } from "../../types/common.js";
 import type { MarkedUnknown, UnknownRun } from "../../types/store-records.js";
 import type { Connection } from "../connection.js";
@@ -23,7 +24,7 @@ export const UNKNOWN_RUNS_META_KEY = "unknown-runs";
 
 /** Every record, oldest first; empty when none or unreadable, and one that does not parse is left out. */
 export function readUnknownRuns(conn: Connection): UnknownRun[] {
-  return readMetaList(conn, UNKNOWN_RUNS_META_KEY, isEntry);
+  return readMetaList(conn, UNKNOWN_RUNS_META_KEY, isEntry).map(knownNotRun);
 }
 
 /** See `FailureRepo.recordUnknownRuns`. */
@@ -34,8 +35,16 @@ export function recordUnknownRuns(
   marked: readonly MarkedUnknown[],
   at: EpochMs,
 ): void {
-  const added = marked.flatMap(({ testFiles, reason, runId }) =>
-    testFiles.map((testFile) => ({ worktreeId, testFile, runId, revision, reason, at })),
+  const added = marked.flatMap(({ testFiles, reason, runId, notRun }) =>
+    testFiles.map((testFile) => ({
+      worktreeId,
+      testFile,
+      runId,
+      revision,
+      reason,
+      at,
+      ...(notRun === undefined ? {} : { notRun }),
+    })),
   );
   if (added.length === 0) return;
   conn.transaction(() => {
@@ -107,4 +116,15 @@ function isEntry(value: unknown): value is UnknownRun {
     typeof value.reason === "string" &&
     typeof value.at === "number"
   );
+}
+
+/** `entry` without a `notRun` this reader does not know, a newer daemon's: its reason still stands. */
+function knownNotRun(entry: UnknownRun): UnknownRun {
+  if (entry.notRun === undefined) return entry;
+  const parsed = parseNotRunReason(entry.notRun);
+  if (parsed === undefined) {
+    const { notRun: _notRun, ...rest } = entry;
+    return rest;
+  }
+  return { ...entry, notRun: parsed };
 }

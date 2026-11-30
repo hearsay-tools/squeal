@@ -1,8 +1,10 @@
+import { outageOf } from "../not-run.js";
 import { loadText } from "../retry/text.js";
 import { ASKS_AGAIN, gateText } from "../scheduler/pool-wait.js";
 import { YIELD_REMAINDER_MS } from "../scheduler/yields.js";
 import { shellWord, timeText } from "../text.js";
 import type { CheckMoment } from "../types/check-groups.js";
+import type { NotRunReason } from "../types/not-run.js";
 import { isSlowLane } from "../types/runner.js";
 import { isGroupLane, laneGroup } from "../types/scheduler.js";
 import type { BatchPlace, Standing, TierYield } from "../types/standing.js";
@@ -66,9 +68,6 @@ export interface NextStep {
 export interface StepContext {
   readonly named: boolean;
 }
-
-/** A runner call a lost remote refused under `whenLost: "not-run"` (`lane-planning.ts`, `lane.ts`). */
-const LOST_REMOTE = /\bremote \S+ (?:unreachable|refused)\b.*\(whenLost "not-run"\)/;
 
 const NOT_INTERRUPTED = "no command runs {it} sooner (a running tier is not interrupted)";
 
@@ -181,7 +180,7 @@ export function nextStep(s: Standing, context: StepContext = { named: true }): N
         },
       };
     case "runner":
-      return runnerStep(s.reason);
+      return runnerStep(s.reason, s.notRun);
     case "no-install":
       return same(
         "no dependencies are installed in this worktree",
@@ -234,8 +233,11 @@ export function nextStep(s: Standing, context: StepContext = { named: true }): N
  * file keeps its key, and `retry` asks the remote again (the scheduler's
  * outage recovery), never running it here.
  */
-function runnerStep(reason: string): NextStep {
-  if (LOST_REMOTE.test(reason)) {
+function runnerStep(reason: string, notRun?: NotRunReason): NextStep {
+  const outage = notRun === undefined ? null : outageOf(notRun);
+  // Row 026-74 (decision 5; proposed row 026-76): `not connected` stays out of `retry`.
+  const lostRemote = outage !== null && outage.state !== "not connected";
+  if (lostRemote) {
     return {
       reason,
       short: 'left unknown by a lost remote (whenLost "not-run")',

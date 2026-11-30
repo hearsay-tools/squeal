@@ -115,6 +115,12 @@ export interface DaemonNote {
    * with 001). Absent on every note that replaces nothing.
    */
   readonly topic?: string;
+  /**
+   * Row 026-74 (decision 9): why a runner call that wrote this note did not
+   * happen (such as a failed `testFiles` listing), as a value. Absent on
+   * other notes and in notes written before row 026-74.
+   */
+  readonly notRun?: NotRunReason;
 }
 
 /** The processes one stop stopped (`describe` in `src/core/daemon/terminate.ts`). */

@@ -14,13 +14,7 @@ import { openFailedOf, wokenKeyed } from "./proof-green-rows.js";
 import { askGreen, type GreenAsk, type RunInput, readGreen } from "./proof-green-run.js";
 import { endOfRecords } from "./proof-run.js";
 import type { OpenSide, SideAnswer, SideFile } from "./proof-side.js";
-import {
-  listingOutage,
-  outageProofText,
-  reasonOutage,
-  sideOutageText,
-  storeOutage,
-} from "./remote-outage-text.js";
+import { listingOutage, outageProofText, storeOutage } from "./remote-outage-text.js";
 import type { AtOptions } from "./status-at.js";
 import { idOf } from "./status-at-after.js";
 import { commitAllowlist, environmentOf } from "./status-at-call.js";
@@ -227,7 +221,6 @@ export function blockedTexts(
   // Review 0.1.676 B3: the commit daemon's worktree, which a force command names.
   const root = main?.worktrees.get(id)?.root;
   return blocked.map((b) => {
-    if (reasonOutage(b.why) !== null) return sideOutageText(b.why);
     if (b.listing && unlisted !== null) return `${daemon}: ${unlisted}`;
     const paths = [b.ref.path];
     const outage =

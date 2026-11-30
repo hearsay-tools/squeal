@@ -227,3 +227,70 @@ describe("a group's command names its paths up to three (design 011-24 Q5)", () 
     );
   });
 });
+
+describe("planning-blocked runner step reads notRun (row 026-74, decision 5)", () => {
+  it("gives retry for unreachable and refused, and run --all --wait for not connected or missing notRun", () => {
+    const unreachable = nextStep({
+      kind: "runner",
+      reason:
+        'runner environment failed: remote box unreachable since 2026-11-30T00:00:00Z (down); not planned here (whenLost "not-run")',
+      notRun: {
+        kind: "not-planned",
+        remote: "box",
+        state: "unreachable",
+        why: "down",
+        since: "2026-11-30T00:00:00Z",
+      },
+    });
+    expect(unreachable.step).toEqual({
+      kind: "retry",
+      note: ", asking the remote again: while it is lost nothing runs",
+    });
+
+    const refused = nextStep({
+      kind: "runner",
+      reason:
+        'runner environment failed: remote box refused: disk full; not planned here (whenLost "not-run")',
+      notRun: {
+        kind: "not-planned",
+        remote: "box",
+        state: "refused",
+        why: "disk full",
+      },
+    });
+    expect(refused.step).toEqual({
+      kind: "retry",
+      note: ", asking the remote again: while it is lost nothing runs",
+    });
+
+    // Decision 5 (proposed row 026-76): `not connected` stays out of `retry`.
+    const notConnected = nextStep({
+      kind: "runner",
+      reason:
+        'runner environment failed: remote box not connected (deferred); not planned here (whenLost "not-run")',
+      notRun: {
+        kind: "not-planned",
+        remote: "box",
+        state: "not connected",
+        why: "deferred",
+      },
+    });
+    expect(notConnected.step).toEqual({
+      kind: "command",
+      args: "run --all --wait",
+      text: "the next edit or {command} calls the runner again",
+    });
+
+    // Decision 7: a record written before row 026-74 has the sentence and no `notRun`.
+    const legacy = nextStep({
+      kind: "runner",
+      reason:
+        'runner environment failed: remote box unreachable since 2026-11-30T00:00:00Z (down); not planned here (whenLost "not-run")',
+    });
+    expect(legacy.step).toEqual({
+      kind: "command",
+      args: "run --all --wait",
+      text: "the next edit or {command} calls the runner again",
+    });
+  });
+});

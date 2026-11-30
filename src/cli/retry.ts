@@ -285,8 +285,8 @@ async function noResultLine(input: NoResultAsk): Promise<Answer> {
   const answer = await write(() => askNoResultRun(store, ask));
   if (isBusyAnswer(answer)) return busyLine("Not queued", shown, answer);
   // Row 026-58 (#333): a lost remote's outage holds the run, whose words name it, never "pending".
-  const why = unknownWhy(store, row, own, where, states);
-  const held = fileOutage(store, worktreeId, why);
+  const unknown = unknownOf(store, row, own, where, states);
+  const held = fileOutage(store, worktreeId, unknown.notRun);
   if (answer.kind === "joined") {
     return {
       ok: true,
@@ -298,7 +298,7 @@ async function noResultLine(input: NoResultAsk): Promise<Answer> {
             : `${shown} has a run asked at its inputs already, not started: ${heldRunText(held)} ${waitText(shown)}`,
     };
   }
-  const state = noResultText(own, why);
+  const state = noResultText(own, unknown.reason);
   if (held !== null) {
     return {
       ok: true,
@@ -348,15 +348,15 @@ function noResultText(own: readonly KnownState[], why: string | null): string {
   return `unknown: ${cap(line, SUMMARY_MAX_CHARS)}`;
 }
 
-/** Why a file with no result at its key is `unknown`, as status words it; `null` when none was kept. */
-function unknownWhy(
+/** Why a file with no result at its key is `unknown`, as status words it, with its not-run reason. */
+function unknownOf(
   store: Store,
   row: TestFileKeyRecord,
   own: readonly KnownState[],
   { root, worktreeId }: Where,
   states: readonly KnownState[],
-): string | null {
-  return unknownReasons(store, worktreeId, states, root, Date.now()).of(row, own).reason;
+) {
+  return unknownReasons(store, worktreeId, states, root, Date.now()).of(row, own);
 }
 
 function spentLine(shown: string, record: RetryRecord): string {

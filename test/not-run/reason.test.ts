@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { reasonOutage } from "../../src/cli/remote-outage-text.js";
 import { Flights } from "../../src/core/daemon/composite-flights.js";
 import { merge } from "../../src/core/daemon/composite-runner.js";
 import {
@@ -10,6 +9,7 @@ import {
   notRunReport,
   notRunText,
   outageOf,
+  parseNotRunReason,
 } from "../../src/core/not-run.js";
 import type { NotRunReason, Outage } from "../../src/core/types/not-run.js";
 import type { RunEnd, RunnerAdapter, RunOptions, RunReport } from "../../src/core/types/runner.js";
@@ -19,10 +19,6 @@ import type { RunEnd, RunnerAdapter, RunOptions, RunReport } from "../../src/cor
  * not-run reasons, the report of a run that did not start, every not-run
  * sentence (copied from each writer as it was before the move), the error
  * carrier, the merge rule and the three questions.
- *
- * The remaining bridge assertion verifies that the legacy CLI sentence parser
- * (`reasonOutage`) agrees with `outageOf` on every rendered sentence; row
- * 026-74 deletes it when it deletes `reasonOutage`.
  */
 
 interface ReasonRow {
@@ -374,19 +370,20 @@ describe("not-run reason", () => {
     expect(healsOnLease(row.reason)).toBe(row.lease);
     expect(outageOf(row.reason)).toStrictEqual(row.outage);
     expect(exhaustiveKind(row.reason)).toBe(row.reason.kind);
+    expect(parseNotRunReason(JSON.parse(JSON.stringify(row.reason)))).toStrictEqual(row.reason);
+  });
 
-    // Bridge: legacy CLI parser matches `outageOf` on every rendered sentence until row 026-74.
-    const legacyOutage = reasonOutage(rendered);
+  it("drops unknown or malformed stored notRun values (row 026-74)", () => {
+    expect(parseNotRunReason(null)).toBeUndefined();
+    expect(parseNotRunReason("remote box unreachable")).toBeUndefined();
+    expect(parseNotRunReason({ kind: "future-kind", remote: "box" })).toBeUndefined();
     expect(
-      legacyOutage === null
-        ? null
-        : {
-            remote: legacyOutage.remote,
-            state: legacyOutage.state,
-            why: legacyOutage.reason,
-            since: legacyOutage.since,
-          },
-    ).toStrictEqual(row.outage);
+      parseNotRunReason({ kind: "not-planned", remote: "box", state: "unknown", why: "x" }),
+    ).toBeUndefined();
+    expect(
+      parseNotRunReason({ kind: "not-planned", remote: "box", state: "unreachable", why: "x" }),
+    ).toBeUndefined();
+    expect(parseNotRunReason({ kind: "remote-unreachable" })).toBeUndefined();
   });
 
   it("carries the reason on NotRunError and through wrapped Error.cause chains", () => {

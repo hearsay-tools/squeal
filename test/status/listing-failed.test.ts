@@ -14,9 +14,11 @@ import {
 } from "../../src/core/status/remote-status.js";
 import { readStatus } from "../../src/core/status/snapshot.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
+import type { NotRunReason } from "../../src/core/types/not-run.js";
 import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import { type DaemonNote, MAX_PERSISTED_NOTES } from "../../src/core/types/scheduler.js";
 import type { DaemonLiveness } from "../../src/core/types/status.js";
+import { worktreeMetaKey } from "../../src/core/types/store.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
 import { SLOW } from "../scheduler/cleanup.js";
 import { createRepo, openRepoStore } from "../scheduler/repo.js";
@@ -73,16 +75,65 @@ describe("status's listing failure and remote line (row 026-20)", () => {
   const unlisted = { revision: 0, testFilesListed: false };
 
   it("names the latest listing failure of the current revision while the live daemon listed nothing", () => {
+    const refusedNotRun: NotRunReason = {
+      kind: "not-planned",
+      remote: "command",
+      state: "refused",
+      why: "degraded disk: 26 ms/sync, limit 10 ms",
+    };
     const notes = [
       note0("runner testFiles failed: older", 0),
-      note0(`runner testFiles failed: ${REFUSED}`, 0),
+      { ...note0(`runner testFiles failed: ${REFUSED}`, 0), notRun: refusedNotRun },
     ];
-    expect(listingFailedOf(notes, unlisted, ALIVE)).toEqual({ listingFailed: REFUSED });
+    expect(listingFailedOf(notes, unlisted, ALIVE)).toEqual({
+      listingFailed: REFUSED,
+      listingFailedNotRun: refusedNotRun,
+    });
+    expect(
+      listingFailedOf([note0(`runner testFiles failed: ${REFUSED}`, 0)], unlisted, ALIVE),
+    ).toEqual({
+      listingFailed: REFUSED,
+    });
     const text = unlistedText({ listingFailed: REFUSED }, "still starting");
     expect(text).toBe(
       `The daemon could not list this worktree's test files: ${REFUSED}. It lists them again at the next revision.`,
     );
     expect(unlistedText({}, "still starting")).toBe("still starting");
+  });
+
+  it("persists a note's notRun reason and drops an unknown kind on read (row 026-74)", () => {
+    const repo = fakeRepo();
+    const store = seedStore(repo);
+    const wt = repo.mainId;
+    const reason: NotRunReason = {
+      kind: "not-planned",
+      remote: "command",
+      state: "refused",
+      why: "degraded disk",
+    };
+    appendNote(store, wt, {
+      at: 1,
+      revision: 0,
+      text: `runner testFiles failed: ${REFUSED}`,
+      notRun: reason,
+    });
+    expect(readDaemonNotes(store, wt)[0]?.notRun).toEqual(reason);
+
+    // A note from a newer daemon with an unknown `notRun.kind` keeps its text and drops `notRun`.
+    store.meta.set(
+      worktreeMetaKey("notes", wt),
+      JSON.stringify([
+        {
+          at: 2,
+          revision: 0,
+          text: "runner testFiles failed: future",
+          notRun: { kind: "future-kind" },
+        },
+      ]),
+    );
+    expect(readDaemonNotes(store, wt)).toEqual([
+      { at: 2, revision: 0, text: "runner testFiles failed: future" },
+    ]);
   });
 
   it("says nothing of a failure of another revision, a listed worktree or a stopped daemon", () => {

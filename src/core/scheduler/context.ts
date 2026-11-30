@@ -36,7 +36,7 @@ export interface SchedulerContext {
   readonly head: () => Promise<HeadState>;
   readonly now: () => EpochMs;
   /** Records a factual note for status, for errors the scheduler worked around. */
-  readonly note: (message: string) => void;
+  readonly note: (message: string, notRun?: NotRunReason | null) => void;
   /** `SchedulerOptions.rerunCap`. */
   readonly rerunCap: number;
   /** `SchedulerOptions.hostLoad`; absent, `hostLoad`. */
@@ -82,8 +82,9 @@ export async function tryRunner<T>(
     return await call();
   } catch (error) {
     const reason = `runner ${subject} failed: ${error instanceof Error ? error.message : String(error)}`;
-    context.note(reason);
-    onFailure?.(reason, notRunOf(error));
+    const notRun = notRunOf(error);
+    context.note(reason, notRun);
+    onFailure?.(reason, notRun);
     return null;
   }
 }

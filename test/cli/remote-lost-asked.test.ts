@@ -14,6 +14,7 @@ import { recordUnknownFiles } from "../../src/core/scheduler/unknown-files.js";
 import { writeRemoteSummary } from "../../src/core/status/remote-status.js";
 import type { EpochMs, RevisionNumber } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
+import type { NotRunReason } from "../../src/core/types/not-run.js";
 import type { Store } from "../../src/core/types/store.js";
 import { key, NOW, ref, repoWith } from "./status-wait-fixture.js";
 
@@ -30,6 +31,13 @@ import { key, NOW, ref, repoWith } from "./status-wait-fixture.js";
 
 const U = "src/u.test.ts";
 const SINCE = "2026-11-29T22:26:56.929Z";
+const PLAN_LOST_NOT_RUN: NotRunReason = {
+  kind: "not-planned",
+  remote: "agent37",
+  state: "unreachable",
+  why: "the host ended",
+  since: SINCE,
+};
 const PLAN_LOST = `runner environment failed: remote agent37 unreachable since ${SINCE} (the host ended); not planned here (whenLost "not-run")`;
 const TAIL = "background and edit runs of vitest; planning remote; environment match-local";
 const DOWN = `agent37: unreachable (the host ended); ${TAIL}`;
@@ -58,7 +66,12 @@ const synced = (): SyncState => ({
 });
 
 /** `U` keyed at revision 4 with no result, unknown for `reason`; the remote's summary `summary`. */
-function worktree(reason: string, summary?: string, queued: readonly string[] = []) {
+function worktree(
+  reason: string,
+  summary?: string,
+  queued: readonly string[] = [],
+  notRun: NotRunReason | undefined = reason === PLAN_LOST ? PLAN_LOST_NOT_RUN : undefined,
+) {
   const { repo, store } = repoWith(queued, []);
   key(store, repo.mainId, U, null);
   store.transaction(() =>
@@ -71,6 +84,7 @@ function worktree(reason: string, summary?: string, queued: readonly string[] = 
           key: `key-${U}-done` as CheckKey,
           reason,
           cause: "runner",
+          ...(notRun === undefined ? {} : { notRun }),
           ran: false,
           samples: [],
           revision: 4 as RevisionNumber,

@@ -11,6 +11,7 @@ import type { NamedPath, NamedSelection } from "./named-selection.js";
 import { namedPaths, WAIT_AGAIN_MS } from "./no-verdict-lines.js";
 import type { NextCheck } from "./remote-outage-text.js";
 import { statusCommand } from "./status-command.js";
+import { statusSnapshotJson } from "./status-json.js";
 import { markUnseen, type UnseenPayload, unseenPayload } from "./status-unseen.js";
 import { type AskedPayload, askedLines, askedPayload } from "./status-wait-ask-lines.js";
 import { CheckUsageError } from "./status-wait-focus.js";
@@ -260,7 +261,11 @@ export async function printNamed(
   }
   if (wait.outcome === "unavailable") {
     const { result } = wait;
-    io.stdout(how.json ? `${JSON.stringify(result, null, 2)}\n` : formatStatus(result, now()));
+    io.stdout(
+      how.json
+        ? `${JSON.stringify(statusSnapshotJson(result), null, 2)}\n`
+        : formatStatus(result, now()),
+    );
     return 3;
   }
   const result = namedResult(wait);
@@ -293,7 +298,7 @@ export async function printNamed(
     ...unseenPayload(wait.unseen),
   };
   const field = wait.snapshot === true ? "named" : "wait";
-  const json = { ...wait.result, [field]: payload, selection: payload };
+  const json = { ...statusSnapshotJson(wait.result), [field]: payload, selection: payload };
   io.stdout(`${JSON.stringify(json, null, 2)}\n`);
   const selected = selectedLine(wait);
   const refused = refusedLine(wait.focus);

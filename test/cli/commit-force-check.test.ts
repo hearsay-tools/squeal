@@ -58,6 +58,12 @@ function worktrees() {
     revision: 1 as RevisionNumber,
     text: LISTING,
     topic: "daemon",
+    notRun: {
+      kind: "not-planned",
+      remote: "cmd:commit-1",
+      state: "refused",
+      why: DISK,
+    },
   });
   const env = {
     XDG_CONFIG_HOME: join(scratch, "config"),

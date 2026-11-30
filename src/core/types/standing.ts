@@ -1,6 +1,7 @@
 import type { CheckMoment } from "./check-groups.js";
 import type { EpochMs } from "./common.js";
 import type { TestFileRef } from "./keys.js";
+import type { NotRunReason } from "./not-run.js";
 import type { PendingPhase } from "./state.js";
 import type { SlotWait, SlowTierWait } from "./status.js";
 
@@ -226,8 +227,8 @@ export type Standing =
   /** Ran and recorded nothing, or no result for a reason kept as words only. */
   | ({ readonly kind: "no-result"; readonly reason: string } & Retryable)
   | { readonly kind: "setup-failed" }
-  /** No key, or a runner call failed: the runner's message. */
-  | { readonly kind: "runner"; readonly reason: string }
+  /** No key, or a runner call failed: the runner's message, and its reason value when not run (row 026-74). */
+  | { readonly kind: "runner"; readonly reason: string; readonly notRun?: NotRunReason }
   | { readonly kind: "no-install"; readonly command: string | null }
   | {
       readonly kind: "running";

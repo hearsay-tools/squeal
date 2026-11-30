@@ -1,4 +1,5 @@
 import type { WorktreeId } from "../types/common.js";
+import type { NotRunReason } from "../types/not-run.js";
 import type { DaemonNote } from "../types/scheduler.js";
 import type { DaemonLiveness, StatusHeader, StatusSnapshot } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
@@ -176,11 +177,14 @@ export function listingFailedOf(
   notes: readonly DaemonNote[],
   header: Pick<StatusHeader, "revision" | "testFilesListed">,
   daemon: DaemonLiveness,
-): { listingFailed?: string } {
+): { listingFailed?: string; listingFailedNotRun?: NotRunReason } {
   if (header.testFilesListed !== false || daemon.state !== "alive") return {};
   const note = notes.findLast((n) => n.text.startsWith(LISTING_FAILED));
   if (note === undefined || note.revision !== header.revision) return {};
-  return { listingFailed: note.text.slice(LISTING_FAILED.length) };
+  return {
+    listingFailed: note.text.slice(LISTING_FAILED.length),
+    ...(note.notRun === undefined ? {} : { listingFailedNotRun: note.notRun }),
+  };
 }
 
 /**

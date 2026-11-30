@@ -7,6 +7,7 @@ import { NO_STATES, type WorktreeStates } from "../state/file-class.js";
 import { SUMMARY_MAX_CHARS } from "../state/fingerprint.js";
 import { cap, plural, testFileText } from "../text.js";
 import type { AbsolutePath, EpochMs, RevisionNumber, WorktreeId } from "../types/common.js";
+import type { NotRunReason } from "../types/not-run.js";
 import type { KnownState } from "../types/state.js";
 import type {
   StatusSnapshot,
@@ -15,7 +16,7 @@ import type {
   UnknownTestFiles,
 } from "../types/status.js";
 import type { Store } from "../types/store.js";
-import type { TestFileKeyRecord } from "../types/store-records.js";
+import type { TestFileKeyRecord, UnknownRun } from "../types/store-records.js";
 import { claimantOf } from "./open-runs.js";
 import { dormantNotRun, readRemoteSummary } from "./remote-status.js";
 import { once } from "./standing-facts.js";
@@ -97,6 +98,14 @@ export function unknownReasons(
   now: EpochMs,
 ): UnknownReasons {
   const recorded = readUnknownFiles(store, worktreeId);
+  // Row 026-74 (decision 8): past the 256-file sample, read the file's unknown-run record lazily.
+  const unknownRuns = once(() => {
+    const byFile = new Map<string, UnknownRun>();
+    for (const run of store.failures.unknownRuns(worktreeId)) {
+      byFile.set(testFileId(run.testFile), run);
+    }
+    return byFile;
+  });
   const setups = new Set(
     states
       .filter((s) => s.check.kind === "setup" && s.outcome === "fail")
@@ -117,9 +126,13 @@ export function unknownReasons(
     row: TestFileKeyRecord,
     count: number,
     own: readonly KnownState[],
-  ): { reason: string | null; cause?: UnknownCause } => {
+  ): { reason: string | null; cause?: UnknownCause; notRun?: NotRunReason } => {
     const summary = own.find((s) => s.validity === "unknown")?.summary ?? null;
-    if (summary !== null) return { reason: summary };
+    if (summary !== null) {
+      const run = unknownRuns().get(testFileId(row.testFile));
+      const notRun = run !== undefined && run.reason === summary ? run.notRun : undefined;
+      return { reason: summary, ...(notRun === undefined ? {} : { notRun }) };
+    }
     if (row.key === null) {
       return {
         reason:
@@ -159,13 +172,14 @@ export function unknownReasons(
   ): UnknownTestFile => {
     const entry = recorded.get(testFileId(row.testFile));
     if (entry !== undefined && entry.key === row.key) {
-      const { ran, reason, samples, cause } = entry;
+      const { ran, reason, samples, cause, notRun } = entry;
       return {
         testFile: row.testFile,
         ran,
         reason,
         samples,
         ...(cause === undefined ? {} : { cause }),
+        ...(notRun === undefined ? {} : { notRun }),
       };
     }
     return { testFile: row.testFile, ran: false, samples: [], ...reason(row, count, own) };

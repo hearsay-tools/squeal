@@ -1,4 +1,5 @@
 import { testFileId } from "../core/keys/reverse-index.js";
+import { outageOf } from "../core/not-run.js";
 import { type AskedKey, readAskedKeys, storedAt } from "../core/retry/kept.js";
 import {
   pendingAt,
@@ -13,9 +14,9 @@ import { checksByFile, type UnknownReasons, unknownReasons } from "../core/statu
 import type { EpochMs, WorktreeId } from "../core/types/common.js";
 import type { CheckKey, TestFileRef } from "../core/types/keys.js";
 import type { KnownState } from "../core/types/state.js";
+import type { UnknownTestFile } from "../core/types/status.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
-import { reasonOutage } from "./remote-outage-text.js";
 import { waitAsked } from "./status-wait-ask-lines.js";
 import type { FileVerdict } from "./verdict.js";
 
@@ -107,13 +108,17 @@ function askableFiles(
     // asks the remote once (`askNamedRunsTelling`); any other stored request is not.
     if (!records.some(pendingAt(ref, key))) return [];
     reasons ??= unknownReasons(store, worktreeId, [], undefined, now);
-    return heldReason(reasons.of(row, own).reason) === null ? [] : [{ testFile: ref, key, state }];
+    return heldReason(reasons.of(row, own)) === null ? [] : [{ testFile: ref, key, state }];
   });
 }
 
-/** `reason` when it records a remote outage under `whenLost: "not-run"`, else `null`. */
-function heldReason(reason: string | null): string | null {
-  return reason !== null && reasonOutage(reason) !== null ? reason : null;
+/** `unknown.reason` when `unknown.notRun` records a remote outage under `whenLost: "not-run"`, else `null`. */
+function heldReason(unknown: UnknownTestFile): string | null {
+  return unknown.reason !== null &&
+    unknown.notRun !== undefined &&
+    outageOf(unknown.notRun) !== null
+    ? unknown.reason
+    : null;
 }
 
 /**
@@ -178,7 +183,7 @@ function askedEnds(
     const untaken = noResult.has(run.record);
     const row = rows.get(testFileId(run.testFile));
     const own = checks.get(testFileId(run.testFile)) ?? [];
-    const reason = untaken && row !== undefined ? heldReason(reasons.of(row, own).reason) : null;
+    const reason = untaken && row !== undefined ? heldReason(reasons.of(row, own)) : null;
     if (reason === null) return { ...run, pending: true, untaken };
     // Row 026-58: held by the outage, the file stays unknown; tried once the daemon asked since.
     const tried = (record?.outageTriedAt ?? 0) >= (asks.get(run.record) ?? Infinity);

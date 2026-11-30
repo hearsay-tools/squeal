@@ -1,3 +1,4 @@
+import { isRecord } from "./fs/json.js";
 import type { NotRunReason, Outage } from "./types/not-run.js";
 import type { RunReport } from "./types/runner.js";
 
@@ -151,4 +152,84 @@ export function outageOf(reason: NotRunReason): Outage | null {
     case "cancelled":
       return null;
   }
+}
+
+/**
+ * A stored `NotRunReason` whose `kind` and members this reader knows;
+ * `undefined` for an unknown kind (a newer daemon's) or malformed shape,
+ * so the caller drops it while keeping the record's sentence (row 026-74).
+ */
+export function parseNotRunReason(value: unknown): NotRunReason | undefined {
+  if (!isRecord(value) || typeof value.kind !== "string") return undefined;
+  const parse = PARSERS[value.kind as NotRunReason["kind"]];
+  return typeof parse === "function" ? parse(value) : undefined;
+}
+
+const PARSERS: Readonly<
+  Record<NotRunReason["kind"], (v: Record<string, unknown>) => NotRunReason | undefined>
+> = {
+  "remote-unreachable": (v) =>
+    typeof v.remote === "string" ? { kind: "remote-unreachable", remote: v.remote } : undefined,
+  "remote-lost": parseRemoteLost,
+  "remote-refused": (v) =>
+    typeof v.remote === "string" && typeof v.why === "string"
+      ? { kind: "remote-refused", remote: v.remote, why: v.why }
+      : undefined,
+  "pool-full": parsePoolFull,
+  unbound: parseUnbound,
+  "not-planned": parseNotPlanned,
+  "lane-closed": (v) =>
+    typeof v.remote === "string" ? { kind: "lane-closed", remote: v.remote } : undefined,
+  container: (v) => (typeof v.note === "string" ? { kind: "container", note: v.note } : undefined),
+  cancelled: () => ({ kind: "cancelled" }),
+};
+
+function parseRemoteLost(v: Record<string, unknown>): NotRunReason | undefined {
+  if (typeof v.remote !== "string" || typeof v.files !== "number" || typeof v.why !== "string") {
+    return undefined;
+  }
+  if (v.whenLost !== "not-run" && v.whenLost !== "local") return undefined;
+  return {
+    kind: "remote-lost",
+    remote: v.remote,
+    files: v.files,
+    why: v.why,
+    whenLost: v.whenLost,
+  };
+}
+
+function parsePoolFull(v: Record<string, unknown>): NotRunReason | undefined {
+  if (typeof v.remote !== "string" || typeof v.pool !== "string") return undefined;
+  if (v.counts !== undefined && typeof v.counts !== "string") return undefined;
+  if (v.whenFull !== "wait" && v.whenFull !== "local" && v.whenFull !== "not-run") return undefined;
+  return {
+    kind: "pool-full",
+    remote: v.remote,
+    pool: v.pool,
+    ...(v.counts === undefined ? {} : { counts: v.counts }),
+    whenFull: v.whenFull,
+  };
+}
+
+function parseUnbound(v: Record<string, unknown>): NotRunReason | undefined {
+  if (typeof v.summary !== "string" || typeof v.waitsForLease !== "boolean") return undefined;
+  if (v.call !== "run" && v.call !== "plan") return undefined;
+  return { kind: "unbound", summary: v.summary, waitsForLease: v.waitsForLease, call: v.call };
+}
+
+function parseNotPlanned(v: Record<string, unknown>): NotRunReason | undefined {
+  if (typeof v.remote !== "string" || typeof v.why !== "string") return undefined;
+  if (v.state === "not connected" || v.state === "refused") {
+    return { kind: "not-planned", remote: v.remote, state: v.state, why: v.why };
+  }
+  if (v.state === "unreachable" && typeof v.since === "string") {
+    return {
+      kind: "not-planned",
+      remote: v.remote,
+      state: "unreachable",
+      why: v.why,
+      since: v.since,
+    };
+  }
+  return undefined;
 }

@@ -1,7 +1,9 @@
 import { isRecord } from "../fs/json.js";
 import { testFileId } from "../keys/reverse-index.js";
+import { parseNotRunReason } from "../not-run.js";
 import type { EpochMs, RelativePath, RevisionNumber, WorktreeId } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
+import type { NotRunReason } from "../types/not-run.js";
 import type { UnknownCause } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 
@@ -37,6 +39,11 @@ export interface UnknownFileRecord {
    * status treats as any other reason.
    */
   readonly cause?: RecordedCause;
+  /**
+   * Row 026-74: why the run or planning call did not happen, as a value.
+   * Absent for other failures and in records written before row 026-74.
+   */
+  readonly notRun?: NotRunReason;
 }
 
 /** The causes the scheduler records with a file; status derives `never-run`. */
@@ -60,7 +67,7 @@ export function readUnknownFiles(
     return new Map();
   }
   if (!Array.isArray(value)) return new Map();
-  const entries = value.filter(isEntry).map(knownCause);
+  const entries = value.filter(isEntry).map(knownFields);
   return new Map(entries.map((e) => [testFileId(e.testFile), e]));
 }
 
@@ -106,9 +113,21 @@ function isEntry(value: unknown): value is UnknownFileRecord {
   );
 }
 
-/** `entry` without a `cause` this reader does not know, a newer daemon's: its reason still stands. */
-function knownCause(entry: UnknownFileRecord): UnknownFileRecord {
-  if (entry.cause === undefined || CAUSES.includes(entry.cause)) return entry;
-  const { cause: _cause, ...rest } = entry;
-  return rest;
+/** `entry` without a `cause` or `notRun` this reader does not know, a newer daemon's: its reason still stands. */
+function knownFields(entry: UnknownFileRecord): UnknownFileRecord {
+  let next = entry;
+  if (next.cause !== undefined && !CAUSES.includes(next.cause)) {
+    const { cause: _cause, ...rest } = next;
+    next = rest;
+  }
+  if (next.notRun !== undefined) {
+    const parsed = parseNotRunReason(next.notRun);
+    if (parsed === undefined) {
+      const { notRun: _notRun, ...rest } = next;
+      next = rest;
+    } else {
+      next = { ...next, notRun: parsed };
+    }
+  }
+  return next;
 }

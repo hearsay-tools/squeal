@@ -598,6 +598,7 @@ export class Ledger {
         ran,
         samples: samplesOf(samples ?? []),
         ...(cause === undefined ? {} : { cause }),
+        ...(notRun === null ? {} : { notRun }),
       });
       file.unknownKey = key;
       file.unknownNotRun = notRun;
@@ -608,7 +609,12 @@ export class Ledger {
       this.checkpoints.failed(file.ref);
       this.#ended(file, true);
     }
-    this.#unknown.push({ testFiles: entries.map((e) => e.file.ref), reason, runId });
+    this.#unknown.push({
+      testFiles: entries.map((e) => e.file.ref),
+      reason,
+      runId,
+      ...(notRun === null ? {} : { notRun }),
+    });
   }
 
   /**

@@ -30,7 +30,11 @@ export function unknownStanding(unknown: UnknownTestFile, facts: Facts): Standin
     case "install":
       return { kind: "no-install", command: facts.installCommand };
     case "runner":
-      return { kind: "runner", reason };
+      return {
+        kind: "runner",
+        reason,
+        ...(unknown.notRun === undefined ? {} : { notRun: unknown.notRun }),
+      };
     case "setup":
       return { kind: "setup-failed" };
     case "never-run":

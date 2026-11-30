@@ -1,3 +1,4 @@
+import { NotRunError } from "../../src/core/not-run.js";
 import type {
   DaemonRemote,
   DaemonRemoteOptions,
@@ -5,6 +6,7 @@ import type {
 } from "../../src/core/runner-host/remote/daemon-lane.js";
 import { type RemoteDormancy, remoteDormancy } from "../../src/core/runner-host/remote/dormant.js";
 import { DORMANT_TEXT, REMOTE_SUMMARY_TOPIC } from "../../src/core/runner-host/remote/summary.js";
+import type { NotRunReason } from "../../src/core/types/not-run.js";
 import type { RunnerAdapter } from "../../src/core/types/runner.js";
 
 /*
@@ -47,17 +49,28 @@ export const LOST_SINCE = "2026-11-30T08:00:00.000Z";
 const MACHINE = "agent37:eu:vm:i1";
 const LANES = "background and edit runs of vitest; planning remote; environment match-local";
 const CONNECTED = `agent37 ${MACHINE}: awake; ${LANES}`;
-/** Each outage's summary line (`remoteSummaryLine`) and the listing's error (`lane-planning.ts`). */
-const OUTAGES = {
+/** Each outage's summary line (`remoteSummaryLine`) and the listing's reason (`lane-planning.ts`). */
+const OUTAGES: Readonly<Record<"refused" | "lost", { summary: string; notRun: NotRunReason }>> = {
   refused: {
     summary: `agent37 ${MACHINE}: refused (degraded disk: 12 MB/s); ${LANES}`,
-    error: `remote ${MACHINE} refused: degraded disk: 12 MB/s; not planned here (whenLost "not-run")`,
+    notRun: {
+      kind: "not-planned",
+      remote: MACHINE,
+      state: "refused",
+      why: "degraded disk: 12 MB/s",
+    },
   },
   lost: {
     summary: `agent37 ${MACHINE}: unreachable (the host ended); ${LANES}`,
-    error: `remote ${MACHINE} unreachable since ${LOST_SINCE} (the host ended); not planned here (whenLost "not-run")`,
+    notRun: {
+      kind: "not-planned",
+      remote: MACHINE,
+      state: "unreachable",
+      why: "the host ended",
+      since: LOST_SINCE,
+    },
   },
-} as const;
+};
 
 /** The summary of a stack whose wake found no pool free (`stackSummaryLine`, "waiting"). */
 export const LEASE_SUMMARY = "stack dormant: waiting for lease: local 2/2";
@@ -124,7 +137,7 @@ function held<R extends RunnerAdapter>(runner: R, summary: (line: string) => voi
         if (outage !== null) {
           down = true;
           summary(outage.summary);
-          throw new Error(outage.error);
+          throw new NotRunError(outage.notRun);
         }
         if (down) summary(CONNECTED);
         down = false;

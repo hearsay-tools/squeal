@@ -10,6 +10,7 @@ import type {
 } from "./common.js";
 import type { Consumer } from "./delivery.js";
 import type { CheckKey, Closure, FileHash, TestFileRef } from "./keys.js";
+import type { NotRunReason } from "./not-run.js";
 import type { RunEnd } from "./runner.js";
 import type { DiagnosticFingerprint, PendingPhase } from "./state.js";
 
@@ -172,6 +173,8 @@ export interface UnknownRun {
   /** The worker's error, the state's summary. */
   readonly reason: string;
   readonly at: EpochMs;
+  /** Row 026-74: why the run or planning call did not happen, as a value; absent otherwise or in older records. */
+  readonly notRun?: NotRunReason;
 }
 
 /** One `markUnknown` of a ledger commit, as `FailureRepo.recordUnknownRuns` takes it. */
@@ -179,6 +182,8 @@ export interface MarkedUnknown {
   readonly testFiles: readonly TestFileRef[];
   readonly reason: string;
   readonly runId: string | null;
+  /** Row 026-74: why the run or planning call did not happen, as a value. */
+  readonly notRun?: NotRunReason;
 }
 
 /** A failing `results` row at a key with its failure text's id (`FailureRepo.failingAt`). */

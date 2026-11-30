@@ -156,10 +156,11 @@ describe("an unlisted selection under a refused or lost remote (row 026-59, #330
 });
 
 describe("a refused disk's next check in the outage texts (row 026-59)", () => {
+  const refusedReason = { kind: "remote-refused" as const, remote: "cmd:lan-1", why: DISK };
   const refused = outageOf({
     summary: REFUSED,
     notes: [],
-    reasons: [`remote cmd:lan-1 refused (${DISK}); not run here (whenLost "not-run")`],
+    reasons: [refusedReason],
   });
 
   it("is read from the summary for the refused remote", () => {
@@ -183,7 +184,7 @@ describe("a refused disk's next check in the outage texts (row 026-59)", () => {
     const always = outageOf({
       summary: `command cmd:lan-1: refused (${DISK}); ${nextCheckText(CHECK, false)}; ${TAIL}`,
       notes: [],
-      reasons: [`remote cmd:lan-1 refused (${DISK}); not run here (whenLost "not-run")`],
+      reasons: [refusedReason],
     });
     expect(always?.nextCheck).toEqual({ at: CHECK_ISO, force: false });
     if (always === null) throw new Error("no outage");

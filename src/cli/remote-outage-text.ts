@@ -1,4 +1,5 @@
 import { testFileId } from "../core/keys/reverse-index.js";
+import { outageOf as notRunOutage } from "../core/not-run.js";
 import { readDaemonNotes } from "../core/notes.js";
 import { nextCheckOf } from "../core/runner-host/remote/summary.js";
 import { readUnknownFiles } from "../core/scheduler/unknown-files.js";
@@ -6,6 +7,7 @@ import { readHeader } from "../core/state/header.js";
 import { readRemoteSummary } from "../core/status/remote-status.js";
 import { shellWord } from "../core/text.js";
 import type { WorktreeId } from "../core/types/common.js";
+import type { NotRunReason } from "../core/types/not-run.js";
 import type { DaemonNote } from "../core/types/scheduler.js";
 import type { StatusSnapshot } from "../core/types/status.js";
 import type { Store } from "../core/types/store.js";
@@ -58,10 +60,10 @@ export interface OutageEvidence {
   readonly summary?: string | undefined;
   /** The daemon's notes; only remote topics and listing failures are read. */
   readonly notes: readonly DaemonNote[];
-  /** A listing failure known to be the current revision's (the snapshot's `listingFailed`). */
-  readonly listingFailed?: string | undefined;
-  /** The selected files' recorded unknown reasons. */
-  readonly reasons: readonly string[];
+  /** A listing failure known to be the current revision's (the snapshot's `listingFailedNotRun`). */
+  readonly listingFailed?: NotRunReason | undefined;
+  /** The selected files' recorded not-run reasons. */
+  readonly reasons: readonly NotRunReason[];
   /**
    * The worktree has not listed its test files (or keyed none), so a remote
    * that plans them may be what holds them. Without it only direct
@@ -92,7 +94,7 @@ export function outageOf(evidence: OutageEvidence): RemoteOutage | null {
     ...evidence.reasons,
     ...(evidence.listingFailed === undefined ? [] : [evidence.listingFailed]),
   ]
-    .map(reasonOutage)
+    .map(toRemoteOutage)
     .find((o) => o !== null);
   // A summary that says the remote is healthy again ends the outage its older records name.
   if (summary !== null && !DOWN.has(summary.state)) {
@@ -106,8 +108,8 @@ export function outageOf(evidence: OutageEvidence): RemoteOutage | null {
     .map((n) => laneNoteOutage(n.text))
     .filter((n) => n !== undefined);
   const listings = evidence.notes
-    .filter((n) => n.text.startsWith(LISTING_FAILED))
-    .map((n) => reasonOutage(n.text.slice(LISTING_FAILED.length)))
+    .filter((n) => n.text.startsWith(LISTING_FAILED) && n.notRun !== undefined)
+    .map((n) => toRemoteOutage(n.notRun as NotRunReason))
     .filter((o) => o !== null);
   const newest = (remote: string) => [
     ...lanes.flatMap((n) => (n.outage !== null && sameRemote(n.remote, remote) ? [n.outage] : [])),
@@ -142,17 +144,17 @@ function sameRemote(a: string, b: string): boolean {
   return a === b || a.endsWith(` ${b}`) || b.endsWith(` ${a}`);
 }
 
-/** The outage a snapshot records for files whose unknown reasons are `reasons`. */
+/** The outage a snapshot records for files whose not-run reasons are `reasons`. */
 export function snapshotOutage(
-  s: Pick<StatusSnapshot, "remote" | "listingFailed" | "daemonNotes">,
-  reasons: readonly (string | null | undefined)[],
+  s: Pick<StatusSnapshot, "remote" | "listingFailedNotRun" | "daemonNotes">,
+  reasons: readonly (NotRunReason | null | undefined)[],
   unlisted = false,
 ): RemoteOutage | null {
   return outageOf({
     summary: s.remote,
     notes: s.daemonNotes,
-    listingFailed: s.listingFailed,
-    reasons: reasons.filter((r): r is string => typeof r === "string"),
+    listingFailed: s.listingFailedNotRun,
+    reasons: reasons.filter((r): r is NotRunReason => r != null),
     unlisted,
   });
 }
@@ -171,7 +173,7 @@ export function storeOutage(
   const wanted = new Set(paths);
   const reasons = [...readUnknownFiles(store, worktreeId).values()]
     .filter((f) => wanted.has(f.testFile.path))
-    .map((f) => f.reason);
+    .flatMap((f) => (f.notRun === undefined ? [] : [f.notRun]));
   return outageOf({
     summary: readRemoteSummary(store, worktreeId),
     notes: readDaemonNotes(store, worktreeId),
@@ -209,16 +211,16 @@ export interface FileOutage {
   readonly now: string | null;
 }
 
-/** `reason`'s outage for a file of `worktreeId`, with the store's notes and summary (`FileOutage`). */
+/** `notRun`'s outage for a file of `worktreeId`, with the store's notes and summary (`FileOutage`). */
 export function fileOutage(
   store: Store,
   worktreeId: WorktreeId,
-  reason: string | null,
+  notRun: NotRunReason | null | undefined,
 ): FileOutage | null {
-  const direct = reason === null ? null : reasonOutage(reason);
-  if (reason === null || direct === null) return null;
+  const direct = notRun == null ? null : toRemoteOutage(notRun);
+  if (notRun == null || direct === null) return null;
   const summary = readRemoteSummary(store, worktreeId);
-  const down = outageOf({ summary, notes: readDaemonNotes(store, worktreeId), reasons: [reason] });
+  const down = outageOf({ summary, notes: readDaemonNotes(store, worktreeId), reasons: [notRun] });
   if (down !== null) return { outage: down, now: null };
   const state = summaryState(summary)?.state ?? null;
   return { outage: direct, now: state === null || DOWN.has(state) ? null : state };
@@ -315,11 +317,11 @@ export function waitOutage(wait: EndedNamed): RemoteOutage | null {
   // Row 026-58 (#333): a run this wait asked holds its file as pending, without the
   // reason it had; the snapshot's unknown files still list it.
   const listed = new Map(
-    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.reason]),
+    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.notRun]),
   );
   return snapshotOutage(
     wait.result,
-    held.map((f) => f.unknown?.reason ?? listed.get(testFileId(f.testFile))),
+    held.map((f) => f.unknown?.notRun ?? listed.get(testFileId(f.testFile))),
     unlisted,
   );
 }
@@ -343,12 +345,12 @@ function healedLines(wait: EndedNamed, command: string): string[] {
   const now = summaryState(wait.result.remote);
   if (now === null || DOWN.has(now.state)) return [];
   const listed = new Map(
-    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.reason]),
+    (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.notRun]),
   );
   const lost = wait.files
     .filter((f) => f.state !== "current")
-    .map((f) => f.unknown?.reason ?? listed.get(testFileId(f.testFile)) ?? null)
-    .map((r) => (r === null ? null : reasonOutage(r)))
+    .map((f) => f.unknown?.notRun ?? listed.get(testFileId(f.testFile)) ?? null)
+    .map((r) => (r === null ? null : toRemoteOutage(r)))
     .find((o) => o !== null && sameRemote(now.remote, o.remote));
   if (lost == null) return [];
   const since = lost.since === null ? "" : ` since ${lost.since}`;
@@ -364,12 +366,6 @@ function healedLines(wait: EndedNamed, command: string): string[] {
 /** Proof's recovery: its sides read unknown until the remote is ready (never a pass). */
 const proofRecoveryText = "the side stays unknown; run the proof again once the remote is ready";
 
-/** `why`, a side's unknown detail, with the policy and the recovery when it records a remote outage. */
-export function sideOutageText(why: string): string {
-  if (reasonOutage(why) === null || why.endsWith(proofRecoveryText)) return why;
-  return `${why}; ${proofRecoveryText}`;
-}
-
 /**
  * A proof side's outage: the remote, its reason and time, the policy, the
  * recovery; B3: `worktree`, its commit daemon's, which `remote sleep` names.
@@ -378,44 +374,10 @@ export function outageProofText(o: RemoteOutage, worktree?: string): string {
   return `${outageText(o, "squeal", worktree)}; ${proofRecoveryText}`;
 }
 
-/**
- * A recorded reason that names a remote: a run's failure (`remote X refused
- * (why); not run here (whenLost "not-run")`, `remote X unreachable; not run
- * here ...`, and since row 026-30 a lost run's `remote X unreachable during
- * the run of N files (why); not run here (whenLost "not-run"); waits retry
- * once X reconnects ...`) or a listing failure (`remote X unreachable since
- * T (why); not planned here (whenLost "not-run")`, `remote X refused: why;
- * ...`). A runner's prefix (`vitest: `) may come first; `why` keeps its own
- * parentheses, as in `the vitest runner host exited (signal SIGKILL)`.
- */
-export function reasonOutage(text: string): RemoteOutage | null {
-  if (!text.includes(NOT_RUN)) return null;
-  const run =
-    /remote (\S+) (?:refused \((.*)\)|unreachable(?: during the run of \d+ files \((.*)\))?); not run here/.exec(
-      text,
-    );
-  if (run !== null) {
-    const [, remote, refusal, lost] = run;
-    return {
-      remote: remote as string,
-      state: refusal === undefined ? "unreachable" : "refused",
-      reason: refusal ?? lost ?? null,
-      since: null,
-    };
-  }
-  const listing =
-    /remote (\S+) (?:(refused): (.*)|(unreachable) since (\S+) \((.*)\)|(not connected) \((.*)\)); not planned here/.exec(
-      text,
-    );
-  if (listing === null) return null;
-  const [, remote, refused, refusal, unreachable, since, why, waiting, cause] = listing;
-  const state = refused ?? unreachable ?? waiting;
-  return {
-    remote: remote as string,
-    state: state as RemoteOutage["state"],
-    reason: refusal ?? why ?? cause ?? null,
-    since: since ?? null,
-  };
+/** Row 026-74: converts the core module's `Outage` of a `NotRunReason` to `RemoteOutage`. */
+function toRemoteOutage(reason: NotRunReason): RemoteOutage | null {
+  const o = notRunOutage(reason);
+  return o === null ? null : { remote: o.remote, state: o.state, reason: o.why, since: o.since };
 }
 
 /**

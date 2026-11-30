@@ -517,4 +517,12 @@ describe("Scheduler.requeueUnknown (row 026-32)", SLOW, () => {
     expect(f.side.current(crash.path)).toBe(false);
     expect(await f.side.scheduler.requeueUnknown?.(() => false)).toBe(0);
   });
+
+  it("stores a run report's notRun reason in readUnknownFiles (row 026-74)", SLOW, async () => {
+    const f = await outageLeft();
+    const entry = [...readUnknownFiles(f.side.store, f.side.worktreeId).values()].find(
+      (record) => record.testFile.path === A,
+    );
+    expect(entry?.notRun).toEqual(UNREACHABLE);
+  });
 });
