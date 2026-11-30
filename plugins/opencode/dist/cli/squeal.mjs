@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.693";
+  if (true) return "0.1.694";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -114906,6 +114906,45 @@ function byRunnerAndPath(a, b) {
   return runner || compare(a.path, b.path);
 }
 
+// src/core/code/gate/durations.ts
+init_git_layout();
+init_observed();
+init_files();
+init_connection();
+init_open();
+init_paths();
+init_schema();
+init_store2();
+function storedDurations(root) {
+  const commonDir = resolveCommonDir(root);
+  if (commonDir === null) return null;
+  const paths = storePaths(commonDir);
+  const db = openReadOnly(paths.database, SCHEMA_VERSION);
+  if (db === null || db === "missing") return null;
+  const store = createStore(new Connection(db), SCHEMA_VERSION, paths);
+  const of = (ref3) => {
+    try {
+      const ms2 = durationOf(store.results.newestForTestFile(ref3));
+      return ms2 === null ? null : ms2 / 1e3;
+    } catch {
+      return null;
+    }
+  };
+  const sets2 = new ObservedSets(store);
+  const read7 = (paths2) => {
+    try {
+      return paths2();
+    } catch {
+      return [];
+    }
+  };
+  const observed3 = {
+    directOf: (ref3) => read7(() => sets2.directOf(ref3)),
+    readsOf: (ref3) => read7(() => sets2.of(ref3))
+  };
+  return { of, observed: observed3, close: () => store.close() };
+}
+
 // src/core/code/gate/evaluate.ts
 init_compare();
 init_glob();
@@ -115447,175 +115486,14 @@ async function fileAt(cwd, commit, path) {
   return out2.slice(header2.length + 1, -1);
 }
 
-// src/cli/code-gate.ts
+// src/core/code/gate/run-log.ts
 init_policy2();
-init_version();
 init_git_layout();
-init_text();
-init_adapter();
-init_vitest();
-
-// src/cli/code-gate-args.ts
-var CODE_GATE_USAGE = "squeal code --base <ref> [<path>...] [--test <file>...] [--group <name>...] [--parts <dir|file>...] [--timeout <seconds>] [--exceptions <file>] [--narrow] [--rerun-stored-failures] [--json]";
-var DEFAULT_BUDGET_SECONDS = 600;
-function split(arg) {
-  const eq = arg.indexOf("=");
-  return arg.startsWith("--") && eq > 0 ? [arg.slice(0, eq), arg.slice(eq + 1)] : [arg, void 0];
-}
-var VALUED2 = {
-  "--base": (value, into) => {
-    if (value === "") return "--base names no ref";
-    if (into.ref !== null) return "--base is given twice";
-    into.ref = value;
-    return null;
-  },
-  "--timeout": (value, into) => {
-    if (!/^[1-9][0-9]*$/.test(value)) return "--timeout takes whole seconds above 0";
-    into.budget = Number(value);
-    return null;
-  },
-  "--exceptions": (value, into) => {
-    if (value === "") return "--exceptions names no file";
-    if (into.exceptions !== null) return "--exceptions is given twice";
-    into.exceptions = value;
-    return null;
-  }
-};
-var LISTED = {
-  "--test": (files6, into) => {
-    if (files6.length === 0 || files6.includes("")) return "--test names no file";
-    into.tests.push(...files6);
-    return null;
-  },
-  "--parts": (dirs, into) => {
-    if (dirs.length === 0 || dirs.includes("")) return "--parts names no directory";
-    into.parts.push(...dirs);
-    return null;
-  },
-  "--group": (names9, into) => {
-    if (names9.length === 0 || names9.includes("")) return "--group names no check group";
-    into.groups.push(...names9);
-    return null;
-  }
-};
-function valuesAfter(args2, i3, most) {
-  let at2 = i3;
-  while (at2 - i3 < most && at2 + 1 < args2.length && !args2[at2 + 1].startsWith("--")) at2++;
-  return { values: args2.slice(i3 + 1, at2 + 1), at: at2 };
-}
-function parseGateArgs(args2) {
-  const draft = {
-    ref: null,
-    budget: null,
-    exceptions: null,
-    json: false,
-    rerunStored: false,
-    narrow: false,
-    paths: [],
-    tests: [],
-    parts: [],
-    groups: []
-  };
-  for (let i3 = 0; i3 < args2.length; i3++) {
-    const arg = args2[i3];
-    const [flag3, inline] = split(arg);
-    const valued2 = VALUED2[flag3];
-    const take = valued2 === void 0 ? LISTED[flag3] : (values, into) => valued2(values[0] ?? "", into);
-    if (flag3 === "--changed" || flag3 === "--told") {
-      return {
-        error: `--base does not combine with ${flag3}: each chooses the functions another way`
-      };
-    } else if (arg === "--json") draft.json = true;
-    else if (arg === "--rerun-stored-failures") draft.rerunStored = true;
-    else if (arg === "--narrow") draft.narrow = true;
-    else if (take !== void 0) {
-      const taken2 = inline === void 0 ? valuesAfter(args2, i3, valued2 === void 0 ? Infinity : 1) : { values: [inline], at: i3 };
-      const error = take(taken2.values, draft);
-      if (error !== null) return { error };
-      i3 = taken2.at;
-    } else if (arg.startsWith("--")) return { error: `unknown option "${arg}"` };
-    else draft.paths.push(arg);
-  }
-  const { ref: ref3, budget: budget2, exceptions, json: json3, rerunStored, narrow: narrow2, paths, tests: tests2, parts: parts3, groups: groups3 } = draft;
-  if (ref3 === null) return { error: "--base names no ref" };
-  const budgetSeconds = budget2 ?? DEFAULT_BUDGET_SECONDS;
-  return {
-    ref: ref3,
-    paths,
-    tests: tests2,
-    budgetSeconds,
-    json: json3,
-    ...exceptions === null ? {} : { exceptions },
-    ...parts3.length === 0 ? {} : { parts: parts3 },
-    ...groups3.length === 0 ? {} : { groups: groups3 },
-    ...rerunStored ? { rerunStoredFailures: true } : {},
-    ...narrow2 ? { narrow: true } : {}
-  };
-}
-
-// src/cli/code-gate-durations.ts
-init_git_layout();
-init_observed();
-init_files();
-init_connection();
 init_open();
 init_paths();
-init_schema();
-init_store2();
-function storedDurations(root) {
-  const commonDir = resolveCommonDir(root);
-  if (commonDir === null) return null;
-  const paths = storePaths(commonDir);
-  const db = openReadOnly(paths.database, SCHEMA_VERSION);
-  if (db === null || db === "missing") return null;
-  const store = createStore(new Connection(db), SCHEMA_VERSION, paths);
-  const of = (ref3) => {
-    try {
-      const ms2 = durationOf(store.results.newestForTestFile(ref3));
-      return ms2 === null ? null : ms2 / 1e3;
-    } catch {
-      return null;
-    }
-  };
-  const sets2 = new ObservedSets(store);
-  const read7 = (paths2) => {
-    try {
-      return paths2();
-    } catch {
-      return [];
-    }
-  };
-  const observed3 = {
-    directOf: (ref3) => read7(() => sets2.directOf(ref3)),
-    readsOf: (ref3) => read7(() => sets2.of(ref3))
-  };
-  return { of, observed: observed3, close: () => store.close() };
-}
-
-// src/cli/code-gate-exceptions.ts
-import { readFile as readFile9 } from "node:fs/promises";
-import { resolve as resolve27 } from "node:path";
-async function exceptionsOf(cwd, file) {
-  if (file === void 0) return void 0;
-  let text3;
-  try {
-    text3 = await readFile9(resolve27(cwd, file), "utf8");
-  } catch (error) {
-    const reason3 = error.code ?? error.message;
-    return { error: `--exceptions ${file}: cannot be read: ${reason3}` };
-  }
-  const entries3 = parseExceptions(text3);
-  return "error" in entries3 ? { error: `--exceptions ${file}: ${entries3.error}` } : entries3;
-}
-
-// src/cli/code-gate-log.ts
 import { randomUUID as randomUUID11 } from "node:crypto";
 import { cpSync as cpSync2, rmSync as rmSync20 } from "node:fs";
 import { join as join95 } from "node:path";
-init_policy2();
-init_git_layout();
-init_open();
-init_paths();
 var LOG_BUSY_TIMEOUT_MS = 2e3;
 function runLogKeeper(root, options) {
   const now = options.now ?? Date.now;
@@ -115692,331 +115570,11 @@ function copyOwned(store, id, logDirs, path) {
   }
   return null;
 }
-function keptLogsLine(runs2, retention) {
-  const kept6 = runs2.flatMap(
-    (run10) => run10.log === void 0 ? [] : [`${RUNNER_NAMES[run10.runner]} ${run10.log}`]
-  );
-  if (kept6.length === 0) return null;
-  const what = kept6.length === 1 ? "log" : "logs";
-  return `squeal code: ${what} of the failed or unfinished test files, ${stays(retention)}: ${kept6.join("; ")}
-`;
-}
-function stays(retention) {
-  if (retention === null) return "kept until the store's prune";
-  if (retention === "next-prune") {
-    return "kept until the next prune, within about 1 h while a daemon of this repository runs (none serves this worktree)";
-  }
-  return `kept ${retention.days === 1 ? "1 day" : `${retention.days} days`} (store.retentionDays)`;
-}
 function messageOf2(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
-// src/cli/code-gate-parent.ts
-import { execFileSync as execFileSync4 } from "node:child_process";
-var PARENT_PID_VARIABLE = "SQUEAL_CODE_GATE_PARENT";
-var PARENT_POLL_MS = 250;
-function takeParentPid(env = process.env) {
-  const value = env[PARENT_PID_VARIABLE];
-  if (value === void 0) return void 0;
-  delete env[PARENT_PID_VARIABLE];
-  const pid = Number(value);
-  return Number.isInteger(pid) && pid > 0 ? pid : void 0;
-}
-function watchParent(parent2, watch2 = {}) {
-  const ppid = watch2.ppid ?? (() => process.ppid);
-  const gone6 = watch2.gone ?? endGroup;
-  let ended2 = false;
-  const look = () => {
-    if (ended2 || ppid() === parent2) return;
-    ended2 = true;
-    clearInterval(timer);
-    gone6();
-  };
-  const timer = setInterval(look, watch2.intervalMs ?? PARENT_POLL_MS);
-  timer.unref();
-  look();
-  return () => {
-    ended2 = true;
-    clearInterval(timer);
-  };
-}
-function endGroup() {
-  for (const group of descendantGroups(process.pid, processTable())) {
-    try {
-      process.kill(-group, "SIGKILL");
-    } catch {
-    }
-  }
-  try {
-    process.kill(-process.pid, "SIGKILL");
-  } catch {
-    process.kill(process.pid, "SIGKILL");
-  }
-}
-function processTable() {
-  try {
-    const text3 = execFileSync4("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 2e3
-    });
-    return text3.split("\n").flatMap((line) => {
-      const [pid, ppid, pgid] = line.trim().split(/\s+/).map(Number);
-      return pid && ppid !== void 0 && pgid ? [{ pid, ppid, pgid }] : [];
-    });
-  } catch {
-    return [];
-  }
-}
-function descendantGroups(pid, table) {
-  const children = /* @__PURE__ */ new Map();
-  for (const row2 of table) children.set(row2.ppid, [...children.get(row2.ppid) ?? [], row2]);
-  const own2 = table.find((row2) => row2.pid === pid)?.pgid ?? pid;
-  const groups3 = /* @__PURE__ */ new Set();
-  const seen2 = /* @__PURE__ */ new Set([pid]);
-  const next = [pid];
-  for (let at2 = next.shift(); at2 !== void 0; at2 = next.shift()) {
-    for (const child of children.get(at2) ?? []) {
-      if (seen2.has(child.pid)) continue;
-      seen2.add(child.pid);
-      if (child.pgid !== own2) groups3.add(child.pgid);
-      next.push(child.pid);
-    }
-  }
-  return [...groups3].sort((a, b) => a - b);
-}
-
-// src/cli/code-gate-prerun.ts
-init_glob();
-init_text();
-
-// src/cli/code-gate-text-left-out.ts
-init_text();
-function loadsChangedText(selected2, add3) {
-  const one = selected2 === 1;
-  return `${one ? "loads" : "load"} changed code; add ${add3} to run ${one ? "it" : "them"}`;
-}
-function leftOutCountText({ files: files6, selected: selected2, add: add3, tests: tests2 = 0 }) {
-  const loads2 = (n) => n === 0 ? "none" : `${n}`;
-  const others = files6 - tests2;
-  const changed2 = selected2 === 0 ? "loads changed code" : loadsChangedText(selected2, add3);
-  if (tests2 === 0) {
-    return `${loads2(selected2)} of its ${plural(files6, "test file")} ${changed2}`;
-  }
-  const which = tests2 === files6 ? "its" : `${tests2} of its`;
-  const named4 = `${which} ${plural(files6, "test file")} ${tests2 === 1 ? "is" : "are"} named by --test`;
-  if (others === 0) return named4;
-  return `${named4}; ${loads2(selected2)} of the other ${others} ${changed2}`;
-}
-var NAMED_TESTS = 3;
-function editedLeftOut(report4) {
-  const leftOut3 = new Set(report4.functions.flatMap((f) => f.loaders.leftOut ?? []));
-  const edited = report4.head.paths.map((p) => p.path).filter((path) => leftOut3.has(path));
-  return [...new Set(edited)].sort();
-}
-function testText(report4) {
-  const edited = editedLeftOut(report4);
-  if (edited.length === 0) return "";
-  const named4 = edited.slice(0, NAMED_TESTS).map((path) => `--test ${shellWord(path)}`);
-  const rest2 = edited.length - named4.length;
-  const it = rest2 === 1 ? "test file: --json lists it" : "test files: --json lists them";
-  const more2 = rest2 === 0 ? "" : ` (${rest2} more edited ${it} under loaders.leftOut)`;
-  const which = edited.length === 1 ? "the edited test file" : "the edited test files";
-  return ` To run only ${which} of them, add ${named4.join(" ")}${more2}; the other selected test files in scope still run, with their setup.`;
-}
-function leftOutText(report4) {
-  const groups3 = (report4.scope?.leftOut ?? []).filter((g2) => g2.selected > 0);
-  if (groups3.length === 0) return "";
-  const lines = groups3.map(({ name: name3, at: at2, selected: selected2, add: add3 }) => {
-    const files6 = `${plural(selected2, "test file")} ${loadsChangedText(selected2, add3)}`;
-    return ` ${name3} (${at2}) did not run: ${files6}.`;
-  });
-  return `${lines.join("")}${testText(report4)}`;
-}
-function noGroupsText(report4) {
-  const { scope: scope3 } = report4;
-  if (scope3 === void 0) return "";
-  if (scope3.groups.length > 0 && scope3.noTestFilesInScope !== true) return "";
-  const names9 = scope3.leftOut.map(({ name: name3, at: at2 }) => `${name3} (${at2})`);
-  const left = names9.length === 0 ? "" : `; groups left out: ${names9.join(", ")}`;
-  return ` (0 test groups in scope${left}; add --group <name>, use --narrow, or set gate.groups)`;
-}
-function narrowedText(report4) {
-  const narrowed2 = report4.scope?.narrowed ?? 0;
-  if (narrowed2 === 0) return "";
-  const [did, load, them] = narrowed2 === 1 ? ["it did", "it loads", "it"] : ["they did", "they load", "them"];
-  return ` --narrow left out ${plural(narrowed2, "other selected test file")} in scope: ${did} not run, and the functions ${load} stay incomplete; drop --narrow to run ${them}.`;
-}
-var NAMED_FAILURES = 3;
-function failuresText2(report4) {
-  const failures = report4.scope?.leftOutFailures ?? [];
-  if (failures.length === 0) return "";
-  const named4 = failures.slice(0, NAMED_FAILURES).map(({ path, group, tests: tests2 }) => {
-    return `${path} (${plural(tests2.length, "failed test")}; ${addGroup(group)} runs it)`;
-  });
-  const rest2 = failures.length - named4.length;
-  const more2 = rest2 === 0 ? "" : ` and ${rest2} more (--json lists them in scope.leftOutFailures)`;
-  const which = failures.length === 1 ? "A left-out test file fails" : "Left-out test files fail";
-  return ` ${which} in the stores at this head, not run here: ${named4.join(", ")}${more2}.`;
-}
-function narrowAndFailuresText(report4) {
-  return `${narrowedText(report4)}${failuresText2(report4)}`;
-}
-
-// src/cli/code-gate-prerun.ts
-function runnerLine(selection) {
-  const { runner, files: files6, run: run10, known: known4, groups: groups3 } = selection;
-  const name3 = RUNNER_NAMES[runner];
-  if (files6 === 0) return `${name3}: no test file to run`;
-  const byGroup3 = groups3.length === 0 ? "" : ` (${groups3.map((g2) => `${g2.name} ${g2.files}`).join(", ")})`;
-  const declared = byInputsText(selection.byInputs ?? []);
-  const again2 = selection.storedRerun ?? 0;
-  const rerun = again2 === 0 ? "" : ` (${again2} once more after a stored failure)`;
-  if (run10 === files6) {
-    return `${name3}: ${plural(files6, "test file")} to run${byGroup3}${rerun}${declared}`;
-  }
-  const read7 = [
-    ...known4.parts === 0 ? [] : [`${known4.parts} read from the parts`],
-    ...known4.store === 0 ? [] : [`${known4.store} read from the stores`]
-  ];
-  const runs2 = `${run10 === 0 ? "none" : run10} to run${rerun}`;
-  return `${name3}: ${plural(files6, "test file")} selected${byGroup3}: ${[runs2, ...read7].join(", ")}${declared}`;
-}
-var NAMED3 = 3;
-function byInputsText(byInputs) {
-  if (byInputs.length === 0) return "";
-  const more2 = byInputs.length > NAMED3 ? ` and ${byInputs.length - NAMED3} more` : "";
-  const names9 = `${byInputs.slice(0, NAMED3).join(", ")}${more2}`;
-  return `; ${byInputs.length} by declared inputs at the base, not by imports: ${names9}`;
-}
-function leftOutLine(group) {
-  return `${group.name} (${group.at}) is left out: ${leftOutCountText(group)}`;
-}
-var setupName = (s) => s.root ? "the root project (any selection)" : s.project;
-function unloadedLine(path, functions) {
-  return [
-    `no test Squeal runs loads ${path}: no Vitest or node:test project lists it, and no listed test file imports it.`,
-    `Its ${plural(functions, "changed function")} will read incomplete (no-loader).`,
-    "To measure it, give it to a runner (a nodeTest entry, with prepare when it needs a build);",
-    "to skip its coverage, name it in coverage.exclude at the base."
-  ].join(" ");
-}
-function childMayLoadLine(path, functions) {
-  return [
-    `no selected test file imports ${path}.`,
-    "With coverage.children, it is measured only if a process one of them starts loads it;",
-    `else its ${plural(functions, "changed function")} will read incomplete (no-loader).`,
-    "To select a test that starts it, give the test with --test or declare the path for it in inputs at the base;",
-    "to skip its coverage, name it in coverage.exclude at the base."
-  ].join(" ");
-}
-function preRunText(summary, changed2) {
-  const setups = summary.setups.map(setupName);
-  const functions = (path) => changed2.functions.filter((f) => f.path === path).length;
-  const lines = [
-    ...summary.runners.map(runnerLine),
-    ...summary.leftOut.map(leftOutLine),
-    ...setups.length === 0 ? [] : [`global setup runs for: ${setups.join(", ")}`],
-    ...summary.unloaded.map((path) => unloadedLine(path, functions(path))),
-    ...(summary.childMayLoad ?? []).map((path) => childMayLoadLine(path, functions(path)))
-  ];
-  return lines.map((line) => `squeal code: ${line}
-`).join("");
-}
-function preRunOptions(changed2, policy, stderr) {
-  let whole = [];
-  return {
-    selected: (summary) => {
-      whole = summary.wholeProjects ?? [];
-      stderr(preRunText(summary, changed2));
-    },
-    excluded: createInputMatcher(policy.coverageExclude),
-    estimated: (estimates, left, budget2) => stderr(wholeProjectText(whole, budget2.fit) + estimateText(estimates, left, budget2))
-  };
-}
-function wholeProjectText(whole, fit) {
-  return whole.map((w2) => `squeal code: ${wholeProjectLine(w2, fit)}
-`).join("");
-}
-function wholeProjectLine(whole, fit) {
-  const { runner, paths, setupFiles: setupFiles2, projects: projects2, files: files6, run: run10 } = whole;
-  const name3 = RUNNER_NAMES[runner];
-  const named4 = projects2.filter((p) => p !== "").map((p) => JSON.stringify(p));
-  const of = named4.length === 0 ? `every ${name3} test file` : `every test file of ${name3} ${named4.length === 1 ? "project" : "projects"} ${listPaths(named4, NAMED3)}`;
-  const marked4 = paths.map((p) => setupFiles2.includes(p) ? `${p} (setupFiles)` : p);
-  const all2 = files6 === 1 ? "its 1 test file is" : `all ${files6} of them are`;
-  const here = run10 === files6 ? "" : `, ${run10 === 0 ? "none" : run10} to run here`;
-  return `${of} depends on ${listPaths(marked4, NAMED3)}, so ${all2} selected${here}; ${wholeRunText(fit)}`;
-}
-function wholeRunText({ seconds: seconds7, leftSeconds, load }) {
-  if (seconds7 === null) return "the whole run's time is unknown: no stored duration";
-  const at2 = load === void 0 ? "" : " at the host's load";
-  const where3 = seconds7 > leftSeconds ? "over" : "within";
-  return `the whole run takes about ${seconds7} s${at2}, ${where3} the ${leftSeconds} s left of the budget`;
-}
-var WAYS_OUT = "To fit it: a longer --timeout, paths that narrow the changed files, fewer check groups (gate.groups at the base, --group), or CI's results with --parts. The run starts anyway.";
-function estimateText(estimates, leftSeconds, budget2) {
-  const lines = estimates.map(({ runner, seconds: seconds7, files: files6, known: known4, width, load }) => {
-    const name3 = RUNNER_NAMES[runner];
-    const run10 = `${plural(files6, "test file")} to run here, up to ${width} at once`;
-    if (seconds7 === null) return `${name3}: ${run10}; no stored duration, so the time is unknown`;
-    const from = known4 < files6 ? `the stored durations of ${known4} (the others at their median)` : files6 === 1 ? "its stored duration" : "their stored durations";
-    const over2 = seconds7 > leftSeconds ? `, over the ${leftSeconds} s left of the budget. ${WAYS_OUT}` : "";
-    return `${name3}: ${run10}: about ${seconds7} s from ${from}${scaledText(load)}${over2}`;
-  });
-  const fit = budget2 === void 0 ? null : budgetLine(budget2);
-  return [...lines, ...fit === null ? [] : [fit]].map((line) => `squeal code: ${line}
-`).join("");
-}
-function scaledText(load) {
-  if (load === void 0) return "";
-  return `, scaled by the host's load (${load.unscaled} s times ${load.perCpu}, its one-minute load per CPU)`;
-}
-function budgetLine({ fit, rerun, early }) {
-  if (rerun === void 0 || fit.seconds === null) return null;
-  const all2 = `about ${fit.seconds} s in all${fit.load === void 0 ? "" : " at the host's load"}`;
-  if (early === void 0 || early.overBudget.length === 0) {
-    return `${all2}, over the ${fit.leftSeconds} s left of the budget. A rerun that fits: ${rerun.command}`;
-  }
-  const { run: run10, overBudget } = early;
-  const runs2 = run10 === 0 ? "it runs no test file" : `it runs the ${plural(run10, "test file")} that may load a changed function`;
-  const left = `the ${overBudget.length} that load none (${listPaths(overBudget, NAMED3)}; the report lists them all)`;
-  return [
-    `${all2}, at least twice the ${fit.leftSeconds} s left of the budget, so the gate stops early:`,
-    `${runs2}, and not ${left}.`,
-    `A rerun that runs them all: ${rerun.command}`
-  ].join(" ");
-}
-function rerunCommand(args2, squeal) {
-  const listed15 = (flag3, values) => values === void 0 || values.length === 0 ? [] : [flag3, ...values];
-  return (seconds7) => {
-    const words = [
-      "--base",
-      args2.ref,
-      ...args2.paths,
-      ...listed15("--test", args2.tests),
-      ...listed15("--group", args2.groups),
-      ...listed15("--parts", args2.parts),
-      ...args2.exceptions === void 0 ? [] : ["--exceptions", args2.exceptions],
-      "--timeout",
-      String(seconds7),
-      ...args2.json ? ["--json"] : []
-    ];
-    return `${squeal} code ${words.map(shellWord).join(" ")}`;
-  };
-}
-function estimateOptions(args2, io) {
-  return { rerun: rerunCommand(args2, statusCommand(io.env ?? process.env)) };
-}
-
-// src/cli/code-gate-progress.ts
-function overrunText2(file) {
-  const stored3 = file.storedSeconds === null ? "no stored duration" : `stored: ${Math.round(file.storedSeconds)} s`;
-  const used = `${file.usedSeconds} s of the ${file.budgetSeconds} s budget used`;
-  return `squeal code: ${RUNNER_NAMES[file.runner]} is still running ${file.path} after ${file.seconds} s (${stored3}); ${used}
-`;
-}
+// src/core/code/gate/run-times.ts
 function timed(adapters, durations2) {
   const running4 = /* @__PURE__ */ new Map();
   const begin2 = (runner) => {
@@ -116054,122 +115612,10 @@ function timed(adapters, durations2) {
   };
 }
 
-// src/cli/code-gate-relaunch.ts
-import { spawn as spawn9 } from "node:child_process";
-import { closeSync as closeSync4, writeSync as writeSync2 } from "node:fs";
-import { setTimeout as delay } from "node:timers/promises";
-var REPORT_FD_VARIABLE = "SQUEAL_CODE_GATE_REPORT_FD";
-var REPORT_FD = 3;
-var DRAIN_MS = 2e3;
-var FORWARDED2 = ["SIGINT", "SIGTERM"];
-function takeReportFd(env = process.env) {
-  const value = env[REPORT_FD_VARIABLE];
-  if (value === void 0) return void 0;
-  delete env[REPORT_FD_VARIABLE];
-  const fd = Number(value);
-  return Number.isInteger(fd) && fd > 2 ? fd : null;
-}
-function sendReport(fd, report4) {
-  const body2 = Buffer.from(report4, "utf8");
-  const frame = Buffer.concat([Buffer.from(`${body2.length}
-`, "utf8"), body2]);
-  for (let at2 = 0; at2 < frame.length; ) at2 += writeSync2(fd, frame, at2);
-  closeSync4(fd);
-}
-function unframe(bytes2) {
-  if (frameSize(bytes2) !== bytes2.length) return null;
-  return bytes2.subarray(bytes2.indexOf(10) + 1).toString("utf8");
-}
-function frameSize(bytes2) {
-  const end2 = bytes2.indexOf(10);
-  if (end2 < 0) return null;
-  const head2 = bytes2.subarray(0, end2).toString("utf8");
-  return /^\d+$/.test(head2) ? end2 + 1 + Number(head2) : null;
-}
-function ended(child) {
-  return new Promise((resolve62) => {
-    child.once("error", (error) => resolve62({ code: null, signal: null, error }));
-    child.once("exit", (code, signal4) => resolve62({ code, signal: signal4 }));
-  });
-}
-async function readAll2(pipe, exited2) {
-  const chunks2 = [];
-  let read7 = 0;
-  let size = null;
-  const end2 = new Promise((resolve62) => {
-    pipe.on("data", (chunk) => {
-      chunks2.push(chunk);
-      read7 += chunk.length;
-      size ??= frameSize(Buffer.concat(chunks2));
-      if (size !== null && read7 >= size) resolve62();
-    });
-    pipe.once("end", resolve62);
-    pipe.once("close", resolve62);
-    pipe.once("error", () => resolve62());
-  });
-  const cut = new AbortController();
-  const drained = exited2.then(() => delay(DRAIN_MS, void 0, { signal: cut.signal }));
-  await Promise.race([end2, drained.catch(() => {
-  })]);
-  cut.abort();
-  pipe.destroy();
-  return Buffer.concat(chunks2);
-}
-var how = (e) => e.signal === null ? `with exit code ${e.code}` : `on ${e.signal}`;
-async function relaunchGate(relaunch, args2, io, signals = process) {
-  const [command = process.execPath, ...flags3] = relaunch;
-  const marks2 = {
-    [REPORT_FD_VARIABLE]: String(REPORT_FD),
-    [PARENT_PID_VARIABLE]: String(process.pid)
-  };
-  const child = spawn9(command, [...flags3, "code", ...args2], {
-    cwd: io.cwd ?? process.cwd(),
-    env: { ...io.env ?? process.env, ...marks2 },
-    stdio: ["inherit", 2, "inherit", "pipe"],
-    detached: true
-  });
-  const forward = (signal4) => () => child.kill(signal4);
-  const listeners = FORWARDED2.map((signal4) => [signal4, forward(signal4)]);
-  for (const [signal4, listener] of listeners) signals.on(signal4, listener);
-  try {
-    const exited2 = ended(child);
-    const pipe = child.stdio[REPORT_FD];
-    const bytes2 = pipe === null ? Buffer.alloc(0) : await readAll2(pipe, exited2);
-    const report4 = unframe(bytes2);
-    if (report4 !== null) io.stdout(report4);
-    const end2 = await exited2;
-    if (end2.error !== void 0) {
-      io.stderr(`squeal code: could not start the gate's process: ${end2.error.message}
-`);
-      return 2;
-    }
-    if (report4 === null) {
-      io.stderr(
-        `squeal code: the gate's process ended ${how(end2)} without a whole report, so stdout stays empty
-`
-      );
-      return 3;
-    }
-    if (end2.code !== null) return end2.code;
-    io.stderr(
-      `squeal code: the gate's process ended ${how(end2)} after its report, so the exit code is 3
-`
-    );
-    return 3;
-  } finally {
-    for (const [signal4, listener] of listeners) signals.off(signal4, listener);
-  }
-}
-async function runAsChild(fd, run10) {
-  let report4 = "";
-  const code = await run10((text3) => {
-    report4 += text3;
-  });
-  sendReport(fd, report4);
-  return code;
-}
-
-// src/cli/code-gate-stored.ts
+// src/core/code/gate/with-stores.ts
+init_policy2();
+init_version();
+init_git_layout();
 init_runtime2();
 
 // src/core/code/gate/parts.ts
@@ -116909,7 +116355,7 @@ function writerFor(store, locked4, at2) {
 init_compare();
 init_reverse_index();
 var KEEP_BUSY_BOUND_MS = 3e4;
-var NAMED4 = 5;
+var NAMED3 = 5;
 var StoreWait = class {
   #options;
   /** When the first write was refused. */
@@ -117019,7 +116465,7 @@ function holderOf3(database) {
   return describeHolders(refusedLockHolders(database));
 }
 function names4(files6) {
-  const shown3 = files6.map((f) => f.ref.path).sort(compare).slice(0, NAMED4);
+  const shown3 = files6.map((f) => f.ref.path).sort(compare).slice(0, NAMED3);
   const more2 = files6.length - shown3.length;
   return more2 > 0 ? `${shown3.join(", ")} and ${more2} more` : shown3.join(", ");
 }
@@ -117299,7 +116745,7 @@ var EarlyWrites = class {
 // src/core/code/gate/keep-reasons.ts
 init_compare();
 init_text();
-var NAMED5 = 3;
+var NAMED4 = 3;
 var NotKept = class {
   #kinds = /* @__PURE__ */ new Map();
   /** Row 023-18 (D2): each file's own reason, kept after `take`. */
@@ -117316,7 +116762,7 @@ var NotKept = class {
     at2.files.push(path);
     for (const one of paths) at2.paths.add(one);
     this.#kinds.set(kind, at2);
-    const behind2 = paths.length === 0 ? "" : ` (${listPaths([...paths].sort(compare), NAMED5)})`;
+    const behind2 = paths.length === 0 ? "" : ` (${listPaths([...paths].sort(compare), NAMED4)})`;
     const reason3 = `${phrase(kind, true, decided.reason)}${behind2}`;
     this.#byFile.set(path, reason3);
     if (project !== void 0)
@@ -117334,8 +116780,8 @@ var NotKept = class {
   take() {
     const lines = [...this.#kinds].map(([kind, { files: files6, paths, reason: reason3 }]) => {
       const one = files6.length === 1;
-      const behind2 = paths.size === 0 ? "" : ` (${listPaths([...paths].sort(compare), NAMED5)})`;
-      const named4 = listPaths([...files6].sort(compare), NAMED5);
+      const behind2 = paths.size === 0 ? "" : ` (${listPaths([...paths].sort(compare), NAMED4)})`;
+      const named4 = listPaths([...files6].sort(compare), NAMED4);
       const again2 = `the next run will run ${one ? "it" : "them"} again`;
       return `${notKept(files6.length)}, because ${phrase(kind, one, reason3)}${behind2}: ${named4}; ${again2}`;
     });
@@ -117866,16 +117312,8 @@ async function keyFiles2(keying, files6) {
   return keyed;
 }
 
-// src/cli/code-gate-stored.ts
-init_policy2();
-init_runner2();
-init_version();
-init_vitest_options();
-init_git_layout();
-init_adapter();
-init_vitest();
-init_observe();
-async function collectWithStores(root, env, changed2, options, parts3 = [], rerunFailures = false) {
+// src/core/code/gate/with-stores.ts
+async function collectWithStores(root, env, changed2, options, keying, parts3 = [], rerunFailures = false) {
   const note = options.note ?? (() => {
   });
   const children = options.children === true;
@@ -117889,7 +117327,7 @@ async function collectWithStores(root, env, changed2, options, parts3 = [], reru
     environment: {
       env,
       allowlist: readPolicy(root).env.allowlist,
-      observedSuffix: OBSERVED_ADAPTER_SUFFIX
+      observedSuffix: keying.observedSuffix
     },
     note,
     refused: (refusal4) => refused.push(refusal4)
@@ -117899,6 +117337,7 @@ async function collectWithStores(root, env, changed2, options, parts3 = [], reru
     root,
     env,
     note,
+    keying,
     children,
     () => opened4,
     rerunFailures,
@@ -117967,7 +117406,7 @@ function inOrder(sources) {
     return found4;
   };
 }
-function storedFiles(root, env, note, children = false, runners2, rerunFailures = false, decided) {
+function storedFiles(root, env, note, keying, children = false, runners2, rerunFailures = false, decided) {
   const commonDir = resolveCommonDir(root);
   if (commonDir === null) return null;
   const worktree = readPolicy(root);
@@ -117979,13 +117418,584 @@ function storedFiles(root, env, note, children = false, runners2, rerunFailures 
     policy,
     squealVersion: squealVersion(),
     env,
-    adapters: (tempDir) => daemonAdapters(root, policy, tempDir),
+    adapters: (tempDir) => keying.adapters(root, policy, tempDir),
     ...runners2 === void 0 ? {} : { runners: runners2 },
     note,
     ...rerunFailures ? { rerunFailures } : {},
     ...decided === void 0 ? {} : { decided }
   });
 }
+
+// src/cli/code-gate.ts
+init_policy2();
+init_version();
+init_git_layout();
+init_text();
+
+// src/cli/code-gate-args.ts
+var CODE_GATE_USAGE = "squeal code --base <ref> [<path>...] [--test <file>...] [--group <name>...] [--parts <dir|file>...] [--timeout <seconds>] [--exceptions <file>] [--narrow] [--rerun-stored-failures] [--json]";
+var DEFAULT_BUDGET_SECONDS = 600;
+function split(arg) {
+  const eq = arg.indexOf("=");
+  return arg.startsWith("--") && eq > 0 ? [arg.slice(0, eq), arg.slice(eq + 1)] : [arg, void 0];
+}
+var VALUED2 = {
+  "--base": (value, into) => {
+    if (value === "") return "--base names no ref";
+    if (into.ref !== null) return "--base is given twice";
+    into.ref = value;
+    return null;
+  },
+  "--timeout": (value, into) => {
+    if (!/^[1-9][0-9]*$/.test(value)) return "--timeout takes whole seconds above 0";
+    into.budget = Number(value);
+    return null;
+  },
+  "--exceptions": (value, into) => {
+    if (value === "") return "--exceptions names no file";
+    if (into.exceptions !== null) return "--exceptions is given twice";
+    into.exceptions = value;
+    return null;
+  }
+};
+var LISTED = {
+  "--test": (files6, into) => {
+    if (files6.length === 0 || files6.includes("")) return "--test names no file";
+    into.tests.push(...files6);
+    return null;
+  },
+  "--parts": (dirs, into) => {
+    if (dirs.length === 0 || dirs.includes("")) return "--parts names no directory";
+    into.parts.push(...dirs);
+    return null;
+  },
+  "--group": (names9, into) => {
+    if (names9.length === 0 || names9.includes("")) return "--group names no check group";
+    into.groups.push(...names9);
+    return null;
+  }
+};
+function valuesAfter(args2, i3, most) {
+  let at2 = i3;
+  while (at2 - i3 < most && at2 + 1 < args2.length && !args2[at2 + 1].startsWith("--")) at2++;
+  return { values: args2.slice(i3 + 1, at2 + 1), at: at2 };
+}
+function parseGateArgs(args2) {
+  const draft = {
+    ref: null,
+    budget: null,
+    exceptions: null,
+    json: false,
+    rerunStored: false,
+    narrow: false,
+    paths: [],
+    tests: [],
+    parts: [],
+    groups: []
+  };
+  for (let i3 = 0; i3 < args2.length; i3++) {
+    const arg = args2[i3];
+    const [flag3, inline] = split(arg);
+    const valued2 = VALUED2[flag3];
+    const take = valued2 === void 0 ? LISTED[flag3] : (values, into) => valued2(values[0] ?? "", into);
+    if (flag3 === "--changed" || flag3 === "--told") {
+      return {
+        error: `--base does not combine with ${flag3}: each chooses the functions another way`
+      };
+    } else if (arg === "--json") draft.json = true;
+    else if (arg === "--rerun-stored-failures") draft.rerunStored = true;
+    else if (arg === "--narrow") draft.narrow = true;
+    else if (take !== void 0) {
+      const taken2 = inline === void 0 ? valuesAfter(args2, i3, valued2 === void 0 ? Infinity : 1) : { values: [inline], at: i3 };
+      const error = take(taken2.values, draft);
+      if (error !== null) return { error };
+      i3 = taken2.at;
+    } else if (arg.startsWith("--")) return { error: `unknown option "${arg}"` };
+    else draft.paths.push(arg);
+  }
+  const { ref: ref3, budget: budget2, exceptions, json: json3, rerunStored, narrow: narrow2, paths, tests: tests2, parts: parts3, groups: groups3 } = draft;
+  if (ref3 === null) return { error: "--base names no ref" };
+  const budgetSeconds = budget2 ?? DEFAULT_BUDGET_SECONDS;
+  return {
+    ref: ref3,
+    paths,
+    tests: tests2,
+    budgetSeconds,
+    json: json3,
+    ...exceptions === null ? {} : { exceptions },
+    ...parts3.length === 0 ? {} : { parts: parts3 },
+    ...groups3.length === 0 ? {} : { groups: groups3 },
+    ...rerunStored ? { rerunStoredFailures: true } : {},
+    ...narrow2 ? { narrow: true } : {}
+  };
+}
+
+// src/cli/code-gate-exceptions.ts
+import { readFile as readFile9 } from "node:fs/promises";
+import { resolve as resolve27 } from "node:path";
+async function exceptionsOf(cwd, file) {
+  if (file === void 0) return void 0;
+  let text3;
+  try {
+    text3 = await readFile9(resolve27(cwd, file), "utf8");
+  } catch (error) {
+    const reason3 = error.code ?? error.message;
+    return { error: `--exceptions ${file}: cannot be read: ${reason3}` };
+  }
+  const entries3 = parseExceptions(text3);
+  return "error" in entries3 ? { error: `--exceptions ${file}: ${entries3.error}` } : entries3;
+}
+
+// src/cli/code-gate-log.ts
+function keptLogsLine(runs2, retention) {
+  const kept6 = runs2.flatMap(
+    (run10) => run10.log === void 0 ? [] : [`${RUNNER_NAMES[run10.runner]} ${run10.log}`]
+  );
+  if (kept6.length === 0) return null;
+  const what = kept6.length === 1 ? "log" : "logs";
+  return `squeal code: ${what} of the failed or unfinished test files, ${stays(retention)}: ${kept6.join("; ")}
+`;
+}
+function stays(retention) {
+  if (retention === null) return "kept until the store's prune";
+  if (retention === "next-prune") {
+    return "kept until the next prune, within about 1 h while a daemon of this repository runs (none serves this worktree)";
+  }
+  return `kept ${retention.days === 1 ? "1 day" : `${retention.days} days`} (store.retentionDays)`;
+}
+
+// src/cli/code-gate-parent.ts
+import { execFileSync as execFileSync4 } from "node:child_process";
+var PARENT_PID_VARIABLE = "SQUEAL_CODE_GATE_PARENT";
+var PARENT_POLL_MS = 250;
+function takeParentPid(env = process.env) {
+  const value = env[PARENT_PID_VARIABLE];
+  if (value === void 0) return void 0;
+  delete env[PARENT_PID_VARIABLE];
+  const pid = Number(value);
+  return Number.isInteger(pid) && pid > 0 ? pid : void 0;
+}
+function watchParent(parent2, watch2 = {}) {
+  const ppid = watch2.ppid ?? (() => process.ppid);
+  const gone6 = watch2.gone ?? endGroup;
+  let ended2 = false;
+  const look = () => {
+    if (ended2 || ppid() === parent2) return;
+    ended2 = true;
+    clearInterval(timer);
+    gone6();
+  };
+  const timer = setInterval(look, watch2.intervalMs ?? PARENT_POLL_MS);
+  timer.unref();
+  look();
+  return () => {
+    ended2 = true;
+    clearInterval(timer);
+  };
+}
+function endGroup() {
+  for (const group of descendantGroups(process.pid, processTable())) {
+    try {
+      process.kill(-group, "SIGKILL");
+    } catch {
+    }
+  }
+  try {
+    process.kill(-process.pid, "SIGKILL");
+  } catch {
+    process.kill(process.pid, "SIGKILL");
+  }
+}
+function processTable() {
+  try {
+    const text3 = execFileSync4("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2e3
+    });
+    return text3.split("\n").flatMap((line) => {
+      const [pid, ppid, pgid] = line.trim().split(/\s+/).map(Number);
+      return pid && ppid !== void 0 && pgid ? [{ pid, ppid, pgid }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+function descendantGroups(pid, table) {
+  const children = /* @__PURE__ */ new Map();
+  for (const row2 of table) children.set(row2.ppid, [...children.get(row2.ppid) ?? [], row2]);
+  const own2 = table.find((row2) => row2.pid === pid)?.pgid ?? pid;
+  const groups3 = /* @__PURE__ */ new Set();
+  const seen2 = /* @__PURE__ */ new Set([pid]);
+  const next = [pid];
+  for (let at2 = next.shift(); at2 !== void 0; at2 = next.shift()) {
+    for (const child of children.get(at2) ?? []) {
+      if (seen2.has(child.pid)) continue;
+      seen2.add(child.pid);
+      if (child.pgid !== own2) groups3.add(child.pgid);
+      next.push(child.pid);
+    }
+  }
+  return [...groups3].sort((a, b) => a - b);
+}
+
+// src/cli/code-gate-prerun.ts
+init_glob();
+init_text();
+
+// src/cli/code-gate-text-left-out.ts
+init_text();
+function loadsChangedText(selected2, add3) {
+  const one = selected2 === 1;
+  return `${one ? "loads" : "load"} changed code; add ${add3} to run ${one ? "it" : "them"}`;
+}
+function leftOutCountText({ files: files6, selected: selected2, add: add3, tests: tests2 = 0 }) {
+  const loads2 = (n) => n === 0 ? "none" : `${n}`;
+  const others = files6 - tests2;
+  const changed2 = selected2 === 0 ? "loads changed code" : loadsChangedText(selected2, add3);
+  if (tests2 === 0) {
+    return `${loads2(selected2)} of its ${plural(files6, "test file")} ${changed2}`;
+  }
+  const which = tests2 === files6 ? "its" : `${tests2} of its`;
+  const named4 = `${which} ${plural(files6, "test file")} ${tests2 === 1 ? "is" : "are"} named by --test`;
+  if (others === 0) return named4;
+  return `${named4}; ${loads2(selected2)} of the other ${others} ${changed2}`;
+}
+var NAMED_TESTS = 3;
+function editedLeftOut(report4) {
+  const leftOut3 = new Set(report4.functions.flatMap((f) => f.loaders.leftOut ?? []));
+  const edited = report4.head.paths.map((p) => p.path).filter((path) => leftOut3.has(path));
+  return [...new Set(edited)].sort();
+}
+function testText(report4) {
+  const edited = editedLeftOut(report4);
+  if (edited.length === 0) return "";
+  const named4 = edited.slice(0, NAMED_TESTS).map((path) => `--test ${shellWord(path)}`);
+  const rest2 = edited.length - named4.length;
+  const it = rest2 === 1 ? "test file: --json lists it" : "test files: --json lists them";
+  const more2 = rest2 === 0 ? "" : ` (${rest2} more edited ${it} under loaders.leftOut)`;
+  const which = edited.length === 1 ? "the edited test file" : "the edited test files";
+  return ` To run only ${which} of them, add ${named4.join(" ")}${more2}; the other selected test files in scope still run, with their setup.`;
+}
+function leftOutText(report4) {
+  const groups3 = (report4.scope?.leftOut ?? []).filter((g2) => g2.selected > 0);
+  if (groups3.length === 0) return "";
+  const lines = groups3.map(({ name: name3, at: at2, selected: selected2, add: add3 }) => {
+    const files6 = `${plural(selected2, "test file")} ${loadsChangedText(selected2, add3)}`;
+    return ` ${name3} (${at2}) did not run: ${files6}.`;
+  });
+  return `${lines.join("")}${testText(report4)}`;
+}
+function noGroupsText(report4) {
+  const { scope: scope3 } = report4;
+  if (scope3 === void 0) return "";
+  if (scope3.groups.length > 0 && scope3.noTestFilesInScope !== true) return "";
+  const names9 = scope3.leftOut.map(({ name: name3, at: at2 }) => `${name3} (${at2})`);
+  const left = names9.length === 0 ? "" : `; groups left out: ${names9.join(", ")}`;
+  return ` (0 test groups in scope${left}; add --group <name>, use --narrow, or set gate.groups)`;
+}
+function narrowedText(report4) {
+  const narrowed2 = report4.scope?.narrowed ?? 0;
+  if (narrowed2 === 0) return "";
+  const [did, load, them] = narrowed2 === 1 ? ["it did", "it loads", "it"] : ["they did", "they load", "them"];
+  return ` --narrow left out ${plural(narrowed2, "other selected test file")} in scope: ${did} not run, and the functions ${load} stay incomplete; drop --narrow to run ${them}.`;
+}
+var NAMED_FAILURES = 3;
+function failuresText2(report4) {
+  const failures = report4.scope?.leftOutFailures ?? [];
+  if (failures.length === 0) return "";
+  const named4 = failures.slice(0, NAMED_FAILURES).map(({ path, group, tests: tests2 }) => {
+    return `${path} (${plural(tests2.length, "failed test")}; ${addGroup(group)} runs it)`;
+  });
+  const rest2 = failures.length - named4.length;
+  const more2 = rest2 === 0 ? "" : ` and ${rest2} more (--json lists them in scope.leftOutFailures)`;
+  const which = failures.length === 1 ? "A left-out test file fails" : "Left-out test files fail";
+  return ` ${which} in the stores at this head, not run here: ${named4.join(", ")}${more2}.`;
+}
+function narrowAndFailuresText(report4) {
+  return `${narrowedText(report4)}${failuresText2(report4)}`;
+}
+
+// src/cli/code-gate-prerun.ts
+function runnerLine(selection) {
+  const { runner, files: files6, run: run10, known: known4, groups: groups3 } = selection;
+  const name3 = RUNNER_NAMES[runner];
+  if (files6 === 0) return `${name3}: no test file to run`;
+  const byGroup3 = groups3.length === 0 ? "" : ` (${groups3.map((g2) => `${g2.name} ${g2.files}`).join(", ")})`;
+  const declared = byInputsText(selection.byInputs ?? []);
+  const again2 = selection.storedRerun ?? 0;
+  const rerun = again2 === 0 ? "" : ` (${again2} once more after a stored failure)`;
+  if (run10 === files6) {
+    return `${name3}: ${plural(files6, "test file")} to run${byGroup3}${rerun}${declared}`;
+  }
+  const read7 = [
+    ...known4.parts === 0 ? [] : [`${known4.parts} read from the parts`],
+    ...known4.store === 0 ? [] : [`${known4.store} read from the stores`]
+  ];
+  const runs2 = `${run10 === 0 ? "none" : run10} to run${rerun}`;
+  return `${name3}: ${plural(files6, "test file")} selected${byGroup3}: ${[runs2, ...read7].join(", ")}${declared}`;
+}
+var NAMED5 = 3;
+function byInputsText(byInputs) {
+  if (byInputs.length === 0) return "";
+  const more2 = byInputs.length > NAMED5 ? ` and ${byInputs.length - NAMED5} more` : "";
+  const names9 = `${byInputs.slice(0, NAMED5).join(", ")}${more2}`;
+  return `; ${byInputs.length} by declared inputs at the base, not by imports: ${names9}`;
+}
+function leftOutLine(group) {
+  return `${group.name} (${group.at}) is left out: ${leftOutCountText(group)}`;
+}
+var setupName = (s) => s.root ? "the root project (any selection)" : s.project;
+function unloadedLine(path, functions) {
+  return [
+    `no test Squeal runs loads ${path}: no Vitest or node:test project lists it, and no listed test file imports it.`,
+    `Its ${plural(functions, "changed function")} will read incomplete (no-loader).`,
+    "To measure it, give it to a runner (a nodeTest entry, with prepare when it needs a build);",
+    "to skip its coverage, name it in coverage.exclude at the base."
+  ].join(" ");
+}
+function childMayLoadLine(path, functions) {
+  return [
+    `no selected test file imports ${path}.`,
+    "With coverage.children, it is measured only if a process one of them starts loads it;",
+    `else its ${plural(functions, "changed function")} will read incomplete (no-loader).`,
+    "To select a test that starts it, give the test with --test or declare the path for it in inputs at the base;",
+    "to skip its coverage, name it in coverage.exclude at the base."
+  ].join(" ");
+}
+function preRunText(summary, changed2) {
+  const setups = summary.setups.map(setupName);
+  const functions = (path) => changed2.functions.filter((f) => f.path === path).length;
+  const lines = [
+    ...summary.runners.map(runnerLine),
+    ...summary.leftOut.map(leftOutLine),
+    ...setups.length === 0 ? [] : [`global setup runs for: ${setups.join(", ")}`],
+    ...summary.unloaded.map((path) => unloadedLine(path, functions(path))),
+    ...(summary.childMayLoad ?? []).map((path) => childMayLoadLine(path, functions(path)))
+  ];
+  return lines.map((line) => `squeal code: ${line}
+`).join("");
+}
+function preRunOptions(changed2, policy, stderr) {
+  let whole = [];
+  return {
+    selected: (summary) => {
+      whole = summary.wholeProjects ?? [];
+      stderr(preRunText(summary, changed2));
+    },
+    excluded: createInputMatcher(policy.coverageExclude),
+    estimated: (estimates, left, budget2) => stderr(wholeProjectText(whole, budget2.fit) + estimateText(estimates, left, budget2))
+  };
+}
+function wholeProjectText(whole, fit) {
+  return whole.map((w2) => `squeal code: ${wholeProjectLine(w2, fit)}
+`).join("");
+}
+function wholeProjectLine(whole, fit) {
+  const { runner, paths, setupFiles: setupFiles2, projects: projects2, files: files6, run: run10 } = whole;
+  const name3 = RUNNER_NAMES[runner];
+  const named4 = projects2.filter((p) => p !== "").map((p) => JSON.stringify(p));
+  const of = named4.length === 0 ? `every ${name3} test file` : `every test file of ${name3} ${named4.length === 1 ? "project" : "projects"} ${listPaths(named4, NAMED5)}`;
+  const marked4 = paths.map((p) => setupFiles2.includes(p) ? `${p} (setupFiles)` : p);
+  const all2 = files6 === 1 ? "its 1 test file is" : `all ${files6} of them are`;
+  const here = run10 === files6 ? "" : `, ${run10 === 0 ? "none" : run10} to run here`;
+  return `${of} depends on ${listPaths(marked4, NAMED5)}, so ${all2} selected${here}; ${wholeRunText(fit)}`;
+}
+function wholeRunText({ seconds: seconds7, leftSeconds, load }) {
+  if (seconds7 === null) return "the whole run's time is unknown: no stored duration";
+  const at2 = load === void 0 ? "" : " at the host's load";
+  const where3 = seconds7 > leftSeconds ? "over" : "within";
+  return `the whole run takes about ${seconds7} s${at2}, ${where3} the ${leftSeconds} s left of the budget`;
+}
+var WAYS_OUT = "To fit it: a longer --timeout, paths that narrow the changed files, fewer check groups (gate.groups at the base, --group), or CI's results with --parts. The run starts anyway.";
+function estimateText(estimates, leftSeconds, budget2) {
+  const lines = estimates.map(({ runner, seconds: seconds7, files: files6, known: known4, width, load }) => {
+    const name3 = RUNNER_NAMES[runner];
+    const run10 = `${plural(files6, "test file")} to run here, up to ${width} at once`;
+    if (seconds7 === null) return `${name3}: ${run10}; no stored duration, so the time is unknown`;
+    const from = known4 < files6 ? `the stored durations of ${known4} (the others at their median)` : files6 === 1 ? "its stored duration" : "their stored durations";
+    const over2 = seconds7 > leftSeconds ? `, over the ${leftSeconds} s left of the budget. ${WAYS_OUT}` : "";
+    return `${name3}: ${run10}: about ${seconds7} s from ${from}${scaledText(load)}${over2}`;
+  });
+  const fit = budget2 === void 0 ? null : budgetLine(budget2);
+  return [...lines, ...fit === null ? [] : [fit]].map((line) => `squeal code: ${line}
+`).join("");
+}
+function scaledText(load) {
+  if (load === void 0) return "";
+  return `, scaled by the host's load (${load.unscaled} s times ${load.perCpu}, its one-minute load per CPU)`;
+}
+function budgetLine({ fit, rerun, early }) {
+  if (rerun === void 0 || fit.seconds === null) return null;
+  const all2 = `about ${fit.seconds} s in all${fit.load === void 0 ? "" : " at the host's load"}`;
+  if (early === void 0 || early.overBudget.length === 0) {
+    return `${all2}, over the ${fit.leftSeconds} s left of the budget. A rerun that fits: ${rerun.command}`;
+  }
+  const { run: run10, overBudget } = early;
+  const runs2 = run10 === 0 ? "it runs no test file" : `it runs the ${plural(run10, "test file")} that may load a changed function`;
+  const left = `the ${overBudget.length} that load none (${listPaths(overBudget, NAMED5)}; the report lists them all)`;
+  return [
+    `${all2}, at least twice the ${fit.leftSeconds} s left of the budget, so the gate stops early:`,
+    `${runs2}, and not ${left}.`,
+    `A rerun that runs them all: ${rerun.command}`
+  ].join(" ");
+}
+function rerunCommand(args2, squeal) {
+  const listed15 = (flag3, values) => values === void 0 || values.length === 0 ? [] : [flag3, ...values];
+  return (seconds7) => {
+    const words = [
+      "--base",
+      args2.ref,
+      ...args2.paths,
+      ...listed15("--test", args2.tests),
+      ...listed15("--group", args2.groups),
+      ...listed15("--parts", args2.parts),
+      ...args2.exceptions === void 0 ? [] : ["--exceptions", args2.exceptions],
+      "--timeout",
+      String(seconds7),
+      ...args2.json ? ["--json"] : []
+    ];
+    return `${squeal} code ${words.map(shellWord).join(" ")}`;
+  };
+}
+function estimateOptions(args2, io) {
+  return { rerun: rerunCommand(args2, statusCommand(io.env ?? process.env)) };
+}
+
+// src/cli/code-gate-progress.ts
+function overrunText2(file) {
+  const stored3 = file.storedSeconds === null ? "no stored duration" : `stored: ${Math.round(file.storedSeconds)} s`;
+  const used = `${file.usedSeconds} s of the ${file.budgetSeconds} s budget used`;
+  return `squeal code: ${RUNNER_NAMES[file.runner]} is still running ${file.path} after ${file.seconds} s (${stored3}); ${used}
+`;
+}
+
+// src/cli/code-gate-relaunch.ts
+import { spawn as spawn9 } from "node:child_process";
+import { closeSync as closeSync4, writeSync as writeSync2 } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+var REPORT_FD_VARIABLE = "SQUEAL_CODE_GATE_REPORT_FD";
+var REPORT_FD = 3;
+var DRAIN_MS = 2e3;
+var FORWARDED2 = ["SIGINT", "SIGTERM"];
+function takeReportFd(env = process.env) {
+  const value = env[REPORT_FD_VARIABLE];
+  if (value === void 0) return void 0;
+  delete env[REPORT_FD_VARIABLE];
+  const fd = Number(value);
+  return Number.isInteger(fd) && fd > 2 ? fd : null;
+}
+function sendReport(fd, report4) {
+  const body2 = Buffer.from(report4, "utf8");
+  const frame = Buffer.concat([Buffer.from(`${body2.length}
+`, "utf8"), body2]);
+  for (let at2 = 0; at2 < frame.length; ) at2 += writeSync2(fd, frame, at2);
+  closeSync4(fd);
+}
+function unframe(bytes2) {
+  if (frameSize(bytes2) !== bytes2.length) return null;
+  return bytes2.subarray(bytes2.indexOf(10) + 1).toString("utf8");
+}
+function frameSize(bytes2) {
+  const end2 = bytes2.indexOf(10);
+  if (end2 < 0) return null;
+  const head2 = bytes2.subarray(0, end2).toString("utf8");
+  return /^\d+$/.test(head2) ? end2 + 1 + Number(head2) : null;
+}
+function ended(child) {
+  return new Promise((resolve62) => {
+    child.once("error", (error) => resolve62({ code: null, signal: null, error }));
+    child.once("exit", (code, signal4) => resolve62({ code, signal: signal4 }));
+  });
+}
+async function readAll2(pipe, exited2) {
+  const chunks2 = [];
+  let read7 = 0;
+  let size = null;
+  const end2 = new Promise((resolve62) => {
+    pipe.on("data", (chunk) => {
+      chunks2.push(chunk);
+      read7 += chunk.length;
+      size ??= frameSize(Buffer.concat(chunks2));
+      if (size !== null && read7 >= size) resolve62();
+    });
+    pipe.once("end", resolve62);
+    pipe.once("close", resolve62);
+    pipe.once("error", () => resolve62());
+  });
+  const cut = new AbortController();
+  const drained = exited2.then(() => delay(DRAIN_MS, void 0, { signal: cut.signal }));
+  await Promise.race([end2, drained.catch(() => {
+  })]);
+  cut.abort();
+  pipe.destroy();
+  return Buffer.concat(chunks2);
+}
+var how = (e) => e.signal === null ? `with exit code ${e.code}` : `on ${e.signal}`;
+async function relaunchGate(relaunch, args2, io, signals = process) {
+  const [command = process.execPath, ...flags3] = relaunch;
+  const marks2 = {
+    [REPORT_FD_VARIABLE]: String(REPORT_FD),
+    [PARENT_PID_VARIABLE]: String(process.pid)
+  };
+  const child = spawn9(command, [...flags3, "code", ...args2], {
+    cwd: io.cwd ?? process.cwd(),
+    env: { ...io.env ?? process.env, ...marks2 },
+    stdio: ["inherit", 2, "inherit", "pipe"],
+    detached: true
+  });
+  const forward = (signal4) => () => child.kill(signal4);
+  const listeners = FORWARDED2.map((signal4) => [signal4, forward(signal4)]);
+  for (const [signal4, listener] of listeners) signals.on(signal4, listener);
+  try {
+    const exited2 = ended(child);
+    const pipe = child.stdio[REPORT_FD];
+    const bytes2 = pipe === null ? Buffer.alloc(0) : await readAll2(pipe, exited2);
+    const report4 = unframe(bytes2);
+    if (report4 !== null) io.stdout(report4);
+    const end2 = await exited2;
+    if (end2.error !== void 0) {
+      io.stderr(`squeal code: could not start the gate's process: ${end2.error.message}
+`);
+      return 2;
+    }
+    if (report4 === null) {
+      io.stderr(
+        `squeal code: the gate's process ended ${how(end2)} without a whole report, so stdout stays empty
+`
+      );
+      return 3;
+    }
+    if (end2.code !== null) return end2.code;
+    io.stderr(
+      `squeal code: the gate's process ended ${how(end2)} after its report, so the exit code is 3
+`
+    );
+    return 3;
+  } finally {
+    for (const [signal4, listener] of listeners) signals.off(signal4, listener);
+  }
+}
+async function runAsChild(fd, run10) {
+  let report4 = "";
+  const code = await run10((text3) => {
+    report4 += text3;
+  });
+  sendReport(fd, report4);
+  return code;
+}
+
+// src/cli/code-gate-runners.ts
+init_runtime2();
+init_runner2();
+init_vitest_options();
+init_adapter();
+init_vitest();
+init_observe();
+var ADAPTERS = {
+  vitest: createVitestAdapter,
+  nodeTest: createNodeTestAdapter
+};
 async function daemonAdapters(root, policy, tempDir, closures) {
   const coverage = {
     enabled: () => coverageOn(policy),
@@ -118021,6 +118031,10 @@ async function daemonAdapters(root, policy, tempDir, closures) {
     throw error;
   }
 }
+var GATE_KEYING = {
+  adapters: daemonAdapters,
+  observedSuffix: OBSERVED_ADAPTER_SUFFIX
+};
 
 // src/cli/code-gate-text.ts
 init_text();
@@ -118282,10 +118296,6 @@ function formatGateReport(report4, json3) {
 // src/cli/code-gate.ts
 var isGate = (args2) => args2.some((a) => a === "--base" || a.startsWith("--base="));
 var EXIT = { pass: 0, violations: 1, incomplete: 3 };
-var ADAPTERS = {
-  vitest: createVitestAdapter,
-  nodeTest: createNodeTestAdapter
-};
 function underRoot(root, cwd, paths) {
   const relatives = paths.map((p) => relative17(root, resolve28(cwd, p)));
   const outside2 = relatives.findIndex((p) => p === ".." || p.startsWith("../"));
@@ -118396,6 +118406,7 @@ Usage: ${CODE_GATE_USAGE}
       teardown: teardowns.hear,
       ...seams(io)
     },
+    GATE_KEYING,
     parts3,
     parsed4.rerunStoredFailures === true
   ).catch((error) => error instanceof Error ? error : new Error(String(error))).finally(() => durations2?.close());
@@ -136948,11 +136959,7 @@ import { existsSync as existsSync89, readFileSync as readFileSync101, renameSync
 import { availableParallelism as availableParallelism9 } from "node:os";
 import { join as join224 } from "node:path";
 
-// src/cli/code-gate-files.ts
-init_policy2();
-init_compare();
-
-// src/cli/code-gate-files-env.ts
+// src/core/code/gate/session-env.ts
 init_compare();
 function effectiveEnvironment(call3) {
   if (call3.env === void 0 && call3.tempDir === void 0) return null;
@@ -136997,6 +137004,8 @@ function replace(env) {
 }
 
 // src/cli/code-gate-files.ts
+init_policy2();
+init_compare();
 async function runGateFiles(options) {
   const effective = effectiveEnvironment(options);
   if (effective !== null && options.store !== false) {
@@ -137046,6 +137055,7 @@ async function gateFiles(options, env) {
       env,
       changed2,
       collect2,
+      GATE_KEYING,
       [],
       options.rerunFailures === true
     );
