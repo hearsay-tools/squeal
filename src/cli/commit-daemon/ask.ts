@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { selects } from "../../core/commit/at-keys-narrow.js";
 import type { CommitDaemonClient, CommitDaemonInput } from "../../core/commit-side/client.js";
 import { changeOf } from "../../core/daemon/at-asks.js";
@@ -10,6 +9,7 @@ import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { AtDaemons } from "../status-at-daemons.js";
 import { NOTHING, type SideQueue, unreached } from "../status-at-queue.js";
+import { REAL_PORTS, type WaitPorts } from "../wait/socket.js";
 
 /*
  * Spec 023 D7.3 as amended 2026-11-21 (row 023-40c, the human: "A: daemon
@@ -180,16 +180,17 @@ export async function wakeCommit(
   daemons: CommitDaemonClient,
   tree: AbsolutePath,
   deadline: number,
+  ports: Pick<WaitPorts, "now" | "pause"> = REAL_PORTS,
 ): Promise<boolean> {
-  if (daemons.commitWake === undefined || Date.now() >= deadline) return false;
+  if (daemons.commitWake === undefined || ports.now() >= deadline) return false;
   const wake = await daemons.commitWake(tree, deadline).catch(String);
   if (typeof wake === "string") return false;
   for (;;) {
     const read = await daemons.commitRead(tree, [], deadline).catch(String);
     if (typeof read === "string") return false;
     if ((read.wakesEnded ?? 0) >= wake) return true;
-    if (Date.now() >= deadline) return false;
-    await sleep(Math.min(WAKE_READ_MS, Math.max(0, deadline - Date.now())));
+    if (ports.now() >= deadline) return false;
+    await ports.pause(Math.min(WAKE_READ_MS, Math.max(0, deadline - ports.now())));
   }
 }
 
@@ -212,13 +213,14 @@ export async function readUntilQueued(
   owners: readonly string[] | undefined,
   askBy: number,
   deadline: number,
+  ports: Pick<WaitPorts, "now" | "pause"> = REAL_PORTS,
 ): Promise<Read> {
   for (;;) {
     const answer = await daemons.commitRead(tree, owners, askBy).catch((error) => String(error));
     if (typeof answer === "string") return { setup: null, asks: [], problem: answer };
     const settled = answer.asks.every((a) => a.phase === "queued" || a.phase === "failed");
     const over = answer.setup.phase === "failed" || answer.setup.phase === "changed";
-    if (settled || over || Date.now() >= deadline)
+    if (settled || over || ports.now() >= deadline)
       return {
         setup: answer.setup,
         asks: answer.asks,
@@ -226,7 +228,7 @@ export async function readUntilQueued(
         ...(answer.incomplete === undefined ? {} : { incomplete: answer.incomplete }),
         ...(answer.openFailed === undefined ? {} : { openFailed: answer.openFailed }),
       };
-    await sleep(Math.min(READ_EVERY_MS, Math.max(0, deadline - Date.now())));
+    await ports.pause(Math.min(READ_EVERY_MS, Math.max(0, deadline - ports.now())));
   }
 }
 

@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { type KeyedFile, withStores } from "../core/commit/at-keys-checkout.js";
 import { daemonWaitedFacts } from "../core/commit-side/daemon-proof.js";
 import { type DaemonListing, daemonListing } from "../core/commit-side/daemon-store.js";
@@ -14,6 +13,7 @@ import { keptAlive } from "./commit-daemon/keep-alive.js";
 import type { GreenInput } from "./proof-green.js";
 import type { SideFile } from "./proof-side.js";
 import { proofWords } from "./proof-side-words.js";
+import { REAL_PORTS, type WaitPorts } from "./wait/socket.js";
 
 /*
  * Spec 023 D7.6 (row 023-42; card 3, row 023-100): the green side's commit
@@ -55,20 +55,24 @@ export interface GreenSession {
  * and started when none serves it), read until its setup is done, failed or
  * changed, or `by`.
  */
-export async function readyTree(input: GreenInput, by: number): Promise<Ready> {
+export async function readyTree(
+  input: GreenInput,
+  by: number,
+  ports: Pick<WaitPorts, "now" | "pause"> = REAL_PORTS,
+): Promise<Ready> {
   const stop = (tree: AbsolutePath | null, setup: SideSetup): Ready => ({
     ready: false,
     tree,
     setup,
   });
-  if (input.commit === null || Date.now() >= by) {
+  if (input.commit === null || ports.now() >= by) {
     return stop(null, { phase: "unreached", why: { kind: "budget" } });
   }
   const tree = await keptAlive(input.daemons.commit({ ...input.commit, deadline: by }));
   if (typeof tree !== "string") {
     return stop(null, {
       phase: "unreached",
-      why: { kind: "problem", text: tree.problem, ...(Date.now() >= by ? { late: true } : {}) },
+      why: { kind: "problem", text: tree.problem, ...(ports.now() >= by ? { late: true } : {}) },
     });
   }
   for (;;) {
@@ -82,8 +86,8 @@ export async function readyTree(input: GreenInput, by: number): Promise<Ready> {
     if (setup.phase === "changed") {
       return stop(tree, { phase: "changed", changed: { path: setup.path, by: setup.by } });
     }
-    if (Date.now() >= by) return stop(tree, { phase: "installing" });
-    await keptAlive(sleep(Math.min(SETUP_EVERY_MS, Math.max(0, by - Date.now()))));
+    if (ports.now() >= by) return stop(tree, { phase: "installing" });
+    await keptAlive(ports.pause(Math.min(SETUP_EVERY_MS, Math.max(0, by - ports.now()))));
   }
 }
 

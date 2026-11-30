@@ -1,9 +1,9 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { ensureDaemonProcess, probeDaemon } from "../../core/daemon/ensure.js";
 import { squealVersion } from "../../core/daemon/version.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import { keptCacheCli } from "../../harness/shared/version-copies.js";
 import { lockFreed } from "../stop.js";
+import { REAL_PORTS, type WaitPorts } from "../wait/socket.js";
 
 /*
  * Spec 023 D7.3 (row 023-40; review wave-23 B1 and S1; row 023-40c, D7.3
@@ -59,17 +59,18 @@ export async function serveWait(
   tree: AbsolutePath,
   started: Started,
   bound: number,
+  ports: Pick<WaitPorts, "now" | "pause"> = REAL_PORTS,
 ): Promise<string | null> {
-  const until = Math.min(Date.now() + SERVE_WAIT_MS, bound);
+  const until = Math.min(ports.now() + SERVE_WAIT_MS, bound);
   for (;;) {
-    const left = until - Date.now();
+    const left = until - ports.now();
     const probe = await probeDaemon(tree, Math.max(50, Math.min(1_000, left)));
     if (probe.state === "alive") return null;
     if (!(await started.lives())) return `the commit daemon exited before it served ${tree}`;
-    if (Date.now() >= until)
-      return Date.now() >= bound
+    if (ports.now() >= until)
+      return ports.now() >= bound
         ? `the call's wait ended before the commit daemon in ${tree} answered (starting)`
         : `the commit daemon in ${tree} did not answer in ${SERVE_WAIT_MS / 1000} s`;
-    await sleep(Math.min(SERVE_POLL_MS, Math.max(0, until - Date.now())));
+    await ports.pause(Math.min(SERVE_POLL_MS, Math.max(0, until - ports.now())));
   }
 }
