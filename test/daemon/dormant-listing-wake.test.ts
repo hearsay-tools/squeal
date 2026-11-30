@@ -7,15 +7,13 @@ import { ADOPTED, currentPasses, dormantWorld } from "./dormant-daemon-fixture.j
 import { SLOW, waitFor } from "./helpers.js";
 
 /*
- * Spec 026 D14.4, D28.5 (row 026-68's report): once a dormant worktree is
- * listed, an edit wakes the remote when it changes a listed file's key.
- * A listed file the store holds no closure for has no key and no closure
- * index entry, so an edit to the source only it reads is test-relevant
- * only through the "no closure index yet: any code path" rule, which the
- * scheduler turns off at the first listed file (`#wakeHint`,
- * `hasClosureIndex: ledger.files.size > 0`). D14.4 errs toward waking.
- * Expected to fail until the scheduler counts a listed file with no
- * closure as no index for that rule; the coordinator has the report.
+ * Spec 026 D14.4, D28.5 (row 026-68; the scheduler's repair, row 026-67):
+ * once a dormant worktree is listed, an edit to the source of a listed
+ * file the store holds no closure for wakes the remote. That file has no
+ * key and no closure index entry, so only the "any code path" rule makes
+ * the edit test-relevant: after a dormant listing, and while a listed file
+ * has no closure, it holds until a woken baseline ran (D14.4 errs toward
+ * waking).
  */
 
 const EXTRA_TEST = [
@@ -29,7 +27,7 @@ const EXTRA_TEST = [
 ].join("\n");
 
 describe("an edit in a listed dormant worktree (D14.4, D28.5)", SLOW, () => {
-  it.fails("wakes the remote when it edits the source of a listed file with no stored closure", async () => {
+  it("wakes the remote when it edits the source of a listed file with no stored closure", async () => {
     const world = await dormantWorld();
     // A test file and its source committed after the main worktree's run: no closure stored.
     const { repo } = world;
