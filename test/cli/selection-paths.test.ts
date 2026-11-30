@@ -184,16 +184,17 @@ describe("a named test file Squeal does not run (row 011-206, gh-83)", () => {
     );
   });
 
-  it("reads a test file the daemon has not listed yet by what it selects, not as not run", () => {
+  it("reads a test file the daemon has not listed yet as pending discovery, not as not run or by its readers", () => {
     const { repo, store } = repoWith([], [A]);
     // No listing after the files were written: `notKeyed`'s reading of a revision not listed yet.
     write(repo.main, E2E);
     write(repo.main, "test/e2e/new.test.ts");
     closure(store, repo.mainId, A, [E2E]);
 
-    expect(paths(repo.main, [E2E])).toEqual([{ path: E2E, kind: "source", selects: 1 }]);
+    // Row 011-443 (gh-142): before this row, E2E read as a source selecting A, its reader.
+    expect(paths(repo.main, [E2E])).toEqual([{ path: E2E, kind: "pending-discovery", selects: 0 }]);
     expect(paths(repo.main, ["test/e2e/new.test.ts"])).toEqual([
-      { path: "test/e2e/new.test.ts", kind: "unmatched", selects: 0 },
+      { path: "test/e2e/new.test.ts", kind: "pending-discovery", selects: 0 },
     ]);
   });
 

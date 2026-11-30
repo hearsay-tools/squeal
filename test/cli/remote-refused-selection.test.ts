@@ -148,7 +148,9 @@ describe("an unlisted selection under a refused or lost remote (row 026-59, #330
     ] as const) {
       const { text, selection } = await named(unlisted(summary, laneNote));
       expect(text).toContain(before);
-      expect(selection.unknown).toBeUndefined();
+      // Row 011-443: with no outage, the paths are pending discovery, never a remote's.
+      expect(selection.unknown?.reason).toBe("pending-discovery");
+      expect(selection.unknown?.remote).toBeNull();
     }
   });
 });

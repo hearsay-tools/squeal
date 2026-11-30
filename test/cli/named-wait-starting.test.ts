@@ -89,7 +89,11 @@ describe("a named wait while the daemon is starting (row 023-26)", () => {
     expect(text).not.toMatch(CLOSURE);
     // Row 011-401: the list may still grow.
     expect(got.selection.partial).toBeDefined();
-    expect(got.selection.unlisted).toEqual({ revision: null, forMs: 62_000 });
+    expect(got.selection.unlisted).toEqual({
+      revision: null,
+      forMs: 62_000,
+      progress: { listed: 0, queued: 0, running: 0 },
+    });
   });
 
   it("says it whatever the daemon's sync answered", async () => {
@@ -168,8 +172,9 @@ describe("a named wait while the latest revision is not listed (row 023-26)", ()
     if (got.outcome === "unavailable") throw new Error("unavailable");
     expect(got.outcome).toBe("timeout");
     const text = namedText(got, NOW);
+    // Row 011-443 (gh-142): pending discovery, with the listing's progress.
     expect(text).toContain(
-      "Squeal has not listed revision 5 here yet (3 s); wait again with the same command",
+      "src/new is pending discovery: the daemon has not yet listed revision 5 (3 s; 2 test files listed so far); wait again with the same command",
     );
     expect(text).not.toMatch(CLOSURE);
   });

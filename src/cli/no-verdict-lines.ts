@@ -3,6 +3,7 @@ import { fromBase, PATHS_IN_COMMAND } from "../core/status/next-step-text.js";
 import { lockedText } from "../core/status/outstanding-text.js";
 import { shellWord } from "../core/text.js";
 import type { StatusSnapshot } from "../core/types/status.js";
+import { discoveryHeld } from "./named-discovery.js";
 import { coverText, filesCounted, reasonGroups } from "./named-file-lines.js";
 import { outageText, type RemoteOutage, retryText, waitOutage } from "./remote-outage-text.js";
 import type { SyncState } from "./status-sync.js";
@@ -53,21 +54,39 @@ export function timeoutText(wait: EndedNamed, result: SelectionResult, command: 
     );
     return cover === null ? why : `${cover}; ${why}`;
   }
-  if (reason === "unlisted") {
-    const listed = wait.result.refinedRevision;
-    const cover = coverText(holding, listed != null && listed < verdict.revision ? listed : null);
-    const why =
-      outage === null
-        ? unlistedText(wait.result, verdict.revision, cover === null ? null : these)
-        : `revision ${verdict.revision} is not listed: ${outageText(outage)}; it is listed once the remote is ready`;
-    const groups = reasonGroups(holding, command, wait.selection.base);
-    const said = cover === null ? why : `${cover}; ${why}`;
-    return groups === "" ? said : `${said}: ${groups}`;
-  }
+  if (reason === "unlisted") return unlistedClause(wait, holding, outage, these, command);
   const groups = reasonGroups(holding, command, wait.selection.base);
   const why = noVerdictText(verdict);
   const said = why === null ? "no result yet" : groups === "" ? why : `${why}: ${groups}`;
   return outage === null ? said : `${said}; ${outageNamed(wait, outage, command)}`;
+}
+
+/**
+ * The `unlisted` clause: what the current files passed at, and the revision
+ * not listed yet with its pending files counted, or the remote outage that
+ * holds the listing. Row 011-443 (gh-142): with nothing selected, the
+ * paths' clause names the revision and the listing's progress.
+ */
+function unlistedClause(
+  wait: EndedNamed,
+  holding: EndedNamed["files"],
+  outage: RemoteOutage | null,
+  these: string,
+  command: string,
+): string {
+  const { verdict } = wait;
+  if (holding.length === 0 && outage === null && discoveryHeld(wait.selection.unlisted)) {
+    return "nothing is selected yet";
+  }
+  const listed = wait.result.refinedRevision;
+  const cover = coverText(holding, listed != null && listed < verdict.revision ? listed : null);
+  const why =
+    outage === null
+      ? unlistedText(wait.result, verdict.revision, cover === null ? null : these)
+      : `revision ${verdict.revision} is not listed: ${outageText(outage)}; it is listed once the remote is ready`;
+  const groups = reasonGroups(holding, command, wait.selection.base);
+  const said = cover === null ? why : `${cover}; ${why}`;
+  return groups === "" ? said : `${said}: ${groups}`;
 }
 
 /** The outage and its step: `retry` once the remote is ready, or the listing when none is listed. */

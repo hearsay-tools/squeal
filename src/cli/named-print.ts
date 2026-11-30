@@ -1,12 +1,13 @@
 import { formatStatus } from "../core/status/format-status.js";
-import type { EpochMs } from "../core/types/common.js";
+import type { EpochMs, RevisionNumber } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { NamedLint } from "../core/types/lint-delivery.js";
 import type { CliIo } from "./main.js";
+import { type DiscoveryProgress, pendingPaths } from "./named-discovery.js";
 import { fileEntry, type NamedFileEntry } from "./named-file-lines.js";
 import { namedPathLines } from "./named-path-lines.js";
-import type { NamedPath } from "./named-selection.js";
-import type { NextCheck, RemoteOutage } from "./remote-outage-text.js";
+import type { NamedPath, NamedSelection } from "./named-selection.js";
+import type { NextCheck } from "./remote-outage-text.js";
 import { statusCommand } from "./status-command.js";
 import { type AskedPayload, askedLines, askedPayload } from "./status-wait-ask-lines.js";
 import { CheckUsageError } from "./status-wait-focus.js";
@@ -89,22 +90,48 @@ export interface NamedWaitPayload {
   readonly unknown?: SelectionUnknown;
 }
 
-/** Row 026-59: why a named selection is unknown (`NamedWaitPayload.unknown`). */
+/**
+ * Row 026-59: why a named selection is unknown (`NamedWaitPayload.unknown`).
+ * Row 011-443 (gh-142): `pending-discovery`, the daemon has not listed the
+ * revision, which may add a named path or the test files that read it; a
+ * remote outage that holds the listing too gives its own reason instead.
+ */
 export interface SelectionUnknown {
-  readonly reason: "remote-refused" | "remote-unreachable" | "remote-not-connected";
-  /** The remote, as its lane or summary names it. */
-  readonly remote: string;
+  readonly reason:
+    | "remote-refused"
+    | "remote-unreachable"
+    | "remote-not-connected"
+    | "pending-discovery";
+  /** The remote, as its lane or summary names it; `null` for `pending-discovery`. */
+  readonly remote: string | null;
   /** The recorded reason, such as `degraded disk: 22 ms/sync, limit 10 ms`; `null`: none recorded. */
   readonly detail: string | null;
   /** When the remote went down, ISO; `null`: not recorded. */
   readonly since: string | null;
   /** A refused disk's next check (`RemoteOutage.nextCheck`); `null`: none recorded. */
   readonly nextCheck: NextCheck | null;
+  /**
+   * Row 011-443, `pending-discovery` only: the revision not listed yet;
+   * `null` while the daemon has listed none of the worktree's test files,
+   * or for a path new to a done listing, whose revision is not recorded yet.
+   */
+  readonly revision?: RevisionNumber | null;
+  /** Row 011-443, `pending-discovery` only: the named paths it holds (`NamedPath.kind`). */
+  readonly pending?: readonly string[];
+  /** Row 011-443, `pending-discovery` only: of `pending`, those the revision adds. */
+  readonly adds?: readonly string[];
+  /** Row 011-443, `pending-discovery` only: the listing's progress so far; `null`: not read. */
+  readonly progress?: DiscoveryProgress | null;
 }
 
-/** Row 026-59: the payload's `unknown` of an outage that holds the listing, else nothing. */
-function unknownOf(outage: RemoteOutage | undefined): { unknown?: SelectionUnknown } {
-  if (outage === undefined) return {};
+/**
+ * Row 026-59: the payload's `unknown` of an outage that holds the listing;
+ * row 011-443: else of the paths pending discovery; else nothing.
+ */
+function unknownOf(selection: NamedSelection): { unknown?: SelectionUnknown } {
+  const { unlisted } = selection;
+  const outage = unlisted?.outage;
+  if (outage === undefined) return discoveryOf(selection);
   const reason = `remote-${outage.state.replace(" ", "-")}` as SelectionUnknown["reason"];
   return {
     unknown: {
@@ -113,6 +140,26 @@ function unknownOf(outage: RemoteOutage | undefined): { unknown?: SelectionUnkno
       detail: outage.reason,
       since: outage.since,
       nextCheck: outage.nextCheck ?? null,
+    },
+  };
+}
+
+/** Row 011-443: the `pending-discovery` unknown, when a named path is pending discovery. */
+function discoveryOf(selection: NamedSelection): { unknown?: SelectionUnknown } {
+  const { unlisted } = selection;
+  const pending = pendingPaths(selection);
+  if (unlisted === undefined || pending.length === 0) return {};
+  return {
+    unknown: {
+      reason: "pending-discovery",
+      remote: null,
+      detail: null,
+      since: null,
+      nextCheck: null,
+      revision: unlisted.paths === undefined ? unlisted.revision : null,
+      pending,
+      adds: unlisted.adds ?? [],
+      progress: unlisted.progress ?? null,
     },
   };
 }
@@ -197,7 +244,7 @@ export async function printNamed(
     ...(wait.focus === undefined ? {} : { focused: focusPayload(wait.focus) }),
     ...withAsked(askedPayload(wait.asked)),
     ...(wait.lint === undefined ? {} : { lint: wait.lint }),
-    ...unknownOf(wait.selection.unlisted?.outage),
+    ...unknownOf(wait.selection),
   };
   const field = wait.snapshot === true ? "named" : "wait";
   const json = { ...wait.result, [field]: payload, selection: payload };

@@ -13,8 +13,9 @@ import type { TestFileRef } from "../core/types/keys.js";
 import type { Policy } from "../core/types/policy.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
+import { addedPaths } from "./named-discovery.js";
 import { listingOf, newPaths, type SelectionUnlisted } from "./named-listing.js";
-import { notRunTestFile } from "./retry-unlisted.js";
+import { notRunTestFile, unlistedTestFile } from "./retry-unlisted.js";
 import { StoredClosures, storedReaders } from "./stored-closures.js";
 
 /**
@@ -52,12 +53,21 @@ export interface NamedSelection {
  * (`notRunTestFile`), which selects its readers too, whose verdict is not
  * its own; `unmatched`, a path that selects nothing. Row 011-406 (gh-169):
  * `directory`, a real folder in the worktree (`.` the root), which selects
- * the listed test files under it, none when it holds none.
+ * the listed test files under it, none when it holds none. Row 011-443
+ * (gh-142): `pending-discovery`, a path that selects nothing while the
+ * daemon has not listed the revision (`NamedSelection.unlisted`), which may
+ * add it or the test files that read it; once listed, `unmatched`.
  */
 export interface NamedPath {
   /** As `unmatched` names it: relative to the root (`.` the root itself), or as given outside it. */
   readonly path: string;
-  readonly kind: "test-file" | "source" | "not-run" | "unmatched" | "directory";
+  readonly kind:
+    | "test-file"
+    | "source"
+    | "not-run"
+    | "unmatched"
+    | "directory"
+    | "pending-discovery";
   /** How many test files it selects. */
   readonly selects: number;
 }
@@ -134,6 +144,11 @@ export function selectNamedFiles(
     policy ??= readPolicy(root);
     return notRunTestFile(store, worktreeId, root, rel, rows, policy);
   };
+  // Row 011-443 (gh-142): a new test file the daemon has not listed selects no reader of it.
+  const unlistedTest = (rel: RelativePath) => {
+    policy ??= readPolicy(root);
+    return unlistedTestFile(store, worktreeId, root, rel, rows, policy);
+  };
   for (const path of paths) {
     const folder = folderPath(root, cwd, path);
     if (folder !== null) {
@@ -149,29 +164,59 @@ export function selectNamedFiles(
     }
     const rel = worktreePath(root, cwd, path);
     const own = rows.filter((row) => row.testFile.path === rel);
-    const hits = rel === null ? [] : own.length > 0 ? own : readersOf(rel);
+    const hits = rel === null ? [] : own.length > 0 ? own : unlistedTest(rel) ? [] : readersOf(rel);
     if (hits.length === 0) unmatched.push(unmatchedOf(root, cwd, path, rel, listing ? null : rows));
     for (const row of hits) selected.set(testFileId(row.testFile), row.testFile);
-    const kind =
-      own.length > 0
-        ? "test-file"
-        : rel !== null && notRun(rel)
-          ? "not-run"
-          : hits.length > 0
-            ? "source"
-            : "unmatched";
+    const kind = kindOf(own.length > 0, rel !== null && notRun(rel), hits.length > 0);
     named.push({ path: rel ?? path, kind, selects: hits.length });
   }
   const resolved = unmatched.map((p) => p.resolved);
-  const unlisted = listing ?? newPaths(store, worktreeId, root, unmatched);
+  const found = listing ?? newPaths(store, worktreeId, root, unmatched);
+  const unlisted =
+    unmatched.length === 0 || found === null ? null : withAdds(store, worktreeId, found, resolved);
   return {
     files: [...selected.values()],
     unmatched: resolved,
     unmatchedPaths: unmatched,
     base: baseOf(root, cwd),
-    paths: named,
-    ...(unmatched.length === 0 || unlisted === null ? {} : { unlisted }),
+    paths: unlisted === null ? named : pendingDiscovery(named, unlisted, resolved),
+    ...(unlisted === null ? {} : { unlisted }),
   };
+}
+
+/** A file path's kind: a listed test file, one Squeal does not run, a source, else unmatched. */
+function kindOf(listed: boolean, notRun: boolean, selects: boolean): NamedPath["kind"] {
+  if (listed) return "test-file";
+  if (notRun) return "not-run";
+  return selects ? "source" : "unmatched";
+}
+
+/** Row 011-443: `unlisted` with the paths of `unmatched` a revision not listed yet adds. */
+function withAdds(
+  store: Store,
+  worktreeId: WorktreeId,
+  unlisted: SelectionUnlisted,
+  unmatched: readonly string[],
+): SelectionUnlisted {
+  if (unlisted.paths !== undefined) return unlisted;
+  const adds = addedPaths(store, worktreeId, unmatched);
+  return adds.length === 0 ? unlisted : { ...unlisted, adds };
+}
+
+/**
+ * Row 011-443 (gh-142): the named paths with each unmatched one the listing
+ * not done holds read as `pending-discovery`: all of them while a revision
+ * is not listed, those new to a done listing otherwise.
+ */
+function pendingDiscovery(
+  named: readonly NamedPath[],
+  unlisted: SelectionUnlisted,
+  unmatched: readonly string[],
+): NamedPath[] {
+  const held = new Set(unlisted.paths ?? unmatched);
+  return named.map((p) =>
+    p.kind === "unmatched" && held.has(p.path) ? { ...p, kind: "pending-discovery" } : p,
+  );
 }
 
 /**

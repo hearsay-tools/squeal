@@ -24,6 +24,7 @@ import type {
   Standing,
 } from "../core/types/standing.js";
 import type { StatusSnapshot } from "../core/types/status.js";
+import { discoveryHeld, discoveryText } from "./named-discovery.js";
 import { fileEndId, withFileEnd } from "./named-file-end.js";
 import { unlistedText } from "./named-listing.js";
 import type { NamedSelection } from "./named-selection.js";
@@ -195,6 +196,8 @@ export function filesCounted(parts: readonly (readonly [number, string])[]): str
  */
 export function unmatchedText(selection: NamedSelection): string {
   const { unlisted } = selection;
+  // Row 011-443 (gh-142): a revision not listed yet holds what each path selects.
+  if (discoveryHeld(unlisted)) return discoveryText(unlisted, selection.unmatched);
   if (unlisted !== undefined && unlisted.paths === undefined) return unlistedText(unlisted);
   // Review wave-16 B2: a path new to the listing says only that, after the others' text.
   const fresh = new Set(unlisted?.paths ?? []);

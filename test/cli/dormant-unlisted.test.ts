@@ -51,14 +51,17 @@ describe("waits and lines in a dormant worktree (spec 026 D14.6)", () => {
 
     const starting = worktree();
     const still = listingOf(starting.store, starting.id, []);
-    expect(still).toEqual({ revision: null });
+    expect(still).toEqual({ revision: null, progress: { listed: 0, queued: 0, running: 0 } });
     expect(unlistedHolds(still ?? undefined, true), "a start waits for its listing").toBe(true);
     expect(unlistedText({ revision: null, forMs: 3_000 })).toContain("Squeal is still starting");
     expect(unlistedHolds(undefined, false)).toBe(false);
 
     // Woken: the summary no longer says dormant, and the wait holds for the listing.
     const woken = worktree("agent37 agent37:eu:vm:i1: connecting");
-    expect(listingOf(woken.store, woken.id, [])).toEqual({ revision: null });
+    expect(listingOf(woken.store, woken.id, [])).toEqual({
+      revision: null,
+      progress: { listed: 0, queued: 0, running: 0 },
+    });
   });
 
   it("the edit wait's listing is settled while the remote is dormant", () => {

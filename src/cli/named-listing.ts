@@ -14,6 +14,7 @@ import { capitalize } from "../core/text.js";
 import type { AbsolutePath, EpochMs, RevisionNumber, WorktreeId } from "../core/types/common.js";
 import type { Store } from "../core/types/store.js";
 import type { DaemonRecord, TestFileKeyRecord } from "../core/types/store-records.js";
+import { type DiscoveryProgress, progressOf } from "./named-discovery.js";
 import type { NamedSelection, UnmatchedPath } from "./named-selection.js";
 import { type RemoteOutage, storeOutage } from "./remote-outage-text.js";
 
@@ -63,6 +64,16 @@ export interface SelectionUnlisted {
    * empty, until the remote is ready.
    */
   readonly outage?: RemoteOutage;
+  /**
+   * Row 011-443 (gh-142): what the listing has done so far, from this
+   * worktree's key rows; absent for a path new to a done listing.
+   */
+  readonly progress?: DiscoveryProgress;
+  /**
+   * Row 011-443: of the named paths that select nothing, those a revision
+   * not listed yet adds (a change with no old content); absent with none.
+   */
+  readonly adds?: readonly string[];
 }
 
 /**
@@ -81,7 +92,9 @@ export function listingOf(
     if (awaiting || store.checkpoints.lastCompletedFull(worktreeId) === null) {
       // D14.6: a dormant remote is why, while its summary says so; D21.4: and a lease wait.
       const summary = readRemoteSummary(store, worktreeId);
-      if (!remoteDormant(summary)) return withOutage(store, worktreeId, { revision: null });
+      if (!remoteDormant(summary)) {
+        return withOutage(store, worktreeId, { revision: null, progress: progressOf(rows) });
+      }
       return leaseWaitOf(summary) === null
         ? { revision: null, dormant: true }
         : { revision: null, dormant: true, text: dormantUnlisted(summary) };
@@ -89,7 +102,7 @@ export function listingOf(
   }
   const latest = store.revisions.latest(worktreeId)?.number ?? 0;
   if (covers(readRefined(store, worktreeId), latest)) return null;
-  return withOutage(store, worktreeId, { revision: latest });
+  return withOutage(store, worktreeId, { revision: latest, progress: progressOf(rows) });
 }
 
 /** Row 026-59: `unlisted` with the remote outage that holds the listing, when one is recorded. */
