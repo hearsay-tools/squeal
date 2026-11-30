@@ -1,11 +1,12 @@
 import { readPolicy } from "../daemon/policy.js";
 import { testFileId } from "../keys/reverse-index.js";
+import { covers, readRefined } from "../scheduler/refined.js";
 import { readUnknownFiles } from "../scheduler/unknown-files.js";
 import { testFileKeyOf } from "../state/derive.js";
 import { NO_STATES, type WorktreeStates } from "../state/file-class.js";
 import { SUMMARY_MAX_CHARS } from "../state/fingerprint.js";
 import { cap, plural, testFileText } from "../text.js";
-import type { AbsolutePath, EpochMs, WorktreeId } from "../types/common.js";
+import type { AbsolutePath, EpochMs, RevisionNumber, WorktreeId } from "../types/common.js";
 import type { KnownState } from "../types/state.js";
 import type {
   StatusSnapshot,
@@ -16,6 +17,7 @@ import type {
 import type { Store } from "../types/store.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import { claimantOf } from "./open-runs.js";
+import { once } from "./standing-facts.js";
 
 /*
  * Task 001-403: the test files with no result at their current key and none
@@ -99,6 +101,10 @@ export function unknownReasons(
       .filter((s) => s.check.kind === "setup" && s.outcome === "fail")
       .map((s) => s.check.project),
   );
+  // Row 011-443: the last listed revision and the latest, read once a file needs them.
+  const refined = once(() => readRefined(store, worktreeId));
+  const latest = once(() => store.revisions.latest(worktreeId)?.number ?? 0);
+  const pendingListing = () => !covers(refined(), latest());
   let lookupOnly: boolean | undefined;
   const isLookupOnly = () => {
     lookupOnly ??= root !== undefined && readPolicy(root).baseline.onStart === "lookup-only";
@@ -125,6 +131,12 @@ export function unknownReasons(
     if (claimant !== null)
       return { reason: `${claimant.worktree.root}'s daemon is running its key` };
     if (count > 0) return { reason: null };
+    // Row 011-443 (gh-142): keyed after the last listing, which queues it.
+    if (pendingListing() && keyedUnlisted(row, refined(), count)) {
+      return {
+        reason: `revision ${latest()}, which keys it, is not listed yet; its listing queues it`,
+      };
+    }
     return {
       reason: isLookupOnly()
         ? "never run at this key: the baseline is lookup-only, so nothing queued it"
@@ -177,4 +189,25 @@ export function unknownFileText(f: UnknownTestFile): string {
   const why = f.reason === null ? "no reason was kept" : cap(f.reason, SUMMARY_MAX_CHARS);
   const samples = f.samples.length === 0 ? "" : ` (paths: ${f.samples.join(", ")})`;
   return `${name}: ${what}: ${why}${samples}`;
+}
+
+/**
+ * Row 011-443 (gh-142): whether `row`, a file with `count` results, none at
+ * its key, was keyed after `refined`, the last revision the runner listed,
+ * as a content pass keys a new test file: the listing still to come queues
+ * it, so nothing has queued it yet and nothing needs to.
+ */
+export function keyedUnlisted(
+  row: TestFileKeyRecord,
+  refined: RevisionNumber | null | undefined,
+  count: number,
+): boolean {
+  return (
+    count === 0 &&
+    row.key !== null &&
+    row.pending === null &&
+    refined !== null &&
+    refined !== undefined &&
+    row.revision > refined
+  );
 }
