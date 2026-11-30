@@ -198,6 +198,8 @@ describe("spec 026 Track 2 end to end (row 026-16)", { timeout: 600_000 }, () =>
     refusedHonestly(
       (await cli(refused.repo, "status")).out,
       "degraded disk: \\d+ ms\\/sync, limit 10 ms",
+      // Row 026-59 (#330): a slow disk's Remote line names its next check and the force command.
+      "; disk measured again at the first run or wait from \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z, or at once after squeal remote sleep",
     );
     // Refused under `not-run`: nothing ran here either.
     expect(sampler.stop()).toBe(0);
@@ -397,7 +399,7 @@ describe.skipIf(AGENT37_MISSING !== undefined)(
  * under `whenLost: "not-run"` says the listing failed and why, names no
  * completed or empty checkpoint, and its `Remote:` line names the refusal.
  */
-function refusedHonestly(out: string, reason: string): void {
+function refusedHonestly(out: string, reason: string, nextCheck = ""): void {
   expect(out).not.toContain("the daemon listed no test files");
   expect(out).not.toContain("Full-suite checkpoint: completed at revision 0");
   expect(out).toMatch(
@@ -409,7 +411,7 @@ function refusedHonestly(out: string, reason: string): void {
   expect(out).toContain("Full-suite checkpoint: none completed at any revision");
   expect(out).toMatch(
     new RegExp(
-      `^Remote: command cmd:lan-1: refused \\(${reason}\\); background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment match-local$`,
+      `^Remote: command cmd:lan-1: refused \\(${reason}\\)${nextCheck}; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment match-local$`,
       "m",
     ),
   );
