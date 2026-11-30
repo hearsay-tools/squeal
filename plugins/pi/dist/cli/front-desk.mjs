@@ -2,7 +2,6 @@ import { createRequire as __squealCreateRequire } from "node:module";
 const require = __squealCreateRequire(import.meta.url);
 
 // src/core/daemon/front-desk.ts
-import { randomUUID as randomUUID5 } from "node:crypto";
 import { parentPort } from "node:worker_threads";
 
 // src/core/types/common.ts
@@ -54,7 +53,7 @@ var CommitDesk = class {
     };
   }
   read(request) {
-    const waiting2 = [...this.#forwarded].map(
+    const waiting = [...this.#forwarded].map(
       (owner) => ({
         owner,
         phase: "waiting",
@@ -64,7 +63,7 @@ var CommitDesk = class {
       })
     );
     const { owners } = request;
-    const asks = [...this.#snapshot.asks, ...waiting2].filter(
+    const asks = [...this.#snapshot.asks, ...waiting].filter(
       (ask) => owners === void 0 || owners.includes(ask.owner)
     );
     return {
@@ -80,17 +79,14 @@ var CommitDesk = class {
   }
 };
 
-// src/core/daemon/handlers.ts
-import { randomUUID as randomUUID4 } from "node:crypto";
+// src/core/daemon/request-desk.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
 
 // src/core/types/daemon.ts
 function daemonIncarnation(daemon) {
   if (daemon?.token === void 0) return null;
   return `${daemon.squealVersion}@${daemon.startedAt}#${daemon.token}`;
 }
-
-// src/core/daemon/write-protocol.ts
-import { isAbsolute } from "node:path";
 
 // src/core/daemon/keep-protocol.ts
 var MAX_RECORDS = 1e5;
@@ -354,6 +350,129 @@ function isBase64(value) {
   return typeof value === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(value);
 }
 
+// src/core/daemon/run-slow.ts
+var SLOW_NOT_SUPPORTED = "run --slow is not supported by this daemon";
+
+// src/core/daemon/socket-request-builders.ts
+import { randomUUID } from "node:crypto";
+var MAX_REQUESTS = 32;
+function errorResponse(error) {
+  return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: false, error };
+}
+function createSocketState(sessions) {
+  return { sessions, remembered: /* @__PURE__ */ new Map() };
+}
+function bucketOf(state, key) {
+  let bucket = state.remembered.get(key);
+  if (bucket === void 0) {
+    bucket = /* @__PURE__ */ new Map();
+    state.remembered.set(key, bucket);
+  }
+  return bucket;
+}
+function remember(requests, requestId, entry) {
+  requests.set(requestId, entry);
+  for (const old of requests.keys()) {
+    if (requests.size <= MAX_REQUESTS) break;
+    requests.delete(old);
+  }
+}
+function session(entry) {
+  return entry;
+}
+function bare(type) {
+  return () => ({ type });
+}
+function statusParser(type) {
+  return (raw) => {
+    if (typeof raw.requestId !== "string") return '"requestId" must be a string';
+    return { type, requestId: raw.requestId };
+  };
+}
+function remembered(spec) {
+  return {
+    parse: spec.parse,
+    handle(request, context, state) {
+      if (spec.stopping === "refuse" && context.phase() === "stopping") {
+        return errorResponse("daemon is stopping");
+      }
+      const fn = context[spec.method];
+      if (fn === void 0 && spec.absent !== void 0 && "now" in spec.absent) {
+        return errorResponse(spec.absent.now);
+      }
+      if (spec.activity) context.onActivity();
+      const requestId = randomUUID();
+      const settled = { value: null, error: null };
+      remember(bucketOf(state, spec.type), requestId, {
+        answer: (ctx) => spec.answer(requestId, settled, ctx)
+      });
+      const pending = fn !== void 0 ? spec.call(fn, request) : Promise.reject(
+        new Error(
+          spec.absent !== void 0 && "later" in spec.absent ? spec.absent.later : `missing ${String(spec.method)}`
+        )
+      );
+      pending.then(
+        (value) => {
+          settled.value = value;
+        },
+        (error) => {
+          settled.error = error instanceof Error ? error.message : String(error);
+        }
+      );
+      return spec.answer(requestId, settled, context);
+    }
+  };
+}
+function statusOf(target) {
+  return {
+    parse: statusParser(`${target}-status`),
+    handle(request, context, state) {
+      const { requestId } = request;
+      const entry = state.remembered.get(target)?.get(requestId);
+      if (entry === void 0) return errorResponse(`unknown request id ${requestId}`);
+      return entry.answer(context);
+    }
+  };
+}
+function signal(spec) {
+  return {
+    parse: spec.parse,
+    handle(request, context) {
+      const fn = context[spec.method];
+      if (fn === void 0 && spec.absent !== void 0) {
+        return errorResponse(spec.absent.now);
+      }
+      if (spec.activity) context.onActivity();
+      if (fn !== void 0) {
+        const out = spec.call(fn, request);
+        if (out !== null && typeof out === "object" && "catch" in out && typeof out.catch === "function") {
+          out.catch(() => {
+          });
+        }
+      }
+      return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: spec.type };
+    }
+  };
+}
+
+// src/core/daemon/version.ts
+function isNewerVersion(version, than) {
+  const a = versionParts(version);
+  const b = versionParts(than);
+  if (a === null || b === null) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return false;
+}
+function versionParts(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  return match === null ? null : match.slice(1).map(Number);
+}
+
+// src/core/daemon/write-protocol.ts
+import { isAbsolute } from "node:path";
+
 // src/core/store/codec.ts
 var CHECK_COLUMNS = "c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_kind, c.full_name AS check_full_name";
 
@@ -506,50 +625,6 @@ function quoteEnd(sql, start) {
 }
 
 // src/core/daemon/write-protocol.ts
-var TYPES = /* @__PURE__ */ new Set(["lease", "release", "write", "write-status", "write-cancel"]);
-function isWriteRequest(request) {
-  return TYPES.has(request.type);
-}
-var IMPORT_TYPES = /* @__PURE__ */ new Set(["import", "import-status"]);
-function isImportRequest(request) {
-  return IMPORT_TYPES.has(request.type);
-}
-var KEEP_TYPES = /* @__PURE__ */ new Set(["keep", "keep-status"]);
-function isKeepRequest(request) {
-  return KEEP_TYPES.has(request.type);
-}
-function parseWriteRequest(request) {
-  switch (request.type) {
-    case "lease":
-      return parseLease(request);
-    case "release":
-      if (!isText2(request.worktreeId)) return '"worktreeId" must be a non-empty string';
-      if (!isText2(request.token)) return '"token" must be a non-empty string';
-      return {
-        type: "release",
-        worktreeId: request.worktreeId,
-        token: request.token,
-        ...request.leaving === true ? { leaving: true } : {}
-      };
-    case "write":
-      return parseWrite(request);
-    case "write-status":
-    case "write-cancel":
-      return parseWriteQuery(request);
-    case "import":
-      return parseImport(request);
-    case "import-status":
-      if (typeof request.requestId !== "string") return '"requestId" must be a string';
-      return { type: "import-status", requestId: request.requestId };
-    case "keep":
-      return parseKeep(request);
-    case "keep-status":
-      if (typeof request.requestId !== "string") return '"requestId" must be a string';
-      return { type: "keep-status", requestId: request.requestId };
-    default:
-      return void 0;
-  }
-}
 function parseLease(request) {
   if (!isText2(request.worktreeId)) return '"worktreeId" must be a non-empty string';
   if (typeof request.holder !== "string") return '"holder" must be a string';
@@ -566,11 +641,17 @@ function parseLease(request) {
     ...request.token === void 0 ? {} : { token: request.token }
   };
 }
-function parseWriteQuery(request) {
-  if (request.type === "write-status") {
-    if (typeof request.requestId !== "string") return '"requestId" must be a string';
-    return { type: "write-status", requestId: request.requestId };
-  }
+function parseRelease(request) {
+  if (!isText2(request.worktreeId)) return '"worktreeId" must be a non-empty string';
+  if (!isText2(request.token)) return '"token" must be a non-empty string';
+  return {
+    type: "release",
+    worktreeId: request.worktreeId,
+    token: request.token,
+    ...request.leaving === true ? { leaving: true } : {}
+  };
+}
+function parseWriteCancel(request) {
   if (!isText2(request.worktreeId)) return '"worktreeId" must be a non-empty string';
   if (!isText2(request.seq)) return '"seq" must be a non-empty string';
   return { type: "write-cancel", worktreeId: request.worktreeId, seq: request.seq };
@@ -645,107 +726,288 @@ function isText2(value) {
   return typeof value === "string" && value.length > 0;
 }
 
-// src/core/daemon/protocol.ts
-var MAX_LINE_BYTES = 64 * 1024;
-var MAX_WRITE_LINE_BYTES = 32 * 1024 * 1024;
-var LONG_LINE_STARTS = [
-  '{"type":"write",',
-  '{"type":"keep",',
-  // Row 023-40c: an ask carries every path a change names.
-  '{"type":"commit-ask",'
-];
-function lineLimit(start) {
-  return LONG_LINE_STARTS.some((head) => start.startsWith(head)) ? MAX_WRITE_LINE_BYTES : MAX_LINE_BYTES;
+// src/core/daemon/socket-requests.ts
+var NO_WRITES = "this daemon takes no writes";
+var NO_IMPORTS = "this daemon takes no imports";
+var NO_KEEPS = "this daemon takes no kept files";
+function narrowOptionsOf(request) {
+  return {
+    ...request.lead === true ? { lead: true } : {},
+    // Row 023-36 (T3): so the daemon flags the accepted request's files.
+    ...request.at === true ? { at: true } : {}
+  };
 }
-function parseRequest(line) {
-  let value;
-  try {
-    value = JSON.parse(line);
-  } catch {
-    return "request is not valid JSON";
-  }
-  if (typeof value !== "object" || value === null) return "request is not a JSON object";
-  const request = value;
-  switch (request.type) {
-    case "ping":
-    case "nudge":
-    case "retry":
-    case "run-slow":
-    case "stop":
-    case "hold":
-    case "resume":
-    case "remote-sleep":
-      return { type: request.type };
-    // An older CLI's `after` and `resolvedSince` are ignored (task 001-258).
-    case "sync":
-      return parseSync(request.paths, request.read);
-    case "run-all":
-      if (request.force !== void 0 && typeof request.force !== "boolean") {
-        return '"force" must be true or false';
-      }
-      if (request.observeIgnored !== void 0 && typeof request.observeIgnored !== "boolean") {
-        return '"observeIgnored" must be true or false';
-      }
-      if (request.lane !== void 0 && request.lane !== "fast" && request.lane !== "slow") {
-        return '"lane" must be "fast" or "slow"';
-      }
-      return {
+function writeSession(parse, longLine) {
+  return session({
+    parse,
+    ...longLine ? { longLine } : {},
+    handle: (request, context, { sessions }) => sessions.writes?.answer(request, context.phase()) ?? errorResponse(NO_WRITES)
+  });
+}
+function commitSession(context, run) {
+  const desk = context.commitDesk;
+  if (desk === void 0) return errorResponse("this daemon serves no commit worktree");
+  if (context.phase() === "stopping") return errorResponse("daemon is stopping");
+  context.onActivity();
+  return run(desk);
+}
+function pingAnswer(context, recorded) {
+  return {
+    schemaVersion: PAYLOAD_SCHEMA_VERSION,
+    ok: true,
+    type: "ping",
+    pid: process.pid,
+    worktreeId: context.worktreeId,
+    root: context.root,
+    squealVersion: context.squealVersion,
+    phase: context.phase(),
+    startedAt: context.startedAt,
+    ...recorded.length === 0 ? {} : { recorded }
+  };
+}
+var SOCKET_REQUESTS = {
+  ping: session({
+    parse: bare("ping"),
+    handle: (_request, context, { sessions }) => pingAnswer(context, sessions.groups.recorded())
+  }),
+  nudge: signal({
+    type: "nudge",
+    method: "onNudge",
+    parse: bare("nudge"),
+    activity: true,
+    call: (fn) => fn()
+  }),
+  retry: signal({
+    type: "retry",
+    method: "requestRetries",
+    parse: bare("retry"),
+    activity: true,
+    call: (fn) => fn()
+  }),
+  "run-all": remembered({
+    type: "run-all",
+    method: "requestFullSuite",
+    parse: parseRunAll,
+    stopping: "refuse",
+    activity: true,
+    call: (fn, r) => fn({
+      force: r.force === true,
+      observeIgnored: r.observeIgnored === true,
+      ...r.lane === void 0 ? {} : { lane: r.lane }
+    }),
+    answer: (requestId, settled) => {
+      const base = {
+        schemaVersion: PAYLOAD_SCHEMA_VERSION,
+        ok: true,
         type: "run-all",
-        force: request.force === true,
-        ...request.observeIgnored === true ? { observeIgnored: true } : {},
-        ...request.lane === void 0 ? {} : { lane: request.lane }
+        requestId,
+        error: settled.error
       };
-    case "step-down":
-      if (typeof request.version !== "string") return '"version" must be a string';
-      return { type: "step-down", version: request.version };
-    case "run-all-status":
-      if (typeof request.requestId !== "string") return '"requestId" must be a string';
-      return { type: "run-all-status", requestId: request.requestId };
-    case "run-slow-status":
-      if (typeof request.requestId !== "string") return '"requestId" must be a string';
-      return { type: "run-slow-status", requestId: request.requestId };
-    case "run-group":
-      if (!isText3(request.group)) return '"group" must be a non-empty string';
-      return { type: "run-group", group: request.group };
-    case "run-group-paths":
-      return parseGroupPaths(request);
-    case "run-group-status":
-      if (typeof request.requestId !== "string") return '"requestId" must be a string';
-      return { type: "run-group-status", requestId: request.requestId };
-    case "sync-status":
-      if (typeof request.requestId !== "string") return '"requestId" must be a string';
-      return { type: "sync-status", requestId: request.requestId };
-    case "hold-status":
-      if (typeof request.requestId !== "string") return '"requestId" must be a string';
-      return { type: "hold-status", requestId: request.requestId };
-    case "remote-sleep-status":
-      if (typeof request.requestId !== "string") return '"requestId" must be a string';
-      return { type: "remote-sleep-status", requestId: request.requestId };
-    case "commit-ask":
-    case "commit-read":
-      return parseCommitAsk(request);
-    // Row 023-94: a commit daemon's wake carries nothing.
-    case "commit-wake":
-      return { type: "commit-wake" };
-    case "promote":
-      return parsePromote(request);
-    case "focus": {
-      const { testFiles, texts, withinMs } = request;
-      if (!Array.isArray(testFiles) || !testFiles.every(isTestFileRef)) {
-        return '"testFiles" must be a list of { project, path } strings';
-      }
-      if (!Array.isArray(texts) || texts.length === 0 || !texts.every(isText3)) {
-        return '"texts" must be a list of non-empty strings';
-      }
-      if (typeof withinMs !== "number" || !Number.isFinite(withinMs) || withinMs < 0) {
-        return '"withinMs" must be a number of milliseconds';
-      }
-      const refs = testFiles.map(({ project, path }) => ({ project, path }));
-      return { type: "focus", testFiles: refs, texts: [...texts], withinMs };
+      if (settled.value === null) return { ...base, checkpoint: null };
+      const { owner, coveredId, ...checkpoint } = settled.value;
+      return { ...base, checkpoint, owner, ...coveredId === void 0 ? {} : { coveredId } };
     }
-    default:
-      return parseWriteRequest(request) ?? `unknown request type ${JSON.stringify(request.type)}`;
+  }),
+  "run-all-status": statusOf("run-all"),
+  "run-slow": remembered({
+    type: "run-slow",
+    method: "requestSlowSuite",
+    parse: bare("run-slow"),
+    stopping: "refuse",
+    activity: true,
+    absent: { later: SLOW_NOT_SUPPORTED },
+    call: (fn) => fn(),
+    answer: (requestId, settled) => ({
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "run-slow",
+      requestId,
+      requested: settled.value,
+      error: settled.error
+    })
+  }),
+  "run-slow-status": statusOf("run-slow"),
+  "run-group": session({
+    parse: (raw) => isText3(raw.group) ? { type: "run-group", group: raw.group } : '"group" must be a non-empty string',
+    handle(request, context, { sessions }) {
+      if (context.phase() === "stopping") return errorResponse("daemon is stopping");
+      context.onActivity();
+      return sessions.groups.start(request.group);
+    }
+  }),
+  "run-group-paths": session({
+    parse: parseGroupPaths,
+    handle(request, context, { sessions }) {
+      if (context.phase() === "stopping") return errorResponse("daemon is stopping");
+      context.onActivity();
+      return sessions.groups.start(request.group, request.paths, narrowOptionsOf(request));
+    }
+  }),
+  "run-group-status": session({
+    parse: statusParser("run-group-status"),
+    handle: (request, _context, { sessions }) => sessions.groups.status(request.requestId) ?? errorResponse(`unknown request id ${request.requestId}`)
+  }),
+  sync: remembered({
+    type: "sync",
+    method: "requestSync",
+    parse: (raw) => parseSync(raw.paths, raw.read),
+    stopping: "refuse",
+    // A wait (`status --wait`) is use (D10 as amended, task 001-415).
+    activity: true,
+    absent: { now: "this daemon cannot sync" },
+    call: (fn, r) => fn(r.paths, r.read),
+    answer: (requestId, settled, context) => ({
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "sync",
+      requestId,
+      revision: settled.value?.revision ?? null,
+      error: settled.error,
+      moves: true,
+      incarnation: daemonIncarnation(context),
+      ...settled.value?.readers === void 0 ? {} : { readers: settled.value.readers }
+    })
+  }),
+  "sync-status": statusOf("sync"),
+  promote: signal({
+    type: "promote",
+    method: "requestPromotion",
+    parse: parsePromote,
+    activity: true,
+    absent: { now: "this daemon cannot promote" },
+    call: (fn, r) => fn(r.testFiles, r.withinMs, r.wakeCatchUp, r.selected)
+  }),
+  focus: signal({
+    type: "focus",
+    method: "requestFocus",
+    parse: parseFocus,
+    activity: true,
+    absent: { now: "this daemon cannot focus" },
+    call: (fn, r) => fn(r.testFiles, r.texts, r.withinMs)
+  }),
+  stop: signal({
+    type: "stop",
+    method: "onStop",
+    parse: bare("stop"),
+    activity: false,
+    call: (fn) => fn()
+  }),
+  "step-down": session({
+    parse: (raw) => typeof raw.version === "string" ? { type: "step-down", version: raw.version } : '"version" must be a string',
+    handle(request, context) {
+      const steppingDown = isNewerVersion(request.version, context.squealVersion);
+      if (steppingDown) context.onStepDown(request.version);
+      return {
+        schemaVersion: PAYLOAD_SCHEMA_VERSION,
+        ok: true,
+        type: "step-down",
+        squealVersion: context.squealVersion,
+        steppingDown
+      };
+    }
+  }),
+  hold: remembered({
+    type: "hold",
+    method: "requestHold",
+    parse: bare("hold"),
+    stopping: "refuse",
+    activity: false,
+    absent: { now: "this daemon cannot hold" },
+    call: (fn) => fn(),
+    answer: (requestId, settled) => ({
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "hold",
+      requestId,
+      settled: settled.value !== null || settled.error !== null,
+      holding: settled.value,
+      error: settled.error
+    })
+  }),
+  "hold-status": statusOf("hold"),
+  resume: signal({
+    type: "resume",
+    method: "requestResume",
+    parse: bare("resume"),
+    activity: false,
+    absent: { now: "this daemon cannot hold" },
+    call: (fn) => fn()
+  }),
+  lease: writeSession(parseLease),
+  release: writeSession(parseRelease),
+  write: writeSession(parseWrite, true),
+  "write-status": writeSession(statusParser("write-status")),
+  "write-cancel": writeSession(parseWriteCancel),
+  import: session({
+    parse: parseImport,
+    handle: (request, context, { sessions }) => sessions.imports?.take(request, context.phase()) ?? errorResponse(NO_IMPORTS)
+  }),
+  "import-status": session({
+    parse: statusParser("import-status"),
+    handle: (request, _context, { sessions }) => sessions.imports?.status(request.requestId) ?? errorResponse(NO_IMPORTS)
+  }),
+  keep: session({
+    parse: parseKeep,
+    longLine: true,
+    handle: (request, context, { sessions }) => sessions.keeps?.take(request, context.phase()) ?? errorResponse(NO_KEEPS)
+  }),
+  "keep-status": session({
+    parse: statusParser("keep-status"),
+    handle: (request, _context, { sessions }) => sessions.keeps?.status(request.requestId) ?? errorResponse(NO_KEEPS)
+  }),
+  "commit-ask": session({
+    parse: parseCommitAsk,
+    longLine: true,
+    handle: (request, context) => commitSession(context, (desk) => desk.ask(request))
+  }),
+  "commit-read": session({
+    parse: parseCommitRead,
+    handle: (request, context) => commitSession(context, (desk) => desk.read(request))
+  }),
+  "commit-wake": session({
+    parse: bare("commit-wake"),
+    handle: (_request, context) => commitSession(context, (desk) => desk.wake())
+  }),
+  "remote-sleep": remembered({
+    type: "remote-sleep",
+    method: "requestRemoteSleep",
+    parse: bare("remote-sleep"),
+    stopping: "refuse",
+    activity: false,
+    absent: { now: "this daemon has no remote lane to sleep" },
+    call: (fn) => fn(),
+    answer: (requestId, settled) => ({
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "remote-sleep",
+      requestId,
+      settled: settled.value !== null || settled.error !== null,
+      outcome: settled.value,
+      error: settled.error
+    })
+  }),
+  "remote-sleep-status": statusOf("remote-sleep")
+};
+function dispatchSocketRequest(request, context, state) {
+  const entry = SOCKET_REQUESTS[request.type];
+  return entry.handle(request, context, state);
+}
+function parseRunAll(request) {
+  if (request.force !== void 0 && typeof request.force !== "boolean") {
+    return '"force" must be true or false';
   }
+  if (request.observeIgnored !== void 0 && typeof request.observeIgnored !== "boolean") {
+    return '"observeIgnored" must be true or false';
+  }
+  if (request.lane !== void 0 && request.lane !== "fast" && request.lane !== "slow") {
+    return '"lane" must be "fast" or "slow"';
+  }
+  return {
+    type: "run-all",
+    force: request.force === true,
+    ...request.observeIgnored === true ? { observeIgnored: true } : {},
+    ...request.lane === void 0 ? {} : { lane: request.lane }
+  };
 }
 function parsePromote(request) {
   const { testFiles, withinMs, wakeCatchUp, selected } = request;
@@ -766,14 +1028,21 @@ function parsePromote(request) {
   const count = selected === void 0 ? {} : { selected };
   return { type: "promote", testFiles: refs, withinMs, ...wake, ...count };
 }
-function parseCommitAsk(request) {
-  if (request.type === "commit-read") {
-    const { owners } = request;
-    if (owners === void 0) return { type: "commit-read" };
-    if (!Array.isArray(owners) || !owners.every(isText3))
-      return '"owners" must be a list of non-empty strings';
-    return { type: "commit-read", owners: [...owners] };
+function parseFocus(request) {
+  const { testFiles, texts, withinMs } = request;
+  if (!Array.isArray(testFiles) || !testFiles.every(isTestFileRef)) {
+    return '"testFiles" must be a list of { project, path } strings';
   }
+  if (!Array.isArray(texts) || texts.length === 0 || !texts.every(isText3)) {
+    return '"texts" must be a list of non-empty strings';
+  }
+  if (typeof withinMs !== "number" || !Number.isFinite(withinMs) || withinMs < 0) {
+    return '"withinMs" must be a number of milliseconds';
+  }
+  const refs = testFiles.map(({ project, path }) => ({ project, path }));
+  return { type: "focus", testFiles: refs, texts: [...texts], withinMs };
+}
+function parseCommitAsk(request) {
   const { owner, changed, named, allMissing, root } = request;
   if (root !== void 0 && !isText3(root)) return '"root" must be a non-empty string';
   if (!isText3(owner)) return '"owner" must be a non-empty string';
@@ -790,6 +1059,13 @@ function parseCommitAsk(request) {
     allMissing,
     ...root === void 0 ? {} : { root }
   };
+}
+function parseCommitRead(request) {
+  const { owners } = request;
+  if (owners === void 0) return { type: "commit-read" };
+  if (!Array.isArray(owners) || !owners.every(isText3))
+    return '"owners" must be a list of non-empty strings';
+  return { type: "commit-read", owners: [...owners] };
 }
 function parseSync(paths, read) {
   if (read !== void 0 && read !== "snapshot" && read !== "wait") {
@@ -818,13 +1094,6 @@ function parseGroupPaths(request) {
     ...lead === true ? { lead } : {}
   };
 }
-function narrowOptionsOf(request) {
-  return {
-    ...request.lead === true ? { lead: true } : {},
-    // Row 023-36 (T3): so the daemon flags the accepted request's files.
-    ...request.at === true ? { at: true } : {}
-  };
-}
 function isTestFileRef(value) {
   if (typeof value !== "object" || value === null) return false;
   const { project, path } = value;
@@ -833,12 +1102,31 @@ function isTestFileRef(value) {
 function isText3(value) {
   return typeof value === "string" && value.length > 0;
 }
-function errorResponse(error) {
-  return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: false, error };
+
+// src/core/daemon/protocol.ts
+var MAX_LINE_BYTES = 64 * 1024;
+var MAX_WRITE_LINE_BYTES = 32 * 1024 * 1024;
+var LONG_LINE_STARTS = Object.entries(SOCKET_REQUESTS).filter(([, entry]) => entry.longLine === true).map(([type]) => `{"type":"${type}",`);
+function lineLimit(start) {
+  return LONG_LINE_STARTS.some((head) => start.startsWith(head)) ? MAX_WRITE_LINE_BYTES : MAX_LINE_BYTES;
+}
+function parseRequest(line) {
+  let value;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return "request is not valid JSON";
+  }
+  if (typeof value !== "object" || value === null) return "request is not a JSON object";
+  const request = value;
+  const { type } = request;
+  if (typeof type !== "string" || !Object.hasOwn(SOCKET_REQUESTS, type)) {
+    return `unknown request type ${JSON.stringify(type)}`;
+  }
+  return SOCKET_REQUESTS[type].parse(request);
 }
 
 // src/core/daemon/request-desk.ts
-import { randomUUID } from "node:crypto";
 var REMEMBERED = 16;
 var RequestDesk = class {
   #context;
@@ -858,14 +1146,14 @@ var RequestDesk = class {
         `the daemon's store is at schema ${storeSchema}, not ${request.storeSchema}`
       );
     }
-    const requestId = this.#context.idOf?.(request) ?? randomUUID();
+    const requestId = this.#context.idOf?.(request) ?? randomUUID2();
     const taken = this.#states.get(requestId);
     if (taken !== void 0) return this.#answer(requestId, taken.outcome);
     const state = { outcome: null };
     this.#states.set(requestId, state);
-    const remembered = this.#context.remembered ?? REMEMBERED;
+    const remembered2 = this.#context.remembered ?? REMEMBERED;
     for (const old of this.#states.keys()) {
-      if (this.#states.size <= remembered) break;
+      if (this.#states.size <= remembered2) break;
       this.#states.delete(old);
     }
     this.#context.run(request).then(
@@ -891,7 +1179,7 @@ var RequestDesk = class {
 };
 
 // src/core/daemon/run-group.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
+import { randomUUID as randomUUID3 } from "node:crypto";
 var GROUP_NOT_SUPPORTED = "squeal run <group> is not supported by this daemon, which predates check groups; `squeal stop`, then `squeal start`, starts the installed version";
 var NARROW_NOT_SUPPORTED = "squeal run <group> <path>... is not supported by this daemon, which predates narrow runs, and it ran nothing; `squeal stop`, then `squeal start`, starts the installed version";
 var MainSteps = class {
@@ -950,7 +1238,7 @@ function groupRequests(requestGroup, max, step = () => null, now = Date.now) {
   };
   return {
     start(group, paths, options) {
-      const requestId = randomUUID2();
+      const requestId = randomUUID3();
       const request = {
         group,
         paths,
@@ -986,34 +1274,16 @@ function groupRequests(requestGroup, max, step = () => null, now = Date.now) {
     },
     // Review wave-23 B2: the narrow requests still waiting for the scheduler, for `ping`.
     recorded() {
-      const waiting2 = [...requests].filter(
+      const waiting = [...requests].filter(
         ([, r]) => r.paths !== void 0 && holderOf(r) !== null
       );
-      return waiting2.map(([requestId, r]) => ({ requestId, group: r.group, paths: r.paths ?? [] }));
+      return waiting.map(([requestId, r]) => ({ requestId, group: r.group, paths: r.paths ?? [] }));
     }
   };
 }
 
-// src/core/daemon/run-slow.ts
-var SLOW_NOT_SUPPORTED = "run --slow is not supported by this daemon";
-
-// src/core/daemon/version.ts
-function isNewerVersion(version, than) {
-  const a = versionParts(version);
-  const b = versionParts(than);
-  if (a === null || b === null) return false;
-  for (let i = 0; i < 3; i++) {
-    if (a[i] !== b[i]) return (a[i] ?? 0) > (b[i] ?? 0);
-  }
-  return false;
-}
-function versionParts(version) {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  return match === null ? null : match.slice(1).map(Number);
-}
-
 // src/core/daemon/write-desk.ts
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomUUID as randomUUID4 } from "node:crypto";
 
 // src/core/delivery/harness-process.ts
 import { readFileSync, readlinkSync } from "node:fs";
@@ -1116,7 +1386,7 @@ var WriteDesk = class {
     const current = this.#current();
     if (current !== null) return this.#leaseAnswer(null, current.holder);
     const asked = request.token;
-    const token = asked === void 0 || this.#issued.has(asked) ? randomUUID3() : asked;
+    const token = asked === void 0 || this.#issued.has(asked) ? randomUUID4() : asked;
     this.#lease = {
       token,
       holder: request.holder,
@@ -1125,7 +1395,7 @@ var WriteDesk = class {
       pending: 0,
       releasing: false
     };
-    remember(this.#issued, token);
+    remember2(this.#issued, token);
     return this.#leaseAnswer(token, null);
   }
   /** Spec 021 D22.2 (row 021-36): whether a client holds the lease now, its process alive. */
@@ -1143,7 +1413,7 @@ var WriteDesk = class {
     if (other !== null) return other;
     const refused = this.#unknownToken(request.token);
     if (refused !== null) {
-      remember(this.#withdrawn, request.token);
+      remember2(this.#withdrawn, request.token);
       return refused;
     }
     const lease = this.#lease;
@@ -1167,7 +1437,7 @@ var WriteDesk = class {
       lease.pending++;
       if (request.release) lease.releasing = true;
     }
-    const requestId = randomUUID3();
+    const requestId = randomUUID4();
     const state = { written: null, error: null };
     this.#writes.set(requestId, state);
     for (const old of this.#writes.keys()) {
@@ -1250,7 +1520,7 @@ function writeAnswer(requestId, state) {
     error: state.error
   };
 }
-function remember(set, value) {
+function remember2(set, value) {
   set.add(value);
   for (const old of set) {
     if (set.size <= REMEMBERED2) break;
@@ -1259,307 +1529,104 @@ function remember(set, value) {
 }
 
 // src/core/daemon/handlers.ts
-var MAX_REQUESTS = 32;
-function pingAnswer(context, recorded) {
-  return {
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    ok: true,
-    type: "ping",
-    pid: process.pid,
-    worktreeId: context.worktreeId,
-    root: context.root,
-    squealVersion: context.squealVersion,
-    phase: context.phase(),
-    startedAt: context.startedAt,
-    ...recorded.length === 0 ? {} : { recorded }
-  };
-}
-function atAnswer(context, request) {
-  const desk = context.commitDesk;
-  if (desk === void 0) return errorResponse("this daemon serves no commit worktree");
-  if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-  context.onActivity();
-  if (request.type === "commit-wake") return desk.wake();
-  return request.type === "commit-ask" ? desk.ask(request) : desk.read(request);
-}
-function createHandlers(context) {
-  const requests = /* @__PURE__ */ new Map();
-  const slowRequests = /* @__PURE__ */ new Map();
-  const groups = groupRequests(context.requestGroup, MAX_REQUESTS, context.mainStep);
-  const syncRequests = /* @__PURE__ */ new Map();
-  const holdRequests = /* @__PURE__ */ new Map();
-  const sleepRequests = /* @__PURE__ */ new Map();
-  const { requestWrite, storeSchema } = context;
-  const writes = requestWrite === void 0 || storeSchema === void 0 ? null : new WriteDesk({ worktreeId: context.worktreeId, storeSchema, requestWrite });
-  const { requestImport, requestKeep, worktreeId } = context;
-  const imports = requestImport === void 0 || storeSchema === void 0 ? null : new RequestDesk({ type: "import", worktreeId, storeSchema, run: requestImport });
-  const keeps = requestKeep === void 0 || storeSchema === void 0 ? null : new RequestDesk({
-    type: "keep",
-    worktreeId,
-    storeSchema,
-    run: requestKeep,
-    // Review 0.1.450 B2: a lost answer is asked again by the gate's own id.
-    idOf: (request) => request.id,
-    remembered: KEEPS_REMEMBERED
-  });
-  const runAll = (requestId, state) => {
-    const answer2 = {
-      schemaVersion: PAYLOAD_SCHEMA_VERSION,
-      ok: true,
-      type: "run-all",
-      requestId,
-      error: state.error
-    };
-    if (state.checkpoint === null) return { ...answer2, checkpoint: null };
-    const { owner, coveredId, ...checkpoint } = state.checkpoint;
-    return { ...answer2, checkpoint, owner, ...coveredId === void 0 ? {} : { coveredId } };
-  };
-  const runSlow = (requestId, state) => ({
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    ok: true,
-    type: "run-slow",
-    requestId,
-    requested: state.requested,
-    error: state.error
-  });
-  const sync = (requestId, state) => ({
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    ok: true,
-    type: "sync",
-    requestId,
-    revision: state.revision,
-    error: state.error,
-    moves: true,
-    incarnation: daemonIncarnation(context),
-    ...state.readers === null ? {} : { readers: state.readers }
-  });
-  const hold = (requestId, state) => ({
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    ok: true,
-    type: "hold",
-    requestId,
-    settled: state.holding !== null || state.error !== null,
-    holding: state.holding,
-    error: state.error
-  });
-  const remoteSleep = (requestId, state) => ({
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    ok: true,
-    type: "remote-sleep",
-    requestId,
-    settled: state.outcome !== null || state.error !== null,
-    outcome: state.outcome,
-    error: state.error
-  });
-  return (request) => {
-    if (isWriteRequest(request)) {
-      return writes?.answer(request, context.phase()) ?? errorResponse(NO_WRITES);
-    }
-    if (isDeskRequest(request)) return deskAnswer(request, { imports, keeps }, context.phase());
-    switch (request.type) {
-      case "ping":
-        return pingAnswer(context, groups.recorded());
-      case "nudge":
-        context.onActivity();
-        context.onNudge?.();
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "nudge" };
-      case "retry":
-        context.onActivity();
-        context.requestRetries?.().catch(() => {
-        });
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "retry" };
-      case "run-all": {
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        context.onActivity();
-        const requestId = randomUUID4();
-        const state = { checkpoint: null, error: null };
-        remember2(requests, requestId, state);
-        const full = {
-          force: request.force === true,
-          observeIgnored: request.observeIgnored === true,
-          ...request.lane === void 0 ? {} : { lane: request.lane }
-        };
-        context.requestFullSuite(full).then(
-          (checkpoint) => {
-            state.checkpoint = checkpoint;
-          },
-          (error) => {
-            state.error = error instanceof Error ? error.message : String(error);
-          }
-        );
-        return runAll(requestId, state);
-      }
-      case "run-all-status": {
-        const state = requests.get(request.requestId);
-        if (state === void 0) return errorResponse(`unknown request id ${request.requestId}`);
-        return runAll(request.requestId, state);
-      }
-      case "run-slow": {
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        context.onActivity();
-        const requestId = randomUUID4();
-        const state = { requested: null, error: null };
-        remember2(slowRequests, requestId, state);
-        const request2 = context.requestSlowSuite?.() ?? Promise.reject(new Error(SLOW_NOT_SUPPORTED));
-        request2.then(
-          (requested) => {
-            state.requested = requested;
-          },
-          (error) => {
-            state.error = error instanceof Error ? error.message : String(error);
-          }
-        );
-        return runSlow(requestId, state);
-      }
-      case "run-slow-status": {
-        const state = slowRequests.get(request.requestId);
-        if (state === void 0) return errorResponse(`unknown request id ${request.requestId}`);
-        return runSlow(request.requestId, state);
-      }
-      case "run-group":
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        context.onActivity();
-        return groups.start(request.group);
-      case "run-group-paths":
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        context.onActivity();
-        return groups.start(request.group, request.paths, narrowOptionsOf(request));
-      case "run-group-status":
-        return groups.status(request.requestId) ?? errorResponse(`unknown request id ${request.requestId}`);
-      // Row 023-34 (T1): it only takes queued files out, so a stopping daemon takes it too.
-      case "commit-ask":
-      case "commit-read":
-      case "commit-wake":
-        return atAnswer(context, request);
-      case "sync": {
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        if (context.requestSync === void 0) return errorResponse("this daemon cannot sync");
-        context.onActivity();
-        const requestId = randomUUID4();
-        const state = { revision: null, readers: null, error: null };
-        remember2(syncRequests, requestId, state);
-        context.requestSync(request.paths, request.read).then(
-          (answer2) => {
-            state.revision = answer2.revision;
-            state.readers = answer2.readers ?? null;
-          },
-          (error) => {
-            state.error = error instanceof Error ? error.message : String(error);
-          }
-        );
-        return sync(requestId, state);
-      }
-      case "sync-status": {
-        const state = syncRequests.get(request.requestId);
-        if (state === void 0) return errorResponse(`unknown request id ${request.requestId}`);
-        return sync(request.requestId, state);
-      }
-      case "hold": {
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        if (context.requestHold === void 0) return errorResponse("this daemon cannot hold");
-        const requestId = randomUUID4();
-        const state = { holding: null, error: null };
-        remember2(holdRequests, requestId, state);
-        context.requestHold().then(
-          (holding) => {
-            state.holding = holding;
-          },
-          (error) => {
-            state.error = error instanceof Error ? error.message : String(error);
-          }
-        );
-        return hold(requestId, state);
-      }
-      case "hold-status": {
-        const state = holdRequests.get(request.requestId);
-        if (state === void 0) return errorResponse(`unknown request id ${request.requestId}`);
-        return hold(request.requestId, state);
-      }
-      case "remote-sleep": {
-        if (context.phase() === "stopping") return errorResponse("daemon is stopping");
-        if (context.requestRemoteSleep === void 0) {
-          return errorResponse("this daemon has no remote lane to sleep");
-        }
-        const requestId = randomUUID4();
-        const state = { outcome: null, error: null };
-        remember2(sleepRequests, requestId, state);
-        context.requestRemoteSleep().then(
-          (outcome) => {
-            state.outcome = outcome;
-          },
-          (error) => {
-            state.error = error instanceof Error ? error.message : String(error);
-          }
-        );
-        return remoteSleep(requestId, state);
-      }
-      case "remote-sleep-status": {
-        const state = sleepRequests.get(request.requestId);
-        if (state === void 0) return errorResponse(`unknown request id ${request.requestId}`);
-        return remoteSleep(request.requestId, state);
-      }
-      case "resume":
-        if (context.requestResume === void 0) return errorResponse("this daemon cannot hold");
-        context.requestResume().catch(() => {
-        });
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "resume" };
-      case "promote":
-        if (context.requestPromotion === void 0)
-          return errorResponse("this daemon cannot promote");
-        context.onActivity();
-        context.requestPromotion(
-          request.testFiles,
-          request.withinMs,
-          request.wakeCatchUp,
-          request.selected
-        ).catch(() => {
-        });
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "promote" };
-      case "focus":
-        if (context.requestFocus === void 0) return errorResponse("this daemon cannot focus");
-        context.onActivity();
-        context.requestFocus(request.testFiles, request.texts, request.withinMs).catch(() => {
-        });
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "focus" };
-      case "stop":
-        context.onStop();
-        return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type: "stop" };
-      case "step-down": {
-        const steppingDown = isNewerVersion(request.version, context.squealVersion);
-        if (steppingDown) context.onStepDown(request.version);
-        return {
-          schemaVersion: PAYLOAD_SCHEMA_VERSION,
-          ok: true,
-          type: "step-down",
-          squealVersion: context.squealVersion,
-          steppingDown
-        };
-      }
-    }
-  };
-}
-var NO_WRITES = "this daemon takes no writes";
-function isDeskRequest(request) {
-  return isImportRequest(request) || isKeepRequest(request);
-}
-function deskAnswer(request, desks, phase2) {
-  const { imports, keeps } = desks;
-  if (isImportRequest(request)) {
-    if (imports === null) return errorResponse(NO_IMPORTS);
-    return request.type === "import" ? imports.take(request, phase2) : imports.status(request.requestId);
-  }
-  if (keeps === null) return errorResponse(NO_KEEPS);
-  return request.type === "keep" ? keeps.take(request, phase2) : keeps.status(request.requestId);
-}
-var NO_IMPORTS = "this daemon takes no imports";
-var NO_KEEPS = "this daemon takes no kept files";
 var KEEPS_REMEMBERED = 1024;
-function remember2(requests, requestId, state) {
-  requests.set(requestId, state);
-  for (const old of requests.keys()) {
-    if (requests.size <= MAX_REQUESTS) break;
-    requests.delete(old);
+function createHandlers(context) {
+  const { requestWrite, requestImport, requestKeep, storeSchema, worktreeId } = context;
+  const state = createSocketState({
+    groups: groupRequests(context.requestGroup, MAX_REQUESTS, context.mainStep),
+    writes: requestWrite === void 0 || storeSchema === void 0 ? null : new WriteDesk({ worktreeId, storeSchema, requestWrite }),
+    imports: requestImport === void 0 || storeSchema === void 0 ? null : new RequestDesk({ type: "import", worktreeId, storeSchema, run: requestImport }),
+    keeps: requestKeep === void 0 || storeSchema === void 0 ? null : new RequestDesk({
+      type: "keep",
+      worktreeId,
+      storeSchema,
+      run: requestKeep,
+      // Review 0.1.450 B2: a lost answer is asked again by the gate's own id.
+      idOf: (request) => request.id,
+      remembered: KEEPS_REMEMBERED
+    })
+  });
+  return (request) => dispatchSocketRequest(request, context, state);
+}
+
+// src/core/daemon/requests-port.ts
+var PORT_METHODS = {
+  onActivity: { kind: "tell" },
+  onNudge: { kind: "tell" },
+  onStop: { kind: "tell" },
+  onStepDown: { kind: "tell" },
+  commitAsk: { kind: "tell" },
+  requestRetries: { kind: "send" },
+  requestPromotion: { kind: "send" },
+  requestFocus: { kind: "send" },
+  requestResume: { kind: "send" },
+  requestFullSuite: { kind: "ask" },
+  requestSlowSuite: { kind: "ask" },
+  requestSync: { kind: "ask" },
+  requestGroup: { kind: "ask", missing: GROUP_NOT_SUPPORTED },
+  requestHold: { kind: "ask", missing: "this daemon cannot hold" },
+  requestRemoteSleep: { kind: "ask", missing: "this daemon has no remote lane to sleep" },
+  requestWrite: { kind: "ask", missing: "this daemon takes no writes" },
+  requestImport: { kind: "ask", missing: "this daemon takes no imports" },
+  requestKeep: { kind: "ask", missing: "this daemon takes no kept files" }
+};
+
+// src/core/daemon/requests-rpc.ts
+function rpcClient(post2) {
+  let nextId = 1;
+  const pending = /* @__PURE__ */ new Map();
+  const port2 = {};
+  for (const [method, rule] of Object.entries(PORT_METHODS)) {
+    if (rule.kind === "tell") {
+      port2[method] = (...args) => {
+        post2({ type: "call", method, id: null, args, sentAt: Date.now() });
+      };
+    } else if (rule.kind === "send") {
+      port2[method] = (...args) => {
+        post2({ type: "call", method, id: null, args, sentAt: Date.now() });
+        return Promise.resolve();
+      };
+    } else {
+      port2[method] = (...rawArgs) => new Promise((resolve, reject) => {
+        const id = nextId++;
+        const args = [...rawArgs];
+        let progress = null;
+        let slots = null;
+        for (let i = 0; i < args.length; i += 1) {
+          const arg = args[i];
+          if (typeof arg !== "function") continue;
+          progress ??= {};
+          slots ??= [];
+          progress[i] = arg;
+          slots.push(i);
+          args[i] = void 0;
+        }
+        pending.set(id, { resolve, reject, progress });
+        post2({
+          type: "call",
+          method,
+          id,
+          args,
+          ...slots === null ? {} : { progress: slots },
+          sentAt: Date.now()
+        });
+      });
+    }
   }
+  return {
+    port: port2,
+    settle(reply) {
+      if (reply.type === "progress") {
+        pending.get(reply.id)?.progress?.[reply.slot]?.(reply.event);
+        return;
+      }
+      const entry = pending.get(reply.id);
+      pending.delete(reply.id);
+      if (entry === void 0) return;
+      if (reply.ok) entry.resolve(reply.value);
+      else entry.reject(new Error(reply.error));
+    }
+  };
 }
 
 // src/core/daemon/server.ts
@@ -1659,104 +1726,25 @@ var port = parentPort;
 if (port === null) throw new Error("squeal front desk: not a worker thread");
 var post = (message) => port.postMessage(message);
 var phase = "starting";
-var waiting = /* @__PURE__ */ new Map();
-var waitingSlow = /* @__PURE__ */ new Map();
-var waitingGroup = /* @__PURE__ */ new Map();
 var steps = new MainSteps();
-var waitingSync = /* @__PURE__ */ new Map();
-var waitingHold = /* @__PURE__ */ new Map();
-var waitingSleep = /* @__PURE__ */ new Map();
-var waitingWrite = /* @__PURE__ */ new Map();
-var waitingImport = /* @__PURE__ */ new Map();
-var waitingKeep = /* @__PURE__ */ new Map();
+var rpc = rpcClient((call) => post(call));
 var server = null;
 var commitDesk = null;
 function bind(identity) {
-  commitDesk = identity.commit === true ? new CommitDesk(
-    (request) => post({ type: "commit-ask", request }),
-    (request) => post({ type: "commit-ask", request })
-  ) : null;
+  const { commitAsk, requestWrite, requestImport, requestKeep, ...common } = rpc.port;
+  commitDesk = identity.commit === true ? new CommitDesk(commitAsk, commitAsk) : null;
   const handle = createHandlers({
+    ...common,
     worktreeId: identity.worktreeId,
     root: identity.root,
     squealVersion: identity.squealVersion,
     startedAt: identity.startedAt,
     token: identity.token,
     phase: () => phase,
-    requestFullSuite: (request) => new Promise((resolve, reject) => {
-      const id = randomUUID5();
-      waiting.set(id, { resolve, reject });
-      post({ type: "run-all", id, request });
-    }),
-    requestSlowSuite: () => new Promise((resolve, reject) => {
-      const id = randomUUID5();
-      waitingSlow.set(id, { resolve, reject });
-      post({ type: "run-slow", id });
-    }),
-    requestGroup: (group, held, paths, options) => new Promise((resolve, reject) => {
-      const id = randomUUID5();
-      waitingGroup.set(id, { resolve, reject, held });
-      const narrow = {
-        ...paths === void 0 ? {} : { paths },
-        ...options === void 0 ? {} : { options }
-      };
-      post({ type: "run-group", id, group, ...narrow });
-    }),
     mainStep: () => steps.current(),
-    requestSync: (paths, read) => new Promise((resolve, reject) => {
-      const id = randomUUID5();
-      waitingSync.set(id, { resolve, reject });
-      post({
-        type: "sync",
-        id,
-        ...paths === void 0 ? {} : { paths },
-        ...read === "snapshot" ? { read } : {}
-      });
-    }),
-    requestHold: () => new Promise((resolve, reject) => {
-      const id = randomUUID5();
-      waitingHold.set(id, { resolve, reject });
-      post({ type: "hold", id });
-    }),
-    requestResume: async () => post({ type: "resume" }),
-    requestRemoteSleep: () => new Promise((resolve, reject) => {
-      const id = randomUUID5();
-      waitingSleep.set(id, { resolve, reject });
-      post({ type: "remote-sleep", id });
-    }),
-    onActivity: () => post({ type: "activity" }),
-    onNudge: () => post({ type: "nudge" }),
-    requestRetries: async () => post({ type: "retry" }),
-    requestPromotion: async (testFiles, withinMs, wakeCatchUp, selected) => post({
-      type: "promote",
-      testFiles,
-      withinMs,
-      ...wakeCatchUp ? { wakeCatchUp } : {},
-      ...selected === void 0 ? {} : { selected }
-    }),
-    requestFocus: async (testFiles, texts, withinMs) => post({ type: "focus", testFiles, texts, withinMs }),
-    onStop: () => post({ type: "stop" }),
-    onStepDown: (version) => post({ type: "step-down", version }),
     // Row 023-40c: a commit daemon's asks, answered here from the main thread's last snapshot.
     ...commitDesk === null ? {} : { commitDesk },
-    ...identity.storeSchema === void 0 ? {} : {
-      storeSchema: identity.storeSchema,
-      requestWrite: (batch) => new Promise((resolve, reject) => {
-        const id = randomUUID5();
-        waitingWrite.set(id, { resolve, reject });
-        post({ type: "write", id, batch, queuedAt: Date.now() });
-      }),
-      requestImport: (request) => new Promise((resolve) => {
-        const id = randomUUID5();
-        waitingImport.set(id, resolve);
-        post({ type: "import", id, request });
-      }),
-      requestKeep: (request) => new Promise((resolve) => {
-        const id = randomUUID5();
-        waitingKeep.set(id, resolve);
-        post({ type: "keep", id, request });
-      })
-    }
+    ...identity.storeSchema === void 0 ? {} : { storeSchema: identity.storeSchema, requestWrite, requestImport, requestKeep }
   });
   createDaemonServer(identity.socketPath, handle).then(
     (bound) => {
@@ -1784,73 +1772,13 @@ function receive(message) {
     case "commit-state":
       commitDesk?.set(message.snapshot);
       return;
-    case "run-all-result": {
-      const entry = waiting.get(message.id);
-      waiting.delete(message.id);
-      if (message.checkpoint !== null) entry?.resolve(message.checkpoint);
-      else entry?.reject(new Error(message.error ?? "run --all failed"));
-      return;
-    }
-    case "run-slow-result": {
-      const entry = waitingSlow.get(message.id);
-      waitingSlow.delete(message.id);
-      if (message.requested !== null) entry?.resolve(message.requested);
-      else entry?.reject(new Error(message.error ?? "run --slow failed"));
-      return;
-    }
-    case "run-group-result": {
-      const entry = waitingGroup.get(message.id);
-      waitingGroup.delete(message.id);
-      if (message.error === null) entry?.resolve(message.requested);
-      else entry?.reject(new Error(message.error));
-      return;
-    }
-    case "run-group-held":
-      waitingGroup.get(message.id)?.held(message.holder);
-      return;
     case "main-step":
       steps.set(message.operation, message.since);
       return;
-    case "sync-result": {
-      const entry = waitingSync.get(message.id);
-      waitingSync.delete(message.id);
-      if (message.answer !== null) entry?.resolve(message.answer);
-      else entry?.reject(new Error(message.error ?? "sync failed"));
+    case "reply":
+    case "progress":
+      rpc.settle(message);
       return;
-    }
-    case "hold-result": {
-      const entry = waitingHold.get(message.id);
-      waitingHold.delete(message.id);
-      if (message.holding !== null) entry?.resolve(message.holding);
-      else entry?.reject(new Error(message.error ?? "hold failed"));
-      return;
-    }
-    case "remote-sleep-result": {
-      const entry = waitingSleep.get(message.id);
-      waitingSleep.delete(message.id);
-      if (message.outcome !== null) entry?.resolve(message.outcome);
-      else entry?.reject(new Error(message.error ?? "remote sleep failed"));
-      return;
-    }
-    case "write-result": {
-      const entry = waitingWrite.get(message.id);
-      waitingWrite.delete(message.id);
-      if (message.error === null) entry?.resolve();
-      else entry?.reject(new Error(message.error));
-      return;
-    }
-    case "import-result": {
-      const resolve = waitingImport.get(message.id);
-      waitingImport.delete(message.id);
-      resolve?.(message.outcome);
-      return;
-    }
-    case "keep-result": {
-      const resolve = waitingKeep.get(message.id);
-      waitingKeep.delete(message.id);
-      resolve?.(message.outcome);
-      return;
-    }
     case "close":
       phase = "stopping";
       void (server?.close() ?? Promise.resolve()).catch((error) => console.error(`squeal front desk: ${String(error)}`)).then(() => post({ type: "closed" }));
