@@ -64249,12 +64249,18 @@ function runnerHostGone(adapter) {
   return gone2.has(adapter);
 }
 async function startHostProxy(options) {
+  const { signal: signal3, channel: channel2 } = options;
+  const kill = () => channel2.kill();
+  if (signal3?.aborted) kill();
+  else signal3?.addEventListener("abort", kill, { once: true });
   const proxy2 = new HostProxy(options);
   try {
     await proxy2.start();
   } catch (error) {
     await proxy2.close();
-    throw error;
+    throw signal3?.aborted ? new Error("the runner host's start was aborted", { cause: error }) : error;
+  } finally {
+    signal3?.removeEventListener("abort", kill);
   }
   return proxy2;
 }
@@ -81474,7 +81480,7 @@ var init_daemon_loop = __esm({
 function pytestEnvironmentTopic(project) {
   return `pytest-environment:${project.name}`;
 }
-function createHostedNodeTest(host, project, options) {
+function createHostedNodeTest(host, project, options, signal3) {
   const { coverage } = options;
   return hosted(host, "node-test", options.root, {
     options: {
@@ -81493,7 +81499,8 @@ function createHostedNodeTest(host, project, options) {
       ...options.inputs === void 0 ? {} : { inputs: options.inputs() }
     }),
     ...options.note === void 0 ? {} : { note: options.note },
-    ...coverage === void 0 ? {} : { coverage: coverage.collected }
+    ...coverage === void 0 ? {} : { coverage: coverage.collected },
+    ...signal3 === void 0 ? {} : { signal: signal3 }
   });
 }
 function createHostedPytest(host, project, options) {
@@ -81688,7 +81695,7 @@ function nodeTestRunner(project, options) {
     start: remoteStart(project, adapterOptions)
   }) ?? runner;
 }
-function localNodeTestAdapter(project, options) {
+function localNodeTestAdapter(project, options, signal3) {
   const adapterOptions = {
     root: options.root,
     note: options.note,
@@ -81697,7 +81704,7 @@ function localNodeTestAdapter(project, options) {
     ...options.inputs === void 0 ? {} : { inputs: options.inputs },
     ...options.childEnv === void 0 ? {} : { childEnv: options.childEnv }
   };
-  return options.host === void 0 ? createNodeTestAdapter(project, adapterOptions) : createHostedNodeTest(options.host, project, adapterOptions);
+  return options.host === void 0 ? createNodeTestAdapter(project, adapterOptions) : createHostedNodeTest(options.host, project, adapterOptions, signal3);
 }
 function remoteStart(project, options) {
   return {
@@ -90529,7 +90536,7 @@ __export(vitest_host_exports, {
   hostedOptions: () => hostedOptions,
   vitestInstances: () => vitestInstances
 });
-function createHostedVitest(launch, version2, options, deadlines) {
+function createHostedVitest(launch, version2, options, deadlines, signal3) {
   const { coverage } = options;
   return startHostProxy({
     channel: spawnRunnerHost(launch, options.root, "vitest"),
@@ -90539,7 +90546,8 @@ function createHostedVitest(launch, version2, options, deadlines) {
     ...options.note === void 0 ? {} : { note: options.note },
     ...options.optimizer === void 0 ? {} : { optimizer: options.optimizer },
     ...coverage === void 0 ? {} : { coverage: coverage.collected },
-    ...deadlines === void 0 ? {} : { deadlines }
+    ...deadlines === void 0 ? {} : { deadlines },
+    ...signal3 === void 0 ? {} : { signal: signal3 }
   });
 }
 function hostedOptions(options) {
@@ -90563,7 +90571,7 @@ function vitestInstances(launch, version2, inProcess) {
   if (launch === void 0) return { hosted: false, create: inProcess, recovery: {} };
   return {
     hosted: true,
-    create: (options) => createHostedVitest(launch, version2, options),
+    create: (options, signal3) => createHostedVitest(launch, version2, options, void 0, signal3),
     recovery: { gone: runnerHostGone }
   };
 }
@@ -95132,7 +95140,9 @@ function createDormantListing(options) {
       if (refused !== null) throw new NoListing(refused);
       const permit = await waitForPermit(options, clock, signal3);
       try {
+        unlessAborted(signal3);
         const listing = await listWithin(options, clock, signal3, opened3(policy));
+        unlessAborted(signal3);
         options.log(
           `dormant listing: ${listing.testFiles.length} test files in ${clock.now() - began} ms`
         );
@@ -95174,12 +95184,13 @@ async function waitForPermit(options, clock, signal3) {
 }
 async function listWithin(options, clock, signal3, projects2) {
   const { deadlineMs, closeMs } = DORMANT_LISTING_BOUNDS;
+  unlessAborted(signal3);
   const ended2 = new AbortController();
   const stop2 = () => ended2.abort();
   signal3.addEventListener("abort", stop2, { once: true });
   const starts = [
-    ...options.vitest === void 0 ? [] : [options.vitest()],
-    ...projects2.map((project) => options.nodeTest(project))
+    ...options.vitest === void 0 ? [] : [options.vitest(ended2.signal)],
+    ...projects2.map((project) => options.nodeTest(project, ended2.signal))
   ];
   const cut = clock.sleep(deadlineMs, ended2.signal).then(() => {
     throw new NoListing(signal3.aborted ? "aborted" : `the deadline of ${deadlineMs} ms passed`);
@@ -95235,6 +95246,9 @@ function merged3(parts3) {
     testFiles: parts3.flatMap((part2) => part2.listing.testFiles),
     omitted: parts3.reduce((sum3, part2) => sum3 + part2.listing.omitted, 0)
   };
+}
+function unlessAborted(signal3) {
+  if (signal3.aborted) throw new NoListing("aborted");
 }
 function reason(error) {
   return error instanceof Error ? error.message : String(error);
@@ -95307,6 +95321,7 @@ function dormantListingFor(options) {
       return null;
     }
     const listing = await list3(AbortSignal.any([signal3, options.exit]));
+    if (signal3.aborted || options.exit.aborted) return null;
     if (listing === null || recorded2 === null) return listing;
     const local3 = coreEnvironmentInputs({
       squealVersion: options.squealVersion,
@@ -126113,13 +126128,17 @@ var Daemon = class {
       this.#listing = await this.#dormantListing(
         remote,
         host,
-        () => vitest.create({
-          ...vitestOptions,
-          // D27.5: what the listing's adapter tells goes to the log, no note.
-          note: this.#log,
-          optimizer: (projects2) => this.#optimizerOff(projects2),
-          childEnv: this.#children.envFor("vitest")
-        })
+        (signal3) => vitest.create(
+          {
+            ...vitestOptions,
+            // D27.5: what the listing's adapter tells goes to the log, no note.
+            note: this.#log,
+            optimizer: (projects2) => this.#optimizerOff(projects2),
+            childEnv: this.#children.envFor("vitest")
+          },
+          // D27.4 (review 0.1.680): the listing's deadline or abort ends a host still starting.
+          signal3
+        )
       );
       const nodeTestRunners = nodeTest.createNodeTestRunnerSet(() => this.#policy.nodeTest, {
         root,
@@ -126713,15 +126732,19 @@ var Daemon = class {
       list: () => createDormantListing2({
         policy: () => this.#policy,
         ...runner.runsVitest(root, this.#policy) ? { vitest } : {},
-        nodeTest: (project) => nodeTest.localNodeTestAdapter(project, {
-          root,
-          tempDir: this.opened.scratch.tempDir,
-          childEnv: this.#children.env,
-          tierSize: () => this.#policy.runner.tierSize,
-          inputs: () => this.#policy.inputs,
-          note: this.#log,
-          ...host === void 0 ? {} : { host }
-        }),
+        nodeTest: (project, signal3) => nodeTest.localNodeTestAdapter(
+          project,
+          {
+            root,
+            tempDir: this.opened.scratch.tempDir,
+            childEnv: this.#children.env,
+            tierSize: () => this.#policy.runner.tierSize,
+            inputs: () => this.#policy.inputs,
+            note: this.#log,
+            ...host === void 0 ? {} : { host }
+          },
+          signal3
+        ),
         permitDir: slowSlotDir(this.options.env),
         owner: { pid: process.pid, worktreeId },
         log: this.#log
