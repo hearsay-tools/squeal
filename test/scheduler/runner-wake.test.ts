@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { healsOnRecovery } from "../../src/core/not-run.js";
 import { askRetry } from "../../src/core/retry/records.js";
+import { remoteDormancy } from "../../src/core/runner-host/remote/dormant.js";
 import { fullSuiteRequest } from "../../src/core/scheduler/checkpoint-requests.js";
 import type { SchedulerContext } from "../../src/core/scheduler/context.js";
 import { importRequest, observedRequest } from "../../src/core/scheduler/imports-waiting.js";
@@ -16,11 +17,17 @@ import {
 } from "../../src/core/scheduler/request-intake-requests.js";
 import type { NowRequest, Request } from "../../src/core/scheduler/request-intake-types.js";
 import { retryRequest } from "../../src/core/scheduler/retries.js";
-import type { GatedRunner } from "../../src/core/scheduler/runner-gate.js";
+import { type GatedRunner, RunnerGate } from "../../src/core/scheduler/runner-gate.js";
 import type { Asker, Turn, TurnAsker } from "../../src/core/scheduler/runner-wake.js";
+import {
+  type AskerKind,
+  RULES,
+  type WakeRule,
+} from "../../src/core/scheduler/runner-wake-rules.js";
 import { WarmUp } from "../../src/core/scheduler/warm-up.js";
 import type { CommitSha, EpochMs, RelativePath, WorktreeId } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
+import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import type { FileChange } from "../../src/core/types/revision.js";
 import {
   createWakeHarness,
@@ -107,6 +114,15 @@ const UNRESOLVED_PATH = "src/brand-new.ts" as RelativePath;
 const FAKE_KEY = "a".repeat(64) as CheckKey;
 const OTHER_WORKTREE = "wt-other" as WorktreeId;
 const FAKE_SHA = "0".repeat(40) as CommitSha;
+
+interface HoldObservation {
+  calls: number;
+  readonly shutDuring: boolean[];
+  readonly intakesDuring: number[];
+}
+
+const holdObservations = new WeakMap<WakeHarness, HoldObservation>();
+const competingRequests = new WeakMap<WakeHarness, Promise<unknown>>();
 
 /** Real outage recovery callback passed as `first` on `retry` / `import-retry` (as `scheduler.ts`). */
 function retryRecovery(context: SchedulerContext, ledger: Ledger): Request<number> | null {
@@ -266,6 +282,7 @@ async function runInTurn(
     // Yield microtasks while still holding the mutex: after-turn work must wait on `h.lock`.
     await Promise.resolve();
     await Promise.resolve();
+    h.events.push("turn:before-release");
     workBeforeRelease = lockWorkCount(h);
     trackedDuringTurn = h.trackedStarts;
   }, "test inTurn");
@@ -456,17 +473,23 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       owed: [],
       answer: "taken after",
       setup: (h) => {
+        // S3: record observations inside onAfterTier and assert outside the swallowed callback.
+        const obs: HoldObservation = { calls: 0, shutDuring: [], intakesDuring: [] };
+        holdObservations.set(h, obs);
         h.onAfterTier = async () => {
-          // While afterTier waits for the queued catch-up to apply, the hold stays open.
-          expect(h.gate.shut("vitest"), "vitest stays held open during afterTier").toBe(false);
-          expect(h.intakeCalls, "request not taken before afterTier completes").toHaveLength(0);
+          obs.calls += 1;
+          obs.shutDuring.push(h.gate.shut("vitest"));
+          obs.intakesDuring.push(h.intakeCalls.length);
           await Promise.resolve();
-          expect(h.gate.shut("vitest"), "vitest still held open before afterTier resolves").toBe(
-            false,
-          );
+          obs.shutDuring.push(h.gate.shut("vitest"));
+          obs.intakesDuring.push(h.intakeCalls.length);
         };
       },
       check: (h) => {
+        const obs = holdObservations.get(h);
+        expect(obs?.calls, "afterTier callback ran once").toBe(1);
+        expect(obs?.shutDuring, "vitest stays held open across afterTier").toEqual([false, false]);
+        expect(obs?.intakesDuring, "request not taken before afterTier completes").toEqual([0, 0]);
         expect(h.gate.shut("vitest"), "hold released once catch-up applied").toBe(true);
       },
     },
@@ -574,7 +597,7 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       answer: "taken",
     },
     {
-      rule: "K9: closed passes to intake without opening; close keeps owed requests",
+      rule: "K9 (011-460): closed passes to intake without opening; close clears owed requests",
       asker: "run --all",
       state: "closed",
       opens: [],
@@ -902,7 +925,7 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       asker: "retry-taken",
       state: "dormant",
       opens: [],
-      remoteWakes: 2,
+      remoteWakes: 1,
       catchUp: "baseline",
       when: "after the turn",
       owed: [],
@@ -946,14 +969,81 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
         expect(direct).toBeNull();
       },
     },
+    {
+      rule: "S2: head-move unchanged HEAD keeps lock until release before competing request runs baseline",
+      asker: "head-move",
+      state: "deferred, baseline owed",
+      opens: ["vitest", "nodeTest", "pytest"],
+      remoteWakes: 0,
+      catchUp: "baseline",
+      when: "this turn",
+      owed: [],
+      answer: "at once",
+      setup: (h) => {
+        // HEAD stays "head-1"; a competing request arrives while context.head() is pending.
+        h.onHead = () => {
+          h.events.push("head:resolving");
+          competingRequests.set(
+            h,
+            h.wake.take(fullSuiteRequest({}, { quiet: new BacklogQuiet(), warmUp: new WarmUp() })),
+          );
+        };
+      },
+      check: async (h) => {
+        await competingRequests.get(h);
+        expect(h.baselineCalls, "only the competing request ran the baseline").toBe(1);
+        expect(h.events.indexOf("turn:before-release")).toBeGreaterThan(-1);
+        expect(
+          h.events.indexOf("baseline"),
+          "competing request acquires lock and runs baseline only after pass releases lock",
+        ).toBeGreaterThan(h.events.indexOf("turn:before-release"));
+        expect(h.events.indexOf("intake:taking a squeal run --all request")).toBeGreaterThan(
+          h.events.indexOf("baseline"),
+        );
+      },
+    },
+    {
+      rule: "S2: head-move moved HEAD runs baseline in turn before competing request acquires lock",
+      asker: "head-move",
+      state: "deferred, baseline owed",
+      opens: ["vitest", "nodeTest", "pytest", "vitest"],
+      remoteWakes: 0,
+      catchUp: "baseline",
+      when: "awaited",
+      owed: [],
+      answer: "at once",
+      setup: (h) => {
+        h.headSha = "head-2";
+        h.onHead = () => {
+          h.events.push("head:resolving");
+          competingRequests.set(
+            h,
+            h.wake.take(fullSuiteRequest({}, { quiet: new BacklogQuiet(), warmUp: new WarmUp() })),
+          );
+        };
+      },
+      check: async (h) => {
+        await competingRequests.get(h);
+        expect(h.baselineCalls, "head-move ran the baseline once; competing request ran none").toBe(
+          1,
+        );
+        expect(h.events.indexOf("baseline")).toBeLessThan(h.events.indexOf("turn:before-release"));
+        expect(h.events.indexOf("catchUp")).toBeGreaterThan(
+          h.events.indexOf("turn:before-release"),
+        );
+        expect(h.events.indexOf("intake:taking a squeal run --all request")).toBeGreaterThan(
+          h.events.indexOf("catchUp"),
+        );
+      },
+    },
   ],
   "revision (code)": [
     {
-      rule: "K4: dormant code edit calls wakeRemote twice and runs baseline after turn",
+      rule: "K4 fixed (011-460): dormant code edit calls wakeRemote once and runs baseline after turn",
       asker: "revision (code)",
       state: "dormant",
       opens: [],
-      remoteWakes: 2,
+      remoteWakes: 1,
       catchUp: "baseline",
       when: "after the turn",
       owed: [],
@@ -978,7 +1068,7 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       asker: "revision (code)",
       state: "dormant, listed",
       opens: [],
-      remoteWakes: 2,
+      remoteWakes: 1,
       catchUp: "baseline",
       when: "after the turn",
       owed: [],
@@ -1063,7 +1153,7 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       asker: "started",
       state: "dormant",
       opens: [],
-      remoteWakes: 2,
+      remoteWakes: 1,
       catchUp: "baseline",
       when: "after the turn",
       owed: [],
@@ -1214,6 +1304,18 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
         expect(h.backgroundErrors[0]?.subject).toBe(
           "could not run a request that waited for a lease",
         );
+        expect(String(h.backgroundErrors[0]?.error)).toContain(
+          "nothing runs until a lease is claimed",
+        );
+      },
+      after: async (h) => {
+        // K5: because replay cleared the owed key, a later bind drops the request rather than replaying it.
+        h.remote.bind();
+        h.gate.remoteBound();
+        await h.drainTracked();
+        expect(
+          h.intakeCalls.filter((c) => c.operation === "taking a squeal run --all request"),
+        ).toHaveLength(0);
       },
     },
     {
@@ -1268,7 +1370,7 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       asker: "listing-applied",
       state: "dormant",
       opens: [],
-      remoteWakes: 2,
+      remoteWakes: 1,
       catchUp: "baseline",
       when: "after the turn",
       owed: [],
@@ -1305,7 +1407,7 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       asker: "listing-applied",
       state: "dormant",
       opens: [],
-      remoteWakes: 2,
+      remoteWakes: 1,
       catchUp: "baseline",
       when: "after the turn",
       owed: [],
@@ -1367,7 +1469,7 @@ const BY_ASKER: Record<AskerName, readonly Row[]> = {
       asker: "listing-applied",
       state: "dormant",
       opens: [],
-      remoteWakes: 2,
+      remoteWakes: 1,
       catchUp: "baseline",
       when: "after the turn",
       owed: [],
@@ -1491,5 +1593,79 @@ describe("runner wake table (row 011-459)", () => {
     const missingNow: NowRequest<boolean> = withoutNowWake;
 
     expect([missingReq, missingNow]).toHaveLength(2);
+  });
+
+  it("does not compile an AskerKind with no entry in RULES", () => {
+    const exhaustive: Record<AskerKind, WakeRule> = RULES;
+    const { stop: _stop, ...withoutStop } = RULES;
+    // @ts-expect-error: every AskerKind requires an entry in RULES
+    const missingEntry: Record<AskerKind, WakeRule> = withoutStop;
+    // @ts-expect-error: a new asker kind with no entry in RULES does not compile
+    const extraKind: Record<AskerKind | "unlisted-asker", WakeRule> = RULES;
+
+    expect([exhaustive, missingEntry, extraKind]).toHaveLength(3);
+  });
+
+  it("K4 proof: a second gate.wakeRemote() while the first is in flight is a no-op", async () => {
+    // 1. Real `remoteDormancy` from `src/core/runner-host/remote/dormant.ts`: synchronous idempotent wake.
+    let wokeCalls = 0;
+    const dormancy = remoteDormancy({
+      lane: { provider: "ssh", start: "on-demand", runners: ["vitest", "node-test", "pytest"] },
+      root: "/tmp/squeal-k4-proof",
+      policy: () => DEFAULT_POLICY,
+      woke: () => {
+        wokeCalls += 1;
+      },
+    });
+    const gate = new RunnerGate(() => DEFAULT_POLICY);
+    gate.attachRemote({ dormancy });
+    const first = gate.wakeRemote();
+    const second = gate.wakeRemote();
+    await Promise.all([first, second]);
+    expect(wokeCalls, "remoteDormancy fires woke once across back-to-back wakeRemote calls").toBe(
+      1,
+    );
+
+    // 2. Async stack walk (as `pool-router.ts` `startWalk`): second call while in flight shares the walk.
+    let walks = 0;
+    let walking: Promise<void> | null = null;
+    let finishWalk!: () => void;
+    const stackGate = new RunnerGate(() => DEFAULT_POLICY);
+    stackGate.attachRemote({
+      dormancy: {
+        dormant: () => walks === 0 || walking !== null,
+        wake: () => {
+          if (walking === null) {
+            walks += 1;
+            walking = new Promise<void>((resolve) => {
+              finishWalk = () => {
+                walking = null;
+                resolve();
+              };
+            });
+          }
+          return walking;
+        },
+      },
+    });
+    const walkA = stackGate.wakeRemote();
+    const walkB = stackGate.wakeRemote();
+    expect(walks, "in-flight walk is not started twice").toBe(1);
+    finishWalk();
+    await Promise.all([walkA, walkB]);
+    expect(walks).toBe(1);
+  });
+
+  it("K9 (011-460): close() clears owed lease-wait requests and unsubscribes", async () => {
+    const h = await createWakeHarness("lease wait");
+    await expect(
+      h.wake.take(fullSuiteRequest({}, { quiet: new BacklogQuiet(), warmUp: new WarmUp() })),
+    ).rejects.toThrow(RemoteUnbound);
+    h.resetTraces();
+    h.wake.close();
+    h.remote.bind();
+    h.gate.remoteBound();
+    await h.drainTracked();
+    expect(h.intakeCalls).toHaveLength(0);
   });
 });

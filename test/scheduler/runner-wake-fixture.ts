@@ -133,6 +133,8 @@ export interface WakeHarness {
   policy: Policy;
   dirty: DirtyPaths | null;
   dormantListing: DormantListingCall | undefined;
+  /** Optional hook awaited inside `context.head()` before returning the current HEAD SHA. */
+  onHead?: (() => Promise<void> | void) | undefined;
   /** Optional hook awaited inside `work.afterTier` before completing the catch-up wait. */
   onAfterTier?: () => Promise<void> | void;
   /** Awaits all tracked background tasks started by `RunnerWake`. */
@@ -237,7 +239,7 @@ function buildContextAndLedger(
   worktreeId: WorktreeId,
   store: Store,
   getPolicy: () => Policy,
-  headSha: () => string,
+  readHead: () => Promise<{ head: string | null; dirty: boolean }>,
 ): { context: SchedulerContext; ledger: Ledger } {
   const hasher = createFsHasher(root, "sha1");
   const keys = new WorktreeKeys({
@@ -263,7 +265,7 @@ function buildContextAndLedger(
     },
     keys,
     hasher,
-    head: async () => ({ head: headSha(), dirty: false }),
+    head: readHead,
     now: () => Date.now(),
     note: () => {},
   } as unknown as SchedulerContext;
@@ -421,12 +423,18 @@ export async function createWakeHarness(state: WakeState): Promise<WakeHarness> 
   };
 
   let headSha = "head-1";
+  let onHead: (() => Promise<void> | void) | undefined;
   const { context, ledger } = buildContextAndLedger(
     root,
     worktreeId,
     store,
     () => currentPolicy,
-    () => headSha,
+    () => {
+      const hook = onHead?.();
+      if (hook !== undefined)
+        return Promise.resolve(hook).then(() => ({ head: headSha, dirty: false }));
+      return Promise.resolve({ head: headSha, dirty: false });
+    },
   );
   const tracked = new Set<Promise<unknown>>();
   const stubLane = {
@@ -464,6 +472,12 @@ export async function createWakeHarness(state: WakeState): Promise<WakeHarness> 
     },
     set headSha(value: string) {
       headSha = value;
+    },
+    get onHead() {
+      return onHead;
+    },
+    set onHead(value: (() => Promise<void> | void) | undefined) {
+      onHead = value;
     },
     installStamp: "stamp-1",
     get policy() {

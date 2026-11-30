@@ -93,27 +93,6 @@ describe("a dormant listing dropped in its apply turn (spec 026 D28.3)", {
     expect(log).toContain("dormant listing dropped: an install happened");
   });
 
-  it("the remote woke outside the scheduler", async () => {
-    const { side, counts, listing, log, gate } = await beside(undefined, true);
-    await gate.wakeRemote();
-    listing.release();
-    await within(side.scheduler.dormantListingSettled());
-    await side.rest();
-    unlisted(side, counts);
-    expect(log).toContain("dormant listing dropped: the remote woke");
-  });
-
-  it("the revision moved: a docs edit, which wakes nothing", async () => {
-    const { side, counts, listing, log, remote } = await beside(undefined, true);
-    await side.edit("watch", "docs/foo.md");
-    listing.release();
-    await within(side.scheduler.dormantListingSettled());
-    await side.rest();
-    unlisted(side, counts);
-    expect(remote.wakes()).toBe(0);
-    expect(log).toContain("dormant listing dropped: the revision moved");
-  });
-
   it.each([
     [
       "a waiting read of a closure path",

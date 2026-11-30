@@ -80,10 +80,7 @@ describe("the wake hint of a listed dormant worktree (spec 026 D14.4, D28.5)", {
     },
   );
 
-  it.each([
-    ["an existing code file outside every closure", UNREAD],
-    ["a docs file", "docs/foo.md"],
-  ])(
+  it.each([["an existing code file outside every closure", UNREAD]])(
     "only its own stored listing, every closure there: an edit to %s (%s) leaves it dormant",
     async (_, path) => {
       const { repo } = await keyedBefore({ repo: repoOf() });

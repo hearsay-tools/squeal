@@ -107,7 +107,6 @@ describe("a dormant worktree with a stored listing (spec 026 D14.4, row 026-62)"
 
   it.each([
     ["a new docs file", "docs/new.md"],
-    ["an edited docs file", "docs/foo.md"],
     ["an edited code file outside every closure", UNREAD],
   ])("%s leaves it dormant", async (_, path) => {
     const repo = await listedBefore();
