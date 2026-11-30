@@ -1,8 +1,10 @@
-import { ensureDaemonProcess, probeDaemon } from "../../core/daemon/ensure.js";
+import { ensureDaemonProcess } from "../../core/daemon/ensure.js";
 import { squealVersion } from "../../core/daemon/version.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import { keptCacheCli } from "../../harness/shared/version-copies.js";
 import { lockFreed } from "../stop.js";
+import { untilCommit } from "../wait/commit.js";
+import { COMMIT_SERVE_CAP_MS } from "../wait/commit-table.js";
 import { REAL_PORTS, type WaitPorts } from "../wait/socket.js";
 
 /*
@@ -15,8 +17,7 @@ import { REAL_PORTS, type WaitPorts } from "../wait/socket.js";
  */
 
 /** At most this long the call waits for a spawned commit daemon to answer, even with a bare `--wait`. */
-export const SERVE_WAIT_MS = 60_000;
-const SERVE_POLL_MS = 100;
+export const SERVE_WAIT_MS = COMMIT_SERVE_CAP_MS;
 
 /** A daemon a start left serving, or starting: whether its process still lives, and its pid when spawned. */
 export interface Started {
@@ -61,16 +62,15 @@ export async function serveWait(
   bound: number,
   ports: Pick<WaitPorts, "now" | "pause"> = REAL_PORTS,
 ): Promise<string | null> {
-  const until = Math.min(ports.now() + SERVE_WAIT_MS, bound);
-  for (;;) {
-    const left = until - ports.now();
-    const probe = await probeDaemon(tree, Math.max(50, Math.min(1_000, left)));
-    if (probe.state === "alive") return null;
-    if (!(await started.lives())) return `the commit daemon exited before it served ${tree}`;
-    if (ports.now() >= until)
-      return ports.now() >= bound
-        ? `the call's wait ended before the commit daemon in ${tree} answered (starting)`
-        : `the commit daemon in ${tree} did not answer in ${SERVE_WAIT_MS / 1000} s`;
-    await ports.pause(Math.min(SERVE_POLL_MS, Math.max(0, until - ports.now())));
+  const end = await untilCommit({ loop: "serve", tree, started, deadline: bound }, ports);
+  switch (end.kind) {
+    case "alive":
+      return null;
+    case "exited":
+      return `the commit daemon exited before it served ${tree}`;
+    case "bound":
+      return `the call's wait ended before the commit daemon in ${tree} answered (starting)`;
+    case "capped":
+      return `the commit daemon in ${tree} did not answer in ${SERVE_WAIT_MS / 1000} s`;
   }
 }

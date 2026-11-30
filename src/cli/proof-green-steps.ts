@@ -13,6 +13,7 @@ import { keptAlive } from "./commit-daemon/keep-alive.js";
 import type { GreenInput } from "./proof-green.js";
 import type { SideFile } from "./proof-side.js";
 import { proofWords } from "./proof-side-words.js";
+import { untilCommit } from "./wait/commit.js";
 import { REAL_PORTS, type WaitPorts } from "./wait/socket.js";
 
 /*
@@ -29,9 +30,6 @@ import { REAL_PORTS, type WaitPorts } from "./wait/socket.js";
  * still queued or running then reads `not run (budget)` and goes on in the
  * daemon, where the rerun reads it.
  */
-
-/** How often the call reads the commit daemon's setup until it is done. */
-const SETUP_EVERY_MS = 250;
 
 export type Ready =
   | { readonly ready: true; readonly tree: AbsolutePath }
@@ -75,19 +73,21 @@ export async function readyTree(
       why: { kind: "problem", text: tree.problem, ...(ports.now() >= by ? { late: true } : {}) },
     });
   }
-  for (;;) {
-    const read = await keptAlive(input.daemons.commitRead(tree, [], by)).catch(String);
-    if (typeof read === "string") {
-      return stop(tree, { phase: "unreached", why: { kind: "read failed", detail: read } });
-    }
-    const { setup } = read;
-    if (setup.phase === "ready") return { ready: true, tree };
-    if (setup.phase === "failed") return stop(tree, { phase: "failed", text: setup.text });
-    if (setup.phase === "changed") {
-      return stop(tree, { phase: "changed", changed: { path: setup.path, by: setup.by } });
-    }
-    if (ports.now() >= by) return stop(tree, { phase: "installing" });
-    await keptAlive(ports.pause(Math.min(SETUP_EVERY_MS, Math.max(0, by - ports.now()))));
+  const end = await untilCommit(
+    { loop: "setup", daemons: input.daemons, tree, deadline: by },
+    ports,
+  );
+  switch (end.kind) {
+    case "ready":
+      return { ready: true, tree };
+    case "failed":
+      return stop(tree, { phase: "failed", text: end.text });
+    case "changed":
+      return stop(tree, { phase: "changed", changed: { path: end.path, by: end.by } });
+    case "read failed":
+      return stop(tree, { phase: "unreached", why: { kind: "read failed", detail: end.detail } });
+    case "deadline":
+      return stop(tree, { phase: "installing" });
   }
 }
 

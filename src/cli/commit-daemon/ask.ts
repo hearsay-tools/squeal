@@ -9,6 +9,7 @@ import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { AtDaemons } from "../status-at-daemons.js";
 import { NOTHING, type SideQueue, unreached } from "../status-at-queue.js";
+import { untilCommit } from "../wait/commit.js";
 import { REAL_PORTS, type WaitPorts } from "../wait/socket.js";
 
 /*
@@ -23,9 +24,6 @@ import { REAL_PORTS, type WaitPorts } from "../wait/socket.js";
  * in the daemon. `--wait` without `--run` reads the asks the daemon keeps
  * and waits for their files; it asks and starts nothing.
  */
-
-/** How often the call reads an ask back until the daemon queued its files. */
-const READ_EVERY_MS = 250;
 
 /** The commit side's queue, with the daemon's setup and the ask as last read. */
 export interface CommitAsked extends SideQueue {
@@ -166,9 +164,6 @@ function keeper(
   return (ref) => selects(paths, ref.path) || ids.has(testFileId(ref));
 }
 
-/** How often a wake's end is read. */
-const WAKE_READ_MS = 250;
-
 /**
  * Row 023-94 (issue #329): one `commit-wake` of the commit daemon of
  * `tree` (it opens every runner when its listing never completed, and
@@ -185,12 +180,13 @@ export async function wakeCommit(
   if (daemons.commitWake === undefined || ports.now() >= deadline) return false;
   const wake = await daemons.commitWake(tree, deadline).catch(String);
   if (typeof wake === "string") return false;
-  for (;;) {
-    const read = await daemons.commitRead(tree, [], deadline).catch(String);
-    if (typeof read === "string") return false;
-    if ((read.wakesEnded ?? 0) >= wake) return true;
-    if (ports.now() >= deadline) return false;
-    await ports.pause(Math.min(WAKE_READ_MS, Math.max(0, deadline - ports.now())));
+  const end = await untilCommit({ loop: "wake", daemons, tree, wake, deadline }, ports);
+  switch (end.kind) {
+    case "woken":
+      return true;
+    case "read failed":
+    case "deadline":
+      return false;
   }
 }
 
@@ -215,20 +211,20 @@ export async function readUntilQueued(
   deadline: number,
   ports: Pick<WaitPorts, "now" | "pause"> = REAL_PORTS,
 ): Promise<Read> {
-  for (;;) {
-    const answer = await daemons.commitRead(tree, owners, askBy).catch((error) => String(error));
-    if (typeof answer === "string") return { setup: null, asks: [], problem: answer };
-    const settled = answer.asks.every((a) => a.phase === "queued" || a.phase === "failed");
-    const over = answer.setup.phase === "failed" || answer.setup.phase === "changed";
-    if (settled || over || ports.now() >= deadline)
+  const end = await untilCommit({ loop: "asks", daemons, tree, owners, askBy, deadline }, ports);
+  switch (end.kind) {
+    case "read failed":
+      return { setup: null, asks: [], problem: end.detail };
+    case "settled":
+    case "setup":
+    case "deadline":
       return {
-        setup: answer.setup,
-        asks: answer.asks,
+        setup: end.snapshot.setup,
+        asks: end.snapshot.asks,
         problem: null,
-        ...(answer.incomplete === undefined ? {} : { incomplete: answer.incomplete }),
-        ...(answer.openFailed === undefined ? {} : { openFailed: answer.openFailed }),
+        ...(end.snapshot.incomplete === undefined ? {} : { incomplete: end.snapshot.incomplete }),
+        ...(end.snapshot.openFailed === undefined ? {} : { openFailed: end.snapshot.openFailed }),
       };
-    await ports.pause(Math.min(READ_EVERY_MS, Math.max(0, deadline - ports.now())));
   }
 }
 
