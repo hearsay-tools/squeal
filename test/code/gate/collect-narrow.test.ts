@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { readScope, resolveScope } from "../../../src/core/code/gate/scope.js";
 import type { TestFileEvidence } from "../../../src/core/code/gate/types.js";
 import { loadPolicy } from "../../../src/core/daemon/policy.js";
-import { changedSet, collect, judged, project, SLOW } from "./collect-fixture.js";
+import { changedSet, collect, judged, project, SLOW, sourcesOf } from "./collect-fixture.js";
 
 /*
  * Spec 026 D5.2 (rows 026-08, 026-21): `--narrow` on the D14 fixture.
@@ -53,8 +53,10 @@ describe("collectEvidence with --narrow (spec 026 D5.2)", () => {
       const { evidence } = await collect(root, changed, {
         scope: narrowScope(root),
         narrow: true,
-        leftOutStored: async (_runner, files) =>
-          new Map(files.filter((f) => f.path === "e2e/page.test.ts").map((f) => [f, failing])),
+        sources: sourcesOf({
+          leftOut: async (_runner, files) =>
+            new Map(files.filter((f) => f.path === "e2e/page.test.ts").map((f) => [f, failing])),
+        }),
       });
       expect(ran(evidence.testFiles)).toEqual(["e2e/other.test.ts", "test/store.test.ts"]);
       expect(evidence.scope?.inScope.map((g) => [g.name, g.from])).toEqual([

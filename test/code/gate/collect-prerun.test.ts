@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CollectOptions, collectEvidence } from "../../../src/core/code/gate/collect.js";
+import { collectEvidence, type StoredEvidence } from "../../../src/core/code/gate/collect.js";
 import type { SelectionSummary } from "../../../src/core/code/gate/prerun.js";
 import type { GateAdapters } from "../../../src/core/code/gate/runners.js";
 import { resolveScope } from "../../../src/core/code/gate/scope.js";
@@ -7,7 +7,7 @@ import type { Evidence, TestFileEvidence } from "../../../src/core/code/gate/typ
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { GlobalSetupEntry, RunnerAdapter, RunReport } from "../../../src/core/types/runner.js";
 import { NO_TRAITS } from "../../../src/core/types/runner-traits.js";
-import { changedSet, NO_ADAPTERS, project, tellOf } from "./collect-fixture.js";
+import { changedSet, NO_ADAPTERS, project, sourcesOf, tellOf } from "./collect-fixture.js";
 import { quiet } from "./host-load.js";
 
 /*
@@ -68,7 +68,7 @@ async function told(
   adapters: GateAdapters,
   paths: readonly string[],
   excluded: (path: string) => boolean = () => false,
-  stored?: CollectOptions["stored"],
+  stored?: StoredEvidence,
   calls: string[] = [],
 ): Promise<{ summary: SelectionSummary | null; calls: string[]; evidence: Evidence }> {
   const root = project("selection");
@@ -88,7 +88,7 @@ async function told(
       },
     }),
     excluded,
-    ...(stored === undefined ? {} : { stored }),
+    ...(stored === undefined ? {} : { sources: sourcesOf({ stored }) }),
   });
   return { summary, calls, evidence };
 }
@@ -107,7 +107,7 @@ const known = (ref: TestFileRef, from: "store" | "parts"): TestFileEvidence => (
 
 /** A `stored` that gives the evidence of each selected file `from` names, read from there. */
 const knownFrom =
-  (from: Readonly<Record<string, "store" | "parts">>, calls?: string[]): CollectOptions["stored"] =>
+  (from: Readonly<Record<string, "store" | "parts">>, calls?: string[]): StoredEvidence =>
   async (_runner, files) => {
     calls?.push("stored");
     const found = new Map<TestFileRef, TestFileEvidence>();

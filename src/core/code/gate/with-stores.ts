@@ -7,7 +7,12 @@ import type { TestFileRef } from "../../types/keys.js";
 import type { Policy } from "../../types/policy.js";
 import type { RunnerAdapter } from "../../types/runner.js";
 import { coverageOn } from "../coverage/runtime.js";
-import { type CollectOptions, collectEvidence, type StoredEvidence } from "./collect.js";
+import {
+  type CollectOptions,
+  collectEvidence,
+  type GateSources,
+  type StoredEvidence,
+} from "./collect.js";
 import { hears, type KeepDecided } from "./events.js";
 import type { KeptAt } from "./keep.js";
 import type { KeepOptions } from "./keep-pass.js";
@@ -124,14 +129,18 @@ export async function collectWithStores(
   let evidence: Evidence;
   try {
     const known = inOrder([fromParts, stored?.stored]);
+    const sources: GateSources | undefined =
+      known === null
+        ? undefined
+        : {
+            stored: known,
+            // Spec 026 D5.1 + D17.3: left-out lookup and keep queue travel only with the stores (rule 3).
+            ...(stored === null ? {} : { stores: { leftOut: stored.peek, ran: stored.ran } }),
+          };
     evidence = await collectEvidence(root, changed, {
       ...options,
       adapters: told(options.adapters, opened),
-      ...(known === null ? {} : { stored: known }),
-      // Spec 026 D5.1: the left-out files' current stored failures are named, never run.
-      ...(stored === null ? {} : { leftOutStored: stored.peek }),
-      // D17.3: each file a run completes is kept at its key, for the next run and a daemon.
-      ...(stored === null ? {} : { ran: stored.ran }),
+      ...(sources === undefined ? {} : { sources }),
     });
     if (refused.length > 0) evidence = { ...evidence, refused };
     const selected = evidence.testFiles.length;

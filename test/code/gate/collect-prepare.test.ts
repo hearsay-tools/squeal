@@ -14,6 +14,7 @@ import {
   ownTmpdir,
   project,
   SLOW,
+  sourcesOf,
   status,
 } from "./collect-fixture.js";
 
@@ -63,10 +64,12 @@ describe("collectEvidence: a node:test entry's prepare (spec 020 D15)", () => {
       const { evidence, notes } = await collect(root, changed, {
         prepares: base,
         // D15: an entry with a prepare takes no stored evidence.
-        stored: async (runner) => {
-          stored.push(runner);
-          return new Map();
-        },
+        sources: sourcesOf({
+          stored: async (runner) => {
+            stored.push(runner);
+            return new Map();
+          },
+        }),
       });
       expect(stored).toEqual([]);
       expect(notes).toEqual(['node:test entry "package": prepare: node scripts/build.mjs']);
@@ -106,10 +109,12 @@ describe("collectEvidence: a node:test entry's prepare (spec 020 D15)", () => {
       const stored: string[] = [];
       const { evidence, notes } = await collect(root, changed, {
         prepares: prepares(node("process.exit(3)")),
-        stored: async (runner) => {
-          stored.push(runner);
-          return new Map();
-        },
+        sources: sourcesOf({
+          stored: async (runner) => {
+            stored.push(runner);
+            return new Map();
+          },
+        }),
       });
       // Only `unit`, which has no prepare, asks for stored evidence.
       expect(stored).toEqual(["node-test"]);

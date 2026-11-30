@@ -270,7 +270,13 @@ async function runOne(
     : null;
   // Row 020-55: the keeper hears the rerun too; a first run names the files whose rerun decides them.
   const retrying = overloaded === null ? {} : { retrying: overloaded.files };
-  await tellRan(options.ran, { runner: runner.kind, files, report, records, ...retrying });
+  await tellRan(options.sources?.stores?.ran, {
+    runner: runner.kind,
+    files,
+    report,
+    records,
+    ...retrying,
+  });
   const ran: TestFileEvidence[] = [];
   for (const ref of files) {
     const evidence = await evidenceOf(runner, ref, report, records, context.children);

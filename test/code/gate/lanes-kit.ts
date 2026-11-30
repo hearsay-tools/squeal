@@ -12,6 +12,7 @@ import type { HostLoad } from "../../../src/core/retry/load.js";
 import type { AbsolutePath, RelativePath } from "../../../src/core/types/common.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { RunnerAdapter, RunOptions, RunReport } from "../../../src/core/types/runner.js";
+import { sourcesOf } from "./collect-fixture.js";
 
 /*
  * The gate's lanes over fake runners (rows 020-54, 020-59): each file's
@@ -149,9 +150,11 @@ export async function lanes(at: Lanes) {
     hostLoad,
     ...(chunkFiles === undefined ? {} : { chunkFiles }),
     ...(durations === undefined ? {} : { durations }),
-    ran: async (run) => {
-      told.push(run);
-    },
+    sources: sourcesOf({
+      ran: async (run) => {
+        told.push(run);
+      },
+    }),
   };
   const note = () => {};
   const since = performance.now();

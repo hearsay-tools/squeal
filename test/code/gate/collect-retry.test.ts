@@ -6,7 +6,7 @@ import type { GateRun } from "../../../src/core/code/gate/collect.js";
 import { testFileId } from "../../../src/core/keys/reverse-index.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import { git } from "../../hash/git-repo.js";
-import { changedSet, collect, judged, project, SLOW } from "./collect-fixture.js";
+import { changedSet, collect, judged, project, SLOW, sourcesOf } from "./collect-fixture.js";
 
 /*
  * Row 020-54 (#210): the real node:test runner, with the host's load read
@@ -58,9 +58,11 @@ describe("collectEvidence: a node:test failure under load runs once more (row 02
     const told: GateRun[] = [];
     const { evidence } = await collect(root, changed, {
       hostLoad: () => ({ oneMinute: 48, cpus: 24 }),
-      ran: async (run) => {
-        told.push(run);
-      },
+      sources: sourcesOf({
+        ran: async (run) => {
+          told.push(run);
+        },
+      }),
     });
 
     const byPath = new Map(evidence.testFiles.map((f) => [f.path, f]));

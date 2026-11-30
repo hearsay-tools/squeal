@@ -4,7 +4,7 @@ import type { TestFileEvidence } from "../../../src/core/code/gate/types.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { RunnerAdapter, RunnerClosure } from "../../../src/core/types/runner.js";
 import { NO_TRAITS } from "../../../src/core/types/runner-traits.js";
-import { changedSet, NO_ADAPTERS, project } from "./collect-fixture.js";
+import { changedSet, NO_ADAPTERS, project, sourcesOf } from "./collect-fixture.js";
 import { quiet } from "./host-load.js";
 
 /*
@@ -52,10 +52,12 @@ describe("collectEvidence: the closure it gives the known evidence (spec 020 D13
       tests: [],
       budgetSeconds: 600,
       adapters: { ...NO_ADAPTERS, vitest: async () => noClosure() },
-      stored: async (_runner, files, closure) => {
-        for (const ref of files) closures.push(await closure?.(ref));
-        return new Map(files.map((ref) => [ref, KNOWN]));
-      },
+      sources: sourcesOf({
+        stored: async (_runner, files, closure) => {
+          for (const ref of files) closures.push(await closure?.(ref));
+          return new Map(files.map((ref) => [ref, KNOWN]));
+        },
+      }),
     });
 
     expect(closures).toEqual([null]);

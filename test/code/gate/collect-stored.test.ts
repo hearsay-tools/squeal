@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { collectEvidence, type StoredEvidence } from "../../../src/core/code/gate/collect.js";
 import type { TestFileEvidence } from "../../../src/core/code/gate/types.js";
-import { changedSet, ownTmpdir, project, SLOW, watched } from "./collect-fixture.js";
+import { changedSet, ownTmpdir, project, SLOW, sourcesOf, watched } from "./collect-fixture.js";
 import { quiet } from "./host-load.js";
 
 /*
@@ -37,7 +37,7 @@ describe("collectEvidence: stored evidence (spec 020 D11.7)", () => {
       tests: [],
       budgetSeconds: 600,
       adapters: watched(ran),
-      stored,
+      sources: sourcesOf({ stored }),
     });
 
     expect(asked).toEqual([["vitest", ["test/loads.test.ts"]]]);
@@ -58,10 +58,12 @@ describe("collectEvidence: stored evidence (spec 020 D11.7)", () => {
         tests: [],
         budgetSeconds: 600,
         adapters: watched(ran),
-        stored: async (_runner, files) =>
-          new Map(
-            files.filter((f) => f.path === "test/fails.test.ts").map((f) => [f, STORED(f.path)]),
-          ),
+        sources: sourcesOf({
+          stored: async (_runner, files) =>
+            new Map(
+              files.filter((f) => f.path === "test/fails.test.ts").map((f) => [f, STORED(f.path)]),
+            ),
+        }),
       },
     );
 

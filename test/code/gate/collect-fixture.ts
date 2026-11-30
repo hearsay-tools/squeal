@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach } from "vitest";
 import { countFile } from "../../../src/core/code/count/index.js";
-import { type CollectOptions, collectEvidence } from "../../../src/core/code/gate/collect.js";
+import {
+  type CollectOptions,
+  collectEvidence,
+  type GateRun,
+  type GateSources,
+  type StoredEvidence,
+} from "../../../src/core/code/gate/collect.js";
 import type { RunEstimate } from "../../../src/core/code/gate/estimate.js";
 import { evaluate } from "../../../src/core/code/gate/evaluate.js";
 import type { GateEvent, GateTell, KeepDecided } from "../../../src/core/code/gate/events.js";
@@ -213,6 +219,24 @@ export function tellOf(callbacks: TellCallbacks): GateTell {
           return;
       }
     },
+  };
+}
+
+const EMPTY_STORED: StoredEvidence = async () => new Map();
+const NOOP_RAN = async () => {};
+
+/** Builds a `GateSources` for tests from any subset of `stored`, `leftOut`, and `ran`. */
+export function sourcesOf(given: {
+  readonly stored?: StoredEvidence;
+  readonly leftOut?: StoredEvidence;
+  readonly ran?: (run: GateRun) => Promise<void>;
+}): GateSources {
+  const hasStores = given.leftOut !== undefined || given.ran !== undefined;
+  return {
+    stored: given.stored ?? EMPTY_STORED,
+    ...(hasStores
+      ? { stores: { leftOut: given.leftOut ?? EMPTY_STORED, ran: given.ran ?? NOOP_RAN } }
+      : {}),
   };
 }
 

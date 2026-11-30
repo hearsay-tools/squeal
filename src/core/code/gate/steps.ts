@@ -31,13 +31,14 @@ export async function storedOf(
   options: CollectOptions,
 ): Promise<KnownEvidence> {
   const known = new Map<TestFileRef, TestFileEvidence>();
-  if (options.stored === undefined) return known;
+  const stored = options.sources?.stored;
+  if (stored === undefined) return known;
   for (const { runner, run: chosen } of picked) {
     if (chosen.length === 0) continue;
     if (runner.project !== undefined && declaresPrepare(runner.project, options.prepares)) continue;
     const closure = (ref: TestFileRef) => runner.adapter.closure(ref).catch(() => null);
     const environment = () => runner.adapter.environment();
-    for (const [ref, evidence] of await options.stored(runner.kind, chosen, closure, environment)) {
+    for (const [ref, evidence] of await stored(runner.kind, chosen, closure, environment)) {
       known.set(ref, evidence);
     }
   }
@@ -121,7 +122,7 @@ export function tellEstimates(
 
 /** D17.3: a run that ended, to `ran`; none when the budget ended before it started. */
 export async function tellRan(
-  ran: CollectOptions["ran"],
+  ran: ((run: GateRun) => Promise<void>) | undefined,
   run: Omit<GateRun, "report"> & { readonly report: RunReport | null },
 ): Promise<void> {
   const { report } = run;

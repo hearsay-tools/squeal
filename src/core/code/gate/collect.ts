@@ -14,7 +14,7 @@ import type { PolicyInputs } from "../../types/policy.js";
 import type { RunnerClosure, RunnerEnvironment, RunReport } from "../../types/runner.js";
 import type { BlobCache } from "../coverage/record.js";
 import { coverageProvider, PROVIDER_MISSING_NOTE } from "../coverage/runtime.js";
-import { type GateTell, hears } from "./events.js";
+import { type GateEvent, type GateTell, hears } from "./events.js";
 import { keptLogs, leftOutFiles, type RunLog } from "./evidence.js";
 import { runLanes, SlotPool } from "./lanes.js";
 import { leftOutFailures } from "./left-out-stored.js";
@@ -49,6 +49,16 @@ import { type ChangedSet, type Evidence, GATE_RUNNERS, type TestFileEvidence } f
  * collect the coverage of the processes and threads the tests start too.
  */
 
+export interface GateSources {
+  /** The evidence known without a run: the parts, then the stores. */
+  readonly stored: StoredEvidence;
+  /** Present only when the stores opened: their left-out lookup and their keep queue (rule 3). */
+  readonly stores?: {
+    readonly leftOut: StoredEvidence;
+    readonly ran: (run: GateRun) => Promise<void>;
+  };
+}
+
 export interface CollectOptions {
   /** `--test` files, relative to the worktree root (D3.1). */
   readonly tests: readonly RelativePath[];
@@ -63,8 +73,8 @@ export interface CollectOptions {
   readonly adapters: GateAdapters;
   /** The progress events one run's listener owns; work for any other kind is skipped. */
   readonly tell?: GateTell;
-  /** D11.7, D13.2: the evidence known of a runner's selected files without a run; those do not run. */
-  readonly stored?: StoredEvidence;
+  /** D11.7, D13.2, D17.3: the parts and stores lookups and keep queue, built by `collectWithStores`. */
+  readonly sources?: GateSources;
   /**
    * D12.1: `coverage.children` read at the base: the runs collect the
    * coverage of the processes and threads the tests start. Absent, off.
@@ -87,12 +97,6 @@ export interface CollectOptions {
    * does. Absent, it reads only the runner's `affected`.
    */
   readonly observed?: StoredObserved;
-  /**
-   * Spec 026 D5.1: a read-only lookup of the left-out files' current
-   * results in the local stores; its failures are named in the scope's
-   * evidence. Absent, none is looked up.
-   */
-  readonly leftOutStored?: StoredEvidence;
   /** D15.2: the base's `prepare` of each node:test entry, by name; absent, the base declares none. */
   readonly prepares?: BasePrepares;
   /** D6: `coverage.exclude` at the base; `selected` looks for no loader of a path it matches. */
@@ -108,12 +112,6 @@ export interface CollectOptions {
    * its `--timeout`; absent, `squeal code --base <ref> --timeout <seconds>`.
    */
   readonly rerun?: (seconds: number) => string;
-  /**
-   * D17.3: told each runner's run once it ended, while the other runners'
-   * runs may still run (D18 as amended); with it, Vitest records runtime
-   * reads as the worktree's daemon does.
-   */
-  readonly ran?: (run: GateRun) => Promise<void>;
   /**
    * #197 (row 020-40): keeps the log folders of a runner kind's runs with a failed or unfinished
    * file as one, after the runs and before the temporary folder goes; gives where, `null` when it
@@ -207,9 +205,8 @@ export async function collectEvidence(
   if (root === null) throw new Error(`${cwd} is not inside a git worktree`);
   const provider = coverageProvider();
   if (provider === null) throw new Error(PROVIDER_MISSING_NOTE);
-  const hearNote = hears(options.tell, "note");
   const note =
-    hearNote === undefined ? () => {} : (text: string) => hearNote({ kind: "note", text });
+    forward(options.tell, "note", (text: string) => ({ kind: "note", text })) ?? (() => {});
   const children = options.children === true;
   const format = await readObjectFormat(root);
   const temp = mkdtempSync(join(tmpdir(), "squeal-gate-"));
@@ -220,23 +217,21 @@ export async function collectEvidence(
     const lists = new Map<string, readonly IncompleteClosure[]>();
     const closures = (project: string, files: readonly IncompleteClosure[]) =>
       lists.set(project, files);
-    const keeping = options.ran !== undefined;
+    const keeping = options.sources?.stores !== undefined;
     // Row 020-43: the runners tell each file's start, and the files past their estimate are named.
     const { durations } = options;
-    const hearOverran = hears(options.tell, "overran");
-    const overran =
-      hearOverran === undefined
-        ? undefined
-        : (file: Overrun) => hearOverran({ kind: "overran", file });
+    const overran = forward(options.tell, "overran", (file: Overrun) => ({
+      kind: "overran",
+      file,
+    }));
     const progress = new FileProgress({ budgetSeconds, since: start, durations, overran });
     // D18 as amended (row 020-44): the node:test entries' processes, `runner.tierSize` at once.
     const slots = new SlotPool(policy.runner.tierSize).take;
     const started = progress.started.bind(progress);
-    const hearTeardown = hears(options.tell, "teardown");
-    const teardown =
-      hearTeardown === undefined
-        ? undefined
-        : (files: readonly RelativePath[]) => hearTeardown({ kind: "teardown", files });
+    const teardown = forward(options.tell, "teardown", (files: readonly RelativePath[]) => ({
+      kind: "teardown",
+      files,
+    }));
     const opening = { provider, temp, note, children, keeping, closures, slots, started, teardown };
     await openRunners(options.adapters, root, policy, opening, runners);
     const { tierSize } = policy.runner;
@@ -296,7 +291,10 @@ export async function collectEvidence(
       testFiles: [...testFiles].sort(byRunnerAndPath),
       timedOut,
       budgetSeconds: options.budgetSeconds,
-      ...scoped(await leftOutFiles(picked), await leftOutFailures(picked, options.leftOutStored)),
+      ...scoped(
+        await leftOutFiles(picked),
+        await leftOutFailures(picked, options.sources?.stores?.leftOut),
+      ),
       ...(prepares.length === 0 ? {} : { prepares }),
       ...estimates,
       ...gaps,
@@ -392,6 +390,15 @@ function observedCandidates(
       observed.directOf(ref).some((path) => sources.has(path)) ||
       observed.readsOf(ref).some((path) => sources.has(path)),
   );
+}
+
+function forward<K extends GateEvent["kind"], A>(
+  tell: GateTell | undefined,
+  kind: K,
+  make: (value: A) => Extract<GateEvent, { kind: K }>,
+): ((value: A) => void) | undefined {
+  const hear = hears(tell, kind);
+  return hear === undefined ? undefined : (value) => hear(make(value));
 }
 
 function byPath(a: TestFileRef, b: TestFileRef): number {

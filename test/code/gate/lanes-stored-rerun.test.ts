@@ -14,6 +14,7 @@ import type { HostLoad } from "../../../src/core/retry/load.js";
 import type { AbsolutePath, RelativePath } from "../../../src/core/types/common.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { RunnerAdapter, RunOptions, RunReport } from "../../../src/core/types/runner.js";
+import { sourcesOf } from "./collect-fixture.js";
 import { OVER, QUIET } from "./host-load.js";
 
 /*
@@ -116,9 +117,11 @@ async function lanes(
     budgetSeconds: budgetMs / 1000,
     adapters: {} as CollectOptions["adapters"],
     hostLoad: () => load,
-    ran: async (run) => {
-      told.push(run);
-    },
+    sources: sourcesOf({
+      ran: async (run) => {
+        told.push(run);
+      },
+    }),
   };
   const note = () => {};
   const since = performance.now();
