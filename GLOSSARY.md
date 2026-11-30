@@ -192,6 +192,10 @@ _Avoid_: queue, instance (one lane may hold several instances in turn)
 What a runner kind states, once, about how its test files may be scheduled: the lane a file waits in, how many files one run starts at once, which part of a tier a file runs in, whether a file may start beside catch-up work, how many files one catch-up slot holds, whether it can run single tests of a file, and how many test files its listing left out. Every layer between the scheduler and the runner carries them whole. They are never part of a test file's key.
 _Avoid_: scheduling hints, scheduling answers, optional members
 
+**Not-run reason**:
+Why a background run, or a runner call that plans one, did not happen, as one value from a closed set: the remote was not reached, was lost during the run or refused it, its pool is full, no pool is bound, a container target is not available, or the run was cancelled while it waited. The code that knows the reason records it; every sentence about it is written from it in one place, and no reader finds the reason again from a sentence.
+_Avoid_: failure text, outage reason (an outage is some of the reasons), unknown cause (what advances an unknown file, as status names it)
+
 **Report merge**:
 How the reports of a run's parts become one run report, by one rule per report field. A part is the share of a tier that one runner, or one machine, ran.
 _Avoid_: combined report (when you mean the rules), merge (when you mean only the function)
