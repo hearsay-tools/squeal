@@ -1,3 +1,4 @@
+import type { CheckRunner } from "../types/check-groups.js";
 import type { RelativePath } from "../types/common.js";
 import type { SyncRead } from "../types/daemon.js";
 import type { DormantListingCall } from "../types/dormant-listing.js";
@@ -11,12 +12,14 @@ import { RunnerWakeOpen, type WakeOpenHost } from "./runner-wake-open.js";
 import {
   decideNamedWake,
   doesDormantWake,
+  RULES,
   resolveOpens,
+  resolveOwedKey,
   stopWakeRunners,
 } from "./runner-wake-rules.js";
 
 /*
- * Row 011-459 (spec 011 `research/runner-wake.md`; GLOSSARY "Runner wake"):
+ * Row 011-459 / 011-460 (spec 011 `research/runner-wake.md`; GLOSSARY "Runner wake"):
  * the one module that holds a scheduler's wake state and decides every
  * runner wake. `TierScheduler` asks it through `take`, `ask` and `inTurn`.
  */
@@ -62,7 +65,14 @@ export class RunnerWake {
 
   constructor(host: RunnerWakeHost) {
     this.#host = host;
-    this.#open = new RunnerWakeOpen(host, () => this.#listing.abort());
+    this.#open = new RunnerWakeOpen(
+      host,
+      () => this.#listing.abort(),
+      (req) =>
+        RULES["lease-bind"].k5ReplayAllWithoutKey
+          ? this.#takeRequest(req, { runners: ALL_RUNNERS, owe: undefined })
+          : this.take(req),
+    );
     this.#listing = new RunnerWakeListing({
       lock: host.lock,
       call: () => host.dormantListing(),
@@ -80,7 +90,7 @@ export class RunnerWake {
       onListed: () => {
         this.#open.listedUnproven = true;
       },
-      wakeDormant: () => this.#open.wakeDormant(),
+      wakeDormant: () => this.#open.wakeDormant(RULES["listing-applied"]),
       pump: () => host.pump(),
       log: (line) => host.log?.(line),
       backgroundError: (subject, error) => host.backgroundError(subject, error),
@@ -94,18 +104,29 @@ export class RunnerWake {
   take<A, P>(request: Request<A, P>): Promise<A>;
   take<A, P>(request: NowRequest<A> | Request<A, P>): A | Promise<A> {
     if ("now" in request.store) return this.#host.intake.take(request as NowRequest<A>);
-    const req = request as Request<A, P>;
+    return this.#takeRequest(request as Request<A, P>);
+  }
+
+  #takeRequest<A, P>(
+    req: Request<A, P>,
+    replay?: { readonly runners: readonly CheckRunner[]; readonly owe: undefined },
+  ): Promise<A> {
     const rule = req.runnerWake;
     if ("skip" in rule) return this.#host.intake.take(req);
-    if (rule.whileDeferred !== undefined && this.#open.runnerDeferred()) {
+    if (replay === undefined && rule.whileDeferred !== undefined && this.#open.runnerDeferred()) {
       const context = this.#host.context();
       const ledger = this.#host.ledger();
       if (context === null || ledger === null || !rule.whileDeferred.onlyIf(context, ledger)) {
         return Promise.resolve(rule.whileDeferred.else);
       }
     }
-    const runners = resolveOpens(this.#host.policy(), rule.open);
-    const owe = "owed" in rule.leaseWait ? rule.leaseWait.owed : undefined;
+    const runners = replay?.runners ?? resolveOpens(this.#host.policy(), rule.open);
+    const owe =
+      replay !== undefined
+        ? replay.owe
+        : "owed" in rule.leaseWait
+          ? resolveOwedKey(rule.leaseWait.owed, RULES.request)
+          : undefined;
     const first = rule.first;
     const run =
       first === undefined
@@ -119,7 +140,10 @@ export class RunnerWake {
             }
             return this.#host.intake.take(req);
           };
-    return this.#open.afterWake(runners, run, owe);
+    if (replay === undefined && runners.length === 0 && !RULES.request.k8EmptyRunnersWakeBaseline) {
+      return run();
+    }
+    return this.#open.afterWake(runners, req as Request<unknown, unknown>, run, owe);
   }
 
   /**
@@ -132,9 +156,9 @@ export class RunnerWake {
         const owedAtStart = this.#open.wakeAtStart;
         if (this.#open.wakeAtStart) {
           this.#open.wakeAtStart = false;
-          this.#open.wakeDormant();
+          this.#open.wakeDormant(RULES.started);
         }
-        this.#listing.launch(owedAtStart);
+        if (RULES.started.launchesListing) this.#listing.launch(owedAtStart);
         return null;
       }
       case "stop": {
@@ -142,8 +166,9 @@ export class RunnerWake {
           return null;
         }
         const stopping = stopWakeRunners(this.#host.started().context.policy);
-        if (stopping.length > 0 && !this.#open.remoteDormant() && this.#open.owesFor(stopping)) {
-          return this.#open.wakeKeying(stopping);
+        const dormantOk = RULES.stop.wakesDormant || !this.#open.remoteDormant();
+        if (stopping.length > 0 && dormantOk && this.#open.owesFor(stopping)) {
+          return this.#open.wake(stopping, RULES.stop);
         }
         return null;
       }
@@ -156,11 +181,16 @@ export class RunnerWake {
           workOwes: this.#host.work.owes(),
           listedUnproven: this.#open.listedUnproven,
         });
-        return wake === null ? null : this.#open.wakeKeying(wake);
+        return wake === null ? null : this.#open.wake(wake, RULES["named-wait"]);
       }
       case "commit-wake": {
-        if (this.#host.ledger()?.listingFailed === true) this.#open.baselineOwed = true;
-        return this.#open.wakeKeying(ALL_RUNNERS);
+        if (
+          RULES["commit-wake"].k9UnlockedBaselineWriteOnListingFailed &&
+          this.#host.ledger()?.listingFailed === true
+        ) {
+          this.#open.baselineOwed = true;
+        }
+        return this.#open.wake(ALL_RUNNERS, RULES["commit-wake"]);
       }
     }
   }
@@ -180,16 +210,25 @@ export class RunnerWake {
   ): void;
   inTurn(asker: TurnAsker, turn: Turn): Promise<void> | null | undefined {
     switch (asker.kind) {
-      case "start":
-        return this.#open.startInTurn(turn.context, turn.ledger);
+      case "start": {
+        const start = this.#open.startInTurn(turn.context, turn.ledger);
+        if (!RULES.start.k10SkipDormantListing) {
+          return start.then(() => {
+            if (this.#host.dormantListing() !== undefined) {
+              this.#listing.launch(this.#open.wakeAtStart);
+            }
+          });
+        }
+        return start;
+      }
       case "retry-taken":
-        this.#open.wakeDormant();
+        this.#open.wakeDormant(RULES["retry-taken"]);
         return undefined;
       case "head-move":
         return this.#open.headMoveInTurn(turn.context, turn.ledger);
       case "revision":
         if (this.#open.owesKeying() && !this.#open.runnerDeferred()) {
-          this.#open.wakeLater([]);
+          this.#open.wakeLater([], RULES.revision);
         } else if (
           doesDormantWake(
             asker.changes,
@@ -200,12 +239,12 @@ export class RunnerWake {
             this.#open.listedUnproven,
           )
         ) {
-          this.#open.wakeDormant();
+          this.#open.wakeDormant(RULES.revision);
         }
         return undefined;
       case "commit-ask": {
         const runners = resolveOpens(turn.context.policy, { group: asker.group });
-        if (this.#open.owesFor(runners)) this.#open.wakeLater(runners);
+        if (this.#open.owesFor(runners)) this.#open.wakeLater(runners, RULES["commit-ask"]);
         return undefined;
       }
     }
@@ -230,6 +269,7 @@ export class RunnerWake {
   close(): void {
     this.#unsubBound?.();
     this.#unsubBound = null;
+    this.#open.close();
     this.#listing.close();
   }
 }

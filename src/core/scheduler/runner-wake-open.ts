@@ -10,24 +10,24 @@ import type { Ledger } from "./ledger.js";
 import type { Mutex } from "./mutex.js";
 import { storeOwesAtStart } from "./owed-at-start.js";
 import type { NowRequest, Request } from "./request-intake-types.js";
-import { ALL_RUNNERS, type RunnerGate } from "./runner-gate.js";
+import { ALL_RUNNERS, type GatedRunner, type RunnerGate } from "./runner-gate.js";
 import {
   buildWakeHint,
   commitWakeRunners,
   isKeyingDeferred,
   isRemoteDormant,
   isRunnerDeferred,
+  RULES,
   remoteUnboundError,
+  type WakeRule,
 } from "./runner-wake-rules.js";
 import { anyTestRelevant, type DirtyPaths, dirtyPaths } from "./wake-hint.js";
 
 /*
- * Row 011-459: wake state and opening procedures moved as they are out of
- * `TierScheduler` (`#start`, `#owedAtStart`, `#wakeDormant`, `#wokeWaiting`,
- * `#remoteBound`, `#owesKeying`, `#wakeKeying`, `#catchUp`, `#owesFor`,
- * `#afterWake`, `#notTaken`, `#wakeLater`, and the HEAD-move branch).
- * Row 011-460 unifies the three wake paths; row 011-461 removes `pump` and
- * the lock turns.
+ * Row 011-460 (`research/runner-wake.md`): wake state and the one private
+ * wake procedure (`#wake`) shared by requests, HEAD moves, commit asks and
+ * background wakes, parameterized by `RULES` flags. Row 011-461 removes
+ * `pump` and the lock turns.
  */
 
 /** The five `RunnerWork` members the wake module calls. */
@@ -82,12 +82,16 @@ export class RunnerWakeOpen {
    * since, so its closures from the store are unproven (`buildWakeHint`).
    */
   listedUnproven = false;
-  /** Review 0.1.673 B1 (spec 026 D21.4): requests a stack waiting for a lease owes, by kind. */
-  readonly leaseOwed = new Map<string, () => Promise<unknown>>();
+  /**
+   * Review 0.1.673 B1 (spec 026 D21.4), row 011-460: requests a stack waiting
+   * for a lease owes, kept as their declarations by key and replayed through `take`.
+   */
+  readonly leaseOwed = new Map<string, Request<unknown, unknown>>();
 
   constructor(
     private readonly host: WakeOpenHost,
     private readonly abortListing: () => void,
+    private readonly replayOwed: (request: Request<unknown, unknown>) => Promise<unknown>,
   ) {}
 
   keyingDeferred(): boolean {
@@ -112,6 +116,11 @@ export class RunnerWakeOpen {
     return this.owesKeying() || (this.host.gate?.owing(runners).length ?? 0) > 0;
   }
 
+  /** Row 011-460 (K9, second half): clears owed lease-wait requests on close. */
+  close(): void {
+    this.leaseOwed.clear();
+  }
+
   /** Runs the scheduler's baseline and clears unproven listing and gate debt. */
   runBaseline(
     context: SchedulerContext,
@@ -130,7 +139,7 @@ export class RunnerWakeOpen {
    * Spec 026 D1.2: the start's keying, at start or at the install that
    * ends a wait: the baseline, or, while the runner keying is deferred, a
    * start with no runner call that owes the baseline to the first explicit
-   * request (`wakeKeying`).
+   * request.
    */
   async startInTurn(context: SchedulerContext, ledger: Ledger): Promise<void> {
     // Spec 026 D21.3: an eager stack's walk ends first; one that found no pool free defers the start.
@@ -147,7 +156,7 @@ export class RunnerWakeOpen {
     this.baselineOwed = true;
     // Spec 026 D14.3: work owed at start wakes a dormant remote at once.
     if (this.remoteDormant() && (stored || (await this.owedAtStart(context, ledger)))) {
-      this.wakeDormant();
+      this.wakeDormant(RULES.start);
     }
   }
 
@@ -177,56 +186,25 @@ export class RunnerWakeOpen {
     const committing = commitWakeRunners(context.policy);
     // Nothing awaited when no commit group owes a baseline, as before the move (review 0.1.692 S2).
     if (!this.baselineOwed || committing.length === 0) return null;
-    return this.#headMove(context, ledger, committing);
-  }
-
-  async #headMove(
-    context: SchedulerContext,
-    ledger: Ledger,
-    committing: readonly CheckRunner[],
-  ): Promise<void> {
-    const { head } = await context.head();
-    if (head === ledger.revision.head) return;
-    // Spec 026 D14.5: a `commit` group's trigger on a HEAD move wakes a dormant remote.
-    // D21.3: a stack that found no pool free keeps the work owed.
-    const waiting = await this.wokeWaiting();
-    const hold = this.host.gate?.hold(committing);
-    try {
-      if (!waiting) await this.catchUp(context, ledger);
-    } finally {
-      hold?.release();
-    }
+    return this.#wake(committing, RULES["head-move"], { context, ledger }, true);
   }
 
   /**
    * D14.5: wakes a dormant remote and runs D1's catch-up once the turn
    * ends; asked during the start, once the start has set its context.
+   * Row 011-460 (K4): one `gate.wakeRemote()` per wake, inside `#wake`,
+   * started synchronously by `host.track` inside `wakeLater`.
    */
-  wakeDormant(): void {
+  wakeDormant(rule: WakeRule): void {
     // D28.3: a wake ends the dormant listing at once.
     this.abortListing();
-    if (!this.remoteDormant() || this.keyingDeferred()) return;
+    if (!rule.wakesDormant || !this.remoteDormant()) return;
+    if (rule.skipWhenKeyingDeferred && this.keyingDeferred()) return;
     if (this.host.context() === null) {
       this.wakeAtStart = true;
       return;
     }
-    // D21.3: a stack that may wait for a lease walks once, in `wakeKeying`.
-    const gate = this.host.gate;
-    if (gate !== undefined && !gate.waitsForLease()) {
-      void this.host.track(() => gate.wakeRemote());
-    }
-    this.wakeLater(ALL_RUNNERS);
-  }
-
-  /**
-   * Spec 026 D21.3 (row 026-54): wakes the remote; true when it is a stack
-   * whose walk bound no pool, so the work stays owed.
-   */
-  async wokeWaiting(): Promise<boolean> {
-    this.abortListing();
-    await this.host.gate?.wakeRemote();
-    if (this.host.gate?.waitsForLease() === true) return this.remoteDormant();
-    return (this.host.gate?.remoteUnbound() ?? null) !== null;
+    this.wakeLater(ALL_RUNNERS, rule);
   }
 
   /**
@@ -236,7 +214,7 @@ export class RunnerWakeOpen {
    */
   remoteBound(): void {
     if (this.host.closed() || this.host.context() === null) return;
-    if (this.owesFor(ALL_RUNNERS)) this.wakeLater(ALL_RUNNERS);
+    if (this.owesFor(ALL_RUNNERS)) this.wakeLater(ALL_RUNNERS, RULES["lease-bind"]);
     void this.host.track(() =>
       this.#requeueForLease().then(
         () => {},
@@ -244,12 +222,12 @@ export class RunnerWakeOpen {
           this.host.backgroundError("could not queue the files that waited for a lease", error),
       ),
     );
-    // Review 0.1.673 B1: the requests owed meanwhile run now, after the catch-up.
+    // Review 0.1.673 B1: the requests owed meanwhile replay through `take`, after the catch-up.
     const owed = [...this.leaseOwed.values()];
     this.leaseOwed.clear();
-    for (const take of owed) {
+    for (const request of owed) {
       void this.host.track(() =>
-        this.afterWake(ALL_RUNNERS, take).then(
+        this.replayOwed(request).then(
           () => {},
           (error: unknown) =>
             this.host.backgroundError("could not run a request that waited for a lease", error),
@@ -265,51 +243,9 @@ export class RunnerWakeOpen {
     return this.host.intake.take(this.host.recovery(healsOnLease));
   }
 
-  /**
-   * Spec 026 D1.4: an explicit request opens `runners`. A start that keyed
-   * nothing runs its baseline now, with the paths changed since as edits;
-   * otherwise the runner work owed since the last wake is queued, so the
-   * request waits for it.
-   */
-  async wakeKeying(runners: readonly CheckRunner[]): Promise<void> {
-    if (this.host.closed() || this.host.context() === null) return;
-    // Spec 026 D14.5: an explicit request wakes a dormant remote for the daemon's life.
-    // D21.3: a stack that found no pool free keeps the work owed; the request answers now.
-    if ((await this.wokeWaiting()) || this.host.closed()) return;
-    const hold = this.host.gate?.hold(runners);
-    try {
-      const opened = this.host.gate?.owing(hold?.runners ?? []) ?? [];
-      if (!this.owesKeying() && opened.length === 0) return;
-      await this.host.lock.run(async () => {
-        if (this.host.closed() || this.host.awaitingInstall() || this.host.reinstalled()) return;
-        const { context, ledger } = this.host.started();
-        const listed = await this.catchUp(context, ledger);
-        if (!listed && opened.length > 0) this.host.work.queueWake();
-      }, "opening the runner for a request");
-      this.host.pump();
-      if ((hold?.runners.length ?? 0) === 0) return;
-      // The runners stay open until the work queued for them is applied; a close ends the wait.
-      await this.host.work
-        .afterTier(async () => {}, "waiting for an opened runner's catch-up")
-        .catch(() => {});
-    } finally {
-      hold?.release();
-    }
-  }
-
-  /**
-   * `wakeKeying`'s work, under the lock: the owed baseline, or the owed
-   * runner work queued. True: the baseline ran, which listed every open runner.
-   */
-  async catchUp(context: SchedulerContext, ledger: Ledger): Promise<boolean> {
-    if (!this.baselineOwed) {
-      this.host.work.catchUp();
-      return false;
-    }
-    this.baselineOwed = false;
-    const changed = this.host.work.forgetOwed();
-    await this.runBaseline(context, ledger, changed);
-    return true;
+  /** Awaits the one wake procedure for an asker outside any lock turn. */
+  wake(runners: readonly CheckRunner[], rule: WakeRule): Promise<void> {
+    return this.#wake(runners, rule);
   }
 
   /**
@@ -317,33 +253,135 @@ export class RunnerWakeOpen {
    * taken in this turn, so a request still joins the pass queued before it
    * (row 011-198).
    */
-  afterWake<T>(runners: readonly CheckRunner[], take: () => Promise<T>, owe?: string): Promise<T> {
+  afterWake<T>(
+    runners: readonly CheckRunner[],
+    request: Request<unknown, unknown>,
+    take: () => Promise<T>,
+    owe?: string,
+  ): Promise<T> {
     if (!this.owesFor(runners) && !this.remoteDormant()) return take();
-    return this.wakeKeying(runners).then(async () => {
+    return this.#wake(runners, RULES.request).then(async () => {
       // Review 0.1.673 B1: a stack the wake bound to no pool takes no request over an unlisted ledger.
       await this.host.gate?.remoteSettled();
       const why = this.host.gate?.remoteUnbound() ?? null;
       if (why === null) return take();
-      throw this.notTaken(why, take, owe);
+      throw this.notTaken(why, request, owe);
     });
   }
 
   /**
-   * Review 0.1.673 B1 (spec 026 D21.2, D21.4): records `take` under `owe`
+   * Review 0.1.673 B1 (spec 026 D21.2, D21.4): records `request` under `owe`
    * when waiting for a lease and returns the `RemoteUnbound` refusal.
    */
-  notTaken(why: string, take: () => Promise<unknown>, owe: string | undefined): Error {
+  notTaken(why: string, request: Request<unknown, unknown>, owe: string | undefined): Error {
     const waits = this.host.gate?.waitsForLease() === true;
-    if (waits && owe !== undefined) this.leaseOwed.set(owe, take);
+    if (waits && owe !== undefined) this.leaseOwed.set(owe, request);
     return remoteUnboundError(why, waits, owe);
   }
 
-  /** `wakeKeying` from inside a lock turn: it runs once the turn ends. */
-  wakeLater(runners: readonly CheckRunner[]): void {
+  /** Runs `#wake` tracked once the caller's lock turn ends (or after a background wake). */
+  wakeLater(runners: readonly CheckRunner[], rule: WakeRule): void {
+    const subject = rule.backgroundErrorSubject ?? "could not open the runner for a request";
     void this.host.track(() =>
-      this.wakeKeying(runners).catch((error: unknown) =>
-        this.host.backgroundError("could not open the runner for a request", error),
+      this.#wake(runners, rule).catch((error: unknown) =>
+        this.host.backgroundError(subject, error),
       ),
     );
+  }
+
+  /**
+   * Row 011-460: the one wake procedure shared by requests, HEAD moves,
+   * commit asks and background wakes, whose differences are `rule` flags.
+   * No nested `async` wrappers for `wakeRemote` or `runBaseline`, so a moved
+   * HEAD takes no more promise hops than `c4ec9e9246` `#pass` (review 0.1.692-r2 S2).
+   */
+  async #wake(
+    runners: readonly CheckRunner[],
+    rule: WakeRule,
+    turn?: { readonly context: SchedulerContext; readonly ledger: Ledger },
+    checkHead?: boolean,
+  ): Promise<void> {
+    if (turn !== undefined && checkHead === true) {
+      const { head } = await turn.context.head();
+      if (head === turn.ledger.revision.head) return;
+    }
+    if (this.#skipOutsideTurn(turn)) return;
+    // D28.3: a wake ends the dormant listing at once.
+    this.abortListing();
+    // Spec 026 D14.5 / D21.3: wake a dormant remote; a stack that bound no pool keeps work owed.
+    const gate = this.host.gate;
+    if (gate !== undefined) await gate.wakeRemote();
+    if (this.#stillWaiting() || (turn === undefined && this.host.closed())) return;
+
+    const hold = gate === undefined ? undefined : gate.hold(runners);
+    try {
+      const opened = this.#openedOwing(hold?.runners);
+      if (turn === undefined && !this.owesKeying() && opened.length === 0) return;
+
+      if (turn !== undefined) {
+        const baseline = this.#applyCatchUp(turn.context, turn.ledger);
+        if (baseline !== null) await baseline;
+        this.#finishInline(baseline !== null, opened, rule);
+        return;
+      }
+
+      await this.#runCatchUpInLock(opened);
+      await this.#afterCatchUp(hold?.runners, rule);
+    } finally {
+      hold?.release();
+    }
+  }
+
+  #skipOutsideTurn(
+    turn: { readonly context: SchedulerContext; readonly ledger: Ledger } | undefined,
+  ): boolean {
+    return turn === undefined && (this.host.closed() || this.host.context() === null);
+  }
+
+  #stillWaiting(): boolean {
+    const gate = this.host.gate;
+    if (gate === undefined) return false;
+    return gate.waitsForLease() ? this.remoteDormant() : gate.remoteUnbound() !== null;
+  }
+
+  #openedOwing(held: readonly GatedRunner[] | undefined): readonly GatedRunner[] {
+    if (this.host.gate === undefined || held === undefined) return [];
+    return this.host.gate.owing(held);
+  }
+
+  /** Runs the owed baseline (returning its promise directly, no async wrapper) or queues owed work. */
+  #applyCatchUp(context: SchedulerContext, ledger: Ledger): Promise<void> | null {
+    if (!this.baselineOwed) {
+      this.host.work.catchUp();
+      return null;
+    }
+    this.baselineOwed = false;
+    return this.runBaseline(context, ledger, this.host.work.forgetOwed());
+  }
+
+  #finishInline(listed: boolean, opened: readonly GatedRunner[], rule: WakeRule): void {
+    if (rule.k2SkipRecheckAndWait) return;
+    if (!listed && opened.length > 0) this.host.work.queueWake();
+    this.host.pump();
+  }
+
+  #runCatchUpInLock(opened: readonly GatedRunner[]): Promise<void> {
+    return this.host.lock.run(async () => {
+      if (this.host.closed() || this.host.awaitingInstall() || this.host.reinstalled()) return;
+      const { context, ledger } = this.host.started();
+      const baseline = this.#applyCatchUp(context, ledger);
+      if (baseline !== null) await baseline;
+      else if (opened.length > 0) this.host.work.queueWake();
+    }, "opening the runner for a request");
+  }
+
+  async #afterCatchUp(held: readonly GatedRunner[] | undefined, rule: WakeRule): Promise<void> {
+    if (rule.k2SkipRecheckAndWait) return;
+    this.host.pump();
+    if ((held?.length ?? 0) === 0) return;
+    // The runners stay open until the work queued for them is applied; a close ends the wait.
+    await this.host.work
+      .afterTier(async () => {}, "waiting for an opened runner's catch-up")
+      .catch(() => {});
   }
 }
