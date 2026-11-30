@@ -100,9 +100,13 @@ export type CommitSideState =
 
 /** Apply the commit side's rules in their written order. Pure, synchronous, total, builds no text. */
 export function decide(side: SideFacts, file: FileFacts): CommitSideState {
-  // 1. Setup (daemon side)
-  const setup = setupState(side.setup);
-  if (setup !== null) return setup;
+  // 1. Setup: a changed daemon tree covers every file (status-at-commit-rows.ts:127; proof-green.ts:265).
+  if (side.setup?.phase === "changed") {
+    return {
+      state: "not comparable",
+      why: { kind: "changed", changed: side.setup.changed, condition: false },
+    };
+  }
 
   // 2. Listing (rule 5) and 3. Key (rule 4)
   const listing: FileListing = file.listing ?? { kind: "unlisted" };
@@ -124,8 +128,8 @@ export function decide(side: SideFacts, file: FileFacts): CommitSideState {
   return folderAndRecords(side, file, key);
 }
 
-function setupState(setup: SideSetup | undefined): CommitSideState | null {
-  if (setup === undefined || setup.phase === "ready") return null;
+function unlistedSetupState(setup: SideSetup | undefined): CommitSideState | null {
+  if (setup === undefined || setup.phase === "ready" || setup.phase === "changed") return null;
   switch (setup.phase) {
     case "unreached":
       return { state: "not determined", why: { kind: "unreached", why: setup.why } };
@@ -133,11 +137,6 @@ function setupState(setup: SideSetup | undefined): CommitSideState | null {
       return { state: "not run", why: { kind: "setup", text: setup.text } };
     case "installing":
       return { state: "pending", key: "", phase: "setting up" };
-    case "changed":
-      return {
-        state: "not comparable",
-        why: { kind: "changed", changed: setup.changed, condition: false },
-      };
   }
 }
 
@@ -159,6 +158,9 @@ function unkeyedOrUnlisted(
       why: { kind: "keyer", reason: listing.reason, detail: listing.detail },
     };
   }
+  // Unlisted daemon files read unreached, failed, and installing setup before absent (status-at-commit-rows.ts:181-188).
+  const setup = unlistedSetupState(side.setup);
+  if (setup !== null) return setup;
   if (file.inCommit === false) return { state: "absent" };
   if (side.checkoutFailed !== undefined) {
     return {
