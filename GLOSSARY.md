@@ -204,6 +204,10 @@ _Avoid_: scheduling hints, scheduling answers, optional members
 Why a background run, or a runner call that plans one, did not happen, as one value from a closed set: the remote was not reached, was lost during the run or refused it, its pool is full, no pool is bound, a container target is not available, or the run was cancelled while it waited. The code that knows the reason records it; every sentence about it is written from it in one place, and no reader finds the reason again from a sentence.
 _Avoid_: failure text, outage reason (an outage is some of the reasons), unknown cause (what advances an unknown file, as status names it)
 
+**Runner wake**:
+Opening a runner that gets no keying call in the background, because its groups run only on request or because its remote is dormant, when an asker needs it, and running the work it was owed meanwhile. One place decides, for each asker and state, which runners open, what stays owed, and what is answered at once.
+_Avoid_: wake (alone, that is the time a part of the scheduler next looks), catch-up (the owed work a runner wake runs), open (one runner host starting)
+
 **Report merge**:
 How the reports of a run's parts become one run report, by one rule per report field. A part is the share of a tier that one runner, or one machine, ran.
 _Avoid_: combined report (when you mean the rules), merge (when you mean only the function)
