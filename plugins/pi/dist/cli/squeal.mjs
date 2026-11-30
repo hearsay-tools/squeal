@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.690";
+  if (true) return "0.1.692";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -10770,9 +10770,20 @@ function takeRetries(context2, ledger, claimed) {
   const dropped = dropWithdrawn(ledger, pending);
   return queueDue(context2, ledger, pending, claimed) || dropped;
 }
-function retryRequest() {
+function retryRequest(options) {
   return {
     operation: "taking squeal retry requests",
+    runnerWake: {
+      open: "all",
+      leaseWait: { owed: "retry" },
+      ...options?.first === void 0 ? {} : { first: options.first },
+      ...options?.importRetries === true ? {
+        whileDeferred: {
+          onlyIf: (context2, ledger) => retryOwed(context2.store, ledger),
+          else: void 0
+        }
+      } : {}
+    },
     start: { closed: void 0 },
     installWait: { atOnce: void 0 },
     runnerWork: { skip: "waits for no runner work: a retry runs at the key its file holds" },
@@ -27777,6 +27788,7 @@ function clearImportsWaiting(store, worktreeId) {
 function importRequest(projects2, imports2, queueObserved, waits2 = true) {
   return {
     operation: "taking the observed reads of an import",
+    runnerWake: { skip: "D1.2: an import is background work; its refresh is owed" },
     start: { closed: false },
     installWait: { atOnce: false },
     runnerWork: { skip: "waits for no runner work: it queues its own (`queueObserved`)" },
@@ -27798,6 +27810,7 @@ function importRequest(projects2, imports2, queueObserved, waits2 = true) {
 function observedRequest(queueObserved) {
   return {
     operation: "refreshing the observed reads",
+    runnerWake: { skip: "D1.2: an observed refresh is background work, synchronous" },
     start: { closed: false },
     installWait: { atOnce: false },
     runnerWork: { skip: "waits for no runner work: it queues its own (`queueObserved`)" },
@@ -71149,6 +71162,7 @@ function fullSuiteRequest(request, host) {
   const laneOf3 = (context2) => lane === void 0 ? void 0 : { lane, isSlow: slowView(context2.policy).isSlow };
   return {
     operation: "taking a squeal run --all request",
+    runnerWake: { open: "all", leaseWait: { owed: "run-all" } },
     start: {
       skip: "no closed answer: before the start the scheduler throws (`started`)",
       afterPass: "no checkpoint was planned"
@@ -71964,97 +71978,6 @@ var init_command_hold = __esm({
       #arm(wakeAt) {
         if (wakeAt === null || this.#closed) this.#wake.clear();
         else this.#wake.after(wakeAt - this.options.now());
-      }
-    };
-  }
-});
-
-// src/core/scheduler/dormant-listing.ts
-var DormantListingTask;
-var init_dormant_listing = __esm({
-  "src/core/scheduler/dormant-listing.ts"() {
-    "use strict";
-    DormantListingTask = class {
-      #controller = null;
-      #settle = () => {
-      };
-      #done = false;
-      #settled = new Promise((resolve62) => {
-        this.#settle = resolve62;
-      });
-      /** Resolves once the listing was applied, dropped, answered `null`, or never started. */
-      settled() {
-        return this.#settled;
-      }
-      /** The listing runs now: a wake or the close ends it at once. */
-      get running() {
-        return this.#controller !== null;
-      }
-      /** D28.1: no listing starts; it is settled. */
-      skip() {
-        this.#finish();
-      }
-      /** A wake or the close: the call ends at once, and nothing is applied. */
-      abort() {
-        this.#controller?.abort();
-      }
-      /** Launches the task, once; a skipped one never launches. */
-      launch(ports) {
-        if (this.#done || this.#controller !== null) return;
-        const controller = new AbortController();
-        this.#controller = controller;
-        void ports.track(async () => {
-          try {
-            const began = await ports.begin();
-            const listing = await ports.waitForCall(
-              this.#list(ports.call, controller.signal, ports.log)
-            );
-            if (listing === null) return;
-            const applied = await ports.lock.run(async () => {
-              const why2 = controller.signal.aborted ? "aborted" : await ports.dropped(began);
-              if (why2 !== null) {
-                ports.log(`dormant listing dropped: ${why2}`);
-                return false;
-              }
-              await ports.apply(listing);
-              return true;
-            }, "applying the dormant listing");
-            if (applied) ports.applied();
-          } catch (error) {
-            ports.error("could not apply the dormant listing", error);
-          } finally {
-            this.#controller = null;
-            this.#finish();
-          }
-        });
-      }
-      /** The call; `null` on an abort or an error, which the call should never throw (D27.5). */
-      async #list(call3, signal4, log) {
-        let off = () => {
-        };
-        const aborted2 = new Promise((resolve62) => {
-          const on = () => resolve62(null);
-          signal4.addEventListener("abort", on, { once: true });
-          off = () => signal4.removeEventListener("abort", on);
-        });
-        const answer4 = Promise.resolve().then(() => call3(signal4));
-        answer4.catch(() => {
-        });
-        try {
-          const listing = await Promise.race([answer4, aborted2]);
-          if (!signal4.aborted) return listing;
-          log("dormant listing ended: a wake or the close aborted it");
-          return null;
-        } catch (error) {
-          log(`dormant listing failed: ${String(error)}`);
-          return null;
-        } finally {
-          off();
-        }
-      }
-      #finish() {
-        this.#done = true;
-        this.#settle();
       }
     };
   }
@@ -72999,6 +72922,10 @@ async function selectNarrow(context2, ledger, paths) {
 function narrowRequest(group, paths, groups3, options = {}) {
   return {
     operation: `taking a squeal run ${group} <path>... request`,
+    runnerWake: {
+      open: { group },
+      leaseWait: { owed: `group ${group} ${paths.join(" ")}` }
+    },
     start: {
       skip: "no closed answer: once closed its runner-work wait rejects; before the start it throws",
       afterPass: `no test file of group ${group} that the paths select was queued`
@@ -73135,6 +73062,7 @@ function outageRecoveryRequest(match2, claimed) {
   let attempted = false;
   return {
     operation: "taking a remote's recovery",
+    runnerWake: { skip: "D14.5: outage recovery wakes no deferred or dormant runner" },
     start: { closed: 0 },
     installWait: { atOnce: 0 },
     runnerWork: {
@@ -73206,24 +73134,6 @@ var init_outage_recovery = __esm({
     init_files();
     init_retries();
     init_revision();
-  }
-});
-
-// src/core/scheduler/owed-at-start.ts
-function storeOwesAtStart(store, worktreeId, rows = store.testFileKeys.list(worktreeId)) {
-  if (rows.some((row2) => row2.pending !== null)) return true;
-  if (readHeldFiles(store, worktreeId).length > 0) return true;
-  const failureKeys2 = failureKeysOnce(store, worktreeId);
-  return rows.some(
-    // `usedAt` 0: reading for a wake is not a lookup hit (D8).
-    (row2) => row2.key !== null && heldFailure(store, worktreeId, store.results.byKey(row2.key, 0), failureKeys2) !== void 0
-  );
-}
-var init_owed_at_start = __esm({
-  "src/core/scheduler/owed-at-start.ts"() {
-    "use strict";
-    init_inherited();
-    init_held();
   }
 });
 
@@ -73604,18 +73514,6 @@ var init_record2 = __esm({
           withholdNote(paths, withheld2.exhausted, false)
         ].filter((note) => note !== null);
       }
-    };
-  }
-});
-
-// src/core/scheduler/remote-unbound.ts
-var RemoteUnbound;
-var init_remote_unbound = __esm({
-  "src/core/scheduler/remote-unbound.ts"() {
-    "use strict";
-    RemoteUnbound = class extends Error {
-      // Empty, so `String(error)` is the message alone, as the daemon's answer carries it.
-      name = "";
     };
   }
 });
@@ -74684,6 +74582,7 @@ var init_slow_tier = __esm({
 function promoteRequest(testFiles3, withinMs, wakeCatchUp) {
   return {
     operation: "promoting the test files of a named wait",
+    runnerWake: testFiles3.length === 0 ? { skip: "D1.4: no test files to promote, so no runner opens" } : { open: { files: testFiles3 }, leaseWait: { skip: "D21.4: refused, never owed" } },
     start: { closed: void 0 },
     installWait: { skip: WRITES_NO_STORE },
     runnerWork: { skip: "waits for no runner work: it orders files queued at their keys" },
@@ -74701,6 +74600,7 @@ function promoteRequest(testFiles3, withinMs, wakeCatchUp) {
 function focusRequest(testFiles3, texts2, withinMs) {
   return {
     operation: "focusing the checks of a named wait",
+    runnerWake: testFiles3.length === 0 ? { skip: "D1.4: no test files to focus, so no runner opens" } : { open: { files: testFiles3 }, leaseWait: { skip: "D21.4: refused, never owed" } },
     // With no texts it asks for nothing.
     start: { closed: void 0, nothing: texts2.length === 0 },
     installWait: { skip: WRITES_NO_STORE },
@@ -74726,6 +74626,7 @@ function groupRequest(group, groups3, passes, paths) {
   };
   return {
     operation: `taking a squeal run ${group} request`,
+    runnerWake: { open: { group }, leaseWait: { owed: `group ${group}` } },
     start: {
       skip: "no closed answer: before the start the scheduler throws (`started`)",
       afterPass: `nothing was queued for group ${group}`
@@ -74833,6 +74734,792 @@ var init_request_progress = __esm({
         for (const [id, file] of this.#open) {
           if (files6.get(id) !== file || file.phase === null) this.#open.delete(id);
         }
+      }
+    };
+  }
+});
+
+// src/core/scheduler/dormant-listing.ts
+var DormantListingTask;
+var init_dormant_listing = __esm({
+  "src/core/scheduler/dormant-listing.ts"() {
+    "use strict";
+    DormantListingTask = class {
+      #controller = null;
+      #settle = () => {
+      };
+      #done = false;
+      #settled = new Promise((resolve62) => {
+        this.#settle = resolve62;
+      });
+      /** Resolves once the listing was applied, dropped, answered `null`, or never started. */
+      settled() {
+        return this.#settled;
+      }
+      /** The listing runs now: a wake or the close ends it at once. */
+      get running() {
+        return this.#controller !== null;
+      }
+      /** D28.1: no listing starts; it is settled. */
+      skip() {
+        this.#finish();
+      }
+      /** A wake or the close: the call ends at once, and nothing is applied. */
+      abort() {
+        this.#controller?.abort();
+      }
+      /** Launches the task, once; a skipped one never launches. */
+      launch(ports) {
+        if (this.#done || this.#controller !== null) return;
+        const controller = new AbortController();
+        this.#controller = controller;
+        void ports.track(async () => {
+          try {
+            const began = await ports.begin();
+            const listing = await ports.waitForCall(
+              this.#list(ports.call, controller.signal, ports.log)
+            );
+            if (listing === null) return;
+            const applied = await ports.lock.run(async () => {
+              const why2 = controller.signal.aborted ? "aborted" : await ports.dropped(began);
+              if (why2 !== null) {
+                ports.log(`dormant listing dropped: ${why2}`);
+                return false;
+              }
+              await ports.apply(listing);
+              return true;
+            }, "applying the dormant listing");
+            if (applied) ports.applied();
+          } catch (error) {
+            ports.error("could not apply the dormant listing", error);
+          } finally {
+            this.#controller = null;
+            this.#finish();
+          }
+        });
+      }
+      /** The call; `null` on an abort or an error, which the call should never throw (D27.5). */
+      async #list(call3, signal4, log) {
+        let off = () => {
+        };
+        const aborted2 = new Promise((resolve62) => {
+          const on = () => resolve62(null);
+          signal4.addEventListener("abort", on, { once: true });
+          off = () => signal4.removeEventListener("abort", on);
+        });
+        const answer4 = Promise.resolve().then(() => call3(signal4));
+        answer4.catch(() => {
+        });
+        try {
+          const listing = await Promise.race([answer4, aborted2]);
+          if (!signal4.aborted) return listing;
+          log("dormant listing ended: a wake or the close aborted it");
+          return null;
+        } catch (error) {
+          log(`dormant listing failed: ${String(error)}`);
+          return null;
+        } finally {
+          off();
+        }
+      }
+      #finish() {
+        this.#done = true;
+        this.#settle();
+      }
+    };
+  }
+});
+
+// src/core/scheduler/runner-wake-listing.ts
+var RunnerWakeListing;
+var init_runner_wake_listing = __esm({
+  "src/core/scheduler/runner-wake-listing.ts"() {
+    "use strict";
+    init_bootstrap2();
+    init_dormant_listing();
+    RunnerWakeListing = class {
+      constructor(ports) {
+        this.ports = ports;
+      }
+      ports;
+      #task = new DormantListingTask();
+      /** D29.1: resolves once the listing was applied, dropped, answered `null`, or never started. */
+      settled() {
+        return this.#task.settled();
+      }
+      /** D28.3: a wake ends the dormant listing at once. */
+      abort() {
+        this.#task.abort();
+      }
+      /** D28.3: close ends the dormant listing; its apply turn finds it closed. */
+      close() {
+        this.#task.abort();
+        if (!this.#task.running) this.#task.skip();
+      }
+      /**
+       * Spec 026 D28.1 (row 026-67): once the start left its lock, the listing
+       * of a dormant worktree runs as a tracked task when the start keyed
+       * nothing (`deferredStart`), the remote is dormant, nothing was owed at
+       * start, the policy keys without a request and no install is awaited.
+       */
+      launch(owedAtStart) {
+        const call3 = this.ports.call();
+        const ledger = this.ports.ledger();
+        const context2 = this.ports.context();
+        if (!this.#eligible(call3, context2, ledger, owedAtStart)) {
+          this.#task.skip();
+          return;
+        }
+        this.#task.launch({
+          call: call3,
+          track: (work) => this.ports.track(work),
+          waitForCall: (answer4) => this.ports.waitForCall(answer4),
+          lock: this.ports.lock,
+          begin: async () => ({
+            revision: ledger.revision.number,
+            install: await this.ports.installStamp()
+          }),
+          dropped: (began) => this.#dropped(ledger, began),
+          apply: async (listing) => {
+            const ctx = context2;
+            const looked2 = await dormantLookup(ctx, ledger, listing);
+            this.ports.onListed();
+            const runsMissing = ctx.policy.baseline.onStart === "lookup-then-run-missing";
+            if (looked2.heldFail || runsMissing && looked2.misses > 0) this.ports.wakeDormant();
+          },
+          applied: () => this.ports.pump(),
+          log: (line) => this.ports.log(line),
+          error: (subject, error) => this.ports.backgroundError(subject, error)
+        });
+      }
+      #eligible(call3, context2, ledger, owedAtStart) {
+        if (call3 === void 0 || owedAtStart || context2 === null || ledger === null) return false;
+        if (this.ports.closed() || !this.ports.baselineOwed() || this.ports.awaitingInstall()) {
+          return false;
+        }
+        return this.ports.remoteDormant() && !this.ports.keyingDeferred();
+      }
+      /** D28.3: why the listing is dropped in its apply turn; `null` when it applies. */
+      async #dropped(ledger, began) {
+        if (this.ports.closed()) return "the scheduler closed";
+        if (this.ports.awaitingInstall() || this.ports.reinstalled()) return "an install is awaited";
+        if (!this.ports.baselineOwed()) return "the baseline ran";
+        if (!this.ports.remoteDormant()) return "the remote woke";
+        if (ledger.revision.number !== began.revision) return "the revision moved";
+        if (await this.ports.installStamp() !== began.install) return "an install happened";
+        return null;
+      }
+    };
+  }
+});
+
+// src/core/scheduler/owed-at-start.ts
+function storeOwesAtStart(store, worktreeId, rows = store.testFileKeys.list(worktreeId)) {
+  if (rows.some((row2) => row2.pending !== null)) return true;
+  if (readHeldFiles(store, worktreeId).length > 0) return true;
+  const failureKeys2 = failureKeysOnce(store, worktreeId);
+  return rows.some(
+    // `usedAt` 0: reading for a wake is not a lookup hit (D8).
+    (row2) => row2.key !== null && heldFailure(store, worktreeId, store.results.byKey(row2.key, 0), failureKeys2) !== void 0
+  );
+}
+var init_owed_at_start = __esm({
+  "src/core/scheduler/owed-at-start.ts"() {
+    "use strict";
+    init_inherited();
+    init_held();
+  }
+});
+
+// src/core/scheduler/remote-unbound.ts
+var RemoteUnbound;
+var init_remote_unbound = __esm({
+  "src/core/scheduler/remote-unbound.ts"() {
+    "use strict";
+    RemoteUnbound = class extends Error {
+      // Empty, so `String(error)` is the message alone, as the daemon's answer carries it.
+      name = "";
+    };
+  }
+});
+
+// src/core/scheduler/wake-hint.ts
+function isRunnerConfigPath(path) {
+  return RUNNER_CONFIG.test(path);
+}
+function anyTestRelevant(paths, sources, added = []) {
+  if (paths.length === 0) return false;
+  const quick = paths.some(
+    (path) => sources.listed.has(path) || sources.inClosureIndex(path) || touchesInstall(path) || LOCKFILE.test(path) || isRunnerConfigPath(path) || sources.isEnvironmentInput(path)
+  );
+  if (quick) return true;
+  const inputs2 = declaredInputs(sources.policy);
+  if (paths.some(inputs2)) return true;
+  const unclosed = sources.hasClosureIndex ? added : paths;
+  if (unclosed.length > 0) {
+    const included = includedTests(sources.policy);
+    if (unclosed.some((path) => isCodePath(path) || included(path))) return true;
+  }
+  const stored3 = sources.storedClosurePaths();
+  return paths.some((path) => stored3.has(path));
+}
+async function dirtyPaths(root) {
+  try {
+    const status4 = await runGit(root, [
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all",
+      "--ignore-submodules=all",
+      "--no-renames"
+    ]);
+    const paths = [];
+    const added = [];
+    for (const line of splitNul(status4)) {
+      const path = line.slice(3);
+      paths.push(path);
+      const xy = line.slice(0, 2);
+      if (xy === "??" || xy.includes("A")) added.push(path);
+    }
+    return { paths, added };
+  } catch {
+    return null;
+  }
+}
+function storedEnvironmentFiles(store, worktreeId) {
+  const files6 = /* @__PURE__ */ new Set();
+  for (const { descriptor } of worktreeEnvironments(store, worktreeId)) {
+    for (const [path] of descriptor?.files ?? []) files6.add(path);
+  }
+  return files6;
+}
+function isCodePath(path) {
+  const dot = path.lastIndexOf(".");
+  return dot > path.lastIndexOf("/") && Object.hasOwn(CODE_EXTENSIONS, path.slice(dot));
+}
+function declaredInputs(policy) {
+  const { inputs: inputs2 } = policy;
+  const globs4 = Array.isArray(inputs2) ? inputs2 : Object.values(inputs2).flat();
+  return safeMatcher(globs4);
+}
+function includedTests(policy) {
+  const globs4 = [];
+  for (const kind of listedKinds(policy)) {
+    if (kind === "jest") continue;
+    for (const entry4 of projectsOf(policy, kind)) {
+      for (const glob2 of entry4.include) globs4.push(under3(entry4.cwd, glob2));
+    }
+  }
+  return safeMatcher(globs4);
+}
+function under3(cwd, glob2) {
+  const base = (cwd ?? "").replace(/^\.\/?/, "").replace(/\/+$/, "");
+  const rest2 = glob2.replace(/^\.\//, "");
+  return base === "" ? rest2 : `${base}/${rest2}`;
+}
+function safeMatcher(globs4) {
+  try {
+    return createInputMatcher(globs4);
+  } catch {
+    return () => true;
+  }
+}
+var RUNNER_CONFIG, LOCKFILE;
+var init_wake_hint = __esm({
+  "src/core/scheduler/wake-hint.ts"() {
+    "use strict";
+    init_git();
+    init_glob();
+    init_environments();
+    init_code();
+    init_runner_kinds();
+    init_install();
+    RUNNER_CONFIG = /(?:^|\/)(?:(?:vitest|vite|jest)\.(?:config|workspace)(?:\.[\w-]+)*\.[cm]?[jt]sx?|vitest\.workspace\.json|jest\.config\.json|pytest\.ini|pyproject\.toml|setup\.cfg|tox\.ini|conftest\.py|tsconfig[\w.-]*\.json|squeal\.config\.json)$/;
+    LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|Pipfile\.lock|requirements[\w.-]*\.txt)$/;
+  }
+});
+
+// src/core/scheduler/runner-wake-rules.ts
+function resolveOpens(policy, opens) {
+  if (opens === "all") return ALL_RUNNERS;
+  if ("group" in opens) return groupRunners(policy, opens.group);
+  return fileRunners(policy, opens.files);
+}
+function isKeyingDeferred(policy) {
+  return keyingDeferred(policy);
+}
+function isRemoteDormant(gate2) {
+  return gate2?.remoteDormant() ?? false;
+}
+function isRunnerDeferred(policy, gate2) {
+  return isKeyingDeferred(policy) || isRemoteDormant(gate2);
+}
+function stopWakeRunners(policy) {
+  return stopRunners(policy);
+}
+function commitWakeRunners(policy) {
+  return commitRunners(policy);
+}
+function hasClosureIndex(context2, ledger, listedUnproven) {
+  if (ledger.files.size === 0 || listedUnproven) return false;
+  const { index } = context2.keys;
+  for (const file of ledger.files.values()) {
+    if (index.closure(file.ref) === void 0) return false;
+  }
+  return true;
+}
+function buildWakeHint(context2, ledger, listedUnproven) {
+  const { reverse } = context2.keys.index;
+  let stored3;
+  return {
+    policy: context2.policy,
+    listed: new Set([...ledger.files.values()].map((file) => file.ref.path)),
+    inClosureIndex: (path) => reverse.referencing([path]).length > 0,
+    hasClosureIndex: hasClosureIndex(context2, ledger, listedUnproven),
+    storedClosurePaths: () => new Set(context2.store.testFiles.list().flatMap((record2) => record2.closure.paths)),
+    isEnvironmentInput: (path) => {
+      if (context2.keys.isEnvironmentInput(path)) return true;
+      stored3 ??= storedEnvironmentFiles(context2.store, context2.worktreeId);
+      return stored3.has(path);
+    }
+  };
+}
+function doesDormantWake(changes, context2, ledger, policy, gate2, listedUnproven) {
+  if (!isRemoteDormant(gate2) || isKeyingDeferred(policy)) return false;
+  const paths = changes.map((change4) => change4.path);
+  const added = changes.filter((change4) => change4.oldHash === null).map((c) => c.path);
+  return anyTestRelevant(paths, buildWakeHint(context2, ledger, listedUnproven), added);
+}
+function decideNamedWake(paths, read7, input) {
+  const { context: context2, ledger, gate: gate2, baselineOwed, workOwes, listedUnproven } = input;
+  if (context2 === null || ledger === null || paths.length === 0) return null;
+  if (read7 === "snapshot") return null;
+  if (isRemoteDormant(gate2)) {
+    return anyTestRelevant(paths, buildWakeHint(context2, ledger, listedUnproven)) ? ALL_RUNNERS : null;
+  }
+  const { reverse } = context2.keys.index;
+  const listed15 = new Set([...ledger.files.values()].map((file) => file.ref.path));
+  const unresolved = paths.some(
+    (path) => !listed15.has(path) && reverse.referencing([path]).length === 0
+  );
+  if (baselineOwed || unresolved && workOwes) return ALL_RUNNERS;
+  const runners2 = gate2?.owing(ALL_RUNNERS, !unresolved) ?? [];
+  return runners2.length === 0 ? null : runners2;
+}
+function remoteUnboundError(why2, waits2, owe) {
+  const after3 = !waits2 ? "" : owe === void 0 ? "; nothing runs until a lease is claimed" : "; the request runs once a lease is claimed";
+  return new RemoteUnbound(`remote ${why2}${after3}`);
+}
+var init_runner_wake_rules = __esm({
+  "src/core/scheduler/runner-wake-rules.ts"() {
+    "use strict";
+    init_deferred_keying();
+    init_remote_unbound();
+    init_runner_gate();
+    init_wake_hint();
+  }
+});
+
+// src/core/scheduler/runner-wake-open.ts
+var RunnerWakeOpen;
+var init_runner_wake_open = __esm({
+  "src/core/scheduler/runner-wake-open.ts"() {
+    "use strict";
+    init_not_run();
+    init_bootstrap2();
+    init_install();
+    init_owed_at_start();
+    init_runner_gate();
+    init_runner_wake_rules();
+    init_wake_hint();
+    RunnerWakeOpen = class {
+      constructor(host, abortListing) {
+        this.host = host;
+        this.abortListing = abortListing;
+      }
+      host;
+      abortListing;
+      /** Spec 026 D1: the start keyed nothing (`deferredStart`); the first explicit request runs the baseline. */
+      baselineOwed = false;
+      /** Spec 026 D14.3: work owed at start wakes the dormant remote once the start ends. */
+      wakeAtStart = false;
+      /**
+       * Spec 026 D14.4, D28.5: a dormant listing was applied and no baseline ran
+       * since, so its closures from the store are unproven (`buildWakeHint`).
+       */
+      listedUnproven = false;
+      /** Review 0.1.673 B1 (spec 026 D21.4): requests a stack waiting for a lease owes, by kind. */
+      leaseOwed = /* @__PURE__ */ new Map();
+      keyingDeferred() {
+        return isKeyingDeferred(this.host.policy());
+      }
+      remoteDormant() {
+        return isRemoteDormant(this.host.gate);
+      }
+      runnerDeferred() {
+        return isRunnerDeferred(this.host.policy(), this.host.gate);
+      }
+      /** Spec 026 D1.2: the start's baseline or runner work is owed to the next wake. */
+      owesKeying() {
+        return this.baselineOwed || this.host.work.owes();
+      }
+      /** Spec 026 D1.4: whether a request for `runners` owes a wake first. */
+      owesFor(runners2) {
+        return this.owesKeying() || (this.host.gate?.owing(runners2).length ?? 0) > 0;
+      }
+      /** Runs the scheduler's baseline and clears unproven listing and gate debt. */
+      runBaseline(context2, ledger, extraChanges) {
+        return this.host.baseline(context2, ledger, extraChanges, () => {
+          this.listedUnproven = false;
+          this.host.gate?.keyed(ALL_RUNNERS);
+        });
+      }
+      /**
+       * Spec 026 D1.2: the start's keying, at start or at the install that
+       * ends a wait: the baseline, or, while the runner keying is deferred, a
+       * start with no runner call that owes the baseline to the first explicit
+       * request (`wakeKeying`).
+       */
+      async startInTurn(context2, ledger) {
+        await this.host.gate?.remoteSettled();
+        if (!this.runnerDeferred()) return this.runBaseline(context2, ledger);
+        const stored3 = this.remoteDormant() && !this.keyingDeferred() && storeOwesAtStart(context2.store, context2.worktreeId);
+        stopWaiting(context2);
+        deferredStart(context2, ledger);
+        this.baselineOwed = true;
+        if (this.remoteDormant() && (stored3 || await this.owedAtStart(context2, ledger))) {
+          this.wakeDormant();
+        }
+      }
+      /**
+       * D14.3: work owed at start beside the store's (`storeOwesAtStart`, read
+       * before the rows lose their keys): a test-relevant path dirty against
+       * `HEAD`.
+       */
+      async owedAtStart(context2, ledger) {
+        if (this.keyingDeferred()) return false;
+        const dirty = this.host.dirtyPaths ? await this.host.dirtyPaths() : await dirtyPaths(context2.root);
+        if (dirty === null) return true;
+        return anyTestRelevant(
+          dirty.paths,
+          buildWakeHint(context2, ledger, this.listedUnproven),
+          dirty.added
+        );
+      }
+      /**
+       * Spec 026 D1.4, D14.5: HEAD-move catch-up inside `#pass` before
+       * reconciling a batch when a `commit` group is configured and baseline is owed.
+       */
+      headMoveInTurn(context2, ledger) {
+        const committing = commitWakeRunners(context2.policy);
+        if (!this.baselineOwed || committing.length === 0) return null;
+        return this.#headMove(context2, ledger, committing);
+      }
+      async #headMove(context2, ledger, committing) {
+        const { head: head2 } = await context2.head();
+        if (head2 === ledger.revision.head) return;
+        const waiting2 = await this.wokeWaiting();
+        const hold = this.host.gate?.hold(committing);
+        try {
+          if (!waiting2) await this.catchUp(context2, ledger);
+        } finally {
+          hold?.release();
+        }
+      }
+      /**
+       * D14.5: wakes a dormant remote and runs D1's catch-up once the turn
+       * ends; asked during the start, once the start has set its context.
+       */
+      wakeDormant() {
+        this.abortListing();
+        if (!this.remoteDormant() || this.keyingDeferred()) return;
+        if (this.host.context() === null) {
+          this.wakeAtStart = true;
+          return;
+        }
+        const gate2 = this.host.gate;
+        if (gate2 !== void 0 && !gate2.waitsForLease()) {
+          void this.host.track(() => gate2.wakeRemote());
+        }
+        this.wakeLater(ALL_RUNNERS);
+      }
+      /**
+       * Spec 026 D21.3 (row 026-54): wakes the remote; true when it is a stack
+       * whose walk bound no pool, so the work stays owed.
+       */
+      async wokeWaiting() {
+        this.abortListing();
+        await this.host.gate?.wakeRemote();
+        if (this.host.gate?.waitsForLease() === true) return this.remoteDormant();
+        return (this.host.gate?.remoteUnbound() ?? null) !== null;
+      }
+      /**
+       * D21.3: a stack that waited for a lease got one (`RunnerGate.remoteBound`):
+       * the files a run left waiting are queued again, and the work owed since
+       * runs, with no new edit.
+       */
+      remoteBound() {
+        if (this.host.closed() || this.host.context() === null) return;
+        if (this.owesFor(ALL_RUNNERS)) this.wakeLater(ALL_RUNNERS);
+        void this.host.track(
+          () => this.#requeueForLease().then(
+            () => {
+            },
+            (error) => this.host.backgroundError("could not queue the files that waited for a lease", error)
+          )
+        );
+        const owed = [...this.leaseOwed.values()];
+        this.leaseOwed.clear();
+        for (const take of owed) {
+          void this.host.track(
+            () => this.afterWake(ALL_RUNNERS, take).then(
+              () => {
+              },
+              (error) => this.host.backgroundError("could not run a request that waited for a lease", error)
+            )
+          );
+        }
+      }
+      #requeueForLease() {
+        if (this.host.closed() || this.host.context() === null || this.host.ledger() === null) {
+          return Promise.resolve(0);
+        }
+        return this.host.intake.take(this.host.recovery(healsOnLease));
+      }
+      /**
+       * Spec 026 D1.4: an explicit request opens `runners`. A start that keyed
+       * nothing runs its baseline now, with the paths changed since as edits;
+       * otherwise the runner work owed since the last wake is queued, so the
+       * request waits for it.
+       */
+      async wakeKeying(runners2) {
+        if (this.host.closed() || this.host.context() === null) return;
+        if (await this.wokeWaiting() || this.host.closed()) return;
+        const hold = this.host.gate?.hold(runners2);
+        try {
+          const opened4 = this.host.gate?.owing(hold?.runners ?? []) ?? [];
+          if (!this.owesKeying() && opened4.length === 0) return;
+          await this.host.lock.run(async () => {
+            if (this.host.closed() || this.host.awaitingInstall() || this.host.reinstalled()) return;
+            const { context: context2, ledger } = this.host.started();
+            const listed15 = await this.catchUp(context2, ledger);
+            if (!listed15 && opened4.length > 0) this.host.work.queueWake();
+          }, "opening the runner for a request");
+          this.host.pump();
+          if ((hold?.runners.length ?? 0) === 0) return;
+          await this.host.work.afterTier(async () => {
+          }, "waiting for an opened runner's catch-up").catch(() => {
+          });
+        } finally {
+          hold?.release();
+        }
+      }
+      /**
+       * `wakeKeying`'s work, under the lock: the owed baseline, or the owed
+       * runner work queued. True: the baseline ran, which listed every open runner.
+       */
+      async catchUp(context2, ledger) {
+        if (!this.baselineOwed) {
+          this.host.work.catchUp();
+          return false;
+        }
+        this.baselineOwed = false;
+        const changed2 = this.host.work.forgetOwed();
+        await this.runBaseline(context2, ledger, changed2);
+        return true;
+      }
+      /**
+       * Spec 026 D1.4: `take` once `runners` are awake. With nothing owed it is
+       * taken in this turn, so a request still joins the pass queued before it
+       * (row 011-198).
+       */
+      afterWake(runners2, take, owe) {
+        if (!this.owesFor(runners2) && !this.remoteDormant()) return take();
+        return this.wakeKeying(runners2).then(async () => {
+          await this.host.gate?.remoteSettled();
+          const why2 = this.host.gate?.remoteUnbound() ?? null;
+          if (why2 === null) return take();
+          throw this.notTaken(why2, take, owe);
+        });
+      }
+      /**
+       * Review 0.1.673 B1 (spec 026 D21.2, D21.4): records `take` under `owe`
+       * when waiting for a lease and returns the `RemoteUnbound` refusal.
+       */
+      notTaken(why2, take, owe) {
+        const waits2 = this.host.gate?.waitsForLease() === true;
+        if (waits2 && owe !== void 0) this.leaseOwed.set(owe, take);
+        return remoteUnboundError(why2, waits2, owe);
+      }
+      /** `wakeKeying` from inside a lock turn: it runs once the turn ends. */
+      wakeLater(runners2) {
+        void this.host.track(
+          () => this.wakeKeying(runners2).catch(
+            (error) => this.host.backgroundError("could not open the runner for a request", error)
+          )
+        );
+      }
+    };
+  }
+});
+
+// src/core/scheduler/runner-wake.ts
+var RunnerWake;
+var init_runner_wake = __esm({
+  "src/core/scheduler/runner-wake.ts"() {
+    "use strict";
+    init_runner_gate();
+    init_runner_wake_listing();
+    init_runner_wake_open();
+    init_runner_wake_rules();
+    RunnerWake = class {
+      #host;
+      #open;
+      #listing;
+      #unsubBound;
+      constructor(host) {
+        this.#host = host;
+        this.#open = new RunnerWakeOpen(host, () => this.#listing.abort());
+        this.#listing = new RunnerWakeListing({
+          lock: host.lock,
+          call: () => host.dormantListing(),
+          context: () => host.context(),
+          ledger: () => host.ledger(),
+          closed: () => host.closed(),
+          baselineOwed: () => this.#open.baselineOwed,
+          awaitingInstall: () => host.awaitingInstall(),
+          reinstalled: () => host.reinstalled(),
+          remoteDormant: () => this.#open.remoteDormant(),
+          keyingDeferred: () => this.#open.keyingDeferred(),
+          track: (work) => host.track(work),
+          waitForCall: (answer4) => host.waitForCall(answer4),
+          installStamp: () => host.installStamp(),
+          onListed: () => {
+            this.#open.listedUnproven = true;
+          },
+          wakeDormant: () => this.#open.wakeDormant(),
+          pump: () => host.pump(),
+          log: (line) => host.log?.(line),
+          backgroundError: (subject, error) => host.backgroundError(subject, error)
+        });
+        this.#unsubBound = host.gate?.onRemoteBound(() => this.#open.remoteBound()) ?? null;
+      }
+      take(request) {
+        if ("now" in request.store) return this.#host.intake.take(request);
+        const req = request;
+        const rule3 = req.runnerWake;
+        if ("skip" in rule3) return this.#host.intake.take(req);
+        if (rule3.whileDeferred !== void 0 && this.#open.runnerDeferred()) {
+          const context2 = this.#host.context();
+          const ledger = this.#host.ledger();
+          if (context2 === null || ledger === null || !rule3.whileDeferred.onlyIf(context2, ledger)) {
+            return Promise.resolve(rule3.whileDeferred.else);
+          }
+        }
+        const runners2 = resolveOpens(this.#host.policy(), rule3.open);
+        const owe = "owed" in rule3.leaseWait ? rule3.leaseWait.owed : void 0;
+        const first2 = rule3.first;
+        const run10 = first2 === void 0 ? () => this.#host.intake.take(req) : async () => {
+          const context2 = this.#host.context();
+          const ledger = this.#host.ledger();
+          if (context2 !== null && ledger !== null) {
+            const before5 = first2(context2, ledger);
+            if (before5 !== null) await this.#host.intake.take(before5);
+          }
+          return this.#host.intake.take(req);
+        };
+        return this.#open.afterWake(runners2, run10, owe);
+      }
+      /**
+       * Outside any lock turn. `null`: nothing opens, the asker goes on in this
+       * turn; else it resolves once open and caught up.
+       */
+      ask(asker) {
+        switch (asker.kind) {
+          case "started": {
+            const owedAtStart = this.#open.wakeAtStart;
+            if (this.#open.wakeAtStart) {
+              this.#open.wakeAtStart = false;
+              this.#open.wakeDormant();
+            }
+            this.#listing.launch(owedAtStart);
+            return null;
+          }
+          case "stop": {
+            if (this.#host.closed() || this.#host.context() === null || this.#host.ledger() === null) {
+              return null;
+            }
+            const stopping = stopWakeRunners(this.#host.started().context.policy);
+            if (stopping.length > 0 && !this.#open.remoteDormant() && this.#open.owesFor(stopping)) {
+              return this.#open.wakeKeying(stopping);
+            }
+            return null;
+          }
+          case "named-wait": {
+            const wake = decideNamedWake(asker.paths, asker.read, {
+              context: this.#host.context(),
+              ledger: this.#host.ledger(),
+              gate: this.#host.gate,
+              baselineOwed: this.#open.baselineOwed,
+              workOwes: this.#host.work.owes(),
+              listedUnproven: this.#open.listedUnproven
+            });
+            return wake === null ? null : this.#open.wakeKeying(wake);
+          }
+          case "commit-wake": {
+            if (this.#host.ledger()?.listingFailed === true) this.#open.baselineOwed = true;
+            return this.#open.wakeKeying(ALL_RUNNERS);
+          }
+        }
+      }
+      inTurn(asker, turn) {
+        switch (asker.kind) {
+          case "start":
+            return this.#open.startInTurn(turn.context, turn.ledger);
+          case "retry-taken":
+            this.#open.wakeDormant();
+            return void 0;
+          case "head-move":
+            return this.#open.headMoveInTurn(turn.context, turn.ledger);
+          case "revision":
+            if (this.#open.owesKeying() && !this.#open.runnerDeferred()) {
+              this.#open.wakeLater([]);
+            } else if (doesDormantWake(
+              asker.changes,
+              turn.context,
+              turn.ledger,
+              this.#host.policy(),
+              this.#host.gate,
+              this.#open.listedUnproven
+            )) {
+              this.#open.wakeDormant();
+            }
+            return void 0;
+          case "commit-ask": {
+            const runners2 = resolveOpens(turn.context.policy, { group: asker.group });
+            if (this.#open.owesFor(runners2)) this.#open.wakeLater(runners2);
+            return void 0;
+          }
+        }
+      }
+      /**
+       * `deferred`: background runner work is owed, not queued (D14.2).
+       * `holdsTiers`: the admission fact `remoteDormant` (D28.5).
+       */
+      facts() {
+        return {
+          deferred: this.#open.runnerDeferred(),
+          holdsTiers: this.#open.baselineOwed && this.#open.remoteDormant()
+        };
+      }
+      /** D29.1: the dormant listing was applied, dropped or never started. */
+      listingSettled() {
+        return this.#listing.settled();
+      }
+      close() {
+        this.#unsubBound?.();
+        this.#unsubBound = null;
+        this.#listing.close();
       }
     };
   }
@@ -76051,102 +76738,6 @@ var init_stored_keys = __esm({
   }
 });
 
-// src/core/scheduler/wake-hint.ts
-function isRunnerConfigPath(path) {
-  return RUNNER_CONFIG.test(path);
-}
-function anyTestRelevant(paths, sources, added = []) {
-  if (paths.length === 0) return false;
-  const quick = paths.some(
-    (path) => sources.listed.has(path) || sources.inClosureIndex(path) || touchesInstall(path) || LOCKFILE.test(path) || isRunnerConfigPath(path) || sources.isEnvironmentInput(path)
-  );
-  if (quick) return true;
-  const inputs2 = declaredInputs(sources.policy);
-  if (paths.some(inputs2)) return true;
-  const unclosed = sources.hasClosureIndex ? added : paths;
-  if (unclosed.length > 0) {
-    const included = includedTests(sources.policy);
-    if (unclosed.some((path) => isCodePath(path) || included(path))) return true;
-  }
-  const stored3 = sources.storedClosurePaths();
-  return paths.some((path) => stored3.has(path));
-}
-async function dirtyPaths(root) {
-  try {
-    const status4 = await runGit(root, [
-      "status",
-      "--porcelain=v1",
-      "-z",
-      "--untracked-files=all",
-      "--ignore-submodules=all",
-      "--no-renames"
-    ]);
-    const paths = [];
-    const added = [];
-    for (const line of splitNul(status4)) {
-      const path = line.slice(3);
-      paths.push(path);
-      const xy = line.slice(0, 2);
-      if (xy === "??" || xy.includes("A")) added.push(path);
-    }
-    return { paths, added };
-  } catch {
-    return null;
-  }
-}
-function storedEnvironmentFiles(store, worktreeId) {
-  const files6 = /* @__PURE__ */ new Set();
-  for (const { descriptor } of worktreeEnvironments(store, worktreeId)) {
-    for (const [path] of descriptor?.files ?? []) files6.add(path);
-  }
-  return files6;
-}
-function isCodePath(path) {
-  const dot = path.lastIndexOf(".");
-  return dot > path.lastIndexOf("/") && Object.hasOwn(CODE_EXTENSIONS, path.slice(dot));
-}
-function declaredInputs(policy) {
-  const { inputs: inputs2 } = policy;
-  const globs4 = Array.isArray(inputs2) ? inputs2 : Object.values(inputs2).flat();
-  return safeMatcher(globs4);
-}
-function includedTests(policy) {
-  const globs4 = [];
-  for (const kind of listedKinds(policy)) {
-    if (kind === "jest") continue;
-    for (const entry4 of projectsOf(policy, kind)) {
-      for (const glob2 of entry4.include) globs4.push(under3(entry4.cwd, glob2));
-    }
-  }
-  return safeMatcher(globs4);
-}
-function under3(cwd, glob2) {
-  const base = (cwd ?? "").replace(/^\.\/?/, "").replace(/\/+$/, "");
-  const rest2 = glob2.replace(/^\.\//, "");
-  return base === "" ? rest2 : `${base}/${rest2}`;
-}
-function safeMatcher(globs4) {
-  try {
-    return createInputMatcher(globs4);
-  } catch {
-    return () => true;
-  }
-}
-var RUNNER_CONFIG, LOCKFILE;
-var init_wake_hint = __esm({
-  "src/core/scheduler/wake-hint.ts"() {
-    "use strict";
-    init_git();
-    init_glob();
-    init_environments();
-    init_code();
-    init_runner_kinds();
-    init_install();
-    RUNNER_CONFIG = /(?:^|\/)(?:(?:vitest|vite|jest)\.(?:config|workspace)(?:\.[\w-]+)*\.[cm]?[jt]sx?|vitest\.workspace\.json|jest\.config\.json|pytest\.ini|pyproject\.toml|setup\.cfg|tox\.ini|conftest\.py|tsconfig[\w.-]*\.json|squeal\.config\.json)$/;
-    LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|Pipfile\.lock|requirements[\w.-]*\.txt)$/;
-  }
-});
-
 // src/core/scheduler/wakes.ts
 import { AsyncLocalStorage as AsyncLocalStorage3 } from "node:async_hooks";
 function inOrder2(a, b) {
@@ -76546,8 +77137,6 @@ var init_scheduler2 = __esm({
     init_command_hold();
     init_commit_moment();
     init_context();
-    init_deferred_keying();
-    init_dormant_listing();
     init_focused();
     init_focused_record();
     init_group_tiers();
@@ -76564,19 +77153,17 @@ var init_scheduler2 = __esm({
     init_narrow_asks_row();
     init_narrow_run();
     init_outage_recovery();
-    init_owed_at_start();
     init_pool_wait();
     init_proven_observed();
     init_queue();
     init_quiet();
     init_record2();
-    init_remote_unbound();
     init_request_intake();
     init_request_intake_requests();
     init_request_progress();
     init_rerun();
     init_retries();
-    init_runner_gate();
+    init_runner_wake();
     init_runner_work();
     init_slots2();
     init_slow();
@@ -76586,7 +77173,6 @@ var init_scheduler2 = __esm({
     init_store_decision();
     init_stored_keys();
     init_tiers();
-    init_wake_hint();
     init_wakes();
     init_warm_up();
     init_yields();
@@ -76723,7 +77309,7 @@ var init_scheduler2 = __esm({
           queueRewalk: () => this.#queueRewalk()
         });
         this.#steps.onStep((ms2, at2) => this.#shift(ms2, at2));
-        options.runnerGate?.onRemoteBound(() => this.#remoteBound());
+        this.#runnerWake = this.#createRunnerWake(options);
       }
       options;
       /**
@@ -76753,7 +77339,7 @@ var init_scheduler2 = __esm({
         pump: () => this.#pump(),
         backgroundError: (subject, error) => this.#backgroundError(subject, error),
         applied: () => this.#stepOutside([{ kind: "runner-work-applied" }]),
-        deferred: () => this.#runnerDeferred(),
+        deferred: () => this.#runnerWake.facts().deferred,
         // Spec 021 D2: a refinement's writes wait a slice and are tried again, as the pump's are.
         busy: () => {
           const waits2 = this.options.busyWaits;
@@ -76796,32 +77382,8 @@ var init_scheduler2 = __esm({
       #warmUp = new WarmUp();
       /** Row 018-12: the files explicit requests queued, whose ends are activity. */
       #requests = new RequestProgress();
-      /** Row 011-322: the one place a request is taken; each request method is one call into it. */
-      #intake = new RequestIntake({
-        lock: this.#lock,
-        started: () => this.#started(),
-        open: () => !this.#closed && this.#context !== null,
-        stopping: () => this.#stopping(),
-        waiting: () => this.#awaitingInstall ? AWAITING_INSTALL_REASON : this.#reinstalled ? REINSTALLED_REASON : null,
-        awaitingInstall: () => this.#awaitingInstall,
-        // Spec 021 D2: the request's pass is tried again on a busy store, as the feed's are.
-        installPass: () => this.#handleBatch({ trigger: "interval", paths: [] }, true),
-        passes: () => this.options.passes,
-        busy: () => {
-          const waits2 = this.options.busyWaits;
-          return waits2 === void 0 ? void 0 : { waits: waits2, sliceMs: this.options.busySliceMs };
-        },
-        runnerPending: () => this.#runnerWork.size > 0 || this.#runnerWork.refining,
-        afterRunnerWork: (task, operation) => this.#runnerWork.afterTier(task, operation),
-        record: (files6) => this.#requests.ask(files6),
-        wakeAll: () => this.#groups.preempt(),
-        wakeLane: (group) => {
-          this.#groups.lanes(this.#started().context.policy);
-          this.#groups.get(group)?.preempt();
-        },
-        checkYields: () => this.#stepOutside([{ kind: "request-taken" }]),
-        pump: () => this.#pump()
-      });
+      /** Row 011-459: the one module that holds wake state, owns the intake, and decides every wake. */
+      #runnerWake;
       /** The records of the runs that ended (row 011-131). */
       #records;
       /**
@@ -76843,17 +77405,6 @@ var init_scheduler2 = __esm({
       #failed = false;
       /** No runner call until an install (`awaitsInstall`, task 001-100). */
       #awaitingInstall = false;
-      /** Spec 026 D1: the start keyed nothing (`deferredStart`); the first explicit request runs the baseline. */
-      #baselineOwed = false;
-      /** Spec 026 D14.3: work owed at start wakes the dormant remote once the start ends. */
-      #wakeAtStart = false;
-      /** Spec 026 D28 (row 026-67): the local listing of a dormant worktree, after the start. */
-      #dormantListing = new DormantListingTask();
-      /**
-       * Spec 026 D14.4, D28.5: a dormant listing was applied and no baseline ran
-       * since, so its closures from the store are unproven (`#wakeHint`).
-       */
-      #listedUnproven = false;
       /** Paths no runner saw change: edits the baseline queues recent (review wave 11, S2; `scan`). */
       #waitChanges = [];
       /** The install went under this scheduler: it stores nothing more (`#reinstall`, task 001-113). */
@@ -76887,8 +77438,62 @@ var init_scheduler2 = __esm({
       #released = [];
       /** Row 011-365: the step's ports and its carry-out. */
       #live;
-      /** Review 0.1.673 B1 (spec 026 D21.4): requests a stack waiting for a lease owes, by kind. */
-      #leaseOwed = /* @__PURE__ */ new Map();
+      /** Row 011-459: constructs the request intake and the runner-wake module. */
+      #createRunnerWake(options) {
+        const intake = new RequestIntake({
+          lock: this.#lock,
+          started: () => this.#started(),
+          open: () => !this.#closed && this.#context !== null,
+          stopping: () => this.#stopping(),
+          waiting: () => this.#awaitingInstall ? AWAITING_INSTALL_REASON : this.#reinstalled ? REINSTALLED_REASON : null,
+          awaitingInstall: () => this.#awaitingInstall,
+          // Spec 021 D2: the request's pass is tried again on a busy store, as the feed's are.
+          installPass: () => this.#handleBatch({ trigger: "interval", paths: [] }, true),
+          passes: () => this.options.passes,
+          busy: () => {
+            const waits2 = this.options.busyWaits;
+            return waits2 === void 0 ? void 0 : { waits: waits2, sliceMs: this.options.busySliceMs };
+          },
+          runnerPending: () => this.#runnerWork.size > 0 || this.#runnerWork.refining,
+          afterRunnerWork: (task, operation) => this.#runnerWork.afterTier(task, operation),
+          record: (files6) => this.#requests.ask(files6),
+          wakeAll: () => this.#groups.preempt(),
+          wakeLane: (group) => {
+            this.#groups.lanes(this.#started().context.policy);
+            this.#groups.get(group)?.preempt();
+          },
+          checkYields: () => this.#stepOutside([{ kind: "request-taken" }]),
+          pump: () => this.#pump()
+        });
+        return new RunnerWake({
+          lock: this.#lock,
+          gate: options.runnerGate,
+          work: {
+            owes: () => this.#runnerWork.owes,
+            catchUp: () => this.#runnerWork.catchUp(),
+            forgetOwed: () => this.#runnerWork.forgetOwed(),
+            queueWake: () => this.#runnerWork.queueWake(),
+            afterTier: (task, operation) => this.#runnerWork.afterTier(task, operation)
+          },
+          intake,
+          started: () => this.#started(),
+          context: () => this.#context,
+          ledger: () => this.#ledger,
+          closed: () => this.#closed,
+          awaitingInstall: () => this.#awaitingInstall,
+          reinstalled: () => this.#reinstalled,
+          policy: () => this.#context?.policy ?? this.options.policy,
+          baseline: (context2, ledger, extraChanges, ran) => this.#baseline(context2, ledger, extraChanges, ran),
+          recovery: (match2) => this.#recovery(match2),
+          track: (work) => this.#wakes.track(work),
+          waitForCall: (answer4) => this.#wakes.waitFor({ for: "run" }, answer4),
+          backgroundError: (subject, error) => this.#backgroundError(subject, error),
+          dormantListing: () => this.options.dormantListing,
+          installStamp: () => this.#install.stamp(),
+          log: (line) => this.options.log?.(line),
+          pump: () => this.#pump()
+        });
+      }
       async start() {
         await this.#lock.run(async () => {
           if (this.#context) throw new Error("squeal scheduler: started twice");
@@ -76947,8 +77552,7 @@ var init_scheduler2 = __esm({
             ask: (group, asks) => {
               this.#groups.lanes(context2.policy);
               this.#groups.get(group)?.asks.add(asks, ledger);
-              const runners2 = groupRunners(context2.policy, group);
-              if (this.#owesFor(runners2)) this.#wakeLater(runners2);
+              this.#runnerWake.inTurn({ kind: "commit-ask", group }, { context: context2, ledger });
             },
             asked: (ref3) => {
               const lane = this.#groups.get(groupView(context2.policy).of(ref3).name);
@@ -76972,69 +77576,18 @@ var init_scheduler2 = __esm({
           const missing2 = await missingInstall(options.root);
           this.#awaitingInstall = missing2 !== null;
           if (missing2 !== null) startWaiting(context2, ledger, missing2);
-          else await this.#start(context2, ledger);
+          else await this.#runnerWake.inTurn({ kind: "start" }, { context: context2, ledger });
           if (missing2 === null && this.#takeRetries(context2, ledger)) {
             ledger.commit();
-            this.#wakeDormant();
+            this.#runnerWake.inTurn({ kind: "retry-taken" }, { context: context2, ledger });
           }
           this.#context = context2;
         }, "starting the scheduler");
-        const owedAtStart = this.#wakeAtStart;
-        if (this.#wakeAtStart) {
-          this.#wakeAtStart = false;
-          this.#wakeDormant();
-        }
-        this.#listDormant(owedAtStart);
+        this.#runnerWake.ask({ kind: "started" });
         this.#pump();
       }
       dormantListingSettled() {
-        return this.#dormantListing.settled();
-      }
-      /**
-       * Spec 026 D28.1 (row 026-67): once the start left its lock, the listing
-       * of a dormant worktree runs as a tracked task when the start keyed
-       * nothing (`deferredStart`), the remote is dormant, nothing was owed at
-       * start, the policy keys without a request and no install is awaited. The
-       * daemon's call decides the rest (D27.2, D26.3) and answers `null` then.
-       */
-      #listDormant(owedAtStart) {
-        const call3 = this.options.dormantListing;
-        const ledger = this.#ledger;
-        const context2 = this.#context;
-        if (call3 === void 0 || owedAtStart || context2 === null || ledger === null || this.#closed || !this.#baselineOwed || this.#awaitingInstall || !this.#remoteDormant() || this.#keyingDeferred()) {
-          this.#dormantListing.skip();
-          return;
-        }
-        this.#dormantListing.launch({
-          call: call3,
-          track: (work) => this.#wakes.track(work),
-          waitForCall: (answer4) => this.#wakes.waitFor({ for: "run" }, answer4),
-          lock: this.#lock,
-          begin: async () => ({
-            revision: ledger.revision.number,
-            install: await this.#install.stamp()
-          }),
-          dropped: (began) => this.#listingDropped(ledger, began),
-          apply: async (listing) => {
-            const looked2 = await dormantLookup(context2, ledger, listing);
-            this.#listedUnproven = true;
-            const runsMissing = context2.policy.baseline.onStart === "lookup-then-run-missing";
-            if (looked2.heldFail || runsMissing && looked2.misses > 0) this.#wakeDormant();
-          },
-          applied: () => this.#pump(),
-          log: (line) => this.options.log?.(line),
-          error: (subject, error) => this.#backgroundError(subject, error)
-        });
-      }
-      /** D28.3: why the listing is dropped in its apply turn; `null` when it applies. */
-      async #listingDropped(ledger, began) {
-        if (this.#closed) return "the scheduler closed";
-        if (this.#awaitingInstall || this.#reinstalled) return "an install is awaited";
-        if (!this.#baselineOwed) return "the baseline ran";
-        if (!this.#remoteDormant()) return "the remote woke";
-        if (ledger.revision.number !== began.revision) return "the revision moved";
-        if (await this.#install.stamp() !== began.install) return "an install happened";
-        return null;
+        return this.#runnerWake.listingSettled();
       }
       /**
        * Stores the revision a batch creates and returns: the revision row, stat
@@ -77067,7 +77620,9 @@ var init_scheduler2 = __esm({
             if (batch.trigger !== "watch") await this.#hold.check();
             if (this.#awaitingInstall) {
               this.#awaitingInstall = await reconcileWaiting(context2, ledger, batch, this.#waitChanges);
-              if (!this.#awaitingInstall) await this.#start(context2, ledger);
+              if (!this.#awaitingInstall) {
+                await this.#runnerWake.inTurn({ kind: "start" }, { context: context2, ledger });
+              }
               return;
             }
             const pass2 = () => this.#pass(context2, ledger, batch);
@@ -77083,22 +77638,11 @@ var init_scheduler2 = __esm({
         if (ledger.confirmHeld()) ledger.commit();
         if (batch.trigger === "interval" && this.#takeRetries(context2, ledger)) {
           ledger.commit();
-          this.#wakeDormant();
+          this.#runnerWake.inTurn({ kind: "retry-taken" }, { context: context2, ledger });
         }
         this.#adopt(context2, ledger);
-        const committing = commitRunners(context2.policy);
-        if (this.#baselineOwed && committing.length > 0) {
-          const { head: head2 } = await context2.head();
-          if (head2 !== ledger.revision.head) {
-            const waiting2 = await this.#wokeWaiting();
-            const hold = this.#gate?.hold(committing);
-            try {
-              if (!waiting2) await this.#catchUp(context2, ledger);
-            } finally {
-              hold?.release();
-            }
-          }
-        }
+        const moved4 = this.#runnerWake.inTurn({ kind: "head-move" }, { context: context2, ledger });
+        if (moved4 !== null) await moved4;
         const { applied, touched: touched2 } = await reconcileBatch(context2, ledger, batch);
         const install = applied?.revision.changes.some((change4) => touchesInstall(change4.path));
         if (install || batch.trigger === "interval") {
@@ -77116,8 +77660,10 @@ var init_scheduler2 = __esm({
         this.#groups.preempt();
         this.#stepOutside([{ kind: "revision", revision: applied.revision }]);
         this.#runnerWork.queueRefine(applied.revision, applied.content, touched2);
-        if (this.#owesKeying() && !this.#runnerDeferred()) this.#wakeLater([]);
-        else if (this.#dormantWakes(applied.revision.changes)) this.#wakeDormant();
+        this.#runnerWake.inTurn(
+          { kind: "revision", changes: applied.revision.changes },
+          { context: context2, ledger }
+        );
       }
       /**
        * Spec 011 C4 step 3 as amended (task 011-23): files with no result at
@@ -77170,285 +77716,18 @@ var init_scheduler2 = __esm({
         );
         void this.#wakes.track(check3);
       }
-      /**
-       * Spec 026 D1.2: the start's keying, at start or at the install that
-       * ends a wait: the baseline, or, while the runner keying is deferred, a
-       * start with no runner call that owes the baseline to the first explicit
-       * request (`#wakeKeying`).
-       */
-      async #start(context2, ledger) {
-        await this.#gate?.remoteSettled();
-        if (!this.#runnerDeferred()) return this.#baseline(context2, ledger);
-        const stored3 = this.#remoteDormant() && !this.#keyingDeferred() && storeOwesAtStart(context2.store, context2.worktreeId);
-        stopWaiting(context2);
-        deferredStart(context2, ledger);
-        this.#baselineOwed = true;
-        if (this.#remoteDormant() && (stored3 || await this.#owedAtStart(context2, ledger))) {
-          this.#wakeDormant();
-        }
-      }
-      /** Spec 026 D1: whether runner keying waits for no request; read from the policy each time. */
-      #keyingDeferred() {
-        return keyingDeferred(this.#context?.policy ?? this.options.policy);
-      }
-      /**
-       * Spec 026 D14.2: runner work waits for a request or a wake: the policy
-       * defers the keying (D1), or the remote is dormant. The D2 exit and the
-       * listing wait read `keyingDeferred` alone.
-       */
-      #runnerDeferred() {
-        return this.#keyingDeferred() || this.#remoteDormant();
-      }
-      /** Spec 026 D14.2: the remote lane is dormant (`RunnerGate.remoteDormant`). */
-      #remoteDormant() {
-        return this.#gate?.remoteDormant() ?? false;
-      }
-      /**
-       * Spec 026 D14.4, D14.5: whether a revision's `changes` wake a dormant
-       * remote: one is test-relevant, a change with no earlier content counted
-       * as added (row 026-62), and the policy keys without a request. Under a
-       * policy that defers the keying, D1's explicit requests wake it.
-       */
-      #dormantWakes(changes) {
-        if (!this.#remoteDormant() || this.#keyingDeferred()) return false;
-        const { context: context2, ledger } = this.#started();
-        const paths = changes.map((change4) => change4.path);
-        const added = changes.filter((change4) => change4.oldHash === null).map((c) => c.path);
-        return anyTestRelevant(paths, this.#wakeHint(context2, ledger), added);
-      }
-      /**
-       * D14.4 as the repair of row 026-67 reads it (D28.5): the worktree has a
-       * closure index when every listed file has a closure in the key index and
-       * no dormant listing was applied since the last baseline. After one, until
-       * a woken baseline ran, any code or include-glob path wakes: the closures
-       * came from the store unproven, and an unknown file's text promises that a
-       * code edit starts the remote.
-       */
-      #hasClosureIndex(context2, ledger) {
-        if (ledger.files.size === 0 || this.#listedUnproven) return false;
-        const { index } = context2.keys;
-        for (const file of ledger.files.values())
-          if (index.closure(file.ref) === void 0) return false;
-        return true;
-      }
-      /** D14.4: what the wake hint reads, from this worktree's ledger and key index and the store. */
-      #wakeHint(context2, ledger) {
-        const { reverse } = context2.keys.index;
-        let stored3;
-        return {
-          policy: context2.policy,
-          listed: new Set([...ledger.files.values()].map((file) => file.ref.path)),
-          inClosureIndex: (path) => reverse.referencing([path]).length > 0,
-          hasClosureIndex: this.#hasClosureIndex(context2, ledger),
-          storedClosurePaths: () => new Set(context2.store.testFiles.list().flatMap((record2) => record2.closure.paths)),
-          isEnvironmentInput: (path) => {
-            if (context2.keys.isEnvironmentInput(path)) return true;
-            stored3 ??= storedEnvironmentFiles(context2.store, context2.worktreeId);
-            return stored3.has(path);
-          }
-        };
-      }
-      /**
-       * D14.3: work owed at start beside the store's (`storeOwesAtStart`, read
-       * before the rows lose their keys): a test-relevant path dirty against
-       * `HEAD`. A queued retry is told apart (`start`). Under a policy that
-       * defers the keying, nothing is owed here (`#wakeDormant`).
-       */
-      async #owedAtStart(context2, ledger) {
-        if (this.#keyingDeferred()) return false;
-        const dirty = await dirtyPaths(this.options.root);
-        if (dirty === null) return true;
-        return anyTestRelevant(dirty.paths, this.#wakeHint(context2, ledger), dirty.added);
-      }
-      /**
-       * D14.5: wakes a dormant remote and runs D1's catch-up once the turn
-       * ends; asked during the start, once the start has set its context.
-       */
-      #wakeDormant() {
-        this.#dormantListing.abort();
-        if (!this.#remoteDormant() || this.#keyingDeferred()) return;
-        if (this.#context === null) {
-          this.#wakeAtStart = true;
-          return;
-        }
-        const gate2 = this.#gate;
-        if (gate2 !== void 0 && !gate2.waitsForLease())
-          void this.#wakes.track(() => gate2.wakeRemote());
-        this.#wakeLater(ALL_RUNNERS);
-      }
-      /**
-       * Spec 026 D21.3 (row 026-54): wakes the remote; true when it is a stack
-       * whose walk bound no pool, so the work stays owed: under `whenFull:
-       * "wait"` until a lease is claimed, under `"not-run"` until the next
-       * wake (row 026-71: before, the catch-up ran its baseline over refused
-       * runner calls and completed it empty). Only the walk is awaited (its
-       * claims and connects), never a lease; a legacy remote's wake answers at once.
-       */
-      async #wokeWaiting() {
-        this.#dormantListing.abort();
-        await this.#gate?.wakeRemote();
-        if (this.#gate?.waitsForLease() === true) return this.#remoteDormant();
-        return (this.#gate?.remoteUnbound() ?? null) !== null;
-      }
-      /**
-       * D21.3: a stack that waited for a lease got one (`RunnerGate.remoteBound`):
-       * the files a run left waiting are queued again, and the work owed since
-       * runs, with no new edit.
-       */
-      #remoteBound() {
-        if (this.#closed || this.#context === null) return;
-        if (this.#owesFor(ALL_RUNNERS)) this.#wakeLater(ALL_RUNNERS);
-        void this.#wakes.track(
-          () => this.requeueUnknown(healsOnLease).then(
-            () => {
-            },
-            (error) => this.#backgroundError("could not queue the files that waited for a lease", error)
-          )
-        );
-        const owed = [...this.#leaseOwed.values()];
-        this.#leaseOwed.clear();
-        for (const take of owed) {
-          void this.#wakes.track(
-            () => this.#afterWake(ALL_RUNNERS, take).then(
-              () => {
-              },
-              (error) => this.#backgroundError("could not run a request that waited for a lease", error)
-            )
-          );
-        }
-      }
-      /** Spec 026 D1.2: the start's baseline or runner work is owed to the next wake. */
-      #owesKeying() {
-        return this.#baselineOwed || this.#runnerWork.owes;
-      }
-      /**
-       * Spec 026 D1.4: an explicit request opens `runners`. A start that keyed
-       * nothing runs its baseline now, with the paths changed since as edits;
-       * otherwise the runner work owed since the last wake is queued, so the
-       * request waits for it. Review 0.1.616 B1: with a `RunnerGate`, only the
-       * deferred ones of `runners` open, each held open until its owed work
-       * is applied; one that missed a call is listed and keyed afresh
-       * (`RunnerWork.queueWake`). The runner host closes again once idle
-       * (`runner.hostIdleMinutes`, 021 D20); later background work is owed
-       * again.
-       */
-      async #wakeKeying(runners2) {
-        if (this.#closed || this.#context === null) return;
-        if (await this.#wokeWaiting() || this.#closed) return;
-        const hold = this.#gate?.hold(runners2);
-        try {
-          const opened4 = this.#gate?.owing(hold?.runners ?? []) ?? [];
-          if (!this.#owesKeying() && opened4.length === 0) return;
-          await this.#lock.run(async () => {
-            if (this.#closed || this.#awaitingInstall || this.#reinstalled) return;
-            const { context: context2, ledger } = this.#started();
-            const listed15 = await this.#catchUp(context2, ledger);
-            if (!listed15 && opened4.length > 0) this.#runnerWork.queueWake();
-          }, "opening the runner for a request");
-          this.#pump();
-          if ((hold?.runners.length ?? 0) === 0) return;
-          await this.#runnerWork.afterTier(async () => {
-          }, "waiting for an opened runner's catch-up").catch(() => {
-          });
-        } finally {
-          hold?.release();
-        }
-      }
-      /**
-       * `#wakeKeying`'s work, under the lock: the owed baseline, or the owed
-       * runner work queued. True: the baseline ran, which listed every open runner.
-       */
-      async #catchUp(context2, ledger) {
-        if (!this.#baselineOwed) {
-          this.#runnerWork.catchUp();
-          return false;
-        }
-        this.#baselineOwed = false;
-        const changed2 = this.#runnerWork.forgetOwed();
-        if (changed2.size > 0) this.#waitChanges.push(changed2);
-        await this.#baseline(context2, ledger);
-        return true;
-      }
-      /** Spec 026 D1.4: whether a request for `runners` owes a wake first. */
-      #owesFor(runners2) {
-        return this.#owesKeying() || (this.#gate?.owing(runners2).length ?? 0) > 0;
-      }
-      /**
-       * Spec 026 D1.4: `take` once `runners` are awake. With nothing owed it is
-       * taken in this turn, so a request still joins the pass queued before it
-       * (row 011-198).
-       */
-      #afterWake(runners2, take, owe) {
-        if (!this.#owesFor(runners2) && !this.#remoteDormant()) return take();
-        return this.#wakeKeying(runners2).then(async () => {
-          await this.#gate?.remoteSettled();
-          const why2 = this.#gate?.remoteUnbound() ?? null;
-          if (why2 === null) return take();
-          throw this.#notTaken(why2, take, owe);
-        });
-      }
-      /**
-       * Review 0.1.673 B1 (spec 026 D21.2, D21.4): the answer to a request a
-       * stack bound to no pool does not take: nothing completes over a ledger
-       * no runner listed. A stack waiting for a lease owes `take` under `owe`
-       * and takes it once a lease is claimed (`#remoteBound`); one of them
-       * per kind, the latest.
-       */
-      #notTaken(why2, take, owe) {
-        const waits2 = this.#gate?.waitsForLease() === true;
-        if (waits2 && owe !== void 0) this.#leaseOwed.set(owe, take);
-        const after3 = !waits2 ? "" : owe === void 0 ? "; nothing runs until a lease is claimed" : "; the request runs once a lease is claimed";
-        return new RemoteUnbound(`remote ${why2}${after3}`);
-      }
-      /** `#wakeKeying` from inside a lock turn: it runs once the turn ends. */
-      #wakeLater(runners2) {
-        void this.#wakes.track(
-          () => this.#wakeKeying(runners2).catch(
-            (error) => this.#backgroundError("could not open the runner for a request", error)
-          )
-        );
-      }
-      /**
-       * Review 0.1.616 B2 (D1.4): the runners a named wait's `paths` open
-       * before their readers are read; `null`: none. A deferred runner never
-       * listed here may read any path; one that only owes work, or a start
-       * that keyed nothing, opens when a path is neither a listed test file
-       * nor read by one, such as a test file added since.
-       */
-      #namedWake(paths, read7) {
-        const context2 = this.#context;
-        const ledger = this.#ledger;
-        if (context2 === null || !ledger || paths.length === 0) return null;
-        if (read7 === "snapshot") return null;
-        if (this.#remoteDormant()) {
-          return anyTestRelevant(paths, this.#wakeHint(context2, ledger)) ? ALL_RUNNERS : null;
-        }
-        const { reverse } = context2.keys.index;
-        const listed15 = new Set([...ledger.files.values()].map((file) => file.ref.path));
-        const unresolved = paths.some(
-          (path) => !listed15.has(path) && reverse.referencing([path]).length === 0
-        );
-        if (this.#baselineOwed || unresolved && this.#runnerWork.owes) return ALL_RUNNERS;
-        const runners2 = this.#gate?.owing(ALL_RUNNERS, !unresolved) ?? [];
-        return runners2.length === 0 ? null : runners2;
-      }
-      /** The policy as the scheduler holds it now. */
-      #policy() {
-        return this.#context?.policy ?? this.options.policy;
-      }
-      get #gate() {
-        return this.options.runnerGate;
-      }
       /** The baseline, at start or at the install that ends a wait; the wait ends in the store with it. */
-      async #baseline(context2, ledger) {
+      async #baseline(context2, ledger, extraChanges, ran) {
+        if (extraChanges !== void 0 && extraChanges.size > 0) {
+          this.#waitChanges.push(extraChanges);
+        }
         stopWaiting(context2);
         const unseen = this.#waitChanges;
         this.#waitChanges = [];
         const waits2 = this.options.busyWaits;
         const retry2 = waits2 === void 0 ? void 0 : { sliceMs: this.options.busySliceMs, waits: waits2, stopped: () => this.#closed };
         await baseline(context2, ledger, unseen, this.options.resumesRest === true, retry2);
-        this.#listedUnproven = false;
-        this.#gate?.keyed(ALL_RUNNERS);
+        ran();
       }
       /**
        * The install went while the scheduler runs (`npm ci` removes
@@ -77517,7 +77796,7 @@ var init_scheduler2 = __esm({
           held: this.#hold.holding || this.#commandHold.holding,
           installMissing: this.#live.installMissing,
           // Spec 026 D28.5: no tier while the baseline is owed and the remote dormant.
-          remoteDormant: this.#baselineOwed && this.#remoteDormant(),
+          remoteDormant: this.#runnerWake.facts().holdsTiers,
           runnerWork: work.size,
           refining: work.refining,
           inFlight: [...this.#inFlight.values()].map(({ tier }) => ({
@@ -77590,15 +77869,12 @@ var init_scheduler2 = __esm({
        * request would list it again.
        */
       openRunners() {
-        if (this.#ledger?.listingFailed === true) this.#baselineOwed = true;
-        return this.#wakeKeying(ALL_RUNNERS);
+        return this.#runnerWake.ask({ kind: "commit-wake" }) ?? Promise.resolve();
       }
       /** `squeal run --all` (`fullSuiteRequest`): the checkpoint, after a pass delivered after it. */
       requestFullSuite(request = {}) {
-        return this.#afterWake(
-          ALL_RUNNERS,
-          () => this.#intake.take(fullSuiteRequest(request, { quiet: this.#quiet, warmUp: this.#warmUp })),
-          "run-all"
+        return this.#runnerWake.take(
+          fullSuiteRequest(request, { quiet: this.#quiet, warmUp: this.#warmUp })
         );
       }
       /** Row 011-356: each scheduler step, as it ends, until the returned function is called. */
@@ -77631,12 +77907,14 @@ var init_scheduler2 = __esm({
        */
       async requeueUnknown(match2) {
         if (this.#closed || this.#context === null || this.#ledger === null) return 0;
-        return this.#intake.take(this.#recovery(match2));
+        return this.#runnerWake.take(this.#recovery(match2));
       }
       /** Row 026-58: the recovery of `match`'s outage, its claimed retries asked (row 018-12). */
       #recovery(match2) {
         return outageRecoveryRequest(match2, (file) => this.#requests.ask([file]));
       }
+      /** Row 026-58: outage recovery taken before a retry when a blocked request waits. */
+      #retryRecovery = (context2, ledger) => blockedRequest(context2.store, ledger, healsOnRecovery) ? this.#recovery(healsOnRecovery) : null;
       /** Spec 004 D2 trigger (b); the slow tier still waits for pending fast work. */
       async requestSlowSuite() {
         const request = await this.requestGroup(SLOW_GROUP);
@@ -77645,34 +77923,15 @@ var init_scheduler2 = __esm({
       }
       /** Spec 019 D6: `squeal run <group>` (`groupRequest`); `null` for a group the policy lacks. */
       requestGroup(group, paths) {
-        return this.#afterWake(
-          groupRunners(this.#policy(), group),
-          () => this.#intake.take(groupRequest(group, this.#groups, this.options.passes, paths)),
-          `group ${group}`
-        );
+        return this.#runnerWake.take(groupRequest(group, this.#groups, this.options.passes, paths));
       }
       /** Spec 019 D6 "Narrow run" (row 019-49): `narrowRequest`. */
       requestGroupPaths(group, paths, options = {}) {
-        return this.#afterWake(
-          groupRunners(this.#policy(), group),
-          () => this.#intake.take(narrowRequest(group, paths, this.#groups, options)),
-          `group ${group} ${paths.join(" ")}`
-        );
+        return this.#runnerWake.take(narrowRequest(group, paths, this.#groups, options));
       }
       /** `squeal retry` (001-368): queues the requests in the store that may run now. */
       requestRetries() {
-        return this.#afterWake(
-          ALL_RUNNERS,
-          async () => {
-            const context2 = this.#context;
-            const ledger = this.#ledger;
-            if (context2 !== null && ledger !== null && blockedRequest(context2.store, ledger, healsOnRecovery)) {
-              await this.#intake.take(this.#recovery(healsOnRecovery));
-            }
-            await this.#intake.take(retryRequest());
-          },
-          "retry"
-        );
+        return this.#runnerWake.take(retryRequest({ first: this.#retryRecovery }));
       }
       /**
        * `takeRetries`, each retry it claims and queues asked (row 018-12): in a
@@ -77685,27 +77944,25 @@ var init_scheduler2 = __esm({
       }
       /** Spec 011 C15: a named wait promotes `testFiles` for `withinMs` (`promoteRequest`). */
       promote(testFiles3, withinMs, wakeCatchUp) {
-        const take = () => this.#intake.take(promoteRequest(testFiles3, withinMs, wakeCatchUp));
-        return testFiles3.length > 0 ? this.#afterWake(fileRunners(this.#policy(), testFiles3), take) : take();
+        return this.#runnerWake.take(promoteRequest(testFiles3, withinMs, wakeCatchUp));
       }
       /** Spec 011 C15, focused checks (row 011-145): `focusRequest`. */
       focus(testFiles3, texts2, withinMs) {
-        const take = () => this.#intake.take(focusRequest(testFiles3, texts2, withinMs));
-        return testFiles3.length > 0 ? this.#afterWake(fileRunners(this.#policy(), testFiles3), take) : take();
+        return this.#runnerWake.take(focusRequest(testFiles3, texts2, withinMs));
       }
       nudge() {
         if (this.#closed || !this.#context || !this.#ledger) return;
         const ledger = this.#ledger;
-        const stopping = stopRunners(this.#started().context.policy);
-        if (stopping.length > 0 && !this.#remoteDormant() && this.#owesFor(stopping)) {
-          void this.#wakes.track(
-            () => this.#wakeKeying(stopping).then(() => this.#groups.nudge(ledger)).catch(
-              (error) => this.#backgroundError("could not open the runner for Stop", error)
-            )
-          );
+        const opening = this.#runnerWake.ask({ kind: "stop" });
+        if (opening === null) {
+          this.#groups.nudge(ledger);
           return;
         }
-        this.#groups.nudge(ledger);
+        void this.#wakes.track(
+          () => opening.then(() => this.#groups.nudge(ledger)).catch(
+            (error) => this.#backgroundError("could not open the runner for Stop", error)
+          )
+        );
       }
       lintRecorded() {
         if (this.#closed || !this.#context) return Promise.resolve();
@@ -77713,13 +77970,17 @@ var init_scheduler2 = __esm({
       }
       /** Task 003-26: the lifecycle's refresh of the observed reads (`observedRequest`); synchronous. */
       refreshObserved() {
-        return this.#intake.take(observedRequest(() => this.#runnerWork.queueObserved()));
+        return this.#runnerWake.take(observedRequest(() => this.#runnerWork.queueObserved()));
       }
       /** Row 018-28: an import's observed reads (`importRequest`), its mark busy-retried (row 011-323). */
       requestImports(projects2, imports2) {
-        const waits2 = !this.#runnerDeferred();
-        return this.#intake.take(
-          importRequest(projects2, imports2, () => this.#runnerWork.queueObserved(), waits2)
+        return this.#runnerWake.take(
+          importRequest(
+            projects2,
+            imports2,
+            () => this.#runnerWork.queueObserved(),
+            !this.#runnerWake.facts().deferred
+          )
         );
       }
       /**
@@ -77730,10 +77991,7 @@ var init_scheduler2 = __esm({
        * listed here wakes (`retryOwed`), as `squeal retry` does.
        */
       requestImportRetries() {
-        const context2 = this.#context;
-        const ledger = this.#ledger;
-        const owed = context2 !== null && ledger !== null && retryOwed(context2.store, ledger);
-        return !this.#runnerDeferred() || owed ? this.requestRetries() : Promise.resolve();
+        return this.#runnerWake.take(retryRequest({ first: this.#retryRecovery, importRetries: true }));
       }
       status() {
         return { revision: this.#ledger?.revision.number ?? 0 };
@@ -77744,8 +78002,8 @@ var init_scheduler2 = __esm({
        * lock with the revision they hold at. Before the start, the revision only.
        */
       async readers(paths, read7 = "wait") {
-        const wake = this.#namedWake(paths, read7);
-        if (wake !== null) await this.#wakeKeying(wake);
+        const opening = this.#runnerWake.ask({ kind: "named-wait", paths, read: read7 });
+        if (opening !== null) await opening;
         return this.#lock.run(() => {
           const revision = this.status().revision;
           if (!this.#context) return { revision };
@@ -77964,8 +78222,7 @@ var init_scheduler2 = __esm({
       }
       async #close() {
         this.#closed = true;
-        this.#dormantListing.abort();
-        if (!this.#dormantListing.running) this.#dormantListing.skip();
+        this.#runnerWake.close();
         this.#hold.close();
         this.#commandHold.close();
         this.#yields.close();
@@ -77995,7 +78252,7 @@ var init_scheduler2 = __esm({
        */
       async #queueRewalk() {
         if (this.#admit().halted || this.#context === null) return false;
-        if (this.#runnerDeferred()) return false;
+        if (this.#runnerWake.facts().deferred) return false;
         this.#rewalk ??= new ImportRewalk(this.options.squealVersion);
         const rewalk = this.#rewalk;
         return this.#lock.run(() => {
