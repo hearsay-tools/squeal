@@ -28,6 +28,7 @@ import type { RunnerAdapter, RunOptions } from "../../../src/core/types/runner.j
 import { POLICY, REPORT } from "../fake-channel.js";
 import { commandHooks, disk, type MachineExtra, slowShare } from "./command-machine-fixture.js";
 import { until } from "./lane-fixture.js";
+import { laneReady } from "./lane-ready.js";
 import { fake, PROJECTS, refOf, servedHosts, VERSION } from "./share-fixture.js";
 
 /*
@@ -73,8 +74,6 @@ function machine(entry: Record<string, unknown> = {}, extra: MachineExtra = {}) 
           provider: "command",
           providerConfig: hooks.providerConfig,
           runners: "all",
-          // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
-          environmentMode: "match-local",
           ...entry,
         },
       },
@@ -195,12 +194,12 @@ function machine(entry: Record<string, unknown> = {}, extra: MachineExtra = {}) 
     calls: hooks.calls,
     reasons: hooks.reasons,
     callAt: hooks.callAt,
-    /** Waits until each of the three lanes says its runs go there. */
+    /** Waits until each of the three lanes says it is ready (`laneReady`). */
     connected: () =>
       until(() => {
         const last = (topic: string) => notes.findLast(([t]) => t === topic)?.[1] ?? "";
         return ["remote-lane", "remote-lane:node-test unit", "remote-lane:pytest py"].every(
-          (topic) => / go there/.test(last(topic)),
+          (topic) => laneReady(last(topic)),
         );
       }),
   };

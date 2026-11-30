@@ -197,8 +197,6 @@ ${body}`,
             acquire: script("acquire", `console.log(${JSON.stringify(JSON.stringify(answer))});`),
             release: script("release"),
           },
-          // Spec 026 D25.1: a legacy entry keys to the remote by default; this case names this machine's key.
-          environmentMode: "match-local",
         },
       },
     }));
@@ -209,9 +207,10 @@ ${body}`,
     // Acquired, then the launch names no bundle: the connect fails after the machine is recorded.
     for (let i = 0; i < 300 && notes.length < 2; i++) await sleep(10);
     expect(notes[1]?.[1]).toMatch(/^remote command unreachable since .*bundle to copy/);
-    // Row 026-20 (D12.1): the summary names the machine and why it is unreachable.
+    // Row 026-20 (D12.1): the summary names the machine and why it is unreachable;
+    // D25.1: a legacy entry's mode is "remote-key", with no machine named before a check passes.
     expect(summaries.at(-1)).toMatch(
-      /^command cmd:lan: unreachable \(a remote lane needs Squeal's bundle to copy; .*\); background runs of vitest; planning local; environment match-local$/,
+      /^command cmd:lan: unreachable \(a remote lane needs Squeal's bundle to copy; .*\); background runs of vitest; planning local; environment remote-key$/,
     );
     expect(readMachines(env).machines).toMatchObject([
       {
@@ -225,7 +224,7 @@ ${body}`,
     await adapter.close();
     expect(readFileSync(calls, "utf8")).toBe("acquire -\nrelease daemon-exit\n");
     expect(summaries.at(-1)).toBe(
-      "command cmd:lan: released; background runs of vitest; planning local; environment match-local",
+      "command cmd:lan: released; background runs of vitest; planning local; environment remote-key",
     );
     expect(readMachines(env).machines[0]?.status).toBe("detached");
   });

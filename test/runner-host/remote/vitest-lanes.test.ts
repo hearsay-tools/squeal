@@ -15,6 +15,7 @@ import { DEFAULT_POLICY } from "../../../src/core/types/policy.js";
 import type { RunnerAdapter, RunOptions } from "../../../src/core/types/runner.js";
 import { POLICY, REPORT } from "../fake-channel.js";
 import { until } from "./lane-fixture.js";
+import { laneReady } from "./lane-ready.js";
 import { fake, refOf, servedHosts, VERSION } from "./share-fixture.js";
 
 /*
@@ -59,10 +60,7 @@ function vitest(entry: Record<string, unknown>) {
   };
   writeFileSync(
     remoteSettingsPath(env),
-    // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
-    JSON.stringify({
-      repositories: { [real]: { target: "build-box", environmentMode: "match-local", ...entry } },
-    }),
+    JSON.stringify({ repositories: { [real]: { target: "build-box", ...entry } } }),
   );
   /** Each remote run, by the lane its host started for. */
   const remoteRuns: string[] = [];
@@ -118,9 +116,9 @@ function vitest(entry: Record<string, unknown>) {
     localRuns,
     closed,
     started,
-    /** The lane of `topic` says its runs go there. */
+    /** The lane of `topic` says it is ready (`laneReady`). */
     connected: (topic = "remote-lane") =>
-      until(() => / go there/.test(notes.findLast(([t]) => t === topic)?.[1] ?? "")),
+      until(() => laneReady(notes.findLast(([t]) => t === topic)?.[1])),
   };
 }
 

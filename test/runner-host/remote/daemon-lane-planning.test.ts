@@ -13,6 +13,7 @@ import { DEFAULT_POLICY, type Policy } from "../../../src/core/types/policy.js";
 import type { RunnerAdapter, RunOptions } from "../../../src/core/types/runner.js";
 import { POLICY, REPORT } from "../fake-channel.js";
 import { until } from "./lane-fixture.js";
+import { laneReady } from "./lane-ready.js";
 import { fake, refOf, servedHosts, VERSION } from "./share-fixture.js";
 
 /*
@@ -84,8 +85,6 @@ function daemon(
             sleep: hook("sleep"),
             release: hook("release"),
           },
-          // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
-          environmentMode: "match-local",
           ...entry,
         },
       },
@@ -141,8 +140,7 @@ function daemon(
     root: real,
     remoteRuns,
     localCalls,
-    connected: () =>
-      until(() => / go there/.test(notes.findLast(([t]) => t === "remote-lane")?.[1] ?? "")),
+    connected: () => until(() => laneReady(notes.findLast(([t]) => t === "remote-lane")?.[1])),
   };
 }
 

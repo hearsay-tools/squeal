@@ -14,6 +14,7 @@ import { remoteSettingsPath } from "../../../src/core/runner-host/remote/setting
 import { DEFAULT_POLICY } from "../../../src/core/types/policy.js";
 import { POLICY, REPORT } from "../fake-channel.js";
 import { until } from "./lane-fixture.js";
+import { laneReady } from "./lane-ready.js";
 import { fakeSshAt, type MockApi, mockAgent37Api } from "./providers/agent37-api-mock.js";
 import { fake, servedHosts, VERSION } from "./share-fixture.js";
 
@@ -88,8 +89,6 @@ async function setup(holdNode = false, admission?: HostAdmission): Promise<Setup
             bootstrap: "tree-sync",
           },
           runners: ["vitest"],
-          // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
-          environmentMode: "match-local",
           // Spec 026 D14.1: agent37 starts on demand by default; this lane connects at once.
           start: "eager",
         },
@@ -216,7 +215,7 @@ describe("the daemon's exit during a wait for remote permits (row 026-30)", () =
     const s = await setup(false, refusing);
     const runner = s.runner();
     // Ready: a run goes there, not here as while the lane connects.
-    await until(() => s.notes.some((text) => text.includes(" go there")));
+    await until(() => s.notes.some(laneReady));
     const running = runner.run([{ project: "", path: "test/a.test.ts" }], {
       runId: "r-exit",
       logDir: join(scratch, `exit-logs-${n}`),

@@ -12,6 +12,7 @@ import {
   withStore,
 } from "../daemon/helpers.js";
 import { git } from "../hash/git-repo.js";
+import { LANE_PROVEN } from "../runner-host/remote/lane-ready.js";
 import { mockAgent37Api } from "../runner-host/remote/providers/agent37-api-mock.js";
 import {
   agent37WorldMissing,
@@ -97,16 +98,18 @@ describe("spec 026 Track 2 end to end (row 026-16)", { timeout: 600_000 }, () =>
     expect(settled.code, `${settled.out}\n${why()}`).toBe(0);
     // Row 026-20 (D12.1): plain status names the remote, its state, lanes, runners and proof.
     expect((await cli(repo, "status")).out, why()).toMatch(
-      /^Remote: command cmd:lan-1: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment match-local; proven at \d{4}-\d\d-\d\dT[\d:.]+Z$/m,
+      new RegExp(
+        // D25.1: a legacy entry keys to the remote machine, which the line names.
+        `^Remote: command cmd:lan-1: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key \\(${process.platform}/${process.arch}, Node v[\\d.]+\\); proven at \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$`,
+        "m",
+      ),
     );
     const full = await cli(repo, "status", "--full");
     expect(full.out, why()).toMatch(/Known failures: 0; all 6 test files current/);
     const notes = readNotes(repo).join("\n");
-    expect(notes).toMatch(/remote command: background and edit runs of vitest go there; proven/);
-    expect(notes).toMatch(/remote command: group runs of vitest go there; proven/);
-    expect(notes).toMatch(
-      /remote command: background, edit, slow and group runs of node-test go there; proven/,
-    );
+    // D25.1: under "remote-key" the proof line names the machine, not the runner; the
+    // 0 local hosts and the 6 files current above show every runner ran there.
+    expect(notes).toMatch(LANE_PROVEN);
     // D9: the remote's coverage is in the local code store.
     const code = await cli(repo, "code", "src/strings.ts");
     expect(code.out).toMatch(
@@ -160,7 +163,7 @@ describe("spec 026 Track 2 end to end (row 026-16)", { timeout: 600_000 }, () =>
     const spawned = await served(world.repo);
     const status = await cli(world.repo, "status", "--wait", "120000", "py/test_add.py");
     expect(status.out, diagnose(world.repo, spawned)).toMatch(/each with a current result/);
-    expect(readNotes(world.repo).join("\n")).toMatch(/runs of pytest go there; proven/);
+    expect(readNotes(world.repo).join("\n")).toMatch(LANE_PROVEN);
     expect(sampler.stop()).toBe(0);
   });
 
@@ -168,6 +171,9 @@ describe("spec 026 Track 2 end to end (row 026-16)", { timeout: 600_000 }, () =>
     const warned = fixture();
     lane(warned, nodeWith(join(warned.repo.runtimeDir, "slow-node"), SLOW_DISK), {
       diskCheck: { maxWriteMs: 10, onSlowDisk: "warn" },
+      // Its "go there; proven" checks read match-local's lines; under "remote-key" the
+      // refusal's `not.toMatch` below would pass whatever ran.
+      environmentMode: "match-local",
     });
     const warnDaemon = await served(warned.repo);
     const all = await cli(warned.repo, "run", "--all", "--wait", "120000");
@@ -184,6 +190,7 @@ describe("spec 026 Track 2 end to end (row 026-16)", { timeout: 600_000 }, () =>
     const refused = fixture();
     lane(refused, nodeWith(join(refused.repo.runtimeDir, "slow-node"), SLOW_DISK), {
       diskCheck: { maxWriteMs: 10, onSlowDisk: "refuse" },
+      environmentMode: "match-local",
     });
     const sampler = sampleLocalHosts(refused.repo.root);
     const refuseDaemon = await served(refused.repo);
@@ -211,7 +218,10 @@ describe("spec 026 Track 2 end to end (row 026-16)", { timeout: 600_000 }, () =>
 
   it("refuses another arch under match-local, and under remote-key keys results to it apart from local ones", async () => {
     const matched = fixture();
-    lane(matched, nodeWith(join(matched.repo.runtimeDir, "other-node"), OTHER_ARCH));
+    // This half tests match-local itself: another arch is refused.
+    lane(matched, nodeWith(join(matched.repo.runtimeDir, "other-node"), OTHER_ARCH), {
+      environmentMode: "match-local",
+    });
     const matchDaemon = await served(matched.repo);
     await cli(matched.repo, "status", "--wait", "30000");
     const matchNotes = readNotes(matched.repo).join("\n");

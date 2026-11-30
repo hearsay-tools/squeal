@@ -35,6 +35,7 @@ import type { RunOptions, RunReport } from "../../../src/core/types/runner.js";
 import { commonDir, ON, open } from "../../code/helpers.js";
 import { inProcessHost, POLICY, REPORT } from "../fake-channel.js";
 import { until } from "./lane-fixture.js";
+import { laneReady } from "./lane-ready.js";
 import { fake, VERSION } from "./share-fixture.js";
 
 /*
@@ -107,8 +108,6 @@ function remoteCoverage(entry: Record<string, unknown>, behaviour: Behaviour = {
           providerConfig: { acquire: [process.execPath, acquire] },
           lanes: ["edit", "background"],
           diskCheck: { enabled: false },
-          // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
-          environmentMode: "match-local",
           ...entry,
         },
       },
@@ -261,7 +260,7 @@ function range(startOffset: number, endOffset: number, count: number) {
 describe("remote coverage, mapped where it ran (row 026-13, spec 026 D9)", () => {
   it("maps each file's payload there into a repository-relative record, deletes it, and stores it after the proof", async () => {
     const c = remoteCoverage({ coverage: "remote" });
-    await until(() => / go there/.test(c.lastNote()));
+    await until(() => laneReady(c.lastNote()));
     await c.lane.run([A], edit());
     await c.writer.idle();
     // The host loads its own provider, under the remote tree; the run asks for sha1 records.
@@ -286,7 +285,7 @@ describe("remote coverage, mapped where it ran (row 026-13, spec 026 D9)", () =>
 
   it("stores no record of a run whose proof never holds: it runs here instead", async () => {
     const c = remoteCoverage({ coverage: "remote" }, { tamper: true });
-    await until(() => / go there/.test(c.lastNote()));
+    await until(() => laneReady(c.lastNote()));
     await c.lane.run([A], edit());
     await c.writer.idle();
     expect(c.localRuns).toEqual([A.path]);
@@ -297,7 +296,7 @@ describe("remote coverage, mapped where it ran (row 026-13, spec 026 D9)", () =>
 
   it("stores no record of a lost run", async () => {
     const c = remoteCoverage({ coverage: "remote", whenLost: "not-run" }, { lose: true });
-    await until(() => / go there/.test(c.lastNote()));
+    await until(() => laneReady(c.lastNote()));
     const report = await c.lane.run([A], edit());
     await c.writer.idle();
     expect(report.end).toBe("crashed");
@@ -306,7 +305,7 @@ describe("remote coverage, mapped where it ran (row 026-13, spec 026 D9)", () =>
 
   it("stores no record of a file D19.2's guard sends here, and keeps the others'", async () => {
     const c = remoteCoverage({ coverage: "remote" }, { gitFails: true });
-    await until(() => / go there/.test(c.lastNote()));
+    await until(() => laneReady(c.lastNote()));
     await c.lane.run([A, B], edit());
     await c.writer.idle();
     expect(c.localRuns).toEqual([B.path]);
@@ -316,7 +315,7 @@ describe("remote coverage, mapped where it ran (row 026-13, spec 026 D9)", () =>
 
   it("strips coverage under coverage off, as 021 D12 does: nothing is asked for or stored", async () => {
     const c = remoteCoverage({ coverage: "off" });
-    await until(() => / go there/.test(c.lastNote()));
+    await until(() => laneReady(c.lastNote()));
     await c.lane.run([A], edit());
     await c.writer.idle();
     expect(c.hosts[0]?.coverageFormat).toBeUndefined();

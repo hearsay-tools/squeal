@@ -30,6 +30,7 @@ import type { RunnerAdapter, RunReport } from "../../../src/core/types/runner.js
 import { installJest, JEST_MAJORS, type JestMajor } from "../../helpers/jest-env.js";
 import { inProcessHost, POLICY } from "../fake-channel.js";
 import { until } from "./lane-fixture.js";
+import { laneReady } from "./lane-ready.js";
 import { fake, VERSION } from "./share-fixture.js";
 
 /*
@@ -256,8 +257,6 @@ function writeSettings(dir: string, root: string, entry: Record<string, unknown>
           runners: ["jest"],
           lanes: ["edit", "background"],
           diskCheck: { enabled: false },
-          // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
-          environmentMode: "match-local",
           ...entry,
         },
       },
@@ -337,7 +336,7 @@ function jestOnLane(major: JestMajor, entry: Record<string, unknown>, lose = fal
   });
   const run = (): Promise<RunReport> =>
     runner.run([SUM], { runId: `r${++n}`, logDir: join(dir, `logs${n}`), timeoutMs: 120_000 });
-  const proven = () => until(() => notes.some(([, text]) => / go there/.test(text)), 120_000);
+  const proven = () => until(() => notes.some(([, text]) => laneReady(text)), 120_000);
   return { starts, remoteRuns, records, notes, run, proven };
 }
 

@@ -23,6 +23,7 @@ import { DEFAULT_POLICY, type Policy } from "../../../../src/core/types/policy.j
 import type { RunOptions } from "../../../../src/core/types/runner.js";
 import { inProcessHost, POLICY, REPORT } from "../../fake-channel.js";
 import { until } from "../lane-fixture.js";
+import { laneReady } from "../lane-ready.js";
 import { fake, refOf, servedHosts, VERSION } from "../share-fixture.js";
 import { fakeSshAt, mockAgent37Api } from "./agent37-api-mock.js";
 
@@ -119,8 +120,6 @@ async function attached(second = false) {
           provider: "agent37",
           providerConfig: { ...places, apiBaseUrl: api.url },
           lanes: ["edit", "background"],
-          // Spec 026 D25.1: a legacy entry keys to the remote by default; these cases check this machine's key.
-          environmentMode: "match-local",
           // Spec 026 D14.1: agent37 starts on demand by default; these cases
           // need the lane connected before their first run.
           start: "eager",
@@ -191,7 +190,7 @@ async function attached(second = false) {
     await Promise.all([lane.close(), other?.close()]);
     await remote.release();
   });
-  const goes = (topic: string) => / go there/.test(notes.findLast(([t]) => t === topic)?.[1] ?? "");
+  const goes = (topic: string) => laneReady(notes.findLast(([t]) => t === topic)?.[1]);
   await until(() => goes("remote-lane") && (other === null || goes("remote-lane:vitest other")));
   const fakeSsh = join(ssh.bin, "ssh");
   const working = readFileSync(fakeSsh, "utf8");
