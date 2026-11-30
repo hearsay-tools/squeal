@@ -261,6 +261,11 @@ export interface NamedFileEntry extends TestFileRef {
   readonly state: FileClass | "unseen-edit";
   /** Row 011-444, with `unseen-edit`: the revision that holds the old bytes. */
   readonly since?: number;
+  /**
+   * Review 0.1.678 B1, with `unseen-edit`: the named paths edited since, its
+   * own path when the edit is to it, else the source paths it reads.
+   */
+  readonly edited?: readonly string[];
   readonly verdict?: NamedVerdict;
   readonly reason?: string;
   /** Row 011-27: what advances it, in words with its command; absent when nothing is needed. */

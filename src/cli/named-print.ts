@@ -11,7 +11,7 @@ import type { NamedPath, NamedSelection } from "./named-selection.js";
 import { namedPaths, WAIT_AGAIN_MS } from "./no-verdict-lines.js";
 import type { NextCheck } from "./remote-outage-text.js";
 import { statusCommand } from "./status-command.js";
-import { markUnseen } from "./status-unseen.js";
+import { markUnseen, type UnseenPayload, unseenPayload } from "./status-unseen.js";
 import { type AskedPayload, askedLines, askedPayload } from "./status-wait-ask-lines.js";
 import { CheckUsageError } from "./status-wait-focus.js";
 import {
@@ -94,6 +94,12 @@ export interface NamedWaitPayload {
   readonly unknown?: SelectionUnknown;
   /** Row 011-445 (additive): the promotion the cap cut, and the pending files it did not move up. */
   readonly promotion?: PromotionPayload;
+  /**
+   * Row 011-444, review 0.1.678 B1 (additive): each named path edited on disk
+   * since Squeal recorded it, with the selected test files that edit leaves
+   * not current; absent with none.
+   */
+  readonly unseen?: readonly UnseenPayload[];
 }
 
 /**
@@ -284,6 +290,7 @@ export async function printNamed(
     ...(wait.lint === undefined ? {} : { lint: wait.lint }),
     ...unknownOf(wait.selection, command),
     ...promotionPayload(wait),
+    ...unseenPayload(wait.unseen),
   };
   const field = wait.snapshot === true ? "named" : "wait";
   const json = { ...wait.result, [field]: payload, selection: payload };
