@@ -105942,7 +105942,9 @@ function heldByPaths(result) {
 }
 
 // src/cli/status-unseen.ts
+init_reverse_index();
 init_text();
+var READERS_SHOWN = 10;
 var WHY = {
   starting: "Squeal is still starting",
   "not synced": "Squeal has not recorded the edit yet",
@@ -105951,14 +105953,40 @@ var WHY = {
 function unseenReason(edit) {
   return `edited since revision ${edit.since}, not tested yet (${WHY[edit.why]})`;
 }
+function unseenReaders(edits, selected2, select3) {
+  return edits.map((edit) => {
+    const own2 = selected2.filter((f) => f.path === edit.path);
+    if (own2.length > 0) return { ...edit, readers: own2 };
+    const ids = new Set(selected2.map(testFileId));
+    const readers = select3(edit.path).files.filter((f) => ids.has(testFileId(f)));
+    if (readers.length > 0) return { ...edit, readers };
+    return { ...edit, readers: selected2, uncertain: true };
+  });
+}
+function editsOf2(file, unseen) {
+  const id = testFileId(file);
+  return unseen.filter(
+    (edit) => edit.path === file.path || (edit.readers ?? []).some((reader) => testFileId(reader) === id)
+  );
+}
 function unseenLines(unseen, base) {
   if (unseen.length === 0) return [];
   return [
     `Edited, not tested yet (${unseen.length}):`,
-    ...unseen.map(
-      (edit) => `  ${fromBase(base, edit.path)}: ${unseenReason(edit)}; run the same command again`
-    )
+    ...unseen.flatMap((edit) => [
+      `  ${fromBase(base, edit.path)}: ${unseenReason(edit)}; run the same command again`,
+      ...readerLines(edit, base)
+    ])
   ];
+}
+function readerLines(edit, base) {
+  const others = (edit.readers ?? []).filter((f) => f.path !== edit.path);
+  if (others.length === 0) return [];
+  const shown3 = others.slice(0, READERS_SHOWN).map((f) => fromBase(base, f.path));
+  const more2 = others.length > READERS_SHOWN ? ` and ${others.length - READERS_SHOWN} more` : "";
+  const n = others.length;
+  const what = edit.uncertain === true ? `no recorded test file reads it, so ${n === 1 ? "the selected test file" : `the ${n} selected test files`} may: ${n === 1 ? "its result" : "their results"} from before the edit ${n === 1 ? "is" : "are"} not current` : `read by ${plural(n, "test file")}, whose ${n === 1 ? "result" : "results"} from before the edit ${n === 1 ? "is" : "are"} not current`;
+  return [`    ${what}: ${shown3.join(", ")}${more2}`];
 }
 function unseenVerdictText(unseen, base) {
   const first2 = unseen[0];
@@ -105968,18 +105996,40 @@ function unseenVerdictText(unseen, base) {
 }
 function withoutUnseen(files6, unseen) {
   if (unseen === void 0 || unseen.length === 0) return files6;
-  const edited = new Set(unseen.map((edit) => edit.path));
-  return files6.filter((f) => !edited.has(f.testFile.path));
+  return files6.filter((f) => editsOf2(f.testFile, unseen).length === 0);
 }
 function markUnseen(entries3, unseen) {
   if (unseen === void 0 || unseen.length === 0) return [...entries3];
-  const byPath4 = new Map(unseen.map((edit) => [edit.path, edit]));
   return entries3.map((entry4) => {
-    const edit = byPath4.get(entry4.path);
-    if (edit === void 0) return entry4;
+    const edits = editsOf2(entry4, unseen);
+    const first2 = edits.find((edit) => edit.path === entry4.path) ?? edits[0];
+    if (first2 === void 0) return entry4;
     const { verdict: _verdict, next: _next, command: _command, ...rest2 } = entry4;
-    return { ...rest2, state: "unseen-edit", reason: unseenReason(edit), since: edit.since };
+    return {
+      ...rest2,
+      state: "unseen-edit",
+      reason: entryReason(entry4, first2),
+      since: first2.since,
+      edited: edits.map((edit) => edit.path)
+    };
   });
+}
+function entryReason(file, edit) {
+  if (edit.path === file.path) return unseenReason(edit);
+  return `${edit.uncertain === true ? "may read" : "reads"} ${edit.path}, ${unseenReason(edit)}`;
+}
+function unseenPayload(unseen) {
+  if (unseen === void 0 || unseen.length === 0) return {};
+  return {
+    unseen: unseen.map((edit) => ({
+      path: edit.path,
+      since: edit.since,
+      why: edit.why,
+      reason: unseenReason(edit),
+      readers: (edit.readers ?? []).map((f) => f.path),
+      ...edit.uncertain === true ? { uncertain: true } : {}
+    }))
+  };
 }
 function unseenField(unseen) {
   return unseen.length === 0 ? {} : { unseen };
@@ -108724,7 +108774,11 @@ function namedPoll(cwd, paths, options) {
       const { view: daemon, worktree, at: readAt2 } = judgeWait(watch2, store, id, options.now);
       const record2 = worktree?.daemon ?? null;
       const judged2 = readiness(daemon, current2, all2, settled3, checks.length > 0);
-      const unseen = unseenEdits({ store, root, commonDir }, cwd, paths, daemon.state, record2);
+      const unseen = unseenReaders(
+        unseenEdits({ store, root, commonDir }, cwd, paths, daemon.state, record2),
+        selection.files,
+        (path) => selectNamedFiles(store, id, root, root, [path], readers, stored4)
+      );
       const ready2 = judged2.ready && unseen.length === 0 && !unlistedHolds(selection.unlisted, current2.state === "synced");
       const { covered } = judged2;
       if (ready2) {
@@ -110176,7 +110230,8 @@ async function printNamed(read7, how2, io, now) {
     ...withAsked(askedPayload(wait.asked)),
     ...wait.lint === void 0 ? {} : { lint: wait.lint },
     ...unknownOf(wait.selection, command),
-    ...promotionPayload(wait)
+    ...promotionPayload(wait),
+    ...unseenPayload(wait.unseen)
   };
   const field = wait.snapshot === true ? "named" : "wait";
   const json3 = { ...wait.result, [field]: payload, selection: payload };
@@ -141121,16 +141176,16 @@ function windowEdits(snapshot3) {
     return paths.length === 0 ? [] : [{ at: edit.at, paths }];
   });
   const edits = /* @__PURE__ */ new Map();
-  const editsOf3 = /* @__PURE__ */ new Map();
+  const editsOf4 = /* @__PURE__ */ new Map();
   for (const [at2, edit] of kept6.entries()) {
     for (const path of edit.paths) {
       edits.set(path, (edits.get(path) ?? 0) + 1);
-      const known4 = editsOf3.get(path);
-      if (known4 === void 0) editsOf3.set(path, [at2]);
+      const known4 = editsOf4.get(path);
+      if (known4 === void 0) editsOf4.set(path, [at2]);
       else known4.push(at2);
     }
   }
-  return { kept: kept6, edits, editsOf: editsOf3 };
+  return { kept: kept6, edits, editsOf: editsOf4 };
 }
 function rerunSeconds(kept6, reaches2, suite) {
   const indexesOf = /* @__PURE__ */ new Map();
@@ -141164,7 +141219,7 @@ var MEASURED3 = /* @__PURE__ */ new Set(["called", "loaded only", "not loaded"])
 function analyze(snapshot3, detail2 = () => false) {
   const context2 = new PairContext(snapshot3);
   const suite = snapshot3.testFiles.filter((t) => t.inSuite);
-  const { kept: kept6, edits, editsOf: editsOf3 } = windowEdits(snapshot3);
+  const { kept: kept6, edits, editsOf: editsOf4 } = windowEdits(snapshot3);
   const files6 = /* @__PURE__ */ new Map();
   const gateways = new GatewayPairs();
   const tests2 = suite.map((test, index) => {
@@ -141192,7 +141247,7 @@ function analyze(snapshot3, detail2 = () => false) {
     tests: tests2,
     edits,
     kept: kept6,
-    editsOf: editsOf3,
+    editsOf: editsOf4,
     rerunSeconds: rerunSeconds(kept6, files6, suite),
     readers,
     gateways
@@ -141424,7 +141479,7 @@ function noteOf(files6, kinds2, analysis, editShare) {
   const name3 = files6.length === 1 ? first2.path : "these files";
   return { note: observedNote(name3, first2.observers, analysis.readers, share2) };
 }
-function editsOf2(files6, analysis) {
+function editsOf3(files6, analysis) {
   const edits = new Set(files6.flatMap((f) => analysis.editsOf.get(f.path) ?? [])).size;
   const editSeconds = edits * (files6[0]?.seconds ?? 0);
   const { rerunSeconds: rerunSeconds2 } = analysis;
@@ -141468,7 +141523,7 @@ function entryOf3({ files: files6, route, lead }, analysis, snapshot3) {
   const kinds2 = sum2(files6.map((f) => f.kinds));
   const seconds7 = mean((f) => f.seconds);
   const total = analysis.suite.seconds;
-  const edits = editsOf2(files6, analysis);
+  const edits = editsOf3(files6, analysis);
   return {
     files: paths,
     folder: paths.length > 1 ? commonFolder(paths) : null,
@@ -141563,7 +141618,7 @@ function namedFiles(analysis, snapshot3, paths, limit, offset2 = 0) {
     ...files6.sort((a, b) => compare(a.path, b.path)).map((file) => {
       const route = mainRoute(file);
       const routes = [...file.routes.values()].sort((a, b) => b.seconds - a.seconds);
-      const edits = editsOf2([file], analysis);
+      const edits = editsOf3([file], analysis);
       return {
         path: file.path,
         testFiles: file.testFiles,
