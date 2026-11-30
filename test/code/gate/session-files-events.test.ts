@@ -132,9 +132,12 @@ function runnersWithLog(log: string[]): GateRunners {
         return wrap(await createNodeTestAdapter(project, options), project.name);
       },
     },
-    keying: async () => {
-      log.push(`keying ${envTag()}`);
-      return [];
+    keying: {
+      adapters: async () => {
+        log.push(`keying ${envTag()}`);
+        return [];
+      },
+      observedSuffix: "",
     },
   };
 }

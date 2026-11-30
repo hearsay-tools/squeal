@@ -2,8 +2,6 @@ import { readPolicy } from "../../daemon/policy.js";
 import type { HostLoad } from "../../retry/load.js";
 import type { AbsolutePath, RelativePath } from "../../types/common.js";
 import type { TestFileRef } from "../../types/keys.js";
-import type { Policy } from "../../types/policy.js";
-import type { RunnerAdapter } from "../../types/runner.js";
 import { mergeBase } from "./changed.js";
 import { collectEvidence } from "./collect.js";
 import { storedDurations } from "./durations.js";
@@ -14,7 +12,7 @@ import type { GateAdapters } from "./runners.js";
 import { resolveScope } from "./scope.js";
 import { conditionsOutsideKey, effectiveEnvironment, withEnvironment } from "./session-env.js";
 import type { ChangedSet, Evidence, TestFileEvidence } from "./types.js";
-import { collectWithStores } from "./with-stores.js";
+import { collectWithStores, type GateKeying } from "./with-stores.js";
 
 /*
  * Spec 020 (row 020-72, card 4): the files-only gate session entry point.
@@ -29,11 +27,7 @@ export type KeepDecided = KeeperDecisions;
 /** The runner adapters and daemon-equivalent keyers supplied by the CLI. */
 export interface GateRunners {
   readonly gate: GateAdapters;
-  readonly keying: (
-    root: AbsolutePath,
-    policy: Policy,
-    tempDir: AbsolutePath,
-  ) => Promise<RunnerAdapter[]>;
+  readonly keying: GateKeying;
 }
 
 /** What `gateFilesAt` runs, and under which environment and store policy. */
@@ -135,7 +129,7 @@ async function runFiles(
       env,
       changed,
       collect,
-      { adapters: ask.runners.keying, observedSuffix: "" },
+      ask.runners.keying,
       [],
       ask.rerunFailures,
     );

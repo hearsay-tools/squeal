@@ -175,7 +175,7 @@ export async function runGateFiles(options: GateFilesOptions): Promise<GateFiles
     ...(options.tempDir === undefined ? {} : { tempDir: options.tempDir }),
     store: options.store !== false,
     rerunFailures: options.rerunFailures === true,
-    runners: { gate: options.adapters ?? ADAPTERS, keying: GATE_KEYING.adapters },
+    runners: { gate: options.adapters ?? ADAPTERS, keying: GATE_KEYING },
     ...(seams === undefined ? {} : { seams }),
   };
   const record = progressRecorder(options.progress);
