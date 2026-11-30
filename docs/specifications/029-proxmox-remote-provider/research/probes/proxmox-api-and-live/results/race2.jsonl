@@ -1,0 +1,3 @@
+{"op": "race", "p": "/nodes/pve2/lxc/121/clone", "results": [{"error": "HTTP 500: CT is locked (disk)", "ms": 12}, {"upid": "UPID:pve2:000F130E:00ABDBCB:6B0DFE06:vzclone:121:<pool-token-id>:", "exit": "OK", "ms": 805, "log": null}]}
+{"op": "race", "p": "/nodes/pve2/qemu/116/clone", "results": [{"error": "HTTP 500: unable to create VM 128: config file already exists", "ms": 49}, {"upid": "UPID:pve2:000F133D:00ABDC1A:6B0DFE06:qmclone:116:<pool-token-id>:", "exit": "OK", "ms": 1823, "log": null}]}
+{"op": "race", "p": "/nodes/pve2/qemu/116/clone", "results": [{"upid": "UPID:pve2:000F1390:00ABDCD1:6B0DFE08:qmclone:116:<pool-token-id>:", "exit": "OK", "ms": 1824, "log": null}, {"error": "HTTP 500: unable to create VM 130: config file already exists", "ms": 9}]}

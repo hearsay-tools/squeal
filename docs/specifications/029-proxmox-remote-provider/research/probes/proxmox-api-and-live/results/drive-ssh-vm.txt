@@ -1,0 +1,37 @@
+## vm vitest 22:53:43 load 5.37
+{"step":"start","ms":338.9,"host":{"pid":61172,"nodeVersion":"v26.13.0","platform":"linux","arch":"x64"}}
+{"step":"testFiles","ms":21.5,"count":2225}
+{"step":"warm","files":1,"expectedPaths":25,"gzipBytes":4568,"invalidateMs":31,"affectedMs":7781.6,"closureMs":40,"runMs":668.8,"vitestMs":603,"totalMs":8523.1,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12021,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"edit-1","files":1,"expectedPaths":25,"gzipBytes":4568,"invalidateMs":57.9,"affectedMs":78.7,"closureMs":4.6,"runMs":585.3,"vitestMs":533,"totalMs":726.9,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12013,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"edit-1","files":1,"expectedPaths":25,"gzipBytes":4568,"invalidateMs":48.4,"affectedMs":70.2,"closureMs":4.3,"runMs":594,"vitestMs":541,"totalMs":717.3,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12036,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"edit-1","files":1,"expectedPaths":25,"gzipBytes":4572,"invalidateMs":46.6,"affectedMs":69.3,"closureMs":4.1,"runMs":588.4,"vitestMs":540,"totalMs":708.7,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12005,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"edit-1","files":1,"expectedPaths":25,"gzipBytes":4572,"invalidateMs":46.2,"affectedMs":66.6,"closureMs":3.9,"runMs":561.8,"vitestMs":514,"totalMs":678.9,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12007,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"edit-1","files":1,"expectedPaths":25,"gzipBytes":4572,"invalidateMs":43.4,"affectedMs":67.2,"closureMs":4,"runMs":569.5,"vitestMs":520,"totalMs":684.6,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12021,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"edit-10","files":10,"expectedPaths":51,"gzipBytes":19804,"invalidateMs":49.6,"affectedMs":82,"closureMs":24,"runMs":1705.2,"vitestMs":1622,"totalMs":1862.6,"refused":0,"proofPaths":52,"pass":72,"fail":0,"replyBytes":53957,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"edit-10","files":10,"expectedPaths":51,"gzipBytes":19804,"invalidateMs":48.6,"affectedMs":93.7,"closureMs":20.3,"runMs":1668,"vitestMs":1615,"totalMs":1832,"refused":0,"proofPaths":52,"pass":72,"fail":0,"replyBytes":53902,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"edit-10","files":10,"expectedPaths":51,"gzipBytes":19804,"invalidateMs":55.9,"affectedMs":113.5,"closureMs":16.9,"runMs":1646.8,"vitestMs":1596,"totalMs":1834.6,"refused":0,"proofPaths":52,"pass":72,"fail":0,"replyBytes":53956,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"edit-src","files":1,"expectedPaths":25,"gzipBytes":1036,"invalidateMs":44.7,"affectedMs":123.2,"closureMs":3.6,"runMs":563.8,"vitestMs":518,"totalMs":735.7,"refused":0,"proofPaths":25,"pass":13,"fail":0,"replyBytes":10572,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"edit-src","files":1,"expectedPaths":25,"gzipBytes":1036,"invalidateMs":43.4,"affectedMs":95.2,"closureMs":1.7,"runMs":569.7,"vitestMs":521,"totalMs":710.1,"refused":0,"proofPaths":25,"pass":13,"fail":0,"replyBytes":10571,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"project","project":""}
+## vm vitest-coverage 22:54:02
+{"step":"start","ms":350,"host":{"pid":61484,"nodeVersion":"v26.13.0","platform":"linux","arch":"x64"}}
+{"step":"testFiles","ms":21.6,"count":2225}
+{"step":"warm","files":1,"expectedPaths":25,"gzipBytes":4568,"invalidateMs":24.2,"affectedMs":7592.7,"closureMs":42,"runMs":701.7,"vitestMs":625,"totalMs":8363,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":14249,"coverageEvents":1,"coverageBytes":1027705,"coverageFiles":1}
+{"step":"edit-1","files":1,"expectedPaths":25,"gzipBytes":4568,"invalidateMs":50,"affectedMs":72.8,"closureMs":4.5,"runMs":611,"vitestMs":547,"totalMs":738.7,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":14265,"coverageEvents":1,"coverageBytes":1027705,"coverageFiles":1}
+{"step":"edit-1","files":1,"expectedPaths":25,"gzipBytes":4568,"invalidateMs":45.4,"affectedMs":66.7,"closureMs":4.4,"runMs":621.8,"vitestMs":554,"totalMs":738.5,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":14271,"coverageEvents":1,"coverageBytes":1027705,"coverageFiles":1}
+{"step":"edit-1","files":1,"expectedPaths":25,"gzipBytes":4572,"invalidateMs":44.1,"affectedMs":68.8,"closureMs":4,"runMs":608.9,"vitestMs":544,"totalMs":726.1,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":14279,"coverageEvents":1,"coverageBytes":1027705,"coverageFiles":1}
+{"step":"edit-1","files":1,"expectedPaths":25,"gzipBytes":4572,"invalidateMs":41.2,"affectedMs":67,"closureMs":4.1,"runMs":623.1,"vitestMs":559,"totalMs":735.6,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":14262,"coverageEvents":1,"coverageBytes":1027705,"coverageFiles":1}
+{"step":"edit-1","files":1,"expectedPaths":25,"gzipBytes":4572,"invalidateMs":45.5,"affectedMs":67,"closureMs":3.8,"runMs":617.4,"vitestMs":550,"totalMs":734,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":14259,"coverageEvents":1,"coverageBytes":1027705,"coverageFiles":1}
+{"step":"edit-10","files":10,"expectedPaths":51,"gzipBytes":19804,"invalidateMs":44.9,"affectedMs":83.4,"closureMs":21.9,"runMs":1784.5,"vitestMs":1701,"totalMs":1936.4,"refused":0,"proofPaths":52,"pass":72,"fail":0,"replyBytes":74712,"coverageEvents":1,"coverageBytes":1469331,"coverageFiles":10}
+{"step":"edit-10","files":10,"expectedPaths":51,"gzipBytes":19804,"invalidateMs":73.5,"affectedMs":91.6,"closureMs":16.6,"runMs":1797.3,"vitestMs":1705,"totalMs":1980.5,"refused":0,"proofPaths":52,"pass":72,"fail":0,"replyBytes":74717,"coverageEvents":1,"coverageBytes":1469331,"coverageFiles":10}
+{"step":"edit-10","files":10,"expectedPaths":51,"gzipBytes":19804,"invalidateMs":50.8,"affectedMs":83.2,"closureMs":19.4,"runMs":1814.1,"vitestMs":1727,"totalMs":1976.9,"refused":0,"proofPaths":52,"pass":72,"fail":0,"replyBytes":74745,"coverageEvents":1,"coverageBytes":1469331,"coverageFiles":10}
+{"step":"edit-src","files":1,"expectedPaths":25,"gzipBytes":1036,"invalidateMs":42.8,"affectedMs":131.5,"closureMs":3.8,"runMs":611.8,"vitestMs":547,"totalMs":790.2,"refused":0,"proofPaths":25,"pass":13,"fail":0,"replyBytes":12856,"coverageEvents":1,"coverageBytes":1010829,"coverageFiles":1}
+{"step":"edit-src","files":1,"expectedPaths":25,"gzipBytes":1036,"invalidateMs":41.8,"affectedMs":93,"closureMs":1.7,"runMs":590.4,"vitestMs":530,"totalMs":727.1,"refused":0,"proofPaths":25,"pass":13,"fail":0,"replyBytes":12846,"coverageEvents":1,"coverageBytes":1010829,"coverageFiles":1}
+{"step":"project","project":""}
+## vm nodetest 22:54:22
+{"step":"start","ms":152.9}
+{"step":"testFiles","files":[{"project":"spawn","path":"test/cli.test.mjs"}]}
+{"step":"node-test-1","ms":151.5,"durationMs":106,"results":["pass"]}
+{"step":"node-test-1","ms":107.6,"durationMs":105,"results":["pass"]}
+{"step":"node-test-1","ms":110.3,"durationMs":107,"results":["pass"]}
+{"step":"node-test-1","ms":102.6,"durationMs":100,"results":["pass"]}

@@ -1,0 +1,1 @@
+root@10.0.60.192 new ssh via jump ms: 394 390 382; jump alone ms: 219 225 227; over master ms: 9 9 9 9 9; jump->guest ping: rtt min/avg/max/mdev = 0.030/0.048/0.054/0.009 ms; this host load 6.58

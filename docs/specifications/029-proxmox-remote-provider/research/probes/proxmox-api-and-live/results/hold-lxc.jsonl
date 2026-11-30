@@ -1,0 +1,4 @@
+{"step":"start","ms":348.5,"host":{"pid":2050,"nodeVersion":"v26.13.0","platform":"linux","arch":"x64"}}
+{"step":"testFiles","ms":24.3,"count":2225}
+{"step":"warm","files":1,"expectedPaths":25,"gzipBytes":4568,"invalidateMs":28.7,"affectedMs":7605,"closureMs":40,"runMs":620.3,"vitestMs":526,"totalMs":8296.2,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12012,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"holding","phase":1,"at":"2026-11-30T22:59:29.899Z"}

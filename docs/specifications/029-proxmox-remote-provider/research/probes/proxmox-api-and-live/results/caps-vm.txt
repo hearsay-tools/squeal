@@ -1,0 +1,30 @@
+user ubuntu virt kvm
+userns: unshare: write failed /proc/self/uid_map: Operation not permitted
+fuse: crw-rw-rw- 1 root root 10, 229 Nov 30 22:57 /dev/fuse
+cgroup: cgroup2fs controllers cpuset cpu io memory hugetlb pids rdma misc
+shm: tmpfs 3.9G 0 3.9G 0% /dev/shm
+inotify max_user_watches 61656 instances 128
+ulimit -n 1024 -u 
+kernel.unprivileged_userns_clone 1; apparmor_restrict_unprivileged_userns 1
+sh: 12: ulimit: Illegal option -u
+apt docker.io rc 0 5952 ms
+docker hello-world 2783 ms: Hello from Docker!
+docker alpine 2871 ms: Unable to find image 'alpine:3' locally 3: Pulling from library/alpine 881fc932939e: Pulling fs layer 881fc932939e: Download complete 881fc932939e: Pull complete 86ff264fe568: Download complete c35a7d82b8fa: Download complete Digest: sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf Status: Downloaded newer image for alpine:3 CapEff:	00000000a80425fb inner-ok 
+playwright chromium-headless-shell install rc 143 607757 ms
+headless shell --no-sandbox 1 ms: failed
+headless shell with sandbox 1 ms: failed
+bin: 
+apt deps rc 0 344 ms; missing libs: 0
+ldd: ./: not regular file
+no-sandbox 1 ms: failed
+with sandbox 1 ms: failed
+bin: 
+ldd: ./: not regular file
+apt deps rc 0 339 ms; missing libs: 0
+no-sandbox 1 ms: failed
+with sandbox 1 ms: failed
+download+unzip rc 0 5866 ms: 158.0.8127.88/linux64/chrome-headless-shell-linux64.zip
+missing libs: 0
+no-sandbox 147 ms: sq029-ok
+Trace/breakpoint trap
+with sandbox 90 ms: failed:  No usable sandbox! If you are running on Ubuntu 23.10+ or another Linux distro that has disabled unprivileged user namespaces with AppArmor, see https://chromi

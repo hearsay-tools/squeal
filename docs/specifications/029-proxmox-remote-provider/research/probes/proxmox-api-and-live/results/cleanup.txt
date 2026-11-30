@@ -1,0 +1,18 @@
+Cleanup, 2026-11-30 23:05 to 23:13 UTC (raw API answers: cleanup.jsonl).
+
+Guests this research made, all in the agents pool, owner squeal-research, tagged expires-20261201t0438z:
+  VM 115 (linked clone of the base template), 117 (full clone of base), 126 (linked clone of squeal-e2e),
+  125 (full clone of squeal-e2e, destroyed right after), 128, 129, 131, 132, 133 (race clones);
+  LXC 120 (create from OS template), 121 (my LXC template), 122 (linked of 121), 123 (full of 121),
+  124, 127 (race clones); 125 earlier (aborted full clone of 121, the task removed it).
+Order: LXC template 121 first, while linked clones 122, 124, 127 existed: OK in 0.52 s (LVM-thin).
+  Then DELETE of running VM 117: HTTP 500 "VM 117 is running - destroy failed"; stop 0.26 s, DELETE 0.52 s.
+  DELETE of running LXC 120: HTTP 500 "unable to destroy CT 120 - container is running"; with force=1 1.80 s.
+  Running LXC 122, 123: stop 1.29 s each, DELETE 0.26 s each. Stopped VMs 0.52 s, stopped LXCs 0.26 s.
+  VM 132 needed a second DELETE (purge=1) after destroy-unreferenced-disks=1 failed (q3.jsonl).
+  A last DELETE of 121 answered 403 (/vms/121, VM.Allocate): the VMID no longer exists.
+Lab list afterwards (final-list.json): "guests": [], templates 118 and 119 unchanged (same build times).
+Node memory used: 3.22 GiB at the start, 3.46 GiB at the end.
+Management LXC: the one file written there (/tmp/sq029-apidoc.js) was removed at once; nothing else written.
+Local: the temporary key pair, every per-guest known_hosts file, the ControlMaster sockets (/tmp/sq029),
+  the bundle and the source copy were deleted from $TMPDIR at 23:12:33 UTC. ~/.ssh was not read or written.

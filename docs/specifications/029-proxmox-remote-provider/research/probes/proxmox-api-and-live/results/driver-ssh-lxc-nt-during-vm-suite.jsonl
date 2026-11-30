@@ -1,0 +1,6 @@
+{"step":"start","ms":186.2}
+{"step":"testFiles","files":[{"project":"spawn","path":"test/cli.test.mjs"}]}
+{"step":"node-test-1","ms":139,"durationMs":128,"results":["pass"]}
+{"step":"node-test-1","ms":129.9,"durationMs":122,"results":["pass"]}
+{"step":"node-test-1","ms":154.9,"durationMs":130,"results":["pass"]}
+{"step":"node-test-1","ms":124.8,"durationMs":121,"results":["pass"]}

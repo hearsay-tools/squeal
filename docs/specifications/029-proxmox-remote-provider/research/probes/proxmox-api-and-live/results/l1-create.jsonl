@@ -1,0 +1,7 @@
+{"op": "nextid", "vmid": 120, "ms": 4}
+{"op": "call", "m": "POST", "p": "/nodes/pve2/lxc", "error": "HTTP 403: Permission check failed (/vms/120, VM.Config.Options)", "ms": 20}
+{"op": "call", "m": "POST", "p": "/nodes/pve2/lxc", "callMs": 125, "upid": "UPID:pve2:000E3B7E:00AAE08B:6B0DFB82:vzcreate:120:<pool-token-id>:", "exit": "OK", "taskMs": 2824, "totalMs": 2949, "polls": 12}
+{"op": "call", "m": "PUT", "p": "/nodes/pve2/lxc/120/config", "callMs": 21, "data": null}
+{"op": "call", "m": "POST", "p": "/nodes/pve2/lxc/120/status/start", "callMs": 16, "upid": "UPID:pve2:000E3BC1:00AAE1A9:6B0DFB85:vzstart:120:<pool-token-id>:", "exit": "OK", "taskMs": 1542, "totalMs": 1558, "polls": 7}
+{"op": "ip", "vmid": "120", "ms": 1085, "ip": "10.0.60.192", "all": [["lo", "ipv4", "127.0.0.1/8"], ["lo", "ipv6", "::1/128"], ["eth0", "ipv4", "10.0.60.192/24"], ["eth0", "ipv6", "fe80::be24:11ff:feec:e261/64"]], "errors": {}}
+{"op": "mem", "usedGiB": 8.04, "totalGiB": 62.7, "cpus": 24, "model": "AMD Ryzen 9 3900X 12-Core Processor", "pveversion": "pve-manager/9.2.2/b9984c6d90a4bd80", "kversion": "Linux 7.0.2-6-pve #1 SMP PREEMPT_DYNAMIC PMX 7.0.2-6 (2026-05-20T08:55Z)", "poolRunningMiB": [[115, "qemu", "running", 1662], [117, "qemu", "running", 1666], [120, "lxc", "running", 3]], "ksm": {"shared": 0}}

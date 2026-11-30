@@ -1,0 +1,18 @@
+root@10.0.60.192 upload ms 2970
+missing: curl git
+apt-get curl git rc 0 6216 ms
+setup-node rc 127 2775 ms
+clone rc 0 18351 ms; tags 343; head 62e4e3b56
+du: cannot access 'node_modules': No such file or directory
+pnpm install rc 127 0 ms; node_modules ; .git 170M
+node: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory
+node ; user root
+BOOTSTRAP-DONE
+missing: libatomic1
+apt-get libatomic1 rc 0 2122 ms
+setup-node rc 127 2477 ms
+clone rc 0 19765 ms; tags 343; head 62e4e3b56
+du: cannot access 'node_modules': No such file or directory
+pnpm install rc 127 0 ms; node_modules ; .git 170M
+node v26.13.0; user root
+BOOTSTRAP-DONE

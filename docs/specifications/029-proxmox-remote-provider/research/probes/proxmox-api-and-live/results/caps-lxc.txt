@@ -1,0 +1,29 @@
+user root virt lxc
+userns: 0
+fuse: ls: cannot access '/dev/fuse': No such file or directory
+cgroup: cgroup2fs controllers cpuset cpu io memory hugetlb pids rdma misc dmem
+shm: tmpfs 32G 0 32G 0% /dev/shm
+inotify max_user_watches 4194304 instances 65536
+ulimit -n 1024 -u 
+kernel.unprivileged_userns_clone 1; apparmor_restrict_unprivileged_userns 0
+sh: 12: ulimit: Illegal option -u
+apt docker.io rc 0 6584 ms
+docker hello-world 3019 ms: Hello from Docker!
+docker alpine 2762 ms: Unable to find image 'alpine:3' locally 3: Pulling from library/alpine 881fc932939e: Pulling fs layer 881fc932939e: Download complete c35a7d82b8fa: Download complete 881fc932939e: Pull complete 86ff264fe568: Download complete Digest: sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf Status: Downloaded newer image for alpine:3 CapEff:	00000000a80425fb inner-ok 
+playwright chromium-headless-shell install rc 143 606494 ms
+headless shell --no-sandbox 1 ms: failed
+headless shell with sandbox 1 ms: failed
+bin: 
+ldd: ./: not regular file
+apt deps rc 0 301 ms; missing libs: 0
+no-sandbox 1 ms: failed
+with sandbox 1 ms: failed
+bin: 
+ldd: ./: not regular file
+apt deps rc 0 298 ms; missing libs: 0
+no-sandbox 1 ms: failed
+with sandbox 1 ms: failed
+download+unzip rc 0 5831 ms: 158.0.8127.88/linux64/chrome-headless-shell-linux64.zip
+missing libs: 0
+no-sandbox 173 ms: sq029-ok
+with sandbox 14 ms: failed:  Running as root without --no-sandbox is not supported

@@ -1,0 +1,7 @@
+missing: none
+setup-node rc 127 3585 ms
+pnpm 12.15.0 via npm rc 0 1343 ms
+clone rc 0 19935 ms; tags 343; head 62e4e3b56
+pnpm install rc 0 6056 ms; node_modules 651M; .git 170M
+node v26.13.0; user root
+BOOTSTRAP-DONE

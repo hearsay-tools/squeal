@@ -1,0 +1,23 @@
+{
+  "guests": [],
+  "templates": [
+    {
+      "template": "squeal-real-cli",
+      "vmid": 118,
+      "type": "vm",
+      "built": "2026-11-24T22:44:00+00:00",
+      "owner": "<other-agent>",
+      "recipe": "projects/squeal/real-cli",
+      "note": "squeal-e2e + claude 2.1.331 codex 0.164.0, squeal 0.1.627 3c6bd44aa"
+    },
+    {
+      "template": "squeal-e2e",
+      "vmid": 119,
+      "type": "vm",
+      "built": "2026-11-24T22:43:00+00:00",
+      "owner": "<other-agent>",
+      "recipe": "projects/squeal/e2e",
+      "note": "squeal 0.1.627 release 3c6bd44aa, node 24.22.3, overcommit"
+    }
+  ]
+}

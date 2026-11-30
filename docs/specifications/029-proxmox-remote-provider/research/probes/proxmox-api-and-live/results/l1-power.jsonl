@@ -1,0 +1,8 @@
+{"op": "call", "m": "POST", "p": "/nodes/pve2/lxc/120/status/shutdown", "callMs": 16, "upid": "UPID:pve2:000EFCB4:00AB93A2:6B0DFD4D:vzshutdown:120:<pool-token-id>:", "exit": "OK", "taskMs": 2066, "totalMs": 2082, "polls": 9}
+{"op": "call", "m": "POST", "p": "/nodes/pve2/lxc/120/status/start", "callMs": 17, "upid": "UPID:pve2:000EFCFD:00AB9473:6B0DFD4F:vzstart:120:<pool-token-id>:", "exit": "OK", "taskMs": 1809, "totalMs": 1826, "polls": 8}
+{"op": "ip", "vmid": 120, "ms": 1085, "ip": "10.0.60.192", "all": [["lo", "ipv4", "127.0.0.1/8"], ["lo", "ipv6", "::1/128"], ["eth0", "ipv4", "10.0.60.192/24"], ["eth0", "ipv6", "fe80::be24:11ff:feec:e261/64"]], "errors": {}}
+{"ssh":"marker-gone 2.41 ","apiMs":5285,"sshAfterApiMs":524,"totalMs":5810,"sshTries":1}
+{"op": "call", "m": "POST", "p": "/nodes/pve2/lxc/120/status/stop", "callMs": 16, "upid": "UPID:pve2:000EFED2:00AB95E8:6B0DFD53:vzstop:120:<pool-token-id>:", "exit": "OK", "taskMs": 1287, "totalMs": 1303, "polls": 6}
+{"op": "call", "m": "POST", "p": "/nodes/pve2/lxc/120/status/start", "callMs": 17, "upid": "UPID:pve2:000EFF11:00AB966B:6B0DFD54:vzstart:120:<pool-token-id>:", "exit": "OK", "taskMs": 1806, "totalMs": 1823, "polls": 8}
+{"op": "ip", "vmid": 120, "ms": 558, "ip": "10.0.60.192", "all": [["lo", "ipv4", "127.0.0.1/8"], ["lo", "ipv6", "::1/128"], ["eth0", "ipv4", "10.0.60.192/24"], ["eth0", "ipv6", "fe80::be24:11ff:feec:e261/64"]], "errors": {}}
+{"ssh":"marker-gone 1.97 ","apiMs":3977,"sshAfterApiMs":535,"totalMs":4513,"sshTries":1}

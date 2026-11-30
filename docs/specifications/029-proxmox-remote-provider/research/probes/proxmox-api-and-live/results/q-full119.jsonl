@@ -1,0 +1,3 @@
+{"op": "nextid", "vmid": 125, "ms": 4}
+{"op": "call", "m": "POST", "p": "/nodes/pve2/qemu/119/clone", "callMs": 16, "upid": "UPID:pve2:000F2A10:00AC81D4:6B0DFFAF:qmclone:119:<pool-token-id>:", "exit": "OK", "taskMs": 17780, "totalMs": 17796, "polls": 70}
+{"op": "call", "m": "DELETE", "p": "/nodes/pve2/qemu/125", "callMs": 15, "upid": "UPID:pve2:000F2AEB:00AC88C7:6B0DFFC0:qmdestroy:125:<pool-token-id>:", "exit": "OK", "taskMs": 518, "totalMs": 533, "polls": 3}

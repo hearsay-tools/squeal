@@ -1,0 +1,20 @@
+{"node":"v22.19.0","case":"fetch, default trust","ok":false,"error":"UNABLE_TO_VERIFY_LEAF_SIGNATURE"}
+{"node":"v22.19.0","case":"https.request, ca only (address not in SAN)","ok":false,"error":"ERR_TLS_CERT_ALTNAME_INVALID"}
+{"node":"v22.19.0","case":"https.request, ca + servername pve2","ok":true,"status":401}
+{"node":"v22.19.0","case":"https.request, ca + checkServerIdentity(name pve2)","ok":true,"status":401}
+{"node":"v22.19.0","case":"https.request, leaf pinned as ca + servername","ok":false,"error":"UNABLE_TO_VERIFY_LEAF_SIGNATURE"}
+{"node":"v22.19.0","case":"https.request, rejectUnauthorized false","ok":true,"status":401}
+{"node":"v22.19.0","case":"https.request, insecure + fingerprint pin before send","ok":true,"status":401}
+{"node":"v22.19.0","case":"tls.setDefaultCACertificates exists","ok":true,"status":"function"}
+{"node":"v22.19.0","case":"fetch after setDefaultCACertificates (address not in SAN)","ok":false,"error":"ERR_TLS_CERT_ALTNAME_INVALID"}
+{"node":"v22.19.0","case":"https.request after setDefaultCACertificates + servername","ok":true,"status":401}
+{"node":"v26.13.0","case":"fetch, default trust","ok":false,"error":"UNABLE_TO_VERIFY_LEAF_SIGNATURE"}
+{"node":"v26.13.0","case":"https.request, ca only (address not in SAN)","ok":false,"error":"ERR_TLS_CERT_ALTNAME_INVALID"}
+{"node":"v26.13.0","case":"https.request, ca + servername pve2","ok":true,"status":401}
+{"node":"v26.13.0","case":"https.request, ca + checkServerIdentity(name pve2)","ok":true,"status":401}
+{"node":"v26.13.0","case":"https.request, leaf pinned as ca + servername","ok":false,"error":"UNABLE_TO_VERIFY_LEAF_SIGNATURE"}
+{"node":"v26.13.0","case":"https.request, rejectUnauthorized false","ok":true,"status":401}
+{"node":"v26.13.0","case":"https.request, insecure + fingerprint pin before send","ok":true,"status":401}
+{"node":"v26.13.0","case":"tls.setDefaultCACertificates exists","ok":true,"status":"function"}
+{"node":"v26.13.0","case":"fetch after setDefaultCACertificates (address not in SAN)","ok":false,"error":"ERR_TLS_CERT_ALTNAME_INVALID"}
+{"node":"v26.13.0","case":"https.request after setDefaultCACertificates + servername","ok":true,"status":401}

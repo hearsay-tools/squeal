@@ -1,0 +1,14 @@
+{"step":"start","ms":325,"host":{"pid":61910,"nodeVersion":"v26.13.0","platform":"linux","arch":"x64"}}
+{"step":"testFiles","ms":21.3,"count":2225}
+{"step":"warm","files":1,"expectedPaths":25,"gzipBytes":4568,"invalidateMs":30.7,"affectedMs":7852.4,"closureMs":40.2,"runMs":660,"vitestMs":596,"totalMs":8585,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12018,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"holding","phase":1,"at":"2026-11-30T22:55:02.792Z"}
+{"step":"phase-1-edit-1","files":1,"expectedPaths":25,"gzipBytes":4568,"invalidateMs":57.5,"affectedMs":75.5,"closureMs":4.7,"runMs":573.6,"vitestMs":523,"totalMs":711.8,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12032,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"phase-1-edit-1","files":1,"expectedPaths":25,"gzipBytes":4568,"invalidateMs":45.8,"affectedMs":68.3,"closureMs":4.5,"runMs":576.5,"vitestMs":524,"totalMs":695.4,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12017,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"phase-1-edit-1","files":1,"expectedPaths":25,"gzipBytes":4572,"invalidateMs":45.1,"affectedMs":70.5,"closureMs":4.1,"runMs":566.1,"vitestMs":516,"totalMs":686.1,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12015,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"after","phase":1}
+{"step":"holding","phase":2,"at":"2026-11-30T22:55:35.938Z"}
+{"step":"phase-2-edit-1","files":1,"expectedPaths":25,"gzipBytes":4572,"invalidateMs":48.3,"affectedMs":78.1,"closureMs":5.3,"runMs":584.5,"vitestMs":519,"totalMs":716.6,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12013,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"phase-2-edit-1","files":1,"expectedPaths":25,"gzipBytes":4572,"invalidateMs":43.3,"affectedMs":69.9,"closureMs":3.9,"runMs":562.6,"vitestMs":517,"totalMs":680.1,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12034,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"phase-2-edit-1","files":1,"expectedPaths":25,"gzipBytes":4572,"invalidateMs":44.6,"affectedMs":67.1,"closureMs":4,"runMs":571.9,"vitestMs":524,"totalMs":687.9,"refused":0,"proofPaths":25,"pass":16,"fail":0,"replyBytes":12019,"coverageEvents":0,"coverageBytes":0,"coverageFiles":0}
+{"step":"after","phase":2}
+{"step":"holding","phase":3,"at":"2026-11-30T22:56:18.539Z"}
