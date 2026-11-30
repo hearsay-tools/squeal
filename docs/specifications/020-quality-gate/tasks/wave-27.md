@@ -1,4 +1,4 @@
-# Wave 10 (row 020-69): card 4, pins of both gate drivers' order. Use /worker.
+# Wave 27 (row 020-69): card 4, pins of both gate drivers' order. Use /worker.
 
 The human, 2026-11-30 (task 8e9f68fe: implement all Strong cards; coordinator ff9429e9). One row. Design: `research/gate-session.md`; read "Problem" (the eight rules table), "The moments" and "Tests". Terms: `GLOSSARY.md`, "The gate".
 
