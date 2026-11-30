@@ -15,6 +15,7 @@ import {
   putOutage,
   putResult,
   REFUSED_LISTING,
+  REFUSED_LISTING_NOT_RUN,
   REFUSED_SUMMARY,
   runDaemon,
   TEST,
@@ -135,7 +136,9 @@ describe("status --at commit-daemon wording pins W14-W24 (row 023-95)", () => {
   it("W19 status: remote outage in reason through unlistedWhy", async () => {
     const repo = twoCommitRepo();
     const { tree, ports } = mockDaemons(repo.f);
-    putOutage(repo.f, tree, REFUSED_SUMMARY, [["daemon", REFUSED_LISTING]]);
+    putOutage(repo.f, tree, REFUSED_SUMMARY, [
+      ["daemon", REFUSED_LISTING, REFUSED_LISTING_NOT_RUN],
+    ]);
     const res = await runDaemon(repo, ports);
     expect(atOf(res.out, TEST.path), res.err).toEqual({
       state: "not determined",

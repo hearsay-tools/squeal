@@ -18,6 +18,7 @@ import {
   type WorktreeId,
 } from "../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
+import type { NotRunReason } from "../../src/core/types/not-run.js";
 import type { KnownState } from "../../src/core/types/state.js";
 import { type Fixture, fixture, git, keying, link, ref, write } from "../commit/at-keys-fixture.js";
 import { result } from "../store/helpers.js";
@@ -39,6 +40,13 @@ export const REFUSED_SUMMARY =
   "command cmd:lan-1: refused (degraded disk: 12 MB/s); background and edit runs of vitest; planning remote; environment match-local";
 export const REFUSED_LISTING =
   'runner testFiles failed: remote cmd:lan-1 refused: degraded disk: 12 MB/s; not planned here (whenLost "not-run")';
+/** Row 026-74: the not-run reason a daemon stores on that note (`tryRunner`). */
+export const REFUSED_LISTING_NOT_RUN: NotRunReason = {
+  kind: "not-planned",
+  remote: "cmd:lan-1",
+  state: "refused",
+  why: "degraded disk: 12 MB/s",
+};
 
 export interface TwoCommitRepo {
   readonly f: Fixture;
@@ -223,13 +231,19 @@ export const putOutage = (
   f: Fixture,
   tree: AbsolutePath,
   summary: string,
-  notes: readonly [string, string][] = [],
+  notes: readonly (readonly [topic: string, text: string, notRun?: NotRunReason])[] = [],
 ): void =>
   withStore(f, (store) => {
     const id = idOf(tree);
     writeRemoteSummary(store, id, summary);
-    for (const [topic, text] of notes)
-      appendNote(store, id, { at: 1 as EpochMs, revision: 1 as RevisionNumber, text, topic });
+    for (const [topic, text, notRun] of notes)
+      appendNote(store, id, {
+        at: 1 as EpochMs,
+        revision: 1 as RevisionNumber,
+        text,
+        topic,
+        ...(notRun === undefined ? {} : { notRun }),
+      });
   });
 
 export const installChanged =

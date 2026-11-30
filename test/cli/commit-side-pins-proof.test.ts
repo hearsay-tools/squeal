@@ -16,6 +16,7 @@ import {
   putOutage,
   putResult,
   REFUSED_LISTING,
+  REFUSED_LISTING_NOT_RUN,
   REFUSED_SUMMARY,
   seedRedFailure,
   TEST,
@@ -236,7 +237,9 @@ describe("proof green-daemon setup and listing wording pins (row 023-95)", () =>
   it("W19 proof (daemon): remote outage through blockedTexts with PROOF_RETRY", async () => {
     const repo = proofRepo();
     const { tree, ports } = mockDaemons(repo.f);
-    putOutage(repo.f, tree, REFUSED_SUMMARY, [["daemon", REFUSED_LISTING]]);
+    putOutage(repo.f, tree, REFUSED_SUMMARY, [
+      ["daemon", REFUSED_LISTING, REFUSED_LISTING_NOT_RUN],
+    ]);
 
     const res = await prove(repo.f, { files: [TEST.path], base: repo.base }, optsOf(repo, ports));
     expect(res.files[0]?.red, res.why).toMatchObject({
