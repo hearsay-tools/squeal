@@ -45,6 +45,7 @@ import { DEFAULT_TIERS, goesRemote, tiersText } from "./lane-tiers.js";
 import {
   attachRemoteCore,
   type EnvironmentMode,
+  type MachineCore,
   machineText,
   remoteKeyStatusLine,
   tagReportCore,
@@ -252,6 +253,12 @@ export interface RemoteLaneOptions {
    * run; called once per such recovery, never at a first connect. Absent: none.
    */
   readonly onRecovered?: () => void;
+  /**
+   * Spec 026 D26.1 (row 026-65): a connect's environment check passed under
+   * `"remote-key"`; the remote's Node, platform and arch, to be recorded.
+   * Never under `"match-local"` or after a failed check. Absent: none.
+   */
+  readonly onVerified?: (machine: MachineCore) => void;
 }
 
 /** What `RemoteLaneRunner.sleep` did: slept, or not because a run or a connect is on the remote. */
@@ -621,6 +628,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
 
   const blobCache = createBlobCache(options.root, now);
   const installedCache = createInstalledFingerprintCache(options.root, now);
+  /** The host whose passing check `onVerified` was told of (D26.1). */
+  let verifiedHost: RemoteHost | null = null;
   const compared = async (host: RemoteHost) => {
     const result = await compareRemoteEnvironment(host, {
       ...options,
@@ -634,6 +643,12 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     });
     if (remoteKey && result.differences.length === 0 && result.remoteCore !== null) {
       remoteCore = result.remoteCore;
+      // D26.1: once per connect; a run's check on the same host tells nothing again.
+      if (verifiedHost !== host) {
+        verifiedHost = host;
+        const { nodeVersion, platform, arch } = remoteCore;
+        options.onVerified?.({ nodeVersion, platform, arch });
+      }
     }
     return result;
   };
