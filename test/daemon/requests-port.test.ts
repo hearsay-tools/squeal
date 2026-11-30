@@ -164,14 +164,14 @@ const ASK_ROWS: readonly AskRow[] = [
       method: "requestFullSuite",
       args: [{ force: true, observeIgnored: true, lane: "fast" }],
     },
-    // Transport difference: `desk.ts:334` posts `String(error)` ("Error: ..."); `handlers.ts:374` reads `error.message`.
-    failed: (requestId, worker) => ({
+    // Row 011-457: both transports answer the error's message (before, the worker posted `String(error)`).
+    failed: (requestId) => ({
       schemaVersion: S,
       ok: true,
       type: "run-all",
       requestId,
       checkpoint: null,
-      error: worker ? `Error: ${NOT_RUNNING}` : NOT_RUNNING,
+      error: NOT_RUNNING,
     }),
     missing: null,
   },
