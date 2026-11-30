@@ -13,10 +13,27 @@ var FIRST = { setup: { phase: "install" }, asks: [] };
 var CommitDesk = class {
   #snapshot = FIRST;
   #forwarded = /* @__PURE__ */ new Set();
+  /** Row 023-94: the wakes forwarded; the main thread ends them in this order. */
+  #wakes = 0;
   /** The worker loads this file with types stripped: no parameter properties. */
   #forward;
-  constructor(forward) {
+  #forwardWake;
+  /** `forwardWake`, row 023-94: a wake's way to the main thread; absent, a wake ends never. */
+  constructor(forward, forwardWake = () => {
+  }) {
     this.#forward = forward;
+    this.#forwardWake = forwardWake;
+  }
+  /** Row 023-94: forwards a wake to the main thread and answers its number at once. */
+  wake() {
+    this.#wakes += 1;
+    this.#forwardWake({ type: "commit-wake" });
+    return {
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "commit-wake",
+      wake: this.#wakes
+    };
   }
   /** The main thread's snapshot, at each change. */
   set(snapshot) {
@@ -56,7 +73,9 @@ var CommitDesk = class {
       type: "commit-read",
       setup: this.#snapshot.setup,
       asks,
-      ...this.#snapshot.incomplete === void 0 ? {} : { incomplete: this.#snapshot.incomplete }
+      ...this.#snapshot.incomplete === void 0 ? {} : { incomplete: this.#snapshot.incomplete },
+      ...this.#snapshot.wakesEnded === void 0 ? {} : { wakesEnded: this.#snapshot.wakesEnded },
+      ...this.#snapshot.openFailed === void 0 ? {} : { openFailed: this.#snapshot.openFailed }
     };
   }
 };
@@ -705,6 +724,9 @@ function parseRequest(line) {
     case "commit-ask":
     case "commit-read":
       return parseCommitAsk(request);
+    // Row 023-94: a commit daemon's wake carries nothing.
+    case "commit-wake":
+      return { type: "commit-wake" };
     case "promote":
       return parsePromote(request);
     case "focus": {
@@ -1253,6 +1275,7 @@ function atAnswer(context, request) {
   if (desk === void 0) return errorResponse("this daemon serves no commit worktree");
   if (context.phase() === "stopping") return errorResponse("daemon is stopping");
   context.onActivity();
+  if (request.type === "commit-wake") return desk.wake();
   return request.type === "commit-ask" ? desk.ask(request) : desk.read(request);
 }
 function createHandlers(context) {
@@ -1402,6 +1425,7 @@ function createHandlers(context) {
       // Row 023-34 (T1): it only takes queued files out, so a stopping daemon takes it too.
       case "commit-ask":
       case "commit-read":
+      case "commit-wake":
         return atAnswer(context, request);
       case "sync": {
         if (context.phase() === "stopping") return errorResponse("daemon is stopping");
@@ -1639,7 +1663,10 @@ var waitingKeep = /* @__PURE__ */ new Map();
 var server = null;
 var commitDesk = null;
 function bind(identity) {
-  commitDesk = identity.commit === true ? new CommitDesk((request) => post({ type: "commit-ask", request })) : null;
+  commitDesk = identity.commit === true ? new CommitDesk(
+    (request) => post({ type: "commit-ask", request }),
+    (request) => post({ type: "commit-ask", request })
+  ) : null;
   const handle = createHandlers({
     worktreeId: identity.worktreeId,
     root: identity.root,

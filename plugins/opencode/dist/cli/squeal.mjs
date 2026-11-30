@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.674";
+  if (true) return "0.1.675";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -77273,6 +77273,19 @@ var init_scheduler2 = __esm({
           return this.#runtimeGone;
         }
       }
+      /**
+       * Row 023-94: an explicit request that opens every runner
+       * (`Scheduler.openRunners`). A listing that failed (`listingFailed`, a
+       * remote refused or lost) is owed again as the start's baseline. A
+       * worktree lists again at its next revision (`refinement.ts`, `lists`);
+       * a commit worktree never gets one: it is a clean checkout of one commit
+       * with no watcher (`NO_WATCH`, `commit-mode.ts`), so nothing but this
+       * request would list it again.
+       */
+      openRunners() {
+        if (this.#ledger?.listingFailed === true) this.#baselineOwed = true;
+        return this.#wakeKeying(ALL_RUNNERS);
+      }
       /** `squeal run --all` (`fullSuiteRequest`): the checkpoint, after a pass delivered after it. */
       requestFullSuite(request = {}) {
         return this.#afterWake(
@@ -106551,6 +106564,9 @@ function parseRequest(line) {
     case "commit-ask":
     case "commit-read":
       return parseCommitAsk(request);
+    // Row 023-94: a commit daemon's wake carries nothing.
+    case "commit-wake":
+      return { type: "commit-wake" };
     case "promote":
       return parsePromote(request);
     case "focus": {
@@ -120206,6 +120222,7 @@ async function manifestOf4(root) {
 // src/core/daemon/at-asks.ts
 init_compare();
 init_reverse_index();
+init_header();
 var MAX_ASKS = 32;
 function changeOf(changed2) {
   const hash4 = createHash36("sha256");
@@ -120221,6 +120238,10 @@ function atOrder(named4, refs2) {
     if (x !== y) return x < y ? -1 : 1;
     return compare(a.path, b.path) || compare(a.project, b.project);
   });
+}
+function listingDone(store, id) {
+  const header2 = readHeader(store, id);
+  return header2.testFilesListed === true && header2.runnerPartPending !== true;
 }
 var AtAsks = class {
   #asks = /* @__PURE__ */ new Map();
@@ -120270,6 +120291,7 @@ var AtAsks = class {
     }
     kept6.phase = "selecting";
     this.ports.changed();
+    if (this.ports.listed?.() === false) await this.ports.wake?.();
     const chosen = await choose(request, this.ports);
     if (chosen === null) {
       kept6.phase = "failed";
@@ -120476,6 +120498,11 @@ var CommitStart = class {
   #started;
   #settle = () => {
   };
+  /** Row 023-94: the `commit-wake` requests ended, in the order they came. */
+  #wakesEnded = 0;
+  /** Review 0.1.675 S1: why the last `#openRunners` failed; `null` once one succeeded. */
+  #openFailed = null;
+  #waking = Promise.resolve();
   asks;
   ports;
   constructor(ports) {
@@ -120532,11 +120559,41 @@ var CommitStart = class {
         if (requested === null) throw new Error(`no group ${group} in this commit's policy`);
       },
       changed: ports.changed,
-      incomplete: () => this.incomplete()
+      incomplete: () => this.incomplete(),
+      listed: () => listingDone(store, worktreeId),
+      wake: () => this.#openRunners()
     });
   }
   get setup() {
     return this.#setup;
+  }
+  /** The setup, the asks and the wakes ended, for the socket thread. */
+  snapshot() {
+    return {
+      ...this.asks.snapshot(),
+      ...this.#wakesEnded === 0 ? {} : { wakesEnded: this.#wakesEnded },
+      ...this.#openFailed === null ? {} : { openFailed: this.#openFailed }
+    };
+  }
+  /**
+   * Row 023-94 (issue #329): a `commit-wake`, which `squeal proof` and
+   * `status --at --wait` send. Once the start settled, a ready daemon
+   * whose listing never completed opens every runner (`#openRunners`);
+   * nothing is selected or queued. Each ends in the order it came, counted
+   * in the snapshot's `wakesEnded`.
+   */
+  wake() {
+    this.#waking = this.#waking.then(async () => {
+      try {
+        await this.#started;
+        const { store, worktreeId } = this.ports;
+        if (this.#setup.phase === "ready" && !listingDone(store, worktreeId))
+          await this.#openRunners();
+      } finally {
+        this.#wakesEnded += 1;
+        this.ports.changed();
+      }
+    });
   }
   /**
    * Row 023-35 (T2), row 023-40c: node:test project `project`'s test files
@@ -120581,6 +120638,27 @@ var CommitStart = class {
     this.#setup = setup2;
     this.ports.changed();
   }
+  /**
+   * Row 023-94 (issue #329): the start is an explicit request. A commit
+   * worktree is a clean checkout with no watcher, so neither an edit nor a
+   * dirty path ever opens a runner deferred by a dormant remote (spec 026
+   * D14) or by a policy with no test group at `edit` or `pause` (D1): the
+   * start wakes the remote, opens every runner and runs the owed baseline,
+   * and setup reads `starting` until that ended. A wake that lists nothing
+   * (a stack waiting for a lease, a remote refused or lost) still ends the
+   * setup; the asks read why from the remote's summary.
+   */
+  async #openRunners() {
+    const scheduler = this.ports.scheduler();
+    try {
+      await scheduler?.openRunners?.();
+      this.#openFailed = null;
+    } catch (error) {
+      this.#openFailed = error instanceof Error ? error.message : String(error);
+      this.ports.log(`the commit daemon could not open its runners: ${this.#openFailed}`);
+    }
+    this.ports.changed();
+  }
   async #start() {
     const { mode, root, log } = this.ports;
     if (await this.#changed("git")) return;
@@ -120599,6 +120677,7 @@ var CommitStart = class {
     this.#set({ phase: "starting" });
     try {
       await this.ports.run();
+      await this.#openRunners();
     } finally {
       this.#setup = this.ports.scheduler() === null ? { phase: "failed", text: "the daemon did not start its scheduler; squeal ps shows it" } : { phase: "ready" };
     }
@@ -120620,10 +120699,27 @@ var FIRST = { setup: { phase: "install" }, asks: [] };
 var CommitDesk = class {
   #snapshot = FIRST;
   #forwarded = /* @__PURE__ */ new Set();
+  /** Row 023-94: the wakes forwarded; the main thread ends them in this order. */
+  #wakes = 0;
   /** The worker loads this file with types stripped: no parameter properties. */
   #forward;
-  constructor(forward) {
+  #forwardWake;
+  /** `forwardWake`, row 023-94: a wake's way to the main thread; absent, a wake ends never. */
+  constructor(forward, forwardWake = () => {
+  }) {
     this.#forward = forward;
+    this.#forwardWake = forwardWake;
+  }
+  /** Row 023-94: forwards a wake to the main thread and answers its number at once. */
+  wake() {
+    this.#wakes += 1;
+    this.#forwardWake({ type: "commit-wake" });
+    return {
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "commit-wake",
+      wake: this.#wakes
+    };
   }
   /** The main thread's snapshot, at each change. */
   set(snapshot3) {
@@ -120663,7 +120759,9 @@ var CommitDesk = class {
       type: "commit-read",
       setup: this.#snapshot.setup,
       asks,
-      ...this.#snapshot.incomplete === void 0 ? {} : { incomplete: this.#snapshot.incomplete }
+      ...this.#snapshot.incomplete === void 0 ? {} : { incomplete: this.#snapshot.incomplete },
+      ...this.#snapshot.wakesEnded === void 0 ? {} : { wakesEnded: this.#snapshot.wakesEnded },
+      ...this.#snapshot.openFailed === void 0 ? {} : { openFailed: this.#snapshot.openFailed }
     };
   }
 };
@@ -120953,6 +121051,7 @@ function atAnswer(context2, request) {
   if (desk === void 0) return errorResponse("this daemon serves no commit worktree");
   if (context2.phase() === "stopping") return errorResponse("daemon is stopping");
   context2.onActivity();
+  if (request.type === "commit-wake") return desk.wake();
   return request.type === "commit-ask" ? desk.ask(request) : desk.read(request);
 }
 function createHandlers(context2) {
@@ -121102,6 +121201,7 @@ function createHandlers(context2) {
       // Row 023-34 (T1): it only takes queued files out, so a stopping daemon takes it too.
       case "commit-ask":
       case "commit-read":
+      case "commit-wake":
         return atAnswer(context2, request);
       case "sync": {
         if (context2.phase() === "stopping") return errorResponse("daemon is stopping");
@@ -121607,7 +121707,7 @@ async function inThread(identity4, events) {
   let phase = "starting";
   const steps = new MainSteps();
   const { commitAsk } = events;
-  const commitDesk = identity4.commit === true && commitAsk !== void 0 ? new CommitDesk(commitAsk) : null;
+  const commitDesk = identity4.commit === true && commitAsk !== void 0 ? new CommitDesk(commitAsk, commitAsk) : null;
   const server = await createDaemonServer(
     identity4.socketPath,
     createHandlers({
@@ -124191,7 +124291,7 @@ var Daemon = class {
       run: () => this.#run(),
       request: (group, paths, options) => this.#requestGroup(group, void 0, paths, options),
       changed: () => {
-        if (this.#commitStart !== null) this.#desk?.setCommit(this.#commitStart.asks.snapshot());
+        if (this.#commitStart !== null) this.#desk?.setCommit(this.#commitStart.snapshot());
       },
       log: this.#log
     });
@@ -124937,7 +125037,10 @@ var Daemon = class {
             reason: "this worktree's daemon has no remote lane"
           };
         },
-        ...this.#commitStart === null ? {} : { commitAsk: (request) => this.#commitStart?.asks.ask(request) },
+        ...this.#commitStart === null ? {} : {
+          // Row 023-94: a `commit-wake` comes down the asks' channel; it keeps no ask.
+          commitAsk: (request) => request.type === "commit-wake" ? this.#commitStart?.wake() : this.#commitStart?.asks.ask(request)
+        },
         // Spec 021 D15 (row 021-16): a hook's or a command's writes, in the retried path of D2.
         requestWrite: watch2(
           (batch) => this.#writes.write(
@@ -131687,6 +131790,220 @@ function nowAfter(main2, current2, queue) {
   return (ref3) => states.get(testFileId(ref3)) ?? current2(ref3);
 }
 
+// src/cli/status-at-commit-ask.ts
+import { setTimeout as sleep27 } from "node:timers/promises";
+init_policy2();
+init_reverse_index();
+init_slow();
+
+// src/cli/status-at-queue.ts
+init_policy2();
+init_reverse_index();
+init_slow();
+var NO_GROUP = () => "";
+var RECORD_WAIT_MS2 = 1e4;
+function unreached(files6, problem, late = false) {
+  const side = { root: null, files: files6, pending: /* @__PURE__ */ new Set(), problems: [problem] };
+  return { ...side, groupOf: NO_GROUP, ...late ? { late } : {} };
+}
+var NOTHING2 = {
+  root: null,
+  files: [],
+  pending: /* @__PURE__ */ new Set(),
+  problems: [],
+  groupOf: NO_GROUP
+};
+async function worktreeQueue(input, root) {
+  if (input.files.length === 0) return NOTHING2;
+  if (input.ask && input.started !== true) {
+    if (Date.now() >= input.askBy())
+      return unreached(
+        input.files,
+        "the call's wait ended before this worktree's daemon was asked (starting)",
+        true
+      );
+    const problem = await input.daemons.worktree(root, input.askBy());
+    if (problem !== null) return unreached(input.files, problem);
+  }
+  return queueSide({ ...input, root });
+}
+async function queueSide(input) {
+  const { daemons, root, files: files6, deadline, call: call3 } = input;
+  const view = groupView(readPolicy(root));
+  const groupOf6 = (ref3) => view.of(ref3).name;
+  const byGroup3 = /* @__PURE__ */ new Map();
+  for (const ref3 of files6) {
+    const group = groupOf6(ref3);
+    byGroup3.set(group, [...byGroup3.get(group) ?? [], ref3]);
+  }
+  const pending = /* @__PURE__ */ new Set();
+  const problems = [];
+  const waited = [];
+  let late = false;
+  for (const [group, refs2] of byGroup3) {
+    if (!input.ask) {
+      waited.push(...refs2);
+      continue;
+    }
+    const paths = [...new Set(refs2.map((ref3) => ref3.path))];
+    const bound = input.askBy();
+    if (Date.now() >= bound) {
+      problems.push(`group ${group}: not asked: the call's wait ended`);
+      late = true;
+      continue;
+    }
+    const asked = await daemons.ask(root, group, paths, bound, call3).catch((error) => ({ problem: String(error) }));
+    if (asked === "taken") waited.push(...refs2);
+    else if (asked === "pending") for (const ref3 of refs2) pending.add(testFileId(ref3));
+    else problems.push(`group ${group}: ${asked.problem}`);
+  }
+  const lateness = late ? { late } : {};
+  if (input.waits === false)
+    return { root, files: files6, pending, problems, groupOf: groupOf6, taken: waited, ...lateness };
+  if (waited.length > 0) {
+    const ended2 = await daemons.wait(root, waited, deadline).catch((error) => String(error));
+    if (ended2 !== null) problems.push(ended2);
+  }
+  return { root, files: files6, pending, problems, groupOf: groupOf6, ...lateness };
+}
+async function worktreeTwice(input, root, later) {
+  const first2 = await worktreeQueue({ ...input, waits: false }, root);
+  const ids = new Set(input.files.map(testFileId));
+  const extra = (await later).filter((ref3) => !ids.has(testFileId(ref3)));
+  const second = extra.length === 0 ? NOTHING2 : await worktreeQueue({ ...input, files: extra, waits: false }, root);
+  const files6 = [...first2.files, ...second.files];
+  const reached = first2.root ?? second.root;
+  const problems = [...first2.problems, ...second.problems];
+  const late = first2.late === true || second.late === true;
+  if (reached === null)
+    return files6.length === 0 ? NOTHING2 : unreached(files6, problems.join("; "), late);
+  const pending = /* @__PURE__ */ new Set([...first2.pending, ...second.pending]);
+  const taken2 = [...first2.taken ?? [], ...second.taken ?? []];
+  if (taken2.length > 0) {
+    const ended2 = await input.daemons.wait(reached, taken2, input.deadline).catch((error) => String(error));
+    if (ended2 !== null) problems.push(ended2);
+  }
+  const view = groupView(readPolicy(reached));
+  const groupOf6 = (ref3) => view.of(ref3).name;
+  return { root: reached, files: files6, pending, problems, groupOf: groupOf6, ...late ? { late } : {} };
+}
+
+// src/cli/status-at-commit-ask.ts
+var READ_EVERY_MS = 250;
+function groupsOf3(tree) {
+  const view = groupView(readPolicy(tree));
+  return (ref3) => view.of(ref3).name;
+}
+function notReached(problem, late) {
+  return { ...unreached([], problem, late), setup: null, asks: [], change: null };
+}
+async function askCommit(input) {
+  const { daemons, askBy, deadline, owner: owner2 } = input;
+  const tree = await daemons.commit({ ...input.commit, deadline: askBy });
+  if (typeof tree !== "string") return notReached(tree.problem, Date.now() >= askBy);
+  const ask2 = {
+    owner: owner2,
+    changed: input.changed,
+    named: input.named,
+    allMissing: input.allMissing,
+    // D4.9: an input generated in the caller's worktree counts as one git does not hold.
+    root: input.commit.root
+  };
+  const refused = await daemons.commitAsk(tree, ask2, askBy).catch((error) => String(error));
+  if (refused !== null) return { ...notReached(refused, false), root: tree };
+  const read7 = await readUntilQueued(daemons, tree, [owner2], askBy, deadline);
+  const own2 = read7.asks.find((a) => a.owner === owner2);
+  input.queued?.(own2?.phase === "queued" ? [...own2.files, ...own2.withResult ?? []] : []);
+  return { ...await waitFor(daemons, tree, read7, deadline), change: changeOf(input.changed) };
+}
+async function joinCommit(daemons, tree, bound, join247 = { listed: [], paths: null, sources: [], change: null, askBy: bound }) {
+  if (tree === null) return { ...NOTHING2, setup: null, asks: [], change: join247.change };
+  const read7 = await readUntilQueued(daemons, tree, void 0, bound, bound);
+  const readers = await readersAt(daemons, tree, read7, join247);
+  const keep = keeper(join247.paths, read7, readers);
+  const asks = read7.asks.map((ask2) => ({ ...ask2, files: ask2.files.filter(keep) }));
+  const began = join247.listed.filter(keep);
+  const joined2 = await waitFor(daemons, tree, { ...read7, asks }, bound, began);
+  return { ...joined2, change: join247.change, readers, began };
+}
+async function readersAt(daemons, tree, read7, join247) {
+  if (join247.sources.length === 0 || read7.setup?.phase !== "ready") return /* @__PURE__ */ new Map();
+  const asked = await daemons.now(tree, join247.sources, join247.askBy).catch(() => null);
+  return asked?.kind === "read" ? asked.readers ?? /* @__PURE__ */ new Map() : /* @__PURE__ */ new Map();
+}
+function keeper(paths, read7, readers) {
+  if (paths === null) return () => true;
+  const kept6 = read7.asks.flatMap((ask2) => paths.flatMap((path) => ask2.readers[path] ?? []));
+  const ids = new Set([...kept6, ...[...readers.values()].flat()].map(testFileId));
+  return (ref3) => selects3(paths, ref3.path) || ids.has(testFileId(ref3));
+}
+var WAKE_READ_MS = 250;
+async function wakeCommit(daemons, tree, deadline) {
+  if (daemons.commitWake === void 0 || Date.now() >= deadline) return false;
+  const wake = await daemons.commitWake(tree, deadline).catch(String);
+  if (typeof wake === "string") return false;
+  for (; ; ) {
+    const read7 = await daemons.commitRead(tree, [], deadline).catch(String);
+    if (typeof read7 === "string") return false;
+    if ((read7.wakesEnded ?? 0) >= wake) return true;
+    if (Date.now() >= deadline) return false;
+    await sleep27(Math.min(WAKE_READ_MS, Math.max(0, deadline - Date.now())));
+  }
+}
+async function readUntilQueued(daemons, tree, owners, askBy, deadline) {
+  for (; ; ) {
+    const answer4 = await daemons.commitRead(tree, owners, askBy).catch((error) => String(error));
+    if (typeof answer4 === "string") return { setup: null, asks: [], problem: answer4 };
+    const settled3 = answer4.asks.every((a) => a.phase === "queued" || a.phase === "failed");
+    const over2 = answer4.setup.phase === "failed" || answer4.setup.phase === "changed";
+    if (settled3 || over2 || Date.now() >= deadline)
+      return {
+        setup: answer4.setup,
+        asks: answer4.asks,
+        problem: null,
+        ...answer4.incomplete === void 0 ? {} : { incomplete: answer4.incomplete },
+        ...answer4.openFailed === void 0 ? {} : { openFailed: answer4.openFailed }
+      };
+    await sleep27(Math.min(READ_EVERY_MS, Math.max(0, deadline - Date.now())));
+  }
+}
+async function waitFor(daemons, tree, read7, bound, listed15 = []) {
+  const files6 = /* @__PURE__ */ new Map();
+  const pending = /* @__PURE__ */ new Set();
+  const problems = read7.problem === null ? [] : [read7.problem];
+  for (const ask2 of read7.asks) {
+    if (ask2.phase === "failed") problems.push(ask2.text ?? "the ask failed");
+    problems.push(...ask2.problems);
+    for (const ref3 of ask2.files) files6.set(testFileId(ref3), ref3);
+  }
+  for (const ref3 of listed15) files6.set(testFileId(ref3), ref3);
+  const queued = [
+    ...new Map(
+      [...read7.asks.filter((a) => a.phase === "queued").flatMap((a) => a.files), ...listed15].map(
+        (ref3) => [testFileId(ref3), ref3]
+      )
+    ).values()
+  ];
+  if (queued.length > 0) {
+    const ended2 = await daemons.wait(tree, queued, bound).catch((error) => String(error));
+    if (ended2 !== null) problems.push(ended2);
+  }
+  for (const ask2 of read7.asks)
+    if (ask2.phase === "waiting" || ask2.phase === "selecting")
+      for (const ref3 of ask2.files) pending.add(testFileId(ref3));
+  return {
+    root: tree,
+    files: [...files6.values()],
+    pending,
+    problems: [...new Set(problems)],
+    groupOf: groupsOf3(tree),
+    setup: read7.setup,
+    ...read7.incomplete === void 0 ? {} : { incomplete: read7.incomplete },
+    ...read7.openFailed === void 0 ? {} : { openFailed: read7.openFailed },
+    asks: read7.asks
+  };
+}
+
 // src/cli/proof-green-rows.ts
 function daemonKeyed(main2, tree, named4) {
   if (main2 === null) return [];
@@ -131719,6 +132036,22 @@ function liveRows(main2, tree, refs2) {
   if (main2 === null || refs2.length === 0) return /* @__PURE__ */ new Map();
   const rows = main2.testFileKeys.list(idOf3(tree), refs2);
   return new Map(rows.map((row2) => [testFileId(row2.testFile), row2]));
+}
+async function wokenKeyed(daemons, root, tree, named4, by) {
+  const read7 = () => withStores(commonDirOf(root), async (main2) => ({
+    keyed: daemonKeyed(main2, tree, named4),
+    done: main2 === null || listingDone(main2, idOf3(tree))
+  }));
+  const first2 = await read7();
+  const keyed = new Set(first2.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
+  const missing2 = [...named4].filter((path) => !keyed.has(path)).sort(compare);
+  if (first2.done || missing2.length === 0) return first2.keyed;
+  return await wakeCommit(daemons, tree, by) ? (await read7()).keyed : first2.keyed;
+}
+async function openFailedOf(daemons, tree, by) {
+  if (Date.now() >= by) return void 0;
+  const read7 = await daemons.commitRead(tree, [], by).catch(String);
+  return typeof read7 === "string" ? void 0 : read7.openFailed;
 }
 
 // src/cli/proof-green-run.ts
@@ -132009,7 +132342,7 @@ async function runChild(request) {
       store: asked.store,
       ...asked.rerunFailures === true ? { rerunFailures: true } : {},
       ...asked.retry === false ? { hostLoad: noLoadRetry } : {},
-      ...asked.progress === void 0 ? {} : { progress: keeper(asked.progress) },
+      ...asked.progress === void 0 ? {} : { progress: keeper2(asked.progress) },
       note: (text3) => process.stderr.write(`squeal: ${text3}
 `),
       output: () => {
@@ -132022,7 +132355,7 @@ async function runChild(request) {
   writeFileSync34(asked.answer, JSON.stringify(answer4));
   return 0;
 }
-function keeper(path) {
+function keeper2(path) {
   const next = `${path}.next`;
   return (record2) => {
     try {
@@ -132398,205 +132731,6 @@ function sharedFailures(runs2) {
     r.failed.map((f) => [f.test, f.errors.map(({ loadAverage: _load, ...error }) => error)])
   );
   return runs2.every((r) => evidence(r) === evidence(first2)) ? first2.failed : null;
-}
-
-// src/cli/status-at-commit-ask.ts
-import { setTimeout as sleep27 } from "node:timers/promises";
-init_policy2();
-init_reverse_index();
-init_slow();
-
-// src/cli/status-at-queue.ts
-init_policy2();
-init_reverse_index();
-init_slow();
-var NO_GROUP = () => "";
-var RECORD_WAIT_MS2 = 1e4;
-function unreached(files6, problem, late = false) {
-  const side = { root: null, files: files6, pending: /* @__PURE__ */ new Set(), problems: [problem] };
-  return { ...side, groupOf: NO_GROUP, ...late ? { late } : {} };
-}
-var NOTHING2 = {
-  root: null,
-  files: [],
-  pending: /* @__PURE__ */ new Set(),
-  problems: [],
-  groupOf: NO_GROUP
-};
-async function worktreeQueue(input, root) {
-  if (input.files.length === 0) return NOTHING2;
-  if (input.ask && input.started !== true) {
-    if (Date.now() >= input.askBy())
-      return unreached(
-        input.files,
-        "the call's wait ended before this worktree's daemon was asked (starting)",
-        true
-      );
-    const problem = await input.daemons.worktree(root, input.askBy());
-    if (problem !== null) return unreached(input.files, problem);
-  }
-  return queueSide({ ...input, root });
-}
-async function queueSide(input) {
-  const { daemons, root, files: files6, deadline, call: call3 } = input;
-  const view = groupView(readPolicy(root));
-  const groupOf6 = (ref3) => view.of(ref3).name;
-  const byGroup3 = /* @__PURE__ */ new Map();
-  for (const ref3 of files6) {
-    const group = groupOf6(ref3);
-    byGroup3.set(group, [...byGroup3.get(group) ?? [], ref3]);
-  }
-  const pending = /* @__PURE__ */ new Set();
-  const problems = [];
-  const waited = [];
-  let late = false;
-  for (const [group, refs2] of byGroup3) {
-    if (!input.ask) {
-      waited.push(...refs2);
-      continue;
-    }
-    const paths = [...new Set(refs2.map((ref3) => ref3.path))];
-    const bound = input.askBy();
-    if (Date.now() >= bound) {
-      problems.push(`group ${group}: not asked: the call's wait ended`);
-      late = true;
-      continue;
-    }
-    const asked = await daemons.ask(root, group, paths, bound, call3).catch((error) => ({ problem: String(error) }));
-    if (asked === "taken") waited.push(...refs2);
-    else if (asked === "pending") for (const ref3 of refs2) pending.add(testFileId(ref3));
-    else problems.push(`group ${group}: ${asked.problem}`);
-  }
-  const lateness = late ? { late } : {};
-  if (input.waits === false)
-    return { root, files: files6, pending, problems, groupOf: groupOf6, taken: waited, ...lateness };
-  if (waited.length > 0) {
-    const ended2 = await daemons.wait(root, waited, deadline).catch((error) => String(error));
-    if (ended2 !== null) problems.push(ended2);
-  }
-  return { root, files: files6, pending, problems, groupOf: groupOf6, ...lateness };
-}
-async function worktreeTwice(input, root, later) {
-  const first2 = await worktreeQueue({ ...input, waits: false }, root);
-  const ids = new Set(input.files.map(testFileId));
-  const extra = (await later).filter((ref3) => !ids.has(testFileId(ref3)));
-  const second = extra.length === 0 ? NOTHING2 : await worktreeQueue({ ...input, files: extra, waits: false }, root);
-  const files6 = [...first2.files, ...second.files];
-  const reached = first2.root ?? second.root;
-  const problems = [...first2.problems, ...second.problems];
-  const late = first2.late === true || second.late === true;
-  if (reached === null)
-    return files6.length === 0 ? NOTHING2 : unreached(files6, problems.join("; "), late);
-  const pending = /* @__PURE__ */ new Set([...first2.pending, ...second.pending]);
-  const taken2 = [...first2.taken ?? [], ...second.taken ?? []];
-  if (taken2.length > 0) {
-    const ended2 = await input.daemons.wait(reached, taken2, input.deadline).catch((error) => String(error));
-    if (ended2 !== null) problems.push(ended2);
-  }
-  const view = groupView(readPolicy(reached));
-  const groupOf6 = (ref3) => view.of(ref3).name;
-  return { root: reached, files: files6, pending, problems, groupOf: groupOf6, ...late ? { late } : {} };
-}
-
-// src/cli/status-at-commit-ask.ts
-var READ_EVERY_MS = 250;
-function groupsOf3(tree) {
-  const view = groupView(readPolicy(tree));
-  return (ref3) => view.of(ref3).name;
-}
-function notReached(problem, late) {
-  return { ...unreached([], problem, late), setup: null, asks: [], change: null };
-}
-async function askCommit(input) {
-  const { daemons, askBy, deadline, owner: owner2 } = input;
-  const tree = await daemons.commit({ ...input.commit, deadline: askBy });
-  if (typeof tree !== "string") return notReached(tree.problem, Date.now() >= askBy);
-  const ask2 = {
-    owner: owner2,
-    changed: input.changed,
-    named: input.named,
-    allMissing: input.allMissing,
-    // D4.9: an input generated in the caller's worktree counts as one git does not hold.
-    root: input.commit.root
-  };
-  const refused = await daemons.commitAsk(tree, ask2, askBy).catch((error) => String(error));
-  if (refused !== null) return { ...notReached(refused, false), root: tree };
-  const read7 = await readUntilQueued(daemons, tree, [owner2], askBy, deadline);
-  const own2 = read7.asks.find((a) => a.owner === owner2);
-  input.queued?.(own2?.phase === "queued" ? [...own2.files, ...own2.withResult ?? []] : []);
-  return { ...await waitFor(daemons, tree, read7, deadline), change: changeOf(input.changed) };
-}
-async function joinCommit(daemons, tree, bound, join247 = { listed: [], paths: null, sources: [], change: null, askBy: bound }) {
-  if (tree === null) return { ...NOTHING2, setup: null, asks: [], change: join247.change };
-  const read7 = await readUntilQueued(daemons, tree, void 0, bound, bound);
-  const readers = await readersAt(daemons, tree, read7, join247);
-  const keep = keeper2(join247.paths, read7, readers);
-  const asks = read7.asks.map((ask2) => ({ ...ask2, files: ask2.files.filter(keep) }));
-  const began = join247.listed.filter(keep);
-  const joined2 = await waitFor(daemons, tree, { ...read7, asks }, bound, began);
-  return { ...joined2, change: join247.change, readers, began };
-}
-async function readersAt(daemons, tree, read7, join247) {
-  if (join247.sources.length === 0 || read7.setup?.phase !== "ready") return /* @__PURE__ */ new Map();
-  const asked = await daemons.now(tree, join247.sources, join247.askBy).catch(() => null);
-  return asked?.kind === "read" ? asked.readers ?? /* @__PURE__ */ new Map() : /* @__PURE__ */ new Map();
-}
-function keeper2(paths, read7, readers) {
-  if (paths === null) return () => true;
-  const kept6 = read7.asks.flatMap((ask2) => paths.flatMap((path) => ask2.readers[path] ?? []));
-  const ids = new Set([...kept6, ...[...readers.values()].flat()].map(testFileId));
-  return (ref3) => selects3(paths, ref3.path) || ids.has(testFileId(ref3));
-}
-async function readUntilQueued(daemons, tree, owners, askBy, deadline) {
-  for (; ; ) {
-    const answer4 = await daemons.commitRead(tree, owners, askBy).catch((error) => String(error));
-    if (typeof answer4 === "string") return { setup: null, asks: [], problem: answer4 };
-    const settled3 = answer4.asks.every((a) => a.phase === "queued" || a.phase === "failed");
-    const over2 = answer4.setup.phase === "failed" || answer4.setup.phase === "changed";
-    if (settled3 || over2 || Date.now() >= deadline)
-      return {
-        setup: answer4.setup,
-        asks: answer4.asks,
-        problem: null,
-        ...answer4.incomplete === void 0 ? {} : { incomplete: answer4.incomplete }
-      };
-    await sleep27(Math.min(READ_EVERY_MS, Math.max(0, deadline - Date.now())));
-  }
-}
-async function waitFor(daemons, tree, read7, bound, listed15 = []) {
-  const files6 = /* @__PURE__ */ new Map();
-  const pending = /* @__PURE__ */ new Set();
-  const problems = read7.problem === null ? [] : [read7.problem];
-  for (const ask2 of read7.asks) {
-    if (ask2.phase === "failed") problems.push(ask2.text ?? "the ask failed");
-    problems.push(...ask2.problems);
-    for (const ref3 of ask2.files) files6.set(testFileId(ref3), ref3);
-  }
-  for (const ref3 of listed15) files6.set(testFileId(ref3), ref3);
-  const queued = [
-    ...new Map(
-      [...read7.asks.filter((a) => a.phase === "queued").flatMap((a) => a.files), ...listed15].map(
-        (ref3) => [testFileId(ref3), ref3]
-      )
-    ).values()
-  ];
-  if (queued.length > 0) {
-    const ended2 = await daemons.wait(tree, queued, bound).catch((error) => String(error));
-    if (ended2 !== null) problems.push(ended2);
-  }
-  for (const ask2 of read7.asks)
-    if (ask2.phase === "waiting" || ask2.phase === "selecting")
-      for (const ref3 of ask2.files) pending.add(testFileId(ref3));
-  return {
-    root: tree,
-    files: [...files6.values()],
-    pending,
-    problems: [...new Set(problems)],
-    groupOf: groupsOf3(tree),
-    setup: read7.setup,
-    ...read7.incomplete === void 0 ? {} : { incomplete: read7.incomplete },
-    asks: read7.asks
-  };
 }
 
 // src/cli/status-at-now-ask.ts
@@ -133109,6 +133243,11 @@ async function joinedCommit(daemons, input, commonDir, paths, bounds) {
   const changed2 = await changedPaths4(input.root, input.commit).catch(() => null);
   const change4 = changed2 === null ? null : changeOf(changed2);
   if (tree === null) return joinCommit(daemons, null, bound);
+  const unlisted6 = await withStores(
+    commonDir,
+    async (main2) => main2 !== null && !listingDone(main2, idOf3(tree))
+  );
+  if (unlisted6) await wakeCommit(daemons, tree, askBy);
   const rows = await withStores(
     commonDir,
     async (main2) => main2?.testFileKeys.list(idOf3(tree)) ?? []
@@ -133346,6 +133485,30 @@ function notSelectedOf(at2) {
 init_tree();
 init_git();
 init_reverse_index();
+
+// src/cli/status-at-unlisted.ts
+init_remote_status();
+var COMMIT_DORMANT = "tests not listed: remote dormant";
+function dormantWhy(main2, id, retry2) {
+  if (listingDone(main2, id)) return null;
+  const summary = readRemoteSummary(main2, id);
+  if (!remoteDormant(summary)) return null;
+  const pools2 = leaseWaitOf(summary);
+  return `${pools2 === null ? COMMIT_DORMANT : leaseWaitUnlisted(pools2)}; ${retry2}`;
+}
+function unlistedWhy(main2, id, retry2, openFailed) {
+  if (openFailed !== void 0 && !listingDone(main2, id))
+    return `${OPEN_FAILED}: ${openFailed}; ${retry2}`;
+  const dormant = dormantWhy(main2, id, retry2);
+  if (dormant !== null || listingDone(main2, id)) return dormant;
+  const outage = listingOutage(main2, id, main2.testFileKeys.list(id));
+  return outage === null ? null : `tests not listed: ${outageText(outage)}; ${retry2}`;
+}
+var OPEN_FAILED = "could not open its runners";
+var PROOF_RETRY = "run the same squeal proof again to wake it";
+var RUN_RETRY = "run the same squeal status --at --run again to wake it";
+
+// src/cli/status-at-commit-rows.ts
 function joinSelects(asked) {
   const { change: change4 } = asked;
   if (change4 === null) return false;
@@ -133371,6 +133534,7 @@ async function rowsSide(main2, input) {
   const why2 = main2 === null ? () => null : reasonOf5(main2, asked);
   const treeId = tree === null ? null : idOf3(tree);
   const queued = new Set(asked.files.map(testFileId));
+  const notListed = main2 === null || treeId === null ? null : unlistedWhy(main2, treeId, RUN_RETRY, asked.openFailed);
   const chose = input.selection && asked.asks.some((a) => a.phase === "queued");
   const changed2 = asked.setup?.phase === "changed" ? asked.setup : null;
   const refused = new Map(
@@ -133399,7 +133563,7 @@ async function rowsSide(main2, input) {
     const no = refused.get(testFileId(ref3));
     if (no !== void 0) return { state: "not comparable", reason: no };
     const row2 = byId2.get(testFileId(ref3));
-    if (row2 === void 0) return unlisted4(asked, committed.has(ref3.path), input.commit);
+    if (row2 === void 0) return unlisted4(asked, committed.has(ref3.path), input.commit, notListed);
     if (row2.key === null)
       return { state: "not determined", reason: "its commit daemon could not key it" };
     const { records, foreign: foreign3 } = recordsAt(ref3, row2.key);
@@ -133433,7 +133597,7 @@ async function differsAt(root, commit) {
   );
   return new Set(out2.split("\0").filter((path) => path !== ""));
 }
-function unlisted4(asked, inCommit2, commit) {
+function unlisted4(asked, inCommit2, commit, notListed) {
   const at2 = commit.slice(0, 9);
   const { setup: setup2 } = asked;
   if (setup2 === null)
@@ -133444,6 +133608,8 @@ function unlisted4(asked, inCommit2, commit) {
   if (setup2.phase === "failed") return { state: "not run", reason: "setup", setup: setup2.text };
   if (setup2.phase !== "ready") return { state: "no result", key: "", pending: "setting up" };
   if (!inCommit2) return { state: "absent" };
+  if (notListed !== null)
+    return { state: "not determined", reason: `its commit daemon at ${at2}: ${notListed}` };
   return { state: "not determined", reason: `its commit daemon lists no such test file at ${at2}` };
 }
 
@@ -135408,6 +135574,14 @@ function realDaemons(starts = {}) {
     },
     find: findCommitWorktree,
     now: askNow,
+    async commitWake(tree, bound) {
+      const request = { type: "commit-wake" };
+      const answer4 = await askWithin(await socketOf(tree, bound), request, bound);
+      if (answer4 === null) return "no daemon answered";
+      if ("unanswered" in answer4) return `the daemon did not answer${answer4.unanswered}`;
+      if (!answer4.ok) return answer4.error;
+      return answer4.type === "commit-wake" ? answer4.wake : "the daemon takes no wake (an older Squeal)";
+    },
     async worktree(root, bound = Number.POSITIVE_INFINITY) {
       if (await alive4(root)) return null;
       const stopped2 = await worktreeStops(root);
@@ -135673,7 +135847,7 @@ async function withGreenDaemon(input, body2) {
   }
   const { tree } = ready2;
   const commonDir = commonDirOf(input.root);
-  const keyed = await withStores(commonDir, async (main2) => daemonKeyed(main2, tree, input.named));
+  const keyed = await wokenKeyed(input.daemons, input.root, tree, input.named, by);
   const needs = await greenNeeds(input, tree, by);
   if (typeof needs !== "function") {
     for (const ref3 of input.files) files6.set(testFileId(ref3), needs);
@@ -135715,16 +135889,20 @@ async function withGreenDaemon(input, body2) {
     return [];
   });
   const id = idOf3(tree);
-  const texts2 = blocked.length === 0 ? [] : await withStores(commonDir, async (main2) => blockedTexts(main2, id, blocked));
+  const failed7 = blocked.some((b) => b.listing) ? await openFailedOf(input.daemons, tree, by) : void 0;
+  const texts2 = blocked.length === 0 ? [] : await withStores(commonDir, async (main2) => blockedTexts(main2, id, blocked, at2, failed7));
   blocked.forEach(({ ref: ref3 }, i3) => {
     files6.set(testFileId(ref3), unknown3(texts2[i3] ?? ""));
   });
   return answer4(refs2, ran, value);
 }
-function blockedTexts(main2, id, blocked) {
+function blockedTexts(main2, id, blocked, at2, openFailed) {
   const keys = main2?.testFileKeys.list(id) ?? [];
+  const unlisted6 = main2 === null ? null : unlistedWhy(main2, id, PROOF_RETRY, openFailed);
+  const daemon = at2 === void 0 ? "its commit daemon" : `its commit daemon at ${at2}`;
   return blocked.map((b) => {
     if (reasonOutage(b.why) !== null) return sideOutageText(b.why);
+    if (b.listing && unlisted6 !== null) return `${daemon}: ${unlisted6}`;
     const paths = [b.ref.path];
     const outage = main2 === null ? null : b.listing ? listingOutage(main2, id, keys, paths) : storeOutage(main2, id, paths);
     return outage === null ? b.why : `${b.why}: ${outageProofText(outage)}`;
