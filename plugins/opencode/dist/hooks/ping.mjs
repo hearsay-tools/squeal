@@ -2291,6 +2291,16 @@ var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|
 var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
 var DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
 
+// src/core/types/watcher.ts
+var WATCHER_TIMINGS = {
+  quietMs: 100,
+  maxBatchMs: 500,
+  reconcileIntervalMs: 3e4
+};
+
+// src/core/status/feed-late.ts
+var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
+
 // src/core/types/store-records.ts
 var CONSUMER_EXPIRY_MS = 12 * 60 * 60 * 1e3;
 var HOOK_TIMEOUT_MS = 2e3;
@@ -3103,16 +3113,6 @@ function restAfterHeartbeats(rest, row) {
   const heartbeat = lastHeartbeat(row) ?? Number.POSITIVE_INFINITY;
   return rest === null || rest.at < heartbeat ? null : rest;
 }
-
-// src/core/types/watcher.ts
-var WATCHER_TIMINGS = {
-  quietMs: 100,
-  maxBatchMs: 500,
-  reconcileIntervalMs: 3e4
-};
-
-// src/core/status/feed-late.ts
-var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
 
 // src/core/presence/findings.ts
 function liveOf(facts, at) {
