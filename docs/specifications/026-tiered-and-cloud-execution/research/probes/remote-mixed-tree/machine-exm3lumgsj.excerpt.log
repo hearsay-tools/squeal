@@ -1,0 +1,55 @@
+# every daemon line naming machine exm3lumgsj, all worktrees, sorted by time; pids: 3930795 = 0b48821d (ecf0370e), 555505 = 64a131aa (ec60106087ae1d06), 684271 = 41d393f4 (ff94f1a03c262200), 561426 = 61e10b47 (126bc85e9733f51a)
+2026-12-01T11:27:28.735Z [3930795] squeal daemon: Agent37 instance exm3lumgsj created (eu vm, squeal-runner)
+2026-12-01T11:27:59.805Z [3930795] squeal daemon: Agent37 instance exm3lumgsj: git history sent at a345f2b205b829101b33d96262fd3263e3913d93
+2026-12-01T11:28:01.322Z [3930795] squeal daemon: node@exm3lumgsj.<provider-host>: Node v26.13.0; Squeal 0.1.706 copied
+2026-12-01T11:28:01.516Z [3930795] squeal daemon: remote machine agent37:eu:vm:exm3lumgsj: disk 0.55 ms/sync
+2026-12-01T11:28:08.174Z [3930795] squeal daemon: node@exm3lumgsj.<provider-host>: tree of 24715 files, 0 sent (0.0 MiB, 0.0 MiB on the wire)
+2026-12-01T11:28:12.900Z [3930795] squeal daemon: node@exm3lumgsj.<provider-host>: installed with pnpm install --frozen-lockfile
+2026-12-01T11:28:14.095Z [3930795] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: connecting; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T11:28:14.369Z [3930795] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0)
+2026-12-01T11:29:04.406Z [3930795] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to a345f2b205b829101b33d96262fd3263e3913d93
+2026-12-01T11:31:12.598Z [3930795] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 2ddf75801de874e3abf3f62b920ff6d9ab9438ee
+2026-12-01T11:31:14.879Z [3930795] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0); proven at 2026-12-01T11:31:14.878Z
+2026-12-01T11:33:42.297Z [3930795] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 729d1cc7dcfcd1bff19b17cbf93293f96aa64862
+2026-12-01T11:35:52.190Z [3930795] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 836f6cdc81b63c5055a2f3ca9f7ec69e7729907a
+2026-12-01T11:37:16.523Z [555505] squeal daemon: Agent37 instance exm3lumgsj reused (running before)
+2026-12-01T11:37:20.642Z [555505] squeal daemon: Agent37 instance exm3lumgsj: git history sent at 938f095ba0341ef01b1b3b16c33f7854dc5287de
+2026-12-01T11:37:21.496Z [555505] squeal daemon: node@exm3lumgsj.<provider-host>: Node v26.13.0; Squeal 0.1.706 present
+2026-12-01T11:37:21.673Z [555505] squeal daemon: remote machine agent37:eu:vm:exm3lumgsj: disk 0.29 ms/sync
+2026-12-01T11:37:23.934Z [3930795] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 5d964ab70b6a56d92d6ab3643be34be5de8ddf0d
+2026-12-01T11:37:25.662Z [555505] squeal daemon: node@exm3lumgsj.<provider-host>: tree of 24922 files, 0 sent (0.0 MiB, 0.0 MiB on the wire)
+2026-12-01T11:37:26.579Z [555505] squeal daemon: node@exm3lumgsj.<provider-host>: installed with pnpm install --frozen-lockfile
+2026-12-01T11:37:26.872Z [555505] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: connecting; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T11:37:27.129Z [555505] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0)
+2026-12-01T11:38:00.032Z [3930795] squeal daemon: remote machine agent37:eu:vm:exm3lumgsj: its lease was taken; the next run claims a machine again
+2026-12-01T11:38:31.037Z [684271] squeal daemon: Agent37 instance exm3lumgsj reused (running before)
+2026-12-01T11:38:36.014Z [684271] squeal daemon: Agent37 instance exm3lumgsj: git history sent at 4e7725354098848cb7aa9c0e819d50c0d9f3ac50
+2026-12-01T11:38:37.349Z [684271] squeal daemon: node@exm3lumgsj.<provider-host>: Node v26.13.0; Squeal 0.1.708 copied
+2026-12-01T11:38:37.502Z [684271] squeal daemon: remote machine agent37:eu:vm:exm3lumgsj: disk 0.22 ms/sync
+2026-12-01T11:38:41.137Z [684271] squeal daemon: node@exm3lumgsj.<provider-host>: tree of 24757 files, 1 sent (0.0 MiB, 0.0 MiB on the wire)
+2026-12-01T11:38:41.866Z [684271] squeal daemon: node@exm3lumgsj.<provider-host>: installed with pnpm install --frozen-lockfile
+2026-12-01T11:38:42.105Z [684271] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: connecting; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T11:38:42.342Z [684271] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0)
+2026-12-01T11:39:09.790Z [555505] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: released; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T11:41:51.388Z [684271] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 04b26dce60ee414918a65413ff45ec56336a2f90
+2026-12-01T11:41:52.408Z [684271] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0); proven at 2026-12-01T11:41:52.407Z
+2026-12-01T11:44:16.183Z [561426] squeal daemon: Agent37 instance exm3lumgsj reused (running before)
+2026-12-01T11:44:20.094Z [561426] squeal daemon: Agent37 instance exm3lumgsj: git history sent at 938f095ba0341ef01b1b3b16c33f7854dc5287de
+2026-12-01T11:44:21.205Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: Node v26.13.0; Squeal 0.1.708 present
+2026-12-01T11:44:21.532Z [561426] squeal daemon: remote machine agent37:eu:vm:exm3lumgsj: disk 0.60 ms/sync
+2026-12-01T11:44:27.011Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: tree of 24922 files, 0 sent (0.0 MiB, 0.0 MiB on the wire)
+2026-12-01T11:44:28.250Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: installed with pnpm install --frozen-lockfile
+2026-12-01T11:44:28.506Z [561426] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: connecting; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T11:44:28.727Z [561426] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0)
+2026-12-01T11:44:36.403Z [684271] squeal daemon: remote machine agent37:eu:vm:exm3lumgsj: its lease was taken; the next run claims a machine again
+2026-12-01T11:45:39.742Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 938f095ba0341ef01b1b3b16c33f7854dc5287de
+2026-12-01T11:46:32.663Z [561426] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0); proven at 2026-12-01T11:46:32.582Z
+2026-12-01T11:46:35.157Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 938f095ba0341ef01b1b3b16c33f7854dc5287de
+2026-12-01T11:47:45.625Z [684271] squeal daemon: remote machine agent37:eu:vm:exm3lumgsj is no longer this worktree's; reaching another
+2026-12-01T11:49:23.910Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 5805b6cf91a8b292991fac95a24bcd5738a78aff
+2026-12-01T11:51:51.183Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 5805b6cf91a8b292991fac95a24bcd5738a78aff
+2026-12-01T11:54:16.123Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 5805b6cf91a8b292991fac95a24bcd5738a78aff
+2026-12-01T11:57:39.612Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 5805b6cf91a8b292991fac95a24bcd5738a78aff
+2026-12-01T12:10:21.517Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 88bb457352f226b781753ef8997195a5a8c01bb6
+2026-12-01T12:10:51.872Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to 1a7bde3cda788a5bf9301c881b4dfccbcd080593
+2026-12-01T12:13:29.316Z [561426] squeal daemon: node@exm3lumgsj.<provider-host>: git history brought to c85149e398a794aaca2c77b7287e61e66e536843

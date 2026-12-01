@@ -1,0 +1,65 @@
+# run da74bd72 (worktree 0b48821d, revision 47): first 64 lines of its vitest.log as the daemon kept it
+squeal vitest run da74bd72-4c54-4c18-886f-35821c98e15f
+end: completed, 45231 ms
+
+PASS [isolated] test/daemon/child-env.test.ts > keeps plain fixture commands when the controller sets CODEX_SESSION_ID (017-11.R2) (557 ms)
+PASS [isolated] test/daemon/child-env.test.ts > keeps plain fixture commands when the controller sets PI_SESSION_ID (017-11.R2) (505 ms)
+[stdout] [isolated] test/daemon/bootstrapped.test.ts: bootstrap marker: heartbeat 515 ms, marker 1544 ms after spawn
+PASS [isolated] test/daemon/child-env.test.ts > keeps plain fixture commands when the controller sets OPENCODE_SESSION_ID (017-11.R2) (519 ms)
+MODULE passed [isolated] test/daemon/child-env.test.ts
+PASS [isolated] test/daemon/bootstrapped.test.ts > the bootstrap marker > is written after the start scan, with the daemon's startedAt (1633 ms)
+MODULE passed [isolated] test/daemon/bootstrapped.test.ts
+PASS [isolated] test/runners/node-test/ci-record-stdout.test.ts > the recorded command's output > is the command's own on ~remote/.local/node-v26.13.0/bin/node (1223 ms)
+FAIL [isolated] test/runners/node-test/ci-record-stdout.test.ts > the recorded command's output > passes a failing command's exit code through (321 ms)
+    Error: no directory /tmp/squeal-vitest-239-7XWuaT/squeal-ci-node-test-IL21Yo/parts
+        at ~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/test/runners/node-test/ci-record-stdout.test.ts:95:42
+        at file://~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/vitest@5.0.3_@types+node@22.20.5_@vitest+coverage-v8@5.0.3_vite@8.4.0_@types+node@22.20_5d72242d3e2a92455122ac0c47f757df/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:1628:35
+        at file://~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/vitest@5.0.3_@types+node@22.20.5_@vitest+coverage-v8@5.0.3_vite@8.4.0_@types+node@22.20_5d72242d3e2a92455122ac0c47f757df/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:2783:26
+        at file://~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/vitest@5.0.3_@types+node@22.20.5_@vitest+coverage-v8@5.0.3_vite@8.4.0_@types+node@22.20_5d72242d3e2a92455122ac0c47f757df/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3321:20
+        at new Promise (<anonymous>)
+        at runWithCancel (file://~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/vitest@5.0.3_@types+node@22.20.5_@vitest+coverage-v8@5.0.3_vite@8.4.0_@types+node@22.20_5d72242d3e2a92455122ac0c47f757df/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3316:10)
+        at file://~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/vitest@5.0.3_@types+node@22.20.5_@vitest+coverage-v8@5.0.3_vite@8.4.0_@types+node@22.20_5d72242d3e2a92455122ac0c47f757df/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3301:20
+        at new Promise (<anonymous>)
+        at runWithTimeout (file://~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/vitest@5.0.3_@types+node@22.20.5_@vitest+coverage-v8@5.0.3_vite@8.4.0_@types+node@22.20_5d72242d3e2a92455122ac0c47f757df/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3259:10)
+        at file://~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/vitest@5.0.3_@types+node@22.20.5_@vitest+coverage-v8@5.0.3_vite@8.4.0_@types+node@22.20_5d72242d3e2a92455122ac0c47f757df/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3882:64
+MODULE failed [isolated] test/runners/node-test/ci-record-stdout.test.ts
+SKIP [isolated] test/harness/codex/adapter/runtime.test.ts > a real runtime through the adapter (002-29) > prints what its own hook bundles print, event by event, through a regression (0 ms)
+MODULE failed [isolated] test/harness/codex/adapter/runtime.test.ts
+    file-level error: Error: Build failed with 12 errors:
+    src/core/delivery/consumer-version.ts:4:25: ERROR: Could not resolve "./session-rows/io.js"
+    src/core/delivery/consumer-version.ts:5:33: ERROR: Could not resolve "./session-rows/row.js"
+    src/core/delivery/edits.ts:25:34: ERROR: Could not resolve "./session-rows/io.js"
+    src/core/delivery/edits.ts:26:33: ERROR: Could not resolve "./session-rows/row.js"
+    src/core/delivery/harness-process.ts:7:34: ERROR: Could not resolve "./session-rows/io.js"
+    ...
+        at failureErrorWithLog (~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js:1752:15)
+        at ~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js:1211:25
+        at ~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js:1163:52
+        at buildResponseToResult (~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js:1209:7)
+        at ~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js:1236:16
+        at responseCallbacks.<computed> (~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js:886:9)
+        at handleIncomingPacket (~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js:941:12)
+        at Socket.readFromStdout (~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js:864:7)
+        at Socket.emit (node:events:514:20)
+        at addChunk (node:internal/streams/readable:605:12)
+SKIP [isolated] test/daemon/scratch-refused.test.ts > squeal daemon: /tmp/squeal-<uid> refused (spec 001 D10) > serves with a private temp directory of its own, notes why, and removes it on exit (0 ms)
+MODULE failed [isolated] test/daemon/scratch-refused.test.ts
+    suite-level error (squeal daemon: /tmp/squeal-<uid> refused (spec 001 D10)): Error: Command failed: ~remote/.local/node-v26.13.0/bin/node ~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/node_modules/tsrs/bin/tsrs --fast -p ~remote/.squeal-remote/squeal/trees/repo-fffa2a1d
+        at genericNodeError (node:internal/errors:999:15)
+        at wrappedFn (node:internal/errors:544:14)
+        at checkExecSyncError (node:child_process:990:11)
+        at execFileSync (node:child_process:1026:15)
+        at execFileSync (~remote/.squeal-remote/squeal/0.1.706/observe/spawn.cjs:220:23)
+        at compileObserved (~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/test/helpers/build-inputs.ts:85:14)
+        at Object.build (~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/test/daemon/helpers.ts:110:26)
+        at publish (~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/test/helpers/build-inputs.ts:252:19)
+        at sharedBuild (~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/test/helpers/build-inputs.ts:207:52)
+        at buildCli (~remote/.squeal-remote/squeal/trees/repo-fffa2a1d0fe6268c/root/test/daemon/helpers.ts:103:3)
+PASS [isolated] test/code/gate/collect-load.test.ts > collectEvidence: the estimate under the host's load (row 020-57) > at twice the CPU count, doubles the estimate, and the rerun and the early stop follow it (1813 ms)
+MODULE passed [isolated] test/code/gate/collect-load.test.ts
+SKIP [isolated] test/harness/codex/packaging/stability.test.ts > building runtime B after the fixed plugin froze seed A > leaves every file and mode of the fixed plugin, seed included, unchanged (0 ms)
+SKIP [isolated] test/harness/codex/packaging/stability.test.ts > building runtime B after the fixed plugin froze seed A > built B in the runtime tree, and the seed still validates as A (0 ms)
+SKIP [isolated] test/harness/codex/packaging/stability.test.ts > building runtime B after the fixed plugin froze seed A > refuses a runtime build into the fixed plugin, writing nothing (0 ms)
+SKIP [isolated] test/harness/codex/packaging/stability.test.ts > the routine build's targets > builds the runtime tree, never the fixed plugin, under `pnpm run build` (0 ms)
+SKIP [isolated] test/harness/codex/packaging/stability.test.ts > the routine build's targets > keeps the adapter build's own entry out of the runtime's sources (0 ms)
+MODULE failed [isolated] test/harness/codex/packaging/stability.test.ts

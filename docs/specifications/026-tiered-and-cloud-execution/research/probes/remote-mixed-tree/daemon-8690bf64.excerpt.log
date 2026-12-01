@@ -1,0 +1,33 @@
+# daemon of lane T coordinator 8690bf64 (3c934ce74c5fbb42) 10:30 to 12:20Z: its machines, leases and the 502
+2026-12-01T10:37:16.812Z [3499159] squeal daemon: remote agent37 unreachable since 2026-12-01T10:37:16.812Z (could not unpack the git bundle on node@m1lwtdo553.<provider-host>: client_loop: send disconnect: Broken pipe); 0 files not run
+2026-12-01T10:37:16.813Z [3499159] squeal daemon: agent37: unreachable (could not unpack the git bundle on node@m1lwtdo553.<provider-host>: client_loop: send disconnect: Broken pipe); background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T10:43:48.833Z [3499159] squeal daemon: Agent37 instance m1lwtdo553 reused (sleeping before)
+2026-12-01T10:43:59.640Z [3499159] squeal daemon: Agent37 instance m1lwtdo553: git history sent at 700e546735aaac56232b0412c18e9ead397bc425
+2026-12-01T10:44:06.744Z [3499159] squeal daemon: Agent37 instance ycra2qw9v8 reused (sleeping before)
+2026-12-01T10:44:16.082Z [3499159] squeal daemon: Agent37 instance ycra2qw9v8: git history sent at 700e546735aaac56232b0412c18e9ead397bc425
+2026-12-01T10:50:28.267Z [3499159] squeal daemon: Agent37 instance 9j4dxle51l reused (sleeping before)
+2026-12-01T10:50:33.746Z [3499159] squeal daemon: Agent37 instance 9j4dxle51l: git history sent at 5bee9bffa8cdc79d2b2caee70f1fb3c23b737bc2
+2026-12-01T11:11:33.783Z [3499159] squeal daemon: remote machine agent37:eu:vm:9j4dxle51l: its lease was taken; the next run claims a machine again
+2026-12-01T11:15:18.941Z [3499159] squeal daemon: remote agent37 unreachable since 2026-12-01T11:15:18.899Z (the host ended); 0 files not run
+2026-12-01T11:15:18.946Z [3499159] squeal daemon: agent37 agent37:eu:vm:9j4dxle51l: unreachable (the host ended); background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T11:15:19.057Z [3499159] squeal daemon: remote machine agent37:eu:vm:9j4dxle51l is no longer this worktree's; reaching another
+2026-12-01T11:15:20.230Z [3499159] squeal daemon: Agent37 instance 1ki320dphf created (eu vm, squeal-runner)
+2026-12-01T11:16:16.305Z [3499159] squeal daemon: Agent37 instance 1ki320dphf: git history sent at 5f8d1fc6ef8ccd29b654585434e4c38f86a5d546
+2026-12-01T11:18:16.380Z [3499159] squeal daemon: remote machine agent37:eu:vm:1ki320dphf: its lease was taken; the next run claims a machine again
+2026-12-01T11:18:26.833Z [3499159] squeal daemon: remote machine agent37:eu:vm:1ki320dphf is no longer this worktree's; reaching another
+2026-12-01T11:18:26.881Z [3499159] squeal daemon: remote agent37 unreachable since 2026-12-01T11:18:26.880Z (the host ended); 0 files not run
+2026-12-01T11:18:26.881Z [3499159] squeal daemon: agent37: unreachable (the host ended); background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T11:18:30.804Z [3499159] squeal daemon: Agent37 instance grvwg9ed82 created (eu vm, squeal-runner)
+2026-12-01T11:18:59.524Z [3499159] squeal daemon: Agent37 instance grvwg9ed82: git history sent at 5f8d1fc6ef8ccd29b654585434e4c38f86a5d546
+2026-12-01T11:48:06.288Z [3499159] squeal daemon: remote machine agent37:eu:vm:grvwg9ed82: its lease was taken; the next run claims a machine again
+2026-12-01T11:49:48.278Z [3499159] squeal daemon: remote agent37 unreachable since 2026-12-01T11:49:48.249Z (the host ended); 0 files not run
+2026-12-01T11:49:48.281Z [3499159] squeal daemon: agent37 agent37:eu:vm:grvwg9ed82: unreachable (the host ended); background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T11:50:49.507Z [3499159] squeal daemon: remote machine agent37:eu:vm:grvwg9ed82 is no longer this worktree's; reaching another
+2026-12-01T11:50:50.976Z [3499159] squeal daemon: Agent37 instance okheup2zem created (eu vm, squeal-runner)
+2026-12-01T11:50:52.023Z [3499159] squeal daemon: remote agent37: could not provide Node v26.13.0 on node@okheup2zem.<provider-host>: squeal remote-tunnel: tunnel to <tunnel-host>: refused: HTTP 502
+2026-12-01T11:50:52.023Z [3499159] squeal daemon: remote agent37 unreachable since 2026-12-01T11:50:52.023Z (could not provide Node v26.13.0 on node@okheup2zem.<provider-host>: squeal remote-tunnel: tunnel to <tunnel-host>: refused: HTTP 502); 0 files not run
+2026-12-01T11:50:52.953Z [3499159] squeal daemon: agent37: unreachable (could not provide Node v26.13.0 on node@okheup2zem.<provider-host>: squeal remote-tunnel: tunnel to <tunnel-host>: refused: HTTP 502); background, edit, slow and group runs of vitest, node-test, pytest, jest; planning
+2026-12-01T11:53:16.005Z [3499159] squeal daemon: Agent37 instance suge75hai5 created (eu vm, squeal-runner)
+2026-12-01T11:54:06.250Z [3499159] squeal daemon: Agent37 instance suge75hai5: git history sent at b341cab8873609b83cac24160b844ff9b47da839
+2026-12-01T11:54:09.993Z [3499159] squeal daemon: Agent37 instance hfq3lj2aks reused (sleeping before)
+2026-12-01T11:54:15.448Z [3499159] squeal daemon: Agent37 instance hfq3lj2aks: git history sent at 468fb10699337089ebd5d127b4dd221f550f191a

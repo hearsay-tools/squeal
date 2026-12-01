@@ -1,0 +1,2 @@
+select k.check_id, c.test_path, substr(c.full_name,1,60) n, k.outcome, k.validity, k.observed_at, k.commit_sha, k.origin_kind, k.origin_worktree, k.origin_commit, substr(k.summary,1,80) s from known_states k join checks c on c.id=k.check_id
+where k.worktree_id='ecf0370e7e0d8c36' and c.test_path in ('test/harness/codex/packaging/stability.test.ts','test/runner-host/remote/connect-process.test.ts','test/version-sensitive.test.ts','test/helpers/build-inputs.test.ts') and (c.kind='file' or k.outcome='fail')

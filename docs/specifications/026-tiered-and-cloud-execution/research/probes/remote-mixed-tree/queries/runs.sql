@@ -1,0 +1,1 @@
+select id, revision, started_at, ended_at, end_state, length(test_files) tf, log_dir from runs where id in ('e626e216-1e32-45a6-8609-a568d81379f4','d675e3d9-e763-4f65-bf93-4e3a40e3d455','9f6d4502-7e0f-491b-bba0-d3e93c441a6c','da74bd72-4c54-4c18-886f-35821c98e15f')

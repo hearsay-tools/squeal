@@ -1,0 +1,39 @@
+# daemon of worktree 64a131aa (ec60106087ae1d06) 11:36 to 11:38Z: its store wait, then its claim of exm3lumgsj
+2026-12-01T11:36:38.689Z [555505] squeal daemon: daemon error: squeal: the system refused a file watch (ENOSPC); raise fs.inotify.max_user_watches (ENOSPC) or the open-file limit (EMFILE). Until the daemon restarts, changes to the paths it could not watch are found by the 30 s pass only.
+2026-12-01T11:36:40.111Z [555505] squeal daemon: the store was busy for 0.1 s (another connection held its write lock); ran once it was free: the heartbeat
+2026-12-01T11:36:47.334Z [555505] squeal daemon: the store was busy for 0.2 s (another connection held its write lock); ran once it was free: a hook's or command's writes
+2026-12-01T11:37:14.001Z [555505] squeal daemon: long write: store.sqlite write lock held 13616 ms by reconcileBatch < process.processTicksAndRejections < #pass; 50101 rows written
+2026-12-01T11:37:14.138Z [555505] squeal daemon: long write wait: hook write waited 13609 ms for the daemon main thread
+2026-12-01T11:37:14.495Z [555505] squeal daemon: the store was busy for 0.1 s (another connection held its write lock); ran once it was free: a hook's or command's writes
+2026-12-01T11:37:14.510Z [555505] squeal daemon: remote agent37: woken for test work
+2026-12-01T11:37:14.511Z [555505] squeal daemon: agent37: connecting; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T11:37:16.523Z [555505] squeal daemon: Agent37 instance exm3lumgsj reused (running before)
+2026-12-01T11:37:20.368Z [555505] squeal daemon: the store was busy for 1.1 s (another connection held its write lock); ran once it was free: the heartbeat
+2026-12-01T11:37:20.642Z [555505] squeal daemon: Agent37 instance exm3lumgsj: git history sent at 938f095ba0341ef01b1b3b16c33f7854dc5287de
+2026-12-01T11:37:21.496Z [555505] squeal daemon: node@exm3lumgsj.<provider-host>: Node v26.13.0; Squeal 0.1.706 present
+2026-12-01T11:37:21.673Z [555505] squeal daemon: remote machine agent37:eu:vm:exm3lumgsj: disk 0.29 ms/sync
+2026-12-01T11:37:25.662Z [555505] squeal daemon: node@exm3lumgsj.<provider-host>: tree of 24922 files, 0 sent (0.0 MiB, 0.0 MiB on the wire)
+2026-12-01T11:37:26.579Z [555505] squeal daemon: node@exm3lumgsj.<provider-host>: installed with pnpm install --frozen-lockfile
+2026-12-01T11:37:26.872Z [555505] squeal daemon: remote agent37: connected (Node v26.13.0), not yet compared
+2026-12-01T11:37:26.872Z [555505] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: connecting; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+2026-12-01T11:37:27.128Z [555505] squeal daemon: remote agent37 (linux/x64, Node v26.13.0); results keyed to remote environment
+2026-12-01T11:37:27.129Z [555505] squeal daemon: agent37 agent37:eu:vm:exm3lumgsj: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0)
+2026-12-01T11:37:33.497Z [555505] squeal daemon: long write: store.sqlite write lock held 272 ms by #write < squeal.mjs:11790 < run10; 4436 rows written
+2026-12-01T11:37:41.145Z [555505] squeal daemon: hook writes: 6 taken, queue wait p95 13609 ms max 13609 ms
+2026-12-01T11:37:42.386Z [555505] squeal daemon: code store: last minute: 12 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T11:37:49.934Z [555505] squeal daemon: the store was busy for 0.5 s (another connection held its write lock); ran once it was free: a hook's or command's writes
+2026-12-01T11:37:53.563Z [555505] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+
+# daemon of worktree 0b48821d 11:36:30 to 11:38:20Z: the 14.5 s store wait that held its heartbeat
+2026-12-01T11:36:30.755Z [3930795] squeal daemon: long write: store.sqlite write lock held 298 ms by #write < Ledger.commit < StoredKeys.adopt; 1470 rows written
+2026-12-01T11:36:37.193Z [3930795] squeal daemon: the store was busy for 3 s (another connection held its write lock); ran once it was free: the heartbeat, revision 46
+2026-12-01T11:37:15.807Z [3930795] squeal daemon: long write: store.sqlite write lock held 715 ms by storeClosures < applyRunnerPart < process.processTicksAndRejections; 528 rows written
+2026-12-01T11:37:15.875Z [3930795] squeal daemon: the store was busy for 14.5 s (another connection held its write lock); ran once it was free: the heartbeat, consumer expiry, a reconciliation pass
+2026-12-01T11:37:20.784Z [3930795] squeal daemon: long write: store.sqlite write lock held 284 ms by storeClosures < applyRunnerPart < apply3; 249 rows written
+2026-12-01T11:37:20.807Z [3930795] squeal daemon: the store was busy for 0.5 s (another connection held its write lock); ran once it was free: the runner part of revision 47
+2026-12-01T11:37:26.411Z [3930795] squeal daemon: remote agent37: tree differs at package.json, plugins/claude-code/dist/cli/squeal.mjs; sending again
+2026-12-01T11:37:31.759Z [3930795] squeal daemon: remote agent37: tree differs at test/code/gate/session-events.test.ts, test/version-sensitive.txt; sending again
+2026-12-01T11:37:33.540Z [3930795] squeal daemon: the store was busy for 0.3 s (another connection held its write lock); ran once it was free: the results of 4 files
+2026-12-01T11:37:34.203Z [3930795] squeal daemon: remote agent37: tree differs at src/core/code/gate/collect.ts, src/core/code/gate/session-base.ts, src/core/code/gate/session-run.ts, src/core/code/gate/with-stores.ts; sending again
+2026-12-01T11:38:00.032Z [3930795] squeal daemon: remote machine agent37:eu:vm:exm3lumgsj: its lease was taken; the next run claims a machine again
+2026-12-01T11:38:16.528Z [3930795] squeal daemon: the store was busy for 0 s (another connection held its write lock); ran once it was free: the heartbeat
