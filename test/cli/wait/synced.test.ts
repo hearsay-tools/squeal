@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { SyncState } from "../../../src/cli/status-sync.js";
-import { type FileClasses, unsynced } from "../../../src/cli/verdict.js";
+import { unsynced } from "../../../src/cli/verdict.js";
 import { passReached, selectionReady } from "../../../src/cli/wait/synced.js";
+import type { FileClasses } from "../../../src/core/types/verdict.js";
 
 /*
  * Row 011-331: the one rule "has the daemon's pass reached this read", as

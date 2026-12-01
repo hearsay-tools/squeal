@@ -3,12 +3,13 @@ import { fromBase, PATHS_IN_COMMAND } from "../core/status/next-step-text.js";
 import { lockedText } from "../core/status/outstanding-text.js";
 import { shellWord } from "../core/text.js";
 import type { StatusSnapshot } from "../core/types/status.js";
+import type { NoVerdictReason, SelectionResult } from "../core/types/verdict.js";
 import { discoveryHeld } from "./named-discovery.js";
 import { coverText, filesCounted, reasonGroups } from "./named-file-lines.js";
 import { outageText, type RemoteOutage, retryText, waitOutage } from "./remote-outage-text.js";
 import type { SyncState } from "./status-sync.js";
 import type { EndedNamed } from "./status-wait-lines.js";
-import { type NoVerdictReason, noVerdictText, type SelectionResult } from "./verdict.js";
+import { noVerdictText } from "./verdict.js";
 
 /*
  * Row 011-243 (gh-99; 011 C15): the clause of a named wait or snapshot with

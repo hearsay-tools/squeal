@@ -10,7 +10,7 @@ import {
   stepCommand,
   stepText,
 } from "../core/status/next-step-text.js";
-import type { NamedFile, NamedVerdict } from "../core/status/standing.js";
+import type { NamedFile } from "../core/status/standing.js";
 import { groupId, widest } from "../core/status/standing-groups.js";
 import { atText } from "../core/status/test-frame.js";
 import { plural, testFileText } from "../core/text.js";
@@ -24,6 +24,7 @@ import type {
   Standing,
 } from "../core/types/standing.js";
 import type { StatusSnapshot } from "../core/types/status.js";
+import type { NamedVerdict } from "../core/types/verdict.js";
 import { discoveryHeld, discoveryText } from "./named-discovery.js";
 import { fileEndId, withFileEnd } from "./named-file-end.js";
 import { unlistedText } from "./named-listing.js";

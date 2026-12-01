@@ -45,9 +45,6 @@ import { checksByFile, keyedUnlisted, unknownReasons } from "./unknown-files.js"
  * one thing that holds it, with its bound when the store knows one.
  */
 
-// Re-exported for row 011-476 so callers keep their imports; row 011-478 removes these.
-export type { NamedVerdict, WorktreeReads } from "../types/verdict.js";
-
 /**
  * What holds a pending selected file (011 C15): its own run in its lane; the
  * tier running in its lane; another worktree's run of its key (C7); the slow

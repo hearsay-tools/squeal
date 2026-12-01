@@ -8,7 +8,8 @@ import type { TestFileRef } from "../types/keys.js";
 import type { LoadNow, OutstandingGroup, OutstandingStanding } from "../types/standing.js";
 import type { CheckpointInProgress, DaemonLiveness, PendingRetries } from "../types/status.js";
 import type { Store } from "../types/store.js";
-import { standingsOf, type WorktreeReads } from "./standing.js";
+import type { WorktreeReads } from "../types/verdict.js";
+import { standingsOf } from "./standing.js";
 import { groupId, widest } from "./standing-groups.js";
 
 /*

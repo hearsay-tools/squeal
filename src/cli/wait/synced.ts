@@ -1,6 +1,6 @@
 import type { RevisionNumber } from "../../core/types/common.js";
+import type { FileClasses } from "../../core/types/verdict.js";
 import type { SyncState } from "../status-sync.js";
-import type { FileClasses } from "../verdict.js";
 import type { StatusRow } from "./status-table.js";
 
 /*

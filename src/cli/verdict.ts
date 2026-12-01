@@ -4,35 +4,15 @@ import { readHolds } from "../core/status/holds.js";
 import { unknownFileText } from "../core/status/unknown-files.js";
 import { plural } from "../core/text.js";
 import type { EpochMs, RevisionNumber, WorktreeId } from "../core/types/common.js";
-import type { TestFileRef } from "../core/types/keys.js";
 import type { StatusHold } from "../core/types/standing.js";
 import type { StatusResult } from "../core/types/status.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
-import type {
-  FileClasses,
-  FileVerdict,
-  NoVerdictReason,
-  SelectionResult,
-  SelectionWord,
-  WorktreeReads,
-} from "../core/types/verdict.js";
-import {
-  codeOf,
-  countsOf,
-  gapOf,
-  resultCode,
-  resultOf,
-  verdictOf,
-} from "../core/verdict/decide.js";
-import { readCounted, readingOf, readSelected } from "../core/verdict/reads.js";
+import type { FileClasses, FileVerdict } from "../core/types/verdict.js";
+import { gapOf } from "../core/verdict/decide.js";
 import type { NamedPath, NamedSelection } from "./named-selection.js";
 import type { SyncState } from "./status-sync.js";
 import { passReached } from "./wait/synced.js";
-
-// Re-exported for row 011-476 so callers keep their imports; row 011-478 removes these.
-export type { FileClasses, FileVerdict, NoVerdictReason, SelectionResult, SelectionWord };
-export { codeOf as verdictCode, resultCode };
 
 /**
  * Row 011-398 (gh-232, spec 005 D2): whether listing a revision cannot change
@@ -78,93 +58,6 @@ export function withPartial(
 }
 
 /**
- * The classes of `files`, or of every test file the worktree lists when
- * `null`, read from their own states and rows only: a wait's poll reads
- * this, never every state of the worktree for a few files (task 011-42).
- * `fixed`: `files` is a named set the listing cannot add to (`fixedSelection`).
- */
-export function readClasses(
-  store: Store,
-  worktreeId: WorktreeId,
-  files: readonly TestFileRef[] | null = null,
-  fixed = false,
-): FileClasses {
-  return countsOf(readSelected(store, worktreeId, files, fixed));
-}
-
-/**
- * Reads the verdict on `files`, or on every test file the worktree lists when
- * `null`, each file classed by `fileAnswer`. It counts every state: a failed
- * global setup is no test file's and counts for its project's files (task
- * 001-382). `fixed` as `readClasses`'. Row 011-411 (gh-250): a caller that
- * built the snapshot passes the worktree's rows and header it read
- * (`reads`), so no state is read again; spec 025 D11 (row 025-11): another
- * counts them by SQL (`readWorktreeStates`), never a `KnownState` per check.
- */
-export function readVerdict(
-  store: Store,
-  worktreeId: WorktreeId,
-  files: readonly TestFileRef[] | null = null,
-  fixed = false,
-  reads?: Pick<WorktreeReads, "states" | "keys" | "header">,
-): FileVerdict {
-  const reading =
-    reads === undefined
-      ? readCounted(store, worktreeId, files, fixed)
-      : readingOf(store, worktreeId, reads, files, fixed);
-  return verdictOf(reading).counts;
-}
-
-/** What `selectionResult` reads of a named wait's or snapshot's last read. */
-export interface SelectionRead {
-  readonly outcome:
-    | "settled"
-    | "focused"
-    | "unmatched"
-    | "slow"
-    | "no-daemon"
-    | "on-hold"
-    | "timeout";
-  readonly verdict: FileVerdict;
-  /** Where the daemon's pass stood at the read. */
-  readonly sync: SyncState;
-  /** `status <path>...` without `--wait`, whose sync the daemon could not answer gives none. */
-  readonly snapshot?: boolean;
-  /** A wait's last read found the heartbeat lapsed or a handoff under way. */
-  readonly lapsed?: boolean;
-  /**
-   * Row 011-286 (gh-130 option A): with `lapsed`, that read found the wait's own pass stored and
-   * every selected file current, so the lapse holds no verdict.
-   */
-  readonly lapseCovered?: boolean;
-  /** With `focused`: a selected check failed. */
-  readonly focusFailed?: boolean;
-  /** How many paths select nothing, and how many name a test file Squeal does not run. */
-  readonly unmatched: number;
-  readonly notRun: number;
-  /** Row 011-443: of `unmatched`, how many are pending discovery (`NamedPath.kind`); absent, none. */
-  readonly pendingDiscovery?: number;
-}
-
-/**
- * Row 011-206 (011 C15): the selection's result word and, without a
- * verdict, the one reason, which the exit code, the JSON and the verdict
- * line all read.
- */
-export function selectionResult(read: SelectionRead): SelectionResult {
-  return resultOf(read.verdict, {
-    outcome: read.outcome,
-    passReached: !unsynced(read.sync, read.verdict.revision, read.snapshot),
-    ...(read.lapsed === undefined ? {} : { lapsed: read.lapsed }),
-    ...(read.lapseCovered === undefined ? {} : { lapseCovered: read.lapseCovered }),
-    ...(read.focusFailed === undefined ? {} : { focusFailed: read.focusFailed }),
-    unmatched: read.unmatched,
-    notRun: read.notRun,
-    ...(read.pendingDiscovery === undefined ? {} : { pendingDiscovery: read.pendingDiscovery }),
-  });
-}
-
-/**
  * Review wave-1, B1: the read came before the daemon's pass over the edits
  * made before it, so a result may predate them; a snapshot's sync the daemon
  * could not answer counts (review of cand/0.1.233, B1), a wait's falls back
@@ -175,7 +68,7 @@ export function unsynced(sync: SyncState, revision: number, snapshot = false): b
   return !passReached(sync, revision, !snapshot);
 }
 
-/** Why `verdictCode` is `3`, as the clause after "has no verdict: "; `null` when it is not. */
+/** Why `codeOf` is `3`, as the clause after "has no verdict: "; `null` when it is not. */
 export function noVerdictText(verdict: FileVerdict): string | null {
   const { byClass, revision } = verdict;
   const reason = gapOf(verdict);

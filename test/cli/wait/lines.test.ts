@@ -3,7 +3,6 @@ import { checkpointVerdictLine, recordedOf } from "../../../src/cli/run.js";
 import { type GroupWait, groupVerdictLine } from "../../../src/cli/run-group-wait.js";
 import { lintGroupVerdictLine } from "../../../src/cli/run-lint-group.js";
 import { pendingText } from "../../../src/cli/run-slow.js";
-import type { FileVerdict } from "../../../src/cli/verdict.js";
 import type {
   CheckpointOutcome,
   DaemonDown,
@@ -17,6 +16,7 @@ import type { RevisionNumber } from "../../../src/core/types/common.js";
 import type { RunAllResponse } from "../../../src/core/types/daemon.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { StatusHold } from "../../../src/core/types/standing.js";
+import type { FileVerdict } from "../../../src/core/types/verdict.js";
 import { closeLoopFixtures, ref, scratch } from "./fixture.js";
 
 /*
