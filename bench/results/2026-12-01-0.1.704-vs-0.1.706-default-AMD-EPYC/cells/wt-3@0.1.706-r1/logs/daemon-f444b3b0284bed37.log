@@ -1,0 +1,27 @@
+2026-12-01T10:16:30.761Z [426134] squeal daemon: serving /home/user/results/cells/wt-3@0.1.706-r1/work/wt2 on /home/user/results/cells/wt-3@0.1.706-r1/work/run/squeal-f444b3b0284bed37.sock
+2026-12-01T10:17:27.776Z [426134] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T10:17:32.967Z [426134] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 259 to 182 MiB in a 24 ms pause
+2026-12-01T10:17:48.584Z [426134] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-01T10:17:49.951Z [426134] squeal daemon: coverage: test/m399.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/49c67954142b17cf/coverage-DnzWfs/.tmp/coverage-02d59b06-2582-4d30-a7aa-0afe525080e3.json'
+2026-12-01T10:17:49.952Z [426134] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 map-error (its payload did not map); the last: test/m399.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/49c67954142b17cf/coverage-DnzWfs/.tmp/coverage-02d59b06-2582-4d30-a7aa-0afe525080e3.json'
+2026-12-01T10:18:16.247Z [426134] squeal daemon: long write wait: hook write waited 1298 ms for the daemon main thread
+2026-12-01T10:18:16.548Z [426134] squeal daemon: promotion: 7 test files for 59 s, 7 selected, capped: no, catch-up woken: no
+2026-12-01T10:18:27.775Z [426134] squeal daemon: hook writes: 12 taken, queue wait p95 1298 ms max 1298 ms
+2026-12-01T10:18:27.775Z [426134] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T10:18:32.842Z [426134] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-01T10:19:07.631Z [426134] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T10:19:27.870Z [426134] squeal daemon: hook writes: 16 taken, queue wait p95 0 ms max 0 ms
+2026-12-01T10:19:27.870Z [426134] squeal daemon: code store: last minute: 54 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T10:19:30.149Z [426134] squeal daemon: promotion: 7 test files for 58 s, 7 selected, capped: no, catch-up woken: no
+2026-12-01T10:19:42.281Z [426134] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T10:19:56.827Z [426134] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T10:20:11.619Z [426134] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T10:20:28.214Z [426134] squeal daemon: hook writes: 16 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T10:20:28.214Z [426134] squeal daemon: code store: last minute: 77 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T10:20:47.058Z [426134] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-01T10:21:28.214Z [426134] squeal daemon: hook writes: 4 taken, queue wait p95 0 ms max 0 ms
+2026-12-01T10:21:28.215Z [426134] squeal daemon: code store: last minute: 28 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T10:22:16.763Z [426134] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-01T10:22:16.773Z [426134] squeal daemon: code store: last minute: 23 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T10:22:16.842Z [426134] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-12-01T10:22:17.038Z [426134] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

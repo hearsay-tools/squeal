@@ -1,0 +1,11 @@
+2026-12-01T11:28:23.348Z [626640] store process: serving /home/user/results/cells/load-50@0.1.704-r3/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/load-50@0.1.704-r3/work/run/squeal-code-b92799aa87f78448.sock
+2026-12-01T11:29:04.527Z [626640] store process: long write: code.sqlite write lock held 423 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 11 rows written
+2026-12-01T11:29:23.350Z [626640] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 145 ms; record: 59 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 2991 ms
+2026-12-01T11:30:23.349Z [626640] store process: last minute: edit: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 214 ms; record: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 10 ms
+2026-12-01T11:31:07.823Z [626640] store process: long write: code.sqlite write lock held 282 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 5 rows written
+2026-12-01T11:31:23.349Z [626640] store process: last minute: edit: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1832 ms; record: 46 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 4160 ms
+2026-12-01T11:32:23.351Z [626640] store process: last minute: edit: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1844 ms; record: 47 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 6391 ms
+2026-12-01T11:33:23.351Z [626640] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1348 ms; record: 52 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 3226 ms
+2026-12-01T11:34:23.352Z [626640] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1157 ms; record: 38 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1692 ms
+2026-12-01T11:35:02.904Z [626640] store process: stopping (stopped): record: 37 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1117 ms
+2026-12-01T11:35:03.019Z [626640] store process: ended (stopped)
