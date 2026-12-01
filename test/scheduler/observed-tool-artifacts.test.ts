@@ -2,16 +2,31 @@ import { afterEach, describe, expect, it } from "vitest";
 import { readHead } from "../../src/core/daemon-loop/head.js";
 import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
 import { createFsHasher } from "../../src/core/hash/hasher.js";
-import { isObservedToolArtifact, ObservedSets } from "../../src/core/keys/observed.js";
+import { encodeSegment, keyFromSegments } from "../../src/core/keys/check-key.js";
+import {
+  configFieldHash,
+  type EnvironmentDescriptor,
+} from "../../src/core/keys/environment-descriptor.js";
+import { KEY_FORMAT_VERSION } from "../../src/core/keys/key-format.js";
+import {
+  addMissingEntries,
+  isObservedToolArtifact,
+  ObservedSets,
+  observedMetaKey,
+} from "../../src/core/keys/observed.js";
 import { WorktreeKeys } from "../../src/core/scheduler/keying.js";
 import { inputsOfReads } from "../../src/core/scheduler/observed.js";
+import { recordWorktreeEnvironments } from "../../src/core/store/environments.js";
 import { isStoreOpenFailure, openStore } from "../../src/core/store/open.js";
+import type { ResultsBundle } from "../../src/core/store/transfer-bundle.js";
+import { importResults } from "../../src/core/store/transfer-import.js";
 import type { AbsolutePath, RelativePath } from "../../src/core/types/common.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import type { RunnerEnvironment } from "../../src/core/types/runner.js";
 import type { Store } from "../../src/core/types/store.js";
 import { initRepo, tempDir, writeFile } from "../hash/git-repo.js";
+import { fakeCommonDir, open } from "../store/helpers.js";
 
 /*
  * Row 011-484: a test that walks or copies a Python subtree reads the
@@ -185,5 +200,93 @@ describe("WorktreeKeys over a store that holds tool artifacts (row 011-484)", ()
     expect(hashed()).not.toContain(".venv/bin/python");
     expect(hashed()).not.toContain("pkg/.ruff_cache/CACHEDIR.TAG");
     expect(hashed()).toContain("ignored/build.txt");
+  });
+});
+
+describe("an import re-keyed over a store that holds tool artifacts (row 011-484, 018 D11)", () => {
+  const REF = { project: "", path: "t/a.test.ts" };
+  const BLOBS = new Map([
+    [REF.path, "1".repeat(40)],
+    ["src/a.ts", "2".repeat(40)],
+  ]);
+  const PARTS = { dependencies: "deps", runtime: "" };
+  const METHOD = "static imports plus declared inputs" as const;
+  const descriptor: EnvironmentDescriptor = {
+    keyFormat: KEY_FORMAT_VERSION,
+    project: "",
+    runnerName: "vitest",
+    runnerVersion: "4.1.10",
+    adapterVersion: "7",
+    nodeVersion: "v24.22.1",
+    platform: "linux",
+    arch: "x64",
+    installedDependencies: "deps",
+    env: { names: [], hash: "none" },
+    config: { root: "r", allowOnly: configFieldHash(false) },
+    files: [],
+    ci: false,
+    browser: false,
+  };
+  const keyAt = (environment: string, paths: readonly string[]) =>
+    keyFromSegments(
+      environment,
+      REF,
+      paths.map((p) => encodeSegment(p, BLOBS.get(p) ?? null)),
+      PARTS.dependencies,
+      PARTS.runtime,
+    );
+
+  it("keys the import as a daemon here does, without the stored virtualenv and cache paths", () => {
+    const store = open(fakeCommonDir());
+    recordWorktreeEnvironments(store, "here", [{ hash: "env-here", descriptor }], 1);
+    store.transaction(() =>
+      addMissingEntries(store, observedMetaKey(""), {
+        [REF.path]: [".venv/bin/python", "pkg/.ruff_cache/", "src/a.ts"],
+      }),
+    );
+    const list = ["src/a.ts", REF.path];
+    const exported = keyAt("env-ci", list);
+    const bundle: ResultsBundle = {
+      format: "squeal-results/1",
+      header: {
+        squealVersion: "0.0.0",
+        keyFormat: KEY_FORMAT_VERSION,
+        commit: "c".repeat(40),
+        dirty: false,
+        createdAt: 1,
+        source: { kind: "local" },
+      },
+      environments: [{ project: "", hash: "env-ci", descriptor }],
+      testFiles: [
+        {
+          ...REF,
+          key: exported,
+          closure: { paths: list, complete: true, method: METHOD },
+          observed: {},
+          keyParts: PARTS,
+        },
+      ],
+      observedStartup: [],
+      results: [
+        {
+          project: "",
+          testPath: REF.path,
+          kind: "test",
+          fullName: "passes",
+          location: null,
+          key: exported,
+          outcome: "pass",
+          durationMs: 3,
+        },
+      ],
+    };
+    const result = importResults(store, bundle, {
+      importId: "imp",
+      fileHash: "h",
+      now: 10,
+      rekeying: { worktreeId: "here", blobs: BLOBS },
+    });
+    expect(result).toMatchObject({ results: 1, rekeyed: 1 });
+    expect(store.results.byKey(keyAt("env-here", list), 0)).toHaveLength(1);
   });
 });
