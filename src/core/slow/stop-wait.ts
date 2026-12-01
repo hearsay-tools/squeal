@@ -35,7 +35,7 @@ import { type Store, worktreeMetaKey } from "../types/store.js";
  *
  * Task 001-328 (review wave 13ba B1): two registrations can share a
  * millisecond, so every registration forgets the slot in its own
- * transaction (`forgetStopWait`, called by the delivery's `register`).
+ * transaction (`stopWaitRow`'s registration step, run by `registerRows`).
  * `registeredAt` stays only so that slots no registration of this version
  * forgot read unmarked: one without it, written before 001-322, and one an
  * older hook's registration left.
