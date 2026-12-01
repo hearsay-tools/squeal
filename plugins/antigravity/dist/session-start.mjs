@@ -5016,7 +5016,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.714";
+  if (true) return "0.1.717";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -8418,13 +8418,22 @@ function newsLine(header, command, told) {
   const revision = revisionPrefix(header);
   const own = told.ownEdits;
   const delays = lateCarriesDelay(header, own?.owed ?? 0, told.editsLate) ? "" : incompleteText(header, command);
+  const rest = `${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
   if (!showsOwnCount(header, "news", told)) {
     const files2 = currentFilesText(header, command);
-    const line2 = files2 === null ? `${revision.slice(0, -2)}.` : `${revision}${files2}`;
-    return `${line2}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
+    const line = files2 === null ? `${revision.slice(0, -2)}.` : `${revision}${files2}`;
+    return `${line}${rest}`;
   }
-  const line = own === void 0 ? `${revision.slice(0, -2)}.` : `${revision}${ownCountText(own)}`;
-  return `${line}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
+  if (own === void 0) return `${revision.slice(0, -2)}.${rest}`;
+  if (!editLineCounts(own, told)) return `${revision}${ownCountText(own)}${rest}`;
+  if (rest !== "") return `${revision.slice(0, -2)}:${rest}`;
+  return changedText(header) === "" ? null : `${revision.slice(0, -2)}.`;
+}
+function editLineCounts(own, told) {
+  const unknown = own.unknown ?? 0;
+  if (told.caughtUp !== void 0) return true;
+  if (told.editsLate?.kind === "owed") return unknown === 0;
+  return told.sawEdit !== void 0 && own.owed === own.files && unknown === 0;
 }
 function showsOwnCount(header, form, told) {
   return form === "news" && header.testFilesListed !== false && told.countsOwed === void 0;
