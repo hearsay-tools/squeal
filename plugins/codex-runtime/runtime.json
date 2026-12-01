@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "version": "0.1.729",
+  "version": "0.1.730",
   "nodeFloor": "22.19.0",
   "files": {
     ".codex-plugin/plugin.json": {
-      "sha256": "692aea3a9712899e43f32a5fd10b4719e047d07e873e03a39beb08a6f9b554ae",
+      "sha256": "321e276a447d61dcac9e12006cf06395758b68e2102432b51112080566c1586d",
       "mode": 420
     },
     "bin/squeal-launcher": {
@@ -92,7 +92,7 @@
       "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "90f4aa07e735b194f5a37c3c95410a5ef8bc4b2b81132fc7669f2bd0770cbde9",
+      "sha256": "032d5b92a11ecb061e4327616f2610e64e3a182cacf58436b25767a50f510152",
       "mode": 493
     },
     "dist/cli/store-relay.mjs": {
@@ -112,7 +112,7 @@
       "mode": 420
     },
     "dist/interrupt.mjs": {
-      "sha256": "0ad2c2b551eb95efbbddc70e175cb5eeb660dd6c245207c83b43d7ca2695cade",
+      "sha256": "2a87df6a2ef99516b670698348e3fbd71a54cf314bd0de06ec1d8be6eab1c506",
       "mode": 420
     },
     "dist/jest/observe-runtime.cjs": {
@@ -152,11 +152,11 @@
       "mode": 420
     },
     "dist/post-tool-use.mjs": {
-      "sha256": "440c8521d62a23beef3a7ddc4d43dc3648e8a14ff2a59f1714ad25b34ffc829b",
+      "sha256": "d5c184bc211cc45d5a4bd6c326f1cdf7b213764b5c1456c2f9183b3856a74b69",
       "mode": 420
     },
     "dist/pre-tool-use.mjs": {
-      "sha256": "16d7b67f4158d711dcd421b0154a652e47c049f1a2b4261a65d60f74f76ed6d4",
+      "sha256": "1b85a172ad60368dc6537a06a537c442a9d8bbb6083c1e2379dbd4ea9d984d97",
       "mode": 420
     },
     "dist/pytest/sitecustomize.py": {
@@ -176,35 +176,35 @@
       "mode": 493
     },
     "dist/runtime.mjs": {
-      "sha256": "fbd21b01633ecaa886405eb06616cfce448d0e248e9df39b68b2dc316a6cb2d5",
+      "sha256": "5510725b229824084266c9218282ddd5f7475e0c10a3c0c684e68587b5238242",
       "mode": 420
     },
     "dist/session-end.mjs": {
-      "sha256": "831dfacbccf1cb100550f016d92eea6b9f6af7d5ae0eda14a609caeb32e7cef0",
+      "sha256": "537c13f0216c0d4d50e5a99a8fb01f3052d1359d3fb87ad9607179f285a056db",
       "mode": 420
     },
     "dist/session-start.mjs": {
-      "sha256": "722f663c1b64b99d9d299ad45f30b4a091ac02af7309bea5cc960d74d91b2d49",
+      "sha256": "e9ed04dabcbe025472952d7e30d8dcbe2a8c6b6d267291e1f869ac06739c9fbe",
       "mode": 420
     },
     "dist/stop-slow.mjs": {
-      "sha256": "644c484c432933810aadbaae1ddeaecde20ea9be5b1456e6f31ee15327cfd2c0",
+      "sha256": "3120aa52839b987b12588c86401250cc01fb3e520601c3e39e1b18cfe60031a6",
       "mode": 420
     },
     "dist/stop.mjs": {
-      "sha256": "06056a64709b3822ad4c6cdc9dd20395ec7e1542942284737c01baea0ab58733",
+      "sha256": "6c369771a3841a84a5a4a8316546dea40228f9bacad73199e69ba0862cfa098b",
       "mode": 420
     },
     "dist/subagent-start.mjs": {
-      "sha256": "35e16dc98360cf3c58dfba9253f1d778cb51700092be9eccff2c914a9e4efb08",
+      "sha256": "a8996035086532fa86d316fb69d690a3cbc1a6c81db4aeea058cec23b4b4d153",
       "mode": 420
     },
     "dist/subagent-stop.mjs": {
-      "sha256": "a2a02be9eb4a70b8ff22e82e5b2780b264cad247c686e7b94aad990e9a2e6a52",
+      "sha256": "95189617c7017dbe0703e151a1d05deab34e6332f9cba8c7ff5e2c1819ab1ed7",
       "mode": 420
     },
     "dist/user-prompt-submit.mjs": {
-      "sha256": "37d984eb2a57b20baf5352a0914d066c4738096bec537e562f06e68b07b57885",
+      "sha256": "856f3d2f4a966d74eee8a1a1618ffa05347f1235f5a248a3fc0e36fbfc129062",
       "mode": 420
     },
     "skills/setup/SKILL.md": {

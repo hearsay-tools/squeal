@@ -7619,6 +7619,19 @@ function splitByValidity(failures) {
   };
 }
 
+// src/core/types/watcher.ts
+var WATCHER_TIMINGS = {
+  quietMs: 100,
+  maxBatchMs: 500,
+  reconcileIntervalMs: 3e4
+};
+
+// src/core/status/feed-late.ts
+var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
+function lateOf(daemon) {
+  return daemon?.state === "alive" ? daemon.late : void 0;
+}
+
 // src/core/store/imports.ts
 var IMPORT_TABLES = {
   imports: `
@@ -11835,19 +11848,6 @@ function restAfterHeartbeats(rest, row) {
   return rest === null || rest.at < heartbeat ? null : rest;
 }
 
-// src/core/types/watcher.ts
-var WATCHER_TIMINGS = {
-  quietMs: 100,
-  maxBatchMs: 500,
-  reconcileIntervalMs: 3e4
-};
-
-// src/core/status/feed-late.ts
-var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
-function lateOf(daemon) {
-  return daemon?.state === "alive" ? daemon.late : void 0;
-}
-
 // src/core/presence/findings.ts
 function liveOf(facts, at) {
   const row = facts.row();
@@ -12686,6 +12686,9 @@ function readLate(store, consumer) {
 function writeLate(store, consumer, slot2) {
   writeRow(store, consumer, editsLateRow, slot2 === null ? CLEAR : slot2);
 }
+function forgetLate(store, consumer) {
+  writeLate(store, consumer, null);
+}
 function lateIsOpen(store, consumer) {
   return readLate(store, consumer) !== null;
 }
@@ -12926,10 +12929,13 @@ function editNotes(store, consumer, states, delivering, { countOnly = false, bou
 function unread(state, delivering, { countOnly, boundary }) {
   return (state.said || countOnly === true) && !delivering && (boundary ?? null) === null;
 }
-function recordNotes(store, consumer, { state, own, counted: counted2, sawEdit, lateness, lateOpen }, { shown, failed: failed2 }) {
+function recordNotes(store, consumer, { state, own, counted: counted2, sawEdit, lateness, lateOpen }, { shown, failed: failed2, feedLate }) {
   if (!failed2) lateness?.tell();
-  const ended = !lateOpen || lateness?.caughtUp !== void 0 || failed2;
-  const move2 = counted2 && own.owed.length === 0 && shown && ended;
+  const done = counted2 && own.owed.length === 0 && shown;
+  const shownAll = done && !failed2 && lateOpen && lateness === null && !feedLate;
+  if (shownAll) forgetLate(store, consumer);
+  const ended = !lateOpen || lateness?.caughtUp !== void 0 || shownAll || failed2;
+  const move2 = done && ended;
   if (!move2 && sawEdit === void 0) return;
   writeState(store, consumer, {
     since: move2 ? own.revision : state.since,
@@ -13229,7 +13235,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.729";
+  if (true) return "0.1.730";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -14505,7 +14511,9 @@ function createDelivery(store, options) {
       );
       tellEdits(store, consumer, notes, {
         shown: showsOwnCount(header.shown, stop ? "full" : "news", header.parts),
-        failed: told.failed
+        failed: told.failed,
+        // Row 005-142: from the header already read; while the feed is late, edits are unread.
+        feedLate: lateOf(header.shown.daemon) !== void 0
       });
       const sawEdit = notes === null || carriesEditResult(
         notes,
