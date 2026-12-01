@@ -22,7 +22,10 @@ let mock: ProxmoxMock;
 let api: ProxmoxApi;
 const NODE = "pve2";
 
-function client(env: NodeJS.ProcessEnv = mock.env()): ProxmoxApi {
+function client(
+  env: NodeJS.ProcessEnv = mock.env(),
+  extra: { readonly logBudgetMs?: number } = {},
+): ProxmoxApi {
   return createProxmoxApi({
     apiUrl: mock.url,
     tokenId: mock.tokenId,
@@ -31,6 +34,7 @@ function client(env: NodeJS.ProcessEnv = mock.env()): ProxmoxApi {
     trust: { mode: "fingerprint", fingerprint: mock.certificates.fingerprint },
     callMs: 5_000,
     pollMs: { first: 20, max: 80, limit: 5_000 },
+    ...extra,
   });
 }
 
@@ -51,6 +55,7 @@ beforeEach(() => {
   mock.requests.length = 0;
   mock.taskMs = 0;
   mock.poolScoped = true;
+  mock.includeLogTotal = true;
   api = client();
 });
 
@@ -245,7 +250,7 @@ describe("UPID tasks", () => {
     expect((failed as ProxmoxTaskError).logTail).toContain("warning: bridge mtu mismatch");
   });
 
-  it("logTail pages past 500 lines to return the true final lines and race text (review 0.1.698 B2)", async () => {
+  it("logTail jumps directly to the final lines via `total` on logs >500 lines (review 0.1.698 B2)", async () => {
     mock.addGuest({ vmid: 140, type: "qemu" });
     const longLog = Array.from({ length: 600 }, (_, i) =>
       i === 599 ? "can't lock file: diagnostic at line 600" : `line ${i + 1}`,
@@ -266,7 +271,76 @@ describe("UPID tasks", () => {
     expect(tail).not.toContain("line 500");
     expect(isRetryableRace(failed)).toBe(true);
     const logPages = mock.requests.filter((r) => r.path.endsWith("/log"));
-    expect(logPages.map((r) => r.query.start)).toEqual(["0", "500"]);
+    expect(logPages.map((r) => r.query.start)).toEqual(["0", "582"]);
+  });
+
+  it("logTail obtains the true end beyond 10,000 lines in two calls when `total` is present (review 0.1.698-r2 B2)", async () => {
+    mock.addGuest({ vmid: 140, type: "qemu" });
+    const hugeLog = Array.from({ length: 10_001 }, (_, i) =>
+      i === 10_000 ? "can't lock file: diagnostic at line 10001" : `line ${i + 1}`,
+    );
+    mock.inject({
+      method: "POST",
+      path: /\/status\/start$/,
+      taskExit: "ERROR: task failed",
+      taskLog: hugeLog,
+    });
+    const upid = await api.power(NODE, "qemu", 140, "start");
+    const failed = await api.waitTask(NODE, upid).catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(ProxmoxTaskError);
+    const tail = (failed as ProxmoxTaskError).logTail;
+    expect(tail).toHaveLength(20);
+    expect(tail[0]).toBe("line 9983");
+    expect(tail).toContain("can't lock file: diagnostic at line 10001");
+    expect(tail.at(-1)).toBe("TASK ERROR: ERROR: task failed");
+    expect(isRetryableRace(failed)).toBe(true);
+    const logPages = mock.requests.filter((r) => r.path.endsWith("/log"));
+    expect(logPages.map((r) => r.query.start)).toEqual(["0", "9983"]);
+  });
+
+  it("logTail pages to completion past 10,000 lines when `total` is absent (review 0.1.698-r2 B2)", async () => {
+    mock.includeLogTotal = false;
+    mock.addGuest({ vmid: 140, type: "qemu" });
+    const hugeLog = Array.from({ length: 10_001 }, (_, i) =>
+      i === 10_000 ? "can't lock file: diagnostic at line 10001" : `line ${i + 1}`,
+    );
+    mock.inject({
+      method: "POST",
+      path: /\/status\/start$/,
+      taskExit: "ERROR: task failed",
+      taskLog: hugeLog,
+    });
+    const upid = await api.power(NODE, "qemu", 140, "start");
+    const failed = await api.waitTask(NODE, upid).catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(ProxmoxTaskError);
+    const tail = (failed as ProxmoxTaskError).logTail;
+    expect(tail).toHaveLength(20);
+    expect(tail[0]).toBe("line 9983");
+    expect(tail).toContain("can't lock file: diagnostic at line 10001");
+    expect(tail.at(-1)).toBe("TASK ERROR: ERROR: task failed");
+    expect(isRetryableRace(failed)).toBe(true);
+    const logPages = mock.requests.filter((r) => r.path.endsWith("/log"));
+    expect(logPages.length).toBe(21);
+    expect(logPages.at(-1)?.query.start).toBe("10000");
+  });
+
+  it("logTail marks truncation explicitly when fallback paging hits its time budget (review 0.1.698-r2 B2)", async () => {
+    mock.includeLogTotal = false;
+    mock.addGuest({ vmid: 140, type: "qemu" });
+    const hugeLog = Array.from({ length: 10_001 }, (_, i) => `line ${i + 1}`);
+    mock.inject({
+      method: "POST",
+      path: /\/status\/start$/,
+      taskExit: "ERROR: task failed",
+      taskLog: hugeLog,
+    });
+    const tight = client(mock.env(), { logBudgetMs: 1 });
+    const upid = await tight.power(NODE, "qemu", 140, "start");
+    const failed = await tight.waitTask(NODE, upid).catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(ProxmoxTaskError);
+    const tail = (failed as ProxmoxTaskError).logTail;
+    expect(tail.at(-1)).toBe("[task log truncated before end]");
+    expect(tail.length).toBeLessThanOrEqual(20);
   });
 
   it("waitTask stops waiting when its signal aborts", async () => {

@@ -1,6 +1,13 @@
 import { isRecord } from "../../../../fs/json.js";
 import type { GuestType } from "./config.js";
-import { createCaller, type Endpoint, type Form, ProxmoxError, type Trust } from "./tls.js";
+import {
+  type Call,
+  createEnvelopeCaller,
+  type Endpoint,
+  type Form,
+  ProxmoxError,
+  type Trust,
+} from "./tls.js";
 
 /*
  * Spec 029 D5.3 to D5.5 (row 029-06): the Proxmox VE API calls the
@@ -47,6 +54,8 @@ export interface ApiOptions {
   readonly trust: Trust;
   /** One call's limit; default 30 s. */
   readonly callMs?: number;
+  /** Time budget for fetching a failed task's log tail when pagination lacks `total`; default 10 s. */
+  readonly logBudgetMs?: number;
   /** Task polling: the first wait, the cap, and the whole wait's limit. Default 500 ms, 2 s, 10 min. */
   readonly pollMs?: { readonly first: number; readonly max: number; readonly limit: number };
 }
@@ -222,8 +231,9 @@ export function createProxmoxApi(options: ApiOptions): ProxmoxApi {
   };
   const base = `${url.pathname.replace(/\/+$/, "")}${PREFIX}`;
   const poll = options.pollMs ?? { first: 500, max: 2_000, limit: 600_000 };
+  const logBudgetMs = options.logBudgetMs ?? 10_000;
 
-  const call = createCaller({
+  const callEnvelope = createEnvelopeCaller({
     endpoint,
     trust: options.trust,
     base,
@@ -239,6 +249,11 @@ export function createProxmoxApi(options: ApiOptions): ProxmoxApi {
     },
     callMs: options.callMs ?? 30_000,
   });
+
+  const call: Call = async (method, path, form, signal) => {
+    const body = await callEnvelope(method, path, form, signal);
+    return body === null ? null : body.data;
+  };
 
   async function members(
     pool: string,
@@ -288,28 +303,81 @@ export function createProxmoxApi(options: ApiOptions): ProxmoxApi {
   }
 
   const LOG_PAGE = 500;
-  const MAX_LOG_PAGES = 20;
+  const LOG_TRUNCATED = "[task log truncated before end]";
+  const LOG_UNAVAILABLE = "[task log unavailable]";
+
+  class LogBudgetExceeded extends Error {}
+
+  async function readLogPage(
+    node: string,
+    upid: string,
+    start: number,
+    limit: number,
+    budgetMs: number,
+  ): Promise<{ readonly lines: string[]; readonly total: number | undefined }> {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new LogBudgetExceeded()),
+      Math.max(1, budgetMs),
+    );
+    try {
+      const envelope = await callEnvelope(
+        "GET",
+        `/nodes/${segment(node)}/tasks/${segment(upid)}/log`,
+        { start, limit },
+        controller.signal,
+      );
+      const raw = envelope?.data;
+      const lines = Array.isArray(raw)
+        ? raw.filter(isRecord).map((line) => String(line.t ?? ""))
+        : [];
+      const total =
+        envelope !== null &&
+        typeof envelope.total === "number" &&
+        Number.isInteger(envelope.total) &&
+        envelope.total >= 0
+          ? envelope.total
+          : undefined;
+      return { lines, total };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   async function logTail(node: string, upid: string): Promise<string[]> {
+    const deadline = Date.now() + logBudgetMs;
+    let tail: string[] = [];
+    const truncated = () => [...tail.slice(-(LOG_TAIL - 1)), LOG_TRUNCATED];
     try {
-      let tail: string[] = [];
-      let start = 0;
-      for (let page = 0; page < MAX_LOG_PAGES; page++) {
-        const data = await call("GET", `/nodes/${segment(node)}/tasks/${segment(upid)}/log`, {
-          start,
-          limit: LOG_PAGE,
-        });
-        const lines = Array.isArray(data)
-          ? data.filter(isRecord).map((line) => String(line.t ?? ""))
-          : [];
-        if (lines.length === 0) break;
-        tail = [...tail, ...lines].slice(-LOG_TAIL);
-        if (lines.length < LOG_PAGE) break;
-        start += lines.length;
+      const firstBudget = deadline - Date.now();
+      if (firstBudget <= 0) return [LOG_TRUNCATED];
+      const first = await readLogPage(node, upid, 0, LOG_PAGE, firstBudget);
+      tail = first.lines.slice(-LOG_TAIL);
+      // Proxmox VE returns `{ data, total }`: jump straight to the final slice in one extra call.
+      if (first.total !== undefined) {
+        if (first.total <= first.lines.length) return tail;
+        const tailStart = Math.max(0, first.total - LOG_TAIL);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return truncated();
+        const end = await readLogPage(node, upid, tailStart, LOG_PAGE, remaining);
+        if (end.lines.length === 0) return [...tail.slice(-(LOG_TAIL - 1)), LOG_UNAVAILABLE];
+        return end.lines.slice(-LOG_TAIL);
       }
-      return tail;
-    } catch {
-      return [];
+      // Fallback when a server omits `total`: page to completion under `logBudgetMs`.
+      if (first.lines.length < LOG_PAGE) return tail;
+      let start = first.lines.length;
+      while (true) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return truncated();
+        const page = await readLogPage(node, upid, start, LOG_PAGE, remaining);
+        if (page.lines.length === 0) return tail;
+        tail = [...tail, ...page.lines].slice(-LOG_TAIL);
+        if (page.lines.length < LOG_PAGE) return tail;
+        start += page.lines.length;
+      }
+    } catch (error) {
+      if (error instanceof LogBudgetExceeded) return truncated();
+      return [LOG_UNAVAILABLE];
     }
   }
 

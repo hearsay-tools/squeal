@@ -259,6 +259,13 @@ export type Call = (
   signal?: AbortSignal,
 ) => Promise<unknown>;
 
+export type EnvelopeCall = (
+  method: string,
+  path: string,
+  form?: Form,
+  signal?: AbortSignal,
+) => Promise<Record<string, unknown> | null>;
+
 function redact(text: string, secret: string): string {
   return secret === "" ? text : text.split(secret).join("[redacted]");
 }
@@ -283,11 +290,11 @@ function reasonOf(answer: RawAnswer, body: unknown): string {
 
 /**
  * D5.3: a call with `Authorization: PVEAPIToken=<id>=<secret>`, a form
- * body on `POST` and `PUT` and a query otherwise; the answer's `data`, or
- * `ProxmoxError` with the status and reason. The secret is removed from
- * every error text.
+ * body on `POST` and `PUT` and a query otherwise; the parsed JSON
+ * envelope (`{ data, total?, ... }`), or `ProxmoxError` with the status
+ * and reason. The secret is removed from every error text.
  */
-export function createCaller(options: CallerOptions): Call {
+export function createEnvelopeCaller(options: CallerOptions): EnvelopeCall {
   return async (method, path, form, signal) => {
     const secret = options.secret();
     const write = method === "POST" || method === "PUT";
@@ -322,6 +329,15 @@ export function createCaller(options: CallerOptions): Call {
     if (answer.status < 200 || answer.status >= 300) {
       throw new ProxmoxError(method, path, answer.status, redact(reasonOf(answer, data), secret));
     }
-    return isRecord(data) ? data.data : null;
+    return isRecord(data) ? data : null;
+  };
+}
+
+/** Like `createEnvelopeCaller`, returning the envelope's `data` field. */
+export function createCaller(options: CallerOptions): Call {
+  const envelope = createEnvelopeCaller(options);
+  return async (method, path, form, signal) => {
+    const body = await envelope(method, path, form, signal);
+    return body === null ? null : body.data;
   };
 }

@@ -98,14 +98,45 @@ describe("waitForSsh (spec 029 D2.2)", { timeout: 30_000 }, () => {
     expect(m.fake.argv().length).toBeGreaterThanOrEqual(2);
   });
 
-  it("consumes its budget instead of rejecting early when the first pause exceeds deadlineMs (review 0.1.698 B3)", async () => {
+  it("consumes its full budget instead of rejecting early when the first pause exceeds deadlineMs (review 0.1.698 B3)", async () => {
     const m = machine();
     const started = Date.now();
     await expect(waitForSsh(m.target, { deadlineMs: 350, pauseMs: 500 })).rejects.toThrow(
       /SSH to user@guest did not answer within 350 ms/,
     );
-    expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(350);
     expect(m.fake.argv().length).toBeGreaterThan(1);
+  });
+
+  it("preserves the last real SSH error when a later probe times out at the deadline (review 0.1.698-r2 B3)", async () => {
+    const dir = join(scratch, `hang-${++n}`);
+    mkdirSync(dir, { recursive: true });
+    const count = join(dir, "count");
+    const stub = join(dir, "ssh");
+    writeFileSync(
+      stub,
+      [
+        "#!/bin/sh",
+        `c=$(cat ${JSON.stringify(count)} 2>/dev/null || echo 0)`,
+        `echo $((c + 1)) > ${JSON.stringify(count)}`,
+        'if [ "$c" -eq 0 ]; then',
+        "  echo 'ssh: connect to host guest port 22: Connection refused: last real diagnostic' >&2",
+        "  exit 255",
+        "fi",
+        "sleep 5",
+        "",
+      ].join("\n"),
+    );
+    chmodSync(stub, 0o755);
+    const target: SshTarget = { destination: "user@guest", ssh: stub };
+    const started = Date.now();
+    const failed = await waitForSsh(target, { deadlineMs: 250, pauseMs: 20 }).catch(
+      (e: unknown) => e,
+    );
+    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
+    expect(failed).toBeInstanceOf(Error);
+    expect((failed as Error).message).toContain("Connection refused: last real diagnostic");
+    expect((failed as Error).message).not.toContain("no answer within");
   });
 
   it("rejects with the signal's reason at once when it aborts during a pause", async () => {
