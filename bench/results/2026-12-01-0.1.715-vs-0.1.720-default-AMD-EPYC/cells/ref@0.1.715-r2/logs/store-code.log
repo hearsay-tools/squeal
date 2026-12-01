@@ -1,0 +1,11 @@
+2026-12-01T13:14:08.665Z [58658] store process: serving /home/user/results/cells/ref@0.1.715-r2/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/ref@0.1.715-r2/work/run/squeal-code-adced6c391df31b4.sock
+2026-12-01T13:15:08.665Z [58658] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 166 ms; record: 61 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1123 ms
+2026-12-01T13:16:08.665Z [58658] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 356 ms; record: 7 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 31 ms
+2026-12-01T13:17:08.666Z [58658] store process: last minute: edit: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1035 ms; record: 61 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 5413 ms
+2026-12-01T13:18:01.929Z [58658] store process: long write: code.sqlite write lock held 570 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-01T13:18:08.665Z [58658] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 2438 ms; record: 47 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 3349 ms
+2026-12-01T13:18:33.142Z [58658] store process: long write: code.sqlite write lock held 412 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-01T13:18:45.764Z [58658] store process: long write: code.sqlite write lock held 385 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-01T13:19:08.666Z [58658] store process: last minute: edit: 19 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 8829 ms; record: 34 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1895 ms
+2026-12-01T13:19:59.312Z [58658] store process: stopping (stopped): edit: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 441 ms; record: 47 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1949 ms
+2026-12-01T13:19:59.905Z [58658] store process: ended (stopped)

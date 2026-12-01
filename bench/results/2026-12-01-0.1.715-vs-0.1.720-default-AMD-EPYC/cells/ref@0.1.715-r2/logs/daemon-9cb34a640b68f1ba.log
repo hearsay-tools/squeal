@@ -1,0 +1,31 @@
+2026-12-01T13:14:08.413Z [58555] squeal daemon: serving /home/user/results/cells/ref@0.1.715-r2/work/wt0 on /home/user/results/cells/ref@0.1.715-r2/work/run/squeal-9cb34a640b68f1ba.sock
+2026-12-01T13:14:08.436Z [58555] squeal daemon: full integrity check: ok
+2026-12-01T13:15:05.887Z [58555] squeal daemon: code store: last minute: 104 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:15:51.201Z [58555] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 360 to 271 MiB in a 29 ms pause
+2026-12-01T13:16:05.886Z [58555] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T13:16:05.889Z [58555] squeal daemon: code store: last minute: 7 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:16:17.020Z [58555] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-01T13:16:31.375Z [58555] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-01T13:16:38.883Z [58555] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T13:16:59.205Z [58555] squeal daemon: coverage: no result of run f89febbb-7d02-4f7c-b69b-06014507108d for test/m253.test.ts
+2026-12-01T13:16:59.205Z [58555] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 no-result (its run's result was not found at its key); the last: test/m253.test.ts: its run's result was not found at its key
+2026-12-01T13:17:00.153Z [58555] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T13:17:05.983Z [58555] squeal daemon: hook writes: 12 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T13:17:05.983Z [58555] squeal daemon: code store: last minute: 73 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:17:14.280Z [58555] squeal daemon: long write wait: hook write waited 668 ms for the daemon main thread
+2026-12-01T13:17:30.139Z [58555] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T13:17:49.472Z [58555] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T13:18:05.985Z [58555] squeal daemon: hook writes: 13 taken, queue wait p95 668 ms max 668 ms
+2026-12-01T13:18:05.985Z [58555] squeal daemon: code store: last minute: 68 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:18:16.548Z [58555] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-01T13:18:26.001Z [58555] squeal daemon: long write: store.sqlite write lock held 1182 ms by beat < squeal.mjs:128866 < AsyncLocalStorage.run; 2 rows written
+2026-12-01T13:18:30.064Z [58555] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T13:18:38.713Z [58555] squeal daemon: promotion: 9 test files for 59 s, 9 selected, capped: no, catch-up woken: no
+2026-12-01T13:18:45.426Z [58555] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-01T13:19:05.984Z [58555] squeal daemon: hook writes: 17 taken, queue wait p95 5 ms max 5 ms
+2026-12-01T13:19:05.986Z [58555] squeal daemon: code store: last minute: 52 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:19:15.826Z [58555] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-01T13:19:59.310Z [58555] squeal daemon: daemon stopped: squeal stop
+2026-12-01T13:19:59.314Z [58555] squeal daemon: code store: last minute: 53 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:19:59.946Z [58555] squeal daemon: hook writes: 4 taken, queue wait p95 0 ms max 0 ms
+2026-12-01T13:20:00.061Z [58555] squeal daemon: daemon stopped: squeal stop
