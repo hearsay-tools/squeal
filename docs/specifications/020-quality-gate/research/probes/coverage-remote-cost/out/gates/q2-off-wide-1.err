@@ -1,0 +1,169 @@
+squeal code: coverage is off in "unit": its test files share modules (isolate: false), so one file's run cannot be told from another's (spec 015 D8)
+squeal code: Vitest: 425 test files to run (tests 425); 94 by declared inputs at the base, not by imports: test/harness/antigravity/command.test.ts, test/harness/antigravity/fast-path.test.ts, test/harness/antigravity/hooks.test.ts and 91 more
+squeal code: global setup runs for: the root project (any selection)
+squeal code: Vitest: 425 test files to run here, up to 7 at once; no stored duration, so the time is unknown
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90m/home/user/repo/test/fixtures/vitest/.tmp/ci-export-file-0c982bba-cd24-48be-bcad-8fb59e820a86[39m
+
+ [32m✓[39m test/a.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m   Start at [22m 11:46:14
+[2m   Duration [22m 242ms[2m (import 42%, transform 40%, worker 11%, tests 6%)[22m
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90m/home/user/repo/test/fixtures/vitest/.tmp/gate-parts-cases-1dcf2783-112e-42ad-87c3-fd95b23b5860/origin[39m
+      [2mCoverage enabled with [22m[33msqueal[39m
+
+ [32m✓[39m test/risky.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/reads.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/add.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/grade.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 5[2mms[22m[39m
+ [31m❯[39m test/broken.test.ts [2m([22m[2m1 test[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 12[2mms[22m[39m
+[31m   [31m×[31m halves[39m[32m 10[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m test/broken.test.ts[2m:4[22m[2m > [22mhalves
+[31m[1mAssertionError[22m: expected 2 to be 3 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 3[39m
+[31m+ 2[39m
+
+[36m [2m❯[22m test/broken.test.ts:[2m4:36[22m[39m
+    [90m  2|[39m import { half } from "../src/broken";
+    [90m  3|[39m
+    [90m  4|[39m it("halves", () => expect(half(4)).toBe(3));
+    [90m   |[39m                                    [31m^[39m
+    [90m  5|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m4 passed[39m[22m[90m (5)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m6 passed[39m[22m[2m | [22m[33m2 skipped[39m[90m (9)[39m
+[2m   Start at [22m 11:46:31
+[2m   Duration [22m 399ms[2m (worker 50%, transform 30%, import 15%, tests 5%)[22m
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90m/home/user/repo/test/fixtures/vitest/.tmp/gate-parts-environment-06b22af9-698e-4ba5-b889-e9c2fd369dba/origin[39m
+      [2mCoverage enabled with [22m[33msqueal[39m
+
+ [32m✓[39m test/risky.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m test/grade.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/add.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m5 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (6)[39m
+[2m   Start at [22m 11:46:32
+[2m   Duration [22m 308ms[2m (worker 54%, transform 20%, import 20%, tests 5%)[22m
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90m/home/user/repo/test/fixtures/vitest/.tmp/gate-parts-link-52906773-3b6a-478f-bf94-8402e26dd0c6/origin[39m
+      [2mCoverage enabled with [22m[33msqueal[39m
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90m/home/user/repo/test/fixtures/vitest/.tmp/gate-parts-update-3a63f29e-24de-4548-9cbf-2d0dc115e3e0/origin[39m
+      [2mCoverage enabled with [22m[33msqueal[39m
+
+ [32m✓[39m test/link.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/linked.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m test/grade.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m test/add.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m4 passed[39m[22m[90m (4)[39m
+[2m      Tests [22m [1m[32m6 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (7)[39m
+[2m   Start at [22m 11:46:35
+[2m   Duration [22m 384ms[2m (worker 51%, import 22%, transform 21%, tests 6%)[22m
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90m/home/user/repo/test/fixtures/vitest/.tmp/gate-parts-5cbd7283-674b-4002-bb7d-9c4cc1639a51/origin[39m
+      [2mCoverage enabled with [22m[33msqueal[39m
+
+ [32m✓[39m test/risky.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/add.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m test/grade.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 5[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m5 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (6)[39m
+[2m   Start at [22m 11:46:35
+[2m   Duration [22m 400ms[2m (worker 57%, import 19%, transform 19%, tests 5%)[22m
+
+ [32m✓[39m test/reads.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/add.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/grade.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 4[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m5 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (6)[39m
+[2m   Start at [22m 11:46:35
+[2m   Duration [22m 365ms[2m (worker 47%, import 25%, transform 23%, tests 5%)[22m
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90m/home/user/repo/test/fixtures/vitest/.tmp/gate-parts-update-3a63f29e-24de-4548-9cbf-2d0dc115e3e0/origin[39m
+      [2mCoverage enabled with [22m[33msqueal[39m
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90m/home/user/repo/test/fixtures/vitest/.tmp/gate-parts-unstarted-70077759-8176-4f09-8549-842b4fb84e88/origin[39m
+      [2mCoverage enabled with [22m[33msqueal[39m
+
+ [32m✓[39m test/add.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m test/grade.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m test/risky.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 8[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m5 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (6)[39m
+[2m   Start at [22m 11:46:36
+[2m   Duration [22m 365ms[2m (worker 50%, import 21%, transform 21%, tests 7%)[22m
+
+ [32m✓[39m test/grade.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/add.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[32m4 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (5)[39m
+[2m   Start at [22m 11:46:37
+[2m   Duration [22m 645ms[2m (worker 46%, transform 24%, import 24%, tests 6%)[22m
+
+[vitest-pool]: Timeout terminating forks worker for test files /home/user/repo/test/fixtures/code/gate/.tmp/cli-5ab0e96c-90df-40ac-afc3-b551ae7decf0/test/pass.test.ts.
+[vitest-pool]: Timeout terminating forks worker for test files /home/user/repo/test/fixtures/code/gate/.tmp/cli-45de0299-76ee-4f1d-870f-c15fda9b4e16/test/failure.test.ts.
+[vitest-pool]: Timeout terminating forks worker for test files /home/user/repo/test/fixtures/code/gate/.tmp/cli-45de0299-76ee-4f1d-870f-c15fda9b4e16/test/pass.test.ts.
+[vitest-pool]: Timeout terminating forks worker for test files /home/user/repo/test/fixtures/code/gate/.tmp/cli-6eceab66-3811-4923-a8c8-d5c00d233341/test/pass.test.ts.
+[vitest-pool]: Timeout terminating forks worker for test files /home/user/repo/test/fixtures/code/gate/.tmp/cli-9e7dddef-3532-4189-a547-71ff6aa22be4/test/pass.test.ts.
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib/python3.12/pathlib.py", line 1029, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/pathlib.py", line 1015, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'support/min.txt'
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib/python3.12/pathlib.py", line 1029, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/pathlib.py", line 1015, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'support/min.txt'
+warning: in the working copy of 'tools/run.bat', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tools/run.bat', LF will be replaced by CRLF the next time Git touches it
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90m/home/user/repo/test/fixtures/vitest/.tmp/ci-coverage-ca234e62-b6d3-4e30-a87a-8797d8d8a913/origin[39m
+      [2mCoverage enabled with [22m[33msqueal[39m
+
+ [32m✓[39m test/add.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/grade.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 5[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[32m4 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (5)[39m
+[2m   Start at [22m 11:50:47
+[2m   Duration [22m 259ms[2m (worker 54%, transform 21%, import 20%, tests 5%)[22m
+
+[vitest-pool]: Timeout terminating forks worker for test files /home/user/repo/test/integration/node-test.test.ts.
+squeal code: Vitest timed out terminating the worker of test/integration/node-test.test.ts; the file completed, so its result counts in this report.
+squeal code: log of the failed or unfinished test files, kept until the next prune, within about 1 h while a daemon of this repository runs (none serves this worktree): Vitest /home/user/repo/.git/squeal/runs/gate-7ba35e62-8e32-41c2-a699-aae4b92d53c1

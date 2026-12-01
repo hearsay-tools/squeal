@@ -1,0 +1,6 @@
+2026-12-01T13:06:46.247Z [751372] squeal daemon: ssh fakebox: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0)
+2026-12-01T13:08:07.948Z [751372] squeal daemon: ssh fakebox: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0); proven at 2026-12-01T13:08:07.946Z
+2026-12-01T13:13:35.285Z [751372] squeal daemon: remote fakebox unreachable since 2026-12-01T13:13:35.284Z (the vitest runner host did not answer run, nor tell it is alive, within 30000 ms; Squeal stopped it); 0 files not run
+2026-12-01T13:13:35.287Z [751372] squeal daemon: remote fakebox unreachable since 2026-12-01T13:13:35.284Z (the vitest runner host did not answer run, nor tell it is alive, within 30000 ms; Squeal stopped it); 200 files not run
+2026-12-01T13:15:23.002Z [751372] squeal daemon: ssh fakebox: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0)
+2026-12-01T13:18:27.264Z [751372] squeal daemon: ssh fakebox: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0); proven at 2026-12-01T13:18:27.263Z

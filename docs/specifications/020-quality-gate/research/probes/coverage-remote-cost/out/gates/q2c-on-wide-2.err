@@ -1,0 +1,7 @@
+squeal code: coverage is off in "unit": its test files share modules (isolate: false), so one file's run cannot be told from another's (spec 015 D8)
+squeal code: Vitest: 425 test files selected (tests 425): 10 to run, 415 read from the stores; 94 by declared inputs at the base, not by imports: test/harness/antigravity/command.test.ts, test/harness/antigravity/fast-path.test.ts, test/harness/antigravity/hooks.test.ts and 91 more
+squeal code: global setup runs for: the root project (any selection)
+squeal code: Vitest: 10 test files to run here, up to 7 at once: about 7 s from their stored durations
+squeal code: 415 of 425 selected test files read from the stores
+squeal code: 2 failed test files were read from the stores and did not run here (test/harness/codex/packaging/runtime.test.ts, test/harness/opencode/bridge-client.test.ts). To run them once more: squeal code --base main-on --timeout 3000 --json --rerun-stored-failures
+squeal code: 0 of 10 completed test files are kept in the stores; the next run on the same bytes runs all 10

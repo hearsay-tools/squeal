@@ -1,0 +1,3 @@
+squeal code: Vitest: 25 test files to run (tests 25)
+squeal code: Vitest: 25 test files to run here, up to 7 at once; no stored duration, so the time is unknown
+squeal code: all 25 completed test files are kept in the stores (25 while the runs went on); the next run on the same bytes reads them from the stores

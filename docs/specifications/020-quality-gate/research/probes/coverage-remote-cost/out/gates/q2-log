@@ -1,0 +1,22 @@
+2026-12-01T11:42:04Z off arm (no daemon)
+2026-12-01T11:42:04Z gate off-narrow-1 start
+2026-12-01T11:44:11Z gate off-narrow-1 exit 3
+2026-12-01T11:44:11Z gate off-narrow-2 start
+2026-12-01T11:45:48Z gate off-narrow-2 exit 3
+2026-12-01T11:45:48Z gate off-wide-1 start
+2026-12-01T11:53:07Z gate off-wide-1 exit 3
+2026-12-01T11:53:07Z gate off-wide-2 start
+2026-12-01T12:00:23Z gate off-wide-2 exit 3
+2026-12-01T12:00:23Z on arm
+2026-12-01T12:02:07Z quiet on-start 102.490827118 s
+2026-12-01T12:07:20Z quiet on-narrow-daemon 313.150910258 s
+2026-12-01T12:07:20Z gate on-narrow-1 start
+2026-12-01T12:08:37Z gate on-narrow-1 exit 3
+2026-12-01T12:08:37Z gate on-narrow-2 start
+2026-12-01T12:08:55Z gate on-narrow-2 exit 3
+2026-12-01T12:13:06Z quiet on-wide-daemon 250.349336040 s
+2026-12-01T12:13:06Z gate on-wide-1 start
+2026-12-01T12:21:29Z gate on-wide-1 exit 3
+2026-12-01T12:21:29Z gate on-wide-2 start
+2026-12-01T12:24:45Z gate on-wide-2 exit 3
+2026-12-01T12:24:46Z DONE

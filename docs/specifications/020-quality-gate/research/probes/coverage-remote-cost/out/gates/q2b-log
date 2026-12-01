@@ -1,0 +1,11 @@
+2026-12-01T12:43:19Z narrow daemon quiet after 325 s
+2026-12-01T12:43:20Z gate on-narrow-1 start
+2026-12-01T12:45:12Z gate on-narrow-1 exit 3
+2026-12-01T12:45:12Z gate on-narrow-2 start
+2026-12-01T12:45:30Z gate on-narrow-2 exit 3
+2026-12-01T12:56:24Z wide daemon quiet after 654 s
+2026-12-01T12:56:24Z gate on-wide-1 start
+2026-12-01T13:03:28Z gate on-wide-1 exit 3
+2026-12-01T13:03:28Z gate on-wide-2 start
+2026-12-01T13:06:33Z gate on-wide-2 exit 3
+2026-12-01T13:06:34Z DONE

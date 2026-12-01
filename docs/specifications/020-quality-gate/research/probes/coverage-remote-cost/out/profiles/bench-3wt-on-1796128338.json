@@ -1,0 +1,295 @@
+{
+ "spanS": 80.7,
+ "samples": 70362,
+ "busyS": 6.5,
+ "rows": [
+  {
+   "step": "(idle)",
+   "cpuS": 74.15,
+   "pctSpan": 91.9,
+   "pctBusy": null
+  },
+  {
+   "step": "store reads and writes",
+   "cpuS": 2.31,
+   "pctSpan": 2.9,
+   "pctBusy": 35.4
+  },
+  {
+   "step": "watching and hashing",
+   "cpuS": 0.91,
+   "pctSpan": 1.1,
+   "pctBusy": 13.9
+  },
+  {
+   "step": "daemon loop, requests, capacity",
+   "cpuS": 0.65,
+   "pctSpan": 0.8,
+   "pctBusy": 10
+  },
+  {
+   "step": "coverage step (records, CRAP judging)",
+   "cpuS": 0.6,
+   "pctSpan": 0.7,
+   "pctBusy": 9.2
+  },
+  {
+   "step": "(garbage collector)",
+   "cpuS": 0.58,
+   "pctSpan": 0.7,
+   "pctBusy": 8.9
+  },
+  {
+   "step": "scheduler (tiers, store decisions)",
+   "cpuS": 0.42,
+   "pctSpan": 0.5,
+   "pctBusy": 6.5
+  },
+  {
+   "step": "Node internals with no Squeal frame",
+   "cpuS": 0.3,
+   "pctSpan": 0.4,
+   "pctBusy": 4.7
+  },
+  {
+   "step": "(program: V8, not JS)",
+   "cpuS": 0.28,
+   "pctSpan": 0.4,
+   "pctBusy": 4.3
+  },
+  {
+   "step": "remote lane bookkeeping",
+   "cpuS": 0.16,
+   "pctSpan": 0.2,
+   "pctBusy": 2.5
+  },
+  {
+   "step": "keying",
+   "cpuS": 0.13,
+   "pctSpan": 0.2,
+   "pctBusy": 2
+  },
+  {
+   "step": "code pass (complexity count, code store)",
+   "cpuS": 0.09,
+   "pctSpan": 0.1,
+   "pctBusy": 1.3
+  },
+  {
+   "step": "runner protocol and reports",
+   "cpuS": 0.06,
+   "pctSpan": 0.1,
+   "pctBusy": 0.9
+  },
+  {
+   "step": "delivery and status",
+   "cpuS": 0.02,
+   "pctSpan": 0,
+   "pctBusy": 0.3
+  }
+ ],
+ "topSelf": [
+  {
+   "fn": "(idle) ",
+   "s": 74.15,
+   "pctBusy": 1140
+  },
+  {
+   "fn": "all ",
+   "s": 1.03,
+   "pctBusy": 15.8
+  },
+  {
+   "fn": "spawn ",
+   "s": 0.64,
+   "pctBusy": 9.8
+  },
+  {
+   "fn": "(garbage collector) ",
+   "s": 0.58,
+   "pctBusy": 8.9
+  },
+  {
+   "fn": "run ",
+   "s": 0.52,
+   "pctBusy": 8
+  },
+  {
+   "fn": "get ",
+   "s": 0.45,
+   "pctBusy": 6.9
+  },
+  {
+   "fn": "lstat ",
+   "s": 0.34,
+   "pctBusy": 5.2
+  },
+  {
+   "fn": "(program) ",
+   "s": 0.28,
+   "pctBusy": 4.3
+  },
+  {
+   "fn": "exec ",
+   "s": 0.19,
+   "pctBusy": 3
+  },
+  {
+   "fn": "all src/core/store/connection.ts",
+   "s": 0.1,
+   "pctBusy": 1.5
+  },
+  {
+   "fn": "(anon) src/core/scheduler/stored-keys.ts",
+   "s": 0.08,
+   "pctBusy": 1.2
+  },
+  {
+   "fn": "(anon) src/core/code/crap/step.ts",
+   "s": 0.08,
+   "pctBusy": 1.2
+  },
+  {
+   "fn": "open ",
+   "s": 0.07,
+   "pctBusy": 1.1
+  },
+  {
+   "fn": "walk6 src/core/code/crap/walk.ts",
+   "s": 0.05,
+   "pctBusy": 0.8
+  },
+  {
+   "fn": "parse3 src/core/code/crap/summary.ts",
+   "s": 0.05,
+   "pctBusy": 0.8
+  }
+ ],
+ "topInclusive": [
+  {
+   "fn": "step src/core/scheduler/step-live.ts",
+   "s": 1.25,
+   "pctBusy": 19.2
+  },
+  {
+   "fn": "step src/core/scheduler/step.ts",
+   "s": 1.24,
+   "pctBusy": 19
+  },
+  {
+   "fn": "#step src/core/scheduler/scheduler.ts",
+   "s": 1.18,
+   "pctBusy": 18.2
+  },
+  {
+   "fn": "measure src/core/code/coverage/pace.ts",
+   "s": 1.13,
+   "pctBusy": 17.4
+  },
+  {
+   "fn": "all src/core/store/connection.ts",
+   "s": 1.13,
+   "pctBusy": 17.4
+  },
+  {
+   "fn": "once5 src/core/code/pass/index.ts",
+   "s": 1.1,
+   "pctBusy": 16.9
+  },
+  {
+   "fn": "startFastTier src/core/scheduler/step.ts",
+   "s": 1.09,
+   "pctBusy": 16.7
+  },
+  {
+   "fn": "startNext src/core/scheduler/step-live.ts",
+   "s": 1.09,
+   "pctBusy": 16.7
+  },
+  {
+   "fn": "coverageStep src/core/code/pass/index.ts",
+   "s": 1.08,
+   "pctBusy": 16.5
+  },
+  {
+   "fn": "runCoverageStep src/core/code/crap/step.ts",
+   "s": 1.07,
+   "pctBusy": 16.5
+  },
+  {
+   "fn": "transaction src/core/store/connection.ts",
+   "s": 1,
+   "pctBusy": 15.4
+  },
+  {
+   "fn": "transaction src/core/store/store.ts",
+   "s": 1,
+   "pctBusy": 15.4
+  },
+  {
+   "fn": "#write src/core/scheduler/ledger.ts",
+   "s": 0.72,
+   "pctBusy": 11.1
+  },
+  {
+   "fn": "commit src/core/scheduler/ledger.ts",
+   "s": 0.72,
+   "pctBusy": 11.1
+  },
+  {
+   "fn": "transaction src/core/delivery/sending-connection.ts",
+   "s": 0.66,
+   "pctBusy": 10.2
+  },
+  {
+   "fn": "transaction src/core/code/store/store.ts",
+   "s": 0.64,
+   "pctBusy": 9.8
+  },
+  {
+   "fn": "#adopt src/core/scheduler/scheduler.ts",
+   "s": 0.62,
+   "pctBusy": 9.5
+  },
+  {
+   "fn": "adopt src/core/scheduler/stored-keys.ts",
+   "s": 0.62,
+   "pctBusy": 9.5
+  },
+  {
+   "fn": "runGit src/core/fs/git.ts",
+   "s": 0.62,
+   "pctBusy": 9.5
+  },
+  {
+   "fn": "run src/core/store/connection.ts",
+   "s": 0.54,
+   "pctBusy": 8.2
+  },
+  {
+   "fn": "walk6 src/core/code/crap/walk.ts",
+   "s": 0.52,
+   "pctBusy": 8
+  },
+  {
+   "fn": "changes src/core/store/connection.ts",
+   "s": 0.52,
+   "pctBusy": 8
+  },
+  {
+   "fn": "#write src/core/scheduler/record.ts",
+   "s": 0.52,
+   "pctBusy": 7.9
+  },
+  {
+   "fn": "#record src/core/scheduler/record.ts",
+   "s": 0.52,
+   "pctBusy": 7.9
+  },
+  {
+   "fn": "keysSince src/core/store/repos/results.ts",
+   "s": 0.49,
+   "pctBusy": 7.5
+  }
+ ]
+}

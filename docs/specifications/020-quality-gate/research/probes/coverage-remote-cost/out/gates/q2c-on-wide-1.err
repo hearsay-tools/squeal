@@ -1,0 +1,43 @@
+squeal code: coverage is off in "unit": its test files share modules (isolate: false), so one file's run cannot be told from another's (spec 015 D8)
+squeal code: Vitest: 425 test files selected (tests 425): 87 to run, 338 read from the stores; 94 by declared inputs at the base, not by imports: test/harness/antigravity/command.test.ts, test/harness/antigravity/fast-path.test.ts, test/harness/antigravity/hooks.test.ts and 91 more
+squeal code: global setup runs for: the root project (any selection)
+squeal code: Vitest: 87 test files to run here, up to 7 at once: about 107 s from their stored durations
+warning: in the working copy of 'tools/run.bat', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tools/run.bat', LF will be replaced by CRLF the next time Git touches it
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib/python3.12/pathlib.py", line 1029, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/pathlib.py", line 1015, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'support/min.txt'
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib/python3.12/pathlib.py", line 1029, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/pathlib.py", line 1015, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'support/min.txt'
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90m/home/user/repo/test/fixtures/vitest/.tmp/ci-coverage-01f36210-d411-43ca-b513-d2723ae73dc6/origin[39m
+      [2mCoverage enabled with [22m[33msqueal[39m
+
+ [32m✓[39m test/add.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/grade.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 5[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[32m4 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (5)[39m
+[2m   Start at [22m 13:30:34
+[2m   Duration [22m 424ms[2m (worker 61%, import 23%, transform 13%, tests 3%)[22m
+
+[vitest-pool]: Timeout terminating forks worker for test files /home/user/repo/test/integration/node-test.test.ts.
+squeal code: 338 of 425 selected test files read from the stores
+squeal code: Vitest timed out terminating the worker of test/integration/node-test.test.ts; the file completed, so its result counts in this report.
+squeal code: 1 test file failed while the host load was at or over its CPU count (10.19 on 8 CPUs) and ran once more: 1 passed (test/cli/main.test.ts).
+squeal code: 2 failed test files were read from the stores and did not run here (test/harness/codex/packaging/runtime.test.ts, test/harness/opencode/bridge-client.test.ts). To run them once more: squeal code --base main-on --timeout 3000 --json --rerun-stored-failures
+squeal code: log of the failed or unfinished test files, kept 7 days (store.retentionDays): Vitest /home/user/repo/.git/squeal/runs/gate-947e353e-0146-4d9a-8368-87f92dc58b9c
+squeal code: 77 of 87 completed test files are kept in the stores (76 while the runs went on); the next run on the same bytes runs the other 10

@@ -1,0 +1,40 @@
+Revision: 1 · dd10dba6 + 1
+Known failures: 0; not current: 475 of 500 test files (475 unknown)
+Affected checks: 175 passed (150 tests, 25 test files loaded), 0 running, 0 queued
+Full-suite checkpoint: none completed at any revision (the counts are for revision 1; `squeal run --all` requests one)
+Remote: ssh fakebox: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v24.22.1); proven at 2026-12-01T12:03:49.158Z
+Outstanding:
+  475 test files never run at their inputs, nothing queued them (the baseline is lookup-only): test/m0.test.ts, test/m1.test.ts, test/m10.test.ts and 472 more; `squeal retry <test file>...` runs each once, `squeal run --all --wait` runs all 475 test files not current here
+Complexity: 0 functions over 20; squeal code lists them.
+Coverage: 0 functions over CRAP 30, 0 untested; 951 files wait for test runs, which squeal run --all makes; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.
+
+Worktree: /home/user/proj/wt0 (HEAD dd10dba, clean at revision 1)
+Daemon: running, last heartbeat 5 s ago
+Inherited from other worktrees: none (every current result here was run in this worktree)
+Test files without checks: 0 pending, 475 unknown
+Test files without a result: 475 (nothing current at their inputs, none queued)
+  test/m0.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m1.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m10.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m100.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m101.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m102.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m103.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m104.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m105.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m106.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m107.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m108.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m109.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m11.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m110.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m111.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m112.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m113.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m114.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  test/m115.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  and 455 more test files
+Closure method: static imports plus declared inputs
+Store schema: 1
+Notes:
+  2026-12-01T12:03:49.158Z, revision 1: remote fakebox (linux/x64, Node v24.22.1); results keyed to remote environment; proven at 2026-12-01T12:03:49.158Z (blob ids equal before and after)

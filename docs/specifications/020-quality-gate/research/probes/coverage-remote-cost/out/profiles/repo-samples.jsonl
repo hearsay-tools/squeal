@@ -1,0 +1,2 @@
+{"arm":"off","spanS":301,"mainCpuS":41.3,"processCpuS":80.7,"localChildrenCpuS":134.1,"remoteCpuS":383.9,"rssPeakMiB":1170,"rssMedianMiB":949}
+{"arm":"on","spanS":236,"mainCpuS":65.3,"processCpuS":107.7,"localChildrenCpuS":75.8,"remoteCpuS":443.9,"rssPeakMiB":1368,"rssMedianMiB":1101}

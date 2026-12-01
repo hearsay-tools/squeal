@@ -1,0 +1,24 @@
+Command exited with non-zero status 3
+	Command being timed: "node /home/user/plugin/dist/cli/squeal.mjs code --base main --timeout 3000 --json"
+	User time (seconds): 321.93
+	System time (seconds): 92.33
+	Percent of CPU this job got: 326%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:06.94
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 865128
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 31
+	Minor (reclaiming a frame) page faults: 18228578
+	Voluntary context switches: 669706
+	Involuntary context switches: 632764
+	Swaps: 0
+	File system inputs: 7320
+	File system outputs: 2595720
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 3

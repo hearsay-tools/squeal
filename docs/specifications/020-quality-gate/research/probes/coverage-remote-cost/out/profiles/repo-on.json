@@ -1,0 +1,307 @@
+{
+ "spanS": 238.4,
+ "samples": 206803,
+ "busyS": 67.84,
+ "rows": [
+  {
+   "step": "(idle)",
+   "cpuS": 170.55,
+   "pctSpan": 71.5,
+   "pctBusy": null
+  },
+  {
+   "step": "watching and hashing",
+   "cpuS": 18.07,
+   "pctSpan": 7.6,
+   "pctBusy": 26.6
+  },
+  {
+   "step": "coverage step (records, CRAP judging)",
+   "cpuS": 13.39,
+   "pctSpan": 5.6,
+   "pctBusy": 19.7
+  },
+  {
+   "step": "code pass (complexity count, code store)",
+   "cpuS": 11.9,
+   "pctSpan": 5,
+   "pctBusy": 17.5
+  },
+  {
+   "step": "store reads and writes",
+   "cpuS": 11.49,
+   "pctSpan": 4.8,
+   "pctBusy": 16.9
+  },
+  {
+   "step": "(garbage collector)",
+   "cpuS": 4.83,
+   "pctSpan": 2,
+   "pctBusy": 7.1
+  },
+  {
+   "step": "(program: V8, not JS)",
+   "cpuS": 2.82,
+   "pctSpan": 1.2,
+   "pctBusy": 4.2
+  },
+  {
+   "step": "Node internals with no Squeal frame",
+   "cpuS": 2.13,
+   "pctSpan": 0.9,
+   "pctBusy": 3.1
+  },
+  {
+   "step": "daemon loop, requests, capacity",
+   "cpuS": 1.26,
+   "pctSpan": 0.5,
+   "pctBusy": 1.9
+  },
+  {
+   "step": "keying",
+   "cpuS": 0.81,
+   "pctSpan": 0.3,
+   "pctBusy": 1.2
+  },
+  {
+   "step": "scheduler (tiers, store decisions)",
+   "cpuS": 0.51,
+   "pctSpan": 0.2,
+   "pctBusy": 0.8
+  },
+  {
+   "step": "remote lane bookkeeping",
+   "cpuS": 0.25,
+   "pctSpan": 0.1,
+   "pctBusy": 0.4
+  },
+  {
+   "step": "runner protocol and reports",
+   "cpuS": 0.21,
+   "pctSpan": 0.1,
+   "pctBusy": 0.3
+  },
+  {
+   "step": "delivery and status",
+   "cpuS": 0.14,
+   "pctSpan": 0.1,
+   "pctBusy": 0.2
+  },
+  {
+   "step": "other source",
+   "cpuS": 0.02,
+   "pctSpan": 0,
+   "pctBusy": 0
+  },
+  {
+   "step": "lint",
+   "cpuS": 0,
+   "pctSpan": 0,
+   "pctBusy": 0
+  }
+ ],
+ "topSelf": [
+  {
+   "fn": "(idle) ",
+   "s": 170.55,
+   "pctBusy": 251.4
+  },
+  {
+   "fn": "lstat ",
+   "s": 7.35,
+   "pctBusy": 10.8
+  },
+  {
+   "fn": "all ",
+   "s": 6.73,
+   "pctBusy": 9.9
+  },
+  {
+   "fn": "spawn ",
+   "s": 5.21,
+   "pctBusy": 7.7
+  },
+  {
+   "fn": "(garbage collector) ",
+   "s": 4.83,
+   "pctBusy": 7.1
+  },
+  {
+   "fn": "(anon) src/core/code/crap/file.ts",
+   "s": 3.95,
+   "pctBusy": 5.8
+  },
+  {
+   "fn": "(program) ",
+   "s": 2.82,
+   "pctBusy": 4.2
+  },
+  {
+   "fn": "wasm-function[271] 000cd7be",
+   "s": 1.91,
+   "pctBusy": 2.8
+  },
+  {
+   "fn": "all src/core/store/connection.ts",
+   "s": 1.67,
+   "pctBusy": 2.5
+  },
+  {
+   "fn": "get ",
+   "s": 1.52,
+   "pctBusy": 2.2
+  },
+  {
+   "fn": "toAbsolute src/core/fs/paths.ts",
+   "s": 1.09,
+   "pctBusy": 1.6
+  },
+  {
+   "fn": "(anon) src/core/code/crap/step.ts",
+   "s": 1.02,
+   "pctBusy": 1.5
+  },
+  {
+   "fn": "isInside src/core/watcher/candidates.ts",
+   "s": 0.83,
+   "pctBusy": 1.2
+  },
+  {
+   "fn": "parse3 src/core/code/crap/summary.ts",
+   "s": 0.77,
+   "pctBusy": 1.1
+  },
+  {
+   "fn": "readFileHandle promises",
+   "s": 0.69,
+   "pctBusy": 1
+  }
+ ],
+ "topInclusive": [
+  {
+   "fn": "measure src/core/code/coverage/pace.ts",
+   "s": 23.94,
+   "pctBusy": 35.3
+  },
+  {
+   "fn": "once5 src/core/code/pass/index.ts",
+   "s": 23.86,
+   "pctBusy": 35.2
+  },
+  {
+   "fn": "coverageStep src/core/code/pass/index.ts",
+   "s": 23.75,
+   "pctBusy": 35
+  },
+  {
+   "fn": "runCoverageStep src/core/code/crap/step.ts",
+   "s": 23.71,
+   "pctBusy": 35
+  },
+  {
+   "fn": "transaction src/core/delivery/sending-connection.ts",
+   "s": 17.04,
+   "pctBusy": 25.1
+  },
+  {
+   "fn": "transaction src/core/code/store/store.ts",
+   "s": 16.88,
+   "pctBusy": 24.9
+  },
+  {
+   "fn": "walk6 src/core/code/crap/walk.ts",
+   "s": 14.59,
+   "pctBusy": 21.5
+  },
+  {
+   "fn": "early src/core/code/crap/walk.ts",
+   "s": 12.73,
+   "pctBusy": 18.8
+  },
+  {
+   "fn": "judgeEarly src/core/code/crap/walk.ts",
+   "s": 12.6,
+   "pctBusy": 18.6
+  },
+  {
+   "fn": "countFile src/core/code/count/index.ts",
+   "s": 10.72,
+   "pctBusy": 15.8
+  },
+  {
+   "fn": "withCodeTree src/core/code/count/parser.ts",
+   "s": 10.65,
+   "pctBusy": 15.7
+  },
+  {
+   "fn": "worker src/core/fs/concurrency.ts",
+   "s": 8.71,
+   "pctBusy": 12.8
+  },
+  {
+   "fn": "all src/core/store/connection.ts",
+   "s": 8.43,
+   "pctBusy": 12.4
+  },
+  {
+   "fn": "lstatOrNull2 src/core/watcher/candidates.ts",
+   "s": 6.93,
+   "pctBusy": 10.2
+  },
+  {
+   "fn": "coverageOf2 src/core/code/crap/file.ts",
+   "s": 6.37,
+   "pctBusy": 9.4
+  },
+  {
+   "fn": "parseTsx src/core/code/count/parser.ts",
+   "s": 5.87,
+   "pctBusy": 8.7
+  },
+  {
+   "fn": "parse node_modules/.pnpm/web-tree-sitter@0.27.1/node_modules/web-tree-sitter/web-tree-sitter.js",
+   "s": 5.82,
+   "pctBusy": 8.6
+  },
+  {
+   "fn": "all src/core/delivery/sending-connection.ts",
+   "s": 5.65,
+   "pctBusy": 8.3
+  },
+  {
+   "fn": "runGit src/core/fs/git.ts",
+   "s": 5.33,
+   "pctBusy": 7.9
+  },
+  {
+   "fn": "countTree src/core/code/count/walk.ts",
+   "s": 4.35,
+   "pctBusy": 6.4
+  },
+  {
+   "fn": "write5 src/core/code/crap/walk.ts",
+   "s": 3.74,
+   "pctBusy": 5.5
+  },
+  {
+   "fn": "writeJudgement src/core/code/crap/walk.ts",
+   "s": 3.73,
+   "pctBusy": 5.5
+  },
+  {
+   "fn": "add src/core/code/crap/walk.ts",
+   "s": 3.21,
+   "pctBusy": 4.7
+  },
+  {
+   "fn": "judgedFiles src/core/code/crap/step.ts",
+   "s": 3.2,
+   "pctBusy": 4.7
+  },
+  {
+   "fn": "list src/core/code/store/counts.ts",
+   "s": 3.01,
+   "pctBusy": 4.4
+  }
+ ]
+}

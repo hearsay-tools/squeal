@@ -1,0 +1,5 @@
+squeal code: coverage is off in "unit": its test files share modules (isolate: false), so one file's run cannot be told from another's (spec 015 D8)
+squeal code: Vitest: 94 test files to run (tests 94); 90 by declared inputs at the base, not by imports: test/harness/antigravity/command.test.ts, test/harness/antigravity/fast-path.test.ts, test/harness/antigravity/input.test.ts and 87 more
+squeal code: global setup runs for: the root project (any selection)
+squeal code: Vitest: 94 test files to run here, up to 7 at once; no stored duration, so the time is unknown
+squeal code: log of the failed or unfinished test files, kept until the next prune, within about 1 h while a daemon of this repository runs (none serves this worktree): Vitest /home/user/repo/.git/squeal/runs/gate-b6b577f3-2a51-49c3-b07b-c64080f34f3d

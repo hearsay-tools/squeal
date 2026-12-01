@@ -1,0 +1,39 @@
+Revision: 1 · 925c9f25 + 1
+Known failures: 6 (6 tests); not current: 2435 of 2517 test files (12 running, 2423 unknown)
+  FAIL  [isolated] test/harness/antigravity/latency.test.ts > bundled Antigravity hook latency > stays under 80 ms p95 over 20 launched runs per hook, compile cache warm
+        session-start: expected 123 to be less than 80
+        at test/harness/antigravity/latency.test.ts:258:33, observed at revision 1, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded just now in this worktree at revision 1, load 0.10 per CPU when it ran; no retry asked at these inputs
+  FAIL  [isolated] test/harness/codex/latency.test.ts > bundled Codex hook latency > stays under 80 ms p95 over 20 runs per hook, compile cache warm
+        session-start: expected 126 to be less than 80
+        at test/harness/codex/latency.test.ts:193:33, observed at revision 1, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded just now in this worktree at revision 1, load 0.10 per CPU when it ran; no retry asked at these inputs
+  FAIL  [isolated] test/harness/codex/packaging/runtime.test.ts > committed Codex runtime > is not ignored by git, bundles and seed included, so all of it is committed
+        expected 128 to be 1 // Object.is equality; diff (- Expected, + Received): - 1 | + 128
+        at test/harness/codex/packaging/runtime.test.ts:215:28, observed at revision 1, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded just now on remote fakebox in this worktree at revision 1, load 0.10 per CPU when it ran; no retry asked at these inputs
+  FAIL  [isolated] test/harness/opencode/bridge-client.test.ts > callBridge > Node's compile cache (row 025-20, spec 025 D7.2) > keeps a user's cache, unmarked
+        expected undefined to be true // Object.is equality; diff: - Expected: | + Received:
+        at test/harness/opencode/bridge-client.test.ts:288:51, observed at revision 1, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded just now on remote fakebox in this worktree at revision 1, load 0.10 per CPU when it ran; no retry asked at these inputs
+  FAIL  [isolated] test/harness/opencode/bridge-client.test.ts > callBridge > Node's compile cache (row 025-20, spec 025 D7.2) > starts the bridge with Node's cache on in Squeal's own directory when the user set none
+        expected undefined to be true // Object.is equality; diff: - Expected: | + Received:
+        at test/harness/opencode/bridge-client.test.ts:273:50, observed at revision 1, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded just now on remote fakebox in this worktree at revision 1, load 0.10 per CPU when it ran; no retry asked at these inputs
+  FAIL  [isolated] test/harness/pi/latency.test.ts > the Pi delivery worker's round trip > stays under 80 ms p95 per call at calm load
+        boundary on a fresh worker: expected 102.1 to be less than 80
+        at test/harness/pi/latency.test.ts:128:57, observed at revision 1, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded just now in this worktree at revision 1, load 0.10 per CPU when it ran; no retry asked at these inputs
+Affected checks: 937 passed (850 tests, 87 test files loaded), 0 running, 0 queued, 1 skipped (1 test); 7 test files without checks yet: 7 running, 0 queued
+Full-suite checkpoint: none completed at any revision (the counts are for revision 1; `squeal run --all` requests one)
+Remote: ssh fakebox: awake; background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key (linux/x64, Node v26.13.0); proven at 2026-12-01T12:02:11.456Z
+Running: 12 test files: isolated: test/harness/antigravity/latency.test.ts, isolated: test/harness/codex/adapter/compile-cache.test.ts, isolated: test/harness/codex/adapter/dispatch.test.ts, isolated: test/harness/codex/adapter/runtime.test.ts, isolated: test/harness/codex/latency.test.ts, isolated: test/harness/codex/packaging/adapter.test.ts, isolated: test/harness/codex/packaging/runtime.test.ts, isolated: test/harness/codex/packaging/stability.test.ts, isolated: test/harness/opencode/bridge-client.test.ts, isolated: test/harness/pi/latency.test.ts and 2 more
+Outstanding:
+  2423 test files never run at their inputs, nothing queued them (the baseline is lookup-only): isolated: test/bench/compare.test.ts, isolated: test/bench/deps.test.ts, isolated: test/bench/summarize.test.ts and 2420 more; `squeal retry <test file>...` runs each once, `squeal run --all --wait` runs all 2435 test files not current here
+  12 test files in the vitest tier of 12 test files running since 12:07:19: isolated: test/harness/antigravity/latency.test.ts, isolated: test/harness/codex/adapter/compile-cache.test.ts, isolated: test/harness/codex/adapter/dispatch.test.ts and 9 more; no command runs them sooner (a running tier is not interrupted)
+Complexity: 67 functions over 20; 6 functions in parse errors not judged; squeal code lists them.
+Coverage: 0 functions over CRAP 30, 0 untested; 1575 files wait for test runs, which squeal run --all makes; 66 files unknown (66 because no test Squeal runs loads them); test files Squeal does not run are not read (test/e2e/**); squeal code lists them.
+Not run: Vitest test files matching "test/e2e/**", excluded by squeal.config.json
+More: `squeal status --full` adds the worktree and daemon, the 2423 test files without a result one by one and 5 notes
+
+Returned on news: 6 transitions in the 94 test files the edits since revision 1 affect, at revision 1 after 312.9 s. Worktree: known failures 6 (6 tests); not current: 2435 of 2517 test files (12 running, 2423 unknown)

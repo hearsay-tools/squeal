@@ -1,0 +1,18 @@
+2026-12-01T11:57:57Z start
+2026-12-01T12:00:32Z wide-on-same daemon quiet 147956 ms
+2026-12-01T12:00:34Z gate wide-on-same-1 exit 0
+2026-12-01T12:00:36Z gate wide-on-same-2 exit 0
+2026-12-01T12:02:46Z narrow-on-same daemon quiet 122047 ms
+2026-12-01T12:02:48Z gate narrow-on-same-1 exit 0
+2026-12-01T12:02:50Z gate narrow-on-same-2 exit 0
+2026-12-01T12:03:13Z gate wide-off-1 exit 0
+2026-12-01T12:03:34Z gate wide-off-2 exit 0
+2026-12-01T12:03:40Z gate narrow-off-1 exit 0
+2026-12-01T12:03:42Z gate narrow-off-2 exit 0
+2026-12-01T12:05:50Z narrow-on-other daemon quiet 121949 ms
+2026-12-01T12:05:53Z gate narrow-on-other-1 exit 0
+2026-12-01T12:05:55Z gate narrow-on-other-2 exit 0
+2026-12-01T12:25:58Z narrow-on-nopin-other daemon quiet 600185 ms
+2026-12-01T12:26:01Z gate narrow-on-nopin-other-1 exit 0
+2026-12-01T12:26:03Z gate narrow-on-nopin-other-2 exit 0
+2026-12-01T12:26:04Z DONE

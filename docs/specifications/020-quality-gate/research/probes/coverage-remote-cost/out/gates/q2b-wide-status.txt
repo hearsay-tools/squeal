@@ -1,0 +1,62 @@
+Revision: 2 · a799d17e + 0
+Known failures: 3 (3 tests); not current: 2418 of 2517 test files (2418 unknown)
+  FAIL  [isolated] test/harness/codex/packaging/runtime.test.ts > committed Codex runtime > is not ignored by git, bundles and seed included, so all of it is committed
+        expected 128 to be 1 // Object.is equality; diff (- Expected, + Received): - 1 | + 128
+        at test/harness/codex/packaging/runtime.test.ts:215:28, observed at revision 2, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded 9 min ago on remote fakebox in this worktree at revision 2, load 0.62 per CPU when it ran; no retry asked at these inputs
+  FAIL  [isolated] test/harness/opencode/bridge-client.test.ts > callBridge > Node's compile cache (row 025-20, spec 025 D7.2) > keeps a user's cache, unmarked
+        expected undefined to be true // Object.is equality; diff: - Expected: | + Received:
+        at test/harness/opencode/bridge-client.test.ts:288:51, observed at revision 2, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded 10 min ago on remote fakebox in this worktree at revision 2, load 0.23 per CPU when it ran; no retry asked at these inputs
+  FAIL  [isolated] test/harness/opencode/bridge-client.test.ts > callBridge > Node's compile cache (row 025-20, spec 025 D7.2) > starts the bridge with Node's cache on in Squeal's own directory when the user set none
+        expected undefined to be true // Object.is equality; diff: - Expected: | + Received:
+        at test/harness/opencode/bridge-client.test.ts:273:50, observed at revision 2, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded 10 min ago on remote fakebox in this worktree at revision 2, load 0.23 per CPU when it ran; no retry asked at these inputs
+Affected checks: 1062 passed (963 tests, 99 test files loaded), 0 running, 0 queued, 1 skipped (1 test)
+Full-suite checkpoint: none completed at any revision (the counts are for revision 2; `squeal run --all` requests one)
+Remote: ssh fakebox: unreachable (the vitest runner host did not answer run, nor tell it is alive, within 30000 ms; Squeal stopped it); background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+Outstanding:
+  256 test files without a result: vitest: remote fakebox unreachable; not run here (whenLost "not-run"): isolated: test/cli/ci-export.test.ts, isolated: test/cli/ci-publish.test.ts, isolated: test/cli/ci-usage.test.ts and 253 more; `squeal retry <test file>...` runs each once, `squeal run --all --wait` runs all 2418 test files not current here
+  2162 test files never run at their inputs, nothing queued them (the baseline is lookup-only): isolated: test/bench/compare.test.ts, isolated: test/bench/deps.test.ts, isolated: test/bench/summarize.test.ts and 2159 more; `squeal retry <test file>...` runs each once, `squeal run --all --wait` runs all 2418 test files not current here
+Complexity: 67 functions over 20; 6 functions in parse errors not judged; squeal code lists them.
+Coverage: 0 functions over CRAP 30, 1 untested; 44 files wait for test runs, which squeal run --all makes; 1596 files unknown (55 because no test Squeal runs loads them, 1523 from a skipped test, 18 from a test file with no coverage record); test files Squeal does not run are not read (test/e2e/**); squeal code lists them.
+Not run: Vitest test files matching "test/e2e/**", excluded by squeal.config.json
+
+Worktree: /home/user/repo (HEAD a799d17, clean at revision 2)
+Daemon: running, last heartbeat 3 s ago
+Inherited from other worktrees: none (every current result here was run in this worktree)
+Test files without checks: 0 pending, 2418 unknown
+Test files without a result: 2418 (nothing current at their inputs, none queued)
+  isolated: test/bench/compare.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/bench/deps.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/bench/summarize.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/checkout/checkout.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/checkout/commit-identity-failed.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/checkout/commit-identity.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/checkout/commit-kept.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/checkout/commit-worktree.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/checkout/deadline.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/checkout/group.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/checkout/left-under.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/checkout/location.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/ci-action/readme.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/ci-action/record-squeal-fails.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/ci-action/setup.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/ci-action/wrapper.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/ci/apply-issue-intake.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/ci/at-commit.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/ci/cost.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  isolated: test/ci/endpoints-child.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it
+  and 2398 more test files
+Closure method: static imports plus declared inputs
+Store schema: 1
+Notes:
+  2026-12-01T12:36:47.947Z, revision 0: coverage is off in "unit": its test files share modules (isolate: false), so one file's run cannot be told from another's (spec 015 D8)
+  2026-12-01T12:38:01.064Z, revision 1: coverage is off in "unit": its test files share modules (isolate: false), so one file's run cannot be told from another's (spec 015 D8)
+  2026-12-01T12:41:21.995Z, revision 1: remote fakebox: test files that failed on the remote as not a Git repository run here: test/harness/antigravity/plugin-schema.test.ts; add each to remote.needsRepository in squeal.config.json
+  2026-12-01T12:45:31.469Z, revision 2: coverage is off in "unit": its test files share modules (isolate: false), so one file's run cannot be told from another's (spec 015 D8)
+  2026-12-01T12:45:49.633Z, revision 2: coverage is off in "unit": its test files share modules (isolate: false), so one file's run cannot be told from another's (spec 015 D8)
+  2026-12-01T12:46:27.758Z, revision 2: remote fakebox (linux/x64, Node v26.13.0); results keyed to remote environment; proven at 2026-12-01T12:46:27.757Z (blob ids equal before and after)
+  2026-12-01T12:50:37.223Z, revision 2: coverage: 16 completed test files got no record since this daemon started: 16 no-result (its run's result was not found at its key); the last: test/cli/ci-export.test.ts: its run's result was not found at its key
+  2026-12-01T12:55:21.910Z, revision 2: the vitest runner host did not answer run, nor tell it is alive, within 30000 ms; Squeal stopped it; a new one starts at the next call
+  2026-12-01T12:55:22.621Z, revision 2: remote fakebox unreachable since 2026-12-01T12:55:21.911Z (the vitest runner host did not answer run, nor tell it is alive, within 30000 ms; Squeal stopped it); 526 files not run

@@ -1,0 +1,21 @@
+Revision: 1 · 17961f4d + 1
+The daemon could not list this worktree's test files: remote fakebox refused: Node v24.22.1 on the remote, v26.13.0 here; not planned here (whenLost "not-run"). It lists them again at the next revision.
+Full-suite checkpoint: none completed at any revision (the counts are for revision 1; `squeal run --all` requests one)
+Remote: ssh fakebox: refused (Node v24.22.1 on the remote, v26.13.0 here); background, edit, slow and group runs of vitest, node-test, pytest, jest; planning remote; environment remote-key
+Outstanding:
+  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it
+Complexity: 0 functions over 20; squeal code lists them.
+Coverage: 0 functions over CRAP 30, 0 untested; 1002 files wait for test runs, which squeal run --all makes; squeal code lists them.
+
+Worktree: /home/user/proj/wt0 (HEAD 17961f4, clean at revision 1)
+Daemon: running, last heartbeat 5 s ago
+Inherited from other worktrees: none (every current result here was run in this worktree)
+Closure method: static imports plus declared inputs
+Store schema: 1
+Notes:
+  2026-12-01T12:05:58.777Z, revision 0: runner environment failed: remote fakebox refused: Node v24.22.1 on the remote, v26.13.0 here; not planned here (whenLost "not-run")
+  2026-12-01T12:05:58.778Z, revision 0: runner testFiles failed: remote fakebox refused: Node v24.22.1 on the remote, v26.13.0 here; not planned here (whenLost "not-run")
+  2026-12-01T12:15:59.379Z, revision 1: remote fakebox refused: Node v24.22.1 on the remote, v26.13.0 here; 0 files not run
+  2026-12-01T12:15:59.380Z, revision 1: runner environment failed: remote fakebox refused: Node v24.22.1 on the remote, v26.13.0 here; not planned here (whenLost "not-run")
+  2026-12-01T12:15:59.380Z, revision 1: runner testFiles failed: remote fakebox refused: Node v24.22.1 on the remote, v26.13.0 here; not planned here (whenLost "not-run")
+  2026-12-01T12:15:59.381Z, revision 1: runner affected (src/m150.ts) failed: remote fakebox refused: Node v24.22.1 on the remote, v26.13.0 here; not planned here (whenLost "not-run")
