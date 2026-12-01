@@ -42,6 +42,7 @@ export const UNIT = [
 
 /** Files of `UNIT` that replace modules with `vi.mock`. */
 export const MOCKED = [
+  "test/delivery/order-rules-register.test.ts",
   "test/delivery/sending-overlay-cost.test.ts",
   "test/presence/io.test.ts",
   "test/presence/reads.test.ts",
