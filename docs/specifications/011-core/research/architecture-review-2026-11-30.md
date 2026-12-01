@@ -128,6 +128,8 @@ The pattern did not move: 369 of 1,503 source files have exactly one importer in
 
 One measurement was checked beside the work: the hook after each batch of tool calls read 22% slower in one benchmark cell between 0.1.683 and 0.1.689. A four-version run did not confirm it and no landing stands out (`research/hook-after-batch-2026-11-30.md`).
 
+The human, 2026-12-01, on the rest of card 1: "Fix the CPU-wait line only". Row 026-94 is approved; the restructuring of card 1 stops where it is, and its other leftovers stay proposed rows.
+
 For the next review: card 1 is the one to re-read first. The six others are candidates for the "did it hold" check.
 
 ## Not in scope here
