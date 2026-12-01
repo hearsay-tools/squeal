@@ -41,6 +41,7 @@ import { IGNORED_LISTING } from "./listing/ignored.js";
 import { LEAVING_LISTING } from "./listing/leaves.js";
 import { RECURSIVE_LISTING } from "./listing/recursive.js";
 import { REWRITTEN_SCRATCH } from "./listing/rewritten.js";
+import { TOOL_ARTIFACTS } from "./listing/tool-artifacts.js";
 import { FAILED_IMPORTS } from "./observe/failed-import.js";
 import { OBSERVED_READS } from "./observe/reads.js";
 import { OBSERVED_RESET } from "./observe/reset.js";
@@ -111,6 +112,7 @@ export const CASES: readonly Case[] = [
   ...LEAVING_LISTING,
   ...RECURSIVE_LISTING,
   ...REWRITTEN_SCRATCH,
+  ...TOOL_ARTIFACTS,
   ...REFUSED_WRITES,
   ...PRUNE_SLICES,
   ...PRUNE_KEYS,
