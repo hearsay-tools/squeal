@@ -203,8 +203,14 @@ export class HostConnection {
     clearTimeout(pending.timer);
     clearTimeout(pending.total);
     clearTimeout(pending.idle);
-    if ("e" in message) pending.reject(new Error(message.e.message));
-    else pending.resolve(message.r);
+    if ("e" in message) {
+      if (message.e.ends === true) {
+        this.#lose(message.e.message, false);
+        pending.reject(this.#lost ?? new HostLost(message.e.message, false));
+      } else {
+        pending.reject(new Error(message.e.message));
+      }
+    } else pending.resolve(message.r);
   }
 
   #lose(text: string, timedOut: boolean): void {
