@@ -40,7 +40,7 @@ Decided by the human on the gate's measurements (020 `research/coverage-remote-c
 
 The gate measurement (020 `research/gate-run-place.md` and its addendum) found that the gate is not what loads the host: 2 `squeal code --base` runs in 11 days across every repository here; the steady local CPU is the daemons' own main threads (1.9 to 3.0 cores in four samples).
 
-The shared-machine defect's first fix is released in 0.1.721 (row 026-96: a remote host serves a worktree only while the remote folder is still its own); it protects a folder only against daemons of 0.1.721 or later.
+The shared-machine defect is fixed in 0.1.721 and 0.1.726 (rows 026-96 to 026-98; design 026 `research/remote-tree-owner.md`): a remote host serves a worktree only while the remote folder is still its own; a late heartbeat alone frees no lease (it had freed a live daemon's lease 25 times in this repository's logs on 2026-11-30 and 2026-12-01); a daemon that lost its lease during a run lets the machine go when the run ends. Both hold on a host only once every daemon there runs 0.1.726. Not built, by decision: working a test file's inputs out locally under remote planning. The store cannot tell which earlier results fall in a suspect window.
 
 A defect found beside this work, not caused by it: on a shared Agent37 machine a lease can be taken from a live daemon, and the old holder keeps running on a tree that is no longer its own; three kinds of false result pass the after-run check (026 `research/remote-mixed-tree-failures.md`, reproduced by seven probes; in the product since 0.1.674). Until it is fixed, a row is accepted on direct runs of its tests and the candidate's CI, not on Squeal's background results.
 
