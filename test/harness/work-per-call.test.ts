@@ -53,19 +53,22 @@ const CHECKS_PER_FILE = 10;
  * at 0.1.655. Lower a limit when the test says the count fell; raise it only
  * for work the change means to add. Spec 026 D29.3 (row 026-70): the header
  * reads the remote summary row also once test files are listed, one more
- * statement at session start and in `status`, two at Stop.
+ * statement at session start and in `status`, two at Stop. Rows 021-43 and
+ * 021-44: the code and lint stores' connections set the journal size limit,
+ * and the lint store's its page cache and temporary store, as the main
+ * store's do: one to four more statements per call that opens them.
  */
 const LIMITS: Readonly<Record<string, { readonly sql: number; readonly files: number }>> = {
-  "session-start": { sql: 183, files: 29 },
-  "user-prompt-submit": { sql: 114, files: 15 },
-  "pre-tool-use (Edit)": { sql: 61, files: 12 },
-  "post-tool-batch (Read)": { sql: 117, files: 14 },
-  stop: { sql: 148, files: 16 },
+  "session-start": { sql: 187, files: 29 },
+  "user-prompt-submit": { sql: 117, files: 15 },
+  "pre-tool-use (Edit)": { sql: 63, files: 12 },
+  "post-tool-batch (Read)": { sql: 120, files: 14 },
+  stop: { sql: 150, files: 16 },
   "stop-slow": { sql: 0, files: 5 },
   "waiter (-p)": { sql: 0, files: 4 },
-  status: { sql: 70, files: 20 },
-  "status --json": { sql: 70, files: 20 },
-  "session-end": { sql: 68, files: 15 },
+  status: { sql: 71, files: 20 },
+  "status --json": { sql: 71, files: 20 },
+  "session-end": { sql: 69, files: 15 },
 };
 
 /** Each test's fixture, its daemons stopped and its files removed after the test. */
