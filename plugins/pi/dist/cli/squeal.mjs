@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.710";
+  if (true) return "0.1.711";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -30592,7 +30592,7 @@ function runOutcome(state) {
 function toCheckError2(error, paths) {
   const frame = error.stacks?.find((f) => paths.isProjectFile(f.file));
   const diff = typeof error.diff === "string" ? error.diff : null;
-  const code = codeOf(error);
+  const code = codeOf2(error);
   const causes = causeChain(error.cause, paths);
   return {
     name: error.name ?? "Error",
@@ -30609,7 +30609,7 @@ function hasAssertionEvidence(error) {
   const { matcherResult } = error;
   return "expected" in error && "actual" in error || typeof matcherResult === "object" && matcherResult !== null;
 }
-function codeOf(error) {
+function codeOf2(error) {
   if (typeof error !== "object" || error === null || !("code" in error)) return void 0;
   const code = error.code;
   return typeof code === "string" || typeof code === "number" ? String(code) : void 0;
@@ -30620,7 +30620,7 @@ function causeChain(cause, paths) {
     const object2 = typeof link2 === "object" ? link2 : null;
     const raw = object2 === null ? link2 : "message" in object2 ? object2.message : "";
     const line = paths.relativizeText(String(raw ?? "")).split(/\r?\n/)[0] ?? "";
-    const code = codeOf(link2);
+    const code = codeOf2(link2);
     chain.push({ message: cap(line.trim(), CAUSE_MESSAGE_CHARS), ...code ? { code } : {} });
     link2 = object2 !== null && "cause" in object2 ? object2.cause : void 0;
   }
@@ -70294,7 +70294,7 @@ var init_transfer_rekey = __esm({
 });
 
 // src/core/store/transfer-import-slices.ts
-function* importSlices(store, bundle, options, tally3) {
+function* importSlices(store, bundle, options, tally2) {
   const conn = connectionOf(store);
   const write5 = (what, fn) => ({
     what,
@@ -70305,25 +70305,25 @@ function* importSlices(store, bundle, options, tally3) {
     yield write5("an import's closure lists", () => {
       added = addClosures(store, files6, options.importId, options.now);
     });
-    tally3.closures += added;
+    tally2.closures += added;
   }
   for (const [project, files6] of groupBy(bundle.testFiles, (f) => f.project)) {
     let added = 0;
     yield write5("an import's observed entries", () => {
       added = addObserved(store, project, files6);
     });
-    tally3.observed += added;
+    tally2.observed += added;
   }
   if (bundle.observedStartup.length > 0) {
     let added = 0;
     yield write5("an import's start-up lists", () => {
       added = addStartup(store, bundle);
     });
-    tally3.startup += added;
+    tally2.startup += added;
   }
   const { rekeying } = options;
   const rekeyed = rekeying === void 0 ? /* @__PURE__ */ new Map() : conn.read(() => rekeyFiles(store, bundle, rekeying));
-  tally3.rekeyed = rekeyed.size;
+  tally2.rekeyed = rekeyed.size;
   for (const files6 of chunks(bundle.testFiles, IMPORT_SLICE_FILES)) {
     yield write5("an import's files", () => {
       ensureImportTables(conn);
@@ -70335,8 +70335,8 @@ function* importSlices(store, bundle, options, tally3) {
     yield write5("an import's results", () => {
       counts = addResults(store, bundle, group, options);
     });
-    tally3.results += counts.results;
-    tally3.alreadyStored += counts.alreadyStored;
+    tally2.results += counts.results;
+    tally2.alreadyStored += counts.alreadyStored;
   }
   yield write5("an import's record", () => {
     putEnvironments(
@@ -70458,16 +70458,16 @@ function otherKeyFormat(bundle) {
   return keyFormat === KEY_FORMAT_VERSION ? null : { version: squealVersion2, keyFormat };
 }
 async function importSliced(store, bundle, options) {
-  const tally3 = emptyTally();
+  const tally2 = emptyTally();
   const run10 = options.run ?? retriedSlice(BUSY_BOUND_MS, options.stopped);
   const pause2 = options.pause ?? ((ms2) => delay3(ms2));
-  for (const slice of slicesOf(store, bundle, options, tally3)) {
+  for (const slice of slicesOf(store, bundle, options, tally2)) {
     if (options.stopped?.() === true) throw new ImportStopped();
     let held4 = 0;
     await run10(timed2(slice, (ms2) => held4 = ms2));
     await pause2(turnGapMs(held4));
   }
-  return { ...tally3 };
+  return { ...tally2 };
 }
 function timed2(slice, took) {
   return {
@@ -70490,8 +70490,8 @@ function retriedSlice(boundMs = BUSY_BOUND_MS, stopping = () => false) {
     });
   };
 }
-function slicesOf(store, bundle, options, tally3) {
-  if (options.dryRun !== true) return importSlices(store, bundle, options, tally3);
+function slicesOf(store, bundle, options, tally2) {
+  if (options.dryRun !== true) return importSlices(store, bundle, options, tally2);
   const conn = connectionOf(store);
   const dry = {
     what: "an import's dry run",
@@ -70505,7 +70505,7 @@ function slicesOf(store, bundle, options, tally3) {
       } catch (error) {
         if (!(error instanceof DryRun)) throw error;
       }
-      Object.assign(tally3, counts);
+      Object.assign(tally2, counts);
     }
   };
   return [dry];
@@ -71970,15 +71970,15 @@ function commitLint(commonDir, policy, worktreeId, side, listedAt) {
       return own2 !== void 0 && own2.get(state.check.path) !== side.committed.get(state.check.path);
     };
     const view = lintViewOf(store, worktreeId);
-    const tally3 = lintTally(view, side, held4);
-    const { running: running4 } = tally3;
+    const tally2 = lintTally(view, side, held4);
+    const { running: running4 } = tally2;
     const behind2 = lint2.tools.filter((tool) => {
       const scope3 = lintScope(worktreeId, tool);
       const cursor = readCursor2(store.meta, scope3);
       return cursor !== null && cursor.revision < listedAt && !passOff(store.meta, scope3);
     });
     const unlisted4 = unlistedPaths(view.states, side, behind2);
-    const counts = withUnlisted2(tally3.counts, unlisted4);
+    const counts = withUnlisted2(tally2.counts, unlisted4);
     const waiting2 = /* @__PURE__ */ new Map();
     const wait = (tool, path, blob) => {
       if (blob !== void 0) waiting2.set(`${tool}\0${path}`, { tool, path, blob });
@@ -91731,7 +91731,7 @@ function pendingState(prior, path, at2) {
 function unknownState2(prior, path, at2, reason3) {
   return moved2(prior, path, at2, "unknown", reason3);
 }
-function resultOf(path, key3, findings, toolVersion, now, tool = "eslint") {
+function resultOf2(path, key3, findings, toolVersion, now, tool = "eslint") {
   return {
     check: lintCheck(path, tool),
     key: key3,
@@ -91930,7 +91930,7 @@ async function ask(ctx, keyer, call3, misses) {
     else
       answers2.set(
         file.path,
-        resultOf(file.path, file.key, given3.findings, version2, at2, ctx.tool)
+        resultOf2(file.path, file.key, given3.findings, version2, at2, ctx.tool)
       );
   }
   return { answers: answers2, grew, spoiled: bad2 };
@@ -95100,7 +95100,7 @@ function withRemoteLane(options) {
     return { lost: lostReport(testFiles3) };
   };
   const attemptTier = async (host, testFiles3, run10, inputs2) => {
-    const tally3 = {
+    const tally2 = {
       parts: [],
       ignoredFiles: [],
       ignored: /* @__PURE__ */ new Set(),
@@ -95112,73 +95112,73 @@ function withRemoteLane(options) {
     do {
       const step2 = await attempt2(host, remaining, run10, inputs2);
       if (!("ran" in step2)) return step2;
-      if (failedToStart(tally3, step2)) {
-        return setupFailed(host, tally3, remaining, step2, inputs2.all.length);
+      if (failedToStart(tally2, step2)) {
+        return setupFailed(host, tally2, remaining, step2, inputs2.all.length);
       }
-      const onward = next(tally3, remaining, step2);
+      const onward = next(tally2, remaining, step2);
       remaining = onward.again;
       counted4 += onward.spent ? 1 : 0;
     } while (remaining.length > 0 && again2("differs", counted4));
-    return settled3(host, tally3, remaining, inputs2.all.length);
+    return settled3(host, tally2, remaining, inputs2.all.length);
   };
-  const failedToStart = (tally3, { part: part2 }) => {
+  const failedToStart = (tally2, { part: part2 }) => {
     if (part2 === null) return false;
-    tally3.parts.push(part2);
+    tally2.parts.push(part2);
     return part2.report.startupFailure !== void 0;
   };
-  const setupFailed = (host, tally3, files6, { split: split6, syncable }, paths) => {
+  const setupFailed = (host, tally2, files6, { split: split6, syncable }, paths) => {
     if (syncable.length > 0) {
       options.log(`remote ${target}: tree differs at ${shown2(syncable)}; the next run sends it`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
     const unproved = split6 === null ? [] : files6.filter((file) => !split6.proven.includes(file));
-    const joined2 = joinParts(tally3.parts, `remote ${target}`);
+    const joined2 = joinParts(tally2.parts, `remote ${target}`);
     proven2(host, paths);
     const listed15 = new Set(joined2.report.startupFailure?.testFiles.map(testFileId));
-    const later = [...tally3.ignoredFiles, ...unproved].filter((f) => !listed15.has(testFileId(f)));
+    const later = [...tally2.ignoredFiles, ...unproved].filter((f) => !listed15.has(testFileId(f)));
     const report5 = later.length === 0 ? joined2.report : deferredTo(joined2.report, later);
     if (joined2.coverage.length > 0) coverageOf4.set(report5, joined2.coverage);
     return report5;
   };
-  const next = (tally3, files6, { ran, split: split6, syncable, remoteOnly }) => {
+  const next = (tally2, files6, { ran, split: split6, syncable, remoteOnly }) => {
     if (split6 === null) return { again: [], spent: true };
-    tally3.ignoredFiles.push(...split6.unsyncable);
-    for (const path of split6.ignored) tally3.ignored.add(path);
-    for (const path of remoteOnly) tally3.remoteOnly.add(path);
+    tally2.ignoredFiles.push(...split6.unsyncable);
+    for (const path of split6.ignored) tally2.ignored.add(path);
+    for (const path of remoteOnly) tally2.remoteOnly.add(path);
     if (syncable.length > 0) {
-      tally3.stayed = syncable;
+      tally2.stayed = syncable;
       options.log(`remote ${target}: tree differs at ${shown2(syncable)}; sending again`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
     if (split6.unsyncable.length > 0) {
       options.log(
-        `remote ${target}: ${unsyncableReason(split6.ignored, tally3.remoteOnly)}; refused ${split6.unsyncable.map((f) => f.path).join(", ")}`
+        `remote ${target}: ${unsyncableReason(split6.ignored, tally2.remoteOnly)}; refused ${split6.unsyncable.map((f) => f.path).join(", ")}`
       );
     }
     const spent = ran || syncable.length > 0 || split6.unsyncable.length === 0;
     if (ran) return { again: split6.retry, spent };
     return { again: files6.filter((file) => !split6.unsyncable.includes(file)), spent };
   };
-  const settled3 = (host, tally3, stayed, paths) => {
-    const joined2 = joinParts(tally3.parts, `remote ${target}`);
+  const settled3 = (host, tally2, stayed, paths) => {
+    const joined2 = joinParts(tally2.parts, `remote ${target}`);
     if (joined2 !== null) {
       proven2(host, paths);
       if (joined2.coverage.length > 0) coverageOf4.set(joined2.report, joined2.coverage);
     }
     const reasons = [
-      ...tally3.ignored.size > 0 ? [unsyncableReason([...tally3.ignored], tally3.remoteOnly)] : [],
-      ...stayed.length > 0 ? [stayedReason(tally3.stayed)] : []
+      ...tally2.ignored.size > 0 ? [unsyncableReason([...tally2.ignored], tally2.remoteOnly)] : [],
+      ...stayed.length > 0 ? [stayedReason(tally2.stayed)] : []
     ];
     const then2 = options.whenLost === "local" ? "ran it here" : "not run";
     if (stayed.length > 0) {
-      options.status(`remote ${target}: ${stayedStatus(tally3.stayed)}; ${then2}`);
-    } else if (tally3.ignoredFiles.length > 0) {
-      const kind = [...tally3.ignored].every((path) => tally3.remoteOnly.has(path)) ? "inputs exist only on the remote" : "git-ignored inputs are not synced";
+      options.status(`remote ${target}: ${stayedStatus(tally2.stayed)}; ${then2}`);
+    } else if (tally2.ignoredFiles.length > 0) {
+      const kind = [...tally2.ignored].every((path) => tally2.remoteOnly.has(path)) ? "inputs exist only on the remote" : "git-ignored inputs are not synced";
       options.status(
-        `remote ${target}: refused ${tally3.ignoredFiles.length} files whose ${kind}; ${then2}`
+        `remote ${target}: refused ${tally2.ignoredFiles.length} files whose ${kind}; ${then2}`
       );
     }
-    const files6 = [...tally3.ignoredFiles, ...stayed];
+    const files6 = [...tally2.ignoredFiles, ...stayed];
     if (files6.length === 0 && joined2 !== null) return joined2.report;
     if (joined2 === null) return { refused: reasons.join("; ") };
     return { partial: joined2.report, refused: reasons.join("; "), files: files6 };
@@ -99075,9 +99075,9 @@ function once2(read7) {
 // src/core/status/unknown-files.ts
 var UNKNOWN_FILES_LISTED = 20;
 function unknownTestFilesOf(store, worktreeId, states, keys, root, now = Date.now()) {
-  const tally3 = (row2) => states.files.get(testFileId(row2.testFile))?.all ?? NO_STATES;
+  const tally2 = (row2) => states.files.get(testFileId(row2.testFile))?.all ?? NO_STATES;
   const unknown3 = keys.filter((row2) => {
-    const own2 = tally3(row2);
+    const own2 = tally2(row2);
     if (row2.key !== null && row2.pending !== null || own2.validity.pending > 0) return false;
     return row2.key === null || own2.count === 0 || own2.validity.unknown > 0;
   });
@@ -99085,7 +99085,7 @@ function unknownTestFilesOf(store, worktreeId, states, keys, root, now = Date.no
   const notable = checksByFile(states.notable);
   const reasons = unknownReasons(store, worktreeId, states.notable, root, now);
   const files6 = unknown3.sort((a, b) => testFileId(a.testFile).localeCompare(testFileId(b.testFile))).slice(0, UNKNOWN_FILES_LISTED).map(
-    (row2) => reasons.ofCounted(row2, tally3(row2).count, notable.get(testFileId(row2.testFile)) ?? [])
+    (row2) => reasons.ofCounted(row2, tally2(row2).count, notable.get(testFileId(row2.testFile)) ?? [])
   );
   return { unknownTestFiles: { total: unknown3.length, files: files6 } };
 }
@@ -103200,6 +103200,114 @@ init_file_class();
 init_header();
 init_runner_kinds();
 init_scheduler();
+
+// src/core/verdict/decide.ts
+init_file_class();
+var DEFAULT_END = {
+  outcome: "settled",
+  passReached: true,
+  unmatched: 0,
+  notRun: 0
+};
+function fileAnswer(row2, checks) {
+  const state = classOf(row2, checks);
+  if (state !== "current" && state !== "stale") return { state };
+  const verdict = wordOf(checks);
+  return verdict === void 0 ? { state } : { state, verdict };
+}
+function wordOf(checks) {
+  if (checks === void 0) return void 0;
+  for (const verdict of ["fail", "pass", "skip"]) {
+    if (checks.outcome[verdict] > 0) return verdict;
+  }
+  return void 0;
+}
+function unlistedOf(reading) {
+  return reading.listingPending && (!reading.fixed || reading.whole || reading.closuresMayChange === true) || reading.awaitingInstall;
+}
+function countsOf4(reading) {
+  const byClass = { current: 0, pending: 0, stale: 0, unknown: 0 };
+  let testFiles3 = 0;
+  for (const file of reading.files) {
+    if (file.leftOut === true) continue;
+    testFiles3++;
+    byClass[classOf(file.row, file.checks)]++;
+  }
+  return {
+    revision: reading.revision,
+    testFiles: testFiles3,
+    byClass,
+    unlisted: unlistedOf(reading)
+  };
+}
+function verdictOf(reading, end2 = DEFAULT_END) {
+  const files6 = [];
+  const byClass = { current: 0, pending: 0, stale: 0, unknown: 0 };
+  let testFiles3 = 0;
+  for (const file of reading.files) {
+    const answer4 = fileAnswer(file.row, file.checks);
+    files6.push({ testFile: file.testFile, ...answer4 });
+    if (file.leftOut !== true) {
+      testFiles3++;
+      byClass[answer4.state]++;
+    }
+  }
+  const failures = reading.failedSetups > 0 ? {
+    tests: reading.failing.tests,
+    testFiles: reading.failing.testFiles,
+    setups: reading.failedSetups
+  } : { tests: reading.failing.tests, testFiles: reading.failing.testFiles };
+  const counts = {
+    revision: reading.revision,
+    testFiles: testFiles3,
+    byClass,
+    unlisted: unlistedOf(reading),
+    failures
+  };
+  const gap = gapOf(counts);
+  const result = resultOf(counts, end2);
+  return { files: files6, counts, gap, result, code: resultCode(result) };
+}
+function resultOf(counts, end2) {
+  const none3 = (reason3) => ({ result: "none", reason: reason3 });
+  if (end2.outcome === "no-daemon") return none3("no-daemon");
+  if (end2.lapsed === true && end2.lapseCovered !== true) return none3("lapsed");
+  if (end2.outcome === "on-hold") return none3("on-hold");
+  if (end2.outcome === "slow") return none3("paused");
+  if (end2.outcome === "focused") {
+    return end2.focusFailed === true ? { result: "fail" } : none3("focused");
+  }
+  if (end2.outcome === "unmatched") return none3(unmatchedReason(end2));
+  if (end2.outcome === "timeout" && !end2.passReached) return none3("unsynced");
+  const held4 = gapOf(counts);
+  if (held4 !== null) return none3(held4);
+  if (end2.outcome === "timeout") return none3("pending");
+  if (failureCount(counts.failures) > 0) return { result: "fail" };
+  if (end2.notRun > 0) return none3("not-run");
+  if (end2.unmatched > 0) return none3("unmatched");
+  return { result: "pass" };
+}
+function unmatchedReason(end2) {
+  if (end2.notRun > 0) return "not-run";
+  return (end2.pendingDiscovery ?? 0) > 0 ? "unlisted" : "unmatched";
+}
+function gapOf(counts) {
+  if (counts.unlisted) return "unlisted";
+  if (counts.byClass.pending > 0) return "pending";
+  return counts.byClass.current < counts.testFiles ? "not-current" : null;
+}
+function codeOf(counts) {
+  if (gapOf(counts) !== null) return 3;
+  return failureCount(counts.failures) > 0 ? 1 : 0;
+}
+function resultCode(result) {
+  return result.result === "pass" ? 0 : result.result === "fail" ? 1 : 3;
+}
+function failureCount(failures) {
+  return failures.tests + failures.testFiles + (failures.setups ?? 0);
+}
+
+// src/core/status/standing.ts
 init_remote_status();
 
 // src/core/status/retried.ts
@@ -103220,7 +103328,7 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
   const states = reads2?.states ?? readWorktreeStates(store, worktreeId);
   const keys = reads2?.keys ?? store.testFileKeys.list(worktreeId);
   const rows = new Map(keys.map((row3) => [testFileId(row3.testFile), row3]));
-  const tally3 = (ref3) => states.files.get(testFileId(ref3))?.all ?? NO_STATES;
+  const tally2 = (ref3) => states.files.get(testFileId(ref3))?.checks ?? NO_STATES;
   const notable = checksByFile(states.notable);
   const policy = readPolicy(root);
   const worktree = store.worktrees.get(worktreeId);
@@ -103262,26 +103370,26 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
     load: once2(load),
     // What `run --all --wait` runs, from the rows and states read above: no further read.
     notCurrent: once2(
-      () => keys.filter((row3) => classOf(row3, tally3(row3.testFile)) !== "current").length
+      () => keys.filter((row3) => fileAnswer(row3, tally2(row3.testFile)).state !== "current").length
     )
   };
   return (files6) => files6.map((ref3) => {
     const row3 = rows.get(testFileId(ref3));
-    const own2 = tally3(ref3);
-    const state = classOf(row3, own2);
-    if (state === "current") return { testFile: ref3, state, ...verdictOf(own2) };
+    const own2 = tally2(ref3);
+    const answer4 = fileAnswer(row3, own2);
+    const { state } = answer4;
+    if (state === "current") return { testFile: ref3, ...answer4 };
     const key3 = row3?.key ?? null;
     const claimant = state === "pending" || key3 === null ? null : claimantOf(store, worktreeId, ref3, key3, now);
     const claim = claimant === null ? null : { kind: "claim", worktree: claimant.worktree.root, until: claimBound(policy, now) };
     if (state === "stale") {
-      const verdict = verdictOf(own2);
       const standing4 = claim ?? {
         kind: "stale",
-        verdict: verdict.verdict ?? null,
+        verdict: answer4.verdict ?? null,
         lookupOnly: facts.lookupOnly,
         notCurrent: facts.notCurrent()
       };
-      return { testFile: ref3, state, ...verdict, standing: standing4 };
+      return { testFile: ref3, ...answer4, standing: standing4 };
     }
     if (state === "unknown") {
       if (row3 === void 0) return { testFile: ref3, state };
@@ -103454,12 +103562,6 @@ function unlistedReason(header2, policy) {
 function runOf(runs2, ref3) {
   const id = testFileId(ref3);
   return runs2.find((run10) => run10.testFiles.some((f) => testFileId(f) === id));
-}
-function verdictOf(own2) {
-  for (const verdict of ["fail", "pass", "skip"]) {
-    if (own2.outcome[verdict] > 0) return { verdict };
-  }
-  return {};
 }
 
 // src/core/status/standing-groups.ts
@@ -108747,14 +108849,16 @@ init_reverse_index();
 init_text();
 
 // src/cli/verdict.ts
-init_reverse_index();
 init_heartbeat();
+init_text();
+
+// src/core/verdict/reads.ts
+init_reverse_index();
 init_derive();
 init_file_class();
 init_header();
-init_text();
 
-// src/cli/listing-hold.ts
+// src/core/verdict/listing-hold.ts
 import { posix as posix13 } from "node:path";
 function listingMayChangeClosures(store, worktreeId, revision, refined, rows) {
   if (refined === null || refined === void 0) return false;
@@ -108764,6 +108868,96 @@ function listingMayChangeClosures(store, worktreeId, revision, refined, rows) {
 function reresolves(change4) {
   if (change4.oldHash === null || change4.newHash === null) return true;
   return posix13.basename(change4.path) === "package.json";
+}
+
+// src/core/verdict/reads.ts
+function readSelected(store, worktreeId, files6, fixed = false) {
+  const only2 = files6 ?? void 0;
+  const states = worktreeStatesOf(store.knownStates.list(worktreeId, only2));
+  const keys = store.testFileKeys.list(worktreeId, only2);
+  const header2 = readHeaderOf(store, worktreeId, states, keys);
+  return buildReading(store, worktreeId, states, keys, header2, files6, fixed);
+}
+function readCounted(store, worktreeId, files6 = null, fixed = false) {
+  const states = readWorktreeStates(store, worktreeId);
+  const keys = store.testFileKeys.list(worktreeId, files6 ?? void 0);
+  const header2 = readHeaderOf(store, worktreeId, states, keys);
+  return readingOf(store, worktreeId, { states, keys, header: header2 }, files6, fixed);
+}
+function readingOf(store, worktreeId, rows, files6, fixed, leftOut3) {
+  const base = buildReading(
+    store,
+    worktreeId,
+    rows.states,
+    rows.keys,
+    rows.header,
+    files6,
+    fixed,
+    leftOut3
+  );
+  const counted4 = base.files.filter((file) => file.leftOut !== true);
+  const countedIds = new Set(counted4.map((file) => testFileId(file.testFile)));
+  const projects2 = new Set(counted4.map((file) => file.row?.testFile.project));
+  let tests2 = 0;
+  let testFiles3 = 0;
+  let failedSetups = 0;
+  for (const state of rows.states.notable) {
+    if (state.outcome !== "fail") continue;
+    if (state.check.kind === "setup") {
+      if (base.whole || projects2.has(state.check.project)) failedSetups++;
+      continue;
+    }
+    if (!countedIds.has(testFileKeyOf(state.check))) continue;
+    if (state.check.kind === "test") tests2++;
+    else testFiles3++;
+  }
+  return { ...base, failing: { tests: tests2, testFiles: testFiles3 }, failedSetups };
+}
+function buildReading(store, worktreeId, states, keys, header2, files6, fixed, leftOut3) {
+  const rowMap = new Map(keys.map((row2) => [testFileId(row2.testFile), row2]));
+  const whole = files6 === null;
+  const fileReads = [];
+  if (whole) {
+    for (const [id, row2] of rowMap) {
+      fileReads.push({
+        testFile: row2.testFile,
+        row: row2,
+        checks: states.files.get(id)?.checks,
+        ...leftOut3?.has(id) ? { leftOut: true } : {}
+      });
+    }
+  } else {
+    const seen2 = /* @__PURE__ */ new Set();
+    for (const testFile of files6) {
+      const id = testFileId(testFile);
+      if (seen2.has(id)) continue;
+      seen2.add(id);
+      fileReads.push({
+        testFile,
+        row: rowMap.get(id),
+        checks: states.files.get(id)?.checks,
+        ...leftOut3?.has(id) ? { leftOut: true } : {}
+      });
+    }
+  }
+  const listingPending = header2.runnerPartPending === true;
+  const awaitingInstall = header2.awaitingInstall === true;
+  const closuresMayChange = listingPending && fixed && !whole ? listingMayChangeClosures(
+    store,
+    worktreeId,
+    header2.revision,
+    header2.refinedRevision,
+    fileReads.filter((file) => file.leftOut !== true).map((file) => file.row)
+  ) : void 0;
+  return {
+    revision: header2.revision,
+    listingPending,
+    awaitingInstall,
+    whole,
+    fixed,
+    ...closuresMayChange === void 0 ? {} : { closuresMayChange },
+    files: fileReads
+  };
 }
 
 // src/cli/wait/synced.ts
@@ -108797,103 +108991,30 @@ function withPartial(selection, verdict, sync, snapshot3 = false) {
   return partial === null ? selection : { ...selection, partial };
 }
 function readClasses(store, worktreeId, files6 = null, fixed = false) {
-  const only2 = files6 ?? void 0;
-  const states = worktreeStatesOf(store.knownStates.list(worktreeId, only2));
-  const keys = store.testFileKeys.list(worktreeId, only2);
-  return tally2(store, worktreeId, files6, states, keys, fixed).classes;
+  return countsOf4(readSelected(store, worktreeId, files6, fixed));
 }
 function readVerdict(store, worktreeId, files6 = null, fixed = false, reads2) {
-  const states = reads2?.states ?? readWorktreeStates(store, worktreeId);
-  const keys = reads2 === void 0 ? store.testFileKeys.list(worktreeId, files6 ?? void 0) : keysOf(reads2.keys, files6);
-  const { classes, ids, rows } = tally2(
-    store,
-    worktreeId,
-    files6,
-    states,
-    keys,
-    fixed,
-    reads2?.header
-  );
-  const failures = { tests: 0, testFiles: 0 };
-  const selected2 = new Set(ids);
-  for (const state of states.notable) {
-    if (state.outcome !== "fail" || !selected2.has(testFileKeyOf(state.check))) continue;
-    failures[state.check.kind === "test" ? "tests" : "testFiles"]++;
-  }
-  const projects2 = new Set(ids.map((id) => rows.get(id)?.testFile.project));
-  const setups = states.notable.filter(
-    (s) => s.check.kind === "setup" && s.outcome === "fail" && (files6 === null || projects2.has(s.check.project))
-  ).length;
-  return { ...classes, failures: setups > 0 ? { ...failures, setups } : failures };
-}
-function keysOf(keys, files6) {
-  if (files6 === null) return keys;
-  const ids = new Set(files6.map(testFileId));
-  return keys.filter((row2) => ids.has(testFileId(row2.testFile)));
-}
-function tally2(store, worktreeId, files6, states, keys, fixed, known4) {
-  const header2 = known4 ?? readHeaderOf(store, worktreeId, states, keys);
-  const rows = new Map(keys.map((row2) => [testFileId(row2.testFile), row2]));
-  const ids = files6 === null ? [...rows.keys()] : [...new Set(files6.map(testFileId))];
-  const byClass = { current: 0, pending: 0, stale: 0, unknown: 0 };
-  for (const id of ids) byClass[classOf(rows.get(id), states.files.get(id)?.all)]++;
-  const listingHolds = header2.runnerPartPending === true && (!fixed || files6 === null || listingMayChangeClosures(
-    store,
-    worktreeId,
-    header2.revision,
-    header2.refinedRevision,
-    ids.map((id) => rows.get(id))
-  ));
-  const classes = {
-    revision: header2.revision,
-    testFiles: ids.length,
-    byClass,
-    unlisted: listingHolds || header2.awaitingInstall === true
-  };
-  return { classes, ids, rows };
-}
-function verdictCode(verdict) {
-  if (classReason(verdict) !== null) return 3;
-  return failureCount(verdict.failures) > 0 ? 1 : 0;
+  const reading = reads2 === void 0 ? readCounted(store, worktreeId, files6, fixed) : readingOf(store, worktreeId, reads2, files6, fixed);
+  return verdictOf(reading).counts;
 }
 function selectionResult(read7) {
-  const none3 = (reason3) => ({ result: "none", reason: reason3 });
-  if (read7.outcome === "no-daemon") return none3("no-daemon");
-  if (read7.lapsed === true && read7.lapseCovered !== true) return none3("lapsed");
-  if (read7.outcome === "on-hold") return none3("on-hold");
-  if (read7.outcome === "slow") return none3("paused");
-  if (read7.outcome === "focused")
-    return read7.focusFailed === true ? { result: "fail" } : none3("focused");
-  if (read7.outcome === "unmatched") return none3(unmatchedReason(read7));
-  if (read7.outcome === "timeout" && unsynced(read7.sync, read7.verdict.revision, read7.snapshot)) {
-    return none3("unsynced");
-  }
-  const held4 = classReason(read7.verdict);
-  if (held4 !== null) return none3(held4);
-  if (read7.outcome === "timeout") return none3("pending");
-  if (failureCount(read7.verdict.failures) > 0) return { result: "fail" };
-  if (read7.notRun > 0) return none3("not-run");
-  if (read7.unmatched > 0) return none3("unmatched");
-  return { result: "pass" };
-}
-function unmatchedReason(read7) {
-  if (read7.notRun > 0) return "not-run";
-  return (read7.pendingDiscovery ?? 0) > 0 ? "unlisted" : "unmatched";
-}
-function resultCode(result) {
-  return result.result === "pass" ? 0 : result.result === "fail" ? 1 : 3;
+  return resultOf(read7.verdict, {
+    outcome: read7.outcome,
+    passReached: !unsynced(read7.sync, read7.verdict.revision, read7.snapshot),
+    ...read7.lapsed === void 0 ? {} : { lapsed: read7.lapsed },
+    ...read7.lapseCovered === void 0 ? {} : { lapseCovered: read7.lapseCovered },
+    ...read7.focusFailed === void 0 ? {} : { focusFailed: read7.focusFailed },
+    unmatched: read7.unmatched,
+    notRun: read7.notRun,
+    ...read7.pendingDiscovery === void 0 ? {} : { pendingDiscovery: read7.pendingDiscovery }
+  });
 }
 function unsynced(sync, revision, snapshot3 = false) {
   return !passReached(sync, revision, !snapshot3);
 }
-function classReason(verdict) {
-  if (verdict.unlisted) return "unlisted";
-  if (verdict.byClass.pending > 0) return "pending";
-  return verdict.byClass.current < verdict.testFiles ? "not-current" : null;
-}
 function noVerdictText(verdict) {
   const { byClass, revision } = verdict;
-  const reason3 = classReason(verdict);
+  const reason3 = gapOf(verdict);
   if (reason3 === "unlisted") {
     return `the runner has not listed the test files of revision ${revision} yet`;
   }
@@ -108909,12 +109030,9 @@ function noVerdictText(verdict) {
   return `${plural(missing2, "test file")} without a current result at revision ${revision} (${parts3.join(", ")})`;
 }
 function failuresText(failures) {
-  const total = failureCount(failures);
+  const total = failures.tests + failures.testFiles + (failures.setups ?? 0);
   if (total === 0) return "no known failures";
   return `${plural(total, "known failure")}: ${checkPartsText(failures, "that did not load")}`;
-}
-function failureCount(failures) {
-  return failures.tests + failures.testFiles + (failures.setups ?? 0);
 }
 function gapText2(status4) {
   const listed15 = status4.available ? status4.unknownTestFiles : void 0;
@@ -109734,9 +109852,9 @@ function answerOf(run10, texts2) {
   if (!texts2.every((t) => run10.texts.includes(t))) return void 0;
   const status4 = statusFocusedOf(run10, true);
   const same5 = run10.texts.every((t) => texts2.includes(t));
-  const { view, tally: tally3 } = same5 ? { view: status4, tally: focusedTally(status4) } : projected(status4, texts2);
+  const { view, tally: tally2 } = same5 ? { view: status4, tally: focusedTally(status4) } : projected(status4, texts2);
   if (!answeredRun(view)) return { run: view };
-  if (!tally3.atLeast || tally3.failed > 0) return { run: view, tally: tally3 };
+  if (!tally2.atLeast || tally2.failed > 0) return { run: view, tally: tally2 };
   if (!same5) return void 0;
   const kept6 = view.checks.length;
   return {
@@ -109902,8 +110020,8 @@ function fileLines(file, texts2, base) {
       ...focusedCheckLines(stored3.checks, 0, "  ")
     ];
   }
-  const { tally: tally3 } = file;
-  if (run10 === void 0 || tally3 === void 0) {
+  const { tally: tally2 } = file;
+  if (run10 === void 0 || tally2 === void 0) {
     const running4 = run10?.endedAt === null ? `; running since ${timeText(run10.startedAt)}` : "";
     return [`Focused: ${path}: no focused outcome yet${running4}`];
   }
@@ -109916,7 +110034,7 @@ function fileLines(file, texts2, base) {
   const took = focusedTookText(run10);
   const ended2 = run10.end === "completed" ? "" : `, ended ${run10.end}${run10.reason === null ? "" : ` (${run10.reason})`}`;
   const own2 = run10.collected === null ? "" : ` (${plural(run10.collected, "check")})`;
-  const count5 = tally3.total === null ? `at least ${plural(run10.checks.length, "check")}` : plural(tally3.total, "check");
+  const count5 = tally2.total === null ? `at least ${plural(run10.checks.length, "check")}` : plural(tally2.total, "check");
   return [
     `Focused: ${count5} of ${path} at revision ${run10.revision}, ${took}${ended2}; not the file's verdict.`,
     ...focusedCheckLines(run10.checks, run10.more, "  "),
@@ -114004,7 +114122,7 @@ function namedText(wait, now, command = "squeal", options = {}) {
 function namedClassLines(wait, command = "squeal") {
   if (wait.outcome === "unmatched") return [];
   const { unseen = [] } = wait;
-  if (wait.outcome === "settled" && verdictCode(wait.verdict) !== 3 && unseen.length === 0) {
+  if (wait.outcome === "settled" && codeOf(wait.verdict) !== 3 && unseen.length === 0) {
     return [];
   }
   const base = wait.selection.base;
@@ -115943,12 +116061,12 @@ function leftOutLoaders(files6, path) {
 function tallyScope(scope3) {
   const counts = /* @__PURE__ */ new Map();
   const count5 = (place2) => {
-    let tally3 = counts.get(place2.group);
-    if (tally3 === void 0) {
-      tally3 = { at: place2.at, files: 0, selected: 0, tests: 0 };
-      counts.set(place2.group, tally3);
+    let tally2 = counts.get(place2.group);
+    if (tally2 === void 0) {
+      tally2 = { at: place2.at, files: 0, selected: 0, tests: 0 };
+      counts.set(place2.group, tally2);
     }
-    return tally3;
+    return tally2;
   };
   let [listedAll, listedInScope] = [0, 0];
   return {
@@ -116055,7 +116173,7 @@ var UNMEASURED2 = {
   crap: null,
   loaders: { expected: [], measured: [] }
 };
-var gapOf = (gap) => ({ state: "incomplete", gap });
+var gapOf2 = (gap) => ({ state: "incomplete", gap });
 var stateOf2 = ({ state, gap }) => ({ state, gap });
 function coverageOf(fn, ev, ctx) {
   const { qualifiedName, occurrence } = fn.count;
@@ -116111,7 +116229,7 @@ function judge(fn, ctx) {
   return { row: report2(fn, measures2, stateOf2(out2)), evidence: out2.evidence, gap: out2.completeness };
 }
 function inError(fn) {
-  const notCounted = gapOf("not-counted");
+  const notCounted = gapOf2("not-counted");
   return { row: report2(fn, UNMEASURED2, notCounted), evidence: notCounted, gap: "not-counted" };
 }
 function headPaths(changed2) {
@@ -117475,8 +117593,8 @@ function runsHere(known4, ref3) {
 }
 async function tellSelection(tell, picked, changed2, context2) {
   if (tell === void 0) return;
-  const { scope: scope3, tally: tally3, known: known4, planned, excluded = () => false } = context2;
-  const leftOut3 = tally3?.evidence([]).leftOut ?? [];
+  const { scope: scope3, tally: tally2, known: known4, planned, excluded = () => false } = context2;
+  const leftOut3 = tally2?.evidence([]).leftOut ?? [];
   const summary = await summarize(picked, changed2, { scope: scope3, leftOut: leftOut3, known: known4, planned, excluded });
   tell(context2.children === true ? withChildren2(summary) : summary);
 }
@@ -117737,8 +117855,8 @@ async function collectEvidence(cwd, changed2, options) {
   const start2 = performance.now();
   const deadline = start2 + budgetSeconds * 1e3;
   const { paths } = changed2;
-  const tally3 = options.scope === void 0 ? null : tallyScope(options.scope);
-  const scoped2 = (files6, failures = []) => tally3 === null ? {} : { scope: tally3.evidence(files6, failures) };
+  const tally2 = options.scope === void 0 ? null : tallyScope(options.scope);
+  const scoped2 = (files6, failures = []) => tally2 === null ? {} : { scope: tally2.evidence(files6, failures) };
   if (paths.length === 0 && options.tests.length === 0) {
     return { testFiles: [], timedOut: false, budgetSeconds: options.budgetSeconds, ...scoped2([]) };
   }
@@ -117780,7 +117898,7 @@ async function collectEvidence(cwd, changed2, options) {
       durations: durations2,
       observed: options.observed
     }) : null;
-    const picked = await select(runners2, { paths, ...options }, tally3, narrowed2);
+    const picked = await select(runners2, { paths, ...options }, tally2, narrowed2);
     const held4 = await heldInContainer(picked, { children, note });
     const stored3 = await storedOf2(held4.unheld, options);
     const known4 = new Map([...held4.known, ...stored3]);
@@ -117799,7 +117917,7 @@ async function collectEvidence(cwd, changed2, options) {
       },
       inOrder3,
       changed2,
-      { ...options, tally: tally3, known: known4, planned }
+      { ...options, tally: tally2, known: known4, planned }
     );
     const gaps = tellClosures(lists, picked, note);
     const estimates = tellEstimates(
@@ -117838,7 +117956,7 @@ async function select(runners2, {
   tests: tests2,
   inputs: inputs2,
   observed: observed3
-}, tally3, narrowed2) {
+}, tally2, narrowed2) {
   const declared = inputs2 === void 0 || paths.length === 0 ? null : createDeclaredInputs(inputs2, paths);
   const named5 = /* @__PURE__ */ new Set([...paths, ...tests2]);
   const matched = /* @__PURE__ */ new Set();
@@ -117863,7 +117981,7 @@ async function select(runners2, {
     );
     for (const ref3 of byInputs) add3(ref3);
     const all2 = [...chosen.values()].sort(byPath);
-    const split6 = tally3?.split(kind, listed15, all2, new Set(tests2));
+    const split6 = tally2?.split(kind, listed15, all2, new Set(tests2));
     let [run10, leftOut3] = [split6?.run ?? all2, split6?.leftOut ?? []];
     if (narrow2 !== null) {
       const cut = await narrow2(kind, adapter, listed15, run10);
@@ -121081,9 +121199,9 @@ function verdictLine(report4) {
   const unusedText2 = unused === 0 ? [] : [`${plural(unused, "exception")} unused`];
   const parts3 = [...states, ...uncounted, ...unusedText2];
   const what = judged2 === 0 ? `No function changed ${against}` : `${plural(judged2, "changed function")} ${against}`;
-  const tally3 = parts3.length === 0 ? "" : `: ${parts3.join(", ")}`;
+  const tally2 = parts3.length === 0 ? "" : `: ${parts3.join(", ")}`;
   const notes = `${leftOutText(report4)}${narrowAndFailuresText(report4)}${omittedText(report4)}`;
-  return `Code gate: ${report4.verdict}${noGroupsText(report4)}. ${what}${tally3}.${notes}`;
+  return `Code gate: ${report4.verdict}${noGroupsText(report4)}. ${what}${tally2}.${notes}`;
 }
 function rerunLine(report4) {
   const { rerun } = report4.budget;
@@ -121276,7 +121394,7 @@ import { join as join97 } from "node:path";
 init_blob();
 var inPaths = (paths) => (path) => paths === null || paths.some((p) => p === "" || path === p || path.startsWith(`${p}/`));
 var key2 = (c) => JSON.stringify([c.path, c.qualifiedName, c.occurrence]);
-function countsOf4(code, worktreeId) {
+function countsOf5(code, worktreeId) {
   const read7 = /* @__PURE__ */ new Map();
   return (path) => {
     let functions = read7.get(path);
@@ -121380,7 +121498,7 @@ function notJudged(code, files6, states, behind2, uncountable) {
 function readCodeReport(main2, code, worktreeId, policy, options) {
   const keep = inPaths(options.paths);
   const files6 = code.files.list(worktreeId).filter((f) => keep(f.path));
-  const functionsOf = countsOf4(code, worktreeId);
+  const functionsOf = countsOf5(code, worktreeId);
   const states = code.states.list(worktreeId, { measure: "complexity" });
   const uncountable = uncountableFiles(code, worktreeId, files6);
   const behind2 = options.paths === null || options.root === void 0 ? /* @__PURE__ */ new Map() : behindOnDisk(options.root, files6, states, uncountable);
@@ -136374,7 +136492,7 @@ function endedLine(wait, verdict, none3) {
   if (why2 !== null) return none3(why2);
   const unmatched2 = wait.narrow?.unmatched ?? [];
   const nothing = unmatched2.length === 0 ? "" : `${unmatched2.join(", ")} ${unmatched2.length === 1 ? "selects" : "select"} no test file of any group`;
-  const code = verdictCode(verdict);
+  const code = codeOf(verdict);
   if (code === 0 && nothing !== "") return none3(nothing);
   const queued = Math.min(wait.queued, verdict.testFiles);
   return [
@@ -138276,7 +138394,7 @@ function compareSides(refs2, at2, now) {
 function exitCode(files6) {
   return files6.every((f) => f.change !== "unknown") ? 0 : 3;
 }
-function countsOf5(files6) {
+function countsOf6(files6) {
   const counts = { "pass -> fail": 0, "fail -> pass": 0, unchanged: 0, unknown: 0 };
   for (const f of files6) counts[f.change]++;
   return counts;
@@ -138329,7 +138447,7 @@ function formatAt(report4, nowMs, full = false) {
     lines.push(`no test file's closure holds ${path}, at ${at2} or now`);
   if (files6.folded) lines.push("`--full` lists every file; `--json` gives each file's states.");
   lines.push(...newFileLines(report4.files, report4.commit, full));
-  const c = countsOf5(report4.files);
+  const c = countsOf6(report4.files);
   const fixed = report4.files.filter(unchangeable).length;
   const apart = fixed === 0 ? "" : `, ${fixed} not selected`;
   lines.push(
@@ -138362,7 +138480,7 @@ function jsonAt(report4) {
     changed: report4.changed?.path ?? null,
     changedBy: report4.changed?.by ?? null,
     failure: report4.failure,
-    counts: countsOf5(report4.files),
+    counts: countsOf6(report4.files),
     // Row 023-35 (T2): `counts.unknown` keeps them; this splits them out.
     notSelected: notSelectedJson(report4.files),
     unmatched: report4.unmatched ?? [],
@@ -139024,7 +139142,7 @@ function checked(values, files6, json3) {
   const without2 = values.get("--without") ?? [];
   const kind = caseOf(one("--case"), env.list.length + without2.length > 0);
   if (typeof kind === "object" && kind !== null) return kind;
-  const counts = countsOf6(one("--timeout"), one("--repeat"));
+  const counts = countsOf7(one("--timeout"), one("--repeat"));
   if ("usage" in counts) return counts;
   const red = redErrorsOf(values.get("--red-error"));
   if ("usage" in red) return red;
@@ -139055,7 +139173,7 @@ function caseOf(kind, conditioned) {
   return kind;
 }
 var WHOLE2 = /^[1-9][0-9]*$/;
-function countsOf6(timeout, repeat) {
+function countsOf7(timeout, repeat) {
   if (timeout !== void 0 && !WHOLE2.test(timeout))
     return { usage: "--timeout takes whole seconds above 0" };
   if (repeat !== void 0 && !(WHOLE2.test(repeat) && Number(repeat) <= MAX_REPEAT))
@@ -139262,7 +139380,7 @@ function otherKeyOf(main2, isQueued, ref3, earlyRow, lateRow) {
   if (asked == null || stored3 == null || stored3 === asked) return void 0;
   return resultsAt(main2, ref3, stored3).length > 0 ? { stored: stored3, asked } : void 0;
 }
-function unlistedOf(main2, id, rows, openFailed, outageOf3) {
+function unlistedOf2(main2, id, rows, openFailed, outageOf3) {
   if (listingDone(main2, id)) return void 0;
   if (openFailed !== void 0) return { kind: "open failed", detail: openFailed };
   const facts = readRemoteFacts(main2, id);
@@ -139290,7 +139408,7 @@ function daemonOpenFacts(main2, input) {
   const rows = input.listing?.rows ?? input.rows ?? [];
   const byId2 = new Map(rows.map((row2) => [testFileId(row2.testFile), row2]));
   const lateRows = main2 === null || treeId === null ? [] : main2.testFileKeys.list(treeId);
-  const unlisted4 = main2 === null || treeId === null ? void 0 : unlistedOf(main2, treeId, lateRows, input.openFailed, input.outageOf);
+  const unlisted4 = main2 === null || treeId === null ? void 0 : unlistedOf2(main2, treeId, lateRows, input.openFailed, input.outageOf);
   const side = {
     source: "daemon",
     commit: input.commit,
@@ -140791,7 +140909,7 @@ function workGroups(sides, seconds7) {
     (side) => side.root === null || !existsSync91(side.root) ? null : bucketsOf(readPolicy(side.root), side)
   );
   const counts = read7.map(
-    (buckets, i3) => buckets === null ? null : countsOf7(buckets, sides[i3]?.done)
+    (buckets, i3) => buckets === null ? null : countsOf8(buckets, sides[i3]?.done)
   );
   const groups3 = sides.map((side, i3) => {
     const buckets = read7[i3];
@@ -140820,7 +140938,7 @@ function workGroups(sides, seconds7) {
   });
   return { groups: groups3, unknown: unknown3, doneIn };
 }
-function countsOf7(buckets, done) {
+function countsOf8(buckets, done) {
   const policy = buckets.values().next().value?.policy;
   if (done === void 0 || policy === void 0) return null;
   const view = groupView(policy);
@@ -141210,7 +141328,7 @@ function daemonFacts(main2, input) {
     ownOnly: refusalMap(asked.asks, (ask2) => ask2.ownOnly),
     ...readKnownStates(main2, treeId, asked.files)
   };
-  const unlisted4 = main2 === null || treeId === null ? void 0 : unlistedOf(main2, treeId, lateRows, asked.openFailed, input.outageOf);
+  const unlisted4 = main2 === null || treeId === null ? void 0 : unlistedOf2(main2, treeId, lateRows, asked.openFailed, input.outageOf);
   const side = {
     source: "daemon",
     commit: input.commit,
@@ -142422,7 +142540,7 @@ function formatProof(report4) {
     const control = controlLine(file, report4);
     if (control !== null) lines.push(`  ${control}`);
   }
-  const counts = countsOf8(report4.files);
+  const counts = countsOf9(report4.files);
   const parts3 = Object.entries(counts).map(([verdict, n]) => `${n} ${verdict}`);
   const used = `${(report4.usedMs / 1e3).toFixed(1)} s of the ${report4.timeoutSeconds} s budget`;
   lines.push(`${parts3.join(", ")}; ${report4.runs} run${report4.runs === 1 ? "" : "s"} (${used})`);
@@ -142440,7 +142558,7 @@ function controlLine(file, report4) {
   const how2 = `without them: ${endText2(file.control)}`;
   return reading === "not known" ? `without the conditions: ${endText2(file.control)}; not known whether red needs the conditions` : `${reading} (${how2})`;
 }
-function countsOf8(files6) {
+function countsOf9(files6) {
   const counts = {
     proven: 0,
     "not red": 0,
@@ -142496,7 +142614,7 @@ function jsonProof(report4) {
     notRun: report4.notRun,
     rerun: report4.rerun,
     checkoutMs: report4.checkoutMs,
-    counts: countsOf8(report4.files),
+    counts: countsOf9(report4.files),
     files: report4.files.map((file) => ({
       project: file.ref.project,
       path: file.ref.path,
@@ -142768,7 +142886,7 @@ async function withSide(input, body2) {
     beforeRemove,
     installTimeoutMs: Math.min(INSTALL_TIMEOUT_MS2, left)
   });
-  const refs2 = listed15 ? [...keyedRefs, ...unlistedOf2(input.files, keyedRefs)] : input.files;
+  const refs2 = listed15 ? [...keyedRefs, ...unlistedOf3(input.files, keyedRefs)] : input.files;
   const after3 = sideFacts({
     commit: side.code,
     keys,
@@ -142789,7 +142907,7 @@ async function withSide(input, body2) {
 async function runSide(input) {
   return withSide(input, (open8) => open8.run(open8.keyed.map((f) => f.ref)));
 }
-function unlistedOf2(named5, keyed) {
+function unlistedOf3(named5, keyed) {
   return named5.filter((ref3) => !keyed.some((k) => k.path === ref3.path));
 }
 
@@ -148280,7 +148398,7 @@ function checkpointVerdictLine(root, checkpoint2, outcome2, joined2, command, de
       const counts = owner2 === null ? files6 : `${files6}, ${verdict.testFiles - ran} already current, ${ran} ${by}`;
       return [
         `completed at revision ${verdict.revision}: ${failuresText(verdict.failures)}; ${counts}`,
-        verdictCode(verdict)
+        codeOf(verdict)
       ];
     }
   }
