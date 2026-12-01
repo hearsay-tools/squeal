@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.699";
+  if (true) return "0.1.700";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -103436,12 +103436,12 @@ function runCommand2(command, cwd, env) {
     let started2 = false;
     let settled3 = false;
     const child = spawn3(program, args2, { cwd, env, stdio: "inherit" });
-    const forward = (signal4) => child.kill(signal4);
-    for (const signal4 of FORWARDED) process.on(signal4, forward);
+    const forward2 = (signal4) => child.kill(signal4);
+    for (const signal4 of FORWARDED) process.on(signal4, forward2);
     const done = (result) => {
       if (settled3) return;
       settled3 = true;
-      for (const signal4 of FORWARDED) process.off(signal4, forward);
+      for (const signal4 of FORWARDED) process.off(signal4, forward2);
       resolve62(result);
     };
     child.once("spawn", () => {
@@ -114275,9 +114275,6 @@ function refusedLines(runs2) {
   });
 }
 
-// src/core/code/gate/session-base.ts
-init_glob();
-
 // src/core/code/gate/changed.ts
 init_head();
 init_compare();
@@ -114445,6 +114442,12 @@ init_runtime2();
 import { mkdtempSync as mkdtempSync8, rmSync as rmSync18 } from "node:fs";
 import { tmpdir as tmpdir9 } from "node:os";
 import { join as join93 } from "node:path";
+
+// src/core/code/gate/events.ts
+function hears(tell, kind) {
+  if (tell === void 0 || !tell.kinds.has(kind)) return void 0;
+  return (event2) => tell.to(event2);
+}
 
 // src/core/code/gate/lanes.ts
 init_load();
@@ -114990,13 +114993,14 @@ function whyText2(ended2, budgetEnded, base) {
 // src/core/code/gate/steps.ts
 async function storedOf2(picked, options) {
   const known4 = /* @__PURE__ */ new Map();
-  if (options.stored === void 0) return known4;
+  const stored3 = options.sources?.stored;
+  if (stored3 === void 0) return known4;
   for (const { runner, run: chosen } of picked) {
     if (chosen.length === 0) continue;
     if (runner.project !== void 0 && declaresPrepare(runner.project, options.prepares)) continue;
     const closure = (ref3) => runner.adapter.closure(ref3).catch(() => null);
     const environment = () => runner.adapter.environment();
-    for (const [ref3, evidence] of await options.stored(runner.kind, chosen, closure, environment)) {
+    for (const [ref3, evidence] of await stored3(runner.kind, chosen, closure, environment)) {
       known4.set(ref3, evidence);
     }
   }
@@ -115004,11 +115008,13 @@ async function storedOf2(picked, options) {
 }
 async function preparedBefore(runner, chosen, at2) {
   const { options } = at2;
+  const hearOutput = hears(options.tell, "prepare-output");
+  const output = hearOutput === void 0 ? () => {
+  } : (text3) => hearOutput({ kind: "prepare-output", text: text3 });
   const prepared = runner.project === void 0 ? null : await prepareEntry(
     runner.project,
     chosen.map((ref3) => ref3.path),
-    { ...at2, base: options.prepares, output: options.output ?? (() => {
-    }) }
+    { ...at2, base: options.prepares, output }
   );
   if (prepared === null) return { known: /* @__PURE__ */ new Map(), prepares: [], budgetEnded: false };
   const known4 = /* @__PURE__ */ new Map();
@@ -115020,9 +115026,15 @@ async function preparedBefore(runner, chosen, at2) {
   }
   return { known: known4, prepares: [prepared.run], budgetEnded: prepared.budgetEnded };
 }
-function tellEstimates(estimated, estimates, told2) {
+function tellEstimates(estimated, estimates, told2, wholeProjects2) {
   if (estimates.length === 0) return {};
-  estimated?.(estimates, told2.fit.leftSeconds, told2);
+  estimated?.({
+    kind: "estimated",
+    estimates,
+    leftSeconds: told2.fit.leftSeconds,
+    budget: told2,
+    wholeProjects: wholeProjects2
+  });
   return { estimates, ...told2.rerun === void 0 ? {} : { rerun: told2.rerun } };
 }
 async function tellRan(ran, run10) {
@@ -115165,16 +115177,28 @@ async function runOne({ pick, index: i3 }, files6, context2, suffix = "") {
     context2.deadline - performance.now()
   ) : null;
   const retrying = overloaded === null ? {} : { retrying: overloaded.files };
-  await tellRan(options.ran, { runner: runner.kind, files: files6, report: report4, records, ...retrying });
+  await tellRan(options.sources?.stores?.ran, {
+    runner: runner.kind,
+    files: files6,
+    report: report4,
+    records,
+    ...retrying
+  });
   const ran = [];
   for (const ref3 of files6) {
     const evidence = await evidenceOf5(runner, ref3, report4, records, context2.children);
     const started2 = evidence.completed || progress2.wasStarted(runner.kind, ref3);
     ran.push(started2 ? evidence : { ...evidence, notStarted: true });
   }
-  try {
-    options.ended?.(files6.map((ref3, i4) => ({ ref: ref3, evidence: ran[i4] })));
-  } catch {
+  const ended2 = hears(options.tell, "run-ended");
+  if (ended2 !== void 0) {
+    try {
+      ended2({
+        kind: "run-ended",
+        files: files6.map((ref3, i4) => ({ ref: ref3, evidence: ran[i4] }))
+      });
+    } catch {
+    }
   }
   return {
     runner: runner.kind,
@@ -115603,7 +115627,7 @@ async function collectEvidence(cwd, changed2, options) {
   if (root === null) throw new Error(`${cwd} is not inside a git worktree`);
   const provider = coverageProvider();
   if (provider === null) throw new Error(PROVIDER_MISSING_NOTE);
-  const note = options.note ?? (() => {
+  const note = forward(options.tell, "note", (text3) => ({ kind: "note", text: text3 })) ?? (() => {
   });
   const children = options.children === true;
   const format2 = await readObjectFormat(root);
@@ -115614,12 +115638,19 @@ async function collectEvidence(cwd, changed2, options) {
     for (const problem of problems) note(`${POLICY_FILE}: ${problem}`);
     const lists = /* @__PURE__ */ new Map();
     const closures = (project, files6) => lists.set(project, files6);
-    const keeping = options.ran !== void 0;
-    const { durations: durations2, overran } = options;
+    const keeping = options.sources?.stores !== void 0;
+    const { durations: durations2 } = options;
+    const overran = forward(options.tell, "overran", (file) => ({
+      kind: "overran",
+      file
+    }));
     const progress2 = new FileProgress({ budgetSeconds, since: start2, durations: durations2, overran });
     const slots2 = new SlotPool(policy.runner.tierSize).take;
     const started2 = progress2.started.bind(progress2);
-    const { teardown } = options;
+    const teardown = forward(options.tell, "teardown", (files6) => ({
+      kind: "teardown",
+      files: files6
+    }));
     const opening = { provider, temp, note, children, keeping, closures, slots: slots2, started: started2, teardown };
     await openRunners(options.adapters, root, policy, opening, runners2);
     const { tierSize } = policy.runner;
@@ -115638,9 +115669,24 @@ async function collectEvidence(cwd, changed2, options) {
     const { runs: runs2, told: told2 } = await fitRuns(order2, changed2, { ...options, deadline });
     const scheduled = new Set(runs2.flatMap((run10) => run10.files).map(testFileId));
     const planned = (ref3) => scheduled.has(testFileId(ref3));
-    await tellSelection(options.selected, inOrder3, changed2, { ...options, tally: tally3, known: known4, planned });
+    const hearSelected = hears(options.tell, "selected");
+    let summary;
+    await tellSelection(
+      hearSelected === void 0 ? void 0 : (toldSummary) => {
+        summary = toldSummary;
+        hearSelected({ kind: "selected", summary: toldSummary, changed: changed2 });
+      },
+      inOrder3,
+      changed2,
+      { ...options, tally: tally3, known: known4, planned }
+    );
     const gaps = tellClosures(lists, picked, note);
-    const estimates = tellEstimates(options.estimated, order2.estimates, told2);
+    const estimates = tellEstimates(
+      hears(options.tell, "estimated"),
+      order2.estimates,
+      told2,
+      summary?.wholeProjects ?? []
+    );
     const blobs = /* @__PURE__ */ new Map();
     const mapping = { format: format2, blobs, provider, children, note };
     const context2 = { root, deadline, note, options, children, temp, known: known4, mapping, progress: progress2 };
@@ -115651,7 +115697,10 @@ async function collectEvidence(cwd, changed2, options) {
       testFiles: [...testFiles3].sort(byRunnerAndPath),
       timedOut,
       budgetSeconds: options.budgetSeconds,
-      ...scoped2(await leftOutFiles(picked), await leftOutFailures(picked, options.leftOutStored)),
+      ...scoped2(
+        await leftOutFiles(picked),
+        await leftOutFailures(picked, options.sources?.stores?.leftOut)
+      ),
       ...prepares.length === 0 ? {} : { prepares },
       ...estimates,
       ...gaps,
@@ -115717,6 +115766,10 @@ function observedCandidates(listed15, paths, narrowed2, observed3) {
     (ref3) => observed3.directOf(ref3).some((path) => sources.has(path)) || observed3.readsOf(ref3).some((path) => sources.has(path))
   );
 }
+function forward(tell, kind, make) {
+  const hear = hears(tell, kind);
+  return hear === void 0 ? void 0 : (value) => hear(make(value));
+}
 function byPath(a, b) {
   return compare(a.path, b.path) || compare(a.project, b.project);
 }
@@ -115725,98 +115778,14 @@ function byRunnerAndPath(a, b) {
   return runner || compare(a.path, b.path);
 }
 
-// src/core/code/gate/durations.ts
-init_git_layout();
-init_observed();
-init_files();
-init_connection();
-init_open();
-init_paths();
-init_schema();
-init_store2();
-function storedDurations(root) {
-  const commonDir = resolveCommonDir(root);
-  if (commonDir === null) return null;
-  const paths = storePaths(commonDir);
-  const db = openReadOnly(paths.database, SCHEMA_VERSION);
-  if (db === null || db === "missing") return null;
-  const store = createStore(new Connection(db), SCHEMA_VERSION, paths);
-  const of = (ref3) => {
-    try {
-      const ms2 = durationOf(store.results.newestForTestFile(ref3));
-      return ms2 === null ? null : ms2 / 1e3;
-    } catch {
-      return null;
-    }
-  };
-  const sets2 = new ObservedSets(store);
-  const read7 = (paths2) => {
-    try {
-      return paths2();
-    } catch {
-      return [];
-    }
-  };
-  const observed3 = {
-    directOf: (ref3) => read7(() => sets2.directOf(ref3)),
-    readsOf: (ref3) => read7(() => sets2.of(ref3))
-  };
-  return { of, observed: observed3, close: () => store.close() };
-}
-
-// src/core/code/gate/policy.ts
-init_policy2();
-init_git();
-import { mkdtempSync as mkdtempSync9, rmSync as rmSync19, writeFileSync as writeFileSync14 } from "node:fs";
-import { tmpdir as tmpdir10 } from "node:os";
-import { join as join94 } from "node:path";
-async function loadBasePolicy(cwd, baseCommit) {
-  const text3 = await fileAt(cwd, baseCommit, POLICY_FILE);
-  const scratch = mkdtempSync9(join94(tmpdir10(), "squeal-gate-policy-"));
-  try {
-    if (text3 !== null) writeFileSync14(join94(scratch, POLICY_FILE), text3);
-    const { policy, problems } = loadPolicy(scratch);
-    const { complexity, coverage, crap } = policy;
-    const scope3 = readScope(policy);
-    const prepares = preparesOf2(policy.nodeTest);
-    return {
-      policy: {
-        complexityThreshold: complexity.threshold,
-        crapThreshold: crap.threshold,
-        coverageExclude: coverage.exclude,
-        include: complexity.include,
-        exclude: complexity.exclude,
-        maxFileBytes: complexity.maxFileBytes,
-        children: coverage.children,
-        scope: scope3.base,
-        ...prepares.size === 0 ? {} : { prepares },
-        ...declares(policy.inputs) ? { inputs: policy.inputs } : {}
-      },
-      problems: [...problems, ...scope3.problems]
-    };
-  } finally {
-    rmSync19(scratch, { recursive: true, force: true });
-  }
-}
-function declares(inputs2) {
-  return Array.isArray(inputs2) ? inputs2.length > 0 : Object.keys(inputs2).length > 0;
-}
-async function fileAt(cwd, commit, path) {
-  const out2 = await runGit(cwd, ["cat-file", "--batch"], { input: `${commit}:./${path}
-` });
-  const header2 = out2.slice(0, out2.indexOf("\n"));
-  if (!/^[0-9a-f]+ blob \d+$/.test(header2)) return null;
-  return out2.slice(header2.length + 1, -1);
-}
-
 // src/core/code/gate/run-log.ts
 init_policy2();
 init_git_layout();
 init_open();
 init_paths();
 import { randomUUID as randomUUID11 } from "node:crypto";
-import { cpSync as cpSync2, rmSync as rmSync20 } from "node:fs";
-import { join as join95 } from "node:path";
+import { cpSync as cpSync2, rmSync as rmSync19 } from "node:fs";
+import { join as join94 } from "node:path";
 var LOG_BUSY_TIMEOUT_MS = 2e3;
 function runLogKeeper(root, options) {
   const now = options.now ?? Date.now;
@@ -115831,7 +115800,7 @@ function runLogKeeper(root, options) {
     const store = openFor(commonDir, options.busyTimeoutMs ?? LOG_BUSY_TIMEOUT_MS);
     if (typeof store === "string") return notKept2(`the store did not open: ${store}`);
     const id = `gate-${randomUUID11()}`;
-    const path = join95(storePaths(commonDir).runsDir, id);
+    const path = join94(storePaths(commonDir).runsDir, id);
     try {
       let registered3;
       try {
@@ -115841,7 +115810,7 @@ function runLogKeeper(root, options) {
       }
       const unowned = copyOwned(store, id, run10.logDirs, path);
       if (unowned !== null) {
-        rmSync20(path, { recursive: true, force: true });
+        rmSync19(path, { recursive: true, force: true });
         return notKept2(unowned);
       }
       retention = registered3 ? { days: readPolicy(root).store.retentionDays } : "next-prune";
@@ -115933,6 +115902,93 @@ function timed(adapters, durations2) {
     vitest: async (options) => wrap2("vitest", await adapters.vitest(options)),
     nodeTest: async (project, options) => wrap2("node-test", await adapters.nodeTest(project, options))
   };
+}
+
+// src/core/code/gate/session-run.ts
+init_glob();
+
+// src/core/code/gate/durations.ts
+init_git_layout();
+init_observed();
+init_files();
+init_connection();
+init_open();
+init_paths();
+init_schema();
+init_store2();
+function storedDurations(root) {
+  const commonDir = resolveCommonDir(root);
+  if (commonDir === null) return null;
+  const paths = storePaths(commonDir);
+  const db = openReadOnly(paths.database, SCHEMA_VERSION);
+  if (db === null || db === "missing") return null;
+  const store = createStore(new Connection(db), SCHEMA_VERSION, paths);
+  const of = (ref3) => {
+    try {
+      const ms2 = durationOf(store.results.newestForTestFile(ref3));
+      return ms2 === null ? null : ms2 / 1e3;
+    } catch {
+      return null;
+    }
+  };
+  const sets2 = new ObservedSets(store);
+  const read7 = (paths2) => {
+    try {
+      return paths2();
+    } catch {
+      return [];
+    }
+  };
+  const observed3 = {
+    directOf: (ref3) => read7(() => sets2.directOf(ref3)),
+    readsOf: (ref3) => read7(() => sets2.of(ref3))
+  };
+  return { of, observed: observed3, close: () => store.close() };
+}
+
+// src/core/code/gate/policy.ts
+init_policy2();
+init_git();
+import { mkdtempSync as mkdtempSync9, rmSync as rmSync20, writeFileSync as writeFileSync14 } from "node:fs";
+import { tmpdir as tmpdir10 } from "node:os";
+import { join as join95 } from "node:path";
+async function loadBasePolicy(cwd, baseCommit) {
+  const text3 = await fileAt(cwd, baseCommit, POLICY_FILE);
+  const scratch = mkdtempSync9(join95(tmpdir10(), "squeal-gate-policy-"));
+  try {
+    if (text3 !== null) writeFileSync14(join95(scratch, POLICY_FILE), text3);
+    const { policy, problems } = loadPolicy(scratch);
+    const { complexity, coverage, crap } = policy;
+    const scope3 = readScope(policy);
+    const prepares = preparesOf2(policy.nodeTest);
+    return {
+      policy: {
+        complexityThreshold: complexity.threshold,
+        crapThreshold: crap.threshold,
+        coverageExclude: coverage.exclude,
+        include: complexity.include,
+        exclude: complexity.exclude,
+        maxFileBytes: complexity.maxFileBytes,
+        children: coverage.children,
+        scope: scope3.base,
+        ...prepares.size === 0 ? {} : { prepares },
+        ...declares(policy.inputs) ? { inputs: policy.inputs } : {}
+      },
+      problems: [...problems, ...scope3.problems]
+    };
+  } finally {
+    rmSync20(scratch, { recursive: true, force: true });
+  }
+}
+function declares(inputs2) {
+  return Array.isArray(inputs2) ? inputs2.length > 0 : Object.keys(inputs2).length > 0;
+}
+async function fileAt(cwd, commit, path) {
+  const out2 = await runGit(cwd, ["cat-file", "--batch"], { input: `${commit}:./${path}
+` });
+  const header2 = out2.slice(0, out2.indexOf("\n"));
+  if (!/^[0-9a-f]+ blob \d+$/.test(header2)) return null;
+  return out2.slice(header2.length + 1, -1);
 }
 
 // src/core/code/gate/with-stores.ts
@@ -117637,8 +117693,11 @@ async function keyFiles2(keying, files6) {
 
 // src/core/code/gate/with-stores.ts
 async function collectWithStores(root, env, changed2, options, keying, parts3 = [], rerunFailures = false) {
-  const note = options.note ?? (() => {
-  });
+  const hearNote = hears(options.tell, "note");
+  const note = hearNote === void 0 ? () => {
+  } : (text3) => hearNote({ kind: "note", text: text3 });
+  const hearDecided = hears(options.tell, "keep-decided");
+  const decided = hearDecided === void 0 ? void 0 : (so) => hearDecided({ kind: "keep-decided", so });
   const children = options.children === true;
   const refused = [];
   const fromParts = parts3.length === 0 ? void 0 : partsEvidence({
@@ -117664,19 +117723,20 @@ async function collectWithStores(root, env, changed2, options, keying, parts3 = 
     children,
     () => opened4,
     rerunFailures,
-    options.decided
+    decided
   );
   let evidence;
   try {
     const known4 = inOrder([fromParts, stored3?.stored]);
+    const sources = known4 === null ? void 0 : {
+      stored: known4,
+      // Spec 026 D5.1 + D17.3: left-out lookup and keep queue travel only with the stores (rule 3).
+      ...stored3 === null ? {} : { stores: { leftOut: stored3.peek, ran: stored3.ran } }
+    };
     evidence = await collectEvidence(root, changed2, {
       ...options,
       adapters: told(options.adapters, opened4),
-      ...known4 === null ? {} : { stored: known4 },
-      // Spec 026 D5.1: the left-out files' current stored failures are named, never run.
-      ...stored3 === null ? {} : { leftOutStored: stored3.peek },
-      // D17.3: each file a run completes is kept at its key, for the next run and a daemon.
-      ...stored3 === null ? {} : { ran: stored3.ran }
+      ...sources === void 0 ? {} : { sources }
     });
     if (refused.length > 0) evidence = { ...evidence, refused };
     const selected2 = evidence.testFiles.length;
@@ -117749,7 +117809,118 @@ function storedFiles(root, env, note, keying, children = false, runners2, rerunF
   });
 }
 
+// src/core/code/gate/session-run.ts
+var RANK2 = {
+  selected: 1,
+  estimated: 2,
+  "prepare-output": 3
+};
+function orderedStream(listen) {
+  let highest = null;
+  return (event2) => {
+    const rank4 = RANK2[event2.kind];
+    if (rank4 !== void 0) {
+      if (highest !== null && rank4 < highest.rank) {
+        throw new Error(`gate session: ${event2.kind} after ${highest.kind}`);
+      }
+      if (highest === null || rank4 > highest.rank) {
+        highest = { kind: event2.kind, rank: rank4 };
+      }
+    }
+    listen(event2);
+  };
+}
+async function runSession(plan2) {
+  const baseCommit = await mergeBase(plan2.root, plan2.ref);
+  const { policy, problems } = await loadBasePolicy(plan2.root, baseCommit);
+  for (const text3 of problems) {
+    plan2.listen({ kind: "policy-problem", commit: baseCommit, text: text3 });
+  }
+  const changed2 = await plan2.changed(baseCommit, policy);
+  const scope3 = resolveScope(policy.scope, plan2.groups, plan2.narrow);
+  if ("error" in scope3) return { kind: "scope-error", message: scope3.error };
+  const durations2 = storedDurations(plan2.root);
+  const env = plan2.env();
+  const options = collectOptionsOf(plan2, policy, scope3, durations2);
+  if (!plan2.store) {
+    try {
+      const evidence = await collectEvidence(plan2.root, changed2, options);
+      const done = { keep: async () => {
+      }, closeDurations: () => {
+      } };
+      return { kind: "collected", changed: changed2, policy, evidence, ...done };
+    } catch (error) {
+      return { kind: "collect-error", error };
+    } finally {
+      durations2?.close();
+    }
+  }
+  let collected;
+  try {
+    collected = await collectWithStores(
+      plan2.root,
+      env,
+      changed2,
+      options,
+      plan2.keying,
+      plan2.parts,
+      plan2.rerunFailures
+    );
+  } catch (error) {
+    durations2?.close();
+    return { kind: "collect-error", error };
+  }
+  if (plan2.closeDurations === "after-collect") durations2?.close();
+  return {
+    kind: "collected",
+    changed: changed2,
+    policy,
+    evidence: collected.evidence,
+    kept: collected.kept,
+    notKept: collected.notKept,
+    keep: collected.keep,
+    closeDurations: () => {
+      if (plan2.closeDurations === "by-caller") durations2?.close();
+    }
+  };
+}
+function collectOptionsOf(plan2, policy, scope3, durations2) {
+  const tell = { kinds: plan2.kinds, to: plan2.listen };
+  return {
+    tests: plan2.tests,
+    budgetSeconds: plan2.budgetSeconds,
+    adapters: plan2.adapters,
+    tell,
+    children: policy.children,
+    ...plan2.useDeclaredInputs && policy.inputs !== void 0 ? { inputs: policy.inputs } : {},
+    ...policy.prepares === void 0 ? {} : { prepares: policy.prepares },
+    scope: scope3,
+    ...plan2.narrow ? { narrow: true } : {},
+    ...plan2.excludeCoverage ? { excluded: createInputMatcher(policy.coverageExclude) } : {},
+    ...durations2 === null ? {} : { durations: durations2.of },
+    ...durations2 === null || !plan2.useObserved ? {} : { observed: durations2.observed },
+    ...plan2.rerun === void 0 ? {} : { rerun: plan2.rerun() },
+    ...plan2.keepLog === void 0 ? {} : { keepLog: plan2.keepLog },
+    ...seamsOf(plan2.seams?.())
+  };
+}
+function seamsOf(given2) {
+  if (given2 === void 0) return {};
+  return {
+    ...given2.hostLoad === void 0 ? {} : { hostLoad: given2.hostLoad },
+    ...given2.chunkFiles === void 0 ? {} : { chunkFiles: given2.chunkFiles }
+  };
+}
+
 // src/core/code/gate/session-base.ts
+var BASE_KINDS = /* @__PURE__ */ new Set([
+  "note",
+  "selected",
+  "estimated",
+  "prepare-output",
+  "overran",
+  "teardown"
+]);
 function narrow(changed2, paths) {
   if (paths.length === 0) return changed2;
   const inside2 = (path) => paths.some((p) => p === "" || path === p || path.startsWith(`${p}/`));
@@ -117766,105 +117937,61 @@ function narrow(changed2, paths) {
   };
 }
 async function runBaseSession(ask2, listen, report4) {
-  const emit = listen;
-  const inventory = await inventoryOf(ask2.root, ask2.ref, ask2.paths, emit);
-  if ("error" in inventory) return { refused: inventory.error, usage: false };
-  const { changed: changed2, policy } = inventory;
-  const scope3 = resolveScope(policy.scope, ask2.groups, ask2.narrow);
-  if ("error" in scope3) return { refused: scope3.error, usage: true };
+  const emit = orderedStream(listen);
   const durationsMs = {};
-  const durations2 = storedDurations(ask2.root);
   const note = (text3) => emit({ kind: "note", text: text3 });
   const logs = runLogKeeper(ask2.root, { note });
-  let whole = [];
-  const env = ask2.env();
-  const options = {
-    tests: ask2.tests,
-    budgetSeconds: ask2.budgetSeconds,
-    adapters: timed(ask2.runners.gate, durationsMs),
-    note,
-    ...fromBase2(policy),
-    scope: scope3,
-    ...ask2.narrow ? { narrow: true } : {},
-    // D15: a `prepare` command's output goes to stderr.
-    output: (text3) => emit({ kind: "prepare-output", text: text3 }),
-    // D14.4: the selection on stderr, after it and before the first run.
-    selected: (summary) => {
-      whole = summary.wholeProjects ?? [];
-      emit({ kind: "selected", summary, changed: changed2 });
-    },
-    excluded: createInputMatcher(policy.coverageExclude),
-    // D17.1: the estimate on stderr, after the stored lookup and before the first run.
-    ...durations2 === null ? {} : { durations: durations2.of },
-    // Row 026-21: `--narrow` counts stored direct marks and run reads as `run --base` does.
-    ...durations2 === null ? {} : { observed: durations2.observed },
-    estimated: (estimates, leftSeconds, budget2) => emit({ kind: "estimated", estimates, leftSeconds, budget: budget2, wholeProjects: whole }),
-    // Rows 020-45, 020-46: over what is left, one rerun command with a fitted --timeout.
-    rerun: ask2.rerunCommand(),
-    // Row 020-43: a file still running past its estimate, named once on stderr.
-    overran: (file) => emit({ kind: "overran", file }),
-    // #197: a run with a failed or unfinished file keeps its log where a daemon keeps its runs'.
-    keepLog: logs.keep,
-    // Row 020-50 (#207): the files of each worker Vitest timed out terminating, until its close.
-    teardown: (files6) => emit({ kind: "teardown", files: files6 }),
-    ...seams(ask2.seams?.())
-  };
-  const collected = await collectWithStores(
-    ask2.root,
-    env,
-    changed2,
-    options,
-    ask2.runners.keying,
-    ask2.parts,
-    ask2.rerunStoredFailures
-  ).catch((error) => error instanceof Error ? error : new Error(String(error))).finally(() => durations2?.close());
-  if (collected instanceof Error) {
-    return { refused: collected.message, usage: collected instanceof CollectUsageError };
+  let result;
+  try {
+    result = await runSession({
+      root: ask2.root,
+      ref: ask2.ref,
+      changed: async (_baseCommit, policy) => narrow(await changedFunctions(ask2.root, ask2.ref, policy), ask2.paths),
+      tests: ask2.tests,
+      groups: ask2.groups,
+      narrow: ask2.narrow,
+      useDeclaredInputs: true,
+      excludeCoverage: true,
+      useObserved: true,
+      budgetSeconds: ask2.budgetSeconds,
+      adapters: timed(ask2.runners.gate, durationsMs),
+      env: ask2.env,
+      keying: ask2.runners.keying,
+      store: true,
+      parts: ask2.parts,
+      rerunFailures: ask2.rerunStoredFailures,
+      closeDurations: "after-collect",
+      kinds: BASE_KINDS,
+      listen: (event2) => {
+        if (event2.kind !== "run-ended" && event2.kind !== "keep-decided") emit(event2);
+      },
+      rerun: ask2.rerunCommand,
+      keepLog: logs.keep,
+      ...ask2.seams === void 0 ? {} : { seams: ask2.seams }
+    });
+  } catch (error) {
+    if (error instanceof BaseRefError) return { refused: `--base ${error.message}`, usage: false };
+    throw error;
+  }
+  if (result.kind === "scope-error") return { refused: result.message, usage: true };
+  if (result.kind === "collect-error") {
+    const error = result.error instanceof Error ? result.error : new Error(String(result.error));
+    return { refused: error.message, usage: error instanceof CollectUsageError };
   }
   let reported2;
   try {
     reported2 = report4({
-      changed: changed2,
-      policy,
-      evidence: collected.evidence,
+      changed: result.changed,
+      policy: result.policy,
+      evidence: result.evidence,
       runMs: durationsMs,
       logRetention: logs.retention()
     });
   } catch (error) {
-    await collected.keep();
+    await result.keep();
     throw error;
   }
-  return { reported: reported2, keep: collected.keep };
-}
-function seams(given2) {
-  if (given2 === void 0) return {};
-  return {
-    ...given2.hostLoad === void 0 ? {} : { hostLoad: given2.hostLoad },
-    ...given2.chunkFiles === void 0 ? {} : { chunkFiles: given2.chunkFiles }
-  };
-}
-function fromBase2(policy) {
-  return {
-    // D12.1: how the runs collect.
-    children: policy.children,
-    // D3.1 (row 020-35): the declared inputs select too, as the daemon re-runs them.
-    ...policy.inputs === void 0 ? {} : { inputs: policy.inputs },
-    // D15: the node:test `prepare` commands.
-    ...policy.prepares === void 0 ? {} : { prepares: policy.prepares }
-  };
-}
-async function inventoryOf(root, ref3, paths, emit) {
-  try {
-    const baseCommit = await mergeBase(root, ref3);
-    const { policy, problems } = await loadBasePolicy(root, baseCommit);
-    for (const text3 of problems) {
-      emit({ kind: "policy-problem", commit: baseCommit, text: text3 });
-    }
-    return { changed: narrow(await changedFunctions(root, ref3, policy), paths), policy };
-  } catch (error) {
-    if (error instanceof BaseRefError) return { error: `--base ${error.message}` };
-    throw error;
-  }
+  return { reported: reported2, keep: result.keep };
 }
 
 // src/core/code/gate/session-files.ts
@@ -117915,7 +118042,15 @@ function replace(env) {
 }
 
 // src/core/code/gate/session-files.ts
+var OPTIONAL_KINDS = ["prepare-output", "run-ended", "keep-decided"];
+function kindsOf(hears2) {
+  return /* @__PURE__ */ new Set([
+    "note",
+    ...OPTIONAL_KINDS.filter((kind) => hears2 === void 0 || hears2.has(kind))
+  ]);
+}
 async function runFilesSession(ask2, listen) {
+  const emit = orderedStream(listen);
   const effective = effectiveEnvironment(ask2);
   if (effective !== null && ask2.store) {
     const allowlist = readPolicy(ask2.root).env.allowlist;
@@ -117926,61 +118061,50 @@ async function runFilesSession(ask2, listen) {
       );
     }
   }
-  return await withEnvironment(effective, () => runFiles(ask2, listen, process.env));
+  return await withEnvironment(effective, () => runFiles(ask2, emit, process.env));
 }
-async function runFiles(ask2, listen, env) {
-  const { root, budgetSeconds } = ask2;
-  const head2 = await mergeBase(root, "HEAD");
-  const { policy, problems } = await loadBasePolicy(root, head2);
-  for (const problem of problems) listen({ kind: "policy-problem", commit: head2, text: problem });
-  const scope3 = resolveScope(policy.scope, []);
-  if ("error" in scope3) throw new Error(scope3.error);
-  const durations2 = storedDurations(root);
-  const hears = (kind) => ask2.hears === void 0 || ask2.hears.has(kind);
-  const collect2 = {
+async function runFiles(ask2, emit, env) {
+  const result = await runSession({
+    root: ask2.root,
+    ref: "HEAD",
+    changed: (head2) => namedOnly(head2),
     tests: ask2.files,
-    budgetSeconds,
+    groups: [],
+    narrow: false,
+    useDeclaredInputs: false,
+    excludeCoverage: false,
+    useObserved: false,
+    budgetSeconds: ask2.budgetSeconds,
     adapters: ask2.runners.gate,
-    note: (text3) => listen({ kind: "note", text: text3 }),
-    children: policy.children,
-    // Files-only: no `inputs`, so no declared input selects a file (`temp-checkout.md` 5.2).
-    ...policy.prepares === void 0 ? {} : { prepares: policy.prepares },
-    scope: scope3,
-    ...hears("prepare-output") ? { output: (text3) => listen({ kind: "prepare-output", text: text3 }) } : {},
-    ...durations2 === null ? {} : { durations: durations2.of },
-    ...seamsOf(ask2.seams?.()),
-    ...hears("run-ended") ? { ended: (files6) => listen({ kind: "run-ended", files: files6 }) } : {},
-    ...hears("keep-decided") ? { decided: (so) => listen({ kind: "keep-decided", so }) } : {}
-  };
-  const changed2 = namedOnly(head2);
+    env: () => env,
+    keying: ask2.runners.keying,
+    store: ask2.store,
+    parts: [],
+    rerunFailures: ask2.rerunFailures,
+    closeDurations: "by-caller",
+    kinds: kindsOf(ask2.hears),
+    listen: (event2) => {
+      if (event2.kind === "policy-problem" || event2.kind === "note" || event2.kind === "prepare-output" || event2.kind === "run-ended" || event2.kind === "keep-decided") {
+        emit(event2);
+      }
+    },
+    ...ask2.seams === void 0 ? {} : { seams: ask2.seams }
+  });
+  if (result.kind === "scope-error") throw new Error(result.message);
+  if (result.kind === "collect-error") throw result.error;
+  if (!ask2.store) return { evidence: result.evidence };
   try {
-    if (!ask2.store) {
-      const evidence = await collectEvidence(root, changed2, collect2);
-      return { evidence };
-    }
-    const collected = await collectWithStores(
-      root,
-      env,
-      changed2,
-      collect2,
-      ask2.runners.keying,
-      [],
-      ask2.rerunFailures
-    );
-    await collected.keep();
-    const notKept2 = collected.notKept();
-    const kept6 = collected.kept();
-    return { evidence: collected.evidence, kept: kept6, notKept: notKept2 };
+    await result.keep();
+    const notKept2 = result.notKept?.();
+    const kept6 = result.kept?.();
+    return {
+      evidence: result.evidence,
+      ...kept6 === void 0 ? {} : { kept: kept6 },
+      ...notKept2 === void 0 ? {} : { notKept: notKept2 }
+    };
   } finally {
-    durations2?.close();
+    result.closeDurations();
   }
-}
-function seamsOf(given2) {
-  if (given2 === void 0) return {};
-  return {
-    ...given2.hostLoad === void 0 ? {} : { hostLoad: given2.hostLoad },
-    ...given2.chunkFiles === void 0 ? {} : { chunkFiles: given2.chunkFiles }
-  };
 }
 function namedOnly(head2) {
   return {
@@ -118217,7 +118341,6 @@ function descendantGroups(pid, table) {
 }
 
 // src/cli/code-gate-prerun.ts
-init_glob();
 init_text();
 
 // src/cli/code-gate-text-left-out.ts
@@ -118499,8 +118622,8 @@ async function relaunchGate(relaunch, args2, io, signals = process) {
     stdio: ["inherit", 2, "inherit", "pipe"],
     detached: true
   });
-  const forward = (signal4) => () => child.kill(signal4);
-  const listeners = FORWARDED2.map((signal4) => [signal4, forward(signal4)]);
+  const forward2 = (signal4) => () => child.kill(signal4);
+  const listeners = FORWARDED2.map((signal4) => [signal4, forward2(signal4)]);
   for (const [signal4, listener] of listeners) signals.on(signal4, listener);
   try {
     const exited2 = ended(child);
@@ -123477,9 +123600,9 @@ var CommitDesk = class {
   #forward;
   #forwardWake;
   /** `forwardWake`, row 023-94: a wake's way to the main thread; absent, a wake ends never. */
-  constructor(forward, forwardWake = () => {
+  constructor(forward2, forwardWake = () => {
   }) {
-    this.#forward = forward;
+    this.#forward = forward2;
     this.#forwardWake = forwardWake;
   }
   /** Row 023-94: forwards a wake to the main thread and answers its number at once. */
@@ -129853,12 +129976,12 @@ function run8(command, cwd, spawned) {
     let started2 = false;
     let settled3 = false;
     const child = spawn21(program, args2, { cwd, stdio: "inherit" });
-    const forward = (signal4) => child.kill(signal4);
-    for (const signal4 of FORWARDED3) process.on(signal4, forward);
+    const forward2 = (signal4) => child.kill(signal4);
+    for (const signal4 of FORWARDED3) process.on(signal4, forward2);
     const done = (result) => {
       if (settled3) return;
       settled3 = true;
-      for (const signal4 of FORWARDED3) process.off(signal4, forward);
+      for (const signal4 of FORWARDED3) process.off(signal4, forward2);
       resolve62(result);
     };
     child.once("spawn", () => {
@@ -148050,7 +148173,7 @@ function keyOf3(worktreeId, seq) {
 init_paths5();
 
 // src/core/store-process/queue.ts
-var RANK2 = { edit: 0, record: 1, prune: 2 };
+var RANK3 = { edit: 0, record: 1, prune: 2 };
 var WriteQueue = class {
   #byWorktree = /* @__PURE__ */ new Map();
   #arrivals = 0;
@@ -148126,7 +148249,7 @@ var WriteQueue = class {
   }
 };
 function before4(a, b) {
-  const rank4 = RANK2[a.kind] - RANK2[b.kind];
+  const rank4 = RANK3[a.kind] - RANK3[b.kind];
   return rank4 < 0 || rank4 === 0 && a.arrival < b.arrival;
 }
 
