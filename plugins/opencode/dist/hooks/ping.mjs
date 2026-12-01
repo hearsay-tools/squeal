@@ -2413,6 +2413,42 @@ function awaitSignal(boundMs) {
   return { commit, cancel: () => finish(false) };
 }
 
+// src/harness/shared/traits.ts
+function declareHarnessTraits(traits) {
+  for (const tool of traits.editTools) {
+    if (traits.readOnlyTools.has(tool)) {
+      throw new Error(`Harness trait tool "${tool}" cannot be both an edit and read-only tool`);
+    }
+  }
+  if (traits.waitingStop !== null) Object.freeze(traits.waitingStop);
+  return Object.freeze(traits);
+}
+
+// src/harness/opencode/traits.ts
+var OPENCODE_EDIT_TOOLS = /* @__PURE__ */ new Set(["edit", "write", "apply_patch"]);
+var OPENCODE_READ_ONLY_TOOLS = /* @__PURE__ */ new Set([
+  "read",
+  "grep",
+  "glob",
+  "list",
+  "webfetch",
+  "websearch",
+  "codesearch",
+  "todoread",
+  "todowrite",
+  "skill",
+  "question"
+]);
+var OPENCODE_TRAITS = declareHarnessTraits({
+  waitingStop: null,
+  registrationPrimer: false,
+  skill: false,
+  editTools: OPENCODE_EDIT_TOOLS,
+  readOnlyTools: OPENCODE_READ_ONLY_TOOLS,
+  shellTool: "bash",
+  beforeTool: "every-call"
+});
+
 // src/harness/opencode/bridge.ts
 function opencodeCommand(cli, node2 = process.execPath) {
   return `${shellWord(node2)} --disable-warning=ExperimentalWarning ${shellWord(cli)}`;
@@ -2421,13 +2457,9 @@ function bridgeDeps(module, host) {
   const cli = fileURLToPath(new URL("../cli/squeal.mjs", module));
   return {
     env: process.env,
+    harness: OPENCODE_TRAITS,
     cli,
     command: opencodeCommand(cli),
-    // Row 005-117: the primer is the system prompt's (D3): every answer that registers carries it
-    // in its own `primer` field when the plugin has none (`hooks.ts`), for the next request.
-    registrationPrimer: false,
-    // Row 005-126 (experiment): the OpenCode package ships no squeal skill.
-    skill: false,
     harnessProcess: () => findHarnessProcess({ ppid: host.pid })
   };
 }

@@ -1421,7 +1421,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.713";
+  if (true) return "0.1.714";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -14940,11 +14940,15 @@ function createDelivery(store, options) {
       promptTurn(store, consumer);
       return deliver(consumer, { heardFrom: true, liveness: true });
     }),
-    endTurn: (consumer, { atRevision, handoff = false } = {}) => unit(
+    endTurn: (consumer, { atRevision, handoff = false, waitFor } = {}) => unit(
       () => store.transaction(() => {
         if (store.consumers.get(consumer) === null) return true;
         if (!atLatest(consumer, atRevision)) return false;
         const states = store.knownStates.list(consumer.worktreeId);
+        if (waitFor === "pending") {
+          endTurn(store, consumer, states, [], handoff ? now() : null);
+          return true;
+        }
         const at = now();
         endTurn(
           store,
@@ -15398,6 +15402,9 @@ async function withContext(input, location2, deps, fn, overrides = {}) {
   } finally {
     if (!handed) context.close();
   }
+}
+function withHarness(deps, harness) {
+  return { ...deps, harness };
 }
 function isRegistered(context) {
   return context.store.consumers.get(context.consumer) !== null;
@@ -16678,13 +16685,15 @@ function daemonDown({ daemon }) {
 var STOP_SLOW_POLL_MS = 250;
 async function stopSlow(input, location2, deps) {
   if (input.agent_id !== void 0) return null;
+  const waiting = deps.harness.waitingStop;
+  if (waiting === null) return null;
   const required = stopRequired(readPolicy(location2.root));
   if (required === null) return null;
   const poll = deps.pollIntervalMs ?? STOP_SLOW_POLL_MS;
   return withContext(input, location2, deps, async (context) => {
     const version = deps.squealVersion ?? squealVersion();
     await context.write(
-      () => recordStopWait(context.store, context.consumer, input.harness, version)
+      () => recordStopWait(context.store, context.consumer, waiting.recordKey, version)
     );
     const { store, consumer } = context;
     if (readStopHolds(store, consumer) >= required.maxHolds) return null;
@@ -16803,7 +16812,7 @@ function isFork(input) {
 // src/harness/claude-code/hooks/stop-slow.ts
 var stopSlow2 = async (input, location2, deps) => {
   if (isFork(input)) return null;
-  const reason = await stopSlow({ ...input, harness: "claude-code" }, location2, deps);
+  const reason = await stopSlow(input, location2, deps);
   return reason === null ? null : { output: { decision: "block", reason } };
 };
 
@@ -17049,19 +17058,63 @@ function toolNames(calls) {
   return names3.every((n) => typeof n === "string") ? { tool_names: names3 } : {};
 }
 
+// src/harness/shared/traits.ts
+function declareHarnessTraits(traits) {
+  for (const tool of traits.editTools) {
+    if (traits.readOnlyTools.has(tool)) {
+      throw new Error(`Harness trait tool "${tool}" cannot be both an edit and read-only tool`);
+    }
+  }
+  if (traits.waitingStop !== null) Object.freeze(traits.waitingStop);
+  return Object.freeze(traits);
+}
+
+// src/harness/claude-code/traits.ts
+var CLAUDE_CODE_EDIT_TOOLS = /* @__PURE__ */ new Set([
+  "Edit",
+  "Write",
+  "NotebookEdit"
+]);
+var CLAUDE_CODE_READ_ONLY_TOOLS = /* @__PURE__ */ new Set([
+  "Read",
+  "Grep",
+  "Glob",
+  "LS",
+  "NotebookRead",
+  "WebFetch",
+  "WebSearch",
+  "TodoWrite",
+  "BashOutput",
+  "KillShell",
+  "ExitPlanMode",
+  "AskUserQuestion",
+  "ListMcpResourcesTool",
+  "ReadMcpResourceTool"
+]);
+var CLAUDE_CODE_TRAITS = declareHarnessTraits({
+  waitingStop: { recorded: true, recordKey: "claude-code" },
+  registrationPrimer: true,
+  skill: true,
+  editTools: CLAUDE_CODE_EDIT_TOOLS,
+  readOnlyTools: CLAUDE_CODE_READ_ONLY_TOOLS,
+  shellTool: "Bash",
+  beforeTool: "every-call"
+});
+
 // src/harness/claude-code/run.ts
 var SILENT = { stdout: "", stderr: "", exitCode: 0 };
 var PROJECT_DIR_FALLBACK = /* @__PURE__ */ new Set(["session-end"]);
 async function runHandler(name2, handler, stdin, deps) {
+  const resolved = withHarness(deps, CLAUDE_CODE_TRAITS);
   try {
     const input = parseHookInput(stdin);
     if (input === null) return SILENT;
-    const location2 = sessionLocation(input, name2 === "session-start", deps.sessionRoots) ?? projectDir2(name2, deps);
+    const location2 = sessionLocation(input, name2 === "session-start", resolved.sessionRoots) ?? projectDir2(name2, resolved);
     if (location2 === null) return SILENT;
-    if (name2 === "session-end") forgetRoot(input, deps.sessionRoots);
-    const outcome = await handler(input, location2, deps);
+    if (name2 === "session-end") forgetRoot(input, resolved.sessionRoots);
+    const outcome = await handler(input, location2, resolved);
     if (input.hook_event_name === "SubagentStop" && !blocks(outcome?.output)) {
-      forgetRoot(input, deps.sessionRoots);
+      forgetRoot(input, resolved.sessionRoots);
     }
     if (outcome === null) return SILENT;
     return {
@@ -17070,8 +17123,8 @@ async function runHandler(name2, handler, stdin, deps) {
       exitCode: outcome.exitCode ?? 0
     };
   } catch (error) {
-    deps.handOff?.abandon();
-    if (deps.env.SQUEAL_HOOK_DEBUG === "1") {
+    resolved.handOff?.abandon();
+    if (resolved.env.SQUEAL_HOOK_DEBUG === "1") {
       return { ...SILENT, stderr: `squeal ${name2} hook: ${String(error)}
 ` };
     }
@@ -17096,6 +17149,7 @@ async function runMain(name2, handler, overrides = {}) {
   const handOff = new HandOff();
   const result = await runHandler(name2, handler, stdin, {
     env: process.env,
+    harness: CLAUDE_CODE_TRAITS,
     handOff,
     sessionRoots: sessionRootFiles(process.env),
     // Bundled, this module is dist/<hook>.mjs and the CLI dist/cli/squeal.mjs (review wave 3, B1).

@@ -5202,7 +5202,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.713";
+  if (true) return "0.1.714";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -16552,11 +16552,15 @@ function createDelivery(store, options) {
       promptTurn(store, consumer);
       return deliver(consumer, { heardFrom: true, liveness: true });
     }),
-    endTurn: (consumer, { atRevision, handoff = false } = {}) => unit(
+    endTurn: (consumer, { atRevision, handoff = false, waitFor } = {}) => unit(
       () => store.transaction(() => {
         if (store.consumers.get(consumer) === null) return true;
         if (!atLatest(consumer, atRevision)) return false;
         const states = store.knownStates.list(consumer.worktreeId);
+        if (waitFor === "pending") {
+          endTurn(store, consumer, states, [], handoff ? now() : null);
+          return true;
+        }
         const at = now();
         endTurn(
           store,
@@ -17002,6 +17006,9 @@ async function withContext(input, location2, deps, fn, overrides = {}) {
   } finally {
     if (!handed) context.close();
   }
+}
+function withHarness(deps, harness) {
+  return { ...deps, harness };
 }
 function isRegistered(context) {
   return context.store.consumers.get(context.consumer) !== null;
@@ -17501,7 +17508,8 @@ function stopRules(context, project, input, deps) {
   const main = consumer.agentId === MAIN_AGENT;
   const holds2 = budget(context, required, stopHookActive);
   const version = deps.squealVersion ?? squealVersion();
-  const elsewhere = main && (input.harness === "antigravity" || stopWaitRuns(store, consumer, input.harness, version));
+  const waiting = deps.harness.waitingStop;
+  const elsewhere = main && waiting !== null && (!waiting.recorded || stopWaitRuns(store, consumer, waiting.recordKey, version));
   const decides = holds2 !== null && !elsewhere;
   const others = othersBlock(project);
   const failing = holds2 !== null && holds2.required.lintGroups.length > 0;
@@ -17526,15 +17534,18 @@ function othersBlock(project) {
 }
 var STOP_RECORD_WAIT_MS = 500;
 var STOP_RECORD_POLL_MS = 25;
-async function waitingEntryRecorded(context, harness, deps, deadline) {
+async function waitingEntryRecorded(context, deps, deadline) {
   const { store, consumer } = context;
-  if (harness === "pi" || harness === "antigravity" || consumer.agentId !== MAIN_AGENT) {
+  const waiting = deps.harness.waitingStop;
+  if (waiting === null || !waiting.recorded || consumer.agentId !== MAIN_AGENT) {
     return false;
   }
   if (readStopHolds(store, consumer) > 0) return false;
   const version = deps.squealVersion ?? squealVersion();
   for (; ; ) {
-    if (readTransaction(store, () => stopWaitRuns(store, consumer, harness, version))) return true;
+    if (readTransaction(store, () => stopWaitRuns(store, consumer, waiting.recordKey, version))) {
+      return true;
+    }
     if (context.prepared?.pending === true) return false;
     const left = deadline - performance.now();
     if (left <= 0) return false;
@@ -17721,7 +17732,7 @@ function stopTurn(input, location2, deps) {
       }
       const rules = {
         read: () => stopRules(context, project, input, deps),
-        recorded: () => waitingEntryRecorded(context, input.harness, deps, recordBy)
+        recorded: () => waitingEntryRecorded(context, deps, recordBy)
       };
       if (rules.read().required !== null) {
         await readTree(context, Math.min(NO_EDIT_GIT_TIMEOUT_MS, gitBy - performance.now()));
@@ -17870,7 +17881,7 @@ var stop = async (input, location2, deps) => {
     return null;
   }
   const outcome = await stopTurn(
-    { ...input, stopHookActive: input.stop_hook_active === true, harness: "claude-code" },
+    { ...input, stopHookActive: input.stop_hook_active === true },
     location2,
     deps
   );
@@ -18121,19 +18132,63 @@ function toolNames(calls) {
   return names3.every((n) => typeof n === "string") ? { tool_names: names3 } : {};
 }
 
+// src/harness/shared/traits.ts
+function declareHarnessTraits(traits) {
+  for (const tool of traits.editTools) {
+    if (traits.readOnlyTools.has(tool)) {
+      throw new Error(`Harness trait tool "${tool}" cannot be both an edit and read-only tool`);
+    }
+  }
+  if (traits.waitingStop !== null) Object.freeze(traits.waitingStop);
+  return Object.freeze(traits);
+}
+
+// src/harness/claude-code/traits.ts
+var CLAUDE_CODE_EDIT_TOOLS = /* @__PURE__ */ new Set([
+  "Edit",
+  "Write",
+  "NotebookEdit"
+]);
+var CLAUDE_CODE_READ_ONLY_TOOLS = /* @__PURE__ */ new Set([
+  "Read",
+  "Grep",
+  "Glob",
+  "LS",
+  "NotebookRead",
+  "WebFetch",
+  "WebSearch",
+  "TodoWrite",
+  "BashOutput",
+  "KillShell",
+  "ExitPlanMode",
+  "AskUserQuestion",
+  "ListMcpResourcesTool",
+  "ReadMcpResourceTool"
+]);
+var CLAUDE_CODE_TRAITS = declareHarnessTraits({
+  waitingStop: { recorded: true, recordKey: "claude-code" },
+  registrationPrimer: true,
+  skill: true,
+  editTools: CLAUDE_CODE_EDIT_TOOLS,
+  readOnlyTools: CLAUDE_CODE_READ_ONLY_TOOLS,
+  shellTool: "Bash",
+  beforeTool: "every-call"
+});
+
 // src/harness/claude-code/run.ts
 var SILENT = { stdout: "", stderr: "", exitCode: 0 };
 var PROJECT_DIR_FALLBACK = /* @__PURE__ */ new Set(["session-end"]);
 async function runHandler(name2, handler, stdin, deps) {
+  const resolved = withHarness(deps, CLAUDE_CODE_TRAITS);
   try {
     const input = parseHookInput(stdin);
     if (input === null) return SILENT;
-    const location2 = sessionLocation(input, name2 === "session-start", deps.sessionRoots) ?? projectDir2(name2, deps);
+    const location2 = sessionLocation(input, name2 === "session-start", resolved.sessionRoots) ?? projectDir2(name2, resolved);
     if (location2 === null) return SILENT;
-    if (name2 === "session-end") forgetRoot(input, deps.sessionRoots);
-    const outcome = await handler(input, location2, deps);
+    if (name2 === "session-end") forgetRoot(input, resolved.sessionRoots);
+    const outcome = await handler(input, location2, resolved);
     if (input.hook_event_name === "SubagentStop" && !blocks(outcome?.output)) {
-      forgetRoot(input, deps.sessionRoots);
+      forgetRoot(input, resolved.sessionRoots);
     }
     if (outcome === null) return SILENT;
     return {
@@ -18142,8 +18197,8 @@ async function runHandler(name2, handler, stdin, deps) {
       exitCode: outcome.exitCode ?? 0
     };
   } catch (error) {
-    deps.handOff?.abandon();
-    if (deps.env.SQUEAL_HOOK_DEBUG === "1") {
+    resolved.handOff?.abandon();
+    if (resolved.env.SQUEAL_HOOK_DEBUG === "1") {
       return { ...SILENT, stderr: `squeal ${name2} hook: ${String(error)}
 ` };
     }
@@ -18168,6 +18223,7 @@ async function runMain(name2, handler, overrides = {}) {
   const handOff = new HandOff();
   const result = await runHandler(name2, handler, stdin, {
     env: process.env,
+    harness: CLAUDE_CODE_TRAITS,
     handOff,
     sessionRoots: sessionRootFiles(process.env),
     // Bundled, this module is dist/<hook>.mjs and the CLI dist/cli/squeal.mjs (review wave 3, B1).

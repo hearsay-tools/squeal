@@ -1426,18 +1426,136 @@ function isNumber2(value) {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-// src/core/store/mark.ts
-import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync as readFileSync2,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from "node:fs";
-import { join as join3 } from "node:path";
+// src/core/lint/surface/format.ts
+var NAMED_RULES = 3;
+var lineOf = (text2) => (text2.split("\n")[0] ?? "").trim();
+var firstLine = (text2) => lineOf(text2).replace(/\.$/, "");
+var ruleOf = (f) => f.rule ?? lineOf(f.message);
+function byRule(sign, findings) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const f of findings) counts.set(ruleOf(f), (counts.get(ruleOf(f)) ?? 0) + 1);
+  const named2 = [...counts].slice(0, NAMED_RULES).map(([rule, n]) => `${sign}${n} ${rule}`);
+  const rest = [...counts.values()].slice(NAMED_RULES).reduce((a, n) => a + n, 0);
+  return rest === 0 ? named2 : [...named2, `${sign}${rest} more`];
+}
+var LINT_STALE = "an input changed since it was linted; linting resumes when the agent is idle";
+var findingsWords = (n) => n === null ? "findings not stored" : plural(n, "finding");
+var lintSubject = (entry2) => entry2.tool === void 0 ? entry2.path : `${entry2.path} (${entry2.tool})`;
+function lintEntryLine(entry2) {
+  switch (entry2.kind) {
+    case "first-seen-fail":
+    case "pass-to-fail":
+    case "fail-changed": {
+      const stale = entry2.stale === true ? ` (${LINT_STALE})` : "";
+      const [only] = entry2.added;
+      const message = only?.rule != null && entry2.added.length === 1 && entry2.removed.length === 0 ? ` (${lineOf(only.message)})` : "";
+      const rules = [...byRule("+", entry2.added), ...byRule("-", entry2.removed)];
+      return `FAIL lint: ${lintSubject(entry2)}: ${findingsWords(entry2.findings)}${stale}${rules.map((r) => `, ${r}`).join("")}${message}`;
+    }
+    case "fail-to-pass":
+      return `PASS lint: ${lintSubject(entry2)}: no findings`;
+    case "removed":
+      return `RESOLVED lint: ${lintSubject(entry2)}: deleted or no longer linted`;
+  }
+}
+function lintSummaryLine(summary, command) {
+  const stale = summary.stale === 0 ? "" : `, ${summary.stale} stale`;
+  const files2 = `${plural(summary.failing, "file")} with findings`;
+  return summary.reason === "config" ? `Lint config changed: ${files2} now${stale}; ${command} lint lists them.` : `Lint: ${files2}${stale}; ${command} lint lists them.`;
+}
+var lintFailedLine = (reason) => `Lint: unknown: ${firstLine(reason)}.`;
+var lintOffLine = (reason) => `Lint: off: ${firstLine(reason)}.`;
+function lintLines(news, command) {
+  return [
+    ...news.summary === void 0 ? [] : [lintSummaryLine(news.summary, command)],
+    ...news.entries.map(lintEntryLine),
+    ...news.more === 0 ? [] : [
+      `and ${news.more} more lint ${news.more === 1 ? "change" : "changes"}; ${command} lint --changed lists them.`
+    ],
+    ...news.failed === void 0 ? [] : [lintFailedLine(news.failed)],
+    ...news.off === void 0 ? [] : [lintOffLine(news.off)]
+  ];
+}
+var lintChanges = (news) => news.entries.length + news.more;
+function lintTitleWords(news) {
+  const changes = lintChanges(news);
+  return changes === 0 ? null : `${changes} lint ${changes === 1 ? "change" : "changes"}`;
+}
+var lintingWords = ({ done, total, cpuWait }) => (total === 0 ? "linting has not started" : `linting, ${done} of ${plural(total, "file")}`) + (cpuWait === void 0 ? "" : `; ${cpuWaitWords(cpuWait)}`);
+function cpuWaitWords({ busy: busy2, limit, cause }) {
+  if (cause === "share") return "waiting for this worktree's share of the worker pool";
+  if (cause === "queue") return "waiting in line for a free worker of the pool";
+  const busyWords = busy2 === null ? "" : `${Math.round(busy2)} busy, `;
+  return `waiting for CPU (${busyWords}limit ${Math.round(limit * 100) / 100})`;
+}
+function lintRegistrationLine(reg, command) {
+  if (reg.off !== void 0) return lintOffLine(reg.off);
+  if (reg.unreadable !== void 0) {
+    return `Lint: unknown: the lint store cannot be read: ${firstLine(reg.unreadable)}.`;
+  }
+  if (reg.failed !== void 0) return lintFailedLine(reg.failed);
+  if (reg.linting !== void 0) return `Lint: ${lintingWords(reg.linting)}.`;
+  const stale = reg.stale === 0 ? "" : `, ${reg.stale} stale`;
+  return `Lint: ${plural(reg.failing, "file")} with findings${stale}; ${command} lint lists them.`;
+}
+
+// src/core/types/daemon.ts
+var DAEMON_SOCKET_TIMEOUT_MS = 100;
+function daemonIncarnation(daemon) {
+  if (daemon?.token === void 0) return null;
+  return `${daemon.squealVersion}@${daemon.startedAt}#${daemon.token}`;
+}
+
+// src/core/store/paths.ts
+import { basename, dirname, join as join2 } from "node:path";
+function storePaths(commonDir) {
+  const dir = join2(commonDir, "squeal");
+  return {
+    dir,
+    database: join2(dir, "store.sqlite"),
+    runsDir: join2(dir, "runs"),
+    locksDir: join2(dir, "locks")
+  };
+}
+function lockFileFor(commonDir, worktreeId) {
+  return join2(storePaths(commonDir).locksDir, `${worktreeId}.sqlite`);
+}
+function daemonLogFor(commonDir, worktreeId) {
+  return join2(storePaths(commonDir).dir, "logs", `daemon-${worktreeId}.log`);
+}
+
+// src/core/presence/heartbeat.ts
+var HEARTBEAT_GRACE_INTERVALS = 2;
+var DAEMON_START_GRACE_MS = 1e4;
+var DAEMON_START_SLOW_MS = 6 * DAEMON_START_GRACE_MS;
+var LATE_HEARTBEAT_NEWS_MS = 6e4;
+function heartbeatGraceMs(intervalMs) {
+  return HEARTBEAT_GRACE_INTERVALS * intervalMs;
+}
+function heartbeatAge(record2, now) {
+  return now - record2.heartbeatAt;
+}
+function heartbeatFresh(record2, now) {
+  return heartbeatAge(record2, now) <= heartbeatGraceMs(record2.heartbeatIntervalMs);
+}
+function lastHeartbeat(row) {
+  return row?.daemon?.heartbeatAt ?? row?.lastHeartbeatAt ?? null;
+}
+function daemonLiveness(record2, now, lastHeartbeatAt = null) {
+  if (record2 === null) return { state: "down", since: lastHeartbeatAt };
+  if (heartbeatFresh(record2, now)) return { state: "alive", lastHeartbeatAt: record2.heartbeatAt };
+  return { state: "down", since: record2.heartbeatAt };
+}
+function worktreeLiveness(worktree, now) {
+  return daemonLiveness(worktree?.daemon ?? null, now, worktree?.lastHeartbeatAt ?? null);
+}
+
+// src/core/presence/marks.ts
+import { existsSync, readFileSync as readFileSync3, statSync } from "node:fs";
+
+// src/core/daemon/lock.ts
+import { mkdirSync } from "node:fs";
+import { dirname as dirname2 } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // src/core/store/connection.ts
@@ -1556,339 +1674,214 @@ function isBusy(error) {
   return typeof code === "number" && [5, 6].includes(code & 255);
 }
 
-// src/core/store/paths.ts
-import { basename, dirname, join as join2 } from "node:path";
-function storePaths(commonDir) {
-  const dir = join2(commonDir, "squeal");
+// src/core/daemon/test-pause.ts
+import { channel } from "node:diagnostics_channel";
+var TEST_PAUSE_CHANNEL = "squeal:test-pause";
+var pauses = channel(TEST_PAUSE_CHANNEL);
+
+// src/core/daemon/lock.ts
+function acquireDaemonLock(path) {
+  const db = lockDatabase(path);
+  let lock2;
+  try {
+    lock2 = tryLock(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  if (lock2 === null) db.close();
+  return lock2;
+}
+function lockDatabase(path) {
+  mkdirSync(dirname2(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA busy_timeout = 0");
+    db.exec("PRAGMA locking_mode = EXCLUSIVE");
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return db;
+}
+function tryLock(db) {
+  try {
+    db.exec("BEGIN EXCLUSIVE");
+  } catch (error) {
+    if (isBusy(error)) return null;
+    throw error;
+  }
+  let held = true;
   return {
-    dir,
-    database: join2(dir, "store.sqlite"),
-    runsDir: join2(dir, "runs"),
-    locksDir: join2(dir, "locks")
+    release() {
+      if (!held) return;
+      held = false;
+      try {
+        db.exec("ROLLBACK");
+      } finally {
+        db.close();
+      }
+    }
   };
 }
-function lockFileFor(commonDir, worktreeId) {
-  return join2(storePaths(commonDir).locksDir, `${worktreeId}.sqlite`);
-}
-function daemonLogFor(commonDir, worktreeId) {
-  return join2(storePaths(commonDir).dir, "logs", `daemon-${worktreeId}.log`);
-}
 
-// src/core/store/mark.ts
-var MARK_FINDERS = ["full-check", "daemon", "hook", "unknown"];
-var RECOVERY_LOCK = "store-recovery.sqlite";
-function withRecoveryLock(paths, busyMs, fn) {
-  mkdirSync(paths.locksDir, { recursive: true });
-  const lock2 = new DatabaseSync(join3(paths.locksDir, RECOVERY_LOCK));
-  try {
-    lock2.exec(`PRAGMA busy_timeout = ${Math.max(busyMs, 1e4)}`);
-    lock2.exec("BEGIN EXCLUSIVE");
-    return fn();
-  } finally {
-    rollback(lock2);
-    lock2.close();
-  }
-}
-function markUnder(commonDir, file, mark, waitMs) {
-  const paths = storePaths(commonDir);
-  mkdirSync(paths.locksDir, { recursive: true });
-  const lock2 = new DatabaseSync(join3(paths.locksDir, RECOVERY_LOCK));
-  try {
-    lock2.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.round(waitMs))}`);
-    try {
-      lock2.exec("BEGIN EXCLUSIVE");
-    } catch (error) {
-      if ([5, 6].includes((error.errcode ?? 0) & 255)) return "busy";
-      throw error;
-    }
-    const at = statSync(paths.database, { throwIfNoEntry: false });
-    if (at === void 0 || at.dev !== file.dev || at.ino !== file.ino) return "replaced";
-    dropStaleMark(paths.database);
-    if (currentMark(paths.database) !== null) return "kept";
-    const named2 = { ...mark, file: { dev: file.dev, ino: file.ino } };
-    writeFileSync(markPath(paths.database), JSON.stringify(named2), { flag: "wx" });
-    return "marked";
-  } finally {
-    rollback(lock2);
-    lock2.close();
-  }
-}
-function markPath(database) {
-  return `${database}.check-failed`;
-}
-function currentMark(database) {
-  const mark = readMark(markPath(database));
-  return mark === null || names2(mark, database) ? mark : null;
-}
-function dropStaleMark(database) {
-  const path = markPath(database);
-  const mark = readMark(path);
-  if (mark === null || names2(mark, database)) return;
-  const aside = `${path}.stale-${randomUUID()}`;
-  try {
-    renameSync(path, aside);
-  } catch {
-    return;
-  }
-  const moved = readMark(aside);
-  if (moved !== null && names2(moved, database) && !existsSync(path)) renameSync(aside, path);
-  else rmSync(aside, { force: true });
-}
-function names2(mark, database) {
-  if (mark.file === void 0) return true;
-  const stat = statSync(database, { throwIfNoEntry: false });
-  return stat !== void 0 && stat.dev === mark.file.dev && stat.ino === mark.file.ino;
-}
-function readMark(path) {
+// src/core/daemon/terminate.ts
+import { readdirSync, readFileSync as readFileSync2 } from "node:fs";
+import { readFile } from "node:fs/promises";
+var TICKS_PER_SECOND = 100;
+var COMMAND_CHARS = 120;
+var PF_EXITING = 4;
+function lifeOf(pid) {
   let text2;
   try {
-    text2 = readFileSync2(path, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  }
-  try {
-    const { at, problem, found: found2, file } = JSON.parse(text2);
-    if (typeof at === "number" && typeof problem === "string") {
-      const finder = MARK_FINDERS.find((known) => known === found2);
-      const named2 = fileOf(file);
-      return {
-        at,
-        problem,
-        ...finder === void 0 ? {} : { found: finder },
-        ...named2 === null ? {} : { file: named2 }
-      };
-    }
+    text2 = readFileSync2(`/proc/${pid}/stat`, "latin1");
   } catch {
+    return null;
   }
-  return { at: 0, problem: "the mark beside the store could not be read", found: "unknown" };
+  const fields = text2.slice(text2.lastIndexOf(")") + 2).split(" ");
+  const zombie = fields[0] === "Z" || fields[0] === "X";
+  const dying = zombie || (Number(fields[6]) & PF_EXITING) !== 0;
+  const entry2 = {
+    pid,
+    ppid: Number(fields[1]),
+    pgrp: Number(fields[2]),
+    start: Number(fields[19])
+  };
+  return { ...entry2, dying, zombie, stopped: fields[0] === "T" || fields[0] === "t" };
 }
-function fileOf(value) {
-  const { dev, ino } = value ?? {};
-  return typeof dev === "number" && typeof ino === "number" ? { dev, ino } : null;
-}
-
-// src/core/store/open.ts
-import { existsSync as existsSync3, mkdirSync as mkdirSync2, renameSync as renameSync2, rmSync as rmSync3 } from "node:fs";
-import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
-
-// src/core/store/schema.ts
-var V1 = `
-CREATE TABLE meta (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-) STRICT;
-
-CREATE TABLE worktrees (
-  id TEXT PRIMARY KEY,
-  root TEXT NOT NULL,
-  common_dir TEXT NOT NULL,
-  is_main INTEGER NOT NULL,
-  registered_at INTEGER NOT NULL,
-  daemon_socket TEXT,
-  daemon_started_at INTEGER,
-  daemon_heartbeat_at INTEGER,
-  daemon_heartbeat_interval_ms INTEGER,
-  daemon_version TEXT
-) STRICT;
-
-CREATE TABLE revisions (
-  worktree_id TEXT NOT NULL,
-  number INTEGER NOT NULL,
-  created_at INTEGER NOT NULL,
-  head TEXT,
-  dirty INTEGER NOT NULL,
-  trigger TEXT NOT NULL,
-  changes TEXT NOT NULL,
-  PRIMARY KEY (worktree_id, number)
-) STRICT;
-
-CREATE TABLE file_hashes (
-  worktree_id TEXT NOT NULL,
-  path TEXT NOT NULL,
-  mtime_ms REAL NOT NULL,
-  ctime_ms REAL NOT NULL,
-  size INTEGER NOT NULL,
-  inode INTEGER NOT NULL,
-  hash TEXT NOT NULL,
-  PRIMARY KEY (worktree_id, path)
-) STRICT, WITHOUT ROWID;
-
-CREATE TABLE test_files (
-  project TEXT NOT NULL,
-  path TEXT NOT NULL,
-  closure_paths TEXT NOT NULL,
-  complete INTEGER NOT NULL,
-  method TEXT NOT NULL,
-  updated_at INTEGER NOT NULL,
-  updated_by TEXT NOT NULL,
-  PRIMARY KEY (project, path)
-) STRICT;
-
-CREATE TABLE test_file_keys (
-  worktree_id TEXT NOT NULL,
-  project TEXT NOT NULL,
-  path TEXT NOT NULL,
-  key TEXT,
-  revision INTEGER NOT NULL,
-  pending TEXT,
-  PRIMARY KEY (worktree_id, project, path)
-) STRICT;
-CREATE INDEX test_file_keys_by_key ON test_file_keys (key);
-
-CREATE TABLE checks (
-  id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL,
-  project TEXT NOT NULL,
-  test_path TEXT NOT NULL,
-  full_name TEXT NOT NULL,
-  location_path TEXT,
-  location_line INTEGER,
-  location_column INTEGER,
-  templated INTEGER NOT NULL,
-  first_seen_at INTEGER NOT NULL,
-  UNIQUE (project, test_path, kind, full_name)
-) STRICT;
-
-CREATE TABLE failure_texts (
-  id TEXT PRIMARY KEY,
-  summary TEXT,
-  errors TEXT NOT NULL
-) STRICT;
-
-CREATE TABLE results (
-  check_id INTEGER NOT NULL,
-  key TEXT NOT NULL,
-  outcome TEXT NOT NULL,
-  duration_ms REAL NOT NULL,
-  location_path TEXT,
-  location_line INTEGER,
-  location_column INTEGER,
-  fingerprint TEXT,
-  failure_id TEXT,
-  worktree_id TEXT NOT NULL,
-  revision INTEGER NOT NULL,
-  commit_sha TEXT,
-  dirty INTEGER NOT NULL,
-  run_id TEXT NOT NULL,
-  recorded_at INTEGER NOT NULL,
-  last_used_at INTEGER NOT NULL,
-  PRIMARY KEY (check_id, key)
-) STRICT;
-CREATE INDEX results_by_key ON results (key);
-CREATE INDEX results_by_check_time ON results (check_id, recorded_at);
-CREATE INDEX results_by_time ON results (recorded_at);
-CREATE INDEX results_by_last_use ON results (last_used_at);
-CREATE INDEX results_by_worktree ON results (worktree_id, check_id, recorded_at);
-CREATE INDEX results_by_run ON results (run_id);
-CREATE INDEX results_by_failure ON results (failure_id);
-
-CREATE TABLE checkpoints (
-  id TEXT PRIMARY KEY,
-  worktree_id TEXT NOT NULL,
-  revision INTEGER NOT NULL,
-  kind TEXT NOT NULL,
-  test_files TEXT NOT NULL,
-  started_at INTEGER NOT NULL,
-  completed_at INTEGER,
-  end_state TEXT
-) STRICT;
-CREATE INDEX checkpoints_by_worktree ON checkpoints (worktree_id, end_state, completed_at);
-
-CREATE TABLE runs (
-  id TEXT PRIMARY KEY,
-  worktree_id TEXT NOT NULL,
-  revision INTEGER NOT NULL,
-  test_files TEXT NOT NULL,
-  checkpoint_id TEXT,
-  log_dir TEXT NOT NULL,
-  started_at INTEGER NOT NULL,
-  ended_at INTEGER,
-  end_state TEXT
-) STRICT;
-CREATE INDEX runs_by_checkpoint ON runs (checkpoint_id);
-
-CREATE TABLE known_states (
-  worktree_id TEXT NOT NULL,
-  check_id INTEGER NOT NULL,
-  outcome TEXT NOT NULL,
-  validity TEXT NOT NULL,
-  pending_phase TEXT,
-  observed_at INTEGER,
-  commit_sha TEXT,
-  origin_kind TEXT,
-  origin_worktree TEXT,
-  origin_commit TEXT,
-  duration_ms REAL,
-  location_path TEXT,
-  location_line INTEGER,
-  location_column INTEGER,
-  summary TEXT,
-  fingerprint TEXT,
-  PRIMARY KEY (worktree_id, check_id)
-) STRICT;
-
-CREATE TABLE transitions (
-  id INTEGER PRIMARY KEY,
-  worktree_id TEXT NOT NULL,
-  check_id INTEGER NOT NULL,
-  kind TEXT NOT NULL,
-  from_outcome TEXT,
-  to_outcome TEXT NOT NULL,
-  from_fingerprint TEXT,
-  to_fingerprint TEXT,
-  revision INTEGER NOT NULL,
-  at INTEGER NOT NULL
-) STRICT;
-CREATE INDEX transitions_by_check ON transitions (worktree_id, check_id, id);
-
-CREATE TABLE consumers (
-  worktree_id TEXT NOT NULL,
-  session_id TEXT NOT NULL,
-  agent_id TEXT NOT NULL,
-  registered_at INTEGER NOT NULL,
-  last_seen_at INTEGER NOT NULL,
-  last_delivered_at INTEGER,
-  PRIMARY KEY (worktree_id, session_id, agent_id)
-) STRICT;
-
-CREATE TABLE consumer_views (
-  worktree_id TEXT NOT NULL,
-  session_id TEXT NOT NULL,
-  agent_id TEXT NOT NULL,
-  check_id INTEGER NOT NULL,
-  outcome TEXT NOT NULL,
-  fingerprint TEXT,
-  told_at INTEGER NOT NULL,
-  PRIMARY KEY (worktree_id, session_id, agent_id, check_id)
-) STRICT;
-`;
-var MIGRATIONS = [(db) => db.exec(V1)];
-var SCHEMA_VERSION = MIGRATIONS.length;
-var STORE_INDEXES = {
-  runs_open: "CREATE INDEX runs_open ON runs (worktree_id, started_at) WHERE end_state IS NULL",
-  consumer_views_by_check: "CREATE INDEX consumer_views_by_check ON consumer_views (check_id)",
-  known_states_non_pass: "CREATE INDEX known_states_non_pass ON known_states (worktree_id, check_id) WHERE outcome != 'pass'"
-};
-function userVersion(db) {
-  return Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
-}
-function migrate(db, migrations = MIGRATIONS) {
-  if (userVersion(db) >= migrations.length) return userVersion(db);
-  db.exec("BEGIN IMMEDIATE");
+async function commandLine(pid) {
   try {
-    const from = userVersion(db);
-    for (let version = from; version < migrations.length; version++) {
-      migrations[version]?.(db);
-    }
-    if (from < migrations.length) db.exec(`PRAGMA user_version = ${migrations.length}`);
-    db.exec("COMMIT");
-  } catch (error) {
-    rollback(db);
-    throw error;
+    const text2 = (await readFile(`/proc/${pid}/cmdline`, "utf8")).replaceAll("\0", " ").trim();
+    return text2.length > COMMAND_CHARS ? `${text2.slice(0, COMMAND_CHARS - 3)}...` : text2;
+  } catch {
+    return "";
   }
-  return userVersion(db);
 }
+function uptimeTicks() {
+  if (process.platform !== "linux") return 0;
+  try {
+    return Math.floor(
+      Number(readFileSync2("/proc/uptime", "utf8").split(" ")[0]) * TICKS_PER_SECOND
+    );
+  } catch {
+    return 0;
+  }
+}
+
+// src/core/presence/once.ts
+function once(read4) {
+  let value = null;
+  return () => {
+    value ??= { v: read4() };
+    return value.v;
+  };
+}
+
+// src/core/presence/marks.ts
+function lockFileOf(row, orElse) {
+  return row === null || row === void 0 ? orElse : lockFileFor(row.commonDir, row.id);
+}
+function startMarkFor(lockFile) {
+  return `${lockFile}.starting`;
+}
+function spawnMarkFor(lockFile) {
+  return `${lockFile}.spawned`;
+}
+function stopMarkFor(lockFile) {
+  return `${lockFile}.stopped`;
+}
+function stopLockFor(lockFile) {
+  return `${lockFile}.stopped.lock`;
+}
+function readStopFile(lockFile) {
+  try {
+    return stopMarkOf(JSON.parse(readFileSync3(stopMarkFor(lockFile), "utf8")));
+  } catch {
+    return null;
+  }
+}
+function stopMarkOf(mark) {
+  if (!isRecord(mark) || typeof mark.at !== "number") return null;
+  return {
+    at: mark.at,
+    tree: typeof mark.tree === "string" ? mark.tree : null,
+    ...mark.untilStart === true ? { untilStart: true } : {}
+  };
+}
+function readLockMarks(lockFile, now) {
+  return {
+    start: once(() => {
+      const pid = markedPid(lockFile);
+      if (pid === null) return null;
+      const since = writtenAt(startMarkFor(lockFile), now);
+      return { pid, since, stopped: processStopped(pid) };
+    }),
+    spawnedAt: once(() => spawnedAt(lockFile))
+  };
+}
+function startOf(marks, now, heartbeatAt = null) {
+  const start = marks.start();
+  if (start !== null) {
+    const { since, pid, stopped } = start;
+    return { kind: "locked", since, pid, ...stopped ? { stopped: true } : {} };
+  }
+  const at = marks.spawnedAt();
+  if (at === null || Math.abs(now - at) > DAEMON_START_GRACE_MS) return null;
+  return heartbeatAt !== null && heartbeatAt >= at ? null : { kind: "spawned", since: at };
+}
+function processStopped(pid, platform = process.platform, life = lifeOf) {
+  return platform === "linux" && life(pid)?.stopped === true;
+}
+function spawnedAt(lockFile) {
+  try {
+    const mark = JSON.parse(readFileSync3(spawnMarkFor(lockFile), "utf8"));
+    if (!isRecord(mark) || typeof mark.at !== "number" || !Number.isFinite(mark.at)) return null;
+    return mark.at;
+  } catch {
+    return null;
+  }
+}
+function lockFree(lockFile) {
+  if (!existsSync(lockFile)) return false;
+  try {
+    const lock2 = acquireDaemonLock(lockFile);
+    lock2?.release();
+    return lock2 !== null;
+  } catch {
+    return false;
+  }
+}
+function markedPid(lockFile) {
+  let mark;
+  try {
+    mark = JSON.parse(readFileSync3(startMarkFor(lockFile), "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isRecord(mark)) return null;
+  const { pid, startTime } = mark;
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
+  if (process.platform === "linux") {
+    const life = lifeOf(pid);
+    return life !== null && !life.dying && life.start === startTime ? pid : null;
+  }
+  try {
+    process.kill(pid, 0);
+    return pid;
+  } catch (error) {
+    return error.code === "EPERM" ? pid : null;
+  }
+}
+function writtenAt(path, now) {
+  try {
+    return Math.floor(statSync(path).mtimeMs);
+  } catch {
+    return now;
+  }
+}
+
+// src/core/presence/stored.ts
+import { join as join4 } from "node:path";
 
 // src/core/store/codec.ts
 function str(row, column) {
@@ -1997,8 +1990,8 @@ function flag(value) {
 }
 
 // src/core/store/prune.ts
-import { existsSync as existsSync2, rmSync as rmSync2 } from "node:fs";
-import { join as join4, resolve, sep } from "node:path";
+import { existsSync as existsSync2, rmSync } from "node:fs";
+import { join as join3, resolve, sep } from "node:path";
 
 // src/core/store/prune-checkpoint.ts
 function* checkpointAfterWrites(conn, slices2) {
@@ -2599,7 +2592,7 @@ function* writeIf(conn, needed, write2) {
   if (due) yield () => conn.transaction(write2) > 0;
 }
 function isGone(root) {
-  return !existsSync2(join4(root, ".git"));
+  return !existsSync2(join3(root, ".git"));
 }
 var BATCH_KEYS = {
   // `WITHOUT ROWID`, keyed by `(worktree_id, path)`.
@@ -2715,7 +2708,7 @@ function pragmaNumber(conn, name2) {
 function removeRunLog(paths, logDir) {
   const runsDir = resolve(paths.runsDir);
   const target = resolve(logDir);
-  if (target.startsWith(runsDir + sep)) rmSync2(target, { recursive: true, force: true });
+  if (target.startsWith(runsDir + sep)) rmSync(target, { recursive: true, force: true });
 }
 
 // src/core/store/repos/consumers.ts
@@ -3738,6 +3731,7421 @@ function createMetaRepo(conn) {
   };
 }
 
+// src/core/presence/stored.ts
+function daemonExitMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonExit", worktreeId);
+}
+function daemonRestMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonRest", worktreeId);
+}
+function readRest(store, worktreeId) {
+  const rest = parsed(store.meta.get(daemonRestMetaKey(worktreeId)));
+  if (!isRecord(rest) || typeof rest.at !== "number") return null;
+  const spawnedAt2 = typeof rest.spawnedAt === "number" ? { spawnedAt: rest.spawnedAt } : {};
+  return { at: rest.at, ...spawnedAt2 };
+}
+function stoppedMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonStopped", worktreeId);
+}
+function readStop(store, worktreeId, lockFile) {
+  const file = lockFile ?? stopLockFile(store, worktreeId);
+  const inFile = file === null ? null : readStopFile(file);
+  return inFile ?? readLegacyStop(store, worktreeId);
+}
+function readLegacyStop(store, worktreeId) {
+  return stopMarkOf(parsed(store.meta.get(stoppedMetaKey(worktreeId))));
+}
+function stopLockFile(store, worktreeId) {
+  const paths = storePathsOf(store);
+  return paths === null ? null : join4(paths.locksDir, `${worktreeId}.sqlite`);
+}
+var SUCCESSOR_LOCK_WAIT_MS = 12e4;
+var HANDOFF_BOUND_MS = SUCCESSOR_LOCK_WAIT_MS + 1e4;
+function handoffMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonHandoff", worktreeId);
+}
+function handoffFrom(record2) {
+  return daemonIncarnation(record2) ?? `${record2.squealVersion}@${record2.startedAt}`;
+}
+function readHandoff(store, worktreeId) {
+  const text2 = store.meta.get(handoffMetaKey(worktreeId));
+  if (text2 === null) return null;
+  try {
+    const claim = JSON.parse(text2);
+    if (!isRecord(claim)) return null;
+    const { from, to, at, boundAt, attempt } = claim;
+    if (typeof from !== "string" || typeof to !== "string") return null;
+    if (typeof at !== "number" || typeof boundAt !== "number") return null;
+    const read4 = { from, to, at, boundAt };
+    return typeof attempt === "string" ? { ...read4, attempt } : read4;
+  } catch {
+    return null;
+  }
+}
+function liveHandoff(store, worktreeId, from, now) {
+  const claim = readHandoff(store, worktreeId);
+  return claim !== null && claim.from === from && now < claim.boundAt ? claim : null;
+}
+function shortHandoffMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonHandoffShort", worktreeId);
+}
+function readShortHandoff(store, worktreeId) {
+  const text2 = store.meta.get(shortHandoffMetaKey(worktreeId));
+  if (text2 === null) return null;
+  try {
+    const mark = JSON.parse(text2);
+    if (!isRecord(mark)) return null;
+    const { of, version, claimed, at } = mark;
+    if (typeof of !== "string" || typeof version !== "string") return null;
+    if (typeof claimed !== "string" || typeof at !== "number") return null;
+    return { of, version, claimed, at };
+  } catch {
+    return null;
+  }
+}
+function feedDeliveredMetaKey(worktreeId) {
+  return worktreeMetaKey("feedDelivered", worktreeId);
+}
+function readFeedDelivered(store, worktreeId) {
+  const raw = store.meta.get(feedDeliveredMetaKey(worktreeId));
+  const at = raw === null ? Number.NaN : Number(raw);
+  return Number.isFinite(at) ? at : null;
+}
+function parsed(text2) {
+  if (text2 === null) return null;
+  try {
+    return JSON.parse(text2);
+  } catch {
+    return null;
+  }
+}
+
+// src/core/presence/facts.ts
+function readPresenceFacts(store, worktreeId, now, row, commonDir) {
+  const worktree = once(() => row === void 0 ? store.worktrees.get(worktreeId) : row);
+  const self = once(() => daemonIncarnation(worktree()?.daemon ?? null));
+  const exitNote = once(() => {
+    const incarnation = self();
+    if (incarnation === null) return void 0;
+    return readDaemonNotes(store, worktreeId).find((n) => n.exitOf === incarnation);
+  });
+  const lockFile = once(
+    () => lockFileOf(
+      worktree(),
+      commonDir === void 0 ? void 0 : lockFileFor(commonDir, worktreeId)
+    )
+  );
+  return {
+    worktreeId,
+    row: worktree,
+    shutDown: once(() => {
+      const incarnation = self();
+      if (incarnation === null) return false;
+      if (store.meta.get(daemonExitMetaKey(worktreeId)) === incarnation) return true;
+      return exitNote() !== void 0;
+    }),
+    exitNoteAt: () => exitNote()?.at ?? null,
+    claim: once(() => readHandoff(store, worktreeId)),
+    short: once(() => readShortHandoff(store, worktreeId)),
+    rest: once(() => readRest(store, worktreeId)),
+    stop: once(() => readStop(store, worktreeId, lockFile())),
+    feedDelivered: once(() => readFeedDelivered(store, worktreeId)),
+    marks: once(() => {
+      const file = lockFile();
+      return file === void 0 ? null : readLockMarks(file, now);
+    }),
+    lockFree: once(() => {
+      const file = lockFile();
+      return file !== void 0 && lockFree(file);
+    }),
+    inFlight: once(() => {
+      const w = worktree();
+      const record2 = w?.daemon ?? null;
+      if (w === null || record2 === null) return [];
+      return store.runs.inFlight(w.id, record2.startedAt).map((run2) => ({ id: run2.id, revision: run2.revision, testFiles: run2.testFiles }));
+    })
+  };
+}
+function restAfterHeartbeats(rest, row) {
+  const heartbeat = lastHeartbeat(row) ?? Number.POSITIVE_INFINITY;
+  return rest === null || rest.at < heartbeat ? null : rest;
+}
+
+// src/core/types/watcher.ts
+var WATCHER_TIMINGS = {
+  quietMs: 100,
+  maxBatchMs: 500,
+  reconcileIntervalMs: 3e4
+};
+
+// src/core/status/feed-late.ts
+var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
+function runnersHave(runners, start) {
+  if (runners === void 0 || runners.length === 0) {
+    return `${start ? "The" : "the"} test runner has`;
+  }
+  const last = runners.at(-1);
+  if (runners.length === 1) return `${last} has`;
+  return `${runners.slice(0, -1).join(", ")} and ${last} have`;
+}
+function unlisted({ revision, runners, files: files2 = "test files" }, start) {
+  return `${runnersHave(runners, start)} not yet listed the test files of revision ${revision}, so new ${files2} are not counted`;
+}
+function unlistedText(what) {
+  return `${unlisted(what, true)}.`;
+}
+function unlistedClause(what) {
+  return unlisted(what, false);
+}
+function readWaitText(command) {
+  return `\`${command} status --wait 60000 <path>...\` asks it to read them and waits for the files your paths select.`;
+}
+function listWaitText(command) {
+  return `\`${command} status --wait 60000 <path>...\` waits until they are listed, then for the files your paths select.`;
+}
+function lateText(late, revision, command) {
+  return `Squeal has not yet read edits made after ${utcTimeText(late.since)}; these results cover revision ${revision} and earlier. ${readWaitText(command)}`;
+}
+function behindText(late, revision, command, runners) {
+  return `Squeal is behind: it has not read edits made after ${utcTimeText(late.since)}, and ${runnersHave(runners, false)} not listed revision ${revision}'s test files yet, so new test files are not counted. ${readWaitText(command)}`;
+}
+function delaysText(header, late, command) {
+  const { revision } = header;
+  const pending = header.runnerPartPending === true;
+  if (late === void 0) {
+    return pending ? unlistedText({ revision, runners: header.listingRunners }) : null;
+  }
+  return pending ? behindText(late, revision, command, header.listingRunners) : lateText(late, revision, command);
+}
+function lateOf(daemon) {
+  return daemon?.state === "alive" ? daemon.late : void 0;
+}
+
+// src/core/presence/findings.ts
+function liveOf(facts, at) {
+  const row = facts.row();
+  return daemonLiveness(row?.daemon ?? null, at, row?.lastHeartbeatAt ?? null);
+}
+function spawnStartCurrent(row, now, lockFile) {
+  const file = lockFileOf(row, lockFile);
+  if (file === void 0) return false;
+  const marks = readLockMarks(file, now);
+  return startCurrentOf(startOf(marks, now, lastHeartbeat(row)), row?.daemon ?? null);
+}
+function startCurrentOf(marks, record2) {
+  return marks?.kind === "locked" || marks?.kind === "spawned" && record2 === null;
+}
+function stopHeld(facts, at) {
+  return heldStop(facts, liveOf(facts, at));
+}
+function heldStop(facts, heartbeat) {
+  if (heartbeat.state === "alive") return null;
+  const mark = facts.stop();
+  if (mark === null || mark.untilStart === true) return mark;
+  const last = lastHeartbeat(facts.row());
+  return last !== null && last > mark.at ? null : mark;
+}
+function stoppingOf(facts, record2, shutDown, heartbeat, marks, at) {
+  if (facts.row() === null) return null;
+  if (record2 === null) {
+    const claim2 = facts.claim();
+    if (claim2 === null || at >= claim2.boundAt) return null;
+    const from = claim2.from.slice(0, Math.max(0, claim2.from.indexOf("@"))) || claim2.from;
+    return { from, since: claim2.at, to: claim2.to, boundAt: claim2.boundAt, overdue: false };
+  }
+  if (!shutDown()) return null;
+  if (heartbeat.state === "down") {
+    const start = marks();
+    if (start?.kind === "locked") return null;
+    if (start === null && facts.lockFree()) return null;
+  }
+  const since = facts.exitNoteAt() ?? record2.heartbeatAt;
+  const claim = facts.claim();
+  const handoff = claim !== null && claim.from === daemonIncarnation(record2) ? claim : null;
+  const boundAt = handoff?.boundAt ?? since + HANDOFF_BOUND_MS;
+  return {
+    from: record2.squealVersion,
+    since,
+    ...handoff === null ? {} : { to: handoff.to, boundAt: handoff.boundAt },
+    overdue: at >= boundAt
+  };
+}
+function startOfMarks(record2, down, stopping, marks) {
+  if (!down) return null;
+  const start = marks();
+  if (start === null) return null;
+  const mark = start.kind === "locked" ? "start" : "spawn";
+  if (record2 === null) return stopping() === null ? { since: start.since, mark } : null;
+  return start.kind === "locked" ? { since: start.since, mark } : null;
+}
+function restOf(facts, at) {
+  const row = facts.row();
+  if (row === null || row.daemon !== null) return null;
+  const rest = restAfterHeartbeats(facts.rest(), row);
+  if (rest === null) return null;
+  const { spawnedAt: spawnedAt2 } = rest;
+  if (spawnedAt2 === void 0) return { kind: "quiet" };
+  return at - spawnedAt2 <= DAEMON_START_GRACE_MS ? { kind: "quiet", spawnedAt: spawnedAt2 } : { kind: "overdue" };
+}
+function shortOf(facts, record2, shutDown, heartbeat) {
+  if (heartbeat.state !== "alive" || record2 === null || shutDown()) return null;
+  const mark = facts.short();
+  if (mark === null || mark.of !== handoffFrom(record2)) return null;
+  const { of, version, claimed, at: since } = mark;
+  return { of, version, claimed, since };
+}
+function lateOf2(facts, record2, heartbeat, stopping, at) {
+  if (heartbeat.state !== "alive" || record2 === null || stopping() !== null) return null;
+  const since = facts.feedDelivered();
+  if (since === null || since < record2.startedAt || at - since <= FEED_LATE_MS) return null;
+  return { since };
+}
+
+// src/core/presence/decide.ts
+function readPresence(store, worktreeId, now, row, commonDir) {
+  return decidePresence(readPresenceFacts(store, worktreeId, now, row, commonDir), now);
+}
+function decidePresence(facts, at) {
+  const record2 = once(() => facts.row()?.daemon ?? null);
+  const heartbeat = once(() => liveOf(facts, at));
+  const down = () => heartbeat().state === "down";
+  const shutDown = once(() => daemonIncarnation(record2()) !== null && facts.shutDown());
+  const marks = once(() => {
+    const read4 = facts.marks();
+    return read4 === null ? null : startOf(read4, at, lastHeartbeat(facts.row()));
+  });
+  const startCurrent2 = once(() => startCurrentOf(marks(), record2()));
+  const stop2 = once(() => heldStop(facts, heartbeat()));
+  const stopped = once(() => !startCurrent2() && stop2() !== null);
+  const stopping = once(() => stoppingOf(facts, record2(), shutDown, heartbeat(), marks, at));
+  const start = once(() => startOfMarks(record2(), down(), stopping, marks));
+  const died = once(() => {
+    if (!down() || record2() === null || shutDown() || marks() !== null) return null;
+    return facts.lockFree() ? { runs: facts.inFlight() } : null;
+  });
+  const rest = once(() => restOf(facts, at));
+  const short = once(() => shortOf(facts, record2(), shutDown, heartbeat()));
+  const late = once(() => lateOf2(facts, record2(), heartbeat(), stopping, at));
+  const heartbeatLate = once(() => {
+    const daemon = record2();
+    if (!down() || daemon === null || shutDown() || start() !== null || stopped()) return null;
+    return died() === null ? { ageMs: heartbeatAge(daemon, at) } : null;
+  });
+  return {
+    facts,
+    at,
+    get record() {
+      return record2();
+    },
+    get heartbeat() {
+      return heartbeat();
+    },
+    get shutDown() {
+      return shutDown();
+    },
+    get marks() {
+      return marks();
+    },
+    get startCurrent() {
+      return startCurrent2();
+    },
+    get stop() {
+      return stop2();
+    },
+    get stopped() {
+      return stopped();
+    },
+    get stopping() {
+      return stopping();
+    },
+    get start() {
+      return start();
+    },
+    get rest() {
+      return rest();
+    },
+    get short() {
+      return short();
+    },
+    get late() {
+      return late();
+    },
+    died,
+    heartbeatLate
+  };
+}
+
+// src/core/presence/told.ts
+var STATES = /* @__PURE__ */ new Set([
+  "validating",
+  "stopping",
+  "starting",
+  "stopped by request",
+  "resting",
+  "heartbeat late",
+  "gone"
+]);
+var NOTES = /* @__PURE__ */ new Set([
+  "last one died",
+  "handoff ended short",
+  "change feed late",
+  "start slow",
+  "start stopped"
+]);
+function readTold(value) {
+  if (value === "down") return "down";
+  if (!isRecord(value)) return "alive";
+  const { state, notes, short, startingSince } = value;
+  if (typeof state === "string" && STATES.has(state)) {
+    const said = Array.isArray(notes) ? notes.filter((n) => NOTES.has(n)) : [];
+    return {
+      state,
+      notes: said,
+      ...typeof short === "string" ? { short } : {}
+    };
+  }
+  if (typeof short === "string") return { short };
+  return typeof startingSince === "number" ? { startingSince } : "alive";
+}
+function alreadyTold(told, now) {
+  if (typeof told === "object" && "state" in told) {
+    const notes = now.notes.every((note) => told.notes.includes(note));
+    return told.state === now.state && notes && (now.short === void 0 || told.short === now.short);
+  }
+  if (now.state !== "validating") return told === "down";
+  if (now.short === void 0) return told !== "down";
+  return typeof told === "object" && "short" in told && told.short === now.short;
+}
+
+// src/core/presence/views.ts
+function headerView(p, told) {
+  if (p.heartbeat.state === "alive") return aliveView(p, p.heartbeat);
+  const rested = withRest(p, withStop(p, p.heartbeat));
+  const live = withLateHeartbeat(p, withRecordFacts(p, rested));
+  return withStartState(p, told === void 0 ? live : withToldStart(live, told, p.at));
+}
+function newsChange(p, told) {
+  const live = withStartState(p, newsView(p, told));
+  let forgetRest2 = false;
+  if (live.state === "down" && live.stopped !== true) {
+    if (live.startingSince !== void 0 && live.startSlow !== true && live.startStopped !== true) {
+      return { change: null, forgetRest: forgetRest2 };
+    }
+    if (p.rest?.kind === "quiet" && live.startStopped !== true) return { change: null, forgetRest: forgetRest2 };
+    forgetRest2 = p.rest?.kind === "overdue";
+  }
+  if (shortLate(live)) return { change: null, forgetRest: forgetRest2 };
+  return { change: alreadyTold(told, toldOf(live)) ? null : live, forgetRest: forgetRest2 };
+}
+function shortLate(live) {
+  return live.state === "down" && live.heartbeatLate !== void 0 && live.heartbeatLate.ageMs < LATE_HEARTBEAT_NEWS_MS;
+}
+function toldAtRegistration(live) {
+  return shortLate(live) ? { state: "validating", notes: [] } : toldOf(live);
+}
+function withToldStart(live, told, at) {
+  if (live.state === "alive" || typeof told !== "object" || !("startingSince" in told)) return live;
+  if (live.startMark === "start") return live;
+  const { startingSince } = told;
+  const heartbeatSince = live.since !== null && live.since >= startingSince;
+  if (heartbeatSince || at - startingSince > DAEMON_START_GRACE_MS) return live;
+  const { heartbeatLate: _late, ...starting } = withoutStop(live);
+  return { ...starting, startingSince };
+}
+function withStartState(p, live) {
+  if (live.state !== "down" || live.startMark !== "start" || live.startingSince === void 0) {
+    return live;
+  }
+  const marks = p.marks;
+  if (marks?.kind === "locked" && marks.stopped === true) return { ...live, startStopped: true };
+  return p.at - live.startingSince > DAEMON_START_SLOW_MS ? { ...live, startSlow: true } : live;
+}
+function withoutStop(live) {
+  const { stopped: _stopped, untilStart: _untilStart, ...rest } = live;
+  return rest;
+}
+function toldOf(live) {
+  if (live.state === "alive") {
+    const { short } = live;
+    return short === void 0 ? { state: "validating", notes: [] } : { state: "validating", notes: ["handoff ended short"], short: short.of };
+  }
+  const died = live.died === void 0 ? [] : ["last one died"];
+  if (live.stopping !== void 0) return { state: "stopping", notes: [] };
+  if (stopOf(live) !== null) return { state: "stopped by request", notes: [] };
+  if (live.startingSince !== void 0) {
+    if (live.startStopped === true) return { state: "starting", notes: [...died, "start stopped"] };
+    return { state: "starting", notes: live.startSlow === true ? [...died, "start slow"] : died };
+  }
+  if (live.resting === true) return { state: "resting", notes: [] };
+  if (live.heartbeatLate !== void 0) return { state: "heartbeat late", notes: [] };
+  return { state: "gone", notes: died };
+}
+function stopOf(live) {
+  if (live?.state !== "down" || live.stopped !== true || live.startingSince !== void 0) {
+    return null;
+  }
+  return live.untilStart === true ? "until-start" : "until-edit";
+}
+function aliveView(p, heartbeat, late = true) {
+  let live = heartbeat;
+  if (p.stopping !== null) live = { ...live, stopping: p.stopping };
+  if (p.short !== null) live = { ...live, short: p.short };
+  if (late && p.late !== null) live = { ...live, late: p.late };
+  return live;
+}
+function withStop(p, live) {
+  if (!p.stopped) return live;
+  return { ...live, stopped: true, ...p.stop?.untilStart === true ? { untilStart: true } : {} };
+}
+function withRest(p, live) {
+  if (live.stopped === true || p.rest?.kind !== "quiet") return live;
+  const { spawnedAt: spawnedAt2 } = p.rest;
+  return spawnedAt2 === void 0 ? { ...live, resting: true } : { ...live, startingSince: spawnedAt2 };
+}
+function withRecordFacts(p, live, deathUnderStop = true) {
+  if (p.record === null) {
+    const stopping2 = p.stopping;
+    if (stopping2 !== null) return { ...live, stopping: stopping2 };
+    if (live.stopped === true || live.startingSince !== void 0) return live;
+    return withStart(live, p.start);
+  }
+  if (!p.shutDown) {
+    if (live.startingSince !== void 0) return live;
+    const start2 = p.start;
+    if (start2 !== null) return withStart(live, start2);
+    if (!deathUnderStop && live.stopped === true) return live;
+    const died = p.died();
+    return died === null ? live : { ...live, died };
+  }
+  const start = p.start;
+  if (start !== null) return withStart(live, start);
+  const stopping = p.stopping;
+  return stopping === null ? live : { ...live, stopping };
+}
+function withStart(live, start) {
+  return start === null ? live : { ...live, startingSince: start.since, startMark: start.mark };
+}
+function withLateHeartbeat(p, live) {
+  const late = p.heartbeatLate();
+  return late === null ? live : { ...live, heartbeatLate: late };
+}
+function newsView(p, told) {
+  const live = withToldStart(p.heartbeat, told, p.at);
+  if (live.state === "alive") return aliveView(p, live, false);
+  if (live.startingSince !== void 0) return withRecordFacts(p, live, false);
+  return withLateHeartbeat(p, withRecordFacts(p, withStop(p, live), false));
+}
+
+// src/core/state/fingerprint.ts
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { stripVTControlCharacters } from "node:util";
+var SUMMARY_MAX_CHARS = 300;
+var VOLATILE = [
+  [/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g, "<time>"],
+  [/\b\d+(?:\.\d+)?\s?ms\b/g, "<n>ms"],
+  [/\b0x[0-9a-f]+\b/gi, "0x<addr>"],
+  // An IPv4 address, `localhost`, a bracketed IPv6 address or a URL's host; never `path:line:col`.
+  [
+    /(?<![\w.-])((?:\d{1,3}\.){3}\d{1,3}|localhost|\[[0-9a-f:.]+\]|(?<=:\/\/)[\w.-]+):\d{1,5}\b(?!:\d)/gi,
+    "$1:<port>"
+  ],
+  [/\b(port\s+)\d{1,5}\b/gi, "$1<port>"],
+  // A cache path names a tool's scratch space; its segments are hashes and run ids.
+  [/(?:[^\s'"`(]*\/)?node_modules\/\.cache\/[^\s'"`):,]*/g, "<cache>"],
+  [() => tempRoots().pattern, maskTemp],
+  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<uuid>"],
+  // At least one letter, so a long decimal value in an assertion is kept.
+  [/\b(?=[0-9a-f]*[a-f])[0-9a-f]{16,}\b/gi, "<hex>"]
+];
+var SQUEAL_SCRATCH = /^squeal-\d+\/tmp\/[^/]+(?=\/)/;
+var MASKED_SQUEAL_SCRATCH = /^<tmp>\/tmp\/(?:<hex>|\d{16})(?=\/)/;
+function maskTemp(path) {
+  const root = deepestRoot(path);
+  if (root === null) return path;
+  const [, ...tail] = path.slice(root.length + 1).split("/");
+  return ["<tmp>", ...tail].join("/");
+}
+function deepestRoot(path) {
+  if (path.startsWith("<tmp>/")) return MASKED_SQUEAL_SCRATCH.exec(path)?.[0] ?? null;
+  const held = tempRoots().roots.filter((r) => path.startsWith(`${r}/`)).map((r) => {
+    const scratch = SQUEAL_SCRATCH.exec(path.slice(r.length + 1));
+    return scratch === null ? r : `${r}/${scratch[0]}`;
+  });
+  return held.reduce((a, b) => a === null || b.length > a.length ? b : a, null);
+}
+var cachedRoots = null;
+function tempRoots() {
+  const dir = tmpdir().replace(/\/+$/, "");
+  if (cachedRoots?.dir === dir) return cachedRoots;
+  let real2 = dir;
+  try {
+    real2 = realpathSync(dir);
+  } catch {
+  }
+  const roots = [.../* @__PURE__ */ new Set([dir, real2, "/tmp"])].filter((p) => p !== "").sort((a, b) => b.length - a.length);
+  const pattern = new RegExp(
+    `(?<![\\w.-])(?:<tmp>|${roots.map(escapeRegExp).join("|")})(?:/[^\\s/'"\`):,]+)+`,
+    "g"
+  );
+  cachedRoots = { dir, roots, pattern };
+  return cachedRoots;
+}
+function escapeRegExp(text2) {
+  return text2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function firstLine2(text2) {
+  const line = stripVTControlCharacters(text2).split(/\r?\n/).find((l) => l.trim() !== "");
+  return (line ?? "").trim().replace(/\s+/g, " ");
+}
+function normalize(line) {
+  return VOLATILE.reduce((text2, [rule, replacement]) => {
+    const pattern = typeof rule === "function" ? rule() : rule;
+    return typeof replacement === "string" ? text2.replace(pattern, replacement) : text2.replace(pattern, replacement);
+  }, line);
+}
+function where2(location2) {
+  return location2 === null ? "?" : `${location2.path}:${location2.line}:${location2.column}`;
+}
+var PHASE_PREFIX = {
+  load: "",
+  "after-tests": "error after its tests ran: ",
+  setup: "setup failed: "
+};
+function describeFailure(errors, fallback2) {
+  const first = errors[0];
+  if (first === void 0) {
+    return { fingerprint: `fail @ ${where2(fallback2)}`, summary: "failed without an error message" };
+  }
+  const line = firstLine2(first.message);
+  const location2 = first.location ?? fallback2;
+  const more = errors.length - 1;
+  const text2 = withCauses(
+    `${PHASE_PREFIX[first.phase ?? "load"]}${withCode(line === "" ? first.name : line, first.code)}`,
+    first.causes ?? []
+  );
+  const summary = more > 0 ? `${text2} (${more} more error${more === 1 ? "" : "s"})` : text2;
+  const recorder = errors.find((e) => e.recorder !== void 0)?.recorder;
+  return {
+    fingerprint: `${first.name}: ${normalize(line)} @ ${where2(location2)}`,
+    summary: withRecorder(
+      withDiff(summary, first.diff === null ? null : diffText(first.diff)),
+      recorder
+    )
+  };
+}
+function renormalizeFingerprint(fingerprint) {
+  const at = fingerprint.lastIndexOf(" @ ");
+  if (at < 0) return fingerprint;
+  let text2 = fingerprint.slice(0, at);
+  for (let next = normalize(text2); next !== text2; next = normalize(text2)) text2 = next;
+  return `${text2}${fingerprint.slice(at)}`;
+}
+function sameFingerprint(a, b) {
+  if (a === b) return true;
+  return a !== null && b !== null && renormalizeFingerprint(a) === renormalizeFingerprint(b);
+}
+function withRecorder(summary, recorder) {
+  if (recorder === void 0) return summary;
+  const note = cap(
+    `; ran under Squeal's recorder in NODE_OPTIONS: ${recorder}`,
+    SUMMARY_MAX_CHARS / 2
+  );
+  return `${cap(summary, SUMMARY_MAX_CHARS - note.length)}${note}`;
+}
+function causeText(cause) {
+  return withCode(cause.message === "" ? cause.code ?? "" : cause.message, cause.code);
+}
+function withCode(text2, code) {
+  return code === void 0 || text2.includes(code) ? text2 : `${text2} (${code})`;
+}
+function withCauses(text2, causes) {
+  if (causes.length === 0) return text2;
+  const chain = causes.map((c) => `; cause: ${causeText(c)}`).join("");
+  const shown = cap(chain, SUMMARY_MAX_CHARS - Math.min(text2.length, LINE_MIN_CHARS));
+  return `${cap(text2, SUMMARY_MAX_CHARS - shown.length)}${shown}`;
+}
+var LINE_MIN_CHARS = 120;
+var DIFF_LINES = 8;
+function diffText(diff) {
+  const lines = stripVTControlCharacters(diff).split(/\r?\n/);
+  const legend = lines.slice(0, 2).map((l) => l.trim());
+  const labelled = /^- \S/.test(legend[0] ?? "") && /^\+ \S/.test(legend[1] ?? "");
+  const changed = (labelled ? lines.slice(2) : lines).filter((l) => /^[-+]/.test(l)).slice(0, DIFF_LINES).map((l) => `${l[0]} ${l.slice(1).trim().replace(/\s+/g, " ")}`);
+  if (changed.length === 0) return null;
+  return `diff${labelled ? ` (${legend.join(", ")})` : ""}: ${changed.join(" | ")}`;
+}
+function withDiff(summary, diff) {
+  if (diff === null) return cap(summary, SUMMARY_MAX_CHARS);
+  const separator = "; ";
+  const room = SUMMARY_MAX_CHARS - separator.length;
+  const shownDiff = cap(diff, room - Math.min(summary.length, LINE_MIN_CHARS));
+  return `${cap(summary, room - shownDiff.length)}${separator}${shownDiff}`;
+}
+
+// src/core/state/derive.ts
+function checkIdentity(check) {
+  const name2 = check.kind === "test" ? check.fullName : "";
+  return `${check.kind}\0${check.project}\0${check.testPath}\0${name2}`;
+}
+function testFileKeyOf(check) {
+  return testFileId(testFileOf(check));
+}
+function testFileOf(check) {
+  return { project: check.project, path: check.testPath };
+}
+
+// src/core/state/flaky.ts
+var FLAKY_META_KEY = "flaky-checks";
+function readFlakyNotes(store) {
+  const raw = store.meta.get(FLAKY_META_KEY);
+  if (raw === null) return /* @__PURE__ */ new Map();
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return /* @__PURE__ */ new Map();
+    return new Map(
+      Object.entries(value).filter((entry2) => isNote(entry2[1]))
+    );
+  } catch {
+    return /* @__PURE__ */ new Map();
+  }
+}
+var OUTCOMES4 = /* @__PURE__ */ new Set(["pass", "fail"]);
+function isNote(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value;
+  return typeof v.key === "string" && OUTCOMES4.has(v.from) && OUTCOMES4.has(v.to) && typeof v.fromWorktreeId === "string" && typeof v.toWorktreeId === "string" && typeof v.at === "number" && (v.failure === void 0 || typeof v.failure === "string");
+}
+var NO_EARLIER_PASS_TEXT = "no pass at these inputs is on record before";
+function flakyText(note) {
+  const flip = `flaky: ${note.from.toUpperCase()} -> ${note.to.toUpperCase()} under the same tracked inputs`;
+  return note.noEarlierPass === true ? `${flip}; ${NO_EARLIER_PASS_TEXT} the FAIL, so the flakiness may be new with the changed files it reads` : flip;
+}
+var FLAKY_INPUTS_TEXT = "A file a test reads that Squeal does not track can differ between the two runs; `inputs` in squeal.config.json declares such a file.";
+
+// src/core/state/slow-text.ts
+var WAITING_FOR = {
+  fast: "fast test files",
+  idle: "the agent to pause",
+  slot: "capacity (whether the slow slot or the shared worker pool holds it is not known)",
+  pool: "the shared worker pool",
+  load: "host load to drop"
+};
+function slotWaitText(slot2, why) {
+  switch (why) {
+    case "in use":
+      return `${slot2} (in use)`;
+    case "free":
+      return `${slot2} (taken at its last try, free now)`;
+    case "held":
+      return `${slot2} (taken at its last try)`;
+    case "turn":
+      return `${slot2} (its turn went to another worktree that waits for it)`;
+  }
+}
+var SLOT_HELD = "the slow slot another worktree's slow tier holds";
+function slotHeld(slot2) {
+  if (slot2 === void 0) return false;
+  const held = slot2.holders.reduce((sum, h) => sum + h.permits, 0);
+  return held >= slot2.permits && slot2.holders.every((h) => h.kind === "live" && h.self !== true);
+}
+function clockText(at) {
+  const date = new Date(at);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+function filesText(paths) {
+  const [a, b] = paths;
+  if (paths.length === 1) return a ?? "";
+  if (paths.length === 2) return `${a} and ${b}`;
+  return `${a}, ${b} and ${paths.length - 2} more`;
+}
+function slowWords(slot2) {
+  return {
+    waitingFor: (wait, why) => {
+      if (wait !== "slot") return WAITING_FOR[wait];
+      if (slotHeld(slot2)) return SLOT_HELD;
+      return why === void 0 ? WAITING_FOR.slot : slotWaitText("the slow slot", why);
+    },
+    files: "slow files"
+  };
+}
+function sharedWaitText(wait) {
+  return WAITING_FOR[wait];
+}
+function pendingText(pending, activity, late, words) {
+  if (activity === null) return `${pending} pending`;
+  const reported = late ? "last reported " : "";
+  if (activity.kind === "waiting") {
+    return `${pending} pending, ${reported}waiting for ${words.waitingFor(activity.for, activity.slot)}`;
+  }
+  const paths = activity.paths ?? [activity.path];
+  const several = paths.length > 1;
+  const since = clockText(activity.since);
+  const last = activity.lastDurationMs === null ? "no earlier run" : `${several ? "longest " : ""}last run ${durationText(activity.lastDurationMs)}`;
+  const what = several ? `${paths.length} ${words.files} since ${since}: ${filesText(paths)}` : `${activity.path} since ${since}`;
+  const running = `${reported}running ${what} (${last})`;
+  return pending === paths.length ? running : `${pending} pending, ${running}`;
+}
+function currentText(tier) {
+  return tier.currentUpTo === void 0 ? `current at revision ${tier.currentAt}` : `current at revisions ${tier.currentAt} to ${tier.currentUpTo}`;
+}
+function slowTierText(header, command) {
+  const tier = header.slowTier;
+  if (tier === void 0) return null;
+  if (tier.testFiles === 0) return `Slow tier: no slow test files listed yet; ${stopText(tier)}.`;
+  const parts = [];
+  if (tier.current > 0) parts.push(`${tier.current} ${currentText(tier)}`);
+  if (tier.pending > 0) {
+    const late = header.daemon?.state === "down";
+    parts.push(pendingText(tier.pending, tier.activity, late, slowWords(header.slowSlot)));
+  }
+  if (tier.notRun > 0) parts.push(`${tier.notRun} not run at revision ${header.revision}`);
+  const open2 = tier.testFiles - tier.current;
+  const runs = open2 <= 0 ? "" : `; ${slowWaitText(command, open2)}`;
+  return `Slow tier: ${plural(tier.testFiles, "test file")}; ${parts.join("; ")}. ${capitalized(stopText(tier))}${runs}.`;
+}
+function slowWaitText(command, open2) {
+  return `\`${command} run --slow --wait 60000\` waits for ${open2 === 1 ? "its result" : "their results"}`;
+}
+function stopText(tier) {
+  if (tier.stopWaitMs !== void 0) {
+    return `Stop waits up to ${durationText(tier.stopWaitMs)} for them or holds the agent ${holdsText(tier.maxHolds)}`;
+  }
+  const when = slowRunsWhen(tier);
+  if (tier.notRun === 0) return `Squeal runs them ${when}`;
+  if (tier.pending === 0) return "Squeal has not queued them";
+  return `Squeal runs the pending ones ${when} and has not queued the rest`;
+}
+function holdsText(maxHolds) {
+  return maxHolds === void 0 || maxHolds <= 1 ? "once" : `up to ${maxHolds} times in a turn`;
+}
+function slowRunsWhen(tier) {
+  return tier.pausesOnly === true ? "when the agent pauses" : "after the fast tests";
+}
+function capitalized(text2) {
+  return `${text2.charAt(0).toUpperCase()}${text2.slice(1)}`;
+}
+
+// src/core/state/group-text.ts
+function groupTierLines(header, command, only) {
+  const late = header.daemon?.state === "down";
+  return (header.groupTiers ?? []).flatMap((group) => {
+    if (only !== void 0 && !only.includes(group.name)) return [];
+    const line = groupTierText(group, header.revision, late, command);
+    return line === null ? [] : [line];
+  });
+}
+function groupTierText(group, revision, late, command) {
+  const open2 = group.testFiles - group.current;
+  if (open2 <= 0) return null;
+  const parts = [];
+  if (group.current > 0) parts.push(`${group.current} ${currentText(group)}`);
+  if (group.pending > 0) parts.push(groupPendingText(group, late, command));
+  if (group.notRun > 0) parts.push(`${group.notRun} not run at revision ${revision}`);
+  return `${group.name}: ${plural(group.testFiles, "test file")}; ${parts.join("; ")}. ${capitalized(groupDoes(group))}; ${groupRunText(group, command, open2)}.`;
+}
+function groupPendingText(group, late, command) {
+  const held = group.at === "commit" || group.at === "manual";
+  if (group.activity !== null || !held)
+    return pendingText(group.pending, group.activity, late, groupWords(group));
+  const asked = requestedOf(group);
+  const waiting = group.pending - asked;
+  const parts = [];
+  if (asked > 0) parts.push(`${asked} queued by a request (${requestsText(group, command)})`);
+  if (waiting > 0) {
+    const what = group.at === "commit" ? "a commit" : `\`${command} run ${group.name}\``;
+    parts.push(`${waiting} pending${outsideText(group, waiting)}, waiting for ${what}`);
+  }
+  return parts.join(", ");
+}
+function outsideText(group, waiting) {
+  const paths = group.pendingOutside ?? [];
+  return paths.length === waiting ? ` (${paths.join(", ")})` : "";
+}
+function requestedOf(group) {
+  return Math.min(group.pending, group.requested ?? 0);
+}
+function requestsText(group, command) {
+  return `\`${command} status --at <commit> --run\` or \`${command} run ${group.name} <path>...\``;
+}
+function groupWords(group) {
+  const waitingFor = (wait, why) => {
+    if (wait === "fast") return followedGroupsText(group.after);
+    if (wait === "slot") {
+      if (why !== void 0) return slotWaitText(`the ${group.name} group's slot`, why);
+      return `capacity (whether the ${group.name} group's slot or the shared worker pool holds it is not known)`;
+    }
+    return sharedWaitText(wait);
+  };
+  return { waitingFor, files: `${group.name} files` };
+}
+function followedGroupsText(after) {
+  return after.length === 0 ? "an earlier group" : afterText(after);
+}
+function afterText(names3) {
+  if (names3.length === 1) return `the ${names3[0]} group's files`;
+  return `the ${names3.slice(0, -1).join(", ")} and ${names3.at(-1)} groups' files`;
+}
+function groupDoes(group) {
+  const when = groupWhenText(group);
+  const asked = requestedOf(group);
+  const runs = asked > 0 ? requestedDoes(group, asked, when) : group.notRun === 0 ? `Squeal runs them ${when}` : group.pending === 0 ? "Squeal has not queued them" : `Squeal runs the pending ones ${when} and has not queued the rest`;
+  const stop2 = group.stopWaitMs === void 0 ? "" : `, and Stop waits up to ${durationText(group.stopWaitMs)} for them`;
+  return `${runs}${stop2}`;
+}
+function requestedDoes(group, asked, when) {
+  const now = asked === group.pending ? "runs them now" : "runs the requested ones now";
+  const rest = group.pending - asked;
+  if (rest === 0 && group.notRun === 0) return `Squeal ${now}`;
+  if (rest === 0) return `Squeal ${now} and has not queued the rest`;
+  const queued = `the other pending ones ${when}`;
+  return group.notRun === 0 ? `Squeal ${now}, ${queued}` : `Squeal ${now}, ${queued}, and has not queued the rest`;
+}
+function groupWhenText(group) {
+  const following = group.after.length === 0 ? "" : ` and after ${afterText(group.after)}`;
+  switch (group.at) {
+    case "edit": {
+      const quiet = group.quietMs > 0 ? ` once no edit came for ${durationText(group.quietMs)}` : "";
+      return `after each edit${quiet}${following}`;
+    }
+    case "pause":
+    case "stop":
+      return `when the agent pauses${following}`;
+    case "commit":
+      return "at each commit";
+    case "manual":
+      return "only on request";
+  }
+}
+function groupRunText(group, command, open2) {
+  const one = open2 === 1;
+  const results = one ? "its result" : "their results";
+  const requested = group.notRun === 0 && requestedOf(group) === group.pending;
+  const waiting = !requested && (group.at !== "edit" || group.notRun > 0 || group.activity?.kind === "waiting");
+  const does = waiting ? `runs ${one ? "it" : "them"} now and waits for ${results}` : `waits for ${results}`;
+  return `\`${command} run ${group.name} --wait 60000\` ${does}`;
+}
+
+// src/core/retry/kept.ts
+var ASKED_KEY_MS = 7 * 24 * 60 * 60 * 1e3;
+
+// src/core/retry/records.ts
+var RETRIES_META_KEY = "retries";
+var RETRY_REASONS = ["load", "environment"];
+function readRetries(store) {
+  const raw = store.meta.get(RETRIES_META_KEY);
+  if (raw === null) return [];
+  try {
+    const value = JSON.parse(raw);
+    return Array.isArray(value) ? value.filter(isRecord2) : [];
+  } catch {
+    return [];
+  }
+}
+function retriesAt(records, testFile, key) {
+  const id = testFileId(testFile);
+  return records.filter((r) => r.key === key && testFileId(r.testFile) === id);
+}
+function isRecord2(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value;
+  const ref2 = v.testFile;
+  return typeof v.id === "string" && typeof ref2 === "object" && ref2 !== null && typeof ref2.project === "string" && typeof ref2.path === "string" && typeof v.key === "string" && typeof v.session === "string" && RETRY_REASONS.includes(v.reason) && typeof v.askedAt === "number" && typeof v.askedIn === "string" && (v.claim === null || typeof v.claim === "object") && (v.end === null || typeof v.end === "object");
+}
+
+// src/core/retry/gate.ts
+var LOAD_RETRY_WAIT_MS = 6e5;
+
+// src/core/retry/load.ts
+function loadAllows(load) {
+  return load.oneMinute === null || load.oneMinute < load.cpus;
+}
+var RUN_LOADS_META_KEY = "failed-run-loads";
+function readRunLoads(store) {
+  const raw = store.meta.get(RUN_LOADS_META_KEY);
+  if (raw === null) return /* @__PURE__ */ new Map();
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return /* @__PURE__ */ new Map();
+    return new Map(
+      Object.entries(value).filter((e) => typeof e[1] === "number")
+    );
+  } catch {
+    return /* @__PURE__ */ new Map();
+  }
+}
+
+// src/core/retry/text.ts
+function waitedText(ms) {
+  return durationText(ms, Math.floor);
+}
+var BOUND_TEXT = waitedText(LOAD_RETRY_WAIT_MS);
+function outcomeText(outcome) {
+  switch (outcome) {
+    case "passed":
+      return "it passed";
+    case "failed":
+      return "it failed again";
+    case "unknown":
+      return "its run gave no result";
+    case "cancelled":
+      return "it was withdrawn";
+  }
+}
+function retryText(fact) {
+  const asked = `retry asked (${fact.reason}) at these inputs`;
+  return fact.outcome === "pending" ? `${asked}, pending` : `${asked}: ${outcomeText(fact.outcome)}`;
+}
+function agoText(ms) {
+  const minutes = Math.floor(Math.max(0, ms) / 6e4);
+  if (minutes < 1) return "just now";
+  if (minutes < 120) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.floor(hours / 24)} d ago`;
+}
+var RECORDED_UNKNOWN_TEXT = "recorded at an unknown time and load: the result that produced it is no longer identifiable in the store";
+function loadPerCpuText(loadPerCpu) {
+  return loadPerCpu === null ? "load per CPU then not recorded" : `load ${loadPerCpu.toFixed(2)} per CPU when it ran`;
+}
+function recordedText(facts, here, now, words) {
+  const fresh2 = facts.noEarlierPass === true;
+  const retry = facts.retry === void 0 ? `${retryStateText(facts)}${loadRetryText(facts.loadPerCpu, words, fresh2)}` : retryStateText(facts);
+  const lead = fresh2 ? `${NO_EARLIER_PASS_TEXT} this failure: look first at the changed files it reads; ` : "";
+  return `${lead}${recordedWhereText(facts, here, now)}; ${retry}`;
+}
+function ranWhereText(remote, label) {
+  return remote.startsWith("container ") ? `in ${remote}` : `${label} ${remote}`;
+}
+function recordedWhereText(facts, here, now) {
+  const where3 = facts.worktreeId === here ? "this worktree" : facts.worktreeRoot ?? `worktree ${facts.worktreeId}`;
+  const ago = facts.recordedAt === void 0 ? "" : ` ${agoText(now - facts.recordedAt)}`;
+  const remote = facts.remote === void 0 ? "" : ` ${ranWhereText(facts.remote, "on remote")}`;
+  return `recorded${ago}${remote} in ${where3} at revision ${facts.revision}, ${loadPerCpuText(facts.loadPerCpu)}`;
+}
+function retryStateText(facts) {
+  return facts.retry === void 0 ? "no retry asked at these inputs" : retryText(facts.retry);
+}
+function busyLoad(loadPerCpu) {
+  return loadPerCpu !== null && !loadAllows({ oneMinute: loadPerCpu, cpus: 1 });
+}
+function loadRetryText(loadPerCpu, words, fresh2) {
+  if (!busyLoad(loadPerCpu)) return "";
+  const when = fresh2 ? "if the changed files are not the cause, " : "";
+  return `; ${when}\`${words.command} retry ${shellWord(words.path)} --reason load\` runs it once more when the one-minute load average is below the CPU count`;
+}
+
+// src/core/retry/advice.ts
+var FILES_NAMED = 5;
+var FILES_NAMED_MAX_CHARS = 400;
+function recordedShortText(facts, here, now) {
+  const fresh2 = facts.noEarlierPass === true ? `; ${NO_EARLIER_PASS_TEXT} it` : "";
+  return `${recordedWhereText(facts, here, now)}${fresh2}; ${retryStateText(facts)}`;
+}
+function retryAdviceText(failures, command) {
+  const fresh2 = failures.some((f) => f.facts.noEarlierPass === true);
+  const busy2 = failures.filter((f) => f.facts.retry === void 0 && busyLoad(f.facts.loadPerCpu));
+  const parts = [];
+  if (fresh2) {
+    parts.push(`Where ${NO_EARLIER_PASS_TEXT} a failure, look first at the changed files it reads`);
+  }
+  if (busy2.length > 0) {
+    const files2 = [...new Set(busy2.map((f) => f.path))];
+    const words = files2.map(shellWord).join(" ");
+    const named2 = files2.length > FILES_NAMED || words.length > FILES_NAMED_MAX_CHARS ? "<test file>..." : words;
+    const when = busy2.every((f) => f.facts.noEarlierPass === true) ? "if the changed files are not the cause, " : "";
+    const them = files2.length === 1 ? "it" : "them";
+    parts.push(
+      `${when}\`${command} retry ${named2} --reason load\` runs ${them} once more when the one-minute load average is below the CPU count`
+    );
+  }
+  if (parts.length === 0) return null;
+  const text2 = parts.join("; ");
+  return `${text2.charAt(0).toUpperCase()}${text2.slice(1)}`;
+}
+
+// src/core/runner-host/remote/summary.ts
+var NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
+var FORCE_TEXT = "or at once after squeal remote sleep";
+var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
+function nextCheckOf(summary) {
+  const m = summary === void 0 ? null : NEXT_CHECK.exec(summary);
+  if (m === null) return null;
+  return { at: m[1], force: m[2] !== void 0 };
+}
+var IDLE_RELEASED_PREFIX = "remote machine released after ";
+var SUMMARY_STATE = /: (awake|sleeping|connecting|not connected|degraded-disk|refused|unreachable|released)(?: \((.*?)\))?(?:;|$)/;
+var PLANNING_REMOTE = /; planning remote(?:;|$)/;
+var DORMANT_LINE = /^\S+ (?:dormant|\([^()]*, dormant\)): /;
+var LEASE_WAIT = /^\S+ dormant: waiting for lease: (.*)$/;
+var NO_POOL_FREE = /^\S+ dormant: no pool free \((.*)\); not run until the next code edit or squeal run/;
+function summaryFacts(line) {
+  const m = SUMMARY_STATE.exec(line);
+  const state = m === null ? null : m[1];
+  const leaseMatch = LEASE_WAIT.exec(line);
+  const freeMatch = NO_POOL_FREE.exec(line);
+  return {
+    line,
+    remote: m === null ? null : line.slice(0, m.index),
+    state,
+    reason: m === null ? null : m[2] ?? null,
+    nextCheck: state === "refused" ? nextCheckOf(line) : null,
+    planningRemote: PLANNING_REMOTE.test(line),
+    dormant: DORMANT_LINE.test(line),
+    leaseWait: leaseMatch === null ? null : leaseMatch[1] ?? "",
+    noPoolFree: freeMatch === null ? null : freeMatch[1] ?? "",
+    idleReleased: line.startsWith(IDLE_RELEASED_PREFIX)
+  };
+}
+
+// src/core/status/remote-status.ts
+function remoteSummaryMetaKey(worktreeId) {
+  return worktreeMetaKey("remoteSummary", worktreeId);
+}
+function readRemoteSummary(store, worktreeId) {
+  const text2 = store.meta.get(remoteSummaryMetaKey(worktreeId));
+  return text2 === null || text2 === "" ? void 0 : text2;
+}
+function readRemoteFacts(store, worktreeId) {
+  const line = readRemoteSummary(store, worktreeId);
+  return line === void 0 ? void 0 : summaryFacts(line);
+}
+function factsOf(input) {
+  return typeof input === "string" ? summaryFacts(input) : input;
+}
+function remoteDormant(facts) {
+  return factsOf(facts)?.dormant === true;
+}
+var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
+var DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
+function leaseWaitOf(facts) {
+  return factsOf(facts)?.leaseWait ?? null;
+}
+
+// src/core/status/checks.ts
+function countChecks(checks) {
+  const testFiles2 = checks.filter((check) => check.kind === "file").length;
+  const setups = checks.filter((check) => check.kind === "setup").length;
+  return {
+    tests: checks.length - testFiles2 - setups,
+    testFiles: testFiles2,
+    ...setups > 0 ? { setups } : {}
+  };
+}
+function checkPartsText({ tests: tests2, testFiles: testFiles2, setups = 0 }, fileLevel = "loaded") {
+  return [
+    ...tests2 > 0 ? [plural(tests2, "test")] : [],
+    ...testFiles2 > 0 ? [`${plural(testFiles2, "test file")} ${fileLevel}`] : [],
+    ...setups > 0 ? [plural(setups, "global setup")] : []
+  ].join(", ");
+}
+function checksText(checks, noun = "check", fileLevel) {
+  const parts = checks.length === 0 ? "" : ` (${checkPartsText(countChecks(checks), fileLevel)})`;
+  return `${plural(checks.length, noun)}${parts}`;
+}
+function failureCountText(checks) {
+  if (checks.length === 0) return "0";
+  return `${checks.length} (${checkPartsText(countChecks(checks), "that did not load")})`;
+}
+function splitByValidity(failures) {
+  return {
+    current: failures.filter((f) => f.validity === "current"),
+    pending: failures.filter((f) => f.validity === "pending"),
+    stale: failures.filter((f) => f.validity !== "current" && f.validity !== "pending")
+  };
+}
+function knownFailureCounts(failures) {
+  const { current: current2, pending, stale } = splitByValidity(failures);
+  return { current: current2.length, pending: pending.length, stale: stale.length };
+}
+function earlierFailuresLines({ pending, stale }) {
+  if (pending + stale === 0) return [];
+  return [
+    `Earlier failures: ${pending} pending rerun, ${stale} stale (not counted until a rerun fails)`
+  ];
+}
+
+// src/core/run-log.ts
+function testFileLabel(project, path) {
+  return project ? `[${project}] ${path}` : path;
+}
+
+// src/core/status/died.ts
+var DIED_FILES_SHOWN = 5;
+function deathHookText(died) {
+  if (died.runs.length === 0) return "died without shutting down, between runs";
+  return `died without shutting down while running ${files(died.runs.flatMap((run2) => run2.testFiles))}`;
+}
+var DEATH_CAUSE = "A SIGKILL, or a test that signals its own process group (`kill(0, ...)`), ends a daemon this way.";
+function files(refs) {
+  const shown = refs.slice(0, DIED_FILES_SHOWN).map((ref2) => testFileLabel(ref2.project, ref2.path));
+  const more = refs.length - shown.length;
+  return `${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
+// src/core/delivery/harness-process.ts
+import { readFileSync as readFileSync4, readlinkSync } from "node:fs";
+
+// src/core/delivery/slots.ts
+var slot = (consumer) => `${consumer.sessionId}
+${consumer.agentId}`;
+function readAll(store, key) {
+  const raw = store.meta.get(key);
+  if (raw === null) return {};
+  try {
+    const value = JSON.parse(raw);
+    return isRecord(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+function readSlot(store, key, consumer) {
+  return readAll(store, key)[slot(consumer)];
+}
+function writeSlot(store, key, consumer, value) {
+  const registered = new Set(
+    store.consumers.list(consumer.worktreeId).map((r) => slot(r.consumer))
+  );
+  const all = readAll(store, key);
+  const next = {};
+  for (const [k, v] of Object.entries(all)) if (registered.has(k)) next[k] = v;
+  if (value === null) delete next[slot(consumer)];
+  else next[slot(consumer)] = value;
+  if (Object.keys(next).length === 0 && Object.keys(all).length === 0) return;
+  store.meta.set(key, JSON.stringify(next));
+}
+
+// src/core/delivery/harness-process.ts
+function readProcStat(pid) {
+  let text2;
+  try {
+    text2 = readFileSync4(`/proc/${pid}/stat`, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  const open2 = text2.indexOf("(");
+  const close = text2.lastIndexOf(")");
+  const rest = text2.slice(close + 2).split(" ");
+  const ppid = Number(rest[1]);
+  const startTime = Number(rest[19]);
+  if (open2 < 0 || close < open2 || !Number.isInteger(ppid) || !Number.isInteger(startTime)) {
+    throw new Error(`unreadable /proc/${pid}/stat`);
+  }
+  return { comm: text2.slice(open2 + 1, close), state: rest[0] ?? "", ppid, startTime };
+}
+function pidNamespace() {
+  try {
+    return readlinkSync("/proc/self/ns/pid");
+  } catch {
+    return null;
+  }
+}
+function harnessGone(harness, namespace) {
+  try {
+    return harnessAlive(harness, namespace, readProcStat) === false;
+  } catch {
+    return false;
+  }
+}
+function harnessAlive(harness, namespace, statOf2) {
+  if (namespace === null || harness.pidNamespace !== namespace) return null;
+  const stat = statOf2(harness.pid);
+  return stat !== null && stat.startTime === harness.startTime && stat.state !== "Z";
+}
+function harnessMetaKey(worktreeId) {
+  return worktreeMetaKey("harnessProcess", worktreeId);
+}
+function recordHarness(store, consumer, harness) {
+  writeSlot(store, harnessMetaKey(consumer.worktreeId), consumer, harness);
+}
+function toHarness(value) {
+  if (!isRecord(value)) return void 0;
+  const { pid, startTime, pidNamespace: pidNamespace2 } = value;
+  return typeof pid === "number" && typeof startTime === "number" && typeof pidNamespace2 === "string" ? { pid, startTime, pidNamespace: pidNamespace2 } : void 0;
+}
+
+// src/core/scheduler/hold-rows.ts
+function mergeHoldMetaKey(worktreeId) {
+  return worktreeMetaKey("mergeHold", worktreeId);
+}
+function commandHoldMetaKey(worktreeId) {
+  return worktreeMetaKey("commandHold", worktreeId);
+}
+function readMergeHold(store, worktreeId, daemonStartedAt) {
+  const raw = store.meta.get(mergeHoldMetaKey(worktreeId));
+  if (raw === null) return null;
+  try {
+    const row = JSON.parse(raw);
+    if (!isRecord(row) || row.v !== 1 || typeof row.since !== "number") return null;
+    if (row.since < daemonStartedAt || typeof row.revision !== "number") return null;
+    if (!Array.isArray(row.paths) || typeof row.count !== "number") return null;
+    const paths = row.paths.filter((p) => typeof p === "string");
+    return { v: 1, since: row.since, revision: row.revision, paths, count: row.count };
+  } catch {
+    return null;
+  }
+}
+function readCommandHolds(store, worktreeId) {
+  const raw = store.meta.get(commandHoldMetaKey(worktreeId));
+  if (raw === null) return [];
+  try {
+    const row = JSON.parse(raw);
+    if (!isRecord(row) || row.v !== 1 || !Array.isArray(row.entries)) return [];
+    return row.entries.filter(isCommandHold);
+  } catch {
+    return [];
+  }
+}
+function isCommandHold(entry2) {
+  if (!isRecord(entry2)) return false;
+  const { token: token2, since, until, command, wrapper, child } = entry2;
+  return typeof token2 === "string" && typeof since === "number" && typeof until === "number" && typeof command === "string" && (wrapper === null || toHarness(wrapper) !== void 0) && (child === null || toHarness(child) !== void 0);
+}
+
+// src/core/status/open-runs.ts
+function liveStartedAt(worktree, daemon) {
+  const record2 = worktree?.daemon ?? null;
+  return record2 === null || daemon.state !== "alive" ? null : record2.startedAt;
+}
+function openRuns(store, worktree, daemon) {
+  const startedAt = liveStartedAt(worktree, daemon);
+  if (worktree === null || startedAt === null) return [];
+  return store.runs.inFlight(worktree.id, startedAt);
+}
+
+// src/core/status/holds.ts
+var HOLD_PATHS_SHOWN = 3;
+function readHolds(store, worktree, daemon, now, namespace = pidNamespace()) {
+  return readKeyedHolds(store, worktree, daemon, now, namespace).map((k) => k.hold);
+}
+function readKeyedHolds(store, worktree, daemon, now, namespace = pidNamespace()) {
+  if (worktree === null) return [];
+  const startedAt = liveStartedAt(worktree, daemon);
+  const row = startedAt === null ? null : readMergeHold(store, worktree.id, startedAt);
+  const merge2 = row === null ? [] : [
+    {
+      id: "merge",
+      hold: {
+        cause: "merge",
+        since: row.since,
+        revision: row.revision,
+        paths: row.paths,
+        pathCount: Math.max(row.count, row.paths.length)
+      }
+    }
+  ];
+  const commands2 = readCommandHolds(store, worktree.id).sort((a, b) => a.since - b.since).map((entry2) => {
+    const recorded = [entry2.wrapper, entry2.child].filter((p) => p !== null);
+    const gone = recorded.length > 0 && recorded.every((p) => harnessGone(p, namespace));
+    const hold2 = {
+      cause: "command",
+      since: entry2.since,
+      command: entry2.command,
+      pid: entry2.child?.pid ?? entry2.wrapper?.pid ?? null,
+      until: entry2.until,
+      ...gone ? { gone: true } : {},
+      ...entry2.until <= now ? { expired: true } : {}
+    };
+    return { id: `command:${entry2.token}`, hold: hold2 };
+  });
+  return [...merge2, ...commands2];
+}
+function unmergedPathsText(hold2) {
+  const shown = hold2.paths.slice(0, HOLD_PATHS_SHOWN).join(", ");
+  const more = hold2.pathCount - Math.min(hold2.paths.length, HOLD_PATHS_SHOWN);
+  return more > 0 ? `${shown} and ${more} more` : shown;
+}
+function listedText(hold2) {
+  return `git lists ${plural(hold2.pathCount, "unmerged path")} (${unmergedPathsText(hold2)})`;
+}
+function mergeEndText(hold2) {
+  const them = hold2.pathCount === 1 ? "it" : "them";
+  return `Resolve ${them} and \`git add\` ${them}, or abort.`;
+}
+function commandText(hold2) {
+  return `for \`${hold2.command}\`${hold2.pid === null ? "" : ` (pid ${hold2.pid})`}`;
+}
+function endingText(hold2) {
+  if (hold2.expired === true) return `its bound passed at ${timeText(hold2.until)}`;
+  return hold2.gone === true ? "its command is gone" : null;
+}
+function holdLine(hold2, command = "squeal") {
+  const since = timeText(hold2.since);
+  if (hold2.cause === "merge") {
+    return `On hold: unresolved merge since ${since}, ${listedText(hold2)}; no test runs until git lists none. ${mergeEndText(hold2)}`;
+  }
+  const head = `On hold: \`${command} hold\` since ${since}, ${commandText(hold2)}`;
+  const ending = endingText(hold2);
+  if (ending !== null) return `${head}; ${ending}; the daemon ends the hold at its next heartbeat.`;
+  return `${head}, until it exits, at most until ${timeText(hold2.until)}; edits are recorded and not run. \`${command} start\` ends the hold.`;
+}
+function holdStartText(hold2, command = "squeal") {
+  if (hold2.cause === "merge") {
+    const them = hold2.pathCount === 1 ? "it" : "them";
+    return `${listedText(hold2)}. No test runs until git lists none: resolve ${them} and \`git add\` ${them}, or abort.`;
+  }
+  const runs = `\`${command} hold\` runs \`${hold2.command}\`${hold2.pid === null ? "" : ` (pid ${hold2.pid})`}`;
+  return `${runs}. Edits are recorded and not run until it exits, at most until ${timeText(hold2.until)}; \`${command} start\` ends the hold.`;
+}
+function endedText(ended) {
+  if (ended.cause === "merge") return "git lists no unmerged path";
+  const pid = ended.pid === void 0 || ended.pid === null ? "" : ` (pid ${ended.pid})`;
+  return `the hold for \`${ended.command}\`${pid} ended`;
+}
+function holdEndedText(change2) {
+  const [first] = change2.holds;
+  if (first === void 0) return `${endedText(change2.ended)}.`;
+  const name2 = first.cause === "merge" ? "for the unresolved merge" : commandText(first);
+  const more = change2.holds.length - 1;
+  return `${endedText(change2.ended)}; still on hold ${name2}${more > 0 ? ` and ${plural(more, "more hold")}` : ""}.`;
+}
+function holdEndText(change2) {
+  const running = change2.running === 0 ? "" : `, ${change2.running} running`;
+  return `${endedText(change2.ended)}; ${plural(change2.queued, "test file")} queued${running}.`;
+}
+
+// src/core/status/ignored-config.ts
+import { isDeepStrictEqual } from "node:util";
+
+// src/core/daemon/version.ts
+import { readdirSync as readdirSync2, readFileSync as readFileSync5 } from "node:fs";
+import { dirname as dirname3, join as join5 } from "node:path";
+import { fileURLToPath } from "node:url";
+var UNKNOWN_VERSION = "0.0.0-unknown";
+var PACKAGE_NAME = "squeal";
+function squealVersion() {
+  if (true) return "0.1.714";
+  return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
+}
+function manifestVersion(module) {
+  let dir = dirname3(fileURLToPath(module));
+  for (; ; ) {
+    const version = readVersion(join5(dir, "package.json"));
+    if (version !== null) return version;
+    const parent2 = dirname3(dir);
+    if (parent2 === dir) return null;
+    dir = parent2;
+  }
+}
+function readVersion(path) {
+  try {
+    const parsed2 = JSON.parse(readFileSync5(path, "utf8"));
+    if (typeof parsed2 !== "object" || parsed2 === null) return null;
+    const { name: name2, version } = parsed2;
+    return name2 === PACKAGE_NAME && typeof version === "string" ? version : null;
+  } catch {
+    return null;
+  }
+}
+function isNewerVersion(version, than) {
+  const a = versionParts(version);
+  const b = versionParts(than);
+  if (a === null || b === null) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return false;
+}
+function versionParts(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  return match === null ? null : match.slice(1).map(Number);
+}
+
+// src/core/status/ignored-config.ts
+var ADDED = {
+  // `research/issue-120.md`: 0.1.369 added it; without it, the observed files stay in the keys.
+  runtimeFiles: {
+    in: "0.1.369",
+    cost: "extra re-runs: a change to a runtime file it names re-runs the tests that read it"
+  }
+};
+function ignoredConfigOf(root, daemon, own = squealVersion()) {
+  const { policy, unknownKeys = [] } = loadPolicy(root);
+  const differs = daemon !== null && daemon !== own ? { daemonVersion: daemon } : {};
+  const rules = unknownKeys.map((key) => ({
+    key,
+    by: "command",
+    version: own,
+    ...differs
+  }));
+  for (const [key, added] of Object.entries(ADDED)) {
+    const name2 = key;
+    if (daemon === null || !isNewerVersion(added.in, daemon)) continue;
+    if (isDeepStrictEqual(policy[name2], DEFAULT_POLICY[name2])) continue;
+    rules.push({ key, by: "daemon", version: daemon, addedIn: added.in, cost: added.cost });
+  }
+  return rules.length === 0 ? {} : { ignoredConfig: rules };
+}
+function liveDaemonVersion(worktree, liveness) {
+  const serving = liveness?.state === "alive" && liveness.stopping === void 0;
+  return serving ? worktree?.daemon?.squealVersion ?? null : null;
+}
+function ignoredConfigAt(worktree, liveness) {
+  return worktree === null ? {} : ignoredConfigOf(worktree.root, liveDaemonVersion(worktree, liveness));
+}
+function ignoredConfigLines(result, command, own = squealVersion()) {
+  const rules = result.ignoredConfig ?? [];
+  const unknown = /* @__PURE__ */ new Map();
+  for (const rule of rules.filter((r) => r.by === "command")) {
+    const group = `${rule.version} ${rule.daemonVersion ?? ""}`;
+    unknown.set(group, [...unknown.get(group) ?? [], rule]);
+  }
+  return [
+    ...[...unknown.values()].map((group) => unknownLine(group, command)),
+    ...rules.filter((r) => r.by === "daemon").map(
+      (r) => `Not applied: ${POLICY_FILE} key "${r.key}": the daemon runs squeal ${r.version}${r.addedIn === void 0 ? ", which does not apply it" : `, older than ${r.addedIn}, which added it`}.${r.cost === void 0 ? "" : ` Cost: ${r.cost}.`} \`${command} stop\`, then \`${command} start\`, starts squeal ${own} in its place.`
+    )
+  ];
+}
+function unknownLine(rules, command) {
+  const [first] = rules;
+  const one = rules.length === 1;
+  const it = one ? "it" : "them";
+  const keys = listPaths(rules.map((r) => `"${r.key}"`));
+  const daemon = first?.daemonVersion === void 0 ? "" : `; the daemon runs squeal ${first.daemonVersion}, and whether it applies ${it} is not known`;
+  return [
+    `Not applied: ${POLICY_FILE} ${one ? "key" : "keys"} ${keys} ${one ? "is" : "are"} unknown to squeal ${first?.version}, the version that read ${it} here:`,
+    `${one ? "a typo, or a key" : "typos, or keys"} a newer Squeal added. Validation goes on without ${it}${daemon}.`,
+    `\`${command} setup --check\` names each problem; \`${command} update\` installs the newest Squeal, and a session keeps the version it started on until it restarts.`
+  ].join(" ");
+}
+
+// src/core/scheduler/head-move-record.ts
+function headMoveMetaKey(worktreeId) {
+  return worktreeMetaKey("headMove", worktreeId);
+}
+function readHeadMove(store, worktreeId) {
+  const raw = store.meta.get(headMoveMetaKey(worktreeId));
+  if (raw === null) return null;
+  try {
+    const value = JSON.parse(raw);
+    const { head, dirty, revision } = value;
+    if (head !== null && typeof head !== "string") return null;
+    if (typeof dirty !== "boolean" || !Number.isInteger(revision)) return null;
+    return { head, dirty, revision };
+  } catch {
+    return null;
+  }
+}
+
+// src/core/state/revision-commit.ts
+function readRevisionCommit(store, worktreeId, latest = store.revisions.latest(worktreeId)) {
+  const moved = readHeadMove(store, worktreeId);
+  const number2 = latest?.number ?? 0;
+  if (moved !== null && moved.revision >= number2 && moved.head !== latest?.head) {
+    return moved.head === null ? void 0 : { head: moved.head, sinceHead: 0, dirty: moved.dirty };
+  }
+  if (latest === null || latest.head === null) return void 0;
+  const current2 = moved !== null && moved.revision >= number2;
+  const other = store.revisions.lastAtOtherHead(worktreeId, latest.head);
+  const since = moved !== null && moved.head === latest.head && moved.revision >= (other ?? 0) ? moved.revision : other === null ? 0 : other + 1;
+  const dirty = current2 ? moved.dirty : latest.dirty;
+  return { head: latest.head, sinceHead: Math.max(0, number2 - since), dirty };
+}
+
+// src/core/status/git-head.ts
+import { readFileSync as readFileSync7 } from "node:fs";
+import { join as join7 } from "node:path";
+
+// src/core/fs/git.ts
+import { spawn } from "node:child_process";
+var REPOSITORY_VARIABLES = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY"
+];
+function runGit(cwd, args, options = {}) {
+  const okCodes = options.okCodes ?? [0];
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+  for (const name2 of REPOSITORY_VARIABLES) delete env[name2];
+  return new Promise((resolve9, reject) => {
+    const child = spawn("git", args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    const stdout = [];
+    const stderr = [];
+    const timer = options.timeoutMs === void 0 ? void 0 : setTimeout(() => {
+      child.kill();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      reject(
+        new Error(
+          `squeal: git ${args.join(" ")} timed out after ${options.timeoutMs} ms in ${cwd}`
+        )
+      );
+    }, options.timeoutMs);
+    child.stdout.on("data", (chunk) => stdout.push(chunk));
+    child.stderr.on("data", (chunk) => stderr.push(chunk));
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(new Error(`squeal: git ${args.join(" ")} failed in ${cwd}: ${error.message}`));
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== null && okCodes.includes(code)) {
+        resolve9(Buffer.concat(stdout).toString("utf8"));
+        return;
+      }
+      const message = Buffer.concat(stderr).toString("utf8").trim();
+      reject(new Error(`squeal: git ${args.join(" ")} exited ${code} in ${cwd}: ${message}`));
+    });
+    child.stdin.on("error", () => {
+    });
+    child.stdin.end(options.input ?? "");
+  });
+}
+function splitNul(output) {
+  const fields = output.split("\0");
+  if (fields.at(-1) === "") fields.pop();
+  return fields;
+}
+
+// src/core/fs/git-layout.ts
+import { createHash as createHash3 } from "node:crypto";
+import { existsSync as existsSync3, lstatSync, readFileSync as readFileSync6, realpathSync as realpathSync2 } from "node:fs";
+import { dirname as dirname4, isAbsolute as isAbsolute3, join as join6, resolve as resolve2 } from "node:path";
+var GITDIR_LINE = /^gitdir:\s*(.+?)\s*$/m;
+function findWorktreeRoot(path) {
+  let dir = resolve2(path);
+  if (existsSync3(dir)) dir = realpathSync2(dir);
+  for (; ; ) {
+    if (existsSync3(join6(dir, ".git"))) return dir;
+    const parent2 = dirname4(dir);
+    if (parent2 === dir) return null;
+    dir = parent2;
+  }
+}
+function worktreeIdFor(root) {
+  return worktreeIdOfRealPath(realpathSync2(root));
+}
+function worktreeIdOfRealPath(realPath3) {
+  return createHash3("sha256").update(realPath3).digest("hex").slice(0, 16);
+}
+function gitDirOf(root) {
+  return dotGit(root)?.gitDir ?? null;
+}
+function resolveCommonDir(root) {
+  const entry2 = dotGit(root);
+  if (entry2 === null) return null;
+  if (!entry2.isFile) return realpathSync2(entry2.gitDir);
+  const { gitDir } = entry2;
+  if (lstatOrNull(gitDir) === null) return null;
+  const commondirFile = join6(gitDir, "commondir");
+  if (lstatOrNull(commondirFile) === null) return realpathSync2(gitDir);
+  const commondir = readFileSync6(commondirFile, "utf8").trim();
+  const common = isAbsolute3(commondir) ? commondir : resolve2(gitDir, commondir);
+  return lstatOrNull(common) === null ? null : realpathSync2(common);
+}
+function lstatOrNull(path) {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+}
+function dotGit(root) {
+  const path = join6(root, ".git");
+  const stat = lstatOrNull(path);
+  if (stat === null) return null;
+  if (stat.isDirectory()) return { gitDir: path, isFile: false };
+  if (!stat.isFile()) return null;
+  const match = GITDIR_LINE.exec(readFileSync6(path, "utf8"));
+  return match?.[1] ? { gitDir: resolve2(root, match[1]), isFile: true } : null;
+}
+
+// src/core/status/git-head.ts
+var SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+var MAX_REF_DEPTH = 5;
+function readGitHead(root) {
+  const gitDir = gitDirOf(root);
+  const commonDir = resolveCommonDir(root);
+  if (gitDir === null || commonDir === null) return null;
+  let value = read(join7(gitDir, "HEAD"));
+  for (let depth = 0; depth < MAX_REF_DEPTH && value !== null; depth++) {
+    if (SHA.test(value)) return value;
+    const ref2 = /^ref:\s*(\S+)$/.exec(value)?.[1];
+    if (ref2 === void 0) return null;
+    value = read(join7(gitDir, ref2)) ?? read(join7(commonDir, ref2)) ?? packed(commonDir, ref2);
+  }
+  return null;
+}
+async function gitHead(root, options = {}) {
+  const head = readGitHead(root);
+  if (head !== null) return head;
+  const verify = ["rev-parse", "--verify", "-q", "HEAD"];
+  const out = await runGit(root, verify, { ...options, okCodes: [0, 1] });
+  return out.trim() || null;
+}
+function packed(commonDir, ref2) {
+  for (const line of (read(join7(commonDir, "packed-refs")) ?? "").split("\n")) {
+    const [sha, name2] = line.split(" ");
+    if (name2 === ref2 && sha !== void 0 && SHA.test(sha)) return sha;
+  }
+  return null;
+}
+function read(path) {
+  try {
+    return readFileSync7(path, "utf8").trim();
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+}
+
+// src/core/status/stopping.ts
+function shortText(short, command) {
+  const at = new Date(short.since).toISOString();
+  return `the handoff to ${short.claimed} ended at ${at} with a ${short.version} daemon, which validates; no hook asks it to step down again, and \`${command} start\` of ${short.claimed} replaces it`;
+}
+var BOUND_S = Math.round(HANDOFF_BOUND_MS / 1e3);
+function stoppingState(stopping, age) {
+  const what = stopping.to === void 0 ? "stopping" : `handing over from ${stopping.from} to ${stopping.to}`;
+  const at = new Date(stopping.since).toISOString();
+  const past = stopping.overdue ? `, past its ${BOUND_S} s bound` : "";
+  return `${what} since ${at}${age === void 0 ? "" : ` (${age})`}${past}`;
+}
+function stoppingNext(stopping, command) {
+  if (stopping.overdue) return `\`${command} start\` finishes it`;
+  return stopping.to === void 0 ? "nothing validates until its lock frees" : `${stopping.to} serves once the old daemon's lock frees`;
+}
+function stoppingText(stopping, command, age) {
+  return `${stoppingState(stopping, age)}; ${stoppingNext(stopping, command)}`;
+}
+
+// src/core/scheduler/refined.ts
+function refinedMetaKey(worktreeId) {
+  return worktreeMetaKey("refined", worktreeId);
+}
+function readRefined(store, worktreeId) {
+  const raw = store.meta.get(refinedMetaKey(worktreeId));
+  const value = raw === null ? Number.NaN : Number(raw);
+  return Number.isInteger(value) ? value : null;
+}
+function isRefined(store, worktreeId, revision) {
+  return covers(readRefined(store, worktreeId), revision);
+}
+function covers(refined, revision) {
+  return refined === null || revision <= refined;
+}
+
+// src/core/state/file-class.ts
+var noPending = () => ({
+  test: { queued: 0, running: 0, none: 0 },
+  file: { queued: 0, running: 0, none: 0 },
+  setup: { queued: 0, running: 0, none: 0 }
+});
+function phasesOf(pending, held, filePhase) {
+  const all = pending.queued + pending.running + pending.none;
+  if (held) return { queued: 0, running: all };
+  const none3 = filePhase ?? "queued";
+  return {
+    queued: pending.queued + (none3 === "queued" ? pending.none : 0),
+    running: pending.running + (none3 === "running" ? pending.none : 0)
+  };
+}
+function isNotable(state) {
+  return state.outcome === "fail" || state.validity === "unknown" || state.check.kind === "setup";
+}
+var counted = /* @__PURE__ */ new WeakMap();
+function worktreeStatesOf(states) {
+  if (!Object.isFrozen(states)) return countStates(states);
+  let counts = counted.get(states);
+  if (counts === void 0) {
+    counts = countStates(states);
+    counted.set(states, counts);
+  }
+  return counts;
+}
+function countStates(states) {
+  const groups2 = /* @__PURE__ */ new Map();
+  const own = /* @__PURE__ */ new Map();
+  for (const state of states) {
+    const origin = state.validity === "current" ? state.origin : null;
+    const id = JSON.stringify([state.check.kind, state.validity, state.outcome, origin]);
+    const group = groups2.get(id);
+    if (group === void 0) {
+      const { validity, outcome } = state;
+      groups2.set(id, { kind: state.check.kind, validity, outcome, origin, count: 1 });
+    } else group.count++;
+    const file = testFileKeyOf(state.check);
+    const list = own.get(file);
+    if (list === void 0) own.set(file, [state]);
+    else list.push(state);
+  }
+  const files2 = /* @__PURE__ */ new Map();
+  for (const [id, list] of own) files2.set(id, fileStatesOf(list));
+  return { groups: [...groups2.values()], files: files2, notable: states.filter(isNotable) };
+}
+function fileStatesOf(own) {
+  let currentAt = null;
+  let currentUpTo = null;
+  const pending = noPending();
+  for (const s of own) {
+    if (s.validity === "pending") pending[s.check.kind][s.pendingPhase ?? "none"]++;
+    if (s.validity !== "current" || s.observedAt === null) continue;
+    currentAt = currentAt === null ? s.observedAt : Math.min(currentAt, s.observedAt);
+    currentUpTo = currentUpTo === null ? s.observedAt : Math.max(currentUpTo, s.observedAt);
+  }
+  return {
+    testFile: testFileOf(own[0].check),
+    all: tallyOf(own),
+    checks: tallyOf(own.filter((s) => s.check.kind !== "setup")),
+    currentAt,
+    currentUpTo,
+    pending
+  };
+}
+var isRunning = (state) => state.pendingPhase === "running";
+function tallyOf(own) {
+  const validity = { current: 0, pending: 0, stale: 0, unknown: 0 };
+  const outcome = { pass: 0, fail: 0, skip: 0, unknown: 0 };
+  for (const s of own) {
+    validity[s.validity]++;
+    outcome[s.outcome]++;
+  }
+  return { count: own.length, validity, outcome, running: own.some(isRunning) };
+}
+var NO_STATES = tallyOf([]);
+function classOf(row, own = NO_STATES) {
+  const has = (validity) => own.validity[validity] > 0;
+  const queued = row !== void 0 && row.key !== null && row.pending !== null;
+  const unkeyed = row === void 0 || row.key === null;
+  if (queued || has("pending")) return "pending";
+  if (unkeyed || own.count === 0 || has("unknown")) return "unknown";
+  return has("stale") ? "stale" : "current";
+}
+function notCurrentOf(states, keys, openFiles = /* @__PURE__ */ new Set(), onRequest = /* @__PURE__ */ new Set()) {
+  const testFileCounts = { current: 0, pending: 0, stale: 0, unknown: 0 };
+  const testFilesByPhase = { running: 0, queued: 0, onRequest: 0 };
+  const testsByPhase = { running: 0, queued: 0, onRequest: 0 };
+  for (const row of keys) {
+    const id = testFileId(row.testFile);
+    const own = states.files.get(id)?.checks;
+    const fileClass = classOf(row, own);
+    testFileCounts[fileClass]++;
+    if (fileClass !== "pending") continue;
+    const running = openFiles.has(id) || row.pending === "running" || own?.running === true;
+    testFilesByPhase[running ? "running" : onRequest.has(id) ? "onRequest" : "queued"]++;
+  }
+  const filePhase = new Map(keys.map((row) => [testFileId(row.testFile), row.pending]));
+  for (const [id, file] of states.files) {
+    const phases = phasesOf(file.pending.test, openFiles.has(id), filePhase.get(id));
+    testsByPhase[onRequest.has(id) ? "onRequest" : "queued"] += phases.queued;
+    testsByPhase.running += phases.running;
+  }
+  return {
+    testFileCounts,
+    testFilesByPhase: withoutZero(testFilesByPhase),
+    testsByPhase: withoutZero(testsByPhase)
+  };
+}
+function withoutZero({ onRequest, ...phases }) {
+  return onRequest === 0 ? phases : { ...phases, onRequest };
+}
+
+// src/core/status/status-detail.ts
+function holdAcrossEditsText(command) {
+  return `For a manual run across edits, \`${command} hold -- <command>\` holds validation until the command exits.`;
+}
+function untilStartText(command) {
+  return `stopped until \`${command} start\` (\`${command} stop --until-start\`)`;
+}
+function lateHeartbeatDetail(late, since) {
+  const at = since === null ? "" : `, at ${new Date(since).toISOString()}`;
+  return `the last one was ${ageText(late.ageMs)} ago${at}; the daemon may be busy or stopped`;
+}
+function ageText(ms) {
+  return ms < AGE_HOURS_FROM_MS ? durationText(ms) : `${Math.round(ms / 36e5)} h`;
+}
+var AGE_HOURS_FROM_MS = 2 * 36e5;
+function startStoppedText(since, time = (at) => new Date(at).toISOString()) {
+  const at = since === null ? "" : ` since ${time(since)}`;
+  return `a daemon has been starting${at}, and it may be stopped: no results come until it runs again`;
+}
+
+// src/core/status/test-frame.ts
+var V8_FRAME = /^\s*at (?:async (?!\(.*\)\s*$))?(.+?)\s*$/;
+var V8_POSITION = /^(.+):(\d+):(\d+)$/;
+var PYTEST_ENTRY = /^(\S[^:]*):(\d+):(?: |$)/;
+var NATIVE_ENTRY = /^\s*File "(.+)", line (\d+)/;
+function v8Position(frame) {
+  const open2 = frame.indexOf(" (");
+  const where3 = open2 !== -1 && frame.endsWith(")") ? frame.slice(open2 + 2, -1) : frame;
+  const match = V8_POSITION.exec(where3);
+  if (match === null) return null;
+  return { path: match[1], line: Number(match[2]), column: Number(match[3]) };
+}
+function positions(stack) {
+  return stack.split("\n").flatMap((text2) => {
+    const v8 = V8_FRAME.exec(text2);
+    const position = v8 === null ? null : v8Position(v8[1]);
+    if (position !== null) return [position];
+    const entry2 = PYTEST_ENTRY.exec(text2) ?? NATIVE_ENTRY.exec(text2);
+    return entry2 === null ? [] : [{ path: entry2[1], line: Number(entry2[2]) }];
+  });
+}
+function prefixOf(found2, location2) {
+  const named2 = found2.find(
+    (p) => p.line === location2.line && (p.column === void 0 || p.column === location2.column) && (p.path === location2.path || location2.path.endsWith(`/${p.path}`))
+  );
+  return named2 === void 0 ? null : location2.path.slice(0, -named2.path.length);
+}
+function testFileFrame(check, errors) {
+  const first = errors[0];
+  const location2 = first?.location ?? null;
+  const stack = first?.stack ?? null;
+  if (check.kind === "setup" || check.testPath === "" || location2 === null || stack === null) {
+    return null;
+  }
+  if (location2.path === check.testPath) return null;
+  const found2 = positions(stack);
+  const prefix = prefixOf(found2, location2);
+  if (prefix === null) return null;
+  const frame = found2.find((p) => `${prefix}${p.path}` === check.testPath);
+  if (frame === void 0) return null;
+  return {
+    path: check.testPath,
+    line: frame.line,
+    ...frame.column === void 0 ? {} : { column: frame.column }
+  };
+}
+function positionText({ path, line, column }) {
+  return column === void 0 ? `${path}:${line}` : `${path}:${line}:${column}`;
+}
+function locationText(location2, frame) {
+  const at = positionText(location2);
+  return frame === void 0 ? at : `${at}, called from ${positionText(frame)}`;
+}
+function atText(location2, frame) {
+  return `at ${locationText(location2, frame)}`;
+}
+
+// src/core/code/pass/failed.ts
+var uncountableKey = (worktreeId) => `uncountable:${worktreeId}`;
+function readUncountable(meta, worktreeId) {
+  const text2 = meta.get(uncountableKey(worktreeId));
+  if (text2 === null) return /* @__PURE__ */ new Map();
+  try {
+    const record2 = JSON.parse(text2);
+    return new Map(Object.entries(record2));
+  } catch {
+    return /* @__PURE__ */ new Map();
+  }
+}
+function spentFailure(failed2, file) {
+  const f = failed2.get(file.path);
+  return f !== void 0 && f.blob === file.blob && f.retryAt === null ? f : null;
+}
+function uncountableFiles(store, worktreeId, files2) {
+  const failed2 = readUncountable(store.meta, worktreeId);
+  const spent = /* @__PURE__ */ new Map();
+  if (failed2.size === 0) return spent;
+  for (const file of files2) {
+    const f = spentFailure(failed2, file);
+    if (f === null) continue;
+    if (store.counts.get(file.blob, file.language, file.counterVersion) === null)
+      spent.set(file.path, f);
+  }
+  return spent;
+}
+
+// src/core/code/gate/rule.ts
+var UNRUN_GAPS = [
+  "in-container",
+  "not-prepared",
+  "not-finished"
+];
+var UNRUN = new Set(UNRUN_GAPS);
+
+// src/core/code/crap/summary.ts
+var summaryKey = (worktreeId) => `coverage:${worktreeId}`;
+var crapRecountKey = (worktreeId) => `crapRecount:${worktreeId}`;
+var changeKey = (worktreeId) => `coverageChange:${worktreeId}`;
+var evidenceKey = (worktreeId, path) => `coverage:${worktreeId}:${path}`;
+var functionKey = (fn) => `${fn.qualifiedName}\0${fn.occurrence}`;
+function parse2(text2, valid) {
+  if (text2 === null) return null;
+  try {
+    const value = JSON.parse(text2);
+    return valid(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function readSummary(meta, worktreeId) {
+  return parse2(
+    meta.get(summaryKey(worktreeId)),
+    (v) => isObject(v) && v.v === 1 && typeof v.since === "number" && isObject(v.files)
+  );
+}
+function readCoverageChange(meta, worktreeId) {
+  return parse2(
+    meta.get(changeKey(worktreeId)),
+    (v) => isObject(v) && typeof v.revision === "number" && typeof v.at === "number" && Array.isArray(v.off) && typeof v.excluded === "number"
+  );
+}
+function readCrapRecount(meta, worktreeId) {
+  return parse2(
+    meta.get(crapRecountKey(worktreeId)),
+    (v) => isObject(v) && typeof v.revision === "number" && typeof v.at === "number" && typeof v.threshold === "number"
+  );
+}
+function readEvidence(meta, worktreeId, path) {
+  return parse2(
+    meta.get(evidenceKey(worktreeId, path)),
+    (v) => isObject(v) && typeof v.blob === "string" && isObject(v.functions)
+  );
+}
+
+// src/core/code/crap/seed.ts
+var COVERAGE_MEASURES = ["crap", "uncovered"];
+
+// src/core/delivery/code-coverage-words.ts
+var NOT_RUN = "no test runs it in the test's own thread";
+var NOT_RUN_CHILDREN = "no test runs it, in the test's own thread or in a process or thread the test starts";
+var UNMEASURED = "Squeal does not measure worker threads or child processes.";
+var LOWER_BOUND = "Squeal counts what the processes and threads a test starts run as a lower bound: a process that is killed, outlives its test file or gets an environment without NODE_V8_COVERAGE is not counted.";
+var UNTESTED = `untested: ${NOT_RUN}`;
+var UNTESTED_CHILDREN = `untested: ${NOT_RUN_CHILDREN}`;
+var MEASURED = `  Coverage counts what ran in the test's own thread. ${UNMEASURED}`;
+var MEASURED_CHILDREN = `  Coverage counts what ran in the test's own thread and in the processes and threads it started. ${LOWER_BOUND}`;
+
+// src/core/delivery/code-coverage.ts
+function coverageMeasures(store, worktreeId) {
+  return readSummary(store.meta, worktreeId) === null ? [] : COVERAGE_MEASURES;
+}
+function evidenceOf(store, worktreeId, entry2) {
+  if (entry2.measure === "complexity" || entry2.kind === "removed") return {};
+  const [file] = store.files.list(worktreeId, [entry2.check.path]);
+  const evidence = readEvidence(store.meta, worktreeId, entry2.check.path);
+  const fn = evidence?.functions[functionKey(entry2.check)];
+  if (file === void 0 || fn === void 0) return {};
+  const count2 = store.counts.get(file.blob, file.language, file.counterVersion);
+  const counted2 = count2?.functions.find(
+    (f) => f.qualifiedName === entry2.check.qualifiedName && f.occurrence === entry2.check.occurrence
+  );
+  if (counted2 === void 0) return {};
+  const [lines, covered, testFiles2, ...first] = fn;
+  const children = readSummary(store.meta, worktreeId)?.children === true ? { children: true } : {};
+  return {
+    evidence: { complexity: counted2.complexity, lines, covered, testFiles: testFiles2, first, ...children }
+  };
+}
+var withChildren = (e) => e?.children === true;
+function fileLoadersOf(entry2) {
+  if (entry2.fileLoaders !== void 0) return entry2.fileLoaders;
+  const e = entry2.evidence;
+  if (e?.loaders === void 0) return void 0;
+  return e.processes === true ? { count: e.loaders, processes: true } : { count: e.loaders };
+}
+function notRun(file, after, children) {
+  const reason = `${children ? NOT_RUN_CHILDREN : NOT_RUN}${after}`;
+  if (file === void 0 || file.count === 0) return reason;
+  return `${reason}; ${plural(file.count, "test file")} ${file.count === 1 ? "loads" : "load"} this file`;
+}
+var EXCLUDE_HINT = "To stop checking such files, add them to coverage.exclude in squeal.config.json.";
+var labelOf = (measure2) => measure2 === "crap" ? "CRAP" : measure2 === "uncovered" ? "untested" : measure2;
+var named = (at, joiner) => at === null ? "" : `${at}${joiner}`;
+var score = (value) => value === null ? "unknown" : Number.isInteger(value) ? `${value}` : value.toFixed(1);
+var share = ({ lines, covered }) => lines === 0 ? "it has no line that runs" : `${Math.round(covered / lines * 100)}% of its lines ran`;
+function testFiles(e) {
+  const rest = e.testFiles - e.first.length;
+  const names3 = e.first.join(", ");
+  return rest > 0 ? `${names3} and ${plural(rest, "more test file")}` : names3;
+}
+var shows = (others, measure2) => others.some((e) => e.measure === measure2 && e.kind !== "removed");
+var showsComplexity = (others) => shows(others, "complexity") || others.some((e) => e.measure === "crap" && e.kind !== "removed" && e.kind !== "fail-to-pass");
+function crapEvidence(entry2, others) {
+  const e = entry2.evidence;
+  if (e === void 0) return "";
+  const why = e.testFiles === 0 && !shows(others, "uncovered");
+  const children = withChildren(e);
+  const parts = [
+    ...shows(others, "complexity") ? [] : [`complexity ${e.complexity}`],
+    ...e.testFiles > 0 ? [`${share(e)} in ${testFiles(e)}`] : [],
+    ...why ? [notRun(fileLoadersOf(entry2), "", children)] : []
+  ];
+  if (parts.length === 0) return "";
+  return ` (${parts.join("; ")})${why ? `. ${children ? LOWER_BOUND : UNMEASURED}` : ""}`;
+}
+function untestedEvidence(e, others) {
+  const parts = [
+    ...showsComplexity(others) ? [] : [`complexity ${e.complexity}`],
+    ...e.crap === void 0 || shows(others, "crap") ? [] : [`CRAP ${score(e.crap)}`]
+  ];
+  return parts.length === 0 ? "" : ` (${parts.join(", ")})`;
+}
+function untestedWhy(entry2, after, block3) {
+  const file = fileLoadersOf(entry2);
+  const e = entry2.evidence;
+  const children = withChildren(e);
+  const evidence = e === void 0 ? "" : untestedEvidence(e, block3.others);
+  const why = `${notRun(file, after, children)}${evidence}`;
+  if (file?.processes !== true) return `${why}. ${children ? LOWER_BOUND : UNMEASURED}`;
+  const hint = block3.hint() ? ` ${EXCLUDE_HINT}` : "";
+  return `${why}. ${children ? missedWords(file.count) : unmeasuredWords(file.count)}${hint}`;
+}
+function unmeasuredWords(count2) {
+  const may = count2 === 1 ? "The test file may run it in a worker thread or a process it starts" : "They may run it in a worker thread or a process they start";
+  return `${may}, which Squeal does not measure.`;
+}
+function missedWords(count2) {
+  const may = count2 === 1 ? "The test file may run it in a process it starts that Squeal misses" : "They may run it in a process they start that Squeal misses";
+  return `${may}: one that is killed, outlives its test file or gets an environment without NODE_V8_COVERAGE.`;
+}
+var then = (text2, rest) => `${text2}${text2.endsWith(".") ? " " : "; "}${rest}`;
+function quietHint(entry2, command) {
+  const until = entry2.measure !== "uncovered" ? `it is at or under ${entry2.threshold}` : withChildren(entry2.evidence) ? "a test runs it" : "a test runs it in its own thread";
+  const shows2 = entry2.measure === "uncovered" ? "its coverage" : "its CRAP";
+  return `Squeal stays quiet about it until ${until}, and ${command} code ${entry2.check.path} shows ${shows2}.`;
+}
+function stillFailLine(entry2, at, command, block3) {
+  const before = entry2.kind === "edited";
+  const what = entry2.measure === "uncovered" ? untestedWhy(
+    entry2,
+    before ? " after the edit, nor did one before it" : " after the edit",
+    block3
+  ) : `${score(entry2.value)} after the edit${before ? `; it was already over ${entry2.threshold} before it` : `, over ${entry2.threshold}`}${crapEvidence(entry2, block3.others)}`;
+  return `STILL FAIL ${labelOf(entry2.measure)}: ${named(at, ": ")}${then(what, quietHint(entry2, command))}`;
+}
+function runsIt(e) {
+  const children = withChildren(e);
+  if (e === void 0 || e.testFiles === 0) {
+    return children ? "a test runs it" : "a test runs it in its own thread";
+  }
+  if (children) return `${testFiles(e)} ${e.testFiles === 1 ? "runs" : "run"} it`;
+  return e.testFiles === 1 ? `${testFiles(e)} runs it in its own thread` : `${testFiles(e)} run it in their own threads`;
+}
+function coverageEntryLine(entry2, at, command, block3) {
+  const label = labelOf(entry2.measure);
+  if (entry2.kind === "removed")
+    return `RESOLVED ${label}: ${named(at, " is ")}no longer in the code`;
+  if (entry2.kind === "edited" || entry2.kind === "edited-after-fail") {
+    return stillFailLine(entry2, at, command, block3);
+  }
+  if (entry2.measure === "uncovered") {
+    return entry2.kind === "fail-to-pass" ? `PASS ${label}: ${named(at, ": ")}${runsIt(entry2.evidence)}` : `FAIL ${label}: ${named(at, ": ")}${untestedWhy(entry2, "", block3)}`;
+  }
+  if (entry2.kind === "fail-to-pass") {
+    return `PASS ${label}: ${named(at, ": ")}${score(entry2.value)}, at or under ${entry2.threshold}`;
+  }
+  return `FAIL ${label}: ${named(at, ": ")}${score(entry2.value)}, over ${entry2.threshold}${crapEvidence(entry2, block3.others)}`;
+}
+var isCoverage = (entry2) => entry2.measure !== "complexity";
+
+// src/core/delivery/code-delta.ts
+function isOwn(bound, revision) {
+  if (bound === null) return true;
+  return revision > bound.since && !bound.gaps.some(([after, upTo]) => revision > after && revision <= upTo);
+}
+function codeKey({ check, measure: measure2 }) {
+  return JSON.stringify([check.path, check.qualifiedName, check.occurrence, measure2]);
+}
+function seedEntry(state, toldAt) {
+  return {
+    check: state.check,
+    measure: state.measure,
+    outcome: state.outcome,
+    threshold: state.threshold,
+    told: "count",
+    toldAt
+  };
+}
+var judged = (state) => state.outcome === "pass" || state.outcome === "fail";
+var RANK = {
+  "pass-to-fail": 0,
+  "first-seen-fail": 0,
+  "fail-to-pass": 1,
+  removed: 2,
+  edited: 3,
+  "edited-after-fail": 3
+};
+var isStillFail = (kind) => kind === "edited" || kind === "edited-after-fail";
+function toldKind(told, now, last, after, input) {
+  if (last === null || last.at <= after || !isOwn(input.seenUpTo, last.revision)) return null;
+  const byGit = () => told?.told === "count" && input.pulled?.(last.check.path, last.revision);
+  if (now === null) {
+    return told?.outcome === "fail" && last.kind === "removed" && !byGit() ? "removed" : null;
+  }
+  if (now.outcome === "fail" && told?.outcome !== "fail") {
+    return last.kind === "first-seen-fail" || last.kind === "pass-to-fail" ? last.kind : null;
+  }
+  if (now.outcome === "pass" && told?.outcome === "fail") {
+    return last.kind === "fail-to-pass" && !byGit() ? last.kind : null;
+  }
+  return null;
+}
+function editToTell(told, now, input) {
+  if (now.outcome !== "fail" || told.told === "still") return null;
+  const edit = input.edit(now.check, now.measure);
+  if (edit === null || !isOwn(input.seenUpTo, edit.revision)) return null;
+  return edit.at > Math.max(input.seededAt, told.toldAt) ? edit : null;
+}
+function entryOf(state, kind, revision) {
+  const { check, measure: measure2, value, threshold } = state;
+  return { check, measure: measure2, kind, value, threshold, revision };
+}
+function stateStep(state, before, input) {
+  if (state.outcome === "pass" && before === null) return {};
+  if (before?.outcome === state.outcome && before.threshold === state.threshold) {
+    const edit = editToTell(before, state, input);
+    if (edit === null) return {};
+    return {
+      write: { ...seedEntry(state, Math.max(input.toldAt, edit.at)), told: "still" },
+      entry: entryOf(
+        state,
+        before.told === "count" ? "edited" : "edited-after-fail",
+        edit.revision
+      )
+    };
+  }
+  const last = input.last(state.check, state.measure);
+  const kind = toldKind(before, state, last, Math.max(input.seededAt, before?.toldAt ?? 0), input);
+  const asOf = Math.max(
+    input.toldAt,
+    last?.at ?? 0,
+    input.edit(state.check, state.measure)?.at ?? 0
+  );
+  const view = state.outcome === "pass" ? { removal: { check: state.check, measure: state.measure } } : { write: { ...seedEntry(state, asOf), told: kind === null ? "count" : "full" } };
+  if (kind === null) return view;
+  return { ...view, entry: entryOf(state, kind, last?.revision ?? state.changedAt) };
+}
+function planCodeDelta(input) {
+  const told = new Map(input.view.map((v) => [codeKey(v), v]));
+  const entries = [];
+  const writes = [];
+  const removals = [];
+  for (const state of input.states) {
+    const key = codeKey(state);
+    const before = told.get(key) ?? null;
+    told.delete(key);
+    if (!judged(state)) continue;
+    const { write: write2, removal, entry: entry2 } = stateStep(state, before, input);
+    if (write2 !== void 0) writes.push(write2);
+    if (removal !== void 0) removals.push(removal);
+    if (entry2 !== void 0) entries.push(entry2);
+  }
+  for (const view of told.values()) {
+    removals.push({ check: view.check, measure: view.measure });
+    const last = view.outcome === "fail" ? input.last(view.check, view.measure) : null;
+    if (last === null || toldKind(view, null, last, view.toldAt, input) === null) continue;
+    entries.push({
+      check: view.check,
+      measure: view.measure,
+      kind: "removed",
+      value: last.fromValue,
+      threshold: view.threshold,
+      revision: last.revision
+    });
+  }
+  const sorted = entries.map((entry2, i) => ({ entry: entry2, i })).sort((a, b) => RANK[a.entry.kind] - RANK[b.entry.kind] || a.i - b.i).map(({ entry: entry2 }) => entry2);
+  return { entries: sorted, writes, removals };
+}
+
+// src/runners/jest/describe.ts
+import { readFileSync as readFileSync8, realpathSync as realpathSync3, statSync as statSync2 } from "node:fs";
+import { dirname as dirname5, join as join9, resolve as resolve3 } from "node:path";
+
+// src/core/fs/paths.ts
+import { isAbsolute as isAbsolute4, join as join8, relative, sep as sep2 } from "node:path";
+function toRelative(root, abs) {
+  const rel = relative(root, abs);
+  if (rel === "" || rel === ".." || rel.startsWith(`..${sep2}`) || isAbsolute4(rel)) return null;
+  return sep2 === "/" ? rel : rel.split(sep2).join("/");
+}
+function toAbsolute(root, rel) {
+  return join8(root, ...rel.split("/"));
+}
+
+// src/runners/jest/describe.ts
+var OUTPUT_FLAGS = /* @__PURE__ */ new Set([
+  "--verbose",
+  "--silent",
+  "--no-color",
+  "--colors",
+  "--ci",
+  "--runInBand"
+]);
+var JEST = {
+  runner: "jest",
+  name: "Jest",
+  unconfigured: {},
+  projects: (policy) => policy.jest,
+  coverage: ({ projects }) => ({ jest: projects }),
+  excluded: () => null,
+  context: (policy, root, cwd) => ({ jest: jestHere(root, cwd, policy.jest) }),
+  command: (words, context, split) => jestCommand(words, context.jest ?? [], split),
+  resolves: () => true,
+  files: (command, listing) => command.runner === "jest" ? jestFiles(command, listing) : null,
+  // The daemon reads `jest[].slow` from the policy itself, as `pytest[].slow` (004 D1).
+  slowProjects: () => []
+};
+function jestHere(root, cwd, projects) {
+  return projects.flatMap((project) => {
+    if (project.project !== void 0) return [];
+    const config = toAbsolute(root, project.config);
+    const dir = project.cwd === void 0 ? dirname5(config) : toAbsolute(root, project.cwd);
+    if (realPath(dir) !== cwd || realPath(dirname5(config)) !== cwd) return [];
+    if (!discovers(dir, config)) return [];
+    return [{ project, dir, scripts: scriptsIn(dir) }];
+  });
+}
+var CONFIG_NAMES = [
+  "jest.config.js",
+  "jest.config.ts",
+  "jest.config.mjs",
+  "jest.config.cjs",
+  "jest.config.mts",
+  "jest.config.cts",
+  "jest.config.json"
+];
+function discovers(dir, config) {
+  const candidates = CONFIG_NAMES.map((name2) => join9(dir, name2)).filter(isFile);
+  const manifest = join9(dir, "package.json");
+  if (isFile(manifest)) {
+    let parsed2;
+    try {
+      parsed2 = JSON.parse(readFileSync8(manifest, "utf8"));
+    } catch {
+      return false;
+    }
+    if (isRecord(parsed2) && Object.hasOwn(parsed2, "jest")) candidates.push(manifest);
+  }
+  if (candidates.length !== 1) return false;
+  const found2 = realPath(candidates[0]);
+  return found2 !== null && found2 === realPath(config);
+}
+function jestCommand(words, here, split) {
+  if (here.length !== 1) return null;
+  const at = here[0];
+  if (Object.keys(at.project.env).length > 0) return null;
+  const [first, second] = words;
+  if ((first === "npm" || first === "pnpm") && second === "test" && words.length === 2) {
+    const { scripts } = at;
+    if (!Object.hasOwn(scripts, "test")) return null;
+    if (Object.hasOwn(scripts, "pretest") || Object.hasOwn(scripts, "posttest")) return null;
+    const script = split(scripts.test);
+    const command = script === null ? null : direct(script, at);
+    return command?.paths === null ? command : null;
+  }
+  return direct(words, at);
+}
+function direct(words, at) {
+  const start = invocation(words, at.dir);
+  if (start === null) return null;
+  const rest = words.slice(start);
+  const { args } = at.project;
+  if (!args.every((arg, i) => rest[i] === arg)) return null;
+  const paths = [];
+  for (const word of rest.slice(args.length)) {
+    if (OUTPUT_FLAGS.has(word)) continue;
+    if (word.startsWith("-") || word === "") return null;
+    paths.push(word);
+  }
+  const { include, exclude } = at.project;
+  if (paths.length > 0 && include.length + exclude.length > 0) return null;
+  return {
+    runner: "jest",
+    project: at.project.name,
+    dir: at.dir,
+    paths: paths.length === 0 ? null : paths
+  };
+}
+function invocation(words, dir) {
+  const [first, second, third] = words;
+  if (first === "jest") return 1;
+  if (first?.includes("/") === true && resolve3(dir, first) === join9(dir, "node_modules/.bin/jest"))
+    return 1;
+  if (first === "npx" && second === "jest") return 2;
+  if (first === "pnpm" && second === "exec" && third === "jest") return 3;
+  return null;
+}
+function jestFiles(command, listing) {
+  if (command.paths === null) return null;
+  const own = listing.files.filter((ref2) => ref2.project === command.project);
+  const named2 = new Set(command.paths.map((path) => listing.pathOf(resolve3(command.dir, path))));
+  if (![...named2].every((rel) => own.some((ref2) => ref2.path === rel))) return null;
+  let patterns;
+  try {
+    patterns = command.paths.map((path) => new RegExp(path, "i"));
+  } catch {
+    return null;
+  }
+  const selected2 = own.filter((ref2) => {
+    const path = join9(listing.root, ref2.path);
+    return patterns.some((pattern) => pattern.test(path));
+  });
+  if (!selected2.every((ref2) => named2.has(ref2.path))) return null;
+  return own.filter((ref2) => named2.has(ref2.path));
+}
+function realPath(path) {
+  try {
+    return realpathSync3(resolve3(path));
+  } catch {
+    return null;
+  }
+}
+function isFile(path) {
+  try {
+    return statSync2(path).isFile();
+  } catch {
+    return false;
+  }
+}
+function scriptsIn(dir) {
+  try {
+    const manifest = JSON.parse(readFileSync8(join9(dir, "package.json"), "utf8"));
+    if (!isRecord(manifest) || !isRecord(manifest.scripts)) return {};
+    return Object.fromEntries(
+      Object.entries(manifest.scripts).filter(
+        (entry2) => typeof entry2[1] === "string"
+      )
+    );
+  } catch {
+    return {};
+  }
+}
+
+// src/runners/node-test/describe.ts
+var UNCONFIGURED = { nodeTest: [] };
+var NODE_TEST = {
+  runner: "node-test",
+  name: "node:test",
+  unconfigured: UNCONFIGURED,
+  projects: (policy) => policy.nodeTest,
+  coverage: ({ projects }) => ({ nodeTest: projects }),
+  excluded: () => null,
+  context: (policy, _root, _cwd) => ({ nodeTest: policy.nodeTest }),
+  command: (words, context) => context.atRoot === false ? null : nodeTestCommand(words, context.nodeTest),
+  resolves: () => true,
+  files: (command, listing) => command.runner === "node-test" ? nodeTestFiles(command, listing) : null,
+  slowProjects: (policy) => policy.nodeTest
+};
+function nodeTestCommand(words, projects) {
+  const at = words.indexOf("--test");
+  if (at === -1) return null;
+  const argv = words.slice(1, at);
+  const args = words.slice(at + 1);
+  if (args.length === 0) return null;
+  const project = projects.find(
+    (p) => (p.node ?? "node") === words[0] && (p.cwd === void 0 || p.cwd === "." || p.cwd === "") && Object.keys(p.env).length === 0 && same(p.argv, argv)
+  );
+  if (project === void 0) return null;
+  if (same(project.include, args))
+    return { runner: "node-test", project: project.name, files: null };
+  if (args.some((arg) => arg.startsWith("-") || /[*?[\]{}]/.test(arg))) return null;
+  return { runner: "node-test", project: project.name, files: args };
+}
+function same(a, b) {
+  return a.length === b.length && a.every((word, i) => word === b[i]);
+}
+function nodeTestFiles(command, listing) {
+  const own = listing.files.filter((ref2) => ref2.project === command.project);
+  if (command.files === null) return own.length === 0 ? null : own;
+  const byPath = new Map(own.map((ref2) => [ref2.path, ref2]));
+  const files2 = command.files.map((file) => byPath.get(listing.pathOf(file) ?? ""));
+  return files2.every((ref2) => ref2 !== void 0) ? [...new Set(files2)] : null;
+}
+
+// src/runners/pytest/describe.ts
+import { realpathSync as realpathSync4 } from "node:fs";
+import { join as join11, resolve as resolve5 } from "node:path";
+
+// src/runners/pytest/environment/discover.ts
+import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync9, statSync as statSync3 } from "node:fs";
+import { basename as basename2, dirname as dirname6, isAbsolute as isAbsolute5, join as join10, relative as relative2, resolve as resolve4 } from "node:path";
+function projectDir(root, project) {
+  return project.cwd === void 0 ? root : toAbsolute(root, project.cwd);
+}
+function discoverEnvironment(root, project) {
+  const cwd = projectDir(root, project);
+  if (project.python !== void 0) {
+    const declared = resolve4(cwd, project.python);
+    if (isDirectory(declared)) return found("declared", declared, join10(declared, "bin", "python"));
+    if (existsSync4(declared)) return found("declared", dirname6(dirname6(declared)), declared);
+    const target = basename2(declared).startsWith("python") ? dirname6(dirname6(declared)) : declared;
+    return none(root, cwd, [declared], target);
+  }
+  const venv = join10(cwd, ".venv");
+  if (existsSync4(join10(venv, "pyvenv.cfg"))) return found("venv", venv, join10(venv, "bin", "python"));
+  const pdm = pdmPython(root, cwd);
+  if (pdm !== null) return found("pdm-python", dirname6(dirname6(pdm)), pdm);
+  return none(root, cwd, [venv, join10(cwd, ".pdm-python")], venv);
+}
+function found(source, env, python) {
+  return { kind: "found", source, env, python };
+}
+function pdmPython(root, cwd) {
+  let text2;
+  try {
+    text2 = readFileSync9(join10(cwd, ".pdm-python"), "utf8").trim();
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+  if (!isAbsolute5(text2) || toRelative(root, text2) === null || !existsSync4(text2)) return null;
+  return text2;
+}
+var LOCKFILES = [
+  ["uv.lock", "uv sync"],
+  ["poetry.lock", "poetry install"],
+  ["pdm.lock", "pdm install"]
+];
+var REQUIREMENTS = /^(?:[\w.-]+[-_])?requirements(?:[-_.][\w.-]+)?\.txt$/;
+function none(root, cwd, looked, target) {
+  const venv = relative2(cwd, target) || ".";
+  const dirs = [];
+  for (let dir = cwd; ; dir = dirname6(dir)) {
+    dirs.push(dir);
+    if (toRelative(root, dir) === null) break;
+  }
+  for (const dir of dirs) {
+    const hit = LOCKFILES.find(([file]) => existsSync4(join10(dir, file)));
+    if (hit !== void 0)
+      return { kind: "none", looked, command: hit[1], from: join10(dir, hit[0]) };
+  }
+  for (const dir of dirs) {
+    const files2 = requirementsIn(dir).map((file) => join10(dir, file));
+    if (files2.length === 0) continue;
+    const install = files2.map((file) => `-r ${relative2(cwd, file)}`).join(" ");
+    const command = `python -m venv ${venv} && ${venv}/bin/pip install ${install}`;
+    return { kind: "none", looked, command, from: files2[0] };
+  }
+  return { kind: "none", looked, command: `python -m venv ${venv}`, from: null };
+}
+function requirementsIn(dir) {
+  let names3;
+  try {
+    names3 = readdirSync3(dir);
+  } catch (error) {
+    if (isMissing(error)) return [];
+    throw error;
+  }
+  return names3.filter((name2) => REQUIREMENTS.test(name2)).sort();
+}
+function isDirectory(path) {
+  try {
+    return statSync3(path).isDirectory();
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
+// src/runners/pytest/describe.ts
+var OUTPUT_FLAG = /^(-[qvs]+|-r[fEsxXpPaAwN]+|--tb=(auto|long|short|line|native|no))$/;
+var PYTEST = {
+  runner: "pytest",
+  name: "pytest",
+  unconfigured: {},
+  projects: (policy) => policy.pytest,
+  coverage: ({ projects }) => ({ pytest: projects }),
+  excluded: () => null,
+  context: (policy, root, cwd) => ({ pytest: pytestHere(root, cwd, policy.pytest) }),
+  command: (words, context) => pytestCommand(words, context.pytest ?? []),
+  resolves: () => true,
+  files: (command, listing) => command.runner === "pytest" ? pytestFiles(command, listing) : null,
+  // `slowFiles` and `slowGlobs` read `pytest[].slow` from the policy itself (004 D1, 007 D1; row 019-10).
+  slowProjects: () => []
+};
+function pytestHere(root, cwd, projects) {
+  return projects.flatMap((project) => {
+    const dir = projectDir(root, project);
+    if (realPath2(dir) !== cwd) return [];
+    let env = null;
+    try {
+      const found2 = discoverEnvironment(root, project);
+      if (found2.kind === "found") env = found2.env;
+    } catch {
+    }
+    return [{ project, dir, env }];
+  });
+}
+function realPath2(path) {
+  try {
+    return realpathSync4(resolve5(path));
+  } catch {
+    return null;
+  }
+}
+function pytestCommand(words, here) {
+  if (here.length !== 1) return null;
+  const { project, dir, env } = here[0];
+  if (Object.keys(project.env).length > 0) return null;
+  const start = invocation2(words, dir, env);
+  if (start === null) return null;
+  const rest = words.slice(start);
+  const { args } = project;
+  if (!args.every((arg, i) => rest[i] === arg)) return null;
+  const paths = [];
+  for (const word of rest.slice(args.length)) {
+    if (OUTPUT_FLAG.test(word)) continue;
+    const path = word.split("::")[0];
+    if (word.startsWith("-") || path === "") return null;
+    paths.push(resolve5(dir, path));
+  }
+  return { runner: "pytest", project: project.name, paths: paths.length === 0 ? null : paths };
+}
+function invocation2(words, dir, env) {
+  const [first, second, third] = words;
+  const inEnv = (name2) => env !== null && first?.includes("/") === true && resolve5(dir, first) === join11(env, "bin", name2);
+  if (first === "pytest" || inEnv("pytest")) return 1;
+  if (first === "uv" && second === "run" && third === "pytest") return 3;
+  if ((first === "python" || inEnv("python")) && second === "-m" && third === "pytest") return 3;
+  return null;
+}
+function pytestFiles(command, listing) {
+  if (command.paths === null) return null;
+  const own = listing.files.filter((ref2) => ref2.project === command.project);
+  const named2 = new Set(command.paths.map((path) => listing.pathOf(path)));
+  if (![...named2].every((rel) => own.some((ref2) => ref2.path === rel))) return null;
+  return own.filter((ref2) => named2.has(ref2.path));
+}
+
+// src/runners/vitest/describe.ts
+import { readFileSync as readFileSync11 } from "node:fs";
+import { isAbsolute as isAbsolute6, join as join13, relative as relative3, resolve as resolve6 } from "node:path";
+
+// src/core/daemon/runner.ts
+import { readdirSync as readdirSync4, readFileSync as readFileSync10 } from "node:fs";
+import { join as join12, posix as posix5 } from "node:path";
+
+// src/core/types/runner-traits.ts
+function declareTraits(stated = {}) {
+  const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated;
+  const { focuses, lane } = stated;
+  return {
+    omittedTestFiles: () => omittedTestFiles?.() ?? 0,
+    slowWidth: (testFiles2) => Math.max(1, slowWidth?.(testFiles2) ?? testFiles2.length),
+    tierWidth: (testFile, grant) => Math.max(1, tierWidth?.(testFile, grant) ?? grant),
+    tierPart: (testFile) => tierPart?.(testFile) ?? "",
+    besideBacklog: (testFile) => besideBacklog?.(testFile) ?? false,
+    backlogSlot: (testFile) => {
+      const files2 = backlogSlot2?.(testFile) ?? null;
+      return files2 === null ? null : Math.max(1, Math.floor(files2));
+    },
+    focuses: (testFile) => focuses?.(testFile) ?? false,
+    lane: (testFile) => lane?.(testFile) ?? ""
+  };
+}
+var NO_TRAITS = declareTraits();
+
+// src/core/daemon/runner.ts
+var VITEST_CONFIG = /^(vitest\.(config|workspace|projects)|vite\.config)\.[cm]?[jt]s$/;
+function vitestDetected(root) {
+  let names3;
+  try {
+    names3 = readdirSync4(root);
+  } catch {
+    return false;
+  }
+  if (names3.some((name2) => VITEST_CONFIG.test(name2))) return true;
+  return listsVitest(readManifest(join12(root, "package.json")));
+}
+function runsVitest(root, policy) {
+  return listedKinds(policy).length === 0 || vitestDetected(root);
+}
+function listsVitest(manifest) {
+  if (!isRecord(manifest)) return false;
+  return ["dependencies", "devDependencies"].some((field) => {
+    const deps = manifest[field];
+    return isRecord(deps) && Object.hasOwn(deps, "vitest");
+  });
+}
+function readManifest(path) {
+  try {
+    return JSON.parse(readFileSync10(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// src/runners/vitest/describe.ts
+var UNCONFIGURED2 = { vitest: true };
+var REPORTER = "--reporter";
+var SILENT_VALUES = /* @__PURE__ */ new Set(["true", "false", "yes", "no", "passed-only"]);
+var VITEST = {
+  runner: "vitest",
+  name: "Vitest",
+  unconfigured: UNCONFIGURED2,
+  projects: () => [],
+  coverage({ policy, root, configured }) {
+    const vitest = !configured || vitestDetected(root);
+    return {
+      vitest,
+      vitestExcludedFiles: vitest ? policy.vitest.exclude : []
+    };
+  },
+  // Spec 004 D8 as amended 2026-10-18 (task 004-81): the `vitest.exclude` globs, named.
+  excluded(coverage) {
+    const globs4 = coverage.vitestExcludedFiles ?? [];
+    return globs4.length === 0 ? null : excludedFilesText(globs4);
+  },
+  context: (_policy, root, cwd) => ({
+    scripts: cwd === root ? rootScripts(root) : {}
+  }),
+  command: (words, context, split) => context.atRoot === false ? null : vitestCommand(words) ?? npmCommand(words, context, split),
+  // 004 D7: a file `vitest.exclude` drops is one a bare Vitest command still runs; read live, so
+  // an exclusion added since the last listing counts too (review 004 wave-12 B2).
+  resolves: (live) => live.vitest.exclude.length === 0,
+  files: (command, listing) => command.runner === "vitest" ? vitestFiles(command, listing) : null,
+  slowProjects: () => []
+};
+function vitestCommand(words) {
+  const start = words[0] === "npx" ? 1 : 0;
+  if (words[start] !== "vitest" || words[start + 1] !== "run") return null;
+  const filters = [];
+  const rest = words.slice(start + 2);
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i];
+    if (word === "--silent") {
+      const next = rest[i + 1];
+      if (next !== void 0 && !next.startsWith("-")) {
+        if (!SILENT_VALUES.has(next)) return null;
+        i++;
+      }
+    } else if (word.startsWith("--silent=")) {
+      if (!SILENT_VALUES.has(word.slice("--silent=".length))) return null;
+    } else if (word === REPORTER) {
+      const next = rest[i + 1];
+      if (next === void 0 || next.startsWith("-")) return null;
+      i++;
+    } else if (word.startsWith(`${REPORTER}=`)) {
+      if (word === `${REPORTER}=`) return null;
+    } else if (word.startsWith("-") || word === "" || /:\d+(-\d+)?$/.test(word)) {
+      return null;
+    } else {
+      filters.push(word);
+    }
+  }
+  return { runner: "vitest", filters };
+}
+function npmCommand(words, { scripts }, split) {
+  if (words[0] !== "npm") return null;
+  const name2 = words.length === 2 && words[1] === "test" ? "test" : words.length === 3 && words[1] === "run" ? words[2] : void 0;
+  if (name2 === void 0) return null;
+  if (!Object.hasOwn(scripts, name2)) return null;
+  if (Object.hasOwn(scripts, `pre${name2}`) || Object.hasOwn(scripts, `post${name2}`)) return null;
+  const script = split(scripts[name2]);
+  return script === null ? null : vitestCommand(script);
+}
+function vitestFiles(command, listing) {
+  const { root, configured } = listing;
+  if (listing.omitted !== 0) return null;
+  const vitest = listing.files.filter((ref2) => !configured.has(ref2.project));
+  if (new Set(vitest.map((ref2) => ref2.project)).size !== 1) return null;
+  if (command.filters.length === 0) return vitest;
+  const selected2 = /* @__PURE__ */ new Set();
+  for (const filter of command.filters) {
+    const hits = vitest.filter((ref2) => matchesFilter(join13(root, ref2.path), filter, root));
+    if (hits.length === 0) return null;
+    for (const ref2 of hits) selected2.add(ref2);
+  }
+  return vitest.filter((ref2) => selected2.has(ref2));
+}
+function matchesFilter(file, filter, root) {
+  if (isAbsolute6(filter) && file.startsWith(filter)) return true;
+  const testFile = relative3(root, file).toLocaleLowerCase();
+  const rel = relative3(root, resolve6(root, filter));
+  const relativePath = filter.endsWith("/") ? join13(rel, "/") : rel;
+  return testFile.includes(filter.toLocaleLowerCase()) || testFile.includes(relativePath.toLocaleLowerCase());
+}
+function rootScripts(root) {
+  try {
+    const manifest = JSON.parse(readFileSync11(join13(root, "package.json"), "utf8"));
+    if (!isRecord(manifest) || !isRecord(manifest.scripts)) return {};
+    return Object.fromEntries(
+      Object.entries(manifest.scripts).filter(([, text2]) => typeof text2 === "string")
+    );
+  } catch {
+    return {};
+  }
+}
+
+// src/runners/descriptions.ts
+var DESCRIPTIONS = [VITEST, NODE_TEST, PYTEST, JEST];
+var UNCONFIGURED3 = {
+  ...VITEST.unconfigured,
+  ...NODE_TEST.unconfigured,
+  ...PYTEST.unconfigured,
+  ...JEST.unconfigured
+};
+
+// src/core/code/coverage/runtime.ts
+var RECORDING_RUNNERS = /* @__PURE__ */ new Set(["vitest", "node-test", "jest"]);
+function coverageOn(policy) {
+  return policy.coverage.enabled && policy.complexity.enabled;
+}
+
+// src/core/delivery/code-runners.ts
+function recordingNames() {
+  return DESCRIPTIONS.filter((d) => RECORDING_RUNNERS.has(d.runner)).map((d) => d.name);
+}
+function notMeasuredNames(policy) {
+  if (!coverageOn(policy)) return [];
+  return DESCRIPTIONS.filter(
+    (d) => !RECORDING_RUNNERS.has(d.runner) && d.projects(policy).length > 0
+  ).map((d) => d.name);
+}
+function joined(names3, word = "or") {
+  const last = names3.at(-1) ?? "";
+  return names3.length < 2 ? last : `${names3.slice(0, -1).join(", ")} ${word} ${last}`;
+}
+
+// src/core/delivery/code-format.ts
+function functionName(check) {
+  return check.occurrence === 0 ? check.qualifiedName : `${check.qualifiedName} (occurrence ${check.occurrence + 1})`;
+}
+var ruleOf2 = (check) => check.path.endsWith(".py") ? "radon rule" : "ESLint rule";
+var whereOf = (check, line) => line === null ? check.path : `${check.path}:${line}`;
+var quietHint2 = (entry2, command) => `Squeal stays quiet about it until it is at or under ${entry2.threshold}, and ${command} code ${entry2.check.path} shows its count.`;
+var atOf = (check, line) => `${functionName(check)} (${whereOf(check, line)})`;
+function codeEntryLine(entry2, command, at = atOf(entry2.check, entry2.line), block3 = { others: [], hint: () => false }) {
+  if (isCoverage(entry2)) return coverageEntryLine(entry2, at, command, block3);
+  const is = named(at, " is ");
+  switch (entry2.kind) {
+    case "first-seen-fail":
+    case "pass-to-fail":
+      return `FAIL complexity: ${is}${entry2.value}, over ${entry2.threshold} (${ruleOf2(entry2.check)})`;
+    case "fail-to-pass":
+      return `PASS complexity: ${is}${entry2.value}, at or under ${entry2.threshold}`;
+    case "removed":
+      return `RESOLVED complexity: ${is}no longer in the code`;
+    case "edited":
+      return `STILL FAIL complexity: ${is}${entry2.value} after the edit; it was already over ${entry2.threshold} before it (${ruleOf2(entry2.check)}); ${quietHint2(entry2, command)}`;
+    case "edited-after-fail":
+      return `STILL FAIL complexity: ${is}${entry2.value} after the edit, over ${entry2.threshold} (${ruleOf2(entry2.check)}); ${quietHint2(entry2, command)}`;
+  }
+}
+var BLOCK_ORDER = ["complexity", "uncovered", "crap"];
+function functionLines(news, command) {
+  const byFunction = /* @__PURE__ */ new Map();
+  for (const e of news.entries) {
+    const key = JSON.stringify([e.check.path, e.check.qualifiedName, e.check.occurrence]);
+    byFunction.set(key, [...byFunction.get(key) ?? [], e]);
+  }
+  let owed2 = news.excludeHint === true;
+  const hint = () => {
+    const told = owed2;
+    owed2 = false;
+    return told;
+  };
+  return [...byFunction.values()].flatMap((entries) => {
+    const [first] = entries;
+    if (first === void 0) return [];
+    if (entries.length === 1) {
+      return [codeEntryLine(first, command, void 0, { others: [], hint })];
+    }
+    const sorted = [...entries].sort(
+      (a, b) => BLOCK_ORDER.indexOf(a.measure) - BLOCK_ORDER.indexOf(b.measure)
+    );
+    const line = entries.find((e) => e.line !== null)?.line ?? null;
+    return [
+      `${atOf(first.check, line)}:`,
+      ...sorted.map(
+        (e) => `- ${codeEntryLine(e, command, null, { others: sorted.filter((o) => o !== e), hint })}`
+      )
+    ];
+  });
+}
+function recountLine(recount, command) {
+  const lists = `${command} code lists them.`;
+  const over = plural(recount.over, "function");
+  switch (recount.reason) {
+    case "threshold":
+      return `Complexity threshold is now ${recount.threshold}: ${over} over; ${lists}`;
+    case "first":
+      return `Complexity counted: ${over} over ${recount.threshold}; ${lists}`;
+    case "include":
+      return `Complexity counted again, the included files changed: ${over} over ${recount.threshold}; ${lists}`;
+    case "counter":
+      return `Complexity counted again by a new counter: ${over} over ${recount.threshold}; ${lists}`;
+  }
+}
+function crapRecountLine({ threshold, over }, command) {
+  return `CRAP threshold is now ${threshold}: ${plural(over, "function")} over; ${command} code lists them.`;
+}
+function coverageChangeLine({
+  off,
+  excluded
+}) {
+  const parts = [
+    ...off.includes("crap") ? ["CRAP off (crap.enabled)"] : [],
+    ...off.includes("uncovered") ? ["untested off (coverage.untested)"] : [],
+    ...excluded === 0 ? [] : [`${plural(excluded, "file")} no longer checked (coverage.exclude)`]
+  ];
+  return `Coverage checks changed: ${parts.join("; ")}.`;
+}
+var kib = (bytes) => `${Math.round(bytes / 1024)} KiB`;
+function tooBigLine({ path, size, limit }) {
+  return `${path} is ${kib(size)}, over the ${kib(limit)} limit (complexity.maxFileBytes); its functions are not counted.`;
+}
+function codeLines(news, command) {
+  return [
+    ...news.recount === void 0 ? [] : [recountLine(news.recount, command)],
+    ...news.crapRecount === void 0 ? [] : [crapRecountLine(news.crapRecount, command)],
+    ...news.coverageChange === void 0 ? [] : [coverageChangeLine(news.coverageChange)],
+    ...functionLines(news, command),
+    ...news.more === 0 ? [] : [
+      `and ${news.more} more ${changesWord(news)} ${news.more === 1 ? "change" : "changes"}; ${command} code --changed lists them.`
+    ],
+    ...(news.tooBig ?? []).map(tooBigLine)
+  ];
+}
+var changesWord = (news) => news.coverage === true ? "code" : "complexity";
+var codeChanges = (news) => news.entries.filter((e) => !isStillFail(e.kind)).length + news.more;
+function codeTitleWords(news) {
+  const changes = codeChanges(news);
+  const still = news.entries.filter((e) => isStillFail(e.kind));
+  const functions = new Set(
+    still.map((e) => JSON.stringify([e.check.path, functionName(e.check)]))
+  );
+  const words = [
+    ...changes === 0 ? [] : [`${changes} ${changesWord(news)} ${changes === 1 ? "change" : "changes"}`],
+    ...still.length === 0 ? [] : still.some(isCoverage) ? [`${plural(functions.size, "function")} still failing a code check`] : [`${plural(still.length, "function")} still over the complexity threshold`]
+  ];
+  return words.length === 0 ? null : words.join(" and ");
+}
+function toldOverWords({
+  count: count2,
+  threshold,
+  crap,
+  uncovered
+}) {
+  const parts = [
+    ...count2 === 0 ? [] : [[count2, `over ${threshold}`]],
+    ...crap === void 0 ? [] : [[crap.count, `over CRAP ${crap.threshold}`]],
+    ...uncovered === void 0 ? [] : [[uncovered, "untested"]]
+  ];
+  const words = parts.map(([n, what], i) => `${i === 0 ? plural(n, "function") : n} ${what}`);
+  const last = words.pop() ?? "";
+  return words.length === 0 ? last : `${words.join(", ")} and ${last},`;
+}
+var andList = (words) => words.length < 2 ? words[0] ?? "" : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+var notJudgedFile = (file) => file.reason === "too-big" ? `${file.path} (${kib(file.size)}, over the ${kib(file.limit)} limit of complexity.maxFileBytes)` : `${file.path} (could not count)`;
+function notJudgedWords({ files: files2, more }) {
+  const total = files2.length + more;
+  const named2 = files2.map(notJudgedFile);
+  const list = more === 0 ? andList(named2) : `${named2.join(", ")} and ${more} more`;
+  return `${plural(total, "file")} this session changed ${total === 1 ? "is" : "are"} not judged: ${list}`;
+}
+function toldOverLine({ toldOver: toldOver2, notJudged }, command) {
+  const parts = [
+    ...toldOver2 === void 0 ? [] : [`${toldOverWords(toldOver2)} that this session was told about`],
+    ...notJudged === void 0 ? [] : [notJudgedWords(notJudged)]
+  ];
+  return parts.length === 0 ? null : `Code: ${parts.join("; ")}; ${command} code --told lists them.`;
+}
+function knownFailuresTailLine(failures, command) {
+  return `Tests: ${plural(failures, "known failure")}; ${command} status lists them.`;
+}
+function codeRegistrationLine(code, command) {
+  const names3 = code.notMeasured ?? [];
+  const sentence = names3.length === 0 ? "" : ` Coverage comes from ${joined(recordingNames(), "and")} runs only; functions that only ${joined(names3)} tests run read not measured.`;
+  return `${complexityLine(code, command)}${sentence}`;
+}
+function complexityLine(code, command) {
+  if (code.counting !== void 0) {
+    const { done, total } = code.counting;
+    return total === 0 ? "Complexity: counting has not started." : `Complexity: counting, ${done} of ${plural(total, "file")}.`;
+  }
+  return `Complexity: ${plural(code.over, "function")} over ${code.threshold}; ${command} code lists them.`;
+}
+
+// src/core/state/check-name.ts
+var FILE_LEVEL = " (file-level)";
+var GLOBAL_SETUP = "(global setup)";
+function formatCheck(check) {
+  const project = check.project === "" ? "" : `[${check.project}] `;
+  if (check.kind === "setup") {
+    return `${project}${check.testPath === "" ? "" : `${check.testPath} `}${GLOBAL_SETUP}`;
+  }
+  return check.kind === "test" ? `${project}${check.testPath} > ${check.fullName}` : `${project}${check.testPath}${FILE_LEVEL}`;
+}
+
+// src/core/delivery/collapse.ts
+var LISTED_MAX = 5;
+var FILES_SHOWN = 10;
+function checkName(check) {
+  return cap(formatCheck(check), SUMMARY_MAX_CHARS);
+}
+var fileName = (check) => `${check.project === "" ? "" : `[${check.project}] `}${check.testPath}`;
+function nameLines(checks, fileLevel) {
+  if (checks.length <= LISTED_MAX) return checks.map(checkName);
+  const grouped = byFile(checks, fileLevel);
+  return grouped.length < checks.length ? grouped : checks.map(checkName);
+}
+function byFile(checks, fileLevel) {
+  const byFile2 = /* @__PURE__ */ new Map();
+  for (const check of checks) {
+    byFile2.set(fileName(check), [...byFile2.get(fileName(check)) ?? [], check]);
+  }
+  const files2 = [...byFile2].sort(
+    ([a, m], [b, n]) => n.length - m.length || (a < b ? -1 : a > b ? 1 : 0)
+  );
+  const parts = (list) => checkPartsText(countChecks(list), fileLevel);
+  const lines = files2.slice(0, FILES_SHOWN).map(([file, list]) => `${parts(list)} in ${file}`);
+  const rest = files2.slice(FILES_SHOWN);
+  if (rest.length === 0) return lines;
+  const restChecks = rest.flatMap(([, list]) => list);
+  return [...lines, `and ${plural(rest.length, "more test file")} (${parts(restChecks)})`];
+}
+function collapse(head, changed, stillFailing) {
+  if (changed.length <= LISTED_MAX) return null;
+  const changedLines = nameLines(changed);
+  if (stillFailing === void 0) return { head, lines: changedLines };
+  const failingLines2 = [
+    `still failing: ${failureCountText(stillFailing)}`,
+    ...nameLines(stillFailing, "that did not load")
+  ];
+  return { head, lines: failingLines2.length <= changedLines.length ? failingLines2 : changedLines };
+}
+
+// src/core/delivery/slow-told.ts
+function slowToldMetaKey(worktreeId) {
+  return worktreeMetaKey("slowTierTold", worktreeId);
+}
+function slowTierState(tier) {
+  if (tier === void 0) return null;
+  return JSON.stringify([
+    tier.testFiles,
+    tier.current,
+    tier.pending,
+    tier.notRun,
+    tier.currentAt,
+    tier.currentUpTo ?? null
+  ]);
+}
+function slowTierChanged(store, consumer, tier) {
+  const state = slowTierState(tier);
+  return state !== null && readSlot(store, slowToldMetaKey(consumer.worktreeId), consumer) !== state;
+}
+function tellSlowTier(store, consumer, tier) {
+  writeSlot(store, slowToldMetaKey(consumer.worktreeId), consumer, slowTierState(tier));
+}
+function groupKind(group) {
+  if (group.current >= group.testFiles) return "current";
+  if (group.pending > 0 && (group.requested ?? 0) > 0) return "queued";
+  return group.pending > 0 ? "waiting" : "not run";
+}
+function groupsToldMetaKey(worktreeId) {
+  return worktreeMetaKey("groupTiersTold", worktreeId);
+}
+function groupTiersState(groups2) {
+  if (groups2 === void 0) return null;
+  return JSON.stringify(groups2.map((group) => [group.name, groupKind(group)]));
+}
+function changedGroups(store, consumer, groups2) {
+  if (groups2 === void 0) return [];
+  const told = toldKinds(readSlot(store, groupsToldMetaKey(consumer.worktreeId), consumer));
+  return groups2.filter((g) => told.get(g.name) !== groupKind(g)).map((g) => g.name);
+}
+function toldKinds(stored3) {
+  if (typeof stored3 !== "string") return /* @__PURE__ */ new Map();
+  try {
+    const value = JSON.parse(stored3);
+    if (!Array.isArray(value)) return /* @__PURE__ */ new Map();
+    return new Map(
+      value.flatMap(
+        (entry2) => Array.isArray(entry2) && typeof entry2[0] === "string" && typeof entry2[1] === "string" ? [[entry2[0], entry2[1]]] : []
+      )
+    );
+  } catch {
+    return /* @__PURE__ */ new Map();
+  }
+}
+function tellGroupTiers(store, consumer, groups2) {
+  writeSlot(store, groupsToldMetaKey(consumer.worktreeId), consumer, groupTiersState(groups2));
+}
+
+// src/core/delivery/content-title.ts
+function contentWords(delta) {
+  const { sawEdit, header } = delta;
+  const words = [];
+  if (delta.editsLate !== void 0) words.push("results for your edits are late");
+  if (delta.caughtUp !== void 0) words.push("caught up");
+  if (sawEdit !== void 0) {
+    const did = header.noTestsAtEdit === true ? "affects" : "queued";
+    words.push(`your edit ${did} ${plural(sawEdit.queued, "test file")}`);
+  }
+  if (delta.countsOwed !== void 0) words.push("first results in this worktree");
+  if (delta.groupTiersChanged !== void 0) {
+    for (const group of header.groupTiers ?? []) {
+      if (!delta.groupTiersChanged.includes(group.name)) continue;
+      const kind = groupKind(group);
+      if (kind !== "current") words.push(`${group.name} group ${kind}`);
+    }
+  }
+  if (delta.slowTierChanged === true && header.slowTier !== void 0) {
+    words.push(`slow tier ${groupKind(header.slowTier)}`);
+  }
+  words.push(...codeWords(delta.code), ...lintWords(delta.lint));
+  const commit = delta.commitChanged === true ? header.commitLine : void 0;
+  if (commit !== void 0) {
+    words.push(`commit ${/^Commit (\S+?):/.exec(commit.text)?.[1] ?? commit.commit.slice(0, 7)}`);
+  }
+  return words;
+}
+function lintWords(lint2) {
+  if (lint2 === void 0 || lintTitleWords(lint2) !== null) return [];
+  return [
+    ...lint2.summary === void 0 ? [] : [lint2.summary.reason === "config" ? "lint config changed" : "lint summary"],
+    ...lint2.failed === void 0 ? [] : ["lint unknown"],
+    ...lint2.off === void 0 ? [] : ["lint off"]
+  ];
+}
+function codeWords(code) {
+  if (code === void 0 || codeTitleWords(code) !== null) return [];
+  const too = code.tooBig?.length ?? 0;
+  return [
+    ...code.recount === void 0 ? [] : [
+      code.recount.reason === "threshold" ? "complexity threshold changed" : "complexity counted"
+    ],
+    ...code.crapRecount === void 0 ? [] : ["CRAP threshold changed"],
+    ...code.coverageChange === void 0 ? [] : ["coverage checks changed"],
+    ...too === 0 ? [] : [`${plural(too, "file")} too big to count`]
+  ];
+}
+
+// src/core/delivery/provenance.ts
+var upper = (outcome) => outcome.toUpperCase();
+var TOUCHED_SHOWN = 3;
+function change(entry2) {
+  switch (entry2.kind) {
+    case "first-seen-fail":
+      if (entry2.from !== null) return `${upper(entry2.from)} -> FAIL`;
+      return entry2.beforeEdits?.outcome === "pass" ? "PASS -> FAIL" : "first observed: FAIL";
+    case "fail-changed":
+      return "FAIL -> FAIL, failure changed";
+    default:
+      return `${entry2.from === null ? "NONE" : upper(entry2.from)} -> ${upper(entry2.to)}`;
+  }
+}
+var commitText = (commit) => commit === null ? "no commit" : `commit ${commit.slice(0, 12)}`;
+function inheritedFrom(entry2) {
+  if (entry2.origin.kind !== "inherited") return null;
+  return `${entry2.originRoot ?? `worktree ${entry2.origin.worktreeId}`} at ${commitText(entry2.origin.commit)}`;
+}
+function importedFrom(entry2) {
+  if (entry2.origin.kind !== "imported") return null;
+  return entry2.originSource ?? `import ${entry2.origin.importId} at ${commitText(entry2.origin.commit)}`;
+}
+var NO_EARLIER_RESULT_TEXT = "Squeal has no earlier result for this test, so it cannot tell whether your edits caused it";
+function beforeEditsText(before) {
+  switch (before?.outcome) {
+    case "none": {
+      const settle2 = before.commit === null ? "" : `; to settle it, run it in a checkout of ${before.commit.slice(0, 12)}: its result is shared with this worktree`;
+      return `${NO_EARLIER_RESULT_TEXT}${settle2}`;
+    }
+    case "fail": {
+      const where3 = before.worktreeRoot ?? `worktree ${before.worktreeId}`;
+      return `it also failed before your edits (${where3} at ${commitText(before.commit)})`;
+    }
+    default:
+      return null;
+  }
+}
+function changeBefore(entry2) {
+  const before = entry2.kind === "first-seen-fail" ? beforeEditsText(entry2.beforeEdits) : null;
+  return before === null ? { text: change(entry2), joined: ", " } : { text: `${change(entry2)}; ${before}`, joined: "; " };
+}
+function validityText(entry2, revision) {
+  if (entry2.validity === "pending") return `revision ${revision} pending`;
+  return entry2.validity === "stale" ? "stale" : null;
+}
+function seenLine(entry2, revision) {
+  const from = inheritedFrom(entry2);
+  const imported = importedFrom(entry2);
+  const baseline = entry2.baseline === true;
+  const { text: text2, joined: joined2 } = changeBefore(entry2);
+  const by = baseline ? "by the baseline " : "";
+  const parts = [
+    imported !== null ? `imported from ${imported} ${by}at revision ${entry2.observedAt}` : from === null ? `seen by Squeal's ${baseline ? "baseline " : ""}run at revision ${entry2.observedAt}` : `seen by Squeal's run in ${from}, inherited ${by}at revision ${entry2.observedAt}`,
+    validityText(entry2, revision)
+  ];
+  return `${text2}${joined2}${parts.filter((p) => p !== null).join(", ")}`;
+}
+function recoveryProvenance(entry2, revision) {
+  const parts = [];
+  if (entry2.validity === "stale") parts.push(`stale, observed at revision ${entry2.observedAt}`);
+  if (entry2.validity === "pending") {
+    parts.push(`observed at revision ${entry2.observedAt}, revision ${revision} pending`);
+  }
+  const from = inheritedFrom(entry2);
+  if (from !== null) parts.push(`inherited from ${from}`);
+  const imported = importedFrom(entry2);
+  if (imported !== null) parts.push(`imported from ${imported}`);
+  return parts.length === 0 ? null : parts.join("; ");
+}
+var CHANGED_HERE = "files changed here since this session started";
+function closureLine(paths) {
+  if (paths === void 0) return null;
+  if (paths.length === 0) return `none of the ${CHANGED_HERE} are in its imports`;
+  return `its imports include ${CHANGED_HERE}: ${closurePaths(paths)}`;
+}
+function closurePaths(paths) {
+  const more = paths.length - TOUCHED_SHOWN;
+  return `${paths.slice(0, TOUCHED_SHOWN).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+function loadLine(entry2) {
+  return entry2.loadAverage === void 0 ? null : `load average ${entry2.loadAverage.toFixed(2)} when it ran`;
+}
+function installSentences(header) {
+  if (header.dependenciesInstalled === false) {
+    return " No dependencies are installed in this worktree; failures that cannot find a package are expected until an install.";
+  }
+  const lockfile = header.installedLockfile;
+  return lockfile === void 0 ? "" : ` These results follow a dependency install (${lockfile} changed).`;
+}
+
+// src/core/delivery/failure-groups.ts
+var FILES_NAMED2 = 3;
+var ERROR_CHARS = 120;
+function flakyLines() {
+  let pointed = false;
+  return (note) => {
+    if (note === void 0) return [];
+    const line = capitalize(flakyText(note));
+    if (pointed) return [line];
+    pointed = true;
+    return [line, FLAKY_INPUTS_TEXT];
+  };
+}
+function groupKey(entry2, revision) {
+  if (entry2.summary === null) return null;
+  return JSON.stringify([
+    seenLine(entry2, revision),
+    entry2.summary,
+    entry2.location === null ? null : atText(entry2.location, void 0),
+    entry2.flaky === void 0 ? null : flakyText(entry2.flaky),
+    entry2.retry === void 0 ? null : retryText(entry2.retry)
+  ]);
+}
+function failureGroups(failures, revision) {
+  const byKey = /* @__PURE__ */ new Map();
+  const groups2 = [];
+  for (const failure2 of failures) {
+    const key = groupKey(failure2, revision);
+    const group = key === null ? void 0 : byKey.get(key);
+    if (group !== void 0) {
+      group.push(failure2);
+      continue;
+    }
+    const fresh2 = [failure2];
+    if (key !== null) byKey.set(key, fresh2);
+    groups2.push(fresh2);
+  }
+  return groups2;
+}
+function shared(group, line) {
+  const lines = group.map(line);
+  return lines.every((l) => l === lines[0]) ? lines[0] ?? null : null;
+}
+function loadsLine(group) {
+  const loads = group.flatMap((e) => e.loadAverage === void 0 ? [] : [e.loadAverage]);
+  if (loads.length === 0) return null;
+  const [low, high] = [Math.min(...loads), Math.max(...loads)].map((l) => l.toFixed(2));
+  return `load average ${low === high ? low : `${low} to ${high}`} when they ran`;
+}
+function commonDirectory(paths) {
+  const split = paths.map((p) => p.split("/").slice(0, -1));
+  const first = split[0] ?? [];
+  let depth = 0;
+  while (depth < first.length && split.every((s) => s[depth] === first[depth])) depth++;
+  return first.slice(0, depth).join("/");
+}
+function failuresCommand(group, command) {
+  const first = group[0];
+  const files2 = [...new Set(group.map((e) => e.check.testPath))];
+  const selected2 = files2.includes("") ? [] : files2.length <= FILES_NAMED2 ? files2 : [commonDirectory(files2)].filter((d) => d !== "");
+  const error = Array.from((first.summary ?? "").split("\n")[0] ?? "").slice(0, ERROR_CHARS).join("");
+  return [
+    `${command} failures`,
+    ...selected2.map(shellWord),
+    ...error === "" ? [] : [`--error ${shellWord(error)}`],
+    "--per-check --limit all",
+    ...first.origin.kind === "inherited" ? ["--all-worktrees"] : []
+  ].join(" ");
+}
+function groupLines(group, revision, command, flaky, closure) {
+  const first = group[0];
+  const checks = group.map((e) => e.check);
+  const at = (e) => e.location === null ? null : atText(e.location, e.testFileFrame);
+  const lines = [
+    seenLine(first, revision),
+    cap(first.summary ?? "", SUMMARY_MAX_CHARS),
+    first.location === null ? null : shared(group, at) ?? atText(first.location, void 0),
+    shared(group, (e) => closure(e.changesInClosure)),
+    loadsLine(group),
+    ...flaky(first.flaky),
+    first.retry === void 0 ? null : capitalize(retryText(first.retry)),
+    ...nameLines(checks, "that did not load"),
+    `Full list: ${failuresCommand(group, command)}`
+  ];
+  return {
+    head: `FAIL  ${plural(group.length, "check")} with one error and location (${checkPartsText(countChecks(checks), "that did not load")})`,
+    lines: lines.filter((l) => l !== null)
+  };
+}
+
+// src/core/scheduler/awaiting-install.ts
+var MISSING_INSTALLS_SHOWN = 3;
+function awaitingInstallSentence(missing, command) {
+  const more = missing.length - MISSING_INSTALLS_SHOWN;
+  const where3 = missing.length === 0 ? "in this worktree" : `at this worktree's root or in ${missing.slice(0, MISSING_INSTALLS_SHOWN).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  const install = command === void 0 ? "Install them" : `Run \`${command}\` to install them`;
+  return `No dependencies are installed ${where3}, so Squeal runs none of its tests and inherits none of their results. ${install}: Squeal then inherits the results other worktrees recorded for the same code and dependencies, and runs the rest.`;
+}
+
+// src/core/delivery/header-daemon.ts
+function awaitingInstallText(header) {
+  if (header.awaitingInstall !== true || header.daemon?.state === "down") return null;
+  return awaitingInstallSentence(header.missingInstalls ?? [], header.installCommand);
+}
+function daemonText(header, command, unlisted2 = false) {
+  const awaiting = awaitingInstallText(header);
+  const { daemon } = header;
+  const liveness = unlisted2 && daemon?.state === "down" && daemon.startingSince !== void 0 ? diedText(daemon) : livenessSentence(daemon, header.revision, command);
+  return liveness + (awaiting === null ? installSentences(header) : ` ${awaiting}`);
+}
+function stoppedText(command) {
+  return `The daemon is stopped by request (\`${command} stop\`); a hook starts one at the next edit, or run \`${command} start\``;
+}
+function livenessSentence(daemon, revision, command) {
+  if (daemon === void 0) return "";
+  const asOf = `results are as of revision ${revision}`;
+  if (daemon.stopping !== void 0) {
+    return ` The daemon is ${stoppingText(daemon.stopping, command)}; ${asOf}.`;
+  }
+  if (daemon.state === "alive") {
+    return daemon.short === void 0 ? "" : ` The daemon is up: ${shortText(daemon.short, command)}.`;
+  }
+  const died = diedText(daemon);
+  const { state, notes } = toldOf(daemon);
+  switch (state) {
+    case "stopped by request":
+      return stopOf(daemon) === "until-start" ? ` The daemon is ${untilStartText(command)}; no edit or Git operation starts one; ${asOf}.` : ` ${stoppedText(command)}; ${asOf}. ${holdAcrossEditsText(command)}`;
+    case "starting":
+      if (notes.includes("start stopped")) return ` ${stoppedStartText(daemon)}; ${asOf}.${died}`;
+      if (notes.includes("start slow")) return ` ${slowStartText(daemon)}; ${asOf}.${died}`;
+      return ` A daemon is starting; ${asOf}.${died}`;
+    case "resting":
+      return ` The daemon stopped while unused; ${asOf}.`;
+    case "heartbeat late":
+      if (daemon.heartbeatLate !== void 0) {
+        return ` The daemon's heartbeat is late: ${lateHeartbeatDetail(daemon.heartbeatLate, daemon.since)}; ${asOf}.`;
+      }
+      break;
+  }
+  const since = capitalize(notValidatedSinceText(daemon.since));
+  const restart = died === "" ? "" : ` ${restartText(command)}`;
+  return ` ${since}; ${asOf}.${died}${restart}`;
+}
+function notValidatedSinceText(since) {
+  return since === null ? "no daemon is running" : `no daemon has validated since ${utcTimeText(since)}`;
+}
+var restartText = (command) => `\`${command} start\` starts one.`;
+function slowStartText(daemon) {
+  const since = daemon.startingSince === void 0 ? "" : ` since ${utcTimeText(daemon.startingSince)}`;
+  return `A daemon has been starting${since}`;
+}
+function stoppedStartText(daemon) {
+  const text2 = startStoppedText(daemon.startingSince ?? null, utcTimeText);
+  return `${text2[0]?.toUpperCase()}${text2.slice(1)}`;
+}
+function diedText(daemon) {
+  return daemon.died === void 0 ? "" : ` The last daemon ${deathHookText(daemon.died)}. ${DEATH_CAUSE}`;
+}
+function noneRunning(daemon) {
+  return daemon?.state === "down" && toldOf(daemon).state === "gone";
+}
+
+// src/core/status/overrun-facts.ts
+function firstOverrunning(files2, row, now) {
+  const left = /* @__PURE__ */ new Set();
+  for (const [runId, tier] of row.overruns ?? []) {
+    if (now < tier.at) continue;
+    const ended = new Set((row.endedFiles.get(runId) ?? []).map(testFileId));
+    for (const f of tier.files) if (!ended.has(testFileId(f))) left.add(testFileId(f));
+  }
+  return files2.find((f) => left.has(testFileId(f))) ?? null;
+}
+
+// src/core/scheduler/yield-row.ts
+var NO_YIELD_ROW = {
+  tiers: /* @__PURE__ */ new Map(),
+  ended: /* @__PURE__ */ new Map(),
+  endedFiles: /* @__PURE__ */ new Map(),
+  last: null,
+  lanes: /* @__PURE__ */ new Map()
+};
+function readYieldRow(raw, daemonStartedAt) {
+  if (raw === null) return NO_YIELD_ROW;
+  try {
+    const row = JSON.parse(raw);
+    if (typeof row.at !== "number" || row.at < daemonStartedAt) return NO_YIELD_ROW;
+    if (typeof row.tiers !== "object" || row.tiers === null) return NO_YIELD_ROW;
+    return {
+      tiers: new Map(
+        Object.entries(row.tiers).filter((e) => isYield(e[1]))
+      ),
+      ended: new Map(entriesOf(row.ended).filter((e) => isCount(e[1]))),
+      endedFiles: new Map(
+        entriesOf(row.endedFiles).filter((e) => isRefs(e[1]))
+      ),
+      last: isLastYield(row.last) ? row.last : null,
+      lanes: new Map(entriesOf(row.lanes).filter((e) => isRef(e[1]))),
+      overruns: new Map(
+        entriesOf(row.overruns).filter((e) => isOverrun(e[1]))
+      ),
+      at: row.at
+    };
+  } catch {
+    return NO_YIELD_ROW;
+  }
+}
+function entriesOf(value) {
+  return typeof value === "object" && value !== null ? Object.entries(value) : [];
+}
+function isCount(value) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+function isYield(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { kind, remainderMs, yieldsAt } = value;
+  if (kind === "remainder") return typeof remainderMs === "number";
+  if (kind === "overrun") return typeof yieldsAt === "number";
+  return kind === "yields" || kind === "cut" || kind === "turn" || kind === "runner" || kind === "named";
+}
+function isLastYield(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value;
+  return typeof v.at === "number" && typeof v.runId === "string" && (v.to === "edit" || v.to === "promoted" || v.to === "runner") && (v.rule === "remainder" || v.rule === "overrun") && typeof v.remainderMs === "number" && typeof v.lane === "string" && Array.isArray(v.files) && v.files.every(isRef) && typeof v.runStartedAt === "number" && (v.runEndedAt === null || typeof v.runEndedAt === "number");
+}
+function isRefs(value) {
+  return Array.isArray(value) && value.every(isRef);
+}
+function isRef(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { project, path } = value;
+  return typeof project === "string" && typeof path === "string";
+}
+function isOverrun(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { startedAt, at, deadline, files: files2, laneWaits } = value;
+  return typeof startedAt === "number" && typeof at === "number" && (deadline === null || typeof deadline === "number") && Array.isArray(files2) && files2.every(isOverrunFile) && (laneWaits === void 0 || laneWaits === "either" || laneWaits === "it");
+}
+function isOverrunFile(value) {
+  if (!isRef(value)) return false;
+  const { usualMs } = value;
+  return usualMs === null || typeof usualMs === "number";
+}
+
+// src/core/slow/rank.ts
+var MAX_READ_BYTES = 1024 * 1024;
+
+// src/core/slow/state.ts
+function slowTierMetaKey(worktreeId) {
+  return worktreeMetaKey("slowTier", worktreeId);
+}
+function readSlowActivity(store, worktreeId) {
+  const raw = store.meta.get(slowTierMetaKey(worktreeId));
+  if (raw === null) return null;
+  try {
+    return toSlowActivity(JSON.parse(raw)) ?? null;
+  } catch {
+    return null;
+  }
+}
+function groupTiersMetaKey(worktreeId) {
+  return worktreeMetaKey("groupTiers", worktreeId);
+}
+function readGroupActivities(store, worktreeId) {
+  const entries = groupEntries(store.meta.get(groupTiersMetaKey(worktreeId)));
+  return (group) => toSlowActivity(entries[group] ?? null) ?? null;
+}
+function groupEntries(raw) {
+  if (raw === null) return {};
+  try {
+    const value = JSON.parse(raw);
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+var WAITS = /* @__PURE__ */ new Set(["fast", "idle", "slot", "pool", "load"]);
+var SLOT_WAITS = /* @__PURE__ */ new Set(["held", "turn", "in use", "free"]);
+function slotAtOf(value) {
+  if (typeof value !== "object" || value === null) return void 0;
+  const { dir, permits } = value;
+  if (typeof dir !== "string" || typeof permits !== "number" || !(permits >= 1)) return void 0;
+  return { dir, permits };
+}
+function toSlowActivity(value) {
+  if (value === null) return null;
+  if (typeof value !== "object") return void 0;
+  const v = value;
+  if (v.kind === "waiting" && WAITS.has(v.for)) {
+    const wait = v.for;
+    const slot2 = wait === "slot" && SLOT_WAITS.has(v.slot) ? v.slot : void 0;
+    const at = slot2 === void 0 ? void 0 : slotAtOf(v.slotAt);
+    return {
+      kind: "waiting",
+      for: wait,
+      ...slot2 === void 0 ? {} : { slot: slot2 },
+      ...at === void 0 ? {} : { slotAt: at }
+    };
+  }
+  if (v.kind === "running" && typeof v.path === "string" && typeof v.since === "number") {
+    const last = typeof v.lastDurationMs === "number" ? v.lastDurationMs : null;
+    const paths = Array.isArray(v.paths) ? v.paths : [];
+    const several = paths.length > 1 && paths.every((p) => typeof p === "string");
+    return {
+      kind: "running",
+      path: v.path,
+      ...several ? { paths } : {},
+      since: v.since,
+      lastDurationMs: last
+    };
+  }
+  return void 0;
+}
+function failureKeysMetaKey(worktreeId) {
+  return worktreeMetaKey("failureKeys", worktreeId);
+}
+function readFailureKeys(store, worktreeId) {
+  const raw = store.meta.get(failureKeysMetaKey(worktreeId));
+  if (raw === null) return /* @__PURE__ */ new Map();
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return /* @__PURE__ */ new Map();
+    return new Map(
+      Object.entries(value).filter(
+        (entry2) => typeof entry2[1] === "string"
+      )
+    );
+  } catch {
+    return /* @__PURE__ */ new Map();
+  }
+}
+
+// src/core/scheduler/files.ts
+function durationOf(results) {
+  if (results.length === 0) return null;
+  let fileMs = 0;
+  let testsMs = 0;
+  for (const result of results) {
+    if (result.check.kind === "file") fileMs = Math.max(fileMs, result.durationMs);
+    else testsMs += result.durationMs;
+  }
+  return Math.max(fileMs, testsMs);
+}
+
+// src/core/scheduler/checkpoint-progress.ts
+function checkpointMetaKey(worktreeId) {
+  return worktreeMetaKey("checkpoint", worktreeId);
+}
+function readCheckpointProgress(store, worktreeId) {
+  const raw = store.meta.get(checkpointMetaKey(worktreeId));
+  if (raw === null || !raw.startsWith("{")) return null;
+  try {
+    const value = JSON.parse(raw);
+    const numbers = [value.revision, value.startedAt, value.done, value.total];
+    if (typeof value.id !== "string" || numbers.some((n) => typeof n !== "number")) return null;
+    if (value.kind !== "run-all" && value.kind !== "baseline") return null;
+    const owed2 = value.owed;
+    const lists = owed2 === void 0 ? [] : [owed2.ids, owed2.remaining, owed2.strict];
+    if (!lists.every(Array.isArray)) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+// src/core/state/baseline.ts
+function baselineMetaKey(worktreeId) {
+  return worktreeMetaKey("baselineFindings", worktreeId);
+}
+function entry(check, fingerprint) {
+  return `${checkIdentity(check)}\0${fingerprint ?? ""}`;
+}
+function current(e) {
+  const at = e.lastIndexOf("\0");
+  return `${e.slice(0, at + 1)}${renormalizeFingerprint(e.slice(at + 1))}`;
+}
+function read2(store, worktreeId) {
+  const raw = store.meta.get(baselineMetaKey(worktreeId));
+  return raw === null ? null : JSON.parse(raw);
+}
+function baselineFindings(store, worktreeId) {
+  const entries = new Set(read2(store, worktreeId)?.entries.map(current));
+  return (check, fingerprint) => entries.has(current(entry(check, fingerprint)));
+}
+
+// src/core/state/shown-result.ts
+function fingerprintOf(result) {
+  if (result.outcome !== "fail") return null;
+  return result.fingerprint ?? describeFailure(result.errors, result.location).fingerprint;
+}
+
+// src/core/state/producers.ts
+function failureProducersMetaKey(worktreeId) {
+  return worktreeMetaKey("failureProducers", worktreeId);
+}
+function isProducer(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value;
+  return typeof v.runId === "string" && typeof v.recordedAt === "number";
+}
+function readFailureProducers(store, worktreeId) {
+  const raw = store.meta.get(failureProducersMetaKey(worktreeId));
+  if (raw === null) return /* @__PURE__ */ new Map();
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return /* @__PURE__ */ new Map();
+    return new Map(
+      Object.entries(value).filter((e) => isProducer(e[1]))
+    );
+  } catch {
+    return /* @__PURE__ */ new Map();
+  }
+}
+function producingResult(worktreeId, state, producer, failureKey, results) {
+  const origin = state.origin;
+  if (producer === void 0 || failureKey === void 0 || origin === null) return null;
+  return results.find(
+    (r) => r.provenance.runId === producer.runId && r.provenance.recordedAt === producer.recordedAt && r.key === failureKey && r.outcome === state.outcome && sameFingerprint(fingerprintOf(r), state.fingerprint) && r.provenance.commit === state.commit && (origin.kind === "own" ? r.provenance.worktreeId === worktreeId && r.provenance.revision === state.observedAt : r.provenance.worktreeId === originWorktree(origin))
+  ) ?? null;
+}
+
+// src/core/state/transitions.ts
+function transitionKind(from, to) {
+  const before = from?.outcome ?? null;
+  switch (to.outcome) {
+    case "fail":
+      if (before === "pass") return "pass-to-fail";
+      if (before === "fail")
+        return sameFingerprint(from?.fingerprint ?? null, to.fingerprint) ? null : "fail-changed";
+      return "first-seen-fail";
+    case "pass":
+      return before === "fail" ? "fail-to-pass" : null;
+    case "unknown":
+      return before === "pass" || before === "fail" ? "to-unknown" : null;
+    case "skip":
+      return null;
+  }
+}
+
+// src/core/scheduler/queue.ts
+var Group = { first: 0, catchUp: 1, second: 2 };
+var GROUP_ORDER = {
+  edits: [Group.first, Group.catchUp, Group.second],
+  turn: [Group.catchUp, Group.second, Group.first]
+};
+
+// src/core/scheduler/rekeyed-moves.ts
+var MOVES_RETENTION_MS = 60 * 6e4;
+
+// src/core/scheduler/rekeyed-record.ts
+function rekeyedMetaKey(worktreeId) {
+  return worktreeMetaKey("rekeyed", worktreeId);
+}
+var isRevision = (value) => typeof value === "number" && Number.isInteger(value);
+function readRekeyed(store, worktreeId) {
+  const raw = store.meta.get(rekeyedMetaKey(worktreeId));
+  const entries = /* @__PURE__ */ new Map();
+  let value = null;
+  try {
+    value = raw === null ? null : JSON.parse(raw);
+  } catch {
+    return entries;
+  }
+  if (!isRecord(value)) return entries;
+  for (const [id, entry2] of Object.entries(value)) {
+    if (!Array.isArray(entry2) || !isRevision(entry2[1])) continue;
+    entries.set(id, { open: isRevision(entry2[0]) ? entry2[0] : null, last: entry2[1] });
+  }
+  return entries;
+}
+function write(store, worktreeId, entries) {
+  const key = rekeyedMetaKey(worktreeId);
+  if (entries.size === 0) {
+    if (store.meta.get(key) !== null) store.meta.delete(key);
+    return;
+  }
+  const row = Object.fromEntries([...entries].map(([id, e]) => [id, [e.open, e.last]]));
+  store.meta.set(key, JSON.stringify(row));
+}
+function pruneRekeyed(store, worktreeId, upTo) {
+  const entries = readRekeyed(store, worktreeId);
+  const before = entries.size;
+  for (const [id, entry2] of entries) {
+    if (entry2.open === null && entry2.last <= upTo) entries.delete(id);
+  }
+  if (entries.size !== before) write(store, worktreeId, entries);
+}
+
+// src/core/retry/remote.ts
+var RUN_REMOTES_META_KEY = "failed-run-remotes";
+function keptRemote(remotes, runId, testFile) {
+  return remotes.get(runId)?.[testFileId(testFile)];
+}
+function readRunRemotes(store) {
+  const raw = store.meta.get(RUN_REMOTES_META_KEY);
+  if (raw === null) return /* @__PURE__ */ new Map();
+  try {
+    const value = JSON.parse(raw);
+    if (!isRecord3(value)) return /* @__PURE__ */ new Map();
+    return new Map(
+      Object.entries(value).flatMap(([runId, files2]) => {
+        if (!isRecord3(files2)) return [];
+        const kept3 = Object.entries(files2).filter(
+          (e) => typeof e[1] === "string"
+        );
+        return [[runId, Object.fromEntries(kept3)]];
+      })
+    );
+  } catch {
+    return /* @__PURE__ */ new Map();
+  }
+}
+function isRecord3(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// src/core/daemon/paths.ts
+import { chmodSync, lstatSync as lstatSync2, mkdirSync as mkdirSync2 } from "node:fs";
+import { dirname as dirname7, isAbsolute as isAbsolute7, join as join14 } from "node:path";
+function runtimeDir(env = process.env) {
+  return xdgRuntimeDir(env) ?? userTmpDir();
+}
+var MAX_SOCKET_PATH_BYTES = 103;
+function socketPathFor(worktreeId, env = process.env) {
+  const name2 = socketNameFor(worktreeId);
+  const path = join14(runtimeDir(env), name2);
+  return Buffer.byteLength(path) <= MAX_SOCKET_PATH_BYTES ? path : join14(userTmpDir(), name2);
+}
+function socketNameFor(worktreeId) {
+  return `squeal-${worktreeId}.sock`;
+}
+function preparePrivateDir(dir, uid = currentUid(), role = "socket directory") {
+  mkdirSync2(dirname7(dir), { recursive: true });
+  try {
+    mkdirSync2(dir, { mode: 448 });
+    chmodSync(dir, 448);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  checkPrivateDir(dir, uid, role);
+}
+function checkPrivateDir(dir, uid, role = "socket directory") {
+  const stat = lstatSync2(dir);
+  if (!stat.isDirectory()) {
+    throw new Error(`${role} ${dir} is not a directory; refusing to use it`);
+  }
+  if (stat.uid !== uid) {
+    throw new Error(`${role} ${dir} is owned by uid ${stat.uid}, not ${uid}; refusing to use it`);
+  }
+  if ((stat.mode & 63) !== 0) {
+    const mode = (stat.mode & 511).toString(8).padStart(3, "0");
+    throw new Error(`${role} ${dir} has mode ${mode}, not 700; refusing to use it`);
+  }
+}
+function userTmpDir(uid = currentUid()) {
+  return join14("/tmp", `squeal-${uid}`);
+}
+function xdgRuntimeDir(env) {
+  const xdg = env.XDG_RUNTIME_DIR;
+  return xdg !== void 0 && xdg !== "" && isAbsolute7(xdg) ? xdg : null;
+}
+function currentUid() {
+  return process.getuid?.() ?? 0;
+}
+
+// src/core/slow/slot.ts
+import { existsSync as existsSync5 } from "node:fs";
+import { dirname as dirname9, isAbsolute as isAbsolute8, join as join17 } from "node:path";
+import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
+
+// src/core/slow/slot-files.ts
+import { createHash as createHash5 } from "node:crypto";
+import { basename as basename4, join as join16 } from "node:path";
+
+// src/core/daemon/scratch.ts
+import { createHash as createHash4, randomBytes } from "node:crypto";
+import {
+  linkSync,
+  lstatSync as lstatSync3,
+  mkdirSync as mkdirSync3,
+  mkdtempSync,
+  readdirSync as readdirSync5,
+  readFileSync as readFileSync12,
+  renameSync,
+  rmSync as rmSync2,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
+import { basename as basename3, dirname as dirname8, join as join15 } from "node:path";
+function repositoryId(commonDir) {
+  const dir = storePaths(commonDir).dir;
+  const file = join15(dir, "repository-id");
+  mkdirSync3(dir, { recursive: true });
+  const draft = `${file}.${process.pid}-${randomBytes(4).toString("hex")}`;
+  writeFileSync(draft, `${randomBytes(16).toString("hex")}
+`);
+  try {
+    linkSync(draft, file);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  } finally {
+    unlinkSync(draft);
+  }
+  return readFileSync12(file, "utf8").trim();
+}
+
+// src/core/slow/slot-files.ts
+var SLOW_LOCK_FILE = "slow.lock";
+var SLOW_GROUP2 = "slow";
+var GROUP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+var DEFAULT_GROUP_SLOT_SCOPE = "repository";
+function slotFiles(group = SLOW_GROUP2, scope = DEFAULT_GROUP_SLOT_SCOPE) {
+  const dir = (base, commonDir) => scope === "user" ? base : join16(base, `repo.${hash(repositoryId(commonDir))}`);
+  if (group === SLOW_GROUP2) {
+    return {
+      dir,
+      permit: (i) => i === 0 ? SLOW_LOCK_FILE : `slow.${i}.lock`,
+      waiterPrefix: "slow.wait."
+    };
+  }
+  if (!GROUP_NAME.test(group)) throw new Error(`not a check group name: ${JSON.stringify(group)}`);
+  return { dir, permit: (i) => `group.${group}.${i}.lock`, waiterPrefix: `group.${group}.wait.` };
+}
+function hash(text2) {
+  return createHash5("sha256").update(text2).digest("hex").slice(0, 16);
+}
+var SLOT_WAITER_FRESH_MS = 3e4;
+
+// src/core/slow/slot-holding.ts
+import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
+import { pathToFileURL } from "node:url";
+var RAN_FRESH_MS = 3 * 60 * 6e4;
+function holdingOf(db, pid, since) {
+  let row;
+  try {
+    row = db.prepare("SELECT pid, since, files FROM holding LIMIT 1").get();
+  } catch {
+    return void 0;
+  }
+  if (row === void 0 || row.pid !== pid || row.since !== since) return void 0;
+  if (typeof row.files !== "string") return void 0;
+  try {
+    const parsed2 = JSON.parse(row.files);
+    return Array.isArray(parsed2) && parsed2.every(isSlotFile) ? parsed2 : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function isSlotFile(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value;
+  const duration = v.durationMs === null || typeof v.durationMs === "number";
+  return typeof v.project === "string" && typeof v.path === "string" && duration;
+}
+function readRecord(path) {
+  let db;
+  try {
+    db = new DatabaseSync2(immutableUrl(path), { readOnly: true });
+  } catch {
+    return "unreadable";
+  }
+  try {
+    const row = db.prepare("SELECT pid, worktree_id, since FROM holder LIMIT 1").get();
+    if (row === void 0) return "missing";
+    const { pid, worktree_id: worktreeId, since } = row;
+    if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(since)) return "unreadable";
+    if (typeof worktreeId !== "string") return "unreadable";
+    const files2 = holdingOf(db, pid, since);
+    return {
+      pid,
+      worktreeId,
+      since,
+      ...files2 === void 0 ? {} : { files: files2 }
+    };
+  } catch (error) {
+    return String(error).includes("no such table") ? "missing" : "unreadable";
+  } finally {
+    db.close();
+  }
+}
+function immutableUrl(path) {
+  const url = pathToFileURL(path);
+  url.search = "immutable=1";
+  return url;
+}
+
+// src/core/slow/slot.ts
+function heldPermits(request) {
+  const { dir } = request;
+  const files2 = slotFiles(request.group);
+  if (!existsSync5(dir)) return [];
+  checkPrivateDir(dir, request.uid ?? currentUid(), "slow slot directory");
+  const held = [];
+  for (let i = 0; i < Math.max(1, request.permits ?? 1); i++) {
+    const file = files2.permit(i);
+    const path = join17(dir, file);
+    if (!existsSync5(path)) continue;
+    let free;
+    try {
+      free = permitFree(path);
+    } catch {
+      held.push({ file, record: { kind: "unreadable" }, unknown: true });
+      continue;
+    }
+    if (!free) held.push({ file, record: permitRecord(path) });
+  }
+  return held;
+}
+function permitRecord(path) {
+  const record2 = readRecord(path);
+  return typeof record2 === "string" ? { kind: record2 } : { kind: "holder", ...record2 };
+}
+function permitFree(path) {
+  const db = new DatabaseSync3(path);
+  try {
+    db.exec("PRAGMA busy_timeout = 0");
+    db.exec("BEGIN EXCLUSIVE");
+    db.exec("ROLLBACK");
+    return true;
+  } catch (error) {
+    if (isBusy(error)) return false;
+    throw error;
+  } finally {
+    db.close();
+  }
+}
+
+// src/core/daemon/outlived.ts
+import { execFile } from "node:child_process";
+import { readdirSync as readdirSync6, readFileSync as readFileSync13 } from "node:fs";
+import { readFile as readFile2 } from "node:fs/promises";
+import { promisify as promisify2 } from "node:util";
+
+// src/runners/process/recorders.ts
+var UNOBSERVED = JSON.stringify({ out: "" });
+
+// src/core/daemon/outlived.ts
+var PF_EXITING2 = 4;
+var CHUNK = 64;
+function procRow(pid) {
+  let text2;
+  try {
+    text2 = readFileSync13(`/proc/${pid}/stat`, "latin1");
+  } catch {
+    return null;
+  }
+  const fields = text2.slice(text2.lastIndexOf(")") + 2).split(" ");
+  if (fields[0] === "Z" || fields[0] === "X" || (Number(fields[6]) & PF_EXITING2) !== 0) return null;
+  return {
+    pid,
+    ppid: Number(fields[1]),
+    pgrp: Number(fields[2]),
+    session: Number(fields[3]),
+    start: Number(fields[19])
+  };
+}
+var PROC = {
+  mark: (msAgo = 0) => Math.max(0, uptimeTicks() - TICKS_PER_SECOND - Math.ceil(msAgo * TICKS_PER_SECOND / 1e3)),
+  async list() {
+    const names3 = readdirSync6("/proc").filter((name2) => /^\d+$/.test(name2));
+    const rows = [];
+    for (let at = 0; at < names3.length; at += CHUNK) {
+      if (at > 0) await new Promise((done) => setImmediate(done));
+      for (const name2 of names3.slice(at, at + CHUNK)) {
+        const row = procRow(Number(name2));
+        if (row !== null) rows.push(row);
+      }
+    }
+    return rows;
+  },
+  async variable(pid, variable) {
+    let environ;
+    try {
+      environ = `\0${await readFile2(`/proc/${pid}/environ`, "latin1")}`;
+    } catch {
+      return null;
+    }
+    const needle = `\0${variable}=`;
+    const at = environ.indexOf(needle);
+    if (at < 0) return null;
+    const end = environ.indexOf("\0", at + needle.length);
+    return environ.slice(at + needle.length, end < 0 ? void 0 : end);
+  },
+  running: async (found2) => found2.flatMap(({ pid, start }) => {
+    const row = procRow(pid);
+    return row?.start === start ? [row] : [];
+  }),
+  command: commandLine
+};
+var run = promisify2(execFile);
+var COMMAND_CHARS2 = 120;
+var PS_TIMEOUT_MS = 2e3;
+var PS_MAX_BYTES = 16 * 1024 * 1024;
+var PS_LINE = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+\S+\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)(.*)$/;
+function psLines(text2) {
+  return text2.split("\n").flatMap((line) => {
+    const [, pid, ppid, pgrp, state, month, day, time, year, shown] = PS_LINE.exec(line) ?? [];
+    if (state === void 0 || state.startsWith("Z")) return [];
+    const start = Date.parse(`${month} ${day} ${year} ${time}`) / 1e3;
+    if (!Number.isInteger(start)) return [];
+    const row = { pid: Number(pid), ppid: Number(ppid), pgrp: Number(pgrp), session: null, start };
+    return [{ row, shown: shown ?? "" }];
+  });
+}
+function shownValue(shown, name2) {
+  const needle = ` ${name2}=`;
+  const at = shown.indexOf(needle);
+  if (at < 0 || shown.includes(needle, at + 1)) return null;
+  const end = shown.indexOf(" ", at + needle.length);
+  return shown.slice(at + needle.length, end < 0 ? void 0 : end);
+}
+function psTable(calls) {
+  let shown = /* @__PURE__ */ new Map();
+  async function list() {
+    let lines;
+    try {
+      lines = psLines(await calls.listing());
+    } catch (error) {
+      shown = /* @__PURE__ */ new Map();
+      throw error;
+    }
+    shown = new Map(lines.map((line) => [line.row.pid, line.shown]));
+    return lines.map(({ row }) => row);
+  }
+  return {
+    mark: (msAgo = 0) => Math.floor((Date.now() - msAgo) / 1e3) - 1,
+    list,
+    variable: async (pid, name2) => {
+      const line = shown.get(pid);
+      return line === void 0 ? null : shownValue(line, name2);
+    },
+    running: async (found2) => (await list()).filter(
+      (row) => found2.some(({ pid, start }) => row.pid === pid && row.start === start)
+    ),
+    command: calls.command
+  };
+}
+var PS = psTable({
+  async listing() {
+    const args = ["-A", "-E", "-ww", "-o", "pid=,ppid=,pgid=,stat=,lstart=,command="];
+    const { stdout } = await run("ps", args, {
+      env: { ...process.env, LC_ALL: "C" },
+      timeout: PS_TIMEOUT_MS,
+      maxBuffer: PS_MAX_BYTES
+    });
+    return stdout;
+  },
+  async command(pid) {
+    try {
+      const args = ["-ww", "-o", "command=", "-p", String(pid)];
+      const { stdout } = await run("ps", args, { timeout: PS_TIMEOUT_MS });
+      const text2 = stdout.trim();
+      return text2.length > COMMAND_CHARS2 ? `${text2.slice(0, COMMAND_CHARS2 - 3)}...` : text2;
+    } catch {
+      return "";
+    }
+  }
+});
+var NONE = {
+  mark: () => 0,
+  list: async () => [],
+  variable: async () => null,
+  running: async () => [],
+  command: async () => ""
+};
+var HOST = process.platform === "linux" ? PROC : process.platform === "darwin" ? PS : NONE;
+
+// src/core/daemon/escaped.ts
+var CHILD_VARIABLE = "SQUEAL_DAEMON_CHILD";
+
+// src/core/ps/proc.ts
+var MARK = Buffer.from(`${CHILD_VARIABLE}=`);
+
+// src/core/capacity/pool.ts
+var MARK_REFRESH_MS = SLOT_WAITER_FRESH_MS / 3;
+
+// src/core/scheduler/capacity.ts
+var CAPACITY_RECHECK_MS = 2e3;
+
+// src/core/scheduler/pool-wait.ts
+var ASKS_AGAIN = `the daemon asks again every ${CAPACITY_RECHECK_MS / 1e3} s`;
+
+// src/core/keys/hidden-lockfile.ts
+import { createHash as createHash6 } from "node:crypto";
+import { lstatSync as lstatSync4, readdirSync as readdirSync7, readFileSync as readFileSync14, readlinkSync as readlinkSync2 } from "node:fs";
+import { isAbsolute as isAbsolute9, join as join18 } from "node:path";
+var HIDDEN_LOCKFILE = "node_modules/.package-lock.json";
+var PACKAGE_FOLDERS_ENCODING = "squeal-package-folders/1";
+function staleHiddenLockfile(dir, lockfile) {
+  const listed2 = lockfile === null ? null : packagesIn(lockfile);
+  if (listed2 === null) return "not valid JSON";
+  const lockTime = lstatSync4(join18(dir, HIDDEN_LOCKFILE)).mtimeMs;
+  const folders = packageFolders(dir, workspaces(listed2));
+  const seen = new Set(folders.map((folder) => folder.path));
+  const unlisted2 = folders.filter((folder) => !Object.hasOwn(listed2, folder.path)).map((folder) => folder.path);
+  const newer = folders.filter(
+    (folder) => Object.hasOwn(listed2, folder.path) && folder.mtimeMs > lockTime
+  );
+  const missing = Object.keys(listed2).filter((path) => isInstalledFolder(path) && !seen.has(path));
+  const parts = [
+    ["not listed in it", unlisted2],
+    ["newer than it", newer.map((folder) => folder.path)],
+    ["missing", missing]
+  ];
+  const reasons = parts.filter(([, paths]) => paths.length > 0).map(([label, paths]) => `${label}: ${example(paths)}`);
+  return reasons.length === 0 ? null : reasons.join("; ");
+}
+function packageFoldersFingerprint(dir, lockfile) {
+  const folders = packageFolders(dir, workspaces(lockfile === null ? {} : packagesIn(lockfile)));
+  folders.sort((a, b) => compare(a.path, b.path));
+  const entries = folders.map(
+    ({ path, link }) => link ? [path, "link", readlinkSync2(join18(dir, path))] : [path, ...nameAndVersion(dir, path)]
+  );
+  return createHash6("sha256").update(JSON.stringify([PACKAGE_FOLDERS_ENCODING, entries])).digest("hex");
+}
+function parseHiddenLockfile(content) {
+  let parsed2;
+  try {
+    parsed2 = JSON.parse(content.toString("utf8"));
+  } catch {
+    return null;
+  }
+  return isRecord(parsed2) ? parsed2 : {};
+}
+function withoutOwnVersions(lockfile) {
+  const { name: _name, version: _version, ...rest } = lockfile;
+  const own = (path, entry2) => (path === "" || isWorkspace(path)) && isRecord(entry2) ? { ...entry2, version: void 0 } : entry2;
+  const packages = isRecord(rest.packages) ? Object.fromEntries(Object.entries(rest.packages).map(([path, e]) => [path, own(path, e)])) : rest.packages;
+  return JSON.stringify({ ...rest, packages });
+}
+function packagesIn(lockfile) {
+  return isRecord(lockfile.packages) ? lockfile.packages : {};
+}
+function isInstalledFolder(path) {
+  return insideInstall(path) && (path.startsWith("node_modules/") || path.includes("/node_modules/"));
+}
+function insideInstall(path) {
+  return path !== "" && !isAbsolute9(path) && path !== ".." && !path.startsWith("../");
+}
+function isWorkspace(path) {
+  return insideInstall(path) && !isInstalledFolder(path);
+}
+function workspaces(listed2) {
+  return Object.keys(listed2).filter(isWorkspace);
+}
+function packageFolders(dir, workspaceFolders) {
+  const folders = [];
+  const visit = (path, entry2) => {
+    if (!entry2.isSymbolicLink() && !entry2.isDirectory()) return;
+    const link = entry2.isSymbolicLink();
+    folders.push({ path, link, mtimeMs: lstatSync4(join18(dir, path)).mtimeMs });
+    if (!link) walk(`${path}/node_modules`);
+  };
+  const walk = (modules) => {
+    for (const entry2 of entriesOf2(join18(dir, modules))) {
+      if (entry2.name.startsWith(".")) continue;
+      const path = `${modules}/${entry2.name}`;
+      if (entry2.name.startsWith("@") && entry2.isDirectory()) {
+        for (const child of entriesOf2(join18(dir, path))) visit(`${path}/${child.name}`, child);
+      } else {
+        visit(path, entry2);
+      }
+    }
+  };
+  for (const path of ["", ...workspaceFolders])
+    walk(path === "" ? "node_modules" : `${path}/node_modules`);
+  return folders;
+}
+function entriesOf2(path) {
+  try {
+    return readdirSync7(path, { withFileTypes: true });
+  } catch (error) {
+    if (isMissing(error) || error.code === "ENOTDIR") return [];
+    throw error;
+  }
+}
+function nameAndVersion(dir, path) {
+  try {
+    const manifest = JSON.parse(readFileSync14(join18(dir, path, "package.json"), "utf8"));
+    if (!isRecord(manifest)) return [null, null];
+    return [manifest.name ?? null, manifest.version ?? null];
+  } catch {
+    return [null, null];
+  }
+}
+function example(paths) {
+  const [first] = [...paths].sort(compare);
+  return paths.length === 1 ? `${first}` : `${first} and ${paths.length - 1} more`;
+}
+
+// src/core/keys/packages.ts
+import { join as join20, posix as posix6 } from "node:path";
+
+// src/core/keys/package-scans.ts
+import { readdirSync as readdirSync8, readFileSync as readFileSync15 } from "node:fs";
+import { join as join19 } from "node:path";
+var NOT_RUNTIME = [
+  /\.d\.[cm]?ts(?:\.map)?$/,
+  /^package\.json$/,
+  /\.(?:md|markdown|txt)$/i,
+  /^(?:licen[cs]e|readme|changelog|notice|authors|history|copying)(?:[.-].*)?$/i
+];
+var CODE = /\.(?:[cm]?[jt]sx?)$/;
+var DECLARATION = /\.d\.[cm]?ts$/;
+var OPAQUE_REFERENCE = /(["'`])(?:node:)?(?:child_process|worker_threads)\1|(["'`])node:(?:module|cluster)\2|(?:require|\bimport|\bfrom|getBuiltinModule)\s*\(?\s*(["'`])(?:module|cluster)\3/;
+var PackageScans = class {
+  #typesOnly = /* @__PURE__ */ new Map();
+  #opaque = /* @__PURE__ */ new Map();
+  /** Opaque scans done, and the time they took, for measurement. */
+  scanned = 0;
+  scanMs = 0;
+  /** Whether the package at `dir` ships no file Node could load. */
+  typesOnly(identity3, dir) {
+    let known = this.#typesOnly.get(identity3);
+    if (known === void 0) {
+      known = !hasRuntimeFile(dir);
+      this.#typesOnly.set(identity3, known);
+    }
+    return known;
+  }
+  /** Whether the code of the package at `dir` references an opaque builtin. */
+  opaque(identity3, dir) {
+    let known = this.#opaque.get(identity3);
+    if (known === void 0) {
+      const start = performance.now();
+      known = referencesOpaque(dir);
+      this.scanMs += performance.now() - start;
+      this.scanned += 1;
+      this.#opaque.set(identity3, known);
+    }
+    return known;
+  }
+};
+function hasRuntimeFile(dir) {
+  const entries = entriesOf3(dir);
+  if (entries === null) return true;
+  return entries.some((entry2) => {
+    if (entry2.name === "node_modules") return false;
+    if (entry2.isDirectory()) return hasRuntimeFile(join19(dir, entry2.name));
+    return !NOT_RUNTIME.some((pattern) => pattern.test(entry2.name));
+  });
+}
+function referencesOpaque(dir) {
+  const entries = entriesOf3(dir);
+  if (entries === null) return true;
+  return entries.some((entry2) => {
+    if (entry2.name === "node_modules") return false;
+    const path = join19(dir, entry2.name);
+    if (entry2.isDirectory()) return referencesOpaque(path);
+    if (!entry2.isFile() || !CODE.test(entry2.name) || DECLARATION.test(entry2.name)) return false;
+    try {
+      return OPAQUE_REFERENCE.test(readFileSync15(path, "utf8"));
+    } catch {
+      return true;
+    }
+  });
+}
+function entriesOf3(dir) {
+  try {
+    return readdirSync8(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+}
+
+// src/core/keys/packages.ts
+var EDGES = ["dependencies", "optionalDependencies", "peerDependencies"];
+var InstalledGraph = class {
+  /**
+   * `base` is the directory holding `node_modules`, relative to the worktree
+   * root (`""` for the root). `scans` caches the on-disk scans by identity,
+   * so a re-read of an unchanged install scans nothing.
+   */
+  constructor(dir, base, packages, scans = new PackageScans()) {
+    this.dir = dir;
+    this.base = base;
+    this.scans = scans;
+    const entries = {};
+    for (const [location2, entry2] of Object.entries(packages)) {
+      if (isRecord(entry2)) entries[location2] = entry2;
+    }
+    this.#packages = entries;
+  }
+  dir;
+  base;
+  scans;
+  #packages;
+  #closures = /* @__PURE__ */ new Map();
+  /** The location of each installed identity a closure produced. */
+  #locations = /* @__PURE__ */ new Map();
+  /**
+   * The sorted identities of every installed package `imports` can load,
+   * without those in `exclude`.
+   */
+  identities(imports, exclude) {
+    const found2 = /* @__PURE__ */ new Set();
+    const starts = /* @__PURE__ */ new Set();
+    for (const { from, name: name2, manifest } of imports) {
+      const local = this.#local(from);
+      const location2 = local === null ? null : this.#resolve(local, name2);
+      const entry2 = location2 === null ? void 0 : this.#packages[location2];
+      if (location2 === null) found2.add(absent(local ?? from, name2));
+      else if (manifest === true && entry2 !== void 0 && isInstalled(location2)) {
+        found2.add(identityOf(location2, entry2));
+      } else starts.add(location2);
+    }
+    for (const location2 of starts) {
+      for (const identity3 of this.#closure(location2)) found2.add(identity3);
+    }
+    const sorted = [...found2].filter((identity3) => !exclude?.has(identity3));
+    return sorted.sort(compare);
+  }
+  /**
+   * Whether the code of one of `identities`, as `identities()` returned
+   * them, reaches `child_process`, `worker_threads`, `module` or `cluster`
+   * (task 001-109, review wave-11b B3): a package that starts a process or a
+   * worker, or resolves by hand, can load packages its lockfile closure does
+   * not hold. Scanned once per identity.
+   */
+  opaque(identities) {
+    return identities.some((identity3) => {
+      const location2 = this.#locations.get(identity3);
+      return location2 !== void 0 && this.scans.opaque(this.#scanId(identity3), join20(this.dir, location2));
+    });
+  }
+  /** A worktree-relative directory relative to the install, or `null` when outside it. */
+  #local(from) {
+    if (this.base === "") return from;
+    if (from === this.base) return "";
+    return from.startsWith(`${this.base}/`) ? from.slice(this.base.length + 1) : null;
+  }
+  /** The location of `name` looked up from `from`, a link followed to its target. */
+  #resolve(from, name2) {
+    for (let dir = from; ; dir = parent(dir)) {
+      if (!dir.endsWith("node_modules")) {
+        const location2 = dir === "" ? `node_modules/${name2}` : `${dir}/node_modules/${name2}`;
+        const entry2 = this.#packages[location2];
+        if (entry2 !== void 0) {
+          return entry2.link === true && typeof entry2.resolved === "string" ? entry2.resolved : location2;
+        }
+      }
+      if (dir === "") return null;
+    }
+  }
+  /** Identities of `start` and everything it can load, memoized per location. */
+  #closure(start) {
+    const memo = this.#closures.get(start);
+    if (memo !== void 0) return memo;
+    const identities = [];
+    const seen = /* @__PURE__ */ new Set();
+    const stack = [start];
+    for (let location2 = stack.pop(); location2 !== void 0; location2 = stack.pop()) {
+      if (seen.has(location2)) continue;
+      seen.add(location2);
+      const entry2 = this.#packages[location2];
+      if (entry2 === void 0 || !isInstalled(location2)) {
+        identities.push(`workspace:${location2}`);
+        continue;
+      }
+      const identity3 = identityOf(location2, entry2);
+      if (this.scans.typesOnly(this.#scanId(identity3), join20(this.dir, location2))) {
+        identities.push(`${location2}@types-only`);
+        continue;
+      }
+      identities.push(identity3);
+      this.#locations.set(identity3, location2);
+      for (const field of EDGES) {
+        const names3 = entry2[field];
+        if (!isRecord(names3)) continue;
+        for (const name2 of Object.keys(names3)) {
+          const target = this.#resolve(location2, name2);
+          if (target === null) identities.push(absent(location2, name2));
+          else stack.push(target);
+        }
+      }
+    }
+    this.#closures.set(start, identities);
+    return identities;
+  }
+  /** An identity is unique within one install; the install's directory makes it unique across. */
+  #scanId(identity3) {
+    return `${this.dir}\0${identity3}`;
+  }
+};
+function isInstalled(location2) {
+  return location2.startsWith("node_modules/") || location2.includes("/node_modules/");
+}
+function identityOf(location2, entry2) {
+  return `${location2}@${text(entry2.version)}#${text(entry2.integrity ?? entry2.resolved)}`;
+}
+function absent(from, name2) {
+  return `absent:${from}>${name2}`;
+}
+function parent(dir) {
+  const up = posix6.dirname(dir);
+  return up === "." ? "" : up;
+}
+function text(value) {
+  return typeof value === "string" ? value : "";
+}
+function npmReading(dir, base, content, scans) {
+  const hidden = parseHiddenLockfile(content);
+  const stale = staleHiddenLockfile(dir, hidden);
+  if (stale !== null) {
+    return { manager: "npm", stale, folders: packageFoldersFingerprint(dir, hidden), graph: null };
+  }
+  if (hidden === null) return WHOLE;
+  const listed2 = packagesOf(content);
+  const graph = listed2 === null || base === null ? null : new InstalledGraph(dir, base, listed2, scans);
+  return { manager: "npm", stale, text: withoutOwnVersions(hidden), graph };
+}
+var WHOLE = { manager: null, stale: null, text: null, graph: null };
+function packagesOf(content) {
+  try {
+    const parsed2 = JSON.parse(content.toString("utf8"));
+    return isRecord(parsed2) && isRecord(parsed2.packages) ? parsed2.packages : null;
+  } catch {
+    return null;
+  }
+}
+
+// src/core/keys/pnpm-install.ts
+import { createHash as createHash8 } from "node:crypto";
+import { lstatSync as lstatSync5, readdirSync as readdirSync9, readFileSync as readFileSync16, readlinkSync as readlinkSync3 } from "node:fs";
+import { join as join22 } from "node:path";
+
+// src/core/keys/pnpm-graph.ts
+import { join as join21, posix as posix7 } from "node:path";
+
+// src/core/keys/pnpm-lockfile.ts
+import { createHash as createHash7 } from "node:crypto";
+var PNPM_VIRTUAL_STORE = "node_modules/.pnpm";
+var PNPM_LOCKFILE = `${PNPM_VIRTUAL_STORE}/lock.yaml`;
+function withoutLinkedSpecifiers(text2) {
+  const lines = text2.split("\n");
+  return lines.filter((line, at) => !linkedSpecifier(line, lines[at + 1] ?? "")).join("\n");
+}
+function linkedSpecifier(line, next) {
+  const indent = /^( +)specifier: /.exec(line)?.[1];
+  return indent !== void 0 && next.startsWith(`${indent}version: link:`);
+}
+var IMPORTER_FIELDS = /* @__PURE__ */ new Set(["dependencies", "devDependencies", "optionalDependencies"]);
+var SNAPSHOT_FIELDS = /* @__PURE__ */ new Set(["dependencies", "optionalDependencies"]);
+var UNREAD = {
+  root: /* @__PURE__ */ new Set([
+    "settings",
+    "catalogs",
+    "overrides",
+    "packageExtensionsChecksum",
+    "pnpmfileChecksum",
+    "patchedDependencies",
+    "ignoredOptionalDependencies",
+    "time"
+  ]),
+  importers: /* @__PURE__ */ new Set(["dependenciesMeta", "publishDirectory"]),
+  packages: /* @__PURE__ */ new Set([
+    "bundledDependencies",
+    "cpu",
+    "deprecated",
+    "engines",
+    "hasBin",
+    "libc",
+    "name",
+    "os",
+    "peerDependencies",
+    "peerDependenciesMeta",
+    "version"
+  ]),
+  snapshots: /* @__PURE__ */ new Set(["transitivePeerDependencies", "optional", "id"])
+};
+function readPnpmLockfile(text2) {
+  const reader = {
+    importers: /* @__PURE__ */ new Map(),
+    integrity: /* @__PURE__ */ new Map(),
+    snapshots: /* @__PURE__ */ new Map(),
+    version: false,
+    part: null,
+    entry: null,
+    id: "",
+    reading: false,
+    dependency: ""
+  };
+  for (const line of text2.split("\n")) {
+    const indent = /^ */.exec(line)?.[0].length ?? 0;
+    const body = line.slice(indent);
+    if (body === "" || body.startsWith("#")) continue;
+    if (/^\s/.test(body) || indent % 2 !== 0) return null;
+    const known = indent === 0 ? readTopLevel(reader, body) : reader.part === "packages" ? readPackageLine(reader, indent, body) : reader.part === null || readEntryLine(reader, reader.part, indent, body);
+    if (!known) return null;
+  }
+  return lockfileOf(reader);
+}
+function readTopLevel(reader, body) {
+  const pair = pairOf(body);
+  if (pair === null) return false;
+  const [key, value] = pair;
+  if (key === "lockfileVersion") {
+    if (!/^9\.\d+$/.test(value)) return false;
+    reader.version = true;
+  } else if (!UNREAD.root.has(key) && (!isPart(key) || value !== "")) return false;
+  reader.part = isPart(key) ? key : null;
+  [reader.entry, reader.id, reader.reading] = [null, "", false];
+  return true;
+}
+function readPackageLine(reader, indent, body) {
+  if (indent > 4) return true;
+  const pair = pairOf(body);
+  if (pair === null) return false;
+  const [key, value] = pair;
+  if (indent === 2) {
+    if (value !== "") return false;
+    reader.id = key;
+  } else if (key === "resolution") {
+    if (!value.startsWith("{")) return false;
+    const found2 = /^\{(?:.*[ ,])?integrity: ([^\s,}]+)[,}]/.exec(value)?.[1];
+    if (found2 !== void 0) reader.integrity.set(reader.id, found2);
+  } else if (!UNREAD.packages.has(key)) return false;
+  return true;
+}
+function readEntryLine(reader, part, indent, body) {
+  if (indent > 4 && !reader.reading) return true;
+  if (indent > (part === "importers" ? 8 : 6) || body.startsWith("- ")) return false;
+  const pair = pairOf(body);
+  if (pair === null) return false;
+  const [key, value] = pair;
+  if (indent === 2) {
+    if (value !== "" && value !== "{}") return false;
+    reader.entry = /* @__PURE__ */ new Map();
+    reader[part].set(key, reader.entry);
+    reader.reading = false;
+    return true;
+  }
+  const { entry: entry2 } = reader;
+  if (entry2 === null) return false;
+  if (indent === 4) {
+    reader.reading = (part === "importers" ? IMPORTER_FIELDS : SNAPSHOT_FIELDS).has(key);
+    return reader.reading ? value === "" : UNREAD[part].has(key);
+  }
+  if (part === "snapshots") return isRef2(value) && setOnce(entry2, key, value);
+  return readDependencyLine(reader, entry2, indent, pair);
+}
+function readDependencyLine(reader, entry2, indent, [key, value]) {
+  if (indent === 6) {
+    if (value !== "") return false;
+    reader.dependency = key;
+    if (!entry2.has(key)) entry2.set(key, "");
+    return true;
+  }
+  if (key === "version") return isRef2(value) && setOnce(entry2, reader.dependency, value);
+  return key === "specifier";
+}
+function lockfileOf({ version, importers, integrity, snapshots }) {
+  for (const declared of importers.values()) {
+    for (const ref2 of declared.values()) if (ref2 === "") return null;
+  }
+  return version && importers.has(".") ? { importers, integrity, snapshots } : null;
+}
+function isPart(key) {
+  return key === "importers" || key === "packages" || key === "snapshots";
+}
+function isRef2(value) {
+  return value !== "" && !value.startsWith("{") && !value.startsWith("[");
+}
+function setOnce(map, name2, value) {
+  const known = map.get(name2);
+  if (known !== void 0 && known !== "" && known !== value) return false;
+  map.set(name2, value);
+  return true;
+}
+function pairOf(body) {
+  let key;
+  let rest;
+  if (body.startsWith("'")) {
+    const quoted2 = singleQuoted(body);
+    if (quoted2 === null) return null;
+    [key, rest] = quoted2;
+  } else {
+    const at = body.search(/:(?: |$)/);
+    if (at <= 0 || body.startsWith('"')) return null;
+    key = body.slice(0, at);
+    rest = body.slice(at);
+  }
+  if (rest !== ":" && !rest.startsWith(": ")) return null;
+  const value = rest.slice(1).trim();
+  if (value.startsWith('"')) return null;
+  if (!value.startsWith("'")) return [key, value];
+  const quoted = singleQuoted(value);
+  return quoted === null || quoted[1] !== "" ? null : [key, quoted[0]];
+}
+function singleQuoted(text2) {
+  const quoted = /^'((?:[^']|'')*)'/.exec(text2);
+  const [all, inner] = quoted ?? [];
+  return all === void 0 || inner === void 0 ? null : [inner.replaceAll("''", "'"), text2.slice(all.length)];
+}
+function pnpmFolderName(id, max) {
+  let name2 = id.replace(/[\\/:*?"<>|#]/g, "+");
+  if (name2.includes("(")) name2 = name2.replace(/\)$/, "").replace(/\)\(|\(|\)/g, "_");
+  if (name2.length > max || name2 !== name2.toLowerCase() && !name2.startsWith("file+")) {
+    const digest = createHash7("sha256").update(name2).digest("hex");
+    return `${name2.slice(0, max - 33)}_${digest.slice(0, 32)}`;
+  }
+  return name2;
+}
+
+// src/core/keys/pnpm-graph.ts
+var FOLDER_MAX_LENGTH = 120;
+var PnpmGraph = class {
+  /**
+   * `base` is the directory holding `node_modules`, relative to the worktree
+   * root (`""` for the root); `modules` is `.modules.yaml` as parsed JSON.
+   * `scans` caches the on-disk scans by identity.
+   */
+  constructor(dir, base, lockfile, modules, scans = new PackageScans()) {
+    this.dir = dir;
+    this.base = base;
+    this.lockfile = lockfile;
+    this.scans = scans;
+    const max = modules.virtualStoreDirMaxLength;
+    const length = typeof max === "number" ? max : FOLDER_MAX_LENGTH;
+    const folders = /* @__PURE__ */ new Map();
+    for (const id of lockfile.snapshots.keys()) {
+      const folder = pnpmFolderName(id, length);
+      folders.set(id, folder);
+      this.#snapshotOf.set(folder, id);
+    }
+    this.folders = folders;
+    const skipped = Array.isArray(modules.skipped) ? modules.skipped : [];
+    this.skipped = new Set(skipped.filter((id) => typeof id === "string"));
+    const publicHoisted = /* @__PURE__ */ new Map();
+    const privateHoisted = /* @__PURE__ */ new Map();
+    const hoisted = isRecord(modules.hoistedDependencies) ? modules.hoistedDependencies : {};
+    for (const [id, aliases] of Object.entries(hoisted)) {
+      if (!isRecord(aliases)) continue;
+      for (const [alias, kind] of Object.entries(aliases)) {
+        if (kind === "public") publicHoisted.set(alias, id);
+        else if (kind === "private") privateHoisted.set(alias, id);
+      }
+    }
+    this.publicHoisted = publicHoisted;
+    this.privateHoisted = privateHoisted;
+  }
+  dir;
+  base;
+  lockfile;
+  scans;
+  /** The `.pnpm` folder of each snapshot, by id. */
+  folders;
+  /** Snapshots `.modules.yaml` lists as skipped: optional packages pnpm did not install. */
+  skipped;
+  /** The snapshot each publicly hoisted name at the root links to. */
+  publicHoisted;
+  /** The snapshot each privately hoisted name in `.pnpm/node_modules` links to. */
+  privateHoisted;
+  #snapshotOf = /* @__PURE__ */ new Map();
+  #closures = /* @__PURE__ */ new Map();
+  /** The package folder of each installed identity a closure produced. */
+  #packageFolders = /* @__PURE__ */ new Map();
+  /** The sorted identities of every installed package `imports` can load, without those in `exclude`. */
+  identities(imports, exclude) {
+    const found2 = /* @__PURE__ */ new Set();
+    const starts = /* @__PURE__ */ new Set();
+    for (const { from, name: name2, manifest } of imports) {
+      const local = this.#local(from);
+      const targets = local === null ? [] : this.#resolve(local, name2);
+      if (targets.length === 0) found2.add(`absent:${local ?? from}>${name2}`);
+      for (const target of targets) {
+        if (isMarker(target)) found2.add(target);
+        else if (manifest === true) found2.add(this.#identity(target));
+        else starts.add(target);
+      }
+    }
+    for (const id of starts) {
+      for (const identity3 of this.#closure(id)) found2.add(identity3);
+    }
+    return [...found2].filter((identity3) => !exclude?.has(identity3)).sort(compare);
+  }
+  /**
+   * Whether one of `identities`, as `identities()` returned them, is a
+   * folder no snapshot names, a snapshot without an integrity, or a package
+   * whose code reaches `child_process`, `worker_threads`, `module` or
+   * `cluster` (task 001-109). Scanned once per identity.
+   */
+  opaque(identities) {
+    return identities.some((identity3) => {
+      if (identity3.startsWith("unknown:") || identity3.startsWith("nointegrity:")) return true;
+      const folder = this.#packageFolders.get(identity3);
+      return folder !== void 0 && this.scans.opaque(this.#scanId(identity3), join21(this.dir, folder));
+    });
+  }
+  /** A worktree-relative directory relative to the install, or `null` when outside it. */
+  #local(from) {
+    const prefix = this.base === "" ? "" : `${this.base}/`;
+    if (from === this.base) return "";
+    return from.startsWith(prefix) ? from.slice(prefix.length) : null;
+  }
+  /**
+   * What `name` resolves to from `from`: the skipped packages Node walks
+   * past, then the snapshot id or marker it finds; empty when absent.
+   */
+  #resolve(from, name2) {
+    const store = `${PNPM_VIRTUAL_STORE}/`;
+    if (!from.startsWith(store)) return this.#walk(this.#fromImporters(from, name2));
+    const folder = from.slice(store.length).split("/")[0] ?? "";
+    const id = this.#snapshotOf.get(folder);
+    if (id === void 0) return [`unknown:${folder}`];
+    return nameOf(id) === name2 ? [id] : this.#walk(this.#fromFolder(id, name2));
+  }
+  /** The candidates of a walk up to the first one pnpm installed: the skipped ones, then it. */
+  #walk(candidates) {
+    const found2 = [];
+    for (const candidate of candidates) {
+      if (candidate === void 0) continue;
+      found2.push(candidate);
+      if (!this.skipped.has(candidate)) break;
+    }
+    return found2;
+  }
+  /** Node's walk from snapshot `id`'s folder: its edges, pnpm's private hoisting, then the root. */
+  *#fromFolder(id, name2) {
+    const ref2 = this.lockfile.snapshots.get(id)?.get(name2);
+    yield ref2 === void 0 ? void 0 : childOf(name2, ref2);
+    yield this.privateHoisted.get(name2);
+    yield* this.#fromImporters("", name2);
+  }
+  /**
+   * Node's walk from a project directory: pnpm creates `node_modules` only
+   * in importers, the root's with the names it hoists publicly.
+   */
+  *#fromImporters(from, name2) {
+    for (let dir = from; ; dir = parent(dir)) {
+      const ref2 = this.lockfile.importers.get(dir === "" ? "." : dir)?.get(name2);
+      if (ref2?.startsWith("link:")) yield workspace(dir, ref2);
+      else if (ref2 !== void 0) yield childOf(name2, ref2);
+      if (dir === "") {
+        yield this.publicHoisted.get(name2);
+        return;
+      }
+    }
+  }
+  /** `<id>#<integrity>` and its sorted edges, or a marker the closure does not expand. */
+  #identity(id) {
+    const base = this.#base(id);
+    if (!base.startsWith(`${id}#`)) return base;
+    const edges = [...this.lockfile.snapshots.get(id) ?? []].map(
+      ([name2, ref2]) => this.#typesOnly(childOf(name2, ref2)) ? `${name2}@types-only` : `${name2}@${ref2}`
+    );
+    return edges.length === 0 ? base : `${base}>${edges.sort(compare).join(",")}`;
+  }
+  /** `<id>#<integrity>`, or a marker: no such snapshot, no integrity, or skipped. */
+  #base(id) {
+    if (!this.lockfile.snapshots.has(id)) return `unknown:${id}`;
+    const integrity = this.lockfile.integrity.get(id.replace(/\(.*$/, ""));
+    if (integrity === void 0) return `nointegrity:${id}`;
+    return this.skipped.has(id) ? `skipped:${id}#${integrity}` : `${id}#${integrity}`;
+  }
+  /** Whether `id` is an installed snapshot whose package has no runtime file (task 001-109). */
+  #typesOnly(id) {
+    const base = this.#base(id);
+    return base.startsWith(`${id}#`) && this.scans.typesOnly(this.#scanId(base), join21(this.dir, this.#folderOf(id)));
+  }
+  /** The package folder of snapshot `id`, relative to the install. */
+  #folderOf(id) {
+    return `${PNPM_VIRTUAL_STORE}/${this.folders.get(id)}/node_modules/${nameOf(id)}`;
+  }
+  /** Identities of `start` and everything it can load, memoized per snapshot. */
+  #closure(start) {
+    const memo = this.#closures.get(start);
+    if (memo !== void 0) return memo;
+    const identities = [];
+    const seen = /* @__PURE__ */ new Set();
+    const stack = [start];
+    for (let id = stack.pop(); id !== void 0; id = stack.pop()) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const base = isMarker(id) ? id : this.#base(id);
+      if (!base.startsWith(`${id}#`)) {
+        identities.push(base);
+        continue;
+      }
+      if (this.#typesOnly(id)) {
+        identities.push(`${nameOf(id)}@types-only`);
+        continue;
+      }
+      const identity3 = this.#identity(id);
+      identities.push(identity3);
+      this.#packageFolders.set(identity3, this.#folderOf(id));
+      for (const name2 of this.lockfile.snapshots.get(id)?.keys() ?? [])
+        stack.push(...this.#walk(this.#fromFolder(id, name2)));
+    }
+    this.#closures.set(start, identities);
+    return identities;
+  }
+  /** An identity is unique within one install; the install's directory makes it unique across. */
+  #scanId(identity3) {
+    return `${this.dir}\0${identity3}`;
+  }
+};
+function isMarker(target) {
+  return target.startsWith("workspace:") || target.startsWith("unknown:");
+}
+function nameOf(id) {
+  return id.slice(0, id.indexOf("@", 1));
+}
+function childOf(name2, ref2) {
+  if (ref2.startsWith("link:")) return workspace("", ref2);
+  return ref2.replace(/\(.*$/, "").indexOf("@", 1) > 0 ? ref2 : `${name2}@${ref2}`;
+}
+function workspace(dir, ref2) {
+  return `workspace:${posix7.normalize(posix7.join(dir, ref2.slice("link:".length)))}`;
+}
+
+// src/core/keys/pnpm-install.ts
+var PNPM_MODULES = "node_modules/.modules.yaml";
+var PACKAGE_FOLDERS_ENCODING2 = "squeal-pnpm-package-folders/1";
+function readPnpmInstall(dir, base, text2, scans) {
+  const modules = layoutOf(dir);
+  if (modules === null) return null;
+  const lockfile = readPnpmLockfile(text2);
+  if (lockfile === null) return null;
+  const graph = new PnpmGraph(dir, base, lockfile, modules, scans);
+  const stale = stalePnpmLockfile(dir, graph);
+  if (stale === null) return { graph, stale };
+  return {
+    graph: null,
+    stale,
+    folders: pnpmPackageFoldersFingerprint(dir, lockfile.importers.keys())
+  };
+}
+function pnpmReading(dir, base, content, scans) {
+  const text2 = content.toString("utf8");
+  const install = base === null ? null : readPnpmInstall(dir, base, text2, scans);
+  if (install !== null && install.stale !== null) {
+    return { manager: "pnpm", stale: install.stale, folders: install.folders, graph: null };
+  }
+  const graph = install?.graph ?? null;
+  return { manager: "pnpm", stale: null, text: withoutLinkedSpecifiers(text2), graph };
+}
+function layoutOf(dir) {
+  let modules;
+  try {
+    modules = JSON.parse(readFileSync16(join22(dir, PNPM_MODULES), "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isRecord(modules) || modules.nodeLinker !== "isolated") return null;
+  if (modules.virtualStoreDir !== ".pnpm" || modules.enableGlobalVirtualStore === true) return null;
+  return modules;
+}
+function stalePnpmLockfile(dir, graph) {
+  const lockTime = lstatSync5(join22(dir, PNPM_LOCKFILE)).mtimeMs;
+  const stale = { unlisted: [], newer: [], missing: [], installed: [] };
+  checkVirtualStore(dir, graph, lockTime, stale);
+  checkImporters(dir, graph, lockTime, stale);
+  const parts = [
+    ["not listed in it", stale.unlisted],
+    ["newer than it", stale.newer],
+    ["missing", stale.missing],
+    ["installed though skipped", stale.installed]
+  ];
+  const reasons = parts.filter(([, paths]) => paths.length > 0).map(([label, paths]) => `${label}: ${example2(paths)}`);
+  return reasons.length === 0 ? null : reasons.join("; ");
+}
+function checkVirtualStore(dir, graph, lockTime, stale) {
+  for (const [id, folder] of graph.folders) {
+    if (graph.skipped.has(id)) continue;
+    const modules = `${PNPM_VIRTUAL_STORE}/${folder}/node_modules`;
+    const path = `${modules}/${id.slice(0, id.indexOf("@", 1))}`;
+    const stat = lstatSync5(join22(dir, path), { throwIfNoEntry: false });
+    if (stat === void 0) stale.missing.push(path);
+    else if (stat.mtimeMs > lockTime) stale.newer.push(path);
+    for (const [name2, ref2] of graph.lockfile.snapshots.get(id) ?? []) {
+      const edge = `${modules}/${name2}`;
+      expectLink(graph, stale, edge, childOf(name2, ref2), exists(dir, edge));
+    }
+  }
+  for (const [alias, id] of graph.privateHoisted) {
+    const path = `${PNPM_VIRTUAL_STORE}/node_modules/${alias}`;
+    expectLink(graph, stale, path, id, exists(dir, path));
+  }
+}
+function checkImporters(dir, graph, lockTime, stale) {
+  for (const [importer, declared] of graph.lockfile.importers) {
+    const modules = importer === "." ? "node_modules" : `${importer}/node_modules`;
+    const present = new Set(namesIn(join22(dir, modules)));
+    for (const name2 of present) {
+      const path = `${modules}/${name2}`;
+      if (!declared.has(name2) && !(importer === "." && graph.publicHoisted.has(name2))) {
+        stale.unlisted.push(path);
+      } else if (lstatSync5(join22(dir, path)).mtimeMs > lockTime) stale.newer.push(path);
+    }
+    const links = new Map([...declared].map(([name2, ref2]) => [name2, childOf(name2, ref2)]));
+    for (const [alias, id] of importer === "." ? graph.publicHoisted : []) {
+      const own = links.get(alias);
+      if (own === void 0 || graph.skipped.has(own)) links.set(alias, id);
+    }
+    for (const [name2, target] of links) {
+      expectLink(graph, stale, `${modules}/${name2}`, target, present.has(name2));
+    }
+  }
+}
+function expectLink(graph, stale, path, target, there) {
+  if (graph.skipped.has(target)) {
+    if (there) stale.installed.push(path);
+  } else if (!there) stale.missing.push(path);
+}
+function exists(dir, path) {
+  return lstatSync5(join22(dir, path), { throwIfNoEntry: false }) !== void 0;
+}
+function pnpmPackageFoldersFingerprint(dir, importers) {
+  const roots = /* @__PURE__ */ new Set(["node_modules", `${PNPM_VIRTUAL_STORE}/node_modules`]);
+  for (const importer of importers)
+    roots.add(importer === "." ? "node_modules" : `${importer}/node_modules`);
+  for (const folder of entriesOf4(join22(dir, PNPM_VIRTUAL_STORE))) {
+    if (folder.isDirectory() && folder.name !== "node_modules") {
+      roots.add(`${PNPM_VIRTUAL_STORE}/${folder.name}/node_modules`);
+    }
+  }
+  const entries = [];
+  const walk = (at) => {
+    for (const name2 of namesIn(join22(dir, at))) {
+      const path = `${at}/${name2}`;
+      const link = lstatSync5(join22(dir, path)).isSymbolicLink();
+      entries.push(
+        link ? [path, "link", readlinkSync3(join22(dir, path))] : [path, ...manifestOf(dir, path)]
+      );
+      if (!link) walk(`${path}/node_modules`);
+    }
+  };
+  for (const at of [...roots].sort(compare)) walk(at);
+  return createHash8("sha256").update(JSON.stringify([PACKAGE_FOLDERS_ENCODING2, entries])).digest("hex");
+}
+function namesIn(modules) {
+  const names3 = [];
+  for (const entry2 of entriesOf4(modules)) {
+    if (entry2.name.startsWith(".")) continue;
+    if (entry2.name.startsWith("@") && entry2.isDirectory()) {
+      for (const child of entriesOf4(join22(modules, entry2.name)))
+        names3.push(`${entry2.name}/${child.name}`);
+    } else names3.push(entry2.name);
+  }
+  return names3.sort(compare);
+}
+function entriesOf4(path) {
+  try {
+    return readdirSync9(path, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+function manifestOf(dir, path) {
+  try {
+    const manifest = JSON.parse(readFileSync16(join22(dir, path, "package.json"), "utf8"));
+    return isRecord(manifest) ? [manifest.name ?? null, manifest.version ?? null] : [null, null];
+  } catch {
+    return [null, null];
+  }
+}
+function example2(paths) {
+  const [first] = [...paths].sort(compare);
+  return paths.length === 1 ? `${first}` : `${first} and ${paths.length - 1} more`;
+}
+
+// src/core/keys/environment.ts
+function coreEnvironmentInputs(options) {
+  const source = options.env ?? process.env;
+  const env = {};
+  for (const name2 of [...options.allowlist].sort(compare)) {
+    const value = source[name2];
+    if (value !== void 0) env[name2] = value;
+  }
+  return {
+    squealVersion: options.squealVersion,
+    nodeVersion: process.version,
+    platform: process.platform,
+    arch: process.arch,
+    installedDependencies: options.installedDependencies,
+    env
+  };
+}
+var LOCKFILES2 = [
+  { path: HIDDEN_LOCKFILE, patches: "patches", read: npmReading },
+  { path: "node_modules/.yarn-state.yml", patches: null },
+  { path: ".pnp.cjs", patches: ".yarn/patches" },
+  { path: ".pnp.js", patches: ".yarn/patches" },
+  { path: "node_modules/.yarn-integrity", patches: "patches" },
+  { path: PNPM_LOCKFILE, patches: null, read: pnpmReading },
+  { path: ".rush/temp/shrinkwrap-deps.json", patches: null },
+  { path: "bun.lock", patches: "patches" },
+  { path: "bun.lockb", patches: "patches" }
+];
+function isInstalledLockfile(path) {
+  return LOCKFILES2.some((format) => path === format.path || path.endsWith(`/${format.path}`));
+}
+
+// src/core/scheduler/runner-gate.ts
+var UNGROUPED = KINDS.filter((kind) => !RUNNER_KINDS[kind].grouped).map(
+  (kind) => RUNNER_KINDS[kind].key
+);
+
+// src/core/scheduler/record-tier.ts
+var HERE = coreEnvironmentInputs({
+  squealVersion: "",
+  installedDependencies: "",
+  allowlist: []
+});
+
+// src/core/scheduler/backlog.ts
+function wallEstimate(sum, longest, width) {
+  return sum / width + (1 - 1 / width) * longest;
+}
+
+// src/core/scheduler/yields.ts
+function yieldsMetaKey(worktreeId) {
+  return worktreeMetaKey("yields", worktreeId);
+}
+function publishedYieldRow(store, worktreeId, daemonStartedAt) {
+  return readYieldRow(store.meta.get(yieldsMetaKey(worktreeId)), daemonStartedAt);
+}
+
+// src/core/status/standing-yields.ts
+function liveYieldRow(store, worktreeId, startedAt) {
+  return startedAt === null ? NO_YIELD_ROW : publishedYieldRow(store, worktreeId, startedAt);
+}
+
+// src/core/scheduler/edit-timings.ts
+function editTimingsMetaKey(worktreeId) {
+  return worktreeMetaKey("editTimings", worktreeId);
+}
+var isNumber3 = (v) => typeof v === "number" && Number.isFinite(v);
+function readEditTimings(store, worktreeId) {
+  const raw = store.meta.get(editTimingsMetaKey(worktreeId));
+  let value = null;
+  try {
+    value = raw === null ? null : JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(value) || !isNumber3(value.tierSize) || !isRecord(value.widths)) return null;
+  const widths = {};
+  for (const [project, w] of Object.entries(value.widths)) {
+    if (isRecord(w) && isNumber3(w.width) && typeof w.part === "string") {
+      widths[project] = { width: w.width, part: w.part };
+    }
+  }
+  const list = (v) => Array.isArray(v) ? v.filter(isRecord) : [];
+  return {
+    tierSize: value.tierSize,
+    widths,
+    firsts: list(value.firsts).flatMap(
+      (f) => isNumber3(f.revision) && isNumber3(f.delayMs) ? [{ revision: f.revision, delayMs: f.delayMs }] : []
+    ),
+    tiers: list(value.tiers).flatMap(
+      (t) => typeof t.runId === "string" && isNumber3(t.estimateMs) ? [{ runId: t.runId, estimateMs: t.estimateMs }] : []
+    )
+  };
+}
+
+// src/core/delivery/late-bound.ts
+var LATE_FACTOR = 2;
+function median(values) {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+function tierEstimate(tier) {
+  const parts = /* @__PURE__ */ new Map();
+  for (const f of tier) {
+    const was = parts.get(f.part) ?? { sum: 0, longest: 0, count: 0, width: Infinity };
+    parts.set(f.part, {
+      sum: was.sum + f.ms,
+      longest: Math.max(was.longest, f.ms),
+      count: was.count + 1,
+      width: Math.min(was.width, Math.max(1, Math.floor(f.width)))
+    });
+  }
+  let total = 0;
+  for (const p of parts.values())
+    total += wallEstimate(p.sum, p.longest, Math.min(p.count, p.width));
+  return total;
+}
+function lateBoundMs({ files: files2, tierSize, startMs, overheadMs }) {
+  const fallback2 = median(files2.flatMap((f) => f.ms === null ? [] : [f.ms]));
+  const ordered = files2.map((f) => ({ ...f, ms: f.ms ?? fallback2 })).sort((a, b) => a.ms - b.ms);
+  const size = Math.max(1, tierSize);
+  let tiers = 0;
+  for (let i = 0; i < ordered.length; i += size) {
+    tiers += overheadMs + tierEstimate(ordered.slice(i, i + size));
+  }
+  return LATE_FACTOR * (startMs + tiers);
+}
+
+// src/core/delivery/late-timings.ts
+function worktreeMedians(store, worktreeId) {
+  const timings = readEditTimings(store, worktreeId);
+  if (timings === null) return { startMs: 0, overheadMs: 0 };
+  const overheads = timings.tiers.flatMap(({ runId, estimateMs: estimateMs2 }) => {
+    const run2 = store.runs.get(runId);
+    return run2?.end === "completed" && run2.endedAt !== null ? [run2.endedAt - run2.startedAt - estimateMs2] : [];
+  });
+  return {
+    startMs: Math.max(0, median(timings.firsts.map((f) => f.delayMs))),
+    overheadMs: Math.max(0, median(overheads))
+  };
+}
+function pastBound(store, worktreeId, files2, ageMs) {
+  const timings = readEditTimings(store, worktreeId);
+  const tierSize = timings?.tierSize ?? DEFAULT_POLICY.runner.tierSize;
+  const bound = files2.map((file) => {
+    const known = timings?.widths[file.project];
+    return {
+      ms: durationOf(store.results.newestForTestFile(file)),
+      width: known?.width ?? 1,
+      part: known?.part ?? ""
+    };
+  });
+  const floor2 = lateBoundMs({ files: bound, tierSize, startMs: 0, overheadMs: 0 });
+  if (ageMs <= floor2) return false;
+  const medians = worktreeMedians(store, worktreeId);
+  const measured = lateBoundMs({ files: bound, tierSize, ...medians });
+  return ageMs > (measured === 0 ? FEED_LATE_MS : measured);
+}
+
+// src/core/delivery/late.ts
+function lateMetaKey(worktreeId) {
+  return worktreeMetaKey("editsLate", worktreeId);
+}
+function readSlotOf(store, consumer) {
+  const value = readSlot(store, lateMetaKey(consumer.worktreeId), consumer);
+  if (typeof value === "number") return value;
+  return isRecord(value) && typeof value.ended === "number" ? { ended: value.ended } : null;
+}
+var endedAt = (slot2) => slot2 === null || typeof slot2 === "number" ? 0 : slot2.ended;
+function readLate(store, consumer) {
+  const slot2 = readSlotOf(store, consumer);
+  return typeof slot2 === "number" ? slot2 : null;
+}
+function writeLate(store, consumer, slot2) {
+  writeSlot(store, lateMetaKey(consumer.worktreeId), consumer, slot2);
+}
+function forgetLate(store, consumer) {
+  writeLate(store, consumer, null);
+}
+function lateIsOpen(store, consumer) {
+  return readLate(store, consumer) !== null;
+}
+function endLate(store, consumer) {
+  if (!lateIsOpen(store, consumer)) return;
+  writeLate(store, consumer, { ended: store.revisions.latest(consumer.worktreeId)?.number ?? 0 });
+}
+var NAMED_MAX = 3;
+function lateNotes(store, consumer, own, at, header) {
+  const slot2 = readSlotOf(store, consumer);
+  const open2 = typeof slot2 === "number" ? slot2 : null;
+  const after = Math.max(own.since, endedAt(slot2));
+  if (open2 === null && own.revision <= after) return null;
+  const daemon = headerView(readPresence(store, consumer.worktreeId, at));
+  if (open2 === null) {
+    if (daemon.state !== "alive" || daemon.stopping !== void 0) return null;
+    const late = lateNow(store, consumer.worktreeId, { ...own, after }, at, lateOf(daemon)?.since);
+    if (late === null || quietFor(header())) return null;
+    return {
+      open: false,
+      late: late.kind === "unlisted" ? withRunners(late, header()) : late,
+      tell: () => writeLate(store, consumer, late.revision)
+    };
+  }
+  const done = own.refined && own.owed.length === 0 && lateOf(daemon) === void 0;
+  if (done && own.files === 0) {
+    writeLate(store, consumer, null);
+    return null;
+  }
+  const caughtUp = done ? { revision: own.revision, files: own.files, unknown: own.unknown } : void 0;
+  return {
+    open: true,
+    ...caughtUp === void 0 ? {} : { caughtUp },
+    tell: () => {
+      if (caughtUp !== void 0) writeLate(store, consumer, null);
+    }
+  };
+}
+function lateNow(store, worktreeId, own, at, unreadSince) {
+  const { revision } = own;
+  if (unreadSince !== void 0) return { kind: "unread", revision, since: unreadSince };
+  if (!own.refined) {
+    const age = at - (store.revisions.get(worktreeId, revision)?.createdAt ?? at);
+    return age > FEED_LATE_MS && pastBound(store, worktreeId, [], age) ? { kind: "unlisted", revision } : null;
+  }
+  const owed2 = own.owed.filter((o) => o.from > own.after);
+  const oldest = oldestOwed(store, worktreeId, owed2);
+  if (oldest === null) return null;
+  const ageMs = at - oldest.createdAt;
+  const due = owed2.map((o) => o.file);
+  if (!pastBound(store, worktreeId, due, ageMs)) return null;
+  const files2 = own.owed.map((o) => o.file);
+  const startedAt = store.worktrees.get(worktreeId)?.daemon?.startedAt ?? null;
+  const hung = firstOverrunning(files2, liveYieldRow(store, worktreeId, startedAt), at);
+  return {
+    kind: "owed",
+    revision,
+    owed: own.owed.length,
+    files: own.files,
+    editRevision: oldest.from,
+    ageMs,
+    ...files2.length <= NAMED_MAX ? { named: files2.map((f) => f.path) } : {},
+    ...hung === null ? {} : { hung: hung.path }
+  };
+}
+function quietFor(header) {
+  return (header.holds?.length ?? 0) > 0 || header.noTestsAtEdit === true || header.testFilesListed === false;
+}
+function lateMaySay(header) {
+  const { daemon } = header;
+  return daemon?.state === "alive" && daemon.stopping === void 0 && !quietFor(header);
+}
+function lateCarriesDelay(header, owed2, late) {
+  return (owed2 > 0 || late !== void 0) && lateMaySay(header);
+}
+function withRunners(late, header) {
+  const runners = header.listingRunners;
+  return runners === void 0 ? late : { ...late, runners };
+}
+function oldestOwed(store, worktreeId, owed2) {
+  if (owed2.length === 0) return null;
+  const from = Math.min(...owed2.map((o) => o.from));
+  const createdAt = store.revisions.get(worktreeId, from)?.createdAt;
+  return createdAt === void 0 ? null : { from, createdAt };
+}
+
+// src/core/delivery/header.ts
+var CURRENT_DEFINED = "(run on the files as they are now)";
+function noResultsText(command) {
+  return `Squeal is still starting in this worktree and has no results yet. \`${command} status --wait 60000 <path>...\` waits for the files you change.`;
+}
+var NO_RESULTS_HERE = "Squeal has no results in this worktree yet";
+function unlistedLine(header, command) {
+  if (header.testFilesListed !== false) return null;
+  const { daemon } = header;
+  if (daemon?.state === "down" && daemon.startStopped === true) {
+    return `${revisionPrefix(header)}${stoppedStartText(daemon)}, and ${NO_RESULTS_HERE}.${diedText(daemon)}`;
+  }
+  if (daemon?.state === "down" && daemon.startSlow === true) {
+    return `${revisionPrefix(header)}${slowStartText(daemon)}, and ${NO_RESULTS_HERE}.${diedText(daemon)}`;
+  }
+  if (noneRunning(daemon)) {
+    return `${revisionPrefix(header)}${NO_RESULTS_HERE}, and no daemon is running; \`${command} start\` starts one.${diedText(daemon)}`;
+  }
+  if (header.remoteState === "dormant") {
+    return `${revisionPrefix(header)}${dormantText(command)}${daemonText(header, command, true)}`;
+  }
+  return `${revisionPrefix(header)}${noResultsText(command)}${daemonText(header, command, true)}`;
+}
+function dormantText(command) {
+  return `Tests not listed: remote dormant (starts on first code edit or squeal run). \`${command} status --wait 60000 <path>...\` on a code path wakes it and waits for its files.`;
+}
+function dormantListedText(header, command) {
+  if (header.testFilesListed === false || header.remoteState !== "dormant") return "";
+  return header.remoteLeaseWait === void 0 ? ` The remote is dormant: \`${command} run\` or a code edit starts it.` : ` The remote is dormant, waiting for a lease (${header.remoteLeaseWait}); runs start once one is free.`;
+}
+function revisionPrefix(header) {
+  return `Revision ${header.revision}${changedText(header)}: `;
+}
+var CHANGED_PATHS_SHOWN = 3;
+function changedText(header) {
+  const paths = header.changedPaths;
+  if (paths === void 0 || paths.length === 0) return "";
+  const ignored = new Set(header.ignoredPaths);
+  const shown = paths.slice(0, CHANGED_PATHS_SHOWN).map((path) => ignored.has(path) ? `git-ignored ${path}` : path).join(", ");
+  const more = paths.length - CHANGED_PATHS_SHOWN;
+  return ` (changed ${shown}${more > 0 ? ` and ${more} more` : ""})`;
+}
+function incompleteText(header, command) {
+  const late = header.daemon?.stopping === void 0 ? lateOf(header.daemon) : void 0;
+  const delays = delaysText(header, late, command);
+  return delays === null ? "" : ` ${delays}`;
+}
+function fullLine(header, command) {
+  const unlisted2 = unlistedLine(header, command);
+  if (unlisted2 !== null) return `${unlisted2}${holdsText2(header, command)}`;
+  const rest = `${dormantListedText(header, command)}${incompleteText(header, command)}${daemonText(header, command)}${holdsText2(header, command)}`;
+  const revision = revisionPrefix(header).slice(0, -2);
+  if (rest !== "") return `${revision}:${rest}`;
+  return changedText(header) === "" ? null : `${revision}.`;
+}
+function currentFilesText(header, command) {
+  const files2 = header.testFileCounts;
+  if (files2 === void 0 || header.testFilesListed === false) return null;
+  const total = files2.current + files2.pending + files2.stale + files2.unknown;
+  if (total === 0) return "the daemon listed no test files.";
+  const are = (...ns) => ns.includes(1) ? "is" : "are";
+  if (files2.current < total) {
+    return `${files2.current} of ${plural(total, "test file")} ${are(files2.current, total)} current ${CURRENT_DEFINED}, and \`${command} status\` counts the rest.`;
+  }
+  const live = header.daemon?.state === "alive" && header.daemon.late === void 0;
+  const all = live && header.runnerPartPending !== true && header.awaitingInstall !== true;
+  return `${all ? "all " : ""}${plural(total, "test file")} ${are(total)} current ${CURRENT_DEFINED}.`;
+}
+function holdsText2(header, command) {
+  return (header.holds ?? []).map((hold2) => ` ${holdLine(hold2, command)}`).join("");
+}
+function newsLine(header, command, told) {
+  const unlisted2 = unlistedLine(header, command);
+  if (unlisted2 !== null) return unlisted2;
+  const revision = revisionPrefix(header);
+  const own = told.ownEdits;
+  const delays = lateCarriesDelay(header, own?.owed ?? 0, told.editsLate) ? "" : incompleteText(header, command);
+  if (!showsOwnCount(header, "news", told)) {
+    const files2 = currentFilesText(header, command);
+    const line2 = files2 === null ? `${revision.slice(0, -2)}.` : `${revision}${files2}`;
+    return `${line2}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
+  }
+  const line = own === void 0 ? `${revision.slice(0, -2)}.` : `${revision}${ownCountText(own)}`;
+  return `${line}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
+}
+function showsOwnCount(header, form, told) {
+  return form === "news" && header.testFilesListed !== false && told.countsOwed === void 0;
+}
+function affected(files2) {
+  return `the ${plural(files2, "test file")} your edits affect`;
+}
+function notRunText(owed2, files2) {
+  const verb = owed2 === 1 ? "has" : "have";
+  return owed2 === files2 ? `${affected(files2)} ${verb} not run` : `${owed2} of ${affected(files2)} ${verb} not run`;
+}
+function ownCountText({ files: files2, owed: owed2, unknown = 0 }) {
+  const count2 = owed2 > 0 ? notRunText(owed2, files2) : `${affected(files2)} ${files2 === 1 ? "has run" : "have all run"}`;
+  return unknown === 0 ? `${count2}.` : `${count2}; ${unknown} with no result (unknown).`;
+}
+function headerLines(...args) {
+  const { line, tiers } = headerParts(...args);
+  return line === null ? [...tiers] : [line, ...tiers];
+}
+function slowLine(header, command) {
+  return header.slowTier?.testFiles === 0 ? null : slowTierText(header, command);
+}
+function headerParts(header, command, form = "full", told = {}) {
+  const line = form === "full" ? fullLine(header, command) : newsLine(header, command, told);
+  const slow = form === "full" || told.slowTierChanged ? slowLine(header, command) : null;
+  const groups2 = form === "full" ? groupTierLines(header, command) : told.groupTiersChanged === void 0 ? [] : groupTierLines(header, command, told.groupTiersChanged);
+  const commit = told.commitChanged === true ? header.commitLine?.text : void 0;
+  return {
+    line,
+    tiers: [...slow === null ? [] : [slow], ...groups2, ...commit === void 0 ? [] : [commit]]
+  };
+}
+
+// src/core/delivery/late-format.ts
+function nowText(late, command) {
+  if (late.named !== void 0) {
+    const paths = late.named.map(shellWord).join(" ");
+    const them = late.named.length === 1 ? "it" : "them";
+    return `To have ${them} now, \`${command} status --wait 60000 ${paths}\` runs ${them} first.`;
+  }
+  return `To have them now, \`${command} status --wait 60000 <path>...\` runs the files your paths select first.`;
+}
+function hungText(late, command) {
+  if (late.hung === void 0) return "";
+  const path = shellWord(late.hung);
+  return `${late.hung} has run far past its usual time and may be hung; \`${command} why ${path}\` shows its run. `;
+}
+var PASSES_SILENT_TEXT = "passes stay silent unless they follow a failure";
+function lateLine(late, command) {
+  switch (late.kind) {
+    case "owed":
+      return `${capitalize(notRunText(late.owed, late.files))}, ${durationText(late.ageMs, Math.floor)} after your edit at revision ${late.editRevision}. ${capitalize(PASSES_SILENT_TEXT)}; Squeal says once when it has caught up. ${hungText(late, command)}${nowText(late, command)}`;
+    case "unread":
+      return `Squeal has not read edits made after ${utcTimeText(late.since)}, so it has not queued their test files. ${readWaitText(command)}`;
+    case "unlisted":
+      return `${runnersHave(late.runners, true)} not yet listed the test files of revision ${late.revision}, so Squeal has not queued them. ${listWaitText(command)}`;
+  }
+}
+function caughtUpLine({ revision, files: files2, unknown }) {
+  const which = files2 === 1 ? `The 1 test file your edits affect has run at revision ${revision}` : `All ${files2} test files your edits affect have run at revision ${revision}`;
+  if (unknown === 0) return `${which}, with no new failure.`;
+  return `${which}: ${files2 - unknown} with results, ${unknown} with no result (unknown); no new failure.`;
+}
+
+// src/core/delivery/shared-closure.ts
+var keyOf = (paths) => JSON.stringify(paths);
+function sharedClosure(blocks) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const block3 of blocks) {
+    const key = blockKey(block3);
+    if (key !== null) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const [shared2] = [...counts].reduce(
+    (best, [key, count2]) => count2 >= 2 && count2 > best[1] ? [key, count2] : best,
+    [null, 0]
+  );
+  if (shared2 === null) return { own: closureLine, line: null };
+  const all = blocks.flat();
+  const n = all.filter((p) => p !== void 0 && keyOf(p) === shared2).length;
+  const tests2 = n === all.length ? `the ${n} failing tests` : `${n} of the ${all.length} failing tests`;
+  const paths = JSON.parse(shared2);
+  const line = paths.length === 0 ? `None of the ${CHANGED_HERE} are imported by ${tests2}` : `${n === all.length ? `All ${n} failing tests` : capitalize(tests2)} import ${CHANGED_HERE}: ${closurePaths(paths)}`;
+  return { own: (p) => p !== void 0 && keyOf(p) === shared2 ? null : closureLine(p), line };
+}
+function blockKey(block3) {
+  const keys = block3.map((p) => p === void 0 ? null : keyOf(p));
+  return keys.every((k) => k === keys[0]) ? keys[0] ?? null : null;
+}
+
+// src/core/delivery/format.ts
+var MESSAGE_CAP_CHARS = 1e4;
+var SHARED_LINE_MAX_CHARS = 1e3;
+var OVERFLOW_RESERVE = 400;
+var INDENT = "      ";
+var SQUEAL_COMMAND = "squeal";
+var statusPointer = (command) => `\`${command} status\` lists every known failure.`;
+var partsText = (checks, fileLevel) => checkPartsText(countChecks(checks), fileLevel);
+var fileLevelWord = (shown) => shown === "fail" ? "that did not load" : "loaded";
+var upper2 = (outcome) => outcome.toUpperCase();
+function whyLine(check, command) {
+  return `Full output: ${command} why ${shellWord(checkName(check))}`;
+}
+function block2(head, lines, counted2) {
+  const body = lines.filter((l) => l !== null).map((l) => `${INDENT}${l}`);
+  return { text: [head, ...body].join("\n"), counted: counted2 };
+}
+function entryBlock(entry2, revision, flaky, closure = () => null) {
+  const failed2 = entry2.to === "fail";
+  return block2(
+    `${upper2(entry2.to)}  ${checkName(entry2.check)}`,
+    [
+      failed2 ? seenLine(entry2, revision) : change(entry2),
+      entry2.summary === null ? null : cap(entry2.summary, SUMMARY_MAX_CHARS),
+      entry2.location === null ? null : atText(entry2.location, entry2.testFileFrame),
+      ...failed2 ? [closure(entry2.changesInClosure), loadLine(entry2)] : [recoveryProvenance(entry2, revision)],
+      ...flaky(entry2.flaky),
+      entry2.retry === void 0 ? null : capitalize(retryText(entry2.retry))
+    ],
+    [{ check: entry2.check, shown: entry2.to }]
+  );
+}
+function retiredBlock(entry2) {
+  return block2(
+    `RESOLVED  ${checkName(entry2.check)}`,
+    ["FAIL -> no longer reported by the runner"],
+    [{ check: entry2.check, shown: "resolved" }]
+  );
+}
+function collapsedBlock({ head, lines }, shown, checks) {
+  return block2(
+    head,
+    lines,
+    checks.map((check) => ({ check, shown }))
+  );
+}
+function failureBlocks(groups2, revision, command, flaky, closure) {
+  return groups2.map((group) => {
+    const [first] = group;
+    if (group.length === 1 && first !== void 0) {
+      return entryBlock(first, revision, flaky, closure);
+    }
+    const lines = groupLines(group, revision, command, flaky, closure);
+    return collapsedBlock(
+      lines,
+      "fail",
+      group.map((e) => e.check)
+    );
+  });
+}
+function recoveryBlocks(entries, delta, flaky) {
+  const checks = entries.map((e) => e.check);
+  const head = `PASS  ${plural(checks.length, "check")} recovered (FAIL -> PASS): ${partsText(checks)}`;
+  const collapsed = collapse(head, checks, delta.stillFailing);
+  if (collapsed !== null) return [collapsedBlock(collapsed, "pass", checks)];
+  return entries.map((e) => entryBlock(e, delta.header.revision, flaky));
+}
+function retiredBlocks(entries, delta) {
+  const checks = entries.map((e) => e.check);
+  const head = `RESOLVED  ${plural(checks.length, "check")} no longer reported by the runner (FAIL -> RESOLVED): ${partsText(checks)}`;
+  const collapsed = collapse(head, checks, delta.stillFailing);
+  if (collapsed !== null) return [collapsedBlock(collapsed, "resolved", checks)];
+  return entries.map(retiredBlock);
+}
+function unknownBlocks(entries, command) {
+  const byReason = /* @__PURE__ */ new Map();
+  for (const e of entries) {
+    const reason = e.summary ?? "no trusted result";
+    byReason.set(reason, [...byReason.get(reason) ?? [], e]);
+  }
+  return [...byReason].map(([reason, group]) => {
+    const files2 = [...new Set(group.map((e) => e.check.testPath))];
+    const first = group[0]?.check;
+    const from = (outcome) => group.filter((e) => e.from === outcome).map((e) => e.check);
+    const counts = ["pass", "fail"].filter((o) => from(o).length > 0).map((o) => `${upper2(o)} -> UNKNOWN (${partsText(from(o))})`);
+    const listed2 = files2.slice(0, 5).join(", ");
+    const more = files2.length > 5 ? ` and ${plural(files2.length - 5, "more file")}` : "";
+    return block2(
+      `UNKNOWN  ${checksText(group.map((e) => e.check))} in ${plural(files2.length, "test file")}`,
+      [
+        counts.join(", "),
+        cap(reason, SUMMARY_MAX_CHARS),
+        `${listed2}${more}`,
+        first === void 0 ? null : `Full reason: ${command} why ${shellWord(checkName(first))}`
+      ],
+      group.map((e) => ({ check: e.check, shown: "unknown" }))
+    );
+  });
+}
+function assemble(head, blocks, overflow, tail, max) {
+  const end = tail === null ? "" : `
+
+${tail}`;
+  const room = max - end.length;
+  let out = head;
+  for (const [i, b] of blocks.entries()) {
+    const next = `${out}
+
+${b.text}`;
+    const last = i === blocks.length - 1;
+    if (next.length <= room - (last ? 0 : OVERFLOW_RESERVE)) {
+      out = next;
+      continue;
+    }
+    return `${cap(`${out}
+
+${overflow(blocks.slice(i))}`, room)}${end}`;
+  }
+  return `${out}${end}`;
+}
+function formatDelta(delta, command = SQUEAL_COMMAND, max = MESSAGE_CAP_CHARS, form = "news") {
+  const { header, entries } = delta;
+  const changed = entries.filter((e) => e.kind !== "fail-retired");
+  const retired = entries.filter((e) => e.kind === "fail-retired");
+  const holds2 = (delta.holds ?? []).map((c) => holdChangeLine(c, header.revision, command));
+  const holdTitle = entries.length === 0 && delta.liveness === void 0 ? holds2[0] : void 0;
+  const title = titleOf(delta, holdTitle, command);
+  const flaky = flakyLines();
+  const failures = changed.filter((e) => e.to === "fail");
+  const groups2 = failureGroups(failures, header.revision);
+  const closure = sharedClosure(groups2.map((g) => g.map((e) => e.changesInClosure)));
+  const blocks = [
+    ...failureBlocks(groups2, header.revision, command, flaky, closure.own),
+    ...unknownBlocks(
+      changed.filter((e) => e.to === "unknown"),
+      command
+    ),
+    ...recoveryBlocks(
+      changed.filter((e) => e.to === "pass"),
+      delta,
+      flaky
+    ),
+    ...retiredBlocks(retired, delta)
+  ];
+  const [failed2] = failures;
+  const overflow = (left) => {
+    const counted2 = left.flatMap((b) => b.counted);
+    const by = ["fail", "pass", "unknown", "resolved"].map((o) => [o, counted2.filter((c) => c.shown === o).map((c) => c.check)]).filter(([, checks]) => checks.length > 0).map(([o, checks]) => `${checks.length} ${upper2(o)}: ${partsText(checks, fileLevelWord(o))}`);
+    return `Not shown: ${counted2.length} more changed checks (${by.join("; ")}). ${statusPointer(command)}`;
+  };
+  const code = delta.code === void 0 ? [] : codeLines(delta.code, command);
+  const lint2 = delta.lint === void 0 ? [] : lintLines(delta.lint, command);
+  const tail = [
+    ...closure.line === null ? [] : [cap(closure.line, SHARED_LINE_MAX_CHARS)],
+    ...failed2 === void 0 ? [] : [whyLine(failed2.check, command)],
+    ...code.length === 0 ? [] : [code.join("\n")],
+    ...lint2.length === 0 ? [] : [lint2.join("\n")],
+    ...otherSideLines(delta, code.length > 0 || lint2.length > 0, command, form)
+  ].join("\n\n") || null;
+  return assemble(
+    [
+      title,
+      ...headerLines(header, command, form, delta),
+      ...holdTitle === void 0 ? holds2 : holds2.slice(1),
+      ...editLines(delta, command)
+    ].join("\n"),
+    blocks,
+    overflow,
+    tail,
+    max
+  );
+}
+function otherSideLines({ entries, code, knownFailures = 0 }, codeNews, command, form) {
+  if (entries.length > 0) {
+    const told = code === void 0 ? null : toldOverLine(code, command);
+    return told === null ? [] : [told];
+  }
+  if (!codeNews || form === "full" || knownFailures === 0) return [];
+  return [knownFailuresTailLine(knownFailures, command)];
+}
+function titleOf(delta, holdTitle, command) {
+  const { header, entries } = delta;
+  const words = [
+    delta.code === void 0 ? null : codeTitleWords(delta.code),
+    delta.lint === void 0 ? null : lintTitleWords(delta.lint)
+  ].filter((w) => w !== null);
+  const code = words.length === 0 ? null : words.join(" and ");
+  const own = entries.length === 0 ? delta.liveness === void 0 ? holdTitle ?? null : livenessTitle(delta.liveness, header, command) : delta.label === "baseline" ? `SQUEAL \xB7 Squeal's baseline run found ${checksText(checksOf(entries), "failing check", "that did not load")} at revision ${header.revision}` : `SQUEAL \xB7 ${plural(entries.length, "check")} changed (${partsText(checksOf(entries))}) at revision ${header.revision}`;
+  if (own === null) {
+    const words2 = [code, ...contentWords(delta)].filter((w) => w !== null);
+    return words2.length === 0 ? `SQUEAL \xB7 revision ${header.revision}` : `SQUEAL \xB7 ${words2.join("; ")} at revision ${header.revision}`;
+  }
+  return code === null ? own : `${own}; ${code}`;
+}
+function quietEditsText(command) {
+  return `no test group runs after each edit, so silence between edits is not a pass; \`${command} run <group> <path>... --wait 60000\` runs the test files your paths select`;
+}
+function sawEditLine(queued, quiet = null, done = false) {
+  if (done) return `Squeal saw your edit; ${quiet ?? PASSES_SILENT_TEXT}.`;
+  if (quiet !== null) {
+    return `Squeal saw your edit, which affects ${plural(queued, "test file")}; ${quiet}.`;
+  }
+  return `Squeal saw your edit and queued ${plural(queued, "test file")}; results arrive with later tool calls, and ${PASSES_SILENT_TEXT}.`;
+}
+function editLines({ sawEdit, ownEdits, editsLate, caughtUp, header }, command) {
+  const quiet = header.noTestsAtEdit === true ? quietEditsText(command) : null;
+  return [
+    ...sawEdit === void 0 ? [] : [sawEditLine(sawEdit.queued, quiet, ownEdits?.owed === 0)],
+    ...editsLate === void 0 ? [] : [lateLine(editsLate, command)],
+    ...caughtUp === void 0 ? [] : [caughtUpLine(caughtUp)]
+  ];
+}
+var checksOf = (entries) => entries.map((e) => e.check);
+function holdChangeLine(change2, revision, command) {
+  switch (change2.kind) {
+    case "on-hold":
+      return `SQUEAL \xB7 validation on hold at revision ${revision}: ${holdStartText(change2.hold, command)}`;
+    case "ended":
+      return `SQUEAL \xB7 a hold ended at revision ${revision}: ${holdEndedText(change2)}`;
+    case "resumed":
+      return `SQUEAL \xB7 validating again at revision ${revision}: ${holdEndText(change2)}`;
+  }
+}
+function livenessTitle(liveness, header, command) {
+  const { revision } = header;
+  if (liveness?.stopping !== void 0) {
+    const what = liveness.stopping.to === void 0 ? "stopping" : "handing over";
+    return `SQUEAL \xB7 the daemon is ${what} at revision ${revision}`;
+  }
+  const told = liveness === void 0 ? void 0 : toldOf(liveness);
+  switch (told?.state) {
+    case "stopped by request":
+      return stopOf(liveness) === "until-start" ? `SQUEAL \xB7 the daemon is stopped until \`${command} start\` at revision ${revision}` : `SQUEAL \xB7 the daemon is stopped by request at revision ${revision}`;
+    case "validating":
+      if (liveness?.state === "alive" && liveness.short !== void 0) {
+        return `SQUEAL \xB7 a ${liveness.short.version} daemon is validating at revision ${revision}, not ${liveness.short.claimed}`;
+      }
+      return `SQUEAL \xB7 a daemon is validating again at revision ${revision}: its heartbeat is current`;
+    case "starting":
+      if (told.notes.includes("start stopped")) {
+        return `SQUEAL \xB7 a starting daemon may be stopped at revision ${revision}`;
+      }
+      if (told.notes.includes("start slow")) {
+        return `SQUEAL \xB7 a daemon is still starting at revision ${revision}`;
+      }
+      break;
+  }
+  return header.daemon?.state === "down" && header.daemon.heartbeatLate !== void 0 ? `SQUEAL \xB7 the daemon's heartbeat is late at revision ${revision}` : `SQUEAL \xB7 no daemon is validating at revision ${revision}`;
+}
+function knownFailuresCountLine(counted2, failures, header, command) {
+  if (header?.testFilesListed === false && failures === 0) return null;
+  const files2 = header === void 0 ? null : currentFilesText(header, command);
+  return `${counted2}${files2 === null ? "" : `; ${files2}`}`;
+}
+function knownFailuresLines(header, failures, command) {
+  const current2 = splitByValidity(failures).current.map((f) => f.check);
+  const counted2 = `Known failures: ${failureCountText(current2)}`;
+  const line = knownFailuresCountLine(counted2, failures.length, header, command);
+  return line === null ? [] : [line];
+}
+function codeAndLintLines(registration2, command) {
+  const { code, lint: lint2 } = registration2;
+  const linting = lint2?.linting !== void 0 && lint2.off === void 0 && lint2.unreadable === void 0 && lint2.failed === void 0;
+  return [
+    ...code === void 0 || code.counting !== void 0 ? [] : [codeRegistrationLine(code, command)],
+    ...lint2 === void 0 || linting ? [] : [lintRegistrationLine(lint2, command)]
+  ];
+}
+function formatRegistration(registration2, max = MESSAGE_CAP_CHARS, command = SQUEAL_COMMAND, now = Date.now()) {
+  const { header, knownFailures } = registration2;
+  const { line, tiers } = headerParts(header, command);
+  const head = [
+    `SQUEAL \xB7 registered at revision ${header.revision}`,
+    ...line === null ? [] : [line],
+    // Spec 011 C6 as amended (gh-34): only current failures are counted; row 005-90: none while
+    // the test files are not listed, unless the store holds a failure; row 005-94: first.
+    ...knownFailuresLines(header, knownFailures, command),
+    ...earlierFailuresLines(knownFailureCounts(knownFailures)),
+    ...tiers,
+    // Spec 001 D4 (task 001-176): said once, at registration; status lists it among the notes.
+    ...header.optimizerOff === void 0 ? [] : [header.optimizerOff],
+    // Spec 015 D6: a number and the command that lists them, never the list; spec 017 D8: one line.
+    ...codeAndLintLines(registration2, command),
+    // Row 011-275 (gh-120): the keys a runtime here leaves out, as status names them.
+    ...ignoredConfigLines(registration2, command)
+  ].join("\n");
+  const closure = sharedClosure(knownFailures.map((f) => [f.changesInClosure]));
+  const advised = knownFailures.filter((f) => f.recorded !== void 0).length >= 2;
+  const recorded = (f, facts) => advised ? recordedShortText(facts, registration2.consumer.worktreeId, now) : (
+    // Row 011-67 (gh-52): a failure recorded under load names its load retry.
+    recordedText(facts, registration2.consumer.worktreeId, now, {
+      command,
+      path: f.check.testPath
+    })
+  );
+  const advice = advised ? retryAdviceText(
+    knownFailures.flatMap(
+      (f) => f.recorded === void 0 ? [] : [{ facts: f.recorded, path: f.check.testPath }]
+    ),
+    command
+  ) : null;
+  const blocks = knownFailures.map(
+    (f) => block2(
+      `FAIL  ${checkName(f.check)}`,
+      [
+        f.summary === "" ? null : cap(f.summary, SUMMARY_MAX_CHARS),
+        f.location === null ? null : atText(f.location, f.testFileFrame),
+        f.validity === "current" ? null : `${f.validity}, observed at revision ${f.observedAt}`,
+        f.recorded === void 0 ? f.recordedUnknown === true ? capitalize(RECORDED_UNKNOWN_TEXT) : null : capitalize(recorded(f, f.recorded)),
+        closure.own(f.changesInClosure)
+      ],
+      [{ check: f.check, shown: "fail" }]
+    )
+  );
+  const first = knownFailures[0];
+  const notShown = (left) => checksText(
+    left.flatMap((b) => b.counted.map((c) => c.check)),
+    "more known failure",
+    "that did not load"
+  );
+  return assemble(
+    head,
+    blocks,
+    (left) => `Not shown: ${notShown(left)}. ${statusPointer(command)}`,
+    [
+      closure.line === null ? null : cap(closure.line, SHARED_LINE_MAX_CHARS),
+      advice,
+      first === void 0 ? null : whyLine(first.check, command)
+    ].filter((l) => l !== null).join("\n\n") || null,
+    max
+  );
+}
+
+// src/core/presence/events.ts
+function spawnedAfterRest(store, worktreeId, at) {
+  const rest = readRest(store, worktreeId);
+  if (rest === null || rest.spawnedAt !== void 0) return;
+  store.meta.set(daemonRestMetaKey(worktreeId), JSON.stringify({ ...rest, spawnedAt: at }));
+}
+function forgetRest(store, worktreeId) {
+  store.meta.delete(daemonRestMetaKey(worktreeId));
+}
+function markStopped(store, worktreeId, at, tree, untilStart = false) {
+  const until = untilStart || readStop(store, worktreeId)?.untilStart === true;
+  const mark = { at, tree, ...until ? { untilStart: true } : {} };
+  store.meta.set(stoppedMetaKey(worktreeId), JSON.stringify(mark));
+  return until;
+}
+function clearStopped(store, worktreeId) {
+  store.meta.delete(stoppedMetaKey(worktreeId));
+}
+function claimHandoff(store, worktreeId, claim) {
+  return store.transaction(() => {
+    if (liveHandoff(store, worktreeId, claim.from, claim.at) !== null) return null;
+    const written2 = { ...claim, boundAt: claim.at + HANDOFF_BOUND_MS };
+    store.meta.set(handoffMetaKey(worktreeId), JSON.stringify(written2));
+    return written2;
+  });
+}
+
+// src/core/scheduler/install-wait.ts
+function awaitingInstallMetaKey(worktreeId) {
+  return worktreeMetaKey("awaitingInstall", worktreeId);
+}
+function installCommandMetaKey(worktreeId) {
+  return worktreeMetaKey("installCommand", worktreeId);
+}
+function readInstallWait(store, worktreeId) {
+  const workspaces2 = parseWorkspaces(store.meta.get(awaitingInstallMetaKey(worktreeId)));
+  if (workspaces2 === null) return null;
+  const command = store.meta.get(installCommandMetaKey(worktreeId));
+  return { workspaces: workspaces2, command: command === "" ? null : command };
+}
+function parseWorkspaces(raw) {
+  if (raw === "true") return [];
+  if (raw === null || !raw.startsWith("[")) return null;
+  try {
+    const parsed2 = JSON.parse(raw);
+    return Array.isArray(parsed2) ? parsed2.filter((p) => typeof p === "string") : null;
+  } catch {
+    return null;
+  }
+}
+
+// src/core/commit/report.ts
+var isFailedReport = (report) => "failed" in report;
+var isCount2 = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+function countsOf(raw, keys) {
+  if (typeof raw !== "object" || raw === null) return null;
+  const value = raw;
+  return keys.every((key) => isCount2(value[key])) ? value : null;
+}
+var TEST_KEYS = ["files", "failures", "notDetermined", "running", "unknown"];
+var LINT_KEYS = ["findings", "notDetermined", "running"];
+function parseCommitReport(raw) {
+  if (typeof raw !== "object" || raw === null) return null;
+  const value = raw;
+  const { commit, revision, at } = value;
+  if (typeof commit !== "string" || !isCount2(revision) || !isCount2(at)) return null;
+  const base = { commit, revision, at };
+  if (typeof value.failed === "string") return { ...base, failed: value.failed };
+  const tests2 = countsOf(value.tests, TEST_KEYS);
+  if (tests2 === null) return null;
+  const pick = (counts, keys) => Object.fromEntries(keys.map((key) => [key, counts[key]]));
+  const lint2 = value.lint === void 0 ? void 0 : lintOf(value.lint);
+  if (lint2 === null) return null;
+  const waiting = waitingOf(value.waiting);
+  const { from } = value;
+  const { untracked, unanswered, notDeterminedFiles } = value.tests;
+  const files2 = notDeterminedOf(notDeterminedFiles);
+  return {
+    ...base,
+    ...typeof from === "string" ? { from } : {},
+    tests: {
+      ...pick(tests2, TEST_KEYS),
+      ...isCount2(untracked) && untracked > 0 ? { untracked } : {},
+      ...isCount2(unanswered) && unanswered > 0 ? { unanswered } : {},
+      ...files2.length > 0 ? { notDeterminedFiles: files2 } : {}
+    },
+    ...lint2 === void 0 ? {} : { lint: lint2 },
+    ...waiting === null ? {} : { waiting },
+    ...value.updated === true ? { updated: true } : {}
+  };
+}
+var isText = (value) => typeof value === "string";
+var TOOL_KEYS = ["files", ...LINT_KEYS];
+function lintOf(raw) {
+  const counts = countsOf(raw, LINT_KEYS);
+  if (counts === null) return null;
+  const { tools: tools2, notRun: notRun2 } = raw;
+  const own = Array.isArray(tools2) ? tools2.flatMap((entry2) => {
+    const tool = countsOf(entry2, TOOL_KEYS);
+    const name2 = entry2?.tool;
+    if (tool === null || !isText(name2)) return [];
+    const { unlisted: unlisted2 } = entry2;
+    return [
+      {
+        tool: name2,
+        ...Object.fromEntries(TOOL_KEYS.map((k) => [k, tool[k]])),
+        ...isCount2(unlisted2) && unlisted2 > 0 ? { unlisted: unlisted2 } : {}
+      }
+    ];
+  }) : null;
+  return {
+    findings: counts.findings,
+    notDetermined: counts.notDetermined,
+    running: counts.running,
+    ...own === null ? {} : { tools: own },
+    ...isText(notRun2) ? { notRun: notRun2 } : {}
+  };
+}
+function entriesOf5(raw, keys) {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry2) => {
+    if (typeof entry2 !== "object" || entry2 === null) return [];
+    const value = entry2;
+    if (!keys.every((key) => isText(value[key]))) return [];
+    return [Object.fromEntries(keys.map((key) => [key, value[key]]))];
+  });
+}
+function waitingOf(raw) {
+  if (typeof raw !== "object" || raw === null) return null;
+  const value = raw;
+  const tests2 = entriesOf5(value.tests, ["project", "path", "key"]);
+  const lint2 = entriesOf5(value.lint, ["tool", "path", "blob"]);
+  return tests2.length === 0 && lint2.length === 0 ? null : { tests: tests2, lint: lint2 };
+}
+function notDeterminedOf(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry2) => {
+    if (typeof entry2 !== "object" || entry2 === null) return [];
+    const { project, path, through, more, deleted, unanswered } = entry2;
+    if (!isText(project) || !isText(path)) return [];
+    if (!Array.isArray(through) || !through.every(isText)) return [];
+    const silent = Array.isArray(unanswered) ? through.filter((p) => unanswered.includes(p)) : [];
+    return [
+      {
+        project,
+        path,
+        through: [...through],
+        ...isCount2(more) && more > 0 ? { more } : {},
+        ...deleted === true ? { deleted: true } : {},
+        ...silent.length > 0 ? { unanswered: silent } : {}
+      }
+    ];
+  });
+}
+
+// src/core/commit/store.ts
+function commitReportsMetaKey(worktreeId) {
+  return worktreeMetaKey("commitReports", worktreeId);
+}
+function readCommitReports(meta, worktreeId) {
+  const raw = meta.get(commitReportsMetaKey(worktreeId));
+  if (raw === null) return null;
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value.seen !== "string" || !Array.isArray(value.reports)) return null;
+    const reports = value.reports.flatMap((r) => parseCommitReport(r) ?? []);
+    return { seen: value.seen, reports };
+  } catch {
+    return null;
+  }
+}
+function readCommitReport(meta, worktreeId, commit) {
+  return readCommitReports(meta, worktreeId)?.reports.find((r) => r.commit === commit) ?? null;
+}
+function newestCommitReport(meta, worktreeId) {
+  return readCommitReports(meta, worktreeId)?.reports[0] ?? null;
+}
+
+// src/core/commit/text.ts
+var commitText2 = (commit) => commit.slice(0, 7);
+function commitReportText(report) {
+  const head = `Commit ${commitText2(report.commit)}`;
+  if (isFailedReport(report)) return `${head}: no report (${report.failed})`;
+  const { tests: tests2, lint: lint2 } = report;
+  const parts = [plural(tests2.failures, "known failure")];
+  if (lint2 !== void 0) parts.push(...lintParts(lint2));
+  const untracked = Math.min(tests2.untracked ?? 0, tests2.notDetermined);
+  const unanswered = Math.min(tests2.unanswered ?? 0, tests2.notDetermined - untracked);
+  const unstaged = tests2.notDetermined - untracked - unanswered;
+  if (unstaged > 0) {
+    parts.push(`${plural(unstaged, "test file")} not determined (unstaged changes)`);
+  }
+  if (untracked > 0) {
+    parts.push(`${plural(untracked, "test file")} not determined (untracked files)`);
+  }
+  if (unanswered > 0) {
+    parts.push(`${plural(unanswered, "test file")} not determined (git did not answer)`);
+  }
+  if (tests2.running > 0) parts.push(`${plural(tests2.running, "test file")} still running`);
+  if (tests2.unknown > 0) parts.push(`${plural(tests2.unknown, "test file")} unknown`);
+  return `${head}: ${parts.join("; ")}`;
+}
+function lintParts(lint2) {
+  if (lint2.tools === void 0) return [legacyLint(lint2)];
+  if (lint2.tools.length === 0) return [`lint not run (${lint2.notRun ?? "no tool checked a file"})`];
+  return lint2.tools.map(toolPart);
+}
+function toolPart(counts) {
+  const { tool, files: files2, findings, notDetermined, running, unlisted: unlisted2 = 0 } = counts;
+  const listed2 = unlisted2 > 0 ? "listed file" : "file";
+  const of = `of ${plural(files2, listed2)}`;
+  const complete = files2 - notDetermined - running;
+  if (complete === files2 && unlisted2 === 0) {
+    return `lint (${tool}): ${plural(findings, "finding")} in ${files2} ${of}`;
+  }
+  const open2 = [];
+  if (unlisted2 > 0) open2.push(`${plural(unlisted2, "changed file")} not listed yet`);
+  if (running > 0) open2.push(`${running} ${of} still running`);
+  if (notDetermined > 0) {
+    open2.push(`${notDetermined}${running > 0 ? "" : ` ${of}`} not determined`);
+  }
+  if (complete > 0) {
+    const where3 = complete === files2 ? `${files2} ${of}` : `the other ${complete}`;
+    open2.push(`${plural(findings, "finding")} in ${where3}`);
+  }
+  return `lint (${tool}): ${open2.join(", ")}`;
+}
+function legacyLint({ findings, notDetermined, running }) {
+  const more = [
+    ...notDetermined > 0 ? [`${plural(notDetermined, "file")} not determined`] : [],
+    ...running > 0 ? [`${plural(running, "file")} still running`] : []
+  ];
+  return [`lint ${plural(findings, "finding")}`, ...more].join(", ");
+}
+function commitLine(report) {
+  const line = { commit: report.commit, text: commitReportText(report) };
+  if (isFailedReport(report)) return line;
+  const { notDetermined: count2, notDeterminedFiles: files2 = [] } = report.tests;
+  return count2 > 0 && files2.length > 0 ? { ...line, notDetermined: { count: count2, files: files2 } } : line;
+}
+
+// src/core/daemon/client.ts
+import { statSync as statSync4 } from "node:fs";
+import { createConnection } from "node:net";
+function endpointAt(socketPath) {
+  try {
+    const { dev, ino, ctimeNs, birthtimeNs } = statSync4(socketPath, { bigint: true });
+    return { dev, ino, ctimeNs, birthtimeNs };
+  } catch {
+    return null;
+  }
+}
+function sameEndpoint(a, b) {
+  return a !== null && a.dev === b.dev && a.ino === b.ino && a.ctimeNs === b.ctimeNs && a.birthtimeNs === b.birthtimeNs;
+}
+async function pinDaemon(record2, timeoutMs) {
+  const endpoint = endpointAt(record2.socketPath);
+  if (endpoint === null) return null;
+  try {
+    const ping2 = await requestDaemon(record2.socketPath, { type: "ping" }, timeoutMs, endpoint);
+    if (!ping2.ok || ping2.type !== "ping") return null;
+    const same2 = ping2.startedAt === record2.startedAt && ping2.squealVersion === record2.squealVersion;
+    return same2 ? { endpoint, ping: ping2 } : null;
+  } catch {
+    return null;
+  }
+}
+function requestDaemon(socketPath, request, timeoutMs, endpoint, signal) {
+  return new Promise((resolve9, reject) => {
+    if (signal?.aborted) {
+      reject(failure("ABORT_ERR", `request to ${socketPath} aborted`));
+      return;
+    }
+    const socket = createConnection(socketPath);
+    let buffer = "";
+    let settled2 = false;
+    const settle2 = (error, response) => {
+      if (settled2) return;
+      settled2 = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", aborted);
+      socket.destroy();
+      if (error) reject(error);
+      else resolve9(response);
+    };
+    const timer = setTimeout(
+      () => settle2(failure("ETIMEDOUT", `no answer from ${socketPath} in ${timeoutMs} ms`)),
+      timeoutMs
+    );
+    const aborted = () => settle2(failure("ABORT_ERR", `request to ${socketPath} aborted`));
+    signal?.addEventListener("abort", aborted, { once: true });
+    socket.setEncoding("utf8");
+    socket.on("connect", () => {
+      if (endpoint !== void 0 && !sameEndpoint(endpointAt(socketPath), endpoint)) {
+        settle2(failure("ESTALE", `${socketPath} is another daemon's socket now`));
+        return;
+      }
+      socket.write(`${JSON.stringify(request)}
+`);
+    });
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      const end = buffer.indexOf("\n");
+      if (end < 0) return;
+      try {
+        settle2(null, JSON.parse(buffer.slice(0, end)));
+      } catch {
+        settle2(failure("EPROTO", `malformed answer from ${socketPath}`));
+      }
+    });
+    socket.on(
+      "error",
+      (error) => settle2(failure(error.code ?? "EIO", error.message))
+    );
+    socket.on(
+      "close",
+      () => settle2(failure("ECONNRESET", `${socketPath} closed without an answer`))
+    );
+  });
+}
+function failure(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+// src/core/types/common.ts
+var PAYLOAD_SCHEMA_VERSION = 1;
+
+// src/core/slow/stop-wait.ts
+var STOP_SLOW_WAIT_CAP_MS = 354e4;
+function stopWaitBoundMs(policy) {
+  return Math.max(0, Math.min(policy.stop.slowWaitMs, STOP_SLOW_WAIT_CAP_MS));
+}
+function stopSlowWaitMs(policy) {
+  const [, slow] = defaultGroups(policy);
+  return slow.stopRequires ? stopWaitBoundMs(policy) : null;
+}
+function stopWaitMetaKey(worktreeId) {
+  return worktreeMetaKey("stopWait", worktreeId);
+}
+function stopWaitRuns(store, consumer, harness, version) {
+  const registeredAt = store.consumers.get(consumer)?.registeredAt;
+  if (registeredAt === void 0) return false;
+  const value = readSlot(store, stopWaitMetaKey(consumer.worktreeId), consumer);
+  return isRecord(value) && value.registeredAt === registeredAt && value[harness] === version;
+}
+function forgetStopWait(store, consumer) {
+  writeSlot(store, stopWaitMetaKey(consumer.worktreeId), consumer, null);
+}
+
+// src/core/scheduler/narrow-asks-row.ts
+function narrowAsksMetaKey(worktreeId) {
+  return worktreeMetaKey("narrowAsks", worktreeId);
+}
+var NO_REQUESTS = { narrow: /* @__PURE__ */ new Map(), commit: /* @__PURE__ */ new Map(), requested: /* @__PURE__ */ new Set() };
+function publishedLaneRequests(store, worktreeId, daemonStartedAt) {
+  const raw = store.meta.get(narrowAsksMetaKey(worktreeId));
+  if (raw === null) return NO_REQUESTS;
+  try {
+    const row = JSON.parse(raw);
+    if (typeof row.at !== "number" || row.at < daemonStartedAt || !Array.isArray(row.asks)) {
+      return NO_REQUESTS;
+    }
+    const names3 = Array.isArray(row.requested) ? row.requested : [];
+    return {
+      narrow: entriesOf6(row.asks),
+      commit: entriesOf6(row.commit),
+      requested: new Set(names3.filter((name2) => typeof name2 === "string"))
+    };
+  } catch {
+    return NO_REQUESTS;
+  }
+}
+function entriesOf6(value) {
+  const out = /* @__PURE__ */ new Map();
+  if (!Array.isArray(value)) return out;
+  for (const entry2 of value) {
+    if (!Array.isArray(entry2)) continue;
+    const [id, key] = entry2;
+    if (typeof id === "string" && typeof key === "string") out.set(id, key);
+  }
+  return out;
+}
+
+// src/core/state/lane-reads.ts
+var NO_REQUESTS2 = { narrow: /* @__PURE__ */ new Map(), commit: /* @__PURE__ */ new Map(), requested: /* @__PURE__ */ new Set() };
+function laneReads(store, worktreeId) {
+  const worktree = once3(() => store.worktrees.get(worktreeId) ?? void 0);
+  const daemon = () => worktree()?.daemon ?? null;
+  const slowActivity = once3(() => readSlowActivity(store, worktreeId));
+  const groupActivities = once3(() => readGroupActivities(store, worktreeId));
+  return {
+    worktree,
+    daemon,
+    requests: once3(() => {
+      const live = daemon();
+      return live === null ? NO_REQUESTS2 : publishedLaneRequests(store, worktreeId, live.startedAt);
+    }),
+    activity: (group) => group === SLOW_GROUP ? slowActivity() : groupActivities()(group),
+    inTurn: once3(() => consumerInTurn(store, worktreeId))
+  };
+}
+function once3(read4) {
+  let done = false;
+  let value;
+  return () => {
+    if (!done) {
+      value = read4();
+      done = true;
+    }
+    return value;
+  };
+}
+function consumerInTurn(store, worktreeId) {
+  const turns = readAll(store, worktreeMetaKey("turn", worktreeId));
+  return store.consumers.list(worktreeId).some((record2) => {
+    const turn = turns[slot(record2.consumer)];
+    return isRecord(turn) && turn.turn === "in-turn";
+  });
+}
+
+// src/core/state/slot-now.ts
+function slotNow(activity, group) {
+  const { slotAt, ...shown } = activity;
+  const published = shown.slot;
+  if (shown.for !== "slot" || slotAt === void 0) return shown;
+  if (published !== "held" && published !== "turn") return shown;
+  const now = permitsNow(slotAt.dir, slotAt.permits, group, published);
+  return { ...shown, slot: now };
+}
+function permitsNow(dir, permits, group, published) {
+  let held;
+  try {
+    held = heldPermits({ dir, permits, group });
+  } catch {
+    return published;
+  }
+  if (held.length < permits) return published === "held" ? "free" : "turn";
+  const proved = held.filter((permit) => permit.unknown !== true).length;
+  return proved >= permits ? "in use" : published;
+}
+
+// src/core/state/slow.ts
+function slowPolicyView(policy) {
+  const nodeTest = projectsOf(policy, "node-test");
+  const globs4 = slowGlobs(policy, nodeTest);
+  if (globs4.length === 0) return null;
+  const groups2 = groupView(policy);
+  return {
+    isSlow: policy.checks.length === 0 ? slowFiles(policy, nodeTest) : (ref2) => groups2.of(ref2).name === SLOW_GROUP,
+    slowGlobs: globs4,
+    stopWaitMs: stopSlowWaitMs(policy),
+    maxHolds: Math.max(1, policy.stop.maxHolds),
+    pausesOnly: policy.slow.trigger === "idle"
+  };
+}
+function classifySlowFiles(states, keys, isSlow) {
+  return classifySlowFilesOf(worktreeStatesOf(states), keys, isSlow);
+}
+function classifySlowFilesOf(states, keys, isSlow) {
+  const files2 = /* @__PURE__ */ new Map();
+  for (const row of keys) {
+    if (!isSlow(row.testFile)) continue;
+    const id = testFileId(row.testFile);
+    const own = states.files.get(id)?.all;
+    const cls = own === void 0 || own.count === 0 ? row.key !== null && row.pending !== null ? "pending" : "notRun" : own.validity.pending > 0 ? "pending" : own.validity.current === own.count ? "current" : "notRun";
+    files2.set(id, { ref: row.testFile, class: cls });
+  }
+  return files2;
+}
+function slowTierOf(lane, view) {
+  return {
+    ...lane,
+    ...view.stopWaitMs === null ? {} : { stopWaitMs: view.stopWaitMs },
+    ...view.stopWaitMs === null || view.maxHolds === 1 ? {} : { maxHolds: view.maxHolds },
+    ...view.pausesOnly ? { pausesOnly: true } : {}
+  };
+}
+function laneCounts(states, keys, inLane, classify2 = classifySlowFilesOf) {
+  const files2 = classify2(states, keys, inLane);
+  const counts = { current: 0, pending: 0, notRun: 0 };
+  let currentAt = null;
+  let currentUpTo = null;
+  for (const [id, { class: cls }] of files2) {
+    counts[cls]++;
+    if (cls !== "current") continue;
+    const own = states.files.get(id);
+    if (own === void 0 || own.currentAt === null || own.currentUpTo === null) continue;
+    currentAt = currentAt === null ? own.currentAt : Math.min(currentAt, own.currentAt);
+    currentUpTo = Math.max(currentUpTo ?? own.currentUpTo, own.currentUpTo);
+  }
+  return {
+    testFiles: files2.size,
+    ...counts,
+    currentAt,
+    ...currentUpTo !== null && currentUpTo !== currentAt ? { currentUpTo } : {}
+  };
+}
+function liveActivity(store, worktreeId, keys, inLane, group, reads = laneReads(store, worktreeId)) {
+  const activity = reads.activity(group);
+  if (activity?.kind === "waiting") {
+    if (activity.for === "slot") return slotNow(activity, group);
+    if (activity.for !== "idle" || reads.inTurn()) return activity;
+    const fast = keys.some((row) => row.pending !== null && !inLane(row.testFile));
+    return fast ? { kind: "waiting", for: "fast" } : null;
+  }
+  if (activity === null) return null;
+  const daemon = reads.daemon();
+  if (daemon !== null && activity.since < daemon.startedAt) return null;
+  const running = new Set(
+    keys.filter((row) => row.pending === "running" && inLane(row.testFile)).map((row) => row.testFile.path)
+  );
+  const [path, ...rest] = (activity.paths ?? [activity.path]).filter((p) => running.has(p));
+  if (path === void 0) return null;
+  const { since, lastDurationMs } = activity;
+  const paths = rest.length === 0 ? {} : { paths: [path, ...rest] };
+  return { kind: "running", path, ...paths, since, lastDurationMs };
+}
+
+// src/core/state/groups.ts
+function groupTextsShown(policy) {
+  return policy.checks.length > 0;
+}
+function testsAtEdit(policy, listed2) {
+  const view = groupView(policy);
+  const owns = (name2) => listed2.some((row) => view.of(row.testFile).name === name2);
+  return view.groups.some(
+    (group) => group.at === "edit" && group.select.kind !== "lint" && (group.index !== null || group.name === TESTS_GROUP && listed2.length === 0 || owns(group.name))
+  );
+}
+function groupLaneCounts(states, keys, policy) {
+  const view = groupView(policy);
+  const waitMs = stopWaitBoundMs(policy);
+  return view.groups.flatMap((group) => {
+    if (group.index === null || group.select.kind !== "tests") return [];
+    const inLane = (ref2) => view.of(ref2) === group;
+    return [
+      {
+        name: group.name,
+        inLane,
+        head: {
+          name: group.name,
+          at: group.at,
+          after: group.after,
+          quietMs: group.quietMs,
+          ...laneCounts(states, keys, inLane, classifyGroupFilesOf)
+        },
+        ...group.stopRequires ? { stopWaitMs: waitMs } : {}
+      }
+    ];
+  });
+}
+function groupTiersOf(store, worktreeId, keys, lanes, reads = laneReads(store, worktreeId)) {
+  const requested = requestedOf2(keys, lanes, reads);
+  return lanes.map(({ name: name2, inLane, head, stopWaitMs }) => {
+    const { asked, outside } = requested(head.at, inLane);
+    const few = head.at === "manual" && outside.length > 0 && outside.length <= NAMED_OUTSIDE;
+    return {
+      ...head,
+      activity: liveActivity(store, worktreeId, keys, inLane, name2, reads),
+      ...stopWaitMs === void 0 ? {} : { stopWaitMs },
+      ...asked === 0 ? {} : { requested: asked },
+      ...few ? { pendingOutside: outside.map((ref2) => ref2.path) } : {}
+    };
+  });
+}
+function requestedOf2(keys, lanes, reads) {
+  const none3 = { asked: 0, outside: [] };
+  if (!lanes.some((lane) => heldUntilAsked(lane.head.at))) return () => none3;
+  const asked = reads.requests().narrow;
+  const isAsked = (row) => row.key !== null && asked.get(testFileId(row.testFile)) === row.key;
+  const pending = keys.filter((row) => row.pending !== null);
+  return (at, inLane) => {
+    if (!heldUntilAsked(at)) return none3;
+    const lane = pending.filter((row) => inLane(row.testFile));
+    const outside = lane.filter((row) => !isAsked(row)).map((row) => row.testFile);
+    return { asked: lane.length - outside.length, outside };
+  };
+}
+var NONE_ON_REQUEST = /* @__PURE__ */ new Set();
+function onRequestFiles(store, worktreeId, keys, policy, reads = laneReads(store, worktreeId)) {
+  if (policy === null || !groupTextsShown(policy)) return NONE_ON_REQUEST;
+  const view = groupView(policy);
+  const held = view.groups.filter(
+    (group) => group.index !== null && group.select.kind === "tests" && heldUntilAsked(group.at)
+  );
+  if (held.length === 0 || runAllOpen(store, worktreeId)) return NONE_ON_REQUEST;
+  const { narrow, commit, requested } = reads.requests();
+  const waiting = new Set(held.filter((group) => !requested.has(group.name)));
+  if (waiting.size === 0) return NONE_ON_REQUEST;
+  const atKey2 = (asks, id, key) => key !== null && asks.get(id) === key;
+  const out = /* @__PURE__ */ new Set();
+  for (const row of keys) {
+    if (row.pending !== "queued" || !waiting.has(view.of(row.testFile))) continue;
+    const id = testFileId(row.testFile);
+    if (atKey2(narrow, id, row.key) || atKey2(commit, id, row.key)) continue;
+    out.add(id);
+  }
+  return out;
+}
+function runAllOpen(store, worktreeId) {
+  const progress = readCheckpointProgress(store, worktreeId);
+  if (progress?.kind !== "run-all") return false;
+  return progress.owed !== void 0 || store.checkpoints.get(progress.id)?.end === null;
+}
+var NAMED_OUTSIDE = 3;
+function classifyGroupFiles(states, keys, inLane) {
+  return classifyGroupFilesOf(worktreeStatesOf(states), keys, inLane);
+}
+function classifyGroupFilesOf(states, keys, inLane) {
+  const files2 = /* @__PURE__ */ new Map();
+  for (const row of keys) {
+    if (!inLane(row.testFile)) continue;
+    const id = testFileId(row.testFile);
+    const cls = classOf(row, states.files.get(id)?.all);
+    files2.set(id, {
+      ref: row.testFile,
+      class: cls === "current" || cls === "pending" ? cls : "notRun"
+    });
+  }
+  return files2;
+}
+function inGroupLane(policy) {
+  const view = groupView(policy);
+  return (ref2) => view.of(ref2).name !== TESTS_GROUP;
+}
+function readCommitLine(store, worktreeId) {
+  const report = newestCommitReport(store.meta, worktreeId);
+  return report === null ? void 0 : commitLine(report);
+}
+
+// src/core/state/header-part.ts
+function headerPart(states, keys, policy, isSlow, openFiles, onRequest = /* @__PURE__ */ new Set()) {
+  return headerPartOf(worktreeStatesOf(states), keys, policy, isSlow, openFiles, onRequest);
+}
+function headerPartOf(states, keys, policy, isSlow, openFiles, onRequest = /* @__PURE__ */ new Set()) {
+  const view = policy === null ? null : slowPolicyView(policy);
+  const slow = isSlow ?? view?.isSlow;
+  const shown = policy !== null && groupTextsShown(policy);
+  const slowLane = view === null ? void 0 : laneCounts(states, keys, view.isSlow);
+  const owned = slowLane !== void 0 && (slowLane.testFiles > 0 || keys.length === 0 || !shown);
+  return {
+    policy,
+    onRequest,
+    view,
+    counted: countStates2(states),
+    testFilesWithoutChecks: countFilesWithoutChecks(states, keys),
+    notCurrent: notCurrentOf(states, keys, openFiles, onRequest),
+    listed: keys.length > 0,
+    ...slow === void 0 ? {} : { slowPending: countSlowPending(states, keys, slow) },
+    ...owned ? { slowLane } : {},
+    ...policy !== null && shown ? {
+      groups: {
+        lanes: groupLaneCounts(states, keys, policy),
+        lanePending: countSlowPending(states, keys, inGroupLane(policy)),
+        testsAtEdit: testsAtEdit(policy, keys)
+      }
+    } : {}
+  };
+}
+function countStates2(states) {
+  const counts = { current: 0, pending: 0, stale: 0, unknown: 0 };
+  const fileLevelCounts = { ...counts };
+  let inheritedCount = 0;
+  let inheritedFileLevelCount = 0;
+  let importedCount = 0;
+  for (const group of states.groups) {
+    if (group.kind === "setup") continue;
+    const n = group.count;
+    counts[group.validity] += n;
+    if (group.kind === "file") fileLevelCounts[group.validity] += n;
+    if (group.validity !== "current") continue;
+    if (group.origin?.kind === "inherited") {
+      inheritedCount += n;
+      if (group.kind === "file") inheritedFileLevelCount += n;
+    }
+    if (group.origin?.kind === "imported") importedCount += n;
+  }
+  return { counts, fileLevelCounts, inheritedCount, inheritedFileLevelCount, importedCount };
+}
+function countFilesWithoutChecks(states, keys) {
+  const counts = { pending: 0, unknown: 0 };
+  for (const row of keys) {
+    if (states.files.has(testFileId(row.testFile))) continue;
+    counts[hasKey(row) && row.pending !== null ? "pending" : "unknown"]++;
+  }
+  return counts;
+}
+var SLOW_FILES_NAMED = 3;
+function countSlowPending(states, keys, isSlow) {
+  const withChecks = states.files;
+  const files2 = /* @__PURE__ */ new Map();
+  let checks = 0;
+  for (const [id, file] of withChecks) {
+    if (!isSlow(file.testFile)) continue;
+    const pending = Object.values(file.pending).reduce(
+      (n, phases) => n + phases.queued + phases.running + phases.none,
+      0
+    );
+    if (pending === 0) continue;
+    checks += pending;
+    files2.set(id, file.testFile);
+  }
+  let testFilesWithoutChecks = 0;
+  for (const row of keys) {
+    const id = testFileId(row.testFile);
+    if (withChecks.has(id) || !hasKey(row) || row.pending === null || !isSlow(row.testFile)) {
+      continue;
+    }
+    testFilesWithoutChecks++;
+    files2.set(id, row.testFile);
+  }
+  const named2 = [...files2.values()].sort((a, b) => a.path.localeCompare(b.path) || a.project.localeCompare(b.project)).slice(0, SLOW_FILES_NAMED);
+  return {
+    testFiles: files2.size,
+    checks,
+    testFilesWithoutChecks,
+    ...named2.length === 0 ? {} : { files: named2 }
+  };
+}
+function hasKey(row) {
+  return row.key !== null;
+}
+
+// src/core/state/optimizer-note.ts
+function optimizerOffMetaKey(worktreeId) {
+  return worktreeMetaKey("optimizerOff", worktreeId);
+}
+function readOptimizerOff(store, worktreeId) {
+  const text2 = store.meta.get(optimizerOffMetaKey(worktreeId));
+  return text2 === null || text2 === "" ? void 0 : text2;
+}
+
+// src/core/state/header.ts
+function readHeader(store, worktreeId, states = store.knownStates.list(worktreeId), keys = store.testFileKeys.list(worktreeId), isSlow, openFiles) {
+  return headerWith(
+    store,
+    worktreeId,
+    keys,
+    (policy, onRequest) => headerPart(states, keys, policy, isSlow, openFiles, onRequest)
+  );
+}
+function headerWith(store, worktreeId, keys, partOf) {
+  const reads = laneReads(store, worktreeId);
+  const latest = store.revisions.latest(worktreeId);
+  const revision = latest?.number ?? 0;
+  const commit = readRevisionCommit(store, worktreeId, latest);
+  const refinedRevision = readRefined(store, worktreeId);
+  const wait = readInstallWait(store, worktreeId);
+  const awaiting = wait !== null;
+  const last = store.checkpoints.lastCompletedFull(worktreeId);
+  const lane = awaiting ? null : laneAfter(store.checkpoints.lastCompleted(worktreeId), last);
+  const root = reads.worktree()?.root;
+  const policy = root === void 0 ? null : readPolicy(root);
+  const part = partOf(policy, onRequestFiles(store, worktreeId, keys, policy, reads));
+  const { counts, fileLevelCounts, inheritedCount, inheritedFileLevelCount, importedCount } = part.counted;
+  const optimizerOff = readOptimizerOff(store, worktreeId);
+  const runnerPartPending = !covers(refinedRevision, revision);
+  const testFilesListed = part.listed || !awaiting && last !== null;
+  return {
+    revision,
+    ...commit === void 0 ? {} : { commit },
+    counts,
+    fileLevelCounts,
+    testFilesWithoutChecks: part.testFilesWithoutChecks,
+    ...part.notCurrent,
+    fullSuite: {
+      atCurrentRevision: !awaiting && last !== null && last.revision === revision,
+      lastCompletedRevision: last?.revision ?? null,
+      ...lane === null ? {} : { lane }
+    },
+    testFilesListed,
+    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant;
+    // D29.3 (row 026-70): kept once a dormant listing (D28) listed and keyed them.
+    ...dormantField(store, worktreeId),
+    inheritedCount,
+    inheritedFileLevelCount,
+    ...importedCount === 0 ? {} : { importedCount },
+    refinedRevision,
+    runnerPartPending,
+    ...listingRunnersField(runnerPartPending, root, policy),
+    ...part.slowPending === void 0 ? {} : { slowPending: part.slowPending },
+    ...slowTierField(store, worktreeId, keys, part, reads),
+    ...groupFields(store, worktreeId, keys, part, reads),
+    ...installFields(wait),
+    ...optimizerOff === void 0 ? {} : { optimizerOff }
+  };
+}
+function dormantField(store, worktreeId) {
+  const facts = readRemoteFacts(store, worktreeId);
+  if (!remoteDormant(facts)) return {};
+  const wait = leaseWaitOf(facts);
+  return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
+}
+function installFields(wait) {
+  if (wait === null) return {};
+  const missing = wait.workspaces;
+  return {
+    awaitingInstall: true,
+    ...missing.length > 0 ? { missingInstalls: missing } : {},
+    ...wait.command === null ? {} : { installCommand: wait.command }
+  };
+}
+function slowTierField(store, worktreeId, keys, { view, slowLane }, reads) {
+  if (view === null || slowLane === void 0) return {};
+  const activity = liveActivity(store, worktreeId, keys, view.isSlow, SLOW_GROUP, reads);
+  return { slowTier: slowTierOf({ ...slowLane, activity }, view) };
+}
+function groupFields(store, worktreeId, keys, { groups: groups2 }, reads) {
+  if (groups2 === void 0) return {};
+  const commitLine2 = readCommitLine(store, worktreeId);
+  return {
+    groupTiers: groupTiersOf(store, worktreeId, keys, groups2.lanes, reads),
+    lanePending: groups2.lanePending,
+    ...groups2.testsAtEdit ? {} : { noTestsAtEdit: true },
+    ...commitLine2 === void 0 ? {} : { commitLine: commitLine2 }
+  };
+}
+function laneAfter(latest, full) {
+  if (latest?.lane === void 0 || latest.id === full?.id) return null;
+  return { lane: latest.lane, revision: latest.revision };
+}
+function isFastPending(header) {
+  const slow = header.lanePending ?? header.slowPending;
+  const checks = header.counts.pending - (slow?.checks ?? 0);
+  const files2 = header.testFilesWithoutChecks.pending - (slow?.testFilesWithoutChecks ?? 0);
+  return checks + files2 > 0 || header.runnerPartPending === true;
+}
+function listingRunnersField(pending, root, policy) {
+  if (!pending || root === void 0 || policy === null) return {};
+  return {
+    listingRunners: [
+      ...runsVitest(root, policy) ? [RUNNER_KINDS.vitest.name] : [],
+      ...listedKinds(policy).filter((kind) => kind !== "jest").map((kind) => RUNNER_KINDS[kind].name)
+    ]
+  };
+}
+function toKnownFailure(state, revision) {
+  if (state.outcome !== "fail") return null;
+  return {
+    check: state.check,
+    outcome: "fail",
+    validity: state.validity,
+    observedAt: state.observedAt ?? revision,
+    summary: state.summary ?? "",
+    fingerprint: state.fingerprint ?? "",
+    location: state.location
+  };
+}
+
+// src/core/delivery/liveness.ts
+function readLiveHeader(store, worktreeId, now, { commonDir, states, since = null, keys }) {
+  const worktree = store.worktrees.get(worktreeId);
+  const presence = readPresence(store, worktreeId, now, worktree, commonDir);
+  const runs = openRuns(store, worktree, presence.heartbeat);
+  const open2 = new Set(runs.flatMap((run2) => run2.testFiles.map(testFileId)));
+  const header = readHeader(store, worktreeId, states, keys, void 0, open2);
+  const changes = changedSince2(store, worktreeId, header.revision, since);
+  const installed2 = [...changes.values()].find(
+    (c) => c.newHash !== null && isInstalledLockfile(c.path)
+  );
+  const ignored = [...changes.values()].filter((c) => c.ignored === true).map((c) => c.path);
+  const holds2 = readHolds(store, worktree, presence.heartbeat, now);
+  return {
+    ...header,
+    ...holds2.length === 0 ? {} : { holds: holds2 },
+    daemon: headerView(presence),
+    changedPaths: [...changes.keys()],
+    ...ignored.length === 0 ? {} : { ignoredPaths: ignored },
+    ...installed2 === void 0 ? {} : { installedLockfile: installed2.path }
+  };
+}
+function changedSince2(store, worktreeId, revision, since) {
+  const after = since === null || since >= revision ? revision - 1 : Math.max(since, 0);
+  const changes = /* @__PURE__ */ new Map();
+  for (const r of store.revisions.range(worktreeId, after, revision)) {
+    for (const change2 of r.changes) changes.set(change2.path, change2);
+  }
+  return changes;
+}
+function livenessMetaKey(worktreeId) {
+  return worktreeMetaKey("livenessTold", worktreeId);
+}
+function toldLiveness(store, consumer) {
+  return readTold(readSlot(store, livenessMetaKey(consumer.worktreeId), consumer));
+}
+function tellLiveness(store, consumer, told) {
+  writeSlot(store, livenessMetaKey(consumer.worktreeId), consumer, told);
+}
+function withTold(header, told, at) {
+  return header.daemon === void 0 ? header : { ...header, daemon: withToldStart(header.daemon, told, at) };
+}
+function livenessChange(store, consumer, at, commonDir) {
+  const presence = readPresence(store, consumer.worktreeId, at, void 0, commonDir);
+  const { change: change2, forgetRest: overdue } = newsChange(presence, toldLiveness(store, consumer));
+  if (overdue) forgetRest(store, consumer.worktreeId);
+  return change2;
+}
+function revisionMetaKey(worktreeId) {
+  return worktreeMetaKey("revisionTold", worktreeId);
+}
+function toldRevision(store, consumer) {
+  const told = readSlot(store, revisionMetaKey(consumer.worktreeId), consumer);
+  return typeof told === "number" ? told : null;
+}
+function tellRevision(store, consumer, revision) {
+  writeSlot(store, revisionMetaKey(consumer.worktreeId), consumer, revision);
+}
+
+// src/core/delivery/leaving.ts
+function leavingMetaKey(worktreeId) {
+  return worktreeMetaKey("leaving", worktreeId);
+}
+function markLeaving(store, consumer, at) {
+  const key = leavingMetaKey(consumer.worktreeId);
+  if (at === null && readSlot(store, key, consumer) === void 0) return;
+  writeSlot(store, key, consumer, at === null ? null : { at });
+}
+
+// src/core/store/state-born.ts
+var TRIGGERS2 = {
+  squeal_born_known_states_insert: `AFTER INSERT ON known_states BEGIN
+    INSERT INTO state_born (worktree_id, check_id) SELECT NEW.worktree_id, NEW.check_id
+      WHERE NOT EXISTS (SELECT 1 FROM state_born
+        WHERE worktree_id = NEW.worktree_id AND check_id = NEW.check_id)
+      ON CONFLICT DO NOTHING;
+  END`,
+  squeal_born_known_states_delete: `AFTER DELETE ON known_states BEGIN
+    DELETE FROM state_born WHERE worktree_id = OLD.worktree_id AND check_id = OLD.check_id;
+  END`
+};
+function connectionIn(store) {
+  try {
+    return connectionOf(store);
+  } catch {
+    return null;
+  }
+}
+function armed(conn) {
+  const names3 = new Set(
+    conn.all(
+      `SELECT name FROM sqlite_master WHERE (type = 'table' AND name = 'state_born')
+           OR (type = 'trigger' AND name LIKE 'squeal_born_%')`
+    ).map((row) => String(row.name))
+  );
+  return names3.has("state_born") && Object.keys(TRIGGERS2).every((name2) => names3.has(name2));
+}
+function currentBirthMark(store) {
+  const conn = connectionIn(store);
+  if (conn === null || !armed(conn)) return null;
+  const row = conn.get("SELECT seq FROM sqlite_sequence WHERE name = 'state_born'");
+  return row === null ? 0 : num(row, "seq");
+}
+
+// src/core/store/view-seed.ts
+function statesToSeed(store, worktreeId) {
+  const rows = connectionOf(store).all(
+    `${SELECT_STATES} WHERE s.worktree_id = ? ORDER BY c.project, c.test_path, c.kind, c.full_name`,
+    worktreeId
+  );
+  const states = [];
+  const seed2 = [];
+  for (const row of rows) {
+    const state = toKnownState(row);
+    states.push(state);
+    seed2.push({
+      checkId: num(row, "check_id"),
+      outcome: state.outcome,
+      fingerprint: state.fingerprint
+    });
+  }
+  return { states, seed: seed2 };
+}
+function seedView(store, consumer, rows, toldAt) {
+  connectionOf(store).run(
+    `INSERT OR REPLACE INTO consumer_views
+       (worktree_id, session_id, agent_id, check_id, outcome, fingerprint, told_at)
+     SELECT ?, ?, ?, j.value ->> 0, j.value ->> 1, j.value ->> 2, ? FROM json_each(?) j`,
+    consumer.worktreeId,
+    consumer.sessionId,
+    consumer.agentId,
+    toldAt,
+    JSON.stringify(rows.map((r) => [r.checkId, r.outcome, r.fingerprint]))
+  );
+}
+function checksBornAfter(store, worktreeId, mark) {
+  const rows = connectionOf(store).all(
+    `SELECT ${CHECK_COLUMNS} FROM state_born b JOIN checks c ON c.id = b.check_id
+     WHERE b.worktree_id = ? AND b.id > ?`,
+    worktreeId,
+    mark
+  );
+  return new Set(rows.map((row) => checkIdentity(checkFrom(row))));
+}
+var KNOWN_STATES_NON_PASS = "known_states_non_pass";
+function relevantStates(store, consumer, mark) {
+  const conn = connectionOf(store);
+  const indexed = conn.get(
+    "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?",
+    KNOWN_STATES_NON_PASS
+  );
+  const nonPass = indexed === null ? "known_states" : `known_states INDEXED BY ${KNOWN_STATES_NON_PASS}`;
+  return conn.all(
+    `SELECT s.*, ${CHECK_COLUMNS} FROM (
+         SELECT check_id FROM ${nonPass} WHERE worktree_id = ? AND outcome != 'pass'
+         UNION SELECT check_id FROM consumer_views
+           WHERE worktree_id = ? AND session_id = ? AND agent_id = ?
+         UNION SELECT check_id FROM state_born WHERE worktree_id = ? AND id > ?
+       ) r
+       CROSS JOIN known_states s ON s.worktree_id = ? AND s.check_id = r.check_id
+       JOIN checks c ON c.id = s.check_id
+       ORDER BY c.project, c.test_path, c.kind, c.full_name`,
+    consumer.worktreeId,
+    consumer.worktreeId,
+    consumer.sessionId,
+    consumer.agentId,
+    consumer.worktreeId,
+    mark,
+    consumer.worktreeId
+  ).map(toKnownState);
+}
+function untoldBornAfter(store, consumer, mark) {
+  return connectionOf(store).all(
+    `${SELECT_STATES} JOIN state_born b ON b.worktree_id = s.worktree_id AND b.check_id = s.check_id
+       WHERE s.worktree_id = ? AND b.id > ? AND NOT EXISTS (
+         SELECT 1 FROM consumer_views v WHERE v.worktree_id = s.worktree_id
+           AND v.session_id = ? AND v.agent_id = ? AND v.check_id = s.check_id)
+       ORDER BY c.project, c.test_path, c.kind, c.full_name`,
+    consumer.worktreeId,
+    mark,
+    consumer.sessionId,
+    consumer.agentId
+  ).map(toKnownState);
+}
+
+// src/core/delivery/delta.ts
+function beforeFailing(history, state) {
+  const last = history.at(-1);
+  if (state.outcome !== "fail" || last?.to !== "fail" || !sameFingerprint(last.toFingerprint, state.fingerprint)) {
+    return null;
+  }
+  const at = history.findLastIndex((t) => t.kind !== "fail-changed");
+  const entered = history[at];
+  if (entered?.from == null) return null;
+  const passed = entered.from === "unknown" ? passBeforeUnknown(history, at) : null;
+  return passed ?? { outcome: entered.from, fingerprint: entered.fromFingerprint };
+}
+function passBeforeUnknown(history, end) {
+  for (let i = end - 1; i >= 0 && history[i]?.to === "unknown"; i--) {
+    const from = history[i]?.from;
+    if (from === "pass") return { outcome: "pass", fingerprint: null };
+    if (from !== "unknown") return null;
+  }
+  return null;
+}
+var RANK2 = {
+  "pass-to-fail": 0,
+  "first-seen-fail": 0,
+  "fail-changed": 1,
+  "to-unknown": 3,
+  "fail-to-pass": 4,
+  "fail-retired": 5
+};
+var rank = (e) => isBaselineEntry(e) ? 2 : RANK2[e.kind];
+function isBaselineEntry(e) {
+  return e.kind !== "fail-retired" && e.baseline === true;
+}
+function restrictPlan(plan, keep) {
+  const entries = plan.entries.filter(keep);
+  const ids = new Set(entries.map((e) => checkIdentity(e.check)));
+  return {
+    entries,
+    writes: plan.writes.filter((w) => ids.has(checkIdentity(w.check))),
+    removals: plan.removals.filter((c) => ids.has(checkIdentity(c)))
+  };
+}
+function viewThroughMark(view, states, bornBefore, toldAt) {
+  const told = new Set(view.map((v) => checkIdentity(v.check)));
+  const passes = states.filter((s) => !told.has(checkIdentity(s.check)) && bornBefore(s)).map((s) => ({ check: s.check, outcome: "pass", fingerprint: null, toldAt }));
+  return passes.length === 0 ? view : [...view, ...passes];
+}
+function toView2(state, toldAt) {
+  return { check: state.check, outcome: state.outcome, fingerprint: state.fingerprint, toldAt };
+}
+function originNames(state, input) {
+  const origin = state.origin;
+  if (origin?.kind === "inherited") {
+    const originRoot = input.rootOf(origin.worktreeId);
+    return originRoot === null ? {} : { originRoot };
+  }
+  if (origin?.kind !== "imported") return {};
+  const originSource = input.sourceOf?.(origin.importId) ?? null;
+  return originSource === null ? {} : { originSource };
+}
+function planDelta(input) {
+  const told = new Map(input.view.map((v) => [checkIdentity(v.check), v]));
+  const entries = [];
+  const writes = [];
+  for (const state of input.states) {
+    const id = checkIdentity(state.check);
+    const before = told.get(id) ?? null;
+    told.delete(id);
+    const prior = (before === null || before.outcome === "unknown") && state.outcome === "fail" && input.history !== void 0 ? beforeFailing(input.history(state.check), state) : null;
+    const from = before === null || prior?.outcome === "pass" ? prior : before;
+    const kind = transitionKind(from, state);
+    if (kind === "to-unknown" && from?.outcome === "pass" && input.ownEdit?.(state) === true) {
+      continue;
+    }
+    if (before === null || kind !== null) writes.push(toView2(state, input.toldAt));
+    if (kind === null) continue;
+    const baseline = kind === "first-seen-fail" && input.isBaselineFinding(state.check, state.fingerprint);
+    entries.push({
+      check: state.check,
+      kind,
+      from: from?.outcome ?? null,
+      to: state.outcome,
+      validity: state.validity,
+      observedAt: state.observedAt ?? input.revision,
+      origin: state.origin ?? { kind: "own" },
+      ...originNames(state, input),
+      summary: state.summary,
+      location: state.location,
+      ...baseline ? { baseline } : {}
+    });
+  }
+  for (const view of told.values()) {
+    if (view.outcome !== "fail") continue;
+    entries.push({
+      check: view.check,
+      kind: "fail-retired",
+      from: "fail",
+      to: null,
+      fingerprint: view.fingerprint,
+      observedAt: input.revision
+    });
+  }
+  const sorted = entries.map((entry2, i) => ({ entry: entry2, i })).sort((a, b) => rank(a.entry) - rank(b.entry) || a.i - b.i).map(({ entry: entry2 }) => entry2);
+  return { entries: sorted, writes, removals: [...told.values()].map((v) => v.check) };
+}
+
+// src/core/delivery/view-mark.ts
+function viewMarkMetaKey(worktreeId) {
+  return worktreeMetaKey("viewMark", worktreeId);
+}
+function viewMarkOf(store, consumer) {
+  const value = readSlot(store, viewMarkMetaKey(consumer.worktreeId), consumer);
+  if (!isRecord(value) || typeof value.mark !== "number" || typeof value.at !== "number") {
+    return null;
+  }
+  return { mark: value.mark, at: value.at };
+}
+function registrationSeed(store, seed2) {
+  return underMark(store, seed2);
+}
+function underMark(store, rows) {
+  const mark = currentBirthMark(store);
+  if (mark === null) return { rows, mark: null };
+  return { rows: rows.filter((row) => row.outcome !== "pass"), mark };
+}
+function markedWrites(store, consumer, {
+  view,
+  at,
+  restricted
+}, { writes }) {
+  if (restricted) return writes;
+  const held = new Set(view.map((v) => checkIdentity(v.check)));
+  const untold = writes.filter((w) => !held.has(checkIdentity(w.check)));
+  const { rows, mark } = underMark(store, untold);
+  if (mark === null || rows.length === untold.length) return writes;
+  recordViewMark(store, consumer, { mark, at });
+  const seeded = new Set(rows);
+  return writes.filter((w) => held.has(checkIdentity(w.check)) || seeded.has(w));
+}
+function recordViewMark(store, consumer, mark) {
+  const key = viewMarkMetaKey(consumer.worktreeId);
+  if (mark === null && readSlot(store, key, consumer) === void 0) return;
+  writeSlot(store, key, consumer, mark);
+}
+function trustedMark(store, consumer) {
+  const mark = viewMarkOf(store, consumer);
+  return mark === null || currentBirthMark(store) === null ? null : mark;
+}
+function markedView(store, consumer, view, states) {
+  const mark = trustedMark(store, consumer);
+  if (mark === null) return view;
+  const after = checksBornAfter(store, consumer.worktreeId, mark.mark);
+  return viewThroughMark(view, states, (s) => !after.has(checkIdentity(s.check)), mark.at);
+}
+function untoldStates(store, consumer) {
+  const mark = trustedMark(store, consumer);
+  if (mark === null) return store.knownStates.untold(consumer);
+  return untoldBornAfter(store, consumer, mark.mark);
+}
+
+// src/core/delivery/turn.ts
+function turnMetaKey(worktreeId) {
+  return worktreeMetaKey("turn", worktreeId);
+}
+var START_IDLE = { turn: "idle", testFiles: [], newTestFiles: false };
+var IN_TURN = { turn: "in-turn" };
+function parse3(value) {
+  if (!isRecord(value)) return START_IDLE;
+  if (value.turn === "in-turn") return IN_TURN;
+  const files2 = Array.isArray(value.testFiles) ? value.testFiles : [];
+  const keys = isRecord(value.keys) ? Object.entries(value.keys).filter(
+    (e) => typeof e[1] === "string" || e[1] === null
+  ) : null;
+  return {
+    turn: "idle",
+    testFiles: files2.filter((f) => typeof f === "string"),
+    newTestFiles: value.newTestFiles === true,
+    ...keys === null ? {} : { keys: Object.fromEntries(keys) },
+    ...typeof value.revision === "number" ? { revision: value.revision } : {},
+    ...withHandoff(value.handoff)
+  };
+}
+function withHandoff(value) {
+  return isRecord(value) && typeof value.at === "number" ? { handoff: { at: value.at } } : {};
+}
+function readTurn(store, consumer) {
+  return parse3(readSlot(store, turnMetaKey(consumer.worktreeId), consumer));
+}
+function writeTurn(store, consumer, state) {
+  const stopHolds2 = state === null ? 0 : readStopHolds(store, consumer);
+  const value = stopHolds2 === 0 ? state : { ...state, stopHolds: stopHolds2 };
+  writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, value);
+}
+function readStopHolds(store, consumer) {
+  const value = readSlot(store, turnMetaKey(consumer.worktreeId), consumer);
+  const holds2 = isRecord(value) ? value.stopHolds : void 0;
+  return typeof holds2 === "number" && Number.isInteger(holds2) && holds2 > 0 ? holds2 : 0;
+}
+function countStopHold(store, consumer) {
+  if (store.consumers.get(consumer) === null) return;
+  const stopHolds2 = readStopHolds(store, consumer) + 1;
+  writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, {
+    ...readTurn(store, consumer),
+    stopHolds: stopHolds2
+  });
+}
+function promptTurn(store, consumer) {
+  if (readStopHolds(store, consumer) === 0) return;
+  store.transaction(() => {
+    if (readStopHolds(store, consumer) === 0) return;
+    writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, readTurn(store, consumer));
+  });
+}
+function startTurn(store, consumer) {
+  writeTurn(store, consumer, IN_TURN);
+}
+function currentKeys(keys) {
+  return new Map(keys.map((k) => [testFileId(k.testFile), k.key]));
+}
+function endTurn(store, consumer, states, undelivered, handoffAt = null) {
+  const keys = store.testFileKeys.list(consumer.worktreeId);
+  const files2 = /* @__PURE__ */ new Set();
+  for (const s of states) if (s.validity === "pending") files2.add(testFileKeyOf(s.check));
+  for (const k of keys) if (k.key !== null && k.pending !== null) files2.add(testFileId(k.testFile));
+  for (const e of undelivered) files2.add(testFileKeyOf(e.check));
+  const header = readHeader(store, consumer.worktreeId, states, keys);
+  const current2 = currentKeys(keys);
+  const testFiles2 = [...files2].sort();
+  const owed2 = Object.fromEntries(testFiles2.map((f) => [f, current2.get(f) ?? null]));
+  const newTestFiles = header.runnerPartPending === true;
+  const { revision } = header;
+  writeTurn(store, consumer, {
+    turn: "idle",
+    testFiles: testFiles2,
+    newTestFiles,
+    keys: owed2,
+    revision,
+    ...handoffAt === null ? {} : { handoff: { at: handoffAt } }
+  });
+}
+function atKey(state, file, keys) {
+  const recorded = state.keys?.[file];
+  return recorded === void 0 || keys.get(file) === recorded;
+}
+function owedScope(store, consumer) {
+  const state = readTurn(store, consumer);
+  if (state.turn !== "idle" || state.testFiles.length === 0 && !state.newTestFiles) {
+    return "nothing";
+  }
+  const files2 = state.testFiles.map(fromTestFileId);
+  const owed2 = files2.length === 0 ? [] : store.knownStates.list(consumer.worktreeId, files2);
+  const untold = state.newTestFiles ? untoldStates(store, consumer) : [];
+  const seen = new Set(owed2.map((s) => checkIdentity(s.check)));
+  return {
+    states: [...owed2, ...untold.filter((s) => !seen.has(checkIdentity(s.check)))],
+    view: files2.length === 0 ? [] : store.views.list(consumer, files2),
+    keys: files2.length === 0 ? [] : store.testFileKeys.list(consumer.worktreeId, files2)
+  };
+}
+function fromTestFileId(id) {
+  const at = id.indexOf("\0");
+  return { project: id.slice(0, at), path: id.slice(at + 1) };
+}
+function waitedFor2(state, entry2, keys) {
+  if (state.turn !== "idle") return false;
+  const file = testFileKeyOf(entry2.check);
+  if (state.testFiles.includes(file)) return atKey(state, file, keys);
+  return state.newTestFiles && entry2.kind !== "fail-retired" && entry2.from === null && (state.revision === void 0 || entry2.observedAt <= state.revision);
+}
+function trimmed(state, states, keys) {
+  if (state.turn !== "idle" || state.testFiles.length === 0) return null;
+  const current2 = currentKeys(keys);
+  const pending = /* @__PURE__ */ new Set();
+  for (const s of states) if (s.validity === "pending") pending.add(testFileKeyOf(s.check));
+  for (const k of keys) if (k.pending !== null) pending.add(testFileId(k.testFile));
+  const owed2 = state.testFiles.filter((f) => pending.has(f) && atKey(state, f, current2));
+  if (owed2.length === state.testFiles.length) return null;
+  const { keys: recorded, ...rest } = state;
+  const kept3 = Object.entries(recorded ?? {}).filter(([f]) => owed2.includes(f));
+  return {
+    ...rest,
+    testFiles: owed2,
+    ...recorded === void 0 ? {} : { keys: Object.fromEntries(kept3) }
+  };
+}
+
+// src/harness/shared/text.ts
+var LISTED_FAILURES = 10;
+var NAMED_FAILURES = 5;
+function statusText(header, failures, command = SQUEAL_COMMAND) {
+  const { line, tiers } = headerParts(header, command);
+  const known = knownFailuresLine(failures, command, header);
+  return [
+    `SQUEAL \xB7 status at revision ${header.revision}`,
+    ...line === null ? [] : [line],
+    ...known === "" ? [] : [known],
+    ...tiers
+  ].join("\n");
+}
+function knownFailuresLine(failures, command = SQUEAL_COMMAND, header) {
+  const current2 = splitByValidity(failures).current.map((f) => f.check);
+  const earlier2 = earlierFailuresLines(knownFailureCounts(failures));
+  const count2 = knownFailuresCountLine(
+    countLine(current2, command),
+    failures.length,
+    header,
+    command
+  );
+  return (count2 === null ? earlier2 : [count2, ...earlier2]).join("\n");
+}
+function countLine(failures, command) {
+  if (failures.length === 0) return "Known failures: 0";
+  const named2 = failures.slice(0, NAMED_FAILURES).map(checkName).join(", ");
+  const more = failures.length - NAMED_FAILURES;
+  const rest = more > 0 ? ` and ${more} more; \`${command} status\` lists every one` : "";
+  return `Known failures: ${failures.length} (${named2}${rest})`;
+}
+function listNames(names3) {
+  const shown = names3.slice(0, LISTED_FAILURES);
+  const more = names3.length - shown.length;
+  return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+}
+function knownFailuresReason(revision, current2, earlier2 = []) {
+  const verb = current2.length === 1 ? "exists" : "exist";
+  const sentences = [
+    `Squeal policy stop.blockOnKnownFailures is on and ${plural(current2.length, "known failure")} ${verb} at revision ${revision}: ${listNames(current2.map((f) => formatCheck(f.check)))}.`
+  ];
+  const named2 = (fs) => listNames(fs.map((f) => `${formatCheck(f.check)} (failed at revision ${f.observedAt})`));
+  const pending = earlier2.filter((f) => f.validity === "pending");
+  if (pending.length > 0) {
+    const its = pending.length === 1 ? "its re-run" : "their re-runs";
+    sentences.push(
+      `${plural(pending.length, "check")} last failed at an earlier revision and ${its} at revision ${revision} ${pending.length === 1 ? "is" : "are"} pending: ${named2(pending)}.`
+    );
+  }
+  const unrun = earlier2.filter((f) => f.validity !== "pending");
+  if (unrun.length > 0) {
+    sentences.push(
+      `${plural(unrun.length, "check")} last failed at an earlier revision and ${unrun.length === 1 ? "has" : "have"} no result for the current files: ${named2(unrun)}.`
+    );
+  }
+  return sentences.join(" ");
+}
+function fullSuiteReason(header, command = SQUEAL_COMMAND) {
+  const last = header.fullSuite.lastCompletedRevision;
+  const before = last === null ? "none completed at any revision" : `the last one completed at revision ${last}`;
+  return `Squeal policy stop.requireFullSuite is on and no full-suite checkpoint completed at revision ${header.revision}; ${before}. \`${command} run --all\` starts one.`;
+}
+
+// src/core/store/mark.ts
+import { randomUUID } from "node:crypto";
+import {
+  existsSync as existsSync6,
+  mkdirSync as mkdirSync4,
+  readFileSync as readFileSync17,
+  renameSync as renameSync2,
+  rmSync as rmSync3,
+  statSync as statSync5,
+  writeFileSync as writeFileSync2
+} from "node:fs";
+import { join as join23 } from "node:path";
+import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
+var MARK_FINDERS = ["full-check", "daemon", "hook", "unknown"];
+var RECOVERY_LOCK = "store-recovery.sqlite";
+function withRecoveryLock(paths, busyMs, fn) {
+  mkdirSync4(paths.locksDir, { recursive: true });
+  const lock2 = new DatabaseSync4(join23(paths.locksDir, RECOVERY_LOCK));
+  try {
+    lock2.exec(`PRAGMA busy_timeout = ${Math.max(busyMs, 1e4)}`);
+    lock2.exec("BEGIN EXCLUSIVE");
+    return fn();
+  } finally {
+    rollback(lock2);
+    lock2.close();
+  }
+}
+function markUnder(commonDir, file, mark, waitMs) {
+  const paths = storePaths(commonDir);
+  mkdirSync4(paths.locksDir, { recursive: true });
+  const lock2 = new DatabaseSync4(join23(paths.locksDir, RECOVERY_LOCK));
+  try {
+    lock2.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.round(waitMs))}`);
+    try {
+      lock2.exec("BEGIN EXCLUSIVE");
+    } catch (error) {
+      if ([5, 6].includes((error.errcode ?? 0) & 255)) return "busy";
+      throw error;
+    }
+    const at = statSync5(paths.database, { throwIfNoEntry: false });
+    if (at === void 0 || at.dev !== file.dev || at.ino !== file.ino) return "replaced";
+    dropStaleMark(paths.database);
+    if (currentMark(paths.database) !== null) return "kept";
+    const named2 = { ...mark, file: { dev: file.dev, ino: file.ino } };
+    writeFileSync2(markPath(paths.database), JSON.stringify(named2), { flag: "wx" });
+    return "marked";
+  } finally {
+    rollback(lock2);
+    lock2.close();
+  }
+}
+function markPath(database) {
+  return `${database}.check-failed`;
+}
+function currentMark(database) {
+  const mark = readMark(markPath(database));
+  return mark === null || names2(mark, database) ? mark : null;
+}
+function dropStaleMark(database) {
+  const path = markPath(database);
+  const mark = readMark(path);
+  if (mark === null || names2(mark, database)) return;
+  const aside = `${path}.stale-${randomUUID()}`;
+  try {
+    renameSync2(path, aside);
+  } catch {
+    return;
+  }
+  const moved = readMark(aside);
+  if (moved !== null && names2(moved, database) && !existsSync6(path)) renameSync2(aside, path);
+  else rmSync3(aside, { force: true });
+}
+function names2(mark, database) {
+  if (mark.file === void 0) return true;
+  const stat = statSync5(database, { throwIfNoEntry: false });
+  return stat !== void 0 && stat.dev === mark.file.dev && stat.ino === mark.file.ino;
+}
+function readMark(path) {
+  let text2;
+  try {
+    text2 = readFileSync17(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    const { at, problem, found: found2, file } = JSON.parse(text2);
+    if (typeof at === "number" && typeof problem === "string") {
+      const finder = MARK_FINDERS.find((known) => known === found2);
+      const named2 = fileOf(file);
+      return {
+        at,
+        problem,
+        ...finder === void 0 ? {} : { found: finder },
+        ...named2 === null ? {} : { file: named2 }
+      };
+    }
+  } catch {
+  }
+  return { at: 0, problem: "the mark beside the store could not be read", found: "unknown" };
+}
+function fileOf(value) {
+  const { dev, ino } = value ?? {};
+  return typeof dev === "number" && typeof ino === "number" ? { dev, ino } : null;
+}
+
+// src/core/store/open.ts
+import { existsSync as existsSync7, mkdirSync as mkdirSync5, renameSync as renameSync3, rmSync as rmSync4 } from "node:fs";
+import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
+
+// src/core/store/schema.ts
+var V1 = `
+CREATE TABLE meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE worktrees (
+  id TEXT PRIMARY KEY,
+  root TEXT NOT NULL,
+  common_dir TEXT NOT NULL,
+  is_main INTEGER NOT NULL,
+  registered_at INTEGER NOT NULL,
+  daemon_socket TEXT,
+  daemon_started_at INTEGER,
+  daemon_heartbeat_at INTEGER,
+  daemon_heartbeat_interval_ms INTEGER,
+  daemon_version TEXT
+) STRICT;
+
+CREATE TABLE revisions (
+  worktree_id TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  head TEXT,
+  dirty INTEGER NOT NULL,
+  trigger TEXT NOT NULL,
+  changes TEXT NOT NULL,
+  PRIMARY KEY (worktree_id, number)
+) STRICT;
+
+CREATE TABLE file_hashes (
+  worktree_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  mtime_ms REAL NOT NULL,
+  ctime_ms REAL NOT NULL,
+  size INTEGER NOT NULL,
+  inode INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  PRIMARY KEY (worktree_id, path)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE test_files (
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  closure_paths TEXT NOT NULL,
+  complete INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT NOT NULL,
+  PRIMARY KEY (project, path)
+) STRICT;
+
+CREATE TABLE test_file_keys (
+  worktree_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT,
+  revision INTEGER NOT NULL,
+  pending TEXT,
+  PRIMARY KEY (worktree_id, project, path)
+) STRICT;
+CREATE INDEX test_file_keys_by_key ON test_file_keys (key);
+
+CREATE TABLE checks (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  project TEXT NOT NULL,
+  test_path TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  location_path TEXT,
+  location_line INTEGER,
+  location_column INTEGER,
+  templated INTEGER NOT NULL,
+  first_seen_at INTEGER NOT NULL,
+  UNIQUE (project, test_path, kind, full_name)
+) STRICT;
+
+CREATE TABLE failure_texts (
+  id TEXT PRIMARY KEY,
+  summary TEXT,
+  errors TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE results (
+  check_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  duration_ms REAL NOT NULL,
+  location_path TEXT,
+  location_line INTEGER,
+  location_column INTEGER,
+  fingerprint TEXT,
+  failure_id TEXT,
+  worktree_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  commit_sha TEXT,
+  dirty INTEGER NOT NULL,
+  run_id TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL,
+  PRIMARY KEY (check_id, key)
+) STRICT;
+CREATE INDEX results_by_key ON results (key);
+CREATE INDEX results_by_check_time ON results (check_id, recorded_at);
+CREATE INDEX results_by_time ON results (recorded_at);
+CREATE INDEX results_by_last_use ON results (last_used_at);
+CREATE INDEX results_by_worktree ON results (worktree_id, check_id, recorded_at);
+CREATE INDEX results_by_run ON results (run_id);
+CREATE INDEX results_by_failure ON results (failure_id);
+
+CREATE TABLE checkpoints (
+  id TEXT PRIMARY KEY,
+  worktree_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  test_files TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  completed_at INTEGER,
+  end_state TEXT
+) STRICT;
+CREATE INDEX checkpoints_by_worktree ON checkpoints (worktree_id, end_state, completed_at);
+
+CREATE TABLE runs (
+  id TEXT PRIMARY KEY,
+  worktree_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  test_files TEXT NOT NULL,
+  checkpoint_id TEXT,
+  log_dir TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  end_state TEXT
+) STRICT;
+CREATE INDEX runs_by_checkpoint ON runs (checkpoint_id);
+
+CREATE TABLE known_states (
+  worktree_id TEXT NOT NULL,
+  check_id INTEGER NOT NULL,
+  outcome TEXT NOT NULL,
+  validity TEXT NOT NULL,
+  pending_phase TEXT,
+  observed_at INTEGER,
+  commit_sha TEXT,
+  origin_kind TEXT,
+  origin_worktree TEXT,
+  origin_commit TEXT,
+  duration_ms REAL,
+  location_path TEXT,
+  location_line INTEGER,
+  location_column INTEGER,
+  summary TEXT,
+  fingerprint TEXT,
+  PRIMARY KEY (worktree_id, check_id)
+) STRICT;
+
+CREATE TABLE transitions (
+  id INTEGER PRIMARY KEY,
+  worktree_id TEXT NOT NULL,
+  check_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  from_outcome TEXT,
+  to_outcome TEXT NOT NULL,
+  from_fingerprint TEXT,
+  to_fingerprint TEXT,
+  revision INTEGER NOT NULL,
+  at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX transitions_by_check ON transitions (worktree_id, check_id, id);
+
+CREATE TABLE consumers (
+  worktree_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  registered_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  last_delivered_at INTEGER,
+  PRIMARY KEY (worktree_id, session_id, agent_id)
+) STRICT;
+
+CREATE TABLE consumer_views (
+  worktree_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  check_id INTEGER NOT NULL,
+  outcome TEXT NOT NULL,
+  fingerprint TEXT,
+  told_at INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, session_id, agent_id, check_id)
+) STRICT;
+`;
+var MIGRATIONS = [(db) => db.exec(V1)];
+var SCHEMA_VERSION = MIGRATIONS.length;
+var STORE_INDEXES = {
+  runs_open: "CREATE INDEX runs_open ON runs (worktree_id, started_at) WHERE end_state IS NULL",
+  consumer_views_by_check: "CREATE INDEX consumer_views_by_check ON consumer_views (check_id)",
+  known_states_non_pass: "CREATE INDEX known_states_non_pass ON known_states (worktree_id, check_id) WHERE outcome != 'pass'"
+};
+function userVersion(db) {
+  return Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+}
+function migrate(db, migrations = MIGRATIONS) {
+  if (userVersion(db) >= migrations.length) return userVersion(db);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const from = userVersion(db);
+    for (let version = from; version < migrations.length; version++) {
+      migrations[version]?.(db);
+    }
+    if (from < migrations.length) db.exec(`PRAGMA user_version = ${migrations.length}`);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db);
+    throw error;
+  }
+  return userVersion(db);
+}
+
 // src/core/store/open.ts
 var DEFAULT_BUSY_TIMEOUT_MS = 1e3;
 var JOURNAL_SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
@@ -3748,9 +11156,9 @@ function isStoreOpenFailure(value) {
 }
 function openStore(commonDir, options = {}) {
   const paths = storePaths(commonDir);
-  if (!existsSync3(paths.database)) {
+  if (!existsSync7(paths.database)) {
     if (options.create === false) return { reason: "missing" };
-    mkdirSync2(paths.dir, { recursive: true });
+    mkdirSync5(paths.dir, { recursive: true });
   }
   const opened = connect(paths, options);
   if (!("corrupt" in opened)) return opened;
@@ -3760,7 +11168,7 @@ function openStore(commonDir, options = {}) {
 function connect(paths, options) {
   let db;
   try {
-    db = new DatabaseSync2(paths.database);
+    db = new DatabaseSync5(paths.database);
     db.exec(`PRAGMA busy_timeout = ${busyTimeout(options)}`);
     const found2 = userVersion(db);
     if (found2 > SCHEMA_VERSION) {
@@ -3859,18 +11267,18 @@ function foundBy(mark) {
 }
 function moveAside(database, at) {
   let movedTo = `${database}.corrupt-${at}`;
-  for (let n = 1; existsSync3(movedTo); n++) movedTo = `${database}.corrupt-${at}-${n}`;
-  renameSync2(database, movedTo);
-  if (existsSync3(`${database}-wal`)) renameSync2(`${database}-wal`, `${movedTo}-wal`);
-  rmSync3(`${database}-shm`, { force: true });
-  if (existsSync3(markPath(database))) renameSync2(markPath(database), markPath(movedTo));
+  for (let n = 1; existsSync7(movedTo); n++) movedTo = `${database}.corrupt-${at}-${n}`;
+  renameSync3(database, movedTo);
+  if (existsSync7(`${database}-wal`)) renameSync3(`${database}-wal`, `${movedTo}-wal`);
+  rmSync4(`${database}-shm`, { force: true });
+  if (existsSync7(markPath(database))) renameSync3(markPath(database), markPath(movedTo));
   return movedTo;
 }
 
 // src/core/daemon/store-file.ts
-import { statSync as statSync2 } from "node:fs";
+import { statSync as statSync6 } from "node:fs";
 function storeFileOf(commonDir) {
-  const stat = statSync2(storePaths(commonDir).database, { throwIfNoEntry: false });
+  const stat = statSync6(storePaths(commonDir).database, { throwIfNoEntry: false });
   return stat === void 0 ? null : { dev: stat.dev, ino: stat.ino };
 }
 
@@ -3895,9 +11303,9 @@ function storeFileOrNull(commonDir) {
 }
 
 // src/core/code/store/open.ts
-import { existsSync as existsSync4, mkdirSync as mkdirSync3 } from "node:fs";
-import { join as join5 } from "node:path";
-import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
+import { existsSync as existsSync8, mkdirSync as mkdirSync6 } from "node:fs";
+import { join as join24 } from "node:path";
+import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 
 // src/core/code/store/schema.ts
 var V12 = `
@@ -4613,7 +12021,7 @@ function manifestBytes(record2, ids) {
 function isManifest(bytes) {
   return bytes.length > MANIFEST_HEAD.length && Buffer.from(bytes.buffer, bytes.byteOffset, MANIFEST_HEAD.length).equals(MANIFEST_HEAD);
 }
-function readManifest(bytes) {
+function readManifest2(bytes) {
   let read4;
   try {
     read4 = JSON.parse(inflateRawSync(bytes).toString("utf8"));
@@ -4650,7 +12058,7 @@ function storedPart(bytes) {
     return null;
   }
 }
-function assemble(manifest, parts) {
+function assemble2(manifest, parts) {
   const pieces = [RECORD_HEAD];
   const unread2 = manifest.unread.map((i) => manifest.paths[i] ?? "");
   for (const { at, id } of manifest.parts) {
@@ -4712,7 +12120,7 @@ function markParts(conn, bound) {
     );
     const bytes = row?.record;
     if (!(bytes instanceof Uint8Array) || !isManifest(bytes)) continue;
-    for (const part of readManifest(bytes)?.parts ?? []) marked2.add(part.id);
+    for (const part of readManifest2(bytes)?.parts ?? []) marked2.add(part.id);
   }
   return marked2;
 }
@@ -4849,8 +12257,8 @@ function createCoverageRepo(conn, sent) {
         const record2 = row?.record;
         if (!(record2 instanceof Uint8Array)) return null;
         if (!isManifest(record2)) return record2;
-        const manifest = readManifest(record2);
-        return manifest === null ? null : assemble(manifest, partsOf(manifest.parts.map((p) => p.id)));
+        const manifest = readManifest2(record2);
+        return manifest === null ? null : assemble2(manifest, partsOf(manifest.parts.map((p) => p.id)));
       });
     },
     has: (key) => storedAt2(key) !== null,
@@ -5017,7 +12425,7 @@ var MEASURES = [
   "crap",
   "uncovered"
 ];
-var OUTCOMES4 = [
+var OUTCOMES5 = [
   "pass",
   "fail",
   "pending",
@@ -5118,7 +12526,7 @@ function createStateRepo(conn) {
         measure2
       );
       for (const row of rows) {
-        const outcome = oneOf3(row, "outcome", OUTCOMES4);
+        const outcome = oneOf3(row, "outcome", OUTCOMES5);
         if (outcome !== "pass") counts[outcome] = num(row, "n");
       }
       return counts;
@@ -5272,7 +12680,7 @@ function toState(worktreeId, row) {
     worktreeId,
     check: checkFrom2(row),
     measure: oneOf3(row, "measure", MEASURES),
-    outcome: oneOf3(row, "outcome", OUTCOMES4),
+    outcome: oneOf3(row, "outcome", OUTCOMES5),
     value: numOrNull(row, "value"),
     threshold: numOrNull(row, "threshold"),
     countedAt: num(row, "counted_at"),
@@ -5360,8 +12768,8 @@ function toTransition2(row) {
     check: checkFrom2(row),
     measure: oneOf3(row, "measure", MEASURES),
     kind: oneOf3(row, "kind", KINDS3),
-    from: oneOfOrNull(row, "from_outcome", OUTCOMES4),
-    to: oneOfOrNull(row, "to_outcome", OUTCOMES4),
+    from: oneOfOrNull(row, "from_outcome", OUTCOMES5),
+    to: oneOfOrNull(row, "to_outcome", OUTCOMES5),
     fromValue: numOrNull(row, "from_value"),
     toValue: numOrNull(row, "to_value"),
     threshold: numOrNull(row, "threshold"),
@@ -5439,7 +12847,7 @@ function toEntry(row) {
   return {
     check: checkFrom2(row),
     measure: oneOf3(row, "measure", MEASURES),
-    outcome: oneOf3(row, "outcome", OUTCOMES4),
+    outcome: oneOf3(row, "outcome", OUTCOMES5),
     threshold: numOrNull(row, "threshold"),
     told: oneOf3(row, "told", TOLD),
     toldAt: num(row, "told_at")
@@ -5500,7 +12908,7 @@ function createMetaRepo2(conn) {
 
 // src/core/code/store/open.ts
 function codeStorePath(commonDir) {
-  return join5(storePaths(commonDir).dir, "code.sqlite");
+  return join24(storePaths(commonDir).dir, "code.sqlite");
 }
 function isCodeStoreOpenFailure(value) {
   return "reason" in value;
@@ -5508,9 +12916,9 @@ function isCodeStoreOpenFailure(value) {
 function openCodeStore(commonDir, policy, options = {}) {
   if (!policy.complexity.enabled) return { reason: "off" };
   const path = codeStorePath(commonDir);
-  if (!existsSync4(path)) {
+  if (!existsSync8(path)) {
     if (options.create === false) return { reason: "missing" };
-    mkdirSync3(storePaths(commonDir).dir, { recursive: true });
+    mkdirSync6(storePaths(commonDir).dir, { recursive: true });
   }
   const busyTimeoutMs = options.busyTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS;
   if (!Number.isInteger(busyTimeoutMs) || busyTimeoutMs < 0) {
@@ -5518,7 +12926,7 @@ function openCodeStore(commonDir, policy, options = {}) {
   }
   let db;
   try {
-    db = new DatabaseSync3(path);
+    db = new DatabaseSync6(path);
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
     const found2 = userVersion(db);
     if (found2 > CODE_SCHEMA_VERSION) {
@@ -5557,609 +12965,6 @@ function makeIndexes2(db) {
   }
 }
 
-// src/runners/jest/describe.ts
-import { readFileSync as readFileSync3, realpathSync, statSync as statSync3 } from "node:fs";
-import { dirname as dirname2, join as join7, resolve as resolve2 } from "node:path";
-
-// src/core/fs/paths.ts
-import { isAbsolute as isAbsolute3, join as join6, relative, sep as sep2 } from "node:path";
-function toRelative(root, abs) {
-  const rel = relative(root, abs);
-  if (rel === "" || rel === ".." || rel.startsWith(`..${sep2}`) || isAbsolute3(rel)) return null;
-  return sep2 === "/" ? rel : rel.split(sep2).join("/");
-}
-function toAbsolute(root, rel) {
-  return join6(root, ...rel.split("/"));
-}
-
-// src/runners/jest/describe.ts
-var OUTPUT_FLAGS = /* @__PURE__ */ new Set([
-  "--verbose",
-  "--silent",
-  "--no-color",
-  "--colors",
-  "--ci",
-  "--runInBand"
-]);
-var JEST = {
-  runner: "jest",
-  name: "Jest",
-  unconfigured: {},
-  projects: (policy) => policy.jest,
-  coverage: ({ projects }) => ({ jest: projects }),
-  excluded: () => null,
-  context: (policy, root, cwd) => ({ jest: jestHere(root, cwd, policy.jest) }),
-  command: (words, context, split) => jestCommand(words, context.jest ?? [], split),
-  resolves: () => true,
-  files: (command, listing) => command.runner === "jest" ? jestFiles(command, listing) : null,
-  // The daemon reads `jest[].slow` from the policy itself, as `pytest[].slow` (004 D1).
-  slowProjects: () => []
-};
-function jestHere(root, cwd, projects) {
-  return projects.flatMap((project) => {
-    if (project.project !== void 0) return [];
-    const config = toAbsolute(root, project.config);
-    const dir = project.cwd === void 0 ? dirname2(config) : toAbsolute(root, project.cwd);
-    if (realPath(dir) !== cwd || realPath(dirname2(config)) !== cwd) return [];
-    if (!discovers(dir, config)) return [];
-    return [{ project, dir, scripts: scriptsIn(dir) }];
-  });
-}
-var CONFIG_NAMES = [
-  "jest.config.js",
-  "jest.config.ts",
-  "jest.config.mjs",
-  "jest.config.cjs",
-  "jest.config.mts",
-  "jest.config.cts",
-  "jest.config.json"
-];
-function discovers(dir, config) {
-  const candidates = CONFIG_NAMES.map((name2) => join7(dir, name2)).filter(isFile);
-  const manifest = join7(dir, "package.json");
-  if (isFile(manifest)) {
-    let parsed2;
-    try {
-      parsed2 = JSON.parse(readFileSync3(manifest, "utf8"));
-    } catch {
-      return false;
-    }
-    if (isRecord(parsed2) && Object.hasOwn(parsed2, "jest")) candidates.push(manifest);
-  }
-  if (candidates.length !== 1) return false;
-  const found2 = realPath(candidates[0]);
-  return found2 !== null && found2 === realPath(config);
-}
-function jestCommand(words, here, split) {
-  if (here.length !== 1) return null;
-  const at = here[0];
-  if (Object.keys(at.project.env).length > 0) return null;
-  const [first, second] = words;
-  if ((first === "npm" || first === "pnpm") && second === "test" && words.length === 2) {
-    const { scripts } = at;
-    if (!Object.hasOwn(scripts, "test")) return null;
-    if (Object.hasOwn(scripts, "pretest") || Object.hasOwn(scripts, "posttest")) return null;
-    const script = split(scripts.test);
-    const command = script === null ? null : direct(script, at);
-    return command?.paths === null ? command : null;
-  }
-  return direct(words, at);
-}
-function direct(words, at) {
-  const start = invocation(words, at.dir);
-  if (start === null) return null;
-  const rest = words.slice(start);
-  const { args } = at.project;
-  if (!args.every((arg, i) => rest[i] === arg)) return null;
-  const paths = [];
-  for (const word of rest.slice(args.length)) {
-    if (OUTPUT_FLAGS.has(word)) continue;
-    if (word.startsWith("-") || word === "") return null;
-    paths.push(word);
-  }
-  const { include, exclude } = at.project;
-  if (paths.length > 0 && include.length + exclude.length > 0) return null;
-  return {
-    runner: "jest",
-    project: at.project.name,
-    dir: at.dir,
-    paths: paths.length === 0 ? null : paths
-  };
-}
-function invocation(words, dir) {
-  const [first, second, third] = words;
-  if (first === "jest") return 1;
-  if (first?.includes("/") === true && resolve2(dir, first) === join7(dir, "node_modules/.bin/jest"))
-    return 1;
-  if (first === "npx" && second === "jest") return 2;
-  if (first === "pnpm" && second === "exec" && third === "jest") return 3;
-  return null;
-}
-function jestFiles(command, listing) {
-  if (command.paths === null) return null;
-  const own = listing.files.filter((ref2) => ref2.project === command.project);
-  const named2 = new Set(command.paths.map((path) => listing.pathOf(resolve2(command.dir, path))));
-  if (![...named2].every((rel) => own.some((ref2) => ref2.path === rel))) return null;
-  let patterns;
-  try {
-    patterns = command.paths.map((path) => new RegExp(path, "i"));
-  } catch {
-    return null;
-  }
-  const selected2 = own.filter((ref2) => {
-    const path = join7(listing.root, ref2.path);
-    return patterns.some((pattern) => pattern.test(path));
-  });
-  if (!selected2.every((ref2) => named2.has(ref2.path))) return null;
-  return own.filter((ref2) => named2.has(ref2.path));
-}
-function realPath(path) {
-  try {
-    return realpathSync(resolve2(path));
-  } catch {
-    return null;
-  }
-}
-function isFile(path) {
-  try {
-    return statSync3(path).isFile();
-  } catch {
-    return false;
-  }
-}
-function scriptsIn(dir) {
-  try {
-    const manifest = JSON.parse(readFileSync3(join7(dir, "package.json"), "utf8"));
-    if (!isRecord(manifest) || !isRecord(manifest.scripts)) return {};
-    return Object.fromEntries(
-      Object.entries(manifest.scripts).filter(
-        (entry2) => typeof entry2[1] === "string"
-      )
-    );
-  } catch {
-    return {};
-  }
-}
-
-// src/runners/node-test/describe.ts
-var UNCONFIGURED = { nodeTest: [] };
-var NODE_TEST = {
-  runner: "node-test",
-  name: "node:test",
-  unconfigured: UNCONFIGURED,
-  projects: (policy) => policy.nodeTest,
-  coverage: ({ projects }) => ({ nodeTest: projects }),
-  excluded: () => null,
-  context: (policy, _root, _cwd) => ({ nodeTest: policy.nodeTest }),
-  command: (words, context) => context.atRoot === false ? null : nodeTestCommand(words, context.nodeTest),
-  resolves: () => true,
-  files: (command, listing) => command.runner === "node-test" ? nodeTestFiles(command, listing) : null,
-  slowProjects: (policy) => policy.nodeTest
-};
-function nodeTestCommand(words, projects) {
-  const at = words.indexOf("--test");
-  if (at === -1) return null;
-  const argv = words.slice(1, at);
-  const args = words.slice(at + 1);
-  if (args.length === 0) return null;
-  const project = projects.find(
-    (p) => (p.node ?? "node") === words[0] && (p.cwd === void 0 || p.cwd === "." || p.cwd === "") && Object.keys(p.env).length === 0 && same(p.argv, argv)
-  );
-  if (project === void 0) return null;
-  if (same(project.include, args))
-    return { runner: "node-test", project: project.name, files: null };
-  if (args.some((arg) => arg.startsWith("-") || /[*?[\]{}]/.test(arg))) return null;
-  return { runner: "node-test", project: project.name, files: args };
-}
-function same(a, b) {
-  return a.length === b.length && a.every((word, i) => word === b[i]);
-}
-function nodeTestFiles(command, listing) {
-  const own = listing.files.filter((ref2) => ref2.project === command.project);
-  if (command.files === null) return own.length === 0 ? null : own;
-  const byPath = new Map(own.map((ref2) => [ref2.path, ref2]));
-  const files2 = command.files.map((file) => byPath.get(listing.pathOf(file) ?? ""));
-  return files2.every((ref2) => ref2 !== void 0) ? [...new Set(files2)] : null;
-}
-
-// src/runners/pytest/describe.ts
-import { realpathSync as realpathSync2 } from "node:fs";
-import { join as join9, resolve as resolve4 } from "node:path";
-
-// src/runners/pytest/environment/discover.ts
-import { existsSync as existsSync5, readdirSync, readFileSync as readFileSync4, statSync as statSync4 } from "node:fs";
-import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute4, join as join8, relative as relative2, resolve as resolve3 } from "node:path";
-function projectDir(root, project) {
-  return project.cwd === void 0 ? root : toAbsolute(root, project.cwd);
-}
-function discoverEnvironment(root, project) {
-  const cwd = projectDir(root, project);
-  if (project.python !== void 0) {
-    const declared = resolve3(cwd, project.python);
-    if (isDirectory(declared)) return found("declared", declared, join8(declared, "bin", "python"));
-    if (existsSync5(declared)) return found("declared", dirname3(dirname3(declared)), declared);
-    const target = basename2(declared).startsWith("python") ? dirname3(dirname3(declared)) : declared;
-    return none(root, cwd, [declared], target);
-  }
-  const venv = join8(cwd, ".venv");
-  if (existsSync5(join8(venv, "pyvenv.cfg"))) return found("venv", venv, join8(venv, "bin", "python"));
-  const pdm = pdmPython(root, cwd);
-  if (pdm !== null) return found("pdm-python", dirname3(dirname3(pdm)), pdm);
-  return none(root, cwd, [venv, join8(cwd, ".pdm-python")], venv);
-}
-function found(source, env, python) {
-  return { kind: "found", source, env, python };
-}
-function pdmPython(root, cwd) {
-  let text2;
-  try {
-    text2 = readFileSync4(join8(cwd, ".pdm-python"), "utf8").trim();
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-  if (!isAbsolute4(text2) || toRelative(root, text2) === null || !existsSync5(text2)) return null;
-  return text2;
-}
-var LOCKFILES = [
-  ["uv.lock", "uv sync"],
-  ["poetry.lock", "poetry install"],
-  ["pdm.lock", "pdm install"]
-];
-var REQUIREMENTS = /^(?:[\w.-]+[-_])?requirements(?:[-_.][\w.-]+)?\.txt$/;
-function none(root, cwd, looked, target) {
-  const venv = relative2(cwd, target) || ".";
-  const dirs = [];
-  for (let dir = cwd; ; dir = dirname3(dir)) {
-    dirs.push(dir);
-    if (toRelative(root, dir) === null) break;
-  }
-  for (const dir of dirs) {
-    const hit = LOCKFILES.find(([file]) => existsSync5(join8(dir, file)));
-    if (hit !== void 0)
-      return { kind: "none", looked, command: hit[1], from: join8(dir, hit[0]) };
-  }
-  for (const dir of dirs) {
-    const files2 = requirementsIn(dir).map((file) => join8(dir, file));
-    if (files2.length === 0) continue;
-    const install = files2.map((file) => `-r ${relative2(cwd, file)}`).join(" ");
-    const command = `python -m venv ${venv} && ${venv}/bin/pip install ${install}`;
-    return { kind: "none", looked, command, from: files2[0] };
-  }
-  return { kind: "none", looked, command: `python -m venv ${venv}`, from: null };
-}
-function requirementsIn(dir) {
-  let names3;
-  try {
-    names3 = readdirSync(dir);
-  } catch (error) {
-    if (isMissing(error)) return [];
-    throw error;
-  }
-  return names3.filter((name2) => REQUIREMENTS.test(name2)).sort();
-}
-function isDirectory(path) {
-  try {
-    return statSync4(path).isDirectory();
-  } catch (error) {
-    if (isMissing(error)) return false;
-    throw error;
-  }
-}
-
-// src/runners/pytest/describe.ts
-var OUTPUT_FLAG = /^(-[qvs]+|-r[fEsxXpPaAwN]+|--tb=(auto|long|short|line|native|no))$/;
-var PYTEST = {
-  runner: "pytest",
-  name: "pytest",
-  unconfigured: {},
-  projects: (policy) => policy.pytest,
-  coverage: ({ projects }) => ({ pytest: projects }),
-  excluded: () => null,
-  context: (policy, root, cwd) => ({ pytest: pytestHere(root, cwd, policy.pytest) }),
-  command: (words, context) => pytestCommand(words, context.pytest ?? []),
-  resolves: () => true,
-  files: (command, listing) => command.runner === "pytest" ? pytestFiles(command, listing) : null,
-  // `slowFiles` and `slowGlobs` read `pytest[].slow` from the policy itself (004 D1, 007 D1; row 019-10).
-  slowProjects: () => []
-};
-function pytestHere(root, cwd, projects) {
-  return projects.flatMap((project) => {
-    const dir = projectDir(root, project);
-    if (realPath2(dir) !== cwd) return [];
-    let env = null;
-    try {
-      const found2 = discoverEnvironment(root, project);
-      if (found2.kind === "found") env = found2.env;
-    } catch {
-    }
-    return [{ project, dir, env }];
-  });
-}
-function realPath2(path) {
-  try {
-    return realpathSync2(resolve4(path));
-  } catch {
-    return null;
-  }
-}
-function pytestCommand(words, here) {
-  if (here.length !== 1) return null;
-  const { project, dir, env } = here[0];
-  if (Object.keys(project.env).length > 0) return null;
-  const start = invocation2(words, dir, env);
-  if (start === null) return null;
-  const rest = words.slice(start);
-  const { args } = project;
-  if (!args.every((arg, i) => rest[i] === arg)) return null;
-  const paths = [];
-  for (const word of rest.slice(args.length)) {
-    if (OUTPUT_FLAG.test(word)) continue;
-    const path = word.split("::")[0];
-    if (word.startsWith("-") || path === "") return null;
-    paths.push(resolve4(dir, path));
-  }
-  return { runner: "pytest", project: project.name, paths: paths.length === 0 ? null : paths };
-}
-function invocation2(words, dir, env) {
-  const [first, second, third] = words;
-  const inEnv = (name2) => env !== null && first?.includes("/") === true && resolve4(dir, first) === join9(env, "bin", name2);
-  if (first === "pytest" || inEnv("pytest")) return 1;
-  if (first === "uv" && second === "run" && third === "pytest") return 3;
-  if ((first === "python" || inEnv("python")) && second === "-m" && third === "pytest") return 3;
-  return null;
-}
-function pytestFiles(command, listing) {
-  if (command.paths === null) return null;
-  const own = listing.files.filter((ref2) => ref2.project === command.project);
-  const named2 = new Set(command.paths.map((path) => listing.pathOf(path)));
-  if (![...named2].every((rel) => own.some((ref2) => ref2.path === rel))) return null;
-  return own.filter((ref2) => named2.has(ref2.path));
-}
-
-// src/runners/vitest/describe.ts
-import { readFileSync as readFileSync6 } from "node:fs";
-import { isAbsolute as isAbsolute5, join as join11, relative as relative3, resolve as resolve5 } from "node:path";
-
-// src/core/daemon/runner.ts
-import { readdirSync as readdirSync2, readFileSync as readFileSync5 } from "node:fs";
-import { join as join10, posix as posix5 } from "node:path";
-
-// src/core/fs/git.ts
-import { spawn } from "node:child_process";
-var REPOSITORY_VARIABLES = [
-  "GIT_DIR",
-  "GIT_WORK_TREE",
-  "GIT_INDEX_FILE",
-  "GIT_COMMON_DIR",
-  "GIT_OBJECT_DIRECTORY"
-];
-function runGit(cwd, args, options = {}) {
-  const okCodes = options.okCodes ?? [0];
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
-  for (const name2 of REPOSITORY_VARIABLES) delete env[name2];
-  return new Promise((resolve9, reject) => {
-    const child = spawn("git", args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
-    const stdout = [];
-    const stderr = [];
-    const timer = options.timeoutMs === void 0 ? void 0 : setTimeout(() => {
-      child.kill();
-      child.stdout.destroy();
-      child.stderr.destroy();
-      reject(
-        new Error(
-          `squeal: git ${args.join(" ")} timed out after ${options.timeoutMs} ms in ${cwd}`
-        )
-      );
-    }, options.timeoutMs);
-    child.stdout.on("data", (chunk) => stdout.push(chunk));
-    child.stderr.on("data", (chunk) => stderr.push(chunk));
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      reject(new Error(`squeal: git ${args.join(" ")} failed in ${cwd}: ${error.message}`));
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (code !== null && okCodes.includes(code)) {
-        resolve9(Buffer.concat(stdout).toString("utf8"));
-        return;
-      }
-      const message = Buffer.concat(stderr).toString("utf8").trim();
-      reject(new Error(`squeal: git ${args.join(" ")} exited ${code} in ${cwd}: ${message}`));
-    });
-    child.stdin.on("error", () => {
-    });
-    child.stdin.end(options.input ?? "");
-  });
-}
-function splitNul(output) {
-  const fields = output.split("\0");
-  if (fields.at(-1) === "") fields.pop();
-  return fields;
-}
-
-// src/core/types/runner-traits.ts
-function declareTraits(stated = {}) {
-  const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated;
-  const { focuses, lane } = stated;
-  return {
-    omittedTestFiles: () => omittedTestFiles?.() ?? 0,
-    slowWidth: (testFiles2) => Math.max(1, slowWidth?.(testFiles2) ?? testFiles2.length),
-    tierWidth: (testFile, grant) => Math.max(1, tierWidth?.(testFile, grant) ?? grant),
-    tierPart: (testFile) => tierPart?.(testFile) ?? "",
-    besideBacklog: (testFile) => besideBacklog?.(testFile) ?? false,
-    backlogSlot: (testFile) => {
-      const files2 = backlogSlot2?.(testFile) ?? null;
-      return files2 === null ? null : Math.max(1, Math.floor(files2));
-    },
-    focuses: (testFile) => focuses?.(testFile) ?? false,
-    lane: (testFile) => lane?.(testFile) ?? ""
-  };
-}
-var NO_TRAITS = declareTraits();
-
-// src/core/daemon/runner.ts
-var VITEST_CONFIG = /^(vitest\.(config|workspace|projects)|vite\.config)\.[cm]?[jt]s$/;
-function vitestDetected(root) {
-  let names3;
-  try {
-    names3 = readdirSync2(root);
-  } catch {
-    return false;
-  }
-  if (names3.some((name2) => VITEST_CONFIG.test(name2))) return true;
-  return listsVitest(readManifest2(join10(root, "package.json")));
-}
-function runsVitest(root, policy) {
-  return listedKinds(policy).length === 0 || vitestDetected(root);
-}
-function listsVitest(manifest) {
-  if (!isRecord(manifest)) return false;
-  return ["dependencies", "devDependencies"].some((field) => {
-    const deps = manifest[field];
-    return isRecord(deps) && Object.hasOwn(deps, "vitest");
-  });
-}
-function readManifest2(path) {
-  try {
-    return JSON.parse(readFileSync5(path, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-// src/runners/vitest/describe.ts
-var UNCONFIGURED2 = { vitest: true };
-var REPORTER = "--reporter";
-var SILENT_VALUES = /* @__PURE__ */ new Set(["true", "false", "yes", "no", "passed-only"]);
-var VITEST = {
-  runner: "vitest",
-  name: "Vitest",
-  unconfigured: UNCONFIGURED2,
-  projects: () => [],
-  coverage({ policy, root, configured }) {
-    const vitest = !configured || vitestDetected(root);
-    return {
-      vitest,
-      vitestExcludedFiles: vitest ? policy.vitest.exclude : []
-    };
-  },
-  // Spec 004 D8 as amended 2026-10-18 (task 004-81): the `vitest.exclude` globs, named.
-  excluded(coverage) {
-    const globs4 = coverage.vitestExcludedFiles ?? [];
-    return globs4.length === 0 ? null : excludedFilesText(globs4);
-  },
-  context: (_policy, root, cwd) => ({
-    scripts: cwd === root ? rootScripts(root) : {}
-  }),
-  command: (words, context, split) => context.atRoot === false ? null : vitestCommand(words) ?? npmCommand(words, context, split),
-  // 004 D7: a file `vitest.exclude` drops is one a bare Vitest command still runs; read live, so
-  // an exclusion added since the last listing counts too (review 004 wave-12 B2).
-  resolves: (live) => live.vitest.exclude.length === 0,
-  files: (command, listing) => command.runner === "vitest" ? vitestFiles(command, listing) : null,
-  slowProjects: () => []
-};
-function vitestCommand(words) {
-  const start = words[0] === "npx" ? 1 : 0;
-  if (words[start] !== "vitest" || words[start + 1] !== "run") return null;
-  const filters = [];
-  const rest = words.slice(start + 2);
-  for (let i = 0; i < rest.length; i++) {
-    const word = rest[i];
-    if (word === "--silent") {
-      const next = rest[i + 1];
-      if (next !== void 0 && !next.startsWith("-")) {
-        if (!SILENT_VALUES.has(next)) return null;
-        i++;
-      }
-    } else if (word.startsWith("--silent=")) {
-      if (!SILENT_VALUES.has(word.slice("--silent=".length))) return null;
-    } else if (word === REPORTER) {
-      const next = rest[i + 1];
-      if (next === void 0 || next.startsWith("-")) return null;
-      i++;
-    } else if (word.startsWith(`${REPORTER}=`)) {
-      if (word === `${REPORTER}=`) return null;
-    } else if (word.startsWith("-") || word === "" || /:\d+(-\d+)?$/.test(word)) {
-      return null;
-    } else {
-      filters.push(word);
-    }
-  }
-  return { runner: "vitest", filters };
-}
-function npmCommand(words, { scripts }, split) {
-  if (words[0] !== "npm") return null;
-  const name2 = words.length === 2 && words[1] === "test" ? "test" : words.length === 3 && words[1] === "run" ? words[2] : void 0;
-  if (name2 === void 0) return null;
-  if (!Object.hasOwn(scripts, name2)) return null;
-  if (Object.hasOwn(scripts, `pre${name2}`) || Object.hasOwn(scripts, `post${name2}`)) return null;
-  const script = split(scripts[name2]);
-  return script === null ? null : vitestCommand(script);
-}
-function vitestFiles(command, listing) {
-  const { root, configured } = listing;
-  if (listing.omitted !== 0) return null;
-  const vitest = listing.files.filter((ref2) => !configured.has(ref2.project));
-  if (new Set(vitest.map((ref2) => ref2.project)).size !== 1) return null;
-  if (command.filters.length === 0) return vitest;
-  const selected2 = /* @__PURE__ */ new Set();
-  for (const filter of command.filters) {
-    const hits = vitest.filter((ref2) => matchesFilter(join11(root, ref2.path), filter, root));
-    if (hits.length === 0) return null;
-    for (const ref2 of hits) selected2.add(ref2);
-  }
-  return vitest.filter((ref2) => selected2.has(ref2));
-}
-function matchesFilter(file, filter, root) {
-  if (isAbsolute5(filter) && file.startsWith(filter)) return true;
-  const testFile = relative3(root, file).toLocaleLowerCase();
-  const rel = relative3(root, resolve5(root, filter));
-  const relativePath = filter.endsWith("/") ? join11(rel, "/") : rel;
-  return testFile.includes(filter.toLocaleLowerCase()) || testFile.includes(relativePath.toLocaleLowerCase());
-}
-function rootScripts(root) {
-  try {
-    const manifest = JSON.parse(readFileSync6(join11(root, "package.json"), "utf8"));
-    if (!isRecord(manifest) || !isRecord(manifest.scripts)) return {};
-    return Object.fromEntries(
-      Object.entries(manifest.scripts).filter(([, text2]) => typeof text2 === "string")
-    );
-  } catch {
-    return {};
-  }
-}
-
-// src/runners/descriptions.ts
-var DESCRIPTIONS = [VITEST, NODE_TEST, PYTEST, JEST];
-var UNCONFIGURED3 = {
-  ...VITEST.unconfigured,
-  ...NODE_TEST.unconfigured,
-  ...PYTEST.unconfigured,
-  ...JEST.unconfigured
-};
-
-// src/core/code/coverage/runtime.ts
-var RECORDING_RUNNERS = /* @__PURE__ */ new Set(["vitest", "node-test", "jest"]);
-function coverageOn(policy) {
-  return policy.coverage.enabled && policy.complexity.enabled;
-}
-
-// src/core/delivery/code-runners.ts
-function recordingNames() {
-  return DESCRIPTIONS.filter((d) => RECORDING_RUNNERS.has(d.runner)).map((d) => d.name);
-}
-function notMeasuredNames(policy) {
-  if (!coverageOn(policy)) return [];
-  return DESCRIPTIONS.filter(
-    (d) => !RECORDING_RUNNERS.has(d.runner) && d.projects(policy).length > 0
-  ).map((d) => d.name);
-}
-function joined(names3, word = "or") {
-  const last = names3.at(-1) ?? "";
-  return names3.length < 2 ? last : `${names3.slice(0, -1).join(", ")} ${word} ${last}`;
-}
-
 // src/core/delivery/code-source.ts
 function codeSource(commonDir, root, {
   busyTimeoutMs,
@@ -6193,7 +12998,7 @@ function codeSource(commonDir, root, {
     }
   };
 }
-function withCode(source, fn) {
+function withCode2(source, fn) {
   let access = null;
   try {
     access = source?.open() ?? null;
@@ -6208,7 +13013,7 @@ function withCode(source, fn) {
   }
 }
 function codeLockFree(source) {
-  withCode(source, (access) => access.store.transaction(() => void 0));
+  withCode2(source, (access) => access.store.transaction(() => void 0));
 }
 function heldWrite(access, fn, holds2) {
   const held = holds2 === void 0 ? null : access.connection?.hold() ?? null;
@@ -6257,7 +13062,7 @@ var offKey = (worktreeId) => `lint-off:${worktreeId}`;
 var failedKey = (worktreeId) => `lint-failed:${worktreeId}`;
 var failuresKey = (worktreeId) => `lint-failures:${worktreeId}`;
 var offsKey = (worktreeId) => `lint-offs:${worktreeId}`;
-function parse2(text2) {
+function parse4(text2) {
   if (text2 === null) return null;
   try {
     return JSON.parse(text2);
@@ -6266,12 +13071,12 @@ function parse2(text2) {
   }
 }
 function readCursor(meta, worktreeId) {
-  const raw = parse2(meta.get(cursorKey(worktreeId)));
+  const raw = parse4(meta.get(cursorKey(worktreeId)));
   if (typeof raw?.revision !== "number" || typeof raw.environment !== "string") return null;
   return { revision: raw.revision, environment: raw.environment };
 }
 function readKeying(meta, worktreeId) {
-  const raw = parse2(meta.get(keyingKey(worktreeId)));
+  const raw = parse4(meta.get(keyingKey(worktreeId)));
   const { seq, mode, revision, at, transition } = raw ?? {};
   const numbers = [seq, revision, at, transition];
   if (!numbers.every((n) => typeof n === "number")) return null;
@@ -6279,7 +13084,7 @@ function readKeying(meta, worktreeId) {
   return { seq, mode, revision, at, transition };
 }
 function readBlobs(meta, key) {
-  const raw = parse2(meta.get(key));
+  const raw = parse4(meta.get(key));
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return /* @__PURE__ */ new Map();
   const entries = Object.entries(raw);
   return new Map(entries.filter((e) => typeof e[1] === "string"));
@@ -6288,123 +13093,14 @@ function readQuiet(meta, worktreeId) {
   return readPaths(meta, quietKey(worktreeId));
 }
 function readPaths(meta, key) {
-  const raw = parse2(meta.get(key));
+  const raw = parse4(meta.get(key));
   return new Set(Array.isArray(raw) ? raw.filter((p) => typeof p === "string") : []);
 }
 function readCount(meta, key) {
-  const value = parse2(meta.get(key));
+  const value = parse4(meta.get(key));
   return typeof value === "number" ? value : 0;
 }
 var isNotInstalled = (reason) => /^no (ESLint|oxlint) installed in /.test(reason);
-
-// src/core/delivery/code-delta.ts
-function isOwn(bound, revision) {
-  if (bound === null) return true;
-  return revision > bound.since && !bound.gaps.some(([after, upTo]) => revision > after && revision <= upTo);
-}
-function codeKey({ check, measure: measure2 }) {
-  return JSON.stringify([check.path, check.qualifiedName, check.occurrence, measure2]);
-}
-function seedEntry(state, toldAt) {
-  return {
-    check: state.check,
-    measure: state.measure,
-    outcome: state.outcome,
-    threshold: state.threshold,
-    told: "count",
-    toldAt
-  };
-}
-var judged = (state) => state.outcome === "pass" || state.outcome === "fail";
-var RANK = {
-  "pass-to-fail": 0,
-  "first-seen-fail": 0,
-  "fail-to-pass": 1,
-  removed: 2,
-  edited: 3,
-  "edited-after-fail": 3
-};
-var isStillFail = (kind) => kind === "edited" || kind === "edited-after-fail";
-function toldKind(told, now, last, after, input) {
-  if (last === null || last.at <= after || !isOwn(input.seenUpTo, last.revision)) return null;
-  const byGit = () => told?.told === "count" && input.pulled?.(last.check.path, last.revision);
-  if (now === null) {
-    return told?.outcome === "fail" && last.kind === "removed" && !byGit() ? "removed" : null;
-  }
-  if (now.outcome === "fail" && told?.outcome !== "fail") {
-    return last.kind === "first-seen-fail" || last.kind === "pass-to-fail" ? last.kind : null;
-  }
-  if (now.outcome === "pass" && told?.outcome === "fail") {
-    return last.kind === "fail-to-pass" && !byGit() ? last.kind : null;
-  }
-  return null;
-}
-function editToTell(told, now, input) {
-  if (now.outcome !== "fail" || told.told === "still") return null;
-  const edit = input.edit(now.check, now.measure);
-  if (edit === null || !isOwn(input.seenUpTo, edit.revision)) return null;
-  return edit.at > Math.max(input.seededAt, told.toldAt) ? edit : null;
-}
-function entryOf(state, kind, revision) {
-  const { check, measure: measure2, value, threshold } = state;
-  return { check, measure: measure2, kind, value, threshold, revision };
-}
-function stateStep(state, before, input) {
-  if (state.outcome === "pass" && before === null) return {};
-  if (before?.outcome === state.outcome && before.threshold === state.threshold) {
-    const edit = editToTell(before, state, input);
-    if (edit === null) return {};
-    return {
-      write: { ...seedEntry(state, Math.max(input.toldAt, edit.at)), told: "still" },
-      entry: entryOf(
-        state,
-        before.told === "count" ? "edited" : "edited-after-fail",
-        edit.revision
-      )
-    };
-  }
-  const last = input.last(state.check, state.measure);
-  const kind = toldKind(before, state, last, Math.max(input.seededAt, before?.toldAt ?? 0), input);
-  const asOf = Math.max(
-    input.toldAt,
-    last?.at ?? 0,
-    input.edit(state.check, state.measure)?.at ?? 0
-  );
-  const view = state.outcome === "pass" ? { removal: { check: state.check, measure: state.measure } } : { write: { ...seedEntry(state, asOf), told: kind === null ? "count" : "full" } };
-  if (kind === null) return view;
-  return { ...view, entry: entryOf(state, kind, last?.revision ?? state.changedAt) };
-}
-function planCodeDelta(input) {
-  const told = new Map(input.view.map((v) => [codeKey(v), v]));
-  const entries = [];
-  const writes = [];
-  const removals = [];
-  for (const state of input.states) {
-    const key = codeKey(state);
-    const before = told.get(key) ?? null;
-    told.delete(key);
-    if (!judged(state)) continue;
-    const { write: write2, removal, entry: entry2 } = stateStep(state, before, input);
-    if (write2 !== void 0) writes.push(write2);
-    if (removal !== void 0) removals.push(removal);
-    if (entry2 !== void 0) entries.push(entry2);
-  }
-  for (const view of told.values()) {
-    removals.push({ check: view.check, measure: view.measure });
-    const last = view.outcome === "fail" ? input.last(view.check, view.measure) : null;
-    if (last === null || toldKind(view, null, last, view.toldAt, input) === null) continue;
-    entries.push({
-      check: view.check,
-      measure: view.measure,
-      kind: "removed",
-      value: last.fromValue,
-      threshold: view.threshold,
-      revision: last.revision
-    });
-  }
-  const sorted = entries.map((entry2, i) => ({ entry: entry2, i })).sort((a, b) => RANK[a.entry.kind] - RANK[b.entry.kind] || a.i - b.i).map(({ entry: entry2 }) => entry2);
-  return { entries: sorted, writes, removals };
-}
 
 // src/core/lint/surface/told.ts
 var SEPARATOR = "\0";
@@ -6425,7 +13121,7 @@ var NO_MARK = {
 };
 var toldKey = (c) => `lint-told:${c.worktreeId}:${c.sessionId}:${c.agentId}`;
 var count = (value) => typeof value === "number" ? value : 0;
-function readTold(meta, consumer) {
+function readTold2(meta, consumer) {
   const raw = meta.get(toldKey(consumer));
   if (raw === null) return null;
   let value;
@@ -6512,7 +13208,7 @@ function kindOf(toldFail, now, own) {
   if (toldFail) return "fail-changed";
   return own[0]?.kind === "first-seen-fail" ? "first-seen-fail" : "pass-to-fail";
 }
-var RANK2 = {
+var RANK3 = {
   "first-seen-fail": 0,
   "pass-to-fail": 0,
   "fail-changed": 0,
@@ -6569,123 +13265,14 @@ function planLintNews(input) {
     if (step.removal !== void 0) removals.push(step.removal);
     if (step.entry !== void 0) entries.push(step.entry);
   }
-  const sorted = entries.map((entry2, i) => ({ entry: entry2, i })).sort((a, b) => RANK2[a.entry.kind] - RANK2[b.entry.kind] || a.i - b.i).map(({ entry: entry2 }) => entry2);
+  const sorted = entries.map((entry2, i) => ({ entry: entry2, i })).sort((a, b) => RANK3[a.entry.kind] - RANK3[b.entry.kind] || a.i - b.i).map(({ entry: entry2 }) => entry2);
   return { entries: sorted, writes, removals, deferred };
 }
-
-// src/core/slow/slot-files.ts
-import { createHash as createHash4 } from "node:crypto";
-import { basename as basename4, join as join14 } from "node:path";
-
-// src/core/daemon/scratch.ts
-import { createHash as createHash3, randomBytes } from "node:crypto";
-import {
-  linkSync,
-  lstatSync as lstatSync2,
-  mkdirSync as mkdirSync5,
-  mkdtempSync,
-  readdirSync as readdirSync3,
-  readFileSync as readFileSync7,
-  renameSync as renameSync3,
-  rmSync as rmSync4,
-  unlinkSync,
-  writeFileSync as writeFileSync2
-} from "node:fs";
-import { basename as basename3, dirname as dirname5, join as join13 } from "node:path";
-
-// src/core/daemon/paths.ts
-import { chmodSync, lstatSync, mkdirSync as mkdirSync4 } from "node:fs";
-import { dirname as dirname4, isAbsolute as isAbsolute6, join as join12 } from "node:path";
-function runtimeDir(env = process.env) {
-  return xdgRuntimeDir(env) ?? userTmpDir();
-}
-var MAX_SOCKET_PATH_BYTES = 103;
-function socketPathFor(worktreeId, env = process.env) {
-  const name2 = socketNameFor(worktreeId);
-  const path = join12(runtimeDir(env), name2);
-  return Buffer.byteLength(path) <= MAX_SOCKET_PATH_BYTES ? path : join12(userTmpDir(), name2);
-}
-function socketNameFor(worktreeId) {
-  return `squeal-${worktreeId}.sock`;
-}
-function preparePrivateDir(dir, uid = currentUid(), role = "socket directory") {
-  mkdirSync4(dirname4(dir), { recursive: true });
-  try {
-    mkdirSync4(dir, { mode: 448 });
-    chmodSync(dir, 448);
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-  }
-  checkPrivateDir(dir, uid, role);
-}
-function checkPrivateDir(dir, uid, role = "socket directory") {
-  const stat = lstatSync(dir);
-  if (!stat.isDirectory()) {
-    throw new Error(`${role} ${dir} is not a directory; refusing to use it`);
-  }
-  if (stat.uid !== uid) {
-    throw new Error(`${role} ${dir} is owned by uid ${stat.uid}, not ${uid}; refusing to use it`);
-  }
-  if ((stat.mode & 63) !== 0) {
-    const mode = (stat.mode & 511).toString(8).padStart(3, "0");
-    throw new Error(`${role} ${dir} has mode ${mode}, not 700; refusing to use it`);
-  }
-}
-function userTmpDir(uid = currentUid()) {
-  return join12("/tmp", `squeal-${uid}`);
-}
-function xdgRuntimeDir(env) {
-  const xdg = env.XDG_RUNTIME_DIR;
-  return xdg !== void 0 && xdg !== "" && isAbsolute6(xdg) ? xdg : null;
-}
-function currentUid() {
-  return process.getuid?.() ?? 0;
-}
-
-// src/core/daemon/scratch.ts
-function repositoryId(commonDir) {
-  const dir = storePaths(commonDir).dir;
-  const file = join13(dir, "repository-id");
-  mkdirSync5(dir, { recursive: true });
-  const draft = `${file}.${process.pid}-${randomBytes(4).toString("hex")}`;
-  writeFileSync2(draft, `${randomBytes(16).toString("hex")}
-`);
-  try {
-    linkSync(draft, file);
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-  } finally {
-    unlinkSync(draft);
-  }
-  return readFileSync7(file, "utf8").trim();
-}
-
-// src/core/slow/slot-files.ts
-var SLOW_LOCK_FILE = "slow.lock";
-var SLOW_GROUP2 = "slow";
-var GROUP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-var DEFAULT_GROUP_SLOT_SCOPE = "repository";
-function slotFiles(group = SLOW_GROUP2, scope = DEFAULT_GROUP_SLOT_SCOPE) {
-  const dir = (base, commonDir) => scope === "user" ? base : join14(base, `repo.${hash(repositoryId(commonDir))}`);
-  if (group === SLOW_GROUP2) {
-    return {
-      dir,
-      permit: (i) => i === 0 ? SLOW_LOCK_FILE : `slow.${i}.lock`,
-      waiterPrefix: "slow.wait."
-    };
-  }
-  if (!GROUP_NAME.test(group)) throw new Error(`not a check group name: ${JSON.stringify(group)}`);
-  return { dir, permit: (i) => `group.${group}.${i}.lock`, waiterPrefix: `group.${group}.wait.` };
-}
-function hash(text2) {
-  return createHash4("sha256").update(text2).digest("hex").slice(0, 16);
-}
-var SLOT_WAITER_FRESH_MS = 3e4;
 
 // src/core/lint/pass/cpu-wait.ts
 var cpuWaitKey = (scope) => `lint-cpu-wait:${scope}`;
 var CAUSES = ["ceiling", "share", "queue"];
-function readRecord(meta, scope) {
+function readRecord2(meta, scope) {
   const raw = meta.get(cpuWaitKey(scope));
   if (raw === null) return null;
   try {
@@ -6700,7 +13287,7 @@ function readRecord(meta, scope) {
   }
 }
 function readCpuWait(meta, scope, now) {
-  const r = readRecord(meta, scope);
+  const r = readRecord2(meta, scope);
   if (r === null || now - r.at > SLOT_WAITER_FRESH_MS) return null;
   return { since: r.since, busy: r.busy, limit: r.limit, cause: r.cause };
 }
@@ -6725,7 +13312,7 @@ function readHeld(meta, scope) {
 
 // src/core/lint/store/checks.ts
 var TOOLS = ["eslint", "oxlint"];
-var OUTCOMES5 = [
+var OUTCOMES6 = [
   "pass",
   "fail",
   "pending",
@@ -6753,7 +13340,7 @@ function checkFrom3(row) {
 
 // src/core/lint/surface/snapshot.ts
 var isCurrentFail = (s) => s.outcome === "fail" && !s.stale;
-function countsOf(states) {
+function countsOf2(states) {
   const reasons = /* @__PURE__ */ new Map();
   for (const s of states) {
     if (s.outcome !== "unknown") continue;
@@ -6851,9 +13438,9 @@ function findingsOf(store, state) {
 }
 
 // src/core/lint/store/open.ts
-import { existsSync as existsSync6, mkdirSync as mkdirSync6 } from "node:fs";
-import { join as join15 } from "node:path";
-import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
+import { existsSync as existsSync9, mkdirSync as mkdirSync7 } from "node:fs";
+import { join as join25 } from "node:path";
+import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
 
 // src/core/lint/store/schema.ts
 var V13 = `
@@ -7046,7 +13633,7 @@ function toState2(worktreeId, row) {
   return {
     worktreeId,
     check: checkFrom3(row),
-    outcome: oneOf3(row, "outcome", OUTCOMES5),
+    outcome: oneOf3(row, "outcome", OUTCOMES6),
     judged: judgedFrom(row),
     stale: bool(row, "stale"),
     reason: strOrNull(row, "reason"),
@@ -7199,7 +13786,7 @@ function createViewRepo3(conn) {
 function toEntry2(row) {
   return {
     check: checkFrom3(row),
-    outcome: oneOf3(row, "outcome", OUTCOMES5),
+    outcome: oneOf3(row, "outcome", OUTCOMES6),
     fingerprint: strOrNull(row, "fingerprint"),
     told: oneOf3(row, "told", TOLD2),
     toldAt: num(row, "told_at")
@@ -7242,7 +13829,7 @@ function createMetaRepo3(conn) {
 
 // src/core/lint/store/open.ts
 function lintStorePath(commonDir) {
-  return join15(storePaths(commonDir).dir, "lint.sqlite");
+  return join25(storePaths(commonDir).dir, "lint.sqlite");
 }
 function isLintStoreOpenFailure(value) {
   return "reason" in value;
@@ -7250,9 +13837,9 @@ function isLintStoreOpenFailure(value) {
 function openLintStore(commonDir, policy, options = {}) {
   if (!policy.lint.enabled) return { reason: "off" };
   const path = lintStorePath(commonDir);
-  if (!existsSync6(path)) {
+  if (!existsSync9(path)) {
     if (options.create === false) return { reason: "missing" };
-    mkdirSync6(storePaths(commonDir).dir, { recursive: true });
+    mkdirSync7(storePaths(commonDir).dir, { recursive: true });
   }
   const busyTimeoutMs = options.busyTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS;
   if (!Number.isInteger(busyTimeoutMs) || busyTimeoutMs < 0) {
@@ -7260,7 +13847,7 @@ function openLintStore(commonDir, policy, options = {}) {
   }
   let db;
   try {
-    db = new DatabaseSync4(path);
+    db = new DatabaseSync7(path);
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
     const found2 = userVersion(db);
     if (found2 > LINT_SCHEMA_VERSION) {
@@ -7359,7 +13946,7 @@ function summaryOf(store, consumer, keying, mark, states) {
   if (keying === null || keying.seq <= mark.keying) return null;
   const all = states();
   if (!keyingLinted(store, consumer.worktreeId, all)) return null;
-  const { failing, stale } = countsOf(all);
+  const { failing, stale } = countsOf2(all);
   return {
     summary: { reason: keying.mode, revision: keying.revision, failing, stale },
     seq: keying.seq
@@ -7367,7 +13954,7 @@ function summaryOf(store, consumer, keying, mark, states) {
 }
 function lintStep(store, consumer, at, seenUpTo2) {
   const { worktreeId } = consumer;
-  const prior = readTold(store.meta, consumer);
+  const prior = readTold2(store.meta, consumer);
   const mark = prior ?? NO_MARK;
   const lastId = store.transitions.lastId(worktreeId);
   const transitions = store.transitions.after(worktreeId, fromId(mark));
@@ -7435,7 +14022,7 @@ function newsOf(plan, told, summary, reasons) {
 }
 function apply(store, consumer, ack) {
   store.transaction(() => {
-    if (!sameMark(readTold(store.meta, consumer), ack.prior)) return;
+    if (!sameMark(readTold2(store.meta, consumer), ack.prior)) return;
     if (ack.reseed) store.views.clear(consumer);
     store.views.removeMany(consumer, ack.removals);
     store.views.writeMany(consumer, ack.writes);
@@ -7457,7 +14044,7 @@ function registerLint(source, consumer, at) {
         deferred: [],
         ...noticesOf(store, worktreeId)
       });
-      const { failing, stale } = countsOf(states);
+      const { failing, stale } = countsOf2(states);
       const linting = progressOf(store, worktreeId, states, at);
       return { v: 1, failing, stale, ...linting === void 0 ? {} : { linting }, ...reasons };
     })
@@ -7475,1039 +14062,6 @@ function readLintNews(source, consumer, at, since) {
 }
 function acknowledgeLint(source, consumer, ack) {
   withLint(source, ({ store }) => apply(store, consumer, ack));
-}
-
-// src/core/presence/once.ts
-function once(read4) {
-  let value = null;
-  return () => {
-    value ??= { v: read4() };
-    return value.v;
-  };
-}
-
-// src/core/types/daemon.ts
-var DAEMON_SOCKET_TIMEOUT_MS = 100;
-function daemonIncarnation(daemon) {
-  if (daemon?.token === void 0) return null;
-  return `${daemon.squealVersion}@${daemon.startedAt}#${daemon.token}`;
-}
-
-// src/core/presence/heartbeat.ts
-var HEARTBEAT_GRACE_INTERVALS = 2;
-var DAEMON_START_GRACE_MS = 1e4;
-var DAEMON_START_SLOW_MS = 6 * DAEMON_START_GRACE_MS;
-var LATE_HEARTBEAT_NEWS_MS = 6e4;
-function heartbeatGraceMs(intervalMs) {
-  return HEARTBEAT_GRACE_INTERVALS * intervalMs;
-}
-function heartbeatAge(record2, now) {
-  return now - record2.heartbeatAt;
-}
-function heartbeatFresh(record2, now) {
-  return heartbeatAge(record2, now) <= heartbeatGraceMs(record2.heartbeatIntervalMs);
-}
-function lastHeartbeat(row) {
-  return row?.daemon?.heartbeatAt ?? row?.lastHeartbeatAt ?? null;
-}
-function daemonLiveness(record2, now, lastHeartbeatAt = null) {
-  if (record2 === null) return { state: "down", since: lastHeartbeatAt };
-  if (heartbeatFresh(record2, now)) return { state: "alive", lastHeartbeatAt: record2.heartbeatAt };
-  return { state: "down", since: record2.heartbeatAt };
-}
-function worktreeLiveness(worktree, now) {
-  return daemonLiveness(worktree?.daemon ?? null, now, worktree?.lastHeartbeatAt ?? null);
-}
-
-// src/core/presence/marks.ts
-import { existsSync as existsSync7, readFileSync as readFileSync9, statSync as statSync5 } from "node:fs";
-
-// src/core/daemon/lock.ts
-import { mkdirSync as mkdirSync7 } from "node:fs";
-import { dirname as dirname6 } from "node:path";
-import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
-
-// src/core/daemon/test-pause.ts
-import { channel } from "node:diagnostics_channel";
-var TEST_PAUSE_CHANNEL = "squeal:test-pause";
-var pauses = channel(TEST_PAUSE_CHANNEL);
-
-// src/core/daemon/lock.ts
-function acquireDaemonLock(path) {
-  const db = lockDatabase(path);
-  let lock2;
-  try {
-    lock2 = tryLock(db);
-  } catch (error) {
-    db.close();
-    throw error;
-  }
-  if (lock2 === null) db.close();
-  return lock2;
-}
-function lockDatabase(path) {
-  mkdirSync7(dirname6(path), { recursive: true });
-  const db = new DatabaseSync5(path);
-  try {
-    db.exec("PRAGMA busy_timeout = 0");
-    db.exec("PRAGMA locking_mode = EXCLUSIVE");
-  } catch (error) {
-    db.close();
-    throw error;
-  }
-  return db;
-}
-function tryLock(db) {
-  try {
-    db.exec("BEGIN EXCLUSIVE");
-  } catch (error) {
-    if (isBusy(error)) return null;
-    throw error;
-  }
-  let held = true;
-  return {
-    release() {
-      if (!held) return;
-      held = false;
-      try {
-        db.exec("ROLLBACK");
-      } finally {
-        db.close();
-      }
-    }
-  };
-}
-
-// src/core/daemon/terminate.ts
-import { readdirSync as readdirSync4, readFileSync as readFileSync8 } from "node:fs";
-import { readFile } from "node:fs/promises";
-var TICKS_PER_SECOND = 100;
-var COMMAND_CHARS = 120;
-var PF_EXITING = 4;
-function lifeOf(pid) {
-  let text2;
-  try {
-    text2 = readFileSync8(`/proc/${pid}/stat`, "latin1");
-  } catch {
-    return null;
-  }
-  const fields = text2.slice(text2.lastIndexOf(")") + 2).split(" ");
-  const zombie = fields[0] === "Z" || fields[0] === "X";
-  const dying = zombie || (Number(fields[6]) & PF_EXITING) !== 0;
-  const entry2 = {
-    pid,
-    ppid: Number(fields[1]),
-    pgrp: Number(fields[2]),
-    start: Number(fields[19])
-  };
-  return { ...entry2, dying, zombie, stopped: fields[0] === "T" || fields[0] === "t" };
-}
-async function commandLine(pid) {
-  try {
-    const text2 = (await readFile(`/proc/${pid}/cmdline`, "utf8")).replaceAll("\0", " ").trim();
-    return text2.length > COMMAND_CHARS ? `${text2.slice(0, COMMAND_CHARS - 3)}...` : text2;
-  } catch {
-    return "";
-  }
-}
-function uptimeTicks() {
-  if (process.platform !== "linux") return 0;
-  try {
-    return Math.floor(
-      Number(readFileSync8("/proc/uptime", "utf8").split(" ")[0]) * TICKS_PER_SECOND
-    );
-  } catch {
-    return 0;
-  }
-}
-
-// src/core/presence/marks.ts
-function lockFileOf(row, orElse) {
-  return row === null || row === void 0 ? orElse : lockFileFor(row.commonDir, row.id);
-}
-function startMarkFor(lockFile) {
-  return `${lockFile}.starting`;
-}
-function spawnMarkFor(lockFile) {
-  return `${lockFile}.spawned`;
-}
-function stopMarkFor(lockFile) {
-  return `${lockFile}.stopped`;
-}
-function stopLockFor(lockFile) {
-  return `${lockFile}.stopped.lock`;
-}
-function readStopFile(lockFile) {
-  try {
-    return stopMarkOf(JSON.parse(readFileSync9(stopMarkFor(lockFile), "utf8")));
-  } catch {
-    return null;
-  }
-}
-function stopMarkOf(mark) {
-  if (!isRecord(mark) || typeof mark.at !== "number") return null;
-  return {
-    at: mark.at,
-    tree: typeof mark.tree === "string" ? mark.tree : null,
-    ...mark.untilStart === true ? { untilStart: true } : {}
-  };
-}
-function readLockMarks(lockFile, now) {
-  return {
-    start: once(() => {
-      const pid = markedPid(lockFile);
-      if (pid === null) return null;
-      const since = writtenAt(startMarkFor(lockFile), now);
-      return { pid, since, stopped: processStopped(pid) };
-    }),
-    spawnedAt: once(() => spawnedAt(lockFile))
-  };
-}
-function startOf(marks, now, heartbeatAt = null) {
-  const start = marks.start();
-  if (start !== null) {
-    const { since, pid, stopped } = start;
-    return { kind: "locked", since, pid, ...stopped ? { stopped: true } : {} };
-  }
-  const at = marks.spawnedAt();
-  if (at === null || Math.abs(now - at) > DAEMON_START_GRACE_MS) return null;
-  return heartbeatAt !== null && heartbeatAt >= at ? null : { kind: "spawned", since: at };
-}
-function processStopped(pid, platform = process.platform, life = lifeOf) {
-  return platform === "linux" && life(pid)?.stopped === true;
-}
-function spawnedAt(lockFile) {
-  try {
-    const mark = JSON.parse(readFileSync9(spawnMarkFor(lockFile), "utf8"));
-    if (!isRecord(mark) || typeof mark.at !== "number" || !Number.isFinite(mark.at)) return null;
-    return mark.at;
-  } catch {
-    return null;
-  }
-}
-function lockFree(lockFile) {
-  if (!existsSync7(lockFile)) return false;
-  try {
-    const lock2 = acquireDaemonLock(lockFile);
-    lock2?.release();
-    return lock2 !== null;
-  } catch {
-    return false;
-  }
-}
-function markedPid(lockFile) {
-  let mark;
-  try {
-    mark = JSON.parse(readFileSync9(startMarkFor(lockFile), "utf8"));
-  } catch {
-    return null;
-  }
-  if (!isRecord(mark)) return null;
-  const { pid, startTime } = mark;
-  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
-  if (process.platform === "linux") {
-    const life = lifeOf(pid);
-    return life !== null && !life.dying && life.start === startTime ? pid : null;
-  }
-  try {
-    process.kill(pid, 0);
-    return pid;
-  } catch (error) {
-    return error.code === "EPERM" ? pid : null;
-  }
-}
-function writtenAt(path, now) {
-  try {
-    return Math.floor(statSync5(path).mtimeMs);
-  } catch {
-    return now;
-  }
-}
-
-// src/core/presence/stored.ts
-import { join as join16 } from "node:path";
-function daemonExitMetaKey(worktreeId) {
-  return worktreeMetaKey("daemonExit", worktreeId);
-}
-function daemonRestMetaKey(worktreeId) {
-  return worktreeMetaKey("daemonRest", worktreeId);
-}
-function readRest(store, worktreeId) {
-  const rest = parsed(store.meta.get(daemonRestMetaKey(worktreeId)));
-  if (!isRecord(rest) || typeof rest.at !== "number") return null;
-  const spawnedAt2 = typeof rest.spawnedAt === "number" ? { spawnedAt: rest.spawnedAt } : {};
-  return { at: rest.at, ...spawnedAt2 };
-}
-function stoppedMetaKey(worktreeId) {
-  return worktreeMetaKey("daemonStopped", worktreeId);
-}
-function readStop(store, worktreeId, lockFile) {
-  const file = lockFile ?? stopLockFile(store, worktreeId);
-  const inFile = file === null ? null : readStopFile(file);
-  return inFile ?? readLegacyStop(store, worktreeId);
-}
-function readLegacyStop(store, worktreeId) {
-  return stopMarkOf(parsed(store.meta.get(stoppedMetaKey(worktreeId))));
-}
-function stopLockFile(store, worktreeId) {
-  const paths = storePathsOf(store);
-  return paths === null ? null : join16(paths.locksDir, `${worktreeId}.sqlite`);
-}
-var SUCCESSOR_LOCK_WAIT_MS = 12e4;
-var HANDOFF_BOUND_MS = SUCCESSOR_LOCK_WAIT_MS + 1e4;
-function handoffMetaKey(worktreeId) {
-  return worktreeMetaKey("daemonHandoff", worktreeId);
-}
-function handoffFrom(record2) {
-  return daemonIncarnation(record2) ?? `${record2.squealVersion}@${record2.startedAt}`;
-}
-function readHandoff(store, worktreeId) {
-  const text2 = store.meta.get(handoffMetaKey(worktreeId));
-  if (text2 === null) return null;
-  try {
-    const claim = JSON.parse(text2);
-    if (!isRecord(claim)) return null;
-    const { from, to, at, boundAt, attempt } = claim;
-    if (typeof from !== "string" || typeof to !== "string") return null;
-    if (typeof at !== "number" || typeof boundAt !== "number") return null;
-    const read4 = { from, to, at, boundAt };
-    return typeof attempt === "string" ? { ...read4, attempt } : read4;
-  } catch {
-    return null;
-  }
-}
-function liveHandoff(store, worktreeId, from, now) {
-  const claim = readHandoff(store, worktreeId);
-  return claim !== null && claim.from === from && now < claim.boundAt ? claim : null;
-}
-function shortHandoffMetaKey(worktreeId) {
-  return worktreeMetaKey("daemonHandoffShort", worktreeId);
-}
-function readShortHandoff(store, worktreeId) {
-  const text2 = store.meta.get(shortHandoffMetaKey(worktreeId));
-  if (text2 === null) return null;
-  try {
-    const mark = JSON.parse(text2);
-    if (!isRecord(mark)) return null;
-    const { of, version, claimed, at } = mark;
-    if (typeof of !== "string" || typeof version !== "string") return null;
-    if (typeof claimed !== "string" || typeof at !== "number") return null;
-    return { of, version, claimed, at };
-  } catch {
-    return null;
-  }
-}
-function feedDeliveredMetaKey(worktreeId) {
-  return worktreeMetaKey("feedDelivered", worktreeId);
-}
-function readFeedDelivered(store, worktreeId) {
-  const raw = store.meta.get(feedDeliveredMetaKey(worktreeId));
-  const at = raw === null ? Number.NaN : Number(raw);
-  return Number.isFinite(at) ? at : null;
-}
-function parsed(text2) {
-  if (text2 === null) return null;
-  try {
-    return JSON.parse(text2);
-  } catch {
-    return null;
-  }
-}
-
-// src/core/presence/facts.ts
-function readPresenceFacts(store, worktreeId, now, row, commonDir) {
-  const worktree = once(() => row === void 0 ? store.worktrees.get(worktreeId) : row);
-  const self = once(() => daemonIncarnation(worktree()?.daemon ?? null));
-  const exitNote = once(() => {
-    const incarnation = self();
-    if (incarnation === null) return void 0;
-    return readDaemonNotes(store, worktreeId).find((n) => n.exitOf === incarnation);
-  });
-  const lockFile = once(
-    () => lockFileOf(
-      worktree(),
-      commonDir === void 0 ? void 0 : lockFileFor(commonDir, worktreeId)
-    )
-  );
-  return {
-    worktreeId,
-    row: worktree,
-    shutDown: once(() => {
-      const incarnation = self();
-      if (incarnation === null) return false;
-      if (store.meta.get(daemonExitMetaKey(worktreeId)) === incarnation) return true;
-      return exitNote() !== void 0;
-    }),
-    exitNoteAt: () => exitNote()?.at ?? null,
-    claim: once(() => readHandoff(store, worktreeId)),
-    short: once(() => readShortHandoff(store, worktreeId)),
-    rest: once(() => readRest(store, worktreeId)),
-    stop: once(() => readStop(store, worktreeId, lockFile())),
-    feedDelivered: once(() => readFeedDelivered(store, worktreeId)),
-    marks: once(() => {
-      const file = lockFile();
-      return file === void 0 ? null : readLockMarks(file, now);
-    }),
-    lockFree: once(() => {
-      const file = lockFile();
-      return file !== void 0 && lockFree(file);
-    }),
-    inFlight: once(() => {
-      const w = worktree();
-      const record2 = w?.daemon ?? null;
-      if (w === null || record2 === null) return [];
-      return store.runs.inFlight(w.id, record2.startedAt).map((run2) => ({ id: run2.id, revision: run2.revision, testFiles: run2.testFiles }));
-    })
-  };
-}
-function restAfterHeartbeats(rest, row) {
-  const heartbeat = lastHeartbeat(row) ?? Number.POSITIVE_INFINITY;
-  return rest === null || rest.at < heartbeat ? null : rest;
-}
-
-// src/core/types/watcher.ts
-var WATCHER_TIMINGS = {
-  quietMs: 100,
-  maxBatchMs: 500,
-  reconcileIntervalMs: 3e4
-};
-
-// src/core/status/feed-late.ts
-var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
-function runnersHave(runners, start) {
-  if (runners === void 0 || runners.length === 0) {
-    return `${start ? "The" : "the"} test runner has`;
-  }
-  const last = runners.at(-1);
-  if (runners.length === 1) return `${last} has`;
-  return `${runners.slice(0, -1).join(", ")} and ${last} have`;
-}
-function unlisted({ revision, runners, files: files2 = "test files" }, start) {
-  return `${runnersHave(runners, start)} not yet listed the test files of revision ${revision}, so new ${files2} are not counted`;
-}
-function unlistedText(what) {
-  return `${unlisted(what, true)}.`;
-}
-function unlistedClause(what) {
-  return unlisted(what, false);
-}
-function readWaitText(command) {
-  return `\`${command} status --wait 60000 <path>...\` asks it to read them and waits for the files your paths select.`;
-}
-function listWaitText(command) {
-  return `\`${command} status --wait 60000 <path>...\` waits until they are listed, then for the files your paths select.`;
-}
-function lateText(late, revision, command) {
-  return `Squeal has not yet read edits made after ${utcTimeText(late.since)}; these results cover revision ${revision} and earlier. ${readWaitText(command)}`;
-}
-function behindText(late, revision, command, runners) {
-  return `Squeal is behind: it has not read edits made after ${utcTimeText(late.since)}, and ${runnersHave(runners, false)} not listed revision ${revision}'s test files yet, so new test files are not counted. ${readWaitText(command)}`;
-}
-function delaysText(header, late, command) {
-  const { revision } = header;
-  const pending = header.runnerPartPending === true;
-  if (late === void 0) {
-    return pending ? unlistedText({ revision, runners: header.listingRunners }) : null;
-  }
-  return pending ? behindText(late, revision, command, header.listingRunners) : lateText(late, revision, command);
-}
-function lateOf(daemon) {
-  return daemon?.state === "alive" ? daemon.late : void 0;
-}
-
-// src/core/presence/findings.ts
-function liveOf(facts, at) {
-  const row = facts.row();
-  return daemonLiveness(row?.daemon ?? null, at, row?.lastHeartbeatAt ?? null);
-}
-function spawnStartCurrent(row, now, lockFile) {
-  const file = lockFileOf(row, lockFile);
-  if (file === void 0) return false;
-  const marks = readLockMarks(file, now);
-  return startCurrentOf(startOf(marks, now, lastHeartbeat(row)), row?.daemon ?? null);
-}
-function startCurrentOf(marks, record2) {
-  return marks?.kind === "locked" || marks?.kind === "spawned" && record2 === null;
-}
-function stopHeld(facts, at) {
-  return heldStop(facts, liveOf(facts, at));
-}
-function heldStop(facts, heartbeat) {
-  if (heartbeat.state === "alive") return null;
-  const mark = facts.stop();
-  if (mark === null || mark.untilStart === true) return mark;
-  const last = lastHeartbeat(facts.row());
-  return last !== null && last > mark.at ? null : mark;
-}
-function stoppingOf(facts, record2, shutDown, heartbeat, marks, at) {
-  if (facts.row() === null) return null;
-  if (record2 === null) {
-    const claim2 = facts.claim();
-    if (claim2 === null || at >= claim2.boundAt) return null;
-    const from = claim2.from.slice(0, Math.max(0, claim2.from.indexOf("@"))) || claim2.from;
-    return { from, since: claim2.at, to: claim2.to, boundAt: claim2.boundAt, overdue: false };
-  }
-  if (!shutDown()) return null;
-  if (heartbeat.state === "down") {
-    const start = marks();
-    if (start?.kind === "locked") return null;
-    if (start === null && facts.lockFree()) return null;
-  }
-  const since = facts.exitNoteAt() ?? record2.heartbeatAt;
-  const claim = facts.claim();
-  const handoff = claim !== null && claim.from === daemonIncarnation(record2) ? claim : null;
-  const boundAt = handoff?.boundAt ?? since + HANDOFF_BOUND_MS;
-  return {
-    from: record2.squealVersion,
-    since,
-    ...handoff === null ? {} : { to: handoff.to, boundAt: handoff.boundAt },
-    overdue: at >= boundAt
-  };
-}
-function startOfMarks(record2, down, stopping, marks) {
-  if (!down) return null;
-  const start = marks();
-  if (start === null) return null;
-  const mark = start.kind === "locked" ? "start" : "spawn";
-  if (record2 === null) return stopping() === null ? { since: start.since, mark } : null;
-  return start.kind === "locked" ? { since: start.since, mark } : null;
-}
-function restOf(facts, at) {
-  const row = facts.row();
-  if (row === null || row.daemon !== null) return null;
-  const rest = restAfterHeartbeats(facts.rest(), row);
-  if (rest === null) return null;
-  const { spawnedAt: spawnedAt2 } = rest;
-  if (spawnedAt2 === void 0) return { kind: "quiet" };
-  return at - spawnedAt2 <= DAEMON_START_GRACE_MS ? { kind: "quiet", spawnedAt: spawnedAt2 } : { kind: "overdue" };
-}
-function shortOf(facts, record2, shutDown, heartbeat) {
-  if (heartbeat.state !== "alive" || record2 === null || shutDown()) return null;
-  const mark = facts.short();
-  if (mark === null || mark.of !== handoffFrom(record2)) return null;
-  const { of, version, claimed, at: since } = mark;
-  return { of, version, claimed, since };
-}
-function lateOf2(facts, record2, heartbeat, stopping, at) {
-  if (heartbeat.state !== "alive" || record2 === null || stopping() !== null) return null;
-  const since = facts.feedDelivered();
-  if (since === null || since < record2.startedAt || at - since <= FEED_LATE_MS) return null;
-  return { since };
-}
-
-// src/core/presence/decide.ts
-function readPresence(store, worktreeId, now, row, commonDir) {
-  return decidePresence(readPresenceFacts(store, worktreeId, now, row, commonDir), now);
-}
-function decidePresence(facts, at) {
-  const record2 = once(() => facts.row()?.daemon ?? null);
-  const heartbeat = once(() => liveOf(facts, at));
-  const down = () => heartbeat().state === "down";
-  const shutDown = once(() => daemonIncarnation(record2()) !== null && facts.shutDown());
-  const marks = once(() => {
-    const read4 = facts.marks();
-    return read4 === null ? null : startOf(read4, at, lastHeartbeat(facts.row()));
-  });
-  const startCurrent2 = once(() => startCurrentOf(marks(), record2()));
-  const stop2 = once(() => heldStop(facts, heartbeat()));
-  const stopped = once(() => !startCurrent2() && stop2() !== null);
-  const stopping = once(() => stoppingOf(facts, record2(), shutDown, heartbeat(), marks, at));
-  const start = once(() => startOfMarks(record2(), down(), stopping, marks));
-  const died = once(() => {
-    if (!down() || record2() === null || shutDown() || marks() !== null) return null;
-    return facts.lockFree() ? { runs: facts.inFlight() } : null;
-  });
-  const rest = once(() => restOf(facts, at));
-  const short = once(() => shortOf(facts, record2(), shutDown, heartbeat()));
-  const late = once(() => lateOf2(facts, record2(), heartbeat(), stopping, at));
-  const heartbeatLate = once(() => {
-    const daemon = record2();
-    if (!down() || daemon === null || shutDown() || start() !== null || stopped()) return null;
-    return died() === null ? { ageMs: heartbeatAge(daemon, at) } : null;
-  });
-  return {
-    facts,
-    at,
-    get record() {
-      return record2();
-    },
-    get heartbeat() {
-      return heartbeat();
-    },
-    get shutDown() {
-      return shutDown();
-    },
-    get marks() {
-      return marks();
-    },
-    get startCurrent() {
-      return startCurrent2();
-    },
-    get stop() {
-      return stop2();
-    },
-    get stopped() {
-      return stopped();
-    },
-    get stopping() {
-      return stopping();
-    },
-    get start() {
-      return start();
-    },
-    get rest() {
-      return rest();
-    },
-    get short() {
-      return short();
-    },
-    get late() {
-      return late();
-    },
-    died,
-    heartbeatLate
-  };
-}
-
-// src/core/presence/told.ts
-var STATES = /* @__PURE__ */ new Set([
-  "validating",
-  "stopping",
-  "starting",
-  "stopped by request",
-  "resting",
-  "heartbeat late",
-  "gone"
-]);
-var NOTES = /* @__PURE__ */ new Set([
-  "last one died",
-  "handoff ended short",
-  "change feed late",
-  "start slow",
-  "start stopped"
-]);
-function readTold2(value) {
-  if (value === "down") return "down";
-  if (!isRecord(value)) return "alive";
-  const { state, notes, short, startingSince } = value;
-  if (typeof state === "string" && STATES.has(state)) {
-    const said = Array.isArray(notes) ? notes.filter((n) => NOTES.has(n)) : [];
-    return {
-      state,
-      notes: said,
-      ...typeof short === "string" ? { short } : {}
-    };
-  }
-  if (typeof short === "string") return { short };
-  return typeof startingSince === "number" ? { startingSince } : "alive";
-}
-function alreadyTold(told, now) {
-  if (typeof told === "object" && "state" in told) {
-    const notes = now.notes.every((note) => told.notes.includes(note));
-    return told.state === now.state && notes && (now.short === void 0 || told.short === now.short);
-  }
-  if (now.state !== "validating") return told === "down";
-  if (now.short === void 0) return told !== "down";
-  return typeof told === "object" && "short" in told && told.short === now.short;
-}
-
-// src/core/presence/views.ts
-function headerView(p, told) {
-  if (p.heartbeat.state === "alive") return aliveView(p, p.heartbeat);
-  const rested = withRest(p, withStop(p, p.heartbeat));
-  const live = withLateHeartbeat(p, withRecordFacts(p, rested));
-  return withStartState(p, told === void 0 ? live : withToldStart(live, told, p.at));
-}
-function newsChange(p, told) {
-  const live = withStartState(p, newsView(p, told));
-  let forgetRest2 = false;
-  if (live.state === "down" && live.stopped !== true) {
-    if (live.startingSince !== void 0 && live.startSlow !== true && live.startStopped !== true) {
-      return { change: null, forgetRest: forgetRest2 };
-    }
-    if (p.rest?.kind === "quiet" && live.startStopped !== true) return { change: null, forgetRest: forgetRest2 };
-    forgetRest2 = p.rest?.kind === "overdue";
-  }
-  if (shortLate(live)) return { change: null, forgetRest: forgetRest2 };
-  return { change: alreadyTold(told, toldOf(live)) ? null : live, forgetRest: forgetRest2 };
-}
-function shortLate(live) {
-  return live.state === "down" && live.heartbeatLate !== void 0 && live.heartbeatLate.ageMs < LATE_HEARTBEAT_NEWS_MS;
-}
-function toldAtRegistration(live) {
-  return shortLate(live) ? { state: "validating", notes: [] } : toldOf(live);
-}
-function withToldStart(live, told, at) {
-  if (live.state === "alive" || typeof told !== "object" || !("startingSince" in told)) return live;
-  if (live.startMark === "start") return live;
-  const { startingSince } = told;
-  const heartbeatSince = live.since !== null && live.since >= startingSince;
-  if (heartbeatSince || at - startingSince > DAEMON_START_GRACE_MS) return live;
-  const { heartbeatLate: _late, ...starting } = withoutStop(live);
-  return { ...starting, startingSince };
-}
-function withStartState(p, live) {
-  if (live.state !== "down" || live.startMark !== "start" || live.startingSince === void 0) {
-    return live;
-  }
-  const marks = p.marks;
-  if (marks?.kind === "locked" && marks.stopped === true) return { ...live, startStopped: true };
-  return p.at - live.startingSince > DAEMON_START_SLOW_MS ? { ...live, startSlow: true } : live;
-}
-function withoutStop(live) {
-  const { stopped: _stopped, untilStart: _untilStart, ...rest } = live;
-  return rest;
-}
-function toldOf(live) {
-  if (live.state === "alive") {
-    const { short } = live;
-    return short === void 0 ? { state: "validating", notes: [] } : { state: "validating", notes: ["handoff ended short"], short: short.of };
-  }
-  const died = live.died === void 0 ? [] : ["last one died"];
-  if (live.stopping !== void 0) return { state: "stopping", notes: [] };
-  if (stopOf(live) !== null) return { state: "stopped by request", notes: [] };
-  if (live.startingSince !== void 0) {
-    if (live.startStopped === true) return { state: "starting", notes: [...died, "start stopped"] };
-    return { state: "starting", notes: live.startSlow === true ? [...died, "start slow"] : died };
-  }
-  if (live.resting === true) return { state: "resting", notes: [] };
-  if (live.heartbeatLate !== void 0) return { state: "heartbeat late", notes: [] };
-  return { state: "gone", notes: died };
-}
-function stopOf(live) {
-  if (live?.state !== "down" || live.stopped !== true || live.startingSince !== void 0) {
-    return null;
-  }
-  return live.untilStart === true ? "until-start" : "until-edit";
-}
-function aliveView(p, heartbeat, late = true) {
-  let live = heartbeat;
-  if (p.stopping !== null) live = { ...live, stopping: p.stopping };
-  if (p.short !== null) live = { ...live, short: p.short };
-  if (late && p.late !== null) live = { ...live, late: p.late };
-  return live;
-}
-function withStop(p, live) {
-  if (!p.stopped) return live;
-  return { ...live, stopped: true, ...p.stop?.untilStart === true ? { untilStart: true } : {} };
-}
-function withRest(p, live) {
-  if (live.stopped === true || p.rest?.kind !== "quiet") return live;
-  const { spawnedAt: spawnedAt2 } = p.rest;
-  return spawnedAt2 === void 0 ? { ...live, resting: true } : { ...live, startingSince: spawnedAt2 };
-}
-function withRecordFacts(p, live, deathUnderStop = true) {
-  if (p.record === null) {
-    const stopping2 = p.stopping;
-    if (stopping2 !== null) return { ...live, stopping: stopping2 };
-    if (live.stopped === true || live.startingSince !== void 0) return live;
-    return withStart(live, p.start);
-  }
-  if (!p.shutDown) {
-    if (live.startingSince !== void 0) return live;
-    const start2 = p.start;
-    if (start2 !== null) return withStart(live, start2);
-    if (!deathUnderStop && live.stopped === true) return live;
-    const died = p.died();
-    return died === null ? live : { ...live, died };
-  }
-  const start = p.start;
-  if (start !== null) return withStart(live, start);
-  const stopping = p.stopping;
-  return stopping === null ? live : { ...live, stopping };
-}
-function withStart(live, start) {
-  return start === null ? live : { ...live, startingSince: start.since, startMark: start.mark };
-}
-function withLateHeartbeat(p, live) {
-  const late = p.heartbeatLate();
-  return late === null ? live : { ...live, heartbeatLate: late };
-}
-function newsView(p, told) {
-  const live = withToldStart(p.heartbeat, told, p.at);
-  if (live.state === "alive") return aliveView(p, live, false);
-  if (live.startingSince !== void 0) return withRecordFacts(p, live, false);
-  return withLateHeartbeat(p, withRecordFacts(p, withStop(p, live), false));
-}
-
-// src/core/state/fingerprint.ts
-import { realpathSync as realpathSync3 } from "node:fs";
-import { tmpdir } from "node:os";
-import { stripVTControlCharacters } from "node:util";
-var SUMMARY_MAX_CHARS = 300;
-var VOLATILE = [
-  [/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g, "<time>"],
-  [/\b\d+(?:\.\d+)?\s?ms\b/g, "<n>ms"],
-  [/\b0x[0-9a-f]+\b/gi, "0x<addr>"],
-  // An IPv4 address, `localhost`, a bracketed IPv6 address or a URL's host; never `path:line:col`.
-  [
-    /(?<![\w.-])((?:\d{1,3}\.){3}\d{1,3}|localhost|\[[0-9a-f:.]+\]|(?<=:\/\/)[\w.-]+):\d{1,5}\b(?!:\d)/gi,
-    "$1:<port>"
-  ],
-  [/\b(port\s+)\d{1,5}\b/gi, "$1<port>"],
-  // A cache path names a tool's scratch space; its segments are hashes and run ids.
-  [/(?:[^\s'"`(]*\/)?node_modules\/\.cache\/[^\s'"`):,]*/g, "<cache>"],
-  [() => tempRoots().pattern, maskTemp],
-  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<uuid>"],
-  // At least one letter, so a long decimal value in an assertion is kept.
-  [/\b(?=[0-9a-f]*[a-f])[0-9a-f]{16,}\b/gi, "<hex>"]
-];
-var SQUEAL_SCRATCH = /^squeal-\d+\/tmp\/[^/]+(?=\/)/;
-var MASKED_SQUEAL_SCRATCH = /^<tmp>\/tmp\/(?:<hex>|\d{16})(?=\/)/;
-function maskTemp(path) {
-  const root = deepestRoot(path);
-  if (root === null) return path;
-  const [, ...tail] = path.slice(root.length + 1).split("/");
-  return ["<tmp>", ...tail].join("/");
-}
-function deepestRoot(path) {
-  if (path.startsWith("<tmp>/")) return MASKED_SQUEAL_SCRATCH.exec(path)?.[0] ?? null;
-  const held = tempRoots().roots.filter((r) => path.startsWith(`${r}/`)).map((r) => {
-    const scratch = SQUEAL_SCRATCH.exec(path.slice(r.length + 1));
-    return scratch === null ? r : `${r}/${scratch[0]}`;
-  });
-  return held.reduce((a, b) => a === null || b.length > a.length ? b : a, null);
-}
-var cachedRoots = null;
-function tempRoots() {
-  const dir = tmpdir().replace(/\/+$/, "");
-  if (cachedRoots?.dir === dir) return cachedRoots;
-  let real2 = dir;
-  try {
-    real2 = realpathSync3(dir);
-  } catch {
-  }
-  const roots = [.../* @__PURE__ */ new Set([dir, real2, "/tmp"])].filter((p) => p !== "").sort((a, b) => b.length - a.length);
-  const pattern = new RegExp(
-    `(?<![\\w.-])(?:<tmp>|${roots.map(escapeRegExp).join("|")})(?:/[^\\s/'"\`):,]+)+`,
-    "g"
-  );
-  cachedRoots = { dir, roots, pattern };
-  return cachedRoots;
-}
-function escapeRegExp(text2) {
-  return text2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function firstLine(text2) {
-  const line = stripVTControlCharacters(text2).split(/\r?\n/).find((l) => l.trim() !== "");
-  return (line ?? "").trim().replace(/\s+/g, " ");
-}
-function normalize(line) {
-  return VOLATILE.reduce((text2, [rule, replacement]) => {
-    const pattern = typeof rule === "function" ? rule() : rule;
-    return typeof replacement === "string" ? text2.replace(pattern, replacement) : text2.replace(pattern, replacement);
-  }, line);
-}
-function where2(location2) {
-  return location2 === null ? "?" : `${location2.path}:${location2.line}:${location2.column}`;
-}
-var PHASE_PREFIX = {
-  load: "",
-  "after-tests": "error after its tests ran: ",
-  setup: "setup failed: "
-};
-function describeFailure(errors, fallback2) {
-  const first = errors[0];
-  if (first === void 0) {
-    return { fingerprint: `fail @ ${where2(fallback2)}`, summary: "failed without an error message" };
-  }
-  const line = firstLine(first.message);
-  const location2 = first.location ?? fallback2;
-  const more = errors.length - 1;
-  const text2 = withCauses(
-    `${PHASE_PREFIX[first.phase ?? "load"]}${withCode2(line === "" ? first.name : line, first.code)}`,
-    first.causes ?? []
-  );
-  const summary = more > 0 ? `${text2} (${more} more error${more === 1 ? "" : "s"})` : text2;
-  const recorder = errors.find((e) => e.recorder !== void 0)?.recorder;
-  return {
-    fingerprint: `${first.name}: ${normalize(line)} @ ${where2(location2)}`,
-    summary: withRecorder(
-      withDiff(summary, first.diff === null ? null : diffText(first.diff)),
-      recorder
-    )
-  };
-}
-function renormalizeFingerprint(fingerprint) {
-  const at = fingerprint.lastIndexOf(" @ ");
-  if (at < 0) return fingerprint;
-  let text2 = fingerprint.slice(0, at);
-  for (let next = normalize(text2); next !== text2; next = normalize(text2)) text2 = next;
-  return `${text2}${fingerprint.slice(at)}`;
-}
-function sameFingerprint(a, b) {
-  if (a === b) return true;
-  return a !== null && b !== null && renormalizeFingerprint(a) === renormalizeFingerprint(b);
-}
-function withRecorder(summary, recorder) {
-  if (recorder === void 0) return summary;
-  const note = cap(
-    `; ran under Squeal's recorder in NODE_OPTIONS: ${recorder}`,
-    SUMMARY_MAX_CHARS / 2
-  );
-  return `${cap(summary, SUMMARY_MAX_CHARS - note.length)}${note}`;
-}
-function causeText(cause) {
-  return withCode2(cause.message === "" ? cause.code ?? "" : cause.message, cause.code);
-}
-function withCode2(text2, code) {
-  return code === void 0 || text2.includes(code) ? text2 : `${text2} (${code})`;
-}
-function withCauses(text2, causes) {
-  if (causes.length === 0) return text2;
-  const chain = causes.map((c) => `; cause: ${causeText(c)}`).join("");
-  const shown = cap(chain, SUMMARY_MAX_CHARS - Math.min(text2.length, LINE_MIN_CHARS));
-  return `${cap(text2, SUMMARY_MAX_CHARS - shown.length)}${shown}`;
-}
-var LINE_MIN_CHARS = 120;
-var DIFF_LINES = 8;
-function diffText(diff) {
-  const lines = stripVTControlCharacters(diff).split(/\r?\n/);
-  const legend = lines.slice(0, 2).map((l) => l.trim());
-  const labelled = /^- \S/.test(legend[0] ?? "") && /^\+ \S/.test(legend[1] ?? "");
-  const changed = (labelled ? lines.slice(2) : lines).filter((l) => /^[-+]/.test(l)).slice(0, DIFF_LINES).map((l) => `${l[0]} ${l.slice(1).trim().replace(/\s+/g, " ")}`);
-  if (changed.length === 0) return null;
-  return `diff${labelled ? ` (${legend.join(", ")})` : ""}: ${changed.join(" | ")}`;
-}
-function withDiff(summary, diff) {
-  if (diff === null) return cap(summary, SUMMARY_MAX_CHARS);
-  const separator = "; ";
-  const room = SUMMARY_MAX_CHARS - separator.length;
-  const shownDiff = cap(diff, room - Math.min(summary.length, LINE_MIN_CHARS));
-  return `${cap(summary, room - shownDiff.length)}${separator}${shownDiff}`;
-}
-
-// src/core/state/derive.ts
-function checkIdentity(check) {
-  const name2 = check.kind === "test" ? check.fullName : "";
-  return `${check.kind}\0${check.project}\0${check.testPath}\0${name2}`;
-}
-function testFileKeyOf(check) {
-  return testFileId(testFileOf(check));
-}
-function testFileOf(check) {
-  return { project: check.project, path: check.testPath };
-}
-
-// src/core/state/baseline.ts
-function baselineMetaKey(worktreeId) {
-  return worktreeMetaKey("baselineFindings", worktreeId);
-}
-function entry(check, fingerprint) {
-  return `${checkIdentity(check)}\0${fingerprint ?? ""}`;
-}
-function current(e) {
-  const at = e.lastIndexOf("\0");
-  return `${e.slice(0, at + 1)}${renormalizeFingerprint(e.slice(at + 1))}`;
-}
-function read(store, worktreeId) {
-  const raw = store.meta.get(baselineMetaKey(worktreeId));
-  return raw === null ? null : JSON.parse(raw);
-}
-function baselineFindings(store, worktreeId) {
-  const entries = new Set(read(store, worktreeId)?.entries.map(current));
-  return (check, fingerprint) => entries.has(current(entry(check, fingerprint)));
-}
-
-// src/core/runner-host/remote/summary.ts
-var NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
-var FORCE_TEXT = "or at once after squeal remote sleep";
-var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
-function nextCheckOf(summary) {
-  const m = summary === void 0 ? null : NEXT_CHECK.exec(summary);
-  if (m === null) return null;
-  return { at: m[1], force: m[2] !== void 0 };
-}
-var IDLE_RELEASED_PREFIX = "remote machine released after ";
-var SUMMARY_STATE = /: (awake|sleeping|connecting|not connected|degraded-disk|refused|unreachable|released)(?: \((.*?)\))?(?:;|$)/;
-var PLANNING_REMOTE = /; planning remote(?:;|$)/;
-var DORMANT_LINE = /^\S+ (?:dormant|\([^()]*, dormant\)): /;
-var LEASE_WAIT = /^\S+ dormant: waiting for lease: (.*)$/;
-var NO_POOL_FREE = /^\S+ dormant: no pool free \((.*)\); not run until the next code edit or squeal run/;
-function summaryFacts(line) {
-  const m = SUMMARY_STATE.exec(line);
-  const state = m === null ? null : m[1];
-  const leaseMatch = LEASE_WAIT.exec(line);
-  const freeMatch = NO_POOL_FREE.exec(line);
-  return {
-    line,
-    remote: m === null ? null : line.slice(0, m.index),
-    state,
-    reason: m === null ? null : m[2] ?? null,
-    nextCheck: state === "refused" ? nextCheckOf(line) : null,
-    planningRemote: PLANNING_REMOTE.test(line),
-    dormant: DORMANT_LINE.test(line),
-    leaseWait: leaseMatch === null ? null : leaseMatch[1] ?? "",
-    noPoolFree: freeMatch === null ? null : freeMatch[1] ?? "",
-    idleReleased: line.startsWith(IDLE_RELEASED_PREFIX)
-  };
-}
-
-// src/core/status/remote-status.ts
-function remoteSummaryMetaKey(worktreeId) {
-  return worktreeMetaKey("remoteSummary", worktreeId);
-}
-function readRemoteSummary(store, worktreeId) {
-  const text2 = store.meta.get(remoteSummaryMetaKey(worktreeId));
-  return text2 === null || text2 === "" ? void 0 : text2;
-}
-function readRemoteFacts(store, worktreeId) {
-  const line = readRemoteSummary(store, worktreeId);
-  return line === void 0 ? void 0 : summaryFacts(line);
-}
-function factsOf(input) {
-  return typeof input === "string" ? summaryFacts(input) : input;
-}
-function remoteDormant(facts) {
-  return factsOf(facts)?.dormant === true;
-}
-var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
-var DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
-function leaseWaitOf(facts) {
-  return factsOf(facts)?.leaseWait ?? null;
-}
-
-// src/core/status/checks.ts
-function countChecks(checks) {
-  const testFiles2 = checks.filter((check) => check.kind === "file").length;
-  const setups = checks.filter((check) => check.kind === "setup").length;
-  return {
-    tests: checks.length - testFiles2 - setups,
-    testFiles: testFiles2,
-    ...setups > 0 ? { setups } : {}
-  };
-}
-function checkPartsText({ tests: tests2, testFiles: testFiles2, setups = 0 }, fileLevel = "loaded") {
-  return [
-    ...tests2 > 0 ? [plural(tests2, "test")] : [],
-    ...testFiles2 > 0 ? [`${plural(testFiles2, "test file")} ${fileLevel}`] : [],
-    ...setups > 0 ? [plural(setups, "global setup")] : []
-  ].join(", ");
-}
-function checksText(checks, noun = "check", fileLevel) {
-  const parts = checks.length === 0 ? "" : ` (${checkPartsText(countChecks(checks), fileLevel)})`;
-  return `${plural(checks.length, noun)}${parts}`;
-}
-function failureCountText(checks) {
-  if (checks.length === 0) return "0";
-  return `${checks.length} (${checkPartsText(countChecks(checks), "that did not load")})`;
-}
-function splitByValidity(failures) {
-  return {
-    current: failures.filter((f) => f.validity === "current"),
-    pending: failures.filter((f) => f.validity === "pending"),
-    stale: failures.filter((f) => f.validity !== "current" && f.validity !== "pending")
-  };
-}
-function knownFailureCounts(failures) {
-  const { current: current2, pending, stale } = splitByValidity(failures);
-  return { current: current2.length, pending: pending.length, stale: stale.length };
-}
-function earlierFailuresLines({ pending, stale }) {
-  if (pending + stale === 0) return [];
-  return [
-    `Earlier failures: ${pending} pending rerun, ${stale} stale (not counted until a rerun fails)`
-  ];
 }
 
 // src/core/store/imports.ts
@@ -8593,2367 +14147,11 @@ function isHeader(value) {
   return typeof h.squealVersion === "string" && typeof h.keyFormat === "number" && (typeof h.commit === "string" || h.commit === null) && typeof h.dirty === "boolean" && typeof h.createdAt === "number" && typeof source === "object" && source !== null && (source.kind === "local" || source.kind === "github");
 }
 
-// src/core/store/view-seed.ts
-function statesToSeed(store, worktreeId) {
-  const rows = connectionOf(store).all(
-    `${SELECT_STATES} WHERE s.worktree_id = ? ORDER BY c.project, c.test_path, c.kind, c.full_name`,
-    worktreeId
-  );
-  const states = [];
-  const seed2 = [];
-  for (const row of rows) {
-    const state = toKnownState(row);
-    states.push(state);
-    seed2.push({
-      checkId: num(row, "check_id"),
-      outcome: state.outcome,
-      fingerprint: state.fingerprint
-    });
-  }
-  return { states, seed: seed2 };
-}
-function seedView(store, consumer, rows, toldAt) {
-  connectionOf(store).run(
-    `INSERT OR REPLACE INTO consumer_views
-       (worktree_id, session_id, agent_id, check_id, outcome, fingerprint, told_at)
-     SELECT ?, ?, ?, j.value ->> 0, j.value ->> 1, j.value ->> 2, ? FROM json_each(?) j`,
-    consumer.worktreeId,
-    consumer.sessionId,
-    consumer.agentId,
-    toldAt,
-    JSON.stringify(rows.map((r) => [r.checkId, r.outcome, r.fingerprint]))
-  );
-}
-function checksBornAfter(store, worktreeId, mark) {
-  const rows = connectionOf(store).all(
-    `SELECT ${CHECK_COLUMNS} FROM state_born b JOIN checks c ON c.id = b.check_id
-     WHERE b.worktree_id = ? AND b.id > ?`,
-    worktreeId,
-    mark
-  );
-  return new Set(rows.map((row) => checkIdentity(checkFrom(row))));
-}
-var KNOWN_STATES_NON_PASS = "known_states_non_pass";
-function relevantStates(store, consumer, mark) {
-  const conn = connectionOf(store);
-  const indexed = conn.get(
-    "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?",
-    KNOWN_STATES_NON_PASS
-  );
-  const nonPass = indexed === null ? "known_states" : `known_states INDEXED BY ${KNOWN_STATES_NON_PASS}`;
-  return conn.all(
-    `SELECT s.*, ${CHECK_COLUMNS} FROM (
-         SELECT check_id FROM ${nonPass} WHERE worktree_id = ? AND outcome != 'pass'
-         UNION SELECT check_id FROM consumer_views
-           WHERE worktree_id = ? AND session_id = ? AND agent_id = ?
-         UNION SELECT check_id FROM state_born WHERE worktree_id = ? AND id > ?
-       ) r
-       CROSS JOIN known_states s ON s.worktree_id = ? AND s.check_id = r.check_id
-       JOIN checks c ON c.id = s.check_id
-       ORDER BY c.project, c.test_path, c.kind, c.full_name`,
-    consumer.worktreeId,
-    consumer.worktreeId,
-    consumer.sessionId,
-    consumer.agentId,
-    consumer.worktreeId,
-    mark,
-    consumer.worktreeId
-  ).map(toKnownState);
-}
-function untoldBornAfter(store, consumer, mark) {
-  return connectionOf(store).all(
-    `${SELECT_STATES} JOIN state_born b ON b.worktree_id = s.worktree_id AND b.check_id = s.check_id
-       WHERE s.worktree_id = ? AND b.id > ? AND NOT EXISTS (
-         SELECT 1 FROM consumer_views v WHERE v.worktree_id = s.worktree_id
-           AND v.session_id = ? AND v.agent_id = ? AND v.check_id = s.check_id)
-       ORDER BY c.project, c.test_path, c.kind, c.full_name`,
-    consumer.worktreeId,
-    mark,
-    consumer.sessionId,
-    consumer.agentId
-  ).map(toKnownState);
-}
-
-// src/core/types/common.ts
-var PAYLOAD_SCHEMA_VERSION = 1;
-
 // src/core/types/store-records.ts
 var CONSUMER_EXPIRY_MS = 12 * 60 * 60 * 1e3;
 var HOOK_TIMEOUT_MS = 2e3;
 var LEAVING_GRACE_MS = 5 * HOOK_TIMEOUT_MS;
 var WAITERLESS_EXPIRY_MS = 10 * 60 * 1e3;
-
-// src/core/keys/hidden-lockfile.ts
-import { createHash as createHash5 } from "node:crypto";
-import { lstatSync as lstatSync3, readdirSync as readdirSync5, readFileSync as readFileSync10, readlinkSync } from "node:fs";
-import { isAbsolute as isAbsolute7, join as join17 } from "node:path";
-var HIDDEN_LOCKFILE = "node_modules/.package-lock.json";
-var PACKAGE_FOLDERS_ENCODING = "squeal-package-folders/1";
-function staleHiddenLockfile(dir, lockfile) {
-  const listed2 = lockfile === null ? null : packagesIn(lockfile);
-  if (listed2 === null) return "not valid JSON";
-  const lockTime = lstatSync3(join17(dir, HIDDEN_LOCKFILE)).mtimeMs;
-  const folders = packageFolders(dir, workspaces(listed2));
-  const seen = new Set(folders.map((folder) => folder.path));
-  const unlisted2 = folders.filter((folder) => !Object.hasOwn(listed2, folder.path)).map((folder) => folder.path);
-  const newer = folders.filter(
-    (folder) => Object.hasOwn(listed2, folder.path) && folder.mtimeMs > lockTime
-  );
-  const missing = Object.keys(listed2).filter((path) => isInstalledFolder(path) && !seen.has(path));
-  const parts = [
-    ["not listed in it", unlisted2],
-    ["newer than it", newer.map((folder) => folder.path)],
-    ["missing", missing]
-  ];
-  const reasons = parts.filter(([, paths]) => paths.length > 0).map(([label, paths]) => `${label}: ${example(paths)}`);
-  return reasons.length === 0 ? null : reasons.join("; ");
-}
-function packageFoldersFingerprint(dir, lockfile) {
-  const folders = packageFolders(dir, workspaces(lockfile === null ? {} : packagesIn(lockfile)));
-  folders.sort((a, b) => compare(a.path, b.path));
-  const entries = folders.map(
-    ({ path, link }) => link ? [path, "link", readlinkSync(join17(dir, path))] : [path, ...nameAndVersion(dir, path)]
-  );
-  return createHash5("sha256").update(JSON.stringify([PACKAGE_FOLDERS_ENCODING, entries])).digest("hex");
-}
-function parseHiddenLockfile(content) {
-  let parsed2;
-  try {
-    parsed2 = JSON.parse(content.toString("utf8"));
-  } catch {
-    return null;
-  }
-  return isRecord(parsed2) ? parsed2 : {};
-}
-function withoutOwnVersions(lockfile) {
-  const { name: _name, version: _version, ...rest } = lockfile;
-  const own = (path, entry2) => (path === "" || isWorkspace(path)) && isRecord(entry2) ? { ...entry2, version: void 0 } : entry2;
-  const packages = isRecord(rest.packages) ? Object.fromEntries(Object.entries(rest.packages).map(([path, e]) => [path, own(path, e)])) : rest.packages;
-  return JSON.stringify({ ...rest, packages });
-}
-function packagesIn(lockfile) {
-  return isRecord(lockfile.packages) ? lockfile.packages : {};
-}
-function isInstalledFolder(path) {
-  return insideInstall(path) && (path.startsWith("node_modules/") || path.includes("/node_modules/"));
-}
-function insideInstall(path) {
-  return path !== "" && !isAbsolute7(path) && path !== ".." && !path.startsWith("../");
-}
-function isWorkspace(path) {
-  return insideInstall(path) && !isInstalledFolder(path);
-}
-function workspaces(listed2) {
-  return Object.keys(listed2).filter(isWorkspace);
-}
-function packageFolders(dir, workspaceFolders) {
-  const folders = [];
-  const visit = (path, entry2) => {
-    if (!entry2.isSymbolicLink() && !entry2.isDirectory()) return;
-    const link = entry2.isSymbolicLink();
-    folders.push({ path, link, mtimeMs: lstatSync3(join17(dir, path)).mtimeMs });
-    if (!link) walk(`${path}/node_modules`);
-  };
-  const walk = (modules) => {
-    for (const entry2 of entriesOf(join17(dir, modules))) {
-      if (entry2.name.startsWith(".")) continue;
-      const path = `${modules}/${entry2.name}`;
-      if (entry2.name.startsWith("@") && entry2.isDirectory()) {
-        for (const child of entriesOf(join17(dir, path))) visit(`${path}/${child.name}`, child);
-      } else {
-        visit(path, entry2);
-      }
-    }
-  };
-  for (const path of ["", ...workspaceFolders])
-    walk(path === "" ? "node_modules" : `${path}/node_modules`);
-  return folders;
-}
-function entriesOf(path) {
-  try {
-    return readdirSync5(path, { withFileTypes: true });
-  } catch (error) {
-    if (isMissing(error) || error.code === "ENOTDIR") return [];
-    throw error;
-  }
-}
-function nameAndVersion(dir, path) {
-  try {
-    const manifest = JSON.parse(readFileSync10(join17(dir, path, "package.json"), "utf8"));
-    if (!isRecord(manifest)) return [null, null];
-    return [manifest.name ?? null, manifest.version ?? null];
-  } catch {
-    return [null, null];
-  }
-}
-function example(paths) {
-  const [first] = [...paths].sort(compare);
-  return paths.length === 1 ? `${first}` : `${first} and ${paths.length - 1} more`;
-}
-
-// src/core/keys/packages.ts
-import { join as join19, posix as posix6 } from "node:path";
-
-// src/core/keys/package-scans.ts
-import { readdirSync as readdirSync6, readFileSync as readFileSync11 } from "node:fs";
-import { join as join18 } from "node:path";
-var NOT_RUNTIME = [
-  /\.d\.[cm]?ts(?:\.map)?$/,
-  /^package\.json$/,
-  /\.(?:md|markdown|txt)$/i,
-  /^(?:licen[cs]e|readme|changelog|notice|authors|history|copying)(?:[.-].*)?$/i
-];
-var CODE = /\.(?:[cm]?[jt]sx?)$/;
-var DECLARATION = /\.d\.[cm]?ts$/;
-var OPAQUE_REFERENCE = /(["'`])(?:node:)?(?:child_process|worker_threads)\1|(["'`])node:(?:module|cluster)\2|(?:require|\bimport|\bfrom|getBuiltinModule)\s*\(?\s*(["'`])(?:module|cluster)\3/;
-var PackageScans = class {
-  #typesOnly = /* @__PURE__ */ new Map();
-  #opaque = /* @__PURE__ */ new Map();
-  /** Opaque scans done, and the time they took, for measurement. */
-  scanned = 0;
-  scanMs = 0;
-  /** Whether the package at `dir` ships no file Node could load. */
-  typesOnly(identity3, dir) {
-    let known = this.#typesOnly.get(identity3);
-    if (known === void 0) {
-      known = !hasRuntimeFile(dir);
-      this.#typesOnly.set(identity3, known);
-    }
-    return known;
-  }
-  /** Whether the code of the package at `dir` references an opaque builtin. */
-  opaque(identity3, dir) {
-    let known = this.#opaque.get(identity3);
-    if (known === void 0) {
-      const start = performance.now();
-      known = referencesOpaque(dir);
-      this.scanMs += performance.now() - start;
-      this.scanned += 1;
-      this.#opaque.set(identity3, known);
-    }
-    return known;
-  }
-};
-function hasRuntimeFile(dir) {
-  const entries = entriesOf2(dir);
-  if (entries === null) return true;
-  return entries.some((entry2) => {
-    if (entry2.name === "node_modules") return false;
-    if (entry2.isDirectory()) return hasRuntimeFile(join18(dir, entry2.name));
-    return !NOT_RUNTIME.some((pattern) => pattern.test(entry2.name));
-  });
-}
-function referencesOpaque(dir) {
-  const entries = entriesOf2(dir);
-  if (entries === null) return true;
-  return entries.some((entry2) => {
-    if (entry2.name === "node_modules") return false;
-    const path = join18(dir, entry2.name);
-    if (entry2.isDirectory()) return referencesOpaque(path);
-    if (!entry2.isFile() || !CODE.test(entry2.name) || DECLARATION.test(entry2.name)) return false;
-    try {
-      return OPAQUE_REFERENCE.test(readFileSync11(path, "utf8"));
-    } catch {
-      return true;
-    }
-  });
-}
-function entriesOf2(dir) {
-  try {
-    return readdirSync6(dir, { withFileTypes: true });
-  } catch {
-    return null;
-  }
-}
-
-// src/core/keys/packages.ts
-var EDGES = ["dependencies", "optionalDependencies", "peerDependencies"];
-var InstalledGraph = class {
-  /**
-   * `base` is the directory holding `node_modules`, relative to the worktree
-   * root (`""` for the root). `scans` caches the on-disk scans by identity,
-   * so a re-read of an unchanged install scans nothing.
-   */
-  constructor(dir, base, packages, scans = new PackageScans()) {
-    this.dir = dir;
-    this.base = base;
-    this.scans = scans;
-    const entries = {};
-    for (const [location2, entry2] of Object.entries(packages)) {
-      if (isRecord(entry2)) entries[location2] = entry2;
-    }
-    this.#packages = entries;
-  }
-  dir;
-  base;
-  scans;
-  #packages;
-  #closures = /* @__PURE__ */ new Map();
-  /** The location of each installed identity a closure produced. */
-  #locations = /* @__PURE__ */ new Map();
-  /**
-   * The sorted identities of every installed package `imports` can load,
-   * without those in `exclude`.
-   */
-  identities(imports, exclude) {
-    const found2 = /* @__PURE__ */ new Set();
-    const starts = /* @__PURE__ */ new Set();
-    for (const { from, name: name2, manifest } of imports) {
-      const local = this.#local(from);
-      const location2 = local === null ? null : this.#resolve(local, name2);
-      const entry2 = location2 === null ? void 0 : this.#packages[location2];
-      if (location2 === null) found2.add(absent(local ?? from, name2));
-      else if (manifest === true && entry2 !== void 0 && isInstalled(location2)) {
-        found2.add(identityOf(location2, entry2));
-      } else starts.add(location2);
-    }
-    for (const location2 of starts) {
-      for (const identity3 of this.#closure(location2)) found2.add(identity3);
-    }
-    const sorted = [...found2].filter((identity3) => !exclude?.has(identity3));
-    return sorted.sort(compare);
-  }
-  /**
-   * Whether the code of one of `identities`, as `identities()` returned
-   * them, reaches `child_process`, `worker_threads`, `module` or `cluster`
-   * (task 001-109, review wave-11b B3): a package that starts a process or a
-   * worker, or resolves by hand, can load packages its lockfile closure does
-   * not hold. Scanned once per identity.
-   */
-  opaque(identities) {
-    return identities.some((identity3) => {
-      const location2 = this.#locations.get(identity3);
-      return location2 !== void 0 && this.scans.opaque(this.#scanId(identity3), join19(this.dir, location2));
-    });
-  }
-  /** A worktree-relative directory relative to the install, or `null` when outside it. */
-  #local(from) {
-    if (this.base === "") return from;
-    if (from === this.base) return "";
-    return from.startsWith(`${this.base}/`) ? from.slice(this.base.length + 1) : null;
-  }
-  /** The location of `name` looked up from `from`, a link followed to its target. */
-  #resolve(from, name2) {
-    for (let dir = from; ; dir = parent(dir)) {
-      if (!dir.endsWith("node_modules")) {
-        const location2 = dir === "" ? `node_modules/${name2}` : `${dir}/node_modules/${name2}`;
-        const entry2 = this.#packages[location2];
-        if (entry2 !== void 0) {
-          return entry2.link === true && typeof entry2.resolved === "string" ? entry2.resolved : location2;
-        }
-      }
-      if (dir === "") return null;
-    }
-  }
-  /** Identities of `start` and everything it can load, memoized per location. */
-  #closure(start) {
-    const memo = this.#closures.get(start);
-    if (memo !== void 0) return memo;
-    const identities = [];
-    const seen = /* @__PURE__ */ new Set();
-    const stack = [start];
-    for (let location2 = stack.pop(); location2 !== void 0; location2 = stack.pop()) {
-      if (seen.has(location2)) continue;
-      seen.add(location2);
-      const entry2 = this.#packages[location2];
-      if (entry2 === void 0 || !isInstalled(location2)) {
-        identities.push(`workspace:${location2}`);
-        continue;
-      }
-      const identity3 = identityOf(location2, entry2);
-      if (this.scans.typesOnly(this.#scanId(identity3), join19(this.dir, location2))) {
-        identities.push(`${location2}@types-only`);
-        continue;
-      }
-      identities.push(identity3);
-      this.#locations.set(identity3, location2);
-      for (const field of EDGES) {
-        const names3 = entry2[field];
-        if (!isRecord(names3)) continue;
-        for (const name2 of Object.keys(names3)) {
-          const target = this.#resolve(location2, name2);
-          if (target === null) identities.push(absent(location2, name2));
-          else stack.push(target);
-        }
-      }
-    }
-    this.#closures.set(start, identities);
-    return identities;
-  }
-  /** An identity is unique within one install; the install's directory makes it unique across. */
-  #scanId(identity3) {
-    return `${this.dir}\0${identity3}`;
-  }
-};
-function isInstalled(location2) {
-  return location2.startsWith("node_modules/") || location2.includes("/node_modules/");
-}
-function identityOf(location2, entry2) {
-  return `${location2}@${text(entry2.version)}#${text(entry2.integrity ?? entry2.resolved)}`;
-}
-function absent(from, name2) {
-  return `absent:${from}>${name2}`;
-}
-function parent(dir) {
-  const up = posix6.dirname(dir);
-  return up === "." ? "" : up;
-}
-function text(value) {
-  return typeof value === "string" ? value : "";
-}
-function npmReading(dir, base, content, scans) {
-  const hidden = parseHiddenLockfile(content);
-  const stale = staleHiddenLockfile(dir, hidden);
-  if (stale !== null) {
-    return { manager: "npm", stale, folders: packageFoldersFingerprint(dir, hidden), graph: null };
-  }
-  if (hidden === null) return WHOLE;
-  const listed2 = packagesOf(content);
-  const graph = listed2 === null || base === null ? null : new InstalledGraph(dir, base, listed2, scans);
-  return { manager: "npm", stale, text: withoutOwnVersions(hidden), graph };
-}
-var WHOLE = { manager: null, stale: null, text: null, graph: null };
-function packagesOf(content) {
-  try {
-    const parsed2 = JSON.parse(content.toString("utf8"));
-    return isRecord(parsed2) && isRecord(parsed2.packages) ? parsed2.packages : null;
-  } catch {
-    return null;
-  }
-}
-
-// src/core/keys/pnpm-install.ts
-import { createHash as createHash7 } from "node:crypto";
-import { lstatSync as lstatSync4, readdirSync as readdirSync7, readFileSync as readFileSync12, readlinkSync as readlinkSync2 } from "node:fs";
-import { join as join21 } from "node:path";
-
-// src/core/keys/pnpm-graph.ts
-import { join as join20, posix as posix7 } from "node:path";
-
-// src/core/keys/pnpm-lockfile.ts
-import { createHash as createHash6 } from "node:crypto";
-var PNPM_VIRTUAL_STORE = "node_modules/.pnpm";
-var PNPM_LOCKFILE = `${PNPM_VIRTUAL_STORE}/lock.yaml`;
-function withoutLinkedSpecifiers(text2) {
-  const lines = text2.split("\n");
-  return lines.filter((line, at) => !linkedSpecifier(line, lines[at + 1] ?? "")).join("\n");
-}
-function linkedSpecifier(line, next) {
-  const indent = /^( +)specifier: /.exec(line)?.[1];
-  return indent !== void 0 && next.startsWith(`${indent}version: link:`);
-}
-var IMPORTER_FIELDS = /* @__PURE__ */ new Set(["dependencies", "devDependencies", "optionalDependencies"]);
-var SNAPSHOT_FIELDS = /* @__PURE__ */ new Set(["dependencies", "optionalDependencies"]);
-var UNREAD = {
-  root: /* @__PURE__ */ new Set([
-    "settings",
-    "catalogs",
-    "overrides",
-    "packageExtensionsChecksum",
-    "pnpmfileChecksum",
-    "patchedDependencies",
-    "ignoredOptionalDependencies",
-    "time"
-  ]),
-  importers: /* @__PURE__ */ new Set(["dependenciesMeta", "publishDirectory"]),
-  packages: /* @__PURE__ */ new Set([
-    "bundledDependencies",
-    "cpu",
-    "deprecated",
-    "engines",
-    "hasBin",
-    "libc",
-    "name",
-    "os",
-    "peerDependencies",
-    "peerDependenciesMeta",
-    "version"
-  ]),
-  snapshots: /* @__PURE__ */ new Set(["transitivePeerDependencies", "optional", "id"])
-};
-function readPnpmLockfile(text2) {
-  const reader = {
-    importers: /* @__PURE__ */ new Map(),
-    integrity: /* @__PURE__ */ new Map(),
-    snapshots: /* @__PURE__ */ new Map(),
-    version: false,
-    part: null,
-    entry: null,
-    id: "",
-    reading: false,
-    dependency: ""
-  };
-  for (const line of text2.split("\n")) {
-    const indent = /^ */.exec(line)?.[0].length ?? 0;
-    const body = line.slice(indent);
-    if (body === "" || body.startsWith("#")) continue;
-    if (/^\s/.test(body) || indent % 2 !== 0) return null;
-    const known = indent === 0 ? readTopLevel(reader, body) : reader.part === "packages" ? readPackageLine(reader, indent, body) : reader.part === null || readEntryLine(reader, reader.part, indent, body);
-    if (!known) return null;
-  }
-  return lockfileOf(reader);
-}
-function readTopLevel(reader, body) {
-  const pair = pairOf(body);
-  if (pair === null) return false;
-  const [key, value] = pair;
-  if (key === "lockfileVersion") {
-    if (!/^9\.\d+$/.test(value)) return false;
-    reader.version = true;
-  } else if (!UNREAD.root.has(key) && (!isPart(key) || value !== "")) return false;
-  reader.part = isPart(key) ? key : null;
-  [reader.entry, reader.id, reader.reading] = [null, "", false];
-  return true;
-}
-function readPackageLine(reader, indent, body) {
-  if (indent > 4) return true;
-  const pair = pairOf(body);
-  if (pair === null) return false;
-  const [key, value] = pair;
-  if (indent === 2) {
-    if (value !== "") return false;
-    reader.id = key;
-  } else if (key === "resolution") {
-    if (!value.startsWith("{")) return false;
-    const found2 = /^\{(?:.*[ ,])?integrity: ([^\s,}]+)[,}]/.exec(value)?.[1];
-    if (found2 !== void 0) reader.integrity.set(reader.id, found2);
-  } else if (!UNREAD.packages.has(key)) return false;
-  return true;
-}
-function readEntryLine(reader, part, indent, body) {
-  if (indent > 4 && !reader.reading) return true;
-  if (indent > (part === "importers" ? 8 : 6) || body.startsWith("- ")) return false;
-  const pair = pairOf(body);
-  if (pair === null) return false;
-  const [key, value] = pair;
-  if (indent === 2) {
-    if (value !== "" && value !== "{}") return false;
-    reader.entry = /* @__PURE__ */ new Map();
-    reader[part].set(key, reader.entry);
-    reader.reading = false;
-    return true;
-  }
-  const { entry: entry2 } = reader;
-  if (entry2 === null) return false;
-  if (indent === 4) {
-    reader.reading = (part === "importers" ? IMPORTER_FIELDS : SNAPSHOT_FIELDS).has(key);
-    return reader.reading ? value === "" : UNREAD[part].has(key);
-  }
-  if (part === "snapshots") return isRef(value) && setOnce(entry2, key, value);
-  return readDependencyLine(reader, entry2, indent, pair);
-}
-function readDependencyLine(reader, entry2, indent, [key, value]) {
-  if (indent === 6) {
-    if (value !== "") return false;
-    reader.dependency = key;
-    if (!entry2.has(key)) entry2.set(key, "");
-    return true;
-  }
-  if (key === "version") return isRef(value) && setOnce(entry2, reader.dependency, value);
-  return key === "specifier";
-}
-function lockfileOf({ version, importers, integrity, snapshots }) {
-  for (const declared of importers.values()) {
-    for (const ref2 of declared.values()) if (ref2 === "") return null;
-  }
-  return version && importers.has(".") ? { importers, integrity, snapshots } : null;
-}
-function isPart(key) {
-  return key === "importers" || key === "packages" || key === "snapshots";
-}
-function isRef(value) {
-  return value !== "" && !value.startsWith("{") && !value.startsWith("[");
-}
-function setOnce(map, name2, value) {
-  const known = map.get(name2);
-  if (known !== void 0 && known !== "" && known !== value) return false;
-  map.set(name2, value);
-  return true;
-}
-function pairOf(body) {
-  let key;
-  let rest;
-  if (body.startsWith("'")) {
-    const quoted2 = singleQuoted(body);
-    if (quoted2 === null) return null;
-    [key, rest] = quoted2;
-  } else {
-    const at = body.search(/:(?: |$)/);
-    if (at <= 0 || body.startsWith('"')) return null;
-    key = body.slice(0, at);
-    rest = body.slice(at);
-  }
-  if (rest !== ":" && !rest.startsWith(": ")) return null;
-  const value = rest.slice(1).trim();
-  if (value.startsWith('"')) return null;
-  if (!value.startsWith("'")) return [key, value];
-  const quoted = singleQuoted(value);
-  return quoted === null || quoted[1] !== "" ? null : [key, quoted[0]];
-}
-function singleQuoted(text2) {
-  const quoted = /^'((?:[^']|'')*)'/.exec(text2);
-  const [all, inner] = quoted ?? [];
-  return all === void 0 || inner === void 0 ? null : [inner.replaceAll("''", "'"), text2.slice(all.length)];
-}
-function pnpmFolderName(id, max) {
-  let name2 = id.replace(/[\\/:*?"<>|#]/g, "+");
-  if (name2.includes("(")) name2 = name2.replace(/\)$/, "").replace(/\)\(|\(|\)/g, "_");
-  if (name2.length > max || name2 !== name2.toLowerCase() && !name2.startsWith("file+")) {
-    const digest = createHash6("sha256").update(name2).digest("hex");
-    return `${name2.slice(0, max - 33)}_${digest.slice(0, 32)}`;
-  }
-  return name2;
-}
-
-// src/core/keys/pnpm-graph.ts
-var FOLDER_MAX_LENGTH = 120;
-var PnpmGraph = class {
-  /**
-   * `base` is the directory holding `node_modules`, relative to the worktree
-   * root (`""` for the root); `modules` is `.modules.yaml` as parsed JSON.
-   * `scans` caches the on-disk scans by identity.
-   */
-  constructor(dir, base, lockfile, modules, scans = new PackageScans()) {
-    this.dir = dir;
-    this.base = base;
-    this.lockfile = lockfile;
-    this.scans = scans;
-    const max = modules.virtualStoreDirMaxLength;
-    const length = typeof max === "number" ? max : FOLDER_MAX_LENGTH;
-    const folders = /* @__PURE__ */ new Map();
-    for (const id of lockfile.snapshots.keys()) {
-      const folder = pnpmFolderName(id, length);
-      folders.set(id, folder);
-      this.#snapshotOf.set(folder, id);
-    }
-    this.folders = folders;
-    const skipped = Array.isArray(modules.skipped) ? modules.skipped : [];
-    this.skipped = new Set(skipped.filter((id) => typeof id === "string"));
-    const publicHoisted = /* @__PURE__ */ new Map();
-    const privateHoisted = /* @__PURE__ */ new Map();
-    const hoisted = isRecord(modules.hoistedDependencies) ? modules.hoistedDependencies : {};
-    for (const [id, aliases] of Object.entries(hoisted)) {
-      if (!isRecord(aliases)) continue;
-      for (const [alias, kind] of Object.entries(aliases)) {
-        if (kind === "public") publicHoisted.set(alias, id);
-        else if (kind === "private") privateHoisted.set(alias, id);
-      }
-    }
-    this.publicHoisted = publicHoisted;
-    this.privateHoisted = privateHoisted;
-  }
-  dir;
-  base;
-  lockfile;
-  scans;
-  /** The `.pnpm` folder of each snapshot, by id. */
-  folders;
-  /** Snapshots `.modules.yaml` lists as skipped: optional packages pnpm did not install. */
-  skipped;
-  /** The snapshot each publicly hoisted name at the root links to. */
-  publicHoisted;
-  /** The snapshot each privately hoisted name in `.pnpm/node_modules` links to. */
-  privateHoisted;
-  #snapshotOf = /* @__PURE__ */ new Map();
-  #closures = /* @__PURE__ */ new Map();
-  /** The package folder of each installed identity a closure produced. */
-  #packageFolders = /* @__PURE__ */ new Map();
-  /** The sorted identities of every installed package `imports` can load, without those in `exclude`. */
-  identities(imports, exclude) {
-    const found2 = /* @__PURE__ */ new Set();
-    const starts = /* @__PURE__ */ new Set();
-    for (const { from, name: name2, manifest } of imports) {
-      const local = this.#local(from);
-      const targets = local === null ? [] : this.#resolve(local, name2);
-      if (targets.length === 0) found2.add(`absent:${local ?? from}>${name2}`);
-      for (const target of targets) {
-        if (isMarker(target)) found2.add(target);
-        else if (manifest === true) found2.add(this.#identity(target));
-        else starts.add(target);
-      }
-    }
-    for (const id of starts) {
-      for (const identity3 of this.#closure(id)) found2.add(identity3);
-    }
-    return [...found2].filter((identity3) => !exclude?.has(identity3)).sort(compare);
-  }
-  /**
-   * Whether one of `identities`, as `identities()` returned them, is a
-   * folder no snapshot names, a snapshot without an integrity, or a package
-   * whose code reaches `child_process`, `worker_threads`, `module` or
-   * `cluster` (task 001-109). Scanned once per identity.
-   */
-  opaque(identities) {
-    return identities.some((identity3) => {
-      if (identity3.startsWith("unknown:") || identity3.startsWith("nointegrity:")) return true;
-      const folder = this.#packageFolders.get(identity3);
-      return folder !== void 0 && this.scans.opaque(this.#scanId(identity3), join20(this.dir, folder));
-    });
-  }
-  /** A worktree-relative directory relative to the install, or `null` when outside it. */
-  #local(from) {
-    const prefix = this.base === "" ? "" : `${this.base}/`;
-    if (from === this.base) return "";
-    return from.startsWith(prefix) ? from.slice(prefix.length) : null;
-  }
-  /**
-   * What `name` resolves to from `from`: the skipped packages Node walks
-   * past, then the snapshot id or marker it finds; empty when absent.
-   */
-  #resolve(from, name2) {
-    const store = `${PNPM_VIRTUAL_STORE}/`;
-    if (!from.startsWith(store)) return this.#walk(this.#fromImporters(from, name2));
-    const folder = from.slice(store.length).split("/")[0] ?? "";
-    const id = this.#snapshotOf.get(folder);
-    if (id === void 0) return [`unknown:${folder}`];
-    return nameOf(id) === name2 ? [id] : this.#walk(this.#fromFolder(id, name2));
-  }
-  /** The candidates of a walk up to the first one pnpm installed: the skipped ones, then it. */
-  #walk(candidates) {
-    const found2 = [];
-    for (const candidate of candidates) {
-      if (candidate === void 0) continue;
-      found2.push(candidate);
-      if (!this.skipped.has(candidate)) break;
-    }
-    return found2;
-  }
-  /** Node's walk from snapshot `id`'s folder: its edges, pnpm's private hoisting, then the root. */
-  *#fromFolder(id, name2) {
-    const ref2 = this.lockfile.snapshots.get(id)?.get(name2);
-    yield ref2 === void 0 ? void 0 : childOf(name2, ref2);
-    yield this.privateHoisted.get(name2);
-    yield* this.#fromImporters("", name2);
-  }
-  /**
-   * Node's walk from a project directory: pnpm creates `node_modules` only
-   * in importers, the root's with the names it hoists publicly.
-   */
-  *#fromImporters(from, name2) {
-    for (let dir = from; ; dir = parent(dir)) {
-      const ref2 = this.lockfile.importers.get(dir === "" ? "." : dir)?.get(name2);
-      if (ref2?.startsWith("link:")) yield workspace(dir, ref2);
-      else if (ref2 !== void 0) yield childOf(name2, ref2);
-      if (dir === "") {
-        yield this.publicHoisted.get(name2);
-        return;
-      }
-    }
-  }
-  /** `<id>#<integrity>` and its sorted edges, or a marker the closure does not expand. */
-  #identity(id) {
-    const base = this.#base(id);
-    if (!base.startsWith(`${id}#`)) return base;
-    const edges = [...this.lockfile.snapshots.get(id) ?? []].map(
-      ([name2, ref2]) => this.#typesOnly(childOf(name2, ref2)) ? `${name2}@types-only` : `${name2}@${ref2}`
-    );
-    return edges.length === 0 ? base : `${base}>${edges.sort(compare).join(",")}`;
-  }
-  /** `<id>#<integrity>`, or a marker: no such snapshot, no integrity, or skipped. */
-  #base(id) {
-    if (!this.lockfile.snapshots.has(id)) return `unknown:${id}`;
-    const integrity = this.lockfile.integrity.get(id.replace(/\(.*$/, ""));
-    if (integrity === void 0) return `nointegrity:${id}`;
-    return this.skipped.has(id) ? `skipped:${id}#${integrity}` : `${id}#${integrity}`;
-  }
-  /** Whether `id` is an installed snapshot whose package has no runtime file (task 001-109). */
-  #typesOnly(id) {
-    const base = this.#base(id);
-    return base.startsWith(`${id}#`) && this.scans.typesOnly(this.#scanId(base), join20(this.dir, this.#folderOf(id)));
-  }
-  /** The package folder of snapshot `id`, relative to the install. */
-  #folderOf(id) {
-    return `${PNPM_VIRTUAL_STORE}/${this.folders.get(id)}/node_modules/${nameOf(id)}`;
-  }
-  /** Identities of `start` and everything it can load, memoized per snapshot. */
-  #closure(start) {
-    const memo = this.#closures.get(start);
-    if (memo !== void 0) return memo;
-    const identities = [];
-    const seen = /* @__PURE__ */ new Set();
-    const stack = [start];
-    for (let id = stack.pop(); id !== void 0; id = stack.pop()) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const base = isMarker(id) ? id : this.#base(id);
-      if (!base.startsWith(`${id}#`)) {
-        identities.push(base);
-        continue;
-      }
-      if (this.#typesOnly(id)) {
-        identities.push(`${nameOf(id)}@types-only`);
-        continue;
-      }
-      const identity3 = this.#identity(id);
-      identities.push(identity3);
-      this.#packageFolders.set(identity3, this.#folderOf(id));
-      for (const name2 of this.lockfile.snapshots.get(id)?.keys() ?? [])
-        stack.push(...this.#walk(this.#fromFolder(id, name2)));
-    }
-    this.#closures.set(start, identities);
-    return identities;
-  }
-  /** An identity is unique within one install; the install's directory makes it unique across. */
-  #scanId(identity3) {
-    return `${this.dir}\0${identity3}`;
-  }
-};
-function isMarker(target) {
-  return target.startsWith("workspace:") || target.startsWith("unknown:");
-}
-function nameOf(id) {
-  return id.slice(0, id.indexOf("@", 1));
-}
-function childOf(name2, ref2) {
-  if (ref2.startsWith("link:")) return workspace("", ref2);
-  return ref2.replace(/\(.*$/, "").indexOf("@", 1) > 0 ? ref2 : `${name2}@${ref2}`;
-}
-function workspace(dir, ref2) {
-  return `workspace:${posix7.normalize(posix7.join(dir, ref2.slice("link:".length)))}`;
-}
-
-// src/core/keys/pnpm-install.ts
-var PNPM_MODULES = "node_modules/.modules.yaml";
-var PACKAGE_FOLDERS_ENCODING2 = "squeal-pnpm-package-folders/1";
-function readPnpmInstall(dir, base, text2, scans) {
-  const modules = layoutOf(dir);
-  if (modules === null) return null;
-  const lockfile = readPnpmLockfile(text2);
-  if (lockfile === null) return null;
-  const graph = new PnpmGraph(dir, base, lockfile, modules, scans);
-  const stale = stalePnpmLockfile(dir, graph);
-  if (stale === null) return { graph, stale };
-  return {
-    graph: null,
-    stale,
-    folders: pnpmPackageFoldersFingerprint(dir, lockfile.importers.keys())
-  };
-}
-function pnpmReading(dir, base, content, scans) {
-  const text2 = content.toString("utf8");
-  const install = base === null ? null : readPnpmInstall(dir, base, text2, scans);
-  if (install !== null && install.stale !== null) {
-    return { manager: "pnpm", stale: install.stale, folders: install.folders, graph: null };
-  }
-  const graph = install?.graph ?? null;
-  return { manager: "pnpm", stale: null, text: withoutLinkedSpecifiers(text2), graph };
-}
-function layoutOf(dir) {
-  let modules;
-  try {
-    modules = JSON.parse(readFileSync12(join21(dir, PNPM_MODULES), "utf8"));
-  } catch {
-    return null;
-  }
-  if (!isRecord(modules) || modules.nodeLinker !== "isolated") return null;
-  if (modules.virtualStoreDir !== ".pnpm" || modules.enableGlobalVirtualStore === true) return null;
-  return modules;
-}
-function stalePnpmLockfile(dir, graph) {
-  const lockTime = lstatSync4(join21(dir, PNPM_LOCKFILE)).mtimeMs;
-  const stale = { unlisted: [], newer: [], missing: [], installed: [] };
-  checkVirtualStore(dir, graph, lockTime, stale);
-  checkImporters(dir, graph, lockTime, stale);
-  const parts = [
-    ["not listed in it", stale.unlisted],
-    ["newer than it", stale.newer],
-    ["missing", stale.missing],
-    ["installed though skipped", stale.installed]
-  ];
-  const reasons = parts.filter(([, paths]) => paths.length > 0).map(([label, paths]) => `${label}: ${example2(paths)}`);
-  return reasons.length === 0 ? null : reasons.join("; ");
-}
-function checkVirtualStore(dir, graph, lockTime, stale) {
-  for (const [id, folder] of graph.folders) {
-    if (graph.skipped.has(id)) continue;
-    const modules = `${PNPM_VIRTUAL_STORE}/${folder}/node_modules`;
-    const path = `${modules}/${id.slice(0, id.indexOf("@", 1))}`;
-    const stat = lstatSync4(join21(dir, path), { throwIfNoEntry: false });
-    if (stat === void 0) stale.missing.push(path);
-    else if (stat.mtimeMs > lockTime) stale.newer.push(path);
-    for (const [name2, ref2] of graph.lockfile.snapshots.get(id) ?? []) {
-      const edge = `${modules}/${name2}`;
-      expectLink(graph, stale, edge, childOf(name2, ref2), exists(dir, edge));
-    }
-  }
-  for (const [alias, id] of graph.privateHoisted) {
-    const path = `${PNPM_VIRTUAL_STORE}/node_modules/${alias}`;
-    expectLink(graph, stale, path, id, exists(dir, path));
-  }
-}
-function checkImporters(dir, graph, lockTime, stale) {
-  for (const [importer, declared] of graph.lockfile.importers) {
-    const modules = importer === "." ? "node_modules" : `${importer}/node_modules`;
-    const present = new Set(namesIn(join21(dir, modules)));
-    for (const name2 of present) {
-      const path = `${modules}/${name2}`;
-      if (!declared.has(name2) && !(importer === "." && graph.publicHoisted.has(name2))) {
-        stale.unlisted.push(path);
-      } else if (lstatSync4(join21(dir, path)).mtimeMs > lockTime) stale.newer.push(path);
-    }
-    const links = new Map([...declared].map(([name2, ref2]) => [name2, childOf(name2, ref2)]));
-    for (const [alias, id] of importer === "." ? graph.publicHoisted : []) {
-      const own = links.get(alias);
-      if (own === void 0 || graph.skipped.has(own)) links.set(alias, id);
-    }
-    for (const [name2, target] of links) {
-      expectLink(graph, stale, `${modules}/${name2}`, target, present.has(name2));
-    }
-  }
-}
-function expectLink(graph, stale, path, target, there) {
-  if (graph.skipped.has(target)) {
-    if (there) stale.installed.push(path);
-  } else if (!there) stale.missing.push(path);
-}
-function exists(dir, path) {
-  return lstatSync4(join21(dir, path), { throwIfNoEntry: false }) !== void 0;
-}
-function pnpmPackageFoldersFingerprint(dir, importers) {
-  const roots = /* @__PURE__ */ new Set(["node_modules", `${PNPM_VIRTUAL_STORE}/node_modules`]);
-  for (const importer of importers)
-    roots.add(importer === "." ? "node_modules" : `${importer}/node_modules`);
-  for (const folder of entriesOf3(join21(dir, PNPM_VIRTUAL_STORE))) {
-    if (folder.isDirectory() && folder.name !== "node_modules") {
-      roots.add(`${PNPM_VIRTUAL_STORE}/${folder.name}/node_modules`);
-    }
-  }
-  const entries = [];
-  const walk = (at) => {
-    for (const name2 of namesIn(join21(dir, at))) {
-      const path = `${at}/${name2}`;
-      const link = lstatSync4(join21(dir, path)).isSymbolicLink();
-      entries.push(
-        link ? [path, "link", readlinkSync2(join21(dir, path))] : [path, ...manifestOf(dir, path)]
-      );
-      if (!link) walk(`${path}/node_modules`);
-    }
-  };
-  for (const at of [...roots].sort(compare)) walk(at);
-  return createHash7("sha256").update(JSON.stringify([PACKAGE_FOLDERS_ENCODING2, entries])).digest("hex");
-}
-function namesIn(modules) {
-  const names3 = [];
-  for (const entry2 of entriesOf3(modules)) {
-    if (entry2.name.startsWith(".")) continue;
-    if (entry2.name.startsWith("@") && entry2.isDirectory()) {
-      for (const child of entriesOf3(join21(modules, entry2.name)))
-        names3.push(`${entry2.name}/${child.name}`);
-    } else names3.push(entry2.name);
-  }
-  return names3.sort(compare);
-}
-function entriesOf3(path) {
-  try {
-    return readdirSync7(path, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-}
-function manifestOf(dir, path) {
-  try {
-    const manifest = JSON.parse(readFileSync12(join21(dir, path, "package.json"), "utf8"));
-    return isRecord(manifest) ? [manifest.name ?? null, manifest.version ?? null] : [null, null];
-  } catch {
-    return [null, null];
-  }
-}
-function example2(paths) {
-  const [first] = [...paths].sort(compare);
-  return paths.length === 1 ? `${first}` : `${first} and ${paths.length - 1} more`;
-}
-
-// src/core/keys/environment.ts
-function coreEnvironmentInputs(options) {
-  const source = options.env ?? process.env;
-  const env = {};
-  for (const name2 of [...options.allowlist].sort(compare)) {
-    const value = source[name2];
-    if (value !== void 0) env[name2] = value;
-  }
-  return {
-    squealVersion: options.squealVersion,
-    nodeVersion: process.version,
-    platform: process.platform,
-    arch: process.arch,
-    installedDependencies: options.installedDependencies,
-    env
-  };
-}
-var LOCKFILES2 = [
-  { path: HIDDEN_LOCKFILE, patches: "patches", read: npmReading },
-  { path: "node_modules/.yarn-state.yml", patches: null },
-  { path: ".pnp.cjs", patches: ".yarn/patches" },
-  { path: ".pnp.js", patches: ".yarn/patches" },
-  { path: "node_modules/.yarn-integrity", patches: "patches" },
-  { path: PNPM_LOCKFILE, patches: null, read: pnpmReading },
-  { path: ".rush/temp/shrinkwrap-deps.json", patches: null },
-  { path: "bun.lock", patches: "patches" },
-  { path: "bun.lockb", patches: "patches" }
-];
-function isInstalledLockfile(path) {
-  return LOCKFILES2.some((format) => path === format.path || path.endsWith(`/${format.path}`));
-}
-
-// src/core/slow/state.ts
-function slowTierMetaKey(worktreeId) {
-  return worktreeMetaKey("slowTier", worktreeId);
-}
-function readSlowActivity(store, worktreeId) {
-  const raw = store.meta.get(slowTierMetaKey(worktreeId));
-  if (raw === null) return null;
-  try {
-    return toSlowActivity(JSON.parse(raw)) ?? null;
-  } catch {
-    return null;
-  }
-}
-function groupTiersMetaKey(worktreeId) {
-  return worktreeMetaKey("groupTiers", worktreeId);
-}
-function readGroupActivities(store, worktreeId) {
-  const entries = groupEntries(store.meta.get(groupTiersMetaKey(worktreeId)));
-  return (group) => toSlowActivity(entries[group] ?? null) ?? null;
-}
-function groupEntries(raw) {
-  if (raw === null) return {};
-  try {
-    const value = JSON.parse(raw);
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
-  } catch {
-    return {};
-  }
-}
-var WAITS = /* @__PURE__ */ new Set(["fast", "idle", "slot", "pool", "load"]);
-var SLOT_WAITS = /* @__PURE__ */ new Set(["held", "turn", "in use", "free"]);
-function slotAtOf(value) {
-  if (typeof value !== "object" || value === null) return void 0;
-  const { dir, permits } = value;
-  if (typeof dir !== "string" || typeof permits !== "number" || !(permits >= 1)) return void 0;
-  return { dir, permits };
-}
-function toSlowActivity(value) {
-  if (value === null) return null;
-  if (typeof value !== "object") return void 0;
-  const v = value;
-  if (v.kind === "waiting" && WAITS.has(v.for)) {
-    const wait = v.for;
-    const slot2 = wait === "slot" && SLOT_WAITS.has(v.slot) ? v.slot : void 0;
-    const at = slot2 === void 0 ? void 0 : slotAtOf(v.slotAt);
-    return {
-      kind: "waiting",
-      for: wait,
-      ...slot2 === void 0 ? {} : { slot: slot2 },
-      ...at === void 0 ? {} : { slotAt: at }
-    };
-  }
-  if (v.kind === "running" && typeof v.path === "string" && typeof v.since === "number") {
-    const last = typeof v.lastDurationMs === "number" ? v.lastDurationMs : null;
-    const paths = Array.isArray(v.paths) ? v.paths : [];
-    const several = paths.length > 1 && paths.every((p) => typeof p === "string");
-    return {
-      kind: "running",
-      path: v.path,
-      ...several ? { paths } : {},
-      since: v.since,
-      lastDurationMs: last
-    };
-  }
-  return void 0;
-}
-function failureKeysMetaKey(worktreeId) {
-  return worktreeMetaKey("failureKeys", worktreeId);
-}
-function readFailureKeys(store, worktreeId) {
-  const raw = store.meta.get(failureKeysMetaKey(worktreeId));
-  if (raw === null) return /* @__PURE__ */ new Map();
-  try {
-    const value = JSON.parse(raw);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return /* @__PURE__ */ new Map();
-    return new Map(
-      Object.entries(value).filter(
-        (entry2) => typeof entry2[1] === "string"
-      )
-    );
-  } catch {
-    return /* @__PURE__ */ new Map();
-  }
-}
-
-// src/core/state/flaky.ts
-var FLAKY_META_KEY = "flaky-checks";
-function readFlakyNotes(store) {
-  const raw = store.meta.get(FLAKY_META_KEY);
-  if (raw === null) return /* @__PURE__ */ new Map();
-  try {
-    const value = JSON.parse(raw);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return /* @__PURE__ */ new Map();
-    return new Map(
-      Object.entries(value).filter((entry2) => isNote(entry2[1]))
-    );
-  } catch {
-    return /* @__PURE__ */ new Map();
-  }
-}
-var OUTCOMES6 = /* @__PURE__ */ new Set(["pass", "fail"]);
-function isNote(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value;
-  return typeof v.key === "string" && OUTCOMES6.has(v.from) && OUTCOMES6.has(v.to) && typeof v.fromWorktreeId === "string" && typeof v.toWorktreeId === "string" && typeof v.at === "number" && (v.failure === void 0 || typeof v.failure === "string");
-}
-var NO_EARLIER_PASS_TEXT = "no pass at these inputs is on record before";
-function flakyText(note) {
-  const flip = `flaky: ${note.from.toUpperCase()} -> ${note.to.toUpperCase()} under the same tracked inputs`;
-  return note.noEarlierPass === true ? `${flip}; ${NO_EARLIER_PASS_TEXT} the FAIL, so the flakiness may be new with the changed files it reads` : flip;
-}
-var FLAKY_INPUTS_TEXT = "A file a test reads that Squeal does not track can differ between the two runs; `inputs` in squeal.config.json declares such a file.";
-
-// src/core/scheduler/install-wait.ts
-function awaitingInstallMetaKey(worktreeId) {
-  return worktreeMetaKey("awaitingInstall", worktreeId);
-}
-function installCommandMetaKey(worktreeId) {
-  return worktreeMetaKey("installCommand", worktreeId);
-}
-function readInstallWait(store, worktreeId) {
-  const workspaces2 = parseWorkspaces(store.meta.get(awaitingInstallMetaKey(worktreeId)));
-  if (workspaces2 === null) return null;
-  const command = store.meta.get(installCommandMetaKey(worktreeId));
-  return { workspaces: workspaces2, command: command === "" ? null : command };
-}
-function parseWorkspaces(raw) {
-  if (raw === "true") return [];
-  if (raw === null || !raw.startsWith("[")) return null;
-  try {
-    const parsed2 = JSON.parse(raw);
-    return Array.isArray(parsed2) ? parsed2.filter((p) => typeof p === "string") : null;
-  } catch {
-    return null;
-  }
-}
-
-// src/core/scheduler/refined.ts
-function refinedMetaKey(worktreeId) {
-  return worktreeMetaKey("refined", worktreeId);
-}
-function readRefined(store, worktreeId) {
-  const raw = store.meta.get(refinedMetaKey(worktreeId));
-  const value = raw === null ? Number.NaN : Number(raw);
-  return Number.isInteger(value) ? value : null;
-}
-function isRefined(store, worktreeId, revision) {
-  return covers(readRefined(store, worktreeId), revision);
-}
-function covers(refined, revision) {
-  return refined === null || revision <= refined;
-}
-
-// src/core/commit/report.ts
-var isFailedReport = (report) => "failed" in report;
-var isCount = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-function countsOf2(raw, keys) {
-  if (typeof raw !== "object" || raw === null) return null;
-  const value = raw;
-  return keys.every((key) => isCount(value[key])) ? value : null;
-}
-var TEST_KEYS = ["files", "failures", "notDetermined", "running", "unknown"];
-var LINT_KEYS = ["findings", "notDetermined", "running"];
-function parseCommitReport(raw) {
-  if (typeof raw !== "object" || raw === null) return null;
-  const value = raw;
-  const { commit, revision, at } = value;
-  if (typeof commit !== "string" || !isCount(revision) || !isCount(at)) return null;
-  const base = { commit, revision, at };
-  if (typeof value.failed === "string") return { ...base, failed: value.failed };
-  const tests2 = countsOf2(value.tests, TEST_KEYS);
-  if (tests2 === null) return null;
-  const pick = (counts, keys) => Object.fromEntries(keys.map((key) => [key, counts[key]]));
-  const lint2 = value.lint === void 0 ? void 0 : lintOf(value.lint);
-  if (lint2 === null) return null;
-  const waiting = waitingOf(value.waiting);
-  const { from } = value;
-  const { untracked, unanswered, notDeterminedFiles } = value.tests;
-  const files2 = notDeterminedOf(notDeterminedFiles);
-  return {
-    ...base,
-    ...typeof from === "string" ? { from } : {},
-    tests: {
-      ...pick(tests2, TEST_KEYS),
-      ...isCount(untracked) && untracked > 0 ? { untracked } : {},
-      ...isCount(unanswered) && unanswered > 0 ? { unanswered } : {},
-      ...files2.length > 0 ? { notDeterminedFiles: files2 } : {}
-    },
-    ...lint2 === void 0 ? {} : { lint: lint2 },
-    ...waiting === null ? {} : { waiting },
-    ...value.updated === true ? { updated: true } : {}
-  };
-}
-var isText = (value) => typeof value === "string";
-var TOOL_KEYS = ["files", ...LINT_KEYS];
-function lintOf(raw) {
-  const counts = countsOf2(raw, LINT_KEYS);
-  if (counts === null) return null;
-  const { tools: tools2, notRun: notRun2 } = raw;
-  const own = Array.isArray(tools2) ? tools2.flatMap((entry2) => {
-    const tool = countsOf2(entry2, TOOL_KEYS);
-    const name2 = entry2?.tool;
-    if (tool === null || !isText(name2)) return [];
-    const { unlisted: unlisted2 } = entry2;
-    return [
-      {
-        tool: name2,
-        ...Object.fromEntries(TOOL_KEYS.map((k) => [k, tool[k]])),
-        ...isCount(unlisted2) && unlisted2 > 0 ? { unlisted: unlisted2 } : {}
-      }
-    ];
-  }) : null;
-  return {
-    findings: counts.findings,
-    notDetermined: counts.notDetermined,
-    running: counts.running,
-    ...own === null ? {} : { tools: own },
-    ...isText(notRun2) ? { notRun: notRun2 } : {}
-  };
-}
-function entriesOf4(raw, keys) {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((entry2) => {
-    if (typeof entry2 !== "object" || entry2 === null) return [];
-    const value = entry2;
-    if (!keys.every((key) => isText(value[key]))) return [];
-    return [Object.fromEntries(keys.map((key) => [key, value[key]]))];
-  });
-}
-function waitingOf(raw) {
-  if (typeof raw !== "object" || raw === null) return null;
-  const value = raw;
-  const tests2 = entriesOf4(value.tests, ["project", "path", "key"]);
-  const lint2 = entriesOf4(value.lint, ["tool", "path", "blob"]);
-  return tests2.length === 0 && lint2.length === 0 ? null : { tests: tests2, lint: lint2 };
-}
-function notDeterminedOf(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((entry2) => {
-    if (typeof entry2 !== "object" || entry2 === null) return [];
-    const { project, path, through, more, deleted, unanswered } = entry2;
-    if (!isText(project) || !isText(path)) return [];
-    if (!Array.isArray(through) || !through.every(isText)) return [];
-    const silent = Array.isArray(unanswered) ? through.filter((p) => unanswered.includes(p)) : [];
-    return [
-      {
-        project,
-        path,
-        through: [...through],
-        ...isCount(more) && more > 0 ? { more } : {},
-        ...deleted === true ? { deleted: true } : {},
-        ...silent.length > 0 ? { unanswered: silent } : {}
-      }
-    ];
-  });
-}
-
-// src/core/commit/store.ts
-function commitReportsMetaKey(worktreeId) {
-  return worktreeMetaKey("commitReports", worktreeId);
-}
-function readCommitReports(meta, worktreeId) {
-  const raw = meta.get(commitReportsMetaKey(worktreeId));
-  if (raw === null) return null;
-  try {
-    const value = JSON.parse(raw);
-    if (typeof value.seen !== "string" || !Array.isArray(value.reports)) return null;
-    const reports = value.reports.flatMap((r) => parseCommitReport(r) ?? []);
-    return { seen: value.seen, reports };
-  } catch {
-    return null;
-  }
-}
-function readCommitReport(meta, worktreeId, commit) {
-  return readCommitReports(meta, worktreeId)?.reports.find((r) => r.commit === commit) ?? null;
-}
-function newestCommitReport(meta, worktreeId) {
-  return readCommitReports(meta, worktreeId)?.reports[0] ?? null;
-}
-
-// src/core/commit/text.ts
-var commitText = (commit) => commit.slice(0, 7);
-function commitReportText(report) {
-  const head = `Commit ${commitText(report.commit)}`;
-  if (isFailedReport(report)) return `${head}: no report (${report.failed})`;
-  const { tests: tests2, lint: lint2 } = report;
-  const parts = [plural(tests2.failures, "known failure")];
-  if (lint2 !== void 0) parts.push(...lintParts(lint2));
-  const untracked = Math.min(tests2.untracked ?? 0, tests2.notDetermined);
-  const unanswered = Math.min(tests2.unanswered ?? 0, tests2.notDetermined - untracked);
-  const unstaged = tests2.notDetermined - untracked - unanswered;
-  if (unstaged > 0) {
-    parts.push(`${plural(unstaged, "test file")} not determined (unstaged changes)`);
-  }
-  if (untracked > 0) {
-    parts.push(`${plural(untracked, "test file")} not determined (untracked files)`);
-  }
-  if (unanswered > 0) {
-    parts.push(`${plural(unanswered, "test file")} not determined (git did not answer)`);
-  }
-  if (tests2.running > 0) parts.push(`${plural(tests2.running, "test file")} still running`);
-  if (tests2.unknown > 0) parts.push(`${plural(tests2.unknown, "test file")} unknown`);
-  return `${head}: ${parts.join("; ")}`;
-}
-function lintParts(lint2) {
-  if (lint2.tools === void 0) return [legacyLint(lint2)];
-  if (lint2.tools.length === 0) return [`lint not run (${lint2.notRun ?? "no tool checked a file"})`];
-  return lint2.tools.map(toolPart);
-}
-function toolPart(counts) {
-  const { tool, files: files2, findings, notDetermined, running, unlisted: unlisted2 = 0 } = counts;
-  const listed2 = unlisted2 > 0 ? "listed file" : "file";
-  const of = `of ${plural(files2, listed2)}`;
-  const complete = files2 - notDetermined - running;
-  if (complete === files2 && unlisted2 === 0) {
-    return `lint (${tool}): ${plural(findings, "finding")} in ${files2} ${of}`;
-  }
-  const open2 = [];
-  if (unlisted2 > 0) open2.push(`${plural(unlisted2, "changed file")} not listed yet`);
-  if (running > 0) open2.push(`${running} ${of} still running`);
-  if (notDetermined > 0) {
-    open2.push(`${notDetermined}${running > 0 ? "" : ` ${of}`} not determined`);
-  }
-  if (complete > 0) {
-    const where3 = complete === files2 ? `${files2} ${of}` : `the other ${complete}`;
-    open2.push(`${plural(findings, "finding")} in ${where3}`);
-  }
-  return `lint (${tool}): ${open2.join(", ")}`;
-}
-function legacyLint({ findings, notDetermined, running }) {
-  const more = [
-    ...notDetermined > 0 ? [`${plural(notDetermined, "file")} not determined`] : [],
-    ...running > 0 ? [`${plural(running, "file")} still running`] : []
-  ];
-  return [`lint ${plural(findings, "finding")}`, ...more].join(", ");
-}
-function commitLine(report) {
-  const line = { commit: report.commit, text: commitReportText(report) };
-  if (isFailedReport(report)) return line;
-  const { notDetermined: count2, notDeterminedFiles: files2 = [] } = report.tests;
-  return count2 > 0 && files2.length > 0 ? { ...line, notDetermined: { count: count2, files: files2 } } : line;
-}
-
-// src/core/scheduler/checkpoint-progress.ts
-function checkpointMetaKey(worktreeId) {
-  return worktreeMetaKey("checkpoint", worktreeId);
-}
-function readCheckpointProgress(store, worktreeId) {
-  const raw = store.meta.get(checkpointMetaKey(worktreeId));
-  if (raw === null || !raw.startsWith("{")) return null;
-  try {
-    const value = JSON.parse(raw);
-    const numbers = [value.revision, value.startedAt, value.done, value.total];
-    if (typeof value.id !== "string" || numbers.some((n) => typeof n !== "number")) return null;
-    if (value.kind !== "run-all" && value.kind !== "baseline") return null;
-    const owed2 = value.owed;
-    const lists = owed2 === void 0 ? [] : [owed2.ids, owed2.remaining, owed2.strict];
-    if (!lists.every(Array.isArray)) return null;
-    return value;
-  } catch {
-    return null;
-  }
-}
-
-// src/core/daemon/client.ts
-import { statSync as statSync6 } from "node:fs";
-import { createConnection } from "node:net";
-function endpointAt(socketPath) {
-  try {
-    const { dev, ino, ctimeNs, birthtimeNs } = statSync6(socketPath, { bigint: true });
-    return { dev, ino, ctimeNs, birthtimeNs };
-  } catch {
-    return null;
-  }
-}
-function sameEndpoint(a, b) {
-  return a !== null && a.dev === b.dev && a.ino === b.ino && a.ctimeNs === b.ctimeNs && a.birthtimeNs === b.birthtimeNs;
-}
-async function pinDaemon(record2, timeoutMs) {
-  const endpoint = endpointAt(record2.socketPath);
-  if (endpoint === null) return null;
-  try {
-    const ping2 = await requestDaemon(record2.socketPath, { type: "ping" }, timeoutMs, endpoint);
-    if (!ping2.ok || ping2.type !== "ping") return null;
-    const same2 = ping2.startedAt === record2.startedAt && ping2.squealVersion === record2.squealVersion;
-    return same2 ? { endpoint, ping: ping2 } : null;
-  } catch {
-    return null;
-  }
-}
-function requestDaemon(socketPath, request, timeoutMs, endpoint, signal) {
-  return new Promise((resolve9, reject) => {
-    if (signal?.aborted) {
-      reject(failure("ABORT_ERR", `request to ${socketPath} aborted`));
-      return;
-    }
-    const socket = createConnection(socketPath);
-    let buffer = "";
-    let settled2 = false;
-    const settle2 = (error, response) => {
-      if (settled2) return;
-      settled2 = true;
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", aborted);
-      socket.destroy();
-      if (error) reject(error);
-      else resolve9(response);
-    };
-    const timer = setTimeout(
-      () => settle2(failure("ETIMEDOUT", `no answer from ${socketPath} in ${timeoutMs} ms`)),
-      timeoutMs
-    );
-    const aborted = () => settle2(failure("ABORT_ERR", `request to ${socketPath} aborted`));
-    signal?.addEventListener("abort", aborted, { once: true });
-    socket.setEncoding("utf8");
-    socket.on("connect", () => {
-      if (endpoint !== void 0 && !sameEndpoint(endpointAt(socketPath), endpoint)) {
-        settle2(failure("ESTALE", `${socketPath} is another daemon's socket now`));
-        return;
-      }
-      socket.write(`${JSON.stringify(request)}
-`);
-    });
-    socket.on("data", (chunk) => {
-      buffer += chunk;
-      const end = buffer.indexOf("\n");
-      if (end < 0) return;
-      try {
-        settle2(null, JSON.parse(buffer.slice(0, end)));
-      } catch {
-        settle2(failure("EPROTO", `malformed answer from ${socketPath}`));
-      }
-    });
-    socket.on(
-      "error",
-      (error) => settle2(failure(error.code ?? "EIO", error.message))
-    );
-    socket.on(
-      "close",
-      () => settle2(failure("ECONNRESET", `${socketPath} closed without an answer`))
-    );
-  });
-}
-function failure(code, message) {
-  return Object.assign(new Error(message), { code });
-}
-
-// src/core/delivery/slots.ts
-var slot = (consumer) => `${consumer.sessionId}
-${consumer.agentId}`;
-function readAll(store, key) {
-  const raw = store.meta.get(key);
-  if (raw === null) return {};
-  try {
-    const value = JSON.parse(raw);
-    return isRecord(value) ? value : {};
-  } catch {
-    return {};
-  }
-}
-function readSlot(store, key, consumer) {
-  return readAll(store, key)[slot(consumer)];
-}
-function writeSlot(store, key, consumer, value) {
-  const registered = new Set(
-    store.consumers.list(consumer.worktreeId).map((r) => slot(r.consumer))
-  );
-  const all = readAll(store, key);
-  const next = {};
-  for (const [k, v] of Object.entries(all)) if (registered.has(k)) next[k] = v;
-  if (value === null) delete next[slot(consumer)];
-  else next[slot(consumer)] = value;
-  if (Object.keys(next).length === 0 && Object.keys(all).length === 0) return;
-  store.meta.set(key, JSON.stringify(next));
-}
-
-// src/core/slow/stop-wait.ts
-var STOP_SLOW_WAIT_CAP_MS = 354e4;
-function stopWaitBoundMs(policy) {
-  return Math.max(0, Math.min(policy.stop.slowWaitMs, STOP_SLOW_WAIT_CAP_MS));
-}
-function stopSlowWaitMs(policy) {
-  const [, slow] = defaultGroups(policy);
-  return slow.stopRequires ? stopWaitBoundMs(policy) : null;
-}
-function stopWaitMetaKey(worktreeId) {
-  return worktreeMetaKey("stopWait", worktreeId);
-}
-function stopWaitRuns(store, consumer, harness, version) {
-  const registeredAt = store.consumers.get(consumer)?.registeredAt;
-  if (registeredAt === void 0) return false;
-  const value = readSlot(store, stopWaitMetaKey(consumer.worktreeId), consumer);
-  return isRecord(value) && value.registeredAt === registeredAt && value[harness] === version;
-}
-function forgetStopWait(store, consumer) {
-  writeSlot(store, stopWaitMetaKey(consumer.worktreeId), consumer, null);
-}
-
-// src/core/state/file-class.ts
-var noPending = () => ({
-  test: { queued: 0, running: 0, none: 0 },
-  file: { queued: 0, running: 0, none: 0 },
-  setup: { queued: 0, running: 0, none: 0 }
-});
-function phasesOf(pending, held, filePhase) {
-  const all = pending.queued + pending.running + pending.none;
-  if (held) return { queued: 0, running: all };
-  const none3 = filePhase ?? "queued";
-  return {
-    queued: pending.queued + (none3 === "queued" ? pending.none : 0),
-    running: pending.running + (none3 === "running" ? pending.none : 0)
-  };
-}
-function isNotable(state) {
-  return state.outcome === "fail" || state.validity === "unknown" || state.check.kind === "setup";
-}
-var counted = /* @__PURE__ */ new WeakMap();
-function worktreeStatesOf(states) {
-  if (!Object.isFrozen(states)) return countStates(states);
-  let counts = counted.get(states);
-  if (counts === void 0) {
-    counts = countStates(states);
-    counted.set(states, counts);
-  }
-  return counts;
-}
-function countStates(states) {
-  const groups2 = /* @__PURE__ */ new Map();
-  const own = /* @__PURE__ */ new Map();
-  for (const state of states) {
-    const origin = state.validity === "current" ? state.origin : null;
-    const id = JSON.stringify([state.check.kind, state.validity, state.outcome, origin]);
-    const group = groups2.get(id);
-    if (group === void 0) {
-      const { validity, outcome } = state;
-      groups2.set(id, { kind: state.check.kind, validity, outcome, origin, count: 1 });
-    } else group.count++;
-    const file = testFileKeyOf(state.check);
-    const list = own.get(file);
-    if (list === void 0) own.set(file, [state]);
-    else list.push(state);
-  }
-  const files2 = /* @__PURE__ */ new Map();
-  for (const [id, list] of own) files2.set(id, fileStatesOf(list));
-  return { groups: [...groups2.values()], files: files2, notable: states.filter(isNotable) };
-}
-function fileStatesOf(own) {
-  let currentAt = null;
-  let currentUpTo = null;
-  const pending = noPending();
-  for (const s of own) {
-    if (s.validity === "pending") pending[s.check.kind][s.pendingPhase ?? "none"]++;
-    if (s.validity !== "current" || s.observedAt === null) continue;
-    currentAt = currentAt === null ? s.observedAt : Math.min(currentAt, s.observedAt);
-    currentUpTo = currentUpTo === null ? s.observedAt : Math.max(currentUpTo, s.observedAt);
-  }
-  return {
-    testFile: testFileOf(own[0].check),
-    all: tallyOf(own),
-    checks: tallyOf(own.filter((s) => s.check.kind !== "setup")),
-    currentAt,
-    currentUpTo,
-    pending
-  };
-}
-var isRunning = (state) => state.pendingPhase === "running";
-function tallyOf(own) {
-  const validity = { current: 0, pending: 0, stale: 0, unknown: 0 };
-  const outcome = { pass: 0, fail: 0, skip: 0, unknown: 0 };
-  for (const s of own) {
-    validity[s.validity]++;
-    outcome[s.outcome]++;
-  }
-  return { count: own.length, validity, outcome, running: own.some(isRunning) };
-}
-var NO_STATES = tallyOf([]);
-function classOf(row, own = NO_STATES) {
-  const has = (validity) => own.validity[validity] > 0;
-  const queued = row !== void 0 && row.key !== null && row.pending !== null;
-  const unkeyed = row === void 0 || row.key === null;
-  if (queued || has("pending")) return "pending";
-  if (unkeyed || own.count === 0 || has("unknown")) return "unknown";
-  return has("stale") ? "stale" : "current";
-}
-function notCurrentOf(states, keys, openFiles = /* @__PURE__ */ new Set(), onRequest = /* @__PURE__ */ new Set()) {
-  const testFileCounts = { current: 0, pending: 0, stale: 0, unknown: 0 };
-  const testFilesByPhase = { running: 0, queued: 0, onRequest: 0 };
-  const testsByPhase = { running: 0, queued: 0, onRequest: 0 };
-  for (const row of keys) {
-    const id = testFileId(row.testFile);
-    const own = states.files.get(id)?.checks;
-    const fileClass = classOf(row, own);
-    testFileCounts[fileClass]++;
-    if (fileClass !== "pending") continue;
-    const running = openFiles.has(id) || row.pending === "running" || own?.running === true;
-    testFilesByPhase[running ? "running" : onRequest.has(id) ? "onRequest" : "queued"]++;
-  }
-  const filePhase = new Map(keys.map((row) => [testFileId(row.testFile), row.pending]));
-  for (const [id, file] of states.files) {
-    const phases = phasesOf(file.pending.test, openFiles.has(id), filePhase.get(id));
-    testsByPhase[onRequest.has(id) ? "onRequest" : "queued"] += phases.queued;
-    testsByPhase.running += phases.running;
-  }
-  return {
-    testFileCounts,
-    testFilesByPhase: withoutZero(testFilesByPhase),
-    testsByPhase: withoutZero(testsByPhase)
-  };
-}
-function withoutZero({ onRequest, ...phases }) {
-  return onRequest === 0 ? phases : { ...phases, onRequest };
-}
-
-// src/core/scheduler/narrow-asks-row.ts
-function narrowAsksMetaKey(worktreeId) {
-  return worktreeMetaKey("narrowAsks", worktreeId);
-}
-var NO_REQUESTS = { narrow: /* @__PURE__ */ new Map(), commit: /* @__PURE__ */ new Map(), requested: /* @__PURE__ */ new Set() };
-function publishedLaneRequests(store, worktreeId, daemonStartedAt) {
-  const raw = store.meta.get(narrowAsksMetaKey(worktreeId));
-  if (raw === null) return NO_REQUESTS;
-  try {
-    const row = JSON.parse(raw);
-    if (typeof row.at !== "number" || row.at < daemonStartedAt || !Array.isArray(row.asks)) {
-      return NO_REQUESTS;
-    }
-    const names3 = Array.isArray(row.requested) ? row.requested : [];
-    return {
-      narrow: entriesOf5(row.asks),
-      commit: entriesOf5(row.commit),
-      requested: new Set(names3.filter((name2) => typeof name2 === "string"))
-    };
-  } catch {
-    return NO_REQUESTS;
-  }
-}
-function entriesOf5(value) {
-  const out = /* @__PURE__ */ new Map();
-  if (!Array.isArray(value)) return out;
-  for (const entry2 of value) {
-    if (!Array.isArray(entry2)) continue;
-    const [id, key] = entry2;
-    if (typeof id === "string" && typeof key === "string") out.set(id, key);
-  }
-  return out;
-}
-
-// src/core/state/lane-reads.ts
-var NO_REQUESTS2 = { narrow: /* @__PURE__ */ new Map(), commit: /* @__PURE__ */ new Map(), requested: /* @__PURE__ */ new Set() };
-function laneReads(store, worktreeId) {
-  const worktree = once2(() => store.worktrees.get(worktreeId) ?? void 0);
-  const daemon = () => worktree()?.daemon ?? null;
-  const slowActivity = once2(() => readSlowActivity(store, worktreeId));
-  const groupActivities = once2(() => readGroupActivities(store, worktreeId));
-  return {
-    worktree,
-    daemon,
-    requests: once2(() => {
-      const live = daemon();
-      return live === null ? NO_REQUESTS2 : publishedLaneRequests(store, worktreeId, live.startedAt);
-    }),
-    activity: (group) => group === SLOW_GROUP ? slowActivity() : groupActivities()(group),
-    inTurn: once2(() => consumerInTurn(store, worktreeId))
-  };
-}
-function once2(read4) {
-  let done = false;
-  let value;
-  return () => {
-    if (!done) {
-      value = read4();
-      done = true;
-    }
-    return value;
-  };
-}
-function consumerInTurn(store, worktreeId) {
-  const turns = readAll(store, worktreeMetaKey("turn", worktreeId));
-  return store.consumers.list(worktreeId).some((record2) => {
-    const turn = turns[slot(record2.consumer)];
-    return isRecord(turn) && turn.turn === "in-turn";
-  });
-}
-
-// src/core/slow/slot.ts
-import { existsSync as existsSync8 } from "node:fs";
-import { dirname as dirname7, isAbsolute as isAbsolute8, join as join22 } from "node:path";
-import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
-
-// src/core/slow/slot-holding.ts
-import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
-import { pathToFileURL } from "node:url";
-var RAN_FRESH_MS = 3 * 60 * 6e4;
-function holdingOf(db, pid, since) {
-  let row;
-  try {
-    row = db.prepare("SELECT pid, since, files FROM holding LIMIT 1").get();
-  } catch {
-    return void 0;
-  }
-  if (row === void 0 || row.pid !== pid || row.since !== since) return void 0;
-  if (typeof row.files !== "string") return void 0;
-  try {
-    const parsed2 = JSON.parse(row.files);
-    return Array.isArray(parsed2) && parsed2.every(isSlotFile) ? parsed2 : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function isSlotFile(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value;
-  const duration = v.durationMs === null || typeof v.durationMs === "number";
-  return typeof v.project === "string" && typeof v.path === "string" && duration;
-}
-function readRecord2(path) {
-  let db;
-  try {
-    db = new DatabaseSync6(immutableUrl(path), { readOnly: true });
-  } catch {
-    return "unreadable";
-  }
-  try {
-    const row = db.prepare("SELECT pid, worktree_id, since FROM holder LIMIT 1").get();
-    if (row === void 0) return "missing";
-    const { pid, worktree_id: worktreeId, since } = row;
-    if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(since)) return "unreadable";
-    if (typeof worktreeId !== "string") return "unreadable";
-    const files2 = holdingOf(db, pid, since);
-    return {
-      pid,
-      worktreeId,
-      since,
-      ...files2 === void 0 ? {} : { files: files2 }
-    };
-  } catch (error) {
-    return String(error).includes("no such table") ? "missing" : "unreadable";
-  } finally {
-    db.close();
-  }
-}
-function immutableUrl(path) {
-  const url = pathToFileURL(path);
-  url.search = "immutable=1";
-  return url;
-}
-
-// src/core/slow/slot.ts
-function heldPermits(request) {
-  const { dir } = request;
-  const files2 = slotFiles(request.group);
-  if (!existsSync8(dir)) return [];
-  checkPrivateDir(dir, request.uid ?? currentUid(), "slow slot directory");
-  const held = [];
-  for (let i = 0; i < Math.max(1, request.permits ?? 1); i++) {
-    const file = files2.permit(i);
-    const path = join22(dir, file);
-    if (!existsSync8(path)) continue;
-    let free;
-    try {
-      free = permitFree(path);
-    } catch {
-      held.push({ file, record: { kind: "unreadable" }, unknown: true });
-      continue;
-    }
-    if (!free) held.push({ file, record: permitRecord(path) });
-  }
-  return held;
-}
-function permitRecord(path) {
-  const record2 = readRecord2(path);
-  return typeof record2 === "string" ? { kind: record2 } : { kind: "holder", ...record2 };
-}
-function permitFree(path) {
-  const db = new DatabaseSync7(path);
-  try {
-    db.exec("PRAGMA busy_timeout = 0");
-    db.exec("BEGIN EXCLUSIVE");
-    db.exec("ROLLBACK");
-    return true;
-  } catch (error) {
-    if (isBusy(error)) return false;
-    throw error;
-  } finally {
-    db.close();
-  }
-}
-
-// src/core/state/slot-now.ts
-function slotNow(activity, group) {
-  const { slotAt, ...shown } = activity;
-  const published = shown.slot;
-  if (shown.for !== "slot" || slotAt === void 0) return shown;
-  if (published !== "held" && published !== "turn") return shown;
-  const now = permitsNow(slotAt.dir, slotAt.permits, group, published);
-  return { ...shown, slot: now };
-}
-function permitsNow(dir, permits, group, published) {
-  let held;
-  try {
-    held = heldPermits({ dir, permits, group });
-  } catch {
-    return published;
-  }
-  if (held.length < permits) return published === "held" ? "free" : "turn";
-  const proved = held.filter((permit) => permit.unknown !== true).length;
-  return proved >= permits ? "in use" : published;
-}
-
-// src/core/state/slow.ts
-function slowPolicyView(policy) {
-  const nodeTest = projectsOf(policy, "node-test");
-  const globs4 = slowGlobs(policy, nodeTest);
-  if (globs4.length === 0) return null;
-  const groups2 = groupView(policy);
-  return {
-    isSlow: policy.checks.length === 0 ? slowFiles(policy, nodeTest) : (ref2) => groups2.of(ref2).name === SLOW_GROUP,
-    slowGlobs: globs4,
-    stopWaitMs: stopSlowWaitMs(policy),
-    maxHolds: Math.max(1, policy.stop.maxHolds),
-    pausesOnly: policy.slow.trigger === "idle"
-  };
-}
-function classifySlowFiles(states, keys, isSlow) {
-  return classifySlowFilesOf(worktreeStatesOf(states), keys, isSlow);
-}
-function classifySlowFilesOf(states, keys, isSlow) {
-  const files2 = /* @__PURE__ */ new Map();
-  for (const row of keys) {
-    if (!isSlow(row.testFile)) continue;
-    const id = testFileId(row.testFile);
-    const own = states.files.get(id)?.all;
-    const cls = own === void 0 || own.count === 0 ? row.key !== null && row.pending !== null ? "pending" : "notRun" : own.validity.pending > 0 ? "pending" : own.validity.current === own.count ? "current" : "notRun";
-    files2.set(id, { ref: row.testFile, class: cls });
-  }
-  return files2;
-}
-function slowTierOf(lane, view) {
-  return {
-    ...lane,
-    ...view.stopWaitMs === null ? {} : { stopWaitMs: view.stopWaitMs },
-    ...view.stopWaitMs === null || view.maxHolds === 1 ? {} : { maxHolds: view.maxHolds },
-    ...view.pausesOnly ? { pausesOnly: true } : {}
-  };
-}
-function laneCounts(states, keys, inLane, classify2 = classifySlowFilesOf) {
-  const files2 = classify2(states, keys, inLane);
-  const counts = { current: 0, pending: 0, notRun: 0 };
-  let currentAt = null;
-  let currentUpTo = null;
-  for (const [id, { class: cls }] of files2) {
-    counts[cls]++;
-    if (cls !== "current") continue;
-    const own = states.files.get(id);
-    if (own === void 0 || own.currentAt === null || own.currentUpTo === null) continue;
-    currentAt = currentAt === null ? own.currentAt : Math.min(currentAt, own.currentAt);
-    currentUpTo = Math.max(currentUpTo ?? own.currentUpTo, own.currentUpTo);
-  }
-  return {
-    testFiles: files2.size,
-    ...counts,
-    currentAt,
-    ...currentUpTo !== null && currentUpTo !== currentAt ? { currentUpTo } : {}
-  };
-}
-function liveActivity(store, worktreeId, keys, inLane, group, reads = laneReads(store, worktreeId)) {
-  const activity = reads.activity(group);
-  if (activity?.kind === "waiting") {
-    if (activity.for === "slot") return slotNow(activity, group);
-    if (activity.for !== "idle" || reads.inTurn()) return activity;
-    const fast = keys.some((row) => row.pending !== null && !inLane(row.testFile));
-    return fast ? { kind: "waiting", for: "fast" } : null;
-  }
-  if (activity === null) return null;
-  const daemon = reads.daemon();
-  if (daemon !== null && activity.since < daemon.startedAt) return null;
-  const running = new Set(
-    keys.filter((row) => row.pending === "running" && inLane(row.testFile)).map((row) => row.testFile.path)
-  );
-  const [path, ...rest] = (activity.paths ?? [activity.path]).filter((p) => running.has(p));
-  if (path === void 0) return null;
-  const { since, lastDurationMs } = activity;
-  const paths = rest.length === 0 ? {} : { paths: [path, ...rest] };
-  return { kind: "running", path, ...paths, since, lastDurationMs };
-}
-
-// src/core/state/groups.ts
-function groupTextsShown(policy) {
-  return policy.checks.length > 0;
-}
-function testsAtEdit(policy, listed2) {
-  const view = groupView(policy);
-  const owns = (name2) => listed2.some((row) => view.of(row.testFile).name === name2);
-  return view.groups.some(
-    (group) => group.at === "edit" && group.select.kind !== "lint" && (group.index !== null || group.name === TESTS_GROUP && listed2.length === 0 || owns(group.name))
-  );
-}
-function groupLaneCounts(states, keys, policy) {
-  const view = groupView(policy);
-  const waitMs = stopWaitBoundMs(policy);
-  return view.groups.flatMap((group) => {
-    if (group.index === null || group.select.kind !== "tests") return [];
-    const inLane = (ref2) => view.of(ref2) === group;
-    return [
-      {
-        name: group.name,
-        inLane,
-        head: {
-          name: group.name,
-          at: group.at,
-          after: group.after,
-          quietMs: group.quietMs,
-          ...laneCounts(states, keys, inLane, classifyGroupFilesOf)
-        },
-        ...group.stopRequires ? { stopWaitMs: waitMs } : {}
-      }
-    ];
-  });
-}
-function groupTiersOf(store, worktreeId, keys, lanes, reads = laneReads(store, worktreeId)) {
-  const requested = requestedOf(keys, lanes, reads);
-  return lanes.map(({ name: name2, inLane, head, stopWaitMs }) => {
-    const { asked, outside } = requested(head.at, inLane);
-    const few = head.at === "manual" && outside.length > 0 && outside.length <= NAMED_OUTSIDE;
-    return {
-      ...head,
-      activity: liveActivity(store, worktreeId, keys, inLane, name2, reads),
-      ...stopWaitMs === void 0 ? {} : { stopWaitMs },
-      ...asked === 0 ? {} : { requested: asked },
-      ...few ? { pendingOutside: outside.map((ref2) => ref2.path) } : {}
-    };
-  });
-}
-function requestedOf(keys, lanes, reads) {
-  const none3 = { asked: 0, outside: [] };
-  if (!lanes.some((lane) => heldUntilAsked(lane.head.at))) return () => none3;
-  const asked = reads.requests().narrow;
-  const isAsked = (row) => row.key !== null && asked.get(testFileId(row.testFile)) === row.key;
-  const pending = keys.filter((row) => row.pending !== null);
-  return (at, inLane) => {
-    if (!heldUntilAsked(at)) return none3;
-    const lane = pending.filter((row) => inLane(row.testFile));
-    const outside = lane.filter((row) => !isAsked(row)).map((row) => row.testFile);
-    return { asked: lane.length - outside.length, outside };
-  };
-}
-var NONE_ON_REQUEST = /* @__PURE__ */ new Set();
-function onRequestFiles(store, worktreeId, keys, policy, reads = laneReads(store, worktreeId)) {
-  if (policy === null || !groupTextsShown(policy)) return NONE_ON_REQUEST;
-  const view = groupView(policy);
-  const held = view.groups.filter(
-    (group) => group.index !== null && group.select.kind === "tests" && heldUntilAsked(group.at)
-  );
-  if (held.length === 0 || runAllOpen(store, worktreeId)) return NONE_ON_REQUEST;
-  const { narrow, commit, requested } = reads.requests();
-  const waiting = new Set(held.filter((group) => !requested.has(group.name)));
-  if (waiting.size === 0) return NONE_ON_REQUEST;
-  const atKey2 = (asks, id, key) => key !== null && asks.get(id) === key;
-  const out = /* @__PURE__ */ new Set();
-  for (const row of keys) {
-    if (row.pending !== "queued" || !waiting.has(view.of(row.testFile))) continue;
-    const id = testFileId(row.testFile);
-    if (atKey2(narrow, id, row.key) || atKey2(commit, id, row.key)) continue;
-    out.add(id);
-  }
-  return out;
-}
-function runAllOpen(store, worktreeId) {
-  const progress = readCheckpointProgress(store, worktreeId);
-  if (progress?.kind !== "run-all") return false;
-  return progress.owed !== void 0 || store.checkpoints.get(progress.id)?.end === null;
-}
-var NAMED_OUTSIDE = 3;
-function classifyGroupFiles(states, keys, inLane) {
-  return classifyGroupFilesOf(worktreeStatesOf(states), keys, inLane);
-}
-function classifyGroupFilesOf(states, keys, inLane) {
-  const files2 = /* @__PURE__ */ new Map();
-  for (const row of keys) {
-    if (!inLane(row.testFile)) continue;
-    const id = testFileId(row.testFile);
-    const cls = classOf(row, states.files.get(id)?.all);
-    files2.set(id, {
-      ref: row.testFile,
-      class: cls === "current" || cls === "pending" ? cls : "notRun"
-    });
-  }
-  return files2;
-}
-function inGroupLane(policy) {
-  const view = groupView(policy);
-  return (ref2) => view.of(ref2).name !== TESTS_GROUP;
-}
-function readCommitLine(store, worktreeId) {
-  const report = newestCommitReport(store.meta, worktreeId);
-  return report === null ? void 0 : commitLine(report);
-}
-
-// src/core/state/header-part.ts
-function headerPart(states, keys, policy, isSlow, openFiles, onRequest = /* @__PURE__ */ new Set()) {
-  return headerPartOf(worktreeStatesOf(states), keys, policy, isSlow, openFiles, onRequest);
-}
-function headerPartOf(states, keys, policy, isSlow, openFiles, onRequest = /* @__PURE__ */ new Set()) {
-  const view = policy === null ? null : slowPolicyView(policy);
-  const slow = isSlow ?? view?.isSlow;
-  const shown = policy !== null && groupTextsShown(policy);
-  const slowLane = view === null ? void 0 : laneCounts(states, keys, view.isSlow);
-  const owned = slowLane !== void 0 && (slowLane.testFiles > 0 || keys.length === 0 || !shown);
-  return {
-    policy,
-    onRequest,
-    view,
-    counted: countStates2(states),
-    testFilesWithoutChecks: countFilesWithoutChecks(states, keys),
-    notCurrent: notCurrentOf(states, keys, openFiles, onRequest),
-    listed: keys.length > 0,
-    ...slow === void 0 ? {} : { slowPending: countSlowPending(states, keys, slow) },
-    ...owned ? { slowLane } : {},
-    ...policy !== null && shown ? {
-      groups: {
-        lanes: groupLaneCounts(states, keys, policy),
-        lanePending: countSlowPending(states, keys, inGroupLane(policy)),
-        testsAtEdit: testsAtEdit(policy, keys)
-      }
-    } : {}
-  };
-}
-function countStates2(states) {
-  const counts = { current: 0, pending: 0, stale: 0, unknown: 0 };
-  const fileLevelCounts = { ...counts };
-  let inheritedCount = 0;
-  let inheritedFileLevelCount = 0;
-  let importedCount = 0;
-  for (const group of states.groups) {
-    if (group.kind === "setup") continue;
-    const n = group.count;
-    counts[group.validity] += n;
-    if (group.kind === "file") fileLevelCounts[group.validity] += n;
-    if (group.validity !== "current") continue;
-    if (group.origin?.kind === "inherited") {
-      inheritedCount += n;
-      if (group.kind === "file") inheritedFileLevelCount += n;
-    }
-    if (group.origin?.kind === "imported") importedCount += n;
-  }
-  return { counts, fileLevelCounts, inheritedCount, inheritedFileLevelCount, importedCount };
-}
-function countFilesWithoutChecks(states, keys) {
-  const counts = { pending: 0, unknown: 0 };
-  for (const row of keys) {
-    if (states.files.has(testFileId(row.testFile))) continue;
-    counts[hasKey(row) && row.pending !== null ? "pending" : "unknown"]++;
-  }
-  return counts;
-}
-var SLOW_FILES_NAMED = 3;
-function countSlowPending(states, keys, isSlow) {
-  const withChecks = states.files;
-  const files2 = /* @__PURE__ */ new Map();
-  let checks = 0;
-  for (const [id, file] of withChecks) {
-    if (!isSlow(file.testFile)) continue;
-    const pending = Object.values(file.pending).reduce(
-      (n, phases) => n + phases.queued + phases.running + phases.none,
-      0
-    );
-    if (pending === 0) continue;
-    checks += pending;
-    files2.set(id, file.testFile);
-  }
-  let testFilesWithoutChecks = 0;
-  for (const row of keys) {
-    const id = testFileId(row.testFile);
-    if (withChecks.has(id) || !hasKey(row) || row.pending === null || !isSlow(row.testFile)) {
-      continue;
-    }
-    testFilesWithoutChecks++;
-    files2.set(id, row.testFile);
-  }
-  const named2 = [...files2.values()].sort((a, b) => a.path.localeCompare(b.path) || a.project.localeCompare(b.project)).slice(0, SLOW_FILES_NAMED);
-  return {
-    testFiles: files2.size,
-    checks,
-    testFilesWithoutChecks,
-    ...named2.length === 0 ? {} : { files: named2 }
-  };
-}
-function hasKey(row) {
-  return row.key !== null;
-}
-
-// src/core/state/optimizer-note.ts
-function optimizerOffMetaKey(worktreeId) {
-  return worktreeMetaKey("optimizerOff", worktreeId);
-}
-function readOptimizerOff(store, worktreeId) {
-  const text2 = store.meta.get(optimizerOffMetaKey(worktreeId));
-  return text2 === null || text2 === "" ? void 0 : text2;
-}
-
-// src/core/scheduler/head-move-record.ts
-function headMoveMetaKey(worktreeId) {
-  return worktreeMetaKey("headMove", worktreeId);
-}
-function readHeadMove(store, worktreeId) {
-  const raw = store.meta.get(headMoveMetaKey(worktreeId));
-  if (raw === null) return null;
-  try {
-    const value = JSON.parse(raw);
-    const { head, dirty, revision } = value;
-    if (head !== null && typeof head !== "string") return null;
-    if (typeof dirty !== "boolean" || !Number.isInteger(revision)) return null;
-    return { head, dirty, revision };
-  } catch {
-    return null;
-  }
-}
-
-// src/core/state/revision-commit.ts
-function readRevisionCommit(store, worktreeId, latest = store.revisions.latest(worktreeId)) {
-  const moved = readHeadMove(store, worktreeId);
-  const number2 = latest?.number ?? 0;
-  if (moved !== null && moved.revision >= number2 && moved.head !== latest?.head) {
-    return moved.head === null ? void 0 : { head: moved.head, sinceHead: 0, dirty: moved.dirty };
-  }
-  if (latest === null || latest.head === null) return void 0;
-  const current2 = moved !== null && moved.revision >= number2;
-  const other = store.revisions.lastAtOtherHead(worktreeId, latest.head);
-  const since = moved !== null && moved.head === latest.head && moved.revision >= (other ?? 0) ? moved.revision : other === null ? 0 : other + 1;
-  const dirty = current2 ? moved.dirty : latest.dirty;
-  return { head: latest.head, sinceHead: Math.max(0, number2 - since), dirty };
-}
-
-// src/core/state/header.ts
-function readHeader(store, worktreeId, states = store.knownStates.list(worktreeId), keys = store.testFileKeys.list(worktreeId), isSlow, openFiles) {
-  return headerWith(
-    store,
-    worktreeId,
-    keys,
-    (policy, onRequest) => headerPart(states, keys, policy, isSlow, openFiles, onRequest)
-  );
-}
-function headerWith(store, worktreeId, keys, partOf) {
-  const reads = laneReads(store, worktreeId);
-  const latest = store.revisions.latest(worktreeId);
-  const revision = latest?.number ?? 0;
-  const commit = readRevisionCommit(store, worktreeId, latest);
-  const refinedRevision = readRefined(store, worktreeId);
-  const wait = readInstallWait(store, worktreeId);
-  const awaiting = wait !== null;
-  const last = store.checkpoints.lastCompletedFull(worktreeId);
-  const lane = awaiting ? null : laneAfter(store.checkpoints.lastCompleted(worktreeId), last);
-  const root = reads.worktree()?.root;
-  const policy = root === void 0 ? null : readPolicy(root);
-  const part = partOf(policy, onRequestFiles(store, worktreeId, keys, policy, reads));
-  const { counts, fileLevelCounts, inheritedCount, inheritedFileLevelCount, importedCount } = part.counted;
-  const optimizerOff = readOptimizerOff(store, worktreeId);
-  const runnerPartPending = !covers(refinedRevision, revision);
-  const testFilesListed = part.listed || !awaiting && last !== null;
-  return {
-    revision,
-    ...commit === void 0 ? {} : { commit },
-    counts,
-    fileLevelCounts,
-    testFilesWithoutChecks: part.testFilesWithoutChecks,
-    ...part.notCurrent,
-    fullSuite: {
-      atCurrentRevision: !awaiting && last !== null && last.revision === revision,
-      lastCompletedRevision: last?.revision ?? null,
-      ...lane === null ? {} : { lane }
-    },
-    testFilesListed,
-    // Spec 026 D14.6 (row 026-44): why the files are not listed, when the remote is dormant;
-    // D29.3 (row 026-70): kept once a dormant listing (D28) listed and keyed them.
-    ...dormantField(store, worktreeId),
-    inheritedCount,
-    inheritedFileLevelCount,
-    ...importedCount === 0 ? {} : { importedCount },
-    refinedRevision,
-    runnerPartPending,
-    ...listingRunnersField(runnerPartPending, root, policy),
-    ...part.slowPending === void 0 ? {} : { slowPending: part.slowPending },
-    ...slowTierField(store, worktreeId, keys, part, reads),
-    ...groupFields(store, worktreeId, keys, part, reads),
-    ...installFields(wait),
-    ...optimizerOff === void 0 ? {} : { optimizerOff }
-  };
-}
-function dormantField(store, worktreeId) {
-  const facts = readRemoteFacts(store, worktreeId);
-  if (!remoteDormant(facts)) return {};
-  const wait = leaseWaitOf(facts);
-  return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
-}
-function installFields(wait) {
-  if (wait === null) return {};
-  const missing = wait.workspaces;
-  return {
-    awaitingInstall: true,
-    ...missing.length > 0 ? { missingInstalls: missing } : {},
-    ...wait.command === null ? {} : { installCommand: wait.command }
-  };
-}
-function slowTierField(store, worktreeId, keys, { view, slowLane }, reads) {
-  if (view === null || slowLane === void 0) return {};
-  const activity = liveActivity(store, worktreeId, keys, view.isSlow, SLOW_GROUP, reads);
-  return { slowTier: slowTierOf({ ...slowLane, activity }, view) };
-}
-function groupFields(store, worktreeId, keys, { groups: groups2 }, reads) {
-  if (groups2 === void 0) return {};
-  const commitLine2 = readCommitLine(store, worktreeId);
-  return {
-    groupTiers: groupTiersOf(store, worktreeId, keys, groups2.lanes, reads),
-    lanePending: groups2.lanePending,
-    ...groups2.testsAtEdit ? {} : { noTestsAtEdit: true },
-    ...commitLine2 === void 0 ? {} : { commitLine: commitLine2 }
-  };
-}
-function laneAfter(latest, full) {
-  if (latest?.lane === void 0 || latest.id === full?.id) return null;
-  return { lane: latest.lane, revision: latest.revision };
-}
-function isFastPending(header) {
-  const slow = header.lanePending ?? header.slowPending;
-  const checks = header.counts.pending - (slow?.checks ?? 0);
-  const files2 = header.testFilesWithoutChecks.pending - (slow?.testFilesWithoutChecks ?? 0);
-  return checks + files2 > 0 || header.runnerPartPending === true;
-}
-function listingRunnersField(pending, root, policy) {
-  if (!pending || root === void 0 || policy === null) return {};
-  return {
-    listingRunners: [
-      ...runsVitest(root, policy) ? [RUNNER_KINDS.vitest.name] : [],
-      ...listedKinds(policy).filter((kind) => kind !== "jest").map((kind) => RUNNER_KINDS[kind].name)
-    ]
-  };
-}
-function toKnownFailure(state, revision) {
-  if (state.outcome !== "fail") return null;
-  return {
-    check: state.check,
-    outcome: "fail",
-    validity: state.validity,
-    observedAt: state.observedAt ?? revision,
-    summary: state.summary ?? "",
-    fingerprint: state.fingerprint ?? "",
-    location: state.location
-  };
-}
-
-// src/core/state/shown-result.ts
-function fingerprintOf(result) {
-  if (result.outcome !== "fail") return null;
-  return result.fingerprint ?? describeFailure(result.errors, result.location).fingerprint;
-}
-
-// src/core/state/producers.ts
-function failureProducersMetaKey(worktreeId) {
-  return worktreeMetaKey("failureProducers", worktreeId);
-}
-function isProducer(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value;
-  return typeof v.runId === "string" && typeof v.recordedAt === "number";
-}
-function readFailureProducers(store, worktreeId) {
-  const raw = store.meta.get(failureProducersMetaKey(worktreeId));
-  if (raw === null) return /* @__PURE__ */ new Map();
-  try {
-    const value = JSON.parse(raw);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return /* @__PURE__ */ new Map();
-    return new Map(
-      Object.entries(value).filter((e) => isProducer(e[1]))
-    );
-  } catch {
-    return /* @__PURE__ */ new Map();
-  }
-}
-function producingResult(worktreeId, state, producer, failureKey, results) {
-  const origin = state.origin;
-  if (producer === void 0 || failureKey === void 0 || origin === null) return null;
-  return results.find(
-    (r) => r.provenance.runId === producer.runId && r.provenance.recordedAt === producer.recordedAt && r.key === failureKey && r.outcome === state.outcome && sameFingerprint(fingerprintOf(r), state.fingerprint) && r.provenance.commit === state.commit && (origin.kind === "own" ? r.provenance.worktreeId === worktreeId && r.provenance.revision === state.observedAt : r.provenance.worktreeId === originWorktree(origin))
-  ) ?? null;
-}
-
-// src/core/retry/load.ts
-function loadAllows(load) {
-  return load.oneMinute === null || load.oneMinute < load.cpus;
-}
-var RUN_LOADS_META_KEY = "failed-run-loads";
-function readRunLoads(store) {
-  const raw = store.meta.get(RUN_LOADS_META_KEY);
-  if (raw === null) return /* @__PURE__ */ new Map();
-  try {
-    const value = JSON.parse(raw);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return /* @__PURE__ */ new Map();
-    return new Map(
-      Object.entries(value).filter((e) => typeof e[1] === "number")
-    );
-  } catch {
-    return /* @__PURE__ */ new Map();
-  }
-}
-
-// src/core/retry/kept.ts
-var ASKED_KEY_MS = 7 * 24 * 60 * 60 * 1e3;
-
-// src/core/retry/records.ts
-var RETRIES_META_KEY = "retries";
-var RETRY_REASONS = ["load", "environment"];
-function readRetries(store) {
-  const raw = store.meta.get(RETRIES_META_KEY);
-  if (raw === null) return [];
-  try {
-    const value = JSON.parse(raw);
-    return Array.isArray(value) ? value.filter(isRecord2) : [];
-  } catch {
-    return [];
-  }
-}
-function retriesAt(records, testFile, key) {
-  const id = testFileId(testFile);
-  return records.filter((r) => r.key === key && testFileId(r.testFile) === id);
-}
-function isRecord2(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value;
-  const ref2 = v.testFile;
-  return typeof v.id === "string" && typeof ref2 === "object" && ref2 !== null && typeof ref2.project === "string" && typeof ref2.path === "string" && typeof v.key === "string" && typeof v.session === "string" && RETRY_REASONS.includes(v.reason) && typeof v.askedAt === "number" && typeof v.askedIn === "string" && (v.claim === null || typeof v.claim === "object") && (v.end === null || typeof v.end === "object");
-}
-
-// src/core/retry/remote.ts
-var RUN_REMOTES_META_KEY = "failed-run-remotes";
-function keptRemote(remotes, runId, testFile) {
-  return remotes.get(runId)?.[testFileId(testFile)];
-}
-function readRunRemotes(store) {
-  const raw = store.meta.get(RUN_REMOTES_META_KEY);
-  if (raw === null) return /* @__PURE__ */ new Map();
-  try {
-    const value = JSON.parse(raw);
-    if (!isRecord3(value)) return /* @__PURE__ */ new Map();
-    return new Map(
-      Object.entries(value).flatMap(([runId, files2]) => {
-        if (!isRecord3(files2)) return [];
-        const kept3 = Object.entries(files2).filter(
-          (e) => typeof e[1] === "string"
-        );
-        return [[runId, Object.fromEntries(kept3)]];
-      })
-    );
-  } catch {
-    return /* @__PURE__ */ new Map();
-  }
-}
-function isRecord3(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 // src/core/retry/recorded.ts
 function retryFactOf(records) {
@@ -11015,7 +14213,7 @@ function toKeys(value) {
   for (const [file, key] of Object.entries(value)) if (typeof key === "string") keys[file] = key;
   return keys;
 }
-function read2(store, worktreeId) {
+function read3(store, worktreeId) {
   const raw = store.meta.get(registeredKeysMetaKey(worktreeId));
   if (raw === null) return EMPTY;
   try {
@@ -11033,7 +14231,7 @@ function read2(store, worktreeId) {
 }
 var identity2 = (keys) => JSON.stringify(Object.entries(keys).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
 function recordRegisteredKeys(store, worktreeId, slot2, { resumed, kept: kept3 }) {
-  const recorded = read2(store, worktreeId);
+  const recorded = read3(store, worktreeId);
   const named2 = /* @__PURE__ */ new Map();
   for (const [at, index] of Object.entries(recorded.slots)) {
     const keys = recorded.snapshots[index];
@@ -11088,70 +14286,13 @@ function beforeEditsFor(store, worktreeId, slot2, since) {
   };
   return (check) => {
     if (keys === void 0) {
-      const recorded = read2(store, worktreeId);
+      const recorded = read3(store, worktreeId);
       const index = recorded.slots[slot2];
       keys = (index === void 0 ? void 0 : recorded.snapshots[index]) ?? {};
     }
     const key = keys[testFileId(testFileOf(check))];
     return (key === void 0 ? void 0 : atKey2(key).get(checkIdentity(check))) ?? noneAt();
   };
-}
-
-// src/core/status/test-frame.ts
-var V8_FRAME = /^\s*at (?:async (?!\(.*\)\s*$))?(.+?)\s*$/;
-var V8_POSITION = /^(.+):(\d+):(\d+)$/;
-var PYTEST_ENTRY = /^(\S[^:]*):(\d+):(?: |$)/;
-var NATIVE_ENTRY = /^\s*File "(.+)", line (\d+)/;
-function v8Position(frame) {
-  const open2 = frame.indexOf(" (");
-  const where3 = open2 !== -1 && frame.endsWith(")") ? frame.slice(open2 + 2, -1) : frame;
-  const match = V8_POSITION.exec(where3);
-  if (match === null) return null;
-  return { path: match[1], line: Number(match[2]), column: Number(match[3]) };
-}
-function positions(stack) {
-  return stack.split("\n").flatMap((text2) => {
-    const v8 = V8_FRAME.exec(text2);
-    const position = v8 === null ? null : v8Position(v8[1]);
-    if (position !== null) return [position];
-    const entry2 = PYTEST_ENTRY.exec(text2) ?? NATIVE_ENTRY.exec(text2);
-    return entry2 === null ? [] : [{ path: entry2[1], line: Number(entry2[2]) }];
-  });
-}
-function prefixOf(found2, location2) {
-  const named2 = found2.find(
-    (p) => p.line === location2.line && (p.column === void 0 || p.column === location2.column) && (p.path === location2.path || location2.path.endsWith(`/${p.path}`))
-  );
-  return named2 === void 0 ? null : location2.path.slice(0, -named2.path.length);
-}
-function testFileFrame(check, errors) {
-  const first = errors[0];
-  const location2 = first?.location ?? null;
-  const stack = first?.stack ?? null;
-  if (check.kind === "setup" || check.testPath === "" || location2 === null || stack === null) {
-    return null;
-  }
-  if (location2.path === check.testPath) return null;
-  const found2 = positions(stack);
-  const prefix = prefixOf(found2, location2);
-  if (prefix === null) return null;
-  const frame = found2.find((p) => `${prefix}${p.path}` === check.testPath);
-  if (frame === void 0) return null;
-  return {
-    path: check.testPath,
-    line: frame.line,
-    ...frame.column === void 0 ? {} : { column: frame.column }
-  };
-}
-function positionText({ path, line, column }) {
-  return column === void 0 ? `${path}:${line}` : `${path}:${line}:${column}`;
-}
-function locationText(location2, frame) {
-  const at = positionText(location2);
-  return frame === void 0 ? at : `${at}, called from ${positionText(frame)}`;
-}
-function atText(location2, frame) {
-  return `at ${locationText(location2, frame)}`;
 }
 
 // src/core/delivery/closure.ts
@@ -11208,103 +14349,6 @@ function scannedBy(store, worktreeId, startedAt) {
   return lastScannedBy(store, worktreeId) === startedAt;
 }
 
-// src/core/status/git-head.ts
-import { readFileSync as readFileSync14 } from "node:fs";
-import { join as join24 } from "node:path";
-
-// src/core/fs/git-layout.ts
-import { createHash as createHash8 } from "node:crypto";
-import { existsSync as existsSync9, lstatSync as lstatSync5, readFileSync as readFileSync13, realpathSync as realpathSync4 } from "node:fs";
-import { dirname as dirname8, isAbsolute as isAbsolute9, join as join23, resolve as resolve6 } from "node:path";
-var GITDIR_LINE = /^gitdir:\s*(.+?)\s*$/m;
-function findWorktreeRoot(path) {
-  let dir = resolve6(path);
-  if (existsSync9(dir)) dir = realpathSync4(dir);
-  for (; ; ) {
-    if (existsSync9(join23(dir, ".git"))) return dir;
-    const parent2 = dirname8(dir);
-    if (parent2 === dir) return null;
-    dir = parent2;
-  }
-}
-function worktreeIdFor(root) {
-  return worktreeIdOfRealPath(realpathSync4(root));
-}
-function worktreeIdOfRealPath(realPath3) {
-  return createHash8("sha256").update(realPath3).digest("hex").slice(0, 16);
-}
-function gitDirOf(root) {
-  return dotGit(root)?.gitDir ?? null;
-}
-function resolveCommonDir(root) {
-  const entry2 = dotGit(root);
-  if (entry2 === null) return null;
-  if (!entry2.isFile) return realpathSync4(entry2.gitDir);
-  const { gitDir } = entry2;
-  if (lstatOrNull(gitDir) === null) return null;
-  const commondirFile = join23(gitDir, "commondir");
-  if (lstatOrNull(commondirFile) === null) return realpathSync4(gitDir);
-  const commondir = readFileSync13(commondirFile, "utf8").trim();
-  const common = isAbsolute9(commondir) ? commondir : resolve6(gitDir, commondir);
-  return lstatOrNull(common) === null ? null : realpathSync4(common);
-}
-function lstatOrNull(path) {
-  try {
-    return lstatSync5(path);
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-}
-function dotGit(root) {
-  const path = join23(root, ".git");
-  const stat = lstatOrNull(path);
-  if (stat === null) return null;
-  if (stat.isDirectory()) return { gitDir: path, isFile: false };
-  if (!stat.isFile()) return null;
-  const match = GITDIR_LINE.exec(readFileSync13(path, "utf8"));
-  return match?.[1] ? { gitDir: resolve6(root, match[1]), isFile: true } : null;
-}
-
-// src/core/status/git-head.ts
-var SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-var MAX_REF_DEPTH = 5;
-function readGitHead(root) {
-  const gitDir = gitDirOf(root);
-  const commonDir = resolveCommonDir(root);
-  if (gitDir === null || commonDir === null) return null;
-  let value = read3(join24(gitDir, "HEAD"));
-  for (let depth = 0; depth < MAX_REF_DEPTH && value !== null; depth++) {
-    if (SHA.test(value)) return value;
-    const ref2 = /^ref:\s*(\S+)$/.exec(value)?.[1];
-    if (ref2 === void 0) return null;
-    value = read3(join24(gitDir, ref2)) ?? read3(join24(commonDir, ref2)) ?? packed(commonDir, ref2);
-  }
-  return null;
-}
-async function gitHead(root, options = {}) {
-  const head = readGitHead(root);
-  if (head !== null) return head;
-  const verify = ["rev-parse", "--verify", "-q", "HEAD"];
-  const out = await runGit(root, verify, { ...options, okCodes: [0, 1] });
-  return out.trim() || null;
-}
-function packed(commonDir, ref2) {
-  for (const line of (read3(join24(commonDir, "packed-refs")) ?? "").split("\n")) {
-    const [sha, name2] = line.split(" ");
-    if (name2 === ref2 && sha !== void 0 && SHA.test(sha)) return sha;
-  }
-  return null;
-}
-function read3(path) {
-  try {
-    return readFileSync14(path, "utf8").trim();
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-}
-
 // src/core/delivery/registered.ts
 function registeredMetaKey(worktreeId) {
   return worktreeMetaKey("registered", worktreeId);
@@ -11312,17 +14356,17 @@ function registeredMetaKey(worktreeId) {
 function parkedMetaKey(worktreeId) {
   return worktreeMetaKey("registeredLeft", worktreeId);
 }
-var isNumber3 = (value) => typeof value === "number";
+var isNumber4 = (value) => typeof value === "number";
 var isString = (value) => typeof value === "string";
-var isGap = (value) => Array.isArray(value) && value.length === 2 && value.every(isNumber3);
+var isGap = (value) => Array.isArray(value) && value.length === 2 && value.every(isNumber4);
 function toRegistration(value) {
-  if (isNumber3(value)) return { since: value, gaps: [] };
-  if (!isRecord(value) || !isNumber3(value.since) || !Array.isArray(value.gaps)) return null;
+  if (isNumber4(value)) return { since: value, gaps: [] };
+  if (!isRecord(value) || !isNumber4(value.since) || !Array.isArray(value.gaps)) return null;
   if (!value.gaps.every(isGap)) return null;
   return {
     since: value.since,
     gaps: value.gaps,
-    ...isNumber3(value.scanned) ? { scanned: value.scanned } : {},
+    ...isNumber4(value.scanned) ? { scanned: value.scanned } : {},
     ...isString(value.head) ? { head: value.head } : {}
   };
 }
@@ -11368,7 +14412,7 @@ function tellRegistered(store, consumer, revision, {
 function registeredSlots(store, worktreeId, at) {
   const slots2 = new Set(Object.keys(readAll(store, registeredMetaKey(worktreeId))));
   for (const [k, v] of Object.entries(readAll(store, parkedMetaKey(worktreeId)))) {
-    if (isRecord(v) && isNumber3(v.leftTime) && v.leftTime >= at - CONSUMER_EXPIRY_MS) slots2.add(k);
+    if (isRecord(v) && isNumber4(v.leftTime) && v.leftTime >= at - CONSUMER_EXPIRY_MS) slots2.add(k);
   }
   return slots2;
 }
@@ -11404,7 +14448,7 @@ function park(store, consumer, at, { said, uncovered, editsSince } = { said: fal
 }
 function parkedEditsSinces(store, worktreeId) {
   return Object.values(readAll(store, parkedMetaKey(worktreeId))).flatMap(
-    (v) => isRecord(v) && isNumber3(v.editsSince) ? [v.editsSince] : []
+    (v) => isRecord(v) && isNumber4(v.editsSince) ? [v.editsSince] : []
   );
 }
 function unpark(store, consumer, at) {
@@ -11412,14 +14456,14 @@ function unpark(store, consumer, at) {
   if (value === void 0) return null;
   writeParked(store, consumer, at, null);
   const r = toRegistration(value);
-  if (r === null || !isRecord(value) || !isNumber3(value.leftAt) || !isNumber3(value.leftTime)) {
+  if (r === null || !isRecord(value) || !isNumber4(value.leftAt) || !isNumber4(value.leftTime)) {
     return null;
   }
   if (value.leftTime < at - CONSUMER_EXPIRY_MS) return null;
   const told = {
     ...value.said === true ? { said: true } : {},
     ...Array.isArray(value.uncovered) ? { uncovered: value.uncovered.filter((p) => typeof p === "string") } : {},
-    ...isNumber3(value.editsSince) ? { editsSince: value.editsSince } : {}
+    ...isNumber4(value.editsSince) ? { editsSince: value.editsSince } : {}
   };
   return { ...r, leftAt: value.leftAt, leftTime: value.leftTime, ...told };
 }
@@ -11428,7 +14472,7 @@ function writeParked(store, consumer, at, value) {
   const all = readAll(store, key);
   const next = {};
   for (const [k, v] of Object.entries(all)) {
-    if (isRecord(v) && isNumber3(v.leftTime) && v.leftTime >= at - CONSUMER_EXPIRY_MS) next[k] = v;
+    if (isRecord(v) && isNumber4(v.leftTime) && v.leftTime >= at - CONSUMER_EXPIRY_MS) next[k] = v;
   }
   if (value === null) delete next[slot(consumer)];
   else next[slot(consumer)] = value;
@@ -11577,47 +14621,6 @@ function withDependencies(store, worktreeId, header, failing) {
 }
 var NODE_RUNNERS = /* @__PURE__ */ new Set(["vitest", "node-test"]);
 
-// src/core/code/crap/summary.ts
-var summaryKey = (worktreeId) => `coverage:${worktreeId}`;
-var crapRecountKey = (worktreeId) => `crapRecount:${worktreeId}`;
-var changeKey = (worktreeId) => `coverageChange:${worktreeId}`;
-var evidenceKey = (worktreeId, path) => `coverage:${worktreeId}:${path}`;
-var functionKey = (fn) => `${fn.qualifiedName}\0${fn.occurrence}`;
-function parse3(text2, valid) {
-  if (text2 === null) return null;
-  try {
-    const value = JSON.parse(text2);
-    return valid(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
-var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-function readSummary(meta, worktreeId) {
-  return parse3(
-    meta.get(summaryKey(worktreeId)),
-    (v) => isObject(v) && v.v === 1 && typeof v.since === "number" && isObject(v.files)
-  );
-}
-function readCoverageChange(meta, worktreeId) {
-  return parse3(
-    meta.get(changeKey(worktreeId)),
-    (v) => isObject(v) && typeof v.revision === "number" && typeof v.at === "number" && Array.isArray(v.off) && typeof v.excluded === "number"
-  );
-}
-function readCrapRecount(meta, worktreeId) {
-  return parse3(
-    meta.get(crapRecountKey(worktreeId)),
-    (v) => isObject(v) && typeof v.revision === "number" && typeof v.at === "number" && typeof v.threshold === "number"
-  );
-}
-function readEvidence(meta, worktreeId, path) {
-  return parse3(
-    meta.get(evidenceKey(worktreeId, path)),
-    (v) => isObject(v) && typeof v.blob === "string" && isObject(v.functions)
-  );
-}
-
 // src/core/code/pass/cursor.ts
 var passKey = (worktreeId) => `pass:${worktreeId}`;
 function readCursor2(meta, worktreeId) {
@@ -11633,35 +14636,6 @@ function readCursor2(meta, worktreeId) {
 var awaitedKey = (worktreeId) => `awaited:${worktreeId}`;
 function awaitFirstCount(meta, worktreeId) {
   meta.set(awaitedKey(worktreeId), "1");
-}
-
-// src/core/code/pass/failed.ts
-var uncountableKey = (worktreeId) => `uncountable:${worktreeId}`;
-function readUncountable(meta, worktreeId) {
-  const text2 = meta.get(uncountableKey(worktreeId));
-  if (text2 === null) return /* @__PURE__ */ new Map();
-  try {
-    const record2 = JSON.parse(text2);
-    return new Map(Object.entries(record2));
-  } catch {
-    return /* @__PURE__ */ new Map();
-  }
-}
-function spentFailure(failed2, file) {
-  const f = failed2.get(file.path);
-  return f !== void 0 && f.blob === file.blob && f.retryAt === null ? f : null;
-}
-function uncountableFiles(store, worktreeId, files2) {
-  const failed2 = readUncountable(store.meta, worktreeId);
-  const spent = /* @__PURE__ */ new Map();
-  if (failed2.size === 0) return spent;
-  for (const file of files2) {
-    const f = spentFailure(failed2, file);
-    if (f === null) continue;
-    if (store.counts.get(file.blob, file.language, file.counterVersion) === null)
-      spent.set(file.path, f);
-  }
-  return spent;
 }
 
 // src/core/code/pass/pulled.ts
@@ -11711,150 +14685,6 @@ function readTooBigEdits(meta, worktreeId) {
 // src/core/types/code-delivery.ts
 var CODE_LISTED_MAX = 5;
 var CODE_NOT_JUDGED_MAX = 3;
-
-// src/core/code/gate/rule.ts
-var UNRUN_GAPS = [
-  "in-container",
-  "not-prepared",
-  "not-finished"
-];
-var UNRUN = new Set(UNRUN_GAPS);
-
-// src/core/code/crap/seed.ts
-var COVERAGE_MEASURES = ["crap", "uncovered"];
-
-// src/core/delivery/code-coverage-words.ts
-var NOT_RUN = "no test runs it in the test's own thread";
-var NOT_RUN_CHILDREN = "no test runs it, in the test's own thread or in a process or thread the test starts";
-var UNMEASURED = "Squeal does not measure worker threads or child processes.";
-var LOWER_BOUND = "Squeal counts what the processes and threads a test starts run as a lower bound: a process that is killed, outlives its test file or gets an environment without NODE_V8_COVERAGE is not counted.";
-var UNTESTED = `untested: ${NOT_RUN}`;
-var UNTESTED_CHILDREN = `untested: ${NOT_RUN_CHILDREN}`;
-var MEASURED = `  Coverage counts what ran in the test's own thread. ${UNMEASURED}`;
-var MEASURED_CHILDREN = `  Coverage counts what ran in the test's own thread and in the processes and threads it started. ${LOWER_BOUND}`;
-
-// src/core/delivery/code-coverage.ts
-function coverageMeasures(store, worktreeId) {
-  return readSummary(store.meta, worktreeId) === null ? [] : COVERAGE_MEASURES;
-}
-function evidenceOf(store, worktreeId, entry2) {
-  if (entry2.measure === "complexity" || entry2.kind === "removed") return {};
-  const [file] = store.files.list(worktreeId, [entry2.check.path]);
-  const evidence = readEvidence(store.meta, worktreeId, entry2.check.path);
-  const fn = evidence?.functions[functionKey(entry2.check)];
-  if (file === void 0 || fn === void 0) return {};
-  const count2 = store.counts.get(file.blob, file.language, file.counterVersion);
-  const counted2 = count2?.functions.find(
-    (f) => f.qualifiedName === entry2.check.qualifiedName && f.occurrence === entry2.check.occurrence
-  );
-  if (counted2 === void 0) return {};
-  const [lines, covered, testFiles2, ...first] = fn;
-  const children = readSummary(store.meta, worktreeId)?.children === true ? { children: true } : {};
-  return {
-    evidence: { complexity: counted2.complexity, lines, covered, testFiles: testFiles2, first, ...children }
-  };
-}
-var withChildren = (e) => e?.children === true;
-function fileLoadersOf(entry2) {
-  if (entry2.fileLoaders !== void 0) return entry2.fileLoaders;
-  const e = entry2.evidence;
-  if (e?.loaders === void 0) return void 0;
-  return e.processes === true ? { count: e.loaders, processes: true } : { count: e.loaders };
-}
-function notRun(file, after, children) {
-  const reason = `${children ? NOT_RUN_CHILDREN : NOT_RUN}${after}`;
-  if (file === void 0 || file.count === 0) return reason;
-  return `${reason}; ${plural(file.count, "test file")} ${file.count === 1 ? "loads" : "load"} this file`;
-}
-var EXCLUDE_HINT = "To stop checking such files, add them to coverage.exclude in squeal.config.json.";
-var labelOf = (measure2) => measure2 === "crap" ? "CRAP" : measure2 === "uncovered" ? "untested" : measure2;
-var named = (at, joiner) => at === null ? "" : `${at}${joiner}`;
-var score = (value) => value === null ? "unknown" : Number.isInteger(value) ? `${value}` : value.toFixed(1);
-var share = ({ lines, covered }) => lines === 0 ? "it has no line that runs" : `${Math.round(covered / lines * 100)}% of its lines ran`;
-function testFiles(e) {
-  const rest = e.testFiles - e.first.length;
-  const names3 = e.first.join(", ");
-  return rest > 0 ? `${names3} and ${plural(rest, "more test file")}` : names3;
-}
-var shows = (others, measure2) => others.some((e) => e.measure === measure2 && e.kind !== "removed");
-var showsComplexity = (others) => shows(others, "complexity") || others.some((e) => e.measure === "crap" && e.kind !== "removed" && e.kind !== "fail-to-pass");
-function crapEvidence(entry2, others) {
-  const e = entry2.evidence;
-  if (e === void 0) return "";
-  const why = e.testFiles === 0 && !shows(others, "uncovered");
-  const children = withChildren(e);
-  const parts = [
-    ...shows(others, "complexity") ? [] : [`complexity ${e.complexity}`],
-    ...e.testFiles > 0 ? [`${share(e)} in ${testFiles(e)}`] : [],
-    ...why ? [notRun(fileLoadersOf(entry2), "", children)] : []
-  ];
-  if (parts.length === 0) return "";
-  return ` (${parts.join("; ")})${why ? `. ${children ? LOWER_BOUND : UNMEASURED}` : ""}`;
-}
-function untestedEvidence(e, others) {
-  const parts = [
-    ...showsComplexity(others) ? [] : [`complexity ${e.complexity}`],
-    ...e.crap === void 0 || shows(others, "crap") ? [] : [`CRAP ${score(e.crap)}`]
-  ];
-  return parts.length === 0 ? "" : ` (${parts.join(", ")})`;
-}
-function untestedWhy(entry2, after, block3) {
-  const file = fileLoadersOf(entry2);
-  const e = entry2.evidence;
-  const children = withChildren(e);
-  const evidence = e === void 0 ? "" : untestedEvidence(e, block3.others);
-  const why = `${notRun(file, after, children)}${evidence}`;
-  if (file?.processes !== true) return `${why}. ${children ? LOWER_BOUND : UNMEASURED}`;
-  const hint = block3.hint() ? ` ${EXCLUDE_HINT}` : "";
-  return `${why}. ${children ? missedWords(file.count) : unmeasuredWords(file.count)}${hint}`;
-}
-function unmeasuredWords(count2) {
-  const may = count2 === 1 ? "The test file may run it in a worker thread or a process it starts" : "They may run it in a worker thread or a process they start";
-  return `${may}, which Squeal does not measure.`;
-}
-function missedWords(count2) {
-  const may = count2 === 1 ? "The test file may run it in a process it starts that Squeal misses" : "They may run it in a process they start that Squeal misses";
-  return `${may}: one that is killed, outlives its test file or gets an environment without NODE_V8_COVERAGE.`;
-}
-var then = (text2, rest) => `${text2}${text2.endsWith(".") ? " " : "; "}${rest}`;
-function quietHint(entry2, command) {
-  const until = entry2.measure !== "uncovered" ? `it is at or under ${entry2.threshold}` : withChildren(entry2.evidence) ? "a test runs it" : "a test runs it in its own thread";
-  const shows2 = entry2.measure === "uncovered" ? "its coverage" : "its CRAP";
-  return `Squeal stays quiet about it until ${until}, and ${command} code ${entry2.check.path} shows ${shows2}.`;
-}
-function stillFailLine(entry2, at, command, block3) {
-  const before = entry2.kind === "edited";
-  const what = entry2.measure === "uncovered" ? untestedWhy(
-    entry2,
-    before ? " after the edit, nor did one before it" : " after the edit",
-    block3
-  ) : `${score(entry2.value)} after the edit${before ? `; it was already over ${entry2.threshold} before it` : `, over ${entry2.threshold}`}${crapEvidence(entry2, block3.others)}`;
-  return `STILL FAIL ${labelOf(entry2.measure)}: ${named(at, ": ")}${then(what, quietHint(entry2, command))}`;
-}
-function runsIt(e) {
-  const children = withChildren(e);
-  if (e === void 0 || e.testFiles === 0) {
-    return children ? "a test runs it" : "a test runs it in its own thread";
-  }
-  if (children) return `${testFiles(e)} ${e.testFiles === 1 ? "runs" : "run"} it`;
-  return e.testFiles === 1 ? `${testFiles(e)} runs it in its own thread` : `${testFiles(e)} run it in their own threads`;
-}
-function coverageEntryLine(entry2, at, command, block3) {
-  const label = labelOf(entry2.measure);
-  if (entry2.kind === "removed")
-    return `RESOLVED ${label}: ${named(at, " is ")}no longer in the code`;
-  if (entry2.kind === "edited" || entry2.kind === "edited-after-fail") {
-    return stillFailLine(entry2, at, command, block3);
-  }
-  if (entry2.measure === "uncovered") {
-    return entry2.kind === "fail-to-pass" ? `PASS ${label}: ${named(at, ": ")}${runsIt(entry2.evidence)}` : `FAIL ${label}: ${named(at, ": ")}${untestedWhy(entry2, "", block3)}`;
-  }
-  if (entry2.kind === "fail-to-pass") {
-    return `PASS ${label}: ${named(at, ": ")}${score(entry2.value)}, at or under ${entry2.threshold}`;
-  }
-  return `FAIL ${label}: ${named(at, ": ")}${score(entry2.value)}, over ${entry2.threshold}${crapEvidence(entry2, block3.others)}`;
-}
-var isCoverage = (entry2) => entry2.measure !== "complexity";
 
 // src/core/delivery/code-reads.ts
 function codeReads(store, worktreeId) {
@@ -12077,7 +14907,7 @@ function registerCode(source, consumer, at) {
   const { worktreeId } = consumer;
   const names3 = source?.notMeasured?.() ?? [];
   const notMeasured = names3.length === 0 ? {} : { notMeasured: names3 };
-  const read4 = withCode(
+  const read4 = withCode2(
     source,
     ({ store, complexity }) => store.transaction(() => {
       const reads = codeReads(store, worktreeId);
@@ -12113,7 +14943,7 @@ function newTooBig(store, consumer, since, limit, write2) {
   if (write2) writeJson(store, tooBigToldKey(consumer), [...told, ...files2.map((f) => f.path)]);
   return files2.map((f) => ({ path: f.path, size: f.size, limit }));
 }
-function lineOf(store, worktreeId, check) {
+function lineOf2(store, worktreeId, check) {
   const [file] = store.files.list(worktreeId, [check.path]);
   if (file === void 0) return null;
   const count2 = store.counts.get(file.blob, file.language, file.counterVersion);
@@ -12192,7 +15022,7 @@ function codeStep(store, consumer, { at, since, limit }, write2, reads) {
   if (plan.entries.length === 0 && tooBig.length === 0) return { news: null, writes };
   const entries = listed2.map((e) => ({
     ...e,
-    line: e.kind === "removed" ? null : lineOf(store, worktreeId, e.check),
+    line: e.kind === "removed" ? null : lineOf2(store, worktreeId, e.check),
     ...evidenceOf(store, worktreeId, e)
   }));
   const coverage = plan.entries.some(isCoverage) ? { coverage: true } : {};
@@ -12200,7 +15030,7 @@ function codeStep(store, consumer, { at, since, limit }, write2, reads) {
 }
 function tellCode(source, consumer, at, since, { changes = true, toldOver: toldOver2 = false, loaders, holds: holds2 } = {}) {
   if (!changes && !toldOver2) return null;
-  const told = withCode(source, (access) => {
+  const told = withCode2(source, (access) => {
     const { store, complexity } = access;
     const { worktreeId } = consumer;
     const seen = since();
@@ -12301,1020 +15131,6 @@ function payCounts(store, consumer, header) {
   return { countsOwed: { lookupOnly } };
 }
 var owed = (header) => header.testFilesListed === false;
-
-// src/core/state/transitions.ts
-function transitionKind(from, to) {
-  const before = from?.outcome ?? null;
-  switch (to.outcome) {
-    case "fail":
-      if (before === "pass") return "pass-to-fail";
-      if (before === "fail")
-        return sameFingerprint(from?.fingerprint ?? null, to.fingerprint) ? null : "fail-changed";
-      return "first-seen-fail";
-    case "pass":
-      return before === "fail" ? "fail-to-pass" : null;
-    case "unknown":
-      return before === "pass" || before === "fail" ? "to-unknown" : null;
-    case "skip":
-      return null;
-  }
-}
-
-// src/core/delivery/delta.ts
-function beforeFailing(history, state) {
-  const last = history.at(-1);
-  if (state.outcome !== "fail" || last?.to !== "fail" || !sameFingerprint(last.toFingerprint, state.fingerprint)) {
-    return null;
-  }
-  const at = history.findLastIndex((t) => t.kind !== "fail-changed");
-  const entered = history[at];
-  if (entered?.from == null) return null;
-  const passed = entered.from === "unknown" ? passBeforeUnknown(history, at) : null;
-  return passed ?? { outcome: entered.from, fingerprint: entered.fromFingerprint };
-}
-function passBeforeUnknown(history, end) {
-  for (let i = end - 1; i >= 0 && history[i]?.to === "unknown"; i--) {
-    const from = history[i]?.from;
-    if (from === "pass") return { outcome: "pass", fingerprint: null };
-    if (from !== "unknown") return null;
-  }
-  return null;
-}
-var RANK3 = {
-  "pass-to-fail": 0,
-  "first-seen-fail": 0,
-  "fail-changed": 1,
-  "to-unknown": 3,
-  "fail-to-pass": 4,
-  "fail-retired": 5
-};
-var rank = (e) => isBaselineEntry(e) ? 2 : RANK3[e.kind];
-function isBaselineEntry(e) {
-  return e.kind !== "fail-retired" && e.baseline === true;
-}
-function restrictPlan(plan, keep) {
-  const entries = plan.entries.filter(keep);
-  const ids = new Set(entries.map((e) => checkIdentity(e.check)));
-  return {
-    entries,
-    writes: plan.writes.filter((w) => ids.has(checkIdentity(w.check))),
-    removals: plan.removals.filter((c) => ids.has(checkIdentity(c)))
-  };
-}
-function viewThroughMark(view, states, bornBefore, toldAt) {
-  const told = new Set(view.map((v) => checkIdentity(v.check)));
-  const passes = states.filter((s) => !told.has(checkIdentity(s.check)) && bornBefore(s)).map((s) => ({ check: s.check, outcome: "pass", fingerprint: null, toldAt }));
-  return passes.length === 0 ? view : [...view, ...passes];
-}
-function toView2(state, toldAt) {
-  return { check: state.check, outcome: state.outcome, fingerprint: state.fingerprint, toldAt };
-}
-function originNames(state, input) {
-  const origin = state.origin;
-  if (origin?.kind === "inherited") {
-    const originRoot = input.rootOf(origin.worktreeId);
-    return originRoot === null ? {} : { originRoot };
-  }
-  if (origin?.kind !== "imported") return {};
-  const originSource = input.sourceOf?.(origin.importId) ?? null;
-  return originSource === null ? {} : { originSource };
-}
-function planDelta(input) {
-  const told = new Map(input.view.map((v) => [checkIdentity(v.check), v]));
-  const entries = [];
-  const writes = [];
-  for (const state of input.states) {
-    const id = checkIdentity(state.check);
-    const before = told.get(id) ?? null;
-    told.delete(id);
-    const prior = (before === null || before.outcome === "unknown") && state.outcome === "fail" && input.history !== void 0 ? beforeFailing(input.history(state.check), state) : null;
-    const from = before === null || prior?.outcome === "pass" ? prior : before;
-    const kind = transitionKind(from, state);
-    if (kind === "to-unknown" && from?.outcome === "pass" && input.ownEdit?.(state) === true) {
-      continue;
-    }
-    if (before === null || kind !== null) writes.push(toView2(state, input.toldAt));
-    if (kind === null) continue;
-    const baseline = kind === "first-seen-fail" && input.isBaselineFinding(state.check, state.fingerprint);
-    entries.push({
-      check: state.check,
-      kind,
-      from: from?.outcome ?? null,
-      to: state.outcome,
-      validity: state.validity,
-      observedAt: state.observedAt ?? input.revision,
-      origin: state.origin ?? { kind: "own" },
-      ...originNames(state, input),
-      summary: state.summary,
-      location: state.location,
-      ...baseline ? { baseline } : {}
-    });
-  }
-  for (const view of told.values()) {
-    if (view.outcome !== "fail") continue;
-    entries.push({
-      check: view.check,
-      kind: "fail-retired",
-      from: "fail",
-      to: null,
-      fingerprint: view.fingerprint,
-      observedAt: input.revision
-    });
-  }
-  const sorted = entries.map((entry2, i) => ({ entry: entry2, i })).sort((a, b) => rank(a.entry) - rank(b.entry) || a.i - b.i).map(({ entry: entry2 }) => entry2);
-  return { entries: sorted, writes, removals: [...told.values()].map((v) => v.check) };
-}
-
-// src/core/scheduler/rekeyed-record.ts
-function rekeyedMetaKey(worktreeId) {
-  return worktreeMetaKey("rekeyed", worktreeId);
-}
-var isRevision = (value) => typeof value === "number" && Number.isInteger(value);
-function readRekeyed(store, worktreeId) {
-  const raw = store.meta.get(rekeyedMetaKey(worktreeId));
-  const entries = /* @__PURE__ */ new Map();
-  let value = null;
-  try {
-    value = raw === null ? null : JSON.parse(raw);
-  } catch {
-    return entries;
-  }
-  if (!isRecord(value)) return entries;
-  for (const [id, entry2] of Object.entries(value)) {
-    if (!Array.isArray(entry2) || !isRevision(entry2[1])) continue;
-    entries.set(id, { open: isRevision(entry2[0]) ? entry2[0] : null, last: entry2[1] });
-  }
-  return entries;
-}
-function write(store, worktreeId, entries) {
-  const key = rekeyedMetaKey(worktreeId);
-  if (entries.size === 0) {
-    if (store.meta.get(key) !== null) store.meta.delete(key);
-    return;
-  }
-  const row = Object.fromEntries([...entries].map(([id, e]) => [id, [e.open, e.last]]));
-  store.meta.set(key, JSON.stringify(row));
-}
-function pruneRekeyed(store, worktreeId, upTo) {
-  const entries = readRekeyed(store, worktreeId);
-  const before = entries.size;
-  for (const [id, entry2] of entries) {
-    if (entry2.open === null && entry2.last <= upTo) entries.delete(id);
-  }
-  if (entries.size !== before) write(store, worktreeId, entries);
-}
-
-// src/core/status/overrun-facts.ts
-function firstOverrunning(files2, row, now) {
-  const left = /* @__PURE__ */ new Set();
-  for (const [runId, tier] of row.overruns ?? []) {
-    if (now < tier.at) continue;
-    const ended = new Set((row.endedFiles.get(runId) ?? []).map(testFileId));
-    for (const f of tier.files) if (!ended.has(testFileId(f))) left.add(testFileId(f));
-  }
-  return files2.find((f) => left.has(testFileId(f))) ?? null;
-}
-
-// src/core/scheduler/yield-row.ts
-var NO_YIELD_ROW = {
-  tiers: /* @__PURE__ */ new Map(),
-  ended: /* @__PURE__ */ new Map(),
-  endedFiles: /* @__PURE__ */ new Map(),
-  last: null,
-  lanes: /* @__PURE__ */ new Map()
-};
-function readYieldRow(raw, daemonStartedAt) {
-  if (raw === null) return NO_YIELD_ROW;
-  try {
-    const row = JSON.parse(raw);
-    if (typeof row.at !== "number" || row.at < daemonStartedAt) return NO_YIELD_ROW;
-    if (typeof row.tiers !== "object" || row.tiers === null) return NO_YIELD_ROW;
-    return {
-      tiers: new Map(
-        Object.entries(row.tiers).filter((e) => isYield(e[1]))
-      ),
-      ended: new Map(entriesOf6(row.ended).filter((e) => isCount2(e[1]))),
-      endedFiles: new Map(
-        entriesOf6(row.endedFiles).filter((e) => isRefs(e[1]))
-      ),
-      last: isLastYield(row.last) ? row.last : null,
-      lanes: new Map(entriesOf6(row.lanes).filter((e) => isRef2(e[1]))),
-      overruns: new Map(
-        entriesOf6(row.overruns).filter((e) => isOverrun(e[1]))
-      ),
-      at: row.at
-    };
-  } catch {
-    return NO_YIELD_ROW;
-  }
-}
-function entriesOf6(value) {
-  return typeof value === "object" && value !== null ? Object.entries(value) : [];
-}
-function isCount2(value) {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0;
-}
-function isYield(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const { kind, remainderMs, yieldsAt } = value;
-  if (kind === "remainder") return typeof remainderMs === "number";
-  if (kind === "overrun") return typeof yieldsAt === "number";
-  return kind === "yields" || kind === "cut" || kind === "turn" || kind === "runner" || kind === "named";
-}
-function isLastYield(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value;
-  return typeof v.at === "number" && typeof v.runId === "string" && (v.to === "edit" || v.to === "promoted" || v.to === "runner") && (v.rule === "remainder" || v.rule === "overrun") && typeof v.remainderMs === "number" && typeof v.lane === "string" && Array.isArray(v.files) && v.files.every(isRef2) && typeof v.runStartedAt === "number" && (v.runEndedAt === null || typeof v.runEndedAt === "number");
-}
-function isRefs(value) {
-  return Array.isArray(value) && value.every(isRef2);
-}
-function isRef2(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const { project, path } = value;
-  return typeof project === "string" && typeof path === "string";
-}
-function isOverrun(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const { startedAt, at, deadline, files: files2, laneWaits } = value;
-  return typeof startedAt === "number" && typeof at === "number" && (deadline === null || typeof deadline === "number") && Array.isArray(files2) && files2.every(isOverrunFile) && (laneWaits === void 0 || laneWaits === "either" || laneWaits === "it");
-}
-function isOverrunFile(value) {
-  if (!isRef2(value)) return false;
-  const { usualMs } = value;
-  return usualMs === null || typeof usualMs === "number";
-}
-
-// src/core/slow/rank.ts
-var MAX_READ_BYTES = 1024 * 1024;
-
-// src/core/scheduler/files.ts
-function durationOf(results) {
-  if (results.length === 0) return null;
-  let fileMs = 0;
-  let testsMs = 0;
-  for (const result of results) {
-    if (result.check.kind === "file") fileMs = Math.max(fileMs, result.durationMs);
-    else testsMs += result.durationMs;
-  }
-  return Math.max(fileMs, testsMs);
-}
-
-// src/core/delivery/harness-process.ts
-import { readFileSync as readFileSync15, readlinkSync as readlinkSync3 } from "node:fs";
-function readProcStat(pid) {
-  let text2;
-  try {
-    text2 = readFileSync15(`/proc/${pid}/stat`, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  }
-  const open2 = text2.indexOf("(");
-  const close = text2.lastIndexOf(")");
-  const rest = text2.slice(close + 2).split(" ");
-  const ppid = Number(rest[1]);
-  const startTime = Number(rest[19]);
-  if (open2 < 0 || close < open2 || !Number.isInteger(ppid) || !Number.isInteger(startTime)) {
-    throw new Error(`unreadable /proc/${pid}/stat`);
-  }
-  return { comm: text2.slice(open2 + 1, close), state: rest[0] ?? "", ppid, startTime };
-}
-function pidNamespace() {
-  try {
-    return readlinkSync3("/proc/self/ns/pid");
-  } catch {
-    return null;
-  }
-}
-function harnessGone(harness, namespace) {
-  try {
-    return harnessAlive(harness, namespace, readProcStat) === false;
-  } catch {
-    return false;
-  }
-}
-function harnessAlive(harness, namespace, statOf2) {
-  if (namespace === null || harness.pidNamespace !== namespace) return null;
-  const stat = statOf2(harness.pid);
-  return stat !== null && stat.startTime === harness.startTime && stat.state !== "Z";
-}
-function harnessMetaKey(worktreeId) {
-  return worktreeMetaKey("harnessProcess", worktreeId);
-}
-function recordHarness(store, consumer, harness) {
-  writeSlot(store, harnessMetaKey(consumer.worktreeId), consumer, harness);
-}
-function toHarness(value) {
-  if (!isRecord(value)) return void 0;
-  const { pid, startTime, pidNamespace: pidNamespace2 } = value;
-  return typeof pid === "number" && typeof startTime === "number" && typeof pidNamespace2 === "string" ? { pid, startTime, pidNamespace: pidNamespace2 } : void 0;
-}
-
-// src/core/scheduler/hold-rows.ts
-function mergeHoldMetaKey(worktreeId) {
-  return worktreeMetaKey("mergeHold", worktreeId);
-}
-function commandHoldMetaKey(worktreeId) {
-  return worktreeMetaKey("commandHold", worktreeId);
-}
-function readMergeHold(store, worktreeId, daemonStartedAt) {
-  const raw = store.meta.get(mergeHoldMetaKey(worktreeId));
-  if (raw === null) return null;
-  try {
-    const row = JSON.parse(raw);
-    if (!isRecord(row) || row.v !== 1 || typeof row.since !== "number") return null;
-    if (row.since < daemonStartedAt || typeof row.revision !== "number") return null;
-    if (!Array.isArray(row.paths) || typeof row.count !== "number") return null;
-    const paths = row.paths.filter((p) => typeof p === "string");
-    return { v: 1, since: row.since, revision: row.revision, paths, count: row.count };
-  } catch {
-    return null;
-  }
-}
-function readCommandHolds(store, worktreeId) {
-  const raw = store.meta.get(commandHoldMetaKey(worktreeId));
-  if (raw === null) return [];
-  try {
-    const row = JSON.parse(raw);
-    if (!isRecord(row) || row.v !== 1 || !Array.isArray(row.entries)) return [];
-    return row.entries.filter(isCommandHold);
-  } catch {
-    return [];
-  }
-}
-function isCommandHold(entry2) {
-  if (!isRecord(entry2)) return false;
-  const { token: token2, since, until, command, wrapper, child } = entry2;
-  return typeof token2 === "string" && typeof since === "number" && typeof until === "number" && typeof command === "string" && (wrapper === null || toHarness(wrapper) !== void 0) && (child === null || toHarness(child) !== void 0);
-}
-
-// src/core/scheduler/queue.ts
-var Group = { first: 0, catchUp: 1, second: 2 };
-var GROUP_ORDER = {
-  edits: [Group.first, Group.catchUp, Group.second],
-  turn: [Group.catchUp, Group.second, Group.first]
-};
-
-// src/core/scheduler/rekeyed-moves.ts
-var MOVES_RETENTION_MS = 60 * 6e4;
-
-// src/core/retry/gate.ts
-var LOAD_RETRY_WAIT_MS = 6e5;
-
-// src/core/state/slow-text.ts
-var WAITING_FOR = {
-  fast: "fast test files",
-  idle: "the agent to pause",
-  slot: "capacity (whether the slow slot or the shared worker pool holds it is not known)",
-  pool: "the shared worker pool",
-  load: "host load to drop"
-};
-function slotWaitText(slot2, why) {
-  switch (why) {
-    case "in use":
-      return `${slot2} (in use)`;
-    case "free":
-      return `${slot2} (taken at its last try, free now)`;
-    case "held":
-      return `${slot2} (taken at its last try)`;
-    case "turn":
-      return `${slot2} (its turn went to another worktree that waits for it)`;
-  }
-}
-var SLOT_HELD = "the slow slot another worktree's slow tier holds";
-function slotHeld(slot2) {
-  if (slot2 === void 0) return false;
-  const held = slot2.holders.reduce((sum, h) => sum + h.permits, 0);
-  return held >= slot2.permits && slot2.holders.every((h) => h.kind === "live" && h.self !== true);
-}
-function clockText(at) {
-  const date = new Date(at);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-function filesText(paths) {
-  const [a, b] = paths;
-  if (paths.length === 1) return a ?? "";
-  if (paths.length === 2) return `${a} and ${b}`;
-  return `${a}, ${b} and ${paths.length - 2} more`;
-}
-function slowWords(slot2) {
-  return {
-    waitingFor: (wait, why) => {
-      if (wait !== "slot") return WAITING_FOR[wait];
-      if (slotHeld(slot2)) return SLOT_HELD;
-      return why === void 0 ? WAITING_FOR.slot : slotWaitText("the slow slot", why);
-    },
-    files: "slow files"
-  };
-}
-function sharedWaitText(wait) {
-  return WAITING_FOR[wait];
-}
-function pendingText(pending, activity, late, words) {
-  if (activity === null) return `${pending} pending`;
-  const reported = late ? "last reported " : "";
-  if (activity.kind === "waiting") {
-    return `${pending} pending, ${reported}waiting for ${words.waitingFor(activity.for, activity.slot)}`;
-  }
-  const paths = activity.paths ?? [activity.path];
-  const several = paths.length > 1;
-  const since = clockText(activity.since);
-  const last = activity.lastDurationMs === null ? "no earlier run" : `${several ? "longest " : ""}last run ${durationText(activity.lastDurationMs)}`;
-  const what = several ? `${paths.length} ${words.files} since ${since}: ${filesText(paths)}` : `${activity.path} since ${since}`;
-  const running = `${reported}running ${what} (${last})`;
-  return pending === paths.length ? running : `${pending} pending, ${running}`;
-}
-function currentText(tier) {
-  return tier.currentUpTo === void 0 ? `current at revision ${tier.currentAt}` : `current at revisions ${tier.currentAt} to ${tier.currentUpTo}`;
-}
-function slowTierText(header, command) {
-  const tier = header.slowTier;
-  if (tier === void 0) return null;
-  if (tier.testFiles === 0) return `Slow tier: no slow test files listed yet; ${stopText(tier)}.`;
-  const parts = [];
-  if (tier.current > 0) parts.push(`${tier.current} ${currentText(tier)}`);
-  if (tier.pending > 0) {
-    const late = header.daemon?.state === "down";
-    parts.push(pendingText(tier.pending, tier.activity, late, slowWords(header.slowSlot)));
-  }
-  if (tier.notRun > 0) parts.push(`${tier.notRun} not run at revision ${header.revision}`);
-  const open2 = tier.testFiles - tier.current;
-  const runs = open2 <= 0 ? "" : `; ${slowWaitText(command, open2)}`;
-  return `Slow tier: ${plural(tier.testFiles, "test file")}; ${parts.join("; ")}. ${capitalized(stopText(tier))}${runs}.`;
-}
-function slowWaitText(command, open2) {
-  return `\`${command} run --slow --wait 60000\` waits for ${open2 === 1 ? "its result" : "their results"}`;
-}
-function stopText(tier) {
-  if (tier.stopWaitMs !== void 0) {
-    return `Stop waits up to ${durationText(tier.stopWaitMs)} for them or holds the agent ${holdsText(tier.maxHolds)}`;
-  }
-  const when = slowRunsWhen(tier);
-  if (tier.notRun === 0) return `Squeal runs them ${when}`;
-  if (tier.pending === 0) return "Squeal has not queued them";
-  return `Squeal runs the pending ones ${when} and has not queued the rest`;
-}
-function holdsText(maxHolds) {
-  return maxHolds === void 0 || maxHolds <= 1 ? "once" : `up to ${maxHolds} times in a turn`;
-}
-function slowRunsWhen(tier) {
-  return tier.pausesOnly === true ? "when the agent pauses" : "after the fast tests";
-}
-function capitalized(text2) {
-  return `${text2.charAt(0).toUpperCase()}${text2.slice(1)}`;
-}
-
-// src/core/state/group-text.ts
-function groupTierLines(header, command, only) {
-  const late = header.daemon?.state === "down";
-  return (header.groupTiers ?? []).flatMap((group) => {
-    if (only !== void 0 && !only.includes(group.name)) return [];
-    const line = groupTierText(group, header.revision, late, command);
-    return line === null ? [] : [line];
-  });
-}
-function groupTierText(group, revision, late, command) {
-  const open2 = group.testFiles - group.current;
-  if (open2 <= 0) return null;
-  const parts = [];
-  if (group.current > 0) parts.push(`${group.current} ${currentText(group)}`);
-  if (group.pending > 0) parts.push(groupPendingText(group, late, command));
-  if (group.notRun > 0) parts.push(`${group.notRun} not run at revision ${revision}`);
-  return `${group.name}: ${plural(group.testFiles, "test file")}; ${parts.join("; ")}. ${capitalized(groupDoes(group))}; ${groupRunText(group, command, open2)}.`;
-}
-function groupPendingText(group, late, command) {
-  const held = group.at === "commit" || group.at === "manual";
-  if (group.activity !== null || !held)
-    return pendingText(group.pending, group.activity, late, groupWords(group));
-  const asked = requestedOf2(group);
-  const waiting = group.pending - asked;
-  const parts = [];
-  if (asked > 0) parts.push(`${asked} queued by a request (${requestsText(group, command)})`);
-  if (waiting > 0) {
-    const what = group.at === "commit" ? "a commit" : `\`${command} run ${group.name}\``;
-    parts.push(`${waiting} pending${outsideText(group, waiting)}, waiting for ${what}`);
-  }
-  return parts.join(", ");
-}
-function outsideText(group, waiting) {
-  const paths = group.pendingOutside ?? [];
-  return paths.length === waiting ? ` (${paths.join(", ")})` : "";
-}
-function requestedOf2(group) {
-  return Math.min(group.pending, group.requested ?? 0);
-}
-function requestsText(group, command) {
-  return `\`${command} status --at <commit> --run\` or \`${command} run ${group.name} <path>...\``;
-}
-function groupWords(group) {
-  const waitingFor = (wait, why) => {
-    if (wait === "fast") return followedGroupsText(group.after);
-    if (wait === "slot") {
-      if (why !== void 0) return slotWaitText(`the ${group.name} group's slot`, why);
-      return `capacity (whether the ${group.name} group's slot or the shared worker pool holds it is not known)`;
-    }
-    return sharedWaitText(wait);
-  };
-  return { waitingFor, files: `${group.name} files` };
-}
-function followedGroupsText(after) {
-  return after.length === 0 ? "an earlier group" : afterText(after);
-}
-function afterText(names3) {
-  if (names3.length === 1) return `the ${names3[0]} group's files`;
-  return `the ${names3.slice(0, -1).join(", ")} and ${names3.at(-1)} groups' files`;
-}
-function groupDoes(group) {
-  const when = groupWhenText(group);
-  const asked = requestedOf2(group);
-  const runs = asked > 0 ? requestedDoes(group, asked, when) : group.notRun === 0 ? `Squeal runs them ${when}` : group.pending === 0 ? "Squeal has not queued them" : `Squeal runs the pending ones ${when} and has not queued the rest`;
-  const stop2 = group.stopWaitMs === void 0 ? "" : `, and Stop waits up to ${durationText(group.stopWaitMs)} for them`;
-  return `${runs}${stop2}`;
-}
-function requestedDoes(group, asked, when) {
-  const now = asked === group.pending ? "runs them now" : "runs the requested ones now";
-  const rest = group.pending - asked;
-  if (rest === 0 && group.notRun === 0) return `Squeal ${now}`;
-  if (rest === 0) return `Squeal ${now} and has not queued the rest`;
-  const queued = `the other pending ones ${when}`;
-  return group.notRun === 0 ? `Squeal ${now}, ${queued}` : `Squeal ${now}, ${queued}, and has not queued the rest`;
-}
-function groupWhenText(group) {
-  const following = group.after.length === 0 ? "" : ` and after ${afterText(group.after)}`;
-  switch (group.at) {
-    case "edit": {
-      const quiet = group.quietMs > 0 ? ` once no edit came for ${durationText(group.quietMs)}` : "";
-      return `after each edit${quiet}${following}`;
-    }
-    case "pause":
-    case "stop":
-      return `when the agent pauses${following}`;
-    case "commit":
-      return "at each commit";
-    case "manual":
-      return "only on request";
-  }
-}
-function groupRunText(group, command, open2) {
-  const one = open2 === 1;
-  const results = one ? "its result" : "their results";
-  const requested = group.notRun === 0 && requestedOf2(group) === group.pending;
-  const waiting = !requested && (group.at !== "edit" || group.notRun > 0 || group.activity?.kind === "waiting");
-  const does = waiting ? `runs ${one ? "it" : "them"} now and waits for ${results}` : `waits for ${results}`;
-  return `\`${command} run ${group.name} --wait 60000\` ${does}`;
-}
-
-// src/core/retry/text.ts
-function waitedText(ms) {
-  return durationText(ms, Math.floor);
-}
-var BOUND_TEXT = waitedText(LOAD_RETRY_WAIT_MS);
-function outcomeText(outcome) {
-  switch (outcome) {
-    case "passed":
-      return "it passed";
-    case "failed":
-      return "it failed again";
-    case "unknown":
-      return "its run gave no result";
-    case "cancelled":
-      return "it was withdrawn";
-  }
-}
-function retryText(fact) {
-  const asked = `retry asked (${fact.reason}) at these inputs`;
-  return fact.outcome === "pending" ? `${asked}, pending` : `${asked}: ${outcomeText(fact.outcome)}`;
-}
-function agoText(ms) {
-  const minutes = Math.floor(Math.max(0, ms) / 6e4);
-  if (minutes < 1) return "just now";
-  if (minutes < 120) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
-  return `${Math.floor(hours / 24)} d ago`;
-}
-var RECORDED_UNKNOWN_TEXT = "recorded at an unknown time and load: the result that produced it is no longer identifiable in the store";
-function loadPerCpuText(loadPerCpu) {
-  return loadPerCpu === null ? "load per CPU then not recorded" : `load ${loadPerCpu.toFixed(2)} per CPU when it ran`;
-}
-function recordedText(facts, here, now, words) {
-  const fresh2 = facts.noEarlierPass === true;
-  const retry = facts.retry === void 0 ? `${retryStateText(facts)}${loadRetryText(facts.loadPerCpu, words, fresh2)}` : retryStateText(facts);
-  const lead = fresh2 ? `${NO_EARLIER_PASS_TEXT} this failure: look first at the changed files it reads; ` : "";
-  return `${lead}${recordedWhereText(facts, here, now)}; ${retry}`;
-}
-function ranWhereText(remote, label) {
-  return remote.startsWith("container ") ? `in ${remote}` : `${label} ${remote}`;
-}
-function recordedWhereText(facts, here, now) {
-  const where3 = facts.worktreeId === here ? "this worktree" : facts.worktreeRoot ?? `worktree ${facts.worktreeId}`;
-  const ago = facts.recordedAt === void 0 ? "" : ` ${agoText(now - facts.recordedAt)}`;
-  const remote = facts.remote === void 0 ? "" : ` ${ranWhereText(facts.remote, "on remote")}`;
-  return `recorded${ago}${remote} in ${where3} at revision ${facts.revision}, ${loadPerCpuText(facts.loadPerCpu)}`;
-}
-function retryStateText(facts) {
-  return facts.retry === void 0 ? "no retry asked at these inputs" : retryText(facts.retry);
-}
-function busyLoad(loadPerCpu) {
-  return loadPerCpu !== null && !loadAllows({ oneMinute: loadPerCpu, cpus: 1 });
-}
-function loadRetryText(loadPerCpu, words, fresh2) {
-  if (!busyLoad(loadPerCpu)) return "";
-  const when = fresh2 ? "if the changed files are not the cause, " : "";
-  return `; ${when}\`${words.command} retry ${shellWord(words.path)} --reason load\` runs it once more when the one-minute load average is below the CPU count`;
-}
-
-// src/core/daemon/outlived.ts
-import { execFile } from "node:child_process";
-import { readdirSync as readdirSync8, readFileSync as readFileSync16 } from "node:fs";
-import { readFile as readFile2 } from "node:fs/promises";
-import { promisify as promisify2 } from "node:util";
-
-// src/runners/process/recorders.ts
-var UNOBSERVED = JSON.stringify({ out: "" });
-
-// src/core/daemon/outlived.ts
-var PF_EXITING2 = 4;
-var CHUNK = 64;
-function procRow(pid) {
-  let text2;
-  try {
-    text2 = readFileSync16(`/proc/${pid}/stat`, "latin1");
-  } catch {
-    return null;
-  }
-  const fields = text2.slice(text2.lastIndexOf(")") + 2).split(" ");
-  if (fields[0] === "Z" || fields[0] === "X" || (Number(fields[6]) & PF_EXITING2) !== 0) return null;
-  return {
-    pid,
-    ppid: Number(fields[1]),
-    pgrp: Number(fields[2]),
-    session: Number(fields[3]),
-    start: Number(fields[19])
-  };
-}
-var PROC = {
-  mark: (msAgo = 0) => Math.max(0, uptimeTicks() - TICKS_PER_SECOND - Math.ceil(msAgo * TICKS_PER_SECOND / 1e3)),
-  async list() {
-    const names3 = readdirSync8("/proc").filter((name2) => /^\d+$/.test(name2));
-    const rows = [];
-    for (let at = 0; at < names3.length; at += CHUNK) {
-      if (at > 0) await new Promise((done) => setImmediate(done));
-      for (const name2 of names3.slice(at, at + CHUNK)) {
-        const row = procRow(Number(name2));
-        if (row !== null) rows.push(row);
-      }
-    }
-    return rows;
-  },
-  async variable(pid, variable) {
-    let environ;
-    try {
-      environ = `\0${await readFile2(`/proc/${pid}/environ`, "latin1")}`;
-    } catch {
-      return null;
-    }
-    const needle = `\0${variable}=`;
-    const at = environ.indexOf(needle);
-    if (at < 0) return null;
-    const end = environ.indexOf("\0", at + needle.length);
-    return environ.slice(at + needle.length, end < 0 ? void 0 : end);
-  },
-  running: async (found2) => found2.flatMap(({ pid, start }) => {
-    const row = procRow(pid);
-    return row?.start === start ? [row] : [];
-  }),
-  command: commandLine
-};
-var run = promisify2(execFile);
-var COMMAND_CHARS2 = 120;
-var PS_TIMEOUT_MS = 2e3;
-var PS_MAX_BYTES = 16 * 1024 * 1024;
-var PS_LINE = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+\S+\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)(.*)$/;
-function psLines(text2) {
-  return text2.split("\n").flatMap((line) => {
-    const [, pid, ppid, pgrp, state, month, day, time, year, shown] = PS_LINE.exec(line) ?? [];
-    if (state === void 0 || state.startsWith("Z")) return [];
-    const start = Date.parse(`${month} ${day} ${year} ${time}`) / 1e3;
-    if (!Number.isInteger(start)) return [];
-    const row = { pid: Number(pid), ppid: Number(ppid), pgrp: Number(pgrp), session: null, start };
-    return [{ row, shown: shown ?? "" }];
-  });
-}
-function shownValue(shown, name2) {
-  const needle = ` ${name2}=`;
-  const at = shown.indexOf(needle);
-  if (at < 0 || shown.includes(needle, at + 1)) return null;
-  const end = shown.indexOf(" ", at + needle.length);
-  return shown.slice(at + needle.length, end < 0 ? void 0 : end);
-}
-function psTable(calls) {
-  let shown = /* @__PURE__ */ new Map();
-  async function list() {
-    let lines;
-    try {
-      lines = psLines(await calls.listing());
-    } catch (error) {
-      shown = /* @__PURE__ */ new Map();
-      throw error;
-    }
-    shown = new Map(lines.map((line) => [line.row.pid, line.shown]));
-    return lines.map(({ row }) => row);
-  }
-  return {
-    mark: (msAgo = 0) => Math.floor((Date.now() - msAgo) / 1e3) - 1,
-    list,
-    variable: async (pid, name2) => {
-      const line = shown.get(pid);
-      return line === void 0 ? null : shownValue(line, name2);
-    },
-    running: async (found2) => (await list()).filter(
-      (row) => found2.some(({ pid, start }) => row.pid === pid && row.start === start)
-    ),
-    command: calls.command
-  };
-}
-var PS = psTable({
-  async listing() {
-    const args = ["-A", "-E", "-ww", "-o", "pid=,ppid=,pgid=,stat=,lstart=,command="];
-    const { stdout } = await run("ps", args, {
-      env: { ...process.env, LC_ALL: "C" },
-      timeout: PS_TIMEOUT_MS,
-      maxBuffer: PS_MAX_BYTES
-    });
-    return stdout;
-  },
-  async command(pid) {
-    try {
-      const args = ["-ww", "-o", "command=", "-p", String(pid)];
-      const { stdout } = await run("ps", args, { timeout: PS_TIMEOUT_MS });
-      const text2 = stdout.trim();
-      return text2.length > COMMAND_CHARS2 ? `${text2.slice(0, COMMAND_CHARS2 - 3)}...` : text2;
-    } catch {
-      return "";
-    }
-  }
-});
-var NONE = {
-  mark: () => 0,
-  list: async () => [],
-  variable: async () => null,
-  running: async () => [],
-  command: async () => ""
-};
-var HOST = process.platform === "linux" ? PROC : process.platform === "darwin" ? PS : NONE;
-
-// src/core/daemon/escaped.ts
-var CHILD_VARIABLE = "SQUEAL_DAEMON_CHILD";
-
-// src/core/ps/proc.ts
-var MARK = Buffer.from(`${CHILD_VARIABLE}=`);
-
-// src/core/capacity/pool.ts
-var MARK_REFRESH_MS = SLOT_WAITER_FRESH_MS / 3;
-
-// src/core/scheduler/capacity.ts
-var CAPACITY_RECHECK_MS = 2e3;
-
-// src/core/scheduler/pool-wait.ts
-var ASKS_AGAIN = `the daemon asks again every ${CAPACITY_RECHECK_MS / 1e3} s`;
-
-// src/core/scheduler/runner-gate.ts
-var UNGROUPED = KINDS.filter((kind) => !RUNNER_KINDS[kind].grouped).map(
-  (kind) => RUNNER_KINDS[kind].key
-);
-
-// src/core/scheduler/record-tier.ts
-var HERE = coreEnvironmentInputs({
-  squealVersion: "",
-  installedDependencies: "",
-  allowlist: []
-});
-
-// src/core/scheduler/backlog.ts
-function wallEstimate(sum, longest, width) {
-  return sum / width + (1 - 1 / width) * longest;
-}
-
-// src/core/scheduler/yields.ts
-function yieldsMetaKey(worktreeId) {
-  return worktreeMetaKey("yields", worktreeId);
-}
-function publishedYieldRow(store, worktreeId, daemonStartedAt) {
-  return readYieldRow(store.meta.get(yieldsMetaKey(worktreeId)), daemonStartedAt);
-}
-
-// src/core/status/standing-yields.ts
-function liveYieldRow(store, worktreeId, startedAt) {
-  return startedAt === null ? NO_YIELD_ROW : publishedYieldRow(store, worktreeId, startedAt);
-}
-
-// src/core/scheduler/edit-timings.ts
-function editTimingsMetaKey(worktreeId) {
-  return worktreeMetaKey("editTimings", worktreeId);
-}
-var isNumber4 = (v) => typeof v === "number" && Number.isFinite(v);
-function readEditTimings(store, worktreeId) {
-  const raw = store.meta.get(editTimingsMetaKey(worktreeId));
-  let value = null;
-  try {
-    value = raw === null ? null : JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!isRecord(value) || !isNumber4(value.tierSize) || !isRecord(value.widths)) return null;
-  const widths = {};
-  for (const [project, w] of Object.entries(value.widths)) {
-    if (isRecord(w) && isNumber4(w.width) && typeof w.part === "string") {
-      widths[project] = { width: w.width, part: w.part };
-    }
-  }
-  const list = (v) => Array.isArray(v) ? v.filter(isRecord) : [];
-  return {
-    tierSize: value.tierSize,
-    widths,
-    firsts: list(value.firsts).flatMap(
-      (f) => isNumber4(f.revision) && isNumber4(f.delayMs) ? [{ revision: f.revision, delayMs: f.delayMs }] : []
-    ),
-    tiers: list(value.tiers).flatMap(
-      (t) => typeof t.runId === "string" && isNumber4(t.estimateMs) ? [{ runId: t.runId, estimateMs: t.estimateMs }] : []
-    )
-  };
-}
-
-// src/core/delivery/late-bound.ts
-var LATE_FACTOR = 2;
-function median(values) {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-function tierEstimate(tier) {
-  const parts = /* @__PURE__ */ new Map();
-  for (const f of tier) {
-    const was = parts.get(f.part) ?? { sum: 0, longest: 0, count: 0, width: Infinity };
-    parts.set(f.part, {
-      sum: was.sum + f.ms,
-      longest: Math.max(was.longest, f.ms),
-      count: was.count + 1,
-      width: Math.min(was.width, Math.max(1, Math.floor(f.width)))
-    });
-  }
-  let total = 0;
-  for (const p of parts.values())
-    total += wallEstimate(p.sum, p.longest, Math.min(p.count, p.width));
-  return total;
-}
-function lateBoundMs({ files: files2, tierSize, startMs, overheadMs }) {
-  const fallback2 = median(files2.flatMap((f) => f.ms === null ? [] : [f.ms]));
-  const ordered = files2.map((f) => ({ ...f, ms: f.ms ?? fallback2 })).sort((a, b) => a.ms - b.ms);
-  const size = Math.max(1, tierSize);
-  let tiers = 0;
-  for (let i = 0; i < ordered.length; i += size) {
-    tiers += overheadMs + tierEstimate(ordered.slice(i, i + size));
-  }
-  return LATE_FACTOR * (startMs + tiers);
-}
-
-// src/core/delivery/late-timings.ts
-function worktreeMedians(store, worktreeId) {
-  const timings = readEditTimings(store, worktreeId);
-  if (timings === null) return { startMs: 0, overheadMs: 0 };
-  const overheads = timings.tiers.flatMap(({ runId, estimateMs: estimateMs2 }) => {
-    const run2 = store.runs.get(runId);
-    return run2?.end === "completed" && run2.endedAt !== null ? [run2.endedAt - run2.startedAt - estimateMs2] : [];
-  });
-  return {
-    startMs: Math.max(0, median(timings.firsts.map((f) => f.delayMs))),
-    overheadMs: Math.max(0, median(overheads))
-  };
-}
-function pastBound(store, worktreeId, files2, ageMs) {
-  const timings = readEditTimings(store, worktreeId);
-  const tierSize = timings?.tierSize ?? DEFAULT_POLICY.runner.tierSize;
-  const bound = files2.map((file) => {
-    const known = timings?.widths[file.project];
-    return {
-      ms: durationOf(store.results.newestForTestFile(file)),
-      width: known?.width ?? 1,
-      part: known?.part ?? ""
-    };
-  });
-  const floor2 = lateBoundMs({ files: bound, tierSize, startMs: 0, overheadMs: 0 });
-  if (ageMs <= floor2) return false;
-  const medians = worktreeMedians(store, worktreeId);
-  const measured = lateBoundMs({ files: bound, tierSize, ...medians });
-  return ageMs > (measured === 0 ? FEED_LATE_MS : measured);
-}
-
-// src/core/delivery/late.ts
-function lateMetaKey(worktreeId) {
-  return worktreeMetaKey("editsLate", worktreeId);
-}
-function readSlotOf(store, consumer) {
-  const value = readSlot(store, lateMetaKey(consumer.worktreeId), consumer);
-  if (typeof value === "number") return value;
-  return isRecord(value) && typeof value.ended === "number" ? { ended: value.ended } : null;
-}
-var endedAt = (slot2) => slot2 === null || typeof slot2 === "number" ? 0 : slot2.ended;
-function readLate(store, consumer) {
-  const slot2 = readSlotOf(store, consumer);
-  return typeof slot2 === "number" ? slot2 : null;
-}
-function writeLate(store, consumer, slot2) {
-  writeSlot(store, lateMetaKey(consumer.worktreeId), consumer, slot2);
-}
-function forgetLate(store, consumer) {
-  writeLate(store, consumer, null);
-}
-function lateIsOpen(store, consumer) {
-  return readLate(store, consumer) !== null;
-}
-function endLate(store, consumer) {
-  if (!lateIsOpen(store, consumer)) return;
-  writeLate(store, consumer, { ended: store.revisions.latest(consumer.worktreeId)?.number ?? 0 });
-}
-var NAMED_MAX = 3;
-function lateNotes(store, consumer, own, at, header) {
-  const slot2 = readSlotOf(store, consumer);
-  const open2 = typeof slot2 === "number" ? slot2 : null;
-  const after = Math.max(own.since, endedAt(slot2));
-  if (open2 === null && own.revision <= after) return null;
-  const daemon = headerView(readPresence(store, consumer.worktreeId, at));
-  if (open2 === null) {
-    if (daemon.state !== "alive" || daemon.stopping !== void 0) return null;
-    const late = lateNow(store, consumer.worktreeId, { ...own, after }, at, lateOf(daemon)?.since);
-    if (late === null || quietFor(header())) return null;
-    return {
-      open: false,
-      late: late.kind === "unlisted" ? withRunners(late, header()) : late,
-      tell: () => writeLate(store, consumer, late.revision)
-    };
-  }
-  const done = own.refined && own.owed.length === 0 && lateOf(daemon) === void 0;
-  if (done && own.files === 0) {
-    writeLate(store, consumer, null);
-    return null;
-  }
-  const caughtUp = done ? { revision: own.revision, files: own.files, unknown: own.unknown } : void 0;
-  return {
-    open: true,
-    ...caughtUp === void 0 ? {} : { caughtUp },
-    tell: () => {
-      if (caughtUp !== void 0) writeLate(store, consumer, null);
-    }
-  };
-}
-function lateNow(store, worktreeId, own, at, unreadSince) {
-  const { revision } = own;
-  if (unreadSince !== void 0) return { kind: "unread", revision, since: unreadSince };
-  if (!own.refined) {
-    const age = at - (store.revisions.get(worktreeId, revision)?.createdAt ?? at);
-    return age > FEED_LATE_MS && pastBound(store, worktreeId, [], age) ? { kind: "unlisted", revision } : null;
-  }
-  const owed2 = own.owed.filter((o) => o.from > own.after);
-  const oldest = oldestOwed(store, worktreeId, owed2);
-  if (oldest === null) return null;
-  const ageMs = at - oldest.createdAt;
-  const due = owed2.map((o) => o.file);
-  if (!pastBound(store, worktreeId, due, ageMs)) return null;
-  const files2 = own.owed.map((o) => o.file);
-  const startedAt = store.worktrees.get(worktreeId)?.daemon?.startedAt ?? null;
-  const hung = firstOverrunning(files2, liveYieldRow(store, worktreeId, startedAt), at);
-  return {
-    kind: "owed",
-    revision,
-    owed: own.owed.length,
-    files: own.files,
-    editRevision: oldest.from,
-    ageMs,
-    ...files2.length <= NAMED_MAX ? { named: files2.map((f) => f.path) } : {},
-    ...hung === null ? {} : { hung: hung.path }
-  };
-}
-function quietFor(header) {
-  return (header.holds?.length ?? 0) > 0 || header.noTestsAtEdit === true || header.testFilesListed === false;
-}
-function lateMaySay(header) {
-  const { daemon } = header;
-  return daemon?.state === "alive" && daemon.stopping === void 0 && !quietFor(header);
-}
-function lateCarriesDelay(header, owed2, late) {
-  return (owed2 > 0 || late !== void 0) && lateMaySay(header);
-}
-function withRunners(late, header) {
-  const runners = header.listingRunners;
-  return runners === void 0 ? late : { ...late, runners };
-}
-function oldestOwed(store, worktreeId, owed2) {
-  if (owed2.length === 0) return null;
-  const from = Math.min(...owed2.map((o) => o.from));
-  const createdAt = store.revisions.get(worktreeId, from)?.createdAt;
-  return createdAt === void 0 ? null : { from, createdAt };
-}
 
 // src/core/delivery/own-count.ts
 function ownCount(own) {
@@ -13465,11 +15281,11 @@ function lateParts(lateness) {
 // src/core/waiter-lock/waiter-lock.ts
 import { createHash as createHash9 } from "node:crypto";
 import { existsSync as existsSync10, mkdirSync as mkdirSync8, rmSync as rmSync5 } from "node:fs";
-import { join as join25 } from "node:path";
+import { join as join26 } from "node:path";
 import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 function waiterLockPath(locksDir, consumer) {
   const id = createHash9("sha256").update(JSON.stringify([consumer.worktreeId, consumer.sessionId, consumer.agentId])).digest("hex").slice(0, 16);
-  return join25(locksDir, `waiter-${id}.sqlite`);
+  return join26(locksDir, `waiter-${id}.sqlite`);
 }
 function removeWaiterLock(locksDir, consumer) {
   const path = waiterLockPath(locksDir, consumer);
@@ -13508,108 +15324,6 @@ function otherSessionVersions(store, consumer) {
     const version = recorded[slot(r.consumer)];
     return typeof version === "string" ? version : null;
   });
-}
-
-// src/core/status/open-runs.ts
-function liveStartedAt(worktree, daemon) {
-  const record2 = worktree?.daemon ?? null;
-  return record2 === null || daemon.state !== "alive" ? null : record2.startedAt;
-}
-function openRuns(store, worktree, daemon) {
-  const startedAt = liveStartedAt(worktree, daemon);
-  if (worktree === null || startedAt === null) return [];
-  return store.runs.inFlight(worktree.id, startedAt);
-}
-
-// src/core/status/holds.ts
-var HOLD_PATHS_SHOWN = 3;
-function readHolds(store, worktree, daemon, now, namespace = pidNamespace()) {
-  return readKeyedHolds(store, worktree, daemon, now, namespace).map((k) => k.hold);
-}
-function readKeyedHolds(store, worktree, daemon, now, namespace = pidNamespace()) {
-  if (worktree === null) return [];
-  const startedAt = liveStartedAt(worktree, daemon);
-  const row = startedAt === null ? null : readMergeHold(store, worktree.id, startedAt);
-  const merge2 = row === null ? [] : [
-    {
-      id: "merge",
-      hold: {
-        cause: "merge",
-        since: row.since,
-        revision: row.revision,
-        paths: row.paths,
-        pathCount: Math.max(row.count, row.paths.length)
-      }
-    }
-  ];
-  const commands2 = readCommandHolds(store, worktree.id).sort((a, b) => a.since - b.since).map((entry2) => {
-    const recorded = [entry2.wrapper, entry2.child].filter((p) => p !== null);
-    const gone = recorded.length > 0 && recorded.every((p) => harnessGone(p, namespace));
-    const hold2 = {
-      cause: "command",
-      since: entry2.since,
-      command: entry2.command,
-      pid: entry2.child?.pid ?? entry2.wrapper?.pid ?? null,
-      until: entry2.until,
-      ...gone ? { gone: true } : {},
-      ...entry2.until <= now ? { expired: true } : {}
-    };
-    return { id: `command:${entry2.token}`, hold: hold2 };
-  });
-  return [...merge2, ...commands2];
-}
-function unmergedPathsText(hold2) {
-  const shown = hold2.paths.slice(0, HOLD_PATHS_SHOWN).join(", ");
-  const more = hold2.pathCount - Math.min(hold2.paths.length, HOLD_PATHS_SHOWN);
-  return more > 0 ? `${shown} and ${more} more` : shown;
-}
-function listedText(hold2) {
-  return `git lists ${plural(hold2.pathCount, "unmerged path")} (${unmergedPathsText(hold2)})`;
-}
-function mergeEndText(hold2) {
-  const them = hold2.pathCount === 1 ? "it" : "them";
-  return `Resolve ${them} and \`git add\` ${them}, or abort.`;
-}
-function commandText(hold2) {
-  return `for \`${hold2.command}\`${hold2.pid === null ? "" : ` (pid ${hold2.pid})`}`;
-}
-function endingText(hold2) {
-  if (hold2.expired === true) return `its bound passed at ${timeText(hold2.until)}`;
-  return hold2.gone === true ? "its command is gone" : null;
-}
-function holdLine(hold2, command = "squeal") {
-  const since = timeText(hold2.since);
-  if (hold2.cause === "merge") {
-    return `On hold: unresolved merge since ${since}, ${listedText(hold2)}; no test runs until git lists none. ${mergeEndText(hold2)}`;
-  }
-  const head = `On hold: \`${command} hold\` since ${since}, ${commandText(hold2)}`;
-  const ending = endingText(hold2);
-  if (ending !== null) return `${head}; ${ending}; the daemon ends the hold at its next heartbeat.`;
-  return `${head}, until it exits, at most until ${timeText(hold2.until)}; edits are recorded and not run. \`${command} start\` ends the hold.`;
-}
-function holdStartText(hold2, command = "squeal") {
-  if (hold2.cause === "merge") {
-    const them = hold2.pathCount === 1 ? "it" : "them";
-    return `${listedText(hold2)}. No test runs until git lists none: resolve ${them} and \`git add\` ${them}, or abort.`;
-  }
-  const runs = `\`${command} hold\` runs \`${hold2.command}\`${hold2.pid === null ? "" : ` (pid ${hold2.pid})`}`;
-  return `${runs}. Edits are recorded and not run until it exits, at most until ${timeText(hold2.until)}; \`${command} start\` ends the hold.`;
-}
-function endedText(ended) {
-  if (ended.cause === "merge") return "git lists no unmerged path";
-  const pid = ended.pid === void 0 || ended.pid === null ? "" : ` (pid ${ended.pid})`;
-  return `the hold for \`${ended.command}\`${pid} ended`;
-}
-function holdEndedText(change2) {
-  const [first] = change2.holds;
-  if (first === void 0) return `${endedText(change2.ended)}.`;
-  const name2 = first.cause === "merge" ? "for the unresolved merge" : commandText(first);
-  const more = change2.holds.length - 1;
-  return `${endedText(change2.ended)}; still on hold ${name2}${more > 0 ? ` and ${plural(more, "more hold")}` : ""}.`;
-}
-function holdEndText(change2) {
-  const running = change2.running === 0 ? "" : `, ${change2.running} running`;
-  return `${endedText(change2.ended)}; ${plural(change2.queued, "test file")} queued${running}.`;
 }
 
 // src/core/delivery/hold-told.ts
@@ -13666,418 +15380,6 @@ function holdChanges(change2, header) {
   return [...ends, ...change2.started.map((hold2) => ({ kind: "on-hold", hold: hold2 }))];
 }
 
-// src/core/delivery/leaving.ts
-function leavingMetaKey(worktreeId) {
-  return worktreeMetaKey("leaving", worktreeId);
-}
-function markLeaving(store, consumer, at) {
-  const key = leavingMetaKey(consumer.worktreeId);
-  if (at === null && readSlot(store, key, consumer) === void 0) return;
-  writeSlot(store, key, consumer, at === null ? null : { at });
-}
-
-// src/core/daemon/version.ts
-import { readdirSync as readdirSync9, readFileSync as readFileSync17 } from "node:fs";
-import { dirname as dirname9, join as join26 } from "node:path";
-import { fileURLToPath } from "node:url";
-var UNKNOWN_VERSION = "0.0.0-unknown";
-var PACKAGE_NAME = "squeal";
-function squealVersion() {
-  if (true) return "0.1.713";
-  return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
-}
-function manifestVersion(module) {
-  let dir = dirname9(fileURLToPath(module));
-  for (; ; ) {
-    const version = readVersion(join26(dir, "package.json"));
-    if (version !== null) return version;
-    const parent2 = dirname9(dir);
-    if (parent2 === dir) return null;
-    dir = parent2;
-  }
-}
-function readVersion(path) {
-  try {
-    const parsed2 = JSON.parse(readFileSync17(path, "utf8"));
-    if (typeof parsed2 !== "object" || parsed2 === null) return null;
-    const { name: name2, version } = parsed2;
-    return name2 === PACKAGE_NAME && typeof version === "string" ? version : null;
-  } catch {
-    return null;
-  }
-}
-function isNewerVersion(version, than) {
-  const a = versionParts(version);
-  const b = versionParts(than);
-  if (a === null || b === null) return false;
-  for (let i = 0; i < 3; i++) {
-    if (a[i] !== b[i]) return (a[i] ?? 0) > (b[i] ?? 0);
-  }
-  return false;
-}
-function versionParts(version) {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  return match === null ? null : match.slice(1).map(Number);
-}
-
-// src/core/presence/events.ts
-function spawnedAfterRest(store, worktreeId, at) {
-  const rest = readRest(store, worktreeId);
-  if (rest === null || rest.spawnedAt !== void 0) return;
-  store.meta.set(daemonRestMetaKey(worktreeId), JSON.stringify({ ...rest, spawnedAt: at }));
-}
-function forgetRest(store, worktreeId) {
-  store.meta.delete(daemonRestMetaKey(worktreeId));
-}
-function markStopped(store, worktreeId, at, tree, untilStart = false) {
-  const until = untilStart || readStop(store, worktreeId)?.untilStart === true;
-  const mark = { at, tree, ...until ? { untilStart: true } : {} };
-  store.meta.set(stoppedMetaKey(worktreeId), JSON.stringify(mark));
-  return until;
-}
-function clearStopped(store, worktreeId) {
-  store.meta.delete(stoppedMetaKey(worktreeId));
-}
-function claimHandoff(store, worktreeId, claim) {
-  return store.transaction(() => {
-    if (liveHandoff(store, worktreeId, claim.from, claim.at) !== null) return null;
-    const written2 = { ...claim, boundAt: claim.at + HANDOFF_BOUND_MS };
-    store.meta.set(handoffMetaKey(worktreeId), JSON.stringify(written2));
-    return written2;
-  });
-}
-
-// src/core/delivery/liveness.ts
-function readLiveHeader(store, worktreeId, now, { commonDir, states, since = null, keys }) {
-  const worktree = store.worktrees.get(worktreeId);
-  const presence = readPresence(store, worktreeId, now, worktree, commonDir);
-  const runs = openRuns(store, worktree, presence.heartbeat);
-  const open2 = new Set(runs.flatMap((run2) => run2.testFiles.map(testFileId)));
-  const header = readHeader(store, worktreeId, states, keys, void 0, open2);
-  const changes = changedSince2(store, worktreeId, header.revision, since);
-  const installed2 = [...changes.values()].find(
-    (c) => c.newHash !== null && isInstalledLockfile(c.path)
-  );
-  const ignored = [...changes.values()].filter((c) => c.ignored === true).map((c) => c.path);
-  const holds2 = readHolds(store, worktree, presence.heartbeat, now);
-  return {
-    ...header,
-    ...holds2.length === 0 ? {} : { holds: holds2 },
-    daemon: headerView(presence),
-    changedPaths: [...changes.keys()],
-    ...ignored.length === 0 ? {} : { ignoredPaths: ignored },
-    ...installed2 === void 0 ? {} : { installedLockfile: installed2.path }
-  };
-}
-function changedSince2(store, worktreeId, revision, since) {
-  const after = since === null || since >= revision ? revision - 1 : Math.max(since, 0);
-  const changes = /* @__PURE__ */ new Map();
-  for (const r of store.revisions.range(worktreeId, after, revision)) {
-    for (const change2 of r.changes) changes.set(change2.path, change2);
-  }
-  return changes;
-}
-function livenessMetaKey(worktreeId) {
-  return worktreeMetaKey("livenessTold", worktreeId);
-}
-function toldLiveness(store, consumer) {
-  return readTold2(readSlot(store, livenessMetaKey(consumer.worktreeId), consumer));
-}
-function tellLiveness(store, consumer, told) {
-  writeSlot(store, livenessMetaKey(consumer.worktreeId), consumer, told);
-}
-function withTold(header, told, at) {
-  return header.daemon === void 0 ? header : { ...header, daemon: withToldStart(header.daemon, told, at) };
-}
-function livenessChange(store, consumer, at, commonDir) {
-  const presence = readPresence(store, consumer.worktreeId, at, void 0, commonDir);
-  const { change: change2, forgetRest: overdue } = newsChange(presence, toldLiveness(store, consumer));
-  if (overdue) forgetRest(store, consumer.worktreeId);
-  return change2;
-}
-function revisionMetaKey(worktreeId) {
-  return worktreeMetaKey("revisionTold", worktreeId);
-}
-function toldRevision(store, consumer) {
-  const told = readSlot(store, revisionMetaKey(consumer.worktreeId), consumer);
-  return typeof told === "number" ? told : null;
-}
-function tellRevision(store, consumer, revision) {
-  writeSlot(store, revisionMetaKey(consumer.worktreeId), consumer, revision);
-}
-
-// src/core/delivery/slow-told.ts
-function slowToldMetaKey(worktreeId) {
-  return worktreeMetaKey("slowTierTold", worktreeId);
-}
-function slowTierState(tier) {
-  if (tier === void 0) return null;
-  return JSON.stringify([
-    tier.testFiles,
-    tier.current,
-    tier.pending,
-    tier.notRun,
-    tier.currentAt,
-    tier.currentUpTo ?? null
-  ]);
-}
-function slowTierChanged(store, consumer, tier) {
-  const state = slowTierState(tier);
-  return state !== null && readSlot(store, slowToldMetaKey(consumer.worktreeId), consumer) !== state;
-}
-function tellSlowTier(store, consumer, tier) {
-  writeSlot(store, slowToldMetaKey(consumer.worktreeId), consumer, slowTierState(tier));
-}
-function groupKind(group) {
-  if (group.current >= group.testFiles) return "current";
-  if (group.pending > 0 && (group.requested ?? 0) > 0) return "queued";
-  return group.pending > 0 ? "waiting" : "not run";
-}
-function groupsToldMetaKey(worktreeId) {
-  return worktreeMetaKey("groupTiersTold", worktreeId);
-}
-function groupTiersState(groups2) {
-  if (groups2 === void 0) return null;
-  return JSON.stringify(groups2.map((group) => [group.name, groupKind(group)]));
-}
-function changedGroups(store, consumer, groups2) {
-  if (groups2 === void 0) return [];
-  const told = toldKinds(readSlot(store, groupsToldMetaKey(consumer.worktreeId), consumer));
-  return groups2.filter((g) => told.get(g.name) !== groupKind(g)).map((g) => g.name);
-}
-function toldKinds(stored3) {
-  if (typeof stored3 !== "string") return /* @__PURE__ */ new Map();
-  try {
-    const value = JSON.parse(stored3);
-    if (!Array.isArray(value)) return /* @__PURE__ */ new Map();
-    return new Map(
-      value.flatMap(
-        (entry2) => Array.isArray(entry2) && typeof entry2[0] === "string" && typeof entry2[1] === "string" ? [[entry2[0], entry2[1]]] : []
-      )
-    );
-  } catch {
-    return /* @__PURE__ */ new Map();
-  }
-}
-function tellGroupTiers(store, consumer, groups2) {
-  writeSlot(store, groupsToldMetaKey(consumer.worktreeId), consumer, groupTiersState(groups2));
-}
-
-// src/core/store/state-born.ts
-var TRIGGERS2 = {
-  squeal_born_known_states_insert: `AFTER INSERT ON known_states BEGIN
-    INSERT INTO state_born (worktree_id, check_id) SELECT NEW.worktree_id, NEW.check_id
-      WHERE NOT EXISTS (SELECT 1 FROM state_born
-        WHERE worktree_id = NEW.worktree_id AND check_id = NEW.check_id)
-      ON CONFLICT DO NOTHING;
-  END`,
-  squeal_born_known_states_delete: `AFTER DELETE ON known_states BEGIN
-    DELETE FROM state_born WHERE worktree_id = OLD.worktree_id AND check_id = OLD.check_id;
-  END`
-};
-function connectionIn(store) {
-  try {
-    return connectionOf(store);
-  } catch {
-    return null;
-  }
-}
-function armed(conn) {
-  const names3 = new Set(
-    conn.all(
-      `SELECT name FROM sqlite_master WHERE (type = 'table' AND name = 'state_born')
-           OR (type = 'trigger' AND name LIKE 'squeal_born_%')`
-    ).map((row) => String(row.name))
-  );
-  return names3.has("state_born") && Object.keys(TRIGGERS2).every((name2) => names3.has(name2));
-}
-function currentBirthMark(store) {
-  const conn = connectionIn(store);
-  if (conn === null || !armed(conn)) return null;
-  const row = conn.get("SELECT seq FROM sqlite_sequence WHERE name = 'state_born'");
-  return row === null ? 0 : num(row, "seq");
-}
-
-// src/core/delivery/view-mark.ts
-function viewMarkMetaKey(worktreeId) {
-  return worktreeMetaKey("viewMark", worktreeId);
-}
-function viewMarkOf(store, consumer) {
-  const value = readSlot(store, viewMarkMetaKey(consumer.worktreeId), consumer);
-  if (!isRecord(value) || typeof value.mark !== "number" || typeof value.at !== "number") {
-    return null;
-  }
-  return { mark: value.mark, at: value.at };
-}
-function registrationSeed(store, seed2) {
-  return underMark(store, seed2);
-}
-function underMark(store, rows) {
-  const mark = currentBirthMark(store);
-  if (mark === null) return { rows, mark: null };
-  return { rows: rows.filter((row) => row.outcome !== "pass"), mark };
-}
-function markedWrites(store, consumer, {
-  view,
-  at,
-  restricted
-}, { writes }) {
-  if (restricted) return writes;
-  const held = new Set(view.map((v) => checkIdentity(v.check)));
-  const untold = writes.filter((w) => !held.has(checkIdentity(w.check)));
-  const { rows, mark } = underMark(store, untold);
-  if (mark === null || rows.length === untold.length) return writes;
-  recordViewMark(store, consumer, { mark, at });
-  const seeded = new Set(rows);
-  return writes.filter((w) => held.has(checkIdentity(w.check)) || seeded.has(w));
-}
-function recordViewMark(store, consumer, mark) {
-  const key = viewMarkMetaKey(consumer.worktreeId);
-  if (mark === null && readSlot(store, key, consumer) === void 0) return;
-  writeSlot(store, key, consumer, mark);
-}
-function trustedMark(store, consumer) {
-  const mark = viewMarkOf(store, consumer);
-  return mark === null || currentBirthMark(store) === null ? null : mark;
-}
-function markedView(store, consumer, view, states) {
-  const mark = trustedMark(store, consumer);
-  if (mark === null) return view;
-  const after = checksBornAfter(store, consumer.worktreeId, mark.mark);
-  return viewThroughMark(view, states, (s) => !after.has(checkIdentity(s.check)), mark.at);
-}
-function untoldStates(store, consumer) {
-  const mark = trustedMark(store, consumer);
-  if (mark === null) return store.knownStates.untold(consumer);
-  return untoldBornAfter(store, consumer, mark.mark);
-}
-
-// src/core/delivery/turn.ts
-function turnMetaKey(worktreeId) {
-  return worktreeMetaKey("turn", worktreeId);
-}
-var START_IDLE = { turn: "idle", testFiles: [], newTestFiles: false };
-var IN_TURN = { turn: "in-turn" };
-function parse4(value) {
-  if (!isRecord(value)) return START_IDLE;
-  if (value.turn === "in-turn") return IN_TURN;
-  const files2 = Array.isArray(value.testFiles) ? value.testFiles : [];
-  const keys = isRecord(value.keys) ? Object.entries(value.keys).filter(
-    (e) => typeof e[1] === "string" || e[1] === null
-  ) : null;
-  return {
-    turn: "idle",
-    testFiles: files2.filter((f) => typeof f === "string"),
-    newTestFiles: value.newTestFiles === true,
-    ...keys === null ? {} : { keys: Object.fromEntries(keys) },
-    ...typeof value.revision === "number" ? { revision: value.revision } : {},
-    ...withHandoff(value.handoff)
-  };
-}
-function withHandoff(value) {
-  return isRecord(value) && typeof value.at === "number" ? { handoff: { at: value.at } } : {};
-}
-function readTurn(store, consumer) {
-  return parse4(readSlot(store, turnMetaKey(consumer.worktreeId), consumer));
-}
-function writeTurn(store, consumer, state) {
-  const stopHolds2 = state === null ? 0 : readStopHolds(store, consumer);
-  const value = stopHolds2 === 0 ? state : { ...state, stopHolds: stopHolds2 };
-  writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, value);
-}
-function readStopHolds(store, consumer) {
-  const value = readSlot(store, turnMetaKey(consumer.worktreeId), consumer);
-  const holds2 = isRecord(value) ? value.stopHolds : void 0;
-  return typeof holds2 === "number" && Number.isInteger(holds2) && holds2 > 0 ? holds2 : 0;
-}
-function countStopHold(store, consumer) {
-  if (store.consumers.get(consumer) === null) return;
-  const stopHolds2 = readStopHolds(store, consumer) + 1;
-  writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, {
-    ...readTurn(store, consumer),
-    stopHolds: stopHolds2
-  });
-}
-function promptTurn(store, consumer) {
-  if (readStopHolds(store, consumer) === 0) return;
-  store.transaction(() => {
-    if (readStopHolds(store, consumer) === 0) return;
-    writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, readTurn(store, consumer));
-  });
-}
-function startTurn(store, consumer) {
-  writeTurn(store, consumer, IN_TURN);
-}
-function currentKeys(keys) {
-  return new Map(keys.map((k) => [testFileId(k.testFile), k.key]));
-}
-function endTurn(store, consumer, states, undelivered, handoffAt = null) {
-  const keys = store.testFileKeys.list(consumer.worktreeId);
-  const files2 = /* @__PURE__ */ new Set();
-  for (const s of states) if (s.validity === "pending") files2.add(testFileKeyOf(s.check));
-  for (const k of keys) if (k.key !== null && k.pending !== null) files2.add(testFileId(k.testFile));
-  for (const e of undelivered) files2.add(testFileKeyOf(e.check));
-  const header = readHeader(store, consumer.worktreeId, states, keys);
-  const current2 = currentKeys(keys);
-  const testFiles2 = [...files2].sort();
-  const owed2 = Object.fromEntries(testFiles2.map((f) => [f, current2.get(f) ?? null]));
-  const newTestFiles = header.runnerPartPending === true;
-  const { revision } = header;
-  writeTurn(store, consumer, {
-    turn: "idle",
-    testFiles: testFiles2,
-    newTestFiles,
-    keys: owed2,
-    revision,
-    ...handoffAt === null ? {} : { handoff: { at: handoffAt } }
-  });
-}
-function atKey(state, file, keys) {
-  const recorded = state.keys?.[file];
-  return recorded === void 0 || keys.get(file) === recorded;
-}
-function owedScope(store, consumer) {
-  const state = readTurn(store, consumer);
-  if (state.turn !== "idle" || state.testFiles.length === 0 && !state.newTestFiles) {
-    return "nothing";
-  }
-  const files2 = state.testFiles.map(fromTestFileId);
-  const owed2 = files2.length === 0 ? [] : store.knownStates.list(consumer.worktreeId, files2);
-  const untold = state.newTestFiles ? untoldStates(store, consumer) : [];
-  const seen = new Set(owed2.map((s) => checkIdentity(s.check)));
-  return {
-    states: [...owed2, ...untold.filter((s) => !seen.has(checkIdentity(s.check)))],
-    view: files2.length === 0 ? [] : store.views.list(consumer, files2),
-    keys: files2.length === 0 ? [] : store.testFileKeys.list(consumer.worktreeId, files2)
-  };
-}
-function fromTestFileId(id) {
-  const at = id.indexOf("\0");
-  return { project: id.slice(0, at), path: id.slice(at + 1) };
-}
-function waitedFor2(state, entry2, keys) {
-  if (state.turn !== "idle") return false;
-  const file = testFileKeyOf(entry2.check);
-  if (state.testFiles.includes(file)) return atKey(state, file, keys);
-  return state.newTestFiles && entry2.kind !== "fail-retired" && entry2.from === null && (state.revision === void 0 || entry2.observedAt <= state.revision);
-}
-function trimmed(state, states, keys) {
-  if (state.turn !== "idle" || state.testFiles.length === 0) return null;
-  const current2 = currentKeys(keys);
-  const pending = /* @__PURE__ */ new Set();
-  for (const s of states) if (s.validity === "pending") pending.add(testFileKeyOf(s.check));
-  for (const k of keys) if (k.pending !== null) pending.add(testFileId(k.testFile));
-  const owed2 = state.testFiles.filter((f) => pending.has(f) && atKey(state, f, current2));
-  if (owed2.length === state.testFiles.length) return null;
-  const { keys: recorded, ...rest } = state;
-  const kept3 = Object.entries(recorded ?? {}).filter(([f]) => owed2.includes(f));
-  return {
-    ...rest,
-    testFiles: owed2,
-    ...recorded === void 0 ? {} : { keys: Object.fromEntries(kept3) }
-  };
-}
-
 // src/core/delivery/uncovered.ts
 function uncoveredMetaKey(worktreeId) {
   return worktreeMetaKey("uncoveredTold", worktreeId);
@@ -14117,344 +15419,6 @@ function forget(store, consumer) {
   forgetEdits(store, consumer);
   recordUncoveredTold(store, consumer, []);
   markLeaving(store, consumer, null);
-}
-
-// src/core/scheduler/awaiting-install.ts
-var MISSING_INSTALLS_SHOWN = 3;
-function awaitingInstallSentence(missing, command) {
-  const more = missing.length - MISSING_INSTALLS_SHOWN;
-  const where3 = missing.length === 0 ? "in this worktree" : `at this worktree's root or in ${missing.slice(0, MISSING_INSTALLS_SHOWN).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
-  const install = command === void 0 ? "Install them" : `Run \`${command}\` to install them`;
-  return `No dependencies are installed ${where3}, so Squeal runs none of its tests and inherits none of their results. ${install}: Squeal then inherits the results other worktrees recorded for the same code and dependencies, and runs the rest.`;
-}
-
-// src/core/run-log.ts
-function testFileLabel(project, path) {
-  return project ? `[${project}] ${path}` : path;
-}
-
-// src/core/status/died.ts
-var DIED_FILES_SHOWN = 5;
-function deathHookText(died) {
-  if (died.runs.length === 0) return "died without shutting down, between runs";
-  return `died without shutting down while running ${files(died.runs.flatMap((run2) => run2.testFiles))}`;
-}
-var DEATH_CAUSE = "A SIGKILL, or a test that signals its own process group (`kill(0, ...)`), ends a daemon this way.";
-function files(refs) {
-  const shown = refs.slice(0, DIED_FILES_SHOWN).map((ref2) => testFileLabel(ref2.project, ref2.path));
-  const more = refs.length - shown.length;
-  return `${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
-}
-
-// src/core/status/stopping.ts
-function shortText(short, command) {
-  const at = new Date(short.since).toISOString();
-  return `the handoff to ${short.claimed} ended at ${at} with a ${short.version} daemon, which validates; no hook asks it to step down again, and \`${command} start\` of ${short.claimed} replaces it`;
-}
-var BOUND_S = Math.round(HANDOFF_BOUND_MS / 1e3);
-function stoppingState(stopping, age) {
-  const what = stopping.to === void 0 ? "stopping" : `handing over from ${stopping.from} to ${stopping.to}`;
-  const at = new Date(stopping.since).toISOString();
-  const past = stopping.overdue ? `, past its ${BOUND_S} s bound` : "";
-  return `${what} since ${at}${age === void 0 ? "" : ` (${age})`}${past}`;
-}
-function stoppingNext(stopping, command) {
-  if (stopping.overdue) return `\`${command} start\` finishes it`;
-  return stopping.to === void 0 ? "nothing validates until its lock frees" : `${stopping.to} serves once the old daemon's lock frees`;
-}
-function stoppingText(stopping, command, age) {
-  return `${stoppingState(stopping, age)}; ${stoppingNext(stopping, command)}`;
-}
-
-// src/core/status/status-detail.ts
-function holdAcrossEditsText(command) {
-  return `For a manual run across edits, \`${command} hold -- <command>\` holds validation until the command exits.`;
-}
-function untilStartText(command) {
-  return `stopped until \`${command} start\` (\`${command} stop --until-start\`)`;
-}
-function lateHeartbeatDetail(late, since) {
-  const at = since === null ? "" : `, at ${new Date(since).toISOString()}`;
-  return `the last one was ${ageText(late.ageMs)} ago${at}; the daemon may be busy or stopped`;
-}
-function ageText(ms) {
-  return ms < AGE_HOURS_FROM_MS ? durationText(ms) : `${Math.round(ms / 36e5)} h`;
-}
-var AGE_HOURS_FROM_MS = 2 * 36e5;
-function startStoppedText(since, time = (at) => new Date(at).toISOString()) {
-  const at = since === null ? "" : ` since ${time(since)}`;
-  return `a daemon has been starting${at}, and it may be stopped: no results come until it runs again`;
-}
-
-// src/core/delivery/provenance.ts
-var upper = (outcome) => outcome.toUpperCase();
-var TOUCHED_SHOWN = 3;
-function change(entry2) {
-  switch (entry2.kind) {
-    case "first-seen-fail":
-      if (entry2.from !== null) return `${upper(entry2.from)} -> FAIL`;
-      return entry2.beforeEdits?.outcome === "pass" ? "PASS -> FAIL" : "first observed: FAIL";
-    case "fail-changed":
-      return "FAIL -> FAIL, failure changed";
-    default:
-      return `${entry2.from === null ? "NONE" : upper(entry2.from)} -> ${upper(entry2.to)}`;
-  }
-}
-var commitText2 = (commit) => commit === null ? "no commit" : `commit ${commit.slice(0, 12)}`;
-function inheritedFrom(entry2) {
-  if (entry2.origin.kind !== "inherited") return null;
-  return `${entry2.originRoot ?? `worktree ${entry2.origin.worktreeId}`} at ${commitText2(entry2.origin.commit)}`;
-}
-function importedFrom(entry2) {
-  if (entry2.origin.kind !== "imported") return null;
-  return entry2.originSource ?? `import ${entry2.origin.importId} at ${commitText2(entry2.origin.commit)}`;
-}
-var NO_EARLIER_RESULT_TEXT = "Squeal has no earlier result for this test, so it cannot tell whether your edits caused it";
-function beforeEditsText(before) {
-  switch (before?.outcome) {
-    case "none": {
-      const settle2 = before.commit === null ? "" : `; to settle it, run it in a checkout of ${before.commit.slice(0, 12)}: its result is shared with this worktree`;
-      return `${NO_EARLIER_RESULT_TEXT}${settle2}`;
-    }
-    case "fail": {
-      const where3 = before.worktreeRoot ?? `worktree ${before.worktreeId}`;
-      return `it also failed before your edits (${where3} at ${commitText2(before.commit)})`;
-    }
-    default:
-      return null;
-  }
-}
-function changeBefore(entry2) {
-  const before = entry2.kind === "first-seen-fail" ? beforeEditsText(entry2.beforeEdits) : null;
-  return before === null ? { text: change(entry2), joined: ", " } : { text: `${change(entry2)}; ${before}`, joined: "; " };
-}
-function validityText(entry2, revision) {
-  if (entry2.validity === "pending") return `revision ${revision} pending`;
-  return entry2.validity === "stale" ? "stale" : null;
-}
-function seenLine(entry2, revision) {
-  const from = inheritedFrom(entry2);
-  const imported = importedFrom(entry2);
-  const baseline = entry2.baseline === true;
-  const { text: text2, joined: joined2 } = changeBefore(entry2);
-  const by = baseline ? "by the baseline " : "";
-  const parts = [
-    imported !== null ? `imported from ${imported} ${by}at revision ${entry2.observedAt}` : from === null ? `seen by Squeal's ${baseline ? "baseline " : ""}run at revision ${entry2.observedAt}` : `seen by Squeal's run in ${from}, inherited ${by}at revision ${entry2.observedAt}`,
-    validityText(entry2, revision)
-  ];
-  return `${text2}${joined2}${parts.filter((p) => p !== null).join(", ")}`;
-}
-function recoveryProvenance(entry2, revision) {
-  const parts = [];
-  if (entry2.validity === "stale") parts.push(`stale, observed at revision ${entry2.observedAt}`);
-  if (entry2.validity === "pending") {
-    parts.push(`observed at revision ${entry2.observedAt}, revision ${revision} pending`);
-  }
-  const from = inheritedFrom(entry2);
-  if (from !== null) parts.push(`inherited from ${from}`);
-  const imported = importedFrom(entry2);
-  if (imported !== null) parts.push(`imported from ${imported}`);
-  return parts.length === 0 ? null : parts.join("; ");
-}
-var CHANGED_HERE = "files changed here since this session started";
-function closureLine(paths) {
-  if (paths === void 0) return null;
-  if (paths.length === 0) return `none of the ${CHANGED_HERE} are in its imports`;
-  return `its imports include ${CHANGED_HERE}: ${closurePaths(paths)}`;
-}
-function closurePaths(paths) {
-  const more = paths.length - TOUCHED_SHOWN;
-  return `${paths.slice(0, TOUCHED_SHOWN).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
-}
-function loadLine(entry2) {
-  return entry2.loadAverage === void 0 ? null : `load average ${entry2.loadAverage.toFixed(2)} when it ran`;
-}
-function installSentences(header) {
-  if (header.dependenciesInstalled === false) {
-    return " No dependencies are installed in this worktree; failures that cannot find a package are expected until an install.";
-  }
-  const lockfile = header.installedLockfile;
-  return lockfile === void 0 ? "" : ` These results follow a dependency install (${lockfile} changed).`;
-}
-
-// src/core/delivery/header-daemon.ts
-function awaitingInstallText(header) {
-  if (header.awaitingInstall !== true || header.daemon?.state === "down") return null;
-  return awaitingInstallSentence(header.missingInstalls ?? [], header.installCommand);
-}
-function daemonText(header, command, unlisted2 = false) {
-  const awaiting = awaitingInstallText(header);
-  const { daemon } = header;
-  const liveness = unlisted2 && daemon?.state === "down" && daemon.startingSince !== void 0 ? diedText(daemon) : livenessSentence(daemon, header.revision, command);
-  return liveness + (awaiting === null ? installSentences(header) : ` ${awaiting}`);
-}
-function stoppedText(command) {
-  return `The daemon is stopped by request (\`${command} stop\`); a hook starts one at the next edit, or run \`${command} start\``;
-}
-function livenessSentence(daemon, revision, command) {
-  if (daemon === void 0) return "";
-  const asOf = `results are as of revision ${revision}`;
-  if (daemon.stopping !== void 0) {
-    return ` The daemon is ${stoppingText(daemon.stopping, command)}; ${asOf}.`;
-  }
-  if (daemon.state === "alive") {
-    return daemon.short === void 0 ? "" : ` The daemon is up: ${shortText(daemon.short, command)}.`;
-  }
-  const died = diedText(daemon);
-  const { state, notes } = toldOf(daemon);
-  switch (state) {
-    case "stopped by request":
-      return stopOf(daemon) === "until-start" ? ` The daemon is ${untilStartText(command)}; no edit or Git operation starts one; ${asOf}.` : ` ${stoppedText(command)}; ${asOf}. ${holdAcrossEditsText(command)}`;
-    case "starting":
-      if (notes.includes("start stopped")) return ` ${stoppedStartText(daemon)}; ${asOf}.${died}`;
-      if (notes.includes("start slow")) return ` ${slowStartText(daemon)}; ${asOf}.${died}`;
-      return ` A daemon is starting; ${asOf}.${died}`;
-    case "resting":
-      return ` The daemon stopped while unused; ${asOf}.`;
-    case "heartbeat late":
-      if (daemon.heartbeatLate !== void 0) {
-        return ` The daemon's heartbeat is late: ${lateHeartbeatDetail(daemon.heartbeatLate, daemon.since)}; ${asOf}.`;
-      }
-      break;
-  }
-  const since = capitalize(notValidatedSinceText(daemon.since));
-  const restart = died === "" ? "" : ` ${restartText(command)}`;
-  return ` ${since}; ${asOf}.${died}${restart}`;
-}
-function notValidatedSinceText(since) {
-  return since === null ? "no daemon is running" : `no daemon has validated since ${utcTimeText(since)}`;
-}
-var restartText = (command) => `\`${command} start\` starts one.`;
-function slowStartText(daemon) {
-  const since = daemon.startingSince === void 0 ? "" : ` since ${utcTimeText(daemon.startingSince)}`;
-  return `A daemon has been starting${since}`;
-}
-function stoppedStartText(daemon) {
-  const text2 = startStoppedText(daemon.startingSince ?? null, utcTimeText);
-  return `${text2[0]?.toUpperCase()}${text2.slice(1)}`;
-}
-function diedText(daemon) {
-  return daemon.died === void 0 ? "" : ` The last daemon ${deathHookText(daemon.died)}. ${DEATH_CAUSE}`;
-}
-function noneRunning(daemon) {
-  return daemon?.state === "down" && toldOf(daemon).state === "gone";
-}
-
-// src/core/delivery/header.ts
-var CURRENT_DEFINED = "(run on the files as they are now)";
-function noResultsText(command) {
-  return `Squeal is still starting in this worktree and has no results yet. \`${command} status --wait 60000 <path>...\` waits for the files you change.`;
-}
-var NO_RESULTS_HERE = "Squeal has no results in this worktree yet";
-function unlistedLine(header, command) {
-  if (header.testFilesListed !== false) return null;
-  const { daemon } = header;
-  if (daemon?.state === "down" && daemon.startStopped === true) {
-    return `${revisionPrefix(header)}${stoppedStartText(daemon)}, and ${NO_RESULTS_HERE}.${diedText(daemon)}`;
-  }
-  if (daemon?.state === "down" && daemon.startSlow === true) {
-    return `${revisionPrefix(header)}${slowStartText(daemon)}, and ${NO_RESULTS_HERE}.${diedText(daemon)}`;
-  }
-  if (noneRunning(daemon)) {
-    return `${revisionPrefix(header)}${NO_RESULTS_HERE}, and no daemon is running; \`${command} start\` starts one.${diedText(daemon)}`;
-  }
-  if (header.remoteState === "dormant") {
-    return `${revisionPrefix(header)}${dormantText(command)}${daemonText(header, command, true)}`;
-  }
-  return `${revisionPrefix(header)}${noResultsText(command)}${daemonText(header, command, true)}`;
-}
-function dormantText(command) {
-  return `Tests not listed: remote dormant (starts on first code edit or squeal run). \`${command} status --wait 60000 <path>...\` on a code path wakes it and waits for its files.`;
-}
-function dormantListedText(header, command) {
-  if (header.testFilesListed === false || header.remoteState !== "dormant") return "";
-  return header.remoteLeaseWait === void 0 ? ` The remote is dormant: \`${command} run\` or a code edit starts it.` : ` The remote is dormant, waiting for a lease (${header.remoteLeaseWait}); runs start once one is free.`;
-}
-function revisionPrefix(header) {
-  return `Revision ${header.revision}${changedText(header)}: `;
-}
-var CHANGED_PATHS_SHOWN = 3;
-function changedText(header) {
-  const paths = header.changedPaths;
-  if (paths === void 0 || paths.length === 0) return "";
-  const ignored = new Set(header.ignoredPaths);
-  const shown = paths.slice(0, CHANGED_PATHS_SHOWN).map((path) => ignored.has(path) ? `git-ignored ${path}` : path).join(", ");
-  const more = paths.length - CHANGED_PATHS_SHOWN;
-  return ` (changed ${shown}${more > 0 ? ` and ${more} more` : ""})`;
-}
-function incompleteText(header, command) {
-  const late = header.daemon?.stopping === void 0 ? lateOf(header.daemon) : void 0;
-  const delays = delaysText(header, late, command);
-  return delays === null ? "" : ` ${delays}`;
-}
-function fullLine(header, command) {
-  const unlisted2 = unlistedLine(header, command);
-  if (unlisted2 !== null) return `${unlisted2}${holdsText2(header, command)}`;
-  const rest = `${dormantListedText(header, command)}${incompleteText(header, command)}${daemonText(header, command)}${holdsText2(header, command)}`;
-  const revision = revisionPrefix(header).slice(0, -2);
-  if (rest !== "") return `${revision}:${rest}`;
-  return changedText(header) === "" ? null : `${revision}.`;
-}
-function currentFilesText(header, command) {
-  const files2 = header.testFileCounts;
-  if (files2 === void 0 || header.testFilesListed === false) return null;
-  const total = files2.current + files2.pending + files2.stale + files2.unknown;
-  if (total === 0) return "the daemon listed no test files.";
-  const are = (...ns) => ns.includes(1) ? "is" : "are";
-  if (files2.current < total) {
-    return `${files2.current} of ${plural(total, "test file")} ${are(files2.current, total)} current ${CURRENT_DEFINED}, and \`${command} status\` counts the rest.`;
-  }
-  const live = header.daemon?.state === "alive" && header.daemon.late === void 0;
-  const all = live && header.runnerPartPending !== true && header.awaitingInstall !== true;
-  return `${all ? "all " : ""}${plural(total, "test file")} ${are(total)} current ${CURRENT_DEFINED}.`;
-}
-function holdsText2(header, command) {
-  return (header.holds ?? []).map((hold2) => ` ${holdLine(hold2, command)}`).join("");
-}
-function newsLine(header, command, told) {
-  const unlisted2 = unlistedLine(header, command);
-  if (unlisted2 !== null) return unlisted2;
-  const revision = revisionPrefix(header);
-  const own = told.ownEdits;
-  const delays = lateCarriesDelay(header, own?.owed ?? 0, told.editsLate) ? "" : incompleteText(header, command);
-  if (!showsOwnCount(header, "news", told)) {
-    const files2 = currentFilesText(header, command);
-    const line2 = files2 === null ? `${revision.slice(0, -2)}.` : `${revision}${files2}`;
-    return `${line2}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
-  }
-  const line = own === void 0 ? `${revision.slice(0, -2)}.` : `${revision}${ownCountText(own)}`;
-  return `${line}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
-}
-function showsOwnCount(header, form, told) {
-  return form === "news" && header.testFilesListed !== false && told.countsOwed === void 0;
-}
-function affected(files2) {
-  return `the ${plural(files2, "test file")} your edits affect`;
-}
-function notRunText(owed2, files2) {
-  const verb = owed2 === 1 ? "has" : "have";
-  return owed2 === files2 ? `${affected(files2)} ${verb} not run` : `${owed2} of ${affected(files2)} ${verb} not run`;
-}
-function ownCountText({ files: files2, owed: owed2, unknown = 0 }) {
-  const count2 = owed2 > 0 ? notRunText(owed2, files2) : `${affected(files2)} ${files2 === 1 ? "has run" : "have all run"}`;
-  return unknown === 0 ? `${count2}.` : `${count2}; ${unknown} with no result (unknown).`;
-}
-function headerLines(...args) {
-  const { line, tiers } = headerParts(...args);
-  return line === null ? [...tiers] : [line, ...tiers];
-}
-function slowLine(header, command) {
-  return header.slowTier?.testFiles === 0 ? null : slowTierText(header, command);
-}
-function headerParts(header, command, form = "full", told = {}) {
-  const line = form === "full" ? fullLine(header, command) : newsLine(header, command, told);
-  const slow = form === "full" || told.slowTierChanged ? slowLine(header, command) : null;
-  const groups2 = form === "full" ? groupTierLines(header, command) : told.groupTiersChanged === void 0 ? [] : groupTierLines(header, command, told.groupTiersChanged);
-  const commit = told.commitChanged === true ? header.commitLine?.text : void 0;
-  return {
-    line,
-    tiers: [...slow === null ? [] : [slow], ...groups2, ...commit === void 0 ? [] : [commit]]
-  };
 }
 
 // src/core/delivery/own-edit.ts
@@ -14584,66 +15548,6 @@ function startHold(prepare2) {
       return report;
     }
   };
-}
-
-// src/core/status/ignored-config.ts
-import { isDeepStrictEqual } from "node:util";
-var ADDED = {
-  // `research/issue-120.md`: 0.1.369 added it; without it, the observed files stay in the keys.
-  runtimeFiles: {
-    in: "0.1.369",
-    cost: "extra re-runs: a change to a runtime file it names re-runs the tests that read it"
-  }
-};
-function ignoredConfigOf(root, daemon, own = squealVersion()) {
-  const { policy, unknownKeys = [] } = loadPolicy(root);
-  const differs = daemon !== null && daemon !== own ? { daemonVersion: daemon } : {};
-  const rules = unknownKeys.map((key) => ({
-    key,
-    by: "command",
-    version: own,
-    ...differs
-  }));
-  for (const [key, added] of Object.entries(ADDED)) {
-    const name2 = key;
-    if (daemon === null || !isNewerVersion(added.in, daemon)) continue;
-    if (isDeepStrictEqual(policy[name2], DEFAULT_POLICY[name2])) continue;
-    rules.push({ key, by: "daemon", version: daemon, addedIn: added.in, cost: added.cost });
-  }
-  return rules.length === 0 ? {} : { ignoredConfig: rules };
-}
-function liveDaemonVersion(worktree, liveness) {
-  const serving = liveness?.state === "alive" && liveness.stopping === void 0;
-  return serving ? worktree?.daemon?.squealVersion ?? null : null;
-}
-function ignoredConfigAt(worktree, liveness) {
-  return worktree === null ? {} : ignoredConfigOf(worktree.root, liveDaemonVersion(worktree, liveness));
-}
-function ignoredConfigLines(result, command, own = squealVersion()) {
-  const rules = result.ignoredConfig ?? [];
-  const unknown = /* @__PURE__ */ new Map();
-  for (const rule of rules.filter((r) => r.by === "command")) {
-    const group = `${rule.version} ${rule.daemonVersion ?? ""}`;
-    unknown.set(group, [...unknown.get(group) ?? [], rule]);
-  }
-  return [
-    ...[...unknown.values()].map((group) => unknownLine(group, command)),
-    ...rules.filter((r) => r.by === "daemon").map(
-      (r) => `Not applied: ${POLICY_FILE} key "${r.key}": the daemon runs squeal ${r.version}${r.addedIn === void 0 ? ", which does not apply it" : `, older than ${r.addedIn}, which added it`}.${r.cost === void 0 ? "" : ` Cost: ${r.cost}.`} \`${command} stop\`, then \`${command} start\`, starts squeal ${own} in its place.`
-    )
-  ];
-}
-function unknownLine(rules, command) {
-  const [first] = rules;
-  const one = rules.length === 1;
-  const it = one ? "it" : "them";
-  const keys = listPaths(rules.map((r) => `"${r.key}"`));
-  const daemon = first?.daemonVersion === void 0 ? "" : `; the daemon runs squeal ${first.daemonVersion}, and whether it applies ${it} is not known`;
-  return [
-    `Not applied: ${POLICY_FILE} ${one ? "key" : "keys"} ${keys} ${one ? "is" : "are"} unknown to squeal ${first?.version}, the version that read ${it} here:`,
-    `${one ? "a typo, or a key" : "typos, or keys"} a newer Squeal added. Validation goes on without ${it}${daemon}.`,
-    `\`${command} setup --check\` names each problem; \`${command} update\` installs the newest Squeal, and a session keeps the version it started on until it restarts.`
-  ].join(" ");
 }
 
 // src/core/delivery/registration-owed.ts
@@ -14990,11 +15894,15 @@ function createDelivery(store, options) {
       promptTurn(store, consumer);
       return deliver2(consumer, { heardFrom: true, liveness: true });
     }),
-    endTurn: (consumer, { atRevision, handoff = false } = {}) => unit(
+    endTurn: (consumer, { atRevision, handoff = false, waitFor } = {}) => unit(
       () => store.transaction(() => {
         if (store.consumers.get(consumer) === null) return true;
         if (!atLatest(consumer, atRevision)) return false;
         const states = store.knownStates.list(consumer.worktreeId);
+        if (waitFor === "pending") {
+          endTurn(store, consumer, states, [], handoff ? now() : null);
+          return true;
+        }
         const at = now();
         endTurn(
           store,
@@ -15377,843 +16285,83 @@ function open(location2, worktreeId, options, busyTimeoutMs, now) {
   return sent.reason === "corrupt" ? "corrupt" : null;
 }
 
-// src/core/lint/surface/format.ts
-var NAMED_RULES = 3;
-var lineOf2 = (text2) => (text2.split("\n")[0] ?? "").trim();
-var firstLine2 = (text2) => lineOf2(text2).replace(/\.$/, "");
-var ruleOf = (f) => f.rule ?? lineOf2(f.message);
-function byRule(sign, findings) {
-  const counts = /* @__PURE__ */ new Map();
-  for (const f of findings) counts.set(ruleOf(f), (counts.get(ruleOf(f)) ?? 0) + 1);
-  const named2 = [...counts].slice(0, NAMED_RULES).map(([rule, n]) => `${sign}${n} ${rule}`);
-  const rest = [...counts.values()].slice(NAMED_RULES).reduce((a, n) => a + n, 0);
-  return rest === 0 ? named2 : [...named2, `${sign}${rest} more`];
-}
-var LINT_STALE = "an input changed since it was linted; linting resumes when the agent is idle";
-var findingsWords = (n) => n === null ? "findings not stored" : plural(n, "finding");
-var lintSubject = (entry2) => entry2.tool === void 0 ? entry2.path : `${entry2.path} (${entry2.tool})`;
-function lintEntryLine(entry2) {
-  switch (entry2.kind) {
-    case "first-seen-fail":
-    case "pass-to-fail":
-    case "fail-changed": {
-      const stale = entry2.stale === true ? ` (${LINT_STALE})` : "";
-      const [only] = entry2.added;
-      const message = only?.rule != null && entry2.added.length === 1 && entry2.removed.length === 0 ? ` (${lineOf2(only.message)})` : "";
-      const rules = [...byRule("+", entry2.added), ...byRule("-", entry2.removed)];
-      return `FAIL lint: ${lintSubject(entry2)}: ${findingsWords(entry2.findings)}${stale}${rules.map((r) => `, ${r}`).join("")}${message}`;
-    }
-    case "fail-to-pass":
-      return `PASS lint: ${lintSubject(entry2)}: no findings`;
-    case "removed":
-      return `RESOLVED lint: ${lintSubject(entry2)}: deleted or no longer linted`;
-  }
-}
-function lintSummaryLine(summary, command) {
-  const stale = summary.stale === 0 ? "" : `, ${summary.stale} stale`;
-  const files2 = `${plural(summary.failing, "file")} with findings`;
-  return summary.reason === "config" ? `Lint config changed: ${files2} now${stale}; ${command} lint lists them.` : `Lint: ${files2}${stale}; ${command} lint lists them.`;
-}
-var lintFailedLine = (reason) => `Lint: unknown: ${firstLine2(reason)}.`;
-var lintOffLine = (reason) => `Lint: off: ${firstLine2(reason)}.`;
-function lintLines(news, command) {
-  return [
-    ...news.summary === void 0 ? [] : [lintSummaryLine(news.summary, command)],
-    ...news.entries.map(lintEntryLine),
-    ...news.more === 0 ? [] : [
-      `and ${news.more} more lint ${news.more === 1 ? "change" : "changes"}; ${command} lint --changed lists them.`
-    ],
-    ...news.failed === void 0 ? [] : [lintFailedLine(news.failed)],
-    ...news.off === void 0 ? [] : [lintOffLine(news.off)]
-  ];
-}
-var lintChanges = (news) => news.entries.length + news.more;
-function lintTitleWords(news) {
-  const changes = lintChanges(news);
-  return changes === 0 ? null : `${changes} lint ${changes === 1 ? "change" : "changes"}`;
-}
-var lintingWords = ({ done, total, cpuWait }) => (total === 0 ? "linting has not started" : `linting, ${done} of ${plural(total, "file")}`) + (cpuWait === void 0 ? "" : `; ${cpuWaitWords(cpuWait)}`);
-function cpuWaitWords({ busy: busy2, limit, cause }) {
-  if (cause === "share") return "waiting for this worktree's share of the worker pool";
-  if (cause === "queue") return "waiting in line for a free worker of the pool";
-  const busyWords = busy2 === null ? "" : `${Math.round(busy2)} busy, `;
-  return `waiting for CPU (${busyWords}limit ${Math.round(limit * 100) / 100})`;
-}
-function lintRegistrationLine(reg, command) {
-  if (reg.off !== void 0) return lintOffLine(reg.off);
-  if (reg.unreadable !== void 0) {
-    return `Lint: unknown: the lint store cannot be read: ${firstLine2(reg.unreadable)}.`;
-  }
-  if (reg.failed !== void 0) return lintFailedLine(reg.failed);
-  if (reg.linting !== void 0) return `Lint: ${lintingWords(reg.linting)}.`;
-  const stale = reg.stale === 0 ? "" : `, ${reg.stale} stale`;
-  return `Lint: ${plural(reg.failing, "file")} with findings${stale}; ${command} lint lists them.`;
-}
-
-// src/core/retry/advice.ts
-var FILES_NAMED = 5;
-var FILES_NAMED_MAX_CHARS = 400;
-function recordedShortText(facts, here, now) {
-  const fresh2 = facts.noEarlierPass === true ? `; ${NO_EARLIER_PASS_TEXT} it` : "";
-  return `${recordedWhereText(facts, here, now)}${fresh2}; ${retryStateText(facts)}`;
-}
-function retryAdviceText(failures, command) {
-  const fresh2 = failures.some((f) => f.facts.noEarlierPass === true);
-  const busy2 = failures.filter((f) => f.facts.retry === void 0 && busyLoad(f.facts.loadPerCpu));
-  const parts = [];
-  if (fresh2) {
-    parts.push(`Where ${NO_EARLIER_PASS_TEXT} a failure, look first at the changed files it reads`);
-  }
-  if (busy2.length > 0) {
-    const files2 = [...new Set(busy2.map((f) => f.path))];
-    const words = files2.map(shellWord).join(" ");
-    const named2 = files2.length > FILES_NAMED || words.length > FILES_NAMED_MAX_CHARS ? "<test file>..." : words;
-    const when = busy2.every((f) => f.facts.noEarlierPass === true) ? "if the changed files are not the cause, " : "";
-    const them = files2.length === 1 ? "it" : "them";
-    parts.push(
-      `${when}\`${command} retry ${named2} --reason load\` runs ${them} once more when the one-minute load average is below the CPU count`
-    );
-  }
-  if (parts.length === 0) return null;
-  const text2 = parts.join("; ");
-  return `${text2.charAt(0).toUpperCase()}${text2.slice(1)}`;
-}
-
-// src/core/delivery/code-format.ts
-function functionName(check) {
-  return check.occurrence === 0 ? check.qualifiedName : `${check.qualifiedName} (occurrence ${check.occurrence + 1})`;
-}
-var ruleOf2 = (check) => check.path.endsWith(".py") ? "radon rule" : "ESLint rule";
-var whereOf = (check, line) => line === null ? check.path : `${check.path}:${line}`;
-var quietHint2 = (entry2, command) => `Squeal stays quiet about it until it is at or under ${entry2.threshold}, and ${command} code ${entry2.check.path} shows its count.`;
-var atOf = (check, line) => `${functionName(check)} (${whereOf(check, line)})`;
-function codeEntryLine(entry2, command, at = atOf(entry2.check, entry2.line), block3 = { others: [], hint: () => false }) {
-  if (isCoverage(entry2)) return coverageEntryLine(entry2, at, command, block3);
-  const is = named(at, " is ");
-  switch (entry2.kind) {
-    case "first-seen-fail":
-    case "pass-to-fail":
-      return `FAIL complexity: ${is}${entry2.value}, over ${entry2.threshold} (${ruleOf2(entry2.check)})`;
-    case "fail-to-pass":
-      return `PASS complexity: ${is}${entry2.value}, at or under ${entry2.threshold}`;
-    case "removed":
-      return `RESOLVED complexity: ${is}no longer in the code`;
-    case "edited":
-      return `STILL FAIL complexity: ${is}${entry2.value} after the edit; it was already over ${entry2.threshold} before it (${ruleOf2(entry2.check)}); ${quietHint2(entry2, command)}`;
-    case "edited-after-fail":
-      return `STILL FAIL complexity: ${is}${entry2.value} after the edit, over ${entry2.threshold} (${ruleOf2(entry2.check)}); ${quietHint2(entry2, command)}`;
-  }
-}
-var BLOCK_ORDER = ["complexity", "uncovered", "crap"];
-function functionLines(news, command) {
-  const byFunction = /* @__PURE__ */ new Map();
-  for (const e of news.entries) {
-    const key = JSON.stringify([e.check.path, e.check.qualifiedName, e.check.occurrence]);
-    byFunction.set(key, [...byFunction.get(key) ?? [], e]);
-  }
-  let owed2 = news.excludeHint === true;
-  const hint = () => {
-    const told = owed2;
-    owed2 = false;
-    return told;
-  };
-  return [...byFunction.values()].flatMap((entries) => {
-    const [first] = entries;
-    if (first === void 0) return [];
-    if (entries.length === 1) {
-      return [codeEntryLine(first, command, void 0, { others: [], hint })];
-    }
-    const sorted = [...entries].sort(
-      (a, b) => BLOCK_ORDER.indexOf(a.measure) - BLOCK_ORDER.indexOf(b.measure)
-    );
-    const line = entries.find((e) => e.line !== null)?.line ?? null;
-    return [
-      `${atOf(first.check, line)}:`,
-      ...sorted.map(
-        (e) => `- ${codeEntryLine(e, command, null, { others: sorted.filter((o) => o !== e), hint })}`
-      )
-    ];
-  });
-}
-function recountLine(recount, command) {
-  const lists = `${command} code lists them.`;
-  const over = plural(recount.over, "function");
-  switch (recount.reason) {
-    case "threshold":
-      return `Complexity threshold is now ${recount.threshold}: ${over} over; ${lists}`;
-    case "first":
-      return `Complexity counted: ${over} over ${recount.threshold}; ${lists}`;
-    case "include":
-      return `Complexity counted again, the included files changed: ${over} over ${recount.threshold}; ${lists}`;
-    case "counter":
-      return `Complexity counted again by a new counter: ${over} over ${recount.threshold}; ${lists}`;
-  }
-}
-function crapRecountLine({ threshold, over }, command) {
-  return `CRAP threshold is now ${threshold}: ${plural(over, "function")} over; ${command} code lists them.`;
-}
-function coverageChangeLine({
-  off,
-  excluded
-}) {
-  const parts = [
-    ...off.includes("crap") ? ["CRAP off (crap.enabled)"] : [],
-    ...off.includes("uncovered") ? ["untested off (coverage.untested)"] : [],
-    ...excluded === 0 ? [] : [`${plural(excluded, "file")} no longer checked (coverage.exclude)`]
-  ];
-  return `Coverage checks changed: ${parts.join("; ")}.`;
-}
-var kib = (bytes) => `${Math.round(bytes / 1024)} KiB`;
-function tooBigLine({ path, size, limit }) {
-  return `${path} is ${kib(size)}, over the ${kib(limit)} limit (complexity.maxFileBytes); its functions are not counted.`;
-}
-function codeLines(news, command) {
-  return [
-    ...news.recount === void 0 ? [] : [recountLine(news.recount, command)],
-    ...news.crapRecount === void 0 ? [] : [crapRecountLine(news.crapRecount, command)],
-    ...news.coverageChange === void 0 ? [] : [coverageChangeLine(news.coverageChange)],
-    ...functionLines(news, command),
-    ...news.more === 0 ? [] : [
-      `and ${news.more} more ${changesWord(news)} ${news.more === 1 ? "change" : "changes"}; ${command} code --changed lists them.`
-    ],
-    ...(news.tooBig ?? []).map(tooBigLine)
-  ];
-}
-var changesWord = (news) => news.coverage === true ? "code" : "complexity";
-var codeChanges = (news) => news.entries.filter((e) => !isStillFail(e.kind)).length + news.more;
-function codeTitleWords(news) {
-  const changes = codeChanges(news);
-  const still = news.entries.filter((e) => isStillFail(e.kind));
-  const functions = new Set(
-    still.map((e) => JSON.stringify([e.check.path, functionName(e.check)]))
-  );
-  const words = [
-    ...changes === 0 ? [] : [`${changes} ${changesWord(news)} ${changes === 1 ? "change" : "changes"}`],
-    ...still.length === 0 ? [] : still.some(isCoverage) ? [`${plural(functions.size, "function")} still failing a code check`] : [`${plural(still.length, "function")} still over the complexity threshold`]
-  ];
-  return words.length === 0 ? null : words.join(" and ");
-}
-function toldOverWords({
-  count: count2,
-  threshold,
-  crap,
-  uncovered
-}) {
-  const parts = [
-    ...count2 === 0 ? [] : [[count2, `over ${threshold}`]],
-    ...crap === void 0 ? [] : [[crap.count, `over CRAP ${crap.threshold}`]],
-    ...uncovered === void 0 ? [] : [[uncovered, "untested"]]
-  ];
-  const words = parts.map(([n, what], i) => `${i === 0 ? plural(n, "function") : n} ${what}`);
-  const last = words.pop() ?? "";
-  return words.length === 0 ? last : `${words.join(", ")} and ${last},`;
-}
-var andList = (words) => words.length < 2 ? words[0] ?? "" : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
-var notJudgedFile = (file) => file.reason === "too-big" ? `${file.path} (${kib(file.size)}, over the ${kib(file.limit)} limit of complexity.maxFileBytes)` : `${file.path} (could not count)`;
-function notJudgedWords({ files: files2, more }) {
-  const total = files2.length + more;
-  const named2 = files2.map(notJudgedFile);
-  const list = more === 0 ? andList(named2) : `${named2.join(", ")} and ${more} more`;
-  return `${plural(total, "file")} this session changed ${total === 1 ? "is" : "are"} not judged: ${list}`;
-}
-function toldOverLine({ toldOver: toldOver2, notJudged }, command) {
-  const parts = [
-    ...toldOver2 === void 0 ? [] : [`${toldOverWords(toldOver2)} that this session was told about`],
-    ...notJudged === void 0 ? [] : [notJudgedWords(notJudged)]
-  ];
-  return parts.length === 0 ? null : `Code: ${parts.join("; ")}; ${command} code --told lists them.`;
-}
-function knownFailuresTailLine(failures, command) {
-  return `Tests: ${plural(failures, "known failure")}; ${command} status lists them.`;
-}
-function codeRegistrationLine(code, command) {
-  const names3 = code.notMeasured ?? [];
-  const sentence = names3.length === 0 ? "" : ` Coverage comes from ${joined(recordingNames(), "and")} runs only; functions that only ${joined(names3)} tests run read not measured.`;
-  return `${complexityLine(code, command)}${sentence}`;
-}
-function complexityLine(code, command) {
-  if (code.counting !== void 0) {
-    const { done, total } = code.counting;
-    return total === 0 ? "Complexity: counting has not started." : `Complexity: counting, ${done} of ${plural(total, "file")}.`;
-  }
-  return `Complexity: ${plural(code.over, "function")} over ${code.threshold}; ${command} code lists them.`;
-}
-
-// src/core/state/check-name.ts
-var FILE_LEVEL = " (file-level)";
-var GLOBAL_SETUP = "(global setup)";
-function formatCheck(check) {
-  const project = check.project === "" ? "" : `[${check.project}] `;
-  if (check.kind === "setup") {
-    return `${project}${check.testPath === "" ? "" : `${check.testPath} `}${GLOBAL_SETUP}`;
-  }
-  return check.kind === "test" ? `${project}${check.testPath} > ${check.fullName}` : `${project}${check.testPath}${FILE_LEVEL}`;
-}
-
-// src/core/delivery/collapse.ts
-var LISTED_MAX = 5;
-var FILES_SHOWN = 10;
-function checkName(check) {
-  return cap(formatCheck(check), SUMMARY_MAX_CHARS);
-}
-var fileName = (check) => `${check.project === "" ? "" : `[${check.project}] `}${check.testPath}`;
-function nameLines(checks, fileLevel) {
-  if (checks.length <= LISTED_MAX) return checks.map(checkName);
-  const grouped = byFile(checks, fileLevel);
-  return grouped.length < checks.length ? grouped : checks.map(checkName);
-}
-function byFile(checks, fileLevel) {
-  const byFile2 = /* @__PURE__ */ new Map();
-  for (const check of checks) {
-    byFile2.set(fileName(check), [...byFile2.get(fileName(check)) ?? [], check]);
-  }
-  const files2 = [...byFile2].sort(
-    ([a, m], [b, n]) => n.length - m.length || (a < b ? -1 : a > b ? 1 : 0)
-  );
-  const parts = (list) => checkPartsText(countChecks(list), fileLevel);
-  const lines = files2.slice(0, FILES_SHOWN).map(([file, list]) => `${parts(list)} in ${file}`);
-  const rest = files2.slice(FILES_SHOWN);
-  if (rest.length === 0) return lines;
-  const restChecks = rest.flatMap(([, list]) => list);
-  return [...lines, `and ${plural(rest.length, "more test file")} (${parts(restChecks)})`];
-}
-function collapse(head, changed, stillFailing) {
-  if (changed.length <= LISTED_MAX) return null;
-  const changedLines = nameLines(changed);
-  if (stillFailing === void 0) return { head, lines: changedLines };
-  const failingLines2 = [
-    `still failing: ${failureCountText(stillFailing)}`,
-    ...nameLines(stillFailing, "that did not load")
-  ];
-  return { head, lines: failingLines2.length <= changedLines.length ? failingLines2 : changedLines };
-}
-
-// src/core/delivery/content-title.ts
-function contentWords(delta) {
-  const { sawEdit, header } = delta;
-  const words = [];
-  if (delta.editsLate !== void 0) words.push("results for your edits are late");
-  if (delta.caughtUp !== void 0) words.push("caught up");
-  if (sawEdit !== void 0) {
-    const did = header.noTestsAtEdit === true ? "affects" : "queued";
-    words.push(`your edit ${did} ${plural(sawEdit.queued, "test file")}`);
-  }
-  if (delta.countsOwed !== void 0) words.push("first results in this worktree");
-  if (delta.groupTiersChanged !== void 0) {
-    for (const group of header.groupTiers ?? []) {
-      if (!delta.groupTiersChanged.includes(group.name)) continue;
-      const kind = groupKind(group);
-      if (kind !== "current") words.push(`${group.name} group ${kind}`);
-    }
-  }
-  if (delta.slowTierChanged === true && header.slowTier !== void 0) {
-    words.push(`slow tier ${groupKind(header.slowTier)}`);
-  }
-  words.push(...codeWords(delta.code), ...lintWords(delta.lint));
-  const commit = delta.commitChanged === true ? header.commitLine : void 0;
-  if (commit !== void 0) {
-    words.push(`commit ${/^Commit (\S+?):/.exec(commit.text)?.[1] ?? commit.commit.slice(0, 7)}`);
-  }
-  return words;
-}
-function lintWords(lint2) {
-  if (lint2 === void 0 || lintTitleWords(lint2) !== null) return [];
-  return [
-    ...lint2.summary === void 0 ? [] : [lint2.summary.reason === "config" ? "lint config changed" : "lint summary"],
-    ...lint2.failed === void 0 ? [] : ["lint unknown"],
-    ...lint2.off === void 0 ? [] : ["lint off"]
-  ];
-}
-function codeWords(code) {
-  if (code === void 0 || codeTitleWords(code) !== null) return [];
-  const too = code.tooBig?.length ?? 0;
-  return [
-    ...code.recount === void 0 ? [] : [
-      code.recount.reason === "threshold" ? "complexity threshold changed" : "complexity counted"
-    ],
-    ...code.crapRecount === void 0 ? [] : ["CRAP threshold changed"],
-    ...code.coverageChange === void 0 ? [] : ["coverage checks changed"],
-    ...too === 0 ? [] : [`${plural(too, "file")} too big to count`]
-  ];
-}
-
-// src/core/delivery/failure-groups.ts
-var FILES_NAMED2 = 3;
-var ERROR_CHARS = 120;
-function flakyLines() {
-  let pointed = false;
-  return (note) => {
-    if (note === void 0) return [];
-    const line = capitalize(flakyText(note));
-    if (pointed) return [line];
-    pointed = true;
-    return [line, FLAKY_INPUTS_TEXT];
-  };
-}
-function groupKey(entry2, revision) {
-  if (entry2.summary === null) return null;
-  return JSON.stringify([
-    seenLine(entry2, revision),
-    entry2.summary,
-    entry2.location === null ? null : atText(entry2.location, void 0),
-    entry2.flaky === void 0 ? null : flakyText(entry2.flaky),
-    entry2.retry === void 0 ? null : retryText(entry2.retry)
-  ]);
-}
-function failureGroups(failures, revision) {
-  const byKey = /* @__PURE__ */ new Map();
-  const groups2 = [];
-  for (const failure2 of failures) {
-    const key = groupKey(failure2, revision);
-    const group = key === null ? void 0 : byKey.get(key);
-    if (group !== void 0) {
-      group.push(failure2);
-      continue;
-    }
-    const fresh2 = [failure2];
-    if (key !== null) byKey.set(key, fresh2);
-    groups2.push(fresh2);
-  }
-  return groups2;
-}
-function shared(group, line) {
-  const lines = group.map(line);
-  return lines.every((l) => l === lines[0]) ? lines[0] ?? null : null;
-}
-function loadsLine(group) {
-  const loads = group.flatMap((e) => e.loadAverage === void 0 ? [] : [e.loadAverage]);
-  if (loads.length === 0) return null;
-  const [low, high] = [Math.min(...loads), Math.max(...loads)].map((l) => l.toFixed(2));
-  return `load average ${low === high ? low : `${low} to ${high}`} when they ran`;
-}
-function commonDirectory(paths) {
-  const split = paths.map((p) => p.split("/").slice(0, -1));
-  const first = split[0] ?? [];
-  let depth = 0;
-  while (depth < first.length && split.every((s) => s[depth] === first[depth])) depth++;
-  return first.slice(0, depth).join("/");
-}
-function failuresCommand(group, command) {
-  const first = group[0];
-  const files2 = [...new Set(group.map((e) => e.check.testPath))];
-  const selected2 = files2.includes("") ? [] : files2.length <= FILES_NAMED2 ? files2 : [commonDirectory(files2)].filter((d) => d !== "");
-  const error = Array.from((first.summary ?? "").split("\n")[0] ?? "").slice(0, ERROR_CHARS).join("");
-  return [
-    `${command} failures`,
-    ...selected2.map(shellWord),
-    ...error === "" ? [] : [`--error ${shellWord(error)}`],
-    "--per-check --limit all",
-    ...first.origin.kind === "inherited" ? ["--all-worktrees"] : []
-  ].join(" ");
-}
-function groupLines(group, revision, command, flaky, closure) {
-  const first = group[0];
-  const checks = group.map((e) => e.check);
-  const at = (e) => e.location === null ? null : atText(e.location, e.testFileFrame);
-  const lines = [
-    seenLine(first, revision),
-    cap(first.summary ?? "", SUMMARY_MAX_CHARS),
-    first.location === null ? null : shared(group, at) ?? atText(first.location, void 0),
-    shared(group, (e) => closure(e.changesInClosure)),
-    loadsLine(group),
-    ...flaky(first.flaky),
-    first.retry === void 0 ? null : capitalize(retryText(first.retry)),
-    ...nameLines(checks, "that did not load"),
-    `Full list: ${failuresCommand(group, command)}`
-  ];
-  return {
-    head: `FAIL  ${plural(group.length, "check")} with one error and location (${checkPartsText(countChecks(checks), "that did not load")})`,
-    lines: lines.filter((l) => l !== null)
-  };
-}
-
-// src/core/delivery/late-format.ts
-function nowText(late, command) {
-  if (late.named !== void 0) {
-    const paths = late.named.map(shellWord).join(" ");
-    const them = late.named.length === 1 ? "it" : "them";
-    return `To have ${them} now, \`${command} status --wait 60000 ${paths}\` runs ${them} first.`;
-  }
-  return `To have them now, \`${command} status --wait 60000 <path>...\` runs the files your paths select first.`;
-}
-function hungText(late, command) {
-  if (late.hung === void 0) return "";
-  const path = shellWord(late.hung);
-  return `${late.hung} has run far past its usual time and may be hung; \`${command} why ${path}\` shows its run. `;
-}
-var PASSES_SILENT_TEXT = "passes stay silent unless they follow a failure";
-function lateLine(late, command) {
-  switch (late.kind) {
-    case "owed":
-      return `${capitalize(notRunText(late.owed, late.files))}, ${durationText(late.ageMs, Math.floor)} after your edit at revision ${late.editRevision}. ${capitalize(PASSES_SILENT_TEXT)}; Squeal says once when it has caught up. ${hungText(late, command)}${nowText(late, command)}`;
-    case "unread":
-      return `Squeal has not read edits made after ${utcTimeText(late.since)}, so it has not queued their test files. ${readWaitText(command)}`;
-    case "unlisted":
-      return `${runnersHave(late.runners, true)} not yet listed the test files of revision ${late.revision}, so Squeal has not queued them. ${listWaitText(command)}`;
-  }
-}
-function caughtUpLine({ revision, files: files2, unknown }) {
-  const which = files2 === 1 ? `The 1 test file your edits affect has run at revision ${revision}` : `All ${files2} test files your edits affect have run at revision ${revision}`;
-  if (unknown === 0) return `${which}, with no new failure.`;
-  return `${which}: ${files2 - unknown} with results, ${unknown} with no result (unknown); no new failure.`;
-}
-
-// src/core/delivery/shared-closure.ts
-var keyOf = (paths) => JSON.stringify(paths);
-function sharedClosure(blocks) {
-  const counts = /* @__PURE__ */ new Map();
-  for (const block3 of blocks) {
-    const key = blockKey(block3);
-    if (key !== null) counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const [shared2] = [...counts].reduce(
-    (best, [key, count2]) => count2 >= 2 && count2 > best[1] ? [key, count2] : best,
-    [null, 0]
-  );
-  if (shared2 === null) return { own: closureLine, line: null };
-  const all = blocks.flat();
-  const n = all.filter((p) => p !== void 0 && keyOf(p) === shared2).length;
-  const tests2 = n === all.length ? `the ${n} failing tests` : `${n} of the ${all.length} failing tests`;
-  const paths = JSON.parse(shared2);
-  const line = paths.length === 0 ? `None of the ${CHANGED_HERE} are imported by ${tests2}` : `${n === all.length ? `All ${n} failing tests` : capitalize(tests2)} import ${CHANGED_HERE}: ${closurePaths(paths)}`;
-  return { own: (p) => p !== void 0 && keyOf(p) === shared2 ? null : closureLine(p), line };
-}
-function blockKey(block3) {
-  const keys = block3.map((p) => p === void 0 ? null : keyOf(p));
-  return keys.every((k) => k === keys[0]) ? keys[0] ?? null : null;
-}
-
-// src/core/delivery/format.ts
-var MESSAGE_CAP_CHARS = 1e4;
-var SHARED_LINE_MAX_CHARS = 1e3;
-var OVERFLOW_RESERVE = 400;
-var INDENT = "      ";
-var SQUEAL_COMMAND = "squeal";
-var statusPointer = (command) => `\`${command} status\` lists every known failure.`;
-var partsText = (checks, fileLevel) => checkPartsText(countChecks(checks), fileLevel);
-var fileLevelWord = (shown) => shown === "fail" ? "that did not load" : "loaded";
-var upper2 = (outcome) => outcome.toUpperCase();
-function whyLine(check, command) {
-  return `Full output: ${command} why ${shellWord(checkName(check))}`;
-}
-function block2(head, lines, counted2) {
-  const body = lines.filter((l) => l !== null).map((l) => `${INDENT}${l}`);
-  return { text: [head, ...body].join("\n"), counted: counted2 };
-}
-function entryBlock(entry2, revision, flaky, closure = () => null) {
-  const failed2 = entry2.to === "fail";
-  return block2(
-    `${upper2(entry2.to)}  ${checkName(entry2.check)}`,
-    [
-      failed2 ? seenLine(entry2, revision) : change(entry2),
-      entry2.summary === null ? null : cap(entry2.summary, SUMMARY_MAX_CHARS),
-      entry2.location === null ? null : atText(entry2.location, entry2.testFileFrame),
-      ...failed2 ? [closure(entry2.changesInClosure), loadLine(entry2)] : [recoveryProvenance(entry2, revision)],
-      ...flaky(entry2.flaky),
-      entry2.retry === void 0 ? null : capitalize(retryText(entry2.retry))
-    ],
-    [{ check: entry2.check, shown: entry2.to }]
-  );
-}
-function retiredBlock(entry2) {
-  return block2(
-    `RESOLVED  ${checkName(entry2.check)}`,
-    ["FAIL -> no longer reported by the runner"],
-    [{ check: entry2.check, shown: "resolved" }]
-  );
-}
-function collapsedBlock({ head, lines }, shown, checks) {
-  return block2(
-    head,
-    lines,
-    checks.map((check) => ({ check, shown }))
-  );
-}
-function failureBlocks(groups2, revision, command, flaky, closure) {
-  return groups2.map((group) => {
-    const [first] = group;
-    if (group.length === 1 && first !== void 0) {
-      return entryBlock(first, revision, flaky, closure);
-    }
-    const lines = groupLines(group, revision, command, flaky, closure);
-    return collapsedBlock(
-      lines,
-      "fail",
-      group.map((e) => e.check)
-    );
-  });
-}
-function recoveryBlocks(entries, delta, flaky) {
-  const checks = entries.map((e) => e.check);
-  const head = `PASS  ${plural(checks.length, "check")} recovered (FAIL -> PASS): ${partsText(checks)}`;
-  const collapsed = collapse(head, checks, delta.stillFailing);
-  if (collapsed !== null) return [collapsedBlock(collapsed, "pass", checks)];
-  return entries.map((e) => entryBlock(e, delta.header.revision, flaky));
-}
-function retiredBlocks(entries, delta) {
-  const checks = entries.map((e) => e.check);
-  const head = `RESOLVED  ${plural(checks.length, "check")} no longer reported by the runner (FAIL -> RESOLVED): ${partsText(checks)}`;
-  const collapsed = collapse(head, checks, delta.stillFailing);
-  if (collapsed !== null) return [collapsedBlock(collapsed, "resolved", checks)];
-  return entries.map(retiredBlock);
-}
-function unknownBlocks(entries, command) {
-  const byReason = /* @__PURE__ */ new Map();
-  for (const e of entries) {
-    const reason = e.summary ?? "no trusted result";
-    byReason.set(reason, [...byReason.get(reason) ?? [], e]);
-  }
-  return [...byReason].map(([reason, group]) => {
-    const files2 = [...new Set(group.map((e) => e.check.testPath))];
-    const first = group[0]?.check;
-    const from = (outcome) => group.filter((e) => e.from === outcome).map((e) => e.check);
-    const counts = ["pass", "fail"].filter((o) => from(o).length > 0).map((o) => `${upper2(o)} -> UNKNOWN (${partsText(from(o))})`);
-    const listed2 = files2.slice(0, 5).join(", ");
-    const more = files2.length > 5 ? ` and ${plural(files2.length - 5, "more file")}` : "";
-    return block2(
-      `UNKNOWN  ${checksText(group.map((e) => e.check))} in ${plural(files2.length, "test file")}`,
-      [
-        counts.join(", "),
-        cap(reason, SUMMARY_MAX_CHARS),
-        `${listed2}${more}`,
-        first === void 0 ? null : `Full reason: ${command} why ${shellWord(checkName(first))}`
-      ],
-      group.map((e) => ({ check: e.check, shown: "unknown" }))
-    );
-  });
-}
-function assemble2(head, blocks, overflow, tail, max) {
-  const end = tail === null ? "" : `
-
-${tail}`;
-  const room = max - end.length;
-  let out = head;
-  for (const [i, b] of blocks.entries()) {
-    const next = `${out}
-
-${b.text}`;
-    const last = i === blocks.length - 1;
-    if (next.length <= room - (last ? 0 : OVERFLOW_RESERVE)) {
-      out = next;
-      continue;
-    }
-    return `${cap(`${out}
-
-${overflow(blocks.slice(i))}`, room)}${end}`;
-  }
-  return `${out}${end}`;
-}
-function formatDelta(delta, command = SQUEAL_COMMAND, max = MESSAGE_CAP_CHARS, form = "news") {
-  const { header, entries } = delta;
-  const changed = entries.filter((e) => e.kind !== "fail-retired");
-  const retired = entries.filter((e) => e.kind === "fail-retired");
-  const holds2 = (delta.holds ?? []).map((c) => holdChangeLine(c, header.revision, command));
-  const holdTitle = entries.length === 0 && delta.liveness === void 0 ? holds2[0] : void 0;
-  const title = titleOf(delta, holdTitle, command);
-  const flaky = flakyLines();
-  const failures = changed.filter((e) => e.to === "fail");
-  const groups2 = failureGroups(failures, header.revision);
-  const closure = sharedClosure(groups2.map((g) => g.map((e) => e.changesInClosure)));
-  const blocks = [
-    ...failureBlocks(groups2, header.revision, command, flaky, closure.own),
-    ...unknownBlocks(
-      changed.filter((e) => e.to === "unknown"),
-      command
-    ),
-    ...recoveryBlocks(
-      changed.filter((e) => e.to === "pass"),
-      delta,
-      flaky
-    ),
-    ...retiredBlocks(retired, delta)
-  ];
-  const [failed2] = failures;
-  const overflow = (left) => {
-    const counted2 = left.flatMap((b) => b.counted);
-    const by = ["fail", "pass", "unknown", "resolved"].map((o) => [o, counted2.filter((c) => c.shown === o).map((c) => c.check)]).filter(([, checks]) => checks.length > 0).map(([o, checks]) => `${checks.length} ${upper2(o)}: ${partsText(checks, fileLevelWord(o))}`);
-    return `Not shown: ${counted2.length} more changed checks (${by.join("; ")}). ${statusPointer(command)}`;
-  };
-  const code = delta.code === void 0 ? [] : codeLines(delta.code, command);
-  const lint2 = delta.lint === void 0 ? [] : lintLines(delta.lint, command);
-  const tail = [
-    ...closure.line === null ? [] : [cap(closure.line, SHARED_LINE_MAX_CHARS)],
-    ...failed2 === void 0 ? [] : [whyLine(failed2.check, command)],
-    ...code.length === 0 ? [] : [code.join("\n")],
-    ...lint2.length === 0 ? [] : [lint2.join("\n")],
-    ...otherSideLines(delta, code.length > 0 || lint2.length > 0, command, form)
-  ].join("\n\n") || null;
-  return assemble2(
-    [
-      title,
-      ...headerLines(header, command, form, delta),
-      ...holdTitle === void 0 ? holds2 : holds2.slice(1),
-      ...editLines(delta, command)
-    ].join("\n"),
-    blocks,
-    overflow,
-    tail,
-    max
-  );
-}
-function otherSideLines({ entries, code, knownFailures = 0 }, codeNews, command, form) {
-  if (entries.length > 0) {
-    const told = code === void 0 ? null : toldOverLine(code, command);
-    return told === null ? [] : [told];
-  }
-  if (!codeNews || form === "full" || knownFailures === 0) return [];
-  return [knownFailuresTailLine(knownFailures, command)];
-}
-function titleOf(delta, holdTitle, command) {
-  const { header, entries } = delta;
-  const words = [
-    delta.code === void 0 ? null : codeTitleWords(delta.code),
-    delta.lint === void 0 ? null : lintTitleWords(delta.lint)
-  ].filter((w) => w !== null);
-  const code = words.length === 0 ? null : words.join(" and ");
-  const own = entries.length === 0 ? delta.liveness === void 0 ? holdTitle ?? null : livenessTitle(delta.liveness, header, command) : delta.label === "baseline" ? `SQUEAL \xB7 Squeal's baseline run found ${checksText(checksOf(entries), "failing check", "that did not load")} at revision ${header.revision}` : `SQUEAL \xB7 ${plural(entries.length, "check")} changed (${partsText(checksOf(entries))}) at revision ${header.revision}`;
-  if (own === null) {
-    const words2 = [code, ...contentWords(delta)].filter((w) => w !== null);
-    return words2.length === 0 ? `SQUEAL \xB7 revision ${header.revision}` : `SQUEAL \xB7 ${words2.join("; ")} at revision ${header.revision}`;
-  }
-  return code === null ? own : `${own}; ${code}`;
-}
-function quietEditsText(command) {
-  return `no test group runs after each edit, so silence between edits is not a pass; \`${command} run <group> <path>... --wait 60000\` runs the test files your paths select`;
-}
-function sawEditLine(queued, quiet = null, done = false) {
-  if (done) return `Squeal saw your edit; ${quiet ?? PASSES_SILENT_TEXT}.`;
-  if (quiet !== null) {
-    return `Squeal saw your edit, which affects ${plural(queued, "test file")}; ${quiet}.`;
-  }
-  return `Squeal saw your edit and queued ${plural(queued, "test file")}; results arrive with later tool calls, and ${PASSES_SILENT_TEXT}.`;
-}
-function editLines({ sawEdit, ownEdits, editsLate, caughtUp, header }, command) {
-  const quiet = header.noTestsAtEdit === true ? quietEditsText(command) : null;
-  return [
-    ...sawEdit === void 0 ? [] : [sawEditLine(sawEdit.queued, quiet, ownEdits?.owed === 0)],
-    ...editsLate === void 0 ? [] : [lateLine(editsLate, command)],
-    ...caughtUp === void 0 ? [] : [caughtUpLine(caughtUp)]
-  ];
-}
-var checksOf = (entries) => entries.map((e) => e.check);
-function holdChangeLine(change2, revision, command) {
-  switch (change2.kind) {
-    case "on-hold":
-      return `SQUEAL \xB7 validation on hold at revision ${revision}: ${holdStartText(change2.hold, command)}`;
-    case "ended":
-      return `SQUEAL \xB7 a hold ended at revision ${revision}: ${holdEndedText(change2)}`;
-    case "resumed":
-      return `SQUEAL \xB7 validating again at revision ${revision}: ${holdEndText(change2)}`;
-  }
-}
-function livenessTitle(liveness, header, command) {
-  const { revision } = header;
-  if (liveness?.stopping !== void 0) {
-    const what = liveness.stopping.to === void 0 ? "stopping" : "handing over";
-    return `SQUEAL \xB7 the daemon is ${what} at revision ${revision}`;
-  }
-  const told = liveness === void 0 ? void 0 : toldOf(liveness);
-  switch (told?.state) {
-    case "stopped by request":
-      return stopOf(liveness) === "until-start" ? `SQUEAL \xB7 the daemon is stopped until \`${command} start\` at revision ${revision}` : `SQUEAL \xB7 the daemon is stopped by request at revision ${revision}`;
-    case "validating":
-      if (liveness?.state === "alive" && liveness.short !== void 0) {
-        return `SQUEAL \xB7 a ${liveness.short.version} daemon is validating at revision ${revision}, not ${liveness.short.claimed}`;
+// src/harness/shared/harness-process.ts
+var SKIPPED = /* @__PURE__ */ new Set([
+  "run",
+  "sh",
+  "dash",
+  "bash",
+  "zsh",
+  "ksh",
+  "mksh",
+  "fish",
+  "env",
+  "nohup",
+  "timeout"
+]);
+var MAX_HOPS = 4;
+function findHarnessProcess(lookup = {}) {
+  const read4 = lookup.read ?? readProcStat;
+  const namespace = (lookup.namespace ?? pidNamespace)();
+  if (namespace === null) return null;
+  let pid = lookup.ppid ?? process.ppid;
+  try {
+    for (let hop = 0; hop < MAX_HOPS && pid > 1; hop++) {
+      const stat = read4(pid);
+      if (stat === null || stat.state === "Z" || stat.comm === "systemd") return null;
+      if (!SKIPPED.has(stat.comm)) {
+        return { pid, startTime: stat.startTime, pidNamespace: namespace };
       }
-      return `SQUEAL \xB7 a daemon is validating again at revision ${revision}: its heartbeat is current`;
-    case "starting":
-      if (told.notes.includes("start stopped")) {
-        return `SQUEAL \xB7 a starting daemon may be stopped at revision ${revision}`;
-      }
-      if (told.notes.includes("start slow")) {
-        return `SQUEAL \xB7 a daemon is still starting at revision ${revision}`;
-      }
-      break;
+      pid = stat.ppid;
+    }
+  } catch {
+    return null;
   }
-  return header.daemon?.state === "down" && header.daemon.heartbeatLate !== void 0 ? `SQUEAL \xB7 the daemon's heartbeat is late at revision ${revision}` : `SQUEAL \xB7 no daemon is validating at revision ${revision}`;
+  return null;
 }
-function knownFailuresCountLine(counted2, failures, header, command) {
-  if (header?.testFilesListed === false && failures === 0) return null;
-  const files2 = header === void 0 ? null : currentFilesText(header, command);
-  return `${counted2}${files2 === null ? "" : `; ${files2}`}`;
+
+// src/harness/shared/hook.ts
+async function withContext(input, location2, deps, fn, overrides = {}) {
+  const options = {
+    ...deps.now === void 0 ? {} : { now: deps.now },
+    ...deps.pollIntervalMs === void 0 ? {} : { pollIntervalMs: deps.pollIntervalMs },
+    harnessProcess: deps.harnessProcess ?? (() => findHarnessProcess()),
+    squealVersion: deps.squealVersion ?? squealVersion(),
+    prepare: true,
+    ...deps.writer === void 0 ? {} : { writer: deps.writer },
+    ...overrides
+  };
+  const context = openContext(input, location2, options);
+  if (context === null) return null;
+  let handed = false;
+  try {
+    const result = await (async () => fn(context))().catch((error) => {
+      context.faulted?.(error);
+      throw error;
+    });
+    if (deps.handOff !== void 0 && context.prepared?.pending === true) {
+      deps.handOff.take(context.prepared, context.close, context.sent);
+      handed = true;
+    } else {
+      context.prepared?.commit();
+      await context.sent();
+    }
+    return result;
+  } catch (error) {
+    if (process.env.SQUEAL_DEBUG_CONTEXT) console.error("DEBUG withContext", error);
+    context.prepared?.abandon();
+    await context.sent().catch(() => {
+    });
+    throw error;
+  } finally {
+    if (!handed) context.close();
+  }
 }
-function knownFailuresLines(header, failures, command) {
-  const current2 = splitByValidity(failures).current.map((f) => f.check);
-  const counted2 = `Known failures: ${failureCountText(current2)}`;
-  const line = knownFailuresCountLine(counted2, failures.length, header, command);
-  return line === null ? [] : [line];
+function withHarness(deps, harness) {
+  return { ...deps, harness };
 }
-function codeAndLintLines(registration2, command) {
-  const { code, lint: lint2 } = registration2;
-  const linting = lint2?.linting !== void 0 && lint2.off === void 0 && lint2.unreadable === void 0 && lint2.failed === void 0;
-  return [
-    ...code === void 0 || code.counting !== void 0 ? [] : [codeRegistrationLine(code, command)],
-    ...lint2 === void 0 || linting ? [] : [lintRegistrationLine(lint2, command)]
-  ];
-}
-function formatRegistration(registration2, max = MESSAGE_CAP_CHARS, command = SQUEAL_COMMAND, now = Date.now()) {
-  const { header, knownFailures } = registration2;
-  const { line, tiers } = headerParts(header, command);
-  const head = [
-    `SQUEAL \xB7 registered at revision ${header.revision}`,
-    ...line === null ? [] : [line],
-    // Spec 011 C6 as amended (gh-34): only current failures are counted; row 005-90: none while
-    // the test files are not listed, unless the store holds a failure; row 005-94: first.
-    ...knownFailuresLines(header, knownFailures, command),
-    ...earlierFailuresLines(knownFailureCounts(knownFailures)),
-    ...tiers,
-    // Spec 001 D4 (task 001-176): said once, at registration; status lists it among the notes.
-    ...header.optimizerOff === void 0 ? [] : [header.optimizerOff],
-    // Spec 015 D6: a number and the command that lists them, never the list; spec 017 D8: one line.
-    ...codeAndLintLines(registration2, command),
-    // Row 011-275 (gh-120): the keys a runtime here leaves out, as status names them.
-    ...ignoredConfigLines(registration2, command)
-  ].join("\n");
-  const closure = sharedClosure(knownFailures.map((f) => [f.changesInClosure]));
-  const advised = knownFailures.filter((f) => f.recorded !== void 0).length >= 2;
-  const recorded = (f, facts) => advised ? recordedShortText(facts, registration2.consumer.worktreeId, now) : (
-    // Row 011-67 (gh-52): a failure recorded under load names its load retry.
-    recordedText(facts, registration2.consumer.worktreeId, now, {
-      command,
-      path: f.check.testPath
-    })
-  );
-  const advice = advised ? retryAdviceText(
-    knownFailures.flatMap(
-      (f) => f.recorded === void 0 ? [] : [{ facts: f.recorded, path: f.check.testPath }]
-    ),
-    command
-  ) : null;
-  const blocks = knownFailures.map(
-    (f) => block2(
-      `FAIL  ${checkName(f.check)}`,
-      [
-        f.summary === "" ? null : cap(f.summary, SUMMARY_MAX_CHARS),
-        f.location === null ? null : atText(f.location, f.testFileFrame),
-        f.validity === "current" ? null : `${f.validity}, observed at revision ${f.observedAt}`,
-        f.recorded === void 0 ? f.recordedUnknown === true ? capitalize(RECORDED_UNKNOWN_TEXT) : null : capitalize(recorded(f, f.recorded)),
-        closure.own(f.changesInClosure)
-      ],
-      [{ check: f.check, shown: "fail" }]
-    )
-  );
-  const first = knownFailures[0];
-  const notShown = (left) => checksText(
-    left.flatMap((b) => b.counted.map((c) => c.check)),
-    "more known failure",
-    "that did not load"
-  );
-  return assemble2(
-    head,
-    blocks,
-    (left) => `Not shown: ${notShown(left)}. ${statusPointer(command)}`,
-    [
-      closure.line === null ? null : cap(closure.line, SHARED_LINE_MAX_CHARS),
-      advice,
-      first === void 0 ? null : whyLine(first.check, command)
-    ].filter((l) => l !== null).join("\n\n") || null,
-    max
-  );
+function isRegistered(context) {
+  return context.store.consumers.get(context.consumer) !== null;
 }
 
 // src/core/presence/narrow.ts
@@ -16862,82 +17010,6 @@ function startingAfter(ensured, at) {
   return ensured === "spawned" ? { startingSince: at } : {};
 }
 
-// src/harness/shared/harness-process.ts
-var SKIPPED = /* @__PURE__ */ new Set([
-  "run",
-  "sh",
-  "dash",
-  "bash",
-  "zsh",
-  "ksh",
-  "mksh",
-  "fish",
-  "env",
-  "nohup",
-  "timeout"
-]);
-var MAX_HOPS = 4;
-function findHarnessProcess(lookup = {}) {
-  const read4 = lookup.read ?? readProcStat;
-  const namespace = (lookup.namespace ?? pidNamespace)();
-  if (namespace === null) return null;
-  let pid = lookup.ppid ?? process.ppid;
-  try {
-    for (let hop = 0; hop < MAX_HOPS && pid > 1; hop++) {
-      const stat = read4(pid);
-      if (stat === null || stat.state === "Z" || stat.comm === "systemd") return null;
-      if (!SKIPPED.has(stat.comm)) {
-        return { pid, startTime: stat.startTime, pidNamespace: namespace };
-      }
-      pid = stat.ppid;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-// src/harness/shared/hook.ts
-async function withContext(input, location2, deps, fn, overrides = {}) {
-  const options = {
-    ...deps.now === void 0 ? {} : { now: deps.now },
-    ...deps.pollIntervalMs === void 0 ? {} : { pollIntervalMs: deps.pollIntervalMs },
-    harnessProcess: deps.harnessProcess ?? (() => findHarnessProcess()),
-    squealVersion: deps.squealVersion ?? squealVersion(),
-    prepare: true,
-    ...deps.writer === void 0 ? {} : { writer: deps.writer },
-    ...overrides
-  };
-  const context = openContext(input, location2, options);
-  if (context === null) return null;
-  let handed = false;
-  try {
-    const result = await (async () => fn(context))().catch((error) => {
-      context.faulted?.(error);
-      throw error;
-    });
-    if (deps.handOff !== void 0 && context.prepared?.pending === true) {
-      deps.handOff.take(context.prepared, context.close, context.sent);
-      handed = true;
-    } else {
-      context.prepared?.commit();
-      await context.sent();
-    }
-    return result;
-  } catch (error) {
-    if (process.env.SQUEAL_DEBUG_CONTEXT) console.error("DEBUG withContext", error);
-    context.prepared?.abandon();
-    await context.sent().catch(() => {
-    });
-    throw error;
-  } finally {
-    if (!handed) context.close();
-  }
-}
-function isRegistered(context) {
-  return context.store.consumers.get(context.consumer) !== null;
-}
-
 // src/harness/shared/primer-forms.ts
 var PRIMER_FIRST = "checks in the background and tells you with your next tool call when one changes; a pass is silent.";
 var FORM_TEXTS = {
@@ -16997,69 +17069,6 @@ ${PRIMER_OPENING}`);
   return tail.length - 2 <= PRIMER_CAP_CHARS && !tail.slice(2).includes("\n") ? tail : "";
 }
 var PRIMER = primer();
-
-// src/harness/shared/text.ts
-var LISTED_FAILURES = 10;
-var NAMED_FAILURES = 5;
-function statusText(header, failures, command = SQUEAL_COMMAND) {
-  const { line, tiers } = headerParts(header, command);
-  const known = knownFailuresLine(failures, command, header);
-  return [
-    `SQUEAL \xB7 status at revision ${header.revision}`,
-    ...line === null ? [] : [line],
-    ...known === "" ? [] : [known],
-    ...tiers
-  ].join("\n");
-}
-function knownFailuresLine(failures, command = SQUEAL_COMMAND, header) {
-  const current2 = splitByValidity(failures).current.map((f) => f.check);
-  const earlier2 = earlierFailuresLines(knownFailureCounts(failures));
-  const count2 = knownFailuresCountLine(
-    countLine(current2, command),
-    failures.length,
-    header,
-    command
-  );
-  return (count2 === null ? earlier2 : [count2, ...earlier2]).join("\n");
-}
-function countLine(failures, command) {
-  if (failures.length === 0) return "Known failures: 0";
-  const named2 = failures.slice(0, NAMED_FAILURES).map(checkName).join(", ");
-  const more = failures.length - NAMED_FAILURES;
-  const rest = more > 0 ? ` and ${more} more; \`${command} status\` lists every one` : "";
-  return `Known failures: ${failures.length} (${named2}${rest})`;
-}
-function listNames(names3) {
-  const shown = names3.slice(0, LISTED_FAILURES);
-  const more = names3.length - shown.length;
-  return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
-}
-function knownFailuresReason(revision, current2, earlier2 = []) {
-  const verb = current2.length === 1 ? "exists" : "exist";
-  const sentences = [
-    `Squeal policy stop.blockOnKnownFailures is on and ${plural(current2.length, "known failure")} ${verb} at revision ${revision}: ${listNames(current2.map((f) => formatCheck(f.check)))}.`
-  ];
-  const named2 = (fs) => listNames(fs.map((f) => `${formatCheck(f.check)} (failed at revision ${f.observedAt})`));
-  const pending = earlier2.filter((f) => f.validity === "pending");
-  if (pending.length > 0) {
-    const its = pending.length === 1 ? "its re-run" : "their re-runs";
-    sentences.push(
-      `${plural(pending.length, "check")} last failed at an earlier revision and ${its} at revision ${revision} ${pending.length === 1 ? "is" : "are"} pending: ${named2(pending)}.`
-    );
-  }
-  const unrun = earlier2.filter((f) => f.validity !== "pending");
-  if (unrun.length > 0) {
-    sentences.push(
-      `${plural(unrun.length, "check")} last failed at an earlier revision and ${unrun.length === 1 ? "has" : "have"} no result for the current files: ${named2(unrun)}.`
-    );
-  }
-  return sentences.join(" ");
-}
-function fullSuiteReason(header, command = SQUEAL_COMMAND) {
-  const last = header.fullSuite.lastCompletedRevision;
-  const before = last === null ? "none completed at any revision" : `the last one completed at revision ${last}`;
-  return `Squeal policy stop.requireFullSuite is on and no full-suite checkpoint completed at revision ${header.revision}; ${before}. \`${command} run --all\` starts one.`;
-}
 
 // src/harness/shared/stop.ts
 import { setTimeout as sleep4 } from "node:timers/promises";
@@ -17190,13 +17199,13 @@ function codeStopReason(context, complexity, command = SQUEAL_COMMAND) {
   if (since === null) return null;
   const { worktreeId } = context.consumer;
   const source = context.code ?? codeSource(context.commonDir, context.root);
-  const over = withCode(
+  const over = withCode2(
     source,
     ({ store }) => store.read(
       () => wentOverSince(store, worktreeId, since, [
         "complexity",
         ...coverageMeasures(store, worktreeId)
-      ]).map((s) => ({ ...s, line: lineOf(store, worktreeId, s.check) }))
+      ]).map((s) => ({ ...s, line: lineOf2(store, worktreeId, s.check) }))
     )
   );
   if (over === null || over === "missing" || over.length === 0) return null;
@@ -17235,7 +17244,7 @@ function lintStop(source, worktreeId, since) {
     return store.read(() => {
       const states = store.states.list(worktreeId);
       const went = since === null ? [] : wentToFail(store, worktreeId, states, since);
-      const { pending, stale, unknown } = countsOf(states);
+      const { pending, stale, unknown } = countsOf2(states);
       return {
         v: 1,
         files: went.map(({ state, revision }) => ({
@@ -17559,7 +17568,8 @@ function stopRules(context, project, input, deps) {
   const main = consumer.agentId === MAIN_AGENT;
   const holds2 = budget(context, required, stopHookActive);
   const version = deps.squealVersion ?? squealVersion();
-  const elsewhere = main && (input.harness === "antigravity" || stopWaitRuns(store, consumer, input.harness, version));
+  const waiting = deps.harness.waitingStop;
+  const elsewhere = main && waiting !== null && (!waiting.recorded || stopWaitRuns(store, consumer, waiting.recordKey, version));
   const decides = holds2 !== null && !elsewhere;
   const others = othersBlock(project);
   const failing = holds2 !== null && holds2.required.lintGroups.length > 0;
@@ -17584,15 +17594,18 @@ function othersBlock(project) {
 }
 var STOP_RECORD_WAIT_MS = 500;
 var STOP_RECORD_POLL_MS = 25;
-async function waitingEntryRecorded(context, harness, deps, deadline) {
+async function waitingEntryRecorded(context, deps, deadline) {
   const { store, consumer } = context;
-  if (harness === "pi" || harness === "antigravity" || consumer.agentId !== MAIN_AGENT) {
+  const waiting = deps.harness.waitingStop;
+  if (waiting === null || !waiting.recorded || consumer.agentId !== MAIN_AGENT) {
     return false;
   }
   if (readStopHolds(store, consumer) > 0) return false;
   const version = deps.squealVersion ?? squealVersion();
   for (; ; ) {
-    if (readTransaction(store, () => stopWaitRuns(store, consumer, harness, version))) return true;
+    if (readTransaction(store, () => stopWaitRuns(store, consumer, waiting.recordKey, version))) {
+      return true;
+    }
     if (context.prepared?.pending === true) return false;
     const left = deadline - performance.now();
     if (left <= 0) return false;
@@ -17779,7 +17792,7 @@ function stopTurn(input, location2, deps) {
       }
       const rules = {
         read: () => stopRules(context, project, input, deps),
-        recorded: () => waitingEntryRecorded(context, input.harness, deps, recordBy)
+        recorded: () => waitingEntryRecorded(context, deps, recordBy)
       };
       if (rules.read().required !== null) {
         await readTree(context, Math.min(NO_EDIT_GIT_TIMEOUT_MS, gitBy - performance.now()));
@@ -18248,7 +18261,6 @@ var stop = async (input, location2, deps) => {
     {
       ...consumerOf(input),
       stopHookActive: active,
-      harness: "antigravity",
       ...active ? { quiet: true } : {}
     },
     location2,
@@ -18500,23 +18512,53 @@ function parseAntigravityInput(text2) {
   };
 }
 
+// src/harness/shared/traits.ts
+function declareHarnessTraits(traits) {
+  for (const tool of traits.editTools) {
+    if (traits.readOnlyTools.has(tool)) {
+      throw new Error(`Harness trait tool "${tool}" cannot be both an edit and read-only tool`);
+    }
+  }
+  if (traits.waitingStop !== null) Object.freeze(traits.waitingStop);
+  return Object.freeze(traits);
+}
+
+// src/harness/antigravity/traits.ts
+var EDIT_TOOLS = /* @__PURE__ */ new Set([
+  "write_file",
+  "edit_file",
+  "write_to_file",
+  "replace_file_content",
+  "multi_replace_file_content"
+]);
+var ANTIGRAVITY_TRAITS = declareHarnessTraits({
+  waitingStop: { recorded: false, recordKey: "antigravity" },
+  registrationPrimer: true,
+  skill: true,
+  editTools: EDIT_TOOLS,
+  readOnlyTools: /* @__PURE__ */ new Set(),
+  shellTool: "run_command",
+  beforeTool: "every-call"
+});
+
 // src/harness/antigravity/run.ts
 var SILENT = { stdout: "", stderr: "" };
 async function runAntigravityHandler(name2, handler, stdin, deps) {
+  const resolved = withHarness(deps, ANTIGRAVITY_TRAITS);
   try {
     const input = parseAntigravityInput(stdin);
     if (input === null) return SILENT;
     const location2 = sessionLocation(
       { session_id: input.conversationId, cwd: input.cwd },
       name2 === "session-start",
-      deps.sessionRoots
+      resolved.sessionRoots
     );
     if (location2 === null) return SILENT;
-    const output = await handler(input, location2, deps);
+    const output = await handler(input, location2, resolved);
     return output === null ? SILENT : { stdout: JSON.stringify(output), stderr: "" };
   } catch (error) {
-    deps.handOff?.abandon();
-    if (deps.env.SQUEAL_HOOK_DEBUG === "1") {
+    resolved.handOff?.abandon();
+    if (resolved.env.SQUEAL_HOOK_DEBUG === "1") {
       return { ...SILENT, stderr: `squeal antigravity ${name2} hook: ${String(error)}
 ` };
     }
@@ -18542,6 +18584,7 @@ async function runHookInput(name2, handler, stdin, env, overrides = {}, io = {})
   const handOff = new HandOff();
   const deps = {
     env,
+    harness: ANTIGRAVITY_TRAITS,
     sessionRoots: sessionRootFiles(env),
     cli,
     command: antigravityCommand(env, cli),

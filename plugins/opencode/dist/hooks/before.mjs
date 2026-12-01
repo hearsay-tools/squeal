@@ -13439,7 +13439,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.713";
+  if (true) return "0.1.714";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -14704,11 +14704,15 @@ function createDelivery(store, options) {
       promptTurn(store, consumer);
       return deliver2(consumer, { heardFrom: true, liveness: true });
     }),
-    endTurn: (consumer, { atRevision, handoff = false } = {}) => unit(
+    endTurn: (consumer, { atRevision, handoff = false, waitFor } = {}) => unit(
       () => store.transaction(() => {
         if (store.consumers.get(consumer) === null) return true;
         if (!atLatest(consumer, atRevision)) return false;
         const states = store.knownStates.list(consumer.worktreeId);
+        if (waitFor === "pending") {
+          endTurn(store, consumer, states, [], handoff ? now() : null);
+          return true;
+        }
         const at = now();
         endTurn(
           store,
@@ -16036,6 +16040,42 @@ function awaitSignal(boundMs) {
   return { commit, cancel: () => finish(false) };
 }
 
+// src/harness/shared/traits.ts
+function declareHarnessTraits(traits) {
+  for (const tool of traits.editTools) {
+    if (traits.readOnlyTools.has(tool)) {
+      throw new Error(`Harness trait tool "${tool}" cannot be both an edit and read-only tool`);
+    }
+  }
+  if (traits.waitingStop !== null) Object.freeze(traits.waitingStop);
+  return Object.freeze(traits);
+}
+
+// src/harness/opencode/traits.ts
+var OPENCODE_EDIT_TOOLS = /* @__PURE__ */ new Set(["edit", "write", "apply_patch"]);
+var OPENCODE_READ_ONLY_TOOLS = /* @__PURE__ */ new Set([
+  "read",
+  "grep",
+  "glob",
+  "list",
+  "webfetch",
+  "websearch",
+  "codesearch",
+  "todoread",
+  "todowrite",
+  "skill",
+  "question"
+]);
+var OPENCODE_TRAITS = declareHarnessTraits({
+  waitingStop: null,
+  registrationPrimer: false,
+  skill: false,
+  editTools: OPENCODE_EDIT_TOOLS,
+  readOnlyTools: OPENCODE_READ_ONLY_TOOLS,
+  shellTool: "bash",
+  beforeTool: "every-call"
+});
+
 // src/harness/opencode/bridge.ts
 function opencodeCommand(cli, node2 = process.execPath) {
   return `${shellWord(node2)} --disable-warning=ExperimentalWarning ${shellWord(cli)}`;
@@ -16044,13 +16084,9 @@ function bridgeDeps(module, host) {
   const cli = fileURLToPath2(new URL("../cli/squeal.mjs", module));
   return {
     env: process.env,
+    harness: OPENCODE_TRAITS,
     cli,
     command: opencodeCommand(cli),
-    // Row 005-117: the primer is the system prompt's (D3): every answer that registers carries it
-    // in its own `primer` field when the plugin has none (`hooks.ts`), for the next request.
-    registrationPrimer: false,
-    // Row 005-126 (experiment): the OpenCode package ships no squeal skill.
-    skill: false,
     harnessProcess: () => findHarnessProcess({ ppid: host.pid })
   };
 }
@@ -16303,6 +16339,30 @@ function denyCurrentTestCommand(context, command, now) {
   );
 }
 
+// src/harness/shared/before-tool.ts
+async function beforeTool(input, location2, deps, call) {
+  const { harness } = deps;
+  const policy = readPolicy(location2.root);
+  const testCommand = call.toolName === harness.shellTool ? testCommandOf(location2, policy, {
+    toolName: "Bash",
+    cwd: call.cwd,
+    ...call.command === void 0 ? {} : { command: call.command }
+  }) : null;
+  const edit = harness.editTools.has(call.toolName);
+  if (harness.beforeTool === "edits-and-test-commands" && !edit && testCommand === null) {
+    return null;
+  }
+  return withContext(input, location2, deps, async (context) => {
+    const denied = harness.beforeTool === "every-call" || edit ? await denyOnRegression(context, policy, {
+      edit,
+      toolName: call.toolName === "" ? "tool" : call.toolName,
+      command: deps.command
+    }) : null;
+    if (denied !== null || testCommand === null) return denied;
+    return denyCurrentTestCommand(context, testCommand, (deps.now ?? Date.now)());
+  });
+}
+
 // src/core/store/write-markers.ts
 var CLOSURE_WRITES_KEY = "closure-writes";
 var NEW_VALUE = "lower(hex(randomblob(8)))";
@@ -16329,26 +16389,14 @@ var TRIGGERS3 = [
 ];
 
 // src/harness/opencode/bridge-turn.ts
-var OPENCODE_EDIT_TOOLS = /* @__PURE__ */ new Set(["edit", "write", "apply_patch"]);
 var before = async (request, deps) => {
   const location2 = locate(request.worktree);
   if (location2 === null) return { reason: null };
-  const policy = readPolicy(location2.root);
-  const testCommand = request.tool === "bash" && request.command !== void 0 ? testCommandOf(location2, policy, {
-    toolName: "Bash",
+  const reason = await beforeTool(consumerInput(request.consumer), location2, deps, {
+    toolName: request.tool,
     cwd: request.workdir ?? request.worktree,
-    command: request.command
-  }) : null;
-  const reason = await withContext(
-    consumerInput(request.consumer),
-    location2,
-    deps,
-    async (context) => await denyOnRegression(context, policy, {
-      edit: OPENCODE_EDIT_TOOLS.has(request.tool),
-      toolName: request.tool,
-      command: deps.command
-    }) ?? (testCommand === null ? null : denyCurrentTestCommand(context, testCommand, (deps.now ?? Date.now)()))
-  );
+    ...request.command === void 0 ? {} : { command: request.command }
+  });
   return { reason };
 };
 
