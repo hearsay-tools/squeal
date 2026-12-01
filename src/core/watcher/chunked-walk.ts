@@ -29,7 +29,6 @@ export async function walkFilesChunked(
       throw error;
     }
     if (chunks.stopped) return null;
-    chunks.resetChunk();
     for (const entry of entries) {
       if (entry.name === ".git") continue;
       const rel = `${next}/${entry.name}`;

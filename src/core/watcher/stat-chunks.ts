@@ -11,6 +11,12 @@ import { selfAndAncestors } from "./paths.js";
  * (spec 001 D9, `SOCKET_TIMEOUT_MS` in `src/harness/shared/ensure.ts`), so yielding after 10 ms
  * keeps an order of magnitude of headroom; the heartbeat (5 s) and `LEASE_TTL_MS` (5 s) sit far
  * above it.
+ *
+ * Single clock rule: the bound is measured from the last real yield of the pass (the `setImmediate`
+ * in `StatChunks.yieldTurn`) to the next, across every phase and every `await`. `chunkStart` is set
+ * only when `StatChunks` is constructed and restarted only inside `yieldTurn`, so elapsed time
+ * carries across git calls, `readdir`, `checkIgnored`, `isLinkedDir` and empty awaits; any phase
+ * that starts with the chunk already due yields before its next synchronous read.
  */
 export const STAT_CHUNK_MS = 10;
 
@@ -70,12 +76,7 @@ export class StatChunks {
     return this.yieldCount;
   }
 
-  /** Resets the chunk start clock (use after an external `await` such as git or `readdir`). */
-  resetChunk(): void {
-    this.chunkStart = this.clock();
-  }
-
-  /** True when at least `chunkMs` has passed since the current chunk began. */
+  /** True when at least `chunkMs` has passed since the last yield (or pass start). */
   due(): boolean {
     return this.clock() - this.chunkStart >= this.chunkMs;
   }
@@ -133,16 +134,15 @@ export class StatChunks {
     if (this.fallback) return this.statManyAsync(paths);
 
     const results = new Array<Stats | null>(paths.length);
-    this.chunkStart = this.clock();
     let i = 0;
     for (; i < paths.length; i++) {
+      if (this.due()) {
+        if (!(await this.yieldTurn())) return null;
+      }
       results[i] = this.lstatOrNullSync(paths[i] as AbsolutePath);
       if (this.fallback) {
         i += 1;
         break;
-      }
-      if (i + 1 < paths.length && this.due()) {
-        if (!(await this.yieldTurn())) return null;
       }
     }
     if (i < paths.length) {

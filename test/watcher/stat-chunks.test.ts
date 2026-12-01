@@ -1,5 +1,15 @@
-import { lstatSync, mkdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { toAbsolute } from "../../src/core/fs/paths.js";
 import type { AbsolutePath, RelativePath } from "../../src/core/types/common.js";
@@ -634,5 +644,196 @@ describe("stat chunks (025-34)", () => {
     expect(result.paths).toEqual([]);
     expect(result.links.size).toBe(0);
     expect(result.linkedDirs.size).toBe(0);
+  });
+
+  it("the review r2 reproducer: an all-extra hint deep/a/b/one.ts at 3 ms per call yields before the file stat", async () => {
+    const repo = makeRepo();
+    cleanup = repo.cleanup;
+    mkdirSync(join(repo.root, "deep", "a", "b"), { recursive: true });
+    const fileAbs = join(repo.root, "deep", "a", "b", "one.ts");
+    writeFileSync(fileAbs, "export const one = 1;\n");
+
+    let now = 0;
+    let immediateFired = false;
+    setImmediate(() => {
+      immediateFired = true;
+    });
+
+    const calls: { rel: string; at: number; beforeImmediate: boolean }[] = [];
+    const ctx = baseContext(repo.root, [], {
+      extraFiles: new Set(["deep/a/b/one.ts"]),
+      clock: () => now,
+      lstatSync: (path) => {
+        calls.push({
+          rel: path.slice(repo.root.length + 1),
+          at: now,
+          beforeImmediate: !immediateFired,
+        });
+        now += 3;
+        return lstatSync(path);
+      },
+    });
+
+    const result = await candidatesFromHints(ctx, [fileAbs]);
+
+    expect(immediateFired).toBe(true);
+    expect(calls).toEqual([
+      { rel: "deep/a/b/one.ts/.git", at: 0, beforeImmediate: true },
+      { rel: "deep/a/b/.git", at: 3, beforeImmediate: true },
+      { rel: "deep/a/.git", at: 6, beforeImmediate: true },
+      { rel: "deep/.git", at: 9, beforeImmediate: true },
+      { rel: "deep/a/b/one.ts", at: 12, beforeImmediate: false },
+    ]);
+    expect(result.paths).toEqual([{ path: "deep/a/b/one.ts", stat: readFileStat(fileAbs) }]);
+  });
+
+  it("phases each under the bound that together pass it yield at the bound", async () => {
+    // Part A: full pass — phase 1 (stat loop) spends 9 ms (< 10 ms), then phase 2 (linked-file
+    // statMany) crosses 10 ms on its first 3 ms call and yields before its second file.
+    const repo = makeRepo();
+    cleanup = repo.cleanup;
+    const extDir = join(dirname(repo.root), "cross-phase-linked");
+    mkdirSync(extDir, { recursive: true });
+    writeFileSync(join(extDir, "a.ts"), "export const a = 1;\n");
+    writeFileSync(join(extDir, "b.ts"), "export const b = 2;\n");
+    symlinkSync(extDir, join(repo.root, "linked-dir"));
+
+    let passNow = 0;
+    let phase2YieldFired = false;
+    let phase2SecondSawYield = false;
+    let phase2LinkedSeen = 0;
+    const passResult = await candidatesForReconcile(
+      baseContext(repo.root, ["linked-dir", "src/a.ts"], {
+        clock: () => passNow,
+        lstatSync: (path) => {
+          const isLinkedFile =
+            path.endsWith("/linked-dir/a.ts") || path.endsWith("/linked-dir/b.ts");
+          if (isLinkedFile) {
+            phase2LinkedSeen += 1;
+            if (phase2LinkedSeen === 1) {
+              // Phase 1 spent 9 ms (linked-dir, src/a.ts, src/.git); this call crosses 10 ms -> 12 ms.
+              setImmediate(() => {
+                phase2YieldFired = true;
+              });
+            } else if (phase2LinkedSeen === 2) {
+              phase2SecondSawYield = phase2YieldFired;
+            }
+          }
+          passNow += 3;
+          return lstatSync(path);
+        },
+      }),
+      [],
+    );
+
+    expect(phase2LinkedSeen).toBe(2);
+    expect(phase2SecondSawYield).toBe(true);
+    expect(passResult.paths.map((p) => p.path)).toEqual([
+      "linked-dir",
+      "linked-dir/a.ts",
+      "linked-dir/b.ts",
+      "src/a.ts",
+    ]);
+
+    // Part B: watch batch — phase 1 (filterNestedHints) spends 8 ms (< 10 ms) across a real
+    // `git check-ignore`, then phase 2 (classifyKeptHints) crosses 10 ms on its first 2 ms call
+    // and yields before its second file stat.
+    writeFileSync(join(repo.root, "src/f0.ts"), "export const f0 = 0;\n");
+    writeFileSync(join(repo.root, "src/f1.ts"), "export const f1 = 1;\n");
+
+    let hintNow = 0;
+    let hintYieldFired = false;
+    let secondHintSawYield = false;
+    const hintFileA = join(repo.root, "src/a.ts");
+    const hintFile0 = join(repo.root, "src/f0.ts");
+    const hintFile1 = join(repo.root, "src/f1.ts");
+    const hintResult = await candidatesFromHints(
+      baseContext(repo.root, [], {
+        clock: () => hintNow,
+        lstatSync: (path) => {
+          if (path === hintFileA) {
+            // Phase 1 spent 8 ms (4 `.git` probes * 2 ms); this 2 ms file stat reaches 10 ms.
+            setImmediate(() => {
+              hintYieldFired = true;
+            });
+          } else if (path === hintFile0) {
+            secondHintSawYield = hintYieldFired;
+          }
+          hintNow += 2;
+          return lstatSync(path);
+        },
+      }),
+      [hintFileA, hintFile0, hintFile1],
+    );
+
+    expect(secondHintSawYield).toBe(true);
+    expect(hintResult.paths.map((p) => p.path)).toEqual(["src/a.ts", "src/f0.ts", "src/f1.ts"]);
+  });
+
+  it("an await that returns at once between phases does not restart the clock", async () => {
+    const repo = makeRepo();
+    cleanup = repo.cleanup;
+    const f0 = join(repo.root, "src/f0.ts");
+    const fA = join(repo.root, "src/a.ts");
+    writeFileSync(f0, "export const f0 = 0;\n");
+
+    let now = 0;
+    let immediateFired = false;
+    setImmediate(() => {
+      immediateFired = true;
+    });
+
+    const calls: { rel: string; at: number; beforeImmediate: boolean }[] = [];
+    // Both hints are extra files so `checkIgnored` receives `[]` and resolves via microtask.
+    const ctx = baseContext(repo.root, [], {
+      extraFiles: new Set(["src/a.ts", "src/f0.ts"]),
+      clock: () => now,
+      lstatSync: (path) => {
+        calls.push({
+          rel: path.slice(repo.root.length + 1),
+          at: now,
+          beforeImmediate: !immediateFired,
+        });
+        now += 3;
+        return lstatSync(path);
+      },
+    });
+
+    await candidatesFromHints(ctx, [fA, f0]);
+
+    // Phase 1 spends 9 ms (at 0, 3, 6 -> now = 9 < 10). Empty `checkIgnored` does not reset the
+    // clock, so phase 2's first stat runs at 9 -> 12 (>= 10) and yields before `src/f0.ts` at 12.
+    expect(calls).toEqual([
+      { rel: "src/a.ts/.git", at: 0, beforeImmediate: true },
+      { rel: "src/.git", at: 3, beforeImmediate: true },
+      { rel: "src/f0.ts/.git", at: 6, beforeImmediate: true },
+      { rel: "src/a.ts", at: 9, beforeImmediate: true },
+      { rel: "src/f0.ts", at: 12, beforeImmediate: false },
+    ]);
+  });
+
+  it("chunkStart is assigned only in StatChunks constructor and yieldTurn, with no resetChunk method", () => {
+    const watcherDir = fileURLToPath(new URL("../../src/core/watcher/", import.meta.url));
+    const tsFiles = readdirSync(watcherDir).filter((name) => name.endsWith(".ts"));
+    expect(tsFiles.length).toBeGreaterThan(0);
+
+    for (const file of tsFiles) {
+      const source = readFileSync(join(watcherDir, file), "utf8");
+      expect(source, `${file} must not declare or call resetChunk`).not.toMatch(/\bresetChunk\b/);
+      const matches = [...source.matchAll(/\bchunkStart\s*=/g)];
+      if (file !== "stat-chunks.ts") {
+        expect(matches, `${file} must not assign chunkStart`).toHaveLength(0);
+        continue;
+      }
+      expect(matches).toHaveLength(2);
+      const constructorIdx = source.indexOf("constructor(");
+      const yieldTurnIdx = source.indexOf("async yieldTurn(");
+      expect(constructorIdx).toBeGreaterThan(-1);
+      expect(yieldTurnIdx).toBeGreaterThan(constructorIdx);
+      const [first, second] = matches;
+      expect(first?.index).toBeGreaterThan(constructorIdx);
+      expect(first?.index).toBeLessThan(yieldTurnIdx);
+      expect(second?.index).toBeGreaterThan(yieldTurnIdx);
+    }
   });
 });

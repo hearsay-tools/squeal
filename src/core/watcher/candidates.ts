@@ -66,7 +66,7 @@ export async function candidatesFromHints(
   if (chunks.stopped) return emptyHints();
   const nested = new NestedRepoMemo(ctx.root, chunks);
   const relList = collectRelativeHints(ctx, absPaths);
-  const kept = await filterNestedHints(chunks, nested, relList);
+  const kept = await filterNestedHints(nested, relList);
   if (kept === null) return emptyHints();
 
   const ignored = await checkIgnored(
@@ -112,12 +112,10 @@ function collectRelativeHints(
 }
 
 async function filterNestedHints(
-  chunks: StatChunks,
   nested: NestedRepoMemo,
   relList: readonly RelativePath[],
 ): Promise<RelativePath[] | null> {
   const kept: RelativePath[] = [];
-  chunks.resetChunk();
   for (let i = 0; i < relList.length; i++) {
     const rel = relList[i] as RelativePath;
     let inside = nested.tryIsInsideSync(rel);
@@ -126,9 +124,6 @@ async function filterNestedHints(
       if (inside === null) return null;
     }
     if (!inside) kept.push(rel);
-    if (!chunks.fellBack && i + 1 < relList.length && chunks.due()) {
-      if (!(await chunks.yieldTurn())) return null;
-    }
   }
   return kept;
 }
@@ -157,10 +152,12 @@ async function classifyKeptHints(
     return tracked;
   };
 
-  chunks.resetChunk();
   for (let i = 0; i < kept.length; i++) {
     const rel = kept[i] as RelativePath;
     const abs = toAbsolute(ctx.root, rel);
+    if (!chunks.fellBack && chunks.due()) {
+      if (!(await chunks.yieldTurn())) return null;
+    }
     const stats = chunks.fellBack
       ? await chunks.lstatOrNullAsync(abs)
       : chunks.lstatOrNullSync(abs);
@@ -172,18 +169,13 @@ async function classifyKeptHints(
         const files = await walkFilesChunked(ctx, chunks, nested, rel);
         if (files === null) return null;
         walked.push(...files);
-        chunks.resetChunk();
       }
     } else {
       if (stats?.isSymbolicLink()) {
         if (await isLinkedDir(abs)) linkedDirs.push(rel);
         if (chunks.stopped) return null;
-        chunks.resetChunk();
       }
       if (!ignored.has(rel)) recordHintStat(rel, stats, trackedSet, out);
-    }
-    if (!chunks.fellBack && i + 1 < kept.length && chunks.due()) {
-      if (!(await chunks.yieldTurn())) return null;
     }
   }
   return { out, ignoredDirs, linkedDirs, walked };
@@ -260,9 +252,11 @@ async function statReconcilePaths(
   symlinks: Set<RelativePath>,
 ): Promise<(FileStat | null | undefined)[] | null> {
   const stats = new Array<FileStat | null | undefined>(paths.length);
-  chunks.resetChunk();
   let i = 0;
   for (; i < paths.length; i++) {
+    if (chunks.due()) {
+      if (!(await chunks.yieldTurn())) return null;
+    }
     const rel = paths[i] as RelativePath;
     const st = chunks.lstatOrNullSync(toAbsolute(ctx.root, rel));
     // Only a directory can hold a `.git` entry itself; for anything else, probe the ones above it.
@@ -276,9 +270,6 @@ async function statReconcilePaths(
     if (chunks.fellBack) {
       i += 1;
       break;
-    }
-    if (i + 1 < paths.length && chunks.due()) {
-      if (!(await chunks.yieldTurn())) return null;
     }
   }
   if (i < paths.length) {
