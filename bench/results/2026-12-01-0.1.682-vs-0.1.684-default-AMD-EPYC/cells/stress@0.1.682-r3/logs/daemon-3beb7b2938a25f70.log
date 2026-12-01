@@ -1,0 +1,43 @@
+2026-12-01T00:06:40.431Z [746479] squeal daemon: serving /home/user/results/cells/stress@0.1.682-r3/work/wt2 on /home/user/results/cells/stress@0.1.682-r3/work/run/squeal-3beb7b2938a25f70.sock
+2026-12-01T00:07:35.369Z [746479] squeal daemon: code store: last minute: 48 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T00:07:40.571Z [746479] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 246 to 167 MiB in a 54 ms pause
+2026-12-01T00:08:01.101Z [746479] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-01T00:08:23.061Z [746479] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T00:08:34.051Z [746479] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-01T00:08:35.375Z [746479] squeal daemon: hook writes: 10 taken, queue wait p95 12 ms max 12 ms
+2026-12-01T00:08:35.375Z [746479] squeal daemon: code store: last minute: 26 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T00:08:49.934Z [746479] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-01T00:08:59.386Z [746479] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-01T00:09:18.157Z [746479] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T00:09:25.614Z [746479] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T00:09:35.375Z [746479] squeal daemon: hook writes: 15 taken, queue wait p95 7 ms max 7 ms
+2026-12-01T00:09:35.375Z [746479] squeal daemon: code store: last minute: 52 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T00:09:43.943Z [746479] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T00:09:57.184Z [746479] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T00:10:07.802Z [746479] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-01T00:10:22.521Z [746479] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-01T00:10:28.028Z [746479] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T00:10:28.993Z [746479] squeal daemon: busy, heap in use 53 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 218 to 162 MiB in a 77 ms pause; 28 MiB of heap in use after it
+2026-12-01T00:10:35.376Z [746479] squeal daemon: hook writes: 16 taken, queue wait p95 59 ms max 59 ms
+2026-12-01T00:10:35.377Z [746479] squeal daemon: code store: last minute: 60 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T00:10:43.244Z [746479] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T00:11:11.862Z [746479] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T00:11:28.429Z [746479] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T00:11:35.377Z [746479] squeal daemon: hook writes: 11 taken, queue wait p95 2 ms max 2 ms
+2026-12-01T00:11:35.377Z [746479] squeal daemon: code store: last minute: 58 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T00:11:42.140Z [746479] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T00:11:51.568Z [746479] squeal daemon: long write: store.sqlite write lock held 316 ms by reconcileBatch < #pass < withBusySlice; 8005 rows written
+2026-12-01T00:11:52.871Z [746479] squeal daemon: promotion: 0 test files for 299 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-01T00:11:53.943Z [746479] squeal daemon: the background ceiling refused a backlog tier: 4.2 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-12-01T00:11:53.947Z [746479] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (4 of 4 cores in use; Squeal's daemons hold 1 of 3 test slots); the daemon asks again every 2 s
+2026-12-01T00:12:35.376Z [746479] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T00:12:35.376Z [746479] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T00:12:56.769Z [746479] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 219 to 153 MiB in a 59 ms pause
+2026-12-01T00:14:56.061Z [746479] squeal daemon: the background ceiling let a backlog tier start after 182 s and 92 refused looks
+2026-12-01T00:14:56.062Z [746479] squeal daemon: the pool granted the vitest lane's tier after 182 s of waiting for CPU
+2026-12-01T00:16:43.325Z [746479] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (4 of 4 cores in use; Squeal's daemons hold 0 of 3 test slots); the daemon asks again every 2 s
+2026-12-01T00:16:47.328Z [746479] squeal daemon: the background ceiling refused a backlog tier: 4 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-12-01T00:16:59.708Z [746479] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-01T00:16:59.721Z [746479] squeal daemon: code store: last minute: 9 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T00:16:59.765Z [746479] squeal daemon: hook writes: 2 taken, queue wait p95 57 ms max 57 ms
+2026-12-01T00:16:59.802Z [746479] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

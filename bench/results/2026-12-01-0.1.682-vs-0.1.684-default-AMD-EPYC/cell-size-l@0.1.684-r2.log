@@ -1,0 +1,7 @@
+[2026-11-30T21:02:39.129Z] size-l@0.1.684-r2: plain vitest run
+[2026-11-30T21:04:29.410Z] size-l@0.1.684-r2: squeal start + run --all
+[2026-11-30T21:07:04.918Z] size-l@0.1.684-r2: wait for the store process to go quiet
+[2026-11-30T21:07:08.918Z] size-l@0.1.684-r2: idle
+[2026-11-30T21:08:08.922Z] size-l@0.1.684-r2: sessions
+[2026-11-30T21:13:51.778Z] size-l@0.1.684-r2: collect
+[2026-11-30T21:13:55.856Z] size-l@0.1.684-r2: done

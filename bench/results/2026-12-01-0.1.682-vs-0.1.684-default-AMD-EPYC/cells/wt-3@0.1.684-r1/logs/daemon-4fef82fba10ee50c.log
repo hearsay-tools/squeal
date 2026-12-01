@@ -1,0 +1,36 @@
+2026-11-30T21:46:57.794Z [427147] squeal daemon: serving /home/user/results/cells/wt-3@0.1.684-r1/work/wt2 on /home/user/results/cells/wt-3@0.1.684-r1/work/run/squeal-4fef82fba10ee50c.sock
+2026-11-30T21:47:55.959Z [427147] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T21:48:01.226Z [427147] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 253 to 167 MiB in a 25 ms pause
+2026-11-30T21:48:15.218Z [427147] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-11-30T21:48:17.070Z [427147] squeal daemon: coverage: test/m389.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/e1125e981290883b/coverage-722Gyk/.tmp/coverage-df7b3899-c749-4ce3-8a97-ba6f3e17b50a.json'
+2026-11-30T21:48:17.070Z [427147] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 map-error (its payload did not map); the last: test/m389.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/e1125e981290883b/coverage-722Gyk/.tmp/coverage-df7b3899-c749-4ce3-8a97-ba6f3e17b50a.json'
+2026-11-30T21:48:43.066Z [427147] squeal daemon: long write wait: hook write waited 1476 ms for the daemon main thread
+2026-11-30T21:48:43.211Z [427147] squeal daemon: promotion: 7 test files for 59 s, 7 selected, capped: no, catch-up woken: no
+2026-11-30T21:48:56.027Z [427147] squeal daemon: hook writes: 12 taken, queue wait p95 1476 ms max 1476 ms
+2026-11-30T21:48:56.027Z [427147] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T21:48:59.427Z [427147] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-11-30T21:49:18.849Z [427147] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (4 of 4 cores in use; Squeal's daemons hold 0 of 3 test slots); the daemon asks again every 2 s
+2026-11-30T21:49:19.856Z [427147] squeal daemon: the pool granted the vitest lane's tier after 1 s of waiting for CPU
+2026-11-30T21:49:19.857Z [427147] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-11-30T21:49:55.199Z [427147] squeal daemon: long write wait: hook write waited 378 ms for the daemon main thread
+2026-11-30T21:49:55.564Z [427147] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-11-30T21:49:56.235Z [427147] squeal daemon: hook writes: 17 taken, queue wait p95 378 ms max 378 ms
+2026-11-30T21:49:56.235Z [427147] squeal daemon: code store: last minute: 60 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T21:50:21.107Z [427147] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-11-30T21:50:32.750Z [427147] squeal daemon: coverage: no result of run c685d351-6fa0-451b-af57-8e3074076874 for test/m43.test.ts
+2026-11-30T21:50:32.750Z [427147] squeal daemon: coverage: 2 completed test files got no record since this daemon started: 1 map-error (its payload did not map), 1 no-result (its run's result was not found at its key); the last: test/m43.test.ts: its run's result was not found at its key
+2026-11-30T21:50:32.752Z [427147] squeal daemon: coverage: no result of run c685d351-6fa0-451b-af57-8e3074076874 for test/m33.test.ts
+2026-11-30T21:50:34.832Z [427147] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (3 of 4 cores in use; Squeal's daemons hold 3 of 3 test slots); the daemon asks again every 2 s
+2026-11-30T21:50:36.089Z [427147] squeal daemon: the pool granted the vitest lane's tier after 1 s of waiting for CPU
+2026-11-30T21:50:36.091Z [427147] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-11-30T21:50:56.235Z [427147] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T21:50:56.236Z [427147] squeal daemon: code store: last minute: 75 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T21:51:02.912Z [427147] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-11-30T21:51:12.262Z [427147] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-11-30T21:51:56.236Z [427147] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-11-30T21:51:56.238Z [427147] squeal daemon: code store: last minute: 31 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T21:52:35.428Z [427147] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-11-30T21:52:35.438Z [427147] squeal daemon: coverage: 3 completed test files got no record since this daemon started: 1 map-error (its payload did not map), 2 no-result (its run's result was not found at its key); the last: test/m33.test.ts: its run's result was not found at its key
+2026-11-30T21:52:35.443Z [427147] squeal daemon: code store: last minute: 21 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-11-30T21:52:35.513Z [427147] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-11-30T21:52:35.597Z [427147] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
