@@ -4,6 +4,8 @@ Researcher, 2026-12-01. Brief: `gate-run-place-brief.md`. Source at `818113d849`
 
 This file proposes; it does not decide.
 
+**Correction, 2026-12-01 (coordinator 0b48821d, read in source code at `4dfe7805dd`).** This file says below, in findings 1 and 2 and in option A, that `squeal proof` and `status --at --run` skip the stores while coverage is off, as the gate does. That is wrong for `squeal proof`. Proof looks up stored results itself, by key, before it runs anything (`inCheckout`, `found` and `resultsAt` in `src/core/commit/at-keys-checkout.ts`), and that lookup does not read the coverage setting; its green side may also be answered by a commit daemon. Coverage off changes only what proof keeps: the runs its child makes are not stored (`runGateFiles` under `resolveStored`), so a second proof of the same sides runs them again (`test/cli/proof-review.test.ts`, "B1, coverage off": `runs` is 2 in both calls), and proof's report already says so per file: "run by this command, not stored (the gate keeps a result only with coverage on)". `status --at --run` no longer uses that child (`status-at-run-child.ts`). The statements about `squeal code --base` stand, and so do the counts.
+
 ## Answers
 
 | # | Question | Answer | Tag |
