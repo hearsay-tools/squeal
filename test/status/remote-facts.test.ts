@@ -1,34 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { createPoolRouter } from "../../src/core/runner-host/remote/pool-router.js";
+import { dormantLine } from "../../src/core/runner-host/remote/dormant-line.js";
 import {
-  baseFacts,
-  laneFacts,
-  REMOTE_SUMMARY_TOPIC,
-  type RemoteFacts,
-  stackFacts,
+  remoteSummaryLine,
+  stackSummaryLine,
+  summaryFacts,
 } from "../../src/core/runner-host/remote/summary.js";
 import {
+  DORMANT_UNLISTED,
   dormantNotRun,
   dormantUnlisted,
+  idleReleasedLine,
   leaseWaitOf,
   readRemoteFacts,
   readRemoteSummary,
   remoteDormant,
+  remoteLines,
   remoteOf,
   unboundNotRun,
+  unlistedText,
   writeRemotePool,
   writeRemoteSummary,
 } from "../../src/core/status/remote-status.js";
 import { readStatus } from "../../src/core/status/snapshot.js";
-import type { AbsolutePath, WorktreeId } from "../../src/core/types/common.js";
-import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
-import { worktreeMetaKey } from "../../src/core/types/store.js";
+import type { WorktreeId } from "../../src/core/types/common.js";
 import { appendRevisions, fakeRepo, seedStore } from "./helpers.js";
 
 /*
- * Row 026-81 (card 1, slice 2): the remote summary's facts are stored in a
- * row beside the summary line, read only when `facts.line === summary`, and
- * consumed directly by the core status readers without re-parsing text.
+ * Row 026-81 (card 1, slice 2): one reader (`summaryFacts`) parses the remote
+ * summary line beside its writers, `readRemoteFacts` reads only the summary
+ * row, and every reader of `remote-status.ts` reads members of `RemoteFacts`.
  */
 
 function seeded() {
@@ -47,118 +47,12 @@ function seeded() {
   return { repo, store, wt };
 }
 
-describe("remote summary facts store and readers (row 026-81)", () => {
-  it("stores facts beside the summary line and reads them back when lines match", () => {
-    const { store, wt } = seeded();
-    expect(readRemoteFacts(store, wt)).toBeUndefined();
-
-    const facts = stackFacts(
-      {
-        kind: "remote",
-        pool: "lan-1",
-        line: laneFacts({
-          provider: "command",
-          machine: "cmd:lan-1",
-          lanes: ["background", "edit"],
-          runners: ["vitest"],
-          planning: "remote",
-          environmentMode: "match-local",
-          reports: [{ state: "ready" }],
-          degradedDisk: null,
-          released: false,
-        }).line,
-      },
-      "local, lan-1",
-      ["local full 2/2"],
-    );
-    writeRemoteSummary(store, wt, facts.line, facts);
-
-    const read = readRemoteFacts(store, wt);
-    expect(read).toEqual(facts);
-    expect(read?.line).toBe(readRemoteSummary(store, wt));
-  });
-
-  it("ignores stale facts after a write without facts or an older daemon overwrite", () => {
-    const { store, wt } = seeded();
-    const waitFacts = stackFacts(
-      { kind: "waiting", pools: ["local 2/2", "lan-1 unreachable"] },
-      "local, lan-1",
-      [],
-    );
-    writeRemoteSummary(store, wt, waitFacts.line, waitFacts);
-    expect(readRemoteFacts(store, wt)).toEqual(waitFacts);
-
-    // An older writer writes a new summary line with no facts argument.
-    const awakeLine =
-      "command cmd:lan-1: awake; background runs of vitest; planning remote; environment match-local";
-    writeRemoteSummary(store, wt, awakeLine);
-    const afterNoFacts = readRemoteFacts(store, wt);
-    expect(afterNoFacts?.line).toBe(awakeLine);
-    expect(afterNoFacts?.dormant).toBe(false);
-    expect(afterNoFacts?.leaseWait).toBeNull();
-    expect(afterNoFacts?.state).toBe("awake");
-    expect(store.meta.get(worktreeMetaKey("remoteFacts", wt))).toBeNull();
-
-    // Even when an older binary overwrites only the summary row, leaving the old facts row behind,
-    // readRemoteFacts rejects the mismatched facts and reads the new line.
-    writeRemoteSummary(store, wt, waitFacts.line, waitFacts);
-    store.meta.set(worktreeMetaKey("remoteSummary", wt), awakeLine);
-    const afterRawOverwrite = readRemoteFacts(store, wt);
-    expect(afterRawOverwrite?.line).toBe(awakeLine);
-    expect(afterRawOverwrite?.dormant).toBe(false);
-    expect(afterRawOverwrite?.leaseWait).toBeNull();
-    expect(afterRawOverwrite?.state).toBe("awake");
-
-    // An empty summary deletes both rows.
-    writeRemoteSummary(store, wt, "");
-    expect(readRemoteSummary(store, wt)).toBeUndefined();
-    expect(readRemoteFacts(store, wt)).toBeUndefined();
-    expect(store.meta.get(worktreeMetaKey("remoteFacts", wt))).toBeNull();
-  });
-
-  it("readers use stored RemoteFacts members rather than re-parsing the summary text", () => {
-    const { store, wt } = seeded();
-    const neutralLine = "opaque summary text";
-    const synthetic: RemoteFacts = {
-      ...baseFacts(neutralLine),
-      dormant: true,
-      leaseWait: "pool-a 2/2",
-      pool: "lan-1",
-    };
-    writeRemoteSummary(store, wt, neutralLine, synthetic);
-
-    const facts = readRemoteFacts(store, wt);
-    expect(remoteDormant(facts)).toBe(true);
-    expect(leaseWaitOf(facts)).toBe("pool-a 2/2");
-    expect(unboundNotRun(facts)).toBe(
-      "the remote is dormant, waiting for a lease (pool-a 2/2); it runs once a lease is claimed",
-    );
-    expect(dormantNotRun(facts)).toBe(
-      "not run: the remote is dormant, waiting for a lease (pool-a 2/2); it runs once a lease is claimed",
-    );
-    expect(dormantUnlisted(facts)).toBe(
-      "tests not listed: remote dormant, waiting for a lease (pool-a 2/2); they run once one is free",
-    );
-
-    const noPool: RemoteFacts = {
-      ...baseFacts(neutralLine),
-      dormant: true,
-      noPoolFree: "local full 1/1",
-    };
-    expect(unboundNotRun(noPool)).toBe(
-      "no pool is free (local full 1/1); it is not run until the next code edit or squeal run",
-    );
-    expect(dormantNotRun(noPool)).toBe(
-      "not run: no pool is free (local full 1/1); it is not run until the next code edit or squeal run",
-    );
-  });
-
-  it("remoteOf skips the pool row when stored facts name the pool, and status --json omits facts", () => {
+describe("remote-status readers through summaryFacts (row 026-81)", () => {
+  it("readRemoteFacts makes one summary read and remoteOf reads only summary and pool", () => {
     const read: string[] = [];
-    const facts = stackFacts({ kind: "local", pool: "local", lease: "1 of 2" }, "local", []);
+    const line = stackSummaryLine({ kind: "local", pool: "local", lease: "1 of 2" }, "local", []);
     const meta = new Map<string, string>([
-      ["remote-summary:w1", facts.line],
-      ["remote-facts:w1", JSON.stringify(facts)],
+      ["remote-summary:w1", line],
       ["remote-pool:w1", "local"],
     ]);
     const fakeStore = {
@@ -170,57 +64,127 @@ describe("remote summary facts store and readers (row 026-81)", () => {
       },
     } as unknown as Parameters<typeof remoteOf>[0];
 
+    expect(readRemoteFacts(fakeStore, "w1" as WorktreeId)).toEqual(summaryFacts(line));
+    expect(read).toEqual(["remote-summary:w1"]);
+
+    read.length = 0;
     expect(remoteOf(fakeStore, "w1" as WorktreeId)).toEqual({
-      remote: facts.line,
+      remote: line,
       remotePool: "local",
     });
-    expect(read).toEqual(["remote-summary:w1", "remote-facts:w1"]);
+    expect(read).toEqual(["remote-summary:w1", "remote-pool:w1"]);
 
-    // status --json keeps the exact existing shape without exposing facts.
+    read.length = 0;
+    expect(readRemoteFacts(fakeStore, "missing" as WorktreeId)).toBeUndefined();
+    expect(remoteOf(fakeStore, "missing" as WorktreeId)).toEqual({});
+    expect(read).toEqual(["remote-summary:missing", "remote-summary:missing"]);
+  });
+
+  it("reads every remote-status helper through summaryFacts", () => {
+    const plainDormant = summaryFacts(dormantLine("agent37", null));
+    const keyedDormant = summaryFacts(
+      dormantLine("agent37", { platform: "linux", arch: "x64", nodeVersion: "v26.13.0" }),
+    );
+    const leaseWait = summaryFacts(
+      stackSummaryLine(
+        { kind: "waiting", pools: ["local 2/2", "lan-1 unreachable"] },
+        "local, lan-1",
+        [],
+      ),
+    );
+    const noPool = summaryFacts(
+      stackSummaryLine({ kind: "none", whenFull: "not-run" }, "local, lan-1", ["local full 1/1"]),
+    );
+    const awake = summaryFacts(
+      remoteSummaryLine({
+        provider: "command",
+        machine: "cmd:lan-1",
+        lanes: ["background"],
+        runners: ["vitest"],
+        planning: "remote",
+        environmentMode: "match-local",
+        reports: [{ state: "ready" }],
+        degradedDisk: null,
+        released: false,
+      }),
+    );
+
+    expect(remoteDormant(plainDormant)).toBe(true);
+    expect(remoteDormant(keyedDormant)).toBe(true);
+    expect(remoteDormant(leaseWait)).toBe(true);
+    expect(remoteDormant(noPool)).toBe(true);
+    expect(remoteDormant(awake)).toBe(false);
+    expect(remoteDormant(undefined)).toBe(false);
+
+    expect(leaseWaitOf(leaseWait)).toBe("local 2/2, lan-1 unreachable");
+    expect(leaseWaitOf(plainDormant)).toBeNull();
+    expect(leaseWaitOf(noPool)).toBeNull();
+    expect(leaseWaitOf(awake)).toBeNull();
+    expect(leaseWaitOf(undefined)).toBeNull();
+
+    expect(unboundNotRun(leaseWait)).toBe(
+      "the remote is dormant, waiting for a lease (local 2/2, lan-1 unreachable); it runs once a lease is claimed",
+    );
+    expect(unboundNotRun(noPool)).toBe(
+      "no pool is free (local full 1/1); it is not run until the next code edit or squeal run",
+    );
+    expect(unboundNotRun(plainDormant)).toBeNull();
+    expect(unboundNotRun(awake)).toBeNull();
+    expect(unboundNotRun(undefined)).toBeNull();
+
+    expect(dormantNotRun(plainDormant)).toBe(
+      "not run: the remote is dormant; a code edit or `squeal run` starts it",
+    );
+    expect(dormantNotRun(leaseWait)).toBe(
+      "not run: the remote is dormant, waiting for a lease (local 2/2, lan-1 unreachable); it runs once a lease is claimed",
+    );
+    expect(dormantNotRun(noPool)).toBe(
+      "not run: no pool is free (local full 1/1); it is not run until the next code edit or squeal run",
+    );
+    expect(dormantNotRun(awake)).toBeNull();
+    expect(dormantNotRun(undefined)).toBeNull();
+
+    expect(dormantUnlisted(plainDormant)).toBe(DORMANT_UNLISTED);
+    expect(dormantUnlisted(leaseWait)).toBe(
+      "tests not listed: remote dormant, waiting for a lease (local 2/2, lan-1 unreachable); they run once one is free",
+    );
+    expect(dormantUnlisted(noPool)).toBe(DORMANT_UNLISTED);
+    expect(dormantUnlisted(undefined)).toBe(DORMANT_UNLISTED);
+
+    const released = idleReleasedLine(5);
+    expect(remoteLines({})).toEqual([]);
+    expect(remoteLines({ remote: awake.line })).toEqual([`Remote: ${awake.line}`]);
+    expect(remoteLines({ remote: released })).toEqual([released]);
+
+    expect(unlistedText({ remote: leaseWait.line, remoteState: "dormant" }, "still starting")).toBe(
+      "tests not listed: remote dormant, waiting for a lease (local 2/2, lan-1 unreachable); they run once one is free",
+    );
+    expect(
+      unlistedText({ remote: plainDormant.line, remoteState: "dormant" }, "still starting"),
+    ).toBe(DORMANT_UNLISTED);
+  });
+
+  it("round-trips writeRemoteSummary and readRemoteFacts with status JSON unchanged", () => {
     const { repo, store, wt } = seeded();
-    writeRemoteSummary(store, wt, facts.line, facts);
+    expect(readRemoteFacts(store, wt)).toBeUndefined();
+
+    const line = stackSummaryLine({ kind: "local", pool: "local", lease: "1 of 2" }, "local", []);
+    writeRemoteSummary(store, wt, line);
     writeRemotePool(store, wt, "local");
+
+    const facts = readRemoteFacts(store, wt);
+    expect(facts).toEqual(summaryFacts(line));
+    expect(facts?.line).toBe(readRemoteSummary(store, wt));
+
     const status = readStatus(repo.main);
     if (!status.available) throw new Error(status.message);
     const json = JSON.parse(JSON.stringify(status)) as Record<string, unknown>;
-    expect(json.remote).toBe(facts.line);
+    expect(json.remote).toBe(line);
     expect(json.remotePool).toBe("local");
     expect("remoteFacts" in json).toBe(false);
-  });
 
-  it("createPoolRouter emits RemoteFacts alongside the summary line on REMOTE_SUMMARY_TOPIC", () => {
-    const { repo } = seeded();
-    const emitted: { readonly text: string; readonly facts: RemoteFacts | undefined }[] = [];
-    const router = createPoolRouter({
-      options: {
-        root: repo.main as AbsolutePath,
-        commonDir: repo.commonDir as AbsolutePath,
-        version: "0.0.0-test",
-        launch: undefined,
-        policy: () => DEFAULT_POLICY,
-        note: () => {},
-        lastNote: () => undefined,
-        log: () => {},
-      },
-      say: (text, topic, facts) => {
-        if (topic === REMOTE_SUMMARY_TOPIC) emitted.push({ text, facts });
-      },
-      key: "/repo",
-      stack: {
-        pools: [{ provider: "local", name: "local" }],
-        start: "on-demand",
-        whenFull: "wait",
-      },
-      label: "stack local",
-      poolRemote: () => {
-        throw new Error("unused");
-      },
-    });
-    router.beginExit();
-    expect(emitted.length).toBeGreaterThan(0);
-    const first = emitted[0];
-    expect(first?.facts).toBeDefined();
-    expect(first?.facts?.line).toBe(first?.text);
-    expect(first?.facts?.dormant).toBe(true);
+    writeRemoteSummary(store, wt, "");
+    expect(readRemoteSummary(store, wt)).toBeUndefined();
+    expect(readRemoteFacts(store, wt)).toBeUndefined();
   });
 });
