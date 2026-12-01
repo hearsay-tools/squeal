@@ -148,6 +148,30 @@ function giveVerdict(slot, id, verdict) {
   if (Atomics.compareExchange(slot, 0, tag, value) === tag) Atomics.notify(slot, 0);
 }
 
+// src/harness/shared/traits.ts
+function declareHarnessTraits(traits) {
+  for (const tool of traits.editTools) {
+    if (traits.readOnlyTools.has(tool)) {
+      throw new Error(`Harness trait tool "${tool}" cannot be both an edit and read-only tool`);
+    }
+  }
+  if (traits.waitingStop !== null) Object.freeze(traits.waitingStop);
+  return Object.freeze(traits);
+}
+
+// src/harness/pi/traits.ts
+var PI_EDIT_TOOLS = /* @__PURE__ */ new Set(["edit", "write"]);
+var PI_READ_ONLY_TOOLS = /* @__PURE__ */ new Set(["read", "grep", "find", "ls"]);
+var PI_TRAITS = declareHarnessTraits({
+  waitingStop: null,
+  registrationPrimer: false,
+  skill: true,
+  editTools: PI_EDIT_TOOLS,
+  readOnlyTools: PI_READ_ONLY_TOOLS,
+  shellTool: "bash",
+  beforeTool: "edits-and-test-commands"
+});
+
 // src/harness/pi/extension.ts
 var EVENT_DEADLINE_MS = 2e3;
 var SHUTDOWN_DEADLINE_MS = 3e3;
@@ -159,8 +183,7 @@ var WAIT_BOUND_MS = 354e4;
 var CUSTOM_TYPE = "squeal";
 var PRIMER_SECTION = "squeal";
 var PRIMER_SECTION_CAP_CHARS = 8e3;
-var READ_ONLY_TOOLS = /* @__PURE__ */ new Set(["read", "grep", "find", "ls"]);
-var ASKED_TOOLS = /* @__PURE__ */ new Set(["edit", "write", "bash"]);
+var ASKED_TOOLS = /* @__PURE__ */ new Set([...PI_TRAITS.editTools, PI_TRAITS.shellTool]);
 var WAKE_MODES = /* @__PURE__ */ new Set(["tui", "rpc"]);
 function sessionOf(ctx) {
   try {
@@ -280,7 +303,7 @@ function squealExtension(start, rearmDelayMs = REARM_DELAY_MS) {
     pi.on("turn_end", async (event, ctx) => {
       const tools = event.toolResults.map((result) => result.toolName);
       if (tools.length === 0) return void 0;
-      const edited = tools.some((name) => !READ_ONLY_TOOLS.has(name));
+      const edited = tools.some((name) => !PI_TRAITS.readOnlyTools.has(name));
       const request = {
         kind: "boundary",
         edited,

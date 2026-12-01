@@ -13677,7 +13677,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.710";
+  if (true) return "0.1.714";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -14984,11 +14984,15 @@ function createDelivery(store, options) {
       promptTurn(store, consumer);
       return deliver2(consumer, { heardFrom: true, liveness: true });
     }),
-    endTurn: (consumer, { atRevision, handoff = false } = {}) => unit(
+    endTurn: (consumer, { atRevision, handoff = false, waitFor } = {}) => unit(
       () => store.transaction(() => {
         if (store.consumers.get(consumer) === null) return true;
         if (!atLatest(consumer, atRevision)) return false;
         const states = store.knownStates.list(consumer.worktreeId);
+        if (waitFor === "pending") {
+          endTurn(store, consumer, states, [], handoff ? now() : null);
+          return true;
+        }
         const at = now();
         endTurn(
           store,
@@ -17100,6 +17104,42 @@ function awaitSignal(boundMs) {
   return { commit, cancel: () => finish(false) };
 }
 
+// src/harness/shared/traits.ts
+function declareHarnessTraits(traits) {
+  for (const tool of traits.editTools) {
+    if (traits.readOnlyTools.has(tool)) {
+      throw new Error(`Harness trait tool "${tool}" cannot be both an edit and read-only tool`);
+    }
+  }
+  if (traits.waitingStop !== null) Object.freeze(traits.waitingStop);
+  return Object.freeze(traits);
+}
+
+// src/harness/opencode/traits.ts
+var OPENCODE_EDIT_TOOLS = /* @__PURE__ */ new Set(["edit", "write", "apply_patch"]);
+var OPENCODE_READ_ONLY_TOOLS = /* @__PURE__ */ new Set([
+  "read",
+  "grep",
+  "glob",
+  "list",
+  "webfetch",
+  "websearch",
+  "codesearch",
+  "todoread",
+  "todowrite",
+  "skill",
+  "question"
+]);
+var OPENCODE_TRAITS = declareHarnessTraits({
+  waitingStop: null,
+  registrationPrimer: false,
+  skill: false,
+  editTools: OPENCODE_EDIT_TOOLS,
+  readOnlyTools: OPENCODE_READ_ONLY_TOOLS,
+  shellTool: "bash",
+  beforeTool: "every-call"
+});
+
 // src/harness/opencode/bridge.ts
 function opencodeCommand(cli, node2 = process.execPath) {
   return `${shellWord(node2)} --disable-warning=ExperimentalWarning ${shellWord(cli)}`;
@@ -17108,13 +17148,9 @@ function bridgeDeps(module, host) {
   const cli = fileURLToPath2(new URL("../cli/squeal.mjs", module));
   return {
     env: process.env,
+    harness: OPENCODE_TRAITS,
     cli,
     command: opencodeCommand(cli),
-    // Row 005-117: the primer is the system prompt's (D3): every answer that registers carries it
-    // in its own `primer` field when the plugin has none (`hooks.ts`), for the next request.
-    registrationPrimer: false,
-    // Row 005-126 (experiment): the OpenCode package ships no squeal skill.
-    skill: false,
     harnessProcess: () => findHarnessProcess({ ppid: host.pid })
   };
 }
@@ -17729,7 +17765,8 @@ function stopRules(context, project, input, deps) {
   const main = consumer.agentId === MAIN_AGENT;
   const holds2 = budget(context, required, stopHookActive);
   const version = deps.squealVersion ?? squealVersion();
-  const elsewhere = main && (input.harness === "antigravity" || stopWaitRuns(store, consumer, input.harness, version));
+  const waiting = deps.harness.waitingStop;
+  const elsewhere = main && waiting !== null && (!waiting.recorded || stopWaitRuns(store, consumer, waiting.recordKey, version));
   const decides = holds2 !== null && !elsewhere;
   const others = othersBlock(project);
   const failing = holds2 !== null && holds2.required.lintGroups.length > 0;
@@ -17754,15 +17791,18 @@ function othersBlock(project) {
 }
 var STOP_RECORD_WAIT_MS = 500;
 var STOP_RECORD_POLL_MS = 25;
-async function waitingEntryRecorded(context, harness, deps, deadline) {
+async function waitingEntryRecorded(context, deps, deadline) {
   const { store, consumer } = context;
-  if (harness === "pi" || harness === "antigravity" || consumer.agentId !== MAIN_AGENT) {
+  const waiting = deps.harness.waitingStop;
+  if (waiting === null || !waiting.recorded || consumer.agentId !== MAIN_AGENT) {
     return false;
   }
   if (readStopHolds(store, consumer) > 0) return false;
   const version = deps.squealVersion ?? squealVersion();
   for (; ; ) {
-    if (readTransaction(store, () => stopWaitRuns(store, consumer, harness, version))) return true;
+    if (readTransaction(store, () => stopWaitRuns(store, consumer, waiting.recordKey, version))) {
+      return true;
+    }
     if (context.prepared?.pending === true) return false;
     const left = deadline - performance.now();
     if (left <= 0) return false;
@@ -17949,7 +17989,7 @@ function stopTurn(input, location2, deps) {
       }
       const rules = {
         read: () => stopRules(context, project, input, deps),
-        recorded: () => waitingEntryRecorded(context, input.harness, deps, recordBy)
+        recorded: () => waitingEntryRecorded(context, deps, recordBy)
       };
       if (rules.read().required !== null) {
         await readTree(context, Math.min(NO_EDIT_GIT_TIMEOUT_MS, gitBy - performance.now()));
@@ -18075,7 +18115,7 @@ var stop = async (request, deps) => {
   const location2 = locate(request.worktree);
   if (location2 === null) return { report: null };
   const outcome = await stopTurn(
-    { ...consumerInput(request.consumer), stopHookActive: false, harness: "pi" },
+    { ...consumerInput(request.consumer), stopHookActive: false },
     location2,
     deps
   );

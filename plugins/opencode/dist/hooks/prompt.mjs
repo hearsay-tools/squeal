@@ -13600,7 +13600,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.710";
+  if (true) return "0.1.714";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -14904,11 +14904,15 @@ function createDelivery(store, options) {
       promptTurn(store, consumer);
       return deliver(consumer, { heardFrom: true, liveness: true });
     }),
-    endTurn: (consumer, { atRevision, handoff = false } = {}) => unit(
+    endTurn: (consumer, { atRevision, handoff = false, waitFor } = {}) => unit(
       () => store.transaction(() => {
         if (store.consumers.get(consumer) === null) return true;
         if (!atLatest(consumer, atRevision)) return false;
         const states = store.knownStates.list(consumer.worktreeId);
+        if (waitFor === "pending") {
+          endTurn(store, consumer, states, [], handoff ? now() : null);
+          return true;
+        }
         const at = now();
         endTurn(
           store,
@@ -17004,14 +17008,14 @@ ${tail}`;
 
 // src/harness/shared/owed.ts
 function owedOf(deps, resumed = false) {
-  return { primer: deps.registrationPrimer !== false && !resumed };
+  return { primer: (deps.harness.registrationPrimer || deps.unprimedRun === true) && !resumed };
 }
 async function registerOwing(context, deps, owed2, options) {
   const registration2 = await context.delivery.register(context.consumer, {
     ...options,
     owesText: owed2
   });
-  return owed2.primer ? withPrimer(registration2, deps.command, { skill: deps.skill }) : formatRegistration(registration2, MESSAGE_CAP_CHARS, deps.command);
+  return owed2.primer ? withPrimer(registration2, deps.command, { skill: deps.harness.skill }) : formatRegistration(registration2, MESSAGE_CAP_CHARS, deps.command);
 }
 async function sayOwed(context, deps, options) {
   const owed2 = owedRegistration(context.store, context.consumer);
@@ -17050,15 +17054,6 @@ async function registerThenEnsure(first, register) {
 }
 
 // src/harness/shared/prompt.ts
-function submitPrompt(input, location2, deps, options) {
-  if (!usesSqueal(location2)) return Promise.resolve(null);
-  return withContext(
-    input,
-    location2,
-    deps,
-    (context) => turnNews(context, location2, deps, options)
-  );
-}
 async function turnNews(context, location2, deps, options) {
   if (isRegistered(context)) {
     const owed2 = await sayOwed(context, deps, { inTurn: true });
@@ -17101,6 +17096,42 @@ function awaitSignal(boundMs) {
   return { commit, cancel: () => finish(false) };
 }
 
+// src/harness/shared/traits.ts
+function declareHarnessTraits(traits) {
+  for (const tool of traits.editTools) {
+    if (traits.readOnlyTools.has(tool)) {
+      throw new Error(`Harness trait tool "${tool}" cannot be both an edit and read-only tool`);
+    }
+  }
+  if (traits.waitingStop !== null) Object.freeze(traits.waitingStop);
+  return Object.freeze(traits);
+}
+
+// src/harness/opencode/traits.ts
+var OPENCODE_EDIT_TOOLS = /* @__PURE__ */ new Set(["edit", "write", "apply_patch"]);
+var OPENCODE_READ_ONLY_TOOLS = /* @__PURE__ */ new Set([
+  "read",
+  "grep",
+  "glob",
+  "list",
+  "webfetch",
+  "websearch",
+  "codesearch",
+  "todoread",
+  "todowrite",
+  "skill",
+  "question"
+]);
+var OPENCODE_TRAITS = declareHarnessTraits({
+  waitingStop: null,
+  registrationPrimer: false,
+  skill: false,
+  editTools: OPENCODE_EDIT_TOOLS,
+  readOnlyTools: OPENCODE_READ_ONLY_TOOLS,
+  shellTool: "bash",
+  beforeTool: "every-call"
+});
+
 // src/harness/opencode/bridge.ts
 function opencodeCommand(cli, node2 = process.execPath) {
   return `${shellWord(node2)} --disable-warning=ExperimentalWarning ${shellWord(cli)}`;
@@ -17109,13 +17140,9 @@ function bridgeDeps(module, host) {
   const cli = fileURLToPath2(new URL("../cli/squeal.mjs", module));
   return {
     env: process.env,
+    harness: OPENCODE_TRAITS,
     cli,
     command: opencodeCommand(cli),
-    // Row 005-117: the primer is the system prompt's (D3): every answer that registers carries it
-    // in its own `primer` field when the plugin has none (`hooks.ts`), for the next request.
-    registrationPrimer: false,
-    // Row 005-126 (experiment): the OpenCode package ships no squeal skill.
-    skill: false,
     harnessProcess: () => findHarnessProcess({ ppid: host.pid })
   };
 }
@@ -17126,15 +17153,25 @@ var consumerInput = (consumer) => ({
 async function prompt(request, deps) {
   const location2 = locate(request.worktree);
   if (location2 === null) return { text: null };
-  const input = consumerInput(request.consumer);
-  const text2 = await submitPrompt(input, location2, deps, { register: true });
-  const current2 = await withContext(
-    input,
+  if (!usesSqueal(location2)) {
+    return { text: null, stopWaitMs: readPolicy(location2.root).stop.waitMs, primer: null };
+  }
+  const answer = await withContext(
+    consumerInput(request.consumer),
     location2,
     deps,
-    async (context) => isRegistered(context) ? primer(deps.command, { skill: deps.skill }) : null
+    async (context) => {
+      const wasRegistered = isRegistered(context);
+      const text2 = await turnNews(context, location2, deps, { register: true });
+      const current2 = wasRegistered || text2 !== null ? primer(deps.command, { skill: deps.harness.skill }) : null;
+      return { text: text2, primer: current2 };
+    }
   );
-  return { text: text2, stopWaitMs: readPolicy(location2.root).stop.waitMs, primer: current2 };
+  return {
+    text: answer?.text ?? null,
+    stopWaitMs: readPolicy(location2.root).stop.waitMs,
+    primer: answer?.primer ?? null
+  };
 }
 async function runBridge(stdin, module, kind, handler) {
   ignoreVerdictSignal();
