@@ -252,26 +252,30 @@ export function namedFailures(
   knownFailures: StatusSnapshot["knownFailures"],
 ): string[] {
   const ids = new Set(files.map(testFileId));
-  return knownFailures
-    .filter((f) => f.check.kind !== "setup" && ids.has(testFileKeyOf(f.check)))
-    .flatMap(failureBlock);
+  return knownFailures.filter((f) => ids.has(testFileKeyOf(f.check))).flatMap(failureBlock);
 }
 
 /**
  * The counted failed global setups' blocks, in `setups`'s order, worded by
  * `failureBlock` as plain status words them (row 011-479). A setup absent from
- * `knownFailures` prints its `FAIL` line alone.
+ * `knownFailures` prints its `FAIL` line alone. One whose path is a selected
+ * file's is left out: `namedFailures` prints it there already, counted or
+ * not, as it did before this row (review lane-v-visible B1).
  */
 export function namedSetupFailures(
   setups: readonly CheckId[] | undefined,
   knownFailures: StatusSnapshot["knownFailures"],
+  files: readonly TestFileRef[],
 ): string[] {
   if (setups === undefined || setups.length === 0) return [];
+  const selected = new Set(files.map(testFileId));
   const byId = new Map(knownFailures.map((f) => [checkIdentity(f.check), f]));
-  return setups.flatMap((check) => {
-    const found = byId.get(checkIdentity(check));
-    return found === undefined ? [`  FAIL  ${formatCheck(check)}`] : failureBlock(found);
-  });
+  return setups
+    .filter((check) => !selected.has(testFileKeyOf(check)))
+    .flatMap((check) => {
+      const found = byId.get(checkIdentity(check));
+      return found === undefined ? [`  FAIL  ${formatCheck(check)}`] : failureBlock(found);
+    });
 }
 
 /**
