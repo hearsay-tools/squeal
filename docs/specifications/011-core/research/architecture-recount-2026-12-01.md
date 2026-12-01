@@ -145,3 +145,5 @@ A defect found beside this work, not caused by it: on a shared Agent37 machine a
 - Cost since 2026-11-15: 11 commits / 5 fixes on the three writable openers, all main-store specific; 0 from drift between openers; ~8 findings (0.1.600 B2, 0.1.571 B3, 0.1.568 N1).
 - Decisions: (1) wait for D22.6 or design only today's three. (2) scope: a fix drifts in place (~3 small rows) / b one shared writable opener with per-store settings / c also read-only openers and openHere. (3) corruption in the caches: a keep delete-and-recount / b delete under the recovery lock / c move aside like the main store.
 - Explorer's view: no shared opener now; close the drifts in place; revisit when D22.6 is decided.
+
+Decided by the human on what the last two pieces found, 2026-12-01: a daemon start that fails after its remote machine was acquired releases the machine ("Q26 Machine: Fix it now"; row `failed-start-remote-release`); the revision a session registered at stays kept past the 12 hour expiry ("Q27 Expiry: No, leave it kept").
