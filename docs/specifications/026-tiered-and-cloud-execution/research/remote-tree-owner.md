@@ -122,3 +122,55 @@ Unchanged and green: `tree-host-handover.test.ts`, `connect-handover.test.ts`, `
 | Row | What |
 |---|---|
 | 026-96 | this design: the hold, the four reads, `HostEnds`, the connection's loss, the tests above |
+| 026-97 | "A late heartbeat alone frees no lease", below |
+| 026-98 | "A daemon that lost its lease while busy lets go when the run ends", below |
+
+## A late heartbeat alone frees no lease (row 026-97)
+
+Added 2026-12-01, after a read of the lease code and the daemon logs (read-only, coordinator c600901c with one explorer).
+
+**Today.** `leaseExpired` (`lease.ts:123`) asks `recordedDaemonLiveness` about a holder in its own scope (same host and mount namespace). That function (`daemon/ensure.ts:178`) reads only the store's heartbeat: older than 10 s (2 × 5 s) is `absent`, and `absent` frees the lease at once. Its own comment promises `absent` "only when that is confirmed". A stale heartbeat confirms nothing: the store's write lock held it back 14.5 s here (finding F2). The same answer lets the start prune and `squeal remote prune` treat a live daemon's machine as nobody's (`prune.ts`, `prune-unused.ts`).
+
+**How often.** The daemon logs of this repository, 2026-11-14 to 2026-12-01 (counted in logs): store waits longer than 10 s that name the heartbeat: 5 on 11-26, 41 on 11-30, 130 on 12-01; "its lease was taken": 0, 4, 21 on those days (25 in all, across 17 daemons; the findings counted 19 on an earlier copy).
+
+**The rule.** `recordedDaemonLiveness` answers `absent` only when no process holds the worktree's daemon lock. The lock (`locks/<worktree>.sqlite`, 001 D10) is released by the operating system on any death, and a daemon stopped or wedged past its heartbeat still holds it (`presence/marks.ts` `lockFree`, lessons defect 22). So, after the store read says the heartbeat is not fresh or no daemon is recorded:
+
+- the lock file is missing, or the lock can be taken (taken and released at once): `absent`, as today;
+- a process holds it, or the probe throws: `unknown`.
+
+`leaseExpired` does not change: `unknown` falls to the lease's own limit, `LEASE_TTL_MS` (10 min since the last renewal; a live daemon renews every 60 s).
+
+**What a user can meet.**
+
+| Holder | Today | After |
+|---|---|---|
+| dead (killed, crashed, machine restarted) | free once its heartbeat is 10 s old | the same: the lock is free |
+| alive, heartbeat late | free at once: its machine is taken while it runs there | held |
+| alive and stuck (holds the lock, renews nothing) | free at once | free 10 min after its last renewal |
+| in another scope (another host, a container) | 10 min after its last renewal | the same |
+
+Only the stuck daemon holds longer, and for that time a second worktree on an uncapped provider creates another machine, as it does today whenever the first is in use. No option here is a user's choice, so it is built without a card. Cost: one `existsSync` and one SQLite open with `BEGIN EXCLUSIVE` on the stale path only; a fresh heartbeat never reaches it. The probe holds the lock for an instant, as the presence probes already do.
+
+**State reads, each with its pin.** (1) The lock is read only after the store read did not say `alive`: with a fresh heartbeat no lock file is created or opened. (2) A missing lock file is not created by the probe. (3) The store connection is closed before the lock is probed (both are SQLite files; keep the order one after the other).
+
+**Tests.** New `test/daemon/recorded-liveness.test.ts`: a store with a daemon row 14.5 s old; the lock held by the test (`acquireDaemonLock`): `unknown`; released: `absent`; no lock file: `absent`, and none appears; a fresh heartbeat: `alive`, the lock file untouched. New `test/runner-host/remote/lease-late-heartbeat.test.ts`: probe E1 as a test with the real `recordedDaemonLiveness`: a holder with a held lock and a 14.5 s late heartbeat keeps its machine against another worktree's `pickForClaim` inside the limit and loses it past `LEASE_TTL_MS`; with the lock released it loses it at once. Unchanged: `lease.test.ts`, `slot-lease.test.ts`, `prune-*.test.ts` (they inject `daemonLive`).
+
+**Counts.** Ways a live daemon in the claimant's scope loses a fresh lease: 1 to 0. Readers of the daemon lock for a lease or a prune: 0 to 1 (inside `recordedDaemonLiveness`, for its four callers).
+
+## A daemon that lost its lease while busy lets go when the run ends (row 026-98)
+
+**Today.** `leaseLost` (`machine-share.ts:303`) marks the machine not awake and asks every lane to close its channel (`sleepAll`). A lane with a run in flight makes that answer `{ busy }` at once (`machine-share.ts:478`); the answer is dropped and nothing asks again (finding F3, probe E2). After row 026-96 such a daemon stops at its next write or run once the new owner attached. What is left: until then its lanes stay ready on a machine that is another worktree's, and a run it starts before the new owner attaches is thrown away when that attach comes.
+
+**The rule.** The share remembers a loss it could not act on: the machine and the incarnation it had (`incarnation`, which each acquire and wake raises). Each `activity()`, which a lane calls when a run or a planning call begins and ends, asks again while that machine is still the share's, the incarnation has not moved, the share is not awake and the exit has not begun: `sleepAll` with the same closing of the SSH master. Once it answers `slept`, or any of those conditions no longer holds, the memory is dropped. One retry is in flight at a time. The next reach claims a machine again, as today ("no longer this worktree's; reaching another").
+
+**What a user can meet.** A daemon whose lease was taken gives the machine up when its run ends, not at its next write or run. Its log line is today's. Nothing in status or delivery changes. No daemon loop code runs here: `activity()` is called from the lane's own promises, so no benchmark comparison.
+
+**State reads, each with its pin.** (1) Each `activity()` with a loss remembered reads every lane's `busy()`, no file and no clock beyond `last = now()` as today; with none remembered it reads nothing new. (2) A reach that made the share awake again before the run ended (the lease was free again and the same machine claimed) drops the memory: the later `activity()` closes nothing.
+
+**Tests.** New `test/runner-host/remote/machine-share-lease-lost.test.ts`: probe E2 as a test: told its lease was taken while a lane is busy, then the lane free and `activity()`: the lane's `sleep` ran once, and the next `reach()` names another machine; pin 2 above; a loss with no lane busy closes at once, as today. Unchanged: `machine-share-lease.test.ts`, `machine-share.test.ts`, `machine-share-exit.test.ts`, `lane-sleep.test.ts`.
+
+**Counts.** Retries after a lease loss met a busy lane: 0 to 1 owner (`activity`). Probe E2's assertion "the lane's channel was never closed": true to false.
+
+## The proof's inputs under remote planning: not designed yet
+
+Finding F5's E3d needs a tree that holds another worktree's files; row 026-96 refuses that run. Planning the proof's closures here means opening the local Vitest host that remote planning exists to avoid (0.3 to 2.4 GB of memory per worktree: `spec.md` lines 10 and 264, `lessons.md` line 121). Whether that cost is worth what is left of the gap is the human's choice; it goes to the orchestrator once row 026-96's E3d test is green.
