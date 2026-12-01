@@ -1,26 +1,18 @@
 import type { SyncState } from "../../src/cli/status-sync.js";
-import { heldAsFiles, heldAsVerdict } from "../../src/cli/status-wait-ask.js";
 import { passReached } from "../../src/cli/wait/synced.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
 import { buildSnapshotWithReads } from "../../src/core/status/snapshot.js";
-import { type NamedFile, readNamedFiles } from "../../src/core/status/standing.js";
+import { readNamedFiles } from "../../src/core/status/standing.js";
 import type { ReadEnd } from "../../src/core/types/verdict.js";
-import {
-  codeOf,
-  countsOf,
-  resultCode,
-  resultOf,
-  verdictOf,
-} from "../../src/core/verdict/decide.js";
+import { codeOf, countsOf, verdictOf } from "../../src/core/verdict/decide.js";
 import { readingOf, readSelected } from "../../src/core/verdict/reads.js";
 import { NOW } from "../cli/status-wait-fixture.js";
 import type { Expected, VerdictCase } from "./types.js";
 
 /*
- * Adapter over `src/core/verdict/` directly (row 011-476): runs the same
- * `CASES` table as `today.ts`, calling `readSelected`, `countsOf`, `readingOf`,
- * and `verdictOf`. The untaken rewrite stays `heldAsFiles` and `heldAsVerdict`
- * in both adapters until row 011-477 moves it.
+ * Adapter over `src/core/verdict/` directly (rows 011-476, 011-477): runs every
+ * case of `CASES` through `readSelected`, `countsOf`, `readingOf`, `verdictOf`,
+ * and `readNamedFiles(..., answers)`.
  */
 
 export function throughModule(c: VerdictCase): Expected {
@@ -48,12 +40,11 @@ export function throughModule(c: VerdictCase): Expected {
     notRun: c.notRun ?? 0,
     ...(c.pendingDiscovery === undefined ? {} : { pendingDiscovery: c.pendingDiscovery }),
   };
-  const decided = verdictOf(reading, end);
-  const counts = untaken.length === 0 ? decided.counts : heldAsVerdict(decided.counts, untaken);
-  const result = untaken.length === 0 ? decided.result : resultOf(counts, end);
-  const code = untaken.length === 0 ? decided.code : resultCode(result);
+  const untakenIds =
+    untaken.length === 0 ? undefined : new Set(untaken.map((e) => testFileId(e.testFile)));
+  const decided = verdictOf(reading, end, untakenIds);
   const listed = c.selected ?? reads.keys.map((row) => row.testFile);
-  const standings = readNamedFiles(
+  const files = readNamedFiles(
     store,
     id,
     repo.main,
@@ -62,21 +53,8 @@ export function throughModule(c: VerdictCase): Expected {
     NOW,
     undefined,
     reads,
+    decided.files,
   );
-  const standingById = new Map(standings.map((s) => [testFileId(s.testFile), s]));
-  const combined: NamedFile[] = decided.files.map((f) => {
-    const s = standingById.get(testFileId(f.testFile));
-    return {
-      testFile: f.testFile,
-      state: f.state,
-      ...(f.verdict === undefined ? {} : { verdict: f.verdict }),
-      ...(s?.pending === undefined ? {} : { pending: s.pending }),
-      ...(s?.unknown === undefined ? {} : { unknown: s.unknown }),
-      ...(s?.standing === undefined ? {} : { standing: s.standing }),
-      ...(s?.end === undefined ? {} : { end: s.end }),
-    };
-  });
-  const files = heldAsFiles(combined, untaken);
   return {
     files: files.map((f) => ({
       path: f.testFile.path,
@@ -84,11 +62,12 @@ export function throughModule(c: VerdictCase): Expected {
       ...(f.verdict === undefined ? {} : { verdict: f.verdict }),
       ...(f.standing === undefined ? {} : { standing: f.standing.kind }),
     })),
-    counts: JSON.stringify(counts),
+    counts: JSON.stringify(decided.counts),
     pollCounts: JSON.stringify(poll),
-    result: result.result === "none" ? `none: ${result.reason}` : result.result,
-    code,
-    verdictCode: codeOf(counts),
+    result:
+      decided.result.result === "none" ? `none: ${decided.result.reason}` : decided.result.result,
+    code: decided.code,
+    verdictCode: codeOf(decided.counts),
   };
 }
 

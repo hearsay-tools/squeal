@@ -20,6 +20,7 @@ import type { EpochMs } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import { SLOW_GROUP } from "../core/types/scheduler.js";
 import type { DaemonLiveness, StatusSnapshot } from "../core/types/status.js";
+import { codeOf } from "../core/verdict/decide.js";
 import { classLines, namedFailures, reasonGroups } from "./named-file-lines.js";
 import { heldByPaths, namedPathLines, pathsText } from "./named-path-lines.js";
 import { timeoutText, waitAgainText } from "./no-verdict-lines.js";
@@ -32,7 +33,7 @@ import { groupsQuietText, leftForGroups, leftGroupText } from "./status-wait-gro
 import { namedLintLines } from "./status-wait-lint.js";
 import { type NamedWait, namedResult } from "./status-wait-paths.js";
 import { nothingRunsLine } from "./status-wait-settled.js";
-import { failuresText, noVerdictText, verdictCode } from "./verdict.js";
+import { failuresText, noVerdictText } from "./verdict.js";
 import { anyPending } from "./wait/listing.js";
 import { notMovedUpLines } from "./wait/promotion.js";
 import type { HeartbeatLapse } from "./wait-liveness.js";
@@ -468,7 +469,7 @@ export function namedText(
 export function namedClassLines(wait: EndedNamed, command = "squeal"): string[] {
   if (wait.outcome === "unmatched") return [];
   const { unseen = [] } = wait;
-  if (wait.outcome === "settled" && verdictCode(wait.verdict) !== 3 && unseen.length === 0) {
+  if (wait.outcome === "settled" && codeOf(wait.verdict) !== 3 && unseen.length === 0) {
     return [];
   }
   // Row 011-444 (#336): a file edited since Squeal recorded it reads apart, never as current.

@@ -12,6 +12,8 @@ import { buildSnapshotWithReads } from "../../core/status/snapshot.js";
 import { pauseOnlyIds, readNamedFiles } from "../../core/status/standing.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { StatusUnavailable } from "../../core/types/status.js";
+import { answersOf, resultOf } from "../../core/verdict/decide.js";
+import { readingOf } from "../../core/verdict/reads.js";
 import { withUnlisted } from "../named-listing.js";
 import { selectNamedFiles, sourcePaths } from "../named-selection.js";
 import {
@@ -23,7 +25,8 @@ import {
 } from "../status-sync.js";
 import { CheckUsageError, checkUsage, snapshotFocus } from "../status-wait-focus.js";
 import { leftGroupsOf } from "../status-wait-groups.js";
-import { fixedSelection, holdOfWait, readClasses, readVerdict, withPartial } from "../verdict.js";
+import { endOf } from "../status-wait-paths.js";
+import { fixedSelection, holdOfWait, readClasses, withPartial } from "../verdict.js";
 import { decideStatusWait } from "./decide.js";
 import { decidedOutcome, ownNamedFiles } from "./named.js";
 import type { NamedSnapshotOptions, NamedWait, NamedWaitEnded } from "./named-types.js";
@@ -155,18 +158,41 @@ function readOnce(
   const { snapshot: result, reads } = buildSnapshotWithReads(store, root, now);
   // Row 011-146 (C6 as amended 2026-10-23): the selected checks' focused answers; it requests nothing.
   const focus = snapshotFocus(store, id, root, own, checks);
-  const verdict = readVerdict(store, id, held, fixed, reads);
+  const answers = answersOf(readingOf(store, id, reads, selection.files, fixed, paused));
+  const outcome = step.outcome as NamedWaitEnded["outcome"];
+  // Row 011-401 (gh-242): whether the list may still grow.
+  // Row 011-443: and while a listing not done holds it, a dormant remote's included.
+  const selected = withUnlisted(withPartial(selection, answers.counts, current, true));
   return {
-    outcome: step.outcome as NamedWaitEnded["outcome"],
+    outcome,
     ...(hold === null ? {} : { hold }),
     ...(focus === undefined ? {} : { focus }),
-    // Row 011-401 (gh-242): whether the list may still grow.
-    // Row 011-443: and while a listing not done holds it, a dormant remote's included.
-    selection: withUnlisted(withPartial(selection, verdict, current, true)),
+    selection: selected,
     leftForPause,
     ...leftGroupsOf(root, leftForPause),
-    verdict,
-    files: readNamedFiles(store, id, root, selection.files, result.daemon, now, hostLoad, reads),
+    verdict: answers.counts,
+    files: readNamedFiles(
+      store,
+      id,
+      root,
+      selection.files,
+      result.daemon,
+      now,
+      hostLoad,
+      reads,
+      answers.files,
+    ),
+    answer: resultOf(
+      answers.counts,
+      endOf({
+        outcome,
+        revision: answers.counts.revision,
+        sync: current,
+        selection: selected,
+        snapshot: true,
+        ...(focus === undefined ? {} : { focus }),
+      }),
+    ),
     result,
     sync: current,
     snapshot: true,
