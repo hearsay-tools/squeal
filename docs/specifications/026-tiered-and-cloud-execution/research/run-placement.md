@@ -1,8 +1,8 @@
 # Run placement: one module decides where a background run goes
 
-Design for card 1 of the architecture review of 2026-11-30 (`specifications/011-core/research/architecture-review-2026-11-30.md`), lane A, coordinator b5be8b17. Recounted on main at `a9d8389ee2` (0.1.699) on 2026-12-01 by one read-only explorer, after cards 2 and 5 landed; three read-only designers then drew the module three ways and the coordinator picked. Nothing was run. Terms: `GLOSSARY.md` (Run placement, Run host, Run grant; Not-run reason, Admission), module, interface, seam, adapter, depth and locality as in the `codebase-design` skill. Rows 026-79 to 026-87; proposed rows 026-88 to 026-93.
+Design for card 1 of the architecture review of 2026-11-30 (`specifications/011-core/research/architecture-review-2026-11-30.md`), lane A, coordinator b5be8b17. Recounted on main at `a9d8389ee2` (0.1.699) on 2026-12-01 by one read-only explorer, after cards 2 and 5 landed; three read-only designers then drew the module three ways and the coordinator picked. Nothing was run. Terms: `GLOSSARY.md` (Run placement, Run host, Run grant; Not-run reason, Admission), module, interface, seam, adapter, depth and locality as in the `codebase-design` skill. Rows 026-79 to 026-87; proposed rows 026-88 to 026-94.
 
-The human, 2026-11-30 (task 8e9f68fe): implement all Strong cards. The choices below are the coordinator's, each with its reason. The card is a restructuring: what a user or an agent reads does not change, except the one defect the card names (a run that comes back to this machine waits for CPU without the wait row status reads; row 026-86).
+The human, 2026-11-30 (task 8e9f68fe): implement all Strong cards. The choices below are the coordinator's, each with its reason. The card is a restructuring: what a user or an agent reads does not change. The one defect the card names (a run that comes back to this machine waits for CPU without the wait row status reads) needs new words in status and is proposed row 026-94 (slice 5, as cut down on 2026-12-01).
 
 ## Problem
 
@@ -131,9 +131,15 @@ One candidate per slice. A slice's candidate is cut only after the slice before 
 
 - **026-85.** The three limits are one value in placement, read through `HostRun.again`; the loops stay in the remote adapter, hop for hop. Done when: `LATE_RUNS` and the literal limits are gone from `lane.ts`; setting each limit to 0 fails a named existing test.
 
-**Slice 5: one grant.**
+**Slice 5: one sizing formula (cut down 2026-12-01).**
 
-- **026-86.** `openGrant` replaces `TierPermits`; `admitRun` and `remoteAdmission` become the remote's permit source; one loop waits for permits. The card's named defect, as a second commit: a run that comes back to this machine and waits for CPU writes its lane's wait row, with the words the scheduler's own wait has. Done when: one permit sleep loop in `src` (two today); `TierPermits` appears 0 times in `src`; local permits go back before the remote look and the Git lease starts only after the grant, as today (`test/scheduler/remote-permits.test.ts`, `pool-wait.test.ts`, `test/runner-host/remote/admission-expiry.test.ts` unchanged). If two writers of one lane's wait row can end each other's wait, the second commit is left out and becomes a proposed row.
+- **026-86.** `admitRun` sizes a tier for the remote with the scheduler's own formula (`tier-width.ts`), where it repeats it today. It rides in slice 6's candidate. Done when: one definition of the formula in `src`; `test/runner-host/remote/admission.test.ts` unchanged.
+
+What the slice was to be, and why it is not (one read-only planning pass over the code with slices 1 to 4 on it; nothing run):
+
+- **One grant object.** The local grant (`TierPermits`) is given back inside the remote admission, after the compare, and taken again inside the lane's local run; the remote grant is held and released by the remote host. Placement cannot hold either without moving the give-back ahead of the compare, which changes when a tier holds permits. What can move without that is a rename of the class, which buys a name and edits two test files and a file allowlist. Not done.
+- **One wait loop.** The local look is synchronous and answers at once when the pool has room (`test/scheduler/local-permits.test.ts` pins it); one loop for both would put an await before every local look. The remote loop's race with the daemon's exit and its give-back of a late grant have no local counterpart. Not done.
+- **The card's named defect, the returning run's wait in status.** Writing the wait row is not enough: status attaches a pool wait only to a queued file with no run open, and a returning run's files read `running`. Under the lane's key the scheduler's own grant would also end the returning run's wait. The fix is a wait keyed by the run and new words in the status line of a running tier, which the human decides: proposed row 026-94.
 
 **Slice 6: no proxy.**
 
@@ -152,7 +158,8 @@ Stopping points: after any slice the code is no worse than before it. Slice 3's 
 | `whenLost ===` in `lane.ts` | 10 | at most 1 (026-84) |
 | Sites that run files here instead, in `lane.ts` | 3 | 0 (026-84) |
 | Retry limits on the run path | 3 literals in 3 places | 1 table (026-85) |
-| Permit sleep loops; waits that write the wait row | 2; 1 of 3 | 1; 2 of 3 (026-86) |
+| Tier sizing formulas | 2 | 1 (026-86) |
+| Permit sleep loops; waits that write the wait row | 2; 1 of 3 | unchanged (slice 5 as cut down; proposed row 026-94) |
 | `new Proxy(` under `remote/`; `close` overwrites | 2; 2 | 0; 0 (026-87) |
 | A table of outcome by policy at the placement's own interface | 0 | 1 (026-84) |
 | Options a run's placer learns | 36 | 9 (`PlacementOptions`) |
@@ -168,6 +175,7 @@ Each read in source code and not run.
 - **026-91** the remote machine's own permit wait is not in status: it logs only (`admission.ts:238`); showing it needs the gate's numbers in the remote's answer.
 - **026-92** a refused remote's outage text can print the `since` of an older note (`cli/remote-outage-text.ts:136`).
 - **026-93** the remote's facts as the writer knows them, stored beside the summary line (and a lane note's beside its text), so no reader takes them from text: it corrects four misreadings and so changes output (decision 5).
+- **026-94** a run that came back from the remote and waits for CPU says so in status (the card's named defect; slice 5).
 - **gh-339** (already proposed): the pointer above.
 
 Noted, not filed (no effect on a user shown): the degraded disk is parsed from a note's text (`daemon-lane.ts:466`; its writer is `machine-share.ts`, spec 029's); `sameRemote` matches by suffix; `afterEachRun` re-lists runner members without `globalSetups` (`escaped.ts:458-470`); `withDaemonRemoteLane` has no production caller (row 026-q2 covers it).
