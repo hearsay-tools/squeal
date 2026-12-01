@@ -2,7 +2,9 @@ import { isRecord } from "../fs/json.js";
 import type { EpochMs, WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readAll, readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
+import { readAll } from "./slots.js";
 
 /*
  * Task 001-416: SubagentStop unregisters its consumer only after it waited
@@ -15,21 +17,33 @@ import { readAll, readSlot, writeSlot } from "./slots.js";
  * `LEAVING_GRACE_MS` (`dropLeft`).
  */
 
+/** When a consumer was marked leaving. */
+export interface LeavingMark {
+  readonly at: EpochMs;
+}
+
 /** `meta` key of a worktree's leaving marks. */
 export function leavingMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("leaving", worktreeId);
 }
 
+export const leavingRow = defineRow({
+  name: "leaving",
+  key: leavingMetaKey,
+  parse: (stored): LeavingMark | null =>
+    isRecord(stored) && typeof stored.at === "number" ? { at: stored.at } : null,
+  stored: (value) => (value === null ? null : { at: value.at }),
+  clear: "if-present",
+});
+
 /** Marks `consumer` leaving at `at`; `null` clears the mark. Call inside a transaction. */
 export function markLeaving(store: Store, consumer: Consumer, at: EpochMs | null): void {
-  const key = leavingMetaKey(consumer.worktreeId);
-  if (at === null && readSlot(store, key, consumer) === undefined) return;
-  writeSlot(store, key, consumer, at === null ? null : { at });
+  writeRow(store, consumer, leavingRow, at === null ? CLEAR : { at });
 }
 
 /** Whether `consumer` is marked leaving. Reads only. */
 export function isLeaving(store: Store, consumer: Consumer): boolean {
-  return readSlot(store, leavingMetaKey(consumer.worktreeId), consumer) !== undefined;
+  return readRow(store, consumer, leavingRow) !== null;
 }
 
 /** When each marked consumer of `worktreeId` was marked, by slot. */
