@@ -270,7 +270,7 @@ Approved by the human, 2026-11-11 ("#174 prepare: Yes").
 6. **The daemon** does not open an entry that has `prepare` and notes this once; only `squeal code --base` runs it. Explicit daemon runs of such an entry are a later row (020-16c), not approved.
 7. Spec 011's "It never runs arbitrary commands" gains this one exception (the human, 2026-11-11).
 
-The gaps `left-out` (D14) and `not-prepared` (D15) are new rules: `QUALITY_POLICY_VERSION` is 4 with both.
+The gaps `left-out` (D14) and `not-prepared` (D15) are new rules: `QUALITY_POLICY_VERSION` is 4 with both, and 5 with `in-container` (D20).
 
 ### D16. Functions left out (row 020-18, #177; the human, 2026-11-11, "Count and list")
 
@@ -310,6 +310,19 @@ When to call evidence complete does not change: an unfinished loader still rules
 5. **Readers.** The gate (`--parts`) reuses records collected by `squeal`, by `v8`, or with no collector named (a part of an older Squeal) under the same rule as today: same record and provider versions, same environment (D13.2). Records from any other collector give no evidence, with a named reason. `ci export` carries no records (D13.3) and does not refuse a part for its collector; the collector matters to it only through D19.6 (amended 2026-11-12, row 020-26ab).
 6. **D13.4 amended.** `ci export` leaves out a test file whose closure imports `node:inspector` whenever the shard ran with any coverage provider, the project's or Squeal's (spec 018's coordinator 3739e45a, 2026-11-12).
 7. **Not decided here:** browser-mode V8 coverage, a batch of several files in one worker, and the tolerance between two reports of the same run. The Cezar proof (020-26c) runs a second provider-only run as the control.
+
+### D20. A node:test entry that runs in a container (row 020-75; designed 2026-12-01 from `research/gate-container-entries.md`; the human, 2026-12-01, task 8e9f68fe: "A. Always incomplete")
+
+Spec 027 D4.2 holds for the gate: a `nodeTest` entry that names a container target never runs its test files on this machine. Before this section the gate ran them here, outside the container, and kept them at the host's key.
+
+1. **Held out.** The gate opens the entry's adapter for its listing, `affected()` and closures, which run no test. None of its selected files runs, in a run, a rerun, a `--rerun-stored-failures` run or the files-only run, also when `--test` names one. Its `prepare` (D15) does not run. Its files are not keyed, not looked up in the stores (D11.7, 026 D5.1), not read from `--parts` (D13.2) and not kept (D17.3).
+2. **Read at the head.** `container` is read from the worktree's entry, the one the gate opens and the daemon guards. A branch that adds it only holds files out; a branch that removes it declares host files, as its daemon will run them.
+3. **Before the run,** among the selection's lines, one line per such entry with a selected file: `node:test project "api" runs in container target "backend": the gate does not run its 3 selected test files on this machine`.
+4. **State.** A changed function that a held file loads reads `incomplete` with the gap `in-container`: "a test file that loads it runs in a container target, which the gate does not run". Like `not-prepared` it rules out a pass (`UNRUN_GAPS`, before `not-prepared`), so the verdict is `incomplete` (exit 3) unless a violation stands. A CC over the limit stays a `violation`. `QUALITY_POLICY_VERSION` is 5.
+5. **Report.** `runs[]` of the entry's runner gains `inContainer`: per entry `{ project, target, notRun }`, absent when none. The files-only run answers such a file `outcome: "not-run"`, `reason: "container"`.
+6. **Known cost** (told to the human with the choice). The gate cannot pass for such a function until it can run containers. That includes a CI job that itself runs inside the image, where the gate's own run would be the right place: the gate cannot tell where it is. Results recorded in CI and handed over with `--parts` are not read for these files.
+7. **Not built: parity with the daemon** (the gate runs the entry in its managed container and each reads the other's stored results). The gate accepts a stored result only with a coverage record, the daemon collects no coverage for a container project, and the container's key needs a live container (027 D7). It is a change to spec 027 of its own.
+8. pytest and Jest entries are not opened by the gate, in a container or not, and do not change: a function only their files load reads `no-loader`.
 
 ## Testing
 

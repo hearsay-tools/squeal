@@ -19,6 +19,7 @@ Started: 2026-11-26
 - 2026-11-26, the human: set `"build-content"` as the default `keyMode` so CI sharing works out of the box across separate `docker build` runs (`"image-id"` stays opt-in), and asked whether Spec 027 composes with Agent37 VMs later (not in scope now; recorded as follow-up).
 - 2026-11-26, the human: approved both Spec 027 and Spec 028 to start building, in parallel (`027 Wave 1 + 028 Wave 0`). Coordinator briefed `tasks/wave-1.md` (`027-02`, `027-03`) and dispatched Wave 1.
 - 2026-11-27, shipped (`0.1.642` to `0.1.644` released in `squeal--v0.1.645`; Wave 4 `027-07` landed in `0.1.646` at `e1d92c55e`, review `028-jest-runner/reviews/0.1.646-r4.md` PASS). Live dogfooding on a throwaway copy of `saas-boilerplate` passed 73/73 Python tests (71 backend + 2 workers) across 3 parallel container slots with zero DB/Redis collisions, `--no-cache` rebuild cache reuse under `build-content`, and 0.53 s clean stop (`lessons.md`).
+- 2026-12-01, D4 item 4 (spec 020 D20, row 020-75; the human through task 8e9f68fe: "A. Always incomplete"): the quality gate holds a container `nodeTest` entry out instead of running it on the host. Not built, and a candidate row for this spec: coverage on the container route and the gate running an entry in its managed container, so the gate and the daemon read each other's results.
 
 ## Open questions
 

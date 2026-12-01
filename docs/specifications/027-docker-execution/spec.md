@@ -141,6 +141,7 @@ Container execution is governed by two separate files so a cloned repository can
    - Squeal **never** calls `docker build`, `docker pull`, `docker compose up`, `docker compose down`, `docker compose run`, or `docker run --privileged`.
    - Squeal **never** uses `-v` (always `--mount type=bind,source=...,target=...`, which fails closed instead of creating root-owned directories on the host).
    - Squeal **never** stops or removes containers that do not carry `org.squeal.managed=true`.
+4. **The quality gate (amended 2026-12-01, spec 020 D20, row 020-75).** `squeal code --base` and the files-only run behind `squeal proof` hold a `nodeTest` entry that names a container out: its files never run on the host there either, and its functions read `incomplete (in-container)`. The gate does not run the entry in its container and reads no result the daemon stored for it: the container route collects no coverage, which the gate's evidence needs. Before row 020-75 the gate ran such files on the host.
 
 ### D5. Container runner-host transport and lifecycle (`src/core/runner-host/container/`)
 
