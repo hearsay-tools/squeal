@@ -7,7 +7,6 @@ import {
   type RetryRecord,
   readRetries,
 } from "../core/retry/records.js";
-import { fileClassOf } from "../core/state/file-class.js";
 import { claimantOf } from "../core/status/open-runs.js";
 import { checksByFile, type UnknownReasons, unknownReasons } from "../core/status/unknown-files.js";
 import type { EpochMs, WorktreeId } from "../core/types/common.js";
@@ -16,6 +15,7 @@ import type { KnownState } from "../core/types/state.js";
 import type { UnknownTestFile } from "../core/types/status.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
+import { classFrom } from "../core/verdict/decide.js";
 import { waitAsked } from "./status-wait-ask-lines.js";
 
 /*
@@ -132,7 +132,7 @@ export function askableState(
   now: EpochMs,
 ): AskFile["state"] | null {
   if (row.key === null || row.pending !== null) return null;
-  const state = fileClassOf(row, own);
+  const state = classFrom(row, own);
   if (state !== "stale" && state !== "unknown") return null;
   return claimantOf(store, worktreeId, row.testFile, row.key, now) === null ? state : null;
 }
@@ -165,7 +165,7 @@ function askedEnds(
     held
       .filter((run) => {
         const row = rows.get(testFileId(run.testFile));
-        const state = fileClassOf(row, checks.get(testFileId(run.testFile)) ?? []);
+        const state = classFrom(row, checks.get(testFileId(run.testFile)) ?? []);
         return row?.key === run.key && (state === "stale" || state === "unknown");
       })
       .map((run) => run.record),
