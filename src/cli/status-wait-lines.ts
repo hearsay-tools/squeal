@@ -434,7 +434,7 @@ export function namedText(
     ...askedLines(wait.asked, command, wait.selection.base),
     ...namedFailures(wait.selection.files, wait.result.knownFailures),
     // Row 011-479: counted failed global setups, in `notable`'s order.
-    ...namedSetupFailures(wait.setups, wait.result.knownFailures),
+    ...namedSetupFailures(wait.setups, wait.result.knownFailures, wait.selection.files),
     // Row 011-146 (C15): the focused block, before the classes it leaves pending.
     ...focusLines(wait.focus, wait.selection.base),
     ...namedClassLines(wait, command),
