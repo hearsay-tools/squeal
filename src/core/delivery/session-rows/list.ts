@@ -25,7 +25,7 @@ import type { ListedRow } from "./row.js";
  * single list so no pass can omit a row silently.
  */
 
-export const SESSION_ROWS = [
+const ROWS = [
   livenessToldRow,
   revisionToldRow,
   slowTierToldRow,
@@ -49,9 +49,12 @@ export const SESSION_ROWS = [
   testCommandDeniedRow,
 ] as const satisfies readonly ListedRow[];
 
-type ListedSessionRowName = (typeof SESSION_ROWS)[number]["name"];
+type ListedSessionRowName = (typeof ROWS)[number]["name"];
 type MissingSessionRow = Exclude<SessionRowName, ListedSessionRowName>;
 const _assertEverySessionRowListed: [MissingSessionRow] extends [never]
   ? true
   : readonly ["missing session row", MissingSessionRow] = true;
 void _assertEverySessionRowListed;
+
+/** Every per-session row, in the order each walk visits them. Typed as the list's common row: the build emits declarations, and a row's value type is its own file's. */
+export const SESSION_ROWS: readonly ListedRow[] = ROWS;
