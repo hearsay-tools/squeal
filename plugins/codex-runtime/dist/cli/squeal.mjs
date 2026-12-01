@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.711";
+  if (true) return "0.1.713";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -117902,6 +117902,7 @@ async function collectEvidence(cwd, changed2, options) {
     const held4 = await heldInContainer(picked, { children, note });
     const stored3 = await storedOf2(held4.unheld, options);
     const known4 = new Map([...held4.known, ...stored3]);
+    tellStoresOff(options.storesOff, picked, known4, note);
     const load = (options.hostLoad ?? hostLoad)();
     const order2 = orderRuns(picked, known4, { durations: durations2, tierSize: policy.runner.tierSize, load });
     const inOrder3 = order2.runs.map((run10) => run10.pick);
@@ -118009,6 +118010,18 @@ function observedCandidates(listed15, paths, narrowed2, observed3) {
   return listed15.filter(
     (ref3) => observed3.directOf(ref3).some((path) => sources.has(path)) || observed3.readsOf(ref3).some((path) => sources.has(path))
   );
+}
+function tellStoresOff(reason3, picked, known4, note) {
+  if (reason3 === void 0) return;
+  let count5 = 0;
+  for (const pick of picked) {
+    for (const ref3 of pick.run) {
+      if (!known4.has(ref3)) count5 += 1;
+    }
+  }
+  if (count5 === 0) return;
+  const target = count5 === 1 ? "the 1 selected test file runs on this machine" : `all ${count5} selected test files run on this machine`;
+  note(`stored results were not read (${reason3} is off in ${POLICY_FILE}), so ${target}`);
 }
 function forward(tell, kind, make) {
   const hear = hears(tell, kind);
@@ -119936,7 +119949,7 @@ async function keyFiles2(keying, files6) {
 }
 
 // src/core/code/gate/with-stores.ts
-async function collectWithStores(root, env, changed2, options, keying, parts3 = [], rerunFailures = false) {
+async function collectWithStores(root, env, changed2, options, keying, parts3 = [], rerunFailures = false, noteStoresOff = false) {
   const hearNote = hears(options.tell, "note");
   const note = hearNote === void 0 ? () => {
   } : (text3) => hearNote({ kind: "note", text: text3 });
@@ -119959,7 +119972,7 @@ async function collectWithStores(root, env, changed2, options, keying, parts3 = 
     refused: (refusal4) => refused.push(refusal4)
   });
   const opened4 = [];
-  const stored3 = storedFiles(
+  const resolved2 = resolveStored(
     root,
     env,
     note,
@@ -119969,18 +119982,13 @@ async function collectWithStores(root, env, changed2, options, keying, parts3 = 
     rerunFailures,
     decided
   );
+  const stored3 = resolved2.kind === "open" ? resolved2.stored : null;
   let evidence;
   try {
-    const known4 = inOrder([fromParts, stored3?.stored]);
-    const sources = known4 === null ? void 0 : {
-      stored: known4,
-      // Spec 026 D5.1 + D17.3: left-out lookup and keep queue travel only with the stores (rule 3).
-      ...stored3 === null ? {} : { stores: { leftOut: stored3.peek, ran: stored3.ran } }
-    };
     evidence = await collectEvidence(root, changed2, {
       ...options,
       adapters: told(options.adapters, opened4),
-      ...sources === void 0 ? {} : { sources }
+      ...collectExtras(fromParts, resolved2, noteStoresOff)
     });
     if (refused.length > 0) evidence = { ...evidence, refused };
     const selected2 = evidence.testFiles.length;
@@ -120036,24 +120044,43 @@ function inOrder(sources) {
     return found4;
   };
 }
-function storedFiles(root, env, note, keying, children = false, runners2, rerunFailures = false, decided) {
+function collectExtras(fromParts, resolved2, noteStoresOff) {
+  const stored3 = resolved2.kind === "open" ? resolved2.stored : null;
+  const known4 = inOrder([fromParts, stored3?.stored]);
+  const sources = known4 === null ? void 0 : {
+    stored: known4,
+    // Spec 026 D5.1 + D17.3: left-out lookup and keep queue travel only with the stores (rule 3).
+    ...stored3 === null ? {} : { stores: { leftOut: stored3.peek, ran: stored3.ran } }
+  };
+  const storesOff = noteStoresOff && resolved2.kind === "off" ? resolved2.reason : void 0;
+  return {
+    ...sources === void 0 ? {} : { sources },
+    ...storesOff === void 0 ? {} : { storesOff }
+  };
+}
+function resolveStored(root, env, note, keying, children, runners2, rerunFailures = false, decided) {
   const commonDir = resolveCommonDir(root);
-  if (commonDir === null) return null;
+  if (commonDir === null) return { kind: "outside" };
   const worktree = readPolicy(root);
-  if (!coverageOn(worktree)) return null;
+  if (!coverageOn(worktree)) {
+    return { kind: "off", reason: worktree.coverage.enabled ? "complexity" : "coverage" };
+  }
   const policy = { ...worktree, coverage: { ...worktree.coverage, children } };
-  return openStored({
-    root,
-    commonDir,
-    policy,
-    squealVersion: squealVersion(),
-    env,
-    adapters: (tempDir) => keying.adapters(root, policy, tempDir),
-    ...runners2 === void 0 ? {} : { runners: runners2 },
-    note,
-    ...rerunFailures ? { rerunFailures } : {},
-    ...decided === void 0 ? {} : { decided }
-  });
+  return {
+    kind: "open",
+    stored: openStored({
+      root,
+      commonDir,
+      policy,
+      squealVersion: squealVersion(),
+      env,
+      adapters: (tempDir) => keying.adapters(root, policy, tempDir),
+      ...runners2 === void 0 ? {} : { runners: runners2 },
+      note,
+      ...rerunFailures ? { rerunFailures } : {},
+      ...decided === void 0 ? {} : { decided }
+    })
+  };
 }
 
 // src/core/code/gate/session-run.ts
@@ -120111,7 +120138,8 @@ async function runSession(plan2) {
       options,
       plan2.keying,
       plan2.parts,
-      plan2.rerunFailures
+      plan2.rerunFailures,
+      plan2.noteStoresOff === true
     );
   } catch (error) {
     durations2?.close();
@@ -120205,6 +120233,7 @@ async function runBaseSession(ask2, listen, report4) {
       env: ask2.env,
       keying: ask2.runners.keying,
       store: true,
+      noteStoresOff: true,
       parts: ask2.parts,
       rerunFailures: ask2.rerunStoredFailures,
       closeDurations: "after-collect",
