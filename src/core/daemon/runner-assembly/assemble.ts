@@ -55,10 +55,22 @@ export interface AssemblyHost {
   > | null;
 }
 
-/** The two seams a test replaces; the daemon passes none. */
+/**
+ * Row 026-99 (Q31 Release: B): cap on the failed start's remote release wait.
+ * When it runs out, the daemon exits with the original start error and leaves
+ * the machine to the unused-machine prune. Clean stops are uncapped.
+ */
+export const FAILED_START_RELEASE_CAP_MS = 30_000;
+
+const FAILED_START_RELEASE_CAP_LINE =
+  "remote release did not finish in 30 s; left to the unused-machine prune";
+
+/** The seams a test replaces; the daemon passes none. */
 export interface AssemblyParts {
   readonly vitest?: (options: VitestAdapterOptions) => Promise<RunnerAdapter>;
   readonly remote?: (options: DaemonRemoteOptions) => DaemonRemote | null;
+  /** Cap override for the failed-start release wait (`FAILED_START_RELEASE_CAP_MS`). For tests. */
+  readonly failedStartReleaseCapMs?: number;
 }
 
 export interface OpenedRunners {
@@ -92,10 +104,38 @@ export interface RunnerAssembly {
 export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): RunnerAssembly {
   let remoteSlot: DaemonRemote | null = null;
   let remoteRelease: Promise<void> | undefined;
+  let remoteSilenced = false;
   let reconcileSlot: (policy: Policy) => void = () => {};
   let listingSlot: DormantListingWiring | null = null;
   let vitestSlot: RecoveringRunner | null = null;
   let runnerSlot: RunnerAdapter | null = null;
+  const releaseCapMs = parts.failedStartReleaseCapMs ?? FAILED_START_RELEASE_CAP_MS;
+
+  const capFailedStartRelease = (release: Promise<void>): Promise<void> =>
+    new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+        timer = null;
+        remoteSilenced = true;
+        host.log(FAILED_START_RELEASE_CAP_LINE);
+        resolve();
+      }, releaseCapMs);
+      const clear = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+      release.then(
+        () => {
+          clear();
+          if (!remoteSilenced) resolve();
+        },
+        (error: unknown) => {
+          clear();
+          if (!remoteSilenced) reject(error);
+        },
+      );
+    });
 
   const build = async (): Promise<OpenedRunners> => {
     const { root, commonDir } = host.opened;
@@ -131,6 +171,7 @@ export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): 
       },
       { createDaemonRemote, healsOnRecovery, recordVerifiedMachine },
       parts.remote,
+      () => remoteSilenced,
     );
     // Spec 021 D8 (row 021-12): node:test and pytest in local runner hosts, as Vitest.
     const processHost = processHostOf(host);
@@ -227,8 +268,9 @@ export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): 
     closeRunner: () => {
       if (runnerSlot !== null) return runnerSlot.close();
       if (remoteSlot === null) return undefined;
-      // Row 026-99: a build that failed after the remote existed still releases its machine once.
-      remoteRelease ??= remoteSlot.release();
+      // Row 026-99 (Q31 Release: B): a build that failed after the remote existed still releases
+      // its machine once, capped at 30 s so a hung release never blocks the daemon's exit.
+      remoteRelease ??= capFailedStartRelease(remoteSlot.release());
       return remoteRelease;
     },
     idleListing: () => listingSlot?.idle(),
