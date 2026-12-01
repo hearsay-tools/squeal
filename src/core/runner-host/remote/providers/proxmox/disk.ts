@@ -24,7 +24,11 @@ export function sizeGbOf(value: unknown): number | null {
   return Number(found[1]) * (UNIT_GB[(found[2] ?? "").toUpperCase()] ?? Number.NaN);
 }
 
+/** Proxmox QEMU block-device keys; excludes NICs (`net0`), EFI/TPM, and non-disk boot entries. */
+const QEMU_DISK_KEY = /^(?:scsi|virtio|sata|ide)\d+$/;
+
 function isDisk(config: Readonly<Record<string, unknown>>, key: string): boolean {
+  if (!QEMU_DISK_KEY.test(key)) return false;
   const value = config[key];
   return typeof value === "string" && !/media=cdrom|cloudinit/.test(value);
 }

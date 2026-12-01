@@ -207,6 +207,66 @@ describe("discoverIp (D7.2)", () => {
       "exit",
     );
   });
+
+  it("bounds a stalled initial config read by the discovery deadline (review 0.1.707 B2)", async () => {
+    const w = await world("lxc");
+    const timing = { ...FAST, ipMs: { lxc: 60, qemu: 60 } };
+    w.mock.onRequest = async (r) => {
+      if (r.path.endsWith("/config")) await new Promise((resolve) => setTimeout(resolve, 250));
+    };
+    const started = Date.now();
+    await expect(discoverIp(w.api, w.settings, w.state, timing)).rejects.toThrow(
+      /^Proxmox lxc 117 on pve2 reported no IPv4 address within 60 ms \(the API did not answer in time\)$/,
+    );
+    const elapsed = Date.now() - started;
+    expect(elapsed).toBeGreaterThanOrEqual(55);
+    expect(elapsed).toBeLessThan(200);
+    expect(w.mock.requests.some((r) => r.path.endsWith("/interfaces"))).toBe(false);
+  });
+
+  it("bounds a slow pool fallback during initial config read by the discovery deadline (review 0.1.707 B2)", async () => {
+    const w = await world("lxc");
+    const timing = { ...FAST, ipMs: { lxc: 60, qemu: 60 } };
+    w.mock.inject({ method: "GET", path: /\/lxc\/117\/config$/, status: 403, reason: "forbidden" });
+    w.mock.onRequest = async (r) => {
+      if (r.path === "/pools/squeal") await new Promise((resolve) => setTimeout(resolve, 250));
+    };
+    const started = Date.now();
+    await expect(discoverIp(w.api, w.settings, w.state, timing)).rejects.toThrow(
+      /^Proxmox lxc 117 on pve2 reported no IPv4 address within 60 ms \(the API did not answer in time\)$/,
+    );
+    const elapsed = Date.now() - started;
+    expect(elapsed).toBeGreaterThanOrEqual(55);
+    expect(elapsed).toBeLessThan(200);
+    expect(w.mock.requests.some((r) => r.path.endsWith("/interfaces"))).toBe(false);
+  });
+
+  it("aborts immediately during a stalled initial config read and fast-fails on 401 (review 0.1.707 B2)", async () => {
+    const w = await world("lxc");
+    w.mock.onRequest = async (r) => {
+      if (r.path.endsWith("/config")) await new Promise((resolve) => setTimeout(resolve, 250));
+    };
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error("daemon exit")), 25);
+    const started = Date.now();
+    await expect(discoverIp(w.api, w.settings, w.state, FAST, controller.signal)).rejects.toThrow(
+      "daemon exit",
+    );
+    expect(Date.now() - started).toBeLessThan(180);
+    expect(w.mock.requests.some((r) => r.path.endsWith("/interfaces"))).toBe(false);
+
+    const w401 = await world("lxc");
+    w401.mock.inject({
+      method: "GET",
+      path: /\/lxc\/117\/config$/,
+      status: 401,
+      reason: "authentication failure",
+    });
+    await expect(discoverIp(w401.api, w401.settings, w401.state, FAST)).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(w401.mock.requests.some((r) => r.path.endsWith("/interfaces"))).toBe(false);
+  });
 });
 
 describe("proxmox SSH target (D7.3)", () => {
