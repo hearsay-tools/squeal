@@ -59,6 +59,7 @@ function word(side: SideState): string {
     return `${side.state} (${side.reason})`;
   if (side.state === "no result" && side.pending !== undefined)
     return `no result (${side.pending})`;
+  if (side.state === "pass" && side.everySkipped === true) return "pass (every test skipped)";
   return side.state;
 }
 
@@ -98,7 +99,7 @@ function changeText(f: FileReport, at: string, many = false): string {
   if (thisRunOnly(f)) {
     const failed = [f.at, f.now].flatMap((s) => (s.state === "fail" ? [s.failed.join(", ")] : []));
     const more = failed.length === 0 ? "" : `; failed: ${failed.join("; ")}`;
-    return `${f.at.state} -> ${f.now.state} (this run, not stored${more})`;
+    return `${word(f.at)} -> ${word(f.now)} (this run, not stored${more})`;
   }
   const parts = [detail(`at ${at}`, f.at, at), detail("now", f.now, at)].filter((p) => p !== null);
   const more = parts.length === 0 ? "" : ` (${parts.join("; ")})`;
