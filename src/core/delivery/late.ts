@@ -11,7 +11,7 @@ import type { StatusHeader } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import { pastBound } from "./late-timings.js";
 import { readRow, writeRow } from "./session-rows/io.js";
-import { CLEAR, defineRow } from "./session-rows/row.js";
+import { CLEAR, defineRow, KEEP } from "./session-rows/row.js";
 
 /*
  * Row 005-97 (`tasks/005-93/design.md` sections 2 and 4; `docs/vision.md` principle 1, "Silence
@@ -47,6 +47,13 @@ export const editsLateRow = defineRow({
   stored: (value) => value,
   clear: "write",
   end: { with: "edits" },
+  registration: {
+    at: "stated",
+    next: ({ store, consumer, reportsNewFailure }, current) => {
+      if (!reportsNewFailure || typeof current() !== "number") return KEEP;
+      return { ended: store.revisions.latest(consumer.worktreeId)?.number ?? 0 };
+    },
+  },
 });
 
 function readSlotOf(store: Store, consumer: Consumer): LateSlot {

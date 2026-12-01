@@ -32,6 +32,7 @@ export const registeredKeysRow = defineOwnRow({
   key: registeredKeysMetaKey,
   holds: (store, worktreeId, slotName) => Object.hasOwn(read(store, worktreeId).slots, slotName),
   end: { left: "row 005-138" },
+  registration: { at: "take-up" },
 });
 
 /** Each `testFileId` to the key the file had. */

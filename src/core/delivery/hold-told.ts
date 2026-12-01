@@ -69,6 +69,15 @@ export const holdToldRow = defineRow({
   stored: (value) => (value.length === 0 ? null : value),
   clear: "write",
   end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ store, consumer, at }) => {
+      const told = heldNow(store, consumer.worktreeId, at).map(
+        ({ id, hold }): ToldHold => ({ id, ended: endedOf(hold) }),
+      );
+      return told.length === 0 ? CLEAR : told;
+    },
+  },
 });
 
 /** The holds `consumer` was last told; none when it was told none, or by an older Squeal. */

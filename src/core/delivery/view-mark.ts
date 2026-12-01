@@ -56,6 +56,10 @@ export const viewMarkRow = defineRow({
   stored: (value) => value,
   clear: "if-present",
   end: { left: "row 005-138" },
+  registration: {
+    at: "seeded",
+    next: ({ mark, at }) => (mark === null ? CLEAR : { mark, at }),
+  },
 });
 
 /** `consumer`'s mark; `null` when it has none or it is unreadable. */

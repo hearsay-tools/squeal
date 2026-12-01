@@ -35,6 +35,10 @@ export const leavingRow = defineRow({
   stored: (value) => value,
   clear: "if-present",
   end: { clears: true },
+  registration: {
+    at: "opened",
+    next: () => CLEAR,
+  },
 });
 
 /** Marks `consumer` leaving at `at`; `null` clears the mark. Call inside a transaction. */

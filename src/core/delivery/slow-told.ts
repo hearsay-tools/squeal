@@ -27,6 +27,10 @@ export const slowTierToldRow = defineRow({
   stored: (value) => value,
   clear: "write",
   end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header }) => slowTierState(header.slowTier) ?? CLEAR,
+  },
 });
 
 /** The slow tier's state as one string; `null` without a slow tier. */
@@ -97,6 +101,10 @@ export const groupTiersToldRow = defineRow({
   stored: (value) => value,
   clear: "write",
   end: { left: "row 005-138" },
+  registration: {
+    at: "headed",
+    next: ({ header }) => groupTiersState(header.groupTiers) ?? CLEAR,
+  },
 });
 
 /** The groups' kinds as one string, each by name (`groupKind`); `null` without groups. */

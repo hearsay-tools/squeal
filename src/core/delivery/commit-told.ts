@@ -32,6 +32,13 @@ export const commitToldRow = defineRow({
   stored: (value) => value,
   clear: "if-present",
   end: { left: "row 005-138" },
+  registration: {
+    at: "headed",
+    next: ({ store, consumer, header }) =>
+      header.commitLine === undefined
+        ? KEEP
+        : toldId(store, consumer.worktreeId, header.commitLine),
+  },
 });
 
 /**

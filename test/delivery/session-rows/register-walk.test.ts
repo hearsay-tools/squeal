@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDelivery, type DeliveryOptions } from "../../../src/core/delivery/delivery.js";
+import { SESSION_ROWS } from "../../../src/core/delivery/session-rows/list.js";
 import type { Consumer } from "../../../src/core/types/delivery.js";
+import type { SessionRowName } from "../../../src/core/types/store.js";
 import { freshStore, WT } from "../../state/helpers.js";
 import { fixedStatus } from "../fakes.js";
 import { liveDaemonAt, metaRows, traced, tracedClock } from "../trace-store.js";
@@ -26,6 +28,57 @@ function fakeGitRoot(head: string): string {
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function rowsAt(
+  phase: "opened" | "stated" | "seeded" | "headed" | "take-up" | "resumed" | "closing",
+): SessionRowName[] {
+  return SESSION_ROWS.filter(
+    (row) => "at" in row.registration && row.registration.at === phase,
+  ).map((row) => row.name);
+}
+
+describe("registration phase order over SESSION_ROWS (row 005-136)", () => {
+  it("runs each phase's rows in list order and accounts for all 21 rows", () => {
+    const opened = rowsAt("opened");
+    const stated = rowsAt("stated");
+    const seeded = rowsAt("seeded");
+    const headed = rowsAt("headed");
+    const takeUp = rowsAt("take-up");
+    const resumed = rowsAt("resumed");
+    const closing = rowsAt("closing");
+    const kept = SESSION_ROWS.filter((row) => "kept" in row.registration).map((row) => row.name);
+
+    expect(opened).toEqual(["registrationOwed", "stopWait", "leaving"]);
+    expect(stated).toEqual(["editsLate"]);
+    expect(seeded).toEqual(["viewMark"]);
+    expect(headed).toEqual([
+      "livenessTold",
+      "revisionTold",
+      "slowTierTold",
+      "groupTiersTold",
+      "commitTold",
+      "countsOwed",
+      "holdTold",
+    ]);
+    expect(takeUp).toEqual(["registered", "registeredLeft", "registeredKeys"]);
+    expect(resumed).toEqual(["edits", "uncoveredTold"]);
+    expect(closing).toEqual(["turn", "harnessProcess", "consumerVersion"]);
+    expect(kept).toEqual(["testCommandDenied"]);
+
+    const all = [
+      ...opened,
+      ...stated,
+      ...seeded,
+      ...headed,
+      ...takeUp,
+      ...resumed,
+      ...closing,
+      ...kept,
+    ];
+    expect(all).toHaveLength(21);
+    expect(new Set(all).size).toBe(21);
+  });
 });
 
 describe("register trace: injected readers (row 005-136)", () => {

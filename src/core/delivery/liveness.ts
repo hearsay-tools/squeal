@@ -3,7 +3,7 @@ import { testFileId } from "../keys/reverse-index.js";
 import { readPresence } from "../presence/decide.js";
 import { forgetRest } from "../presence/events.js";
 import { readTold, type ToldLiveness } from "../presence/told.js";
-import { headerView, newsChange, withToldStart } from "../presence/views.js";
+import { headerView, newsChange, toldAtRegistration, withToldStart } from "../presence/views.js";
 import { readHeader } from "../state/header.js";
 import { readHolds } from "../status/holds.js";
 import { openRuns } from "../status/open-runs.js";
@@ -21,7 +21,7 @@ import type { DaemonLiveness, StatusHeader } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import { readRow, writeRow } from "./session-rows/io.js";
-import { CLEAR, defineRow } from "./session-rows/row.js";
+import { CLEAR, defineRow, type Next } from "./session-rows/row.js";
 
 // Row 011-293: the heartbeat rule, the told start and the rest are daemon presence's (`presence/`).
 export type { ToldLiveness } from "../presence/told.js";
@@ -122,7 +122,27 @@ export const livenessToldRow = defineRow({
   stored: (value) => value,
   clear: "write",
   end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header, told }) => registrationLiveness(header, told),
+  },
 });
+
+/**
+ * What a registration records as told liveness for `header`: a daemon the hook
+ * spawned and that has not heartbeat yet (`told`) while the header reads it as
+ * starting, unless the registration already said the start was slow (row 005-108)
+ * or stopped (row 005-111).
+ */
+function registrationLiveness(header: StatusHeader, told: ToldLiveness | null): Next<ToldLiveness> {
+  const starting = header.daemon?.state === "down" && header.daemon.startingSince !== undefined;
+  const daemon = header.daemon === undefined ? null : toldAtRegistration(header.daemon);
+  const slow =
+    header.daemon?.state === "down" &&
+    (header.daemon.startSlow === true || header.daemon.startStopped === true);
+  const next = starting && !slow ? told : daemon;
+  return next === null ? CLEAR : next;
+}
 
 /**
  * Liveness last told to `consumer` (`readTold`). A consumer registered before
@@ -183,6 +203,10 @@ export const revisionToldRow = defineRow({
   stored: (value) => value,
   clear: "write",
   end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header }) => header.revision,
+  },
 });
 
 /** The revision last told to `consumer`; `null` when none was recorded (registered by 0.1.8 or older). */

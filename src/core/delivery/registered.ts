@@ -12,6 +12,7 @@ import type {
 import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import { CONSUMER_EXPIRY_MS } from "../types/store-records.js";
+import type { Headed, Resumed as ResumedMoment } from "./session-rows/at-registration.js";
 import { readRow, writeRow } from "./session-rows/io.js";
 import { CLEAR, defineOwnRow, defineRow } from "./session-rows/row.js";
 import { readAll, slot } from "./slots.js";
@@ -74,6 +75,13 @@ export interface Resumed {
   readonly editsSince: RevisionNumber | null;
 }
 
+const RESUMED_MOMENT: unique symbol = Symbol("registration:resumed");
+
+/** Brand held only by `takeUp` so no other module can build a `Resumed` registration moment. */
+export interface ResumedBrand {
+  readonly [RESUMED_MOMENT]: true;
+}
+
 /** `meta` key of a worktree's registration revisions. */
 export function registeredMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("registered", worktreeId);
@@ -115,6 +123,7 @@ export const registeredRow = defineRow({
     park: "moved-into",
     why: "park moves it into registeredLeft at a drop; left at the 12 hour expiry until row 005-138",
   },
+  registration: { at: "take-up" },
 });
 
 export const registeredLeftRow = defineOwnRow({
@@ -126,6 +135,7 @@ export const registeredLeftRow = defineOwnRow({
     park: "itself",
     why: "the parked registration; outlives the session for 12 hours",
   },
+  registration: { at: "take-up" },
 });
 
 /** `consumer`'s registration; `null` when none was recorded (0.1.9 or older, or 0.1.12 before the start scan). */
@@ -207,6 +217,37 @@ export function tellRegistered(
     said: parked.said === true,
     uncovered: parked.uncovered ?? [],
     editsSince: parked.editsSince ?? null,
+  };
+}
+
+/**
+ * Takes up a fresh consumer's parked registration (or starts a new one) inside
+ * the registration's transaction and returns the `Resumed` moment for
+ * `registerRows`. Only `takeUp` can build `Resumed`.
+ */
+export function takeUp(headed: Headed, options: { readonly root?: AbsolutePath }): ResumedMoment {
+  const { root } = options;
+  // Review wave 10d, S2: after tool calls the registration revision may hold their edits.
+  const alive = headed.options.atStart === true && headed.header.daemon?.state === "alive";
+  const resumed = tellRegistered(headed.store, headed.consumer, headed.header.revision, {
+    at: headed.at,
+    scanned: scannedDaemon(headed.store, headed.consumer.worktreeId, alive),
+    head: root === undefined ? null : registrationHead(root),
+  });
+  return {
+    [RESUMED_MOMENT]: true,
+    phase: "resumed",
+    store: headed.store,
+    consumer: headed.consumer,
+    at: headed.at,
+    still: headed.still,
+    options: headed.options,
+    states: headed.states,
+    reportsNewFailure: headed.reportsNewFailure,
+    mark: headed.mark,
+    header: headed.header,
+    told: headed.told,
+    resumed,
   };
 }
 

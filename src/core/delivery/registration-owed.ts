@@ -39,6 +39,11 @@ export const registrationOwedRow = defineRow({
   stored: (value) => value,
   clear: "if-present",
   end: { left: "row 005-138" },
+  registration: {
+    at: "opened",
+    next: ({ options }) =>
+      options.owesText === undefined ? CLEAR : { primer: options.owesText.primer },
+  },
 });
 
 /** Records the text `consumer`'s registration owes; `null` when none. Call inside a transaction. */

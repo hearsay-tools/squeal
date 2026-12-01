@@ -23,6 +23,7 @@ export const testCommandDeniedRow = defineRow({
   stored: (value) => value,
   clear: "if-present",
   end: { left: "row 005-138" },
+  registration: { kept: "a deny holds until the session ends" },
 });
 
 /** Whether `consumer` was denied a test command before. */

@@ -30,7 +30,7 @@ export interface SessionRow<V, C = unknown, N extends SessionRowName = SessionRo
   readonly stored: (value: V) => unknown;
   readonly merge?: (next: unknown, previous: unknown) => unknown;
   readonly clear: "write" | "if-present";
-  readonly registration?: AtRegistration<V>;
+  readonly registration: AtRegistration<V>;
   readonly tell?: AtTell<V, C>;
   readonly end: AtEnd<V>;
 }
@@ -41,7 +41,7 @@ export interface OwnRow<N extends SessionRowName = SessionRowName> {
   readonly key: (worktreeId: WorktreeId) => string;
   readonly holds: (store: Store, worktreeId: WorktreeId, slotName: string) => boolean;
   readonly forget?: (store: Store, worktreeId: WorktreeId, slotName: string) => void;
-  readonly registration?: { readonly at: "take-up" };
+  readonly registration: { readonly at: "take-up" };
   readonly tell?: { readonly as: "outside"; readonly writer: string };
   readonly end: AtEnd<never>;
 }

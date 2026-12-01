@@ -4,7 +4,7 @@ import { type Store, worktreeMetaKey } from "../types/store.js";
 import { closureFor } from "./closure.js";
 import { changedAfter, registration } from "./registered.js";
 import { readRow, writeRow } from "./session-rows/io.js";
-import { CLEAR, defineRow } from "./session-rows/row.js";
+import { CLEAR, defineRow, KEEP } from "./session-rows/row.js";
 
 /** Code files a test could read; docs, config and data edits never get the line. */
 const CODE = /\.(?:[cm]?[jt]sx?|py)$/;
@@ -24,6 +24,10 @@ export const uncoveredToldRow = defineRow({
   end: {
     clears: true,
     parks: (value) => ({ uncovered: value }),
+  registration: {
+    at: "resumed",
+    next: ({ resumed }) =>
+      resumed === null ? KEEP : resumed.uncovered.length > 0 ? resumed.uncovered : CLEAR,
   },
 });
 

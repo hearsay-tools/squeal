@@ -137,6 +137,10 @@ export const stopWaitRow = defineRow({
   stored: (value) => value,
   clear: "write",
   end: { left: "row 005-138" },
+  registration: {
+    at: "opened",
+    next: () => CLEAR,
+  },
 });
 
 /** Whether `harness`'s waiting entry ran for `consumer` at `version`. */

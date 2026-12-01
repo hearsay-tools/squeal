@@ -73,6 +73,10 @@ export const turnRow = defineRow({
   },
   clear: "write",
   end: { clears: true },
+  registration: {
+    at: "closing",
+    next: ({ options }) => (options.inTurn === true ? IN_TURN : CLEAR),
+  },
 });
 
 export function readTurn(store: Store, consumer: Consumer): TurnState {
