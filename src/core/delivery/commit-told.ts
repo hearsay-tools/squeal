@@ -38,6 +38,7 @@ export const commitToldRow = defineRow({
       header.commitLine === undefined
         ? KEEP
         : toldId(store, consumer.worktreeId, header.commitLine),
+  },
   tell: {
     as: "news",
     probe: (at, told) => {

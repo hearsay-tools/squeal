@@ -3,8 +3,6 @@ import type { EpochMs, WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import { readStored, writeRow } from "./session-rows/io.js";
-import { CLEAR, defineRow } from "./session-rows/row.js";
-import { readRow, writeRow } from "./session-rows/io.js";
 import { CLEAR, defineRow, KEEP } from "./session-rows/row.js";
 import { readAll } from "./slots.js";
 
@@ -40,6 +38,7 @@ export const leavingRow = defineRow({
   registration: {
     at: "opened",
     next: () => CLEAR,
+  },
   tell: {
     as: "state",
     heard: (at) => (at.stop ? KEEP : CLEAR),

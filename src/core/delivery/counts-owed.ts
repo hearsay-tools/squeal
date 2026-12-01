@@ -31,6 +31,7 @@ export const countsOwedRow = defineRow({
   registration: {
     at: "headed",
     next: ({ header }) => (owed(header) ? true : CLEAR),
+  },
   tell: {
     as: "header",
     from: "shown",

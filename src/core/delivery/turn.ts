@@ -76,6 +76,7 @@ export const turnRow = defineRow({
   registration: {
     at: "closing",
     next: ({ options }) => (options.inTurn === true ? IN_TURN : CLEAR),
+  },
   tell: {
     as: "state",
     heard: (_at, current) => (current().turn === "idle" ? IN_TURN : KEEP),

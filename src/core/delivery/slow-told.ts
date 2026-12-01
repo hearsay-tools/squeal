@@ -30,6 +30,7 @@ export const slowTierToldRow = defineRow({
   registration: {
     at: "headed",
     next: ({ header }) => slowTierState(header.slowTier) ?? CLEAR,
+  },
   tell: {
     as: "header",
     from: "shown",
@@ -114,6 +115,7 @@ export const groupTiersToldRow = defineRow({
   registration: {
     at: "headed",
     next: ({ header }) => groupTiersState(header.groupTiers) ?? CLEAR,
+  },
   tell: {
     as: "header",
     from: "shown",

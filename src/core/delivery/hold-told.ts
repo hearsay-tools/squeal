@@ -78,6 +78,7 @@ export const holdToldRow = defineRow({
       );
       return told.length === 0 ? CLEAR : told;
     },
+  },
   tell: {
     as: "gated",
     probe: (at, told) => {
