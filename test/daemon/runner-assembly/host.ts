@@ -124,6 +124,7 @@ export interface FakeRemoteOptions {
   readonly dormant?: boolean;
   readonly onCreate?: (options: DaemonRemoteOptions) => void;
   readonly onWrap?: (spec: LaneSpec<RunnerAdapter>) => void;
+  readonly forwardHere?: boolean;
 }
 
 export interface FakeRemoteHarness {
@@ -175,7 +176,7 @@ export function createFakeRemote(config: FakeRemoteOptions = {}): FakeRemoteHarn
       events.push(`wrap:${spec.runner}`);
       wrapped.push(spec);
       config.onWrap?.(spec);
-      return spec.local;
+      return (config.forwardHere && spec.here !== undefined ? spec.here : spec.local) as R;
     },
     sleepRemote: async () => {
       sleepCount += 1;
@@ -224,11 +225,15 @@ export interface FakeVitestHarness {
   readonly calls: VitestAdapterOptions[];
   readonly started: Promise<void>;
   readonly release: () => void;
+  readonly setFailure: (error: Error | null) => void;
 }
 
-/** Fake in-process Vitest factory whose creation a test can hold until `release()`. */
-export function createFakeVitest(options: { readonly hold?: boolean } = {}): FakeVitestHarness {
+/** Fake in-process Vitest factory whose creation a test can hold until `release()` or fail on demand. */
+export function createFakeVitest(
+  options: { readonly hold?: boolean; readonly projects?: readonly string[] } = {},
+): FakeVitestHarness {
   const calls: VitestAdapterOptions[] = [];
+  let failure: Error | null = null;
   let markStarted = () => {};
   const started = new Promise<void>((resolve) => {
     markStarted = resolve;
@@ -244,6 +249,15 @@ export function createFakeVitest(options: { readonly hold?: boolean } = {}): Fak
     calls.push(adapterOptions);
     markStarted();
     await gate;
+    if (failure !== null) throw failure;
+    const environments = (options.projects ?? []).map((project) => ({
+      project,
+      runnerName: "vitest",
+      runnerVersion: "0.0.0-test",
+      adapterVersion: "0.0.0-test",
+      resolvedConfig: "{}",
+      files: [],
+    }));
     return {
       name: "vitest",
       adapterVersion: "0.0.0-test",
@@ -253,7 +267,7 @@ export function createFakeVitest(options: { readonly hold?: boolean } = {}): Fak
       closure: async (testFile) => ({ testFile, paths: [] }),
       enumerate: async () => [],
       testFiles: async () => [],
-      environment: async () => [],
+      environment: async () => environments,
       run: async () => ({
         end: "completed",
         durationMs: 0,
@@ -271,5 +285,8 @@ export function createFakeVitest(options: { readonly hold?: boolean } = {}): Fak
     calls,
     started,
     release: () => releaseCreate(),
+    setFailure: (error) => {
+      failure = error;
+    },
   };
 }
