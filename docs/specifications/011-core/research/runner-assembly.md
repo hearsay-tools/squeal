@@ -217,3 +217,34 @@ One candidate, one review. Before the review, the benchmark's `@quick` group pai
 
 - A build that throws after the remote exists leaves the remote's machine unreleased: `beginExit` reaches it, and only the composite's close releases. Today's behaviour; a fix changes what a failed start does, so it is the human's to decide.
 - Rule 6 covers Vitest only: with no runner host, node:test, pytest and Jest runners open at start before an install (2093-2094). In the shipped daemon every runner is hosted, so the path is reached only by a daemon a test starts.
+
+## Outcome, 2026-12-01
+
+Landed as 0.1.731 at `85c592aecc` (rows 011-480 to 011-483), built by one worker on Neon at high effort in three sittings, reviewed twice: `reviews/0.1.718.md` FAIL on one finding, `reviews/0.1.718-r2.md` PASS.
+
+| Count | Before | After | Target |
+|---|---:|---:|---|
+| `Daemon.#run` lines | 575 | 255 | at most 290 |
+| `daemon.ts` lines | 2,104 | 1,538 | at most 1,650 |
+| Fields the assembly writes in `Daemon` | 5 | 1 | 1 |
+| Private methods of `Daemon` only the assembly calls | 9 | 0 | 0 |
+| `import(` calls in `#run` | 31 | 15 | at most 15 |
+| Static imports of `daemon.ts` that load a module | 65 | 56 | no new one |
+| Order rules held by a test or a type | 2 of 6 | 6 of 6 | 6 of 6 |
+| Words of the range a test asserts | 1 | at least 7 | at least 5 |
+| `createRecoveringRunner` calls for Vitest in the daemon | 3 | 1 | 1 |
+| Spreads of the shared Vitest options | 3 | 2 | 2 |
+
+The module is seven files and 872 lines; its tests are five files under `test/daemon/runner-assembly/` and four pin files beside them, 30 tests.
+
+Three moments moved in the work and were caught before main, each where no test held it until then:
+
+- The move made two helpers `async` (the remote's creation, the listed sets), which added a turn of the microtask queue after each. Found by the coordinator's read of the diff; pinned by `yields.test.ts`.
+- The fold of the three Vitest builds passed the workers of a remote start as a value, so the policy was read before the lane's mark. Found by the first review; pinned by `remote-start-order.test.ts`.
+- The pins of rows 011-480 and 011-481 were written first and bit under every mutation named for them; review 0.1.623 B1 (an exit must abort the remote's acquire) has its first committed test on the daemon's side.
+
+What the first row found that the design had assumed otherwise: the runner gate, the recovering runner, the daemon's Vitest options and the Vitest adapter's entry are already loaded by every `squeal` command (through `src/cli/run.ts`, `src/core/status/snapshot.ts` and `src/cli/ci-export.ts`), so "only loaded inside `#run`" held for fewer modules than the recount said. `test/daemon/static-imports.test.ts` pins the ones for which it holds.
+
+The benchmark (row 011-482's notes; `bench/results/2026-12-01-0.1.714-vs-0.1.718-default-AMD-EPYC/` and `2026-12-01-0.1.717-vs-0.1.718-default-AMD-EPYC/`): `squeal status` did not move. In the three-worktree cell the daemon's peak memory and `squeal start` read higher for the candidate in both pairs (medians 370 against 402 MiB and 814 against 990 ms at three runs; 384 against 413 MiB and 497 against 582 ms at five runs against the candidate's own base), with overlapping ranges in the second pair and no difference in the one-worktree cell. Not confirmed, and no mechanism was found in the change; the next weekly run compares 0.1.729 with 0.1.731 or later on every cell.
+
+Not reached, on purpose: the later imports of the range stay awaited one after another inside the module (decision 4); the dormant listing keeps its own adapters and its own spread of the Vitest options.
