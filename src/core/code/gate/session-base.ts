@@ -74,6 +74,7 @@ export async function runBaseSession<R>(
       env: ask.env,
       keying: ask.runners.keying,
       store: true,
+      noteStoresOff: true,
       parts: ask.parts,
       rerunFailures: ask.rerunStoredFailures,
       closeDurations: "after-collect",
