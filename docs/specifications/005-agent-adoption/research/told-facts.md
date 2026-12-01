@@ -1,6 +1,6 @@
 # Told facts: one list of per-session rows
 
-Design for the "told facts" piece of the architecture recount of 2026-12-01 (`specifications/011-core/research/architecture-recount-2026-12-01.md`, task 8e9f68fe, lane T, coordinator 8690bf64). Recounted on main at `b4f1e640a4` (0.1.706) on 2026-12-01. Terms: `GLOSSARY.md` (Session row, Told fact, added with this file), and module, interface, seam, adapter, depth, leverage, locality as in the `codebase-design` skill.
+Design for the "told facts" piece of the architecture recount of 2026-12-01 (`specifications/011-core/research/architecture-recount-2026-12-01.md`, task 8e9f68fe, lane T, coordinator 8690bf64). Recounted on main at `b4f1e640a4` (0.1.706) on 2026-12-01. Terms: `GLOSSARY.md` (Session row, Told fact, Parked registration, added with this file), and module, interface, seam, adapter, depth, leverage, locality as in the `codebase-design` skill.
 
 Authority: the human, 2026-12-01, to task 8e9f68fe. "Q4 Sizes: Larger for told facts and hooks": one list of kinds that telling, registering and forgetting all walk. "Q5 Deny: Yes, denied once more": ending a session clears everything it was told. "Q2 Outcome: Build as before": the coordinator approves rows that change nothing a user or agent sees. The meta keys stay: no store migration. ADR 0003 stays as it is.
 
@@ -173,3 +173,271 @@ The end of a session, and the wrappers:
 | 79 | the waiter's poll reads the change marker before the delivery and keeps its own write's marker only when no other connection committed | D:448-455 | 001-178 | **none** for the race |
 
 Found beside them: the precheck's `livenessChange` and `holdsChange` (D:286-289) are never reached with `liveness` on, since only the waiter calls without `heardFrom` and it carries no liveness; one clock reading (`at`, D:303) serves the whole transaction and no test has a clock that moves inside a delivery.
+
+## Decisions (coordinator 8690bf64, 2026-12-01)
+
+Three interfaces were designed in parallel by read-only designers (design-it-twice), each from this file's evidence: a list of plain records that three generic walkers interpret; order as types, where each step takes a value only the step before it can build; and the common change first, where an ordinary told fact is one declaration and the odd kinds keep hand-written steps. All three agreed on: one list for all 21 rows, session state included; the storage functions typed by row, over the unchanged `slots.ts` rule; registration as a few ordered phases; one end walk for the drop and the 12 hour expiry, with the park written before any clear; every per-row function that code outside the folder calls keeps its name and file; no cache of a row or of the consumer list, because it would move reads; a recorded trace of store and clock calls as the pin for whatever stays statement order.
+
+1. **One list, session state included.** `SESSION_ROWS` holds all 21 rows. A second list for session state would be a second place to miss a row: registration and the end treat a told fact and a state row alike (clear, park or rewrite), and registration interleaves them (`leaving` and `stopWait` before the told facts, `turn` after). What differs is one field: how telling treats the row.
+2. **Each row states itself once, in its own file**: its name (the meta key is built from it), how a stored value is read (`parse`, every released shape included), how it is written (`stored`, `merge`, `clear`), what a registration does (`registration`), what telling does (`tell`, with what "changed" means), what the end does (`end`). The three fields are required, so a row cannot be listed without them. Rejected: declarations that only call today's per-row functions (the row would not state its read and its write, and the 49 scattered `readSlot` and `writeSlot` calls would stay).
+3. **One list order serves every pass.** The order below reproduces today's statement order in each registration phase, each tell pass and the end, so no read or write moves. A test pins the rows each pass visits, in order.
+4. **Telling walks the list in passes; two steps stay hand-written and are named in the list.** Taken from the record design: a row declares how it is told as one of four shapes (`state`, `gated`, `news`, `header`) and one generic step per shape reads, compares, then records, so a row's author cannot put the write before the read. Taken from the common-change design: the two steps that are not a shape stay functions, and their rows say so (`hand: "plan"` for the view mark, which is one decision with the view's writes; `hand: "notes"` for the edit state and the late state, which need the other rows' news, the lazily read header and the header pass's result). Rejected: a `notes` shape with one user (one adapter is a hypothetical seam), and lint and code as list entries (they hold no row in this store).
+5. **Cross-row rules are values only one function builds.** Taken from the typed design, but as branded values, not as 25 classes: a tell step that needs liveness takes a `Carried`, which exists only on a delivery that carries liveness; a record that happens "when the delivery speaks" takes a `Spoken`, which only the touch returns; the edit notes are recorded with the header pass's result; a registration step takes its phase's value, each built from the one before; an end clear takes a `Departure`, which exists only after the park is written. Rejected: typing the pre-decision part of the tell sequence (the gates, the plan, the touch) as a ladder of classes: it is statement order inside one function either way, and the trace holds it.
+6. **Pins first (wave 33), then the storage, then the three walks, then the visible change alone.** The rows that restructure change no trace of a store or clock call. The one row that changes what a user sees changes only the end's trace and one registration step, and is reviewed by itself.
+7. **Storage keeps `writeSlot`'s rule as it is**: every write lists the registered consumers and drops the slots of the others. Reading the consumers once per end would save reads; it is a performance change and not this piece.
+8. **The dead clause stays.** The waiter's precheck reads liveness and holds only with `liveness` on, which the waiter never has (`delivery.ts:286-289`). Removing it changes nothing today; it is noted, not done here.
+
+## The module
+
+`src/core/delivery/session-rows/`: `row.ts` (the types, `defineRow`), `io.ts` (the storage), `list.ts` (`SESSION_ROWS`), `moments.ts` (the branded values and their one builder each), `register-walk.ts`, `tell-walk.ts`, `end-walk.ts`. No barrel. Each row's value stays in its own file (`liveness.ts`, `turn.ts`, `src/core/slow/stop-wait.ts`, `src/core/state/before-edits.ts`, ...), beside the functions outside callers use, which become one line over the row.
+
+```ts
+// row.ts
+export const CLEAR: unique symbol;      // remove this session's slot, the way the row's `clear` says
+export const KEEP: unique symbol;       // write nothing
+export type Next<V> = V | typeof CLEAR | typeof KEEP;
+type Step<At, V> = (at: At, current: () => V) => Next<V>;   // `current` reads the slot, only when called
+
+export interface SessionRow<V, C = never> {
+  readonly name: SessionRowName;                  // a WORKTREE_META_ROWS key marked `session: true`
+  readonly parse: (stored: unknown) => V;         // absent, unreadable and every released shape
+  readonly stored: (value: V) => unknown;         // the JSON written, byte-equal with today's
+  readonly merge?: (next: unknown, previous: unknown) => unknown;  // the write reads the slot first (`turn` keeps its Stop hold count)
+  readonly clear: "write" | "if-present";         // CLEAR writes always, or only when the slot exists
+  readonly registration: AtRegistration<V>;
+  readonly tell: AtTell<V, C>;
+  readonly end: AtEnd<V>;
+}
+
+export type AtRegistration<V> =
+  | { readonly at: "opened";  readonly next: Step<Opened, V> }    // after `consumers.register`
+  | { readonly at: "stated";  readonly next: Step<Stated, V> }    // the states are read; a still-registered session's told view is known
+  | { readonly at: "seeded";  readonly next: Step<Seeded, V> }    // the view is seeded
+  | { readonly at: "headed";  readonly next: Step<Headed, V> }    // the registration's header is read
+  | { readonly at: "resumed"; readonly next: Step<Resumed, V> }   // only for a session not registered before, after the take-up
+  | { readonly at: "closing"; readonly next: Step<Closing, V> }
+  | { readonly at: "take-up" }                                    // written by the take-up itself
+  | { readonly kept: string };                                    // no registration touches it: why
+
+export type AtTell<V, C> =
+  | { readonly as: "state";                       // session state the sequence moves (`turn`, `leaving`)
+      readonly heard?: Step<Heard, V>; readonly silent?: Step<Silent, V>; readonly spoken?: Step<Spoken, V> }
+  | { readonly as: "gated";                       // read with liveness; at a Stop told only beside a transition or an action
+      readonly probe: (at: Carried, told: () => V) => C | null;
+      readonly actsAtStop: (change: C) => boolean;
+      readonly next: (change: C) => Next<V>;      // recorded at once, when told
+      readonly part: (change: C, shown: StatusHeader) => Partial<Delta> }
+  | { readonly as: "news";                        // news by itself; recorded when the delivery speaks
+      readonly probe: (at: Carried, told: () => V) => { readonly news: C } | { readonly silently: Next<V> } | null;
+      readonly next: (news: C, at: Spoken) => Next<V>;
+      readonly part: (news: C) => Partial<Delta> }
+  | { readonly as: "header";                      // a value of the delivered header
+      readonly from: "live" | "shown";            // the live header, or the annotated one a delivery shows
+      readonly changed: (header: StatusHeader, told: () => V) => C | null;
+      readonly records: "spoken" | "changed" | "changed-or-stop";
+      readonly next: (header: StatusHeader) => Next<V>;
+      readonly part?: (change: C, at: Spoken) => Partial<Delta> }   // computed after the record
+  | { readonly as: "hand"; readonly step: "plan" | "notes" }
+  | { readonly as: "outside"; readonly writer: string };            // hook code or registration writes it: who
+
+export type AtEnd<V> =
+  | { readonly clears: true;
+      readonly parks?: (value: V) => Partial<Resumed>;              // read before the park is written
+      readonly then?: (store: Store, worktreeId: WorktreeId) => void }  // after its clear and its companions' (the re-key prune)
+  | { readonly with: SessionRowName }                               // cleared by that row's step, right after it
+  | { readonly park: "itself" | "moved-into" | "kept-beside"; readonly why: string };
+
+export interface OwnRow { /* a row with its own JSON shape: name, registration "take-up", tell "outside", end `park`,
+  holds(store, worktreeId, slotName): boolean, forget?(store, worktreeId, slotName): void */ }
+export function defineRow<V, C = never>(row: SessionRow<V, C>): ListedRow;   // closes over V and C: one list holds every row
+export function defineOwnRow(row: OwnRow): ListedRow;
+
+// io.ts: the only caller of `writeSlot`
+export function readRow<V>(store: Store, consumer: Consumer, row: SessionRow<V, unknown>): V;
+export function writeRow<V>(store: Store, consumer: Consumer, row: SessionRow<V, unknown>, next: Next<V>): void;
+
+// the three walks
+export function registerRows(at: Opened | Stated | Seeded | Headed | Resumed | Closing): void;   // register-walk.ts
+export function tellHeard(at: Heard): void;                                                      // tell-walk.ts
+export function tellGated(at: Carried, with: { readonly transitions: boolean }): Gated;
+export function readNews(at: Carried): News;
+export function tellSilent(at: Silent): void;
+export function tellSpoken(at: Spoken): void;
+export function tellHeader(at: Spoken, live: () => StatusHeader, annotate: (live: StatusHeader) => Annotated, news: News): HeaderTold;
+export function endRows(at: Departure): void;                                                    // end-walk.ts
+```
+
+The list, in this order (the order of each pass is its rows in this order):
+
+| # | Row | Registration | Tell | End |
+|---|---|---|---|---|
+| 1 | `livenessTold` | headed | gated | clears |
+| 2 | `revisionTold` | headed | header, from live, records when spoken | clears |
+| 3 | `slowTierTold` | headed | header, from shown, changed or Stop | clears |
+| 4 | `groupTiersTold` | headed | header, from shown, changed or Stop | clears (new) |
+| 5 | `commitTold` | headed | news | clears (new) |
+| 6 | `countsOwed` | headed | header, from shown, changed | clears |
+| 7 | `holdTold` | headed | gated | clears |
+| 8 | `turn` | closing | state: heard, silent, spoken | clears |
+| 9 | `harnessProcess` | closing | outside | clears |
+| 10 | `consumerVersion` | closing | outside | clears |
+| 11 | `edits` | resumed | hand: notes | clears; parks `said`, `editsSince`; then the re-key prune |
+| 12 | `editsLate` | stated | hand: notes | with `edits` |
+| 13 | `uncoveredTold` | resumed | outside (the hook after an edit) | clears; parks `uncovered` |
+| 14 | `registrationOwed` | opened | outside (`registrationSent`) | clears (new) |
+| 15 | `stopWait` | opened | outside (the waiting Stop entry) | clears (new) |
+| 16 | `leaving` | opened | state: heard | clears |
+| 17 | `viewMark` | seeded | hand: plan | clears (new) |
+| 18 | `registered` | take-up | outside | park: moved into it at a drop; cleared at the 12 hour expiry (new) |
+| 19 | `registeredLeft` | take-up | outside | park: itself; expires after 12 hours |
+| 20 | `registeredKeys` | take-up | outside | park: kept beside it at a drop; cleared at the 12 hour expiry (new) |
+| 21 | `testCommandDenied` | kept, until row 005-138: opened, cleared at a session start | outside (the hook before a tool call) | clears (new) |
+
+Invariants a caller must know:
+
+- Every walk runs inside its caller's one transaction (`deliver`, `registerNow`, `drop`, the expiry). A moment value never leaves it.
+- A walk visits rows in list order and reads nothing a step does not read itself. `current` and `told` are thunks: a step that does not call them reads no slot, so every read today's short-circuits skip is still skipped.
+- `parse`, `stored`, `changed` and `actsAtStop` do not write. A `probe` may read the store; it writes nothing, except what today's does (the liveness probe forgets an overdue rest, a row of the worktree, not of the session).
+- The walks add no error mode: a step that throws aborts the transaction, as today.
+- `writeRow` is `writeSlot`: it lists the registered consumers at every write and drops the slots of the others.
+
+### The moments
+
+Each is an interface with a brand no other file can name, and one function that builds it (`moments.ts`). Only the walk's caller holds one.
+
+| Moment | Built by | Exists |
+|---|---|---|
+| `Heard` | `heard(...)` | after the registered check and the revision check, for a consumer heard from |
+| `Carried` | `carried(...)` | only on a delivery that carries liveness (a tool boundary, a Stop, a prompt) |
+| `Silent`, `Spoken` | `touched(...)`, which does the `consumers.touch` | after the decision to speak; one or the other |
+| `Opened` | `opened(...)` | after `consumers.register`; carries `still`, read before it |
+| `Stated`, `Seeded`, `Headed`, `Closing` | each from the one before | in that order |
+| `Resumed` | `takeUp(...)` in `registered.ts` | only for a session not registered before, after the parked registration is taken up |
+| `Departure` | `departed(...)` after the park and the unregister, or `expired(...)` | after the park is written, or with none at the 12 hour expiry |
+
+### The three sequences afterwards
+
+```ts
+// deliver's transaction (the read-only precheck before it is unchanged)
+if (store.consumers.get(consumer) === null) return null;
+if (!atLatest(consumer, atRevision)) return null;
+if (heardFrom) tellHeard(heard(store, consumer, { stop }));          // turn, leaving
+const at = now();
+const { states, all } = deliveryStates(store, consumer, idle);
+const selection = select(states);
+if (selection === "silent") return null;
+const view = store.views.list(consumer);
+const delta = plan(consumer, states, at, selection.only, view);
+store.views.removeMany(consumer, delta.removals);
+store.views.writeMany(consumer, markedWrites(...));                  // hand: plan (viewMark)
+const lit = carried(store, consumer, { liveness, at, stop, commonDir: options.commonDir });
+const gated = lit === null ? NOTHING_GATED : tellGated(lit, { transitions: delta.entries.length > 0 });  // liveness, holds
+const tests = delta.entries.length > 0 || gated.told;
+// lint, then code: outside the list, as today
+const news = lit === null ? NO_NEWS : readNews(lit);                 // commit
+const any = tests || code !== null || lint !== null || news.any;
+const live = once(() => withTold(readLiveHeader(...), toldLiveness(store, consumer), at));
+const notes = ownNotes(...);                                         // hand: notes (edits, editsLate)
+const told = editTold(notes, delta.entries, liveness && !stop);
+const outcome = touched(store, consumer, { at, heardFrom, delivered: any || told.speaks, idle, stop, trim: selection.trim });
+if (outcome.silent) { tellSilent(outcome); return null; }            // turn: the waiter's trim
+tellSpoken(outcome);                                                 // turn: the waiter's delivery starts a turn
+const header = tellHeader(outcome, live, (h) => annotate(store, consumer, delta.entries, h, all()), news);
+                                                                     // revision; annotate; slow tier, groups, commit, counts
+tellEdits(store, consumer, notes, { shown: showsOwnCount(header.shown, stop ? "full" : "news", header.parts), failed: told.failed });
+return { ..., ...gated.parts(header.shown), ...header.parts, ...told.parts(sawEdit), ...sideParts(code, lint, states) };
+
+// registerNow's transaction
+const at = now();
+const still = store.consumers.get(consumer) !== null;
+const toldView = still ? store.views.list(consumer) : null;
+store.consumers.register(consumer, at);
+const o = opened(store, consumer, { at, still, ask });  registerRows(o);          // registrationOwed, stopWait, leaving
+const { states, seed } = statesToSeed(store, consumer.worktreeId);
+const s = stated(o, states, toldView);                  registerRows(s);          // editsLate
+const { rows, mark } = registrationSeed(store, seed);   seedView(store, consumer, rows, at);
+const d = seeded(s, mark);                              registerRows(d);          // viewMark
+const h = headed(d, /* the header, as today */);        registerRows(h);          // the seven header rows
+if (!still) registerRows(takeUp(h, options));                                     // registered and the park; edits, uncoveredTold
+registerRows(closing(h, options));                                                // turn, harnessProcess, consumerVersion
+// registerCode, registerLint and the payload as today
+
+// expiry.ts
+export function drop(store, consumer, at) {
+  endRows(departed(store, consumer, at));        // reads what the rows park, parks, unregisters; then every row's end
+  store.meta.set(departedMetaKey(consumer.worktreeId), String(at));
+}
+// the 12 hour expiry: endRows(expired(store, consumer)) and the stamp. `forget`, `tellAtRegistration` and `seedRegistered` go.
+```
+
+### Where each rule lives
+
+| Rules | As code |
+|---|---|
+| 3, 4 | `Heard` is built only after both checks; the heard pass takes one |
+| 5, 6, 40, 41, 69 | `turn` and `leaving` state their steps at `heard`, `silent`, `spoken` and `closing`; the walk runs each at its moment |
+| 13, 14, 15 | one gate in `tellGated` over every gated row's `actsAtStop`; a new gated row joins it without an edit |
+| 16, 18, 29 | `Carried` exists only with liveness and carries `commonDir`; gated and news probes take one |
+| 19, 20 | `tellGated` records before it returns; its result feeds "is there news" |
+| 30, 31 | a news row is probed once and recorded in the header pass, which takes a `Spoken` |
+| 32, 42 | `revisionTold` is a header row from the live header, recorded when spoken: the header pass reads the live header, then writes |
+| 39 | `touched` is the one place that touches; it returns `Silent` or `Spoken` |
+| 43, 44, 45 | the header step calls `changed` before it writes; `records: "changed-or-stop"` |
+| 46, 47, 48 | `tellEdits` takes the header pass's result (the shown header and the parts paid), which only `tellHeader` returns |
+| 50, 51, 52 | `still` and the told view are read before `opened` can be built; `editsLate` states its step at `stated` |
+| 53, 54, 55, 57, 58 to 64 | the row's phase; every registration runs every phase |
+| 65, 66, 67, 68 | `Resumed` comes only from `takeUp`; `edits` and `uncoveredTold` state their step at `resumed` |
+| 70, 71 | `Departure` is built after the park; `edits` states the prune as its `then` |
+| 72 | the 12 hour expiry and the drop share `endRows` |
+| pass order | a test pins the rows each pass visits |
+
+Still statement order inside one function, held by the traces of row 005-131 and the pins of rows 005-132 and 005-133: 1, 2 and 79 (the precheck and the waiter's poll); 7 to 12 (the selection, the plan, the view's writes); 17 (inside `newsChange`); 21 to 28 (lint, code and the hand-off); 33 to 38 and 49 (the lazy header and the edit notes); 56 (the states read once); 73 to 77 (the expiry's rechecks and the stamp); 78.
+
+## What stays outside
+
+- The code store's and the lint store's per-session marks (specs 015 and 017), the waiter lock files, the hook's session-root files, the `consumers` and `consumer_views` tables.
+- `deliveryStates`, `select`, `plan`, `annotate`, the lint and code parts, the hand-off (`startHold`, `settle`), `deliverIdle`.
+- The hooks: `deny.ts`, `uncovered-edit.ts`, `stop-slow.ts`, `stop-decide.ts`, `owed.ts` keep calling `testCommandDenied`, `tellUncovered`, `recordStopWait`, `stopWaitRuns`, `owedRegistration` by name.
+- `slots.ts` and the meta keys: unchanged.
+
+## Tests
+
+- Wave 33 adds the pins: the store trace of every delivery kind (005-131), a proven pin for each order rule (005-132, 005-133), the life of each row at four moments, the deny across an end and a second start, the commit mark after a resume.
+- New with the list: `test/delivery/session-rows/list.test.ts` (every `session: true` row of the registry is listed once and the reverse; each parked field is claimed by one row; the rows each pass visits, in order) and `completeness.test.ts`: two sessions are given a value in every row through the public paths; one ends; its slot name may then appear in no `meta` row of the worktree, searched at any depth and under every prefix, except the rows whose end says `park`; after the 12 hour expiry in none at all. A source scan fails on `writeSlot` outside `io.ts` and on a file that builds a slot name itself outside the listed readers (`lane-reads.ts`, `registered.ts`, `before-edits.ts`, `harness-process.ts`, `consumer-version.ts`, `leaving.ts`).
+- The 99 test files that import a per-row file do not change: the functions keep their names. None is deleted. Row 005-138 flips three cases wave 33 wrote as today's behaviour and empties `LEFT_AT_END`.
+
+## Rows
+
+| Row | Wave | What moves | Byte-equal |
+|---|---|---|---|
+| 005-131, 005-132, 005-133 | 33 | tests only | no file under `src/` |
+| 005-134 the row type, the storage and the list | 34 | `row.ts` with `name`, `parse`, `stored`, `merge`, `clear`; `io.ts`; `list.ts`; one row value per row; the per-row functions over `readRow` and `writeRow`; `session: true` in the registry; `list.test.ts` | every trace, payload and `meta` row of wave 33 |
+| 005-135 the end walks the list | 35 | the `end` field for 21 rows; `end-walk.ts`; `Departure`; `forget` goes. The rows no end path touches today say `left: "row 005-138"` | the same |
+| 005-136 registration walks the list | 35 | the `registration` field; `register-walk.ts`; the phase moments; `takeUp`; `tellAtRegistration` and `seedRegistered` go | the same |
+| 005-137 telling walks the list | 35 | the `tell` field; `tell-walk.ts`; `Heard`, `Carried`, `Silent`, `Spoken`; `deliver`'s transaction as above | the same; the hook cells of the benchmark are compared before review (`docs/process.md` step 6c) |
+| 005-138 the end clears every row; a session start resets the deny | 36 | the nine `left` ends become real; `testCommandDenied` is cleared at a registration at a session start; `completeness.test.ts`; spec 005 D8 and `status.md` | everything except the end's trace (the added clears, each at its list place) and the one registration step |
+
+Rows 005-135 to 005-137 run in parallel from row 005-134's commit and each adds one field to every row value; the coordinator joins the three by keeping every side's lines. Row 005-134 follows lane H's row 011-471, which changes the parameter of two functions in `src/core/slow/stop-wait.ts`; lane T edits only that file's row functions (agreed with coordinator 4d1edd02, 2026-12-01).
+
+## Counts that must move
+
+| Count | Before | Target |
+|---|---|---|
+| Hand-written lists that name rows (`deliver`'s per-row calls, `tellAtRegistration` with `seedRegistered`, `forget`) | 3 | 0 |
+| Rows no end path touches | 9 | 0; the parked registration and the key snapshot beside it stay for 12 hours, by their declared `park` |
+| `writeSlot` call sites outside the storage file | 26 | 0 |
+| `readSlot` call sites outside the storage file and the listed readers | 23 | 0 |
+| Order rules with no test that fails when broken | 10, and one gap | 0 |
+| Order rules carried by a declared field, a pass or a value one function builds | 0 | 47 of 79 (the table above); the other 32 stay statement order inside one function, each under a trace or a pin |
+| Files edited to add an ordinary told fact (a header value told when it changed) | 4: its file, `delivery.ts`, `register.ts`, `expiry.ts` | 2: its file and the list, beside the payload field and its wording |
+| Test files changed because a per-row function moved | | 0 of 99 |
+| Store or clock calls added to a silent tool boundary, a delivery or a registration | | 0 until row 005-138; then one read at a registration at a session start |
+
+## What a user sees after row 005-138
+
+Decided by the human, 2026-12-01 (task 8e9f68fe): "Q5 Deny: Yes, denied once more" and "Q6 Restart: Yes, every session start".
+
+1. With `testCommand.denyWhenCurrent`, the deny is once per run of a session: a session that ended and came back, and a session that starts again (a new run, a resume, a clear that keeps the id), is stopped once more. A compaction does not start a run. The deny's text does not change.
+2. What a session that comes back within 12 hours keeps is what the parked registration names, as before: where its changes start, that the first-edit line was said, the uncovered paths it was told, where its own count starts. Nothing else of what it was told outlives its end.
+3. One corner follows from the end clearing the commit mark: a session told a commit report ends, comes back while `squeal.config.json` has no `checks` key, and the key is added before its first tool call or prompt. It then reads that report once more, as a new session in that moment does today.
+4. A session silent for 12 hours no longer leaves its registration revision behind. Every hook registers before it reads it, so nothing reads the difference; row 005-138 checks this on the Stop path before it lands.

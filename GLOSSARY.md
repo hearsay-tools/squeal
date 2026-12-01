@@ -257,3 +257,18 @@ _Avoid_: combined report (when you mean the rules), merge (when you mean only th
 **Harness traits**:
 What an agent harness's adapter states, once, about its hook moments: whether it has a waiting Stop entry and whether that entry leaves a record the first Stop must find, whether a registration's text carries the primer, whether it ships the squeal skill, its edit, read-only and shell tool names, and which tool calls open the store before they run. The shared hook code reads these and never a harness's name.
 _Avoid_: harness flags, harness kind (a harness is not one of a closed set of kinds the core switches on), runner traits (the scheduling facts of a test runner)
+
+## Sessions
+
+**Session row**:
+One value Squeal keeps for one session in one worktree: something it was told, or a piece of its state such as its turn. Every session row says what a registration, telling and the end of the session do to it.
+_Avoid_: slot (the storage of one), consumer state, per-consumer meta
+
+**Told fact**:
+A **Session row** that holds what the session was last told of one thing (the daemon's presence, a revision, a tier, a commit report), so the next delivery says only what changed.
+_Avoid_: told slot, told state, view (the per-check record of what a session was told)
+
+**Parked registration**:
+What Squeal keeps of a session for 12 hours after it ended, so the same session coming back goes on from where its changes started; every other **Session row** ends with the session.
+_Avoid_: saved session, left registration
+
