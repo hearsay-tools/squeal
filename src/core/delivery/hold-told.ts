@@ -6,7 +6,8 @@ import type { Consumer } from "../types/delivery.js";
 import type { HoldChange, HoldEnded, StatusHold } from "../types/standing.js";
 import type { StatusHeader } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
 
 /*
  * Row 011-73 (spec 011 C8 as amended 2026-10-21): a hold's start and end are
@@ -54,15 +55,24 @@ function isEnded(value: unknown): value is HoldEnded {
   );
 }
 
+export const holdToldRow = defineRow({
+  name: "holdTold",
+  key: holdToldMetaKey,
+  parse: (stored): readonly ToldHold[] => {
+    if (!Array.isArray(stored)) return [];
+    return stored.flatMap((v: unknown) =>
+      isRecord(v) && typeof v.id === "string" && isEnded(v.ended)
+        ? [{ id: v.id, ended: v.ended }]
+        : [],
+    );
+  },
+  stored: (value) => (value.length === 0 ? null : value),
+  clear: "write",
+});
+
 /** The holds `consumer` was last told; none when it was told none, or by an older Squeal. */
-function toldHolds(store: Store, consumer: Consumer): ToldHold[] {
-  const value = readSlot(store, holdToldMetaKey(consumer.worktreeId), consumer);
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((v: unknown) =>
-    isRecord(v) && typeof v.id === "string" && isEnded(v.ended)
-      ? [{ id: v.id, ended: v.ended }]
-      : [],
-  );
+function toldHolds(store: Store, consumer: Consumer): readonly ToldHold[] {
+  return readRow(store, consumer, holdToldRow);
 }
 
 /** The holds on the worktree's validation now, each with its id, as status reads them at `at`. */
@@ -78,7 +88,7 @@ export function tellHolds(
   holds: readonly KeyedHold[] | null,
 ): void {
   const told = (holds ?? []).map(({ id, hold }): ToldHold => ({ id, ended: endedOf(hold) }));
-  writeSlot(store, holdToldMetaKey(consumer.worktreeId), consumer, told.length === 0 ? null : told);
+  writeRow(store, consumer, holdToldRow, told.length === 0 ? CLEAR : told);
 }
 
 /**
