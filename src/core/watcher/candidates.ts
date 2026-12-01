@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { mapConcurrent } from "../fs/concurrency.js";
 import { isMissing } from "../fs/errors.js";
 import { runGit, splitNul } from "../fs/git.js";
-import { hasGitEntry, hasGitEntrySync } from "../fs/git-layout.js";
+import { hasGitEntry } from "../fs/git-layout.js";
 import { toAbsolute, toRelative } from "../fs/paths.js";
 import type { AbsolutePath, CommitSha, RelativePath } from "../types/common.js";
 import type { CandidatePath, FileStat } from "../types/watcher.js";
@@ -12,7 +12,7 @@ import type { Exclusions } from "./exclusions.js";
 import { checkIgnored, ignoredLinks } from "./git.js";
 import { isLinkedDir, SymlinkProbe } from "./links.js";
 import { isGitMetadata, selfAndAncestors } from "./paths.js";
-import { type LstatSyncFn, StatChunks } from "./stat-chunks.js";
+import { type LstatSyncFn, StatChunks, SyncNestedRepoProbe } from "./stat-chunks.js";
 
 /** What the assembly needs to know about the worktree at the time of one batch. */
 export interface CandidateContext {
@@ -63,7 +63,7 @@ export async function candidatesFromHints(
 ): Promise<HintCandidates> {
   const chunks = chunksFor(ctx);
   if (chunks.stopped) return emptyHints();
-  const nested = new NestedRepoProbe(ctx.root);
+  const nested = new SyncNestedRepoProbe(ctx.root);
   const relList = collectRelativeHints(ctx, absPaths);
   const kept = await filterNestedHints(chunks, nested, relList);
   if (kept === null) return emptyHints();
@@ -74,7 +74,7 @@ export async function candidatesFromHints(
   );
   if (chunks.stopped) return emptyHints();
 
-  const state = await classifyKeptHints(ctx, chunks, nested, kept, ignored);
+  const state = await classifyKeptHints(ctx, chunks, kept, ignored);
   if (state === null) return emptyHints();
 
   const walkedIgnored = await checkIgnored(
@@ -112,7 +112,7 @@ function collectRelativeHints(
 
 async function filterNestedHints(
   chunks: StatChunks,
-  nested: NestedRepoProbe,
+  nested: SyncNestedRepoProbe,
   relList: readonly RelativePath[],
 ): Promise<RelativePath[] | null> {
   const kept: RelativePath[] = [];
@@ -137,7 +137,6 @@ interface ClassifiedHints {
 async function classifyKeptHints(
   ctx: CandidateContext,
   chunks: StatChunks,
-  nested: NestedRepoProbe,
   kept: readonly RelativePath[],
   ignored: ReadonlySet<RelativePath>,
 ): Promise<ClassifiedHints | null> {
@@ -145,6 +144,7 @@ async function classifyKeptHints(
   const ignoredDirs: RelativePath[] = [];
   const linkedDirs: RelativePath[] = [];
   const walked: RelativePath[] = [];
+  let asyncNested: NestedRepoProbe | null = null;
   let tracked: Set<RelativePath> | null = null;
   const trackedSet = () => {
     tracked ??= new Set(ctx.trackedPaths());
@@ -163,7 +163,8 @@ async function classifyKeptHints(
       if (ignored.has(rel)) ignoredDirs.push(rel);
       else {
         if (trackedSet().has(rel)) out.set(rel, null);
-        walked.push(...(await walkFiles(ctx, nested, rel, chunks)));
+        asyncNested ??= new NestedRepoProbe(ctx.root);
+        walked.push(...(await walkFiles(ctx, asyncNested, rel)));
         if (chunks.stopped) return null;
         chunks.resetChunk();
       }
@@ -213,7 +214,7 @@ export async function candidatesForReconcile(
 ): Promise<ReconcileCandidates> {
   const chunks = chunksFor(ctx);
   if (chunks.stopped) return emptyReconcile();
-  const nested = new NestedRepoProbe(ctx.root);
+  const nested = new SyncNestedRepoProbe(ctx.root);
   const all = new Set<RelativePath>([...statusPaths, ...ctx.trackedPaths(), ...ctx.extraFiles]);
   const paths = [...all].filter((rel) => !isGitMetadata(rel));
   const symlinks = new Set<RelativePath>();
@@ -230,7 +231,7 @@ export async function candidatesForReconcile(
   const linkCandidates = [...out.keys()].filter((rel) => symlinks.has(rel));
   const { links, linkedDirs } = await linksAmong(ctx.root, linkCandidates);
   if (chunks.stopped) return emptyReconcile();
-  const linkedFiles = await filesUnderLinks(ctx, linkedDirs.keys(), nested, chunks);
+  const linkedFiles = await filesUnderLinks(ctx, linkedDirs.keys());
   if (chunks.stopped) return emptyReconcile();
   if (!(await statAllInto(chunks, ctx.root, linkedFiles, out))) return emptyReconcile();
   return { paths: sortCandidates(out), linkedDirs, links };
@@ -248,7 +249,7 @@ function classifyReconcileStat(
 async function statReconcilePaths(
   ctx: CandidateContext,
   chunks: StatChunks,
-  nested: NestedRepoProbe,
+  nested: SyncNestedRepoProbe,
   paths: readonly RelativePath[],
   symlinks: Set<RelativePath>,
 ): Promise<(FileStat | null | undefined)[] | null> {
@@ -274,7 +275,7 @@ async function statReconcilePaths(
   }
   if (i < paths.length) {
     if (chunks.stopped) return null;
-    const rest = await statReconcileAsync(ctx, chunks, nested, paths.slice(i), symlinks);
+    const rest = await statReconcileAsync(ctx, chunks, paths.slice(i), symlinks);
     if (rest === null) return null;
     for (let j = 0; j < rest.length; j++) stats[i + j] = rest[j];
   }
@@ -284,15 +285,15 @@ async function statReconcilePaths(
 async function statReconcileAsync(
   ctx: CandidateContext,
   chunks: StatChunks,
-  nested: NestedRepoProbe,
   paths: readonly RelativePath[],
   symlinks: Set<RelativePath>,
 ): Promise<(FileStat | null | undefined)[] | null> {
+  const nested = new NestedRepoProbe(ctx.root);
   const stats = await mapConcurrent(paths, async (rel) => {
     if (chunks.stopped) return undefined;
     const st = await chunks.lstatOrNullAsync(toAbsolute(ctx.root, rel));
     const probe = st?.isDirectory() ? rel : parentDir(rel);
-    if (probe !== null && (await nested.isInsideAsync(probe))) return undefined;
+    if (probe !== null && (await nested.isInside(probe))) return undefined;
     return classifyReconcileStat(rel, st, symlinks);
   });
   return chunks.stopped ? null : stats;
@@ -333,13 +334,9 @@ export async function filesUnderLinks(
   ctx: CandidateContext,
   linkedDirs: Iterable<RelativePath>,
   nested = new NestedRepoProbe(ctx.root),
-  chunks = chunksFor(ctx),
 ): Promise<RelativePath[]> {
   const files: RelativePath[] = [];
-  for (const link of linkedDirs) {
-    if (chunks.stopped) return [];
-    files.push(...(await walkFiles(ctx, nested, link, chunks)));
-  }
+  for (const link of linkedDirs) files.push(...(await walkFiles(ctx, nested, link)));
   return files;
 }
 
@@ -404,39 +401,17 @@ export function holdsRoot(root: AbsolutePath, dir: AbsolutePath): boolean {
 
 /** Caches "does this directory hold a `.git` entry" for one batch. */
 class NestedRepoProbe {
-  private readonly cache = new Map<RelativePath, boolean>();
-  private readonly inflight = new Map<RelativePath, Promise<boolean>>();
+  private readonly cache = new Map<RelativePath, Promise<boolean>>();
 
   constructor(private readonly root: AbsolutePath) {}
 
   /** True when `rel`, or a directory above it below the root, holds a `.git` entry. */
-  isInside(rel: RelativePath): boolean {
+  async isInside(rel: RelativePath): Promise<boolean> {
     for (const dir of selfAndAncestors(rel)) {
       let hit = this.cache.get(dir);
-      if (hit === undefined) {
-        hit = hasGitEntrySync(toAbsolute(this.root, dir));
-        this.cache.set(dir, hit);
-      }
-      if (hit) return true;
-    }
-    return false;
-  }
-
-  /** Async fallback once a slow `lstatSync` sends the rest of the pass to asynchronous I/O. */
-  async isInsideAsync(rel: RelativePath): Promise<boolean> {
-    for (const dir of selfAndAncestors(rel)) {
-      const cached = this.cache.get(dir);
-      if (cached !== undefined) {
-        if (cached) return true;
-        continue;
-      }
-      let hit = this.inflight.get(dir);
       if (!hit) {
-        hit = hasGitEntry(toAbsolute(this.root, dir)).then((present) => {
-          this.cache.set(dir, present);
-          return present;
-        });
-        this.inflight.set(dir, hit);
+        hit = hasGitEntry(toAbsolute(this.root, dir));
+        this.cache.set(dir, hit);
       }
       if (await hit) return true;
     }
@@ -449,12 +424,10 @@ async function walkFiles(
   ctx: CandidateContext,
   nested: NestedRepoProbe,
   dir: RelativePath,
-  chunks: StatChunks,
 ): Promise<RelativePath[]> {
   const files: RelativePath[] = [];
   const pending = [dir];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (chunks.stopped) return [];
     let entries: Dirent[];
     try {
       entries = await readdir(toAbsolute(ctx.root, next), { withFileTypes: true });
@@ -462,17 +435,12 @@ async function walkFiles(
       if (isMissing(error)) continue;
       throw error;
     }
-    chunks.resetChunk();
     for (const entry of entries) {
       if (entry.name === ".git") continue;
       const rel = `${next}/${entry.name}`;
       if (ctx.exclusions.excludes(toAbsolute(ctx.root, rel))) continue;
       if (entry.isDirectory()) {
-        const inside = chunks.fellBack ? await nested.isInsideAsync(rel) : nested.isInside(rel);
-        if (!inside) pending.push(rel);
-        if (!chunks.fellBack && chunks.due()) {
-          if (!(await chunks.yieldTurn())) return [];
-        }
+        if (!(await nested.isInside(rel))) pending.push(rel);
       } else {
         files.push(rel);
       }

@@ -1,8 +1,11 @@
 import { lstatSync as nodeLstatSync, type Stats } from "node:fs";
 import { lstat as nodeLstat } from "node:fs/promises";
+import { join } from "node:path";
 import { mapConcurrent } from "../fs/concurrency.js";
 import { isMissing } from "../fs/errors.js";
-import type { AbsolutePath } from "../types/common.js";
+import { toAbsolute } from "../fs/paths.js";
+import type { AbsolutePath, RelativePath } from "../types/common.js";
+import { selfAndAncestors } from "./paths.js";
 
 /**
  * Synchronous stat chunk budget. A hook's liveness probe waits 100 ms for the daemon's socket
@@ -163,4 +166,38 @@ export class StatChunks {
 
 function nextImmediate(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
+}
+
+/** True when `<dir>/.git` exists (file or directory); `ENOENT`/`ENOTDIR` are false, other errors throw. */
+export function hasGitEntrySync(dir: AbsolutePath): boolean {
+  try {
+    return nodeLstatSync(join(dir, ".git"), { throwIfNoEntry: false }) !== undefined;
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
+/**
+ * Synchronous per-pass cache of "does this directory hold a `.git` entry". Lives here (outside
+ * `git-layout.ts` and the key-path `NestedRepoProbe`) so only `candidatesForReconcile` and
+ * `candidatesFromHints` reach it.
+ */
+export class SyncNestedRepoProbe {
+  private readonly cache = new Map<RelativePath, boolean>();
+
+  constructor(private readonly root: AbsolutePath) {}
+
+  /** True when `rel`, or a directory above it below the root, holds a `.git` entry. */
+  isInside(rel: RelativePath): boolean {
+    for (const dir of selfAndAncestors(rel)) {
+      let hit = this.cache.get(dir);
+      if (hit === undefined) {
+        hit = hasGitEntrySync(toAbsolute(this.root, dir));
+        this.cache.set(dir, hit);
+      }
+      if (hit) return true;
+    }
+    return false;
+  }
 }
