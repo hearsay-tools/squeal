@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPermitPool, type PoolLease, poolPermitFile } from "../../src/core/capacity/pool.js";
 import { TierCapacity, WAIT_FOR_CAPACITY } from "../../src/core/scheduler/capacity.js";
 import { TierPermits } from "../../src/core/scheduler/local-permits.js";
+import { PoolWaits, runWaitKey } from "../../src/core/scheduler/pool-wait.js";
 import { takePermit } from "../../src/core/slow/slot.js";
+import type { PoolWait } from "../../src/core/types/standing.js";
 
 /*
  * Spec 021 D18, last bullet (row 021-21; the coordinator, request
@@ -124,6 +126,240 @@ describe("a background tier's local permits (spec 021 D18, row 021-21)", () => {
     const permits = new TierPermits(failing, lease, 1, 10);
     permits.away();
     expect(await permits.back()).toBe(3);
+  });
+});
+
+/** A recording stand-in for `TierCapacity` that logs every method called on it. */
+function recordingCapacity(answers: readonly (PoolLease | typeof WAIT_FOR_CAPACITY | null)[]) {
+  const calls: string[] = [];
+  let index = 0;
+  const capacity = {
+    take(want: number, lane: string, least: number, kind: string) {
+      calls.push(`take(${want},${lane},${least},${kind})`);
+      return index < answers.length ? answers[index++] : WAIT_FOR_CAPACITY;
+    },
+    waitRefused(key: string) {
+      calls.push(`waitRefused(${key})`);
+    },
+    waitEnded(key: string, granted: boolean) {
+      calls.push(`waitEnded(${key},${granted})`);
+    },
+  } as unknown as TierCapacity;
+  return { capacity, calls };
+}
+
+function fakeLease(grant: number): PoolLease {
+  return { grant, permits: grant, shrinkTo() {}, release() {} };
+}
+
+/** A real `TierCapacity` and `PoolWaits` on a counted clock, its log lines and writes. */
+function trackedTier(startNow = 1_000_000, startElapsed = 50_000) {
+  const clock = { now: startNow, elapsed: startElapsed, nowCalls: 0, elapsedCalls: 0 };
+  const lines: string[] = [];
+  const rows: { lanes: Map<string, PoolWait>; at: number }[] = [];
+  const waits = new PoolWaits({
+    now: () => {
+      clock.nowCalls++;
+      return clock.now;
+    },
+    elapsed: () => {
+      clock.elapsedCalls++;
+      return clock.elapsed;
+    },
+    log: (line) => lines.push(line),
+    publish: (lanes, at) => rows.push({ lanes: new Map(lanes), at }),
+  });
+  const capacity = new TierCapacity(
+    { dir, hostSlots: 4, host: null, cpus: 64 },
+    "daemon",
+    () => {},
+    waits,
+  );
+  closing.push(capacity);
+  const lease = capacity.take(4, "fast", 1, "backlog");
+  if (lease === null || lease === WAIT_FOR_CAPACITY) throw new Error("no grant");
+  return { capacity, lease, clock, lines, rows };
+}
+
+describe("a returning run's CPU wait moments (row 026-94)", () => {
+  it("moment 1: makes no new call without a refusal (no away, immediate grant, failed pool, aborted signal)", async () => {
+    const key = runWaitKey("run-1");
+
+    // 1. `back` with no `away` before: no call at all.
+    const noAway = recordingCapacity([]);
+    const p1 = new TierPermits(noAway.capacity, fakeLease(3), 1, 10, key);
+    expect(await p1.back()).toBe(3);
+    expect(noAway.calls).toEqual([]);
+
+    // 2. `back` whose first look is granted: only `take`.
+    const immediate = recordingCapacity([fakeLease(2)]);
+    const p2 = new TierPermits(immediate.capacity, fakeLease(3), 1, 10, key);
+    p2.away();
+    expect(await p2.back()).toBe(2);
+    expect(immediate.calls).toEqual(["take(3,fast,1,backlog)"]);
+
+    // 3. `back` whose first look answers `null` (failed pool): only `take`.
+    const failed = recordingCapacity([null]);
+    const p3 = new TierPermits(failed.capacity, fakeLease(3), 1, 10, key);
+    p3.away();
+    expect(await p3.back()).toBe(3);
+    expect(failed.calls).toEqual(["take(3,fast,1,backlog)"]);
+
+    // 4. `back` whose signal is already aborted: no call at all.
+    const aborted = recordingCapacity([WAIT_FOR_CAPACITY]);
+    const p4 = new TierPermits(aborted.capacity, fakeLease(3), 1, 10, key);
+    p4.away();
+    const cancel = new AbortController();
+    cancel.abort();
+    expect(await p4.back(cancel.signal)).toBeNull();
+    expect(aborted.calls).toEqual([]);
+  });
+
+  it("moment 2: a refused look tells the wait before the sleep with no await between, and records since at that look", async () => {
+    const key = runWaitKey("run-2");
+    const rec = recordingCapacity([WAIT_FOR_CAPACITY, WAIT_FOR_CAPACITY, fakeLease(2)]);
+    const permits = new TierPermits(rec.capacity, fakeLease(3), 1, 1, key);
+    permits.away();
+    const pending = permits.back();
+    // Synchronously, before the first sleep resolves: `take` then `waitRefused`, no await between.
+    expect(rec.calls).toEqual(["take(3,fast,1,backlog)", `waitRefused(${key})`]);
+    expect(await pending).toBe(2);
+    expect(rec.calls).toEqual([
+      "take(3,fast,1,backlog)",
+      `waitRefused(${key})`,
+      "take(3,fast,1,backlog)",
+      `waitRefused(${key})`,
+      "take(3,fast,1,backlog)",
+      `waitEnded(${key},true)`,
+    ]);
+
+    // Real TierCapacity and PoolWaits on a counted clock: `since` is the look's time, not construction or `away`.
+    const { capacity, lease, clock, lines, rows } = trackedTier(1_000_000, 50_000);
+    const runKey = runWaitKey("run-42");
+    const real = new TierPermits(capacity, lease, 1, 60_000, runKey);
+    expect(clock.nowCalls).toBe(0);
+    expect(clock.elapsedCalls).toBe(0);
+
+    clock.now = 1_005_000;
+    clock.elapsed = 55_000;
+    real.away();
+    expect(clock.nowCalls).toBe(0);
+    expect(clock.elapsedCalls).toBe(0);
+
+    const other = holder();
+    expect(other.take()).toBe(4);
+    clock.now = 1_012_000;
+    clock.elapsed = 62_000;
+    const cancel = new AbortController();
+    const waiting = real.back(cancel.signal);
+    // Still synchronous after the first refused look: clock and elapsed read once each.
+    expect(clock.nowCalls).toBe(1);
+    expect(clock.elapsedCalls).toBe(1);
+    expect(rows).toHaveLength(1);
+    expect([...(rows[0]?.lanes.keys() ?? [])]).toEqual([runKey]);
+    expect(rows[0]?.lanes.get(runKey)).toEqual({
+      since: 1_012_000,
+      busyCores: 4,
+      cpus: 64,
+      hostSlots: 4,
+      grants: 4,
+    });
+    expect(lines).toEqual([
+      "the pool refused run run-42, back from the remote: it waits for CPU (4 of 64 cores in use; Squeal's daemons hold 4 of 4 test slots); the daemon asks again every 2 s",
+    ]);
+
+    cancel.abort();
+    await waiting;
+    other.release();
+  });
+
+  it("moment 3: a grant after a refusal logs one line, writes once and drops the entry", async () => {
+    const { capacity, lease, clock, lines, rows } = trackedTier(1_010_000, 10_000);
+    const runKey = runWaitKey("run-grant");
+    const permits = new TierPermits(capacity, lease, 1, 20, runKey);
+    permits.away();
+    const other = holder();
+    expect(other.take()).toBe(4);
+
+    const waiting = permits.back();
+    expect(rows).toHaveLength(1);
+    expect(lines).toHaveLength(1);
+    expect(clock.nowCalls).toBe(1);
+    expect(clock.elapsedCalls).toBe(1);
+
+    // Advance within waiter freshness (< 30 s) and release atomically before the next look.
+    clock.now += 5_000;
+    clock.elapsed += 5_000;
+    other.release();
+    const granted = await waiting;
+    expect(granted).toBeGreaterThanOrEqual(1);
+    permits.release();
+
+    expect(clock.nowCalls).toBe(2);
+    expect(clock.elapsedCalls).toBe(2);
+    expect(lines).toEqual([
+      "the pool refused run run-grant, back from the remote: it waits for CPU (4 of 64 cores in use; Squeal's daemons hold 4 of 4 test slots); the daemon asks again every 2 s",
+      "the pool granted run run-grant, back from the remote, after 5 s of waiting for CPU",
+    ]);
+    expect(rows).toHaveLength(2);
+    expect([...(rows[0]?.lanes.keys() ?? [])]).toEqual([runKey]);
+    expect(rows[1]?.lanes.size).toBe(0);
+  });
+
+  it("moment 4: a cancel or a failed pool after a refusal logs stopped waiting, writes once and answers null or want", async () => {
+    // Case A: cancel after a refusal -> null.
+    const a = trackedTier(1_010_000, 10_000);
+    const keyA = runWaitKey("run-cancel");
+    const permitsA = new TierPermits(a.capacity, a.lease, 1, 60_000, keyA);
+    permitsA.away();
+    const otherA = holder();
+    expect(otherA.take()).toBe(4);
+    const cancel = new AbortController();
+    const waitingA = permitsA.back(cancel.signal);
+    expect(a.rows).toHaveLength(1);
+    a.clock.now += 7_000;
+    a.clock.elapsed += 7_000;
+    cancel.abort();
+    expect(await waitingA).toBeNull();
+    otherA.release();
+    expect(a.clock.nowCalls).toBe(2);
+    expect(a.clock.elapsedCalls).toBe(2);
+    expect(a.lines).toEqual([
+      "the pool refused run run-cancel, back from the remote: it waits for CPU (4 of 64 cores in use; Squeal's daemons hold 4 of 4 test slots); the daemon asks again every 2 s",
+      "run run-cancel, back from the remote, stopped waiting for CPU after 7 s with no grant",
+    ]);
+    expect(a.rows).toHaveLength(2);
+    expect(a.rows[1]?.lanes.size).toBe(0);
+
+    // Case B: failed pool after a refusal -> the grant it gave back (4).
+    const b = trackedTier(2_010_000, 20_000);
+    const keyB = runWaitKey("run-fail");
+    let failNext = false;
+    const wrapped = {
+      take: (...args: Parameters<TierCapacity["take"]>) =>
+        failNext ? null : b.capacity.take(...args),
+      waitRefused: (k: string) => b.capacity.waitRefused(k),
+      waitEnded: (k: string, granted: boolean) => b.capacity.waitEnded(k, granted),
+    } as unknown as TierCapacity;
+    const permitsB = new TierPermits(wrapped, b.lease, 1, 20, keyB);
+    permitsB.away();
+    const otherB = holder();
+    expect(otherB.take()).toBe(4);
+    const waitingB = permitsB.back();
+    expect(b.rows).toHaveLength(1);
+    b.clock.now += 9_000;
+    b.clock.elapsed += 9_000;
+    failNext = true;
+    expect(await waitingB).toBe(4);
+    otherB.release();
+    expect(b.clock.nowCalls).toBe(2);
+    expect(b.clock.elapsedCalls).toBe(2);
+    expect(b.lines).toEqual([
+      "the pool refused run run-fail, back from the remote: it waits for CPU (4 of 64 cores in use; Squeal's daemons hold 4 of 4 test slots); the daemon asks again every 2 s",
+      "run run-fail, back from the remote, stopped waiting for CPU after 9 s with no grant",
+    ]);
+    expect(b.rows).toHaveLength(2);
+    expect(b.rows[1]?.lanes.size).toBe(0);
   });
 });
 

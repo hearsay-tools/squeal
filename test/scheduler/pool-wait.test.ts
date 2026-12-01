@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearMark, type PoolMark, writeMark } from "../../src/core/capacity/marks.js";
 import { TierCapacity, WAIT_FOR_CAPACITY } from "../../src/core/scheduler/capacity.js";
-import { POOL_WAIT_REFRESH_MS, PoolWaits } from "../../src/core/scheduler/pool-wait.js";
+import { POOL_WAIT_REFRESH_MS, PoolWaits, runWaitKey } from "../../src/core/scheduler/pool-wait.js";
 import type { AbsolutePath, WorktreeId } from "../../src/core/types/common.js";
 import type { PoolGate, PoolWait } from "../../src/core/types/standing.js";
 
@@ -92,6 +92,53 @@ describe("a lane's wait for the pool (row 011-309)", () => {
     pool.refused("vitest", GATE);
     pool.close();
     expect(rows.at(-1)?.lanes.size).toBe(0);
+  });
+
+  it("moment 5: a lane's wait and a run's wait do not end each other, and left logs no-grant once (row 026-94)", () => {
+    const { pool, at, lines, rows } = waits();
+    const r1 = runWaitKey("6f1c-1");
+    const r2 = runWaitKey("6f1c-2");
+    expect(r1).toBe("run:6f1c-1");
+
+    // `left` with no entry logs and writes nothing.
+    pool.left(r1);
+    expect(lines).toEqual([]);
+    expect(rows).toEqual([]);
+
+    // Both a lane's wait and a run's wait are open.
+    pool.refused("vitest", GATE);
+    pool.refused(r1, GATE);
+    expect([...(rows.at(-1)?.lanes.keys() ?? [])]).toEqual(["vitest", r1]);
+
+    // Granting the run's wait leaves the lane's entry and logs the run's line.
+    at.now += 10_000;
+    pool.granted(r1);
+    expect([...(rows.at(-1)?.lanes.keys() ?? [])]).toEqual(["vitest"]);
+
+    // Open a second run wait, then grant the lane's: the run's entry stays.
+    pool.refused(r2, GATE);
+    at.now += 5_000;
+    pool.granted("vitest");
+    expect([...(rows.at(-1)?.lanes.keys() ?? [])]).toEqual([r2]);
+
+    // Ending the second run's wait with `left` drops the row and logs stopped waiting.
+    at.now += 4_000;
+    pool.left(r2);
+    expect(rows.at(-1)?.lanes.size).toBe(0);
+
+    // Calling `left` again after the entry is gone logs and writes nothing.
+    const writesAfterLeft = rows.length;
+    pool.left(r2);
+    expect(rows).toHaveLength(writesAfterLeft);
+
+    expect(lines).toEqual([
+      "the pool refused the vitest lane's tier: it waits for CPU (21 of 24 cores in use; Squeal's daemons hold 7 of 12 test slots); the daemon asks again every 2 s",
+      "the pool refused run 6f1c-1, back from the remote: it waits for CPU (21 of 24 cores in use; Squeal's daemons hold 7 of 12 test slots); the daemon asks again every 2 s",
+      "the pool granted run 6f1c-1, back from the remote, after 10 s of waiting for CPU",
+      "the pool refused run 6f1c-2, back from the remote: it waits for CPU (21 of 24 cores in use; Squeal's daemons hold 7 of 12 test slots); the daemon asks again every 2 s",
+      "the pool granted the vitest lane's tier after 15 s of waiting for CPU",
+      "run 6f1c-2, back from the remote, stopped waiting for CPU after 9 s with no grant",
+    ]);
   });
 });
 
