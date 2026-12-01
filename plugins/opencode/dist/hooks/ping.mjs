@@ -10,6 +10,102 @@ function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// src/core/types/store.ts
+var WORKTREE_META_ROWS = {
+  runtimeFiles: { prefix: "runtimeFiles.", owner: "keys/runtime-applied" },
+  turn: { prefix: "turn:", owner: "delivery/turn", session: true },
+  edits: { prefix: "edits:", owner: "delivery/edits", session: true },
+  editsLate: { prefix: "edits-late:", owner: "delivery/late", session: true },
+  editTimings: { prefix: "edit-timings:", owner: "scheduler/edit-timings" },
+  harnessProcess: { prefix: "harness-process:", owner: "delivery/harness-process", session: true },
+  departed: { prefix: "departed:", owner: "delivery/expiry" },
+  consumerVersion: {
+    prefix: "consumer-version:",
+    owner: "delivery/consumer-version",
+    session: true
+  },
+  registered: { prefix: "revision-registered:", owner: "delivery/registered", session: true },
+  registeredLeft: {
+    prefix: "revision-registered-left:",
+    owner: "delivery/registered",
+    session: true
+  },
+  registeredKeys: { prefix: "registered-keys:", owner: "state/before-edits", session: true },
+  livenessTold: { prefix: "liveness-told:", owner: "delivery/liveness", session: true },
+  revisionTold: { prefix: "revision-told:", owner: "delivery/liveness", session: true },
+  uncoveredTold: { prefix: "uncovered-told:", owner: "delivery/uncovered", session: true },
+  slowTierTold: { prefix: "slow-tier-told:", owner: "delivery/slow-told", session: true },
+  groupTiersTold: { prefix: "group-tiers-told:", owner: "delivery/slow-told", session: true },
+  commitTold: { prefix: "commit-told:", owner: "delivery/commit-told", session: true },
+  countsOwed: { prefix: "counts-owed:", owner: "delivery/counts-owed", session: true },
+  holdTold: { prefix: "hold-told:", owner: "delivery/hold-told", session: true },
+  leaving: { prefix: "leaving:", owner: "delivery/leaving", session: true },
+  registrationOwed: {
+    prefix: "registration-owed:",
+    owner: "delivery/registration-owed",
+    session: true
+  },
+  viewMark: { prefix: "view-mark:", owner: "delivery/view-mark", session: true },
+  notes: { prefix: "notes.", owner: "notes" },
+  refined: { prefix: "refined.", owner: "scheduler/refined" },
+  awaitingInstall: { prefix: "awaiting-install.", owner: "scheduler/install-wait" },
+  installCommand: { prefix: "install-command.", owner: "scheduler/install-wait" },
+  checkpoint: { prefix: "checkpoint.", owner: "scheduler/checkpoint-progress" },
+  checkpointLanes: { prefix: "checkpoint-lanes.", owner: "store/repos/runs" },
+  headMove: { prefix: "head-move.", owner: "scheduler/head-move-record" },
+  commitReports: { prefix: "commit-reports:", owner: "commit/store" },
+  feedDelivered: { prefix: "feed-delivered:", owner: "presence/stored" },
+  daemonBootstrapped: { prefix: "daemon-bootstrapped:", owner: "daemon/bootstrapped" },
+  daemonToken: { prefix: "daemon-token:", owner: "store/repos/worktrees" },
+  daemonExit: { prefix: "daemon-exit:", owner: "presence/stored" },
+  daemonRest: { prefix: "daemon-rest:", owner: "presence/stored" },
+  daemonUsed: { prefix: "daemon-used:", owner: "daemon/last-use" },
+  daemonStopped: { prefix: "daemon-stopped:", owner: "presence/stored" },
+  daemonHandoff: { prefix: "daemon-handoff:", owner: "presence/stored" },
+  daemonHandoffShort: { prefix: "daemon-handoff-short:", owner: "presence/stored" },
+  slowTier: { prefix: "slow-tier:", owner: "slow/state" },
+  groupTiers: { prefix: "group-tier:", owner: "slow/state" },
+  slowEvidence: { prefix: "slow-evidence:", owner: "slow/rank-store" },
+  failureKeys: { prefix: "failure-keys:", owner: "slow/state" },
+  failureProducers: { prefix: "failure-producers:", owner: "state/producers" },
+  runners: { prefix: "runners:", owner: "store/repos/test-files" },
+  reruns: { prefix: "reruns:", owner: "scheduler/rerun-memory" },
+  interrupted: { prefix: "interrupted:", owner: "scheduler/interrupted" },
+  heldFiles: { prefix: "held-files:", owner: "scheduler/held" },
+  promotions: { prefix: "promotions:", owner: "scheduler/promotions-row" },
+  narrowAsks: { prefix: "narrow-asks:", owner: "scheduler/narrow-asks-row" },
+  focused: { prefix: "focused:", owner: "scheduler/focused-row" },
+  yields: { prefix: "yields:", owner: "scheduler/yields" },
+  quiet: { prefix: "quiet:", owner: "scheduler/quiet" },
+  poolWait: { prefix: "pool-wait:", owner: "scheduler/pool-wait" },
+  mergeHold: { prefix: "merge-hold:", owner: "scheduler/hold-rows" },
+  commandHold: { prefix: "command-hold:", owner: "scheduler/hold-rows" },
+  rekeyed: { prefix: "rekeyed.", owner: "scheduler/rekeyed-record" },
+  rekeyedMoves: { prefix: "rekeyed-moves.", owner: "scheduler/rekeyed-moves" },
+  statesMarker: { prefix: "states-marker.", owner: "store/write-markers" },
+  optimizerOff: { prefix: "optimizer-off.", owner: "state/optimizer-note" },
+  baselineFindings: { prefix: "state.baseline-findings.", owner: "state/baseline" },
+  stopWait: { prefix: "stop-wait:", owner: "slow/stop-wait", session: true },
+  testCommandDenied: {
+    prefix: "test-command-denied:",
+    owner: "delivery/test-command-denied",
+    session: true
+  },
+  ignoredReads: { prefix: "ignored-reads:", owner: "scheduler/ignored-reads" },
+  omittedTestFiles: { prefix: "omitted-test-files:", owner: "scheduler/omitted-test-files" },
+  unknownFiles: { prefix: "unknown-files:", owner: "scheduler/unknown-files" },
+  otherMachineKeys: { prefix: "other-machine-keys:", owner: "scheduler/other-machine-keys" },
+  importRewalk: { prefix: "import-rewalk:", owner: "scheduler/import-rewalk" },
+  importsWaiting: { prefix: "imports-waiting:", owner: "scheduler/imports-waiting" },
+  sharedRefused: { prefix: "shared-refused:", owner: "shared/refused" },
+  remoteSummary: { prefix: "remote-summary:", owner: "status/remote-status" },
+  remotePool: { prefix: "remote-pool:", owner: "status/remote-status" },
+  containerSummary: { prefix: "container-summary:", owner: "status/container-status" }
+};
+function worktreeMetaKey(row, worktreeId) {
+  return `${WORKTREE_META_ROWS[row].prefix}${worktreeId}`;
+}
+
 // src/core/keys/glob.ts
 function globToRegExp(glob) {
   if (glob.startsWith("!")) throw new Error(`squeal: negated input glob is not supported: ${glob}`);
@@ -1877,6 +1973,39 @@ var WATCHER_TIMINGS = {
 // src/core/status/feed-late.ts
 var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
 
+// src/core/presence/told.ts
+var STATES = /* @__PURE__ */ new Set([
+  "validating",
+  "stopping",
+  "starting",
+  "stopped by request",
+  "resting",
+  "heartbeat late",
+  "gone"
+]);
+var NOTES = /* @__PURE__ */ new Set([
+  "last one died",
+  "handoff ended short",
+  "change feed late",
+  "start slow",
+  "start stopped"
+]);
+function readTold2(value) {
+  if (value === "down") return "down";
+  if (!isRecord(value)) return "alive";
+  const { state, notes, short, startingSince } = value;
+  if (typeof state === "string" && STATES.has(state)) {
+    const said = Array.isArray(notes) ? notes.filter((n) => NOTES.has(n)) : [];
+    return {
+      state,
+      notes: said,
+      ...typeof short === "string" ? { short } : {}
+    };
+  }
+  if (typeof short === "string") return { short };
+  return typeof startingSince === "number" ? { startingSince } : "alive";
+}
+
 // src/core/runner-host/remote/summary.ts
 var NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
 var FORCE_TEXT = "or at once after squeal remote sleep";
@@ -1918,6 +2047,45 @@ function coreEnvironmentInputs(options) {
 var LINT_KEYS = ["findings", "notDetermined", "running"];
 var TOOL_KEYS = ["files", ...LINT_KEYS];
 
+// src/core/delivery/slots.ts
+function readAll(store, key) {
+  const raw = store.meta.get(key);
+  if (raw === null) return {};
+  try {
+    const value = JSON.parse(raw);
+    return isRecord(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+// src/core/delivery/session-rows/row.ts
+function defineRow(row) {
+  return row;
+}
+function defineOwnRow(row) {
+  return row;
+}
+
+// src/core/slow/stop-wait.ts
+function stopWaitMetaKey(worktreeId) {
+  return worktreeMetaKey("stopWait", worktreeId);
+}
+var stopWaitRow = defineRow({
+  name: "stopWait",
+  key: stopWaitMetaKey,
+  parse: (stored3) => {
+    if (!isRecord(stored3) || typeof stored3.registeredAt !== "number") return null;
+    const out = { registeredAt: stored3.registeredAt };
+    for (const [k, v] of Object.entries(stored3)) {
+      if (k !== "registeredAt" && typeof v === "string") out[k] = v;
+    }
+    return out;
+  },
+  stored: (value) => value,
+  clear: "write"
+});
+
 // src/core/state/file-class.ts
 var isRunning = (state) => state.pendingPhase === "running";
 function tallyOf(own) {
@@ -1941,6 +2109,74 @@ var RAN_FRESH_MS = 3 * 60 * 6e4;
 // src/core/retry/kept.ts
 var ASKED_KEY_MS = 7 * 24 * 60 * 60 * 1e3;
 
+// src/core/state/before-edits.ts
+function registeredKeysMetaKey(worktreeId) {
+  return worktreeMetaKey("registeredKeys", worktreeId);
+}
+var registeredKeysRow = defineOwnRow({
+  name: "registeredKeys",
+  key: registeredKeysMetaKey,
+  holds: (store, worktreeId, slotName) => Object.hasOwn(read(store, worktreeId).slots, slotName)
+});
+var EMPTY = { snapshots: [], slots: {} };
+function toKeys(value) {
+  const keys = {};
+  if (!isRecord(value)) return keys;
+  for (const [file, key] of Object.entries(value)) if (typeof key === "string") keys[file] = key;
+  return keys;
+}
+function read(store, worktreeId) {
+  const raw = store.meta.get(registeredKeysMetaKey(worktreeId));
+  if (raw === null) return EMPTY;
+  try {
+    const value = JSON.parse(raw);
+    if (!isRecord(value) || !Array.isArray(value.snapshots) || !isRecord(value.slots)) return EMPTY;
+    const snapshots = value.snapshots.map(toKeys);
+    const slots2 = {};
+    for (const [slot2, at] of Object.entries(value.slots)) {
+      if (typeof at === "number" && snapshots[at] !== void 0) slots2[slot2] = at;
+    }
+    return { snapshots, slots: slots2 };
+  } catch {
+    return EMPTY;
+  }
+}
+
+// src/core/delivery/registered.ts
+function registeredMetaKey(worktreeId) {
+  return worktreeMetaKey("registered", worktreeId);
+}
+function parkedMetaKey(worktreeId) {
+  return worktreeMetaKey("registeredLeft", worktreeId);
+}
+var isNumber3 = (value) => typeof value === "number";
+var isString = (value) => typeof value === "string";
+var isGap = (value) => Array.isArray(value) && value.length === 2 && value.every(isNumber3);
+function toRegistration(value) {
+  if (isNumber3(value)) return { since: value, gaps: [] };
+  if (!isRecord(value) || !isNumber3(value.since) || !Array.isArray(value.gaps)) return null;
+  if (!value.gaps.every(isGap)) return null;
+  return {
+    since: value.since,
+    gaps: value.gaps,
+    ...isNumber3(value.scanned) ? { scanned: value.scanned } : {},
+    ...isString(value.head) ? { head: value.head } : {}
+  };
+}
+var stored2 = (r) => r.gaps.length === 0 && r.scanned === void 0 && r.head === void 0 ? r.since : r;
+var registeredRow = defineRow({
+  name: "registered",
+  key: registeredMetaKey,
+  parse: toRegistration,
+  stored: (value) => value === null ? null : stored2(value),
+  clear: "if-present"
+});
+var registeredLeftRow = defineOwnRow({
+  name: "registeredLeft",
+  key: parkedMetaKey,
+  holds: (store, worktreeId, slotName) => Object.hasOwn(readAll(store, parkedMetaKey(worktreeId)), slotName)
+});
+
 // src/core/code/gate/rule.ts
 var UNRUN_GAPS = [
   "in-container",
@@ -1958,6 +2194,30 @@ var UNTESTED = `untested: ${NOT_RUN}`;
 var UNTESTED_CHILDREN = `untested: ${NOT_RUN_CHILDREN}`;
 var MEASURED = `  Coverage counts what ran in the test's own thread. ${UNMEASURED}`;
 var MEASURED_CHILDREN = `  Coverage counts what ran in the test's own thread and in the processes and threads it started. ${LOWER_BOUND}`;
+
+// src/core/delivery/commit-told.ts
+function commitToldMetaKey(worktreeId) {
+  return worktreeMetaKey("commitTold", worktreeId);
+}
+var commitToldRow = defineRow({
+  name: "commitTold",
+  key: commitToldMetaKey,
+  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
+  stored: (value) => value,
+  clear: "if-present"
+});
+
+// src/core/delivery/counts-owed.ts
+function countsOwedMetaKey(worktreeId) {
+  return worktreeMetaKey("countsOwed", worktreeId);
+}
+var countsOwedRow = defineRow({
+  name: "countsOwed",
+  key: countsOwedMetaKey,
+  parse: (stored3) => stored3 === true,
+  stored: (value) => value ? true : null,
+  clear: "write"
+});
 
 // src/core/slow/rank.ts
 var MAX_READ_BYTES = 1024 * 1024;
@@ -1988,6 +2248,21 @@ function pidNamespace() {
   } catch {
     return null;
   }
+}
+function harnessMetaKey(worktreeId) {
+  return worktreeMetaKey("harnessProcess", worktreeId);
+}
+var harnessProcessRow = defineRow({
+  name: "harnessProcess",
+  key: harnessMetaKey,
+  parse: (stored3) => toHarness(stored3) ?? null,
+  stored: (value) => value,
+  clear: "write"
+});
+function toHarness(value) {
+  if (!isRecord(value)) return void 0;
+  const { pid, startTime, pidNamespace: pidNamespace2 } = value;
+  return typeof pid === "number" && typeof startTime === "number" && typeof pidNamespace2 === "string" ? { pid, startTime, pidNamespace: pidNamespace2 } : void 0;
 }
 
 // src/core/scheduler/queue.ts
@@ -2176,8 +2451,195 @@ var HERE = coreEnvironmentInputs({
   allowlist: []
 });
 
+// src/core/delivery/late.ts
+function lateMetaKey(worktreeId) {
+  return worktreeMetaKey("editsLate", worktreeId);
+}
+var editsLateRow = defineRow({
+  name: "editsLate",
+  key: lateMetaKey,
+  parse: (stored3) => {
+    if (typeof stored3 === "number") return stored3;
+    return isRecord(stored3) && typeof stored3.ended === "number" ? { ended: stored3.ended } : null;
+  },
+  stored: (value) => value,
+  clear: "write"
+});
+
+// src/core/delivery/edits.ts
+function editsMetaKey(worktreeId) {
+  return worktreeMetaKey("edits", worktreeId);
+}
+var editsRow = defineRow({
+  name: "edits",
+  key: editsMetaKey,
+  parse: (stored3) => {
+    if (!isRecord(stored3) || typeof stored3.since !== "number") return null;
+    return { since: stored3.since, said: stored3.said === true };
+  },
+  stored: (value) => value,
+  clear: "write"
+});
+
 // src/core/waiter-lock/waiter-lock.ts
 import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
+
+// src/core/delivery/consumer-version.ts
+function versionMetaKey(worktreeId) {
+  return worktreeMetaKey("consumerVersion", worktreeId);
+}
+var consumerVersionRow = defineRow({
+  name: "consumerVersion",
+  key: versionMetaKey,
+  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
+  stored: (value) => value,
+  clear: "write"
+});
+
+// src/core/delivery/hold-told.ts
+function holdToldMetaKey(worktreeId) {
+  return worktreeMetaKey("holdTold", worktreeId);
+}
+function isEnded(value) {
+  if (!isRecord(value)) return false;
+  if (value.cause === "merge") return true;
+  const pid = value.pid;
+  return value.cause === "command" && typeof value.command === "string" && (pid === void 0 || pid === null || typeof pid === "number");
+}
+var holdToldRow = defineRow({
+  name: "holdTold",
+  key: holdToldMetaKey,
+  parse: (stored3) => {
+    if (!Array.isArray(stored3)) return [];
+    return stored3.flatMap(
+      (v) => isRecord(v) && typeof v.id === "string" && isEnded(v.ended) ? [{ id: v.id, ended: v.ended }] : []
+    );
+  },
+  stored: (value) => value.length === 0 ? null : value,
+  clear: "write"
+});
+
+// src/core/delivery/leaving.ts
+function leavingMetaKey(worktreeId) {
+  return worktreeMetaKey("leaving", worktreeId);
+}
+var leavingRow = defineRow({
+  name: "leaving",
+  key: leavingMetaKey,
+  parse: (stored3) => isRecord(stored3) && typeof stored3.at === "number" ? { at: stored3.at } : null,
+  stored: (value) => value,
+  clear: "if-present"
+});
+
+// src/core/delivery/liveness.ts
+function livenessMetaKey(worktreeId) {
+  return worktreeMetaKey("livenessTold", worktreeId);
+}
+var livenessToldRow = defineRow({
+  name: "livenessTold",
+  key: livenessMetaKey,
+  parse: readTold2,
+  stored: (value) => value,
+  clear: "write"
+});
+function revisionMetaKey(worktreeId) {
+  return worktreeMetaKey("revisionTold", worktreeId);
+}
+var revisionToldRow = defineRow({
+  name: "revisionTold",
+  key: revisionMetaKey,
+  parse: (stored3) => typeof stored3 === "number" ? stored3 : null,
+  stored: (value) => value,
+  clear: "write"
+});
+
+// src/core/delivery/slow-told.ts
+function slowToldMetaKey(worktreeId) {
+  return worktreeMetaKey("slowTierTold", worktreeId);
+}
+var slowTierToldRow = defineRow({
+  name: "slowTierTold",
+  key: slowToldMetaKey,
+  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
+  stored: (value) => value,
+  clear: "write"
+});
+function groupsToldMetaKey(worktreeId) {
+  return worktreeMetaKey("groupTiersTold", worktreeId);
+}
+var groupTiersToldRow = defineRow({
+  name: "groupTiersTold",
+  key: groupsToldMetaKey,
+  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
+  stored: (value) => value,
+  clear: "write"
+});
+
+// src/core/delivery/view-mark.ts
+function viewMarkMetaKey(worktreeId) {
+  return worktreeMetaKey("viewMark", worktreeId);
+}
+var viewMarkRow = defineRow({
+  name: "viewMark",
+  key: viewMarkMetaKey,
+  parse: (stored3) => isRecord(stored3) && typeof stored3.mark === "number" && typeof stored3.at === "number" ? { mark: stored3.mark, at: stored3.at } : null,
+  // The value as the writer built it: its bytes are the caller's (review 0.1.712 B2).
+  stored: (value) => value,
+  clear: "if-present"
+});
+
+// src/core/delivery/turn.ts
+function turnMetaKey(worktreeId) {
+  return worktreeMetaKey("turn", worktreeId);
+}
+var START_IDLE = { turn: "idle", testFiles: [], newTestFiles: false };
+var IN_TURN = { turn: "in-turn" };
+function parse(value) {
+  if (!isRecord(value)) return START_IDLE;
+  if (value.turn === "in-turn") return IN_TURN;
+  const files = Array.isArray(value.testFiles) ? value.testFiles : [];
+  const keys = isRecord(value.keys) ? Object.entries(value.keys).filter(
+    (e) => typeof e[1] === "string" || e[1] === null
+  ) : null;
+  return {
+    turn: "idle",
+    testFiles: files.filter((f) => typeof f === "string"),
+    newTestFiles: value.newTestFiles === true,
+    ...keys === null ? {} : { keys: Object.fromEntries(keys) },
+    ...typeof value.revision === "number" ? { revision: value.revision } : {},
+    ...withHandoff(value.handoff)
+  };
+}
+function withHandoff(value) {
+  return isRecord(value) && typeof value.at === "number" ? { handoff: { at: value.at } } : {};
+}
+function stopHoldsOf(value) {
+  const holds2 = isRecord(value) ? value.stopHolds : void 0;
+  return typeof holds2 === "number" && Number.isInteger(holds2) && holds2 > 0 ? holds2 : 0;
+}
+var turnRow = defineRow({
+  name: "turn",
+  key: turnMetaKey,
+  parse,
+  stored: (value) => value,
+  merge: (next, previous) => {
+    const stopHolds2 = stopHoldsOf(previous);
+    return stopHolds2 === 0 || !isRecord(next) ? next : { ...next, stopHolds: stopHolds2 };
+  },
+  clear: "write"
+});
+
+// src/core/delivery/uncovered.ts
+function uncoveredMetaKey(worktreeId) {
+  return worktreeMetaKey("uncoveredTold", worktreeId);
+}
+var uncoveredToldRow = defineRow({
+  name: "uncoveredTold",
+  key: uncoveredMetaKey,
+  parse: (stored3) => Array.isArray(stored3) ? stored3.filter((p) => typeof p === "string") : [],
+  stored: (value) => value,
+  clear: "if-present"
+});
 
 // src/core/status/stopping.ts
 var BOUND_S = Math.round(HANDOFF_BOUND_MS / 1e3);
@@ -2196,6 +2658,18 @@ function endInOrder(items, end, undo) {
     }
   }
 }
+
+// src/core/delivery/registration-owed.ts
+function registrationOwedMetaKey(worktreeId) {
+  return worktreeMetaKey("registrationOwed", worktreeId);
+}
+var registrationOwedRow = defineRow({
+  name: "registrationOwed",
+  key: registrationOwedMetaKey,
+  parse: (stored3) => isRecord(stored3) && typeof stored3.primer === "boolean" ? { primer: stored3.primer } : null,
+  stored: (value) => value,
+  clear: "if-present"
+});
 
 // src/core/status/open.ts
 import { DatabaseSync as DatabaseSync9 } from "node:sqlite";
@@ -2311,13 +2785,13 @@ var SKIPPED = /* @__PURE__ */ new Set([
 ]);
 var MAX_HOPS = 4;
 function findHarnessProcess(lookup = {}) {
-  const read = lookup.read ?? readProcStat;
+  const read2 = lookup.read ?? readProcStat;
   const namespace = (lookup.namespace ?? pidNamespace)();
   if (namespace === null) return null;
   let pid = lookup.ppid ?? process.ppid;
   try {
     for (let hop = 0; hop < MAX_HOPS && pid > 1; hop++) {
-      const stat = read(pid);
+      const stat = read2(pid);
       if (stat === null || stat.state === "Z" || stat.comm === "systemd") return null;
       if (!SKIPPED.has(stat.comm)) {
         return { pid, startTime: stat.startTime, pidNamespace: namespace };

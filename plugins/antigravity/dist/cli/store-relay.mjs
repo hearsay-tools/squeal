@@ -244,6 +244,11 @@ var SCHEMA_VERSION = MIGRATIONS.length;
 // src/core/store/codec.ts
 var CHECK_COLUMNS = "c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_kind, c.full_name AS check_full_name";
 
+// src/core/fs/json.ts
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 // src/core/store/repos/replaced.ts
 var FAILING_AT = `SELECT r.*, ${CHECK_COLUMNS}, f.summary, f.errors FROM results r
   JOIN checks c ON c.id = r.check_id LEFT JOIN failure_texts f ON f.id = r.failure_id
@@ -261,6 +266,102 @@ var UNPROTECTED = `key NOT IN (${LIVE_KEYS})
       AND (n.recorded_at > results.recorded_at
            OR (n.recorded_at = results.recorded_at AND n.rowid > results.rowid))))`;
 var PRUNABLE = `${UNPROTECTED} AND recorded_at < ?`;
+
+// src/core/types/store.ts
+var WORKTREE_META_ROWS = {
+  runtimeFiles: { prefix: "runtimeFiles.", owner: "keys/runtime-applied" },
+  turn: { prefix: "turn:", owner: "delivery/turn", session: true },
+  edits: { prefix: "edits:", owner: "delivery/edits", session: true },
+  editsLate: { prefix: "edits-late:", owner: "delivery/late", session: true },
+  editTimings: { prefix: "edit-timings:", owner: "scheduler/edit-timings" },
+  harnessProcess: { prefix: "harness-process:", owner: "delivery/harness-process", session: true },
+  departed: { prefix: "departed:", owner: "delivery/expiry" },
+  consumerVersion: {
+    prefix: "consumer-version:",
+    owner: "delivery/consumer-version",
+    session: true
+  },
+  registered: { prefix: "revision-registered:", owner: "delivery/registered", session: true },
+  registeredLeft: {
+    prefix: "revision-registered-left:",
+    owner: "delivery/registered",
+    session: true
+  },
+  registeredKeys: { prefix: "registered-keys:", owner: "state/before-edits", session: true },
+  livenessTold: { prefix: "liveness-told:", owner: "delivery/liveness", session: true },
+  revisionTold: { prefix: "revision-told:", owner: "delivery/liveness", session: true },
+  uncoveredTold: { prefix: "uncovered-told:", owner: "delivery/uncovered", session: true },
+  slowTierTold: { prefix: "slow-tier-told:", owner: "delivery/slow-told", session: true },
+  groupTiersTold: { prefix: "group-tiers-told:", owner: "delivery/slow-told", session: true },
+  commitTold: { prefix: "commit-told:", owner: "delivery/commit-told", session: true },
+  countsOwed: { prefix: "counts-owed:", owner: "delivery/counts-owed", session: true },
+  holdTold: { prefix: "hold-told:", owner: "delivery/hold-told", session: true },
+  leaving: { prefix: "leaving:", owner: "delivery/leaving", session: true },
+  registrationOwed: {
+    prefix: "registration-owed:",
+    owner: "delivery/registration-owed",
+    session: true
+  },
+  viewMark: { prefix: "view-mark:", owner: "delivery/view-mark", session: true },
+  notes: { prefix: "notes.", owner: "notes" },
+  refined: { prefix: "refined.", owner: "scheduler/refined" },
+  awaitingInstall: { prefix: "awaiting-install.", owner: "scheduler/install-wait" },
+  installCommand: { prefix: "install-command.", owner: "scheduler/install-wait" },
+  checkpoint: { prefix: "checkpoint.", owner: "scheduler/checkpoint-progress" },
+  checkpointLanes: { prefix: "checkpoint-lanes.", owner: "store/repos/runs" },
+  headMove: { prefix: "head-move.", owner: "scheduler/head-move-record" },
+  commitReports: { prefix: "commit-reports:", owner: "commit/store" },
+  feedDelivered: { prefix: "feed-delivered:", owner: "presence/stored" },
+  daemonBootstrapped: { prefix: "daemon-bootstrapped:", owner: "daemon/bootstrapped" },
+  daemonToken: { prefix: "daemon-token:", owner: "store/repos/worktrees" },
+  daemonExit: { prefix: "daemon-exit:", owner: "presence/stored" },
+  daemonRest: { prefix: "daemon-rest:", owner: "presence/stored" },
+  daemonUsed: { prefix: "daemon-used:", owner: "daemon/last-use" },
+  daemonStopped: { prefix: "daemon-stopped:", owner: "presence/stored" },
+  daemonHandoff: { prefix: "daemon-handoff:", owner: "presence/stored" },
+  daemonHandoffShort: { prefix: "daemon-handoff-short:", owner: "presence/stored" },
+  slowTier: { prefix: "slow-tier:", owner: "slow/state" },
+  groupTiers: { prefix: "group-tier:", owner: "slow/state" },
+  slowEvidence: { prefix: "slow-evidence:", owner: "slow/rank-store" },
+  failureKeys: { prefix: "failure-keys:", owner: "slow/state" },
+  failureProducers: { prefix: "failure-producers:", owner: "state/producers" },
+  runners: { prefix: "runners:", owner: "store/repos/test-files" },
+  reruns: { prefix: "reruns:", owner: "scheduler/rerun-memory" },
+  interrupted: { prefix: "interrupted:", owner: "scheduler/interrupted" },
+  heldFiles: { prefix: "held-files:", owner: "scheduler/held" },
+  promotions: { prefix: "promotions:", owner: "scheduler/promotions-row" },
+  narrowAsks: { prefix: "narrow-asks:", owner: "scheduler/narrow-asks-row" },
+  focused: { prefix: "focused:", owner: "scheduler/focused-row" },
+  yields: { prefix: "yields:", owner: "scheduler/yields" },
+  quiet: { prefix: "quiet:", owner: "scheduler/quiet" },
+  poolWait: { prefix: "pool-wait:", owner: "scheduler/pool-wait" },
+  mergeHold: { prefix: "merge-hold:", owner: "scheduler/hold-rows" },
+  commandHold: { prefix: "command-hold:", owner: "scheduler/hold-rows" },
+  rekeyed: { prefix: "rekeyed.", owner: "scheduler/rekeyed-record" },
+  rekeyedMoves: { prefix: "rekeyed-moves.", owner: "scheduler/rekeyed-moves" },
+  statesMarker: { prefix: "states-marker.", owner: "store/write-markers" },
+  optimizerOff: { prefix: "optimizer-off.", owner: "state/optimizer-note" },
+  baselineFindings: { prefix: "state.baseline-findings.", owner: "state/baseline" },
+  stopWait: { prefix: "stop-wait:", owner: "slow/stop-wait", session: true },
+  testCommandDenied: {
+    prefix: "test-command-denied:",
+    owner: "delivery/test-command-denied",
+    session: true
+  },
+  ignoredReads: { prefix: "ignored-reads:", owner: "scheduler/ignored-reads" },
+  omittedTestFiles: { prefix: "omitted-test-files:", owner: "scheduler/omitted-test-files" },
+  unknownFiles: { prefix: "unknown-files:", owner: "scheduler/unknown-files" },
+  otherMachineKeys: { prefix: "other-machine-keys:", owner: "scheduler/other-machine-keys" },
+  importRewalk: { prefix: "import-rewalk:", owner: "scheduler/import-rewalk" },
+  importsWaiting: { prefix: "imports-waiting:", owner: "scheduler/imports-waiting" },
+  sharedRefused: { prefix: "shared-refused:", owner: "shared/refused" },
+  remoteSummary: { prefix: "remote-summary:", owner: "status/remote-status" },
+  remotePool: { prefix: "remote-pool:", owner: "status/remote-status" },
+  containerSummary: { prefix: "container-summary:", owner: "status/container-status" }
+};
+function worktreeMetaKey(row, worktreeId) {
+  return `${WORKTREE_META_ROWS[row].prefix}${worktreeId}`;
+}
 
 // src/core/store/repos/results.ts
 var SELECT_RESULTS = `
@@ -491,6 +592,13 @@ function failure(code, message) {
 
 // src/core/delivery/harness-process.ts
 import { readFileSync, readlinkSync } from "node:fs";
+
+// src/core/delivery/session-rows/row.ts
+function defineRow(row) {
+  return row;
+}
+
+// src/core/delivery/harness-process.ts
 function readProcStat(pid) {
   let text;
   try {
@@ -515,6 +623,21 @@ function pidNamespace() {
   } catch {
     return null;
   }
+}
+function harnessMetaKey(worktreeId) {
+  return worktreeMetaKey("harnessProcess", worktreeId);
+}
+var harnessProcessRow = defineRow({
+  name: "harnessProcess",
+  key: harnessMetaKey,
+  parse: (stored2) => toHarness(stored2) ?? null,
+  stored: (value) => value,
+  clear: "write"
+});
+function toHarness(value) {
+  if (!isRecord(value)) return void 0;
+  const { pid, startTime, pidNamespace: pidNamespace2 } = value;
+  return typeof pid === "number" && typeof startTime === "number" && typeof pidNamespace2 === "string" ? { pid, startTime, pidNamespace: pidNamespace2 } : void 0;
 }
 
 // src/core/daemon/lease-process.ts

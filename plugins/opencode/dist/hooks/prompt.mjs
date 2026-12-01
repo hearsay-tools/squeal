@@ -21,27 +21,39 @@ var MAX_PERSISTED_NOTES = 20;
 // src/core/types/store.ts
 var WORKTREE_META_ROWS = {
   runtimeFiles: { prefix: "runtimeFiles.", owner: "keys/runtime-applied" },
-  turn: { prefix: "turn:", owner: "delivery/turn" },
-  edits: { prefix: "edits:", owner: "delivery/edits" },
-  editsLate: { prefix: "edits-late:", owner: "delivery/late" },
+  turn: { prefix: "turn:", owner: "delivery/turn", session: true },
+  edits: { prefix: "edits:", owner: "delivery/edits", session: true },
+  editsLate: { prefix: "edits-late:", owner: "delivery/late", session: true },
   editTimings: { prefix: "edit-timings:", owner: "scheduler/edit-timings" },
-  harnessProcess: { prefix: "harness-process:", owner: "delivery/harness-process" },
+  harnessProcess: { prefix: "harness-process:", owner: "delivery/harness-process", session: true },
   departed: { prefix: "departed:", owner: "delivery/expiry" },
-  consumerVersion: { prefix: "consumer-version:", owner: "delivery/consumer-version" },
-  registered: { prefix: "revision-registered:", owner: "delivery/registered" },
-  registeredLeft: { prefix: "revision-registered-left:", owner: "delivery/registered" },
-  registeredKeys: { prefix: "registered-keys:", owner: "state/before-edits" },
-  livenessTold: { prefix: "liveness-told:", owner: "delivery/liveness" },
-  revisionTold: { prefix: "revision-told:", owner: "delivery/liveness" },
-  uncoveredTold: { prefix: "uncovered-told:", owner: "delivery/uncovered" },
-  slowTierTold: { prefix: "slow-tier-told:", owner: "delivery/slow-told" },
-  groupTiersTold: { prefix: "group-tiers-told:", owner: "delivery/slow-told" },
-  commitTold: { prefix: "commit-told:", owner: "delivery/commit-told" },
-  countsOwed: { prefix: "counts-owed:", owner: "delivery/counts-owed" },
-  holdTold: { prefix: "hold-told:", owner: "delivery/hold-told" },
-  leaving: { prefix: "leaving:", owner: "delivery/leaving" },
-  registrationOwed: { prefix: "registration-owed:", owner: "delivery/registration-owed" },
-  viewMark: { prefix: "view-mark:", owner: "delivery/view-mark" },
+  consumerVersion: {
+    prefix: "consumer-version:",
+    owner: "delivery/consumer-version",
+    session: true
+  },
+  registered: { prefix: "revision-registered:", owner: "delivery/registered", session: true },
+  registeredLeft: {
+    prefix: "revision-registered-left:",
+    owner: "delivery/registered",
+    session: true
+  },
+  registeredKeys: { prefix: "registered-keys:", owner: "state/before-edits", session: true },
+  livenessTold: { prefix: "liveness-told:", owner: "delivery/liveness", session: true },
+  revisionTold: { prefix: "revision-told:", owner: "delivery/liveness", session: true },
+  uncoveredTold: { prefix: "uncovered-told:", owner: "delivery/uncovered", session: true },
+  slowTierTold: { prefix: "slow-tier-told:", owner: "delivery/slow-told", session: true },
+  groupTiersTold: { prefix: "group-tiers-told:", owner: "delivery/slow-told", session: true },
+  commitTold: { prefix: "commit-told:", owner: "delivery/commit-told", session: true },
+  countsOwed: { prefix: "counts-owed:", owner: "delivery/counts-owed", session: true },
+  holdTold: { prefix: "hold-told:", owner: "delivery/hold-told", session: true },
+  leaving: { prefix: "leaving:", owner: "delivery/leaving", session: true },
+  registrationOwed: {
+    prefix: "registration-owed:",
+    owner: "delivery/registration-owed",
+    session: true
+  },
+  viewMark: { prefix: "view-mark:", owner: "delivery/view-mark", session: true },
   notes: { prefix: "notes.", owner: "notes" },
   refined: { prefix: "refined.", owner: "scheduler/refined" },
   awaitingInstall: { prefix: "awaiting-install.", owner: "scheduler/install-wait" },
@@ -81,8 +93,12 @@ var WORKTREE_META_ROWS = {
   statesMarker: { prefix: "states-marker.", owner: "store/write-markers" },
   optimizerOff: { prefix: "optimizer-off.", owner: "state/optimizer-note" },
   baselineFindings: { prefix: "state.baseline-findings.", owner: "state/baseline" },
-  stopWait: { prefix: "stop-wait:", owner: "slow/stop-wait" },
-  testCommandDenied: { prefix: "test-command-denied:", owner: "delivery/test-command-denied" },
+  stopWait: { prefix: "stop-wait:", owner: "slow/stop-wait", session: true },
+  testCommandDenied: {
+    prefix: "test-command-denied:",
+    owner: "delivery/test-command-denied",
+    session: true
+  },
   ignoredReads: { prefix: "ignored-reads:", owner: "scheduler/ignored-reads" },
   omittedTestFiles: { prefix: "omitted-test-files:", owner: "scheduler/omitted-test-files" },
   unknownFiles: { prefix: "unknown-files:", owner: "scheduler/unknown-files" },
@@ -10048,6 +10064,39 @@ function writeSlot(store, key, consumer, value) {
   store.meta.set(key, JSON.stringify(next));
 }
 
+// src/core/delivery/session-rows/row.ts
+var CLEAR = /* @__PURE__ */ Symbol("session-row:clear");
+var KEEP = /* @__PURE__ */ Symbol("session-row:keep");
+function defineRow(row) {
+  return row;
+}
+function defineOwnRow(row) {
+  return row;
+}
+
+// src/core/delivery/session-rows/io.ts
+function readRow(store, consumer, row) {
+  return row.parse(readSlot(store, row.key(consumer.worktreeId), consumer));
+}
+function writeRow(store, consumer, row, next) {
+  if (next === KEEP) return;
+  const key = row.key(consumer.worktreeId);
+  if (next === CLEAR) {
+    if (row.clear === "if-present" && readSlot(store, key, consumer) === void 0) return;
+    writeSlot(store, key, consumer, null);
+    return;
+  }
+  const encoded = row.stored(next);
+  const value = row.merge ? row.merge(encoded, readSlot(store, key, consumer)) : encoded;
+  writeSlot(store, key, consumer, value);
+}
+function readStored(store, consumer, row) {
+  return readSlot(store, row.key(consumer.worktreeId), consumer);
+}
+function writeStored(store, consumer, row, value) {
+  writeSlot(store, row.key(consumer.worktreeId), consumer, value);
+}
+
 // src/core/slow/stop-wait.ts
 var STOP_SLOW_WAIT_CAP_MS = 354e4;
 function stopWaitBoundMs(policy) {
@@ -10060,8 +10109,22 @@ function stopSlowWaitMs(policy) {
 function stopWaitMetaKey(worktreeId) {
   return worktreeMetaKey("stopWait", worktreeId);
 }
+var stopWaitRow = defineRow({
+  name: "stopWait",
+  key: stopWaitMetaKey,
+  parse: (stored3) => {
+    if (!isRecord(stored3) || typeof stored3.registeredAt !== "number") return null;
+    const out = { registeredAt: stored3.registeredAt };
+    for (const [k, v] of Object.entries(stored3)) {
+      if (k !== "registeredAt" && typeof v === "string") out[k] = v;
+    }
+    return out;
+  },
+  stored: (value) => value,
+  clear: "write"
+});
 function forgetStopWait(store, consumer) {
-  writeSlot(store, stopWaitMetaKey(consumer.worktreeId), consumer, null);
+  writeRow(store, consumer, stopWaitRow, CLEAR);
 }
 
 // src/core/state/file-class.ts
@@ -10967,6 +11030,11 @@ function withRecorded(store, worktreeId, states, revision) {
 function registeredKeysMetaKey(worktreeId) {
   return worktreeMetaKey("registeredKeys", worktreeId);
 }
+var registeredKeysRow = defineOwnRow({
+  name: "registeredKeys",
+  key: registeredKeysMetaKey,
+  holds: (store, worktreeId, slotName) => Object.hasOwn(read2(store, worktreeId).slots, slotName)
+});
 var EMPTY = { snapshots: [], slots: {} };
 function toKeys(value) {
   const keys = {};
@@ -11286,8 +11354,20 @@ function toRegistration(value) {
   };
 }
 var stored2 = (r) => r.gaps.length === 0 && r.scanned === void 0 && r.head === void 0 ? r.since : r;
+var registeredRow = defineRow({
+  name: "registered",
+  key: registeredMetaKey,
+  parse: toRegistration,
+  stored: (value) => value === null ? null : stored2(value),
+  clear: "if-present"
+});
+var registeredLeftRow = defineOwnRow({
+  name: "registeredLeft",
+  key: parkedMetaKey,
+  holds: (store, worktreeId, slotName) => Object.hasOwn(readAll(store, parkedMetaKey(worktreeId)), slotName)
+});
 function registration(store, consumer) {
-  return toRegistration(readSlot(store, registeredMetaKey(consumer.worktreeId), consumer));
+  return readRow(store, consumer, registeredRow);
 }
 function scannedDaemon(store, worktreeId, alive) {
   const daemon = store.worktrees.get(worktreeId)?.daemon ?? null;
@@ -11312,7 +11392,7 @@ function tellRegistered(store, consumer, revision, {
 }) {
   const parked = unpark(store, consumer, at);
   const next = parked === null ? fresh(revision, scanned, head) : back(parked, revision, scanned);
-  writeSlot(store, registeredMetaKey(consumer.worktreeId), consumer, stored2(next));
+  writeRow(store, consumer, registeredRow, next);
   recordRegisteredKeys(store, consumer.worktreeId, slot(consumer), {
     resumed: parked !== null,
     kept: registeredSlots(store, consumer.worktreeId, at)
@@ -11349,9 +11429,8 @@ function back(parked, revision, scanned) {
   return scanned !== null && parked.scanned === scanned ? { ...r, scanned } : r;
 }
 function park(store, consumer, at, { said, uncovered, editsSince } = { said: false, uncovered: [], editsSince: null }) {
-  const key = registeredMetaKey(consumer.worktreeId);
   const current2 = registration(store, consumer);
-  if (readSlot(store, key, consumer) !== void 0) writeSlot(store, key, consumer, null);
+  writeRow(store, consumer, registeredRow, CLEAR);
   if (current2 === null) return;
   const leftAt = store.revisions.latest(consumer.worktreeId)?.number ?? 0;
   const told = {
@@ -12206,17 +12285,27 @@ function codeSeenUpTo(store, consumer) {
 function commitToldMetaKey(worktreeId) {
   return worktreeMetaKey("commitTold", worktreeId);
 }
+var commitToldRow = defineRow({
+  name: "commitTold",
+  key: commitToldMetaKey,
+  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
+  stored: (value) => value,
+  clear: "if-present"
+});
 function toldId(store, worktreeId, line) {
   const report = readCommitReport(store.meta, worktreeId, line.commit);
   return report !== null && "updated" in report && report.updated === true ? `${line.commit}+` : line.commit;
 }
 function commitChanged(store, consumer, line) {
-  return line !== void 0 && readSlot(store, commitToldMetaKey(consumer.worktreeId), consumer) !== toldId(store, consumer.worktreeId, line);
+  return line !== void 0 && readRow(store, consumer, commitToldRow) !== toldId(store, consumer.worktreeId, line);
 }
 function tellCommit(store, consumer, line) {
-  if (line === void 0) return;
-  const id = toldId(store, consumer.worktreeId, line);
-  writeSlot(store, commitToldMetaKey(consumer.worktreeId), consumer, id);
+  writeRow(
+    store,
+    consumer,
+    commitToldRow,
+    line === void 0 ? KEEP : toldId(store, consumer.worktreeId, line)
+  );
 }
 function commitNews(store, consumer) {
   const line = readCommitLine(store, consumer.worktreeId);
@@ -12231,18 +12320,25 @@ function commitNews(store, consumer) {
 function countsOwedMetaKey(worktreeId) {
   return worktreeMetaKey("countsOwed", worktreeId);
 }
+var countsOwedRow = defineRow({
+  name: "countsOwed",
+  key: countsOwedMetaKey,
+  parse: (stored3) => stored3 === true,
+  stored: (value) => value ? true : null,
+  clear: "write"
+});
 function oweCounts(store, consumer, header) {
-  writeSlot(store, countsOwedMetaKey(consumer.worktreeId), consumer, owed(header) ? true : null);
+  writeRow(store, consumer, countsOwedRow, owed(header) ? true : CLEAR);
 }
 function forgetCounts(store, consumer) {
-  writeSlot(store, countsOwedMetaKey(consumer.worktreeId), consumer, null);
+  writeRow(store, consumer, countsOwedRow, CLEAR);
 }
 function owesCounts(store, consumer) {
-  return readSlot(store, countsOwedMetaKey(consumer.worktreeId), consumer) === true;
+  return readRow(store, consumer, countsOwedRow);
 }
 function payCounts(store, consumer, header) {
   if (owed(header) || !owesCounts(store, consumer)) return {};
-  writeSlot(store, countsOwedMetaKey(consumer.worktreeId), consumer, null);
+  writeRow(store, consumer, countsOwedRow, CLEAR);
   const root = store.worktrees.get(consumer.worktreeId)?.root;
   const lookupOnly = root !== void 0 && readPolicy(root).baseline.onStart === "lookup-only";
   return { countsOwed: { lookupOnly } };
@@ -12549,8 +12645,15 @@ function harnessAlive(harness, namespace, statOf2) {
 function harnessMetaKey(worktreeId) {
   return worktreeMetaKey("harnessProcess", worktreeId);
 }
+var harnessProcessRow = defineRow({
+  name: "harnessProcess",
+  key: harnessMetaKey,
+  parse: (stored3) => toHarness(stored3) ?? null,
+  stored: (value) => value,
+  clear: "write"
+});
 function recordHarness(store, consumer, harness) {
-  writeSlot(store, harnessMetaKey(consumer.worktreeId), consumer, harness);
+  writeRow(store, consumer, harnessProcessRow, harness === null ? CLEAR : harness);
 }
 function toHarness(value) {
   if (!isRecord(value)) return void 0;
@@ -13161,10 +13264,18 @@ function pastBound(store, worktreeId, files2, ageMs) {
 function lateMetaKey(worktreeId) {
   return worktreeMetaKey("editsLate", worktreeId);
 }
+var editsLateRow = defineRow({
+  name: "editsLate",
+  key: lateMetaKey,
+  parse: (stored3) => {
+    if (typeof stored3 === "number") return stored3;
+    return isRecord(stored3) && typeof stored3.ended === "number" ? { ended: stored3.ended } : null;
+  },
+  stored: (value) => value,
+  clear: "write"
+});
 function readSlotOf(store, consumer) {
-  const value = readSlot(store, lateMetaKey(consumer.worktreeId), consumer);
-  if (typeof value === "number") return value;
-  return isRecord(value) && typeof value.ended === "number" ? { ended: value.ended } : null;
+  return readRow(store, consumer, editsLateRow);
 }
 var endedAt = (slot2) => slot2 === null || typeof slot2 === "number" ? 0 : slot2.ended;
 function readLate(store, consumer) {
@@ -13172,7 +13283,7 @@ function readLate(store, consumer) {
   return typeof slot2 === "number" ? slot2 : null;
 }
 function writeLate(store, consumer, slot2) {
-  writeSlot(store, lateMetaKey(consumer.worktreeId), consumer, slot2);
+  writeRow(store, consumer, editsLateRow, slot2 === null ? CLEAR : slot2);
 }
 function forgetLate(store, consumer) {
   writeLate(store, consumer, null);
@@ -13361,13 +13472,21 @@ function unknownFiles(rekeyed, states) {
 function editsMetaKey(worktreeId) {
   return worktreeMetaKey("edits", worktreeId);
 }
+var editsRow = defineRow({
+  name: "edits",
+  key: editsMetaKey,
+  parse: (stored3) => {
+    if (!isRecord(stored3) || typeof stored3.since !== "number") return null;
+    return { since: stored3.since, said: stored3.said === true };
+  },
+  stored: (value) => value,
+  clear: "write"
+});
 function readState(store, consumer) {
-  const value = readSlot(store, editsMetaKey(consumer.worktreeId), consumer);
-  if (!isRecord(value) || typeof value.since !== "number") return null;
-  return { since: value.since, said: value.said === true };
+  return readRow(store, consumer, editsRow);
 }
 function writeState(store, consumer, state) {
-  writeSlot(store, editsMetaKey(consumer.worktreeId), consumer, state);
+  writeRow(store, consumer, editsRow, state === null ? CLEAR : state);
 }
 function startEdits(store, consumer, revision, said) {
   writeState(store, consumer, { since: revision, said });
@@ -13465,8 +13584,15 @@ import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 function versionMetaKey(worktreeId) {
   return worktreeMetaKey("consumerVersion", worktreeId);
 }
+var consumerVersionRow = defineRow({
+  name: "consumerVersion",
+  key: versionMetaKey,
+  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
+  stored: (value) => value,
+  clear: "write"
+});
 function recordVersion(store, consumer, version) {
-  writeSlot(store, versionMetaKey(consumer.worktreeId), consumer, version);
+  writeRow(store, consumer, consumerVersionRow, version === null ? CLEAR : version);
 }
 function otherSessionVersions(store, consumer) {
   const recorded = readAll(store, versionMetaKey(consumer.worktreeId));
@@ -13591,12 +13717,20 @@ function isEnded(value) {
   const pid = value.pid;
   return value.cause === "command" && typeof value.command === "string" && (pid === void 0 || pid === null || typeof pid === "number");
 }
+var holdToldRow = defineRow({
+  name: "holdTold",
+  key: holdToldMetaKey,
+  parse: (stored3) => {
+    if (!Array.isArray(stored3)) return [];
+    return stored3.flatMap(
+      (v) => isRecord(v) && typeof v.id === "string" && isEnded(v.ended) ? [{ id: v.id, ended: v.ended }] : []
+    );
+  },
+  stored: (value) => value.length === 0 ? null : value,
+  clear: "write"
+});
 function toldHolds(store, consumer) {
-  const value = readSlot(store, holdToldMetaKey(consumer.worktreeId), consumer);
-  if (!Array.isArray(value)) return [];
-  return value.flatMap(
-    (v) => isRecord(v) && typeof v.id === "string" && isEnded(v.ended) ? [{ id: v.id, ended: v.ended }] : []
-  );
+  return readRow(store, consumer, holdToldRow);
 }
 function heldNow(store, worktreeId, at) {
   const worktree = store.worktrees.get(worktreeId);
@@ -13604,7 +13738,7 @@ function heldNow(store, worktreeId, at) {
 }
 function tellHolds(store, consumer, holds2) {
   const told = (holds2 ?? []).map(({ id, hold }) => ({ id, ended: endedOf(hold) }));
-  writeSlot(store, holdToldMetaKey(consumer.worktreeId), consumer, told.length === 0 ? null : told);
+  writeRow(store, consumer, holdToldRow, told.length === 0 ? CLEAR : told);
 }
 function holdsChange(store, consumer, at) {
   const worktree = store.worktrees.get(consumer.worktreeId);
@@ -13636,10 +13770,15 @@ function holdChanges(change2, header) {
 function leavingMetaKey(worktreeId) {
   return worktreeMetaKey("leaving", worktreeId);
 }
+var leavingRow = defineRow({
+  name: "leaving",
+  key: leavingMetaKey,
+  parse: (stored3) => isRecord(stored3) && typeof stored3.at === "number" ? { at: stored3.at } : null,
+  stored: (value) => value,
+  clear: "if-present"
+});
 function markLeaving(store, consumer, at) {
-  const key = leavingMetaKey(consumer.worktreeId);
-  if (at === null && readSlot(store, key, consumer) === void 0) return;
-  writeSlot(store, key, consumer, at === null ? null : { at });
+  writeRow(store, consumer, leavingRow, at === null ? CLEAR : { at });
 }
 
 // src/core/daemon/version.ts
@@ -13649,7 +13788,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.727";
+  if (true) return "0.1.728";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -13746,11 +13885,18 @@ function changedSince2(store, worktreeId, revision, since) {
 function livenessMetaKey(worktreeId) {
   return worktreeMetaKey("livenessTold", worktreeId);
 }
+var livenessToldRow = defineRow({
+  name: "livenessTold",
+  key: livenessMetaKey,
+  parse: readTold2,
+  stored: (value) => value,
+  clear: "write"
+});
 function toldLiveness(store, consumer) {
-  return readTold2(readSlot(store, livenessMetaKey(consumer.worktreeId), consumer));
+  return readRow(store, consumer, livenessToldRow);
 }
 function tellLiveness(store, consumer, told) {
-  writeSlot(store, livenessMetaKey(consumer.worktreeId), consumer, told);
+  writeRow(store, consumer, livenessToldRow, told === null ? CLEAR : told);
 }
 function withTold(header, told, at) {
   return header.daemon === void 0 ? header : { ...header, daemon: withToldStart(header.daemon, told, at) };
@@ -13764,18 +13910,31 @@ function livenessChange(store, consumer, at, commonDir) {
 function revisionMetaKey(worktreeId) {
   return worktreeMetaKey("revisionTold", worktreeId);
 }
+var revisionToldRow = defineRow({
+  name: "revisionTold",
+  key: revisionMetaKey,
+  parse: (stored3) => typeof stored3 === "number" ? stored3 : null,
+  stored: (value) => value,
+  clear: "write"
+});
 function toldRevision(store, consumer) {
-  const told = readSlot(store, revisionMetaKey(consumer.worktreeId), consumer);
-  return typeof told === "number" ? told : null;
+  return readRow(store, consumer, revisionToldRow);
 }
 function tellRevision(store, consumer, revision) {
-  writeSlot(store, revisionMetaKey(consumer.worktreeId), consumer, revision);
+  writeRow(store, consumer, revisionToldRow, revision === null ? CLEAR : revision);
 }
 
 // src/core/delivery/slow-told.ts
 function slowToldMetaKey(worktreeId) {
   return worktreeMetaKey("slowTierTold", worktreeId);
 }
+var slowTierToldRow = defineRow({
+  name: "slowTierTold",
+  key: slowToldMetaKey,
+  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
+  stored: (value) => value,
+  clear: "write"
+});
 function slowTierState(tier) {
   if (tier === void 0) return null;
   return JSON.stringify([
@@ -13789,10 +13948,11 @@ function slowTierState(tier) {
 }
 function slowTierChanged(store, consumer, tier) {
   const state = slowTierState(tier);
-  return state !== null && readSlot(store, slowToldMetaKey(consumer.worktreeId), consumer) !== state;
+  return state !== null && readRow(store, consumer, slowTierToldRow) !== state;
 }
 function tellSlowTier(store, consumer, tier) {
-  writeSlot(store, slowToldMetaKey(consumer.worktreeId), consumer, slowTierState(tier));
+  const state = slowTierState(tier);
+  writeRow(store, consumer, slowTierToldRow, state === null ? CLEAR : state);
 }
 function groupKind(group) {
   if (group.current >= group.testFiles) return "current";
@@ -13802,13 +13962,20 @@ function groupKind(group) {
 function groupsToldMetaKey(worktreeId) {
   return worktreeMetaKey("groupTiersTold", worktreeId);
 }
+var groupTiersToldRow = defineRow({
+  name: "groupTiersTold",
+  key: groupsToldMetaKey,
+  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
+  stored: (value) => value,
+  clear: "write"
+});
 function groupTiersState(groups2) {
   if (groups2 === void 0) return null;
   return JSON.stringify(groups2.map((group) => [group.name, groupKind(group)]));
 }
 function changedGroups(store, consumer, groups2) {
   if (groups2 === void 0) return [];
-  const told = toldKinds(readSlot(store, groupsToldMetaKey(consumer.worktreeId), consumer));
+  const told = toldKinds(readRow(store, consumer, groupTiersToldRow));
   return groups2.filter((g) => told.get(g.name) !== groupKind(g)).map((g) => g.name);
 }
 function toldKinds(stored3) {
@@ -13826,7 +13993,8 @@ function toldKinds(stored3) {
   }
 }
 function tellGroupTiers(store, consumer, groups2) {
-  writeSlot(store, groupsToldMetaKey(consumer.worktreeId), consumer, groupTiersState(groups2));
+  const state = groupTiersState(groups2);
+  writeRow(store, consumer, groupTiersToldRow, state === null ? CLEAR : state);
 }
 
 // src/core/store/state-born.ts
@@ -13868,12 +14036,16 @@ function currentBirthMark(store) {
 function viewMarkMetaKey(worktreeId) {
   return worktreeMetaKey("viewMark", worktreeId);
 }
+var viewMarkRow = defineRow({
+  name: "viewMark",
+  key: viewMarkMetaKey,
+  parse: (stored3) => isRecord(stored3) && typeof stored3.mark === "number" && typeof stored3.at === "number" ? { mark: stored3.mark, at: stored3.at } : null,
+  // The value as the writer built it: its bytes are the caller's (review 0.1.712 B2).
+  stored: (value) => value,
+  clear: "if-present"
+});
 function viewMarkOf(store, consumer) {
-  const value = readSlot(store, viewMarkMetaKey(consumer.worktreeId), consumer);
-  if (!isRecord(value) || typeof value.mark !== "number" || typeof value.at !== "number") {
-    return null;
-  }
-  return { mark: value.mark, at: value.at };
+  return readRow(store, consumer, viewMarkRow);
 }
 function registrationSeed(store, seed2) {
   return underMark(store, seed2);
@@ -13898,9 +14070,7 @@ function markedWrites(store, consumer, {
   return writes.filter((w) => held.has(checkIdentity(w.check)) || seeded.has(w));
 }
 function recordViewMark(store, consumer, mark) {
-  const key = viewMarkMetaKey(consumer.worktreeId);
-  if (mark === null && readSlot(store, key, consumer) === void 0) return;
-  writeSlot(store, key, consumer, mark);
+  writeRow(store, consumer, viewMarkRow, mark === null ? CLEAR : mark);
 }
 function trustedMark(store, consumer) {
   const mark = viewMarkOf(store, consumer);
@@ -13943,24 +14113,35 @@ function parse4(value) {
 function withHandoff(value) {
   return isRecord(value) && typeof value.at === "number" ? { handoff: { at: value.at } } : {};
 }
-function readTurn(store, consumer) {
-  return parse4(readSlot(store, turnMetaKey(consumer.worktreeId), consumer));
-}
-function writeTurn(store, consumer, state) {
-  const stopHolds2 = state === null ? 0 : readStopHolds(store, consumer);
-  const value = stopHolds2 === 0 ? state : { ...state, stopHolds: stopHolds2 };
-  writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, value);
-}
-function readStopHolds(store, consumer) {
-  const value = readSlot(store, turnMetaKey(consumer.worktreeId), consumer);
+function stopHoldsOf(value) {
   const holds2 = isRecord(value) ? value.stopHolds : void 0;
   return typeof holds2 === "number" && Number.isInteger(holds2) && holds2 > 0 ? holds2 : 0;
+}
+var turnRow = defineRow({
+  name: "turn",
+  key: turnMetaKey,
+  parse: parse4,
+  stored: (value) => value,
+  merge: (next, previous) => {
+    const stopHolds2 = stopHoldsOf(previous);
+    return stopHolds2 === 0 || !isRecord(next) ? next : { ...next, stopHolds: stopHolds2 };
+  },
+  clear: "write"
+});
+function readTurn(store, consumer) {
+  return readRow(store, consumer, turnRow);
+}
+function writeTurn(store, consumer, state) {
+  writeRow(store, consumer, turnRow, state === null ? CLEAR : state);
+}
+function readStopHolds(store, consumer) {
+  return stopHoldsOf(readStored(store, consumer, turnRow));
 }
 function promptTurn(store, consumer) {
   if (readStopHolds(store, consumer) === 0) return;
   store.transaction(() => {
     if (readStopHolds(store, consumer) === 0) return;
-    writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, readTurn(store, consumer));
+    writeStored(store, consumer, turnRow, readTurn(store, consumer));
   });
 }
 function startTurn(store, consumer) {
@@ -14040,14 +14221,18 @@ function trimmed(state, states, keys) {
 function uncoveredMetaKey(worktreeId) {
   return worktreeMetaKey("uncoveredTold", worktreeId);
 }
+var uncoveredToldRow = defineRow({
+  name: "uncoveredTold",
+  key: uncoveredMetaKey,
+  parse: (stored3) => Array.isArray(stored3) ? stored3.filter((p) => typeof p === "string") : [],
+  stored: (value) => value,
+  clear: "if-present"
+});
 function uncoveredTold(store, consumer) {
-  const value = readSlot(store, uncoveredMetaKey(consumer.worktreeId), consumer);
-  return Array.isArray(value) ? value.filter((p) => typeof p === "string") : [];
+  return readRow(store, consumer, uncoveredToldRow);
 }
 function recordUncoveredTold(store, consumer, told) {
-  const key = uncoveredMetaKey(consumer.worktreeId);
-  if (told.length > 0) writeSlot(store, key, consumer, told);
-  else if (readSlot(store, key, consumer) !== void 0) writeSlot(store, key, consumer, null);
+  writeRow(store, consumer, uncoveredToldRow, told.length > 0 ? told : CLEAR);
 }
 
 // src/core/delivery/expiry.ts
@@ -14617,15 +14802,19 @@ function unknownLine(rules, command) {
 function registrationOwedMetaKey(worktreeId) {
   return worktreeMetaKey("registrationOwed", worktreeId);
 }
+var registrationOwedRow = defineRow({
+  name: "registrationOwed",
+  key: registrationOwedMetaKey,
+  parse: (stored3) => isRecord(stored3) && typeof stored3.primer === "boolean" ? { primer: stored3.primer } : null,
+  stored: (value) => value,
+  clear: "if-present"
+});
 function oweRegistration(store, consumer, owed2) {
-  const key = registrationOwedMetaKey(consumer.worktreeId);
-  if (owed2 === null && readSlot(store, key, consumer) === void 0) return;
-  writeSlot(store, key, consumer, owed2 === null ? null : { primer: owed2.primer });
+  writeRow(store, consumer, registrationOwedRow, owed2 === null ? CLEAR : { primer: owed2.primer });
 }
 function owedRegistration(store, consumer) {
   if (store.consumers.get(consumer) === null) return null;
-  const value = readSlot(store, registrationOwedMetaKey(consumer.worktreeId), consumer);
-  return isRecord(value) && typeof value.primer === "boolean" ? { primer: value.primer } : null;
+  return readRow(store, consumer, registrationOwedRow);
 }
 
 // src/core/delivery/register.ts

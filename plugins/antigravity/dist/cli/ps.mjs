@@ -967,27 +967,39 @@ var PRUNABLE = `${UNPROTECTED} AND recorded_at < ?`;
 // src/core/types/store.ts
 var WORKTREE_META_ROWS = {
   runtimeFiles: { prefix: "runtimeFiles.", owner: "keys/runtime-applied" },
-  turn: { prefix: "turn:", owner: "delivery/turn" },
-  edits: { prefix: "edits:", owner: "delivery/edits" },
-  editsLate: { prefix: "edits-late:", owner: "delivery/late" },
+  turn: { prefix: "turn:", owner: "delivery/turn", session: true },
+  edits: { prefix: "edits:", owner: "delivery/edits", session: true },
+  editsLate: { prefix: "edits-late:", owner: "delivery/late", session: true },
   editTimings: { prefix: "edit-timings:", owner: "scheduler/edit-timings" },
-  harnessProcess: { prefix: "harness-process:", owner: "delivery/harness-process" },
+  harnessProcess: { prefix: "harness-process:", owner: "delivery/harness-process", session: true },
   departed: { prefix: "departed:", owner: "delivery/expiry" },
-  consumerVersion: { prefix: "consumer-version:", owner: "delivery/consumer-version" },
-  registered: { prefix: "revision-registered:", owner: "delivery/registered" },
-  registeredLeft: { prefix: "revision-registered-left:", owner: "delivery/registered" },
-  registeredKeys: { prefix: "registered-keys:", owner: "state/before-edits" },
-  livenessTold: { prefix: "liveness-told:", owner: "delivery/liveness" },
-  revisionTold: { prefix: "revision-told:", owner: "delivery/liveness" },
-  uncoveredTold: { prefix: "uncovered-told:", owner: "delivery/uncovered" },
-  slowTierTold: { prefix: "slow-tier-told:", owner: "delivery/slow-told" },
-  groupTiersTold: { prefix: "group-tiers-told:", owner: "delivery/slow-told" },
-  commitTold: { prefix: "commit-told:", owner: "delivery/commit-told" },
-  countsOwed: { prefix: "counts-owed:", owner: "delivery/counts-owed" },
-  holdTold: { prefix: "hold-told:", owner: "delivery/hold-told" },
-  leaving: { prefix: "leaving:", owner: "delivery/leaving" },
-  registrationOwed: { prefix: "registration-owed:", owner: "delivery/registration-owed" },
-  viewMark: { prefix: "view-mark:", owner: "delivery/view-mark" },
+  consumerVersion: {
+    prefix: "consumer-version:",
+    owner: "delivery/consumer-version",
+    session: true
+  },
+  registered: { prefix: "revision-registered:", owner: "delivery/registered", session: true },
+  registeredLeft: {
+    prefix: "revision-registered-left:",
+    owner: "delivery/registered",
+    session: true
+  },
+  registeredKeys: { prefix: "registered-keys:", owner: "state/before-edits", session: true },
+  livenessTold: { prefix: "liveness-told:", owner: "delivery/liveness", session: true },
+  revisionTold: { prefix: "revision-told:", owner: "delivery/liveness", session: true },
+  uncoveredTold: { prefix: "uncovered-told:", owner: "delivery/uncovered", session: true },
+  slowTierTold: { prefix: "slow-tier-told:", owner: "delivery/slow-told", session: true },
+  groupTiersTold: { prefix: "group-tiers-told:", owner: "delivery/slow-told", session: true },
+  commitTold: { prefix: "commit-told:", owner: "delivery/commit-told", session: true },
+  countsOwed: { prefix: "counts-owed:", owner: "delivery/counts-owed", session: true },
+  holdTold: { prefix: "hold-told:", owner: "delivery/hold-told", session: true },
+  leaving: { prefix: "leaving:", owner: "delivery/leaving", session: true },
+  registrationOwed: {
+    prefix: "registration-owed:",
+    owner: "delivery/registration-owed",
+    session: true
+  },
+  viewMark: { prefix: "view-mark:", owner: "delivery/view-mark", session: true },
   notes: { prefix: "notes.", owner: "notes" },
   refined: { prefix: "refined.", owner: "scheduler/refined" },
   awaitingInstall: { prefix: "awaiting-install.", owner: "scheduler/install-wait" },
@@ -1027,8 +1039,12 @@ var WORKTREE_META_ROWS = {
   statesMarker: { prefix: "states-marker.", owner: "store/write-markers" },
   optimizerOff: { prefix: "optimizer-off.", owner: "state/optimizer-note" },
   baselineFindings: { prefix: "state.baseline-findings.", owner: "state/baseline" },
-  stopWait: { prefix: "stop-wait:", owner: "slow/stop-wait" },
-  testCommandDenied: { prefix: "test-command-denied:", owner: "delivery/test-command-denied" },
+  stopWait: { prefix: "stop-wait:", owner: "slow/stop-wait", session: true },
+  testCommandDenied: {
+    prefix: "test-command-denied:",
+    owner: "delivery/test-command-denied",
+    session: true
+  },
   ignoredReads: { prefix: "ignored-reads:", owner: "scheduler/ignored-reads" },
   omittedTestFiles: { prefix: "omitted-test-files:", owner: "scheduler/omitted-test-files" },
   unknownFiles: { prefix: "unknown-files:", owner: "scheduler/unknown-files" },
@@ -2781,6 +2797,13 @@ import { basename as basename5, dirname as dirname11, isAbsolute as isAbsolute7,
 
 // src/core/delivery/harness-process.ts
 import { readFileSync as readFileSync11, readlinkSync as readlinkSync2 } from "node:fs";
+
+// src/core/delivery/session-rows/row.ts
+function defineRow(row2) {
+  return row2;
+}
+
+// src/core/delivery/harness-process.ts
 function readProcStat(pid) {
   let text2;
   try {
@@ -2811,6 +2834,16 @@ function harnessAlive(harness, namespace, statOf2) {
   const stat2 = statOf2(harness.pid);
   return stat2 !== null && stat2.startTime === harness.startTime && stat2.state !== "Z";
 }
+function harnessMetaKey(worktreeId) {
+  return worktreeMetaKey("harnessProcess", worktreeId);
+}
+var harnessProcessRow = defineRow({
+  name: "harnessProcess",
+  key: harnessMetaKey,
+  parse: (stored) => toHarness(stored) ?? null,
+  stored: (value) => value,
+  clear: "write"
+});
 function toHarness(value) {
   if (!isRecord(value)) return void 0;
   const { pid, startTime, pidNamespace: pidNamespace2 } = value;
@@ -3484,7 +3517,7 @@ function spawnSsh(target, command2) {
     detached: OWN_GROUP
   });
 }
-var KEEP = 4e3;
+var KEEP2 = 4e3;
 function sshRun(target, command2, options) {
   return new Promise((resolve6) => {
     const { signal } = options;
@@ -3506,7 +3539,7 @@ function sshRun(target, command2, options) {
       stdout += chunk;
     });
     child.stderr.setEncoding("utf8").on("data", (chunk) => {
-      stderr = (stderr + chunk).slice(-KEEP);
+      stderr = (stderr + chunk).slice(-KEEP2);
     });
     child.stdin.on("error", () => {
     });
@@ -5168,7 +5201,7 @@ import { createHash as createHash4 } from "node:crypto";
 
 // src/core/runner-host/remote/providers/hook.ts
 import { spawn as spawn3 } from "node:child_process";
-var KEEP2 = 4e3;
+var KEEP3 = 4e3;
 function runHook(run6) {
   const [program, ...args] = run6.argv;
   const what = `the ${run6.name} hook (${program ?? ""})`;
@@ -5221,7 +5254,7 @@ function runHook(run6) {
       stdout += chunk;
     });
     child.stderr?.setEncoding("utf8").on("data", (chunk) => {
-      stderr = (stderr + chunk).slice(-KEEP2);
+      stderr = (stderr + chunk).slice(-KEEP3);
     });
     child.on("error", (error) => finish(new Error(`${what} could not start: ${error.message}`)));
     child.on("close", (code, signal) => {
@@ -8500,12 +8533,12 @@ function toSlowActivity(value) {
   const v = value;
   if (v.kind === "waiting" && WAITS.has(v.for)) {
     const wait = v.for;
-    const slot2 = wait === "slot" && SLOT_WAITS.has(v.slot) ? v.slot : void 0;
-    const at = slot2 === void 0 ? void 0 : slotAtOf(v.slotAt);
+    const slot = wait === "slot" && SLOT_WAITS.has(v.slot) ? v.slot : void 0;
+    const at = slot === void 0 ? void 0 : slotAtOf(v.slotAt);
     return {
       kind: "waiting",
       for: wait,
-      ...slot2 === void 0 ? {} : { slot: slot2 },
+      ...slot === void 0 ? {} : { slot },
       ...at === void 0 ? {} : { slotAt: at }
     };
   }
@@ -8671,7 +8704,7 @@ function readOne(db, d, runsOf, table, namespace, ownStart, unknown) {
   );
   const harnesses = meta("harnessProcess", "consumer harnesses", slotsOf, {});
   const versions = meta("consumerVersion", "consumer versions", slotsOf, {});
-  const slot2 = (slots2, of, what, decode) => {
+  const slot = (slots2, of, what, decode) => {
     const value = slots2?.[of];
     const decoded = value === void 0 ? null : decode(value);
     if (decoded === void 0) name2(what, `its slot ${UNKNOWN2}`);
@@ -8682,14 +8715,14 @@ function readOne(db, d, runsOf, table, namespace, ownStart, unknown) {
     const agentId = str2(r, "agent_id");
     const of = `${sessionId}
 ${agentId}`;
-    const harness = slot2(harnesses, of, `consumer ${sessionId} harness`, toHarness);
+    const harness = slot(harnesses, of, `consumer ${sessionId} harness`, toHarness);
     return {
       sessionId,
       agentId,
       harness,
       // `harnessGone`'s rule, over the process table.
       alive: harness === null ? null : harnessAlive(harness, namespace, statIn(table)),
-      version: slot2(versions, of, `consumer ${sessionId} version`, text)
+      version: slot(versions, of, `consumer ${sessionId} version`, text)
     };
   });
   const usedText = get(db, "SELECT value FROM meta WHERE key = ?", daemonUsedMetaKey(id))?.value;
