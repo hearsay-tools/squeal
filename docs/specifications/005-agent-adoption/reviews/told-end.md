@@ -135,3 +135,68 @@ Failing scenario: an agent follows the comment to find the registration-time res
 ## Inputs for the repair and later addendum
 
 Repair B1 and add its present-slot trace without revisiting the reviewed earlier candidates. Re-run the deny/restart hooks, registration traces and affected byte pins one file at a time under the same test limits. Keep the amended expiry exception. The coordinator can then request a narrow re-review. CI and the boat.dev benchmark comparison remain unverified inputs for the final candidate and performance addendum, not additional findings here.
+
+## Re-review
+
+PASS `c89def3b35fdf365bc82393f6ab6e7c60cc2c214`: B 0, S 0, N 0 open. This supersedes the initial FAIL under the corrected contract. The original measurements and verdict above remain the record of the first review.
+
+Scope: `17f3f524f0..c89def3b35fdf365bc82393f6ab6e7c60cc2c214`, one commit adding `test/delivery/session-rows/deny-reset-trace.test.ts`, updating the stop-wait comment, and recording the coordinator's decision in the row notes. No runtime logic or bundle changed. Read the corrected wave-36 brief and design decisions 7 and 9 from `origin/main` at `4e2cff864cdd5e5b4c22623504fd003ad1115e0c`.
+
+### Verification at the new candidate
+
+```text
+git fetch origin review/told-end
+git checkout --detach c89def3b35fdf365bc82393f6ab6e7c60cc2c214
+git rev-parse HEAD
+c89def3b35fdf365bc82393f6ab6e7c60cc2c214
+pnpm install --frozen-lockfile
+Lockfile is up to date, resolution step is skipped
+Done in 53ms using pnpm v12.15.0
+pnpm run lint
+Checked 4755 files in 2s. No fixes applied.
+Found 3 warnings.
+Found 2 infos.
+exit 0
+pnpm run typecheck
+$ tsrs --fast --noEmit
+exit 0
+git diff --check 17f3f524f0..HEAD
+exit 0
+git status --porcelain
+(empty)
+```
+
+Same unchanged-file lint diagnostics as the first review. Node `v26.13.0`. Three direct single-file commands, one at a time:
+
+| Command | Actual output |
+|---|---|
+| `timeout 900 pnpm exec vitest run --maxWorkers=2 test/delivery/session-rows/deny-reset-trace.test.ts` | 1 file passed; 3 tests passed |
+| `timeout 900 pnpm exec vitest run --maxWorkers=2 test/delivery/trace-register.test.ts` | 1 file passed; 6 tests passed |
+| `timeout 900 pnpm exec vitest run --maxWorkers=2 test/harness/test-command-deny-resume.test.ts` | 1 file passed; 7 tests passed |
+
+All 16 tests passed at this candidate. The earlier 240-test evidence belongs to `17f3f524f0`, not a rerun here. Background affected results remain incomplete and are not used as evidence, per the task's host warning. CI, build drift and the boat.dev benchmark comparison remain unverified here; no build, benchmark, full suite or eval script was run.
+
+### B1: closed by the corrected contract and the missing trace pin
+
+The coordinator's correction is consistent with the existing storage design. Decision 7 preserves `writeSlot`'s rule: an ordinary slot-row write lists registered consumers, reads the row, retains live slots and writes the result. A conditional clear first checks presence, then performs that ordinary write. The previous one-read allowance omitted the write's own reads. Decision 9 and the corrected blocker sentence now explicitly allow them when a deny is stored. The code meets that contract; no product-code change is needed to close B1.
+
+The new test's three cases pin the requested distinction exactly:
+
+- No stored deny: one `meta.get testCommandDenied`, with the row still absent.
+- Stored deny: `meta.get testCommandDenied`, `consumers.list`, `meta.get testCommandDenied`, `meta.set testCommandDenied`. The cleared consumer is no longer denied and the complete remaining row is exactly `'{"s2\\nmain":0}'`.
+- Registration without `atStart`: no trace entry mentioning `testCommandDenied`, with the deny still present.
+
+Independently checked the leaving comparison at `060579a886`, not just the current code. In a detached scratch worktree using wave 33's dependency link, a temporary `test/delivery/review-leaving-trace.test.ts` registered two consumers, marked both leaving through `markLeaving`, traced one consumer's registration, and asserted the whole step before `sql select known_states`:
+
+```text
+meta.get leaving
+consumers.list
+meta.get leaving
+meta.set leaving
+```
+
+It also asserted the other consumer's remaining raw row as `'{"s2\\nmain":{"at":37}}'`. `timeout 900 node_modules/.bin/vitest run --maxWorkers=2 test/delivery/review-leaving-trace.test.ts` passed: 1 file, 1 test. Thus the comparison is true at the prior reviewed base. The probe and scratch worktree were removed. The original suggested repair would bypass the existing consumer-pruning write rule unless it introduced another mechanism; retaining the ordinary write is justified.
+
+### N1 and remaining scope
+
+N1 is fixed at `src/core/slow/stop-wait.ts:38`: the comment now names `stopWaitRow`'s registration step and `registerRows`. No other finding from the first report remains open. Its settled behavior, expiry exception, reader audit, byte checks, helper-deletion audit and completeness proofs are not reopened by this delta. The benchmark addendum and final candidate CI remain later evidence, not unresolved findings.
