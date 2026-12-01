@@ -28,8 +28,6 @@ export function runsOf(evidence: Evidence, durationsMs: GateTimes["durationsMs"]
     const from = sourcesOf(files);
     const refused = refusedOf(evidence.refused ?? [], runner, files);
     const children = childFilesOf(files);
-    const prepare = runner === "node-test" ? preparesOf(evidence) : null;
-    const inContainer = runner === "node-test" ? containersOf(evidence) : null;
     const estimate = evidence.estimates?.find((e) => e.runner === runner);
     const log = evidence.logs?.find((l) => l.runner === runner)?.path;
     const notStarted = sorted(
@@ -50,8 +48,7 @@ export function runsOf(evidence: Evidence, durationsMs: GateTimes["durationsMs"]
         ...(from === null ? {} : { from }),
         ...(refused === null ? {} : { refused }),
         ...(children === null ? {} : { children }),
-        ...(prepare === null ? {} : { prepare }),
-        ...(inContainer === null ? {} : { inContainer }),
+        ...(runner === "node-test" ? entriesOf(evidence) : {}),
         ...(estimate === undefined ? {} : { estimate: withoutRunner(estimate) }),
         ...(overBudget.length === 0 ? {} : { overBudget: sorted(overBudget) }),
         ...(retried === null ? {} : { retried }),
@@ -78,6 +75,16 @@ const withoutRunner = ({ seconds, files, known, width, load }: RunEstimate) => (
  */
 const unfinished = (f: TestFileEvidence) =>
   !f.completed && f.notPrepared !== true && f.overBudget !== true && f.inContainer === undefined;
+
+/** node:test only: its entries' `prepare` runs (D15.3), then those held out for a container (D20). */
+function entriesOf(evidence: Evidence): Pick<GateRunReport, "prepare" | "inContainer"> {
+  const prepare = preparesOf(evidence);
+  const inContainer = containersOf(evidence);
+  return {
+    ...(prepare === null ? {} : { prepare }),
+    ...(inContainer === null ? {} : { inContainer }),
+  };
+}
 
 /** D15.3: the `prepare` runs, by entry; `null` when none. */
 function preparesOf(evidence: Evidence): PrepareRun[] | null {
