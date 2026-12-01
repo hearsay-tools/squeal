@@ -9,10 +9,33 @@ export interface WidthTraits {
   tierPart(ref: TestFileRef): string;
 }
 
+/**
+ * The workers a tier of `refs` runs at `grant`: the widest file's width,
+ * at least 1, and at most one per file.
+ */
+export function widthOver(
+  tierWidth: (ref: TestFileRef, grant: number) => number,
+  refs: readonly TestFileRef[],
+  grant: number,
+): number {
+  return Math.min(refs.length, maxTierWidth(tierWidth, refs, grant));
+}
+
+function maxTierWidth(
+  tierWidth: (ref: TestFileRef, grant: number) => number,
+  refs: readonly TestFileRef[],
+  grant: number,
+): number {
+  return Math.max(1, ...refs.map((ref) => tierWidth(ref, grant)));
+}
+
 /** The workers a backlog tier of `picked` asks the pool for: no more than its runner runs it with. */
 export function widest(traits: WidthTraits, picked: readonly TierFile[]): number {
-  const widths = picked.map((p) => traits.tierWidth(p.file.ref, picked.length));
-  return Math.min(picked.length, Math.max(1, ...widths));
+  return widthOver(
+    (ref, grant) => traits.tierWidth(ref, grant),
+    picked.map((p) => p.file.ref),
+    picked.length,
+  );
 }
 
 /**
@@ -20,8 +43,11 @@ export function widest(traits: WidthTraits, picked: readonly TierFile[]): number
  * workers its runner runs it with at a grant of 1, at most one per file.
  */
 export function fewest(traits: WidthTraits, picked: readonly TierFile[]): number {
-  const widths = picked.map((p) => traits.tierWidth(p.file.ref, 1));
-  return Math.min(picked.length, Math.max(1, ...widths));
+  return widthOver(
+    (ref, grant) => traits.tierWidth(ref, grant),
+    picked.map((p) => p.file.ref),
+    1,
+  );
 }
 
 /** What `fit` needs of the pick: its wall budget, the offer, the width asked, slot and trim. */
@@ -99,13 +125,14 @@ function narrowerThanEdit(
 ): boolean {
   if (picked.length === 0) return trimmed;
   const files = trimmed ? Math.max(tierSize, picked.length) : picked.length;
+  const refs = picked.map((p) => p.file.ref);
+  const tierWidth = (ref: TestFileRef, g: number) => traits.tierWidth(ref, g);
   const edit = Math.min(
     tierSize,
     files,
-    Math.max(1, ...picked.slice(0, tierSize).map((p) => traits.tierWidth(p.file.ref, tierSize))),
+    maxTierWidth(tierWidth, refs.slice(0, tierSize), tierSize),
   );
-  const leased = Math.max(1, ...picked.map((p) => traits.tierWidth(p.file.ref, grant)));
-  return Math.min(picked.length, leased) < edit;
+  return widthOver(tierWidth, refs, grant) < edit;
 }
 
 /** The wall estimate of `files` at `grant` workers: the sum and longest at their runner's width. */

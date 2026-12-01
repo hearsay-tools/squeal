@@ -7,6 +7,7 @@ import {
 } from "../../capacity/pool.js";
 import { loadUserConfig } from "../../daemon/user-config.js";
 import { widthLease } from "../../scheduler/capacity.js";
+import { widthOver } from "../../scheduler/tier-width.js";
 import { slowSlotDir } from "../../slow/slot.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { TestFileRef } from "../../types/keys.js";
@@ -265,14 +266,10 @@ export function admitRun(
   },
 ): Promise<number | null> {
   run.permits?.away();
-  const widthAt = (grant: number) =>
-    Math.min(
-      testFiles.length,
-      Math.max(1, ...testFiles.map((file) => wait.tierWidth(file, grant))),
-    );
+  const tierWidth = (file: TestFileRef, grant: number) => wait.tierWidth(file, grant);
   const ask: AdmitAsk = {
-    want: widthAt(testFiles.length),
-    least: widthAt(1),
+    want: widthOver(tierWidth, testFiles, testFiles.length),
+    least: widthOver(tierWidth, testFiles, 1),
     ...(wait.token === undefined ? {} : { token: wait.token }),
     ...(run.background === true ? {} : { kind: "checkpoint" as const }),
   };
