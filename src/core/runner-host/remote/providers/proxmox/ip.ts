@@ -147,12 +147,17 @@ export async function discoverIp(
           .catch(() => null)
       : config,
   );
+  const expired = () => {
+    const filter = settings.ipFilter === undefined ? "" : ` inside ipFilter ${settings.ipFilter}`;
+    return new Error(`${guest} reported no IPv4 address${filter} within ${limit} ms (${why})`);
+  };
   let why = "no address yet";
   let first = true;
   for (let wait = timing.ipPoll.first; ; wait = Math.min(wait * 2, timing.ipPoll.max)) {
     signal?.throwIfAborted();
-    const left = Math.max(1, deadline - Date.now());
-    const cut = AbortSignal.timeout(left);
+    const left = deadline - Date.now();
+    if (!first && left <= 0) throw expired();
+    const cut = AbortSignal.timeout(Math.max(1, left));
     try {
       const found = await interfacesOf(
         api,
@@ -172,10 +177,8 @@ export async function discoverIp(
     }
     first = false;
     const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      const filter = settings.ipFilter === undefined ? "" : ` inside ipFilter ${settings.ipFilter}`;
-      throw new Error(`${guest} reported no IPv4 address${filter} within ${limit} ms (${why})`);
-    }
-    await pause(Math.min(wait, remaining), signal);
+    if (remaining <= 0) throw expired();
+    const sleepMs = Math.min(wait, Math.floor(remaining / 2));
+    if (sleepMs > 0) await pause(sleepMs, signal);
   }
 }

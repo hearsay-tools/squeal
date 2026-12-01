@@ -133,6 +133,9 @@ export function proxmoxSsh(
   knownHostsPath: string,
   env?: NodeJS.ProcessEnv,
 ): SshTarget {
+  if (basename(dirname(knownHostsPath)) === "known-hosts") {
+    mkdirSync(dirname(knownHostsPath), { recursive: true, mode: 0o700 });
+  }
   return {
     destination: `${settings.sshUser}@${ip}`,
     args: [

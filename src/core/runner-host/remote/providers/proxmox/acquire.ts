@@ -301,8 +301,11 @@ export async function acquireProxmox(
   config: Readonly<Record<string, unknown>>,
   timing: ProxmoxTiming,
 ): Promise<RemoteMachine> {
-  const settings = proxmoxSettings(config);
   const env = request.env ?? process.env;
+  const settings = proxmoxSettings(
+    config,
+    env.HOME !== undefined && env.HOME !== "" ? env.HOME : undefined,
+  );
   const { signal } = request;
   const stop: Stop = () => {
     if (signal?.aborted === true) throw new BootstrapAborted(PROXMOX);
