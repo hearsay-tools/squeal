@@ -110,7 +110,7 @@ describe("TreeHost hold checks M1 and M2 (row 026-96)", () => {
     ]);
     await expect(a.write({ ...packed, removed: ["package.json"] })).rejects.toThrow(HostEnds);
     await expect(a.write({ ...packed, removed: [] })).rejects.toThrow(
-      `runner host: its tree is another worktree's now (owner.json names ${B})`,
+      `runner host: its tree was handed to another worktree since it attached (owner.json names ${B})`,
     );
     expect(readFileSync(join(t.root, "src/a.ts"), "utf8")).toBe(aFileBefore);
     expect(existsSync(join(t.root, "src/only-a.ts"))).toBe(false);
@@ -139,7 +139,7 @@ describe("TreeHost hold checks M1 and M2 (row 026-96)", () => {
       { entry: entry("src/a.ts", "a2\n"), bytes: Buffer.from("a2\n") },
     ]);
     await expect(a.write({ ...packed, removed: [] })).rejects.toThrow(
-      "runner host: its tree is another worktree's now (owner.json names a hand-over in progress)",
+      "runner host: its tree was handed to another worktree since it attached (owner.json names a hand-over in progress)",
     );
   });
 

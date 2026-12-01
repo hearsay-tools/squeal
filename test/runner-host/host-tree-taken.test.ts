@@ -146,7 +146,7 @@ describe("serveRunnerHost tree-hold checks M3 and M4 (row 026-96)", () => {
     expect(reply).toEqual({
       id: reply.id,
       e: {
-        message: `runner host: its tree is another worktree's now (owner.json names ${B})`,
+        message: `runner host: its tree was handed to another worktree since it attached (owner.json names ${B})`,
         ends: true,
       },
     });
@@ -191,7 +191,7 @@ describe("serveRunnerHost tree-hold checks M3 and M4 (row 026-96)", () => {
     expect(reply).toEqual({
       id: reply.id,
       e: {
-        message: `runner host: its tree is another worktree's now (owner.json names ${B})`,
+        message: `runner host: its tree was handed to another worktree since it attached (owner.json names ${B})`,
         ends: true,
       },
     });
@@ -238,7 +238,7 @@ describe("serveRunnerHost tree-hold checks M3 and M4 (row 026-96)", () => {
     expect(reply).toEqual({
       id: reply.id,
       e: {
-        message: `runner host: its tree is another worktree's now (owner.json names ${B})`,
+        message: `runner host: its tree was handed to another worktree since it attached (owner.json names ${B})`,
         ends: true,
       },
     });
