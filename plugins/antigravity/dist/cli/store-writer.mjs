@@ -2258,6 +2258,7 @@ function openCodeStore(commonDir, policy, options = {}) {
     }
     switchToWal(db, busyTimeoutMs);
     db.exec("PRAGMA synchronous = NORMAL");
+    db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
     for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, CODE_MIGRATIONS);
     if (options.create !== false) makeIndexes(db);
