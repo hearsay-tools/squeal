@@ -52,7 +52,7 @@ import { type StatusStoreOptions, unavailable, withStatusStore } from "./open.js
 import { openRuns } from "./open-runs.js";
 import { outstandingOf } from "./outstanding.js";
 import { pendingPhasesOf, pendingTestFilesOf } from "./phase-files.js";
-import { listingFailedOf, readStatusDaemonNotes, remoteOf } from "./remote-status.js";
+import { listingFailedOf, readStatusDaemonNotes, remoteSnapshot } from "./remote-status.js";
 import { runtimeFilesStatus } from "./runtime-files.js";
 import { slowSlotOf } from "./slot-holders.js";
 import { squealMismatchOf } from "./squeal-mismatch.js";
@@ -210,6 +210,7 @@ function snapshot(
   );
 
   const daemonNotes = readStatusDaemonNotes(store, worktreeId);
+  const remote = remoteSnapshot(store, worktreeId);
   const snapshot: StatusSnapshot = {
     schemaVersion: PAYLOAD_SCHEMA_VERSION,
     available: true,
@@ -229,7 +230,7 @@ function snapshot(
     notes,
     daemonNotes,
     // Row 026-20 (D12.1, lessons D1): the remote's line, and why the listing failed.
-    ...remoteOf(store, worktreeId),
+    ...remote.fields,
     // Spec 027 D7.3 (row 027-06): each container target's state and key mode.
     ...containersOf(store, worktreeId),
     ...listingFailedOf(daemonNotes, header, daemon),
@@ -260,7 +261,15 @@ function snapshot(
       shell,
     ),
   };
-  const reads = { states, keys, header, runs, holds, slowSlot: slowSlot ?? null };
+  const reads = {
+    states,
+    keys,
+    header,
+    runs,
+    holds,
+    slowSlot: slowSlot ?? null,
+    remoteFacts: remote.facts,
+  };
   return { snapshot, reads };
 }
 

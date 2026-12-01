@@ -1,4 +1,5 @@
 import type { DownReason } from "../../core/presence/wait.js";
+import type { RemoteFacts } from "../../core/runner-host/remote/summary.js";
 import type { NamedFile } from "../../core/status/standing.js";
 import type { AbsolutePath, EpochMs, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
@@ -40,6 +41,8 @@ export interface NamedWaitEnded {
   /** Each selected file's class, verdict and what holds it (task 011-12), in `selection` order. */
   readonly files: readonly NamedFile[];
   readonly result: StatusSnapshot;
+  /** Row 026-82: stored remote summary facts for `result.remote`, omitted from `--json`. */
+  readonly remoteFacts?: RemoteFacts;
   /** Where the daemon's pass stood at the last read: a `timeout` before it reached the store's revision says so. */
   readonly sync: SyncState;
   /** With `no-daemon`: why (task 004-66). */

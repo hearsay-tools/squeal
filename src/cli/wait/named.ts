@@ -3,6 +3,7 @@ import { worktreeIdFor } from "../../core/fs/git-layout.js";
 import { testFileId } from "../../core/keys/reverse-index.js";
 import { daemonLiveness } from "../../core/presence/heartbeat.js";
 import type { DownReason, WaitLiveness } from "../../core/presence/wait.js";
+import type { RemoteFacts } from "../../core/runner-host/remote/summary.js";
 import { buildSnapshotWithReads } from "../../core/status/snapshot.js";
 import { pauseOnlyIds, readNamedFiles } from "../../core/status/standing.js";
 import type { AbsolutePath, EpochMs, RelativePath } from "../../core/types/common.js";
@@ -279,6 +280,7 @@ export function namedPoll(
           verdict,
           files,
           result,
+          ...remoteFactsField(reads.remoteFacts),
           sync: current,
           ...livenessOf(daemon),
           ...(covered && outcome === "settled" ? { lapseCovered: true as const } : {}),
@@ -410,4 +412,8 @@ export function promotedWaitFiles(
   const changed = sources.map((p) => p.path as RelativePath);
   const direct = directPromotion(changed, fromSources, importers, DIRECT_PROMOTE_CAP);
   return { files: [...own, ...direct], wakeCatchUp: true, selected, limit, direct: direct.length };
+}
+
+function remoteFactsField(facts: RemoteFacts | undefined): { readonly remoteFacts?: RemoteFacts } {
+  return facts === undefined ? {} : { remoteFacts: facts };
 }

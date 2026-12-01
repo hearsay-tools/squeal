@@ -1,6 +1,7 @@
 import { readPolicy } from "../daemon/policy.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { hostLoad } from "../retry/load.js";
+import type { RemoteFacts } from "../runner-host/remote/summary.js";
 import { claimBoundMs } from "../scheduler/claims.js";
 import { publishedPoolWaits } from "../scheduler/pool-wait.js";
 import { publishedBatches } from "../scheduler/promotions-row.js";
@@ -126,6 +127,8 @@ export interface WorktreeReads {
   readonly slowSlot?: SlowSlotHolders | null;
   /** `readHolds`'s; read here when absent (row 011-73). */
   readonly holds?: readonly StatusHold[];
+  /** `readRemoteFacts`'s, read once for the snapshot so a named wait avoids re-parsing `remote` (row 026-82). */
+  readonly remoteFacts?: RemoteFacts | undefined;
 }
 
 /**
