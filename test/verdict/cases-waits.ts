@@ -56,9 +56,9 @@ export const WAIT_CASES: readonly VerdictCase[] = [
         { path: A, state: "pending", standing: "asked" },
         { path: B, state: "current", verdict: "pass" },
       ],
-      // CORNER: heldAsVerdict subtracts e.state ("stale") even though the file now reads unknown, giving stale: -1.
+      // 011-477: an untaken asked file is classed once, pending (design decision 6)
       counts:
-        '{"revision":4,"testFiles":2,"byClass":{"current":1,"pending":1,"stale":-1,"unknown":1},"unlisted":false,"failures":{"tests":0,"testFiles":0}}',
+        '{"revision":4,"testFiles":2,"byClass":{"current":1,"pending":1,"stale":0,"unknown":0},"unlisted":false,"failures":{"tests":0,"testFiles":0}}',
       pollCounts:
         '{"revision":4,"testFiles":2,"byClass":{"current":1,"pending":0,"stale":0,"unknown":1},"unlisted":false}',
       result: "none: pending",
@@ -83,9 +83,9 @@ export const WAIT_CASES: readonly VerdictCase[] = [
         { path: A, state: "pending", standing: "asked" },
         { path: B, state: "current", verdict: "pass" },
       ],
-      // CORNER: heldAsVerdict subtracts e.state and adds pending even for a file excluded from held, giving stale: -1 and pending: 1.
+      // 011-477: an untaken asked file is classed once, pending (design decision 6)
       counts:
-        '{"revision":4,"testFiles":1,"byClass":{"current":1,"pending":1,"stale":-1,"unknown":0},"unlisted":false,"failures":{"tests":0,"testFiles":0}}',
+        '{"revision":4,"testFiles":2,"byClass":{"current":1,"pending":1,"stale":0,"unknown":0},"unlisted":false,"failures":{"tests":0,"testFiles":0}}',
       pollCounts:
         '{"revision":4,"testFiles":1,"byClass":{"current":1,"pending":0,"stale":0,"unknown":0},"unlisted":false}',
       result: "none: pending",
