@@ -117,8 +117,11 @@ export interface Renewal {
 
 /**
  * D15.4: whether `lease` no longer holds. Its own scope's holder confirmed
- * absent: expired; confirmed live: held, however old (row 026-45's choice:
- * a live daemon is never raced for its machine). Else after `LEASE_TTL_MS`.
+ * absent (stale or missing heartbeat and no process holding its daemon lock,
+ * row 026-97): expired; confirmed live (fresh heartbeat): held, however old
+ * (row 026-45's choice: a live daemon is never raced for its machine). Else
+ * (another scope, unreadable store, or a late heartbeat whose daemon lock is
+ * still held: `unknown`), after `LEASE_TTL_MS`.
  */
 export function leaseExpired(lease: MachineLease, clock: LeaseClock): boolean {
   if (lease.scope !== "" && lease.scope === clock.here) {

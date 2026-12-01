@@ -4,9 +4,10 @@ import { isMissing } from "../fs/errors.js";
 import { resolveCommonDir, worktreeIdFor } from "../fs/git-layout.js";
 import { pathFirst, pinnedNode } from "../node-pin.js";
 import { daemonLiveness } from "../presence/heartbeat.js";
+import { lockFree } from "../presence/marks.js";
 import { argv0For, displayId, worktreeLabel } from "../process-label.js";
 import { isStoreOpenFailure, openStore } from "../store/open.js";
-import { daemonLogFor, storePaths } from "../store/paths.js";
+import { daemonLogFor, lockFileFor, storePaths } from "../store/paths.js";
 import type { AbsolutePath } from "../types/common.js";
 import {
   DAEMON_SOCKET_TIMEOUT_MS,
@@ -166,12 +167,17 @@ export function liveDaemonRecorded(root: AbsolutePath, now: number = Date.now())
 }
 
 /**
- * Row 026-43 (review 0.1.667 B1): whether a daemon of the worktree at
- * `root` is live, for a caller that destroys something when none is:
- * `absent` only when that is confirmed (no repository, no store file, no
- * daemon row, or a stale heartbeat); `unknown` when the store or a path to
- * it cannot be read, is corrupt, newer or busy. `liveDaemonRecorded` folds
- * `unknown` into "no daemon" for its callers.
+ * Row 026-43 (review 0.1.667 B1), row 026-97: whether a daemon of the
+ * worktree at `root` is live, for a caller that takes or destroys something
+ * when none is. A fresh heartbeat in the store is `alive` without touching
+ * the lock file. Otherwise (no store file, no daemon row, or a stale
+ * heartbeat), the store connection is closed first and the worktree's daemon
+ * lock (`locks/<worktree>.sqlite`, 001 D10) is probed: `absent` only when no
+ * repository exists, the lock file is missing, or the lock is free (taken
+ * and released at once); `unknown` when a process holds the lock, or when
+ * the store, a path to it, or the lock probe cannot be read, is corrupt,
+ * newer, busy, or throws. `liveDaemonRecorded` folds `unknown` into "no
+ * daemon" for its callers.
  */
 export type RecordedLiveness = "alive" | "absent" | "unknown";
 
@@ -183,23 +189,48 @@ export function recordedDaemonLiveness(
   try {
     const commonDir = resolveCommonDir(root);
     if (commonDir === null) return "absent";
+    const worktreeId = worktreeIdFor(root);
+    let storeMissing = false;
     try {
       // Not `existsSync`, which says "missing" for a file it may not read.
       lstatSync(storePaths(commonDir).database);
     } catch (error) {
-      return isMissing(error) ? "absent" : "unknown";
+      if (!isMissing(error)) return "unknown";
+      storeMissing = true;
     }
-    const store = openStore(commonDir, { create: false, busyTimeoutMs });
-    if (isStoreOpenFailure(store)) return store.reason === "missing" ? "absent" : "unknown";
-    try {
-      const daemon = store.worktrees.get(worktreeIdFor(root))?.daemon ?? null;
-      return daemonLiveness(daemon, now).state === "alive" ? "alive" : "absent";
-    } finally {
-      store.close();
+    if (!storeMissing) {
+      const store = openStore(commonDir, { create: false, busyTimeoutMs });
+      if (isStoreOpenFailure(store)) {
+        if (store.reason !== "missing") return "unknown";
+      } else {
+        let alive: boolean;
+        try {
+          const daemon = store.worktrees.get(worktreeId)?.daemon ?? null;
+          alive = daemonLiveness(daemon, now).state === "alive";
+        } finally {
+          store.close();
+        }
+        if (alive) return "alive";
+      }
     }
+    return daemonLockLiveness(lockFileFor(commonDir, worktreeId));
   } catch {
     return "unknown";
   }
+}
+
+/**
+ * Row 026-97: `absent` only when the lock file is missing or no process
+ * holds it (`lockFree`); `unknown` when held, unreadable, or the probe throws.
+ */
+function daemonLockLiveness(lockPath: AbsolutePath): RecordedLiveness {
+  try {
+    // Not `existsSync`, which says "missing" for a file it may not read.
+    lstatSync(lockPath);
+  } catch (error) {
+    return isMissing(error) ? "absent" : "unknown";
+  }
+  return lockFree(lockPath) ? "absent" : "unknown";
 }
 
 /** What `ensureDaemonProcess` did, and the process it spawned (row 011-214). */
