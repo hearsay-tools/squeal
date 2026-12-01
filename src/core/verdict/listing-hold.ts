@@ -1,7 +1,7 @@
 import { posix } from "node:path";
-import type { RevisionNumber, WorktreeId } from "../core/types/common.js";
-import type { Store } from "../core/types/store.js";
-import type { TestFileKeyRecord } from "../core/types/store-records.js";
+import type { RevisionNumber, WorktreeId } from "../types/common.js";
+import type { Store } from "../types/store.js";
+import type { TestFileKeyRecord } from "../types/store-records.js";
 
 /*
  * Row 011-398, review 0.1.567 B1: a fixed named set (every named path a

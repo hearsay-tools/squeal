@@ -20,33 +20,20 @@ import type { StatusHold } from "../core/types/standing.js";
 import type { StatusHeader, StatusResult } from "../core/types/status.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
-import { listingMayChangeClosures } from "./listing-hold.js";
+import type {
+  FileClasses,
+  FileVerdict,
+  NoVerdictReason,
+  SelectionResult,
+  SelectionWord,
+} from "../core/types/verdict.js";
+import { listingMayChangeClosures } from "../core/verdict/listing-hold.js";
 import type { NamedPath, NamedSelection } from "./named-selection.js";
 import type { SyncState } from "./status-sync.js";
 import { passReached } from "./wait/synced.js";
 
-/**
- * How a set of test files stands at the worktree's current revision: how
- * many have a current result and how many do not and why, which is what
- * decides whether a wait on them ends (task 011-42).
- */
-export interface FileClasses {
-  readonly revision: RevisionNumber;
-  readonly testFiles: number;
-  readonly byClass: Readonly<Record<FileClass, number>>;
-  /**
-   * The runner has not listed the revision's test files yet (`runnerPartPending`), or an
-   * install is awaited. Row 011-398 (gh-232): a listing does not count for a fixed set of
-   * named files (`fixedSelection`) unless it may change their closures (review 0.1.567 B1,
-   * `listingMayChangeClosures`).
-   */
-  readonly unlisted: boolean;
-}
-
-/** What the store says of a set of test files (spec 005 D1): their classes and the known failures among them. */
-export interface FileVerdict extends FileClasses {
-  readonly failures: CheckCounts;
-}
+// Re-exported for row 011-476 so callers keep their imports; row 011-478 removes these.
+export type { FileClasses, FileVerdict, NoVerdictReason, SelectionResult, SelectionWord };
 
 /**
  * Row 011-398 (gh-232, spec 005 D2): whether listing a revision cannot change
@@ -216,44 +203,6 @@ export function verdictCode(verdict: FileVerdict): 0 | 1 | 3 {
   if (classReason(verdict) !== null) return 3;
   return failureCount(verdict.failures) > 0 ? 1 : 0;
 }
-
-/**
- * Row 011-206 (gh-88, gh-84, gh-83; 011 C15): a selection's result word,
- * which its exit code says as 0, 1 or 3 (`resultCode`).
- */
-export type SelectionWord = "pass" | "fail" | "none";
-
-/**
- * Row 011-206: why a selection has no verdict, the one gate or class that
- * holds it, from this closed list. `no-daemon`, no daemon validates the
- * worktree; `lapsed`, a wait's last read found the heartbeat lapsed or a
- * handoff under way, short of its own pass stored with every selected file
- * current (row 011-286); `on-hold`, a selected file queued while the worktree is
- * on hold; `paused`, every selected file is slow and waits for a pause or
- * `run --slow`; `focused`, a `--check` answer with no failed check, not the
- * file's verdict; `unsynced`, the daemon's pass over the edits made before
- * the read is not stored at the results' revision; `unlisted`, the runner
- * has not listed the revision's test files; `pending`, a selected file, or
- * a focused run, is still pending; `not-current`, a selected file is stale
- * or unknown; `not-run`, a named path is a test file Squeal does not run;
- * `unmatched`, a path selects no test file.
- */
-export type NoVerdictReason =
-  | "no-daemon"
-  | "lapsed"
-  | "on-hold"
-  | "paused"
-  | "focused"
-  | "unsynced"
-  | "unlisted"
-  | "pending"
-  | "not-current"
-  | "not-run"
-  | "unmatched";
-
-export type SelectionResult =
-  | { readonly result: "pass" | "fail" }
-  | { readonly result: "none"; readonly reason: NoVerdictReason };
 
 /** What `selectionResult` reads of a named wait's or snapshot's last read. */
 export interface SelectionRead {

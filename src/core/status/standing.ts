@@ -13,7 +13,6 @@ import {
   fileClassOf,
   NO_STATES,
   type StatesTally,
-  type WorktreeStates,
 } from "../state/file-class.js";
 import { readHeaderOf } from "../state/header.js";
 import { readWorktreeStates } from "../store/status-reads.js";
@@ -29,12 +28,12 @@ import type {
   LoadNow,
   SlowSlotHolders,
   Standing,
-  StatusHold,
   TierYield,
 } from "../types/standing.js";
 import type { DaemonLiveness, StatusHeader, UnknownTestFile } from "../types/status.js";
 import type { Store } from "../types/store.js";
-import type { RunRecord, TestFileKeyRecord } from "../types/store-records.js";
+import type { RunRecord } from "../types/store-records.js";
+import type { NamedVerdict, WorktreeReads } from "../types/verdict.js";
 import { readHolds } from "./holds.js";
 import { claimantOf, liveStartedAt, openRuns, openRunsOf } from "./open-runs.js";
 import { overrunOf } from "./overrun-facts.js";
@@ -51,8 +50,8 @@ import { checksByFile, keyedUnlisted, unknownReasons } from "./unknown-files.js"
  * one thing that holds it, with its bound when the store knows one.
  */
 
-/** A selected file's outcome, when it is `current` or `stale` (the last one stored). */
-export type NamedVerdict = "pass" | "fail" | "skip";
+// Re-exported for row 011-476 so callers keep their imports; row 011-478 removes these.
+export type { NamedVerdict, WorktreeReads } from "../types/verdict.js";
 
 /**
  * What holds a pending selected file (011 C15): its own run in its lane; the
@@ -112,20 +111,6 @@ export function readNamedFiles(
   reads?: WorktreeReads,
 ): readonly NamedFile[] {
   return standingsOf(store, worktreeId, root, daemon, now, load, reads)(files);
-}
-
-/** What a caller already read of the worktree in its read transaction (row 011-29). */
-export interface WorktreeReads {
-  /** Its known states counted (spec 025 D11, row 025-11): never a `KnownState` per check. */
-  readonly states: WorktreeStates;
-  readonly keys: readonly TestFileKeyRecord[];
-  readonly header: StatusHeader;
-  /** The live daemon's open runs, `openRunsOf`'s. */
-  readonly runs: readonly RunRecord[];
-  /** `slowSlotOf`'s, `null` when it found none; read when a slow file needs it, absent. */
-  readonly slowSlot?: SlowSlotHolders | null;
-  /** `readHolds`'s; read here when absent (row 011-73). */
-  readonly holds?: readonly StatusHold[];
 }
 
 /**
