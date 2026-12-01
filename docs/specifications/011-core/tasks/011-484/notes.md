@@ -114,3 +114,28 @@ report; the change selects about 1806 test files.
 - The row changes what the store keys, so `docs/process.md` step 6c asks
   for the benchmark's paired run; this worker did not run it (the brief does
   not ask for it, and it runs only on boat.dev). The coordinator decides.
+
+## Review 0.1.722 B1 repair (coordinator 0a5a977f)
+
+Review `005-agent-adoption/reviews/0.1.722.md` proved B1: on startup,
+`bootstrap.ts` restores previously assembled `test_files.closure.paths` via
+`keys.setClosure(..., true)`, and `rekeyFiles` (`src/core/store/transfer-rekey.ts`)
+reads `store.testFiles.get(file)?.closure.paths` directly, so artifacts already
+persisted in `test_files` bypassed `effectiveObserved` and survived in
+`closure`, `extraFiles` and `file_hashes`.
+
+Repair:
+- `src/core/scheduler/keying.ts` (`setClosure`): when `saved === true`, filter
+  `runner.paths` through `!isObservedToolArtifact(path)` before keeping,
+  glob lookup and closure assembly so `#release()` drops their `extraFiles`
+  and `file_hashes` while keeping pytest `environment.files` intact.
+- `src/core/store/transfer-rekey.ts` (`rekeyFiles`): filter `stored` through
+  `!isObservedToolArtifact(p)` before `assembleClosure`.
+- `test/scheduler/observed-tool-artifacts.test.ts`: added both B1 regressions
+  (persisted `test_files` row restored via `setClosure(..., true)` with pytest
+  `environment.files: [".venv/pyvenv.cfg"]`, and import rekeying over a
+  contaminated local `test_files` row). Both failed before the fix and pass
+  after on Node 26 and Node 22.19.
+- `test/keys/validity/cases/listing/tool-artifacts.ts`: added an assemble case
+  using `runtime.restored` (`setClosure(..., true)`). `test/keys/key-format.test.ts`
+  passes (12/12) with `KEY_FORMAT_VERSION` unchanged at 21.

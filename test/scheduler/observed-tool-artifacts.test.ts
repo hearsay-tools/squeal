@@ -201,6 +201,70 @@ describe("WorktreeKeys over a store that holds tool artifacts (row 011-484)", ()
     expect(hashed()).not.toContain("pkg/.ruff_cache/CACHEDIR.TAG");
     expect(hashed()).toContain("ignored/build.txt");
   });
+
+  it("sheds artifacts persisted in test_files.closure when restored via setClosure(..., true), while keeping pytest environment.files (review 0.1.722 B1)", async () => {
+    const root = pythonRepo();
+    writeFile(root, ".venv/pyvenv.cfg", "home = /usr/bin\n");
+    const opened = openStore(`${root}/.git`, { busyTimeoutMs: 10_000 });
+    if (isStoreOpenFailure(opened)) throw new Error(`store: ${JSON.stringify(opened)}`);
+    const store = opened;
+    cleanups.unshift(() => store.close());
+    const envWithVenv: RunnerEnvironment = { ...ENVIRONMENT, files: [".venv/pyvenv.cfg"] };
+
+    // Simulate an older store: observed.* + persisted combined test_files closure + cached hashes.
+    new ObservedSets(store).add(A, STORED);
+    store.testFiles.put({
+      testFile: A,
+      closure: {
+        testFile: A,
+        paths: [...STORED, A.path].sort(),
+        complete: false,
+        method: "static imports plus declared inputs",
+      },
+      updatedAt: Date.now(),
+      updatedBy: worktreeIdFor(root),
+    });
+    const before = await keyed(root, store);
+    await before.track([".venv/bin/python", ".venv/pyvenv.cfg", "pkg/.ruff_cache/CACHEDIR.TAG"]);
+    const hashed = () => store.fileHashes.list(worktreeIdFor(root)).map((r) => r.path);
+    expect(hashed()).toEqual(
+      expect.arrayContaining([
+        ".venv/bin/python",
+        ".venv/pyvenv.cfg",
+        "pkg/.ruff_cache/CACHEDIR.TAG",
+      ]),
+    );
+
+    // Next daemon startup restores record.closure.paths via setClosure(..., true) as bootstrap.ts does.
+    const keys = new WorktreeKeys({
+      root,
+      worktreeId: worktreeIdFor(root),
+      store,
+      hasher: createFsHasher(root, "sha1"),
+      objectFormat: "sha1",
+      policy: { ...DEFAULT_POLICY, observe: { ...DEFAULT_POLICY.observe, runtimeInputs: true } },
+      squealVersion: "0.0.0-test",
+      env: {},
+      onExtraFiles: () => {},
+      now: () => Date.now(),
+      note: () => {},
+    });
+    await keys.bootstrap(() => readHead(root));
+    await keys.setEnvironments([envWithVenv]);
+    const record = store.testFiles.get(A);
+    expect(record).not.toBeNull();
+    keys.setClosure({ testFile: A, paths: record?.closure.paths ?? [] }, true);
+    await keys.trackUntracked();
+    await keys.reconcileRuntime(() => readHead(root));
+
+    expect(keys.index.closure(A)?.paths).toEqual(["ignored/build.txt", A.path]);
+    expect(keys.keptClosure(A)?.paths).toEqual(["ignored/build.txt", A.path]);
+    expect(keys.extraFiles()).toEqual([".venv/pyvenv.cfg", "ignored/build.txt"]);
+    expect(hashed()).not.toContain(".venv/bin/python");
+    expect(hashed()).not.toContain("pkg/.ruff_cache/CACHEDIR.TAG");
+    expect(hashed()).toContain(".venv/pyvenv.cfg");
+    expect(hashed()).toContain("ignored/build.txt");
+  });
 });
 
 describe("an import re-keyed over a store that holds tool artifacts (row 011-484, 018 D11)", () => {
@@ -283,6 +347,72 @@ describe("an import re-keyed over a store that holds tool artifacts (row 011-484
     const result = importResults(store, bundle, {
       importId: "imp",
       fileHash: "h",
+      now: 10,
+      rekeying: { worktreeId: "here", blobs: BLOBS },
+    });
+    expect(result).toMatchObject({ results: 1, rekeyed: 1 });
+    expect(store.results.byKey(keyAt("env-here", list), 0)).toHaveLength(1);
+  });
+
+  it("strips tool artifacts persisted in a pre-existing local test_files row during import rekeying (review 0.1.722 B1)", () => {
+    const store = open(fakeCommonDir());
+    recordWorktreeEnvironments(store, "here", [{ hash: "env-here", descriptor }], 1);
+    const list = ["src/a.ts", REF.path];
+    // Pre-existing contaminated local closure row from a release before row 011-484.
+    store.testFiles.put({
+      testFile: REF,
+      closure: {
+        testFile: REF,
+        paths: [".venv/bin/python", "pkg/.ruff_cache/", "pkg/.ruff_cache/CACHEDIR.TAG", ...list],
+        complete: false,
+        method: METHOD,
+      },
+      updatedAt: 5,
+      updatedBy: "here",
+    });
+    store.transaction(() =>
+      addMissingEntries(store, observedMetaKey(""), {
+        [REF.path]: [".venv/bin/python", "pkg/.ruff_cache/", "src/a.ts"],
+      }),
+    );
+    const exported = keyAt("env-ci", list);
+    const bundle: ResultsBundle = {
+      format: "squeal-results/1",
+      header: {
+        squealVersion: "0.0.0",
+        keyFormat: KEY_FORMAT_VERSION,
+        commit: "c".repeat(40),
+        dirty: false,
+        createdAt: 1,
+        source: { kind: "local" },
+      },
+      environments: [{ project: "", hash: "env-ci", descriptor }],
+      testFiles: [
+        {
+          ...REF,
+          key: exported,
+          closure: { paths: list, complete: true, method: METHOD },
+          observed: {},
+          keyParts: PARTS,
+        },
+      ],
+      observedStartup: [],
+      results: [
+        {
+          project: "",
+          testPath: REF.path,
+          kind: "test",
+          fullName: "passes",
+          location: null,
+          key: exported,
+          outcome: "pass",
+          durationMs: 3,
+        },
+      ],
+    };
+    const result = importResults(store, bundle, {
+      importId: "imp-b1",
+      fileHash: "h2",
       now: 10,
       rekeying: { worktreeId: "here", blobs: BLOBS },
     });

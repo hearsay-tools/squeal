@@ -565,21 +565,26 @@ export class WorktreeKeys {
   setClosure(runner: RunnerClosure, saved = false): KeyChange[] {
     // Row 011-36: a path the replaced closure named may be named by nothing now.
     this.#rejudge(this.index.closure(runner.testFile)?.paths ?? []);
-    this.#runnerClosures.set(testFileId(runner.testFile), kept(runner));
-    if (saved) this.#saved.add(testFileId(runner.testFile));
-    else this.#saved.delete(testFileId(runner.testFile));
-    const observes = this.observes(runner.testFile.project);
-    const raw = this.#rawObserved(runner.testFile);
-    const observed = observes ? this.effectiveObserved(runner.testFile, raw) : [];
+    // Row 011-484 (review 0.1.722 B1): a saved combined closure restored from `test_files`
+    // can still hold tool-cache and virtualenv artifacts from a release before this row.
+    const base = saved
+      ? { ...runner, paths: runner.paths.filter((path) => !isObservedToolArtifact(path)) }
+      : runner;
+    this.#runnerClosures.set(testFileId(base.testFile), kept(base));
+    if (saved) this.#saved.add(testFileId(base.testFile));
+    else this.#saved.delete(testFileId(base.testFile));
+    const observes = this.observes(base.testFile.project);
+    const raw = this.#rawObserved(base.testFile);
+    const observed = observes ? this.effectiveObserved(base.testFile, raw) : [];
     // Row 023-13: its modules' glob folders, observed or not; a stored list gains them too.
-    const { project } = runner.testFile;
-    this.#globs.see(project, runner.globs ?? [], (d) => this.#listings.below(d));
-    const globbed = this.#globs.of(project, runner.paths);
+    const { project } = base.testFile;
+    this.#globs.see(project, base.globs ?? [], (d) => this.#listings.below(d));
+    const globbed = this.#globs.of(project, base.paths);
     const update = this.index.setClosure(
-      assembleClosure(runner, this.#declared.for(runner.testFile.path), [...observed, ...globbed]),
-      this.#dependencySegment(runner),
-      this.#runtimeSegment(runner.testFile, raw),
-      !saved || !this.runtimeSelected(runner.testFile),
+      assembleClosure(base, this.#declared.for(base.testFile.path), [...observed, ...globbed]),
+      this.#dependencySegment(base),
+      this.#runtimeSegment(base.testFile, raw),
+      !saved || !this.runtimeSelected(base.testFile),
     );
     for (const path of update.untracked) this.#untracked.add(path);
     return update.changes;

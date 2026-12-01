@@ -86,4 +86,26 @@ export const TOOL_ARTIFACTS: readonly Case[] = [
       },
     },
   },
+  {
+    kind: "assemble",
+    name: "a restored saved combined closure that holds virtualenv and tool-cache artifacts (review 0.1.722 B1)",
+    why: "011-484 (review 0.1.722 B1): setClosure(..., true) strips virtualenv and tool-cache paths from a persisted combined closure before keeping and assembly, so existing stores shed them on startup",
+    input: {
+      ...INPUT,
+      runtime: {
+        restored: [
+          {
+            path: TEST,
+            imports: [
+              ".venv/lib/site.py",
+              "pkg/.ruff_cache/CACHEDIR.TAG",
+              "pkg/.ruff_cache/",
+              "ignored/data.txt",
+              TEST,
+            ],
+          },
+        ],
+      },
+    },
+  },
 ];

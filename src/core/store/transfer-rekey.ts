@@ -103,7 +103,7 @@ export function rekeyFiles(
     }
     const ref: TestFileRef = { project: file.project, path: file.path };
     const closure = assembleClosure(
-      { testFile: ref, paths: stored },
+      { testFile: ref, paths: stored.filter((p) => !isObservedToolArtifact(p)) },
       [],
       (observed.observed ?? []).filter((p) => isClosurePath(p) && !isObservedToolArtifact(p)),
     ).paths;
