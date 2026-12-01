@@ -2,7 +2,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { acknowledgeLint, type LintNewsRead, readLintNews } from "../lint/surface/deliver.js";
 import type { LintStoreSource } from "../lint/surface/source.js";
 import { once } from "../presence/once.js";
-import { toldOf } from "../presence/views.js";
 import { baselineFindings } from "../state/baseline.js";
 import { splitByValidity } from "../status/checks.js";
 import { importSourceOf } from "../store/imports.js";
@@ -47,11 +46,10 @@ import { type Boundary, type EditNotes, editNotes, editTold, tellEdits } from ".
 import { drop } from "./expiry.js";
 import { showsOwnCount } from "./header.js";
 import { holdFree } from "./held-connection.js";
-import { holdChanges, holdsChange, tellHolds } from "./hold-told.js";
+import { holdsChange } from "./hold-told.js";
 import {
   livenessChange,
   readLiveHeader,
-  tellLiveness,
   tellRevision,
   toldLiveness,
   toldRevision,
@@ -62,10 +60,15 @@ import { ownEditUnknown } from "./own-edit.js";
 import { type Prepare, startHold } from "./prepared.js";
 import { registerNow } from "./register.js";
 import { oweRegistration } from "./registration-owed.js";
-import { heard, touched } from "./session-rows/at-tell.js";
-import { tellHeard, tellSilent, tellSpoken } from "./session-rows/tell-walk.js";
+import { carried, heard, touched } from "./session-rows/at-tell.js";
+import {
+  NOTHING_GATED,
+  tellGated,
+  tellHeard,
+  tellSilent,
+  tellSpoken,
+} from "./session-rows/tell-walk.js";
 import { changedGroups, slowTierChanged, tellGroupTiers, tellSlowTier } from "./slow-told.js";
-import { toldAtStop } from "./stop-news.js";
 import {
   currentKeys,
   endTurn,
@@ -311,16 +314,15 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
       );
       // Row 011-73 (C8 as amended 2026-10-21): a hold's start and end, told as liveness is.
       // Row 011-215: at Stop both wait for the next boundary, unless beside a transition or an action.
-      const { live: changed, held: holds } = toldAtStop(
-        { stop, transitions: delta.entries.length > 0 },
-        {
-          live: liveness ? livenessChange(store, consumer, at, options.commonDir) : null,
-          held: liveness ? holdsChange(store, consumer, at) : null,
-        },
-      );
-      if (changed !== null) tellLiveness(store, consumer, toldOf(changed));
-      if (holds !== null) tellHolds(store, consumer, holds.now);
-      const tests = delta.entries.length > 0 || changed !== null || holds !== null;
+      const lit = carried(store, consumer, {
+        liveness,
+        at,
+        stop,
+        commonDir: options.commonDir,
+      });
+      const gated =
+        lit === null ? NOTHING_GATED : tellGated(lit, { transitions: delta.entries.length > 0 });
+      const tests = delta.entries.length > 0 || gated.told;
       const seen = () => codeSeenUpTo(store, consumer);
       // Spec 017 D8 "At Stop" (row 017-23): lint changes at every tool boundary and at Stop by
       // themselves, as test changes are. Read only; acknowledged once the delivery commits.
@@ -415,8 +417,7 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
         label,
         entries,
         stillFailing,
-        ...(changed === null ? {} : { liveness: changed }),
-        ...(holds === null ? {} : { holds: holdChanges(holds, header) }),
+        ...gated.parts(header),
         ...(slowChanged ? { slowTierChanged: true as const } : {}),
         ...(groupsChanged.length > 0 ? { groupTiersChanged: groupsChanged } : {}),
         ...(commit === undefined ? {} : { commitChanged: true as const }),

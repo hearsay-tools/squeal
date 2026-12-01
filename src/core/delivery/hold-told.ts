@@ -8,6 +8,7 @@ import type { StatusHeader } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import { readRow, writeRow } from "./session-rows/io.js";
 import { CLEAR, defineRow } from "./session-rows/row.js";
+import { holdActsAtStop } from "./stop-news.js";
 
 /*
  * Row 011-73 (spec 011 C8 as amended 2026-10-21): a hold's start and end are
@@ -77,6 +78,26 @@ export const holdToldRow = defineRow({
       );
       return told.length === 0 ? CLEAR : told;
     },
+  tell: {
+    as: "gated",
+    probe: (at, told) => {
+      const worktree = at.store.worktrees.get(at.consumer.worktreeId);
+      const live = worktreeLiveness(worktree, at.at);
+      if (live.state !== "alive") return null;
+      const now = readKeyedHolds(at.store, worktree, live, at.at);
+      const before = told();
+      const ids = new Set(now.map((k) => k.id));
+      const seen = new Set(before.map((t) => t.id));
+      const ended = before.filter((t) => !ids.has(t.id)).map((t) => t.ended);
+      const started = now.filter((k) => !seen.has(k.id)).map((k) => k.hold);
+      return ended.length === 0 && started.length === 0 ? null : { now, ended, started };
+    },
+    actsAtStop: holdActsAtStop,
+    next: (change) => {
+      const told = change.now.map(({ id, hold }): ToldHold => ({ id, ended: endedOf(hold) }));
+      return told.length === 0 ? CLEAR : told;
+    },
+    part: (change, shown) => ({ holds: holdChanges(change, shown) }),
   },
 });
 

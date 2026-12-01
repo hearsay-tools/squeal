@@ -4,6 +4,7 @@ import { readPresence } from "../presence/decide.js";
 import { forgetRest } from "../presence/events.js";
 import { readTold, type ToldLiveness } from "../presence/told.js";
 import { headerView, newsChange, toldAtRegistration, withToldStart } from "../presence/views.js";
+import { headerView, newsChange, toldOf, withToldStart } from "../presence/views.js";
 import { readHeader } from "../state/header.js";
 import { readHolds } from "../status/holds.js";
 import { openRuns } from "../status/open-runs.js";
@@ -22,6 +23,8 @@ import { type Store, worktreeMetaKey } from "../types/store.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import { readRow, writeRow } from "./session-rows/io.js";
 import { CLEAR, defineRow, type Next } from "./session-rows/row.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
+import { actsAtStop } from "./stop-news.js";
 
 // Row 011-293: the heartbeat rule, the told start and the rest are daemon presence's (`presence/`).
 export type { ToldLiveness } from "../presence/told.js";
@@ -125,6 +128,23 @@ export const livenessToldRow = defineRow({
   registration: {
     at: "headed",
     next: ({ header, told }) => registrationLiveness(header, told),
+  tell: {
+    as: "gated",
+    probe: (at, told) => {
+      const presence = readPresence(
+        at.store,
+        at.consumer.worktreeId,
+        at.at,
+        undefined,
+        at.commonDir,
+      );
+      const { change, forgetRest: overdue } = newsChange(presence, told());
+      if (overdue) forgetRest(at.store, at.consumer.worktreeId);
+      return change;
+    },
+    actsAtStop,
+    next: (change) => toldOf(change),
+    part: (change) => ({ liveness: change }),
   },
 });
 
