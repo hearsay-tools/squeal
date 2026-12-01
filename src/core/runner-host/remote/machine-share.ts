@@ -254,6 +254,9 @@ export function shareMachine(options: ShareOptions): MachineShare {
   let queue: Promise<unknown> = Promise.resolve();
   /** A sleep in flight, which the daemon's exit waits for. */
   let sleeping: Promise<unknown> = Promise.resolve();
+  /** Row 026-98: a lease loss that met a busy lane or failed, retried from `activity()`. */
+  let unclosedLoss: { readonly machine: RemoteMachine; readonly incarnation: number } | null = null;
+  let retryingLoss = false;
   /**
    * D11: each acquire or wake starts an incarnation; S1: its disk verdict, a
    * refusal's reason or none. Row 026-59: a refusal's, until `recheckAt`.
@@ -299,7 +302,34 @@ export function shareMachine(options: ShareOptions): MachineShare {
       request.log(`remote machines file not written: ${String(error)}`);
     }
   };
-  /** D15.4: a renewal found the lease taken: the channels close, and the next reach claims again. */
+  /** Close every lane's channel and the shared SSH master without sleeping the machine itself. */
+  const closeChannels = (m: RemoteMachine) =>
+    sleepAll(m, async () => {
+      const at = socket(m);
+      if (at !== null) await closeMaster(sshOf(m), at);
+    });
+  /** Row 026-98: retry closing channels after a lease loss that met a busy lane or failed. */
+  const retryLeaseLoss = () => {
+    const loss = unclosedLoss;
+    if (loss === null) return;
+    if (machine !== loss.machine || incarnation !== loss.incarnation || awake || exited()) {
+      unclosedLoss = null;
+      return;
+    }
+    if (retryingLoss) return;
+    retryingLoss = true;
+    void closeChannels(loss.machine)
+      .then(
+        (slept) => {
+          if (slept === "slept" && unclosedLoss === loss) unclosedLoss = null;
+        },
+        () => {},
+      )
+      .finally(() => {
+        retryingLoss = false;
+      });
+  };
+  /** D15.4, row 026-98: a renewal found the lease taken: the channels close now, or at the first free `activity()`. */
   const leaseLost = (id: string) => {
     const m = machine;
     if (m?.id !== id || exited()) return;
@@ -307,10 +337,15 @@ export function shareMachine(options: ShareOptions): MachineShare {
     awake = false;
     verdict = null;
     disarm();
-    void sleepAll(m, async () => {
-      const at = socket(m);
-      if (at !== null) await closeMaster(sshOf(m), at);
-    }).catch(() => {});
+    const at = incarnation;
+    const remember = () => {
+      if (machine === m && incarnation === at && !awake && !exited()) {
+        unclosedLoss = { machine: m, incarnation: at };
+      }
+    };
+    void closeChannels(m).then((slept) => {
+      if (slept !== "slept") remember();
+    }, remember);
   };
   const lease = shareLease({
     claimant: {
@@ -895,6 +930,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
     awake: () => awake,
     activity() {
       last = now();
+      retryLeaseLoss();
     },
     lost() {
       awake = false;
