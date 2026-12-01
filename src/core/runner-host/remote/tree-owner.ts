@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { locked } from "./tree-lock.js";
 
 /*
  * Spec 026 D16.4 (row 026-47): a shareable machine keeps one tree per
@@ -55,6 +56,18 @@ const KEPT_TMP: ReadonlySet<string> = new Set(["coverage"]);
  * nothing under `root/`.
  */
 export async function handOver(
+  root: string,
+  owner: TreeOwner,
+  given: ReadonlySet<string>,
+  live: (name: string) => boolean,
+): Promise<HandOver> {
+  // Review 0.1.721: attaches of one tree take turns, so two hosts of one worktree that attach
+  // at once end with one mark, and a second claimant reads the record the first one wrote.
+  return locked(join(dirname(root), "owner.lock"), () => handOverInTurn(root, owner, given, live));
+}
+
+/** `handOver` while this host holds the tree's `owner.lock`. */
+async function handOverInTurn(
   root: string,
   owner: TreeOwner,
   given: ReadonlySet<string>,

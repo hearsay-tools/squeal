@@ -140,4 +140,38 @@ describe("tree-owner hold and hand-over (row 026-96)", () => {
     mkdirSync(join(dirname(t.root), "owner.json"));
     expect(holds(t.root, hold)).toBe(false);
   });
+  /*
+   * Review 0.1.721: attaches of one tree take turns (`owner.lock`). Without
+   * the turn, two hosts of one worktree that attached at once each wrote a
+   * mark of its own, and the host whose mark lost was refused.
+   */
+  it("gives two attaches of one worktree at once the same hold: a new tree, an older release's record, another owner's tree", async () => {
+    const both = (root: string) =>
+      Promise.all([
+        handOver(root, { worktreeId: A }, new Set(["src/a.ts"]), () => false),
+        handOver(root, { worktreeId: A }, new Set(["src/a.ts"]), () => false),
+      ]);
+    const fresh = makeTree();
+    const older = makeTree();
+    writeFileSync(older.ownerPath, `${JSON.stringify({ worktreeId: A })}\n`);
+    const taken = makeTree();
+    const b = await handOver(taken.root, { worktreeId: B }, new Set(), () => false);
+    for (const t of [fresh, older, taken]) {
+      const [first, second] = await both(t.root);
+      expect(second.hold).toEqual(first.hold);
+      expect(holds(t.root, first.hold)).toBe(true);
+      expect(existsSync(join(t.state, "owner.lock"))).toBe(false);
+    }
+    expect(holds(taken.root, b.hold)).toBe(false);
+  });
+
+  it("sweeps once when two attaches of one worktree take another owner's tree at once", async () => {
+    const t = makeTree();
+    await handOver(t.root, { worktreeId: B }, new Set(), () => false);
+    const [first, second] = await Promise.all([
+      handOver(t.root, { worktreeId: A }, new Set(), () => false),
+      handOver(t.root, { worktreeId: A }, new Set(), () => false),
+    ]);
+    expect([first.switched, second.switched].sort()).toEqual([false, true]);
+  });
 });
