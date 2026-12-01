@@ -230,6 +230,45 @@ describe("UPID tasks", () => {
     expect(mock.guests.get(140)?.status).toBe("stopped");
   });
 
+  it("a WARNINGS task exit rejects with its status and log tail (review 0.1.698 B1)", async () => {
+    mock.addGuest({ vmid: 140, type: "qemu" });
+    mock.inject({
+      method: "POST",
+      path: /\/status\/start$/,
+      taskExit: "WARNINGS: 1",
+      taskLog: ["warning: bridge mtu mismatch"],
+    });
+    const upid = await api.power(NODE, "qemu", 140, "start");
+    const failed = await api.waitTask(NODE, upid).catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(ProxmoxTaskError);
+    expect((failed as ProxmoxTaskError).exitstatus).toBe("WARNINGS: 1");
+    expect((failed as ProxmoxTaskError).logTail).toContain("warning: bridge mtu mismatch");
+  });
+
+  it("logTail pages past 500 lines to return the true final lines and race text (review 0.1.698 B2)", async () => {
+    mock.addGuest({ vmid: 140, type: "qemu" });
+    const longLog = Array.from({ length: 600 }, (_, i) =>
+      i === 599 ? "can't lock file: diagnostic at line 600" : `line ${i + 1}`,
+    );
+    mock.inject({
+      method: "POST",
+      path: /\/status\/start$/,
+      taskExit: "ERROR: task failed",
+      taskLog: longLog,
+    });
+    const upid = await api.power(NODE, "qemu", 140, "start");
+    const failed = await api.waitTask(NODE, upid).catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(ProxmoxTaskError);
+    const tail = (failed as ProxmoxTaskError).logTail;
+    expect(tail).toHaveLength(20);
+    expect(tail).toContain("line 582");
+    expect(tail).toContain("can't lock file: diagnostic at line 600");
+    expect(tail).not.toContain("line 500");
+    expect(isRetryableRace(failed)).toBe(true);
+    const logPages = mock.requests.filter((r) => r.path.endsWith("/log"));
+    expect(logPages.map((r) => r.query.start)).toEqual(["0", "500"]);
+  });
+
   it("waitTask stops waiting when its signal aborts", async () => {
     mock.taskMs = 10_000;
     mock.addGuest({ vmid: 140, type: "qemu" });

@@ -189,9 +189,9 @@ function guestPath(node: string, type: GuestType, vmid: number): string {
   return `/nodes/${segment(node)}/${type}/${vmid}`;
 }
 
-/** A task that ended with warnings still did its work. */
+/** D5.4 (review 0.1.698 B1): only `OK` succeeds; any other status (including warnings) fails with its log tail. */
 function taskOk(exitstatus: string | undefined): boolean {
-  return exitstatus === "OK" || /^WARNINGS: \d+$/.test(exitstatus ?? "");
+  return exitstatus === "OK";
 }
 
 function upidOf(method: string, path: string, data: unknown): string {
@@ -287,16 +287,27 @@ export function createProxmoxApi(options: ApiOptions): ProxmoxApi {
     };
   }
 
+  const LOG_PAGE = 500;
+  const MAX_LOG_PAGES = 20;
+
   async function logTail(node: string, upid: string): Promise<string[]> {
     try {
-      const data = await call("GET", `/nodes/${segment(node)}/tasks/${segment(upid)}/log`, {
-        start: 0,
-        limit: 500,
-      });
-      const lines = Array.isArray(data)
-        ? data.filter(isRecord).map((line) => String(line.t ?? ""))
-        : [];
-      return lines.slice(-LOG_TAIL);
+      let tail: string[] = [];
+      let start = 0;
+      for (let page = 0; page < MAX_LOG_PAGES; page++) {
+        const data = await call("GET", `/nodes/${segment(node)}/tasks/${segment(upid)}/log`, {
+          start,
+          limit: LOG_PAGE,
+        });
+        const lines = Array.isArray(data)
+          ? data.filter(isRecord).map((line) => String(line.t ?? ""))
+          : [];
+        if (lines.length === 0) break;
+        tail = [...tail, ...lines].slice(-LOG_TAIL);
+        if (lines.length < LOG_PAGE) break;
+        start += lines.length;
+      }
+      return tail;
     } catch {
       return [];
     }

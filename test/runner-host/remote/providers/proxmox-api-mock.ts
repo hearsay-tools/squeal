@@ -332,7 +332,7 @@ export class ProxmoxMock {
     const pool = /^\/pools\/([^/]+)$/.exec(path);
     if (method === "GET" && pool !== null) return ok(this.#poolOf(pool[1] ?? ""));
     const task = /^\/nodes\/([^/]+)\/tasks\/([^/]+)(\/status|\/log)?$/.exec(path);
-    if (task !== null) return ok(this.#taskCall(method, task[2] ?? "", task[3] ?? ""));
+    if (task !== null) return ok(this.#taskCall(method, task[2] ?? "", task[3] ?? "", args));
     const list = /^\/nodes\/([^/]+)\/(qemu|lxc)$/.exec(path);
     if (method === "GET" && list !== null) return ok(this.#list(list[2] as GuestKind));
     const guest = /^\/nodes\/([^/]+)\/(qemu|lxc)\/(\d+)(\/.*)?$/.exec(path);
@@ -367,7 +367,7 @@ export class ProxmoxMock {
     return { poolid: name, members };
   }
 
-  #taskCall(method: string, upid: string, tail: string) {
+  #taskCall(method: string, upid: string, tail: string, args: Record<string, string>) {
     const task = this.tasks.get(upid);
     if (task === undefined) throw refuse(500, `no such task '${upid}'`);
     this.#progress(task);
@@ -379,7 +379,11 @@ export class ProxmoxMock {
       task.log.push("TASK ERROR: interrupted by signal");
       return null;
     }
-    if (tail === "/log") return task.log.map((t, i) => ({ n: i + 1, t }));
+    if (tail === "/log") {
+      const start = Math.max(0, Number.parseInt(args.start ?? "0", 10) || 0);
+      const limit = Math.max(1, Number.parseInt(args.limit ?? "50", 10) || 50);
+      return task.log.slice(start, start + limit).map((t, i) => ({ n: start + i + 1, t }));
+    }
     return {
       upid,
       status: task.status,
