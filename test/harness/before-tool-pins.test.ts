@@ -6,8 +6,11 @@ import { readTurn } from "../../src/core/delivery/turn.js";
 import { omittedTestFilesMetaKey } from "../../src/core/scheduler/omitted-test-files.js";
 import { storePaths } from "../../src/core/store/paths.js";
 import { preToolUse as antigravityPreToolUse } from "../../src/harness/antigravity/handlers.js";
+import { ANTIGRAVITY_TRAITS } from "../../src/harness/antigravity/traits.js";
 import { preToolUse as claudePreToolUse } from "../../src/harness/claude-code/hooks/pre-tool-use.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
 import { preToolUse as codexPreToolUse } from "../../src/harness/codex/handlers.js";
+import { CODEX_TRAITS } from "../../src/harness/codex/traits.js";
 import { bridgeDeps } from "../../src/harness/opencode/bridge.js";
 import { before as opencodeBefore } from "../../src/harness/opencode/bridge-turn.js";
 import { toolCall as piToolCall } from "../../src/harness/pi/run.js";
@@ -84,7 +87,7 @@ const ADAPTERS: readonly AdapterCase[] = [
           ...(opts.command === undefined ? {} : { command: opts.command }),
         },
         locationOf(repo),
-        baseDeps(rest),
+        { ...baseDeps(rest), harness: CLAUDE_CODE_TRAITS },
       );
       const specific = (
         out?.output as { hookSpecificOutput?: { permissionDecisionReason?: string } } | undefined
@@ -109,7 +112,7 @@ const ADAPTERS: readonly AdapterCase[] = [
           ...(opts.command === undefined ? {} : { command: opts.command }),
         },
         locationOf(repo),
-        baseDeps({ cliCommand: SENTINEL_COMMAND, ...opts }),
+        { ...baseDeps({ cliCommand: SENTINEL_COMMAND, ...opts }), harness: CODEX_TRAITS },
       );
       const specific = (
         out as { hookSpecificOutput?: { permissionDecisionReason?: string } } | null
@@ -136,7 +139,7 @@ const ADAPTERS: readonly AdapterCase[] = [
           ...(opts.toolCwd === undefined ? {} : { toolCwd: opts.toolCwd }),
         },
         locationOf(repo),
-        baseDeps({ cliCommand: SENTINEL_COMMAND, ...opts }),
+        { ...baseDeps({ cliCommand: SENTINEL_COMMAND, ...opts }), harness: ANTIGRAVITY_TRAITS },
       );
       return (out as { reason?: string } | null)?.reason ?? null;
     },
