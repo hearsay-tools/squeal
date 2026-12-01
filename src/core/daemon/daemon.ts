@@ -17,33 +17,18 @@ import { clearRecord, markExit, recordRegistration } from "../presence/events.js
 import { resumesRest } from "../presence/facts.js";
 import { clearStartMark } from "../presence/lock-events.js";
 import type { RunnerHostLaunch } from "../runner-host/channel.js";
-import { bundleRootFor, type ContainerWiring } from "../runner-host/container/index.js";
-import type { DaemonRemote } from "../runner-host/remote/daemon-lane.js";
 import type { PruneOptions } from "../runner-host/remote/prune.js";
-import { REMOTE_POOL_TOPIC, REMOTE_SUMMARY_TOPIC } from "../runner-host/remote/summary.js";
 import { hostClock } from "../scheduler/clock.js";
 import { readCommandHolds } from "../scheduler/hold-rows.js";
 import type { SlowTierOptions } from "../scheduler/options.js";
 import { ImportsSeen } from "../shared/imports-seen.js";
 import type { SharedReader } from "../shared/reader.js";
 import { slowSlotDir } from "../slow/slot.js";
-import { recordOptimizerOff } from "../state/optimizer-note.js";
-import {
-  type ActiveContainerProject,
-  containerSummaries,
-  writeContainerSummary,
-} from "../status/container-status.js";
 import { gitHead } from "../status/git-head.js";
-import {
-  readRemotePool,
-  readRemoteSummary,
-  writeRemotePool,
-  writeRemoteSummary,
-} from "../status/remote-status.js";
 import { BUSY_SLICE_MS, BusyWaits } from "../store/busy.js";
 import { isBusy } from "../store/connection.js";
 import { setBusyTimeout } from "../store/open.js";
-import { lockFileFor } from "../store/paths.js";
+import { lockFileFor, storePaths } from "../store/paths.js";
 import { ensureBirthMarks } from "../store/state-born.js";
 import { ensureWriteMarkers } from "../store/write-markers.js";
 import { CodeRelay } from "../store-process/relay.js";
@@ -51,13 +36,9 @@ import type { Capacity } from "../types/capacity.js";
 import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../types/common.js";
 import type { DaemonExit, DaemonExitReason, DaemonPhase } from "../types/daemon.js";
 import { daemonIncarnation, predecessorIncarnation } from "../types/daemon.js";
-import type { DormantListingCall } from "../types/dormant-listing.js";
 import type { LintTool } from "../types/lint.js";
 import type { Policy } from "../types/policy.js";
 import { DEFAULT_POLICY } from "../types/policy.js";
-import type { RunnerAdapter } from "../types/runner.js";
-import { BESIDE_LANE_PREFIX, SLOW_LANE_PREFIX } from "../types/runner.js";
-import { listedKinds, projectsOf } from "../types/runner-kinds.js";
 import type { NarrowRunOptions, StoppedProcesses } from "../types/scheduler.js";
 import { markScanned } from "./bootstrapped.js";
 import { DaemonWrites, SHUTDOWN_WRITE_MS, within } from "./busy-writes.js";
@@ -74,12 +55,9 @@ import {
 } from "./commit-mode.js";
 import { CommitStart } from "./commit-start.js";
 import { describeProblems } from "./config-file.js";
-import { consentFor } from "./container-guard.js";
 import { type FrontDesk, type PreparedDesk, prepareFrontDesk } from "./desk.js";
-import type { DormantListingWiring } from "./dormant-listing-wiring.js";
-import { afterEachRun, EscapedChildren } from "./escaped.js";
+import { EscapedChildren } from "./escaped.js";
 import { startFullCheck } from "./full-check.js";
-import { defaultHostIdleMinutes, hostIdleMs } from "./host-idle.js";
 import { type GcFunction, IdleGc } from "./idle-gc.js";
 import { importInDaemon } from "./import-request.js";
 import { keepInDaemon } from "./keep-request.js";
@@ -109,14 +87,14 @@ import { COMMANDS_TOPIC, commandsLine } from "./required-commands.js";
 import { type GroupRequested, type Held, keyingStep, requestGroup } from "./run-group.js";
 import { RunRecord, runGroupsFile } from "./run-groups.js";
 import { runStopNote, stopRuns } from "./run-groups-stop.js";
-import { AtRunRequests, flagAccepted, withRunGroups } from "./run-groups-watch.js";
+import { AtRunRequests, flagAccepted } from "./run-groups-watch.js";
 import { requestSlowSuite } from "./run-slow.js";
-import type { RecoveringRunner } from "./runner.js";
+import type { AssemblyHost, RunnerAssembly } from "./runner-assembly/assemble.js";
 import { bindRequests, type DaemonRequestSpecs, type RunningGate, running } from "./running.js";
-import { adoptScratch, inRootWhileRunning, removeScratch } from "./scratch.js";
+import { adoptScratch, removeScratch } from "./scratch.js";
 import { storeFaults, watched } from "./store-fault.js";
 import { pauseAt } from "./test-pause.js";
-import { capacityReader, loadUserConfig, repositoryRootOf } from "./user-config.js";
+import { capacityReader, repositoryRootOf } from "./user-config.js";
 import { squealVersion } from "./version.js";
 import { decodeBatch, SENT_WRITE_BOUND_MS, writeBatch } from "./write-batch.js";
 import { WriteWaitStats } from "./write-wait.js";
@@ -263,8 +241,6 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
 
 /** The topic of the busy store's episode notes (task 001-422). */
 const BUSY_TOPIC = "daemon:store-busy";
-/** The topic of the note on a Vitest below the root (003 D7 as amended 2026-10-22). */
-const VITEST_BELOW_ROOT_TOPIC = "vitest:below-root";
 
 /** Exits on purpose (spec 021 D22.2): the store process need not wait out its grace for them. */
 const LEAVING: ReadonlySet<DaemonExitReason> = new Set([
@@ -297,22 +273,12 @@ class Daemon {
   /** The main worktree's root: `capacity.projects`' key and the pool's project id (review 001-384, B3). */
   readonly #repositoryRoot: AbsolutePath;
   #desk: FrontDesk | null = null;
-  #runner: RunnerAdapter | null = null;
-  /** The Vitest part of `#runner`, which `run --all` asks to retry its creation. */
-  #vitest: RecoveringRunner | null = null;
-  /**
-   * Review 0.1.616 B7: Vitest on its remote lane, which `squeal remote sleep`
-   * puts to sleep. Review 0.1.623 B1: the exit's start aborts its acquire.
-   */
-  #remoteLane: DaemonRemote | null = null;
+  /** Row 011-482: the daemon's runner assembly handle (Vitest, listed kinds, remote, containers, listing). */
+  #runners: RunnerAssembly | null = null;
   /** Row 026-37: aborts the start's prune of removed worktrees' machines at the exit. */
   readonly #pruning = new AbortController();
   /** Spec 026 D27.4 (row 026-68): the exit aborts a dormant listing in flight. */
   readonly #listingExit = new AbortController();
-  /** Row 026-68: the dormant listing the scheduler got, whose close the exit waits for. */
-  #listing: DormantListingWiring | null = null;
-  /** Review 0.1.644 N1: drops retired container projects from the status line at a reload. */
-  #reconcileContainers: (policy: Policy) => void = () => {};
   #loop: DaemonLoop | null = null;
   /** Spec 015 D4: counts the code each revision changed; opens nothing while complexity is off. */
   #code: CodePass | null = null;
@@ -444,17 +410,6 @@ class Daemon {
   }
 
   /**
-   * Spec 021 D20.4 (row 021-26): `runner.hostIdleMinutes` in milliseconds, the user config's
-   * read once here, `squeal.config.json`'s at each use, else from the machine's total memory.
-   */
-  #hostIdleMs(): () => number {
-    const fixed = this.options.hostIdleMs;
-    if (fixed !== undefined) return () => fixed;
-    const user = loadUserConfig({ env: this.options.env }).config.runner.hostIdleMinutes;
-    return hostIdleMs(user, () => this.#policy.runner.hostIdleMinutes, defaultHostIdleMinutes());
-  }
-
-  /**
    * Spec 021 D22 (row 021-36): the code store's connections, whose writes
    * go to the clone's store process; the relay is made at the first ask.
    */
@@ -472,88 +427,26 @@ class Daemon {
     return this.#relay.codeStoreOptions();
   }
 
-  /**
-   * Spec 027 D5 (row 027-06): the container route of consented container
-   * projects, when the daemon starts runner hosts from a bundle it can
-   * mount; absent, such a project stays unknown (review 0.1.643 B1). Each
-   * target's state goes to its own status row. An earlier daemon's line is
-   * cleared first, and the worktree's orphaned containers are reaped when a
-   * consented target exists; without Docker that does nothing.
-   */
-  #containerWiring(
-    stateDir: AbsolutePath,
-    logRoot: AbsolutePath,
-    idleMs: () => number,
-  ): { readonly containers?: ContainerWiring } {
-    const launch = this.options.runnerHost;
-    const { root, worktreeId, commonDir, store } = this.opened;
-    try {
-      writeContainerSummary(store, worktreeId, "");
-    } catch (error) {
-      this.#log(`could not clear the container summary: ${message(error)}`);
-    }
-    if (launch === undefined) return {};
-    const projects = listedKinds(this.#policy).flatMap((kind) => projectsOf(this.#policy, kind));
-    const consented = projects.some(
-      (p) => p.container !== undefined && consentFor(root, p.container, this.options.env) !== null,
-    );
-    if (consented) {
-      void import("../runner-host/container/manager.js")
-        .then(({ reapOrphanedContainers }) => reapOrphanedContainers(worktreeId))
-        .then((removed) => {
-          if (removed.length > 0) this.#log(`removed ${removed.length} orphaned container(s)`);
-        })
-        .catch((error: unknown) => this.#log(`container sweep skipped: ${message(error)}`));
-    }
-    // Review 0.1.644 B1: the whole bundle is mounted, so the host finds its runtime files.
-    const bundleDir = bundleRootFor(launch.cli);
-    if (bundleDir === null) {
-      this.#log(
-        `containers: no container route: ${launch.cli} is not inside a complete Squeal bundle (its observe/, jest/ and pytest/ runtime files are missing)`,
-      );
-      return {};
-    }
-    const summaries = containerSummaries();
-    const persist = (text: string): void => {
-      this.#log(`containers: ${text === "" ? "none configured" : text}`);
-      try {
-        writeContainerSummary(store, worktreeId, text);
-      } catch (error) {
-        this.#log(`could not persist the container summary (${text}): ${message(error)}`);
-      }
-    };
-    this.#reconcileContainers = (policy) => {
-      const text = summaries.reconcile(activeContainerProjects(policy));
-      if (text !== null) persist(text);
-    };
-    const containers: ContainerWiring = {
-      containers: () => this.#policy.containers,
-      worktreeId,
-      bundleDir,
-      squealCliPath: launch.cli,
-      stateDir,
-      logRoot,
-      commonDir,
+  /** Row 011-482: the host callbacks and facts the runner assembly reads. */
+  #assemblyHost(): AssemblyHost {
+    return {
+      opened: this.opened,
+      options: this.options,
       version: this.#version,
-      idleMs,
-      status: (entry) => {
-        // A retired project's late report (a run that ended after the reload) is not shown.
-        const configured = activeContainerProjects(this.#policy).some(
-          (a) =>
-            a.runner === entry.runner && a.project === entry.project && a.target === entry.target,
-        );
-        if (!configured) return;
-        const text = summaries.set(entry);
-        if (text !== null) persist(text);
-      },
+      policy: () => this.#policy,
+      now: this.#now,
+      log: this.#log,
+      note: (text, stopped, exitOf, topic) => this.#note(text, stopped, exitOf, topic),
+      exiting: () => this.#exit !== null,
+      listingExit: this.#listingExit.signal,
+      children: this.#children,
+      atRun: this.#atRun,
+      runGroups: this.#runGroups,
+      trackRuns: (runner) => this.#idleGc.track(runner),
+      commit: this.#commitStart,
+      coverage: () => this.#coverage,
+      scheduler: () => this.#loop?.scheduler ?? null,
     };
-    return { containers };
-  }
-
-  /** Spec 021 D8: how node:test and pytest reach a local runner host, when the daemon has one. */
-  #processHost(): { readonly launch: RunnerHostLaunch; readonly version: string } | undefined {
-    const launch = this.options.runnerHost;
-    return launch === undefined ? undefined : { launch, version: this.#version };
   }
 
   async start(desk: PreparedDesk): Promise<RunningDaemon | DaemonExit> {
@@ -617,26 +510,6 @@ class Daemon {
       },
       log: this.#log,
     });
-  }
-
-  /**
-   * Row 023-40c (T2): a commit daemon's node:test adapters in this process,
-   * telling each project's incomplete static closures to its asks; any other
-   * daemon's in `host`, as before.
-   */
-  #commitClosures(
-    host: { readonly launch: RunnerHostLaunch; readonly version: string } | undefined,
-  ) {
-    const start = this.#commitStart;
-    if (start === null) return { host };
-    return {
-      host: undefined,
-      closures: (project: string, files: readonly (readonly [RelativePath, readonly string[]])[]) =>
-        start.closures(
-          project,
-          files.map(([path]) => path),
-        ),
-    };
   }
 
   /**
@@ -844,7 +717,7 @@ class Daemon {
       unparsed === true ? { ...loaded, nodeTest, pytest, complexity, coverage, crap } : loaded,
     );
     this.#policy = policy;
-    this.#reconcileContainers(policy);
+    this.#runners?.reconcileContainers(policy);
     if (this.#phase !== "stopping") this.#startTimers();
     const found = problems.length > 0 ? `: ${describeProblems(problems)}` : "";
     this.#note(`${POLICY_FILE} changed; policy reloaded${found}`);
@@ -922,17 +795,7 @@ class Daemon {
         { createDaemonLoop },
         { createStateSink },
         { describeFailure },
-        { createVitestAdapter },
-        { VITEST_ADAPTER_VERSION },
-        { vitestTraits },
-        nodeTest,
-        pytest,
-        jest,
-        runnerModule,
-        { daemonVitestOptions },
-        { createCompositeRunner },
-        { vitestLaneGroup, laneInstanceWorkers },
-        { awaitsInstall },
+        { assembleRunners },
         { createCodePass },
         { mainStoreSource },
         { afterResults },
@@ -946,17 +809,7 @@ class Daemon {
         import("../daemon-loop/index.js"),
         import("../state/sink.js"),
         import("../state/fingerprint.js"),
-        import("../../runners/vitest/index.js"),
-        import("../../runners/vitest/version.js"),
-        import("../../runners/vitest/traits.js"),
-        import("./node-test-runners.js"),
-        import("./pytest-runners.js"),
-        import("./jest-runners.js"),
-        import("./runner.js"),
-        import("./vitest-options.js"),
-        import("./composite-runner.js"),
-        import("./slow-instance.js"),
-        import("../scheduler/install.js"),
+        import("./runner-assembly/assemble.js"),
         import("../code/pass/index.js"),
         import("../code/pass/source.js"),
         import("../code/crap/sink.js"),
@@ -967,307 +820,9 @@ class Daemon {
         this.options.lintProviders === undefined ? null : import("../lint/pass/index.js"),
         this.options.lintProviders === undefined ? null : import("../lint/pass/idle.js"),
       ]);
-      const { storePaths } = await import("../store/paths.js");
-      // Spec 026 D1 (review 0.1.616 B1): each runner deferred on its own, read from the live policy.
-      const { RunnerGate } = await import("../scheduler/runner-gate.js");
-      const runnerGate = new RunnerGate(() => this.#policy);
-      // Spec 021 D8 (row 021-11): each Vitest instance in a local runner host when `squeal
-      // daemon` gives one, whose working directory is the root, so the daemon stays out of it;
-      // a host gone is replaced (D7).
-      const vitest = (await import("../runner-host/vitest-host.js")).vitestInstances(
-        this.options.runnerHost,
-        this.#version,
-        createVitestAdapter,
-      );
-      // Spec 021 D20 (row 021-26): a local runner host with no call for this long closes. The
-      // user config's minutes win over the project's; the default is the machine's, read once.
-      const idleMs = this.#hostIdleMs();
-      const around =
-        this.options.ownsProcess && !vitest.hosted
-          ? inRootWhileRunning(root, this.opened.scratch)
-          : undefined;
-      // Spec 015 D8 (row 015-11, agreed with the coordinator): the runs Vitest makes with
-      // coverage on hand their payloads to the records' writer, made below once the runners
-      // opened. With no provider beside the running code, coverage stays off, with one note.
-      const provider = coverage.coverageProvider();
-      if (provider === null && coverage.coverageOn(this.#policy)) {
-        this.#note(coverage.PROVIDER_MISSING_NOTE);
-      }
-      // One object for every instance, so they share its coverage (row 015-70).
-      const vitestOptions = daemonVitestOptions({
-        root,
-        policy: () => this.#policy,
-        provider,
-        tempDir: this.opened.scratch.tempDir,
-        collected: (run) => this.#coverage?.collected(run),
-      });
-      // Each Vitest instance's workers carry the mark of its lane (001 D12, task 004-18).
-      const vitestInstance = (lane: string, maxWorkers?: number) => () =>
-        vitest.create({
-          ...vitestOptions,
-          note: (text) => this.#note(text),
-          optimizer: (projects) => this.#optimizerOff(projects),
-          childEnv: this.#children.envFor(lane),
-          ...(maxWorkers === undefined ? {} : { maxWorkers }),
-        });
-      // Spec 003 D7: one runner per configured or detected runner (`runsVitest`), so a
-      // project with neither keeps the "project without Vitest" failure note (001 D11).
-      // Decided here only: a reload reconciles the projects, not the runners (011 C10).
-      const vitestRunner = runnerModule.runsVitest(root, this.#policy)
-        ? runnerModule.createRecoveringRunner({
-            name: "vitest",
-            adapterVersion: VITEST_ADAPTER_VERSION,
-            create: vitestInstance("vitest"),
-            // Spec 011 C14 (rows 011-145, 011-329): the fast instance runs focused tiers.
-            traits: vitestTraits(),
-            onFailure: (text) =>
-              this.#note(`${text}; every check of this worktree is unknown until the config loads`),
-            onRecovered: () => this.#note("Vitest started after the config changed"),
-            around,
-            ...vitest.recovery,
-            // Lane instances keep their own close (D20.5): only the fast one closes when idle.
-            ...(vitest.hosted ? { idleMs } : {}),
-          })
-        : null;
-      // Spec 003 D7 as amended 2026-10-22 (row 005-79): a Vitest below the root that
-      // detection skips gets one note, read once here, off the hook path; a restart
-      // that finds the same directories writes none.
-      const vitestBelowRoot = runnerModule
-        .readVitestBelowRoot(root)
-        .then((dirs) => {
-          if (dirs.length === 0) return;
-          const text = runnerModule.vitestBelowRootNote(dirs);
-          const notes = readDaemonNotes(store, worktreeId);
-          if (notes.findLast((n) => n.topic === VITEST_BELOW_ROOT_TOPIC)?.text === text) return;
-          this.#note(text, undefined, undefined, VITEST_BELOW_ROOT_TOPIC);
-        })
-        .catch((error: unknown) =>
-          this.#log(`could not read the manifests below the root: ${message(error)}`),
-        );
-      // Spec 004 D2, 019 D3 (row 019-12): a group lane's own Vitest instance, made per pass of
-      // the lane with the group's `maxWorkers`, or `maxParallel` when more, so an idle tier's
-      // files run at once (task 004-34); the slow tier's takes `slow.maxWorkers` and
-      // `slow.maxParallel` so.
-      const laneVitest = (lane: string) => {
-        const group = vitestLaneGroup(this.#policy, lane);
-        const workers = laneInstanceWorkers(group);
-        const whose =
-          lane === `${SLOW_LANE_PREFIX}vitest`
-            ? "the slow tier's"
-            : `group ${group?.name ?? lane}:`;
-        return runnerModule.createRecoveringRunner({
-          name: "vitest",
-          adapterVersion: VITEST_ADAPTER_VERSION,
-          create: vitestInstance(lane, workers),
-          traits: vitestTraits(),
-          onFailure: (text) => this.#note(`${whose} ${text}`),
-          around,
-          ...vitest.recovery,
-        });
-      };
-      // Spec 011 C4 step 5 (row 011-269): a second fast instance for a tier beside a named wait's
-      // batch, `runner.tierSize` wide, made on its first run and closed once no batch is left.
-      const besideVitest = () =>
-        runnerModule.createRecoveringRunner({
-          name: "vitest",
-          adapterVersion: VITEST_ADAPTER_VERSION,
-          create: vitestInstance(`${BESIDE_LANE_PREFIX}vitest`, this.#policy.runner.tierSize),
-          traits: vitestTraits(),
-          onFailure: (text) => this.#note(`the tier beside a named wait's batch: ${text}`),
-          around,
-          ...vitest.recovery,
-        });
-      // Spec 021 D9, D12 (rows 021-13, 021-14): the remote lane the user names for this
-      // repository in remote.json, when its squeal.config.json allows one. Spec 026 D8 (row
-      // 026-11): every runner it names, and each tier, over one machine.
-      const { createDaemonRemote, vitestOver, vitestRemoteStart, withRemoteRelease } = await import(
-        "../runner-host/remote/daemon-lane.js"
-      );
-      const { healsOnRecovery } = await import("../not-run.js");
-      const { recordVerifiedMachine } = await import("../runner-host/remote/machine-record.js");
-      const remote = createDaemonRemote({
-        root,
-        commonDir,
-        version: this.#version,
-        launch: this.options.runnerHost,
-        policy: () => this.#policy,
-        // Review 0.1.623 B2: the summary line in its own row, which no other note evicts.
-        // Spec 026 D23.1 (row 026-52): the bound pool in its own row beside the summary.
-        note: (text, topic) =>
-          topic === REMOTE_SUMMARY_TOPIC
-            ? this.#remoteSummary(text)
-            : topic === REMOTE_POOL_TOPIC
-              ? this.#remoteSummary(text, "pool")
-              : this.#note(text, undefined, undefined, topic),
-        lastNote: (topic) =>
-          topic === REMOTE_SUMMARY_TOPIC
-            ? readRemoteSummary(store, worktreeId)
-            : topic === REMOTE_POOL_TOPIC
-              ? readRemotePool(store, worktreeId)
-              : readDaemonNotes(store, worktreeId).findLast((n) => n.topic === topic)?.text,
-        log: this.#log,
-        ...(this.options.env === undefined ? {} : { env: this.options.env }),
-        // Spec 026 D9 (row 026-13): a proven remote run's records, mapped there, stored as ours.
-        remoteCoverage: (runId, testFile, record) =>
-          this.#coverage?.recordMapped(runId, testFile, record),
-        // Row 026-38 (#304; review 0.1.662 B1): a remote run's proof weighs what its keys keep.
-        provenObserved: async (observed) =>
-          (await this.#loop?.scheduler.provenObserved?.(observed)) ?? observed.paths,
-        // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
-        // files left unknown by that outage so they heal automatically.
-        onRecovered: () => {
-          void this.#loop?.scheduler
-            .requeueUnknown?.(healsOnRecovery)
-            .then((count) => {
-              if (count > 0) this.#log(`remote recovery: re-queued ${count} unknown test file(s)`);
-            })
-            .catch((error: unknown) =>
-              this.#log(`remote recovery: could not re-queue unknown files: ${message(error)}`),
-            );
-        },
-        // Spec 026 D26.1 (row 026-65): the machine a remote-key connect verified, for the clone.
-        onVerifiedMachine: (pool, machine) => {
-          try {
-            recordVerifiedMachine(store, pool, machine, this.#now());
-          } catch (error) {
-            this.#log(`remote ${pool.name}: verified machine not recorded: ${message(error)}`);
-          }
-        },
-        // Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one; the owed work runs.
-        onBound: () => runnerGate.remoteBound(),
-        // Spec 026 D29.3 (row 026-70): the dormant line names the recorded machine under remote-key.
-        machineRecords: store,
-      });
-      this.#adoptRemote(remote);
-      // Spec 026 D14.2 (row 026-44): a dormant remote shuts every runner until a wake.
-      runnerGate.attachRemote(remote);
-      const onRemote = remote === null ? {} : { remote: remote.wrap };
-      // Spec 021 D8 (row 021-12): node:test and pytest in local runner hosts, as Vitest.
-      const host = this.#processHost();
-      // Spec 027 D5 (row 027-06): consented container projects in their managed containers.
-      const inContainers = this.#containerWiring(
-        storePaths(commonDir).dir,
-        storePaths(commonDir).runsDir,
-        idleMs,
-      );
-      // Spec 026 D27, D28.1 (row 026-68): a dormant worktree lists on this machine with hosts
-      // of its own, never the shared runners, gates or lanes below.
-      this.#listing = await this.#dormantListing(remote, host, (signal) =>
-        vitest.create(
-          {
-            ...vitestOptions,
-            // D27.5: what the listing's adapter tells goes to the log, no note.
-            note: this.#log,
-            optimizer: (projects) => this.#optimizerOff(projects),
-            childEnv: this.#children.envFor("vitest"),
-          },
-          // D27.4 (review 0.1.680): the listing's deadline or abort ends a host still starting.
-          signal,
-        ),
-      );
-      // Row 011-78 (011 C10, *Projects at a reload*), row 011-451: one loop over the listed kinds.
-      const { createListedRunnerSets } = await import("./process-runners.js");
-      const commonRunners = {
-        root,
-        host,
-        idleMs,
-        tempDir: this.opened.scratch.tempDir,
-        childEnv: this.#children.env,
-        tierSize: () => this.#policy.runner.tierSize,
-        note: (text: string, topic?: string) => this.#note(text, undefined, undefined, topic),
-        ...onRemote,
-        ...inContainers,
-      };
-      const stateDir = storePaths(commonDir).dir;
-      const runnerCoverage = {
-        enabled: () => coverage.coverageOn(this.#policy),
-        children: () => this.#policy.coverage.children,
-        collected: (run: Parameters<CoverageWriter["collected"]>[0]) =>
-          this.#coverage?.collected(run),
-      };
-      const listedSets = createListedRunnerSets(() => this.#policy, {
-        "node-test": (projects) =>
-          nodeTest.createNodeTestRunnerSet(projects, {
-            ...commonRunners,
-            // Spec 023 D7.3 (row 023-40c, T2): a commit daemon's node:test adapters stay in this
-            // process, so they tell their incomplete static closures to its asks.
-            ...this.#commitClosures(host),
-            inputs: () => this.#policy.inputs,
-            coverage: runnerCoverage,
-          }),
-        pytest: (projects) =>
-          pytest.createPytestRunnerSet(projects, {
-            ...commonRunners,
-            stateDir,
-            latestNote: (topic) =>
-              readDaemonNotes(store, this.opened.worktreeId).findLast((n) => n.topic === topic)
-                ?.text,
-          }),
-        jest: (projects) =>
-          jest.createJestRunnerSet(projects, {
-            ...commonRunners,
-            stateDir,
-            observe: () => this.#policy.observe.runtimeInputs,
-            coverage: runnerCoverage,
-          }),
-      });
-      // Spec 026 D8.1: the runner's own lane sends its edit and background tiers; each slow or
-      // group lane, and a tier beside a named wait's batch, gets a remote host of its own per
-      // pass, started as a local instance of its lane would be.
-      const vitestLanes = (fast: RecoveringRunner) =>
-        vitestOver(remote, {
-          fast,
-          lane: laneVitest,
-          beside: besideVitest,
-          start: (lane) =>
-            vitestRemoteStart({
-              ...vitestOptions,
-              note: (text) => this.#note(text),
-              childEnv: this.#children.envFor(lane),
-              ...instanceWorkers(lane),
-            }),
-        });
-      const instanceWorkers = (lane: string): { maxWorkers?: number } => {
-        const workers = lane.startsWith(BESIDE_LANE_PREFIX)
-          ? this.#policy.runner.tierSize
-          : laneInstanceWorkers(vitestLaneGroup(this.#policy, lane));
-        return workers === undefined ? {} : { maxWorkers: workers };
-      };
-      // Row 011-69: each run, of any lane, is a tier the idle GC waits for and,
-      // row 021-29, after whose end the busy GC looks at the heap.
-      const runner = this.#idleGc.track(
-        afterEachRun(
-          withRunGroups(
-            withRemoteRelease(
-              createCompositeRunner(
-                vitestRunner === null ? [] : [vitestLanes(vitestRunner)],
-                listedSets,
-                runnerGate,
-              ),
-              remote,
-            ),
-            {
-              requests: this.#atRun,
-              record: this.#runGroups,
-              note: ({ text, stopped }) => this.#note(text, stopped),
-            },
-          ),
-          this.#children,
-          ({ text, stopped }) => this.#note(text, stopped),
-        ),
-      );
-      this.#vitest = vitestRunner;
-      this.#runner = runner;
-      await Promise.all([
-        ...(await openedAtStart(
-          () => awaitsInstall(root),
-          vitest.hosted ? null : vitestRunner,
-          host,
-          listedSets,
-          runnerGate.shut("vitest"),
-        )),
-        vitestBelowRoot,
-      ]);
+      const runners = assembleRunners(this.#assemblyHost());
+      this.#runners = runners;
+      const { loop: forLoop, provider } = await runners.opened;
       if (this.#phase === "stopping" || this.#stopRequested) return;
       const format = await readObjectFormat(root);
       // Row 015-45: the writer and the coverage step keep to one half of the main thread together.
@@ -1378,9 +933,7 @@ class Daemon {
         root,
         worktreeId,
         store,
-        runner,
-        runnerGate,
-        ...this.#listingOption(),
+        ...forLoop,
         // Row 015-12: stored results nudge the coverage step; nothing while coverage is off.
         sink: afterResults(createStateSink(store, { now: this.#now }), () => code.soon()),
         policy: this.#policy,
@@ -1544,7 +1097,7 @@ class Daemon {
         watch: true,
         call: async (loop, request) => {
           // A runner that never started gets another chance before the checkpoint is planned.
-          this.#vitest?.retry();
+          this.#runners?.retryVitest();
           return loop.scheduler.requestFullSuite(request);
         },
       },
@@ -1651,7 +1204,7 @@ class Daemon {
         call: async () => {
           await this.#starting;
           return (
-            (await this.#remoteLane?.sleepRemote()) ?? {
+            (await this.#runners?.sleepRemote()) ?? {
               kind: "none",
               reason: "this worktree's daemon has no remote lane",
             }
@@ -1795,15 +1348,6 @@ class Daemon {
     )();
   }
 
-  /** What the newest Vitest instance's config turns the optimizer on in (D4, task 001-181). */
-  #optimizerOff(projects: readonly string[]): void {
-    try {
-      recordOptimizerOff(this.opened.store, this.opened.worktreeId, projects);
-    } catch (error) {
-      this.#log(`could not record the optimizer note: ${String(error)}`);
-    }
-  }
-
   /**
    * `stopped`, a stop's processes, goes beside the text for status to fold by
    * (task 001-255); `exitOf`, this daemon's incarnation, on its shutdown's
@@ -1853,84 +1397,6 @@ class Daemon {
   }
 
   /**
-   * Spec 026 D12.1 (review 0.1.623 B2): the remote's summary line, kept in
-   * its own row (`writeRemoteSummary`); an empty one removes it. Spec 026
-   * D23.1 (row 026-52): `pool`, the bound pool's name in its row beside it
-   * (`writeRemotePool`).
-   */
-  #remoteSummary(text: string, row: "summary" | "pool" = "summary"): void {
-    if (text !== "" && row === "summary") this.#log(text);
-    try {
-      const write = row === "summary" ? writeRemoteSummary : writeRemotePool;
-      write(this.opened.store, this.opened.worktreeId, text);
-    } catch (error) {
-      this.#log(`could not persist the remote's ${row} (${text}): ${String(error)}`);
-    }
-  }
-
-  /**
-   * Spec 026 D25.2, D27, D28.2 (row 026-68): the dormant listing the
-   * scheduler gets, over adapters of its own: Vitest through `vitest` when
-   * the daemon runs it, node:test through `localNodeTestAdapter`. `null`
-   * with no remote, an eager entry or `listWhenDormant: false`.
-   */
-  async #dormantListing(
-    remote: DaemonRemote | null,
-    host: { readonly launch: RunnerHostLaunch; readonly version: string } | undefined,
-    vitest: (signal: AbortSignal) => Promise<RunnerAdapter>,
-  ): Promise<DormantListingWiring | null> {
-    if (remote === null) return null;
-    const { root, commonDir, worktreeId, store } = this.opened;
-    const [{ createDormantListing }, { dormantListingFor, remoteStackOf }, nodeTest, runner] =
-      await Promise.all([
-        import("./dormant-listing.js"),
-        import("./dormant-listing-wiring.js"),
-        import("./node-test-runners.js"),
-        import("./runner.js"),
-      ]);
-    return dormantListingFor({
-      found: remoteStackOf(root, commonDir, this.options.env),
-      store,
-      squealVersion: this.#version,
-      exit: this.#listingExit.signal,
-      log: this.#log,
-      list: () =>
-        createDormantListing({
-          policy: () => this.#policy,
-          ...(runner.runsVitest(root, this.#policy) ? { vitest } : {}),
-          nodeTest: (project, signal) =>
-            nodeTest.localNodeTestAdapter(
-              project,
-              {
-                root,
-                tempDir: this.opened.scratch.tempDir,
-                childEnv: this.#children.env,
-                tierSize: () => this.#policy.runner.tierSize,
-                inputs: () => this.#policy.inputs,
-                note: this.#log,
-                ...(host === undefined ? {} : { host }),
-              },
-              signal,
-            ),
-          permitDir: slowSlotDir(this.options.env),
-          owner: { pid: process.pid, worktreeId },
-          log: this.#log,
-        }),
-    });
-  }
-
-  /** The scheduler's `dormantListing` option (D28.1), when the daemon offers one. */
-  #listingOption(): { readonly dormantListing?: DormantListingCall } {
-    return this.#listing === null ? {} : { dormantListing: this.#listing.call };
-  }
-
-  /** Review 0.1.623 B1: `remote` kept; an exit that began during the start aborts its acquire. */
-  #adoptRemote(remote: DaemonRemote | null): void {
-    this.#remoteLane = remote;
-    if (this.#exit !== null) remote?.beginExit();
-  }
-
-  /**
    * Spec 001 D10 and the review's shutdown order: `loop.close()` (waits for
    * the tier in flight, abandons the open checkpoint; cancels it after a
    * stop or a step-down, `#cancelTiers`), `runner.close()`, what
@@ -1945,7 +1411,7 @@ class Daemon {
   #shutdown(reason: DaemonExitReason, code: 0 | 1, text: string): Promise<DaemonExit> {
     this.#exit ??= (async () => {
       // Review 0.1.623 B1: before the waits below, so a remote acquire in flight holds none of them.
-      this.#remoteLane?.beginExit();
+      this.#runners?.beginExit();
       // Row 026-37: the start's prune ends here; the exit waits for none of its releases.
       this.#pruning.abort();
       // Spec 026 D27.4 (row 026-68): a dormant listing in flight ends; its close is awaited below.
@@ -1969,9 +1435,9 @@ class Daemon {
       await this.#step("coverage.close", () => this.#coverage?.close());
       // Spec 021 D22.2: a daemon stopped on purpose lets the store process go now if it was the last.
       await this.#step("relay.close", () => this.#relay?.close(LEAVING.has(reason)));
-      await this.#step("runner.close", () => this.#runner?.close());
+      await this.#step("runner.close", () => this.#runners?.closeRunner());
       // Row 026-68: the listing's hosts closed and its permit released (bounded, D27.4).
-      await this.#step("dormant listing", () => this.#listing?.idle());
+      await this.#step("dormant listing", () => this.#runners?.idleListing());
       await this.#step("escaped children", async () => {
         const stop = await this.#children.atExit();
         if (stop !== null) this.#note(stop.text, stop.stopped);
@@ -2069,36 +1535,4 @@ class Daemon {
       this.#log(`shutdown: ${name} failed: ${message(error)}`);
     }
   }
-}
-
-/**
- * The runners a daemon opens as it starts, all in this process. Task 001-100:
- * while no dependencies are installed nothing loads Vitest, so the first call
- * after the install imports it from the worktree's own `node_modules`. The
- * node:test graphs build here too, off the hook path (review wave 1,
- * inputs). Spec 021 D20.1 (row 021-26): a runner in a local runner host
- * (`host`, and a hosted Vitest passed as `null`) starts on its first call.
- * Spec 026 D1.2 (review 0.1.616 B1): a deferred Vitest (`vitestDeferred`)
- * starts on its first call too, which an explicit request makes.
- */
-export async function openedAtStart(
-  installing: () => Promise<boolean>,
-  vitest: RecoveringRunner | null,
-  host: unknown,
-  sets: readonly { members(): readonly RecoveringRunner[] }[],
-  vitestDeferred = false,
-): Promise<Promise<boolean>[]> {
-  const later = vitest === null || vitestDeferred || (await installing());
-  const opened = later ? [] : [vitest.open()];
-  if (host !== undefined) return opened;
-  return [...opened, ...sets.flatMap((set) => set.members().map((runner) => runner.open()))];
-}
-
-/** Review 0.1.644 N1: the container projects `policy` configures, by runner. */
-function activeContainerProjects(policy: Policy): ActiveContainerProject[] {
-  return listedKinds(policy).flatMap((runner) =>
-    projectsOf(policy, runner).flatMap((p) =>
-      p.container === undefined ? [] : [{ runner, project: p.name, target: p.container }],
-    ),
-  );
 }
