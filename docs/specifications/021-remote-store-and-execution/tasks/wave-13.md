@@ -1,0 +1,12 @@
+# Wave 13: the store openers, pins and the race reproduced (lane H, coordinator 4d1edd02)
+
+Design: `specifications/021-remote-store-and-execution/research/opener-drifts.md`. Rules: read `squeal status --wait 60000 <test path>`; no full suite; every direct `pnpm exec vitest run <path>` with `timeout 300`; no `pnpm run build`; `pnpm exec biome check <paths>` and `pnpm exec tsc --noEmit -p .` clean; one commit `test(021-42): ...`; do not edit `docs/board*`.
+
+## W1, row 021-42: opener pins and the corrupt-cache race
+
+Use /worker. Shape: pins, no file under `src/` changes. Own: new `test/store/opener-settings.test.ts`, `test/code/pass/corrupt-race.test.ts`, `test/lint/pass/corrupt-race.test.ts`.
+1. `opener-settings.test.ts`, first edit: a `describe.each` over `openStore` (`src/core/store/open.ts`), `openCodeStore` (`src/core/code/store/open.ts`), `openLintStore` (`src/core/lint/store/open.ts`) on a temp common dir, policy on (see `test/code/store.test.ts`, `test/lint/store.test.ts` for options). Read `PRAGMA journal_size_limit`, `cache_size`, `temp_store`, `synchronous` on each opened connection (`connectionOf` in `test/daemon/store-upkeep.test.ts:63` shows how) and assert today's values, the drifts as they are (code and lint: no journal limit; lint: SQLite's default cache and temp store), each with a comment naming row 021-43 or 021-44 that will flip it.
+2. Same file: a `create: false` open of a current code store and of a current lint store writes nothing and takes no lock: a second connection's `PRAGMA data_version` does not change across the open, the file's bytes and its `-wal` size are unchanged, and the second connection can `BEGIN IMMEDIATE` while the first is open.
+3. `corrupt-race.test.ts` (code), first edit: two code passes on one clone (`daemonPass`, `test/code/pass/helpers.ts`; see "deletes a corrupt code store", `test/code/pass/lifecycle.test.ts:95`), the file corrupt; pass A's `log` callback, on the "was corrupt" line, runs pass B to the end (B deletes, recreates, writes its count). Then A goes on. Assert today's outcome: B's count is not in the file afterwards (a fresh `openCodeStore` read). If B's write survives, the race does not reproduce: stop, keep the test asserting what you saw, and say so in your final message.
+4. The same for the lint pass (`src/core/lint/pass/index.ts:63`, its tests under `test/lint/pass/`).
+Done when the three files pass and your final message states whether the race reproduced for each cache.

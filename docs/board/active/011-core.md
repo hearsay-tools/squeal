@@ -109,3 +109,14 @@ Spec: `specifications/011-core/spec.md`. Sections referenced as C1 to C14; a 001
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
+
+### Harness traits and one before-tool step (the human, 2026-12-01, task 8e9f68fe; evidence `specifications/011-core/research/architecture-recount-2026-12-01.md`, "Hook moments"; design `specifications/011-core/research/harness-traits.md`; term in `GLOSSARY.md`; coordinator 4d1edd02, lane H)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 011-469 before-tool pins | running (wave 135 W1, brief `tasks/wave-135.md`); approved (the human, 2026-12-01, task 8e9f68fe: "Build as before") | Tests only: the five adapters' before-tool moments pinned at their entry points (deny text and CLI command, turn resume, Pi's narrow scope, shell tool names and cwd sources, clock reads, read order) | `test/harness/before-tool-pins.test.ts` passes on today's code |
+| 011-470 Stop, record and registration pins | running (wave 135 W2, brief `tasks/wave-135.md`); approved (the human, 2026-12-01, task 8e9f68fe: "Build as before") | Tests only: OpenCode's Stop decides required checks itself with no record wait; the waiting-entry record's bytes; registration sources (Pi reload, Antigravity sweep, Pi skill); OpenCode's prompt answer; read-only tool lists | the four new test files pass on today's code |
+| 011-471 harness traits | planned (after 011-469, 011-470); approved (the human, 2026-12-01, task 8e9f68fe: "Build as before") | `HarnessTraits` stated once per adapter on `HookDeps.harness`; no harness name as a switch in `src/harness/shared` or `src/core`; OpenCode stops passing `"pi"` | 011-469 and 011-470 unchanged; `names-no-harness.test.ts` passes and can fail |
+| 011-472 one before-tool step | planned (after 011-471); approved (the human, 2026-12-01, task 8e9f68fe: "Build as before") | `src/harness/shared/before-tool.ts` in place of five copies; Pi's scope as a trait | 011-469 unchanged |
+| 011-473 Pi's registration at start merged | planned (after 011-471); approved (the human, 2026-12-01, task 8e9f68fe: "Build as before") | `pi/session.ts` calls the shared `registerAtStart`; `reload` kept | 011-470 P4 and the session tests unchanged |
+| 011-474 OpenCode's prompt opens the store once; its continued idle through the delivery | planned (after 011-471); approved (the human, 2026-12-01, task 8e9f68fe: "Build as before") | `bridge.ts` `prompt`, `bridge-turn.ts` `endTurn`, `EndTurnOptions` | 011-470 P5 and `opencode/turn.test.ts` unchanged |

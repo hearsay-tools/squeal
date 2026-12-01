@@ -233,3 +233,9 @@ _Avoid_: wake (alone, that is the time a part of the scheduler next looks), catc
 **Report merge**:
 How the reports of a run's parts become one run report, by one rule per report field. A part is the share of a tier that one runner, or one machine, ran.
 _Avoid_: combined report (when you mean the rules), merge (when you mean only the function)
+
+## Hooks
+
+**Harness traits**:
+What an agent harness's adapter states, once, about its hook moments: whether it has a waiting Stop entry and whether that entry leaves a record the first Stop must find, whether a registration's text carries the primer, whether it ships the squeal skill, its edit, read-only and shell tool names, and which tool calls open the store before they run. The shared hook code reads these and never a harness's name.
+_Avoid_: harness flags, harness kind (a harness is not one of a closed set of kinds the core switches on), runner traits (the scheduling facts of a test runner)
