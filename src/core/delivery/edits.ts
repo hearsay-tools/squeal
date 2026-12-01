@@ -66,7 +66,7 @@ export const editsRow = defineRow({
     if (!isRecord(stored) || typeof stored.since !== "number") return null;
     return { since: stored.since, said: stored.said === true };
   },
-  stored: (value) => (value === null ? null : { since: value.since, said: value.said }),
+  stored: (value) => value,
   clear: "write",
 });
 

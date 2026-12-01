@@ -36,7 +36,7 @@ export const registrationOwedRow = defineRow({
   key: registrationOwedMetaKey,
   parse: (stored): OwedRegistration | null =>
     isRecord(stored) && typeof stored.primer === "boolean" ? { primer: stored.primer } : null,
-  stored: (value) => (value === null ? null : { primer: value.primer }),
+  stored: (value) => value,
   clear: "if-present",
 });
 

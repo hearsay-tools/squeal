@@ -32,3 +32,12 @@
 | `registeredLeft` | `src/core/delivery/registered.ts` | own writer (`defineOwnRow`, `holds` via `readAll`) | n/a | own writer (`writeParked`) |
 | `registeredKeys` | `src/core/state/before-edits.ts` | own writer (`defineOwnRow`, `holds` via `read(store, worktreeId).slots`) | n/a | own writer (`recordRegisteredKeys`) |
 | `testCommandDenied` | `src/core/delivery/test-command-denied.ts` | `number \| null` (`null`) | `"if-present"` | none |
+
+## Repair after review 0.1.712 (coordinator, 2026-12-01)
+
+Review `../../reviews/0.1.712.md` FAIL, B1 and B2. Both are about a stored value the parser of a row does not read, or a value a writer was handed in another key order: nothing a released writer emits today, and a difference all the same.
+
+- B1: `isLeaving` and `testCommandDenied` ask again whether the slot is present (`readStored(...) !== undefined`), as before the row: any stored value is a mark, also one this release cannot read. Two more raw reads beside `turn`'s three; each is one slot read, as before.
+- B2: `viewMarkRow.stored` hands the value on as given. The same change in `editsRow`, `registrationOwedRow` and `leavingRow`, which rebuilt their object too: their callers build the object in the rebuilt order today, so no trace or byte differed, but the row's contract is the bytes of the writer.
+- `registeredRow.stored` (the bare-number form of `stored()`), `countsOwedRow.stored` and `holdToldRow.stored` are today's expressions moved, not rebuilt objects.
+- Pins: `test/delivery/session-rows/stored-as-given.test.ts`, four cases, each failing on the candidate before the repair.

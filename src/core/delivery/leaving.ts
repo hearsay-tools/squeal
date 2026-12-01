@@ -2,7 +2,7 @@ import { isRecord } from "../fs/json.js";
 import type { EpochMs, WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readRow, writeRow } from "./session-rows/io.js";
+import { readStored, writeRow } from "./session-rows/io.js";
 import { CLEAR, defineRow } from "./session-rows/row.js";
 import { readAll } from "./slots.js";
 
@@ -32,7 +32,7 @@ export const leavingRow = defineRow({
   key: leavingMetaKey,
   parse: (stored): LeavingMark | null =>
     isRecord(stored) && typeof stored.at === "number" ? { at: stored.at } : null,
-  stored: (value) => (value === null ? null : { at: value.at }),
+  stored: (value) => value,
   clear: "if-present",
 });
 
@@ -43,7 +43,8 @@ export function markLeaving(store: Store, consumer: Consumer, at: EpochMs | null
 
 /** Whether `consumer` is marked leaving. Reads only. */
 export function isLeaving(store: Store, consumer: Consumer): boolean {
-  return readRow(store, consumer, leavingRow) !== null;
+  // Any stored value is a mark, also one this release cannot read (review 0.1.712 B1).
+  return readStored(store, consumer, leavingRow) !== undefined;
 }
 
 /** When each marked consumer of `worktreeId` was marked, by slot. */

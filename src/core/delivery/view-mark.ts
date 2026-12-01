@@ -52,7 +52,8 @@ export const viewMarkRow = defineRow({
     isRecord(stored) && typeof stored.mark === "number" && typeof stored.at === "number"
       ? { mark: stored.mark, at: stored.at }
       : null,
-  stored: (value) => (value === null ? null : { mark: value.mark, at: value.at }),
+  // The value as the writer built it: its bytes are the caller's (review 0.1.712 B2).
+  stored: (value) => value,
   clear: "if-present",
 });
 

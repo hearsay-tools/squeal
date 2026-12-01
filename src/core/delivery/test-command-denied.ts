@@ -1,7 +1,7 @@
 import type { WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readRow, writeRow } from "./session-rows/io.js";
+import { readStored, writeRow } from "./session-rows/io.js";
 import { defineRow } from "./session-rows/row.js";
 
 /*
@@ -26,7 +26,8 @@ export const testCommandDeniedRow = defineRow({
 
 /** Whether `consumer` was denied a test command before. */
 export function testCommandDenied(store: Store, consumer: Consumer): boolean {
-  return readRow(store, consumer, testCommandDeniedRow) !== null;
+  // Any stored value is a deny, also one this release cannot read (review 0.1.712 B1).
+  return readStored(store, consumer, testCommandDeniedRow) !== undefined;
 }
 
 /** Records that `consumer` was denied a test command at `revision`. Call inside a transaction. */
