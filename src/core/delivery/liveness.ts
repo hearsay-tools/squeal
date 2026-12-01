@@ -20,7 +20,8 @@ import type { KnownState } from "../types/state.js";
 import type { DaemonLiveness, StatusHeader } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
-import { readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
 
 // Row 011-293: the heartbeat rule, the told start and the rest are daemon presence's (`presence/`).
 export type { ToldLiveness } from "../presence/told.js";
@@ -114,17 +115,25 @@ export function livenessMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("livenessTold", worktreeId);
 }
 
+export const livenessToldRow = defineRow({
+  name: "livenessTold",
+  key: livenessMetaKey,
+  parse: readTold,
+  stored: (value) => value,
+  clear: "write",
+});
+
 /**
  * Liveness last told to `consumer` (`readTold`). A consumer registered before
  * liveness was tracked was told nothing, which read as a validating daemon: `alive`.
  */
 export function toldLiveness(store: Store, consumer: Consumer): ToldLiveness {
-  return readTold(readSlot(store, livenessMetaKey(consumer.worktreeId), consumer));
+  return readRow(store, consumer, livenessToldRow);
 }
 
 /** Records what `consumer` was told; `null` forgets it. Call inside a transaction. */
 export function tellLiveness(store: Store, consumer: Consumer, told: ToldLiveness | null): void {
-  writeSlot(store, livenessMetaKey(consumer.worktreeId), consumer, told);
+  writeRow(store, consumer, livenessToldRow, told === null ? CLEAR : told);
 }
 
 /** `header` with a start its consumer was told of (`withToldStart`). */
@@ -166,13 +175,20 @@ export function revisionMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("revisionTold", worktreeId);
 }
 
+export const revisionToldRow = defineRow({
+  name: "revisionTold",
+  key: revisionMetaKey,
+  parse: (stored): RevisionNumber | null => (typeof stored === "number" ? stored : null),
+  stored: (value) => value,
+  clear: "write",
+});
+
 /** The revision last told to `consumer`; `null` when none was recorded (registered by 0.1.8 or older). */
 export function toldRevision(store: Store, consumer: Consumer): RevisionNumber | null {
-  const told = readSlot(store, revisionMetaKey(consumer.worktreeId), consumer);
-  return typeof told === "number" ? told : null;
+  return readRow(store, consumer, revisionToldRow);
 }
 
 /** Records the revision `consumer` was told about; `null` forgets it. Call inside a transaction. */
 export function tellRevision(store: Store, consumer: Consumer, revision: RevisionNumber | null) {
-  writeSlot(store, revisionMetaKey(consumer.worktreeId), consumer, revision);
+  writeRow(store, consumer, revisionToldRow, revision === null ? CLEAR : revision);
 }
