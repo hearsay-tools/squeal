@@ -6,6 +6,7 @@ Rules for every worker:
 
 - You are new to this repository. Read `CLAUDE.md`, `docs/styleguide.md`, `GLOSSARY.md` ("Not-run reason", "Run placement") and the two design files first. Then read the files your row names before you edit them.
 - This is a restructuring. No sentence a user or an agent reads changes, byte for byte; no exit code, JSON shape or key changes. If your row cannot hold without such a change, stop and ask the coordinator before you change it.
+  - One exception, row 026-79's own purpose (amended 2026-12-01 on the reviewer's question; the row's Done-when on the board states it): a record written from now on for a failure that is not a not-run reason, whose sentence quotes a not-run sentence, reads no reason. Status then gives that file the next step of an ordinary runner failure, where the sentence reader gave it an outage's next step (`squeal retry` asking the remote again). Nothing else a reader sees changes, and a record of a release before this row reads as before.
 - Test first: the failing test your row names comes before its code.
 - Change no existing test assertion and delete no existing test. A new assertion goes beside the old ones.
 - Do not edit `docs/`. Do not run `pnpm run build` and do not commit `plugins/*/dist`. No key-format change: `timeout 300 pnpm exec vitest run test/keys/key-format.test.ts` stays green without a raise. If it fails, stop and tell the coordinator which line it names.
