@@ -1,7 +1,9 @@
 import type { WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readAll, slot, writeSlot } from "./slots.js";
+import { writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
+import { readAll, slot } from "./slots.js";
 
 /*
  * The Squeal version of the hook each consumer registered with (task
@@ -18,9 +20,17 @@ export function versionMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("consumerVersion", worktreeId);
 }
 
+export const consumerVersionRow = defineRow({
+  name: "consumerVersion",
+  key: versionMetaKey,
+  parse: (stored): string | null => (typeof stored === "string" ? stored : null),
+  stored: (value) => value,
+  clear: "write",
+});
+
 /** Records the version `consumer` registered with; `null` forgets it. Call inside a transaction. */
 export function recordVersion(store: Store, consumer: Consumer, version: string | null): void {
-  writeSlot(store, versionMetaKey(consumer.worktreeId), consumer, version);
+  writeRow(store, consumer, consumerVersionRow, version === null ? CLEAR : version);
 }
 
 /**
