@@ -12083,7 +12083,11 @@ var CODE_LISTED_MAX = 5;
 var CODE_NOT_JUDGED_MAX = 3;
 
 // src/core/code/gate/rule.ts
-var UNRUN_GAPS = ["not-prepared", "not-finished"];
+var UNRUN_GAPS = [
+  "in-container",
+  "not-prepared",
+  "not-finished"
+];
 var UNRUN = new Set(UNRUN_GAPS);
 
 // src/core/code/crap/seed.ts
@@ -14034,7 +14038,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.708";
+  if (true) return "0.1.709";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

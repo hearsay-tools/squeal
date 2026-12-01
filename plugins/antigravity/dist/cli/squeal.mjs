@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.708";
+  if (true) return "0.1.709";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -23122,7 +23122,11 @@ var init_rule = __esm({
   "src/core/code/gate/rule.ts"() {
     "use strict";
     init_score();
-    UNRUN_GAPS = ["not-prepared", "not-finished"];
+    UNRUN_GAPS = [
+      "in-container",
+      "not-prepared",
+      "not-finished"
+    ];
     UNRUN = new Set(UNRUN_GAPS);
     PASS = { state: "pass", gap: null };
     VIOLATION = { state: "violation", gap: null };
@@ -115387,7 +115391,7 @@ init_compare();
 init_json();
 
 // src/core/code/gate/types.ts
-var QUALITY_POLICY_VERSION = 4;
+var QUALITY_POLICY_VERSION = 5;
 var GATE_REPORT_FORMAT = "squeal-code-gate/1";
 var EXCEPTIONS_FORMAT = "squeal-code-exceptions/1";
 var GATE_RUNNERS = ["vitest", "node-test"];
@@ -115764,7 +115768,6 @@ function runsOf(evidence, durationsMs) {
     const from = sourcesOf(files6);
     const refused = refusedOf(evidence.refused ?? [], runner, files6);
     const children = childFilesOf(files6);
-    const prepare2 = runner === "node-test" ? preparesOf(evidence) : null;
     const estimate2 = evidence.estimates?.find((e) => e.runner === runner);
     const log = evidence.logs?.find((l) => l.runner === runner)?.path;
     const notStarted2 = sorted3(
@@ -115785,7 +115788,7 @@ function runsOf(evidence, durationsMs) {
         ...from === null ? {} : { from },
         ...refused === null ? {} : { refused },
         ...children === null ? {} : { children },
-        ...prepare2 === null ? {} : { prepare: prepare2 },
+        ...runner === "node-test" ? entriesOf7(evidence) : {},
         ...estimate2 === void 0 ? {} : { estimate: withoutRunner(estimate2) },
         ...overBudget.length === 0 ? {} : { overBudget: sorted3(overBudget) },
         ...retried === null ? {} : { retried },
@@ -115803,11 +115806,24 @@ var withoutRunner = ({ seconds: seconds7, files: files6, known: known4, width, l
   // Row 020-57: the host's load scaled `seconds`; `load.unscaled` keeps the stored durations' own.
   ...load === void 0 ? {} : { load }
 });
-var unfinished2 = (f) => !f.completed && f.notPrepared !== true && f.overBudget !== true;
+var unfinished2 = (f) => !f.completed && f.notPrepared !== true && f.overBudget !== true && f.inContainer === void 0;
+function entriesOf7(evidence) {
+  const prepare2 = preparesOf(evidence);
+  const inContainer = containersOf2(evidence);
+  return {
+    ...prepare2 === null ? {} : { prepare: prepare2 },
+    ...inContainer === null ? {} : { inContainer }
+  };
+}
 function preparesOf(evidence) {
   const runs2 = evidence.prepares ?? [];
   if (runs2.length === 0) return null;
   return [...runs2].map((run10) => ({ ...run10, notRun: [...run10.notRun].sort(compare) })).sort((a, b) => compare(a.project, b.project));
+}
+function containersOf2(evidence) {
+  const holds5 = evidence.containers ?? [];
+  if (holds5.length === 0) return null;
+  return [...holds5].map((hold) => ({ ...hold, notRun: [...hold.notRun].sort(compare) })).sort((a, b) => compare(a.project, b.project));
 }
 function sourcesOf(files6) {
   if (files6.every((f) => f.from === void 0)) return null;
@@ -115974,6 +115990,7 @@ function standing2(file, path, blob) {
   const record2 = file.completed ? file.record : null;
   if (record2 === null) {
     if (loads2 === false) return { kind: "none" };
+    if (file.inContainer !== void 0) return { kind: "missing", gap: "in-container" };
     if (file.notPrepared === true) return { kind: "missing", gap: "not-prepared" };
     return { kind: "missing", gap: file.completed ? "no-record" : "not-finished" };
   }
@@ -116480,6 +116497,34 @@ init_runtime2();
 import { mkdtempSync as mkdtempSync8, rmSync as rmSync18 } from "node:fs";
 import { tmpdir as tmpdir9 } from "node:os";
 import { join as join93 } from "node:path";
+
+// src/core/code/gate/container.ts
+init_text();
+async function heldInContainer(picked, at2) {
+  const known4 = /* @__PURE__ */ new Map();
+  const unheld = [];
+  const containers = [];
+  for (const pick of picked) {
+    const { project } = pick.runner;
+    const target = project?.container;
+    if (project === void 0 || target === void 0) {
+      unheld.push(pick);
+      continue;
+    }
+    if (pick.run.length === 0) continue;
+    at2.note(
+      `node:test project ${JSON.stringify(project.name)} runs in container target ${JSON.stringify(target)}: the gate does not run its ${plural(pick.run.length, "selected test file")} on this machine`
+    );
+    const notRun = [];
+    for (const ref3 of pick.run) {
+      const evidence = await evidenceOf5(pick.runner, ref3, null, /* @__PURE__ */ new Map(), at2.children);
+      known4.set(ref3, { ...evidence, inContainer: target });
+      notRun.push(ref3.path);
+    }
+    containers.push({ project: project.name, target, notRun });
+  }
+  return { known: known4, unheld, containers };
+}
 
 // src/core/code/gate/events.ts
 function hears(tell, kind) {
@@ -117035,6 +117080,7 @@ async function storedOf2(picked, options) {
   if (stored3 === void 0) return known4;
   for (const { runner, run: chosen } of picked) {
     if (chosen.length === 0) continue;
+    if (runner.project?.container !== void 0) continue;
     if (runner.project !== void 0 && declaresPrepare(runner.project, options.prepares)) continue;
     const closure = (ref3) => runner.adapter.closure(ref3).catch(() => null);
     const environment = () => runner.adapter.environment();
@@ -117045,6 +117091,9 @@ async function storedOf2(picked, options) {
   return known4;
 }
 async function preparedBefore(runner, chosen, at2) {
+  if (runner.project?.container !== void 0) {
+    return { known: /* @__PURE__ */ new Map(), prepares: [], budgetEnded: false };
+  }
   const { options } = at2;
   const hearOutput = hears(options.tell, "prepare-output");
   const output = hearOutput === void 0 ? () => {
@@ -117252,7 +117301,8 @@ async function runOne({ pick, index: i3 }, files6, context2, suffix = "") {
 async function leftOutFailures(picked, lookup) {
   if (lookup === void 0) return [];
   const failures = [];
-  for (const { kind, leftOut: leftOut3 } of picked) {
+  for (const { kind, leftOut: leftOut3, runner } of picked) {
+    if (runner?.project?.container !== void 0) continue;
     if (leftOut3.length === 0) continue;
     const groups3 = new Map(leftOut3.map(({ ref: ref3, group }) => [ref3, group]));
     const known4 = await lookup(
@@ -117422,6 +117472,7 @@ async function summarize(picked, changed2, context2) {
     const selected2 = of.flatMap((p) => p.run);
     const from = (where3) => selected2.filter((ref3) => !runsHere(known4, ref3) && known4.get(ref3)?.from === where3).length;
     const again3 = selected2.filter((ref3) => known4.get(ref3)?.storedRerun !== void 0).length;
+    const held4 = selected2.filter((ref3) => known4.get(ref3)?.inContainer !== void 0).length;
     const declared = new Set(of.flatMap((p) => p.byInputs ?? []).map(testFileId));
     const byInputs = selected2.filter((ref3) => declared.has(testFileId(ref3))).map((r) => r.path);
     return {
@@ -117430,6 +117481,7 @@ async function summarize(picked, changed2, context2) {
       run: selected2.filter((ref3) => runsHere(known4, ref3)).length,
       ...again3 === 0 ? {} : { storedRerun: again3 },
       known: { store: from("store"), parts: from("parts") },
+      ...held4 === 0 ? {} : { inContainer: held4 },
       groups: byGroup(context2.scope, runner, selected2),
       ...byInputs.length === 0 ? {} : { byInputs: [...new Set(byInputs)].sort(compare) }
     };
@@ -117447,7 +117499,9 @@ async function summarize(picked, changed2, context2) {
     blob: (path) => blobs.get(path)
   };
   const setupFiles2 = loadedSetupFiles(inputs2, loaders);
-  const unloaded = (await unloadedPaths(picked, candidates2)).filter((p) => !setupFiles2.has(p));
+  const unloaded = (await unloadedPaths(picked, candidates2, known4)).filter(
+    (p) => !setupFiles2.has(p)
+  );
   const whole = wholeProjects(inputs2, changed2.paths, known4);
   const { leftOut: leftOut3 } = context2;
   return {
@@ -117474,12 +117528,18 @@ async function setupsOf2(picked) {
   const entries3 = await picked.adapter.globalSetups();
   return entries3.filter((e) => e.root || projects2.has(e.project));
 }
-async function unloadedPaths(picked, candidates2) {
+async function unloadedPaths(picked, candidates2, known4) {
   const listed15 = new Set(picked.flatMap((p) => p.listed.map((ref3) => ref3.path)));
   const left = new Set(candidates2.filter((path) => !listed15.has(path)));
   for (const { adapter, run: run10, leftOut: leftOut3 } of picked) {
     for (const ref3 of [...run10, ...leftOut3.map((l) => l.ref)]) {
       if (left.size === 0) return [];
+      const held4 = known4.get(ref3);
+      if (held4?.inContainer !== void 0) {
+        if (held4.loads === null) return [];
+        for (const path of held4.loads) left.delete(path);
+        continue;
+      }
       const closure = await adapter.closure(ref3).catch(() => null);
       if (closure === null) return [];
       for (const path of closure.paths) left.delete(path);
@@ -117700,7 +117760,9 @@ async function collectEvidence(cwd, changed2, options) {
       observed: options.observed
     }) : null;
     const picked = await select(runners2, { paths, ...options }, tally3, narrowed2);
-    const known4 = await storedOf2(picked, options);
+    const held4 = await heldInContainer(picked, { children, note });
+    const stored3 = await storedOf2(held4.unheld, options);
+    const known4 = new Map([...held4.known, ...stored3]);
     const load = (options.hostLoad ?? hostLoad)();
     const order2 = orderRuns(picked, known4, { durations: durations2, tierSize: policy.runner.tierSize, load });
     const inOrder3 = order2.runs.map((run10) => run10.pick);
@@ -117737,9 +117799,10 @@ async function collectEvidence(cwd, changed2, options) {
       budgetSeconds: options.budgetSeconds,
       ...scoped2(
         await leftOutFiles(picked),
-        await leftOutFailures(picked, options.sources?.stores?.leftOut)
+        await leftOutFailures(held4.unheld, options.sources?.stores?.leftOut)
       ),
       ...prepares.length === 0 ? {} : { prepares },
+      ...held4.containers.length === 0 ? {} : { containers: held4.containers },
       ...estimates,
       ...gaps,
       ...logs.length === 0 ? {} : { logs }
@@ -117761,6 +117824,7 @@ async function select(runners2, {
   const picked = [];
   for (const runner of runners2) {
     const { kind, adapter } = runner;
+    const narrow2 = narrowingOf(runner, narrowed2);
     const chosen = /* @__PURE__ */ new Map();
     const add3 = (ref3) => chosen.set(testFileId(ref3), ref3);
     const listed15 = await adapter.testFiles();
@@ -117771,7 +117835,7 @@ async function select(runners2, {
     if (paths.length > 0) {
       const affected2 = await adapter.affected(paths);
       for (const ref3 of [...affected2.direct, ...affected2.transitive]) add3(ref3);
-      for (const ref3 of observedCandidates(listed15, paths, narrowed2, observed3)) add3(ref3);
+      for (const ref3 of observedCandidates(listed15, paths, narrow2, observed3)) add3(ref3);
     }
     const byInputs = listed15.filter(
       (ref3) => !chosen.has(testFileId(ref3)) && (declared?.for(ref3.path).length ?? 0) > 0
@@ -117780,9 +117844,9 @@ async function select(runners2, {
     const all2 = [...chosen.values()].sort(byPath);
     const split6 = tally3?.split(kind, listed15, all2, new Set(tests2));
     let [run10, leftOut3] = [split6?.run ?? all2, split6?.leftOut ?? []];
-    if (narrowed2 !== null) {
-      const narrow2 = await narrowed2(kind, adapter, listed15, run10);
-      [run10, leftOut3] = [narrow2.run, [...leftOut3, ...narrow2.leftOut]];
+    if (narrow2 !== null) {
+      const cut = await narrow2(kind, adapter, listed15, run10);
+      [run10, leftOut3] = [cut.run, [...leftOut3, ...cut.leftOut]];
     }
     const declaredOnly = byInputs.length === 0 ? {} : { byInputs: byInputs.sort(byPath) };
     picked.push({ runner, kind, adapter, listed: listed15, run: run10, leftOut: leftOut3, ...declaredOnly });
@@ -117794,6 +117858,9 @@ async function select(runners2, {
     );
   }
   return picked;
+}
+function narrowingOf(runner, narrowed2) {
+  return runner.project?.container === void 0 ? narrowed2 : null;
 }
 function observedCandidates(listed15, paths, narrowed2, observed3) {
   if (narrowed2 === null || observed3 === void 0) return [];
@@ -119810,7 +119877,10 @@ function told(adapters, opened4) {
   };
   return {
     vitest: async (options) => tell(await adapters.vitest(options)),
-    nodeTest: async (project, options) => tell(await adapters.nodeTest(project, options))
+    nodeTest: async (project, options) => {
+      const adapter = await adapters.nodeTest(project, options);
+      return project.container === void 0 ? tell(adapter) : adapter;
+    }
   };
 }
 function inOrder(sources) {
@@ -120466,9 +120536,11 @@ function runnerLine(selection) {
   if (run10 === files6) {
     return `${name3}: ${plural(files6, "test file")} to run${byGroup3}${rerun}${declared}`;
   }
+  const held4 = selection.inContainer ?? 0;
   const read7 = [
     ...known4.parts === 0 ? [] : [`${known4.parts} read from the parts`],
-    ...known4.store === 0 ? [] : [`${known4.store} read from the stores`]
+    ...known4.store === 0 ? [] : [`${known4.store} read from the stores`],
+    ...held4 === 0 ? [] : [`${held4} in a container`]
   ];
   const runs2 = `${run10 === 0 ? "none" : run10} to run${rerun}`;
   return `${name3}: ${plural(files6, "test file")} selected${byGroup3}: ${[runs2, ...read7].join(", ")}${declared}`;
@@ -120845,7 +120917,8 @@ var GAP_WORDS = {
   "test-failed": "a selected test failed",
   skipped: "a test file that loads it skipped a test",
   "left-out": "a test file that loads it is in a check group this run left out",
-  "not-prepared": "a test file that loads it did not run: its node:test entry's prepare did not pass, or the base does not declare it"
+  "not-prepared": "a test file that loads it did not run: its node:test entry's prepare did not pass, or the base does not declare it",
+  "in-container": "a test file that loads it runs in a container target, which the gate does not run"
 };
 var UNCOUNTED_WORDS = {
   "too-large": "over complexity.maxFileBytes, not counted",
@@ -120933,12 +121006,14 @@ function runLines(run10, budgetSeconds) {
     `  ${plural(notStarted2.size, `${RUNNER_NAMES[run10.runner]} test file`)} did not start in the ${budgetSeconds} s budget; --json lists them`
   ];
   const prepares = (run10.prepare ?? []).flatMap(prepareLine);
+  const containers = (run10.inContainer ?? []).map(containerLine);
   return [
     ...failed7,
     ...late,
     ...unstarted,
     ...overBudgetLine(run10),
     ...prepares,
+    ...containers,
     ...rerunLines(run10)
   ];
 }
@@ -120964,6 +121039,10 @@ function prepareLine(p) {
   return [
     `  node:test entry ${JSON.stringify(p.project)}: ${PREPARE_WORDS[p.outcome]}${exit2}: ${files6}`
   ];
+}
+function containerLine(c) {
+  const files6 = `${plural(c.notRun.length, "test file")} did not run`;
+  return `  node:test entry ${JSON.stringify(c.project)}: runs in container target ${JSON.stringify(c.target)}: ${files6}`;
 }
 function omittedText(report4) {
   const omitted = report4.omitted?.length ?? 0;
@@ -124527,7 +124606,7 @@ import { join as join120 } from "node:path";
 function listCheckouts(dirs) {
   const listed15 = [];
   for (const dir2 of dirs) {
-    for (const name3 of entriesOf7(dir2)) {
+    for (const name3 of entriesOf8(dir2)) {
       const folder = join120(dir2, name3);
       const marker2 = readMarker(folder);
       listed15.push({
@@ -124541,7 +124620,7 @@ function listCheckouts(dirs) {
   return listed15.sort((a, b) => a.folder.localeCompare(b.folder));
 }
 function cacheRepositoryDirs(cacheRoot) {
-  return entriesOf7(cacheRoot).map((name3) => join120(cacheRoot, name3));
+  return entriesOf8(cacheRoot).map((name3) => join120(cacheRoot, name3));
 }
 async function sweepCheckouts(options) {
   return withCheckoutLock(
@@ -124570,7 +124649,7 @@ async function sweepCheckouts(options) {
     options.lockWaitMs
   );
 }
-function entriesOf7(dir2) {
+function entriesOf8(dir2) {
   try {
     return readdirSync37(dir2, { withFileTypes: true }).filter((entry4) => entry4.isDirectory()).map((entry4) => entry4.name);
   } catch (error) {
@@ -139712,6 +139791,8 @@ function fileRun(file) {
     failed7.sort((a, b) => compare(a.test, b.test));
     return { ...base, outcome: failed7.length > 0 ? "failed" : "passed", failed: failed7 };
   }
+  if (file.inContainer !== void 0)
+    return { ...base, outcome: "not-run", failed: [], reason: "container" };
   if (file.notPrepared === true)
     return { ...base, outcome: "not-run", failed: [], reason: "prepare" };
   if (file.notStarted === true || file.overBudget === true) {
