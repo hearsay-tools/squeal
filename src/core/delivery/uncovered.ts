@@ -3,7 +3,8 @@ import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import { closureFor } from "./closure.js";
 import { changedAfter, registration } from "./registered.js";
-import { readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
 
 /** Code files a test could read; docs, config and data edits never get the line. */
 const CODE = /\.(?:[cm]?[jt]sx?|py)$/;
@@ -12,6 +13,15 @@ const CODE = /\.(?:[cm]?[jt]sx?|py)$/;
 export function uncoveredMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("uncoveredTold", worktreeId);
 }
+
+export const uncoveredToldRow = defineRow({
+  name: "uncoveredTold",
+  key: uncoveredMetaKey,
+  parse: (stored): readonly RelativePath[] =>
+    Array.isArray(stored) ? stored.filter((p): p is string => typeof p === "string") : [],
+  stored: (value) => value,
+  clear: "if-present",
+});
 
 /**
  * Spec 001 D9 as amended (task 001-292, experiment C1 of
@@ -64,8 +74,7 @@ function uncoveredNow(
 
 /** The paths `consumer` was told, for `park` to keep while it is away (review wave 13as, B2). */
 export function uncoveredTold(store: Store, consumer: Consumer): readonly RelativePath[] {
-  const value = readSlot(store, uncoveredMetaKey(consumer.worktreeId), consumer);
-  return Array.isArray(value) ? value.filter((p): p is string => typeof p === "string") : [];
+  return readRow(store, consumer, uncoveredToldRow);
 }
 
 /**
@@ -78,9 +87,7 @@ export function recordUncoveredTold(
   consumer: Consumer,
   told: readonly RelativePath[],
 ): void {
-  const key = uncoveredMetaKey(consumer.worktreeId);
-  if (told.length > 0) writeSlot(store, key, consumer, told);
-  else if (readSlot(store, key, consumer) !== undefined) writeSlot(store, key, consumer, null);
+  writeRow(store, consumer, uncoveredToldRow, told.length > 0 ? told : CLEAR);
 }
 
 /**
