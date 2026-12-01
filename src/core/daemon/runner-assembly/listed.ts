@@ -8,6 +8,7 @@ import type { storePaths } from "../../store/paths.js";
 import type { RelativePath } from "../../types/common.js";
 import * as jest from "../jest-runners.js";
 import * as nodeTest from "../node-test-runners.js";
+import type { createListedRunnerSets } from "../process-runners.js";
 import * as pytest from "../pytest-runners.js";
 import type { RecoveringRunner } from "../runner.js";
 import type { RunnerSet } from "../runner-set.js";
@@ -40,16 +41,16 @@ function commitClosures(host: AssemblyHost, processHost: ProcessHost | undefined
 }
 
 /** Row 011-78 (011 C10, *Projects at a reload*), row 011-451: one loop over the listed kinds. */
-export async function buildListedSets(
+export function buildListedSets(
   host: AssemblyHost,
   remote: DaemonRemote | null,
   processHost: ProcessHost | undefined,
   inContainers: { readonly containers?: ContainerWiring },
   idleMs: () => number,
   pathsOf: typeof storePaths,
-): Promise<RunnerSet<RecoveringRunner>[]> {
+  makeListedSets: typeof createListedRunnerSets,
+): RunnerSet<RecoveringRunner>[] {
   const { root, worktreeId, store, commonDir } = host.opened;
-  const { createListedRunnerSets } = await import("../process-runners.js");
   const onRemote = remote === null ? {} : { remote: remote.wrap };
   const commonRunners = {
     root,
@@ -68,7 +69,7 @@ export async function buildListedSets(
     children: () => host.policy().coverage.children,
     collected: (run: Parameters<CoverageWriter["collected"]>[0]) => host.coverage()?.collected(run),
   };
-  return createListedRunnerSets(() => host.policy(), {
+  return makeListedSets(() => host.policy(), {
     "node-test": (projects) =>
       nodeTest.createNodeTestRunnerSet(projects, {
         ...commonRunners,

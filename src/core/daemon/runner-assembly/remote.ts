@@ -1,10 +1,7 @@
+import type { healsOnRecovery } from "../../not-run.js";
 import { readDaemonNotes } from "../../notes.js";
-import type {
-  DaemonRemote,
-  vitestOver,
-  vitestRemoteStart,
-  withRemoteRelease,
-} from "../../runner-host/remote/daemon-lane.js";
+import type { createDaemonRemote, DaemonRemote } from "../../runner-host/remote/daemon-lane.js";
+import type { recordVerifiedMachine } from "../../runner-host/remote/machine-record.js";
 import { REMOTE_POOL_TOPIC, REMOTE_SUMMARY_TOPIC } from "../../runner-host/remote/summary.js";
 import type { RunnerGate } from "../../scheduler/runner-gate.js";
 import {
@@ -16,11 +13,10 @@ import {
 import { message } from "../open.js";
 import type { AssemblyHost, AssemblyParts } from "./assemble.js";
 
-export interface RemoteAssembly {
-  readonly remote: DaemonRemote | null;
-  readonly vitestOver: typeof vitestOver;
-  readonly vitestRemoteStart: typeof vitestRemoteStart;
-  readonly withRemoteRelease: typeof withRemoteRelease;
+export interface RemoteImports {
+  readonly createDaemonRemote: typeof createDaemonRemote;
+  readonly healsOnRecovery: typeof healsOnRecovery;
+  readonly recordVerifiedMachine: typeof recordVerifiedMachine;
 }
 
 /**
@@ -53,18 +49,15 @@ function remoteSummary(
  * true, and attaches `remote` to `runnerGate`, with no await between creation and
  * those three steps.
  */
-export async function createAndAdoptRemote(
+export function createAndAdoptRemote(
   host: AssemblyHost,
   runnerGate: RunnerGate,
   adopt: (remote: DaemonRemote | null) => void,
+  imports: RemoteImports,
   createRemote?: AssemblyParts["remote"],
-): Promise<RemoteAssembly> {
+): DaemonRemote | null {
   const { root, worktreeId, store, commonDir } = host.opened;
-  const { createDaemonRemote, vitestOver, vitestRemoteStart, withRemoteRelease } = await import(
-    "../../runner-host/remote/daemon-lane.js"
-  );
-  const { healsOnRecovery } = await import("../../not-run.js");
-  const { recordVerifiedMachine } = await import("../../runner-host/remote/machine-record.js");
+  const { createDaemonRemote, healsOnRecovery, recordVerifiedMachine } = imports;
   const remote = (createRemote ?? createDaemonRemote)({
     root,
     commonDir,
@@ -124,5 +117,5 @@ export async function createAndAdoptRemote(
   if (host.exiting()) remote?.beginExit();
   // Spec 026 D14.2 (row 026-44): a dormant remote shuts every runner until a wake.
   runnerGate.attachRemote(remote);
-  return { remote, vitestOver, vitestRemoteStart, withRemoteRelease };
+  return remote;
 }

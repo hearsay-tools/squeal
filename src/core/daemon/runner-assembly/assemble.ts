@@ -114,15 +114,23 @@ export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): 
     // user config's minutes win over the project's; the default is the machine's, read once.
     const idleMs = resolveHostIdleMs(host);
     const vitestSetup = createVitestRunners(host, vitest, idleMs);
-    const remoteAssembly = await createAndAdoptRemote(
+    // Spec 021 D9, D12 (rows 021-13, 021-14): the remote lane the user names for this
+    // repository in remote.json, when its squeal.config.json allows one. Spec 026 D8 (row
+    // 026-11): every runner it names, and each tier, over one machine.
+    const { createDaemonRemote, vitestOver, vitestRemoteStart, withRemoteRelease } = await import(
+      "../../runner-host/remote/daemon-lane.js"
+    );
+    const { healsOnRecovery } = await import("../../not-run.js");
+    const { recordVerifiedMachine } = await import("../../runner-host/remote/machine-record.js");
+    const remote = createAndAdoptRemote(
       host,
       runnerGate,
       (adopted) => {
         remoteSlot = adopted;
       },
+      { createDaemonRemote, healsOnRecovery, recordVerifiedMachine },
       parts.remote,
     );
-    const { remote } = remoteAssembly;
     // Spec 021 D8 (row 021-12): node:test and pytest in local runner hosts, as Vitest.
     const processHost = processHostOf(host);
     // Spec 027 D5 (row 027-06): consented container projects in their managed containers.
@@ -138,24 +146,33 @@ export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): 
     // Spec 026 D27, D28.1 (row 026-68): a dormant worktree lists on this machine with hosts
     // of its own, never the shared runners, gates or lanes below.
     listingSlot = await dormantListing(host, remote, processHost, vitestSetup.listing);
-    const listedSets = await buildListedSets(
+    // Row 011-78 (011 C10, *Projects at a reload*), row 011-451: one loop over the listed kinds.
+    const { createListedRunnerSets } = await import("../process-runners.js");
+    const listedSets = buildListedSets(
       host,
       remote,
       processHost,
       inContainers,
       idleMs,
       storePaths,
+      createListedRunnerSets,
     );
     // Row 011-69: each run, of any lane, is a tier the idle GC waits for and,
     // row 021-29, after whose end the busy GC looks at the heap.
     const runner = host.trackRuns(
       afterEachRun(
         withRunGroups(
-          remoteAssembly.withRemoteRelease(
+          withRemoteRelease(
             createCompositeRunner(
               vitestSetup.runner === null
                 ? []
-                : [vitestSetup.lanes(remote, remoteAssembly, vitestSetup.runner)],
+                : [
+                    vitestSetup.lanes(
+                      remote,
+                      { vitestOver, vitestRemoteStart },
+                      vitestSetup.runner,
+                    ),
+                  ],
               listedSets,
               runnerGate,
             ),
