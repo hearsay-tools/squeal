@@ -91,6 +91,7 @@ export interface RunnerAssembly {
  */
 export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): RunnerAssembly {
   let remoteSlot: DaemonRemote | null = null;
+  let remoteRelease: Promise<void> | undefined;
   let reconcileSlot: (policy: Policy) => void = () => {};
   let listingSlot: DormantListingWiring | null = null;
   let vitestSlot: RecoveringRunner | null = null;
@@ -223,7 +224,13 @@ export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): 
     reconcileContainers: (policy) => {
       reconcileSlot(policy);
     },
-    closeRunner: () => runnerSlot?.close(),
+    closeRunner: () => {
+      if (runnerSlot !== null) return runnerSlot.close();
+      if (remoteSlot === null) return undefined;
+      // Row 026-99: a build that failed after the remote existed still releases its machine once.
+      remoteRelease ??= remoteSlot.release();
+      return remoteRelease;
+    },
     idleListing: () => listingSlot?.idle(),
   };
 }

@@ -124,6 +124,7 @@ export interface FakeRemoteOptions {
   readonly dormant?: boolean;
   readonly onCreate?: (options: DaemonRemoteOptions) => void;
   readonly onWrap?: (spec: LaneSpec<RunnerAdapter>) => void;
+  readonly onRelease?: () => Promise<void>;
   readonly forwardHere?: boolean;
 }
 
@@ -187,9 +188,10 @@ export function createFakeRemote(config: FakeRemoteOptions = {}): FakeRemoteHarn
       beginExitCount += 1;
       events.push("beginExit");
     },
-    release: async () => {
+    release: () => {
       releaseCount += 1;
       events.push("release");
+      return config.onRelease ? config.onRelease() : Promise.resolve();
     },
   };
 
