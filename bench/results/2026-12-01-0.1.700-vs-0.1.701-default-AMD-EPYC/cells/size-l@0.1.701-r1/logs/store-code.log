@@ -1,0 +1,13 @@
+2026-12-01T01:36:23.199Z [118204] store process: serving /home/user/results/cells/size-l@0.1.701-r1/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/size-l@0.1.701-r1/work/run/squeal-code-75fdc8a73d3756be.sock
+2026-12-01T01:37:23.200Z [118204] store process: last minute: edit: 152 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 906 ms; record: 83 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 899 ms
+2026-12-01T01:38:23.201Z [118204] store process: last minute: record: 86 written, 0 failed, queue wait p50 0 ms max 2 ms, busy 656 ms
+2026-12-01T01:39:23.200Z [118204] store process: last minute: record: 84 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 635 ms
+2026-12-01T01:40:23.201Z [118204] store process: last minute: record: 27 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 114 ms
+2026-12-01T01:41:23.201Z [118204] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 80 ms; record: 51 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 380 ms
+2026-12-01T01:42:23.203Z [118204] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 72 ms; record: 84 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 766 ms
+2026-12-01T01:43:23.203Z [118204] store process: last minute: edit: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 107 ms; record: 38 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 125 ms
+2026-12-01T01:44:23.204Z [118204] store process: last minute: edit: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 18 ms; record: 51 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 565 ms
+2026-12-01T01:45:23.204Z [118204] store process: last minute: record: 59 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 540 ms
+2026-12-01T01:46:23.205Z [118204] store process: last minute: record: 62 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 576 ms
+2026-12-01T01:46:48.379Z [118204] store process: stopping (stopped): record: 45 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 384 ms
+2026-12-01T01:46:48.443Z [118204] store process: ended (stopped)

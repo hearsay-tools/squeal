@@ -1,0 +1,13 @@
+2026-12-01T05:16:41.319Z [643471] store process: serving /home/user/results/cells/stress@0.1.701-r1/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/stress@0.1.701-r1/work/run/squeal-code-b7531f9d51f97051.sock
+2026-12-01T05:17:41.319Z [643471] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 297 ms; record: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 105 ms
+2026-12-01T05:18:41.319Z [643471] store process: last minute: record: 26 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 111 ms
+2026-12-01T05:20:41.319Z [643471] store process: last minute: edit: 151 written, 0 failed, queue wait p50 0 ms max 70 ms, busy 1182 ms; record: 59 written, 0 failed, queue wait p50 0 ms max 49 ms, busy 1119 ms
+2026-12-01T05:21:41.319Z [643471] store process: last minute: edit: 39 written, 0 failed, queue wait p50 0 ms max 52 ms, busy 388 ms; record: 25 written, 0 failed, queue wait p50 0 ms max 89 ms, busy 727 ms
+2026-12-01T05:22:41.319Z [643471] store process: last minute: edit: 63 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 177 ms; record: 165 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 644 ms
+2026-12-01T05:23:41.319Z [643471] store process: last minute: edit: 57 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 121 ms; record: 235 written, 0 failed, queue wait p50 0 ms max 11 ms, busy 1069 ms
+2026-12-01T05:24:41.319Z [643471] store process: last minute: edit: 83 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 199 ms; record: 247 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 1097 ms
+2026-12-01T05:25:41.321Z [643471] store process: last minute: edit: 70 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 222 ms; record: 230 written, 0 failed, queue wait p50 0 ms max 6 ms, busy 1090 ms
+2026-12-01T05:26:41.322Z [643471] store process: last minute: edit: 44 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 91 ms; record: 179 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 857 ms
+2026-12-01T05:27:41.322Z [643471] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 56 ms; record: 73 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 397 ms
+2026-12-01T05:28:41.322Z [643471] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 23 ms; record: 19 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 141 ms
+2026-12-01T05:30:41.322Z [643471] store process: last minute: record: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 57 ms

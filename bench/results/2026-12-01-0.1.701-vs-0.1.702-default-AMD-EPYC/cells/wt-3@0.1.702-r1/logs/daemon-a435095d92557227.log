@@ -1,0 +1,29 @@
+2026-12-01T03:56:05.332Z [429061] squeal daemon: serving /home/user/results/cells/wt-3@0.1.702-r1/work/wt1 on /home/user/results/cells/wt-3@0.1.702-r1/work/run/squeal-a435095d92557227.sock
+2026-12-01T03:57:02.182Z [429061] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T03:57:07.215Z [429061] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 255 to 177 MiB in a 30 ms pause
+2026-12-01T03:57:17.704Z [429061] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T03:57:54.267Z [429061] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T03:58:02.151Z [429061] squeal daemon: hook writes: 14 taken, queue wait p95 21 ms max 21 ms
+2026-12-01T03:58:02.183Z [429061] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T03:58:05.033Z [429061] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T03:58:13.981Z [429061] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T03:58:27.165Z [429061] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T03:58:34.063Z [429061] squeal daemon: busy, heap in use 52 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 216 to 170 MiB in a 35 ms pause; 29 MiB of heap in use after it
+2026-12-01T03:58:44.084Z [429061] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-01T03:58:52.108Z [429061] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T03:59:02.151Z [429061] squeal daemon: hook writes: 18 taken, queue wait p95 3 ms max 3 ms
+2026-12-01T03:59:02.182Z [429061] squeal daemon: code store: last minute: 134 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T03:59:04.885Z [429061] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T03:59:18.332Z [429061] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T03:59:24.995Z [429061] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T03:59:40.169Z [429061] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T03:59:59.338Z [429061] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T04:00:02.151Z [429061] squeal daemon: hook writes: 14 taken, queue wait p95 21 ms max 21 ms
+2026-12-01T04:00:02.183Z [429061] squeal daemon: code store: last minute: 112 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T04:00:04.672Z [429061] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-01T04:01:02.152Z [429061] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T04:01:02.183Z [429061] squeal daemon: code store: last minute: 21 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T04:01:40.343Z [429061] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-01T04:01:40.355Z [429061] squeal daemon: code store: last minute: 22 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T04:01:40.431Z [429061] squeal daemon: hook writes: 2 taken, queue wait p95 8 ms max 8 ms
+2026-12-01T04:01:40.434Z [429061] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

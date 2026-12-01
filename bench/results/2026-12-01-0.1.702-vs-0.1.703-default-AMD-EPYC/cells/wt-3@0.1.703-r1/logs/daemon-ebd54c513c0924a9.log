@@ -1,0 +1,29 @@
+2026-12-01T04:30:38.936Z [428639] squeal daemon: serving /home/user/results/cells/wt-3@0.1.703-r1/work/wt1 on /home/user/results/cells/wt-3@0.1.703-r1/work/run/squeal-ebd54c513c0924a9.sock
+2026-12-01T04:31:31.480Z [428639] squeal daemon: code store: last minute: 46 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T04:31:41.509Z [428639] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 248 to 167 MiB in a 41 ms pause
+2026-12-01T04:31:51.073Z [428639] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T04:32:04.035Z [428639] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T04:32:28.638Z [428639] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T04:32:31.437Z [428639] squeal daemon: hook writes: 14 taken, queue wait p95 3 ms max 3 ms
+2026-12-01T04:32:31.480Z [428639] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T04:32:39.391Z [428639] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T04:32:48.197Z [428639] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T04:33:01.360Z [428639] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T04:33:08.404Z [428639] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T04:33:08.520Z [428639] squeal daemon: busy, heap in use 52 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 217 to 164 MiB in a 84 ms pause; 29 MiB of heap in use after it
+2026-12-01T04:33:19.476Z [428639] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-01T04:33:31.437Z [428639] squeal daemon: hook writes: 15 taken, queue wait p95 26 ms max 26 ms
+2026-12-01T04:33:31.480Z [428639] squeal daemon: code store: last minute: 113 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T04:33:39.037Z [428639] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T04:33:57.025Z [428639] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T04:34:11.205Z [428639] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T04:34:31.437Z [428639] squeal daemon: hook writes: 17 taken, queue wait p95 2 ms max 2 ms
+2026-12-01T04:34:31.479Z [428639] squeal daemon: code store: last minute: 120 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T04:34:34.572Z [428639] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-01T04:35:16.514Z [428639] squeal daemon: long write: store.sqlite write lock held 252 ms by #write < #record; 4603 rows written
+2026-12-01T04:35:31.438Z [428639] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T04:35:31.480Z [428639] squeal daemon: code store: last minute: 34 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T04:35:49.550Z [428639] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-01T04:35:49.567Z [428639] squeal daemon: code store: last minute: 7 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T04:35:49.663Z [428639] squeal daemon: hook writes: 2 taken, queue wait p95 21 ms max 21 ms
+2026-12-01T04:35:49.671Z [428639] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
