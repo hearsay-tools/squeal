@@ -1,0 +1,169 @@
+{
+  "name": "wt-3@0.1.714-r3",
+  "files": 500,
+  "worktrees": 3,
+  "load": 0,
+  "ageRounds": 0,
+  "ageLists": "none",
+  "ff": null,
+  "churn": false,
+  "cli": "bin/squeal",
+  "phases": {
+    "startMain": {
+      "ms": 917.0208980000007,
+      "code": 0,
+      "out": "Squeal daemon spawned for /home/user/results/cells/wt-3@0.1.714-r3/work/wt0\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `sq"
+    },
+    "runAll": {
+      "ms": 37285.35127000001,
+      "code": 0,
+      "tail": "w\nCheckpoint a793bbef-5868-4773-bc85-cec33af3b6eb started at revision 0: 500 test files to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 500 test files current\nAffected checks: 3500 passed (3000 tests, 500 test files loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 222 files wait for coverage records; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "busyMean": 0.6723249668625426
+    },
+    "startOthers": [
+      {
+        "ms": 191.78649399999995,
+        "code": 0,
+        "testFileCounts": {
+          "current": 0,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "settle": {
+          "ms": 2283.025928999996,
+          "settled": true,
+          "polls": 3,
+          "waitingFor": null,
+          "code": {
+            "files": 1002,
+            "pending": 0
+          }
+        }
+      },
+      {
+        "ms": 201.61240399999951,
+        "code": 0,
+        "testFileCounts": {
+          "current": 0,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "settle": {
+          "ms": 82.94931499999802,
+          "settled": true,
+          "polls": 1,
+          "waitingFor": null,
+          "code": {
+            "files": 1002,
+            "pending": 0
+          }
+        }
+      }
+    ],
+    "storeQuiet": {
+      "ms": 4000.8097909999997,
+      "settled": true,
+      "polls": 2,
+      "lastPct": 0
+    },
+    "idle": {
+      "ms": 60000,
+      "daemons": 3,
+      "storeProcessCpuPct": 0.01666666666666668,
+      "perDaemonCpuPct": [
+        0.23333333333333364,
+        0.18333333333333318,
+        0.2166666666666666
+      ]
+    },
+    "sessions": [
+      {
+        "worktree": 0,
+        "ms": 320985.931225,
+        "code": 0
+      },
+      {
+        "worktree": 1,
+        "ms": 330329.688423,
+        "code": 0
+      },
+      {
+        "worktree": 2,
+        "ms": 278707.537289,
+        "code": 0
+      }
+    ],
+    "sessionsBusyMean": 0.4252972051510489,
+    "sessionDaemonCpuS": [
+      17.429999999999996
+    ],
+    "edits": 57,
+    "sessionStoreProcessCpuS": 1.9800000000000002,
+    "impact": {
+      "command": "impact",
+      "ms": 277.5325829999638,
+      "code": 0,
+      "peakRssBytes": 135352320
+    }
+  },
+  "store": {
+    "storeBytes": 15708160,
+    "walBytes": 15458272,
+    "codeBytes": 12918784,
+    "runsDirs": 178,
+    "rows": {
+      "results": 17038,
+      "runs": 178,
+      "revisions": 57,
+      "transitions": 1224
+    },
+    "listsLeft": null,
+    "longWrites": 3,
+    "lockFailures": 0,
+    "longWriteHoldsMs": [
+      281,
+      290,
+      307
+    ]
+  },
+  "daemonRss": {
+    "maxDaemonBytes": 364527616,
+    "maxTreeBytes": 2585452544
+  },
+  "storeProcess": {
+    "seen": 1,
+    "cpuS": 2.78,
+    "maxRssBytes": 223199232,
+    "written": 993,
+    "failed": 0,
+    "queueWaitMaxMs": 274,
+    "busyMs": 43478,
+    "stops": 1,
+    "failedLines": 0,
+    "relay": {
+      "sent": 993,
+      "direct": 1,
+      "failed": 0
+    }
+  },
+  "hookWriteWait": {
+    "seen": true,
+    "taken": 150,
+    "p95MaxMs": 1292,
+    "maxMs": 1292,
+    "longWaitsMs": [
+      1040,
+      923,
+      387,
+      1292,
+      414
+    ]
+  },
+  "machine": {
+    "sha256Before": 2581.6666666666665,
+    "sha256After": 2346.3333333333335,
+    "stealPct": 0.17732380893779123
+  }
+}

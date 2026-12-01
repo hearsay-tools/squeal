@@ -1,0 +1,13 @@
+2026-12-01T12:07:49.472Z [317849] store process: serving /home/user/results/cells/wt-6@0.1.710-r3/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/wt-6@0.1.710-r3/work/run/squeal-code-2351f5affc715599.sock
+2026-12-01T12:08:49.473Z [317849] store process: last minute: edit: 44 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 190 ms; record: 59 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 545 ms
+2026-12-01T12:09:49.472Z [317849] store process: last minute: edit: 189 written, 0 failed, queue wait p50 0 ms max 62 ms, busy 1049 ms; record: 36 written, 0 failed, queue wait p50 0 ms max 46 ms, busy 894 ms
+2026-12-01T12:10:49.472Z [317849] store process: last minute: edit: 75 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 230 ms; record: 216 written, 0 failed, queue wait p50 0 ms max 16 ms, busy 755 ms
+2026-12-01T12:11:49.473Z [317849] store process: last minute: edit: 111 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 294 ms; record: 341 written, 0 failed, queue wait p50 0 ms max 10 ms, busy 1236 ms
+2026-12-01T12:12:49.474Z [317849] store process: last minute: edit: 113 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 226 ms; record: 327 written, 0 failed, queue wait p50 0 ms max 2 ms, busy 1077 ms
+2026-12-01T12:13:49.474Z [317849] store process: last minute: edit: 39 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 94 ms; record: 167 written, 0 failed, queue wait p50 0 ms max 2 ms, busy 672 ms
+2026-12-01T12:14:49.474Z [317849] store process: last minute: record: 42 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 324 ms
+2026-12-01T12:15:49.474Z [317849] store process: last minute: record: 52 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 288 ms
+2026-12-01T12:16:49.475Z [317849] store process: last minute: record: 47 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 411 ms
+2026-12-01T12:17:49.475Z [317849] store process: last minute: record: 66 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 575 ms
+2026-12-01T12:17:50.019Z [317849] store process: stopping (stopped): no batches since the last line
+2026-12-01T12:17:50.040Z [317849] store process: ended (stopped)

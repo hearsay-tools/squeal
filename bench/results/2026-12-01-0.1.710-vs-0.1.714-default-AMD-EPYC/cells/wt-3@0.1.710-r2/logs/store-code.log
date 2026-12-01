@@ -1,0 +1,9 @@
+2026-12-01T12:44:41.027Z [150031] store process: serving /home/user/results/cells/wt-3@0.1.710-r2/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/wt-3@0.1.710-r2/work/run/squeal-code-06e890a168a2800a.sock
+2026-12-01T12:45:41.026Z [150031] store process: last minute: edit: 119 written, 0 failed, queue wait p50 0 ms max 22 ms, busy 415 ms; record: 64 written, 0 failed, queue wait p50 0 ms max 20 ms, busy 1313 ms
+2026-12-01T12:46:41.026Z [150031] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1039 ms; record: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 279 ms
+2026-12-01T12:47:41.026Z [150031] store process: last minute: edit: 45 written, 0 failed, queue wait p50 0 ms max 212 ms, busy 3781 ms; record: 142 written, 0 failed, queue wait p50 0 ms max 352 ms, busy 8600 ms
+2026-12-01T12:48:41.026Z [150031] store process: last minute: edit: 51 written, 0 failed, queue wait p50 0 ms max 42 ms, busy 3981 ms; record: 178 written, 0 failed, queue wait p50 0 ms max 266 ms, busy 9376 ms
+2026-12-01T12:49:41.027Z [150031] store process: last minute: edit: 48 written, 0 failed, queue wait p50 0 ms max 46 ms, busy 4355 ms; record: 159 written, 0 failed, queue wait p50 0 ms max 53 ms, busy 7066 ms
+2026-12-01T12:50:41.027Z [150031] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 141 ms, busy 1447 ms; record: 65 written, 0 failed, queue wait p50 0 ms max 54 ms, busy 1520 ms
+2026-12-01T12:51:35.405Z [150031] store process: stopping (stopped): record: 69 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1946 ms
+2026-12-01T12:51:35.823Z [150031] store process: ended (stopped)
