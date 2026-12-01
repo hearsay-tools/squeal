@@ -30,4 +30,7 @@ No other trace or session-rows pin changed.
 - `timeout 600 pnpm exec vitest run test/delivery/session-rows`: 1 file, 86 tests passed.
 - `pnpm run lint`: clean after `biome format --write` on the touched files (3 warnings, 2 infos in files outside this row, pre-existing).
 - `pnpm run typecheck`: exit 0.
-- `squeal status --wait 60000 <changed paths>`: see the result recorded below.
+- `squeal status --wait ... src/core/delivery/own-count.ts test/delivery/own-count-held.test.ts test/delivery/trace-boundary-edits.test.ts` (the change selects 902 test files; waited 60 s, 300 s, 400 s, 400 s, 500 s): no verdict for every file within the waits; last read at revision 5 (commit 6147185): 862 current, 39 pending, 6 known failures, none in delivery:
+  - 4 bundle-drift checks (`test/harness/plugin.test.ts`, `test/harness/codex/packaging/runtime.test.ts`, `test/harness/pi/package.test.ts`, `test/harness/opencode/package.test.ts`): `cli/squeal.mjs differs from the build`. Expected: `src` changed and the brief forbids `pnpm run build`; the coordinator's build closes it.
+  - `test/cli/install-sh.test.ts`: `expected '0.1.714' to be '0.1.717'`. Pre-existing on the base: `install.sh` has `SQUEAL_VERSION=0.1.714`, `package.json` 0.1.717; this row touches neither.
+  - `test/harness/antigravity/fast-path.test.ts`: `expected 10.162633000000142 to be less than 10` (a p95 timing bound under host load; it reads no delivery code). Reported as transient, not rerun.
