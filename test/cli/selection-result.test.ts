@@ -1,16 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CliIo, main } from "../../src/cli/main.js";
-import type { SyncState } from "../../src/cli/status-sync.js";
-import {
-  type FileVerdict,
-  resultCode,
-  type SelectionRead,
-  selectionResult,
-} from "../../src/cli/verdict.js";
 import { socketPathFor } from "../../src/core/daemon/paths.js";
 import { askRetry } from "../../src/core/retry/records.js";
-import type { RevisionNumber } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
 import { check } from "../status/helpers.js";
 import { type Answer, closeFakeDaemons, fakeDaemon } from "./fake-daemon.js";
@@ -33,138 +25,6 @@ afterEach(() => {
   closeFakeDaemons();
   rmSync(runtimeDir, { recursive: true, force: true });
   process.env = { ...saved };
-});
-
-const verdict = (overrides: Partial<FileVerdict> = {}): FileVerdict => ({
-  revision: 4 as RevisionNumber,
-  testFiles: 2,
-  byClass: { current: 2, pending: 0, stale: 0, unknown: 0 },
-  unlisted: false,
-  failures: { tests: 0, testFiles: 0 },
-  ...overrides,
-});
-const SYNCED: SyncState = { state: "synced", revision: 4 as RevisionNumber, incarnation: null };
-const read = (overrides: Partial<SelectionRead> = {}): SelectionRead => ({
-  outcome: "settled",
-  verdict: verdict(),
-  sync: SYNCED,
-  unmatched: 0,
-  notRun: 0,
-  ...overrides,
-});
-const PENDING = verdict({ byClass: { current: 1, pending: 1, stale: 0, unknown: 0 } });
-const FAILED = verdict({ failures: { tests: 1, testFiles: 0 } });
-
-describe("selectionResult (row 011-206)", () => {
-  it.each<[string, Partial<SelectionRead>, string]>([
-    ["every file current and passing", {}, "pass"],
-    ["a current failure", { verdict: FAILED }, "fail"],
-    ["a failure beside a path that selects nothing", { verdict: FAILED, unmatched: 1 }, "fail"],
-    ["a failure beside a test file Squeal does not run", { verdict: FAILED, notRun: 1 }, "fail"],
-    ["a focused answer with no failed check", { outcome: "focused" }, "none: focused"],
-    ["no daemon", { outcome: "no-daemon", verdict: PENDING }, "none: no-daemon"],
-    [
-      "a lapsed heartbeat beside a pending file",
-      { outcome: "timeout", lapsed: true, verdict: PENDING },
-      "none: lapsed",
-    ],
-    [
-      "a lapsed heartbeat beside an unstored pass",
-      { outcome: "timeout", lapsed: true, sync: { state: "pending" } },
-      "none: lapsed",
-    ],
-    ["a lapsed heartbeat, every file current and passing", { lapsed: true }, "none: lapsed"],
-    [
-      "a lapsed heartbeat, the pass stored, every file current (row 011-286)",
-      { lapsed: true, lapseCovered: true },
-      "pass",
-    ],
-    [
-      "a lapsed heartbeat, the pass stored, a current failure (row 011-286)",
-      { lapsed: true, lapseCovered: true, verdict: FAILED },
-      "fail",
-    ],
-    [
-      "a covered lapse beside a path that selects nothing (row 011-286)",
-      { lapsed: true, lapseCovered: true, unmatched: 1 },
-      "none: unmatched",
-    ],
-    [
-      "no daemon before a covered lapse",
-      { outcome: "no-daemon", lapsed: true, lapseCovered: true },
-      "none: no-daemon",
-    ],
-    ["a queued file on hold", { outcome: "on-hold", verdict: PENDING }, "none: on-hold"],
-    ["only slow files left for a pause", { outcome: "slow" }, "none: paused"],
-    [
-      "the pass not stored, every file current (gh-88)",
-      { outcome: "timeout", sync: { state: "pending" } },
-      "none: unsynced",
-    ],
-    [
-      "the pass past the results' revision",
-      { outcome: "timeout", sync: { ...SYNCED, revision: 5 as RevisionNumber } },
-      "none: unsynced",
-    ],
-    [
-      "a snapshot whose sync the daemon did not answer",
-      { outcome: "timeout", snapshot: true, sync: { state: "unsupported" } },
-      "none: unsynced",
-    ],
-    [
-      "the revision not listed beside a pending file",
-      { outcome: "timeout", verdict: { ...PENDING, unlisted: true } },
-      "none: unlisted",
-    ],
-    [
-      "a wait's unanswered sync, a file pending",
-      { outcome: "timeout", sync: { state: "unsupported" }, verdict: PENDING },
-      "none: pending",
-    ],
-    [
-      "every file current at the deadline, a focused run out",
-      { outcome: "timeout" },
-      "none: pending",
-    ],
-    [
-      "a stale file",
-      { verdict: verdict({ byClass: { current: 1, pending: 0, stale: 1, unknown: 0 } }) },
-      "none: not-current",
-    ],
-    [
-      "a stale file beside a failure",
-      {
-        verdict: verdict({
-          byClass: { current: 1, pending: 0, stale: 0, unknown: 1 },
-          failures: { tests: 1, testFiles: 0 },
-        }),
-      },
-      "none: not-current",
-    ],
-    [
-      "a test file Squeal does not run beside passing readers",
-      { notRun: 1, unmatched: 1 },
-      "none: not-run",
-    ],
-    ["a path that selects nothing beside passing files", { unmatched: 1 }, "none: unmatched"],
-    ["no path selects a file", { outcome: "unmatched", unmatched: 1 }, "none: unmatched"],
-    [
-      "no path selects a file, one Squeal does not run",
-      { outcome: "unmatched", unmatched: 1, notRun: 1 },
-      "none: not-run",
-    ],
-  ])("%s: %s", (_, overrides, expected) => {
-    const got = selectionResult(read(overrides));
-    const word = got.result === "none" ? `none: ${got.reason}` : got.result;
-    expect(word).toBe(expected);
-    expect(resultCode(got)).toBe(got.result === "pass" ? 0 : got.result === "fail" ? 1 : 3);
-  });
-
-  it("gives fail for a focused answer with a failed check", () => {
-    expect(selectionResult(read({ outcome: "focused", focusFailed: true }))).toEqual({
-      result: "fail",
-    });
-  });
 });
 
 async function run(argv: string[], cwd: string) {

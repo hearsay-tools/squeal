@@ -11,9 +11,10 @@ import {
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type CliIo, main } from "../../src/cli/main.js";
-import { readVerdict } from "../../src/cli/verdict.js";
 import { progressText } from "../../src/cli/warmup.js";
 import { readIgnoredReads } from "../../src/core/scheduler/ignored-reads.js";
+import { verdictOf } from "../../src/core/verdict/decide.js";
+import { readCounted } from "../../src/core/verdict/reads.js";
 import { buildCli, daemonSuite, SLOW, spawnCli, withStore } from "../daemon/helpers.js";
 
 /*
@@ -55,7 +56,7 @@ function warmup(repo: ReturnType<typeof suite.fixture>, env = repo.env) {
 }
 
 function everyFileCurrent(repo: ReturnType<typeof suite.fixture>) {
-  const verdict = withStore(repo, (store) => readVerdict(store, repo.worktreeId));
+  const verdict = withStore(repo, (store) => verdictOf(readCounted(store, repo.worktreeId)).counts);
   expect(verdict.testFiles).toBeGreaterThan(0);
   expect(verdict.byClass).toMatchObject({ current: verdict.testFiles, pending: 0 });
 }
@@ -152,7 +153,10 @@ function readsIgnored() {
 /** Until the daemon has seen an edit: some test file is no longer current. */
 async function untilNotCurrent(repo: ReturnType<typeof suite.fixture>): Promise<void> {
   for (let i = 0; i < 300; i++) {
-    const { testFiles, byClass } = withStore(repo, (store) => readVerdict(store, repo.worktreeId));
+    const { testFiles, byClass } = withStore(
+      repo,
+      (store) => verdictOf(readCounted(store, repo.worktreeId)).counts,
+    );
     if (byClass.current < testFiles) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }

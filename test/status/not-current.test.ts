@@ -6,7 +6,6 @@ import {
   namedLine,
   waitLine,
 } from "../../src/cli/status-wait-lines.js";
-import { readVerdict } from "../../src/cli/verdict.js";
 import { createDelivery } from "../../src/core/delivery/delivery.js";
 import { formatRegistration } from "../../src/core/delivery/format.js";
 import { readLiveHeader } from "../../src/core/delivery/liveness.js";
@@ -22,7 +21,8 @@ import type { StatusSnapshot } from "../../src/core/types/status.js";
 import type { Store } from "../../src/core/types/store.js";
 import type { DaemonRecord } from "../../src/core/types/store-records.js";
 import type { FileVerdict } from "../../src/core/types/verdict.js";
-import { resultOf } from "../../src/core/verdict/decide.js";
+import { resultOf, verdictOf } from "../../src/core/verdict/decide.js";
+import { readCounted } from "../../src/core/verdict/reads.js";
 import { knownFailuresLine, statusText } from "../../src/harness/shared/text.js";
 import { fixedStatus } from "../delivery/fakes.js";
 import { appendRevisions, check, type FakeRepo, fakeRepo, seedStore, state } from "./helpers.js";
@@ -237,11 +237,11 @@ describe("Known failures says what is not current (011-26, gh-45 zero)", () => {
   });
 });
 
-/** The header's classes, and the named wait's over every listed file (`readVerdict`). */
+/** The header's classes, and the named wait's over every listed file (`verdictOf(readCounted)`). */
 function classes({ store, wt }: Seeded) {
   return {
     header: readHeader(store, wt).testFileCounts,
-    named: readVerdict(store, wt, null).byClass,
+    named: verdictOf(readCounted(store, wt, null)).counts.byClass,
   };
 }
 

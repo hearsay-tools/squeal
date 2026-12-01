@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { readVerdict } from "../../src/cli/verdict.js";
 import { type WorktreeStates, worktreeStatesOf } from "../../src/core/state/file-class.js";
 import { formatStatus } from "../../src/core/status/format-status.js";
 
@@ -12,6 +11,8 @@ import {
 } from "../../src/core/store/status-reads.js";
 import type { LoadNow } from "../../src/core/types/standing.js";
 import type { Store } from "../../src/core/types/store.js";
+import { verdictOf } from "../../src/core/verdict/decide.js";
+import { readCounted, readingOf } from "../../src/core/verdict/reads.js";
 import { NAMES, NOW, type Scenario, scenario } from "./snapshot-aggregation-fixture.js";
 
 /*
@@ -75,8 +76,8 @@ function everything({ repo, store }: Scenario) {
   return {
     json: JSON.stringify(snapshot, null, 1),
     text: formatStatus(snapshot, NOW),
-    verdict: JSON.stringify(readVerdict(store, repo.mainId, null, false, reads)),
-    verdictRead: JSON.stringify(readVerdict(store, repo.mainId, null)),
+    verdict: JSON.stringify(verdictOf(readingOf(store, repo.mainId, reads, null, false)).counts),
+    verdictRead: JSON.stringify(verdictOf(readCounted(store, repo.mainId, null)).counts),
     named: JSON.stringify(named),
     namedRead: JSON.stringify(
       readNamedFiles(store, repo.mainId, repo.main, files, snapshot.daemon, NOW, LOAD),

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { readHeld, startView } from "../../src/cli/status-wait-held.js";
-import { readClasses, readVerdict } from "../../src/cli/verdict.js";
 import type { RevisionNumber } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
 import type { Store } from "../../src/core/types/store.js";
+import { countsOf, verdictOf } from "../../src/core/verdict/decide.js";
+import { readCounted, readSelected } from "../../src/core/verdict/reads.js";
 import { check, fakeRepo, seedStore, state } from "../status/helpers.js";
 
 /*
@@ -36,16 +37,16 @@ function seeded(): { store: Store; id: string } {
 }
 
 describe("an empty selection of test files", () => {
-  it("readClasses counts no file", () => {
+  it("readSelected with countsOf counts no file", () => {
     const { store, id } = seeded();
-    const classes = readClasses(store, id, []);
+    const classes = countsOf(readSelected(store, id, []));
     expect(classes.testFiles).toBe(0);
     expect(classes.byClass).toEqual({ current: 0, pending: 0, stale: 0, unknown: 0 });
   });
 
-  it("readVerdict counts no file and no failure", () => {
+  it("readCounted with verdictOf counts no file and no failure", () => {
     const { store, id } = seeded();
-    const verdict = readVerdict(store, id, []);
+    const verdict = verdictOf(readCounted(store, id, [])).counts;
     expect(verdict.testFiles).toBe(0);
     expect(verdict.failures).toEqual({ tests: 0, testFiles: 0 });
   });
@@ -61,7 +62,7 @@ describe("an empty selection of test files", () => {
   it("a selection of every file still counts them", () => {
     const { store, id } = seeded();
     const files = [{ project: "", path: "a.test.ts" }];
-    expect(readClasses(store, id, files).byClass.current).toBe(1);
-    expect(readVerdict(store, id, files).byClass.current).toBe(1);
+    expect(countsOf(readSelected(store, id, files)).byClass.current).toBe(1);
+    expect(verdictOf(readCounted(store, id, files)).counts.byClass.current).toBe(1);
   });
 });

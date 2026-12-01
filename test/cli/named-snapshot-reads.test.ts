@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DaemonSync, SyncState } from "../../src/cli/status-sync.js";
 import { namedText } from "../../src/cli/status-wait-lines.js";
 import { waitForNamed } from "../../src/cli/status-wait-paths.js";
-import { fixedSelection, readVerdict } from "../../src/cli/verdict.js";
+import { fixedSelection } from "../../src/cli/verdict.js";
 import { namedPoll } from "../../src/cli/wait/named.js";
 import { namedSnapshot } from "../../src/cli/wait/snapshot.js";
 import { KEY_FORMAT_VERSION } from "../../src/core/keys/key-format.js";
@@ -14,6 +14,8 @@ import type { ResultsBundle } from "../../src/core/store/transfer-bundle.js";
 import { importResults } from "../../src/core/store/transfer-import.js";
 import type { EpochMs, RevisionNumber } from "../../src/core/types/common.js";
 import type { Store } from "../../src/core/types/store.js";
+import { verdictOf } from "../../src/core/verdict/decide.js";
+import { readCounted } from "../../src/core/verdict/reads.js";
 import { check } from "../status/helpers.js";
 import { A, B, C, fail, NOW, ref, repoWith } from "./status-wait-fixture.js";
 
@@ -124,7 +126,8 @@ describe("a named snapshot reads the worktree's states once (row 011-411), by SQ
     const result = buildSnapshot(store, repo.main, NOW);
     const before = {
       ...got,
-      verdict: readVerdict(store, repo.mainId, held, fixedSelection(got.selection.paths)),
+      verdict: verdictOf(readCounted(store, repo.mainId, held, fixedSelection(got.selection.paths)))
+        .counts,
       files: readNamedFiles(store, repo.mainId, repo.main, got.selection.files, result.daemon, NOW),
       result,
     };
@@ -167,7 +170,8 @@ describe("a named wait's last read reads the worktree's states once (row 011-421
     const result = buildSnapshot(store, repo.main, NOW);
     const before = {
       ...got,
-      verdict: readVerdict(store, repo.mainId, held, fixedSelection(got.selection.paths)),
+      verdict: verdictOf(readCounted(store, repo.mainId, held, fixedSelection(got.selection.paths)))
+        .counts,
       files: readNamedFiles(store, repo.mainId, repo.main, got.selection.files, result.daemon, NOW),
       result,
     };
