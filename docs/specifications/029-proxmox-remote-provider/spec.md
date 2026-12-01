@@ -174,7 +174,7 @@ Validation rules (001 D11 loader rules; unknown keys rejected):
 
 1. **Transport:** Built on Node's built-in `node:tls` + `node:http` over an already verified TLS socket (amended 2026-12-01, review 0.1.698: preserves identical zero-dependency behaviour on Node 22.19 and 26.13 and guarantees pre-auth certificate verification before any HTTP bytes or `PVEAPIToken` leave the client).
 2. **TLS modes:**
-   - System CA: standard `https.request`.
+   - System CA: standard TLS verification over the shared `node:tls` socket.
    - `{ caFile, serverName }`: reads PEM once per client, passes `ca` and `servername` (plus `checkServerIdentity` matching `serverName` when connecting by IP to a hostname-only Proxmox leaf cert).
    - `{ fingerprint }`: opens TLS socket via `createConnection` with `rejectUnauthorized: false`, normalizes and constant-time compares `socket.getPeerX509Certificate().fingerprint256` BEFORE sending the HTTP request line and `Authorization: PVEAPIToken=...` header; destroys the socket immediately on mismatch.
    - `{ insecure: true }`: `rejectUnauthorized: false`.

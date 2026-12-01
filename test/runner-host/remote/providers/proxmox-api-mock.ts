@@ -135,9 +135,17 @@ export interface MockOptions {
   readonly taskMs?: number;
   /** A pool-scoped token: 403 for a guest it cannot see (default); else 500 "does not exist". */
   readonly poolScoped?: boolean;
+  /** Whether `/tasks/{upid}/log` includes Proxmox's `total` line count (default true). */
+  readonly includeLogTotal?: boolean;
 }
 
-type Reply = { status: number; reason?: string; data?: unknown; errors?: Record<string, string> };
+type Reply = {
+  status: number;
+  reason?: string;
+  data?: unknown;
+  total?: number;
+  errors?: Record<string, string>;
+};
 
 class Refused extends Error {
   constructor(readonly reply: Reply) {
@@ -158,6 +166,7 @@ export class ProxmoxMock {
   readonly secret: string;
   taskMs: number;
   poolScoped: boolean;
+  includeLogTotal: boolean;
   #serial = 0;
 
   private constructor(
@@ -171,6 +180,7 @@ export class ProxmoxMock {
     this.secret = options.secret ?? "0b6e5f4a-0000-4000-8000-5ec2e7000000";
     this.taskMs = options.taskMs ?? 0;
     this.poolScoped = options.poolScoped ?? true;
+    this.includeLogTotal = options.includeLogTotal ?? true;
   }
 
   static async start(options: MockOptions): Promise<ProxmoxMock> {
@@ -320,6 +330,7 @@ export class ProxmoxMock {
     }
     const body = JSON.stringify({
       data: reply.data ?? null,
+      ...(reply.total === undefined ? {} : { total: reply.total }),
       ...(reply.errors ? { errors: reply.errors } : {}),
     });
     response.writeHead(reply.status, reply.reason ?? "OK", { "Content-Type": "application/json" });
@@ -332,7 +343,7 @@ export class ProxmoxMock {
     const pool = /^\/pools\/([^/]+)$/.exec(path);
     if (method === "GET" && pool !== null) return ok(this.#poolOf(pool[1] ?? ""));
     const task = /^\/nodes\/([^/]+)\/tasks\/([^/]+)(\/status|\/log)?$/.exec(path);
-    if (task !== null) return ok(this.#taskCall(method, task[2] ?? "", task[3] ?? "", args));
+    if (task !== null) return this.#taskCall(method, task[2] ?? "", task[3] ?? "", args);
     const list = /^\/nodes\/([^/]+)\/(qemu|lxc)$/.exec(path);
     if (method === "GET" && list !== null) return ok(this.#list(list[2] as GuestKind));
     const guest = /^\/nodes\/([^/]+)\/(qemu|lxc)\/(\d+)(\/.*)?$/.exec(path);
@@ -367,7 +378,7 @@ export class ProxmoxMock {
     return { poolid: name, members };
   }
 
-  #taskCall(method: string, upid: string, tail: string, args: Record<string, string>) {
+  #taskCall(method: string, upid: string, tail: string, args: Record<string, string>): Reply {
     const task = this.tasks.get(upid);
     if (task === undefined) throw refuse(500, `no such task '${upid}'`);
     this.#progress(task);
@@ -377,17 +388,24 @@ export class ProxmoxMock {
       task.exitstatus = "interrupted by signal";
       task.onStop?.();
       task.log.push("TASK ERROR: interrupted by signal");
-      return null;
+      return { status: 200, data: null };
     }
     if (tail === "/log") {
       const start = Math.max(0, Number.parseInt(args.start ?? "0", 10) || 0);
       const limit = Math.max(1, Number.parseInt(args.limit ?? "50", 10) || 50);
-      return task.log.slice(start, start + limit).map((t, i) => ({ n: start + i + 1, t }));
+      return {
+        status: 200,
+        data: task.log.slice(start, start + limit).map((t, i) => ({ n: start + i + 1, t })),
+        ...(this.includeLogTotal ? { total: task.log.length } : {}),
+      };
     }
     return {
-      upid,
-      status: task.status,
-      ...(task.exitstatus === undefined ? {} : { exitstatus: task.exitstatus }),
+      status: 200,
+      data: {
+        upid,
+        status: task.status,
+        ...(task.exitstatus === undefined ? {} : { exitstatus: task.exitstatus }),
+      },
     };
   }
 
