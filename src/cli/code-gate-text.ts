@@ -1,3 +1,4 @@
+import type { ContainerHold } from "../core/code/gate/container.js";
 import type { PrepareRun } from "../core/code/gate/prepare.js";
 import type {
   GateExceptionUse,
@@ -43,6 +44,8 @@ const GAP_WORDS: Readonly<Record<GateGap, string>> = {
   "left-out": "a test file that loads it is in a check group this run left out",
   "not-prepared":
     "a test file that loads it did not run: its node:test entry's prepare did not pass, or the base does not declare it",
+  "in-container":
+    "a test file that loads it runs in a container target, which the gate does not run",
 };
 
 const UNCOUNTED_WORDS: Readonly<Record<GatePathReport["reason"], string>> = {
@@ -162,12 +165,14 @@ function runLines(run: GateRunReport, budgetSeconds: number): string[] {
           `  ${plural(notStarted.size, `${RUNNER_NAMES[run.runner]} test file`)} did not start in the ${budgetSeconds} s budget; --json lists them`,
         ];
   const prepares = (run.prepare ?? []).flatMap(prepareLine);
+  const containers = (run.inContainer ?? []).map(containerLine);
   return [
     ...failed,
     ...late,
     ...unstarted,
     ...overBudgetLine(run),
     ...prepares,
+    ...containers,
     ...rerunLines(run),
   ];
 }
@@ -202,6 +207,12 @@ function prepareLine(p: PrepareRun): string[] {
   return [
     `  node:test entry ${JSON.stringify(p.project)}: ${PREPARE_WORDS[p.outcome]}${exit}: ${files}`,
   ];
+}
+
+/** D20: an entry held out because it names a container target, and how many files did not run. */
+function containerLine(c: ContainerHold): string {
+  const files = `${plural(c.notRun.length, "test file")} did not run`;
+  return `  node:test entry ${JSON.stringify(c.project)}: runs in container target ${JSON.stringify(c.target)}: ${files}`;
 }
 
 /** D16.3: how many changed functions D2 left out; nothing when none. */

@@ -14,6 +14,7 @@ import type { PolicyInputs } from "../../types/policy.js";
 import type { RunnerClosure, RunnerEnvironment, RunReport } from "../../types/runner.js";
 import type { BlobCache } from "../coverage/record.js";
 import { coverageProvider, PROVIDER_MISSING_NOTE } from "../coverage/runtime.js";
+import { heldInContainer } from "./container.js";
 import { type GateEvent, type GateTell, hears } from "./events.js";
 import { keptLogs, leftOutFiles, type RunLog } from "./evidence.js";
 import { runLanes, SlotPool } from "./lanes.js";
@@ -246,8 +247,11 @@ export async function collectEvidence(
           })
         : null;
     const picked = await select(runners, { paths, ...options }, tally, narrowed);
+    // D20 (row 020-75): container entries never run here and never touch the host's stores.
+    const held = await heldInContainer(picked, { children, note });
     // Review 0.1.432 B2: the stores and the parts first, so the print names only what runs.
-    const known = await storedOf(picked, options);
+    const stored = await storedOf(held.unheld, options);
+    const known = new Map<TestFileRef, TestFileEvidence>([...held.known, ...stored]);
     // D18: the runners in the order they start, which the print follows (D18.4); no closure read.
     // Row 020-57: the host's load, read once, scales the estimate above one per CPU.
     const load = (options.hostLoad ?? hostLoad)();
@@ -293,9 +297,10 @@ export async function collectEvidence(
       budgetSeconds: options.budgetSeconds,
       ...scoped(
         await leftOutFiles(picked),
-        await leftOutFailures(picked, options.sources?.stores?.leftOut),
+        await leftOutFailures(held.unheld, options.sources?.stores?.leftOut),
       ),
       ...(prepares.length === 0 ? {} : { prepares }),
+      ...(held.containers.length === 0 ? {} : { containers: held.containers }),
       ...estimates,
       ...gaps,
       ...(logs.length === 0 ? {} : { logs }),

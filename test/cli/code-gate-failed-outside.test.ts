@@ -65,7 +65,7 @@ describe("squeal code --base names a failure outside a function's loaders (row 0
       const first = await gate(root);
       expect(first.code).toBe(3);
       expect(first.report.verdict).toBe("incomplete");
-      expect(first.report.versions.qualityPolicy).toBe(4);
+      expect(first.report.versions.qualityPolicy).toBe(5);
       expect(first.changed).toMatchObject({
         path: A,
         state: "incomplete",

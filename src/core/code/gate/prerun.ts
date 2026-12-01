@@ -55,6 +55,11 @@ export interface RunnerSelection {
    * the parts (D13.2), and does not run again.
    */
   readonly known: { readonly store: number; readonly parts: number };
+  /**
+   * D20 (row 020-75): of `files`, those held out because their node:test
+   * entry names a container target; absent when none.
+   */
+  readonly inContainer?: number;
   /** The selected files by group, in the groups' ownership order; empty when the run has no scope. */
   readonly groups: readonly { readonly name: string; readonly files: number }[];
   /**
@@ -195,6 +200,7 @@ export async function summarize(
     const from = (where: TestFileEvidence["from"]) =>
       selected.filter((ref) => !runsHere(known, ref) && known.get(ref)?.from === where).length;
     const again = selected.filter((ref) => known.get(ref)?.storedRerun !== undefined).length;
+    const held = selected.filter((ref) => known.get(ref)?.inContainer !== undefined).length;
     const declared = new Set(of.flatMap((p) => p.byInputs ?? []).map(testFileId));
     const byInputs = selected.filter((ref) => declared.has(testFileId(ref))).map((r) => r.path);
     return {
@@ -203,6 +209,7 @@ export async function summarize(
       run: selected.filter((ref) => runsHere(known, ref)).length,
       ...(again === 0 ? {} : { storedRerun: again }),
       known: { store: from("store"), parts: from("parts") },
+      ...(held === 0 ? {} : { inContainer: held }),
       groups: byGroup(context.scope, runner, selected),
       ...(byInputs.length === 0 ? {} : { byInputs: [...new Set(byInputs)].sort(compare) }),
     };
@@ -220,7 +227,9 @@ export async function summarize(
     blob: (path: RelativePath) => blobs.get(path),
   };
   const setupFiles = loadedSetupFiles(inputs, loaders);
-  const unloaded = (await unloadedPaths(picked, candidates)).filter((p) => !setupFiles.has(p));
+  const unloaded = (await unloadedPaths(picked, candidates, known)).filter(
+    (p) => !setupFiles.has(p),
+  );
   const whole = wholeProjects(inputs, changed.paths, known);
   const { leftOut } = context;
   return {
@@ -272,12 +281,19 @@ async function setupsOf(picked: Picked): Promise<readonly GlobalSetupEntry[]> {
 async function unloadedPaths(
   picked: readonly Picked[],
   candidates: readonly RelativePath[],
+  known: KnownEvidence,
 ): Promise<RelativePath[]> {
   const listed = new Set(picked.flatMap((p) => p.listed.map((ref) => ref.path)));
   const left = new Set(candidates.filter((path) => !listed.has(path)));
   for (const { adapter, run, leftOut } of picked) {
     for (const ref of [...run, ...leftOut.map((l) => l.ref)]) {
       if (left.size === 0) return [];
+      const held = known.get(ref);
+      if (held?.inContainer !== undefined) {
+        if (held.loads === null) return [];
+        for (const path of held.loads) left.delete(path);
+        continue;
+      }
       const closure = await adapter.closure(ref).catch(() => null);
       if (closure === null) return [];
       for (const path of closure.paths) left.delete(path);

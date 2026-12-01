@@ -51,15 +51,20 @@ type Standing =
 
 /**
  * The gate's missing gaps (D5): a loader that did not finish, one with no
- * record of these bytes, or one its `prepare` kept from running (D15.3).
+ * record of these bytes, one its `prepare` kept from running (D15.3), or one
+ * held out because its entry names a container target (D20).
  */
-type GateMissing = Extract<MissingGap, "not-finished" | "no-record" | "not-prepared">;
+type GateMissing = Extract<
+  MissingGap,
+  "not-finished" | "no-record" | "not-prepared" | "in-container"
+>;
 
 function standing(file: TestFileEvidence, path: RelativePath, blob: FileHash): Standing {
   const loads = file.loads === null ? null : file.loads.includes(path);
   const record = file.completed ? file.record : null;
   if (record === null) {
     if (loads === false) return { kind: "none" };
+    if (file.inContainer !== undefined) return { kind: "missing", gap: "in-container" };
     if (file.notPrepared === true) return { kind: "missing", gap: "not-prepared" };
     return { kind: "missing", gap: file.completed ? "no-record" : "not-finished" };
   }

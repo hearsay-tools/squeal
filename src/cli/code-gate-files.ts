@@ -98,7 +98,7 @@ export interface GateFileRun {
   /** A test of it was skipped. */
   readonly skipped: boolean;
   /** With `not-run`: why. */
-  readonly reason?: "budget" | "prepare";
+  readonly reason?: "budget" | "prepare" | "container";
   /**
    * Row 023-19 (the third look): the project it ran under, in a completion
    * record only; an answer's runs have none (a path's projects agree or not).
@@ -214,6 +214,8 @@ export function fileRun(file: TestFileEvidence): GateFileRun {
     failed.sort((a, b) => compare(a.test, b.test));
     return { ...base, outcome: failed.length > 0 ? "failed" : "passed", failed };
   }
+  if (file.inContainer !== undefined)
+    return { ...base, outcome: "not-run", failed: [], reason: "container" };
   if (file.notPrepared === true)
     return { ...base, outcome: "not-run", failed: [], reason: "prepare" };
   if (file.notStarted === true || file.overBudget === true) {
