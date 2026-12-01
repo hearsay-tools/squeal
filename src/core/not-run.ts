@@ -322,3 +322,17 @@ function parseNotPlanned(v: Record<string, unknown>): OneNotRunReason | undefine
   }
   return undefined;
 }
+
+/**
+ * `report` with `reason`'s sentence joined to its `failure` by `"; "` (the
+ * sentence alone when `failure` is `null`) and `reason` merged with any
+ * `notRun` already on `report` by `mergedNotRun`.
+ */
+export function withNotRun(report: RunReport, reason: NotRunReason): RunReport {
+  const text = notRunText(reason);
+  return {
+    ...report,
+    failure: report.failure === null ? text : `${report.failure}; ${text}`,
+    notRun: mergedNotRun([report.notRun, reason]) ?? reason,
+  };
+}

@@ -10,6 +10,7 @@ import {
   notRunText,
   outageOf,
   storedNotRun,
+  withNotRun,
 } from "../../src/core/not-run.js";
 import type { NotRunReason, OneNotRunReason, Outage } from "../../src/core/types/not-run.js";
 import type { RunEnd, RunnerAdapter, RunOptions, RunReport } from "../../src/core/types/runner.js";
@@ -641,5 +642,41 @@ describe("not-run reason", () => {
     expect(plain.end).toBe("crashed");
     expect(plain.failure).toBe("boom");
     expect("notRun" in plain).toBe(false);
+  });
+
+  it("attaches a not-run reason onto a report with withNotRun (row 026-80)", () => {
+    const refused: OneNotRunReason = { kind: "remote-refused", remote: "box", why: "disk full" };
+    const refusedText = 'remote box refused (disk full); not run here (whenLost "not-run")';
+
+    expect(withNotRun(COMPLETED_REPORT, refused)).toStrictEqual({
+      ...COMPLETED_REPORT,
+      failure: refusedText,
+      notRun: refused,
+    });
+
+    const withFailure: RunReport = { ...COMPLETED_REPORT, failure: "here: worker crashed" };
+    expect(withNotRun(withFailure, refused)).toStrictEqual({
+      ...COMPLETED_REPORT,
+      failure: `here: worker crashed; ${refusedText}`,
+      notRun: refused,
+    });
+
+    const existing: OneNotRunReason = {
+      kind: "pool-full",
+      remote: "box",
+      pool: "lan-1",
+      counts: "2/2",
+      whenFull: "wait",
+    };
+    const withExisting: RunReport = {
+      ...COMPLETED_REPORT,
+      failure: `here: ${notRunText(existing)}`,
+      notRun: existing,
+    };
+    expect(withNotRun(withExisting, refused)).toStrictEqual({
+      ...COMPLETED_REPORT,
+      failure: `here: ${notRunText(existing)}; ${refusedText}`,
+      notRun: { kind: "several", reasons: [existing, refused] },
+    });
   });
 });
