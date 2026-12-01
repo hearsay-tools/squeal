@@ -2,7 +2,8 @@ import { isRecord } from "../fs/json.js";
 import type { WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
 
 /*
  * Row 005-98 (the coordinator's decision C, 2026-11-17): a session reads its
@@ -30,15 +31,22 @@ export function registrationOwedMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("registrationOwed", worktreeId);
 }
 
+export const registrationOwedRow = defineRow({
+  name: "registrationOwed",
+  key: registrationOwedMetaKey,
+  parse: (stored): OwedRegistration | null =>
+    isRecord(stored) && typeof stored.primer === "boolean" ? { primer: stored.primer } : null,
+  stored: (value) => (value === null ? null : { primer: value.primer }),
+  clear: "if-present",
+});
+
 /** Records the text `consumer`'s registration owes; `null` when none. Call inside a transaction. */
 export function oweRegistration(
   store: Store,
   consumer: Consumer,
   owed: OwedRegistration | null,
 ): void {
-  const key = registrationOwedMetaKey(consumer.worktreeId);
-  if (owed === null && readSlot(store, key, consumer) === undefined) return;
-  writeSlot(store, key, consumer, owed === null ? null : { primer: owed.primer });
+  writeRow(store, consumer, registrationOwedRow, owed === null ? CLEAR : { primer: owed.primer });
 }
 
 /**
@@ -47,6 +55,5 @@ export function oweRegistration(
  */
 export function owedRegistration(store: Store, consumer: Consumer): OwedRegistration | null {
   if (store.consumers.get(consumer) === null) return null;
-  const value = readSlot(store, registrationOwedMetaKey(consumer.worktreeId), consumer);
-  return isRecord(value) && typeof value.primer === "boolean" ? { primer: value.primer } : null;
+  return readRow(store, consumer, registrationOwedRow);
 }
