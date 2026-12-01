@@ -3,8 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { waitForNamed } from "../../src/cli/status-wait-paths.js";
 import type { EpochMs } from "../../src/core/types/common.js";
 import type { Store } from "../../src/core/types/store.js";
-import { daemon, inheritedStale } from "../cli/status-wait-ask-fixture.js";
-import { A, B, NOW, repoWith } from "../cli/status-wait-fixture.js";
+import { daemon, HOLDS, inheritedStale, row } from "../cli/status-wait-ask-fixture.js";
+import { A, ADDS, B, NOW, repoWith } from "../cli/status-wait-fixture.js";
+import { state } from "../status/helpers.js";
+import {
+  WAIT_AT_DEADLINE_ONE_QUEUED,
+  WAIT_WITH_AN_UNTAKEN_ASK,
+  WAIT_WITH_AN_UNTAKEN_ASK_OF_AN_UNKNOWN_FILE,
+} from "./read-moments-all-calls.js";
 
 /*
  * Review 0.1.716 B1 (row 011-477): every store call of a named read, by
@@ -68,176 +74,6 @@ const out = (name: string, calls: readonly string[] | undefined) => {
   if (file !== undefined) appendFileSync(file, `${JSON.stringify({ name, calls })}\n`);
 };
 
-const WAIT_AT_DEADLINE_ONE_QUEUED = [
-  "testFileKeys.list",
-  "revisions.latest",
-  "meta.get",
-  "knownStates.list",
-  "testFileKeys.list",
-  "revisions.latest",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "checkpoints.lastCompletedFull",
-  "checkpoints.lastCompleted",
-  "worktrees.get",
-  "meta.get",
-  "meta.get",
-  "worktrees.get",
-  "now",
-  "meta.get",
-  "meta.get",
-  "fileHashes.get",
-  "fileHashes.get",
-  "now",
-  "now",
-  "meta.get",
-  "worktrees.get",
-  "meta.get",
-  "meta.get",
-  "now",
-  "worktrees.get",
-  "revisions.latest",
-  "testFileKeys.list",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "runs.inFlight",
-  "meta.get",
-  "meta.get",
-  "revisions.latest",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "checkpoints.lastCompletedFull",
-  "checkpoints.lastCompleted",
-  "worktrees.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "worktrees.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "testFileKeys.claimed",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "worktrees.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "testFileKeys.claimed",
-  "meta.get",
-  "now",
-  "revisions.latest",
-  "now",
-  "now",
-];
-
-const WAIT_WITH_AN_UNTAKEN_ASK = [
-  "testFileKeys.list",
-  "revisions.latest",
-  "meta.get",
-  "knownStates.list",
-  "testFileKeys.list",
-  "revisions.latest",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "checkpoints.lastCompletedFull",
-  "checkpoints.lastCompleted",
-  "worktrees.get",
-  "meta.get",
-  "meta.get",
-  "worktrees.get",
-  "now",
-  "meta.get",
-  "meta.get",
-  "fileHashes.get",
-  "fileHashes.get",
-  "now",
-  "now",
-  "testFileKeys.list",
-  "knownStates.list",
-  "meta.get",
-  "meta.get",
-  "testFileKeys.claimed",
-  "testFileKeys.list",
-  "knownStates.list",
-  "meta.get",
-  "meta.get",
-  "testFileKeys.claimed",
-  "worktrees.get",
-  "meta.get",
-  "meta.get",
-  "now",
-  "worktrees.get",
-  "revisions.latest",
-  "testFileKeys.list",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "runs.inFlight",
-  "meta.get",
-  "meta.get",
-  "revisions.latest",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "checkpoints.lastCompletedFull",
-  "checkpoints.lastCompleted",
-  "worktrees.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "worktrees.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "testFileKeys.claimed",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "worktrees.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "meta.get",
-  "testFileKeys.claimed",
-  "now",
-  "revisions.latest",
-  "now",
-  "now",
-  "testFileKeys.list",
-  "knownStates.list",
-  "meta.get",
-  "meta.get",
-  "testFileKeys.claimed",
-];
-
 describe("every store call of a named read, in order (review 0.1.716 B1)", () => {
   it("a named wait that ends at its deadline with one file queued: its last read", async () => {
     const { repo } = repoWith([A], [B]);
@@ -277,5 +113,30 @@ describe("every store call of a named read, in order (review 0.1.716 B1)", () =>
     expect(recorder.reads.at(-1)?.filter((call) => call === "testFileKeys.claimed")).toHaveLength(
       WAIT_WITH_AN_UNTAKEN_ASK.filter((call) => call === "testFileKeys.claimed").length,
     );
+  });
+
+  it("the same with the asked file unknown at its key: its unknown reason's reads among them", async () => {
+    const { repo, store } = repoWith([], [B]);
+    row(store, repo.mainId, null);
+    store.knownStates.upsertMany(
+      [ADDS, HOLDS].map((c) =>
+        state(repo.mainId, c, { validity: "unknown", outcome: "unknown", observedAt: 3 }),
+      ),
+    );
+    reset();
+    const d = daemon([], 80);
+
+    const got = await waitForNamed(repo.main, [A, B], {
+      ...d.options,
+      pollMs: 20,
+      settleMs: 0,
+      now: recordNow,
+    });
+
+    expect(got.outcome).toBe("timeout");
+    if (got.outcome === "unavailable") throw new Error("unavailable");
+    expect(got.files[0]?.standing?.kind).toBe("asked");
+    out("u", recorder.reads.at(-1));
+    expect(recorder.reads.at(-1)).toEqual(WAIT_WITH_AN_UNTAKEN_ASK_OF_AN_UNKNOWN_FILE);
   });
 });
