@@ -1,6 +1,5 @@
 import { lstatSync as nodeLstatSync, type Stats } from "node:fs";
 import { lstat as nodeLstat } from "node:fs/promises";
-import { join } from "node:path";
 import { mapConcurrent } from "../fs/concurrency.js";
 import { isMissing } from "../fs/errors.js";
 import { toAbsolute } from "../fs/paths.js";
@@ -168,36 +167,85 @@ function nextImmediate(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-/** True when `<dir>/.git` exists (file or directory); `ENOENT`/`ENOTDIR` are false, other errors throw. */
-export function hasGitEntrySync(dir: AbsolutePath): boolean {
-  try {
-    return nodeLstatSync(join(dir, ".git"), { throwIfNoEntry: false }) !== undefined;
-  } catch (error) {
-    if (isMissing(error)) return false;
-    throw error;
-  }
-}
-
 /**
- * Synchronous per-pass cache of "does this directory hold a `.git` entry". Lives here (outside
- * `git-layout.ts` and the key-path `NestedRepoProbe`) so only `candidatesForReconcile` and
- * `candidatesFromHints` reach it.
+ * Single pass- or batch-owned cache of "does this directory hold a `.git` entry".
+ *
+ * Every `.git` probe goes through the pass's `StatChunks` (same clock, injected `lstatSync`,
+ * chunk yield budget, stop check and slow-call async fallback as file stats). First-read answers
+ * stay in `cache` across hint filtering, stat loops, directory/linked walks and async fallback.
  */
-export class SyncNestedRepoProbe {
+export class NestedRepoMemo {
   private readonly cache = new Map<RelativePath, boolean>();
+  private readonly inflight = new Map<RelativePath, Promise<boolean>>();
 
-  constructor(private readonly root: AbsolutePath) {}
+  constructor(
+    private readonly root: AbsolutePath,
+    private readonly chunks: StatChunks,
+  ) {}
 
-  /** True when `rel`, or a directory above it below the root, holds a `.git` entry. */
-  isInside(rel: RelativePath): boolean {
+  /**
+   * Synchronous fast path with zero `await`s: walks `selfAndAncestors(rel)` against `cache` and
+   * `chunks.lstatOrNullSync`. Returns `null` when the chunk is due before an uncached ancestor
+   * read or when a slow call switched `chunks` to async; the caller then awaits `isInsideAsync`
+   * over this same `cache`.
+   */
+  tryIsInsideSync(rel: RelativePath): boolean | null {
+    if (this.chunks.fellBack) return null;
     for (const dir of selfAndAncestors(rel)) {
-      let hit = this.cache.get(dir);
-      if (hit === undefined) {
-        hit = hasGitEntrySync(toAbsolute(this.root, dir));
-        this.cache.set(dir, hit);
+      const cached = this.cache.get(dir);
+      if (cached !== undefined) {
+        if (cached) return true;
+        continue;
       }
-      if (hit) return true;
+      if (this.chunks.due()) return null;
+      const present = this.chunks.lstatOrNullSync(toAbsolute(this.root, `${dir}/.git`)) !== null;
+      this.cache.set(dir, present);
+      if (present) return true;
+      if (this.chunks.fellBack) return null;
     }
     return false;
+  }
+
+  /**
+   * Continuation when `tryIsInsideSync` returned `null`, and the probe used under async fallback.
+   * Reuses `cache`, yields on `setImmediate` when `chunks.due()` between sync ancestor reads,
+   * switches remaining ancestors to `chunks.lstatOrNullAsync` once `chunks.fellBack` is true,
+   * and returns `null` if `chunks.stopped` becomes true.
+   */
+  async isInsideAsync(rel: RelativePath): Promise<boolean | null> {
+    for (const dir of selfAndAncestors(rel)) {
+      const cached = this.cache.get(dir);
+      if (cached !== undefined) {
+        if (cached) return true;
+        continue;
+      }
+      if (this.chunks.fellBack) {
+        const present = await this.probeDirAsync(dir);
+        if (this.chunks.stopped) return null;
+        if (present) return true;
+        continue;
+      }
+      if (this.chunks.due()) {
+        if (!(await this.chunks.yieldTurn())) return null;
+      }
+      const present = this.chunks.lstatOrNullSync(toAbsolute(this.root, `${dir}/.git`)) !== null;
+      this.cache.set(dir, present);
+      if (present) return true;
+    }
+    return false;
+  }
+
+  private probeDirAsync(dir: RelativePath): Promise<boolean> {
+    const existing = this.inflight.get(dir);
+    if (existing) return existing;
+    const pending = this.chunks
+      .lstatOrNullAsync(toAbsolute(this.root, `${dir}/.git`))
+      .then((st) => {
+        const present = st !== null;
+        this.cache.set(dir, present);
+        return present;
+      });
+    this.inflight.set(dir, pending);
+    return pending;
   }
 }

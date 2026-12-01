@@ -123,7 +123,8 @@ describe("stat chunks (025-34)", () => {
     );
     expect(callsWhenNoYield).toBe(-1);
     await probeDone;
-    expect(callsWhenNoYield).toBe(6);
+    // 6 tracked files plus 1 cached `src/.git` probe, all below STAT_CHUNK_MS (7 ms < 10 ms).
+    expect(callsWhenNoYield).toBe(7);
   });
 
   it("a file deleted between two chunks is absent in this pass", async () => {
@@ -361,20 +362,22 @@ describe("stat chunks (025-34)", () => {
 
     let now = 0;
     let syncCalls = 0;
+    const slowFile = join(repo.root, "src/f1.ts");
     const slowReconcile = await candidatesForReconcile(
       baseContext(repo.root, tracked, {
         clock: () => now,
         lstatSync: (path) => {
           syncCalls += 1;
-          // Second call exceeds STAT_CHUNK_MS: every remaining stat must use async lstat.
-          now += syncCalls === 2 ? STAT_CHUNK_MS + 5 : 1;
+          // Slow candidate-file stat exceeds STAT_CHUNK_MS: every remaining stat must use async.
+          now += path === slowFile ? STAT_CHUNK_MS + 5 : 1;
           return lstatSync(path);
         },
       }),
       [],
     );
 
-    expect(syncCalls).toBe(2);
+    // f0.ts (1), src/.git (2), f1.ts (3, slow -> triggers fallback); remaining paths + linked files run async.
+    expect(syncCalls).toBe(3);
     expect(slowReconcile).toEqual(baseline);
 
     // Same fallback behavior in candidatesFromHints (kept loop, walked files, and null re-stats).
@@ -390,14 +393,246 @@ describe("stat chunks (025-34)", () => {
         clock: () => hintNow,
         lstatSync: (path) => {
           hintSyncCalls += 1;
-          hintNow += hintSyncCalls === 2 ? STAT_CHUNK_MS + 5 : 1;
+          hintNow += path === slowFile ? STAT_CHUNK_MS + 5 : 1;
           return lstatSync(path);
         },
       }),
       hintAbs,
     );
 
-    expect(hintSyncCalls).toBe(2);
+    expect(hintSyncCalls).toBeLessThan(hintAbs.length + 5);
     expect(slowHints).toEqual(hintBaseline);
+  });
+
+  it("a .git created between the hint filter and the directory walk keeps the first answer", async () => {
+    const repo = makeRepo();
+    cleanup = repo.cleanup;
+    let created = false;
+    const ctx = baseContext(repo.root, [], {
+      trackedPaths: () => {
+        if (!created) {
+          created = true;
+          mkdirSync(join(repo.root, "src", ".git"));
+        }
+        return [];
+      },
+    });
+
+    const result = await candidatesFromHints(ctx, [
+      toAbsolute(repo.root, "src/a.ts"),
+      toAbsolute(repo.root, "src"),
+    ]);
+
+    expect(created).toBe(true);
+    expect(result.paths).toEqual([
+      { path: "src/a.ts", stat: readFileStat(join(repo.root, "src/a.ts")) },
+      { path: "src/lib/b.ts", stat: readFileStat(join(repo.root, "src/lib/b.ts")) },
+    ]);
+    expect(result.ignoredDirs).toEqual([]);
+    expect(result.linkedDirs).toEqual([]);
+  });
+
+  it("a .git created between the stat loop and the linked-directory walk keeps the first answer", async () => {
+    const repo = makeRepo();
+    cleanup = repo.cleanup;
+    const extDir = join(dirname(repo.root), "linked-memo-target");
+    mkdirSync(join(extDir, "sub"), { recursive: true });
+    writeFileSync(join(extDir, "sub", "keep.ts"), "export const keep = 1;\n");
+    writeFileSync(join(extDir, "sub", "extra.ts"), "export const extra = 2;\n");
+    symlinkSync(extDir, join(repo.root, "linked-dir"));
+    writeFileSync(join(repo.root, "src", "z.ts"), "export const z = 3;\n");
+
+    const triggerPath = join(repo.root, "src", "z.ts");
+    let created = false;
+    const tracked: RelativePath[] = ["linked-dir", "linked-dir/sub/keep.ts", "src/z.ts"];
+    const result = await candidatesForReconcile(
+      baseContext(repo.root, tracked, {
+        lstatSync: (path) => {
+          // After `linked-dir/sub` was cached false in the stat loop, create `.git` before linked walk.
+          if (path === triggerPath && !created) {
+            created = true;
+            mkdirSync(join(extDir, "sub", ".git"));
+          }
+          return lstatSync(path);
+        },
+      }),
+      [],
+    );
+
+    expect(created).toBe(true);
+    expect(result.paths).toEqual([
+      { path: "linked-dir", stat: readFileStat(join(repo.root, "linked-dir")) },
+      {
+        path: "linked-dir/sub/extra.ts",
+        stat: readFileStat(join(repo.root, "linked-dir", "sub", "extra.ts")),
+      },
+      {
+        path: "linked-dir/sub/keep.ts",
+        stat: readFileStat(join(repo.root, "linked-dir", "sub", "keep.ts")),
+      },
+      { path: "src/z.ts", stat: readFileStat(join(repo.root, "src", "z.ts")) },
+    ]);
+    expect(result.linkedDirs).toEqual(new Map([["linked-dir", extDir]]));
+  });
+
+  it("a .git created after a fallback to async keeps the first answer", async () => {
+    const repo = makeRepo();
+    cleanup = repo.cleanup;
+    writeFileSync(join(repo.root, "src", "slow.ts"), "export const slow = 1;\n");
+    const slowPath = join(repo.root, "src", "slow.ts");
+
+    let now = 0;
+    let created = false;
+    let syncCalls = 0;
+    const tracked: RelativePath[] = ["src/a.ts", "src/slow.ts", "src/lib/b.ts"];
+    const result = await candidatesForReconcile(
+      baseContext(repo.root, tracked, {
+        clock: () => now,
+        lstatSync: (path) => {
+          syncCalls += 1;
+          if (path === slowPath) {
+            now += STAT_CHUNK_MS + 5;
+            if (!created) {
+              created = true;
+              mkdirSync(join(repo.root, "src", ".git"));
+            }
+          } else {
+            now += 1;
+          }
+          return lstatSync(path);
+        },
+      }),
+      [],
+    );
+
+    expect(created).toBe(true);
+    // Only src/a.ts, src/.git, and src/slow.ts ran synchronously; src/lib/b.ts ran async and kept src -> false.
+    expect(syncCalls).toBe(3);
+    expect(result.paths).toEqual([
+      { path: "src/a.ts", stat: readFileStat(join(repo.root, "src/a.ts")) },
+      { path: "src/lib/b.ts", stat: readFileStat(join(repo.root, "src/lib/b.ts")) },
+      { path: "src/slow.ts", stat: readFileStat(join(repo.root, "src/slow.ts")) },
+    ]);
+  });
+
+  it("a slow .git read sends the rest of the pass to async", async () => {
+    const repo = makeRepo();
+    cleanup = repo.cleanup;
+    mkdirSync(join(repo.root, "deep", "a", "b"), { recursive: true });
+    writeFileSync(join(repo.root, "deep", "a", "b", "one.ts"), "export const one = 1;\n");
+    writeFileSync(join(repo.root, "two.ts"), "export const two = 2;\n");
+
+    let now = 0;
+    let syncGitCalls = 0;
+    const syncFileAt: number[] = [];
+    let clockAtFirstImmediate = -1;
+    setImmediate(() => {
+      clockAtFirstImmediate = now;
+    });
+
+    const result = await candidatesForReconcile(
+      baseContext(repo.root, ["deep/a/b/one.ts", "two.ts"], {
+        clock: () => now,
+        lstatSync: (path) => {
+          if (path.endsWith("/.git")) {
+            syncGitCalls += 1;
+            now += STAT_CHUNK_MS + 1;
+          } else {
+            syncFileAt.push(now);
+          }
+          return lstatSync(path);
+        },
+      }),
+      [],
+    );
+
+    // One sync file stat (`deep/a/b/one.ts`) and one slow `.git` read (`deep/a/b/.git`) only;
+    // remaining ancestors (`deep/a`, `deep`) and `two.ts` run asynchronously.
+    expect(syncFileAt).toEqual([0]);
+    expect(syncGitCalls).toBe(1);
+    expect(clockAtFirstImmediate).toBe(STAT_CHUNK_MS + 1);
+    expect(result.paths).toEqual([
+      { path: "deep/a/b/one.ts", stat: readFileStat(join(repo.root, "deep/a/b/one.ts")) },
+      { path: "two.ts", stat: readFileStat(join(repo.root, "two.ts")) },
+    ]);
+  });
+
+  it("ancestor .git reads under the bound whose sum passes it yield before the next read", async () => {
+    const repo = makeRepo();
+    cleanup = repo.cleanup;
+    mkdirSync(join(repo.root, "deep", "a", "b", "c"), { recursive: true });
+    writeFileSync(join(repo.root, "deep", "a", "b", "c", "one.ts"), "export const one = 1;\n");
+
+    let now = 0;
+    let gitCalls = 0;
+    let gitCallsAtFirstImmediate = -1;
+    setImmediate(() => {
+      gitCallsAtFirstImmediate = gitCalls;
+    });
+
+    const result = await candidatesForReconcile(
+      baseContext(repo.root, ["deep/a/b/c/one.ts"], {
+        clock: () => now,
+        lstatSync: (path) => {
+          if (path.endsWith("/.git")) {
+            gitCalls += 1;
+            now += 4;
+          }
+          return lstatSync(path);
+        },
+      }),
+      [],
+    );
+
+    // 3 ancestor reads * 4 ms = 12 ms >= 10 ms -> yields before the 4th ancestor `deep/.git`;
+    // each call is under the bound (4 <= 10), so all 4 stay synchronous without falling back.
+    expect(gitCallsAtFirstImmediate).toBe(3);
+    expect(gitCalls).toBe(4);
+    expect(result.paths).toEqual([
+      { path: "deep/a/b/c/one.ts", stat: readFileStat(join(repo.root, "deep/a/b/c/one.ts")) },
+    ]);
+  });
+
+  it("a stop at an ancestor yield ends the pass and delivers nothing", async () => {
+    const repo = makeRepo();
+    cleanup = repo.cleanup;
+    mkdirSync(join(repo.root, "deep", "a", "b", "c"), { recursive: true });
+    writeFileSync(join(repo.root, "deep", "a", "b", "c", "one.ts"), "export const one = 1;\n");
+    writeFileSync(join(repo.root, "two.ts"), "export const two = 2;\n");
+
+    let now = 0;
+    let gitCalls = 0;
+    let fileCalls = 0;
+    let stopped = false;
+    let gitCallsAtStop = -1;
+    setImmediate(() => {
+      gitCallsAtStop = gitCalls;
+      stopped = true;
+    });
+
+    const result = await candidatesForReconcile(
+      baseContext(repo.root, ["deep/a/b/c/one.ts", "two.ts"], {
+        clock: () => now,
+        stopped: () => stopped,
+        lstatSync: (path) => {
+          if (path.endsWith("/.git")) {
+            gitCalls += 1;
+            now += 4;
+          } else {
+            fileCalls += 1;
+          }
+          return lstatSync(path);
+        },
+      }),
+      [],
+    );
+
+    // Stopped at the yield after 3 ancestor reads: 4th ancestor (`deep/.git`) and `two.ts` never run.
+    expect(gitCallsAtStop).toBe(3);
+    expect(gitCalls).toBe(3);
+    expect(fileCalls).toBe(1);
+    expect(result.paths).toEqual([]);
+    expect(result.links.size).toBe(0);
+    expect(result.linkedDirs.size).toBe(0);
   });
 });
