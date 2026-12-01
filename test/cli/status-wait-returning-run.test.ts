@@ -5,20 +5,26 @@ import { namedText } from "../../src/cli/status-wait-lines.js";
 import { waitForNamed } from "../../src/cli/status-wait-paths.js";
 import { CLOSURE_METHOD } from "../../src/core/keys/closure.js";
 import { daemonLiveness } from "../../src/core/presence/heartbeat.js";
+import { RETRIES_META_KEY } from "../../src/core/retry/records.js";
+import { commandHoldMetaKey, mergeHoldMetaKey } from "../../src/core/scheduler/hold-rows.js";
 import {
   poolWaitMetaKey,
   publishPoolWaits,
   runWaitKey,
 } from "../../src/core/scheduler/pool-wait.js";
+import { promotionsMetaKey } from "../../src/core/scheduler/promotions-row.js";
+import { quietMetaKey } from "../../src/core/scheduler/quiet.js";
+import { unknownFilesMetaKey } from "../../src/core/scheduler/unknown-files.js";
 import { NO_YIELD_ROW } from "../../src/core/scheduler/yield-row.js";
-import { writeYieldRow } from "../../src/core/scheduler/yields.js";
+import { writeYieldRow, yieldsMetaKey } from "../../src/core/scheduler/yields.js";
+import { optimizerOffMetaKey } from "../../src/core/state/optimizer-note.js";
 import { formatStatus } from "../../src/core/status/format-status.js";
 import { readStatus } from "../../src/core/status/snapshot.js";
 import { readNamedFiles } from "../../src/core/status/standing.js";
 import { timeText } from "../../src/core/text.js";
 import type { EpochMs, RevisionNumber, WorktreeId } from "../../src/core/types/common.js";
 import type { PoolWait } from "../../src/core/types/standing.js";
-import type { Store } from "../../src/core/types/store.js";
+import { type Store, worktreeMetaKey } from "../../src/core/types/store.js";
 import { check, state } from "../status/helpers.js";
 import { named } from "./next-step-seed.js";
 import { A, B, key, NOW, ref, repoWith } from "./status-wait-fixture.js";
@@ -253,7 +259,8 @@ describe("a returning run waiting for CPU in status and named waits (row 026-94)
     const spy = vi.spyOn(store.meta, "get");
 
     const without = readNamedFiles(store, repo.mainId, repo.main as never, [ref(A)], liveness, NOW);
-    const getsWithout = spy.mock.calls.length;
+    const keysWithout = spy.mock.calls.map(([k]) => k);
+    const getsWithout = keysWithout.length;
     expect(without[0]?.standing?.kind).toBe("running");
     if (without[0]?.standing?.kind === "running") {
       expect(without[0].standing.pool).toBeUndefined();
@@ -269,13 +276,32 @@ describe("a returning run waiting for CPU in status and named waits (row 026-94)
       liveness,
       NOW,
     );
-    const getsWith = spy.mock.calls.length;
+    const keysWith = spy.mock.calls.map(([k]) => k);
+    const getsWith = keysWith.length;
     expect(withWait[0]?.standing?.kind).toBe("running");
     if (withWait[0]?.standing?.kind === "running") {
       expect(withWait[0].standing.pool).toEqual(WAIT);
     }
 
+    const expectedKeys = [
+      promotionsMetaKey(repo.mainId),
+      yieldsMetaKey(repo.mainId),
+      quietMetaKey(repo.mainId),
+      poolWaitMetaKey(repo.mainId),
+      worktreeMetaKey("headMove", repo.mainId),
+      worktreeMetaKey("refined", repo.mainId),
+      worktreeMetaKey("awaitingInstall", repo.mainId),
+      optimizerOffMetaKey(repo.mainId),
+      worktreeMetaKey("remoteSummary", repo.mainId),
+      unknownFilesMetaKey(repo.mainId),
+      RETRIES_META_KEY,
+      mergeHoldMetaKey(repo.mainId),
+      commandHoldMetaKey(repo.mainId),
+    ];
     expect(getsWith).toBe(getsWithout);
+    expect(keysWith).toEqual(keysWithout);
+    expect(keysWith).toEqual(expectedKeys);
+    expect(keysWith.filter((k) => k === poolWaitMetaKey(repo.mainId))).toHaveLength(1);
     spy.mockRestore();
   });
 });

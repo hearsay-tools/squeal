@@ -2,13 +2,33 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPermitPool, type PoolLease, poolPermitFile } from "../../src/core/capacity/pool.js";
 import { TierCapacity, WAIT_FOR_CAPACITY } from "../../src/core/scheduler/capacity.js";
 import { TierPermits } from "../../src/core/scheduler/local-permits.js";
 import { PoolWaits, runWaitKey } from "../../src/core/scheduler/pool-wait.js";
 import { takePermit } from "../../src/core/slow/slot.js";
 import type { PoolWait } from "../../src/core/types/standing.js";
+
+const gateObserver = vi.hoisted(() => ({
+  onGate: null as ((worktreeId: string) => void) | null,
+}));
+
+vi.mock("../../src/core/capacity/pool.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/core/capacity/pool.js")>();
+  return {
+    ...actual,
+    createPermitPool: (options: Parameters<typeof actual.createPermitPool>[0]) => {
+      const pool = actual.createPermitPool(options);
+      const readGate = pool.gate.bind(pool);
+      pool.gate = () => {
+        gateObserver.onGate?.(options.owner.worktreeId);
+        return readGate();
+      };
+      return pool;
+    },
+  };
+});
 
 /*
  * Spec 021 D18, last bullet (row 021-21; the coordinator, request
@@ -28,6 +48,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  gateObserver.onGate = null;
   for (const item of closing.splice(0)) item.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -152,23 +173,49 @@ function fakeLease(grant: number): PoolLease {
   return { grant, permits: grant, shrinkTo() {}, release() {} };
 }
 
-/** A real `TierCapacity` and `PoolWaits` on a counted clock, its log lines and writes. */
+/** A real `TierCapacity` and `PoolWaits` on a counted clock with one ordered event trace. */
 function trackedTier(startNow = 1_000_000, startElapsed = 50_000) {
-  const clock = { now: startNow, elapsed: startElapsed, nowCalls: 0, elapsedCalls: 0 };
+  const clock = {
+    now: startNow,
+    elapsed: startElapsed,
+    steps: 0,
+    nowCalls: 0,
+    elapsedCalls: 0,
+    stepCalls: 0,
+  };
+  const events: string[] = [];
   const lines: string[] = [];
   const rows: { lanes: Map<string, PoolWait>; at: number }[] = [];
   const waits = new PoolWaits({
     now: () => {
       clock.nowCalls++;
+      events.push("now");
       return clock.now;
     },
     elapsed: () => {
       clock.elapsedCalls++;
+      events.push("elapsed");
       return clock.elapsed;
     },
-    log: (line) => lines.push(line),
-    publish: (lanes, at) => rows.push({ lanes: new Map(lanes), at }),
+    steps: {
+      get total() {
+        clock.stepCalls++;
+        events.push("steps");
+        return clock.steps;
+      },
+    },
+    log: (line) => {
+      events.push("log");
+      lines.push(line);
+    },
+    publish: (lanes, at) => {
+      events.push("publish");
+      rows.push({ lanes: new Map(lanes), at });
+    },
   });
+  gateObserver.onGate = (worktreeId) => {
+    if (worktreeId === "daemon") events.push("gate");
+  };
   const capacity = new TierCapacity(
     { dir, hostSlots: 4, host: null, cpus: 64 },
     "daemon",
@@ -178,7 +225,7 @@ function trackedTier(startNow = 1_000_000, startElapsed = 50_000) {
   closing.push(capacity);
   const lease = capacity.take(4, "fast", 1, "backlog");
   if (lease === null || lease === WAIT_FOR_CAPACITY) throw new Error("no grant");
-  return { capacity, lease, clock, lines, rows };
+  return { capacity, lease, clock, events, lines, rows };
 }
 
 describe("a returning run's CPU wait moments (row 026-94)", () => {
@@ -234,17 +281,19 @@ describe("a returning run's CPU wait moments (row 026-94)", () => {
     ]);
 
     // Real TierCapacity and PoolWaits on a counted clock: `since` is the look's time, not construction or `away`.
-    const { capacity, lease, clock, lines, rows } = trackedTier(1_000_000, 50_000);
+    const { capacity, lease, clock, events, lines, rows } = trackedTier(1_000_000, 50_000);
     const runKey = runWaitKey("run-42");
     const real = new TierPermits(capacity, lease, 1, 60_000, runKey);
     expect(clock.nowCalls).toBe(0);
     expect(clock.elapsedCalls).toBe(0);
+    expect(events).toEqual([]);
 
     clock.now = 1_005_000;
     clock.elapsed = 55_000;
     real.away();
     expect(clock.nowCalls).toBe(0);
     expect(clock.elapsedCalls).toBe(0);
+    expect(events).toEqual([]);
 
     const other = holder();
     expect(other.take()).toBe(4);
@@ -252,9 +301,10 @@ describe("a returning run's CPU wait moments (row 026-94)", () => {
     clock.elapsed = 62_000;
     const cancel = new AbortController();
     const waiting = real.back(cancel.signal);
-    // Still synchronous after the first refused look: clock and elapsed read once each.
+    // Still synchronous after the first refused look: gate, then now, elapsed, log, publish, steps.
     expect(clock.nowCalls).toBe(1);
     expect(clock.elapsedCalls).toBe(1);
+    expect(events).toEqual(["gate", "now", "elapsed", "log", "publish", "steps"]);
     expect(rows).toHaveLength(1);
     expect([...(rows[0]?.lanes.keys() ?? [])]).toEqual([runKey]);
     expect(rows[0]?.lanes.get(runKey)).toEqual({
@@ -274,7 +324,7 @@ describe("a returning run's CPU wait moments (row 026-94)", () => {
   });
 
   it("moment 3: a grant after a refusal logs one line, writes once and drops the entry", async () => {
-    const { capacity, lease, clock, lines, rows } = trackedTier(1_010_000, 10_000);
+    const { capacity, lease, clock, events, lines, rows } = trackedTier(1_010_000, 10_000);
     const runKey = runWaitKey("run-grant");
     const permits = new TierPermits(capacity, lease, 1, 20, runKey);
     permits.away();
@@ -286,6 +336,7 @@ describe("a returning run's CPU wait moments (row 026-94)", () => {
     expect(lines).toHaveLength(1);
     expect(clock.nowCalls).toBe(1);
     expect(clock.elapsedCalls).toBe(1);
+    expect(events).toEqual(["gate", "now", "elapsed", "log", "publish", "steps"]);
 
     // Advance within waiter freshness (< 30 s) and release atomically before the next look.
     clock.now += 5_000;
@@ -297,6 +348,19 @@ describe("a returning run's CPU wait moments (row 026-94)", () => {
 
     expect(clock.nowCalls).toBe(2);
     expect(clock.elapsedCalls).toBe(2);
+    expect(events).toEqual([
+      "gate",
+      "now",
+      "elapsed",
+      "log",
+      "publish",
+      "steps",
+      "now",
+      "elapsed",
+      "log",
+      "publish",
+      "steps",
+    ]);
     expect(lines).toEqual([
       "the pool refused run run-grant, back from the remote: it waits for CPU (4 of 64 cores in use; Squeal's daemons hold 4 of 4 test slots); the daemon asks again every 2 s",
       "the pool granted run run-grant, back from the remote, after 5 s of waiting for CPU",
@@ -317,6 +381,7 @@ describe("a returning run's CPU wait moments (row 026-94)", () => {
     const cancel = new AbortController();
     const waitingA = permitsA.back(cancel.signal);
     expect(a.rows).toHaveLength(1);
+    expect(a.events).toEqual(["gate", "now", "elapsed", "log", "publish", "steps"]);
     a.clock.now += 7_000;
     a.clock.elapsed += 7_000;
     cancel.abort();
@@ -324,6 +389,19 @@ describe("a returning run's CPU wait moments (row 026-94)", () => {
     otherA.release();
     expect(a.clock.nowCalls).toBe(2);
     expect(a.clock.elapsedCalls).toBe(2);
+    expect(a.events).toEqual([
+      "gate",
+      "now",
+      "elapsed",
+      "log",
+      "publish",
+      "steps",
+      "now",
+      "elapsed",
+      "log",
+      "publish",
+      "steps",
+    ]);
     expect(a.lines).toEqual([
       "the pool refused run run-cancel, back from the remote: it waits for CPU (4 of 64 cores in use; Squeal's daemons hold 4 of 4 test slots); the daemon asks again every 2 s",
       "run run-cancel, back from the remote, stopped waiting for CPU after 7 s with no grant",
@@ -347,6 +425,7 @@ describe("a returning run's CPU wait moments (row 026-94)", () => {
     expect(otherB.take()).toBe(4);
     const waitingB = permitsB.back();
     expect(b.rows).toHaveLength(1);
+    expect(b.events).toEqual(["gate", "now", "elapsed", "log", "publish", "steps"]);
     b.clock.now += 9_000;
     b.clock.elapsed += 9_000;
     failNext = true;
@@ -354,6 +433,19 @@ describe("a returning run's CPU wait moments (row 026-94)", () => {
     otherB.release();
     expect(b.clock.nowCalls).toBe(2);
     expect(b.clock.elapsedCalls).toBe(2);
+    expect(b.events).toEqual([
+      "gate",
+      "now",
+      "elapsed",
+      "log",
+      "publish",
+      "steps",
+      "now",
+      "elapsed",
+      "log",
+      "publish",
+      "steps",
+    ]);
     expect(b.lines).toEqual([
       "the pool refused run run-fail, back from the remote: it waits for CPU (4 of 64 cores in use; Squeal's daemons hold 4 of 4 test slots); the daemon asks again every 2 s",
       "run run-fail, back from the remote, stopped waiting for CPU after 9 s with no grant",
