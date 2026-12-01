@@ -21,7 +21,7 @@ import type { TestFileRef } from "../core/types/keys.js";
 import { SLOW_GROUP } from "../core/types/scheduler.js";
 import type { DaemonLiveness, StatusSnapshot } from "../core/types/status.js";
 import { codeOf } from "../core/verdict/decide.js";
-import { classLines, namedFailures, reasonGroups } from "./named-file-lines.js";
+import { classLines, namedFailures, namedSetupFailures, reasonGroups } from "./named-file-lines.js";
 import { heldByPaths, namedPathLines, pathsText } from "./named-path-lines.js";
 import { timeoutText, waitAgainText } from "./no-verdict-lines.js";
 import { namedRemoteLines } from "./remote-outage-text.js";
@@ -433,6 +433,8 @@ export function namedText(
     // Row 011-207 (C15): the runs the wait asked, before the classes that hold for them.
     ...askedLines(wait.asked, command, wait.selection.base),
     ...namedFailures(wait.selection.files, wait.result.knownFailures),
+    // Row 011-479: counted failed global setups, in `notable`'s order.
+    ...namedSetupFailures(wait.setups, wait.result.knownFailures),
     // Row 011-146 (C15): the focused block, before the classes it leaves pending.
     ...focusLines(wait.focus, wait.selection.base),
     ...namedClassLines(wait, command),
