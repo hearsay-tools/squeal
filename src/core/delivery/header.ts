@@ -199,8 +199,8 @@ function holdsText(header: StatusHeader, command: string): string {
 function newsLine(
   header: StatusHeader,
   command: string,
-  told: Pick<Delta, "countsOwed" | "ownEdits" | "editsLate">,
-): string {
+  told: Pick<Delta, "countsOwed" | "ownEdits" | "editsLate" | "caughtUp" | "sawEdit">,
+): string | null {
   const unlisted = unlistedLine(header, command);
   if (unlisted !== null) return unlisted;
   const revision = revisionPrefix(header);
@@ -209,15 +209,35 @@ function newsLine(
   const delays = lateCarriesDelay(header, own?.owed ?? 0, told.editsLate)
     ? ""
     : incompleteText(header, command);
+  const rest = `${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
   // Row 011-205: the first delivery after the listing to a consumer registered before it. Row
   // 005-94: how far the results reach, as the registration's `Known failures` line says it.
   if (!showsOwnCount(header, "news", told)) {
     const files = currentFilesText(header, command);
     const line = files === null ? `${revision.slice(0, -2)}.` : `${revision}${files}`;
-    return `${line}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
+    return `${line}${rest}`;
   }
-  const line = own === undefined ? `${revision.slice(0, -2)}.` : `${revision}${ownCountText(own)}`;
-  return `${line}${dormantListedText(header, command)}${delays}${daemonText(header, command)}`;
+  if (own === undefined) return `${revision.slice(0, -2)}.${rest}`;
+  if (!editLineCounts(own, told)) return `${revision}${ownCountText(own)}${rest}`;
+  // Row 005-141: no own count here; as `fullLine`, no bare `Revision N.` under a title naming it.
+  if (rest !== "") return `${revision.slice(0, -2)}:${rest}`;
+  return changedText(header) === "" ? null : `${revision.slice(0, -2)}.`;
+}
+
+/**
+ * Row 005-141 (wave 37, the human 2026-12-01): whether the edit line below the news header
+ * carries the own count exactly, so the header leaves it out and the message says it once. The
+ * caught-up line counts the files and the unknown ones; the owed late line the owed and the
+ * files, but not the unknown ones; the first edit's line the files, when none has run.
+ */
+function editLineCounts(
+  own: OwnEdits,
+  told: Pick<Delta, "editsLate" | "caughtUp" | "sawEdit">,
+): boolean {
+  const unknown = own.unknown ?? 0;
+  if (told.caughtUp !== undefined) return true;
+  if (told.editsLate?.kind === "owed") return unknown === 0;
+  return told.sawEdit !== undefined && own.owed === own.files && unknown === 0;
 }
 
 /**
@@ -307,6 +327,8 @@ export function headerParts(
     | "commitChanged"
     | "ownEdits"
     | "editsLate"
+    | "caughtUp"
+    | "sawEdit"
   > = {},
 ): HeaderParts {
   const line = form === "full" ? fullLine(header, command) : newsLine(header, command, told);

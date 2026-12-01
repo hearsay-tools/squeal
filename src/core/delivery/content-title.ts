@@ -17,8 +17,9 @@ export function contentWords(delta: Delta): string[] {
   if (delta.editsLate !== undefined) words.push("results for your edits are late");
   if (delta.caughtUp !== undefined) words.push("caught up");
   if (sawEdit !== undefined) {
-    // No test group at `edit`: the files wait for their groups' moments, so none was queued.
-    const did = header.noTestsAtEdit === true ? "affects" : "queued";
+    // No test group at `edit`: the files wait for their groups' moments, so none was queued. Row
+    // 005-141: nor when every file the edit affects already ran.
+    const did = header.noTestsAtEdit === true || delta.ownEdits?.owed === 0 ? "affects" : "queued";
     words.push(`your edit ${did} ${plural(sawEdit.queued, "test file")}`);
   }
   if (delta.countsOwed !== undefined) words.push("first results in this worktree");

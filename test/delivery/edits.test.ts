@@ -114,10 +114,12 @@ describe("the first delivery after the consumer's first edit (task 001-224)", ()
     editA();
     const said = await text();
     // Row 011-262: a change delivery's header names the changed paths, as the full form does.
-    // Row 005-91 (c): the title names the line.
+    // Row 005-91 (c): the title names the line. Row 005-141: the saw-edit line counts the file
+    // not run, so the header leaves its own count out.
     expect(said).toMatch(
-      /^SQUEAL · your edit queued 1 test file at revision 1\nRevision 1 \(changed src\/a\.ts\): /,
+      /^SQUEAL · your edit queued 1 test file at revision 1\nRevision 1 \(changed src\/a\.ts\)\.\n/,
     );
+    expect(said).not.toMatch(NOT_RUN);
     expect(said).toContain(
       "Squeal saw your edit and queued 1 test file; results arrive with later tool calls, and passes stay silent unless they follow a failure.",
     );
@@ -412,7 +414,8 @@ describe("the own count is acknowledged only where it is shown (review 0.1.534 B
   it("a Stop's full header leaves the count for the next news, which says it once", async () => {
     await delivery.register(C1);
     editA();
-    expect(await text()).toMatch(NOT_RUN);
+    // Row 005-141: the saw-edit line carries the count of the files not run.
+    expect(await text()).toMatch(SAW);
     finishA();
     otherNews("b2");
     // Stop renders the full header (`src/harness/shared/stop.ts`), which shows no own count.

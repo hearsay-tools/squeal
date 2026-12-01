@@ -51,6 +51,10 @@ describe("a delivery with no changed check is titled by its content (row 005-91 
     expect(titleOf({ sawEdit: { queued: 1 } }, { ...header, noTestsAtEdit: true })).toBe(
       "SQUEAL · your edit affects 1 test file at revision 5",
     );
+    // Row 005-141: every file the edit affects already ran, so none was queued.
+    expect(titleOf({ sawEdit: { queued: 2 }, ownEdits: { files: 2, owed: 0 } })).toBe(
+      "SQUEAL · your edit affects 2 test files at revision 5",
+    );
   });
 
   // Row 005-97: the late and caught-up notices.

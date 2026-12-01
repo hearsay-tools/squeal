@@ -368,6 +368,30 @@ const CAUGHT_UNKNOWN =
   /affects? (?:has|have) run at revision \d+: \d+ with results, (\d+) with no result \(unknown\)/;
 
 /**
+ * Row 005-141: a caught-up, owed late or first-edit message whose edit line carries the own count
+ * leaves it out of the news header, so the count is read from that line. The caught-up line
+ * (row 005-97 b): none owed, its unknown files unknown. The owed late line (row 005-97 a):
+ * `7 of the 9 test files your edits affect have not run, 2 minutes after …`. The first edit's
+ * line (task 001-224): `Squeal saw your edit and queued 3 test files;`, or with no test group at
+ * `edit` `Squeal saw your edit, which affects 1 test file;`, none of them run.
+ */
+const CAUGHT_LINE =
+  /(?:All \d+ test files|The 1 test file) your edits affect (?:have|has) run at revision \d+(?:: \d+ with results, (\d+) with no result \(unknown\))?/;
+const LATE_LINE =
+  /^(?:(\d+) of )?[Tt]he (\d+) test files? your edits affect (?:has|have) not run,/m;
+const SAW_LINE = /^Squeal saw your edit(?: and queued|, which affects) (\d+) test files?;/m;
+
+/** The own count from an edit line that carries it (row 005-141), or `null` with none. */
+function editLineCounts(t) {
+  const caught = CAUGHT_LINE.exec(t);
+  if (caught !== null) return { counts: [0, 0, Number(caught[1] ?? 0)], news: true };
+  const late = LATE_LINE.exec(t);
+  if (late !== null) return { counts: [Number(late[1] ?? late[2]), 0, 0], news: true };
+  const saw = SAW_LINE.exec(t);
+  return saw === null ? null : { counts: [Number(saw[1]), 0, 0], news: true };
+}
+
+/**
  * The clause after a `Known failures:` count, or after a wait verdict line's `known failures`,
  * from row 011-26 (011 C6 as amended 2026-10-20): `not current: 8 of 10 test files (2 queued, 6
  * stale), 80 tests (20 queued, 60 stale)`, its test files' parts, then its tests'. Row 011-426:
@@ -399,7 +423,8 @@ const MORE = /^More: `[^`]*status --full` adds /m;
 
 /**
  * The counts of a full header, a news header's (001-407) or its own count (row 005-93), as
- * `{ counts: [pending, stale, unknown], news }`; `null` with no header to count.
+ * `{ counts: [pending, stale, unknown], news }`; `null` with no header to count. Row 005-141:
+ * with no own count in the header, the edit line's.
  */
 function headerCounts(t) {
   const header = HEADER.exec(t);
@@ -413,7 +438,7 @@ function headerCounts(t) {
     return { counts, news: true };
   }
   const own = OWN.exec(t);
-  if (own === null) return null;
+  if (own === null) return editLineCounts(t);
   const owed = own[3] === undefined ? 0 : Number(own[1] ?? own[2]);
   const unknown = Math.max(Number(own[4] ?? 0), Number(CAUGHT_UNKNOWN.exec(t)?.[1] ?? 0));
   return { counts: [owed, 0, unknown], news: true };
