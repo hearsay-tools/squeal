@@ -1,0 +1,29 @@
+2026-12-01T13:02:06.096Z [177974] squeal daemon: serving /home/user/results/cells/wt-3@0.1.715-r2/work/wt1 on /home/user/results/cells/wt-3@0.1.715-r2/work/run/squeal-158807b3616a0ded.sock
+2026-12-01T13:03:02.961Z [177974] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:03:08.257Z [177974] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 260 to 176 MiB in a 27 ms pause
+2026-12-01T13:03:18.267Z [177974] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T13:03:31.255Z [177974] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T13:03:56.093Z [177974] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T13:04:02.983Z [177974] squeal daemon: hook writes: 14 taken, queue wait p95 11 ms max 11 ms
+2026-12-01T13:04:02.984Z [177974] squeal daemon: code store: last minute: 40 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:04:06.883Z [177974] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T13:04:20.201Z [177974] squeal daemon: promotion: 25 test files for 59 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T13:04:36.233Z [177974] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T13:04:45.009Z [177974] squeal daemon: busy, heap in use 52 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 215 to 166 MiB in a 27 ms pause; 29 MiB of heap in use after it
+2026-12-01T13:04:55.069Z [177974] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-01T13:05:02.881Z [177974] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T13:05:03.136Z [177974] squeal daemon: hook writes: 15 taken, queue wait p95 2 ms max 2 ms
+2026-12-01T13:05:03.136Z [177974] squeal daemon: code store: last minute: 110 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:05:15.488Z [177974] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T13:05:36.614Z [177974] squeal daemon: promotion: 25 test files for 59 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T13:05:56.502Z [177974] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T13:06:03.137Z [177974] squeal daemon: hook writes: 13 taken, queue wait p95 2 ms max 2 ms
+2026-12-01T13:06:03.137Z [177974] squeal daemon: code store: last minute: 106 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:06:18.495Z [177974] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T13:06:23.750Z [177974] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-01T13:07:03.137Z [177974] squeal daemon: hook writes: 6 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T13:07:03.138Z [177974] squeal daemon: code store: last minute: 35 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:07:52.878Z [177974] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-01T13:07:52.888Z [177974] squeal daemon: code store: last minute: 23 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T13:07:52.963Z [177974] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T13:07:53.175Z [177974] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

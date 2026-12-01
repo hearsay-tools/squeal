@@ -1,0 +1,15 @@
+2026-12-01T13:53:22.650Z [298247] store process: serving /home/user/results/cells/stress@0.1.715-r2/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/stress@0.1.715-r2/work/run/squeal-code-e05b9298f1f645a5.sock
+2026-12-01T13:54:22.650Z [298247] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 87 ms; record: 2 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 59 ms
+2026-12-01T13:55:22.650Z [298247] store process: last minute: record: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 619 ms
+2026-12-01T13:56:22.653Z [298247] store process: last minute: edit: 190 written, 0 failed, queue wait p50 0 ms max 62 ms, busy 1479 ms; record: 76 written, 0 failed, queue wait p50 0 ms max 81 ms, busy 1949 ms
+2026-12-01T13:57:22.653Z [298247] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 512 ms; record: 11 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 235 ms
+2026-12-01T13:58:22.654Z [298247] store process: last minute: edit: 84 written, 0 failed, queue wait p50 0 ms max 227 ms, busy 2245 ms; record: 242 written, 0 failed, queue wait p50 0 ms max 333 ms, busy 6049 ms
+2026-12-01T13:59:22.653Z [298247] store process: last minute: edit: 59 written, 0 failed, queue wait p50 0 ms max 43 ms, busy 1150 ms; record: 266 written, 0 failed, queue wait p50 0 ms max 141 ms, busy 7455 ms
+2026-12-01T14:00:16.055Z [298247] store process: long write: code.sqlite write lock held 344 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-01T14:00:22.653Z [298247] store process: last minute: edit: 94 written, 0 failed, queue wait p50 0 ms max 167 ms, busy 2406 ms; record: 258 written, 0 failed, queue wait p50 0 ms max 283 ms, busy 6850 ms
+2026-12-01T14:01:22.653Z [298247] store process: last minute: edit: 62 written, 0 failed, queue wait p50 0 ms max 76 ms, busy 1717 ms; record: 234 written, 0 failed, queue wait p50 0 ms max 257 ms, busy 8776 ms
+2026-12-01T14:02:22.653Z [298247] store process: last minute: edit: 24 written, 0 failed, queue wait p50 0 ms max 10 ms, busy 863 ms; record: 111 written, 0 failed, queue wait p50 0 ms max 78 ms, busy 4118 ms
+2026-12-01T14:03:22.653Z [298247] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 318 ms; record: 22 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 906 ms
+2026-12-01T14:05:22.653Z [298247] store process: last minute: record: 14 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 776 ms
+2026-12-01T14:07:38.644Z [298247] store process: stopping (stopped): record: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 910 ms
+2026-12-01T14:07:39.137Z [298247] store process: ended (stopped)
