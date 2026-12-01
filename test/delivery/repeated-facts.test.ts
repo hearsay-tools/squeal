@@ -225,3 +225,92 @@ describe("a group block that states its paths once already (row 005-92)", () => 
     expect(text).toContain("All 3 failing tests import files changed here");
   });
 });
+
+/*
+ * Row 005-141 (wave 37, the human 2026-12-01): a caught-up, late or saw-edit message states the
+ * own-edit count once. The news header leaves it out when the edit line below carries it.
+ */
+describe("the own count, said once per message (row 005-141)", () => {
+  const changed = { ...header, changedPaths: ["src/a.ts"] };
+  const text = (parts: Partial<Delta>, h: StatusHeader = changed): string =>
+    formatDelta({ ...delta([]), header: h, ...parts });
+  const times = (t: string, s: string) => t.split(s).length - 1;
+  const AFFECT = "test files your edits affect";
+
+  it("says caught up once, and keeps the changed paths", () => {
+    const t = text({
+      ownEdits: { files: 9, owed: 0 },
+      caughtUp: { revision: 9, files: 9, unknown: 0 },
+    });
+    expect(times(t, AFFECT)).toBe(1);
+    expect(t.split("\n")).toEqual([
+      "SQUEAL · caught up at revision 9",
+      "Revision 9 (changed src/a.ts).",
+      "All 9 test files your edits affect have run at revision 9, with no new failure.",
+    ]);
+    const unknown = text({
+      ownEdits: { files: 9, owed: 0, unknown: 1 },
+      caughtUp: { revision: 9, files: 9, unknown: 1 },
+    });
+    expect(times(unknown, AFFECT)).toBe(1);
+  });
+
+  it("drops the bare revision line with no changed paths and nothing after it", () => {
+    const t = text(
+      { ownEdits: { files: 9, owed: 0 }, caughtUp: { revision: 9, files: 9, unknown: 0 } },
+      header,
+    );
+    expect(t.split("\n")).toEqual([
+      "SQUEAL · caught up at revision 9",
+      "All 9 test files your edits affect have run at revision 9, with no new failure.",
+    ]);
+  });
+
+  const owed = {
+    kind: "owed",
+    revision: 9,
+    owed: 7,
+    files: 9,
+    editRevision: 8,
+    ageMs: 130_000,
+  } as const;
+
+  it("says a late count once, unless files ran with no result", () => {
+    const t = text({ ownEdits: { files: 9, owed: 7 }, editsLate: owed });
+    expect(times(t, AFFECT)).toBe(1);
+    expect(t).toContain("Revision 9 (changed src/a.ts).");
+    expect(t).toContain("7 of the 9 test files your edits affect have not run, 2 min 10 s");
+    const unknown = text({ ownEdits: { files: 9, owed: 7, unknown: 1 }, editsLate: owed });
+    expect(unknown).toContain(
+      "Revision 9 (changed src/a.ts): 7 of the 9 test files your edits affect have not run; 1 with no result (unknown).",
+    );
+  });
+
+  it("keeps the own count beside an unread late line, which counts none", () => {
+    const t = text({
+      ownEdits: { files: 9, owed: 7 },
+      editsLate: { kind: "unread", revision: 9, since: Date.UTC(2026, 11, 1, 10) },
+    } as never);
+    expect(t).toContain(
+      "Revision 9 (changed src/a.ts): 7 of the 9 test files your edits affect have not run.",
+    );
+  });
+
+  it("says a first edit's count once when none of its files ran", () => {
+    const t = text({ ownEdits: { files: 3, owed: 3 }, sawEdit: { queued: 3 } });
+    expect(t).not.toContain("have not run");
+    expect(t).toContain("Revision 9 (changed src/a.ts).");
+    expect(t).toContain("Squeal saw your edit and queued 3 test files;");
+  });
+
+  it("keeps the own count beside a first edit some, all or unknown of whose files ran", () => {
+    const some = text({ ownEdits: { files: 3, owed: 1 }, sawEdit: { queued: 3 } });
+    expect(some).toContain("1 of the 3 test files your edits affect has not run.");
+    const all = text({ ownEdits: { files: 3, owed: 0 }, sawEdit: { queued: 3 } });
+    expect(all).toContain("the 3 test files your edits affect have all run.");
+    const unknown = text({ ownEdits: { files: 3, owed: 3, unknown: 1 }, sawEdit: { queued: 3 } });
+    expect(unknown).toContain(
+      "the 3 test files your edits affect have not run; 1 with no result (unknown).",
+    );
+  });
+});
