@@ -1,6 +1,6 @@
 # Proxmox remote provider
 
-Stage: approved (the human, 2026-12-01: "Approve and build", slow disk "Warn, no replace", VM sleep configurable via `providerConfig.sleep`; clarified LXC `POST /nodes/{node}/lxc` vs `clone` key injection). Written 2026-12-01 from `research/proxmox-api-and-live.md` (row 029-01) and `research/provider-seam-and-bootstrap.md` (row 029-02), after the human asked to add Proxmox VE as a built-in remote provider alongside `agent37` supporting both LXC containers and QEMU VMs cloned from a template.
+Stage: shipped (2026-12-01, `0.1.708`, reviews `0.1.705-r3.md`, `0.1.707-r2.md`, `0.1.708-r2.md` PASS; live dogfooding in `lessons.md`; approved by the human 2026-12-01: "Approve and build", slow disk "Warn, no replace", VM sleep configurable via `providerConfig.sleep`; clarified LXC `POST /nodes/{node}/lxc` vs `clone` key injection). Written 2026-12-01 from `research/proxmox-api-and-live.md` (row 029-01) and `research/provider-seam-and-bootstrap.md` (row 029-02), after the human asked to add Proxmox VE as a built-in remote provider alongside `agent37` supporting both LXC containers and QEMU VMs cloned from a template.
 
 ## Problem
 
