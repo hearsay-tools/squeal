@@ -88,11 +88,11 @@
       "mode": 420
     },
     "dist/cli/ps.mjs": {
-      "sha256": "79a1186c46ec12383a289b9295bd459a2f661e834a4a7bc877d46bdbb4df0df8",
+      "sha256": "05df77c9657eb84375706045e66bb7713da28f609b1401ef46c7c9a849ac7b5b",
       "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "6f78ce5983010619607dbba13f623428bf7dded35deb2ce7f03ed6cab54c5963",
+      "sha256": "cab66c802ddbd12ff7e831ddf3b9dcf61e5b80047d2cb087fb61ecfcd2b20a6c",
       "mode": 493
     },
     "dist/cli/store-relay.mjs": {

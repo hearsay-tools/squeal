@@ -68301,30 +68301,45 @@ async function interfacesOf(api, state, signal4) {
   const found4 = await api.qemuAgentInterfaces(state.node, state.vmid, signal4);
   return found4 === null ? null : fromQemu(found4);
 }
+function boundedSignal(left, signal4) {
+  const cut = AbortSignal.timeout(Math.max(1, left));
+  return { cut, combined: signal4 === void 0 ? cut : AbortSignal.any([signal4, cut]) };
+}
+async function readNet0Hint(api, state, deadline, signal4, config) {
+  if (config !== void 0) return net0Of(config);
+  signal4?.throwIfAborted();
+  const left = deadline - Date.now();
+  if (left <= 0) return null;
+  const { cut, combined: combined2 } = boundedSignal(left, signal4);
+  try {
+    return net0Of(
+      await api.inspectConfig(state.node, state.guestType, state.vmid, state.pool, combined2)
+    );
+  } catch (error) {
+    signal4?.throwIfAborted();
+    if (error instanceof ProxmoxError && error.status === 401) throw error;
+    return cut.aborted ? null : {};
+  }
+}
 async function discoverIp(api, settings, state, timing, signal4, config) {
   const limit = timing.ipMs[state.guestType];
   const deadline = Date.now() + limit;
   const guest = `Proxmox ${state.guestType} ${state.vmid} on ${state.node}`;
-  const hint = net0Of(
-    config === void 0 ? await api.inspectConfig(state.node, state.guestType, state.vmid, state.pool, signal4).catch(() => null) : config
-  );
-  const expired = () => {
+  const expired = (why3) => {
     const filter = settings.ipFilter === void 0 ? "" : ` inside ipFilter ${settings.ipFilter}`;
-    return new Error(`${guest} reported no IPv4 address${filter} within ${limit} ms (${why2})`);
+    return new Error(`${guest} reported no IPv4 address${filter} within ${limit} ms (${why3})`);
   };
+  const hint = await readNet0Hint(api, state, deadline, signal4, config);
+  if (hint === null) throw expired("the API did not answer in time");
   let why2 = "no address yet";
   let first2 = true;
   for (let wait = timing.ipPoll.first; ; wait = Math.min(wait * 2, timing.ipPoll.max)) {
     signal4?.throwIfAborted();
     const left = deadline - Date.now();
-    if (!first2 && left <= 0) throw expired();
-    const cut = AbortSignal.timeout(Math.max(1, left));
+    if (left <= 0) throw expired(first2 ? "the API did not answer in time" : why2);
+    const { cut, combined: combined2 } = boundedSignal(left, signal4);
     try {
-      const found4 = await interfacesOf(
-        api,
-        state,
-        signal4 === void 0 ? cut : AbortSignal.any([signal4, cut])
-      );
+      const found4 = await interfacesOf(api, state, combined2);
       const ip = found4 === null ? null : pickIp(found4, settings.ipFilter, hint);
       if (ip !== null) return ip;
       why2 = found4 === null ? "its guest agent is not running yet" : "no usable IPv4 address yet";
@@ -68336,7 +68351,7 @@ async function discoverIp(api, settings, state, timing, signal4, config) {
     }
     first2 = false;
     const remaining = deadline - Date.now();
-    if (remaining <= 0) throw expired();
+    if (remaining <= 0) throw expired(why2);
     const sleepMs = Math.min(wait, Math.floor(remaining / 2));
     if (sleepMs > 0) await pause(sleepMs, signal4);
   }
@@ -68579,6 +68594,7 @@ function sizeGbOf(value) {
   return Number(found4[1]) * (UNIT_GB[(found4[2] ?? "").toUpperCase()] ?? Number.NaN);
 }
 function isDisk(config, key3) {
+  if (!QEMU_DISK_KEY.test(key3)) return false;
   const value = config[key3];
   return typeof value === "string" && !/media=cdrom|cloudinit/.test(value);
 }
@@ -68617,7 +68633,7 @@ async function growDisk(api, state, diskGb, timing, signal4) {
     signal4
   );
 }
-var UNIT_GB;
+var UNIT_GB, QEMU_DISK_KEY;
 var init_disk = __esm({
   "src/core/runner-host/remote/providers/proxmox/disk.ts"() {
     "use strict";
@@ -68628,6 +68644,7 @@ var init_disk = __esm({
       G: 1,
       T: 1024
     };
+    QEMU_DISK_KEY = /^(?:scsi|virtio|sata|ide)\d+$/;
   }
 });
 
