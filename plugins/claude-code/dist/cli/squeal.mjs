@@ -41018,9 +41018,9 @@ var require_CachedInputFileSystem = __commonJS({
         const readFile23 = this._readFileBackend.provide;
         this.readFile = /** @type {FileSystem["readFile"]} */
         readFile23;
-        const readFileSync111 = this._readFileBackend.provideSync;
+        const readFileSync112 = this._readFileBackend.provideSync;
         this.readFileSync = /** @type {SyncFileSystem["readFileSync"]} */
-        readFileSync111;
+        readFileSync112;
         this._readJsonBackend = createBackend(
           duration2,
           // prettier-ignore
@@ -148521,17 +148521,7 @@ import { createInterface as createInterface2 } from "node:readline";
 init_environment();
 init_protocol();
 init_remote_setup();
-import { randomBytes as randomBytes12 } from "node:crypto";
-import {
-  closeSync as closeSync9,
-  linkSync as linkSync4,
-  openSync as openSync7,
-  readFileSync as readFileSync108,
-  rmSync as rmSync48,
-  statSync as statSync53,
-  unlinkSync as unlinkSync6,
-  writeFileSync as writeFileSync37
-} from "node:fs";
+import { readFileSync as readFileSync109 } from "node:fs";
 import {
   chmod,
   lstat as lstat16,
@@ -148659,13 +148649,128 @@ async function materializeFromGit(root, entries3, writeEntry) {
 // src/core/runner-host/remote/tree-host.ts
 init_tree_install();
 
-// src/core/runner-host/remote/tree-owner.ts
+// src/core/runner-host/remote/tree-lock.ts
 import { randomBytes as randomBytes11 } from "node:crypto";
-import { readFileSync as readFileSync107 } from "node:fs";
+import {
+  closeSync as closeSync9,
+  linkSync as linkSync4,
+  openSync as openSync7,
+  readFileSync as readFileSync107,
+  rmSync as rmSync48,
+  statSync as statSync53,
+  unlinkSync as unlinkSync6,
+  writeFileSync as writeFileSync37
+} from "node:fs";
+var UNOWNED_LOCK_MS = 1e4;
+var STALE_BREAK_MS = 1e4;
+var LOCK_RETRY_MS2 = 100;
+var NO_HARD_LINKS2 = /* @__PURE__ */ new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
+async function locked3(lock2, work) {
+  const owner2 = `${process.pid} ${randomBytes11(8).toString("hex")}
+`;
+  while (!acquire3(lock2, owner2)) {
+    if (takeOverStale2(lock2)) continue;
+    await new Promise((resolve62) => setTimeout(resolve62, LOCK_RETRY_MS2));
+  }
+  try {
+    return await work();
+  } finally {
+    if (readOwner(lock2) === owner2) removeIfThere2(lock2);
+  }
+}
+function acquire3(lock2, owner2) {
+  const published = `${lock2}.${owner2.trim().replace(" ", ".")}`;
+  writeFileSync37(published, owner2, { mode: 384 });
+  try {
+    linkSync4(published, lock2);
+    return true;
+  } catch (error) {
+    const code = error.code ?? "";
+    if (code === "EEXIST") return false;
+    if (!NO_HARD_LINKS2.has(code)) throw error;
+  } finally {
+    removeIfThere2(published);
+  }
+  let fd;
+  try {
+    fd = openSync7(lock2, "wx", 384);
+  } catch (error) {
+    if (error.code === "EEXIST") return false;
+    throw error;
+  }
+  try {
+    writeFileSync37(fd, owner2);
+  } finally {
+    closeSync9(fd);
+  }
+  return true;
+}
+function takeOverStale2(lock2) {
+  const owner2 = readOwner(lock2);
+  if (owner2 === null) return true;
+  if (!stale2(lock2, owner2)) return false;
+  const breaker = `${lock2}.break`;
+  try {
+    closeSync9(openSync7(breaker, "wx", 384));
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    if (ageMs2(breaker) > STALE_BREAK_MS) removeIfThere2(breaker);
+    return false;
+  }
+  try {
+    if (readOwner(lock2) !== owner2) return false;
+    rmSync48(lock2, { recursive: true, force: true });
+    return true;
+  } finally {
+    removeIfThere2(breaker);
+  }
+}
+function stale2(lock2, owner2) {
+  const holder = /^(\d+) \S+\n$/.exec(owner2)?.[1];
+  if (holder !== void 0) return !hostRuns(`${holder}-`);
+  return ageMs2(lock2) > UNOWNED_LOCK_MS;
+}
+function readOwner(lock2) {
+  try {
+    return readFileSync107(lock2, "utf8");
+  } catch (error) {
+    return error.code === "ENOENT" ? null : "";
+  }
+}
+function ageMs2(path) {
+  try {
+    return Date.now() - statSync53(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+function removeIfThere2(path) {
+  try {
+    unlinkSync6(path);
+  } catch {
+  }
+}
+function hostRuns(name3) {
+  const pid = /^(\d+)-/.exec(name3)?.[1];
+  if (pid === void 0) return false;
+  try {
+    process.kill(Number(pid), 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+// src/core/runner-host/remote/tree-owner.ts
+import { randomBytes as randomBytes12 } from "node:crypto";
+import { readFileSync as readFileSync108 } from "node:fs";
 import { mkdir as mkdir6, readdir as readdir12, rename as rename5, rm as rm7, writeFile as writeFile4 } from "node:fs/promises";
 import { basename as basename48, dirname as dirname92, join as join242 } from "node:path";
 var KEPT_TMP = /* @__PURE__ */ new Set(["coverage"]);
 async function handOver(root, owner2, given3, live) {
+  return locked3(join242(dirname92(root), "owner.lock"), () => handOverInTurn(root, owner2, given3, live));
+}
+async function handOverInTurn(root, owner2, given3, live) {
   const state = dirname92(root);
   const at2 = join242(state, "owner.json");
   const before5 = readRecord3(at2);
@@ -148677,11 +148782,11 @@ async function handOver(root, owner2, given3, live) {
         hold: { worktreeId: owner2.worktreeId, mark: before5.mark }
       };
     }
-    const mark2 = randomBytes11(8).toString("hex");
+    const mark2 = randomBytes12(8).toString("hex");
     await writeRecord(at2, { worktreeId: owner2.worktreeId, mark: mark2 });
     return { switched: false, deleted: 0, hold: { worktreeId: owner2.worktreeId, mark: mark2 } };
   }
-  const mark = randomBytes11(8).toString("hex");
+  const mark = randomBytes12(8).toString("hex");
   const switched = before5 !== null;
   if (switched) {
     await writeRecord(at2, { worktreeId: "", taking: owner2.worktreeId, mark });
@@ -148704,13 +148809,13 @@ function holds5(root, hold) {
   const record2 = readRecord3(join242(dirname92(root), "owner.json"));
   return record2 !== null && record2.worktreeId !== "" && record2.worktreeId === hold.worktreeId && record2.mark !== null && record2.mark === hold.mark;
 }
-function readOwner(at2) {
+function readOwner2(at2) {
   const record2 = readRecord3(at2);
   return record2 !== null && record2.worktreeId !== "" ? record2.worktreeId : null;
 }
 function readRecord3(at2) {
   try {
-    const value = JSON.parse(readFileSync107(at2, "utf8"));
+    const value = JSON.parse(readFileSync108(at2, "utf8"));
     if (value === null || typeof value !== "object" || typeof value.worktreeId !== "string") {
       return null;
     }
@@ -148721,7 +148826,7 @@ function readRecord3(at2) {
   }
 }
 async function writeRecord(at2, payload) {
-  const next = `${at2}.${process.pid}.${randomBytes11(4).toString("hex")}.squeal-part`;
+  const next = `${at2}.${process.pid}.${randomBytes12(4).toString("hex")}.squeal-part`;
   await writeFile4(next, `${JSON.stringify(payload)}
 `);
   await rename5(next, at2);
@@ -148784,7 +148889,7 @@ async function removeOtherTrees(state) {
 // src/core/runner-host/remote/tree-host.ts
 init_tree_wire();
 function treeTakenError(root) {
-  const current2 = readOwner(join243(dirname93(root), "owner.json"));
+  const current2 = readOwner2(join243(dirname93(root), "owner.json"));
   return new HostEnds(
     `runner host: its tree was handed to another worktree since it attached (owner.json names ${current2 ?? "a hand-over in progress"})`
   );
@@ -148970,105 +149075,6 @@ function createTreeHost(root, output, env = process.env, tools2) {
     held: held4
   };
 }
-var UNOWNED_LOCK_MS = 1e4;
-var STALE_BREAK_MS = 1e4;
-var LOCK_RETRY_MS2 = 100;
-var NO_HARD_LINKS2 = /* @__PURE__ */ new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
-async function locked3(lock2, work) {
-  const owner2 = `${process.pid} ${randomBytes12(8).toString("hex")}
-`;
-  while (!acquire3(lock2, owner2)) {
-    if (takeOverStale2(lock2)) continue;
-    await new Promise((resolve62) => setTimeout(resolve62, LOCK_RETRY_MS2));
-  }
-  try {
-    return await work();
-  } finally {
-    if (readOwner2(lock2) === owner2) removeIfThere2(lock2);
-  }
-}
-function acquire3(lock2, owner2) {
-  const published = `${lock2}.${owner2.trim().replace(" ", ".")}`;
-  writeFileSync37(published, owner2, { mode: 384 });
-  try {
-    linkSync4(published, lock2);
-    return true;
-  } catch (error) {
-    const code = error.code ?? "";
-    if (code === "EEXIST") return false;
-    if (!NO_HARD_LINKS2.has(code)) throw error;
-  } finally {
-    removeIfThere2(published);
-  }
-  let fd;
-  try {
-    fd = openSync7(lock2, "wx", 384);
-  } catch (error) {
-    if (error.code === "EEXIST") return false;
-    throw error;
-  }
-  try {
-    writeFileSync37(fd, owner2);
-  } finally {
-    closeSync9(fd);
-  }
-  return true;
-}
-function takeOverStale2(lock2) {
-  const owner2 = readOwner2(lock2);
-  if (owner2 === null) return true;
-  if (!stale2(lock2, owner2)) return false;
-  const breaker = `${lock2}.break`;
-  try {
-    closeSync9(openSync7(breaker, "wx", 384));
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    if (ageMs2(breaker) > STALE_BREAK_MS) removeIfThere2(breaker);
-    return false;
-  }
-  try {
-    if (readOwner2(lock2) !== owner2) return false;
-    rmSync48(lock2, { recursive: true, force: true });
-    return true;
-  } finally {
-    removeIfThere2(breaker);
-  }
-}
-function stale2(lock2, owner2) {
-  const holder = /^(\d+) \S+\n$/.exec(owner2)?.[1];
-  if (holder !== void 0) return !hostRuns(`${holder}-`);
-  return ageMs2(lock2) > UNOWNED_LOCK_MS;
-}
-function readOwner2(lock2) {
-  try {
-    return readFileSync108(lock2, "utf8");
-  } catch (error) {
-    return error.code === "ENOENT" ? null : "";
-  }
-}
-function ageMs2(path) {
-  try {
-    return Date.now() - statSync53(path).mtimeMs;
-  } catch {
-    return 0;
-  }
-}
-function removeIfThere2(path) {
-  try {
-    unlinkSync6(path);
-  } catch {
-  }
-}
-function hostRuns(name3) {
-  const pid = /^(\d+)-/.exec(name3)?.[1];
-  if (pid === void 0) return false;
-  try {
-    process.kill(Number(pid), 0);
-    return true;
-  } catch (error) {
-    return error.code === "EPERM";
-  }
-}
 async function present2(at2) {
   try {
     await lstat16(at2);
@@ -149088,7 +149094,7 @@ async function blobOf3(at2) {
 }
 function readJson6(path) {
   try {
-    return JSON.parse(readFileSync108(path, "utf8"));
+    return JSON.parse(readFileSync109(path, "utf8"));
   } catch {
     return null;
   }
@@ -151089,7 +151095,7 @@ import {
   existsSync as existsSync108,
   mkdtempSync as mkdtempSync16,
   readdirSync as readdirSync55,
-  readFileSync as readFileSync110,
+  readFileSync as readFileSync111,
   rmSync as rmSync49
 } from "node:fs";
 import { tmpdir as tmpdir19 } from "node:os";
@@ -151162,7 +151168,7 @@ function codexLauncherDir(env) {
 
 // src/cli/update-packages.ts
 init_json();
-import { readFileSync as readFileSync109 } from "node:fs";
+import { readFileSync as readFileSync110 } from "node:fs";
 import { join as join246, resolve as resolve61 } from "node:path";
 function packagesHome(harness, env) {
   return join246(env.XDG_DATA_HOME || join246(env.HOME ?? "", ".local", "share"), "squeal", harness);
@@ -151174,7 +151180,7 @@ function piPackage(env) {
   else if (agent.startsWith("~/")) agent = join246(home, agent.slice(2));
   let packages = [];
   try {
-    const file = JSON.parse(readFileSync109(join246(agent, "settings.json"), "utf8"));
+    const file = JSON.parse(readFileSync110(join246(agent, "settings.json"), "utf8"));
     if (isRecord(file)) packages = file.packages;
   } catch {
     return null;
@@ -151186,7 +151192,7 @@ function piPackage(env) {
     const dir2 = resolve61(agent, source2);
     if (resolve61(dir2, "..") !== resolve61(packagesHome("pi", env))) continue;
     try {
-      const manifest = JSON.parse(readFileSync109(join246(dir2, "package.json"), "utf8"));
+      const manifest = JSON.parse(readFileSync110(join246(dir2, "package.json"), "utf8"));
       if (isRecord(manifest) && typeof manifest.version === "string")
         versions2.push(manifest.version);
     } catch {
@@ -151202,7 +151208,7 @@ function openCodePackage(env) {
   const listed15 = ["opencode.json", "opencode.jsonc", "config.json"].some((name3) => {
     let text3;
     try {
-      text3 = readFileSync109(join246(config, name3), "utf8");
+      text3 = readFileSync110(join246(config, name3), "utf8");
     } catch {
       return false;
     }
@@ -151216,7 +151222,7 @@ function openCodePackage(env) {
   });
   if (!listed15) return null;
   try {
-    const manifest = JSON.parse(readFileSync109(join246(link2, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync110(join246(link2, "package.json"), "utf8"));
     return isRecord(manifest) && typeof manifest.version === "string" ? { version: manifest.version } : null;
   } catch {
     return null;
@@ -151389,7 +151395,7 @@ function run9(command, cwd, env, io) {
 var FORMAT = /^# squeal-launcher format (\d+)$/m;
 function launcherFormat(path) {
   try {
-    const match2 = FORMAT.exec(readFileSync110(path, "utf8"));
+    const match2 = FORMAT.exec(readFileSync111(path, "utf8"));
     return match2 === null ? null : Number(match2[1]);
   } catch {
     return null;
