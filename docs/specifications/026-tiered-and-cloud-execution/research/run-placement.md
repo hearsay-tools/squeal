@@ -141,9 +141,17 @@ What the slice was to be, and why it is not (one read-only planning pass over th
 - **One wait loop.** The local look is synchronous and answers at once when the pool has room (`test/scheduler/local-permits.test.ts` pins it); one loop for both would put an await before every local look. The remote loop's race with the daemon's exit and its give-back of a late grant have no local counterpart. Not done.
 - **The card's named defect, the returning run's wait in status.** Writing the wait row is not enough: status attaches a pool wait only to a queued file with no run open, and a returning run's files read `running`. Under the lane's key the scheduler's own grant would also end the returning run's wait. The fix is a wait keyed by the run and new words in the status line of a running tier, which the human decides: proposed row 026-94.
 
-**Slice 6: no proxy.**
+**Slice 6: the pool router's member list is checked by the compiler (cut down 2026-12-01).**
 
-- **026-87.** The pool router's `Proxy` and its hand-kept `ASYNC` list become one object built from `Record<keyof Required<RunnerAdapter>, "sync" | "async">`; the two `close` overwrites become composed `close`s; the `whenLost` getter and `poolFull` become the `PoolBinding` value; `lane.ts` splits into the remote host, the remote run and the composition. Done when: `new Proxy(` under `src/core/runner-host/remote/` is 0; `.close =` in `daemon-lane.ts` is 0; a `RunnerAdapter` member without an entry does not compile.
+- **026-87.** The pool router decides per member of a runner whether a call waits for the pool walk, from a hand-kept list of the eleven members that answer a promise (`ASYNC`, `pool-router.ts:140-152`). The list becomes an object the compiler checks against `RunnerAdapter`: a member that answers a promise and has no entry, or an entry that is no such member, does not compile. The `Proxy` stays. Done when: `ASYNC` is derived from an object that `satisfies` a record over the promise-answering members of `RunnerAdapter`; a negative type test shows a missing entry fails; `test/runner-host/remote/pool-router*.test.ts` pass unchanged.
+
+What the slice was to be, and why it is not (read in the code with slices 1 to 4 on it):
+
+- **No `Proxy`.** The proxy forwards every member of whatever runner it wraps, properties included, and reads each one live: from the local runner before the bind, from the bound pool's after it (D20.7). An explicit object would have to re-list the members of every runner type that passes through and turn each property into a getter, and it would change what spreading the runner or asking `in` gives. The four daemon wrappers above it already re-list members by hand and already disagree (`afterEachRun` leaves out `globalSetups`). The hazard that is real, a new async member missing from the list, is closed by the compiler check at no risk.
+- **Composed `close` in place of the two overwrites.** The overwrite mutates the adapter the daemon already holds; a composed copy would lose the prototype and any getter. Not done.
+- **The policy getter and `poolFull` as one `PoolBinding` value.** `whenLost` and `poolFull` are named in about 65 test files that build a lane; changing the option's shape edits them all for a rename. Not done.
+- **`lane.ts` split in three.** Its functions are closures over one set of mutable state (the connection's state, the counters, the reason); a split needs that state passed around, which is not a move. It is 145 lines shorter after slice 3 and that is all.
+
 
 Order: slices 1 and 2 share only `pool-router.ts` (different functions) and `status/remote-status.ts`; they run one after the other. Slices 3 to 6 each start from the one before.
 
@@ -155,14 +163,15 @@ Stopping points: after any slice the code is no worse than before it. Slice 3's 
 |---|---|---|
 | "Not run" builder call sites under `remote/` | 12, and one by hand | 0 (026-80) |
 | Places that hold a pattern reading the summary line | 3 files (`remote-status.ts`, `cli/remote-outage-text.ts`, `summary.ts`), 9 readers | 1 function, `summaryFacts` (026-81, 026-82); the lane note's pattern stays in the CLI |
-| `whenLost ===` in `lane.ts` | 10 | at most 1 (026-84) |
+| `whenLost ===` in `lane.ts` | 10 | 6, each the remote side's own (026-84) |
 | Sites that run files here instead, in `lane.ts` | 3 | 0 (026-84) |
 | Retry limits on the run path | 3 literals in 3 places | 1 table (026-85) |
 | Tier sizing formulas | 2 | 1 (026-86) |
 | Permit sleep loops; waits that write the wait row | 2; 1 of 3 | unchanged (slice 5 as cut down; proposed row 026-94) |
-| `new Proxy(` under `remote/`; `close` overwrites | 2; 2 | 0; 0 (026-87) |
+| The pool router's list of async members | hand-kept, 11 names, unchecked | checked by the compiler (026-87) |
+| `new Proxy(` under `remote/`; `close` overwrites | 2; 2 | unchanged (slice 6 as cut down) |
 | A table of outcome by policy at the placement's own interface | 0 | 1 (026-84) |
-| Options a run's placer learns | 36 | 9 (`PlacementOptions`) |
+| Members the fallback decisions are handed | all 36 lane options and the lane's whole state | 10 ports (`PlacementPorts`: two sides, a route, a policy, a log, a coverage hand-on, three helpers, the target's name) |
 | Lines changed in the leave-alone modules and in spec 029's files | | 0 |
 
 ## Proposed, separate, awaiting the human (`docs/board/proposed/`)
