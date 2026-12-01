@@ -1,3 +1,4 @@
+import type { VitestAdapterOptions } from "../../../runners/vitest/index.js";
 import { vitestTraits } from "../../../runners/vitest/traits.js";
 import { VITEST_ADAPTER_VERSION } from "../../../runners/vitest/version.js";
 import {
@@ -36,6 +37,14 @@ const VITEST_BELOW_ROOT_TOPIC = "vitest:below-root";
 export interface VitestRemoteHelpers {
   readonly vitestOver: typeof vitestOver;
   readonly vitestRemoteStart: typeof vitestRemoteStart;
+}
+
+interface VitestBuild {
+  readonly lane: string;
+  readonly workers?: number | undefined;
+  readonly failure: (text: string) => string;
+  readonly noteRecovery?: boolean;
+  readonly closeWhenIdle?: boolean;
 }
 
 export interface VitestSetup {
@@ -100,31 +109,48 @@ export function createVitestRunners(
     collected: (run) => host.coverage()?.collected(run),
   });
   // Each Vitest instance's workers carry the mark of its lane (001 D12, task 004-18).
-  const vitestInstance = (lane: string, maxWorkers?: number) => () =>
-    vitest.create({
-      ...vitestOptions,
-      note: (text) => host.note(text),
-      optimizer: (projects) => optimizerOff(host, projects),
-      childEnv: host.children.envFor(lane),
-      ...(maxWorkers === undefined ? {} : { maxWorkers }),
+  const instanceOptions = (lane: string, maxWorkers?: number): VitestAdapterOptions => ({
+    ...vitestOptions,
+    note: (text) => host.note(text),
+    childEnv: host.children.envFor(lane),
+    ...(maxWorkers === undefined ? {} : { maxWorkers }),
+  });
+  const recoveringVitest = ({
+    lane,
+    workers,
+    failure,
+    noteRecovery = false,
+    closeWhenIdle = false,
+  }: VitestBuild): RecoveringRunner =>
+    createRecoveringRunner({
+      name: "vitest",
+      adapterVersion: VITEST_ADAPTER_VERSION,
+      create: () =>
+        vitest.create({
+          ...instanceOptions(lane, workers),
+          optimizer: (projects) => optimizerOff(host, projects),
+        }),
+      // Spec 011 C14 (rows 011-145, 011-329): the fast instance runs focused tiers.
+      traits: vitestTraits(),
+      onFailure: (text) => host.note(failure(text)),
+      ...(noteRecovery
+        ? { onRecovered: () => host.note("Vitest started after the config changed") }
+        : {}),
+      around,
+      ...vitest.recovery,
+      // Lane instances keep their own close (D20.5): only the fast one closes when idle.
+      ...(closeWhenIdle && vitest.hosted ? { idleMs } : {}),
     });
   // Spec 003 D7: one runner per configured or detected runner (`runsVitest`), so a
   // project with neither keeps the "project without Vitest" failure note (001 D11).
   // Decided here only: a reload reconciles the projects, not the runners (011 C10).
   const vitestRunner = runsVitest(root, host.policy())
-    ? createRecoveringRunner({
-        name: "vitest",
-        adapterVersion: VITEST_ADAPTER_VERSION,
-        create: vitestInstance("vitest"),
-        // Spec 011 C14 (rows 011-145, 011-329): the fast instance runs focused tiers.
-        traits: vitestTraits(),
-        onFailure: (text) =>
-          host.note(`${text}; every check of this worktree is unknown until the config loads`),
-        onRecovered: () => host.note("Vitest started after the config changed"),
-        around,
-        ...vitest.recovery,
-        // Lane instances keep their own close (D20.5): only the fast one closes when idle.
-        ...(vitest.hosted ? { idleMs } : {}),
+    ? recoveringVitest({
+        lane: "vitest",
+        failure: (text) =>
+          `${text}; every check of this worktree is unknown until the config loads`,
+        noteRecovery: true,
+        closeWhenIdle: true,
       })
     : null;
   // Spec 003 D7 as amended 2026-10-22 (row 005-79): a Vitest below the root that
@@ -150,34 +176,24 @@ export function createVitestRunners(
     const workers = laneInstanceWorkers(group);
     const whose =
       lane === `${SLOW_LANE_PREFIX}vitest` ? "the slow tier's" : `group ${group?.name ?? lane}:`;
-    return createRecoveringRunner({
-      name: "vitest",
-      adapterVersion: VITEST_ADAPTER_VERSION,
-      create: vitestInstance(lane, workers),
-      traits: vitestTraits(),
-      onFailure: (text) => host.note(`${whose} ${text}`),
-      around,
-      ...vitest.recovery,
+    return recoveringVitest({
+      lane,
+      workers,
+      failure: (text) => `${whose} ${text}`,
     });
   };
   // Spec 011 C4 step 5 (row 011-269): a second fast instance for a tier beside a named wait's
   // batch, `runner.tierSize` wide, made on its first run and closed once no batch is left.
   const besideVitest = () =>
-    createRecoveringRunner({
-      name: "vitest",
-      adapterVersion: VITEST_ADAPTER_VERSION,
-      create: vitestInstance(`${BESIDE_LANE_PREFIX}vitest`, host.policy().runner.tierSize),
-      traits: vitestTraits(),
-      onFailure: (text) => host.note(`the tier beside a named wait's batch: ${text}`),
-      around,
-      ...vitest.recovery,
+    recoveringVitest({
+      lane: `${BESIDE_LANE_PREFIX}vitest`,
+      workers: host.policy().runner.tierSize,
+      failure: (text) => `the tier beside a named wait's batch: ${text}`,
     });
-  const instanceWorkers = (lane: string): { maxWorkers?: number } => {
-    const workers = lane.startsWith(BESIDE_LANE_PREFIX)
+  const instanceWorkers = (lane: string): number | undefined =>
+    lane.startsWith(BESIDE_LANE_PREFIX)
       ? host.policy().runner.tierSize
       : laneInstanceWorkers(vitestLaneGroup(host.policy(), lane));
-    return workers === undefined ? {} : { maxWorkers: workers };
-  };
   return {
     provider,
     runner: vitestRunner,
@@ -202,13 +218,7 @@ export function createVitestRunners(
         fast,
         lane: laneVitest,
         beside: besideVitest,
-        start: (lane) =>
-          helpers.vitestRemoteStart({
-            ...vitestOptions,
-            note: (text) => host.note(text),
-            childEnv: host.children.envFor(lane),
-            ...instanceWorkers(lane),
-          }),
+        start: (lane) => helpers.vitestRemoteStart(instanceOptions(lane, instanceWorkers(lane))),
       }),
   };
 }
