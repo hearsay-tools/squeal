@@ -1,8 +1,8 @@
 import type { SyncState } from "../../src/cli/status-sync.js";
 import type { AskedEnd } from "../../src/cli/status-wait-ask.js";
-import type { SelectionRead } from "../../src/cli/verdict.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { Store } from "../../src/core/types/store.js";
+import type { ReadEnd } from "../../src/core/types/verdict.js";
 import type { FakeRepo } from "../status/helpers.js";
 
 /** A seeded worktree and store, as `repoWith` builds them. */
@@ -43,7 +43,7 @@ export interface VerdictCase {
   readonly held?: readonly TestFileRef[] | null;
   /** Whether every named path is a listed test file (`fixedSelection`); defaults to `true`. */
   readonly fixed?: boolean;
-  readonly outcome?: SelectionRead["outcome"];
+  readonly outcome?: ReadEnd["outcome"];
   readonly sync?: SyncState;
   readonly snapshot?: boolean;
   readonly lapsed?: boolean;

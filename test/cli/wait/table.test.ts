@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { FileClasses, FileVerdict } from "../../../src/cli/verdict.js";
 import { decideRunWait, type WaitStep } from "../../../src/cli/wait/decide.js";
 import type { LintCounts } from "../../../src/cli/wait/reads.js";
 import {
@@ -10,6 +9,7 @@ import {
   type WaitRecord,
 } from "../../../src/cli/wait/table.js";
 import type { StatusHold } from "../../../src/core/types/standing.js";
+import type { FileClasses, FileVerdict } from "../../../src/core/types/verdict.js";
 
 /*
  * Row 011-326: the run waits' table at the module's interface, as pure

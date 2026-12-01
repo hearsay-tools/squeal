@@ -37,6 +37,7 @@ import type {
 } from "../types/status.js";
 import type { Store } from "../types/store.js";
 import type { RunRecord, TestFileKeyRecord } from "../types/store-records.js";
+import type { WorktreeReads } from "../types/verdict.js";
 import { knownFailureCounts } from "./checks.js";
 import { codeStatusOf } from "./code-status.js";
 import { configProblemsOf, withConfigProblems } from "./config-problems.js";
@@ -56,7 +57,6 @@ import { listingFailedOf, readStatusDaemonNotes, remoteOf } from "./remote-statu
 import { runtimeFilesStatus } from "./runtime-files.js";
 import { slowSlotOf } from "./slot-holders.js";
 import { squealMismatchOf } from "./squeal-mismatch.js";
-import type { WorktreeReads } from "./standing.js";
 import { once } from "./standing-facts.js";
 import { unknownTestFilesOf } from "./unknown-files.js";
 

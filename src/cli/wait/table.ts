@@ -3,7 +3,7 @@ import type { RevisionNumber } from "../../core/types/common.js";
 import type { StatusHold } from "../../core/types/standing.js";
 import type { DaemonLiveness } from "../../core/types/status.js";
 import type { CheckpointEnd } from "../../core/types/store-records.js";
-import type { FileClasses, FileVerdict } from "../verdict.js";
+import type { FileClasses, FileVerdict } from "../../core/types/verdict.js";
 import type { InstallHold } from "./progress.js";
 import type { LintCounts } from "./reads.js";
 

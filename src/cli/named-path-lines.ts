@@ -1,10 +1,10 @@
 import { DORMANT_UNLISTED } from "../core/status/remote-status.js";
 import { plural } from "../core/text.js";
+import type { SelectionResult } from "../core/types/verdict.js";
 import { unmatchedText } from "./named-file-lines.js";
 import type { NamedSelection } from "./named-selection.js";
 import { namedPaths, WAIT_AGAIN_MS } from "./no-verdict-lines.js";
 import type { RemoteOutage } from "./remote-outage-text.js";
-import type { SelectionResult } from "./verdict.js";
 
 /**
  * Row 011-206 (gh-83, 011 C15): after `Selected:`, a line per named path
