@@ -90,6 +90,15 @@ export interface FileAnswer {
   readonly state: FileClass;
   /** Present with `current` or `stale`, when a check of the file has a known outcome. */
   readonly verdict?: NamedVerdict;
+  /** Pending on its own request, not yet taken: no verdict word (row 011-477). */
+  readonly asked?: true;
+}
+
+/** The files' answers and the set's counts: what a read gives before the wait's end is known. */
+export interface Answers {
+  readonly files: readonly FileAnswer[];
+  readonly counts: FileVerdict;
+  readonly gap: Verdict["gap"];
 }
 
 /** What one read observed for a single test file (row 011-476). */

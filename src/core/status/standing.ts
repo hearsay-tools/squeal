@@ -7,7 +7,7 @@ import { publishedBatches } from "../scheduler/promotions-row.js";
 import { type PublishedQuiet, publishedWaits } from "../scheduler/quiet.js";
 import { runnerPartBoundMs } from "../scheduler/runner-work-bound.js";
 import { groupView, laneFor, slowView } from "../scheduler/slow.js";
-import { type FileClass, fileClassOf, NO_STATES } from "../state/file-class.js";
+import { type FileClass, fileClassOf, NO_STATES, type StatesTally } from "../state/file-class.js";
 import { readHeaderOf } from "../state/header.js";
 import { readWorktreeStates } from "../store/status-reads.js";
 import type { ResolvedGroup } from "../types/check-groups.js";
@@ -26,8 +26,8 @@ import type {
 } from "../types/standing.js";
 import type { DaemonLiveness, StatusHeader, UnknownTestFile } from "../types/status.js";
 import type { Store } from "../types/store.js";
-import type { RunRecord } from "../types/store-records.js";
-import type { NamedVerdict, WorktreeReads } from "../types/verdict.js";
+import type { RunRecord, TestFileKeyRecord } from "../types/store-records.js";
+import type { FileAnswer, NamedVerdict, WorktreeReads } from "../types/verdict.js";
 import { fileAnswer } from "../verdict/decide.js";
 import { readHolds } from "./holds.js";
 import { claimantOf, liveStartedAt, openRuns, openRunsOf } from "./open-runs.js";
@@ -104,8 +104,9 @@ export function readNamedFiles(
   now: EpochMs,
   load: () => LoadNow = hostLoad,
   reads?: WorktreeReads,
+  answers?: readonly FileAnswer[],
 ): readonly NamedFile[] {
-  return standingsOf(store, worktreeId, root, daemon, now, load, reads)(files);
+  return standingsOf(store, worktreeId, root, daemon, now, load, reads)(files, answers);
 }
 
 /**
@@ -121,7 +122,7 @@ export function standingsOf(
   now: EpochMs,
   load: () => LoadNow = hostLoad,
   reads?: WorktreeReads,
-): (files: readonly TestFileRef[]) => readonly NamedFile[] {
+): (files: readonly TestFileRef[], answers?: readonly FileAnswer[]) => readonly NamedFile[] {
   const states = reads?.states ?? readWorktreeStates(store, worktreeId);
   const keys = reads?.keys ?? store.testFileKeys.list(worktreeId);
   const rows = new Map(keys.map((row) => [testFileId(row.testFile), row]));
@@ -182,11 +183,20 @@ export function standingsOf(
       () => keys.filter((row) => fileAnswer(row, tally(row.testFile)).state !== "current").length,
     ),
   };
-  return (files) =>
-    files.map((ref): NamedFile => {
-      const row = rows.get(testFileId(ref));
+  return (files, answers) => {
+    const givenById =
+      answers === undefined
+        ? undefined
+        : new Map(answers.map((entry) => [testFileId(entry.testFile), entry]));
+    return files.map((ref): NamedFile => {
+      const id = testFileId(ref);
+      const given = givenById?.get(id);
+      if (given?.asked === true) {
+        return { testFile: ref, state: "pending", standing: { kind: "asked" } };
+      }
+      const row = rows.get(id);
       const own = tally(ref);
-      const answer = fileAnswer(row, own);
+      const answer = resolveAnswer(given, row, own);
       const { state } = answer;
       if (state === "current") return { testFile: ref, ...answer };
       // The order rule (design 011-24 section 3): a run of its key elsewhere is waited for, not retried.
@@ -312,6 +322,7 @@ export function standingsOf(
         ...endOf(ref, pending, run, yieldReads),
       };
     });
+  };
 }
 
 /**
@@ -487,4 +498,15 @@ function unlistedReason(header: StatusHeader, policy: Policy): PendingReason | n
 function runOf(runs: readonly RunRecord[], ref: TestFileRef): RunRecord | undefined {
   const id = testFileId(ref);
   return runs.find((run) => run.testFiles.some((f) => testFileId(f) === id));
+}
+
+function resolveAnswer(
+  given: FileAnswer | undefined,
+  row: TestFileKeyRecord | undefined,
+  own: StatesTally,
+): Pick<FileAnswer, "state" | "verdict"> {
+  if (given === undefined) return fileAnswer(row, own);
+  return given.verdict === undefined
+    ? { state: given.state }
+    : { state: given.state, verdict: given.verdict };
 }

@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { StatesTally } from "../../src/core/state/file-class.js";
 import type { TestFileKeyRecord } from "../../src/core/types/store-records.js";
 import type { FullReading, ReadEnd, Verdict } from "../../src/core/types/verdict.js";
-import { codeOf, countsOf, fileAnswer, gapOf, verdictOf } from "../../src/core/verdict/decide.js";
+import {
+  answersOf,
+  codeOf,
+  countsOf,
+  fileAnswer,
+  gapOf,
+  verdictOf,
+} from "../../src/core/verdict/decide.js";
 import {
   A,
   A_NO_KEY,
@@ -219,5 +226,61 @@ describe("verdictOf whole verdict table (row 011-476)", () => {
     expect(JSON.stringify(withSetups.counts)).toBe(
       '{"revision":4,"testFiles":2,"byClass":{"current":2,"pending":0,"stale":0,"unknown":0},"unlisted":false,"failures":{"tests":1,"testFiles":2,"setups":3}}',
     );
+  });
+});
+
+describe("answersOf and verdictOf with untaken asked runs (row 011-477)", () => {
+  const idOf = (path: string) => `\0${path}`;
+  const passB = { testFile: ref("b.test.ts"), state: "current" as const, verdict: "pass" as const };
+  const askedA = { testFile: ref("a.test.ts"), state: "pending" as const, asked: true as const };
+  const onePending = {
+    revision: REV,
+    testFiles: 2,
+    byClass: { current: 1, pending: 1, stale: 0, unknown: 0 },
+    unlisted: false,
+    failures: { tests: 0, testFiles: 0 },
+  };
+  const rows: [string, FullReading, ReadonlySet<string>, ReturnType<typeof answersOf>][] = [
+    [
+      "untaken stale file is pending and asked, counted once",
+      reading({
+        files: [file("a.test.ts", A, tally({ stale: 1 }, { pass: 1 })), pass("b.test.ts")],
+      }),
+      new Set([idOf("a.test.ts")]),
+      { files: [askedA, passB], counts: onePending, gap: "pending" },
+    ],
+    [
+      "untaken unknown file is pending and asked, counted once",
+      reading({ files: [file("a.test.ts", A_NO_KEY, undefined), pass("b.test.ts")] }),
+      new Set([idOf("a.test.ts")]),
+      { files: [askedA, passB], counts: onePending, gap: "pending" },
+    ],
+    [
+      "untaken leftOut file is pending, asked, and counted",
+      reading({
+        files: [file("a.test.ts", A, tally({ stale: 1 }, { pass: 1 }), true), pass("b.test.ts")],
+      }),
+      new Set([idOf("a.test.ts")]),
+      { files: [askedA, passB], counts: onePending, gap: "pending" },
+    ],
+    [
+      "untaken id not in reading is ignored",
+      reading(),
+      new Set([idOf("missing.test.ts")]),
+      {
+        files: [{ testFile: ref("a.test.ts"), state: "current", verdict: "pass" }, passB],
+        counts: { ...onePending, byClass: { current: 2, pending: 0, stale: 0, unknown: 0 } },
+        gap: null,
+      },
+    ],
+  ];
+
+  it.each(rows)("%s", (_, input, untaken, expected) => {
+    const got = answersOf(input, untaken);
+    expect(got).toEqual(expected);
+    const full = verdictOf(input, undefined, untaken);
+    expect(full.files).toEqual(expected.files);
+    expect(full.counts).toEqual(expected.counts);
+    expect(full.gap).toBe(expected.gap);
   });
 });
