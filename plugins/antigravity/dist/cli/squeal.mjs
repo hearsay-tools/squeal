@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.705";
+  if (true) return "0.1.706";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -16491,6 +16491,22 @@ var init_capacity = __esm({
           return null;
         }
       }
+      /**
+       * Row 026-94: a returning run's look at `take` was refused; its wait under
+       * `key` hears of the pool's gate from that look.
+       */
+      waitRefused(key3) {
+        this.#told(key3, false);
+      }
+      /**
+       * Row 026-94: a returning run's wait under `key` ended, on a grant
+       * (`granted` true) or with none (cancelled or a failed pool).
+       */
+      waitEnded(key3, granted) {
+        if (this.#waits === null) return;
+        if (granted) this.#waits.granted(key3);
+        else this.#waits.left(key3);
+      }
       /** `lane`'s wait for CPU hears of a look: refused, with what the pool read, or granted. */
       #told(lane, granted) {
         if (this.#waits === null) return;
@@ -16586,16 +16602,18 @@ var init_local_permits = __esm({
       #capacity;
       #least;
       #recheckMs;
+      #waitKey;
       #lease;
       /** The grant given back by `away`; `null` while the tier holds its permits. */
       #gaveBack = null;
       /** `#lease` was taken by `back`, not the tier's own. */
       #again = false;
-      constructor(capacity, lease, least, recheckMs = CAPACITY_RECHECK_MS) {
+      constructor(capacity, lease, least, recheckMs = CAPACITY_RECHECK_MS, waitKey = null) {
         this.#capacity = capacity;
         this.#lease = lease;
         this.#least = least;
         this.#recheckMs = recheckMs;
+        this.#waitKey = waitKey;
       }
       /** What the tier holds now, which its tail shrinks; `null` while its run is away. */
       get lease() {
@@ -16610,20 +16628,30 @@ var init_local_permits = __esm({
       async back(signal4) {
         const want = this.#gaveBack;
         if (want === null) return this.#lease?.grant ?? null;
+        let waited = false;
         while (signal4?.aborted !== true) {
           const taken2 = this.#capacity.take(want, "fast", Math.min(want, this.#least), "backlog");
-          if (taken2 === null) return want;
+          if (taken2 === null) {
+            if (waited && this.#waitKey !== null) this.#capacity.waitEnded(this.#waitKey, false);
+            return want;
+          }
           if (taken2 !== WAIT_FOR_CAPACITY) {
+            if (waited && this.#waitKey !== null) this.#capacity.waitEnded(this.#waitKey, true);
             this.#lease = widthLease(taken2, want);
             this.#gaveBack = null;
             this.#again = true;
             return taken2.grant;
+          }
+          if (this.#waitKey !== null) {
+            this.#capacity.waitRefused(this.#waitKey);
+            waited = true;
           }
           await sleep5(this.#recheckMs, void 0, signal4 === void 0 ? {} : { signal: signal4 }).catch(
             () => {
             }
           );
         }
+        if (waited && this.#waitKey !== null) this.#capacity.waitEnded(this.#waitKey, false);
         return null;
       }
       /** The run ended: what `back` took goes back; the tier's own lease is `endTier`'s. */
@@ -16631,6 +16659,165 @@ var init_local_permits = __esm({
         if (this.#again) this.#lease?.release();
       }
     };
+  }
+});
+
+// src/core/scheduler/pool-wait.ts
+function runWaitKey(runId) {
+  return `${RUN_WAIT_PREFIX}${runId}`;
+}
+function poolWaitMetaKey(worktreeId) {
+  return worktreeMetaKey("poolWait", worktreeId);
+}
+function publishPoolWaits(store, worktreeId, lanes, at2) {
+  const key3 = poolWaitMetaKey(worktreeId);
+  if (lanes.size === 0) store.meta.delete(key3);
+  else store.meta.set(key3, JSON.stringify({ at: at2, lanes: Object.fromEntries(lanes) }));
+}
+function poolWaitsPublish(store, worktreeId, steps) {
+  return (lanes, at2) => publishPoolWaits(store, worktreeId, lanes, steps?.stamp(at2) ?? at2);
+}
+function publishedPoolWaits(store, worktreeId, daemonStartedAt, now) {
+  const raw = store.meta.get(poolWaitMetaKey(worktreeId));
+  if (raw === null) return NO_WAITS;
+  try {
+    const { at: at2, lanes } = JSON.parse(raw);
+    if (typeof at2 !== "number" || at2 < daemonStartedAt || now - at2 > SLOT_WAITER_FRESH_MS)
+      return NO_WAITS;
+    if (typeof lanes !== "object" || lanes === null) return NO_WAITS;
+    return new Map(
+      Object.entries(lanes).filter((entry4) => isPoolWait(entry4[1]))
+    );
+  } catch {
+    return NO_WAITS;
+  }
+}
+function isPoolWait(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const w2 = value;
+  const busy2 = w2.busyCores;
+  return typeof w2.since === "number" && (busy2 === null || typeof busy2 === "number") && typeof w2.cpus === "number" && typeof w2.hostSlots === "number" && typeof w2.grants === "number";
+}
+function gateText(gate2) {
+  const cores = gate2.busyCores === null ? "" : `${Math.min(gate2.cpus, Math.round(gate2.busyCores))} of ${gate2.cpus} cores in use; `;
+  return `${cores}Squeal's daemons hold ${gate2.grants} of ${gate2.hostSlots} test slots`;
+}
+function laneName(lane) {
+  return lane === "" ? "test" : lane;
+}
+function runIdOf(key3) {
+  return key3.startsWith(RUN_WAIT_PREFIX) ? key3.slice(RUN_WAIT_PREFIX.length) : null;
+}
+function refusedLine(key3, gate2) {
+  const runId = runIdOf(key3);
+  if (runId !== null) {
+    return `the pool refused run ${runId}, back from the remote: it waits for CPU (${gateText(gate2)}); ${ASKS_AGAIN}`;
+  }
+  return `the pool refused the ${laneName(key3)} lane's tier: it waits for CPU (${gateText(gate2)}); ${ASKS_AGAIN}`;
+}
+function grantedLine(key3, seconds7) {
+  const runId = runIdOf(key3);
+  if (runId !== null) {
+    return `the pool granted run ${runId}, back from the remote, after ${seconds7} s of waiting for CPU`;
+  }
+  return `the pool granted the ${laneName(key3)} lane's tier after ${seconds7} s of waiting for CPU`;
+}
+function leftLine(key3, seconds7) {
+  const runId = runIdOf(key3);
+  if (runId !== null) {
+    return `run ${runId}, back from the remote, stopped waiting for CPU after ${seconds7} s with no grant`;
+  }
+  return `the ${laneName(key3)} lane's tier stopped waiting for CPU after ${seconds7} s with no grant`;
+}
+var POOL_WAIT_REFRESH_MS, RUN_WAIT_PREFIX, NO_WAITS, PoolWaits, ASKS_AGAIN;
+var init_pool_wait = __esm({
+  "src/core/scheduler/pool-wait.ts"() {
+    "use strict";
+    init_slot_files();
+    init_store();
+    init_capacity();
+    POOL_WAIT_REFRESH_MS = 1e4;
+    RUN_WAIT_PREFIX = "run:";
+    NO_WAITS = /* @__PURE__ */ new Map();
+    PoolWaits = class {
+      #options;
+      /** Each lane's wait, with its start (`began`) and its last refusal (`last`) in elapsed time. */
+      #lanes = /* @__PURE__ */ new Map();
+      /** When the row was last written, in elapsed time; `null` before, or after a write that failed. */
+      #publishedAt = null;
+      /** `steps.total` at the last write: a change of it is a calendar step since. */
+      #publishedSteps = 0;
+      /** The row may hold a wait: the last write had one, or failed. */
+      #written = false;
+      #elapsed;
+      constructor(options) {
+        this.#options = options;
+        this.#elapsed = options.elapsed ?? options.now;
+      }
+      /** The pool refused `lane`'s tier or returning run at a look that read `gate`. */
+      refused(lane, gate2) {
+        const now = this.#options.now();
+        const elapsed2 = this.#elapsed();
+        const live = this.#live(lane, elapsed2);
+        const wait = { ...gate2, since: live?.wait.since ?? now };
+        this.#lanes.set(lane, { wait, began: live?.began ?? elapsed2, last: elapsed2 });
+        if (live === void 0) {
+          this.#options.log(refusedLine(lane, gate2));
+          this.#publish(now, elapsed2);
+        } else if (this.#publishedAt === null || elapsed2 - this.#publishedAt >= POOL_WAIT_REFRESH_MS || this.#steps() !== this.#publishedSteps) {
+          this.#publish(now, elapsed2);
+        }
+      }
+      /** The pool granted `lane`'s tier or returning run: its wait ends, logged with its seconds while it was live. */
+      granted(lane) {
+        this.#end(lane, true);
+      }
+      /** Row 026-94: `key`'s wait ended with no grant (cancelled or a failed pool); logged while live. */
+      left(key3) {
+        this.#end(key3, false);
+      }
+      #end(key3, granted) {
+        const now = this.#options.now();
+        const elapsed2 = this.#elapsed();
+        const live = this.#live(key3, elapsed2);
+        if (!this.#lanes.delete(key3)) return;
+        if (live !== void 0) {
+          const seconds7 = Math.round((elapsed2 - live.began) / 1e3);
+          this.#options.log(granted ? grantedLine(key3, seconds7) : leftLine(key3, seconds7));
+        }
+        this.#publish(now, elapsed2);
+      }
+      /** The daemon's scheduler closes: its lanes wait no more, and the row goes. */
+      close() {
+        this.#lanes.clear();
+        if (this.#written) this.#publish(this.#options.now(), this.#elapsed());
+      }
+      /** The sum of the calendar steps told so far; 0 without `steps`. */
+      #steps() {
+        return this.#options.steps?.total ?? 0;
+      }
+      /** `lane`'s wait, if its last refusal is within the freshness at `elapsed`. */
+      #live(lane, elapsed2) {
+        const entry4 = this.#lanes.get(lane);
+        return entry4 !== void 0 && elapsed2 - entry4.last <= SLOT_WAITER_FRESH_MS ? entry4 : void 0;
+      }
+      /** Writes the live waits as of calendar `now`; one whose daemon stopped looking leaves them. */
+      #publish(now, elapsed2) {
+        for (const lane of [...this.#lanes.keys()])
+          if (this.#live(lane, elapsed2) === void 0) this.#lanes.delete(lane);
+        const waits2 = new Map([...this.#lanes].map(([lane, { wait }]) => [lane, wait]));
+        try {
+          this.#options.publish(waits2, now);
+          this.#publishedAt = elapsed2;
+          this.#publishedSteps = this.#steps();
+          this.#written = waits2.size > 0;
+        } catch {
+          this.#publishedAt = null;
+          this.#written = true;
+        }
+      }
+    };
+    ASKS_AGAIN = `the daemon asks again every ${CAPACITY_RECHECK_MS / 1e3} s`;
   }
 });
 
@@ -19533,7 +19720,13 @@ async function executeTier(context2, tier, observeIgnored = false, stop2, onFile
 }
 function tierPermits(context2, tier) {
   if (tier.lease === void 0 || !background(tier) || context2.capacity === void 0) return null;
-  return new TierPermits(context2.capacity, tier.lease, fewest(context2.runner.traits, tier.files));
+  return new TierPermits(
+    context2.capacity,
+    tier.lease,
+    fewest(context2.runner.traits, tier.files),
+    CAPACITY_RECHECK_MS,
+    runWaitKey(tier.runId)
+  );
 }
 function background(tier) {
   return (tier.kind === "backlog" || tier.kind === "turn") && tier.promoted !== true;
@@ -19574,8 +19767,10 @@ var init_tiers = __esm({
     init_reverse_index();
     init_run_evidence();
     init_runner();
+    init_capacity();
     init_local_permits();
     init_observed2();
+    init_pool_wait();
     init_record_tier();
     init_retries();
     init_slots2();
@@ -27335,134 +27530,6 @@ var init_source2 = __esm({
     init_policy2();
     init_open3();
     readOrNull = (read7) => "read" in read7 ? read7.read : null;
-  }
-});
-
-// src/core/scheduler/pool-wait.ts
-function poolWaitMetaKey(worktreeId) {
-  return worktreeMetaKey("poolWait", worktreeId);
-}
-function publishPoolWaits(store, worktreeId, lanes, at2) {
-  const key3 = poolWaitMetaKey(worktreeId);
-  if (lanes.size === 0) store.meta.delete(key3);
-  else store.meta.set(key3, JSON.stringify({ at: at2, lanes: Object.fromEntries(lanes) }));
-}
-function poolWaitsPublish(store, worktreeId, steps) {
-  return (lanes, at2) => publishPoolWaits(store, worktreeId, lanes, steps?.stamp(at2) ?? at2);
-}
-function publishedPoolWaits(store, worktreeId, daemonStartedAt, now) {
-  const raw = store.meta.get(poolWaitMetaKey(worktreeId));
-  if (raw === null) return NO_WAITS;
-  try {
-    const { at: at2, lanes } = JSON.parse(raw);
-    if (typeof at2 !== "number" || at2 < daemonStartedAt || now - at2 > SLOT_WAITER_FRESH_MS)
-      return NO_WAITS;
-    if (typeof lanes !== "object" || lanes === null) return NO_WAITS;
-    return new Map(
-      Object.entries(lanes).filter((entry4) => isPoolWait(entry4[1]))
-    );
-  } catch {
-    return NO_WAITS;
-  }
-}
-function isPoolWait(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const w2 = value;
-  const busy2 = w2.busyCores;
-  return typeof w2.since === "number" && (busy2 === null || typeof busy2 === "number") && typeof w2.cpus === "number" && typeof w2.hostSlots === "number" && typeof w2.grants === "number";
-}
-function gateText(gate2) {
-  const cores = gate2.busyCores === null ? "" : `${Math.min(gate2.cpus, Math.round(gate2.busyCores))} of ${gate2.cpus} cores in use; `;
-  return `${cores}Squeal's daemons hold ${gate2.grants} of ${gate2.hostSlots} test slots`;
-}
-function laneName(lane) {
-  return lane === "" ? "test" : lane;
-}
-var POOL_WAIT_REFRESH_MS, NO_WAITS, PoolWaits, ASKS_AGAIN;
-var init_pool_wait = __esm({
-  "src/core/scheduler/pool-wait.ts"() {
-    "use strict";
-    init_slot_files();
-    init_store();
-    init_capacity();
-    POOL_WAIT_REFRESH_MS = 1e4;
-    NO_WAITS = /* @__PURE__ */ new Map();
-    PoolWaits = class {
-      #options;
-      /** Each lane's wait, with its start (`began`) and its last refusal (`last`) in elapsed time. */
-      #lanes = /* @__PURE__ */ new Map();
-      /** When the row was last written, in elapsed time; `null` before, or after a write that failed. */
-      #publishedAt = null;
-      /** `steps.total` at the last write: a change of it is a calendar step since. */
-      #publishedSteps = 0;
-      /** The row may hold a wait: the last write had one, or failed. */
-      #written = false;
-      #elapsed;
-      constructor(options) {
-        this.#options = options;
-        this.#elapsed = options.elapsed ?? options.now;
-      }
-      /** The pool refused `lane`'s tier at a look that read `gate`. */
-      refused(lane, gate2) {
-        const now = this.#options.now();
-        const elapsed2 = this.#elapsed();
-        const live = this.#live(lane, elapsed2);
-        const wait = { ...gate2, since: live?.wait.since ?? now };
-        this.#lanes.set(lane, { wait, began: live?.began ?? elapsed2, last: elapsed2 });
-        if (live === void 0) {
-          this.#options.log(
-            `the pool refused the ${laneName(lane)} lane's tier: it waits for CPU (${gateText(gate2)}); ${ASKS_AGAIN}`
-          );
-          this.#publish(now, elapsed2);
-        } else if (this.#publishedAt === null || elapsed2 - this.#publishedAt >= POOL_WAIT_REFRESH_MS || this.#steps() !== this.#publishedSteps) {
-          this.#publish(now, elapsed2);
-        }
-      }
-      /** The pool granted `lane`'s tier: its wait ends, logged with its seconds while it was live. */
-      granted(lane) {
-        const now = this.#options.now();
-        const elapsed2 = this.#elapsed();
-        const live = this.#live(lane, elapsed2);
-        if (!this.#lanes.delete(lane)) return;
-        if (live !== void 0) {
-          const seconds7 = Math.round((elapsed2 - live.began) / 1e3);
-          this.#options.log(
-            `the pool granted the ${laneName(lane)} lane's tier after ${seconds7} s of waiting for CPU`
-          );
-        }
-        this.#publish(now, elapsed2);
-      }
-      /** The daemon's scheduler closes: its lanes wait no more, and the row goes. */
-      close() {
-        this.#lanes.clear();
-        if (this.#written) this.#publish(this.#options.now(), this.#elapsed());
-      }
-      /** The sum of the calendar steps told so far; 0 without `steps`. */
-      #steps() {
-        return this.#options.steps?.total ?? 0;
-      }
-      /** `lane`'s wait, if its last refusal is within the freshness at `elapsed`. */
-      #live(lane, elapsed2) {
-        const entry4 = this.#lanes.get(lane);
-        return entry4 !== void 0 && elapsed2 - entry4.last <= SLOT_WAITER_FRESH_MS ? entry4 : void 0;
-      }
-      /** Writes the live waits as of calendar `now`; one whose daemon stopped looking leaves them. */
-      #publish(now, elapsed2) {
-        for (const lane of [...this.#lanes.keys()])
-          if (this.#live(lane, elapsed2) === void 0) this.#lanes.delete(lane);
-        const waits2 = new Map([...this.#lanes].map(([lane, { wait }]) => [lane, wait]));
-        try {
-          this.#options.publish(waits2, now);
-          this.#publishedAt = elapsed2;
-          this.#publishedSteps = this.#steps();
-          this.#written = waits2.size > 0;
-        } catch {
-          this.#publishedAt = null;
-          this.#written = true;
-        }
-      }
-    };
-    ASKS_AGAIN = `the daemon asks again every ${CAPACITY_RECHECK_MS / 1e3} s`;
   }
 });
 
@@ -99793,9 +99860,13 @@ function keptOnQueued(s, step2) {
   if (s.lastYield === void 0) return step2;
   return { ...step2, reason: `${step2.reason}${keptYieldText(s.lastYield)}` };
 }
+function poolWaitText(pool2) {
+  return `waiting for CPU since ${timeText(pool2.since)}: the host is busy (${gateText(pool2)}); ${ASKS_AGAIN}`;
+}
 function runningStep(s, context2) {
   const several = s.files !== void 0 && s.files > 1;
-  const where3 = `${runText(s.lane, s.since, s.files, s.ended)}${batchText(s.batch)}`;
+  const pool2 = s.pool === void 0 ? "" : `; back from the remote, ${poolWaitText(s.pool)}`;
+  const where3 = `${runText(s.lane, s.since, s.files, s.ended)}${batchText(s.batch)}${pool2}`;
   const kept6 = s.lastYield !== void 0 ? keptYieldText(s.lastYield) : context2.named && s.yieldsSince !== void 0 ? noKeptYieldText(s.yieldsSince) : "";
   if (s.overrun !== void 0) {
     const over2 = `${where3}${overrunText(s.overrun)}`;
@@ -99838,11 +99909,7 @@ function queuedStep(s, context2) {
       );
     }
     if (s.pool !== void 0) {
-      const since = timeText(s.pool.since);
-      return same2(
-        `queued, waiting for CPU since ${since}: the host is busy (${gateText(s.pool)}); ${ASKS_AGAIN}`,
-        { kind: "none", text: "" }
-      );
+      return same2(`queued, ${poolWaitText(s.pool)}`, { kind: "none", text: "" });
     }
     return {
       reason: "queued; no run is open and nothing recorded holds {it}",
@@ -101550,7 +101617,13 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
     } : unlisted4 ?? queuedReason(store, worktreeId, ref3, key3, lane, runs2, policy, now);
     const told2 = yieldFacts(base, lane, run10);
     const asRetry = told2.kind === "queued" && !promoted.has(testFileId(ref3)) && retried(ref3, key3);
-    const pending = told2.kind === "running" ? { ...told2, ...batchOf2(ref3), ...overrunOf(ref3, told2, run10, yieldReads.row, now) } : asRetry ? { ...told2, retried: true } : told2;
+    const runPool = told2.kind === "running" && run10 !== void 0 ? pool2?.get(runWaitKey(run10.id)) : void 0;
+    const pending = told2.kind === "running" ? {
+      ...told2,
+      ...batchOf2(ref3),
+      ...overrunOf(ref3, told2, run10, yieldReads.row, now),
+      ...runPool === void 0 ? {} : { pool: runPool }
+    } : asRetry ? { ...told2, retried: true } : told2;
     if (hold !== void 0 && (pending.kind === "queued" || pending.kind === "slow")) {
       const held4 = { kind: "on-hold", hold };
       return { testFile: ref3, state, pending: held4, standing: held4 };
@@ -101704,9 +101777,9 @@ init_text();
 function groupId(s) {
   switch (s.kind) {
     case "running":
-      return `running ${s.lane} ${(s.files ?? 1) > 1} ${s.setup?.file ?? ""} ${batchId(s.batch)} ${s.overrun?.path ?? "-"}`;
+      return runningId(s);
     case "queued":
-      return `queued ${s.lane} ${s.behind === null} ${s.promoted === true} ${yieldId(s.yields)} ${s.quietUntil ?? "-"} ${s.quietCatchUp === true} ${batchId(s.batch)} ${s.pool?.since ?? "-"}`;
+      return queuedId(s);
     case "unlisted":
       return `unlisted ${yieldId(s.yields)}`;
     case "claim":
@@ -101724,6 +101797,12 @@ function groupId(s) {
     default:
       return s.kind;
   }
+}
+function runningId(s) {
+  return `running ${s.lane} ${(s.files ?? 1) > 1} ${s.setup?.file ?? ""} ${batchId(s.batch)} ${s.overrun?.path ?? "-"} ${s.pool?.since ?? "-"}`;
+}
+function queuedId(s) {
+  return `queued ${s.lane} ${s.behind === null} ${s.promoted === true} ${yieldId(s.yields)} ${s.quietUntil ?? "-"} ${s.quietCatchUp === true} ${batchId(s.batch)} ${s.pool?.since ?? "-"}`;
 }
 function batchId(batch) {
   if (batch === void 0) return "-";
@@ -107701,7 +107780,7 @@ function yieldFields(standing4) {
     ...overrun === void 0 ? {} : { overrun },
     ...standing4.lastYield === void 0 ? {} : { lastYield: standing4.lastYield },
     ...standing4.batch === void 0 ? {} : { batch: standing4.batch },
-    ...standing4.kind !== "queued" || standing4.pool === void 0 ? {} : { pool: standing4.pool }
+    ...standing4.pool === void 0 ? {} : { pool: standing4.pool }
   };
 }
 
@@ -108108,7 +108187,7 @@ function snapshotFocus(store, worktreeId, root, own2, checks) {
 // src/cli/status-wait-focus-lines.ts
 init_text();
 var OWN_RUN_WAIT_MS = 6e5;
-function refusedLine(focus) {
+function refusedLine2(focus) {
   if (focus?.refused === void 0) return null;
   const version2 = focus.refused.version === null ? "" : ` (Squeal ${focus.refused.version})`;
   return `Focused: this daemon${version2} runs whole files only; waiting for the file's run`;
@@ -112200,7 +112279,7 @@ function selectedLine(wait) {
 }
 function namedText(wait, now, command = "squeal", options = {}) {
   const selected2 = selectedLine(wait);
-  const refused = refusedLine(wait.focus);
+  const refused = refusedLine2(wait.focus);
   const lines = [
     ...selected2 === null ? [] : [selected2],
     ...namedPathLines(wait.selection, command),
@@ -112402,7 +112481,7 @@ async function printNamed(read7, how2, io, now) {
   io.stdout(`${JSON.stringify(json3, null, 2)}
 `);
   const selected2 = selectedLine(wait);
-  const refused = refusedLine(wait.focus);
+  const refused = refusedLine2(wait.focus);
   const lines = [
     ...refused === null ? [] : [refused],
     ...selected2 === null ? [] : [selected2],
@@ -133388,7 +133467,7 @@ async function leftoversGone(marks2, ms2) {
     await sleep27(100);
   }
 }
-function refusedLine2(error) {
+function refusedLine3(error) {
   return `squeal: the daemon refused to stop: ${error}
 `;
 }
@@ -133528,7 +133607,7 @@ async function stopRemoved(named4, io, bounds) {
   const marks2 = marksOf2(ping2.pid, savedToken(ping2));
   const response = await askDaemon(socketPath, { type: "stop" });
   if (response !== null && !response.ok) {
-    io.stderr(refusedLine2(response.error));
+    io.stderr(refusedLine3(response.error));
     return 1;
   }
   const which = `the daemon for ${root} (pid ${ping2.pid})`;
@@ -133853,7 +133932,7 @@ async function stopCommand(args2, io, bounds = STOP_BOUNDS, busyBoundMs) {
     return stoppedLine(`No daemon running for ${root}`, untilStart, mark2, io);
   }
   if (!response.ok) {
-    io.stderr(refusedLine2(response.error));
+    io.stderr(refusedLine3(response.error));
     return 1;
   }
   if (!await socketClosed(socketPath, bounds.socketMs)) {
