@@ -95859,10 +95859,18 @@ function shareMachine(options) {
       request.log(`remote machines file not written: ${String(error)}`);
     }
   };
-  const closeChannels = (m) => sleepAll(m, async () => {
-    const at2 = socket(m);
-    if (at2 !== null) await closeMaster(sshOf(m), at2);
-  });
+  const closeChannels = (m, lostAt) => {
+    const stands2 = () => machine === m && incarnation === lostAt && !awake;
+    return sleepAll(
+      m,
+      async () => {
+        if (!stands2()) return;
+        const at2 = socket(m);
+        if (at2 !== null) await closeMaster(sshOf(m), at2);
+      },
+      stands2
+    );
+  };
   const retryLeaseLoss = () => {
     const loss = unclosedLoss;
     if (loss === null) return;
@@ -95872,7 +95880,7 @@ function shareMachine(options) {
     }
     if (retryingLoss) return;
     retryingLoss = true;
-    void closeChannels(loss.machine).then(
+    void closeChannels(loss.machine, loss.incarnation).then(
       (slept) => {
         if (slept === "slept" && unclosedLoss === loss) unclosedLoss = null;
       },
@@ -95895,7 +95903,7 @@ function shareMachine(options) {
         unclosedLoss = { machine: m, incarnation: at2 };
       }
     };
-    void closeChannels(m).then((slept) => {
+    void closeChannels(m, at2).then((slept) => {
       if (slept !== "slept") remember4();
     }, remember4);
   };
@@ -96024,13 +96032,13 @@ function shareMachine(options) {
       arm(m);
     }
   };
-  const sleepAll = (m, inner) => {
-    const run10 = sleepChain(m, inner);
+  const sleepAll = (m, inner, stands2) => {
+    const run10 = sleepChain(m, inner, stands2);
     sleeping = run10.catch(() => {
     });
     return run10;
   };
-  const sleepChain = async (m, inner) => {
+  const sleepChain = async (m, inner, stands2) => {
     const busy2 = [...lanes].map((l) => l.busy()).find((why2) => why2 !== null);
     if (busy2 !== void 0) return { busy: busy2 };
     const asleep = async () => {
@@ -96047,6 +96055,7 @@ function shareMachine(options) {
     };
     const chain = [...lanes].reduceRight(
       (inner2, shared2) => async () => {
+        if (stands2 !== void 0 && !stands2()) return;
         const slept = await shared2.sleep(inner2);
         if (slept !== "slept") throw new Busy(slept.busy);
       },
