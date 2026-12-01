@@ -84,11 +84,15 @@ export const chokidarBackend: WatcherBackend = {
   },
 };
 
-/** The spec as chokidar's `ignored` predicate, caching per-directory `.git` checks (row 025-35). */
+/**
+ * The spec as chokidar's `ignored` predicate, caching directories known to lack
+ * `.git` (row 025-35). Positive answers are never cached so a removed `.git` can
+ * never hide a newly created sibling in the same directory read.
+ */
 class Filter {
   private exclusions: Exclusions;
   private extra: ReadonlySet<AbsolutePath>;
-  private readonly nestedGit = new Map<string, boolean>();
+  private readonly withoutGit = new Set<string>();
 
   constructor(private spec: WatchSpec) {
     this.exclusions = new Exclusions(spec);
@@ -99,16 +103,16 @@ class Filter {
     this.spec = spec;
     this.exclusions = new Exclusions(spec);
     this.extra = new Set(spec.extraFiles);
-    this.nestedGit.clear();
+    this.withoutGit.clear();
   }
 
   clearNested(): void {
-    this.nestedGit.clear();
+    this.withoutGit.clear();
   }
 
   readonly ignored = (path: string): boolean =>
     !this.extra.has(path) &&
-    (this.exclusions.excludes(path) || inNestedRepo(this.spec.root, path, this.nestedGit));
+    (this.exclusions.excludes(path) || inNestedRepo(this.spec.root, path, this.withoutGit));
 }
 
 async function open(spec: WatchSpec, filter: Filter, listener: WatchListener): Promise<FSWatcher> {
@@ -141,16 +145,16 @@ function isGitPath(path: string): boolean {
 /**
  * True when a directory above `path`, below `root`, holds a `.git` entry. A
  * `.git` entry is judged by the directories above the one holding it.
+ *
+ * Only negative answers (no `.git`) are recorded in `withoutGit`; a positive
+ * answer is always re-checked against the filesystem.
  */
-function inNestedRepo(root: AbsolutePath, path: string, nestedGit: Map<string, boolean>): boolean {
+function inNestedRepo(root: AbsolutePath, path: string, withoutGit: Set<string>): boolean {
   const holder = basename(path) === ".git" ? dirname(path) : path;
   for (let dir = dirname(holder); dir.startsWith(`${root}/`); dir = dirname(dir)) {
-    let holdsGit = nestedGit.get(dir);
-    if (holdsGit === undefined) {
-      holdsGit = existsSync(join(dir, ".git"));
-      nestedGit.set(dir, holdsGit);
-    }
-    if (holdsGit) return true;
+    if (withoutGit.has(dir)) continue;
+    if (existsSync(join(dir, ".git"))) return true;
+    withoutGit.add(dir);
   }
   return false;
 }

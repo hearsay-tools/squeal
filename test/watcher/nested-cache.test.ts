@@ -122,7 +122,7 @@ describe("chokidarBackend nested-repo cache (row 025-35)", { timeout: 30_000 }, 
     expect(hints.some((h) => h.path === join(subDir, "after.ts"))).toBe(false);
     expect(existsCalls).toContain(subGit);
 
-    // The new `true` answer is cached for subsequent files too.
+    // Positive (`true`) answers are never cached, so subsequent checks re-read `existsSync`.
     existsCalls.length = 0;
     hints.length = 0;
     writeFileSync(join(subDir, "after2.ts"), "4\n");
@@ -131,7 +131,7 @@ describe("chokidarBackend nested-repo cache (row 025-35)", { timeout: 30_000 }, 
     await delay(200);
 
     expect(hints.some((h) => h.path === join(subDir, "after2.ts"))).toBe(false);
-    expect(existsCalls.filter((p) => p === subGit)).toEqual([]);
+    expect(existsCalls).toContain(subGit);
   });
 
   it("a .git removed while cached admits what follows", async () => {
@@ -144,7 +144,7 @@ describe("chokidarBackend nested-repo cache (row 025-35)", { timeout: 30_000 }, 
     await watchRoot();
     expect(existsCalls).toContain(subGit);
 
-    // Confirm `true` is cached while `.git` exists.
+    // Positive (`true`) answers are always re-read rather than cached.
     existsCalls.length = 0;
     hints.length = 0;
     writeFileSync(join(subDir, "hidden.ts"), "2\n");
@@ -152,7 +152,7 @@ describe("chokidarBackend nested-repo cache (row 025-35)", { timeout: 30_000 }, 
     await waitFor(() => hints.some((h) => h.path === join(root, "control1.ts")));
     await delay(200);
     expect(hints.some((h) => h.path === join(subDir, "hidden.ts"))).toBe(false);
-    expect(existsCalls.filter((p) => p === subGit)).toEqual([]);
+    expect(existsCalls).toContain(subGit);
 
     // Remove the `.git` file (triggers `unlink`, not `unlinkDir`) and wait for the hint.
     existsCalls.length = 0;
@@ -160,10 +160,54 @@ describe("chokidarBackend nested-repo cache (row 025-35)", { timeout: 30_000 }, 
     rmSync(subGit);
     await waitFor(() => hints.some((h) => h.path === subGit && h.kind === "unlink"));
 
-    // What follows in `sub` is admitted immediately.
+    // What follows in `sub` is admitted immediately, and the negative answer is then cached.
     writeFileSync(join(subDir, "admitted.ts"), "3\n");
     await waitFor(() => hints.some((h) => h.path === join(subDir, "admitted.ts")));
     expect(existsCalls).toContain(subGit);
+
+    existsCalls.length = 0;
+    hints.length = 0;
+    writeFileSync(join(subDir, "admitted2.ts"), "4\n");
+    await waitFor(() => hints.some((h) => h.path === join(subDir, "admitted2.ts")));
+    expect(existsCalls.filter((p) => p === subGit)).toEqual([]);
+  });
+
+  it("a .git removed in the same read as a new sibling leaves the sibling watched", async () => {
+    const subDir = join(root, "sub");
+    const subGit = join(subDir, ".git");
+    const sibling = join(subDir, "sibling.ts");
+    mkdirSync(subDir, { recursive: true });
+    writeFileSync(subGit, "gitdir: ../elsewhere\n");
+    writeFileSync(join(subDir, "inside.ts"), "1\n");
+
+    await watchRoot();
+    expect(existsCalls).toContain(subGit);
+
+    // While `.git` is present, a true answer is always re-read (never cached).
+    existsCalls.length = 0;
+    hints.length = 0;
+    writeFileSync(join(subDir, "still-hidden.ts"), "2\n");
+    writeFileSync(join(root, "control.ts"), "ok\n");
+    await waitFor(() => hints.some((h) => h.path === join(root, "control.ts")));
+    await delay(150);
+    expect(hints.some((h) => h.path === join(subDir, "still-hidden.ts"))).toBe(false);
+    expect(existsCalls).toContain(subGit);
+
+    // Remove `.git` and create `sibling.ts` back-to-back in the same directory read,
+    // before chokidar can emit `unlink` for `.git`.
+    existsCalls.length = 0;
+    hints.length = 0;
+    rmSync(subGit);
+    writeFileSync(sibling, "created\n");
+
+    await waitFor(() => hints.some((h) => h.path === sibling && h.kind === "add"));
+    expect(existsCalls).toContain(subGit);
+
+    // Confirm `sibling.ts` is left watched: a later edit emits a change hint.
+    await delay(50);
+    hints.length = 0;
+    writeFileSync(sibling, "edited-after-creation\n");
+    await waitFor(() => hints.some((h) => h.path === sibling && h.kind === "change"));
   });
 
   it("a directory removed and created again with a .git inside is not watched below", async () => {
