@@ -1,0 +1,72 @@
+{
+  "version": "0.1.704",
+  "simulationMinutes": 15,
+  "snapshots": [
+    {
+      "at": 0,
+      "connects": 1,
+      "probes": 2,
+      "localCalls": 0,
+      "lostCalls": 0,
+      "error": "remote mock refused: degraded disk: 21 ms/sync, limit 10 ms; not planned here (whenLost \"not-run\")",
+      "report": {
+        "state": "refused",
+        "reason": "degraded disk: 21 ms/sync, limit 10 ms",
+        "nextCheckAt": 300000
+      }
+    },
+    {
+      "at": 299999,
+      "connects": 1,
+      "probes": 2,
+      "localCalls": 0,
+      "lostCalls": 0,
+      "error": "remote mock refused: degraded disk: 21 ms/sync, limit 10 ms; not planned here (whenLost \"not-run\")",
+      "report": {
+        "state": "refused",
+        "reason": "degraded disk: 21 ms/sync, limit 10 ms",
+        "nextCheckAt": 300000
+      }
+    },
+    {
+      "at": 300000,
+      "connects": 2,
+      "probes": 4,
+      "localCalls": 0,
+      "lostCalls": 0,
+      "error": "remote mock refused: degraded disk: 21 ms/sync, limit 10 ms; not planned here (whenLost \"not-run\")",
+      "report": {
+        "state": "refused",
+        "reason": "degraded disk: 21 ms/sync, limit 10 ms",
+        "nextCheckAt": 600000
+      }
+    },
+    {
+      "at": 600000,
+      "connects": 3,
+      "probes": 5,
+      "localCalls": 0,
+      "lostCalls": 0,
+      "error": "remote mock refused: degraded disk: 21 ms/sync, limit 10 ms; not planned here (whenLost \"not-run\")",
+      "report": {
+        "state": "refused",
+        "reason": "degraded disk: 21 ms/sync, limit 10 ms",
+        "nextCheckAt": 900000
+      }
+    },
+    {
+      "at": 900000,
+      "connects": 4,
+      "probes": 6,
+      "localCalls": 0,
+      "lostCalls": 1,
+      "error": "remote mock unreachable since 1970-01-01T00:15:00.000Z (Probe stops before starting a remote host); not planned here (whenLost \"not-run\")",
+      "report": {
+        "state": "unreachable",
+        "reason": "Probe stops before starting a remote host"
+      }
+    }
+  ],
+  "acceptedHealthyDisk": true,
+  "limitation": "No remote runner starts; final connection error is the deliberate probe stop."
+}
