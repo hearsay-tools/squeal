@@ -41,7 +41,7 @@ export interface RequestFiles<F extends WaitFiles> {
  * daemon), the record is gone (pruned, or a store without its table), or
  * the store was not read (busy past the read's bound, or unopened): the
  * wait's own reads then meet the store as before. A checkpoint of both
- * lanes is for every listed file and every project's setup (`readVerdict`
+ * lanes is for every listed file and every project's setup (`verdictOf`
  * with no list): no guess, so no record is read.
  */
 export function requestFiles<F extends WaitFiles>(

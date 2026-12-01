@@ -31,7 +31,7 @@ import { once } from "./standing-facts.js";
 /** The most files a snapshot lists; `total` counts the rest. */
 export const UNKNOWN_FILES_LISTED = 20;
 
-/** The files `readVerdict` counts `unknown`, path order, with the reason kept for each. */
+/** The files the verdict (`verdictOf`) counts `unknown`, path order, with the reason kept for each. */
 export function unknownTestFilesOf(
   store: Store,
   worktreeId: WorktreeId,

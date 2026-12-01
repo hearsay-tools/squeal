@@ -122,7 +122,7 @@ export function buildSnapshot(
 
 /**
  * Row 011-411 (gh-250): `buildSnapshot`, and the worktree's rows it read, so
- * a named answer's verdict and files (`readVerdict`, `readNamedFiles`) read
+ * a named answer's verdict and files (`readingOf`, `readNamedFiles`) read
  * no state again.
  */
 export function buildSnapshotWithReads(

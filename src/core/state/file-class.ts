@@ -188,7 +188,7 @@ export const NO_STATES: StatesTally = tallyOf([]);
  * any check is, else `unknown` while unkeyed, without checks or with an
  * unknown check, else `stale` with a stale check, else `current`. A file the
  * worktree does not list (`row` undefined) is `unknown`. A named wait's
- * verdict (`readVerdict`) and the header's `testFileCounts` both class by it
+ * verdict (`fileAnswer`, `src/core/verdict/`) and the header's `testFileCounts` both class by it
  * (row 011-26).
  */
 export function fileClassOf(
