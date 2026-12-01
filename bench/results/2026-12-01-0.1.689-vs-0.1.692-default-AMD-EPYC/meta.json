@@ -1,0 +1,257 @@
+{
+  "startedAt": "2026-11-30T21:13:12.817Z",
+  "squealVersion": "0.1.689 vs 0.1.692",
+  "plugins": [
+    {
+      "version": "0.1.689",
+      "label": "0.1.689"
+    },
+    {
+      "version": "0.1.692",
+      "label": "0.1.692"
+    }
+  ],
+  "repeat": 3,
+  "node": "v24.22.1",
+  "cpuModel": "AMD EPYC",
+  "vcpus": 4,
+  "memGiB": 7.8,
+  "freeMemGiB": 6.9,
+  "sha256MiBPerS": [
+    1319.3333333333333,
+    1343,
+    1332.3333333333333
+  ],
+  "loadavgAtStart": "0.97 0.43 0.16 1/390 7170",
+  "cells": [
+    {
+      "name": "ref@0.1.689-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.689",
+      "rep": 1
+    },
+    {
+      "name": "ref@0.1.692-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.692",
+      "rep": 1
+    },
+    {
+      "name": "ref@0.1.692-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.692",
+      "rep": 2
+    },
+    {
+      "name": "ref@0.1.689-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.689",
+      "rep": 2
+    },
+    {
+      "name": "ref@0.1.689-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.689",
+      "rep": 3
+    },
+    {
+      "name": "ref@0.1.692-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.692",
+      "rep": 3
+    },
+    {
+      "name": "size-l@0.1.692-r1",
+      "files": 2000,
+      "worktrees": 1,
+      "load": 0,
+      "base": "size-l",
+      "plugin": "0.1.692",
+      "rep": 1
+    },
+    {
+      "name": "size-l@0.1.689-r1",
+      "files": 2000,
+      "worktrees": 1,
+      "load": 0,
+      "base": "size-l",
+      "plugin": "0.1.689",
+      "rep": 1
+    },
+    {
+      "name": "size-l@0.1.689-r2",
+      "files": 2000,
+      "worktrees": 1,
+      "load": 0,
+      "base": "size-l",
+      "plugin": "0.1.689",
+      "rep": 2
+    },
+    {
+      "name": "size-l@0.1.692-r2",
+      "files": 2000,
+      "worktrees": 1,
+      "load": 0,
+      "base": "size-l",
+      "plugin": "0.1.692",
+      "rep": 2
+    },
+    {
+      "name": "size-l@0.1.692-r3",
+      "files": 2000,
+      "worktrees": 1,
+      "load": 0,
+      "base": "size-l",
+      "plugin": "0.1.692",
+      "rep": 3
+    },
+    {
+      "name": "size-l@0.1.689-r3",
+      "files": 2000,
+      "worktrees": 1,
+      "load": 0,
+      "base": "size-l",
+      "plugin": "0.1.689",
+      "rep": 3
+    },
+    {
+      "name": "wt-3@0.1.689-r1",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.689",
+      "rep": 1
+    },
+    {
+      "name": "wt-3@0.1.692-r1",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.692",
+      "rep": 1
+    },
+    {
+      "name": "wt-3@0.1.692-r2",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.692",
+      "rep": 2
+    },
+    {
+      "name": "wt-3@0.1.689-r2",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.689",
+      "rep": 2
+    },
+    {
+      "name": "wt-3@0.1.689-r3",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.689",
+      "rep": 3
+    },
+    {
+      "name": "wt-3@0.1.692-r3",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.692",
+      "rep": 3
+    },
+    {
+      "name": "load-50@0.1.692-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 50,
+      "base": "load-50",
+      "plugin": "0.1.692",
+      "rep": 1
+    },
+    {
+      "name": "load-50@0.1.689-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 50,
+      "base": "load-50",
+      "plugin": "0.1.689",
+      "rep": 1
+    },
+    {
+      "name": "load-50@0.1.689-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 50,
+      "base": "load-50",
+      "plugin": "0.1.689",
+      "rep": 2
+    },
+    {
+      "name": "load-50@0.1.692-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 50,
+      "base": "load-50",
+      "plugin": "0.1.692",
+      "rep": 2
+    },
+    {
+      "name": "load-50@0.1.692-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 50,
+      "base": "load-50",
+      "plugin": "0.1.692",
+      "rep": 3
+    },
+    {
+      "name": "load-50@0.1.689-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 50,
+      "base": "load-50",
+      "plugin": "0.1.689",
+      "rep": 3
+    }
+  ],
+  "deps": {
+    "p500": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    },
+    "p2000": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    }
+  },
+  "endedAt": "2026-12-01T01:09:52.711Z"
+}
