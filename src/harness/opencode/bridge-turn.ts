@@ -1,8 +1,8 @@
 import { readPolicy } from "../../core/daemon/policy.js";
 import { endTurn as idleAt } from "../../core/delivery/turn.js";
+import { beforeTool } from "../shared/before-tool.js";
 import { type HookContext, locate } from "../shared/context.js";
 import { deliver } from "../shared/deliver.js";
-import { denyCurrentTestCommand, denyOnRegression, testCommandOf } from "../shared/deny.js";
 import { withContext } from "../shared/hook.js";
 import { primer } from "../shared/primer.js";
 import { stopTurn } from "../shared/stop.js";
@@ -24,30 +24,11 @@ import { consumerInput, type OcHandler } from "./bridge.js";
 export const before: OcHandler<"before"> = async (request, deps) => {
   const location = locate(request.worktree);
   if (location === null) return { reason: null };
-  const policy = readPolicy(location.root);
-  // The shared recognizer knows the shell tool by Claude Code's and Codex's name.
-  const testCommand =
-    request.tool === "bash" && request.command !== undefined
-      ? testCommandOf(location, policy, {
-          toolName: "Bash",
-          cwd: request.workdir ?? request.worktree,
-          command: request.command,
-        })
-      : null;
-  const reason = await withContext(
-    consumerInput(request.consumer),
-    location,
-    deps,
-    async (context) =>
-      (await denyOnRegression(context, policy, {
-        edit: deps.harness.editTools.has(request.tool),
-        toolName: request.tool,
-        command: deps.command,
-      })) ??
-      (testCommand === null
-        ? null
-        : denyCurrentTestCommand(context, testCommand, (deps.now ?? Date.now)())),
-  );
+  const reason = await beforeTool(consumerInput(request.consumer), location, deps, {
+    toolName: request.tool,
+    cwd: request.workdir ?? request.worktree,
+    ...(request.command === undefined ? {} : { command: request.command }),
+  });
   return { reason };
 };
 

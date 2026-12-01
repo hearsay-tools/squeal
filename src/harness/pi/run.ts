@@ -1,6 +1,5 @@
-import { readPolicy } from "../../core/daemon/policy.js";
+import { beforeTool } from "../shared/before-tool.js";
 import { locate, usesSqueal } from "../shared/context.js";
-import { denyCurrentTestCommand, denyOnRegression, testCommandOf } from "../shared/deny.js";
 import { type HookDeps, withContext } from "../shared/hook.js";
 import { primer } from "../shared/primer.js";
 import { turnNews } from "../shared/prompt.js";
@@ -51,28 +50,10 @@ export async function toolCall(
 ): Promise<string | null> {
   const location = locate(call.cwd);
   if (location === null) return null;
-  const edit = deps.harness.editTools.has(call.toolName);
-  const policy = readPolicy(location.root);
-  // The shared recognizer knows the shell tool by Claude Code's and Codex's name.
-  const testCommand =
-    call.toolName === "bash"
-      ? testCommandOf(location, policy, {
-          toolName: "Bash",
-          cwd: call.cwd,
-          ...(call.command === undefined ? {} : { command: call.command }),
-        })
-      : null;
-  if (!edit && testCommand === null) return null;
-  return withContext(consumerInput(call), location, deps, async (context) => {
-    const denied = edit
-      ? await denyOnRegression(context, policy, {
-          edit: true,
-          toolName: call.toolName,
-          command: deps.command,
-        })
-      : null;
-    if (denied !== null || testCommand === null) return denied;
-    return denyCurrentTestCommand(context, testCommand, (deps.now ?? Date.now)());
+  return beforeTool(consumerInput(call), location, deps, {
+    toolName: call.toolName,
+    cwd: call.cwd,
+    ...(call.command === undefined ? {} : { command: call.command }),
   });
 }
 

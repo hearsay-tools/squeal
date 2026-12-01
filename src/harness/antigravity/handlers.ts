@@ -1,7 +1,6 @@
-import { readPolicy } from "../../core/daemon/policy.js";
+import { beforeTool } from "../shared/before-tool.js";
 import { usesSqueal } from "../shared/context.js";
 import { deliver } from "../shared/deliver.js";
-import { denyCurrentTestCommand, denyOnRegression, testCommandOf } from "../shared/deny.js";
 import { withContext } from "../shared/hook.js";
 import { submitPrompt } from "../shared/prompt.js";
 import { startSession } from "../shared/session.js";
@@ -72,29 +71,13 @@ export const preInvocation: AntigravityHandler = async (input, location, deps) =
  * shared recognizer's shell tool name, as Pi's `bash` is. Empty stdout
  * allows it.
  */
-export const preToolUse: AntigravityHandler = (input, location, deps) => {
-  const policy = readPolicy(location.root);
-  const toolName = input.toolName ?? "";
-  const testCommand =
-    toolName === "run_command"
-      ? testCommandOf(location, policy, {
-          toolName: "Bash",
-          cwd: input.toolCwd ?? input.cwd,
-          ...(input.command === undefined ? {} : { command: input.command }),
-        })
-      : null;
-  return withContext(consumerOf(input), location, deps, async (context) => {
-    const reason =
-      (await denyOnRegression(context, policy, {
-        edit: deps.harness.editTools.has(toolName),
-        toolName: toolName === "" ? "tool" : toolName,
-        command: deps.command,
-      })) ??
-      (testCommand === null
-        ? null
-        : await denyCurrentTestCommand(context, testCommand, (deps.now ?? Date.now)()));
-    return reason === null ? null : deny(reason, deps.command);
+export const preToolUse: AntigravityHandler = async (input, location, deps) => {
+  const reason = await beforeTool(consumerOf(input), location, deps, {
+    toolName: input.toolName ?? "",
+    cwd: input.toolCwd ?? input.cwd,
+    ...(input.command === undefined ? {} : { command: input.command }),
   });
+  return reason === null ? null : deny(reason, deps.command);
 };
 
 /**
