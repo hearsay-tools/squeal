@@ -3,6 +3,7 @@ import { coreEnvironmentInputs } from "../../keys/environment.js";
 import { testFileId } from "../../keys/reverse-index.js";
 import { cancelledRun, remoteLostRun } from "../../scheduler/placement/not-placed.js";
 import { createRunPlacement } from "../../scheduler/placement/placement.js";
+import { again, RETRY } from "../../scheduler/placement/retry.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
 import type { PoolFull } from "../../types/not-run.js";
@@ -299,9 +300,6 @@ const NOTHING: InvalidateResult = { recreatedProjects: [] };
 
 /** No lease to hold: a machine that keeps no `.git` current. */
 const NO_LEASE: Promise<() => void> = Promise.resolve(() => {});
-
-/** How many runs in a row may come after their grant went back before the remote counts as lost. */
-const LATE_RUNS = 3;
 
 /** `ready`'s answer when the run's cancel aborted while it waited for a connect. */
 const CANCELLED = Symbol("cancelled");
@@ -687,7 +685,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       const onward = next(tally, remaining, step);
       remaining = onward.again;
       counted += onward.spent ? 1 : 0;
-    } while (remaining.length > 0 && counted < 2);
+    } while (remaining.length > 0 && again("differs", counted));
     return settled(host, tally, remaining, inputs.all.length);
   };
 
@@ -904,7 +902,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   /**
    * D18 (row 021-21): the run admitted by the remote machine and sent there.
    * A run that came after its grant went back did not start (review 0.1.445
-   * R1): the machine is asked again, up to `LATE_RUNS` times in a row, then
+   * R1): the machine is asked again, up to `RETRY.late` times in a row, then
    * the remote counts as lost. Row 026-30: the run holds the Git lease from
    * its grant to its end.
    */
@@ -947,8 +945,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         )
         .finally(end);
       if (reply.unadmitted !== true) return reply;
-      if (late >= LATE_RUNS) {
-        down(`its machine's grant went back before the run came, ${LATE_RUNS} times`, false, host);
+      if (!again("late", late)) {
+        down(`its machine's grant went back before the run came, ${RETRY.late} times`, false, host);
         return { lost: lostReport(testFiles) };
       }
       options.log(
@@ -1043,6 +1041,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
    * one reconnect at once: a WebSocket reset is over by then.
    */
   const droppedOnce = (lost: RunReport, run: RunOptions): boolean =>
+    again("dropped", 0) &&
     options.whenLost === "not-run" &&
     lost.end !== "timed-out" &&
     run.signal?.aborted !== true &&
