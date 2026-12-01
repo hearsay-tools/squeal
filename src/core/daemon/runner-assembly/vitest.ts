@@ -70,6 +70,10 @@ export function resolveHostIdleMs(host: AssemblyHost): () => number {
   return hostIdleMs(user, () => host.policy().runner.hostIdleMinutes, defaultHostIdleMinutes());
 }
 
+/** An instance's `maxWorkers`, when its lane names a number. */
+const workersOption = (workers: number | undefined): { maxWorkers?: number } =>
+  workers === undefined ? {} : { maxWorkers: workers };
+
 /** What the newest Vitest instance's config turns the optimizer on in (D4, task 001-181). */
 function optimizerOff(host: AssemblyHost, projects: readonly string[]): void {
   try {
@@ -108,12 +112,17 @@ export function createVitestRunners(
     tempDir: host.opened.scratch.tempDir,
     collected: (run) => host.coverage()?.collected(run),
   });
-  // Each Vitest instance's workers carry the mark of its lane (001 D12, task 004-18).
-  const instanceOptions = (lane: string, maxWorkers?: number): VitestAdapterOptions => ({
+  // Each Vitest instance's workers carry the mark of its lane (001 D12, task 004-18). The
+  // mark is read before `workers` is called (review 0.1.718 B1): a remote start reads the
+  // policy for its workers, and that read follows the mark's, as it did in `Daemon.#run`.
+  const instanceOptions = (
+    lane: string,
+    workers: () => number | undefined,
+  ): VitestAdapterOptions => ({
     ...vitestOptions,
     note: (text) => host.note(text),
     childEnv: host.children.envFor(lane),
-    ...(maxWorkers === undefined ? {} : { maxWorkers }),
+    ...workersOption(workers()),
   });
   const recoveringVitest = ({
     lane,
@@ -127,7 +136,7 @@ export function createVitestRunners(
       adapterVersion: VITEST_ADAPTER_VERSION,
       create: () =>
         vitest.create({
-          ...instanceOptions(lane, workers),
+          ...instanceOptions(lane, () => workers),
           optimizer: (projects) => optimizerOff(host, projects),
         }),
       // Spec 011 C14 (rows 011-145, 011-329): the fast instance runs focused tiers.
@@ -218,7 +227,8 @@ export function createVitestRunners(
         fast,
         lane: laneVitest,
         beside: besideVitest,
-        start: (lane) => helpers.vitestRemoteStart(instanceOptions(lane, instanceWorkers(lane))),
+        start: (lane) =>
+          helpers.vitestRemoteStart(instanceOptions(lane, () => instanceWorkers(lane))),
       }),
   };
 }
