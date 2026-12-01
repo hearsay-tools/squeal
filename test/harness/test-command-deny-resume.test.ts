@@ -10,7 +10,7 @@ import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
 /*
  * Row 005-133: today's test-command deny behaviour across session end,
- * resume, second start, and compaction. Rows 005-135 and 005-136 will
+ * resume, second start, and compaction. Row 005-138 will
  * change cases (a) and (c).
  */
 

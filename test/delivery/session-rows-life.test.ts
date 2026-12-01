@@ -40,9 +40,9 @@ import { fixedStatus } from "./fakes.js";
  * The nine rows no end path touches today (`told-facts.md`): seven untouched by
  * both `drop` and the 12 hour expiry, `registered` untouched by the 12 hour
  * expiry (cleared only by `park`), and `registeredLeft` kept by design after
- * `park`. Row 005-135 empties this list.
+ * `park`. Row 005-138 empties this list.
  */
-// biome-ignore lint/suspicious/noExportsInTest: row 005-133 brief names this exported list for row 005-135 to empty.
+// biome-ignore lint/suspicious/noExportsInTest: row 005-133 brief names this exported list for row 005-138 to empty.
 export const LEFT_AT_END: readonly WorktreeMetaRow[] = [
   "groupTiersTold",
   "commitTold",
