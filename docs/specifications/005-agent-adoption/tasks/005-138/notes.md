@@ -117,7 +117,18 @@ What this row adds is at a session's start (one read) and end (the added clears)
 | wt-3 | 321 ms (115 to 565) to 162 ms (146 to 185) | 56, 56, 40 against 37, 35, 39 ms |
 | stress | 232 ms (184 to 272) to 237 ms (178 to 333) | 87, 89, 92 against 83, 93, 104 ms |
 
-Read plainly: no change that three runs can show. The slowest session start moved up in one cell and down in another by more than the row could cost (one row read is well under a millisecond), which is the spread of a maximum over a handful of session starts. The benchmark has no number for the hook at a session's end; `test/harness/work-per-call.test.ts` counts it: 79 statements against 69.
+Read plainly, and corrected after the reviewer's addendum (`../../reviews/told-end.md`): the scores and the medians show no change, and the slowest session start moved up in one cell and down in another by more than the row could cost (one row read is well under a millisecond). But the full-load cell is worse for this row in its tails and its lock holds, in all three runs:
+
+| `stress`, per run | The walks (base) | This row |
+|---|---|---|
+| Hook before each tool call, slowest 5% | 215, 163, 170 ms | 514, 313, 237 ms |
+| Hook before each tool call, slowest 1% | 299, 192, 299 ms | 965, 593, 485 ms |
+| Hook after each batch of tool calls, slowest 5% | 247, 208, 246 ms | 867, 324, 277 ms |
+| Store writes that held the lock over 250 ms | 15, 2, 7 | 43, 22, 14 |
+| Longest logged lock hold | 629 ms mean (344 to 927) | 1319 ms mean (1004 to 1907) |
+| Logged lock holds, total | 2.8 s mean (0.6 to 5.1) | 14 s mean (5.5 to 25) |
+
+Beside the other pairs of this piece: over 15 earlier runs of that cell (main at 0.1.710, the per-session rows, the walks) the slowest 5% of the hook before a tool call read 161 to 252 ms with one run at 539, and the lock holds over 250 ms 2 to 17. Two of this row's three runs are outside all of that. It is a large difference on three runs, in the one cell that has six worktrees on one store at full load; it is not confirmed, and its cause is not known. The row adds no call on the path of the two hooks that read slower; it adds statements to the transaction that ends a session (79 against 69 in the hook's count, more in the daemon's own drops) and so holds the store's write lock a little longer each time a session ends, which is where a cause would be looked for first. The score moved by 3 points, far from the 15 that call for a second pair (`docs/process.md` step 6c); a second pair of that cell runs all the same (main at 0.1.729 against this row rebased on it), and its result is recorded below when it ends. The benchmark has no number for the hook at a session's end; `test/harness/work-per-call.test.ts` counts it: 79 statements against 69.
 
 The open observation of the pair before (`tasks/005-137/notes.md`): the store process's peak memory in `wt-3` read 258, 226 and 223 MiB for the walks against 212, 212 and 210 MiB for the build before them. Here the walks build is the base and reads 224, 200 and 231 MiB, and this row 199, 210 and 233 MiB. The walks build's own range now spans 200 to 258 MiB over six runs on two sandboxes, so the earlier difference does not hold as a step.
 
