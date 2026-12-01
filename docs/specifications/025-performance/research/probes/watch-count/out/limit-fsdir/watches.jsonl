@@ -1,0 +1,17 @@
+{"root":"repo","refusedLogged":0,"w":{"pid":110837,"instances":1,"watches":4649,"byKind":{"dir:node_modules":4,"dir:tree":4644},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4676,"rssKiB":348432}}
+{"root":"wt1","refusedLogged":0,"w":{"pid":111804,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":242504}}
+{"root":"wt2","refusedLogged":0,"w":{"pid":112079,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":215052}}
+{"root":"wt3","refusedLogged":0,"w":{"pid":113017,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":213436}}
+{"root":"wt4","refusedLogged":0,"w":{"pid":113286,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":235748}}
+{"root":"wt5","refusedLogged":0,"w":{"pid":113871,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":212780}}
+{"root":"wt6","refusedLogged":0,"w":{"pid":114158,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":245836}}
+{"root":"wt7","refusedLogged":0,"w":{"pid":114399,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":272268}}
+{"root":"wt8","refusedLogged":0,"w":{"pid":115014,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":240860}}
+{"root":"wt9","refusedLogged":0,"w":{"pid":115315,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":247612}}
+{"root":"wt10","refusedLogged":0,"w":{"pid":115958,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":249404}}
+{"root":"wt11","refusedLogged":0,"w":{"pid":116279,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":259768}}
+{"root":"wt12","refusedLogged":0,"w":{"pid":116758,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":242112}}
+{"root":"wt13","refusedLogged":0,"w":{"pid":117197,"instances":1,"watches":4603,"byKind":{"dir:tree":4599,"dir:node_modules":3},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":242940}}
+{"root":"wt14","refusedLogged":1,"w":{"pid":117494,"instances":1,"watches":984,"byKind":{"dir:tree":983},"unknown":1,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":222880}}
+{"root":"wt15","refusedLogged":1,"w":{"pid":118015,"instances":1,"watches":0,"byKind":{},"unknown":0,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":234584}}
+{"root":"wt16","refusedLogged":1,"w":{"pid":118394,"instances":1,"watches":0,"byKind":{},"unknown":0,"filesCoveredByDirWatch":0,"treeDirsOnDisk":4599,"rssKiB":318092}}

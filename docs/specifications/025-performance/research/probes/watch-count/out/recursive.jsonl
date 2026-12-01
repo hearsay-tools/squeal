@@ -1,0 +1,12 @@
+{"node":"v22.19.0","mode":"plain","setupMs":1311,"cpuMs":1905,"rssDeltaMB":154,"instances":1,"watches":61864,"initialEvents":0,"atomicEvents":3,"writeAfterAtomicEvents":0}
+{"node":"v22.19.0","mode":"plain","setupMs":1721,"cpuMs":2442,"rssDeltaMB":154,"instances":1,"watches":61864,"initialEvents":0,"atomicEvents":3,"writeAfterAtomicEvents":0}
+{"node":"v22.19.0","mode":"plain","setupMs":1794,"cpuMs":2488,"rssDeltaMB":147,"instances":1,"watches":61864,"initialEvents":0,"atomicEvents":3,"writeAfterAtomicEvents":0}
+{"node":"v22.19.0","mode":"ignore","setupMs":1352,"cpuMs":1953,"rssDeltaMB":147,"instances":1,"watches":61864,"initialEvents":0,"atomicEvents":3,"writeAfterAtomicEvents":0}
+{"node":"v22.19.0","mode":"ignore","setupMs":1509,"cpuMs":2119,"rssDeltaMB":147,"instances":1,"watches":61864,"initialEvents":0,"atomicEvents":3,"writeAfterAtomicEvents":0}
+{"node":"v22.19.0","mode":"ignore","setupMs":1738,"cpuMs":2462,"rssDeltaMB":147,"instances":1,"watches":61864,"initialEvents":0,"atomicEvents":3,"writeAfterAtomicEvents":0}
+{"node":"v26.13.0","mode":"plain","setupMs":726,"cpuMs":861,"rssDeltaMB":49,"instances":1,"watches":8357,"initialEvents":0,"atomicEvents":1,"writeAfterAtomicEvents":1}
+{"node":"v26.13.0","mode":"plain","setupMs":489,"cpuMs":604,"rssDeltaMB":51,"instances":1,"watches":8357,"initialEvents":0,"atomicEvents":1,"writeAfterAtomicEvents":1}
+{"node":"v26.13.0","mode":"plain","setupMs":553,"cpuMs":683,"rssDeltaMB":50,"instances":1,"watches":8357,"initialEvents":0,"atomicEvents":1,"writeAfterAtomicEvents":1}
+{"node":"v26.13.0","mode":"ignore","setupMs":414,"cpuMs":510,"rssDeltaMB":33,"instances":1,"watches":4673,"initialEvents":0,"atomicEvents":1,"writeAfterAtomicEvents":1}
+{"node":"v26.13.0","mode":"ignore","setupMs":421,"cpuMs":513,"rssDeltaMB":34,"instances":1,"watches":4673,"initialEvents":0,"atomicEvents":1,"writeAfterAtomicEvents":1}
+{"node":"v26.13.0","mode":"ignore","setupMs":407,"cpuMs":520,"rssDeltaMB":34,"instances":1,"watches":4673,"initialEvents":0,"atomicEvents":1,"writeAfterAtomicEvents":1}

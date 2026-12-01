@@ -1,0 +1,7 @@
+# An in-place write to docs/probe/w.md, alternately in wt16 (its daemon got no watch: ENOSPC) and wt1
+# (fully watched), all 17 daemons running; waitrev.mjs output, write to revision.
+wt16 "each":{"docs/probe/w.md":{"rev":1,"trigger":"interval","delayMs":18248,"kind":"change","keptMs":null}}}
+wt1 "each":{"docs/probe/w.md":{"rev":1,"trigger":"watch","delayMs":442,"kind":"change","keptMs":null}}}
+wt16 "each":{"docs/probe/w.md":{"rev":2,"trigger":"interval","delayMs":27669,"kind":"change","keptMs":null}}}
+wt1 "each":{"docs/probe/w.md":{"rev":2,"trigger":"watch","delayMs":319,"kind":"change","keptMs":null}}}
+wt16 "each":{"docs/probe/w.md":{"rev":3,"trigger":"interval","delayMs":27587,"kind":"change","keptMs":null}}}
