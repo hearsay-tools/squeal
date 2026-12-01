@@ -307,6 +307,7 @@ class Feed implements ChangeFeed {
         if (specChanged) this.unlisted.clear();
         let rewatched = specChanged ? await this.rebuildSpec() : false;
         const hinted = await candidatesFromHints(this.context(), paths);
+        if (this.closed) return;
         const ignoredDirs = hinted.ignoredDirs.filter((dir) => !this.unlisted.holds(dir));
         if (ignoredDirs.length > 0 && !specChanged) {
           const before = this.spec;
@@ -338,6 +339,7 @@ class Feed implements ChangeFeed {
     const committed = await committedSince(this.root, this.passHead, head);
     const listed = [...status.paths, ...committed];
     const { paths, linkedDirs, links } = await candidatesForReconcile(this.context(), listed);
+    if (this.closed) return;
     this.linkTargets = new Map(links);
     await this.linked?.update(linkedDirs);
     const batch = { trigger, paths: this.tempHold.filter(paths, this.trackedPaths) };
@@ -391,6 +393,7 @@ class Feed implements ChangeFeed {
       exclusions: new Exclusions(spec),
       extraFiles: new Set(this.extraFiles),
       trackedPaths: this.trackedPaths,
+      stopped: () => this.closed,
     };
   }
 

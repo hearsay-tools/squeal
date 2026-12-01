@@ -40,6 +40,16 @@ export async function hasGitEntry(dir: AbsolutePath): Promise<boolean> {
   }
 }
 
+/** Synchronous `hasGitEntry`: true when `<dir>/.git` exists. */
+export function hasGitEntrySync(dir: AbsolutePath): boolean {
+  try {
+    return lstatSync(join(dir, ".git"), { throwIfNoEntry: false }) !== undefined;
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
 /**
  * Stable id of a worktree: the first 16 hex characters of sha256 over its
  * realpath. Used in lock and socket names (spec 001 D1), so it must not depend
