@@ -186,6 +186,48 @@ describe.skipIf(MISSING !== undefined)(
       expect(existsSync(knownHostsPath), "known_hosts removed").toBe(false);
       expect(readMachines(repo.env).machines).toEqual([]);
     });
+
+    it("under the default lookup-only, the waking first edit runs its file and leaves the rest unrun (row 026-95)", async () => {
+      const world = await proxmoxWorld(
+        suite,
+        { baseline: { onStart: "lookup-only" }, remote: { needsRepository: ["test/git.test.ts"] } },
+        { "test/git.test.ts": GIT_TEST },
+      );
+      const { repo, mock } = world;
+      const daemon = await served(repo);
+      const why = () => diagnose(repo, daemon);
+      expect(mock.requests, "dormant until an edit").toEqual([]);
+
+      // Review 0.1.708 B1: the edit that wakes the guest runs its file, with no `squeal run`.
+      edit(repo, "export const twice = (a: number) => a * 2;");
+      const first = await cli(repo, "status", "--wait", "180000", "src/math.ts");
+      expect(first.code, `${first.out}\n${why()}`).toBe(0);
+      expect(first.out, why()).toMatch(/1 test file, each with a current result/);
+      expect(callsTo(mock, "POST", CLONE), "the edit cloned the guest").toHaveLength(1);
+      // A file the edit does not reach stays lookup-only: never run, nothing queued it.
+      const unreached = await cli(repo, "status", "test/git.test.ts");
+      expect(unreached.out, why()).not.toMatch(/each with a current result/);
+      expect(unreached.out, why()).toMatch(
+        /never run at its inputs, nothing queued it \(the baseline is lookup-only\): test\/git\.test\.ts/,
+      );
+
+      // Prune, as above: the guest stopped and purged.
+      const [guest] = clonesOf(mock);
+      if (guest === undefined) throw new Error(why());
+      const id = `proxmox:pve2:qemu:${guest.vmid}`;
+      await stopProcess(daemon);
+      world.lane({ keep: 0 });
+      renameSync(repo.root, `${repo.root}-gone`);
+      let pruned: Awaited<ReturnType<typeof cli>>;
+      try {
+        pruned = await cli({ ...repo, root: repo.runtimeDir }, "remote", "prune");
+      } finally {
+        renameSync(`${repo.root}-gone`, repo.root);
+      }
+      expect(pruned.out).toContain(`released ${id} (proxmox) of removed worktree`);
+      expect(mock.guests.has(guest.vmid), "gone from the mock").toBe(false);
+      expect(readMachines(repo.env).machines).toEqual([]);
+    });
   },
 );
 
