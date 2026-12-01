@@ -8,11 +8,13 @@ import type { CheckPriority } from "../types/check-groups.js";
 import type { EpochMs, ProjectName, RelativePath } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import { BESIDE_LANE_PREFIX, type FocusedFile, type RunReport } from "../types/runner.js";
+import { CAPACITY_RECHECK_MS } from "./capacity.js";
 import type { SchedulerContext } from "./context.js";
 import type { FileState } from "./files.js";
 import type { Ledger, RevisionState } from "./ledger.js";
 import { TierPermits } from "./local-permits.js";
 import { NOTHING_OBSERVED, type TierObservations } from "./observed.js";
+import { runWaitKey } from "./pool-wait.js";
 import { endRecord, recordFile, tierRecord } from "./record-tier.js";
 import { tierLoad } from "./retries.js";
 import { backlogSlot } from "./slots.js";
@@ -357,7 +359,13 @@ export async function executeTier(
 /** Spec 021 D18 (row 021-21): a leased background tier's permits, which a run sent away gives back. */
 function tierPermits(context: SchedulerContext, tier: Tier): TierPermits | null {
   if (tier.lease === undefined || !background(tier) || context.capacity === undefined) return null;
-  return new TierPermits(context.capacity, tier.lease, fewest(context.runner.traits, tier.files));
+  return new TierPermits(
+    context.capacity,
+    tier.lease,
+    fewest(context.runner.traits, tier.files),
+    CAPACITY_RECHECK_MS,
+    runWaitKey(tier.runId),
+  );
 }
 
 /** A backlog tier or the backlog's turn, not a named wait's batch (`RunOptions.background`). */

@@ -15,10 +15,9 @@ import { remainderSeconds } from "./next-step.js";
 export function groupId(s: OutstandingStanding): string {
   switch (s.kind) {
     case "running":
-      // Row 011-399: a file whose tier overruns reads on a line of its own, with its own command.
-      return `running ${s.lane} ${(s.files ?? 1) > 1} ${s.setup?.file ?? ""} ${batchId(s.batch)} ${s.overrun?.path ?? "-"}`;
+      return runningId(s);
     case "queued":
-      return `queued ${s.lane} ${s.behind === null} ${s.promoted === true} ${yieldId(s.yields)} ${s.quietUntil ?? "-"} ${s.quietCatchUp === true} ${batchId(s.batch)} ${s.pool?.since ?? "-"}`;
+      return queuedId(s);
     case "unlisted":
       return `unlisted ${yieldId(s.yields)}`;
     case "claim":
@@ -36,6 +35,15 @@ export function groupId(s: OutstandingStanding): string {
     default:
       return s.kind;
   }
+}
+
+/** Row 011-399, 026-94: an overrunning file or a run waiting for CPU reads apart. */
+function runningId(s: Extract<OutstandingStanding, { kind: "running" }>): string {
+  return `running ${s.lane} ${(s.files ?? 1) > 1} ${s.setup?.file ?? ""} ${batchId(s.batch)} ${s.overrun?.path ?? "-"} ${s.pool?.since ?? "-"}`;
+}
+
+function queuedId(s: Extract<OutstandingStanding, { kind: "queued" }>): string {
+  return `queued ${s.lane} ${s.behind === null} ${s.promoted === true} ${yieldId(s.yields)} ${s.quietUntil ?? "-"} ${s.quietCatchUp === true} ${batchId(s.batch)} ${s.pool?.since ?? "-"}`;
 }
 
 /** A batch as its line words it (row 011-268): files of two batches never share a line. */

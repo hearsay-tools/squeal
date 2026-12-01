@@ -2,7 +2,7 @@ import { readPolicy } from "../daemon/policy.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { hostLoad } from "../retry/load.js";
 import { claimBoundMs } from "../scheduler/claims.js";
-import { publishedPoolWaits } from "../scheduler/pool-wait.js";
+import { publishedPoolWaits, runWaitKey } from "../scheduler/pool-wait.js";
 import { publishedBatches } from "../scheduler/promotions-row.js";
 import { type PublishedQuiet, publishedWaits } from "../scheduler/quiet.js";
 import { runnerPartBoundMs } from "../scheduler/runner-work-bound.js";
@@ -256,9 +256,17 @@ export function standingsOf(
       const told = yieldFacts(base, lane, run);
       // Row 011-283: a retry's run keeps its normal priority, and its line says so.
       const asRetry = told.kind === "queued" && !promoted.has(testFileId(ref)) && retried(ref, key);
+      // Row 026-94: a returning run waiting for CPU, from the `pool-wait` row already read.
+      const runPool =
+        told.kind === "running" && run !== undefined ? pool?.get(runWaitKey(run.id)) : undefined;
       const pending: PendingReason =
         told.kind === "running"
-          ? { ...told, ...batchOf(ref), ...overrunOf(ref, told, run, yieldReads.row, now) }
+          ? {
+              ...told,
+              ...batchOf(ref),
+              ...overrunOf(ref, told, run, yieldReads.row, now),
+              ...(runPool === undefined ? {} : { pool: runPool }),
+            }
           : asRetry
             ? { ...told, retried: true }
             : told;

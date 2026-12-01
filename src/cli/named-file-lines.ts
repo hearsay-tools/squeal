@@ -278,7 +278,7 @@ export interface NamedFileEntry extends TestFileRef {
   readonly lastYield?: LastYield;
   /** Row 011-268: its named wait's batch, its place and its tier's estimated end, as its line names it. */
   readonly batch?: BatchPlace;
-  /** Row 011-309: the pool refused its lane's tier, since when and what it read, as its line names it. */
+  /** Rows 011-309, 026-94: the pool refused its lane's tier or returning run, since when and what it read. */
   readonly pool?: PoolWait;
   /** Row 011-274 (gh-111): its runner reported it ended while its tier runs, as its line names it. */
   readonly fileEnd?: FileEnd;
@@ -312,7 +312,7 @@ export function fileEntry(f: NamedFile, command: string, base?: string): NamedFi
   };
 }
 
-/** The data behind a running or queued line's tier words (rows 011-209, 011-268), for `--json`. */
+/** The data behind a running or queued line's tier words (rows 011-209, 011-268, 026-94), for `--json`. */
 function yieldFields(
   standing: Standing | undefined,
 ): Pick<NamedFileEntry, "ended" | "lastYield" | "batch" | "pool" | "overrun"> {
@@ -324,6 +324,6 @@ function yieldFields(
     ...(overrun === undefined ? {} : { overrun }),
     ...(standing.lastYield === undefined ? {} : { lastYield: standing.lastYield }),
     ...(standing.batch === undefined ? {} : { batch: standing.batch }),
-    ...(standing.kind !== "queued" || standing.pool === undefined ? {} : { pool: standing.pool }),
+    ...(standing.pool === undefined ? {} : { pool: standing.pool }),
   };
 }

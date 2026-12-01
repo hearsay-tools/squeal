@@ -112,6 +112,24 @@ export class TierCapacity {
     }
   }
 
+  /**
+   * Row 026-94: a returning run's look at `take` was refused; its wait under
+   * `key` hears of the pool's gate from that look.
+   */
+  waitRefused(key: string): void {
+    this.#told(key, false);
+  }
+
+  /**
+   * Row 026-94: a returning run's wait under `key` ended, on a grant
+   * (`granted` true) or with none (cancelled or a failed pool).
+   */
+  waitEnded(key: string, granted: boolean): void {
+    if (this.#waits === null) return;
+    if (granted) this.#waits.granted(key);
+    else this.#waits.left(key);
+  }
+
   /** `lane`'s wait for CPU hears of a look: refused, with what the pool read, or granted. */
   #told(lane: string, granted: boolean): void {
     if (this.#waits === null) return;

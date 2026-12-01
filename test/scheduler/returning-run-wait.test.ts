@@ -6,14 +6,15 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { fileEntry } from "../../src/cli/named-file-lines.js";
 import { createPermitPool, type PoolLease } from "../../src/core/capacity/pool.js";
 import { daemonLiveness } from "../../src/core/presence/heartbeat.js";
-import { poolWaitMetaKey } from "../../src/core/scheduler/pool-wait.js";
+import { gateText, poolWaitMetaKey } from "../../src/core/scheduler/pool-wait.js";
 import { readNamedFiles } from "../../src/core/status/standing.js";
 import { timeText } from "../../src/core/text.js";
 import type { EpochMs } from "../../src/core/types/common.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { LocalPermits } from "../../src/core/types/runner.js";
+import type { PoolWait } from "../../src/core/types/standing.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
-import { SLOW } from "./cleanup.js";
+import { onCleanUp, SLOW } from "./cleanup.js";
 import { createRepo, openRepoStore } from "./repo.js";
 import { liveDaemon } from "./store-wait.js";
 import { openHarness } from "./vitest-harness.js";
@@ -30,7 +31,7 @@ import { openHarness } from "./vitest-harness.js";
  */
 
 describe("a background run back from the remote that waits for CPU (row 026-94)", SLOW, () => {
-  it("reads as running while the pool refuses it: no wait row, no word of the wait", async () => {
+  it("records the wait under the run's key and says so on every file's running line", async () => {
     const dir = join(mkdtempSync(join(tmpdir(), "squeal-returning-run-")), "squeal-uid");
     onTestFinished(() => rmSync(join(dir, ".."), { recursive: true, force: true }));
     const repo = createRepo("basic");
@@ -50,6 +51,8 @@ describe("a background run back from the remote that waits for CPU (row 026-94)"
     });
     onTestFinished(() => other.close());
     const back: {
+      runId: string;
+      beforeBack: EpochMs;
       files: readonly TestFileRef[];
       permits: LocalPermits;
       held: PoolLease | null;
@@ -63,16 +66,19 @@ describe("a background run back from the remote that waits for CPU (row 026-94)"
       if (options.permits === undefined || back.length > 0) return;
       // The remote admission: the run's local permits go back (`admitRun`).
       options.permits.away();
+      const held = other.acquire(4, "fast", 1, "checkpoint");
       const entry: (typeof back)[number] = {
+        runId: options.runId,
+        beforeBack: Date.now() as EpochMs,
         files,
         permits: options.permits,
-        held: other.acquire(4, "fast", 1, "checkpoint"),
+        held,
       };
       back.push(entry);
       // The remote is lost and the tier runs here: it waits for permits again (`runHere`).
       entry.workers = await options.permits.back(options.signal);
     };
-    onTestFinished(() => back[0]?.held?.release());
+    onCleanUp(() => back[0]?.held?.release());
     appendFileSync(join(h.root, "vitest.config.ts"), "// environment change\n");
     await h.batch("vitest.config.ts");
     await until(() => back.length > 0);
@@ -90,19 +96,38 @@ describe("a background run back from the remote that waits for CPU (row 026-94)"
     const since = first.standing.since;
     const count = run.files.length;
     expect(count).toBeGreaterThan(1);
-    // Today's line: the tier reads as running, with nothing of its wait for CPU.
+
+    const raw = store.meta.get(poolWaitMetaKey(h.worktreeId));
+    expect(raw).not.toBeNull();
+    const row = JSON.parse(raw as string) as { at: number; lanes: Record<string, PoolWait> };
+    const key = `run:${run.runId}`;
+    expect(Object.keys(row.lanes)).toEqual([key]);
+    expect(row.lanes.vitest).toBeUndefined();
+    const pool = row.lanes[key];
+    expect(pool).toBeDefined();
+    if (pool === undefined) throw new Error("missing run pool wait");
+    expect(pool.since).toBeGreaterThanOrEqual(run.beforeBack);
+    expect(pool.since).toBeLessThanOrEqual(now);
+    expect(pool.hostSlots).toBe(4);
+    expect(pool.grants).toBe(4);
+
     for (const file of named) {
-      expect(file.standing).toEqual({ kind: "running", lane: "vitest", since, files: count });
+      expect(file.standing).toEqual({
+        kind: "running",
+        lane: "vitest",
+        since,
+        files: count,
+        pool,
+      });
       expect(fileEntry(file, "squeal").reason).toBe(
-        `in the vitest tier of ${count} test files running since ${timeText(since ?? 0)}`,
+        `in the vitest tier of ${count} test files running since ${timeText(since ?? 0)}; back from the remote, waiting for CPU since ${timeText(pool.since)}: the host is busy (${gateText(pool)}); the daemon asks again every 2 s`,
       );
     }
-    // And nothing is recorded: the wait row status reads does not exist.
-    expect(store.meta.get(poolWaitMetaKey(h.worktreeId))).toBeNull();
 
     run.held?.release();
     await h.quiet({ through: ["pump"] });
     expect(run.workers).toBeGreaterThanOrEqual(1);
+    expect(store.meta.get(poolWaitMetaKey(h.worktreeId))).toBeNull();
   });
 });
 

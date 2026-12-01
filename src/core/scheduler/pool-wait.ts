@@ -35,6 +35,16 @@ import { CAPACITY_RECHECK_MS } from "./capacity.js";
 /** How often a wait that goes on writes its row again, with the pool's latest reading. */
 export const POOL_WAIT_REFRESH_MS = 10_000;
 
+const RUN_WAIT_PREFIX = "run:";
+
+/**
+ * Row 026-94: the `pool-wait` key of a returning run waiting for CPU
+ * (`run:<runId>`), disjoint from every lane name.
+ */
+export function runWaitKey(runId: string): string {
+  return `${RUN_WAIT_PREFIX}${runId}`;
+}
+
 /** `meta` key of `worktreeId`'s waits for the pool: `{ at, lanes }`, each lane's `PoolWait`. */
 export function poolWaitMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("poolWait", worktreeId);
@@ -148,7 +158,7 @@ export class PoolWaits {
     this.#elapsed = options.elapsed ?? options.now;
   }
 
-  /** The pool refused `lane`'s tier at a look that read `gate`. */
+  /** The pool refused `lane`'s tier or returning run at a look that read `gate`. */
   refused(lane: string, gate: PoolGate): void {
     const now = this.#options.now();
     const elapsed = this.#elapsed();
@@ -156,9 +166,7 @@ export class PoolWaits {
     const wait: PoolWait = { ...gate, since: (live?.wait.since ?? now) as EpochMs };
     this.#lanes.set(lane, { wait, began: live?.began ?? elapsed, last: elapsed });
     if (live === undefined) {
-      this.#options.log(
-        `the pool refused the ${laneName(lane)} lane's tier: it waits for CPU (${gateText(gate)}); ${ASKS_AGAIN}`,
-      );
+      this.#options.log(refusedLine(lane, gate));
       this.#publish(now, elapsed);
     } else if (
       this.#publishedAt === null ||
@@ -169,17 +177,24 @@ export class PoolWaits {
     }
   }
 
-  /** The pool granted `lane`'s tier: its wait ends, logged with its seconds while it was live. */
+  /** The pool granted `lane`'s tier or returning run: its wait ends, logged with its seconds while it was live. */
   granted(lane: string): void {
+    this.#end(lane, true);
+  }
+
+  /** Row 026-94: `key`'s wait ended with no grant (cancelled or a failed pool); logged while live. */
+  left(key: string): void {
+    this.#end(key, false);
+  }
+
+  #end(key: string, granted: boolean): void {
     const now = this.#options.now();
     const elapsed = this.#elapsed();
-    const live = this.#live(lane, elapsed);
-    if (!this.#lanes.delete(lane)) return;
+    const live = this.#live(key, elapsed);
+    if (!this.#lanes.delete(key)) return;
     if (live !== undefined) {
       const seconds = Math.round((elapsed - live.began) / 1_000);
-      this.#options.log(
-        `the pool granted the ${laneName(lane)} lane's tier after ${seconds} s of waiting for CPU`,
-      );
+      this.#options.log(granted ? grantedLine(key, seconds) : leftLine(key, seconds));
     }
     this.#publish(now, elapsed);
   }
@@ -233,4 +248,32 @@ export function gateText(gate: PoolGate): string {
 
 function laneName(lane: string): string {
   return lane === "" ? "test" : lane;
+}
+
+function runIdOf(key: string): string | null {
+  return key.startsWith(RUN_WAIT_PREFIX) ? key.slice(RUN_WAIT_PREFIX.length) : null;
+}
+
+function refusedLine(key: string, gate: PoolGate): string {
+  const runId = runIdOf(key);
+  if (runId !== null) {
+    return `the pool refused run ${runId}, back from the remote: it waits for CPU (${gateText(gate)}); ${ASKS_AGAIN}`;
+  }
+  return `the pool refused the ${laneName(key)} lane's tier: it waits for CPU (${gateText(gate)}); ${ASKS_AGAIN}`;
+}
+
+function grantedLine(key: string, seconds: number): string {
+  const runId = runIdOf(key);
+  if (runId !== null) {
+    return `the pool granted run ${runId}, back from the remote, after ${seconds} s of waiting for CPU`;
+  }
+  return `the pool granted the ${laneName(key)} lane's tier after ${seconds} s of waiting for CPU`;
+}
+
+function leftLine(key: string, seconds: number): string {
+  const runId = runIdOf(key);
+  if (runId !== null) {
+    return `run ${runId}, back from the remote, stopped waiting for CPU after ${seconds} s with no grant`;
+  }
+  return `the ${laneName(key)} lane's tier stopped waiting for CPU after ${seconds} s with no grant`;
 }

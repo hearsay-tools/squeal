@@ -7,7 +7,7 @@ import type { CheckMoment } from "../types/check-groups.js";
 import type { NotRunReason } from "../types/not-run.js";
 import { isSlowLane } from "../types/runner.js";
 import { isGroupLane, laneGroup } from "../types/scheduler.js";
-import type { BatchPlace, Standing, TierYield } from "../types/standing.js";
+import type { BatchPlace, PoolWait, Standing, TierYield } from "../types/standing.js";
 import { runnersHave } from "./feed-late.js";
 import { onHoldText } from "./holds.js";
 import { slotHoldersText } from "./slot-holders.js";
@@ -332,9 +332,16 @@ function keptOnQueued(s: Extract<Standing, { kind: "queued" }>, step: NextStep):
   return { ...step, reason: `${step.reason}${keptYieldText(s.lastYield)}` };
 }
 
+/** `waiting for CPU since …: the host is busy (…); the daemon asks again every 2 s` (rows 011-309, 026-94). */
+function poolWaitText(pool: PoolWait): string {
+  return `waiting for CPU since ${timeText(pool.since)}: the host is busy (${gateText(pool)}); ${ASKS_AGAIN}`;
+}
+
 function runningStep(s: Extract<Standing, { kind: "running" }>, context: StepContext): NextStep {
   const several = s.files !== undefined && s.files > 1;
-  const where = `${runText(s.lane, s.since, s.files, s.ended)}${batchText(s.batch)}`;
+  // Row 026-94: a returning run waiting for CPU carries the wait clause after its tier words.
+  const pool = s.pool === undefined ? "" : `; back from the remote, ${poolWaitText(s.pool)}`;
+  const where = `${runText(s.lane, s.since, s.files, s.ended)}${batchText(s.batch)}${pool}`;
   // Row 011-209 (F2, rule C): the last yield in its lane, or that none from before the daemon is kept.
   const kept =
     s.lastYield !== undefined
@@ -398,11 +405,7 @@ function queuedStep(s: Extract<Standing, { kind: "queued" }>, context: StepConte
     }
     // Row 011-309 (C15 as amended 2026-11-07): the pool refused its lane's tier.
     if (s.pool !== undefined) {
-      const since = timeText(s.pool.since);
-      return same(
-        `queued, waiting for CPU since ${since}: the host is busy (${gateText(s.pool)}); ${ASKS_AGAIN}`,
-        { kind: "none", text: "" },
-      );
+      return same(`queued, ${poolWaitText(s.pool)}`, { kind: "none", text: "" });
     }
     return {
       reason: "queued; no run is open and nothing recorded holds {it}",

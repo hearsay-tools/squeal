@@ -22,6 +22,7 @@ export class TierPermits implements LocalPermits {
   readonly #capacity: TierCapacity;
   readonly #least: number;
   readonly #recheckMs: number;
+  readonly #waitKey: string | null;
   #lease: PoolLease | null;
   /** The grant given back by `away`; `null` while the tier holds its permits. */
   #gaveBack: number | null = null;
@@ -33,11 +34,13 @@ export class TierPermits implements LocalPermits {
     lease: PoolLease,
     least: number,
     recheckMs = CAPACITY_RECHECK_MS,
+    waitKey: string | null = null,
   ) {
     this.#capacity = capacity;
     this.#lease = lease;
     this.#least = least;
     this.#recheckMs = recheckMs;
+    this.#waitKey = waitKey;
   }
 
   /** What the tier holds now, which its tail shrinks; `null` while its run is away. */
@@ -55,19 +58,29 @@ export class TierPermits implements LocalPermits {
   async back(signal?: AbortSignal): Promise<number | null> {
     const want = this.#gaveBack;
     if (want === null) return this.#lease?.grant ?? null;
+    let waited = false;
     while (signal?.aborted !== true) {
       const taken = this.#capacity.take(want, "fast", Math.min(want, this.#least), "backlog");
-      if (taken === null) return want;
+      if (taken === null) {
+        if (waited && this.#waitKey !== null) this.#capacity.waitEnded(this.#waitKey, false);
+        return want;
+      }
       if (taken !== WAIT_FOR_CAPACITY) {
+        if (waited && this.#waitKey !== null) this.#capacity.waitEnded(this.#waitKey, true);
         this.#lease = widthLease(taken, want);
         this.#gaveBack = null;
         this.#again = true;
         return taken.grant;
       }
+      if (this.#waitKey !== null) {
+        this.#capacity.waitRefused(this.#waitKey);
+        waited = true;
+      }
       await sleep(this.#recheckMs, undefined, signal === undefined ? {} : { signal }).catch(
         () => {},
       );
     }
+    if (waited && this.#waitKey !== null) this.#capacity.waitEnded(this.#waitKey, false);
     return null;
   }
 

@@ -257,6 +257,12 @@ export type Standing =
       readonly yieldsSince?: EpochMs;
       /** Row 011-399 (gh-233): its tier overruns and it has not ended; absent otherwise, or from an older daemon. */
       readonly overrun?: FileOverrun;
+      /**
+       * Row 026-94: the run came back from the remote and the pool refused it;
+       * since when and what the pool read, absent otherwise or from an older
+       * daemon.
+       */
+      readonly pool?: PoolWait;
     }
   | {
       readonly kind: "queued";
