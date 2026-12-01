@@ -89,3 +89,57 @@ Not a design; what each would change and roughly cost.
 - Prior measurement: `research/no-daemon-reuse.md` (row 020-38).
 - Stores and logs under `<git-common-dir>/squeal/`: `store.sqlite` (`results`, `runs`, `environments`, `test_file_keys`, `worktrees`), `code.sqlite` (`coverage`), `logs/daemon-*.log`, `logs/cli-*.log`, `runs/`.
 - Probes: `probes/gate-run-place/`.
+
+## Addendum, 2026-12-01: which squeal code
+
+Researcher, 2026-12-01, topic A of `gate-cpu-brief.md`. Source at `a345f2b205` (0.1.709). Read-only on this host: `/proc`, the `logs/` folder and `code.sqlite` (`readOnly: true`, each query under 1 s) under each clone's `squeal` folder, `bench/results/`, and agent session records (counts and seconds only). No test, no gate run, no daemon contact. Probes added under `probes/gate-run-place/`: `store-code-log.mjs`, `code-invocations.mjs`, `cpu-sample.mjs`.
+
+**Answer.** On the records, no `squeal code` command is the heavy one, and the gate is not. Since 2026-11-21 agents on this host ran `squeal code --base` twice (6.5 s here, 106 s in another repository) and the plain report 99 times for 693 wall seconds in all (about 12 minutes), most of it waiting (inferred from the 50 ms poll). `squeal proof` ran 171 times for 71 minutes of wall time, 169 of them in another repository, and it runs tests on this host. The largest steady CPU is the daemons' own: in four samples of 20 to 60 s today the daemons used 1.9 to 3.0 cores, 64 to 73% of it on their main threads (in the three samples that split threads), with every test of this repository on the remote and no `squeal code` process alive. The daemon's code pass runs on that main thread, so it is a candidate; the records cannot split it from the rest of the daemon's work. What would tell: a CPU profile of one busy daemon of this repository (as `54a0100a9b` took), on boat.dev or with the human's consent here, or the process list at the moment the human sees the load (`cpu-sample.mjs` gives it by role in 20 s).
+
+### A1. What carries "code" in a process name or line
+
+`comm` (what `top` shows by default) is `node-MainThread` for every Node process of Squeal on this host (Node 26 names its main thread); `top -c`, `ps` and `squeal ps` show the command line. **Read in source code** unless tagged; the `/proc` reads are **verified by experiment**.
+
+| What | Process and command line | Runs tests here? |
+|---|---|---|
+| Plain report: `squeal code [<path>...] [--changed \| --told] [--json]` (`src/cli/code.ts`) | One short CLI process, `node <plugin>/dist/cli/squeal.mjs code ...`; no label. With paths it waits for the code pass over a pending file, reading the code store every 50 ms (`CODE_POLL_MS`), so its wall time is mostly waiting | No |
+| The gate: `squeal code --base <ref>` | The CLI process, `... code --base <ref>`; with `--json` a second, detached process with the same arguments (`code-gate-relaunch.ts:137`). Vitest runs inside it (`createVitest`, `runners/vitest/adapter.ts:257`), its workers as its children; node:test children carry the label `squeal <project> node-test @<id8>` (`runners/node-test/run/run.ts:163`) | Yes: every selected file, coverage off (main finding, Q2) |
+| `squeal proof`, `squeal status --at <ref> --run` | The CLI, then a child `... status --at <commit>` in a temporary checkout (`status-at-run-child.ts:185`); "code" is not in either line | Yes, through the gate's engine |
+| The daemon's code pass (complexity; coverage mapping when coverage is on) | No process of its own: it runs inside the daemon (`code/pass/index.ts`: "It runs in the daemon process"), on the main thread, with coverage mapping in a worker thread (`coverage/mapper.ts:203`; thread name `WorkerThread`). The daemon's line starts with its label `squeal <project> daemon @<id8>` (`daemon/ensure.ts:287`); "code" is not in it | No |
+| The code store process (spec 021 D22) | `squeal <project> store ... store-process <common dir> --store code` (`store-process/spawn.ts:42`), one per clone, detached. **The only long-lived Squeal process whose command line ends in "code"**; `squeal ps` lists it as `<pid>  code.sqlite of <common dir>` under "Store processes" (`ps/store-processes.ts:42`). It writes the code pass's results and coverage records | No |
+| Hooks | `node <plugin>/dist/<hook>.mjs`; the text "squeal code lists them" is a hook message, read from the code store | No |
+| The cockpit | Not determined: this research has no read of what the cockpit renders. An agent's tool call `squeal code ...` appears in its task's transcript | |
+
+### A2. How often each ran since 2026-11-21
+
+**Logs.** `logs/cli-<worktree>.log` records only `squeal status` (including `status --at`) calls slower than 5 s (`SLOW_CALL_MS = 5_000`, `core/status/call-timing.ts:12`; written by `timedStatus`, which wraps `status` alone, `cli/main.ts:439`). It never records `squeal code` or `proof`. This repository: 210 lines, all `status --wait`; another repository: 235 lines, 13 of them `status --at`. **Verified by experiment.**
+
+**Session records** (`code-invocations.mjs`; Squawk task records, the widest source; Claude Code's own records give the same or fewer, at most 8 fewer per kind). Invocations, with each tool call's wall seconds from call to result (an upper bound: a call may chain other commands). **Verified by experiment.**
+
+| Kind | This repository | Another repository on this host | Wall s, all: median, p90, max, sum |
+|---|---|---|---|
+| `squeal code --base` | 1 (2026-11-21) | 1 (2026-11-27) | 6.5 and 106; sum 113 |
+| `squeal code` bare | 3 | 49 | 1.5, 24, 35; sum 348 |
+| `squeal code <path>...` | 25 | 15 | 1.1 to 1.8, 10 to 18, 62; sum 226 |
+| `squeal code --told` | 3 | 4 | 2.7 here, 40 elsewhere; max 64; sum 119 |
+| `squeal code --changed` | 0 | 0 | |
+| `squeal proof` | 2 | 169 | 5.1, 92, 300; sum 4,265 |
+| `squeal status --at ... --run` | 0 | 2 | 16; sum 17 |
+
+Per day, every kind of `squeal code` together: 0 to 7 a day here (32 in 11 days), 1 to 13 a day in another repository (69 in 11 days); `squeal proof` 0 to 2 a day here, 0 to 29 a day elsewhere (29 on 2026-11-26, 28 on 2026-11-30 and 2026-12-01). The day table is in the probe's output; it is not committed (it is derived from session records).
+
+### A3. What each costs
+
+| What | Cost on record | Tag |
+|---|---|---|
+| Plain report | 693 wall s in 11 days over 99 calls; median 1.1 to 1.5 s. No CPU figure: no log times it and no benchmark cell runs it | verified by experiment (records); CPU not determined |
+| Gate | 2 runs, 113 wall s; the CPU order from row 020-38 stands (15 Vitest workers for about 3 to 4 minutes a run) | verified by experiment; CPU inferred |
+| `squeal proof` | 4,265 wall s in 171 runs; runs tests here with the gate's engine. No CPU figure on record | verified by experiment (records); CPU not determined |
+| Code store process ("edit" writes are the code pass's, `code/pass/index.ts:182`; "record" writes coverage) | From `logs/store-code.log`, writer busy seconds per day: this repository 38 to 328 s of edit writes (busiest minute 6.5 to 20.5 s), record writes 0 after 2026-11-21 except 21 s on 2026-11-29 (663 s on 2026-11-20, coverage on); another repository 102 to 376 s. Lifetime CPU of this repository's live store process: 96 s in 89 minutes (1.8% of a core), 85% on its writer thread | verified by experiment |
+| The code pass's counting | `code.sqlite` `counts`: newly counted file versions per day, 79 to 1,885 (1,885 on 2026-11-30); counts are shared by blob across worktrees. No duration is stored | verified by experiment |
+| The daemon's code pass, CPU | Not determined: no log line times it, and the daemon's CPU is not split by step anywhere. The bench cells measure the whole daemon with coverage and complexity on, on a synthetic project: CPU per edit 0.3 to 2.7 s, code store process 0.8 to 3.2 s per session (`bench/results/2026-12-01-0.1.702-vs-0.1.703-default-AMD-EPYC/scorecard.md`) | read in benchmark results |
+| The daemons, all | `cpu-sample.mjs`, four samples of 20 to 60 s from 11:29 to 11:32 UTC, load 10 to 16 on 16 CPUs: Squeal daemons (with their children) 2.9, 1.9, 3.0 and 2.3 cores; their main threads 1.9, not read, 2.2 and 1.6 cores; the code store process 0 to 0.003 cores; no `squeal code`, `proof` or `status --at` process alive. In the 60 s sample this repository's daemons used 2.1 cores (main threads 1.45), with all tests on the remote. The sample misses processes that start and end between its two reads | verified by experiment |
+
+### A4. Verdict
+
+Not the gate: two runs on the whole host in eleven days. Not the plain report: about 100 calls, 693 wall seconds, mostly waiting on the code store at a 50 ms poll. `squeal proof` is the only `squeal` command agents run often that runs tests on this host (171 runs, 71 wall minutes, up to 5 minutes each; CPU not on record), nearly all in another repository; it does not carry "code" in its process line. The steady CPU on this host is the daemons' main threads, 1.6 to 2.2 cores in the samples, while their tests run remotely; whether the code pass is a large part of that is not determined. If the human saw "code" in a process line, the likeliest is the code store process (`... store-process <common dir> --store code`, `code.sqlite of ...` in `squeal ps`), which is long-lived but small (under 2% of a core on average, at most about a third of a core in its busiest minute). What would decide it: a 20 s CPU profile of one busy daemon of this repository, split by step, taken on boat.dev or here with consent; and `cpu-sample.mjs` run at the moment the load is seen.
