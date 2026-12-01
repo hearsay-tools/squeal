@@ -7,8 +7,13 @@ import type {
   RemoteMachineProvider,
 } from "../../provider.js";
 import { type SshTarget, shellQuote } from "../../ssh.js";
+import {
+  BOOTSTRAP_DEADLINES,
+  BootstrapAborted,
+  ensureGitTree,
+  ensureNode,
+} from "../bootstrap/index.js";
 import type { Agent37Api } from "./api.js";
-import { BOOTSTRAP_DEADLINES, ensureGitTree, ensureNode } from "./bootstrap.js";
 import {
   AGENT37_DEFAULTS,
   type Agent37Settings,
@@ -55,9 +60,9 @@ import { tunnelHost, validInstanceId } from "./tunnel.js";
  */
 
 /** `acquire` stopped because the daemon's exit began (`MachineRequest.signal`). */
-export class AcquireAborted extends Error {
+export class AcquireAborted extends BootstrapAborted {
   constructor() {
-    super("Agent37 acquire stopped: the daemon's exit began");
+    super("Agent37");
   }
 }
 
