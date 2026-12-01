@@ -1,0 +1,475 @@
+{
+  "before": {
+    "schemaVersion": 1,
+    "available": true,
+    "worktreeId": "392a968b1dd6c067",
+    "worktreeRoot": "/tmp/issue-348.V8hkLN",
+    "revision": 0,
+    "counts": {
+      "current": 6,
+      "pending": 0,
+      "stale": 0,
+      "unknown": 0
+    },
+    "fileLevelCounts": {
+      "current": 3,
+      "pending": 0,
+      "stale": 0,
+      "unknown": 0
+    },
+    "testFilesWithoutChecks": {
+      "pending": 0,
+      "unknown": 0
+    },
+    "testFileCounts": {
+      "current": 3,
+      "pending": 0,
+      "stale": 0,
+      "unknown": 0
+    },
+    "testFilesByPhase": {
+      "running": 0,
+      "queued": 0
+    },
+    "testsByPhase": {
+      "running": 0,
+      "queued": 0
+    },
+    "fullSuite": {
+      "atCurrentRevision": false,
+      "lastCompletedRevision": null
+    },
+    "testFilesListed": true,
+    "inheritedCount": 0,
+    "inheritedFileLevelCount": 0,
+    "refinedRevision": 0,
+    "runnerPartPending": false,
+    "head": "74a3c2749339b84c7b4c58dd7aa8d591427595f9",
+    "dirty": null,
+    "dirtyObservedAt": null,
+    "daemon": {
+      "state": "alive",
+      "lastHeartbeatAt": 1796166003337
+    },
+    "knownFailures": [],
+    "knownFailureCounts": {
+      "current": 0,
+      "pending": 0,
+      "stale": 0
+    },
+    "inherited": {
+      "count": 0,
+      "sources": []
+    },
+    "breakdown": {
+      "currentByOutcome": {
+        "pass": 6,
+        "fail": 0,
+        "skip": 0,
+        "unknown": 0
+      },
+      "pendingByPhase": {
+        "queued": 0,
+        "running": 0
+      },
+      "fileLevelByOutcome": {
+        "pass": 3,
+        "fail": 0,
+        "skip": 0,
+        "unknown": 0
+      },
+      "fileLevelByPhase": {
+        "queued": 0,
+        "running": 0
+      },
+      "testFiles": 3,
+      "testFilesWithoutChecks": 0,
+      "testFilesWithoutChecksRunning": 0
+    },
+    "closureMethod": "static imports plus declared inputs",
+    "storeSchemaVersion": 1,
+    "notes": [
+      "no revision recorded for this worktree yet"
+    ],
+    "daemonNotes": [],
+    "runsOpen": 0,
+    "outstanding": [],
+    "pendingTestFiles": {
+      "running": {
+        "files": [],
+        "omitted": 0
+      },
+      "queued": {
+        "files": [],
+        "omitted": 0
+      }
+    },
+    "code": {
+      "v": 1,
+      "threshold": 20,
+      "over": 0,
+      "sinceRegistration": 0,
+      "since": null,
+      "pending": 0,
+      "files": 4,
+      "unknown": 0
+    }
+  },
+  "after": {
+    "schemaVersion": 1,
+    "available": true,
+    "worktreeId": "392a968b1dd6c067",
+    "worktreeRoot": "/tmp/issue-348.V8hkLN",
+    "revision": 1,
+    "commit": {
+      "head": "983b86035de44c1620a157c2284be1d31d3a72f7",
+      "sinceHead": 1,
+      "dirty": false
+    },
+    "counts": {
+      "current": 6,
+      "pending": 0,
+      "stale": 0,
+      "unknown": 0
+    },
+    "fileLevelCounts": {
+      "current": 3,
+      "pending": 0,
+      "stale": 0,
+      "unknown": 0
+    },
+    "testFilesWithoutChecks": {
+      "pending": 0,
+      "unknown": 0
+    },
+    "testFileCounts": {
+      "current": 3,
+      "pending": 0,
+      "stale": 0,
+      "unknown": 0
+    },
+    "testFilesByPhase": {
+      "running": 0,
+      "queued": 0
+    },
+    "testsByPhase": {
+      "running": 0,
+      "queued": 0
+    },
+    "fullSuite": {
+      "atCurrentRevision": false,
+      "lastCompletedRevision": null
+    },
+    "testFilesListed": true,
+    "inheritedCount": 0,
+    "inheritedFileLevelCount": 0,
+    "refinedRevision": 1,
+    "runnerPartPending": false,
+    "head": "983b86035de44c1620a157c2284be1d31d3a72f7",
+    "dirty": false,
+    "dirtyObservedAt": 1,
+    "daemon": {
+      "state": "alive",
+      "lastHeartbeatAt": 1796166003337
+    },
+    "knownFailures": [],
+    "knownFailureCounts": {
+      "current": 0,
+      "pending": 0,
+      "stale": 0
+    },
+    "inherited": {
+      "count": 0,
+      "sources": []
+    },
+    "breakdown": {
+      "currentByOutcome": {
+        "pass": 6,
+        "fail": 0,
+        "skip": 0,
+        "unknown": 0
+      },
+      "pendingByPhase": {
+        "queued": 0,
+        "running": 0
+      },
+      "fileLevelByOutcome": {
+        "pass": 3,
+        "fail": 0,
+        "skip": 0,
+        "unknown": 0
+      },
+      "fileLevelByPhase": {
+        "queued": 0,
+        "running": 0
+      },
+      "testFiles": 3,
+      "testFilesWithoutChecks": 0,
+      "testFilesWithoutChecksRunning": 0
+    },
+    "closureMethod": "static imports plus declared inputs",
+    "storeSchemaVersion": 1,
+    "notes": [],
+    "daemonNotes": [],
+    "runsOpen": 0,
+    "outstanding": [],
+    "pendingTestFiles": {
+      "running": {
+        "files": [],
+        "omitted": 0
+      },
+      "queued": {
+        "files": [],
+        "omitted": 0
+      }
+    },
+    "code": {
+      "v": 1,
+      "threshold": 20,
+      "over": 0,
+      "sinceRegistration": 0,
+      "since": null,
+      "pending": 0,
+      "files": 4,
+      "unknown": 0
+    }
+  },
+  "old": {
+    "schemaVersion": 1,
+    "available": true,
+    "worktreeId": "392a968b1dd6c067",
+    "worktreeRoot": "/tmp/issue-348.V8hkLN",
+    "revision": 1,
+    "commit": {
+      "head": "983b86035de44c1620a157c2284be1d31d3a72f7",
+      "sinceHead": 1,
+      "dirty": false
+    },
+    "counts": {
+      "current": 6,
+      "pending": 0,
+      "stale": 0,
+      "unknown": 0
+    },
+    "fileLevelCounts": {
+      "current": 3,
+      "pending": 0,
+      "stale": 0,
+      "unknown": 0
+    },
+    "testFilesWithoutChecks": {
+      "pending": 0,
+      "unknown": 0
+    },
+    "testFileCounts": {
+      "current": 3,
+      "pending": 0,
+      "stale": 0,
+      "unknown": 0
+    },
+    "testFilesByPhase": {
+      "running": 0,
+      "queued": 0
+    },
+    "testsByPhase": {
+      "running": 0,
+      "queued": 0
+    },
+    "fullSuite": {
+      "atCurrentRevision": false,
+      "lastCompletedRevision": null
+    },
+    "testFilesListed": true,
+    "inheritedCount": 0,
+    "inheritedFileLevelCount": 0,
+    "refinedRevision": 1,
+    "runnerPartPending": false,
+    "head": "983b86035de44c1620a157c2284be1d31d3a72f7",
+    "dirty": false,
+    "dirtyObservedAt": 1,
+    "daemon": {
+      "state": "alive",
+      "lastHeartbeatAt": 1796166003337
+    },
+    "knownFailures": [],
+    "knownFailureCounts": {
+      "current": 0,
+      "pending": 0,
+      "stale": 0
+    },
+    "inherited": {
+      "count": 0,
+      "sources": []
+    },
+    "breakdown": {
+      "currentByOutcome": {
+        "pass": 6,
+        "fail": 0,
+        "skip": 0,
+        "unknown": 0
+      },
+      "pendingByPhase": {
+        "queued": 0,
+        "running": 0
+      },
+      "fileLevelByOutcome": {
+        "pass": 3,
+        "fail": 0,
+        "skip": 0,
+        "unknown": 0
+      },
+      "fileLevelByPhase": {
+        "queued": 0,
+        "running": 0
+      },
+      "testFiles": 3,
+      "testFilesWithoutChecks": 0,
+      "testFilesWithoutChecksRunning": 0
+    },
+    "closureMethod": "static imports plus declared inputs",
+    "storeSchemaVersion": 1,
+    "notes": [],
+    "daemonNotes": [],
+    "runsOpen": 0,
+    "outstanding": [],
+    "pendingTestFiles": {
+      "running": {
+        "files": [],
+        "omitted": 0
+      },
+      "queued": {
+        "files": [],
+        "omitted": 0
+      }
+    },
+    "code": {
+      "v": 1,
+      "threshold": 20,
+      "over": 0,
+      "sinceRegistration": 0,
+      "since": null,
+      "pending": 0,
+      "files": 4,
+      "unknown": 0
+    },
+    "named": {
+      "outcome": "snapshot",
+      "waitedMs": 290,
+      "code": 3,
+      "result": "none",
+      "reason": "unmatched",
+      "testFiles": [],
+      "unmatched": [
+        "src/runs/webhook.test.ts",
+        "src/webhooks/cli.test.ts",
+        "src/webhooks/prompt.test.ts"
+      ],
+      "paths": [
+        {
+          "path": "src/runs/webhook.test.ts",
+          "kind": "unmatched",
+          "selects": 0
+        },
+        {
+          "path": "src/webhooks/cli.test.ts",
+          "kind": "unmatched",
+          "selects": 0
+        },
+        {
+          "path": "src/webhooks/prompt.test.ts",
+          "kind": "unmatched",
+          "selects": 0
+        }
+      ],
+      "complete": true,
+      "leftForPause": [],
+      "verdict": {
+        "revision": 1,
+        "testFiles": 0,
+        "byClass": {
+          "current": 0,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "unlisted": false,
+        "failures": {
+          "tests": 0,
+          "testFiles": 0
+        }
+      }
+    },
+    "selection": {
+      "outcome": "snapshot",
+      "waitedMs": 290,
+      "code": 3,
+      "result": "none",
+      "reason": "unmatched",
+      "testFiles": [],
+      "unmatched": [
+        "src/runs/webhook.test.ts",
+        "src/webhooks/cli.test.ts",
+        "src/webhooks/prompt.test.ts"
+      ],
+      "paths": [
+        {
+          "path": "src/runs/webhook.test.ts",
+          "kind": "unmatched",
+          "selects": 0
+        },
+        {
+          "path": "src/webhooks/cli.test.ts",
+          "kind": "unmatched",
+          "selects": 0
+        },
+        {
+          "path": "src/webhooks/prompt.test.ts",
+          "kind": "unmatched",
+          "selects": 0
+        }
+      ],
+      "complete": true,
+      "leftForPause": [],
+      "verdict": {
+        "revision": 1,
+        "testFiles": 0,
+        "byClass": {
+          "current": 0,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "unlisted": false,
+        "failures": {
+          "tests": 0,
+          "testFiles": 0
+        }
+      }
+    }
+  },
+  "why": {
+    "schemaVersion": 1,
+    "available": true,
+    "found": false,
+    "query": "src/runs/webhook.test.ts",
+    "candidates": [],
+    "candidateDurations": [],
+    "queuedWithoutResult": 0
+  },
+  "records": {
+    "failures": 0,
+    "failedTransitions": 0,
+    "runs": [
+      [
+        0,
+        "[{\"project\":\"server\",\"path\":\"src/runs/webhook.test.ts\"},{\"project\":\"server\",\"path\":\"src/webhooks/cli.test.ts\"},{\"project\":\"server\",\"path\":\"src/webhooks/prompt.test.ts\"}]",
+        "completed"
+      ],
+      [
+        1,
+        "[{\"project\":\"server\",\"path\":\"src/new-runs/webhook.test.ts\"},{\"project\":\"server\",\"path\":\"src/new-webhooks/cli.test.ts\"},{\"project\":\"server\",\"path\":\"src/new-webhooks/prompt.test.ts\"}]",
+        "completed"
+      ]
+    ]
+  }
+}
