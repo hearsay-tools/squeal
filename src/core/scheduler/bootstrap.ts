@@ -23,7 +23,7 @@ import { openMoves } from "./rekeyed-moves.js";
 import { restoreReruns } from "./rerun.js";
 import { isCatchUp, readEnvironments, resolveClosures } from "./revision.js";
 import { listingGap, listsInFull } from "./runner-gate.js";
-import { runnerPartBound } from "./runner-work-bound.js";
+import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
 
 /**
  * Daemon start in a worktree: `scan`, then `baseline`, at once or, while no
@@ -121,6 +121,12 @@ export async function scan(
  * catch-up, by the runner's `affected` for its paths (`cutAtStart`, task
  * 011-25). Under `lookup-only` only a start that resumes a rest queues
  * that reach (011 C9 as amended 2026-10-21, row 011-91).
+ *
+ * `live` holds the edits this daemon saw while a dormant remote owed the
+ * baseline (spec 026 D14, `forgetOwed`), which would have run at the edit
+ * had a runner been open: their reach is cut and queued as one revision's,
+ * under `lookup-only` too, so the edit that wakes the remote runs its
+ * files at once and no other file runs (row 026-95, review 0.1.708 B1).
  */
 export async function baseline(
   context: SchedulerContext,
@@ -128,6 +134,7 @@ export async function baseline(
   unseen: UnseenChanges = [],
   resumesRest = false,
   retry?: StartRetry,
+  live?: ReadonlySet<RelativePath>,
 ): Promise<void> {
   const { store, keys, worktreeId, policy } = context;
   const bound = runnerPartBound(context);
@@ -239,31 +246,29 @@ export async function baseline(
   const holds = lookupOnly && !resumesRest;
   const handed = handover(context, ledger, previousKeys, open);
   // What no runner saw change is its revision's edit here, catch-up from 10 keyed paths (011-22).
-  const changed = new Set([...unseen.flatMap((paths) => [...paths]), ...handed.changed]);
-  const recent = new Set(handed.first);
-  const catchUp = new Set(handed.catchUp);
-  const direct = new Set<string>();
+  const changed = new Set([
+    ...unseen.flatMap((paths) => [...paths]),
+    ...(live ?? []),
+    ...handed.changed,
+  ]);
+  const reach: Reach = {
+    recent: new Set(handed.first),
+    catchUp: new Set(handed.catchUp),
+    direct: new Set<string>(),
+  };
+  const { recent, catchUp, direct } = reach;
   const missed = new Set(misses.map((file) => file.id));
-  for (const paths of unseen) {
-    const large = isCatchUp(context, ledger, paths);
-    const reached = ledger.recentOf(paths);
-    // A small revision keeps its namesakes and the shortest direct importers (011-25): the
-    // runner is asked only when the revision reached a file that runs, so never while
-    // lookup-only holds.
-    const cut =
-      holds || large || ![...reached].some((id) => missed.has(id))
-        ? null
-        : await cutAtStart(context, ledger, paths, bound);
-    for (const id of cut?.direct ?? []) direct.add(id);
-    for (const id of cut?.reached ?? reached) {
-      const kept = !large && (cut === null || cut.kept === null || cut.kept.has(id));
-      (kept ? recent : catchUp).add(id);
-    }
-  }
+  for (const paths of unseen) await reachOf(context, ledger, paths, holds, missed, bound, reach);
+  // Row 026-95: the live edits that woke a dormant remote run as any edit does, whatever the policy.
+  const edited =
+    live === undefined
+      ? new Set<string>()
+      : await reachOf(context, ledger, live, false, missed, bound, reach);
   for (const file of misses) {
     // A predecessor's queued work is handed over whatever the policy (011 C4, task 011-33);
-    // a resumed rest's reach too (011 C9, row 011-91), and a held fail (row 011-159).
-    const reached = resumesRest && (recent.has(file.id) || catchUp.has(file.id));
+    // a resumed rest's reach too (011 C9, row 011-91), a live edit's (row 026-95), and a held
+    // fail (row 011-159).
+    const reached = resumesRest ? recent.has(file.id) || catchUp.has(file.id) : edited.has(file.id);
     if (lookupOnly && !handed.pending.has(file.id) && !reached && !heldFails.has(file.id)) continue;
     const first = recent.has(file.id);
     const priority = priorityOf(file, changed, direct);
@@ -282,6 +287,43 @@ export async function baseline(
   for (const text of unmatchedInputNotes(keys.unmatchedInputs(testFiles), testFiles.length)) {
     if (!persisted.has(text)) context.note(text);
   }
+}
+
+/** The baseline's reach by queue: recent, catch-up, and the runner's direct readers (011-22, 011-25). */
+interface Reach {
+  readonly recent: Set<string>;
+  readonly catchUp: Set<string>;
+  readonly direct: Set<string>;
+}
+
+/**
+ * One revision's reach, added to `reach`: catch-up from 10 keyed paths
+ * (011-22); else a small revision keeps its namesakes and the shortest
+ * direct importers (011-25), the runner asked only when the revision
+ * reached a file that runs, so never while `holds`. Returns the ids reached.
+ */
+async function reachOf(
+  context: SchedulerContext,
+  ledger: Ledger,
+  paths: ReadonlySet<RelativePath>,
+  holds: boolean,
+  missed: ReadonlySet<string>,
+  bound: RunnerPartBound,
+  reach: Reach,
+): Promise<Set<string>> {
+  const large = isCatchUp(context, ledger, paths);
+  const recentOf = ledger.recentOf(paths);
+  const cut =
+    holds || large || ![...recentOf].some((id) => missed.has(id))
+      ? null
+      : await cutAtStart(context, ledger, paths, bound);
+  for (const id of cut?.direct ?? []) reach.direct.add(id);
+  const reached = new Set(cut?.reached ?? recentOf);
+  for (const id of reached) {
+    const kept = !large && (cut === null || cut.kept === null || cut.kept.has(id));
+    (kept ? reach.recent : reach.catchUp).add(id);
+  }
+  return reached;
 }
 
 /**
