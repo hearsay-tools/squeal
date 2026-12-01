@@ -1057,71 +1057,6 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   };
 
   /**
-   * What the policy does with a background run the remote cannot take (D13):
-   * `local` runs it here; `not-run` leaves it not run. Row 026-20 (lessons
-   * D3): `refusal` is the reason a reachable remote refused it; absent, the
-   * lane's own state says whether the remote refused or was not reached.
-   */
-  const instead = async (
-    testFiles: readonly TestFileRef[],
-    run: RunOptions,
-    refusal?: string,
-  ): Promise<RunReport> => {
-    // D20.8: a full pool, not an outage, runs nothing here unless `whenFull` says so.
-    const full =
-      refusal === undefined && options.poolFull !== undefined
-        ? await options.poolFull().catch(() => null)
-        : null;
-    // Read after the claim: a full pool's policy is the stack's `whenFull`.
-    if (options.whenLost === "local") return runHere(testFiles, run, "here");
-    leftNotRun(testFiles.length);
-    tell();
-    if (full !== null) {
-      const report = poolFullRun(target, full);
-      options.log(`${report.failure}: ${testFiles.map((f) => f.path).join(", ")}`);
-      return report;
-    }
-    const refusalWhy = refusal ?? (state.kind === "down" && state.refused ? why : null);
-    return refusalWhy === null
-      ? remoteUnreachableRun(target)
-      : remoteRefusedRun(target, refusalWhy);
-  };
-
-  /** A background tier of files that may go remote: there when the remote takes it, else as D13 says. */
-  const remoteTier = async (
-    testFiles: readonly TestFileRef[],
-    run: RunOptions,
-  ): Promise<RunReport> => {
-    // Counted from before the host is picked: a sleep finds the run busy, not its host closed.
-    remoteRuns++;
-    activity();
-    // Row 026-23: under `not-run` a run waits for a connect or wake in flight, as under `awaitConnect`.
-    const wait = options.awaitConnect === true || options.whenLost === "not-run";
-    const report = await ready(wait, cancelOf(run))
-      .then((host) =>
-        host === CANCELLED
-          ? { cancelled: cancelledRun() }
-          : host === null
-            ? null
-            : remoteRun(host, testFiles, run),
-      )
-      .then((outcome): RemoteOutcome | null | Promise<RemoteOutcome> => {
-        if (outcome === null || !("lost" in outcome)) return outcome;
-        return droppedOnce(outcome.lost, run) ? reconnectOnce(outcome, testFiles, run) : outcome;
-      })
-      .finally(() => {
-        remoteRuns--;
-        activity();
-      });
-    if (report === null) return instead(testFiles, run);
-    if ("partial" in report) return kept(report.partial, run, report);
-    if ("refused" in report) return instead(testFiles, run, report.refused);
-    if ("cancelled" in report) return report.cancelled;
-    if ("lost" in report) return lostTier(report.lost, testFiles, run);
-    return kept(report, run);
-  };
-
-  /**
    * Row 026-30: a dropped channel under `not-run`, not a timeout (a host
    * that stopped answering), the tier's cancel or the lane's end, is worth
    * one reconnect at once: a WebSocket reset is over by then.
@@ -1155,67 +1090,6 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     const host = await reach(true, cancel);
     if (host === CANCELLED || host === null) return lost;
     return remoteRun(host, testFiles, run);
-  };
-
-  /**
-   * Review 0.1.442 B4: nothing of a lost attempt is kept; under `local` its
-   * files run here now, unless the tier was cancelled meanwhile; under
-   * `not-run` they end unknown.
-   */
-  const lostTier = (lost: RunReport, testFiles: readonly TestFileRef[], run: RunOptions) => {
-    const cancelled = run.signal?.aborted === true || run.stop?.aborted === true;
-    if (options.whenLost === "local" && !cancelled) return instead(testFiles, run);
-    if (options.whenLost === "not-run") {
-      leftNotRun(testFiles.length);
-      tell();
-    }
-    return lost;
-  };
-
-  /**
-   * A proven remote report, kept: D19.2's guard runs here its files that
-   * failed there as not a Git repository, and D9 hands on the records of
-   * the files whose results stand. Row 026-24: the files the remote
-   * `refused` run here under `local`; under `not-run` they stay not run,
-   * uncompleted, and the report's failure names why.
-   */
-  const kept = async (
-    report: RunReport,
-    run: RunOptions,
-    refused?: { readonly refused: string; readonly files: readonly TestFileRef[] },
-  ): Promise<RunReport> => {
-    failures = 0;
-    notRun = 0;
-    const failed = route.guard(report);
-    const records = recordsWithout(coverageOf.get(report) ?? [], failed);
-    if (records.length > 0) options.remoteCoverage?.(run.runId, records);
-    if (failed.length > 0) {
-      options.log(
-        `remote ${target}: ${failed.map((f) => f.path).join(", ")} failed there as not a Git repository; running here`,
-      );
-    }
-    const proven = failed.length === 0 ? report : withoutFiles(report, failed);
-    const refusedFiles = refused?.files ?? [];
-    // B3: the remote's own setup failure stands; the other files run in a later tier.
-    if (proven.startupFailure !== undefined) {
-      const later = [...failed, ...refusedFiles];
-      return later.length === 0 ? proven : deferredTo(proven, later);
-    }
-    const local = options.whenLost === "local";
-    const again = local ? [...failed, ...refusedFiles] : failed;
-    const ran =
-      again.length === 0
-        ? proven
-        : merge([
-            { adapter: { name: `remote ${target}` }, report: proven },
-            { adapter: { name: "here" }, report: await runHere(again, run, "here") },
-          ]);
-    if (refused === undefined || local) return ran;
-    leftNotRun(refusedFiles.length);
-    tell();
-    const refusal = remoteRefusedRun(target, refused.refused);
-    options.log(`${refusal.failure}: ${refusedFiles.map((f) => f.path).join(", ")}`);
-    return withRemoteRefused(ran, target, refused.refused);
   };
 
   /** D12.1: the lane's state as status names it. */
@@ -1329,6 +1203,179 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       })
     : null;
 
+  const log = options.log;
+  const coverage = options.remoteCoverage;
+  /** This machine, as the decisions see it. */
+  const localHost = {
+    direct: runDirect,
+    run: runHere,
+  };
+  /** The remote, as the decisions see it. */
+  const there = {
+    takes: (run: RunOptions): boolean => goesRemote(run, tiers),
+    refresh: refreshRepository,
+    /** What `run` awaits before its split; `null`: nothing. */
+    beforeSplit: (run: RunOptions): Promise<unknown> | null => {
+      // D13.2: a tier that waits for a connect waits before its split, so its answer routes the tier.
+      const waits = options.awaitConnect === true || options.whenLost === "not-run";
+      const commands = state.kind === "ready" ? null : commandRoute();
+      if (waits && commands !== null && commands.globs.length > 0) {
+        return ready(true, cancelOf(run));
+      }
+      if (commands?.provisional === true) {
+        // Review 0.1.656 B5: one that does not wait still starts it, past the backoff, though its
+        // files may all stay here meanwhile; else a lazy or sleeping lane would never connect.
+        return reach(false);
+      }
+      return null;
+    },
+    /** Ready, run, reconnect once: today's chain in `remoteTier` up to its `.finally`; not async. */
+    run: (testFiles: readonly TestFileRef[], run: RunOptions): Promise<RemoteOutcome | null> => {
+      // Counted from before the host is picked: a sleep finds the run busy, not its host closed.
+      remoteRuns++;
+      activity();
+      // Row 026-23: under `not-run` a run waits for a connect or wake in flight, as under `awaitConnect`.
+      const wait = options.awaitConnect === true || options.whenLost === "not-run";
+      return ready(wait, cancelOf(run))
+        .then((host) =>
+          host === CANCELLED
+            ? { cancelled: cancelledRun() }
+            : host === null
+              ? null
+              : remoteRun(host, testFiles, run),
+        )
+        .then((outcome): RemoteOutcome | null | Promise<RemoteOutcome> => {
+          if (outcome === null || !("lost" in outcome)) return outcome;
+          return droppedOnce(outcome.lost, run) ? reconnectOnce(outcome, testFiles, run) : outcome;
+        })
+        .finally(() => {
+          remoteRuns--;
+          activity();
+        });
+    },
+    /** The reason a reachable remote refused, from the lane's state; `null`: not refused. */
+    refusal: (): string | null => (state.kind === "down" && state.refused ? why : null),
+    /** A proven report was kept: the counters reset. */
+    kept: (): void => {
+      failures = 0;
+      notRun = 0;
+    },
+    /** `count` files left not run, and status told. */
+    leftNotRun: (count: number): void => {
+      leftNotRun(count);
+      tell();
+    },
+    /** D9: the coverage records recorded for a proven remote report. */
+    coverage: (report: RunReport): readonly RemoteRecord[] => coverageOf.get(report) ?? [],
+  };
+  /** The fallback policy, read at each use (D20.8). */
+  const policy = {
+    whenLost: (): WhenLost => options.whenLost,
+    full: options.poolFull,
+  };
+
+  /**
+   * What the policy does with a background run the remote cannot take (D13):
+   * `local` runs it here; `not-run` leaves it not run. Row 026-20 (lessons
+   * D3): `refusal` is the reason a reachable remote refused it; absent, the
+   * remote's own refusal says whether it refused or was not reached.
+   */
+  const instead = async (
+    testFiles: readonly TestFileRef[],
+    run: RunOptions,
+    refusal?: string,
+  ): Promise<RunReport> => {
+    // D20.8: a full pool, not an outage, runs nothing here unless `whenFull` says so.
+    const full =
+      refusal === undefined && policy.full !== undefined
+        ? await policy.full().catch(() => null)
+        : null;
+    // Read after the claim: a full pool's policy is the stack's `whenFull`.
+    if (policy.whenLost() === "local") return localHost.run(testFiles, run, "here");
+    there.leftNotRun(testFiles.length);
+    if (full !== null) {
+      const report = poolFullRun(target, full);
+      log(`${report.failure}: ${testFiles.map((f) => f.path).join(", ")}`);
+      return report;
+    }
+    const refusalWhy = refusal ?? there.refusal();
+    return refusalWhy === null
+      ? remoteUnreachableRun(target)
+      : remoteRefusedRun(target, refusalWhy);
+  };
+
+  /**
+   * Review 0.1.442 B4: nothing of a lost attempt is kept; under `local` its
+   * files run here now, unless the tier was cancelled meanwhile; under
+   * `not-run` they end unknown.
+   */
+  const lostTier = (lost: RunReport, testFiles: readonly TestFileRef[], run: RunOptions) => {
+    const cancelled = run.signal?.aborted === true || run.stop?.aborted === true;
+    if (policy.whenLost() === "local" && !cancelled) return instead(testFiles, run);
+    if (policy.whenLost() === "not-run") {
+      there.leftNotRun(testFiles.length);
+    }
+    return lost;
+  };
+
+  /**
+   * A proven remote report, kept: D19.2's guard runs here its files that
+   * failed there as not a Git repository, and D9 hands on the records of
+   * the files whose results stand. Row 026-24: the files the remote
+   * `refused` run here under `local`; under `not-run` they stay not run,
+   * uncompleted, and the report's failure names why.
+   */
+  const kept = async (
+    report: RunReport,
+    run: RunOptions,
+    refused?: { readonly refused: string; readonly files: readonly TestFileRef[] },
+  ): Promise<RunReport> => {
+    there.kept();
+    const failed = route.guard(report);
+    const records = recordsWithout(there.coverage(report), failed);
+    if (records.length > 0) coverage?.(run.runId, records);
+    if (failed.length > 0) {
+      log(
+        `remote ${target}: ${failed.map((f) => f.path).join(", ")} failed there as not a Git repository; running here`,
+      );
+    }
+    const proven = failed.length === 0 ? report : withoutFiles(report, failed);
+    const refusedFiles = refused?.files ?? [];
+    // B3: the remote's own setup failure stands; the other files run in a later tier.
+    if (proven.startupFailure !== undefined) {
+      const later = [...failed, ...refusedFiles];
+      return later.length === 0 ? proven : deferredTo(proven, later);
+    }
+    const runLocally = policy.whenLost() === "local";
+    const again = runLocally ? [...failed, ...refusedFiles] : failed;
+    const ran =
+      again.length === 0
+        ? proven
+        : merge([
+            { adapter: { name: `remote ${target}` }, report: proven },
+            { adapter: { name: "here" }, report: await localHost.run(again, run, "here") },
+          ]);
+    if (refused === undefined || runLocally) return ran;
+    there.leftNotRun(refusedFiles.length);
+    const refusal = remoteRefusedRun(target, refused.refused);
+    log(`${refusal.failure}: ${refusedFiles.map((f) => f.path).join(", ")}`);
+    return withRemoteRefused(ran, target, refused.refused);
+  };
+
+  /** A background tier of files that may go remote: there when the remote takes it, else as D13 says. */
+  const remoteTier = async (
+    testFiles: readonly TestFileRef[],
+    run: RunOptions,
+  ): Promise<RunReport> => {
+    const report = await there.run(testFiles, run);
+    if (report === null) return instead(testFiles, run);
+    if ("partial" in report) return kept(report.partial, run, report);
+    if ("refused" in report) return instead(testFiles, run, report.refused);
+    if ("cancelled" in report) return report.cancelled;
+    if ("lost" in report) return lostTier(report.lost, testFiles, run);
+    return kept(report, run);
+  };
+
   if (options.eager !== false) connect();
   const connectNow = () => {
     if (!tried && !closed) connect();
@@ -1374,31 +1421,22 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     },
     async run(testFiles, run) {
       // Review 0.1.619 B4: a run here opens the runner here, which gets each later invalidation.
-      if (!goesRemote(run, tiers)) return runDirect(testFiles, run);
-      await refreshRepository();
-      // D13.2: a tier that waits for a connect waits before its split, so its answer routes the tier.
-      const waits = options.awaitConnect === true || options.whenLost === "not-run";
-      const commands = state.kind === "ready" ? null : commandRoute();
-      if (waits && commands !== null && commands.globs.length > 0) {
-        await ready(true, cancelOf(run));
-      } else if (commands?.provisional === true) {
-        // Review 0.1.656 B5: one that does not wait still starts it, past the backoff, though its
-        // files may all stay here meanwhile; else a lazy or sleeping lane would never connect.
-        await reach(false);
-      }
+      if (!there.takes(run)) return localHost.direct(testFiles, run);
+      await there.refresh();
+      const wait = there.beforeSplit(run);
+      if (wait !== null) await wait;
       const split = route.split(testFiles);
-      const { there } = split;
-      if (there.length === 0) return runDirect(testFiles, run);
-      if (split.here.length === 0) return remoteTier(there, run);
+      if (split.there.length === 0) return localHost.direct(testFiles, run);
+      if (split.here.length === 0) return remoteTier(split.there, run);
       // D19.2: the repository's readers first, while the tier holds its local permits.
-      const own = await runHere(split.here, run, "repository");
+      const own = await localHost.run(split.here, run, "repository");
       // A `squeal stop` starts no further part: its files stay queued (D10, task 001-367).
       if (run.stop?.aborted === true) return own;
       // B3: its setup failure stands; the rest of the tier runs in a later one.
-      if (own.startupFailure !== undefined) return deferredTo(own, there);
+      if (own.startupFailure !== undefined) return deferredTo(own, split.there);
       return merge([
         { adapter: { name: "here" }, report: own },
-        { adapter: { name: `remote ${target}` }, report: await remoteTier(there, run) },
+        { adapter: { name: `remote ${target}` }, report: await remoteTier(split.there, run) },
       ]);
     },
     busy,
