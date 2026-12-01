@@ -9,7 +9,7 @@ import {
 } from "../../../src/harness/antigravity/hooks.js";
 import { MESSAGE_CAP_CHARS } from "../../../src/harness/antigravity/output.js";
 import type { AntigravityHookResult } from "../../../src/harness/antigravity/run.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { PRIMER } from "../../../src/harness/shared/primer.js";
 import { outsideGit } from "../bundle-helpers.js";
 import { type SquealRepo, SUBTRACTS, squealRepo } from "../helpers.js";
@@ -24,7 +24,7 @@ import {
 /* Spec 024 goals 1 to 3 and 5 on the handlers, from the fixtures of `antigravity` 1.5.14. */
 
 const SILENT: AntigravityHookResult = { stdout: "", stderr: "" };
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 
 const hook = (r: SquealRepo, name: AntigravityHookName, fixture: string, overrides: object = {}) =>
   runAntigravityHook(name, antigravityRecorded(fixture, r.root, overrides), deps);
@@ -186,7 +186,7 @@ describe("errors (goal 7)", () => {
   it("emit empty stdout when a handler throws, and say why only under SQUEAL_HOOK_DEBUG", async () => {
     const r = await inTurn();
     r.apply(r.fail(), r.pass(SUBTRACTS));
-    const throwing: HookDeps = {
+    const throwing: AdapterHookDeps = {
       ...deps,
       writer: () => {
         throw new Error("boom");

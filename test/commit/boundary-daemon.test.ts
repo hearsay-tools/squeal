@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { readCommitReports } from "../../src/core/commit/store.js";
 import { startDaemon } from "../../src/core/daemon/daemon.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -45,7 +45,7 @@ describe("the tool boundary right after a commit, with a real daemon (019-29)", 
       files: { "squeal.config.json": `${JSON.stringify({ ...CODE_OFF, ...CHECKS })}\n` },
     });
     onTestFinished(repo.cleanup);
-    const deps: HookDeps = { env: repo.env, ensureDaemon: async () => "alive" };
+    const deps: AdapterHookDeps = { env: repo.env, ensureDaemon: async () => "alive" };
     const daemon = await startDaemon({ root: repo.root, env: repo.env });
     if ("reason" in daemon) throw new Error(daemon.message);
     onTestFinished(async () => {

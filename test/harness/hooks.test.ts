@@ -4,7 +4,7 @@ import { formatDelta, formatRegistration } from "../../src/core/delivery/format.
 import { createStatusBuilder } from "../../src/core/status/snapshot.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { PRIMER } from "../../src/harness/shared/primer.js";
 import { codeOff } from "../helpers/policy.js";
 import {
@@ -19,7 +19,7 @@ import {
 
 const SILENT: HookResult = { stdout: "", stderr: "", exitCode: 0 };
 
-function deps(overrides: Partial<HookDeps> = {}): HookDeps {
+function deps(overrides: Partial<AdapterHookDeps> = {}): AdapterHookDeps {
   return { env: {}, ensureDaemon: async () => "alive", ...overrides };
 }
 

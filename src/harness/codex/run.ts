@@ -1,7 +1,8 @@
-import type { HookDeps } from "../shared/hook.js";
+import { type AdapterHookDeps, withHarness } from "../shared/hook.js";
 import { forgetRoot, sessionLocation } from "../shared/session-root.js";
 import type { CodexHandler } from "./hook.js";
 import { isUnservedThread, parseCodexInput } from "./input.js";
+import { CODEX_TRAITS } from "./traits.js";
 
 /** What one Codex hook process writes. It always exits 0. */
 export interface CodexHookResult {
@@ -30,22 +31,23 @@ export async function runCodexHandler(
   name: string,
   handler: CodexHandler,
   stdin: string,
-  deps: HookDeps,
+  deps: AdapterHookDeps,
 ): Promise<CodexHookResult> {
+  const resolved = withHarness(deps, CODEX_TRAITS);
   try {
     const input = parseCodexInput(stdin);
     if (input === null || isUnservedThread(input)) return SILENT;
     const start = name === "session-start" || name === "subagent-start";
-    const location = sessionLocation(input, start, deps.sessionRoots);
+    const location = sessionLocation(input, start, resolved.sessionRoots);
     if (location === null) return SILENT;
-    if (name === "session-end") forgetRoot(input, deps.sessionRoots);
-    const output = await handler(input, location, deps);
-    if (name === "subagent-stop" && !blocks(output)) forgetRoot(input, deps.sessionRoots);
+    if (name === "session-end") forgetRoot(input, resolved.sessionRoots);
+    const output = await handler(input, location, resolved);
+    if (name === "subagent-stop" && !blocks(output)) forgetRoot(input, resolved.sessionRoots);
     return output === null ? SILENT : { stdout: JSON.stringify(output), stderr: "" };
   } catch (error) {
     // Row 011-288: a report its output no longer carries stays owed.
-    deps.handOff?.abandon();
-    if (deps.env.SQUEAL_HOOK_DEBUG === "1") {
+    resolved.handOff?.abandon();
+    if (resolved.env.SQUEAL_HOOK_DEBUG === "1") {
       return { ...SILENT, stderr: `squeal codex ${name} hook: ${String(error)}\n` };
     }
     return SILENT;

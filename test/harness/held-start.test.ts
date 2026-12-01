@@ -8,7 +8,7 @@ import { lockFileFor } from "../../src/core/store/paths.js";
 import type { AbsolutePath, WorktreeId } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { holdStart } from "../helpers/start-mark.js";
 import { codexRecorded } from "./codex/helpers.js";
 import { recorded, squealRepo } from "./helpers.js";
@@ -37,7 +37,7 @@ async function afterHeartbeat(record: "cleared" | "stale") {
   r.apply(r.pass());
   let clock = T;
   const spawns: string[] = [];
-  const deps = (boundary: string): HookDeps => ({
+  const deps = (boundary: string): AdapterHookDeps => ({
     env: {},
     now: () => clock,
     ensureDaemon: async () => {
@@ -45,7 +45,7 @@ async function afterHeartbeat(record: "cleared" | "stale") {
       return "spawned";
     },
   });
-  const alive: HookDeps = { env: {}, now: () => clock, ensureDaemon: async () => "alive" };
+  const alive: AdapterHookDeps = { env: {}, now: () => clock, ensureDaemon: async () => "alive" };
   await runHook("session-start", recorded("session-start", r.root), alive);
   await runCodexHook("session-start", codexRecorded("exec", "session-start", r.root), alive);
   r.daemon("stale", T - 60_000);

@@ -6,7 +6,7 @@ import { isCodeStoreOpenFailure, openCodeStore } from "../../../src/core/code/st
 import type { CodeStore } from "../../../src/core/code/store/types.js";
 import { startDaemon } from "../../../src/core/daemon/daemon.js";
 import { runHook } from "../../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -82,7 +82,7 @@ describe("a change made while no daemon ran, end to end (lessons round 1, P2)", 
       },
     });
     onTestFinished(repo.cleanup);
-    const deps: HookDeps = { env: repo.env, ensureDaemon: async () => "alive" };
+    const deps: AdapterHookDeps = { env: repo.env, ensureDaemon: async () => "alive" };
 
     const first = await daemon(repo);
     await waitFor(() => countedAt(repo, 20), 60_000, "branchy counted at 20");

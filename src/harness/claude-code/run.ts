@@ -1,8 +1,9 @@
 import { locate } from "../shared/context.js";
-import type { HookDeps } from "../shared/hook.js";
+import { type AdapterHookDeps, withHarness } from "../shared/hook.js";
 import { forgetRoot, sessionLocation } from "../shared/session-root.js";
 import type { Handler } from "./hook.js";
 import { parseHookInput } from "./input.js";
+import { CLAUDE_CODE_TRAITS } from "./traits.js";
 
 export interface HookResult {
   readonly stdout: string;
@@ -32,18 +33,20 @@ export async function runHandler(
   name: string,
   handler: Handler,
   stdin: string,
-  deps: HookDeps,
+  deps: AdapterHookDeps,
 ): Promise<HookResult> {
+  const resolved = withHarness(deps, CLAUDE_CODE_TRAITS);
   try {
     const input = parseHookInput(stdin);
     if (input === null) return SILENT;
     const location =
-      sessionLocation(input, name === "session-start", deps.sessionRoots) ?? projectDir(name, deps);
+      sessionLocation(input, name === "session-start", resolved.sessionRoots) ??
+      projectDir(name, resolved);
     if (location === null) return SILENT;
-    if (name === "session-end") forgetRoot(input, deps.sessionRoots);
-    const outcome = await handler(input, location, deps);
+    if (name === "session-end") forgetRoot(input, resolved.sessionRoots);
+    const outcome = await handler(input, location, resolved);
     if (input.hook_event_name === "SubagentStop" && !blocks(outcome?.output)) {
-      forgetRoot(input, deps.sessionRoots);
+      forgetRoot(input, resolved.sessionRoots);
     }
     if (outcome === null) return SILENT;
     return {
@@ -53,8 +56,8 @@ export async function runHandler(
     };
   } catch (error) {
     // Row 011-288: a report its output no longer carries stays owed.
-    deps.handOff?.abandon();
-    if (deps.env.SQUEAL_HOOK_DEBUG === "1") {
+    resolved.handOff?.abandon();
+    if (resolved.env.SQUEAL_HOOK_DEBUG === "1") {
       return { ...SILENT, stderr: `squeal ${name} hook: ${String(error)}\n` };
     }
     return SILENT;
@@ -66,7 +69,7 @@ function blocks(output: object | undefined): boolean {
   return output !== undefined && "decision" in output && output.decision === "block";
 }
 
-function projectDir(name: string, deps: HookDeps) {
+function projectDir(name: string, deps: AdapterHookDeps) {
   const dir = deps.env.CLAUDE_PROJECT_DIR;
   return PROJECT_DIR_FALLBACK.has(name) && dir !== undefined && dir !== "" ? locate(dir) : null;
 }

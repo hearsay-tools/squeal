@@ -16,6 +16,7 @@ import { storePaths } from "../../src/core/store/paths.js";
 import type { EpochMs } from "../../src/core/types/common.js";
 import type { DaemonRequest } from "../../src/core/types/daemon.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
 import { openContext } from "../../src/harness/shared/context.js";
 import { ensure } from "../../src/harness/shared/ensure.js";
 import type { HookDeps } from "../../src/harness/shared/hook.js";
@@ -100,6 +101,7 @@ function recording(clock: () => number) {
   const calls: EnsureDaemonOptions[] = [];
   const deps: HookDeps = {
     env: {},
+    harness: CLAUDE_CODE_TRAITS,
     cli: "/plugin/dist/cli/squeal.mjs",
     squealVersion: HOOK,
     now: () => clock() as EpochMs,

@@ -7,7 +7,7 @@ import { readHeader } from "../../src/core/state/header.js";
 import type { HarnessProcess } from "../../src/core/types/store-records.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { findHarnessProcess } from "../../src/harness/shared/harness-process.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded } from "../harness/helpers.js";
 import { runMissingConfig } from "../helpers/baseline.js";
 import {
@@ -59,7 +59,7 @@ function harness(): ChildProcess & { pid: number } {
   return child as ChildProcess & { pid: number };
 }
 
-function deps(repo: FixtureRepo, process: () => HarnessProcess | null): HookDeps {
+function deps(repo: FixtureRepo, process: () => HarnessProcess | null): AdapterHookDeps {
   return { env: repo.env, ensureDaemon: async () => "alive", harnessProcess: process };
 }
 
@@ -69,7 +69,7 @@ const sessions = (repo: FixtureRepo) =>
     store.consumers.list(repo.worktreeId).map((r) => r.consumer.sessionId),
   );
 
-async function start(repo: FixtureRepo, sessionId: string, d: HookDeps, source = "startup") {
+async function start(repo: FixtureRepo, sessionId: string, d: AdapterHookDeps, source = "startup") {
   await runHook(
     "session-start",
     recorded("session-start", repo.root, { session_id: sessionId, source }),
@@ -77,7 +77,7 @@ async function start(repo: FixtureRepo, sessionId: string, d: HookDeps, source =
   );
 }
 
-async function end(repo: FixtureRepo, sessionId: string, d: HookDeps) {
+async function end(repo: FixtureRepo, sessionId: string, d: AdapterHookDeps) {
   await runHook("session-end", recorded("session-end", repo.root, { session_id: sessionId }), d);
 }
 

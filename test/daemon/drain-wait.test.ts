@@ -7,7 +7,7 @@ import { slotFiles } from "../../src/core/slow/slot-files.js";
 import { readSlowActivity } from "../../src/core/slow/state.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { findHarnessProcess } from "../../src/harness/shared/harness-process.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded } from "../harness/helpers.js";
 import {
   daemonSuite,
@@ -74,7 +74,7 @@ it("holds until released", async () => {
 
 const self = () => findHarnessProcess({ ppid: process.pid });
 
-function deps(repo: FixtureRepo): HookDeps {
+function deps(repo: FixtureRepo): AdapterHookDeps {
   return { env: repo.env, ensureDaemon: async () => "alive", harnessProcess: self };
 }
 

@@ -3,7 +3,7 @@ import { harnessOf, type ProcStat, pidNamespace } from "../../src/core/delivery/
 import type { HarnessProcess } from "../../src/core/types/store-records.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { findHarnessProcess } from "../../src/harness/shared/harness-process.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded, SESSION, SUBAGENT, squealRepo } from "./helpers.js";
 
 /*
@@ -91,7 +91,7 @@ describe("findHarnessProcess", () => {
 
 describe("a registration records its harness process", () => {
   const HARNESS: HarnessProcess = { pid: 4242, startTime: 99, pidNamespace: "pid:[1]" };
-  const deps = (overrides: Partial<HookDeps> = {}): HookDeps => ({
+  const deps = (overrides: Partial<AdapterHookDeps> = {}): AdapterHookDeps => ({
     env: {},
     ensureDaemon: async () => "alive",
     harnessProcess: () => HARNESS,

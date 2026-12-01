@@ -1,6 +1,7 @@
-import type { HookDeps } from "../../shared/hook.js";
+import { type HookDeps, withHarness } from "../../shared/hook.js";
 import { waitIdle } from "../../shared/waiter.js";
 import type { Handler } from "../hook.js";
+import { CLAUDE_CODE_TRAITS } from "../traits.js";
 
 /**
  * The waiter's `asyncRewake` hook timeout in hooks.json, seconds. Spec 001
@@ -31,6 +32,11 @@ export function isInteractive(env: HookDeps["env"]): boolean {
  */
 export const waiter: Handler = async (input, location, deps) => {
   if (input.agent_id !== undefined || !isInteractive(deps.env)) return null;
-  const text = await waitIdle(input, location, deps, deps.waiterTimeoutMs ?? WAITER_TIMEOUT_MS);
+  const text = await waitIdle(
+    input,
+    location,
+    withHarness(deps, CLAUDE_CODE_TRAITS),
+    deps.waiterTimeoutMs ?? WAITER_TIMEOUT_MS,
+  );
   return text === null ? null : { stderr: text, exitCode: 2 };
 };

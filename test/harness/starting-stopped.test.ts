@@ -9,7 +9,7 @@ import { lockFileFor } from "../../src/core/store/paths.js";
 import { utcTimeText } from "../../src/core/text.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded, squealRepo } from "./helpers.js";
 import { holdStart, newWorktree, T, text } from "./starting-fixture.js";
 
@@ -146,7 +146,7 @@ async function restedWorktree() {
   markRest(r.store, r.worktreeId, (T + 500) as EpochMs);
   let clock = T + 500;
   const spawns: number[] = [];
-  const deps: HookDeps = {
+  const deps: AdapterHookDeps = {
     env: {},
     now: () => clock,
     ensureDaemon: async () => {

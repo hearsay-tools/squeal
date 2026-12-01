@@ -7,7 +7,7 @@ import { testCommandDenied } from "../../src/core/delivery/test-command-denied.j
 import { omittedTestFilesMetaKey } from "../../src/core/scheduler/omitted-test-files.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { HandOff, writeThenCommit } from "../../src/harness/shared/hand-off.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { countWrites, type ServedWrites, serveWrites } from "./daemon-writes-helpers.js";
 import { recorded, type SquealRepo, SUBAGENT, squealRepo } from "./helpers.js";
 
@@ -25,15 +25,19 @@ afterEach(async () => {
   for (const s of served.splice(0)) await s.close();
 });
 
-const deps = (overrides: Partial<HookDeps> = {}): HookDeps => ({
+const deps = (overrides: Partial<AdapterHookDeps> = {}): AdapterHookDeps => ({
   env: {},
   ensureDaemon: async () => "alive",
   harnessProcess: () => null,
   ...overrides,
 });
 
-const hook = (r: SquealRepo, name: string, overrides: object = {}, extra: Partial<HookDeps> = {}) =>
-  runHook(name as never, recorded(name, r.root, overrides), deps(extra));
+const hook = (
+  r: SquealRepo,
+  name: string,
+  overrides: object = {},
+  extra: Partial<AdapterHookDeps> = {},
+) => runHook(name as never, recorded(name, r.root, overrides), deps(extra));
 
 /** A repository with one passing check and no code features, its daemon serving in this process. */
 async function serving(): Promise<{ r: SquealRepo; daemon: ServedWrites }> {

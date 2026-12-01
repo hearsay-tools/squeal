@@ -4,7 +4,7 @@ import {
   type AntigravityHookName,
   runAntigravityHook,
 } from "../../../src/harness/antigravity/hooks.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { FILE, type SquealRepo, SUBTRACTS, squealRepo } from "../helpers.js";
 import { landSlow, SLOW_FILE, deps as slowDeps, slowKey, turnOf } from "../stop-slow-helpers.js";
 import { antigravityRecorded, injected } from "./helpers.js";
@@ -14,7 +14,7 @@ import { antigravityRecorded, injected } from "./helpers.js";
  * the continuation loop guard, and the sequential `stop` then `stop-slow`.
  */
 
-const deps: HookDeps = slowDeps;
+const deps: AdapterHookDeps = slowDeps;
 const hook = (r: SquealRepo, name: AntigravityHookName, fixture: string, overrides: object = {}) =>
   runAntigravityHook(name, antigravityRecorded(fixture, r.root, overrides), deps);
 

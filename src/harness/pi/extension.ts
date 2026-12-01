@@ -3,6 +3,7 @@ import type { CustomMessageEntryDraft } from "@earendil-works/pi-coding-agent";
 import type { PiApi, PiContext, PiCustomMessage } from "./api.js";
 import { createDeliveryHost, type DeliveryHost, type PendingWait } from "./host.js";
 import type { PiAnswers, PiRequest, PiSession } from "./protocol.js";
+import { PI_TRAITS } from "./traits.js";
 
 /** Spec 009 D4: the deadline of `session_start`, `turn_end`, `tool_call` and `before_agent_start`. */
 export const EVENT_DEADLINE_MS = 2_000;
@@ -33,10 +34,8 @@ export const CUSTOM_TYPE = "squeal";
 export const PRIMER_SECTION = "squeal";
 export const PRIMER_SECTION_CAP_CHARS = 8_000;
 
-/** Pi's tools that change no file (research, events 3): a batch of only these edited nothing. */
-const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(["read", "grep", "find", "ls"]);
-/** The calls `tool_call` asks the worker about: the writers, and `bash` for 005 D8. */
-const ASKED_TOOLS: ReadonlySet<string> = new Set(["edit", "write", "bash"]);
+/** The calls `tool_call` asks the worker about: the writers, and the shell tool for 005 D8. */
+const ASKED_TOOLS: ReadonlySet<string> = new Set([...PI_TRAITS.editTools, PI_TRAITS.shellTool]);
 /** D5: the modes that stay open after a run, where an idle agent can be woken. */
 const WAKE_MODES: ReadonlySet<string> = new Set(["tui", "rpc"]);
 
@@ -233,7 +232,7 @@ export function squealExtension(
     pi.on("turn_end", async (event, ctx) => {
       const tools = event.toolResults.map((result) => result.toolName);
       if (tools.length === 0) return undefined;
-      const edited = tools.some((name) => !READ_ONLY_TOOLS.has(name));
+      const edited = tools.some((name) => !PI_TRAITS.readOnlyTools.has(name));
       // A consumer that registers here hears the primer unless the run's system prompt has it.
       const request: About<"boundary"> = {
         kind: "boundary",

@@ -6,6 +6,7 @@ import type { EnsureDaemonOptions } from "../../../src/core/daemon/ensure.js";
 import { worktreeIdFor } from "../../../src/core/fs/git-layout.js";
 import { runCodexHook } from "../../../src/harness/codex/hooks.js";
 import { keepOnSpawn, registeredSkillLine } from "../../../src/harness/codex/kept.js";
+import { CODEX_TRAITS } from "../../../src/harness/codex/traits.js";
 import type { HookDeps } from "../../../src/harness/shared/hook.js";
 import { primer } from "../../../src/harness/shared/primer.js";
 import { tempDir } from "../../store/helpers.js";
@@ -56,6 +57,7 @@ function fixture(version = V) {
   const spawned: Options[] = [];
   const deps: HookDeps = {
     env: { PLUGIN_ROOT: root, PLUGIN_DATA: data },
+    harness: CODEX_TRAITS,
     cli: cache,
     squealVersion: version,
     ensureDaemon: (_root, options) => {

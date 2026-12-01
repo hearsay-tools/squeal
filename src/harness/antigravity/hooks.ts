@@ -1,4 +1,4 @@
-import type { HookDeps } from "../shared/hook.js";
+import type { AdapterHookDeps } from "../shared/hook.js";
 import { preInvocation, preToolUse, sessionStart, stop, stopSlowTier } from "./handlers.js";
 import { type AntigravityHookResult, runAntigravityHandler } from "./run.js";
 
@@ -20,7 +20,7 @@ export type AntigravityHookName = keyof typeof ANTIGRAVITY_HOOKS;
 export function runAntigravityHook(
   name: AntigravityHookName,
   stdin: string,
-  deps: HookDeps,
+  deps: AdapterHookDeps,
 ): Promise<AntigravityHookResult> {
   return runAntigravityHandler(name, ANTIGRAVITY_HOOKS[name], stdin, deps);
 }

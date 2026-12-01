@@ -1,5 +1,5 @@
 import type { HookLocation } from "../shared/context.js";
-import type { HookDeps } from "../shared/hook.js";
+import type { AdapterHookDeps } from "../shared/hook.js";
 import type { CodexHookInput } from "./input.js";
 
 /**
@@ -9,5 +9,5 @@ import type { CodexHookInput } from "./input.js";
 export type CodexHandler = (
   input: CodexHookInput,
   location: HookLocation,
-  deps: HookDeps,
+  deps: AdapterHookDeps,
 ) => Promise<object | null>;

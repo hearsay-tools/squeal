@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { statusCommand } from "../../../src/cli/status-command.js";
 import { codexCommand } from "../../../src/harness/codex/command.js";
 import { type CodexHookName, runCodexHook } from "../../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { primer } from "../../../src/harness/shared/primer.js";
 import { liveSocket, runBundle, runtimeDir } from "../bundle-helpers.js";
 import { hookText, type SquealRepo, SUBTRACTS, squealRepo } from "../helpers.js";
@@ -61,7 +61,7 @@ describe("codexCommand", () => {
 describe("Codex hook texts name the command they are given", () => {
   const command = 'node "/opt/codex/plugins/squeal/dist/cli/squeal.mjs"';
   /** Every header's checkpoint line without a checkpoint at the current revision (defect 27). */
-  const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive", command };
+  const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive", command };
   const IN_SESSION = sessionOf("exec", "session-start");
   const text = async (r: SquealRepo, name: CodexHookName, fixture: string, over: object = {}) => {
     const out = await runCodexHook(

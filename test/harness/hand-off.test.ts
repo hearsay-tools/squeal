@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { type Consumer, MAIN_AGENT } from "../../src/core/types/delivery.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { tempDir } from "../store/helpers.js";
 import { codexRecorded } from "./codex/helpers.js";
 import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
@@ -24,7 +24,7 @@ import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const ENTRY = fileURLToPath(new URL("./child/hand-off-hook.ts", import.meta.url));
 const TRANSITION = "PASS -> FAIL";
-const deps = (): HookDeps => ({ env: {}, ensureDaemon: async () => "alive" });
+const deps = (): AdapterHookDeps => ({ env: {}, ensureDaemon: async () => "alive" });
 
 interface Harness {
   readonly name: "claude" | "codex";

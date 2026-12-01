@@ -16,9 +16,6 @@ import type { PiSession, RunAnswer, SettleAnswer } from "./protocol.js";
 
 const consumerInput = (session: PiSession) => ({ session_id: session.sessionId });
 
-/** Pi's file writers (research, events 3): what `interrupt.onRegression` blocks. */
-export const PI_EDIT_TOOLS: ReadonlySet<string> = new Set(["edit", "write"]);
-
 const SILENT_RUN: RunAnswer = { primer: null, news: null };
 
 /**
@@ -35,7 +32,7 @@ export async function startRun(session: PiSession, deps: PiDeps): Promise<RunAns
   const answer = await withContext(consumerInput(session), location, deps, async (opened) => {
     // Review 0.1.546 B1: a registration this worker handed is not owed again.
     const context = await entered(opened, deps);
-    const section = primer(deps.command, { skill: deps.skill });
+    const section = primer(deps.command, { skill: deps.harness.skill });
     // Row 005-117: the prompt's news, as 001's prompt registers; the primer is `section`.
     return { primer: section, news: await turnNews(context, location, deps, { register: true }) };
   });
@@ -54,7 +51,7 @@ export async function toolCall(
 ): Promise<string | null> {
   const location = locate(call.cwd);
   if (location === null) return null;
-  const edit = PI_EDIT_TOOLS.has(call.toolName);
+  const edit = deps.harness.editTools.has(call.toolName);
   const policy = readPolicy(location.root);
   // The shared recognizer knows the shell tool by Claude Code's and Codex's name.
   const testCommand =
@@ -83,14 +80,14 @@ export async function toolCall(
  * `agent_before_settle`, 002's Stop with `stop_hook_active` false (the
  * extension asks once per run): the news or the policy block to continue the
  * run with, or `null` when Stop was silent and so ended the turn. Pi has no
- * waiting Stop entry, so slow files are this Stop's whatever the policy:
- * `stopWaitRuns` finds no Pi entry ever recorded.
+ * waiting Stop entry (`waitingStop: null`), so slow files are this Stop's
+ * whatever the policy.
  */
 export async function settle(session: PiSession, deps: HookDeps): Promise<SettleAnswer> {
   const location = locate(session.cwd);
   if (location === null) return { report: null };
   const outcome = await stopTurn(
-    { ...consumerInput(session), stopHookActive: false, harness: "pi" },
+    { ...consumerInput(session), stopHookActive: false },
     location,
     deps,
   );

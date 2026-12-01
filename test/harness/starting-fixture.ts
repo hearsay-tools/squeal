@@ -8,7 +8,7 @@ import { lockFileFor } from "../../src/core/store/paths.js";
 import type { AbsolutePath, WorktreeId } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { holdStart as holdLockedStart } from "../helpers/start-mark.js";
 import { recorded, squealRepo } from "./helpers.js";
 
@@ -38,7 +38,7 @@ export async function newWorktree(row: "none" | "cleared" = "none") {
   else r.daemon("none");
   let clock = T;
   const spawns: number[] = [];
-  const deps: HookDeps = {
+  const deps: AdapterHookDeps = {
     env: {},
     now: () => clock,
     ensureDaemon: async () => {

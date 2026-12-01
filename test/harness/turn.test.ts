@@ -3,7 +3,7 @@ import { readTurn } from "../../src/core/delivery/turn.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { check, result, setKey } from "../state/helpers.js";
 import { hookText as context, recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
@@ -21,7 +21,7 @@ const INTERACTIVE = { CLAUDE_CODE_SESSION_ATTENDED: "1", CLAUDE_CODE_ENTRYPOINT:
 /** Far longer than a waiter takes to see a result (it polls every 10 ms here). */
 const QUIET_MS = 400;
 
-const deps = (overrides: Partial<HookDeps> = {}): HookDeps => ({
+const deps = (overrides: Partial<AdapterHookDeps> = {}): AdapterHookDeps => ({
   env: INTERACTIVE,
   ensureDaemon: async () => "alive",
   pollIntervalMs: 10,

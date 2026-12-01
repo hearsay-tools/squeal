@@ -11,7 +11,7 @@ import { daemonIncarnation } from "../../src/core/types/daemon.js";
 import type { DaemonRecord } from "../../src/core/types/store-records.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { hookText, recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
 /*
@@ -31,7 +31,7 @@ const NO_RESULT = "any change this call made has no result.";
 const EDIT = { tool_calls: [{ tool_name: "Edit", tool_input: {}, tool_use_id: "toolu_01A" }] };
 
 /** A hook whose ensure could neither reach nor start a daemon: no CLI, or a daemon that does not answer. */
-const unavailable = (now: EpochMs = T): HookDeps => ({
+const unavailable = (now: EpochMs = T): AdapterHookDeps => ({
   env: {},
   cli: "/plugin/dist/cli/squeal.mjs",
   now: () => now,

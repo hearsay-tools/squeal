@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
 import { holdCommand, holdMerge } from "./hold-fixture.js";
 
@@ -13,7 +13,7 @@ import { holdCommand, holdMerge } from "./hold-fixture.js";
  * tool boundary, since at Stop it waits for one (row 011-215).
  */
 
-const deps = (overrides: Partial<HookDeps> = {}): HookDeps => ({
+const deps = (overrides: Partial<AdapterHookDeps> = {}): AdapterHookDeps => ({
   env: {},
   ensureDaemon: async () => "alive",
   ...overrides,

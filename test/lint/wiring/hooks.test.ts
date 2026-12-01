@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runHook } from "../../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { recorded } from "../../harness/helpers.js";
 import { hookedRepo } from "./rig.js";
 
@@ -11,7 +11,7 @@ import { hookedRepo } from "./rig.js";
  * session registered. The real lint pass writes the store.
  */
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 
 /** A repository whose `lint` policy is `lint`, with `files` linted once at revision 1. */
 async function hooked(files: Record<string, string>, lint: object) {

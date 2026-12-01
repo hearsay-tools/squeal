@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { owedRegistration } from "../../src/core/delivery/registration-owed.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { HandOff } from "../../src/harness/shared/hand-off.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { PRIMER } from "../../src/harness/shared/primer.js";
 import { hookText as context, recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
@@ -14,7 +14,7 @@ import { hookText as context, recorded, type SquealRepo, squealRepo } from "./he
  * whose output was written.
  */
 
-const deps = (handOff?: HandOff): HookDeps => ({
+const deps = (handOff?: HandOff): AdapterHookDeps => ({
   env: {},
   ensureDaemon: async () => "alive",
   ...(handOff === undefined ? {} : { handOff }),

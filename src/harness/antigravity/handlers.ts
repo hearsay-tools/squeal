@@ -2,7 +2,7 @@ import { readPolicy } from "../../core/daemon/policy.js";
 import { usesSqueal } from "../shared/context.js";
 import { deliver } from "../shared/deliver.js";
 import { denyCurrentTestCommand, denyOnRegression, testCommandOf } from "../shared/deny.js";
-import { withContext } from "../shared/hook.js";
+import { withContext, withHarness } from "../shared/hook.js";
 import { submitPrompt } from "../shared/prompt.js";
 import { startSession } from "../shared/session.js";
 import { stopTurn } from "../shared/stop.js";
@@ -11,6 +11,7 @@ import type { AntigravityHandler } from "./hook.js";
 import type { AntigravityHookInput } from "./input.js";
 import { keepAntigravityVersion, registeredSkillLine, skillLine } from "./kept.js";
 import { continueTurn, deny, injectSystemMessage } from "./output.js";
+import { ANTIGRAVITY_TRAITS } from "./traits.js";
 
 /*
  * The Antigravity hooks of spec 024 D3 on the shared hook code (D5). A
@@ -19,15 +20,6 @@ import { continueTurn, deny, injectSystemMessage } from "./output.js";
  */
 
 const consumerOf = (input: AntigravityHookInput) => ({ session_id: input.conversationId });
-
-/** The file writers of the CLI and of the App and IDE (D3): what `interrupt.onRegression` denies. */
-export const EDIT_TOOLS: ReadonlySet<string> = new Set([
-  "write_file",
-  "edit_file",
-  "write_to_file",
-  "replace_file_content",
-  "multi_replace_file_content",
-]);
 
 /**
  * D3's Stop guards: a turn an abort, an error or a limit ended
@@ -46,7 +38,8 @@ function stopGuarded(input: AntigravityHookInput): boolean {
  * header, the copy's skill line and the primer.
  */
 export const sessionStart: AntigravityHandler = async (input, location, deps) => {
-  const kept = usesSqueal(location) ? keepAntigravityVersion(deps) : deps;
+  const resolved = withHarness(deps, ANTIGRAVITY_TRAITS);
+  const kept = usesSqueal(location) ? keepAntigravityVersion(resolved) : resolved;
   const text = await startSession({ ...consumerOf(input), source: "startup" }, location, kept);
   return text === null ? null : injectSystemMessage(text, kept.command, skillLine(kept));
 };
@@ -61,15 +54,16 @@ export const sessionStart: AntigravityHandler = async (input, location, deps) =>
  * skill (`registeredSkillLine`).
  */
 export const preInvocation: AntigravityHandler = async (input, location, deps) => {
+  const resolved = withHarness(deps, ANTIGRAVITY_TRAITS);
   const text =
     (input.invocationNum ?? 0) === 0
-      ? await submitPrompt(consumerOf(input), location, deps, { register: true })
-      : await withContext(consumerOf(input), location, deps, (context) =>
-          deliver(context, deps, true),
+      ? await submitPrompt(consumerOf(input), location, resolved, { register: true })
+      : await withContext(consumerOf(input), location, resolved, (context) =>
+          deliver(context, resolved, true),
         );
   return text === null
     ? null
-    : injectSystemMessage(text, deps.command, registeredSkillLine(text, deps));
+    : injectSystemMessage(text, resolved.command, registeredSkillLine(text, resolved));
 };
 
 /**
@@ -82,6 +76,7 @@ export const preInvocation: AntigravityHandler = async (input, location, deps) =
  * allows it.
  */
 export const preToolUse: AntigravityHandler = (input, location, deps) => {
+  const resolved = withHarness(deps, ANTIGRAVITY_TRAITS);
   const policy = readPolicy(location.root);
   const toolName = input.toolName ?? "";
   const testCommand =
@@ -92,17 +87,17 @@ export const preToolUse: AntigravityHandler = (input, location, deps) => {
           ...(input.command === undefined ? {} : { command: input.command }),
         })
       : null;
-  return withContext(consumerOf(input), location, deps, async (context) => {
+  return withContext(consumerOf(input), location, resolved, async (context) => {
     const reason =
       (await denyOnRegression(context, policy, {
-        edit: EDIT_TOOLS.has(toolName),
+        edit: resolved.harness.editTools.has(toolName),
         toolName: toolName === "" ? "tool" : toolName,
-        command: deps.command,
+        command: resolved.command,
       })) ??
       (testCommand === null
         ? null
-        : await denyCurrentTestCommand(context, testCommand, (deps.now ?? Date.now)()));
-    return reason === null ? null : deny(reason, deps.command);
+        : await denyCurrentTestCommand(context, testCommand, (resolved.now ?? Date.now)()));
+    return reason === null ? null : deny(reason, resolved.command);
   });
 };
 
@@ -113,11 +108,12 @@ export const preToolUse: AntigravityHandler = (input, location, deps) => {
  * `stop-slow`. After a continuation (`executionNum` > 0, or
  * `continuationActive`) it runs `quiet`: no news, only a hold for the checks
  * Stop requires while the turn has holds left. Silent, it ends the turn and
- * hands the required checks to `stop-slow` (`stopRules` for `antigravity`).
+ * hands the required checks to `stop-slow` (`stopRules` for Antigravity's traits).
  */
 export const stop: AntigravityHandler = async (input, location, deps) => {
+  const resolved = withHarness(deps, ANTIGRAVITY_TRAITS);
   if (stopGuarded(input)) {
-    await withContext(consumerOf(input), location, deps, async (context) => {
+    await withContext(consumerOf(input), location, resolved, async (context) => {
       await context.delivery.endTurn(context.consumer);
       return null;
     });
@@ -128,14 +124,13 @@ export const stop: AntigravityHandler = async (input, location, deps) => {
     {
       ...consumerOf(input),
       stopHookActive: active,
-      harness: "antigravity",
       ...(active ? { quiet: true } : {}),
     },
     location,
-    deps,
+    resolved,
   );
   if (outcome === null) return null;
-  return continueTurn("block" in outcome ? outcome.block : outcome.news, deps.command);
+  return continueTurn("block" in outcome ? outcome.block : outcome.news, resolved.command);
 };
 
 /**
@@ -145,6 +140,7 @@ export const stop: AntigravityHandler = async (input, location, deps) => {
  */
 export const stopSlowTier: AntigravityHandler = async (input, location, deps) => {
   if (stopGuarded(input)) return null;
-  const reason = await stopSlow({ ...consumerOf(input), harness: "antigravity" }, location, deps);
-  return reason === null ? null : continueTurn(reason, deps.command);
+  const resolved = withHarness(deps, ANTIGRAVITY_TRAITS);
+  const reason = await stopSlow(consumerOf(input), location, resolved);
+  return reason === null ? null : continueTurn(reason, resolved.command);
 };

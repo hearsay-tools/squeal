@@ -3,7 +3,7 @@ import { recordRefinedApplied } from "../../../src/core/scheduler/refined.js";
 import { type Consumer, MAIN_AGENT } from "../../../src/core/types/delivery.js";
 import type { PolicyFile } from "../../../src/core/types/policy.js";
 import { runCodexHook } from "../../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { rootKey, sessionRootFiles } from "../../../src/harness/shared/session-root.js";
 import { tempDir } from "../../store/helpers.js";
 import type { SquealRepo } from "../helpers.js";
@@ -36,10 +36,10 @@ const KEY = rootKey({ session_id: String(START.session_id), agent_id: String(STA
 /** Hook deps that keep each thread's root between hooks, as the bundles do. */
 function rooted() {
   const roots = sessionRootFiles({ XDG_RUNTIME_DIR: tempDir("squeal-codex-subagent-stop-") });
-  return { roots, deps: { ...deps, sessionRoots: roots } satisfies HookDeps };
+  return { roots, deps: { ...deps, sessionRoots: roots } satisfies AdapterHookDeps };
 }
 
-const subagentStop = (r: SquealRepo, overrides: object = {}, hookDeps: HookDeps = deps) =>
+const subagentStop = (r: SquealRepo, overrides: object = {}, hookDeps: AdapterHookDeps = deps) =>
   runCodexHook(
     "subagent-stop",
     codexRecorded("exec", "subagent-stop", r.root, overrides),
@@ -53,7 +53,7 @@ const subagentStop = (r: SquealRepo, overrides: object = {}, hookDeps: HookDeps 
  */
 async function withSubagent(
   stop: NonNullable<PolicyFile["stop"]>,
-  hookDeps: HookDeps = deps,
+  hookDeps: AdapterHookDeps = deps,
   edited = false,
 ): Promise<SquealRepo> {
   if (CODEX === undefined) throw new Error("no codex harness");
@@ -134,7 +134,7 @@ describe("Codex SubagentStop without a block (row 019-05)", () => {
     if (CODEX === undefined) throw new Error("no codex harness");
     const r = await repo(CODEX, { requireSlowSuite: true }, false);
     let ensured = 0;
-    const counting: HookDeps = {
+    const counting: AdapterHookDeps = {
       ...deps,
       ensureDaemon: async () => {
         ensured++;

@@ -8,7 +8,7 @@ import type { TestFileRef } from "../../src/core/types/keys.js";
 import { worktreeMetaKey } from "../../src/core/types/store.js";
 import { CONSUMER_EXPIRY_MS } from "../../src/core/types/store-records.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { fitUncovered, UNCOVERED_LINE_CAP_CHARS } from "../../src/harness/shared/uncovered-edit.js";
 import { check } from "../state/helpers.js";
 import { hookText as context, FILE, recorded, type SquealRepo, squealRepo } from "./helpers.js";
@@ -19,7 +19,7 @@ import { hookText as context, FILE, recorded, type SquealRepo, squealRepo } from
  * that ends and comes back, B3 paths too long for the cap.
  */
 
-const alive: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const alive: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const OTHER_SESSION = "0b6c1f7e-3f43-4d2a-9a51-2c1b0e5a7d90";
 
 const told = (paths: string, it = "it") =>

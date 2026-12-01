@@ -97,11 +97,8 @@ export async function toolBoundary(
   const location = locate(session.cwd);
   if (location === null) return null;
   // Review 0.1.546 B1: a registration this worker handed is not owed again.
-  return withContext(consumerInput(session), location, deps, async (context) =>
-    deliver(
-      await entered(context, deps),
-      { ...deps, registrationPrimer: session.primed !== true },
-      edited,
-    ),
+  const boundaryDeps: HookDeps = session.primed === true ? deps : { ...deps, unprimedRun: true };
+  return withContext(consumerInput(session), location, boundaryDeps, async (context) =>
+    deliver(await entered(context, deps), boundaryDeps, edited),
   );
 }

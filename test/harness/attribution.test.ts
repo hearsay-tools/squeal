@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { markScanned } from "../../src/core/daemon/bootstrapped.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { result } from "../state/helpers.js";
 import {
   ADDS,
@@ -21,7 +21,7 @@ import {
 
 const INTERACTIVE = { CLAUDE_CODE_SESSION_ATTENDED: "1", CLAUDE_CODE_ENTRYPOINT: "cli" };
 
-function deps(overrides: Partial<HookDeps> = {}): HookDeps {
+function deps(overrides: Partial<AdapterHookDeps> = {}): AdapterHookDeps {
   return { env: INTERACTIVE, ensureDaemon: async () => "alive", ...overrides };
 }
 
@@ -94,7 +94,7 @@ describe("SessionStart after spawning a daemon", () => {
   function spawning(
     r: SquealRepo,
     { heartbeatMs = 20, scanMs = 150, scanned = [] as string[], startedAt = 2 } = {},
-  ): HookDeps {
+  ): AdapterHookDeps {
     return deps({
       ensureDaemon: async () => {
         setTimeout(() => {

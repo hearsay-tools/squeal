@@ -5,7 +5,7 @@ import { isCodeStoreOpenFailure, openCodeStore } from "../../../src/core/code/st
 import type { CodeStore } from "../../../src/core/code/store/types.js";
 import type { CodeKnownState, FunctionCount } from "../../../src/core/types/code.js";
 import { runHook } from "../../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { recorded, type SquealRepo, squealRepo } from "../../harness/helpers.js";
 import { ON } from "../helpers.js";
 import { codeState, codeTransition, fn, fnCheck, putFile } from "./helpers.js";
@@ -16,7 +16,7 @@ import { codeState, codeTransition, fn, fnCheck, putFile } from "./helpers.js";
  * its 2 s timeout. Here 20,000 functions, 500 of them over the threshold.
  */
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const FILES = 1_000;
 const PER_FILE = 20;
 const BOUND_MS = 300;

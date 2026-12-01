@@ -67,6 +67,6 @@ describe("the start message (row 005-128)", () => {
 
   it("is told by OpenCode's deps that its harness has no skill", () => {
     const deps = bridgeDeps(new URL("file:///pkg/dist/hooks/after.mjs"), { worktree: "/", pid: 1 });
-    expect(deps.skill).toBe(false);
+    expect(deps.harness.skill).toBe(false);
   });
 });

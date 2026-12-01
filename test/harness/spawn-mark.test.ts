@@ -6,6 +6,7 @@ import { daemonStart, spawnMarkFor } from "../../src/core/presence/marks.js";
 import { lockFileFor } from "../../src/core/store/paths.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../../src/core/types/common.js";
 import type { EnsureDaemonResult } from "../../src/core/types/daemon.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
 import { ensure } from "../../src/harness/shared/ensure.js";
 import type { HookDeps } from "../../src/harness/shared/hook.js";
 import { squealRepo } from "./helpers.js";
@@ -28,6 +29,7 @@ function hookAt(ensured: EnsureDaemonResult) {
   const asked: EnsureDaemonOptions[] = [];
   const deps: HookDeps = {
     env: {},
+    harness: CLAUDE_CODE_TRAITS,
     now: () => AT,
     ensureDaemon: async (_root, options) => {
       asked.push(options ?? {});

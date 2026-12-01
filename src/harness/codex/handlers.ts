@@ -2,7 +2,7 @@ import { readPolicy } from "../../core/daemon/policy.js";
 import { usesSqueal } from "../shared/context.js";
 import { deliver } from "../shared/deliver.js";
 import { denyCurrentTestCommand, denyOnRegression, testCommandOf } from "../shared/deny.js";
-import { withContext } from "../shared/hook.js";
+import { withContext, withHarness } from "../shared/hook.js";
 import { submitPrompt } from "../shared/prompt.js";
 import { endSession, startSession } from "../shared/session.js";
 import { stopTurn } from "../shared/stop.js";
@@ -11,6 +11,7 @@ import type { CodexHandler } from "./hook.js";
 import type { CodexHookInput } from "./input.js";
 import { keepCodexVersion, registeredSkillLine, skillLine } from "./kept.js";
 import { additionalContext, block, deny } from "./output.js";
+import { CODEX_TRAITS } from "./traits.js";
 
 /*
  * The Codex hooks of spec 002 D3 on the shared hook code (D5). A consumer is
@@ -33,7 +34,8 @@ function sessionSource(input: CodexHookInput): { source?: string } {
  * copy; register, inject the header, the copy's skill line and the primer.
  */
 export const sessionStart: CodexHandler = async (input, location, deps) => {
-  const kept = usesSqueal(location) ? keepCodexVersion(deps) : deps;
+  const resolved = withHarness(deps, CODEX_TRAITS);
+  const kept = usesSqueal(location) ? keepCodexVersion(resolved) : resolved;
   const text = await startSession({ ...input, ...sessionSource(input) }, location, kept);
   return text === null
     ? null
@@ -48,10 +50,16 @@ export const sessionStart: CodexHandler = async (input, location, deps) => {
  * the kept skill (`registeredSkillLine`, row 005-83).
  */
 export const userPromptSubmit: CodexHandler = async (input, location, deps) => {
-  const text = await submitPrompt(input, location, deps, { register: true });
+  const resolved = withHarness(deps, CODEX_TRAITS);
+  const text = await submitPrompt(input, location, resolved, { register: true });
   return text === null
     ? null
-    : additionalContext("UserPromptSubmit", text, deps.command, registeredSkillLine(text, deps));
+    : additionalContext(
+        "UserPromptSubmit",
+        text,
+        resolved.command,
+        registeredSkillLine(text, resolved),
+      );
 };
 
 /**
@@ -65,23 +73,24 @@ export const userPromptSubmit: CodexHandler = async (input, location, deps) => {
  * before the store opens.
  */
 export const preToolUse: CodexHandler = (input, location, deps) => {
+  const resolved = withHarness(deps, CODEX_TRAITS);
   const policy = readPolicy(location.root);
   const testCommand = testCommandOf(location, policy, {
     toolName: input.tool_name ?? "",
     cwd: input.cwd,
     ...(input.command === undefined ? {} : { command: input.command }),
   });
-  return withContext(input, location, deps, async (context) => {
+  return withContext(input, location, resolved, async (context) => {
     const reason =
       (await denyOnRegression(context, policy, {
-        edit: input.tool_name === "apply_patch",
+        edit: resolved.harness.editTools.has(input.tool_name ?? ""),
         toolName: input.tool_name ?? "tool",
-        command: deps.command,
+        command: resolved.command,
       })) ??
       (testCommand === null
         ? null
-        : await denyCurrentTestCommand(context, testCommand, (deps.now ?? Date.now)()));
-    return reason === null ? null : deny(reason, deps.command);
+        : await denyCurrentTestCommand(context, testCommand, (resolved.now ?? Date.now)()));
+    return reason === null ? null : deny(reason, resolved.command);
   });
 };
 
@@ -91,13 +100,20 @@ export const preToolUse: CodexHandler = (input, location, deps) => {
  * nothing undelivered. A registration names the kept skill
  * (`registeredSkillLine`, row 005-83).
  */
-export const postToolUse: CodexHandler = (input, location, deps) =>
-  withContext(input, location, deps, async (context) => {
-    const text = await deliver(context, deps);
+export const postToolUse: CodexHandler = (input, location, deps) => {
+  const resolved = withHarness(deps, CODEX_TRAITS);
+  return withContext(input, location, resolved, async (context) => {
+    const text = await deliver(context, resolved);
     return text === null
       ? null
-      : additionalContext("PostToolUse", text, deps.command, registeredSkillLine(text, deps));
+      : additionalContext(
+          "PostToolUse",
+          text,
+          resolved.command,
+          registeredSkillLine(text, resolved),
+        );
   });
+};
 
 /**
  * Stop speaks only with news, as a `block` whose reason is the report: Stop
@@ -109,14 +125,15 @@ export const postToolUse: CodexHandler = (input, location, deps) =>
  * D4 step 3, row 019-14); the turn it ends is handed to the waiting entry.
  */
 export const stop: CodexHandler = async (input, location, deps) => {
+  const resolved = withHarness(deps, CODEX_TRAITS);
   const active = input.stop_hook_active === true;
   const outcome = await stopTurn(
-    { ...input, stopHookActive: active, harness: "codex", ...(active ? { quiet: true } : {}) },
+    { ...input, stopHookActive: active, ...(active ? { quiet: true } : {}) },
     location,
-    deps,
+    resolved,
   );
   if (outcome === null) return null;
-  return block("block" in outcome ? outcome.block : outcome.news, deps.command);
+  return block("block" in outcome ? outcome.block : outcome.news, resolved.command);
 };
 
 /**
@@ -125,8 +142,9 @@ export const stop: CodexHandler = async (input, location, deps) => {
  * with its reason; silent otherwise.
  */
 export const stopSlowTier: CodexHandler = async (input, location, deps) => {
-  const reason = await stopSlow({ ...input, harness: "codex" }, location, deps);
-  return reason === null ? null : block(reason, deps.command);
+  const resolved = withHarness(deps, CODEX_TRAITS);
+  const reason = await stopSlow(input, location, resolved);
+  return reason === null ? null : block(reason, resolved.command);
 };
 
 /**
@@ -138,14 +156,20 @@ export const stopSlowTier: CodexHandler = async (input, location, deps) => {
  */
 export const subagentStart: CodexHandler = async (input, location, deps) => {
   if (input.agent_id === undefined) return null;
+  const resolved = withHarness(deps, CODEX_TRAITS);
   const text = await startSession(
     { session_id: input.session_id, agent_id: input.agent_id },
     location,
-    deps,
+    resolved,
   );
   return text === null
     ? null
-    : additionalContext("SubagentStart", text, deps.command, registeredSkillLine(text, deps));
+    : additionalContext(
+        "SubagentStart",
+        text,
+        resolved.command,
+        registeredSkillLine(text, resolved),
+      );
 };
 
 /**
@@ -162,12 +186,13 @@ export const subagentStart: CodexHandler = async (input, location, deps) => {
  */
 export const subagentStop: CodexHandler = async (input, location, deps) => {
   if (input.agent_id === undefined) return null;
+  const resolved = withHarness(deps, CODEX_TRAITS);
   const outcome = await stopTurn(
-    { ...input, stopHookActive: input.stop_hook_active === true, harness: "codex" },
+    { ...input, stopHookActive: input.stop_hook_active === true },
     location,
-    deps,
+    resolved,
   );
-  return outcome !== null && "block" in outcome ? block(outcome.block, deps.command) : null;
+  return outcome !== null && "block" in outcome ? block(outcome.block, resolved.command) : null;
 };
 
 /**
@@ -175,7 +200,7 @@ export const subagentStop: CodexHandler = async (input, location, deps) => {
  * follows the interrupted call. One store write, within its 1 to 3 s clamp.
  */
 export const interrupt: CodexHandler = (input, location, deps) =>
-  withContext(input, location, deps, async (context) => {
+  withContext(input, location, withHarness(deps, CODEX_TRAITS), async (context) => {
     await context.delivery.endTurn(context.consumer);
     return null;
   });
@@ -190,6 +215,6 @@ export const interrupt: CodexHandler = (input, location, deps) =>
  * `resume` SessionStart of the session there, or by daemon expiry (001 D10).
  */
 export const sessionEnd: CodexHandler = async (input, location, deps) => {
-  await endSession(input, [location], deps);
+  await endSession(input, [location], withHarness(deps, CODEX_TRAITS));
   return null;
 };

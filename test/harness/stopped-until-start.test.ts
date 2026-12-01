@@ -5,7 +5,7 @@ import { clearStoppedMark, leaveStoppedMark, stopTree } from "../../src/cli/stop
 import { readStop } from "../../src/core/presence/stored.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { noDaemonLine } from "../cli/stop-lines.js";
 import { git } from "../hash/git-repo.js";
 import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
@@ -28,11 +28,11 @@ afterEach(() => {
 
 type Boundary = "post-tool-batch" | "stop" | "session-start" | "user-prompt-submit";
 
-const hook = (r: SquealRepo, name: Boundary, deps: HookDeps, cwd = r.root, overrides = {}) =>
+const hook = (r: SquealRepo, name: Boundary, deps: AdapterHookDeps, cwd = r.root, overrides = {}) =>
   runHook(name, recorded(name, cwd, overrides), deps);
 
 /** SubagentStop, which Claude Code's `stop` hook takes. */
-const subagentStop = (r: SquealRepo, deps: HookDeps) =>
+const subagentStop = (r: SquealRepo, deps: AdapterHookDeps) =>
   runHook("stop", recorded("subagent-stop", r.root), deps);
 
 /**

@@ -5,7 +5,7 @@ import { omittedTestFilesMetaKey } from "../../../src/core/scheduler/omitted-tes
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import { runHook } from "../../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../../src/harness/claude-code/run.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { check, result, setKey } from "../../state/helpers.js";
 import { recorded, type SquealRepo, squealRepo } from "../helpers.js";
 
@@ -17,7 +17,7 @@ import { recorded, type SquealRepo, squealRepo } from "../helpers.js";
  */
 
 const SILENT: HookResult = { stdout: "", stderr: "", exitCode: 0 };
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const A: TestFileRef = { project: "svc", path: "svc/tests/test_a.py" };
 const B: TestFileRef = { project: "svc", path: "svc/tests/unit/test_b.py" };
 const POLICY = {

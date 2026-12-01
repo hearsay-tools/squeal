@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { PRIMER } from "../../src/harness/shared/primer.js";
 import {
   hookText as context,
@@ -30,7 +30,7 @@ const POLL_MS = 10;
  */
 function hangingStart(r: SquealRepo, source: string) {
   const start = hangingEnsure();
-  const deps: HookDeps = {
+  const deps: AdapterHookDeps = {
     env: {},
     cli: "/plugin/dist/cli/squeal.mjs",
     ensureDaemon: start.ensureDaemon,

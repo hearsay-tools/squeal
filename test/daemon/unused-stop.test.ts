@@ -5,7 +5,7 @@ import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
 import { readHeader } from "../../src/core/state/header.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { findHarnessProcess } from "../../src/harness/shared/harness-process.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { sessionRootFiles } from "../../src/harness/shared/session-root.js";
 import { recorded, SUBAGENT } from "../harness/helpers.js";
 import { git } from "../hash/git-repo.js";
@@ -54,7 +54,7 @@ const LOOKUP_ONLY = {
 const SILENT = { stdout: "", stderr: "", exitCode: 0 };
 const self = () => findHarnessProcess({ ppid: process.pid });
 
-function deps(repo: FixtureRepo): HookDeps {
+function deps(repo: FixtureRepo): AdapterHookDeps {
   return {
     env: repo.env,
     cli: suite.cli,

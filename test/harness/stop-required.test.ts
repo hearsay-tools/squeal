@@ -7,7 +7,7 @@ import { recordRefinedApplied } from "../../src/core/scheduler/refined.js";
 import type { CheckGroup } from "../../src/core/types/check-groups.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY, type PolicyFile } from "../../src/core/types/policy.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { FILE, type SquealRepo } from "./helpers.js";
 import {
   decision,
@@ -113,7 +113,7 @@ describe.each(HARNESSES)("Stop for every group it waits for, $name (019 D4)", (h
     const r = await repo(harness, { requireSlowSuite: true, slowWaitMs: 1_800_000 });
     let fake = 0;
     let landedAt: number | null = null;
-    const fast: HookDeps = {
+    const fast: AdapterHookDeps = {
       ...deps,
       // 100 s per read of the wait's clock; the file lands once 700 s have passed.
       monotonicNow: () => {
@@ -134,7 +134,7 @@ describe.each(HARNESSES)("Stop for every group it waits for, $name (019 D4)", (h
   it("on a fast clock, blocks only at its own bound past 600 s, naming the time waited", async () => {
     const r = await repo(harness, { requireSlowSuite: true, slowWaitMs: 1_800_000 });
     let fake = 0;
-    const fast: HookDeps = { ...deps, monotonicNow: () => (fake += 100_000) };
+    const fast: AdapterHookDeps = { ...deps, monotonicNow: () => (fake += 100_000) };
     const out = await stopThenWait(harness, r, () => {}, fast);
     expect(out.waiting.decision).toBe("block");
     expect(out.waiting.reason).toMatch(

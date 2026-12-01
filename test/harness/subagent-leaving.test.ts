@@ -9,7 +9,7 @@ import { slot } from "../../src/core/delivery/slots.js";
 import { storePaths } from "../../src/core/store/paths.js";
 import { LEAVING_GRACE_MS } from "../../src/core/types/store-records.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { fixedStatus } from "../delivery/fakes.js";
 import { FILE } from "../state/helpers.js";
 import { recorded, type SquealRepo, SUBAGENT, squealRepo } from "./helpers.js";
@@ -24,7 +24,7 @@ import { recorded, type SquealRepo, SUBAGENT, squealRepo } from "./helpers.js";
 
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const runner = fileURLToPath(new URL("./child/run-hook.ts", import.meta.url));
-const deps = (): HookDeps => ({ env: {}, ensureDaemon: async () => "alive" });
+const deps = (): AdapterHookDeps => ({ env: {}, ensureDaemon: async () => "alive" });
 
 const marked = (r: SquealRepo) =>
   leavingMarks(r.store, r.worktreeId).get(slot(r.consumer(SUBAGENT)));

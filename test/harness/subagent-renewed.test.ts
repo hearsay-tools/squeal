@@ -7,7 +7,7 @@ import { readTurn, resumeTurn, startTurn } from "../../src/core/delivery/turn.js
 import { storePaths } from "../../src/core/store/paths.js";
 import { LEAVING_GRACE_MS } from "../../src/core/types/store-records.js";
 import { type HookName, runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { fixedStatus } from "../delivery/fakes.js";
 import { recorded, type SquealRepo, SUBAGENT, squealRepo } from "./helpers.js";
 
@@ -19,7 +19,7 @@ import { recorded, type SquealRepo, SUBAGENT, squealRepo } from "./helpers.js";
  * now clear the mark, in the transaction that registers or resumes it.
  */
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const CHILD = { agent_id: SUBAGENT, agent_type: "general-purpose" };
 const BASH = { tool_name: "Bash", tool_input: { command: "sleep 15" } };
 const READ = { tool_name: "Read", tool_input: { file_path: "/repo/src/math.ts" } };

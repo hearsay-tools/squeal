@@ -7,6 +7,7 @@ import { claimHandoff, endHandoff } from "../../src/core/presence/events.js";
 import { readShortHandoff } from "../../src/core/presence/stored.js";
 import type { EpochMs } from "../../src/core/types/common.js";
 import type { DaemonRequest } from "../../src/core/types/daemon.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
 import { openContext } from "../../src/harness/shared/context.js";
 import { ensureIfStale } from "../../src/harness/shared/ensure.js";
 import type { HookDeps } from "../../src/harness/shared/hook.js";
@@ -120,6 +121,7 @@ function hookAt(): { calls: EnsureDaemonOptions[]; deps: HookDeps } {
   const calls: EnsureDaemonOptions[] = [];
   const deps: HookDeps = {
     env: {},
+    harness: CLAUDE_CODE_TRAITS,
     cli: "/plugin/dist/cli/squeal.mjs",
     squealVersion: HOOK,
     harnessProcess: () => null,

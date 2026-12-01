@@ -13,7 +13,7 @@ import { readStatus } from "../../src/core/status/snapshot.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
 import type { EnsureDaemonResult } from "../../src/core/types/daemon.js";
 import type { DaemonLiveness } from "../../src/core/types/status.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { resume, stoppedItself, testPause } from "../e2e/restart-evidence.js";
 import { daemonSuite, delay, ping, SLOW, spawnCli, waitFor, withStore } from "./helpers.js";
 import { stepDownKit } from "./step-down-helpers.js";
@@ -127,7 +127,7 @@ describe.runIf(process.platform === "linux")(
       const ensured: EnsureDaemonResult[] = [];
       const real = hookDeps(repo, ensured);
       const lockWaits: number[] = [];
-      const deps: HookDeps = {
+      const deps: AdapterHookDeps = {
         ...real,
         ensureDaemon: (root, options) => {
           if (options.awaitLockMs !== undefined) lockWaits.push(options.awaitLockMs);

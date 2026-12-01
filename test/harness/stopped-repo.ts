@@ -4,7 +4,7 @@ import { type CliIo, main } from "../../src/cli/main.js";
 import type { EnsureDaemonOptions } from "../../src/core/daemon/ensure.js";
 import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { git, tempDir } from "../hash/git-repo.js";
 import type { FakeRepo } from "../status/helpers.js";
 import { hookText } from "./helpers.js";
@@ -51,7 +51,7 @@ export function commit(root: string, message: string): void {
  */
 export function recording(answer: "spawned" | "alive" = "spawned") {
   const calls: (EnsureDaemonOptions & { root: string })[] = [];
-  const deps: HookDeps = {
+  const deps: AdapterHookDeps = {
     env: {},
     cli: "/plugin/dist/cli/squeal.mjs",
     ensureDaemon: async (root, options) => {

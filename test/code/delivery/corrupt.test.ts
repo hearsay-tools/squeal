@@ -11,7 +11,7 @@ import { codeSource, withCode } from "../../../src/core/delivery/code-source.js"
 import { readStatus } from "../../../src/core/status/snapshot.js";
 import type { StatusSnapshot } from "../../../src/core/types/status.js";
 import { runHook } from "../../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { recorded, type SquealRepo, squealRepo } from "../../harness/helpers.js";
 import { ON } from "../helpers.js";
 import { codeState, fn, fnCheck, putFile, TIERS } from "./helpers.js";
@@ -22,7 +22,7 @@ import { codeState, fn, fnCheck, putFile, TIERS } from "./helpers.js";
  * registration, delivery and Stop stay as they are with the policy off.
  */
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const SELECT = fnCheck("selectTier");
 
 /** Overwrites the first byte of the `states` table's root page in the closed code store. */

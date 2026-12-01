@@ -2,14 +2,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDaemonServer } from "../../src/core/daemon/server.js";
-import type { StopWaitHarness } from "../../src/core/slow/stop-wait.js";
 import type { CheckMoment } from "../../src/core/types/check-groups.js";
 import { type AbsolutePath, PAYLOAD_SCHEMA_VERSION } from "../../src/core/types/common.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { codexRecorded } from "./codex/helpers.js";
 import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
 import { markStopWait } from "./stop-slow-helpers.js";
@@ -23,7 +22,7 @@ import { markStopWait } from "./stop-slow-helpers.js";
  * files pending are nudged for as slow files are (spec 019 D3, D4).
  */
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const SLOW_FILE: TestFileRef = { project: "", path: "src/slow.test.ts" };
 
 const cleanups: (() => unknown)[] = [];
@@ -32,7 +31,7 @@ afterEach(async () => {
 });
 
 interface Harness {
-  readonly name: Exclude<StopWaitHarness, "pi">;
+  readonly name: string;
   startTurn(r: SquealRepo): Promise<void>;
   stop(r: SquealRepo): Promise<{ readonly stdout: string }>;
 }

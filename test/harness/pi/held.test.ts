@@ -5,6 +5,7 @@ import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 import { createDeliveryHost } from "../../../src/harness/pi/host.js";
 import { startSession, toolBoundary } from "../../../src/harness/pi/session.js";
+import { PI_TRAITS } from "../../../src/harness/pi/traits.js";
 import { tempDir } from "../../store/helpers.js";
 import { SESSION, type SquealRepo, squealRepo } from "../helpers.js";
 
@@ -19,7 +20,7 @@ import { SESSION, type SquealRepo, squealRepo } from "../helpers.js";
 
 const TRANSITION = "PASS -> FAIL";
 const DEADLINE_MS = 2_000;
-const deps = { env: {}, ensureDaemon: async () => "alive" as const };
+const deps = { env: {}, harness: PI_TRAITS, ensureDaemon: async () => "alive" as const };
 
 /**
  * The real `serve`, its port wrapped: with `workerData.lose`, the first
@@ -28,9 +29,11 @@ const deps = { env: {}, ensureDaemon: async () => "alive" as const };
  */
 async function workerEntry(dir: string): Promise<string> {
   const serve = JSON.stringify(resolve("src/harness/pi/worker.ts"));
+  const traits = JSON.stringify(resolve("src/harness/pi/traits.ts"));
   const code = `
     import { writeFileSync } from "node:fs";
     import { parentPort, workerData } from "node:worker_threads";
+    import { PI_TRAITS } from ${traits};
     import { serve, verdictsOf } from ${serve};
     let lose = workerData.lose;
     const port = {
@@ -44,7 +47,7 @@ async function workerEntry(dir: string): Promise<string> {
         parentPort.postMessage(message);
       },
     };
-    serve(port, { env: {}, ensureDaemon: async () => "alive" }, verdictsOf(workerData));
+    serve(port, { env: {}, harness: PI_TRAITS, ensureDaemon: async () => "alive" }, verdictsOf(workerData));
   `;
   const outfile = join(dir, "worker.mjs");
   await build({

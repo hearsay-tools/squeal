@@ -5,7 +5,7 @@ import { ensureDaemon, probeDaemon } from "../../src/core/daemon/ensure.js";
 import { worktreeLiveness } from "../../src/core/presence/heartbeat.js";
 import { readStatus } from "../../src/core/status/snapshot.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import {
   daemonSuite,
   type FixtureRepo,
@@ -40,7 +40,11 @@ afterEach(() => {
 });
 
 /** A ready daemon on the fixture with nothing pending, and a registered main session. */
-async function served(): Promise<{ repo: FixtureRepo; daemon: SpawnedProcess; deps: HookDeps }> {
+async function served(): Promise<{
+  repo: FixtureRepo;
+  daemon: SpawnedProcess;
+  deps: AdapterHookDeps;
+}> {
   const repo = suite.fixture({ "squeal.config.json": runMissingConfig() });
   // Hooks find the socket in the environment they share with the daemon (spec 001 D1).
   vi.stubEnv("XDG_RUNTIME_DIR", repo.runtimeDir);
@@ -56,7 +60,7 @@ async function served(): Promise<{ repo: FixtureRepo; daemon: SpawnedProcess; de
     120_000,
     "no pending work",
   );
-  const deps: HookDeps = { env: {}, cli: suite.cli };
+  const deps: AdapterHookDeps = { env: {}, cli: suite.cli };
   await runHook("session-start", recorded("session-start", repo.root), deps);
   return { repo, daemon, deps };
 }
@@ -102,7 +106,7 @@ describe("a SIGSTOPped daemon (lessons, defect 22)", SLOW, () => {
 
   it("says at every boundary with an edit that the edit has no result, then recovers", async () => {
     const { repo, daemon, deps } = await served();
-    const hung: HookDeps = { ...deps, now: later };
+    const hung: AdapterHookDeps = { ...deps, now: later };
 
     try {
       await stop(daemon);

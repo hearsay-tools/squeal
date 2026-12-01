@@ -5,6 +5,7 @@ import type { EnsureDaemonOptions } from "../../../src/core/daemon/ensure.js";
 import { shellWord } from "../../../src/core/text.js";
 import { runAntigravityHook } from "../../../src/harness/antigravity/hooks.js";
 import { keepOnSpawn, registeredSkillLine } from "../../../src/harness/antigravity/kept.js";
+import { ANTIGRAVITY_TRAITS } from "../../../src/harness/antigravity/traits.js";
 import type { HookDeps } from "../../../src/harness/shared/hook.js";
 import { primer } from "../../../src/harness/shared/primer.js";
 import { tempDir } from "../../store/helpers.js";
@@ -50,6 +51,7 @@ function plugin(manifestVersion = V) {
   const spawned: Options[] = [];
   const deps: HookDeps = {
     env: { PLUGIN_ROOT: root, PLUGIN_DATA: data },
+    harness: ANTIGRAVITY_TRAITS,
     cli: join(root, "dist", "cli", "squeal.mjs"),
     command: `node --disable-warning=ExperimentalWarning ${shellWord(join(root, "dist/cli/squeal.mjs"))}`,
     squealVersion: V,

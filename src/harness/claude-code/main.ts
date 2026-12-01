@@ -5,6 +5,7 @@ import type { HookDeps } from "../shared/hook.js";
 import { sessionRootFiles } from "../shared/session-root.js";
 import type { Handler } from "./hook.js";
 import { runHandler } from "./run.js";
+import { CLAUDE_CODE_TRAITS } from "./traits.js";
 
 /**
  * Process wrapper of one bundled hook: stdin in, stdout and stderr out, exit
@@ -28,6 +29,7 @@ export async function runMain(
   const handOff = new HandOff();
   const result = await runHandler(name, handler, stdin, {
     env: process.env,
+    harness: CLAUDE_CODE_TRAITS,
     handOff,
     sessionRoots: sessionRootFiles(process.env),
     // Bundled, this module is dist/<hook>.mjs and the CLI dist/cli/squeal.mjs (review wave 3, B1).

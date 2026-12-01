@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { squealVersion } from "../../core/daemon/version.js";
 import { readLiveHeader } from "../../core/delivery/liveness.js";
 import { readStopHolds } from "../../core/delivery/turn.js";
-import { type StopWaitHarness, stopWaitRuns } from "../../core/slow/stop-wait.js";
+import { stopWaitRuns } from "../../core/slow/stop-wait.js";
 import { toKnownFailure } from "../../core/state/header.js";
 import { type StopRequired, stopRequired } from "../../core/state/required.js";
 import { readTransaction } from "../../core/store/store.js";
@@ -58,7 +58,7 @@ export interface StopRules {
 export function stopRules(
   context: HookContext,
   project: Policy,
-  input: { readonly stopHookActive: boolean; readonly harness: StopWaitHarness },
+  input: { readonly stopHookActive: boolean },
   deps: HookDeps,
 ): StopRules {
   const { store, consumer } = context;
@@ -67,9 +67,11 @@ export function stopRules(
   const main = consumer.agentId === MAIN_AGENT;
   const holds = budget(context, required, stopHookActive);
   const version = deps.squealVersion ?? squealVersion();
+  const waiting = deps.harness.waitingStop;
   const elsewhere =
     main &&
-    (input.harness === "antigravity" || stopWaitRuns(store, consumer, input.harness, version));
+    waiting !== null &&
+    (!waiting.recorded || stopWaitRuns(store, consumer, waiting.recordKey, version));
   const decides = holds !== null && !elsewhere;
   const others = othersBlock(project);
   // A lint group Stop requires may fail `lint.blocking`, which this entry holds for itself.
@@ -135,19 +137,20 @@ const STOP_RECORD_POLL_MS = 25;
  */
 export async function waitingEntryRecorded(
   context: HookContext,
-  harness: StopWaitHarness,
   deps: HookDeps,
   deadline: number,
 ): Promise<boolean> {
   const { store, consumer } = context;
-  // Pi has no waiting entry; Antigravity's needs no record (spec 024 D3, `stopRules`).
-  if (harness === "pi" || harness === "antigravity" || consumer.agentId !== MAIN_AGENT) {
+  const waiting = deps.harness.waitingStop;
+  if (waiting === null || !waiting.recorded || consumer.agentId !== MAIN_AGENT) {
     return false;
   }
   if (readStopHolds(store, consumer) > 0) return false;
   const version = deps.squealVersion ?? squealVersion();
   for (;;) {
-    if (readTransaction(store, () => stopWaitRuns(store, consumer, harness, version))) return true;
+    if (readTransaction(store, () => stopWaitRuns(store, consumer, waiting.recordKey, version))) {
+      return true;
+    }
     // Row 019-36: a prepared report holds the write lock, so the record cannot come meanwhile.
     if (context.prepared?.pending === true) return false;
     const left = deadline - performance.now();

@@ -1,5 +1,7 @@
+import { withHarness } from "../../shared/hook.js";
 import { submitPrompt } from "../../shared/prompt.js";
 import { additionalContext, type Handler } from "../hook.js";
+import { CLAUDE_CODE_TRAITS } from "../traits.js";
 import { isInteractive } from "./waiter.js";
 
 /**
@@ -11,6 +13,8 @@ import { isInteractive } from "./waiter.js";
  * waiter never runs there, so nothing expires it early.
  */
 export const userPromptSubmit: Handler = async (input, location, deps) => {
-  const text = await submitPrompt(input, location, deps, { register: isInteractive(deps.env) });
+  const text = await submitPrompt(input, location, withHarness(deps, CLAUDE_CODE_TRAITS), {
+    register: isInteractive(deps.env),
+  });
   return text === null ? null : additionalContext(input, text);
 };

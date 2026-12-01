@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { owedRegistration } from "../../src/core/delivery/registration-owed.js";
 import { storePaths } from "../../src/core/store/paths.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
+import { OPENCODE_TRAITS } from "../../src/harness/opencode/traits.js";
 import { type HookContext, type HookLocation, locate } from "../../src/harness/shared/context.js";
 import { type HookDeps, withContext } from "../../src/harness/shared/hook.js";
 import { registerAndHandOver } from "../../src/harness/shared/owed.js";
@@ -25,6 +27,7 @@ function setup(daemon: "none" | "alive" = "none") {
   const steps: Step[] = [];
   const deps: HookDeps = {
     env: {},
+    harness: CLAUDE_CODE_TRAITS,
     cli: "/plugin/dist/cli/squeal.mjs",
     ensureDaemon: async () => {
       steps.push("ensure");
@@ -76,13 +79,13 @@ describe("registerAndHandOver (row 005-117)", () => {
   });
 
   it("by default registers owing the harness's text, with the primer or without", async () => {
-    for (const registrationPrimer of [true, false]) {
+    for (const harness of [CLAUDE_CODE_TRAITS, OPENCODE_TRAITS]) {
       const { r, steps, deps: base } = setup();
-      const deps = { ...base, registrationPrimer };
+      const deps: HookDeps = { ...base, harness };
       const text = await inContext(r, deps, steps, (context, location) =>
         registerAndHandOver(context, location, deps, { register: { atStart: true } }),
       );
-      expect(text?.includes(PRIMER_OPENING)).toBe(registrationPrimer);
+      expect(text?.includes(PRIMER_OPENING)).toBe(harness.registrationPrimer);
       expect(steps).toEqual(["ensure", "sent"]);
       expect(owedRegistration(r.store, r.consumer())).toBeNull();
     }

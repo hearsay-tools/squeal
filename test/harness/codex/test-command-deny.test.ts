@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { testCommandDenied } from "../../../src/core/delivery/test-command-denied.js";
 import { omittedTestFilesMetaKey } from "../../../src/core/scheduler/omitted-test-files.js";
 import { runCodexHook } from "../../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { squealRepo } from "../helpers.js";
 import { codexRecorded, sessionOf } from "./helpers.js";
 
 /* Spec 005 D8 in Codex: the same one-time deny, from the `Bash` call's `tool_input.command`. */
 
 const command = 'node "/opt/codex/plugins/squeal/dist/cli/squeal.mjs"';
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive", command };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive", command };
 const IN_SESSION = sessionOf("exec", "session-start");
 
 describe("the one-time test-command deny in Codex (spec 005 D8)", () => {

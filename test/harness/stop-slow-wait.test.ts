@@ -6,7 +6,7 @@ import {
   stopWaitRuns,
 } from "../../src/core/slow/stop-wait.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded, type SquealRepo } from "./helpers.js";
 import {
   decision,
@@ -40,13 +40,13 @@ const OTHER_SESSION = "0b9a7c1e-5d2f-4e8a-9c3b-1f6d2e7a8b90";
 
 /** One registration time for two registrations: review wave 13ba B1 reused a production `Date.now`. */
 const AT = 1_791_909_041_203;
-const atDeps: HookDeps = { ...deps, now: () => AT };
+const atDeps: AdapterHookDeps = { ...deps, now: () => AT };
 
 /**
  * The waiting entry's elapsed clock (`monotonicNow`), standing at 0 until
  * `release`: its bound passes only after what the test does while it waits.
  */
-function heldBound(): { deps: HookDeps; release: () => void } {
+function heldBound(): { deps: AdapterHookDeps; release: () => void } {
   let from: number | null = null;
   return {
     deps: { ...deps, monotonicNow: () => (from === null ? 0 : performance.now() - from) },

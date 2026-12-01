@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { owedRegistration } from "../../../src/core/delivery/registration-owed.js";
 import { giveVerdict, type Verdict, verdictSlot } from "../../../src/harness/pi/host.js";
 import type { FromWorker, PiRequest, ToWorker } from "../../../src/harness/pi/protocol.js";
+import { PI_TRAITS } from "../../../src/harness/pi/traits.js";
 import { serve } from "../../../src/harness/pi/worker.js";
 import { type ServedWrites, serveWrites } from "../daemon-writes-helpers.js";
 import { SESSION, type SquealRepo, squealRepo } from "../helpers.js";
@@ -20,7 +21,7 @@ import { SESSION, type SquealRepo, squealRepo } from "../helpers.js";
  */
 
 const HEADER = "registered at revision";
-const deps = { env: {}, ensureDaemon: async () => "alive" as const };
+const deps = { env: {}, harness: PI_TRAITS, ensureDaemon: async () => "alive" as const };
 
 const served: ServedWrites[] = [];
 afterEach(async () => {

@@ -9,7 +9,7 @@ import { readCommitLine } from "../../src/core/state/groups.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -44,10 +44,10 @@ it("adds slowly", async () => {
 
 interface Hooks {
   readonly name: string;
-  start(root: string, deps: HookDeps): Promise<unknown>;
-  prompt(root: string, deps: HookDeps): Promise<unknown>;
-  boundary(root: string, deps: HookDeps): Promise<{ stdout: string }>;
-  stop(root: string, deps: HookDeps, active: boolean): Promise<{ stdout: string }>;
+  start(root: string, deps: AdapterHookDeps): Promise<unknown>;
+  prompt(root: string, deps: AdapterHookDeps): Promise<unknown>;
+  boundary(root: string, deps: AdapterHookDeps): Promise<{ stdout: string }>;
+  stop(root: string, deps: AdapterHookDeps, active: boolean): Promise<{ stdout: string }>;
 }
 
 const HOOKS: readonly Hooks[] = [
@@ -138,7 +138,7 @@ describe.each(HOOKS)(
         },
       });
       onTestFinished(repo.cleanup);
-      const deps: HookDeps = { env: repo.env, ensureDaemon: async () => "alive" };
+      const deps: AdapterHookDeps = { env: repo.env, ensureDaemon: async () => "alive" };
       const daemon = await startDaemon({ root: repo.root, env: repo.env });
       if ("reason" in daemon) throw new Error(daemon.message);
       onTestFinished(async () => {

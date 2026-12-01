@@ -2,12 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { createDelivery as CreateDelivery } from "../../src/core/delivery/delivery.js";
 import { readTurn } from "../../src/core/delivery/turn.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
-import type { StopWaitHarness } from "../../src/core/slow/stop-wait.js";
 import type { EndTurnOptions } from "../../src/core/types/delivery.js";
 import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { STOP_DECISIONS } from "../../src/harness/shared/stop.js";
 import { codexRecorded } from "./codex/helpers.js";
 import { FILE, recorded, type SquealRepo, squealRepo } from "./helpers.js";
@@ -43,10 +42,10 @@ vi.mock("../../src/core/delivery/delivery.js", async (importOriginal) => {
   return { ...original, createDelivery };
 });
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 
 interface Harness {
-  readonly name: StopWaitHarness;
+  readonly name: string;
   startTurn(r: SquealRepo): Promise<void>;
   stop(r: SquealRepo, overrides?: object): Promise<{ readonly stdout: string }>;
 }

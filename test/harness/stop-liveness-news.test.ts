@@ -10,7 +10,7 @@ import type { EpochMs } from "../../src/core/types/common.js";
 import type { DaemonRecord } from "../../src/core/types/store-records.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { codexRecorded } from "./codex/helpers.js";
 import { recorded, type SquealRepo, SUBTRACTS, squealRepo } from "./helpers.js";
 import { holdCommand, holdMerge } from "./hold-fixture.js";
@@ -25,7 +25,7 @@ import { holdCommand, holdMerge } from "./hold-fixture.js";
 
 const OLD = "0.1.295";
 const NEXT = "0.1.296";
-const deps: HookDeps = { env: {}, squealVersion: OLD, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, squealVersion: OLD, ensureDaemon: async () => "alive" };
 const ALL_OFF = {
   stop: {
     blockOnKnownFailures: false,
