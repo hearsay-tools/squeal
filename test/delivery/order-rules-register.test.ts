@@ -1,20 +1,21 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DaemonLock } from "../../src/core/daemon/lock.js";
+import { acquireDaemonLock, type DaemonLock } from "../../src/core/daemon/lock.js";
 import type { Life } from "../../src/core/daemon/terminate.js";
 import { createDelivery } from "../../src/core/delivery/delivery.js";
 import { isLeaving, markLeaving } from "../../src/core/delivery/leaving.js";
 import { owedRegistration } from "../../src/core/delivery/registration-owed.js";
 import { tellUncovered, uncoveredTold } from "../../src/core/delivery/uncovered.js";
 import { DAEMON_START_SLOW_MS } from "../../src/core/presence/heartbeat.js";
+import { markStart } from "../../src/core/presence/lock-events.js";
+import { startMarkFor } from "../../src/core/presence/marks.js";
 import { recordStopWait, stopWaitRuns } from "../../src/core/slow/stop-wait.js";
 import { lockFileFor } from "../../src/core/store/paths.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
 import type { Consumer } from "../../src/core/types/delivery.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
-import { holdStart } from "../helpers/start-mark.js";
 import { freshStore, setKey, WT } from "../state/helpers.js";
 import { fixedStatus, liveDaemon } from "./fakes.js";
 
@@ -47,6 +48,14 @@ afterEach(() => {
   for (const lock of locks.splice(0)) lock.release();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+function holdStart(lockFile: AbsolutePath, at: number): DaemonLock {
+  const taken = acquireDaemonLock(lockFile);
+  if (taken === null) throw new Error("the lock is taken");
+  const lock = markStart(lockFile, taken);
+  utimesSync(startMarkFor(lockFile), at / 1000, at / 1000);
+  return lock;
+}
 
 function makeSetup() {
   const root = mkdtempSync(join(tmpdir(), "squeal-005-133-reg-"));
