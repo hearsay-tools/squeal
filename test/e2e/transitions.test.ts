@@ -51,9 +51,10 @@ describe.each(ALL_PLUGINS)("transitions on $boundary, $name", (plugin) => {
     expect(e.runs(e.main).some((r) => r.revision === same.revision)).toBe(true);
     const saw = await e.hook("post-tool-batch", e.main);
     expect(saw).toMatchObject({ code: 0, stderr: "" });
-    // Row 005-91 (c): titled by the edit line, no longer the revision alone.
+    // Row 005-91 (c): titled by the edit line, no longer the revision alone. Row 005-141:
+    // its file already ran, so the title says `affects` rather than `queued`.
     expect(saw.text).toMatch(
-      new RegExp(`^SQUEAL · your edit queued 1 test file at revision ${same.revision}\n`),
+      new RegExp(`^SQUEAL · your edit affects 1 test file at revision ${same.revision}\n`),
     );
     expect(saw.text).toContain(SAW_EDIT);
     expect(saw.text).toContain(RAN);
