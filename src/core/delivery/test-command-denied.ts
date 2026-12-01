@@ -24,6 +24,7 @@ export const testCommandDeniedRow = defineRow({
   clear: "if-present",
   end: { left: "row 005-138" },
   registration: { kept: "a deny holds until the session ends" },
+  tell: { as: "outside", writer: "the hook before a tool call" },
 });
 
 /** Whether `consumer` was denied a test command before. */

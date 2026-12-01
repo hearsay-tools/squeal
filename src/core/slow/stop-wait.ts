@@ -141,6 +141,7 @@ export const stopWaitRow = defineRow({
     at: "opened",
     next: () => CLEAR,
   },
+  tell: { as: "outside", writer: "the waiting Stop entry" },
 });
 
 /** Whether `harness`'s waiting entry ran for `consumer` at `version`. */

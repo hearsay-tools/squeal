@@ -226,6 +226,12 @@ export const revisionToldRow = defineRow({
   registration: {
     at: "headed",
     next: ({ header }) => header.revision,
+  tell: {
+    as: "header",
+    from: "live",
+    changed: () => null,
+    records: "spoken",
+    next: (header) => header.revision,
   },
 });
 

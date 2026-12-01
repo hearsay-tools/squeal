@@ -1,5 +1,6 @@
 import type { Delta } from "../../types/delivery.js";
 import type { StatusHeader } from "../../types/status.js";
+import type { Annotated } from "../attribution.js";
 import type { Carried, Heard, Silent, Spoken } from "./at-tell.js";
 import { readRow, writeRow } from "./io.js";
 import { SESSION_ROWS } from "./list.js";
@@ -21,7 +22,7 @@ function isSlotRow(row: ListedRow): row is AnySlotRow {
 /** Runs every `state` row's `heard` step in list order. */
 export function tellHeard(at: Heard, rows: readonly ListedRow[] = SESSION_ROWS): void {
   for (const row of rows) {
-    if (!isSlotRow(row) || row.tell?.as !== "state" || row.tell.heard === undefined) continue;
+    if (!isSlotRow(row) || row.tell.as !== "state" || row.tell.heard === undefined) continue;
     writeRow(
       at.store,
       at.consumer,
@@ -54,11 +55,11 @@ export function tellGated(
 ): Gated {
   const probed: Array<{
     readonly row: AnySlotRow;
-    readonly tell: Extract<NonNullable<AnySlotRow["tell"]>, { readonly as: "gated" }>;
+    readonly tell: Extract<AnySlotRow["tell"], { readonly as: "gated" }>;
     readonly change: unknown;
   }> = [];
   for (const row of rows) {
-    if (!isSlotRow(row) || row.tell?.as !== "gated") continue;
+    if (!isSlotRow(row) || row.tell.as !== "gated") continue;
     const change = row.tell.probe(at, () => readRow(at.store, at.consumer, row));
     if (change !== null) probed.push({ row, tell: row.tell, change });
   }
@@ -101,7 +102,7 @@ export const NO_NEWS: News = {
 export function readNews(at: Carried, rows: readonly ListedRow[] = SESSION_ROWS): News {
   const items = new Map<ListedRow, unknown>();
   for (const row of rows) {
-    if (!isSlotRow(row) || row.tell?.as !== "news") continue;
+    if (!isSlotRow(row) || row.tell.as !== "news") continue;
     const result = row.tell.probe(at, () => readRow(at.store, at.consumer, row));
     if (result === null) continue;
     if ("silently" in result) {
@@ -113,27 +114,10 @@ export function readNews(at: Carried, rows: readonly ListedRow[] = SESSION_ROWS)
   return items.size === 0 ? NO_NEWS : { any: true, items };
 }
 
-/** Records probed `news` items and collects their delta parts in list order. */
-export function tellNews(
-  at: Spoken,
-  news: News,
-  rows: readonly ListedRow[] = SESSION_ROWS,
-): Partial<Delta> {
-  if (!news.any) return {};
-  let parts: Partial<Delta> = {};
-  for (const row of rows) {
-    if (!isSlotRow(row) || row.tell?.as !== "news" || !news.items.has(row)) continue;
-    const item = news.items.get(row);
-    writeRow(at.store, at.consumer, row, row.tell.next(item, at));
-    parts = { ...parts, ...row.tell.part(item) };
-  }
-  return parts;
-}
-
 /** Runs every `state` row's `silent` step in list order. */
 export function tellSilent(at: Silent, rows: readonly ListedRow[] = SESSION_ROWS): void {
   for (const row of rows) {
-    if (!isSlotRow(row) || row.tell?.as !== "state" || row.tell.silent === undefined) continue;
+    if (!isSlotRow(row) || row.tell.as !== "state" || row.tell.silent === undefined) continue;
     writeRow(
       at.store,
       at.consumer,
@@ -146,7 +130,7 @@ export function tellSilent(at: Silent, rows: readonly ListedRow[] = SESSION_ROWS
 /** Runs every `state` row's `spoken` step in list order. */
 export function tellSpoken(at: Spoken, rows: readonly ListedRow[] = SESSION_ROWS): void {
   for (const row of rows) {
-    if (!isSlotRow(row) || row.tell?.as !== "state" || row.tell.spoken === undefined) continue;
+    if (!isSlotRow(row) || row.tell.as !== "state" || row.tell.spoken === undefined) continue;
     writeRow(
       at.store,
       at.consumer,
@@ -154,4 +138,61 @@ export function tellSpoken(at: Spoken, rows: readonly ListedRow[] = SESSION_ROWS
       row.tell.spoken(at, () => readRow(at.store, at.consumer, row)),
     );
   }
+}
+
+/** Result of `tellHeader`: the annotated entries, shown header, still-failing checks, and delta parts. */
+export interface HeaderTold {
+  readonly entries: Annotated["entries"];
+  readonly shown: StatusHeader;
+  readonly stillFailing: Annotated["stillFailing"];
+  readonly parts: Partial<Delta>;
+}
+
+function runHeaderRow(
+  at: Spoken,
+  row: AnySlotRow,
+  tell: Extract<AnySlotRow["tell"], { readonly as: "header" }>,
+  header: StatusHeader,
+): Partial<Delta> {
+  const change = tell.changed(header, () => readRow(at.store, at.consumer, row));
+  const write =
+    tell.records === "spoken" || (tell.records === "changed-or-stop" && at.stop) || change !== null;
+  if (write) writeRow(at.store, at.consumer, row, tell.next(header));
+  return change !== null && tell.part !== undefined ? tell.part(change, at) : {};
+}
+
+/**
+ * Records live-header rows, annotates the delivery against the live header,
+ * then records shown-header rows and probed news rows in list order.
+ */
+export function tellHeader(
+  at: Spoken,
+  live: () => StatusHeader,
+  annotate: (live: StatusHeader) => Annotated,
+  news: News,
+  rows: readonly ListedRow[] = SESSION_ROWS,
+): HeaderTold {
+  const liveHeader = live();
+  let parts: Partial<Delta> = {};
+  for (const row of rows) {
+    if (!isSlotRow(row) || row.tell.as !== "header" || row.tell.from !== "live") continue;
+    parts = { ...parts, ...runHeaderRow(at, row, row.tell, liveHeader) };
+  }
+  const annotated = annotate(liveHeader);
+  for (const row of rows) {
+    if (!isSlotRow(row)) continue;
+    if (row.tell.as === "header" && row.tell.from === "shown") {
+      parts = { ...parts, ...runHeaderRow(at, row, row.tell, annotated.header) };
+    } else if (row.tell.as === "news" && news.items.has(row)) {
+      const item = news.items.get(row);
+      writeRow(at.store, at.consumer, row, row.tell.next(item, at));
+      parts = { ...parts, ...row.tell.part(item) };
+    }
+  }
+  return {
+    entries: annotated.entries,
+    shown: annotated.header,
+    stillFailing: annotated.stillFailing,
+    parts,
+  };
 }

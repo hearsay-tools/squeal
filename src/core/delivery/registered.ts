@@ -124,6 +124,7 @@ export const registeredRow = defineRow({
     why: "park moves it into registeredLeft at a drop; left at the 12 hour expiry until row 005-138",
   },
   registration: { at: "take-up" },
+  tell: { as: "outside", writer: "registration take-up" },
 });
 
 export const registeredLeftRow = defineOwnRow({
@@ -136,6 +137,7 @@ export const registeredLeftRow = defineOwnRow({
     why: "the parked registration; outlives the session for 12 hours",
   },
   registration: { at: "take-up" },
+  tell: { as: "outside", writer: "park and take-up" },
 });
 
 /** `consumer`'s registration; `null` when none was recorded (0.1.9 or older, or 0.1.12 before the start scan). */

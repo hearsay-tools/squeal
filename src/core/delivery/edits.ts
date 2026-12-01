@@ -80,6 +80,7 @@ export const editsRow = defineRow({
       said: resumed?.said === true,
     }),
   },
+  tell: { as: "hand", step: "notes" },
 });
 
 function readState(store: Store, consumer: Consumer): EditState | null {

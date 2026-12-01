@@ -60,6 +60,7 @@ export const viewMarkRow = defineRow({
     at: "seeded",
     next: ({ mark, at }) => (mark === null ? CLEAR : { mark, at }),
   },
+  tell: { as: "hand", step: "plan" },
 });
 
 /** `consumer`'s mark; `null` when it has none or it is unreadable. */

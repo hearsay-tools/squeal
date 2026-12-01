@@ -31,6 +31,17 @@ export const countsOwedRow = defineRow({
   registration: {
     at: "headed",
     next: ({ header }) => (owed(header) ? true : CLEAR),
+  tell: {
+    as: "header",
+    from: "shown",
+    changed: (header, told) => (!owed(header) && told() ? true : null),
+    records: "changed",
+    next: () => CLEAR,
+    part: (_change, at) => {
+      const root = at.store.worktrees.get(at.consumer.worktreeId)?.root;
+      const lookupOnly = root !== undefined && readPolicy(root).baseline.onStart === "lookup-only";
+      return { countsOwed: { lookupOnly } };
+    },
   },
 });
 

@@ -30,6 +30,7 @@ export const uncoveredToldRow = defineRow({
     next: ({ resumed }) =>
       resumed === null ? KEEP : resumed.uncovered.length > 0 ? resumed.uncovered : CLEAR,
   },
+  tell: { as: "outside", writer: "the hook after an edit" },
 });
 
 /**

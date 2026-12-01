@@ -106,6 +106,7 @@ export const harnessProcessRow = defineRow({
     at: "closing",
     next: ({ harnessProcess }) => harnessProcess?.() ?? CLEAR,
   },
+  tell: { as: "outside", writer: "registration" },
 });
 
 /** Records the process `consumer` registered from; `null` forgets it. Call inside a transaction. */

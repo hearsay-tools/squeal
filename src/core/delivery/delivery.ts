@@ -39,7 +39,6 @@ import { loaderCounts } from "./closure.js";
 import { tellCode } from "./code-deliver.js";
 import { codeSeenUpTo } from "./code-since.js";
 import type { CodeSource } from "./code-source.js";
-import { payCounts } from "./counts-owed.js";
 import { type DeltaPlan, isBaselineEntry, planDelta, restrictPlan } from "./delta.js";
 import { type Boundary, type EditNotes, editNotes, editTold, tellEdits } from "./edits.js";
 import { drop } from "./expiry.js";
@@ -49,7 +48,6 @@ import { holdsChange } from "./hold-told.js";
 import {
   livenessChange,
   readLiveHeader,
-  tellRevision,
   toldLiveness,
   toldRevision,
   withTold,
@@ -65,12 +63,11 @@ import {
   NOTHING_GATED,
   readNews,
   tellGated,
+  tellHeader,
   tellHeard,
-  tellNews,
   tellSilent,
   tellSpoken,
 } from "./session-rows/tell-walk.js";
-import { changedGroups, slowTierChanged, tellGroupTiers, tellSlowTier } from "./slow-told.js";
 import {
   currentKeys,
   endTurn,
@@ -378,33 +375,22 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
         return null;
       }
       tellSpoken(outcome);
-      tellRevision(store, consumer, live().revision);
-      const { entries, header, stillFailing } = annotate(
-        store,
-        consumer,
-        delta.entries,
-        live(),
-        all(),
+      const header = tellHeader(
+        outcome,
+        live,
+        (h) => annotate(store, consumer, delta.entries, h, all()),
+        news,
       );
-      // Task 001-407: a change delivery shows the slow-tier line when it changed; Stop always does.
-      const slowChanged = slowTierChanged(store, consumer, header.slowTier);
-      if (stop || slowChanged) tellSlowTier(store, consumer, header.slowTier);
-      // Row 019-16 (spec 019 D6): the groups' lines follow the slow-tier line's rule.
-      const groupsChanged = changedGroups(store, consumer, header.groupTiers);
-      if (stop || groupsChanged.length > 0) tellGroupTiers(store, consumer, header.groupTiers);
-      const newsParts = tellNews(outcome, news);
-      // Row 011-205: once, the counts a consumer that registered before the listing is owed.
-      const countsOwed = payCounts(store, consumer, header);
       tellEdits(store, consumer, notes, {
-        shown: showsOwnCount(header, stop ? "full" : "news", countsOwed),
+        shown: showsOwnCount(header.shown, stop ? "full" : "news", header.parts),
         failed: told.failed,
       });
       const sawEdit =
         notes === null ||
         carriesEditResult(
           notes,
-          entries.map((e) => e.check),
-          header,
+          header.entries.map((e) => e.check),
+          header.shown,
         )
           ? undefined
           : notes.sawEdit;
@@ -415,15 +401,12 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
       return {
         schemaVersion: PAYLOAD_SCHEMA_VERSION,
         consumer,
-        header,
+        header: header.shown,
         label,
-        entries,
-        stillFailing,
-        ...gated.parts(header),
-        ...(slowChanged ? { slowTierChanged: true as const } : {}),
-        ...(groupsChanged.length > 0 ? { groupTiersChanged: groupsChanged } : {}),
-        ...newsParts,
-        ...countsOwed,
+        entries: header.entries,
+        stillFailing: header.stillFailing,
+        ...gated.parts(header.shown),
+        ...header.parts,
         // Row 005-93 (c): the news header counts the consumer's own test files; row 005-97: late.
         ...told.parts(sawEdit),
         ...sideParts(code, lint, states),

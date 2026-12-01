@@ -31,6 +31,7 @@ export const consumerVersionRow = defineRow({
     at: "closing",
     next: ({ squealVersion }) => squealVersion ?? CLEAR,
   },
+  tell: { as: "outside", writer: "registration" },
 });
 
 /** Records the version `consumer` registered with; `null` forgets it. Call inside a transaction. */

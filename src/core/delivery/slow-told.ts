@@ -30,6 +30,16 @@ export const slowTierToldRow = defineRow({
   registration: {
     at: "headed",
     next: ({ header }) => slowTierState(header.slowTier) ?? CLEAR,
+  tell: {
+    as: "header",
+    from: "shown",
+    changed: (header, told) => {
+      const state = slowTierState(header.slowTier);
+      return state !== null && told() !== state ? true : null;
+    },
+    records: "changed-or-stop",
+    next: (header) => slowTierState(header.slowTier) ?? CLEAR,
+    part: () => ({ slowTierChanged: true as const }),
   },
 });
 
@@ -104,6 +114,20 @@ export const groupTiersToldRow = defineRow({
   registration: {
     at: "headed",
     next: ({ header }) => groupTiersState(header.groupTiers) ?? CLEAR,
+  tell: {
+    as: "header",
+    from: "shown",
+    changed: (header, told) => {
+      if (header.groupTiers === undefined) return null;
+      const seen = toldKinds(told());
+      const names = header.groupTiers
+        .filter((g) => seen.get(g.name) !== groupKind(g))
+        .map((g) => g.name);
+      return names.length > 0 ? names : null;
+    },
+    records: "changed-or-stop",
+    next: (header) => groupTiersState(header.groupTiers) ?? CLEAR,
+    part: (names) => ({ groupTiersChanged: names }),
   },
 });
 

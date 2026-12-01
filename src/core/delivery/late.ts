@@ -54,6 +54,7 @@ export const editsLateRow = defineRow({
       return { ended: store.revisions.latest(consumer.worktreeId)?.number ?? 0 };
     },
   },
+  tell: { as: "hand", step: "notes" },
 });
 
 function readSlotOf(store: Store, consumer: Consumer): LateSlot {
