@@ -1,6 +1,7 @@
 import type { RemoteMachineProvider } from "../provider.js";
 import { agent37Provider } from "./agent37/index.js";
 import { commandProvider } from "./command.js";
+import { proxmoxProvider } from "./proxmox/index.js";
 import { sshProvider } from "./ssh.js";
 
 /*
@@ -14,6 +15,8 @@ const PROVIDERS: Readonly<Record<string, RemoteMachineProvider>> = {
   command: commandProvider,
   // Spec 026 D7.3 (row 026-15).
   agent37: agent37Provider,
+  // Spec 029 D9 (row 029-07).
+  proxmox: proxmoxProvider,
 };
 
 /** The provider of `kind`, or `null` when none is built in. */
