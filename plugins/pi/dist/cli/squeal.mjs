@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.734";
+  if (true) return "0.1.735";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -12992,25 +12992,311 @@ var init_store_decision = __esm({
   }
 });
 
+// src/core/watcher/chunked-walk.ts
+import { readdir } from "node:fs/promises";
+async function walkFilesChunked(ctx, chunks2, nested, dir2) {
+  const files6 = [];
+  const pending = [dir2];
+  for (let next = pending.pop(); next !== void 0; next = pending.pop()) {
+    if (chunks2.stopped) return null;
+    let entries3;
+    try {
+      entries3 = await readdir(toAbsolute(ctx.root, next), { withFileTypes: true });
+    } catch (error) {
+      if (isMissing(error)) continue;
+      throw error;
+    }
+    if (chunks2.stopped) return null;
+    for (const entry4 of entries3) {
+      if (entry4.name === ".git") continue;
+      const rel2 = `${next}/${entry4.name}`;
+      if (ctx.exclusions.excludes(toAbsolute(ctx.root, rel2))) continue;
+      if (entry4.isDirectory()) {
+        let inside2 = nested.tryIsInsideSync(rel2);
+        if (inside2 === null) {
+          inside2 = await nested.isInsideAsync(rel2);
+          if (inside2 === null) return null;
+        }
+        if (!inside2) pending.push(rel2);
+      } else {
+        files6.push(rel2);
+      }
+    }
+  }
+  return files6;
+}
+async function filesUnderLinksChunked(ctx, chunks2, nested, linkedDirs) {
+  const files6 = [];
+  for (const link2 of linkedDirs) {
+    if (chunks2.stopped) return null;
+    const walked = await walkFilesChunked(ctx, chunks2, nested, link2);
+    if (walked === null) return null;
+    files6.push(...walked);
+  }
+  return files6;
+}
+var init_chunked_walk = __esm({
+  "src/core/watcher/chunked-walk.ts"() {
+    "use strict";
+    init_errors();
+    init_paths2();
+  }
+});
+
+// src/core/watcher/stat-chunks.ts
+import { lstatSync as nodeLstatSync } from "node:fs";
+import { lstat as nodeLstat } from "node:fs/promises";
+function nextImmediate() {
+  return new Promise((resolve62) => setImmediate(resolve62));
+}
+var STAT_CHUNK_MS, StatChunks, NestedRepoMemo;
+var init_stat_chunks = __esm({
+  "src/core/watcher/stat-chunks.ts"() {
+    "use strict";
+    init_concurrency();
+    init_errors();
+    init_paths2();
+    init_paths3();
+    STAT_CHUNK_MS = 10;
+    StatChunks = class {
+      clock;
+      customLstatSync;
+      lstatAsyncFn;
+      isStopped;
+      chunkMs;
+      chunkStart;
+      fallback = false;
+      yieldCount = 0;
+      constructor(options = {}) {
+        this.clock = options.clock ?? (() => performance.now());
+        this.customLstatSync = options.lstatSync;
+        this.lstatAsyncFn = options.lstat ?? ((path) => nodeLstat(path));
+        this.isStopped = options.stopped ?? (() => false);
+        this.chunkMs = options.chunkMs ?? STAT_CHUNK_MS;
+        this.chunkStart = this.clock();
+      }
+      /** True once a single synchronous call took longer than the chunk bound. */
+      get fellBack() {
+        return this.fallback;
+      }
+      /** True when the caller asked the pass to stop. */
+      get stopped() {
+        return this.isStopped();
+      }
+      /** Number of `setImmediate` yields taken so far. */
+      get yields() {
+        return this.yieldCount;
+      }
+      /** True when at least `chunkMs` has passed since the last yield (or pass start). */
+      due() {
+        return this.clock() - this.chunkStart >= this.chunkMs;
+      }
+      /**
+       * Synchronous `lstat`: `ENOENT` and `ENOTDIR` return `null`, any other error propagates.
+       * Marks the rest of the pass for asynchronous `lstat` if this single call took longer than
+       * `chunkMs`.
+       */
+      lstatOrNullSync(abs) {
+        const before5 = this.clock();
+        try {
+          const stats = this.customLstatSync ? this.customLstatSync(abs) : nodeLstatSync(abs, { throwIfNoEntry: false }) ?? null;
+          if (this.clock() - before5 > this.chunkMs) this.fallback = true;
+          return stats;
+        } catch (error) {
+          if (this.clock() - before5 > this.chunkMs) this.fallback = true;
+          if (isMissing(error)) return null;
+          throw error;
+        }
+      }
+      /** Asynchronous `lstat` with the same missing/error handling as `lstatOrNullSync`. */
+      async lstatOrNullAsync(abs) {
+        try {
+          return await this.lstatAsyncFn(abs);
+        } catch (error) {
+          if (isMissing(error)) return null;
+          throw error;
+        }
+      }
+      /**
+       * Yields once on `setImmediate`, resets the chunk start clock, and returns `false` when
+       * `stopped()` is true. Callers await this only when `due()` is true.
+       */
+      async yieldTurn() {
+        this.yieldCount += 1;
+        await nextImmediate();
+        this.chunkStart = this.clock();
+        return !this.isStopped();
+      }
+      /**
+       * Stats every path in `paths`, preserving order. Runs synchronously without awaiting per path,
+       * yielding on `setImmediate` when `due()`, stopping early when `stopped()` returns true (which
+       * returns `null`), and switching any remaining paths to asynchronous `lstat` once a single call
+       * takes longer than `chunkMs`.
+       */
+      async statMany(paths) {
+        if (this.isStopped()) return null;
+        if (paths.length === 0) return [];
+        if (this.fallback) return this.statManyAsync(paths);
+        const results3 = new Array(paths.length);
+        let i3 = 0;
+        for (; i3 < paths.length; i3++) {
+          if (this.due()) {
+            if (!await this.yieldTurn()) return null;
+          }
+          results3[i3] = this.lstatOrNullSync(paths[i3]);
+          if (this.fallback) {
+            i3 += 1;
+            break;
+          }
+        }
+        if (i3 < paths.length) {
+          if (this.isStopped()) return null;
+          const rest2 = await this.statManyAsync(paths.slice(i3));
+          if (rest2 === null) return null;
+          for (let j = 0; j < rest2.length; j++) results3[i3 + j] = rest2[j];
+        }
+        return results3;
+      }
+      async statManyAsync(paths) {
+        const results3 = await mapConcurrent(paths, async (abs) => {
+          if (this.isStopped()) return null;
+          return this.lstatOrNullAsync(abs);
+        });
+        return this.isStopped() ? null : results3;
+      }
+    };
+    NestedRepoMemo = class {
+      constructor(root, chunks2) {
+        this.root = root;
+        this.chunks = chunks2;
+      }
+      root;
+      chunks;
+      cache = /* @__PURE__ */ new Map();
+      inflight = /* @__PURE__ */ new Map();
+      /**
+       * Synchronous fast path with zero `await`s: walks `selfAndAncestors(rel)` against `cache` and
+       * `chunks.lstatOrNullSync`. Returns `null` when the chunk is due before an uncached ancestor
+       * read or when a slow call switched `chunks` to async; the caller then awaits `isInsideAsync`
+       * over this same `cache`.
+       */
+      tryIsInsideSync(rel2) {
+        if (this.chunks.fellBack) return null;
+        for (const dir2 of selfAndAncestors(rel2)) {
+          const cached = this.cache.get(dir2);
+          if (cached !== void 0) {
+            if (cached) return true;
+            continue;
+          }
+          if (this.chunks.due()) return null;
+          const present3 = this.chunks.lstatOrNullSync(toAbsolute(this.root, `${dir2}/.git`)) !== null;
+          this.cache.set(dir2, present3);
+          if (present3) return true;
+          if (this.chunks.fellBack) return null;
+        }
+        return false;
+      }
+      /**
+       * Continuation when `tryIsInsideSync` returned `null`, and the probe used under async fallback.
+       * Reuses `cache`, yields on `setImmediate` when `chunks.due()` between sync ancestor reads,
+       * switches remaining ancestors to `chunks.lstatOrNullAsync` once `chunks.fellBack` is true,
+       * and returns `null` if `chunks.stopped` becomes true.
+       */
+      async isInsideAsync(rel2) {
+        for (const dir2 of selfAndAncestors(rel2)) {
+          const cached = this.cache.get(dir2);
+          if (cached !== void 0) {
+            if (cached) return true;
+            continue;
+          }
+          if (this.chunks.fellBack) {
+            const present4 = await this.probeDirAsync(dir2);
+            if (this.chunks.stopped) return null;
+            if (present4) return true;
+            continue;
+          }
+          if (this.chunks.due()) {
+            if (!await this.chunks.yieldTurn()) return null;
+          }
+          const present3 = this.chunks.lstatOrNullSync(toAbsolute(this.root, `${dir2}/.git`)) !== null;
+          this.cache.set(dir2, present3);
+          if (present3) return true;
+        }
+        return false;
+      }
+      probeDirAsync(dir2) {
+        const existing2 = this.inflight.get(dir2);
+        if (existing2) return existing2;
+        const pending = this.chunks.lstatOrNullAsync(toAbsolute(this.root, `${dir2}/.git`)).then((st) => {
+          const present3 = st !== null;
+          this.cache.set(dir2, present3);
+          return present3;
+        });
+        this.inflight.set(dir2, pending);
+        return pending;
+      }
+    };
+  }
+});
+
 // src/core/watcher/candidates.ts
-import { lstat as lstat3, readdir, realpath as realpath2 } from "node:fs/promises";
+import { readdir as readdir2, realpath as realpath2 } from "node:fs/promises";
 import { dirname as dirname7 } from "node:path";
 async function candidatesFromHints(ctx, absPaths) {
-  const nested = new NestedRepoProbe(ctx.root);
+  const chunks2 = chunksFor(ctx);
+  if (chunks2.stopped) return emptyHints();
+  const nested = new NestedRepoMemo(ctx.root, chunks2);
+  const relList = collectRelativeHints(ctx, absPaths);
+  const kept6 = await filterNestedHints(nested, relList);
+  if (kept6 === null) return emptyHints();
+  const ignored = await checkIgnored(
+    ctx.root,
+    kept6.filter((p) => !ctx.extraFiles.has(p))
+  );
+  if (chunks2.stopped) return emptyHints();
+  const state = await classifyKeptHints(ctx, chunks2, nested, kept6, ignored);
+  if (state === null) return emptyHints();
+  const walkedIgnored = await checkIgnored(
+    ctx.root,
+    state.walked.filter((p) => !ctx.extraFiles.has(p))
+  );
+  if (chunks2.stopped) return emptyHints();
+  const walkedKept = state.walked.filter((rel2) => !walkedIgnored.has(rel2));
+  if (!await statAllInto(chunks2, ctx.root, walkedKept, state.out)) return emptyHints();
+  const nullPaths = [];
+  for (const [rel2, stat11] of state.out) {
+    if (stat11 === null) nullPaths.push(rel2);
+  }
+  if (!await statAllInto(chunks2, ctx.root, nullPaths, state.out)) return emptyHints();
+  return {
+    paths: sortCandidates(state.out),
+    ignoredDirs: state.ignoredDirs,
+    linkedDirs: state.linkedDirs
+  };
+}
+function collectRelativeHints(ctx, absPaths) {
   const relPaths = /* @__PURE__ */ new Set();
   for (const abs of absPaths) {
     const rel2 = toRelative(ctx.root, abs);
     if (rel2 === null || isGitMetadata(rel2) || ctx.exclusions.excludes(abs)) continue;
     relPaths.add(rel2);
   }
+  return [...relPaths];
+}
+async function filterNestedHints(nested, relList) {
   const kept6 = [];
-  for (const rel2 of relPaths) {
-    if (!await nested.isInside(rel2)) kept6.push(rel2);
+  for (let i3 = 0; i3 < relList.length; i3++) {
+    const rel2 = relList[i3];
+    let inside2 = nested.tryIsInsideSync(rel2);
+    if (inside2 === null) {
+      inside2 = await nested.isInsideAsync(rel2);
+      if (inside2 === null) return null;
+    }
+    if (!inside2) kept6.push(rel2);
   }
-  const ignored = await checkIgnored(
-    ctx.root,
-    kept6.filter((p) => !ctx.extraFiles.has(p))
-  );
+  return kept6;
+}
+async function classifyKeptHints(ctx, chunks2, nested, kept6, ignored) {
   const out2 = /* @__PURE__ */ new Map();
   const ignoredDirs2 = [];
   const linkedDirs = [];
@@ -13020,62 +13306,106 @@ async function candidatesFromHints(ctx, absPaths) {
     tracked ??= new Set(ctx.trackedPaths());
     return tracked;
   };
-  for (const rel2 of kept6) {
-    const stats = await lstatOrNull2(toAbsolute(ctx.root, rel2));
+  for (let i3 = 0; i3 < kept6.length; i3++) {
+    const rel2 = kept6[i3];
+    const abs = toAbsolute(ctx.root, rel2);
+    if (!chunks2.fellBack && chunks2.due()) {
+      if (!await chunks2.yieldTurn()) return null;
+    }
+    const stats = chunks2.fellBack ? await chunks2.lstatOrNullAsync(abs) : chunks2.lstatOrNullSync(abs);
+    if (chunks2.stopped) return null;
     if (stats?.isDirectory()) {
       if (ignored.has(rel2)) ignoredDirs2.push(rel2);
       else {
         if (trackedSet().has(rel2)) out2.set(rel2, null);
-        walked.push(...await walkFiles(ctx, nested, rel2));
+        const files6 = await walkFilesChunked(ctx, chunks2, nested, rel2);
+        if (files6 === null) return null;
+        walked.push(...files6);
       }
-      continue;
-    }
-    if (stats?.isSymbolicLink() && await isLinkedDir(toAbsolute(ctx.root, rel2))) {
-      linkedDirs.push(rel2);
-    }
-    if (ignored.has(rel2)) continue;
-    out2.set(rel2, stats ? toFileStat(stats) : null);
-    if (!stats) {
-      for (const path of trackedSet()) {
-        if (path.startsWith(`${rel2}/`)) out2.set(path, null);
+    } else {
+      if (stats?.isSymbolicLink()) {
+        if (await isLinkedDir(abs)) linkedDirs.push(rel2);
+        if (chunks2.stopped) return null;
       }
+      if (!ignored.has(rel2)) recordHintStat(rel2, stats, trackedSet, out2);
     }
   }
-  const walkedIgnored = await checkIgnored(
-    ctx.root,
-    walked.filter((p) => !ctx.extraFiles.has(p))
-  );
-  for (const rel2 of walked) {
-    if (!walkedIgnored.has(rel2)) out2.set(rel2, await statOrNull(ctx.root, rel2));
+  return { out: out2, ignoredDirs: ignoredDirs2, linkedDirs, walked };
+}
+function recordHintStat(rel2, stats, trackedSet, out2) {
+  out2.set(rel2, stats ? toFileStat(stats) : null);
+  if (stats) return;
+  for (const path of trackedSet()) {
+    if (path.startsWith(`${rel2}/`)) out2.set(path, null);
   }
-  for (const [rel2, stat11] of out2) {
-    if (stat11 === null) out2.set(rel2, await statOrNull(ctx.root, rel2));
-  }
-  return { paths: sortCandidates(out2), ignoredDirs: ignoredDirs2, linkedDirs };
 }
 async function candidatesForReconcile(ctx, statusPaths) {
-  const nested = new NestedRepoProbe(ctx.root);
+  const chunks2 = chunksFor(ctx);
+  if (chunks2.stopped) return emptyReconcile();
+  const nested = new NestedRepoMemo(ctx.root, chunks2);
   const all2 = /* @__PURE__ */ new Set([...statusPaths, ...ctx.trackedPaths(), ...ctx.extraFiles]);
   const paths = [...all2].filter((rel2) => !isGitMetadata(rel2));
   const symlinks = /* @__PURE__ */ new Set();
-  const stats = await mapConcurrent(paths, async (rel2) => {
-    const stats2 = await lstatOrNull2(toAbsolute(ctx.root, rel2));
-    const probe2 = stats2?.isDirectory() ? rel2 : parentDir(rel2);
-    if (probe2 !== null && await nested.isInside(probe2)) return void 0;
-    if (stats2?.isSymbolicLink()) symlinks.add(rel2);
-    return stats2 && !stats2.isDirectory() ? toFileStat(stats2) : null;
-  });
+  const stats = await statReconcilePaths(ctx, chunks2, nested, paths, symlinks);
+  if (stats === null) return emptyReconcile();
   const out2 = /* @__PURE__ */ new Map();
-  paths.forEach((rel2, i3) => {
-    const stat11 = stats[i3];
+  paths.forEach((rel2, idx) => {
+    const stat11 = stats[idx];
     if (stat11 !== void 0) out2.set(rel2, stat11);
   });
   const linkCandidates = [...out2.keys()].filter((rel2) => symlinks.has(rel2));
   const { links, linkedDirs } = await linksAmong(ctx.root, linkCandidates);
-  for (const rel2 of await filesUnderLinks(ctx, linkedDirs.keys(), nested)) {
-    out2.set(rel2, await statOrNull(ctx.root, rel2));
-  }
+  if (chunks2.stopped) return emptyReconcile();
+  const linkedFiles2 = await filesUnderLinksChunked(ctx, chunks2, nested, linkedDirs.keys());
+  if (linkedFiles2 === null) return emptyReconcile();
+  if (!await statAllInto(chunks2, ctx.root, linkedFiles2, out2)) return emptyReconcile();
   return { paths: sortCandidates(out2), linkedDirs, links };
+}
+function classifyReconcileStat(rel2, st, symlinks) {
+  if (st?.isSymbolicLink()) symlinks.add(rel2);
+  return st && !st.isDirectory() ? toFileStat(st) : null;
+}
+async function statReconcilePaths(ctx, chunks2, nested, paths, symlinks) {
+  const stats = new Array(paths.length);
+  let i3 = 0;
+  for (; i3 < paths.length; i3++) {
+    if (chunks2.due()) {
+      if (!await chunks2.yieldTurn()) return null;
+    }
+    const rel2 = paths[i3];
+    const st = chunks2.lstatOrNullSync(toAbsolute(ctx.root, rel2));
+    const probe2 = st?.isDirectory() ? rel2 : parentDir(rel2);
+    let inside2 = probe2 === null ? false : nested.tryIsInsideSync(probe2);
+    if (inside2 === null) {
+      inside2 = await nested.isInsideAsync(probe2);
+      if (inside2 === null) return null;
+    }
+    stats[i3] = inside2 ? void 0 : classifyReconcileStat(rel2, st, symlinks);
+    if (chunks2.fellBack) {
+      i3 += 1;
+      break;
+    }
+  }
+  if (i3 < paths.length) {
+    if (chunks2.stopped) return null;
+    const rest2 = await statReconcileAsync(ctx, chunks2, nested, paths.slice(i3), symlinks);
+    if (rest2 === null) return null;
+    for (let j = 0; j < rest2.length; j++) stats[i3 + j] = rest2[j];
+  }
+  return stats;
+}
+async function statReconcileAsync(ctx, chunks2, nested, paths, symlinks) {
+  const stats = await mapConcurrent(paths, async (rel2) => {
+    if (chunks2.stopped) return void 0;
+    const st = await chunks2.lstatOrNullAsync(toAbsolute(ctx.root, rel2));
+    const probe2 = st?.isDirectory() ? rel2 : parentDir(rel2);
+    if (probe2 !== null) {
+      const inside2 = await nested.isInsideAsync(probe2);
+      if (inside2 === null || inside2) return void 0;
+    }
+    return classifyReconcileStat(rel2, st, symlinks);
+  });
+  return chunks2.stopped ? null : stats;
 }
 async function committedSince(root, since, head2) {
   if (head2 === null || since === head2) return [];
@@ -13131,7 +13461,7 @@ async function walkFiles(ctx, nested, dir2) {
   for (let next = pending.pop(); next !== void 0; next = pending.pop()) {
     let entries3;
     try {
-      entries3 = await readdir(toAbsolute(ctx.root, next), { withFileTypes: true });
+      entries3 = await readdir2(toAbsolute(ctx.root, next), { withFileTypes: true });
     } catch (error) {
       if (isMissing(error)) continue;
       throw error;
@@ -13149,17 +13479,28 @@ async function walkFiles(ctx, nested, dir2) {
   }
   return files6;
 }
-async function lstatOrNull2(abs) {
-  try {
-    return await lstat3(abs);
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
+function chunksFor(ctx) {
+  return new StatChunks({
+    ...ctx.clock === void 0 ? {} : { clock: ctx.clock },
+    ...ctx.lstatSync === void 0 ? {} : { lstatSync: ctx.lstatSync },
+    ...ctx.stopped === void 0 ? {} : { stopped: ctx.stopped }
+  });
 }
-async function statOrNull(root, rel2) {
-  const stats = await lstatOrNull2(toAbsolute(root, rel2));
-  return stats && !stats.isDirectory() ? toFileStat(stats) : null;
+async function statAllInto(chunks2, root, rels, out2) {
+  if (rels.length === 0) return !chunks2.stopped;
+  const stats = await chunks2.statMany(rels.map((rel2) => toAbsolute(root, rel2)));
+  if (stats === null) return false;
+  for (let i3 = 0; i3 < rels.length; i3++) {
+    const st = stats[i3] ?? null;
+    out2.set(rels[i3], st && !st.isDirectory() ? toFileStat(st) : null);
+  }
+  return true;
+}
+function emptyHints() {
+  return { paths: [], ignoredDirs: [], linkedDirs: [] };
+}
+function emptyReconcile() {
+  return { paths: [], linkedDirs: /* @__PURE__ */ new Map(), links: /* @__PURE__ */ new Map() };
 }
 function parentDir(rel2) {
   const slash = rel2.lastIndexOf("/");
@@ -13180,9 +13521,11 @@ var init_candidates = __esm({
     init_git();
     init_git_layout();
     init_paths2();
+    init_chunked_walk();
     init_git2();
     init_links();
     init_paths3();
+    init_stat_chunks();
     NestedRepoProbe = class {
       constructor(root) {
         this.root = root;
@@ -16915,7 +17258,7 @@ var init_pool_wait = __esm({
 });
 
 // src/core/keys/files.ts
-import { readdir as readdir2, readFile as readFile4, stat as stat4 } from "node:fs/promises";
+import { readdir as readdir3, readFile as readFile4, stat as stat4 } from "node:fs/promises";
 import { sep as sep4 } from "node:path";
 async function readIfFile(path) {
   try {
@@ -16928,7 +17271,7 @@ async function readIfFile(path) {
 }
 async function listEntries(dir2) {
   try {
-    const entries3 = await readdir2(dir2, { recursive: true });
+    const entries3 = await readdir3(dir2, { recursive: true });
     return entries3.map((entry4) => entry4.split(sep4).join("/")).sort(compare);
   } catch (error) {
     if (isMissing(error)) return [];
@@ -31228,13 +31571,13 @@ var init_head = __esm({
 });
 
 // src/core/hash/hasher.ts
-import { lstat as lstat4 } from "node:fs/promises";
+import { lstat as lstat3 } from "node:fs/promises";
 import { join as join64 } from "node:path";
 function createFsHasher(root, format2) {
   return {
     async stat(path) {
       try {
-        const stats = await lstat4(join64(root, path));
+        const stats = await lstat3(join64(root, path));
         if (!stats.isFile() && !stats.isSymbolicLink()) return null;
         return {
           mtimeMs: stats.mtimeMs,
@@ -41175,9 +41518,9 @@ var require_CachedInputFileSystem = __commonJS({
           this.fileSystem.lstatSync,
           this.fileSystem
         );
-        const lstat17 = this._lstatBackend.provide;
+        const lstat16 = this._lstatBackend.provide;
         this.lstat = /** @type {FileSystem["lstat"]} */
-        lstat17;
+        lstat16;
         const lstatSync18 = this._lstatBackend.provideSync;
         this.lstatSync = /** @type {SyncFileSystem["lstatSync"]} */
         lstatSync18;
@@ -41199,9 +41542,9 @@ var require_CachedInputFileSystem = __commonJS({
           this.fileSystem.readdirSync,
           this.fileSystem
         );
-        const readdir14 = this._readdirBackend.provide;
+        const readdir15 = this._readdirBackend.provide;
         this.readdir = /** @type {FileSystem["readdir"]} */
-        readdir14;
+        readdir15;
         const readdirSync56 = this._readdirBackend.provideSync;
         this.readdirSync = /** @type {SyncFileSystem["readdirSync"]} */
         readdirSync56;
@@ -41870,9 +42213,9 @@ var require_graceful_fs = __commonJS({
         }
       }
       var fs$readdir = fs4.readdir;
-      fs4.readdir = readdir14;
+      fs4.readdir = readdir15;
       var noReaddirOptionVersions = /^v[0-5]\./;
-      function readdir14(path, options, cb) {
+      function readdir15(path, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
         var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path2, options2, cb2, startTime) {
@@ -51330,13 +51673,13 @@ var init_broken = __esm({
 
 // src/runners/vitest/stamp.ts
 import { createHash as createHash27 } from "node:crypto";
-import { lstat as lstat5, readFile as readFile6 } from "node:fs/promises";
+import { lstat as lstat4, readFile as readFile6 } from "node:fs/promises";
 function changedBefore(stat11, at2) {
   const wholeSeconds2 = stat11.ctimeMs % 1e3 === 0 && stat11.mtimeMs % 1e3 === 0;
   return stat11.ctimeMs < at2 - (wholeSeconds2 ? RACY_WINDOW_MS : COARSE_TICK_MS);
 }
 async function readStamp(file) {
-  const stat11 = await statOrNull2(file);
+  const stat11 = await statOrNull(file);
   if (stat11 === null) return null;
   try {
     return {
@@ -51348,9 +51691,9 @@ async function readStamp(file) {
     throw error;
   }
 }
-async function statOrNull2(file) {
+async function statOrNull(file) {
   try {
-    const s = await lstat5(file);
+    const s = await lstat4(file);
     return { mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, size: s.size, inode: s.ino };
   } catch (error) {
     if (isMissing(error)) return null;
@@ -51368,10 +51711,10 @@ var init_stamp = __esm({
 });
 
 // src/runners/vitest/config-stamps.ts
-import { readdir as readdir4 } from "node:fs/promises";
+import { readdir as readdir5 } from "node:fs/promises";
 import { join as join78 } from "node:path";
 async function rootScripts2(paths) {
-  const entries3 = await readdir4(paths.root, { withFileTypes: true });
+  const entries3 = await readdir5(paths.root, { withFileTypes: true });
   return entries3.filter((e) => e.isFile() && ROOT_SCRIPT.test(e.name)).map((e) => join78(paths.root, e.name));
 }
 var ROOT_SCRIPT, ConfigStamps;
@@ -51403,7 +51746,7 @@ var init_config_stamps = __esm({
       async unsure(files6) {
         const list3 = [...files6];
         const moved4 = await mapConcurrent(list3, async (file) => {
-          const stat11 = await statOrNull2(file);
+          const stat11 = await statOrNull(file);
           const stamp2 = this.stamps.get(file);
           if (stat11 === null) return true;
           if (!stamp2) return !changedBefore(stat11, this.takenAt);
@@ -51882,7 +52225,7 @@ var init_sources2 = __esm({
         }
         const stats = /* @__PURE__ */ new Map();
         const hashes = /* @__PURE__ */ new Map();
-        const statOnce = (file) => memo(stats, file, () => statOrNull2(file));
+        const statOnce = (file) => memo(stats, file, () => statOrNull(file));
         const hashOnce = (file) => memo(hashes, file, async () => {
           const hashedAt = this.now();
           const read8 = await readStamp(file);
@@ -65470,7 +65813,7 @@ var init_remote_setup = __esm({
 
 // src/core/runner-host/remote/tree.ts
 import { execFile as execFile7 } from "node:child_process";
-import { lstat as lstat8, readFile as readFile15, readlink as readlink3 } from "node:fs/promises";
+import { lstat as lstat7, readFile as readFile15, readlink as readlink3 } from "node:fs/promises";
 import { join as join142 } from "node:path";
 import { promisify as promisify3 } from "node:util";
 async function treePaths(root) {
@@ -65505,7 +65848,7 @@ async function treePathsFor(root, paths) {
 }
 async function statOne(root, path) {
   try {
-    const info2 = await lstat8(join142(root, path));
+    const info2 = await lstat7(join142(root, path));
     const isLink = info2.isSymbolicLink();
     if (!isLink && !info2.isFile()) return null;
     return {
@@ -65578,7 +65921,7 @@ async function cleanIndexEntries(root) {
 async function readEntry(root, path) {
   const at2 = join142(root, path);
   try {
-    const stat11 = await lstat8(at2);
+    const stat11 = await lstat7(at2);
     if (stat11.isSymbolicLink()) {
       const bytes3 = Buffer.from(await readlink3(at2), "utf8");
       return { entry: { path, blob: treeBlob(bytes3), mode: "link" }, bytes: bytes3 };
@@ -66160,7 +66503,7 @@ var init_abort = __esm({
 // src/core/runner-host/remote/providers/bootstrap/bundle-cache.ts
 import { execFile as execFile8 } from "node:child_process";
 import { createHash as createHash46, randomBytes as randomBytes6 } from "node:crypto";
-import { copyFile as copyFile2, link, mkdir as mkdir5, readdir as readdir5, rename as rename4, rm as rm5, stat as stat5 } from "node:fs/promises";
+import { copyFile as copyFile2, link, mkdir as mkdir5, readdir as readdir6, rename as rename4, rm as rm5, stat as stat5 } from "node:fs/promises";
 import { join as join146, resolve as resolve35 } from "node:path";
 import { promisify as promisify4 } from "node:util";
 function fullBundleKey(local3) {
@@ -66249,7 +66592,7 @@ async function hasBundle(path) {
 async function pruneCache(cacheDir, keep) {
   let names9;
   try {
-    names9 = await readdir5(cacheDir);
+    names9 = await readdir6(cacheDir);
   } catch {
     return;
   }
@@ -72234,7 +72577,7 @@ var init_lint = __esm({
 
 // src/core/commit/stored.ts
 import { constants as constants12 } from "node:fs";
-import { lstat as lstat9, open as open4 } from "node:fs/promises";
+import { lstat as lstat8, open as open4 } from "node:fs/promises";
 import { join as join153 } from "node:path";
 async function storedBlobs(root, hashes) {
   const read8 = await mapConcurrent([...hashes], ([path, cached]) => keyRead(root, path, cached));
@@ -72286,7 +72629,7 @@ async function keyRead(root, path, cached) {
   }
 }
 async function statOf2(path) {
-  return lstat9(path).then(
+  return lstat8(path).then(
     (stats) => stats.isFile() ? fileStat2(stats) : null,
     () => null
   );
@@ -72387,7 +72730,7 @@ var init_commit_moment = __esm({
 });
 
 // src/core/scheduler/head-move.ts
-import { lstat as lstat10 } from "node:fs/promises";
+import { lstat as lstat9 } from "node:fs/promises";
 import { join as join154 } from "node:path";
 function knownHead(context2, ledger) {
   const { number, head: head2 } = ledger.revision;
@@ -72492,7 +72835,7 @@ function viewOf2(context2) {
     testFiles: () => store.testFileKeys.list(worktreeId),
     states: () => store.knownStates.list(worktreeId),
     knownTestFile: (testFile) => store.testFiles.get(testFile) !== null,
-    onDisk: (path) => lstat10(join154(root, path)).then(
+    onDisk: (path) => lstat9(join154(root, path)).then(
       () => true,
       () => false
     ),
@@ -74535,7 +74878,7 @@ var init_import_rewalk = __esm({
 });
 
 // src/core/scheduler/workspaces.ts
-import { readdir as readdir6, readFile as readFile16 } from "node:fs/promises";
+import { readdir as readdir7, readFile as readFile16 } from "node:fs/promises";
 import { join as join155 } from "node:path";
 async function readManifest7(dir2) {
   try {
@@ -74599,7 +74942,7 @@ async function globstar(root, dir2, rest2, depth) {
 }
 async function subdirectories(dir2) {
   try {
-    const entries3 = await readdir6(dir2, { withFileTypes: true });
+    const entries3 = await readdir7(dir2, { withFileTypes: true });
     return entries3.filter((e) => e.isDirectory() && e.name !== "node_modules" && !e.name.startsWith(".")).map((e) => e.name);
   } catch (error) {
     if (isMissing(error) || error.code === "ENOTDIR") return [];
@@ -74662,12 +75005,12 @@ async function installedIn(dir2) {
   return true;
 }
 async function isDirectory3(path) {
-  return (await statOrNull3(path))?.isDirectory() ?? false;
+  return (await statOrNull2(path))?.isDirectory() ?? false;
 }
 async function exists2(path) {
-  return await statOrNull3(path) !== null;
+  return await statOrNull2(path) !== null;
 }
-async function statOrNull3(path) {
+async function statOrNull2(path) {
   try {
     return await stat6(path);
   } catch (error) {
@@ -74737,11 +75080,11 @@ var init_install = __esm({
 
 // src/core/scheduler/install-stamp.ts
 import { createHash as createHash51 } from "node:crypto";
-import { lstat as lstat11, readdir as readdir7 } from "node:fs/promises";
+import { lstat as lstat10, readdir as readdir8 } from "node:fs/promises";
 import { join as join157 } from "node:path";
 async function entriesPart(dir2) {
   try {
-    const names9 = (await readdir7(dir2)).filter((name3) => !name3.startsWith(".")).sort();
+    const names9 = (await readdir8(dir2)).filter((name3) => !name3.startsWith(".")).sort();
     if (names9.length === 0) return "-";
     return createHash51("sha1").update(names9.join("\0")).digest("hex");
   } catch (error) {
@@ -74751,7 +75094,7 @@ async function entriesPart(dir2) {
 }
 async function statPart(path) {
   try {
-    const stats = await lstat11(path, { bigint: true });
+    const stats = await lstat10(path, { bigint: true });
     return `${stats.ino}:${stats.mtimeNs}:${stats.size}`;
   } catch (error) {
     if (isMissing(error) || error.code === "ENOTDIR") return "-";
@@ -81191,7 +81534,7 @@ var init_atomic_save = __esm({
 });
 
 // node_modules/.pnpm/readdirp@5.1.1/node_modules/readdirp/index.js
-import { lstat as lstat12, readdir as readdir8, realpath as realpath4, stat as stat8 } from "node:fs/promises";
+import { lstat as lstat11, readdir as readdir9, realpath as realpath4, stat as stat8 } from "node:fs/promises";
 import { join as pjoin, resolve as presolve, sep as psep } from "node:path";
 import { Readable as Readable2 } from "node:stream";
 function readdirp(root, options = {}) {
@@ -81300,7 +81643,7 @@ var init_readdirp = __esm({
         const type = opts.type ?? defaultOptions2.type;
         this._fileFilter = normalizeFilter(opts.fileFilter);
         this._directoryFilter = normalizeFilter(opts.directoryFilter);
-        const statMethod = opts.lstat ? lstat12 : stat8;
+        const statMethod = opts.lstat ? lstat11 : stat8;
         if (wantBigintFsStats) {
           this._stat = (path) => statMethod(path, { bigint: true });
         } else {
@@ -81393,7 +81736,7 @@ var init_readdirp = __esm({
       async _exploreDir(path, depth) {
         let files6;
         try {
-          files6 = await readdir8(path, this._rdOptions);
+          files6 = await readdir9(path, this._rdOptions);
         } catch (error) {
           this._onError(error);
         }
@@ -81442,7 +81785,7 @@ var init_readdirp = __esm({
         const full = entry4.fullPath;
         try {
           const entryRealPath = await realpath4(full);
-          const entryRealPathStats = await lstat12(entryRealPath);
+          const entryRealPathStats = await lstat11(entryRealPath);
           if (entryRealPathStats.isFile()) {
             return "file";
           }
@@ -81471,7 +81814,7 @@ var init_readdirp = __esm({
 
 // node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar/handler.js
 import { watch as fs_watch, unwatchFile, watchFile } from "node:fs";
-import { realpath as fsrealpath, lstat as lstat13, open as open5, stat as stat9 } from "node:fs/promises";
+import { realpath as fsrealpath, lstat as lstat12, open as open5, stat as stat9 } from "node:fs/promises";
 import { type as osType } from "node:os";
 import * as sp from "node:path";
 function createFsWatchInstance(path, options, listener, errHandler, emitRaw) {
@@ -81518,7 +81861,7 @@ var init_handler = __esm({
     };
     EV = EVENTS;
     THROTTLE_MODE_WATCH = "watch";
-    statMethods = { lstat: lstat13, stat: stat9 };
+    statMethods = { lstat: lstat12, stat: stat9 };
     KEY_LISTENERS = "listeners";
     KEY_ERR = "errHandlers";
     KEY_RAW = "rawEmitters";
@@ -82236,7 +82579,7 @@ var init_handler = __esm({
 // node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar/index.js
 import { EventEmitter } from "node:events";
 import { stat as statcb, Stats } from "node:fs";
-import { readdir as readdir9, stat as stat10 } from "node:fs/promises";
+import { readdir as readdir10, stat as stat10 } from "node:fs/promises";
 import * as sp2 from "node:path";
 function arrify(item) {
   return Array.isArray(item) ? item : [item];
@@ -82379,7 +82722,7 @@ var init_chokidar = __esm({
           return;
         const dir2 = this.path;
         try {
-          await readdir9(dir2);
+          await readdir10(dir2);
         } catch (err2) {
           if (this._removeWatcher) {
             this._removeWatcher(sp2.dirname(dir2), sp2.basename(dir2));
@@ -82989,6 +83332,9 @@ async function open6(spec, filter, listener) {
     atomic: false
   });
   watcher.on("all", (event2, path) => {
+    if (event2 === "addDir" || event2 === "unlinkDir" || isGitPath(path)) {
+      filter.clearNested();
+    }
     const kind = KINDS9[event2];
     if (kind) listener.onHints([{ path, kind }]);
   });
@@ -82998,10 +83344,15 @@ async function open6(spec, filter, listener) {
   await new Promise((resolve62) => watcher.once("ready", () => resolve62()));
   return watcher;
 }
-function inNestedRepo(root, path) {
+function isGitPath(path) {
+  return basename30(path) === ".git" || path.includes("/.git/");
+}
+function inNestedRepo(root, path, withoutGit) {
   const holder = basename30(path) === ".git" ? dirname64(path) : path;
   for (let dir2 = dirname64(holder); dir2.startsWith(`${root}/`); dir2 = dirname64(dir2)) {
+    if (withoutGit.has(dir2)) continue;
     if (existsSync59(join160(dir2, ".git"))) return true;
+    withoutGit.add(dir2);
   }
   return false;
 }
@@ -83067,12 +83418,17 @@ var init_chokidar_backend = __esm({
       spec;
       exclusions;
       extra;
+      withoutGit = /* @__PURE__ */ new Set();
       set(spec) {
         this.spec = spec;
         this.exclusions = new Exclusions(spec);
         this.extra = new Set(spec.extraFiles);
+        this.withoutGit.clear();
       }
-      ignored = (path) => !this.extra.has(path) && (this.exclusions.excludes(path) || inNestedRepo(this.spec.root, path));
+      clearNested() {
+        this.withoutGit.clear();
+      }
+      ignored = (path) => !this.extra.has(path) && (this.exclusions.excludes(path) || inNestedRepo(this.spec.root, path, this.withoutGit));
     };
   }
 });
@@ -83406,7 +83762,7 @@ var init_debounce = __esm({
 });
 
 // src/core/watcher/linked-exclusions.ts
-import { readdir as readdir10 } from "node:fs/promises";
+import { readdir as readdir11 } from "node:fs/promises";
 import { join as join164, relative as relative24 } from "node:path";
 async function linkedExclusions(root, links, target, dirs = [target]) {
   const excluded = [];
@@ -83444,7 +83800,7 @@ async function ignoredUnderLinks(root, links, target, dirs) {
 async function subdirectories2(dir2) {
   let entries3;
   try {
-    entries3 = await readdir10(dir2, { withFileTypes: true });
+    entries3 = await readdir11(dir2, { withFileTypes: true });
   } catch (error) {
     if (isMissing(error) || error.code === "ENOTDIR") return [];
     throw error;
@@ -83461,13 +83817,13 @@ var init_linked_exclusions = __esm({
 });
 
 // src/core/watcher/linked-watch.ts
-import { lstat as lstat14 } from "node:fs/promises";
+import { lstat as lstat13 } from "node:fs/promises";
 import { basename as basename32, dirname as dirname67, join as join165, relative as relative25 } from "node:path";
 async function newDirs(target, paths) {
   const dirs = [];
   for (const path of paths) {
     if (target.excluded.some((dir2) => path === dir2 || path.startsWith(`${dir2}/`))) continue;
-    const stats = await lstat14(path).catch(() => null);
+    const stats = await lstat13(path).catch(() => null);
     if (stats?.isDirectory()) dirs.push(path);
   }
   return dirs.filter((dir2) => !dirs.some((other) => dir2.startsWith(`${other}/`)));
@@ -83874,6 +84230,7 @@ var init_change_feed = __esm({
             if (specChanged) this.unlisted.clear();
             let rewatched = specChanged ? await this.rebuildSpec() : false;
             const hinted = await candidatesFromHints(this.context(), paths);
+            if (this.closed) return;
             const ignoredDirs2 = hinted.ignoredDirs.filter((dir2) => !this.unlisted.holds(dir2));
             if (ignoredDirs2.length > 0 && !specChanged) {
               const before5 = this.spec;
@@ -83901,6 +84258,7 @@ var init_change_feed = __esm({
         const committed = await committedSince(this.root, this.passHead, head2);
         const listed15 = [...status4.paths, ...committed];
         const { paths, linkedDirs, links } = await candidatesForReconcile(this.context(), listed15);
+        if (this.closed) return;
         this.linkTargets = new Map(links);
         await this.linked?.update(linkedDirs);
         const batch = { trigger, paths: this.tempHold.filter(paths, this.trackedPaths) };
@@ -83949,7 +84307,8 @@ var init_change_feed = __esm({
           root: this.root,
           exclusions: new Exclusions(spec),
           extraFiles: new Set(this.extraFiles),
-          trackedPaths: this.trackedPaths
+          trackedPaths: this.trackedPaths,
+          stopped: () => this.closed
         };
       }
       trackedPaths = () => this.options.trackedPaths?.() ?? [];
@@ -91298,7 +91657,7 @@ var init_admission2 = __esm({
 });
 
 // src/core/runner-host/remote/blob-cache.ts
-import { lstat as lstat15, readdir as readdir11, readFile as readFile19, readlink as readlink4 } from "node:fs/promises";
+import { lstat as lstat14, readdir as readdir12, readFile as readFile19, readlink as readlink4 } from "node:fs/promises";
 import { basename as basename39, join as join190, sep as sep38 } from "node:path";
 function createBlobCache(root, now = Date.now) {
   const entries3 = /* @__PURE__ */ new Map();
@@ -91307,7 +91666,7 @@ function createBlobCache(root, now = Date.now) {
     const at2 = join190(root, path);
     let info2;
     try {
-      info2 = await lstat15(at2);
+      info2 = await lstat14(at2);
     } catch {
       entries3.delete(path);
       return null;
@@ -91376,7 +91735,7 @@ async function parentsSafe(root, relPath) {
   for (let i3 = 1; i3 < parts3.length; i3++) {
     const prefix = join190(root, ...parts3.slice(0, i3));
     try {
-      const info2 = await lstat15(prefix);
+      const info2 = await lstat14(prefix);
       if (info2.isSymbolicLink()) return "link";
       if (!info2.isDirectory()) return "missing";
     } catch (error) {
@@ -91391,7 +91750,7 @@ async function probeFile(root, relPath, at2) {
   if (parents === "link") return { state: "uncacheable" };
   if (parents === "missing") return { state: "missing" };
   try {
-    const info2 = await lstat15(join190(root, relPath));
+    const info2 = await lstat14(join190(root, relPath));
     if (info2.isSymbolicLink()) return { state: "uncacheable" };
     if (!info2.isFile()) return { state: "missing" };
     return {
@@ -91411,7 +91770,7 @@ async function probePatches(root, patchesRel, at2) {
   if (parents === "missing") return { cacheable: true, sig: "missing", racy: false };
   const dir2 = join190(root, patchesRel);
   try {
-    const dirInfo = await lstat15(dir2);
+    const dirInfo = await lstat14(dir2);
     if (dirInfo.isSymbolicLink()) return { cacheable: false };
     if (!dirInfo.isDirectory()) return { cacheable: true, sig: "missing", racy: false };
   } catch (error) {
@@ -91420,7 +91779,7 @@ async function probePatches(root, patchesRel, at2) {
   }
   let rawEntries;
   try {
-    rawEntries = await readdir11(dir2, { recursive: true });
+    rawEntries = await readdir12(dir2, { recursive: true });
   } catch (error) {
     if (isMissing(error)) return { cacheable: true, sig: "missing", racy: false };
     return { cacheable: false };
@@ -91430,7 +91789,7 @@ async function probePatches(root, patchesRel, at2) {
   let racy = false;
   for (const entry4 of entries3) {
     try {
-      const info2 = await lstat15(join190(dir2, entry4));
+      const info2 = await lstat14(join190(dir2, entry4));
       if (info2.isSymbolicLink()) return { cacheable: false };
       if (info2.isDirectory()) {
         parts3.push(`d:${entry4}`);
@@ -107579,7 +107938,7 @@ import { execFileSync as execFileSync3, spawn as spawn4 } from "node:child_proce
 init_concurrency();
 init_observed();
 init_git_head();
-import { readdir as readdir3 } from "node:fs/promises";
+import { readdir as readdir4 } from "node:fs/promises";
 import { join as join53 } from "node:path";
 
 // src/core/ci/inputs.ts
@@ -107789,7 +108148,7 @@ async function hashAll(root, format2, paths, read8, clock) {
 }
 async function listingOf2(root, directory) {
   try {
-    return namesHash(await readdir3(join53(root, directory)));
+    return namesHash(await readdir4(join53(root, directory)));
   } catch {
     return ABSENT_LISTING;
   }
@@ -118526,7 +118885,7 @@ init_glob();
 init_code();
 init_count();
 init_counted();
-import { lstat as lstat6, readFile as readFile8 } from "node:fs/promises";
+import { lstat as lstat5, readFile as readFile8 } from "node:fs/promises";
 import { extname as extname6, join as join88 } from "node:path";
 var BaseRefError = class extends Error {
 };
@@ -118652,7 +119011,7 @@ async function countsAtBase(cwd, baseCommit, paths, maxFileBytes) {
 }
 async function countAtHead(file, language, format2, maxFileBytes) {
   try {
-    const stat11 = await lstat6(file);
+    const stat11 = await lstat5(file);
     if (!stat11.isFile()) return "unsupported";
     const bytes2 = await readFile8(file);
     const blob = blobHash(bytes2, format2);
@@ -118734,7 +119093,7 @@ import { availableParallelism as availableParallelism6 } from "node:os";
 import { extname as extname7, join as join89 } from "node:path";
 var CHUNK_SECONDS = 300;
 var vitestWidth = () => Math.max(1, availableParallelism6() - 1);
-function chunksFor(pick, files6, at2) {
+function chunksFor2(pick, files6, at2) {
   if (at2.chunkFiles !== void 0) return chunksOf(files6, Math.max(1, Math.floor(at2.chunkFiles)));
   const bound = at2.seconds ?? CHUNK_SECONDS;
   const stored4 = files6.map((ref3) => at2.durations?.(ref3) ?? null);
@@ -119424,7 +119783,7 @@ var STORED = "-stored";
 async function runChunks(planned, files6, context2) {
   const { tierSize, options } = context2;
   const { durations: durations2, chunkFiles } = options;
-  const chunks2 = chunksFor(planned.pick, files6, { tierSize, durations: durations2, chunkFiles });
+  const chunks2 = chunksFor2(planned.pick, files6, { tierSize, durations: durations2, chunkFiles });
   if (chunks2.length <= 1) return [await runOne(planned, files6, context2)];
   const runs2 = [];
   for (const [k, chunk] of chunks2.entries()) {
@@ -126517,7 +126876,7 @@ init_git();
 init_blob();
 init_git_index();
 init_tree();
-import { lstat as lstat7, readFile as readFile10, readlink as readlink2 } from "node:fs/promises";
+import { lstat as lstat6, readFile as readFile10, readlink as readlink2 } from "node:fs/promises";
 import { join as join114 } from "node:path";
 async function commitEntries(root, commit) {
   const out2 = await runGit(root, lsTreeArgs(commit), { timeoutMs: LS_TREE_TIMEOUT_MS });
@@ -126552,7 +126911,7 @@ function isUnder(path, folders) {
 }
 async function present(path) {
   try {
-    await lstat7(path);
+    await lstat6(path);
     return true;
   } catch (error) {
     if (isMissing(error)) return false;
@@ -126561,7 +126920,7 @@ async function present(path) {
 }
 async function matches3(path, entry4, format2) {
   try {
-    const stat11 = await lstat7(path);
+    const stat11 = await lstat6(path);
     if (entry4.mode === "120000") {
       if (!stat11.isSymbolicLink()) return false;
       return blobHash(Buffer.from(await readlink2(path, "buffer")), format2) === entry4.blob;
@@ -144502,7 +144861,7 @@ function names8(dir2) {
     return [];
   }
 }
-function lstatOrNull3(path) {
+function lstatOrNull2(path) {
   try {
     return lstatSync16(path);
   } catch {
@@ -144837,7 +145196,7 @@ function stalePoolMarks(model) {
     for (const name3 of names8(dir2)) {
       if (!MARK3.test(name3)) continue;
       const path = join235(dir2, name3);
-      const stat11 = lstatOrNull3(path);
+      const stat11 = lstatOrNull2(path);
       if (stat11 === null || !stat11.isFile() || model.now - stat11.mtimeMs <= SLOT_WAITER_FRESH_MS)
         continue;
       flags3.push({
@@ -149635,9 +149994,9 @@ init_remote_setup();
 import { readFileSync as readFileSync109 } from "node:fs";
 import {
   chmod,
-  lstat as lstat16,
+  lstat as lstat15,
   mkdir as mkdir7,
-  readdir as readdir13,
+  readdir as readdir14,
   readFile as readFile22,
   readlink as readlink5,
   realpath as realpath7,
@@ -149875,7 +150234,7 @@ function hostRuns(name3) {
 // src/core/runner-host/remote/tree-owner.ts
 import { randomBytes as randomBytes12 } from "node:crypto";
 import { readFileSync as readFileSync108 } from "node:fs";
-import { mkdir as mkdir6, readdir as readdir12, rename as rename5, rm as rm7, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdir as mkdir6, readdir as readdir13, rename as rename5, rm as rm7, writeFile as writeFile4 } from "node:fs/promises";
 import { basename as basename48, dirname as dirname92, join as join242 } from "node:path";
 var KEPT_TMP = /* @__PURE__ */ new Set(["coverage"]);
 async function handOver(root, owner2, given3, live) {
@@ -149951,7 +150310,7 @@ async function sweep2(root, given3) {
   let deleted = 0;
   const walk8 = async (rel2) => {
     const dir2 = rel2 === "" ? root : join242(root, rel2);
-    const found4 = await readdir12(dir2, { withFileTypes: true }).catch(() => []);
+    const found4 = await readdir13(dir2, { withFileTypes: true }).catch(() => []);
     let kept6 = false;
     for (const entry4 of found4) {
       const path = rel2 === "" ? entry4.name : `${rel2}/${entry4.name}`;
@@ -149973,7 +150332,7 @@ async function sweep2(root, given3) {
   return deleted;
 }
 async function empty2(dir2, kept6, live) {
-  const found4 = await readdir12(dir2, { withFileTypes: true }).catch(() => []);
+  const found4 = await readdir13(dir2, { withFileTypes: true }).catch(() => []);
   for (const entry4 of found4) {
     if (live(entry4.name)) continue;
     const at2 = join242(dir2, entry4.name);
@@ -149992,7 +150351,7 @@ async function empty2(dir2, kept6, live) {
 async function removeOtherTrees(state) {
   const trees = dirname92(state);
   const own2 = basename48(state);
-  for (const name3 of await readdir12(trees).catch(() => [])) {
+  for (const name3 of await readdir13(trees).catch(() => [])) {
     if (name3 !== own2) await rm7(join242(trees, name3), { recursive: true, force: true });
   }
 }
@@ -150131,7 +150490,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     async runDir(runId) {
       const runs2 = join243(state, "runs");
       await mkdir7(runs2, { recursive: true });
-      for (const old of await readdir13(runs2)) {
+      for (const old of await readdir14(runs2)) {
         const ended2 = old.startsWith(mine) ? !running4.has(join243(runs2, old)) : !hostRuns(old);
         if (ended2) await rm8(join243(runs2, old), { recursive: true, force: true });
       }
@@ -150173,7 +150532,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       running4.delete(dir2);
       const logs = [];
       let left = LOG_BYTES;
-      for (const entry4 of await readdir13(dir2, { withFileTypes: true, recursive: true })) {
+      for (const entry4 of await readdir14(dir2, { withFileTypes: true, recursive: true })) {
         if (!entry4.isFile() || left <= 0) continue;
         const at2 = join243(entry4.parentPath, entry4.name);
         const bytes2 = await readFile22(at2);
@@ -150188,7 +150547,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
 }
 async function present2(at2) {
   try {
-    await lstat16(at2);
+    await lstat15(at2);
     return true;
   } catch {
     return false;
@@ -150196,7 +150555,7 @@ async function present2(at2) {
 }
 async function blobOf3(at2) {
   try {
-    const stat11 = await lstat16(at2);
+    const stat11 = await lstat15(at2);
     if (stat11.isSymbolicLink()) return treeBlob(Buffer.from(await readlink5(at2), "utf8"));
     return stat11.isFile() ? treeBlob(await readFile22(at2)) : null;
   } catch {
