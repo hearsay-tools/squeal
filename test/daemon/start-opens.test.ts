@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { openedAtStart } from "../../src/core/daemon/daemon.js";
 import type { RecoveringRunner } from "../../src/core/daemon/runner.js";
+import { openedAtStart } from "../../src/core/daemon/runner-assembly/opens.js";
 import { SOURCE_LAUNCH } from "../runner-host/process-helpers.js";
 
 /*
