@@ -194,7 +194,8 @@ function holdsText(header: StatusHeader, command: string): string {
  * change feed and an unlisted revision stay after it, except while the late line carries
  * them (rows 005-97 and 005-114, `lateCarriesDelay`). `squeal status` keeps
  * the worktree's counts. Row 011-262 (gh-105): it names the changed paths as
- * the full form does, so an agent sees why checks re-ran.
+ * the full form does, so an agent sees why checks re-ran. Row 005-141: the own count is left to
+ * the edit line below when that line carries it (`editLineCounts`).
  */
 function newsLine(
   header: StatusHeader,
