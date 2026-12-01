@@ -170,7 +170,7 @@ export class ProxmoxMock {
   /** Row 029-07: the address a guest added without one (a clone) reports. */
   defaultIp = "127.0.0.1";
   /** Row 029-07: called with each request as it arrives, before it is answered. */
-  onRequest: ((request: MockRequest) => void) | undefined;
+  onRequest: ((request: MockRequest) => void | Promise<void>) | undefined;
   #serial = 0;
 
   private constructor(
@@ -323,7 +323,8 @@ export class ProxmoxMock {
     const authorization = request.headers.authorization;
     const seen = { method, path, query, form, authorization };
     this.requests.push(seen);
-    this.onRequest?.(seen);
+    await this.onRequest?.(seen);
+    if (response.destroyed || response.writableEnded) return;
     let reply: Reply;
     try {
       if (authorization !== `PVEAPIToken=${this.tokenId}=${this.secret}`) {

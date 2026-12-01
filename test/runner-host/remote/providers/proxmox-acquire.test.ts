@@ -233,6 +233,40 @@ describe("proxmox acquire, fresh clone (D6.2 to D6.6)", () => {
     expect(small.sent("PUT", /\/resize$/)).toBeUndefined();
   });
 
+  it("ignores non-disk boot-order entries like net0 when resizing a QEMU clone (review 0.1.707 B1)", async () => {
+    const grow = await setup("qemu", { diskGb: 20, bootstrap: "tree-sync" });
+    const tpl = grow.mock.guests.get(9000);
+    if (tpl !== undefined) {
+      tpl.config = {
+        ...tpl.config,
+        boot: "order=net0;scsi0",
+        net0: "virtio=BC:24:11:00:00:02,bridge=vmbr0",
+        scsi0: "local-lvm:base-9000-disk-0,size=8G",
+      };
+    }
+    const grown = await provider.acquire(grow.request, grow.config);
+    expect(grown.id).toBe("proxmox:pve2:qemu:100");
+    expect(grow.sent("PUT", /\/resize$/)?.form).toEqual({ disk: "scsi0", size: "20G" });
+    expect(grow.mock.guests.has(100)).toBe(true);
+
+    const keep = await setup("qemu", { diskGb: 8, bootstrap: "tree-sync" });
+    const keepTpl = keep.mock.guests.get(9000);
+    if (keepTpl !== undefined) {
+      keepTpl.config = {
+        ...keepTpl.config,
+        boot: "order=ide2;net0;virtio0",
+        ide2: "local-lvm:vm-9000-cloudinit,media=cdrom",
+        net0: "virtio=BC:24:11:00:00:02,bridge=vmbr0",
+        virtio0: "local-lvm:base-9000-disk-0,size=8G",
+      };
+      delete keepTpl.config.scsi0;
+    }
+    const kept = await provider.acquire(keep.request, keep.config);
+    expect(kept.id).toBe("proxmox:pve2:qemu:100");
+    expect(keep.sent("PUT", /\/resize$/)).toBeUndefined();
+    expect(keep.mock.guests.has(100)).toBe(true);
+  });
+
   it("warns once when TLS is not verified", async () => {
     const s = await setup("lxc", { tls: { insecure: true }, bootstrap: "tree-sync" });
     await provider.acquire(s.request, s.config);

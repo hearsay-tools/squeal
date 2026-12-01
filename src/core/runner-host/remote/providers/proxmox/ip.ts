@@ -124,10 +124,39 @@ async function interfacesOf(
   return found === null ? null : fromQemu(found);
 }
 
+function boundedSignal(left: number, signal?: AbortSignal) {
+  const cut = AbortSignal.timeout(Math.max(1, left));
+  return { cut, combined: signal === undefined ? cut : AbortSignal.any([signal, cut]) };
+}
+
+/** Reads `net0` from guest config under `deadline` and `signal`; `null` when the deadline expired. */
+async function readNet0Hint(
+  api: ProxmoxApi,
+  state: ProxmoxState,
+  deadline: number,
+  signal?: AbortSignal,
+  config?: Readonly<Record<string, unknown>> | null,
+): Promise<{ mac?: string; name?: string } | null> {
+  if (config !== undefined) return net0Of(config);
+  signal?.throwIfAborted();
+  const left = deadline - Date.now();
+  if (left <= 0) return null;
+  const { cut, combined } = boundedSignal(left, signal);
+  try {
+    return net0Of(
+      await api.inspectConfig(state.node, state.guestType, state.vmid, state.pool, combined),
+    );
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof ProxmoxError && error.status === 401) throw error;
+    return cut.aborted ? null : {};
+  }
+}
+
 /**
  * Polls the guest's interfaces until `pickIp` finds an address. One
- * deadline (`timing.ipMs`) owns expiry: the last wait is cut to it and one
- * more read follows. `config`: the guest's, when the caller read it.
+ * deadline (`timing.ipMs`) owns expiry: both the initial config hint read
+ * and every interface poll run under it. `config`: the guest's, when the caller read it.
  */
 export async function discoverIp(
   api: ProxmoxApi,
@@ -140,30 +169,21 @@ export async function discoverIp(
   const limit = timing.ipMs[state.guestType];
   const deadline = Date.now() + limit;
   const guest = `Proxmox ${state.guestType} ${state.vmid} on ${state.node}`;
-  const hint = net0Of(
-    config === undefined
-      ? await api
-          .inspectConfig(state.node, state.guestType, state.vmid, state.pool, signal)
-          .catch(() => null)
-      : config,
-  );
-  const expired = () => {
+  const expired = (why: string) => {
     const filter = settings.ipFilter === undefined ? "" : ` inside ipFilter ${settings.ipFilter}`;
     return new Error(`${guest} reported no IPv4 address${filter} within ${limit} ms (${why})`);
   };
+  const hint = await readNet0Hint(api, state, deadline, signal, config);
+  if (hint === null) throw expired("the API did not answer in time");
   let why = "no address yet";
   let first = true;
   for (let wait = timing.ipPoll.first; ; wait = Math.min(wait * 2, timing.ipPoll.max)) {
     signal?.throwIfAborted();
     const left = deadline - Date.now();
-    if (!first && left <= 0) throw expired();
-    const cut = AbortSignal.timeout(Math.max(1, left));
+    if (left <= 0) throw expired(first ? "the API did not answer in time" : why);
+    const { cut, combined } = boundedSignal(left, signal);
     try {
-      const found = await interfacesOf(
-        api,
-        state,
-        signal === undefined ? cut : AbortSignal.any([signal, cut]),
-      );
+      const found = await interfacesOf(api, state, combined);
       const ip = found === null ? null : pickIp(found, settings.ipFilter, hint);
       if (ip !== null) return ip;
       why = found === null ? "its guest agent is not running yet" : "no usable IPv4 address yet";
@@ -177,7 +197,7 @@ export async function discoverIp(
     }
     first = false;
     const remaining = deadline - Date.now();
-    if (remaining <= 0) throw expired();
+    if (remaining <= 0) throw expired(why);
     const sleepMs = Math.min(wait, Math.floor(remaining / 2));
     if (sleepMs > 0) await pause(sleepMs, signal);
   }
