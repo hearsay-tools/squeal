@@ -7,7 +7,8 @@ import { isRecord } from "../../core/fs/json.js";
 import { createInputMatcher, globToRegExp } from "../../core/keys/glob.js";
 import { withStatusStore } from "../../core/status/open.js";
 import type { AbsolutePath } from "../../core/types/common.js";
-import { readVerdict } from "../verdict.js";
+import { verdictOf } from "../../core/verdict/decide.js";
+import { readCounted } from "../../core/verdict/reads.js";
 
 /*
  * Read-only facts of one worktree for `squeal setup --plan` (spec 005 D3
@@ -147,7 +148,7 @@ function listTestFiles(root: AbsolutePath, tracked: readonly string[]): TestFile
     const rows = store.testFileKeys.list(id);
     if (rows.length === 0) return null;
     // Row 005-80: both counts are per project and file; `paths` is not (it printed `-55`).
-    const verdict = readVerdict(store, id);
+    const verdict = verdictOf(readCounted(store, id)).counts;
     const paths = [...new Set(rows.map((row) => row.testFile.path))].sort();
     return { paths, current: verdict.byClass.current, runs: verdict.testFiles };
   });

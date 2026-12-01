@@ -22,7 +22,9 @@ import type { Policy } from "../../core/types/policy.js";
 import type { StatusUnavailable } from "../../core/types/status.js";
 import type { Store } from "../../core/types/store.js";
 import type { CheckpointLane } from "../../core/types/store-records.js";
-import { holdOfWait, readClasses, readVerdict } from "../verdict.js";
+import { countsOf, verdictOf } from "../../core/verdict/decide.js";
+import { readCounted, readSelected } from "../../core/verdict/reads.js";
+import { holdOfWait } from "../verdict.js";
 import { checkpointFiles, inList } from "./covered.js";
 import { presenceOf, presenceRead, readBound } from "./presence.js";
 import { checkpointEnd, installWait, latestRevision } from "./progress.js";
@@ -117,7 +119,9 @@ export function waitReads(ask: RunWaitAsk, ports: WaitPorts): (store: Store | nu
               };
             }
             case "verdict":
-              return { verdict: readVerdict(opened(ask, store), worktreeId, lane()) };
+              return {
+                verdict: verdictOf(readCounted(opened(ask, store), worktreeId, lane())).counts,
+              };
             case "daemon":
               return { daemon: presence(opened(ask, store)) };
             default:
@@ -146,14 +150,14 @@ export function waitReads(ask: RunWaitAsk, ports: WaitPorts): (store: Store | nu
             case "late":
               return late();
             case "classes":
-              return { classes: readClasses(opened(ask, store), id, listed()) };
+              return { classes: countsOf(readSelected(opened(ask, store), id, listed())) };
             case "hold": {
               const s = opened(ask, store);
               const mine = listed();
               return { hold: holdOfWait(s, id, () => s.testFileKeys.list(id, mine), now()) };
             }
             case "verdict":
-              return { verdict: readVerdict(opened(ask, store), id, listed()) };
+              return { verdict: verdictOf(readCounted(opened(ask, store), id, listed())).counts };
             case "install":
               return { install: installWait(opened(ask, store), id) };
             case "daemon":
