@@ -26,6 +26,7 @@ export const consumerVersionRow = defineRow({
   parse: (stored): string | null => (typeof stored === "string" ? stored : null),
   stored: (value) => value,
   clear: "write",
+  end: { clears: true },
 });
 
 /** Records the version `consumer` registered with; `null` forgets it. Call inside a transaction. */

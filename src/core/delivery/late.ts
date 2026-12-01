@@ -46,6 +46,7 @@ export const editsLateRow = defineRow({
   },
   stored: (value) => value,
   clear: "write",
+  end: { with: "edits" },
 });
 
 function readSlotOf(store: Store, consumer: Consumer): LateSlot {

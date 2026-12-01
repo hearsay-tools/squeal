@@ -22,6 +22,7 @@ export const testCommandDeniedRow = defineRow({
   parse: (stored): number | null => (typeof stored === "number" ? stored : null),
   stored: (value) => value,
   clear: "if-present",
+  end: { left: "row 005-138" },
 });
 
 /** Whether `consumer` was denied a test command before. */

@@ -27,6 +27,7 @@ export const countsOwedRow = defineRow({
   parse: (stored): boolean => stored === true,
   stored: (value) => (value ? true : null),
   clear: "write",
+  end: { clears: true },
 });
 
 /** At registration: `consumer` is owed the counts when `header` says the test files are not listed. Call inside a transaction. */

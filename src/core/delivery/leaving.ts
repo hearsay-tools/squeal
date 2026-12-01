@@ -34,6 +34,7 @@ export const leavingRow = defineRow({
     isRecord(stored) && typeof stored.at === "number" ? { at: stored.at } : null,
   stored: (value) => value,
   clear: "if-present",
+  end: { clears: true },
 });
 
 /** Marks `consumer` leaving at `at`; `null` clears the mark. Call inside a transaction. */

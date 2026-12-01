@@ -72,6 +72,7 @@ export const turnRow = defineRow({
     return stopHolds === 0 || !isRecord(next) ? next : { ...next, stopHolds };
   },
   clear: "write",
+  end: { clears: true },
 });
 
 export function readTurn(store: Store, consumer: Consumer): TurnState {

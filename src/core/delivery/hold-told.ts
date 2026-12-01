@@ -68,6 +68,7 @@ export const holdToldRow = defineRow({
   },
   stored: (value) => (value.length === 0 ? null : value),
   clear: "write",
+  end: { clears: true },
 });
 
 /** The holds `consumer` was last told; none when it was told none, or by an older Squeal. */

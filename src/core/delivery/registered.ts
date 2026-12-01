@@ -111,6 +111,10 @@ export const registeredRow = defineRow({
   parse: toRegistration,
   stored: (value) => (value === null ? null : stored(value)),
   clear: "if-present",
+  end: {
+    park: "moved-into",
+    why: "park moves it into registeredLeft at a drop; left at the 12 hour expiry until row 005-138",
+  },
 });
 
 export const registeredLeftRow = defineOwnRow({
@@ -118,6 +122,10 @@ export const registeredLeftRow = defineOwnRow({
   key: parkedMetaKey,
   holds: (store, worktreeId, slotName) =>
     Object.hasOwn(readAll(store, parkedMetaKey(worktreeId)), slotName),
+  end: {
+    park: "itself",
+    why: "the parked registration; outlives the session for 12 hours",
+  },
 });
 
 /** `consumer`'s registration; `null` when none was recorded (0.1.9 or older, or 0.1.12 before the start scan). */

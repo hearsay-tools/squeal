@@ -121,6 +121,7 @@ export const livenessToldRow = defineRow({
   parse: readTold,
   stored: (value) => value,
   clear: "write",
+  end: { clears: true },
 });
 
 /**
@@ -181,6 +182,7 @@ export const revisionToldRow = defineRow({
   parse: (stored): RevisionNumber | null => (typeof stored === "number" ? stored : null),
   stored: (value) => value,
   clear: "write",
+  end: { clears: true },
 });
 
 /** The revision last told to `consumer`; `null` when none was recorded (registered by 0.1.8 or older). */

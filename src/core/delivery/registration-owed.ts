@@ -38,6 +38,7 @@ export const registrationOwedRow = defineRow({
     isRecord(stored) && typeof stored.primer === "boolean" ? { primer: stored.primer } : null,
   stored: (value) => value,
   clear: "if-present",
+  end: { left: "row 005-138" },
 });
 
 /** Records the text `consumer`'s registration owes; `null` when none. Call inside a transaction. */

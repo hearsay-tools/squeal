@@ -68,6 +68,11 @@ export const editsRow = defineRow({
   },
   stored: (value) => value,
   clear: "write",
+  end: {
+    clears: true,
+    parks: (value) => ({ said: value?.said === true, editsSince: value?.since ?? null }),
+    after: prune,
+  },
 });
 
 function readState(store: Store, consumer: Consumer): EditState | null {

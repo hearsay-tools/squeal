@@ -26,6 +26,7 @@ export const slowTierToldRow = defineRow({
   parse: (stored): string | null => (typeof stored === "string" ? stored : null),
   stored: (value) => value,
   clear: "write",
+  end: { clears: true },
 });
 
 /** The slow tier's state as one string; `null` without a slow tier. */
@@ -95,6 +96,7 @@ export const groupTiersToldRow = defineRow({
   parse: (stored): string | null => (typeof stored === "string" ? stored : null),
   stored: (value) => value,
   clear: "write",
+  end: { left: "row 005-138" },
 });
 
 /** The groups' kinds as one string, each by name (`groupKind`); `null` without groups. */

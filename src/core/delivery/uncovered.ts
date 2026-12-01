@@ -21,6 +21,10 @@ export const uncoveredToldRow = defineRow({
     Array.isArray(stored) ? stored.filter((p): p is string => typeof p === "string") : [],
   stored: (value) => value,
   clear: "if-present",
+  end: {
+    clears: true,
+    parks: (value) => ({ uncovered: value }),
+  },
 });
 
 /**

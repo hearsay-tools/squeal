@@ -31,6 +31,7 @@ export const commitToldRow = defineRow({
   parse: (stored): string | null => (typeof stored === "string" ? stored : null),
   stored: (value) => value,
   clear: "if-present",
+  end: { left: "row 005-138" },
 });
 
 /**

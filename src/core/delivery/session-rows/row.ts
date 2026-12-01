@@ -32,7 +32,7 @@ export interface SessionRow<V, C = unknown, N extends SessionRowName = SessionRo
   readonly clear: "write" | "if-present";
   readonly registration?: AtRegistration<V>;
   readonly tell?: AtTell<V, C>;
-  readonly end?: AtEnd<V>;
+  readonly end: AtEnd<V>;
 }
 
 /** A per-session row with its own JSON shape and writer (`registeredLeft`, `registeredKeys`). */
@@ -43,7 +43,7 @@ export interface OwnRow<N extends SessionRowName = SessionRowName> {
   readonly forget?: (store: Store, worktreeId: WorktreeId, slotName: string) => void;
   readonly registration?: { readonly at: "take-up" };
   readonly tell?: { readonly as: "outside"; readonly writer: string };
-  readonly end?: AtEnd<never>;
+  readonly end: AtEnd<never>;
 }
 
 /** Checks a slot row declaration where it is written while preserving its literal `name`. */
