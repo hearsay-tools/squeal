@@ -1,10 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
   CandidateBatch,
+  FileStat,
   WatcherBackend,
   WatchListener,
   WatchSpec,
@@ -95,4 +105,24 @@ export class PausableBackend implements WatcherBackend {
   signalError(error: Error): void {
     this.listener?.onError(error);
   }
+}
+
+/** Reads the `FileStat` shape `candidates.ts` produces for an existing file or symlink. */
+export function readFileStat(abs: string): FileStat {
+  const s = lstatSync(abs);
+  return { mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, size: s.size, inode: s.ino };
+}
+
+/** Creates `count` synthetic files under `src/d<n>/f<m>.ts` and returns their relative paths. */
+export function populateFiles(root: string, count: number, perDir = 100): string[] {
+  const paths: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const dir = Math.floor(i / perDir);
+    const file = i % perDir;
+    if (file === 0) mkdirSync(join(root, "src", `d${dir}`), { recursive: true });
+    const rel = `src/d${dir}/f${file}.ts`;
+    writeFileSync(join(root, rel), `export const v = ${i};\n`);
+    paths.push(rel);
+  }
+  return paths;
 }
