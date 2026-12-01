@@ -3,6 +3,7 @@ import { testFileKeyOf } from "../state/derive.js";
 import { type WorktreeStates, worktreeStatesOf } from "../state/file-class.js";
 import { readHeaderOf } from "../state/header.js";
 import { readWorktreeStates } from "../store/status-reads.js";
+import type { CheckId } from "../types/check.js";
 import type { WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { StatusHeader } from "../types/status.js";
@@ -80,19 +81,24 @@ export function readingOf(
   const projects = new Set(counted.map((file) => file.row?.testFile.project));
   let tests = 0;
   let testFiles = 0;
-  let failedSetups = 0;
+  const failedSetupChecks: CheckId[] = [];
   // A failing state counts whatever its validity (pinned by case 5); a global setup never counts as a test file (decision 3).
   for (const state of rows.states.notable) {
     if (state.outcome !== "fail") continue;
     if (state.check.kind === "setup") {
-      if (base.whole || projects.has(state.check.project)) failedSetups++;
+      if (base.whole || projects.has(state.check.project)) failedSetupChecks.push(state.check);
       continue;
     }
     if (!countedIds.has(testFileKeyOf(state.check))) continue;
     if (state.check.kind === "test") tests++;
     else testFiles++;
   }
-  return { ...base, failing: { tests, testFiles }, failedSetups };
+  return {
+    ...base,
+    failing: { tests, testFiles },
+    failedSetups: failedSetupChecks.length,
+    failedSetupChecks,
+  };
 }
 
 function buildReading(

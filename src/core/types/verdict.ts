@@ -1,5 +1,6 @@
 import type { FileClass, StatesTally, WorktreeStates } from "../state/file-class.js";
 import type { CheckCounts } from "../status/checks.js";
+import type { CheckId } from "./check.js";
 import type { RevisionNumber } from "./common.js";
 import type { TestFileRef } from "./keys.js";
 import type { SlowSlotHolders, StatusHold } from "./standing.js";
@@ -99,6 +100,8 @@ export interface Answers {
   readonly files: readonly FileAnswer[];
   readonly counts: FileVerdict;
   readonly gap: Verdict["gap"];
+  /** Failed global setups that count for this set, in `notable`'s order (row 011-479). */
+  readonly setups: readonly CheckId[];
 }
 
 /** What one read observed for a single test file (row 011-476). */
@@ -136,6 +139,8 @@ export interface FullReading extends Reading {
   readonly failing: { readonly tests: number; readonly testFiles: number };
   /** Failed global setups that count for this set (the counted files' projects; any project when whole). */
   readonly failedSetups: number;
+  /** The checks behind `failedSetups`, in `notable`'s order (row 011-479). */
+  readonly failedSetupChecks: readonly CheckId[];
 }
 
 /** What the wait knows at the read that no store row holds (row 011-476). */
@@ -165,6 +170,8 @@ export interface Verdict {
   /** The files not `leftOut`. */
   readonly counts: FileVerdict;
   readonly gap: "unlisted" | "pending" | "not-current" | null;
+  /** Failed global setups that count for this set, in `notable`'s order (row 011-479). */
+  readonly setups: readonly CheckId[];
   readonly result: SelectionResult;
   readonly code: 0 | 1 | 3;
 }

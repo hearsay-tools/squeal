@@ -124,7 +124,7 @@ export function answersOf(reading: FullReading, untaken?: ReadonlySet<string>): 
     unlisted: unlistedOf(reading),
     failures,
   };
-  return { files, counts, gap: gapOf(counts) };
+  return { files, counts, gap: gapOf(counts), setups: reading.failedSetupChecks };
 }
 
 /**
