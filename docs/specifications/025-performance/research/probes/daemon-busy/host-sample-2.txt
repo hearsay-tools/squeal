@@ -1,0 +1,54 @@
+# Host sample 2: a coordinator worktree's daemon, 35 minutes old, Squeal 0.1.733, 2026-12-01 20:59Z; main thread 2.14 CPU-s by /proc in the minute, of which the profiler saw 1.16 s busy
+span 60.3 s, 55208 samples, main thread busy 1.16 s
+  59.13 s  98.1% of span   (idle)
+   0.49 s   0.8% of span  42.5% of busy  watcher (change feed, candidates, git calls)
+   0.37 s   0.6% of span    32% of busy  (program: V8, not JS)
+   0.13 s   0.2% of span  10.8% of busy  (garbage collector)
+   0.08 s   0.1% of span   7.1% of busy  daemon loop, requests, capacity
+   0.06 s   0.1% of span   5.5% of busy  Node internals with no Squeal frame
+   0.01 s     0% of span   0.8% of busy  stat cache and revision (diff, hash)
+   0.01 s     0% of span   0.6% of busy  scheduler (tiers, store decisions)
+   0.01 s     0% of span   0.6% of busy  store reads and writes
+      0 s     0% of span   0.1% of busy  keying
+top self:
+  59.13 s 5089.2% (idle) 
+  0.37 s 32% (program) 
+  0.21 s 18.3% lstat 
+  0.13 s 10.8% (garbage collector) 
+  0.09 s 8.1% spawn 
+  0.06 s 4.8% get 
+  0.04 s 3.6% toAbsolute src/core/fs/paths.ts
+  0.03 s 2.6% lstat promises
+  0.02 s 2.1% handleErrorFromBinding promises
+  0.02 s 2.1% isInside src/core/watcher/candidates.ts
+  0.02 s 1.8% normalizeString node:path
+  0.01 s 0.9% candidatesKey src/core/watcher/change-feed.ts
+  0.01 s 0.9% join node:path
+  0.01 s 0.9% open 
+  0.01 s 0.7% (anon) src/core/watcher/candidates.ts
+top inclusive:
+  0.28 s 24% worker src/core/fs/concurrency.ts
+  0.21 s 18.2% lstatOrNull2 src/core/watcher/candidates.ts
+  0.1 s 8.6% runGit src/core/fs/git.ts
+  0.07 s 6.4% isInside src/core/watcher/candidates.ts
+  0.07 s 5.6% toAbsolute src/core/fs/paths.ts
+  0.06 s 5% askAsDirectories src/core/watcher/links.ts
+  0.05 s 4.7% passiveCheckpoint src/core/daemon/idle-checkpoint.ts
+  0.05 s 4.4% reconcileNow src/core/watcher/change-feed.ts
+  0.04 s 3.3% hasGitEntry src/core/fs/git-layout.ts
+  0.02 s 1.7% rebuildSpec src/core/watcher/change-feed.ts
+  0.02 s 1.7% snapshot src/core/daemon/escaped.ts
+  0.02 s 1.7% lifeOf src/core/daemon/terminate.ts
+  0.02 s 1.7% statOf src/core/daemon/terminate.ts
+  0.02 s 1.6% buildWatchSpec src/core/watcher/watch-spec.ts
+  0.02 s 1.4% checkIgnoredBatch src/core/watcher/git.ts
+  0.01 s 1.3% candidatesForReconcile src/core/watcher/candidates.ts
+  0.01 s 0.9% candidatesKey src/core/watcher/change-feed.ts
+  0.01 s 0.9% gitStatus src/core/watcher/git.ts
+  0.01 s 0.8% listIgnored src/core/watcher/git.ts
+  0.01 s 0.8% ignoredLinks src/core/watcher/git.ts
+  0.01 s 0.8% observedLinks src/core/watcher/candidates.ts
+  0.01 s 0.8% listSubmodules src/core/watcher/git.ts
+  0.01 s 0.7% #pass src/core/scheduler/scheduler.ts
+  0.01 s 0.7% pass2 src/core/scheduler/scheduler.ts
+  0.01 s 0.7% withBusySlice src/core/store/connection.ts

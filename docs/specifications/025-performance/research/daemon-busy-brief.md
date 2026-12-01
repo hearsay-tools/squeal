@@ -1,0 +1,37 @@
+# Research brief: what a busy daemon's main thread spends its time on, and what would cut it
+
+Approved by the human on 2026-12-01 (task 8e9f68fe: "Q29 Load: Profile here", then "If there is no good candidate here, you can swap to boat.dev"). One `/researcher`. Read-only on the product: findings and prototypes, no product change. The design that follows goes to the human before anything is built.
+
+Background. The daemons' own main threads are this host's steady Squeal load: 1.9 to 3.0 cores across the worktrees on a day with eight coordinators (`../../020-quality-gate/research/coverage-remote-cost.md`). `watcher-cpu.md` (this folder) showed the watcher's passes are under 1% of that and a healthy idle daemon costs 0.0025 of a core; its open question 1 is what the rest is. Two 60 s profiles were taken on this host on 2026-12-01 (`probes/daemon-busy/host-sample-1.txt`, `host-sample-2.txt`):
+
+- A worker worktree's daemon, a few minutes old, at 0.19 of a core: of its busy time, store reads and writes 30.5%, keying 19%, garbage collection 12%, the watcher 5.6%. Inclusive: `applyRunnerPart` (`src/core/scheduler/refinement.ts`) 39%, store transactions 29%, `storeClosures` (`scheduler/revision.ts`) 21.5%, `recordImportGraph` and `writeImportGraph` (`src/core/store/import-edges.ts`) 19.5% with `encodeImports` 15.5%, `setClosure` (`scheduler/keying.ts`, `keys/key-index.ts`) 14.4%. So it was recording what each test file's run reported: its import graph and its closure.
+- A coordinator's daemon, 35 minutes old, at 0.02 of a core: one idle watcher pass.
+
+One busy sample is a pointer, not a finding. The evening this was tried, no other daemon of this repository was above 0.07 of a core, so the measurement moves to boat.dev.
+
+Owns: `docs/specifications/025-performance/research/daemon-busy.md` and files under `research/probes/daemon-busy/` (the two host samples stay as they are). Budget: about 5 hours.
+
+## Questions
+
+1. **What this host's daemons do in a day** (this host, read-only, counts only; other repositories are "another repository on this host"). From the stores and the daemons' logs over the last seven days: daemon starts per day and how long a daemon lives (the spread); per daemon life, how many test-file results it recorded and how many of them it ran against how many it read from the stores or received from another worktree's run; results per daemon-hour; how many daemons were alive at once (the spread over a busy day). `watcher-cpu.md` section 4 has the start and revision counts and the method. The aim is the mix a sandbox must replay: for example "a daemon lives a median of N minutes and records M results, K of them in its first five minutes".
+2. **The replay** (boat.dev). This repository at the current release, its real test suite, the bundle the release ships. Reproduce the life the counts of question 1 describe, at least these three, each at least three times, profiled through the inspector as `probes/watcher-cpu/prof.mjs` does and counted by `/proc/<pid>/task/<pid>/stat`:
+   - **a worker's daemon**: a fresh worktree (`git worktree add`), dependencies installed, a daemon start with this repository's configuration (lookup-only baseline), then a worker's kind of work: edits to a few source files of different fan-out with pauses, a `squeal status --wait`, a commit;
+   - **a long-lived daemon** receiving results steadily: the same edits spread over 30 minutes;
+   - **several worktrees at once** (three or more daemons of one repository sharing the stores), one of them running a wide change: what the others pay when results arrive in the shared stores.
+   No remote machine is available without the human's credentials: run the tests on the sandbox and say so; if the repository's end-to-end tests or benchmark offer a remote that needs none (the fake provider `coverage-remote-cost.md` used), add one run with it, since on this host the results arrive from a remote.
+3. **Where the main thread goes**, per life and per phase (the start, each edit's results, idle): CPU seconds and share by step, then by function inside the two or three largest steps. Give the cost **per recorded test-file result** (CPU-ms of main thread per result, for a result that ran here, one read from the stores and one that arrived from another worktree) and what it scales with (the size of the file's import closure, the number of observed paths, the number of registered sessions). Say what share of a daemon's life total is its start.
+4. **Why each large step exists.** For the two or three largest: the rule it holds, the row or review finding that put it there (`git log -S`, the tests), what reads what it writes, and what goes wrong without it. Mark work that is repeated for unchanged inputs (for example an import graph or a closure written again when it did not change since the last run of that file), work done once per result that could be done once per batch, and work a daemon does for results another daemon already recorded.
+5. **What would cut it.** At least three options, each prototyped far enough to measure on the replay (a patched bundle is enough): for example write an import graph only when it changed; batch the per-result transactions; skip encoding when the stored bytes would be the same; move encoding off the main thread. For each: CPU seconds saved per life and per result, what it does to the time from an edit to its result, and **what it could get wrong** (a stale closure selects too few test files: a false pass). An option that can change which tests are selected, or when a result is delivered, says so in its first line. Say which change nothing a user or agent can observe.
+6. **The answer in one paragraph**: what a busy daemon spends its main thread on, how much of this host's steady load that explains (with the counts of question 1), the option you would build first with its saving and its risk, and what you could not measure.
+
+## Limits
+
+- Every daemon, test and profile runs on a boat.dev sandbox (`~/projects/notes/topics/boat-dev.md`; read it first), never on this host or the lab VM. CPU class beside every number; at least three runs: medians and ranges. No artificial load: "several worktrees" means real daemons doing the work above.
+- On this host: read-only store connections and short queries, log reads; no daemon start, stop, signal or message. Never copy `~/.config/squeal/remote.json`, a token or a key to a sandbox.
+- A coordinator is changing `src/core/watcher/` (row `watcher-pass-sync-stat`) and a researcher is measuring directory-only watches: measure against the release named in your findings and say which. The watcher is not your subject.
+- No home paths, host names, session records or other projects' names in the findings (`pnpm run check:private`, and read the diff yourself).
+- A wrong result (a test file not selected that should be, a result delivered for the wrong bytes) is a defect: report it at once to the orchestrator with the case. Delete every sandbox you created; list their ids and cost.
+
+## Output
+
+Findings tagged `verified by experiment`, `read in official docs`, `read in source code` or `inferred`. Lead with the numbers a person deciding "what to change so a busy daemon costs less" needs, in plain technical English, then the method. Commit on your branch. Final message to the orchestrator (`cez message progress 8e9f68fe-cf85-4bb2-b73d-bae310e8d805`): the headline numbers, the option you would build first, what a user could notice under it, and what could not be measured.

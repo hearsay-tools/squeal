@@ -1,0 +1,59 @@
+# Host sample 1: a worker worktree's daemon, 4 to 7 minutes old, Squeal 0.1.727 (Antigravity plugin runtime), 2026-12-01 20:58Z
+# 60 s of the main thread through the inspector at a 1 ms interval, split by ../watcher-cpu/analyze-prof.mjs. Main thread 11.9 CPU-s by /proc in the same minute (0.19 of a core).
+span 60.6 s, 55403 samples, main thread busy 11.54 s
+  49.02 s  80.9% of span   (idle)
+   3.52 s   5.8% of span  30.5% of busy  store reads and writes
+    2.2 s   3.6% of span    19% of busy  keying
+   1.39 s   2.3% of span  12.1% of busy  (garbage collector)
+   0.91 s   1.5% of span   7.9% of busy  (program: V8, not JS)
+   0.64 s   1.1% of span   5.6% of busy  scheduler (tiers, store decisions)
+   0.64 s   1.1% of span   5.6% of busy  watcher (change feed, candidates, git calls)
+   0.55 s   0.9% of span   4.8% of busy  remote lane bookkeeping
+   0.54 s   0.9% of span   4.7% of busy  runner protocol and reports
+   0.51 s   0.8% of span   4.4% of busy  stat cache and revision (diff, hash)
+   0.39 s   0.6% of span   3.4% of busy  daemon loop, requests, capacity
+   0.24 s   0.4% of span   2.1% of busy  Node internals with no Squeal frame
+   0.01 s     0% of span   0.1% of busy  code pass (complexity count, code store)
+      0 s     0% of span     0% of busy  delivery and status
+top self:
+  49.02 s 424.7% (idle) 
+  1.42 s 12.3% writeSync 
+  1.39 s 12.1% (garbage collector) 
+  0.92 s 8% run 
+  0.91 s 7.9% (program) 
+  0.69 s 6% spawn 
+  0.56 s 4.8% lstat 
+  0.46 s 4% push src/core/runner-host/protocol.ts
+  0.38 s 3.3% unlink src/core/keys/reverse-index.ts
+  0.37 s 3.2% all 
+  0.33 s 2.8% encodeImports src/core/store/import-edges.ts
+  0.3 s 2.6% set src/core/keys/reverse-index.ts
+  0.24 s 2.1% isObservedToolArtifact src/core/keys/observed.ts
+  0.2 s 1.7% exec 
+  0.16 s 1.4% readdir 
+top inclusive:
+  4.51 s 39.1% applyRunnerPart src/core/scheduler/refinement.ts
+  3.37 s 29.2% transaction src/core/store/store.ts
+  3.36 s 29.1% transaction src/core/store/connection.ts
+  2.49 s 21.5% storeClosures src/core/scheduler/revision.ts
+  2.26 s 19.5% recordImportGraph src/core/store/import-edges.ts
+  2.25 s 19.5% writeImportGraph src/core/store/import-edges.ts
+  1.79 s 15.5% encodeImports src/core/store/import-edges.ts
+  1.66 s 14.4% setClosure src/core/scheduler/keying.ts
+  1.25 s 10.8% setClosure src/core/keys/key-index.ts
+  0.9 s 7.8% run src/core/store/connection.ts
+  0.89 s 7.7% changes src/core/store/connection.ts
+  0.68 s 5.9% set src/core/keys/reverse-index.ts
+  0.52 s 4.5% runGit src/core/fs/git.ts
+  0.51 s 4.4% commit src/core/scheduler/ledger.ts
+  0.51 s 4.4% #write src/core/scheduler/ledger.ts
+  0.46 s 4% push src/core/runner-host/protocol.ts
+  0.41 s 3.6% worker src/core/fs/concurrency.ts
+  0.4 s 3.4% #record src/core/scheduler/record.ts
+  0.4 s 3.4% #write src/core/scheduler/record.ts
+  0.39 s 3.3% unlink src/core/keys/reverse-index.ts
+  0.38 s 3.3% all src/core/store/connection.ts
+  0.36 s 3.1% settlingOnce src/core/scheduler/queue.ts
+  0.36 s 3.1% recordTier src/core/scheduler/tiers.ts
+  0.34 s 2.9% blobOf4 src/core/runner-host/remote/blob-cache.ts
+  0.32 s 2.8% effectiveObserved src/core/scheduler/keying.ts
