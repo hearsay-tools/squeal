@@ -1,0 +1,50 @@
+{
+  "node": "v26.13.0",
+  "results": [
+    {
+      "case": "baseline-checkout-without-sync-record",
+      "baselineTrackedOldPath": true,
+      "cleanCommittedRename": true,
+      "remoteHeadEqualsLocal": true,
+      "oldPathInRemoteIndex": false,
+      "explicitDeletionSent": true,
+      "oldFileSurvived": true,
+      "classified": {
+        "syncable": [],
+        "unsyncable": [
+          "src/delegation/input.ts"
+        ],
+        "remoteOnly": [
+          "src/delegation/input.ts"
+        ]
+      },
+      "reason": "input src/delegation/input.ts exists only on the remote, where no sync wrote it, so a resend cannot remove it; declare it in runtimeFiles when it is runtime state, or list its test files in remote.alwaysLocal"
+    },
+    {
+      "case": "baseline-checkout-with-sync-record",
+      "baselineTrackedOldPath": true,
+      "cleanCommittedRename": true,
+      "remoteHeadEqualsLocal": true,
+      "oldPathInRemoteIndex": false,
+      "explicitDeletionSent": true,
+      "oldFileSurvived": false,
+      "classified": {
+        "syncable": [],
+        "unsyncable": []
+      }
+    },
+    {
+      "case": "metadata-only-bootstrap",
+      "baselineTrackedOldPath": true,
+      "cleanCommittedRename": true,
+      "remoteHeadEqualsLocal": true,
+      "oldPathInRemoteIndex": false,
+      "explicitDeletionSent": true,
+      "oldFileSurvived": false,
+      "classified": {
+        "syncable": [],
+        "unsyncable": []
+      }
+    }
+  ]
+}
