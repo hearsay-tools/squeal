@@ -1,7 +1,9 @@
 import { classOf, type FileClass, type StatesTally } from "../state/file-class.js";
 import type { CheckCounts } from "../status/checks.js";
+import type { TestFileRef } from "../types/keys.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import type {
+  Answers,
   FileAnswer,
   FileClasses,
   FileVerdict,
@@ -75,19 +77,28 @@ export function countsOf(reading: Reading): FileClasses {
   };
 }
 
+/** Same encoding as `testFileId` (`keys/reverse-index.ts`), kept local so `decide.ts` imports no `node:`. */
+function fileId(ref: TestFileRef): string {
+  return `${ref.project}\0${ref.path}`;
+}
+
 /**
- * The whole verdict for a full reading and wait end: each file's answer
- * (including `leftOut`), the counted files' classes and failures, the gap,
- * the result word and the exit code.
+ * `untaken`: testFileIds whose asked run the daemon has not taken. Such a file
+ * of the reading is `pending` and `asked`, and is counted even when it is left
+ * out (the wait holds for it); one that is not among the reading's files is
+ * ignored.
  */
-export function verdictOf(reading: FullReading, end: ReadEnd = DEFAULT_END): Verdict {
+export function answersOf(reading: FullReading, untaken?: ReadonlySet<string>): Answers {
   const files: FileAnswer[] = [];
   const byClass: Record<FileClass, number> = { current: 0, pending: 0, stale: 0, unknown: 0 };
   let testFiles = 0;
   for (const file of reading.files) {
-    const answer = fileAnswer(file.row, file.checks);
-    files.push({ testFile: file.testFile, ...answer });
-    if (file.leftOut !== true) {
+    const isUntaken = untaken?.has(fileId(file.testFile)) === true;
+    const answer: FileAnswer = isUntaken
+      ? { testFile: file.testFile, state: "pending", asked: true }
+      : { testFile: file.testFile, ...fileAnswer(file.row, file.checks) };
+    files.push(answer);
+    if (file.leftOut !== true || isUntaken) {
       testFiles++;
       byClass[answer.state]++;
     }
@@ -107,9 +118,22 @@ export function verdictOf(reading: FullReading, end: ReadEnd = DEFAULT_END): Ver
     unlisted: unlistedOf(reading),
     failures,
   };
-  const gap = gapOf(counts);
-  const result = resultOf(counts, end);
-  return { files, counts, gap, result, code: resultCode(result) };
+  return { files, counts, gap: gapOf(counts) };
+}
+
+/**
+ * The whole verdict for a full reading and wait end: each file's answer
+ * (including `leftOut`), the counted files' classes and failures, the gap,
+ * the result word and the exit code.
+ */
+export function verdictOf(
+  reading: FullReading,
+  end: ReadEnd = DEFAULT_END,
+  untaken?: ReadonlySet<string>,
+): Verdict {
+  const answers = answersOf(reading, untaken);
+  const result = resultOf(answers.counts, end);
+  return { ...answers, result, code: resultCode(result) };
 }
 
 /**
