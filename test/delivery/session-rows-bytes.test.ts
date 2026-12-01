@@ -1,7 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { writeCommitReports } from "../../src/core/commit/store.js";
 import { createDelivery } from "../../src/core/delivery/delivery.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
 import { mergeHoldMetaKey } from "../../src/core/scheduler/hold-rows.js";
@@ -21,9 +20,9 @@ import { fakeRepo, seedStore } from "../status/helpers.js";
 import { fixedStatus } from "./fakes.js";
 
 /*
- * Row 005-140 (`docs/specifications/005-agent-adoption/tasks/wave-35.md`):
- * pins the exact raw JSON bytes stored in every one of the 21 per-session meta
- * rows across one scripted two-session life through public paths.
+ * Row 005-140 (`docs/specifications/005-agent-adoption/tasks/wave-35.md`), phase 1:
+ * registration of two sessions with listed test files, registrationSent, failure
+ * boundary, own edit + first-edit line, late notice, caught up, and hold start/end.
  */
 
 const SESSION_ROWS: readonly WorktreeMetaRow[] = [
@@ -62,17 +61,6 @@ const MERGE_HOLD = JSON.stringify({ v: 1, since: 1, revision: 1, paths: ["a.ts"]
 const SLOW_POLICY: PolicyFile = {
   ...CODE_OFF,
   slow: { include: ["test/e2e/**"] },
-  testCommand: { denyWhenCurrent: true },
-};
-
-const GROUPS_POLICY: PolicyFile = {
-  ...CODE_OFF,
-  checks: [
-    { name: "e2e", runner: "vitest", tests: ["test/e2e/**"], at: "stop" },
-    { name: "ci", runner: "vitest", tests: ["test/**"], at: "commit" },
-  ],
-  stop: { waitMs: 0 },
-  testCommand: { denyWhenCurrent: true },
 };
 
 function snapshot(store: Store, worktreeId: string): Record<WorktreeMetaRow, string | null> {
@@ -92,15 +80,14 @@ function diff(
   return changed;
 }
 
-describe("stored bytes of the 21 per-session meta rows (row 005-140)", () => {
-  it("pins exact raw JSON text for every changed per-session row across a two-session life", async () => {
+describe("stored bytes of the 21 per-session meta rows, phase 1 (row 005-140)", () => {
+  it("pins raw JSON text across registration, second session, failure, edits, late, caught up and holds", async () => {
     const repo = fakeRepo();
     const store = seedStore(repo);
     ensureBirthMarks(store);
     const worktreeId = repo.mainId;
     const C1: Consumer = { worktreeId, sessionId: "s1", agentId: "main" };
     const C2: Consumer = { worktreeId, sessionId: "s2", agentId: "main" };
-
     store.worktrees.upsert({
       id: worktreeId,
       root: repo.main,
@@ -111,23 +98,15 @@ describe("stored bytes of the 21 per-session meta rows (row 005-140)", () => {
     });
     const sink = createStateSink(store);
     let now = T0;
-    const setPolicy = (policy: PolicyFile) =>
-      writeFileSync(join(repo.main, "squeal.config.json"), JSON.stringify(policy));
-    const setDaemon = (alive: boolean) => {
-      store.worktrees.setDaemon(
-        worktreeId,
-        alive
-          ? {
-              socketPath: `/tmp/squeal-005-140-${worktreeId}.sock`,
-              startedAt: 1,
-              heartbeatAt: now,
-              heartbeatIntervalMs: 3_600_000,
-              squealVersion: "0.0.0-test",
-              token: "live",
-            }
-          : null,
-      );
-    };
+    const setDaemon = () =>
+      store.worktrees.setDaemon(worktreeId, {
+        socketPath: `/tmp/squeal-005-140-${worktreeId}.sock`,
+        startedAt: 1,
+        heartbeatAt: now,
+        heartbeatIntervalMs: 3_600_000,
+        squealVersion: "0.0.0-test",
+        token: "live",
+      });
     const rev = (path: string) => {
       const n = store.revisions.append({
         worktreeId,
@@ -148,8 +127,8 @@ describe("stored bytes of the 21 per-session meta rows (row 005-140)", () => {
         squealVersion,
       });
 
-    setPolicy(SLOW_POLICY);
-    setDaemon(true);
+    writeFileSync(join(repo.main, "squeal.config.json"), JSON.stringify(SLOW_POLICY));
+    setDaemon();
     const r1 = rev("src/x.ts");
     setKey(store, "u1", { file: FAST, worktreeId });
     setKey(store, "s1", { file: SLOW, worktreeId });
@@ -224,7 +203,7 @@ describe("stored bytes of the 21 per-session meta rows (row 005-140)", () => {
     // 5. Session's own edit and first-edit line.
     now += 100;
     const r3 = rev("src/a.ts");
-    setKey(store, "u2", { file: FAST, worktreeId, revision: r3, pending: "queued" });
+    setKey(store, "u2", { file: FAST, worktreeId, pending: "queued" });
     recordRekeyed(store, worktreeId, [{ id: testFileId(FAST), open: r3, moved: r3 }], []);
     expect((await delivery().onToolBoundary(C1))?.sawEdit).toEqual({ queued: 1 });
     step({
@@ -234,13 +213,13 @@ describe("stored bytes of the 21 per-session meta rows (row 005-140)", () => {
 
     // 6. Late notice.
     now += FEED_LATE_MS + 60_000;
-    setDaemon(true);
+    setDaemon();
     expect((await delivery().onToolBoundary(C1))?.editsLate?.kind).toBe("owed");
     step({ editsLate: '{"s1\\nmain":3}' });
 
     // 7. Caught up after late notice.
     now += 100;
-    setKey(store, "u2", { file: FAST, worktreeId, revision: r3, pending: null });
+    setKey(store, "u2", { file: FAST, worktreeId, pending: null });
     recordRekeyed(store, worktreeId, [{ id: testFileId(FAST), open: null, moved: null }], []);
     const passRes = [result(UNIT, "pass", { key: "u2", worktreeId, revision: r3 })];
     store.results.putMany(passRes);
@@ -263,45 +242,20 @@ describe("stored bytes of the 21 per-session meta rows (row 005-140)", () => {
     expect((await delivery().onToolBoundary(C1))?.holds).toBeDefined();
     step({ holdTold: "{}" });
 
-    // 9. Commit report told (and group tiers with checks policy).
-    now += 100;
-    setPolicy(GROUPS_POLICY);
-    writeCommitReports(store.meta, worktreeId, "aaa1111", {
-      commit: "aaa1111",
-      revision: r3,
-      at: now,
-      tests: { files: 1, failures: 0, notDetermined: 0, running: 0, unknown: 0 },
-    });
-    expect((await delivery().onToolBoundary(C1))?.commitChanged).toBe(true);
-    step({
-      commitTold: '{"s1\\nmain":"aaa1111"}',
-      groupTiersTold: '{"s1\\nmain":"[[\\"e2e\\",\\"current\\"],[\\"ci\\",\\"current\\"]]"}',
-    });
-
-    // 10a. Second session registers while test files are unlisted (owes counts).
-    now += 100;
-    store.testFileKeys.remove(worktreeId, [FAST, SLOW]);
-    await delivery(H2, "0.1.706").register(C2, { atStart: true, inTurn: true });
-    step({
-      commitTold: '{"s1\\nmain":"aaa1111","s2\\nmain":"aaa1111"}',
-      countsOwed: '{"s2\\nmain":true}',
-      groupTiersTold:
-        '{"s1\\nmain":"[[\\"e2e\\",\\"current\\"],[\\"ci\\",\\"current\\"]]","s2\\nmain":"[[\\"e2e\\",\\"current\\"],[\\"ci\\",\\"current\\"]]"}',
-      revisionTold: '{"s1\\nmain":3,"s2\\nmain":3}',
-      slowTierTold: '{"s1\\nmain":"[1,1,0,0,1,null]"}',
-      viewMark: '{"s1\\nmain":{"mark":2,"at":1000000},"s2\\nmain":{"mark":2,"at":1120800}}',
-    });
-
-    // 10b. Test files listed again; owed counts paid.
-    now += 100;
-    setKey(store, "u2", { file: FAST, worktreeId, revision: r3, pending: null });
-    setKey(store, "s1", { file: SLOW, worktreeId, revision: r1, pending: null });
-    expect((await delivery(H2, "0.1.706").onToolBoundary(C2))?.countsOwed).toBeDefined();
-    step({
-      countsOwed: "{}",
-      edits: '{"s1\\nmain":{"since":3,"said":true},"s2\\nmain":{"since":1,"said":true}}',
-    });
-
-    expect(seen.size).toBe(16);
+    expect([...seen].sort()).toEqual([
+      "consumerVersion",
+      "edits",
+      "editsLate",
+      "harnessProcess",
+      "holdTold",
+      "livenessTold",
+      "registered",
+      "registeredKeys",
+      "registrationOwed",
+      "revisionTold",
+      "slowTierTold",
+      "turn",
+      "viewMark",
+    ]);
   });
 });
