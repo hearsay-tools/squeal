@@ -4,9 +4,11 @@ import { holdVerdictLine } from "../core/status/holds.js";
 import { readStatus } from "../core/status/snapshot.js";
 import { plural } from "../core/text.js";
 import type { AbsolutePath } from "../core/types/common.js";
+import type { FileVerdict } from "../core/types/verdict.js";
+import { codeOf } from "../core/verdict/decide.js";
 import type { CliIo } from "./main.js";
 import { statusCommand } from "./status-command.js";
-import { type FileVerdict, failuresText, noVerdictText, verdictCode } from "./verdict.js";
+import { failuresText, noVerdictText } from "./verdict.js";
 import type { InstallHold } from "./wait/progress.js";
 import type { WaitFiles } from "./wait/reads.js";
 import { stoppedText } from "./wait/stopped.js";
@@ -131,7 +133,7 @@ function endedLine(
     unmatched.length === 0
       ? ""
       : `${unmatched.join(", ")} ${unmatched.length === 1 ? "selects" : "select"} no test file of any group`;
-  const code = verdictCode(verdict);
+  const code = codeOf(verdict);
   if (code === 0 && nothing !== "") return none(nothing);
   const queued = Math.min(wait.queued, verdict.testFiles);
   return [

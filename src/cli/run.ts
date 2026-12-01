@@ -7,13 +7,15 @@ import type { AbsolutePath } from "../core/types/common.js";
 import type { DaemonRequest, RunAllResponse } from "../core/types/daemon.js";
 import type { CheckpointProgress } from "../core/types/scheduler.js";
 import type { CheckpointRecord } from "../core/types/store-records.js";
+import { codeOf, countsOf } from "../core/verdict/decide.js";
+import { readSelected } from "../core/verdict/reads.js";
 import { daemonSocket, worktreeRoot } from "./daemon-access.js";
 import type { CliIo } from "./main.js";
 import { groupArgs, runGroupCommand } from "./run-group.js";
 import { LANE_FLAGS, laneText, runLanes } from "./run-lanes.js";
 import { runSlowCommand } from "./run-slow.js";
 import { statusCommand } from "./status-command.js";
-import { failuresText, gapText, noVerdictText, readClasses, verdictCode } from "./verdict.js";
+import { failuresText, gapText, noVerdictText } from "./verdict.js";
 import { besideBound, notReadText, readBeside } from "./wait/beside.js";
 import { checkpointFiles, requestFiles } from "./wait/covered.js";
 import type { RequestOutcome } from "./wait/decide.js";
@@ -235,7 +237,7 @@ export function checkpointVerdictLine(
           : `${files}, ${verdict.testFiles - ran} already current, ${ran} ${by}`;
       return [
         `completed at revision ${verdict.revision}: ${failuresText(verdict.failures)}; ${counts}`,
-        verdictCode(verdict),
+        codeOf(verdict),
       ];
     }
   }
@@ -286,7 +288,7 @@ function filesText(
       checkpointFiles(store, checkpoint.worktreeId, files) ??
       store.testFileKeys.list(checkpoint.worktreeId).map((row) => row.testFile);
     const rest = listed.filter((file) => !requested.has(testFileId(file)));
-    return readClasses(store, checkpoint.worktreeId, rest).byClass.current;
+    return countsOf(readSelected(store, checkpoint.worktreeId, rest)).byClass.current;
   });
   if ("unread" in current) {
     return `${toRun} to run, ${notReadText("the count already current", current.unread)}`;

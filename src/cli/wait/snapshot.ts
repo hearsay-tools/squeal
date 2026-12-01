@@ -12,8 +12,8 @@ import { buildSnapshotWithReads } from "../../core/status/snapshot.js";
 import { pauseOnlyIds, readNamedFiles } from "../../core/status/standing.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { StatusUnavailable } from "../../core/types/status.js";
-import { answersOf, resultOf } from "../../core/verdict/decide.js";
-import { readingOf } from "../../core/verdict/reads.js";
+import { answersOf, countsOf, resultOf } from "../../core/verdict/decide.js";
+import { readingOf, readSelected } from "../../core/verdict/reads.js";
 import { withUnlisted } from "../named-listing.js";
 import { selectNamedFiles, sourcePaths } from "../named-selection.js";
 import {
@@ -26,7 +26,7 @@ import {
 import { CheckUsageError, checkUsage, snapshotFocus } from "../status-wait-focus.js";
 import { leftGroupsOf } from "../status-wait-groups.js";
 import { endOf } from "../status-wait-paths.js";
-import { fixedSelection, holdOfWait, readClasses, withPartial } from "../verdict.js";
+import { fixedSelection, holdOfWait, withPartial } from "../verdict.js";
 import { decideStatusWait } from "./decide.js";
 import { decidedOutcome, ownNamedFiles } from "./named.js";
 import type { NamedSnapshotOptions, NamedWait, NamedWaitEnded } from "./named-types.js";
@@ -118,7 +118,7 @@ function readOnce(
   const selection = selectNamedFiles(store, id, root, cwd, paths, syncedReaders(current));
   // Row 011-398 (gh-232): a listing does not hold named test files it cannot change.
   const fixed = fixedSelection(selection.paths);
-  const all = readClasses(store, id, selection.files, fixed);
+  const all = countsOf(readSelected(store, id, selection.files, fixed));
   const record = store.worktrees.get(id)?.daemon ?? null;
   // The row's `daemon` cell: the raw heartbeat, alive or not.
   const liveness = daemonLiveness(record, now);
@@ -136,7 +136,7 @@ function readOnce(
   );
   const leftForPause = selection.files.filter((f) => paused.has(testFileId(f)));
   const held = selection.files.filter((f) => !paused.has(testFileId(f)));
-  const classes = paused.size === 0 ? all : readClasses(store, id, held, fixed);
+  const classes = paused.size === 0 ? all : countsOf(readSelected(store, id, held, fixed));
   const decided = ready ? decidedOutcome(selection, held, classes) : null;
   const read: StatusRecord = {
     store: "read",

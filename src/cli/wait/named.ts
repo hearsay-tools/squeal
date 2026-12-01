@@ -8,8 +8,8 @@ import { pauseOnlyIds, readNamedFiles } from "../../core/status/standing.js";
 import type { AbsolutePath, EpochMs, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { FileClasses } from "../../core/types/verdict.js";
-import { answersOf, resultOf } from "../../core/verdict/decide.js";
-import { readingOf } from "../../core/verdict/reads.js";
+import { answersOf, countsOf, resultOf } from "../../core/verdict/decide.js";
+import { readingOf, readSelected } from "../../core/verdict/reads.js";
 import { unlistedHolds, withUnlisted } from "../named-listing.js";
 import {
   folderPath,
@@ -34,7 +34,7 @@ import { leftGroupsOf } from "../status-wait-groups.js";
 import { endOf } from "../status-wait-paths.js";
 import { type FocusReply, focusNamed, promoteNamed } from "../status-wait-promote.js";
 import { StoredClosures } from "../stored-closures.js";
-import { fixedSelection, holdOfWait, readClasses, withPartial } from "../verdict.js";
+import { fixedSelection, holdOfWait, withPartial } from "../verdict.js";
 import { type DaemonWatch, lockedOf } from "../wait-liveness.js";
 import { decideStatusWait } from "./decide.js";
 import { lintDecided, lintField, namedLintReads } from "./named-lint.js";
@@ -120,7 +120,7 @@ export function namedPoll(
       // Row 011-398 (gh-232): a listing does not hold named test files it cannot change.
       const fixed = fixedSelection(selection.paths);
       // Task 011-42: a poll reads the selected files' states only; the verdict, once it ends.
-      const all = readClasses(store, id, selection.files, fixed);
+      const all = countsOf(readSelected(store, id, selection.files, fixed));
       const settled = final || elapsed() >= options.settleMs;
       watch ??= watchOf(id, commonDir, options.downMs);
       const { view: daemon, worktree, at: readAt } = judgeWait(watch, store, id, options.now);
@@ -149,7 +149,8 @@ export function namedPoll(
       }
       const leftForPause = selection.files.filter((f) => paused.has(testFileId(f)));
       const held = selection.files.filter((f) => !paused.has(testFileId(f)));
-      const classes = leftForPause.length === 0 ? all : readClasses(store, id, held, fixed);
+      const classes =
+        leftForPause.length === 0 ? all : countsOf(readSelected(store, id, held, fixed));
       // The files named by their own paths, read once the selection is decided: to promote, or to focus.
       const own =
         ready && (checks.length > 0 || !promoted) ? ownNamedFiles(root, cwd, paths, selection) : [];
