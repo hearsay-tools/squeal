@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDelivery } from "../../src/core/delivery/delivery.js";
 import { isLeaving, markLeaving } from "../../src/core/delivery/leaving.js";
 import { readTurn } from "../../src/core/delivery/turn.js";
+import { type CommandHoldEntry, commandHoldMetaKey } from "../../src/core/scheduler/hold-rows.js";
 import { createStateSink } from "../../src/core/state/sink.js";
 import type { Consumer } from "../../src/core/types/delivery.js";
 import type { Store } from "../../src/core/types/store.js";
@@ -140,5 +141,63 @@ describe("order rules: tell boundary, turn, leaving and touch (row 005-132)", ()
     const afterSilent2 = s.consumers.get(C1);
     expect(afterSilent2?.lastSeenAt).toBe(40_000);
     expect(afterSilent2?.lastDeliveredAt).toBe(30_000);
+  });
+
+  it("rule 16 (holds half): peek and waiter do not read or consume hold changes", async () => {
+    const s = freshStore();
+    store = s;
+    let at = 10_000;
+    setKey(s, "k1", { file: FILE });
+    s.worktrees.upsert({
+      id: WT,
+      root: `/repo/${WT}`,
+      commonDir: "/repo/.git",
+      isMain: true,
+      registeredAt: 1,
+      daemon: null,
+    });
+    s.worktrees.setDaemon(WT, {
+      socketPath: "/run/squeal.sock",
+      startedAt: 1,
+      heartbeatAt: at,
+      heartbeatIntervalMs: 60_000,
+      squealVersion: "0.0.0-test",
+      token: "live",
+    });
+    const sink = createStateSink(s, { now: () => at });
+    const a = check("a", FILE);
+    sink.applyResults(WT, 1, [result(a, "pass")], { checkpointId: null });
+    const delivery = createDelivery(s, { status: fixedStatus(), now: () => at });
+    await delivery.register(C1);
+
+    // Start a command hold, then run a peek and a waiter poll that enters the transaction.
+    at = 11_000;
+    const hold: CommandHoldEntry = {
+      token: "t1",
+      since: at,
+      until: at + 600_000,
+      command: "pnpm test",
+      wrapper: null,
+      child: null,
+    };
+    s.meta.set(commandHoldMetaKey(WT), JSON.stringify({ v: 1, entries: [hold] }));
+
+    expect(await delivery.peek(C1, { kinds: ["pass-to-fail"] })).toBeNull();
+
+    setKey(s, "k1", { file: FILE, pending: "queued" });
+    await delivery.endTurn(C1);
+    at = 12_000;
+    setKey(s, "k1", { file: FILE });
+    sink.applyResults(WT, 2, [result(a, "pass", { revision: 2 })], { checkpointId: null });
+    expect(await delivery.waitForDelta(C1, { timeoutMs: 0 })).toBeNull();
+
+    // The next tool boundary still receives the hold start.
+    const delta = await delivery.onToolBoundary(C1);
+    expect(delta?.holds).toEqual([
+      expect.objectContaining({
+        kind: "on-hold",
+        hold: expect.objectContaining({ cause: "command", command: "pnpm test" }),
+      }),
+    ]);
   });
 });
