@@ -1,10 +1,9 @@
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AbsolutePath, EpochMs } from "../types/common.js";
 import type { Store, StoreOpenFailure } from "../types/store.js";
 import { Connection, isBusy, rollback } from "./connection.js";
-import { currentMark, dropStaleMark, markPath, RECOVERY_LOCK, type StoreMark } from "./mark.js";
+import { currentMark, dropStaleMark, markPath, type StoreMark, withRecoveryLock } from "./mark.js";
 import { type StorePaths, storePaths } from "./paths.js";
 import { migrate, SCHEMA_VERSION, STORE_INDEXES, userVersion } from "./schema.js";
 import { connectionOf, createStore } from "./store.js";
@@ -223,11 +222,7 @@ export function isCorruption(error: unknown): boolean {
  * A full check's note keeps `check` and `checkedAt` (row 011-226).
  */
 function recover(paths: StorePaths, options: OpenStoreOptions): Store | StoreOpenFailure {
-  mkdirSync(paths.locksDir, { recursive: true });
-  const lock = new DatabaseSync(join(paths.locksDir, RECOVERY_LOCK));
-  try {
-    lock.exec(`PRAGMA busy_timeout = ${Math.max(busyTimeout(options), 10_000)}`);
-    lock.exec("BEGIN EXCLUSIVE");
+  return withRecoveryLock(paths, busyTimeout(options), () => {
     const again = connect(paths, options);
     if (!("corrupt" in again)) return again;
 
@@ -241,10 +236,7 @@ function recover(paths: StorePaths, options: OpenStoreOptions): Store | StoreOpe
       fresh.transaction(() => fresh.meta.set(META_STORE_RECOVERED, note));
     }
     return fresh;
-  } finally {
-    rollback(lock);
-    lock.close();
-  }
+  });
 }
 
 /** The recovery note's account of what found the fault. */

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AbsolutePath, EpochMs } from "../types/common.js";
 import { rollback } from "./connection.js";
-import { storePaths } from "./paths.js";
+import { type StorePaths, storePaths } from "./paths.js";
 
 /**
  * What found a fault (row 011-391): a start's open, the full check, a
@@ -54,8 +54,25 @@ export function readStoreMark(commonDir: AbsolutePath): StoreMark | null {
   return currentMark(storePaths(commonDir).database);
 }
 
-/** The lock a move-aside holds (`recover` in `open.ts`); a mark is written under it too. */
+/** The lock a move-aside or cache delete holds (`withRecoveryLock`); a mark is written under it too. */
 export const RECOVERY_LOCK = "store-recovery.sqlite";
+
+/**
+ * Row 021-45: runs `fn` under an exclusive lock on `locks/store-recovery.sqlite`,
+ * waiting at least 10 s for another opener's recovery to finish.
+ */
+export function withRecoveryLock<T>(paths: StorePaths, busyMs: number, fn: () => T): T {
+  mkdirSync(paths.locksDir, { recursive: true });
+  const lock = new DatabaseSync(join(paths.locksDir, RECOVERY_LOCK));
+  try {
+    lock.exec(`PRAGMA busy_timeout = ${Math.max(busyMs, 10_000)}`);
+    lock.exec("BEGIN EXCLUSIVE");
+    return fn();
+  } finally {
+    rollback(lock);
+    lock.close();
+  }
+}
 
 /**
  * What `markUnder` did: wrote the mark; kept a mark that names the file

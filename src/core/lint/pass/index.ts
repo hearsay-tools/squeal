@@ -1,5 +1,8 @@
 import { rmSync } from "node:fs";
 import { installedDependenciesFingerprint } from "../../keys/environment.js";
+import { withRecoveryLock } from "../../store/mark.js";
+import { DEFAULT_BUSY_TIMEOUT_MS } from "../../store/open.js";
+import { storePaths } from "../../store/paths.js";
 import type { EpochMs, RelativePath } from "../../types/common.js";
 import type { Policy } from "../../types/policy.js";
 import { isLintStoreOpenFailure, lintStorePath, openLintStore } from "../store/open.js";
@@ -63,10 +66,14 @@ export function createLintPass(options: LintPassOptions): LintPass {
     let opened = openLintStore(options.commonDir, policy);
     if (isLintStoreOpenFailure(opened) && opened.reason === "corrupt") {
       options.log(`lint: the lint store was corrupt (${opened.error}); linting again`);
-      for (const suffix of ["", "-wal", "-shm"]) {
-        rmSync(`${lintStorePath(options.commonDir)}${suffix}`, { force: true });
-      }
-      opened = openLintStore(options.commonDir, policy);
+      opened = withRecoveryLock(storePaths(options.commonDir), DEFAULT_BUSY_TIMEOUT_MS, () => {
+        const reopened = openLintStore(options.commonDir, policy);
+        if (!isLintStoreOpenFailure(reopened) || reopened.reason !== "corrupt") return reopened;
+        for (const suffix of ["", "-wal", "-shm"]) {
+          rmSync(`${lintStorePath(options.commonDir)}${suffix}`, { force: true });
+        }
+        return openLintStore(options.commonDir, policy);
+      });
     }
     if (!isLintStoreOpenFailure(opened)) {
       store = opened;
