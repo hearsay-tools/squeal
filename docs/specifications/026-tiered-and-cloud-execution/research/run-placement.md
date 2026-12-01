@@ -110,7 +110,7 @@ What the card gives the fix: after row 026-84 a run reaches the remote through o
 
 ## Slices and rows (spec 026; approved, the human, 2026-11-30, task 8e9f68fe: implement all Strong cards)
 
-One candidate per slice, reviewed and released before the next slice that shares its files starts.
+One candidate per slice. A slice's candidate is cut only after the slice before it has landed; its workers may start from the earlier slice's candidate while that one is in review (amended 2026-12-01: the slices share few lines, and a repair of the earlier one is rebased under the later).
 
 **Slice 1: a "not run" report is built in one place.**
 
