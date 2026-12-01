@@ -10,7 +10,8 @@ import type { TestFileRef } from "../types/keys.js";
 import type { StatusHeader } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import { pastBound } from "./late-timings.js";
-import { readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
 
 /*
  * Row 005-97 (`tasks/005-93/design.md` sections 2 and 4; `docs/vision.md` principle 1, "Silence
@@ -36,10 +37,19 @@ export function lateMetaKey(worktreeId: WorktreeId): string {
  */
 type LateSlot = RevisionNumber | { readonly ended: RevisionNumber } | null;
 
+export const editsLateRow = defineRow({
+  name: "editsLate",
+  key: lateMetaKey,
+  parse: (stored): LateSlot => {
+    if (typeof stored === "number") return stored;
+    return isRecord(stored) && typeof stored.ended === "number" ? { ended: stored.ended } : null;
+  },
+  stored: (value) => value,
+  clear: "write",
+});
+
 function readSlotOf(store: Store, consumer: Consumer): LateSlot {
-  const value = readSlot(store, lateMetaKey(consumer.worktreeId), consumer);
-  if (typeof value === "number") return value;
-  return isRecord(value) && typeof value.ended === "number" ? { ended: value.ended } : null;
+  return readRow(store, consumer, editsLateRow);
 }
 
 /** The revision a failure ended the late state at; 0 with none. */
@@ -51,7 +61,7 @@ function readLate(store: Store, consumer: Consumer): RevisionNumber | null {
 }
 
 function writeLate(store: Store, consumer: Consumer, slot: LateSlot): void {
-  writeSlot(store, lateMetaKey(consumer.worktreeId), consumer, slot);
+  writeRow(store, consumer, editsLateRow, slot === null ? CLEAR : slot);
 }
 
 /** Drops `consumer`'s late state. Call inside the unregistration's transaction. */
