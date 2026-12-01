@@ -179,17 +179,21 @@ export class PoolWaits {
 
   /** The pool granted `lane`'s tier or returning run: its wait ends, logged with its seconds while it was live. */
   granted(lane: string): void {
-    this.#end(lane, true);
+    // Each end takes its own reading, as before row 026-94: `step-reading.test.ts` names the taker.
+    const now = this.#options.now();
+    const elapsed = this.#elapsed();
+    this.#end(lane, now, elapsed, true);
   }
 
   /** Row 026-94: `key`'s wait ended with no grant (cancelled or a failed pool); logged while live. */
   left(key: string): void {
-    this.#end(key, false);
-  }
-
-  #end(key: string, granted: boolean): void {
     const now = this.#options.now();
     const elapsed = this.#elapsed();
+    this.#end(key, now, elapsed, false);
+  }
+
+  /** `key`'s wait ends at the readings its caller took: one log line while it was live, one write. */
+  #end(key: string, now: number, elapsed: number, granted: boolean): void {
     const live = this.#live(key, elapsed);
     if (!this.#lanes.delete(key)) return;
     if (live !== undefined) {
