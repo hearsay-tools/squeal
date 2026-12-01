@@ -1,0 +1,197 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DaemonLock } from "../../src/core/daemon/lock.js";
+import type { Life } from "../../src/core/daemon/terminate.js";
+import { createDelivery } from "../../src/core/delivery/delivery.js";
+import { isLeaving, markLeaving } from "../../src/core/delivery/leaving.js";
+import { owedRegistration } from "../../src/core/delivery/registration-owed.js";
+import { tellUncovered, uncoveredTold } from "../../src/core/delivery/uncovered.js";
+import { DAEMON_START_SLOW_MS } from "../../src/core/presence/heartbeat.js";
+import { recordStopWait, stopWaitRuns } from "../../src/core/slow/stop-wait.js";
+import { lockFileFor } from "../../src/core/store/paths.js";
+import type { AbsolutePath } from "../../src/core/types/common.js";
+import type { Consumer } from "../../src/core/types/delivery.js";
+import type { TestFileRef } from "../../src/core/types/keys.js";
+import { holdStart } from "../helpers/start-mark.js";
+import { freshStore, setKey, WT } from "../state/helpers.js";
+import { fixedStatus, liveDaemon } from "./fakes.js";
+
+/*
+ * Row 005-133 (`docs/specifications/005-agent-adoption/research/told-facts.md`):
+ * direct `createDelivery` pins for registration rules 53, 54, 55, 59 and 68.
+ */
+
+const stoppedPids = new Set<number>();
+
+vi.mock("../../src/core/daemon/terminate.js", async (real) => {
+  const actual = await real<typeof import("../../src/core/daemon/terminate.js")>();
+  return {
+    ...actual,
+    lifeOf: (pid: number): Life | null => {
+      const life = actual.lifeOf(pid);
+      return life === null ? null : { ...life, stopped: stoppedPids.has(pid) };
+    },
+  };
+});
+
+const T0 = Date.UTC(2026, 10, 18, 9, 0);
+const C1: Consumer = { worktreeId: WT, sessionId: "s1", agentId: "main" };
+const TEST_FILE: TestFileRef = { project: "", path: "src/a.test.ts" };
+
+const dirs: string[] = [];
+const locks: DaemonLock[] = [];
+afterEach(() => {
+  stoppedPids.clear();
+  for (const lock of locks.splice(0)) lock.release();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function makeSetup() {
+  const root = mkdtempSync(join(tmpdir(), "squeal-005-133-reg-"));
+  dirs.push(root);
+  const commonDir = join(root, ".git") as AbsolutePath;
+  const store = freshStore();
+  store.worktrees.upsert({
+    id: WT,
+    root,
+    commonDir,
+    isMain: true,
+    registeredAt: 1,
+    daemon: null,
+  });
+  return { root, commonDir, store };
+}
+
+describe("registration order rules at createDelivery (row 005-133)", () => {
+  it("writes owed registration text and clears it when a later registration has no owesText (rule 53)", async () => {
+    const { store } = makeSetup();
+    liveDaemon(store, WT);
+    const delivery = createDelivery(store, { status: fixedStatus(), now: () => T0 });
+
+    await delivery.register(C1, { atStart: true, owesText: { primer: true } });
+    expect(owedRegistration(store, C1)).toEqual({ primer: true });
+
+    await delivery.register(C1, { atStart: true });
+    expect(owedRegistration(store, C1)).toBeNull();
+  });
+
+  it("forgets the Stop-wait mark on every registration (rule 54)", async () => {
+    const { store } = makeSetup();
+    liveDaemon(store, WT);
+    let now = T0;
+    const delivery = createDelivery(store, { status: fixedStatus(), now: () => now });
+
+    await delivery.register(C1, { atStart: true });
+    recordStopWait(store, C1, "claude-code", "0.1.706");
+    expect(stopWaitRuns(store, C1, "claude-code", "0.1.706")).toBe(true);
+
+    // Same clock tick so registeredAt alone cannot hide an unforgotten mark.
+    await delivery.register(C1, { atStart: true });
+    expect(stopWaitRuns(store, C1, "claude-code", "0.1.706")).toBe(false);
+
+    now = T0 + 1;
+    recordStopWait(store, C1, "claude-code", "0.1.706");
+    await delivery.unregister(C1);
+    await delivery.register(C1, { atStart: true });
+    expect(stopWaitRuns(store, C1, "claude-code", "0.1.706")).toBe(false);
+  });
+
+  it("clears the leaving mark on every registration (rule 55)", async () => {
+    const { store } = makeSetup();
+    liveDaemon(store, WT);
+    const delivery = createDelivery(store, { status: fixedStatus(), now: () => T0 });
+
+    await delivery.register(C1, { atStart: true });
+    store.transaction(() => markLeaving(store, C1, T0));
+    expect(isLeaving(store, C1)).toBe(true);
+
+    await delivery.register(C1, { atStart: true });
+    expect(isLeaving(store, C1)).toBe(false);
+  });
+
+  it("records a stopped start told at registration so the next boundary stays silent (rule 59)", async () => {
+    const { commonDir, store } = makeSetup();
+    const lockFile = lockFileFor(commonDir, WT);
+    mkdirSync(dirname(lockFile), { recursive: true });
+    locks.push(holdStart(lockFile, T0));
+    stoppedPids.add(process.pid);
+
+    let now = T0 + 5_000;
+    const delivery = createDelivery(store, {
+      status: fixedStatus(),
+      commonDir,
+      now: () => now,
+    });
+
+    const reg = await delivery.register(C1, { atStart: true, startingSince: T0 });
+    expect(reg.header.daemon).toMatchObject({ state: "down", startStopped: true });
+
+    now = T0 + 10_000;
+    expect(await delivery.onToolBoundary(C1)).toBeNull();
+  });
+
+  it("records a slow start told at registration so the next boundary stays silent (rule 59)", async () => {
+    const { commonDir, store } = makeSetup();
+    const lockFile = lockFileFor(commonDir, WT);
+    mkdirSync(dirname(lockFile), { recursive: true });
+    locks.push(holdStart(lockFile, T0));
+
+    let now = T0 + DAEMON_START_SLOW_MS + 1_000;
+    const delivery = createDelivery(store, {
+      status: fixedStatus(),
+      commonDir,
+      now: () => now,
+    });
+
+    const reg = await delivery.register(C1, { atStart: true, startingSince: T0 });
+    expect(reg.header.daemon).toMatchObject({ state: "down", startSlow: true });
+
+    now += 5_000;
+    expect(await delivery.onToolBoundary(C1)).toBeNull();
+  });
+
+  it("restores a resumed session's uncovered paths so they are not told again (rule 68)", async () => {
+    const { store } = makeSetup();
+    liveDaemon(store, WT);
+    setKey(store, "k1", { file: TEST_FILE, revision: 1 });
+    store.testFiles.put({
+      testFile: TEST_FILE,
+      closure: {
+        testFile: TEST_FILE,
+        paths: ["src/a.ts"],
+        complete: true,
+        method: "static imports plus declared inputs",
+      },
+      updatedAt: T0,
+      updatedBy: WT,
+    });
+    store.revisions.append({
+      worktreeId: WT,
+      createdAt: T0,
+      head: null,
+      dirty: true,
+      trigger: "watch",
+      changes: [{ path: "src/a.ts", oldHash: null, newHash: "h1" }],
+    });
+    const delivery = createDelivery(store, { status: fixedStatus(), now: () => T0 });
+
+    await delivery.register(C1, { atStart: true });
+    store.revisions.append({
+      worktreeId: WT,
+      createdAt: T0 + 1,
+      head: null,
+      dirty: true,
+      trigger: "watch",
+      changes: [{ path: "src/orphan.ts", oldHash: null, newHash: "h2" }],
+    });
+    expect(tellUncovered(store, C1, () => true)).toEqual(["src/orphan.ts"]);
+
+    await delivery.unregister(C1);
+    await delivery.register(C1, { atStart: true });
+
+    expect(uncoveredTold(store, C1)).toEqual(["src/orphan.ts"]);
+    expect(tellUncovered(store, C1, () => true)).toEqual([]);
+  });
+});
