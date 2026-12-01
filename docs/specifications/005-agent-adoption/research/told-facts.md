@@ -291,7 +291,7 @@ The list, in this order (the order of each pass is its rows in this order):
 | 15 | `stopWait` | opened | outside (the waiting Stop entry) | clears (new) |
 | 16 | `leaving` | opened | state: heard | clears |
 | 17 | `viewMark` | seeded | hand: plan | clears (new) |
-| 18 | `registered` | take-up | outside | park: moved into it at a drop; cleared at the 12 hour expiry (new) |
+| 18 | `registered` | take-up | outside | park: moved into it at a drop; left at the 12 hour expiry, as today (amended 2026-12-01, below) |
 | 19 | `registeredLeft` | take-up | outside | park: itself; expires after 12 hours |
 | 20 | `registeredKeys` | take-up | outside | park: kept beside it at a drop; cleared at the 12 hour expiry (new) |
 | 21 | `testCommandDenied` | kept, until row 005-138: opened, cleared at a session start | outside (the hook before a tool call) | clears (new) |
@@ -427,7 +427,7 @@ Rows 005-135 to 005-137 run in parallel from row 005-134's commit and each adds 
 | Count | Before | Target |
 |---|---|---|
 | Hand-written lists that name rows (`deliver`'s per-row calls, `tellAtRegistration` with `seedRegistered`, `forget`) | 3 | 0 |
-| Rows no end path touches | 9 | 0; the parked registration and the key snapshot beside it stay for 12 hours, by their declared `park` |
+| Rows no end path touches | 9 | 0 undeclared: the parked registration and the key snapshot beside it stay for 12 hours by their declared `park`, and the registration revision stays at the 12 hour expiry by its declared reason (the Stop of a returning session reads it) |
 | `writeSlot` call sites outside the storage file | 26 | 0 |
 | `readSlot` call sites outside the storage file and the listed readers | 23 | 0 |
 | Order rules with no test that fails when broken | 10, and one gap | 0 |
@@ -443,4 +443,4 @@ Decided by the human, 2026-12-01 (task 8e9f68fe): "Q5 Deny: Yes, denied once mor
 1. With `testCommand.denyWhenCurrent`, the deny is once per run of a session: a session that ended and came back, and a session that starts again (a new run, a resume, a clear that keeps the id), is stopped once more. A compaction does not start a run. The deny's text does not change.
 2. What a session that comes back within 12 hours keeps is what the parked registration names, as before: where its changes start, that the first-edit line was said, the uncovered paths it was told, where its own count starts. Nothing else of what it was told outlives its end.
 3. One corner follows from the end clearing the commit mark: a session told a commit report ends, comes back while `squeal.config.json` has no `checks` key, and the key is added before its first tool call or prompt. It then reads that report once more, as a new session in that moment does today.
-4. A session silent for 12 hours no longer leaves its registration revision behind. Every hook registers before it reads it, so nothing reads the difference; row 005-138 checks this on the Stop path before it lands.
+4. Amended 2026-12-01, before it was built: a session silent for 12 hours still leaves its registration revision behind, as today. Row 005-138's worker checked the Stop path first, as this point asked, and found a reader: the Stop of a session the expiry removed reads that row before it registers again (`src/harness/shared/stop.ts` `readTree`, `no-edit.ts`), and from it concludes that nothing changed since the session registered, so the Stop does not hold the session for open required checks. Clearing the row at the expiry would turn that Stop into one that holds (`test/harness/stop-expired-registered.test.ts` pins today's answer). That would be a second change a user sees, which nobody decided, so the expiry leaves the row: its end says so and names its reader, the session's next registration rewrites it, and the next write of the row by another session drops it. The key snapshot beside it is cleared at the expiry: nothing reads it before a registration.
