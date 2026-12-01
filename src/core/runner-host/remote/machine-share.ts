@@ -303,11 +303,20 @@ export function shareMachine(options: ShareOptions): MachineShare {
     }
   };
   /** Close every lane's channel and the shared SSH master without sleeping the machine itself. */
-  const closeChannels = (m: RemoteMachine) =>
-    sleepAll(m, async () => {
-      const at = socket(m);
-      if (at !== null) await closeMaster(sshOf(m), at);
-    });
+  const closeChannels = (m: RemoteMachine, lostAt: number) => {
+    // Review 0.1.723 B1: a reach that claimed and woke a machine while the lanes closed owns
+    // the lanes' new channels and the master; the loss this close answers no longer stands.
+    const stands = () => machine === m && incarnation === lostAt && !awake;
+    return sleepAll(
+      m,
+      async () => {
+        if (!stands()) return;
+        const at = socket(m);
+        if (at !== null) await closeMaster(sshOf(m), at);
+      },
+      stands,
+    );
+  };
   /** Row 026-98: retry closing channels after a lease loss that met a busy lane or failed. */
   const retryLeaseLoss = () => {
     const loss = unclosedLoss;
@@ -318,7 +327,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
     }
     if (retryingLoss) return;
     retryingLoss = true;
-    void closeChannels(loss.machine)
+    void closeChannels(loss.machine, loss.incarnation)
       .then(
         (slept) => {
           if (slept === "slept" && unclosedLoss === loss) unclosedLoss = null;
@@ -343,7 +352,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
         unclosedLoss = { machine: m, incarnation: at };
       }
     };
-    void closeChannels(m).then((slept) => {
+    void closeChannels(m, at).then((slept) => {
       if (slept !== "slept") remember();
     }, remember);
   };
@@ -503,13 +512,25 @@ export function shareMachine(options: ShareOptions): MachineShare {
   };
 
   /** Every lane's channel closed, the connection ended, then the machine's own sleep, once. */
-  const sleepAll = (m: RemoteMachine, inner?: () => Promise<void>): Promise<LaneSleep> => {
-    const run = sleepChain(m, inner);
+  const sleepAll = (
+    m: RemoteMachine,
+    inner?: () => Promise<void>,
+    stands?: () => boolean,
+  ): Promise<LaneSleep> => {
+    const run = sleepChain(m, inner, stands);
     sleeping = run.catch(() => {});
     return run;
   };
-  /** Every lane's channel closed, then `inner`: by default the machine's sleep. */
-  const sleepChain = async (m: RemoteMachine, inner?: () => Promise<void>): Promise<LaneSleep> => {
+  /**
+   * Every lane's channel closed, then `inner`: by default the machine's sleep.
+   * `stands`, read before each lane after the first busy read: once false, no
+   * further lane is closed (review 0.1.723 B1). Absent: every lane, as before.
+   */
+  const sleepChain = async (
+    m: RemoteMachine,
+    inner?: () => Promise<void>,
+    stands?: () => boolean,
+  ): Promise<LaneSleep> => {
     const busy = [...lanes].map((l) => l.busy()).find((why) => why !== null);
     if (busy !== undefined) return { busy };
     const asleep = async () => {
@@ -526,6 +547,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
     };
     const chain = [...lanes].reduceRight<() => Promise<void>>(
       (inner, shared) => async () => {
+        if (stands !== undefined && !stands()) return;
         const slept = await shared.sleep(inner);
         if (slept !== "slept") throw new Busy(slept.busy);
       },
