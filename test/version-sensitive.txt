@@ -193,6 +193,7 @@ test/daemon/reload-projects
 test/daemon/reload-coverage
 test/daemon/observed-malformed
 test/daemon/container-guard
+test/daemon/runner-assembly/
 # A real `node --test` through the shipped plugin.
 test/e2e/node-test
 test/e2e/slow-node-test
