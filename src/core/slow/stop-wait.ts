@@ -1,7 +1,8 @@
 import { defaultGroups } from "../daemon/check-groups.js";
 import { requestDaemon } from "../daemon/client.js";
 import { requestGroupRun } from "../daemon/run-group.js";
-import { readSlot, writeSlot } from "../delivery/slots.js";
+import { readRow, writeRow } from "../delivery/session-rows/io.js";
+import { CLEAR, defineRow } from "../delivery/session-rows/row.js";
 import { isRecord } from "../fs/json.js";
 import type { AbsolutePath, WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
@@ -117,6 +118,26 @@ export function stopWaitMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("stopWait", worktreeId);
 }
 
+/** Stored value of a consumer's Stop-wait record: registration timestamp plus harness versions. */
+export type StopWaitSlot = Readonly<Record<string, number | string>> & {
+  readonly registeredAt: number;
+};
+
+export const stopWaitRow = defineRow({
+  name: "stopWait",
+  key: stopWaitMetaKey,
+  parse: (stored): StopWaitSlot | null => {
+    if (!isRecord(stored) || typeof stored.registeredAt !== "number") return null;
+    const out: Record<string, number | string> = { registeredAt: stored.registeredAt };
+    for (const [k, v] of Object.entries(stored)) {
+      if (k !== "registeredAt" && typeof v === "string") out[k] = v;
+    }
+    return out as StopWaitSlot;
+  },
+  stored: (value) => value,
+  clear: "write",
+});
+
 /** Whether `harness`'s waiting entry ran for `consumer` at `version`. */
 export function stopWaitRuns(
   store: Store,
@@ -126,8 +147,8 @@ export function stopWaitRuns(
 ): boolean {
   const registeredAt = store.consumers.get(consumer)?.registeredAt;
   if (registeredAt === undefined) return false;
-  const value = readSlot(store, stopWaitMetaKey(consumer.worktreeId), consumer);
-  return isRecord(value) && value.registeredAt === registeredAt && value[harness] === version;
+  const value = readRow(store, consumer, stopWaitRow);
+  return value !== null && value.registeredAt === registeredAt && value[harness] === version;
 }
 
 /**
@@ -144,12 +165,11 @@ export function recordStopWait(
   store.transaction(() => {
     const registeredAt = store.consumers.get(consumer)?.registeredAt;
     if (registeredAt === undefined || stopWaitRuns(store, consumer, harness, version)) return;
-    const key = stopWaitMetaKey(consumer.worktreeId);
-    writeSlot(store, key, consumer, { registeredAt, [harness]: version });
+    writeRow(store, consumer, stopWaitRow, { registeredAt, [harness]: version });
   });
 }
 
 /** Forgets `consumer`'s waiting-entry record: every registration starts unmarked. Call inside a transaction. */
 export function forgetStopWait(store: Store, consumer: Consumer): void {
-  writeSlot(store, stopWaitMetaKey(consumer.worktreeId), consumer, null);
+  writeRow(store, consumer, stopWaitRow, CLEAR);
 }
