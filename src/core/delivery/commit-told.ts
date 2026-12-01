@@ -5,7 +5,8 @@ import type { WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
 import type { CommitLine } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { defineRow, KEEP } from "./session-rows/row.js";
 
 /*
  * Spec 019 D5 step 3 (row 019-16): each commit report reaches a consumer
@@ -23,6 +24,14 @@ import { readSlot, writeSlot } from "./slots.js";
 export function commitToldMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("commitTold", worktreeId);
 }
+
+export const commitToldRow = defineRow({
+  name: "commitTold",
+  key: commitToldMetaKey,
+  parse: (stored): string | null => (typeof stored === "string" ? stored : null),
+  stored: (value) => value,
+  clear: "if-present",
+});
 
 /**
  * What a consumer told `line` was told: its commit, and `+` once the
@@ -44,16 +53,18 @@ export function commitChanged(
 ): boolean {
   return (
     line !== undefined &&
-    readSlot(store, commitToldMetaKey(consumer.worktreeId), consumer) !==
-      toldId(store, consumer.worktreeId, line)
+    readRow(store, consumer, commitToldRow) !== toldId(store, consumer.worktreeId, line)
   );
 }
 
 /** Records `line`'s report, as it stands, as told to `consumer`. Call inside a transaction. */
 export function tellCommit(store: Store, consumer: Consumer, line: CommitLine | undefined): void {
-  if (line === undefined) return;
-  const id = toldId(store, consumer.worktreeId, line);
-  writeSlot(store, commitToldMetaKey(consumer.worktreeId), consumer, id);
+  writeRow(
+    store,
+    consumer,
+    commitToldRow,
+    line === undefined ? KEEP : toldId(store, consumer.worktreeId, line),
+  );
 }
 
 /**
