@@ -1942,7 +1942,11 @@ var RAN_FRESH_MS = 3 * 60 * 6e4;
 var ASKED_KEY_MS = 7 * 24 * 60 * 60 * 1e3;
 
 // src/core/code/gate/rule.ts
-var UNRUN_GAPS = ["not-prepared", "not-finished"];
+var UNRUN_GAPS = [
+  "in-container",
+  "not-prepared",
+  "not-finished"
+];
 var UNRUN = new Set(UNRUN_GAPS);
 
 // src/core/delivery/code-coverage-words.ts
