@@ -329,6 +329,55 @@ describe("squeal code --base with a container node:test entry (row 020-75)", () 
     },
   );
 
+  it(
+    "a container entry's file that the scope leaves out is left out like any other (D14): no hold, and a passing host loader passes",
+    SLOW,
+    async () => {
+      ownHomeAndTmp();
+      const base: Readonly<Record<string, string>> = {
+        ...NODE_BASE,
+        "squeal.config.json": `${JSON.stringify({
+          nodeTest: [
+            { name: "unit", include: ["test/math.test.mjs"], container: "backend" },
+            { name: "host", include: ["test/host.test.mjs"] },
+          ],
+          containers: { backend: { image: "example:latest" } },
+          checks: [
+            { name: "in-image", at: "manual", runner: "nodeTest", tests: ["test/math.test.mjs"] },
+          ],
+        })}\n`,
+        "test/host.test.mjs":
+          'import test from "node:test";\nimport assert from "node:assert/strict";\nimport { double } from "../src/math.mjs";\n\ntest("doubles on the host", () => assert.equal(double(3), 6));\n',
+      };
+      const root = featureBranch(base);
+
+      const ran = await runMoments(root, ["--base", "main", "--json"]);
+
+      expect(ran.code).toBe(0);
+      expect(ran.log.filter((l) => l.startsWith("run "))).toEqual(["run test/host.test.mjs"]);
+      expect(ran.stderr).not.toContain("runs in container target");
+      const report = JSON.parse(ran.stdout) as GateReport;
+      const double = report.functions.find((f) => f.qualifiedName === "double");
+      expect(double).toMatchObject({ state: "pass", gap: null });
+      expect(double?.loaders.leftOut).toEqual(["test/math.test.mjs"]);
+      expect(report.runs[0]?.inContainer).toBeUndefined();
+
+      // Named for one run, the scope runs it, so it is held and the function cannot pass.
+      const named = await runMoments(root, ["--base", "main", "--group", "in-image", "--json"]);
+      expect(named.code).toBe(3);
+      // The host file is read from the stores now (the first run kept it); the held file never runs.
+      expect(named.log.filter((l) => l.startsWith("run "))).toEqual([]);
+      expect(named.stderr).toContain(
+        'node:test project "unit" runs in container target "backend": the gate does not run its 1 selected test file on this machine',
+      );
+      const again = JSON.parse(named.stdout) as GateReport;
+      expect(again.functions.find((f) => f.qualifiedName === "double")).toMatchObject({
+        state: "incomplete",
+        gap: "in-container",
+      });
+    },
+  );
+
   it("a host entry beside a container entry runs and keeps as before", SLOW, async () => {
     ownHomeAndTmp();
     const mixedPolicy = keepPolicy("lookup-only", {

@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { fileRun } from "../../../src/cli/code-gate-files.js";
 import type { GateRun, StoredEvidence } from "../../../src/core/code/gate/collect.js";
+import { storedDurations } from "../../../src/core/code/gate/durations.js";
 import { evaluate } from "../../../src/core/code/gate/evaluate.js";
 import { UNRUN_GAPS } from "../../../src/core/code/gate/rule.js";
 import type { GateAdapters } from "../../../src/core/code/gate/runners.js";
@@ -10,6 +11,8 @@ import {
   QUALITY_POLICY_VERSION,
   type TestFileEvidence,
 } from "../../../src/core/code/gate/types.js";
+import { isStoreOpenFailure, openStore } from "../../../src/core/store/open.js";
+import type { AbsolutePath } from "../../../src/core/types/common.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { RunnerAdapter } from "../../../src/core/types/runner.js";
 import { initRepo } from "../../hash/git-repo.js";
@@ -192,6 +195,56 @@ describe("collector: container node:test entries (row 020-75)", () => {
       expect(closureAt).toBeGreaterThan(holdNoteAt);
       expect(storedAt).toBeGreaterThan(closureAt);
       expect(selectedAt).toBeGreaterThan(storedAt);
+    },
+  );
+});
+
+describe("collector: --narrow and a container entry (row 020-75, review 0.1.709 B1)", () => {
+  it(
+    "asks the main store's observed rows and durations of no container file, selected or left out, and holds every file it selects",
+    SLOW,
+    async () => {
+      const root = tempRepo(MIXED_FILES);
+      const changed = await changedSet(root, ["src/shared.mjs"]);
+      // The repository's real main store, empty, behind the gate's own readers.
+      const made = openStore(join(root, ".git") as AbsolutePath);
+      if (isStoreOpenFailure(made)) throw new Error(made.reason);
+      made.close();
+      const real = storedDurations(root as AbsolutePath);
+      if (real === null) throw new Error("no main store to read durations from");
+      cleanups.push(() => real.close());
+      const asked: string[] = [];
+      const ask = (what: string, ref: TestFileRef) =>
+        asked.push(`${what}:${ref.project}:${ref.path}`);
+
+      const { evidence } = await collect(root, changed, {
+        scope: scopeOf(root),
+        narrow: true,
+        observed: {
+          directOf: (ref) => {
+            ask("direct", ref);
+            return real.observed.directOf(ref);
+          },
+          readsOf: (ref) => {
+            ask("reads", ref);
+            return real.observed.readsOf(ref);
+          },
+        },
+        durations: (ref) => {
+          ask("duration", ref);
+          return real.of(ref);
+        },
+      });
+
+      // The host entry is narrowed as before: its listed files are asked, the left-out one too.
+      expect(asked).toContain("duration:host:test/host.test.mjs");
+      expect(asked).toContain("direct:host:test/host-slow.test.mjs");
+      expect(asked.filter((a) => a.includes(":api:"))).toEqual([]);
+      // Not narrowed: the file the scope runs is held, the one it leaves out stays left out.
+      expect(evidence.containers).toEqual([
+        { project: "api", target: "backend", notRun: ["test/api.test.mjs"] },
+      ]);
+      expect(evidence.testFiles.filter((f) => f.inContainer !== undefined)).toHaveLength(1);
     },
   );
 });

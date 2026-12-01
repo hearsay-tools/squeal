@@ -265,6 +265,7 @@ test/code/gate/session-files-events.test.ts
 test/cli/code-gate-files-key.test.ts
 # Spec 020 D20 (row 020-75): a container node:test entry is held out of the gate; sibling and base-only cases run real node:test.
 test/cli/code-gate-container.test.ts
+test/cli/code-gate-container-keyer.test.ts
 test/code/gate/container.test.ts
 # The kit (spec 016 D1): a real `node --test` through the node:test adapter,
 # so the same identity path.
