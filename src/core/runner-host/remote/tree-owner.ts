@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -26,12 +27,20 @@ export interface TreeOwner {
   readonly sole?: boolean;
 }
 
-/** What a hand-over did. */
+/** A host's hold of a tree: the owner its attach recorded, and that hand-over's mark. */
+export interface TreeHold {
+  readonly worktreeId: string;
+  /** Random, written once per hand-over: no two hand-overs share one. */
+  readonly mark: string;
+}
+
+/** What a hand-over did, and the hold the claimant has now. */
 export interface HandOver {
   /** The recorded owner differed: the leftovers of the last one were removed. */
   readonly switched: boolean;
   /** How many paths under `root/` it removed. */
   readonly deleted: number;
+  readonly hold: TreeHold;
 }
 
 /** Directories under `tmp/` the connect makes before the host starts (D8.2, D9): emptied, kept. */
@@ -53,11 +62,27 @@ export async function handOver(
 ): Promise<HandOver> {
   const state = dirname(root);
   const at = join(state, "owner.json");
-  const before = readOwner(at);
-  if (before === owner.worktreeId) return { switched: false, deleted: 0 };
+  const before = readRecord(at);
+  if (before !== null && before.worktreeId !== "" && before.worktreeId === owner.worktreeId) {
+    if (before.mark !== null) {
+      return {
+        switched: false,
+        deleted: 0,
+        hold: { worktreeId: owner.worktreeId, mark: before.mark },
+      };
+    }
+    const mark = randomBytes(8).toString("hex");
+    await writeRecord(at, { worktreeId: owner.worktreeId, mark });
+    return { switched: false, deleted: 0, hold: { worktreeId: owner.worktreeId, mark } };
+  }
+  const mark = randomBytes(8).toString("hex");
+  const switched = before !== null;
+  if (switched) {
+    // Row 026-96: invalidate the previous owner's hold before sweeping or removing other trees.
+    await writeRecord(at, { worktreeId: "", taking: owner.worktreeId, mark });
+  }
   if (owner.sole === true) await removeOtherTrees(state);
   let deleted = 0;
-  const switched = before !== null;
   if (switched) {
     deleted = await sweep(root, given);
     await empty(
@@ -67,20 +92,53 @@ export async function handOver(
     );
     await empty(join(state, "runs"), () => false, live);
   }
-  const next = `${at}.${process.pid}.squeal-part`;
-  await writeFile(next, `${JSON.stringify({ worktreeId: owner.worktreeId })}\n`);
-  await rename(next, at);
-  return { switched, deleted };
+  await writeRecord(at, { worktreeId: owner.worktreeId, mark });
+  return { switched, deleted, hold: { worktreeId: owner.worktreeId, mark } };
 }
 
-/** The worktree id `owner.json` at `at` names; `null` when absent or unreadable. */
+/** Whether `owner.json` beside `root` still holds exactly `hold`. Unreadable: false. */
+export function holds(root: string, hold: TreeHold): boolean {
+  const record = readRecord(join(dirname(root), "owner.json"));
+  return (
+    record !== null &&
+    record.worktreeId !== "" &&
+    record.worktreeId === hold.worktreeId &&
+    record.mark !== null &&
+    record.mark === hold.mark
+  );
+}
+
+/** The worktree id `owner.json` at `at` names; `null` when absent, unreadable, or a hand-over is in progress. */
 export function readOwner(at: string): string | null {
+  const record = readRecord(at);
+  return record !== null && record.worktreeId !== "" ? record.worktreeId : null;
+}
+
+interface OwnerRecord {
+  readonly worktreeId: string;
+  readonly mark: string | null;
+}
+
+function readRecord(at: string): OwnerRecord | null {
   try {
-    const value = JSON.parse(readFileSync(at, "utf8")) as { worktreeId?: unknown };
-    return typeof value.worktreeId === "string" ? value.worktreeId : null;
+    const value = JSON.parse(readFileSync(at, "utf8")) as {
+      worktreeId?: unknown;
+      mark?: unknown;
+    } | null;
+    if (value === null || typeof value !== "object" || typeof value.worktreeId !== "string") {
+      return null;
+    }
+    const mark = typeof value.mark === "string" && value.mark !== "" ? value.mark : null;
+    return { worktreeId: value.worktreeId, mark };
   } catch {
     return null;
   }
+}
+
+async function writeRecord(at: string, payload: Record<string, string>): Promise<void> {
+  const next = `${at}.${process.pid}.${randomBytes(4).toString("hex")}.squeal-part`;
+  await writeFile(next, `${JSON.stringify(payload)}\n`);
+  await rename(next, at);
 }
 
 /**
