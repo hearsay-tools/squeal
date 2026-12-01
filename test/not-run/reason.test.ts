@@ -585,6 +585,21 @@ describe("not-run reason", () => {
       });
       expect(storedNotRun(undefined, "timed out after 600 s")).toBeUndefined();
     });
+
+    it("an explicit null says 'no not-run reason' and does not read the sentence (row 026-79)", () => {
+      const quoted =
+        'runner crashed while formatting: remote box unreachable; not run here (whenLost "not-run")';
+      const refused: NotRunReason = { kind: "remote-refused", remote: "other", why: "disk full" };
+      // Absent member (pre-0.1.684 record): reads the sentence as on 0.1.687.
+      expect(storedNotRun(undefined, quoted)).toStrictEqual({
+        kind: "remote-unreachable",
+        remote: "box",
+      });
+      // Explicit null (current record with no not-run reason): answers undefined, ignoring the sentence.
+      expect(storedNotRun(null, quoted)).toBeUndefined();
+      // Stored value: uses the value, not the sentence.
+      expect(storedNotRun(refused, quoted)).toStrictEqual(refused);
+    });
   });
 
   it("reads a stored kind by an own entry only (review 0.1.684)", () => {

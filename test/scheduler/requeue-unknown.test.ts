@@ -13,12 +13,18 @@ import {
 import { tryRunner } from "../../src/core/scheduler/context.js";
 import { block, type Failures, failed } from "../../src/core/scheduler/failures.js";
 import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
-import { readUnknownFiles, UNKNOWN_FILES_KEPT } from "../../src/core/scheduler/unknown-files.js";
+import {
+  readUnknownFiles,
+  UNKNOWN_FILES_KEPT,
+  unknownFilesMetaKey,
+} from "../../src/core/scheduler/unknown-files.js";
+import { readStatusDaemonNotes } from "../../src/core/status/remote-status.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { NotRunReason } from "../../src/core/types/not-run.js";
 import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import type { RunEnd, RunnerAdapter, RunReport } from "../../src/core/types/runner.js";
 import { declareTraits } from "../../src/core/types/runner-traits.js";
+import { worktreeMetaKey } from "../../src/core/types/store.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
 import {
   type CatchUpFile,
@@ -564,4 +570,76 @@ describe("Scheduler.requeueUnknown (row 026-32)", SLOW, () => {
     );
     expect(entry?.notRun).toEqual(UNREACHABLE);
   });
+
+  it(
+    "writes explicit notRun: null for non-not-run failures in unknownFiles, unknownRuns and failed listing notes (row 026-79)",
+    SLOW,
+    async () => {
+      const quotedRun = `crash quoting: ${OUTAGE}`;
+      const f = faultySide();
+      await f.side.scheduler.start();
+      await f.side.quiet();
+      f.reports.set(A, ended([{ project: "", path: A }], "crashed", quotedRun));
+      await f.side.edit("watch", "src/a.ts");
+      await f.side.quiet();
+
+      const rawFiles = JSON.parse(
+        f.side.store.meta.get(unknownFilesMetaKey(f.side.worktreeId)) ?? "[]",
+      ) as Record<string, unknown>[];
+      const rawFile = rawFiles.find((e) => (e.testFile as { path: string }).path === A);
+      expect(rawFile?.notRun).toBeNull();
+
+      const entry = [...readUnknownFiles(f.side.store, f.side.worktreeId).values()].find(
+        (record) => record.testFile.path === A,
+      );
+      expect(entry?.reason).toBe(quotedRun);
+      expect(entry?.notRun).toBeUndefined();
+      expect("notRun" in (entry ?? {})).toBe(false);
+
+      const runRecord = f.side.store.failures
+        .unknownRuns(f.side.worktreeId)
+        .find((r) => r.testFile.path === A);
+      expect(runRecord?.reason).toBe(quotedRun);
+      expect(runRecord?.notRun).toBeNull();
+
+      // Failed listing note from a plain Error quoting a not-run sentence writes `notRun: null` and reads no reason.
+      const quotedPlan =
+        'crash quoting: remote box refused: disk full; not planned here (whenLost "not-run")';
+      const repo = catchUpRepo(FILES);
+      const listingSide = catchUpSide(repo, repo.main, {
+        files: FILES,
+        hostSlots: 1,
+        tierSize: 1,
+        policy: RUN_MISSING,
+        wrapRunner: (runner) =>
+          new Proxy(runner, {
+            get(target, prop, receiver) {
+              if (prop === "testFiles") {
+                return async () => {
+                  throw new Error(quotedPlan);
+                };
+              }
+              const value = Reflect.get(target, prop, receiver) as unknown;
+              return typeof value === "function" ? value.bind(target) : value;
+            },
+          }),
+      });
+      await listingSide.scheduler.start();
+      await listingSide.quiet();
+
+      const rawNotes = JSON.parse(
+        listingSide.store.meta.get(worktreeMetaKey("notes", listingSide.worktreeId)) ?? "[]",
+      ) as Record<string, unknown>[];
+      const listingRaw = rawNotes.find(
+        (n) => typeof n.text === "string" && n.text.startsWith("runner testFiles failed: "),
+      );
+      expect(listingRaw?.notRun).toBeNull();
+
+      const readNotes = readStatusDaemonNotes(listingSide.store, listingSide.worktreeId);
+      const listingNote = readNotes.find((n) => n.text.startsWith("runner testFiles failed: "));
+      expect(listingNote?.text).toBe(`runner testFiles failed: ${quotedPlan}`);
+      expect(listingNote?.notRun).toBeUndefined();
+      expect("notRun" in (listingNote ?? {})).toBe(false);
+    },
+  );
 });

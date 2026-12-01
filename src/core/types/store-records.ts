@@ -174,11 +174,13 @@ export interface UnknownRun {
   readonly reason: string;
   readonly at: EpochMs;
   /**
-   * Row 026-74: why the run or planning call did not happen, as a value; absent otherwise or in
-   * older records. As stored: its reader checks it (`storedNotRun`), since a newer daemon may
-   * have written a kind this one does not know.
+   * Row 026-74: why the run or planning call did not happen, as a value;
+   * Row 026-79: `null` in records written from now on when there is no
+   * not-run reason; absent only in records written before row 026-79.
+   * As stored: its reader checks it (`storedNotRun`), since a newer daemon
+   * may have written a kind this one does not know.
    */
-  readonly notRun?: NotRunReason;
+  readonly notRun?: NotRunReason | null;
 }
 
 /** One `markUnknown` of a ledger commit, as `FailureRepo.recordUnknownRuns` takes it. */
@@ -186,8 +188,8 @@ export interface MarkedUnknown {
   readonly testFiles: readonly TestFileRef[];
   readonly reason: string;
   readonly runId: string | null;
-  /** Row 026-74: why the run or planning call did not happen, as a value. */
-  readonly notRun?: NotRunReason;
+  /** Row 026-74: why the run or planning call did not happen, as a value; `null` when none (row 026-79). */
+  readonly notRun?: NotRunReason | null;
 }
 
 /** A failing `results` row at a key with its failure text's id (`FailureRepo.failingAt`). */

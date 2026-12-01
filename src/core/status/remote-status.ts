@@ -207,7 +207,9 @@ function storedNoteReasons(raw: unknown): Map<string, NotRunReason> {
     // A failed listing's note of a release before 0.1.684 holds its reason as a sentence.
     const listing = typeof text === "string" && text.startsWith(LISTING_FAILED);
     const reason = storedNotRun(notRun, listing ? text.slice(LISTING_FAILED.length) : "");
-    if (reason !== undefined) reasons.set(noteId(at, topic, text), reason);
+    const key = noteId(at, topic, text);
+    if (reason !== undefined) reasons.set(key, reason);
+    else reasons.delete(key);
   }
   return reasons;
 }
@@ -231,7 +233,7 @@ export function listingFailedOf(
   if (note === undefined || note.revision !== header.revision) return {};
   return {
     listingFailed: note.text.slice(LISTING_FAILED.length),
-    ...(note.notRun === undefined ? {} : { listingFailedNotRun: note.notRun }),
+    ...(note.notRun == null ? {} : { listingFailedNotRun: note.notRun }),
   };
 }
 

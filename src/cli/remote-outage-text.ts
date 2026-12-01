@@ -107,7 +107,7 @@ export function outageOf(evidence: OutageEvidence): RemoteOutage | null {
     .map((n) => laneNoteOutage(n.text))
     .filter((n) => n !== undefined);
   const listings = evidence.notes
-    .filter((n) => n.text.startsWith(LISTING_FAILED) && n.notRun !== undefined)
+    .filter((n) => n.text.startsWith(LISTING_FAILED) && n.notRun != null)
     .map((n) => toRemoteOutage(n.notRun as NotRunReason))
     .filter((o) => o !== null);
   const newest = (remote: string) => [
@@ -172,7 +172,7 @@ export function storeOutage(
   const wanted = new Set(paths);
   const reasons = [...readUnknownFiles(store, worktreeId).values()]
     .filter((f) => wanted.has(f.testFile.path))
-    .flatMap((f) => (f.notRun === undefined ? [] : [f.notRun]));
+    .flatMap((f) => (f.notRun == null ? [] : [f.notRun]));
   return outageOf({
     summary: readRemoteSummary(store, worktreeId),
     notes: readStatusDaemonNotes(store, worktreeId),

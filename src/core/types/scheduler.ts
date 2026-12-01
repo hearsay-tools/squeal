@@ -117,10 +117,11 @@ export interface DaemonNote {
   readonly topic?: string;
   /**
    * Row 026-74 (decision 9): why a runner call that wrote this note did not
-   * happen (such as a failed `testFiles` listing), as a value. Absent on
-   * other notes and in notes written before row 026-74.
+   * happen (such as a failed `testFiles` listing), as a value. Row 026-79:
+   * `null` on a failed runner note with no not-run reason; absent on other
+   * notes and in notes written before row 026-79.
    */
-  readonly notRun?: NotRunReason;
+  readonly notRun?: NotRunReason | null;
 }
 
 /** The processes one stop stopped (`describe` in `src/core/daemon/terminate.ts`). */

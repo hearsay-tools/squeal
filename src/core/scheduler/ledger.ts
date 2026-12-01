@@ -598,7 +598,7 @@ export class Ledger {
         ran,
         samples: samplesOf(samples ?? []),
         ...(cause === undefined ? {} : { cause }),
-        ...(notRun === null ? {} : { notRun }),
+        notRun,
       });
       file.unknownKey = key;
       file.unknownNotRun = notRun;
@@ -613,7 +613,7 @@ export class Ledger {
       testFiles: entries.map((e) => e.file.ref),
       reason,
       runId,
-      ...(notRun === null ? {} : { notRun }),
+      notRun,
     });
   }
 

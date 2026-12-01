@@ -3,6 +3,7 @@ import { main } from "../../src/cli/main.js";
 import { timeoutText } from "../../src/cli/no-verdict-lines.js";
 import { proofWords } from "../../src/cli/proof-side-words.js";
 import { listingOutage, outageOf, storeOutage } from "../../src/cli/remote-outage-text.js";
+import { statusSnapshotJson } from "../../src/cli/status-json.js";
 import type { DaemonSync, SyncState } from "../../src/cli/status-sync.js";
 import { namedText } from "../../src/cli/status-wait-lines.js";
 import { waitForNamed } from "../../src/cli/status-wait-paths.js";
@@ -765,5 +766,95 @@ describe("status JSON leaves every notRun member out byte for byte (row 026-74, 
     expect(JSON.parse(unlistedJson).listingFailed).toBe(MISSING_PNPM);
     expect(unlistedJson).not.toContain("listingFailedNotRun");
     expect(unlistedJson).not.toContain("notRun");
+  });
+
+  it("leaves explicit notRun: null out of status --json and statusSnapshotJson byte for byte (row 026-79)", async () => {
+    const quotedRun = `crash quoting: ${REFUSED_RUN}`;
+    const quotedListing = `runner testFiles failed: crash quoting: ${MISSING_PNPM}`;
+    const seed = (withNull: boolean) => {
+      const w = worktree();
+      appendNote(w.store, w.id as never, {
+        at: NOW as EpochMs,
+        revision: 4 as RevisionNumber,
+        text: quotedListing,
+        ...(withNull ? { notRun: null } : {}),
+      });
+      w.store.transaction(() => {
+        w.store.knownStates.upsertMany([
+          state(w.id, check(U, "works"), {
+            outcome: "unknown",
+            validity: "unknown",
+            observedAt: 4 as RevisionNumber,
+            summary: quotedRun,
+          }),
+        ]);
+        w.store.failures.recordUnknownRuns(
+          w.id as never,
+          4 as RevisionNumber,
+          [
+            {
+              testFiles: [ref(U)],
+              reason: quotedRun,
+              runId: null,
+              ...(withNull ? { notRun: null } : {}),
+            },
+          ],
+          NOW as EpochMs,
+        );
+        recordUnknownFiles(
+          w.store,
+          w.id as never,
+          [
+            {
+              testFile: ref(U),
+              key: `key-${U}-done` as CheckKey,
+              reason: quotedRun,
+              ran: false,
+              samples: [],
+              revision: 4 as RevisionNumber,
+              at: NOW as EpochMs,
+              cause: "runner",
+              ...(withNull ? { notRun: null } : {}),
+            },
+          ],
+          () => true,
+        );
+      });
+      return w;
+    };
+
+    const withNull = seed(true);
+    const baseline = seed(false);
+    // Normalize per-worktree id and root so the JSON strings can be compared byte for byte.
+    const jsonOf = async (w: ReturnType<typeof seed>) => {
+      let stdout = "";
+      await main(["status", "--json"], {
+        cwd: w.root,
+        now: () => NOW,
+        env: {},
+        stdout: (t) => {
+          stdout += t;
+        },
+        stderr: () => {},
+      });
+      return stdout.replaceAll(w.id, "<WT>").replaceAll(w.root, "<ROOT>");
+    };
+
+    const nullOut = await jsonOf(withNull);
+    const baseOut = await jsonOf(baseline);
+    expect(nullOut).toBe(baseOut);
+    expect(nullOut).not.toContain("notRun");
+
+    // Direct check of `statusSnapshotJson` when a `DaemonNote` itself carries `notRun: null`.
+    const snap = readStatus(withNull.root, { now: () => NOW });
+    expect(snap.available).toBe(true);
+    if (!snap.available) throw new Error("unavailable");
+    const withNullNote = {
+      ...snap,
+      daemonNotes: snap.daemonNotes.map((n) => ({ ...n, notRun: null })),
+    };
+    const cleaned = JSON.stringify(statusSnapshotJson(withNullNote), null, 2);
+    expect(cleaned).toBe(JSON.stringify(statusSnapshotJson(snap), null, 2));
+    expect(cleaned).not.toContain("notRun");
   });
 });

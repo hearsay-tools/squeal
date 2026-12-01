@@ -137,6 +137,58 @@ describe("status's listing failure and remote line (row 026-20)", () => {
     ]);
   });
 
+  it("round-trips a failed listing note's notRun as absent (legacy), null (no reason) and a value (row 026-79)", () => {
+    const repo = fakeRepo();
+    const store = seedStore(repo);
+    const wt = repo.mainId;
+    const quoted = `crash quoting: ${REFUSED}`;
+    const text = `runner testFiles failed: ${quoted}`;
+    const legacyReason: NotRunReason = {
+      kind: "not-planned",
+      remote: "command",
+      state: "refused",
+      why: "degraded disk: 26 ms/sync, limit 10 ms",
+    };
+    const explicitReason: NotRunReason = {
+      kind: "not-planned",
+      remote: "other",
+      state: "refused",
+      why: "policy",
+    };
+
+    appendNote(store, wt, { at: 1, revision: 0, text });
+    appendNote(store, wt, { at: 2, revision: 0, text, notRun: null });
+    appendNote(store, wt, { at: 3, revision: 0, text, notRun: explicitReason });
+
+    const raw = JSON.parse(store.meta.get(worktreeMetaKey("notes", wt)) ?? "[]") as Record<
+      string,
+      unknown
+    >[];
+    expect("notRun" in (raw[0] ?? {})).toBe(false);
+    expect(raw[1]?.notRun).toBeNull();
+    expect(raw[2]?.notRun).toStrictEqual(explicitReason);
+
+    const notes = readStatusDaemonNotes(store, wt);
+    expect(notes).toHaveLength(3);
+    expect(notes[0]?.notRun).toStrictEqual(legacyReason);
+    expect(notes[1]?.notRun).toBeUndefined();
+    expect("notRun" in (notes[1] ?? {})).toBe(false);
+    expect(notes[2]?.notRun).toStrictEqual(explicitReason);
+
+    // `listingFailedOf` mirrors the read note: legacy carries it, explicit null omits it, valued carries it.
+    expect(listingFailedOf([notes[0] as DaemonNote], unlisted, ALIVE)).toEqual({
+      listingFailed: quoted,
+      listingFailedNotRun: legacyReason,
+    });
+    expect(listingFailedOf([notes[1] as DaemonNote], unlisted, ALIVE)).toEqual({
+      listingFailed: quoted,
+    });
+    expect(listingFailedOf([notes[2] as DaemonNote], unlisted, ALIVE)).toEqual({
+      listingFailed: quoted,
+      listingFailedNotRun: explicitReason,
+    });
+  });
+
   it("says nothing of a failure of another revision, a listed worktree or a stopped daemon", () => {
     const notes = [note0(`runner testFiles failed: ${REFUSED}`, 0)];
     expect(listingFailedOf(notes, { revision: 1, testFilesListed: false }, ALIVE)).toEqual({});

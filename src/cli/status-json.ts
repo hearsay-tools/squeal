@@ -33,7 +33,7 @@ export function statusSnapshotJson(result: StatusResult): StatusResult {
   };
 }
 
-function omitNotRun<T extends { readonly notRun?: NotRunReason }>(item: T): T {
+function omitNotRun<T extends { readonly notRun?: NotRunReason | null }>(item: T): T {
   if (item.notRun === undefined) return item;
   const { notRun: _notRun, ...rest } = item;
   return rest as T;

@@ -178,12 +178,14 @@ export function outageOf(reason: NotRunReason): Outage | null {
 }
 
 /**
- * The reason a stored record holds, as its reader may use it: the value it
- * stored (`stored`) when this reader knows its kind and members, else what
- * the record's `sentence` says when a release before 0.1.684 wrote it.
+ * The reason a stored record holds, as its reader may use it: `undefined`
+ * when the record explicitly stored `null` (no not-run reason; row 026-79),
+ * the value it stored (`stored`) when this reader knows its kind and members,
+ * else what the record's `sentence` says when a release before 0.1.684 wrote it.
  * `undefined`: no not-run reason.
  */
 export function storedNotRun(stored: unknown, sentence: string): NotRunReason | undefined {
+  if (stored === null) return undefined;
   return parseNotRunReason(stored) ?? legacyNotRun(sentence);
 }
 

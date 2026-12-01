@@ -184,7 +184,7 @@ export function unknownReasons(
         reason,
         samples,
         ...(cause === undefined ? {} : { cause }),
-        ...(notRun === undefined ? {} : { notRun }),
+        ...(notRun == null ? {} : { notRun }),
       };
     }
     return { testFile: row.testFile, ran: false, samples: [], ...reason(row, count, own) };

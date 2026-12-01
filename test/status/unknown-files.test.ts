@@ -1,15 +1,21 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { recordUnknownFiles } from "../../src/core/scheduler/unknown-files.js";
+import {
+  readUnknownFiles,
+  recordUnknownFiles,
+  unknownFilesMetaKey,
+} from "../../src/core/scheduler/unknown-files.js";
 import { SUMMARY_MAX_CHARS } from "../../src/core/state/fingerprint.js";
 import { formatStatus } from "../../src/core/status/format-status.js";
 import { formatWhy } from "../../src/core/status/format-why.js";
 import { readStatus } from "../../src/core/status/snapshot.js";
 import { UNKNOWN_FILES_LISTED } from "../../src/core/status/unknown-files.js";
 import { readWhy } from "../../src/core/status/why.js";
-import type { RevisionNumber } from "../../src/core/types/common.js";
+import { UNKNOWN_RUNS_META_KEY } from "../../src/core/store/repos/unknown-runs.js";
+import type { EpochMs, RevisionNumber } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
+import type { NotRunReason } from "../../src/core/types/not-run.js";
 import type { PendingPhase } from "../../src/core/types/state.js";
 import { withoutTouched } from "../../src/runners/vitest/moved.js";
 import { runMissingConfig } from "../helpers/baseline.js";
@@ -282,5 +288,176 @@ describe("status: why a file without a result has none, from what the store keep
       "  test/f1001.test.ts: no result: never run at this key: the baseline is lookup-only, so nothing queued it\n",
     );
     expect(text).not.toContain("no reason was kept");
+  });
+});
+
+describe("stored notRun round-trip: absent (legacy), null (no reason) and a value (row 026-79)", () => {
+  const QUOTED = 'crash quoting: remote box unreachable; not run here (whenLost "not-run")';
+  const LEGACY: NotRunReason = { kind: "remote-unreachable", remote: "box" };
+  const REFUSED: NotRunReason = { kind: "remote-refused", remote: "other", why: "disk full" };
+
+  it("unknown-files record round-trips absent, null and a value, and keeps null across later writes", () => {
+    const w = seeded();
+    w.row("test/absent.test.ts", "k-absent");
+    w.row("test/null.test.ts", "k-null");
+    w.row("test/valued.test.ts", "k-valued");
+    w.row("test/later.test.ts", "k-later");
+
+    w.store.transaction(() =>
+      recordUnknownFiles(
+        w.store,
+        w.id,
+        [
+          {
+            testFile: ref("test/absent.test.ts"),
+            key: "k-absent" as CheckKey,
+            reason: QUOTED,
+            ran: false,
+            samples: [],
+            revision: 3 as RevisionNumber,
+            at: NOW,
+          },
+          {
+            testFile: ref("test/null.test.ts"),
+            key: "k-null" as CheckKey,
+            reason: QUOTED,
+            ran: false,
+            samples: [],
+            revision: 3 as RevisionNumber,
+            at: NOW,
+            notRun: null,
+          },
+          {
+            testFile: ref("test/valued.test.ts"),
+            key: "k-valued" as CheckKey,
+            reason: QUOTED,
+            ran: false,
+            samples: [],
+            revision: 3 as RevisionNumber,
+            at: NOW,
+            notRun: REFUSED,
+          },
+        ],
+        () => true,
+      ),
+    );
+    // A second write must not strip `notRun: null` from an earlier entry.
+    w.store.transaction(() =>
+      recordUnknownFiles(
+        w.store,
+        w.id,
+        [
+          {
+            testFile: ref("test/later.test.ts"),
+            key: "k-later" as CheckKey,
+            reason: "timed out after 60 s",
+            ran: false,
+            samples: [],
+            revision: 3 as RevisionNumber,
+            at: NOW,
+            notRun: null,
+          },
+        ],
+        () => true,
+      ),
+    );
+
+    const raw = JSON.parse(w.store.meta.get(unknownFilesMetaKey(w.id)) ?? "[]") as Record<
+      string,
+      unknown
+    >[];
+    const rawByPath = new Map(raw.map((e) => [(e.testFile as { path: string }).path, e] as const));
+    expect("notRun" in (rawByPath.get("test/absent.test.ts") ?? {})).toBe(false);
+    expect(rawByPath.get("test/null.test.ts")?.notRun).toBeNull();
+    expect(rawByPath.get("test/valued.test.ts")?.notRun).toStrictEqual(REFUSED);
+
+    const read = new Map(
+      [...readUnknownFiles(w.store, w.id).values()].map((e) => [e.testFile.path, e] as const),
+    );
+    expect(read.get("test/absent.test.ts")?.notRun).toStrictEqual(LEGACY);
+    expect(read.get("test/null.test.ts")?.notRun).toBeUndefined();
+    expect("notRun" in (read.get("test/null.test.ts") ?? {})).toBe(false);
+    expect(read.get("test/valued.test.ts")?.notRun).toStrictEqual(REFUSED);
+
+    const snap = w.status();
+    expect(snap.available).toBe(true);
+    if (!snap.available) return;
+    const byPath = new Map(
+      (snap.unknownTestFiles?.files ?? []).map((f) => [f.testFile.path, f] as const),
+    );
+    expect(byPath.get("test/absent.test.ts")?.notRun).toStrictEqual(LEGACY);
+    expect(byPath.get("test/null.test.ts")?.notRun).toBeUndefined();
+    expect("notRun" in (byPath.get("test/null.test.ts") ?? {})).toBe(false);
+    expect(byPath.get("test/valued.test.ts")?.notRun).toStrictEqual(REFUSED);
+  });
+
+  it("unknown-run record round-trips absent, null and a value, and status honors null over a quoted sentence", () => {
+    const w = seeded();
+    for (const [path, k] of [
+      ["test/run-absent.test.ts", "k-ra"],
+      ["test/run-null.test.ts", "k-rn"],
+      ["test/run-valued.test.ts", "k-rv"],
+      ["test/run-later.test.ts", "k-rl"],
+    ] as const) {
+      w.row(path, k);
+      w.store.knownStates.upsertMany([
+        state(w.id, check(path, "works"), {
+          outcome: "unknown",
+          validity: "unknown",
+          observedAt: 3 as RevisionNumber,
+          summary: QUOTED,
+        }),
+      ]);
+    }
+
+    w.store.failures.recordUnknownRuns(
+      w.id,
+      3 as RevisionNumber,
+      [
+        { testFiles: [ref("test/run-absent.test.ts")], reason: QUOTED, runId: null },
+        { testFiles: [ref("test/run-null.test.ts")], reason: QUOTED, runId: null, notRun: null },
+        {
+          testFiles: [ref("test/run-valued.test.ts")],
+          reason: QUOTED,
+          runId: null,
+          notRun: REFUSED,
+        },
+      ],
+      NOW as EpochMs,
+    );
+    // A second write keeps earlier standing entries with their stored `notRun: null` intact.
+    w.store.failures.recordUnknownRuns(
+      w.id,
+      3 as RevisionNumber,
+      [{ testFiles: [ref("test/run-later.test.ts")], reason: QUOTED, runId: null, notRun: null }],
+      NOW as EpochMs,
+    );
+
+    const raw = JSON.parse(w.store.meta.get(UNKNOWN_RUNS_META_KEY) ?? "[]") as Record<
+      string,
+      unknown
+    >[];
+    const rawByPath = new Map(raw.map((e) => [(e.testFile as { path: string }).path, e] as const));
+    expect("notRun" in (rawByPath.get("test/run-absent.test.ts") ?? {})).toBe(false);
+    expect(rawByPath.get("test/run-null.test.ts")?.notRun).toBeNull();
+    expect(rawByPath.get("test/run-valued.test.ts")?.notRun).toStrictEqual(REFUSED);
+
+    const runs = new Map(
+      w.store.failures.unknownRuns(w.id).map((r) => [r.testFile.path, r] as const),
+    );
+    expect("notRun" in (runs.get("test/run-absent.test.ts") ?? {})).toBe(false);
+    expect(runs.get("test/run-null.test.ts")?.notRun).toBeNull();
+    expect(runs.get("test/run-valued.test.ts")?.notRun).toStrictEqual(REFUSED);
+
+    const snap = w.status();
+    expect(snap.available).toBe(true);
+    if (!snap.available) return;
+    const byPath = new Map(
+      (snap.unknownTestFiles?.files ?? []).map((f) => [f.testFile.path, f] as const),
+    );
+    expect(byPath.get("test/run-absent.test.ts")?.notRun).toStrictEqual(LEGACY);
+    expect(byPath.get("test/run-null.test.ts")?.notRun).toBeUndefined();
+    expect("notRun" in (byPath.get("test/run-null.test.ts") ?? {})).toBe(false);
+    expect(byPath.get("test/run-valued.test.ts")?.notRun).toStrictEqual(REFUSED);
   });
 });

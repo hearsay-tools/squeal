@@ -41,9 +41,10 @@ export interface UnknownFileRecord {
   readonly cause?: RecordedCause;
   /**
    * Row 026-74: why the run or planning call did not happen, as a value.
-   * Absent for other failures and in records written before row 026-74.
+   * Row 026-79: `null` in records written from now on when there is no
+   * not-run reason; absent only in records written before row 026-79.
    */
-  readonly notRun?: NotRunReason;
+  readonly notRun?: NotRunReason | null;
 }
 
 /** The causes the scheduler records with a file; status derives `never-run`. */
@@ -58,16 +59,7 @@ export function readUnknownFiles(
   store: Store,
   worktreeId: WorktreeId,
 ): Map<string, UnknownFileRecord> {
-  const raw = store.meta.get(unknownFilesMetaKey(worktreeId));
-  if (raw === null) return new Map();
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return new Map();
-  }
-  if (!Array.isArray(value)) return new Map();
-  const entries = value.filter(isEntry).map(knownFields);
+  const entries = [...readStoredUnknownFiles(store, worktreeId).values()].map(knownFields);
   return new Map(entries.map((e) => [testFileId(e.testFile), e]));
 }
 
@@ -81,7 +73,8 @@ export function recordUnknownFiles(
   marked: readonly UnknownFileRecord[],
   stands: (entry: UnknownFileRecord) => boolean,
 ): void {
-  const entries = readUnknownFiles(store, worktreeId);
+  // Read raw stored entries so an earlier entry's explicit `notRun: null` (or legacy absence) stays intact.
+  const entries = readStoredUnknownFiles(store, worktreeId);
   for (const entry of marked) {
     const id = testFileId(entry.testFile);
     entries.delete(id);
@@ -89,6 +82,22 @@ export function recordUnknownFiles(
   }
   const kept = [...entries.values()].filter(stands).slice(-UNKNOWN_FILES_KEPT);
   store.meta.set(unknownFilesMetaKey(worktreeId), JSON.stringify(kept));
+}
+
+function readStoredUnknownFiles(
+  store: Store,
+  worktreeId: WorktreeId,
+): Map<string, UnknownFileRecord> {
+  const raw = store.meta.get(unknownFilesMetaKey(worktreeId));
+  if (raw === null) return new Map();
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return new Map();
+  }
+  if (!Array.isArray(value)) return new Map();
+  return new Map(value.filter(isEntry).map((e) => [testFileId(e.testFile), e]));
 }
 
 /** At most `UNKNOWN_SAMPLES_KEPT` of `paths`, sorted. */

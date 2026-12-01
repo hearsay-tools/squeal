@@ -1884,7 +1884,7 @@ class TierScheduler implements Scheduler {
         at: this.#now(),
         revision,
         text: message,
-        ...(notRun == null ? {} : { notRun }),
+        ...(notRun === undefined ? {} : { notRun }),
       });
     } catch (error) {
       this.options.onError?.(
