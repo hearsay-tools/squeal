@@ -16770,15 +16770,18 @@ var init_pool_wait = __esm({
       }
       /** The pool granted `lane`'s tier or returning run: its wait ends, logged with its seconds while it was live. */
       granted(lane) {
-        this.#end(lane, true);
+        const now = this.#options.now();
+        const elapsed2 = this.#elapsed();
+        this.#end(lane, now, elapsed2, true);
       }
       /** Row 026-94: `key`'s wait ended with no grant (cancelled or a failed pool); logged while live. */
       left(key3) {
-        this.#end(key3, false);
-      }
-      #end(key3, granted) {
         const now = this.#options.now();
         const elapsed2 = this.#elapsed();
+        this.#end(key3, now, elapsed2, false);
+      }
+      /** `key`'s wait ends at the readings its caller took: one log line while it was live, one write. */
+      #end(key3, now, elapsed2, granted) {
         const live = this.#live(key3, elapsed2);
         if (!this.#lanes.delete(key3)) return;
         if (live !== void 0) {
