@@ -375,27 +375,39 @@ export interface MetaRepo {
  */
 export const WORKTREE_META_ROWS = {
   runtimeFiles: { prefix: "runtimeFiles.", owner: "keys/runtime-applied" },
-  turn: { prefix: "turn:", owner: "delivery/turn" },
-  edits: { prefix: "edits:", owner: "delivery/edits" },
-  editsLate: { prefix: "edits-late:", owner: "delivery/late" },
+  turn: { prefix: "turn:", owner: "delivery/turn", session: true },
+  edits: { prefix: "edits:", owner: "delivery/edits", session: true },
+  editsLate: { prefix: "edits-late:", owner: "delivery/late", session: true },
   editTimings: { prefix: "edit-timings:", owner: "scheduler/edit-timings" },
-  harnessProcess: { prefix: "harness-process:", owner: "delivery/harness-process" },
+  harnessProcess: { prefix: "harness-process:", owner: "delivery/harness-process", session: true },
   departed: { prefix: "departed:", owner: "delivery/expiry" },
-  consumerVersion: { prefix: "consumer-version:", owner: "delivery/consumer-version" },
-  registered: { prefix: "revision-registered:", owner: "delivery/registered" },
-  registeredLeft: { prefix: "revision-registered-left:", owner: "delivery/registered" },
-  registeredKeys: { prefix: "registered-keys:", owner: "state/before-edits" },
-  livenessTold: { prefix: "liveness-told:", owner: "delivery/liveness" },
-  revisionTold: { prefix: "revision-told:", owner: "delivery/liveness" },
-  uncoveredTold: { prefix: "uncovered-told:", owner: "delivery/uncovered" },
-  slowTierTold: { prefix: "slow-tier-told:", owner: "delivery/slow-told" },
-  groupTiersTold: { prefix: "group-tiers-told:", owner: "delivery/slow-told" },
-  commitTold: { prefix: "commit-told:", owner: "delivery/commit-told" },
-  countsOwed: { prefix: "counts-owed:", owner: "delivery/counts-owed" },
-  holdTold: { prefix: "hold-told:", owner: "delivery/hold-told" },
-  leaving: { prefix: "leaving:", owner: "delivery/leaving" },
-  registrationOwed: { prefix: "registration-owed:", owner: "delivery/registration-owed" },
-  viewMark: { prefix: "view-mark:", owner: "delivery/view-mark" },
+  consumerVersion: {
+    prefix: "consumer-version:",
+    owner: "delivery/consumer-version",
+    session: true,
+  },
+  registered: { prefix: "revision-registered:", owner: "delivery/registered", session: true },
+  registeredLeft: {
+    prefix: "revision-registered-left:",
+    owner: "delivery/registered",
+    session: true,
+  },
+  registeredKeys: { prefix: "registered-keys:", owner: "state/before-edits", session: true },
+  livenessTold: { prefix: "liveness-told:", owner: "delivery/liveness", session: true },
+  revisionTold: { prefix: "revision-told:", owner: "delivery/liveness", session: true },
+  uncoveredTold: { prefix: "uncovered-told:", owner: "delivery/uncovered", session: true },
+  slowTierTold: { prefix: "slow-tier-told:", owner: "delivery/slow-told", session: true },
+  groupTiersTold: { prefix: "group-tiers-told:", owner: "delivery/slow-told", session: true },
+  commitTold: { prefix: "commit-told:", owner: "delivery/commit-told", session: true },
+  countsOwed: { prefix: "counts-owed:", owner: "delivery/counts-owed", session: true },
+  holdTold: { prefix: "hold-told:", owner: "delivery/hold-told", session: true },
+  leaving: { prefix: "leaving:", owner: "delivery/leaving", session: true },
+  registrationOwed: {
+    prefix: "registration-owed:",
+    owner: "delivery/registration-owed",
+    session: true,
+  },
+  viewMark: { prefix: "view-mark:", owner: "delivery/view-mark", session: true },
   notes: { prefix: "notes.", owner: "notes" },
   refined: { prefix: "refined.", owner: "scheduler/refined" },
   awaitingInstall: { prefix: "awaiting-install.", owner: "scheduler/install-wait" },
@@ -435,8 +447,12 @@ export const WORKTREE_META_ROWS = {
   statesMarker: { prefix: "states-marker.", owner: "store/write-markers" },
   optimizerOff: { prefix: "optimizer-off.", owner: "state/optimizer-note" },
   baselineFindings: { prefix: "state.baseline-findings.", owner: "state/baseline" },
-  stopWait: { prefix: "stop-wait:", owner: "slow/stop-wait" },
-  testCommandDenied: { prefix: "test-command-denied:", owner: "delivery/test-command-denied" },
+  stopWait: { prefix: "stop-wait:", owner: "slow/stop-wait", session: true },
+  testCommandDenied: {
+    prefix: "test-command-denied:",
+    owner: "delivery/test-command-denied",
+    session: true,
+  },
   ignoredReads: { prefix: "ignored-reads:", owner: "scheduler/ignored-reads" },
   omittedTestFiles: { prefix: "omitted-test-files:", owner: "scheduler/omitted-test-files" },
   unknownFiles: { prefix: "unknown-files:", owner: "scheduler/unknown-files" },
@@ -450,6 +466,13 @@ export const WORKTREE_META_ROWS = {
 } as const;
 
 export type WorktreeMetaRow = keyof typeof WORKTREE_META_ROWS;
+
+/** Keys of `WORKTREE_META_ROWS` that hold per-session values. */
+export type SessionRowName = {
+  [K in WorktreeMetaRow]: (typeof WORKTREE_META_ROWS)[K] extends { readonly session: true }
+    ? K
+    : never;
+}[WorktreeMetaRow];
 
 /** The `meta` key of `worktreeId`'s `row`. */
 export function worktreeMetaKey(row: WorktreeMetaRow, worktreeId: WorktreeId): string {
