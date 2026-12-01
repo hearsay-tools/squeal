@@ -421,12 +421,16 @@ export function shareMachine(options: ShareOptions): MachineShare {
   };
   /**
    * Spec 029 D3.2: `woke`, the target `m`'s wake resolved, taken when it
-   * moved the machine: the shared connection to the old one closed, and
-   * the new one recorded. False when it did not move.
+   * moved the machine from `was` (captured before `wake`, since a provider's
+   * `m.ssh` getter may already reflect `woke`): the shared connection to the
+   * old one closed, and the new one recorded. False when it did not move.
    */
-  // biome-ignore lint/suspicious/noConfusingVoidType: what `RemoteMachine.wake` resolves
-  const moveTo = async (m: RemoteMachine, woke: SshTarget | void): Promise<boolean> => {
-    const was = sshOf(m);
+  const moveTo = async (
+    m: RemoteMachine,
+    // biome-ignore lint/suspicious/noConfusingVoidType: what `RemoteMachine.wake` resolves
+    woke: SshTarget | void,
+    was: SshTarget = sshOf(m),
+  ): Promise<boolean> => {
     if (woke === undefined || sameTarget(woke, was)) return false;
     const at = socket(m);
     if (at !== null) await closeMaster(was, at);
@@ -569,6 +573,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
       if (released) throw refused();
     } else if (!awake) {
       const m = machine;
+      const was = sshOf(m);
       const wake = () =>
         m.wake(asked.signal).catch((error: unknown) => {
           throw exited() ? refused() : error;
@@ -576,7 +581,7 @@ export function shareMachine(options: ShareOptions): MachineShare {
       // N1: the wake moves `.git` too, so it waits for the runs there as `writeGit` does.
       const woke = await (m.syncGit === undefined ? wake() : asWriter(wake));
       incarnation++;
-      const moves = await moveTo(m, woke);
+      const moves = await moveTo(m, woke, was);
       if (released) throw refused();
       // D15.3: a leased machine's claim marked it awake and used already.
       if (!leased) track(() => updateMachine(key, { status: "awake", lastUsedAt: now() }, env));

@@ -22,18 +22,27 @@ import type { AbsolutePath } from "../../../src/core/types/common.js";
 const fakes = vi.hoisted(() => {
   /** The targets each wake resolves, in turn; `undefined`: not moved. */
   const wakes: (SshTarget | undefined)[] = [];
-  const machine = (kind: string, id: string, ssh: SshTarget): RemoteMachine => ({
-    id,
-    provider: kind,
-    ssh,
-    places: { node: "node", cache: ".cache" },
-    capabilities: { hasGitRepository: false, sleepOnIdle: true, ephemeralHostKey: false },
-    wake: async () => wakes.shift(),
-    sleep: async () => {},
-    release: async () => {},
-  });
+  const machine = (kind: string, id: string, ssh: SshTarget, liveGetter = false): RemoteMachine => {
+    let current = ssh;
+    return {
+      id,
+      provider: kind,
+      get ssh() {
+        return current;
+      },
+      places: { node: "node", cache: ".cache" },
+      capabilities: { hasGitRepository: false, sleepOnIdle: true, ephemeralHostKey: false },
+      wake: async () => {
+        const next = wakes.shift();
+        if (liveGetter && next !== undefined) current = next;
+        return next;
+      },
+      sleep: async () => {},
+      release: async () => {},
+    };
+  };
   const first: { ssh: SshTarget } = { ssh: { destination: "10.0.0.1" } };
-  const provider = (kind: string, sharing: "always" | "never") => ({
+  const provider = (kind: string, sharing: "always" | "never", liveGetter = false) => ({
     kind,
     sharing,
     template: () => "t",
@@ -41,7 +50,7 @@ const fakes = vi.hoisted(() => {
     replaceOnSlowDisk: false,
     validate: () => null,
     acquire: async (request: { worktreeId: string; claimed?: { id: string } }) =>
-      machine(kind, request.claimed?.id ?? `${kind}:${request.worktreeId}`, first.ssh),
+      machine(kind, request.claimed?.id ?? `${kind}:${request.worktreeId}`, first.ssh, liveGetter),
     reattach: () => {
       throw new Error("no reattach here");
     },
@@ -52,6 +61,7 @@ const fakes = vi.hoisted(() => {
     providers: {
       "fake-own": provider("fake-own", "never"),
       "fake-leased": provider("fake-leased", "always"),
+      "fake-live-getter": provider("fake-live-getter", "always", true),
     } as Record<string, ReturnType<typeof provider>>,
   };
 });
@@ -70,7 +80,7 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 let n = 0;
 
-function share(kind: "fake-own" | "fake-leased") {
+function share(kind: "fake-own" | "fake-leased" | "fake-live-getter") {
   const dir = mkdtempSync(join(scratch, "w-"));
   const calls = join(dir, "ssh-calls");
   writeFileSync(join(dir, "ssh"), `#!/bin/sh\necho "$*" >> ${JSON.stringify(calls)}\n`);
@@ -128,7 +138,7 @@ function share(kind: "fake-own" | "fake-leased") {
 const exitOf = (destination: string, args: string[], socket: string) =>
   [...args, "-o", `ControlPath=${socket}`, "-O", "exit", destination].join(" ");
 
-describe.each(["fake-own", "fake-leased"] as const)(
+describe.each(["fake-own", "fake-leased", "fake-live-getter"] as const)(
   "a wake that moved a %s machine (spec 029 D3.2)",
   (kind) => {
     it("closes the old master, reaches the new address and records it", async () => {
