@@ -172,7 +172,7 @@ Validation rules (001 D11 loader rules; unknown keys rejected):
 
 ### D5. Proxmox VE HTTP client and TLS (`providers/proxmox/{tls,api}.ts`)
 
-1. **Transport:** Built on Node's built-in `node:https` (`proxmox-api-and-live.md` Q2: zero runtime dependencies, identical behaviour on Node 22.19 and 26.13, supports `ca` + `servername` and pre-auth fingerprint pinning, which `fetch` cannot do).
+1. **Transport:** Built on Node's built-in `node:tls` + `node:http` over an already verified TLS socket (amended 2026-12-01, review 0.1.698: preserves identical zero-dependency behaviour on Node 22.19 and 26.13 and guarantees pre-auth certificate verification before any HTTP bytes or `PVEAPIToken` leave the client).
 2. **TLS modes:**
    - System CA: standard `https.request`.
    - `{ caFile, serverName }`: reads PEM once per client, passes `ca` and `servername` (plus `checkServerIdentity` matching `serverName` when connecting by IP to a hostname-only Proxmox leaf cert).

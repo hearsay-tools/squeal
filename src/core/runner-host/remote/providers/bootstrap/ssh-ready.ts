@@ -35,6 +35,8 @@ export async function waitForSsh(target: SshTarget, options: SshReadyOptions): P
   const maxPause = options.maxPauseMs ?? 2_000;
   let wait = options.pauseMs ?? 500;
   const deadline = Date.now() + deadlineMs;
+  const minSliceMs = 10;
+  let lastDiagnostic: Awaited<ReturnType<typeof sshRun>> | undefined;
   for (let attempt = 1; ; attempt++) {
     signal?.throwIfAborted();
     const left = deadline - Date.now();
@@ -44,15 +46,19 @@ export async function waitForSsh(target: SshTarget, options: SshReadyOptions): P
     });
     signal?.throwIfAborted();
     if (result.code === 0) return;
-    if (Date.now() + wait >= deadline) {
+    if (result.failure === undefined) lastDiagnostic = result;
+    const remaining = deadline - Date.now();
+    if (remaining <= minSliceMs) {
       throw new Error(
         sshFailure(
           `SSH to ${target.destination} did not answer within ${deadlineMs} ms (${attempt} attempts)`,
-          result,
+          lastDiagnostic ?? result,
         ),
       );
     }
-    await pause(wait, signal);
+    // Review 0.1.698 B3: clamp the pause so a final probe still runs inside the deadline.
+    const sleepMs = Math.min(wait, Math.max(1, Math.floor(remaining / 2)));
+    await pause(sleepMs, signal);
     wait = Math.min(wait * 2, maxPause);
   }
 }

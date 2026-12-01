@@ -87,6 +87,27 @@ describe("waitForSsh (spec 029 D2.2)", { timeout: 30_000 }, () => {
     expect(m.fake.argv().length).toBeGreaterThan(1);
   });
 
+  it("observes readiness late in a deadline shorter than the first pause (review 0.1.698 B3)", async () => {
+    const m = machine();
+    const timer = setTimeout(() => writeFileSync(m.up, "ready"), 100);
+    try {
+      await waitForSsh(m.target, { deadlineMs: 600, pauseMs: 500 });
+    } finally {
+      clearTimeout(timer);
+    }
+    expect(m.fake.argv().length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("consumes its budget instead of rejecting early when the first pause exceeds deadlineMs (review 0.1.698 B3)", async () => {
+    const m = machine();
+    const started = Date.now();
+    await expect(waitForSsh(m.target, { deadlineMs: 350, pauseMs: 500 })).rejects.toThrow(
+      /SSH to user@guest did not answer within 350 ms/,
+    );
+    expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+    expect(m.fake.argv().length).toBeGreaterThan(1);
+  });
+
   it("rejects with the signal's reason at once when it aborts during a pause", async () => {
     const m = machine();
     const controller = new AbortController();
