@@ -69,6 +69,12 @@ export interface EndTurnOptions {
    * idle state it writes.
    */
   readonly handoff?: boolean;
+  /**
+   * Row 011-474: `"pending"` waits only for test files pending now, leaving out
+   * entries already undelivered (OpenCode's idle after a continued turn, lessons
+   * defect 5). Default: both pending files and undelivered entries.
+   */
+  readonly waitFor?: "pending";
 }
 
 /**

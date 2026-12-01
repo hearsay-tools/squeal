@@ -521,12 +521,16 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
         return deliver(consumer, { heardFrom: true, liveness: true });
       }),
 
-    endTurn: (consumer, { atRevision, handoff = false }: EndTurnOptions = {}) =>
+    endTurn: (consumer, { atRevision, handoff = false, waitFor }: EndTurnOptions = {}) =>
       unit(() =>
         store.transaction(() => {
           if (store.consumers.get(consumer) === null) return true;
           if (!atLatest(consumer, atRevision)) return false;
           const states = store.knownStates.list(consumer.worktreeId);
+          if (waitFor === "pending") {
+            endTurn(store, consumer, states, [], handoff ? now() : null);
+            return true;
+          }
           const at = now();
           endTurn(
             store,

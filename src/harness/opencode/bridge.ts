@@ -9,7 +9,7 @@ import { findHarnessProcess } from "../shared/harness-process.js";
 import { type HookDeps, isRegistered, withContext } from "../shared/hook.js";
 import { registerAndHandOver } from "../shared/owed.js";
 import { primer } from "../shared/primer.js";
-import { submitPrompt } from "../shared/prompt.js";
+import { turnNews } from "../shared/prompt.js";
 import { endSession } from "../shared/session.js";
 import { type Ack, ackOf, awaitSignal, ignoreVerdictSignal } from "./bridge-verdict.js";
 import type { OcAnswer, OcAnswers, OcConsumer, OcHost, OcKind, OcRequest } from "./protocol.js";
@@ -113,12 +113,26 @@ export async function prompt(
 ): Promise<OcAnswers["prompt"]> {
   const location = locate(request.worktree);
   if (location === null) return { text: null };
-  const input = consumerInput(request.consumer);
-  const text = await submitPrompt(input, location, deps, { register: true });
-  const current = await withContext(input, location, deps, async (context) =>
-    isRegistered(context) ? primer(deps.command, { skill: deps.harness.skill }) : null,
+  if (!usesSqueal(location)) return { text: null, primer: null };
+  const answer = await withContext(
+    consumerInput(request.consumer),
+    location,
+    deps,
+    async (context) => {
+      const wasRegistered = isRegistered(context);
+      const text = await turnNews(context, location, deps, { register: true });
+      // Do not re-read `isRegistered` after a registration in the same open: with a daemon serving
+      // writes (021 D15) the registration lands only at `sent()`.
+      const current =
+        wasRegistered || text !== null ? primer(deps.command, { skill: deps.harness.skill }) : null;
+      return { text, primer: current };
+    },
   );
-  return { text, stopWaitMs: readPolicy(location.root).stop.waitMs, primer: current };
+  return {
+    text: answer?.text ?? null,
+    stopWaitMs: readPolicy(location.root).stop.waitMs,
+    primer: answer?.primer ?? null,
+  };
 }
 
 /**
