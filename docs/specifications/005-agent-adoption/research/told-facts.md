@@ -185,8 +185,8 @@ Three interfaces were designed in parallel by read-only designers (design-it-twi
 5. **Cross-row rules are values only one function builds.** Taken from the typed design, but as branded values, not as 25 classes: a tell step that needs liveness takes a `Carried`, which exists only on a delivery that carries liveness; a record that happens "when the delivery speaks" takes a `Spoken`, which only the touch returns; the edit notes are recorded with the header pass's result; a registration step takes its phase's value, each built from the one before; an end clear takes a `Departure`, which exists only after the park is written. Rejected: typing the pre-decision part of the tell sequence (the gates, the plan, the touch) as a ladder of classes: it is statement order inside one function either way, and the trace holds it.
 6. **Pins first (wave 33), then the storage, then the three walks, then the visible change alone.** The rows that restructure change no trace of a store or clock call. The one row that changes what a user sees changes only the end's trace and one registration step, and is reviewed by itself.
 7. **Storage keeps `writeSlot`'s rule as it is**: every write lists the registered consumers and drops the slots of the others. Reading the consumers once per end would save reads; it is a performance change and not this piece.
-9. **A conditional clear is the presence read and the row's ordinary write** (2026-12-01, after review `told-end` B1). Resetting a stored deny at a session start reads the row, then writes it the way every row is written, which lists the registered consumers and reads the row again. Rejected: clearing from the one read with no listing. It would be a second way to write a per-session row, one that drops no slot of a session that is gone, for a saving of one read and one listing in a registration that already makes dozens of store calls, and only when a session denied in its last run starts again.
 8. **The dead clause stays.** The waiter's precheck reads liveness and holds only with `liveness` on, which the waiter never has (`delivery.ts:286-289`). Removing it changes nothing today; it is noted, not done here.
+9. **A conditional clear is the presence read and the row's ordinary write** (2026-12-01, after review `told-end` B1). Resetting a stored deny at a session start reads the row, then writes it the way every row is written, which lists the registered consumers and reads the row again. Rejected: clearing from the one read with no listing. It would be a second way to write a per-session row, one that drops no slot of a session that is gone, for a saving of one read and one listing in a registration that already makes dozens of store calls, and only when a session denied in its last run starts again.
 
 ## The module
 
@@ -445,3 +445,36 @@ Decided by the human, 2026-12-01 (task 8e9f68fe): "Q5 Deny: Yes, denied once mor
 2. What a session that comes back within 12 hours keeps is what the parked registration names, as before: where its changes start, that the first-edit line was said, the uncovered paths it was told, where its own count starts. Nothing else of what it was told outlives its end.
 3. One corner follows from the end clearing the commit mark: a session told a commit report ends, comes back while `squeal.config.json` has no `checks` key, and the key is added before its first tool call or prompt. It then reads that report once more, as a new session in that moment does today.
 4. Amended 2026-12-01, before it was built: a session silent for 12 hours still leaves its registration revision behind, as today. Row 005-138's worker checked the Stop path first, as this point asked, and found a reader: the Stop of a session the expiry removed reads that row before it registers again (`src/harness/shared/stop.ts` `readTree`, `no-edit.ts`), and from it concludes that nothing changed since the session registered, so the Stop does not hold the session for open required checks. Clearing the row at the expiry would turn that Stop into one that holds (`test/harness/stop-expired-registered.test.ts` pins today's answer). That would be a second change a user sees, which nobody decided, so the expiry leaves the row: its end says so and names its reader, the session's next registration rewrites it, and the next write of the row by another session drops it. The key snapshot beside it is cleared at the expiry: nothing reads it before a registration.
+
+## Outcome (2026-12-01)
+
+Built in four waves and landed as three candidates: 0.1.728 (`fab6e05938`: rows 005-134 and 005-139), 0.1.729 (`1ae4b850c9`: rows 005-135 to 005-137 and 005-140), both released in 0.1.731, and 0.1.733 (`ce6f9b4994`: row 005-138), released as 0.1.733. Wave 33 (rows 005-131 to 005-133, tests only) landed first at `37adb7a160`. Workers ran on Neon at high effort; no worker failed a row twice. Four reviews: the tests-only wave passed; each of the three product candidates failed its first review and passed after one repair.
+
+| Count | Before | After, on main at `ce6f9b4994` |
+|---|---|---|
+| Hand-written lists that name rows | 3 (`deliver`'s per-row calls, `tellAtRegistration` with `seedRegistered`, `forget`) | 0: `registerRows`, the tell passes and `endRows` walk `SESSION_ROWS`; `deliver` names two hand steps (the view mark with the view's writes; the edit notes) |
+| Rows no end path touches | 9 | 0 undeclared. Six are cleared at every end. The parked registration stays 12 hours; the key snapshot stays beside it at a drop and is cleared at the 12 hour expiry; the registration revision stays at the 12 hour expiry, by a declared reason (the Stop of a returning session reads it) |
+| `writeSlot` and `readSlot` call sites outside the storage file | 26 and 23 | 0 and 0 (a source scan fails on one) |
+| Order rules with no test that fails when broken | 10, and one gap | 0: each of the 79 was broken once in a scratch copy and a named test failed (`tasks/005-132/notes.md`, `tasks/005-133/notes.md`); three older tests that passed with their rule broken got a new test beside them |
+| Order rules carried by a declared field, a pass or a value one function builds | 0 | 47 of 79, as designed; the rest are statement order under a trace or a pin |
+| `register.ts`, `expiry.ts`, `delivery.ts` | 174, 221, 581 lines | 88, 189, 578 lines; `src/core/delivery/session-rows/` is new: 9 files, 955 lines |
+| Test files changed because a per-row function moved | | 0 of the 99; one existing test was reshaped by the decided change (`test/harness/test-command-listing.test.ts` started a session before every call) |
+| New test files | | 28: the store traces of every delivery kind (repo calls, statements outside them, both clocks), the stored text of every row through a session's life, the life table, the pass orders, the completeness test, the option reads |
+
+What a user sees: the two points of "What a user sees after row 005-138", points 1 and 3. Nothing else an agent is told changed; the traces and the byte tests held that through every rebase.
+
+What the reviews found, each a moment or a byte no test held before it:
+
+- 0.1.712 (row 005-134): two presence checks decided by a parsed value, and a stored object rebuilt with its keys in another order. The tests then compared stored rows only after parsing them; row 005-140 pins their text.
+- 0.1.715 (rows 005-135 to 005-137): three reads of injected options at other moments (a reader called off its options object, `commonDir` on a delivery without liveness, the four registration options inside the transaction). The traces see store calls, not option reads; `option-reads.test.ts` counts them.
+- `told-end` (row 005-138): the cost of resetting a stored deny was stated as one read and is the read and the row's ordinary write (decision 9). And before it was built, the row's own check found that clearing the registration revision at the 12 hour expiry would change a Stop.
+
+Not reached, and why:
+
+- The registration revision is not cleared at the 12 hour expiry: it would turn a Stop that does not hold into one that holds (point 4 above). Making the Stop read after the registration would remove the reader; that is a change in `src/harness/shared/stop.ts` nobody asked for.
+- The view mark and the edit and late notes stay hand steps of `deliver`, named in the list (decision 4). The order rules 33 to 38 and 49 are still statement order there.
+- Every write of a row still lists the registered consumers (decisions 7 and 9). At a session's end that is now up to six more listings; `test/harness/work-per-call.test.ts` counts 79 statements against 69.
+- The benchmark does not time the end of a session: its sessions never end inside the measured phase. Three pairs of the hook cells and a second pair of the full-load cell showed no change that held in a second pair (`tasks/005-134/notes.md`, `005-137`, `005-138`); the cost of the added clears where sessions end often on a shared store is counted, not timed.
+- The code store's and the lint store's per-session marks are outside the list, as designed.
+- A note of review 0.1.712's addendum stands unprofiled: equal store traces do not rule out CPU cost in the row parsers (the stop-wait row's parser builds an object per read).
+
