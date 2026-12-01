@@ -23,6 +23,17 @@ Follows `architecture-review-2026-11-30.md` (its section "Not in scope here" nam
 
 Still to come to the human, after a reproduction: whether a failed global setup shows on each file's line and in the header counts; which answer is right for a file queued while results at its key already exist (`status --at` says pass, standing says pending).
 
+## Outcome
+
+One line per landed piece, added by the orchestrator after its own check on main (the commits, the passing review, the release, CI, a recount). Each piece's design file names what it left out.
+
+| Piece | Released in | Design | Before to after | Not reached |
+|---|---|---|---|---|
+| Container projects under the gate (row 020-75, from `gate-run-place`) | 0.1.709 | 020 `research/gate-run-place.md` | a node:test project that names a container: its test files ran on the host under `squeal code --base` and `squeal proof`, now 0 run there; a changed function those files load reads incomplete, exit 3 (the human: "A. Always incomplete") | the gate running such a project in its container (a change to spec 027); `squeal proof` and `status --at` still look for its stored results where a host project has them |
+| SQLite openers (rows 021-42 to 021-45) | 0.1.710 | 021 `research/opener-drifts.md` | writable openers without the journal size limit 2 to 0; without the connection settings 1 to 0; deletes of a corrupt cache with no lock 2 to 0 (the race was reproduced for both caches first) | the store process's open connection still writes into a deleted file until it notices (named for 021 D22.6) |
+
+The gate measurement (020 `research/gate-run-place.md` and its addendum) found that the gate is not what loads the host: 2 `squeal code --base` runs in 11 days across every repository here; the steady local CPU is the daemons' own main threads (1.9 to 3.0 cores in four samples).
+
 ## Lanes
 
 | Lane | Pieces | Shares files with |
