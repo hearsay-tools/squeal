@@ -1,4 +1,6 @@
+import { vi } from "vitest";
 import { markScanned } from "../../src/core/daemon/bootstrapped.js";
+import type { Connection } from "../../src/core/store/connection.js";
 import { connectionOf, createStore, storePathsOf } from "../../src/core/store/store.js";
 import type { EpochMs, WorktreeId } from "../../src/core/types/common.js";
 import type { StatusHeader } from "../../src/core/types/status.js";
@@ -37,9 +39,59 @@ function parseMetaValue(raw: string): unknown {
 export interface TracedStore {
   readonly store: Store;
   readonly trace: string[];
+  /** Between `watchClock()` and the returned `stop()`, each `Date.now()` appends `"Date.now"`. */
+  readonly watchClock: () => () => void;
 }
 
-function wrapRepo<T extends object>(name: string, repo: T, trace: string[]): T {
+function createWatchClock(trace: string[]): () => () => void {
+  return () => {
+    const original = Date.now;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => {
+      trace.push("Date.now");
+      return original.call(Date);
+    });
+    let restored = false;
+    return () => {
+      if (restored) return;
+      restored = true;
+      spy.mockRestore();
+    };
+  };
+}
+
+const STATEMENT_METHODS = new Set<string | symbol>(["run", "get", "all"]);
+
+function sqlLine(sql: string): string {
+  const verb = /^\s*([A-Za-z]+)/.exec(sql)?.[1]?.toLowerCase() ?? "sql";
+  const table =
+    /\b(?:FROM|INTO|UPDATE(?:\s+OR\s+[A-Z]+)?)\s+["`[]?([A-Za-z_][A-Za-z0-9_]*)/i.exec(sql)?.[1] ??
+    "?";
+  return `sql ${verb} ${table}`;
+}
+
+function wrapConnection(conn: Connection, trace: string[], inRepo: () => boolean): Connection {
+  return new Proxy(conn, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== "function") return value;
+      if (STATEMENT_METHODS.has(prop)) {
+        return (sql: string, ...params: unknown[]) => {
+          if (!inRepo()) trace.push(sqlLine(sql));
+          return (value as (...args: unknown[]) => unknown).call(target, sql, ...params);
+        };
+      }
+      return (...args: unknown[]) => (value as (...args: unknown[]) => unknown).apply(target, args);
+    },
+  });
+}
+
+function wrapRepo<T extends object>(
+  name: string,
+  repo: T,
+  trace: string[],
+  onEnter?: () => void,
+  onExit?: () => void,
+): T {
   return new Proxy(repo, {
     get(target, method, receiver) {
       const value = Reflect.get(target, method, receiver);
@@ -50,7 +102,12 @@ function wrapRepo<T extends object>(name: string, repo: T, trace: string[]): T {
             ? `meta.${String(method)} ${metaRowName(args[0])}`
             : `${name}.${String(method)}`;
         trace.push(line);
-        return value.apply(target, args);
+        onEnter?.();
+        try {
+          return value.apply(target, args);
+        } finally {
+          onExit?.();
+        }
       };
     },
   });
@@ -71,30 +128,39 @@ function wrapTransaction(original: Store["transaction"], trace: string[]): Store
 }
 
 /**
- * `store` with every repo call, `meta` row access and `transaction` boundary
- * appended in order to `trace`.
+ * `store` with every repo call, `meta` row access, `transaction` boundary and
+ * direct connection statement outside a repo call appended in order to `trace`.
  *
  * `connectionOf(store)` looks up `store` by identity in a module-private
  * `WeakMap`, so a `Proxy` around `store` fails `statesToSeed`/`seedView`/
- * `relevantStates`. For an `openStore` instance, we build a peer `Store` on
- * the same `Connection` (which registers it in that `WeakMap`) and replace
+ * `relevantStates`. For an `openStore` instance, we build a peer `Store` on a
+ * wrapped `Connection` (which registers it in that `WeakMap`) and replace
  * every repo on that peer with one generic `Proxy`, leaving the caller's
  * `store` untouched for setup and `metaRows`.
  */
 export function traced(store: Store, trace: string[] = []): TracedStore {
+  const watchClock = createWatchClock(trace);
   const paths = storePathsOf(store);
   if (paths !== null) {
-    const peer = createStore(connectionOf(store), store.schemaVersion, paths);
+    let repoDepth = 0;
+    const enterRepo = () => {
+      repoDepth++;
+    };
+    const exitRepo = () => {
+      repoDepth--;
+    };
+    const wrappedConn = wrapConnection(connectionOf(store), trace, () => repoDepth > 0);
+    const peer = createStore(wrappedConn, store.schemaVersion, paths);
     const mutable = peer as unknown as Record<string, unknown>;
     for (const key of Object.keys(peer)) {
       const value = mutable[key];
       if (key === "transaction") {
         mutable[key] = wrapTransaction(peer.transaction, trace);
       } else if (typeof value === "object" && value !== null) {
-        mutable[key] = wrapRepo(key, value, trace);
+        mutable[key] = wrapRepo(key, value, trace, enterRepo, exitRepo);
       }
     }
-    return { store: peer, trace };
+    return { store: peer, trace, watchClock };
   }
 
   const proxy = new Proxy(store, {
@@ -108,7 +174,7 @@ export function traced(store: Store, trace: string[] = []): TracedStore {
         : value;
     },
   });
-  return { store: proxy, trace };
+  return { store: proxy, trace, watchClock };
 }
 
 /** A clock that appends `now` to `trace` and advances 1 ms per reading. */

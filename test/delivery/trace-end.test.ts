@@ -141,10 +141,16 @@ describe("store trace: session end (row 005-131)", () => {
   it("unregister", async () => {
     const raw = await richSession();
     const at = T0 + 63_000;
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(at, trace) });
 
-    const payload = await d.unregister(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.unregister>>;
+    try {
+      payload = await d.unregister(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(calls(`begin | now | ${PARK_AND_FORGET_TRACE}`));
     expect(payload).toBeUndefined();
@@ -154,9 +160,15 @@ describe("store trace: session end (row 005-131)", () => {
   it("expireConsumers for a consumer 12 hours silent", async () => {
     const raw = await richSession();
     const at = LAST_SEEN + CONSUMER_EXPIRY_MS + 1;
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
 
-    const payload = expireConsumers(store, at);
+    const stop = watchClock();
+    let payload: ReturnType<typeof expireConsumers>;
+    try {
+      payload = expireConsumers(store, at);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
@@ -189,9 +201,15 @@ describe("store trace: session end (row 005-131)", () => {
     const locksDir = tempDir("squeal-trace-locks-");
     acquireWaiterLock(locksDir, C1)?.release(false);
     const at = LAST_SEEN + WAITERLESS_EXPIRY_MS + 1;
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
 
-    const payload = expireConsumers(store, at, { locksDir });
+    const stop = watchClock();
+    let payload: ReturnType<typeof expireConsumers>;
+    try {
+      payload = expireConsumers(store, at, { locksDir });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
@@ -207,9 +225,15 @@ describe("store trace: session end (row 005-131)", () => {
     const raw = await richSession();
     const locksDir = tempDir("squeal-trace-locks-");
     const at = T0 + 63_000;
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
 
-    const payload = dropGoneHarnesses(store, WT, at, { locksDir, isGone: () => true });
+    const stop = watchClock();
+    let payload: ReturnType<typeof dropGoneHarnesses>;
+    try {
+      payload = dropGoneHarnesses(store, WT, at, { locksDir, isGone: () => true });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
@@ -225,9 +249,15 @@ describe("store trace: session end (row 005-131)", () => {
     const raw = await richSession();
     const locksDir = tempDir("squeal-trace-locks-");
     const at = T0 + 62_500 + LEAVING_GRACE_MS + 1;
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
 
-    const payload = dropLeft(store, WT, at, { locksDir });
+    const stop = watchClock();
+    let payload: ReturnType<typeof dropLeft>;
+    try {
+      payload = dropLeft(store, WT, at, { locksDir });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`

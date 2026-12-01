@@ -56,12 +56,22 @@ describe("store trace: waiter (waitForDelta, row 005-131)", () => {
       atStart: true,
       inTurn: true,
     });
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.waitForDelta(C1, { timeoutMs: 0 });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.waitForDelta>>;
+    try {
+      payload = await d.waitForDelta(C1, { timeoutMs: 0 });
+    } finally {
+      stop();
+    }
 
-    expect(trace).toEqual(calls("consumers.get | meta.get turn"));
+    expect(trace).toEqual(
+      calls(
+        "sql select pragma_data_version | consumers.get | meta.get turn | sql select pragma_data_version",
+      ),
+    );
     expect(payload).toBeNull();
     expect(metaRows(raw, WT)).toEqual(BASE_ROWS);
   });
@@ -71,12 +81,22 @@ describe("store trace: waiter (waitForDelta, row 005-131)", () => {
     const setup = createDelivery(raw, { status: fixedStatus(), now: () => T0 });
     await setup.register(C1, { atStart: true, inTurn: true });
     await setup.endTurn(C1);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.waitForDelta(C1, { timeoutMs: 0 });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.waitForDelta>>;
+    try {
+      payload = await d.waitForDelta(C1, { timeoutMs: 0 });
+    } finally {
+      stop();
+    }
 
-    expect(trace).toEqual(calls("consumers.get | meta.get turn"));
+    expect(trace).toEqual(
+      calls(
+        "sql select pragma_data_version | consumers.get | meta.get turn | sql select pragma_data_version",
+      ),
+    );
     expect(payload).toBeNull();
     expect(metaRows(raw, WT)).toEqual({
       ...BASE_ROWS,
@@ -90,15 +110,23 @@ describe("store trace: waiter (waitForDelta, row 005-131)", () => {
     await setup.register(C1, { atStart: true, inTurn: true });
     setKey(raw, "k1", { pending: "queued" });
     await setup.endTurn(C1);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.waitForDelta(C1, { timeoutMs: 0 });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.waitForDelta>>;
+    try {
+      payload = await d.waitForDelta(C1, { timeoutMs: 0 });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
-        consumers.get | meta.get turn | knownStates.list | views.list | testFileKeys.list
-        meta.get turn | now | revisions.latest | meta.get viewMark | meta.get baselineFindings
+        sql select pragma_data_version | consumers.get | meta.get turn | knownStates.list | views.list | testFileKeys.list
+        meta.get turn | now | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born | meta.get baselineFindings
+        sql select pragma_data_version
       `),
     );
     expect(payload).toBeNull();
@@ -113,17 +141,25 @@ describe("store trace: waiter (waitForDelta, row 005-131)", () => {
     await setup.endTurn(C1);
     setKey(raw, "k1");
     sink.applyResults(WT, 0, [result(A, "fail", { revision: 0 })], NONE);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.waitForDelta(C1, { timeoutMs: 0 });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.waitForDelta>>;
+    try {
+      payload = await d.waitForDelta(C1, { timeoutMs: 0 });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
-        consumers.get | meta.get turn | knownStates.list | views.list | testFileKeys.list
-        meta.get turn | now | revisions.latest | meta.get viewMark | meta.get baselineFindings
+        sql select pragma_data_version | consumers.get | meta.get turn | knownStates.list | views.list | testFileKeys.list
+        meta.get turn | now | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born | meta.get baselineFindings
         begin | consumers.get | now | knownStates.list | meta.get turn | testFileKeys.list | views.list
-        revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        revisions.latest | meta.get viewMark | sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | views.writeMany
         meta.get edits | revisions.latest | consumers.touch
         meta.get turn | consumers.list | meta.get turn | meta.set turn
         meta.get revisionTold | worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
@@ -168,21 +204,36 @@ describe("store trace: waiter (waitForDelta, row 005-131)", () => {
     await setup.register(C1, { atStart: true, inTurn: true });
     setKey(raw, "k1", { pending: "queued" });
     await setup.endTurn(C1);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    expect(await d.waitForDelta(C1, { timeoutMs: 0 })).toBeNull();
+    const stopFirst = watchClock();
+    let first: Awaited<ReturnType<typeof d.waitForDelta>>;
+    try {
+      first = await d.waitForDelta(C1, { timeoutMs: 0 });
+    } finally {
+      stopFirst();
+    }
+    expect(first).toBeNull();
     expect(trace).toEqual(
       calls(`
-        consumers.get | meta.get turn | knownStates.list | views.list | testFileKeys.list
-        meta.get turn | now | revisions.latest | meta.get viewMark | meta.get baselineFindings
+        sql select pragma_data_version | consumers.get | meta.get turn | knownStates.list | views.list | testFileKeys.list
+        meta.get turn | now | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born | meta.get baselineFindings
+        sql select pragma_data_version
       `),
     );
     trace.length = 0;
 
-    const second = await d.waitForDelta(C1, { timeoutMs: 0 });
+    const stopSecond = watchClock();
+    let second: Awaited<ReturnType<typeof d.waitForDelta>>;
+    try {
+      second = await d.waitForDelta(C1, { timeoutMs: 0 });
+    } finally {
+      stopSecond();
+    }
 
-    expect(trace).toEqual([]);
+    expect(trace).toEqual(calls("sql select pragma_data_version"));
     expect(second).toBeNull();
     expect(metaRows(raw, WT)).toEqual({ ...BASE_ROWS, turn: { [SLOT]: IDLE_OWING } });
   });

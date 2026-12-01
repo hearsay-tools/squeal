@@ -39,15 +39,22 @@ function listedStore() {
 describe("store trace: register (row 005-131)", () => {
   it("fresh session with no daemon", async () => {
     const raw = freshStore();
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const delivery = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0, trace) });
 
-    const payload = await delivery.register(C1, { atStart: true });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof delivery.register>>;
+    try {
+      payload = await delivery.register(C1, { atStart: true });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | now | consumers.get | consumers.register
         meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving
+        sql select known_states | sql select sqlite_master | sql select sqlite_sequence | sql insert consumer_views
         consumers.list | meta.get viewMark | meta.set viewMark
         worktrees.get | testFileKeys.list | revisions.latest
         meta.get headMove | meta.get refined | meta.get awaitingInstall
@@ -84,15 +91,22 @@ describe("store trace: register (row 005-131)", () => {
 
   it("fresh session with a live daemon that listed test files", async () => {
     const raw = listedStore();
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const delivery = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0, trace) });
 
-    const payload = await delivery.register(C1, { atStart: true });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof delivery.register>>;
+    try {
+      payload = await delivery.register(C1, { atStart: true });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | now | consumers.get | consumers.register
         meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving
+        sql select known_states | sql select sqlite_master | sql select sqlite_sequence | sql insert consumer_views
         consumers.list | meta.get viewMark | meta.set viewMark
         worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
         meta.get headMove | meta.get refined | meta.get awaitingInstall
@@ -133,18 +147,25 @@ describe("store trace: register (row 005-131)", () => {
     await createDelivery(raw, { status: fixedStatus(), now: () => T0 }).register(C1, {
       atStart: true,
     });
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const delivery = createDelivery(store, {
       status: fixedStatus(),
       now: tracedClock(T0 + 1_000, trace),
     });
 
-    const payload = await delivery.register(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof delivery.register>>;
+    try {
+      payload = await delivery.register(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | now | consumers.get | views.list | consumers.register
         meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving
+        sql select known_states | sql select sqlite_master | sql select sqlite_sequence | sql insert consumer_views
         consumers.list | meta.get viewMark | meta.set viewMark
         worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
         meta.get headMove | meta.get refined | meta.get awaitingInstall
@@ -182,18 +203,25 @@ describe("store trace: register (row 005-131)", () => {
     const setup = createDelivery(raw, { status: fixedStatus(), now: () => T0 });
     await setup.register(C1, { atStart: true });
     await setup.unregister(C1);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const delivery = createDelivery(store, {
       status: fixedStatus(),
       now: tracedClock(T0 + 1_000, trace),
     });
 
-    const payload = await delivery.register(C1, { atStart: true });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof delivery.register>>;
+    try {
+      payload = await delivery.register(C1, { atStart: true });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | now | consumers.get | consumers.register
         meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving
+        sql select known_states | sql select sqlite_master | sql select sqlite_sequence | sql insert consumer_views
         consumers.list | meta.get viewMark | meta.set viewMark
         worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
         meta.get headMove | meta.get refined | meta.get awaitingInstall
@@ -235,15 +263,22 @@ describe("store trace: register (row 005-131)", () => {
   it("register with inTurn: true", async () => {
     const raw = freshStore();
     liveDaemonAt(raw, WT, T0);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const delivery = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0, trace) });
 
-    const payload = await delivery.register(C1, { inTurn: true });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof delivery.register>>;
+    try {
+      payload = await delivery.register(C1, { inTurn: true });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | now | consumers.get | consumers.register
         meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving
+        sql select known_states | sql select sqlite_master | sql select sqlite_sequence | sql insert consumer_views
         consumers.list | meta.get viewMark | meta.set viewMark
         worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
         meta.get headMove | meta.get refined | meta.get awaitingInstall
@@ -285,16 +320,23 @@ describe("store trace: register (row 005-131)", () => {
   it("register with owesText", async () => {
     const raw = freshStore();
     liveDaemonAt(raw, WT, T0);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const delivery = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0, trace) });
 
-    const payload = await delivery.register(C1, { atStart: true, owesText: { primer: true } });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof delivery.register>>;
+    try {
+      payload = await delivery.register(C1, { atStart: true, owesText: { primer: true } });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | now | consumers.get | consumers.register
         consumers.list | meta.get registrationOwed | meta.set registrationOwed
         consumers.list | meta.get stopWait | meta.get leaving
+        sql select known_states | sql select sqlite_master | sql select sqlite_sequence | sql insert consumer_views
         consumers.list | meta.get viewMark | meta.set viewMark
         worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
         meta.get headMove | meta.get refined | meta.get awaitingInstall

@@ -57,15 +57,24 @@ describe("store trace: tool boundary (row 005-131)", () => {
   it("in a turn with nothing new", async () => {
     const { raw } = baseListed();
     await registerInTurn(raw);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | consumers.touch | commit
@@ -79,15 +88,24 @@ describe("store trace: tool boundary (row 005-131)", () => {
     const { raw, sink } = baseListed();
     await registerInTurn(raw);
     sink.applyResults(WT, 0, [result(A, "fail", { revision: 0 })], NONE);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | consumers.touch
@@ -131,15 +149,24 @@ describe("store trace: tool boundary (row 005-131)", () => {
     const { raw } = baseListed();
     await registerInTurn(raw);
     raw.worktrees.setDaemon(WT, null);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonStopped | meta.get daemonHandoff | meta.get daemonRest | worktrees.get
         consumers.list | meta.get livenessTold | meta.set livenessTold | meta.get commitReports | meta.get edits | revisions.latest
         consumers.touch | knownStates.list | meta.get revisionTold | worktrees.get | testFileKeys.list | revisions.latest
@@ -176,15 +203,24 @@ describe("store trace: tool boundary (row 005-131)", () => {
       child: null,
     };
     addCommandHold(raw, WT, entry);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold | consumers.list | meta.get holdTold | meta.set holdTold
         meta.get commitReports | meta.get edits | revisions.latest | consumers.touch
@@ -233,15 +269,24 @@ describe("store trace: tool boundary (row 005-131)", () => {
       [result(A, "fail", { revision: 0 })],
       NONE,
     );
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | transitions.history | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | transitions.history | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | consumers.touch
@@ -289,10 +334,16 @@ describe("store trace: tool boundary (row 005-131)", () => {
 
   it("for a session not registered", async () => {
     const { raw } = baseListed();
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(calls("begin | consumers.get | commit"));
     expect(payload).toBeNull();

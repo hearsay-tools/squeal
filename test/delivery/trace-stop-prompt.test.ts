@@ -77,15 +77,24 @@ describe("store trace: Stop, prompt, peek and endTurn (row 005-131)", () => {
   it("Stop: nothing new", async () => {
     const { raw } = baseListed();
     await register(raw);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1, { stop: true });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1, { stop: true });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | consumers.touch | commit
@@ -99,15 +108,24 @@ describe("store trace: Stop, prompt, peek and endTurn (row 005-131)", () => {
     const { raw, sink } = baseListed();
     await register(raw);
     sink.applyResults(WT, 0, [result(A, "fail", { revision: 0 })], NONE);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1, { stop: true });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1, { stop: true });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | consumers.touch
@@ -141,15 +159,24 @@ describe("store trace: Stop, prompt, peek and endTurn (row 005-131)", () => {
     );
     await register(raw);
     liveDaemonAt(raw, WT, T0 + 500);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1, { stop: true });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1, { stop: true });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | consumers.touch | commit
@@ -174,10 +201,16 @@ describe("store trace: Stop, prompt, peek and endTurn (row 005-131)", () => {
       trigger: "watch",
       changes: [{ path: "src/a.ts", oldHash: null, newHash: "h1" }],
     });
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1, { stop: true, atRevision: 0 });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1, { stop: true, atRevision: 0 });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(calls("begin | consumers.get | revisions.latest | commit"));
     expect(payload).toBeNull();
@@ -187,16 +220,25 @@ describe("store trace: Stop, prompt, peek and endTurn (row 005-131)", () => {
   it("Prompt (startTurn): nothing new", async () => {
     const { raw } = baseListed();
     await register(raw, false);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.startTurn(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.startTurn>>;
+    try {
+      payload = await d.startTurn(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         meta.get turn | begin | consumers.get | meta.get turn | meta.get turn | consumers.list | meta.get turn | meta.set turn
         meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | consumers.touch | commit
@@ -210,16 +252,25 @@ describe("store trace: Stop, prompt, peek and endTurn (row 005-131)", () => {
     const { raw } = baseListed();
     await register(raw);
     raw.transaction(() => countStopHold(raw, C1));
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.startTurn(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.startTurn>>;
+    try {
+      payload = await d.startTurn(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         meta.get turn | begin | meta.get turn | meta.get turn | consumers.list | meta.get turn | meta.set turn | commit
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | consumers.touch | commit
@@ -232,15 +283,24 @@ describe("store trace: Stop, prompt, peek and endTurn (row 005-131)", () => {
   it("peek: nothing", async () => {
     const { raw } = baseListed();
     await register(raw);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.peek(C1, { kinds: ["pass-to-fail"] });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.peek>>;
+    try {
+      payload = await d.peek(C1, { kinds: ["pass-to-fail"] });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | views.writeMany
         consumers.touch | commit
       `),
     );
@@ -252,15 +312,24 @@ describe("store trace: Stop, prompt, peek and endTurn (row 005-131)", () => {
     const { raw, sink } = baseListed();
     await register(raw);
     sink.applyResults(WT, 0, [result(A, "fail", { revision: 0 })], NONE);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.peek(C1, { kinds: ["pass-to-fail"] });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.peek>>;
+    try {
+      payload = await d.peek(C1, { kinds: ["pass-to-fail"] });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | views.writeMany
         meta.get edits | revisions.latest | consumers.touch
         knownStates.list | meta.get revisionTold | worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
         meta.get headMove | meta.get refined | meta.get awaitingInstall | checkpoints.lastCompletedFull | checkpoints.lastCompleted
@@ -283,14 +352,21 @@ describe("store trace: Stop, prompt, peek and endTurn (row 005-131)", () => {
     const { raw } = baseListed();
     await register(raw);
     setKey(raw, "k1", { pending: "queued" });
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.endTurn(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.endTurn>>;
+    try {
+      payload = await d.endTurn(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
-        begin | consumers.get | knownStates.list | now | views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings
+        begin | consumers.get | knownStates.list | now | views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born | meta.get baselineFindings
         testFileKeys.list | revisions.latest | meta.get headMove | meta.get refined | meta.get awaitingInstall
         checkpoints.lastCompletedFull | checkpoints.lastCompleted | worktrees.get | meta.get optimizerOff | meta.get remoteSummary
         meta.get turn | consumers.list | meta.get turn | meta.set turn | commit
@@ -315,14 +391,21 @@ describe("store trace: Stop, prompt, peek and endTurn (row 005-131)", () => {
     const { raw } = baseListed();
     await register(raw);
     setKey(raw, "k1", { pending: "queued" });
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.endTurn(C1, { handoff: true });
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.endTurn>>;
+    try {
+      payload = await d.endTurn(C1, { handoff: true });
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
-        begin | consumers.get | knownStates.list | now | views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings
+        begin | consumers.get | knownStates.list | now | views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born | meta.get baselineFindings
         testFileKeys.list | revisions.latest | meta.get headMove | meta.get refined | meta.get awaitingInstall
         checkpoints.lastCompletedFull | checkpoints.lastCompleted | worktrees.get | meta.get optimizerOff | meta.get remoteSummary
         meta.get turn | consumers.list | meta.get turn | meta.set turn | commit

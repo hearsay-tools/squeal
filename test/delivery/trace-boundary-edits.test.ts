@@ -73,15 +73,24 @@ describe("store trace: tool boundary own-edit lifecycle (row 005-131)", () => {
       inTurn: true,
     });
     editA(raw, T0 + 100);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, { status: fixedStatus(), now: tracedClock(T0 + 1_000, trace) });
 
-    const payload = await d.onToolBoundary(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | meta.get registered | revisions.range | meta.get refined
@@ -122,18 +131,27 @@ describe("store trace: tool boundary own-edit lifecycle (row 005-131)", () => {
     });
     editA(raw, T0 + 100);
     await createDelivery(raw, { status: fixedStatus(), now: () => T0 + 1_000 }).onToolBoundary(C1);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, {
       status: fixedStatus(),
       now: tracedClock(T0 + 62_000, trace),
     });
 
-    const payload = await d.onToolBoundary(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | meta.get registered | revisions.range | meta.get refined
@@ -190,18 +208,27 @@ describe("store trace: tool boundary own-edit lifecycle (row 005-131)", () => {
     ]);
     sink.applyResults(WT, rev, [result(A, "pass", { key: "k2", revision: rev })], NONE);
     recordRekeyed(raw, WT, [{ id: FILE_ID, open: null, moved: null }], []);
-    const { store, trace } = traced(raw);
+    const { store, trace, watchClock } = traced(raw);
     const d = createDelivery(store, {
       status: fixedStatus(),
       now: tracedClock(T0 + 63_000, trace),
     });
 
-    const payload = await d.onToolBoundary(C1);
+    const stop = watchClock();
+    let payload: Awaited<ReturnType<typeof d.onToolBoundary>>;
+    try {
+      payload = await d.onToolBoundary(C1);
+    } finally {
+      stop();
+    }
 
     expect(trace).toEqual(
       calls(`
         begin | consumers.get | meta.get turn | meta.get leaving | now | meta.get viewMark
-        views.list | revisions.latest | meta.get viewMark | meta.get baselineFindings | views.removeMany | views.writeMany
+        sql select sqlite_master | sql select sqlite_sequence | sql select sqlite_master | sql select known_states
+        views.list | revisions.latest | meta.get viewMark
+        sql select sqlite_master | sql select sqlite_sequence | sql select state_born
+        meta.get baselineFindings | views.removeMany | sql select sqlite_master | sql select sqlite_sequence | views.writeMany
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | meta.get registered | revisions.range | meta.get refined
