@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.721";
+  if (true) return "0.1.724";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -103223,6 +103223,9 @@ function fileAnswer(row2, checks) {
   const verdict = wordOf(checks);
   return verdict === void 0 ? { state } : { state, verdict };
 }
+function classFrom(row2, own2) {
+  return fileAnswer(row2, tallyOf(own2.filter((s) => s.check.kind !== "setup"))).state;
+}
 function wordOf(checks) {
   if (checks === void 0) return void 0;
   for (const verdict of ["fail", "pass", "skip"]) {
@@ -103248,14 +103251,15 @@ function countsOf4(reading) {
     unlisted: unlistedOf(reading)
   };
 }
-function verdictOf(reading, end2 = DEFAULT_END) {
+function answersOf(reading, untaken) {
   const files6 = [];
   const byClass = { current: 0, pending: 0, stale: 0, unknown: 0 };
   let testFiles3 = 0;
   for (const file of reading.files) {
-    const answer4 = fileAnswer(file.row, file.checks);
-    files6.push({ testFile: file.testFile, ...answer4 });
-    if (file.leftOut !== true) {
+    const isUntaken = untaken?.has(file.id) === true;
+    const answer4 = isUntaken ? { testFile: file.testFile, state: "pending", asked: true } : { testFile: file.testFile, ...fileAnswer(file.row, file.checks) };
+    files6.push(answer4);
+    if (file.leftOut !== true || isUntaken) {
       testFiles3++;
       byClass[answer4.state]++;
     }
@@ -103272,9 +103276,12 @@ function verdictOf(reading, end2 = DEFAULT_END) {
     unlisted: unlistedOf(reading),
     failures
   };
-  const gap = gapOf(counts);
-  const result = resultOf(counts, end2);
-  return { files: files6, counts, gap, result, code: resultCode(result) };
+  return { files: files6, counts, gap: gapOf(counts), setups: reading.failedSetupChecks };
+}
+function verdictOf(reading, end2 = DEFAULT_END, untaken) {
+  const answers2 = answersOf(reading, untaken);
+  const result = resultOf(answers2.counts, end2);
+  return { ...answers2, result, code: resultCode(result) };
 }
 function resultOf(counts, end2) {
   const none3 = (reason3) => ({ result: "none", reason: reason3 });
@@ -103329,8 +103336,8 @@ function retriedRuns(store, worktreeId) {
 }
 
 // src/core/status/standing.ts
-function readNamedFiles(store, worktreeId, root, files6, daemon, now, load = hostLoad, reads2) {
-  return standingsOf(store, worktreeId, root, daemon, now, load, reads2)(files6);
+function readNamedFiles(store, worktreeId, root, files6, daemon, now, load = hostLoad, reads2, answers2) {
+  return standingsOf(store, worktreeId, root, daemon, now, load, reads2)(files6, answers2);
 }
 function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, reads2) {
   const states = reads2?.states ?? readWorktreeStates(store, worktreeId);
@@ -103381,10 +103388,10 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
       () => keys.filter((row3) => fileAnswer(row3, tally2(row3.testFile)).state !== "current").length
     )
   };
-  return (files6) => files6.map((ref3) => {
-    const row3 = rows.get(testFileId(ref3));
+  const entryOf4 = (ref3, id, given3) => {
+    const row3 = rows.get(id);
     const own2 = tally2(ref3);
-    const answer4 = fileAnswer(row3, own2);
+    const answer4 = resolveAnswer(given3, row3, own2);
     const { state } = answer4;
     if (state === "current") return { testFile: ref3, ...answer4 };
     const key3 = row3?.key ?? null;
@@ -103484,7 +103491,17 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
       standing: pending,
       ...endOf(ref3, pending, run10, yieldReads)
     };
-  });
+  };
+  return (files6, answers2) => {
+    const givenById = answers2 === void 0 ? void 0 : new Map(answers2.map((entry4) => [testFileId(entry4.testFile), entry4]));
+    return files6.map((ref3) => {
+      const id = testFileId(ref3);
+      const given3 = givenById?.get(id);
+      if (given3?.asked !== true) return entryOf4(ref3, id, given3);
+      entryOf4(ref3, id, void 0);
+      return { testFile: ref3, state: "pending", standing: { kind: "asked" } };
+    });
+  };
 }
 function quietWait(quiet, lane) {
   const backlog = quiet?.backlog.get(lane);
@@ -103511,7 +103528,7 @@ function pauseOnlyIds(store, worktreeId, root, files6, daemon, now) {
     const id = testFileId(ref3);
     const row2 = rows.get(id);
     const own2 = checks.get(id) ?? [];
-    if (fileClassOf(row2, own2) !== "pending") continue;
+    if (classFrom(row2, own2) !== "pending") continue;
     if (row2?.pending === "running" || own2.some((s) => s.pendingPhase === "running")) continue;
     const lane = laneFor(policy, ref3, runnerLaneOf(policy, ref3.project));
     const reason3 = queuedReason(store, worktreeId, ref3, row2?.key ?? null, lane, runs2, policy, now);
@@ -103570,6 +103587,10 @@ function unlistedReason(header2, policy) {
 function runOf(runs2, ref3) {
   const id = testFileId(ref3);
   return runs2.find((run10) => run10.testFiles.some((f) => testFileId(f) === id));
+}
+function resolveAnswer(given3, row2, own2) {
+  if (given3 === void 0) return fileAnswer(row2, own2);
+  return given3.verdict === void 0 ? { state: given3.state } : { state: given3.state, verdict: given3.verdict };
 }
 
 // src/core/status/standing-groups.ts
@@ -108748,6 +108769,7 @@ init_paths();
 init_sliced_write();
 
 // src/cli/named-print.ts
+init_derive();
 init_remote_status();
 
 // src/cli/named-discovery.ts
@@ -108860,114 +108882,6 @@ init_text();
 init_heartbeat();
 init_text();
 
-// src/core/verdict/reads.ts
-init_reverse_index();
-init_derive();
-init_file_class();
-init_header();
-
-// src/core/verdict/listing-hold.ts
-import { posix as posix13 } from "node:path";
-function listingMayChangeClosures(store, worktreeId, revision, refined, rows) {
-  if (refined === null || refined === void 0) return false;
-  if (rows.some((row2) => row2 === void 0 || row2.revision > refined)) return true;
-  return store.revisions.range(worktreeId, refined, revision).some((pending) => pending.changes.some(reresolves));
-}
-function reresolves(change4) {
-  if (change4.oldHash === null || change4.newHash === null) return true;
-  return posix13.basename(change4.path) === "package.json";
-}
-
-// src/core/verdict/reads.ts
-function readSelected(store, worktreeId, files6, fixed = false) {
-  const only2 = files6 ?? void 0;
-  const states = worktreeStatesOf(store.knownStates.list(worktreeId, only2));
-  const keys = store.testFileKeys.list(worktreeId, only2);
-  const header2 = readHeaderOf(store, worktreeId, states, keys);
-  return buildReading(store, worktreeId, states, keys, header2, files6, fixed);
-}
-function readCounted(store, worktreeId, files6 = null, fixed = false) {
-  const states = readWorktreeStates(store, worktreeId);
-  const keys = store.testFileKeys.list(worktreeId, files6 ?? void 0);
-  const header2 = readHeaderOf(store, worktreeId, states, keys);
-  return readingOf(store, worktreeId, { states, keys, header: header2 }, files6, fixed);
-}
-function readingOf(store, worktreeId, rows, files6, fixed, leftOut3) {
-  const base = buildReading(
-    store,
-    worktreeId,
-    rows.states,
-    rows.keys,
-    rows.header,
-    files6,
-    fixed,
-    leftOut3
-  );
-  const counted4 = base.files.filter((file) => file.leftOut !== true);
-  const countedIds = new Set(counted4.map((file) => testFileId(file.testFile)));
-  const projects2 = new Set(counted4.map((file) => file.row?.testFile.project));
-  let tests2 = 0;
-  let testFiles3 = 0;
-  let failedSetups = 0;
-  for (const state of rows.states.notable) {
-    if (state.outcome !== "fail") continue;
-    if (state.check.kind === "setup") {
-      if (base.whole || projects2.has(state.check.project)) failedSetups++;
-      continue;
-    }
-    if (!countedIds.has(testFileKeyOf(state.check))) continue;
-    if (state.check.kind === "test") tests2++;
-    else testFiles3++;
-  }
-  return { ...base, failing: { tests: tests2, testFiles: testFiles3 }, failedSetups };
-}
-function buildReading(store, worktreeId, states, keys, header2, files6, fixed, leftOut3) {
-  const rowMap = new Map(keys.map((row2) => [testFileId(row2.testFile), row2]));
-  const whole = files6 === null;
-  const fileReads = [];
-  if (whole) {
-    for (const [id, row2] of rowMap) {
-      fileReads.push({
-        testFile: row2.testFile,
-        row: row2,
-        checks: states.files.get(id)?.checks,
-        ...leftOut3?.has(id) ? { leftOut: true } : {}
-      });
-    }
-  } else {
-    const seen2 = /* @__PURE__ */ new Set();
-    for (const testFile of files6) {
-      const id = testFileId(testFile);
-      if (seen2.has(id)) continue;
-      seen2.add(id);
-      fileReads.push({
-        testFile,
-        row: rowMap.get(id),
-        checks: states.files.get(id)?.checks,
-        ...leftOut3?.has(id) ? { leftOut: true } : {}
-      });
-    }
-  }
-  const listingPending = header2.runnerPartPending === true;
-  const awaitingInstall = header2.awaitingInstall === true;
-  const closuresMayChange = listingPending && fixed && !whole ? listingMayChangeClosures(
-    store,
-    worktreeId,
-    header2.revision,
-    header2.refinedRevision,
-    fileReads.filter((file) => file.leftOut !== true).map((file) => file.row)
-  ) : void 0;
-  return {
-    revision: header2.revision,
-    listingPending,
-    awaitingInstall,
-    whole,
-    fixed,
-    ...closuresMayChange === void 0 ? {} : { closuresMayChange },
-    files: fileReads
-  };
-}
-
 // src/cli/wait/synced.ts
 function passReached(sync, revision, fallback2) {
   if (sync.state === "synced") return holdsPass(revision, sync.revision);
@@ -108997,25 +108911,6 @@ function selectionPartial(read7) {
 function withPartial(selection, verdict, sync, snapshot3 = false) {
   const partial = selectionPartial({ paths: selection.paths, verdict, sync, snapshot: snapshot3 });
   return partial === null ? selection : { ...selection, partial };
-}
-function readClasses(store, worktreeId, files6 = null, fixed = false) {
-  return countsOf4(readSelected(store, worktreeId, files6, fixed));
-}
-function readVerdict(store, worktreeId, files6 = null, fixed = false, reads2) {
-  const reading = reads2 === void 0 ? readCounted(store, worktreeId, files6, fixed) : readingOf(store, worktreeId, reads2, files6, fixed);
-  return verdictOf(reading).counts;
-}
-function selectionResult(read7) {
-  return resultOf(read7.verdict, {
-    outcome: read7.outcome,
-    passReached: !unsynced(read7.sync, read7.verdict.revision, read7.snapshot),
-    ...read7.lapsed === void 0 ? {} : { lapsed: read7.lapsed },
-    ...read7.lapseCovered === void 0 ? {} : { lapseCovered: read7.lapseCovered },
-    ...read7.focusFailed === void 0 ? {} : { focusFailed: read7.focusFailed },
-    unmatched: read7.unmatched,
-    notRun: read7.notRun,
-    ...read7.pendingDiscovery === void 0 ? {} : { pendingDiscovery: read7.pendingDiscovery }
-  });
 }
 function unsynced(sync, revision, snapshot3 = false) {
   return !passReached(sync, revision, !snapshot3);
@@ -109555,9 +109450,8 @@ function startsText(starts) {
   const count5 = plural(starts.length, "listed test file");
   return `; it is not a file or folder; ${count5} start${starts.length === 1 ? "s" : ""} with it: ${shown3}${more2}; name them`;
 }
-function namedFailures(files6, knownFailures) {
-  const ids = new Set(files6.map(testFileId));
-  return knownFailures.filter((f) => ids.has(testFileKeyOf(f.check))).flatMap((f) => [
+function failureBlock(f) {
+  return [
     `  FAIL  ${formatCheck(f.check)}`,
     ...f.summary === "" ? [] : [`        ${f.summary}`],
     `        ${[
@@ -109565,7 +109459,20 @@ function namedFailures(files6, knownFailures) {
       `observed at revision ${f.observedAt}`,
       f.validity
     ].join(", ")}`
-  ]);
+  ];
+}
+function namedFailures(files6, knownFailures) {
+  const ids = new Set(files6.map(testFileId));
+  return knownFailures.filter((f) => ids.has(testFileKeyOf(f.check))).flatMap(failureBlock);
+}
+function namedSetupFailures(setups, knownFailures, files6) {
+  if (setups === void 0 || setups.length === 0) return [];
+  const selected2 = new Set(files6.map(testFileId));
+  const byId2 = new Map(knownFailures.map((f) => [checkIdentity(f.check), f]));
+  return setups.filter((check3) => !selected2.has(testFileKeyOf(check3))).flatMap((check3) => {
+    const found4 = byId2.get(checkIdentity(check3));
+    return found4 === void 0 ? [`  FAIL  ${formatCheck(check3)}`] : failureBlock(found4);
+  });
 }
 function fileEntry(f, command, base) {
   const { project, path } = f.testFile;
@@ -111668,6 +111575,121 @@ init_git_layout();
 init_reverse_index();
 init_heartbeat();
 
+// src/core/verdict/reads.ts
+init_reverse_index();
+init_derive();
+init_file_class();
+init_header();
+
+// src/core/verdict/listing-hold.ts
+import { posix as posix13 } from "node:path";
+function listingMayChangeClosures(store, worktreeId, revision, refined, rows) {
+  if (refined === null || refined === void 0) return false;
+  if (rows.some((row2) => row2 === void 0 || row2.revision > refined)) return true;
+  return store.revisions.range(worktreeId, refined, revision).some((pending) => pending.changes.some(reresolves));
+}
+function reresolves(change4) {
+  if (change4.oldHash === null || change4.newHash === null) return true;
+  return posix13.basename(change4.path) === "package.json";
+}
+
+// src/core/verdict/reads.ts
+function readSelected(store, worktreeId, files6, fixed = false) {
+  const only2 = files6 ?? void 0;
+  const states = worktreeStatesOf(store.knownStates.list(worktreeId, only2));
+  const keys = store.testFileKeys.list(worktreeId, only2);
+  const header2 = readHeaderOf(store, worktreeId, states, keys);
+  return buildReading(store, worktreeId, states, keys, header2, files6, fixed);
+}
+function readCounted(store, worktreeId, files6 = null, fixed = false) {
+  const states = readWorktreeStates(store, worktreeId);
+  const keys = store.testFileKeys.list(worktreeId, files6 ?? void 0);
+  const header2 = readHeaderOf(store, worktreeId, states, keys);
+  return readingOf(store, worktreeId, { states, keys, header: header2 }, files6, fixed);
+}
+function readingOf(store, worktreeId, rows, files6, fixed, leftOut3) {
+  const base = buildReading(
+    store,
+    worktreeId,
+    rows.states,
+    rows.keys,
+    rows.header,
+    files6,
+    fixed,
+    leftOut3
+  );
+  const counted4 = base.files.filter((file) => file.leftOut !== true);
+  const countedIds = new Set(counted4.map((file) => file.id));
+  const projects2 = new Set(counted4.map((file) => file.row?.testFile.project));
+  let tests2 = 0;
+  let testFiles3 = 0;
+  const failedSetupChecks = [];
+  for (const state of rows.states.notable) {
+    if (state.outcome !== "fail") continue;
+    if (state.check.kind === "setup") {
+      if (base.whole || projects2.has(state.check.project)) failedSetupChecks.push(state.check);
+      continue;
+    }
+    if (!countedIds.has(testFileKeyOf(state.check))) continue;
+    if (state.check.kind === "test") tests2++;
+    else testFiles3++;
+  }
+  return {
+    ...base,
+    failing: { tests: tests2, testFiles: testFiles3 },
+    failedSetups: failedSetupChecks.length,
+    failedSetupChecks
+  };
+}
+function buildReading(store, worktreeId, states, keys, header2, files6, fixed, leftOut3) {
+  const rowMap = new Map(keys.map((row2) => [testFileId(row2.testFile), row2]));
+  const whole = files6 === null;
+  const fileReads = [];
+  if (whole) {
+    for (const [id, row2] of rowMap) {
+      fileReads.push({
+        id,
+        testFile: row2.testFile,
+        row: row2,
+        checks: states.files.get(id)?.checks,
+        ...leftOut3?.has(id) ? { leftOut: true } : {}
+      });
+    }
+  } else {
+    const seen2 = /* @__PURE__ */ new Set();
+    for (const testFile of files6) {
+      const id = testFileId(testFile);
+      if (seen2.has(id)) continue;
+      seen2.add(id);
+      fileReads.push({
+        id,
+        testFile,
+        row: rowMap.get(id),
+        checks: states.files.get(id)?.checks,
+        ...leftOut3?.has(id) ? { leftOut: true } : {}
+      });
+    }
+  }
+  const listingPending = header2.runnerPartPending === true;
+  const awaitingInstall = header2.awaitingInstall === true;
+  const closuresMayChange = listingPending && fixed && !whole ? listingMayChangeClosures(
+    store,
+    worktreeId,
+    header2.revision,
+    header2.refinedRevision,
+    fileReads.filter((file) => file.leftOut !== true).map((file) => file.row)
+  ) : void 0;
+  return {
+    revision: header2.revision,
+    listingPending,
+    awaitingInstall,
+    whole,
+    fixed,
+    ...closuresMayChange === void 0 ? {} : { closuresMayChange },
+    files: fileReads
+  };
+}
+
 // src/cli/named-selection.ts
 import { realpathSync as realpathSync15, statSync as statSync26 } from "node:fs";
 import { isAbsolute as isAbsolute21, relative as relative16, resolve as resolve22, sep as sep23 } from "node:path";
@@ -112262,7 +112284,6 @@ init_reverse_index();
 init_not_run();
 init_kept();
 init_records();
-init_file_class();
 function askableFiles(store, worktreeId, files6, now) {
   if (files6.length === 0) return [];
   const rows = store.testFileKeys.list(worktreeId, files6).filter((row2) => row2.key !== null && row2.pending === null);
@@ -112295,7 +112316,7 @@ function heldReason(unknown3) {
 }
 function askableState(store, worktreeId, row2, own2, now) {
   if (row2.key === null || row2.pending !== null) return null;
-  const state = fileClassOf(row2, own2);
+  const state = classFrom(row2, own2);
   if (state !== "stale" && state !== "unknown") return null;
   return claimantOf(store, worktreeId, row2.testFile, row2.key, now) === null ? state : null;
 }
@@ -112311,7 +112332,7 @@ function askedEnds(store, worktreeId, runs2, all2, asks) {
   const noResult2 = new Set(
     held4.filter((run10) => {
       const row2 = rows.get(testFileId(run10.testFile));
-      const state = fileClassOf(row2, checks.get(testFileId(run10.testFile)) ?? []);
+      const state = classFrom(row2, checks.get(testFileId(run10.testFile)) ?? []);
       return row2?.key === run10.key && (state === "stale" || state === "unknown");
     }).map((run10) => run10.record)
   );
@@ -112364,7 +112385,7 @@ var WaitAsks = class {
   /**
    * Row 026-58 (#333): the untaken ones, and those a remote outage holds
    * until the daemon has asked the remote once for this wait: each holds the
-   * wait, but only the untaken read as pending (`heldAsFiles`).
+   * wait, but only the untaken read as pending (`answersOf`).
    */
   holding(store, worktreeId) {
     return this.#ends(store, worktreeId, false).filter(
@@ -112382,22 +112403,6 @@ var WaitAsks = class {
 };
 function heldOutcome(outcome2, holding2) {
   return outcome2 === "settled" && holding2.length > 0 ? null : outcome2;
-}
-function heldAsFiles(files6, untaken) {
-  if (untaken.length === 0) return files6;
-  const ids = new Set(untaken.map((e) => testFileId(e.testFile)));
-  return files6.map(
-    (f) => ids.has(testFileId(f.testFile)) ? { testFile: f.testFile, state: "pending", standing: { kind: "asked" } } : f
-  );
-}
-function heldAsVerdict(verdict, untaken) {
-  if (untaken.length === 0) return verdict;
-  const byClass = { ...verdict.byClass };
-  for (const e of untaken) {
-    byClass[e.state] -= 1;
-    byClass.pending += 1;
-  }
-  return { ...verdict, byClass };
 }
 
 // src/cli/status-wait-ask-store.ts
@@ -112823,7 +112828,7 @@ function namedPoll(cwd, paths, options) {
       const readers = syncedReaders(current2);
       const selection = selectNamedFiles(store, id, root, cwd, paths, readers, stored3);
       const fixed = fixedSelection(selection.paths);
-      const all2 = readClasses(store, id, selection.files, fixed);
+      const all2 = countsOf4(readSelected(store, id, selection.files, fixed));
       const settled3 = final || elapsed2() >= options.settleMs;
       watch2 ??= watchOf(id, commonDir, options.downMs);
       const { view: daemon, worktree, at: readAt2 } = judgeWait(watch2, store, id, options.now);
@@ -112845,7 +112850,7 @@ function namedPoll(cwd, paths, options) {
       }
       const leftForPause = selection.files.filter((f) => paused2.has(testFileId(f)));
       const held4 = selection.files.filter((f) => !paused2.has(testFileId(f)));
-      const classes = leftForPause.length === 0 ? all2 : readClasses(store, id, held4, fixed);
+      const classes = leftForPause.length === 0 ? all2 : countsOf4(readSelected(store, id, held4, fixed));
       const own2 = ready2 && (checks.length > 0 || !promoted) ? ownNamedFiles(root, cwd, paths, selection) : [];
       const usage3 = checkUsage(checks, ready2, own2);
       if (usage3 !== null) {
@@ -112914,10 +112919,13 @@ function namedPoll(cwd, paths, options) {
       }
       const now = options.now();
       const { snapshot: result, reads: reads2 } = buildSnapshotWithReads(store, root, now);
-      const verdict = heldAsVerdict(readVerdict(store, id, held4, fixed, reads2), untaken);
+      const answers2 = answersOf(
+        readingOf(store, id, reads2, selection.files, fixed, paused2),
+        new Set(untaken.map((e) => testFileId(e.testFile)))
+      );
       const standingAt = Math.min(now, deadline - 1);
       const namedReads = standingAt === now ? reads2 : { states: reads2.states, keys: reads2.keys, header: reads2.header, runs: reads2.runs };
-      const standings = readNamedFiles(
+      const files6 = readNamedFiles(
         store,
         id,
         root,
@@ -112925,27 +112933,41 @@ function namedPoll(cwd, paths, options) {
         result.daemon,
         standingAt,
         void 0,
-        namedReads
+        namedReads,
+        answers2.files
       );
-      const files6 = heldAsFiles(standings, untaken);
       const lapse = watch2.lapse();
       const outcome2 = step2.outcome;
+      const selected2 = withUnlisted(
+        withPartial(selection, answers2.counts, current2),
+        daemon.state === "down" ? void 0 : { store, worktreeId: id, record: record2, now: options.now(), elapsed: elapsed2 }
+      );
+      const lapseCovered = covered && outcome2 === "settled";
       return {
         end: {
           outcome: outcome2,
-          // Row 011-401 (gh-242): whether the list may still grow; row 023-26, how long it is unlisted.
-          selection: withUnlisted(
-            withPartial(selection, verdict, current2),
-            daemon.state === "down" ? void 0 : { store, worktreeId: id, record: record2, now: options.now(), elapsed: elapsed2 }
-          ),
+          selection: selected2,
           leftForPause,
           ...leftGroupsOf(root, leftForPause),
-          verdict,
+          verdict: answers2.counts,
+          ...answers2.setups.length === 0 ? {} : { setups: answers2.setups },
+          answer: resultOf(
+            answers2.counts,
+            endOf4({
+              outcome: outcome2,
+              revision: answers2.counts.revision,
+              sync: current2,
+              selection: selected2,
+              ...daemon.state === "lapsed" ? { lapsed: true } : {},
+              ...lapseCovered ? { lapseCovered: true } : {},
+              ...focus === void 0 ? {} : { focus }
+            })
+          ),
           files: files6,
           result,
           sync: current2,
           ...livenessOf(daemon),
-          ...covered && outcome2 === "settled" ? { lapseCovered: true } : {},
+          ...lapseCovered ? { lapseCovered: true } : {},
           ...lapse === null ? {} : { lapse },
           ...hold === null ? {} : { hold },
           ...focus === void 0 ? {} : { focus },
@@ -113119,7 +113141,9 @@ function waitReads(ask2, ports) {
               };
             }
             case "verdict":
-              return { verdict: readVerdict(opened(ask2, store), worktreeId, lane()) };
+              return {
+                verdict: verdictOf(readCounted(opened(ask2, store), worktreeId, lane())).counts
+              };
             case "daemon":
               return { daemon: presence(opened(ask2, store)) };
             default:
@@ -113143,14 +113167,14 @@ function waitReads(ask2, ports) {
             case "late":
               return late();
             case "classes":
-              return { classes: readClasses(opened(ask2, store), id, listed15()) };
+              return { classes: countsOf4(readSelected(opened(ask2, store), id, listed15())) };
             case "hold": {
               const s = opened(ask2, store);
               const mine = listed15();
               return { hold: holdOfWait(s, id, () => s.testFileKeys.list(id, mine), now()) };
             }
             case "verdict":
-              return { verdict: readVerdict(opened(ask2, store), id, listed15()) };
+              return { verdict: verdictOf(readCounted(opened(ask2, store), id, listed15())).counts };
             case "install":
               return { install: installWait(opened(ask2, store), id) };
             case "daemon":
@@ -113292,7 +113316,7 @@ function readOnce2({ store, root }, cwd, paths, sync, now, checks) {
   const current2 = sync?.current() ?? { state: "unsupported" };
   const selection = selectNamedFiles(store, id, root, cwd, paths, syncedReaders(current2));
   const fixed = fixedSelection(selection.paths);
-  const all2 = readClasses(store, id, selection.files, fixed);
+  const all2 = countsOf4(readSelected(store, id, selection.files, fixed));
   const record2 = store.worktrees.get(id)?.daemon ?? null;
   const liveness = daemonLiveness(record2, now);
   const ready2 = liveness.state === "alive" && selectionReady(current2, all2, fallbackOf(ROW2, true));
@@ -113304,7 +113328,7 @@ function readOnce2({ store, root }, cwd, paths, sync, now, checks) {
   );
   const leftForPause = selection.files.filter((f) => paused2.has(testFileId(f)));
   const held4 = selection.files.filter((f) => !paused2.has(testFileId(f)));
-  const classes = paused2.size === 0 ? all2 : readClasses(store, id, held4, fixed);
+  const classes = paused2.size === 0 ? all2 : countsOf4(readSelected(store, id, held4, fixed));
   const decided = ready2 ? decidedOutcome(selection, held4, classes) : null;
   const read7 = {
     store: "read",
@@ -113320,18 +113344,40 @@ function readOnce2({ store, root }, cwd, paths, sync, now, checks) {
   if (step2.kind !== "end") throw new Error("snapshot: its one read ends it");
   const { snapshot: result, reads: reads2 } = buildSnapshotWithReads(store, root, now);
   const focus = snapshotFocus(store, id, root, own2, checks);
-  const verdict = readVerdict(store, id, held4, fixed, reads2);
+  const answers2 = answersOf(readingOf(store, id, reads2, selection.files, fixed, paused2));
+  const outcome2 = step2.outcome;
+  const selected2 = withUnlisted(withPartial(selection, answers2.counts, current2, true));
   return {
-    outcome: step2.outcome,
+    outcome: outcome2,
     ...hold === null ? {} : { hold },
     ...focus === void 0 ? {} : { focus },
-    // Row 011-401 (gh-242): whether the list may still grow.
-    // Row 011-443: and while a listing not done holds it, a dormant remote's included.
-    selection: withUnlisted(withPartial(selection, verdict, current2, true)),
+    selection: selected2,
     leftForPause,
     ...leftGroupsOf(root, leftForPause),
-    verdict,
-    files: readNamedFiles(store, id, root, selection.files, result.daemon, now, hostLoad, reads2),
+    verdict: answers2.counts,
+    ...answers2.setups.length === 0 ? {} : { setups: answers2.setups },
+    files: readNamedFiles(
+      store,
+      id,
+      root,
+      selection.files,
+      result.daemon,
+      now,
+      hostLoad,
+      reads2,
+      answers2.files
+    ),
+    answer: resultOf(
+      answers2.counts,
+      endOf4({
+        outcome: outcome2,
+        revision: answers2.counts.revision,
+        sync: current2,
+        selection: selected2,
+        snapshot: true,
+        ...focus === void 0 ? {} : { focus }
+      })
+    ),
     result,
     sync: current2,
     snapshot: true
@@ -113461,7 +113507,6 @@ init_policy2();
 init_reverse_index();
 init_slow();
 init_derive();
-init_file_class();
 init_groups();
 var NOTHING_RUNS_TEXT = "Nothing left runs by itself; waiting again changes nothing.";
 function nothingRunsByItself(snapshot3) {
@@ -113513,7 +113558,7 @@ function onRequestGroupsOf(store, worktreeId, files6, states) {
   for (const ref3 of own2) {
     const id = testFileId(ref3);
     const row2 = rows.get(id);
-    const unqueued = row2 !== void 0 && row2.pending === null && fileClassOf(row2, byFile.get(id) ?? []) !== "current";
+    const unqueued = row2 !== void 0 && row2.pending === null && classFrom(row2, byFile.get(id) ?? []) !== "current";
     if (onRequest.has(id) || unqueued) names9.add(view.of(ref3).name);
   }
   return view.groups.map((group) => group.name).filter((name3) => names9.has(name3));
@@ -113708,11 +113753,11 @@ function editPoll(options) {
       if (step2.kind !== "end") return null;
       const outcome2 = step2.outcome;
       const ended2 = { outcome: outcome2, view, window: window2, seen: seen2, held: held4, slowLeft, news, daemon, hold };
-      return { end: endOf4({ store, root }, id, ended2, watch2, now) };
+      return { end: endOf5({ store, root }, id, ended2, watch2, now) };
     }
   };
 }
-function endOf4({ store, root }, id, { outcome: outcome2, view, window: window2, seen: seen2, held: held4, slowLeft, news, daemon, hold }, watch2, now) {
+function endOf5({ store, root }, id, { outcome: outcome2, view, window: window2, seen: seen2, held: held4, slowLeft, news, daemon, hold }, watch2, now) {
   const groups3 = window2 === void 0 || seen2 === null ? [] : onRequestGroupsOf(store, id, window2.files, seen2.states);
   const edit = window2 === void 0 ? void 0 : {
     since: window2.since,
@@ -113883,19 +113928,20 @@ async function pollStatus(cwd, timeoutMs, pollMs, poll) {
 function waitForNamed(cwd, paths, options) {
   return statusWait({ wait: "named", cwd, paths, options });
 }
+function endOf4(read7) {
+  return {
+    outcome: read7.outcome,
+    passReached: passReached(read7.sync, read7.revision, read7.snapshot !== true),
+    ...read7.lapsed === true ? { lapsed: true } : {},
+    ...read7.lapseCovered === true ? { lapseCovered: true } : {},
+    focusFailed: read7.focus !== void 0 && anyFailed(read7.focus.files),
+    unmatched: read7.selection.unmatched.length,
+    notRun: read7.selection.paths.filter((p) => p.kind === "not-run").length,
+    pendingDiscovery: read7.selection.paths.filter((p) => p.kind === "pending-discovery").length
+  };
+}
 function namedResult(wait) {
-  return selectionResult({
-    outcome: wait.outcome,
-    verdict: wait.verdict,
-    sync: wait.sync,
-    ...wait.snapshot === true ? { snapshot: true } : {},
-    ...wait.lapsed === true ? { lapsed: true } : {},
-    ...wait.lapseCovered === true ? { lapseCovered: true } : {},
-    focusFailed: wait.focus !== void 0 && anyFailed(wait.focus.files),
-    unmatched: wait.selection.unmatched.length,
-    notRun: wait.selection.paths.filter((p) => p.kind === "not-run").length,
-    pendingDiscovery: wait.selection.paths.filter((p) => p.kind === "pending-discovery").length
-  });
+  return wait.answer;
 }
 
 // src/cli/status-wait-lines.ts
@@ -114102,6 +114148,8 @@ function namedText(wait, now, command = "squeal", options = {}) {
     // Row 011-207 (C15): the runs the wait asked, before the classes that hold for them.
     ...askedLines(wait.asked, command, wait.selection.base),
     ...namedFailures(wait.selection.files, wait.result.knownFailures),
+    // Row 011-479: counted failed global setups, in `notable`'s order.
+    ...namedSetupFailures(wait.setups, wait.result.knownFailures, wait.selection.files),
     // Row 011-146 (C15): the focused block, before the classes it leaves pending.
     ...focusLines(wait.focus, wait.selection.base),
     ...namedClassLines(wait, command),
@@ -114239,6 +114287,22 @@ function discoveryOf(selection) {
 function withAsked(asked) {
   return asked === void 0 ? {} : { asked };
 }
+function setupsPayload(wait) {
+  const { setups } = wait;
+  if (setups === void 0 || setups.length === 0) return {};
+  const byId2 = new Map(wait.result.knownFailures.map((f) => [checkIdentity(f.check), f]));
+  return {
+    setups: setups.map((check3) => {
+      const found4 = byId2.get(checkIdentity(check3));
+      return {
+        project: check3.project,
+        path: check3.testPath,
+        summary: found4?.summary ?? "",
+        observedAt: found4?.observedAt ?? wait.verdict.revision
+      };
+    })
+  };
+}
 async function namedWaitCommand(paths, how2, io, options) {
   const checks = how2.checks ?? [];
   const asker = options.asker ?? sessionOf(io);
@@ -114285,6 +114349,7 @@ async function printNamed(read7, how2, io, now) {
     complete: wait.selection.partial === void 0,
     leftForPause: wait.leftForPause ?? [],
     verdict: wait.verdict,
+    ...setupsPayload(wait),
     ...wait.focus === void 0 ? {} : { focused: focusPayload(wait.focus) },
     ...withAsked(askedPayload(wait.asked)),
     ...wait.lint === void 0 ? {} : { lint: wait.lint },
@@ -133498,7 +133563,7 @@ function listTestFiles3(root, tracked) {
     const id = worktreeIdFor(root);
     const rows = store.testFileKeys.list(id);
     if (rows.length === 0) return null;
-    const verdict = readVerdict(store, id);
+    const verdict = verdictOf(readCounted(store, id)).counts;
     const paths = [...new Set(rows.map((row2) => row2.testFile.path))].sort();
     return { paths, current: verdict.byClass.current, runs: verdict.testFiles };
   });
@@ -138001,6 +138066,7 @@ function word(side) {
     return `${side.state} (${side.reason})`;
   if (side.state === "no result" && side.pending !== void 0)
     return `no result (${side.pending})`;
+  if (side.state === "pass" && side.everySkipped === true) return "pass (every test skipped)";
   return side.state;
 }
 var asItWasText = (at2) => `the file as it was at ${at2}, without its changes since then`;
@@ -138023,7 +138089,7 @@ function changeText(f, at2, many = false) {
   if (thisRunOnly(f)) {
     const failed7 = [f.at, f.now].flatMap((s) => s.state === "fail" ? [s.failed.join(", ")] : []);
     const more3 = failed7.length === 0 ? "" : `; failed: ${failed7.join("; ")}`;
-    return `${f.at.state} -> ${f.now.state} (this run, not stored${more3})`;
+    return `${word(f.at)} -> ${word(f.now)} (this run, not stored${more3})`;
   }
   const parts3 = [detail(`at ${at2}`, f.at, at2), detail("now", f.now, at2)].filter((p) => p !== null);
   const more2 = parts3.length === 0 ? "" : ` (${parts3.join("; ")})`;
@@ -138404,7 +138470,10 @@ function stateOf6(key3, records, own2) {
   );
   const origin = originOf3(newest, own2);
   const failed7 = records.filter((r) => r.outcome === "fail");
-  if (failed7.length === 0) return { state: "pass", key: key3, origin };
+  if (failed7.length === 0) {
+    const tests2 = records.filter((r) => r.check.kind === "test");
+    return tests2.length > 0 && tests2.every((r) => r.outcome === "skip") ? { state: "pass", key: key3, origin, everySkipped: true } : { state: "pass", key: key3, origin };
+  }
   const names9 = new Set(
     failed7.map((r) => r.check.kind === "test" ? r.check.fullName : FILE_ERROR)
   );
@@ -139287,10 +139356,10 @@ function provedFiles(green, red, control, conditions, imports2, base, redErrors 
   };
 }
 function fileOf6(ref3, green, red, control, conditioned, stopped2, redErrors) {
-  const greenFile = endOf5(green, ref3);
-  const redFile = stopped2 ?? (red?.has(testFileId(ref3)) === true ? endOf5(red, ref3) : greenFile);
+  const greenFile = endOf6(green, ref3);
+  const redFile = stopped2 ?? (red?.has(testFileId(ref3)) === true ? endOf6(red, ref3) : greenFile);
   const decides = redCounts(redFile.end, redErrors);
-  const controlFile = control?.has(testFileId(ref3)) === true ? endOf5(control, ref3) : null;
+  const controlFile = control?.has(testFileId(ref3)) === true ? endOf6(control, ref3) : null;
   const { verdict, reason: reason3 } = withControl(
     verdictOf3(redFile.end, decides ? greenFile.end : null, redErrors),
     controlFile?.end ?? null,
@@ -139323,7 +139392,7 @@ function stoppedSide(imports2, base) {
     runs: 0
   };
 }
-function endOf5(files6, ref3) {
+function endOf6(files6, ref3) {
   return files6.get(testFileId(ref3)) ?? {
     end: { end: "unknown", reason: "not keyed" },
     from: null,
@@ -143051,7 +143120,7 @@ async function prove(common, args2, base, head2, named5, given3) {
       await open8.admit(proving);
       const sides2 = sidesOf2(kind2, base, head2);
       const red = proving.length === 0 ? null : await sideOf(common, sides2.red, proving, testSide, source2);
-      const decided = red === null ? [] : proving.filter((ref3) => redCounts(endOf5(red.files, ref3).end, args2.redErrors));
+      const decided = red === null ? [] : proving.filter((ref3) => redCounts(endOf6(red.files, ref3).end, args2.redErrors));
       await open8.run(decided);
       const control = hasConditions(common.conditions) && decided.length > 0 ? await sideOf(
         { ...common, conditions: NO_CONDITIONS },
@@ -148461,7 +148530,7 @@ function filesText6(root, checkpoint2, files6, deadline) {
     const requested = new Set(checkpoint2.testFiles.map(testFileId));
     const listed15 = checkpointFiles(store, checkpoint2.worktreeId, files6) ?? store.testFileKeys.list(checkpoint2.worktreeId).map((row2) => row2.testFile);
     const rest2 = listed15.filter((file) => !requested.has(testFileId(file)));
-    return readClasses(store, checkpoint2.worktreeId, rest2).byClass.current;
+    return countsOf4(readSelected(store, checkpoint2.worktreeId, rest2)).byClass.current;
   });
   if ("unread" in current2) {
     return `${toRun2} to run, ${notReadText("the count already current", current2.unread)}`;
