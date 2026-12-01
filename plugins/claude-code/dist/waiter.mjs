@@ -4974,7 +4974,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.709";
+  if (true) return "0.1.710";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -9156,6 +9156,18 @@ import { join as join24 } from "node:path";
 import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
 var MARK_FINDERS = ["full-check", "daemon", "hook", "unknown"];
 var RECOVERY_LOCK = "store-recovery.sqlite";
+function withRecoveryLock(paths, busyMs, fn) {
+  mkdirSync5(paths.locksDir, { recursive: true });
+  const lock2 = new DatabaseSync5(join24(paths.locksDir, RECOVERY_LOCK));
+  try {
+    lock2.exec(`PRAGMA busy_timeout = ${Math.max(busyMs, 1e4)}`);
+    lock2.exec("BEGIN EXCLUSIVE");
+    return fn();
+  } finally {
+    rollback(lock2);
+    lock2.close();
+  }
+}
 function markUnder(commonDir, file, mark, waitMs) {
   const paths = storePaths(commonDir);
   mkdirSync5(paths.locksDir, { recursive: true });
@@ -9237,7 +9249,6 @@ function fileOf(value) {
 
 // src/core/store/open.ts
 import { existsSync as existsSync8, mkdirSync as mkdirSync6, renameSync as renameSync3, rmSync as rmSync5 } from "node:fs";
-import { join as join25 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 
 // src/core/store/schema.ts
@@ -9555,11 +9566,7 @@ function isCorruption(error) {
   return typeof code === "number" && [11, 26].includes(code & 255);
 }
 function recover(paths, options) {
-  mkdirSync6(paths.locksDir, { recursive: true });
-  const lock2 = new DatabaseSync6(join25(paths.locksDir, RECOVERY_LOCK));
-  try {
-    lock2.exec(`PRAGMA busy_timeout = ${Math.max(busyTimeout(options), 1e4)}`);
-    lock2.exec("BEGIN EXCLUSIVE");
+  return withRecoveryLock(paths, busyTimeout(options), () => {
     const again = connect(paths, options);
     if (!("corrupt" in again)) return again;
     const now = options.now ?? Date.now;
@@ -9572,10 +9579,7 @@ function recover(paths, options) {
       fresh2.transaction(() => fresh2.meta.set(META_STORE_RECOVERED, note));
     }
     return fresh2;
-  } finally {
-    rollback(lock2);
-    lock2.close();
-  }
+  });
 }
 function foundBy(mark) {
   if (mark === void 0) return { found: "start" };
@@ -9623,7 +9627,7 @@ function storeFileOrNull(commonDir) {
 
 // src/core/code/store/open.ts
 import { existsSync as existsSync9, mkdirSync as mkdirSync7 } from "node:fs";
-import { join as join26 } from "node:path";
+import { join as join25 } from "node:path";
 import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
 
 // src/core/code/store/schema.ts
@@ -11227,7 +11231,7 @@ function createMetaRepo2(conn) {
 
 // src/core/code/store/open.ts
 function codeStorePath(commonDir) {
-  return join26(storePaths(commonDir).dir, "code.sqlite");
+  return join25(storePaths(commonDir).dir, "code.sqlite");
 }
 function isCodeStoreOpenFailure(value) {
   return "reason" in value;
@@ -11257,6 +11261,7 @@ function openCodeStore(commonDir, policy, options = {}) {
     }
     switchToWal(db, busyTimeoutMs);
     db.exec("PRAGMA synchronous = NORMAL");
+    db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
     for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, CODE_MIGRATIONS);
     if (options.create !== false) makeIndexes2(db);
@@ -11754,7 +11759,7 @@ function findingsOf(store, state) {
 
 // src/core/lint/store/open.ts
 import { existsSync as existsSync10, mkdirSync as mkdirSync8 } from "node:fs";
-import { join as join27 } from "node:path";
+import { join as join26 } from "node:path";
 import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 
 // src/core/lint/store/schema.ts
@@ -12144,7 +12149,7 @@ function createMetaRepo3(conn) {
 
 // src/core/lint/store/open.ts
 function lintStorePath(commonDir) {
-  return join27(storePaths(commonDir).dir, "lint.sqlite");
+  return join26(storePaths(commonDir).dir, "lint.sqlite");
 }
 function isLintStoreOpenFailure(value) {
   return "reason" in value;
@@ -12174,6 +12179,8 @@ function openLintStore(commonDir, policy, options = {}) {
     }
     switchToWal(db, busyTimeoutMs);
     db.exec("PRAGMA synchronous = NORMAL");
+    db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
+    for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, LINT_MIGRATIONS);
     return createLintStore(new Connection(db), version, path);
   } catch (error) {
@@ -16055,7 +16062,7 @@ import {
   rmSync as rmSync6,
   writeFileSync as writeFileSync3
 } from "node:fs";
-import { join as join28 } from "node:path";
+import { join as join27 } from "node:path";
 var AGENT_SEPARATOR = "\0";
 function rootKey(input) {
   return input.agent_id === void 0 ? input.session_id : `${input.session_id}${AGENT_SEPARATOR}${input.agent_id}`;
@@ -16085,8 +16092,8 @@ function forgetRoot(input, roots) {
   roots?.delete(rootKey(input));
 }
 function sessionRootFiles(env) {
-  const dir = join28(runtimeDir(env), "squeal-sessions");
-  const path = (key) => join28(dir, keyFile(key));
+  const dir = join27(runtimeDir(env), "squeal-sessions");
+  const path = (key) => join27(dir, keyFile(key));
   return {
     get: (key) => {
       try {
@@ -16111,7 +16118,7 @@ function sessionRootFiles(env) {
         if (key.includes(AGENT_SEPARATOR)) return;
         const agents = `${keyFile(key)}-`;
         for (const name2 of readdirSync10(dir)) {
-          if (name2.startsWith(agents)) rmSync6(join28(dir, name2), { force: true });
+          if (name2.startsWith(agents)) rmSync6(join27(dir, name2), { force: true });
         }
       } catch {
       }
