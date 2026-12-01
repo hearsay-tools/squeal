@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { DaemonSync, SyncState } from "../../src/cli/status-sync.js";
 import { waitForNamed } from "../../src/cli/status-wait-paths.js";
 import { namedSnapshot } from "../../src/cli/wait/snapshot.js";
-import type { RevisionNumber } from "../../src/core/types/common.js";
+import type { EpochMs, RevisionNumber } from "../../src/core/types/common.js";
 import type { Store } from "../../src/core/types/store.js";
+import { daemon, inheritedStale } from "../cli/status-wait-ask-fixture.js";
 import { A, B, C, finish, NOW, repoWith } from "../cli/status-wait-fixture.js";
 import { UNRELATED_CHANGE, unlistedRepo } from "./seed.js";
 
@@ -192,6 +193,97 @@ describe("store call sequences at each read moment (row 011-475)", () => {
       "worktrees.get whole",
       "worktrees.get whole",
       "worktrees.get whole",
+    ]);
+  });
+
+  it("(d) named wait: ends at deadline with one file queued (standingAt = deadline - 1)", async () => {
+    const { repo } = repoWith([A], [B]);
+    resetRecorder();
+    const recordNow = (): EpochMs => {
+      recorder.current.push("now");
+      return NOW;
+    };
+
+    const got = await waitForNamed(repo.main, [A, B], {
+      timeoutMs: 0,
+      pollMs: 5,
+      settleMs: 0,
+      now: recordNow,
+      sync: syncedAt(4),
+      promote: () => {},
+      ask: async () => [],
+    });
+
+    expect(got.outcome).toBe("timeout");
+    expect(recorder.reads).toHaveLength(1);
+    expect(recorder.reads[0]).toEqual([
+      "testFileKeys.list whole",
+      "testFileKeys.list whole",
+      "knownStates.list files:2",
+      "testFileKeys.list files:2",
+      "worktrees.get whole",
+      "worktrees.get whole",
+      "now",
+      "now",
+      "now",
+      "worktrees.get whole",
+      "now",
+      "worktrees.get whole",
+      "testFileKeys.list whole",
+      "worktrees.get whole",
+      "worktrees.get whole",
+      "worktrees.get whole",
+      "now",
+      "now",
+      "now",
+    ]);
+  });
+
+  it("(e) named wait: one asked, untaken run at deadline (case 15)", async () => {
+    const { repo, store } = repoWith([], [B]);
+    inheritedStale(store, repo.mainId);
+    resetRecorder();
+    const d = daemon([], 80);
+    const recordNow = (): EpochMs => {
+      recorder.current.push("now");
+      return NOW;
+    };
+
+    const got = await waitForNamed(repo.main, [A, B], {
+      ...d.options,
+      pollMs: 20,
+      settleMs: 0,
+      now: recordNow,
+    });
+
+    expect(got.outcome).toBe("timeout");
+    if (got.outcome === "unavailable") throw new Error("unavailable");
+    expect(got.files[0]?.standing?.kind).toBe("asked");
+    expect(recorder.reads.at(-1)).toEqual([
+      "testFileKeys.list whole",
+      "knownStates.list files:2",
+      "testFileKeys.list files:2",
+      "worktrees.get whole",
+      "worktrees.get whole",
+      "now",
+      "now",
+      "now",
+      "testFileKeys.list files:1",
+      "knownStates.list files:1",
+      "testFileKeys.list files:1",
+      "knownStates.list files:1",
+      "worktrees.get whole",
+      "now",
+      "worktrees.get whole",
+      "testFileKeys.list whole",
+      "worktrees.get whole",
+      "worktrees.get whole",
+      "worktrees.get whole",
+      "now",
+      "now",
+      "now",
+      "testFileKeys.list files:1",
+      "knownStates.list files:1",
     ]);
   });
 });
