@@ -12,7 +12,6 @@ import {
   collectEvidence,
   type GateSources,
   type StoredEvidence,
-  type StoresOffReason,
 } from "./collect.js";
 import { hears, type KeepDecided } from "./events.js";
 import type { KeptAt } from "./keep.js";
@@ -86,7 +85,6 @@ export async function collectWithStores(
   keying: GateKeying,
   parts: readonly NamedPart[] = [],
   rerunFailures = false,
-  noteStoresOff = false,
 ): Promise<Collected> {
   const hearNote = hears(options.tell, "note");
   const note =
@@ -118,7 +116,7 @@ export async function collectWithStores(
         });
   // Row 020-51: the stores are keyed with the adapters the run opens.
   const opened: RunnerAdapter[] = [];
-  const resolved = resolveStored(
+  const stored = storedFiles(
     root,
     env,
     note,
@@ -128,13 +126,21 @@ export async function collectWithStores(
     rerunFailures,
     decided,
   );
-  const stored = resolved.kind === "open" ? resolved.stored : null;
   let evidence: Evidence;
   try {
+    const known = inOrder([fromParts, stored?.stored]);
+    const sources: GateSources | undefined =
+      known === null
+        ? undefined
+        : {
+            stored: known,
+            // Spec 026 D5.1 + D17.3: left-out lookup and keep queue travel only with the stores (rule 3).
+            ...(stored === null ? {} : { stores: { leftOut: stored.peek, ran: stored.ran } }),
+          };
     evidence = await collectEvidence(root, changed, {
       ...options,
       adapters: told(options.adapters, opened),
-      ...collectExtras(fromParts, resolved, noteStoresOff),
+      ...(sources === undefined ? {} : { sources }),
     });
     if (refused.length > 0) evidence = { ...evidence, refused };
     const selected = evidence.testFiles.length;
@@ -203,67 +209,6 @@ function inOrder(sources: readonly (StoredEvidence | undefined)[]): StoredEviden
   };
 }
 
-type StoredResolution =
-  | { readonly kind: "open"; readonly stored: StoredFiles }
-  | { readonly kind: "off"; readonly reason: StoresOffReason }
-  | { readonly kind: "outside" };
-
-function collectExtras(
-  fromParts: StoredEvidence | undefined,
-  resolved: StoredResolution,
-  noteStoresOff: boolean,
-): Pick<CollectOptions, "sources" | "storesOff"> {
-  const stored = resolved.kind === "open" ? resolved.stored : null;
-  const known = inOrder([fromParts, stored?.stored]);
-  const sources: GateSources | undefined =
-    known === null
-      ? undefined
-      : {
-          stored: known,
-          // Spec 026 D5.1 + D17.3: left-out lookup and keep queue travel only with the stores (rule 3).
-          ...(stored === null ? {} : { stores: { leftOut: stored.peek, ran: stored.ran } }),
-        };
-  const storesOff = noteStoresOff && resolved.kind === "off" ? resolved.reason : undefined;
-  return {
-    ...(sources === undefined ? {} : { sources }),
-    ...(storesOff === undefined ? {} : { storesOff }),
-  };
-}
-
-function resolveStored(
-  root: AbsolutePath,
-  env: NodeJS.ProcessEnv,
-  note: (text: string) => void,
-  keying: GateKeying,
-  children: boolean,
-  runners?: () => readonly RunnerAdapter[],
-  rerunFailures = false,
-  decided?: KeepOptions["decided"],
-): StoredResolution {
-  const commonDir = resolveCommonDir(root);
-  if (commonDir === null) return { kind: "outside" };
-  const worktree = readPolicy(root);
-  if (!coverageOn(worktree)) {
-    return { kind: "off", reason: worktree.coverage.enabled ? "complexity" : "coverage" };
-  }
-  const policy: Policy = { ...worktree, coverage: { ...worktree.coverage, children } };
-  return {
-    kind: "open",
-    stored: openStored({
-      root,
-      commonDir,
-      policy,
-      squealVersion: squealVersion(),
-      env,
-      adapters: (tempDir) => keying.adapters(root, policy, tempDir),
-      ...(runners === undefined ? {} : { runners }),
-      note,
-      ...(rerunFailures ? { rerunFailures } : {}),
-      ...(decided === undefined ? {} : { decided }),
-    }),
-  };
-}
-
 /**
  * The stores of `root`'s repository, keyed as its daemon keys with
  * `coverage.children` as `children` says, read-only until a run is kept
@@ -286,15 +231,21 @@ export function storedFiles(
   rerunFailures = false,
   decided?: KeepOptions["decided"],
 ): StoredFiles | null {
-  const resolved = resolveStored(
+  const commonDir = resolveCommonDir(root);
+  if (commonDir === null) return null;
+  const worktree = readPolicy(root);
+  if (!coverageOn(worktree)) return null;
+  const policy: Policy = { ...worktree, coverage: { ...worktree.coverage, children } };
+  return openStored({
     root,
+    commonDir,
+    policy,
+    squealVersion: squealVersion(),
     env,
+    adapters: (tempDir) => keying.adapters(root, policy, tempDir),
+    ...(runners === undefined ? {} : { runners }),
     note,
-    keying,
-    children,
-    runners,
-    rerunFailures,
-    decided,
-  );
-  return resolved.kind === "open" ? resolved.stored : null;
+    ...(rerunFailures ? { rerunFailures } : {}),
+    ...(decided === undefined ? {} : { decided }),
+  });
 }

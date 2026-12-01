@@ -32,7 +32,6 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
     log.push("keep");
 
     expect(log).toEqual([
-      "note",
       "selected",
       "estimated",
       "run-start",
@@ -71,7 +70,6 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
     expect(problems[0]?.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(log).toEqual([
       "policy-problem",
-      "note",
       "note",
       "selected",
       "estimated",
@@ -150,7 +148,6 @@ describe("gateAtBase: event stream and keep-after-report (row 020-71)", () => {
 
     expect(overruns).toEqual(["test/math.test.mjs"]);
     expect(log).toEqual([
-      "note",
       "selected",
       "estimated",
       "run-start",

@@ -76,12 +76,6 @@ export interface SessionPlan {
   readonly keying: GateKeying;
   /** Whether to open the local stores (`collectWithStores`) or run the collector alone. */
   readonly store: boolean;
-  /**
-   * Spec 020 D21 (row 020-76): emit one note when the worktree's policy turns
-   * coverage or complexity off, so the stores are not read. Set by the base
-   * entry (`gateAtBase`); absent on the files-only entry (`gateFilesAt`).
-   */
-  readonly noteStoresOff?: boolean;
   readonly parts: readonly NamedPart[];
   readonly rerunFailures: boolean;
   /**
@@ -164,7 +158,6 @@ export async function runSession(plan: SessionPlan): Promise<SessionResult> {
       plan.keying,
       plan.parts,
       plan.rerunFailures,
-      plan.noteStoresOff === true,
     );
   } catch (error) {
     durations?.close();
