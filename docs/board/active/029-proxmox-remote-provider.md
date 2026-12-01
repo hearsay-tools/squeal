@@ -6,14 +6,6 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 Spec folder `specifications/029-proxmox-remote-provider/` (stage: approved, human 2026-12-01: "Approve and build", slow disk "Warn, no replace", VM sleep configurable). Coordinator `de6dc156`.
 
-### Wave 1: provider seam, shared bootstrap, and Proxmox API client (`specifications/029-proxmox-remote-provider/spec.md` D1–D5, `tasks/wave-1.md`)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 029-03 Provider traits, dynamic-IP `wake()`, and `lost()` master close (D1, D3) | running (worker `1688198c`, `claude` `opus` `high`) | Add `sharing`, `template()`, `templateFromState?()`, `defaults`, and `replaceOnSlowDisk` to `RemoteMachineProvider`; remove `"agent37"` / `MANAGED_PROVIDERS` core branches in `provider.ts`, `machine-share.ts`, `settings.ts`, and `pools.ts`; let `wake()` return an optional new `SshTarget` closing old ControlMaster and persisting `destination` + `sshArgs` to `remote-machines.json`; close ControlMaster in `lost()`; add `proxmox` case to `registry-compat.test.ts` | Zero vendor branches left in core (except `ssh` top-level `target`); unit tests cover traits, dynamic-IP `wake()` target swap + registry persistence + `squeal ps` attribution, `lost()` master close, and `registry-compat`; all existing remote tests pass |
-| 029-04 Extract shared SSH bootstrap module and test helpers (D2) | running (worker `29dbc108`, `claude` `opus` `medium`) | Extract transport-agnostic Node, `git-bundle`, `bundle-cache`, `git-index`, `gitKeeper`, `pause`, `unusable`, `BootstrapAborted`, and new `waitForSsh` into `src/core/runner-host/remote/providers/bootstrap/`; use `# squeal-node` PATH marker accepting legacy `squeal-agent37`; keep thin re-exports in `providers/agent37/{bootstrap,bundle-cache,git-index}.ts` and delegate from `agent37/machine.ts`; extract generic `fakeSshAt`/`startSshd` into shared test helpers with re-exports | Agent37 delegates to `providers/bootstrap/` with zero behaviour change; `waitForSsh` and missing-tool diagnostics tested; all existing agent37 and remote tests pass |
-| 029-06 Proxmox config, TLS, and REST API client (D4, D5) | running (worker `a6a228ba`, `claude` `opus` `high`) | Implement `src/core/runner-host/remote/providers/proxmox/{config,tls,api}.ts`: config validation + `template()` key, `node:https` client with CA+`servername`, pre-auth SHA-256 fingerprint pin, or explicit `insecure`, UPID polling/cancel, pool-scoped 403 missing-guest detection, and mock HTTPS PVE API server in `test/runner-host/remote/providers/proxmox-api-mock.ts` | Unit tests cover config validation, CA+`servername`, fingerprint pin pass/mismatch before sending token, `insecure`, UPID success/fail/cancel, and pool-token 403 detection on Node 22.19 and 26 |
-
 ### Wave 2: Proxmox clone, lifecycle, and provider registration (`specifications/029-proxmox-remote-provider/spec.md` D6, D7, D9)
 
 | Task | Status | Scope | Done when |
