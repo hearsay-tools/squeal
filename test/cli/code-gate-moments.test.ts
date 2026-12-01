@@ -81,6 +81,14 @@ const POLICY_PROBLEM_BASE: Readonly<Record<string, string>> = {
   })}\n`,
 };
 
+const COVERAGE_OFF_BASE: Readonly<Record<string, string>> = {
+  ...NODE_BASE,
+  "squeal.config.json": `${JSON.stringify({
+    nodeTest: [{ name: "unit", include: ["test/*.test.mjs"] }],
+    coverage: { enabled: false },
+  })}\n`,
+};
+
 describe("squeal code --base: ordered moments (row 020-69)", () => {
   it("a plain run", SLOW, async () => {
     ownHomeAndTmp();
@@ -107,6 +115,33 @@ describe("squeal code --base: ordered moments (row 020-69)", () => {
       "stdout: JSON report: squeal code --base main --json",
       `stderr: ${KEPT_ONE.trimEnd()}`,
       "keep-last-line",
+      "return 0",
+    ]);
+  });
+
+  it("coverage off: prints no stored-results line (row 020-78)", SLOW, async () => {
+    ownHomeAndTmp();
+    const root = repo(COVERAGE_OFF_BASE);
+    const base = git(root, ["rev-parse", "main"]).trim().slice(0, 8);
+    edit(root, { "src/math.mjs": DOUBLED });
+
+    const ran = await runMoments(root, ["--base", "main"]);
+
+    expect(ran.code).toBe(0);
+    expect(
+      ran.log.filter(
+        (line) => line.startsWith("stderr:") && line.includes("stored results were not read"),
+      ),
+    ).toEqual([]);
+    expect(ran.log).toEqual([
+      "open node:test:unit",
+      "stderr: squeal code: node:test: 1 test file to run (tests 1)",
+      `stderr: ${noEstimate("node:test", 1).trimEnd()}`,
+      "run test/math.test.mjs",
+      "run-end test/math.test.mjs",
+      "close node:test:unit",
+      `stdout: Code gate: pass. 1 changed function against main (merge base ${base}): 1 pass.`,
+      "stdout: JSON report: squeal code --base main --json",
       "return 0",
     ]);
   });
