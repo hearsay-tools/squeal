@@ -25,3 +25,9 @@ Spec folder `specifications/026-tiered-and-cloud-execution/` (stage: approved, h
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
+
+### Wave 28: dormant wake under default `lookup-only` baseline (D14.5; human approved 2026-12-01 in session `de6dc156`; coordinator `de6dc156`)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 026-95 live edit waking a dormant remote runs its affected tests under default `baseline.onStart: "lookup-only"` | running (coordinator `de6dc156`; replaces proposed `dormant-first-edit-lookup-only`, approved by the human 2026-12-01) | When a daemon starts dormant (`start: "on-demand"`) with default `baseline.onStart: "lookup-only"` and zero prior handover, the first live code edit wakes the remote (`runner-wake-open.ts` `#catchUp` -> `runBaseline(..., changed)`), but `bootstrap.ts:239,266-267` gates `recent`/`catchUp` queueing on `resumesRest` and skips the live edit's affected tests. Pass live waking-edit paths distinctly into `baseline()` so their affected tests run under `lookup-only` (keeping unedited files lookup-only and preserving `resumesRest`, `011-22`, `011-25`, `handed`, and D1 deferred keying). Add scheduler unit tests and a built-bundle default-policy first-edit E2E regression in `test/e2e/spec-029-proxmox.test.ts`. | Under default `baseline.onStart: "lookup-only"` and `start: "on-demand"`, the first live code edit waking a dormant remote runs its affected test files on the first try while unedited files remain lookup-only; scheduler unit tests and Proxmox default-policy E2E pass on Node 22.19 and 26 with zero regressions. |
