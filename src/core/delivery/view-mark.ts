@@ -7,7 +7,8 @@ import type { Consumer, ViewEntry } from "../types/delivery.js";
 import type { KnownState } from "../types/state.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import { viewThroughMark } from "./delta.js";
-import { readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
 
 /*
  * Row 005-106 (005 `research/consumer-view-design.md`, design N; spec 001 D6
@@ -44,13 +45,20 @@ export function viewMarkMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("viewMark", worktreeId);
 }
 
+export const viewMarkRow = defineRow({
+  name: "viewMark",
+  key: viewMarkMetaKey,
+  parse: (stored): ViewMark | null =>
+    isRecord(stored) && typeof stored.mark === "number" && typeof stored.at === "number"
+      ? { mark: stored.mark, at: stored.at }
+      : null,
+  stored: (value) => (value === null ? null : { mark: value.mark, at: value.at }),
+  clear: "if-present",
+});
+
 /** `consumer`'s mark; `null` when it has none or it is unreadable. */
 export function viewMarkOf(store: Store, consumer: Consumer): ViewMark | null {
-  const value = readSlot(store, viewMarkMetaKey(consumer.worktreeId), consumer);
-  if (!isRecord(value) || typeof value.mark !== "number" || typeof value.at !== "number") {
-    return null;
-  }
-  return { mark: value.mark, at: value.at };
+  return readRow(store, consumer, viewMarkRow);
 }
 
 /**
@@ -121,9 +129,7 @@ export function markedWrites(
  * writes it.
  */
 export function recordViewMark(store: Store, consumer: Consumer, mark: ViewMark | null): void {
-  const key = viewMarkMetaKey(consumer.worktreeId);
-  if (mark === null && readSlot(store, key, consumer) === undefined) return;
-  writeSlot(store, key, consumer, mark);
+  writeRow(store, consumer, viewMarkRow, mark === null ? CLEAR : mark);
 }
 
 /** The mark a reader may trust: `consumer`'s, while the store still keeps marks. */
