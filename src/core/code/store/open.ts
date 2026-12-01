@@ -6,6 +6,7 @@ import {
   CONNECTION_PRAGMAS,
   DEFAULT_BUSY_TIMEOUT_MS,
   isCorruption,
+  JOURNAL_SIZE_LIMIT_BYTES,
   switchToWal,
 } from "../../store/open.js";
 import { storePaths } from "../../store/paths.js";
@@ -82,6 +83,7 @@ export function openCodeStore(
     }
     switchToWal(db, busyTimeoutMs);
     db.exec("PRAGMA synchronous = NORMAL");
+    db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
     // Row 021-38: the page cache and temporary store of the store process's own connection.
     for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, CODE_MIGRATIONS);
