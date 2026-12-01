@@ -1,4 +1,4 @@
-import { NotRunError } from "../../not-run.js";
+import { laneClosedError, notPlannedError } from "../../scheduler/placement/not-placed.js";
 import type { NotPlannedCause } from "../../types/not-run.js";
 import type { RunnerAdapter } from "../../types/runner.js";
 import { runnerHostGone } from "../proxy.js";
@@ -63,7 +63,7 @@ export function remotePlanning(context: PlanningContext): RemotePlanning {
     there: (adapter: RunnerAdapter) => Promise<T>,
     here: () => Promise<T>,
   ): Promise<T> => {
-    if (context.ending()) throw new NotRunError({ kind: "lane-closed", remote: target });
+    if (context.ending()) throw laneClosedError(target);
     const end = context.begin();
     try {
       const host = await context.host();
@@ -80,10 +80,10 @@ export function remotePlanning(context: PlanningContext): RemotePlanning {
     } finally {
       end();
     }
-    if (context.ending()) throw new NotRunError({ kind: "lane-closed", remote: target });
+    if (context.ending()) throw laneClosedError(target);
     if (context.whenLost === "not-run") {
       context.notPlanned?.();
-      throw new NotRunError({ kind: "not-planned", remote: target, ...context.why() });
+      throw notPlannedError(target, context.why());
     }
     context.opened();
     return here();

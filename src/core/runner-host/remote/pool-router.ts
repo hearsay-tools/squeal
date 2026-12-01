@@ -1,5 +1,5 @@
 import { worktreeIdOfRealPath } from "../../fs/git-layout.js";
-import { NotRunError, notRunReport } from "../../not-run.js";
+import { unboundPlanError, unboundRun } from "../../scheduler/placement/not-placed.js";
 import type { AbsolutePath, EpochMs } from "../../types/common.js";
 import type { RemoteSleepOutcome } from "../../types/daemon.js";
 import type { PoolFull } from "../../types/not-run.js";
@@ -437,25 +437,23 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       });
   };
 
-  /** Why a call that found no pool bound does nothing: the stack's summary. */
-  const unboundReason = (call: "run" | "plan") => ({
-    kind: "unbound" as const,
-    summary: stackSummaryLine(state, names, passed),
-    waitsForLease: state.kind === "waiting",
-    call,
-  });
-
   /** A call of an unbound runner: run, not run; a keying call, refused with why; else nothing here. */
   const unbound = (entry: Entry, name: PropertyKey, args: unknown[]): Promise<unknown> => {
     if (name === "close") {
       entries.delete(entry);
       return entry.base.close();
     }
-    if (name === "run") return Promise.resolve(notRunReport(unboundReason("run")));
+    if (name === "run") {
+      return Promise.resolve(
+        unboundRun(stackSummaryLine(state, names, passed), state.kind === "waiting"),
+      );
+    }
     if (name === "invalidate" || name === "recheck")
       return Promise.resolve({ recreatedProjects: [] });
     if (name === "releaseLane") return call(entry.base, name, args);
-    return Promise.reject(new NotRunError(unboundReason("plan")));
+    return Promise.reject(
+      unboundPlanError(stackSummaryLine(state, names, passed), state.kind === "waiting"),
+    );
   };
 
   const dispatch = async (entry: Entry, name: PropertyKey, args: unknown[]): Promise<unknown> => {

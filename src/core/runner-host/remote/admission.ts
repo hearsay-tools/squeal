@@ -6,12 +6,11 @@ import {
   type PoolTierKind,
 } from "../../capacity/pool.js";
 import { loadUserConfig } from "../../daemon/user-config.js";
-import { notRunReport } from "../../not-run.js";
 import { widthLease } from "../../scheduler/capacity.js";
 import { slowSlotDir } from "../../slow/slot.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { TestFileRef } from "../../types/keys.js";
-import type { RunOptions, RunReport } from "../../types/runner.js";
+import type { RunOptions } from "../../types/runner.js";
 
 /*
  * Spec 021 D18, last bullet (row 021-21): a remote runner host counts
@@ -305,14 +304,4 @@ export function cancelledFirst(promise: Promise<unknown>, cancel?: AbortSignal):
       resolve(value);
     });
   });
-}
-
-/**
- * A run cancelled while it waited for permits, before it started anywhere:
- * it ended with no file completed, as a cancelled run does, so the
- * scheduler queues its files again; under a stop alone its files are not
- * current, as a stopped run's.
- */
-export function notStarted(): RunReport {
-  return notRunReport({ kind: "cancelled" });
 }
