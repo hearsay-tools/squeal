@@ -13,7 +13,7 @@ import type {
   PoolRemote,
 } from "./daemon-lane.js";
 import { type RemoteDormancy, runnersUsed } from "./dormant.js";
-import { dormantFacts, stackDormantMachine } from "./dormant-line.js";
+import { dormantLine, stackDormantMachine } from "./dormant-line.js";
 import { HEARTBEAT_MS, ownerOf } from "./lease.js";
 import { LEASE_RETRY_MS, LeaseWatch, Passes, poolHasRoom, retryTimer } from "./lease-wait.js";
 import {
@@ -39,9 +39,7 @@ import {
   poolNames,
   REMOTE_POOL_TOPIC,
   REMOTE_SUMMARY_TOPIC,
-  type RemoteFacts,
   type StackState,
-  stackFacts,
   stackSummaryLine,
 } from "./summary.js";
 
@@ -86,7 +84,7 @@ import {
 /** What `createPoolRouter` needs beside the stack. */
 export interface PoolRouterOptions {
   readonly options: DaemonRemoteOptions;
-  readonly say: (text: string, topic?: string, facts?: RemoteFacts) => void;
+  readonly say: (text: string, topic?: string) => void;
   /** The repository's key in `remote.json`. */
   readonly key: string;
   readonly stack: RemoteStack;
@@ -184,9 +182,11 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       state.kind === "dormant"
         ? stackDormantMachine(options.machineRecords, router.key, stack)
         : null;
-    const facts =
-      machine === null ? stackFacts(state, names, passed) : dormantFacts("stack", machine, names);
-    say(facts.line, REMOTE_SUMMARY_TOPIC, facts);
+    const line =
+      machine === null
+        ? stackSummaryLine(state, names, passed)
+        : `${dormantLine("stack", machine)} (${names})`;
+    say(line, REMOTE_SUMMARY_TOPIC);
   };
   /** D23.1: the bound pool's name beside the summary; empty when bound to none. */
   const tellPool = (pool: string | null) => say(pool ?? "", REMOTE_POOL_TOPIC);
@@ -254,9 +254,9 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
     remote = router.poolRemote({
       lane: pool,
       dormancy: poolDormancy(() => binding !== null && binding.remote === remote),
-      summary: (line, facts) => {
+      summary: (line) => {
         if (binding === null || binding.remote !== remote) return;
-        state = { kind: "remote", pool: name, line, ...(facts === undefined ? {} : { facts }) };
+        state = { kind: "remote", pool: name, line };
         summarize();
       },
       // D20.8: a reach that finds the pool full goes by `whenFull`; "wait" leaves it not run for now.

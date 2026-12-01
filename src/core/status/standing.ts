@@ -1,7 +1,6 @@
 import { readPolicy } from "../daemon/policy.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { hostLoad } from "../retry/load.js";
-import type { RemoteFacts } from "../runner-host/remote/summary.js";
 import { claimBoundMs } from "../scheduler/claims.js";
 import { publishedPoolWaits } from "../scheduler/pool-wait.js";
 import { publishedBatches } from "../scheduler/promotions-row.js";
@@ -39,7 +38,7 @@ import type { RunRecord, TestFileKeyRecord } from "../types/store-records.js";
 import { readHolds } from "./holds.js";
 import { claimantOf, liveStartedAt, openRuns, openRunsOf } from "./open-runs.js";
 import { overrunOf } from "./overrun-facts.js";
-import { readRemoteFacts, unboundNotRun } from "./remote-status.js";
+import { readRemoteSummary, unboundNotRun } from "./remote-status.js";
 import { retriedRuns } from "./retried.js";
 import { slowSlotOf } from "./slot-holders.js";
 import { type Facts, once, setupsOf, unknownStanding } from "./standing-facts.js";
@@ -127,8 +126,6 @@ export interface WorktreeReads {
   readonly slowSlot?: SlowSlotHolders | null;
   /** `readHolds`'s; read here when absent (row 011-73). */
   readonly holds?: readonly StatusHold[];
-  /** `readRemoteFacts`'s, read once for the snapshot so a named wait avoids re-parsing `remote` (row 026-82). */
-  readonly remoteFacts?: RemoteFacts | undefined;
 }
 
 /**
@@ -179,7 +176,7 @@ export function standingsOf(
   const alive = daemon.state === "alive";
   // Row 011-73 (C9, C15): while on hold no tier starts, so a queued file waits for the hold.
   const hold = (reads?.holds ?? readHolds(store, worktree, daemon, now))[0];
-  const unboundOf = once(() => unboundNotRun(readRemoteFacts(store, worktreeId)));
+  const unboundOf = once(() => unboundNotRun(readRemoteSummary(store, worktreeId)));
   const slot = once(() =>
     reads?.slowSlot === undefined
       ? slowSlotOf(store, worktreeId, root, header, alive, now)

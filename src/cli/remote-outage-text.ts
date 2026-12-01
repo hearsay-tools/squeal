@@ -1,6 +1,6 @@
 import { testFileId } from "../core/keys/reverse-index.js";
 import { outageOf as notRunOutage } from "../core/not-run.js";
-import { type RemoteFacts, storedFacts } from "../core/runner-host/remote/summary.js";
+import { type RemoteFacts, summaryFacts } from "../core/runner-host/remote/summary.js";
 import { readUnknownFiles } from "../core/scheduler/unknown-files.js";
 import { readHeader } from "../core/state/header.js";
 import { readRemoteFacts, readStatusDaemonNotes } from "../core/status/remote-status.js";
@@ -84,7 +84,8 @@ const DOWN = new Set(["unreachable", "refused", "not connected"]);
  * files only while they are not listed and the remote plans them.
  */
 export function outageOf(evidence: OutageEvidence): RemoteOutage | null {
-  const facts = factsOf(evidence.summary);
+  const facts =
+    typeof evidence.summary === "string" ? summaryFacts(evidence.summary) : evidence.summary;
   const summary = summaryState(facts);
   if (facts !== undefined && summary === null) return null;
   const direct = [
@@ -102,7 +103,7 @@ export function outageOf(evidence: OutageEvidence): RemoteOutage | null {
   const down = summary as RemoteOutage;
   const lanes = evidence.notes
     .filter((n) => n.topic === "remote-lane" || n.topic?.startsWith("remote-lane:") === true)
-    .map((n) => laneNoteOutage(n))
+    .map((n) => laneNoteOutage(n.text))
     .filter((n) => n !== undefined);
   const listings = evidence.notes
     .filter((n) => n.text.startsWith(LISTING_FAILED) && n.notRun != null)
@@ -146,10 +147,9 @@ export function snapshotOutage(
   s: Pick<StatusSnapshot, "remote" | "listingFailedNotRun" | "daemonNotes">,
   reasons: readonly (NotRunReason | null | undefined)[],
   unlisted = false,
-  remoteFacts?: RemoteFacts,
 ): RemoteOutage | null {
   return outageOf({
-    summary: factsFor(s.remote, remoteFacts),
+    summary: s.remote === undefined ? undefined : summaryFacts(s.remote),
     notes: s.daemonNotes,
     listingFailed: s.listingFailedNotRun,
     reasons: reasons.filter((r): r is NotRunReason => r != null),
@@ -325,7 +325,6 @@ export function waitOutage(wait: EndedNamed): RemoteOutage | null {
     wait.result,
     held.map((f) => f.unknown?.notRun ?? listed.get(testFileId(f.testFile))),
     unlisted,
-    wait.remoteFacts,
   );
 }
 
@@ -345,7 +344,9 @@ export function namedRemoteLines(wait: EndedNamed, command: string): string[] {
  * loss, the state now, and `retry`, whose runner call asks it again.
  */
 function healedLines(wait: EndedNamed, command: string): string[] {
-  const now = summaryState(factsFor(wait.result.remote, wait.remoteFacts));
+  const now = summaryState(
+    wait.result.remote === undefined ? undefined : summaryFacts(wait.result.remote),
+  );
   if (now === null || DOWN.has(now.state)) return [];
   const listed = new Map(
     (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.notRun]),
@@ -384,25 +385,14 @@ function toRemoteOutage(reason: NotRunReason): RemoteOutage | null {
 }
 
 /**
- * The lane's status note: from its stored `laneDown` value when present, else
- * parsed from its text (`remote X refused: why; 3 files not run`, `remote X
- * unreachable since T (why); running here`). `undefined`: not such a note;
- * `outage` `null`: its files run here (`whenLost: "local"`).
+ * The lane's status note: `remote X refused: why; 3 files not run`, `remote X
+ * unreachable since T (why); running here`, with its remote. `undefined`:
+ * not such a note; `outage` `null`: its files run here (`whenLost: "local"`).
  */
 function laneNoteOutage(
-  note: Pick<DaemonNote, "text" | "laneDown">,
+  text: string,
 ): { readonly remote: string; readonly outage: RemoteOutage | null } | undefined {
-  if (note.laneDown !== undefined) {
-    const { remote, state, why, since, whenLost } = note.laneDown;
-    if (whenLost === "local") return { remote, outage: null };
-    return {
-      remote,
-      outage: { remote, state, reason: why, since },
-    };
-  }
-  const m = /^remote (\S+) (?:refused: (.*)|unreachable since (\S+) \((.*)\)); (.+)$/.exec(
-    note.text,
-  );
+  const m = /^remote (\S+) (?:refused: (.*)|unreachable since (\S+) \((.*)\)); (.+)$/.exec(text);
   if (m === null) return undefined;
   const [, at, refusal, since, why, then] = m;
   const remote = at as string;
@@ -416,14 +406,6 @@ function laneNoteOutage(
       since: since ?? null,
     },
   };
-}
-
-function factsOf(summary: RemoteFacts | string | undefined): RemoteFacts | undefined {
-  return typeof summary === "string" ? storedFacts(undefined, summary) : summary;
-}
-
-function factsFor(line: string | undefined, facts?: RemoteFacts): RemoteFacts | undefined {
-  return line === undefined ? undefined : storedFacts(facts, line);
 }
 
 /** The summary's remote and its state, with the reason it gives; `null` when it names no state. */

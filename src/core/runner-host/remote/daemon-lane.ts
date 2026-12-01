@@ -6,14 +6,13 @@ import { worktreeIdOfRealPath } from "../../fs/git-layout.js";
 import { readObjectFormat } from "../../hash/git-index.js";
 import { coreEnvironmentInputs } from "../../keys/environment.js";
 import { runnerKeyingDeferred } from "../../scheduler/deferred-keying.js";
-import { idleReleasedFacts } from "../../status/remote-status.js";
+import { idleReleasedLine } from "../../status/remote-status.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { RemoteSleepOutcome } from "../../types/daemon.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
 import type { Policy } from "../../types/policy.js";
 import { BESIDE_LANE_PREFIX, isSlowLane, type RunnerAdapter } from "../../types/runner.js";
 import { RUNNER_KINDS } from "../../types/runner-kinds.js";
-import type { LaneDown } from "../../types/scheduler.js";
 import type { MetaRepo } from "../../types/store.js";
 import type { RunnerHostLaunch } from "../channel.js";
 import type { HostAdapterOptions, HostPolicy } from "../protocol.js";
@@ -22,7 +21,7 @@ import { startRemoteHost } from "./connect.js";
 import { sharedOf } from "./coverage.js";
 import { probeDisk } from "./disk-check.js";
 import { type RemoteDormancy, remoteDormancy } from "./dormant.js";
-import { dormantFacts, dormantMachine } from "./dormant-line.js";
+import { dormantLine, dormantMachine } from "./dormant-line.js";
 import { type RemoteLaneOptions, type RemoteLaneRunner, withRemoteLane } from "./lane.js";
 import type { ProvenObserved } from "./lane-proof.js";
 import { tiersText } from "./lane-tiers.js";
@@ -45,10 +44,9 @@ import {
 import type { CarriedSlot } from "./share-lease.js";
 import {
   DORMANT_TEXT as DORMANT,
-  laneFacts,
   REMOTE_POOL_TOPIC,
   REMOTE_SUMMARY_TOPIC,
-  type RemoteFacts,
+  remoteSummaryLine,
 } from "./summary.js";
 
 /*
@@ -129,7 +127,7 @@ export interface DaemonRemoteOptions {
   /** The daemon's own launch: its CLI names the bundle a remote gets. */
   readonly launch: RunnerHostLaunch | undefined;
   readonly policy: () => Policy;
-  readonly note: (text: string, topic: string, facts?: RemoteFacts, laneDown?: LaneDown) => void;
+  readonly note: (text: string, topic: string) => void;
   /** The newest note of `topic`, so an unchanged one is not written again. */
   readonly lastNote: (topic: string) => string | undefined;
   readonly log: (text: string) => void;
@@ -310,8 +308,8 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
 
 /** The note writer of `options`: a line the same as the topic's last is not written again. */
 function sayOf(options: DaemonRemoteOptions): Say {
-  return (text, topic = REMOTE_TOPIC, facts, laneDown) => {
-    if (options.lastNote(topic) !== text) options.note(text, topic, facts, laneDown);
+  return (text, topic = REMOTE_TOPIC) => {
+    if (options.lastNote(topic) !== text) options.note(text, topic);
   };
 }
 
@@ -350,14 +348,14 @@ function legacyRemote(
     key,
     lane,
     dormancy,
-    summary: (line, facts) => say(line, REMOTE_SUMMARY_TOPIC, facts),
+    summary: (line) => say(line, REMOTE_SUMMARY_TOPIC),
   });
   pool.summarize();
   return pool;
 }
 
 /** A note writer: `topic` defaults to the runner's own lane's. */
-type Say = (text: string, topic?: string, facts?: RemoteFacts, laneDown?: LaneDown) => void;
+type Say = (text: string, topic?: string) => void;
 
 /** Spec 028 D7.4: no check group selects an ungrouped runner (Jest), so its keying is never deferred. */
 function eagerRunner(options: DaemonRemoteOptions, runner: RemoteRunner): boolean {
@@ -379,8 +377,8 @@ export interface PoolContext {
   readonly key: string;
   readonly lane: RemoteLane & { readonly name?: string };
   readonly dormancy: RemoteDormancy;
-  /** The pool's one summary line each time it changes (D12.1), with its facts (row 026-81). */
-  readonly summary: (line: string, facts?: RemoteFacts) => void;
+  /** The pool's one summary line each time it changes (D12.1). */
+  readonly summary: (line: string) => void;
   /** D20.8: the policy of a run the remote cannot take, read at each use; absent, `lane.whenLost`. */
   readonly whenLost?: () => WhenLost;
   /** D19.5, D19.6: the capped pool's slot, which the machine lease carries. Absent: no cap. */
@@ -423,23 +421,24 @@ export function poolRemote(context: PoolContext): PoolRemote {
   const summarize = () => {
     const reports = [...own].map((l) => l.report());
     if (reports.some((r) => r.state !== "asleep")) idleReleased = null;
-    const facts = dormancy.dormant()
-      ? dormantFacts(lane.provider, dormantMachine(options.machineRecords, context.key, lane))
-      : idleReleased !== null && !released
-        ? idleReleasedFacts(idleReleased)
-        : laneFacts({
-            provider: lane.provider,
-            machine: share.current()?.id ?? lane.target ?? null,
-            lanes: lane.lanes,
-            runners: lane.runners,
-            planning: lane.planning,
-            environmentMode: lane.environmentMode,
-            reports,
-            degradedDisk,
-            released,
-            sleepsOnIdle: share.current()?.capabilities.sleepOnIdle === true,
-          });
-    context.summary(facts.line, facts);
+    context.summary(
+      dormancy.dormant()
+        ? dormantLine(lane.provider, dormantMachine(options.machineRecords, context.key, lane))
+        : idleReleased !== null && !released
+          ? idleReleasedLine(idleReleased)
+          : remoteSummaryLine({
+              provider: lane.provider,
+              machine: share.current()?.id ?? lane.target ?? null,
+              lanes: lane.lanes,
+              runners: lane.runners,
+              planning: lane.planning,
+              environmentMode: lane.environmentMode,
+              reports,
+              degradedDisk,
+              released,
+              sleepsOnIdle: share.current()?.capabilities.sleepOnIdle === true,
+            }),
+    );
   };
   const share = shareMachine({
     lane,
@@ -502,8 +501,8 @@ export function poolRemote(context: PoolContext): PoolRemote {
         ...(context.poolFull === undefined ? {} : { poolFull: context.poolFull }),
         // D14.2: no lane connects while the remote is dormant; the wake connects those that would.
         eager: !lazy && !dormancy.dormant(),
-        status: (text, laneDown) => {
-          say(text, topic, undefined, laneDown);
+        status: (text) => {
+          say(text, topic);
           if (counted) summarize();
         },
         repository: (text) => say(`remote ${target}: ${text}`, REMOTE_REPOSITORY_TOPIC),
@@ -575,7 +574,7 @@ interface LaneContext {
   /** D20.8: why the pool is full now; absent, never full. */
   readonly poolFull?: RemoteLaneOptions["poolFull"];
   readonly eager: boolean;
-  readonly status: (text: string, laneDown?: LaneDown) => void;
+  readonly status: (text: string) => void;
   readonly repository: (text: string) => void;
   /** Spec 026 D13.2: the files kept here for a command the remote lacks. */
   readonly commands: (text: string) => void;

@@ -168,7 +168,6 @@ function readOnce(
     verdict,
     files: readNamedFiles(store, id, root, selection.files, result.daemon, now, hostLoad, reads),
     result,
-    ...(reads.remoteFacts === undefined ? {} : { remoteFacts: reads.remoteFacts }),
     sync: current,
     snapshot: true,
   };

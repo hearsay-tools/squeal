@@ -20,11 +20,7 @@ import type { RunnerHostLaunch } from "../runner-host/channel.js";
 import { bundleRootFor, type ContainerWiring } from "../runner-host/container/index.js";
 import type { DaemonRemote } from "../runner-host/remote/daemon-lane.js";
 import type { PruneOptions } from "../runner-host/remote/prune.js";
-import {
-  REMOTE_POOL_TOPIC,
-  REMOTE_SUMMARY_TOPIC,
-  type RemoteFacts,
-} from "../runner-host/remote/summary.js";
+import { REMOTE_POOL_TOPIC, REMOTE_SUMMARY_TOPIC } from "../runner-host/remote/summary.js";
 import { hostClock } from "../scheduler/clock.js";
 import { readCommandHolds } from "../scheduler/hold-rows.js";
 import type { SlowTierOptions } from "../scheduler/options.js";
@@ -62,7 +58,7 @@ import { DEFAULT_POLICY } from "../types/policy.js";
 import type { RunnerAdapter } from "../types/runner.js";
 import { BESIDE_LANE_PREFIX, SLOW_LANE_PREFIX } from "../types/runner.js";
 import { listedKinds, projectsOf } from "../types/runner-kinds.js";
-import type { LaneDown, NarrowRunOptions, StoppedProcesses } from "../types/scheduler.js";
+import type { NarrowRunOptions, StoppedProcesses } from "../types/scheduler.js";
 import { markScanned } from "./bootstrapped.js";
 import { DaemonWrites, SHUTDOWN_WRITE_MS, within } from "./busy-writes.js";
 import {
@@ -1097,12 +1093,12 @@ class Daemon {
         policy: () => this.#policy,
         // Review 0.1.623 B2: the summary line in its own row, which no other note evicts.
         // Spec 026 D23.1 (row 026-52): the bound pool in its own row beside the summary.
-        note: (text, topic, facts, laneDown) =>
+        note: (text, topic) =>
           topic === REMOTE_SUMMARY_TOPIC
-            ? this.#remoteSummary(text, "summary", facts)
+            ? this.#remoteSummary(text)
             : topic === REMOTE_POOL_TOPIC
               ? this.#remoteSummary(text, "pool")
-              : this.#note(text, undefined, undefined, topic, laneDown),
+              : this.#note(text, undefined, undefined, topic),
         lastNote: (topic) =>
           topic === REMOTE_SUMMARY_TOPIC
             ? readRemoteSummary(store, worktreeId)
@@ -1813,13 +1809,7 @@ class Daemon {
    * (task 001-255); `exitOf`, this daemon's incarnation, on its shutdown's
    * note, so status tells that it left from a death (review wave-13af B1).
    */
-  #note(
-    text: string,
-    stopped?: StoppedProcesses,
-    exitOf?: string,
-    topic?: string,
-    laneDown?: LaneDown,
-  ): void {
+  #note(text: string, stopped?: StoppedProcesses, exitOf?: string, topic?: string): void {
     this.#log(text);
     const revision = this.#loop?.scheduler.status().revision ?? null;
     const note = {
@@ -1827,7 +1817,6 @@ class Daemon {
       ...(stopped === undefined ? {} : { stopped }),
       ...(exitOf === undefined ? {} : { exitOf }),
       ...(topic === undefined ? {} : { topic }),
-      ...(laneDown === undefined ? {} : { laneDown }),
     };
     writeNote(
       this.opened.store,
@@ -1869,14 +1858,11 @@ class Daemon {
    * D23.1 (row 026-52): `pool`, the bound pool's name in its row beside it
    * (`writeRemotePool`).
    */
-  #remoteSummary(text: string, row: "summary" | "pool" = "summary", facts?: RemoteFacts): void {
+  #remoteSummary(text: string, row: "summary" | "pool" = "summary"): void {
     if (text !== "" && row === "summary") this.#log(text);
     try {
-      if (row === "summary") {
-        writeRemoteSummary(this.opened.store, this.opened.worktreeId, text, facts);
-      } else {
-        writeRemotePool(this.opened.store, this.opened.worktreeId, text);
-      }
+      const write = row === "summary" ? writeRemoteSummary : writeRemotePool;
+      write(this.opened.store, this.opened.worktreeId, text);
     } catch (error) {
       this.#log(`could not persist the remote's ${row} (${text}): ${String(error)}`);
     }
