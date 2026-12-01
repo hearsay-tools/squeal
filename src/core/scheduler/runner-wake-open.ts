@@ -56,12 +56,18 @@ export interface WakeOpenHost {
   awaitingInstall(): boolean;
   reinstalled(): boolean;
   policy(): Policy;
-  /** The scheduler's baseline; `ran` is called right after it ends, inside the same call. */
+  /**
+   * The scheduler's baseline; `ran` is called right after it ends, inside
+   * the same call. `live`: `extraChanges` are edits this daemon saw while
+   * it owed the baseline, which ran at the edit had a runner been open
+   * (row 026-95), so `lookup-only` queues their reach.
+   */
   baseline(
     context: SchedulerContext,
     ledger: Ledger,
     extraChanges: ReadonlySet<RelativePath> | undefined,
     ran: () => void,
+    live?: boolean,
   ): Promise<void>;
   recovery(match: (reason: NotRunReason) => boolean): Request<number>;
   track<T>(work: () => Promise<T>): Promise<T>;
@@ -132,13 +138,15 @@ export class RunnerWakeOpen {
     context: SchedulerContext,
     ledger: Ledger,
     extraChanges?: ReadonlySet<RelativePath>,
+    live = false,
   ): Promise<void> {
     // Review 0.1.692 S2: in the baseline's own call, as before the move, with no turn between.
-    return this.host.baseline(context, ledger, extraChanges, () => {
+    const ran = () => {
       this.listedUnproven = false;
       // Review 0.1.616 B1: what an open runner missed before is listed afresh now.
       this.host.gate?.keyed(ALL_RUNNERS);
-    });
+    };
+    return this.host.baseline(context, ledger, extraChanges, ran, live);
   }
 
   /**
@@ -373,7 +381,9 @@ export class RunnerWakeOpen {
     }
     this.baselineOwed = false;
     const changed = this.host.work.forgetOwed();
-    await this.runBaseline(context, ledger, changed);
+    // Row 026-95: with a group at `edit`, the owed paths are edits the dormant remote alone kept
+    // from running, so their reach runs now, under `lookup-only` too; a deferred keying's do not.
+    await this.runBaseline(context, ledger, changed, !this.keyingDeferred());
     return true;
   }
 }

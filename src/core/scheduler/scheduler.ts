@@ -442,8 +442,8 @@ class TierScheduler implements Scheduler {
       awaitingInstall: () => this.#awaitingInstall,
       reinstalled: () => this.#reinstalled,
       policy: () => this.#context?.policy ?? this.options.policy,
-      baseline: (context, ledger, extraChanges, ran) =>
-        this.#baseline(context, ledger, extraChanges, ran),
+      baseline: (context, ledger, extraChanges, ran, live) =>
+        this.#baseline(context, ledger, extraChanges, ran, live === true),
       recovery: (match) => this.#recovery(match),
       track: (work) => this.#wakes.track(work),
       waitForCall: (answer) => this.#wakes.waitFor({ for: "run" }, answer),
@@ -722,10 +722,11 @@ class TierScheduler implements Scheduler {
     ledger: Ledger,
     extraChanges: ReadonlySet<RelativePath> | undefined,
     ran: () => void,
+    live = false,
   ): Promise<void> {
-    if (extraChanges !== undefined && extraChanges.size > 0) {
-      this.#waitChanges.push(extraChanges);
-    }
+    // Row 026-95: live edits stay apart from the paths no runner saw change before the start.
+    const edits = extraChanges !== undefined && extraChanges.size > 0 ? extraChanges : undefined;
+    if (edits !== undefined && !live) this.#waitChanges.push(edits);
     stopWaiting(context);
     const unseen = this.#waitChanges;
     this.#waitChanges = [];
@@ -735,7 +736,8 @@ class TierScheduler implements Scheduler {
       waits === undefined
         ? undefined
         : { sliceMs: this.options.busySliceMs, waits, stopped: () => this.#closed };
-    await baseline(context, ledger, unseen, this.options.resumesRest === true, retry);
+    const liveEdits = live ? edits : undefined;
+    await baseline(context, ledger, unseen, this.options.resumesRest === true, retry, liveEdits);
     // The runner wake's part of a baseline (what was listed is proven; the gate's debt is cleared).
     ran();
   }
