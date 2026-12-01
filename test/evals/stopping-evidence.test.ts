@@ -14,6 +14,8 @@ import type {
   DaemonStopping,
   StatusSnapshot,
 } from "../../src/core/types/status.js";
+import type { FileVerdict } from "../../src/core/types/verdict.js";
+import { resultOf } from "../../src/core/verdict/decide.js";
 import { settled } from "./status-snapshot.js";
 
 // Row 011-34 (011 C9 as amended 2026-10-20): a daemon that stops or hands over validates
@@ -72,6 +74,13 @@ const waited = (daemon: DaemonLiveness, outcome: "timeout" | "no-daemon") =>
   }) as EndedWait;
 const named = (daemon: DaemonLiveness) => {
   const refs = [{ project: "", path: "test/a.test.ts" }];
+  const verdict: FileVerdict = {
+    revision: settled.revision,
+    testFiles: 1,
+    byClass: { current: 0, pending: 1, stale: 0, unknown: 0 },
+    unlisted: false,
+    failures: { tests: 0, testFiles: 0 },
+  };
   return {
     outcome: "no-daemon",
     down: "handoff",
@@ -82,13 +91,8 @@ const named = (daemon: DaemonLiveness) => {
       unmatchedPaths: [],
       paths: refs.map(({ path }) => ({ path, kind: "test-file", selects: 1 })),
     },
-    verdict: {
-      revision: settled.revision,
-      testFiles: 1,
-      byClass: { current: 0, pending: 1, stale: 0, unknown: 0 },
-      unlisted: false,
-      failures: { tests: 0, testFiles: 0 },
-    },
+    verdict,
+    answer: resultOf(verdict, { outcome: "no-daemon", passReached: true, unmatched: 0, notRun: 0 }),
     files: refs.map((testFile) => ({ testFile, state: "pending", verdict: null })),
     sync: { state: "synced", revision: settled.revision, incarnation: null },
     result: snapshot(daemon),
