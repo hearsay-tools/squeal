@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.702";
+  if (true) return "0.1.703";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -9136,10 +9136,10 @@ var init_focused_entries = __esm({
        * run while its deadline holds, joining the file's waiting entry when one
        * came meanwhile; the others go.
        */
-      ended(runId, again2, now) {
+      ended(runId, again3, now) {
         for (const entry4 of this.#entries.filter((e) => e.runId === runId)) {
           this.drop(entry4);
-          if (again2(entry4.id) && entry4.until > now) this.add(entry4.ref, entry4.texts, entry4.until);
+          if (again3(entry4.id) && entry4.until > now) this.add(entry4.ref, entry4.texts, entry4.until);
         }
       }
       clear() {
@@ -12817,12 +12817,12 @@ var init_stability = __esm({
        * record decides before its write, and counts only once the write lands.
        */
       peek(files6) {
-        const again2 = [];
+        const again3 = [];
         const exhausted = [];
         for (const ran of files6) {
-          (this.#keys.get(ran.file.id) === ran.key ? exhausted : again2).push(ran);
+          (this.#keys.get(ran.file.id) === ran.key ? exhausted : again3).push(ran);
         }
-        return { again: again2, exhausted };
+        return { again: again3, exhausted };
       }
       /** `files` were recorded unwithheld: their withholds are no longer in a row. */
       clear(files6) {
@@ -13537,7 +13537,7 @@ function recordOutcome(files6, report4, evidence, facts) {
   const barrier = barredByTouch(report4, free, evidence.touched, growth);
   const withheld2 = facts.withholds(barrier.barred);
   const { startupFailure: _, ...withoutStartup } = barrier.report;
-  const again2 = [
+  const again3 = [
     ...withheld2.again.map(({ file }) => file.id),
     ...facts.unfinished,
     ...held4.map(({ file }) => file.id),
@@ -13547,7 +13547,7 @@ function recordOutcome(files6, report4, evidence, facts) {
   const { installMoved } = facts;
   return {
     report: facts.startupHeld ? withoutStartup : barrier.report,
-    requeue: installMoved || again2.length === 0 ? installMoved : new Set(again2),
+    requeue: installMoved || again3.length === 0 ? installMoved : new Set(again3),
     held: held4,
     free,
     barred: barrier.barred,
@@ -15185,10 +15185,10 @@ var init_escaped = __esm({
       /** Between scans, the members the last read with no mark while young: each read again while it lives. */
       async #readAgain() {
         const orphans2 = this.#orphanMarks;
-        const again2 = [...orphans2.values()].filter((orphan) => orphan.again);
-        if (again2.length === 0) return;
+        const again3 = [...orphans2.values()].filter((orphan) => orphan.again);
+        if (again3.length === 0) return;
         const execed = this.#source.uptime() - TICKS_PER_SECOND / 10;
-        const read7 = again2.map(
+        const read7 = again3.map(
           ({ entry: entry4 }) => statOf(entry4.pid)?.start === entry4.start ? this.#readOrphan(entry4, execed) : { entry: entry4, mark: void 0, again: false }
         );
         for (const orphan of await Promise.all(read7)) orphans2.set(key(orphan.entry), orphan);
@@ -19127,8 +19127,8 @@ function requeueFile(ledger, entry4) {
   const { file, key: key3, forced, recent, catchUp } = entry4;
   if (file.key === null || file.blocked !== null) return;
   const priority = priorityOf(file, NOTHING_CHANGED);
-  const again2 = ledger.staysForced(file, key3, forced);
-  ledger.enqueue(file, priority, again2, recent === true, catchUp === true);
+  const again3 = ledger.staysForced(file, key3, forced);
+  ledger.enqueue(file, priority, again3, recent === true, catchUp === true);
 }
 function recordIncomplete(record2, entry4, decision) {
   const { file, key: key3, forced } = entry4;
@@ -23137,12 +23137,12 @@ var init_seed = __esm({
       #given = 0;
       /** Row 015-64: the checks seeded, and the files left out, which a move into one does not seed. */
       #checks;
-      constructor(files6, again2, counted4 = false, checks = {
+      constructor(files6, again3, counted4 = false, checks = {
         measures: COVERAGE_MEASURES,
         excluded: () => false
       }) {
         this.#files = files6;
-        this.#again = again2;
+        this.#again = again3;
         this.#counted = counted4;
         this.#checks = checks;
         this.#places = new Map(files6.map((f, place2) => [f.path, place2]));
@@ -24023,15 +24023,15 @@ function recover(paths, options) {
   try {
     lock2.exec(`PRAGMA busy_timeout = ${Math.max(busyTimeout(options), 1e4)}`);
     lock2.exec("BEGIN EXCLUSIVE");
-    const again2 = connect(paths, options);
-    if (!("corrupt" in again2)) return again2;
+    const again3 = connect(paths, options);
+    if (!("corrupt" in again3)) return again3;
     const now = options.now ?? Date.now;
     const at2 = now();
     const movedTo = moveAside(paths.database, at2);
     const fresh2 = connect(paths, { ...options, recoverFaults: false });
     if ("corrupt" in fresh2) return { reason: "corrupt", movedTo };
     if (!isStoreOpenFailure(fresh2)) {
-      const note = JSON.stringify({ at: at2, movedTo, reason: again2.corrupt, ...foundBy(again2.mark) });
+      const note = JSON.stringify({ at: at2, movedTo, reason: again3.corrupt, ...foundBy(again3.mark) });
       fresh2.transaction(() => fresh2.meta.set(META_STORE_RECOVERED, note));
     }
     return fresh2;
@@ -70401,9 +70401,9 @@ async function updateCommitReport(context2, ledger) {
       return;
   }
   const from = newest.from ?? null;
-  const again2 = await commitReport(context2, ledger, newest.commit, from, false, newest.revision);
-  if (isFailedReport(again2)) return replaceCommitReport(store.meta, worktreeId, again2);
-  const { waiting: _, ...made } = again2;
+  const again3 = await commitReport(context2, ledger, newest.commit, from, false, newest.revision);
+  if (isFailedReport(again3)) return replaceCommitReport(store.meta, worktreeId, again3);
+  const { waiting: _, ...made } = again3;
   replaceCommitReport(store.meta, worktreeId, { ...made, updated: true });
 }
 async function commitReport(context2, ledger, commit, before5, asks = true, listedAt = ledger.revision.number) {
@@ -72074,10 +72074,10 @@ function recordFocusedTier(context2, ledger, tier, report4, ended2) {
     store.runs.finish(tier.runId, report4.end, now);
     writeFocused(store, worktreeId, runs2);
   });
-  const again2 = new Set(
+  const again3 = new Set(
     runs2.filter((run10) => run10.end === "discarded" || run10.end === "cancelled").map((run10) => testFileId(run10.testFile))
   );
-  ledger.queue.focused.ended(tier.runId, (id) => again2.has(id), now);
+  ledger.queue.focused.ended(tier.runId, (id) => again3.has(id), now);
   return [...moved4].sort();
 }
 function failingFirst(checks) {
@@ -73223,15 +73223,15 @@ function interruptedFiles(context2, ledger, tier, report4, { stopping, runtimeGo
   if (entries3.length === 0) return [];
   const { store, worktreeId } = context2;
   const memory = readInterrupted(store, worktreeId);
-  const again2 = [];
+  const again3 = [];
   for (const { file, key: key3 } of entries3) {
     if (memory.get(file.id)?.key === key3) continue;
     memory.set(file.id, { testFile: file.ref, key: key3 });
-    again2.push(file.id);
+    again3.push(file.id);
   }
   const kept6 = [...memory].filter(([id]) => ledger.files.has(id)).map(([, entry4]) => entry4);
   store.meta.set(interruptedMetaKey(worktreeId), JSON.stringify(kept6));
-  return again2;
+  return again3;
 }
 function readInterrupted(store, worktreeId) {
   const raw = store.meta.get(interruptedMetaKey(worktreeId));
@@ -81302,8 +81302,8 @@ var init_batch_retry = __esm({
             await pass2();
             retry2.ran();
             return;
-          } catch (again2) {
-            const failure2 = toError(again2);
+          } catch (again3) {
+            const failure2 = toError(again3);
             if (retry2.accepts(failure2)) continue;
             retry2.ran();
             this.#onError(failure2);
@@ -89340,7 +89340,7 @@ function createCodePass(options) {
   let wasOff = false;
   let refused = null;
   let running4 = null;
-  let again2 = false;
+  let again3 = false;
   let closed = false;
   let timer = null;
   let soonTimer = null;
@@ -89512,7 +89512,7 @@ function createCodePass(options) {
   };
   const loop = async () => {
     do {
-      again2 = false;
+      again3 = false;
       try {
         await once5();
         lastError = null;
@@ -89528,13 +89528,13 @@ function createCodePass(options) {
       } catch (error) {
         options.onError(error instanceof Error ? error : new Error(String(error)));
       }
-    } while (again2 && !closed);
+    } while (again3 && !closed);
     running4 = null;
   };
   const self = {
     nudge() {
       if (closed) return;
-      if (running4 !== null) again2 = true;
+      if (running4 !== null) again3 = true;
       else running4 = loop();
     },
     soon() {
@@ -91231,7 +91231,7 @@ function createLintPass(options) {
   let refused = null;
   let lastError = null;
   let running4 = null;
-  let again2 = false;
+  let again3 = false;
   let closed = false;
   let timer = null;
   const open8 = (policy) => {
@@ -91283,7 +91283,7 @@ function createLintPass(options) {
     retired = false;
     const opened4 = open8(policy);
     if (opened4 === null) return null;
-    const interrupted = () => again2 || closed;
+    const interrupted = () => again3 || closed;
     const state = {
       tool,
       store: opened4,
@@ -91297,7 +91297,7 @@ function createLintPass(options) {
       recorded: recorded2
     };
     const end2 = await runLintPass(options, state);
-    if (end2.grew) again2 = true;
+    if (end2.grew) again3 = true;
     return end2.wakeAt;
   };
   const wakeAt = (at2) => {
@@ -91315,7 +91315,7 @@ function createLintPass(options) {
   };
   const loop = async () => {
     do {
-      again2 = false;
+      again3 = false;
       let wake = null;
       try {
         wake = await once5();
@@ -91329,13 +91329,13 @@ function createLintPass(options) {
         });
       }
       wakeAt(wake);
-    } while (again2 && !closed);
+    } while (again3 && !closed);
     running4 = null;
   };
   const self = {
     nudge() {
       if (closed) return;
-      if (running4 !== null) again2 = true;
+      if (running4 !== null) again3 = true;
       else running4 = loop();
     },
     idle: () => running4 ?? Promise.resolve(),
@@ -91777,6 +91777,115 @@ var init_not_placed = __esm({
   "src/core/scheduler/placement/not-placed.ts"() {
     "use strict";
     init_not_run();
+  }
+});
+
+// src/core/scheduler/placement/placement.ts
+function createRunPlacement(ports) {
+  const {
+    target,
+    local: localHost,
+    there,
+    route,
+    policy,
+    log,
+    coverage,
+    deferredTo: deferredTo2,
+    withoutFiles: withoutFiles3,
+    recordsWithout: recordsWithout2
+  } = ports;
+  const instead = async (testFiles3, run11, refusal4) => {
+    const full = refusal4 === void 0 && policy.full !== void 0 ? await policy.full().catch(() => null) : null;
+    if (policy.whenLost() === "local") return localHost.run(testFiles3, run11, "here");
+    there.leftNotRun(testFiles3.length);
+    if (full !== null) {
+      const report4 = poolFullRun(target, full);
+      log(`${report4.failure}: ${testFiles3.map((f) => f.path).join(", ")}`);
+      return report4;
+    }
+    const refusalWhy = refusal4 ?? there.refusal();
+    return refusalWhy === null ? remoteUnreachableRun(target) : remoteRefusedRun(target, refusalWhy);
+  };
+  const lostTier = (lost, testFiles3, run11) => {
+    const cancelled2 = run11.signal?.aborted === true || run11.stop?.aborted === true;
+    if (policy.whenLost() === "local" && !cancelled2) return instead(testFiles3, run11);
+    if (policy.whenLost() === "not-run") {
+      there.leftNotRun(testFiles3.length);
+    }
+    return lost;
+  };
+  const kept6 = async (report4, run11, refused) => {
+    there.kept();
+    const failed7 = route.guard(report4);
+    const records = recordsWithout2(there.coverage(report4), failed7);
+    if (records.length > 0) coverage?.(run11.runId, records);
+    if (failed7.length > 0) {
+      log(
+        `remote ${target}: ${failed7.map((f) => f.path).join(", ")} failed there as not a Git repository; running here`
+      );
+    }
+    const proven2 = failed7.length === 0 ? report4 : withoutFiles3(report4, failed7);
+    const refusedFiles = refused?.files ?? [];
+    if (proven2.startupFailure !== void 0) {
+      const later = [...failed7, ...refusedFiles];
+      return later.length === 0 ? proven2 : deferredTo2(proven2, later);
+    }
+    const runLocally = policy.whenLost() === "local";
+    const again3 = runLocally ? [...failed7, ...refusedFiles] : failed7;
+    const ran = again3.length === 0 ? proven2 : merge4([
+      { adapter: { name: `remote ${target}` }, report: proven2 },
+      { adapter: { name: "here" }, report: await localHost.run(again3, run11, "here") }
+    ]);
+    if (refused === void 0 || runLocally) return ran;
+    there.leftNotRun(refusedFiles.length);
+    const refusal4 = remoteRefusedRun(target, refused.refused);
+    log(`${refusal4.failure}: ${refusedFiles.map((f) => f.path).join(", ")}`);
+    return withRemoteRefused(ran, target, refused.refused);
+  };
+  const remoteTier = async (testFiles3, run11) => {
+    const report4 = await there.run(testFiles3, run11);
+    if (report4 === null) return instead(testFiles3, run11);
+    if ("partial" in report4) return kept6(report4.partial, run11, report4);
+    if ("refused" in report4) return instead(testFiles3, run11, report4.refused);
+    if ("cancelled" in report4) return report4.cancelled;
+    if ("lost" in report4) return lostTier(report4.lost, testFiles3, run11);
+    return kept6(report4, run11);
+  };
+  const run10 = async (testFiles3, run11) => {
+    if (!there.takes(run11)) return localHost.direct(testFiles3, run11);
+    await there.refresh();
+    const wait = there.beforeSplit(run11);
+    if (wait !== null) await wait;
+    const split6 = route.split(testFiles3);
+    if (split6.there.length === 0) return localHost.direct(testFiles3, run11);
+    if (split6.here.length === 0) return remoteTier(split6.there, run11);
+    const own2 = await localHost.run(split6.here, run11, "repository");
+    if (run11.stop?.aborted === true) return own2;
+    if (own2.startupFailure !== void 0) return deferredTo2(own2, split6.there);
+    return merge4([
+      { adapter: { name: "here" }, report: own2 },
+      { adapter: { name: `remote ${target}` }, report: await remoteTier(split6.there, run11) }
+    ]);
+  };
+  return { run: run10 };
+}
+var init_placement = __esm({
+  "src/core/scheduler/placement/placement.ts"() {
+    "use strict";
+    init_composite_runner();
+    init_not_placed();
+  }
+});
+
+// src/core/scheduler/placement/retry.ts
+function again2(cause, done) {
+  return done < RETRY[cause];
+}
+var RETRY;
+var init_retry = __esm({
+  "src/core/scheduler/placement/retry.ts"() {
+    "use strict";
+    RETRY = { differs: 2, late: 3, dropped: 1 };
   }
 });
 
@@ -93145,7 +93254,7 @@ function withRemoteLane(options) {
       const onward = next(tally3, remaining, step2);
       remaining = onward.again;
       counted4 += onward.spent ? 1 : 0;
-    } while (remaining.length > 0 && counted4 < 2);
+    } while (remaining.length > 0 && again2("differs", counted4));
     return settled3(host, tally3, remaining, inputs2.all.length);
   };
   const failedToStart = (tally3, { part: part2 }) => {
@@ -93244,8 +93353,8 @@ function withRemoteLane(options) {
       return { differ: raw, observed: reply.observed };
     }
     const observed3 = await keptObservations(reply.observed, raw, options.provenObserved);
-    const kept7 = /* @__PURE__ */ new Set([...expected, ...observed3.flatMap((o) => o.paths)]);
-    return { differ: raw.filter((path) => kept7.has(path)), observed: observed3 };
+    const kept6 = /* @__PURE__ */ new Set([...expected, ...observed3.flatMap((o) => o.paths)]);
+    return { differ: raw.filter((path) => kept6.has(path)), observed: observed3 };
   };
   const splitBy = async (files6, inputs2, reply, differ, observed3) => {
     blobCache.evict(differ);
@@ -93298,8 +93407,8 @@ function withRemoteLane(options) {
         })
       ).finally(end2);
       if (reply.unadmitted !== true) return reply;
-      if (late >= LATE_RUNS) {
-        down(`its machine's grant went back before the run came, ${LATE_RUNS} times`, false, host);
+      if (!again2("late", late)) {
+        down(`its machine's grant went back before the run came, ${RETRY.late} times`, false, host);
         return { lost: lostReport(testFiles3) };
       }
       options.log(
@@ -93345,40 +93454,7 @@ function withRemoteLane(options) {
     const report5 = await here.run(testFiles3, run10);
     return remoteKey ? tagReportCore(report5, localCore()) : report5;
   };
-  const instead = async (testFiles3, run10, refusal4) => {
-    const full = refusal4 === void 0 && options.poolFull !== void 0 ? await options.poolFull().catch(() => null) : null;
-    if (options.whenLost === "local") return runHere(testFiles3, run10, "here");
-    leftNotRun(testFiles3.length);
-    tell();
-    if (full !== null) {
-      const report5 = poolFullRun(target, full);
-      options.log(`${report5.failure}: ${testFiles3.map((f) => f.path).join(", ")}`);
-      return report5;
-    }
-    const refusalWhy = refusal4 ?? (state.kind === "down" && state.refused ? why2 : null);
-    return refusalWhy === null ? remoteUnreachableRun(target) : remoteRefusedRun(target, refusalWhy);
-  };
-  const remoteTier = async (testFiles3, run10) => {
-    remoteRuns++;
-    activity();
-    const wait = options.awaitConnect === true || options.whenLost === "not-run";
-    const report5 = await ready2(wait, cancelOf(run10)).then(
-      (host) => host === CANCELLED2 ? { cancelled: cancelledRun() } : host === null ? null : remoteRun(host, testFiles3, run10)
-    ).then((outcome2) => {
-      if (outcome2 === null || !("lost" in outcome2)) return outcome2;
-      return droppedOnce(outcome2.lost, run10) ? reconnectOnce(outcome2, testFiles3, run10) : outcome2;
-    }).finally(() => {
-      remoteRuns--;
-      activity();
-    });
-    if (report5 === null) return instead(testFiles3, run10);
-    if ("partial" in report5) return kept6(report5.partial, run10, report5);
-    if ("refused" in report5) return instead(testFiles3, run10, report5.refused);
-    if ("cancelled" in report5) return report5.cancelled;
-    if ("lost" in report5) return lostTier(report5.lost, testFiles3, run10);
-    return kept6(report5, run10);
-  };
-  const droppedOnce = (lost, run10) => options.whenLost === "not-run" && lost.end !== "timed-out" && run10.signal?.aborted !== true && run10.stop?.aborted !== true && !closed && options.ending?.() !== true && options.exitSignal?.aborted !== true;
+  const droppedOnce = (lost, run10) => again2("dropped", 0) && options.whenLost === "not-run" && lost.end !== "timed-out" && run10.signal?.aborted !== true && run10.stop?.aborted !== true && !closed && options.ending?.() !== true && options.exitSignal?.aborted !== true;
   const reconnectOnce = async (lost, testFiles3, run10) => {
     options.log(
       `remote ${target}: connection dropped (${why2}); reconnecting once before giving up`
@@ -93389,45 +93465,6 @@ function withRemoteLane(options) {
     const host = await reach2(true, cancel2);
     if (host === CANCELLED2 || host === null) return lost;
     return remoteRun(host, testFiles3, run10);
-  };
-  const lostTier = (lost, testFiles3, run10) => {
-    const cancelled2 = run10.signal?.aborted === true || run10.stop?.aborted === true;
-    if (options.whenLost === "local" && !cancelled2) return instead(testFiles3, run10);
-    if (options.whenLost === "not-run") {
-      leftNotRun(testFiles3.length);
-      tell();
-    }
-    return lost;
-  };
-  const kept6 = async (report5, run10, refused) => {
-    failures = 0;
-    notRun = 0;
-    const failed7 = route.guard(report5);
-    const records = recordsWithout(coverageOf4.get(report5) ?? [], failed7);
-    if (records.length > 0) options.remoteCoverage?.(run10.runId, records);
-    if (failed7.length > 0) {
-      options.log(
-        `remote ${target}: ${failed7.map((f) => f.path).join(", ")} failed there as not a Git repository; running here`
-      );
-    }
-    const proven3 = failed7.length === 0 ? report5 : withoutFiles2(report5, failed7);
-    const refusedFiles = refused?.files ?? [];
-    if (proven3.startupFailure !== void 0) {
-      const later = [...failed7, ...refusedFiles];
-      return later.length === 0 ? proven3 : deferredTo(proven3, later);
-    }
-    const local4 = options.whenLost === "local";
-    const again2 = local4 ? [...failed7, ...refusedFiles] : failed7;
-    const ran = again2.length === 0 ? proven3 : merge4([
-      { adapter: { name: `remote ${target}` }, report: proven3 },
-      { adapter: { name: "here" }, report: await runHere(again2, run10, "here") }
-    ]);
-    if (refused === void 0 || local4) return ran;
-    leftNotRun(refusedFiles.length);
-    tell();
-    const refusal4 = remoteRefusedRun(target, refused.refused);
-    options.log(`${refusal4.failure}: ${refusedFiles.map((f) => f.path).join(", ")}`);
-    return withRemoteRefused(ran, target, refused.refused);
   };
   const report4 = () => {
     const machine = remoteKey && remoteCore !== null ? { machine: machineText(remoteCore) } : {};
@@ -93484,12 +93521,12 @@ function withRemoteLane(options) {
     const ours = () => opened4 ? here.invalidate(paths) : Promise.resolve(NOTHING);
     if (host === null || runnerHostGone(host.adapter)) return ours();
     const end2 = begin2();
-    const there = await sendPending(host).catch((error) => {
+    const there2 = await sendPending(host).catch((error) => {
       if (!runnerHostGone(host.adapter)) throw error;
       ended2(host);
       return NOTHING;
     }).finally(end2);
-    const projects2 = /* @__PURE__ */ new Set([...there.recreatedProjects, ...(await ours()).recreatedProjects]);
+    const projects2 = /* @__PURE__ */ new Set([...there2.recreatedProjects, ...(await ours()).recreatedProjects]);
     return { recreatedProjects: [...projects2].sort() };
   };
   const planning = remotePlans ? remotePlanning({
@@ -93510,6 +93547,71 @@ function withRemoteLane(options) {
       hadOutage = true;
     }
   }) : null;
+  const localHost = {
+    direct: runDirect,
+    run: runHere
+  };
+  const there = {
+    takes: (run10) => goesRemote(run10, tiers),
+    refresh: refreshRepository,
+    /** What `run` awaits before its split; `null`: nothing. */
+    beforeSplit: (run10) => {
+      const waits2 = options.awaitConnect === true || options.whenLost === "not-run";
+      const commands2 = state.kind === "ready" ? null : commandRoute2();
+      if (waits2 && commands2 !== null && commands2.globs.length > 0) {
+        return ready2(true, cancelOf(run10));
+      }
+      if (commands2?.provisional === true) {
+        return reach2(false);
+      }
+      return null;
+    },
+    /** Ready, run, reconnect once: today's chain in `remoteTier` up to its `.finally`; not async. */
+    run: (testFiles3, run10) => {
+      remoteRuns++;
+      activity();
+      const wait = options.awaitConnect === true || options.whenLost === "not-run";
+      return ready2(wait, cancelOf(run10)).then(
+        (host) => host === CANCELLED2 ? { cancelled: cancelledRun() } : host === null ? null : remoteRun(host, testFiles3, run10)
+      ).then((outcome2) => {
+        if (outcome2 === null || !("lost" in outcome2)) return outcome2;
+        return droppedOnce(outcome2.lost, run10) ? reconnectOnce(outcome2, testFiles3, run10) : outcome2;
+      }).finally(() => {
+        remoteRuns--;
+        activity();
+      });
+    },
+    /** The reason a reachable remote refused, from the lane's state; `null`: not refused. */
+    refusal: () => state.kind === "down" && state.refused ? why2 : null,
+    /** A proven report was kept: the counters reset. */
+    kept: () => {
+      failures = 0;
+      notRun = 0;
+    },
+    /** `count` files left not run, and status told. */
+    leftNotRun: (count5) => {
+      leftNotRun(count5);
+      tell();
+    },
+    /** D9: the coverage records recorded for a proven remote report. */
+    coverage: (report5) => coverageOf4.get(report5) ?? []
+  };
+  const policy = {
+    whenLost: () => options.whenLost,
+    full: options.poolFull
+  };
+  const placement = createRunPlacement({
+    target,
+    local: localHost,
+    there,
+    route,
+    policy,
+    log: options.log,
+    coverage: options.remoteCoverage,
+    deferredTo,
+    withoutFiles: withoutFiles2,
+    recordsWithout
+  });
   if (options.eager !== false) connect2();
   const connectNow = () => {
     if (!tried && !closed) connect2();
@@ -93550,28 +93652,7 @@ function withRemoteLane(options) {
       const envs = await local3.environment();
       return remoteKey && remoteCore !== null ? attachRemoteCore(envs, remoteCore) : envs;
     },
-    async run(testFiles3, run10) {
-      if (!goesRemote(run10, tiers)) return runDirect(testFiles3, run10);
-      await refreshRepository();
-      const waits2 = options.awaitConnect === true || options.whenLost === "not-run";
-      const commands2 = state.kind === "ready" ? null : commandRoute2();
-      if (waits2 && commands2 !== null && commands2.globs.length > 0) {
-        await ready2(true, cancelOf(run10));
-      } else if (commands2?.provisional === true) {
-        await reach2(false);
-      }
-      const split6 = route.split(testFiles3);
-      const { there } = split6;
-      if (there.length === 0) return runDirect(testFiles3, run10);
-      if (split6.here.length === 0) return remoteTier(there, run10);
-      const own2 = await runHere(split6.here, run10, "repository");
-      if (run10.stop?.aborted === true) return own2;
-      if (own2.startupFailure !== void 0) return deferredTo(own2, there);
-      return merge4([
-        { adapter: { name: "here" }, report: own2 },
-        { adapter: { name: `remote ${target}` }, report: await remoteTier(there, run10) }
-      ]);
-    },
+    run: placement.run,
     busy: busy2,
     report: report4,
     async sleep(machineSleep) {
@@ -93624,14 +93705,15 @@ function stripped(report4) {
   } = report4;
   return rest2;
 }
-var BACKOFF_MS2, NOTHING, NO_LEASE, LATE_RUNS, CANCELLED2;
+var BACKOFF_MS2, NOTHING, NO_LEASE, CANCELLED2;
 var init_lane = __esm({
   "src/core/runner-host/remote/lane.ts"() {
     "use strict";
-    init_composite_runner();
     init_environment();
     init_reverse_index();
     init_not_placed();
+    init_placement();
+    init_retry();
     init_proxy();
     init_admission2();
     init_blob_cache();
@@ -93650,7 +93732,6 @@ var init_lane = __esm({
     NOTHING = { recreatedProjects: [] };
     NO_LEASE = Promise.resolve(() => {
     });
-    LATE_RUNS = 3;
     CANCELLED2 = /* @__PURE__ */ Symbol("cancelled");
   }
 });
@@ -95820,11 +95901,11 @@ var init_reader = __esm({
         const start2 = await this.#live((signal4) => startPoint(root, head2, upstream, signal4));
         if (start2 === null) return;
         const key3 = `${prefix} ${start2}`;
-        const again2 = this.#looks.takeDue(key3);
-        if (key3 === this.#start && !again2) return;
+        const again3 = this.#looks.takeDue(key3);
+        if (key3 === this.#start && !again3) return;
         if (key3 !== this.#start) this.#looks.stop();
         this.#start = key3;
-        if (again2 && this.#expired({ prefix, start: start2, key: key3, again: again2 }, upstream.remote)) return;
+        if (again3 && this.#expired({ prefix, start: start2, key: key3, again: again3 }, upstream.remote)) return;
         const candidates2 = await this.#live((signal4) => firstParents(root, start2, signal4));
         const imports2 = listImports(this.o.store);
         const held4 = new Set(imports2.map((i3) => i3.header.commit));
@@ -95835,8 +95916,8 @@ var init_reader = __esm({
           writeSquealMismatch(this.o.store, this.o.worktreeId, null);
         }
         const last = triedHere(this.o.store, this.o.worktreeId, imports2, candidates2, nearestHeld);
-        const tried = candidates2.slice(0, again2 ? Math.min(last, 1) : last);
-        if (tried.length > 0) await this.#fromRemote({ prefix, start: start2, key: key3, again: again2 }, upstream, tried);
+        const tried = candidates2.slice(0, again3 ? Math.min(last, 1) : last);
+        if (tried.length > 0) await this.#fromRemote({ prefix, start: start2, key: key3, again: again3 }, upstream, tried);
       }
       /** Lists the remote, then takes the nearest export of `tried` it lists. */
       async #fromRemote(look, upstream, tried) {
@@ -107004,14 +107085,14 @@ var WAIT_AGAIN_MS = 6e4;
 var WAITED = /* @__PURE__ */ new Set(["lapsed", "unsynced", "unlisted", "pending"]);
 function waitAgainText(wait, result, command) {
   if (result.result !== "none") return "";
-  const again2 = wait.snapshot === true ? "wait" : "wait again";
+  const again3 = wait.snapshot === true ? "wait" : "wait again";
   if (result.reason === "no-daemon") {
-    return `. For the verdict, ${again2} once a daemon runs: \`${waitAgainCommand(wait, command)}\``;
+    return `. For the verdict, ${again3} once a daemon runs: \`${waitAgainCommand(wait, command)}\``;
   }
   if (!WAITED.has(result.reason)) return "";
   const pending = wait.files.filter((f) => f.state === "pending");
   if (pending.length > 0 && pending.every((f) => f.standing?.kind === "remote-unbound")) return "";
-  return `. A later pass is not reported. A failure arrives with a later tool call. For the verdict, ${again2}: \`${waitAgainCommand(wait, command)}\``;
+  return `. A later pass is not reported. A failure arrives with a later tool call. For the verdict, ${again3}: \`${waitAgainCommand(wait, command)}\``;
 }
 function waitAgainCommand(wait, command) {
   const ms2 = wait.snapshot === true ? WAIT_AGAIN_MS : wait.timeoutMs ?? WAIT_AGAIN_MS;
@@ -113688,13 +113769,13 @@ function overloadedOf(files6, report4, load, leftMs) {
 }
 function afterRetry(files6, ran, overloaded, rerun) {
   if (rerun === null) return [...ran];
-  const again2 = new Map(overloaded.files.map((ref3, i3) => [testFileId(ref3), rerun[i3]]));
+  const again3 = new Map(overloaded.files.map((ref3, i3) => [testFileId(ref3), rerun[i3]]));
   const { oneMinute, cpus: cpus3 } = overloaded.load;
   const load = Math.round(oneMinute * 100) / 100;
   return ran.map((first2, i3) => {
     const id = testFileId(files6[i3] ?? { project: "", path: first2.path });
-    if (!again2.has(id)) return first2;
-    const second = again2.get(id);
+    if (!again3.has(id)) return first2;
+    const second = again3.get(id);
     if (second?.completed !== true) {
       return { ...first2, retried: { load, cpus: cpus3, outcome: "not-finished" } };
     }
@@ -115182,13 +115263,13 @@ async function runLanes2(runs2, context2) {
   const ended2 = [];
   first2.forEach((chunks2, i3) => {
     const rerun = reruns[i3] ?? null;
-    const again3 = rerun?.report == null ? null : rerun.ran;
+    const again4 = rerun?.report == null ? null : rerun.ran;
     let at2 = 0;
     for (const run10 of chunks2) {
       const { overloaded } = run10;
       if (overloaded === void 0) testFiles3.push(...run10.ran);
       else {
-        const own2 = again3?.slice(at2, at2 + overloaded.files.length) ?? null;
+        const own2 = again4?.slice(at2, at2 + overloaded.files.length) ?? null;
         at2 += overloaded.files.length;
         testFiles3.push(...afterRetry(run10.files, run10.ran, overloaded, own2));
       }
@@ -115200,15 +115281,15 @@ async function runLanes2(runs2, context2) {
     ended2.push(rerun);
     timedOut ||= rerun.report.end === "timed-out";
   });
-  const again2 = await Promise.all(
+  const again3 = await Promise.all(
     storedRuns.map((r) => runOne(r.planned, r.files, context2, STORED))
   );
-  for (const run10 of again2.filter((r) => r.report !== null)) {
+  for (const run10 of again3.filter((r) => r.report !== null)) {
     ended2.push(run10);
     timedOut ||= run10.report?.end === "timed-out";
   }
   return {
-    testFiles: afterStoredRerun(testFiles3, context2.known, again2),
+    testFiles: afterStoredRerun(testFiles3, context2.known, again3),
     prepares,
     ended: ended2,
     timedOut
@@ -115450,14 +115531,14 @@ async function summarize(picked, changed2, context2) {
     const of = picked.filter((p) => p.kind === runner);
     const selected2 = of.flatMap((p) => p.run);
     const from = (where3) => selected2.filter((ref3) => !runsHere(known4, ref3) && known4.get(ref3)?.from === where3).length;
-    const again2 = selected2.filter((ref3) => known4.get(ref3)?.storedRerun !== void 0).length;
+    const again3 = selected2.filter((ref3) => known4.get(ref3)?.storedRerun !== void 0).length;
     const declared = new Set(of.flatMap((p) => p.byInputs ?? []).map(testFileId));
     const byInputs = selected2.filter((ref3) => declared.has(testFileId(ref3))).map((r) => r.path);
     return {
       runner,
       files: selected2.length,
       run: selected2.filter((ref3) => runsHere(known4, ref3)).length,
-      ...again2 === 0 ? {} : { storedRerun: again2 },
+      ...again3 === 0 ? {} : { storedRerun: again3 },
       known: { store: from("store"), parts: from("parts") },
       groups: byGroup(context2.scope, runner, selected2),
       ...byInputs.length === 0 ? {} : { byInputs: [...new Set(byInputs)].sort(compare) }
@@ -117228,8 +117309,8 @@ var NotKept = class {
       const one = files6.length === 1;
       const behind2 = paths.size === 0 ? "" : ` (${listPaths([...paths].sort(compare), NAMED4)})`;
       const named4 = listPaths([...files6].sort(compare), NAMED4);
-      const again2 = `the next run will run ${one ? "it" : "them"} again`;
-      return `${notKept(files6.length)}, because ${phrase(kind, one, reason3)}${behind2}: ${named4}; ${again2}`;
+      const again3 = `the next run will run ${one ? "it" : "them"} again`;
+      return `${notKept(files6.length)}, because ${phrase(kind, one, reason3)}${behind2}: ${named4}; ${again3}`;
     });
     this.#kinds.clear();
     return lines;
@@ -117579,13 +117660,13 @@ function openStored(options) {
       const keyer2 = await keyerOf();
       const found4 = /* @__PURE__ */ new Map();
       const runs2 = /* @__PURE__ */ new Map();
-      const again2 = /* @__PURE__ */ new Map();
+      const again3 = /* @__PURE__ */ new Map();
       for (const [ref3, at2] of await keyer2.keyed(files6)) {
         const evidence = evidenceAt(stores, runner, ref3, at2);
         if (evidence === null) runs2.set(ref3, at2.key);
         else if (options.rerunFailures === true && evidence.failed.length > 0) {
           found4.set(ref3, { ...evidence, storedRerun: { outcome: "not-finished" } });
-          again2.set(ref3, at2.key);
+          again3.set(ref3, at2.key);
         } else found4.set(ref3, evidence);
       }
       const runtime = {
@@ -117597,7 +117678,7 @@ function openStored(options) {
       const store = stores.main;
       const revisions = store === void 0 ? {} : { revisions: { store, worktreeId } };
       keeper3.expect(runner, keyer2.keys, keyer2.hasher, runs2, { runtime, ...revisions });
-      keeper3.expect(runner, keyer2.keys, keyer2.hasher, again2, { runtime, ...revisions });
+      keeper3.expect(runner, keyer2.keys, keyer2.hasher, again3, { runtime, ...revisions });
       return found4;
     } catch (error) {
       return unread(runner, error instanceof Error ? error.message : String(error));
@@ -118490,8 +118571,8 @@ function runnerLine(selection) {
   if (files6 === 0) return `${name3}: no test file to run`;
   const byGroup3 = groups3.length === 0 ? "" : ` (${groups3.map((g2) => `${g2.name} ${g2.files}`).join(", ")})`;
   const declared = byInputsText(selection.byInputs ?? []);
-  const again2 = selection.storedRerun ?? 0;
-  const rerun = again2 === 0 ? "" : ` (${again2} once more after a stored failure)`;
+  const again3 = selection.storedRerun ?? 0;
+  const rerun = again3 === 0 ? "" : ` (${again3} once more after a stored failure)`;
   if (run10 === files6) {
     return `${name3}: ${plural(files6, "test file")} to run${byGroup3}${rerun}${declared}`;
   }
@@ -129920,9 +130001,9 @@ ${USAGE5}`);
   if ("not" in begun) {
     if (begun.not !== "none") {
       const command = parsed4.command.join(" ");
-      const again2 = begun.not === "busy" ? "; run it again" : "";
+      const again3 = begun.not === "busy" ? "; run it again" : "";
       io.stderr(
-        `squeal hold: nothing is on hold and \`${command}\` did not start: ${begun.why}${again2}
+        `squeal hold: nothing is on hold and \`${command}\` did not start: ${begun.why}${again3}
 `
       );
       return HOLD_NOT_STARTED;
@@ -134182,8 +134263,8 @@ function andList(words) {
   return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
 function deadlineText(root, answer4, yourself) {
-  const again2 = `wait again with squeal run ${shellWord(answer4.group)} --wait`;
-  const next = yourself === null ? again2 : `${again2}, or ${yourself}`;
+  const again3 = `wait again with squeal run ${shellWord(answer4.group)} --wait`;
+  const next = yourself === null ? again3 : `${again3}, or ${yourself}`;
   const held4 = holderText(answer4.holder, heartbeatSilence(root));
   return `the deadline passed before the daemon took request ${answer4.requestId}; ${held4}. The request stays pending: ${next}.`;
 }
@@ -136606,16 +136687,16 @@ async function startCommand(args2, io, bounds = STOP_BOUNDS, busyBoundMs, spawnW
   return 0;
 }
 async function endStops(root, io, busyBoundMs) {
-  const again2 = `nothing started: run \`${statusCommand(io.env ?? process.env)} start\` again`;
+  const again3 = `nothing started: run \`${statusCommand(io.env ?? process.env)} start\` again`;
   const cleared = await clearStoppedMark(root, busyBoundMs);
   if (cleared !== null) {
-    io.stderr(`squeal: could not clear the stop mark: ${cleared}; ${again2}
+    io.stderr(`squeal: could not clear the stop mark: ${cleared}; ${again3}
 `);
     return false;
   }
   const holds5 = await endCommandHolds(root, busyBoundMs);
   if (!Array.isArray(holds5)) {
-    io.stderr(`squeal: could not end the command holds: ${holds5.why}; ${again2}
+    io.stderr(`squeal: could not end the command holds: ${holds5.why}; ${again3}
 `);
     return false;
   }
@@ -143202,7 +143283,7 @@ async function readWindow2(o) {
   const live = discovery.daemons.filter(
     (d) => second.table.get(d.row.pid)?.startTicks === d.row.startTicks
   );
-  const again2 = readWork(source2, second.table, live);
+  const again3 = readWork(source2, second.table, live);
   const model = {
     now,
     places,
@@ -143212,8 +143293,8 @@ async function readWindow2(o) {
     first: { sample: first2, work: work.work, attribution },
     second: {
       sample: second,
-      work: again2.work,
-      attribution: attribute(source2, second.table, ownersOf(live, again2.work))
+      work: again3.work,
+      attribution: attribute(source2, second.table, ownersOf(live, again3.work))
     },
     pool: pool2
   };
@@ -143222,7 +143303,7 @@ async function readWindow2(o) {
     host: hostTotals(first2.host, second.host),
     costs,
     bootTime,
-    unknown: [...discovery.unknown, ...work.unknown, ...again2.unknown, ...blind(first2.table, tree)]
+    unknown: [...discovery.unknown, ...work.unknown, ...again3.unknown, ...blind(first2.table, tree)]
   };
 }
 function blind(table, pids3) {
