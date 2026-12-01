@@ -60,6 +60,8 @@ Keys are computed, never looked up by label (first finding, recommendation).
 
 - Per file at the commit: `pass`, `fail` (with failed tests), `no result`, `not determined (<reason>)`. The origin names local run, import from CI, or this command's run.
 - The current side is the daemon's current state for the worktree; with no daemon, the store lookup at the working tree's keys, as 020 D11.7 reads it.
+- What the current side answers (amended 2026-12-01; the human on the architecture recount, task 8e9f68fe, "Yes, keep it"; `../011-core/research/verdict.md`): which results exist for the file's code as it is now, read at the file's current key, wherever they were run; one failed result makes it `fail`. It is not the file's class in `squeal status <path>`: a file with a run queued whose key already has results reads `pass` or `fail` here and pending there, and a retried failure reads its stored failure until the new run's result is stored. Row 023-104, which would have made the two one reading, is closed by this decision.
+- A side whose results are all skips reads `pass (every test skipped)` (amended 2026-12-01; the human, "Yes, pass with the note"; row 023-107): the word and the JSON state stay `pass`, on the commit side and the current side, and the comparison is as before.
 - Text output: one line per changed or unknown file, then counts. Unchanged known files are counted, not listed.
 - When most files are `no result` and the commit is older than 7 days, one line says results are kept 7 days.
 - When `<commit>` resolves to HEAD, the command refuses with or without `--run` and names `--at HEAD~1` (amended 2026-11-20, the human on round 4, "All R1-R8", R2: 22 of 25 sessions keyed HEAD against itself with `--run`).

@@ -71,7 +71,7 @@ A test file's result at a code version other than the working tree as it is now:
 _Avoid_: the at side, the base side (a proof's red side is one commit side, its green side another)
 
 **Current side**:
-A test file's result in the working tree as it is now, as this worktree's daemon knows it. `squeal status --at` compares it with the commit side.
+A test file's result in the working tree as it is now: the results that exist for its code as it is, whichever worktree or import ran them. `squeal status --at` compares it with the commit side. It is not the file's class: a file with a run queued has a current side as soon as results for its code exist.
 _Avoid_: the now side, HEAD's side (uncommitted changes are part of it)
 
 **Temporary checkout**:
@@ -177,6 +177,24 @@ _Avoid_: steady time, ticks, monotonic time, duration (a span, measured on eithe
 **Rest**:
 The scheduler has nothing to do until a scheduler event or its next wake: no step runs, none of its own work is in flight, and the lock is free. A test run that is still running does not end a rest; only its end does.
 _Avoid_: idle (the scheduler's queue is empty and nothing runs), quiet (the backlog's wait after an edit), settled
+
+## Verdict
+
+**Verdict**:
+The answer to "do these test files pass now" for a set of test files at one read: pass, fail, or none with one reason from a closed list. It is pass only when every file of the set is current and none fails; a failed global setup of a file's project fails the set. One place decides it, and decides each file's class and word with it, so a file's line and the set's answer never disagree.
+_Avoid_: result (a check's), wait outcome (why a wait ended), status
+
+**File class**:
+Where one test file stands at the worktree's current revision, from a closed set: current (every check it has ran on the files as they are now), pending (a run of it is queued or runs), stale (its last results are of older code), unknown (it has no result, or a check of it has none). It comes from the file's own tests and its file-level check; a global setup's result is never a test file's.
+_Avoid_: state (a check's), validity (a check's)
+
+**File word**:
+The word of a test file's last results: fail when a check of it failed, else pass when one passed, else skip. A current file's word is its part of the verdict; a stale file keeps the word of its last results, which is no verdict.
+_Avoid_: outcome (a check's, or a wait's)
+
+**Standing**:
+Where a test file without a verdict stands: the one thing that holds it (its own run, the tier in its lane, another worktree's run, a hold, the listing, its own request) or why nothing will run it, with what would move it.
+_Avoid_: verdict, file class (a file has a class whether or not it waits)
 
 ## Waits
 
