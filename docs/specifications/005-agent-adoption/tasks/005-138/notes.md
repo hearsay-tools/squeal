@@ -1,53 +1,91 @@
-# Row 005-138 notes: step 4 stopping condition (Stop reads `registered` before re-registering an expired session)
+# Row 005-138 notes: the end of a session clears every row; a session start resets the test-command deny
 
 ## Brief defect
 
-`docs/specifications/005-agent-adoption/tasks/wave-36.md` does not exist in this worktree (branched from `cand/0.1.715`, `060579a886`). It exists in commit `4af4fb9093`; lines 1–37 (all sections before `## Review brief`) were read from `git show 4af4fb9093:docs/specifications/005-agent-adoption/tasks/wave-36.md`. `docs/specifications/005-agent-adoption/reviews/0.1.712.md` is likewise absent from this worktree; its two rules were provided in the prompt.
+`docs/specifications/005-agent-adoption/tasks/wave-36.md` did not exist in this worktree (branched from `cand/0.1.715`, `060579a886`). Lines 1–37 (all sections before `## Review brief`) were read from commit `4af4fb9093` (`git show 4af4fb9093:docs/specifications/005-agent-adoption/tasks/wave-36.md`). `docs/specifications/005-agent-adoption/reviews/0.1.712.md` was likewise absent; its two rules were supplied in the prompt.
 
-## Step 4 finding: Stop reads `registered` before re-registering an expired main-agent consumer
+## What the row did not change and why
 
-Checked every hook path for a consumer removed by the 12-hour expiry (`store.consumers.get(consumer) === null`):
+Row 005-138 did not clear `registered` at the 12-hour expiry (`endRows` with `kind: "expire"`). On the 2 s Stop path (`src/harness/shared/stop.ts:143, 161-163`), an expired main-agent consumer with `quiet` off runs `readTree` (`src/harness/shared/no-edit.ts:67`: `registration(store, consumer)`) **before** `newsText` (`src/harness/shared/stop.ts:166, 316-317`) registers it again. When `seesEveryChange` is false (for example after a daemon restart during the 12-hour silence or when the initial registration preceded the start scan) and no revision landed since, `readTree` today reads the surviving `registered` row's `head`, runs `git status`, caches a clean tree, and `unchangedSinceRegistration` (`src/harness/shared/no-edit.ts:43-51`) allows Stop to end the turn without blocking. Clearing `registered` at the 12-hour expiry makes `readTree` see `null` and skip Git; because `newsText` re-registers without `atStart: true` (omitting `scanned`), `unchangedSinceRegistration` then returns `false` and Stop blocks on open required checks (a second visible change outside row 005-138's approved scope). Per coordinator `8690bf64`'s decision on request `ada5ae62-3dc7-4a61-ba24-11142e386761`, `registered` stays cleared by `park` at a drop and kept across the 12-hour expiry (rewritten by the session's next registration, or dropped by `writeSlot` when another session writes `registered`). `test/harness/stop-expired-registered.test.ts` pins this Stop behaviour on `claude-code` and `codex` and passes unchanged before and after row 005-138.
 
-1. **2 s Stop entry (`src/harness/shared/stop.ts`) — READS BEFORE REGISTERING (visible change if 12 h expiry clears `registered`).**
-   - `src/harness/shared/stop.ts:143`: `if ((!main || quiet) && !isRegistered(context)) return null;` lets an expired main-agent consumer (`main === true`, `quiet === false`) proceed.
-   - `src/harness/shared/stop.ts:161-163`:
-     ```ts
-     if (rules.read().required !== null) {
-       await readTree(context, Math.min(NO_EDIT_GIT_TIMEOUT_MS, gitBy - performance.now()));
-     }
-     ```
-     `stopRules` (`src/harness/shared/stop-decide.ts:58-84`) returns a non-null `required` whenever `stopRequired(project) !== null`, `readStopHolds(store, consumer) < required.maxHolds` (0 after expiry), and `elsewhere` is false (always true for `"claude-code"`, `"codex"` and `"pi"` when unregistered, because `stopWaitRuns` at `src/core/slow/stop-wait.ts:161-162` returns `false` when `store.consumers.get(consumer)` is `null`).
-   - `readTree` (`src/harness/shared/no-edit.ts:60-72`) runs **before** `newsText`: at `src/harness/shared/no-edit.ts:67` it calls `registration(store, consumer)`, which reads the `registered` meta row.
-     - **Today** (12-hour expiry leaves `registered` intact): when the expired row has `head` set, `!seesEveryChange(store, worktreeId, r)` (e.g. daemon restarted/stopped during the 12 hours or the consumer originally registered before the start scan / without `atStart: true`), and `latest revision === r.since`, `needed` is `true`. `readTree` runs `git status` and caches `{ head, clean: true }` in `trees` (`no-edit.ts:71`).
-     - **If 12-hour expiry clears `registered`**: `registration(store, consumer)` returns `null`, `needed` is `false`, `readTree` skips Git, and `trees.get(context)` stays `undefined`.
-   - `src/harness/shared/stop.ts:165`: `holdsNow(context, rules.read())` (`stop-decide.ts:175`) returns `false` when `!isRegistered(context)` (does not read `registered`).
-   - `src/harness/shared/stop.ts:166`: `newsText(context, starting, deps.command)` (`stop.ts:316-317`) sees `!isRegistered(context)` and **registers** via `delivery.register(consumer, { inTurn: true, ...starting })` — without `atStart: true`, so `takeUp` (`src/core/delivery/registered.ts:233`) records `head` and omits `scanned`.
-   - `src/harness/shared/stop.ts:167`: `decideTurn` calls `decide` (`stop-decide.ts:251`) -> `heldReason` (`stop-decide.ts:213`) -> `requiredStep` (`stop-required.ts:133`) -> `unchangedSinceRegistration` (`no-edit.ts:43-51`). Because the new registration has no `scanned`, `seesEveryChange` is `false`, so `unchangedSinceRegistration` relies solely on `trees.get(context)`:
-     - **Today**: `trees.get(context)` was populated at `stop.ts:162` from the expired `registered` row -> `unchangedSinceRegistration` returns `true` -> `stopTurn` returns `null` (does not block).
-     - **If 12-hour expiry clears `registered`**: `trees.get(context)` is `undefined` -> `unchangedSinceRegistration` returns `false` -> `stopTurn` returns `{ block: ... }` (holds the main agent for open required checks).
-   - The same `unchangedSinceRegistration` call in `stoppedText` (`src/harness/shared/stop-required.ts:262`, reached from `stoppedLine` at `stop.ts:209, 244`) also flips when the daemon is stopped by request and `news !== null`.
-   - `codeStopReason` (`src/harness/shared/stop-code.ts:54`) and `lintStopReasons` (`src/harness/shared/stop-lint.ts:24`) run inside `decide` (`stop-decide.ts:276, 279`), after `newsText` registers (`stop.ts:166`).
+## Step 4 audit: which hooks read `registered` or `registeredKeys` for an expired consumer
 
-2. **Waiting Stop entry (`src/harness/shared/stop-slow.ts`) — REGISTERS BEFORE READING.**
-   - `stopSlow` (`stop-slow.ts:151`) waits on `handedOver`, whose transaction checks `store.consumers.get(consumer) === null` (`stop-slow.ts:214`). It reaches `readTree` (`stop-slow.ts:152`) and `unchangedSinceRegistration` (`stop-slow.ts:153`) only after the consumer is registered.
+### `registered`
 
-3. **Tool-boundary delivery and uncovered-edit hook (`src/harness/shared/deliver.ts`, `src/harness/shared/uncovered-edit.ts`) — REGISTERS BEFORE READING.**
-   - `deliver` (`deliver.ts:72-75`) checks `isRegistered(context)` first. For an expired consumer (`false`), it calls `registerSaying` (`src/harness/shared/owed.ts:63-71`), which registers (`context.delivery.register`) and always returns a non-null `string`. Line 75 (`if (owed !== null) return owed;`) returns before `uncoveredEditLine` (`deliver.ts:83` -> `uncovered-edit.ts:33` -> `tellUncovered` -> `uncovered.ts:73`).
+1. **2 s Stop entry (`src/harness/shared/stop.ts`) — reads before registering.**
+   - `stop.ts:143`: `if ((!main || quiet) && !isRegistered(context)) return null;` lets an expired main-agent consumer (`main && !quiet`) proceed.
+   - `stop.ts:161-163`: when `rules.read().required !== null` (`stop-decide.ts:58-84`; `stopWaitRuns` at `src/core/slow/stop-wait.ts:161-162` returns `false` while unregistered), calls `readTree`, which reads `registration(store, consumer)` at `src/harness/shared/no-edit.ts:67`.
+   - `stop.ts:165`: `holdsNow` (`stop-decide.ts:175`) returns `false` while `!isRegistered(context)`.
+   - `stop.ts:166`: `newsText` (`stop.ts:316-317`) registers via `delivery.register(consumer, { inTurn: true, ...starting })` (no `atStart`).
+   - `stop.ts:167`: `decideTurn` calls `decide` (`stop-decide.ts:251`) -> `heldReason` -> `requiredStep` (`stop-required.ts:143`) and `stoppedText` (`stop-required.ts:262`), both reading `unchangedSinceRegistration` (`no-edit.ts:43-51`); `codeStopReason` (`stop-code.ts:54`) and `lintStopReasons` (`stop-lint.ts:24`) also run inside `decide`, after `newsText`.
+2. **Waiting Stop entry (`src/harness/shared/stop-slow.ts`) — registers before reading.**
+   - `stop-slow.ts:151` waits on `handedOver`, whose transaction checks `store.consumers.get(consumer) === null` (`stop-slow.ts:214`) before reaching `readTree` (`stop-slow.ts:152`) or `unchangedSinceRegistration` (`stop-slow.ts:153`).
+3. **Tool-boundary delivery and uncovered-edit hook (`src/harness/shared/deliver.ts`, `src/harness/shared/uncovered-edit.ts`) — registers before reading.**
+   - `deliver.ts:72-75` checks `isRegistered(context)` first; for an expired consumer it calls `registerSaying` (`src/harness/shared/owed.ts:63-71`), which registers and always returns a non-null `string`, returning at `deliver.ts:75` before `uncoveredEditLine` (`deliver.ts:83` -> `uncovered-edit.ts:33` -> `tellUncovered` -> `uncovered.ts:73`).
+4. **Other hooks (`prompt.ts`, `deny.ts`, `session.ts`) — do not read `registered` before registering.**
+   - `turnNews` (`src/harness/shared/prompt.ts:50-62`), `denyOnRegression`/`denyCurrentTestCommand` (`src/harness/shared/deny.ts:58, 113`), and `startSession` (`src/harness/shared/session.ts:65-91`) either check `consumers.get(consumer) !== null` first or register directly.
 
-4. **Other hooks (`prompt.ts`, `deny.ts`, `session.ts`) — DO NOT READ `registered` BEFORE REGISTERING.**
-   - `turnNews` (`src/harness/shared/prompt.ts:50-62`): checks `isRegistered(context)` first and registers via `registerAndHandOver` when unregistered and `options.register` is true.
-   - `denyOnRegression` / `denyCurrentTestCommand` (`src/harness/shared/deny.ts:58, 113`): `peek` and `denyCurrentTestCommand` return `null` when `store.consumers.get(consumer) === null`, without reading `registered`.
-   - `startSession` (`src/harness/shared/session.ts:65-91`): registers via `registerAndHandOver` without reading `registered` beforehand.
+### `registeredKeys`
 
-## Proof test
+- Its only reader under `src/` is `beforeEditsFor` (`src/core/state/before-edits.ts:127`), called solely from `annotate` at `src/core/delivery/attribution.ts:78`.
+- `annotate` is called only from `src/core/delivery/delivery.ts` inside `deliver`'s transaction, after `store.consumers.get(consumer) === null` returns `null`.
+- Nothing reads `registeredKeys` for an expired consumer before it registers again; forgetting it at the 12-hour expiry via `forgetRegisteredKeys` (`src/core/state/before-edits.ts:134`) causes no visible change.
 
-Added `test/harness/stop-expired-registered.test.ts` (no `vi.mock`, `src/` unchanged) covering both `claude-code` and `codex`:
-- Today: after `expireConsumers`, `registered` stays in `meta`, so `stopTurn` runs `readTree` before `newsText`, caches a clean Git tree, and returns `{}` (no block).
-- If 12 h expiry clears `registered`: `readTree` sees `null`, skips Git, `newsText` re-registers without `scanned`, and `stopTurn` returns `{ decision: "block" }` naming `untouched.js`.
+## What each harness passes as `atStart`
 
-Command:
-`timeout 600 pnpm exec vitest run test/harness/stop-expired-registered.test.ts` -> 4/4 passed.
+| Harness / path | Where | `atStart` value |
+|---|---|---|
+| Claude Code `SessionStart` / `SubagentStart` | `src/harness/claude-code/hooks/session-start.ts:13` -> `src/harness/shared/session.ts:87` | `input.source !== "compact"` (`true` for `startup`, `resume`, `clear`, and `SubagentStart` where `source` is `undefined`; `false` for `compact`, and a still-registered main agent on `compact` returns the primer without calling `register` at `session.ts:75-76`) |
+| Codex `SessionStart` / `SubagentStart` | `src/harness/codex/handlers.ts:25-28, 37, 141` -> `src/harness/shared/session.ts:87` | `clear` is mapped to `startup`, then `input.source !== "compact"` (`true` for `startup`, `resume`, `clear`, `SubagentStart`; `false` for `compact`) |
+| Antigravity `session-start` | `src/harness/antigravity/handlers.ts:50` -> `src/harness/shared/session.ts:87` | `source: "startup"` -> `atStart: true` |
+| Pi `session_start` | `src/harness/pi/session.ts:74` | `!reload` (`true` for `startup`, `resume`, `new`, `fork`; `false` for `reload`, and a still-registered consumer on `reload` returns `null` without calling `register` at `pi/session.ts:64`) |
+| OpenCode `register` | `src/harness/opencode/bridge.ts:91` | `atStart: true` |
+| Tool boundary / prompt / Stop re-registrations | `src/harness/shared/deliver.ts:71`, `prompt.ts:61`, `stop.ts:317` (and OpenCode `prompt` via `bridge.ts:120`) | omitted (`undefined`, so `atStart !== true`) |
 
-## Stopped before editing `src/`
+Note on subagents: in Claude Code and Codex, a parent `SessionStart` with `source: "resume"` or `"startup"` sweeps the session's other consumers via `unregisterSession` (`src/harness/shared/session.ts:77-82`), ending any earlier run's subagent; `source: "clear"` (and OpenCode's `register`) does not sweep, leaving an active subagent registered with its `testCommandDenied` mark untouched. `test/harness/test-command-deny-resume.test.ts` pins both.
 
-Per the brief and prompt ("If step 4 finds a hook that reads the registered row of an expired session before it registers again, stop after writing the test that shows it and tell the coordinator: do not land a second visible change"), no production code was modified. Awaiting coordinator 8690bf64's decision.
+## Step 6: deleted vs kept per-row functions
+
+### Deleted (zero callers under `src/` and zero test imports)
+
+From the brief's candidate list (13):
+- `src/core/delivery/counts-owed.ts`: `forgetCounts`, `oweCounts`, `payCounts`
+- `src/core/delivery/edits.ts`: `forgetEdits`, `startEdits`, `editsToPark`
+- `src/core/delivery/late.ts`: `forgetLate` (previously called only by `forgetEdits`)
+- `src/core/delivery/slow-told.ts`: `tellSlowTier`, `tellGroupTiers`
+- `src/core/delivery/hold-told.ts`: `tellHolds`
+- `src/core/slow/stop-wait.ts`: `forgetStopWait` (only this function in `stop-wait.ts`)
+- `src/core/delivery/commit-told.ts`: `tellCommit` (previously called only by `commitNews`), `commitNews`
+
+Additional dead per-row exports whose only callers were deleted or none (4):
+- `src/core/delivery/counts-owed.ts`: `owesCounts` (previously called only by `payCounts`)
+- `src/core/delivery/commit-told.ts`: `commitChanged` (previously called only by `commitNews`)
+- `src/core/delivery/slow-told.ts`: `slowTierChanged`, `changedGroups` (no callers anywhere)
+
+### Kept (imported by tests)
+
+- `tellRevision` (`src/core/delivery/liveness.ts`): `test/cli/opencode-status-wait.test.ts`, `test/cli/status-wait-window.test.ts`, `test/scheduler/environment-growth-same-revision.test.ts`
+- `tellLiveness` (`src/core/delivery/liveness.ts`): `test/delivery/session-rows/tell-walk.test.ts`, `test/presence/told.test.ts`, `test/presence/trace.ts`
+- `recordVersion` (`src/core/delivery/consumer-version.ts`): `test/ps/work.test.ts`
+- `recordHarness` (`src/core/delivery/harness-process.ts`): `test/daemon/departure-timers.test.ts`, `test/delivery/harness-process.test.ts`, `test/ps/work.test.ts`
+
+## Changed test expectations
+
+- `test/harness/test-command-deny-resume.test.ts`: case (a) (ended + resumed) now expects deny once more with the same reason text, then silent; case (b) keeps its result without the old `writeSlot` workaround comment; case (c) (`resume`, `startup`, `clear` while still registered) now expects deny once more with the same reason text, then silent; case (d) (`compact`) stays not denied; added subagent test verifying parent `clear` keeps the subagent's deny mark and parent `resume` does not deny an un-re-registered subagent.
+- `test/harness/test-command-listing.test.ts`: previously called `session-start` a second time before the second `pre-tool-use` inside `"denies a suite it lists completely, once"`; split `start` and `run` so `session-start` runs once per session and `pre-tool-use` runs twice within the same run.
+- `test/delivery/commit-told-resume.test.ts`: case (b) now expects the commit report once after resume without `checks` when `checks` is added before the first boundary, then `null`.
+- `test/delivery/session-rows-life.test.ts`: removed `LEFT_AT_END`; `groupTiersTold`, `commitTold`, `viewMark`, `stopWait`, `registrationOwed`, and `testCommandDenied` changed from `untouched` to `cleared` for both `unregister` and `expire12h`; `testCommandDenied` `registerStill` changed from `untouched` to `cleared`; `registeredKeys` `expire12h` changed from `untouched` to `cleared`; `registered` `expire12h` stays `untouched`; final check allows only `registeredLeft` and `registeredKeys` after `unregister`.
+- `test/delivery/trace-end.test.ts`: five end traces gained the added clears (`groupTiersTold`, `commitTold`, `registrationOwed`, `stopWait`, `viewMark`, `testCommandDenied`, plus `registeredKeys` at 12-hour expiry) at their exact `SESSION_ROWS` positions; `droppedRows` now expects `registrationOwed: {}` and `viewMark: {}`; 12-hour expiry expects `registeredKeys: { snapshots: [], slots: {} }`.
+- `test/delivery/trace-register.test.ts`: the four `atStart: true` registrations gained `meta.get testCommandDenied` in the opened phase right after `meta.get leaving`; the two registrations without `atStart` are unchanged.
+- `test/delivery/session-rows-bytes-end.test.ts`: step 18 (`unregister`) gained `groupTiersTold` and `viewMark` clears; step 19 (parked resume) gained `groupTiersTold` re-write and updated `viewMark` key order (`s2` before `s1`); step 20 (12-hour expiry) gained `groupTiersTold`, `registeredKeys`, and `viewMark` clears; `seen` gained `groupTiersTold` and `registeredKeys`.
+- `test/delivery/session-rows/end-walk.test.ts`: drop cleared order gained the 6 newly cleared rows; 12-hour expiry cleared order gained those 6 plus `registeredKeys`.
+- `test/delivery/session-rows/register-walk.test.ts`: `opened` gained `testCommandDenied`; `kept` became `[]`.
+- `test/delivery/session-rows/tell-walk.test.ts`: updated test fixture's `end` from removed `{ left: "a test row" }` to `{ clears: true }`.
+
+## Verification
+
+- `pnpm run lint`: clean (`Checked 4754 files`, 0 errors).
+- `pnpm run typecheck`: clean (`tsrs --fast --noEmit`, exit 0).
+- Direct one-file vitest runs (`timeout 600 pnpm exec vitest run <file>` for all 97 files under `test/delivery/`, `test/harness/test-command-deny*.test.ts`, `test/harness/test-command-listing.test.ts`, `test/harness/stop-slow-wait.test.ts`, `test/harness/registration-owed.test.ts`, `test/harness/uncovered-edit*.test.ts`, `test/harness/subagent-leaving.test.ts`, `test/harness/stop-expired-registered.test.ts`, and `test/keys/key-format.test.ts`): **107/107 files passed, 0 failed**.
+- `test/delivery/session-rows/option-reads.test.ts` (3/3), `test/delivery/session-rows/stored-as-given.test.ts` (4/4), `test/delivery/session-rows-bytes.test.ts` (1/1), `test/delivery/session-rows-bytes-hooks.test.ts` (1/1): passed unchanged.
+- `git diff 060579a886 -- 'test/delivery/trace-*.test.ts'`: only added clears in `trace-end.test.ts` and `meta.get testCommandDenied` in the 4 `atStart: true` cases of `trace-register.test.ts`.
