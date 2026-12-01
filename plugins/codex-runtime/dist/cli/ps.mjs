@@ -4,8 +4,8 @@ const require = __squealCreateRequire(import.meta.url);
 
 // src/cli/ps.ts
 import { homedir as homedir4 } from "node:os";
-import { isAbsolute as isAbsolute11, resolve as resolve4 } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { isAbsolute as isAbsolute11, resolve as resolve5 } from "node:path";
+import { setTimeout as sleep2 } from "node:timers/promises";
 
 // src/core/daemon/paths.ts
 import { dirname, isAbsolute, join } from "node:path";
@@ -51,9 +51,9 @@ function findWorktreeRoot(path) {
   if (existsSync(dir)) dir = realpathSync(dir);
   for (; ; ) {
     if (existsSync(join2(dir, ".git"))) return dir;
-    const parent = dirname2(dir);
-    if (parent === dir) return null;
-    dir = parent;
+    const parent2 = dirname2(dir);
+    if (parent2 === dir) return null;
+    dir = parent2;
   }
 }
 function worktreeIdFor(root) {
@@ -88,10 +88,10 @@ function lstatOrNull(path) {
 }
 function dotGit(root) {
   const path = join2(root, ".git");
-  const stat = lstatOrNull(path);
-  if (stat === null) return null;
-  if (stat.isDirectory()) return { gitDir: path, isFile: false };
-  if (!stat.isFile()) return null;
+  const stat2 = lstatOrNull(path);
+  if (stat2 === null) return null;
+  if (stat2.isDirectory()) return { gitDir: path, isFile: false };
+  if (!stat2.isFile()) return null;
   const match = GITDIR_LINE.exec(readFileSync(path, "utf8"));
   return match?.[1] ? { gitDir: resolve(root, match[1]), isFile: true } : null;
 }
@@ -150,17 +150,17 @@ function loadConfigFile(path, shape, defaults) {
     }
     text2 = null;
   }
-  let byPath2 = lastLoads.get(shape);
-  const last = byPath2?.get(path);
+  let byPath3 = lastLoads.get(shape);
+  const last = byPath3?.get(path);
   if (last !== void 0 && last.text === text2 && last.defaults === defaults) {
     return last.loaded;
   }
   const loaded = text2 === null ? { value: defaults, problems: [] } : parse(text2, shape, defaults);
-  if (byPath2 === void 0) {
-    byPath2 = /* @__PURE__ */ new Map();
-    lastLoads.set(shape, byPath2);
+  if (byPath3 === void 0) {
+    byPath3 = /* @__PURE__ */ new Map();
+    lastLoads.set(shape, byPath3);
   }
-  byPath2.set(path, { text: text2, defaults, loaded });
+  byPath3.set(path, { text: text2, defaults, loaded });
   return loaded;
 }
 function parse(text2, shape, defaults) {
@@ -329,8 +329,8 @@ function pidAlive(pid) {
 
 // src/core/ps/containers.ts
 var PS_MS = 3e3;
-function listManagedContainers(run2 = dockerPs, alive = pidAlive) {
-  return run2(psArgs({})).then((text2) => parsePs(text2).map((listing) => psContainer(listing, alive))).catch(() => []);
+function listManagedContainers(run6 = dockerPs, alive = pidAlive) {
+  return run6(psArgs({})).then((text2) => parsePs(text2).map((listing) => psContainer(listing, alive))).catch(() => []);
 }
 function psContainer(listing, alive) {
   const pid = /^\d+$/.test(listing.pid) ? Number(listing.pid) : null;
@@ -355,12 +355,12 @@ function containerBlock(containers) {
   return lines;
 }
 function dockerPs(args) {
-  return new Promise((resolve5, reject) => {
+  return new Promise((resolve6, reject) => {
     execFile(
       "docker",
       args,
       { timeout: PS_MS, encoding: "utf8" },
-      (error, stdout) => error === null ? resolve5(stdout) : reject(error)
+      (error, stdout) => error === null ? resolve6(stdout) : reject(error)
     );
   });
 }
@@ -570,7 +570,7 @@ function cpuTime(cpus3) {
 
 // src/core/ps/flags.ts
 import { existsSync as existsSync3 } from "node:fs";
-import { dirname as dirname8, join as join15 } from "node:path";
+import { dirname as dirname9, join as join15 } from "node:path";
 
 // src/core/daemon/codex-runtime-version.ts
 import { existsSync as existsSync2 } from "node:fs";
@@ -621,14 +621,14 @@ function readPin(path) {
   return isObject(value) && value.schema === SCHEMA && typeof value.sessionId === "string" && typeof value.version === "string" && VERSION.test(value.version) ? { schema: SCHEMA, sessionId: value.sessionId, version: value.version } : "invalid";
 }
 function pinnedVersions(data) {
-  let names3;
+  let names4;
   try {
-    names3 = readdirSync(sessionsDir(data)).filter((n) => n.endsWith(".json"));
+    names4 = readdirSync(sessionsDir(data)).filter((n) => n.endsWith(".json"));
   } catch {
     return [];
   }
   const versions = /* @__PURE__ */ new Set();
-  for (const name2 of names3) {
+  for (const name2 of names4) {
     const pin = readPin(join6(sessionsDir(data), name2));
     if (pin !== null && pin !== "invalid") versions.add(pin.version);
   }
@@ -880,14 +880,14 @@ function claudeLoaded(plugins, marketplace, root) {
   return null;
 }
 function codexNewest(plugins, marketplace) {
-  let names3;
+  let names4;
   try {
-    names3 = readdirSync3(join9(plugins, "cache", marketplace, "squeal"));
+    names4 = readdirSync3(join9(plugins, "cache", marketplace, "squeal"));
   } catch {
     return null;
   }
   let newest = null;
-  for (const name2 of names3)
+  for (const name2 of names4)
     if (versionParts(name2) !== null && (newest === null || isNewerVersion(name2, newest)))
       newest = name2;
   return newest;
@@ -1077,16 +1077,88 @@ function toCheckpointLanes(value) {
 var SELECT_STATES = `SELECT s.*, ${CHECK_COLUMNS} FROM known_states s JOIN checks c ON c.id = s.check_id`;
 
 // src/core/daemon/lock.ts
+import { mkdirSync as mkdirSync2 } from "node:fs";
+import { dirname as dirname7 } from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 
 // src/core/store/connection.ts
 import { AsyncLocalStorage } from "node:async_hooks";
 var slices = new AsyncLocalStorage();
+function isBusy(error) {
+  const code = error?.errcode;
+  return typeof code === "number" && [5, 6].includes(code & 255);
+}
 
 // src/core/daemon/test-pause.ts
 import { channel } from "node:diagnostics_channel";
 var TEST_PAUSE_CHANNEL = "squeal:test-pause";
 var pauses = channel(TEST_PAUSE_CHANNEL);
+function pauseAt(point) {
+  if (pauses.hasSubscribers) pauses.publish(point);
+}
+
+// src/core/daemon/lock.ts
+function acquireDaemonLock(path) {
+  const db = lockDatabase(path);
+  let lock;
+  try {
+    lock = tryLock(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  if (lock === null) db.close();
+  return lock;
+}
+async function awaitDaemonLock(path, wait) {
+  const deadline = performance.now() + wait.timeoutMs;
+  let checkAt = 0;
+  for (; ; ) {
+    const lock = acquireDaemonLock(path);
+    if (lock !== null) return lock;
+    const at = performance.now();
+    if (at >= checkAt) {
+      if (wait.giveUp()) return "gave-up";
+      if (checkAt === 0) pauseAt("lock-wait");
+      checkAt = at + (wait.checkMs ?? 250);
+    }
+    if (at >= deadline) return "timed-out";
+    await sleep(Math.min(wait.pollMs ?? 10, deadline - at));
+  }
+}
+function lockDatabase(path) {
+  mkdirSync2(dirname7(path), { recursive: true });
+  const db = new DatabaseSync2(path);
+  try {
+    db.exec("PRAGMA busy_timeout = 0");
+    db.exec("PRAGMA locking_mode = EXCLUSIVE");
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return db;
+}
+function tryLock(db) {
+  try {
+    db.exec("BEGIN EXCLUSIVE");
+  } catch (error) {
+    if (isBusy(error)) return null;
+    throw error;
+  }
+  let held = true;
+  return {
+    release() {
+      if (!held) return;
+      held = false;
+      try {
+        db.exec("ROLLBACK");
+      } finally {
+        db.close();
+      }
+    }
+  };
+}
 
 // src/core/daemon/terminate.ts
 import { readdirSync as readdirSync4, readFileSync as readFileSync7 } from "node:fs";
@@ -1121,7 +1193,7 @@ import { lstatSync as lstatSync3, readdirSync as readdirSync5 } from "node:fs";
 import { join as join12 } from "node:path";
 
 // src/core/slow/slot.ts
-import { dirname as dirname7, isAbsolute as isAbsolute4, join as join11 } from "node:path";
+import { dirname as dirname8, isAbsolute as isAbsolute4, join as join11 } from "node:path";
 import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
 
 // src/core/slow/slot-holding.ts
@@ -1358,18 +1430,18 @@ function socketFiles(source, places, daemons) {
       const worktreeId = socketWorktreeId(name2);
       if (worktreeId === null) continue;
       const path = join13(dir, name2);
-      let stat;
+      let stat2;
       try {
-        stat = statSync(path);
+        stat2 = statSync(path);
       } catch {
         continue;
       }
       sockets.push({
         path,
         worktreeId,
-        mtimeMs: stat.mtimeMs,
+        mtimeMs: stat2.mtimeMs,
         daemonPid: holderOf(daemons, worktreeId),
-        listening: listeners === null ? null : listeners.some((l) => l.fileInode === stat.ino)
+        listening: listeners === null ? null : listeners.some((l) => l.fileInode === stat2.ino)
       });
     }
   }
@@ -1478,15 +1550,15 @@ function stalePoolMarks(model) {
     for (const name2 of names(dir)) {
       if (!MARK.test(name2)) continue;
       const path = join14(dir, name2);
-      const stat = lstatOrNull2(path);
-      if (stat === null || !stat.isFile() || model.now - stat.mtimeMs <= SLOT_WAITER_FRESH_MS)
+      const stat2 = lstatOrNull2(path);
+      if (stat2 === null || !stat2.isFile() || model.now - stat2.mtimeMs <= SLOT_WAITER_FRESH_MS)
         continue;
       flags.push({
         flag: "stale-pool-mark",
-        reason: `unchanged since ${dateOf(stat.mtimeMs)}; readers skip a mark older than ${SLOT_WAITER_FRESH_MS / 1e3} s`,
+        reason: `unchanged since ${dateOf(stat2.mtimeMs)}; readers skip a mark older than ${SLOT_WAITER_FRESH_MS / 1e3} s`,
         path,
         count: 1,
-        bytes: stat.size,
+        bytes: stat2.size,
         command: `rm ${shellWord(path)}`
       });
     }
@@ -1574,13 +1646,13 @@ function orphans(c) {
   for (const row2 of host.values()) {
     if (!NODE_COMMS.has(row2.comm) || row2.uid !== null && row2.uid !== model.places.uid) continue;
     if (!(model.source.cmdline(row2.pid) ?? []).some((a) => WAITER.test(a))) continue;
-    const parent = host.get(row2.ppid);
-    if (parent === void 0) add(row2.pid, "orphan-waiter", `its parent ${row2.ppid} is gone`);
-    else if (row2.ppid === 1 || parent.comm === "systemd")
+    const parent2 = host.get(row2.ppid);
+    if (parent2 === void 0) add(row2.pid, "orphan-waiter", `its parent ${row2.ppid} is gone`);
+    else if (row2.ppid === 1 || parent2.comm === "systemd")
       add(
         row2.pid,
         "orphan-waiter",
-        `its parent is ${parent.comm} ${row2.ppid}: its session is gone`
+        `its parent is ${parent2.comm} ${row2.ppid}: its session is gone`
       );
   }
   for (const { pid, path } of model.pool.foreign)
@@ -1799,7 +1871,7 @@ function olderOf(c, d, work) {
 function installedOf(d) {
   const antigravity = antigravityInstalled(d.script);
   if (antigravity !== null)
-    return { newest: antigravity.version, where: dirname8(antigravity.manifest) };
+    return { newest: antigravity.version, where: dirname9(antigravity.manifest) };
   const { plugins, marketplace } = d;
   if (plugins === null || marketplace === null) return null;
   const newest = d.harness === "claude" ? claudeLoaded(plugins, marketplace, d.root)?.version ?? null : codexRuntimeVersion(plugins, marketplace);
@@ -1995,11 +2067,11 @@ function procRow(pid) {
 var PROC = {
   mark: (msAgo = 0) => Math.max(0, uptimeTicks() - TICKS_PER_SECOND - Math.ceil(msAgo * TICKS_PER_SECOND / 1e3)),
   async list() {
-    const names3 = readdirSync6("/proc").filter((name2) => /^\d+$/.test(name2));
+    const names4 = readdirSync6("/proc").filter((name2) => /^\d+$/.test(name2));
     const rows = [];
-    for (let at = 0; at < names3.length; at += CHUNK) {
+    for (let at = 0; at < names4.length; at += CHUNK) {
       if (at > 0) await new Promise((done) => setImmediate(done));
-      for (const name2 of names3.slice(at, at + CHUNK)) {
+      for (const name2 of names4.slice(at, at + CHUNK)) {
         const row2 = procRow(Number(name2));
         if (row2 !== null) rows.push(row2);
       }
@@ -2167,14 +2239,14 @@ var ProcSource = class {
   }
   fds(pid) {
     const dir = join16(this.#proc, String(pid), "fd");
-    let names3;
+    let names4;
     try {
-      names3 = readdirSync7(dir);
+      names4 = readdirSync7(dir);
     } catch {
       return null;
     }
     const targets = [];
-    for (const fd of names3.filter(isPid).map(Number).sort((a, b) => a - b)) {
+    for (const fd of names4.filter(isPid).map(Number).sort((a, b) => a - b)) {
       const target = this.#link(`${pid}/fd/${fd}`);
       if (target !== null) targets.push(target);
     }
@@ -2492,7 +2564,7 @@ var render = (snapshot, { full }) => {
 `;
 };
 function firstLine(s) {
-  const names3 = /* @__PURE__ */ new Map();
+  const names4 = /* @__PURE__ */ new Map();
   const daemons = s.repositories.flatMap((r) => r.daemons);
   const all2 = [
     ...daemons.flatMap((d) => [...d.flags, ...d.processes.flatMap((p) => p.flags)]),
@@ -2500,8 +2572,8 @@ function firstLine(s) {
     ...s.files,
     ...(s.checkouts ?? []).flatMap((c) => c.flags)
   ];
-  for (const f of all2) names3.set(f.flag, (names3.get(f.flag) ?? 0) + 1);
-  const listed = [...names3].map(([name2, n]) => n === 1 ? name2 : `${name2} \xD7${n}`).join(", ");
+  for (const f of all2) names4.set(f.flag, (names4.get(f.flag) ?? 0) + 1);
+  const listed = [...names4].map(([name2, n]) => n === 1 ? name2 : `${name2} \xD7${n}`).join(", ");
   const flags = s.flags === 0 ? "no flags" : `${count(s.flags, "flag")}: ${listed}`;
   const processes = count(s.squeal.testProcesses, "test process", "test processes");
   return `squeal ps \xB7 ${count(s.squeal.daemons, "daemon")}, ${processes} \xB7 ${flags}`;
@@ -2701,11 +2773,11 @@ function clip(text2, width) {
 }
 
 // src/core/ps/checkouts.ts
-import { basename as basename6, dirname as dirname11 } from "node:path";
+import { basename as basename6, dirname as dirname12 } from "node:path";
 
 // src/core/checkout/commit-identity.ts
 import { lstatSync as lstatSync4, readdirSync as readdirSync8, readFileSync as readFileSync13, realpathSync as realpathSync2, rmdirSync, rmSync as rmSync3 } from "node:fs";
-import { basename as basename5, dirname as dirname10, isAbsolute as isAbsolute7, join as join20, resolve as resolve3 } from "node:path";
+import { basename as basename5, dirname as dirname11, isAbsolute as isAbsolute7, join as join20, resolve as resolve3 } from "node:path";
 
 // src/core/delivery/harness-process.ts
 import { readFileSync as readFileSync11, readlinkSync as readlinkSync2 } from "node:fs";
@@ -2736,8 +2808,8 @@ function pidNamespace() {
 }
 function harnessAlive(harness, namespace, statOf2) {
   if (namespace === null || harness.pidNamespace !== namespace) return null;
-  const stat = statOf2(harness.pid);
-  return stat !== null && stat.startTime === harness.startTime && stat.state !== "Z";
+  const stat2 = statOf2(harness.pid);
+  return stat2 !== null && stat2.startTime === harness.startTime && stat2.state !== "Z";
 }
 function toHarness(value) {
   if (!isRecord(value)) return void 0;
@@ -2819,7 +2891,7 @@ function ownerState(marker) {
 
 // src/core/checkout/location.ts
 import { homedir as homedir2 } from "node:os";
-import { dirname as dirname9, isAbsolute as isAbsolute6, join as join19 } from "node:path";
+import { dirname as dirname10, isAbsolute as isAbsolute6, join as join19 } from "node:path";
 function cacheCheckoutsRoot(env = process.env, platform = process.platform) {
   return join19(cacheHome(env, platform), "squeal", "checkouts");
 }
@@ -2847,12 +2919,12 @@ function commitIdentity(tree) {
 function identityOf(given) {
   if (basename5(given) !== "tree" || lstatOrNull(given)?.isDirectory() !== true) return null;
   const tree = realpathSync2(given);
-  const folder = dirname10(tree);
+  const folder = dirname11(tree);
   const marker = readMarker(folder);
   if (marker?.fingerprint === void 0) return null;
   const { commonDir, commit, fingerprint } = marker;
   if (basename5(folder) !== commitFolderName(commit, fingerprint)) return null;
-  if (!isCheckoutLocation(dirname10(folder), commonDir)) return null;
+  if (!isCheckoutLocation(dirname11(folder), commonDir)) return null;
   if (!isSqueals(tree, commonDir)) return null;
   return { tree, folder, marker: { ...marker, fingerprint } };
 }
@@ -2865,7 +2937,7 @@ function isSqueals(tree, commonDir) {
   const line = /^gitdir: (.+)$/m.exec(readFileSync13(dotGit2, "utf8"))?.[1]?.trim();
   if (line === void 0) return false;
   const admin = realpathSync2(isAbsolute7(line) ? line : resolve3(tree, line));
-  if (dirname10(admin) !== join20(commonDir, "worktrees")) return false;
+  if (dirname11(admin) !== join20(commonDir, "worktrees")) return false;
   const back = readFileSync13(join20(admin, "gitdir"), "utf8").trim();
   if (realpathSync2(isAbsolute7(back) ? back : resolve3(admin, back)) !== realpathSync2(dotGit2))
     return false;
@@ -2932,7 +3004,7 @@ function deadFlag(listed, marker) {
     return { flag: "dead-checkout", reason, command: removal(marker.commonDir, listed) };
   if (commitIdentity(listed.tree) === null)
     return { flag: "dead-checkout", reason: `${reason}; ${IDENTITY_FAILED}`, command: null };
-  const repo = basename6(marker.commonDir) === ".git" ? dirname11(marker.commonDir) : listed.tree;
+  const repo = basename6(marker.commonDir) === ".git" ? dirname12(marker.commonDir) : listed.tree;
   const command2 = `cd ${shellWord(repo)} && squeal stop --at ${marker.commit}`;
   return { flag: "dead-checkout", reason, command: command2 };
 }
@@ -3102,13 +3174,13 @@ var measure = (source, first, second, pids3) => {
   const reapedBy = /* @__PURE__ */ new Map();
   const unsure = /* @__PURE__ */ new Set();
   for (const [ppid, ended] of endedUnder) {
-    const parent = first.table.get(ppid);
+    const parent2 = first.table.get(ppid);
     const home = homeOf(ppid);
-    if (parent === void 0 || parent.childTicks === null || home === null) continue;
+    if (parent2 === void 0 || parent2.childTicks === null || home === null) continue;
     const had = ended.reduce((n, p) => n + p.cpuTicks + (p.childTicks ?? 0), 0);
     count2(home, -had);
     const later = second.table.get(ppid);
-    const grew = later === void 0 || later.childTicks === null ? null : later.childTicks - parent.childTicks;
+    const grew = later === void 0 || later.childTicks === null ? null : later.childTicks - parent2.childTicks;
     const waited = lived(ppid) && later?.state !== "Z" && grew !== null && grew >= had;
     for (const p of ended) {
       if (waited) reapedBy.set(p.pid, home);
@@ -3198,10 +3270,10 @@ var attribute = (source, table, owners) => {
   const hostPids = new Set(hosts.map((h) => h.pid));
   const isHead = (pid) => {
     if (owner.has(pid) || hostPids.has(pid)) return false;
-    const parent = table.get(pid)?.ppid;
-    if (!source.readsMarks) return parent !== void 0 && owner.has(parent);
+    const parent2 = table.get(pid)?.ppid;
+    if (!source.readsMarks) return parent2 !== void 0 && owner.has(parent2);
     if (!marks.has(pid)) return false;
-    const above = nearest(table, parent, (p) => owner.has(p) || marks.has(p));
+    const above = nearest(table, parent2, (p) => owner.has(p) || marks.has(p));
     return above === null || owner.has(above);
   };
   const pids3 = [...table.keys()].sort((a, b) => a - b);
@@ -3310,16 +3382,1072 @@ function compare(a, b) {
 }
 
 // src/core/runner-host/remote/machines-store.ts
-import { mkdirSync as mkdirSync2, readFileSync as readFileSync14, renameSync as renameSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { mkdirSync as mkdirSync3, readFileSync as readFileSync15, renameSync as renameSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname12, isAbsolute as isAbsolute8, join as join23 } from "node:path";
+import { dirname as dirname13, isAbsolute as isAbsolute8, join as join26 } from "node:path";
+
+// src/core/runner-host/remote/providers/agent37/index.ts
+import { randomBytes as randomBytes2 } from "node:crypto";
+
+// src/core/runner-host/remote/connect.ts
+import { createHash as createHash2 } from "node:crypto";
+import { hostname } from "node:os";
+
+// src/core/types/runner-traits.ts
+function declareTraits(stated = {}) {
+  const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot } = stated;
+  const { focuses, lane } = stated;
+  return {
+    omittedTestFiles: () => omittedTestFiles?.() ?? 0,
+    slowWidth: (testFiles2) => Math.max(1, slowWidth?.(testFiles2) ?? testFiles2.length),
+    tierWidth: (testFile, grant) => Math.max(1, tierWidth?.(testFile, grant) ?? grant),
+    tierPart: (testFile) => tierPart?.(testFile) ?? "",
+    besideBacklog: (testFile) => besideBacklog?.(testFile) ?? false,
+    backlogSlot: (testFile) => {
+      const files = backlogSlot?.(testFile) ?? null;
+      return files === null ? null : Math.max(1, Math.floor(files));
+    },
+    focuses: (testFile) => focuses?.(testFile) ?? false,
+    lane: (testFile) => lane?.(testFile) ?? ""
+  };
+}
+var NO_TRAITS = declareTraits();
+
+// src/runners/jest/run/wrapper-config.ts
+var INLINE_PROJECT_RULE = String.raw`
+const inlineName = (entry) => {
+  const d = entry.displayName;
+  if (typeof d === "string") return d.trim();
+  return d !== null && typeof d === "object" && typeof d.name === "string" ? d.name.trim() : "";
+};
+const inlineProjects = (list) => (Array.isArray(list) ? list : [])
+  .filter((entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry));
+const inlineSelectors = (list) => {
+  const names = inlineProjects(list).map(inlineName);
+  return names.map((name, i) =>
+    name !== "" && !name.startsWith("#") && names.indexOf(name) === names.lastIndexOf(name) ? name : "#" + i);
+};
+const selectInline = (list, selector) => {
+  const inlines = inlineProjects(list);
+  if (/^#\d+$/.test(selector)) {
+    const at = inlines[Number(selector.slice(1))];
+    if (at === undefined) {
+      throw new Error("its Jest config has no inline project " + selector + ": it has " + inlines.length);
+    }
+    return at;
+  }
+  const hits = inlines.filter((entry) => inlineName(entry) === selector);
+  if (hits.length !== 1) {
+    throw new Error("its Jest config has " + (hits.length === 0 ? "no" : hits.length) +
+      " inline projects with displayName " + JSON.stringify(selector) + ": name one by #<index>");
+  }
+  return hits[0];
+};
+const inlineOptions = (selected, configDir) => {
+  const options = { ...selected };
+  delete options.projects;
+  const rootDir = options.rootDir;
+  options.rootDir = typeof rootDir !== "string" || rootDir === "" ? configDir
+    : rootDir.startsWith("<rootDir>") ? path.resolve(configDir, path.normalize("./" + rootDir.slice(9)))
+    : path.resolve(configDir, rootDir);
+  return options;
+};
+`;
+
+// src/runners/pytest/run/bytecode.ts
+var ABANDONED_MS = 24 * 60 * 60 * 1e3;
+
+// node_modules/.pnpm/smol-toml@1.9.1/node_modules/smol-toml/dist/stringify.js
+var HAS_WELLFORMED = !!"".isWellFormed;
+
+// src/core/keys/reverse-index.ts
+function testFileId(ref2) {
+  return `${ref2.project}\0${ref2.path}`;
+}
+
+// src/core/runner-host/remote/ssh.ts
+import { spawn } from "node:child_process";
+function shellQuote(word) {
+  return /^[A-Za-z0-9_./:=@%+,-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+}
+function sshArgs(target, command2) {
+  return ["-T", "-o", "BatchMode=yes", ...target.args ?? [], target.destination, command2];
+}
+function validTarget(target) {
+  return typeof target === "string" && /^[^-\s][^\s]*$/.test(target) && !new RegExp("\\p{Cc}", "u").test(target);
+}
+var OWN_GROUP = process.platform !== "win32";
+function spawnSsh(target, command2) {
+  return spawn(target.ssh ?? "ssh", sshArgs(target, command2), {
+    env: target.env ?? process.env,
+    stdio: ["pipe", "pipe", "pipe"],
+    detached: OWN_GROUP
+  });
+}
+var KEEP = 4e3;
+function sshRun(target, command2, options) {
+  return new Promise((resolve6) => {
+    const { signal } = options;
+    if (signal?.aborted === true) {
+      resolve6({ code: null, stdout: "", stderr: "", failure: "aborted before it started" });
+      return;
+    }
+    let child;
+    try {
+      child = spawnSsh(target, command2);
+    } catch (error) {
+      resolve6({ code: null, stdout: "", stderr: "", failure: `could not start ssh: ${error}` });
+      return;
+    }
+    let stdout = "";
+    let stderr = "";
+    let failure;
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk) => {
+      stderr = (stderr + chunk).slice(-KEEP);
+    });
+    child.stdin.on("error", () => {
+    });
+    const timer = setTimeout(() => {
+      failure = `no answer within ${options.deadlineMs} ms`;
+      child.kill("SIGKILL");
+      ended(null);
+    }, options.deadlineMs);
+    child.on("error", (error) => {
+      failure ??= `could not start ssh: ${error.message}`;
+    });
+    let settled = false;
+    const ended = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve6({
+        code,
+        stdout,
+        stderr: stderr.trim(),
+        ...failure === void 0 ? {} : { failure }
+      });
+    };
+    const onAbort = () => {
+      failure ??= "aborted";
+      child.kill("SIGKILL");
+      ended(null);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    child.on("close", ended);
+    const { input } = options;
+    if (input === void 0) child.stdin.end();
+    else if (Buffer.isBuffer(input)) child.stdin.end(input);
+    else input.pipe(child.stdin);
+  });
+}
+function sshFailure(what, result) {
+  const why = result.failure ?? (result.stderr === "" ? `exit code ${String(result.code)}` : result.stderr.split("\n").at(-1));
+  return `${what}: ${why}`;
+}
+
+// src/core/runner-host/remote/bundle.ts
+var CHECK_SCRIPT = [
+  'const fs=require("fs"),path=require("path"),crypto=require("crypto");',
+  "const [,mode,dir,want]=process.argv;const files=[];",
+  'const walk=(d,r)=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=r===""?e.name:r+"/"+e.name;',
+  "if(e.isDirectory())walk(path.join(d,e.name),p);else if(e.isFile())files.push(p);}};",
+  'let got="absent";try{walk(dir,"");files.sort();const h=crypto.createHash("sha256");',
+  'for(const f of files){const b=fs.readFileSync(path.join(dir,f));h.update(f+"\\n"+b.length+"\\n");h.update(b);}',
+  'got=h.digest("hex");}catch{}',
+  'const bundle=got===want?"present":got==="absent"?"absent":"differs";',
+  'if(mode==="verify")process.exit(bundle==="present"?0:1);',
+  // Row 026-27: the remote's Git, in the same ssh call; `null` when it has none.
+  'let git=null;try{git=require("child_process").execFileSync("git",["--version"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();}catch{}',
+  "process.stdout.write(JSON.stringify({node:process.version,platform:process.platform,arch:process.arch,bundle,git}));"
+].join("");
+
+// src/core/daemon/required-commands.ts
+var MISSING_SCRIPT = [
+  'const fs=require("fs"),path=require("path");',
+  'const dirs=(process.env.PATH||"").split(path.delimiter).filter((d)=>d!=="");',
+  "const ok=(p)=>{try{fs.accessSync(p,fs.constants.X_OK);return fs.statSync(p).isFile();}catch{return false;}};",
+  "process.stdout.write(JSON.stringify(process.argv.slice(1).filter((c)=>!dirs.some((d)=>ok(path.join(d,c))))));"
+].join("");
+
+// src/core/runner-host/remote/tree-wire.ts
+import { promisify as promisify2 } from "node:util";
+import { gunzip, gzip } from "node:zlib";
+
+// src/core/hash/blob.ts
+import { constants } from "node:fs";
+var OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+// src/core/runner-host/remote/tree-wire.ts
+var LOG_BYTES = 2 * 1024 * 1024;
+function insideRoot(path) {
+  if (path === "" || path.startsWith("/") || path.includes("\0")) return false;
+  const parts = path.split("/");
+  if (parts[0] === ".git") return false;
+  return parts.every((part) => part !== "" && part !== "." && part !== "..");
+}
+var zip = promisify2(gzip);
+var unzip = promisify2(gunzip);
+
+// src/core/runner-host/remote/remote-setup.ts
+var SETUP_MS = 9e5;
+
+// src/core/runner-host/remote/tree.ts
+import { execFile as execFile3 } from "node:child_process";
+import { promisify as promisify3 } from "node:util";
+var run2 = promisify3(execFile3);
+var WRITE_BYTES = 8 * 1024 * 1024;
+
+// src/core/keys/pnpm-lockfile.ts
+var PNPM_VIRTUAL_STORE = "node_modules/.pnpm";
+var PNPM_LOCKFILE = `${PNPM_VIRTUAL_STORE}/lock.yaml`;
+
+// src/core/runner-host/remote/package-manager.ts
+var NUM = "(?:0|[1-9]\\d{0,8})";
+var PRE = "(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)";
+var VERSION2 = new RegExp(`^${NUM}\\.${NUM}\\.${NUM}(?:-${PRE}(?:\\.${PRE})*)?$`);
+
+// src/core/runner-host/remote/connect.ts
+var REMOTE_DEADLINES = {
+  sshMs: 12e4,
+  installMs: 18e5,
+  setupMs: SETUP_MS + 6e4
+};
+function treeDir(places, root) {
+  if (places.tree !== void 0) return places.tree;
+  const key = createHash2("sha256").update(`${hostname()}\0${root}`).digest("hex").slice(0, 16);
+  return `${places.cache}/squeal/trees/${key}`;
+}
+function repositoryHash(repositoryKey) {
+  return createHash2("sha256").update(repositoryKey).digest("hex");
+}
+function repositoryTreeDir(cache, repositoryKey) {
+  return `${cache}/squeal/trees/repo-${repositoryHash(repositoryKey).slice(0, 16)}`;
+}
+function slotTreeDir(cache, repositoryKey, slotIndex) {
+  return `${repositoryTreeDir(cache, repositoryKey)}-slot-${slotIndex}`;
+}
+
+// src/core/runner-host/remote/providers/bootstrap/git-tree.ts
+import { execFile as execFile6 } from "node:child_process";
+import { createReadStream } from "node:fs";
+import { mkdtemp, rm as rm2 } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join as join25 } from "node:path";
+import { Readable } from "node:stream";
+import { promisify as promisify6 } from "node:util";
+
+// src/core/runner-host/remote/providers/bootstrap/bundle-cache.ts
+import { execFile as execFile4 } from "node:child_process";
+import { createHash as createHash3, randomBytes } from "node:crypto";
+import { copyFile, link, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { join as join23, resolve as resolve4 } from "node:path";
+import { promisify as promisify4 } from "node:util";
+var run3 = promisify4(execFile4);
+var MAX_CACHED_BUNDLES = 2;
+var SINGLE_THREAD_PACK = ["-c", "pack.threads=1"];
+function fullBundleKey(local) {
+  const lines = local.refs.split("\n").filter((line) => !line.startsWith("ref "));
+  return createHash3("sha256").update(lines.join("\n")).digest("hex").slice(0, 24);
+}
+function expectedBundleRefs(local) {
+  const tags = /* @__PURE__ */ new Map();
+  for (const line of local.refs.split("\n")) {
+    if (!line.startsWith("tag ")) continue;
+    const rest2 = line.slice(4);
+    const space = rest2.indexOf(" ");
+    if (space > 0) tags.set(rest2.slice(space + 1), rest2.slice(0, space));
+  }
+  return { head: local.head, tags };
+}
+async function currentFullBundleKey(root, signal) {
+  try {
+    const { stdout } = await run3("git", ["-C", root, "show-ref", "--head", "--tags"], {
+      maxBuffer: 64 * 1024 * 1024,
+      ...signal === void 0 ? {} : { signal }
+    });
+    const shown = stdout.split("\n").map((line) => line.trim()).filter((line) => line !== "").map((line) => line.split(" "));
+    const head = shown.find(([, name2]) => name2 === "HEAD")?.[0];
+    if (head === void 0 || !/^[0-9a-f]{40,64}$/.test(head)) return null;
+    const tags = shown.filter(([object2, name2]) => object2 !== void 0 && name2?.startsWith("refs/tags/") === true).map(([object2, name2]) => `tag ${object2} ${name2}`).sort();
+    const text2 = [`head ${head}`, ...tags].join("\n");
+    return createHash3("sha256").update(text2).digest("hex").slice(0, 24);
+  } catch {
+    return null;
+  }
+}
+async function bundleMatchesState(bundlePath, local, signal) {
+  try {
+    const { stdout } = await run3("git", ["bundle", "list-heads", bundlePath], {
+      maxBuffer: 64 * 1024 * 1024,
+      ...signal === void 0 ? {} : { signal }
+    });
+    const expected = expectedBundleRefs(local);
+    let head;
+    const tags = /* @__PURE__ */ new Map();
+    for (const raw of stdout.split("\n")) {
+      const line = raw.trim();
+      if (line === "") continue;
+      const space = line.indexOf(" ");
+      if (space <= 0) continue;
+      const oid = line.slice(0, space);
+      const name2 = line.slice(space + 1);
+      if (name2 === "HEAD") head = oid;
+      else if (name2.startsWith("refs/tags/")) tags.set(name2, oid);
+    }
+    if (head !== expected.head || tags.size !== expected.tags.size) return false;
+    for (const [name2, oid] of expected.tags) {
+      if (tags.get(name2) !== oid) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function gitCommonDir(root) {
+  try {
+    const { stdout } = await run3("git", ["-C", root, "rev-parse", "--git-common-dir"], {
+      maxBuffer: 1024 * 1024
+    });
+    const raw = stdout.trim();
+    return raw === "" ? null : resolve4(root, raw);
+  } catch {
+    return null;
+  }
+}
+async function createGitBundle(root, target, args, signal) {
+  await run3("git", ["-C", root, ...SINGLE_THREAD_PACK, "bundle", "create", "-q", target, ...args], {
+    maxBuffer: 1024 * 1024,
+    ...signal === void 0 ? {} : { signal }
+  });
+}
+async function hasBundle(path) {
+  try {
+    const info = await stat(path);
+    return info.isFile() && info.size > 0;
+  } catch {
+    return false;
+  }
+}
+async function pruneCache(cacheDir, keep) {
+  let names4;
+  try {
+    names4 = await readdir(cacheDir);
+  } catch {
+    return;
+  }
+  const dated = [];
+  for (const name2 of names4) {
+    if (!name2.endsWith(".bundle")) continue;
+    const path = join23(cacheDir, name2);
+    if (path === keep) continue;
+    try {
+      const info = await stat(path);
+      dated.push({ path, mtimeMs: info.mtimeMs });
+    } catch {
+    }
+  }
+  dated.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  for (const stale of dated.slice(Math.max(0, MAX_CACHED_BUNDLES - 1))) {
+    await rm(stale.path, { force: true }).catch(() => {
+    });
+  }
+}
+async function pinToCaller(cached, target) {
+  try {
+    await link(cached, target);
+    return;
+  } catch {
+    await rm(target, { force: true }).catch(() => {
+    });
+  }
+  try {
+    await copyFile(cached, target);
+  } catch (error) {
+    await rm(target, { force: true }).catch(() => {
+    });
+    throw error;
+  }
+}
+async function ensureCachedBundle(root, local, cacheDir, cached, key, signal) {
+  if (await hasBundle(cached) && await bundleMatchesState(cached, local, signal)) return true;
+  signal?.throwIfAborted();
+  if (await currentFullBundleKey(root, signal) !== key) return false;
+  const tmp = join23(cacheDir, `${key}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
+  try {
+    await createGitBundle(root, tmp, ["HEAD", "--tags"], signal);
+    signal?.throwIfAborted();
+    if (!await bundleMatchesState(tmp, local, signal)) {
+      await rm(tmp, { force: true }).catch(() => {
+      });
+      return false;
+    }
+    await rename(tmp, cached);
+  } catch (error) {
+    await rm(tmp, { force: true }).catch(() => {
+    });
+    if (signal?.aborted === true) throw error;
+    return false;
+  }
+  await pruneCache(cacheDir, cached);
+  return true;
+}
+async function trySharedCache(root, local, target, deadlineMs, signal) {
+  const common = await gitCommonDir(root);
+  if (common === null) return null;
+  const cacheDir = join23(common, "squeal", "remote-bundles");
+  try {
+    await mkdir(cacheDir, { recursive: true });
+  } catch {
+    return null;
+  }
+  const lockPath = join23(cacheDir, "bundle.lock.sqlite");
+  let acquired;
+  try {
+    acquired = await awaitDaemonLock(lockPath, {
+      timeoutMs: deadlineMs,
+      pollMs: 50,
+      checkMs: 50,
+      giveUp: () => signal?.aborted === true
+    });
+  } catch {
+    signal?.throwIfAborted();
+    return null;
+  }
+  if (acquired === "gave-up" || acquired === "timed-out") {
+    signal?.throwIfAborted();
+    return null;
+  }
+  try {
+    signal?.throwIfAborted();
+    const key = fullBundleKey(local);
+    const cached = join23(cacheDir, `${key}.bundle`);
+    if (!await ensureCachedBundle(root, local, cacheDir, cached, key, signal)) return null;
+    signal?.throwIfAborted();
+    try {
+      await pinToCaller(cached, target);
+      return target;
+    } catch (error) {
+      if (signal?.aborted === true) throw error;
+      return null;
+    }
+  } finally {
+    acquired.release();
+  }
+}
+async function sharedFullBundle(root, local, callerDir, deadlineMs, signal) {
+  signal?.throwIfAborted();
+  const fallback2 = join23(callerDir, "full.bundle");
+  const fromCache = await trySharedCache(root, local, fallback2, deadlineMs, signal);
+  if (fromCache !== null) return fromCache;
+  signal?.throwIfAborted();
+  await createGitBundle(root, fallback2, ["HEAD", "--tags"], signal);
+  return fallback2;
+}
+
+// src/core/runner-host/remote/providers/bootstrap/git-index.ts
+import { execFile as execFile5, spawn as spawn2 } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import { join as join24 } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { promisify as promisify5 } from "node:util";
+var run4 = promisify5(execFile5);
+var INDEX_HASH = `{ git ls-files -s -z; printf '.\\0'; git diff --cached --no-renames --no-color --no-ext-diff --ignore-submodules=none --name-status -z; } | git hash-object --stdin`;
+var INDEX_SCRIPT = `set -eu
+D=$(cd "$1" && pwd -P)
+E=$D/git.index; A=$D/git.intent; P=$D/git.pack
+trap 'rm -f "$E" "$A" "$P"' EXIT
+: > "$E"; : > "$A"
+while IFS= read -r l; do [ "$l" = . ] && break; printf '%s\\n' "$l" >> "$E"; done
+while IFS= read -r l; do [ "$l" = . ] && break; printf '%s\\n' "$l" >> "$A"; done
+cat > "$P"
+cd "$1/root"
+if [ -s "$P" ]; then git unpack-objects -q < "$P" || exit 3; fi
+git hash-object -w --stdin < /dev/null > /dev/null
+git read-tree --reset HEAD
+if [ -s "$E" ]; then git update-index --index-info < "$E" || exit 3; fi
+if [ -s "$A" ]; then GIT_LITERAL_PATHSPECS=1 git reset -q -N HEAD --pathspec-from-file="$A" || exit 3; fi
+`;
+var GITLINK = "160000";
+async function gitLines(root, args) {
+  const { stdout } = await run4("git", ["-C", root, "-c", "core.quotePath=true", ...args], {
+    maxBuffer: 256 * 1024 * 1024
+  });
+  return stdout.split("\n").filter((line) => line !== "");
+}
+var pathOf = (line) => line.slice(line.indexOf("	") + 1);
+function byPath(lines) {
+  const out = /* @__PURE__ */ new Map();
+  for (const line of lines) {
+    const path = pathOf(line);
+    const got = out.get(path);
+    if (got === void 0) out.set(path, [line]);
+    else got.push(line);
+  }
+  return out;
+}
+async function stagedIndex(root, dir) {
+  const [staged, tree, debug] = await Promise.all([
+    gitLines(root, ["ls-files", "-s"]),
+    gitLines(root, ["ls-tree", "-r", "--full-tree", "HEAD"]),
+    gitLines(root, ["ls-files", "--debug"])
+  ]);
+  const head = byPath(
+    tree.map((line) => {
+      const [mode, , object2] = line.slice(0, line.indexOf("	")).split(" ");
+      return `${mode} ${object2} 0	${pathOf(line)}`;
+    })
+  );
+  const here = byPath(staged);
+  const empty = (await run4("git", ["-C", root, "hash-object", "-t", "blob", "/dev/null"])).stdout.trim();
+  const zero = "0".repeat(empty.length);
+  const out = [];
+  const blobs = /* @__PURE__ */ new Set();
+  for (const path of /* @__PURE__ */ new Set([...head.keys(), ...here.keys()])) {
+    const mine = here.get(path) ?? [];
+    if (mine.join("\n") === (head.get(path) ?? []).join("\n")) continue;
+    out.push(`0 ${zero}	${path}`, ...mine);
+    for (const line of mine) {
+      const [mode, object2] = line.split(" ");
+      if (mode !== GITLINK && object2 !== void 0 && object2 !== empty) blobs.add(object2);
+    }
+  }
+  if (out.length === 0) return { lines: "", intent: "", pack: null };
+  const lines = `${out.join("\n")}
+`;
+  const marked = intentToAdd(debug);
+  const intent = marked.length === 0 ? "" : `${marked.join("\n")}
+`;
+  if (blobs.size === 0) return { lines, intent, pack: null };
+  const pack = join24(dir, "staged.pack");
+  await packBlobs(root, [...blobs], pack);
+  return { lines, intent, pack };
+}
+var INTENT_TO_ADD = 536870912;
+function intentToAdd(debug) {
+  const out = [];
+  let path = "";
+  for (const line of debug) {
+    if (!/^\s/.test(line)) {
+      path = line;
+      continue;
+    }
+    const flags = /flags: ([0-9a-f]+)\s*$/.exec(line)?.[1];
+    if (flags !== void 0 && (Number.parseInt(flags, 16) & INTENT_TO_ADD) !== 0) out.push(path);
+  }
+  return out;
+}
+async function packBlobs(root, blobs, path) {
+  const child = spawn2(
+    "git",
+    ["-C", root, ...SINGLE_THREAD_PACK, "pack-objects", "--stdout", "-q"],
+    { stdio: ["pipe", "pipe", "pipe"] }
+  );
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk.toString();
+  });
+  const exited2 = new Promise((resolve6, reject) => {
+    child.on("error", reject);
+    child.on("close", resolve6);
+  });
+  child.stdin.end(`${blobs.join("\n")}
+`);
+  await pipeline(child.stdout, createWriteStream(path));
+  const code = await exited2;
+  if (code !== 0) throw new Error(`git pack-objects failed: ${stderr.trim().split("\n").at(-1)}`);
+}
+
+// src/core/runner-host/remote/providers/bootstrap/tools.ts
+var MISSING_EXIT = 4;
+var NEED = `need() { for t in "$@"; do command -v "$t" >/dev/null 2>&1 || { printf 'squeal-missing %s\\n' "$t" >&2; exit ${MISSING_EXIT}; }; done; }`;
+var NEED_GIT = `command -v git >/dev/null 2>&1 || { printf 'squeal-missing git\\n' >&2; exit ${MISSING_EXIT}; }`;
+function missingTool(target, result) {
+  if (result.code !== MISSING_EXIT) return null;
+  const tool = /squeal-missing (\S+)/.exec(result.stderr)?.[1];
+  if (tool === void 0) return null;
+  return `${target.destination} has no ${tool}: the SSH bootstrap needs it before remote.setup runs; add it to the machine's image or template`;
+}
+
+// src/core/runner-host/remote/providers/bootstrap/node.ts
+var NODE_SCRIPT = `set -eu
+${NEED}
+N=$1; V=$2
+if [ "$("$N" -v 2>/dev/null || true)" = "v$V" ]; then printf '%s\\n' "$N"; exit 0; fi
+D=$HOME/.local/node-v$V
+if [ ! -x "$D/bin/node" ]; then
+  need curl tar sha256sum grep mktemp uname
+  A=$(uname -m); case $A in x86_64) A=x64;; aarch64) A=arm64;; esac
+  if command -v xz >/dev/null 2>&1; then F=node-v$V-linux-$A.tar.xz; X=-xJf
+  else need gzip; F=node-v$V-linux-$A.tar.gz; X=-xzf; fi
+  W=$(mktemp -d); cd "$W"
+  curl -fsSLO "https://nodejs.org/dist/v$V/$F"
+  curl -fsSL "https://nodejs.org/dist/v$V/SHASUMS256.txt" | grep " $F\\$" | sha256sum -c - >&2
+  mkdir -p "$D"; tar "$X" "$F" -C "$D" --strip-components=1
+  cd /; rm -rf "$W"
+fi
+if ! E=$("$D/bin/node" -v 2>&1); then
+  case $E in *libatomic*) printf 'squeal-missing libatomic.so.1\\n' >&2; exit ${MISSING_EXIT};; esac
+  printf '%s\\n' "$E" >&2; exit 1
+fi
+mkdir -p "$HOME/.local/bin"
+for b in node npm npx corepack; do
+  P=$HOME/.local/bin/$b
+  if [ -x "$D/bin/$b" ]; then ln -sfn "$D/bin/$b" "$P"
+  elif [ -L "$P" ] && [ ! -e "$P" ]; then rm -f "$P"; fi
+done
+L='export PATH="$HOME/.local/bin:$PATH" # squeal-node'
+for f in .bashrc .profile; do
+  touch "$HOME/$f"
+  grep -Eq 'squeal-(node|agent37)' "$HOME/$f" || { printf '%s\\n' "$L" | cat - "$HOME/$f" > "$HOME/$f.new"; mv "$HOME/$f.new" "$HOME/$f"; }
+done
+if [ -x "$D/bin/corepack" ]; then "$D/bin/corepack" enable --install-directory "$HOME/.local/bin" >&2 || true; fi
+printf '%s\\n' "$D/bin/node"`;
+function scriptCommand(script, args) {
+  return ["sh", "-c", script, "sh", ...args].map(shellQuote).join(" ");
+}
+async function ensureNode(target, node2, version, deadlineMs, signal) {
+  const bare = version.replace(/^v/, "");
+  const result = await sshRun(target, scriptCommand(NODE_SCRIPT, [node2, bare]), {
+    deadlineMs,
+    ...signal === void 0 ? {} : { signal }
+  });
+  signal?.throwIfAborted();
+  const what = `could not provide Node ${version} on ${target.destination}`;
+  const missing = missingTool(target, result);
+  if (missing !== null) throw new Error(`${what}: ${missing}`);
+  if (result.code !== 0) throw new Error(sshFailure(what, result));
+  const path = result.stdout.trim().split("\n").at(-1)?.trim() ?? "";
+  if (path === "") throw new Error(`${what}: the script printed no Node`);
+  return path;
+}
+
+// src/core/runner-host/remote/providers/bootstrap/git-tree.ts
+var run5 = promisify6(execFile6);
+var STATE = `git symbolic-ref -q HEAD || true
+echo .
+git show-ref --head --tags || true
+echo .
+${INDEX_HASH}`;
+var LOOK_SCRIPT = `${NEED_GIT}
+cd "$1/root" 2>/dev/null && [ -d .git ] || { echo missing; exit 0; }
+${STATE}`;
+var SYNC_SCRIPT = `set -eu
+T=$1
+mkdir -p "$T/root"
+D=$(cd "$T" && pwd -P)
+B=$D/git.bundle; R=$D/git.refs; N=$D/git.tags
+trap 'rm -f "$B" "$R" "$N"' EXIT
+: > "$R"
+while IFS= read -r l; do [ "$l" = . ] && break; printf '%s\\n' "$l" >> "$R"; done
+cat > "$B"
+cd "$T/root"
+[ -d .git ] || git init -q
+if [ -s "$B" ]; then git bundle unbundle "$B" > /dev/null || exit 3; fi
+H=$(sed -n 's/^head //p' "$R"); S=$(sed -n 's/^ref //p' "$R")
+sed -n 's/^tag [^ ]* //p' "$R" > "$N"
+{
+  git for-each-ref --format='%(refname)' refs/tags | grep -vxF -f "$N" | sed 's/^/delete /'
+  sed -n 's/^tag \\([^ ]*\\) \\(.*\\)$/update \\2 \\1/p' "$R"
+  if [ -n "$S" ]; then echo "update $S $H"; fi
+} | git update-ref --stdin || exit 3
+if [ -n "$S" ]; then git symbolic-ref HEAD "$S"; else git update-ref --no-deref HEAD "$H" || exit 3; fi
+git read-tree --reset HEAD
+${STATE}`;
+function gitStateOf(text2) {
+  const lines = text2.split("\n").map((line) => line.trim());
+  const dot = lines.indexOf(".");
+  if (dot < 0) return null;
+  const ref2 = lines.slice(0, dot).find((line) => line !== "") ?? "";
+  const end = lines.indexOf(".", dot + 1);
+  if (end < 0) return null;
+  const shown = lines.slice(dot + 1, end).map((line) => line.split(" "));
+  const index = lines.slice(end + 1).find((line) => line !== "") ?? "";
+  const head = shown.find(([, name2]) => name2 === "HEAD")?.[0];
+  if (head === void 0 || !/^[0-9a-f]{40,64}$/.test(head)) return null;
+  const tags = shown.filter(([object2, name2]) => object2 !== void 0 && name2?.startsWith("refs/tags/") === true).map(([object2, name2]) => `tag ${object2} ${name2}`).sort();
+  const refs = [`head ${head}`, ...ref2 === "" ? [] : [`ref ${ref2}`], ...tags].join("\n");
+  return { head, key: `${refs}
+index ${index}`, refs };
+}
+async function localGitState(root) {
+  const { stdout } = await run5("sh", ["-c", STATE], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
+  return gitStateOf(stdout);
+}
+async function remoteGitState(target, tree, deadlines, signal) {
+  const looked = await sshRun(target, scriptCommand(LOOK_SCRIPT, [tree]), {
+    deadlineMs: deadlines.sshMs,
+    ...signal === void 0 ? {} : { signal }
+  });
+  signal?.throwIfAborted();
+  const missing = missingTool(target, looked);
+  if (missing !== null) throw new Error(missing);
+  if (looked.code !== 0) {
+    throw new Error(
+      sshFailure(`could not read ${tree}/root/.git on ${target.destination}`, looked)
+    );
+  }
+  return gitStateOf(looked.stdout);
+}
+async function knownHere(root, commit) {
+  return run5("git", ["-C", root, "cat-file", "-e", `${commit}^{commit}`]).then(
+    () => true,
+    () => false
+  );
+}
+async function ensureGitTree(target, tree, root, deadlines, signal) {
+  const local = await localGitState(root).catch(() => null);
+  signal?.throwIfAborted();
+  if (local === null) return { kind: "none", why: "the worktree has no commit yet" };
+  const remote = await remoteGitState(target, tree, deadlines, signal);
+  if (remote?.key === local.key) return { kind: "present", commit: local.head, state: remote };
+  const dir = await mkdtemp(join25(tmpdir(), "squeal-git-bundle-"));
+  try {
+    let sent = remote;
+    if (remote?.refs !== local.refs) {
+      const base = remote !== null && await knownHere(root, remote.head) ? remote.head : null;
+      const send = (since) => sendGit(target, tree, root, { local, base: since, dir, deadlines, signal });
+      sent = await send(base);
+      if (sent === "missing" && base !== null) sent = await send(null);
+      if (sent === "missing") return { kind: "none", why: "the git bundle lacked objects there" };
+    }
+    if (sent !== null && sent.key !== local.key) {
+      sent = await sendIndex(target, tree, root, { dir, deadlines, signal });
+      if (sent === "missing") return { kind: "none", why: "the staged index did not apply there" };
+    }
+    return { kind: "sent", commit: local.head, state: sent };
+  } finally {
+    await rm2(dir, { recursive: true, force: true });
+  }
+}
+async function sendGit(target, tree, root, send) {
+  const { local, base, dir, deadlines, signal } = send;
+  signal?.throwIfAborted();
+  let bundle = null;
+  if (base === null) {
+    try {
+      bundle = await sharedFullBundle(root, local, dir, deadlines.bundleMs, signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      const stderr = String(error.stderr ?? error).trim();
+      throw new Error(`git bundle failed: ${stderr.split("\n").at(-1) ?? ""}`);
+    }
+  } else {
+    const sincePath = join25(dir, "since.bundle");
+    const created = await createGitBundle(
+      root,
+      sincePath,
+      ["HEAD", "--tags", `^${base}`],
+      signal
+    ).then(
+      () => true,
+      () => {
+        signal?.throwIfAborted();
+        return false;
+      }
+    );
+    if (created) bundle = sincePath;
+  }
+  const input = Readable.from(
+    (async function* () {
+      yield Buffer.from(`${local.refs}
+.
+`);
+      if (bundle !== null) yield* createReadStream(bundle);
+    })()
+  );
+  const sent = await sshRun(target, scriptCommand(SYNC_SCRIPT, [tree]), {
+    input,
+    deadlineMs: deadlines.bundleMs,
+    ...signal === void 0 ? {} : { signal }
+  });
+  signal?.throwIfAborted();
+  if (sent.code === 3) return "missing";
+  if (sent.code !== 0) {
+    throw new Error(sshFailure(`could not unpack the git bundle on ${target.destination}`, sent));
+  }
+  return gitStateOf(sent.stdout);
+}
+async function sendIndex(target, tree, root, send) {
+  const { dir, deadlines, signal } = send;
+  const staged = await stagedIndex(root, dir);
+  signal?.throwIfAborted();
+  const input = Readable.from(
+    (async function* () {
+      yield Buffer.from(`${staged.lines}.
+${staged.intent}.
+`);
+      if (staged.pack !== null) yield* createReadStream(staged.pack);
+    })()
+  );
+  const sent = await sshRun(target, scriptCommand(`${INDEX_SCRIPT}${STATE}`, [tree]), {
+    input,
+    deadlineMs: deadlines.bundleMs,
+    ...signal === void 0 ? {} : { signal }
+  });
+  signal?.throwIfAborted();
+  if (sent.code === 3) return "missing";
+  if (sent.code !== 0) {
+    throw new Error(sshFailure(`could not set the git index on ${target.destination}`, sent));
+  }
+  return gitStateOf(sent.stdout);
+}
+
+// src/core/runner-host/remote/providers/bootstrap/timing.ts
+var BOOTSTRAP_DEADLINES = {
+  nodeMs: 3e5,
+  bundleMs: 9e5,
+  sshMs: 12e4
+};
+function pause(ms, signal) {
+  return new Promise((resolve6, reject) => {
+    if (signal?.aborted === true) return reject(signal.reason);
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve6();
+    }, ms);
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
+// src/core/runner-host/remote/providers/config.ts
+function unknownKey2(config, known) {
+  const unknown = Object.keys(config).find((key) => !known.includes(key));
+  return unknown === void 0 ? null : `has unknown key "${unknown}"`;
+}
+function plainString(value) {
+  return typeof value === "string" && !new RegExp("\\p{Cc}", "u").test(value);
+}
+function argumentList(value, nonEmpty) {
+  return Array.isArray(value) && value.every(plainString) && (!nonEmpty || value.length > 0 && value[0] !== "");
+}
+function placesProblem(config) {
+  for (const key of ["node", "cache"]) {
+    const value = config[key];
+    if (!plainString(value) || value === "") return `"${key}" must be a non-empty string`;
+  }
+  return null;
+}
+
+// src/core/runner-host/remote/providers/agent37/net.ts
+import { readFileSync as readFileSync14 } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { isIP, connect as netConnect } from "node:net";
+import { rootCertificates, connect as tlsConnect } from "node:tls";
+var LocalError = class extends Error {
+};
+function safeReason(error) {
+  if (error instanceof LocalError) return error.message;
+  const code = typeof error === "object" && error !== null ? Reflect.get(error, "code") : void 0;
+  if (typeof code !== "string" || !/^[A-Z][A-Z0-9_]{1,63}$/.test(code)) return "connection failed";
+  return /CERT|SIGNATURE|ISSUER/.test(code) ? `untrusted certificate (${code})` : code;
+}
+function envValue(env, names4) {
+  for (const name2 of names4) {
+    const value = env[name2];
+    if (value !== void 0 && value !== "") return value;
+  }
+  return void 0;
+}
+function bypassesProxy(host, port, env) {
+  const list = envValue(env, ["no_proxy", "NO_PROXY"]);
+  if (list === void 0) return false;
+  const name2 = host.toLowerCase().replace(/^\[|\]$/g, "");
+  for (const raw of list.split(/[\s,]+/)) {
+    let entry = raw.trim().toLowerCase();
+    if (entry === "") continue;
+    if (entry === "*") return true;
+    const at = /^(.*):(\d+)$/.exec(entry);
+    if (at !== null && !entry.includes("]")) {
+      if (Number(at[2]) !== port) continue;
+      entry = at[1] ?? "";
+    }
+    entry = entry.replace(/^\*?\./, "");
+    if (name2 === entry || name2.endsWith(`.${entry}`)) return true;
+  }
+  return false;
+}
+function proxyFor(host, port, env) {
+  const value = envValue(env, ["https_proxy", "HTTPS_PROXY"]);
+  if (value === void 0 || bypassesProxy(host, port, env)) return null;
+  let proxy;
+  try {
+    proxy = new URL(value.includes("://") ? value : `http://${value}`);
+  } catch {
+    throw new LocalError("HTTPS_PROXY is not a URL");
+  }
+  if (proxy.protocol !== "http:" && proxy.protocol !== "https:") {
+    throw new LocalError(`HTTPS_PROXY must be an http: or https: URL, not ${proxy.protocol}`);
+  }
+  return proxy;
+}
+function proxyName(proxy) {
+  return `${proxy.hostname}:${proxyPort(proxy)}`;
+}
+function proxyPort(proxy) {
+  return proxy.port === "" ? proxy.protocol === "https:" ? 443 : 80 : Number(proxy.port);
+}
+function trustedCa(env) {
+  const ca = [...rootCertificates];
+  for (const name2 of ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
+    const file = env[name2];
+    if (file === void 0 || file === "") continue;
+    try {
+      ca.push(readFileSync14(file, "utf8"));
+    } catch {
+    }
+  }
+  return ca;
+}
+function apiKeyFor(keyEnv, proxied, env) {
+  const key = env[keyEnv];
+  if (key !== void 0 && key !== "") return key;
+  if (proxied) return "placeholder";
+  throw new LocalError(`no Agent37 API key: set ${keyEnv}, or HTTPS_PROXY to a proxy that adds it`);
+}
+function cancelling(signal, cancel) {
+  if (signal === void 0) return () => {
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  return () => signal.removeEventListener("abort", cancel);
+}
+function stopped(what) {
+  return new LocalError(`${what}: stopped`);
+}
+function connectThrough(proxy, target, env, timeoutMs, signal) {
+  const authority = `${target.host.includes(":") ? `[${target.host}]` : target.host}:${target.port}`;
+  const headers = { Host: authority };
+  if (proxy.username !== "") {
+    const user = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+    headers["Proxy-Authorization"] = `Basic ${Buffer.from(user).toString("base64")}`;
+  }
+  const host = proxy.hostname.replace(/^\[|\]$/g, "");
+  const port = proxyPort(proxy);
+  let raw;
+  const options = {
+    host,
+    port,
+    method: "CONNECT",
+    path: authority,
+    headers,
+    // Always our own socket, never an Agent: Node 26's Agent reads the process's own
+    // proxy settings (NODE_USE_ENV_PROXY), which are not this call's `env`.
+    createConnection: () => {
+      raw = proxy.protocol === "https:" ? tlsConnect({ host, port, ca: trustedCa(env) }) : netConnect({ host, port });
+      return raw;
+    }
+  };
+  return new Promise((resolve6, reject) => {
+    const asked = httpRequest(options);
+    const timer = setTimeout(() => {
+      asked.destroy(
+        new LocalError(`proxy ${proxyName(proxy)} did not answer within ${timeoutMs} ms`)
+      );
+    }, timeoutMs);
+    const detach = cancelling(signal, () => {
+      asked.destroy(stopped(`proxy ${proxyName(proxy)}`));
+      raw?.destroy();
+    });
+    const settle2 = () => {
+      clearTimeout(timer);
+      detach();
+    };
+    asked.on("error", (error) => {
+      settle2();
+      raw?.destroy();
+      reject(
+        error instanceof LocalError ? error : new LocalError(`proxy ${proxyName(proxy)}: ${safeReason(error)}`)
+      );
+    });
+    asked.on("connect", (response, socket) => {
+      settle2();
+      if (response.statusCode !== 200) {
+        socket.destroy();
+        reject(
+          new LocalError(
+            `proxy ${proxyName(proxy)} refused CONNECT ${authority}: ${response.statusCode}`
+          )
+        );
+        return;
+      }
+      resolve6(socket);
+    });
+    if (signal?.aborted === true) asked.destroy(stopped(`proxy ${proxyName(proxy)}`));
+    else asked.end();
+  });
+}
+function ready(socket, event, timeoutMs, what, signal) {
+  return new Promise((resolve6, reject) => {
+    const fail = (error) => {
+      settle2();
+      socket.destroy();
+      reject(error);
+    };
+    const timer = setTimeout(() => {
+      fail(new LocalError(`${what}: no connection within ${timeoutMs} ms`));
+    }, timeoutMs);
+    const detach = cancelling(signal, () => fail(stopped(what)));
+    const settle2 = () => {
+      clearTimeout(timer);
+      detach();
+    };
+    socket.once("error", (error) => fail(new LocalError(`${what}: ${safeReason(error)}`)));
+    socket.once(event, () => {
+      settle2();
+      resolve6(socket);
+    });
+    if (signal?.aborted === true) fail(stopped(what));
+  });
+}
+async function openEndpoint(target, env, timeoutMs, signal) {
+  const what = `${target.host}:${target.port}`;
+  const proxy = target.tls ? proxyFor(target.host, target.port, env) : null;
+  if (signal?.aborted === true) throw stopped(what);
+  if (!target.tls) {
+    const socket = netConnect({ host: target.host, port: target.port });
+    return { socket: await ready(socket, "connect", timeoutMs, what, signal), proxied: false };
+  }
+  const tunnel = proxy === null ? void 0 : await connectThrough(proxy, target, env, timeoutMs, signal);
+  const secure = tlsConnect({
+    ...tunnel === void 0 ? { host: target.host, port: target.port } : { socket: tunnel },
+    // SNI names a host, never an address.
+    ...isIP(target.host) === 0 ? { servername: target.host } : {},
+    ca: trustedCa(env),
+    ALPNProtocols: ["http/1.1"]
+  });
+  try {
+    return {
+      socket: await ready(secure, "secureConnect", timeoutMs, what, signal),
+      proxied: proxy !== null
+    };
+  } catch (error) {
+    tunnel?.destroy();
+    throw error;
+  }
+}
 
 // src/core/runner-host/remote/providers/agent37/tunnel.ts
 var TUNNEL_HOST_TEMPLATE = "{id}-22022.agent37.app";
 var NORMAL_CLOSE = Buffer.from([3, 232]);
 var EARLY_LIMIT = 1 << 20;
+function validInstanceId(id) {
+  return typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/i.test(id);
+}
+function tunnelHost(template, id) {
+  return template.replaceAll("{id}", id);
+}
 
 // src/core/runner-host/remote/providers/agent37/config.ts
+var REGIONS = ["eu", "us", "ap-south"];
+var TYPES = ["vm", "performance", "default"];
+var BOOTSTRAPS = ["git-bundle", "tree-sync"];
 var AGENT37_DEFAULTS = {
   region: "eu",
   type: "vm",
@@ -3333,12 +4461,611 @@ var AGENT37_DEFAULTS = {
   tunnelHostTemplate: TUNNEL_HOST_TEMPLATE,
   template: "agent37-base"
 };
+var KEYS = [
+  "region",
+  "type",
+  "vcpu",
+  "memoryGb",
+  "diskGb",
+  "autoSleepMinutes",
+  "apiKeyEnv",
+  "sshKeyPath",
+  "bootstrap",
+  "apiBaseUrl",
+  "tunnelHostTemplate",
+  "node",
+  "cache",
+  "template",
+  "sshUser"
+];
+var AUTO_SLEEP_MINUTES = { min: 5, max: 1440 };
+var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+var TEMPLATE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:@[A-Za-z0-9._-]{1,64})?$/;
+var SSH_USER = /^[A-Za-z_][A-Za-z0-9._-]{0,63}$/;
+var UBUNTU = "agent37-ubuntu";
+function defaultSshUser(template, mountPath) {
+  if (mountPath === "/root" || template === UBUNTU || template.startsWith(`${UBUNTU}@`)) {
+    return "root";
+  }
+  return "node";
+}
+function oneOf2(key, value, allowed) {
+  if (value === void 0 || allowed.includes(value)) return null;
+  return `"${key}" must be one of ${allowed.map((a) => `"${a}"`).join(", ")}`;
+}
+function positiveInteger2(key, value) {
+  if (value === void 0 || Number.isInteger(value) && value > 0) return null;
+  return `"${key}" must be a positive integer`;
+}
+function httpUrl(value) {
+  if (!plainString(value)) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.username === "";
+  } catch {
+    return false;
+  }
+}
+function regionProblem(config) {
+  const region = config.region ?? AGENT37_DEFAULTS.region;
+  if (config.type !== "default" || region === "us") return null;
+  return `Agent37 ${String(region)} does not support "default" (gVisor); use "vm" or "performance"`;
+}
+function autoSleepProblem(config) {
+  const minutes = config.autoSleepMinutes;
+  if (minutes === void 0) return null;
+  const { min, max } = AUTO_SLEEP_MINUTES;
+  if (Number.isInteger(minutes) && minutes >= min && minutes <= max) {
+    return null;
+  }
+  return `"autoSleepMinutes" must be a whole number of minutes from ${min} to ${max}`;
+}
+function apiKeyEnvProblem(config) {
+  const name2 = config.apiKeyEnv;
+  if (name2 === void 0 || plainString(name2) && ENV_NAME.test(name2) && !/^sk_/i.test(name2)) {
+    return null;
+  }
+  return '"apiKeyEnv" must name an environment variable, such as "AGENT37_API_KEY" (never the key itself)';
+}
+function sshKeyPathProblem(config) {
+  const path = config.sshKeyPath;
+  if (path === void 0 || plainString(path) && path !== "") return null;
+  return '"sshKeyPath" must be a non-empty path';
+}
+function templateProblem(config) {
+  const template = config.template;
+  if (template === void 0 || plainString(template) && TEMPLATE.test(template)) return null;
+  return '"template" must be a template name, optionally pinned, such as "agent37-ubuntu" or "my-vm@2"';
+}
+function sshUserProblem(config) {
+  const user = config.sshUser;
+  if (user === void 0 || plainString(user) && SSH_USER.test(user)) return null;
+  return '"sshUser" must be a login name, such as "root" or "node"';
+}
+function apiBaseUrlProblem(config) {
+  if (config.apiBaseUrl === void 0 || httpUrl(config.apiBaseUrl)) return null;
+  return '"apiBaseUrl" must be an http: or https: URL with no credential';
+}
+function tunnelHostProblem(config) {
+  const template = config.tunnelHostTemplate;
+  if (template === void 0) return null;
+  if (plainString(template) && template.includes("{id}") && /^[A-Za-z0-9.{}-]+$/.test(template)) {
+    return null;
+  }
+  return '"tunnelHostTemplate" must be a host name with "{id}", such as "{id}-22022.agent37.app"';
+}
+var CHECKS = [
+  (config) => unknownKey2(config, KEYS),
+  (config) => oneOf2("region", config.region, REGIONS),
+  (config) => oneOf2("type", config.type, TYPES),
+  (config) => oneOf2("bootstrap", config.bootstrap, BOOTSTRAPS),
+  (config) => positiveInteger2("vcpu", config.vcpu),
+  (config) => positiveInteger2("memoryGb", config.memoryGb),
+  (config) => positiveInteger2("diskGb", config.diskGb),
+  regionProblem,
+  autoSleepProblem,
+  apiKeyEnvProblem,
+  sshKeyPathProblem,
+  templateProblem,
+  sshUserProblem,
+  apiBaseUrlProblem,
+  tunnelHostProblem,
+  placesProblem
+];
+function validateAgent37(config) {
+  for (const check of CHECKS) {
+    const problem = check(config);
+    if (problem !== null) return problem;
+  }
+  return null;
+}
+function agent37Settings(config) {
+  const merged = { ...AGENT37_DEFAULTS, ...config };
+  return {
+    ...merged,
+    apiBaseUrl: merged.apiBaseUrl.replace(/\/+$/, "")
+  };
+}
 
-// src/core/runner-host/remote/provider.ts
-var SLOT_PROVIDER = "slot";
-function templateFromState(provider, state) {
-  if (provider !== "agent37" || !isRecord(state)) return "";
-  return agent37Template(state);
+// src/core/runner-host/remote/providers/bootstrap/git-keeper.ts
+function gitKeeper(place, reached) {
+  let found2 = reached?.key ?? null;
+  let here = found2;
+  let turn = Promise.resolve();
+  const current = () => found2 !== null && here === found2;
+  const bring = async (ssh, signal) => {
+    here = (await localGitState(place.root).catch(() => null))?.key ?? null;
+    if (here === null || ssh === null || current() || signal?.aborted === true) return current();
+    try {
+      const got = await ensureGitTree(ssh, place.tree, place.root, place.deadlines);
+      found2 = got.kind === "none" ? null : got.state?.key ?? null;
+      if (got.kind === "sent")
+        place.log(`${ssh.destination}: git history brought to ${got.commit}`);
+      if (got.kind === "none") place.log(`${ssh.destination}: no git history (${got.why})`);
+    } catch (error) {
+      found2 = null;
+      place.log(`${ssh.destination}: git history not brought current: ${error.message}`);
+    }
+    return current();
+  };
+  return {
+    current,
+    sync(ssh, signal) {
+      const run6 = turn.then(() => bring(ssh, signal));
+      turn = run6.catch(() => {
+      });
+      return run6.catch(() => false);
+    }
+  };
+}
+
+// src/core/runner-host/remote/providers/bootstrap/unusable.ts
+function unusable(provider, record, why) {
+  const fail = () => Promise.reject(new Error(why));
+  return {
+    id: record.id,
+    provider,
+    ssh: { destination: record.destination, args: record.sshArgs },
+    places: record.places,
+    capabilities: record.capabilities,
+    wake: fail,
+    sleep: fail,
+    release: fail
+  };
+}
+
+// src/core/runner-host/remote/providers/agent37/api.ts
+import { request as httpRequest2 } from "node:http";
+var KNOWN_CODES = /* @__PURE__ */ new Set([
+  "bad_request",
+  "conflict",
+  "forbidden",
+  "insufficient_balance",
+  "internal_error",
+  "invalid_request",
+  "method_not_allowed",
+  "not_found",
+  "quota_exceeded",
+  "rate_limited",
+  "service_unavailable",
+  "try_again",
+  "unauthorized"
+]);
+var Agent37Error = class extends Error {
+  constructor(message2, status, code) {
+    super(message2);
+    this.status = status;
+    this.code = code;
+  }
+  status;
+  code;
+};
+var CALL_MS = 6e4;
+var CREATE_MS = 3e5;
+var Agent37Api = class {
+  #options;
+  #base;
+  constructor(options) {
+    this.#options = options;
+    this.#base = new URL(options.baseUrl);
+  }
+  /** The instance, or `null` when Agent37 no longer has it (`404`). */
+  async inspect(id, signal) {
+    const answer = await this.#call("GET", `/v1/instances/${id}`, void 0, CALL_MS, signal);
+    if (answer.status === 404) return null;
+    return this.#instance("GET", `/v1/instances/${id}`, answer);
+  }
+  async create(body) {
+    const path = "/v1/instances";
+    return this.#instance("POST", path, await this.#call("POST", path, body, CREATE_MS));
+  }
+  /** Puts a running instance to sleep; returns once it sleeps. */
+  async sleep(id) {
+    const path = `/v1/instances/${id}/sleep`;
+    this.#ok("POST", path, await this.#retrying("POST", path));
+  }
+  /** Wakes a sleeping instance or starts a stopped one; `starting` when it is still moving host. */
+  async start(id) {
+    const path = `/v1/instances/${id}/start`;
+    return this.#instance("POST", path, await this.#retrying("POST", path));
+  }
+  /** Deletes the instance; false when it was already gone (`404`). Review 0.1.658 B1: `signal` ends the call. */
+  async remove(id, signal) {
+    const path = `/v1/instances/${id}`;
+    const answer = await this.#call("DELETE", path, void 0, CALL_MS, signal);
+    if (answer.status === 404) return false;
+    this.#ok("DELETE", path, answer);
+    return true;
+  }
+  async #retrying(method, path) {
+    const retries = this.#options.retries ?? 20;
+    for (let attempt = 0; ; attempt++) {
+      const answer = await this.#call(method, path);
+      if (answer.status !== 409 || errorCode(answer.body) !== "try_again" || attempt >= retries) {
+        return answer;
+      }
+      await new Promise((resolve6) => setTimeout(resolve6, this.#options.retryMs ?? 2e3));
+    }
+  }
+  #ok(method, path, answer) {
+    if (answer.status >= 200 && answer.status < 300) return;
+    const code = errorCode(answer.body);
+    throw new Agent37Error(
+      `Agent37 ${method} ${path} answered ${answer.status}${code === null ? "" : ` (${code})`}`,
+      answer.status,
+      code
+    );
+  }
+  #instance(method, path, answer) {
+    this.#ok(method, path, answer);
+    const { body } = answer;
+    if (isRecord(body) && typeof body.id === "string" && typeof body.status === "string") {
+      return {
+        id: body.id,
+        status: body.status,
+        ...typeof body.mount_path === "string" ? { mount_path: body.mount_path } : {},
+        ...typeof body.template === "string" ? { template: body.template } : {}
+      };
+    }
+    throw new Error(`Agent37 ${method} ${path} answered no instance id and status`);
+  }
+  /** Row 026-20: `signal` ends the call where it stands; never given to a create (index.ts). */
+  async #call(method, path, body, timeoutMs = CALL_MS, signal) {
+    signal?.throwIfAborted();
+    const base = this.#base;
+    const tls = base.protocol === "https:";
+    const port = base.port === "" ? tls ? 443 : 80 : Number(base.port);
+    const host = base.hostname.replace(/^\[|\]$/g, "");
+    const { env, keyEnv } = this.#options;
+    const key = apiKeyFor(keyEnv, tls && proxyFor(host, port, env) !== null, env);
+    const opened = await openEndpoint({ host, port, tls }, env, timeoutMs, signal);
+    if (signal?.aborted === true) {
+      opened.socket.destroy();
+      signal.throwIfAborted();
+    }
+    const payload = body === void 0 ? void 0 : Buffer.from(JSON.stringify(body));
+    const prefix = base.pathname.replace(/\/+$/, "");
+    return new Promise((resolve6, reject) => {
+      const asked = httpRequest2({
+        method,
+        host,
+        port,
+        path: `${prefix}${path}`,
+        // The socket opened above, never an Agent: `agent: false` makes a fresh Agent that
+        // ignores `createConnection` and reads the process's own proxy settings.
+        createConnection: () => opened.socket,
+        headers: {
+          Host: base.host,
+          Authorization: `Bearer ${key}`,
+          Accept: "application/json",
+          ...payload === void 0 ? {} : { "Content-Type": "application/json", "Content-Length": String(payload.length) }
+        }
+      });
+      const timer = setTimeout(() => {
+        asked.destroy(new LocalError(`no answer within ${timeoutMs} ms`));
+      }, timeoutMs);
+      const onAbort = () => asked.destroy(new LocalError("stopped: the daemon's exit began"));
+      signal?.addEventListener("abort", onAbort, { once: true });
+      asked.on("close", () => signal?.removeEventListener("abort", onAbort));
+      asked.on("error", (error) => {
+        clearTimeout(timer);
+        reject(new Error(`Agent37 ${method} ${path}: ${safeReason(error)}`));
+      });
+      asked.on("response", (response) => {
+        const chunks = [];
+        response.on("data", (chunk) => chunks.push(chunk));
+        response.on("error", (error) => {
+          clearTimeout(timer);
+          reject(new Error(`Agent37 ${method} ${path}: ${safeReason(error)}`));
+        });
+        response.on("end", () => {
+          clearTimeout(timer);
+          opened.socket.destroy();
+          const text2 = Buffer.concat(chunks).toString("utf8");
+          let parsed2 = null;
+          try {
+            parsed2 = text2 === "" ? null : JSON.parse(text2);
+          } catch {
+            parsed2 = null;
+          }
+          resolve6({ status: response.statusCode ?? 0, body: parsed2 });
+        });
+      });
+      asked.end(payload);
+    });
+  }
+};
+function errorCode(body) {
+  const code = isRecord(body) && isRecord(body.error) ? body.error.code : void 0;
+  return typeof code === "string" && KNOWN_CODES.has(code) ? code : null;
+}
+
+// src/core/runner-host/remote/providers/agent37/machine.ts
+var AGENT37 = "agent37";
+function stateOf(value) {
+  if (!isRecord(value) || !validInstanceId(value.instanceId)) return null;
+  const text2 = (key) => typeof value[key] === "string" ? value[key] : "";
+  const template = text2("template");
+  const sshUser = text2("sshUser");
+  return {
+    instanceId: value.instanceId,
+    region: text2("region"),
+    type: text2("type"),
+    bootstrap: text2("bootstrap"),
+    ...template === "" ? {} : { template },
+    ...sshUser === "" ? {} : { sshUser }
+  };
+}
+function apiOf(settings, env, timing) {
+  return new Agent37Api({
+    baseUrl: settings.apiBaseUrl,
+    keyEnv: settings.apiKeyEnv,
+    env,
+    retryMs: timing.pollMs
+  });
+}
+function goneError(id) {
+  return new Error(`Agent37 instance ${id} is gone (deleted, or not in this workspace)`);
+}
+async function untilRunning(api, id, seen, timing, signal) {
+  let status = seen.status;
+  if (status === "running") return;
+  if (status === "sleeping" || status === "stopped") status = (await api.start(id)).status;
+  const deadline = Date.now() + timing.readyMs;
+  while (status !== "running") {
+    signal?.throwIfAborted();
+    if (Date.now() > deadline) {
+      throw new Error(`Agent37 instance ${id} is still ${status} after ${timing.readyMs} ms`);
+    }
+    await pause(timing.pollMs, signal);
+    const now = await api.inspect(id, signal);
+    if (now === null) throw goneError(id);
+    status = now.status;
+    if (status === "sleeping" || status === "stopped") status = (await api.start(id)).status;
+  }
+}
+function agent37Machine(parts) {
+  const { state, timing, git } = parts;
+  const id = state.instanceId;
+  const api = apiOf(parts.settings, parts.env, timing);
+  const sleep3 = async () => {
+    const found2 = await api.inspect(id);
+    if (found2 === null) throw goneError(id);
+    if (found2.status !== "sleeping" && found2.status !== "stopped") await api.sleep(id);
+  };
+  return {
+    id: `${AGENT37}:${state.region}:${state.type}:${id}`,
+    provider: AGENT37,
+    ssh: parts.ssh,
+    places: parts.places,
+    capabilities: {
+      hasGitRepository: parts.hasGitRepository,
+      sleepOnIdle: true,
+      ephemeralHostKey: true
+    },
+    state,
+    ...git === null ? {} : { gitCurrent: () => git.current(), syncGit: (ssh, signal) => git.sync(ssh, signal) },
+    wake: async (signal) => {
+      const found2 = await api.inspect(id);
+      if (found2 === null) throw goneError(id);
+      await untilRunning(api, id, found2, timing, signal);
+      await git?.sync(parts.ssh, signal);
+    },
+    sleep: sleep3,
+    release: async (reason, signal) => {
+      if (reason === "worktree-removed" || reason === "unused") {
+        await api.remove(id, signal);
+        return;
+      }
+      await sleep3().catch((error) => {
+        if (error.message !== goneError(id).message) throw error;
+      });
+    }
+  };
+}
+function unusable2(record, why) {
+  return unusable(AGENT37, record, why);
+}
+
+// src/core/runner-host/remote/providers/agent37/index.ts
+var AcquireAborted = class extends Error {
+  constructor() {
+    super("Agent37 acquire stopped: the daemon's exit began");
+  }
+};
+var TIMING = {
+  pollMs: 2e3,
+  readyMs: 3e5,
+  bootstrap: BOOTSTRAP_DEADLINES,
+  cli: [process.execPath, "--disable-warning=ExperimentalWarning", process.argv[1] ?? ""]
+};
+function proxyWord(word) {
+  return shellQuote(word).replaceAll("%", "%%");
+}
+function agent37Ssh(settings, id, env, cli, sshUser) {
+  const user = sshUser ?? settings.sshUser ?? defaultSshUser(settings.template);
+  const tunnel = [...cli, "remote-tunnel", AGENT37, id];
+  if (settings.apiKeyEnv !== AGENT37_DEFAULTS.apiKeyEnv)
+    tunnel.push("--api-key-env", settings.apiKeyEnv);
+  if (settings.tunnelHostTemplate !== AGENT37_DEFAULTS.tunnelHostTemplate) {
+    tunnel.push("--host", tunnelHost(settings.tunnelHostTemplate, id));
+  }
+  return {
+    destination: `${user}@${id}.agent37.app`,
+    args: [
+      "-o",
+      `ProxyCommand=${tunnel.map(proxyWord).join(" ")}`,
+      "-o",
+      "StrictHostKeyChecking=no",
+      "-o",
+      "UserKnownHostsFile=/dev/null",
+      "-o",
+      "LogLevel=ERROR",
+      ...settings.sshKeyPath === void 0 ? [] : ["-i", settings.sshKeyPath, "-o", "IdentitiesOnly=yes"]
+    ],
+    env
+  };
+}
+function claimedState(request) {
+  const record = request.claimed;
+  if (record === void 0 || record.provider !== AGENT37) return null;
+  return stateOf(record.state);
+}
+function instanceName(repositoryKey) {
+  const random = randomBytes2(6).toString("base64url").toLowerCase().replace(/[^a-z0-9]/g, "0");
+  return `squeal-${repositoryHash(repositoryKey).slice(0, 8)}-${random.slice(0, 6)}`;
+}
+async function acquire(request, config, timing) {
+  const settings = agent37Settings(config);
+  const env = request.env ?? process.env;
+  if (config.type === "default") {
+    request.log(
+      'Agent37 "default" (gVisor) runs tests 3 to 4 times slower than "vm" and stored false failures in research; prefer "vm"'
+    );
+  }
+  const { signal } = request;
+  const stop = () => {
+    if (signal?.aborted === true) throw new AcquireAborted();
+  };
+  const api = apiOf(settings, env, timing);
+  const claimed = claimedState(request);
+  let state = null;
+  stop();
+  if (claimed !== null) state = await reuse(request, api, claimed, settings, timing, stop);
+  const created = state === null;
+  if (state === null) {
+    stop();
+    const made = await api.create({
+      template: settings.template,
+      region: settings.region,
+      type: settings.type,
+      resources: { cpu: settings.vcpu, memory: settings.memoryGb, disk: settings.diskGb },
+      auto_sleep: true,
+      idle_timeout_seconds: settings.autoSleepMinutes * 60,
+      name: instanceName(request.repositoryKey)
+    });
+    if (!validInstanceId(made.id))
+      throw new Error("Agent37 created an instance with an unusable id");
+    if (signal?.aborted === true) {
+      await api.remove(made.id).catch(() => {
+      });
+      request.log(`Agent37 instance ${made.id} created after the daemon's exit began; deleted`);
+      throw new AcquireAborted();
+    }
+    state = {
+      instanceId: made.id,
+      region: settings.region,
+      type: settings.type,
+      bootstrap: settings.bootstrap,
+      template: settings.template,
+      sshUser: settings.sshUser ?? defaultSshUser(settings.template, made.mount_path)
+    };
+    request.log(
+      `Agent37 instance ${made.id} created (${settings.region} ${settings.type}, ${settings.template})`
+    );
+    try {
+      await untilRunning(api, made.id, made, timing, signal);
+    } catch (error) {
+      await api.remove(made.id).catch(() => {
+      });
+      return aborted(stop)(error);
+    }
+  }
+  try {
+    stop();
+    const machine = await bootstrap(request, settings, state, env, timing);
+    if (created) stop();
+    return machine;
+  } catch (error) {
+    if (created) {
+      await api.remove(state.instanceId).catch(() => {
+      });
+      if (signal?.aborted === true) {
+        request.log(`Agent37 instance ${state.instanceId}: the daemon's exit began; deleted`);
+      }
+    }
+    return aborted(stop)(error);
+  }
+}
+async function reuse(request, api, tracked, settings, timing, stop) {
+  const id = tracked.instanceId;
+  const template = tracked.template ?? AGENT37_DEFAULTS.template;
+  const { signal } = request;
+  const found2 = await api.inspect(id, signal).catch(aborted(stop));
+  stop();
+  if (found2 === null) {
+    request.log(`Agent37 instance ${id} is gone; creating another`);
+    return null;
+  }
+  await untilRunning(api, id, found2, timing, signal).catch(aborted(stop));
+  request.log(`Agent37 instance ${id} reused (${found2.status} before)`);
+  const sshUser = settings.sshUser ?? tracked.sshUser ?? defaultSshUser(template, found2.mount_path);
+  return sshUser === tracked.sshUser ? tracked : { ...tracked, template, sshUser };
+}
+function aborted(stop) {
+  return (error) => {
+    stop();
+    throw error;
+  };
+}
+async function bootstrap(request, settings, state, env, timing) {
+  const ssh = agent37Ssh(settings, state.instanceId, env, timing.cli, state.sshUser);
+  const { signal } = request;
+  const node2 = await ensureNode(
+    ssh,
+    settings.node,
+    request.nodeVersion,
+    timing.bootstrap.nodeMs,
+    signal
+  );
+  const places = {
+    node: node2,
+    cache: settings.cache,
+    tree: repositoryTreeDir(settings.cache, request.repositoryKey)
+  };
+  let keeper = null;
+  if (settings.bootstrap === "git-bundle") {
+    const place = gitPlace(places, request.worktreeRoot, timing, request.log);
+    const git = await ensureGitTree(ssh, place.tree, place.root, timing.bootstrap, signal);
+    if (git.kind === "sent")
+      request.log(`Agent37 instance ${state.instanceId}: git history sent at ${git.commit}`);
+    if (git.kind === "none")
+      request.log(`Agent37 instance ${state.instanceId}: no git history (${git.why})`);
+    keeper = gitKeeper(place, git.kind === "none" ? null : git.state);
+  }
+  return agent37Machine({
+    settings,
+    state,
+    env,
+    ssh,
+    places,
+    hasGitRepository: keeper !== null,
+    git: keeper,
+    timing
+  });
+}
+function gitPlace(places, root, timing, log) {
+  return { tree: treeDir(places, root), root, deadlines: timing.bootstrap, log };
 }
 function agent37Template(from) {
   const { template } = from;
@@ -3347,18 +5074,387 @@ function agent37Template(from) {
   const type = typeof from.type === "string" ? from.type : AGENT37_DEFAULTS.type;
   return `${region}/${type}`;
 }
+function createAgent37Provider(timing = {}) {
+  const t = { ...TIMING, ...timing };
+  return {
+    kind: AGENT37,
+    // Spec 026 D15.1, D14.1, D11.2 (spec 029 D1): shared, started on demand; a slow
+    // disk is refused and the instance replaced by a fresh one, on another host.
+    sharing: "always",
+    template: agent37Template,
+    templateFromState: (state) => typeof state === "object" && state !== null && !Array.isArray(state) ? agent37Template(state) : "",
+    defaults: { start: "on-demand", onSlowDisk: "refuse" },
+    replaceOnSlowDisk: true,
+    validate: validateAgent37,
+    acquire: (request, config) => acquire(request, config, t),
+    reattach: (record, config, env) => {
+      const state = stateOf(record.state);
+      if (state === null)
+        return unusable2(record, `${record.id}: its record names no Agent37 instance`);
+      return agent37Machine({
+        settings: agent37Settings(config),
+        state,
+        env: env ?? process.env,
+        ssh: {
+          destination: record.destination,
+          args: record.sshArgs,
+          ...env === void 0 ? {} : { env }
+        },
+        places: record.places,
+        hasGitRepository: record.capabilities.hasGitRepository,
+        // Found at no state yet: its first wake brings it current.
+        git: record.capabilities.hasGitRepository ? gitKeeper(
+          gitPlace(record.places, record.worktreeRoot, t, () => {
+          }),
+          null
+        ) : null,
+        timing: t
+      });
+    }
+  };
+}
+var agent37Provider = createAgent37Provider();
+
+// src/core/runner-host/remote/providers/command.ts
+import { createHash as createHash4 } from "node:crypto";
+
+// src/core/runner-host/remote/providers/hook.ts
+import { spawn as spawn3 } from "node:child_process";
+var KEEP2 = 4e3;
+function runHook(run6) {
+  const [program, ...args] = run6.argv;
+  const what = `the ${run6.name} hook (${program ?? ""})`;
+  return new Promise((resolve6, reject) => {
+    if (run6.signal?.aborted === true) {
+      reject(new Error(`${what} was aborted`));
+      return;
+    }
+    let child;
+    try {
+      child = spawn3(program ?? "", args, {
+        env: run6.env,
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32"
+      });
+    } catch (error) {
+      reject(new Error(`${what} could not start: ${String(error)}`));
+      return;
+    }
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      run6.signal?.removeEventListener("abort", onAbort);
+      if (error === null) resolve6(stdout);
+      else reject(error);
+    };
+    const killGroup = () => {
+      try {
+        if (child.pid !== void 0 && process.platform !== "win32") {
+          process.kill(-child.pid, "SIGKILL");
+        } else child.kill("SIGKILL");
+      } catch {
+      }
+    };
+    const fail = (why) => {
+      killGroup();
+      finish(new Error(`${what} ${why}${context(stderr)}`));
+    };
+    const onAbort = () => fail("was aborted");
+    const timer = setTimeout(
+      () => fail(`did not finish within ${run6.timeoutMs} ms`),
+      run6.timeoutMs
+    );
+    run6.signal?.addEventListener("abort", onAbort, { once: true });
+    child.stdout?.setEncoding("utf8").on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr?.setEncoding("utf8").on("data", (chunk) => {
+      stderr = (stderr + chunk).slice(-KEEP2);
+    });
+    child.on("error", (error) => finish(new Error(`${what} could not start: ${error.message}`)));
+    child.on("close", (code, signal) => {
+      if (code === 0) finish(null);
+      else {
+        const how = code === null ? `was killed by ${String(signal)}` : `exited with code ${code}`;
+        finish(new Error(`${what} ${how}${context(stderr)}`));
+      }
+    });
+  });
+}
+function context(stderr) {
+  const last = stderr.trim().split("\n").at(-1) ?? "";
+  return last === "" ? "" : `: ${last}`;
+}
+
+// src/core/runner-host/remote/providers/command.ts
+var HOOKS = ["acquire", "wake", "sleep", "release"];
+var KEYS2 = [...HOOKS, "timeoutMs", "node", "cache"];
+var HOOK_TIMEOUT_MS = {
+  acquire: 12e4,
+  wake: 12e4,
+  sleep: 3e4,
+  release: 3e4
+};
+var ID_PREFIX = "cmd:";
+function validate(config) {
+  const unknown = unknownKey2(config, KEYS2);
+  if (unknown !== null) return unknown;
+  if (!argumentList(config.acquire, true)) {
+    return '"acquire" must be a non-empty argument list such as ["~/bin/lan-up"]';
+  }
+  for (const hook of ["wake", "sleep", "release"]) {
+    if (config[hook] !== void 0 && !argumentList(config[hook], true)) {
+      return `"${hook}" must be a non-empty argument list`;
+    }
+  }
+  const timeout = config.timeoutMs;
+  if (timeout !== void 0 && !(typeof timeout === "number" && timeout > 0)) {
+    return '"timeoutMs" must be a positive number';
+  }
+  return placesProblem(config);
+}
+function parseAcquired(stdout) {
+  const line = stdout.trim().split("\n").at(-1)?.trim() ?? "";
+  let value;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    throw new Error(`the acquire hook printed no JSON line: ${JSON.stringify(line.slice(0, 200))}`);
+  }
+  const bad = (why) => new Error(`the acquire hook's answer ${why}`);
+  if (!isRecord(value) || value.v !== 1) throw bad('must be an object with "v": 1');
+  if (!plainString(value.id) || value.id === "") throw bad('needs "id", a non-empty string');
+  if (!validTarget(value.destination)) throw bad('needs "destination", an SSH destination');
+  if (value.sshArgs !== void 0 && !argumentList(value.sshArgs, false)) {
+    throw bad('has "sshArgs" that is not an array of strings');
+  }
+  for (const key of ["node", "cache"]) {
+    const place = value[key];
+    if (place !== void 0 && (!plainString(place) || place === "")) {
+      throw bad(`has "${key}" that is not a non-empty string`);
+    }
+  }
+  const flag3 = (key) => {
+    const set = value[key];
+    if (set !== void 0 && typeof set !== "boolean")
+      throw bad(`has "${key}" that is not a boolean`);
+    return set === true;
+  };
+  return {
+    id: value.id,
+    destination: value.destination,
+    sshArgs: value.sshArgs ?? [],
+    ...value.node === void 0 ? {} : { node: value.node },
+    ...value.cache === void 0 ? {} : { cache: value.cache },
+    capabilities: {
+      hasGitRepository: flag3("hasGitRepository"),
+      sleepOnIdle: flag3("sleepOnIdle"),
+      ephemeralHostKey: flag3("ephemeralHostKey")
+    },
+    ...value.state === void 0 ? {} : { state: value.state }
+  };
+}
+function hookEnv(context2, more = {}) {
+  return {
+    ...context2.env,
+    SQUEAL_WORKTREE_ID: context2.worktreeId,
+    SQUEAL_WORKTREE_ROOT: context2.worktreeRoot,
+    SQUEAL_REPO_KEY: context2.repositoryKey,
+    SQUEAL_NODE_VERSION: context2.nodeVersion,
+    ...more
+  };
+}
+function timeoutOf(config, hook) {
+  return typeof config.timeoutMs === "number" ? config.timeoutMs : HOOK_TIMEOUT_MS[hook];
+}
+function commandMachine(context2, acquired, config) {
+  const machineEnv = (more = {}) => hookEnv(context2, {
+    SQUEAL_MACHINE_ID: acquired.id,
+    SQUEAL_MACHINE_STATE: JSON.stringify(acquired.state ?? null),
+    ...more
+  });
+  const call = async (hook, env, signal) => {
+    const argv = config[hook];
+    if (argv === void 0) return;
+    await runHook({
+      name: hook,
+      argv,
+      env,
+      timeoutMs: timeoutOf(config, hook),
+      ...signal === void 0 ? {} : { signal }
+    });
+  };
+  const cache = acquired.cache ?? config.cache;
+  return {
+    id: `${ID_PREFIX}${acquired.id}`,
+    provider: "command",
+    ssh: {
+      destination: acquired.destination,
+      ...acquired.sshArgs.length === 0 ? {} : { args: acquired.sshArgs },
+      env: context2.env
+    },
+    places: {
+      node: acquired.node ?? config.node,
+      cache,
+      // D16.1: a machine that sleeps on idle is shareable (D15.1): one tree per repository.
+      ...acquired.capabilities.sleepOnIdle ? { tree: repositoryTreeDir(cache, context2.repositoryKey) } : {}
+    },
+    capabilities: acquired.capabilities,
+    ...acquired.state === void 0 ? {} : { state: acquired.state },
+    wake: (signal) => call("wake", machineEnv(), signal),
+    sleep: () => call("sleep", machineEnv()),
+    // Review 0.1.658 B1: an abort kills the release hook's process group.
+    // Row 026-43: `SQUEAL_RELEASE_REASON` is `unused` for a machine no daemon used for a day.
+    release: (reason, signal) => call("release", machineEnv({ SQUEAL_RELEASE_REASON: reason }), signal)
+  };
+}
+function acquiredOf(record) {
+  return {
+    id: record.id.startsWith(ID_PREFIX) ? record.id.slice(ID_PREFIX.length) : record.id,
+    destination: record.destination,
+    sshArgs: record.sshArgs,
+    node: record.places.node,
+    cache: record.places.cache,
+    capabilities: record.capabilities,
+    ...record.state === void 0 ? {} : { state: record.state }
+  };
+}
+var commandProvider = {
+  kind: "command",
+  // Spec 026 D15.1, D14.1, D11.2 (spec 029 D1): shared when its machine sleeps on idle,
+  // which only its `acquire` tells, so it starts eagerly; a slow disk warns.
+  sharing: "when-sleeps-on-idle",
+  // D15.2: the SHA-256 of its `acquire` argument list.
+  template: (config) => createHash4("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex"),
+  defaults: { start: "eager", onSlowDisk: "warn" },
+  replaceOnSlowDisk: true,
+  validate,
+  acquire: async (request, config) => {
+    const context2 = { ...request, env: request.env ?? process.env };
+    const { claimed } = request;
+    if (claimed !== void 0 && claimed.provider === "command") {
+      const machine = commandMachine(context2, acquiredOf(claimed), config);
+      await machine.wake(request.signal);
+      request.log(`remote machine ${machine.id} reused at ${claimed.destination}`);
+      return machine;
+    }
+    const stdout = await runHook({
+      name: "acquire",
+      argv: config.acquire,
+      env: hookEnv(context2),
+      timeoutMs: timeoutOf(config, "acquire")
+    });
+    const acquired = parseAcquired(stdout);
+    request.log(`remote machine ${ID_PREFIX}${acquired.id} acquired at ${acquired.destination}`);
+    return commandMachine(context2, acquired, config);
+  },
+  reattach: (record, config, env) => commandMachine(
+    {
+      worktreeId: record.worktreeId,
+      worktreeRoot: record.worktreeRoot,
+      repositoryKey: record.repositoryKey,
+      nodeVersion: process.version,
+      env: env ?? process.env
+    },
+    acquiredOf(record),
+    config
+  )
+};
+
+// src/core/runner-host/remote/providers/ssh.ts
+var KEYS3 = ["target", "args", "node", "cache"];
+function validate2(config) {
+  const unknown = unknownKey2(config, KEYS3);
+  if (unknown !== null) return unknown;
+  if (!validTarget(config.target)) {
+    return '"target" must be an SSH destination such as "build-box" or "me@host"';
+  }
+  if (config.args !== void 0 && !argumentList(config.args, false)) {
+    return '"args" must be an array of strings';
+  }
+  return placesProblem(config);
+}
+function staticMachine(destination, args, places, env) {
+  return {
+    id: destination,
+    provider: "ssh",
+    ssh: {
+      destination,
+      ...args.length === 0 ? {} : { args },
+      ...env === void 0 ? {} : { env }
+    },
+    places,
+    capabilities: STATIC_CAPABILITIES,
+    wake: async () => {
+    },
+    sleep: async () => {
+    },
+    release: async () => {
+    }
+  };
+}
+var sshProvider = {
+  kind: "ssh",
+  // Spec 026 D15.1, D14.1, D11.2 (spec 029 D1): one static host per worktree, up at once;
+  // a slow disk warns, and is never replaced: there is no other host to acquire.
+  sharing: "never",
+  template: () => "",
+  defaults: { start: "eager", onSlowDisk: "warn" },
+  replaceOnSlowDisk: false,
+  validate: validate2,
+  acquire: async (request, config) => staticMachine(
+    config.target,
+    config.args ?? [],
+    {
+      node: config.node,
+      cache: config.cache,
+      ...request.slotIndex === void 0 ? {} : {
+        tree: slotTreeDir(config.cache, request.repositoryKey, request.slotIndex)
+      }
+    },
+    request.env
+  ),
+  reattach: (record, _config, env) => staticMachine(record.destination, record.sshArgs, record.places, env)
+};
+
+// src/core/runner-host/remote/providers/index.ts
+var PROVIDERS = {
+  ssh: sshProvider,
+  command: commandProvider,
+  // Spec 026 D7.3 (row 026-15).
+  agent37: agent37Provider
+};
+function providerOf(kind) {
+  return Object.hasOwn(PROVIDERS, kind) ? PROVIDERS[kind] ?? null : null;
+}
+var PROVIDER_KINDS = Object.keys(PROVIDERS);
+
+// src/core/runner-host/remote/provider.ts
+var STATIC_CAPABILITIES = {
+  hasGitRepository: false,
+  sleepOnIdle: false,
+  ephemeralHostKey: false
+};
+var SLOT_PROVIDER = "slot";
+function templateFromState(provider, state) {
+  return providerOf(provider)?.templateFromState?.(state) ?? "";
+}
 
 // src/core/runner-host/remote/machines-store.ts
 var MACHINES_FILE = "remote-machines.json";
 function machinesPath(env = process.env) {
   const xdg = env.XDG_STATE_HOME;
-  const base = xdg !== void 0 && xdg !== "" && isAbsolute8(xdg) ? xdg : join23(env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir3(), ".local", "state");
-  return join23(base, "squeal", MACHINES_FILE);
+  const base = xdg !== void 0 && xdg !== "" && isAbsolute8(xdg) ? xdg : join26(env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir3(), ".local", "state");
+  return join26(base, "squeal", MACHINES_FILE);
 }
 function readMachinesAt(path) {
   let text2;
   try {
-    text2 = readFileSync14(path, "utf8");
+    text2 = readFileSync15(path, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return { path, machines: [] };
     return { path, machines: [], problem: `could not be read: ${String(error)}` };
@@ -3625,9 +5721,9 @@ function shapeOf2(r, findings, o) {
       privateBytes,
       swapBytes,
       skipped,
-      daemons: daemons2.sort((a, b) => byPath(a.root, b.root) || a.pid - b.pid)
+      daemons: daemons2.sort((a, b) => byPath2(a.root, b.root) || a.pid - b.pid)
     };
-  }).filter((repository) => !o.repo || repository.current).sort((a, b) => Number(b.current) - Number(a.current) || byPath(a.commonDir, b.commonDir));
+  }).filter((repository) => !o.repo || repository.current).sort((a, b) => Number(b.current) - Number(a.current) || byPath2(a.commonDir, b.commonDir));
   const daemons = repositories.flatMap((repository) => repository.daemons);
   const processes = daemons.flatMap((d) => d.processes);
   const pids3 = pidsOf(daemons);
@@ -3680,7 +5776,7 @@ function workOf2(work, drainLeftMs2) {
     lastUsedAt: work?.lastUse?.usedAt ?? null
   };
 }
-function byPath(a, b) {
+function byPath2(a, b) {
   if (a === null || b === null) return Number(a === null) - Number(b === null);
   return compare(a, b);
 }
@@ -3729,7 +5825,7 @@ function isEpochMs(value) {
 }
 
 // src/core/daemon/policy.ts
-import { join as join24 } from "node:path";
+import { join as join27 } from "node:path";
 
 // src/core/types/scheduler.ts
 var TESTS_GROUP = "tests";
@@ -3922,11 +6018,6 @@ function matcher(globs4) {
   return match;
 }
 
-// src/core/keys/reverse-index.ts
-function testFileId(ref2) {
-  return `${ref2.project}\0${ref2.path}`;
-}
-
 // src/core/scheduler/slow.ts
 var groupViews = /* @__PURE__ */ new WeakMap();
 function groupView(policy) {
@@ -4072,7 +6163,7 @@ var nonEmptyString = (v) => typeof v === "string" && v.length > 0 ? null : "a no
 var strings = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
 var globs = (v) => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string") ? compiles(v) : "a non-empty array of strings";
 var variables = (v) => isRecord(v) && Object.values(v).every((s) => typeof s === "string") ? null : "an object from variable name to string";
-var insideRoot = (v) => {
+var insideRoot2 = (v) => {
   if (typeof v !== "string") return "a path inside the worktree, relative to its root";
   const normal = posix.normalize(v.replaceAll("\\", "/"));
   return isAbsolute9(v) || normal === ".." || normal.startsWith("../") ? "a path inside the worktree, relative to its root" : null;
@@ -4101,7 +6192,7 @@ var prepare = (v) => {
 };
 var FIELDS = {
   name: nonEmptyString,
-  cwd: insideRoot,
+  cwd: insideRoot2,
   node: nonEmptyString,
   argv: strings,
   env: variables,
@@ -4157,9 +6248,9 @@ function entryProblem(entry, at, kept2, fields, required, check) {
 // src/core/daemon/policy-checks.ts
 var show = (value) => value === void 0 ? "undefined" : JSON.stringify(value);
 var must = (expected, ok) => (value, path) => ok(value) ? null : `"${path}" must be ${expected}, got ${show(value)}`;
-var oneOf2 = (values) => must(`one of ${values.map((v) => `"${v}"`).join(", ")}`, (v) => values.includes(v));
+var oneOf3 = (values) => must(`one of ${values.map((v) => `"${v}"`).join(", ")}`, (v) => values.includes(v));
 var isNumber = (v) => typeof v === "number" && Number.isFinite(v);
-var positiveInteger2 = must("a positive integer", (v) => Number.isInteger(v) && v > 0);
+var positiveInteger3 = must("a positive integer", (v) => Number.isInteger(v) && v > 0);
 var atLeastZero = must("a number >= 0", (v) => isNumber(v) && v >= 0);
 var aboveZero = must("a number > 0", (v) => isNumber(v) && v > 0);
 var NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -4167,7 +6258,7 @@ var name = must(
   "a name of letters, digits, - and _",
   (v) => typeof v === "string" && NAME.test(v)
 );
-var names2 = must(
+var names3 = must(
   "an array of group names",
   (v) => Array.isArray(v) && v.every((s) => typeof s === "string")
 );
@@ -4202,23 +6293,23 @@ var object = (rules) => (value, path) => {
   return null;
 };
 var limits = object({
-  maxParallel: positiveInteger2,
-  maxWorkers: positiveInteger2,
-  priority: oneOf2(["normal", "low"]),
+  maxParallel: positiveInteger3,
+  maxWorkers: positiveInteger3,
+  priority: oneOf3(["normal", "low"]),
   deferUnderLoad: object({ maxLoadPerCpu: aboveZero, maxDeferMs: atLeastZero })
 });
-var moment = oneOf2(CHECK_MOMENTS);
+var moment = oneOf3(CHECK_MOMENTS);
 var COMMON = {
   name,
   at: moment,
   description,
-  after: names2,
+  after: names3,
   quietMs: atLeastZero,
   limits
 };
 var TEST_RULES = object({
   ...COMMON,
-  runner: oneOf2(CHECK_RUNNERS),
+  runner: oneOf3(CHECK_RUNNERS),
   project: must("a non-empty string", (v) => typeof v === "string" && v.length > 0),
   tests
 });
@@ -4367,25 +6458,6 @@ var CONTAINER_TARGET_DEFAULTS = {
   env: {}
 };
 
-// src/core/runner-host/remote/tree-wire.ts
-import { promisify as promisify2 } from "node:util";
-import { gunzip, gzip } from "node:zlib";
-
-// src/core/hash/blob.ts
-import { constants } from "node:fs";
-var OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-
-// src/core/runner-host/remote/tree-wire.ts
-var LOG_BYTES = 2 * 1024 * 1024;
-function insideRoot2(path) {
-  if (path === "" || path.startsWith("/") || path.includes("\0")) return false;
-  const parts = path.split("/");
-  if (parts[0] === ".git") return false;
-  return parts.every((part) => part !== "" && part !== "." && part !== "..");
-}
-var zip = promisify2(gzip);
-var unzip = promisify2(gunzip);
-
 // src/core/daemon/policy-remote.ts
 var boolean3 = (v) => typeof v === "boolean" ? null : "true or false";
 var kept = (key, bad) => (value) => {
@@ -4444,7 +6516,7 @@ var commands = (value) => {
 };
 var needsRepository = kept("remote.needsRepository", (glob) => compiles([glob])?.problem ?? null);
 var alwaysLocal = kept("remote.alwaysLocal", (glob) => compiles([glob])?.problem ?? null);
-var setup = (value) => value === null || typeof value === "string" && insideRoot2(value) ? null : 'null or a repository-relative path to a script, such as ".squeal/remote-setup.sh"';
+var setup = (value) => value === null || typeof value === "string" && insideRoot(value) ? null : 'null or a repository-relative path to a script, such as ".squeal/remote-setup.sh"';
 var REMOTE_SHAPE = {
   requires: { commands },
   remote: { allowed: boolean3, needsRepository, alwaysLocal, setup }
@@ -4459,7 +6531,7 @@ var KEY_MODES = ["build-content", "image-id"];
 var keyMode = (v) => KEY_MODES.includes(v) ? null : '"build-content" or "image-id"';
 var workdir = (v) => typeof v === "string" && v.startsWith("/") && !new RegExp("\\p{Cc}", "u").test(v) ? null : "an absolute POSIX path such as /app";
 var listOf = (what, each) => (v) => Array.isArray(v) && v.every(each) ? null : `an array of ${what}`;
-var repositoryPath = (v) => typeof v === "string" && v !== "" && !v.startsWith("\\") && insideRoot(v) === null;
+var repositoryPath = (v) => typeof v === "string" && v !== "" && !v.startsWith("\\") && insideRoot2(v) === null;
 var FIELDS2 = {
   image: token("an image name"),
   network: token("a network name"),
@@ -4534,20 +6606,20 @@ var CONFIG_EXTENSIONS = [
   ".cts",
   ".json"
 ];
-var configPath = (v) => nonEmptyString(v) ?? insideRoot(v);
-var positiveInteger3 = (v) => Number.isInteger(v) && v > 0 ? null : "a positive integer";
+var configPath = (v) => nonEmptyString(v) ?? insideRoot2(v);
+var positiveInteger4 = (v) => Number.isInteger(v) && v > 0 ? null : "a positive integer";
 var FIELDS3 = {
   name: nonEmptyString,
   config: configPath,
   project: nonEmptyString,
-  cwd: insideRoot,
+  cwd: insideRoot2,
   include: globs,
   exclude: globs,
   args: strings,
   env: variables,
   slow: boolean,
-  batchSize: positiveInteger3,
-  warmMemoryLimitMb: positiveInteger3,
+  batchSize: positiveInteger4,
+  warmMemoryLimitMb: positiveInteger4,
   container: nonEmptyString
 };
 var REQUIRED2 = /* @__PURE__ */ new Set(["name", "config"]);
@@ -4589,24 +6661,24 @@ var NODE_SHAPE = { node };
 import { isAbsolute as isAbsolute10, posix as posix3 } from "node:path";
 var FIELDS4 = {
   name: nonEmptyString,
-  cwd: insideRoot,
+  cwd: insideRoot2,
   python: nonEmptyString,
   args: strings,
   env: variables,
   include: globs,
   exclude: globs,
   slow: boolean,
-  batchSize: positiveInteger4,
+  batchSize: positiveInteger5,
   slots,
   container: nonEmptyString
 };
 var REQUIRED3 = /* @__PURE__ */ new Set(["name", "include"]);
-function positiveInteger4(value) {
+function positiveInteger5(value) {
   return Number.isInteger(value) && value > 0 ? null : "a positive integer";
 }
 var SLOT_FIELDS = {
   toxParallelEnv: boolean,
-  max: positiveInteger4
+  max: positiveInteger5
 };
 function slots(value) {
   const valid = isRecord(value) && Object.entries(value).every(([k, v]) => SLOT_FIELDS[k]?.(v) === null);
@@ -4622,7 +6694,7 @@ var pythonInsideRoot = (entry) => {
   const python = entry.python;
   if (python === void 0 || isAbsolute10(python)) return null;
   const path = posix3.join(entry.cwd ?? ".", python.replaceAll("\\", "/"));
-  if (insideRoot(path) === null) return null;
+  if (insideRoot2(path) === null) return null;
   return {
     key: "python",
     problem: `must stay inside the worktree when relative (absolute only for an environment outside it), got ${JSON.stringify(python)}`
@@ -4630,9 +6702,9 @@ var pythonInsideRoot = (entry) => {
 };
 
 // src/core/keys/observed.ts
-import { createHash as createHash2 } from "node:crypto";
-var ABSENT_LISTING = createHash2("sha1").update("\0absent").digest("hex");
-var EMPTY_LISTING = createHash2("sha1").update("\0empty").digest("hex");
+import { createHash as createHash5 } from "node:crypto";
+var ABSENT_LISTING = createHash5("sha1").update("\0absent").digest("hex");
+var EMPTY_LISTING = createHash5("sha1").update("\0empty").digest("hex");
 
 // src/core/keys/runtime-files.ts
 function normalizeRuntimePath(given) {
@@ -4729,7 +6801,7 @@ var orNull = (leaf) => (v) => {
   const expected = v === null ? null : leaf(v);
   return expected === null || typeof expected === "object" ? expected : `${expected}, or null`;
 };
-var oneOf3 = (...values) => (v) => values.includes(v) ? null : `one of ${values.map((s) => `"${s}"`).join(", ")}`;
+var oneOf4 = (...values) => (v) => values.includes(v) ? null : `one of ${values.map((s) => `"${s}"`).join(", ")}`;
 var SHAPE = {
   interrupt: { onRegression: boolean5 },
   stop: {
@@ -4744,7 +6816,7 @@ var SHAPE = {
   // Spec 019 D1.
   checks: checkGroups,
   testCommand: { denyWhenCurrent: boolean5 },
-  baseline: { onStart: oneOf3("lookup-then-run-missing", "lookup-only") },
+  baseline: { onStart: oneOf4("lookup-then-run-missing", "lookup-only") },
   inputs,
   runtimeFiles,
   observe: { runtimeInputs: boolean5 },
@@ -4769,9 +6841,9 @@ var SHAPE = {
     maxLoadPerCpu: aboveZero3,
     maxDeferMs: atLeastZero2,
     maxParallel: positiveInteger,
-    rank: oneOf3("tokens", "duration"),
+    rank: oneOf4("tokens", "duration"),
     // Spec 004 D2, D7 as amended 2026-10-18 (row 004-80).
-    trigger: oneOf3("continuous", "idle"),
+    trigger: oneOf4("continuous", "idle"),
     quietMs: atLeastZero2
   },
   delivery: { uncoveredEdits: boolean5 },
@@ -4790,7 +6862,7 @@ var SHAPE = {
   ...NODE_SHAPE
 };
 function loadPolicy(root) {
-  const loaded = loadConfigFile(join24(root, POLICY_FILE), SHAPE, UNSET_EXITS);
+  const loaded = loadConfigFile(join27(root, POLICY_FILE), SHAPE, UNSET_EXITS);
   const last = lastPolicies.get(root);
   if (last?.loaded === loaded) return last.policy;
   const policy = settle(loaded);
@@ -5303,7 +7375,7 @@ ${USAGE}`);
   const cwd = io.cwd ?? process.cwd();
   const commonDir = commonDirOf(cwd);
   if (parsed2.repo && commonDir === null) {
-    io.stderr(`squeal ps --repo: ${resolve4(cwd)} is not inside a git repository
+    io.stderr(`squeal ps --repo: ${resolve5(cwd)} is not inside a git repository
 
 ${USAGE}`);
     return 2;
@@ -5319,7 +7391,7 @@ ${USAGE}`);
       repo: parsed2.repo,
       sampleMs: SAMPLE_MS,
       now: io.now ?? Date.now,
-      wait: options.wait ?? ((ms) => sleep(ms)),
+      wait: options.wait ?? ((ms) => sleep2(ms)),
       ...containerLister(options)
     });
   } catch (error) {
@@ -5354,7 +7426,7 @@ function locksCommand(parsed2, io, at) {
     );
     return 3;
   }
-  const cwd = resolve4(io.cwd ?? process.cwd());
+  const cwd = resolve5(io.cwd ?? process.cwd());
   try {
     const locks = readLocks(
       at.source,
@@ -5374,7 +7446,7 @@ function locksCommand(parsed2, io, at) {
 }
 function commonDirOf(cwd) {
   try {
-    const root = findWorktreeRoot(resolve4(cwd));
+    const root = findWorktreeRoot(resolve5(cwd));
     return root === null ? null : resolveCommonDir(root);
   } catch {
     return null;
