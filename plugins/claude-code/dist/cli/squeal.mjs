@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.733";
+  if (true) return "0.1.734";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -90394,7 +90394,7 @@ function remoteSummary(host, text3, row2 = "summary") {
     host.log(`could not persist the remote's ${row2} (${text3}): ${String(error)}`);
   }
 }
-function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote) {
+function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote, silenced = () => false) {
   const { root, worktreeId, store, commonDir } = host.opened;
   const { createDaemonRemote: createDaemonRemote2, healsOnRecovery: healsOnRecovery2, recordVerifiedMachine: recordVerifiedMachine2 } = imports2;
   const remote = (createRemote ?? createDaemonRemote2)({
@@ -90405,25 +90405,44 @@ function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote) {
     policy: () => host.policy(),
     // Review 0.1.623 B2: the summary line in its own row, which no other note evicts.
     // Spec 026 D23.1 (row 026-52): the bound pool in its own row beside the summary.
-    note: (text3, topic) => topic === REMOTE_SUMMARY_TOPIC ? remoteSummary(host, text3) : topic === REMOTE_POOL_TOPIC ? remoteSummary(host, text3, "pool") : host.note(text3, void 0, void 0, topic),
-    lastNote: (topic) => topic === REMOTE_SUMMARY_TOPIC ? readRemoteSummary(store, worktreeId) : topic === REMOTE_POOL_TOPIC ? readRemotePool(store, worktreeId) : readDaemonNotes(store, worktreeId).findLast((n) => n.topic === topic)?.text,
-    log: host.log,
+    // Row 026-99 (wave 35.5): once the failed-start release cap fired, write nothing more.
+    note: (text3, topic) => {
+      if (silenced()) return;
+      if (topic === REMOTE_SUMMARY_TOPIC) remoteSummary(host, text3);
+      else if (topic === REMOTE_POOL_TOPIC) remoteSummary(host, text3, "pool");
+      else host.note(text3, void 0, void 0, topic);
+    },
+    lastNote: (topic) => {
+      if (silenced()) return void 0;
+      return topic === REMOTE_SUMMARY_TOPIC ? readRemoteSummary(store, worktreeId) : topic === REMOTE_POOL_TOPIC ? readRemotePool(store, worktreeId) : readDaemonNotes(store, worktreeId).findLast((n) => n.topic === topic)?.text;
+    },
+    log: (line) => {
+      if (!silenced()) host.log(line);
+    },
     ...host.options.env === void 0 ? {} : { env: host.options.env },
     // Spec 026 D9 (row 026-13): a proven remote run's records, mapped there, stored as ours.
-    remoteCoverage: (runId, testFile, record2) => host.coverage()?.recordMapped(runId, testFile, record2),
+    remoteCoverage: (runId, testFile, record2) => {
+      if (!silenced()) host.coverage()?.recordMapped(runId, testFile, record2);
+    },
     // Row 026-38 (#304; review 0.1.662 B1): a remote run's proof weighs what its keys keep.
     provenObserved: async (observed3) => await host.scheduler()?.provenObserved?.(observed3) ?? observed3.paths,
     // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
     // files left unknown by that outage so they heal automatically.
     onRecovered: () => {
+      if (silenced()) return;
       void host.scheduler()?.requeueUnknown?.(healsOnRecovery2).then((count5) => {
-        if (count5 > 0) host.log(`remote recovery: re-queued ${count5} unknown test file(s)`);
-      }).catch(
-        (error) => host.log(`remote recovery: could not re-queue unknown files: ${message(error)}`)
-      );
+        if (count5 > 0 && !silenced()) {
+          host.log(`remote recovery: re-queued ${count5} unknown test file(s)`);
+        }
+      }).catch((error) => {
+        if (!silenced()) {
+          host.log(`remote recovery: could not re-queue unknown files: ${message(error)}`);
+        }
+      });
     },
     // Spec 026 D26.1 (row 026-65): the machine a remote-key connect verified, for the clone.
     onVerifiedMachine: (pool2, machine) => {
+      if (silenced()) return;
       try {
         recordVerifiedMachine2(store, pool2, machine, host.now());
       } catch (error) {
@@ -90431,7 +90450,9 @@ function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote) {
       }
     },
     // Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one; the owed work runs.
-    onBound: () => runnerGate.remoteBound(),
+    onBound: () => {
+      if (!silenced()) runnerGate.remoteBound();
+    },
     // Spec 026 D29.3 (row 026-70): the dormant line names the recorded machine under remote-key.
     machineRecords: store
   });
@@ -94810,15 +94831,43 @@ var init_daemon_lane = __esm({
 // src/core/daemon/runner-assembly/assemble.ts
 var assemble_exports = {};
 __export(assemble_exports, {
+  FAILED_START_RELEASE_CAP_MS: () => FAILED_START_RELEASE_CAP_MS,
   assembleRunners: () => assembleRunners
 });
 function assembleRunners(host, parts3 = {}) {
   let remoteSlot = null;
+  let remoteRelease;
+  let remoteSilenced = false;
   let reconcileSlot = () => {
   };
   let listingSlot = null;
   let vitestSlot = null;
   let runnerSlot = null;
+  const releaseCapMs = parts3.failedStartReleaseCapMs ?? FAILED_START_RELEASE_CAP_MS;
+  const capFailedStartRelease = (release3) => new Promise((resolve62, reject) => {
+    let timer = setTimeout(() => {
+      timer = null;
+      remoteSilenced = true;
+      host.log(FAILED_START_RELEASE_CAP_LINE);
+      resolve62();
+    }, releaseCapMs);
+    const clear = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    release3.then(
+      () => {
+        clear();
+        if (!remoteSilenced) resolve62();
+      },
+      (error) => {
+        clear();
+        if (!remoteSilenced) reject(error);
+      }
+    );
+  });
   const build = async () => {
     const { root, commonDir } = host.opened;
     const { storePaths: storePaths2 } = await Promise.resolve().then(() => (init_paths(), paths_exports));
@@ -94841,7 +94890,8 @@ function assembleRunners(host, parts3 = {}) {
         remoteSlot = adopted;
       },
       { createDaemonRemote: createDaemonRemote2, healsOnRecovery: healsOnRecovery2, recordVerifiedMachine: recordVerifiedMachine2 },
-      parts3.remote
+      parts3.remote,
+      () => remoteSilenced
     );
     const processHost = processHostOf(host);
     const inContainers = containerWiring(
@@ -94925,10 +94975,16 @@ function assembleRunners(host, parts3 = {}) {
     reconcileContainers: (policy) => {
       reconcileSlot(policy);
     },
-    closeRunner: () => runnerSlot?.close(),
+    closeRunner: () => {
+      if (runnerSlot !== null) return runnerSlot.close();
+      if (remoteSlot === null) return void 0;
+      remoteRelease ??= capFailedStartRelease(remoteSlot.release());
+      return remoteRelease;
+    },
     idleListing: () => listingSlot?.idle()
   };
 }
+var FAILED_START_RELEASE_CAP_MS, FAILED_START_RELEASE_CAP_LINE;
 var init_assemble = __esm({
   "src/core/daemon/runner-assembly/assemble.ts"() {
     "use strict";
@@ -94943,6 +94999,8 @@ var init_assemble = __esm({
     init_opens();
     init_remote2();
     init_vitest2();
+    FAILED_START_RELEASE_CAP_MS = 3e4;
+    FAILED_START_RELEASE_CAP_LINE = "remote release did not finish in 30 s; left to the unused-machine prune";
   }
 });
 
