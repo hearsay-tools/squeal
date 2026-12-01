@@ -1,7 +1,6 @@
 import { readPolicy } from "../../core/daemon/policy.js";
-import { endTurn as idleAt } from "../../core/delivery/turn.js";
 import { beforeTool } from "../shared/before-tool.js";
-import { type HookContext, locate } from "../shared/context.js";
+import { locate } from "../shared/context.js";
 import { deliver } from "../shared/deliver.js";
 import { withContext } from "../shared/hook.js";
 import { primer } from "../shared/primer.js";
@@ -80,30 +79,19 @@ export const stop: OcHandler<"stop"> = async (request, deps) => {
 };
 
 /**
- * The end of a continued turn: idle, waiting for the test files pending now
- * only. Unlike `delivery.endTurn`, not for the files of entries undelivered
- * now: news known by the continued turn's idle waits for the next prompt, so
- * the wake does not continue it again (goal 4, lessons defect 5).
+ * `session.idle` after Squeal's own continuation or an abort: end the turn,
+ * say nothing. After a continuation (`continued: true`), wait only for test
+ * files pending now, leaving entries already undelivered for the next prompt
+ * so the wake does not continue it again (goal 4, lessons defect 5).
  */
-const endContinued = ({ store, consumer }: HookContext): boolean =>
-  store.transaction(() => {
-    if (store.consumers.get(consumer) === null) return true;
-    idleAt(store, consumer, store.knownStates.list(consumer.worktreeId), []);
-    return true;
-  });
-
-/** `session.idle` after Squeal's own continuation or an abort: end the turn, say nothing. */
 export const endTurn: OcHandler<"endTurn"> = async (request, deps) => {
   const location = locate(request.worktree);
   if (location === null) return { ended: false };
-  const ended = await withContext(
-    consumerInput(request.consumer),
-    location,
-    deps,
-    async (context) =>
-      request.continued === true
-        ? context.write(() => endContinued(context))
-        : context.delivery.endTurn(context.consumer),
+  const ended = await withContext(consumerInput(request.consumer), location, deps, (context) =>
+    context.delivery.endTurn(
+      context.consumer,
+      request.continued === true ? { waitFor: "pending" } : undefined,
+    ),
   );
   return { ended: ended ?? false };
 };
