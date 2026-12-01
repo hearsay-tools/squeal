@@ -1,4 +1,12 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { CommitReport } from "../../src/core/commit/report.js";
+import { writeCommitReports } from "../../src/core/commit/store.js";
+import { countsOwedRow } from "../../src/core/delivery/counts-owed.js";
+import { editsMetaKey } from "../../src/core/delivery/edits.js";
+import { writeRow } from "../../src/core/delivery/session-rows/io.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
 import { feedDeliveredMetaKey } from "../../src/core/presence/stored.js";
 import { recordRefinedApplied } from "../../src/core/scheduler/refined.js";
@@ -7,6 +15,7 @@ import { FEED_LATE_MS } from "../../src/core/status/feed-late.js";
 import { FILE, result, WT } from "../state/helpers.js";
 import {
   A,
+  B,
   boundary,
   C1,
   CAUGHT,
@@ -21,6 +30,7 @@ import {
   late,
   lateOpen,
   NONE,
+  OTHER_FILE,
   passB,
   quietPolicy,
   revision,
@@ -39,6 +49,13 @@ import {
  */
 
 beforeEach(() => setUp());
+
+const REPORT: CommitReport = {
+  commit: "abc1234def5678",
+  revision: 0,
+  at: 1,
+  tests: { files: 2, failures: 0, notDetermined: 0, running: 0, unknown: 0 },
+};
 
 describe("a new failure ends the late state on every path (review 0.1.530 B1)", () => {
   it("at Stop: no caught-up follows once the owed file ran", async () => {
@@ -95,6 +112,107 @@ describe("a new failure ends the late state on every path (review 0.1.530 B1)", 
   });
 });
 
+/** The edit state's `since` for `C1`. */
+const since = () =>
+  (JSON.parse(store.meta.get(editsMetaKey(WT)) ?? "{}") as Record<string, { since: number }>)[
+    "s1\nmain"
+  ]?.since;
+
+describe("news that showed all affected files ran closes the late state (row 005-142)", () => {
+  it("a commit report at the turn start after the owed file ran: no caught up follows", async () => {
+    // A policy with `checks` shows commit reports (`groupTextsShown`); its group runs at `edit`.
+    const root = mkdtempSync(join(tmpdir(), "squeal-late-commit-"));
+    const checks = [{ name: "unit", runner: "vitest", tests: ["src/**"], at: "edit" }];
+    writeFileSync(join(root, "squeal.config.json"), JSON.stringify({ checks }));
+    setUp(root);
+    await late();
+    finishA();
+    writeCommitReports(store.meta, WT, REPORT.commit, { ...REPORT, revision });
+    const said = text(await delivery.startTurn(C1));
+    expect(said).toMatch(/^SQUEAL · commit abc1234 at revision \d+$/m);
+    expect(said).toContain("your edits affect has run");
+    expect(said).not.toMatch(CAUGHT);
+    expect(lateOpen()).toBe(false);
+    expect(since()).toBe(revision);
+    expect(await boundary()).toBeNull();
+  });
+
+  it("a recovery at the turn start closes it", async () => {
+    failB();
+    await late();
+    finishA();
+    passB();
+    const said = text(await delivery.startTurn(C1));
+    expect(said).toContain("FAIL -> PASS");
+    expect(said).not.toMatch(CAUGHT);
+    expect(lateOpen()).toBe(false);
+    expect(since()).toBe(revision);
+    expect(await boundary()).toBeNull();
+  });
+
+  it("a recovery by peek closes it", async () => {
+    failB();
+    await late();
+    finishA();
+    passB();
+    expect((await delivery.peek(C1, { kinds: ["fail-to-pass"] }))?.entries).toHaveLength(1);
+    expect(lateOpen()).toBe(false);
+    expect(since()).toBe(revision);
+    expect(await boundary()).toBeNull();
+  });
+
+  it("a recovery from the idle waiter closes it", async () => {
+    sink.applyResults(WT, 0, [result(A, "fail")], NONE);
+    await late();
+    await delivery.endTurn(C1);
+    finishA();
+    const woke = text(await delivery.waitForDelta(C1, { timeoutMs: 0 }));
+    expect(woke).toContain("FAIL -> PASS");
+    expect(woke).not.toMatch(CAUGHT);
+    expect(lateOpen()).toBe(false);
+    expect(since()).toBe(revision);
+    expect(await boundary()).toBeNull();
+  });
+
+  it("stays open when the turn start owes the full counts: its header hides the own count", async () => {
+    failB();
+    await late();
+    finishA();
+    passB();
+    writeRow(store, C1, countsOwedRow, true);
+    const said = text(await delivery.startTurn(C1));
+    expect(said).toContain("FAIL -> PASS");
+    expect(said).not.toContain("your edits affect");
+    expect(lateOpen()).toBe(true);
+    expect(await boundary()).toMatch(CAUGHT);
+    expect(lateOpen()).toBe(false);
+  });
+
+  it("stays open while the change feed is late: unread edits are not queued yet", async () => {
+    failB();
+    await late();
+    finishA();
+    passB();
+    store.meta.set(feedDeliveredMetaKey(WT), String(clock - FEED_LATE_MS - 1_000));
+    expect(text(await delivery.startTurn(C1))).toContain("FAIL -> PASS");
+    expect(lateOpen()).toBe(true);
+  });
+
+  it("stays open while another edited file is still owed", async () => {
+    failB();
+    await late();
+    edit(["src/b.ts"]);
+    key(OTHER_FILE, "b2", "queued");
+    recordRekeyed(store, WT, [{ id: testFileId(OTHER_FILE), open: revision, moved: revision }], []);
+    finishA();
+    sink.applyResults(WT, revision, [result(B, "pass", { key: "b1" })], NONE);
+    const said = text(await delivery.startTurn(C1));
+    expect(said).toContain("FAIL -> PASS");
+    expect(said).toContain("has not run");
+    expect(lateOpen()).toBe(true);
+  });
+});
+
 describe("other news keeps the caught-up notice owed (review 0.1.530 B1)", () => {
   it("a recovery at Stop after the owed file ran: the next boundary says caught up", async () => {
     failB();
@@ -108,37 +226,6 @@ describe("other news keeps the caught-up notice owed (review 0.1.530 B1)", () =>
     expect(lateOpen()).toBe(true);
     expect(await boundary()).toMatch(CAUGHT);
     expect(lateOpen()).toBe(false);
-  });
-
-  it("a recovery by peek or the turn start keeps it too", async () => {
-    failB();
-    await late();
-    finishA();
-    passB();
-    expect(text(await delivery.startTurn(C1))).not.toMatch(CAUGHT);
-    expect(await boundary()).toMatch(CAUGHT);
-  });
-
-  it("a recovery by peek keeps it", async () => {
-    failB();
-    await late();
-    finishA();
-    passB();
-    expect((await delivery.peek(C1, { kinds: ["fail-to-pass"] }))?.entries).toHaveLength(1);
-    expect(lateOpen()).toBe(true);
-    expect(await boundary()).toMatch(CAUGHT);
-  });
-
-  it("a recovery from the idle waiter keeps it", async () => {
-    sink.applyResults(WT, 0, [result(A, "fail")], NONE);
-    await late();
-    await delivery.endTurn(C1);
-    finishA();
-    const woke = text(await delivery.waitForDelta(C1, { timeoutMs: 0 }));
-    expect(woke).toContain("FAIL -> PASS");
-    expect(woke).not.toMatch(CAUGHT);
-    expect(lateOpen()).toBe(true);
-    expect(await boundary()).toMatch(CAUGHT);
   });
 
   it("a Stop that waited for another revision delivers nothing and changes nothing", async () => {
