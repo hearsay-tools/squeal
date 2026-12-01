@@ -128,7 +128,7 @@ Read plainly, and corrected after the reviewer's addendum (`../../reviews/told-e
 | Longest logged lock hold | 629 ms mean (344 to 927) | 1319 ms mean (1004 to 1907) |
 | Logged lock holds, total | 2.8 s mean (0.6 to 5.1) | 14 s mean (5.5 to 25) |
 
-Beside the other pairs of this piece: over 15 earlier runs of that cell (main at 0.1.710, the per-session rows, the walks) the slowest 5% of the hook before a tool call read 161 to 252 ms with one run at 539, and the lock holds over 250 ms 2 to 17. Two of this row's three runs are outside all of that. It is a large difference on three runs, in the one cell that has six worktrees on one store at full load; it is not confirmed, and its cause is not known. The row adds no call on the path of the two hooks that read slower; it adds statements to the transaction that ends a session (79 against 69 in the hook's count, more in the daemon's own drops) and so holds the store's write lock a little longer each time a session ends, which is where a cause would be looked for first. The score moved by 3 points, far from the 15 that call for a second pair (`docs/process.md` step 6c); a second pair of that cell runs all the same (main at 0.1.729 against this row rebased on it), and its result is recorded below when it ends. The benchmark has no number for the hook at a session's end; `test/harness/work-per-call.test.ts` counts it: 79 statements against 69.
+Beside the other pairs of this piece: over 15 earlier runs of that cell (main at 0.1.710, the per-session rows, the walks) the slowest 5% of the hook before a tool call read 161 to 252 ms with one run at 539, and the lock holds over 250 ms 2 to 17. Two of this row's three runs are outside all of that. It is a large difference on three runs, in the one cell that has six worktrees on one store at full load; it is not confirmed, and its cause is not known. The row adds no call on the path of the two hooks that read slower; it adds statements to the transaction that ends a session (79 against 69 in the hook's count, more in the daemon's own drops) and so holds the store's write lock a little longer each time a session ends, which is where a cause would be looked for first. The score moved by 3 points, far from the 15 that call for a second pair (`docs/process.md` step 6c); a second pair of that cell ran all the same, and it is recorded below. The benchmark has no number for the hook at a session's end; `test/harness/work-per-call.test.ts` counts it: 79 statements against 69.
 
 The open observation of the pair before (`tasks/005-137/notes.md`): the store process's peak memory in `wt-3` read 258, 226 and 223 MiB for the walks against 212, 212 and 210 MiB for the build before them. Here the walks build is the base and reads 224, 200 and 231 MiB, and this row 199, 210 and 233 MiB. The walks build's own range now spans 200 to 258 MiB over six runs on two sandboxes, so the earlier difference does not hold as a step.
 
@@ -139,3 +139,22 @@ Other lanes landed between this row's review and its turn. Three adjustments, in
 - `editsToPark` stays in `edits.ts`. Step 6 deleted it as unused; `test/delivery/own-count-held.test.ts`, landed in 0.1.727 by another lane, reads it.
 - `test/harness/work-per-call.test.ts`: the committed limits rise by the measured excess, session start 187 to 188 statements (the read of the deny's row) and session end 69 to 79 (the six rows no end cleared before), with a comment naming this row. The worker's run of this row did not include that file; Squeal's background run and a direct run both showed it.
 - `status.md`: this row's line joins the lines the other lanes added.
+
+## The second pair of the full-load cell (coordinator, 2026-12-01)
+
+`bench/boat-run.sh --ref 1ae4b850c9 --ref . --cells stress`: main at 0.1.729 (the walks, as landed) against this row rebased on it (labelled 0.1.733), three runs each on one sandbox. Results: `bench/results/2026-12-01-0.1.729-vs-0.1.733-default-AMD-EPYC/`. This sandbox was about half as fast as the first (SHA-256 1,370 against 2,560 MiB/s; 21 minutes a run against 15), so its numbers compare inside the pair and not with the first pair's.
+
+Correctness: PASS in all 6 runs. Score 59 (57 to 60) to 61 (60 to 62).
+
+| `stress`, per run | Main at 0.1.729 | This row |
+|---|---|---|
+| Hook before each tool call, median | 182, 198, 187 ms | 173, 183, 192 ms |
+| Hook before each tool call, slowest 5% | 322, 356, 351 ms | 327, 328, 324 ms |
+| Hook before each tool call, slowest 1% | 371, 436, 392 ms | 415, 392, 433 ms |
+| Hook after each batch of tool calls, slowest 5% | 446, 490, 471 ms | 402, 439, 474 ms |
+| Store writes that held the lock over 250 ms | 12, 8, 15 | 11, 12, 8 |
+| Longest logged lock hold | 794 ms mean (745 to 834) | 721 ms mean (618 to 896) |
+| Logged lock holds, total | 5.5 s mean (4.1 to 7.3) | 4.6 s mean (3.7 to 5.5) |
+
+The difference of the first pair did not come back: the row reads level with main on every one of those numbers. Two facts fit that. The benchmark's session runs one session start per worktree and no session end (`bench/session.mjs`), so of what this row adds only one row read at each of six session starts runs inside the measured phase; and the first pair's two slow runs of this row were its first two of the cell, with the third already near the base. So the first pair's gap is read as spread between runs of a saturated machine. What the benchmark does not measure stays open: the cost of the added clears where sessions end often, on a store many worktrees share.
+
