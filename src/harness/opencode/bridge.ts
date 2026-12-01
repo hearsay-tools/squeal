@@ -113,7 +113,9 @@ export async function prompt(
 ): Promise<OcAnswers["prompt"]> {
   const location = locate(request.worktree);
   if (location === null) return { text: null };
-  if (!usesSqueal(location)) return { text: null, primer: null };
+  if (!usesSqueal(location)) {
+    return { text: null, stopWaitMs: readPolicy(location.root).stop.waitMs, primer: null };
+  }
   const answer = await withContext(
     consumerInput(request.consumer),
     location,
