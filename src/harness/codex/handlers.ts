@@ -1,7 +1,6 @@
-import { readPolicy } from "../../core/daemon/policy.js";
+import { beforeTool } from "../shared/before-tool.js";
 import { usesSqueal } from "../shared/context.js";
 import { deliver } from "../shared/deliver.js";
-import { denyCurrentTestCommand, denyOnRegression, testCommandOf } from "../shared/deny.js";
 import { withContext } from "../shared/hook.js";
 import { submitPrompt } from "../shared/prompt.js";
 import { endSession, startSession } from "../shared/session.js";
@@ -64,25 +63,13 @@ export const userPromptSubmit: CodexHandler = async (input, location, deps) => {
  * deny, one reason per call; the policy is read and the command recognized
  * before the store opens.
  */
-export const preToolUse: CodexHandler = (input, location, deps) => {
-  const policy = readPolicy(location.root);
-  const testCommand = testCommandOf(location, policy, {
+export const preToolUse: CodexHandler = async (input, location, deps) => {
+  const reason = await beforeTool(input, location, deps, {
     toolName: input.tool_name ?? "",
     cwd: input.cwd,
     ...(input.command === undefined ? {} : { command: input.command }),
   });
-  return withContext(input, location, deps, async (context) => {
-    const reason =
-      (await denyOnRegression(context, policy, {
-        edit: deps.harness.editTools.has(input.tool_name ?? ""),
-        toolName: input.tool_name ?? "tool",
-        command: deps.command,
-      })) ??
-      (testCommand === null
-        ? null
-        : await denyCurrentTestCommand(context, testCommand, (deps.now ?? Date.now)()));
-    return reason === null ? null : deny(reason, deps.command);
-  });
+  return reason === null ? null : deny(reason, deps.command);
 };
 
 /**
