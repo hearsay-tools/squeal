@@ -9,7 +9,8 @@ import type { KnownState } from "../types/state.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import { isLeaving, markLeaving } from "./leaving.js";
-import { readSlot, writeSlot } from "./slots.js";
+import { readRow, readStored, writeRow, writeStored } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
 import { untoldStates } from "./view-mark.js";
 
 /*
@@ -56,8 +57,25 @@ function withHandoff(value: unknown): { handoff?: StopHandoff } {
   return isRecord(value) && typeof value.at === "number" ? { handoff: { at: value.at } } : {};
 }
 
+function stopHoldsOf(value: unknown): number {
+  const holds = isRecord(value) ? value.stopHolds : undefined;
+  return typeof holds === "number" && Number.isInteger(holds) && holds > 0 ? holds : 0;
+}
+
+export const turnRow = defineRow({
+  name: "turn",
+  key: turnMetaKey,
+  parse,
+  stored: (value) => value,
+  merge: (next, previous) => {
+    const stopHolds = stopHoldsOf(previous);
+    return stopHolds === 0 || !isRecord(next) ? next : { ...next, stopHolds };
+  },
+  clear: "write",
+});
+
 export function readTurn(store: Store, consumer: Consumer): TurnState {
-  return parse(readSlot(store, turnMetaKey(consumer.worktreeId), consumer));
+  return readRow(store, consumer, turnRow);
 }
 
 /**
@@ -66,9 +84,7 @@ export function readTurn(store: Store, consumer: Consumer): TurnState {
  * transaction.
  */
 export function writeTurn(store: Store, consumer: Consumer, state: TurnState | null): void {
-  const stopHolds = state === null ? 0 : readStopHolds(store, consumer);
-  const value = stopHolds === 0 ? state : { ...state, stopHolds };
-  writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, value);
+  writeRow(store, consumer, turnRow, state === null ? CLEAR : state);
 }
 
 /*
@@ -84,16 +100,14 @@ export function writeTurn(store: Store, consumer: Consumer, state: TurnState | n
 
 /** How many times Stop held `consumer` for required checks since its last prompt. */
 export function readStopHolds(store: Store, consumer: Consumer): number {
-  const value = readSlot(store, turnMetaKey(consumer.worktreeId), consumer);
-  const holds = isRecord(value) ? value.stopHolds : undefined;
-  return typeof holds === "number" && Number.isInteger(holds) && holds > 0 ? holds : 0;
+  return stopHoldsOf(readStored(store, consumer, turnRow));
 }
 
 /** Counts one hold of `consumer` for required checks. Call inside a transaction. */
 export function countStopHold(store: Store, consumer: Consumer): void {
   if (store.consumers.get(consumer) === null) return;
   const stopHolds = readStopHolds(store, consumer) + 1;
-  writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, {
+  writeStored(store, consumer, turnRow, {
     ...readTurn(store, consumer),
     stopHolds,
   });
@@ -107,7 +121,7 @@ export function promptTurn(store: Store, consumer: Consumer): void {
   if (readStopHolds(store, consumer) === 0) return;
   store.transaction(() => {
     if (readStopHolds(store, consumer) === 0) return;
-    writeSlot(store, turnMetaKey(consumer.worktreeId), consumer, readTurn(store, consumer));
+    writeStored(store, consumer, turnRow, readTurn(store, consumer));
   });
 }
 
