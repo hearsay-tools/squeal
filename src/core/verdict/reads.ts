@@ -76,7 +76,7 @@ export function readingOf(
     leftOut,
   );
   const counted = base.files.filter((file) => file.leftOut !== true);
-  const countedIds = new Set(counted.map((file) => testFileId(file.testFile)));
+  const countedIds = new Set(counted.map((file) => file.id));
   const projects = new Set(counted.map((file) => file.row?.testFile.project));
   let tests = 0;
   let testFiles = 0;
@@ -111,6 +111,7 @@ function buildReading(
   if (whole) {
     for (const [id, row] of rowMap) {
       fileReads.push({
+        id,
         testFile: row.testFile,
         row,
         checks: states.files.get(id)?.checks,
@@ -124,6 +125,7 @@ function buildReading(
       if (seen.has(id)) continue;
       seen.add(id);
       fileReads.push({
+        id,
         testFile,
         row: rowMap.get(id),
         checks: states.files.get(id)?.checks,

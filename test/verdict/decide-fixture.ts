@@ -1,3 +1,4 @@
+import { testFileId } from "../../src/core/keys/reverse-index.js";
 import type { StatesTally } from "../../src/core/state/file-class.js";
 import type { RevisionNumber, WorktreeId } from "../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
@@ -40,7 +41,16 @@ export const file = (
   row: TestFileKeyRecord | undefined,
   checks: StatesTally | undefined,
   leftOut?: true,
-): FileRead => ({ testFile: ref(path), row, checks, ...(leftOut ? { leftOut: true } : {}) });
+): FileRead => {
+  const testFile = ref(path);
+  return {
+    id: testFileId(testFile),
+    testFile,
+    row,
+    checks,
+    ...(leftOut ? { leftOut: true } : {}),
+  };
+};
 
 export const pass = (path: string, leftOut?: true) =>
   file(path, keyRow(path), tally({ current: 1 }, { pass: 1 }), leftOut);
