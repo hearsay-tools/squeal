@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.721";
+  if (true) return "0.1.723";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -28864,22 +28864,41 @@ function recordedDaemonLiveness(root, now = Date.now(), busyTimeoutMs = 100) {
   try {
     const commonDir = resolveCommonDir(root);
     if (commonDir === null) return "absent";
+    const worktreeId = worktreeIdFor(root);
+    let storeMissing = false;
     try {
       lstatSync6(storePaths(commonDir).database);
     } catch (error) {
-      return isMissing(error) ? "absent" : "unknown";
+      if (!isMissing(error)) return "unknown";
+      storeMissing = true;
     }
-    const store = openStore(commonDir, { create: false, busyTimeoutMs });
-    if (isStoreOpenFailure(store)) return store.reason === "missing" ? "absent" : "unknown";
-    try {
-      const daemon = store.worktrees.get(worktreeIdFor(root))?.daemon ?? null;
-      return daemonLiveness(daemon, now).state === "alive" ? "alive" : "absent";
-    } finally {
-      store.close();
+    if (!storeMissing) {
+      const store = openStore(commonDir, { create: false, busyTimeoutMs });
+      if (isStoreOpenFailure(store)) {
+        if (store.reason !== "missing") return "unknown";
+      } else {
+        let alive4;
+        try {
+          const daemon = store.worktrees.get(worktreeId)?.daemon ?? null;
+          alive4 = daemonLiveness(daemon, now).state === "alive";
+        } finally {
+          store.close();
+        }
+        if (alive4) return "alive";
+      }
     }
+    return daemonLockLiveness(lockFileFor(commonDir, worktreeId));
   } catch {
     return "unknown";
   }
+}
+function daemonLockLiveness(lockPath) {
+  try {
+    lstatSync6(lockPath);
+  } catch (error) {
+    return isMissing(error) ? "absent" : "unknown";
+  }
+  return lockFree(lockPath) ? "absent" : "unknown";
 }
 async function ensureDaemon(root, options = {}) {
   return (await ensureDaemonProcess(root, options)).result;
@@ -28949,6 +28968,7 @@ var init_ensure = __esm({
     init_git_layout();
     init_node_pin();
     init_heartbeat();
+    init_marks();
     init_process_label();
     init_open();
     init_paths();
@@ -95812,6 +95832,8 @@ function shareMachine(options) {
   let releasing = null;
   let queue = Promise.resolve();
   let sleeping = Promise.resolve();
+  let unclosedLoss = null;
+  let retryingLoss = false;
   let incarnation = 0;
   let verdict = null;
   const moved4 = /* @__PURE__ */ new WeakMap();
@@ -95837,6 +95859,29 @@ function shareMachine(options) {
       request.log(`remote machines file not written: ${String(error)}`);
     }
   };
+  const closeChannels = (m) => sleepAll(m, async () => {
+    const at2 = socket(m);
+    if (at2 !== null) await closeMaster(sshOf(m), at2);
+  });
+  const retryLeaseLoss = () => {
+    const loss = unclosedLoss;
+    if (loss === null) return;
+    if (machine !== loss.machine || incarnation !== loss.incarnation || awake || exited2()) {
+      unclosedLoss = null;
+      return;
+    }
+    if (retryingLoss) return;
+    retryingLoss = true;
+    void closeChannels(loss.machine).then(
+      (slept) => {
+        if (slept === "slept" && unclosedLoss === loss) unclosedLoss = null;
+      },
+      () => {
+      }
+    ).finally(() => {
+      retryingLoss = false;
+    });
+  };
   const leaseLost = (id) => {
     const m = machine;
     if (m?.id !== id || exited2()) return;
@@ -95844,11 +95889,15 @@ function shareMachine(options) {
     awake = false;
     verdict = null;
     disarm();
-    void sleepAll(m, async () => {
-      const at2 = socket(m);
-      if (at2 !== null) await closeMaster(sshOf(m), at2);
-    }).catch(() => {
-    });
+    const at2 = incarnation;
+    const remember4 = () => {
+      if (machine === m && incarnation === at2 && !awake && !exited2()) {
+        unclosedLoss = { machine: m, incarnation: at2 };
+      }
+    };
+    void closeChannels(m).then((slept) => {
+      if (slept !== "slept") remember4();
+    }, remember4);
   };
   const lease = shareLease({
     claimant: {
@@ -96336,6 +96385,7 @@ function shareMachine(options) {
     awake: () => awake,
     activity() {
       last = now();
+      retryLeaseLoss();
     },
     lost() {
       awake = false;
