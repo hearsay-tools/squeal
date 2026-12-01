@@ -200,3 +200,86 @@ It also asserted the other consumer's remaining raw row as `'{"s2\\nmain":{"at":
 ### N1 and remaining scope
 
 N1 is fixed at `src/core/slow/stop-wait.ts:38`: the comment now names `stopWaitRow`'s registration step and `registerRows`. No other finding from the first report remains open. Its settled behavior, expiry exception, reader audit, byte checks, helper-deletion audit and completeness proofs are not reopened by this delta. The benchmark addendum and final candidate CI remain later evidence, not unresolved findings.
+
+## Addendum: benchmark and rebase
+
+PASS stands for `2766145c0e66c4c30ded2da20014a84573d137ec`. No blocking finding is reopened. The benchmark has one nonblocking performance observation below; its cause is unknown.
+
+### A. Benchmark
+
+Read `scorecard.md`, `scores.json` and `meta.json` in `bench/results/2026-12-01-0.1.715-vs-0.1.720-default-AMD-EPYC/` from `origin/main` at `9d6832997d5fc8274a8415403eeada2fe5f9994e`. This compares the three walks at `060579a886` against the first row build at `17f3f524f0`, not the rebased candidate. One boat.dev sandbox, alternating versions, three runs per version and cell, 18 runs total. All 18 correctness results pass.
+
+| Cell | Score, base to candidate | Session-start maximum, mean and range, ms |
+|---|---|---|
+| ref | 82 (75 to 89) to 85 (84 to 87), noise | 155 (144 to 167) to 256 (150 to 311) |
+| wt-3 | 83 (77 to 89) to 87 (82 to 94), noise | 321 (115 to 565) to 162 (146 to 185) |
+| stress | 72 (66 to 78) to 69 (68 to 71), noise | 232 (184 to 272) to 237 (178 to 333) |
+
+I agree with the coordinator about these scores and session-start maxima: the ranges overlap, and there is no consistent session-start change across cells. This experiment does not isolate the cost of the new read. The benchmark supplies no session-end duration, so it cannot establish that the added clears have no timing cost. A statement count is separate evidence about work.
+
+I do not extend "no change that three runs can show" to every metric. The stress cell has these worse, non-overlapping run ranges in the recorded samples:
+
+| Metric | Base range | Candidate range |
+|---|---:|---:|
+| PreToolUse p95 | 163 to 215 ms | 237 to 514 ms |
+| PostToolBatch p95 | 208 to 247 ms | 277 to 867 ms |
+| PreToolUse p99 | 192 to 299 ms | 485 to 965 ms |
+| Longest logged lock hold | 344 to 927 ms | 1004 to 1907 ms |
+| Total logged lock holds | 0.600 to 5.073 s | 5.506 to 25.130 s |
+
+The scorecard does not mark those changes as noise. This proves an observed difference in this pair, not that row 005-138 caused it or that it persists. Three runs do not establish that causal claim. Preserve it as a nonblocking observation and qualify the notes' broad sentence to the scores and session-start metric. `docs/process.md` step 6c does not gate release on benchmark performance; the stress score loss is 3 points, below its 15-point repeat threshold, and no correctness gate failed. No additional benchmark was run for this review.
+
+### B. Rebase and adjustment
+
+`git range-diff 060579a886..c89def3b35 a73c4c3854..e4b5843087` preserves the five worker patches and the coordinator's trace/comment patch. The displayed differences are cherry-pick footers, changed surrounding `AdapterHookDeps` context from main, and `status.md` retaining both lanes' amendment lines. The provisional build commit is intentionally omitted. No additional runtime change is hidden in that replay.
+
+Reviewed `86698f4c39bd7cdb0a6044d08176d95d3269466a` and the final notes-only commit. Restoring `editsToPark` is appropriate: `test/delivery/own-count-held.test.ts`, newly present on main, imports it. Its implementation matches the former reader exactly. Session end continues to collect the parked fields through `editsRow.end.parks`; restoring an outside reader does not add an end-path read.
+
+The two SQL limit increases describe intended work. Session start's absent-deny path adds one `meta.get`, so 187 to 188 is correct. The six new end clears explain 69 to 79 on the counted fixture's serving-daemon path:
+
+| Row | State at this quiet end | Additional executed SQL in the hook |
+|---|---|---:|
+| `groupTiersTold` | absent with the default config's lack of `checks` | 2: consumer listing and row read |
+| `commitTold` | absent | 1: presence read |
+| `registrationOwed` | registration text already paid | 1: presence read |
+| `stopWait` | absent; this fixture's waiting Stop returns before opening a context | 2: consumer listing and row read |
+| `viewMark` | stored high birth mark | 3: presence read, consumer listing and row read |
+| `testCommandDenied` | absent | 1: presence read |
+| Total | | 10 |
+
+`withContext` opens a prepared store; `SendingConnection.run` queues the view-mark write for the already-running daemon. `work-counter.mjs` counts executed SQLite methods in the hook and its spawned children, not that daemon's execution of the batch. Thus the stored view mark costs three counted statements, although its ordinary clear includes a write. The two unconditional clears of empty rows perform no `meta.set`, per `writeSlot`. These are fixture-specific ceilings, not a promise that every end with every row populated takes ten additional statements. The unchanged file limits and other call limits are appropriate.
+
+Independently checked that decomposition in a detached scratch worktree at the candidate. A temporary `test/delivery/review-six-clears.test.ts` used `sentStore` with a stored view mark and the other five rows absent, after consumer removal. It applied the six row clears inside one sent transaction and counted calls reaching `Connection.prototype.get`, `all` and `run`, below `SendingConnection`'s queue/overlay layer. Per-row counts were exactly `[2, 1, 1, 2, 3, 1]`, total 10; no local `Connection.run` occurred, and the fake daemon wrote the view-mark row as `"{}"`. The probe passed and was removed with its scratch worktree.
+
+### Verification and limits
+
+At detached HEAD `2766145c0e66c4c30ded2da20014a84573d137ec`, Node `v26.13.0`:
+
+```text
+pnpm install --frozen-lockfile
+Lockfile is up to date, resolution step is skipped
+Done in 42ms using pnpm v12.15.0
+pnpm run lint
+Checked 4803 files in 1616ms. No fixes applied.
+Found 3 warnings.
+Found 2 infos.
+exit 0
+pnpm run typecheck
+$ tsrs --fast --noEmit
+exit 0
+git diff --check a73c4c3854..2766145c0e
+exit 0
+git status --short
+(empty)
+```
+
+The lint warnings and infos concern unchanged files. Direct commands ran one file at a time, as requested:
+
+| Command | Actual output |
+|---|---|
+| `timeout 900 pnpm exec vitest run --maxWorkers=2 test/delivery/own-count-held.test.ts` | 1 file passed; 15 tests passed |
+| `timeout 900 pnpm exec vitest run --maxWorkers=2 test/delivery/session-rows/deny-reset-trace.test.ts` | 1 file passed; 3 tests passed |
+| `timeout 900 pnpm exec vitest run --maxWorkers=2 test/delivery/trace-end.test.ts` | 1 file passed; 5 tests passed |
+| Scratch: `timeout 900 node_modules/.bin/vitest run --maxWorkers=2 test/delivery/review-six-clears.test.ts` | 1 file passed; 1 test passed |
+
+23 candidate tests and one scratch probe passed. Background Squeal evidence was not used: its daemon was stopped, consistent with the brief's direct-run policy. `work-per-call.test.ts` itself was inspected, not rerun; the independent probe and source audit verify the added work, not the whole 79-statement total. No full suite, build, eval script, benchmark or artificial load was run. Final version/build drift, exact-head candidate CI and the announced future rebase are not verified here. A later hand resolution in this row's edited files needs its own review.
