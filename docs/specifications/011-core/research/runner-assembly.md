@@ -120,6 +120,7 @@ Invariants:
 - A verb acts on its part from the statement that writes the field today: the remote at 1141, the container reconcile at 525, the listing at 1155, the Vitest runner and the composite at 1259-1260. Before that it does nothing and returns `undefined`.
 - When the build throws after the remote exists, `beginExit` still reaches the remote and `closeRunner` does nothing. As today, nothing then releases the remote's machine: only the composite's close does (`withRemoteRelease`). Kept, and listed under "Found, not changed".
 - When an open rejects (`awaitsInstall` can; `RecoveringRunner.open` cannot), the composite is already held, so the shutdown's `closeRunner` closes it and releases the remote, as today.
+- One yield is new and cannot be avoided: `await runners.opened` in `#run` resumes one turn of the microtask queue after the opens settled, where today the stop check follows the opens' own await. No timer, socket or file read can run in that turn. Inside the build no yield is added: every `await` of the sequence is one of today's, and the functions the build calls between them are synchronous (pinned by `test/daemon/runner-assembly/yields.test.ts`).
 
 The call site:
 
