@@ -12,7 +12,14 @@ import type {
 import type { KnownState } from "../types/state.js";
 import type { StatusHeader } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { endLate, type LateNotes, lateIsOpen, lateNotes, type OwnRead } from "./late.js";
+import {
+  endLate,
+  forgetLate,
+  type LateNotes,
+  lateIsOpen,
+  lateNotes,
+  type OwnRead,
+} from "./late.js";
 import { type Own, ownCount, readOwn } from "./own-count.js";
 import { parkedEditsSinces } from "./registered.js";
 import { readRow, writeRow } from "./session-rows/io.js";
