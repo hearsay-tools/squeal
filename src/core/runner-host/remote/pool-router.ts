@@ -136,20 +136,31 @@ interface Binding {
   readonly made?: Map<Entry, RunnerAdapter>;
 }
 
+/** Member names of `RunnerAdapter` whose value, when present, is a function answering a promise. */
+export type AsyncRunnerMember = {
+  [K in keyof Required<RunnerAdapter>]: Required<RunnerAdapter>[K] extends (
+    ...args: never[]
+  ) => Promise<unknown>
+    ? K
+    : never;
+}[keyof Required<RunnerAdapter>];
+
 /** The members of `RunnerAdapter` that answer a promise: a call during a walk waits for it. */
-const ASYNC = new Set<PropertyKey>([
-  "invalidate",
-  "recheck",
-  "affected",
-  "closure",
-  "enumerate",
-  "testFiles",
-  "globalSetups",
-  "environment",
-  "run",
-  "releaseLane",
-  "close",
-]);
+const ASYNC_MEMBERS = {
+  invalidate: true,
+  recheck: true,
+  affected: true,
+  closure: true,
+  enumerate: true,
+  testFiles: true,
+  globalSetups: true,
+  environment: true,
+  run: true,
+  releaseLane: true,
+  close: true,
+} satisfies Record<AsyncRunnerMember, true>;
+
+export const ASYNC: ReadonlySet<PropertyKey> = new Set<PropertyKey>(Object.keys(ASYNC_MEMBERS));
 
 export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
   const { options, say, stack } = router;
