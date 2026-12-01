@@ -52,6 +52,8 @@ export type SideState =
       readonly origin: Origin;
       /** Row 023-73 (Y3): at the commit, the test file differs from the working tree's. */
       readonly changedSince?: true;
+      /** Row 023-107 (D3): at least one test record, every test record skipped, and no record failed. */
+      readonly everySkipped?: true;
     }
   | {
       readonly state: "fail";
@@ -128,7 +130,12 @@ export function stateOf(key: string, records: readonly ResultRecord[], own: Work
   );
   const origin = originOf(newest, own);
   const failed = records.filter((r) => r.outcome === "fail");
-  if (failed.length === 0) return { state: "pass", key, origin };
+  if (failed.length === 0) {
+    const tests = records.filter((r) => r.check.kind === "test");
+    return tests.length > 0 && tests.every((r) => r.outcome === "skip")
+      ? { state: "pass", key, origin, everySkipped: true }
+      : { state: "pass", key, origin };
+  }
   const names = new Set(
     failed.map((r) => (r.check.kind === "test" ? r.check.fullName : FILE_ERROR)),
   );
