@@ -14,6 +14,7 @@ import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { PolicyFile } from "../../src/core/types/policy.js";
 import { type Store, type WorktreeMetaRow, worktreeMetaKey } from "../../src/core/types/store.js";
 import { CONSUMER_EXPIRY_MS, type HarnessProcess } from "../../src/core/types/store-records.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
 import { type HookDeps, withContext } from "../../src/harness/shared/hook.js";
 import { stopSlow } from "../../src/harness/shared/stop-slow.js";
 import { uncoveredEditLine } from "../../src/harness/shared/uncovered-edit.js";
@@ -133,6 +134,7 @@ describe("stored bytes of the 21 per-session meta rows, phase 3 (row 005-140)", 
         squealVersion: ver,
       });
     const hookDeps = (): HookDeps => ({
+      harness: CLAUDE_CODE_TRAITS,
       env: {},
       ensureDaemon: async () => "alive",
       now: () => now,
@@ -178,7 +180,7 @@ describe("stored bytes of the 21 per-session meta rows, phase 3 (row 005-140)", 
       ctx.write(() => uncoveredEditLine(ctx)),
     );
     await delivery().endTurn(C1, { handoff: true });
-    await stopSlow({ session_id: "s1", harness: "claude-code" }, location, hookDeps());
+    await stopSlow({ session_id: "s1" }, location, hookDeps());
     now += 100;
     const r3 = rev("src/a.ts");
     setKey(store, "u2", { file: FAST, worktreeId, pending: "queued" });

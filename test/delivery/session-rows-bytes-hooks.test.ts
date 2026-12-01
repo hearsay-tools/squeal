@@ -16,6 +16,7 @@ import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { PolicyFile } from "../../src/core/types/policy.js";
 import { type Store, type WorktreeMetaRow, worktreeMetaKey } from "../../src/core/types/store.js";
 import type { HarnessProcess, ResultRecord } from "../../src/core/types/store-records.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
 import { denyCurrentTestCommand, testCommandOf } from "../../src/harness/shared/deny.js";
 import { type HookDeps, withContext } from "../../src/harness/shared/hook.js";
 import { submitPrompt } from "../../src/harness/shared/prompt.js";
@@ -129,6 +130,7 @@ describe("stored bytes of the 21 per-session meta rows, phase 2 (row 005-140)", 
         squealVersion: ver,
       });
     const hookDeps = (): HookDeps => ({
+      harness: CLAUDE_CODE_TRAITS,
       env: {},
       ensureDaemon: async () => "alive",
       now: () => now,
@@ -224,11 +226,7 @@ describe("stored bytes of the 21 per-session meta rows, phase 2 (row 005-140)", 
     setKey(store, "s2", { file: SLOW, worktreeId, pending: "queued" });
     sink.refresh(worktreeId, r3, { checkpointId: null });
     expect(
-      await stopTurn(
-        { session_id: "s1", stopHookActive: false, harness: "claude-code" },
-        location,
-        hookDeps(),
-      ),
+      await stopTurn({ session_id: "s1", stopHookActive: false }, location, hookDeps()),
     ).toMatchObject({ block: expect.any(String) });
     step({
       commitTold: '{"s1\\nmain":"bbb2222","s2\\nmain":"bbb2222"}',
@@ -264,9 +262,7 @@ describe("stored bytes of the 21 per-session meta rows, phase 2 (row 005-140)", 
     });
 
     // 15b. Waiting Stop entry records stopWait at the same clock tick as the handoff.
-    expect(
-      await stopSlow({ session_id: "s1", harness: "claude-code" }, location, hookDeps()),
-    ).toBeNull();
+    expect(await stopSlow({ session_id: "s1" }, location, hookDeps())).toBeNull();
     step({ stopWait: '{"s1\\nmain":{"registeredAt":2000000,"claude-code":"0.1.705"}}' });
 
     // 16. Waiter's delivery wakes idle consumer on pending FAST failure.
