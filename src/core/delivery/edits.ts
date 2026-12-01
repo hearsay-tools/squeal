@@ -22,7 +22,9 @@ import {
 } from "./late.js";
 import { type Own, ownCount, readOwn } from "./own-count.js";
 import { parkedEditsSinces } from "./registered.js";
-import { readAll, readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
+import { readAll } from "./slots.js";
 
 /*
  * Tasks 001-223 and 001-224 (spec 005 D6, proposals a and c): what a
@@ -57,14 +59,23 @@ interface EditState {
   readonly said: boolean;
 }
 
+export const editsRow = defineRow({
+  name: "edits",
+  key: editsMetaKey,
+  parse: (stored): EditState | null => {
+    if (!isRecord(stored) || typeof stored.since !== "number") return null;
+    return { since: stored.since, said: stored.said === true };
+  },
+  stored: (value) => (value === null ? null : { since: value.since, said: value.said }),
+  clear: "write",
+});
+
 function readState(store: Store, consumer: Consumer): EditState | null {
-  const value = readSlot(store, editsMetaKey(consumer.worktreeId), consumer);
-  if (!isRecord(value) || typeof value.since !== "number") return null;
-  return { since: value.since, said: value.said === true };
+  return readRow(store, consumer, editsRow);
 }
 
 function writeState(store: Store, consumer: Consumer, state: EditState | null): void {
-  writeSlot(store, editsMetaKey(consumer.worktreeId), consumer, state);
+  writeRow(store, consumer, editsRow, state === null ? CLEAR : state);
 }
 
 /**
