@@ -76,14 +76,14 @@ export class HostEnds extends Error {}
 
 `errorOf` adds `ends: true` for a `HostEnds` and no key for any other value. `HostConnection`, on a reply whose error has `ends`, loses the host with the error's message (`timedOut` false) before the request settles: the channel is killed, the request and every other open one reject with that one `HostLost`, and `lost` is called once. A reply with a plain error rejects with a plain `Error` and leaves the connection as it is, as today. The kill ends the host's input, so the host stops its other runs and exits (`serveRunnerHost`'s input end): the old writer writes no more.
 
-The message, one sentence, written in `tree-host.ts` and matched nowhere: `runner host: its tree is another worktree's now (owner.json names <id, or "a hand-over in progress">)`.
+The message, one sentence, written in `tree-host.ts` and matched nowhere: `runner host: its tree was handed to another worktree since it attached (owner.json names <id, or "a hand-over in progress">)`. "Since it attached" and not "is another's now": after A, B, A again the record names A's own worktree, and the first A's host is still refused.
 
 ## What a user sees
 
 Decided by the human's answer: such a run reads as not run where it could read pass or fail. The reason is the existing kind `remote-lost` of the closed set, with the host's sentence as its `why`:
 
 ```text
-remote agent37 unreachable during the run of 12 files (the vitest runner host: its tree is another worktree's now (owner.json names 41d393f4…)); not run here (whenLost "not-run"); waits retry once agent37 reconnects or run squeal retry
+remote agent37 unreachable during the run of 12 files (runner host: its tree was handed to another worktree since it attached (owner.json names 41d393f4…)); not run here (whenLost "not-run"); waits retry once agent37 reconnects or run squeal retry
 ```
 
 Under `whenLost: "local"` the files run here, as after any lost host. No new kind: for this worktree the remote was lost during the run, the three questions about the reason (`healsOnRecovery`, `healsOnLease`, `outageOf`) answer as for any loss, and nothing reads the `why`. Under `not-run` the lane connects once more at once (row 026-30) and runs the files on the machine it then holds.

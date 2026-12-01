@@ -108,7 +108,7 @@ export interface TreeHost {
 export function treeTakenError(root: string): HostEnds {
   const current = readTreeOwner(join(dirname(root), "owner.json"));
   return new HostEnds(
-    `runner host: its tree is another worktree's now (owner.json names ${current ?? "a hand-over in progress"})`,
+    `runner host: its tree was handed to another worktree since it attached (owner.json names ${current ?? "a hand-over in progress"})`,
   );
 }
 
