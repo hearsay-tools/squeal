@@ -4,6 +4,12 @@ Researcher, 2026-12-01. Brief: `gate-cpu-brief.md`, topic B, with the parent's q
 
 This file proposes; it does not decide.
 
+## Decided, 2026-12-01 (added by coordinator 0b48821d; the human through task 8e9f68fe)
+
+- **Coverage in this repository stays off** ("Q20 Coverage: Yes, leave it off"). `squeal.config.json` is unchanged. The daemon's cost is paid on every change (+58% main-thread work here), the gate's saving twice in 11 days.
+- **No spec for the gate sending its runs to the remote** ("Q21 Remote: Yes, no spec now"). Dropped for now; to be asked again if gate use grows, for example if agents are told to run the gate before every pull request. The small alternative noted then: the gate keeps its own runs also with coverage off.
+- **The daemon's own CPU: the watcher first** ("Q22 CPU: Yes, the watcher first"). Work starts with the file watcher's per-path checks and git calls (section 4), as new work after the lanes of 2026-12-01 have landed: one researcher on boat.dev, then design and build. It is not part of row `gate-run-place`.
+
 ## The numbers for the decision
 
 Machines (8 vCPU, 16 GB each, `large`; CPU class by the notes' BogoMIPS rule, neither of the two classes the notes list):
