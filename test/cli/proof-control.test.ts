@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fixture, git, ref } from "../commit/at-keys-fixture.js";
 import { prove } from "./proof-kit.js";
@@ -8,7 +10,8 @@ import { clean } from "./status-at-kit.js";
  * without it, and the report says whether red needs the condition. On
  * `$TMPDIR` git fixtures with the real Vitest adapter; the
  * `proof-conditions.test.ts` cases cover "red only under the conditions"
- * with each condition.
+ * with each condition. Row 023-106 (spec 023, D5.7 (d)): the `--repeat`
+ * case also pins that the control run comes after the green side.
  */
 
 const TEST = ref("test/a.test.ts");
@@ -18,11 +21,15 @@ const CODE = {
 };
 
 /** A test that greets `PROOF_NAME`, or `fallback` without it, and expects "hello ada". */
-function greets(fallback: string): string {
+function greets(fallback: string, version: "old" | "new" = "old"): string {
   return [
+    'import { appendFileSync } from "node:fs";',
     'import { expect, it } from "vitest";',
     'import { greeting } from "../src/a";',
     'it("greets", () => {',
+    "  if (process.env.PROOF_LOG) {",
+    `    appendFileSync(process.env.PROOF_LOG, \`${version}:\${process.env.PROOF_NAME === undefined ? "unset" : "set"}\\n\`);`,
+    "  }",
     `  expect(greeting(process.env.PROOF_NAME ?? ${JSON.stringify(fallback)})).toBe("hello ada");`,
     "});",
     "",
@@ -33,7 +40,7 @@ function greets(fallback: string): string {
 function fix(old: string) {
   const f = fixture({ ...CODE, [TEST.path]: old });
   const a = git(f.root, "rev-parse", "HEAD").trim();
-  f.commit({ [TEST.path]: greets("ada").replace("process.env.PROOF_NAME ?? ", "") });
+  f.commit({ [TEST.path]: greets("ada", "new").replace("process.env.PROOF_NAME ?? ", "") });
   return { f, a };
 }
 
@@ -70,10 +77,11 @@ describe("squeal proof control run without the conditions (row 023-20, P9)", {
     clean(f);
   });
 
-  it("runs the control under --repeat's red rule: up to n runs, none stored", async () => {
+  it("runs the control after the green side and under --repeat's red rule: up to n runs, none stored (D5.7 d)", async () => {
     // The old test passes only with PROOF_NAME=ada, which the command's environment sets.
     const { f, a } = fix(greets(""));
-    const env = { ...process.env, PROOF_NAME: "ada" };
+    const logPath = join(f.dir, "proof-order.log");
+    const env = { ...process.env, PROOF_NAME: "ada", PROOF_LOG: logPath };
     const args = {
       files: [TEST.path],
       base: a,
@@ -91,8 +99,15 @@ describe("squeal proof control run without the conditions (row 023-20, P9)", {
       controlReading: "red only under the conditions",
       green: { end: "pass", runs: 2 },
     });
-    // Red once (its first failure), the control twice, green twice.
+    // Red once (its first failure), green twice, then the control twice.
     expect(result.report.runs).toBe(5);
+    expect(readFileSync(logPath, "utf8").trim().split("\n"), result.why).toEqual([
+      "old:unset",
+      "new:unset",
+      "new:unset",
+      "old:set",
+      "old:set",
+    ]);
     clean(f);
   });
 
