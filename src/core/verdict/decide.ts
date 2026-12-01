@@ -1,6 +1,5 @@
 import { classOf, type FileClass, type StatesTally } from "../state/file-class.js";
 import type { CheckCounts } from "../status/checks.js";
-import type { TestFileRef } from "../types/keys.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import type {
   Answers,
@@ -77,11 +76,6 @@ export function countsOf(reading: Reading): FileClasses {
   };
 }
 
-/** Same encoding as `testFileId` (`keys/reverse-index.ts`), kept local so `decide.ts` imports no `node:`. */
-function fileId(ref: TestFileRef): string {
-  return `${ref.project}\0${ref.path}`;
-}
-
 /**
  * `untaken`: testFileIds whose asked run the daemon has not taken. Such a file
  * of the reading is `pending` and `asked`, and is counted even when it is left
@@ -93,7 +87,7 @@ export function answersOf(reading: FullReading, untaken?: ReadonlySet<string>): 
   const byClass: Record<FileClass, number> = { current: 0, pending: 0, stale: 0, unknown: 0 };
   let testFiles = 0;
   for (const file of reading.files) {
-    const isUntaken = untaken?.has(fileId(file.testFile)) === true;
+    const isUntaken = untaken?.has(file.id) === true;
     const answer: FileAnswer = isUntaken
       ? { testFile: file.testFile, state: "pending", asked: true }
       : { testFile: file.testFile, ...fileAnswer(file.row, file.checks) };

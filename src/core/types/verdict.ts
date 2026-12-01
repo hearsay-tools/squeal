@@ -103,6 +103,8 @@ export interface Answers {
 
 /** What one read observed for a single test file (row 011-476). */
 export interface FileRead {
+  /** Its `testFileId`. */
+  readonly id: string;
   readonly testFile: TestFileRef;
   /** `undefined`: the worktree does not list this file. */
   readonly row: TestFileKeyRecord | undefined;
