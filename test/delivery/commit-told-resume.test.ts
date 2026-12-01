@@ -112,10 +112,15 @@ describe("commit report and group lines after session end and resume (row 005-13
   });
 
   it("does not send an unchanged group line again to a resumed session", async () => {
+    setKey(store, "k2", { file: E2E_FILE, pending: "queued" });
+    sink.refresh(WT, 2, { checkpointId: null });
+    apply(result(UNIT, "fail", { key: "u1" }));
+    expect(formatDelta(await boundary())).toMatch(/^e2e: 1 test file; 1 pending\./m);
+
     await delivery.unregister(C1);
     await delivery.register(C1, { atStart: true });
 
-    apply(result(UNIT, "fail", { key: "u1" }));
+    apply(result(UNIT, "pass", { key: "u1" }));
     expect(formatDelta(await boundary())).not.toMatch(/^e2e:/m);
   });
 });
