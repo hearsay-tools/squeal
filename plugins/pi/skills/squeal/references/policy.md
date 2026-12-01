@@ -80,9 +80,9 @@ Each run is one of four lanes: `background` (the baselines and the backlog), `ed
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `provider` | `"ssh"` | Where the machine comes from: `"ssh"`, a host you name in `target`; `"command"`, your own commands start and select it (`providerConfig.acquire`); `"agent37"`, Squeal makes an Agent37 instance per worktree. |
+| `provider` | `"ssh"` | Where the machine comes from: `"ssh"`, a host you name in `target`; `"command"`, your own commands start and select it (`providerConfig.acquire`); `"agent37"`, Squeal makes an Agent37 instance per worktree; `"proxmox"`, Squeal clones a guest on your own Proxmox VE host from a template, shared in turn by the worktrees of one repository (see "Proxmox VE" below). |
 | `target` | required for `"ssh"` | The SSH destination: a `Host` of your ssh config, or `user@host`. Squeal runs your own `ssh` in batch mode with your configuration: a key that needs a passphrase prompt, or an unknown host key, fails with ssh's own text. Only for `"ssh"`; other providers name the machine in `providerConfig`. |
-| `providerConfig` | `{}` | The provider's own settings. For `"agent37"`: `template` (`"agent37-base"`), the image the instance starts from, a name optionally pinned as `name@tag`; `sshUser` (unset: `root` for `agent37-ubuntu` or a disk at `/root`, else `node`); `region` (`"eu"`), `type` (`"vm"`), `vcpu` (`4`), `memoryGb` (`8`), `diskGb` (`10`), `autoSleepMinutes` (`10`), and `apiKeyEnv` (`"AGENT37_API_KEY"`), the name of the environment variable that holds the key, never the key. A changed `template` replaces the instance. |
+| `providerConfig` | `{}` | The provider's own settings. For `"agent37"`: `template` (`"agent37-base"`), the image the instance starts from, a name optionally pinned as `name@tag`; `sshUser` (unset: `root` for `agent37-ubuntu` or a disk at `/root`, else `node`); `region` (`"eu"`), `type` (`"vm"`), `vcpu` (`4`), `memoryGb` (`8`), `diskGb` (`10`), `autoSleepMinutes` (`10`), and `apiKeyEnv` (`"AGENT37_API_KEY"`), the name of the environment variable that holds the key, never the key. A changed `template` replaces the instance. For `"proxmox"`: the keys in "Proxmox VE" below. |
 | `runners` | `["vitest"]` | The runners whose runs go there: `"all"` or some of `"vitest"`, `"node-test"`, `"pytest"`, `"jest"`. `runner` names one; an entry names `runner` or `runners`, not both. |
 | `lanes` | `["background"]` | The lanes that go there: `"all"` or some of `"background"`, `"edit"`, `"slow"`, `"group"`. |
 | `planning` | `"remote"` with `edit`, else `"local"` | Where Squeal plans the runs (which test files a change selects, and the test environment): on the remote, so no runner host starts on this machine while the remote is ready, or on this machine. |
@@ -93,7 +93,7 @@ Each run is one of four lanes: `background` (the baselines and the backlog), `ed
 | `node` | `"node"` | Node on the remote, a name on its login `PATH` or a path. Under `"match-local"` its version must equal this worktree's, or the remote is refused. |
 | `cache` | `".squeal-remote"` | The remote directory, relative to the remote home or absolute, where Squeal keeps its own copy (`squeal/<version>/`) and one tree per worktree (`squeal/trees/`) with its installed dependencies. Keep it where the host keeps files across a stop and restore: hosts such as boat.dev drop `~/.cache`, and a lost cache means Squeal's copy, the whole tree and the install are sent and made again at the next connect. |
 
-A repository is named by its root path or by one of its remote URLs. At first connect Squeal copies itself to the remote and sends every tracked file and every untracked file git does not ignore, never an ignored one, then installs from the lockfile with the project's package manager, which runs the project's install scripts there. Each edit's changed files follow. A remote result is kept only when the remote's files of the run equal yours before and after the run, and, under `"match-local"`, its environment (Node, platform, installed dependencies, Vitest config) equals yours; a run over different files is sent again and retried once. `squeal status` names the remote: connecting, connected and not yet compared, proven, refused with the difference, or unreachable since a time. Its environment is compared as soon as it connects, so a refusal shows before any run. When only its installed dependencies differ, as after a restore onto a new machine, which changes the installed files' times, the remote installs again once from the lockfile; a difference that remains is refused. `squeal ps` shows each runner host under its daemon, `local` or `remote <target> (ssh)`. A failure a remote produced says so: `squeal status` and `squeal why` name it, as in `recorded 3 min ago on remote vm-1`. The repository's `requires.commands` are looked for on the remote at each connect, and a missing one refuses it; its `remote.alwaysLocal` files never go there, and its `remote.needsRepository` files go there only when the remote's tree is a Git repository current with this worktree.
+A repository is named by its root path (the main checkout root for linked worktrees) or by one of its remote URLs. At first connect Squeal copies itself to the remote and sends every tracked file and every untracked file git does not ignore, never an ignored one, then installs from the lockfile with the project's package manager, which runs the project's install scripts there. Each edit's changed files follow. A remote result is kept only when the remote's files of the run equal yours before and after the run, and, under `"match-local"`, its environment (Node, platform, installed dependencies, Vitest config) equals yours; a run over different files is sent again and retried once. `squeal status` names the remote: connecting, connected and not yet compared, proven, refused with the difference, or unreachable since a time. Its environment is compared as soon as it connects, so a refusal shows before any run. When only its installed dependencies differ, as after a restore onto a new machine, which changes the installed files' times, the remote installs again once from the lockfile; a difference that remains is refused. `squeal ps` shows each runner host under its daemon, `local` or `remote <target> (ssh)`. A failure a remote produced says so: `squeal status` and `squeal why` name it, as in `recorded 3 min ago on remote vm-1`. The repository's `requires.commands` are looked for on the remote at each connect, and a missing one refuses it; its `remote.alwaysLocal` files never go there, and its `remote.needsRepository` files go there only when the remote's tree is a Git repository current with this worktree.
 
 ### Preparing the remote machine
 
@@ -122,7 +122,7 @@ A pool's name is letters, digits, `.`, `_` and `-`, starting with a letter or di
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `provider` | `"ssh"` | `"local"`, this machine, or `"ssh"`, `"command"` or `"agent37"` as above. A `"local"` pool takes only `provider` and `maxLeases`. Any other pool takes every key of a repository entry above, with the same defaults, except `start` and `listWhenDormant`, which belong to the repository's entry; its `environmentMode` default is its stack's. |
+| `provider` | `"ssh"` | `"local"`, this machine, or `"ssh"`, `"command"`, `"agent37"` or `"proxmox"` as above. A `"local"` pool takes only `provider` and `maxLeases`. Any other pool takes every key of a repository entry above, with the same defaults, except `start` and `listWhenDormant`, which belong to the repository's entry; its `environmentMode` default is its stack's. |
 | `maxLeases` | no cap | A whole number of 1 or more: the most worktrees that use the pool at once, counted over every repository on this machine. Each worktree using it holds one lease. An edit to it counts at the next lease taken, also by daemons already running; a lowered cap takes no lease away. |
 | `stack` | required | The pool names, tried in order. Every pool of one stack has the same `environmentMode`, and it is `"match-local"` when `local` is in the stack. A pool that sets none takes its stack's default: `"match-local"` when `local` is in the stack, else `"remote-key"`; one pool can so be keyed one way in one repository's stack and the other way in another's. |
 | `start` | `"eager"` for a stack of one `ssh` or `command` pool, else `"on-demand"` | `"on-demand"` takes a pool at the first code edit or `squeal run` that owes test work; `"eager"` takes one when the daemon starts. |
@@ -131,7 +131,7 @@ A pool's name is letters, digits, `.`, `_` and `-`, starting with a letter or di
 
 Under `start: "on-demand"` a session that owes no test work holds no lease, on any pool, `local` too; under `"eager"` the daemon takes one at its start. When test work is owed, Squeal tries the stack in order and uses the first pool with a free lease that can take the work: a pool whose cap is reached is passed as full, one that does not run every runner the repository uses is passed, and one that does not answer (an unreachable host, a provider out of capacity, a missing API key) is passed as unavailable. The worktree's daemon then stays on that pool until it exits; an outage after that goes as the pool's `whenLost` says. A failing `remote.setup` does not spill to the next pool, and neither does a missing required command or a different environment: the worktree stays on that pool, `squeal status` names the cause, and its runs go as `whenLost` says, so a broken setup is seen rather than hidden behind a cloud machine.
 
-A lease on a `local` or `ssh` pool, or a `command` pool whose machine never sleeps, is held until the daemon exits: when its sessions end, or 30 minutes after its last use by default (`daemon.unusedExitMinutes`). An idle coding session therefore keeps its place for up to that long, and a later worktree starts from the top of the stack once it is free. An `agent37` pool, or a `command` pool whose machine sleeps when idle, gives its lease back as the machine sleeps; the next run takes a lease on that pool again, and when the pool is full then, `whenFull` decides for that run.
+A lease on a `local` or `ssh` pool, or a `command` pool whose machine never sleeps, is held until the daemon exits: when its sessions end, or 30 minutes after its last use by default (`daemon.unusedExitMinutes`). An idle coding session therefore keeps its place for up to that long, and a later worktree starts from the top of the stack once it is free. An `agent37` or `proxmox` pool, or a `command` pool whose machine sleeps when idle, gives its lease back as the machine sleeps; the next run takes a lease on that pool again, and when the pool is full then, `whenFull` decides for that run.
 
 `whenFull` decides when every pool is full, passed or unavailable:
 
@@ -142,6 +142,99 @@ A lease on a `local` or `ssh` pool, or a `command` pool whose machine never slee
 `squeal status` names the pool in use, as in `pool local: runs are here (lease 1 of 2)`, or the pools passed and why. `squeal remote list` lists each pool's leases, with the worktree holding each, and its machines. On an `ssh` pool with `maxLeases`, the remote host keeps one tree per lease rather than one per worktree. A repository with `remote.allowed: false` runs here, takes no lease and is held back by neither `local`'s `maxLeases` nor `whenFull`. An entry without `stack` works as before. An older Squeal ignores a stacked entry and runs here, with no lease and no cap, and reports `pools` as an unknown key; its other entries work as before.
 
 A Squeal before `listWhenDormant` reports it as an unknown key and leaves that entry out, so the worktree runs every test here until its Squeal is updated. It also reads an entry or pool that sets no `environmentMode` as `"match-local"`; set `environmentMode` in the entry to have every version key alike.
+
+### Proxmox VE
+
+`"provider": "proxmox"` clones a guest from a template on your Proxmox VE host when a worktree first owes test work (`start` is `"on-demand"`), and the worktrees of one repository share it in turn. A new guest is a linked clone named `squeal-<repository hash>-<random>`, in your pool, tagged `squeal`, with `squeal-managed` in its description. Squeal starts it, reads its address from the QEMU guest agent or the container's interfaces, waits for SSH, installs Node of your local version under `~/.local` there when it is missing, and sends the worktree's `.git` and files. When idle, and at the daemon's exit, the guest sleeps (`sleep`); the next run wakes it, reads its address again and reaches it there, so a guest that came back on another DHCP address is found. By default Squeal keeps the newest detached guest for 8 hours (`keep: 1`, `keepHours: 8`) so the next worktree wakes it in seconds instead of cloning; set `keep: 0` to purge a guest as soon as its daemon exits. `squeal remote prune` stops and deletes, with `purge=1`, a guest over `keep` or `keepHours`, and `squeal remote sleep` and `squeal remote list` work with no daemon running. `squeal status`, `squeal ps` and `squeal remote list` name it `proxmox:<pveNode>:<guestType>:<vmid>`, such as `proxmox:pve2:qemu:117`.
+
+```json
+{
+  "repositories": {
+    "/home/user/app": {
+      "provider": "proxmox",
+      "providerConfig": {
+        "apiUrl": "https://pve.example:8006",
+        "pveNode": "pve2",
+        "tokenId": "squeal@pve!runner",
+        "tls": { "caFile": "~/.config/squeal/pve-ca.pem", "serverName": "pve2" },
+        "template": 9000,
+        "pool": "squeal",
+        "sshKeyPath": "~/.ssh/id_ed25519"
+      },
+      "runners": "all",
+      "lanes": "all"
+    }
+  }
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `apiUrl` | required | The API's `https:` URL, without a credential, query or fragment, such as `"https://pve.example:8006"`. |
+| `pveNode` | required | The Proxmox VE node the guests live on, such as `"pve2"`. |
+| `tokenId` | required | The API token id, `user@realm!name`, such as `"squeal@pve!runner"`. |
+| `tokenSecretEnv` | `"PROXMOX_TOKEN_SECRET"` | The name of the environment variable that holds the token's secret, never the secret. |
+| `tls` | unset: the system CAs | How the API's certificate is trusted: `{ "caFile": "<path>", "serverName": "<name>" }`, your node's CA (`/etc/pve/pve-root-ca.pem`) with the name its certificate carries when you dial an address; `{ "fingerprint": "<SHA-256>" }`, the certificate pinned and checked before the token is sent; or `{ "insecure": true }`, no check, which the daemon log names. |
+| `guestType` | `"qemu"` | `"qemu"`, a VM, or `"lxc"`, a container. |
+| `template` | required | The template's VMID (100 or more) or its name. |
+| `pool` | required | The Proxmox VE pool the token is scoped to; every guest goes there. |
+| `clone` | `"linked"` | `"linked"`, a clone in about a second that stays on the template's storage, or `"full"`, a full copy. |
+| `storage` | unset | The storage of a `"full"` clone, such as `"local-lvm"`; not allowed with `"linked"`. |
+| `cores`, `memoryMb`, `diskGb` | the template's | CPU cores, memory in MiB (512 or more) and root disk size in GiB of a new guest; `diskGb` only grows the template's disk. |
+| `cpu` | the template's | The VM's CPU model, such as `"host"`; `"qemu"` only. |
+| `sshUser` | `"ubuntu"` for `"qemu"`, `"root"` for `"lxc"` | The login on the guest. |
+| `sshKeyPath` | unset: your `ssh` default | The private key Squeal's `ssh` uses (`-i`, with `IdentitiesOnly`). |
+| `sshPublicKeyPath` | `<sshKeyPath>.pub` when it exists | The public key cloud-init puts on a new VM; `"qemu"` only, since the API cannot put a key into a container. |
+| `sshJumpHost` | unset | An SSH destination to jump through (`-J`), such as `"user@bastion"`. |
+| `ipFilter` | unset | An IPv4 CIDR, such as `"192.168.1.0/24"`: the guest is reached at its first address inside it. Unset: `net0`'s address, else the first. Loopback, link-local, Docker and bridge addresses are never used. |
+| `sleep` | `"hibernate"` for `"qemu"`, `"stop"` for `"lxc"` | How an idle guest sleeps. A VM: `"hibernate"` (to disk; frees its memory and resumes in about 4 s), `"pause"` (keeps its memory), `"shutdown"` or `"stop"`. A container: `"stop"` or `"shutdown"`; it cannot hibernate or pause. |
+| `bootstrap` | `"git-bundle"` | `"git-bundle"` makes the guest's tree a Git repository current with the worktree, for `remote.needsRepository` files; `"tree-sync"` sends the files only. |
+| `node`, `cache` | `"node"`, `".squeal-remote"` | As `node` and `cache` above. |
+
+Each guest has its own `known_hosts` under Squeal's state directory (`$XDG_STATE_HOME/squeal/known-hosts/`), used with `StrictHostKeyChecking=accept-new` and removed with the guest, so a new guest on a reused address never meets an old key. Squeal also sets `ServerAliveInterval=15` and `ServerAliveCountMax=3`, so a guest that stops answering fails within about 45 s. A slow guest disk is named in `squeal status` and the guest is kept: a replacement clone would land on the same storage.
+
+**The API token.** Make a user and an API token with privilege separation, and grant these privileges and no others:
+
+| Path | Privileges |
+| --- | --- |
+| `/vms/<template VMID>` | `VM.Clone`, `VM.Audit` |
+| `/pool/<pool>` | `VM.Allocate`, `VM.Audit`, `VM.PowerMgmt`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Disk`, `VM.Config.Options`, `Pool.Audit`; for `"qemu"` also `VM.Config.Cloudinit` and `VM.GuestAgent.Audit` |
+| `/storage/<guest storage>` | `Datastore.AllocateSpace`, `Datastore.Audit` |
+| `/sdn/zones/<zone>/<bridge>` | `SDN.Use`, for the template's bridge, such as `/sdn/zones/localnetwork/vmbr0` |
+
+Keep the template outside the pool, so the token can clone it but never change or delete it. Squeal reads the secret from `tokenSecretEnv` in the daemon's environment.
+
+**A QEMU template.** An Ubuntu 24.04 cloud image with a cloud-init drive, converted to a template, with `qemu-guest-agent` installed and enabled and the VM's guest agent option on: Squeal reads the VM's address from it, and with it in the image the address appears in about 10 s instead of 50 s. Also install `openssh-server`, `curl`, `git`, `tar`, `xz-utils` and `libatomic1` (Node 25 and later need it), and keep a non-root login, the cloud image's `ubuntu`. Squeal sets each new VM's cloud-init `ciuser` to `sshUser` and its `sshkeys` to the public key (`sshPublicKeyPath`, else `<sshKeyPath>.pub`), so the template needs no key.
+
+**An LXC template.** The API cannot put an SSH key into a cloned container, so bake the public key into the template's `authorized_keys` for the login user. Install `openssh-server`, `curl`, `git`, `tar`, `xz-utils`, `libatomic1` and `ca-certificates`, and set `nesting=1` when tests use Docker. Use a non-root login (`sshUser`): as `root`, tests that check file permissions with `chmod` fail where they pass for a normal user. Two containers cannot be cloned from one template at the same moment; Squeal waits and tries again.
+
+**In a stack.** A `proxmox` pool takes the same keys in `pools`. With `maxLeases`, at most that many worktrees use the pool's guests at once; a worktree that finds the pool full goes on to the next pool, and no guest is cloned beyond the cap. This stack runs the first worktree here, the next on the Proxmox host, two more on Agent37, and makes any further worktree wait:
+
+```json
+{
+  "pools": {
+    "local": { "provider": "local", "maxLeases": 1 },
+    "proxmox": {
+      "provider": "proxmox",
+      "providerConfig": {
+        "apiUrl": "https://pve.example:8006",
+        "pveNode": "pve2",
+        "tokenId": "squeal@pve!runner",
+        "tls": { "fingerprint": "<the API certificate's SHA-256>" },
+        "template": "ubuntu-2404-squeal",
+        "pool": "squeal"
+      },
+      "runners": "all",
+      "lanes": "all",
+      "maxLeases": 1
+    },
+    "agent37": { "provider": "agent37", "runners": "all", "lanes": "all", "maxLeases": 2 }
+  },
+  "repositories": {
+    "/home/user/app": { "stack": ["local", "proxmox", "agent37"], "whenFull": "wait" }
+  }
+}
+```
 
 ## Complexity
 

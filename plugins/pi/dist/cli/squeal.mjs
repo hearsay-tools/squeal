@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.707";
+  if (true) return "0.1.708";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -95896,8 +95896,7 @@ function shareMachine(options) {
     const ssh = sshOf(m);
     return at2 === null ? ssh : multiplexed(ssh, at2, idle2 > 0 ? idle2 / 1e3 : PERSIST_SECONDS);
   };
-  const moveTo = async (m, woke) => {
-    const was = sshOf(m);
+  const moveTo = async (m, woke, was = sshOf(m)) => {
     if (woke === void 0 || sameTarget2(woke, was)) return false;
     const at2 = socket(m);
     if (at2 !== null) await closeMaster(was, at2);
@@ -96024,12 +96023,13 @@ function shareMachine(options) {
       if (released) throw refused();
     } else if (!awake) {
       const m = machine;
+      const was = sshOf(m);
       const wake = () => m.wake(asked.signal).catch((error) => {
         throw exited2() ? refused() : error;
       });
       const woke = await (m.syncGit === void 0 ? wake() : asWriter(wake));
       incarnation++;
-      const moves = await moveTo(m, woke);
+      const moves = await moveTo(m, woke, was);
       if (released) throw refused();
       if (!leased2) track(() => updateMachine(key3, { status: "awake", lastUsedAt: now() }, env));
       if (moves) await recordMoved(m);
