@@ -1,6 +1,6 @@
 # Run placement: one module decides where a background run goes
 
-Design for card 1 of the architecture review of 2026-11-30 (`specifications/011-core/research/architecture-review-2026-11-30.md`), lane A, coordinator b5be8b17. Recounted on main at `a9d8389ee2` (0.1.699) on 2026-12-01 by one read-only explorer, after cards 2 and 5 landed; three read-only designers then drew the module three ways and the coordinator picked. Nothing was run. Terms: `GLOSSARY.md` (Run placement, Run host, Run grant; Not-run reason, Admission), module, interface, seam, adapter, depth and locality as in the `codebase-design` skill. Rows 026-79 to 026-87; proposed rows 026-88 to 026-92.
+Design for card 1 of the architecture review of 2026-11-30 (`specifications/011-core/research/architecture-review-2026-11-30.md`), lane A, coordinator b5be8b17. Recounted on main at `a9d8389ee2` (0.1.699) on 2026-12-01 by one read-only explorer, after cards 2 and 5 landed; three read-only designers then drew the module three ways and the coordinator picked. Nothing was run. Terms: `GLOSSARY.md` (Run placement, Run host, Run grant; Not-run reason, Admission), module, interface, seam, adapter, depth and locality as in the `codebase-design` skill. Rows 026-79 to 026-87; proposed rows 026-88 to 026-93.
 
 The human, 2026-11-30 (task 8e9f68fe): implement all Strong cards. The choices below are the coordinator's, each with its reason. The card is a restructuring: what a user or an agent reads does not change, except the one defect the card names (a run that comes back to this machine waits for CPU without the wait row status reads; row 026-86).
 
@@ -39,7 +39,7 @@ What the card's text gets wrong today: its line numbers moved by a few lines; `w
 2. **Retries stay in place and read one table.** B's driver loop is rejected for this card: card 5's row 011-460 failed a review because a unified procedure had two fewer promise hops than the paths it replaced, and B changes hops on every attempt. The limits (`differs: 2`, `late: 3`, `dropped: 1`) become one table in placement, read through `again`; the loops do not move.
 3. **C's stepping for the fallback.** First a regroup inside `lane.ts` that changes no hop (row 026-83), then the move behind the seam (row 026-84). A reviewer reads the second as a move.
 4. **B's rule names are the table test.** Each fallback case is a named row of the test over two fake hosts (`lost-local`, `lost-not-run`, `reconnect-once`, `kept-rerun`, ...), and the two rules nobody wrote down on purpose get names and proposed rows: K11 (a run lost under `local` asks the pool, and a full pool then leaves it not run) and K12 (a third late grant also gets the one reconnect).
-5. **The remote's standing is a stored value that names its line** (C). The value row holds the facts and the line they describe; a reader uses the value only when its line is the summary row's, so a daemon of an earlier release that writes only the line can leave no stale value. One function reads a line without a value, as `storedNotRun` does for card 2. Status prints the same text as today.
+5. **The remote's standing is read from its summary line by one function, beside the code that writes the line** (amended 2026-12-01 after `reviews/0.1.702.md`). `summaryFacts(line)` in `summary.ts` holds every pattern that reads a summary line; the status readers and the CLI's outage text take a `RemoteFacts` value from it. Nothing is stored beside the line. The first candidate stored the facts as the writer knows them, in a row of their own that named its line (design C). The review proved that such a value reads differently from the line wherever today's patterns misread it: a reason holding `);` is cut there, a reason that spans lines gives no state at all, and a reason holding `; planning remote;` flips the planning bit; a lane note's value kept colour codes the note's text had lost. Storing the writer's facts therefore changes what a user reads, which is the human's to decide (proposed row 026-93); and a stored value made equal to the line's reading buys nothing over reading the line in one place, at the cost of a store row and one more read per reader. The lane notes keep their one pattern in the CLI (`laneNoteOutage`).
 6. **Proof is called by the remote adapter.** The card says "called by placement"; that would put the reply, the proof inputs and a resend on the port. `lane-proof.ts` does not change.
 7. **Placement lives in `src/core/scheduler/placement/`, its types in `src/core/types/placement.ts`**, and imports nothing from `runner-host/`. The remote adapter implements the port.
 8. **Nothing in the card's leave-alone list changes, and nothing spec 029 edits** (`provider.ts`, `machine-share.ts`, `share-lease.ts`, `settings.ts`, `pools.ts`, `providers/**`).
@@ -119,8 +119,8 @@ One candidate per slice. A slice's candidate is cut only after the slice before 
 
 **Slice 2: the remote's standing is a value.**
 
-- **026-81, written as a value, read by the core's status.** `summary.ts` builds `RemoteFacts` (state, reason, next check, planning remote, dormant, lease wait, no pool free, idle release, bound pool, and `line`); the daemon stores it beside the summary row in the same write; `status/remote-status.ts` reads the value when its `line` is the row's, else `storedFacts(line)`. Done when: the regex and prefix reads of the summary in `remote-status.ts` are in `storedFacts` only; a table test shows, for every line shape the writers can produce, that the line read back equals the facts written; `status` stays within its statement budget (`test/harness/work-per-call.test.ts`, limits not raised); `status --json` is byte-equal.
-- **026-82, the CLI's outage text and the lane notes read values.** `cli/remote-outage-text.ts` takes the facts; a lane note carries `laneDown` as a listing note carries `notRun`. Done when: `SUMMARY_STATE`, `PLANNING_REMOTE`, `nextCheckOf` and the regex of `laneNoteOutage` are reached only for a row or a note without a value; the 14 tests of `test/cli/remote-outage-diagnostics.test.ts` pass unchanged.
+- **026-81, one reader of the summary line, used by the core's status.** `summary.ts` gains `RemoteFacts` and `summaryFacts(line)`; `status/remote-status.ts` reads the summary row once and takes the facts from it; its five readers take facts. Done when: the patterns that read a summary line are in `summaryFacts` only; a table pins its answer for every line shape the writers produce, the known misreadings included; no reader makes a store read the base does not make; every output is byte-equal.
+- **026-82, the CLI's outage text takes the facts.** `cli/remote-outage-text.ts` loses its copies of the state and planning patterns. Done when: `SUMMARY_STATE`, `PLANNING_REMOTE` and `NEXT_CHECK` are in `summary.ts` only; the 14 tests of `test/cli/remote-outage-diagnostics.test.ts` pass unchanged; every output is byte-equal. The lane notes' value is not part of the row (proposed row 026-93).
 
 **Slice 3: fallback in one place.**
 
@@ -148,7 +148,7 @@ Stopping points: after any slice the code is no worse than before it. Slice 3's 
 | Count | Now | After |
 |---|---|---|
 | "Not run" builder call sites under `remote/` | 12, and one by hand | 0 (026-80) |
-| Readers of the remote's state from text, on a row with a value | 9 | 0 (026-81, 026-82); one reader for rows without |
+| Places that hold a pattern reading the summary line | 3 files (`remote-status.ts`, `cli/remote-outage-text.ts`, `summary.ts`), 9 readers | 1 function, `summaryFacts` (026-81, 026-82); the lane note's pattern stays in the CLI |
 | `whenLost ===` in `lane.ts` | 10 | at most 1 (026-84) |
 | Sites that run files here instead, in `lane.ts` | 3 | 0 (026-84) |
 | Retry limits on the run path | 3 literals in 3 places | 1 table (026-85) |
@@ -167,6 +167,7 @@ Each read in source code and not run.
 - **026-90** (K12) a grant that went back three times counts as a loss and then also gets the one reconnect.
 - **026-91** the remote machine's own permit wait is not in status: it logs only (`admission.ts:238`); showing it needs the gate's numbers in the remote's answer.
 - **026-92** a refused remote's outage text can print the `since` of an older note (`cli/remote-outage-text.ts:136`).
+- **026-93** the remote's facts as the writer knows them, stored beside the summary line (and a lane note's beside its text), so no reader takes them from text: it corrects four misreadings and so changes output (decision 5).
 - **gh-339** (already proposed): the pointer above.
 
 Noted, not filed (no effect on a user shown): the degraded disk is parsed from a note's text (`daemon-lane.ts:466`; its writer is `machine-share.ts`, spec 029's); `sameRemote` matches by suffix; `afterEachRun` re-lists runner members without `globalSetups` (`escaped.ts:458-470`); `withDaemonRemoteLane` has no production caller (row 026-q2 covers it).
