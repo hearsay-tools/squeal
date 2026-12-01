@@ -110,6 +110,7 @@ describe("a shareable machine's tree handed to another worktree (row 026-47, D16
     expect(existsSync(join(tree, "root/node_modules/.cache/x.js"))).toBe(true);
     expect(JSON.parse(readFileSync(join(tree, "owner.json"), "utf8"))).toEqual({
       worktreeId: worktreeIdOfRealPath(b),
+      mark: expect.stringMatching(/^[0-9a-f]{16}$/),
     });
   });
 
@@ -123,6 +124,7 @@ describe("a shareable machine's tree handed to another worktree (row 026-47, D16
       const dir = join(home, treeDir(STATIC, root));
       expect(JSON.parse(readFileSync(join(dir, "owner.json"), "utf8"))).toEqual({
         worktreeId: worktreeIdOfRealPath(root),
+        mark: expect.stringMatching(/^[0-9a-f]{16}$/),
       });
     }
   });
@@ -171,6 +173,7 @@ describe("a slot's tree on a capped ssh pool (row 026-55, D22)", SLOW, () => {
     expect(existsSync(join(tree, "root/.git/HEAD"))).toBe(true);
     expect(JSON.parse(readFileSync(join(tree, "owner.json"), "utf8"))).toEqual({
       worktreeId: worktreeIdOfRealPath(c),
+      mark: expect.stringMatching(/^[0-9a-f]{16}$/),
     });
     expect(existsSync(join(home, slot1.tree, "owner.json"))).toBe(true);
   });

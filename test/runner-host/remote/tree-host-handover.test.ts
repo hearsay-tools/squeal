@@ -132,6 +132,7 @@ describe("a tree handed to another worktree (row 026-47, D16.4)", () => {
     expect(readdirSync(join(t.state, "runs"))).toEqual([]);
     expect(JSON.parse(readFileSync(join(t.state, "owner.json"), "utf8"))).toEqual({
       worktreeId: B,
+      mark: expect.stringMatching(/^[0-9a-f]{16}$/),
     });
     // `installed.json` dropped: a frozen-lockfile install over the warm `node_modules`.
     expect(existsSync(join(t.state, "installed.json"))).toBe(false);
@@ -171,6 +172,7 @@ describe("a tree handed to another worktree (row 026-47, D16.4)", () => {
     expect(existsSync(join(t.root, "stray"))).toBe(true);
     expect(JSON.parse(readFileSync(join(t.state, "owner.json"), "utf8"))).toEqual({
       worktreeId: A,
+      mark: expect.stringMatching(/^[0-9a-f]{16}$/),
     });
   });
 
