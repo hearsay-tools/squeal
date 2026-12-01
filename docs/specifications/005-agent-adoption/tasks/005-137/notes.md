@@ -50,3 +50,27 @@ Wave 35 of spec 005 (`../wave-35.md`), against `../../research/told-facts.md`. B
 - Read-only precheck dead clause (`delivery.ts:286-289`, `livenessChange` and `holdsChange` under `!heardFrom`): left unchanged per Decision 8 of `told-facts.md`.
 - Plugin bundle freshness (`test/harness/plugin.test.ts`) fails until the coordinator joins wave 35 and runs `pnpm run build` on the candidate.
 - Benchmark `@hooks` pair runs on the coordinator's joined candidate (`../wave-35.md`), not on this unbuilt worker branch.
+
+## Benchmark, `@hooks` pair (process step 6c; coordinator, 2026-12-01)
+
+`bench/boat-run.sh --ref 890d1753ba --ref . --cells @hooks` on one boat.dev sandbox (4 vCPU): the candidate of rows 005-134 and 005-139 (labelled 0.1.712) against the three walks as first built (`83d5cfbec0`, labelled 0.1.715), three runs per cell and version, cells alternated. Results: `bench/results/2026-12-01-0.1.712-vs-0.1.715-default-AMD-EPYC/`. The repair after review 0.1.715 (three option reads back at their old moments) came after the run started and was not measured again: it removes reads.
+
+Correctness: PASS in all 18 runs.
+
+| Cell | Score, base to candidate (range of three runs) | The tool's reading |
+|---|---|---|
+| ref (1 worktree) | 84 (80 to 87) to 88 (87 to 92) | +5, noise |
+| wt-3 (3 worktrees) | 84 (77 to 87) to 88 (87 to 89) | +4, noise |
+| stress (6 worktrees, full load) | 67 (66 to 71) to 70 (66 to 73) | +3, noise |
+
+The hook before each tool call, median per run:
+
+| Cell | Base (the per-session rows) | Candidate (the walks) |
+|---|---|---|
+| ref | 37, 37, 35 ms | 34, 36, 56 ms |
+| wt-3 | 41, 46, 44 ms | 41, 49, 40 ms |
+| stress | 89, 101, 105 ms | 96, 93, 99 ms |
+
+Read plainly: no change that three runs can show, in any cell. This pair also answers the open point of the pair before it (`tasks/005-134/notes.md`): there, two of three `wt-3` runs of the per-session-rows build read 90 and 73 ms against 46 to 53 ms for main; here the same build reads 41 to 46 ms in the same cell on another sandbox. The slow runs did not come back, so they were that sandbox's run-to-run spread and not the row.
+
+One raw metric moved outside its ranges, found by the reviewer's addendum: in `wt-3` the store process's peak memory read 212, 212 and 210 MiB for the base and 258, 226 and 223 MiB for the walks (+12%, the ranges do not overlap). No cause is known: the walks send the store process the same writes with the same bytes (`test/delivery/session-rows-bytes*.test.ts`, the traces). It is recorded here as an observation on three runs; the pair of row 005-138 has the walks build as its base and reads that number again.
