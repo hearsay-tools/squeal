@@ -5,6 +5,7 @@ import type { TestFileRef } from "../../core/types/keys.js";
 import type { NamedLint } from "../../core/types/lint-delivery.js";
 import type { StatusHold } from "../../core/types/standing.js";
 import type { StatusSnapshot } from "../../core/types/status.js";
+import type { FileVerdict, SelectionResult } from "../../core/types/verdict.js";
 import type { NamedSelection } from "../named-selection.js";
 import type { UnseenEdit } from "../status-stale.js";
 import type { DaemonSync, SyncState } from "../status-sync.js";
@@ -13,7 +14,6 @@ import type { AskNamed } from "../status-wait-ask-store.js";
 import type { NamedFocus } from "../status-wait-focus.js";
 import type { LeftGroup } from "../status-wait-groups.js";
 import type { FocusNamed, PromoteNamed } from "../status-wait-promote.js";
-import type { FileVerdict } from "../verdict.js";
 import type { HeartbeatLapse } from "../wait-liveness.js";
 import type { PromotedWaitFiles } from "./promotion.js";
 import type { NamedWaitOutcome } from "./status-table.js";
@@ -37,6 +37,8 @@ export interface NamedWaitEnded {
   readonly leftGroups?: readonly LeftGroup[];
   /** The verdict on the selected files but `leftForPause`. */
   readonly verdict: FileVerdict;
+  /** The selection result word and, without a verdict, its reason, decided at this read (row 011-477). */
+  readonly answer: SelectionResult;
   /** Each selected file's class, verdict and what holds it (task 011-12), in `selection` order. */
   readonly files: readonly NamedFile[];
   readonly result: StatusSnapshot;

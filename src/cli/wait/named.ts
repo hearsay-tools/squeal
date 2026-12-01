@@ -7,6 +7,9 @@ import { buildSnapshotWithReads } from "../../core/status/snapshot.js";
 import { pauseOnlyIds, readNamedFiles } from "../../core/status/standing.js";
 import type { AbsolutePath, EpochMs, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
+import type { FileClasses } from "../../core/types/verdict.js";
+import { answersOf, resultOf } from "../../core/verdict/decide.js";
+import { readingOf } from "../../core/verdict/reads.js";
 import { unlistedHolds, withUnlisted } from "../named-listing.js";
 import {
   folderPath,
@@ -18,7 +21,7 @@ import {
 import { unseenEdits } from "../status-stale.js";
 import { type DaemonSync, SYNC_POLL_MS, type SyncState, syncedReaders } from "../status-sync.js";
 import { unseenField, unseenReaders } from "../status-unseen.js";
-import { heldAsFiles, heldAsVerdict, heldOutcome, WaitAsks } from "../status-wait-ask.js";
+import { heldOutcome, WaitAsks } from "../status-wait-ask.js";
 import { askNamedRuns } from "../status-wait-ask-store.js";
 import {
   CheckUsageError,
@@ -28,16 +31,10 @@ import {
   wholeFileReasons,
 } from "../status-wait-focus.js";
 import { leftGroupsOf } from "../status-wait-groups.js";
+import { endOf } from "../status-wait-paths.js";
 import { type FocusReply, focusNamed, promoteNamed } from "../status-wait-promote.js";
 import { StoredClosures } from "../stored-closures.js";
-import {
-  type FileClasses,
-  fixedSelection,
-  holdOfWait,
-  readClasses,
-  readVerdict,
-  withPartial,
-} from "../verdict.js";
+import { fixedSelection, holdOfWait, readClasses, withPartial } from "../verdict.js";
 import { type DaemonWatch, lockedOf } from "../wait-liveness.js";
 import { decideStatusWait } from "./decide.js";
 import { lintDecided, lintField, namedLintReads } from "./named-lint.js";
@@ -241,7 +238,10 @@ export function namedPoll(
       // Row 011-421 (011-411 follow-up): the verdict and the named files read the snapshot's rows.
       const now = options.now();
       const { snapshot: result, reads } = buildSnapshotWithReads(store, root, now);
-      const verdict = heldAsVerdict(readVerdict(store, id, held, fixed, reads), untaken);
+      const answers = answersOf(
+        readingOf(store, id, reads, selection.files, fixed, paused),
+        new Set(untaken.map((e) => testFileId(e.testFile))),
+      );
       // Row 011-63 (gh-51 3): a read at the deadline names what held each file as of
       // its last millisecond, while the promotion this wait sent still held it.
       const standingAt = Math.min(now, deadline - 1) as EpochMs;
@@ -251,7 +251,7 @@ export function namedPoll(
         standingAt === now
           ? reads
           : { states: reads.states, keys: reads.keys, header: reads.header, runs: reads.runs };
-      const standings = readNamedFiles(
+      const files = readNamedFiles(
         store,
         id,
         root,
@@ -260,28 +260,42 @@ export function namedPoll(
         standingAt,
         undefined,
         namedReads,
+        answers.files,
       );
-      const files = heldAsFiles(standings, untaken);
       const lapse = watch.lapse();
       const outcome = step.outcome as NamedWaitEnded["outcome"];
+      // Row 011-401 (gh-242): whether the list may still grow; row 023-26, how long it is unlisted.
+      const selected = withUnlisted(
+        withPartial(selection, answers.counts, current),
+        daemon.state === "down"
+          ? undefined
+          : { store, worktreeId: id, record, now: options.now(), elapsed },
+      );
+      const lapseCovered = covered && outcome === "settled";
       return {
         end: {
           outcome,
-          // Row 011-401 (gh-242): whether the list may still grow; row 023-26, how long it is unlisted.
-          selection: withUnlisted(
-            withPartial(selection, verdict, current),
-            daemon.state === "down"
-              ? undefined
-              : { store, worktreeId: id, record, now: options.now(), elapsed },
-          ),
+          selection: selected,
           leftForPause,
           ...leftGroupsOf(root, leftForPause),
-          verdict,
+          verdict: answers.counts,
+          answer: resultOf(
+            answers.counts,
+            endOf({
+              outcome,
+              revision: answers.counts.revision,
+              sync: current,
+              selection: selected,
+              ...(daemon.state === "lapsed" ? { lapsed: true } : {}),
+              ...(lapseCovered ? { lapseCovered: true } : {}),
+              ...(focus === undefined ? {} : { focus }),
+            }),
+          ),
           files,
           result,
           sync: current,
           ...livenessOf(daemon),
-          ...(covered && outcome === "settled" ? { lapseCovered: true as const } : {}),
+          ...(lapseCovered ? { lapseCovered: true as const } : {}),
           ...(lapse === null ? {} : { lapse }),
           ...(hold === null ? {} : { hold }),
           ...(focus === undefined ? {} : { focus }),

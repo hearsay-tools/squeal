@@ -9,7 +9,6 @@ import {
 } from "../core/retry/records.js";
 import { fileClassOf } from "../core/state/file-class.js";
 import { claimantOf } from "../core/status/open-runs.js";
-import type { NamedFile } from "../core/status/standing.js";
 import { checksByFile, type UnknownReasons, unknownReasons } from "../core/status/unknown-files.js";
 import type { EpochMs, WorktreeId } from "../core/types/common.js";
 import type { CheckKey, TestFileRef } from "../core/types/keys.js";
@@ -18,7 +17,6 @@ import type { UnknownTestFile } from "../core/types/status.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import { waitAsked } from "./status-wait-ask-lines.js";
-import type { FileVerdict } from "./verdict.js";
 
 /*
  * Row 011-207 (gh-82, 011 C15 and 005 D2 as amended 2026-10-25): a named
@@ -232,7 +230,7 @@ export class WaitAsks {
   /**
    * Row 026-58 (#333): the untaken ones, and those a remote outage holds
    * until the daemon has asked the remote once for this wait: each holds the
-   * wait, but only the untaken read as pending (`heldAsFiles`).
+   * wait, but only the untaken read as pending (`answersOf`).
    */
   holding(store: Store, worktreeId: WorktreeId): readonly AskedEnd[] {
     return this.#ends(store, worktreeId, false).filter(
@@ -258,33 +256,4 @@ export class WaitAsks {
  */
 export function heldOutcome<T>(outcome: T | null, holding: readonly AskedEnd[]): T | null {
   return outcome === "settled" && holding.length > 0 ? null : outcome;
-}
-
-/**
- * The wait's files with each untaken asked one read as pending on its own
- * request (the `asked` standing), not as stale or unknown with nothing
- * queued: the wait holds for it.
- */
-export function heldAsFiles(
-  files: readonly NamedFile[],
-  untaken: readonly AskedEnd[],
-): readonly NamedFile[] {
-  if (untaken.length === 0) return files;
-  const ids = new Set(untaken.map((e) => testFileId(e.testFile)));
-  return files.map((f) =>
-    ids.has(testFileId(f.testFile))
-      ? { testFile: f.testFile, state: "pending", standing: { kind: "asked" } }
-      : f,
-  );
-}
-
-/** `verdict` with each untaken asked file counted pending, as `heldAsFiles` reads it. */
-export function heldAsVerdict(verdict: FileVerdict, untaken: readonly AskedEnd[]): FileVerdict {
-  if (untaken.length === 0) return verdict;
-  const byClass = { ...verdict.byClass };
-  for (const e of untaken) {
-    byClass[e.state] -= 1;
-    byClass.pending += 1;
-  }
-  return { ...verdict, byClass };
 }

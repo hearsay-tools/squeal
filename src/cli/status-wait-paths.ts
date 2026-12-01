@@ -1,8 +1,13 @@
-import type { AbsolutePath } from "../core/types/common.js";
+import type { AbsolutePath, RevisionNumber } from "../core/types/common.js";
 import type { StatusSnapshot } from "../core/types/status.js";
-import { anyFailed } from "./status-wait-focus.js";
-import { resultCode, selectionResult } from "./verdict.js";
+import type { ReadEnd, SelectionResult } from "../core/types/verdict.js";
+import { resultCode } from "../core/verdict/decide.js";
+import type { NamedSelection } from "./named-selection.js";
+import type { SyncState } from "./status-sync.js";
+import { anyFailed, type NamedFocus } from "./status-wait-focus.js";
 import type { NamedWait, NamedWaitOptions } from "./wait/named-types.js";
+import type { NamedWaitOutcome } from "./wait/status-table.js";
+import { passReached } from "./wait/synced.js";
 import { statusWait } from "./wait/wait.js";
 
 export type { NamedWait, NamedWaitOptions } from "./wait/named-types.js";
@@ -47,30 +52,45 @@ export function waitForNamed(
   return statusWait({ wait: "named", cwd, paths, options });
 }
 
+/** Inputs a named wait or snapshot hands to `endOf` once its final selection is known. */
+export interface NamedEndInput {
+  readonly outcome: NamedWaitOutcome;
+  readonly revision: RevisionNumber;
+  readonly sync: SyncState;
+  readonly selection: NamedSelection;
+  readonly snapshot?: boolean;
+  readonly lapsed?: boolean;
+  readonly lapseCovered?: boolean;
+  readonly focus?: NamedFocus;
+}
+
 /**
- * Row 011-206 (011 C15): the selected files' result word and, without a
- * verdict, why, from `selectionResult`; the exit code, the JSON and the
- * verdict line read it. Row 011-63 (gh-59): a path that selects nothing
- * leaves no clean verdict, but a known failure among the files the others
- * select is still `fail`. Row 011-146 (C15): a focused answer is not the
- * file's verdict: `fail` when a selected check failed, else none.
+ * Pure CLI helper (row 011-477): builds `ReadEnd` for `resultOf` from a named
+ * wait or snapshot's final selection (after `withUnlisted`).
  */
-export function namedResult(wait: Extract<NamedWait, { result: StatusSnapshot }>) {
-  return selectionResult({
-    outcome: wait.outcome,
-    verdict: wait.verdict,
-    sync: wait.sync,
-    ...(wait.snapshot === true ? { snapshot: true } : {}),
-    ...(wait.lapsed === true ? { lapsed: true } : {}),
-    ...(wait.lapseCovered === true ? { lapseCovered: true } : {}),
-    focusFailed: wait.focus !== undefined && anyFailed(wait.focus.files),
-    unmatched: wait.selection.unmatched.length,
-    notRun: wait.selection.paths.filter((p) => p.kind === "not-run").length,
-    pendingDiscovery: wait.selection.paths.filter((p) => p.kind === "pending-discovery").length,
-  });
+export function endOf(read: NamedEndInput): ReadEnd {
+  return {
+    outcome: read.outcome,
+    passReached: passReached(read.sync, read.revision, read.snapshot !== true),
+    ...(read.lapsed === true ? { lapsed: true } : {}),
+    ...(read.lapseCovered === true ? { lapseCovered: true } : {}),
+    focusFailed: read.focus !== undefined && anyFailed(read.focus.files),
+    unmatched: read.selection.unmatched.length,
+    notRun: read.selection.paths.filter((p) => p.kind === "not-run").length,
+    pendingDiscovery: read.selection.paths.filter((p) => p.kind === "pending-discovery").length,
+  };
+}
+
+/**
+ * Row 011-206 (011 C15), row 011-477: the selected files' result word and,
+ * without a verdict, why, decided at the read (`wait.answer`); the exit code,
+ * the JSON and the verdict line read it.
+ */
+export function namedResult(wait: Extract<NamedWait, { result: StatusSnapshot }>): SelectionResult {
+  return wait.answer;
 }
 
 /** Spec 005 D1 for the selected files: `namedResult` as 0, 1 or 3. */
 export function namedCode(wait: Extract<NamedWait, { result: StatusSnapshot }>): 0 | 1 | 3 {
-  return resultCode(namedResult(wait));
+  return resultCode(wait.answer);
 }

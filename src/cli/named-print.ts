@@ -3,6 +3,8 @@ import { DORMANT_UNLISTED } from "../core/status/remote-status.js";
 import type { EpochMs, RevisionNumber } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { NamedLint } from "../core/types/lint-delivery.js";
+import type { FileVerdict, NoVerdictReason, SelectionWord } from "../core/types/verdict.js";
+import { resultCode } from "../core/verdict/decide.js";
 import type { CliIo } from "./main.js";
 import { type AddedPath, type DiscoveryProgress, pendingPaths } from "./named-discovery.js";
 import { fileEntry, type NamedFileEntry } from "./named-file-lines.js";
@@ -36,12 +38,6 @@ import {
   waitForNamed,
 } from "./status-wait-paths.js";
 import { sessionOf } from "./store-writes.js";
-import {
-  type FileVerdict,
-  type NoVerdictReason,
-  resultCode,
-  type SelectionWord,
-} from "./verdict.js";
 
 import { notMovedUpLines, type PromotionPayload, promotionPayload } from "./wait/promotion.js";
 /*
