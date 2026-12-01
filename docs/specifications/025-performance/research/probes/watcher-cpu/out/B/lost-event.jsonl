@@ -1,0 +1,9 @@
+{"variant":"instr","afterEdit":"11 true","afterRestore":"12 true","gitStatus":""}
+{"variant":"sync","afterEdit":"19 true","afterRestore":"20 true","gitStatus":""}
+{"variant":"worker","afterEdit":"27 true","afterRestore":"28 true","gitStatus":""}
+{"variant":"index","afterEdit":"35 true","afterRestore":"36 true","gitStatus":""}
+{"variant":"indexsync","afterEdit":"43 true","afterRestore":"44 true","gitStatus":""}
+{"variant":"trust","afterEdit":"51 true","afterRestore":"51 true","gitStatus":""}
+{"variant":"index","afterEdit":"67 true","afterRestore":"68 true","gitStatus":""}
+{"variant":"indexsync","afterEdit":"75 true","afterRestore":"76 true","gitStatus":""}
+{"variant":"trust","afterEdit":"83 true","afterRestore":"83 true","gitStatus":""}

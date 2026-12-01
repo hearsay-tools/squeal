@@ -1,0 +1,289 @@
+{
+ "spanS": 10.7,
+ "samples": 9954,
+ "busyS": 0.28,
+ "rows": [
+  {
+   "step": "(idle)",
+   "cpuS": 10.44,
+   "pctSpan": 97.4,
+   "pctBusy": null
+  },
+  {
+   "step": "(program: V8, not JS)",
+   "cpuS": 0.1,
+   "pctSpan": 1,
+   "pctBusy": 37.3
+  },
+  {
+   "step": "store reads and writes",
+   "cpuS": 0.04,
+   "pctSpan": 0.4,
+   "pctBusy": 14.7
+  },
+  {
+   "step": "watcher (change feed, candidates, git calls)",
+   "cpuS": 0.03,
+   "pctSpan": 0.3,
+   "pctBusy": 12.2
+  },
+  {
+   "step": "Node internals with no Squeal frame",
+   "cpuS": 0.03,
+   "pctSpan": 0.3,
+   "pctBusy": 10.5
+  },
+  {
+   "step": "keying",
+   "cpuS": 0.02,
+   "pctSpan": 0.2,
+   "pctBusy": 6.9
+  },
+  {
+   "step": "(garbage collector)",
+   "cpuS": 0.02,
+   "pctSpan": 0.2,
+   "pctBusy": 6.3
+  },
+  {
+   "step": "scheduler (tiers, store decisions)",
+   "cpuS": 0.01,
+   "pctSpan": 0.1,
+   "pctBusy": 3.4
+  },
+  {
+   "step": "daemon loop, requests, capacity",
+   "cpuS": 0.01,
+   "pctSpan": 0.1,
+   "pctBusy": 2.5
+  },
+  {
+   "step": "code pass (complexity count, code store)",
+   "cpuS": 0.01,
+   "pctSpan": 0.1,
+   "pctBusy": 2.4
+  },
+  {
+   "step": "stat cache and revision (diff, hash)",
+   "cpuS": 0.01,
+   "pctSpan": 0.1,
+   "pctBusy": 2
+  },
+  {
+   "step": "runner protocol and reports",
+   "cpuS": 0,
+   "pctSpan": 0,
+   "pctBusy": 1.5
+  },
+  {
+   "step": "delivery and status",
+   "cpuS": 0,
+   "pctSpan": 0,
+   "pctBusy": 0.2
+  }
+ ],
+ "topSelf": [
+  {
+   "fn": "(idle) ",
+   "s": 10.44,
+   "pctBusy": 3769.8
+  },
+  {
+   "fn": "(program) ",
+   "s": 0.1,
+   "pctBusy": 37.3
+  },
+  {
+   "fn": "spawn ",
+   "s": 0.02,
+   "pctBusy": 6.7
+  },
+  {
+   "fn": "(garbage collector) ",
+   "s": 0.02,
+   "pctBusy": 6.3
+  },
+  {
+   "fn": "all ",
+   "s": 0.02,
+   "pctBusy": 5.8
+  },
+  {
+   "fn": "lstat ",
+   "s": 0.01,
+   "pctBusy": 3.5
+  },
+  {
+   "fn": "existsSync ",
+   "s": 0.01,
+   "pctBusy": 3.1
+  },
+  {
+   "fn": "normalizeString node:path",
+   "s": 0.01,
+   "pctBusy": 2.7
+  },
+  {
+   "fn": "get ",
+   "s": 0.01,
+   "pctBusy": 2
+  },
+  {
+   "fn": "writeSync ",
+   "s": 0.01,
+   "pctBusy": 1.9
+  },
+  {
+   "fn": "set src/core/keys/reverse-index.ts",
+   "s": 0.01,
+   "pctBusy": 1.9
+  },
+  {
+   "fn": "lstat promises",
+   "s": 0,
+   "pctBusy": 1.2
+  },
+  {
+   "fn": "site count.mjs",
+   "s": 0,
+   "pctBusy": 1.1
+  },
+  {
+   "fn": "encodeImports src/core/store/import-edges.ts",
+   "s": 0,
+   "pctBusy": 1.1
+  },
+  {
+   "fn": "(anon) count.mjs",
+   "s": 0,
+   "pctBusy": 0.8
+  }
+ ],
+ "topInclusive": [
+  {
+   "fn": "_read node_modules/.pnpm/readdirp@5.1.1/node_modules/readdirp/index.js",
+   "s": 0.04,
+   "pctBusy": 14.3
+  },
+  {
+   "fn": "applyRunnerPart src/core/scheduler/refinement.ts",
+   "s": 0.04,
+   "pctBusy": 14.3
+  },
+  {
+   "fn": "transaction src/core/store/connection.ts",
+   "s": 0.04,
+   "pctBusy": 13.9
+  },
+  {
+   "fn": "transaction src/core/store/store.ts",
+   "s": 0.04,
+   "pctBusy": 13.9
+  },
+  {
+   "fn": "storeClosures src/core/scheduler/revision.ts",
+   "s": 0.02,
+   "pctBusy": 8.9
+  },
+  {
+   "fn": "writeImportGraph src/core/store/import-edges.ts",
+   "s": 0.02,
+   "pctBusy": 8.1
+  },
+  {
+   "fn": "recordImportGraph src/core/store/import-edges.ts",
+   "s": 0.02,
+   "pctBusy": 8.1
+  },
+  {
+   "fn": "filterPath node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar/index.js",
+   "s": 0.02,
+   "pctBusy": 7.3
+  },
+  {
+   "fn": "wh.filterPath node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar/handler.js",
+   "s": 0.02,
+   "pctBusy": 7.3
+  },
+  {
+   "fn": "fileFilter node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar/handler.js",
+   "s": 0.02,
+   "pctBusy": 7.3
+  },
+  {
+   "fn": "runGit src/core/fs/git.ts",
+   "s": 0.02,
+   "pctBusy": 7.1
+  },
+  {
+   "fn": "matchPatterns node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar/index.js",
+   "s": 0.02,
+   "pctBusy": 6.5
+  },
+  {
+   "fn": "_isIgnored node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar/index.js",
+   "s": 0.02,
+   "pctBusy": 6.5
+  },
+  {
+   "fn": "_isntIgnored node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar/index.js",
+   "s": 0.02,
+   "pctBusy": 6.5
+  },
+  {
+   "fn": "ignored src/core/watcher/chokidar-backend.ts",
+   "s": 0.02,
+   "pctBusy": 6.1
+  },
+  {
+   "fn": "all src/core/store/connection.ts",
+   "s": 0.02,
+   "pctBusy": 5.8
+  },
+  {
+   "fn": "reconcileBatch src/core/scheduler/batch.ts",
+   "s": 0.01,
+   "pctBusy": 5.4
+  },
+  {
+   "fn": "inNestedRepo src/core/watcher/chokidar-backend.ts",
+   "s": 0.01,
+   "pctBusy": 5.4
+  },
+  {
+   "fn": "setClosure src/core/scheduler/keying.ts",
+   "s": 0.01,
+   "pctBusy": 5
+  },
+  {
+   "fn": "passOnce src/core/code/pass/pass.ts",
+   "s": 0.01,
+   "pctBusy": 5
+  },
+  {
+   "fn": "_formatEntry node_modules/.pnpm/readdirp@5.1.1/node_modules/readdirp/index.js",
+   "s": 0.01,
+   "pctBusy": 4.7
+  },
+  {
+   "fn": "encodeImports src/core/store/import-edges.ts",
+   "s": 0.01,
+   "pctBusy": 4.2
+  },
+  {
+   "fn": "setClosure src/core/keys/key-index.ts",
+   "s": 0.01,
+   "pctBusy": 3.8
+  },
+  {
+   "fn": "checkIgnoredBatch src/core/watcher/git.ts",
+   "s": 0.01,
+   "pctBusy": 3
+  },
+  {
+   "fn": "checkIgnored src/core/watcher/git.ts",
+   "s": 0.01,
+   "pctBusy": 3
+  }
+ ]
+}

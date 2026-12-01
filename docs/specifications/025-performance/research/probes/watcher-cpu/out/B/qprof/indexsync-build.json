@@ -1,0 +1,289 @@
+{
+ "spanS": 21.4,
+ "samples": 19654,
+ "busyS": 3.48,
+ "rows": [
+  {
+   "step": "(idle)",
+   "cpuS": 17.88,
+   "pctSpan": 83.7,
+   "pctBusy": null
+  },
+  {
+   "step": "keying",
+   "cpuS": 2.17,
+   "pctSpan": 10.2,
+   "pctBusy": 62.5
+  },
+  {
+   "step": "(garbage collector)",
+   "cpuS": 0.37,
+   "pctSpan": 1.7,
+   "pctBusy": 10.5
+  },
+  {
+   "step": "watcher (change feed, candidates, git calls)",
+   "cpuS": 0.23,
+   "pctSpan": 1.1,
+   "pctBusy": 6.6
+  },
+  {
+   "step": "store reads and writes",
+   "cpuS": 0.2,
+   "pctSpan": 0.9,
+   "pctBusy": 5.7
+  },
+  {
+   "step": "stat cache and revision (diff, hash)",
+   "cpuS": 0.15,
+   "pctSpan": 0.7,
+   "pctBusy": 4.4
+  },
+  {
+   "step": "(program: V8, not JS)",
+   "cpuS": 0.15,
+   "pctSpan": 0.7,
+   "pctBusy": 4.4
+  },
+  {
+   "step": "daemon loop, requests, capacity",
+   "cpuS": 0.07,
+   "pctSpan": 0.3,
+   "pctBusy": 2.1
+  },
+  {
+   "step": "Node internals with no Squeal frame",
+   "cpuS": 0.07,
+   "pctSpan": 0.3,
+   "pctBusy": 2
+  },
+  {
+   "step": "scheduler (tiers, store decisions)",
+   "cpuS": 0.04,
+   "pctSpan": 0.2,
+   "pctBusy": 1.2
+  },
+  {
+   "step": "runner protocol and reports",
+   "cpuS": 0.02,
+   "pctSpan": 0.1,
+   "pctBusy": 0.5
+  },
+  {
+   "step": "code pass (complexity count, code store)",
+   "cpuS": 0,
+   "pctSpan": 0,
+   "pctBusy": 0.1
+  },
+  {
+   "step": "delivery and status",
+   "cpuS": 0,
+   "pctSpan": 0,
+   "pctBusy": 0
+  }
+ ],
+ "topSelf": [
+  {
+   "fn": "(idle) ",
+   "s": 17.88,
+   "pctBusy": 514.2
+  },
+  {
+   "fn": "isObservedToolArtifact src/core/keys/observed.ts",
+   "s": 0.52,
+   "pctBusy": 14.9
+  },
+  {
+   "fn": "unlink src/core/keys/reverse-index.ts",
+   "s": 0.44,
+   "pctBusy": 12.7
+  },
+  {
+   "fn": "(garbage collector) ",
+   "s": 0.37,
+   "pctBusy": 10.5
+  },
+  {
+   "fn": "set src/core/keys/reverse-index.ts",
+   "s": 0.32,
+   "pctBusy": 9.2
+  },
+  {
+   "fn": "spawn ",
+   "s": 0.18,
+   "pctBusy": 5.1
+  },
+  {
+   "fn": "(program) ",
+   "s": 0.15,
+   "pctBusy": 4.4
+  },
+  {
+   "fn": "update ",
+   "s": 0.1,
+   "pctBusy": 2.9
+  },
+  {
+   "fn": "exec ",
+   "s": 0.09,
+   "pctBusy": 2.5
+  },
+  {
+   "fn": "assembleClosure src/core/keys/closure.ts",
+   "s": 0.08,
+   "pctBusy": 2.4
+  },
+  {
+   "fn": "acquire src/core/keys/key-index.ts",
+   "s": 0.08,
+   "pctBusy": 2.4
+  },
+  {
+   "fn": "keyFromSegments src/core/keys/check-key.ts",
+   "s": 0.06,
+   "pctBusy": 1.8
+  },
+  {
+   "fn": "(anon) src/core/keys/observed.ts",
+   "s": 0.06,
+   "pctBusy": 1.6
+  },
+  {
+   "fn": "normalizeRelativePath src/core/keys/closure.ts",
+   "s": 0.06,
+   "pctBusy": 1.6
+  },
+  {
+   "fn": "isNodeModules src/core/keys/closure.ts",
+   "s": 0.05,
+   "pctBusy": 1.3
+  }
+ ],
+ "topInclusive": [
+  {
+   "fn": "transaction src/core/store/connection.ts",
+   "s": 2.26,
+   "pctBusy": 65
+  },
+  {
+   "fn": "transaction src/core/store/store.ts",
+   "s": 2.26,
+   "pctBusy": 65
+  },
+  {
+   "fn": "reconcileBatch src/core/scheduler/batch.ts",
+   "s": 2.11,
+   "pctBusy": 60.7
+  },
+  {
+   "fn": "setClosure src/core/scheduler/keying.ts",
+   "s": 2.1,
+   "pctBusy": 60.3
+  },
+  {
+   "fn": "rekeyContent src/core/scheduler/revision.ts",
+   "s": 2.09,
+   "pctBusy": 60
+  },
+  {
+   "fn": "#selectDeclared src/core/scheduler/keying.ts",
+   "s": 2.07,
+   "pctBusy": 59.5
+  },
+  {
+   "fn": "updateDeclaredInputs src/core/scheduler/keying.ts",
+   "s": 2.07,
+   "pctBusy": 59.5
+  },
+  {
+   "fn": "setClosure src/core/keys/key-index.ts",
+   "s": 1.14,
+   "pctBusy": 32.7
+  },
+  {
+   "fn": "set src/core/keys/reverse-index.ts",
+   "s": 0.76,
+   "pctBusy": 21.8
+  },
+  {
+   "fn": "isObservedToolArtifact src/core/keys/observed.ts",
+   "s": 0.59,
+   "pctBusy": 16.9
+  },
+  {
+   "fn": "unlink src/core/keys/reverse-index.ts",
+   "s": 0.44,
+   "pctBusy": 12.7
+  },
+  {
+   "fn": "assembleClosure src/core/keys/closure.ts",
+   "s": 0.24,
+   "pctBusy": 7
+  },
+  {
+   "fn": "applyRunnerPart src/core/scheduler/refinement.ts",
+   "s": 0.21,
+   "pctBusy": 6
+  },
+  {
+   "fn": "runGit src/core/fs/git.ts",
+   "s": 0.19,
+   "pctBusy": 5.3
+  },
+  {
+   "fn": "recompute src/core/keys/key-index.ts",
+   "s": 0.17,
+   "pctBusy": 4.9
+  },
+  {
+   "fn": "keyOf src/core/keys/key-index.ts",
+   "s": 0.16,
+   "pctBusy": 4.5
+  },
+  {
+   "fn": "include src/core/keys/closure.ts",
+   "s": 0.15,
+   "pctBusy": 4.3
+  },
+  {
+   "fn": "keyFromSegments src/core/keys/check-key.ts",
+   "s": 0.15,
+   "pctBusy": 4.3
+  },
+  {
+   "fn": "acquire src/core/keys/key-index.ts",
+   "s": 0.08,
+   "pctBusy": 2.4
+  },
+  {
+   "fn": "withBusySliceSync src/core/store/connection.ts",
+   "s": 0.08,
+   "pctBusy": 2.2
+  },
+  {
+   "fn": "#run src/core/daemon/sliced-writes.ts",
+   "s": 0.08,
+   "pctBusy": 2.2
+  },
+  {
+   "fn": "run src/core/daemon/sliced-writes.ts",
+   "s": 0.08,
+   "pctBusy": 2.2
+  },
+  {
+   "fn": "heartbeat src/core/daemon/lifecycle.ts",
+   "s": 0.08,
+   "pctBusy": 2.2
+  },
+  {
+   "fn": "beat src/core/daemon/lifecycle.ts",
+   "s": 0.08,
+   "pctBusy": 2.2
+  },
+  {
+   "fn": "storeClosures src/core/scheduler/revision.ts",
+   "s": 0.08,
+   "pctBusy": 2.2
+  }
+ ]
+}
