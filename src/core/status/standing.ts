@@ -180,6 +180,136 @@ export function standingsOf(
       () => keys.filter((row) => fileAnswer(row, tally(row.testFile)).state !== "current").length,
     ),
   };
+  /** One file's entry: its class and word from `given` when the caller decided them, else from its own checks. */
+  const entryOf = (ref: TestFileRef, id: string, given: FileAnswer | undefined): NamedFile => {
+    const row = rows.get(id);
+    const own = tally(ref);
+    const answer = resolveAnswer(given, row, own);
+    const { state } = answer;
+    if (state === "current") return { testFile: ref, ...answer };
+    // The order rule (design 011-24 section 3): a run of its key elsewhere is waited for, not retried.
+    const key = row?.key ?? null;
+    const claimant =
+      state === "pending" || key === null ? null : claimantOf(store, worktreeId, ref, key, now);
+    const claim: Standing | null =
+      claimant === null
+        ? null
+        : { kind: "claim", worktree: claimant.worktree.root, until: claimBound(policy, now) };
+    if (state === "stale") {
+      const standing: Standing = claim ?? {
+        kind: "stale",
+        verdict: answer.verdict ?? null,
+        lookupOnly: facts.lookupOnly,
+        notCurrent: facts.notCurrent(),
+      };
+      return { testFile: ref, ...answer, standing };
+    }
+    if (state === "unknown") {
+      if (row === undefined) return { testFile: ref, state };
+      const unknown = reasons.ofCounted(row, own.count, notable.get(testFileId(ref)) ?? []);
+      // Row 011-443 (gh-142): a file keyed after the last listing waits for it, never "nothing queued it".
+      const listing = unlisted !== null && keyedUnlisted(row, header.refinedRevision, own.count);
+      return {
+        testFile: ref,
+        state,
+        unknown,
+        standing: claim ?? (listing ? unlisted : unknownStanding(unknown, facts)),
+      };
+    }
+    const running = row?.pending === "running" || own.running;
+    const lane = laneFor(policy, ref, runnerLaneOf(policy, ref.project));
+    const run = running ? runOf(runs, ref) : undefined;
+    // Row 019-16: every group lane's runs have their own instance and global setup (019-12).
+    const setup = isGroupLane(lane) ? setups.get(ref.project) : undefined;
+    const base: PendingReason = running
+      ? {
+          kind: "running",
+          lane,
+          since: run?.startedAt ?? null,
+          ...(run === undefined ? {} : { files: run.testFiles.length }),
+          ...(setup === undefined ? {} : { setup }),
+        }
+      : (unlisted ?? queuedReason(store, worktreeId, ref, key, lane, runs, policy, now));
+    // Row 011-209 (issue-91 F1 to F4): the running line reads the standing the queued line reads.
+    const told = yieldFacts(base, lane, run);
+    // Row 011-283: a retry's run keeps its normal priority, and its line says so.
+    const asRetry = told.kind === "queued" && !promoted.has(testFileId(ref)) && retried(ref, key);
+    // Row 026-94: a returning run waiting for CPU, from the `pool-wait` row already read.
+    const runPool =
+      told.kind === "running" && run !== undefined ? pool?.get(runWaitKey(run.id)) : undefined;
+    const pending: PendingReason =
+      told.kind === "running"
+        ? {
+            ...told,
+            ...batchOf(ref),
+            ...overrunOf(ref, told, run, yieldReads.row, now),
+            ...(runPool === undefined ? {} : { pool: runPool }),
+          }
+        : asRetry
+          ? { ...told, retried: true }
+          : told;
+    if (hold !== undefined && (pending.kind === "queued" || pending.kind === "slow")) {
+      const held: PendingReason = { kind: "on-hold", hold };
+      return { testFile: ref, state, pending: held, standing: held };
+    }
+    // Spec 026 D21.4, D29.2 (row 026-70): a stack bound to no pool runs no queued file.
+    const unbound = pending.kind === "queued" ? unboundOf() : null;
+    if (unbound !== null) {
+      const held: PendingReason = { kind: "remote-unbound", reason: unbound };
+      return { testFile: ref, state, pending: held, standing: held };
+    }
+    // Row 011-82: no tier runs in its lane, which waits for quiet; the wait holds no promoted file.
+    const wait = pending.kind === "queued" ? quietWait(quiet, pending.lane) : undefined;
+    if (pending.kind === "queued" && pending.behind === null && wait !== undefined) {
+      if (!promoted.has(testFileId(ref))) {
+        const held: PendingReason = { ...pending, ...wait };
+        return { testFile: ref, state, pending: held, standing: held };
+      }
+    }
+    // Row 011-309: no tier runs in its lane, whose tier the pool refused; a batch's never waits.
+    const refused = pending.kind === "queued" ? pool?.get(pending.lane) : undefined;
+    if (pending.kind === "queued" && pending.behind === null && refused !== undefined) {
+      if (!promoted.has(testFileId(ref))) {
+        const held: PendingReason = { ...pending, pool: refused };
+        return { testFile: ref, state, pending: held, standing: held };
+      }
+    }
+    if (pending.kind === "queued" && promoted.has(testFileId(ref))) {
+      // Row 011-51: whether the tier it is queued behind yields to it, as the daemon published.
+      const tier = pending.behind === null ? undefined : yieldIn(runs, lane, policy, yields);
+      const promotedReason: PendingReason = {
+        ...pending,
+        promoted: true,
+        ...(tier === undefined ? {} : { yields: tier }),
+        ...batchOf(ref),
+      };
+      return { testFile: ref, state, pending: promotedReason, standing: promotedReason };
+    }
+    if (pending.kind === "slow") {
+      // Row 011-58 (gh-58): while the daemon waits for the slot, who holds it (`slotOf`).
+      const held = slotOf(pending, slot);
+      if (held !== undefined) {
+        const waiting: PendingReason = { ...pending, slot: held };
+        return { testFile: ref, state, pending: waiting, standing: waiting };
+      }
+    }
+    if (pending.kind === "unlisted" && promoted.has(testFileId(ref))) {
+      // C15: "; the run yields" when the run the runner part waits for is cancelled for it.
+      const run = yieldIn(runs, lane, policy, yields);
+      if (run?.kind === "yields") {
+        const yielding: PendingReason = { ...pending, yields: run };
+        return { testFile: ref, state, pending: yielding, standing: yielding };
+      }
+    }
+    // Row 011-274 (gh-111): a running file its runner reported ended.
+    return {
+      testFile: ref,
+      state,
+      pending,
+      standing: pending,
+      ...endOf(ref, pending, run, yieldReads),
+    };
+  };
   return (files, answers) => {
     const givenById =
       answers === undefined
@@ -188,136 +318,12 @@ export function standingsOf(
     return files.map((ref): NamedFile => {
       const id = testFileId(ref);
       const given = givenById?.get(id);
-      if (given?.asked === true) {
-        return { testFile: ref, state: "pending", standing: { kind: "asked" } };
-      }
-      const row = rows.get(id);
-      const own = tally(ref);
-      const answer = resolveAnswer(given, row, own);
-      const { state } = answer;
-      if (state === "current") return { testFile: ref, ...answer };
-      // The order rule (design 011-24 section 3): a run of its key elsewhere is waited for, not retried.
-      const key = row?.key ?? null;
-      const claimant =
-        state === "pending" || key === null ? null : claimantOf(store, worktreeId, ref, key, now);
-      const claim: Standing | null =
-        claimant === null
-          ? null
-          : { kind: "claim", worktree: claimant.worktree.root, until: claimBound(policy, now) };
-      if (state === "stale") {
-        const standing: Standing = claim ?? {
-          kind: "stale",
-          verdict: answer.verdict ?? null,
-          lookupOnly: facts.lookupOnly,
-          notCurrent: facts.notCurrent(),
-        };
-        return { testFile: ref, ...answer, standing };
-      }
-      if (state === "unknown") {
-        if (row === undefined) return { testFile: ref, state };
-        const unknown = reasons.ofCounted(row, own.count, notable.get(testFileId(ref)) ?? []);
-        // Row 011-443 (gh-142): a file keyed after the last listing waits for it, never "nothing queued it".
-        const listing = unlisted !== null && keyedUnlisted(row, header.refinedRevision, own.count);
-        return {
-          testFile: ref,
-          state,
-          unknown,
-          standing: claim ?? (listing ? unlisted : unknownStanding(unknown, facts)),
-        };
-      }
-      const running = row?.pending === "running" || own.running;
-      const lane = laneFor(policy, ref, runnerLaneOf(policy, ref.project));
-      const run = running ? runOf(runs, ref) : undefined;
-      // Row 019-16: every group lane's runs have their own instance and global setup (019-12).
-      const setup = isGroupLane(lane) ? setups.get(ref.project) : undefined;
-      const base: PendingReason = running
-        ? {
-            kind: "running",
-            lane,
-            since: run?.startedAt ?? null,
-            ...(run === undefined ? {} : { files: run.testFiles.length }),
-            ...(setup === undefined ? {} : { setup }),
-          }
-        : (unlisted ?? queuedReason(store, worktreeId, ref, key, lane, runs, policy, now));
-      // Row 011-209 (issue-91 F1 to F4): the running line reads the standing the queued line reads.
-      const told = yieldFacts(base, lane, run);
-      // Row 011-283: a retry's run keeps its normal priority, and its line says so.
-      const asRetry = told.kind === "queued" && !promoted.has(testFileId(ref)) && retried(ref, key);
-      // Row 026-94: a returning run waiting for CPU, from the `pool-wait` row already read.
-      const runPool =
-        told.kind === "running" && run !== undefined ? pool?.get(runWaitKey(run.id)) : undefined;
-      const pending: PendingReason =
-        told.kind === "running"
-          ? {
-              ...told,
-              ...batchOf(ref),
-              ...overrunOf(ref, told, run, yieldReads.row, now),
-              ...(runPool === undefined ? {} : { pool: runPool }),
-            }
-          : asRetry
-            ? { ...told, retried: true }
-            : told;
-      if (hold !== undefined && (pending.kind === "queued" || pending.kind === "slow")) {
-        const held: PendingReason = { kind: "on-hold", hold };
-        return { testFile: ref, state, pending: held, standing: held };
-      }
-      // Spec 026 D21.4, D29.2 (row 026-70): a stack bound to no pool runs no queued file.
-      const unbound = pending.kind === "queued" ? unboundOf() : null;
-      if (unbound !== null) {
-        const held: PendingReason = { kind: "remote-unbound", reason: unbound };
-        return { testFile: ref, state, pending: held, standing: held };
-      }
-      // Row 011-82: no tier runs in its lane, which waits for quiet; the wait holds no promoted file.
-      const wait = pending.kind === "queued" ? quietWait(quiet, pending.lane) : undefined;
-      if (pending.kind === "queued" && pending.behind === null && wait !== undefined) {
-        if (!promoted.has(testFileId(ref))) {
-          const held: PendingReason = { ...pending, ...wait };
-          return { testFile: ref, state, pending: held, standing: held };
-        }
-      }
-      // Row 011-309: no tier runs in its lane, whose tier the pool refused; a batch's never waits.
-      const refused = pending.kind === "queued" ? pool?.get(pending.lane) : undefined;
-      if (pending.kind === "queued" && pending.behind === null && refused !== undefined) {
-        if (!promoted.has(testFileId(ref))) {
-          const held: PendingReason = { ...pending, pool: refused };
-          return { testFile: ref, state, pending: held, standing: held };
-        }
-      }
-      if (pending.kind === "queued" && promoted.has(testFileId(ref))) {
-        // Row 011-51: whether the tier it is queued behind yields to it, as the daemon published.
-        const tier = pending.behind === null ? undefined : yieldIn(runs, lane, policy, yields);
-        const promotedReason: PendingReason = {
-          ...pending,
-          promoted: true,
-          ...(tier === undefined ? {} : { yields: tier }),
-          ...batchOf(ref),
-        };
-        return { testFile: ref, state, pending: promotedReason, standing: promotedReason };
-      }
-      if (pending.kind === "slow") {
-        // Row 011-58 (gh-58): while the daemon waits for the slot, who holds it (`slotOf`).
-        const held = slotOf(pending, slot);
-        if (held !== undefined) {
-          const waiting: PendingReason = { ...pending, slot: held };
-          return { testFile: ref, state, pending: waiting, standing: waiting };
-        }
-      }
-      if (pending.kind === "unlisted" && promoted.has(testFileId(ref))) {
-        // C15: "; the run yields" when the run the runner part waits for is cancelled for it.
-        const run = yieldIn(runs, lane, policy, yields);
-        if (run?.kind === "yields") {
-          const yielding: PendingReason = { ...pending, yields: run };
-          return { testFile: ref, state, pending: yielding, standing: yielding };
-        }
-      }
-      // Row 011-274 (gh-111): a running file its runner reported ended.
-      return {
-        testFile: ref,
-        state,
-        pending,
-        standing: pending,
-        ...endOf(ref, pending, run, yieldReads),
-      };
+      if (given?.asked !== true) return entryOf(ref, id, given);
+      // Review 0.1.716 B1: an asked file's own standing is read first, as before the rule moved
+      // to the verdict module (its claim lookup and its unknown reason are store reads); the
+      // asked standing then replaces it. `test/verdict/read-moments-all.test.ts` holds the calls.
+      entryOf(ref, id, undefined);
+      return { testFile: ref, state: "pending", standing: { kind: "asked" } };
     });
   };
 }
