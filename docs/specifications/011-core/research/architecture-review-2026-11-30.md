@@ -108,6 +108,28 @@ Three coordinators, one lane each, cards in sequence inside a lane:
 
 Files two lanes share: `remote/daemon-lane.ts` and `remote/dormant.ts` (cards 10 and 1), `scheduler/runner-gate.ts` (cards 10 and 5), `daemon/daemon.ts` (cards 10 and 6, same lane). Lane B's card 10 edits those name maps first; lane A reads them after.
 
+## Outcome, 2026-12-01
+
+All seven cards are landed and released (0.1.681 to 0.1.704), built by three lane coordinators between 2026-11-30 17:57Z and 2026-12-01 03:22Z. Workers ran on Neon at high effort; no worker failed a row twice. Seventeen candidates were reviewed: eleven failed their first review, each on a moment that moved where no test held it; sixteen passed after at most one repair, one (card 4, 0.1.696) after two. Each card's design, with what it left out and why, is in the file named below. Counts are recounted on main at `181fcce74a` unless marked as the coordinator's.
+
+| Card | Released in | Design | Before to after | Not reached |
+|---|---|---|---|---|
+| 10 runner kinds, with row 011-240 | 0.1.683 | `research/runner-kinds.md` | readers answering Vitest for a Jest project 3 to 0; kind switches in `runners.ts` and `proxy.ts` 2 to 0; `daemon/*-runners.ts` 528 to 293 lines; kill grace defined 3 times to once | six lists still leave Jest out (proposed 011-452) |
+| 2 not-run reasons | 0.1.689 | 026 `research/not-run-reasons.md` | predicates over a reason sentence in the scheduler 2 to 0; `reasonOutage` calls in the CLI 10 to 0; one module `src/core/not-run.ts` | the pool-full wording was intended behaviour, not a defect (proposed 026-77); the reason is not in `status --json` (026-75) |
+| 6 request table | 0.1.690 | `research/request-bridge.md` | stopping guard copies in request methods 10 to 1; pending maps 9 to 1; case arms in three bridge files 60 to 11 | three bridge edges kept as they were (proposed 011-458) |
+| 3 commit side | 0.1.693 | 023 `research/commit-side.md` | CLI readers applying the five rules 4 to 0; `status-at` files proof imports 11 to 4; polling loops with their own sleep 4 to 0 | `status --at` keeps its own rule for the current side (proposed 023-104) |
+| 5 runner wake | 0.1.697 | `research/runner-wake.md` | `scheduler.ts` 2,174 to 1,902 lines; private wake methods there 4 to 0; rules as one table read by one pure function; all ten request methods through the intake | the wake still starts work itself (row 011-461 dropped, proposed 011-468); the new module is 1,392 lines, so the total did not shrink |
+| 4 gate session | 0.1.700 | 020 `research/gate-session.md` | collector options 26 to 17; ordering rules held only by a comment 8 to 0; drivers that assemble a gate run 2 to 0; core gate tests importing the CLI 3 to 0 | the main store is still opened 3 times per run (row 020-74 proposed with options: one open changes a run that starts while a daemon locks the store) |
+| 1 run placement | 0.1.704 | 026 `research/run-placement.md` | the four decisions about a tier the remote cannot take, loses, refuses or keeps moved into `src/core/scheduler/placement/` (250 lines, table test); fallback-policy comparisons in `lane.ts` 11 to 6; retry limits 3 literals to 1 table | partly built. `lane.ts` 1,460 to 1,364 lines; its options 35 to 36; the lane is still a runner adapter; one grant and one permit wait not done (moving the grant changes when a tier holds permits); the proxies stay; a run back from the remote that waits for CPU still reads as running (proposed 026-94); the remote facts as a value changes output in four cases (proposed 026-93) |
+
+Three changes to what a user reads, each inside its card: a Jest project reads as Jest in status (card 10); one `Remote:` line of a merged report no longer runs a refusal reason into the next sentence (card 2); a failed `squeal run --all` reads one text on both daemon transports (card 6).
+
+The pattern did not move: 369 of 1,503 source files have exactly one importer in their own folder (353 of 1,445 before), 37% of `src/cli` as before. `Daemon.#run` is 575 lines (559). The cards moved decisions to one place each; they did not reduce the number of files.
+
+One measurement was checked beside the work: the hook after each batch of tool calls read 22% slower in one benchmark cell between 0.1.683 and 0.1.689. A four-version run did not confirm it and no landing stands out (`research/hook-after-batch-2026-11-30.md`).
+
+For the next review: card 1 is the one to re-read first. The six others are candidates for the "did it hold" check.
+
 ## Not in scope here
 
 Worth exploring: one list of told facts (delivery), runner-set assembly out of `Daemon.#run`, one SQLite opener, the verdict beside standing, the proof procedure as one module, one sequence per hook moment. Speculative or cold: the busy-store retry rule, an import's outcome recorded once, one start check for a queued file, the run estimate, a fake runner adapter builder. Each stays a candidate for a later review.
