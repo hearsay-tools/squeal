@@ -96,3 +96,35 @@ Review `../../reviews/told-end.md` FAIL on `17f3f524f0`, B1 and N1.
 
 - B1 measured the brief's sentence "one read of the slot at a session start, a write only when a deny is stored" against a session start with a deny stored, and found two reads of the row, a listing of the registered consumers and the write. The sentence was the coordinator's and was imprecise: the write of a per-session row always lists the registered consumers and reads the row (`writeSlot`, the one storage rule of every row, design decision 7), so a conditional clear of a stored value is the presence read and then that write, exactly as the clear of a `leaving` mark at every registration. The repair the review sketches (clear from the one read, with no listing) would be a second way to write a row, which drops no slot of a session that is gone and exists nowhere else. Decided: the code stays; the contract is restated in the design file and the wave brief (no deny stored: one read; a deny stored: that read and the row's ordinary write), and `test/delivery/session-rows/deny-reset-trace.test.ts` pins both sequences and that another session's deny is kept. How often: a session start of a session that was denied in its last run, with `testCommand.denyWhenCurrent` on, costs one more row read and one consumer listing inside a registration that already makes dozens of store calls.
 - N1: the comment in `src/core/slow/stop-wait.ts` names the row's registration step in place of the deleted `forgetStopWait`.
+
+## Benchmark, `@hooks` pair (process step 6c; coordinator, 2026-12-01)
+
+`bench/boat-run.sh --ref 060579a886 --ref . --cells @hooks` on one boat.dev sandbox (4 vCPU): the three walks (labelled 0.1.715) against this row as first built (`17f3f524f0`, under the provisional label 0.1.720), three runs per cell and version, cells alternated. Results: `bench/results/2026-12-01-0.1.715-vs-0.1.720-default-AMD-EPYC/`.
+
+Correctness: PASS in all 18 runs.
+
+| Cell | Score, base to candidate (range of three runs) | The tool's reading |
+|---|---|---|
+| ref (1 worktree) | 82 (75 to 89) to 85 (84 to 87) | +3, noise |
+| wt-3 (3 worktrees) | 83 (77 to 89) to 87 (82 to 94) | +4, noise |
+| stress (6 worktrees, full load) | 72 (66 to 78) to 69 (68 to 71) | -3, noise |
+
+What this row adds is at a session's start (one read) and end (the added clears), so the two numbers to look at:
+
+| Cell | Hook at session start, slowest, base to candidate | Hook before each tool call, median per run |
+|---|---|---|
+| ref | 155 ms (144 to 167) to 256 ms (150 to 311) | 35, 46, 53 against 36, 45, 36 ms |
+| wt-3 | 321 ms (115 to 565) to 162 ms (146 to 185) | 56, 56, 40 against 37, 35, 39 ms |
+| stress | 232 ms (184 to 272) to 237 ms (178 to 333) | 87, 89, 92 against 83, 93, 104 ms |
+
+Read plainly: no change that three runs can show. The slowest session start moved up in one cell and down in another by more than the row could cost (one row read is well under a millisecond), which is the spread of a maximum over a handful of session starts. The benchmark has no number for the hook at a session's end; `test/harness/work-per-call.test.ts` counts it: 79 statements against 69.
+
+The open observation of the pair before (`tasks/005-137/notes.md`): the store process's peak memory in `wt-3` read 258, 226 and 223 MiB for the walks against 212, 212 and 210 MiB for the build before them. Here the walks build is the base and reads 224, 200 and 231 MiB, and this row 199, 210 and 233 MiB. The walks build's own range now spans 200 to 258 MiB over six runs on two sandboxes, so the earlier difference does not hold as a step.
+
+## After the rebase onto 0.1.729 (coordinator, 2026-12-01)
+
+Other lanes landed between this row's review and its turn. Three adjustments, in the commit `fix(005-138): after the rebase onto 0.1.729`:
+
+- `editsToPark` stays in `edits.ts`. Step 6 deleted it as unused; `test/delivery/own-count-held.test.ts`, landed in 0.1.727 by another lane, reads it.
+- `test/harness/work-per-call.test.ts`: the committed limits rise by the measured excess, session start 187 to 188 statements (the read of the deny's row) and session end 69 to 79 (the six rows no end cleared before), with a comment naming this row. The worker's run of this row did not include that file; Squeal's background run and a direct run both showed it.
+- `status.md`: this row's line joins the lines the other lanes added.
