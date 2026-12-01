@@ -1,7 +1,7 @@
 import type { Consumer } from "../../types/delivery.js";
-import type { Store } from "../../types/store.js";
-import { readSlot, writeSlot } from "../slots.js";
-import { CLEAR, KEEP, type Next, type SessionRow } from "./row.js";
+import type { SessionRowName, Store } from "../../types/store.js";
+import { readSlot, slot, writeSlot } from "../slots.js";
+import { CLEAR, KEEP, type Next, type OwnRow, type SessionRow } from "./row.js";
 
 /*
  * Typed per-session slot storage (row 005-134). The only caller of `readSlot`
@@ -53,4 +53,9 @@ export function writeStored<V, C>(
   value: unknown,
 ): void {
   writeSlot(store, row.key(consumer.worktreeId), consumer, value);
+}
+
+/** Forgets `consumer`'s slot from an own-writer row when the row declares `forget`. */
+export function forgetOwnRow(store: Store, consumer: Consumer, row: OwnRow<SessionRowName>): void {
+  row.forget?.(store, consumer.worktreeId, slot(consumer));
 }

@@ -55,7 +55,7 @@ export const viewMarkRow = defineRow({
   // The value as the writer built it: its bytes are the caller's (review 0.1.712 B2).
   stored: (value) => value,
   clear: "if-present",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "seeded",
     next: ({ mark, at }) => (mark === null ? CLEAR : { mark, at }),

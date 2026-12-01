@@ -31,8 +31,7 @@ export type AtEnd<V> =
       readonly after?: (store: Store, worktreeId: WorktreeId) => void;
     }
   | { readonly with: SessionRowName }
-  | { readonly park: "itself" | "moved-into" | "kept-beside"; readonly why: string }
-  | { readonly left: string };
+  | { readonly park: "itself" | "moved-into" | "kept-beside"; readonly why: string };
 
 type SlotRow = Exclude<ListedRow, OwnRow<SessionRowName>>;
 

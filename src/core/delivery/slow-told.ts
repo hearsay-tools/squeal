@@ -111,7 +111,7 @@ export const groupTiersToldRow = defineRow({
   parse: (stored): string | null => (typeof stored === "string" ? stored : null),
   stored: (value) => value,
   clear: "write",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "headed",
     next: ({ header }) => groupTiersState(header.groupTiers) ?? CLEAR,

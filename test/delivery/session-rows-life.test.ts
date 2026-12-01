@@ -30,30 +30,11 @@ import { check, freshStore, result, setKey, WT } from "../state/helpers.js";
 import { fixedStatus } from "./fakes.js";
 
 /*
- * Row 005-133 (`docs/specifications/005-agent-adoption/research/told-facts.md`):
+ * Rows 005-133 and 005-138 (`docs/specifications/005-agent-adoption/research/told-facts.md`):
  * pins the life of all 21 per-session meta rows across unregister, the 12 hour
  * expiry, a fresh registration (after unregister, taking up parked values), and
  * a registration while still registered.
  */
-
-/**
- * The nine rows no end path touches today (`told-facts.md`): seven untouched by
- * both `drop` and the 12 hour expiry, `registered` untouched by the 12 hour
- * expiry (cleared only by `park`), and `registeredLeft` kept by design after
- * `park`. Row 005-138 empties this list.
- */
-// biome-ignore lint/suspicious/noExportsInTest: row 005-133 brief names this exported list for row 005-138 to empty.
-export const LEFT_AT_END: readonly WorktreeMetaRow[] = [
-  "groupTiersTold",
-  "commitTold",
-  "testCommandDenied",
-  "stopWait",
-  "registrationOwed",
-  "viewMark",
-  "registeredLeft",
-  "registeredKeys",
-  "registered",
-];
 
 const T0 = 1_000_000;
 const T1 = T0 + 1_000;
@@ -279,8 +260,8 @@ const ROWS: readonly RowLife[] = [
       return reg(c);
     },
     advance: queueSlow,
-    unregister: untouched,
-    expire12h: untouched,
+    unregister: cleared,
+    expire12h: cleared,
     registerFresh: written('[["e2e","waiting"]]'),
     registerStill: written('[["e2e","waiting"]]'),
   },
@@ -292,8 +273,8 @@ const ROWS: readonly RowLife[] = [
       return reg(c);
     },
     advance: (c) => writeReport(c, "bbb2222"),
-    unregister: untouched,
-    expire12h: untouched,
+    unregister: cleared,
+    expire12h: cleared,
     registerFresh: written("bbb2222"),
     registerStill: written("bbb2222"),
   },
@@ -349,8 +330,8 @@ const ROWS: readonly RowLife[] = [
       c.now = T1;
       c.setDaemon(true);
     },
-    unregister: untouched,
-    expire12h: untouched,
+    unregister: cleared,
+    expire12h: cleared,
     registerFresh: written({ mark: 1, at: T1 }),
     registerStill: written({ mark: 1, at: T1 }),
   },
@@ -397,10 +378,10 @@ const ROWS: readonly RowLife[] = [
       await reg(c);
       c.store.transaction(() => recordTestCommandDenied(c.store, C1, 1));
     },
-    unregister: untouched,
-    expire12h: untouched,
+    unregister: cleared,
+    expire12h: cleared,
     registerFresh: untouched,
-    registerStill: untouched,
+    registerStill: cleared,
   },
   {
     row: "stopWait",
@@ -408,8 +389,8 @@ const ROWS: readonly RowLife[] = [
       await reg(c);
       recordStopWait(c.store, C1, "claude-code", "0.1.705");
     },
-    unregister: untouched,
-    expire12h: untouched,
+    unregister: cleared,
+    expire12h: cleared,
     registerFresh: cleared,
     registerStill: cleared,
   },
@@ -417,8 +398,8 @@ const ROWS: readonly RowLife[] = [
     row: "registrationOwed",
     seed: (c) => reg(c, { atStart: true, owesText: { primer: true } }),
     registerOptions: { atStart: true, owesText: { primer: false } },
-    unregister: untouched,
-    expire12h: untouched,
+    unregister: cleared,
+    expire12h: cleared,
     registerFresh: written({ primer: false }),
     registerStill: written({ primer: false }),
   },
@@ -475,17 +456,16 @@ const ROWS: readonly RowLife[] = [
     },
     advance: (c) => setKey(c.store, "k2", { file: FAST }),
     unregister: untouched,
-    expire12h: untouched,
+    expire12h: cleared,
     registerFresh: written({ [testFileId(FAST)]: "k1" }),
     registerStill: untouched,
   },
 ];
 
-describe("life of the 21 per-session meta rows today (row 005-133)", () => {
-  it("covers all 21 rows and names the 9 rows no end path touches", () => {
+describe("life of the 21 per-session meta rows (row 005-138)", () => {
+  it("covers all 21 rows", () => {
     expect(ROWS).toHaveLength(21);
     expect(new Set(ROWS.map((r) => r.row)).size).toBe(21);
-    expect(LEFT_AT_END).toHaveLength(9);
   });
 
   describe.each(ROWS)("$row", (entry) => {
@@ -524,7 +504,7 @@ describe("life of the 21 per-session meta rows today (row 005-133)", () => {
     );
   });
 
-  it("leaves the session slot in no worktree meta row after unregister except LEFT_AT_END and registeredLeft", async () => {
+  it("leaves the session slot in no worktree meta row after unregister except registeredLeft and registeredKeys", async () => {
     const ctx = makeCtx();
     ctx.setPolicy({ ...SLOW_POLICY, ...GROUP_POLICY });
     setKey(ctx.store, "u1", { file: FAST });
@@ -557,7 +537,7 @@ describe("life of the 21 per-session meta rows today (row 005-133)", () => {
 
     const name = slot(C1);
     const jsonName = JSON.stringify(name);
-    const allowed = new Set<WorktreeMetaRow>([...LEFT_AT_END, "registeredLeft"]);
+    const allowed = new Set<WorktreeMetaRow>(["registeredLeft", "registeredKeys"]);
     const stray = (Object.keys(WORKTREE_META_ROWS) as WorktreeMetaRow[]).filter((row) => {
       const raw = ctx.store.meta.get(worktreeMetaKey(row, WT));
       return raw !== null && (raw.includes(name) || raw.includes(jsonName)) && !allowed.has(row);

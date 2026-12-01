@@ -136,7 +136,7 @@ export const stopWaitRow = defineRow({
   },
   stored: (value) => value,
   clear: "write",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "opened",
     next: () => CLEAR,

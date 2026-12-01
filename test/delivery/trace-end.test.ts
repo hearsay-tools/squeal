@@ -45,7 +45,8 @@ const PARK_AND_FORGET_TRACE = `
   meta.get registeredLeft | meta.set registeredLeft | consumers.unregister
   consumers.list | meta.get livenessTold | meta.set livenessTold
   consumers.list | meta.get revisionTold | meta.set revisionTold
-  consumers.list | meta.get slowTierTold | consumers.list | meta.get countsOwed
+  consumers.list | meta.get slowTierTold | consumers.list | meta.get groupTiersTold | meta.get commitTold
+  consumers.list | meta.get countsOwed
   consumers.list | meta.get holdTold | meta.set holdTold
   consumers.list | meta.get turn | meta.set turn
   consumers.list | meta.get harnessProcess | meta.set harnessProcess
@@ -54,7 +55,11 @@ const PARK_AND_FORGET_TRACE = `
   consumers.list | meta.get editsLate | meta.set editsLate
   meta.get edits | meta.get registeredLeft | meta.get rekeyed
   meta.get uncoveredTold | consumers.list | meta.get uncoveredTold | meta.set uncoveredTold
+  meta.get registrationOwed | consumers.list | meta.get registrationOwed | meta.set registrationOwed
+  consumers.list | meta.get stopWait
   meta.get leaving | consumers.list | meta.get leaving | meta.set leaving
+  meta.get viewMark | consumers.list | meta.get viewMark | meta.set viewMark
+  meta.get testCommandDenied
   meta.set departed | commit
 `;
 
@@ -88,12 +93,12 @@ function droppedRows(at: number) {
         editsSince: 0,
       },
     },
-    registrationOwed: { [SLOT]: { primer: true } },
+    registrationOwed: {},
     rekeyed: { [FILE_ID]: [1, 1] },
     revisionTold: {},
     turn: {},
     uncoveredTold: {},
-    viewMark: { [SLOT]: { mark: 1, at: T0 } },
+    viewMark: {},
   };
 }
 
@@ -175,7 +180,8 @@ describe("store trace: session end (row 005-131)", () => {
         begin | consumers.expire
         consumers.list | meta.get livenessTold | meta.set livenessTold
         consumers.list | meta.get revisionTold | meta.set revisionTold
-        consumers.list | meta.get slowTierTold | consumers.list | meta.get countsOwed
+        consumers.list | meta.get slowTierTold | consumers.list | meta.get groupTiersTold | meta.get commitTold
+        consumers.list | meta.get countsOwed
         consumers.list | meta.get holdTold | meta.set holdTold
         consumers.list | meta.get turn | meta.set turn
         consumers.list | meta.get harnessProcess | meta.set harnessProcess
@@ -184,7 +190,12 @@ describe("store trace: session end (row 005-131)", () => {
         consumers.list | meta.get editsLate | meta.set editsLate
         meta.get edits | meta.get registeredLeft | meta.get rekeyed
         meta.get uncoveredTold | consumers.list | meta.get uncoveredTold | meta.set uncoveredTold
+        meta.get registrationOwed | consumers.list | meta.get registrationOwed | meta.set registrationOwed
+        consumers.list | meta.get stopWait
         meta.get leaving | consumers.list | meta.get leaving | meta.set leaving
+        meta.get viewMark | consumers.list | meta.get viewMark | meta.set viewMark
+        meta.get registeredKeys | meta.set registeredKeys
+        meta.get testCommandDenied
         meta.set departed | commit
       `),
     );
@@ -193,6 +204,7 @@ describe("store trace: session end (row 005-131)", () => {
     expect(metaRows(raw, WT)).toEqual({
       ...withoutPark,
       registered: { [SLOT]: { since: 0, gaps: [], scanned: 1 } },
+      registeredKeys: { snapshots: [], slots: {} },
     });
   });
 

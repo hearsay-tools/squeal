@@ -53,7 +53,7 @@ describe("store trace: register (row 005-131)", () => {
     expect(trace).toEqual(
       calls(`
         begin | now | consumers.get | consumers.register
-        meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving
+        meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving | meta.get testCommandDenied
         sql select known_states | sql select sqlite_master | sql select sqlite_sequence | sql insert consumer_views
         consumers.list | meta.get viewMark | meta.set viewMark
         worktrees.get | testFileKeys.list | revisions.latest
@@ -105,7 +105,7 @@ describe("store trace: register (row 005-131)", () => {
     expect(trace).toEqual(
       calls(`
         begin | now | consumers.get | consumers.register
-        meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving
+        meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving | meta.get testCommandDenied
         sql select known_states | sql select sqlite_master | sql select sqlite_sequence | sql insert consumer_views
         consumers.list | meta.get viewMark | meta.set viewMark
         worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
@@ -220,7 +220,7 @@ describe("store trace: register (row 005-131)", () => {
     expect(trace).toEqual(
       calls(`
         begin | now | consumers.get | consumers.register
-        meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving
+        meta.get registrationOwed | consumers.list | meta.get stopWait | meta.get leaving | meta.get testCommandDenied
         sql select known_states | sql select sqlite_master | sql select sqlite_sequence | sql insert consumer_views
         consumers.list | meta.get viewMark | meta.set viewMark
         worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
@@ -335,7 +335,7 @@ describe("store trace: register (row 005-131)", () => {
       calls(`
         begin | now | consumers.get | consumers.register
         consumers.list | meta.get registrationOwed | meta.set registrationOwed
-        consumers.list | meta.get stopWait | meta.get leaving
+        consumers.list | meta.get stopWait | meta.get leaving | meta.get testCommandDenied
         sql select known_states | sql select sqlite_master | sql select sqlite_sequence | sql insert consumer_views
         consumers.list | meta.get viewMark | meta.set viewMark
         worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest

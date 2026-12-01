@@ -121,7 +121,7 @@ export const registeredRow = defineRow({
   clear: "if-present",
   end: {
     park: "moved-into",
-    why: "park moves it into registeredLeft at a drop; left at the 12 hour expiry until row 005-138",
+    why: "park moves it into registeredLeft at a drop; kept at the 12 hour expiry: the Stop of a session that comes back reads it before it registers again (src/harness/shared/stop.ts readTree, no-edit.ts); the next registration of that session rewrites it, and the next write of the row by another session drops it",
   },
   registration: { at: "take-up" },
   tell: { as: "outside", writer: "registration take-up" },

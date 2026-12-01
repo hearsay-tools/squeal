@@ -38,7 +38,7 @@ export const registrationOwedRow = defineRow({
     isRecord(stored) && typeof stored.primer === "boolean" ? { primer: stored.primer } : null,
   stored: (value) => value,
   clear: "if-present",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "opened",
     next: ({ options }) =>

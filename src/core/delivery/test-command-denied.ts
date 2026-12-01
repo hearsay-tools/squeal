@@ -2,7 +2,7 @@ import type { WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import { readStored, writeRow } from "./session-rows/io.js";
-import { defineRow } from "./session-rows/row.js";
+import { CLEAR, defineRow, KEEP } from "./session-rows/row.js";
 
 /*
  * Spec 005 D8 step 4: a test command is denied at most once per consumer.
@@ -22,8 +22,11 @@ export const testCommandDeniedRow = defineRow({
   parse: (stored): number | null => (typeof stored === "number" ? stored : null),
   stored: (value) => value,
   clear: "if-present",
-  end: { left: "row 005-138" },
-  registration: { kept: "a deny holds until the session ends" },
+  end: { clears: true },
+  registration: {
+    at: "opened",
+    next: (o) => (o.options.atStart === true ? CLEAR : KEEP),
+  },
   tell: { as: "outside", writer: "the hook before a tool call" },
 });
 

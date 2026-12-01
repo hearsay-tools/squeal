@@ -221,6 +221,7 @@ describe("stored bytes of the 21 per-session meta rows, phase 3 (row 005-140)", 
       consumerVersion: '{"s2\\nmain":"0.1.706"}',
       edits: '{"s2\\nmain":{"since":1,"said":false}}',
       editsLate: "{}",
+      groupTiersTold: '{"s2\\nmain":"[[\\"e2e\\",\\"current\\"]]"}',
       harnessProcess: '{"s2\\nmain":{"pid":202,"startTime":20,"pidNamespace":"ns1"}}',
       livenessTold: '{"s2\\nmain":{"state":"validating","notes":[]}}',
       registered: '{"s2\\nmain":1}',
@@ -229,6 +230,7 @@ describe("stored bytes of the 21 per-session meta rows, phase 3 (row 005-140)", 
       revisionTold: '{"s2\\nmain":1}',
       turn: '{"s2\\nmain":{"turn":"in-turn"}}',
       uncoveredTold: "{}",
+      viewMark: '{"s2\\nmain":{"mark":2,"at":3000100}}',
     });
 
     // 19. Registration that takes up parked registration after a revision gap.
@@ -239,6 +241,8 @@ describe("stored bytes of the 21 per-session meta rows, phase 3 (row 005-140)", 
     step({
       consumerVersion: '{"s2\\nmain":"0.1.706","s1\\nmain":"0.1.707"}',
       edits: '{"s2\\nmain":{"since":1,"said":false},"s1\\nmain":{"since":1,"said":true}}',
+      groupTiersTold:
+        '{"s2\\nmain":"[[\\"e2e\\",\\"current\\"]]","s1\\nmain":"[[\\"e2e\\",\\"current\\"]]"}',
       harnessProcess:
         '{"s2\\nmain":{"pid":202,"startTime":20,"pidNamespace":"ns1"},"s1\\nmain":{"pid":101,"startTime":10,"pidNamespace":"ns1"}}',
       livenessTold:
@@ -248,7 +252,7 @@ describe("stored bytes of the 21 per-session meta rows, phase 3 (row 005-140)", 
       revisionTold: '{"s2\\nmain":1,"s1\\nmain":4}',
       turn: '{"s2\\nmain":{"turn":"in-turn"},"s1\\nmain":{"turn":"in-turn"}}',
       uncoveredTold: '{"s1\\nmain":["src/orphan.ts"]}',
-      viewMark: '{"s1\\nmain":{"mark":2,"at":46199100},"s2\\nmain":{"mark":2,"at":3000100}}',
+      viewMark: '{"s2\\nmain":{"mark":2,"at":3000100},"s1\\nmain":{"mark":2,"at":46199100}}',
     });
 
     // 20. 12-hour expiry of the other session (C2 expires while C1 stays).
@@ -258,19 +262,25 @@ describe("stored bytes of the 21 per-session meta rows, phase 3 (row 005-140)", 
     step({
       consumerVersion: '{"s1\\nmain":"0.1.707"}',
       edits: '{"s1\\nmain":{"since":1,"said":true}}',
+      groupTiersTold: '{"s1\\nmain":"[[\\"e2e\\",\\"current\\"]]"}',
       harnessProcess: '{"s1\\nmain":{"pid":101,"startTime":10,"pidNamespace":"ns1"}}',
       livenessTold: '{"s1\\nmain":{"state":"validating","notes":[]}}',
+      registeredKeys:
+        '{"snapshots":[{"\\u0000src/a.test.ts":"u1","\\u0000test/e2e/a.test.ts":"s1"}],"slots":{"s1\\nmain":0}}',
       revisionTold: '{"s1\\nmain":4}',
       turn: '{"s1\\nmain":{"turn":"in-turn"}}',
+      viewMark: '{"s1\\nmain":{"mark":2,"at":46199100}}',
     });
 
     expect([...seen].sort()).toEqual([
       "consumerVersion",
       "edits",
       "editsLate",
+      "groupTiersTold",
       "harnessProcess",
       "livenessTold",
       "registered",
+      "registeredKeys",
       "registeredLeft",
       "revisionTold",
       "stopWait",

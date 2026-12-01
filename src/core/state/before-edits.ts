@@ -31,7 +31,11 @@ export const registeredKeysRow = defineOwnRow({
   name: "registeredKeys",
   key: registeredKeysMetaKey,
   holds: (store, worktreeId, slotName) => Object.hasOwn(read(store, worktreeId).slots, slotName),
-  end: { left: "row 005-138" },
+  forget: forgetRegisteredKeys,
+  end: {
+    park: "kept-beside",
+    why: "kept beside registeredLeft at a drop so a resumed session keeps its key snapshot; forgotten at the 12 hour expiry",
+  },
   registration: { at: "take-up" },
   tell: { as: "outside", writer: "registration take-up" },
 });
@@ -76,6 +80,22 @@ function read(store: Store, worktreeId: WorktreeId): Recorded {
 const identity = (keys: Keys): string =>
   JSON.stringify(Object.entries(keys).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
+function packSnapshots(named: ReadonlyMap<string, Keys>): Recorded {
+  const snapshots: Keys[] = [];
+  const indexOf = new Map<string, number>();
+  const slots: Record<string, number> = {};
+  for (const [at, keys] of named) {
+    const id = identity(keys);
+    let index = indexOf.get(id);
+    if (index === undefined) {
+      index = snapshots.push(keys) - 1;
+      indexOf.set(id, index);
+    }
+    slots[at] = index;
+  }
+  return { snapshots, slots };
+}
+
 /**
  * Records the snapshot consumer `slot` registered with: the worktree's keys
  * now, or, when it `resumed` a parked registration, the one it had (none
@@ -102,19 +122,35 @@ export function recordRegisteredKeys(
     }
     named.set(slot, keys);
   }
-  const snapshots: Keys[] = [];
-  const indexOf = new Map<string, number>();
-  const slots: Record<string, number> = {};
-  for (const [at, keys] of named) {
-    const id = identity(keys);
-    let index = indexOf.get(id);
-    if (index === undefined) {
-      index = snapshots.push(keys) - 1;
-      indexOf.set(id, index);
-    }
-    slots[at] = index;
+  store.meta.set(registeredKeysMetaKey(worktreeId), JSON.stringify(packSnapshots(named)));
+}
+
+/**
+ * Removes `slotName` from the worktree's key snapshots and drops any snapshot
+ * no remaining slot names (row 005-138, 12-hour expiry). Writes nothing when
+ * the row or slot is absent; removes a present slot even when its stored index
+ * is unreadable.
+ */
+export function forgetRegisteredKeys(store: Store, worktreeId: WorktreeId, slotName: string): void {
+  const key = registeredKeysMetaKey(worktreeId);
+  const raw = store.meta.get(key);
+  if (raw === null) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return;
   }
-  store.meta.set(registeredKeysMetaKey(worktreeId), JSON.stringify({ snapshots, slots }));
+  if (!isRecord(parsed) || !Array.isArray(parsed.snapshots) || !isRecord(parsed.slots)) return;
+  if (!Object.hasOwn(parsed.slots, slotName)) return;
+  const snapshotsIn = parsed.snapshots.map(toKeys);
+  const named = new Map<string, Keys>();
+  for (const [at, index] of Object.entries(parsed.slots)) {
+    if (at === slotName) continue;
+    const keys = typeof index === "number" ? snapshotsIn[index] : undefined;
+    if (keys !== undefined) named.set(at, keys);
+  }
+  store.meta.set(key, JSON.stringify(packSnapshots(named)));
 }
 
 /**

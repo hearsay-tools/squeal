@@ -99,7 +99,7 @@ describe("commit report and group lines after session end and resume (row 005-13
     expect(await delivery.onToolBoundary(C1)).toBeNull();
   });
 
-  it("keeps a commit report silent today when resumed without checks and checks is added before the first boundary", async () => {
+  it("tells a commit report once after resume without checks when checks is added before the first boundary", async () => {
     writeCommitReports(store.meta, WT, REPORT.commit, REPORT);
     expect(formatDelta(await boundary())).toContain("Commit abc1234: 1 known failure");
 
@@ -108,6 +108,7 @@ describe("commit report and group lines after session end and resume (row 005-13
     await delivery.register(C1, { atStart: true });
     setPolicy(CHECKS);
 
+    expect(formatDelta(await boundary())).toContain("Commit abc1234: 1 known failure");
     expect(await delivery.onToolBoundary(C1)).toBeNull();
   });
 

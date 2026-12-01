@@ -44,21 +44,26 @@ async function listedFrom(extra: Readonly<Record<string, string>>): Promise<Sque
   return r;
 }
 
-async function claudeCode(r: SquealRepo): Promise<string> {
-  await runHook("session-start", recorded("session-start", r.root), deps);
-  const input = { tool_name: "Bash", tool_input: { command: "npx vitest run" } };
-  return (await runHook("pre-tool-use", recorded("pre-tool-use", r.root, input), deps)).stdout;
-}
+const claudeCode = {
+  start: (r: SquealRepo) => runHook("session-start", recorded("session-start", r.root), deps),
+  run: async (r: SquealRepo): Promise<string> => {
+    const input = { tool_name: "Bash", tool_input: { command: "npx vitest run" } };
+    return (await runHook("pre-tool-use", recorded("pre-tool-use", r.root, input), deps)).stdout;
+  },
+};
 
-async function codex(r: SquealRepo): Promise<string> {
-  await runCodexHook("session-start", codexRecorded("exec", "session-start", r.root), deps);
-  const input = {
-    ...sessionOf("exec", "session-start"),
-    tool_input: { command: "npx vitest run" },
-  };
-  const call = codexRecorded("exec", "pre-tool-use", r.root, input);
-  return (await runCodexHook("pre-tool-use", call, deps)).stdout;
-}
+const codex = {
+  start: (r: SquealRepo) =>
+    runCodexHook("session-start", codexRecorded("exec", "session-start", r.root), deps),
+  run: async (r: SquealRepo): Promise<string> => {
+    const input = {
+      ...sessionOf("exec", "session-start"),
+      tool_input: { command: "npx vitest run" },
+    };
+    const call = codexRecorded("exec", "pre-tool-use", r.root, input);
+    return (await runCodexHook("pre-tool-use", call, deps)).stdout;
+  },
+};
 
 const consumerOf = (r: SquealRepo) => {
   const consumer = r.store.consumers.list(r.worktreeId)[0]?.consumer;
@@ -67,24 +72,26 @@ const consumerOf = (r: SquealRepo) => {
 };
 
 describe("the one-time deny against a listing that leaves files out (review wave-2 B1)", () => {
-  for (const [harness, call] of [
+  for (const [harness, hook] of [
     ["Claude Code", claudeCode],
     ["Codex", codex],
   ] as const) {
     it(`${harness}: runs a suite with typecheck files, its once slot unused`, SLOW, async () => {
       const r = await listedFrom(TYPECHECKED);
       expect(r.store.testFileKeys.list(r.worktreeId)).toHaveLength(4);
-      expect(await call(r)).toBe("");
+      await hook.start(r);
+      expect(await hook.run(r)).toBe("");
       expect(testCommandDenied(r.store, consumerOf(r))).toBe(false);
     });
 
     it(`${harness}: denies a suite it lists completely, once`, SLOW, async () => {
       const r = await listedFrom({});
-      const denied = await call(r);
+      await hook.start(r);
+      const denied = await hook.run(r);
       expect(denied).toContain('"permissionDecision":"deny"');
       expect(denied).toContain("for the 4 test files it runs");
       expect(testCommandDenied(r.store, consumerOf(r))).toBe(true);
-      expect(await call(r)).toBe("");
+      expect(await hook.run(r)).toBe("");
     });
   }
 });

@@ -49,7 +49,7 @@ describe("registration phase order over SESSION_ROWS (row 005-136)", () => {
     const closing = rowsAt("closing");
     const kept = SESSION_ROWS.filter((row) => "kept" in row.registration).map((row) => row.name);
 
-    expect(opened).toEqual(["registrationOwed", "stopWait", "leaving"]);
+    expect(opened).toEqual(["registrationOwed", "stopWait", "leaving", "testCommandDenied"]);
     expect(stated).toEqual(["editsLate"]);
     expect(seeded).toEqual(["viewMark"]);
     expect(headed).toEqual([
@@ -64,7 +64,7 @@ describe("registration phase order over SESSION_ROWS (row 005-136)", () => {
     expect(takeUp).toEqual(["registered", "registeredLeft", "registeredKeys"]);
     expect(resumed).toEqual(["edits", "uncoveredTold"]);
     expect(closing).toEqual(["turn", "harnessProcess", "consumerVersion"]);
-    expect(kept).toEqual(["testCommandDenied"]);
+    expect(kept).toEqual([]);
 
     const all = [
       ...opened,

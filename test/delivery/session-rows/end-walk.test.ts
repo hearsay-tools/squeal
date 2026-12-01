@@ -14,7 +14,9 @@ import {
   type OwnRow,
   type SessionRow,
 } from "../../../src/core/delivery/session-rows/row.js";
+import { slot } from "../../../src/core/delivery/slots.js";
 import { START_IDLE } from "../../../src/core/delivery/turn.js";
+import { recordRegisteredKeys } from "../../../src/core/state/before-edits.js";
 import type { Consumer } from "../../../src/core/types/delivery.js";
 import { type SessionRowName, type Store, worktreeMetaKey } from "../../../src/core/types/store.js";
 import { CONSUMER_EXPIRY_MS } from "../../../src/core/types/store-records.js";
@@ -32,10 +34,12 @@ const C1: Consumer = { worktreeId: WT, sessionId: "s1", agentId: "main" };
 const T0 = 10_000;
 const T1 = T0 + 1_000;
 
-const EXPECTED_CLEARED_ORDER: readonly SessionRowName[] = [
+const EXPECTED_DROP_CLEARED_ORDER: readonly SessionRowName[] = [
   "livenessTold",
   "revisionTold",
   "slowTierTold",
+  "groupTiersTold",
+  "commitTold",
   "countsOwed",
   "holdTold",
   "turn",
@@ -44,7 +48,33 @@ const EXPECTED_CLEARED_ORDER: readonly SessionRowName[] = [
   "edits",
   "editsLate",
   "uncoveredTold",
+  "registrationOwed",
+  "stopWait",
   "leaving",
+  "viewMark",
+  "testCommandDenied",
+];
+
+const EXPECTED_EXPIRE_CLEARED_ORDER: readonly SessionRowName[] = [
+  "livenessTold",
+  "revisionTold",
+  "slowTierTold",
+  "groupTiersTold",
+  "commitTold",
+  "countsOwed",
+  "holdTold",
+  "turn",
+  "harnessProcess",
+  "consumerVersion",
+  "edits",
+  "editsLate",
+  "uncoveredTold",
+  "registrationOwed",
+  "stopWait",
+  "leaving",
+  "viewMark",
+  "registeredKeys",
+  "testCommandDenied",
 ];
 
 type SlotRowName = Exclude<SessionRowName, "registeredLeft" | "registeredKeys">;
@@ -83,6 +113,7 @@ function seedEverySlotRow(store: Store): void {
       const typed = row as SessionRow<unknown, unknown>;
       writeRow(store, C1, typed, SLOT_SAMPLES[row.name as SlotRowName]);
     }
+    recordRegisteredKeys(store, WT, slot(C1), { resumed: false, kept: new Set([slot(C1)]) });
   });
 }
 
@@ -108,7 +139,7 @@ describe("endRows walk over SESSION_ROWS (row 005-135)", () => {
       cleared = clearedMetaSets(endTrace);
     });
 
-    expect(cleared).toEqual(EXPECTED_CLEARED_ORDER);
+    expect(cleared).toEqual(EXPECTED_DROP_CLEARED_ORDER);
     // `edits`'s post-clear prune reads `rekeyed` after `editsLate` and before `uncoveredTold`.
     const editsLateIdx = endTrace.indexOf("meta.set editsLate");
     const pruneIdx = endTrace.indexOf("meta.get rekeyed");
@@ -132,7 +163,7 @@ describe("endRows walk over SESSION_ROWS (row 005-135)", () => {
       cleared = clearedMetaSets(trace.slice(start));
     });
 
-    expect(cleared).toEqual(EXPECTED_CLEARED_ORDER);
+    expect(cleared).toEqual(EXPECTED_EXPIRE_CLEARED_ORDER);
   });
 
   it("collects parked fields from SESSION_ROWS without collision", () => {

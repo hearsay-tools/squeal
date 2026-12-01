@@ -6,12 +6,14 @@ import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
 import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { check, result, setKey } from "../state/helpers.js";
-import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
+import { recorded, type SquealRepo, SUBAGENT, squealRepo } from "./helpers.js";
 
 /*
- * Row 005-133: today's test-command deny behaviour across session end,
- * resume, second start, and compaction. Row 005-138 will
- * change cases (a) and (c).
+ * Row 005-138 (`docs/specifications/005-agent-adoption/research/told-facts.md`):
+ * test-command deny is once per run of a session: ending a session clears the
+ * mark, every session start (`resume`, `startup`, `clear`) resets it, and
+ * compaction (`compact`) does not. A parent's start never resets an active
+ * subagent's own deny mark.
  */
 
 const SILENT: HookResult = { stdout: "", stderr: "", exitCode: 0 };
@@ -55,26 +57,30 @@ async function answered(policy: object = ON): Promise<SquealRepo> {
 
 const OTHER_SESSION = "other-session-1111-2222-3333-444444444444";
 
-describe("test-command deny across session end and restart today (row 005-133)", () => {
-  it("runs a resumed session's answered test command without denying again after session-end", async () => {
+describe("test-command deny across session end and restart (row 005-138)", () => {
+  it("denies a resumed session's answered test command once more after session-end, with the same reason text", async () => {
     const r = await answered();
-    expect(await reasonOf(r, bash("npx vitest run math"))).not.toBeNull();
+    const first = await reasonOf(r, bash("npx vitest run math"));
+    expect(first).not.toBeNull();
     expect(testCommandDenied(r.store, r.consumer())).toBe(true);
 
     await runHook("session-end", recorded("session-end", r.root), deps);
+    expect(testCommandDenied(r.store, r.consumer())).toBe(false);
     await runHook("session-start", recorded("session-start", r.root, { source: "resume" }), deps);
 
-    expect(await preToolUse(r, bash("npx vitest run math"))).toEqual(SILENT);
+    const second = await reasonOf(r, bash("npx vitest run math"));
+    expect(second).toBe(first);
     expect(testCommandDenied(r.store, r.consumer())).toBe(true);
+    expect(await preToolUse(r, bash("npx vitest run math"))).toEqual(SILENT);
   });
 
-  it("denies a resumed session once more when another session of the worktree was denied while it was ended", async () => {
+  it("denies a resumed session once more also when another session of the worktree was denied while it was ended", async () => {
     const r = await answered();
-    expect(await reasonOf(r, bash("npx vitest run math"))).not.toBeNull();
+    const first = await reasonOf(r, bash("npx vitest run math"));
+    expect(first).not.toBeNull();
 
     await runHook("session-end", recorded("session-end", r.root), deps);
 
-    // Another session starts and is denied, pruning the ended session's mark on writeSlot.
     await runHook(
       "session-start",
       recorded("session-start", r.root, { session_id: OTHER_SESSION }),
@@ -85,20 +91,23 @@ describe("test-command deny across session end and restart today (row 005-133)",
     ).not.toBeNull();
 
     await runHook("session-start", recorded("session-start", r.root, { source: "resume" }), deps);
-    expect(await reasonOf(r, bash("npx vitest run math"))).not.toBeNull();
+    expect(await reasonOf(r, bash("npx vitest run math"))).toBe(first);
     expect(await preToolUse(r, bash("npx vitest run math"))).toEqual(SILENT);
   });
 
   it.each(["resume", "startup", "clear"] as const)(
-    "runs a still-registered session's answered test command without denying again after session-start (%s)",
+    "denies a still-registered session's answered test command once more after session-start (%s)",
     async (source) => {
       const r = await answered();
-      expect(await reasonOf(r, bash("npx vitest run math"))).not.toBeNull();
+      const first = await reasonOf(r, bash("npx vitest run math"));
+      expect(first).not.toBeNull();
 
       await runHook("session-start", recorded("session-start", r.root, { source }), deps);
+      expect(testCommandDenied(r.store, r.consumer())).toBe(false);
 
-      expect(await preToolUse(r, bash("npx vitest run math"))).toEqual(SILENT);
+      expect(await reasonOf(r, bash("npx vitest run math"))).toBe(first);
       expect(testCommandDenied(r.store, r.consumer())).toBe(true);
+      expect(await preToolUse(r, bash("npx vitest run math"))).toEqual(SILENT);
     },
   );
 
@@ -110,5 +119,25 @@ describe("test-command deny across session end and restart today (row 005-133)",
 
     expect(await preToolUse(r, bash("npx vitest run math"))).toEqual(SILENT);
     expect(testCommandDenied(r.store, r.consumer())).toBe(true);
+  });
+
+  it("does not reset a subagent's own deny when its parent restarts without registering the subagent again", async () => {
+    // `clear` registers the parent with `atStart: true` without sweeping its subagent (`session.ts`).
+    const r = await answered();
+    await runHook("session-start", recorded("subagent-start", r.root), deps);
+    const sub = { agent_id: SUBAGENT };
+    const subConsumer = r.consumer(SUBAGENT);
+    expect(await reasonOf(r, bash("npx vitest run math", sub))).not.toBeNull();
+    expect(testCommandDenied(r.store, subConsumer)).toBe(true);
+
+    await runHook("session-start", recorded("session-start", r.root, { source: "clear" }), deps);
+
+    expect(testCommandDenied(r.store, subConsumer)).toBe(true);
+    expect(await preToolUse(r, bash("npx vitest run math", sub))).toEqual(SILENT);
+
+    // `resume` sweeps the earlier run's subagent (`unregisterSession`), so an un-re-registered
+    // subagent is no longer registered and is not denied again either.
+    await runHook("session-start", recorded("session-start", r.root, { source: "resume" }), deps);
+    expect(await preToolUse(r, bash("npx vitest run math", sub))).toEqual(SILENT);
   });
 });

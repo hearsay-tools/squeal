@@ -179,7 +179,7 @@ describe("tellGated applies one shared Stop gate across all gated rows (row 005-
       stored: (value) => value,
       clear: "write",
       registration: { kept: "a test row" },
-      end: { left: "a test row" },
+      end: { clears: true },
       tell: {
         as: "gated",
         probe: (_at, told) => (told() === 7 ? null : 7),
