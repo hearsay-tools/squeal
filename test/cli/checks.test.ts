@@ -1,13 +1,18 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { checksText } from "../../src/cli/checks-text.js";
 import { type CliIo, main } from "../../src/cli/main.js";
+import { readPolicy } from "../../src/core/daemon/policy.js";
+import { groupView } from "../../src/core/scheduler/slow.js";
 import type { RevisionNumber } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
 import { PLUGIN_DIR } from "../../src/harness/claude-code/build.js";
 import { CODEX_RUNTIME_DIR, CODEX_SKILL } from "../../src/harness/codex/build.js";
 import { PI_PLUGIN_DIR, PI_SKILL } from "../../src/harness/pi/build.js";
 import { appendRevisions, check, fakeRepo, seedStore, state } from "../status/helpers.js";
+
+vi.mock("../../src/core/daemon/policy.js", { spy: true });
 
 /*
  * Row 005-126: `squeal checks` lists the checks of squeal.config.json in
@@ -344,5 +349,97 @@ describe("squeal checks (row 005-126)", () => {
     expect(stdout).toMatch(
       /\n\nSqueal does not cover typecheck, build, the Vitest test files matching "test\/e2e\/\*\*", which squeal.config.json excludes, or any other test suite: run those yourself.\n$/,
     );
+  });
+
+  // Spec 020 D21 (row 020-78): when coverage or complexity is off in the worktree's policy,
+  // `squeal checks` prints one paragraph after the last block and before "Squeal does not cover".
+  describe("the quality gate coverage-off paragraph (row 020-78)", () => {
+    const NOT_COVERED =
+      "Squeal does not cover typecheck, build or any other test suite: run those yourself.";
+    const BASE_DEFAULT_LINES = [
+      "squeal.config.json has no checks key; these are the default checks.",
+      "",
+      "tests",
+      "  Selects: the test files no other check selects",
+      "  Runs: after each edit",
+      "  Run it now: `squeal run tests --wait 60000`",
+    ];
+    const COVERAGE_OFF_PARAGRAPH =
+      "Quality gate (`squeal code --base <ref>`): coverage is off (coverage.enabled in squeal.config.json), so the gate reads no stored results and runs every test file it selects on the machine it is started on.";
+    const COMPLEXITY_OFF_PARAGRAPH =
+      "Quality gate (`squeal code --base <ref>`): complexity is off (complexity.enabled in squeal.config.json), so the gate reads no stored results and runs every test file it selects on the machine it is started on.";
+
+    it("prints the coverage-off paragraph once, after the last block and before the last paragraph", () => {
+      const { code, stdout, stderr } = run(repo({ coverage: { enabled: false } }));
+      expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+      expect(stdout).toBe(
+        [...BASE_DEFAULT_LINES, "", COVERAGE_OFF_PARAGRAPH, "", NOT_COVERED, ""].join("\n"),
+      );
+      expect(stdout.split(COVERAGE_OFF_PARAGRAPH)).toHaveLength(2);
+      expect(stdout.endsWith(`\n\n${NOT_COVERED}\n`)).toBe(true);
+    });
+
+    it("uses the coverage wording when both coverage and complexity are off", () => {
+      const { code, stdout } = run(
+        repo({ coverage: { enabled: false }, complexity: { enabled: false } }),
+      );
+      expect(code).toBe(0);
+      expect(stdout).toBe(
+        [...BASE_DEFAULT_LINES, "", COVERAGE_OFF_PARAGRAPH, "", NOT_COVERED, ""].join("\n"),
+      );
+    });
+
+    it("names complexity when complexity is off and coverage is on", () => {
+      const { code, stdout } = run(
+        repo({ coverage: { enabled: true }, complexity: { enabled: false } }),
+      );
+      expect(code).toBe(0);
+      expect(stdout).toBe(
+        [...BASE_DEFAULT_LINES, "", COMPLEXITY_OFF_PARAGRAPH, "", NOT_COVERED, ""].join("\n"),
+      );
+      expect(stdout.endsWith(`\n\n${NOT_COVERED}\n`)).toBe(true);
+    });
+
+    it("prints no paragraph when both are on, matching the base output byte for byte", () => {
+      const expected = [...BASE_DEFAULT_LINES, "", NOT_COVERED, ""].join("\n");
+      const explicit = run(repo({ coverage: { enabled: true }, complexity: { enabled: true } }));
+      const implicit = run(repo({}));
+      expect(explicit.code).toBe(0);
+      expect(explicit.stdout).toBe(expected);
+      expect(implicit.stdout).toBe(expected);
+      expect(explicit.stdout).not.toContain("Quality gate");
+    });
+
+    it("puts the received command name in the paragraph's backticks", () => {
+      const policy = readPolicy(repo({ coverage: { enabled: false } }));
+      const text = checksText(
+        policy,
+        groupView(policy).groups,
+        null,
+        "/opt/squeal/bin/squeal",
+        NOT_COVERED,
+      );
+      expect(text).toContain(
+        "\n\nQuality gate (`/opt/squeal/bin/squeal code --base <ref>`): coverage is off (coverage.enabled in squeal.config.json), so the gate reads no stored results and runs every test file it selects on the machine it is started on.\n\n",
+      );
+    });
+
+    it("reads the policy once with the paragraph and once without", () => {
+      const spy = vi.mocked(readPolicy);
+      const offRoot = repo({ coverage: { enabled: false } });
+      const onRoot = repo({ coverage: { enabled: true }, complexity: { enabled: true } });
+
+      spy.mockClear();
+      const off = run(offRoot);
+      expect(off.code).toBe(0);
+      expect(off.stdout).toContain(COVERAGE_OFF_PARAGRAPH);
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      spy.mockClear();
+      const on = run(onRoot);
+      expect(on.code).toBe(0);
+      expect(on.stdout).not.toContain("Quality gate");
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
   });
 });

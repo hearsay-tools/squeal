@@ -1,3 +1,4 @@
+import { coverageOn } from "../core/code/coverage/runtime.js";
 import { lintGroupOf } from "../core/lint/pass/moment.js";
 import type { CheckMoment, ResolvedGroup } from "../core/types/check-groups.js";
 import type { Policy } from "../core/types/policy.js";
@@ -67,7 +68,22 @@ export function checksText(
     policy.checks.length === 0
       ? "squeal.config.json has no checks key; these are the default checks."
       : "The checks Squeal runs in this repository (squeal.config.json):";
-  return `${intro}\n\n${blocks.join("\n")}\n${notCovered}\n`;
+  const fact = gateFact(policy, command);
+  const tail = fact === null ? notCovered : `${fact}\n\n${notCovered}`;
+  return `${intro}\n\n${blocks.join("\n")}\n${tail}\n`;
+}
+
+/**
+ * Spec 020 D21 (row 020-78): with coverage or complexity off, the quality gate
+ * reads no stored results and runs every test file it selects on the machine it
+ * is started on. `null` when both are on (`coverageOn`).
+ */
+function gateFact(policy: Policy, command: string): string | null {
+  if (coverageOn(policy)) return null;
+  const reason = !policy.coverage.enabled
+    ? "coverage is off (coverage.enabled in squeal.config.json)"
+    : "complexity is off (complexity.enabled in squeal.config.json)";
+  return `Quality gate (\`${command} code --base <ref>\`): ${reason}, so the gate reads no stored results and runs every test file it selects on the machine it is started on.`;
 }
 
 /**
