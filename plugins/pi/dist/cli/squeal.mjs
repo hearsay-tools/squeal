@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.726";
+  if (true) return "0.1.727";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -5987,6 +5987,14 @@ function listedDirectory(path) {
   if (!path.endsWith("/")) return null;
   return path === "./" ? "" : path.slice(0, -1);
 }
+function isObservedToolArtifact(path) {
+  const target = listedDirectory(path) ?? path;
+  if (target === "") return false;
+  const segments2 = target.split("/");
+  const last = segments2[segments2.length - 1] ?? "";
+  if (last.endsWith(".pyc") || last.endsWith(".pyo")) return true;
+  return segments2.some((segment2) => TOOL_ARTIFACT_DIRS.has(segment2) || segment2.startsWith(".venv"));
+}
 function ancestorListings(path) {
   const out2 = [listingPath("")];
   for (let at2 = path.indexOf("/"); at2 >= 0; at2 = path.indexOf("/", at2 + 1)) {
@@ -6056,12 +6064,22 @@ function parse2(raw, shape) {
     )
   );
 }
-var GIT_ENTRY, ObservedSets, LIST, SharedPaths, ABSENT_LISTING, EMPTY_LISTING, Listings;
+var TOOL_ARTIFACT_DIRS, GIT_ENTRY, ObservedSets, LIST, SharedPaths, ABSENT_LISTING, EMPTY_LISTING, Listings;
 var init_observed = __esm({
   "src/core/keys/observed.ts"() {
     "use strict";
     init_compare();
     init_json();
+    TOOL_ARTIFACT_DIRS = /* @__PURE__ */ new Set([
+      "__pycache__",
+      ".pytest_cache",
+      ".ruff_cache",
+      ".mypy_cache",
+      ".tox",
+      ".nox",
+      ".hypothesis",
+      "__pypackages__"
+    ]);
     GIT_ENTRY = ".git";
     ObservedSets = class {
       constructor(store) {
@@ -12445,11 +12463,10 @@ async function inputsOfReads(root, reads2, below3) {
     for (const directory of observed3.recursive ?? []) {
       for (const path of below3(directory)) listed15.add(path);
     }
-    const read7 = [...observed3.paths, ...rewrites[at2] ?? []].filter((path) => !closure.has(path));
+    const kept6 = (path) => !closure.has(path) && !isObservedToolArtifact(path);
+    const read7 = [...observed3.paths, ...rewrites[at2] ?? []].filter(kept6);
     const targets3 = await linkTargets(root, read7);
-    const paths = [.../* @__PURE__ */ new Set([...read7, ...targets3, ...listed15])].filter(
-      (path) => !closure.has(path)
-    );
+    const paths = [.../* @__PURE__ */ new Set([...read7, ...targets3, ...listed15])].filter(kept6);
     for (const path of paths) candidates2.add(listedDirectory(path) ?? path);
     fresh2.push(paths);
   }
@@ -32124,20 +32141,21 @@ var init_keying = __esm({
        */
       setClosure(runner, saved = false) {
         this.#rejudge(this.index.closure(runner.testFile)?.paths ?? []);
-        this.#runnerClosures.set(testFileId(runner.testFile), kept4(runner));
-        if (saved) this.#saved.add(testFileId(runner.testFile));
-        else this.#saved.delete(testFileId(runner.testFile));
-        const observes = this.observes(runner.testFile.project);
-        const raw = this.#rawObserved(runner.testFile);
-        const observed3 = observes ? this.effectiveObserved(runner.testFile, raw) : [];
-        const { project } = runner.testFile;
-        this.#globs.see(project, runner.globs ?? [], (d) => this.#listings.below(d));
-        const globbed = this.#globs.of(project, runner.paths);
+        const base = saved ? { ...runner, paths: runner.paths.filter((path) => !isObservedToolArtifact(path)) } : runner;
+        this.#runnerClosures.set(testFileId(base.testFile), kept4(base));
+        if (saved) this.#saved.add(testFileId(base.testFile));
+        else this.#saved.delete(testFileId(base.testFile));
+        const observes = this.observes(base.testFile.project);
+        const raw = this.#rawObserved(base.testFile);
+        const observed3 = observes ? this.effectiveObserved(base.testFile, raw) : [];
+        const { project } = base.testFile;
+        this.#globs.see(project, base.globs ?? [], (d) => this.#listings.below(d));
+        const globbed = this.#globs.of(project, base.paths);
         const update = this.index.setClosure(
-          assembleClosure(runner, this.#declared.for(runner.testFile.path), [...observed3, ...globbed]),
-          this.#dependencySegment(runner),
-          this.#runtimeSegment(runner.testFile, raw),
-          !saved || !this.runtimeSelected(runner.testFile)
+          assembleClosure(base, this.#declared.for(base.testFile.path), [...observed3, ...globbed]),
+          this.#dependencySegment(base),
+          this.#runtimeSegment(base.testFile, raw),
+          !saved || !this.runtimeSelected(base.testFile)
         );
         for (const path of update.untracked) this.#untracked.add(path);
         return update.changes;
@@ -32260,12 +32278,14 @@ var init_keying = __esm({
       }
       /**
        * The observed paths among `raw` that key `ref`: those closure assembly
-       * takes (`isClosurePath`; row 011-310, issue #166), less the runtime files
-       * applied to it. Closures, their record-time growth and the release of
+       * takes (`isClosurePath`; row 011-310, issue #166), less virtualenv and
+       * tool-cache artifacts a release before row 011-484 stored
+       * (`isObservedToolArtifact`) and the runtime files applied to it. Closures, their record-time growth and the release of
        * inherited paths all read the shared set through it.
        */
       effectiveObserved(ref3, raw) {
-        return this.#runtime.effective(raw.filter(isClosurePath), this.runtimeApplication(ref3));
+        const kept6 = raw.filter((path) => isClosurePath(path) && !isObservedToolArtifact(path));
+        return this.#runtime.effective(kept6, this.runtimeApplication(ref3));
       }
       runtimeIdentity(ref3) {
         return runtimeIdentity(this.runtimeApplication(ref3).paths);
@@ -70236,9 +70256,9 @@ function rekeyFiles(store, bundle, rekeying) {
     }
     const ref3 = { project: file.project, path: file.path };
     const closure = assembleClosure(
-      { testFile: ref3, paths: stored3 },
+      { testFile: ref3, paths: stored3.filter((p) => !isObservedToolArtifact(p)) },
       [],
-      (observed3.observed ?? []).filter(isClosurePath)
+      (observed3.observed ?? []).filter((p) => isClosurePath(p) && !isObservedToolArtifact(p))
     ).paths;
     if (!holdsEvery(closure, file.closure?.paths ?? [])) continue;
     const key3 = keyOver(here, ref3, closure, at2, file.keyParts ?? NO_PARTS);
@@ -127792,10 +127812,16 @@ init_rekeyed_record();
 init_store();
 
 // src/core/delivery/own-count.ts
+init_check_groups();
+init_policy2();
 init_reverse_index();
+init_checkpoint_progress();
 init_refined();
 init_rekeyed_record();
+init_slow();
 init_derive();
+init_groups();
+init_lane_reads();
 
 // src/core/delivery/edits.ts
 init_slots();

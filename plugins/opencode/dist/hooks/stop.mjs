@@ -13320,18 +13320,23 @@ function readOwn(store, consumer, since, states) {
   const revision = store.revisions.latest(worktreeId)?.number ?? 0;
   if (revision <= since) return null;
   const gaps = registration(store, consumer)?.gaps ?? [];
-  if (changedAfter(store, worktreeId, { since, gaps }, revision).changed.size === 0) return null;
+  const first = firstEdit(store, worktreeId, since, gaps, revision);
+  if (first === null) return null;
   const none3 = { since, revision, files: 0, owed: [], unknown: 0, rekeyed: /* @__PURE__ */ new Set() };
   if (!isRefined(store, worktreeId, revision)) return { ...none3, refined: false };
-  const rows = new Map(store.testFileKeys.list(worktreeId).map((k) => [testFileId(k.testFile), k]));
+  const keyRows = store.testFileKeys.list(worktreeId);
+  const rows = new Map(keyRows.map((k) => [testFileId(k.testFile), k]));
+  const entries = [...readRekeyed(store, worktreeId)].flatMap(([id, entry2]) => {
+    const row = rows.get(id);
+    return row === void 0 || row.key === null || entry2.last < first ? [] : [{ id, row, entry: entry2 }];
+  });
+  const held = heldFiles2(store, worktreeId, keyRows, entries);
   const rekeyed = [];
   const owed2 = [];
-  for (const [id, entry2] of readRekeyed(store, worktreeId)) {
-    const row = rows.get(id);
-    if (row === void 0 || row.key === null || entry2.last <= since) continue;
+  for (const { id, row, entry: entry2 } of entries) {
+    if (held.has(id)) continue;
     rekeyed.push(row);
-    if (entry2.open !== null)
-      owed2.push({ file: row.testFile, from: Math.max(entry2.open, since + 1) });
+    if (entry2.open !== null) owed2.push({ file: row.testFile, from: Math.max(entry2.open, first) });
   }
   return {
     since,
@@ -13342,6 +13347,50 @@ function readOwn(store, consumer, since, states) {
     unknown: unknownFiles(rekeyed, states),
     rekeyed: new Set(rekeyed.map((k) => testFileId(k.testFile)))
   };
+}
+function firstEdit(store, worktreeId, since, gaps, revision) {
+  for (const { number, trigger, changes } of store.revisions.range(
+    worktreeId,
+    Math.max(since - 1, 0),
+    revision
+  )) {
+    if (number <= since || trigger === "start") continue;
+    if (gaps.some(([after, upTo]) => number > after && number <= upTo)) continue;
+    if (changes.some((change2) => change2.ignored !== true)) return number;
+  }
+  return null;
+}
+var NONE_HELD = /* @__PURE__ */ new Set();
+function heldFiles2(store, worktreeId, keyRows, entries) {
+  if (!entries.some(({ entry: entry2 }) => entry2.open !== null)) return NONE_HELD;
+  const root = store.worktrees.get(worktreeId)?.root;
+  const policy = root === void 0 ? null : readPolicy(root);
+  if (policy === null || !groupTextsShown(policy) || !testsAtEdit(policy, keyRows))
+    return NONE_HELD;
+  const view = groupView(policy);
+  const reads = laneReads(store, worktreeId);
+  const onRequest = onRequestFiles(store, worktreeId, keyRows, policy, reads);
+  let stopFree;
+  const stopRuns = (group, id, key) => {
+    stopFree ??= runAllOpen2(store, worktreeId);
+    const { requested, narrow } = reads.requests();
+    return stopFree || requested.has(group) || key !== null && narrow.get(id) === key;
+  };
+  const held = /* @__PURE__ */ new Set();
+  for (const { id, row, entry: entry2 } of entries) {
+    if (entry2.open === null) continue;
+    const group = view.of(row.testFile);
+    if (group.index === null) continue;
+    const asked = heldUntilAsked(group.at) && (onRequest.has(id) || row.pending === null);
+    const stop2 = group.at === "stop" && row.pending !== "running" && !stopRuns(group.name, id, row.key);
+    if (asked || stop2) held.add(id);
+  }
+  return held;
+}
+function runAllOpen2(store, worktreeId) {
+  const progress = readCheckpointProgress(store, worktreeId);
+  if (progress?.kind !== "run-all") return false;
+  return progress.owed !== void 0 || store.checkpoints.get(progress.id)?.end === null;
 }
 function carriesEditResult(notes, checks, header) {
   if (notes.sawEdit === void 0) return false;
@@ -13677,7 +13726,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.726";
+  if (true) return "0.1.727";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
