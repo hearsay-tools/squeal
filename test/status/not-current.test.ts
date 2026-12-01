@@ -21,6 +21,8 @@ import type { PendingPhase, Validity } from "../../src/core/types/state.js";
 import type { StatusSnapshot } from "../../src/core/types/status.js";
 import type { Store } from "../../src/core/types/store.js";
 import type { DaemonRecord } from "../../src/core/types/store-records.js";
+import type { FileVerdict } from "../../src/core/types/verdict.js";
+import { resultOf } from "../../src/core/verdict/decide.js";
 import { knownFailuresLine, statusText } from "../../src/harness/shared/text.js";
 import { fixedStatus } from "../delivery/fakes.js";
 import { appendRevisions, check, type FakeRepo, fakeRepo, seedStore, state } from "./helpers.js";
@@ -194,6 +196,13 @@ describe("Known failures says what is not current (011-26, gh-45 zero)", () => {
     const result = snapshotOf(zero());
     const wait = { outcome: "news", waitedMs: 1_000, transitions: 1, result } as EndedWait;
     expect(worktreePart(waitLine(wait))).toBe(`known failures 0${CLAUSE}`);
+    const verdict: FileVerdict = {
+      revision: HEAD,
+      testFiles: 1,
+      byClass: { current: 1, pending: 0, stale: 0, unknown: 0 },
+      unlisted: false,
+      failures: { tests: 0, testFiles: 0 },
+    };
     const named = {
       outcome: "settled",
       waitedMs: 1_000,
@@ -203,13 +212,8 @@ describe("Known failures says what is not current (011-26, gh-45 zero)", () => {
         unmatchedPaths: [],
         paths: [{ path: "src/f9.test.ts", kind: "test-file", selects: 1 }],
       },
-      verdict: {
-        revision: HEAD,
-        testFiles: 1,
-        byClass: { current: 1, pending: 0, stale: 0, unknown: 0 },
-        unlisted: false,
-        failures: { tests: 0, testFiles: 0 },
-      },
+      verdict,
+      answer: resultOf(verdict, { outcome: "settled", passReached: true, unmatched: 0, notRun: 0 }),
       files: [{ testFile: { project: "", path: "src/f9.test.ts" }, state: "current" }],
       sync: { state: "synced", revision: HEAD },
       result,

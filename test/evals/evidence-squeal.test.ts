@@ -10,6 +10,8 @@ import {
 import { formatDelta, formatRegistration } from "../../src/core/delivery/format.js";
 import { formatStatus } from "../../src/core/status/format-status.js";
 import type { StatusSnapshot } from "../../src/core/types/status.js";
+import type { FileVerdict } from "../../src/core/types/verdict.js";
+import { resultOf } from "../../src/core/verdict/decide.js";
 import { statusText } from "../../src/harness/shared/text.js";
 import { squealEvidence as mainEvidence } from "./fixtures/squeal-text-c6320866.mjs";
 import { settled } from "./status-snapshot.js";
@@ -242,10 +244,18 @@ const wait = (s: StatusSnapshot) =>
  * `status --wait <ms> <path>`'s text on the money test file, settled, its verdict last (011-10):
  * from row 011-28 the revision line and the selection, the worktree's status only with `--full`.
  */
-const named = (s: StatusSnapshot, how: NamedTextOptions = {}, snapshot = false) =>
-  namedText(
+const named = (s: StatusSnapshot, how: NamedTextOptions = {}, snapshot = false) => {
+  const outcome = down(s) ? ("no-daemon" as const) : ("settled" as const);
+  const verdict: FileVerdict = {
+    revision: 3,
+    testFiles: 1,
+    byClass: { current: 1, pending: 0, stale: 0, unknown: 0 },
+    unlisted: false,
+    failures: { tests: s.knownFailures.length, testFiles: 0 },
+  };
+  return namedText(
     {
-      outcome: down(s) ? "no-daemon" : "settled",
+      outcome,
       waitedMs: 1_000,
       selection: {
         files: [{ project: "", path: "test/money.test.ts" }],
@@ -253,13 +263,8 @@ const named = (s: StatusSnapshot, how: NamedTextOptions = {}, snapshot = false) 
         unmatchedPaths: [],
         paths: [{ path: "test/money.test.ts", kind: "test-file", selects: 1 }],
       },
-      verdict: {
-        revision: 3,
-        testFiles: 1,
-        byClass: { current: 1, pending: 0, stale: 0, unknown: 0 },
-        unlisted: false,
-        failures: { tests: s.knownFailures.length, testFiles: 0 },
-      },
+      verdict,
+      answer: resultOf(verdict, { outcome, passReached: true, unmatched: 0, notRun: 0 }),
       files: [{ testFile: { project: "", path: "test/money.test.ts" }, state: "current" }],
       sync: { state: "synced", revision: 3 },
       result: s,
@@ -269,16 +274,25 @@ const named = (s: StatusSnapshot, how: NamedTextOptions = {}, snapshot = false) 
     "squeal",
     how,
   );
+};
 /** Row 011-28: `status <path>`, the same answer from one read, worded as a snapshot. */
 const snapshotNamed = (s: StatusSnapshot) => named(s, {}, true);
 /**
  * Row 011-12 (011 C15): a named wait that timed out lists the selected files by class before
  * its verdict, each pending one with what holds it and each current one with its verdict.
  */
-const timedOut = (s: StatusSnapshot, how: NamedTextOptions = {}) =>
-  namedText(
+const timedOut = (s: StatusSnapshot, how: NamedTextOptions = {}) => {
+  const outcome = down(s) ? ("no-daemon" as const) : ("timeout" as const);
+  const verdict: FileVerdict = {
+    revision: 3,
+    testFiles: 4,
+    byClass: { current: 1, pending: 2, stale: 0, unknown: 1 },
+    unlisted: false,
+    failures: { tests: s.knownFailures.length, testFiles: 0 },
+  };
+  return namedText(
     {
-      outcome: down(s) ? "no-daemon" : "timeout",
+      outcome,
       waitedMs: 1_000,
       selection: {
         files: ["a", "b", "c", "d"].map((n) => ({ project: "", path: `test/${n}.test.ts` })),
@@ -290,13 +304,8 @@ const timedOut = (s: StatusSnapshot, how: NamedTextOptions = {}) =>
           selects: 1,
         })),
       },
-      verdict: {
-        revision: 3,
-        testFiles: 4,
-        byClass: { current: 1, pending: 2, stale: 0, unknown: 1 },
-        unlisted: false,
-        failures: { tests: s.knownFailures.length, testFiles: 0 },
-      },
+      verdict,
+      answer: resultOf(verdict, { outcome, passReached: true, unmatched: 0, notRun: 0 }),
       files: [
         { testFile: { project: "", path: "test/a.test.ts" }, state: "current", verdict: "pass" },
         {
@@ -327,6 +336,7 @@ const timedOut = (s: StatusSnapshot, how: NamedTextOptions = {}) =>
     "squeal",
     how,
   );
+};
 /** The named forms as an agent runs them, short from row 011-28 (005 D2 as amended 2026-10-20). */
 const shortNamed = [
   ["status --wait <ms> <path>", named],

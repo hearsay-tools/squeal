@@ -13,6 +13,8 @@ import {
 import { type EndedNamed, namedText } from "../../src/cli/status-wait-lines.js";
 import type { NamedLint } from "../../src/core/types/lint-delivery.js";
 import type { StatusSnapshot } from "../../src/core/types/status.js";
+import type { FileVerdict } from "../../src/core/types/verdict.js";
+import { resultOf } from "../../src/core/verdict/decide.js";
 import {
   CLAIM,
   type Harness,
@@ -71,6 +73,13 @@ const short = (rev: number, files: string[], pending = 0, lint?: NamedLint): Ste
     testsByPhase: { running: 0, queued: pending },
   };
   const refs = files.map((path) => ({ project: "", path }));
+  const verdict: FileVerdict = {
+    revision: rev,
+    testFiles: files.length,
+    byClass: { current: files.length, pending: 0, stale: 0, unknown: 0 },
+    unlisted: false,
+    failures: { tests: 0, testFiles: 0 },
+  };
   const wait = {
     outcome: "settled",
     waitedMs: 3_200,
@@ -80,13 +89,8 @@ const short = (rev: number, files: string[], pending = 0, lint?: NamedLint): Ste
       unmatchedPaths: [],
       paths: refs.map(({ path }) => ({ path, kind: "test-file", selects: 1 })),
     },
-    verdict: {
-      revision: rev,
-      testFiles: files.length,
-      byClass: { current: files.length, pending: 0, stale: 0, unknown: 0 },
-      unlisted: false,
-      failures: { tests: 0, testFiles: 0 },
-    },
+    verdict,
+    answer: resultOf(verdict, { outcome: "settled", passReached: true, unmatched: 0, notRun: 0 }),
     files: refs.map((testFile) => ({ testFile, state: "current", verdict: "pass" })),
     sync: { state: "synced", revision: rev, incarnation: null },
     result,
