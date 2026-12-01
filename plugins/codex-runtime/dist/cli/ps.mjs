@@ -1037,7 +1037,6 @@ var WORKTREE_META_ROWS = {
   importsWaiting: { prefix: "imports-waiting:", owner: "scheduler/imports-waiting" },
   sharedRefused: { prefix: "shared-refused:", owner: "shared/refused" },
   remoteSummary: { prefix: "remote-summary:", owner: "status/remote-status" },
-  remoteFacts: { prefix: "remote-facts:", owner: "status/remote-status" },
   remotePool: { prefix: "remote-pool:", owner: "status/remote-status" },
   containerSummary: { prefix: "container-summary:", owner: "status/container-status" }
 };

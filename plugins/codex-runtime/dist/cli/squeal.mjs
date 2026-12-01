@@ -544,7 +544,6 @@ var init_store = __esm({
       importsWaiting: { prefix: "imports-waiting:", owner: "scheduler/imports-waiting" },
       sharedRefused: { prefix: "shared-refused:", owner: "shared/refused" },
       remoteSummary: { prefix: "remote-summary:", owner: "status/remote-status" },
-      remoteFacts: { prefix: "remote-facts:", owner: "status/remote-status" },
       remotePool: { prefix: "remote-pool:", owner: "status/remote-status" },
       containerSummary: { prefix: "container-summary:", owner: "status/container-status" }
     };
@@ -4064,44 +4063,20 @@ function remoteState(input) {
     return { state: "sleeping" };
   return { state: "not connected" };
 }
-function baseFacts(line) {
-  return {
-    line,
-    remote: null,
-    state: null,
-    reason: null,
-    nextCheck: null,
-    planningRemote: false,
-    dormant: false,
-    leaseWait: null,
-    noPoolFree: null,
-    idleReleased: false
-  };
-}
-function laneFacts(input) {
+function remoteSummaryLine(input) {
   const { state, reason: reason3, nextCheckAt } = remoteState(input);
   const who = input.machine === null ? input.provider : `${input.provider} ${input.machine}`;
   const keyed = input.reports.find((r) => r.machine !== void 0)?.machine;
   const proven2 = input.reports.flatMap((r) => r.provenAt === void 0 ? [] : [r.provenAt]);
   const last = state === "awake" || state === "degraded-disk" ? Math.max(...proven2) : null;
-  const force = input.sleepsOnIdle === true;
-  const nextCheck = nextCheckAt === void 0 ? null : { at: new Date(nextCheckAt).toISOString(), force };
-  const line = [
+  return [
     `${who}: ${state}${reason3 === void 0 ? "" : ` (${reason3})`}`,
-    ...nextCheckAt === void 0 ? [] : [nextCheckText(nextCheckAt, force)],
+    ...nextCheckAt === void 0 ? [] : [nextCheckText(nextCheckAt, input.sleepsOnIdle === true)],
     `${listText(input.lanes)} runs of ${input.runners.join(", ")}`,
     `planning ${input.planning}`,
     `environment ${input.environmentMode}${keyed === void 0 ? "" : ` (${keyed})`}`,
     ...last === null || !Number.isFinite(last) ? [] : [`proven at ${new Date(last).toISOString()}`]
   ].join("; ");
-  return {
-    ...baseFacts(line),
-    remote: who,
-    state,
-    reason: reason3 ?? null,
-    nextCheck,
-    planningRemote: input.planning === "remote"
-  };
 }
 function nextCheckText(at2, sleepsOnIdle) {
   const force = sleepsOnIdle ? `, ${FORCE_TEXT}` : "";
@@ -4122,77 +4097,26 @@ function poolNames(pools2) {
   return pools2.map((pool2) => pool2.name ?? pool2.provider).join(", ");
 }
 function stackSummaryLine(state, pools2, passed) {
-  return stackFacts(state, pools2, passed).line;
-}
-function stackFacts(state, pools2, passed) {
   const why2 = passed.join("; ");
   const after3 = passed.length === 0 ? "" : ` (passed ${why2})`;
   switch (state.kind) {
     case "dormant":
-      return { ...baseFacts(`stack ${DORMANT_TEXT} (${pools2})`), dormant: true };
+      return `stack ${DORMANT_TEXT} (${pools2})`;
     case "walking":
-      return baseFacts(`stack: finding a free pool of ${pools2}`);
-    case "remote": {
-      const inner = state.facts ?? storedFacts(void 0, state.line);
-      if (inner.idleReleased) {
-        return { ...baseFacts(state.line), idleReleased: true, pool: state.pool };
-      }
-      const line = `pool ${state.pool}: ${state.line}${after3}`;
-      return {
-        ...baseFacts(line),
-        remote: inner.remote === null ? null : `pool ${state.pool}: ${inner.remote}`,
-        state: inner.state,
-        reason: inner.reason,
-        nextCheck: inner.nextCheck,
-        planningRemote: inner.planningRemote,
-        pool: state.pool
-      };
-    }
-    case "local": {
-      const lease = state.lease === null ? "" : ` (lease ${state.lease})`;
-      return {
-        ...baseFacts(`pool ${state.pool}: runs are here${lease}${after3}`),
-        pool: state.pool
-      };
-    }
+      return `stack: finding a free pool of ${pools2}`;
+    case "remote":
+      return state.line.startsWith(IDLE_RELEASED_PREFIX) ? state.line : `pool ${state.pool}: ${state.line}${after3}`;
+    case "local":
+      return `pool ${state.pool}: runs are here${state.lease === null ? "" : ` (lease ${state.lease})`}${after3}`;
     case "here":
-      return baseFacts(`stack: runs are here, no pool free (${why2}; whenFull "local")`);
+      return `stack: runs are here, no pool free (${why2}; whenFull "local")`;
     case "none":
-      return {
-        ...baseFacts(
-          `stack dormant: no pool free (${why2}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`
-        ),
-        dormant: true,
-        noPoolFree: why2
-      };
-    case "waiting": {
-      const wait = state.pools.join(", ");
-      return {
-        ...baseFacts(`stack dormant: ${LEASE_WAIT_TEXT}: ${wait}`),
-        dormant: true,
-        leaseWait: wait
-      };
-    }
+      return `stack dormant: no pool free (${why2}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`;
+    case "waiting":
+      return `stack dormant: ${LEASE_WAIT_TEXT}: ${state.pools.join(", ")}`;
   }
 }
-function isNullableString(value) {
-  return value === null || typeof value === "string";
-}
-function isNextCheck(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value;
-  return typeof v.at === "string" && typeof v.force === "boolean";
-}
-function isRemoteStateOrNull(value) {
-  return value === null || typeof value === "string" && REMOTE_STATES.has(value);
-}
-function isRemoteFacts(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value;
-  return typeof v.line === "string" && isNullableString(v.remote) && isRemoteStateOrNull(v.state) && isNullableString(v.reason) && (v.nextCheck === null || isNextCheck(v.nextCheck)) && typeof v.planningRemote === "boolean" && typeof v.dormant === "boolean" && isNullableString(v.leaseWait) && isNullableString(v.noPoolFree) && typeof v.idleReleased === "boolean" && (v.pool === void 0 || typeof v.pool === "string");
-}
-function storedFacts(stored3, line) {
-  if (isRemoteFacts(stored3) && stored3.line === line) return stored3;
+function summaryFacts(line) {
   const m = SUMMARY_STATE.exec(line);
   const state = m === null ? null : m[1];
   const leaseMatch = LEASE_WAIT.exec(line);
@@ -4210,28 +4134,18 @@ function storedFacts(stored3, line) {
     idleReleased: line.startsWith(IDLE_RELEASED_PREFIX)
   };
 }
-var REMOTE_SUMMARY_TOPIC, IDLE_RELEASED_PREFIX, NEXT_CHECK_TEXT, FORCE_TEXT, NEXT_CHECK, DORMANT_TEXT, REMOTE_POOL_TOPIC, LEASE_WAIT_TEXT, REMOTE_STATES, SUMMARY_STATE, PLANNING_REMOTE, DORMANT_LINE, LEASE_WAIT, NO_POOL_FREE;
+var REMOTE_SUMMARY_TOPIC, NEXT_CHECK_TEXT, FORCE_TEXT, NEXT_CHECK, DORMANT_TEXT, IDLE_RELEASED_PREFIX, REMOTE_POOL_TOPIC, LEASE_WAIT_TEXT, SUMMARY_STATE, PLANNING_REMOTE, DORMANT_LINE, LEASE_WAIT, NO_POOL_FREE;
 var init_summary = __esm({
   "src/core/runner-host/remote/summary.ts"() {
     "use strict";
     REMOTE_SUMMARY_TOPIC = "remote-lane:summary";
-    IDLE_RELEASED_PREFIX = "remote machine released after ";
     NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
     FORCE_TEXT = "or at once after squeal remote sleep";
     NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
     DORMANT_TEXT = "dormant: starts on first code edit or squeal run";
+    IDLE_RELEASED_PREFIX = "remote machine released after ";
     REMOTE_POOL_TOPIC = "remote-lane:pool";
     LEASE_WAIT_TEXT = "waiting for lease";
-    REMOTE_STATES = /* @__PURE__ */ new Set([
-      "awake",
-      "sleeping",
-      "connecting",
-      "not connected",
-      "degraded-disk",
-      "refused",
-      "unreachable",
-      "released"
-    ]);
     SUMMARY_STATE = /: (awake|sleeping|connecting|not connected|degraded-disk|refused|unreachable|released)(?: \((.*?)\))?(?:;|$)/;
     PLANNING_REMOTE = /; planning remote(?:;|$)/;
     DORMANT_LINE = /^\S+ (?:dormant|\([^()]*, dormant\)): /;
@@ -4244,38 +4158,18 @@ var init_summary = __esm({
 function remoteSummaryMetaKey(worktreeId) {
   return worktreeMetaKey("remoteSummary", worktreeId);
 }
-function remoteFactsMetaKey(worktreeId) {
-  return worktreeMetaKey("remoteFacts", worktreeId);
-}
 function readRemoteSummary(store, worktreeId) {
   const text3 = store.meta.get(remoteSummaryMetaKey(worktreeId));
   return text3 === null || text3 === "" ? void 0 : text3;
 }
 function readRemoteFacts(store, worktreeId) {
   const line = readRemoteSummary(store, worktreeId);
-  if (line === void 0) return void 0;
-  const raw = store.meta.get(remoteFactsMetaKey(worktreeId));
-  return storedFacts(parseJson(raw), line);
+  return line === void 0 ? void 0 : summaryFacts(line);
 }
-function parseJson(raw) {
-  if (raw === null) return void 0;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return void 0;
-  }
-}
-function writeRemoteSummary(store, worktreeId, text3, facts) {
+function writeRemoteSummary(store, worktreeId, text3) {
   const key3 = remoteSummaryMetaKey(worktreeId);
-  const factsKey = remoteFactsMetaKey(worktreeId);
-  if (text3 === "") {
-    store.meta.delete(key3);
-    store.meta.delete(factsKey);
-    return;
-  }
-  store.meta.set(key3, text3);
-  if (facts === void 0) store.meta.delete(factsKey);
-  else store.meta.set(factsKey, JSON.stringify(facts));
+  if (text3 === "") store.meta.delete(key3);
+  else store.meta.set(key3, text3);
 }
 function readRemotePool(store, worktreeId) {
   const pool2 = store.meta.get(worktreeMetaKey("remotePool", worktreeId));
@@ -4286,22 +4180,18 @@ function writeRemotePool(store, worktreeId, pool2) {
   if (pool2 === "") store.meta.delete(key3);
   else store.meta.set(key3, pool2);
 }
-function remoteOf(store, worktreeId, facts) {
-  const resolved2 = facts === void 0 ? readRemoteFacts(store, worktreeId) : facts;
-  if (resolved2 === void 0 || resolved2 === null) return {};
-  const pool2 = resolved2.pool ?? readRemotePool(store, worktreeId);
+function remoteOf(store, worktreeId) {
+  const facts = readRemoteFacts(store, worktreeId);
+  if (facts === void 0) return {};
+  const pool2 = readRemotePool(store, worktreeId);
   return {
-    remote: resolved2.line,
-    ...resolved2.dormant ? { remoteState: "dormant" } : {},
+    remote: facts.line,
+    ...facts.dormant ? { remoteState: "dormant" } : {},
     ...pool2 === void 0 ? {} : { remotePool: pool2 }
   };
 }
-function remoteSnapshot(store, worktreeId) {
-  const facts = readRemoteFacts(store, worktreeId);
-  return { fields: remoteOf(store, worktreeId, facts ?? null), facts };
-}
 function factsOf(input) {
-  return typeof input === "string" ? storedFacts(void 0, input) : input;
+  return typeof input === "string" ? summaryFacts(input) : input;
 }
 function remoteDormant(facts) {
   return factsOf(facts)?.dormant === true;
@@ -4333,46 +4223,31 @@ function leaseWaitUnlisted(pools2) {
 function readStatusDaemonNotes(store, worktreeId) {
   const raw = store.meta.get(worktreeMetaKey("notes", worktreeId));
   const notes = readDaemonNotes({ meta: { get: () => raw } }, worktreeId);
-  const extras = storedNoteExtras(raw);
-  if (extras.size === 0) return notes;
+  const reasons = storedNoteReasons(raw);
+  if (reasons.size === 0) return notes;
   return notes.map((note) => {
-    const extra = extras.get(noteId(note.at, note.topic, note.text));
-    return extra === void 0 ? note : { ...note, ...extra };
+    const notRun = reasons.get(noteId(note.at, note.topic, note.text));
+    return notRun === void 0 ? note : { ...note, notRun };
   });
 }
-function storedNoteExtras(raw) {
-  const extras = /* @__PURE__ */ new Map();
-  if (typeof raw !== "string") return extras;
+function storedNoteReasons(raw) {
+  const reasons = /* @__PURE__ */ new Map();
+  if (typeof raw !== "string") return reasons;
   let list3;
   try {
     list3 = JSON.parse(raw);
   } catch {
-    return extras;
+    return reasons;
   }
-  if (!Array.isArray(list3)) return extras;
+  if (!Array.isArray(list3)) return reasons;
   for (const item of list3) {
     if (typeof item !== "object" || item === null) continue;
-    const { at: at2, topic, text: text3, notRun, laneDown } = item;
+    const { at: at2, topic, text: text3, notRun } = item;
     const listing = typeof text3 === "string" && text3.startsWith(LISTING_FAILED);
     const reason3 = storedNotRun(notRun, listing ? text3.slice(LISTING_FAILED.length) : "");
-    const down = laneDownOf(laneDown);
-    if (reason3 !== void 0 || down !== void 0) {
-      extras.set(noteId(at2, topic, text3), {
-        ...reason3 === void 0 ? {} : { notRun: reason3 },
-        ...down === void 0 ? {} : { laneDown: down }
-      });
-    }
+    if (reason3 !== void 0) reasons.set(noteId(at2, topic, text3), reason3);
   }
-  return extras;
-}
-function laneDownOf(value) {
-  if (typeof value !== "object" || value === null) return void 0;
-  const { remote, state, why: why2, since, whenLost } = value;
-  if (typeof remote !== "string" || typeof why2 !== "string") return void 0;
-  if (state !== "unreachable" && state !== "refused") return void 0;
-  if (since !== null && typeof since !== "string") return void 0;
-  if (whenLost !== "local" && whenLost !== "not-run") return void 0;
-  return { remote, state, why: why2, since, whenLost };
+  return reasons;
 }
 function noteId(at2, topic, text3) {
   return JSON.stringify([at2, typeof topic === "string" ? topic : null, text3]);
@@ -4389,16 +4264,14 @@ function listingFailedOf(notes, header2, daemon) {
 function idleReleasedLine(minutes2) {
   return `${IDLE_RELEASED_PREFIX}${minutes2} min idle; the next run claims one`;
 }
-function idleReleasedFacts(minutes2) {
-  return { ...baseFacts(idleReleasedLine(minutes2)), idleReleased: true };
-}
 function remoteLines(s) {
   if (s.remote === void 0) return [];
-  return storedFacts(void 0, s.remote).idleReleased ? [s.remote] : [`Remote: ${s.remote}`];
+  return s.remote.startsWith(IDLE_RELEASED_PREFIX) ? [s.remote] : [`Remote: ${s.remote}`];
 }
 function unlistedText2(s, fallback2) {
-  if (s.listingFailed === void 0)
-    return s.remoteState === "dormant" ? dormantUnlisted(s.remote) : fallback2;
+  if (s.listingFailed === void 0) {
+    return s.remoteState === "dormant" ? dormantUnlisted(s.remote === void 0 ? void 0 : summaryFacts(s.remote)) : fallback2;
+  }
   return `The daemon could not list this worktree's test files: ${s.listingFailed}. It lists them again at the next revision.`;
 }
 var LISTING_FAILED, DORMANT_REASON, DORMANT_UNLISTED;
@@ -91843,11 +91716,6 @@ function dormantLine2(provider, machine) {
   const starts = DORMANT_TEXT.slice("dormant: ".length);
   return `${provider} (${machineText(machine)}, dormant): ${starts}`;
 }
-function dormantFacts(provider, machine, pools2) {
-  const base = dormantLine2(provider, machine);
-  const line = pools2 === void 0 ? base : `${base} (${pools2})`;
-  return { ...baseFacts(line), dormant: true };
-}
 function dormantMachine(records, key3, lane) {
   if (records === void 0 || lane.environmentMode !== "remote-key") return null;
   const stack = { pools: [lane], start: "on-demand", whenFull: "wait" };
@@ -93125,18 +92993,9 @@ function withRemoteLane(options) {
   };
   const tell = () => {
     if (state.kind !== "down") return;
-    const local4 = options.whenLost === "local";
-    const then2 = local4 ? "running here" : `${notRun} files not run`;
-    const since = state.refused ? null : new Date(state.since).toISOString();
+    const then2 = options.whenLost === "local" ? "running here" : `${notRun} files not run`;
     options.status(
-      state.refused ? `remote ${target} refused: ${why2}; ${then2}` : `remote ${target} unreachable since ${since} (${why2}); ${then2}`,
-      {
-        remote: target,
-        state: state.refused ? "refused" : "unreachable",
-        why: why2,
-        since,
-        whenLost: local4 ? "local" : "not-run"
-      }
+      state.refused ? `remote ${target} refused: ${why2}; ${then2}` : `remote ${target} unreachable since ${new Date(state.since).toISOString()} (${why2}); ${then2}`
     );
   };
   const connect2 = () => {
@@ -94695,8 +94554,8 @@ function createPoolRouter(router) {
   const retry2 = retryTimer(options.leaseRetryMs ?? LEASE_RETRY_MS, exiting.signal, options.log);
   const summarize2 = () => {
     const machine = state.kind === "dormant" ? stackDormantMachine(options.machineRecords, router.key, stack) : null;
-    const facts = machine === null ? stackFacts(state, names9, passed) : dormantFacts("stack", machine, names9);
-    say(facts.line, REMOTE_SUMMARY_TOPIC, facts);
+    const line = machine === null ? stackSummaryLine(state, names9, passed) : `${dormantLine2("stack", machine)} (${names9})`;
+    say(line, REMOTE_SUMMARY_TOPIC);
   };
   const tellPool = (pool2) => say(pool2 ?? "", REMOTE_POOL_TOPIC);
   const slotOf3 = (pool2) => {
@@ -94749,9 +94608,9 @@ function createPoolRouter(router) {
     remote = router.poolRemote({
       lane: pool2,
       dormancy: poolDormancy(() => binding !== null && binding.remote === remote),
-      summary: (line, facts) => {
+      summary: (line) => {
         if (binding === null || binding.remote !== remote) return;
-        state = { kind: "remote", pool: name3, line, ...facts === void 0 ? {} : { facts } };
+        state = { kind: "remote", pool: name3, line };
         summarize2();
       },
       // D20.8: a reach that finds the pool full goes by `whenFull`; "wait" leaves it not run for now.
@@ -95185,8 +95044,8 @@ function createDaemonRemote(options) {
   return legacyRemote(options, say, found4.key, legacy);
 }
 function sayOf(options) {
-  return (text3, topic = REMOTE_TOPIC, facts, laneDown) => {
-    if (options.lastNote(topic) !== text3) options.note(text3, topic, facts, laneDown);
+  return (text3, topic = REMOTE_TOPIC) => {
+    if (options.lastNote(topic) !== text3) options.note(text3, topic);
   };
 }
 function legacyRemote(options, say, key3, lane) {
@@ -95214,7 +95073,7 @@ function legacyRemote(options, say, key3, lane) {
     key: key3,
     lane,
     dormancy,
-    summary: (line, facts) => say(line, REMOTE_SUMMARY_TOPIC, facts)
+    summary: (line) => say(line, REMOTE_SUMMARY_TOPIC)
   });
   pool2.summarize();
   return pool2;
@@ -95236,19 +95095,20 @@ function poolRemote(context2) {
   const summarize2 = () => {
     const reports = [...own2].map((l) => l.report());
     if (reports.some((r) => r.state !== "asleep")) idleReleased = null;
-    const facts = dormancy.dormant() ? dormantFacts(lane.provider, dormantMachine(options.machineRecords, context2.key, lane)) : idleReleased !== null && !released ? idleReleasedFacts(idleReleased) : laneFacts({
-      provider: lane.provider,
-      machine: share2.current()?.id ?? lane.target ?? null,
-      lanes: lane.lanes,
-      runners: lane.runners,
-      planning: lane.planning,
-      environmentMode: lane.environmentMode,
-      reports,
-      degradedDisk,
-      released,
-      sleepsOnIdle: share2.current()?.capabilities.sleepOnIdle === true
-    });
-    context2.summary(facts.line, facts);
+    context2.summary(
+      dormancy.dormant() ? dormantLine2(lane.provider, dormantMachine(options.machineRecords, context2.key, lane)) : idleReleased !== null && !released ? idleReleasedLine(idleReleased) : remoteSummaryLine({
+        provider: lane.provider,
+        machine: share2.current()?.id ?? lane.target ?? null,
+        lanes: lane.lanes,
+        runners: lane.runners,
+        planning: lane.planning,
+        environmentMode: lane.environmentMode,
+        reports,
+        degradedDisk,
+        released,
+        sleepsOnIdle: share2.current()?.capabilities.sleepOnIdle === true
+      })
+    );
   };
   const share2 = shareMachine({
     lane,
@@ -95310,8 +95170,8 @@ function poolRemote(context2) {
         ...context2.poolFull === void 0 ? {} : { poolFull: context2.poolFull },
         // D14.2: no lane connects while the remote is dormant; the wake connects those that would.
         eager: !lazy && !dormancy.dormant(),
-        status: (text3, laneDown) => {
-          say(text3, topic, void 0, laneDown);
+        status: (text3) => {
+          say(text3, topic);
           if (counted4) summarize2();
         },
         repository: (text3) => say(`remote ${target}: ${text3}`, REMOTE_REPOSITORY_TOPIC),
@@ -101398,7 +101258,7 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
   const retried = retriedRuns(store, worktreeId);
   const alive4 = daemon.state === "alive";
   const hold = (reads2?.holds ?? readHolds(store, worktree, daemon, now))[0];
-  const unboundOf = once2(() => unboundNotRun(readRemoteFacts(store, worktreeId)));
+  const unboundOf = once2(() => unboundNotRun(readRemoteSummary(store, worktreeId)));
   const slot2 = once2(
     () => reads2?.slowSlot === void 0 ? slowSlotOf(store, worktreeId, root, header2, alive4, now) : reads2.slowSlot ?? void 0
   );
@@ -101835,7 +101695,6 @@ function snapshot2(store, worktreeId, root, now, hostLoadNow = hostLoad, shell =
     load
   );
   const daemonNotes = readStatusDaemonNotes(store, worktreeId);
-  const remote = remoteSnapshot(store, worktreeId);
   const snapshot3 = {
     schemaVersion: PAYLOAD_SCHEMA_VERSION,
     available: true,
@@ -101855,7 +101714,7 @@ function snapshot2(store, worktreeId, root, now, hostLoadNow = hostLoad, shell =
     notes,
     daemonNotes,
     // Row 026-20 (D12.1, lessons D1): the remote's line, and why the listing failed.
-    ...remote.fields,
+    ...remoteOf(store, worktreeId),
     // Spec 027 D7.3 (row 027-06): each container target's state and key mode.
     ...containersOf(store, worktreeId),
     ...listingFailedOf(daemonNotes, header2, daemon),
@@ -101886,15 +101745,7 @@ function snapshot2(store, worktreeId, root, now, hostLoadNow = hostLoad, shell =
       shell
     )
   };
-  const reads2 = {
-    states,
-    keys,
-    header: header2,
-    runs: runs2,
-    holds: holds5,
-    slowSlot: slowSlot ?? null,
-    remoteFacts: remote.facts
-  };
+  const reads2 = { states, keys, header: header2, runs: runs2, holds: holds5, slowSlot: slowSlot ?? null };
   return { snapshot: snapshot3, reads: reads2 };
 }
 function vitestExcluded(root) {
@@ -107177,7 +107028,7 @@ var NOT_RUN2 = 'whenLost "not-run"';
 var LISTING_FAILED2 = "runner testFiles failed: ";
 var DOWN = /* @__PURE__ */ new Set(["unreachable", "refused", "not connected"]);
 function outageOf2(evidence) {
-  const facts = factsOf2(evidence.summary);
+  const facts = typeof evidence.summary === "string" ? summaryFacts(evidence.summary) : evidence.summary;
   const summary = summaryState(facts);
   if (facts !== void 0 && summary === null) return null;
   const direct2 = [
@@ -107189,7 +107040,7 @@ function outageOf2(evidence) {
   }
   if (summary === null) return direct2 ?? null;
   const down = summary;
-  const lanes = evidence.notes.filter((n) => n.topic === "remote-lane" || n.topic?.startsWith("remote-lane:") === true).map((n) => laneNoteOutage(n)).filter((n) => n !== void 0);
+  const lanes = evidence.notes.filter((n) => n.topic === "remote-lane" || n.topic?.startsWith("remote-lane:") === true).map((n) => laneNoteOutage(n.text)).filter((n) => n !== void 0);
   const listings = evidence.notes.filter((n) => n.text.startsWith(LISTING_FAILED2) && n.notRun != null).map((n) => toRemoteOutage(n.notRun)).filter((o) => o !== null);
   const newest = (remote) => [
     ...lanes.flatMap((n) => n.outage !== null && sameRemote(n.remote, remote) ? [n.outage] : []),
@@ -107218,9 +107069,9 @@ function enriched(found4, others) {
 function sameRemote(a, b) {
   return a === b || a.endsWith(` ${b}`) || b.endsWith(` ${a}`);
 }
-function snapshotOutage(s, reasons, unlisted4 = false, remoteFacts) {
+function snapshotOutage(s, reasons, unlisted4 = false) {
   return outageOf2({
-    summary: factsFor(s.remote, remoteFacts),
+    summary: s.remote === void 0 ? void 0 : summaryFacts(s.remote),
     notes: s.daemonNotes,
     listingFailed: s.listingFailedNotRun,
     reasons: reasons.filter((r) => r != null),
@@ -107299,8 +107150,7 @@ function waitOutage(wait) {
   return snapshotOutage(
     wait.result,
     held4.map((f) => f.unknown?.notRun ?? listed15.get(testFileId(f.testFile))),
-    unlisted4,
-    wait.remoteFacts
+    unlisted4
   );
 }
 function namedRemoteLines(wait, command) {
@@ -107312,7 +107162,9 @@ function namedRemoteLines(wait, command) {
   ];
 }
 function healedLines(wait, command) {
-  const now = summaryState(factsFor(wait.result.remote, wait.remoteFacts));
+  const now = summaryState(
+    wait.result.remote === void 0 ? void 0 : summaryFacts(wait.result.remote)
+  );
   if (now === null || DOWN.has(now.state)) return [];
   const listed15 = new Map(
     (wait.result.unknownTestFiles?.files ?? []).map((u) => [testFileId(u.testFile), u.notRun])
@@ -107334,18 +107186,8 @@ function toRemoteOutage(reason3) {
   const o = outageOf(reason3);
   return o === null ? null : { remote: o.remote, state: o.state, reason: o.why, since: o.since };
 }
-function laneNoteOutage(note) {
-  if (note.laneDown !== void 0) {
-    const { remote: remote2, state, why: why3, since: since2, whenLost } = note.laneDown;
-    if (whenLost === "local") return { remote: remote2, outage: null };
-    return {
-      remote: remote2,
-      outage: { remote: remote2, state, reason: why3, since: since2 }
-    };
-  }
-  const m = /^remote (\S+) (?:refused: (.*)|unreachable since (\S+) \((.*)\)); (.+)$/.exec(
-    note.text
-  );
+function laneNoteOutage(text3) {
+  const m = /^remote (\S+) (?:refused: (.*)|unreachable since (\S+) \((.*)\)); (.+)$/.exec(text3);
   if (m === null) return void 0;
   const [, at2, refusal4, since, why2, then2] = m;
   const remote = at2;
@@ -107359,12 +107201,6 @@ function laneNoteOutage(note) {
       since: since ?? null
     }
   };
-}
-function factsOf2(summary) {
-  return typeof summary === "string" ? storedFacts(void 0, summary) : summary;
-}
-function factsFor(line, facts) {
-  return line === void 0 ? void 0 : storedFacts(facts, line);
 }
 function summaryState(facts) {
   if (facts === void 0 || facts.state === null || facts.remote === null) return null;
@@ -107704,7 +107540,7 @@ function statusSnapshotJson(result) {
   const { listingFailedNotRun: _listingFailedNotRun, ...rest2 } = result;
   return {
     ...rest2,
-    daemonNotes: rest2.daemonNotes.map(omitNoteValues),
+    daemonNotes: rest2.daemonNotes.map(omitNotRun),
     ...rest2.unknownTestFiles === void 0 ? {} : {
       unknownTestFiles: {
         ...rest2.unknownTestFiles,
@@ -107713,11 +107549,6 @@ function statusSnapshotJson(result) {
     },
     ...rest2.outstanding === void 0 ? {} : { outstanding: rest2.outstanding.map(omitGroupNotRun) }
   };
-}
-function omitNoteValues(note) {
-  if (note.notRun === void 0 && note.laneDown === void 0) return note;
-  const { notRun: _notRun, laneDown: _laneDown, ...rest2 } = note;
-  return rest2;
 }
 function omitNotRun(item) {
   if (item.notRun === void 0) return item;
@@ -110990,7 +110821,6 @@ function namedPoll(cwd, paths, options) {
           verdict,
           files: files6,
           result,
-          ...remoteFactsField(reads2.remoteFacts),
           sync: current2,
           ...livenessOf(daemon),
           ...covered && outcome2 === "settled" ? { lapseCovered: true } : {},
@@ -111046,9 +110876,6 @@ function promotedWaitFiles(root, cwd, paths, selection, importers = () => []) {
   const changed2 = sources.map((p) => p.path);
   const direct2 = directPromotion(changed2, fromSources, importers, DIRECT_PROMOTE_CAP);
   return { files: [...own2, ...direct2], wakeCatchUp: true, selected: selected2, limit, direct: direct2.length };
-}
-function remoteFactsField(facts) {
-  return facts === void 0 ? {} : { remoteFacts: facts };
 }
 
 // src/cli/wait/reads.ts
@@ -111384,7 +111211,6 @@ function readOnce2({ store, root }, cwd, paths, sync, now, checks) {
     verdict,
     files: readNamedFiles(store, id, root, selection.files, result.daemon, now, hostLoad, reads2),
     result,
-    ...reads2.remoteFacts === void 0 ? {} : { remoteFacts: reads2.remoteFacts },
     sync: current2,
     snapshot: true
   };
@@ -127544,7 +127370,7 @@ var Daemon = class {
         policy: () => this.#policy,
         // Review 0.1.623 B2: the summary line in its own row, which no other note evicts.
         // Spec 026 D23.1 (row 026-52): the bound pool in its own row beside the summary.
-        note: (text3, topic, facts, laneDown) => topic === REMOTE_SUMMARY_TOPIC ? this.#remoteSummary(text3, "summary", facts) : topic === REMOTE_POOL_TOPIC ? this.#remoteSummary(text3, "pool") : this.#note(text3, void 0, void 0, topic, laneDown),
+        note: (text3, topic) => topic === REMOTE_SUMMARY_TOPIC ? this.#remoteSummary(text3) : topic === REMOTE_POOL_TOPIC ? this.#remoteSummary(text3, "pool") : this.#note(text3, void 0, void 0, topic),
         lastNote: (topic) => topic === REMOTE_SUMMARY_TOPIC ? readRemoteSummary(store, worktreeId) : topic === REMOTE_POOL_TOPIC ? readRemotePool(store, worktreeId) : readDaemonNotes(store, worktreeId).findLast((n) => n.topic === topic)?.text,
         log: this.#log,
         ...this.options.env === void 0 ? {} : { env: this.options.env },
@@ -128147,15 +127973,14 @@ var Daemon = class {
    * (task 001-255); `exitOf`, this daemon's incarnation, on its shutdown's
    * note, so status tells that it left from a death (review wave-13af B1).
    */
-  #note(text3, stopped2, exitOf2, topic, laneDown) {
+  #note(text3, stopped2, exitOf2, topic) {
     this.#log(text3);
     const revision = this.#loop?.scheduler.status().revision ?? null;
     const note = {
       text: text3,
       ...stopped2 === void 0 ? {} : { stopped: stopped2 },
       ...exitOf2 === void 0 ? {} : { exitOf: exitOf2 },
-      ...topic === void 0 ? {} : { topic },
-      ...laneDown === void 0 ? {} : { laneDown }
+      ...topic === void 0 ? {} : { topic }
     };
     writeNote(
       this.opened.store,
@@ -128196,14 +128021,11 @@ var Daemon = class {
    * D23.1 (row 026-52): `pool`, the bound pool's name in its row beside it
    * (`writeRemotePool`).
    */
-  #remoteSummary(text3, row2 = "summary", facts) {
+  #remoteSummary(text3, row2 = "summary") {
     if (text3 !== "" && row2 === "summary") this.#log(text3);
     try {
-      if (row2 === "summary") {
-        writeRemoteSummary(this.opened.store, this.opened.worktreeId, text3, facts);
-      } else {
-        writeRemotePool(this.opened.store, this.opened.worktreeId, text3);
-      }
+      const write5 = row2 === "summary" ? writeRemoteSummary : writeRemotePool;
+      write5(this.opened.store, this.opened.worktreeId, text3);
     } catch (error) {
       this.#log(`could not persist the remote's ${row2} (${text3}): ${String(error)}`);
     }
