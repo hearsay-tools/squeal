@@ -39,7 +39,6 @@ import { loaderCounts } from "./closure.js";
 import { tellCode } from "./code-deliver.js";
 import { codeSeenUpTo } from "./code-since.js";
 import type { CodeSource } from "./code-source.js";
-import { commitNews, tellCommit } from "./commit-told.js";
 import { payCounts } from "./counts-owed.js";
 import { type DeltaPlan, isBaselineEntry, planDelta, restrictPlan } from "./delta.js";
 import { type Boundary, type EditNotes, editNotes, editTold, tellEdits } from "./edits.js";
@@ -62,9 +61,12 @@ import { registerNow } from "./register.js";
 import { oweRegistration } from "./registration-owed.js";
 import { carried, heard, touched } from "./session-rows/at-tell.js";
 import {
+  NO_NEWS,
   NOTHING_GATED,
+  readNews,
   tellGated,
   tellHeard,
+  tellNews,
   tellSilent,
   tellSpoken,
 } from "./session-rows/tell-walk.js";
@@ -341,8 +343,8 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
       });
       // Row 019-16 (spec 019 D5 step 3): a commit report not yet told is news at a tool boundary,
       // and since row 019-38 (lessons Round 2 P8) at Stop too: once, with its hold or as news.
-      const commit = liveness ? commitNews(store, consumer) : undefined;
-      const news = tests || code !== null || lint !== null || commit !== undefined;
+      const news = lit === null ? NO_NEWS : readNews(lit);
+      const any = tests || code !== null || lint !== null || news.any;
       // Row 005-97: the live header is read once, and only when late may be said or news goes out.
       const live = once(() =>
         withTold(
@@ -358,7 +360,7 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
       const notes = ownNotes(store, consumer, states, {
         liveness,
         idle,
-        news,
+        news: any,
         boundary: boundary ? { at, header: live } : null,
       });
       // Row 005-97: late and caught up deliver by themselves; a new failure ends a late state.
@@ -366,7 +368,7 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
       const outcome = touched(store, consumer, {
         at,
         heardFrom,
-        delivered: news || told.speaks,
+        delivered: any || told.speaks,
         idle,
         stop,
         trim: selection.trim,
@@ -390,7 +392,7 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
       // Row 019-16 (spec 019 D6): the groups' lines follow the slow-tier line's rule.
       const groupsChanged = changedGroups(store, consumer, header.groupTiers);
       if (stop || groupsChanged.length > 0) tellGroupTiers(store, consumer, header.groupTiers);
-      if (commit !== undefined) tellCommit(store, consumer, commit);
+      const newsParts = tellNews(outcome, news);
       // Row 011-205: once, the counts a consumer that registered before the listing is owed.
       const countsOwed = payCounts(store, consumer, header);
       tellEdits(store, consumer, notes, {
@@ -420,7 +422,7 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
         ...gated.parts(header),
         ...(slowChanged ? { slowTierChanged: true as const } : {}),
         ...(groupsChanged.length > 0 ? { groupTiersChanged: groupsChanged } : {}),
-        ...(commit === undefined ? {} : { commitChanged: true as const }),
+        ...newsParts,
         ...countsOwed,
         // Row 005-93 (c): the news header counts the consumer's own test files; row 005-97: late.
         ...told.parts(sawEdit),

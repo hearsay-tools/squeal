@@ -85,6 +85,51 @@ export function tellGated(
   };
 }
 
+/** News probed before deciding whether the delivery speaks (`readNews`). */
+export interface News {
+  readonly any: boolean;
+  readonly items: ReadonlyMap<ListedRow, unknown>;
+}
+
+/** Result when a delivery carries no liveness or no news row has news. */
+export const NO_NEWS: News = {
+  any: false,
+  items: new Map(),
+};
+
+/** Probes every `news` row in list order, recording any silent marks at once. */
+export function readNews(at: Carried, rows: readonly ListedRow[] = SESSION_ROWS): News {
+  const items = new Map<ListedRow, unknown>();
+  for (const row of rows) {
+    if (!isSlotRow(row) || row.tell?.as !== "news") continue;
+    const result = row.tell.probe(at, () => readRow(at.store, at.consumer, row));
+    if (result === null) continue;
+    if ("silently" in result) {
+      writeRow(at.store, at.consumer, row, result.silently);
+    } else {
+      items.set(row, result.news);
+    }
+  }
+  return items.size === 0 ? NO_NEWS : { any: true, items };
+}
+
+/** Records probed `news` items and collects their delta parts in list order. */
+export function tellNews(
+  at: Spoken,
+  news: News,
+  rows: readonly ListedRow[] = SESSION_ROWS,
+): Partial<Delta> {
+  if (!news.any) return {};
+  let parts: Partial<Delta> = {};
+  for (const row of rows) {
+    if (!isSlotRow(row) || row.tell?.as !== "news" || !news.items.has(row)) continue;
+    const item = news.items.get(row);
+    writeRow(at.store, at.consumer, row, row.tell.next(item, at));
+    parts = { ...parts, ...row.tell.part(item) };
+  }
+  return parts;
+}
+
 /** Runs every `state` row's `silent` step in list order. */
 export function tellSilent(at: Silent, rows: readonly ListedRow[] = SESSION_ROWS): void {
   for (const row of rows) {

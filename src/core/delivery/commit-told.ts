@@ -38,6 +38,19 @@ export const commitToldRow = defineRow({
       header.commitLine === undefined
         ? KEEP
         : toldId(store, consumer.worktreeId, header.commitLine),
+  tell: {
+    as: "news",
+    probe: (at, told) => {
+      const line = readCommitLine(at.store, at.consumer.worktreeId);
+      if (line === undefined || told() === toldId(at.store, at.consumer.worktreeId, line)) {
+        return null;
+      }
+      const root = at.store.worktrees.get(at.consumer.worktreeId)?.root;
+      if (root !== undefined && groupTextsShown(readPolicy(root))) return { news: line };
+      return { silently: toldId(at.store, at.consumer.worktreeId, line) };
+    },
+    next: (line, at) => toldId(at.store, at.consumer.worktreeId, line),
+    part: () => ({ commitChanged: true as const }),
   },
 });
 
