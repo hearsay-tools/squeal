@@ -73253,7 +73253,7 @@ async function scan(context2, ledger, resumesRest2 = false) {
   const startPaths = started2 === null ? [] : [...unseen.pop() ?? []];
   return [...unseen, /* @__PURE__ */ new Set([...startPaths, ...keys.seededAtStart])];
 }
-async function baseline(context2, ledger, unseen = [], resumesRest2 = false, retry2) {
+async function baseline(context2, ledger, unseen = [], resumesRest2 = false, retry2, live) {
   const { store, keys, worktreeId, policy } = context2;
   const bound = runnerPartBound(context2);
   const failures = /* @__PURE__ */ new Map();
@@ -73349,23 +73349,22 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   if (lookupOnly2) ledger.checkpoints.finish("abandoned");
   const holds5 = lookupOnly2 && !resumesRest2;
   const handed = handover(context2, ledger, previousKeys, open8);
-  const changed2 = /* @__PURE__ */ new Set([...unseen.flatMap((paths) => [...paths]), ...handed.changed]);
-  const recent = new Set(handed.first);
-  const catchUp = new Set(handed.catchUp);
-  const direct2 = /* @__PURE__ */ new Set();
+  const changed2 = /* @__PURE__ */ new Set([
+    ...unseen.flatMap((paths) => [...paths]),
+    ...live ?? [],
+    ...handed.changed
+  ]);
+  const reach2 = {
+    recent: new Set(handed.first),
+    catchUp: new Set(handed.catchUp),
+    direct: /* @__PURE__ */ new Set()
+  };
+  const { recent, catchUp, direct: direct2 } = reach2;
   const missed = new Set(misses.map((file) => file.id));
-  for (const paths of unseen) {
-    const large = isCatchUp(context2, ledger, paths);
-    const reached = ledger.recentOf(paths);
-    const cut = holds5 || large || ![...reached].some((id) => missed.has(id)) ? null : await cutAtStart(context2, ledger, paths, bound);
-    for (const id of cut?.direct ?? []) direct2.add(id);
-    for (const id of cut?.reached ?? reached) {
-      const kept6 = !large && (cut === null || cut.kept === null || cut.kept.has(id));
-      (kept6 ? recent : catchUp).add(id);
-    }
-  }
+  for (const paths of unseen) await reachOf(context2, ledger, paths, holds5, missed, bound, reach2);
+  const edited = live === void 0 ? /* @__PURE__ */ new Set() : await reachOf(context2, ledger, live, false, missed, bound, reach2);
   for (const file of misses) {
-    const reached = resumesRest2 && (recent.has(file.id) || catchUp.has(file.id));
+    const reached = resumesRest2 ? recent.has(file.id) || catchUp.has(file.id) : edited.has(file.id);
     if (lookupOnly2 && !handed.pending.has(file.id) && !reached && !heldFails.has(file.id)) continue;
     const first3 = recent.has(file.id);
     const priority = priorityOf(file, changed2, direct2);
@@ -73383,6 +73382,18 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   for (const text3 of unmatchedInputNotes(keys.unmatchedInputs(testFiles3), testFiles3.length)) {
     if (!persisted.has(text3)) context2.note(text3);
   }
+}
+async function reachOf(context2, ledger, paths, holds5, missed, bound, reach2) {
+  const large = isCatchUp(context2, ledger, paths);
+  const recentOf = ledger.recentOf(paths);
+  const cut = holds5 || large || ![...recentOf].some((id) => missed.has(id)) ? null : await cutAtStart(context2, ledger, paths, bound);
+  for (const id of cut?.direct ?? []) reach2.direct.add(id);
+  const reached = new Set(cut?.reached ?? recentOf);
+  for (const id of reached) {
+    const kept6 = !large && (cut === null || cut.kept === null || cut.kept.has(id));
+    (kept6 ? reach2.recent : reach2.catchUp).add(id);
+  }
+  return reached;
 }
 function deferredStart(context2, ledger) {
   const { store, keys, worktreeId } = context2;
@@ -77264,11 +77275,12 @@ var init_runner_wake_open = __esm({
         this.leaseOwed.clear();
       }
       /** Runs the scheduler's baseline and clears unproven listing and gate debt. */
-      runBaseline(context2, ledger, extraChanges) {
-        return this.host.baseline(context2, ledger, extraChanges, () => {
+      runBaseline(context2, ledger, extraChanges, live = false) {
+        const ran = () => {
           this.listedUnproven = false;
           this.host.gate?.keyed(ALL_RUNNERS);
-        });
+        };
+        return this.host.baseline(context2, ledger, extraChanges, ran, live);
       }
       /**
        * Spec 026 D1.2: the start's keying, at start or at the install that
@@ -77454,7 +77466,7 @@ var init_runner_wake_open = __esm({
         }
         this.baselineOwed = false;
         const changed2 = this.host.work.forgetOwed();
-        await this.runBaseline(context2, ledger, changed2);
+        await this.runBaseline(context2, ledger, changed2, !this.keyingDeferred());
         return true;
       }
     };
@@ -79678,7 +79690,7 @@ var init_scheduler2 = __esm({
           awaitingInstall: () => this.#awaitingInstall,
           reinstalled: () => this.#reinstalled,
           policy: () => this.#context?.policy ?? this.options.policy,
-          baseline: (context2, ledger, extraChanges, ran) => this.#baseline(context2, ledger, extraChanges, ran),
+          baseline: (context2, ledger, extraChanges, ran, live) => this.#baseline(context2, ledger, extraChanges, ran, live === true),
           recovery: (match2) => this.#recovery(match2),
           track: (work) => this.#wakes.track(work),
           waitForCall: (answer4) => this.#wakes.waitFor({ for: "run" }, answer4),
@@ -79912,16 +79924,16 @@ var init_scheduler2 = __esm({
         void this.#wakes.track(check3);
       }
       /** The baseline, at start or at the install that ends a wait; the wait ends in the store with it. */
-      async #baseline(context2, ledger, extraChanges, ran) {
-        if (extraChanges !== void 0 && extraChanges.size > 0) {
-          this.#waitChanges.push(extraChanges);
-        }
+      async #baseline(context2, ledger, extraChanges, ran, live = false) {
+        const edits = extraChanges !== void 0 && extraChanges.size > 0 ? extraChanges : void 0;
+        if (edits !== void 0 && !live) this.#waitChanges.push(edits);
         stopWaiting(context2);
         const unseen = this.#waitChanges;
         this.#waitChanges = [];
         const waits2 = this.options.busyWaits;
         const retry2 = waits2 === void 0 ? void 0 : { sliceMs: this.options.busySliceMs, waits: waits2, stopped: () => this.#closed };
-        await baseline(context2, ledger, unseen, this.options.resumesRest === true, retry2);
+        const liveEdits = live ? edits : void 0;
+        await baseline(context2, ledger, unseen, this.options.resumesRest === true, retry2, liveEdits);
         ran();
       }
       /**
