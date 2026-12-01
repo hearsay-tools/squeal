@@ -100,6 +100,19 @@ function prune(store: Store, worktreeId: WorktreeId): void {
   );
 }
 
+/**
+ * What the parked registration keeps of `consumer`'s edit state: whether it was said the 001-224
+ * line, and (row 005-100) the revision its own count counts from. The end of a session reads the
+ * same two through `editsRow`'s `end.parks`; this reader stays for callers that ask outside an end.
+ */
+export function editsToPark(
+  store: Store,
+  consumer: Consumer,
+): { readonly said: boolean; readonly editsSince: RevisionNumber | null } {
+  const state = readState(store, consumer);
+  return { said: state?.said === true, editsSince: state?.since ?? null };
+}
+
 /** What a delivery says about the consumer's edits, and what saying it records. */
 export interface EditNotes {
   readonly sawEdit?: { readonly queued: number };

@@ -56,10 +56,15 @@ const CHECKS_PER_FILE = 10;
  * statement at session start and in `status`, two at Stop. Rows 021-43 and
  * 021-44: the code and lint stores' connections set the journal size limit,
  * and the lint store's its page cache and temporary store, as the main
- * store's do: one to four more statements per call that opens them.
+ * store's do: one to four more statements per call that opens them. Row
+ * 005-138 (the human, 2026-12-01): the end of a session clears every row it
+ * was told, ten more statements at session end for the six rows no end
+ * cleared before (each a presence read, or the row's write with its listing
+ * of the registered sessions), and a session start reads the test-command
+ * deny's row once to reset it.
  */
 const LIMITS: Readonly<Record<string, { readonly sql: number; readonly files: number }>> = {
-  "session-start": { sql: 187, files: 29 },
+  "session-start": { sql: 188, files: 29 },
   "user-prompt-submit": { sql: 117, files: 15 },
   "pre-tool-use (Edit)": { sql: 63, files: 12 },
   "post-tool-batch (Read)": { sql: 120, files: 14 },
@@ -68,7 +73,7 @@ const LIMITS: Readonly<Record<string, { readonly sql: number; readonly files: nu
   "waiter (-p)": { sql: 0, files: 4 },
   status: { sql: 71, files: 20 },
   "status --json": { sql: 71, files: 20 },
-  "session-end": { sql: 69, files: 15 },
+  "session-end": { sql: 79, files: 15 },
 };
 
 /** Each test's fixture, its daemons stopped and its files removed after the test. */
