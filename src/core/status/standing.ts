@@ -7,7 +7,7 @@ import { publishedBatches } from "../scheduler/promotions-row.js";
 import { type PublishedQuiet, publishedWaits } from "../scheduler/quiet.js";
 import { runnerPartBoundMs } from "../scheduler/runner-work-bound.js";
 import { groupView, laneFor, slowView } from "../scheduler/slow.js";
-import { type FileClass, fileClassOf, NO_STATES, type StatesTally } from "../state/file-class.js";
+import { type FileClass, NO_STATES, type StatesTally } from "../state/file-class.js";
 import { readHeaderOf } from "../state/header.js";
 import { readWorktreeStates } from "../store/status-reads.js";
 import type { ResolvedGroup } from "../types/check-groups.js";
@@ -28,7 +28,7 @@ import type { DaemonLiveness, StatusHeader, UnknownTestFile } from "../types/sta
 import type { Store } from "../types/store.js";
 import type { RunRecord, TestFileKeyRecord } from "../types/store-records.js";
 import type { FileAnswer, NamedVerdict, WorktreeReads } from "../types/verdict.js";
-import { fileAnswer } from "../verdict/decide.js";
+import { classFrom, fileAnswer } from "../verdict/decide.js";
 import { readHolds } from "./holds.js";
 import { claimantOf, liveStartedAt, openRuns, openRunsOf } from "./open-runs.js";
 import { overrunOf } from "./overrun-facts.js";
@@ -389,7 +389,7 @@ export function pauseOnlyIds(
     const id = testFileId(ref);
     const row = rows.get(id);
     const own = checks.get(id) ?? [];
-    if (fileClassOf(row, own) !== "pending") continue;
+    if (classFrom(row, own) !== "pending") continue;
     if (row?.pending === "running" || own.some((s) => s.pendingPhase === "running")) continue;
     const lane = laneFor(policy, ref, runnerLaneOf(policy, ref.project));
     const reason = queuedReason(store, worktreeId, ref, row?.key ?? null, lane, runs, policy, now);

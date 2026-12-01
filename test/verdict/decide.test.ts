@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { StatesTally } from "../../src/core/state/file-class.js";
+import type { FileClass, StatesTally } from "../../src/core/state/file-class.js";
+import type { KnownState } from "../../src/core/types/state.js";
 import type { TestFileKeyRecord } from "../../src/core/types/store-records.js";
 import type { FullReading, ReadEnd, Verdict } from "../../src/core/types/verdict.js";
 import {
   answersOf,
+  classFrom,
   codeOf,
   countsOf,
   fileAnswer,
@@ -17,6 +19,7 @@ import {
   A_R,
   file,
   keyRow,
+  knownState,
   pass,
   REV,
   reading,
@@ -79,6 +82,40 @@ describe("fileAnswer (row 011-476)", () => {
 
   it.each(rows)("%s", (_, row, checks, expected) => {
     expect(fileAnswer(row, checks)).toEqual(expected);
+  });
+});
+
+describe("classFrom (row 011-478)", () => {
+  const rows: [string, TestFileKeyRecord | undefined, readonly KnownState[], FileClass][] = [
+    ["current test without setup", A, [knownState("test", "current")], "current"],
+    ["stale test without setup", A, [knownState("test", "stale")], "stale"],
+    ["pending test without setup", A, [knownState("test", "pending")], "pending"],
+    ["empty own is unknown", A, [], "unknown"],
+    ["queued row with current test is pending", A_Q, [knownState("test", "current")], "pending"],
+    ["undefined row is unknown", undefined, [knownState("test", "current")], "unknown"],
+    [
+      "pending setup beside current test stays current",
+      A,
+      [knownState("test", "current"), knownState("setup", "pending", "fail")],
+      "current",
+    ],
+    [
+      "stale setup beside current test stays current",
+      A,
+      [knownState("test", "current"), knownState("setup", "stale", "fail")],
+      "current",
+    ],
+    [
+      "pending setup beside stale test stays stale",
+      A,
+      [knownState("test", "stale"), knownState("setup", "pending", "fail")],
+      "stale",
+    ],
+    ["only a current setup at path is unknown", A, [knownState("setup", "current")], "unknown"],
+  ];
+
+  it.each(rows)("%s", (_, row, own, expected) => {
+    expect(classFrom(row, own)).toBe(expected);
   });
 });
 

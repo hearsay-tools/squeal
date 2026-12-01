@@ -3,13 +3,13 @@ import { readPolicy } from "../core/daemon/policy.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import { groupView } from "../core/scheduler/slow.js";
 import { testFileOf } from "../core/state/derive.js";
-import { fileClassOf } from "../core/state/file-class.js";
 import { onRequestFiles } from "../core/state/groups.js";
 import type { WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { KnownState } from "../core/types/state.js";
 import type { StatusSnapshot } from "../core/types/status.js";
 import type { Store } from "../core/types/store.js";
+import { classFrom } from "../core/verdict/decide.js";
 
 /*
  * Row 011-426 (gh-293; 011 C6, C15): `status --wait` says when nothing left
@@ -110,7 +110,7 @@ export function onRequestGroupsOf(
     const unqueued =
       row !== undefined &&
       row.pending === null &&
-      fileClassOf(row, byFile.get(id) ?? []) !== "current";
+      classFrom(row, byFile.get(id) ?? []) !== "current";
     if (onRequest.has(id) || unqueued) names.add(view.of(ref).name);
   }
   return view.groups.map((group) => group.name).filter((name) => names.has(name));

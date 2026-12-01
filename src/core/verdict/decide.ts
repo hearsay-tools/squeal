@@ -1,5 +1,6 @@
-import { classOf, type FileClass, type StatesTally } from "../state/file-class.js";
+import { classOf, type FileClass, type StatesTally, tallyOf } from "../state/file-class.js";
 import type { CheckCounts } from "../status/checks.js";
+import type { KnownState } from "../types/state.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import type {
   Answers,
@@ -39,6 +40,17 @@ export function fileAnswer(
   if (state !== "current" && state !== "stale") return { state };
   const verdict = wordOf(checks);
   return verdict === undefined ? { state } : { state, verdict };
+}
+
+/**
+ * One test file's class from its key row and a list of `KnownState`s at its
+ * path; a global setup's state is never a test file's (design decision 3).
+ */
+export function classFrom(
+  row: TestFileKeyRecord | undefined,
+  own: readonly KnownState[],
+): FileClass {
+  return fileAnswer(row, tallyOf(own.filter((s) => s.check.kind !== "setup"))).state;
 }
 
 /** `fail` with a failing check, else `pass` with a passing one, else `skip` with a skipped one. */

@@ -1,8 +1,14 @@
 import { testFileId } from "../../src/core/keys/reverse-index.js";
 import type { StatesTally } from "../../src/core/state/file-class.js";
+import type { CheckId } from "../../src/core/types/check.js";
 import type { RevisionNumber, WorktreeId } from "../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
-import type { PendingPhase } from "../../src/core/types/state.js";
+import type {
+  KnownOutcome,
+  KnownState,
+  PendingPhase,
+  Validity,
+} from "../../src/core/types/state.js";
 import type { TestFileKeyRecord } from "../../src/core/types/store-records.js";
 import type { FileRead, FullReading, ReadEnd } from "../../src/core/types/verdict.js";
 
@@ -79,3 +85,25 @@ export const A = keyRow("a.test.ts");
 export const A_Q = keyRow("a.test.ts", { pending: "queued" });
 export const A_R = keyRow("a.test.ts", { pending: "running" });
 export const A_NO_KEY = keyRow("a.test.ts", { key: null });
+
+export const knownState = (
+  kind: CheckId["kind"],
+  validity: Validity,
+  outcome: KnownOutcome = "pass",
+): KnownState => ({
+  worktreeId: WT,
+  check:
+    kind === "test"
+      ? { kind: "test", project: "", testPath: "a.test.ts", fullName: "works" }
+      : { kind, project: "", testPath: "a.test.ts" },
+  outcome,
+  validity,
+  pendingPhase: validity === "pending" ? "queued" : null,
+  observedAt: validity === "unknown" ? null : REV,
+  commit: "0000000",
+  origin: validity === "current" ? { kind: "own" } : null,
+  durationMs: null,
+  location: null,
+  summary: null,
+  fingerprint: null,
+});
