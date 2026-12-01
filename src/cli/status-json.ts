@@ -1,4 +1,5 @@
 import type { NotRunReason } from "../core/types/not-run.js";
+import type { DaemonNote } from "../core/types/scheduler.js";
 import type { OutstandingGroup } from "../core/types/standing.js";
 import type { StatusResult, StatusSnapshot } from "../core/types/status.js";
 
@@ -6,11 +7,12 @@ import type { StatusResult, StatusSnapshot } from "../core/types/status.js";
  * Row 026-74 (spec 026, research/not-run-reasons.md decision 6): the snapshot's
  * JSON form leaves every `notRun` member out so `status --json`,
  * `status --wait --json` and `status <path> --json` print byte for byte what
- * they printed before row 026-74. Exposing those members in `--json` is
+ * they printed before row 026-74. Row 026-82 leaves `laneDown` out of
+ * `daemonNotes` for the same reason. Exposing those members in `--json` is
  * proposed row 026-75; deleting this leave-out is that row's whole edit.
  */
 
-/** `result` in the JSON form `status --json` prints: every `notRun` member omitted (proposed row 026-75). */
+/** `result` in the JSON form `status --json` prints: every `notRun` and `laneDown` member omitted. */
 export function statusSnapshotJson(result: StatusSnapshot): StatusSnapshot;
 export function statusSnapshotJson(result: StatusResult): StatusResult;
 export function statusSnapshotJson(result: StatusResult): StatusResult {
@@ -18,7 +20,7 @@ export function statusSnapshotJson(result: StatusResult): StatusResult {
   const { listingFailedNotRun: _listingFailedNotRun, ...rest } = result;
   return {
     ...rest,
-    daemonNotes: rest.daemonNotes.map(omitNotRun),
+    daemonNotes: rest.daemonNotes.map(omitNoteValues),
     ...(rest.unknownTestFiles === undefined
       ? {}
       : {
@@ -31,6 +33,12 @@ export function statusSnapshotJson(result: StatusResult): StatusResult {
       ? {}
       : { outstanding: rest.outstanding.map(omitGroupNotRun) }),
   };
+}
+
+function omitNoteValues(note: DaemonNote): DaemonNote {
+  if (note.notRun === undefined && note.laneDown === undefined) return note;
+  const { notRun: _notRun, laneDown: _laneDown, ...rest } = note;
+  return rest;
 }
 
 function omitNotRun<T extends { readonly notRun?: NotRunReason | null }>(item: T): T {

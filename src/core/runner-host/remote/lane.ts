@@ -22,6 +22,7 @@ import type {
   RunOptions,
   RunReport,
 } from "../../types/runner.js";
+import type { LaneDown } from "../../types/scheduler.js";
 import { runnerHostGone } from "../proxy.js";
 import { ADMIT_EVERY_MS, admitRun, cancelledFirst, cancelOf } from "./admission.js";
 import { createBlobCache, createInstalledFingerprintCache } from "./blob-cache.js";
@@ -243,7 +244,7 @@ export interface RemoteLaneOptions {
   /** The line that names the files a remote failed as not a Git repository. Absent: `status`. */
   readonly repository?: (text: string) => void;
   /** The lane's one status line, which replaces the last (D17); `report` changed with it. */
-  readonly status: (text: string) => void;
+  readonly status: (text: string, laneDown?: LaneDown) => void;
   readonly log: (text: string) => void;
   readonly now?: () => number;
   /** Waits before each reconnect after a loss; the last repeats. */
@@ -481,11 +482,20 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   };
   const tell = () => {
     if (state.kind !== "down") return;
-    const then = options.whenLost === "local" ? "running here" : `${notRun} files not run`;
+    const local = options.whenLost === "local";
+    const then = local ? "running here" : `${notRun} files not run`;
+    const since = state.refused ? null : new Date(state.since).toISOString();
     options.status(
       state.refused
         ? `remote ${target} refused: ${why}; ${then}`
-        : `remote ${target} unreachable since ${new Date(state.since).toISOString()} (${why}); ${then}`,
+        : `remote ${target} unreachable since ${since} (${why}); ${then}`,
+      {
+        remote: target,
+        state: state.refused ? "refused" : "unreachable",
+        why,
+        since,
+        whenLost: local ? "local" : "not-run",
+      },
     );
   };
   const connect = () => {

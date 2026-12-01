@@ -8,7 +8,7 @@ import {
 } from "../runner-host/remote/summary.js";
 import type { WorktreeId } from "../types/common.js";
 import type { NotRunReason } from "../types/not-run.js";
-import type { DaemonNote } from "../types/scheduler.js";
+import type { DaemonNote, LaneDown } from "../types/scheduler.js";
 import type { DaemonLiveness, StatusHeader, StatusSnapshot } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 
@@ -128,15 +128,28 @@ export function writeRemotePool(
 export function remoteOf(
   store: Pick<Store, "meta">,
   worktreeId: WorktreeId,
+  facts?: RemoteFacts | null,
 ): { remote?: string; remoteState?: "dormant"; remotePool?: string } {
-  const facts = readRemoteFacts(store, worktreeId);
-  if (facts === undefined) return {};
-  const pool = facts.pool ?? readRemotePool(store, worktreeId);
+  const resolved = facts === undefined ? readRemoteFacts(store, worktreeId) : facts;
+  if (resolved === undefined || resolved === null) return {};
+  const pool = resolved.pool ?? readRemotePool(store, worktreeId);
   return {
-    remote: facts.line,
-    ...(facts.dormant ? { remoteState: "dormant" as const } : {}),
+    remote: resolved.line,
+    ...(resolved.dormant ? { remoteState: "dormant" as const } : {}),
     ...(pool === undefined ? {} : { remotePool: pool }),
   };
+}
+
+/** Row 026-82: `remoteOf`'s fields and the `RemoteFacts` it read, from one store lookup. */
+export function remoteSnapshot(
+  store: Pick<Store, "meta">,
+  worktreeId: WorktreeId,
+): {
+  readonly fields: { remote?: string; remoteState?: "dormant"; remotePool?: string };
+  readonly facts: RemoteFacts | undefined;
+} {
+  const facts = readRemoteFacts(store, worktreeId);
+  return { fields: remoteOf(store, worktreeId, facts ?? null), facts };
 }
 
 /** Stored facts (preferred), or a bare summary line (resolved through `storedFacts`). */
@@ -229,34 +242,56 @@ export function readStatusDaemonNotes(store: Store, worktreeId: WorktreeId): rea
   // One read of the row (review 0.1.684: a second read took status over its SQL budget).
   const raw = store.meta.get(worktreeMetaKey("notes", worktreeId));
   const notes = readDaemonNotes({ meta: { get: () => raw } }, worktreeId);
-  const reasons = storedNoteReasons(raw);
-  if (reasons.size === 0) return notes;
+  const extras = storedNoteExtras(raw);
+  if (extras.size === 0) return notes;
   return notes.map((note) => {
-    const notRun = reasons.get(noteId(note.at, note.topic, note.text));
-    return notRun === undefined ? note : { ...note, notRun };
+    const extra = extras.get(noteId(note.at, note.topic, note.text));
+    return extra === undefined ? note : { ...note, ...extra };
   });
 }
 
-/** The not-run reason of each stored note that has one, by the note's time, topic and text. */
-function storedNoteReasons(raw: unknown): Map<string, NotRunReason> {
-  const reasons = new Map<string, NotRunReason>();
-  if (typeof raw !== "string") return reasons;
+type StoredNoteExtra = {
+  readonly notRun?: NotRunReason;
+  readonly laneDown?: LaneDown;
+};
+
+/** The stored `notRun` and `laneDown` values of each note that has one, by time, topic and text. */
+function storedNoteExtras(raw: unknown): Map<string, StoredNoteExtra> {
+  const extras = new Map<string, StoredNoteExtra>();
+  if (typeof raw !== "string") return extras;
   let list: unknown;
   try {
     list = JSON.parse(raw);
   } catch {
-    return reasons;
+    return extras;
   }
-  if (!Array.isArray(list)) return reasons;
+  if (!Array.isArray(list)) return extras;
   for (const item of list) {
     if (typeof item !== "object" || item === null) continue;
-    const { at, topic, text, notRun } = item as Record<string, unknown>;
+    const { at, topic, text, notRun, laneDown } = item as Record<string, unknown>;
     // A failed listing's note of a release before 0.1.684 holds its reason as a sentence.
     const listing = typeof text === "string" && text.startsWith(LISTING_FAILED);
     const reason = storedNotRun(notRun, listing ? text.slice(LISTING_FAILED.length) : "");
-    if (reason !== undefined) reasons.set(noteId(at, topic, text), reason);
+    const down = laneDownOf(laneDown);
+    if (reason !== undefined || down !== undefined) {
+      extras.set(noteId(at, topic, text), {
+        ...(reason === undefined ? {} : { notRun: reason }),
+        ...(down === undefined ? {} : { laneDown: down }),
+      });
+    }
   }
-  return reasons;
+  return extras;
+}
+
+/** Row 026-82: validates a stored `laneDown` object; malformed values are ignored. */
+function laneDownOf(value: unknown): LaneDown | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { remote, state, why, since, whenLost } = value as Record<string, unknown>;
+  if (typeof remote !== "string" || typeof why !== "string") return undefined;
+  if (state !== "unreachable" && state !== "refused") return undefined;
+  if (since !== null && typeof since !== "string") return undefined;
+  if (whenLost !== "local" && whenLost !== "not-run") return undefined;
+  return { remote, state, why, since, whenLost };
 }
 
 function noteId(at: unknown, topic: unknown, text: unknown): string {

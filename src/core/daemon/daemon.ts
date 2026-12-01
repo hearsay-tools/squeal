@@ -62,7 +62,7 @@ import { DEFAULT_POLICY } from "../types/policy.js";
 import type { RunnerAdapter } from "../types/runner.js";
 import { BESIDE_LANE_PREFIX, SLOW_LANE_PREFIX } from "../types/runner.js";
 import { listedKinds, projectsOf } from "../types/runner-kinds.js";
-import type { NarrowRunOptions, StoppedProcesses } from "../types/scheduler.js";
+import type { LaneDown, NarrowRunOptions, StoppedProcesses } from "../types/scheduler.js";
 import { markScanned } from "./bootstrapped.js";
 import { DaemonWrites, SHUTDOWN_WRITE_MS, within } from "./busy-writes.js";
 import {
@@ -1097,12 +1097,12 @@ class Daemon {
         policy: () => this.#policy,
         // Review 0.1.623 B2: the summary line in its own row, which no other note evicts.
         // Spec 026 D23.1 (row 026-52): the bound pool in its own row beside the summary.
-        note: (text, topic, facts) =>
+        note: (text, topic, facts, laneDown) =>
           topic === REMOTE_SUMMARY_TOPIC
             ? this.#remoteSummary(text, "summary", facts)
             : topic === REMOTE_POOL_TOPIC
               ? this.#remoteSummary(text, "pool")
-              : this.#note(text, undefined, undefined, topic),
+              : this.#note(text, undefined, undefined, topic, laneDown),
         lastNote: (topic) =>
           topic === REMOTE_SUMMARY_TOPIC
             ? readRemoteSummary(store, worktreeId)
@@ -1813,7 +1813,13 @@ class Daemon {
    * (task 001-255); `exitOf`, this daemon's incarnation, on its shutdown's
    * note, so status tells that it left from a death (review wave-13af B1).
    */
-  #note(text: string, stopped?: StoppedProcesses, exitOf?: string, topic?: string): void {
+  #note(
+    text: string,
+    stopped?: StoppedProcesses,
+    exitOf?: string,
+    topic?: string,
+    laneDown?: LaneDown,
+  ): void {
     this.#log(text);
     const revision = this.#loop?.scheduler.status().revision ?? null;
     const note = {
@@ -1821,6 +1827,7 @@ class Daemon {
       ...(stopped === undefined ? {} : { stopped }),
       ...(exitOf === undefined ? {} : { exitOf }),
       ...(topic === undefined ? {} : { topic }),
+      ...(laneDown === undefined ? {} : { laneDown }),
     };
     writeNote(
       this.opened.store,

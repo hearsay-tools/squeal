@@ -13,6 +13,7 @@ import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
 import type { Policy } from "../../types/policy.js";
 import { BESIDE_LANE_PREFIX, isSlowLane, type RunnerAdapter } from "../../types/runner.js";
 import { RUNNER_KINDS } from "../../types/runner-kinds.js";
+import type { LaneDown } from "../../types/scheduler.js";
 import type { MetaRepo } from "../../types/store.js";
 import type { RunnerHostLaunch } from "../channel.js";
 import type { HostAdapterOptions, HostPolicy } from "../protocol.js";
@@ -128,7 +129,7 @@ export interface DaemonRemoteOptions {
   /** The daemon's own launch: its CLI names the bundle a remote gets. */
   readonly launch: RunnerHostLaunch | undefined;
   readonly policy: () => Policy;
-  readonly note: (text: string, topic: string, facts?: RemoteFacts) => void;
+  readonly note: (text: string, topic: string, facts?: RemoteFacts, laneDown?: LaneDown) => void;
   /** The newest note of `topic`, so an unchanged one is not written again. */
   readonly lastNote: (topic: string) => string | undefined;
   readonly log: (text: string) => void;
@@ -309,8 +310,8 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
 
 /** The note writer of `options`: a line the same as the topic's last is not written again. */
 function sayOf(options: DaemonRemoteOptions): Say {
-  return (text, topic = REMOTE_TOPIC, facts) => {
-    if (options.lastNote(topic) !== text) options.note(text, topic, facts);
+  return (text, topic = REMOTE_TOPIC, facts, laneDown) => {
+    if (options.lastNote(topic) !== text) options.note(text, topic, facts, laneDown);
   };
 }
 
@@ -356,7 +357,7 @@ function legacyRemote(
 }
 
 /** A note writer: `topic` defaults to the runner's own lane's. */
-type Say = (text: string, topic?: string, facts?: RemoteFacts) => void;
+type Say = (text: string, topic?: string, facts?: RemoteFacts, laneDown?: LaneDown) => void;
 
 /** Spec 028 D7.4: no check group selects an ungrouped runner (Jest), so its keying is never deferred. */
 function eagerRunner(options: DaemonRemoteOptions, runner: RemoteRunner): boolean {
@@ -501,8 +502,8 @@ export function poolRemote(context: PoolContext): PoolRemote {
         ...(context.poolFull === undefined ? {} : { poolFull: context.poolFull }),
         // D14.2: no lane connects while the remote is dormant; the wake connects those that would.
         eager: !lazy && !dormancy.dormant(),
-        status: (text) => {
-          say(text, topic);
+        status: (text, laneDown) => {
+          say(text, topic, undefined, laneDown);
           if (counted) summarize();
         },
         repository: (text) => say(`remote ${target}: ${text}`, REMOTE_REPOSITORY_TOPIC),
@@ -574,7 +575,7 @@ interface LaneContext {
   /** D20.8: why the pool is full now; absent, never full. */
   readonly poolFull?: RemoteLaneOptions["poolFull"];
   readonly eager: boolean;
-  readonly status: (text: string) => void;
+  readonly status: (text: string, laneDown?: LaneDown) => void;
   readonly repository: (text: string) => void;
   /** Spec 026 D13.2: the files kept here for a command the remote lacks. */
   readonly commands: (text: string) => void;

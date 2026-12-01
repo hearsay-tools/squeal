@@ -122,6 +122,22 @@ export interface DaemonNote {
    * notes and in notes written before row 026-79.
    */
   readonly notRun?: NotRunReason | null;
+  /**
+   * Row 026-82 (card 1, slice 2): a remote lane's down or refused state,
+   * written beside `text` so outage diagnostics read the value instead of
+   * parsing the text. Absent on other notes and on notes written before row
+   * 026-82; left out of `status --json`.
+   */
+  readonly laneDown?: LaneDown;
+}
+
+/** Row 026-82: a remote lane's down or refused state, stored beside its status note's text. */
+export interface LaneDown {
+  readonly remote: string;
+  readonly state: "unreachable" | "refused";
+  readonly why: string;
+  readonly since: string | null;
+  readonly whenLost: "local" | "not-run";
 }
 
 /** The processes one stop stopped (`describe` in `src/core/daemon/terminate.ts`). */
