@@ -1,3 +1,4 @@
+import { defineOwnRow } from "../delivery/session-rows/row.js";
 import { isRecord } from "../fs/json.js";
 import { testFileId } from "../keys/reverse-index.js";
 import type { CheckId } from "../types/check.js";
@@ -25,6 +26,12 @@ import { checkIdentity, testFileOf } from "./derive.js";
 export function registeredKeysMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("registeredKeys", worktreeId);
 }
+
+export const registeredKeysRow = defineOwnRow({
+  name: "registeredKeys",
+  key: registeredKeysMetaKey,
+  holds: (store, worktreeId, slotName) => Object.hasOwn(read(store, worktreeId).slots, slotName),
+});
 
 /** Each `testFileId` to the key the file had. */
 type Keys = Record<string, CheckKey>;
