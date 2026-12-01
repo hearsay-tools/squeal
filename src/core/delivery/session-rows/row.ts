@@ -23,7 +23,7 @@ export type Next<V> = V | typeof CLEAR | typeof KEEP;
 /** One step for a row at moment `At`; `current` reads the slot only when called. */
 export type Step<At, V> = (at: At, current: () => V) => Next<V>;
 
-export interface SessionRow<V, C = never, N extends SessionRowName = SessionRowName> {
+export interface SessionRow<V, C = unknown, N extends SessionRowName = SessionRowName> {
   readonly name: N;
   readonly key: (worktreeId: WorktreeId) => string;
   readonly parse: (stored: unknown) => V;
@@ -47,7 +47,7 @@ export interface OwnRow<N extends SessionRowName = SessionRowName> {
 }
 
 /** Checks a slot row declaration where it is written while preserving its literal `name`. */
-export function defineRow<V, C = never, const N extends SessionRowName = SessionRowName>(
+export function defineRow<V, C = unknown, const N extends SessionRowName = SessionRowName>(
   row: SessionRow<V, C, N>,
 ): SessionRow<V, C, N> {
   return row;
