@@ -85,7 +85,7 @@ describe("store trace: tool boundary own-edit lifecycle (row 005-131)", () => {
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | meta.get registered | revisions.range | meta.get refined
-        testFileKeys.list | meta.get rekeyed | meta.get editsLate | worktrees.get | meta.get daemonExit | meta.get notes
+        testFileKeys.list | meta.get rekeyed | worktrees.get | meta.get editsLate | worktrees.get | meta.get daemonExit | meta.get notes
         meta.get daemonHandoffShort | meta.get feedDelivered | revisions.get | meta.get editTimings | results.newestForTestFile
         consumers.touch | knownStates.list | meta.get revisionTold | worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
         meta.get headMove | meta.get refined | meta.get awaitingInstall | checkpoints.lastCompletedFull | checkpoints.lastCompleted
@@ -137,7 +137,7 @@ describe("store trace: tool boundary own-edit lifecycle (row 005-131)", () => {
         meta.get livenessTold | worktrees.get | meta.get daemonExit | meta.get notes | meta.get daemonHandoffShort
         worktrees.get | meta.get mergeHold | meta.get commandHold | meta.get holdTold
         meta.get commitReports | meta.get edits | revisions.latest | meta.get registered | revisions.range | meta.get refined
-        testFileKeys.list | meta.get rekeyed | meta.get editsLate | worktrees.get | meta.get daemonExit | meta.get notes
+        testFileKeys.list | meta.get rekeyed | worktrees.get | meta.get editsLate | worktrees.get | meta.get daemonExit | meta.get notes
         meta.get daemonHandoffShort | meta.get feedDelivered | revisions.get | meta.get editTimings | results.newestForTestFile
         meta.get editTimings | worktrees.get | meta.get yields
         knownStates.list | meta.get revisionTold | worktrees.get | runs.inFlight | testFileKeys.list | revisions.latest
