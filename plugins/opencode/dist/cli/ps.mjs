@@ -2799,6 +2799,7 @@ import { basename as basename5, dirname as dirname11, isAbsolute as isAbsolute7,
 import { readFileSync as readFileSync11, readlinkSync as readlinkSync2 } from "node:fs";
 
 // src/core/delivery/session-rows/row.ts
+var CLEAR = /* @__PURE__ */ Symbol("session-row:clear");
 function defineRow(row2) {
   return row2;
 }
@@ -2842,7 +2843,13 @@ var harnessProcessRow = defineRow({
   key: harnessMetaKey,
   parse: (stored) => toHarness(stored) ?? null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "closing",
+    next: ({ delivery }) => delivery.harnessProcess?.() ?? CLEAR
+  },
+  tell: { as: "outside", writer: "registration" }
 });
 function toHarness(value) {
   if (!isRecord(value)) return void 0;

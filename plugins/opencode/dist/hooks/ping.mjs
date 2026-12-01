@@ -2,13 +2,19 @@ import { createRequire as __squealCreateRequire } from "node:module";
 const require = __squealCreateRequire(import.meta.url);
 
 // src/harness/opencode/bridge.ts
-import { readFileSync as readFileSync8 } from "node:fs";
+import { readFileSync as readFileSync10 } from "node:fs";
 import { fileURLToPath } from "node:url";
+
+// src/core/daemon/policy.ts
+import { join } from "node:path";
 
 // src/core/fs/json.ts
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+// src/core/types/scheduler.ts
+var MAX_PERSISTED_NOTES = 20;
 
 // src/core/types/store.ts
 var WORKTREE_META_ROWS = {
@@ -104,6 +110,50 @@ var WORKTREE_META_ROWS = {
 };
 function worktreeMetaKey(row, worktreeId) {
   return `${WORKTREE_META_ROWS[row].prefix}${worktreeId}`;
+}
+
+// src/core/notes.ts
+function notesMetaKey(worktreeId) {
+  return worktreeMetaKey("notes", worktreeId);
+}
+function readDaemonNotes(store, worktreeId) {
+  const notes = parseList(store.meta.get(notesMetaKey(worktreeId))).flatMap(toNote).slice(-MAX_PERSISTED_NOTES);
+  const latest = /* @__PURE__ */ new Map();
+  for (const note of notes) if (note.topic !== void 0) latest.set(note.topic, note);
+  return notes.filter((note) => note.topic === void 0 || latest.get(note.topic) === note);
+}
+function parseList(raw) {
+  if (typeof raw !== "string") return [];
+  try {
+    const value = JSON.parse(raw);
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+function toNote(item) {
+  if (typeof item !== "object" || item === null) return [];
+  const { at, revision, text } = item;
+  if (typeof at !== "number" || typeof text !== "string") return [];
+  if (revision !== null && typeof revision !== "number") return [];
+  const { stopped: rawStopped, exitOf, topic } = item;
+  const stopped = stoppedOf(rawStopped);
+  return [
+    {
+      at,
+      revision,
+      text,
+      ...stopped === void 0 ? {} : { stopped },
+      ...typeof exitOf === "string" ? { exitOf } : {},
+      ...typeof topic === "string" ? { topic } : {}
+    }
+  ];
+}
+function stoppedOf(value) {
+  if (typeof value !== "object" || value === null) return void 0;
+  const { what, commands: commands2 } = value;
+  if (typeof what !== "string" || !Array.isArray(commands2)) return void 0;
+  return commands2.every((c) => typeof c === "string") ? { what, commands: commands2 } : void 0;
 }
 
 // src/core/keys/glob.ts
@@ -210,11 +260,71 @@ var RUNNER_KINDS = {
   jest: { key: "jest", grouped: false, name: "Jest", focuses: false }
 };
 var KINDS = ["vitest", "node-test", "pytest", "jest"];
+function listedKinds(policy) {
+  const kinds = [];
+  for (const kind of KINDS) {
+    if (kind === "vitest") continue;
+    if ((policy[RUNNER_KINDS[kind].key]?.length ?? 0) > 0) kinds.push(kind);
+  }
+  return kinds;
+}
+function projectsOf(policy, kind) {
+  return policy[RUNNER_KINDS[kind].key];
+}
 
 // src/core/daemon/check-groups.ts
 var CHECK_MOMENTS = ["edit", "pause", "stop", "commit", "manual"];
 var CHECK_RUNNERS = ["vitest", "nodeTest", "pytest"];
 var DEFAULT_GROUP_NAMES = ["tests", "slow"];
+var NO_LIMITS = {
+  maxParallel: null,
+  maxWorkers: null,
+  priority: "normal",
+  deferUnderLoad: null
+};
+function defaultGroups(policy) {
+  const { slow, stop } = policy;
+  const slowProjects = listedKinds(policy).flatMap((kind) => {
+    if (kind === "jest") return [];
+    const runner = RUNNER_KINDS[kind].key;
+    return projectsOf(policy, kind).filter((p) => p.slow === true).map((p) => ({ runner, name: p.name }));
+  });
+  const marked = (isSlow) => ({
+    kind: "marked",
+    slow: isSlow,
+    include: slow.include,
+    projects: slowProjects
+  });
+  const continuous = slow.trigger === "continuous";
+  const slowAt = continuous ? "edit" : stop.requireSlowSuite ? "stop" : "pause";
+  return [
+    {
+      name: "tests",
+      index: null,
+      at: "edit",
+      stopRequires: false,
+      after: [],
+      quietMs: 0,
+      limits: NO_LIMITS,
+      select: marked(false)
+    },
+    {
+      name: "slow",
+      index: null,
+      at: slowAt,
+      stopRequires: stop.requireSlowSuite,
+      after: ["tests"],
+      quietMs: continuous ? slow.quietMs : 0,
+      limits: {
+        maxParallel: slow.maxParallel,
+        maxWorkers: slow.maxWorkers,
+        priority: "low",
+        deferUnderLoad: { maxLoadPerCpu: slow.maxLoadPerCpu, maxDeferMs: slow.maxDeferMs }
+      },
+      select: marked(true)
+    }
+  ];
+}
 
 // src/core/fs/compare.ts
 function compare(a, b) {
@@ -282,6 +392,9 @@ var DEFAULT_POLICY = {
   remote: { allowed: true, needsRepository: [], alwaysLocal: [], setup: null }
 };
 
+// src/core/daemon/config-file.ts
+import { readFileSync } from "node:fs";
+
 // src/core/fs/errors.ts
 function isMissing(error) {
   const code = error?.code;
@@ -290,6 +403,80 @@ function isMissing(error) {
 
 // src/core/daemon/config-file.ts
 var positiveInteger = (v) => Number.isInteger(v) && v > 0 ? null : "a positive integer";
+var lastLoads = /* @__PURE__ */ new WeakMap();
+function loadConfigFile(path, shape, defaults) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if (!isMissing(error)) {
+      return { value: defaults, problems: [`could not be read: ${String(error)}`], unparsed: true };
+    }
+    text = null;
+  }
+  let byPath = lastLoads.get(shape);
+  const last = byPath?.get(path);
+  if (last !== void 0 && last.text === text && last.defaults === defaults) {
+    return last.loaded;
+  }
+  const loaded = text === null ? { value: defaults, problems: [] } : parse(text, shape, defaults);
+  if (byPath === void 0) {
+    byPath = /* @__PURE__ */ new Map();
+    lastLoads.set(shape, byPath);
+  }
+  byPath.set(path, { text, defaults, loaded });
+  return loaded;
+}
+function parse(text, shape, defaults) {
+  let parsed2;
+  try {
+    parsed2 = JSON.parse(text);
+  } catch (error) {
+    const problem = `not valid JSON (${error.message})`;
+    return { value: defaults, problems: [problem], unparsed: true };
+  }
+  if (!isRecord(parsed2)) {
+    const got = Array.isArray(parsed2) ? "an array" : JSON.stringify(parsed2);
+    return { value: defaults, problems: [`must be a JSON object, got ${got}`], unparsed: true };
+  }
+  const problems = [];
+  const unknownKeys = [];
+  const merged = merge(shape, defaults, parsed2, "", { problems, unknownKeys });
+  return {
+    value: merged,
+    problems,
+    ...unknownKeys.length === 0 ? {} : { unknownKeys }
+  };
+}
+function merge(shape, defaults, given, prefix, found2) {
+  const { problems } = found2;
+  const result = { ...defaults };
+  for (const [key, value] of Object.entries(given)) {
+    const path = `${prefix}${key}`;
+    const rule = Object.hasOwn(shape, key) ? shape[key] : void 0;
+    if (rule === void 0) {
+      problems.push(unknownKey(path));
+      found2.unknownKeys.push(path);
+    } else if (typeof rule === "function") {
+      const expected = rule(value);
+      if (expected === null) result[key] = value;
+      else if (typeof expected === "object" && "kept" in expected) {
+        result[key] = expected.kept;
+        problems.push(...expected.problems);
+      } else if (typeof expected === "object") problems.push(`"${path}" ${expected.problem}`);
+      else problems.push(`"${path}" must be ${expected}, got ${JSON.stringify(value)}`);
+    } else if (!isRecord(value)) {
+      problems.push(`"${path}" must be an object, got ${JSON.stringify(value)}`);
+    } else {
+      const nested = defaults[key] ?? {};
+      result[key] = merge(rule, nested, value, `${path}.`, found2);
+    }
+  }
+  return result;
+}
+function unknownKey(path) {
+  return `unknown key "${path}"`;
+}
 
 // src/core/daemon/host-idle.ts
 var GIB = 2 ** 30;
@@ -513,6 +700,75 @@ function leftOut(entry) {
   return typeof entry.name === "string" && NAME.test(entry.name) ? `group "${entry.name}" is left out` : "it is left out";
 }
 
+// src/core/daemon/policy-checks-settle.ts
+function settleChecks(policy) {
+  const why = /* @__PURE__ */ new Map();
+  for (const group of policy.checks) {
+    const problem = keyProblem(policy, group);
+    if (problem !== null) why.set(group, problem);
+  }
+  const defaults = new Map(defaultGroups(policy).map((group) => [group.name, group.at]));
+  for (let changed = true; changed; ) {
+    const alive = policy.checks.filter((group) => !why.has(group));
+    const byName = new Map(alive.map((group) => [group.name, group]));
+    const found2 = /* @__PURE__ */ new Map();
+    for (const group of alive) {
+      const problem = afterProblem(group, byName, defaults, policy.checks) ?? cycleOf(group, byName);
+      if (problem !== null) found2.set(group, problem);
+    }
+    for (const [group, problem] of found2) why.set(group, problem);
+    changed = found2.size > 0;
+  }
+  return {
+    checks: policy.checks.filter((group) => !why.has(group)),
+    problems: policy.checks.flatMap((group) => {
+      const problem = why.get(group);
+      return problem === void 0 ? [] : [`"checks" group "${group.name}": ${problem}; it is left out`];
+    })
+  };
+}
+function keyProblem(policy, group) {
+  if ("lint" in group) {
+    if (group.lint === true) return null;
+    const missing = group.lint.find((tool) => !policy.lint.tools.includes(tool));
+    return missing === void 0 ? null : `"lint" names "${missing}", which "lint.tools" does not run`;
+  }
+  if (group.project === void 0 || group.runner === "vitest") return null;
+  const kind = KINDS.find((k) => k !== "vitest" && RUNNER_KINDS[k].key === group.runner);
+  if (kind === void 0 || kind === "vitest") return null;
+  const projects = projectsOf(policy, kind);
+  return projects.some((project) => project.name === group.project) ? null : `"project" names no ${group.runner} project "${group.project}"`;
+}
+function afterProblem(group, byName, defaults, all) {
+  for (const name2 of group.after ?? []) {
+    const named2 = byName.get(name2);
+    if (named2 !== void 0 && "lint" in named2) {
+      return `"after" names "${name2}", a lint group; a group follows test groups only`;
+    }
+    const at = named2?.at ?? defaults.get(name2);
+    if (at === void 0) {
+      return all.some((other) => other.name === name2) ? `"after" names "${name2}", a group that is left out` : `"after" names no group "${name2}"`;
+    }
+    if (CHECK_MOMENTS.indexOf(at) > CHECK_MOMENTS.indexOf(group.at)) {
+      return `"after" names "${name2}", a group at "${at}", later than its own "${group.at}"`;
+    }
+  }
+  return null;
+}
+function cycleOf(group, byName) {
+  const seen = /* @__PURE__ */ new Set();
+  const paths = [[group.name]];
+  for (let path = paths.pop(); path !== void 0; path = paths.pop()) {
+    for (const next of byName.get(path.at(-1))?.after ?? []) {
+      if (next === group.name) return `"after" makes a cycle (${[...path, next].join(" after ")})`;
+      if (seen.has(next) || !byName.has(next)) continue;
+      seen.add(next);
+      paths.push([...path, next]);
+    }
+  }
+  return null;
+}
+
 // src/core/daemon/policy-code.ts
 var boolean2 = (v) => typeof v === "boolean" ? null : "true or false";
 var globs2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? compiles(v) : "an array of strings";
@@ -670,6 +926,24 @@ function containerTargets(value) {
     } else problems.push(`"containers.${name2}" ${problem}; it is left out`);
   }
   return { kept: kept2, problems };
+}
+var RUNNER_LISTS = ["nodeTest", "pytest", "jest"];
+function settleContainers(policy) {
+  const problems = [];
+  let settled = policy;
+  for (const list of RUNNER_LISTS) {
+    const projects = policy[list];
+    const kept2 = projects.filter((project) => {
+      const { container } = project;
+      if (container === void 0 || Object.hasOwn(policy.containers, container)) return true;
+      problems.push(
+        `"${list}" project ${JSON.stringify(project.name)} names container ${JSON.stringify(container)}, which "containers" does not declare; it is skipped`
+      );
+      return false;
+    });
+    if (kept2.length !== projects.length) settled = { ...settled, [list]: kept2 };
+  }
+  return { policy: settled, problems };
 }
 
 // src/core/daemon/policy-gate.ts
@@ -865,6 +1139,7 @@ function slowInclude(value) {
 }
 
 // src/core/daemon/policy.ts
+var POLICY_FILE = "squeal.config.json";
 var boolean5 = (v) => typeof v === "boolean" ? null : "true or false";
 var strings2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
 var inputs = (v) => {
@@ -941,10 +1216,60 @@ var SHAPE = {
   ...GATE_SHAPE,
   ...NODE_SHAPE
 };
+function loadPolicy(root) {
+  const loaded = loadConfigFile(join(root, POLICY_FILE), SHAPE, UNSET_EXITS);
+  const last = lastPolicies.get(root);
+  if (last?.loaded === loaded) return last.policy;
+  const policy = settle(loaded);
+  lastPolicies.set(root, { loaded, policy });
+  return policy;
+}
+var lastPolicies = /* @__PURE__ */ new Map();
+function settle(loaded) {
+  const named2 = settleJestNames(loaded.value);
+  const contained = settleContainers(named2.policy);
+  const settled = settleChecks(contained.policy);
+  return {
+    policy: withExits(
+      settled.problems.length === 0 ? contained.policy : { ...contained.policy, checks: settled.checks }
+    ),
+    problems: [...loaded.problems, ...named2.problems, ...contained.problems, ...settled.problems],
+    ...loaded.unparsed === true ? { unparsed: true } : {},
+    ...loaded.unknownKeys === void 0 ? {} : { unknownKeys: loaded.unknownKeys }
+  };
+}
+function settleJestNames(policy) {
+  if (policy.jest.length === 0) return { policy, problems: [] };
+  const taken = new Set([...policy.nodeTest, ...policy.pytest].map((project) => project.name));
+  const problems = [];
+  const jest = policy.jest.filter((project) => {
+    if (!taken.has(project.name)) return true;
+    problems.push(
+      `"jest" project ${JSON.stringify(project.name)} has the name of another project, and names are unique across runners; it is skipped`
+    );
+    return false;
+  });
+  return { policy: jest.length === policy.jest.length ? policy : { ...policy, jest }, problems };
+}
 var UNSET_EXITS = {
   ...DEFAULT_POLICY,
   daemon: { ...DEFAULT_POLICY.daemon, idleExitMinutes: Number.NaN, unusedExitMinutes: Number.NaN }
 };
+function withExits(policy) {
+  const { idleExitMinutes: idle, unusedExitMinutes: unused } = policy.daemon;
+  const defaults = DEFAULT_POLICY.daemon;
+  const set = { idleExitMinutes: !Number.isNaN(idle), unusedExitMinutes: !Number.isNaN(unused) };
+  const daemon = {
+    ...policy.daemon,
+    idleExitMinutes: set.idleExitMinutes ? idle : defaults.idleExitMinutes,
+    unusedExitMinutes: set.unusedExitMinutes ? unused : defaults.unusedExitMinutes,
+    ...set.idleExitMinutes || set.unusedExitMinutes ? { set } : {}
+  };
+  return { ...policy, daemon };
+}
+function readPolicy(root) {
+  return loadPolicy(root).policy;
+}
 function isNumber2(value) {
   return typeof value === "number" && Number.isFinite(value);
 }
@@ -955,6 +1280,25 @@ import { DatabaseSync } from "node:sqlite";
 // src/core/store/connection.ts
 import { AsyncLocalStorage } from "node:async_hooks";
 var slices = new AsyncLocalStorage();
+function isBusy(error) {
+  const code = error?.errcode;
+  return typeof code === "number" && [5, 6].includes(code & 255);
+}
+
+// src/core/store/paths.ts
+import { basename, dirname, join as join2 } from "node:path";
+function storePaths(commonDir) {
+  const dir = join2(commonDir, "squeal");
+  return {
+    dir,
+    database: join2(dir, "store.sqlite"),
+    runsDir: join2(dir, "runs"),
+    locksDir: join2(dir, "locks")
+  };
+}
+function lockFileFor(commonDir, worktreeId) {
+  return join2(storePaths(commonDir).locksDir, `${worktreeId}.sqlite`);
+}
 
 // src/core/store/open.ts
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
@@ -1190,6 +1534,12 @@ var NEWEST_OF_FILE = `${SELECT_RESULTS}
 // src/core/store/repos/states.ts
 var SELECT_STATES = `SELECT s.*, ${CHECK_COLUMNS} FROM known_states s JOIN checks c ON c.id = s.check_id`;
 
+// src/core/store/store.ts
+var STORE_PATHS = /* @__PURE__ */ Symbol("squeal.storePaths");
+function storePathsOf(store) {
+  return store[STORE_PATHS] ?? null;
+}
+
 // src/core/store/open.ts
 var JOURNAL_SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
 
@@ -1325,18 +1675,18 @@ var CHECK_WHERE = "path = ? AND qualified_name = ? AND occurrence = ?";
 var CHECK_ID = `(SELECT id FROM checks WHERE ${CHECK_WHERE})`;
 
 // src/runners/jest/describe.ts
-import { readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join as join2, resolve } from "node:path";
+import { readFileSync as readFileSync2, realpathSync, statSync } from "node:fs";
+import { dirname as dirname2, join as join4, resolve } from "node:path";
 
 // src/core/fs/paths.ts
-import { isAbsolute as isAbsolute3, join, relative, sep } from "node:path";
+import { isAbsolute as isAbsolute3, join as join3, relative, sep } from "node:path";
 function toRelative(root, abs) {
   const rel = relative(root, abs);
   if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute3(rel)) return null;
   return sep === "/" ? rel : rel.split(sep).join("/");
 }
 function toAbsolute(root, rel) {
-  return join(root, ...rel.split("/"));
+  return join3(root, ...rel.split("/"));
 }
 
 // src/runners/jest/describe.ts
@@ -1366,8 +1716,8 @@ function jestHere(root, cwd, projects) {
   return projects.flatMap((project) => {
     if (project.project !== void 0) return [];
     const config = toAbsolute(root, project.config);
-    const dir = project.cwd === void 0 ? dirname(config) : toAbsolute(root, project.cwd);
-    if (realPath(dir) !== cwd || realPath(dirname(config)) !== cwd) return [];
+    const dir = project.cwd === void 0 ? dirname2(config) : toAbsolute(root, project.cwd);
+    if (realPath(dir) !== cwd || realPath(dirname2(config)) !== cwd) return [];
     if (!discovers(dir, config)) return [];
     return [{ project, dir, scripts: scriptsIn(dir) }];
   });
@@ -1382,16 +1732,16 @@ var CONFIG_NAMES = [
   "jest.config.json"
 ];
 function discovers(dir, config) {
-  const candidates = CONFIG_NAMES.map((name2) => join2(dir, name2)).filter(isFile);
-  const manifest = join2(dir, "package.json");
+  const candidates = CONFIG_NAMES.map((name2) => join4(dir, name2)).filter(isFile);
+  const manifest = join4(dir, "package.json");
   if (isFile(manifest)) {
-    let parsed;
+    let parsed2;
     try {
-      parsed = JSON.parse(readFileSync(manifest, "utf8"));
+      parsed2 = JSON.parse(readFileSync2(manifest, "utf8"));
     } catch {
       return false;
     }
-    if (isRecord(parsed) && Object.hasOwn(parsed, "jest")) candidates.push(manifest);
+    if (isRecord(parsed2) && Object.hasOwn(parsed2, "jest")) candidates.push(manifest);
   }
   if (candidates.length !== 1) return false;
   const found2 = realPath(candidates[0]);
@@ -1436,7 +1786,7 @@ function direct(words, at) {
 function invocation(words, dir) {
   const [first, second, third] = words;
   if (first === "jest") return 1;
-  if (first?.includes("/") === true && resolve(dir, first) === join2(dir, "node_modules/.bin/jest"))
+  if (first?.includes("/") === true && resolve(dir, first) === join4(dir, "node_modules/.bin/jest"))
     return 1;
   if (first === "npx" && second === "jest") return 2;
   if (first === "pnpm" && second === "exec" && third === "jest") return 3;
@@ -1454,7 +1804,7 @@ function jestFiles(command, listing) {
     return null;
   }
   const selected2 = own.filter((ref2) => {
-    const path = join2(listing.root, ref2.path);
+    const path = join4(listing.root, ref2.path);
     return patterns.some((pattern) => pattern.test(path));
   });
   if (!selected2.every((ref2) => named2.has(ref2.path))) return null;
@@ -1476,7 +1826,7 @@ function isFile(path) {
 }
 function scriptsIn(dir) {
   try {
-    const manifest = JSON.parse(readFileSync(join2(dir, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync2(join4(dir, "package.json"), "utf8"));
     if (!isRecord(manifest) || !isRecord(manifest.scripts)) return {};
     return Object.fromEntries(
       Object.entries(manifest.scripts).filter(
@@ -1531,11 +1881,11 @@ function nodeTestFiles(command, listing) {
 
 // src/runners/pytest/describe.ts
 import { realpathSync as realpathSync2 } from "node:fs";
-import { join as join4, resolve as resolve3 } from "node:path";
+import { join as join6, resolve as resolve3 } from "node:path";
 
 // src/runners/pytest/environment/discover.ts
-import { existsSync, readdirSync, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
-import { basename, dirname as dirname2, isAbsolute as isAbsolute4, join as join3, relative as relative2, resolve as resolve2 } from "node:path";
+import { existsSync, readdirSync, readFileSync as readFileSync3, statSync as statSync2 } from "node:fs";
+import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute4, join as join5, relative as relative2, resolve as resolve2 } from "node:path";
 function projectDir(root, project) {
   return project.cwd === void 0 ? root : toAbsolute(root, project.cwd);
 }
@@ -1543,16 +1893,16 @@ function discoverEnvironment(root, project) {
   const cwd = projectDir(root, project);
   if (project.python !== void 0) {
     const declared = resolve2(cwd, project.python);
-    if (isDirectory(declared)) return found("declared", declared, join3(declared, "bin", "python"));
-    if (existsSync(declared)) return found("declared", dirname2(dirname2(declared)), declared);
-    const target = basename(declared).startsWith("python") ? dirname2(dirname2(declared)) : declared;
+    if (isDirectory(declared)) return found("declared", declared, join5(declared, "bin", "python"));
+    if (existsSync(declared)) return found("declared", dirname3(dirname3(declared)), declared);
+    const target = basename2(declared).startsWith("python") ? dirname3(dirname3(declared)) : declared;
     return none(root, cwd, [declared], target);
   }
-  const venv = join3(cwd, ".venv");
-  if (existsSync(join3(venv, "pyvenv.cfg"))) return found("venv", venv, join3(venv, "bin", "python"));
+  const venv = join5(cwd, ".venv");
+  if (existsSync(join5(venv, "pyvenv.cfg"))) return found("venv", venv, join5(venv, "bin", "python"));
   const pdm = pdmPython(root, cwd);
-  if (pdm !== null) return found("pdm-python", dirname2(dirname2(pdm)), pdm);
-  return none(root, cwd, [venv, join3(cwd, ".pdm-python")], venv);
+  if (pdm !== null) return found("pdm-python", dirname3(dirname3(pdm)), pdm);
+  return none(root, cwd, [venv, join5(cwd, ".pdm-python")], venv);
 }
 function found(source, env, python) {
   return { kind: "found", source, env, python };
@@ -1560,7 +1910,7 @@ function found(source, env, python) {
 function pdmPython(root, cwd) {
   let text;
   try {
-    text = readFileSync2(join3(cwd, ".pdm-python"), "utf8").trim();
+    text = readFileSync3(join5(cwd, ".pdm-python"), "utf8").trim();
   } catch (error) {
     if (isMissing(error)) return null;
     throw error;
@@ -1577,17 +1927,17 @@ var REQUIREMENTS = /^(?:[\w.-]+[-_])?requirements(?:[-_.][\w.-]+)?\.txt$/;
 function none(root, cwd, looked, target) {
   const venv = relative2(cwd, target) || ".";
   const dirs = [];
-  for (let dir = cwd; ; dir = dirname2(dir)) {
+  for (let dir = cwd; ; dir = dirname3(dir)) {
     dirs.push(dir);
     if (toRelative(root, dir) === null) break;
   }
   for (const dir of dirs) {
-    const hit = LOCKFILES.find(([file]) => existsSync(join3(dir, file)));
+    const hit = LOCKFILES.find(([file]) => existsSync(join5(dir, file)));
     if (hit !== void 0)
-      return { kind: "none", looked, command: hit[1], from: join3(dir, hit[0]) };
+      return { kind: "none", looked, command: hit[1], from: join5(dir, hit[0]) };
   }
   for (const dir of dirs) {
-    const files = requirementsIn(dir).map((file) => join3(dir, file));
+    const files = requirementsIn(dir).map((file) => join5(dir, file));
     if (files.length === 0) continue;
     const install = files.map((file) => `-r ${relative2(cwd, file)}`).join(" ");
     const command = `python -m venv ${venv} && ${venv}/bin/pip install ${install}`;
@@ -1670,7 +2020,7 @@ function pytestCommand(words, here) {
 }
 function invocation2(words, dir, env) {
   const [first, second, third] = words;
-  const inEnv = (name2) => env !== null && first?.includes("/") === true && resolve3(dir, first) === join4(env, "bin", name2);
+  const inEnv = (name2) => env !== null && first?.includes("/") === true && resolve3(dir, first) === join6(env, "bin", name2);
   if (first === "pytest" || inEnv("pytest")) return 1;
   if (first === "uv" && second === "run" && third === "pytest") return 3;
   if ((first === "python" || inEnv("python")) && second === "-m" && third === "pytest") return 3;
@@ -1685,17 +2035,17 @@ function pytestFiles(command, listing) {
 }
 
 // src/runners/vitest/describe.ts
-import { readFileSync as readFileSync4 } from "node:fs";
-import { isAbsolute as isAbsolute5, join as join6, relative as relative3, resolve as resolve4 } from "node:path";
+import { readFileSync as readFileSync5 } from "node:fs";
+import { isAbsolute as isAbsolute5, join as join8, relative as relative3, resolve as resolve4 } from "node:path";
 
 // src/core/daemon/runner.ts
-import { readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
-import { join as join5, posix as posix4 } from "node:path";
+import { readdirSync as readdirSync2, readFileSync as readFileSync4 } from "node:fs";
+import { join as join7, posix as posix4 } from "node:path";
 
 // src/core/types/runner-traits.ts
-function declareTraits(stated = {}) {
-  const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated;
-  const { focuses, lane } = stated;
+function declareTraits(stated2 = {}) {
+  const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated2;
+  const { focuses, lane } = stated2;
   return {
     omittedTestFiles: () => omittedTestFiles?.() ?? 0,
     slowWidth: (testFiles) => Math.max(1, slowWidth?.(testFiles) ?? testFiles.length),
@@ -1722,7 +2072,7 @@ function vitestDetected(root) {
     return false;
   }
   if (names2.some((name2) => VITEST_CONFIG.test(name2))) return true;
-  return listsVitest(readManifest2(join5(root, "package.json")));
+  return listsVitest(readManifest2(join7(root, "package.json")));
 }
 function listsVitest(manifest) {
   if (!isRecord(manifest)) return false;
@@ -1733,7 +2083,7 @@ function listsVitest(manifest) {
 }
 function readManifest2(path) {
   try {
-    return JSON.parse(readFileSync3(path, "utf8"));
+    return JSON.parse(readFileSync4(path, "utf8"));
   } catch {
     return null;
   }
@@ -1816,7 +2166,7 @@ function vitestFiles(command, listing) {
   if (command.filters.length === 0) return vitest;
   const selected2 = /* @__PURE__ */ new Set();
   for (const filter of command.filters) {
-    const hits = vitest.filter((ref2) => matchesFilter(join6(root, ref2.path), filter, root));
+    const hits = vitest.filter((ref2) => matchesFilter(join8(root, ref2.path), filter, root));
     if (hits.length === 0) return null;
     for (const ref2 of hits) selected2.add(ref2);
   }
@@ -1826,12 +2176,12 @@ function matchesFilter(file, filter, root) {
   if (isAbsolute5(filter) && file.startsWith(filter)) return true;
   const testFile = relative3(root, file).toLocaleLowerCase();
   const rel = relative3(root, resolve4(root, filter));
-  const relativePath = filter.endsWith("/") ? join6(rel, "/") : rel;
+  const relativePath = filter.endsWith("/") ? join8(rel, "/") : rel;
   return testFile.includes(filter.toLocaleLowerCase()) || testFile.includes(relativePath.toLocaleLowerCase());
 }
 function rootScripts(root) {
   try {
-    const manifest = JSON.parse(readFileSync4(join6(root, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync5(join8(root, "package.json"), "utf8"));
     if (!isRecord(manifest) || !isRecord(manifest.scripts)) return {};
     return Object.fromEntries(
       Object.entries(manifest.scripts).filter(([, text]) => typeof text === "string")
@@ -1923,87 +2273,13 @@ CREATE TABLE views (
 var LINT_MIGRATIONS = [(db) => db.exec(V13)];
 var LINT_SCHEMA_VERSION = LINT_MIGRATIONS.length;
 
-// src/core/presence/heartbeat.ts
-var DAEMON_START_GRACE_MS = 1e4;
-var DAEMON_START_SLOW_MS = 6 * DAEMON_START_GRACE_MS;
-
-// src/core/daemon/lock.ts
-import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
-
-// src/core/daemon/test-pause.ts
-import { channel } from "node:diagnostics_channel";
-var TEST_PAUSE_CHANNEL = "squeal:test-pause";
-var pauses = channel(TEST_PAUSE_CHANNEL);
-
-// src/core/daemon/terminate.ts
-import { readdirSync as readdirSync3, readFileSync as readFileSync5 } from "node:fs";
-import { readFile } from "node:fs/promises";
-var TICKS_PER_SECOND = 100;
-var COMMAND_CHARS = 120;
-async function commandLine(pid) {
-  try {
-    const text = (await readFile(`/proc/${pid}/cmdline`, "utf8")).replaceAll("\0", " ").trim();
-    return text.length > COMMAND_CHARS ? `${text.slice(0, COMMAND_CHARS - 3)}...` : text;
-  } catch {
-    return "";
-  }
-}
-function uptimeTicks() {
-  if (process.platform !== "linux") return 0;
-  try {
-    return Math.floor(
-      Number(readFileSync5("/proc/uptime", "utf8").split(" ")[0]) * TICKS_PER_SECOND
-    );
-  } catch {
-    return 0;
-  }
-}
-
-// src/core/presence/stored.ts
-var SUCCESSOR_LOCK_WAIT_MS = 12e4;
-var HANDOFF_BOUND_MS = SUCCESSOR_LOCK_WAIT_MS + 1e4;
-
-// src/core/types/watcher.ts
-var WATCHER_TIMINGS = {
-  quietMs: 100,
-  maxBatchMs: 500,
-  reconcileIntervalMs: 3e4
-};
-
-// src/core/status/feed-late.ts
-var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
-
-// src/core/presence/told.ts
-var STATES = /* @__PURE__ */ new Set([
-  "validating",
-  "stopping",
-  "starting",
-  "stopped by request",
-  "resting",
-  "heartbeat late",
-  "gone"
-]);
-var NOTES = /* @__PURE__ */ new Set([
-  "last one died",
-  "handoff ended short",
-  "change feed late",
-  "start slow",
-  "start stopped"
-]);
-function readTold2(value) {
-  if (value === "down") return "down";
-  if (!isRecord(value)) return "alive";
-  const { state, notes, short, startingSince } = value;
-  if (typeof state === "string" && STATES.has(state)) {
-    const said = Array.isArray(notes) ? notes.filter((n) => NOTES.has(n)) : [];
-    return {
-      state,
-      notes: said,
-      ...typeof short === "string" ? { short } : {}
-    };
-  }
-  if (typeof short === "string") return { short };
-  return typeof startingSince === "number" ? { startingSince } : "alive";
+// src/core/presence/once.ts
+function once(read2) {
+  let value = null;
+  return () => {
+    value ??= { v: read2() };
+    return value.v;
+  };
 }
 
 // src/core/runner-host/remote/summary.ts
@@ -2044,8 +2320,194 @@ function coreEnvironmentInputs(options) {
 }
 
 // src/core/commit/report.ts
+var isFailedReport = (report) => "failed" in report;
+var isCount = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+function countsOf2(raw, keys) {
+  if (typeof raw !== "object" || raw === null) return null;
+  const value = raw;
+  return keys.every((key) => isCount(value[key])) ? value : null;
+}
+var TEST_KEYS = ["files", "failures", "notDetermined", "running", "unknown"];
 var LINT_KEYS = ["findings", "notDetermined", "running"];
+function parseCommitReport(raw) {
+  if (typeof raw !== "object" || raw === null) return null;
+  const value = raw;
+  const { commit, revision, at } = value;
+  if (typeof commit !== "string" || !isCount(revision) || !isCount(at)) return null;
+  const base = { commit, revision, at };
+  if (typeof value.failed === "string") return { ...base, failed: value.failed };
+  const tests2 = countsOf2(value.tests, TEST_KEYS);
+  if (tests2 === null) return null;
+  const pick = (counts, keys) => Object.fromEntries(keys.map((key) => [key, counts[key]]));
+  const lint2 = value.lint === void 0 ? void 0 : lintOf(value.lint);
+  if (lint2 === null) return null;
+  const waiting = waitingOf(value.waiting);
+  const { from } = value;
+  const { untracked, unanswered, notDeterminedFiles } = value.tests;
+  const files = notDeterminedOf(notDeterminedFiles);
+  return {
+    ...base,
+    ...typeof from === "string" ? { from } : {},
+    tests: {
+      ...pick(tests2, TEST_KEYS),
+      ...isCount(untracked) && untracked > 0 ? { untracked } : {},
+      ...isCount(unanswered) && unanswered > 0 ? { unanswered } : {},
+      ...files.length > 0 ? { notDeterminedFiles: files } : {}
+    },
+    ...lint2 === void 0 ? {} : { lint: lint2 },
+    ...waiting === null ? {} : { waiting },
+    ...value.updated === true ? { updated: true } : {}
+  };
+}
+var isText = (value) => typeof value === "string";
 var TOOL_KEYS = ["files", ...LINT_KEYS];
+function lintOf(raw) {
+  const counts = countsOf2(raw, LINT_KEYS);
+  if (counts === null) return null;
+  const { tools: tools2, notRun } = raw;
+  const own = Array.isArray(tools2) ? tools2.flatMap((entry) => {
+    const tool = countsOf2(entry, TOOL_KEYS);
+    const name2 = entry?.tool;
+    if (tool === null || !isText(name2)) return [];
+    const { unlisted } = entry;
+    return [
+      {
+        tool: name2,
+        ...Object.fromEntries(TOOL_KEYS.map((k) => [k, tool[k]])),
+        ...isCount(unlisted) && unlisted > 0 ? { unlisted } : {}
+      }
+    ];
+  }) : null;
+  return {
+    findings: counts.findings,
+    notDetermined: counts.notDetermined,
+    running: counts.running,
+    ...own === null ? {} : { tools: own },
+    ...isText(notRun) ? { notRun } : {}
+  };
+}
+function entriesOf(raw, keys) {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const value = entry;
+    if (!keys.every((key) => isText(value[key]))) return [];
+    return [Object.fromEntries(keys.map((key) => [key, value[key]]))];
+  });
+}
+function waitingOf(raw) {
+  if (typeof raw !== "object" || raw === null) return null;
+  const value = raw;
+  const tests2 = entriesOf(value.tests, ["project", "path", "key"]);
+  const lint2 = entriesOf(value.lint, ["tool", "path", "blob"]);
+  return tests2.length === 0 && lint2.length === 0 ? null : { tests: tests2, lint: lint2 };
+}
+function notDeterminedOf(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const { project, path, through, more, deleted, unanswered } = entry;
+    if (!isText(project) || !isText(path)) return [];
+    if (!Array.isArray(through) || !through.every(isText)) return [];
+    const silent = Array.isArray(unanswered) ? through.filter((p) => unanswered.includes(p)) : [];
+    return [
+      {
+        project,
+        path,
+        through: [...through],
+        ...isCount(more) && more > 0 ? { more } : {},
+        ...deleted === true ? { deleted: true } : {},
+        ...silent.length > 0 ? { unanswered: silent } : {}
+      }
+    ];
+  });
+}
+
+// src/core/commit/store.ts
+function commitReportsMetaKey(worktreeId) {
+  return worktreeMetaKey("commitReports", worktreeId);
+}
+function readCommitReports(meta, worktreeId) {
+  const raw = meta.get(commitReportsMetaKey(worktreeId));
+  if (raw === null) return null;
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value.seen !== "string" || !Array.isArray(value.reports)) return null;
+    const reports = value.reports.flatMap((r) => parseCommitReport(r) ?? []);
+    return { seen: value.seen, reports };
+  } catch {
+    return null;
+  }
+}
+function readCommitReport(meta, worktreeId, commit) {
+  return readCommitReports(meta, worktreeId)?.reports.find((r) => r.commit === commit) ?? null;
+}
+function newestCommitReport(meta, worktreeId) {
+  return readCommitReports(meta, worktreeId)?.reports[0] ?? null;
+}
+
+// src/core/commit/text.ts
+var commitText = (commit) => commit.slice(0, 7);
+function commitReportText(report) {
+  const head = `Commit ${commitText(report.commit)}`;
+  if (isFailedReport(report)) return `${head}: no report (${report.failed})`;
+  const { tests: tests2, lint: lint2 } = report;
+  const parts = [plural(tests2.failures, "known failure")];
+  if (lint2 !== void 0) parts.push(...lintParts(lint2));
+  const untracked = Math.min(tests2.untracked ?? 0, tests2.notDetermined);
+  const unanswered = Math.min(tests2.unanswered ?? 0, tests2.notDetermined - untracked);
+  const unstaged = tests2.notDetermined - untracked - unanswered;
+  if (unstaged > 0) {
+    parts.push(`${plural(unstaged, "test file")} not determined (unstaged changes)`);
+  }
+  if (untracked > 0) {
+    parts.push(`${plural(untracked, "test file")} not determined (untracked files)`);
+  }
+  if (unanswered > 0) {
+    parts.push(`${plural(unanswered, "test file")} not determined (git did not answer)`);
+  }
+  if (tests2.running > 0) parts.push(`${plural(tests2.running, "test file")} still running`);
+  if (tests2.unknown > 0) parts.push(`${plural(tests2.unknown, "test file")} unknown`);
+  return `${head}: ${parts.join("; ")}`;
+}
+function lintParts(lint2) {
+  if (lint2.tools === void 0) return [legacyLint(lint2)];
+  if (lint2.tools.length === 0) return [`lint not run (${lint2.notRun ?? "no tool checked a file"})`];
+  return lint2.tools.map(toolPart);
+}
+function toolPart(counts) {
+  const { tool, files, findings, notDetermined, running, unlisted = 0 } = counts;
+  const listed = unlisted > 0 ? "listed file" : "file";
+  const of = `of ${plural(files, listed)}`;
+  const complete = files - notDetermined - running;
+  if (complete === files && unlisted === 0) {
+    return `lint (${tool}): ${plural(findings, "finding")} in ${files} ${of}`;
+  }
+  const open = [];
+  if (unlisted > 0) open.push(`${plural(unlisted, "changed file")} not listed yet`);
+  if (running > 0) open.push(`${running} ${of} still running`);
+  if (notDetermined > 0) {
+    open.push(`${notDetermined}${running > 0 ? "" : ` ${of}`} not determined`);
+  }
+  if (complete > 0) {
+    const where = complete === files ? `${files} ${of}` : `the other ${complete}`;
+    open.push(`${plural(findings, "finding")} in ${where}`);
+  }
+  return `lint (${tool}): ${open.join(", ")}`;
+}
+function legacyLint({ findings, notDetermined, running }) {
+  const more = [
+    ...notDetermined > 0 ? [`${plural(notDetermined, "file")} not determined`] : [],
+    ...running > 0 ? [`${plural(running, "file")} still running`] : []
+  ];
+  return [`lint ${plural(findings, "finding")}`, ...more].join(", ");
+}
+function commitLine(report) {
+  const line = { commit: report.commit, text: commitReportText(report) };
+  if (isFailedReport(report)) return line;
+  const { notDetermined: count, notDeterminedFiles: files = [] } = report.tests;
+  return count > 0 && files.length > 0 ? { ...line, notDetermined: { count, files } } : line;
+}
 
 // src/core/delivery/slots.ts
 function readAll(store, key) {
@@ -2060,6 +2522,8 @@ function readAll(store, key) {
 }
 
 // src/core/delivery/session-rows/row.ts
+var CLEAR = /* @__PURE__ */ Symbol("session-row:clear");
+var KEEP = /* @__PURE__ */ Symbol("session-row:keep");
 function defineRow(row) {
   return row;
 }
@@ -2083,7 +2547,13 @@ var stopWaitRow = defineRow({
     return out;
   },
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { left: "row 005-138" },
+  registration: {
+    at: "opened",
+    next: () => CLEAR
+  },
+  tell: { as: "outside", writer: "the waiting Stop entry" }
 });
 
 // src/core/state/file-class.ts
@@ -2100,11 +2570,20 @@ function tallyOf(own) {
 var NO_STATES = tallyOf([]);
 
 // src/core/slow/slot.ts
-import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 
 // src/core/slow/slot-holding.ts
-import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
 var RAN_FRESH_MS = 3 * 60 * 6e4;
+
+// src/core/state/groups.ts
+function groupTextsShown(policy) {
+  return policy.checks.length > 0;
+}
+function readCommitLine(store, worktreeId) {
+  const report = newestCommitReport(store.meta, worktreeId);
+  return report === null ? void 0 : commitLine(report);
+}
 
 // src/core/retry/kept.ts
 var ASKED_KEY_MS = 7 * 24 * 60 * 60 * 1e3;
@@ -2116,7 +2595,10 @@ function registeredKeysMetaKey(worktreeId) {
 var registeredKeysRow = defineOwnRow({
   name: "registeredKeys",
   key: registeredKeysMetaKey,
-  holds: (store, worktreeId, slotName) => Object.hasOwn(read(store, worktreeId).slots, slotName)
+  holds: (store, worktreeId, slotName) => Object.hasOwn(read(store, worktreeId).slots, slotName),
+  end: { left: "row 005-138" },
+  registration: { at: "take-up" },
+  tell: { as: "outside", writer: "registration take-up" }
 });
 var EMPTY = { snapshots: [], slots: {} };
 function toKeys(value) {
@@ -2169,13 +2651,30 @@ var registeredRow = defineRow({
   key: registeredMetaKey,
   parse: toRegistration,
   stored: (value) => value === null ? null : stored2(value),
-  clear: "if-present"
+  clear: "if-present",
+  end: {
+    park: "moved-into",
+    why: "park moves it into registeredLeft at a drop; left at the 12 hour expiry until row 005-138"
+  },
+  registration: { at: "take-up" },
+  tell: { as: "outside", writer: "registration take-up" }
 });
 var registeredLeftRow = defineOwnRow({
   name: "registeredLeft",
   key: parkedMetaKey,
-  holds: (store, worktreeId, slotName) => Object.hasOwn(readAll(store, parkedMetaKey(worktreeId)), slotName)
+  holds: (store, worktreeId, slotName) => Object.hasOwn(readAll(store, parkedMetaKey(worktreeId)), slotName),
+  end: {
+    park: "itself",
+    why: "the parked registration; outlives the session for 12 hours"
+  },
+  registration: { at: "take-up" },
+  tell: { as: "outside", writer: "park and take-up" }
 });
+function parkedEditsSinces(store, worktreeId) {
+  return Object.values(readAll(store, parkedMetaKey(worktreeId))).flatMap(
+    (v) => isRecord(v) && isNumber3(v.editsSince) ? [v.editsSince] : []
+  );
+}
 
 // src/core/code/gate/rule.ts
 var UNRUN_GAPS = [
@@ -2195,39 +2694,730 @@ var UNTESTED_CHILDREN = `untested: ${NOT_RUN_CHILDREN}`;
 var MEASURED = `  Coverage counts what ran in the test's own thread. ${UNMEASURED}`;
 var MEASURED_CHILDREN = `  Coverage counts what ran in the test's own thread and in the processes and threads it started. ${LOWER_BOUND}`;
 
-// src/core/delivery/commit-told.ts
-function commitToldMetaKey(worktreeId) {
-  return worktreeMetaKey("commitTold", worktreeId);
+// src/core/scheduler/rekeyed-record.ts
+function rekeyedMetaKey(worktreeId) {
+  return worktreeMetaKey("rekeyed", worktreeId);
 }
-var commitToldRow = defineRow({
-  name: "commitTold",
-  key: commitToldMetaKey,
-  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
-  stored: (value) => value,
-  clear: "if-present"
-});
+var isRevision = (value) => typeof value === "number" && Number.isInteger(value);
+function readRekeyed(store, worktreeId) {
+  const raw = store.meta.get(rekeyedMetaKey(worktreeId));
+  const entries = /* @__PURE__ */ new Map();
+  let value = null;
+  try {
+    value = raw === null ? null : JSON.parse(raw);
+  } catch {
+    return entries;
+  }
+  if (!isRecord(value)) return entries;
+  for (const [id, entry] of Object.entries(value)) {
+    if (!Array.isArray(entry) || !isRevision(entry[1])) continue;
+    entries.set(id, { open: isRevision(entry[0]) ? entry[0] : null, last: entry[1] });
+  }
+  return entries;
+}
+function write(store, worktreeId, entries) {
+  const key = rekeyedMetaKey(worktreeId);
+  if (entries.size === 0) {
+    if (store.meta.get(key) !== null) store.meta.delete(key);
+    return;
+  }
+  const row = Object.fromEntries([...entries].map(([id, e]) => [id, [e.open, e.last]]));
+  store.meta.set(key, JSON.stringify(row));
+}
+function pruneRekeyed(store, worktreeId, upTo) {
+  const entries = readRekeyed(store, worktreeId);
+  const before = entries.size;
+  for (const [id, entry] of entries) {
+    if (entry.open === null && entry.last <= upTo) entries.delete(id);
+  }
+  if (entries.size !== before) write(store, worktreeId, entries);
+}
 
-// src/core/delivery/counts-owed.ts
-function countsOwedMetaKey(worktreeId) {
-  return worktreeMetaKey("countsOwed", worktreeId);
+// src/core/types/daemon.ts
+function daemonIncarnation(daemon) {
+  if (daemon?.token === void 0) return null;
+  return `${daemon.squealVersion}@${daemon.startedAt}#${daemon.token}`;
 }
-var countsOwedRow = defineRow({
-  name: "countsOwed",
-  key: countsOwedMetaKey,
-  parse: (stored3) => stored3 === true,
-  stored: (value) => value ? true : null,
-  clear: "write"
-});
+
+// src/core/presence/heartbeat.ts
+var HEARTBEAT_GRACE_INTERVALS = 2;
+var DAEMON_START_GRACE_MS = 1e4;
+var DAEMON_START_SLOW_MS = 6 * DAEMON_START_GRACE_MS;
+var LATE_HEARTBEAT_NEWS_MS = 6e4;
+function heartbeatGraceMs(intervalMs) {
+  return HEARTBEAT_GRACE_INTERVALS * intervalMs;
+}
+function heartbeatAge(record, now) {
+  return now - record.heartbeatAt;
+}
+function heartbeatFresh(record, now) {
+  return heartbeatAge(record, now) <= heartbeatGraceMs(record.heartbeatIntervalMs);
+}
+function lastHeartbeat(row) {
+  return row?.daemon?.heartbeatAt ?? row?.lastHeartbeatAt ?? null;
+}
+function daemonLiveness(record, now, lastHeartbeatAt = null) {
+  if (record === null) return { state: "down", since: lastHeartbeatAt };
+  if (heartbeatFresh(record, now)) return { state: "alive", lastHeartbeatAt: record.heartbeatAt };
+  return { state: "down", since: record.heartbeatAt };
+}
+function worktreeLiveness(worktree, now) {
+  return daemonLiveness(worktree?.daemon ?? null, now, worktree?.lastHeartbeatAt ?? null);
+}
+
+// src/core/presence/marks.ts
+import { existsSync as existsSync2, readFileSync as readFileSync7, statSync as statSync3 } from "node:fs";
+
+// src/core/daemon/lock.ts
+import { mkdirSync } from "node:fs";
+import { dirname as dirname4 } from "node:path";
+import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+
+// src/core/daemon/test-pause.ts
+import { channel } from "node:diagnostics_channel";
+var TEST_PAUSE_CHANNEL = "squeal:test-pause";
+var pauses = channel(TEST_PAUSE_CHANNEL);
+
+// src/core/daemon/lock.ts
+function acquireDaemonLock(path) {
+  const db = lockDatabase(path);
+  let lock;
+  try {
+    lock = tryLock(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  if (lock === null) db.close();
+  return lock;
+}
+function lockDatabase(path) {
+  mkdirSync(dirname4(path), { recursive: true });
+  const db = new DatabaseSync7(path);
+  try {
+    db.exec("PRAGMA busy_timeout = 0");
+    db.exec("PRAGMA locking_mode = EXCLUSIVE");
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return db;
+}
+function tryLock(db) {
+  try {
+    db.exec("BEGIN EXCLUSIVE");
+  } catch (error) {
+    if (isBusy(error)) return null;
+    throw error;
+  }
+  let held = true;
+  return {
+    release() {
+      if (!held) return;
+      held = false;
+      try {
+        db.exec("ROLLBACK");
+      } finally {
+        db.close();
+      }
+    }
+  };
+}
+
+// src/core/daemon/terminate.ts
+import { readdirSync as readdirSync3, readFileSync as readFileSync6 } from "node:fs";
+import { readFile } from "node:fs/promises";
+var TICKS_PER_SECOND = 100;
+var COMMAND_CHARS = 120;
+var PF_EXITING = 4;
+function lifeOf(pid) {
+  let text;
+  try {
+    text = readFileSync6(`/proc/${pid}/stat`, "latin1");
+  } catch {
+    return null;
+  }
+  const fields = text.slice(text.lastIndexOf(")") + 2).split(" ");
+  const zombie = fields[0] === "Z" || fields[0] === "X";
+  const dying = zombie || (Number(fields[6]) & PF_EXITING) !== 0;
+  const entry = {
+    pid,
+    ppid: Number(fields[1]),
+    pgrp: Number(fields[2]),
+    start: Number(fields[19])
+  };
+  return { ...entry, dying, zombie, stopped: fields[0] === "T" || fields[0] === "t" };
+}
+async function commandLine(pid) {
+  try {
+    const text = (await readFile(`/proc/${pid}/cmdline`, "utf8")).replaceAll("\0", " ").trim();
+    return text.length > COMMAND_CHARS ? `${text.slice(0, COMMAND_CHARS - 3)}...` : text;
+  } catch {
+    return "";
+  }
+}
+function uptimeTicks() {
+  if (process.platform !== "linux") return 0;
+  try {
+    return Math.floor(
+      Number(readFileSync6("/proc/uptime", "utf8").split(" ")[0]) * TICKS_PER_SECOND
+    );
+  } catch {
+    return 0;
+  }
+}
+
+// src/core/presence/marks.ts
+function lockFileOf(row, orElse) {
+  return row === null || row === void 0 ? orElse : lockFileFor(row.commonDir, row.id);
+}
+function startMarkFor(lockFile) {
+  return `${lockFile}.starting`;
+}
+function spawnMarkFor(lockFile) {
+  return `${lockFile}.spawned`;
+}
+function stopMarkFor(lockFile) {
+  return `${lockFile}.stopped`;
+}
+function readStopFile(lockFile) {
+  try {
+    return stopMarkOf(JSON.parse(readFileSync7(stopMarkFor(lockFile), "utf8")));
+  } catch {
+    return null;
+  }
+}
+function stopMarkOf(mark) {
+  if (!isRecord(mark) || typeof mark.at !== "number") return null;
+  return {
+    at: mark.at,
+    tree: typeof mark.tree === "string" ? mark.tree : null,
+    ...mark.untilStart === true ? { untilStart: true } : {}
+  };
+}
+function readLockMarks(lockFile, now) {
+  return {
+    start: once(() => {
+      const pid = markedPid(lockFile);
+      if (pid === null) return null;
+      const since = writtenAt(startMarkFor(lockFile), now);
+      return { pid, since, stopped: processStopped(pid) };
+    }),
+    spawnedAt: once(() => spawnedAt(lockFile))
+  };
+}
+function startOf(marks, now, heartbeatAt = null) {
+  const start = marks.start();
+  if (start !== null) {
+    const { since, pid, stopped } = start;
+    return { kind: "locked", since, pid, ...stopped ? { stopped: true } : {} };
+  }
+  const at = marks.spawnedAt();
+  if (at === null || Math.abs(now - at) > DAEMON_START_GRACE_MS) return null;
+  return heartbeatAt !== null && heartbeatAt >= at ? null : { kind: "spawned", since: at };
+}
+function processStopped(pid, platform = process.platform, life = lifeOf) {
+  return platform === "linux" && life(pid)?.stopped === true;
+}
+function spawnedAt(lockFile) {
+  try {
+    const mark = JSON.parse(readFileSync7(spawnMarkFor(lockFile), "utf8"));
+    if (!isRecord(mark) || typeof mark.at !== "number" || !Number.isFinite(mark.at)) return null;
+    return mark.at;
+  } catch {
+    return null;
+  }
+}
+function lockFree(lockFile) {
+  if (!existsSync2(lockFile)) return false;
+  try {
+    const lock = acquireDaemonLock(lockFile);
+    lock?.release();
+    return lock !== null;
+  } catch {
+    return false;
+  }
+}
+function markedPid(lockFile) {
+  let mark;
+  try {
+    mark = JSON.parse(readFileSync7(startMarkFor(lockFile), "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isRecord(mark)) return null;
+  const { pid, startTime } = mark;
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
+  if (process.platform === "linux") {
+    const life = lifeOf(pid);
+    return life !== null && !life.dying && life.start === startTime ? pid : null;
+  }
+  try {
+    process.kill(pid, 0);
+    return pid;
+  } catch (error) {
+    return error.code === "EPERM" ? pid : null;
+  }
+}
+function writtenAt(path, now) {
+  try {
+    return Math.floor(statSync3(path).mtimeMs);
+  } catch {
+    return now;
+  }
+}
+
+// src/core/presence/stored.ts
+import { join as join9 } from "node:path";
+function daemonExitMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonExit", worktreeId);
+}
+function daemonRestMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonRest", worktreeId);
+}
+function readRest(store, worktreeId) {
+  const rest = parsed(store.meta.get(daemonRestMetaKey(worktreeId)));
+  if (!isRecord(rest) || typeof rest.at !== "number") return null;
+  const spawnedAt2 = typeof rest.spawnedAt === "number" ? { spawnedAt: rest.spawnedAt } : {};
+  return { at: rest.at, ...spawnedAt2 };
+}
+function stoppedMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonStopped", worktreeId);
+}
+function readStop(store, worktreeId, lockFile) {
+  const file = lockFile ?? stopLockFile(store, worktreeId);
+  const inFile = file === null ? null : readStopFile(file);
+  return inFile ?? readLegacyStop(store, worktreeId);
+}
+function readLegacyStop(store, worktreeId) {
+  return stopMarkOf(parsed(store.meta.get(stoppedMetaKey(worktreeId))));
+}
+function stopLockFile(store, worktreeId) {
+  const paths = storePathsOf(store);
+  return paths === null ? null : join9(paths.locksDir, `${worktreeId}.sqlite`);
+}
+var SUCCESSOR_LOCK_WAIT_MS = 12e4;
+var HANDOFF_BOUND_MS = SUCCESSOR_LOCK_WAIT_MS + 1e4;
+function handoffMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonHandoff", worktreeId);
+}
+function handoffFrom(record) {
+  return daemonIncarnation(record) ?? `${record.squealVersion}@${record.startedAt}`;
+}
+function readHandoff(store, worktreeId) {
+  const text = store.meta.get(handoffMetaKey(worktreeId));
+  if (text === null) return null;
+  try {
+    const claim = JSON.parse(text);
+    if (!isRecord(claim)) return null;
+    const { from, to, at, boundAt, attempt } = claim;
+    if (typeof from !== "string" || typeof to !== "string") return null;
+    if (typeof at !== "number" || typeof boundAt !== "number") return null;
+    const read2 = { from, to, at, boundAt };
+    return typeof attempt === "string" ? { ...read2, attempt } : read2;
+  } catch {
+    return null;
+  }
+}
+function shortHandoffMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonHandoffShort", worktreeId);
+}
+function readShortHandoff(store, worktreeId) {
+  const text = store.meta.get(shortHandoffMetaKey(worktreeId));
+  if (text === null) return null;
+  try {
+    const mark = JSON.parse(text);
+    if (!isRecord(mark)) return null;
+    const { of, version, claimed, at } = mark;
+    if (typeof of !== "string" || typeof version !== "string") return null;
+    if (typeof claimed !== "string" || typeof at !== "number") return null;
+    return { of, version, claimed, at };
+  } catch {
+    return null;
+  }
+}
+function feedDeliveredMetaKey(worktreeId) {
+  return worktreeMetaKey("feedDelivered", worktreeId);
+}
+function readFeedDelivered(store, worktreeId) {
+  const raw = store.meta.get(feedDeliveredMetaKey(worktreeId));
+  const at = raw === null ? Number.NaN : Number(raw);
+  return Number.isFinite(at) ? at : null;
+}
+function parsed(text) {
+  if (text === null) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+// src/core/presence/facts.ts
+function readPresenceFacts(store, worktreeId, now, row, commonDir) {
+  const worktree = once(() => row === void 0 ? store.worktrees.get(worktreeId) : row);
+  const self = once(() => daemonIncarnation(worktree()?.daemon ?? null));
+  const exitNote = once(() => {
+    const incarnation = self();
+    if (incarnation === null) return void 0;
+    return readDaemonNotes(store, worktreeId).find((n) => n.exitOf === incarnation);
+  });
+  const lockFile = once(
+    () => lockFileOf(
+      worktree(),
+      commonDir === void 0 ? void 0 : lockFileFor(commonDir, worktreeId)
+    )
+  );
+  return {
+    worktreeId,
+    row: worktree,
+    shutDown: once(() => {
+      const incarnation = self();
+      if (incarnation === null) return false;
+      if (store.meta.get(daemonExitMetaKey(worktreeId)) === incarnation) return true;
+      return exitNote() !== void 0;
+    }),
+    exitNoteAt: () => exitNote()?.at ?? null,
+    claim: once(() => readHandoff(store, worktreeId)),
+    short: once(() => readShortHandoff(store, worktreeId)),
+    rest: once(() => readRest(store, worktreeId)),
+    stop: once(() => readStop(store, worktreeId, lockFile())),
+    feedDelivered: once(() => readFeedDelivered(store, worktreeId)),
+    marks: once(() => {
+      const file = lockFile();
+      return file === void 0 ? null : readLockMarks(file, now);
+    }),
+    lockFree: once(() => {
+      const file = lockFile();
+      return file !== void 0 && lockFree(file);
+    }),
+    inFlight: once(() => {
+      const w = worktree();
+      const record = w?.daemon ?? null;
+      if (w === null || record === null) return [];
+      return store.runs.inFlight(w.id, record.startedAt).map((run2) => ({ id: run2.id, revision: run2.revision, testFiles: run2.testFiles }));
+    })
+  };
+}
+function restAfterHeartbeats(rest, row) {
+  const heartbeat = lastHeartbeat(row) ?? Number.POSITIVE_INFINITY;
+  return rest === null || rest.at < heartbeat ? null : rest;
+}
+
+// src/core/types/watcher.ts
+var WATCHER_TIMINGS = {
+  quietMs: 100,
+  maxBatchMs: 500,
+  reconcileIntervalMs: 3e4
+};
+
+// src/core/status/feed-late.ts
+var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
+
+// src/core/presence/findings.ts
+function liveOf(facts, at) {
+  const row = facts.row();
+  return daemonLiveness(row?.daemon ?? null, at, row?.lastHeartbeatAt ?? null);
+}
+function startCurrentOf(marks, record) {
+  return marks?.kind === "locked" || marks?.kind === "spawned" && record === null;
+}
+function heldStop(facts, heartbeat) {
+  if (heartbeat.state === "alive") return null;
+  const mark = facts.stop();
+  if (mark === null || mark.untilStart === true) return mark;
+  const last = lastHeartbeat(facts.row());
+  return last !== null && last > mark.at ? null : mark;
+}
+function stoppingOf(facts, record, shutDown, heartbeat, marks, at) {
+  if (facts.row() === null) return null;
+  if (record === null) {
+    const claim2 = facts.claim();
+    if (claim2 === null || at >= claim2.boundAt) return null;
+    const from = claim2.from.slice(0, Math.max(0, claim2.from.indexOf("@"))) || claim2.from;
+    return { from, since: claim2.at, to: claim2.to, boundAt: claim2.boundAt, overdue: false };
+  }
+  if (!shutDown()) return null;
+  if (heartbeat.state === "down") {
+    const start = marks();
+    if (start?.kind === "locked") return null;
+    if (start === null && facts.lockFree()) return null;
+  }
+  const since = facts.exitNoteAt() ?? record.heartbeatAt;
+  const claim = facts.claim();
+  const handoff = claim !== null && claim.from === daemonIncarnation(record) ? claim : null;
+  const boundAt = handoff?.boundAt ?? since + HANDOFF_BOUND_MS;
+  return {
+    from: record.squealVersion,
+    since,
+    ...handoff === null ? {} : { to: handoff.to, boundAt: handoff.boundAt },
+    overdue: at >= boundAt
+  };
+}
+function startOfMarks(record, down, stopping, marks) {
+  if (!down) return null;
+  const start = marks();
+  if (start === null) return null;
+  const mark = start.kind === "locked" ? "start" : "spawn";
+  if (record === null) return stopping() === null ? { since: start.since, mark } : null;
+  return start.kind === "locked" ? { since: start.since, mark } : null;
+}
+function restOf(facts, at) {
+  const row = facts.row();
+  if (row === null || row.daemon !== null) return null;
+  const rest = restAfterHeartbeats(facts.rest(), row);
+  if (rest === null) return null;
+  const { spawnedAt: spawnedAt2 } = rest;
+  if (spawnedAt2 === void 0) return { kind: "quiet" };
+  return at - spawnedAt2 <= DAEMON_START_GRACE_MS ? { kind: "quiet", spawnedAt: spawnedAt2 } : { kind: "overdue" };
+}
+function shortOf(facts, record, shutDown, heartbeat) {
+  if (heartbeat.state !== "alive" || record === null || shutDown()) return null;
+  const mark = facts.short();
+  if (mark === null || mark.of !== handoffFrom(record)) return null;
+  const { of, version, claimed, at: since } = mark;
+  return { of, version, claimed, since };
+}
+function lateOf(facts, record, heartbeat, stopping, at) {
+  if (heartbeat.state !== "alive" || record === null || stopping() !== null) return null;
+  const since = facts.feedDelivered();
+  if (since === null || since < record.startedAt || at - since <= FEED_LATE_MS) return null;
+  return { since };
+}
+
+// src/core/presence/decide.ts
+function readPresence(store, worktreeId, now, row, commonDir) {
+  return decidePresence(readPresenceFacts(store, worktreeId, now, row, commonDir), now);
+}
+function decidePresence(facts, at) {
+  const record = once(() => facts.row()?.daemon ?? null);
+  const heartbeat = once(() => liveOf(facts, at));
+  const down = () => heartbeat().state === "down";
+  const shutDown = once(() => daemonIncarnation(record()) !== null && facts.shutDown());
+  const marks = once(() => {
+    const read2 = facts.marks();
+    return read2 === null ? null : startOf(read2, at, lastHeartbeat(facts.row()));
+  });
+  const startCurrent = once(() => startCurrentOf(marks(), record()));
+  const stop = once(() => heldStop(facts, heartbeat()));
+  const stopped = once(() => !startCurrent() && stop() !== null);
+  const stopping = once(() => stoppingOf(facts, record(), shutDown, heartbeat(), marks, at));
+  const start = once(() => startOfMarks(record(), down(), stopping, marks));
+  const died = once(() => {
+    if (!down() || record() === null || shutDown() || marks() !== null) return null;
+    return facts.lockFree() ? { runs: facts.inFlight() } : null;
+  });
+  const rest = once(() => restOf(facts, at));
+  const short = once(() => shortOf(facts, record(), shutDown, heartbeat()));
+  const late = once(() => lateOf(facts, record(), heartbeat(), stopping, at));
+  const heartbeatLate = once(() => {
+    const daemon = record();
+    if (!down() || daemon === null || shutDown() || start() !== null || stopped()) return null;
+    return died() === null ? { ageMs: heartbeatAge(daemon, at) } : null;
+  });
+  return {
+    facts,
+    at,
+    get record() {
+      return record();
+    },
+    get heartbeat() {
+      return heartbeat();
+    },
+    get shutDown() {
+      return shutDown();
+    },
+    get marks() {
+      return marks();
+    },
+    get startCurrent() {
+      return startCurrent();
+    },
+    get stop() {
+      return stop();
+    },
+    get stopped() {
+      return stopped();
+    },
+    get stopping() {
+      return stopping();
+    },
+    get start() {
+      return start();
+    },
+    get rest() {
+      return rest();
+    },
+    get short() {
+      return short();
+    },
+    get late() {
+      return late();
+    },
+    died,
+    heartbeatLate
+  };
+}
+
+// src/core/presence/told.ts
+var STATES = /* @__PURE__ */ new Set([
+  "validating",
+  "stopping",
+  "starting",
+  "stopped by request",
+  "resting",
+  "heartbeat late",
+  "gone"
+]);
+var NOTES = /* @__PURE__ */ new Set([
+  "last one died",
+  "handoff ended short",
+  "change feed late",
+  "start slow",
+  "start stopped"
+]);
+function readTold2(value) {
+  if (value === "down") return "down";
+  if (!isRecord(value)) return "alive";
+  const { state, notes, short, startingSince } = value;
+  if (typeof state === "string" && STATES.has(state)) {
+    const said = Array.isArray(notes) ? notes.filter((n) => NOTES.has(n)) : [];
+    return {
+      state,
+      notes: said,
+      ...typeof short === "string" ? { short } : {}
+    };
+  }
+  if (typeof short === "string") return { short };
+  return typeof startingSince === "number" ? { startingSince } : "alive";
+}
+function alreadyTold(told, now) {
+  if (typeof told === "object" && "state" in told) {
+    const notes = now.notes.every((note) => told.notes.includes(note));
+    return told.state === now.state && notes && (now.short === void 0 || told.short === now.short);
+  }
+  if (now.state !== "validating") return told === "down";
+  if (now.short === void 0) return told !== "down";
+  return typeof told === "object" && "short" in told && told.short === now.short;
+}
+
+// src/core/presence/views.ts
+function newsChange(p, told) {
+  const live = withStartState(p, newsView(p, told));
+  let forgetRest2 = false;
+  if (live.state === "down" && live.stopped !== true) {
+    if (live.startingSince !== void 0 && live.startSlow !== true && live.startStopped !== true) {
+      return { change: null, forgetRest: forgetRest2 };
+    }
+    if (p.rest?.kind === "quiet" && live.startStopped !== true) return { change: null, forgetRest: forgetRest2 };
+    forgetRest2 = p.rest?.kind === "overdue";
+  }
+  if (shortLate(live)) return { change: null, forgetRest: forgetRest2 };
+  return { change: alreadyTold(told, toldOf(live)) ? null : live, forgetRest: forgetRest2 };
+}
+function shortLate(live) {
+  return live.state === "down" && live.heartbeatLate !== void 0 && live.heartbeatLate.ageMs < LATE_HEARTBEAT_NEWS_MS;
+}
+function toldAtRegistration(live) {
+  return shortLate(live) ? { state: "validating", notes: [] } : toldOf(live);
+}
+function withToldStart(live, told, at) {
+  if (live.state === "alive" || typeof told !== "object" || !("startingSince" in told)) return live;
+  if (live.startMark === "start") return live;
+  const { startingSince } = told;
+  const heartbeatSince = live.since !== null && live.since >= startingSince;
+  if (heartbeatSince || at - startingSince > DAEMON_START_GRACE_MS) return live;
+  const { heartbeatLate: _late, ...starting } = withoutStop(live);
+  return { ...starting, startingSince };
+}
+function withStartState(p, live) {
+  if (live.state !== "down" || live.startMark !== "start" || live.startingSince === void 0) {
+    return live;
+  }
+  const marks = p.marks;
+  if (marks?.kind === "locked" && marks.stopped === true) return { ...live, startStopped: true };
+  return p.at - live.startingSince > DAEMON_START_SLOW_MS ? { ...live, startSlow: true } : live;
+}
+function withoutStop(live) {
+  const { stopped: _stopped, untilStart: _untilStart, ...rest } = live;
+  return rest;
+}
+function toldOf(live) {
+  if (live.state === "alive") {
+    const { short } = live;
+    return short === void 0 ? { state: "validating", notes: [] } : { state: "validating", notes: ["handoff ended short"], short: short.of };
+  }
+  const died = live.died === void 0 ? [] : ["last one died"];
+  if (live.stopping !== void 0) return { state: "stopping", notes: [] };
+  if (stopOf(live) !== null) return { state: "stopped by request", notes: [] };
+  if (live.startingSince !== void 0) {
+    if (live.startStopped === true) return { state: "starting", notes: [...died, "start stopped"] };
+    return { state: "starting", notes: live.startSlow === true ? [...died, "start slow"] : died };
+  }
+  if (live.resting === true) return { state: "resting", notes: [] };
+  if (live.heartbeatLate !== void 0) return { state: "heartbeat late", notes: [] };
+  return { state: "gone", notes: died };
+}
+function stopOf(live) {
+  if (live?.state !== "down" || live.stopped !== true || live.startingSince !== void 0) {
+    return null;
+  }
+  return live.untilStart === true ? "until-start" : "until-edit";
+}
+function aliveView(p, heartbeat, late = true) {
+  let live = heartbeat;
+  if (p.stopping !== null) live = { ...live, stopping: p.stopping };
+  if (p.short !== null) live = { ...live, short: p.short };
+  if (late && p.late !== null) live = { ...live, late: p.late };
+  return live;
+}
+function withStop(p, live) {
+  if (!p.stopped) return live;
+  return { ...live, stopped: true, ...p.stop?.untilStart === true ? { untilStart: true } : {} };
+}
+function withRecordFacts(p, live, deathUnderStop = true) {
+  if (p.record === null) {
+    const stopping2 = p.stopping;
+    if (stopping2 !== null) return { ...live, stopping: stopping2 };
+    if (live.stopped === true || live.startingSince !== void 0) return live;
+    return withStart(live, p.start);
+  }
+  if (!p.shutDown) {
+    if (live.startingSince !== void 0) return live;
+    const start2 = p.start;
+    if (start2 !== null) return withStart(live, start2);
+    if (!deathUnderStop && live.stopped === true) return live;
+    const died = p.died();
+    return died === null ? live : { ...live, died };
+  }
+  const start = p.start;
+  if (start !== null) return withStart(live, start);
+  const stopping = p.stopping;
+  return stopping === null ? live : { ...live, stopping };
+}
+function withStart(live, start) {
+  return start === null ? live : { ...live, startingSince: start.since, startMark: start.mark };
+}
+function withLateHeartbeat(p, live) {
+  const late = p.heartbeatLate();
+  return late === null ? live : { ...live, heartbeatLate: late };
+}
+function newsView(p, told) {
+  const live = withToldStart(p.heartbeat, told, p.at);
+  if (live.state === "alive") return aliveView(p, live, false);
+  if (live.startingSince !== void 0) return withRecordFacts(p, live, false);
+  return withLateHeartbeat(p, withRecordFacts(p, withStop(p, live), false));
+}
 
 // src/core/slow/rank.ts
 var MAX_READ_BYTES = 1024 * 1024;
 
 // src/core/delivery/harness-process.ts
-import { readFileSync as readFileSync6, readlinkSync } from "node:fs";
+import { readFileSync as readFileSync8, readlinkSync } from "node:fs";
 function readProcStat(pid) {
   let text;
   try {
-    text = readFileSync6(`/proc/${pid}/stat`, "utf8");
+    text = readFileSync8(`/proc/${pid}/stat`, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -2249,6 +3439,18 @@ function pidNamespace() {
     return null;
   }
 }
+function harnessGone(harness, namespace) {
+  try {
+    return harnessAlive(harness, namespace, readProcStat) === false;
+  } catch {
+    return false;
+  }
+}
+function harnessAlive(harness, namespace, statOf2) {
+  if (namespace === null || harness.pidNamespace !== namespace) return null;
+  const stat = statOf2(harness.pid);
+  return stat !== null && stat.startTime === harness.startTime && stat.state !== "Z";
+}
 function harnessMetaKey(worktreeId) {
   return worktreeMetaKey("harnessProcess", worktreeId);
 }
@@ -2257,12 +3459,56 @@ var harnessProcessRow = defineRow({
   key: harnessMetaKey,
   parse: (stored3) => toHarness(stored3) ?? null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "closing",
+    next: ({ delivery }) => delivery.harnessProcess?.() ?? CLEAR
+  },
+  tell: { as: "outside", writer: "registration" }
 });
 function toHarness(value) {
   if (!isRecord(value)) return void 0;
   const { pid, startTime, pidNamespace: pidNamespace2 } = value;
   return typeof pid === "number" && typeof startTime === "number" && typeof pidNamespace2 === "string" ? { pid, startTime, pidNamespace: pidNamespace2 } : void 0;
+}
+
+// src/core/scheduler/hold-rows.ts
+function mergeHoldMetaKey(worktreeId) {
+  return worktreeMetaKey("mergeHold", worktreeId);
+}
+function commandHoldMetaKey(worktreeId) {
+  return worktreeMetaKey("commandHold", worktreeId);
+}
+function readMergeHold(store, worktreeId, daemonStartedAt) {
+  const raw = store.meta.get(mergeHoldMetaKey(worktreeId));
+  if (raw === null) return null;
+  try {
+    const row = JSON.parse(raw);
+    if (!isRecord(row) || row.v !== 1 || typeof row.since !== "number") return null;
+    if (row.since < daemonStartedAt || typeof row.revision !== "number") return null;
+    if (!Array.isArray(row.paths) || typeof row.count !== "number") return null;
+    const paths = row.paths.filter((p) => typeof p === "string");
+    return { v: 1, since: row.since, revision: row.revision, paths, count: row.count };
+  } catch {
+    return null;
+  }
+}
+function readCommandHolds(store, worktreeId) {
+  const raw = store.meta.get(commandHoldMetaKey(worktreeId));
+  if (raw === null) return [];
+  try {
+    const row = JSON.parse(raw);
+    if (!isRecord(row) || row.v !== 1 || !Array.isArray(row.entries)) return [];
+    return row.entries.filter(isCommandHold);
+  } catch {
+    return [];
+  }
+}
+function isCommandHold(entry) {
+  if (!isRecord(entry)) return false;
+  const { token: token2, since, until, command, wrapper, child } = entry;
+  return typeof token2 === "string" && typeof since === "number" && typeof until === "number" && typeof command === "string" && (wrapper === null || toHarness(wrapper) !== void 0) && (child === null || toHarness(child) !== void 0);
 }
 
 // src/core/scheduler/queue.ts
@@ -2286,7 +3532,7 @@ var BOUND_TEXT = waitedText(LOAD_RETRY_WAIT_MS);
 
 // src/core/daemon/outlived.ts
 import { execFile } from "node:child_process";
-import { readdirSync as readdirSync4, readFileSync as readFileSync7 } from "node:fs";
+import { readdirSync as readdirSync4, readFileSync as readFileSync9 } from "node:fs";
 import { readFile as readFile2 } from "node:fs/promises";
 import { promisify as promisify2 } from "node:util";
 
@@ -2294,17 +3540,17 @@ import { promisify as promisify2 } from "node:util";
 var UNOBSERVED = JSON.stringify({ out: "" });
 
 // src/core/daemon/outlived.ts
-var PF_EXITING = 4;
+var PF_EXITING2 = 4;
 var CHUNK = 64;
 function procRow(pid) {
   let text;
   try {
-    text = readFileSync7(`/proc/${pid}/stat`, "latin1");
+    text = readFileSync9(`/proc/${pid}/stat`, "latin1");
   } catch {
     return null;
   }
   const fields = text.slice(text.lastIndexOf(")") + 2).split(" ");
-  if (fields[0] === "Z" || fields[0] === "X" || (Number(fields[6]) & PF_EXITING) !== 0) return null;
+  if (fields[0] === "Z" || fields[0] === "X" || (Number(fields[6]) & PF_EXITING2) !== 0) return null;
   return {
     pid,
     ppid: Number(fields[1]),
@@ -2463,7 +3709,16 @@ var editsLateRow = defineRow({
     return isRecord(stored3) && typeof stored3.ended === "number" ? { ended: stored3.ended } : null;
   },
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { with: "edits" },
+  registration: {
+    at: "stated",
+    next: ({ store, consumer, reportsNewFailure }, current) => {
+      if (!reportsNewFailure || typeof current() !== "number") return KEEP;
+      return { ended: store.revisions.latest(consumer.worktreeId)?.number ?? 0 };
+    }
+  },
+  tell: { as: "hand", step: "notes" }
 });
 
 // src/core/delivery/edits.ts
@@ -2478,11 +3733,91 @@ var editsRow = defineRow({
     return { since: stored3.since, said: stored3.said === true };
   },
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: {
+    clears: true,
+    parks: (value) => ({ said: value?.said === true, editsSince: value?.since ?? null }),
+    after: prune2
+  },
+  registration: {
+    at: "resumed",
+    next: ({ header, resumed }) => ({
+      since: resumed?.editsSince ?? header.revision,
+      said: resumed?.said === true
+    })
+  },
+  tell: { as: "hand", step: "notes" }
 });
+function prune2(store, worktreeId) {
+  const sinces = Object.values(readAll(store, editsMetaKey(worktreeId))).flatMap(
+    (v) => isRecord(v) && typeof v.since === "number" ? [v.since] : []
+  );
+  sinces.push(...parkedEditsSinces(store, worktreeId));
+  pruneRekeyed(
+    store,
+    worktreeId,
+    sinces.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...sinces)
+  );
+}
 
 // src/core/waiter-lock/waiter-lock.ts
 import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
+
+// src/core/delivery/leaving.ts
+function leavingMetaKey(worktreeId) {
+  return worktreeMetaKey("leaving", worktreeId);
+}
+var leavingRow = defineRow({
+  name: "leaving",
+  key: leavingMetaKey,
+  parse: (stored3) => isRecord(stored3) && typeof stored3.at === "number" ? { at: stored3.at } : null,
+  stored: (value) => value,
+  clear: "if-present",
+  end: { clears: true },
+  registration: {
+    at: "opened",
+    next: () => CLEAR
+  },
+  tell: {
+    as: "state",
+    heard: (at) => at.stop ? KEEP : CLEAR
+  }
+});
+
+// src/core/delivery/commit-told.ts
+function commitToldMetaKey(worktreeId) {
+  return worktreeMetaKey("commitTold", worktreeId);
+}
+var commitToldRow = defineRow({
+  name: "commitTold",
+  key: commitToldMetaKey,
+  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
+  stored: (value) => value,
+  clear: "if-present",
+  end: { left: "row 005-138" },
+  registration: {
+    at: "headed",
+    next: ({ store, consumer, header }) => header.commitLine === void 0 ? KEEP : toldId(store, consumer.worktreeId, header.commitLine)
+  },
+  tell: {
+    as: "news",
+    probe: (at, told) => {
+      const line = readCommitLine(at.store, at.consumer.worktreeId);
+      if (line === void 0 || told() === toldId(at.store, at.consumer.worktreeId, line)) {
+        return null;
+      }
+      const root = at.store.worktrees.get(at.consumer.worktreeId)?.root;
+      if (root !== void 0 && groupTextsShown(readPolicy(root))) return { news: line };
+      return { silently: toldId(at.store, at.consumer.worktreeId, line) };
+    },
+    next: (line, at) => toldId(at.store, at.consumer.worktreeId, line),
+    part: () => ({ commitChanged: true })
+  }
+});
+function toldId(store, worktreeId, line) {
+  const report = readCommitReport(store.meta, worktreeId, line.commit);
+  return report !== null && "updated" in report && report.updated === true ? `${line.commit}+` : line.commit;
+}
 
 // src/core/delivery/consumer-version.ts
 function versionMetaKey(worktreeId) {
@@ -2493,12 +3828,100 @@ var consumerVersionRow = defineRow({
   key: versionMetaKey,
   parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "closing",
+    next: ({ delivery }) => delivery.squealVersion ?? CLEAR
+  },
+  tell: { as: "outside", writer: "registration" }
 });
+
+// src/core/delivery/counts-owed.ts
+function countsOwedMetaKey(worktreeId) {
+  return worktreeMetaKey("countsOwed", worktreeId);
+}
+var countsOwedRow = defineRow({
+  name: "countsOwed",
+  key: countsOwedMetaKey,
+  parse: (stored3) => stored3 === true,
+  stored: (value) => value ? true : null,
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header }) => owed(header) ? true : CLEAR
+  },
+  tell: {
+    as: "header",
+    from: "shown",
+    changed: (header, told) => !owed(header) && told() ? true : null,
+    records: "changed",
+    next: () => CLEAR,
+    part: (_change, at) => {
+      const root = at.store.worktrees.get(at.consumer.worktreeId)?.root;
+      const lookupOnly = root !== void 0 && readPolicy(root).baseline.onStart === "lookup-only";
+      return { countsOwed: { lookupOnly } };
+    }
+  }
+});
+var owed = (header) => header.testFilesListed === false;
+
+// src/core/status/open-runs.ts
+function liveStartedAt(worktree, daemon) {
+  const record = worktree?.daemon ?? null;
+  return record === null || daemon.state !== "alive" ? null : record.startedAt;
+}
+
+// src/core/status/holds.ts
+function readKeyedHolds(store, worktree, daemon, now, namespace = pidNamespace()) {
+  if (worktree === null) return [];
+  const startedAt = liveStartedAt(worktree, daemon);
+  const row = startedAt === null ? null : readMergeHold(store, worktree.id, startedAt);
+  const merge2 = row === null ? [] : [
+    {
+      id: "merge",
+      hold: {
+        cause: "merge",
+        since: row.since,
+        revision: row.revision,
+        paths: row.paths,
+        pathCount: Math.max(row.count, row.paths.length)
+      }
+    }
+  ];
+  const commands2 = readCommandHolds(store, worktree.id).sort((a, b) => a.since - b.since).map((entry) => {
+    const recorded = [entry.wrapper, entry.child].filter((p) => p !== null);
+    const gone = recorded.length > 0 && recorded.every((p) => harnessGone(p, namespace));
+    const hold = {
+      cause: "command",
+      since: entry.since,
+      command: entry.command,
+      pid: entry.child?.pid ?? entry.wrapper?.pid ?? null,
+      until: entry.until,
+      ...gone ? { gone: true } : {},
+      ...entry.until <= now ? { expired: true } : {}
+    };
+    return { id: `command:${entry.token}`, hold };
+  });
+  return [...merge2, ...commands2];
+}
+
+// src/core/delivery/stop-news.ts
+function actsAtStop(live) {
+  if (live.stopping !== void 0) return live.stopping.overdue || live.stopping.to === void 0;
+  return live.state === "down" || live.short !== void 0;
+}
+function holdActsAtStop(change2) {
+  return change2.started.some((hold) => hold.cause === "merge");
+}
 
 // src/core/delivery/hold-told.ts
 function holdToldMetaKey(worktreeId) {
   return worktreeMetaKey("holdTold", worktreeId);
+}
+function endedOf(hold) {
+  return hold.cause === "merge" ? { cause: "merge" } : { cause: "command", command: hold.command, pid: hold.pid };
 }
 function isEnded(value) {
   if (!isRecord(value)) return false;
@@ -2516,20 +3939,61 @@ var holdToldRow = defineRow({
     );
   },
   stored: (value) => value.length === 0 ? null : value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ store, consumer, at }) => {
+      const told = heldNow(store, consumer.worktreeId, at).map(
+        ({ id, hold }) => ({ id, ended: endedOf(hold) })
+      );
+      return told.length === 0 ? CLEAR : told;
+    }
+  },
+  tell: {
+    as: "gated",
+    probe: (at, told) => {
+      const worktree = at.store.worktrees.get(at.consumer.worktreeId);
+      const live = worktreeLiveness(worktree, at.at);
+      if (live.state !== "alive") return null;
+      const now = readKeyedHolds(at.store, worktree, live, at.at);
+      const before = told();
+      const ids = new Set(now.map((k) => k.id));
+      const seen = new Set(before.map((t) => t.id));
+      const ended = before.filter((t) => !ids.has(t.id)).map((t) => t.ended);
+      const started = now.filter((k) => !seen.has(k.id)).map((k) => k.hold);
+      return ended.length === 0 && started.length === 0 ? null : { now, ended, started };
+    },
+    actsAtStop: holdActsAtStop,
+    next: (change2) => {
+      const told = change2.now.map(({ id, hold }) => ({ id, ended: endedOf(hold) }));
+      return told.length === 0 ? CLEAR : told;
+    },
+    part: (change2, shown) => ({ holds: holdChanges(change2, shown) })
+  }
 });
-
-// src/core/delivery/leaving.ts
-function leavingMetaKey(worktreeId) {
-  return worktreeMetaKey("leaving", worktreeId);
+function heldNow(store, worktreeId, at) {
+  const worktree = store.worktrees.get(worktreeId);
+  return readKeyedHolds(store, worktree, worktreeLiveness(worktree, at), at);
 }
-var leavingRow = defineRow({
-  name: "leaving",
-  key: leavingMetaKey,
-  parse: (stored3) => isRecord(stored3) && typeof stored3.at === "number" ? { at: stored3.at } : null,
-  stored: (value) => value,
-  clear: "if-present"
-});
+function holdChanges(change2, header) {
+  const holds2 = change2.now.map((k) => k.hold);
+  const last = holds2.length === 0 ? change2.ended.length - 1 : -1;
+  const ends = change2.ended.map(
+    (ended, i) => i === last ? {
+      kind: "resumed",
+      ended,
+      queued: header.testFilesByPhase?.queued ?? 0,
+      running: header.testFilesByPhase?.running ?? 0
+    } : { kind: "ended", ended, holds: holds2 }
+  );
+  return [...ends, ...change2.started.map((hold) => ({ kind: "on-hold", hold }))];
+}
+
+// src/core/presence/events.ts
+function forgetRest(store, worktreeId) {
+  store.meta.delete(daemonRestMetaKey(worktreeId));
+}
 
 // src/core/delivery/liveness.ts
 function livenessMetaKey(worktreeId) {
@@ -2540,8 +4004,38 @@ var livenessToldRow = defineRow({
   key: livenessMetaKey,
   parse: readTold2,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header, told }) => registrationLiveness(header, told)
+  },
+  tell: {
+    as: "gated",
+    probe: (at, told) => {
+      const presence = readPresence(
+        at.store,
+        at.consumer.worktreeId,
+        at.at,
+        void 0,
+        at.commonDir
+      );
+      const { change: change2, forgetRest: overdue } = newsChange(presence, told());
+      if (overdue) forgetRest(at.store, at.consumer.worktreeId);
+      return change2;
+    },
+    actsAtStop,
+    next: (change2) => toldOf(change2),
+    part: (change2) => ({ liveness: change2 })
+  }
 });
+function registrationLiveness(header, told) {
+  const starting = header.daemon?.state === "down" && header.daemon.startingSince !== void 0;
+  const daemon = header.daemon === void 0 ? null : toldAtRegistration(header.daemon);
+  const slow = header.daemon?.state === "down" && (header.daemon.startSlow === true || header.daemon.startStopped === true);
+  const next = starting && !slow ? told : daemon;
+  return next === null ? CLEAR : next;
+}
 function revisionMetaKey(worktreeId) {
   return worktreeMetaKey("revisionTold", worktreeId);
 }
@@ -2550,7 +4044,37 @@ var revisionToldRow = defineRow({
   key: revisionMetaKey,
   parse: (stored3) => typeof stored3 === "number" ? stored3 : null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header }) => header.revision
+  },
+  tell: {
+    as: "header",
+    from: "live",
+    changed: () => null,
+    records: "spoken",
+    next: (header) => header.revision
+  }
+});
+
+// src/core/delivery/registration-owed.ts
+function registrationOwedMetaKey(worktreeId) {
+  return worktreeMetaKey("registrationOwed", worktreeId);
+}
+var registrationOwedRow = defineRow({
+  name: "registrationOwed",
+  key: registrationOwedMetaKey,
+  parse: (stored3) => isRecord(stored3) && typeof stored3.primer === "boolean" ? { primer: stored3.primer } : null,
+  stored: (value) => value,
+  clear: "if-present",
+  end: { left: "row 005-138" },
+  registration: {
+    at: "opened",
+    next: ({ options }) => options.owesText === void 0 ? CLEAR : { primer: options.owesText.primer }
+  },
+  tell: { as: "outside", writer: "registrationSent" }
 });
 
 // src/core/delivery/slow-told.ts
@@ -2562,8 +4086,40 @@ var slowTierToldRow = defineRow({
   key: slowToldMetaKey,
   parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header }) => slowTierState(header.slowTier) ?? CLEAR
+  },
+  tell: {
+    as: "header",
+    from: "shown",
+    changed: (header, told) => {
+      const state = slowTierState(header.slowTier);
+      return state !== null && told() !== state ? true : null;
+    },
+    records: "changed-or-stop",
+    next: (header) => slowTierState(header.slowTier) ?? CLEAR,
+    part: () => ({ slowTierChanged: true })
+  }
 });
+function slowTierState(tier) {
+  if (tier === void 0) return null;
+  return JSON.stringify([
+    tier.testFiles,
+    tier.current,
+    tier.pending,
+    tier.notRun,
+    tier.currentAt,
+    tier.currentUpTo ?? null
+  ]);
+}
+function groupKind(group) {
+  if (group.current >= group.testFiles) return "current";
+  if (group.pending > 0 && (group.requested ?? 0) > 0) return "queued";
+  return group.pending > 0 ? "waiting" : "not run";
+}
 function groupsToldMetaKey(worktreeId) {
   return worktreeMetaKey("groupTiersTold", worktreeId);
 }
@@ -2572,7 +4128,58 @@ var groupTiersToldRow = defineRow({
   key: groupsToldMetaKey,
   parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { left: "row 005-138" },
+  registration: {
+    at: "headed",
+    next: ({ header }) => groupTiersState(header.groupTiers) ?? CLEAR
+  },
+  tell: {
+    as: "header",
+    from: "shown",
+    changed: (header, told) => {
+      if (header.groupTiers === void 0) return null;
+      const seen = toldKinds(told());
+      const names2 = header.groupTiers.filter((g) => seen.get(g.name) !== groupKind(g)).map((g) => g.name);
+      return names2.length > 0 ? names2 : null;
+    },
+    records: "changed-or-stop",
+    next: (header) => groupTiersState(header.groupTiers) ?? CLEAR,
+    part: (names2) => ({ groupTiersChanged: names2 })
+  }
+});
+function groupTiersState(groups2) {
+  if (groups2 === void 0) return null;
+  return JSON.stringify(groups2.map((group) => [group.name, groupKind(group)]));
+}
+function toldKinds(stored3) {
+  if (typeof stored3 !== "string") return /* @__PURE__ */ new Map();
+  try {
+    const value = JSON.parse(stored3);
+    if (!Array.isArray(value)) return /* @__PURE__ */ new Map();
+    return new Map(
+      value.flatMap(
+        (entry) => Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string" ? [[entry[0], entry[1]]] : []
+      )
+    );
+  } catch {
+    return /* @__PURE__ */ new Map();
+  }
+}
+
+// src/core/delivery/test-command-denied.ts
+function testCommandDeniedMetaKey(worktreeId) {
+  return worktreeMetaKey("testCommandDenied", worktreeId);
+}
+var testCommandDeniedRow = defineRow({
+  name: "testCommandDenied",
+  key: testCommandDeniedMetaKey,
+  parse: (stored3) => typeof stored3 === "number" ? stored3 : null,
+  stored: (value) => value,
+  clear: "if-present",
+  end: { left: "row 005-138" },
+  registration: { kept: "a deny holds until the session ends" },
+  tell: { as: "outside", writer: "the hook before a tool call" }
 });
 
 // src/core/delivery/view-mark.ts
@@ -2585,7 +4192,13 @@ var viewMarkRow = defineRow({
   parse: (stored3) => isRecord(stored3) && typeof stored3.mark === "number" && typeof stored3.at === "number" ? { mark: stored3.mark, at: stored3.at } : null,
   // The value as the writer built it: its bytes are the caller's (review 0.1.712 B2).
   stored: (value) => value,
-  clear: "if-present"
+  clear: "if-present",
+  end: { left: "row 005-138" },
+  registration: {
+    at: "seeded",
+    next: ({ mark, at }) => mark === null ? CLEAR : { mark, at }
+  },
+  tell: { as: "hand", step: "plan" }
 });
 
 // src/core/delivery/turn.ts
@@ -2594,7 +4207,7 @@ function turnMetaKey(worktreeId) {
 }
 var START_IDLE = { turn: "idle", testFiles: [], newTestFiles: false };
 var IN_TURN = { turn: "in-turn" };
-function parse(value) {
+function parse2(value) {
   if (!isRecord(value)) return START_IDLE;
   if (value.turn === "in-turn") return IN_TURN;
   const files = Array.isArray(value.testFiles) ? value.testFiles : [];
@@ -2620,13 +4233,24 @@ function stopHoldsOf(value) {
 var turnRow = defineRow({
   name: "turn",
   key: turnMetaKey,
-  parse,
+  parse: parse2,
   stored: (value) => value,
   merge: (next, previous) => {
     const stopHolds2 = stopHoldsOf(previous);
     return stopHolds2 === 0 || !isRecord(next) ? next : { ...next, stopHolds: stopHolds2 };
   },
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "closing",
+    next: ({ options }) => options.inTurn === true ? IN_TURN : CLEAR
+  },
+  tell: {
+    as: "state",
+    heard: (_at, current) => current().turn === "idle" ? IN_TURN : KEEP,
+    silent: (at) => at.trim === null ? KEEP : at.trim,
+    spoken: (at) => at.idle ? IN_TURN : KEEP
+  }
 });
 
 // src/core/delivery/uncovered.ts
@@ -2638,7 +4262,16 @@ var uncoveredToldRow = defineRow({
   key: uncoveredMetaKey,
   parse: (stored3) => Array.isArray(stored3) ? stored3.filter((p) => typeof p === "string") : [],
   stored: (value) => value,
-  clear: "if-present"
+  clear: "if-present",
+  end: {
+    clears: true,
+    parks: (value) => ({ uncovered: value })
+  },
+  registration: {
+    at: "resumed",
+    next: ({ resumed }) => resumed === null ? KEEP : resumed.uncovered.length > 0 ? resumed.uncovered : CLEAR
+  },
+  tell: { as: "outside", writer: "the hook after an edit" }
 });
 
 // src/core/status/stopping.ts
@@ -2658,18 +4291,6 @@ function endInOrder(items, end, undo) {
     }
   }
 }
-
-// src/core/delivery/registration-owed.ts
-function registrationOwedMetaKey(worktreeId) {
-  return worktreeMetaKey("registrationOwed", worktreeId);
-}
-var registrationOwedRow = defineRow({
-  name: "registrationOwed",
-  key: registrationOwedMetaKey,
-  parse: (stored3) => isRecord(stored3) && typeof stored3.primer === "boolean" ? { primer: stored3.primer } : null,
-  stored: (value) => value,
-  clear: "if-present"
-});
 
 // src/core/status/open.ts
 import { DatabaseSync as DatabaseSync9 } from "node:sqlite";
@@ -2978,7 +4599,7 @@ async function runEntry(module, kind, handler) {
   ignoreVerdictSignal();
   let stdin = "";
   try {
-    stdin = readFileSync8(0, "utf8");
+    stdin = readFileSync10(0, "utf8");
   } catch {
   }
   await runBridge(stdin, new URL(module), kind, handler);

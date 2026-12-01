@@ -1390,6 +1390,7 @@ import { randomUUID as randomUUID4 } from "node:crypto";
 import { readFileSync, readlinkSync } from "node:fs";
 
 // src/core/delivery/session-rows/row.ts
+var CLEAR = /* @__PURE__ */ Symbol("session-row:clear");
 function defineRow(row) {
   return row;
 }
@@ -1433,7 +1434,13 @@ var harnessProcessRow = defineRow({
   key: harnessMetaKey,
   parse: (stored) => toHarness(stored) ?? null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "closing",
+    next: ({ delivery }) => delivery.harnessProcess?.() ?? CLEAR
+  },
+  tell: { as: "outside", writer: "registration" }
 });
 function toHarness(value) {
   if (!isRecord(value)) return void 0;

@@ -2769,9 +2769,9 @@ function createConsumerRepo(conn) {
     },
     unregister,
     expire: (cutoff) => conn.transaction(() => {
-      const expired = idleSince(cutoff).map((record) => record.consumer);
-      for (const consumer of expired) unregister(consumer);
-      return expired;
+      const expired2 = idleSince(cutoff).map((record) => record.consumer);
+      for (const consumer of expired2) unregister(consumer);
+      return expired2;
     }),
     idleSince
   };
@@ -4980,11 +4980,14 @@ var harnessProcessRow = defineRow({
   key: harnessMetaKey,
   parse: (stored3) => toHarness(stored3) ?? null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "closing",
+    next: ({ delivery }) => delivery.harnessProcess?.() ?? CLEAR
+  },
+  tell: { as: "outside", writer: "registration" }
 });
-function recordHarness(store, consumer, harness) {
-  writeRow(store, consumer, harnessProcessRow, harness === null ? CLEAR : harness);
-}
 function toHarness(value) {
   if (!isRecord(value)) return void 0;
   const { pid, startTime, pidNamespace: pidNamespace2 } = value;
@@ -5141,7 +5144,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.728";
+  if (true) return "0.1.729";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -6328,9 +6331,9 @@ import { readdirSync as readdirSync4, readFileSync as readFileSync10 } from "nod
 import { join as join12, posix as posix5 } from "node:path";
 
 // src/core/types/runner-traits.ts
-function declareTraits(stated = {}) {
-  const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated;
-  const { focuses, lane } = stated;
+function declareTraits(stated2 = {}) {
+  const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated2;
+  const { focuses, lane } = stated2;
   return {
     omittedTestFiles: () => omittedTestFiles?.() ?? 0,
     slowWidth: (testFiles2) => Math.max(1, slowWidth?.(testFiles2) ?? testFiles2.length),
@@ -6727,7 +6730,23 @@ var slowTierToldRow = defineRow({
   key: slowToldMetaKey,
   parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header }) => slowTierState(header.slowTier) ?? CLEAR
+  },
+  tell: {
+    as: "header",
+    from: "shown",
+    changed: (header, told) => {
+      const state = slowTierState(header.slowTier);
+      return state !== null && told() !== state ? true : null;
+    },
+    records: "changed-or-stop",
+    next: (header) => slowTierState(header.slowTier) ?? CLEAR,
+    part: () => ({ slowTierChanged: true })
+  }
 });
 function slowTierState(tier) {
   if (tier === void 0) return null;
@@ -6739,14 +6758,6 @@ function slowTierState(tier) {
     tier.currentAt,
     tier.currentUpTo ?? null
   ]);
-}
-function slowTierChanged(store, consumer, tier) {
-  const state = slowTierState(tier);
-  return state !== null && readRow(store, consumer, slowTierToldRow) !== state;
-}
-function tellSlowTier(store, consumer, tier) {
-  const state = slowTierState(tier);
-  writeRow(store, consumer, slowTierToldRow, state === null ? CLEAR : state);
 }
 function groupKind(group) {
   if (group.current >= group.testFiles) return "current";
@@ -6761,16 +6772,29 @@ var groupTiersToldRow = defineRow({
   key: groupsToldMetaKey,
   parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { left: "row 005-138" },
+  registration: {
+    at: "headed",
+    next: ({ header }) => groupTiersState(header.groupTiers) ?? CLEAR
+  },
+  tell: {
+    as: "header",
+    from: "shown",
+    changed: (header, told) => {
+      if (header.groupTiers === void 0) return null;
+      const seen = toldKinds(told());
+      const names3 = header.groupTiers.filter((g) => seen.get(g.name) !== groupKind(g)).map((g) => g.name);
+      return names3.length > 0 ? names3 : null;
+    },
+    records: "changed-or-stop",
+    next: (header) => groupTiersState(header.groupTiers) ?? CLEAR,
+    part: (names3) => ({ groupTiersChanged: names3 })
+  }
 });
 function groupTiersState(groups2) {
   if (groups2 === void 0) return null;
   return JSON.stringify(groups2.map((group) => [group.name, groupKind(group)]));
-}
-function changedGroups(store, consumer, groups2) {
-  if (groups2 === void 0) return [];
-  const told = toldKinds(readRow(store, consumer, groupTiersToldRow));
-  return groups2.filter((g) => told.get(g.name) !== groupKind(g)).map((g) => g.name);
 }
 function toldKinds(stored3) {
   if (typeof stored3 !== "string") return /* @__PURE__ */ new Map();
@@ -6785,10 +6809,6 @@ function toldKinds(stored3) {
   } catch {
     return /* @__PURE__ */ new Map();
   }
-}
-function tellGroupTiers(store, consumer, groups2) {
-  const state = groupTiersState(groups2);
-  writeRow(store, consumer, groupTiersToldRow, state === null ? CLEAR : state);
 }
 
 // src/core/delivery/content-title.ts
@@ -8865,7 +8885,16 @@ var editsLateRow = defineRow({
     return isRecord(stored3) && typeof stored3.ended === "number" ? { ended: stored3.ended } : null;
   },
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { with: "edits" },
+  registration: {
+    at: "stated",
+    next: ({ store, consumer, reportsNewFailure: reportsNewFailure2 }, current2) => {
+      if (!reportsNewFailure2 || typeof current2() !== "number") return KEEP;
+      return { ended: store.revisions.latest(consumer.worktreeId)?.number ?? 0 };
+    }
+  },
+  tell: { as: "hand", step: "notes" }
 });
 function readSlotOf(store, consumer) {
   return readRow(store, consumer, editsLateRow);
@@ -8877,9 +8906,6 @@ function readLate(store, consumer) {
 }
 function writeLate(store, consumer, slot2) {
   writeRow(store, consumer, editsLateRow, slot2 === null ? CLEAR : slot2);
-}
-function forgetLate(store, consumer) {
-  writeLate(store, consumer, null);
 }
 function lateIsOpen(store, consumer) {
   return readLate(store, consumer) !== null;
@@ -9825,7 +9851,13 @@ var stopWaitRow = defineRow({
     return out;
   },
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { left: "row 005-138" },
+  registration: {
+    at: "opened",
+    next: () => CLEAR
+  },
+  tell: { as: "outside", writer: "the waiting Stop entry" }
 });
 function stopWaitRuns(store, consumer, harness, version) {
   const registeredAt = store.consumers.get(consumer)?.registeredAt;
@@ -9839,9 +9871,6 @@ function recordStopWait(store, consumer, harness, version) {
     if (registeredAt === void 0 || stopWaitRuns(store, consumer, harness, version)) return;
     writeRow(store, consumer, stopWaitRow, { registeredAt, [harness]: version });
   });
-}
-function forgetStopWait(store, consumer) {
-  writeRow(store, consumer, stopWaitRow, CLEAR);
 }
 
 // src/core/scheduler/narrow-asks-row.ts
@@ -10338,6 +10367,15 @@ function toKnownFailure(state, revision) {
   };
 }
 
+// src/core/delivery/stop-news.ts
+function actsAtStop(live) {
+  if (live.stopping !== void 0) return live.stopping.overdue || live.stopping.to === void 0;
+  return live.state === "down" || live.short !== void 0;
+}
+function holdActsAtStop(change2) {
+  return change2.started.some((hold) => hold.cause === "merge");
+}
+
 // src/core/delivery/liveness.ts
 function readLiveHeader(store, worktreeId, now, { commonDir, states, since = null, keys }) {
   const worktree = store.worktrees.get(worktreeId);
@@ -10376,13 +10414,40 @@ var livenessToldRow = defineRow({
   key: livenessMetaKey,
   parse: readTold,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header, told }) => registrationLiveness(header, told)
+  },
+  tell: {
+    as: "gated",
+    probe: (at, told) => {
+      const presence = readPresence(
+        at.store,
+        at.consumer.worktreeId,
+        at.at,
+        void 0,
+        at.commonDir
+      );
+      const { change: change2, forgetRest: overdue } = newsChange(presence, told());
+      if (overdue) forgetRest(at.store, at.consumer.worktreeId);
+      return change2;
+    },
+    actsAtStop,
+    next: (change2) => toldOf(change2),
+    part: (change2) => ({ liveness: change2 })
+  }
 });
+function registrationLiveness(header, told) {
+  const starting = header.daemon?.state === "down" && header.daemon.startingSince !== void 0;
+  const daemon = header.daemon === void 0 ? null : toldAtRegistration(header.daemon);
+  const slow = header.daemon?.state === "down" && (header.daemon.startSlow === true || header.daemon.startStopped === true);
+  const next = starting && !slow ? told : daemon;
+  return next === null ? CLEAR : next;
+}
 function toldLiveness(store, consumer) {
   return readRow(store, consumer, livenessToldRow);
-}
-function tellLiveness(store, consumer, told) {
-  writeRow(store, consumer, livenessToldRow, told === null ? CLEAR : told);
 }
 function withTold(header, told, at) {
   return header.daemon === void 0 ? header : { ...header, daemon: withToldStart(header.daemon, told, at) };
@@ -10401,13 +10466,22 @@ var revisionToldRow = defineRow({
   key: revisionMetaKey,
   parse: (stored3) => typeof stored3 === "number" ? stored3 : null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header }) => header.revision
+  },
+  tell: {
+    as: "header",
+    from: "live",
+    changed: () => null,
+    records: "spoken",
+    next: (header) => header.revision
+  }
 });
 function toldRevision(store, consumer) {
   return readRow(store, consumer, revisionToldRow);
-}
-function tellRevision(store, consumer, revision) {
-  writeRow(store, consumer, revisionToldRow, revision === null ? CLEAR : revision);
 }
 
 // src/core/delivery/test-command-denied.ts
@@ -10419,7 +10493,10 @@ var testCommandDeniedRow = defineRow({
   key: testCommandDeniedMetaKey,
   parse: (stored3) => typeof stored3 === "number" ? stored3 : null,
   stored: (value) => value,
-  clear: "if-present"
+  clear: "if-present",
+  end: { left: "row 005-138" },
+  registration: { kept: "a deny holds until the session ends" },
+  tell: { as: "outside", writer: "the hook before a tool call" }
 });
 
 // src/core/delivery/leaving.ts
@@ -10431,11 +10508,17 @@ var leavingRow = defineRow({
   key: leavingMetaKey,
   parse: (stored3) => isRecord(stored3) && typeof stored3.at === "number" ? { at: stored3.at } : null,
   stored: (value) => value,
-  clear: "if-present"
+  clear: "if-present",
+  end: { clears: true },
+  registration: {
+    at: "opened",
+    next: () => CLEAR
+  },
+  tell: {
+    as: "state",
+    heard: (at) => at.stop ? KEEP : CLEAR
+  }
 });
-function markLeaving(store, consumer, at) {
-  writeRow(store, consumer, leavingRow, at === null ? CLEAR : { at });
-}
 
 // src/core/store/state-born.ts
 var TRIGGERS2 = {
@@ -10668,7 +10751,13 @@ var viewMarkRow = defineRow({
   parse: (stored3) => isRecord(stored3) && typeof stored3.mark === "number" && typeof stored3.at === "number" ? { mark: stored3.mark, at: stored3.at } : null,
   // The value as the writer built it: its bytes are the caller's (review 0.1.712 B2).
   stored: (value) => value,
-  clear: "if-present"
+  clear: "if-present",
+  end: { left: "row 005-138" },
+  registration: {
+    at: "seeded",
+    next: ({ mark, at }) => mark === null ? CLEAR : { mark, at }
+  },
+  tell: { as: "hand", step: "plan" }
 });
 function viewMarkOf(store, consumer) {
   return readRow(store, consumer, viewMarkRow);
@@ -10692,8 +10781,8 @@ function markedWrites(store, consumer, {
   const { rows, mark } = underMark(store, untold);
   if (mark === null || rows.length === untold.length) return writes;
   recordViewMark(store, consumer, { mark, at });
-  const seeded = new Set(rows);
-  return writes.filter((w) => held.has(checkIdentity(w.check)) || seeded.has(w));
+  const seeded2 = new Set(rows);
+  return writes.filter((w) => held.has(checkIdentity(w.check)) || seeded2.has(w));
 }
 function recordViewMark(store, consumer, mark) {
   writeRow(store, consumer, viewMarkRow, mark === null ? CLEAR : mark);
@@ -10752,7 +10841,18 @@ var turnRow = defineRow({
     const stopHolds2 = stopHoldsOf(previous);
     return stopHolds2 === 0 || !isRecord(next) ? next : { ...next, stopHolds: stopHolds2 };
   },
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "closing",
+    next: ({ options }) => options.inTurn === true ? IN_TURN : CLEAR
+  },
+  tell: {
+    as: "state",
+    heard: (_at, current2) => current2().turn === "idle" ? IN_TURN : KEEP,
+    silent: (at) => at.trim === null ? KEEP : at.trim,
+    spoken: (at) => at.idle ? IN_TURN : KEEP
+  }
 });
 function readTurn(store, consumer) {
   return readRow(store, consumer, turnRow);
@@ -11238,8 +11338,8 @@ function openStore(commonDir, options = {}) {
     if (options.create === false) return { reason: "missing" };
     mkdirSync5(paths.dir, { recursive: true });
   }
-  const opened = connect(paths, options);
-  if (!("corrupt" in opened)) return opened;
+  const opened2 = connect(paths, options);
+  if (!("corrupt" in opened2)) return opened2;
   if (options.recoverFaults !== true) return { reason: "corrupt", movedTo: null };
   return recover(paths, options);
 }
@@ -14287,7 +14387,10 @@ function registeredKeysMetaKey(worktreeId) {
 var registeredKeysRow = defineOwnRow({
   name: "registeredKeys",
   key: registeredKeysMetaKey,
-  holds: (store, worktreeId, slotName) => Object.hasOwn(read3(store, worktreeId).slots, slotName)
+  holds: (store, worktreeId, slotName) => Object.hasOwn(read3(store, worktreeId).slots, slotName),
+  end: { left: "row 005-138" },
+  registration: { at: "take-up" },
+  tell: { as: "outside", writer: "registration take-up" }
 });
 var EMPTY = { snapshots: [], slots: {} };
 function toKeys(value) {
@@ -14433,6 +14536,7 @@ function scannedBy(store, worktreeId, startedAt) {
 }
 
 // src/core/delivery/registered.ts
+var RESUMED_MOMENT = /* @__PURE__ */ Symbol("registration:resumed");
 function registeredMetaKey(worktreeId) {
   return worktreeMetaKey("registered", worktreeId);
 }
@@ -14459,12 +14563,24 @@ var registeredRow = defineRow({
   key: registeredMetaKey,
   parse: toRegistration,
   stored: (value) => value === null ? null : stored2(value),
-  clear: "if-present"
+  clear: "if-present",
+  end: {
+    park: "moved-into",
+    why: "park moves it into registeredLeft at a drop; left at the 12 hour expiry until row 005-138"
+  },
+  registration: { at: "take-up" },
+  tell: { as: "outside", writer: "registration take-up" }
 });
 var registeredLeftRow = defineOwnRow({
   name: "registeredLeft",
   key: parkedMetaKey,
-  holds: (store, worktreeId, slotName) => Object.hasOwn(readAll(store, parkedMetaKey(worktreeId)), slotName)
+  holds: (store, worktreeId, slotName) => Object.hasOwn(readAll(store, parkedMetaKey(worktreeId)), slotName),
+  end: {
+    park: "itself",
+    why: "the parked registration; outlives the session for 12 hours"
+  },
+  registration: { at: "take-up" },
+  tell: { as: "outside", writer: "park and take-up" }
 });
 function registration(store, consumer) {
   return readRow(store, consumer, registeredRow);
@@ -14502,6 +14618,30 @@ function tellRegistered(store, consumer, revision, {
     said: parked.said === true,
     uncovered: parked.uncovered ?? [],
     editsSince: parked.editsSince ?? null
+  };
+}
+function takeUp(headed2, options) {
+  const { root } = options;
+  const alive2 = headed2.options.atStart === true && headed2.header.daemon?.state === "alive";
+  const resumed = tellRegistered(headed2.store, headed2.consumer, headed2.header.revision, {
+    at: headed2.at,
+    scanned: scannedDaemon(headed2.store, headed2.consumer.worktreeId, alive2),
+    head: root === void 0 ? null : registrationHead(root)
+  });
+  return {
+    [RESUMED_MOMENT]: true,
+    phase: "resumed",
+    store: headed2.store,
+    consumer: headed2.consumer,
+    at: headed2.at,
+    still: headed2.still,
+    options: headed2.options,
+    states: headed2.states,
+    reportsNewFailure: headed2.reportsNewFailure,
+    mark: headed2.mark,
+    header: headed2.header,
+    told: headed2.told,
+    resumed
   };
 }
 function registeredSlots(store, worktreeId, at) {
@@ -14625,8 +14765,8 @@ function closureChanges(store, consumer, revision) {
   const closureOf = closureFor(store, consumer.worktreeId);
   return ({ project, testPath }) => {
     const closure = changed === null ? void 0 : closureOf({ project, path: testPath });
-    const touched = changed === null || closure === void 0 || closure.some((p) => changed.unknown.has(p)) ? void 0 : closure.filter((p) => changed.changed.has(p));
-    return touched?.length === 0 && !sure ? void 0 : touched;
+    const touched2 = changed === null || closure === void 0 || closure.some((p) => changed.unknown.has(p)) ? void 0 : closure.filter((p) => changed.changed.has(p));
+    return touched2?.length === 0 && !sure ? void 0 : touched2;
   };
 }
 function testFileFrames(store, worktreeId) {
@@ -15078,8 +15218,8 @@ function summaryNews(store, worktreeId, reads, seededAt) {
 }
 function codeStep(store, consumer, { at, since, limit }, write2, reads) {
   const { worktreeId } = consumer;
-  const seeded = readJson(store, seededKey(consumer));
-  const seededAt = typeof seeded === "number" ? seeded : 0;
+  const seeded2 = readJson(store, seededKey(consumer));
+  const seededAt = typeof seeded2 === "number" ? seeded2 : 0;
   const tooBig = newTooBig(store, consumer, since, limit, write2);
   const big = tooBig.length === 0 ? {} : { tooBig };
   const summary = summaryNews(store, worktreeId, reads, seededAt);
@@ -15166,70 +15306,6 @@ function codeSeenUpTo(store, consumer) {
   const r = registration(store, consumer);
   return r === null ? null : seenUpTo(store, consumer.worktreeId, r);
 }
-
-// src/core/delivery/commit-told.ts
-function commitToldMetaKey(worktreeId) {
-  return worktreeMetaKey("commitTold", worktreeId);
-}
-var commitToldRow = defineRow({
-  name: "commitTold",
-  key: commitToldMetaKey,
-  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
-  stored: (value) => value,
-  clear: "if-present"
-});
-function toldId(store, worktreeId, line) {
-  const report = readCommitReport(store.meta, worktreeId, line.commit);
-  return report !== null && "updated" in report && report.updated === true ? `${line.commit}+` : line.commit;
-}
-function commitChanged(store, consumer, line) {
-  return line !== void 0 && readRow(store, consumer, commitToldRow) !== toldId(store, consumer.worktreeId, line);
-}
-function tellCommit(store, consumer, line) {
-  writeRow(
-    store,
-    consumer,
-    commitToldRow,
-    line === void 0 ? KEEP : toldId(store, consumer.worktreeId, line)
-  );
-}
-function commitNews(store, consumer) {
-  const line = readCommitLine(store, consumer.worktreeId);
-  if (!commitChanged(store, consumer, line)) return void 0;
-  const root = store.worktrees.get(consumer.worktreeId)?.root;
-  if (root !== void 0 && groupTextsShown(readPolicy(root))) return line;
-  tellCommit(store, consumer, line);
-  return void 0;
-}
-
-// src/core/delivery/counts-owed.ts
-function countsOwedMetaKey(worktreeId) {
-  return worktreeMetaKey("countsOwed", worktreeId);
-}
-var countsOwedRow = defineRow({
-  name: "countsOwed",
-  key: countsOwedMetaKey,
-  parse: (stored3) => stored3 === true,
-  stored: (value) => value ? true : null,
-  clear: "write"
-});
-function oweCounts(store, consumer, header) {
-  writeRow(store, consumer, countsOwedRow, owed(header) ? true : CLEAR);
-}
-function forgetCounts(store, consumer) {
-  writeRow(store, consumer, countsOwedRow, CLEAR);
-}
-function owesCounts(store, consumer) {
-  return readRow(store, consumer, countsOwedRow);
-}
-function payCounts(store, consumer, header) {
-  if (owed(header) || !owesCounts(store, consumer)) return {};
-  writeRow(store, consumer, countsOwedRow, CLEAR);
-  const root = store.worktrees.get(consumer.worktreeId)?.root;
-  const lookupOnly = root !== void 0 && readPolicy(root).baseline.onStart === "lookup-only";
-  return { countsOwed: { lookupOnly } };
-}
-var owed = (header) => header.testFilesListed === false;
 
 // src/core/delivery/own-count.ts
 function ownCount(own) {
@@ -15337,25 +15413,26 @@ var editsRow = defineRow({
     return { since: stored3.since, said: stored3.said === true };
   },
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: {
+    clears: true,
+    parks: (value) => ({ said: value?.said === true, editsSince: value?.since ?? null }),
+    after: prune2
+  },
+  registration: {
+    at: "resumed",
+    next: ({ header, resumed }) => ({
+      since: resumed?.editsSince ?? header.revision,
+      said: resumed?.said === true
+    })
+  },
+  tell: { as: "hand", step: "notes" }
 });
 function readState(store, consumer) {
   return readRow(store, consumer, editsRow);
 }
 function writeState(store, consumer, state) {
   writeRow(store, consumer, editsRow, state === null ? CLEAR : state);
-}
-function startEdits(store, consumer, revision, said) {
-  writeState(store, consumer, { since: revision, said });
-}
-function editsToPark(store, consumer) {
-  const state = readState(store, consumer);
-  return { said: state?.said === true, editsSince: state?.since ?? null };
-}
-function forgetEdits(store, consumer) {
-  writeState(store, consumer, null);
-  forgetLate(store, consumer);
-  prune2(store, consumer.worktreeId);
 }
 function prune2(store, worktreeId) {
   const sinces = Object.values(readAll(store, editsMetaKey(worktreeId))).flatMap(
@@ -15437,6 +15514,41 @@ function lateParts(lateness) {
 // src/core/waiter-lock/waiter-lock.ts
 import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 
+// src/core/delivery/commit-told.ts
+function commitToldMetaKey(worktreeId) {
+  return worktreeMetaKey("commitTold", worktreeId);
+}
+var commitToldRow = defineRow({
+  name: "commitTold",
+  key: commitToldMetaKey,
+  parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
+  stored: (value) => value,
+  clear: "if-present",
+  end: { left: "row 005-138" },
+  registration: {
+    at: "headed",
+    next: ({ store, consumer, header }) => header.commitLine === void 0 ? KEEP : toldId(store, consumer.worktreeId, header.commitLine)
+  },
+  tell: {
+    as: "news",
+    probe: (at, told) => {
+      const line = readCommitLine(at.store, at.consumer.worktreeId);
+      if (line === void 0 || told() === toldId(at.store, at.consumer.worktreeId, line)) {
+        return null;
+      }
+      const root = at.store.worktrees.get(at.consumer.worktreeId)?.root;
+      if (root !== void 0 && groupTextsShown(readPolicy(root))) return { news: line };
+      return { silently: toldId(at.store, at.consumer.worktreeId, line) };
+    },
+    next: (line, at) => toldId(at.store, at.consumer.worktreeId, line),
+    part: () => ({ commitChanged: true })
+  }
+});
+function toldId(store, worktreeId, line) {
+  const report = readCommitReport(store.meta, worktreeId, line.commit);
+  return report !== null && "updated" in report && report.updated === true ? `${line.commit}+` : line.commit;
+}
+
 // src/core/delivery/consumer-version.ts
 function versionMetaKey(worktreeId) {
   return worktreeMetaKey("consumerVersion", worktreeId);
@@ -15446,11 +15558,44 @@ var consumerVersionRow = defineRow({
   key: versionMetaKey,
   parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
   stored: (value) => value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "closing",
+    next: ({ delivery }) => delivery.squealVersion ?? CLEAR
+  },
+  tell: { as: "outside", writer: "registration" }
 });
-function recordVersion(store, consumer, version) {
-  writeRow(store, consumer, consumerVersionRow, version === null ? CLEAR : version);
+
+// src/core/delivery/counts-owed.ts
+function countsOwedMetaKey(worktreeId) {
+  return worktreeMetaKey("countsOwed", worktreeId);
 }
+var countsOwedRow = defineRow({
+  name: "countsOwed",
+  key: countsOwedMetaKey,
+  parse: (stored3) => stored3 === true,
+  stored: (value) => value ? true : null,
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ header }) => owed(header) ? true : CLEAR
+  },
+  tell: {
+    as: "header",
+    from: "shown",
+    changed: (header, told) => !owed(header) && told() ? true : null,
+    records: "changed",
+    next: () => CLEAR,
+    part: (_change, at) => {
+      const root = at.store.worktrees.get(at.consumer.worktreeId)?.root;
+      const lookupOnly = root !== void 0 && readPolicy(root).baseline.onStart === "lookup-only";
+      return { countsOwed: { lookupOnly } };
+    }
+  }
+});
+var owed = (header) => header.testFilesListed === false;
 
 // src/core/delivery/hold-told.ts
 function holdToldMetaKey(worktreeId) {
@@ -15475,7 +15620,38 @@ var holdToldRow = defineRow({
     );
   },
   stored: (value) => value.length === 0 ? null : value,
-  clear: "write"
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "headed",
+    next: ({ store, consumer, at }) => {
+      const told = heldNow(store, consumer.worktreeId, at).map(
+        ({ id, hold }) => ({ id, ended: endedOf(hold) })
+      );
+      return told.length === 0 ? CLEAR : told;
+    }
+  },
+  tell: {
+    as: "gated",
+    probe: (at, told) => {
+      const worktree = at.store.worktrees.get(at.consumer.worktreeId);
+      const live = worktreeLiveness(worktree, at.at);
+      if (live.state !== "alive") return null;
+      const now = readKeyedHolds(at.store, worktree, live, at.at);
+      const before = told();
+      const ids = new Set(now.map((k) => k.id));
+      const seen = new Set(before.map((t) => t.id));
+      const ended = before.filter((t) => !ids.has(t.id)).map((t) => t.ended);
+      const started = now.filter((k) => !seen.has(k.id)).map((k) => k.hold);
+      return ended.length === 0 && started.length === 0 ? null : { now, ended, started };
+    },
+    actsAtStop: holdActsAtStop,
+    next: (change2) => {
+      const told = change2.now.map(({ id, hold }) => ({ id, ended: endedOf(hold) }));
+      return told.length === 0 ? CLEAR : told;
+    },
+    part: (change2, shown) => ({ holds: holdChanges(change2, shown) })
+  }
 });
 function toldHolds(store, consumer) {
   return readRow(store, consumer, holdToldRow);
@@ -15483,10 +15659,6 @@ function toldHolds(store, consumer) {
 function heldNow(store, worktreeId, at) {
   const worktree = store.worktrees.get(worktreeId);
   return readKeyedHolds(store, worktree, worktreeLiveness(worktree, at), at);
-}
-function tellHolds(store, consumer, holds2) {
-  const told = (holds2 ?? []).map(({ id, hold }) => ({ id, ended: endedOf(hold) }));
-  writeRow(store, consumer, holdToldRow, told.length === 0 ? CLEAR : told);
 }
 function holdsChange(store, consumer, at) {
   const worktree = store.worktrees.get(consumer.worktreeId);
@@ -15514,6 +15686,27 @@ function holdChanges(change2, header) {
   return [...ends, ...change2.started.map((hold) => ({ kind: "on-hold", hold }))];
 }
 
+// src/core/delivery/registration-owed.ts
+function registrationOwedMetaKey(worktreeId) {
+  return worktreeMetaKey("registrationOwed", worktreeId);
+}
+var registrationOwedRow = defineRow({
+  name: "registrationOwed",
+  key: registrationOwedMetaKey,
+  parse: (stored3) => isRecord(stored3) && typeof stored3.primer === "boolean" ? { primer: stored3.primer } : null,
+  stored: (value) => value,
+  clear: "if-present",
+  end: { left: "row 005-138" },
+  registration: {
+    at: "opened",
+    next: ({ options }) => options.owesText === void 0 ? CLEAR : { primer: options.owesText.primer }
+  },
+  tell: { as: "outside", writer: "registrationSent" }
+});
+function oweRegistration(store, consumer, owed2) {
+  writeRow(store, consumer, registrationOwedRow, owed2 === null ? CLEAR : { primer: owed2.primer });
+}
+
 // src/core/delivery/uncovered.ts
 function uncoveredMetaKey(worktreeId) {
   return worktreeMetaKey("uncoveredTold", worktreeId);
@@ -15523,40 +15716,102 @@ var uncoveredToldRow = defineRow({
   key: uncoveredMetaKey,
   parse: (stored3) => Array.isArray(stored3) ? stored3.filter((p) => typeof p === "string") : [],
   stored: (value) => value,
-  clear: "if-present"
+  clear: "if-present",
+  end: {
+    clears: true,
+    parks: (value) => ({ uncovered: value })
+  },
+  registration: {
+    at: "resumed",
+    next: ({ resumed }) => resumed === null ? KEEP : resumed.uncovered.length > 0 ? resumed.uncovered : CLEAR
+  },
+  tell: { as: "outside", writer: "the hook after an edit" }
 });
-function uncoveredTold(store, consumer) {
-  return readRow(store, consumer, uncoveredToldRow);
+
+// src/core/delivery/session-rows/list.ts
+var ROWS = [
+  livenessToldRow,
+  revisionToldRow,
+  slowTierToldRow,
+  groupTiersToldRow,
+  commitToldRow,
+  countsOwedRow,
+  holdToldRow,
+  turnRow,
+  harnessProcessRow,
+  consumerVersionRow,
+  editsRow,
+  editsLateRow,
+  uncoveredToldRow,
+  registrationOwedRow,
+  stopWaitRow,
+  leavingRow,
+  viewMarkRow,
+  registeredRow,
+  registeredLeftRow,
+  registeredKeysRow,
+  testCommandDeniedRow
+];
+var SESSION_ROWS = ROWS;
+
+// src/core/delivery/session-rows/at-end.ts
+var DEPARTURE = /* @__PURE__ */ Symbol("session-row:departure");
+function isSlotRow(row) {
+  return "parse" in row;
 }
-function recordUncoveredTold(store, consumer, told) {
-  writeRow(store, consumer, uncoveredToldRow, told.length > 0 ? told : CLEAR);
+function collectParked(store, consumer, rows = SESSION_ROWS) {
+  const claimed = /* @__PURE__ */ new Map();
+  let parked = {};
+  for (const row of rows) {
+    if (!isSlotRow(row)) continue;
+    if (!("clears" in row.end) || row.end.parks === void 0) continue;
+    const part = row.end.parks(readRow(store, consumer, row));
+    for (const field of Object.keys(part)) {
+      const owner = claimed.get(field);
+      if (owner !== void 0) {
+        throw new Error(`parked field "${field}" is claimed by both "${owner}" and "${row.name}"`);
+      }
+      claimed.set(field, row.name);
+    }
+    parked = { ...parked, ...part };
+  }
+  return {
+    said: parked.said ?? false,
+    uncovered: parked.uncovered ?? [],
+    editsSince: parked.editsSince ?? null
+  };
+}
+function departed(store, consumer, at, rows = SESSION_ROWS) {
+  park(store, consumer, at, collectParked(store, consumer, rows));
+  store.consumers.unregister(consumer);
+  return { [DEPARTURE]: true, moment: "departure", kind: "drop", store, consumer };
+}
+
+// src/core/delivery/session-rows/end-walk.ts
+function isSlotRow2(row) {
+  return "parse" in row;
+}
+function endRows(at, rows = SESSION_ROWS) {
+  const { store, consumer } = at;
+  for (const row of rows) {
+    if (!isSlotRow2(row) || !("clears" in row.end)) continue;
+    writeRow(store, consumer, row, CLEAR);
+    for (const companion of rows) {
+      if (isSlotRow2(companion) && "with" in companion.end && companion.end.with === row.name) {
+        writeRow(store, consumer, companion, CLEAR);
+      }
+    }
+    row.end.after?.(store, consumer.worktreeId);
+  }
 }
 
 // src/core/delivery/expiry.ts
 function drop(store, consumer, at) {
-  park(store, consumer, at, {
-    ...editsToPark(store, consumer),
-    uncovered: uncoveredTold(store, consumer)
-  });
-  store.consumers.unregister(consumer);
-  forget(store, consumer);
+  endRows(departed(store, consumer, at));
   store.meta.set(departedMetaKey(consumer.worktreeId), String(at));
 }
 function departedMetaKey(worktreeId) {
   return worktreeMetaKey("departed", worktreeId);
-}
-function forget(store, consumer) {
-  tellLiveness(store, consumer, null);
-  tellRevision(store, consumer, null);
-  tellSlowTier(store, consumer, void 0);
-  forgetCounts(store, consumer);
-  tellHolds(store, consumer, null);
-  writeTurn(store, consumer, null);
-  recordHarness(store, consumer, null);
-  recordVersion(store, consumer, null);
-  forgetEdits(store, consumer);
-  recordUncoveredTold(store, consumer, []);
-  markLeaving(store, consumer, null);
 }
 
 // src/core/delivery/own-edit.ts
@@ -15688,36 +15943,141 @@ function startHold(prepare2) {
   };
 }
 
-// src/core/delivery/registration-owed.ts
-function registrationOwedMetaKey(worktreeId) {
-  return worktreeMetaKey("registrationOwed", worktreeId);
+// src/core/delivery/session-rows/at-registration.ts
+var OPENED = /* @__PURE__ */ Symbol("registration:opened");
+var STATED = /* @__PURE__ */ Symbol("registration:stated");
+var SEEDED = /* @__PURE__ */ Symbol("registration:seeded");
+var HEADED = /* @__PURE__ */ Symbol("registration:headed");
+var CLOSING = /* @__PURE__ */ Symbol("registration:closing");
+function opened(store, consumer, init) {
+  return {
+    [OPENED]: true,
+    phase: "opened",
+    store,
+    consumer,
+    at: init.at,
+    still: init.still,
+    options: init.options
+  };
 }
-var registrationOwedRow = defineRow({
-  name: "registrationOwed",
-  key: registrationOwedMetaKey,
-  parse: (stored3) => isRecord(stored3) && typeof stored3.primer === "boolean" ? { primer: stored3.primer } : null,
-  stored: (value) => value,
-  clear: "if-present"
-});
-function oweRegistration(store, consumer, owed2) {
-  writeRow(store, consumer, registrationOwedRow, owed2 === null ? CLEAR : { primer: owed2.primer });
+function stated(prev, states, toldView) {
+  return {
+    [STATED]: true,
+    phase: "stated",
+    store: prev.store,
+    consumer: prev.consumer,
+    at: prev.at,
+    still: prev.still,
+    options: prev.options,
+    states,
+    reportsNewFailure: prev.still && toldView !== null && reportsNewFailure(toldView, states)
+  };
+}
+function seeded(prev, mark) {
+  return {
+    [SEEDED]: true,
+    phase: "seeded",
+    store: prev.store,
+    consumer: prev.consumer,
+    at: prev.at,
+    still: prev.still,
+    options: prev.options,
+    states: prev.states,
+    reportsNewFailure: prev.reportsNewFailure,
+    mark
+  };
+}
+function headed(prev, header, told) {
+  return {
+    [HEADED]: true,
+    phase: "headed",
+    store: prev.store,
+    consumer: prev.consumer,
+    at: prev.at,
+    still: prev.still,
+    options: prev.options,
+    states: prev.states,
+    reportsNewFailure: prev.reportsNewFailure,
+    mark: prev.mark,
+    header,
+    told
+  };
+}
+function closing(prev, options) {
+  return {
+    [CLOSING]: true,
+    phase: "closing",
+    store: prev.store,
+    consumer: prev.consumer,
+    at: prev.at,
+    still: prev.still,
+    options: prev.options,
+    states: prev.states,
+    reportsNewFailure: prev.reportsNewFailure,
+    mark: prev.mark,
+    header: prev.header,
+    told: prev.told,
+    delivery: options
+  };
+}
+function reportsNewFailure(view, states) {
+  const failing = new Set(
+    view.filter((v) => v.outcome === "fail").map((v) => checkIdentity(v.check))
+  );
+  return states.some((s) => s.outcome === "fail" && !failing.has(checkIdentity(s.check)));
+}
+
+// src/core/delivery/session-rows/register-walk.ts
+function isSlotRow3(row) {
+  return "parse" in row;
+}
+function registerRows(at) {
+  for (const row of SESSION_ROWS) {
+    if (!isSlotRow3(row)) continue;
+    runStep(row, at);
+  }
+}
+function runStep(row, at) {
+  const reg = row.registration;
+  if (!("at" in reg) || reg.at === "take-up" || reg.at !== at.phase) return;
+  const current2 = () => readRow(at.store, at.consumer, row);
+  if (reg.at === "opened" && at.phase === "opened") {
+    writeRow(at.store, at.consumer, row, reg.next(at, current2));
+  } else if (reg.at === "stated" && at.phase === "stated") {
+    writeRow(at.store, at.consumer, row, reg.next(at, current2));
+  } else if (reg.at === "seeded" && at.phase === "seeded") {
+    writeRow(at.store, at.consumer, row, reg.next(at, current2));
+  } else if (reg.at === "headed" && at.phase === "headed") {
+    writeRow(at.store, at.consumer, row, reg.next(at, current2));
+  } else if (reg.at === "resumed" && at.phase === "resumed") {
+    writeRow(at.store, at.consumer, row, reg.next(at, current2));
+  } else if (reg.at === "closing" && at.phase === "closing") {
+    writeRow(at.store, at.consumer, row, reg.next(at, current2));
+  }
 }
 
 // src/core/delivery/register.ts
 function registerNow(store, options, now, consumer, { inTurn = false, atStart = false, startingSince, owesText }) {
+  const registerOptions = {
+    inTurn,
+    atStart,
+    ...startingSince === void 0 ? {} : { startingSince },
+    ...owesText === void 0 ? {} : { owesText }
+  };
   return store.transaction(() => {
     const at = now();
-    const registered = store.consumers.get(consumer) !== null;
-    const toldView = registered ? store.views.list(consumer) : null;
+    const still = store.consumers.get(consumer) !== null;
+    const toldView = still ? store.views.list(consumer) : null;
     store.consumers.register(consumer, at);
-    oweRegistration(store, consumer, owesText ?? null);
-    forgetStopWait(store, consumer);
-    markLeaving(store, consumer, null);
+    const o = opened(store, consumer, { at, still, options: registerOptions });
+    registerRows(o);
     const { states, seed: seed2 } = statesToSeed(store, consumer.worktreeId);
-    if (toldView !== null && reportsNewFailure(toldView, states)) endLate(store, consumer);
+    const s = stated(o, states, toldView);
+    registerRows(s);
     const { rows, mark } = registrationSeed(store, seed2);
     seedView(store, consumer, rows, at);
-    recordViewMark(store, consumer, mark === null ? null : { mark, at });
+    const d = seeded(s, mark);
+    registerRows(d);
     const told = startingSince === void 0 ? null : { startingSince };
     const read5 = readLiveHeader(store, consumer.worktreeId, at, {
       commonDir: options.commonDir,
@@ -15731,12 +16091,10 @@ function registerNow(store, options, now, consumer, { inTurn = false, atStart = 
       live,
       knownFailures.map((f) => f.check)
     );
-    tellAtRegistration(store, consumer, header, told, at);
-    if (!registered) seedRegistered(store, consumer, header, { at, atStart, root: options.root });
-    if (inTurn) startTurn(store, consumer);
-    else writeTurn(store, consumer, null);
-    recordHarness(store, consumer, options.harnessProcess?.() ?? null);
-    recordVersion(store, consumer, options.squealVersion ?? null);
+    const h = headed(d, header, told);
+    registerRows(h);
+    if (!still) registerRows(takeUp(h, options));
+    registerRows(closing(h, options));
     const code = registerCode(options.code, consumer, at);
     const lint2 = registerLint(options.lint, consumer, at);
     return {
@@ -15752,52 +16110,173 @@ function registerNow(store, options, now, consumer, { inTurn = false, atStart = 
     };
   });
 }
-function tellAtRegistration(store, consumer, header, told, at) {
-  const starting = header.daemon?.state === "down" && header.daemon.startingSince !== void 0;
-  const daemon = header.daemon === void 0 ? null : toldAtRegistration(header.daemon);
-  const slow = header.daemon?.state === "down" && (header.daemon.startSlow === true || header.daemon.startStopped === true);
-  tellLiveness(store, consumer, starting && !slow ? told : daemon);
-  tellRevision(store, consumer, header.revision);
-  tellSlowTier(store, consumer, header.slowTier);
-  tellGroupTiers(store, consumer, header.groupTiers);
-  tellCommit(store, consumer, header.commitLine);
-  oweCounts(store, consumer, header);
-  tellHolds(store, consumer, heldNow(store, consumer.worktreeId, at));
+
+// src/core/delivery/session-rows/at-tell.ts
+var HEARD = /* @__PURE__ */ Symbol("tell:heard");
+var CARRIED = /* @__PURE__ */ Symbol("tell:carried");
+var SILENT = /* @__PURE__ */ Symbol("tell:silent");
+var SPOKEN = /* @__PURE__ */ Symbol("tell:spoken");
+function heard(store, consumer, options) {
+  return {
+    [HEARD]: true,
+    moment: "heard",
+    store,
+    consumer,
+    stop: options.stop
+  };
 }
-function seedRegistered(store, consumer, header, {
-  at,
-  atStart,
-  root
-}) {
-  const alive2 = atStart && header.daemon?.state === "alive";
-  const resumed = tellRegistered(store, consumer, header.revision, {
-    at,
-    scanned: scannedDaemon(store, consumer.worktreeId, alive2),
-    head: root === void 0 ? null : registrationHead(root)
-  });
-  startEdits(store, consumer, resumed?.editsSince ?? header.revision, resumed?.said === true);
-  if (resumed !== null) recordUncoveredTold(store, consumer, resumed.uncovered);
+function carried(store, consumer, options) {
+  if (!options.liveness) return null;
+  return {
+    [CARRIED]: true,
+    moment: "carried",
+    store,
+    consumer,
+    at: options.at,
+    stop: options.stop,
+    commonDir: options.commonDir
+  };
 }
-function reportsNewFailure(view, states) {
-  const failing = new Set(
-    view.filter((v) => v.outcome === "fail").map((v) => checkIdentity(v.check))
-  );
-  return states.some((s) => s.outcome === "fail" && !failing.has(checkIdentity(s.check)));
+function touched(store, consumer, options) {
+  if (options.heardFrom || options.delivered) {
+    store.consumers.touch(consumer, options.at, options.delivered);
+  }
+  if (!options.delivered) {
+    return {
+      [SILENT]: true,
+      moment: "silent",
+      silent: true,
+      store,
+      consumer,
+      trim: options.trim
+    };
+  }
+  return {
+    [SPOKEN]: true,
+    moment: "spoken",
+    silent: false,
+    store,
+    consumer,
+    at: options.at,
+    stop: options.stop,
+    idle: options.idle
+  };
 }
 
-// src/core/delivery/stop-news.ts
-function actsAtStop(live) {
-  if (live.stopping !== void 0) return live.stopping.overdue || live.stopping.to === void 0;
-  return live.state === "down" || live.short !== void 0;
+// src/core/delivery/session-rows/tell-walk.ts
+function isSlotRow4(row) {
+  return "parse" in row;
 }
-function holdActsAtStop(change2) {
-  return change2.started.some((hold) => hold.cause === "merge");
+function tellHeard(at, rows = SESSION_ROWS) {
+  for (const row of rows) {
+    if (!isSlotRow4(row) || row.tell.as !== "state" || row.tell.heard === void 0) continue;
+    writeRow(
+      at.store,
+      at.consumer,
+      row,
+      row.tell.heard(at, () => readRow(at.store, at.consumer, row))
+    );
+  }
 }
-function toldAtStop({ stop, transitions }, changes) {
-  if (!stop || transitions) return changes;
-  const { live, held } = changes;
-  const acts = live !== null && actsAtStop(live) || held !== null && holdActsAtStop(held);
-  return acts ? changes : { live: null, held: null };
+var NOTHING_GATED = {
+  told: false,
+  parts: () => ({})
+};
+function tellGated(at, withNews, rows = SESSION_ROWS) {
+  const probed = [];
+  for (const row of rows) {
+    if (!isSlotRow4(row) || row.tell.as !== "gated") continue;
+    const change2 = row.tell.probe(at, () => readRow(at.store, at.consumer, row));
+    if (change2 !== null) probed.push({ row, tell: row.tell, change: change2 });
+  }
+  if (probed.length === 0) return NOTHING_GATED;
+  if (at.stop && !withNews.transitions && !probed.some(({ tell, change: change2 }) => tell.actsAtStop(change2))) {
+    return NOTHING_GATED;
+  }
+  for (const { row, tell, change: change2 } of probed) {
+    writeRow(at.store, at.consumer, row, tell.next(change2));
+  }
+  return {
+    told: true,
+    parts: (shown) => {
+      let merged = {};
+      for (const { tell, change: change2 } of probed) {
+        merged = { ...merged, ...tell.part(change2, shown) };
+      }
+      return merged;
+    }
+  };
+}
+var NO_NEWS = {
+  any: false,
+  items: /* @__PURE__ */ new Map()
+};
+function readNews(at, rows = SESSION_ROWS) {
+  const items = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    if (!isSlotRow4(row) || row.tell.as !== "news") continue;
+    const result = row.tell.probe(at, () => readRow(at.store, at.consumer, row));
+    if (result === null) continue;
+    if ("silently" in result) {
+      writeRow(at.store, at.consumer, row, result.silently);
+    } else {
+      items.set(row, result.news);
+    }
+  }
+  return items.size === 0 ? NO_NEWS : { any: true, items };
+}
+function tellSilent(at, rows = SESSION_ROWS) {
+  for (const row of rows) {
+    if (!isSlotRow4(row) || row.tell.as !== "state" || row.tell.silent === void 0) continue;
+    writeRow(
+      at.store,
+      at.consumer,
+      row,
+      row.tell.silent(at, () => readRow(at.store, at.consumer, row))
+    );
+  }
+}
+function tellSpoken(at, rows = SESSION_ROWS) {
+  for (const row of rows) {
+    if (!isSlotRow4(row) || row.tell.as !== "state" || row.tell.spoken === void 0) continue;
+    writeRow(
+      at.store,
+      at.consumer,
+      row,
+      row.tell.spoken(at, () => readRow(at.store, at.consumer, row))
+    );
+  }
+}
+function runHeaderRow(at, row, tell, header) {
+  const change2 = tell.changed(header, () => readRow(at.store, at.consumer, row));
+  const write2 = tell.records === "spoken" || tell.records === "changed-or-stop" && at.stop || change2 !== null;
+  if (write2) writeRow(at.store, at.consumer, row, tell.next(header));
+  return change2 !== null && tell.part !== void 0 ? tell.part(change2, at) : {};
+}
+function tellHeader(at, live, annotate2, news, rows = SESSION_ROWS) {
+  const liveHeader = live();
+  let parts = {};
+  for (const row of rows) {
+    if (!isSlotRow4(row) || row.tell.as !== "header" || row.tell.from !== "live") continue;
+    parts = { ...parts, ...runHeaderRow(at, row, row.tell, liveHeader) };
+  }
+  const annotated = annotate2(liveHeader);
+  for (const row of rows) {
+    if (!isSlotRow4(row)) continue;
+    if (row.tell.as === "header" && row.tell.from === "shown") {
+      parts = { ...parts, ...runHeaderRow(at, row, row.tell, annotated.header) };
+    } else if (row.tell.as === "news" && news.items.has(row)) {
+      const item = news.items.get(row);
+      writeRow(at.store, at.consumer, row, row.tell.next(item, at));
+      parts = { ...parts, ...row.tell.part(item) };
+    }
+  }
+  return {
+    entries: annotated.entries,
+    shown: annotated.header,
+    stillFailing: annotated.stillFailing,
+    parts
+  };
 }
 
 // src/core/delivery/delivery.ts
@@ -15876,8 +16355,7 @@ function createDelivery(store, options) {
     const delta = store.transaction(() => {
       if (store.consumers.get(consumer) === null) return null;
       if (!atLatest(consumer, atRevision)) return null;
-      if (heardFrom && readTurn(store, consumer).turn === "idle") startTurn(store, consumer);
-      if (heardFrom && !stop) markLeaving(store, consumer, null);
+      if (heardFrom) tellHeard(heard(store, consumer, { stop }));
       const at = now();
       const { states, all } = deliveryStates(store, consumer, idle);
       const selection = select(states);
@@ -15889,16 +16367,15 @@ function createDelivery(store, options) {
         consumer,
         markedWrites(store, consumer, { view, at, restricted: selection.only !== null }, delta2)
       );
-      const { live: changed, held: holds2 } = toldAtStop(
-        { stop, transitions: delta2.entries.length > 0 },
-        {
-          live: liveness ? livenessChange(store, consumer, at, options.commonDir) : null,
-          held: liveness ? holdsChange(store, consumer, at) : null
-        }
-      );
-      if (changed !== null) tellLiveness(store, consumer, toldOf(changed));
-      if (holds2 !== null) tellHolds(store, consumer, holds2.now);
-      const tests2 = delta2.entries.length > 0 || changed !== null || holds2 !== null;
+      const lit = carried(store, consumer, {
+        liveness,
+        at,
+        stop,
+        // Read only on a delivery that carries liveness, as before the walk.
+        commonDir: liveness ? options.commonDir : void 0
+      });
+      const gated = lit === null ? NOTHING_GATED : tellGated(lit, { transitions: delta2.entries.length > 0 });
+      const tests2 = delta2.entries.length > 0 || gated.told;
       const seen = () => codeSeenUpTo(store, consumer);
       lintRead.read = liveness ? readLintNews(options.lint, consumer, at, seen) : null;
       const lint2 = lintRead.read?.news ?? null;
@@ -15910,8 +16387,8 @@ function createDelivery(store, options) {
         loaders: () => loaderCounts(store, consumer.worktreeId),
         holds: hold.code
       });
-      const commit = liveness ? commitNews(store, consumer) : void 0;
-      const news = tests2 || code !== null || lint2 !== null || commit !== void 0;
+      const news = lit === null ? NO_NEWS : readNews(lit);
+      const any = tests2 || code !== null || lint2 !== null || news.any;
       const live = once(
         () => withTold(
           readLiveHeader(store, consumer.worktreeId, at, {
@@ -15926,54 +16403,48 @@ function createDelivery(store, options) {
       const notes = ownNotes(store, consumer, states, {
         liveness,
         idle,
-        news,
+        news: any,
         boundary: boundary ? { at, header: live } : null
       });
       const told = editTold(notes, delta2.entries, liveness && !stop);
-      const delivered = news || told.speaks;
-      if (heardFrom || delivered) store.consumers.touch(consumer, at, delivered);
-      if (!delivered) {
-        if (selection.trim !== null) writeTurn(store, consumer, selection.trim);
+      const outcome = touched(store, consumer, {
+        at,
+        heardFrom,
+        delivered: any || told.speaks,
+        idle,
+        stop,
+        trim: selection.trim
+      });
+      if (outcome.silent) {
+        tellSilent(outcome);
         return null;
       }
-      if (idle) startTurn(store, consumer);
-      tellRevision(store, consumer, live().revision);
-      const { entries, header, stillFailing } = annotate(
-        store,
-        consumer,
-        delta2.entries,
-        live(),
-        all()
+      tellSpoken(outcome);
+      const header = tellHeader(
+        outcome,
+        live,
+        (h) => annotate(store, consumer, delta2.entries, h, all()),
+        news
       );
-      const slowChanged = slowTierChanged(store, consumer, header.slowTier);
-      if (stop || slowChanged) tellSlowTier(store, consumer, header.slowTier);
-      const groupsChanged = changedGroups(store, consumer, header.groupTiers);
-      if (stop || groupsChanged.length > 0) tellGroupTiers(store, consumer, header.groupTiers);
-      if (commit !== void 0) tellCommit(store, consumer, commit);
-      const countsOwed = payCounts(store, consumer, header);
       tellEdits(store, consumer, notes, {
-        shown: showsOwnCount(header, stop ? "full" : "news", countsOwed),
+        shown: showsOwnCount(header.shown, stop ? "full" : "news", header.parts),
         failed: told.failed
       });
       const sawEdit = notes === null || carriesEditResult(
         notes,
-        entries.map((e) => e.check),
-        header
+        header.entries.map((e) => e.check),
+        header.shown
       ) ? void 0 : notes.sawEdit;
       const label = delta2.entries.length > 0 && delta2.entries.every(isBaselineEntry) ? "baseline" : "transitions";
       return {
         schemaVersion: PAYLOAD_SCHEMA_VERSION,
         consumer,
-        header,
+        header: header.shown,
         label,
-        entries,
-        stillFailing,
-        ...changed === null ? {} : { liveness: changed },
-        ...holds2 === null ? {} : { holds: holdChanges(holds2, header) },
-        ...slowChanged ? { slowTierChanged: true } : {},
-        ...groupsChanged.length > 0 ? { groupTiersChanged: groupsChanged } : {},
-        ...commit === void 0 ? {} : { commitChanged: true },
-        ...countsOwed,
+        entries: header.entries,
+        stillFailing: header.stillFailing,
+        ...gated.parts(header.shown),
+        ...header.parts,
         // Row 005-93 (c): the news header counts the consumer's own test files; row 005-97: late.
         ...told.parts(sawEdit),
         ...sideParts(code, lint2, states)
@@ -16296,7 +16767,7 @@ function writeBusy() {
 // src/core/delivery/sent-store.ts
 function openSentStore(commonDir, options) {
   const { worktreeId, boundMs, holder } = options;
-  let opened = null;
+  let opened2 = null;
   let made = null;
   let sender = null;
   const writer = options.writer ?? ((target) => new DaemonWriter({ ...target, holder }));
@@ -16308,14 +16779,14 @@ function openSentStore(commonDir, options) {
         worktreeId,
         boundMs,
         storeSchema: Number(Object.values(db.prepare("PRAGMA user_version").get() ?? {})[0]),
-        socketPath: () => opened?.worktrees.get(worktreeId)?.daemon?.socketPath ?? null
+        socketPath: () => opened2?.worktrees.get(worktreeId)?.daemon?.socketPath ?? null
       });
       made = new SendingConnection(db, sender);
       return made;
     }
   });
   if (isStoreOpenFailure(store)) return store;
-  opened = store;
+  opened2 = store;
   const connection = made;
   try {
     if (connection === null) throw new Error("squeal: the store opened without its connection");
@@ -16358,16 +16829,16 @@ function openContext(input, location2, options = {}) {
   const faulted = (error) => {
     if (isCorruption(error)) markHookFault(location2.commonDir, file, String(error), now);
   };
-  let opened;
+  let opened2;
   try {
-    opened = open(location2, worktreeId, options, busyTimeoutMs, now);
+    opened2 = open(location2, worktreeId, options, busyTimeoutMs, now);
   } catch (error) {
     faulted(error);
     throw error;
   }
-  if (opened === "corrupt") markHookFault(location2.commonDir, file, OPEN_CORRUPT, now);
-  if (opened === null || opened === "corrupt") return null;
-  const { store, connection, write: write2 } = opened;
+  if (opened2 === "corrupt") markHookFault(location2.commonDir, file, OPEN_CORRUPT, now);
+  if (opened2 === null || opened2 === "corrupt") return null;
+  const { store, connection, write: write2 } = opened2;
   try {
     const consumer = {
       worktreeId,
@@ -18064,26 +18535,26 @@ var CODEX_TRAITS = declareHarnessTraits({
 });
 
 // src/harness/codex/run.ts
-var SILENT = { stdout: "", stderr: "" };
+var SILENT2 = { stdout: "", stderr: "" };
 async function runCodexHandler(name2, handler, stdin, deps) {
   const resolved = withHarness(deps, CODEX_TRAITS);
   try {
     const input = parseCodexInput(stdin);
-    if (input === null || isUnservedThread(input)) return SILENT;
+    if (input === null || isUnservedThread(input)) return SILENT2;
     const start = name2 === "session-start" || name2 === "subagent-start";
     const location2 = sessionLocation(input, start, resolved.sessionRoots);
-    if (location2 === null) return SILENT;
+    if (location2 === null) return SILENT2;
     if (name2 === "session-end") forgetRoot(input, resolved.sessionRoots);
     const output = await handler(input, location2, resolved);
     if (name2 === "subagent-stop" && !blocks(output)) forgetRoot(input, resolved.sessionRoots);
-    return output === null ? SILENT : { stdout: JSON.stringify(output), stderr: "" };
+    return output === null ? SILENT2 : { stdout: JSON.stringify(output), stderr: "" };
   } catch (error) {
     resolved.handOff?.abandon();
     if (resolved.env.SQUEAL_HOOK_DEBUG === "1") {
-      return { ...SILENT, stderr: `squeal codex ${name2} hook: ${String(error)}
+      return { ...SILENT2, stderr: `squeal codex ${name2} hook: ${String(error)}
 ` };
     }
-    return SILENT;
+    return SILENT2;
   }
 }
 function blocks(output) {
