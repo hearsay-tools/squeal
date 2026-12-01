@@ -4,7 +4,9 @@ import type { WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import type { HarnessProcess } from "../types/store-records.js";
-import { readAll, slot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
+import { readAll } from "./slots.js";
 
 /*
  * The harness process each consumer registered from, and whether it is gone
@@ -93,13 +95,21 @@ export function harnessMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("harnessProcess", worktreeId);
 }
 
+export const harnessProcessRow = defineRow({
+  name: "harnessProcess",
+  key: harnessMetaKey,
+  parse: (stored): HarnessProcess | null => toHarness(stored) ?? null,
+  stored: (value) => value,
+  clear: "write",
+});
+
 /** Records the process `consumer` registered from; `null` forgets it. Call inside a transaction. */
 export function recordHarness(
   store: Store,
   consumer: Consumer,
   harness: HarnessProcess | null,
 ): void {
-  writeSlot(store, harnessMetaKey(consumer.worktreeId), consumer, harness);
+  writeRow(store, consumer, harnessProcessRow, harness === null ? CLEAR : harness);
 }
 
 /** Every recorded harness process of `worktreeId`'s consumers, by slot name. */
@@ -117,7 +127,7 @@ export function recordedHarnesses(
 
 /** The process `consumer` registered from; `null` when none was recorded. */
 export function harnessOf(store: Store, consumer: Consumer): HarnessProcess | null {
-  return recordedHarnesses(store, consumer.worktreeId).get(slot(consumer)) ?? null;
+  return readRow(store, consumer, harnessProcessRow);
 }
 
 export function sameHarness(a: HarnessProcess, b: HarnessProcess): boolean {
