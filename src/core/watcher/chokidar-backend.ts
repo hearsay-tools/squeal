@@ -84,10 +84,11 @@ export const chokidarBackend: WatcherBackend = {
   },
 };
 
-/** The spec as chokidar's `ignored` predicate. */
+/** The spec as chokidar's `ignored` predicate, caching per-directory `.git` checks (row 025-35). */
 class Filter {
   private exclusions: Exclusions;
   private extra: ReadonlySet<AbsolutePath>;
+  private readonly nestedGit = new Map<string, boolean>();
 
   constructor(private spec: WatchSpec) {
     this.exclusions = new Exclusions(spec);
@@ -98,10 +99,16 @@ class Filter {
     this.spec = spec;
     this.exclusions = new Exclusions(spec);
     this.extra = new Set(spec.extraFiles);
+    this.nestedGit.clear();
+  }
+
+  clearNested(): void {
+    this.nestedGit.clear();
   }
 
   readonly ignored = (path: string): boolean =>
-    !this.extra.has(path) && (this.exclusions.excludes(path) || inNestedRepo(this.spec.root, path));
+    !this.extra.has(path) &&
+    (this.exclusions.excludes(path) || inNestedRepo(this.spec.root, path, this.nestedGit));
 }
 
 async function open(spec: WatchSpec, filter: Filter, listener: WatchListener): Promise<FSWatcher> {
@@ -113,6 +120,9 @@ async function open(spec: WatchSpec, filter: Filter, listener: WatchListener): P
     atomic: false,
   });
   watcher.on("all", (event, path) => {
+    if (event === "addDir" || event === "unlinkDir" || isGitPath(path)) {
+      filter.clearNested();
+    }
     const kind = KINDS[event];
     if (kind) listener.onHints([{ path, kind }]);
   });
@@ -123,14 +133,24 @@ async function open(spec: WatchSpec, filter: Filter, listener: WatchListener): P
   return watcher;
 }
 
+/** True when `path` is named `.git` or lies under a `.git` segment. */
+function isGitPath(path: string): boolean {
+  return basename(path) === ".git" || path.includes("/.git/");
+}
+
 /**
  * True when a directory above `path`, below `root`, holds a `.git` entry. A
  * `.git` entry is judged by the directories above the one holding it.
  */
-function inNestedRepo(root: AbsolutePath, path: string): boolean {
+function inNestedRepo(root: AbsolutePath, path: string, nestedGit: Map<string, boolean>): boolean {
   const holder = basename(path) === ".git" ? dirname(path) : path;
   for (let dir = dirname(holder); dir.startsWith(`${root}/`); dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git"))) return true;
+    let holdsGit = nestedGit.get(dir);
+    if (holdsGit === undefined) {
+      holdsGit = existsSync(join(dir, ".git"));
+      nestedGit.set(dir, holdsGit);
+    }
+    if (holdsGit) return true;
   }
   return false;
 }
