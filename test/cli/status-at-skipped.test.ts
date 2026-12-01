@@ -112,31 +112,41 @@ describe("status --at skipped-test sides (row 023-107)", () => {
     const now = stateOf(KEY, records, OWN);
     const at = commitSide(records);
 
+    // 023-107: every test skipped
     expect(now).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "own", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
+    // 023-107: every test skipped
     expect(at).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "commit", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
+    // 023-107: every test skipped
     expect(linesOf(failCommit, now)).toEqual([
-      "src/a.test.ts: fail -> pass (at 123456789: adds; run in the commit's worktree; now: run in this worktree)",
+      "src/a.test.ts: fail -> pass (every test skipped) (at 123456789: adds; run in the commit's worktree; now: run in this worktree)",
     ]);
+    // 023-107: every test skipped
     expect(linesOf(at, failNow)).toEqual([
-      "src/a.test.ts: pass -> fail (at 123456789: run in the commit's worktree; now: adds; run in this worktree)",
+      "src/a.test.ts: pass (every test skipped) -> fail (at 123456789: run in the commit's worktree; now: adds; run in this worktree)",
     ]);
+    // 023-107: every test skipped
     expect(jsonFile(failCommit, now).now).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "own", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
+    // 023-107: every test skipped
     expect(jsonFile(at, failNow).at).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "commit", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
   });
 
@@ -148,31 +158,41 @@ describe("status --at skipped-test sides (row 023-107)", () => {
     const now = stateOf(KEY, records, OWN);
     const at = commitSide(records);
 
+    // 023-107: every test skipped
     expect(now).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "own", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
+    // 023-107: every test skipped
     expect(at).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "commit", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
+    // 023-107: every test skipped
     expect(linesOf(failCommit, now)).toEqual([
-      "src/a.test.ts: fail -> pass (at 123456789: adds; run in the commit's worktree; now: run in this worktree)",
+      "src/a.test.ts: fail -> pass (every test skipped) (at 123456789: adds; run in the commit's worktree; now: run in this worktree)",
     ]);
+    // 023-107: every test skipped
     expect(linesOf(at, failNow)).toEqual([
-      "src/a.test.ts: pass -> fail (at 123456789: run in the commit's worktree; now: adds; run in this worktree)",
+      "src/a.test.ts: pass (every test skipped) -> fail (at 123456789: run in the commit's worktree; now: adds; run in this worktree)",
     ]);
+    // 023-107: every test skipped
     expect(jsonFile(failCommit, now).now).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "own", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
+    // 023-107: every test skipped
     expect(jsonFile(at, failNow).at).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "commit", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
   });
 
@@ -261,31 +281,41 @@ describe("status --at skipped-test sides (row 023-107)", () => {
     const now = stateOf(KEY, records, OWN);
     const at = commitSide(records);
 
+    // 023-107: every test skipped
     expect(now).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "own", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
+    // 023-107: every test skipped
     expect(at).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "commit", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
+    // 023-107: every test skipped
     expect(linesOf(failCommit, now)).toEqual([
-      "src/a.test.ts: fail -> pass (at 123456789: adds; run in the commit's worktree; now: run in this worktree)",
+      "src/a.test.ts: fail -> pass (every test skipped) (at 123456789: adds; run in the commit's worktree; now: run in this worktree)",
     ]);
+    // 023-107: every test skipped
     expect(linesOf(at, failNow)).toEqual([
-      "src/a.test.ts: pass -> fail (at 123456789: run in the commit's worktree; now: adds; run in this worktree)",
+      "src/a.test.ts: pass (every test skipped) -> fail (at 123456789: run in the commit's worktree; now: adds; run in this worktree)",
     ]);
+    // 023-107: every test skipped
     expect(jsonFile(failCommit, now).now).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "own", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
+    // 023-107: every test skipped
     expect(jsonFile(at, failNow).at).toEqual({
       state: "pass",
       key: "key-a",
       origin: { kind: "commit", worktreeId: "own-worktree-id1", commit: "abc123" },
+      everySkipped: true,
     });
   });
 
@@ -335,8 +365,9 @@ describe("status --at skipped-test sides (row 023-107)", () => {
     });
     expect(exitCode(unchanged)).toBe(0);
     expect(fileLines(unchanged, SHORT, false).lines).toEqual([]);
+    // 023-107: every test skipped
     expect(fileLines(unchanged, SHORT, false, true).lines).toEqual([
-      "src/a.test.ts: pass -> pass (at 123456789: run in the commit's worktree; now: run in this worktree)",
+      "src/a.test.ts: pass -> pass (every test skipped) (at 123456789: run in the commit's worktree; now: run in this worktree)",
     ]);
 
     const groupRefs = [1, 2, 3, 4].map((i) => ({ project: "", path: `src/s${i}.test.ts` }));
@@ -345,8 +376,9 @@ describe("status --at skipped-test sides (row 023-107)", () => {
       () => ({ state: "no result", key: "k0" }),
       () => skippedNow,
     );
+    // 023-107: every test skipped
     expect(fileLines(grouped, SHORT, false).lines).toEqual([
-      "4 test files: no result -> pass (now: run in this worktree): src/s1.test.ts, src/s2.test.ts, src/s3.test.ts and 1 more",
+      "4 test files: no result -> pass (every test skipped) (now: run in this worktree): src/s1.test.ts, src/s2.test.ts, src/s3.test.ts and 1 more",
     ]);
   });
 });

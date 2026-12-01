@@ -75,10 +75,12 @@ describe("status --at's current side beside the core's standing (row 011-475)", 
     const now = side.state(ref(C));
     const report = compareSides([ref(C)], commitFail, side.state);
 
+    // 023-107: every test skipped
     expect(now).toEqual({
       state: "pass",
       key: "key-src/c.test.ts-done",
       origin: { kind: "own", worktreeId: repo.mainId, commit: "abc123" },
+      everySkipped: true,
     });
     expect(named === undefined ? null : fileEntry(named, "squeal")).toEqual({
       project: "",
@@ -86,8 +88,9 @@ describe("status --at's current side beside the core's standing (row 011-475)", 
       state: "current",
       verdict: "skip",
     });
+    // 023-107: every test skipped
     expect(fileLines(report, "abc1234", true).lines).toEqual([
-      "src/c.test.ts: fail -> pass (at abc1234: adds; run in the commit's worktree; now: run in this worktree)",
+      "src/c.test.ts: fail -> pass (every test skipped) (at abc1234: adds; run in the commit's worktree; now: run in this worktree)",
     ]);
   });
 });
