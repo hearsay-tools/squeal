@@ -69,10 +69,14 @@ export type HostNotice =
 /** What the daemon sends. */
 export type DaemonMessage = HostRequest | HostNotice;
 
-/** A failed request: the error's message, as the adapter threw it. */
+/** A failed request: the error's message; `ends` when the host can answer no more after it. */
 export interface HostError {
   readonly message: string;
+  readonly ends?: true;
 }
+
+/** An error after which the host answers no request: the daemon counts the host lost. */
+export class HostEnds extends Error {}
 
 export type HostReply =
   | { readonly id: number; readonly r: unknown }
@@ -266,5 +270,5 @@ export function errorOf(cause: unknown): HostError {
     if (text !== "" && !message.includes(text)) message += `: ${text}`;
     next = next instanceof Error ? next.cause : undefined;
   }
-  return { message };
+  return cause instanceof HostEnds ? { message, ends: true } : { message };
 }
