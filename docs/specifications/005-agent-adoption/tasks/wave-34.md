@@ -1,4 +1,4 @@
-# 005 wave 34: the row type, the storage and the list (row 005-134)
+# 005 wave 34: the row type, the storage and the list (row 005-134), and a wider trace (row 005-139)
 
 The second wave of the told-facts piece (`../research/told-facts.md`, sections "Decisions", "The module" and "Rows"; the human, 2026-12-01, task 8e9f68fe: "Build as before"). Coordinator: session 8690bf64. One worker, `Use /worker.`, shape: slice. Then a candidate, CI, the benchmark's `@hooks` pair, review, landing.
 
@@ -24,6 +24,24 @@ Done when: steps 1 to 7; the wave-33 test files and the test files beside each c
 
 Final message: the commits, the checks with their output, each place you kept a raw read or write, anything in the design's types you had to change to make it compile.
 
+## Row 005-139: the trace also sees direct store statements and the global clock
+
+Review `../reviews/wave-33.md` (PASS) proved two things the traces of row 005-131 do not see. N1: `statesToSeed`, `seedView`, `relevantStates` and `changeMarker` run statements on the store's connection without a repo call, so moving `statesToSeed` in `registerNow`, a second `seedView`, and a second `changeMarker` in `deliverIdle` each pass every trace case. N2: only the injected clock is counted, so a `Date.now()` added to `deliver` passes. Rows 005-136 and 005-137 move code around exactly these calls. This row closes both, in tests only, with its own worker in parallel with row 005-134. `Use /worker.`, shape: slice. It changes no file under `src/`.
+
+1. `test/delivery/trace-store.ts`: the peer store that `traced` builds runs on a wrapped connection, so a statement run on the connection outside a repo call adds one line, `sql <verb> <table>` (the statement's first verb and its first table name; the worker may choose another short stable form and says so in the notes), in order with the repo lines. A statement a repo method runs adds no line (count the depth of repo calls). Read `src/core/store/store.ts` (`connectionOf`, `createStore`) and `src/core/store/view-seed.ts` first.
+2. `traced` returns `watchClock()`: between its call and the returned `stop()`, a `Date.now()` anywhere adds the line `Date.now` (a Vitest spy that calls through). Each trace case wraps its measured call in it.
+3. Update the expected traces of the 35 cases of `test/delivery/trace-*.test.ts` by what the unchanged source now prints. Nothing else in those files changes: not a payload, not a `meta` row expectation, not a repo line or its position.
+4. Prove each of the reviewer's four probes now fails a named case, in a scratch copy as `wave-33.md` describes ("Breaking a rule to prove its pin"): `statesToSeed` moved to before `consumers.register`; `seedView` called twice; a second `changeMarker(store)` after `deliverIdle` reads `before`; `Date.now();` after `const at = now()` in `deliver`. Record each in the notes.
+5. Review note N3: in `test/delivery/session-rows-life.test.ts` (near lines 43 and 45) and `test/harness/test-command-deny-resume.test.ts` (near line 13) the comments name rows 005-135 and 005-136 as the rows that change this behaviour. It is row 005-138. Correct the row numbers in those comments; change no assertion.
+
+Rules: as the head of this file. Direct runs one file at a time with a timeout. No `pnpm run build`, no full suite.
+
+Owns: `test/delivery/trace-store.ts`, `test/delivery/trace-*.test.ts`, the comments of step 5, `tasks/005-139/notes.md`. Not yours: everything under `src/`.
+
+Done when: the 35 trace cases pass on the unchanged source with the new lines; the four probes each fail a named case; `git diff --stat` shows no file under `src/`; lint and typecheck clean.
+
+Final message: the commits, the line form you chose, the four probe results, which existing `Date.now` or direct statement lines appeared in today's traces and where they come from.
+
 ## Review brief: the candidate of row 005-134
 
 Use /reviewer. Review the range `origin/main..` the SHA your task names: the row's commits, then the version raise with the built bundles.
@@ -36,6 +54,7 @@ The criterion: a change a command's user or an agent can see, or a moved, added 
 4. The piece's counts: `writeSlot(` and `readSlot(` call sites outside `slots.ts` and `session-rows/io.ts` are 0; the list has 21 rows; the registry's 21 `session: true` entries match it.
 5. No rule left behind in a caller: no file outside a row's own file builds that row's stored shape.
 6. The benchmark's `@hooks` comparison in `tasks/005-134/notes.md`: say whether any cell moved.
+7. Row 005-139 (tests only): the trace helper's new lines for direct statements and `Date.now`; the four probes of `../reviews/wave-33.md` N1 and N2 each fail a named case (repeat two of them); only expected trace lines changed in the 35 cases.
 
 Test policy: no full suite; read CI for the candidate. Single test files directly, one at a time, with `timeout 900`. No artificial load.
 
