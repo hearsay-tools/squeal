@@ -4,7 +4,7 @@ import { listingDone } from "../daemon/at-asks.js";
 import { compare } from "../fs/compare.js";
 import { worktreeIdFor, worktreeIdOfRealPath } from "../fs/git-layout.js";
 import { testFileId } from "../keys/reverse-index.js";
-import { leaseWaitOf, readRemoteSummary, remoteDormant } from "../status/remote-status.js";
+import { leaseWaitOf, readRemoteFacts, remoteDormant } from "../status/remote-status.js";
 import type { CommitAskState } from "../types/commit-ask.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
@@ -167,8 +167,8 @@ export function unlistedOf(
 ): UnlistedWhy | undefined {
   if (listingDone(main, id)) return undefined;
   if (openFailed !== undefined) return { kind: "open failed", detail: openFailed };
-  const summary = readRemoteSummary(main, id);
-  if (remoteDormant(summary)) return { kind: "dormant", pools: leaseWaitOf(summary) };
+  const facts = readRemoteFacts(main, id);
+  if (remoteDormant(facts)) return { kind: "dormant", pools: leaseWaitOf(facts) };
   const outage = outageOf?.(main, id, rows) ?? null;
   if (outage === null) return undefined;
   const root = main.worktrees.get(id)?.root;

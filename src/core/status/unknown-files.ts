@@ -19,7 +19,7 @@ import type {
 import type { Store } from "../types/store.js";
 import type { TestFileKeyRecord, UnknownRun } from "../types/store-records.js";
 import { claimantOf } from "./open-runs.js";
-import { dormantNotRun, readRemoteSummary } from "./remote-status.js";
+import { dormantNotRun, readRemoteFacts } from "./remote-status.js";
 import { once } from "./standing-facts.js";
 
 /*
@@ -117,7 +117,7 @@ export function unknownReasons(
   const latest = once(() => store.revisions.latest(worktreeId)?.number ?? 0);
   const pendingListing = () => !covers(refined(), latest());
   // Spec 026 D29.3 (row 026-70): a dormant remote is why a keyed file was not run.
-  const dormant = once(() => dormantNotRun(readRemoteSummary(store, worktreeId)));
+  const dormant = once(() => dormantNotRun(readRemoteFacts(store, worktreeId)));
   let lookupOnly: boolean | undefined;
   const isLookupOnly = () => {
     lookupOnly ??= root !== undefined && readPolicy(root).baseline.onStart === "lookup-only";

@@ -20,7 +20,7 @@ import {
 } from "../core/retry/text.js";
 import { retryWaitOf } from "../core/retry/waits.js";
 import { SUMMARY_MAX_CHARS } from "../core/state/fingerprint.js";
-import { readRemoteSummary, unboundNotRun } from "../core/status/remote-status.js";
+import { readRemoteFacts, unboundNotRun } from "../core/status/remote-status.js";
 import { unknownReasons } from "../core/status/unknown-files.js";
 import { cap } from "../core/text.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../core/types/common.js";
@@ -189,7 +189,7 @@ async function askLine(
   const { worktreeId, shown, write } = where;
   const key = row.key as string;
   // Spec 026 D21.4, D29.2 (row 026-70): a stack bound to no pool stores the request, not started.
-  const unbound = unboundNotRun(readRemoteSummary(store, worktreeId));
+  const unbound = unboundNotRun(readRemoteFacts(store, worktreeId));
   const states = store.knownStates.list(worktreeId);
   const own = states.filter(
     (s) =>

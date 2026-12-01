@@ -1,6 +1,6 @@
 import { readPolicy } from "../../core/daemon/policy.js";
 import { keyingDeferred } from "../../core/scheduler/deferred-keying.js";
-import { readRemoteSummary, remoteDormant } from "../../core/status/remote-status.js";
+import { readRemoteFacts, remoteDormant } from "../../core/status/remote-status.js";
 import { connectionOf } from "../../core/store/store.js";
 import type { AbsolutePath, WorktreeId } from "../../core/types/common.js";
 import type { StatusHeader, StatusSnapshot } from "../../core/types/status.js";
@@ -39,7 +39,7 @@ export function listingSettled(
     connectionOf(store).get("SELECT 1 FROM test_file_keys WHERE worktree_id = ? LIMIT 1", id) !==
       null ||
     keyingDeferred(readPolicy(root)) ||
-    remoteDormant(readRemoteSummary(store, id))
+    remoteDormant(readRemoteFacts(store, id))
   );
 }
 

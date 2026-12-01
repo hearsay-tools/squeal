@@ -2,7 +2,7 @@ import { readPolicy } from "../daemon/policy.js";
 import { runsVitest } from "../daemon/runner.js";
 import { readInstallWait } from "../scheduler/install-wait.js";
 import { covers, readRefined } from "../scheduler/refined.js";
-import { leaseWaitOf, readRemoteSummary, remoteDormant } from "../status/remote-status.js";
+import { leaseWaitOf, readRemoteFacts, remoteDormant } from "../status/remote-status.js";
 import type { RevisionNumber, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
@@ -160,9 +160,9 @@ function dormantField(
   store: Store,
   worktreeId: WorktreeId,
 ): Pick<StatusHeader, "remoteState" | "remoteLeaseWait"> {
-  const summary = readRemoteSummary(store, worktreeId);
-  if (!remoteDormant(summary)) return {};
-  const wait = leaseWaitOf(summary);
+  const facts = readRemoteFacts(store, worktreeId);
+  if (!remoteDormant(facts)) return {};
+  const wait = leaseWaitOf(facts);
   return { remoteState: "dormant", ...(wait === null ? {} : { remoteLeaseWait: wait }) };
 }
 

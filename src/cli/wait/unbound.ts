@@ -1,5 +1,5 @@
 import { testFileId } from "../../core/keys/reverse-index.js";
-import { readRemoteSummary, unboundNotRun } from "../../core/status/remote-status.js";
+import { readRemoteFacts, unboundNotRun } from "../../core/status/remote-status.js";
 import type { WorktreeId } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { Store } from "../../core/types/store.js";
@@ -25,7 +25,7 @@ export function heldByUnboundStack(
   held: readonly TestFileRef[],
   pending: number,
 ): boolean {
-  if (pending === 0 || unboundNotRun(readRemoteSummary(store, worktreeId)) === null) return false;
+  if (pending === 0 || unboundNotRun(readRemoteFacts(store, worktreeId)) === null) return false;
   const ids = new Set(held.map(testFileId));
   const rows = store.testFileKeys.list(worktreeId, held);
   return rows.every((row) => !ids.has(testFileId(row.testFile)) || row.pending !== "running");

@@ -38,7 +38,7 @@ import type { RunRecord, TestFileKeyRecord } from "../types/store-records.js";
 import { readHolds } from "./holds.js";
 import { claimantOf, liveStartedAt, openRuns, openRunsOf } from "./open-runs.js";
 import { overrunOf } from "./overrun-facts.js";
-import { readRemoteSummary, unboundNotRun } from "./remote-status.js";
+import { readRemoteFacts, unboundNotRun } from "./remote-status.js";
 import { retriedRuns } from "./retried.js";
 import { slowSlotOf } from "./slot-holders.js";
 import { type Facts, once, setupsOf, unknownStanding } from "./standing-facts.js";
@@ -176,7 +176,7 @@ export function standingsOf(
   const alive = daemon.state === "alive";
   // Row 011-73 (C9, C15): while on hold no tier starts, so a queued file waits for the hold.
   const hold = (reads?.holds ?? readHolds(store, worktree, daemon, now))[0];
-  const unboundOf = once(() => unboundNotRun(readRemoteSummary(store, worktreeId)));
+  const unboundOf = once(() => unboundNotRun(readRemoteFacts(store, worktreeId)));
   const slot = once(() =>
     reads?.slowSlot === undefined
       ? slowSlotOf(store, worktreeId, root, header, alive, now)

@@ -7,7 +7,7 @@ import {
   DORMANT_UNLISTED,
   dormantUnlisted,
   leaseWaitOf,
-  readRemoteSummary,
+  readRemoteFacts,
   remoteDormant,
 } from "../core/status/remote-status.js";
 import { capitalize } from "../core/text.js";
@@ -96,13 +96,13 @@ export function listingOf(
     const awaiting = readInstallWait(store, worktreeId) !== null;
     if (awaiting || store.checkpoints.lastCompletedFull(worktreeId) === null) {
       // D14.6: a dormant remote is why, while its summary says so; D21.4: and a lease wait.
-      const summary = readRemoteSummary(store, worktreeId);
-      if (!remoteDormant(summary)) {
+      const facts = readRemoteFacts(store, worktreeId);
+      if (!remoteDormant(facts)) {
         return withOutage(store, worktreeId, { revision: null, progress: progressOf(rows) });
       }
-      return leaseWaitOf(summary) === null
+      return leaseWaitOf(facts) === null
         ? { revision: null, dormant: true }
-        : { revision: null, dormant: true, text: dormantUnlisted(summary) };
+        : { revision: null, dormant: true, text: dormantUnlisted(facts) };
     }
   }
   const latest = store.revisions.latest(worktreeId)?.number ?? 0;
