@@ -48,7 +48,6 @@ import { drop } from "./expiry.js";
 import { showsOwnCount } from "./header.js";
 import { holdFree } from "./held-connection.js";
 import { holdChanges, holdsChange, tellHolds } from "./hold-told.js";
-import { markLeaving } from "./leaving.js";
 import {
   livenessChange,
   readLiveHeader,
@@ -63,6 +62,8 @@ import { ownEditUnknown } from "./own-edit.js";
 import { type Prepare, startHold } from "./prepared.js";
 import { registerNow } from "./register.js";
 import { oweRegistration } from "./registration-owed.js";
+import { heard, touched } from "./session-rows/at-tell.js";
+import { tellHeard, tellSilent, tellSpoken } from "./session-rows/tell-walk.js";
 import { changedGroups, slowTierChanged, tellGroupTiers, tellSlowTier } from "./slow-told.js";
 import { toldAtStop } from "./stop-news.js";
 import {
@@ -71,10 +72,8 @@ import {
   owedScope,
   promptTurn,
   readTurn,
-  startTurn,
   trimmed,
   waitedFor,
-  writeTurn,
 } from "./turn.js";
 import { markedView, markedWrites, trustedMark } from "./view-mark.js";
 
@@ -297,9 +296,7 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
     const delta = store.transaction((): Delta | null => {
       if (store.consumers.get(consumer) === null) return null;
       if (!atLatest(consumer, atRevision)) return null;
-      if (heardFrom && readTurn(store, consumer).turn === "idle") startTurn(store, consumer);
-      // Task 001-416: a consumer heard from after its SubagentStop marked it leaving goes on.
-      if (heardFrom && !stop) markLeaving(store, consumer, null);
+      if (heardFrom) tellHeard(heard(store, consumer, { stop }));
       const at = now();
       const { states, all } = deliveryStates(store, consumer, idle);
       const selection = select(states);
@@ -364,13 +361,19 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
       });
       // Row 005-97: late and caught up deliver by themselves; a new failure ends a late state.
       const told = editTold(notes, delta.entries, liveness && !stop);
-      const delivered = news || told.speaks;
-      if (heardFrom || delivered) store.consumers.touch(consumer, at, delivered);
-      if (!delivered) {
-        if (selection.trim !== null) writeTurn(store, consumer, selection.trim);
+      const outcome = touched(store, consumer, {
+        at,
+        heardFrom,
+        delivered: news || told.speaks,
+        idle,
+        stop,
+        trim: selection.trim,
+      });
+      if (outcome.silent) {
+        tellSilent(outcome);
         return null;
       }
-      if (idle) startTurn(store, consumer);
+      tellSpoken(outcome);
       tellRevision(store, consumer, live().revision);
       const { entries, header, stillFailing } = annotate(
         store,

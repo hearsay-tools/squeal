@@ -10,7 +10,7 @@ import { type Store, worktreeMetaKey } from "../types/store.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import { isLeaving, markLeaving } from "./leaving.js";
 import { readRow, readStored, writeRow, writeStored } from "./session-rows/io.js";
-import { CLEAR, defineRow } from "./session-rows/row.js";
+import { CLEAR, defineRow, KEEP } from "./session-rows/row.js";
 import { untoldStates } from "./view-mark.js";
 
 /*
@@ -76,6 +76,11 @@ export const turnRow = defineRow({
   registration: {
     at: "closing",
     next: ({ options }) => (options.inTurn === true ? IN_TURN : CLEAR),
+  tell: {
+    as: "state",
+    heard: (_at, current) => (current().turn === "idle" ? IN_TURN : KEEP),
+    silent: (at) => (at.trim === null ? KEEP : at.trim),
+    spoken: (at) => (at.idle ? IN_TURN : KEEP),
   },
 });
 
