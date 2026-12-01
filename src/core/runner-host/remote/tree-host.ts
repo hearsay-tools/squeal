@@ -24,11 +24,18 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { installedDependenciesFingerprint } from "../../keys/environment.js";
+import { HostEnds } from "../protocol.js";
 import type { ManagerTools } from "./package-manager.js";
 import { runSetup, type SetupAnswer } from "./remote-setup.js";
 import { materializeFromGit } from "./tree-git.js";
 import { installTree, LOCKFILES } from "./tree-install.js";
-import { handOver, type TreeOwner } from "./tree-owner.js";
+import {
+  handOver,
+  holds,
+  readOwner as readTreeOwner,
+  type TreeHold,
+  type TreeOwner,
+} from "./tree-owner.js";
 import {
   type HostCore,
   type InstallAnswer,
@@ -93,6 +100,16 @@ export interface TreeHost {
   differing(expected: Readonly<Record<string, string | null>>): Promise<string[]>;
   /** This process's environment inputs, the variables of `allowlist` among them (D11). */
   coreEnvironment(allowlist: readonly string[]): Promise<HostCore>;
+  /** Row 026-96: whether this host still holds its tree (true when `tree` was called without an owner). */
+  held(): boolean;
+}
+
+/** Row 026-96: the error a host throws once another worktree took its tree. */
+export function treeTakenError(root: string): HostEnds {
+  const current = readTreeOwner(join(dirname(root), "owner.json"));
+  return new HostEnds(
+    `runner host: its tree is another worktree's now (owner.json names ${current ?? "a hand-over in progress"})`,
+  );
 }
 
 /** The host's record of the files it wrote: path to blob id and mode. */
@@ -116,6 +133,12 @@ export function createTreeHost(
   const recordPath = join(state, "files.json");
   const installedPath = join(state, "installed.json");
   const files: Held = readJson(recordPath) ?? {};
+  /** Row 026-96: the hold from `tree(..., owner)`, checked before writes, installs, setups and runs. */
+  let hold: TreeHold | null = null;
+  const held = () => hold === null || holds(root, hold);
+  const requireHeld = () => {
+    if (!held()) throw treeTakenError(root);
+  };
   /** This host's runs whose logs are not yet read. */
   const running = new Set<string>();
   const mine = `${process.pid}-`;
@@ -170,6 +193,7 @@ export function createTreeHost(
       const given = new Set(entries.map((entry) => entry.path));
       if (owner !== undefined) {
         const handed = await handOver(root, owner, given, hostRuns);
+        hold = handed.hold;
         if (handed.switched) {
           // The record keeps a file only while it is on disk as written; the others are sent again.
           for (const [path, held] of Object.entries(files)) {
@@ -195,6 +219,7 @@ export function createTreeHost(
       return { missing };
     },
     async write(write) {
+      requireHeld();
       for (const { file, bytes } of await unpackFiles(write)) {
         if (treeBlob(bytes) !== file.blob) {
           throw new Error(`runner host: the bytes of ${file.path} do not match their blob id`);
@@ -210,7 +235,8 @@ export function createTreeHost(
         answer[path] = insideRoot(path) ? await blobOf(join(root, path)) : null;
       return answer;
     },
-    install() {
+    async install() {
+      requireHeld();
       const locks = Object.fromEntries(
         LOCKFILES.flatMap((name) => (files[name] === undefined ? [] : [[name, files[name].blob]])),
       );
@@ -230,7 +256,8 @@ export function createTreeHost(
         }),
       );
     },
-    setup(path) {
+    async setup(path) {
+      requireHeld();
       // The root is `<cache>/squeal/trees/<key>/root`: the marks are the machine's, beside the trees.
       const marks = join(dirname(dirname(state)), "setup");
       return runSetup({ root, path, marks, env, output, locked });
@@ -293,6 +320,7 @@ export function createTreeHost(
       }
       return logs;
     },
+    held,
   };
 }
 
