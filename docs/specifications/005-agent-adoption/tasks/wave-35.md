@@ -77,13 +77,29 @@ Owns: `src/core/delivery/session-rows/at-tell.ts`, `tell-walk.ts`, the function 
 
 Done when: `trace-boundary.test.ts`, `trace-boundary-edits.test.ts`, `trace-stop-prompt.test.ts`, `trace-idle.test.ts`, the four `order-rules-tell*.test.ts`, and every older test `tasks/005-132/notes.md` names as a rule's pin pass unchanged; the new test passes; `delivery.ts` names no row's functions inside `deliver` except `markedWrites`, `ownNotes`, `editTold`, `tellEdits`, `toldLiveness` and `toldRevision` (the lazy header's two reads).
 
+## Row 005-140: the stored bytes of the per-session rows through a session's life
+
+Review `../reviews/0.1.712.md` B2 found a row that wrote the same value with its keys in another order. No test saw it: every test compares stored rows after parsing them. The walks of this wave hand values from one function to another, where a rebuilt object changes bytes and nothing else. This row pins the bytes, in tests only, with its own worker, written on main as it is before row 005-134 so that the expected strings are main's. `Use /worker.`, shape: slice. It changes no file under `src/`.
+
+1. `test/delivery/session-rows-bytes.test.ts`: one scripted life of two sessions in one worktree, through the public paths only (`createDelivery`'s methods, the hook functions under `src/harness/shared` the way `test/delivery/session-rows-life.test.ts` and `test/harness/test-command-deny-resume.test.ts` call them, `expireConsumers`), with an injected clock. Reuse the seeding of `session-rows-life.test.ts` so that every one of the 21 rows holds a value at some step. Steps, at least: a registration of a session not registered before, with a live daemon that listed test files; a second session's registration; a tool boundary with a new failure; the session's own edit, its first-edit line, a late notice and caught up; a hold that starts and ends; a commit report told; the owed counts paid; an uncovered path told; a test-command deny; a Stop with a hold counted; a prompt; `endTurn` with a handoff; the waiter's delivery; a second registration while still registered; `unregister`; a registration that takes up the parked registration; the 12 hour expiry of the other session.
+2. After every step the test compares, as exact strings, the raw `meta` value (`store.meta.get(worktreeMetaKey(row, WT))`) of each of the 21 per-session rows that changed in that step: `{ <row>: '<the JSON text>' }`, written out as literals in the test file. A value that holds a temp path or a host fact is replaced before comparing; nothing else is loosened.
+3. Prove the pin: in a scratch copy (as `wave-33.md` describes, "Breaking a rule to prove its pin") swap the two keys of the object `startEdits` writes in `src/core/delivery/edits.ts`, and of the view mark `registerNow` records in `register.ts`; each must fail a step. Record both in the notes.
+
+Rules: as the head of this file. Direct runs one file at a time with a timeout. No `vi.mock`. Keep the file under about 300 lines: split by phase of the life if needed (`session-rows-bytes-*.test.ts`).
+
+Owns: `test/delivery/session-rows-bytes*.test.ts`, `tasks/005-140/notes.md`. Not yours: everything under `src/`, every existing test file.
+
+Done when: the test passes on main's source; every one of the 21 rows appears in at least one step's expectation; the two swaps each fail it.
+
+Final message: the commits, the steps, which rows each step pins, the two probe results.
+
 ## Review brief: the candidate of rows 005-135 to 005-137
 
 Use /reviewer. Review the range `origin/main..` the SHA your task names: the three rows' commits, the coordinator's join, then the version raise with the built bundles.
 
 The criterion: a change a command's user or an agent can see, or a moved, added or removed read of the store or a clock, is a blocker. The three rows claim none. Also a blocker: a rule of `../research/told-facts.md` left in a caller where the design puts it in a row or a walk.
 
-1. No test file of waves 33 and 34 changed (`git diff --stat` against main under `test/` shows only the three new files under `test/delivery/session-rows/`).
+1. No test file of waves 33 and 34 changed (`git diff --stat` against main under `test/` shows only the three new files under `test/delivery/session-rows/` and row 005-140's `test/delivery/session-rows-bytes*.test.ts`, which was written on main's source and must pass unchanged on the candidate: it compares the stored JSON text of the 21 rows after each step of a session's life).
 2. Read `deliver`'s transaction, `registerNow` and `drop` against main's, statement by statement, with the moment lists of `tasks/wave-35.md`. For each moment say "same place" or name the difference. The traces see repo calls, statements outside repos and both clocks; they do not see a call of an injected reader other than the two the new registration test pins (`harnessProcess`, `root`), nor `options.code`, `options.lint` or `options.prepare`: check those by reading.
 3. Take three rules from each walk (prefer 13 to 15, 32, 43 to 48; 50 to 52, 66 to 68; 70, 71), break each in a scratch copy as `tasks/wave-33.md` describes, and confirm its named test fails.
 4. Try to build a moment outside its builder (`Spoken`, `Resumed`, `Departure`) in a scratch file: it must not typecheck without a cast.
