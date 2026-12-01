@@ -344,6 +344,7 @@ async function select(
   const picked: (Picked & { readonly runner: Runner })[] = [];
   for (const runner of runners) {
     const { kind, adapter } = runner;
+    const narrow = narrowingOf(runner, narrowed);
     const chosen = new Map<string, TestFileRef>();
     const add = (ref: TestFileRef) => chosen.set(testFileId(ref), ref);
     const listed = await adapter.testFiles();
@@ -354,7 +355,7 @@ async function select(
     if (paths.length > 0) {
       const affected = await adapter.affected(paths);
       for (const ref of [...affected.direct, ...affected.transitive]) add(ref);
-      for (const ref of observedCandidates(listed, paths, narrowed, observed)) add(ref);
+      for (const ref of observedCandidates(listed, paths, narrow, observed)) add(ref);
     }
     const byInputs = listed.filter(
       (ref) => !chosen.has(testFileId(ref)) && (declared?.for(ref.path).length ?? 0) > 0,
@@ -363,9 +364,9 @@ async function select(
     const all = [...chosen.values()].sort(byPath);
     const split = tally?.split(kind, listed, all, new Set(tests));
     let [run, leftOut] = [split?.run ?? all, split?.leftOut ?? []];
-    if (narrowed !== null) {
-      const narrow = await narrowed(kind, adapter, listed, run);
-      [run, leftOut] = [narrow.run, [...leftOut, ...narrow.leftOut]];
+    if (narrow !== null) {
+      const cut = await narrow(kind, adapter, listed, run);
+      [run, leftOut] = [cut.run, [...leftOut, ...cut.leftOut]];
     }
     const declaredOnly = byInputs.length === 0 ? {} : { byInputs: byInputs.sort(byPath) };
     picked.push({ runner, kind, adapter, listed, run, leftOut, ...declaredOnly });
@@ -377,6 +378,14 @@ async function select(
     );
   }
   return picked;
+}
+
+/**
+ * D20 (review 0.1.709 B1): a container entry's files are asked of no store, so neither the
+ * observed rows nor the durations narrow them: every file it selects statically is held.
+ */
+function narrowingOf(runner: Runner, narrowed: Narrowing | null): Narrowing | null {
+  return runner.project?.container === undefined ? narrowed : null;
 }
 
 /** Review 0.1.625 B1: narrow mode adds files reached only via stored direct marks or runtime reads. */

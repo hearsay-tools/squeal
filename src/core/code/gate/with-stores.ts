@@ -170,7 +170,12 @@ export async function collectWithStores(
   };
 }
 
-/** `adapters`, each adapter they open pushed to `opened` too (row 020-51). */
+/**
+ * `adapters`, each adapter they open pushed to `opened` too (row 020-51).
+ * Spec 020 D20 (review 0.1.709 B2): not the adapter of a node:test entry
+ * that names a container. The keys take no environment of it and copy no
+ * observed row of its project from the main store.
+ */
 function told(adapters: GateAdapters, opened: RunnerAdapter[]): GateAdapters {
   const tell = (adapter: RunnerAdapter) => {
     opened.push(adapter);
@@ -178,7 +183,10 @@ function told(adapters: GateAdapters, opened: RunnerAdapter[]): GateAdapters {
   };
   return {
     vitest: async (options) => tell(await adapters.vitest(options)),
-    nodeTest: async (project, options) => tell(await adapters.nodeTest(project, options)),
+    nodeTest: async (project, options) => {
+      const adapter = await adapters.nodeTest(project, options);
+      return project.container === undefined ? tell(adapter) : adapter;
+    },
   };
 }
 
