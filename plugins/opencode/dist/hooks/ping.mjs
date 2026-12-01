@@ -1877,6 +1877,11 @@ var WATCHER_TIMINGS = {
 // src/core/status/feed-late.ts
 var FEED_LATE_MS = 2 * WATCHER_TIMINGS.reconcileIntervalMs;
 
+// src/core/runner-host/remote/summary.ts
+var NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
+var FORCE_TEXT = "or at once after squeal remote sleep";
+var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
+
 // src/core/status/remote-status.ts
 var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
 var DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;

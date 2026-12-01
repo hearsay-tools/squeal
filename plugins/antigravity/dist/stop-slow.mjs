@@ -87,6 +87,7 @@ var WORKTREE_META_ROWS = {
   importsWaiting: { prefix: "imports-waiting:", owner: "scheduler/imports-waiting" },
   sharedRefused: { prefix: "shared-refused:", owner: "shared/refused" },
   remoteSummary: { prefix: "remote-summary:", owner: "status/remote-status" },
+  remoteFacts: { prefix: "remote-facts:", owner: "status/remote-status" },
   remotePool: { prefix: "remote-pool:", owner: "status/remote-status" },
   containerSummary: { prefix: "container-summary:", owner: "status/container-status" }
 };
@@ -8366,22 +8367,102 @@ function baselineFindings(store, worktreeId) {
   return (check, fingerprint) => entries.has(current(entry(check, fingerprint)));
 }
 
+// src/core/runner-host/remote/summary.ts
+var IDLE_RELEASED_PREFIX = "remote machine released after ";
+var NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
+var FORCE_TEXT = "or at once after squeal remote sleep";
+var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
+function nextCheckOf(summary) {
+  const m = summary === void 0 ? null : NEXT_CHECK.exec(summary);
+  if (m === null) return null;
+  return { at: m[1], force: m[2] !== void 0 };
+}
+var REMOTE_STATES = /* @__PURE__ */ new Set([
+  "awake",
+  "sleeping",
+  "connecting",
+  "not connected",
+  "degraded-disk",
+  "refused",
+  "unreachable",
+  "released"
+]);
+var SUMMARY_STATE = /: (awake|sleeping|connecting|not connected|degraded-disk|refused|unreachable|released)(?: \((.*?)\))?(?:;|$)/;
+var PLANNING_REMOTE = /; planning remote(?:;|$)/;
+var DORMANT_LINE = /^\S+ (?:dormant|\([^()]*, dormant\)): /;
+var LEASE_WAIT = /^\S+ dormant: waiting for lease: (.*)$/;
+var NO_POOL_FREE = /^\S+ dormant: no pool free \((.*)\); not run until the next code edit or squeal run/;
+function isNullableString(value) {
+  return value === null || typeof value === "string";
+}
+function isNextCheck(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value;
+  return typeof v.at === "string" && typeof v.force === "boolean";
+}
+function isRemoteStateOrNull(value) {
+  return value === null || typeof value === "string" && REMOTE_STATES.has(value);
+}
+function isRemoteFacts(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value;
+  return typeof v.line === "string" && isNullableString(v.remote) && isRemoteStateOrNull(v.state) && isNullableString(v.reason) && (v.nextCheck === null || isNextCheck(v.nextCheck)) && typeof v.planningRemote === "boolean" && typeof v.dormant === "boolean" && isNullableString(v.leaseWait) && isNullableString(v.noPoolFree) && typeof v.idleReleased === "boolean" && (v.pool === void 0 || typeof v.pool === "string");
+}
+function storedFacts(stored3, line) {
+  if (isRemoteFacts(stored3) && stored3.line === line) return stored3;
+  const m = SUMMARY_STATE.exec(line);
+  const state = m === null ? null : m[1];
+  const leaseMatch = LEASE_WAIT.exec(line);
+  const freeMatch = NO_POOL_FREE.exec(line);
+  return {
+    line,
+    remote: m === null ? null : line.slice(0, m.index),
+    state,
+    reason: m === null ? null : m[2] ?? null,
+    nextCheck: state === "refused" ? nextCheckOf(line) : null,
+    planningRemote: PLANNING_REMOTE.test(line),
+    dormant: DORMANT_LINE.test(line),
+    leaseWait: leaseMatch === null ? null : leaseMatch[1] ?? "",
+    noPoolFree: freeMatch === null ? null : freeMatch[1] ?? "",
+    idleReleased: line.startsWith(IDLE_RELEASED_PREFIX)
+  };
+}
+
 // src/core/status/remote-status.ts
 function remoteSummaryMetaKey(worktreeId) {
   return worktreeMetaKey("remoteSummary", worktreeId);
+}
+function remoteFactsMetaKey(worktreeId) {
+  return worktreeMetaKey("remoteFacts", worktreeId);
 }
 function readRemoteSummary(store, worktreeId) {
   const text2 = store.meta.get(remoteSummaryMetaKey(worktreeId));
   return text2 === null || text2 === "" ? void 0 : text2;
 }
-function remoteDormant(summary) {
-  return summary !== void 0 && /^\S+ (?:dormant|\([^()]*, dormant\)): /.test(summary);
+function readRemoteFacts(store, worktreeId) {
+  const line = readRemoteSummary(store, worktreeId);
+  if (line === void 0) return void 0;
+  const raw = store.meta.get(remoteFactsMetaKey(worktreeId));
+  return storedFacts(parseJson(raw), line);
+}
+function parseJson(raw) {
+  if (raw === null) return void 0;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return void 0;
+  }
+}
+function factsOf(input) {
+  return typeof input === "string" ? storedFacts(void 0, input) : input;
+}
+function remoteDormant(facts) {
+  return factsOf(facts)?.dormant === true;
 }
 var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
 var DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
-function leaseWaitOf(summary) {
-  const match = summary === void 0 ? null : /^\S+ dormant: waiting for lease: (.*)$/.exec(summary);
-  return match === null ? null : match[1] ?? "";
+function leaseWaitOf(facts) {
+  return factsOf(facts)?.leaseWait ?? null;
 }
 
 // src/core/status/checks.ts
@@ -10723,9 +10804,9 @@ function headerWith(store, worktreeId, keys, partOf) {
   };
 }
 function dormantField(store, worktreeId) {
-  const summary = readRemoteSummary(store, worktreeId);
-  if (!remoteDormant(summary)) return {};
-  const wait = leaseWaitOf(summary);
+  const facts = readRemoteFacts(store, worktreeId);
+  if (!remoteDormant(facts)) return {};
+  const wait = leaseWaitOf(facts);
   return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
 }
 function installFields(wait) {
@@ -13550,7 +13631,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.701";
+  if (true) return "0.1.702";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
