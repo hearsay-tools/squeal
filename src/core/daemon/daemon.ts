@@ -20,7 +20,11 @@ import type { RunnerHostLaunch } from "../runner-host/channel.js";
 import { bundleRootFor, type ContainerWiring } from "../runner-host/container/index.js";
 import type { DaemonRemote } from "../runner-host/remote/daemon-lane.js";
 import type { PruneOptions } from "../runner-host/remote/prune.js";
-import { REMOTE_POOL_TOPIC, REMOTE_SUMMARY_TOPIC } from "../runner-host/remote/summary.js";
+import {
+  REMOTE_POOL_TOPIC,
+  REMOTE_SUMMARY_TOPIC,
+  type RemoteFacts,
+} from "../runner-host/remote/summary.js";
 import { hostClock } from "../scheduler/clock.js";
 import { readCommandHolds } from "../scheduler/hold-rows.js";
 import type { SlowTierOptions } from "../scheduler/options.js";
@@ -1093,9 +1097,9 @@ class Daemon {
         policy: () => this.#policy,
         // Review 0.1.623 B2: the summary line in its own row, which no other note evicts.
         // Spec 026 D23.1 (row 026-52): the bound pool in its own row beside the summary.
-        note: (text, topic) =>
+        note: (text, topic, facts) =>
           topic === REMOTE_SUMMARY_TOPIC
-            ? this.#remoteSummary(text)
+            ? this.#remoteSummary(text, "summary", facts)
             : topic === REMOTE_POOL_TOPIC
               ? this.#remoteSummary(text, "pool")
               : this.#note(text, undefined, undefined, topic),
@@ -1858,11 +1862,14 @@ class Daemon {
    * D23.1 (row 026-52): `pool`, the bound pool's name in its row beside it
    * (`writeRemotePool`).
    */
-  #remoteSummary(text: string, row: "summary" | "pool" = "summary"): void {
+  #remoteSummary(text: string, row: "summary" | "pool" = "summary", facts?: RemoteFacts): void {
     if (text !== "" && row === "summary") this.#log(text);
     try {
-      const write = row === "summary" ? writeRemoteSummary : writeRemotePool;
-      write(this.opened.store, this.opened.worktreeId, text);
+      if (row === "summary") {
+        writeRemoteSummary(this.opened.store, this.opened.worktreeId, text, facts);
+      } else {
+        writeRemotePool(this.opened.store, this.opened.worktreeId, text);
+      }
     } catch (error) {
       this.#log(`could not persist the remote's ${row} (${text}): ${String(error)}`);
     }

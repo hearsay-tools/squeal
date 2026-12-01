@@ -1,5 +1,11 @@
 import { storedNotRun } from "../not-run.js";
 import { readDaemonNotes } from "../notes.js";
+import {
+  baseFacts,
+  IDLE_RELEASED_PREFIX,
+  type RemoteFacts,
+  storedFacts,
+} from "../runner-host/remote/summary.js";
 import type { WorktreeId } from "../types/common.js";
 import type { NotRunReason } from "../types/not-run.js";
 import type { DaemonNote } from "../types/scheduler.js";
@@ -30,6 +36,11 @@ function remoteSummaryMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("remoteSummary", worktreeId);
 }
 
+/** The `meta` key of `worktreeId`'s stored remote summary facts (row 026-81). */
+function remoteFactsMetaKey(worktreeId: WorktreeId): string {
+  return worktreeMetaKey("remoteFacts", worktreeId);
+}
+
 /** The daemon's remote summary line of `worktreeId`; `undefined` when it has none. */
 export function readRemoteSummary(
   store: Pick<Store, "meta">,
@@ -39,15 +50,51 @@ export function readRemoteSummary(
   return text === null || text === "" ? undefined : text;
 }
 
-/** Keeps `text` as `worktreeId`'s remote summary line; an empty `text` removes it. */
+/**
+ * Row 026-81: the daemon's remote summary facts of `worktreeId`, read from its
+ * facts row when its `line` matches the summary row, else parsed from the
+ * summary line (`storedFacts`); `undefined` when there is no summary line.
+ */
+export function readRemoteFacts(
+  store: Pick<Store, "meta">,
+  worktreeId: WorktreeId,
+): RemoteFacts | undefined {
+  const line = readRemoteSummary(store, worktreeId);
+  if (line === undefined) return undefined;
+  const raw = store.meta.get(remoteFactsMetaKey(worktreeId));
+  return storedFacts(parseJson(raw), line);
+}
+
+function parseJson(raw: string | null): unknown {
+  if (raw === null) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Keeps `text` as `worktreeId`'s remote summary line, with `facts` beside it
+ * when given; an empty `text` removes both, and a write without `facts`
+ * deletes any older facts row so it cannot outlive its line.
+ */
 export function writeRemoteSummary(
   store: Pick<Store, "meta">,
   worktreeId: WorktreeId,
   text: string,
+  facts?: RemoteFacts,
 ): void {
   const key = remoteSummaryMetaKey(worktreeId);
-  if (text === "") store.meta.delete(key);
-  else store.meta.set(key, text);
+  const factsKey = remoteFactsMetaKey(worktreeId);
+  if (text === "") {
+    store.meta.delete(key);
+    store.meta.delete(factsKey);
+    return;
+  }
+  store.meta.set(key, text);
+  if (facts === undefined) store.meta.delete(factsKey);
+  else store.meta.set(factsKey, JSON.stringify(facts));
 }
 
 /** Spec 026 D23.1 (row 026-52): the pool `worktreeId`'s daemon is bound to; `undefined`: none. */
@@ -75,30 +122,36 @@ export function writeRemotePool(
 
 /**
  * The snapshot's `remote` field: the daemon's summary line, when it has
- * one; D14.6: its state; D23.1: the pool it is bound to, read only beside
- * a summary.
+ * one; D14.6: its state; D23.1: the pool it is bound to, read from the
+ * facts value when present, else from `remotePool` only beside a summary.
  */
 export function remoteOf(
   store: Pick<Store, "meta">,
   worktreeId: WorktreeId,
 ): { remote?: string; remoteState?: "dormant"; remotePool?: string } {
-  const text = readRemoteSummary(store, worktreeId);
-  if (text === undefined) return {};
-  const pool = readRemotePool(store, worktreeId);
+  const facts = readRemoteFacts(store, worktreeId);
+  if (facts === undefined) return {};
+  const pool = facts.pool ?? readRemotePool(store, worktreeId);
   return {
-    remote: text,
-    ...(remoteDormant(text) ? { remoteState: "dormant" as const } : {}),
+    remote: facts.line,
+    ...(facts.dormant ? { remoteState: "dormant" as const } : {}),
     ...(pool === undefined ? {} : { remotePool: pool }),
   };
 }
 
+/** Stored facts (preferred), or a bare summary line (resolved through `storedFacts`). */
+export type RemoteSummaryInput = RemoteFacts | string | undefined;
+
+function factsOf(input: RemoteSummaryInput): RemoteFacts | undefined {
+  return typeof input === "string" ? storedFacts(undefined, input) : input;
+}
+
 /**
- * Spec 026 D14.6: the summary line of a dormant remote, `<provider> dormant:
- * ...` (`daemon-lane.ts`, `DORMANT_TEXT`); D29.3 (row 026-70): under
- * `"remote-key"`, `<provider> (<machine>, dormant): ...` (`dormantLine`).
+ * Spec 026 D14.6: whether the remote is dormant, from its stored facts
+ * (`dormantLine`, `stackFacts`); D29.3 (row 026-70): also under `"remote-key"`.
  */
-export function remoteDormant(summary: string | undefined): boolean {
-  return summary !== undefined && /^\S+ (?:dormant|\([^()]*, dormant\)): /.test(summary);
+export function remoteDormant(facts: RemoteSummaryInput): boolean {
+  return factsOf(facts)?.dormant === true;
 }
 
 /** D14.6: a dormant remote and what starts it, as the unlisted and listed clauses say it. */
@@ -109,13 +162,14 @@ export const DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
 
 /**
  * Spec 026 D29.3 (row 026-70): why a keyed file of a dormant worktree with
- * no result is not run, from its summary: the remote is dormant and a code
+ * no result is not run, from its facts: the remote is dormant and a code
  * edit or `squeal run` starts it; or, for a stack bound to no pool, what
- * `unboundNotRun` says. `null` while the summary is not dormant.
+ * `unboundNotRun` says. `null` while the remote is not dormant.
  */
-export function dormantNotRun(summary: string | undefined): string | null {
-  if (!remoteDormant(summary)) return null;
-  const unbound = unboundNotRun(summary);
+export function dormantNotRun(facts: RemoteSummaryInput): string | null {
+  const resolved = factsOf(facts);
+  if (resolved?.dormant !== true) return null;
+  const unbound = unboundNotRun(resolved);
   return unbound === null
     ? "not run: the remote is dormant; a code edit or `squeal run` starts it"
     : `not run: ${unbound}`;
@@ -123,45 +177,38 @@ export function dormantNotRun(summary: string | undefined): string | null {
 
 /**
  * D21.4, D29.2 (row 026-70): why work of a stack bound to no pool is not
- * started, from its summary: under `whenFull: "wait"` the lease it waits
+ * started, from its facts: under `whenFull: "wait"` the lease it waits
  * for and that it runs once a lease is claimed; under `"not-run"` the
  * pools' state and that it is not run until the next code edit or `squeal
- * run` (D23.1). `null` for any other summary.
+ * run` (D23.1). `null` for any other standing.
  */
-export function unboundNotRun(summary: string | undefined): string | null {
-  const pools = leaseWaitOf(summary);
-  if (pools !== null) {
-    return `the remote is dormant, waiting for a lease (${pools}); it runs once a lease is claimed`;
+export function unboundNotRun(facts: RemoteSummaryInput): string | null {
+  const resolved = factsOf(facts);
+  if (resolved === undefined) return null;
+  if (resolved.leaseWait !== null) {
+    return `the remote is dormant, waiting for a lease (${resolved.leaseWait}); it runs once a lease is claimed`;
   }
-  const full =
-    summary === undefined
-      ? null
-      : /^\S+ dormant: no pool free \((.*)\); not run until the next code edit or squeal run/.exec(
-          summary,
-        );
-  return full === null
+  return resolved.noPoolFree === null
     ? null
-    : `no pool is free (${full[1] ?? ""}); it is not run until the next code edit or squeal run`;
+    : `no pool is free (${resolved.noPoolFree}); it is not run until the next code edit or squeal run`;
 }
 
 /**
  * Spec 026 D21.3, D21.4 (row 026-54): the pools a stack waits on for a
- * lease, as its summary names them (`local 2/2, lan-1 unreachable`);
- * `null`: the summary names no lease wait.
+ * lease, as its facts name them (`local 2/2, lan-1 unreachable`);
+ * `null`: no lease wait.
  */
-export function leaseWaitOf(summary: string | undefined): string | null {
-  const match =
-    summary === undefined ? null : /^\S+ dormant: waiting for lease: (.*)$/.exec(summary);
-  return match === null ? null : (match[1] ?? "");
+export function leaseWaitOf(facts: RemoteSummaryInput): string | null {
+  return factsOf(facts)?.leaseWait ?? null;
 }
 
 /**
- * D14.6; D21.4: the unlisted line of a dormant worktree, from its summary:
+ * D14.6; D21.4: the unlisted line of a dormant worktree, from its facts:
  * a stack waiting for a lease says so and that the work runs once one is
  * free, not that it starts on the first code edit.
  */
-export function dormantUnlisted(summary: string | undefined): string {
-  const pools = leaseWaitOf(summary);
+export function dormantUnlisted(facts: RemoteSummaryInput): string {
+  const pools = leaseWaitOf(facts);
   return pools === null ? DORMANT_UNLISTED : leaseWaitUnlisted(pools);
 }
 
@@ -241,7 +288,12 @@ export function listingFailedOf(
  * idle; the next run claims one`.
  */
 export function idleReleasedLine(minutes: number): string {
-  return `remote machine released after ${minutes} min idle; the next run claims one`;
+  return `${IDLE_RELEASED_PREFIX}${minutes} min idle; the next run claims one`;
+}
+
+/** Row 026-81: the idle-release summary line and facts (`idleReleasedLine`). */
+export function idleReleasedFacts(minutes: number): RemoteFacts {
+  return { ...baseFacts(idleReleasedLine(minutes)), idleReleased: true };
 }
 
 /**
@@ -250,9 +302,7 @@ export function idleReleasedLine(minutes: number): string {
  */
 export function remoteLines(s: Pick<StatusSnapshot, "remote">): string[] {
   if (s.remote === undefined) return [];
-  return s.remote.startsWith("remote machine released after ")
-    ? [s.remote]
-    : [`Remote: ${s.remote}`];
+  return storedFacts(undefined, s.remote).idleReleased ? [s.remote] : [`Remote: ${s.remote}`];
 }
 
 /**

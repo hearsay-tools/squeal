@@ -89,18 +89,70 @@ export function remoteState(input: SummaryInput): {
 }
 
 /**
+ * Row 026-81 (card 1, slice 2): the remote's standing as a stored value beside
+ * its summary line. A reader uses a stored value only when its `line` equals
+ * the summary row's text (`storedFacts`); otherwise `storedFacts` reads the
+ * line with the one set of text patterns.
+ */
+export interface RemoteFacts {
+  /** The summary line these facts describe. */
+  readonly line: string;
+  /** What precedes `: <state>` in a lane's line; `null` when none. */
+  readonly remote: string | null;
+  readonly state: RemoteState | null;
+  readonly reason: string | null;
+  readonly nextCheck: { readonly at: string; readonly force: boolean } | null;
+  readonly planningRemote: boolean;
+  readonly dormant: boolean;
+  /** Pools a stack waits on for a lease (`local 2/2, lan-1 unreachable`); `null`: none. */
+  readonly leaseWait: string | null;
+  /** Pools' state when no pool was free under `whenFull: "not-run"`; `null`: none. */
+  readonly noPoolFree: string | null;
+  readonly idleReleased: boolean;
+  /** The bound pool, when the writer knows it. */
+  readonly pool?: string;
+}
+
+/** Blank facts template for a non-lane summary line. */
+export function baseFacts(line: string): RemoteFacts {
+  return {
+    line,
+    remote: null,
+    state: null,
+    reason: null,
+    nextCheck: null,
+    planningRemote: false,
+    dormant: false,
+    leaseWait: null,
+    noPoolFree: null,
+    idleReleased: false,
+  };
+}
+
+/** Spec 026 D17.1: prefix of `idleReleasedLine`, shared with `storedFacts` and `stackSummaryLine`. */
+export const IDLE_RELEASED_PREFIX = "remote machine released after ";
+
+/**
  * `command cmd:lan-1: awake; background and edit runs of vitest, node-test;
  * planning remote; environment match-local; proven at <ISO time>`.
  */
 export function remoteSummaryLine(input: SummaryInput): string {
+  return laneFacts(input).line;
+}
+
+/** Row 026-81: the summary line and facts of `input` (`remoteSummaryLine`). */
+export function laneFacts(input: SummaryInput): RemoteFacts {
   const { state, reason, nextCheckAt } = remoteState(input);
   const who = input.machine === null ? input.provider : `${input.provider} ${input.machine}`;
   const keyed = input.reports.find((r) => r.machine !== undefined)?.machine;
   const proven = input.reports.flatMap((r) => (r.provenAt === undefined ? [] : [r.provenAt]));
   const last = state === "awake" || state === "degraded-disk" ? Math.max(...proven) : null;
-  return [
+  const force = input.sleepsOnIdle === true;
+  const nextCheck =
+    nextCheckAt === undefined ? null : { at: new Date(nextCheckAt).toISOString(), force };
+  const line = [
     `${who}: ${state}${reason === undefined ? "" : ` (${reason})`}`,
-    ...(nextCheckAt === undefined ? [] : [nextCheckText(nextCheckAt, input.sleepsOnIdle === true)]),
+    ...(nextCheckAt === undefined ? [] : [nextCheckText(nextCheckAt, force)]),
     `${listText(input.lanes)} runs of ${input.runners.join(", ")}`,
     `planning ${input.planning}`,
     `environment ${input.environmentMode}${keyed === undefined ? "" : ` (${keyed})`}`,
@@ -108,6 +160,14 @@ export function remoteSummaryLine(input: SummaryInput): string {
       ? []
       : [`proven at ${new Date(last).toISOString()}`]),
   ].join("; ");
+  return {
+    ...baseFacts(line),
+    remote: who,
+    state,
+    reason: reason ?? null,
+    nextCheck,
+    planningRemote: input.planning === "remote",
+  };
 }
 
 /**
@@ -168,7 +228,12 @@ export function poolNames(pools: readonly { readonly name?: string; readonly pro
 export type StackState =
   | { readonly kind: "dormant" }
   | { readonly kind: "walking" }
-  | { readonly kind: "remote"; readonly pool: string; readonly line: string }
+  | {
+      readonly kind: "remote";
+      readonly pool: string;
+      readonly line: string;
+      readonly facts?: RemoteFacts;
+    }
   | { readonly kind: "local"; readonly pool: string; readonly lease: string | null }
   | { readonly kind: "here" }
   | { readonly kind: "none"; readonly whenFull: string }
@@ -178,7 +243,7 @@ export type StackState =
  * D23.1: the summary line of a stacked entry. `passed` names each pool the
  * walk passed and why (`local full 2/2`, `lan-1 unreachable (...)`). A
  * dormant line, and the line after a walk that bound none, match `^\S+
- * dormant: ` (`remote-status.ts`), so a listing wait settles at once.
+ * dormant: ` (`storedFacts`), so a listing wait settles at once.
  * D21.3: waiting for a lease, each pool's state as `local 2/2`, `lan-1
  * unreachable` or `lan-1 lacks jest`.
  */
@@ -187,28 +252,140 @@ export function stackSummaryLine(
   pools: string,
   passed: readonly string[],
 ): string {
+  return stackFacts(state, pools, passed).line;
+}
+
+/** Row 026-81: the summary line and facts of a stacked entry (`stackSummaryLine`). */
+export function stackFacts(
+  state: StackState,
+  pools: string,
+  passed: readonly string[],
+): RemoteFacts {
   const why = passed.join("; ");
   const after = passed.length === 0 ? "" : ` (passed ${why})`;
   switch (state.kind) {
     case "dormant":
-      return `stack ${DORMANT_TEXT} (${pools})`;
+      return { ...baseFacts(`stack ${DORMANT_TEXT} (${pools})`), dormant: true };
     case "walking":
-      return `stack: finding a free pool of ${pools}`;
-    case "remote":
+      return baseFacts(`stack: finding a free pool of ${pools}`);
+    case "remote": {
+      const inner = state.facts ?? storedFacts(undefined, state.line);
       // D17.1: the idle release's line stands alone, as status prints it bare.
-      return state.line.startsWith("remote machine released after ")
-        ? state.line
-        : `pool ${state.pool}: ${state.line}${after}`;
-    case "local":
-      return `pool ${state.pool}: runs are here${state.lease === null ? "" : ` (lease ${state.lease})`}${after}`;
+      if (inner.idleReleased) {
+        return { ...baseFacts(state.line), idleReleased: true, pool: state.pool };
+      }
+      const line = `pool ${state.pool}: ${state.line}${after}`;
+      return {
+        ...baseFacts(line),
+        remote: inner.remote === null ? null : `pool ${state.pool}: ${inner.remote}`,
+        state: inner.state,
+        reason: inner.reason,
+        nextCheck: inner.nextCheck,
+        planningRemote: inner.planningRemote,
+        pool: state.pool,
+      };
+    }
+    case "local": {
+      const lease = state.lease === null ? "" : ` (lease ${state.lease})`;
+      return {
+        ...baseFacts(`pool ${state.pool}: runs are here${lease}${after}`),
+        pool: state.pool,
+      };
+    }
     case "here":
-      return `stack: runs are here, no pool free (${why}; whenFull "local")`;
+      return baseFacts(`stack: runs are here, no pool free (${why}; whenFull "local")`);
     case "none":
-      return `stack dormant: no pool free (${why}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`;
-    case "waiting":
-      return `stack dormant: ${LEASE_WAIT_TEXT}: ${state.pools.join(", ")}`;
+      return {
+        ...baseFacts(
+          `stack dormant: no pool free (${why}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`,
+        ),
+        dormant: true,
+        noPoolFree: why,
+      };
+    case "waiting": {
+      const wait = state.pools.join(", ");
+      return {
+        ...baseFacts(`stack dormant: ${LEASE_WAIT_TEXT}: ${wait}`),
+        dormant: true,
+        leaseWait: wait,
+      };
+    }
   }
 }
 
 /** D21.3: what a stack waiting for a lease says, in its summary and in a reason of files not run. */
 export const LEASE_WAIT_TEXT = "waiting for lease";
+
+const REMOTE_STATES = new Set<string>([
+  "awake",
+  "sleeping",
+  "connecting",
+  "not connected",
+  "degraded-disk",
+  "refused",
+  "unreachable",
+  "released",
+]);
+const SUMMARY_STATE =
+  /: (awake|sleeping|connecting|not connected|degraded-disk|refused|unreachable|released)(?: \((.*?)\))?(?:;|$)/;
+const PLANNING_REMOTE = /; planning remote(?:;|$)/;
+const DORMANT_LINE = /^\S+ (?:dormant|\([^()]*, dormant\)): /;
+const LEASE_WAIT = /^\S+ dormant: waiting for lease: (.*)$/;
+const NO_POOL_FREE =
+  /^\S+ dormant: no pool free \((.*)\); not run until the next code edit or squeal run/;
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function isNextCheck(value: unknown): value is { readonly at: string; readonly force: boolean } {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.at === "string" && typeof v.force === "boolean";
+}
+
+function isRemoteStateOrNull(value: unknown): value is RemoteState | null {
+  return value === null || (typeof value === "string" && REMOTE_STATES.has(value));
+}
+
+function isRemoteFacts(value: unknown): value is RemoteFacts {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.line === "string" &&
+    isNullableString(v.remote) &&
+    isRemoteStateOrNull(v.state) &&
+    isNullableString(v.reason) &&
+    (v.nextCheck === null || isNextCheck(v.nextCheck)) &&
+    typeof v.planningRemote === "boolean" &&
+    typeof v.dormant === "boolean" &&
+    isNullableString(v.leaseWait) &&
+    isNullableString(v.noPoolFree) &&
+    typeof v.idleReleased === "boolean" &&
+    (v.pool === undefined || typeof v.pool === "string")
+  );
+}
+
+/**
+ * Row 026-81: `stored` when it is a facts value whose `line` is `line`; else
+ * what `line` says. The one reader of summary text.
+ */
+export function storedFacts(stored: unknown, line: string): RemoteFacts {
+  if (isRemoteFacts(stored) && stored.line === line) return stored;
+  const m = SUMMARY_STATE.exec(line);
+  const state = m === null ? null : (m[1] as RemoteState);
+  const leaseMatch = LEASE_WAIT.exec(line);
+  const freeMatch = NO_POOL_FREE.exec(line);
+  return {
+    line,
+    remote: m === null ? null : line.slice(0, m.index),
+    state,
+    reason: m === null ? null : (m[2] ?? null),
+    nextCheck: state === "refused" ? nextCheckOf(line) : null,
+    planningRemote: PLANNING_REMOTE.test(line),
+    dormant: DORMANT_LINE.test(line),
+    leaseWait: leaseMatch === null ? null : (leaseMatch[1] ?? ""),
+    noPoolFree: freeMatch === null ? null : (freeMatch[1] ?? ""),
+    idleReleased: line.startsWith(IDLE_RELEASED_PREFIX),
+  };
+}

@@ -2,7 +2,7 @@ import type { MetaRepo } from "../../types/store.js";
 import { verifiedMachine } from "./machine-record.js";
 import { isLocalPool, type LanePool, type RemoteStack } from "./pools.js";
 import { type MachineCore, machineText } from "./remote-key.js";
-import { DORMANT_TEXT } from "./summary.js";
+import { baseFacts, DORMANT_TEXT, type RemoteFacts } from "./summary.js";
 
 /*
  * Spec 026 D29.3 (row 026-70): the summary line of a dormant pool. Under
@@ -21,6 +21,17 @@ export function dormantLine(provider: string, machine: MachineCore | null): stri
   if (machine === null) return `${provider} ${DORMANT_TEXT}`;
   const starts = DORMANT_TEXT.slice("dormant: ".length);
   return `${provider} (${machineText(machine)}, dormant): ${starts}`;
+}
+
+/** Row 026-81: the dormant summary line and facts of `provider` (`dormantLine`); `pools`: stack suffix. */
+export function dormantFacts(
+  provider: string,
+  machine: MachineCore | null,
+  pools?: string,
+): RemoteFacts {
+  const base = dormantLine(provider, machine);
+  const line = pools === undefined ? base : `${base} (${pools})`;
+  return { ...baseFacts(line), dormant: true };
 }
 
 /**
