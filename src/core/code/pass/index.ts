@@ -1,6 +1,9 @@
 import { rmSync } from "node:fs";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { ObjectFormat } from "../../hash/blob.js";
+import { withRecoveryLock } from "../../store/mark.js";
+import { DEFAULT_BUSY_TIMEOUT_MS } from "../../store/open.js";
+import { storePaths } from "../../store/paths.js";
 import { withWriteKind } from "../../store-process/relay.js";
 import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../../types/common.js";
 import type { CheckKey } from "../../types/keys.js";
@@ -142,10 +145,14 @@ export function createCodePass(options: CodePassOptions): CodePass {
     let opened = openCodeStore(options.commonDir, policy, options.codeStore);
     if (isCodeStoreOpenFailure(opened) && opened.reason === "corrupt") {
       options.log(`complexity: the code store was corrupt (${opened.error}); counting again`);
-      for (const suffix of ["", "-wal", "-shm"]) {
-        rmSync(`${codeStorePath(options.commonDir)}${suffix}`, { force: true });
-      }
-      opened = openCodeStore(options.commonDir, policy, options.codeStore);
+      opened = withRecoveryLock(storePaths(options.commonDir), DEFAULT_BUSY_TIMEOUT_MS, () => {
+        const reopened = openCodeStore(options.commonDir, policy, options.codeStore);
+        if (!isCodeStoreOpenFailure(reopened) || reopened.reason !== "corrupt") return reopened;
+        for (const suffix of ["", "-wal", "-shm"]) {
+          rmSync(`${codeStorePath(options.commonDir)}${suffix}`, { force: true });
+        }
+        return openCodeStore(options.commonDir, policy, options.codeStore);
+      });
     }
     if (!isCodeStoreOpenFailure(opened)) {
       store = opened;

@@ -10,16 +10,16 @@ import { LINT_ON } from "../helpers.js";
 import { FakeProvider, lintPass, lintTree, outcomes } from "./helpers.js";
 
 /*
- * Row 021-42 (`specifications/021-remote-store-and-execution/research/opener-drifts.md`):
- * reproduces the corrupt-cache race between two daemons sharing one clone's
- * `lint.sqlite`. Pass A finds the file corrupt and logs; inside A's `log`
- * callback (the window before A deletes), pass B opens, deletes, recreates
- * and writes its lint results. A then unlinks B's fresh file and creates its
- * own. Row 021-45 flips the outcome so B's write survives in the file on disk.
+ * Row 021-45 (reproduced by 021-42; `specifications/021-remote-store-and-execution/research/opener-drifts.md`):
+ * corrupt-cache race between two daemons sharing one clone's `lint.sqlite`.
+ * Pass A finds the file corrupt and logs; inside A's `log` callback (the
+ * window before A enters `withRecoveryLock`), pass B opens, deletes, recreates
+ * and writes its lint results. Under `withRecoveryLock`, A re-opens B's fresh
+ * file and deletes nothing, so B's write survives in the file on disk.
  */
 
-describe("corrupt lint store race (021-42)", () => {
-  it("loses pass B's lint result when pass A unlinks B's newly created lint.sqlite", async () => {
+describe("corrupt lint store race (021-45)", () => {
+  it("keeps pass B's lint result when pass B recovers inside pass A's log window", async () => {
     const treeA = lintTree("w1");
     const treeB = lintTree("w2", treeA.commonDir);
     treeA.write("src/a.js", "bad no-undef\n").revise();
@@ -61,9 +61,9 @@ describe("corrupt lint store race (021-42)", () => {
     try {
       expect(outcomes(fresh, treeA)).toEqual({ "src/a.js": "fail" });
 
-      // Today's race (021-42): B wrote to its unlinked file; row 021-45 flips this to survive.
-      expect(outcomes(fresh, treeB)).toEqual({});
-      expect(fresh.states.list(treeB.id)).toEqual([]);
+      // Row 021-45: A re-opens under the recovery lock, sees B's fresh file, and deletes nothing.
+      expect(outcomes(fresh, treeB)).toEqual({ "src/b.js": "fail" });
+      expect(fresh.states.list(treeB.id)).toHaveLength(1);
     } finally {
       fresh.close();
     }

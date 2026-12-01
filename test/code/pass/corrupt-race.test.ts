@@ -10,16 +10,16 @@ import { ON } from "../helpers.js";
 import { daemonPass, worktree } from "./helpers.js";
 
 /*
- * Row 021-42 (`specifications/021-remote-store-and-execution/research/opener-drifts.md`):
- * reproduces the corrupt-cache race between two daemons sharing one clone's
- * `code.sqlite`. Pass A finds the file corrupt and logs; inside A's `log`
- * callback (the window before A deletes), pass B opens, deletes, recreates
- * and writes its count. A then unlinks B's fresh file and creates its own.
- * Row 021-45 flips the outcome so B's write survives in the file on disk.
+ * Row 021-45 (reproduced by 021-42; `specifications/021-remote-store-and-execution/research/opener-drifts.md`):
+ * corrupt-cache race between two daemons sharing one clone's `code.sqlite`.
+ * Pass A finds the file corrupt and logs; inside A's `log` callback (the
+ * window before A enters `withRecoveryLock`), pass B opens, deletes, recreates
+ * and writes its count. Under `withRecoveryLock`, A re-opens B's fresh file
+ * and deletes nothing, so B's write survives in the file on disk.
  */
 
-describe("corrupt code store race (021-42)", () => {
-  it("loses pass B's count when pass A unlinks B's newly created code.sqlite", async () => {
+describe("corrupt code store race (021-45)", () => {
+  it("keeps pass B's count when pass B recovers inside pass A's log window", async () => {
     const treeA = worktree("w1");
     const treeB = worktree("w2", treeA.commonDir);
     treeA.write("src/a.ts", "alpha 23 A1\n").revise();
@@ -67,9 +67,9 @@ describe("corrupt code store race (021-42)", () => {
       expect(fresh.counts.get(blobA as string, "typescript", 1)).not.toBeNull();
       expect(fresh.states.list(treeA.id)).toHaveLength(1);
 
-      // Today's race (021-42): B wrote to its unlinked file; row 021-45 flips both to survive.
-      expect(fresh.counts.get(blobB as string, "typescript", 1)).toBeNull();
-      expect(fresh.states.list(treeB.id)).toEqual([]);
+      // Row 021-45: A re-opens under the recovery lock, sees B's fresh file, and deletes nothing.
+      expect(fresh.counts.get(blobB as string, "typescript", 1)).not.toBeNull();
+      expect(fresh.states.list(treeB.id)).toHaveLength(1);
     } finally {
       fresh.close();
     }
