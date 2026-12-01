@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.703";
+  if (true) return "0.1.704";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -19320,13 +19320,25 @@ var init_record_tier = __esm({
 });
 
 // src/core/scheduler/tier-width.ts
+function widthOver(tierWidth2, refs2, grant) {
+  return Math.min(refs2.length, maxTierWidth(tierWidth2, refs2, grant));
+}
+function maxTierWidth(tierWidth2, refs2, grant) {
+  return Math.max(1, ...refs2.map((ref3) => tierWidth2(ref3, grant)));
+}
 function widest(traits, picked) {
-  const widths = picked.map((p) => traits.tierWidth(p.file.ref, picked.length));
-  return Math.min(picked.length, Math.max(1, ...widths));
+  return widthOver(
+    (ref3, grant) => traits.tierWidth(ref3, grant),
+    picked.map((p) => p.file.ref),
+    picked.length
+  );
 }
 function fewest(traits, picked) {
-  const widths = picked.map((p) => traits.tierWidth(p.file.ref, 1));
-  return Math.min(picked.length, Math.max(1, ...widths));
+  return widthOver(
+    (ref3, grant) => traits.tierWidth(ref3, grant),
+    picked.map((p) => p.file.ref),
+    1
+  );
 }
 function grantFit(traits, picked, pick) {
   return (grant) => {
@@ -19357,13 +19369,14 @@ function trims(pick, grant, files6) {
 function narrowerThanEdit(traits, tierSize, picked, grant, trimmed) {
   if (picked.length === 0) return trimmed;
   const files6 = trimmed ? Math.max(tierSize, picked.length) : picked.length;
+  const refs2 = picked.map((p) => p.file.ref);
+  const tierWidth2 = (ref3, g2) => traits.tierWidth(ref3, g2);
   const edit = Math.min(
     tierSize,
     files6,
-    Math.max(1, ...picked.slice(0, tierSize).map((p) => traits.tierWidth(p.file.ref, tierSize)))
+    maxTierWidth(tierWidth2, refs2.slice(0, tierSize), tierSize)
   );
-  const leased = Math.max(1, ...picked.map((p) => traits.tierWidth(p.file.ref, grant)));
-  return Math.min(picked.length, leased) < edit;
+  return widthOver(tierWidth2, refs2, grant) < edit;
 }
 function estimateMs(traits, files6, grant) {
   const first2 = files6[0]?.file.ref;
@@ -91997,13 +92010,10 @@ async function remoteAdmission(admit3, ask2, wait) {
 }
 function admitRun(admit3, testFiles3, run10, wait) {
   run10.permits?.away();
-  const widthAt = (grant) => Math.min(
-    testFiles3.length,
-    Math.max(1, ...testFiles3.map((file) => wait.tierWidth(file, grant)))
-  );
+  const tierWidth2 = (file, grant) => wait.tierWidth(file, grant);
   const ask2 = {
-    want: widthAt(testFiles3.length),
-    least: widthAt(1),
+    want: widthOver(tierWidth2, testFiles3, testFiles3.length),
+    least: widthOver(tierWidth2, testFiles3, 1),
     ...wait.token === void 0 ? {} : { token: wait.token },
     ...run10.background === true ? {} : { kind: "checkpoint" }
   };
@@ -92036,6 +92046,7 @@ var init_admission2 = __esm({
     init_pool();
     init_user_config();
     init_capacity();
+    init_tier_width();
     init_slot();
     UNGRANTED = "ungranted";
     ADMITTED_HOLD_MS = 3e4;
@@ -95027,7 +95038,7 @@ function routerSlot(pool2, context2) {
   };
   return self;
 }
-var ASYNC;
+var ASYNC_MEMBERS, ASYNC;
 var init_pool_router = __esm({
   "src/core/runner-host/remote/pool-router.ts"() {
     "use strict";
@@ -95041,19 +95052,20 @@ var init_pool_router = __esm({
     init_pools();
     init_slot_lease();
     init_summary();
-    ASYNC = /* @__PURE__ */ new Set([
-      "invalidate",
-      "recheck",
-      "affected",
-      "closure",
-      "enumerate",
-      "testFiles",
-      "globalSetups",
-      "environment",
-      "run",
-      "releaseLane",
-      "close"
-    ]);
+    ASYNC_MEMBERS = {
+      invalidate: true,
+      recheck: true,
+      affected: true,
+      closure: true,
+      enumerate: true,
+      testFiles: true,
+      globalSetups: true,
+      environment: true,
+      run: true,
+      releaseLane: true,
+      close: true
+    };
+    ASYNC = new Set(Object.keys(ASYNC_MEMBERS));
   }
 });
 
