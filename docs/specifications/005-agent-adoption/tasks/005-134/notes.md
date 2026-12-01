@@ -41,3 +41,25 @@ Review `../../reviews/0.1.712.md` FAIL, B1 and B2. Both are about a stored value
 - B2: `viewMarkRow.stored` hands the value on as given. The same change in `editsRow`, `registrationOwedRow` and `leavingRow`, which rebuilt their object too: their callers build the object in the rebuilt order today, so no trace or byte differed, but the row's contract is the bytes of the writer.
 - `registeredRow.stored` (the bare-number form of `stored()`), `countsOwedRow.stored` and `holdToldRow.stored` are today's expressions moved, not rebuilt objects.
 - Pins: `test/delivery/session-rows/stored-as-given.test.ts`, four cases, each failing on the candidate before the repair.
+
+## Benchmark, `@hooks` pair (process step 6c; coordinator, 2026-12-01)
+
+`bench/boat-run.sh --ref 349dc8c31e --ref . --cells @hooks` on one boat.dev sandbox (4 vCPU): main at 0.1.710 against this row's candidate as first built (`4e77253540`, labelled 0.1.712), three runs per cell and version, cells alternated. Results: `bench/results/2026-12-01-0.1.710-vs-0.1.712-default-AMD-EPYC/`. The repair after review 0.1.712 (two presence checks, four identity functions) came after the run started and was not measured again: it adds no call.
+
+Correctness: PASS in all 18 runs.
+
+| Cell | Score, base to candidate (range of three runs) | The tool's reading |
+|---|---|---|
+| ref (1 worktree) | 92 (87 to 94) to 94 (92 to 97) | +3, noise |
+| wt-3 (3 worktrees) | 89 (87 to 94) to 83 (79 to 87) | -7, noise |
+| stress (6 worktrees, full load) | 65 (62 to 68) to 62 (49 to 68) | -3, noise |
+
+No cell is near the 15 points that call for a second pair. The hook before each tool call, median per run, in the order the runs ended:
+
+| Cell | Base 0.1.710 | Candidate |
+|---|---|---|
+| ref | 54 ms mean (46 to 67) | 48 ms mean (41 to 61) |
+| wt-3 | 53, 48, 46 ms | 90, 73, 46 ms |
+| stress | 126, 146, 109 ms | 97, 296, 96 ms |
+
+Read plainly: not a confirmed change in either direction. In `wt-3` two of the candidate's three runs were slower than every base run (the first two of that cell; the third equals the base's best), which is a large difference on three runs and is not explained by this row: the traces show the same store calls and statements in the same order as before it. In `stress` two of the candidate's three runs were faster than every base run and the third was an outlier that also took twice the wall time of the others (30 minutes against 15). In `ref` the candidate was faster. The next pair of this piece (the three walks against this candidate) measures `wt-3` again.
