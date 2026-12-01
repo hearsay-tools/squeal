@@ -12,7 +12,7 @@ import { lintStatus } from "../../src/core/lint/surface/report.js";
 import { lintStoreSource } from "../../src/core/lint/surface/source.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -50,9 +50,9 @@ const FILES = {
 
 interface Hooks {
   readonly name: string;
-  start(root: string, deps: HookDeps): Promise<unknown>;
-  boundary(root: string, deps: HookDeps): Promise<{ stdout: string }>;
-  stop(root: string, deps: HookDeps, active: boolean): Promise<{ stdout: string }>;
+  start(root: string, deps: AdapterHookDeps): Promise<unknown>;
+  boundary(root: string, deps: AdapterHookDeps): Promise<{ stdout: string }>;
+  stop(root: string, deps: AdapterHookDeps, active: boolean): Promise<{ stdout: string }>;
 }
 
 const HOOKS: readonly Hooks[] = [
@@ -130,7 +130,7 @@ describe.each(HOOKS)("a commit's lint finding is told once, $name (019-43)", SLO
     const repo = createFixtureRepo({ files: FILES });
     onTestFinished(repo.cleanup);
     const provider = new FakeProvider();
-    const deps: HookDeps = { env: repo.env, ensureDaemon: async () => "alive" };
+    const deps: AdapterHookDeps = { env: repo.env, ensureDaemon: async () => "alive" };
     const daemon = await startDaemon({
       root: repo.root,
       env: repo.env,

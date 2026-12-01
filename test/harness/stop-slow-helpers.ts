@@ -5,15 +5,18 @@ import { onTestFinished } from "vitest";
 import { type DeskEvents, prepareFrontDesk } from "../../src/core/daemon/desk.js";
 import { squealVersion } from "../../src/core/daemon/version.js";
 import { readTurn } from "../../src/core/delivery/turn.js";
-import { recordStopWait, type StopWaitHarness } from "../../src/core/slow/stop-wait.js";
+import { recordStopWait } from "../../src/core/slow/stop-wait.js";
 import type { AbsolutePath, WorktreeId } from "../../src/core/types/common.js";
 import type { Consumer } from "../../src/core/types/delivery.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY, type PolicyFile } from "../../src/core/types/policy.js";
 import type { Store } from "../../src/core/types/store.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import { CODEX_TRAITS } from "../../src/harness/codex/traits.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
+import type { HarnessTraits } from "../../src/harness/shared/traits.js";
 import { check, result } from "../state/helpers.js";
 import { codexRecorded } from "./codex/helpers.js";
 import { FILE, recorded, type SquealRepo, squealRepo } from "./helpers.js";
@@ -24,7 +27,11 @@ import { FILE, recorded, type SquealRepo, squealRepo } from "./helpers.js";
  * slow file whose runs land as the daemon's slow tier stores them.
  */
 
-export const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive", pollIntervalMs: 20 };
+export const deps: AdapterHookDeps = {
+  env: {},
+  ensureDaemon: async () => "alive",
+  pollIntervalMs: 20,
+};
 export const SLOW_FILE: TestFileRef = { project: "", path: "test/e2e/slow.test.ts" };
 export const POSTS = check("ledger > posts", SLOW_FILE);
 
@@ -37,15 +44,17 @@ export type HookRoot = Pick<SquealRepo, "root">;
 
 export interface Harness {
   /** A harness with a recorded waiting Stop entry: Pi has none, Antigravity's needs no record (024 D3). */
-  readonly name: Exclude<StopWaitHarness, "pi" | "antigravity">;
-  startTurn(r: HookRoot, overrides?: object, hookDeps?: HookDeps): Promise<void>;
-  stop(r: HookRoot, overrides?: object, hookDeps?: HookDeps): Promise<Out>;
-  stopSlow(r: HookRoot, overrides?: object, hookDeps?: HookDeps): Promise<Out>;
+  readonly name: "claude-code" | "codex";
+  readonly traits: HarnessTraits;
+  startTurn(r: HookRoot, overrides?: object, hookDeps?: AdapterHookDeps): Promise<void>;
+  stop(r: HookRoot, overrides?: object, hookDeps?: AdapterHookDeps): Promise<Out>;
+  stopSlow(r: HookRoot, overrides?: object, hookDeps?: AdapterHookDeps): Promise<Out>;
 }
 
 export const HARNESSES: readonly Harness[] = [
   {
     name: "claude-code",
+    traits: CLAUDE_CODE_TRAITS,
     async startTurn(r, o, d = deps) {
       await runHook("session-start", recorded("session-start", r.root, o), d);
       await runHook("user-prompt-submit", recorded("user-prompt-submit", r.root, o), d);
@@ -55,6 +64,7 @@ export const HARNESSES: readonly Harness[] = [
   },
   {
     name: "codex",
+    traits: CODEX_TRAITS,
     async startTurn(r, o, d = deps) {
       await runCodexHook("session-start", codexRecorded("exec", "session-start", r.root, o), d);
       await runCodexHook(
@@ -104,9 +114,9 @@ export function mainConsumer(r: WorktreeStore): Consumer {
   return record.consumer;
 }
 
-/** The waiting entry of `harness` ran for the session's main agent (001-285, 001-297). */
-export function markStopWait(r: WorktreeStore, harness: StopWaitHarness): void {
-  recordStopWait(r.store, mainConsumer(r), harness, squealVersion());
+/** The waiting entry of `recordKey` ran for the session's main agent (001-285, 001-297). */
+export function markStopWait(r: WorktreeStore, recordKey: string): void {
+  recordStopWait(r.store, mainConsumer(r), recordKey, squealVersion());
 }
 
 export function slowKey(r: SquealRepo, pending: "queued" | null, key = "slow1"): void {
@@ -151,7 +161,7 @@ export function queueSlowAgain(r: SquealRepo): void {
  * after the states and keys, so a write there lands from the fixture's own
  * SQLite connection while that poll keeps its older snapshot.
  */
-export function clock(at: Readonly<Record<number, () => void>>): HookDeps {
+export function clock(at: Readonly<Record<number, () => void>>): AdapterHookDeps {
   let calls = 0;
   return {
     ...deps,
@@ -168,7 +178,7 @@ export async function stopThenWait(
   harness: Harness,
   r: HookRoot,
   between: () => void = () => {},
-  hookDeps: HookDeps = deps,
+  hookDeps: AdapterHookDeps = deps,
 ) {
   const quick = decision(await harness.stop(r));
   between();

@@ -1,6 +1,8 @@
 import { locate } from "../../shared/context.js";
+import { withHarness } from "../../shared/hook.js";
 import { endSession } from "../../shared/session.js";
 import type { Handler } from "../hook.js";
+import { CLAUDE_CODE_TRAITS } from "../traits.js";
 
 /**
  * SessionEnd (D9), as `endSession` says. Lessons, defect 5: the hook also
@@ -14,6 +16,6 @@ export const sessionEnd: Handler = async (input, location, deps) => {
   if (fromProject !== null && fromProject.commonDir !== location.commonDir) {
     locations.push(fromProject);
   }
-  await endSession(input, locations, deps);
+  await endSession(input, locations, withHarness(deps, CLAUDE_CODE_TRAITS));
   return null;
 };

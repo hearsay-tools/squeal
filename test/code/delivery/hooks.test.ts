@@ -11,7 +11,7 @@ import type { CodeStore } from "../../../src/core/code/store/types.js";
 import { seededKey } from "../../../src/core/delivery/code-deliver.js";
 import { runHook } from "../../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { codexRecorded, sessionOf } from "../../harness/codex/helpers.js";
 import { recorded, type SquealRepo, squealRepo } from "../../harness/helpers.js";
 import { ON } from "../helpers.js";
@@ -24,7 +24,7 @@ import { codeState, codeTransition, fn, fnCheck, putCursor, putFile, TIERS } fro
  * daemon's pass (015-06) writes.
  */
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const SELECT = fnCheck("selectTier");
 const FAIL_LINE =
   "FAIL complexity: selectTier (src/core/scheduler/tiers.ts:120) is 23, over 20 (ESLint rule)";

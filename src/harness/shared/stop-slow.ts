@@ -3,7 +3,7 @@ import { readPolicy } from "../../core/daemon/policy.js";
 import { squealVersion } from "../../core/daemon/version.js";
 import { readLiveHeader } from "../../core/delivery/liveness.js";
 import { countStopHold, readStopHolds, readTurn, startTurn } from "../../core/delivery/turn.js";
-import { recordStopWait, requestGroups, type StopWaitHarness } from "../../core/slow/stop-wait.js";
+import { recordStopWait, requestGroups } from "../../core/slow/stop-wait.js";
 import { toKnownFailure } from "../../core/state/header.js";
 import { type StopRequired, stopRequired } from "../../core/state/required.js";
 import { readTransaction } from "../../core/store/store.js";
@@ -133,18 +133,20 @@ export const STOP_SLOW_POLL_MS = 250;
  * at once.
  */
 export async function stopSlow(
-  input: ConsumerInput & { readonly harness: StopWaitHarness },
+  input: ConsumerInput,
   location: HookLocation,
   deps: HookDeps,
 ): Promise<string | null> {
   if (input.agent_id !== undefined) return null;
+  const waiting = deps.harness.waitingStop;
+  if (waiting === null) return null;
   const required = stopRequired(readPolicy(location.root));
   if (required === null) return null;
   const poll = deps.pollIntervalMs ?? STOP_SLOW_POLL_MS;
   return withContext(input, location, deps, async (context) => {
     const version = deps.squealVersion ?? squealVersion();
     await context.write(() =>
-      recordStopWait(context.store, context.consumer, input.harness, version),
+      recordStopWait(context.store, context.consumer, waiting.recordKey, version),
     );
     const { store, consumer } = context;
     if (readStopHolds(store, consumer) >= required.maxHolds) return null;

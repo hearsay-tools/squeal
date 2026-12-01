@@ -14,10 +14,13 @@ import {
 import type { HandOff } from "./hand-off.js";
 import { findHarnessProcess } from "./harness-process.js";
 import type { SessionRoots } from "./session-root.js";
+import type { HarnessTraits } from "./traits.js";
 
 export interface HookDeps {
   /** Environment of the hook process: `CLAUDE_CODE_*` variables decide whether the waiter runs. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** What this harness adapter states once about its hook moments (`traits.ts`). */
+  readonly harness: HarnessTraits;
   /** Default: `ensureDaemon` from src/core/daemon. */
   readonly ensureDaemon?: (
     root: AbsolutePath,
@@ -35,18 +38,11 @@ export interface HookDeps {
    */
   readonly command?: string;
   /**
-   * Row 005-117: whether a registration's text carries the primer. Default `true` (Claude Code,
-   * Codex). `false` only where the session's system prompt has the primer: Pi's session and run
-   * starts and a tool boundary of a run whose start set it (review 0.1.556), and OpenCode, whose
-   * plugin takes the primer with every registration's answer for its system prompt.
+   * Review 0.1.556: this run's system prompt lacks the primer, so a
+   * registration on this call carries it even when the harness trait sets
+   * `registrationPrimer: false` (Pi's `toolBoundary`).
    */
-  readonly registrationPrimer?: boolean;
-  /**
-   * Row 005-126: whether this harness ships the squeal skill, which the start message sends the
-   * agent to (row 005-128). Default `true` (Claude Code, Codex, Pi); `false` for OpenCode, whose
-   * start message says the skill's rules itself.
-   */
-  readonly skill?: boolean;
+  readonly unprimedRun?: true;
   /**
    * The epoch clock. Default `Date.now`. It must advance with real elapsed
    * time, at most a constant offset from `Date.now`: the waiting Stop entry
@@ -145,6 +141,14 @@ export async function withContext<T>(
   } finally {
     if (!handed) context.close();
   }
+}
+
+/** Deps passed to an adapter entry point that fills its own `harness` traits when omitted. */
+export type AdapterHookDeps = Omit<HookDeps, "harness"> & { readonly harness?: HarnessTraits };
+
+/** Sets `deps.harness` to the adapter's `harness` traits. */
+export function withHarness(deps: AdapterHookDeps, harness: HarnessTraits): HookDeps {
+  return { ...deps, harness };
 }
 
 /** Whether the consumer has a registration (never registered, unregistered and expired have none). */

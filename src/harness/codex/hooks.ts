@@ -1,4 +1,4 @@
-import type { HookDeps } from "../shared/hook.js";
+import type { AdapterHookDeps } from "../shared/hook.js";
 import {
   interrupt,
   postToolUse,
@@ -37,7 +37,7 @@ export type CodexHookName = keyof typeof CODEX_HOOKS;
 export function runCodexHook(
   name: CodexHookName,
   stdin: string,
-  deps: HookDeps,
+  deps: AdapterHookDeps,
 ): Promise<CodexHookResult> {
   return runCodexHandler(name, CODEX_HOOKS[name], stdin, deps);
 }

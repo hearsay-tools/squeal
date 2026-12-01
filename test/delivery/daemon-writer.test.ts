@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SMALL_REQUEST_TIMEOUT_MS } from "../../src/core/delivery/daemon-writer.js";
 import type { AbsolutePath, EpochMs } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { type ServedWrites, serveWrites } from "../harness/daemon-writes-helpers.js";
 import { recorded, type SquealRepo, squealRepo } from "../harness/helpers.js";
 
@@ -25,7 +25,11 @@ afterEach(async () => {
   for (const s of served.splice(0)) await s.close();
 });
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive", harnessProcess: () => null };
+const deps: AdapterHookDeps = {
+  env: {},
+  ensureDaemon: async () => "alive",
+  harnessProcess: () => null,
+};
 const hook = (r: SquealRepo, name: string) => runHook(name as never, recorded(name, r.root), deps);
 
 interface Stub {

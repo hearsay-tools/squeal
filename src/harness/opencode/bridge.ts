@@ -13,6 +13,7 @@ import { submitPrompt } from "../shared/prompt.js";
 import { endSession } from "../shared/session.js";
 import { type Ack, ackOf, awaitSignal, ignoreVerdictSignal } from "./bridge-verdict.js";
 import type { OcAnswer, OcAnswers, OcConsumer, OcHost, OcKind, OcRequest } from "./protocol.js";
+import { OPENCODE_TRAITS } from "./traits.js";
 
 /*
  * The bridge's side of spec 008 D4: one request per process, run on the
@@ -46,13 +47,9 @@ export function bridgeDeps(module: URL, host: OcHost): HookDeps {
   const cli = fileURLToPath(new URL("../cli/squeal.mjs", module));
   return {
     env: process.env,
+    harness: OPENCODE_TRAITS,
     cli,
     command: opencodeCommand(cli),
-    // Row 005-117: the primer is the system prompt's (D3): every answer that registers carries it
-    // in its own `primer` field when the plugin has none (`hooks.ts`), for the next request.
-    registrationPrimer: false,
-    // Row 005-126 (experiment): the OpenCode package ships no squeal skill.
-    skill: false,
     harnessProcess: () => findHarnessProcess({ ppid: host.pid }),
   };
 }
@@ -93,7 +90,7 @@ export async function register(
       return {
         header,
         registered: true,
-        primer: primer(deps.command, { skill: deps.skill }),
+        primer: primer(deps.command, { skill: deps.harness.skill }),
         stopWaitMs: readPolicy(location.root).stop.waitMs,
       };
     },
@@ -119,7 +116,7 @@ export async function prompt(
   const input = consumerInput(request.consumer);
   const text = await submitPrompt(input, location, deps, { register: true });
   const current = await withContext(input, location, deps, async (context) =>
-    isRegistered(context) ? primer(deps.command, { skill: deps.skill }) : null,
+    isRegistered(context) ? primer(deps.command, { skill: deps.harness.skill }) : null,
   );
   return { text, stopWaitMs: readPolicy(location.root).stop.waitMs, primer: current };
 }

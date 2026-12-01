@@ -1,4 +1,4 @@
-import type { HookDeps } from "../shared/hook.js";
+import type { AdapterHookDeps } from "../shared/hook.js";
 import { postToolBatch } from "./hooks/post-tool-batch.js";
 import { preToolUse } from "./hooks/pre-tool-use.js";
 import { sessionEnd } from "./hooks/session-end.js";
@@ -28,6 +28,6 @@ export const HOOKS = {
 export type HookName = keyof typeof HOOKS;
 
 /** Runs the hook `name` on its stdin text; see `runHandler`. */
-export function runHook(name: HookName, stdin: string, deps: HookDeps): Promise<HookResult> {
+export function runHook(name: HookName, stdin: string, deps: AdapterHookDeps): Promise<HookResult> {
   return runHandler(name, HOOKS[name], stdin, deps);
 }

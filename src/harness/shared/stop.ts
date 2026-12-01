@@ -6,7 +6,6 @@ import { markLeaving } from "../../core/delivery/leaving.js";
 import { countStopHold } from "../../core/delivery/turn.js";
 import { worktreeLiveness } from "../../core/presence/heartbeat.js";
 import { slowView } from "../../core/scheduler/slow.js";
-import type { StopWaitHarness } from "../../core/slow/stop-wait.js";
 import { isFastPending, readHeader } from "../../core/state/header.js";
 import { stopRequired } from "../../core/state/required.js";
 import { readHolds } from "../../core/status/holds.js";
@@ -125,7 +124,6 @@ export type StopOutcome = { readonly block: string } | { readonly news: string }
 export function stopTurn(
   input: ConsumerInput & {
     readonly stopHookActive: boolean;
-    readonly harness: StopWaitHarness;
     readonly quiet?: boolean;
   },
   location: HookLocation,
@@ -156,7 +154,7 @@ export function stopTurn(
       }
       const rules = {
         read: () => stopRules(context, project, input, deps),
-        recorded: () => waitingEntryRecorded(context, input.harness, deps, recordBy),
+        recorded: () => waitingEntryRecorded(context, deps, recordBy),
       };
       if (rules.read().required !== null) {
         await readTree(context, Math.min(NO_EDIT_GIT_TIMEOUT_MS, gitBy - performance.now()));

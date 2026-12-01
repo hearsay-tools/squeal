@@ -7,7 +7,7 @@ import { REPO_ROOT } from "../../../src/harness/build.js";
 import { type CodexHookName, runCodexHook } from "../../../src/harness/codex/hooks.js";
 import { CONTEXT_CAP_CHARS } from "../../../src/harness/codex/output.js";
 import type { CodexHookResult } from "../../../src/harness/codex/run.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { PRIMER } from "../../../src/harness/shared/primer.js";
 import { outsideGit } from "../bundle-helpers.js";
 import { type SquealRepo, SUBTRACTS, squealRepo } from "../helpers.js";
@@ -16,7 +16,7 @@ import { codexInput, codexRecorded, sessionOf } from "./helpers.js";
 /* Spec 002 goals 2 to 6 on the handlers, from recorded `codex exec` input. */
 
 const SILENT: CodexHookResult = { stdout: "", stderr: "" };
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 
 const hook = (r: SquealRepo, name: CodexHookName, fixture: string) =>
   runCodexHook(name, codexRecorded("exec", fixture, r.root), deps);

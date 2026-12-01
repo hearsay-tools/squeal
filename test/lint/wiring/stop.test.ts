@@ -21,7 +21,7 @@ import { hookedRepo } from "./rig.js";
  * boundary tells it. Each harness's own Stop, over the real lint pass.
  */
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps = { env: {}, ensureDaemon: async () => "alive" as const };
 
 /** One harness's session: its start, its Stop, and what that Stop told, `null` when silent. */
 interface Harness {

@@ -3,7 +3,7 @@ import { readTurn } from "../../../src/core/delivery/turn.js";
 import { type Consumer, MAIN_AGENT } from "../../../src/core/types/delivery.js";
 import { CODEX_HOOKS, type CodexHookName, runCodexHook } from "../../../src/harness/codex/hooks.js";
 import type { CodexHookResult } from "../../../src/harness/codex/run.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { type SquealRepo, squealRepo } from "../helpers.js";
 import { codexInput, codexRecorded } from "./helpers.js";
 
@@ -18,7 +18,7 @@ import { codexInput, codexRecorded } from "./helpers.js";
 const SILENT: CodexHookResult = { stdout: "", stderr: "" };
 
 /** Hook deps whose daemon ensure counts its calls. */
-function counted(): { deps: HookDeps; ensures: () => number } {
+function counted(): { deps: AdapterHookDeps; ensures: () => number } {
   let n = 0;
   return {
     deps: {
@@ -32,7 +32,7 @@ function counted(): { deps: HookDeps; ensures: () => number } {
   };
 }
 
-const hook = (r: SquealRepo, name: CodexHookName, fixture: string, deps: HookDeps, o = {}) =>
+const hook = (r: SquealRepo, name: CodexHookName, fixture: string, deps: AdapterHookDeps, o = {}) =>
   runCodexHook(name, codexRecorded("review", fixture, r.root, o), deps);
 
 const SESSION = String(codexInput("review", "session-start", "/").session_id);
@@ -43,7 +43,7 @@ const main = (r: SquealRepo): Consumer => ({
 });
 
 /** The main thread registered and in a turn, then a `PASS -> FAIL` it was not told. */
-async function regressed(deps: HookDeps): Promise<SquealRepo> {
+async function regressed(deps: AdapterHookDeps): Promise<SquealRepo> {
   const r = squealRepo();
   r.apply(r.pass());
   expect(await hook(r, "session-start", "session-start", deps)).not.toEqual(SILENT);

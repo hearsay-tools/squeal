@@ -10,7 +10,7 @@ import { squealVersion } from "../../src/core/daemon/version.js";
 import { lockFileFor } from "../../src/core/store/paths.js";
 import type { EnsureDaemonResult } from "../../src/core/types/daemon.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded } from "../harness/helpers.js";
 import {
   type DaemonSuite,
@@ -98,7 +98,7 @@ export function stepDownKit(suite: DaemonSuite) {
      * Hook dependencies with the real `ensureDaemon`, spawning the suite's
      * current CLI in the fixture's environment, each result recorded.
      */
-    hookDeps(repo: FixtureRepo, ensured: EnsureDaemonResult[]): HookDeps {
+    hookDeps(repo: FixtureRepo, ensured: EnsureDaemonResult[]): AdapterHookDeps {
       return {
         env: repo.env,
         harnessProcess: () => null,
@@ -119,7 +119,12 @@ export function stepDownKit(suite: DaemonSuite) {
     /** Runs hook `name` of this process for `sessionId`; what it printed. */
     run,
     /** Runs hook `name` of this process for `sessionId`; how long it took. */
-    async hook(name: string, repo: FixtureRepo, deps: HookDeps, sessionId = "s1"): Promise<number> {
+    async hook(
+      name: string,
+      repo: FixtureRepo,
+      deps: AdapterHookDeps,
+      sessionId = "s1",
+    ): Promise<number> {
       const at = performance.now();
       await run(name, repo, deps, sessionId);
       return performance.now() - at;
@@ -165,7 +170,7 @@ export function stepDownKit(suite: DaemonSuite) {
     },
   };
 
-  function run(name: string, repo: FixtureRepo, deps: HookDeps, sessionId = "s1") {
+  function run(name: string, repo: FixtureRepo, deps: AdapterHookDeps, sessionId = "s1") {
     return runHook(name as never, recorded(name, repo.root, { session_id: sessionId }), deps);
   }
 

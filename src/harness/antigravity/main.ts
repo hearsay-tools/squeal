@@ -7,6 +7,7 @@ import { antigravityCommand } from "./command.js";
 import type { AntigravityHandler } from "./hook.js";
 import { keepOnSpawn, keptAntigravityCli } from "./kept.js";
 import { runAntigravityHandler } from "./run.js";
+import { ANTIGRAVITY_TRAITS } from "./traits.js";
 
 /**
  * Spec 024 D4: PreToolUse's internal deadline, below its `hooks.json`
@@ -70,6 +71,7 @@ export async function runHookInput(
   const handOff = new HandOff();
   const deps: HookDeps = {
     env,
+    harness: ANTIGRAVITY_TRAITS,
     sessionRoots: sessionRootFiles(env),
     cli,
     command: antigravityCommand(env, cli),

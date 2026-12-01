@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded, type SquealRepo, SUBAGENT, squealRepo } from "./helpers.js";
 
 /** The fork's agent id in the recorded fork inputs. */
@@ -10,7 +10,7 @@ const FORK = "a7d96bf482821c613";
 const SILENT: HookResult = { stdout: "", stderr: "", exitCode: 0 };
 
 /** Dependencies that count every daemon ensure. */
-function counting(): { deps: HookDeps; ensured: () => number } {
+function counting(): { deps: AdapterHookDeps; ensured: () => number } {
   let calls = 0;
   return {
     deps: {

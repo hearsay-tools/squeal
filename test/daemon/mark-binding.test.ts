@@ -36,6 +36,7 @@ const { storeCondemned, storeFileOf } = await import("../../src/core/daemon/stor
 const { META_STORE_RECOVERED, openStore } = await import("../../src/core/store/open.js");
 const { markPath, RECOVERY_LOCK, readStoreMark } = await import("../../src/core/store/mark.js");
 const { storePaths } = await import("../../src/core/store/paths.js");
+const { CLAUDE_CODE_TRAITS } = await import("../../src/harness/claude-code/traits.js");
 const { withContext } = await import("../../src/harness/shared/hook.js");
 const { damageOverflow, seedOverflow } = await import("../store/damage.js");
 const { fakeCommonDir, open } = await import("../store/helpers.js");
@@ -116,10 +117,15 @@ describe("a mark and a move-aside exclude each other (review of cand/0.1.545, B1
     boundary.before = () => recoverElsewhere(commonDir);
 
     await expect(
-      withContext({ session_id: "s1" }, { root: r.root, commonDir }, { env: {} }, async (c) => {
-        c.store.meta.get("big");
-        return null;
-      }),
+      withContext(
+        { session_id: "s1" },
+        { root: r.root, commonDir },
+        { env: {}, harness: CLAUDE_CODE_TRAITS },
+        async (c) => {
+          c.store.meta.get("big");
+          return null;
+        },
+      ),
     ).rejects.toMatchObject({ errcode: 11 });
 
     expect(boundary.before).toBeNull();

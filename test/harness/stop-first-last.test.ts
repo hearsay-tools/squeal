@@ -130,7 +130,11 @@ describe.each(HARNESSES)("Stop's first hold, $name (row 019-30, P3)", (harness) 
   it("the wait for the record reads it once while a prepared report holds the write lock (019-36)", async () => {
     const r = await withPolicy(harness, { checks: [E2E] }, false);
     const wait = () =>
-      waitingEntryRecorded(preparing(r), harness.name, deps, performance.now() + 2_000);
+      waitingEntryRecorded(
+        preparing(r),
+        { ...deps, harness: harness.traits },
+        performance.now() + 2_000,
+      );
     const started = performance.now();
     expect(await wait()).toBe(false);
     expect(performance.now() - started).toBeLessThan(500);

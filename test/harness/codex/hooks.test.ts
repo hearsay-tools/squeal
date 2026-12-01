@@ -3,7 +3,7 @@ import { readTurn } from "../../../src/core/delivery/turn.js";
 import { type Consumer, MAIN_AGENT } from "../../../src/core/types/delivery.js";
 import { runCodexHook } from "../../../src/harness/codex/hooks.js";
 import type { CodexHookResult } from "../../../src/harness/codex/run.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { PRIMER } from "../../../src/harness/shared/primer.js";
 import { check } from "../../state/helpers.js";
 import { FILE, hookText, type SquealRepo, squealRepo } from "../helpers.js";
@@ -22,7 +22,7 @@ import {
  */
 
 const SILENT: CodexHookResult = { stdout: "", stderr: "" };
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 
 /** Runs the recorded fixture `mode/name` against `r`, through the hook its event names. */
 function run(r: SquealRepo, mode: Mode, name: string, overrides: object = {}) {

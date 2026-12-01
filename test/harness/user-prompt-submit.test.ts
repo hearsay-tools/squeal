@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readTurn } from "../../src/core/delivery/turn.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { codeOff } from "../helpers/policy.js";
 import { fakeRepo } from "../status/helpers.js";
 import { recorded, squealRepo } from "./helpers.js";
@@ -18,7 +18,7 @@ import { recorded, squealRepo } from "./helpers.js";
 const SILENT: HookResult = { stdout: "", stderr: "", exitCode: 0 };
 const INTERACTIVE = { CLAUDE_CODE_SESSION_ATTENDED: "1", CLAUDE_CODE_ENTRYPOINT: "cli" };
 
-function deps(overrides: Partial<HookDeps> = {}): HookDeps {
+function deps(overrides: Partial<AdapterHookDeps> = {}): AdapterHookDeps {
   return { env: INTERACTIVE, ensureDaemon: async () => "alive", ...overrides };
 }
 

@@ -6,7 +6,7 @@ import { HEAD_MOVE_WAIT_MS, syncOnHeadMove } from "../../src/core/commit/boundar
 import { writeCommitReports } from "../../src/core/commit/store.js";
 import type { Store } from "../../src/core/types/store.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded, squealRepo } from "../harness/helpers.js";
 
 /*
@@ -196,7 +196,7 @@ describe("the wait for the pass that reports a commit (019-29)", () => {
 });
 
 describe("Claude Code PostToolBatch after a commit (019-13)", () => {
-  const deps: HookDeps = {
+  const deps: AdapterHookDeps = {
     env: { CLAUDE_CODE_SESSION_ATTENDED: "1", CLAUDE_CODE_ENTRYPOINT: "cli" },
     ensureDaemon: async () => "alive",
     squealVersion: "0.0.0-test",

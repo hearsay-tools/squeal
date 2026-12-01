@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readTurn } from "../../src/core/delivery/turn.js";
 import type { HarnessDelivery } from "../../src/core/types/delivery.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded, squealRepo } from "./helpers.js";
 
 /*
@@ -33,7 +33,7 @@ vi.mock("../../src/core/delivery/delivery.js", async (importOriginal) => {
 });
 
 const INTERACTIVE = { CLAUDE_CODE_SESSION_ATTENDED: "1", CLAUDE_CODE_ENTRYPOINT: "cli" };
-const deps: HookDeps = { env: INTERACTIVE, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: INTERACTIVE, ensureDaemon: async () => "alive" };
 
 describe("a result landing during UserPromptSubmit's registration (review wave 10, P2)", () => {
   it("is told at the next tool boundary, never written into the view untold", async () => {

@@ -6,7 +6,7 @@ import { Wakes } from "../../src/core/scheduler/wakes.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { virtualClock } from "../helpers/virtual-clock.js";
 import { openFixture, SLOW, TYPECHECKED } from "../runners/vitest/helpers.js";
 import { check, result, setKey } from "../state/helpers.js";
@@ -20,7 +20,7 @@ import { FILE, recorded, type SquealRepo, squealRepo } from "./helpers.js";
  * Vitest adapter through the scheduler's listing call; both harnesses' hooks.
  */
 
-const deps: HookDeps = {
+const deps: AdapterHookDeps = {
   env: {},
   ensureDaemon: async () => "alive",
   command: 'node "/opt/codex/plugins/squeal/dist/cli/squeal.mjs"',

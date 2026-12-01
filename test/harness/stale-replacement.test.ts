@@ -5,7 +5,7 @@ import { clearStartMark } from "../../src/core/presence/lock-events.js";
 import { lockFileFor } from "../../src/core/store/paths.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { holdStart } from "../helpers/start-mark.js";
 import { hookText as context, recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
@@ -56,7 +56,7 @@ async function replaced() {
   const r = squealRepo();
   r.apply(r.pass());
   let clock = Date.now();
-  const deps = (ensured: "alive" | "spawned"): HookDeps => ({
+  const deps = (ensured: "alive" | "spawned"): AdapterHookDeps => ({
     env: {},
     now: () => clock,
     ensureDaemon: async () => ensured,

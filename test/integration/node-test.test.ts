@@ -9,7 +9,7 @@ import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
 import { readStatus } from "../../src/core/status/snapshot.js";
 import type { StatusSnapshot } from "../../src/core/types/status.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { childEnv, ping } from "../daemon/helpers.js";
 import { readRuns, until } from "../e2e/support.js";
 import { VERSION_ARGS } from "../fixed-version.js";
@@ -183,7 +183,7 @@ const settle = (root: string, what: string, accept: (s: StatusSnapshot) => boole
 
 const GONE_NOTE = /^node-test project "gone": .*packages\/gone.* is not a directory/;
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const hookText = async (name: "session-start" | "post-tool-batch", root: string) => {
   const out = await runHook(name, recorded(name, root), deps);
   return contextOf(out);

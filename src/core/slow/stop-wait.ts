@@ -112,13 +112,6 @@ export function stopSlowWaitMs(policy: Policy): number | null {
   return slow.stopRequires ? stopWaitBoundMs(policy) : null;
 }
 
-/**
- * The harnesses whose Stop asks after a waiting Stop entry: Claude Code and
- * Codex have one; Pi has none, so its entry never runs (spec 009 D3);
- * Antigravity's always runs after a silent `stop`, in order (spec 024 D3).
- */
-export type StopWaitHarness = "claude-code" | "codex" | "pi" | "antigravity";
-
 /** `meta` key of a worktree's waiting-entry record. */
 export function stopWaitMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("stopWait", worktreeId);
@@ -128,7 +121,7 @@ export function stopWaitMetaKey(worktreeId: WorktreeId): string {
 export function stopWaitRuns(
   store: Store,
   consumer: Consumer,
-  harness: StopWaitHarness,
+  harness: string,
   version: string,
 ): boolean {
   const registeredAt = store.consumers.get(consumer)?.registeredAt;
@@ -145,7 +138,7 @@ export function stopWaitRuns(
 export function recordStopWait(
   store: Store,
   consumer: Consumer,
-  harness: StopWaitHarness,
+  harness: string,
   version: string,
 ): void {
   store.transaction(() => {

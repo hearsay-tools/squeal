@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readRest } from "../../src/core/presence/stored.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { findHarnessProcess } from "../../src/harness/shared/harness-process.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { sessionRootFiles } from "../../src/harness/shared/session-root.js";
 import { hookText, recorded } from "../harness/helpers.js";
 import {
@@ -47,7 +47,7 @@ const EDIT_FREE = {
   }),
 };
 
-function deps(repo: FixtureRepo): HookDeps {
+function deps(repo: FixtureRepo): AdapterHookDeps {
   return {
     env: repo.env,
     cli: suite.cli,

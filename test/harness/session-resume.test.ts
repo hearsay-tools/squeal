@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { PRIMER } from "../../src/harness/shared/primer.js";
 import { recorded, SESSION, SUBAGENT, squealRepo } from "./helpers.js";
 
@@ -10,7 +10,7 @@ import { recorded, SESSION, SUBAGENT, squealRepo } from "./helpers.js";
  * registration with no primer; `startup` and `clear` keep it, `compact` says only the primer.
  */
 
-const deps = (): HookDeps => ({ env: {}, ensureDaemon: async () => "alive" });
+const deps = (): AdapterHookDeps => ({ env: {}, ensureDaemon: async () => "alive" });
 
 async function contextOn(source: string | undefined): Promise<string> {
   const r = squealRepo();

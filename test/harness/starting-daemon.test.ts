@@ -4,7 +4,7 @@ import { DAEMON_START_GRACE_MS } from "../../src/core/presence/heartbeat.js";
 import type { EpochMs } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { hookText as context, recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
 /*
@@ -26,7 +26,7 @@ function deps(
   result: "alive" | "spawned" | "unavailable",
   now?: number,
   onEnsure?: () => void,
-): HookDeps {
+): AdapterHookDeps {
   return {
     env: {},
     cli: "/plugin/dist/cli/squeal.mjs",

@@ -4,6 +4,7 @@ import { readStoreMark } from "../../src/core/store/mark.js";
 import { storePaths } from "../../src/core/store/paths.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
 import { type HookDeps, withContext } from "../../src/harness/shared/hook.js";
 import { damageHeader, damageOverflow, seedOverflow } from "../store/damage.js";
 import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
@@ -16,7 +17,11 @@ import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
  */
 
 const SILENT: HookResult = { stdout: "", stderr: "", exitCode: 0 };
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: HookDeps = {
+  env: {},
+  harness: CLAUDE_CODE_TRAITS,
+  ensureDaemon: async () => "alive",
+};
 // Root writes into a read-only directory, so that case runs only for other users.
 const IS_ROOT = process.getuid?.() === 0;
 

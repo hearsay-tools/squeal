@@ -1,5 +1,5 @@
 import type { HookLocation } from "../shared/context.js";
-import type { HookDeps } from "../shared/hook.js";
+import type { AdapterHookDeps } from "../shared/hook.js";
 import type { HookInput } from "./input.js";
 
 /** What a handler wants written. `null` from a handler means: no output, exit 0. */
@@ -13,7 +13,7 @@ export interface HookOutcome {
 export type Handler = (
   input: HookInput,
   location: HookLocation,
-  deps: HookDeps,
+  deps: AdapterHookDeps,
 ) => Promise<HookOutcome | null>;
 
 /** `hookSpecificOutput.additionalContext` for the event that fired. */

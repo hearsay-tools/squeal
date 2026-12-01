@@ -7,7 +7,7 @@ import { readPresence } from "../../src/core/presence/decide.js";
 import { readStop } from "../../src/core/presence/stored.js";
 import type { AbsolutePath, EpochMs } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
 import { gitRepo, recording, text } from "./stopped-repo.js";
 
@@ -38,8 +38,12 @@ async function stopped(): Promise<SquealRepo> {
   return r;
 }
 
-const hook = (r: SquealRepo, name: "post-tool-batch" | "stop", deps: HookDeps, cwd = r.root) =>
-  runHook(name, recorded(name, cwd), deps);
+const hook = (
+  r: SquealRepo,
+  name: "post-tool-batch" | "stop",
+  deps: AdapterHookDeps,
+  cwd = r.root,
+) => runHook(name, recorded(name, cwd), deps);
 
 describe("a hook boundary after `squeal stop` (task 011-08)", () => {
   it("starts no daemon at PostToolBatch or Stop, and the delivered text names the stop", async () => {
@@ -103,7 +107,7 @@ describe("a hook boundary after `squeal stop` (task 011-08)", () => {
     const tree = await stopTree(r.root as AbsolutePath);
     writeFileSync(join(r.root, "a.txt"), "edited\n");
     const { calls, deps } = recording();
-    const spawning: HookDeps = {
+    const spawning: AdapterHookDeps = {
       ...deps,
       ensureDaemon: async (root, options) => {
         // `squeal stop` leaves its mark after the socket went: after this hook found none.

@@ -10,7 +10,7 @@ import { utcTimeText } from "../../src/core/text.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../../src/core/types/common.js";
 import { daemonIncarnation } from "../../src/core/types/daemon.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { hookText as context, recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
 /*
@@ -33,7 +33,7 @@ const EDIT = { tool_calls: [{ tool_name: "Edit", tool_input: {}, tool_use_id: "t
 const READ = { tool_calls: [{ tool_name: "Read", tool_input: {}, tool_use_id: "toolu_01B" }] };
 
 /** A hook whose ensure finds the daemon holding the lock and not answering (lessons, defect 22). */
-const hung: HookDeps = {
+const hung: AdapterHookDeps = {
   env: {},
   cli: "/plugin/dist/cli/squeal.mjs",
   now: () => T,

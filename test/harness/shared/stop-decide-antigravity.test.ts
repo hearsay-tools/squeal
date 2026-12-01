@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readPolicy } from "../../../src/core/daemon/policy.js";
 import { createDelivery } from "../../../src/core/delivery/delivery.js";
 import type { CheckGroup } from "../../../src/core/types/check-groups.js";
+import { ANTIGRAVITY_TRAITS } from "../../../src/harness/antigravity/traits.js";
+import { CLAUDE_CODE_TRAITS } from "../../../src/harness/claude-code/traits.js";
 import type { HookContext } from "../../../src/harness/shared/context.js";
 import { stopRules, waitingEntryRecorded } from "../../../src/harness/shared/stop-decide.js";
 import type { SquealRepo } from "../helpers.js";
@@ -45,21 +47,24 @@ describe("stopRules for Antigravity (spec 024 D3)", () => {
   it("leaves a main agent's open required checks to stop-slow with no record of it", async () => {
     const r = await unmarked();
     const project = readPolicy(r.root);
-    const input = { stopHookActive: false, harness: "antigravity" } as const;
-    const rules = stopRules(contextOf(r), project, input, deps);
+    const input = { stopHookActive: false } as const;
+    const antigravityDeps = { ...deps, harness: ANTIGRAVITY_TRAITS };
+    const claudeDeps = { ...deps, harness: CLAUDE_CODE_TRAITS };
+    const rules = stopRules(contextOf(r), project, input, antigravityDeps);
     expect(rules.required).toBeNull();
     expect(rules.handoff).toBe(true);
     expect(rules.holds).not.toBeNull();
     // Claude Code without the record decides them itself.
-    const claude = stopRules(contextOf(r), project, { ...input, harness: "claude-code" }, deps);
+    const claude = stopRules(contextOf(r), project, input, claudeDeps);
     expect(claude.required).not.toBeNull();
   });
 
   it("decides a subagent's required checks itself, as for every harness", async () => {
     const r = await unmarked();
     const context = { ...contextOf(r), consumer: { ...mainConsumer(r), agentId: "sub-1" } };
-    const input = { stopHookActive: false, harness: "antigravity" } as const;
-    expect(stopRules(context, readPolicy(r.root), input, deps).required).not.toBeNull();
+    const input = { stopHookActive: false } as const;
+    const antigravityDeps = { ...deps, harness: ANTIGRAVITY_TRAITS };
+    expect(stopRules(context, readPolicy(r.root), input, antigravityDeps).required).not.toBeNull();
   });
 });
 
@@ -69,7 +74,8 @@ describe("waitingEntryRecorded for Antigravity (spec 024 D3)", () => {
     markStopWait(r, "antigravity");
     const started = performance.now();
     const deadline = started + 2_000;
-    expect(await waitingEntryRecorded(contextOf(r), "antigravity", deps, deadline)).toBe(false);
+    const antigravityDeps = { ...deps, harness: ANTIGRAVITY_TRAITS };
+    expect(await waitingEntryRecorded(contextOf(r), antigravityDeps, deadline)).toBe(false);
     expect(performance.now() - started).toBeLessThan(100);
   });
 });

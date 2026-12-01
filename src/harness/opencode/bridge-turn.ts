@@ -14,28 +14,6 @@ import { consumerInput, type OcHandler } from "./bridge.js";
  * to its idle, and the idle wake of D5, on the shared hook code (D6).
  */
 
-/** OpenCode's file writers (research, plugins 4): what `interrupt.onRegression` blocks. */
-export const OPENCODE_EDIT_TOOLS: ReadonlySet<string> = new Set(["edit", "write", "apply_patch"]);
-
-/**
- * OpenCode 1.18.35's built-in tools that change no file. Any other tool may:
- * the writers, `bash`, `task` (a child's edits) and a plugin's or MCP
- * server's tool.
- */
-export const OPENCODE_READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
-  "read",
-  "grep",
-  "glob",
-  "list",
-  "webfetch",
-  "websearch",
-  "codesearch",
-  "todoread",
-  "todowrite",
-  "skill",
-  "question",
-]);
-
 /**
  * `tool.execute.before` (D3): an idle consumer is put back in a turn
  * (001-93); on `edit`, `write` and `apply_patch`, with
@@ -62,7 +40,7 @@ export const before: OcHandler<"before"> = async (request, deps) => {
     deps,
     async (context) =>
       (await denyOnRegression(context, policy, {
-        edit: OPENCODE_EDIT_TOOLS.has(request.tool),
+        edit: deps.harness.editTools.has(request.tool),
         toolName: request.tool,
         command: deps.command,
       })) ??
@@ -83,7 +61,7 @@ export const before: OcHandler<"before"> = async (request, deps) => {
 export const after: OcHandler<"after"> = async (request, deps) => {
   const location = locate(request.worktree);
   if (location === null) return { text: null };
-  const edited = !OPENCODE_READ_ONLY_TOOLS.has(request.tool);
+  const edited = !deps.harness.readOnlyTools.has(request.tool);
   const answer = await withContext(
     consumerInput(request.consumer),
     location,
@@ -93,7 +71,7 @@ export const after: OcHandler<"after"> = async (request, deps) => {
       if (request.primer !== true) return { text };
       return {
         text,
-        primer: primer(deps.command, { skill: deps.skill }),
+        primer: primer(deps.command, { skill: deps.harness.skill }),
         stopWaitMs: readPolicy(location.root).stop.waitMs,
       };
     },
@@ -104,15 +82,15 @@ export const after: OcHandler<"after"> = async (request, deps) => {
 /**
  * `session.idle` of a root session Squeal has not continued: 002's Stop with
  * `stop_hook_active` false. The news or the policy block to continue the
- * turn with, or `null` when Stop was silent and so ended the turn. OpenCode,
- * as Pi, has no waiting Stop entry, so slow files are this Stop's whatever
- * the policy: `stopWaitRuns` finds no entry recorded under Pi's name either.
+ * turn with, or `null` when Stop was silent and so ended the turn. OpenCode
+ * has no waiting Stop entry (`waitingStop: null`), so slow files are this
+ * Stop's whatever the policy.
  */
 export const stop: OcHandler<"stop"> = async (request, deps) => {
   const location = locate(request.worktree);
   if (location === null) return { report: null };
   const outcome = await stopTurn(
-    { ...consumerInput(request.consumer), stopHookActive: false, harness: "pi" },
+    { ...consumerInput(request.consumer), stopHookActive: false },
     location,
     deps,
   );

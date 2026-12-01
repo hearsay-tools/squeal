@@ -10,7 +10,7 @@ import { lockFileFor } from "../../src/core/store/paths.js";
 import { utcTimeText } from "../../src/core/text.js";
 import type { AbsolutePath, WorktreeId } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded, squealRepo } from "./helpers.js";
 import { holdStart, locks, newWorktree, T, text } from "./starting-fixture.js";
 
@@ -117,7 +117,7 @@ describe("a registered daemon that holds the lock and does not answer (SIGSTOP, 
     let clock = T;
     let answer: "spawned" | "unavailable" = "spawned";
     const spawns: number[] = [];
-    const deps: HookDeps = {
+    const deps: AdapterHookDeps = {
       env: {},
       now: () => clock,
       ensureDaemon: async () => {

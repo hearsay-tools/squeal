@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { HarnessProcess } from "../../src/core/types/store-records.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { findHarnessProcess } from "../../src/harness/shared/harness-process.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded } from "../harness/helpers.js";
 import { runMissingConfig } from "../helpers/baseline.js";
 import {
@@ -58,7 +58,7 @@ it("holds until the flag", async () => {
 
 const self = () => findHarnessProcess({ ppid: process.pid });
 
-function deps(repo: FixtureRepo, harness: () => HarnessProcess | null = self): HookDeps {
+function deps(repo: FixtureRepo, harness: () => HarnessProcess | null = self): AdapterHookDeps {
   return { env: repo.env, ensureDaemon: async () => "alive", harnessProcess: harness };
 }
 

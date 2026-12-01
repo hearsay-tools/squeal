@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MESSAGE_CAP_CHARS } from "../../src/core/delivery/format.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { PRIMER } from "../../src/harness/shared/primer.js";
 import { check } from "../state/helpers.js";
 import { hookText as context, recorded, type SquealRepo, squealRepo } from "./helpers.js";
@@ -16,7 +16,7 @@ import { hookText as context, recorded, type SquealRepo, squealRepo } from "./he
 
 const INTERACTIVE = { CLAUDE_CODE_SESSION_ATTENDED: "1", CLAUDE_CODE_ENTRYPOINT: "cli" };
 
-function deps(overrides: Partial<HookDeps> = {}): HookDeps {
+function deps(overrides: Partial<AdapterHookDeps> = {}): AdapterHookDeps {
   return { env: {}, ensureDaemon: async () => "alive", ...overrides };
 }
 

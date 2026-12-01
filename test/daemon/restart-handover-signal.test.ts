@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { cgroupUnit, signalNote } from "../../src/core/daemon/signals.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { findHarnessProcess } from "../../src/harness/shared/harness-process.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recorded } from "../harness/helpers.js";
 import {
   daemonSuite,
@@ -152,7 +152,7 @@ async function handsOver({ before, close, note }: Close): Promise<void> {
 }
 
 /** The session the departure waits for: hooks run in this process, as `departure.test.ts` does. */
-function session(repo: FixtureRepo): HookDeps {
+function session(repo: FixtureRepo): AdapterHookDeps {
   return {
     env: repo.env,
     ensureDaemon: async () => "alive",

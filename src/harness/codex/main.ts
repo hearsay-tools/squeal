@@ -7,6 +7,7 @@ import { codexCommand } from "./command.js";
 import type { CodexHandler } from "./hook.js";
 import { keepOnSpawn, keptCodexCli } from "./kept.js";
 import { runCodexHandler } from "./run.js";
+import { CODEX_TRAITS } from "./traits.js";
 
 /**
  * Process wrapper of one bundled Codex hook: stdin in, stdout and stderr out,
@@ -41,8 +42,9 @@ export async function runHookInput(
   const cli = keptCodexCli(env) ?? fileURLToPath(new URL("./cli/squeal.mjs", import.meta.url));
   // Row 011-288: a report commits once its output is written.
   const handOff = new HandOff();
-  const deps = {
+  const deps: HookDeps = {
     env,
+    harness: CODEX_TRAITS,
     sessionRoots: sessionRootFiles(env),
     cli,
     command: codexCommand(env, cli),

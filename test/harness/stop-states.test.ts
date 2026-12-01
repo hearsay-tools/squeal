@@ -5,7 +5,7 @@ import { ensureWriteMarkers } from "../../src/core/store/write-markers.js";
 import type { AbsolutePath, WorktreeId } from "../../src/core/types/common.js";
 import type { Store } from "../../src/core/types/store.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { keepStates } from "../../src/harness/shared/stop-states.js";
 import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
@@ -34,7 +34,7 @@ vi.mock("../../src/core/store/repos/states.js", async (original) => {
   };
 });
 
-const deps = (): HookDeps => ({ env: {}, ensureDaemon: async () => "alive" });
+const deps = (): AdapterHookDeps => ({ env: {}, ensureDaemon: async () => "alive" });
 
 /** A registered main agent in a store whose states marker can be trusted. */
 async function registered(): Promise<SquealRepo> {

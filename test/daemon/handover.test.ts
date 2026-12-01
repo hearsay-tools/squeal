@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { EnsureDaemonResult } from "../../src/core/types/daemon.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { runNode } from "../harness/bundle-helpers.js";
 import { recorded } from "../harness/helpers.js";
 import { daemonSuite, delay, type FixtureRepo, ping, readNotes, SLOW, waitFor } from "./helpers.js";
@@ -157,7 +157,7 @@ describe("one successor per handoff (row 011-32)", SLOW, () => {
     const ensured: EnsureDaemonResult[] = [];
     const real = hookDeps(repo, ensured);
     const lockWaits: number[] = [];
-    const deps: HookDeps = {
+    const deps: AdapterHookDeps = {
       ...real,
       ensureDaemon: (root, options) => {
         if (options.awaitLockMs !== undefined) lockWaits.push(options.awaitLockMs);

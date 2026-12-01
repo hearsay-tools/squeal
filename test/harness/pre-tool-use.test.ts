@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readTurn } from "../../src/core/delivery/turn.js";
 import { type HookName, runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { check, result } from "../state/helpers.js";
 import { ADDS, FILE, recorded, type SquealRepo, SUBAGENT, squealRepo } from "./helpers.js";
 
@@ -13,7 +13,7 @@ import { ADDS, FILE, recorded, type SquealRepo, SUBAGENT, squealRepo } from "./h
  */
 
 const SILENT: HookResult = { stdout: "", stderr: "", exitCode: 0 };
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 
 const BASH = { tool_name: "Bash", tool_input: { command: "sleep 15" } };
 const READ = { tool_name: "Read", tool_input: { file_path: "/repo/src/math.ts" } };

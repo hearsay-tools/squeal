@@ -7,7 +7,7 @@ import type { TestFileRef } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { codexRecorded } from "./codex/helpers.js";
 import { FILE, recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
@@ -19,7 +19,7 @@ import { FILE, recorded, type SquealRepo, squealRepo } from "./helpers.js";
  * the shared Stop path.
  */
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const SLOW_FILE: TestFileRef = { project: "", path: "src/slow.test.ts" };
 const WAIT_MS = 1_000;
 

@@ -6,7 +6,7 @@ import { uncoveredMetaKey } from "../../src/core/delivery/uncovered.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { check } from "../state/helpers.js";
 import { codexRecorded, sessionOf } from "./codex/helpers.js";
 import { hookText as context, FILE, recorded, type SquealRepo, squealRepo } from "./helpers.js";
@@ -17,7 +17,7 @@ import { hookText as context, FILE, recorded, type SquealRepo, squealRepo } from
  * consumer, worded as the eval measured it.
  */
 
-const alive: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const alive: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 
 const told = (paths: string, it = "it") =>
   `No result for ${paths}: no test Squeal runs reads ${it}. Run whatever tests ${it} yourself.`;

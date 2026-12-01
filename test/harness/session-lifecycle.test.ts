@@ -9,7 +9,7 @@ import { acquireWaiterLock, waiterLockPath } from "../../src/core/waiter-lock/wa
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
 import type { HookContext } from "../../src/harness/shared/context.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { PRIMER } from "../../src/harness/shared/primer.js";
 import { unregisterSession } from "../../src/harness/shared/sweep.js";
 import { recorded, SESSION, type SquealRepo, SUBAGENT, squealRepo } from "./helpers.js";
@@ -24,7 +24,7 @@ import { recorded, SESSION, type SquealRepo, SUBAGENT, squealRepo } from "./help
 const SILENT: HookResult = { stdout: "", stderr: "", exitCode: 0 };
 const OTHER_SESSION = "0c1d2e3f-0000-4000-8000-000000000000";
 
-function deps(overrides: Partial<HookDeps> = {}): HookDeps {
+function deps(overrides: Partial<AdapterHookDeps> = {}): AdapterHookDeps {
   return { env: {}, ensureDaemon: async () => "alive", ...overrides };
 }
 

@@ -6,7 +6,7 @@ import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
 import { observedMetaKey } from "../../src/core/keys/observed.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { until } from "../e2e/support.js";
 import { codexRecorded, sessionOf } from "../harness/codex/helpers.js";
 import { recorded } from "../harness/helpers.js";
@@ -53,7 +53,7 @@ const FILES: Readonly<Record<string, string>> = {
 
 const { commit, createRepo, addWorktree, uvSync, startDaemon } = pytestRepos("pytest");
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const CODEX_SESSION = sessionOf("exec", "session-start");
 const claude = async (name: "session-start" | "post-tool-batch", root: string) =>
   (await runHook(name, recorded(name, root), deps)).stdout;

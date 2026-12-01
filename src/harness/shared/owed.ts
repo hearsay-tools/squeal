@@ -16,7 +16,7 @@ import { withPrimer } from "./primer.js";
  * boundary or a prompt that finds the text still owed says it with
  * `sayOwed`, in place of its delta. Row 005-117: one sequence for every
  * harness, `registerAndHandOver`, and the primer decided once per harness
- * (`HookDeps.registrationPrimer`).
+ * (`HarnessTraits.registrationPrimer`).
  */
 
 /** Registration options a caller chooses: the owed text and the start are the helpers'. */
@@ -37,7 +37,7 @@ export type SayRegistration = (startingSince: EpochMs | undefined) => Promise<Sa
  * context still holds the primer its first run heard (row 005-91 (d)).
  */
 export function owedOf(deps: HookDeps, resumed = false): OwedRegistration {
-  return { primer: deps.registrationPrimer !== false && !resumed };
+  return { primer: (deps.harness.registrationPrimer || deps.unprimedRun === true) && !resumed };
 }
 
 /** Registers `context`'s consumer owing `owed`, and returns the registration's text. */
@@ -52,7 +52,7 @@ export async function registerOwing(
     owesText: owed,
   });
   return owed.primer
-    ? withPrimer(registration, deps.command, { skill: deps.skill })
+    ? withPrimer(registration, deps.command, { skill: deps.harness.skill })
     : formatRegistration(registration, MESSAGE_CAP_CHARS, deps.command);
 }
 

@@ -8,7 +8,7 @@ import { lockFileFor } from "../../src/core/store/paths.js";
 import type { AbsolutePath, WorktreeId } from "../../src/core/types/common.js";
 import type { DaemonLiveness } from "../../src/core/types/status.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { STOP_SLOW_DOWN_MS } from "../../src/harness/shared/stop-slow.js";
 import { recorded, type SquealRepo } from "./helpers.js";
 import { holdStart, T } from "./starting-fixture.js";
@@ -129,7 +129,11 @@ describe("a row-less worktree whose daemon holds the lock in its start (row 005-
     const r = await rowless({ requireSlowSuite: true, slowWaitMs: 60_000 });
     let fake = 0;
     // 5 s per read of the wait's clock: the old rule ended the wait after 10 s of down.
-    const fast: HookDeps = { ...deps, pollIntervalMs: 1, monotonicNow: () => (fake += 5_000) };
+    const fast: AdapterHookDeps = {
+      ...deps,
+      pollIntervalMs: 1,
+      monotonicNow: () => (fake += 5_000),
+    };
     const { quick, waiting: out } = await stopThenWait(harness, r, () => {}, fast);
     expect(quick).toEqual({});
     expect(readersSaw()["stop-slow"]).toEqual(["starting"]);
@@ -141,7 +145,11 @@ describe("a row-less worktree whose daemon holds the lock in its start (row 005-
   // 5 s per read of the wait's clock, as above: the wait ends once down for STOP_SLOW_DOWN_MS.
   const endsDown = async (r: SquealRepo) => {
     let fake = 0;
-    const fast: HookDeps = { ...deps, pollIntervalMs: 1, monotonicNow: () => (fake += 5_000) };
+    const fast: AdapterHookDeps = {
+      ...deps,
+      pollIntervalMs: 1,
+      monotonicNow: () => (fake += 5_000),
+    };
     const { waiting } = await stopThenWait(harness, r, () => {}, fast);
     expect(waiting.decision).toBe("block");
     expect(waiting.reason).not.toContain("after 60 s");

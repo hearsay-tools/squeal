@@ -8,7 +8,7 @@ import { HOOK_TIMEOUT_MS } from "../../src/core/types/store-records.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
 import { SOCKET_TIMEOUT_MS } from "../../src/harness/shared/ensure.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import {
   STOP_MARGIN_MS,
   STOP_WAIT_CAP_MS,
@@ -18,7 +18,7 @@ import { check, result, setKey } from "../state/helpers.js";
 import { recorded, type SquealRepo, SUBAGENT, squealRepo } from "./helpers.js";
 
 const SILENT: HookResult = { stdout: "", stderr: "", exitCode: 0 };
-const deps = (overrides: Partial<HookDeps> = {}): HookDeps => ({
+const deps = (overrides: Partial<AdapterHookDeps> = {}): AdapterHookDeps => ({
   env: {},
   ensureDaemon: async () => "alive",
   ...overrides,

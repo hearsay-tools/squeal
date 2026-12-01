@@ -10,7 +10,7 @@ import { clearStartMark } from "../../src/core/presence/lock-events.js";
 import { lockFileFor } from "../../src/core/store/paths.js";
 import type { AbsolutePath, EpochMs, WorktreeId } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { hookText as context, recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
 /*
@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 /** Hook deps at clock `now` whose `ensureDaemon` runs `onEnsure`, counts the call and spawns. */
-function deps(now: number, spawns: number[], onEnsure?: () => void): HookDeps {
+function deps(now: number, spawns: number[], onEnsure?: () => void): AdapterHookDeps {
   return {
     env: {},
     cli: "/plugin/dist/cli/squeal.mjs",

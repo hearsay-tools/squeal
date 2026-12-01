@@ -6,7 +6,7 @@ import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
 import { bridgeDeps, register } from "../../src/harness/opencode/bridge.js";
 import { after, before } from "../../src/harness/opencode/bridge-turn.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { rootKey, sessionRootFiles } from "../../src/harness/shared/session-root.js";
 import { tempDir } from "../store/helpers.js";
 import { codexInput, codexRecorded } from "./codex/helpers.js";
@@ -26,7 +26,7 @@ function started() {
   const other = r.repo.addWorktree("other");
   const runtime = tempDir("squeal-session-roots-");
   const ensured: string[] = [];
-  const deps: HookDeps = {
+  const deps: AdapterHookDeps = {
     env: {},
     sessionRoots: sessionRootFiles({ XDG_RUNTIME_DIR: runtime }),
     ensureDaemon: async (root) => {
@@ -227,10 +227,8 @@ describe("OpenCode stays on the instance's worktree (task 001-405)", () => {
   it("a bash call whose workdir is another worktree starts nothing there and reports the instance's own", async () => {
     const { r, other, ensured, deps, consumerIn } = started();
     const about = { consumer: { sessionId: SESSION }, worktree: r.root, pid: process.pid };
-    const opencode: HookDeps = {
-      ...bridgeDeps(new URL("file:///pkg/dist/hooks/after.mjs"), about),
-      ...deps,
-    };
+    const bridge = bridgeDeps(new URL("file:///pkg/dist/hooks/after.mjs"), about);
+    const opencode = { ...bridge, ...deps, harness: bridge.harness };
     await register({ kind: "register", ...about }, opencode);
     r.apply(r.fail(SUBTRACTS), r.pass());
     await before(

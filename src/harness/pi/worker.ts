@@ -9,6 +9,7 @@ import { awaitVerdict } from "./host.js";
 import type { FromWorker, PiAnswer, PiRequest, ToWorker } from "./protocol.js";
 import { endRun, idleWait, settle, startRun, toolCall } from "./run.js";
 import { shutdownSession, startSession, toolBoundary } from "./session.js";
+import { PI_TRAITS } from "./traits.js";
 
 /**
  * How Pi texts name the Squeal CLI (spec 009 D7): installing a Pi package puts
@@ -29,11 +30,9 @@ export function workerDeps(module: URL): HookDeps {
   const cli = fileURLToPath(new URL("./cli/squeal.mjs", module));
   return {
     env: process.env,
+    harness: PI_TRAITS,
     cli,
     command: piCommand(cli),
-    // Row 005-117: the primer is in each run's system prompt (D3 `before_agent_start`); a tool
-    // boundary of a run with none says it (`toolBoundary`, review 0.1.556).
-    registrationPrimer: false,
     harnessProcess: () => findHarnessProcess({ ppid: process.pid }),
   };
 }

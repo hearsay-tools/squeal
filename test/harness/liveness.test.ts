@@ -8,8 +8,9 @@ import { daemonRestMetaKey } from "../../src/core/presence/stored.js";
 import { lockFileFor } from "../../src/core/store/paths.js";
 import type { AbsolutePath, WorktreeId } from "../../src/core/types/common.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
 import { mayEdit } from "../../src/harness/shared/deliver.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { holdStart } from "../helpers/start-mark.js";
 import { hookText as context, recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
@@ -29,7 +30,7 @@ const lateDetail = (iso: string) =>
 
 function recording(result: "alive" | "spawned" | "unavailable" = "alive", onEnsure?: () => void) {
   const calls: (EnsureDaemonOptions & { root: string })[] = [];
-  const deps: HookDeps = {
+  const deps: AdapterHookDeps = {
     env: {},
     cli: CLI,
     ensureDaemon: async (root, options) => {
@@ -120,13 +121,13 @@ describe("liveness in delivered text", () => {
       markRest(r.store, r.worktreeId, at);
       let clock = at + 60 * 60_000;
       const { calls, deps } = recording("spawned");
-      const later = (ms: number): HookDeps => {
+      const later = (ms: number): AdapterHookDeps => {
         clock += ms;
         return { ...deps, now: () => clock };
       };
       return { r, at, calls, later };
     }
-    const batch = (r: SquealRepo, d: HookDeps) =>
+    const batch = (r: SquealRepo, d: AdapterHookDeps) =>
       runHook("post-tool-batch", recorded("post-tool-batch", r.root), d);
 
     it("is no news at the next prompt or at the boundary that starts it again", async () => {
@@ -289,15 +290,16 @@ describe("a boundary while no daemon validates and none was started", () => {
 });
 
 describe("mayEdit", () => {
+  const readOnly = CLAUDE_CODE_TRAITS.readOnlyTools;
   it("is true for a tool that changes files, a shell, an unknown tool, or tools not named", () => {
-    expect(mayEdit(["Read", "Edit"])).toBe(true);
-    expect(mayEdit(["Bash"])).toBe(true);
-    expect(mayEdit(["apply_patch"])).toBe(true);
-    expect(mayEdit(["Agent"])).toBe(true);
+    expect(mayEdit(readOnly, ["Read", "Edit"])).toBe(true);
+    expect(mayEdit(readOnly, ["Bash"])).toBe(true);
+    expect(mayEdit(readOnly, ["apply_patch"])).toBe(true);
+    expect(mayEdit(readOnly, ["Agent"])).toBe(true);
     // Review wave 11f, S2: a named custom tool is not known to be read-only.
-    expect(mayEdit(["Read", "mcp__filesystem__write_file"])).toBe(true);
-    expect(mayEdit(undefined)).toBe(true);
-    expect(mayEdit(["Read", "Grep", "Glob", "WebFetch", "TodoWrite"])).toBe(false);
-    expect(mayEdit([])).toBe(false);
+    expect(mayEdit(readOnly, ["Read", "mcp__filesystem__write_file"])).toBe(true);
+    expect(mayEdit(readOnly, undefined)).toBe(true);
+    expect(mayEdit(readOnly, ["Read", "Grep", "Glob", "WebFetch", "TodoWrite"])).toBe(false);
+    expect(mayEdit(readOnly, [])).toBe(false);
   });
 });

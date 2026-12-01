@@ -9,34 +9,15 @@ import { registerSaying, sayOwed } from "./owed.js";
 import { uncoveredEditLine } from "./uncovered-edit.js";
 
 /**
- * Claude Code's tools known not to change files in the worktree. Any other
- * named tool may: an edit tool, a shell, a subagent, or a custom tool such as
- * an MCP server's write (review wave 11f, S2). Codex's tool filter is 002-21's.
- */
-const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
-  "Read",
-  "Grep",
-  "Glob",
-  "LS",
-  "NotebookRead",
-  "WebFetch",
-  "WebSearch",
-  "TodoWrite",
-  "BashOutput",
-  "KillShell",
-  "ExitPlanMode",
-  "AskUserQuestion",
-  "ListMcpResourcesTool",
-  "ReadMcpResourceTool",
-]);
-
-/**
  * Whether tool calls named `toolNames` may have changed files: any tool not
- * known to be read-only may; with no names the harness did not say, which
- * counts as an edit (task 001-112).
+ * in `readOnlyTools` may; with no names the harness did not say, which counts
+ * as an edit (task 001-112).
  */
-export function mayEdit(toolNames: readonly string[] | undefined): boolean {
-  return toolNames === undefined || toolNames.some((name) => !READ_ONLY_TOOLS.has(name));
+export function mayEdit(
+  readOnlyTools: ReadonlySet<string>,
+  toolNames: readonly string[] | undefined,
+): boolean {
+  return toolNames === undefined || toolNames.some((name) => !readOnlyTools.has(name));
 }
 
 /**

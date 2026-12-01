@@ -8,7 +8,7 @@ import {
   runHookInput,
 } from "../../../src/harness/antigravity/main.js";
 import type { OutputStream } from "../../../src/harness/shared/hand-off.js";
-import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../../src/harness/shared/hook.js";
 import { type SquealRepo, SUBTRACTS, squealRepo } from "../helpers.js";
 import { antigravityRecorded, injected } from "./helpers.js";
 
@@ -18,8 +18,8 @@ import { antigravityRecorded, injected } from "./helpers.js";
  * `{}`, and PreToolUse gives up silently at its 1,500 ms deadline.
  */
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
-const overrides: Partial<HookDeps> = { ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const overrides: Partial<AdapterHookDeps> = { ensureDaemon: async () => "alive" };
 
 afterEach(() => {
   vi.useRealTimers();

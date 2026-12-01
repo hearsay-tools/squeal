@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EnsureDaemonResult } from "../../src/core/types/daemon.js";
+import { CLAUDE_CODE_TRAITS } from "../../src/harness/claude-code/traits.js";
 import type { HookContext } from "../../src/harness/shared/context.js";
 import { ensure } from "../../src/harness/shared/ensure.js";
 import type { HookDeps } from "../../src/harness/shared/hook.js";
@@ -22,7 +23,13 @@ async function ensureBeside(stored: Stored) {
   const { store, id, root, commonDir, release } = scratch(stored);
   releases.push(release);
   const ensureDaemon = vi.fn(async (): Promise<EnsureDaemonResult> => "alive");
-  const deps: HookDeps = { env: {}, now: () => NOW, squealVersion: VERSION, ensureDaemon };
+  const deps: HookDeps = {
+    env: {},
+    harness: CLAUDE_CODE_TRAITS,
+    now: () => NOW,
+    squealVersion: VERSION,
+    ensureDaemon,
+  };
   const context = {
     root,
     commonDir,

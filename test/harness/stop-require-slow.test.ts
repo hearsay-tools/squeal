@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readTurn } from "../../src/core/delivery/turn.js";
 import { testFileId } from "../../src/core/keys/reverse-index.js";
-import type { StopWaitHarness } from "../../src/core/slow/stop-wait.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
-import type { HookDeps } from "../../src/harness/shared/hook.js";
+import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { codexRecorded } from "./codex/helpers.js";
 import { FILE, recorded, type SquealRepo, squealRepo } from "./helpers.js";
 import { markStopWait } from "./stop-slow-helpers.js";
@@ -25,12 +24,12 @@ import { markStopWait } from "./stop-slow-helpers.js";
  * default, slow files never hold a Stop.
  */
 
-const deps: HookDeps = { env: {}, ensureDaemon: async () => "alive" };
+const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const SLOW_FILE: TestFileRef = { project: "", path: "test/e2e/slow.test.ts" };
 const WAIT_MS = 1_000;
 
 interface Harness {
-  readonly name: StopWaitHarness;
+  readonly name: string;
   startTurn(r: SquealRepo): Promise<void>;
   stop(r: SquealRepo): Promise<{ readonly stdout: string }>;
 }
