@@ -50,7 +50,7 @@ export function rootDiskOf(
   return candidates.find((key) => isDisk(config, key)) ?? null;
 }
 
-/** Grows the guest's root disk to `diskGb` when it is smaller; a disk of unknown size is left. */
+/** Grows the guest's root disk to `diskGb` when it is smaller; throws if no root disk of known size is found. */
 export async function growDisk(
   api: ProxmoxApi,
   state: ProxmoxState,

@@ -31,16 +31,20 @@ export function createProxmoxProvider(timing: Partial<ProxmoxTiming> = {}): Remo
       if (state === null) {
         return unusable(PROXMOX, record, `${record.id}: its record names no Proxmox guest`);
       }
+      const runtimeEnv = env ?? process.env;
       let settings: ReturnType<typeof proxmoxSettings>;
       try {
-        settings = proxmoxSettings(config);
+        settings = proxmoxSettings(
+          config,
+          runtimeEnv.HOME !== undefined && runtimeEnv.HOME !== "" ? runtimeEnv.HOME : undefined,
+        );
       } catch (error) {
         return unusable(PROXMOX, record, `${record.id}: ${(error as Error).message}`);
       }
       return proxmoxMachine({
         settings,
         state,
-        env: env ?? process.env,
+        env: runtimeEnv,
         ssh: {
           destination: record.destination,
           args: record.sshArgs,
