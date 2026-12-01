@@ -32,9 +32,9 @@ const LINT_ON: Pick<Policy, "lint"> = {
 
 /*
  * Row 021-42 (`specifications/021-remote-store-and-execution/research/opener-drifts.md`):
- * pins of every writable store opener's connection pragmas (with today's drifts
- * recorded as today's values, to flip in rows 021-43 and 021-44) and the
- * zero-write, zero-lock invariant of `create: false` opens on current caches.
+ * pins of every writable store opener's connection pragmas (drifts closed in
+ * rows 021-43 and 021-44) and the zero-write, zero-lock invariant of
+ * `create: false` opens on current caches.
  */
 
 function pragma(db: DatabaseSync, name: string): number {
@@ -118,10 +118,8 @@ const OPENERS: readonly WritableOpener[] = [
     },
     expected: {
       journalSizeLimit: JOURNAL_SIZE_LIMIT_BYTES,
-      // Drift: row 021-44 flips this from SQLite's default (-2000) to -16384.
-      cacheSize: -2000,
-      // Drift: row 021-44 flips this from SQLite's default (0, DEFAULT) to 2 (MEMORY).
-      tempStore: 0,
+      cacheSize: -16384,
+      tempStore: 2, // MEMORY
       synchronous: 1, // NORMAL
     },
   },
