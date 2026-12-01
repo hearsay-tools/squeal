@@ -171,6 +171,14 @@ Only the stuck daemon holds longer, and for that time a second worktree on an un
 
 **Counts.** Retries after a lease loss met a busy lane: 0 to 1 owner (`activity`). Probe E2's assertion "the lane's channel was never closed": true to false.
 
-## The proof's inputs under remote planning: not designed yet
+## The proof's inputs under remote planning: not built (decided 2026-12-01)
 
-Finding F5's E3d needs a tree that holds another worktree's files; row 026-96 refuses that run. Planning the proof's closures here means opening the local Vitest host that remote planning exists to avoid (0.3 to 2.4 GB of memory per worktree: `spec.md` lines 10 and 264, `lessons.md` line 121). Whether that cost is worth what is left of the gap is the human's choice; it goes to the orchestrator once row 026-96's E3d test is green.
+Finding F5's E3d (under remote planning a test file's inputs are worked out on the remote, so a file the remote folder lacks is no input) needed a tree that holds another worktree's files. Row 026-96 refuses that run: `test/runner-host/remote/lane-tree-taken.test.ts`, case E3d, attaches the foreign worktree inside the run under `planning: "remote"`; before the row the false failure was kept, after it nothing of that run is kept and the run is repeated.
+
+The two options went to the orchestrator (request 4b6dd140). A: leave it. B: also work the inputs out here, which opens the local Vitest host that remote planning exists to avoid (0.3 to 2.4 GB of memory per worktree: `spec.md` lines 10 and 264, `lessons.md` line 121). The answer, task 8e9f68fe, 2026-12-01: "A. Decided by the orchestrator, not put to the human as a card: option A changes nothing a user sees, and option B spends 0.3 to 2.4 GB per worktree to close a window of milliseconds once the owner check refuses a foreign folder. The human stated the preference on 2026-11-12: many worktrees on normal memory beat per-edit speed". The human is told and can reverse it.
+
+What stays open under A, with one worktree per tree:
+
+- inputs no import names (a file a test lists, reads or spawns): in neither planner's closure, so the same under B;
+- git-ignored files: never sent (021 D10), the same under B;
+- an edit that arrives between the sync before the planning call and the call itself (`lane.ts` `runInputs`): the remote's closure may predate it. Not measured; no case seen. This is the one case B would close.
