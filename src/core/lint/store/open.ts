@@ -2,7 +2,12 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Connection } from "../../store/connection.js";
-import { DEFAULT_BUSY_TIMEOUT_MS, isCorruption, switchToWal } from "../../store/open.js";
+import {
+  DEFAULT_BUSY_TIMEOUT_MS,
+  isCorruption,
+  JOURNAL_SIZE_LIMIT_BYTES,
+  switchToWal,
+} from "../../store/open.js";
 import { storePaths } from "../../store/paths.js";
 import { migrate, userVersion } from "../../store/schema.js";
 import type { AbsolutePath } from "../../types/common.js";
@@ -71,6 +76,7 @@ export function openLintStore(
     }
     switchToWal(db, busyTimeoutMs);
     db.exec("PRAGMA synchronous = NORMAL");
+    db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
     const version = migrate(db, LINT_MIGRATIONS);
     return createLintStore(new Connection(db), version, path);
   } catch (error) {

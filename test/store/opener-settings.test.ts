@@ -101,8 +101,7 @@ const OPENERS: readonly WritableOpener[] = [
       return { db, close: () => store.close() };
     },
     expected: {
-      // Drift: row 021-43 flips this from SQLite's default (-1) to JOURNAL_SIZE_LIMIT_BYTES.
-      journalSizeLimit: -1,
+      journalSizeLimit: JOURNAL_SIZE_LIMIT_BYTES,
       cacheSize: -16384,
       tempStore: 2, // MEMORY
       synchronous: 1, // NORMAL
@@ -118,8 +117,7 @@ const OPENERS: readonly WritableOpener[] = [
       return { db: dbViaWriteObserver(store), close: () => store.close() };
     },
     expected: {
-      // Drift: row 021-43 flips this from SQLite's default (-1) to JOURNAL_SIZE_LIMIT_BYTES.
-      journalSizeLimit: -1,
+      journalSizeLimit: JOURNAL_SIZE_LIMIT_BYTES,
       // Drift: row 021-44 flips this from SQLite's default (-2000) to -16384.
       cacheSize: -2000,
       // Drift: row 021-44 flips this from SQLite's default (0, DEFAULT) to 2 (MEMORY).
