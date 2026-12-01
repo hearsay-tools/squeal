@@ -4,6 +4,7 @@ import type { LintStoreSource } from "../lint/surface/source.js";
 import { once } from "../presence/once.js";
 import { baselineFindings } from "../state/baseline.js";
 import { splitByValidity } from "../status/checks.js";
+import { lateOf } from "../status/feed-late.js";
 import { importSourceOf } from "../store/imports.js";
 import { type ChangeMarker, changeMarker } from "../store/store.js";
 import { relevantStates } from "../store/view-seed.js";
@@ -385,6 +386,8 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
       tellEdits(store, consumer, notes, {
         shown: showsOwnCount(header.shown, stop ? "full" : "news", header.parts),
         failed: told.failed,
+        // Row 005-142: from the header already read; while the feed is late, edits are unread.
+        feedLate: lateOf(header.shown.daemon) !== undefined,
       });
       const sawEdit =
         notes === null ||

@@ -158,8 +158,17 @@ export interface EditNotes {
    * is open, edits count from this revision, only when the delivery's header `shown` the own count
    * (review 0.1.534 B1: a Stop's full header and the owed full counts hide it, so they leave the
    * count for later news). `failed`: the delivery carries a new failure, which ends a late state.
+   * Row 005-142: a delivery off a tool boundary whose shown count says every file ran, with the
+   * change feed not late (`feedLate`), closes an open late state, so no caught up repeats it.
    */
-  readonly tell: (told: { readonly shown: boolean; readonly failed: boolean }) => void;
+  readonly tell: (told: EditsShown) => void;
+}
+
+/** What a delivery's header showed of the consumer's edits; see `EditNotes.tell`. */
+export interface EditsShown {
+  readonly shown: boolean;
+  readonly failed: boolean;
+  readonly feedLate: boolean;
 }
 
 /** A tool boundary that is not a Stop, where late and caught up are said: its time and lazy header. */
@@ -233,12 +242,17 @@ function recordNotes(
   store: Store,
   consumer: Consumer,
   { state, own, counted, sawEdit, lateness, lateOpen }: NotesState,
-  { shown, failed }: { readonly shown: boolean; readonly failed: boolean },
+  { shown, failed, feedLate }: EditsShown,
 ): void {
   if (!failed) lateness?.tell();
+  // Row 005-142: off a tool boundary (no `lateness`), a shown count with none owed already told
+  // the agent what caught up would; the late state closes here, so no boundary repeats it.
+  const done = counted && own.owed.length === 0 && shown;
+  const shownAll = done && !failed && lateOpen && lateness === null && !feedLate;
+  if (shownAll) forgetLate(store, consumer);
   // Row 005-97: a late state keeps the count from its edits until caught up or a failure.
-  const ended = !lateOpen || lateness?.caughtUp !== undefined || failed;
-  const move = counted && own.owed.length === 0 && shown && ended;
+  const ended = !lateOpen || lateness?.caughtUp !== undefined || shownAll || failed;
+  const move = done && ended;
   // Written only when it changes: once per said line, never per quiet delivery.
   if (!move && sawEdit === undefined) return;
   writeState(store, consumer, {
@@ -283,14 +297,15 @@ export function editTold(
 
 /**
  * Records what a delivery told of `notes`: `shown`, its header showed the own count (`showsOwnCount`);
- * `failed`, it carries a new failure. Review 0.1.530 B1: a delivered new failure ends the late
- * state on every path, with or without notes. Call inside the delivery's transaction.
+ * `failed`, it carries a new failure; `feedLate`, its header's change feed is late (row 005-142).
+ * Review 0.1.530 B1: a delivered new failure ends the late state on every path, with or without
+ * notes. Call inside the delivery's transaction.
  */
 export function tellEdits(
   store: Store,
   consumer: Consumer,
   notes: EditNotes | null,
-  told: { readonly shown: boolean; readonly failed: boolean },
+  told: EditsShown,
 ): void {
   notes?.tell(told);
   if (told.failed) endLate(store, consumer);
