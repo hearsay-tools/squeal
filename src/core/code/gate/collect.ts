@@ -50,6 +50,9 @@ import { type ChangedSet, type Evidence, GATE_RUNNERS, type TestFileEvidence } f
  * collect the coverage of the processes and threads the tests start too.
  */
 
+/** D21: why the worktree's policy kept the gate from reading the stores. */
+export type StoresOffReason = "coverage" | "complexity";
+
 export interface GateSources {
   /** The evidence known without a run: the parts, then the stores. */
   readonly stored: StoredEvidence;
@@ -76,6 +79,12 @@ export interface CollectOptions {
   readonly tell?: GateTell;
   /** D11.7, D13.2, D17.3: the parts and stores lookups and keep queue, built by `collectWithStores`. */
   readonly sources?: GateSources;
+  /**
+   * Spec 020 D21 (row 020-76): set by `collectWithStores` for a base run when
+   * the worktree's policy has coverage or complexity off, so the stores were
+   * not read. Absent on the files-only run and when the stores opened.
+   */
+  readonly storesOff?: StoresOffReason;
   /**
    * D12.1: `coverage.children` read at the base: the runs collect the
    * coverage of the processes and threads the tests start. Absent, off.
@@ -252,6 +261,8 @@ export async function collectEvidence(
     // Review 0.1.432 B2: the stores and the parts first, so the print names only what runs.
     const stored = await storedOf(held.unheld, options);
     const known = new Map<TestFileRef, TestFileEvidence>([...held.known, ...stored]);
+    // D21 (row 020-76): say when coverage or complexity off kept the gate from reading stored results.
+    tellStoresOff(options.storesOff, picked, known, note);
     // D18: the runners in the order they start, which the print follows (D18.4); no closure read.
     // Row 020-57: the host's load, read once, scales the estimate above one per CPU.
     const load = (options.hostLoad ?? hostLoad)();
@@ -404,6 +415,32 @@ function observedCandidates(
       observed.directOf(ref).some((path) => sources.has(path)) ||
       observed.readsOf(ref).some((path) => sources.has(path)),
   );
+}
+
+/**
+ * D21 (row 020-76): emits one note before the selection's lines when the
+ * worktree's policy kept the gate from reading the stores and at least one
+ * selected test file will run on this machine.
+ */
+function tellStoresOff(
+  reason: StoresOffReason | undefined,
+  picked: readonly (Picked & { readonly runner: Runner })[],
+  known: ReadonlyMap<TestFileRef, TestFileEvidence>,
+  note: (text: string) => void,
+): void {
+  if (reason === undefined) return;
+  let count = 0;
+  for (const pick of picked) {
+    for (const ref of pick.run) {
+      if (!known.has(ref)) count += 1;
+    }
+  }
+  if (count === 0) return;
+  const target =
+    count === 1
+      ? "the 1 selected test file runs on this machine"
+      : `all ${count} selected test files run on this machine`;
+  note(`stored results were not read (${reason} is off in ${POLICY_FILE}), so ${target}`);
 }
 
 function forward<K extends GateEvent["kind"], A>(
