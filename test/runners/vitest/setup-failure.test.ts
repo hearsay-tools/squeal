@@ -1,13 +1,14 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readVerdict, verdictCode } from "../../../src/cli/verdict.js";
 import { formatDelta } from "../../../src/core/delivery/format.js";
 import { readUnknownFiles } from "../../../src/core/scheduler/unknown-files.js";
 import { formatCheck, parseCheck } from "../../../src/core/state/check-name.js";
 import { failureCountText } from "../../../src/core/status/checks.js";
 import { readWhy } from "../../../src/core/status/why.js";
 import type { KnownState } from "../../../src/core/types/state.js";
+import { codeOf, verdictOf } from "../../../src/core/verdict/decide.js";
+import { readCounted } from "../../../src/core/verdict/reads.js";
 import { knownFailuresLine } from "../../../src/harness/shared/text.js";
 import { RUN_MISSING } from "../../helpers/baseline.js";
 import { SLOW } from "../../scheduler/cleanup.js";
@@ -119,10 +120,10 @@ describe("a global setup that throws once", SLOW, () => {
     expect(text).not.toMatch(/FAIL {2}test\//);
     const why = readWhy(repo.main, "setup.ts (global setup)");
     expect("knownState" in why ? why.knownState?.summary : why).toBe(SUMMARY);
-    const blocked = readVerdict(store, h.worktreeId);
+    const blocked = verdictOf(readCounted(store, h.worktreeId)).counts;
     expect(blocked.failures).toEqual({ tests: 0, testFiles: 0, setups: 1 });
     expect(blocked.byClass.unknown).toBe(ALL_TEST_FILES.length);
-    expect(verdictCode(blocked)).toBe(3);
+    expect(codeOf(blocked)).toBe(3);
     // Row 011-27: each file it kept from running is recorded with the setup as its cause.
     const causes = [...readUnknownFiles(store, h.worktreeId).values()].map((r) => r.cause);
     expect(causes.length).toBeGreaterThan(0);
@@ -141,9 +142,9 @@ describe("a global setup that throws once", SLOW, () => {
     expect(recovered === null ? "" : formatDelta(recovered)).toContain(
       "PASS  setup.ts (global setup)",
     );
-    const settled = readVerdict(store, h.worktreeId);
+    const settled = verdictOf(readCounted(store, h.worktreeId)).counts;
     expect(settled.byClass.current).toBe(ALL_TEST_FILES.length);
-    expect(verdictCode(settled)).toBe(0);
+    expect(codeOf(settled)).toBe(0);
   });
 
   it("runs the setup again at `run --all` with no edit", async () => {
@@ -158,7 +159,7 @@ describe("a global setup that throws once", SLOW, () => {
     await h.quiet();
     expect(count()).toBe(2);
     expect(failing(h)).toEqual([]);
-    expect(verdictCode(readVerdict(store, h.worktreeId))).toBe(0);
+    expect(codeOf(verdictOf(readCounted(store, h.worktreeId)).counts)).toBe(0);
   });
 
   it("keeps its failure across a daemon restart, and the restarted daemon's run clears it", async () => {
@@ -171,7 +172,7 @@ describe("a global setup that throws once", SLOW, () => {
     await first.scheduler.close();
 
     // A daemon that has not run yet reads the failure from the store.
-    expect(readVerdict(store, first.worktreeId).failures.setups).toBe(1);
+    expect(verdictOf(readCounted(store, first.worktreeId)).counts.failures.setups).toBe(1);
     const second = await openHarness(repo.main, store, repo.commonDir, { policy: RUN_MISSING });
     await second.scheduler.start();
     await second.quiet();
