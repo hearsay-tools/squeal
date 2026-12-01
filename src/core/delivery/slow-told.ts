@@ -2,7 +2,8 @@ import type { WorktreeId } from "../types/common.js";
 import type { Consumer } from "../types/delivery.js";
 import type { GroupTierState, SlowTierState } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
 
 /*
  * Task 001-407, decided by the human: a change delivery carries the slow-tier
@@ -18,6 +19,14 @@ import { readSlot, writeSlot } from "./slots.js";
 export function slowToldMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("slowTierTold", worktreeId);
 }
+
+export const slowTierToldRow = defineRow({
+  name: "slowTierTold",
+  key: slowToldMetaKey,
+  parse: (stored): string | null => (typeof stored === "string" ? stored : null),
+  stored: (value) => value,
+  clear: "write",
+});
 
 /** The slow tier's state as one string; `null` without a slow tier. */
 export function slowTierState(tier: SlowTierState | undefined): string | null {
@@ -39,14 +48,13 @@ export function slowTierChanged(
   tier: SlowTierState | undefined,
 ): boolean {
   const state = slowTierState(tier);
-  return (
-    state !== null && readSlot(store, slowToldMetaKey(consumer.worktreeId), consumer) !== state
-  );
+  return state !== null && readRow(store, consumer, slowTierToldRow) !== state;
 }
 
 /** Records the slow tier as shown to `consumer`; `undefined` forgets it. Call inside a transaction. */
 export function tellSlowTier(store: Store, consumer: Consumer, tier: SlowTierState | undefined) {
-  writeSlot(store, slowToldMetaKey(consumer.worktreeId), consumer, slowTierState(tier));
+  const state = slowTierState(tier);
+  writeRow(store, consumer, slowTierToldRow, state === null ? CLEAR : state);
 }
 
 /*
@@ -81,6 +89,14 @@ export function groupsToldMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("groupTiersTold", worktreeId);
 }
 
+export const groupTiersToldRow = defineRow({
+  name: "groupTiersTold",
+  key: groupsToldMetaKey,
+  parse: (stored): string | null => (typeof stored === "string" ? stored : null),
+  stored: (value) => value,
+  clear: "write",
+});
+
 /** The groups' kinds as one string, each by name (`groupKind`); `null` without groups. */
 export function groupTiersState(groups: readonly GroupTierState[] | undefined): string | null {
   if (groups === undefined) return null;
@@ -99,7 +115,7 @@ export function changedGroups(
   groups: readonly GroupTierState[] | undefined,
 ): string[] {
   if (groups === undefined) return [];
-  const told = toldKinds(readSlot(store, groupsToldMetaKey(consumer.worktreeId), consumer));
+  const told = toldKinds(readRow(store, consumer, groupTiersToldRow));
   return groups.filter((g) => told.get(g.name) !== groupKind(g)).map((g) => g.name);
 }
 
@@ -127,5 +143,6 @@ export function tellGroupTiers(
   consumer: Consumer,
   groups: readonly GroupTierState[] | undefined,
 ) {
-  writeSlot(store, groupsToldMetaKey(consumer.worktreeId), consumer, groupTiersState(groups));
+  const state = groupTiersState(groups);
+  writeRow(store, consumer, groupTiersToldRow, state === null ? CLEAR : state);
 }
