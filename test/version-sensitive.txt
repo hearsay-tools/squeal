@@ -267,8 +267,6 @@ test/cli/code-gate-files-key.test.ts
 test/cli/code-gate-container.test.ts
 test/cli/code-gate-container-keyer.test.ts
 test/code/gate/container.test.ts
-# Spec 020 D21 (row 020-76): the line when coverage off keeps the gate from the stores; its cases run real node:test.
-test/cli/code-gate-stores-off.test.ts
 # The kit (spec 016 D1): a real `node --test` through the node:test adapter,
 # so the same identity path.
 test/kit/node-test
