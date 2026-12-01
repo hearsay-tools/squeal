@@ -324,6 +324,14 @@ Spec 027 D4.2 holds for the gate: a `nodeTest` entry that names a container targ
 7. **Not built: parity with the daemon** (the gate runs the entry in its managed container and each reads the other's stored results). The gate accepts a stored result only with a coverage record, the daemon collects no coverage for a container project, and the container's key needs a live container (027 D7). It is a change to spec 027 of its own.
 8. pytest and Jest entries are not opened by the gate, in a container or not, and do not change: a function only their files load reads `no-loader`.
 
+### D21. The gate says when it reads no stored result (row 020-76; the human, 2026-12-01, task 8e9f68fe: "Yes, message and measure"; evidence `research/gate-run-place.md`)
+
+D11.7 reads the stores only where the worktree's policy has coverage on (`coverage.enabled` and `complexity.enabled`): with it off no daemon stores a record there, and the gate keeps none (D17.3). Then every selected file runs on this machine at every run, and before this section nothing said so. In this repository that has been every gate run since 2026-11-21.
+
+1. **The line.** When the stores are not read for that reason and at least one selected file is to run, stderr gets one line before the selection's lines (D14.4), after a container entry's line (D20.3): `squeal code: stored results were not read (coverage is off in squeal.config.json), so all 160 selected test files run on this machine`. With `complexity.enabled` false and coverage on the reason reads `complexity is off in squeal.config.json`. One file reads `so the 1 selected test file runs on this machine`.
+2. **Nothing else changes:** no JSON field, verdict, exit code, key or kept result; `QUALITY_POLICY_VERSION` stays. The files-only run behind `squeal proof` prints no such line (not asked for; a later row if wanted).
+3. **Not decided here** (the human, 2026-12-01): turning coverage back on in this repository waits for a measurement of what coverage collected on the remote costs the local daemon (`research/gate-cpu-brief.md`, topic B); the gate keeping its runs with coverage off, and the gate reading results stored for another machine type, are not chosen; the gate sending its runs to the remote is not decided.
+
 ## Testing
 
 - Evaluator golden tests (020-01): limits and equality for CC and CRAP, CC over limit with no coverage, a skipped function under and over the CC limit, pass from a subset, violation that needs every loader, every gap, a failed test, verdict precedence. The same input twice gives the same report.
