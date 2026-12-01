@@ -8540,12 +8540,12 @@ function toSlowActivity(value) {
   const v = value;
   if (v.kind === "waiting" && WAITS.has(v.for)) {
     const wait = v.for;
-    const slot = wait === "slot" && SLOT_WAITS.has(v.slot) ? v.slot : void 0;
-    const at = slot === void 0 ? void 0 : slotAtOf(v.slotAt);
+    const slot2 = wait === "slot" && SLOT_WAITS.has(v.slot) ? v.slot : void 0;
+    const at = slot2 === void 0 ? void 0 : slotAtOf(v.slotAt);
     return {
       kind: "waiting",
       for: wait,
-      ...slot === void 0 ? {} : { slot },
+      ...slot2 === void 0 ? {} : { slot: slot2 },
       ...at === void 0 ? {} : { slotAt: at }
     };
   }
@@ -8711,7 +8711,7 @@ function readOne(db, d, runsOf, table, namespace, ownStart, unknown) {
   );
   const harnesses = meta("harnessProcess", "consumer harnesses", slotsOf, {});
   const versions = meta("consumerVersion", "consumer versions", slotsOf, {});
-  const slot = (slots2, of, what, decode) => {
+  const slot2 = (slots2, of, what, decode) => {
     const value = slots2?.[of];
     const decoded = value === void 0 ? null : decode(value);
     if (decoded === void 0) name2(what, `its slot ${UNKNOWN2}`);
@@ -8722,14 +8722,14 @@ function readOne(db, d, runsOf, table, namespace, ownStart, unknown) {
     const agentId = str2(r, "agent_id");
     const of = `${sessionId}
 ${agentId}`;
-    const harness = slot(harnesses, of, `consumer ${sessionId} harness`, toHarness);
+    const harness = slot2(harnesses, of, `consumer ${sessionId} harness`, toHarness);
     return {
       sessionId,
       agentId,
       harness,
       // `harnessGone`'s rule, over the process table.
       alive: harness === null ? null : harnessAlive(harness, namespace, statIn(table)),
-      version: slot(versions, of, `consumer ${sessionId} version`, text)
+      version: slot2(versions, of, `consumer ${sessionId} version`, text)
     };
   });
   const usedText = get(db, "SELECT value FROM meta WHERE key = ?", daemonUsedMetaKey(id))?.value;

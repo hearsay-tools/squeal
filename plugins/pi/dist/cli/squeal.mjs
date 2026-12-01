@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.732";
+  if (true) return "0.1.733";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -633,6 +633,9 @@ function writeRow(store, consumer, row2, next) {
   const encoded = row2.stored(next);
   const value = row2.merge ? row2.merge(encoded, readSlot(store, key3, consumer)) : encoded;
   writeSlot(store, key3, consumer, value);
+}
+function forgetOwnRow(store, consumer, row2) {
+  row2.forget?.(store, consumer.worktreeId, slot(consumer));
 }
 var init_io = __esm({
   "src/core/delivery/session-rows/io.ts"() {
@@ -13495,11 +13498,11 @@ function runtimeAtEnd(source2, root) {
   const is = new RuntimeFiles(now.runtimeFiles, now.inputs, root);
   const inputsMoved = JSON.stringify(source2.rules.inputs) !== JSON.stringify(now.inputs);
   return (ref3) => {
-    const identity4 = source2.identity(ref3);
+    const identity5 = source2.identity(ref3);
     const selected2 = is.selected(ref3);
     const same5 = JSON.stringify(was.selected(ref3)) === JSON.stringify(selected2);
-    if (same5 && (selected2.length === 0 || !inputsMoved)) return identity4;
-    return JSON.stringify([RULES_MOVED, identity4]);
+    if (same5 && (selected2.length === 0 || !inputsMoved)) return identity5;
+    return JSON.stringify([RULES_MOVED, identity5]);
   };
 }
 function loadedBeyondKeys(keys, files6, report4) {
@@ -17111,23 +17114,23 @@ var init_package_scans = __esm({
       scanned = 0;
       scanMs = 0;
       /** Whether the package at `dir` ships no file Node could load. */
-      typesOnly(identity4, dir2) {
-        let known4 = this.#typesOnly.get(identity4);
+      typesOnly(identity5, dir2) {
+        let known4 = this.#typesOnly.get(identity5);
         if (known4 === void 0) {
           known4 = !hasRuntimeFile(dir2);
-          this.#typesOnly.set(identity4, known4);
+          this.#typesOnly.set(identity5, known4);
         }
         return known4;
       }
       /** Whether the code of the package at `dir` references an opaque builtin. */
-      opaque(identity4, dir2) {
-        let known4 = this.#opaque.get(identity4);
+      opaque(identity5, dir2) {
+        let known4 = this.#opaque.get(identity5);
         if (known4 === void 0) {
           const start2 = performance.now();
           known4 = referencesOpaque(dir2);
           this.scanMs += performance.now() - start2;
           this.scanned += 1;
-          this.#opaque.set(identity4, known4);
+          this.#opaque.set(identity5, known4);
         }
         return known4;
       }
@@ -17227,9 +17230,9 @@ var init_packages = __esm({
           } else starts.add(location2);
         }
         for (const location2 of starts) {
-          for (const identity4 of this.#closure(location2)) found4.add(identity4);
+          for (const identity5 of this.#closure(location2)) found4.add(identity5);
         }
-        const sorted6 = [...found4].filter((identity4) => !exclude?.has(identity4));
+        const sorted6 = [...found4].filter((identity5) => !exclude?.has(identity5));
         return sorted6.sort(compare);
       }
       /**
@@ -17240,9 +17243,9 @@ var init_packages = __esm({
        * not hold. Scanned once per identity.
        */
       opaque(identities) {
-        return identities.some((identity4) => {
-          const location2 = this.#locations.get(identity4);
-          return location2 !== void 0 && this.scans.opaque(this.#scanId(identity4), join25(this.dir, location2));
+        return identities.some((identity5) => {
+          const location2 = this.#locations.get(identity5);
+          return location2 !== void 0 && this.scans.opaque(this.#scanId(identity5), join25(this.dir, location2));
         });
       }
       /** A worktree-relative directory relative to the install, or `null` when outside it. */
@@ -17279,13 +17282,13 @@ var init_packages = __esm({
             identities.push(`workspace:${location2}`);
             continue;
           }
-          const identity4 = identityOf(location2, entry4);
-          if (this.scans.typesOnly(this.#scanId(identity4), join25(this.dir, location2))) {
+          const identity5 = identityOf(location2, entry4);
+          if (this.scans.typesOnly(this.#scanId(identity5), join25(this.dir, location2))) {
             identities.push(`${location2}@types-only`);
             continue;
           }
-          identities.push(identity4);
-          this.#locations.set(identity4, location2);
+          identities.push(identity5);
+          this.#locations.set(identity5, location2);
           for (const field of EDGES) {
             const names9 = entry4[field];
             if (!isRecord(names9)) continue;
@@ -17300,8 +17303,8 @@ var init_packages = __esm({
         return identities;
       }
       /** An identity is unique within one install; the install's directory makes it unique across. */
-      #scanId(identity4) {
-        return `${this.dir}\0${identity4}`;
+      #scanId(identity5) {
+        return `${this.dir}\0${identity5}`;
       }
     };
     WHOLE = { manager: null, stale: null, text: null, graph: null };
@@ -17580,9 +17583,9 @@ var init_pnpm_graph = __esm({
           }
         }
         for (const id of starts) {
-          for (const identity4 of this.#closure(id)) found4.add(identity4);
+          for (const identity5 of this.#closure(id)) found4.add(identity5);
         }
-        return [...found4].filter((identity4) => !exclude?.has(identity4)).sort(compare);
+        return [...found4].filter((identity5) => !exclude?.has(identity5)).sort(compare);
       }
       /**
        * Whether one of `identities`, as `identities()` returned them, is a
@@ -17591,10 +17594,10 @@ var init_pnpm_graph = __esm({
        * `cluster` (task 001-109). Scanned once per identity.
        */
       opaque(identities) {
-        return identities.some((identity4) => {
-          if (identity4.startsWith("unknown:") || identity4.startsWith("nointegrity:")) return true;
-          const folder = this.#packageFolders.get(identity4);
-          return folder !== void 0 && this.scans.opaque(this.#scanId(identity4), join26(this.dir, folder));
+        return identities.some((identity5) => {
+          if (identity5.startsWith("unknown:") || identity5.startsWith("nointegrity:")) return true;
+          const folder = this.#packageFolders.get(identity5);
+          return folder !== void 0 && this.scans.opaque(this.#scanId(identity5), join26(this.dir, folder));
         });
       }
       /** A worktree-relative directory relative to the install, or `null` when outside it. */
@@ -17691,9 +17694,9 @@ var init_pnpm_graph = __esm({
             identities.push(`${nameOf(id)}@types-only`);
             continue;
           }
-          const identity4 = this.#identity(id);
-          identities.push(identity4);
-          this.#packageFolders.set(identity4, this.#folderOf(id));
+          const identity5 = this.#identity(id);
+          identities.push(identity5);
+          this.#packageFolders.set(identity5, this.#folderOf(id));
           for (const name3 of this.lockfile.snapshots.get(id)?.keys() ?? [])
             stack.push(...this.#walk(this.#fromFolder(id, name3)));
         }
@@ -17701,8 +17704,8 @@ var init_pnpm_graph = __esm({
         return identities;
       }
       /** An identity is unique within one install; the install's directory makes it unique across. */
-      #scanId(identity4) {
-        return `${this.dir}\0${identity4}`;
+      #scanId(identity5) {
+        return `${this.dir}\0${identity5}`;
       }
     };
   }
@@ -22357,7 +22360,7 @@ var init_stop_wait = __esm({
       },
       stored: (value) => value,
       clear: "write",
-      end: { left: "row 005-138" },
+      end: { clears: true },
       registration: {
         at: "opened",
         next: () => CLEAR
@@ -31652,7 +31655,7 @@ function dependencyKeys(installed2, environment) {
   }
   const shared2 = graph.identities(environment.imports);
   const runner = new Set(graph.identities(environment.runner ?? []));
-  if (graph.opaque(shared2.filter((identity4) => !runner.has(identity4)))) {
+  if (graph.opaque(shared2.filter((identity5) => !runner.has(identity5)))) {
     return { environment: fingerprint, of: () => "" };
   }
   const excluded = new Set(shared2);
@@ -61189,7 +61192,7 @@ var init_view_mark = __esm({
       // The value as the writer built it: its bytes are the caller's (review 0.1.712 B2).
       stored: (value) => value,
       clear: "if-present",
-      end: { left: "row 005-138" },
+      end: { clears: true },
       registration: {
         at: "seeded",
         next: ({ mark, at: at2 }) => mark === null ? CLEAR : { mark, at: at2 }
@@ -101885,7 +101888,11 @@ var registeredKeysRow = defineOwnRow({
   name: "registeredKeys",
   key: registeredKeysMetaKey,
   holds: (store, worktreeId, slotName) => Object.hasOwn(read3(store, worktreeId).slots, slotName),
-  end: { left: "row 005-138" },
+  forget: forgetRegisteredKeys,
+  end: {
+    park: "kept-beside",
+    why: "kept beside registeredLeft at a drop so a resumed session keeps its key snapshot; forgotten at the 12 hour expiry"
+  },
   registration: { at: "take-up" },
   tell: { as: "outside", writer: "registration take-up" }
 });
@@ -101911,6 +101918,43 @@ function read3(store, worktreeId) {
   } catch {
     return EMPTY;
   }
+}
+var identity2 = (keys) => JSON.stringify(Object.entries(keys).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+function packSnapshots(named5) {
+  const snapshots = [];
+  const indexOf = /* @__PURE__ */ new Map();
+  const slots2 = {};
+  for (const [at2, keys] of named5) {
+    const id = identity2(keys);
+    let index = indexOf.get(id);
+    if (index === void 0) {
+      index = snapshots.push(keys) - 1;
+      indexOf.set(id, index);
+    }
+    slots2[at2] = index;
+  }
+  return { snapshots, slots: slots2 };
+}
+function forgetRegisteredKeys(store, worktreeId, slotName) {
+  const key3 = registeredKeysMetaKey(worktreeId);
+  const raw = store.meta.get(key3);
+  if (raw === null) return;
+  let parsed5;
+  try {
+    parsed5 = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (!isRecord(parsed5) || !Array.isArray(parsed5.snapshots) || !isRecord(parsed5.slots)) return;
+  if (!Object.hasOwn(parsed5.slots, slotName)) return;
+  const snapshotsIn = parsed5.snapshots.map(toKeys);
+  const named5 = /* @__PURE__ */ new Map();
+  for (const [at2, index] of Object.entries(parsed5.slots)) {
+    if (at2 === slotName) continue;
+    const keys = typeof index === "number" ? snapshotsIn[index] : void 0;
+    if (keys !== void 0) named5.set(at2, keys);
+  }
+  store.meta.set(key3, JSON.stringify(packSnapshots(named5)));
 }
 
 // src/core/delivery/registered.ts
@@ -101949,7 +101993,7 @@ var registeredRow = defineRow({
   clear: "if-present",
   end: {
     park: "moved-into",
-    why: "park moves it into registeredLeft at a drop; left at the 12 hour expiry until row 005-138"
+    why: "park moves it into registeredLeft at a drop; kept at the 12 hour expiry: the Stop of a session that comes back reads it before it registers again (src/harness/shared/stop.ts readTree, no-edit.ts); the next registration of that session rewrites it, and the next write of the row by another session drops it"
   },
   registration: { at: "take-up" },
   tell: { as: "outside", writer: "registration take-up" }
@@ -104490,11 +104534,11 @@ function testFileFrames(store, worktreeId) {
   const keys = readFailureKeys(store, worktreeId);
   const rows = /* @__PURE__ */ new Map();
   return (check3, location2) => {
-    const identity4 = checkIdentity(check3);
-    const key3 = keys.get(identity4);
+    const identity5 = checkIdentity(check3);
+    const key3 = keys.get(identity5);
     if (key3 === void 0 || location2 === null) return void 0;
     if (!rows.has(key3)) rows.set(key3, store.results.byKey(key3, 0));
-    const row2 = rows.get(key3)?.find((r) => r.outcome === "fail" && checkIdentity(r.check) === identity4);
+    const row2 = rows.get(key3)?.find((r) => r.outcome === "fail" && checkIdentity(r.check) === identity5);
     const thrown2 = row2?.errors[0]?.location ?? null;
     if (row2 === void 0 || thrown2 === null || !samePosition(thrown2, location2)) return void 0;
     return testFileFrame(check3, row2.errors) ?? void 0;
@@ -105804,8 +105848,8 @@ function newestFirst2(entries3) {
   return entries3.toReversed().sort((a, b) => b.provenance.recordedAt - a.provenance.recordedAt);
 }
 function replacedOfCheck(store, check3, worktreeRoots, kept6) {
-  const identity4 = checkIdentity(check3);
-  return kept6.filter((failure2) => checkIdentity(failure2.check) === identity4).map((failure2) => ({
+  const identity5 = checkIdentity(check3);
+  return kept6.filter((failure2) => checkIdentity(failure2.check) === identity5).map((failure2) => ({
     failure: failure2,
     worktreeRoot: worktreeRoots[failure2.provenance.worktreeId] ?? null,
     logDir: store.runs.get(failure2.provenance.runId)?.logDir ?? null,
@@ -106003,8 +106047,8 @@ function readWhy(cwd, query, options = {}) {
   });
 }
 function known(store, worktreeId, check3, kept6, focused) {
-  const identity4 = checkIdentity(check3);
-  return store.knownStates.get(worktreeId, check3) !== null || store.transitions.history(worktreeId, check3).length > 0 || store.results.listForCheck(check3, 1).length > 0 || kept6.some((e) => checkIdentity(e.check) === identity4) || focused.some((c) => checkIdentity(c) === identity4);
+  const identity5 = checkIdentity(check3);
+  return store.knownStates.get(worktreeId, check3) !== null || store.transitions.history(worktreeId, check3).length > 0 || store.results.listForCheck(check3, 1).length > 0 || kept6.some((e) => checkIdentity(e.check) === identity5) || focused.some((c) => checkIdentity(c) === identity5);
 }
 function resolve11(store, worktreeId, query, kept6, focused) {
   const named5 = firstOfEachCheck(
@@ -106513,7 +106557,6 @@ init_text();
 
 // src/core/delivery/slow-told.ts
 init_store();
-init_io();
 init_row();
 function slowToldMetaKey(worktreeId) {
   return worktreeMetaKey("slowTierTold", worktreeId);
@@ -106566,7 +106609,7 @@ var groupTiersToldRow = defineRow({
   parse: (stored4) => typeof stored4 === "string" ? stored4 : null,
   stored: (value) => value,
   clear: "write",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "headed",
     next: ({ header: header2 }) => groupTiersState(header2.groupTiers) ?? CLEAR
@@ -118473,7 +118516,7 @@ async function changedFunctions(cwd, ref3, policy) {
   for (const [path, now] of heads) {
     counted4.push({ path, blob: now.blob, functions: now.functions });
     const edited = new Set(
-      bases4.get(path)?.functions.filter((f) => !atHead.has(f.bodyHash)).map(identity2)
+      bases4.get(path)?.functions.filter((f) => !atHead.has(f.bodyHash)).map(identity3)
     );
     const unjudged = [];
     skipped3.set(path, unjudged);
@@ -118482,7 +118525,7 @@ async function changedFunctions(cwd, ref3, policy) {
         unjudged.push(count5);
         continue;
       }
-      const change4 = edited.has(identity2(count5)) ? "edited" : "added";
+      const change4 = edited.has(identity3(count5)) ? "edited" : "added";
       const into = now.errors.some((e) => overlaps(count5.range, e)) ? inErrors : functions;
       into.push({ path, blob: now.blob, change: change4, count: count5 });
     }
@@ -118562,7 +118605,7 @@ async function countAtHead(file, language, format2, maxFileBytes) {
     throw error;
   }
 }
-function identity2(f) {
+function identity3(f) {
   return `${f.qualifiedName}\0${f.occurrence}`;
 }
 function bodies(counts) {
@@ -120392,8 +120435,8 @@ var Expectations = class {
     const files6 = /* @__PURE__ */ new Map();
     for (const [ref3, key3] of keyed) {
       const paths2 = keys.stabilityPaths(ref3);
-      const identity4 = runtime === void 0 ? {} : { runtimeIdentity: runtime.identity(ref3) };
-      files6.set(testFileId(ref3), { ref: ref3, key: key3, paths: paths2, ...identity4 });
+      const identity5 = runtime === void 0 ? {} : { runtimeIdentity: runtime.identity(ref3) };
+      files6.set(testFileId(ref3), { ref: ref3, key: key3, paths: paths2, ...identity5 });
     }
     if (files6.size === 0) return;
     const paths = new Set([...files6.values()].flatMap((f) => f.paths));
@@ -125226,9 +125269,9 @@ function hookHash(event2, matcher5, handler) {
   if (limit !== void 0 && limit !== DEFAULT_CONTEXT_LIMIT) {
     normalized.additionalContextLimit = limit;
   }
-  const identity4 = { event_name: eventLabel(event2), hooks: [normalized] };
-  if (matcher5 !== void 0 && !NO_MATCHER.has(event2)) identity4.matcher = matcher5;
-  const digest2 = createHash31("sha256").update(JSON.stringify(canonical(identity4))).digest("hex");
+  const identity5 = { event_name: eventLabel(event2), hooks: [normalized] };
+  if (matcher5 !== void 0 && !NO_MATCHER.has(event2)) identity5.matcher = matcher5;
+  const digest2 = createHash31("sha256").update(JSON.stringify(canonical(identity5))).digest("hex");
   return `sha256:${digest2}`;
 }
 function hookHashes(file, keySource) {
@@ -126346,13 +126389,13 @@ function pathState(path) {
     return isMissing(error) ? "removed" : "unknown";
   }
 }
-async function removeCommitFolder(identity4, note) {
+async function removeCommitFolder(identity5, note) {
   try {
-    return await clearFolder(identity4, note);
+    return await clearFolder(identity5, note);
   } catch (error) {
     const text3 = error instanceof Error ? error.message : String(error);
-    note?.(`squeal: could not remove ${identity4.tree}: ${text3}`);
-    return pathState(identity4.tree);
+    note?.(`squeal: could not remove ${identity5.tree}: ${text3}`);
+    return pathState(identity5.tree);
   }
 }
 async function clearFolder({ tree, folder, marker: marker2 }, note) {
@@ -126535,9 +126578,9 @@ async function manifestOf3(tree) {
 // src/core/checkout/commit-setup.ts
 var COMMIT_INSTALL_TIMEOUT_MS = 3e5;
 async function installCommitWorktree(tree, options = {}) {
-  const identity4 = commitIdentity(tree);
-  if (identity4 === null) return `${tree} is not a commit worktree Squeal made`;
-  const { folder } = identity4;
+  const identity5 = commitIdentity(tree);
+  if (identity5 === null) return `${tree} is not a commit worktree Squeal made`;
+  const { folder } = identity5;
   const timeoutMs = options.timeoutMs ?? COMMIT_INSTALL_TIMEOUT_MS;
   const lock2 = await awaitDaemonLock(join117(folder, "install.lock"), {
     timeoutMs: options.lockWaitMs ?? timeoutMs + CHECKOUT_LOCK_WAIT_MS,
@@ -126553,7 +126596,7 @@ async function installCommitWorktree(tree, options = {}) {
       }
     };
     const install = options.install ?? ((t, s) => installCheckout(t, { timeoutMs, started: s }));
-    const result = await install(identity4.tree, started2);
+    const result = await install(identity5.tree, started2);
     if (!result.ok) return `the install in ${tree} failed: ${result.command}: ${result.reason}`;
     const marker2 = readMarker(folder);
     if (marker2 !== null) writeMarker(folder, { ...marker2, installed: true });
@@ -126563,15 +126606,15 @@ async function installCommitWorktree(tree, options = {}) {
   }
 }
 function ownedByStart(tree, pid) {
-  const identity4 = commitIdentity(tree);
-  if (identity4 === null || identity4.marker.daemon !== void 0) return false;
-  writeMarker(identity4.folder, { ...identity4.marker, owner: leaseProcess(pid) });
+  const identity5 = commitIdentity(tree);
+  if (identity5 === null || identity5.marker.daemon !== void 0) return false;
+  writeMarker(identity5.folder, { ...identity5.marker, owner: leaseProcess(pid) });
   return true;
 }
 async function commitTreeChange(tree) {
-  const identity4 = commitIdentity(tree);
-  if (identity4 === null) return null;
-  return checkoutChange(identity4.tree, identity4.tree, identity4.marker.commit);
+  const identity5 = commitIdentity(tree);
+  if (identity5 === null) return null;
+  return checkoutChange(identity5.tree, identity5.tree, identity5.marker.commit);
 }
 
 // src/core/checkout/commit-worktree.ts
@@ -126697,15 +126740,15 @@ function registered(cacheRoot) {
   for (const name3 of registrations(dir2)) {
     const path = join119(dir2, name3);
     const folder = folderOf2(path);
-    const identity4 = folder === null ? null : commitIdentity(join119(folder, "tree"));
-    if (identity4 === null) {
+    const identity5 = folder === null ? null : commitIdentity(join119(folder, "tree"));
+    if (identity5 === null) {
       rmSync29(path, { force: true });
       continue;
     }
-    const { marker: marker2 } = identity4;
+    const { marker: marker2 } = identity5;
     listed15.push({
-      folder: identity4.folder,
-      tree: identity4.tree,
+      folder: identity5.folder,
+      tree: identity5.tree,
       marker: marker2,
       owner: ownerState(marker2)
     });
@@ -126864,15 +126907,15 @@ async function installOnce(worktree, options) {
   throw new Error(`squeal: ${failed7}`);
 }
 function readCommitWorktree(root) {
-  const identity4 = commitIdentity(root);
-  if (identity4 === null) return null;
-  const { commit, fingerprint, commonDir, createdAt, daemon } = identity4.marker;
+  const identity5 = commitIdentity(root);
+  if (identity5 === null) return null;
+  const { commit, fingerprint, commonDir, createdAt, daemon } = identity5.marker;
   return { commit, fingerprint, commonDir, createdAt, ...daemon === void 0 ? {} : { daemon } };
 }
 function claimCommitWorktree(tree) {
-  const identity4 = commitIdentity(tree);
-  if (identity4 === null) throw new Error(`squeal: ${tree} is not a commit worktree`);
-  writeMarker(identity4.folder, { ...identity4.marker, daemon: leaseProcess() });
+  const identity5 = commitIdentity(tree);
+  if (identity5 === null) throw new Error(`squeal: ${tree} is not a commit worktree`);
+  writeMarker(identity5.folder, { ...identity5.marker, daemon: leaseProcess() });
 }
 async function removeCommitWorktree(tree, options = {}) {
   const before5 = pathState(tree);
@@ -126886,14 +126929,14 @@ async function removeCommitWorktree(tree, options = {}) {
     return await withCheckoutLock(
       first2.marker.commonDir,
       async () => {
-        const identity4 = commitIdentity(tree);
-        if (identity4 === null || identity4.folder !== first2.folder) return pathState(tree);
-        const owner2 = ownerOf2(identity4.marker);
+        const identity5 = commitIdentity(tree);
+        if (identity5 === null || identity5.folder !== first2.folder) return pathState(tree);
+        const owner2 = ownerOf2(identity5.marker);
         if (owner2.pid !== process.pid && leaseProcessAlive(owner2) === true) {
           options.note?.(`squeal: kept ${tree}: pid ${owner2.pid} owns it now`);
           return "kept";
         }
-        return removeCommitFolder(identity4, options.note);
+        return removeCommitFolder(identity5, options.note);
       },
       options.lockWaitMs
     );
@@ -128253,7 +128296,7 @@ function answer2(socket, response) {
 function prepareFrontDesk(worker = null) {
   const script2 = worker?.script ?? frontDeskScript(new URL(import.meta.url));
   if (script2 === null) {
-    return { open: (identity4, events) => inThread(identity4, guarded2(events)), discard: () => {
+    return { open: (identity5, events) => inThread(identity5, guarded2(events)), discard: () => {
     } };
   }
   const execArgv = worker?.execArgv;
@@ -128266,11 +128309,11 @@ function started(worker) {
   worker.on("error", onError);
   worker.on("exit", onExit);
   return {
-    open: (identity4, events) => {
+    open: (identity5, events) => {
       worker.off("error", onError);
       worker.off("exit", onExit);
       if (early[0] !== void 0) return Promise.reject(early[0]);
-      return inWorker(worker, identity4, guarded2(events));
+      return inWorker(worker, identity5, guarded2(events));
     },
     discard: () => void worker.terminate()
   };
@@ -128317,7 +128360,7 @@ function guarded2(events) {
   }
   return out2;
 }
-async function inWorker(worker, identity4, events) {
+async function inWorker(worker, identity5, events) {
   const post = (message4) => worker.postMessage(message4);
   const handleCall = rpcServer(events, events, post);
   let listening2 = false;
@@ -128348,7 +128391,7 @@ async function inWorker(worker, identity4, events) {
     };
     worker.on("error", died);
     worker.on("exit", (code) => died(new Error(`socket worker exited with code ${code}`)));
-    post({ type: "bind", identity: identity4 });
+    post({ type: "bind", identity: identity5 });
   });
   try {
     await listen;
@@ -128372,7 +128415,7 @@ async function inWorker(worker, identity4, events) {
     }
   };
 }
-async function inThread(identity4, events) {
+async function inThread(identity5, events) {
   let phase = "starting";
   const steps = new MainSteps();
   const {
@@ -128385,21 +128428,21 @@ async function inThread(identity4, events) {
     onError: _onError,
     ...common
   } = events;
-  const commitDesk = identity4.commit === true && commitAsk !== void 0 ? new CommitDesk(commitAsk, commitAsk) : null;
-  const store = identity4.storeSchema === void 0 ? {} : {
-    ...requestWrite === void 0 ? {} : { requestWrite, storeSchema: identity4.storeSchema },
-    ...requestImport === void 0 ? {} : { requestImport, storeSchema: identity4.storeSchema },
-    ...requestKeep === void 0 ? {} : { requestKeep, storeSchema: identity4.storeSchema }
+  const commitDesk = identity5.commit === true && commitAsk !== void 0 ? new CommitDesk(commitAsk, commitAsk) : null;
+  const store = identity5.storeSchema === void 0 ? {} : {
+    ...requestWrite === void 0 ? {} : { requestWrite, storeSchema: identity5.storeSchema },
+    ...requestImport === void 0 ? {} : { requestImport, storeSchema: identity5.storeSchema },
+    ...requestKeep === void 0 ? {} : { requestKeep, storeSchema: identity5.storeSchema }
   };
   const server = await createDaemonServer(
-    identity4.socketPath,
+    identity5.socketPath,
     createHandlers({
       ...common,
-      worktreeId: identity4.worktreeId,
-      root: identity4.root,
-      squealVersion: identity4.squealVersion,
-      startedAt: identity4.startedAt,
-      token: identity4.token,
+      worktreeId: identity5.worktreeId,
+      root: identity5.root,
+      squealVersion: identity5.squealVersion,
+      startedAt: identity5.startedAt,
+      token: identity5.token,
       phase: () => phase,
       mainStep: () => steps.current(),
       ...commitDesk === null ? {} : { commitDesk },
@@ -129117,7 +129160,6 @@ init_store3();
 init_policy2();
 init_groups();
 init_store();
-init_io();
 init_row();
 function commitToldMetaKey(worktreeId) {
   return worktreeMetaKey("commitTold", worktreeId);
@@ -129128,7 +129170,7 @@ var commitToldRow = defineRow({
   parse: (stored4) => typeof stored4 === "string" ? stored4 : null,
   stored: (value) => value,
   clear: "if-present",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "headed",
     next: ({ store, consumer, header: header2 }) => header2.commitLine === void 0 ? KEEP : toldId(store, consumer.worktreeId, header2.commitLine)
@@ -129178,7 +129220,6 @@ var consumerVersionRow = defineRow({
 // src/core/delivery/counts-owed.ts
 init_policy2();
 init_store();
-init_io();
 init_row();
 function countsOwedMetaKey(worktreeId) {
   return worktreeMetaKey("countsOwed", worktreeId);
@@ -129367,7 +129408,7 @@ var registrationOwedRow = defineRow({
   parse: (stored4) => isRecord(stored4) && typeof stored4.primer === "boolean" ? { primer: stored4.primer } : null,
   stored: (value) => value,
   clear: "if-present",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "opened",
     next: ({ options }) => options.owesText === void 0 ? CLEAR : { primer: options.owesText.primer }
@@ -129388,8 +129429,11 @@ var testCommandDeniedRow = defineRow({
   parse: (stored4) => typeof stored4 === "number" ? stored4 : null,
   stored: (value) => value,
   clear: "if-present",
-  end: { left: "row 005-138" },
-  registration: { kept: "a deny holds until the session ends" },
+  end: { clears: true },
+  registration: {
+    at: "opened",
+    next: (o) => o.options.atStart === true ? CLEAR : KEEP
+  },
   tell: { as: "outside", writer: "the hook before a tool call" }
 });
 
@@ -129492,7 +129536,13 @@ function isSlotRow2(row2) {
 function endRows(at2, rows = SESSION_ROWS) {
   const { store, consumer } = at2;
   for (const row2 of rows) {
-    if (!isSlotRow2(row2) || !("clears" in row2.end)) continue;
+    if (!isSlotRow2(row2)) {
+      if (at2.kind === "expire" && "park" in row2.end && row2.end.park === "kept-beside") {
+        forgetOwnRow(store, consumer, row2);
+      }
+      continue;
+    }
+    if (!("clears" in row2.end)) continue;
     writeRow(store, consumer, row2, CLEAR);
     for (const companion of rows) {
       if (isSlotRow2(companion) && "with" in companion.end && companion.end.with === row2.name) {
@@ -133161,10 +133211,10 @@ ${USAGE5}`);
   let childSet = Promise.resolve();
   const ended2 = await run8(parsed5.command, cwd, (child) => {
     if (root === null || held4 === null) return;
-    const identity4 = child.pid === void 0 ? null : processIdentity(child.pid);
+    const identity5 = child.pid === void 0 ? null : processIdentity(child.pid);
     childSet = withStore(
       root,
-      (store, id) => setCommandHoldChild(store, id, held4.token, identity4),
+      (store, id) => setCommandHoldChild(store, id, held4.token, identity5),
       bound
     ).then((set) => {
       if (!("not" in set)) return;
@@ -136302,7 +136352,7 @@ function marksOf2(pid, token2) {
   const foreign3 = entries3.filter(
     (entry4) => entry4.pgrp === group && entry4.pid !== pid && !descends(entry4)
   );
-  return { pid, token: token2, group, foreign: new Set(foreign3.map(identity3)) };
+  return { pid, token: token2, group, foreign: new Set(foreign3.map(identity4)) };
 }
 function processes2() {
   return readdirSync51("/proc").flatMap((name3) => {
@@ -136310,7 +136360,7 @@ function processes2() {
     return entry4 === null ? [] : [entry4];
   });
 }
-function identity3({ pid, start: start2 }) {
+function identity4({ pid, start: start2 }) {
   return `${pid}:${start2}`;
 }
 async function leftovers(marks2, self = process.pid) {
@@ -136330,7 +136380,7 @@ async function leftovers(marks2, self = process.pid) {
 }
 function ofForeign(entry4, foreign3, byPid) {
   for (let at2 = entry4, hops = 0; at2 !== void 0 && hops < 64; hops++) {
-    if (foreign3.has(identity3(at2))) return true;
+    if (foreign3.has(identity4(at2))) return true;
     at2 = byPid.get(at2.ppid);
   }
   return false;

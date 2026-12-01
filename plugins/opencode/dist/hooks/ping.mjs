@@ -2558,7 +2558,7 @@ var stopWaitRow = defineRow({
   },
   stored: (value) => value,
   clear: "write",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "opened",
     next: () => CLEAR
@@ -2606,7 +2606,11 @@ var registeredKeysRow = defineOwnRow({
   name: "registeredKeys",
   key: registeredKeysMetaKey,
   holds: (store, worktreeId, slotName) => Object.hasOwn(read(store, worktreeId).slots, slotName),
-  end: { left: "row 005-138" },
+  forget: forgetRegisteredKeys,
+  end: {
+    park: "kept-beside",
+    why: "kept beside registeredLeft at a drop so a resumed session keeps its key snapshot; forgotten at the 12 hour expiry"
+  },
   registration: { at: "take-up" },
   tell: { as: "outside", writer: "registration take-up" }
 });
@@ -2632,6 +2636,43 @@ function read(store, worktreeId) {
   } catch {
     return EMPTY;
   }
+}
+var identity = (keys) => JSON.stringify(Object.entries(keys).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+function packSnapshots(named2) {
+  const snapshots = [];
+  const indexOf = /* @__PURE__ */ new Map();
+  const slots2 = {};
+  for (const [at, keys] of named2) {
+    const id = identity(keys);
+    let index = indexOf.get(id);
+    if (index === void 0) {
+      index = snapshots.push(keys) - 1;
+      indexOf.set(id, index);
+    }
+    slots2[at] = index;
+  }
+  return { snapshots, slots: slots2 };
+}
+function forgetRegisteredKeys(store, worktreeId, slotName) {
+  const key = registeredKeysMetaKey(worktreeId);
+  const raw = store.meta.get(key);
+  if (raw === null) return;
+  let parsed2;
+  try {
+    parsed2 = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (!isRecord(parsed2) || !Array.isArray(parsed2.snapshots) || !isRecord(parsed2.slots)) return;
+  if (!Object.hasOwn(parsed2.slots, slotName)) return;
+  const snapshotsIn = parsed2.snapshots.map(toKeys);
+  const named2 = /* @__PURE__ */ new Map();
+  for (const [at, index] of Object.entries(parsed2.slots)) {
+    if (at === slotName) continue;
+    const keys = typeof index === "number" ? snapshotsIn[index] : void 0;
+    if (keys !== void 0) named2.set(at, keys);
+  }
+  store.meta.set(key, JSON.stringify(packSnapshots(named2)));
 }
 
 // src/core/delivery/registered.ts
@@ -2664,7 +2705,7 @@ var registeredRow = defineRow({
   clear: "if-present",
   end: {
     park: "moved-into",
-    why: "park moves it into registeredLeft at a drop; left at the 12 hour expiry until row 005-138"
+    why: "park moves it into registeredLeft at a drop; kept at the 12 hour expiry: the Stop of a session that comes back reads it before it registers again (src/harness/shared/stop.ts readTree, no-edit.ts); the next registration of that session rewrites it, and the next write of the row by another session drops it"
   },
   registration: { at: "take-up" },
   tell: { as: "outside", writer: "registration take-up" }
@@ -3794,7 +3835,7 @@ var commitToldRow = defineRow({
   parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
   stored: (value) => value,
   clear: "if-present",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "headed",
     next: ({ store, consumer, header }) => header.commitLine === void 0 ? KEEP : toldId(store, consumer.worktreeId, header.commitLine)
@@ -4069,7 +4110,7 @@ var registrationOwedRow = defineRow({
   parse: (stored3) => isRecord(stored3) && typeof stored3.primer === "boolean" ? { primer: stored3.primer } : null,
   stored: (value) => value,
   clear: "if-present",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "opened",
     next: ({ options }) => options.owesText === void 0 ? CLEAR : { primer: options.owesText.primer }
@@ -4129,7 +4170,7 @@ var groupTiersToldRow = defineRow({
   parse: (stored3) => typeof stored3 === "string" ? stored3 : null,
   stored: (value) => value,
   clear: "write",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "headed",
     next: ({ header }) => groupTiersState(header.groupTiers) ?? CLEAR
@@ -4177,8 +4218,11 @@ var testCommandDeniedRow = defineRow({
   parse: (stored3) => typeof stored3 === "number" ? stored3 : null,
   stored: (value) => value,
   clear: "if-present",
-  end: { left: "row 005-138" },
-  registration: { kept: "a deny holds until the session ends" },
+  end: { clears: true },
+  registration: {
+    at: "opened",
+    next: (o) => o.options.atStart === true ? CLEAR : KEEP
+  },
   tell: { as: "outside", writer: "the hook before a tool call" }
 });
 
@@ -4193,7 +4237,7 @@ var viewMarkRow = defineRow({
   // The value as the writer built it: its bytes are the caller's (review 0.1.712 B2).
   stored: (value) => value,
   clear: "if-present",
-  end: { left: "row 005-138" },
+  end: { clears: true },
   registration: {
     at: "seeded",
     next: ({ mark, at }) => mark === null ? CLEAR : { mark, at }
