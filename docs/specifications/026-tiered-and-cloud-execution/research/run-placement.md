@@ -1,0 +1,178 @@
+# Run placement: one module decides where a background run goes
+
+Design for card 1 of the architecture review of 2026-11-30 (`specifications/011-core/research/architecture-review-2026-11-30.md`), lane A, coordinator b5be8b17. Recounted on main at `a9d8389ee2` (0.1.699) on 2026-12-01 by one read-only explorer, after cards 2 and 5 landed; three read-only designers then drew the module three ways and the coordinator picked. Nothing was run. Terms: `GLOSSARY.md` (Run placement, Run host, Run grant; Not-run reason, Admission), module, interface, seam, adapter, depth and locality as in the `codebase-design` skill. Rows 026-79 to 026-87; proposed rows 026-88 to 026-92.
+
+The human, 2026-11-30 (task 8e9f68fe): implement all Strong cards. The choices below are the coordinator's, each with its reason. The card is a restructuring: what a user or an agent reads does not change, except the one defect the card names (a run that comes back to this machine waits for CPU without the wait row status reads; row 026-86).
+
+## Problem
+
+A tier the scheduler admitted goes to `runner.run`. When a remote is configured, that call reaches the remote lane (`src/core/runner-host/remote/lane.ts`), a runner adapter that decides alone, inside `run()`, where the tier runs and what happens when the first choice fails. The scheduler sees only the report.
+
+Recount at `a9d8389ee2` (file:line as read there):
+
+| Fact | Count |
+|---|---|
+| `lane.ts` lines; `RemoteLaneOptions` members | 1,463; 36 |
+| `daemon-lane.ts`, `pool-router.ts`, `admission.ts` lines | 791, 697, 318 |
+| Modules one background run passes, scheduler to machine | 24 |
+| Rules that run a tier again (proof retry `:692-702`, late grant `LATE_RUNS` `:303`, reconnect once `:1145-1159`, backoff `:459-474`, the remote admission poll `admission.ts:219-240`) | 5, plus the compare resend and the install, each once |
+| `whenLost` compared | 10 times in `lane.ts`, 12 on the path |
+| Sites that run files here instead (`instead` `:1075`, `kept` `:1205-1212`, `lostTier` `:1168`, planning) | 4 |
+| Waits for permits (the scheduler's look `capacity.ts:101`, `TierPermits.back` `local-permits.ts:58-70`, `remoteAdmission` `admission.ts:219-240`) | 3; only the first writes the wait row status reads |
+| Places that build a "not run" report or error on the path | 12 call sites of four helpers, and `kept` joins the sentence by hand (`lane.ts:1217-1225`) |
+| Readers that decide from the remote's summary line or a lane note's text | 9 (`cli/remote-outage-text.ts` `SUMMARY_STATE`, `PLANNING_REMOTE`, `laneNoteOutage`, `nextCheckOf` in `summary.ts`, three regexes and two prefix reads in `status/remote-status.ts`) |
+| `new Proxy(` on the path; `close` overwritten | 2 (`pool-router.ts:473-483` with a hand-kept list of 11 member names, `daemon-lane.ts:555-565`); 2 |
+| Commits to the four files in the week of 2026-11-23; fixes | 47; 27 |
+| Test files that run the real lane; tests | 44; about 286 |
+
+What the card's text gets wrong today: its line numbers moved by a few lines; `whenLost` is compared 10 times in `lane.ts` (11 with planning); the retry rules are five, not four; the ran-here `Proxy` is not on the remote path; the chain is 24 modules by this count, not 16; since card 2 the report carries a typed `notRun`, so "the scheduler sees only the report" is less blind than it was. The remote's state still reaches status only as text.
+
+## Three designs
+
+- **A, the smallest interface.** `createRunPlacement(options).run(files, run)` is `RunnerAdapter["run"]`; a `RunHost` port with a local and a remote adapter returns one of six outcomes; the retry loops stay where they are in the remote adapter and ask placement's table through a callback (`again(cause, done)`), so no promise hop moves; `openGrant` gives one grant that moves between pools with one wait. `withRemoteLane` stays as the composition 44 test files enter through.
+- **B, decisions as data.** A pure `decidePlacement(state, outcome, facts)` over about 32 named rules, driven by one loop (`place.ts`) that performs each step; the retry loops leave the lane and become rows, with an opaque `Resume` value carrying a run's inputs between attempts. Most testable; it moves every attempt behind a driver loop, so every hop between an outcome and its next step changes.
+- **C, the smallest safe steps.** Fallback is regrouped in `lane.ts` and then moved verbatim behind six ports; the summary reaches status as stored facts that carry the line they are of; retries, the grant and the wait loops stay as they are. Every step is a move a reviewer can read; it does not reach "one grant" or "binding as a value", and the lane stays the placer's host.
+
+## Decisions (coordinator b5be8b17, 2026-12-01)
+
+1. **A's interface is the target.** It is the one that hides the policy behind three entry points and leaves the 44 real-lane test files as the behaviour pin, unchanged.
+2. **Retries stay in place and read one table.** B's driver loop is rejected for this card: card 5's row 011-460 failed a review because a unified procedure had two fewer promise hops than the paths it replaced, and B changes hops on every attempt. The limits (`differs: 2`, `late: 3`, `dropped: 1`) become one table in placement, read through `again`; the loops do not move.
+3. **C's stepping for the fallback.** First a regroup inside `lane.ts` that changes no hop (row 026-83), then the move behind the seam (row 026-84). A reviewer reads the second as a move.
+4. **B's rule names are the table test.** Each fallback case is a named row of the test over two fake hosts (`lost-local`, `lost-not-run`, `reconnect-once`, `kept-rerun`, ...), and the two rules nobody wrote down on purpose get names and proposed rows: K11 (a run lost under `local` asks the pool, and a full pool then leaves it not run) and K12 (a third late grant also gets the one reconnect).
+5. **The remote's standing is a stored value that names its line** (C). The value row holds the facts and the line they describe; a reader uses the value only when its line is the summary row's, so a daemon of an earlier release that writes only the line can leave no stale value. One function reads a line without a value, as `storedNotRun` does for card 2. Status prints the same text as today.
+6. **Proof is called by the remote adapter.** The card says "called by placement"; that would put the reply, the proof inputs and a resend on the port. `lane-proof.ts` does not change.
+7. **Placement lives in `src/core/scheduler/placement/`, its types in `src/core/types/placement.ts`**, and imports nothing from `runner-host/`. The remote adapter implements the port.
+8. **Nothing in the card's leave-alone list changes, and nothing spec 029 edits** (`provider.ts`, `machine-share.ts`, `share-lease.ts`, `settings.ts`, `pools.ts`, `providers/**`).
+9. **What this card does not reach, said now:** the number of modules a run passes does not fall (it is 24 or 25 after); `lane.ts` shrinks by what moves out and is split in the last row, the total does not shrink; the four daemon wrappers above the pool router (`track`, `afterEachRun`, `withRunGroups`, `withSlowInstance`) are outside the card's files; the remote machine's own permit wait writes no wait row (it needs a change on the remote side, proposed row 026-91).
+
+## The interface
+
+```ts
+// src/core/scheduler/placement/placement.ts
+export function createRunPlacement(options: PlacementOptions): RunPlacement;
+export interface RunPlacement {
+  /** `RunnerAdapter["run"]`: routed, sent, tried again, brought back or left not run. */
+  run(files: readonly TestFileRef[], run: RunOptions): Promise<RunReport>;
+  state(): { readonly whenLost: WhenLost; readonly notRun: number };
+}
+export interface PlacementOptions {
+  readonly remote: string;
+  readonly here: RunHost;
+  readonly there: RunHost;
+  readonly route: (files, run) => Promise<{ here: readonly TestFileRef[]; there: readonly TestFileRef[] }>;
+  readonly guard: (report: RunReport) => readonly TestFileRef[];
+  readonly pool: PoolBinding;          // whenLost(), full(): read at each use (D20.8)
+  readonly ending: () => boolean;
+  readonly changed: () => void;
+  readonly log: (text: string) => void;
+}
+
+// src/core/types/placement.ts: the seam
+export interface RunHost {
+  readonly name: string;
+  run(files: readonly TestFileRef[], run: HostRun): Promise<HostOutcome>;
+  standing(): HostStanding;
+}
+export interface HostRun extends RunOptions {
+  readonly wait: boolean;
+  /** The retry table: may this cause run again after `done` tries? */
+  readonly again: (cause: "differs" | "late" | "dropped", done: number) => boolean;
+}
+export type HostOutcome =
+  | { kind: "ran"; report: RunReport; kept: (dropped: readonly TestFileRef[]) => void }
+  | { kind: "part"; report: RunReport; kept: (dropped: readonly TestFileRef[]) => void; left: readonly TestFileRef[]; why: string }
+  | { kind: "refused"; why: string }
+  | { kind: "unavailable" }
+  | { kind: "lost"; why: string; files: number; end?: "timed-out"; durationMs?: number; named?: RunReport }
+  | { kind: "cancelled" };
+
+// src/core/scheduler/placement/grant.ts
+export function openGrant(capacity, tier, facts: { gives: boolean; least: number }): RunGrant;
+export interface RunGrant {
+  /** The run's workers at `where`: what it holds elsewhere goes back first, then the one wait. `null`: cancelled. */
+  hold(where: "here" | RemotePermits, ask?: AdmitAsk, cancel?: AbortSignal): Promise<{ workers?: number } | null>;
+  shrinkTo(left: number): void;
+  end(): void;
+}
+```
+
+The signatures are the designers'; a worker adjusts a member where the code demands it and says so in its notes.
+
+**It hides** the policy (when a tier runs here instead, when it is left not run and with which reason), the retry limits, the count of files not run, the order of a mixed tier's parts, the one "not run" builder, and the grant's moves between the local pool and the remote's.
+
+**It leaves outside** connect, sync, compare, backoff and sleep (how one host works: the remote adapter), routing (one function handed in), planning and invalidation (not runs), and the pool walk and slots (`pool-router.ts`).
+
+## Issue 339
+
+A lane that is busy when its machine lease is lost keeps its cached host and goes on sending runs to a machine another worktree now leases; results can be stored as current (`research/issue-339.md`; `share-lease.ts:161-164`, `machine-share.ts:297-307`, `lane.ts:597-614`). No repair is in `src`. This card does not fix it: the fix needs the lease's state exposed by `machine-share.ts`, which the card leaves alone and spec 029 is editing, and it decides what a user sees when a lease is lost, which is the human's (proposed row gh-339).
+
+What the card gives the fix: after row 026-84 a run reaches the remote through one call (`RunHost.run`) and a remote result is kept through one call (`outcome.kept`), both made from one function. An ownership check there is one more `HostStanding` state and reuses the `lost` path. Sync and planning go through `reach` in the remote adapter and need the check there too; invalidations are queued beside it (`lane.ts:1293-1311`). The proposed row gets this pointer.
+
+## Slices and rows (spec 026; approved, the human, 2026-11-30, task 8e9f68fe: implement all Strong cards)
+
+One candidate per slice, reviewed and released before the next slice that shares its files starts.
+
+**Slice 1: a "not run" report is built in one place.**
+
+- **026-79** (card 2's follow-up, on the board): a stored record says "no not-run reason" explicitly.
+- **026-80, one builder on the run path.** `src/core/not-run.ts` gains `withNotRun(report, reason)` (the sentence joined to a failure with `"; "`, the value merged by `mergedNotRun`); the lane's `lostReport`, `kept`, the full-pool and unreachable reports, `admission.ts` `notStarted`, the pool router's unbound report and error, and planning's three use one module, `src/core/scheduler/placement/not-placed.ts`. Done when: `grep -cE 'notRunReport\(|new NotRunError\(|notRunText\(|mergedNotRun\(' src/core/runner-host/remote/*.ts` gives 0 for every file (12 call sites today); a test has one case per cause with today's report written out; no existing test changes.
+
+**Slice 2: the remote's standing is a value.**
+
+- **026-81, written as a value, read by the core's status.** `summary.ts` builds `RemoteFacts` (state, reason, next check, planning remote, dormant, lease wait, no pool free, idle release, bound pool, and `line`); the daemon stores it beside the summary row in the same write; `status/remote-status.ts` reads the value when its `line` is the row's, else `storedFacts(line)`. Done when: the regex and prefix reads of the summary in `remote-status.ts` are in `storedFacts` only; a table test shows, for every line shape the writers can produce, that the line read back equals the facts written; `status` stays within its statement budget (`test/harness/work-per-call.test.ts`, limits not raised); `status --json` is byte-equal.
+- **026-82, the CLI's outage text and the lane notes read values.** `cli/remote-outage-text.ts` takes the facts; a lane note carries `laneDown` as a listing note carries `notRun`. Done when: `SUMMARY_STATE`, `PLANNING_REMOTE`, `nextCheckOf` and the regex of `laneNoteOutage` are reached only for a row or a note without a value; the 14 tests of `test/cli/remote-outage-diagnostics.test.ts` pass unchanged.
+
+**Slice 3: fallback in one place.**
+
+- **026-83, regrouped in the lane.** `instead`, `lostTier`, `kept`, the tail of `remoteTier` and the body of `run` read the lane's state only through three literals (`here`, `there`, `policy`). No hop changes; no test changes. Done when: those five name none of `state`, `why`, `failures`, `notRun`, `remoteRuns`, `opened`, `options.`.
+- **026-84, moved behind the seam.** `createRunPlacement`, the `RunHost` port, the local adapter; the five functions move as they are. Done when: `whenLost ===` in `lane.ts` is at most 1 (the wording of its state line); `test/scheduler/placement/placement.test.ts` has a named row per rule of decision 4 over two fake hosts, and each row fails when its rule is changed; the 44 real-lane test files pass unchanged, none edited or deleted.
+
+**Slice 4: retry limits in one table.**
+
+- **026-85.** The three limits are one value in placement, read through `HostRun.again`; the loops stay in the remote adapter, hop for hop. Done when: `LATE_RUNS` and the literal limits are gone from `lane.ts`; setting each limit to 0 fails a named existing test.
+
+**Slice 5: one grant.**
+
+- **026-86.** `openGrant` replaces `TierPermits`; `admitRun` and `remoteAdmission` become the remote's permit source; one loop waits for permits. The card's named defect, as a second commit: a run that comes back to this machine and waits for CPU writes its lane's wait row, with the words the scheduler's own wait has. Done when: one permit sleep loop in `src` (two today); `TierPermits` appears 0 times in `src`; local permits go back before the remote look and the Git lease starts only after the grant, as today (`test/scheduler/remote-permits.test.ts`, `pool-wait.test.ts`, `test/runner-host/remote/admission-expiry.test.ts` unchanged). If two writers of one lane's wait row can end each other's wait, the second commit is left out and becomes a proposed row.
+
+**Slice 6: no proxy.**
+
+- **026-87.** The pool router's `Proxy` and its hand-kept `ASYNC` list become one object built from `Record<keyof Required<RunnerAdapter>, "sync" | "async">`; the two `close` overwrites become composed `close`s; the `whenLost` getter and `poolFull` become the `PoolBinding` value; `lane.ts` splits into the remote host, the remote run and the composition. Done when: `new Proxy(` under `src/core/runner-host/remote/` is 0; `.close =` in `daemon-lane.ts` is 0; a `RunnerAdapter` member without an entry does not compile.
+
+Order: slices 1 and 2 share only `pool-router.ts` (different functions) and `status/remote-status.ts`; they run one after the other. Slices 3 to 6 each start from the one before.
+
+Stopping points: after any slice the code is no worse than before it. Slice 3's first row alone is neutral (three named literals in one file); it is not landed without the second.
+
+## Counts that must move
+
+| Count | Now | After |
+|---|---|---|
+| "Not run" builder call sites under `remote/` | 12, and one by hand | 0 (026-80) |
+| Readers of the remote's state from text, on a row with a value | 9 | 0 (026-81, 026-82); one reader for rows without |
+| `whenLost ===` in `lane.ts` | 10 | at most 1 (026-84) |
+| Sites that run files here instead, in `lane.ts` | 3 | 0 (026-84) |
+| Retry limits on the run path | 3 literals in 3 places | 1 table (026-85) |
+| Permit sleep loops; waits that write the wait row | 2; 1 of 3 | 1; 2 of 3 (026-86) |
+| `new Proxy(` under `remote/`; `close` overwrites | 2; 2 | 0; 0 (026-87) |
+| A table of outcome by policy at the placement's own interface | 0 | 1 (026-84) |
+| Options a run's placer learns | 36 | 9 (`PlacementOptions`) |
+| Lines changed in the leave-alone modules and in spec 029's files | | 0 |
+
+## Proposed, separate, awaiting the human (`docs/board/proposed/`)
+
+Each read in source code and not run.
+
+- **026-88** planning reads the fallback policy once, when the lane is built (`lane.ts:1316`), where D20.8 says each use: a full pool's `whenFull` may not govern planning calls.
+- **026-89** (K11) a run lost under `whenLost: "local"` asks the pool, and a full pool whose `whenFull` is not `local` then leaves its files not run.
+- **026-90** (K12) a grant that went back three times counts as a loss and then also gets the one reconnect.
+- **026-91** the remote machine's own permit wait is not in status: it logs only (`admission.ts:238`); showing it needs the gate's numbers in the remote's answer.
+- **026-92** a refused remote's outage text can print the `since` of an older note (`cli/remote-outage-text.ts:136`).
+- **gh-339** (already proposed): the pointer above.
+
+Noted, not filed (no effect on a user shown): the degraded disk is parsed from a note's text (`daemon-lane.ts:466`; its writer is `machine-share.ts`, spec 029's); `sameRemote` matches by suffix; `afterEachRun` re-lists runner members without `globalSetups` (`escaped.ts:458-470`); `withDaemonRemoteLane` has no production caller (row 026-q2 covers it).
+
+## Process
+
+Product code in `src/`. Workers: Neon, high effort, one per row. Reviewer per candidate: Sol, high effort, pinned to the candidate's SHA, told to check the counts above, that no existing real-lane test changed, and the hop order where a row says none moves. Benchmark per candidate (`docs/process.md` step 6c): `@scheduler` and the remote cells, the release the candidate starts from against the candidate, on boat.dev. A second failing review on one slice ends that slice; the orchestrator is told what remains.
+
+Lessons applied from card 5 (`specifications/011-core/research/runner-wake.md`, "Row 011-461 dropped"): no row needs a new shape in a module the card leaves alone; no row prunes an existing test; a row that says no hop moves keeps the awaits one for one; the cost in lines is stated before the work.

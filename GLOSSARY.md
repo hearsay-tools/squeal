@@ -214,6 +214,18 @@ _Avoid_: scheduling hints, scheduling answers, optional members
 Why a background run, or a runner call that plans one, did not happen, as one value from a closed set: the remote was not reached, was lost during the run or refused it, its pool is full, no pool is bound, a container target is not available, or the run was cancelled while it waited. The code that knows the reason records it; every sentence about it is written from it in one place, and no reader finds the reason again from a sentence.
 _Avoid_: failure text, outage reason (an outage is some of the reasons), unknown cause (what advances an unknown file, as status names it)
 
+**Run placement**:
+Deciding where one background run goes and what happens when the first choice fails: this machine or the remote, again after a retryable failure, back to this machine, or left not run with a not-run reason. One module on the scheduler's side decides it and holds the run's grant from start to end.
+_Avoid_: routing (the pool router's walk to a pool), dispatch, fallback (one outcome of placement)
+
+**Run host**:
+A place a tier runs, as run placement sees it: this machine or one remote. Each answers a run with an outcome (ran, ran part, refused, unavailable, lost, cancelled) and decides nothing about what comes next.
+_Avoid_: runner host (the process that holds a runner), lane (the remote adapter behind the remote run host)
+
+**Run grant**:
+The permits one background run holds, on this machine's pool or on the remote's, never on both: what it holds in one place goes back before it waits in the other.
+_Avoid_: lease (a machine's or a tier's), admission (the remote side's answer)
+
 **Runner wake**:
 Opening a runner that gets no keying call in the background, because its groups run only on request or because its remote is dormant, when an asker needs it, and running the work it was owed meanwhile. One place decides, for each asker and state, which runners open, what stays owed, and what is answered at once.
 _Avoid_: wake (alone, that is the time a part of the scheduler next looks), catch-up (the owed work a runner wake runs), open (one runner host starting)
