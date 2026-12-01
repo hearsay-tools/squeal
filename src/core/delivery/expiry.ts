@@ -9,25 +9,17 @@ import {
   WAITERLESS_EXPIRY_MS,
 } from "../types/store-records.js";
 import { removeWaiterLock, waiterLockState } from "../waiter-lock/waiter-lock.js";
-import { recordVersion } from "./consumer-version.js";
-import { forgetCounts } from "./counts-owed.js";
-import { editsToPark, forgetEdits } from "./edits.js";
 import {
   harnessGone,
   harnessOf,
   pidNamespace,
   recordedHarnesses,
-  recordHarness,
   sameHarness,
 } from "./harness-process.js";
-import { tellHolds } from "./hold-told.js";
-import { leavingMarks, markLeaving } from "./leaving.js";
-import { tellLiveness, tellRevision } from "./liveness.js";
-import { park } from "./registered.js";
+import { leavingMarks } from "./leaving.js";
+import { departed, expired } from "./session-rows/at-end.js";
+import { endRows } from "./session-rows/end-walk.js";
 import { slot } from "./slots.js";
-import { tellSlowTier } from "./slow-told.js";
-import { writeTurn } from "./turn.js";
-import { recordUncoveredTold, uncoveredTold } from "./uncovered.js";
 
 export interface ExpiryOptions {
   /**
@@ -58,19 +50,19 @@ export function expireConsumers(
   options: ExpiryOptions = {},
 ): readonly Consumer[] {
   // Reviews wave 12, S1: the 12 h backstop cleans up and stamps the departure as every unregister does.
-  const expired = [
+  const removed = [
     ...store.transaction(() => {
       const gone = store.consumers.expire(now - CONSUMER_EXPIRY_MS);
       for (const consumer of gone) {
-        forget(store, consumer);
+        endRows(expired(store, consumer));
         store.meta.set(departedMetaKey(consumer.worktreeId), String(now));
       }
       return gone;
     }),
   ];
   const { locksDir } = options;
-  if (locksDir === undefined) return expired;
-  for (const consumer of expired) removeWaiterLock(locksDir, consumer);
+  if (locksDir === undefined) return removed;
+  for (const consumer of removed) removeWaiterLock(locksDir, consumer);
 
   const cutoff = now - WAITERLESS_EXPIRY_MS;
   for (const { consumer } of store.consumers.idleSince(cutoff)) {
@@ -83,9 +75,9 @@ export function expireConsumers(
     });
     if (!gone) continue;
     removeWaiterLock(locksDir, consumer);
-    expired.push(consumer);
+    removed.push(consumer);
   }
-  return expired;
+  return removed;
 }
 
 export interface HarnessDropOptions {
@@ -172,12 +164,7 @@ export function dropLeft(
  * stamps the worktree's last departure. Call inside a transaction.
  */
 export function drop(store: Store, consumer: Consumer, at: EpochMs): void {
-  park(store, consumer, at, {
-    ...editsToPark(store, consumer),
-    uncovered: uncoveredTold(store, consumer),
-  });
-  store.consumers.unregister(consumer);
-  forget(store, consumer);
+  endRows(departed(store, consumer, at));
   store.meta.set(departedMetaKey(consumer.worktreeId), String(at));
 }
 
@@ -194,25 +181,6 @@ export function departedMetaKey(worktreeId: WorktreeId): string {
 export function lastDeparture(store: Store, worktreeId: WorktreeId): EpochMs | null {
   const at = Number(store.meta.get(departedMetaKey(worktreeId)) ?? Number.NaN);
   return Number.isFinite(at) ? at : null;
-}
-
-/**
- * Drops what an unregistered consumer was told, the paths no test reads
- * among it, its turn state, its harness process, its version, its edit
- * state and its leaving mark, beside its view.
- */
-function forget(store: Store, consumer: Consumer): void {
-  tellLiveness(store, consumer, null);
-  tellRevision(store, consumer, null);
-  tellSlowTier(store, consumer, undefined);
-  forgetCounts(store, consumer);
-  tellHolds(store, consumer, null);
-  writeTurn(store, consumer, null);
-  recordHarness(store, consumer, null);
-  recordVersion(store, consumer, null);
-  forgetEdits(store, consumer);
-  recordUncoveredTold(store, consumer, []);
-  markLeaving(store, consumer, null);
 }
 
 /** `ConsumerRepo.idleSince` for one record. */
