@@ -109,4 +109,3 @@ Spec: `specifications/011-core/spec.md`. Sections referenced as C1 to C14; a 001
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 011-461 a request's wake starts no work itself | approved (the human, 2026-11-30, task 8e9f68fe: implement all Strong cards); planned; after 011-460 | `specifications/011-core/research/runner-wake.md`, decision 4. The module's lock turns are requests the intake takes; the `pump` port goes. The card's named defect (`#wakeKeying` calls `#pump`, ruled out by row 011-322). | `runner-wake*.ts` and `dormant-listing.ts` name no `pump` and no `Mutex`; over every state and request asker the intake takes the catch-up's request and then the asker's, and the module starts no work; the timing difference is in the notes and `status.md`. |

@@ -265,6 +265,23 @@ Proposed, separate, awaiting the human (`docs/board/proposed/`), each read in so
 - **011-465** a narrow run's owed key holds its path list (K7).
 - **011-466** a request for a lint group opens every runner while a baseline is owed (K8).
 - **011-467** the install that ends a wait never launches the dormant listing (K10).
+- **011-468** a request's wake still starts work itself where no later rule would (K1; what row 011-461 was to remove; see "Row 011-461 dropped").
+
+## Row 011-461 dropped (coordinator b5be8b17, 2026-12-01)
+
+Decision 4 and row 011-461 were written before rows 011-459 and 011-460 landed. Read against the landed code (0.1.695, one read-only design pass, nothing run), the row cannot be met as written without one of two things this card rules out, so it is dropped and K1 stays a named row of the table, as K2 to K10 do.
+
+What the code says:
+
+- The request intake has one place for asynchronous work under the lock, a request's plan (`runnerWork.always`), and it runs behind the runner work already queued (`RunnerWork.afterTier`). Its `apply` and `stage` are synchronous, and a stage runs inside the store's transaction. The owed baseline is asynchronous. So the catch-up as a request is a plan that does all the work with a stage that can never run, three times over (the catch-up, the wait for the opened runners, the listing's apply turn).
+- That mapping removes the names `pump` and `Mutex` from the module and not the defect: the pump is called up to five times per request wake where it is called three times today, and the catch-up's lock turn moves behind queued runner work, so a request or a batch that asks for the lock in that window now runs before the catch-up. Review 0.1.695 failed a candidate for one such reordering.
+- It also adds a refusal a caller can see: closed after the request was taken, the queue rejects it (`squeal scheduler: closed`) where the guarded lock turn returns quietly today.
+- The timing difference decision 4 names ("a tier the baseline queued no longer starts before the request is taken") does not follow from it, since the catch-up request's own last rule starts the work.
+- Who would start the work if the module stopped: with runners held, `afterTier`'s own pump, in the same synchronous run; with nothing held, a request asker's own last rule, except when the wake ends unbound or the request throws before that rule; for every other asker (Stop, a named wait, a commit wake, the start, a retry taken, a revision, a commit ask, the lease bind, the listing applied) nobody.
+
+A clean form needs a new intake shape: asynchronous work under the lock with no store write. That changes `request-intake.ts` and the `Request` type, which the card leaves alone, and it moves when a catch-up runs against other requests, which is a behaviour decision. Both are the human's: proposed row 011-468, which also carries the two pump calls that are redundant today (`runner-wake-open.ts`, the in-turn catch-up's and the one just before `afterTier`) and the re-review's note N1.
+
+Card 5's stated result does not depend on this row: the request methods ask the runner wake and then the intake, all ten of them, and `scheduler.ts` holds no wake state. The count "`pump` or `Mutex` in `runner-wake*.ts`: 0" of the table above is not reached.
 
 ## Process
 

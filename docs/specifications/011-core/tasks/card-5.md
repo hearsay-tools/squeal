@@ -50,6 +50,8 @@ Rules for every worker:
 
 ## W3: row `011-461`. Shape: **slice**. Use /worker. Harder row.
 
+**Dropped 2026-12-01, not dispatched** (coordinator b5be8b17): `research/runner-wake.md`, "Row 011-461 dropped". The section below is the brief as written before rows 011-459 and 011-460 landed; its seam does not fit the landed code. What remains is proposed row 011-468.
+
 **Outcome.** A request's wake starts no work itself: the module's lock turns are requests the intake takes, and the module names no `pump` and no `Mutex`.
 
 **Read.** `research/runner-wake.md`: decision 4 and row 011-461; `research/request-intake.md`, "Decisions" 3 and "The pump is opaque to the intake"; `request-intake.ts` whole (read only); `outage-recovery.ts` `outageRecoveryRequest` as the pattern of a request a module takes for itself.
