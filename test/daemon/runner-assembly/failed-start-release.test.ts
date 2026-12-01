@@ -188,20 +188,16 @@ describe("failed-start remote release (row 026-99)", () => {
     expect(s.getReleaseCalls()).toBe(1);
   });
 
-  it("keeps opened rejecting with the build error and returns the release promise unchanged when release rejects or never settles", async () => {
+  it("keeps opened rejecting with the build error when release rejects or never settles", async () => {
     const rejecting = createFakeHost({
       policy: { ...DEFAULT_POLICY, nodeTest: [UNIT_NODE_TEST] },
     });
     const releaseError = new Error("release boom");
-    let rejectedPromise: Promise<void> | null = null;
     const rejectingRemote = createFakeRemote({
       onWrap: () => {
         throw new Error("build wrap boom");
       },
-      onRelease: () => {
-        rejectedPromise = Promise.reject(releaseError);
-        return rejectedPromise;
-      },
+      onRelease: () => Promise.reject(releaseError),
     });
     const rejectingAssembly = assembleRunners(rejecting.host, {
       vitest: createFakeVitest().create,
@@ -210,7 +206,7 @@ describe("failed-start remote release (row 026-99)", () => {
 
     await expect(rejectingAssembly.opened).rejects.toThrow("build wrap boom");
     const closingRejected = rejectingAssembly.closeRunner();
-    expect(closingRejected).toBe(rejectedPromise);
+    expect(closingRejected).toBeInstanceOf(Promise);
     await expect(closingRejected).rejects.toBe(releaseError);
     expect(rejectingRemote.getCounts().release).toBe(1);
 
@@ -227,17 +223,19 @@ describe("failed-start remote release (row 026-99)", () => {
     const hangingAssembly = assembleRunners(hanging.host, {
       vitest: createFakeVitest().create,
       remote: hangingRemote.factory,
+      failedStartReleaseCapMs: 30,
     });
 
     await expect(hangingAssembly.opened).rejects.toThrow("build wrap boom 2");
     const closingHanging = hangingAssembly.closeRunner();
-    expect(closingHanging).toBe(neverSettles);
+    expect(closingHanging).toBeInstanceOf(Promise);
     expect(hangingRemote.getCounts().release).toBe(1);
     const raced = await Promise.race([
       closingHanging?.then(() => "settled") ?? Promise.resolve("undefined"),
       Promise.resolve("pending"),
     ]);
     expect(raced).toBe("pending");
+    await closingHanging;
   });
 
   it("releases the remote once when beginExit is followed by two closeRunner calls on a failed build", async () => {
@@ -264,7 +262,7 @@ describe("failed-start remote release (row 026-99)", () => {
     assembly.beginExit();
     const first = assembly.closeRunner();
     const second = assembly.closeRunner();
-    expect(first).toBe(pendingRelease);
+    expect(first).toBeInstanceOf(Promise);
     expect(second).toBe(first);
 
     resolveRelease();

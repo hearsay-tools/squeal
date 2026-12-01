@@ -55,6 +55,7 @@ export function createAndAdoptRemote(
   adopt: (remote: DaemonRemote | null) => void,
   imports: RemoteImports,
   createRemote?: AssemblyParts["remote"],
+  silenced: () => boolean = () => false,
 ): DaemonRemote | null {
   const { root, worktreeId, store, commonDir } = host.opened;
   const { createDaemonRemote, healsOnRecovery, recordVerifiedMachine } = imports;
@@ -66,41 +67,53 @@ export function createAndAdoptRemote(
     policy: () => host.policy(),
     // Review 0.1.623 B2: the summary line in its own row, which no other note evicts.
     // Spec 026 D23.1 (row 026-52): the bound pool in its own row beside the summary.
-    note: (text, topic) =>
-      topic === REMOTE_SUMMARY_TOPIC
-        ? remoteSummary(host, text)
-        : topic === REMOTE_POOL_TOPIC
-          ? remoteSummary(host, text, "pool")
-          : host.note(text, undefined, undefined, topic),
-    lastNote: (topic) =>
-      topic === REMOTE_SUMMARY_TOPIC
+    // Row 026-99 (wave 35.5): once the failed-start release cap fired, write nothing more.
+    note: (text, topic) => {
+      if (silenced()) return;
+      if (topic === REMOTE_SUMMARY_TOPIC) remoteSummary(host, text);
+      else if (topic === REMOTE_POOL_TOPIC) remoteSummary(host, text, "pool");
+      else host.note(text, undefined, undefined, topic);
+    },
+    lastNote: (topic) => {
+      if (silenced()) return undefined;
+      return topic === REMOTE_SUMMARY_TOPIC
         ? readRemoteSummary(store, worktreeId)
         : topic === REMOTE_POOL_TOPIC
           ? readRemotePool(store, worktreeId)
-          : readDaemonNotes(store, worktreeId).findLast((n) => n.topic === topic)?.text,
-    log: host.log,
+          : readDaemonNotes(store, worktreeId).findLast((n) => n.topic === topic)?.text;
+    },
+    log: (line) => {
+      if (!silenced()) host.log(line);
+    },
     ...(host.options.env === undefined ? {} : { env: host.options.env }),
     // Spec 026 D9 (row 026-13): a proven remote run's records, mapped there, stored as ours.
-    remoteCoverage: (runId, testFile, record) =>
-      host.coverage()?.recordMapped(runId, testFile, record),
+    remoteCoverage: (runId, testFile, record) => {
+      if (!silenced()) host.coverage()?.recordMapped(runId, testFile, record);
+    },
     // Row 026-38 (#304; review 0.1.662 B1): a remote run's proof weighs what its keys keep.
     provenObserved: async (observed) =>
       (await host.scheduler()?.provenObserved?.(observed)) ?? observed.paths,
     // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
     // files left unknown by that outage so they heal automatically.
     onRecovered: () => {
+      if (silenced()) return;
       void host
         .scheduler()
         ?.requeueUnknown?.(healsOnRecovery)
         .then((count) => {
-          if (count > 0) host.log(`remote recovery: re-queued ${count} unknown test file(s)`);
+          if (count > 0 && !silenced()) {
+            host.log(`remote recovery: re-queued ${count} unknown test file(s)`);
+          }
         })
-        .catch((error: unknown) =>
-          host.log(`remote recovery: could not re-queue unknown files: ${message(error)}`),
-        );
+        .catch((error: unknown) => {
+          if (!silenced()) {
+            host.log(`remote recovery: could not re-queue unknown files: ${message(error)}`);
+          }
+        });
     },
     // Spec 026 D26.1 (row 026-65): the machine a remote-key connect verified, for the clone.
     onVerifiedMachine: (pool, machine) => {
+      if (silenced()) return;
       try {
         recordVerifiedMachine(store, pool, machine, host.now());
       } catch (error) {
@@ -108,7 +121,9 @@ export function createAndAdoptRemote(
       }
     },
     // Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one; the owed work runs.
-    onBound: () => runnerGate.remoteBound(),
+    onBound: () => {
+      if (!silenced()) runnerGate.remoteBound();
+    },
     // Spec 026 D29.3 (row 026-70): the dormant line names the recorded machine under remote-key.
     machineRecords: store,
   });
