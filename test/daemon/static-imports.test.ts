@@ -86,6 +86,7 @@ function walkStaticImports(entry: string): Map<string, readonly string[]> {
  * omitted here and reported with their chains in the row 011-480 handoff.
  */
 const UNREACHED_FROM_MAIN = [
+  "src/core/daemon-loop/index.ts",
   "src/core/runner-host/remote/daemon-lane.ts",
   "src/core/runner-host/vitest-host.ts",
   "src/core/daemon/composite-runner.ts",
