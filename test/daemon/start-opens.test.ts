@@ -34,4 +34,62 @@ describe("the daemon's start (spec 021 D20.1)", () => {
     );
     expect(opened).toEqual(["vitest", "node-test", "pytest"]);
   });
+
+  it("keeps Vitest closed while dependencies await install, and still opens listed runners", async () => {
+    const opened: string[] = [];
+    const sets = [
+      { members: () => [counted("node-test", opened)] },
+      { members: () => [counted("pytest", opened)] },
+    ];
+    await Promise.all(
+      await openedAtStart(async () => true, counted("vitest", opened), undefined, sets),
+    );
+    // CORNER: task 001-113's install guard covers Vitest only; unhosted listed runners still open at start.
+    expect(opened).toEqual(["node-test", "pytest"]);
+  });
+
+  it("does not read the install state when Vitest is deferred", async () => {
+    const opened: string[] = [];
+    let installChecks = 0;
+    const sets = [
+      { members: () => [counted("node-test", opened)] },
+      { members: () => [counted("pytest", opened)] },
+    ];
+    await Promise.all(
+      await openedAtStart(
+        async () => {
+          installChecks += 1;
+          return false;
+        },
+        counted("vitest", opened),
+        undefined,
+        sets,
+        true,
+      ),
+    );
+    expect(installChecks).toBe(0);
+    expect(opened).toEqual(["node-test", "pytest"]);
+  });
+
+  it("does not read the install state when Vitest is null with no host", async () => {
+    const opened: string[] = [];
+    let installChecks = 0;
+    const sets = [
+      { members: () => [counted("node-test", opened)] },
+      { members: () => [counted("pytest", opened)] },
+    ];
+    await Promise.all(
+      await openedAtStart(
+        async () => {
+          installChecks += 1;
+          return false;
+        },
+        null,
+        undefined,
+        sets,
+      ),
+    );
+    expect(installChecks).toBe(0);
+    expect(opened).toEqual(["node-test", "pytest"]);
+  });
 });
