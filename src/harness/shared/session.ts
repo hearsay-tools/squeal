@@ -9,6 +9,9 @@ import { unregisterSession } from "./sweep.js";
 /** Sources after which no earlier run of the session id goes on. */
 const SWEEP_SOURCES: ReadonlySet<string> = new Set(["startup", "resume"]);
 
+/** Sources after which the same run of the session id goes on. */
+const KEPT_SOURCES: ReadonlySet<string> = new Set(["compact", "reload"]);
+
 /**
  * Session and subagent start (D9): ensure the daemon, register the consumer,
  * and return the registration to inject. A repository with neither a store
@@ -59,21 +62,25 @@ export async function startSession(
 }
 
 /**
- * `startSession`'s registration of `context`'s consumer, and the text it says; `owes` when the
- * registration owes that text until the hook's output is written (`registerOwing`).
+ * `startSession`'s registration of `context`'s consumer, and the text it says (`null` for none);
+ * `owes` when the registration owes that text until the hook's output is written (`registerOwing`).
  */
-async function registerAtStart(
+export async function registerAtStart(
   input: ConsumerInput & { readonly source?: string },
   context: HookContext,
   deps: HookDeps,
   startingSince: EpochMs | undefined,
-): Promise<Said> {
+): Promise<Said | null> {
   // Its own consumer is re-registered by `register` in one transaction, so a waiter of the
   // earlier run never sees it missing. Lock files stay: the waiter this SessionStart arms in
   // parallel reuses the main agent's (review wave 3, N3), and subagents have none.
   const main = input.agent_id === undefined;
-  if (main && input.source === "compact" && isRegistered(context))
-    return { text: primer(deps.command, { skill: deps.harness.skill }), owes: false };
+  const kept = input.source !== undefined && KEPT_SOURCES.has(input.source);
+  if (main && kept && isRegistered(context)) {
+    return deps.harness.registrationPrimer
+      ? { text: primer(deps.command, { skill: deps.harness.skill }), owes: false }
+      : null;
+  }
   if (main && input.source !== undefined && SWEEP_SOURCES.has(input.source)) {
     await unregisterSession(context, input.session_id, {
       removeLocks: false,
@@ -82,9 +89,10 @@ async function registerAtStart(
   }
   // Row 005-91 (d): a resumed session's context still holds the primer its first run heard.
   const owed = owedOf(deps, main && input.source === "resume");
-  // After `compact` the run goes on: its earlier tool calls may be in the registration revision.
+  // After a kept source (`compact`, `reload`) the run goes on: its earlier tool calls may be in
+  // the registration revision.
   const text = await registerOwing(context, deps, owed, {
-    atStart: input.source !== "compact",
+    atStart: !kept,
     ...(startingSince === undefined ? {} : { startingSince }),
   });
   return { text, owes: true };
