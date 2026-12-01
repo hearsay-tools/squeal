@@ -51,6 +51,8 @@ After pushing `cand/<version>`, confirm a CI run of the pushed commit with `gh r
 
 Before each landing, read the CI result of main's last landing (`gh run list --branch main --limit 3`), which lists code landings and the nightly Node 24 run only, since docs pushes leave no row; a red nightly blocks the same way *(010)*. A red or failed run blocks the next landing until its cause is understood: fixed first, or named in a board row the human has seen. A local full suite is not CI: GitHub's runners have no git identity, no warm caches and other timing, so a test can pass here and fail there *(Squeal)*.
 
+Code lands in landing turns (`docs/process.md` step 6; human, 2026-12-01). The version in `cand/<version>` is a working label until then and reserves nothing. After the review's PASS, send one `cez message request` to every coordinator `cez message tasks` lists as accepting messages: name the candidate and the version you will take, the next number above main's. A coordinator that holds the turn or asked earlier says so, and you wait for its "landed"; one that does not answer by the deadline has not objected. With the turn: rebase onto main, raise the version as the last commit, wait for candidate CI on that commit, land, compare `origin/main` with your head, then send "landed" to the same coordinators in one progress message. Land no code while another coordinator holds the turn. Give the turn back the same way when your CI run fails or a re-review is needed. Docs commits need no turn *(Squeal)*.
+
 ## 7. Retire
 
 `worker destroy <id>`. On `incomplete` with nothing of the worker left on disk or in `git worktree list`: `git worktree remove --force <path>`, `git branch -D cez/<id8>`, destroy again *(Squeal)*.

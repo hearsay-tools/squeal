@@ -6,7 +6,7 @@ Peer messages replace two older channels (human, 2026-10-28). Do not use the sha
 
 ## Find peers
 
-`cez message tasks` lists the root tasks in this project with their runner, status and `accepts`. Add `--all` to page through older tasks. Only a task with `accepts: true` can receive a message now. A task in review, done or cancelled has `accepts: false`: only its human can continue it, and a message never resumes it. Read the list at session start and resume, and before dispatch, shared-file edits, version claims and releases.
+`cez message tasks` lists the root tasks in this project with their runner, status and `accepts`. Add `--all` to page through older tasks. Only a task with `accepts: true` can receive a message now. A task in review, done or cancelled has `accepts: false`: only its human can continue it, and a message never resumes it. Read the list at session start and resume, and before dispatch, shared-file edits, landing turns and releases.
 
 ## Send
 
