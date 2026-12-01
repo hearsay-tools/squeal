@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Connection } from "../../store/connection.js";
 import {
+  CONNECTION_PRAGMAS,
   DEFAULT_BUSY_TIMEOUT_MS,
   isCorruption,
   JOURNAL_SIZE_LIMIT_BYTES,
@@ -77,6 +78,7 @@ export function openLintStore(
     switchToWal(db, busyTimeoutMs);
     db.exec("PRAGMA synchronous = NORMAL");
     db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
+    for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, LINT_MIGRATIONS);
     return createLintStore(new Connection(db), version, path);
   } catch (error) {
