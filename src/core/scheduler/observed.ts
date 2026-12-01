@@ -1,4 +1,9 @@
-import { GIT_ENTRY, listedDirectory, listingPath } from "../keys/observed.js";
+import {
+  GIT_ENTRY,
+  isObservedToolArtifact,
+  listedDirectory,
+  listingPath,
+} from "../keys/observed.js";
 import { testFileId } from "../keys/reverse-index.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
@@ -127,7 +132,8 @@ export type ListingsBelow = (directory: RelativePath) => readonly RelativePath[]
  * (`linkTargets`, task 001-148); each listing, a recursive listing as the
  * listing of each directory below it (`below`; B5, task 001-134); and none
  * of the run's own scratch, a git-ignored path below a directory it wrote,
- * created or removed (`scratchOf`, 016 D4); with each tracked file it read
+ * created or removed (`scratchOf`, 016 D4), nor a virtualenv or tool-cache
+ * artifact (`isObservedToolArtifact`, row 011-484); with each tracked file it read
  * and rewrote (`trackedRewrites`, row 023-47). The daemon's record and the
  * gate's `--parts` (`inputsOfReadsHere` in `ci/inputs.ts`; spec 020 D13.2,
  * row 020-20) both key by it. Reads links and asks git once for all of `reads`; changes
@@ -152,11 +158,11 @@ export async function inputsOfReads(
     for (const directory of observed.recursive ?? []) {
       for (const path of below(directory)) listed.add(path);
     }
-    const read = [...observed.paths, ...(rewrites[at] ?? [])].filter((path) => !closure.has(path));
+    // Row 011-484: a virtualenv or tool cache is no input, whoever wrote it; no link or git read for it.
+    const kept = (path: RelativePath) => !closure.has(path) && !isObservedToolArtifact(path);
+    const read = [...observed.paths, ...(rewrites[at] ?? [])].filter(kept);
     const targets = await linkTargets(root, read);
-    const paths = [...new Set([...read, ...targets, ...listed])].filter(
-      (path) => !closure.has(path),
-    );
+    const paths = [...new Set([...read, ...targets, ...listed])].filter(kept);
     for (const path of paths) candidates.add(listedDirectory(path) ?? path);
     fresh.push(paths);
   }

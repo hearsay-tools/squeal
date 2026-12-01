@@ -30,6 +30,7 @@ import { type KeyChange, KeyIndex, type ReadAsOne } from "../keys/key-index.js";
 import { ModuleSets } from "../keys/modules.js";
 import {
   gitEntryByKind,
+  isObservedToolArtifact,
   Listings,
   listedDirectory,
   listingPath,
@@ -735,12 +736,14 @@ export class WorktreeKeys {
 
   /**
    * The observed paths among `raw` that key `ref`: those closure assembly
-   * takes (`isClosurePath`; row 011-310, issue #166), less the runtime files
-   * applied to it. Closures, their record-time growth and the release of
+   * takes (`isClosurePath`; row 011-310, issue #166), less virtualenv and
+   * tool-cache artifacts a release before row 011-484 stored
+   * (`isObservedToolArtifact`) and the runtime files applied to it. Closures, their record-time growth and the release of
    * inherited paths all read the shared set through it.
    */
   effectiveObserved(ref: TestFileRef, raw: readonly RelativePath[]): RelativePath[] {
-    return this.#runtime.effective(raw.filter(isClosurePath), this.runtimeApplication(ref));
+    const kept = raw.filter((path) => isClosurePath(path) && !isObservedToolArtifact(path));
+    return this.#runtime.effective(kept, this.runtimeApplication(ref));
   }
 
   runtimeIdentity(ref: TestFileRef): string {

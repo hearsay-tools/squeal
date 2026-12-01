@@ -4,6 +4,7 @@ import { importDifferences } from "../keys/environment-descriptor.js";
 import { observedModulesMetaKey } from "../keys/modules.js";
 import {
   ABSENT_LISTING,
+  isObservedToolArtifact,
   listedDirectory,
   namesHash,
   observedDirectMetaKey,
@@ -104,7 +105,7 @@ export function rekeyFiles(
     const closure = assembleClosure(
       { testFile: ref, paths: stored },
       [],
-      (observed.observed ?? []).filter(isClosurePath),
+      (observed.observed ?? []).filter((p) => isClosurePath(p) && !isObservedToolArtifact(p)),
     ).paths;
     if (!holdsEvery(closure, file.closure?.paths ?? [])) continue;
     const key = keyOver(here, ref, closure, at, file.keyParts ?? NO_PARTS);

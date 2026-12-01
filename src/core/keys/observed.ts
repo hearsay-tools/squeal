@@ -45,6 +45,37 @@ export function listedDirectory(path: RelativePath): RelativePath | null {
   return path === "./" ? "" : path.slice(0, -1);
 }
 
+/** Directory names Python tools keep their caches and installs in (row 011-484). */
+const TOOL_ARTIFACT_DIRS = new Set([
+  "__pycache__",
+  ".pytest_cache",
+  ".ruff_cache",
+  ".mypy_cache",
+  ".tox",
+  ".nox",
+  ".hypothesis",
+  "__pypackages__",
+]);
+
+/**
+ * Row 011-484: whether `path`, a file or a listing path, is a Python
+ * virtualenv or tool-cache artifact: below a directory in
+ * `TOOL_ARTIFACT_DIRS` or one whose name starts with `.venv` (as the pytest
+ * resolver reads virtualenvs), or compiled bytecode (`.pyc`, `.pyo`). A
+ * test that walks a Python subtree reads them, and `uv`, `ruff` or `pytest`
+ * rewrite them, so they are no runtime input: the record drops them and every
+ * read of the shared observed set leaves them out. A bare `venv` directory is
+ * kept, since source directories take that name.
+ */
+export function isObservedToolArtifact(path: RelativePath): boolean {
+  const target = listedDirectory(path) ?? path;
+  if (target === "") return false;
+  const segments = target.split("/");
+  const last = segments[segments.length - 1] ?? "";
+  if (last.endsWith(".pyc") || last.endsWith(".pyo")) return true;
+  return segments.some((segment) => TOOL_ARTIFACT_DIRS.has(segment) || segment.startsWith(".venv"));
+}
+
 /** The listing paths whose entry names an add or delete of `path` can change: every ancestor's. */
 export function ancestorListings(path: RelativePath): RelativePath[] {
   const out = [listingPath("")];
