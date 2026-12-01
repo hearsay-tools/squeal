@@ -248,6 +248,10 @@ _Avoid_: lease (a machine's or a tier's), admission (the remote side's answer)
 Opening a runner that gets no keying call in the background, because its groups run only on request or because its remote is dormant, when an asker needs it, and running the work it was owed meanwhile. One place decides, for each asker and state, which runners open, what stays owed, and what is answered at once.
 _Avoid_: wake (alone, that is the time a part of the scheduler next looks), catch-up (the owed work a runner wake runs), open (one runner host starting)
 
+**Runner assembly**:
+Everything one daemon builds at its start to run tests: the runner gate, Vitest's runner and its lane instances, the remote, the container route, the dormant listing, the runners of each listed runner kind, and the one runner over them all. It is built in one place, in one fixed order, and the daemon holds it as one value from its start to its exit.
+_Avoid_: runner set (the live runners of one listed runner kind), runner host (the process that holds a runner)
+
 **Report merge**:
 How the reports of a run's parts become one run report, by one rule per report field. A part is the share of a tier that one runner, or one machine, ran.
 _Avoid_: combined report (when you mean the rules), merge (when you mean only the function)
