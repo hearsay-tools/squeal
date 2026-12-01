@@ -24,6 +24,7 @@ export const uncoveredToldRow = defineRow({
   end: {
     clears: true,
     parks: (value) => ({ uncovered: value }),
+  },
   registration: {
     at: "resumed",
     next: ({ resumed }) =>

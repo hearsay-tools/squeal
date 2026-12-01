@@ -72,6 +72,7 @@ export const editsRow = defineRow({
     clears: true,
     parks: (value) => ({ said: value?.said === true, editsSince: value?.since ?? null }),
     after: prune,
+  },
   registration: {
     at: "resumed",
     next: ({ header, resumed }) => ({

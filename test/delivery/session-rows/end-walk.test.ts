@@ -156,6 +156,7 @@ describe("endRows walk over SESSION_ROWS (row 005-135)", () => {
       parse: (stored) => stored,
       stored: (value) => value,
       clear: "write",
+      registration: { kept: "a test row" },
       end: {
         clears: true,
         parks: () => ({ said: true }),
@@ -168,6 +169,7 @@ describe("endRows walk over SESSION_ROWS (row 005-135)", () => {
       parse: (stored) => stored,
       stored: (value) => value,
       clear: "if-present",
+      registration: { kept: "a test row" },
       end: {
         clears: true,
         parks: () => ({ uncovered: ["src/extra.ts"] }),
