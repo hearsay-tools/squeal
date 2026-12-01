@@ -119,6 +119,31 @@ Each row must fail when its rule is changed: for each, say in your notes which o
 
 **Done when** `grep -c 'whenLost ===' src/core/runner-host/remote/lane.ts` is at most 5, each named in your notes (10 at 0.1.700; the design's target of at most 1 is reached after row 026-85 and the remote host's own waits are counted there); `instead`, `lostTier` and `kept` are gone from `lane.ts`; the table has every row above and each fails under its mutation; no existing test file changed (`git diff --stat` shows none under `test/` but the new file); the real-lane set of W1 passes with `test/scheduler/placement`; key-format with no raise; lint and typecheck are clean.
 
+## W3: row `026-85`. Shape: **slice** (small). Use /worker.
+
+Added 2026-12-01: slice 4's one row rides in this candidate, since it is small and edits the same two places.
+
+**Outcome.** The limits of the three "run it there again" rules are one table beside the placement, and the remote adapter's loops read it; the loops themselves do not move.
+
+**Read.** `research/run-placement.md`, decision 2 and slice 4. In `src/core/runner-host/remote/lane.ts`: the proof retry's loop (`remoteRun`, `let counted = 0; do { ... } while (remaining.length > 0 && counted < 2)`), the late-grant loop (`admittedRun`, `for (let late = 1; ; late++)` with `if (late >= LATE_RUNS)` and the constant `LATE_RUNS = 3` near the top of the file, also used in the message `... went back before the run came, ${LATE_RUNS} times`), and the one reconnect (`droppedOnce`, `reconnectOnce`, called once per tier from `there.run`).
+
+**Seam.** New `src/core/scheduler/placement/retry.ts` (it imports nothing from `runner-host/`):
+
+```ts
+/** How many times a tier may run there for each cause before the cause stands. */
+export const RETRY = { differs: 2, late: 3, dropped: 1 } as const;
+/** May a tier run there again for `cause` after `done` tries of it? */
+export function again(cause: keyof typeof RETRY, done: number): boolean { return done < RETRY[cause]; }
+```
+
+`lane.ts`: `counted < 2` becomes `again("differs", counted)`; `late >= LATE_RUNS` becomes `!again("late", late)`; the message takes `RETRY.late`; `LATE_RUNS` goes; `droppedOnce` gains `again("dropped", 0) &&` as its first condition, so setting the limit to 0 stops the reconnect. First edit: `test/scheduler/placement/retry.test.ts`, the table's three values and `again` at each boundary, failing because the module does not exist.
+
+**Rules.** No loop, await, statement order or message changes: each edit replaces one expression by an equal one. No existing test changes.
+
+**Owns:** the new file and its test, the three expressions and the constant in `lane.ts`.
+
+**Done when** `grep -c 'LATE_RUNS' src/core/runner-host/remote/lane.ts` is 0 and `grep -c 'counted < 2' src/core/runner-host/remote/lane.ts` is 0; for each of the three limits, your notes name one existing test file that fails when `RETRY`'s value is set to 0 (try it, restore it); `timeout 900 pnpm exec vitest run test/runner-host/remote test/scheduler/placement test/scheduler/remote-lost.test.ts test/scheduler/remote-permits.test.ts` passes; lint and typecheck are clean.
+
 ## Candidate and review
 
-One candidate for both rows, cut after slice 2 has landed. Reviewer: `--backend codex --model gpt-6.1-sol --effort high`, pinned to the candidate's SHA, told to read row 026-84 as a move against row 026-83's result, to probe the order of a remote outcome and its fallback against the base with the base's source substituted (hops, the policy read after the pool's answer, `remoteRuns` spanning the reconnect), to mutate each table row, and to confirm no real-lane test file changed. Benchmark (`docs/process.md` step 6c): `@scheduler`, the release the candidate starts from against the candidate, on boat.dev.
+One candidate for the three rows, cut after slice 2 has landed. Reviewer: `--backend codex --model gpt-6.1-sol --effort high`, pinned to the candidate's SHA, told to read row 026-84 as a move against row 026-83's result, to probe the order of a remote outcome and its fallback against the base with the base's source substituted (hops, the policy read after the pool's answer, `remoteRuns` spanning the reconnect), to mutate each table row, and to confirm no real-lane test file changed. Benchmark (`docs/process.md` step 6c): `@scheduler`, the release the candidate starts from against the candidate, on boat.dev.
