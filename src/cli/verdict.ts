@@ -1,23 +1,12 @@
-import { testFileId } from "../core/keys/reverse-index.js";
 import { worktreeLiveness } from "../core/presence/heartbeat.js";
-import { testFileKeyOf } from "../core/state/derive.js";
-import {
-  classOf,
-  type FileClass,
-  type WorktreeStates,
-  worktreeStatesOf,
-} from "../core/state/file-class.js";
-import { readHeaderOf } from "../core/state/header.js";
 import { type CheckCounts, checkPartsText } from "../core/status/checks.js";
 import { readHolds } from "../core/status/holds.js";
-import type { WorktreeReads } from "../core/status/standing.js";
 import { unknownFileText } from "../core/status/unknown-files.js";
-import { readWorktreeStates } from "../core/store/status-reads.js";
 import { plural } from "../core/text.js";
 import type { EpochMs, RevisionNumber, WorktreeId } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { StatusHold } from "../core/types/standing.js";
-import type { StatusHeader, StatusResult } from "../core/types/status.js";
+import type { StatusResult } from "../core/types/status.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import type {
@@ -26,14 +15,24 @@ import type {
   NoVerdictReason,
   SelectionResult,
   SelectionWord,
+  WorktreeReads,
 } from "../core/types/verdict.js";
-import { listingMayChangeClosures } from "../core/verdict/listing-hold.js";
+import {
+  codeOf,
+  countsOf,
+  gapOf,
+  resultCode,
+  resultOf,
+  verdictOf,
+} from "../core/verdict/decide.js";
+import { readCounted, readingOf, readSelected } from "../core/verdict/reads.js";
 import type { NamedPath, NamedSelection } from "./named-selection.js";
 import type { SyncState } from "./status-sync.js";
 import { passReached } from "./wait/synced.js";
 
 // Re-exported for row 011-476 so callers keep their imports; row 011-478 removes these.
 export type { FileClasses, FileVerdict, NoVerdictReason, SelectionResult, SelectionWord };
+export { codeOf as verdictCode, resultCode };
 
 /**
  * Row 011-398 (gh-232, spec 005 D2): whether listing a revision cannot change
@@ -90,15 +89,12 @@ export function readClasses(
   files: readonly TestFileRef[] | null = null,
   fixed = false,
 ): FileClasses {
-  const only = files ?? undefined;
-  const states = worktreeStatesOf(store.knownStates.list(worktreeId, only));
-  const keys = store.testFileKeys.list(worktreeId, only);
-  return tally(store, worktreeId, files, states, keys, fixed).classes;
+  return countsOf(readSelected(store, worktreeId, files, fixed));
 }
 
 /**
  * Reads the verdict on `files`, or on every test file the worktree lists when
- * `null`, each file classed by `fileClassOf`. It counts every state: a failed
+ * `null`, each file classed by `fileAnswer`. It counts every state: a failed
  * global setup is no test file's and counts for its project's files (task
  * 001-382). `fixed` as `readClasses`'. Row 011-411 (gh-250): a caller that
  * built the snapshot passes the worktree's rows and header it read
@@ -112,96 +108,11 @@ export function readVerdict(
   fixed = false,
   reads?: Pick<WorktreeReads, "states" | "keys" | "header">,
 ): FileVerdict {
-  const states = reads?.states ?? readWorktreeStates(store, worktreeId);
-  const keys =
+  const reading =
     reads === undefined
-      ? store.testFileKeys.list(worktreeId, files ?? undefined)
-      : keysOf(reads.keys, files);
-  const { classes, ids, rows } = tally(
-    store,
-    worktreeId,
-    files,
-    states,
-    keys,
-    fixed,
-    reads?.header,
-  );
-  const failures = { tests: 0, testFiles: 0 };
-  const selected = new Set(ids);
-  // A failing state is notable, a failed global setup at a selected file's path too.
-  for (const state of states.notable) {
-    if (state.outcome !== "fail" || !selected.has(testFileKeyOf(state.check))) continue;
-    failures[state.check.kind === "test" ? "tests" : "testFiles"]++;
-  }
-  const projects = new Set(ids.map((id) => rows.get(id)?.testFile.project));
-  const setups = states.notable.filter(
-    (s) =>
-      s.check.kind === "setup" &&
-      s.outcome === "fail" &&
-      (files === null || projects.has(s.check.project)),
-  ).length;
-  return { ...classes, failures: setups > 0 ? { ...failures, setups } : failures };
-}
-
-/** The rows of `files` among `keys`, or all of them when `null`. */
-function keysOf(
-  keys: readonly TestFileKeyRecord[],
-  files: readonly TestFileRef[] | null,
-): readonly TestFileKeyRecord[] {
-  if (files === null) return keys;
-  const ids = new Set(files.map(testFileId));
-  return keys.filter((row) => ids.has(testFileId(row.testFile)));
-}
-
-/**
- * `files`' classes from `states` and `keys`, which hold at least theirs,
- * grouped in one pass. `known`: the worktree's header, when the caller read
- * it; of it only the revision, the refined revision and the install wait
- * count, which no state or key row changes.
- */
-function tally(
-  store: Store,
-  worktreeId: WorktreeId,
-  files: readonly TestFileRef[] | null,
-  states: WorktreeStates,
-  keys: readonly TestFileKeyRecord[],
-  fixed: boolean,
-  known?: StatusHeader,
-) {
-  const header = known ?? readHeaderOf(store, worktreeId, states, keys);
-  const rows = new Map(keys.map((row) => [testFileId(row.testFile), row]));
-  const ids = files === null ? [...rows.keys()] : [...new Set(files.map(testFileId))];
-  const byClass: Record<FileClass, number> = { current: 0, pending: 0, stale: 0, unknown: 0 };
-  for (const id of ids) byClass[classOf(rows.get(id), states.files.get(id)?.all)]++;
-  // Row 011-398 (gh-232; review 0.1.567 B1): a pending listing holds no fixed named set
-  // whose closures it cannot change; an awaited install holds every set.
-  const listingHolds =
-    header.runnerPartPending === true &&
-    (!fixed ||
-      files === null ||
-      listingMayChangeClosures(
-        store,
-        worktreeId,
-        header.revision,
-        header.refinedRevision,
-        ids.map((id) => rows.get(id)),
-      ));
-  const classes: FileClasses = {
-    revision: header.revision,
-    testFiles: ids.length,
-    byClass,
-    unlisted: listingHolds || header.awaitingInstall === true,
-  };
-  return { classes, ids, rows };
-}
-
-/**
- * Spec 005 D1: `0` when every file has a current result and none fails, `1`
- * with known failures among current results, `3` when Squeal cannot say.
- */
-export function verdictCode(verdict: FileVerdict): 0 | 1 | 3 {
-  if (classReason(verdict) !== null) return 3;
-  return failureCount(verdict.failures) > 0 ? 1 : 0;
+      ? readCounted(store, worktreeId, files, fixed)
+      : readingOf(store, worktreeId, reads, files, fixed);
+  return verdictOf(reading).counts;
 }
 
 /** What `selectionResult` reads of a named wait's or snapshot's last read. */
@@ -238,46 +149,19 @@ export interface SelectionRead {
 /**
  * Row 011-206 (011 C15): the selection's result word and, without a
  * verdict, the one reason, which the exit code, the JSON and the verdict
- * line all read. The daemon's state first, as it explains the rest, then
- * the gates of the read, then the files' classes; a path that selects
- * nothing or names a test file Squeal does not run leaves no clean verdict,
- * but a known failure among the other files is still `fail` (row 011-63).
+ * line all read.
  */
 export function selectionResult(read: SelectionRead): SelectionResult {
-  const none = (reason: NoVerdictReason) => ({ result: "none", reason }) as const;
-  if (read.outcome === "no-daemon") return none("no-daemon");
-  if (read.lapsed === true && read.lapseCovered !== true) return none("lapsed");
-  if (read.outcome === "on-hold") return none("on-hold");
-  if (read.outcome === "slow") return none("paused");
-  if (read.outcome === "focused")
-    return read.focusFailed === true ? { result: "fail" } : none("focused");
-  if (read.outcome === "unmatched") return none(unmatchedReason(read));
-  if (read.outcome === "timeout" && unsynced(read.sync, read.verdict.revision, read.snapshot)) {
-    return none("unsynced");
-  }
-  const held = classReason(read.verdict);
-  if (held !== null) return none(held);
-  // Every file current at a timeout: what is left is a focused run (row 011-146).
-  if (read.outcome === "timeout") return none("pending");
-  if (failureCount(read.verdict.failures) > 0) return { result: "fail" };
-  if (read.notRun > 0) return none("not-run");
-  if (read.unmatched > 0) return none("unmatched");
-  return { result: "pass" };
-}
-
-/**
- * A read whose paths select nothing: a test file Squeal does not run, else
- * row 011-443's listing not done (a dormant remote's, which a snapshot never
- * wakes), else D2's path that selects nothing.
- */
-function unmatchedReason(read: SelectionRead): NoVerdictReason {
-  if (read.notRun > 0) return "not-run";
-  return (read.pendingDiscovery ?? 0) > 0 ? "unlisted" : "unmatched";
-}
-
-/** Spec 005 D1's exit code for a result word. */
-export function resultCode(result: SelectionResult): 0 | 1 | 3 {
-  return result.result === "pass" ? 0 : result.result === "fail" ? 1 : 3;
+  return resultOf(read.verdict, {
+    outcome: read.outcome,
+    passReached: !unsynced(read.sync, read.verdict.revision, read.snapshot),
+    ...(read.lapsed === undefined ? {} : { lapsed: read.lapsed }),
+    ...(read.lapseCovered === undefined ? {} : { lapseCovered: read.lapseCovered }),
+    ...(read.focusFailed === undefined ? {} : { focusFailed: read.focusFailed }),
+    unmatched: read.unmatched,
+    notRun: read.notRun,
+    ...(read.pendingDiscovery === undefined ? {} : { pendingDiscovery: read.pendingDiscovery }),
+  });
 }
 
 /**
@@ -291,17 +175,10 @@ export function unsynced(sync: SyncState, revision: number, snapshot = false): b
   return !passReached(sync, revision, !snapshot);
 }
 
-/** The class that leaves `verdict`'s files without one, by D1's order; `null` when every file is current. */
-function classReason(verdict: FileVerdict): "unlisted" | "pending" | "not-current" | null {
-  if (verdict.unlisted) return "unlisted";
-  if (verdict.byClass.pending > 0) return "pending";
-  return verdict.byClass.current < verdict.testFiles ? "not-current" : null;
-}
-
 /** Why `verdictCode` is `3`, as the clause after "has no verdict: "; `null` when it is not. */
 export function noVerdictText(verdict: FileVerdict): string | null {
   const { byClass, revision } = verdict;
-  const reason = classReason(verdict);
+  const reason = gapOf(verdict);
   if (reason === "unlisted") {
     return `the runner has not listed the test files of revision ${revision} yet`;
   }
@@ -323,13 +200,9 @@ export function noVerdictText(verdict: FileVerdict): string | null {
  * left out when it is zero.
  */
 export function failuresText(failures: CheckCounts): string {
-  const total = failureCount(failures);
+  const total = failures.tests + failures.testFiles + (failures.setups ?? 0);
   if (total === 0) return "no known failures";
   return `${plural(total, "known failure")}: ${checkPartsText(failures, "that did not load")}`;
-}
-
-function failureCount(failures: CheckCounts): number {
-  return failures.tests + failures.testFiles + (failures.setups ?? 0);
 }
 
 /**
