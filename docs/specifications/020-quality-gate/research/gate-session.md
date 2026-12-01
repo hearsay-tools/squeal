@@ -60,6 +60,7 @@ Three interfaces were designed in parallel by read-only designers (design-it-twi
 4. **The collector narrows.** `CollectOptions` stops being the kit both drivers assemble: the eight progress callbacks become one `tell`; `stored`, `leftOutStored` and `ran` become one `sources` value that only the store opener builds (rule 3: a `ran` without its `stored` cannot be written); the policy-derived members are found by the session. No file under `src/cli` imports `CollectOptions`.
 5. **Pins first, through the commands.** Row 020-69 adds tests only and passes on the unchanged source. This lane's card 3 had 3 of 4 candidates fail a first review on a moment that moved (an order, a second store read, a second clock read), each time where no pin held it.
 6. **One read-only open of the main store is the last row, alone.** It merges two opens that happen moments apart and classify a busy or half-created store by different rules. If its pins cannot hold as they are, the row stops and becomes a proposed row for the human.
+   - Stopped before dispatch, 2026-12-01 (row 020-74 is now `proposed`). Both opens call the same `readOnlyOrWhy` (`src/core/store/open.ts`), so the two differ only in their moment: the durations reader opens first, the stored lookup a moment later, after the version, the worktree policy and the parts are read. A store that is missing, half-created (schema 0, its creator has not migrated it yet) or locked at one of the two moments and readable at the other gives today a run whose estimate and whose stored results disagree; with one open both follow the first moment. That is a read of state that moves, which this card's reviews treated as a blocker three times (review 0.1.696 and its two re-reviews), and here a command can reach it: a daemon creating or locking the store as the gate starts. So a pin of "a busy and a half-created main store read as today" cannot hold for the window between the two moments, by construction. The count "main store opens per base run" stays 3 and the log's.
 7. **Notes stay text.** The core already words its notes (`note(text)`); making them data is another card. They pass through the stream as `note`.
 
 ## The module
@@ -220,7 +221,7 @@ The rule for briefs (process step 6, "what a first review catches"): a row that 
 | `src/cli/code-gate-stored.ts`, `code-gate-durations.ts`, `code-gate-files-env.ts` | 3 files | moved to the core; the CLI keeps only the runners' table | 020-70 |
 | Driver state shared between two callbacks (`let whole`, `code-gate-prerun.ts`) | 1 | 0 | 020-73 |
 | Core tests that import `src/cli` for the gate | 3 | 0 | 020-70 |
-| Main store opens per base run | 3, and the log's | 2, and the log's | 020-74 |
+| Main store opens per base run | 3, and the log's | unchanged: row 020-74 is `proposed`, not built (decision 6) | 020-74 |
 | Order pins that do not pin; rules with no pin | 3 cases; rule 5 | 0; 0 | 020-69 |
 
 ## Not in scope
