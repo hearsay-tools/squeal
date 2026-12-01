@@ -12,14 +12,7 @@ import type {
 import type { KnownState } from "../types/state.js";
 import type { StatusHeader } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import {
-  endLate,
-  forgetLate,
-  type LateNotes,
-  lateIsOpen,
-  lateNotes,
-  type OwnRead,
-} from "./late.js";
+import { endLate, type LateNotes, lateIsOpen, lateNotes, type OwnRead } from "./late.js";
 import { type Own, ownCount, readOwn } from "./own-count.js";
 import { parkedEditsSinces } from "./registered.js";
 import { readRow, writeRow } from "./session-rows/io.js";
@@ -89,42 +82,6 @@ function readState(store: Store, consumer: Consumer): EditState | null {
 
 function writeState(store: Store, consumer: Consumer, state: EditState | null): void {
   writeRow(store, consumer, editsRow, state === null ? CLEAR : state);
-}
-
-/**
- * Counts `consumer`'s edits from after `revision`; `said` when a parked
- * registration of the same session had the 001-224 line said. Row 005-100:
- * a resumed session passes the revision its parked count counted from, a
- * first registration and a new session their registration's. Call inside
- * the registration's transaction, for a consumer not registered before; a
- * registered one keeps its state.
- */
-export function startEdits(
-  store: Store,
-  consumer: Consumer,
-  revision: RevisionNumber,
-  said: boolean,
-): void {
-  writeState(store, consumer, { since: revision, said });
-}
-
-/**
- * What `park` keeps of `consumer`'s edit state: whether it was said the 001-224 line, and
- * (row 005-100) the revision its own count counts from, so a resumed session's goes on.
- */
-export function editsToPark(
-  store: Store,
-  consumer: Consumer,
-): { readonly said: boolean; readonly editsSince: RevisionNumber | null } {
-  const state = readState(store, consumer);
-  return { said: state?.said === true, editsSince: state?.since ?? null };
-}
-
-/** Drops `consumer`'s edit state. Call inside the unregistration's transaction. */
-export function forgetEdits(store: Store, consumer: Consumer): void {
-  writeState(store, consumer, null);
-  forgetLate(store, consumer);
-  prune(store, consumer.worktreeId);
 }
 
 /**

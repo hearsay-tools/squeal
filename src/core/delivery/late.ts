@@ -73,11 +73,6 @@ function writeLate(store: Store, consumer: Consumer, slot: LateSlot): void {
   writeRow(store, consumer, editsLateRow, slot === null ? CLEAR : slot);
 }
 
-/** Drops `consumer`'s late state. Call inside the unregistration's transaction. */
-export function forgetLate(store: Store, consumer: Consumer): void {
-  writeLate(store, consumer, null);
-}
-
 /** Whether `consumer` was told its results are late and not yet that Squeal caught up. */
 export function lateIsOpen(store: Store, consumer: Consumer): boolean {
   return readLate(store, consumer) !== null;

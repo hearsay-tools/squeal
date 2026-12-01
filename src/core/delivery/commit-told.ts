@@ -2,10 +2,8 @@ import { readCommitReport } from "../commit/store.js";
 import { readPolicy } from "../daemon/policy.js";
 import { groupTextsShown, readCommitLine } from "../state/groups.js";
 import type { WorktreeId } from "../types/common.js";
-import type { Consumer } from "../types/delivery.js";
 import type { CommitLine } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readRow, writeRow } from "./session-rows/io.js";
 import { defineRow, KEEP } from "./session-rows/row.js";
 
 /*
@@ -65,41 +63,4 @@ function toldId(store: Store, worktreeId: WorktreeId, line: CommitLine): string 
   return report !== null && "updated" in report && report.updated === true
     ? `${line.commit}+`
     : line.commit;
-}
-
-/** Whether `line` is a report, or its update, `consumer` was not told; `false` without one. */
-export function commitChanged(
-  store: Store,
-  consumer: Consumer,
-  line: CommitLine | undefined,
-): boolean {
-  return (
-    line !== undefined &&
-    readRow(store, consumer, commitToldRow) !== toldId(store, consumer.worktreeId, line)
-  );
-}
-
-/** Records `line`'s report, as it stands, as told to `consumer`. Call inside a transaction. */
-export function tellCommit(store: Store, consumer: Consumer, line: CommitLine | undefined): void {
-  writeRow(
-    store,
-    consumer,
-    commitToldRow,
-    line === undefined ? KEEP : toldId(store, consumer.worktreeId, line),
-  );
-}
-
-/**
- * At a tool boundary or a Stop, inside the delivery's transaction: the
- * newest report when `consumer` was not told it and the policy shows it,
- * which makes the delivery deliver. A report the policy does not show is
- * marked told.
- */
-export function commitNews(store: Store, consumer: Consumer): CommitLine | undefined {
-  const line = readCommitLine(store, consumer.worktreeId);
-  if (!commitChanged(store, consumer, line)) return undefined;
-  const root = store.worktrees.get(consumer.worktreeId)?.root;
-  if (root !== undefined && groupTextsShown(readPolicy(root))) return line;
-  tellCommit(store, consumer, line);
-  return undefined;
 }

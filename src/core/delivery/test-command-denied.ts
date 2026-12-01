@@ -5,10 +5,11 @@ import { readStored, writeRow } from "./session-rows/io.js";
 import { CLEAR, defineRow, KEEP } from "./session-rows/row.js";
 
 /*
- * Spec 005 D8 step 4: a test command is denied at most once per consumer.
- * After one deny every test command of that session or subagent runs. One
- * slot per consumer, holding the revision of its deny; a consumer that
- * unregisters loses it with its other slots.
+ * Spec 005 D8 step 4 (row 005-138): a test command is denied at most once per
+ * run of a session. One slot per consumer, holding the revision of its deny:
+ * the mark ends with the session (unregister or 12-hour expiry clears it), and
+ * a registration at a session start (`atStart: true`) clears it; compaction
+ * does not.
  */
 
 /** `meta` key of a worktree's consumers already denied a test command. */

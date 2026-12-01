@@ -1,8 +1,6 @@
 import type { WorktreeId } from "../types/common.js";
-import type { Consumer } from "../types/delivery.js";
 import type { GroupTierState, SlowTierState } from "../types/status.js";
-import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readRow, writeRow } from "./session-rows/io.js";
+import { worktreeMetaKey } from "../types/store.js";
 import { CLEAR, defineRow } from "./session-rows/row.js";
 
 /*
@@ -55,22 +53,6 @@ export function slowTierState(tier: SlowTierState | undefined): string | null {
     tier.currentAt,
     tier.currentUpTo ?? null,
   ]);
-}
-
-/** Whether `tier` differs from what `consumer` was last shown; a consumer never shown one reads as changed. */
-export function slowTierChanged(
-  store: Store,
-  consumer: Consumer,
-  tier: SlowTierState | undefined,
-): boolean {
-  const state = slowTierState(tier);
-  return state !== null && readRow(store, consumer, slowTierToldRow) !== state;
-}
-
-/** Records the slow tier as shown to `consumer`; `undefined` forgets it. Call inside a transaction. */
-export function tellSlowTier(store: Store, consumer: Consumer, tier: SlowTierState | undefined) {
-  const state = slowTierState(tier);
-  writeRow(store, consumer, slowTierToldRow, state === null ? CLEAR : state);
 }
 
 /*
@@ -139,22 +121,6 @@ export function groupTiersState(groups: readonly GroupTierState[] | undefined): 
   return JSON.stringify(groups.map((group) => [group.name, groupKind(group)]));
 }
 
-/**
- * The names of the groups whose kind differs from what `consumer` was last shown (review
- * 0.1.527, B1: one flag for every group sent an unchanged group's line again when another
- * changed kind). A group never shown, and every group for a value an older version stored,
- * reads as changed.
- */
-export function changedGroups(
-  store: Store,
-  consumer: Consumer,
-  groups: readonly GroupTierState[] | undefined,
-): string[] {
-  if (groups === undefined) return [];
-  const told = toldKinds(readRow(store, consumer, groupTiersToldRow));
-  return groups.filter((g) => told.get(g.name) !== groupKind(g)).map((g) => g.name);
-}
-
 /** The kinds a stored value holds by group name; none for no value or one of another shape. */
 function toldKinds(stored: unknown): Map<string, string> {
   if (typeof stored !== "string") return new Map();
@@ -171,14 +137,4 @@ function toldKinds(stored: unknown): Map<string, string> {
   } catch {
     return new Map();
   }
-}
-
-/** Records the groups as shown to `consumer`; `undefined` forgets them. Call inside a transaction. */
-export function tellGroupTiers(
-  store: Store,
-  consumer: Consumer,
-  groups: readonly GroupTierState[] | undefined,
-) {
-  const state = groupTiersState(groups);
-  writeRow(store, consumer, groupTiersToldRow, state === null ? CLEAR : state);
 }

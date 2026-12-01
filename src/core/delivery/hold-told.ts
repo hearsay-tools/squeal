@@ -6,7 +6,7 @@ import type { Consumer } from "../types/delivery.js";
 import type { HoldChange, HoldEnded, StatusHold } from "../types/standing.js";
 import type { StatusHeader } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readRow, writeRow } from "./session-rows/io.js";
+import { readRow } from "./session-rows/io.js";
 import { CLEAR, defineRow } from "./session-rows/row.js";
 import { holdActsAtStop } from "./stop-news.js";
 
@@ -111,16 +111,6 @@ function toldHolds(store: Store, consumer: Consumer): readonly ToldHold[] {
 export function heldNow(store: Store, worktreeId: WorktreeId, at: EpochMs): KeyedHold[] {
   const worktree = store.worktrees.get(worktreeId);
   return readKeyedHolds(store, worktree, worktreeLiveness(worktree, at), at);
-}
-
-/** Records `holds` as told to `consumer`; none, or `null`, forgets it. Call inside a transaction. */
-export function tellHolds(
-  store: Store,
-  consumer: Consumer,
-  holds: readonly KeyedHold[] | null,
-): void {
-  const told = (holds ?? []).map(({ id, hold }): ToldHold => ({ id, ended: endedOf(hold) }));
-  writeRow(store, consumer, holdToldRow, told.length === 0 ? CLEAR : told);
 }
 
 /**

@@ -174,8 +174,3 @@ export function recordStopWait(
     writeRow(store, consumer, stopWaitRow, { registeredAt, [harness]: version });
   });
 }
-
-/** Forgets `consumer`'s waiting-entry record: every registration starts unmarked. Call inside a transaction. */
-export function forgetStopWait(store: Store, consumer: Consumer): void {
-  writeRow(store, consumer, stopWaitRow, CLEAR);
-}
