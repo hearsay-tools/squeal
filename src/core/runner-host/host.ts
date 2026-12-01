@@ -21,7 +21,7 @@ import {
 } from "./protocol.js";
 import type { AdmitAsk, HostAdmission } from "./remote/admission.js";
 import { remoteCoverage } from "./remote/coverage.js";
-import type { TreeHost } from "./remote/tree-host.js";
+import { type TreeHost, treeTakenError } from "./remote/tree-host.js";
 import type { TreeOwner } from "./remote/tree-owner.js";
 import type { RemoteRunOptions, RemoteRunReply, TreeEntry, TreeWrite } from "./remote/tree-wire.js";
 import type { RunAround } from "./workers.js";
@@ -253,6 +253,8 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
     lease: PoolLease | null,
   ): Promise<RunReport> => {
     const current = started();
+    // Row 026-96 (M3): refuse before differing() and runDir() once another worktree took the tree.
+    checkTreeHeld();
     // `permits` are the daemon's (`RunOptions.permits`): never this host's to use.
     const {
       beforeForce,
@@ -310,6 +312,8 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
       // The logs first, as soon as the run ends: hosts of one process id sweep each other's runs.
       const logs = await options.tree.logs(logDir);
       const proof = expected === undefined ? undefined : await options.tree.blobs(proven);
+      // Row 026-96 (M4): after the proof's last read of the tree, verify this host still holds it.
+      checkTreeHeld();
       const present = Object.keys(proof ?? {}).filter((path) => proof?.[path] !== null);
       const reply: RemoteRunReply = {
         logs,
@@ -376,6 +380,11 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
   const treeOf = (): TreeHost => {
     if (options.tree === undefined) throw new Error("runner host: this host keeps no tree");
     return options.tree;
+  };
+
+  /** Row 026-96: throws `HostEnds` once another worktree took this host's tree. */
+  const checkTreeHeld = (): void => {
+    if (options.tree !== undefined && !options.tree.held()) throw treeTakenError(options.tree.root);
   };
 
   /** Row 026-38 (#304): `RemoteRunReply.unsynced` of `paths`, when any. */
