@@ -1,0 +1,11 @@
+Revision: 0
+Known failures: 0; not current: 2592 of 2592 test files (2592 unknown)
+Affected checks: 0 passed, 0 running, 0 queued
+Full-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)
+Outstanding:
+  2592 test files never run at their inputs, nothing queued them (the baseline is lookup-only): isolated: test/bench/compare.test.ts, isolated: test/bench/deps.test.ts, isolated: test/bench/summarize.test.ts and 2589 more; `squeal retry <test file>...` runs each once, `squeal run --all --wait` runs all 2592 test files not current here
+Complexity: 66 functions over 20; 6 functions in parse errors not judged; squeal code lists them.
+Not run: Vitest test files matching "test/e2e/**", excluded by squeal.config.json
+More: `squeal status --full` adds the worktree and daemon, the 2592 test files without a result one by one and 2 notes
+
+Returned on quiet: the edits since revision 0 affect no test file, at revision 0 after 22.1 s; this wait does not hold for the rest of the worktree. Worktree: known failures 0; not current: 2592 of 2592 test files (2592 unknown). Nothing left runs by itself; waiting again changes nothing.

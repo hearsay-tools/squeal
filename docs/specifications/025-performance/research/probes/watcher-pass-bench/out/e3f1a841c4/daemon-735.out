@@ -1,0 +1,16 @@
+squeal daemon: long write: store.sqlite write lock held 305 ms by storeClosures < unprovenWalks < baseline; 4676 rows written
+squeal daemon: serving /home/user/repo on /home/user/p/xdg/run/squeal-c26848463faf0f27.sock
+squeal daemon: no tier for 60 s: a last-resort GC took private memory from 543 to 285 MiB in a 173 ms pause
+squeal daemon: daemon stopped: squeal stop
+squeal daemon: daemon stopped: squeal stop
+squeal daemon: long write: store.sqlite write lock held 270 ms by storeClosures < unprovenWalks < baseline; 4676 rows written
+squeal daemon: serving /home/user/repo on /home/user/p/xdg/run/squeal-c26848463faf0f27.sock
+squeal daemon: no tier for 60 s: a last-resort GC took private memory from 543 to 281 MiB in a 199 ms pause
+squeal daemon: daemon stopped: squeal stop
+squeal daemon: daemon stopped: squeal stop
+squeal daemon: long write: store.sqlite write lock held 460 ms by storeClosures < unprovenWalks < baseline; 4676 rows written
+squeal daemon: serving /home/user/repo on /home/user/p/xdg/run/squeal-c26848463faf0f27.sock
+squeal daemon: no tier for 60 s: a last-resort GC took private memory from 551 to 278 MiB in a 211 ms pause
+squeal daemon: daemon stopped: squeal stop
+squeal daemon: code store: last minute: 2 batches through the store process, 2 written here (none running 2, refused 0, lost 0, hung and ended 0), 0 failed
+squeal daemon: daemon stopped: squeal stop

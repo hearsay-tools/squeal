@@ -1,0 +1,15 @@
+hostname: box-node-41a2f67daac951e9
+kernel: Linux box-node-41a2f67daac951e9 6.8.0-117-generic #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+nproc: 8
+clk_tck: 100
+mem_total: MemTotal:       16374760 kB
+cpu family	: 25
+cpu family	: 25
+model		: 160
+model name	: AMD EPYC
+bogomips	: 5100.00
+cpu family	: 25
+model		: 160
+model name	: AMD EPYC
+bogomips	: 5100.00
+inotify_max_user_watches: 65536

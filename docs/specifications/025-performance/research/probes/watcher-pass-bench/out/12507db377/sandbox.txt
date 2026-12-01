@@ -1,0 +1,5 @@
+id: bx_a4wfc9jt
+type: large
+candidate_sha: 12507db377a19f6de90c4f33c596a98adc7cfc7a
+created_at: 2026-12-01T21:43:19Z
+deleted_at: 2026-12-01T21:58:06Z
