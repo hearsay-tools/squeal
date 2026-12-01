@@ -189,7 +189,7 @@ Three interfaces were designed in parallel by read-only designers (design-it-twi
 
 ## The module
 
-`src/core/delivery/session-rows/`: `row.ts` (the types, `defineRow`), `io.ts` (the storage), `list.ts` (`SESSION_ROWS`), `moments.ts` (the branded values and their one builder each), `register-walk.ts`, `tell-walk.ts`, `end-walk.ts`. No barrel. Each row's value stays in its own file (`liveness.ts`, `turn.ts`, `src/core/slow/stop-wait.ts`, `src/core/state/before-edits.ts`, ...), beside the functions outside callers use, which become one line over the row.
+`src/core/delivery/session-rows/`: `row.ts` (the row type, `defineRow`), `io.ts` (the storage), `list.ts` (`SESSION_ROWS`), and per walk one file of its declaration type with its moments and their one builder each (`at-registration.ts`, `at-tell.ts`, `at-end.ts`) and one of the walk (`register-walk.ts`, `tell-walk.ts`, `end-walk.ts`). No barrel. Three files per walk, so rows 005-135 to 005-137 own disjoint files (amended 2026-12-01, before dispatch: the first text had one `moments.ts`). Each row's value stays in its own file (`liveness.ts`, `turn.ts`, `src/core/slow/stop-wait.ts`, `src/core/state/before-edits.ts`, ...), beside the functions outside callers use, which become one line over the row.
 
 ```ts
 // row.ts
@@ -200,6 +200,7 @@ type Step<At, V> = (at: At, current: () => V) => Next<V>;   // `current` reads t
 
 export interface SessionRow<V, C = never> {
   readonly name: SessionRowName;                  // a WORKTREE_META_ROWS key marked `session: true`
+  readonly key: (worktreeId: WorktreeId) => string;   // the row's own `*MetaKey` function: the registry test wants each key built in its owner file
   readonly parse: (stored: unknown) => V;         // absent, unreadable and every released shape
   readonly stored: (value: V) => unknown;         // the JSON written, byte-equal with today's
   readonly merge?: (next: unknown, previous: unknown) => unknown;  // the write reads the slot first (`turn` keeps its Stop hold count)
@@ -249,10 +250,12 @@ export type AtEnd<V> =
 
 export interface OwnRow { /* a row with its own JSON shape: name, registration "take-up", tell "outside", end `park`,
   holds(store, worktreeId, slotName): boolean, forget?(store, worktreeId, slotName): void */ }
-export function defineRow<V, C = never>(row: SessionRow<V, C>): ListedRow;   // closes over V and C: one list holds every row
+export function defineRow<V, C = never>(row: SessionRow<V, C>): SessionRow<V, C>;   // checks a row value where it is written
+export type ListedRow = SessionRow<any, any> | OwnRow;   // the one `any`: the list holds rows of different value types, and a walk hands a row's value only to that row's own functions
 export function defineOwnRow(row: OwnRow): ListedRow;
 
-// io.ts: the only caller of `writeSlot`
+// io.ts: the only caller of `readSlot` and `writeSlot`. `readStored` and `writeStored` pass the raw value, for the few functions
+// whose sequence of slot reads the parsed value cannot keep (`countStopHold`, `promptTurn`, `readStopHolds`); only a row's own file calls them.
 export function readRow<V>(store: Store, consumer: Consumer, row: SessionRow<V, unknown>): V;
 export function writeRow<V>(store: Store, consumer: Consumer, row: SessionRow<V, unknown>, next: Next<V>): void;
 
