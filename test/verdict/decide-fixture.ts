@@ -61,17 +61,21 @@ export const file = (
 export const pass = (path: string, leftOut?: true) =>
   file(path, keyRow(path), tally({ current: 1 }, { pass: 1 }), leftOut);
 
-export const reading = (overrides: Partial<FullReading> = {}): FullReading => ({
-  revision: REV,
-  listingPending: false,
-  awaitingInstall: false,
-  whole: false,
-  fixed: true,
-  files: [pass("a.test.ts"), pass("b.test.ts")],
-  failing: { tests: 0, testFiles: 0 },
-  failedSetups: 0,
-  ...overrides,
-});
+export const reading = (overrides: Partial<FullReading> = {}): FullReading => {
+  const failedSetupChecks = overrides.failedSetupChecks ?? [];
+  return {
+    revision: REV,
+    listingPending: false,
+    awaitingInstall: false,
+    whole: false,
+    fixed: true,
+    files: [pass("a.test.ts"), pass("b.test.ts")],
+    failing: { tests: 0, testFiles: 0 },
+    failedSetups: overrides.failedSetups ?? failedSetupChecks.length,
+    failedSetupChecks,
+    ...overrides,
+  };
+};
 
 export const endOf = (overrides: Partial<ReadEnd> = {}): ReadEnd => ({
   outcome: "settled",

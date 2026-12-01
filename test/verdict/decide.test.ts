@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { FileClass, StatesTally } from "../../src/core/state/file-class.js";
+import {
+  type FileClass,
+  type StatesTally,
+  worktreeStatesOf,
+} from "../../src/core/state/file-class.js";
+import type { CheckId } from "../../src/core/types/check.js";
 import type { KnownState } from "../../src/core/types/state.js";
+import type { StatusHeader } from "../../src/core/types/status.js";
+import type { Store } from "../../src/core/types/store.js";
 import type { TestFileKeyRecord } from "../../src/core/types/store-records.js";
 import type { FullReading, ReadEnd, Verdict } from "../../src/core/types/verdict.js";
 import {
@@ -12,6 +19,7 @@ import {
   gapOf,
   verdictOf,
 } from "../../src/core/verdict/decide.js";
+import { readingOf } from "../../src/core/verdict/reads.js";
 import {
   A,
   A_NO_KEY,
@@ -25,6 +33,7 @@ import {
   reading,
   ref,
   tally,
+  WT,
 } from "./decide-fixture.js";
 
 /*
@@ -127,6 +136,7 @@ describe("verdictOf whole verdict table (row 011-476)", () => {
     { testFile: ref("b.test.ts"), state: "current" as const, verdict: "pass" as const },
   ];
 
+  const setupDefault: CheckId = { kind: "setup", project: "", testPath: "test/global-setup.ts" };
   const cases: [string, FullReading, ReadEnd | undefined, Verdict][] = [
     [
       "all current and passing (default end)",
@@ -136,6 +146,7 @@ describe("verdictOf whole verdict table (row 011-476)", () => {
         files: bothPass,
         counts: { revision: REV, testFiles: 2, byClass: two, unlisted: false, failures: zero },
         gap: null,
+        setups: [],
         result: { result: "pass" },
         code: 0,
       },
@@ -163,13 +174,14 @@ describe("verdictOf whole verdict table (row 011-476)", () => {
           failures: { tests: 2, testFiles: 1 },
         },
         gap: null,
+        setups: [],
         result: { result: "fail" },
         code: 1,
       },
     ],
     [
       "failed global setup fails passing files and adds setups key",
-      reading({ failedSetups: 1 }),
+      reading({ failedSetupChecks: [setupDefault] }),
       undefined,
       {
         files: bothPass,
@@ -181,6 +193,7 @@ describe("verdictOf whole verdict table (row 011-476)", () => {
           failures: { tests: 0, testFiles: 0, setups: 1 },
         },
         gap: null,
+        setups: [setupDefault],
         result: { result: "fail" },
         code: 1,
       },
@@ -210,6 +223,7 @@ describe("verdictOf whole verdict table (row 011-476)", () => {
           failures: { tests: 1, testFiles: 0 },
         },
         gap: "pending",
+        setups: [],
         result: { result: "none", reason: "pending" },
         code: 3,
       },
@@ -236,6 +250,7 @@ describe("verdictOf whole verdict table (row 011-476)", () => {
           failures: zero,
         },
         gap: null,
+        setups: [],
         result: { result: "pass" },
         code: 0,
       },
@@ -284,13 +299,13 @@ describe("answersOf and verdictOf with untaken asked runs (row 011-477)", () => 
         files: [file("a.test.ts", A, tally({ stale: 1 }, { pass: 1 })), pass("b.test.ts")],
       }),
       new Set([idOf("a.test.ts")]),
-      { files: [askedA, passB], counts: onePending, gap: "pending" },
+      { files: [askedA, passB], counts: onePending, gap: "pending", setups: [] },
     ],
     [
       "untaken unknown file is pending and asked, counted once",
       reading({ files: [file("a.test.ts", A_NO_KEY, undefined), pass("b.test.ts")] }),
       new Set([idOf("a.test.ts")]),
-      { files: [askedA, passB], counts: onePending, gap: "pending" },
+      { files: [askedA, passB], counts: onePending, gap: "pending", setups: [] },
     ],
     [
       "untaken leftOut file is pending, asked, and counted",
@@ -298,7 +313,7 @@ describe("answersOf and verdictOf with untaken asked runs (row 011-477)", () => 
         files: [file("a.test.ts", A, tally({ stale: 1 }, { pass: 1 }), true), pass("b.test.ts")],
       }),
       new Set([idOf("a.test.ts")]),
-      { files: [askedA, passB], counts: onePending, gap: "pending" },
+      { files: [askedA, passB], counts: onePending, gap: "pending", setups: [] },
     ],
     [
       "untaken id not in reading is ignored",
@@ -308,6 +323,7 @@ describe("answersOf and verdictOf with untaken asked runs (row 011-477)", () => 
         files: [{ testFile: ref("a.test.ts"), state: "current", verdict: "pass" }, passB],
         counts: { ...onePending, byClass: { current: 2, pending: 0, stale: 0, unknown: 0 } },
         gap: null,
+        setups: [],
       },
     ],
   ];
@@ -319,5 +335,88 @@ describe("answersOf and verdictOf with untaken asked runs (row 011-477)", () => 
     expect(full.files).toEqual(expected.files);
     expect(full.counts).toEqual(expected.counts);
     expect(full.gap).toBe(expected.gap);
+    expect(full.setups).toEqual(expected.setups);
+  });
+});
+
+describe("failedSetupChecks and Answers.setups (row 011-479)", () => {
+  const setup = (testPath: string, project = ""): CheckId => ({
+    kind: "setup",
+    project,
+    testPath,
+  });
+  const setupState = (check: CheckId, outcome: KnownState["outcome"] = "fail"): KnownState => ({
+    ...knownState("setup", "current", outcome),
+    check,
+  });
+  const header = {
+    revision: REV,
+    counts: { current: 1, pending: 0, stale: 0, unknown: 0 },
+    testFilesWithoutChecks: { pending: 0, unknown: 0 },
+  } as StatusHeader;
+  const unusedStore = {} as Store;
+  const keys = [A];
+  const s1 = setup("test/second-setup.ts");
+  const s2 = setup("test/first-setup.ts");
+  const sOther = setup("other/global-setup.ts", "other");
+  const sPass = setup("test/ok-setup.ts");
+
+  const rows: [
+    string,
+    readonly KnownState[],
+    readonly ReturnType<typeof ref>[] | null,
+    CheckId[],
+  ][] = [
+    [
+      "none: no failed setup",
+      [knownState("test", "current"), setupState(sPass, "pass")],
+      [ref("a.test.ts")],
+      [],
+    ],
+    [
+      "none: failed setup of another project",
+      [knownState("test", "current"), setupState(sOther)],
+      [ref("a.test.ts")],
+      [],
+    ],
+    [
+      "one: failed setup of selected file's project",
+      [knownState("test", "current"), setupState(s1)],
+      [ref("a.test.ts")],
+      [s1],
+    ],
+    [
+      "two in notable's order, skipping other project and passing setup",
+      [
+        knownState("test", "current"),
+        setupState(s1),
+        setupState(sOther),
+        setupState(sPass, "pass"),
+        setupState(s2),
+      ],
+      [ref("a.test.ts")],
+      [s1, s2],
+    ],
+    [
+      "whole-worktree set includes failed setups of any project in notable's order",
+      [knownState("test", "current"), setupState(sOther), setupState(s1)],
+      null,
+      [sOther, s1],
+    ],
+  ];
+
+  it.each(rows)("%s", (_, statesList, files, expected) => {
+    const r = readingOf(
+      unusedStore,
+      WT,
+      { states: worktreeStatesOf(statesList), keys, header },
+      files,
+      files !== null,
+    );
+    expect(r.failedSetupChecks).toEqual(expected);
+    expect(r.failedSetups).toBe(expected.length);
+    const answers = answersOf(r);
+    expect(answers.setups).toEqual(expected);
+    expect(answers.counts.failures.setups).toBe(expected.length > 0 ? expected.length : undefined);
   });
 });
