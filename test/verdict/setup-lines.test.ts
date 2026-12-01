@@ -76,6 +76,10 @@ describe("named wait and snapshot pins for global setup failures (row 011-479)",
     expect(got.text).toBe(
       "Revision: 4\n" +
         "Selected: src/b.test.ts, src/c.test.ts\n" +
+        // 011-479: the failed setup's block
+        "  FAIL  test/global-setup.ts (global setup)\n" +
+        "        Error: db down\n" +
+        "        observed at revision 4, current\n" +
         "Named test files at revision 4: 1 known failure: 1 global setup; 2 test files, each with a current result. Worktree: known failures 1 (1 global setup); all 2 test files current\n",
     );
     expect(got.code).toBe(1);
@@ -102,12 +106,25 @@ describe("named wait and snapshot pins for global setup failures (row 011-479)",
         unlisted: false,
         failures: { tests: 0, testFiles: 0, setups: 1 },
       },
+      // 011-479: the failed setup's block
+      setups: [
+        { project: "", path: "test/global-setup.ts", summary: "Error: db down", observedAt: 4 },
+      ],
     });
+    expect(Object.keys(got.selection).indexOf("setups")).toBe(
+      Object.keys(got.selection).indexOf("verdict") + 1,
+    );
     expect(got.stderr).toBe(
       "Selected: src/b.test.ts, src/c.test.ts\n" +
         "Named test files at revision 4: 1 known failure: 1 global setup; 2 test files, each with a current result. Worktree: known failures 1 (1 global setup); all 2 test files current\n",
     );
-    expect(got.evidence).toEqual({ failures: 1, failing: [], selected: [B, C], verdict: "fail" });
+    // 011-479: the failed setup's block
+    expect(got.evidence).toEqual({
+      failures: 1,
+      failing: ["test/global-setup.ts"],
+      selected: [B, C],
+      verdict: "fail",
+    });
   });
 
   it("case 8 through waitForNamed (failed global setup of the selected files' project)", async () => {
@@ -120,6 +137,10 @@ describe("named wait and snapshot pins for global setup failures (row 011-479)",
     expect(got.text).toBe(
       "Revision: 4\n" +
         "Selected: src/b.test.ts, src/c.test.ts\n" +
+        // 011-479: the failed setup's block
+        "  FAIL  test/global-setup.ts (global setup)\n" +
+        "        Error: db down\n" +
+        "        observed at revision 4, current\n" +
         "Named test files at revision 4: 1 known failure: 1 global setup; 2 test files, each with a current result, after 0.1 s. Worktree: known failures 1 (1 global setup); all 2 test files current\n",
     );
     expect(got.code).toBe(1);
@@ -146,12 +167,22 @@ describe("named wait and snapshot pins for global setup failures (row 011-479)",
         unlisted: false,
         failures: { tests: 0, testFiles: 0, setups: 1 },
       },
+      // 011-479: the failed setup's block
+      setups: [
+        { project: "", path: "test/global-setup.ts", summary: "Error: db down", observedAt: 4 },
+      ],
     });
     expect(got.stderr).toBe(
       "Selected: src/b.test.ts, src/c.test.ts\n" +
         "Named test files at revision 4: 1 known failure: 1 global setup; 2 test files, each with a current result, after 0.1 s. Worktree: known failures 1 (1 global setup); all 2 test files current\n",
     );
-    expect(got.evidence).toEqual({ failures: 1, failing: [], selected: [B, C], verdict: "fail" });
+    // 011-479: the failed setup's block
+    expect(got.evidence).toEqual({
+      failures: 1,
+      failing: ["test/global-setup.ts"],
+      selected: [B, C],
+      verdict: "fail",
+    });
   });
 
   it("case 9 through namedSnapshot (failed global setup of another project)", async () => {

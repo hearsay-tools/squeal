@@ -51,6 +51,7 @@ async function readJson(wait: NamedWait, cwd: string) {
       result: selection.result,
       ...(selection.reason === undefined ? {} : { reason: selection.reason }),
       verdict: selection.verdict,
+      ...(selection.setups === undefined ? {} : { setups: selection.setups }),
       files: selection.testFiles.map((f) => ({
         path: f.path,
         state: f.state,
@@ -70,6 +71,7 @@ interface FormatterPin {
     readonly result: string;
     readonly reason?: string;
     readonly verdict: Record<string, unknown>;
+    readonly setups?: NamedWaitPayload["setups"];
     readonly files: readonly { path: string; state: string; verdict?: string }[];
   };
   readonly evidence?: {
@@ -189,12 +191,17 @@ const SNAPSHOT_PINS: readonly FormatterPin[] = [
         unlisted: false,
         failures: { tests: 0, testFiles: 0, setups: 1 },
       },
+      // 011-479: the failed setup's block
+      setups: [
+        { project: "", path: "test/global-setup.ts", summary: "Error: db down", observedAt: 4 },
+      ],
       files: [
         { path: B, state: "current", verdict: "pass" },
         { path: C, state: "current", verdict: "pass" },
       ],
     },
-    evidence: { selected: [B, C], failures: 1, failing: [] },
+    // 011-479: the failed setup's block
+    evidence: { selected: [B, C], failures: 1, failing: ["test/global-setup.ts"] },
   },
 ];
 
