@@ -1,9 +1,8 @@
 import { readPolicy } from "../../../core/daemon/policy.js";
 import { denyCurrentTestCommand, denyOnRegression, testCommandOf } from "../../shared/deny.js";
-import { withContext, withHarness } from "../../shared/hook.js";
+import { withContext } from "../../shared/hook.js";
 import { isFork } from "../fork.js";
 import type { Handler } from "../hook.js";
-import { CLAUDE_CODE_TRAITS } from "../traits.js";
 
 /**
  * PreToolUse on every tool (D9, task 001-93), as `denyOnRegression` says, then
@@ -15,7 +14,6 @@ import { CLAUDE_CODE_TRAITS } from "../traits.js";
  */
 export const preToolUse: Handler = async (input, location, deps) => {
   if (isFork(input)) return null;
-  const resolved = withHarness(deps, CLAUDE_CODE_TRAITS);
   const policy = readPolicy(location.root);
   const toolName = input.tool_name ?? "";
   const testCommand = testCommandOf(location, policy, {
@@ -23,15 +21,15 @@ export const preToolUse: Handler = async (input, location, deps) => {
     cwd: input.cwd,
     ...(input.command === undefined ? {} : { command: input.command }),
   });
-  return withContext(input, location, resolved, async (context) => {
+  return withContext(input, location, deps, async (context) => {
     const reason =
       (await denyOnRegression(context, policy, {
-        edit: resolved.harness.editTools.has(toolName),
+        edit: deps.harness.editTools.has(toolName),
         toolName: input.tool_name ?? "tool",
       })) ??
       (testCommand === null
         ? null
-        : await denyCurrentTestCommand(context, testCommand, (resolved.now ?? Date.now)()));
+        : await denyCurrentTestCommand(context, testCommand, (deps.now ?? Date.now)()));
     if (reason === null) return null;
     return {
       output: {

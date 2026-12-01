@@ -1,5 +1,5 @@
 import type { HookLocation } from "../shared/context.js";
-import type { AdapterHookDeps } from "../shared/hook.js";
+import type { HookDeps } from "../shared/hook.js";
 import type { AntigravityHookInput } from "./input.js";
 
 /**
@@ -9,5 +9,5 @@ import type { AntigravityHookInput } from "./input.js";
 export type AntigravityHandler = (
   input: AntigravityHookInput,
   location: HookLocation,
-  deps: AdapterHookDeps,
+  deps: HookDeps,
 ) => Promise<object | null>;

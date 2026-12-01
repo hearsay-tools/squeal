@@ -1,8 +1,6 @@
-import { withHarness } from "../../shared/hook.js";
 import { stopSlow as waitForSlowTier } from "../../shared/stop-slow.js";
 import { isFork } from "../fork.js";
 import type { Handler } from "../hook.js";
-import { CLAUDE_CODE_TRAITS } from "../traits.js";
 
 /**
  * The waiting Stop entry beside `stop` (spec 004 D9 as amended 2026-10-12,
@@ -12,6 +10,6 @@ import { CLAUDE_CODE_TRAITS } from "../traits.js";
  */
 export const stopSlow: Handler = async (input, location, deps) => {
   if (isFork(input)) return null;
-  const reason = await waitForSlowTier(input, location, withHarness(deps, CLAUDE_CODE_TRAITS));
+  const reason = await waitForSlowTier(input, location, deps);
   return reason === null ? null : { output: { decision: "block", reason } };
 };

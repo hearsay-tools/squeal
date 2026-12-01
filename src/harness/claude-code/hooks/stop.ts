@@ -1,8 +1,6 @@
-import { withHarness } from "../../shared/hook.js";
 import { stopFork, stopTurn } from "../../shared/stop.js";
 import { isFork } from "../fork.js";
 import { additionalContext, type Handler } from "../hook.js";
-import { CLAUDE_CODE_TRAITS } from "../traits.js";
 
 /**
  * Stop and SubagentStop (D9), as `stopTurn` says: a block is Claude Code's
@@ -15,15 +13,14 @@ import { CLAUDE_CODE_TRAITS } from "../traits.js";
  * SubagentStop rule (review wave 6, S2).
  */
 export const stop: Handler = async (input, location, deps) => {
-  const resolved = withHarness(deps, CLAUDE_CODE_TRAITS);
   if (isFork(input)) {
-    await stopFork(input, location, resolved);
+    await stopFork(input, location, deps);
     return null;
   }
   const outcome = await stopTurn(
     { ...input, stopHookActive: input.stop_hook_active === true },
     location,
-    resolved,
+    deps,
   );
   if (outcome === null) return null;
   if ("block" in outcome) return { output: { decision: "block", reason: outcome.block } };

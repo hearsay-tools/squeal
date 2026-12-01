@@ -1,8 +1,7 @@
 import { deliver, mayEdit } from "../../shared/deliver.js";
-import { withContext, withHarness } from "../../shared/hook.js";
+import { withContext } from "../../shared/hook.js";
 import { isFork } from "../fork.js";
 import { additionalContext, type Handler } from "../hook.js";
-import { CLAUDE_CODE_TRAITS } from "../traits.js";
 
 /**
  * PostToolBatch (D9), the primary push channel: the consumer's delta, or
@@ -12,12 +11,11 @@ import { CLAUDE_CODE_TRAITS } from "../traits.js";
  */
 export const postToolBatch: Handler = async (input, location, deps) => {
   if (isFork(input)) return null;
-  const resolved = withHarness(deps, CLAUDE_CODE_TRAITS);
-  return withContext(input, location, resolved, async (context) => {
+  return withContext(input, location, deps, async (context) => {
     const text = await deliver(
       context,
-      resolved,
-      mayEdit(resolved.harness.readOnlyTools, input.tool_names),
+      deps,
+      mayEdit(deps.harness.readOnlyTools, input.tool_names),
     );
     return text === null ? null : additionalContext(input, text);
   });
