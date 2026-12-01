@@ -167,6 +167,10 @@ export class ProxmoxMock {
   taskMs: number;
   poolScoped: boolean;
   includeLogTotal: boolean;
+  /** Row 029-07: the address a guest added without one (a clone) reports. */
+  defaultIp = "127.0.0.1";
+  /** Row 029-07: called with each request as it arrives, before it is answered. */
+  onRequest: ((request: MockRequest) => void) | undefined;
   #serial = 0;
 
   private constructor(
@@ -213,7 +217,7 @@ export class ProxmoxMock {
       pool: this.pool,
       status: "stopped",
       config: {},
-      ip: "127.0.0.1",
+      ip: this.defaultIp,
       agent: true,
       ...guest,
     };
@@ -317,7 +321,9 @@ export class ProxmoxMock {
     const form = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString("utf8")));
     const query = Object.fromEntries(url.searchParams);
     const authorization = request.headers.authorization;
-    this.requests.push({ method, path, query, form, authorization });
+    const seen = { method, path, query, form, authorization };
+    this.requests.push(seen);
+    this.onRequest?.(seen);
     let reply: Reply;
     try {
       if (authorization !== `PVEAPIToken=${this.tokenId}=${this.secret}`) {
