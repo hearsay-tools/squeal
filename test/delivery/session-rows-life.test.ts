@@ -153,7 +153,7 @@ function makeCtx(): Ctx {
       );
     },
     listWithPass() {
-      setKey(store, "u1", { file: FAST, revision: 1 });
+      setKey(store, "u1", { file: FAST });
       const res = [result(UNIT, "pass", { key: "u1", revision: 1 })];
       store.results.putMany(res);
       ctx.sink.applyResults(WT, 1, res, { checkpointId: null });
@@ -195,14 +195,14 @@ const writeReport = (ctx: Ctx, commit: string) =>
 
 function seedSlow(ctx: Ctx, policy: object): void {
   ctx.setPolicy(policy);
-  setKey(ctx.store, "s1", { file: SLOW, revision: 1 });
+  setKey(ctx.store, "s1", { file: SLOW });
   const res = [result(E2E, "pass", { key: "s1", revision: 1 })];
   ctx.store.results.putMany(res);
   ctx.sink.applyResults(WT, 1, res, { checkpointId: null });
 }
 
 function queueSlow(ctx: Ctx): void {
-  setKey(ctx.store, "s2", { file: SLOW, revision: 2, pending: "queued" });
+  setKey(ctx.store, "s2", { file: SLOW, pending: "queued" });
   ctx.sink.refresh(WT, ctx.rev(), { checkpointId: null });
 }
 
@@ -210,7 +210,7 @@ async function seedEdits(ctx: Ctx, late: boolean): Promise<void> {
   ctx.listWithPass();
   await ctx.delivery().register(C1, { atStart: true });
   const r2 = ctx.rev();
-  setKey(ctx.store, "u2", { file: FAST, revision: r2, pending: "queued" });
+  setKey(ctx.store, "u2", { file: FAST, pending: "queued" });
   recordRekeyed(ctx.store, WT, [{ id: testFileId(FAST), open: r2, moved: r2 }], []);
   if (late) {
     ctx.now = T0 + FEED_LATE_MS + 60_000;
@@ -470,10 +470,10 @@ const ROWS: readonly RowLife[] = [
   {
     row: "registeredKeys",
     seed: (c) => {
-      setKey(c.store, "k1", { file: FAST, revision: 1 });
+      setKey(c.store, "k1", { file: FAST });
       return reg(c);
     },
-    advance: (c) => setKey(c.store, "k2", { file: FAST, revision: 2 }),
+    advance: (c) => setKey(c.store, "k2", { file: FAST }),
     unregister: untouched,
     expire12h: untouched,
     registerFresh: written({ [testFileId(FAST)]: "k1" }),
@@ -527,8 +527,8 @@ describe("life of the 21 per-session meta rows today (row 005-133)", () => {
   it("leaves the session slot in no worktree meta row after unregister except LEFT_AT_END and registeredLeft", async () => {
     const ctx = makeCtx();
     ctx.setPolicy({ ...SLOW_POLICY, ...GROUP_POLICY });
-    setKey(ctx.store, "u1", { file: FAST, revision: 1 });
-    setKey(ctx.store, "s1", { file: SLOW, revision: 1 });
+    setKey(ctx.store, "u1", { file: FAST });
+    setKey(ctx.store, "s1", { file: SLOW });
     putClosure(ctx.store, FAST, ["src/a.ts"]);
     putClosure(ctx.store, SLOW, []);
     const res = [
@@ -541,7 +541,7 @@ describe("life of the 21 per-session meta rows today (row 005-133)", () => {
     writeReport(ctx, "aaa1111");
     await reg(ctx, { atStart: true, inTurn: true, owesText: { primer: true } });
     const r2 = ctx.rev("src/orphan.ts");
-    setKey(ctx.store, "u2", { file: FAST, revision: r2, pending: "queued" });
+    setKey(ctx.store, "u2", { file: FAST, pending: "queued" });
     recordRekeyed(ctx.store, WT, [{ id: testFileId(FAST), open: r2, moved: r2 }], []);
     ctx.now = T0 + FEED_LATE_MS + 60_000;
     ctx.setDaemon(true);

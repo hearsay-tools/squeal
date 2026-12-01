@@ -8,7 +8,7 @@ import { createDelivery } from "../../src/core/delivery/delivery.js";
 import { isLeaving, markLeaving } from "../../src/core/delivery/leaving.js";
 import { owedRegistration } from "../../src/core/delivery/registration-owed.js";
 import { tellUncovered, uncoveredTold } from "../../src/core/delivery/uncovered.js";
-import { DAEMON_START_SLOW_MS } from "../../src/core/presence/heartbeat.js";
+import { DAEMON_START_GRACE_MS, DAEMON_START_SLOW_MS } from "../../src/core/presence/heartbeat.js";
 import { markStart } from "../../src/core/presence/lock-events.js";
 import { startMarkFor } from "../../src/core/presence/marks.js";
 import { recordStopWait, stopWaitRuns } from "../../src/core/slow/stop-wait.js";
@@ -134,10 +134,11 @@ describe("registration order rules at createDelivery (row 005-133)", () => {
       now: () => now,
     });
 
-    const reg = await delivery.register(C1, { atStart: true, startingSince: T0 });
+    const reg = await delivery.register(C1, { atStart: true, startingSince: now });
     expect(reg.header.daemon).toMatchObject({ state: "down", startStopped: true });
 
-    now = T0 + 10_000;
+    // Past DAEMON_START_GRACE_MS so a wrongly stored `{ startingSince }` would re-read the mark.
+    now += DAEMON_START_GRACE_MS + 1_000;
     expect(await delivery.onToolBoundary(C1)).toBeNull();
   });
 
@@ -164,7 +165,7 @@ describe("registration order rules at createDelivery (row 005-133)", () => {
   it("restores a resumed session's uncovered paths so they are not told again (rule 68)", async () => {
     const { store } = makeSetup();
     liveDaemon(store, WT);
-    setKey(store, "k1", { file: TEST_FILE, revision: 1 });
+    setKey(store, "k1", { file: TEST_FILE });
     store.testFiles.put({
       testFile: TEST_FILE,
       closure: {
