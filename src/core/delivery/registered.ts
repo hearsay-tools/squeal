@@ -12,7 +12,9 @@ import type {
 import type { Consumer } from "../types/delivery.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
 import { CONSUMER_EXPIRY_MS } from "../types/store-records.js";
-import { readAll, readSlot, slot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineOwnRow, defineRow } from "./session-rows/row.js";
+import { readAll, slot } from "./slots.js";
 
 /*
  * Where the changes a consumer is told about start (task 001-91, D6): the revision a consumer
@@ -103,9 +105,24 @@ function toRegistration(value: unknown): Registration | null {
 const stored = (r: Registration): unknown =>
   r.gaps.length === 0 && r.scanned === undefined && r.head === undefined ? r.since : r;
 
+export const registeredRow = defineRow({
+  name: "registered",
+  key: registeredMetaKey,
+  parse: toRegistration,
+  stored: (value) => (value === null ? null : stored(value)),
+  clear: "if-present",
+});
+
+export const registeredLeftRow = defineOwnRow({
+  name: "registeredLeft",
+  key: parkedMetaKey,
+  holds: (store, worktreeId, slotName) =>
+    Object.hasOwn(readAll(store, parkedMetaKey(worktreeId)), slotName),
+});
+
 /** `consumer`'s registration; `null` when none was recorded (0.1.9 or older, or 0.1.12 before the start scan). */
 export function registration(store: Store, consumer: Consumer): Registration | null {
-  return toRegistration(readSlot(store, registeredMetaKey(consumer.worktreeId), consumer));
+  return readRow(store, consumer, registeredRow);
 }
 
 /** The `startedAt` of the live daemon when it has written its bootstrap marker, else `null`. */
@@ -171,7 +188,7 @@ export function tellRegistered(
 ): Resumed | null {
   const parked = unpark(store, consumer, at);
   const next = parked === null ? fresh(revision, scanned, head) : back(parked, revision, scanned);
-  writeSlot(store, registeredMetaKey(consumer.worktreeId), consumer, stored(next));
+  writeRow(store, consumer, registeredRow, next);
   // 011-18: the keys a first-seen failure's baseline is looked up at.
   recordRegisteredKeys(store, consumer.worktreeId, slot(consumer), {
     resumed: parked !== null,
@@ -234,9 +251,8 @@ export function park(
   at: EpochMs,
   { said, uncovered, editsSince }: Resumed = { said: false, uncovered: [], editsSince: null },
 ): void {
-  const key = registeredMetaKey(consumer.worktreeId);
   const current = registration(store, consumer);
-  if (readSlot(store, key, consumer) !== undefined) writeSlot(store, key, consumer, null);
+  writeRow(store, consumer, registeredRow, CLEAR);
   if (current === null) return;
   const leftAt = store.revisions.latest(consumer.worktreeId)?.number ?? 0;
   const told = {
