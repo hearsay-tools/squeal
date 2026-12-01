@@ -142,4 +142,5 @@ Every adapter change rebuilds all six committed plugin bundles with a version ra
 3. **Pi's unprimed run is a per-call field, not a trait.** It is the run's state (`session.primed`); a trait that a caller spreads is no longer stated once.
 4. **One source vocabulary, not a trait, for the run that goes on.** `compact` and `reload` mean the same to the registration and no harness sends both.
 5. **The record key stays the harness's name**, inside the traits, because the stored slot must stay byte for byte (older hooks and daemons read it).
-6. **`src/core/ps` is outside the guard.** It identifies installed harness processes; no hook rule reads it.
+6. **A forged record under `pi` stops counting for OpenCode** (review 0.1.710 N1). Today OpenCode passes `harness: "pi"`, so a `stopWait` record under `pi` would make its Stop leave the required checks to an entry that does not exist. Nothing writes such a record: only `stopSlow` records, and only Claude Code, Codex and Antigravity call it. With `waitingStop: null`, OpenCode reads no record at all. Unreachable before, so nothing an agent sees changes; pin P2 covers the three keys that are written.
+7. **`src/core/ps` is outside the guard.** It identifies installed harness processes; no hook rule reads it.
