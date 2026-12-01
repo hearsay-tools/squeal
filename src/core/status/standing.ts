@@ -7,13 +7,7 @@ import { publishedBatches } from "../scheduler/promotions-row.js";
 import { type PublishedQuiet, publishedWaits } from "../scheduler/quiet.js";
 import { runnerPartBoundMs } from "../scheduler/runner-work-bound.js";
 import { groupView, laneFor, slowView } from "../scheduler/slow.js";
-import {
-  classOf,
-  type FileClass,
-  fileClassOf,
-  NO_STATES,
-  type StatesTally,
-} from "../state/file-class.js";
+import { type FileClass, fileClassOf, NO_STATES } from "../state/file-class.js";
 import { readHeaderOf } from "../state/header.js";
 import { readWorktreeStates } from "../store/status-reads.js";
 import type { ResolvedGroup } from "../types/check-groups.js";
@@ -34,6 +28,7 @@ import type { DaemonLiveness, StatusHeader, UnknownTestFile } from "../types/sta
 import type { Store } from "../types/store.js";
 import type { RunRecord } from "../types/store-records.js";
 import type { NamedVerdict, WorktreeReads } from "../types/verdict.js";
+import { fileAnswer } from "../verdict/decide.js";
 import { readHolds } from "./holds.js";
 import { claimantOf, liveStartedAt, openRuns, openRunsOf } from "./open-runs.js";
 import { overrunOf } from "./overrun-facts.js";
@@ -130,8 +125,8 @@ export function standingsOf(
   const states = reads?.states ?? readWorktreeStates(store, worktreeId);
   const keys = reads?.keys ?? store.testFileKeys.list(worktreeId);
   const rows = new Map(keys.map((row) => [testFileId(row.testFile), row]));
-  // Each file's states counted, a global setup's at its path too (`checksByFile`).
-  const tally = (ref: TestFileRef) => states.files.get(testFileId(ref))?.all ?? NO_STATES;
+  // Each file's own test and file checks counted; a global setup's state is never a test file's (011-476).
+  const tally = (ref: TestFileRef) => states.files.get(testFileId(ref))?.checks ?? NO_STATES;
   // An unknown check's reason and every global setup are notable states.
   const notable = checksByFile(states.notable);
   const policy = readPolicy(root);
@@ -184,15 +179,16 @@ export function standingsOf(
     load: once(load),
     // What `run --all --wait` runs, from the rows and states read above: no further read.
     notCurrent: once(
-      () => keys.filter((row) => classOf(row, tally(row.testFile)) !== "current").length,
+      () => keys.filter((row) => fileAnswer(row, tally(row.testFile)).state !== "current").length,
     ),
   };
   return (files) =>
     files.map((ref): NamedFile => {
       const row = rows.get(testFileId(ref));
       const own = tally(ref);
-      const state = classOf(row, own);
-      if (state === "current") return { testFile: ref, state, ...verdictOf(own) };
+      const answer = fileAnswer(row, own);
+      const { state } = answer;
+      if (state === "current") return { testFile: ref, ...answer };
       // The order rule (design 011-24 section 3): a run of its key elsewhere is waited for, not retried.
       const key = row?.key ?? null;
       const claimant =
@@ -202,14 +198,13 @@ export function standingsOf(
           ? null
           : { kind: "claim", worktree: claimant.worktree.root, until: claimBound(policy, now) };
       if (state === "stale") {
-        const verdict = verdictOf(own);
         const standing: Standing = claim ?? {
           kind: "stale",
-          verdict: verdict.verdict ?? null,
+          verdict: answer.verdict ?? null,
           lookupOnly: facts.lookupOnly,
           notCurrent: facts.notCurrent(),
         };
-        return { testFile: ref, state, ...verdict, standing };
+        return { testFile: ref, ...answer, standing };
       }
       if (state === "unknown") {
         if (row === undefined) return { testFile: ref, state };
@@ -492,12 +487,4 @@ function unlistedReason(header: StatusHeader, policy: Policy): PendingReason | n
 function runOf(runs: readonly RunRecord[], ref: TestFileRef): RunRecord | undefined {
   const id = testFileId(ref);
   return runs.find((run) => run.testFiles.some((f) => testFileId(f) === id));
-}
-
-/** `fail` with a failing check, else `pass` with a passing one, else `skip` with a skipped one. */
-function verdictOf(own: StatesTally): { verdict?: NamedVerdict } {
-  for (const verdict of ["fail", "pass", "skip"] as const) {
-    if (own.outcome[verdict] > 0) return { verdict };
-  }
-  return {};
 }
