@@ -85,6 +85,15 @@ export interface Closing extends RegistrationBase {
   readonly mark: number | null;
   readonly header: StatusHeader;
   readonly told: ToldLiveness | null;
+  /**
+   * The delivery's options, as given: a closing row reads `harnessProcess` and `squealVersion`
+   * from it at its own step, and calls `harnessProcess` on it (review 0.1.715).
+   */
+  readonly delivery: ClosingOptions;
+}
+
+/** What the closing rows read of the delivery's options, each at its step. */
+export interface ClosingOptions {
   readonly harnessProcess?: () => HarnessProcess | null;
   readonly squealVersion?: string | null;
 }
@@ -177,13 +186,7 @@ export function headed(prev: Seeded, header: StatusHeader, told: ToldLiveness | 
 }
 
 /** Builds `Closing` from `Headed` and the delivery options closing rows read lazily. */
-export function closing(
-  prev: Headed,
-  options: {
-    readonly harnessProcess?: () => HarnessProcess | null;
-    readonly squealVersion?: string | null;
-  },
-): Closing {
+export function closing(prev: Headed, options: ClosingOptions): Closing {
   return {
     [CLOSING]: true,
     phase: "closing",
@@ -197,8 +200,7 @@ export function closing(
     mark: prev.mark,
     header: prev.header,
     told: prev.told,
-    ...(options.harnessProcess === undefined ? {} : { harnessProcess: options.harnessProcess }),
-    ...(options.squealVersion === undefined ? {} : { squealVersion: options.squealVersion }),
+    delivery: options,
   };
 }
 

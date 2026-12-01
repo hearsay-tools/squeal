@@ -29,7 +29,7 @@ export const consumerVersionRow = defineRow({
   end: { clears: true },
   registration: {
     at: "closing",
-    next: ({ squealVersion }) => squealVersion ?? CLEAR,
+    next: ({ delivery }) => delivery.squealVersion ?? CLEAR,
   },
   tell: { as: "outside", writer: "registration" },
 });

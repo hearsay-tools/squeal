@@ -104,7 +104,7 @@ export const harnessProcessRow = defineRow({
   end: { clears: true },
   registration: {
     at: "closing",
-    next: ({ harnessProcess }) => harnessProcess?.() ?? CLEAR,
+    next: ({ delivery }) => delivery.harnessProcess?.() ?? CLEAR,
   },
   tell: { as: "outside", writer: "registration" },
 });

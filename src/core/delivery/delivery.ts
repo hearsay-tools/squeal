@@ -317,7 +317,8 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
         liveness,
         at,
         stop,
-        commonDir: options.commonDir,
+        // Read only on a delivery that carries liveness, as before the walk.
+        commonDir: liveness ? options.commonDir : undefined,
       });
       const gated =
         lit === null ? NOTHING_GATED : tellGated(lit, { transitions: delta.entries.length > 0 });

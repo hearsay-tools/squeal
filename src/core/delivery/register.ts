@@ -25,9 +25,16 @@ export function registerNow(
   options: DeliveryOptions,
   now: () => EpochMs,
   consumer: Consumer,
-  registerOptions: RegisterOptions,
+  { inTurn = false, atStart = false, startingSince, owesText }: RegisterOptions,
 ): Registration {
-  const { startingSince } = registerOptions;
+  // The four options are read here, once, as before the walk (review 0.1.715): the rows' steps
+  // read this copy, never the caller's object at a later moment.
+  const registerOptions: RegisterOptions = {
+    inTurn,
+    atStart,
+    ...(startingSince === undefined ? {} : { startingSince }),
+    ...(owesText === undefined ? {} : { owesText }),
+  };
   return store.transaction(() => {
     const at = now();
     // Review wave 10b, B1: a consumer still registered keeps the revision its changes start at.
