@@ -1,0 +1,39 @@
+2026-12-01T01:30:18.822Z [366256] squeal daemon: serving /home/user/results/cells/size-l@0.1.693-r3/work/wt0 on /home/user/results/cells/size-l@0.1.693-r3/work/run/squeal-8a801f4c139bbaf3.sock
+2026-12-01T01:30:18.855Z [366256] squeal daemon: full integrity check: ok
+2026-12-01T01:31:11.665Z [366256] squeal daemon: code store: last minute: 219 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:32:11.666Z [366256] squeal daemon: code store: last minute: 84 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:32:18.666Z [366256] squeal daemon: busy, heap in use 100 MiB over twice the last live size of 49 MiB: a last-resort GC took private memory from 468 to 327 MiB in a 36 ms pause; 51 MiB of heap in use after it
+2026-12-01T01:33:11.667Z [366256] squeal daemon: code store: last minute: 67 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:33:47.530Z [366256] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 263 to 262 MiB in a 34 ms pause
+2026-12-01T01:33:57.307Z [366256] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T01:34:11.525Z [366256] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T01:34:11.667Z [366256] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:34:12.934Z [366256] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-01T01:34:14.492Z [366256] squeal daemon: coverage: test/m48.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/8647cb95c86d30fd/coverage-GTFC25/.tmp/coverage-97bca919-9dc1-4ba9-a1ee-ef4f57d3bb99.json'
+2026-12-01T01:34:14.492Z [366256] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 map-error (its payload did not map); the last: test/m48.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/8647cb95c86d30fd/coverage-GTFC25/.tmp/coverage-97bca919-9dc1-4ba9-a1ee-ef4f57d3bb99.json'
+2026-12-01T01:34:22.366Z [366256] squeal daemon: long write wait: hook write waited 543 ms for the daemon main thread
+2026-12-01T01:34:22.759Z [366256] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-01T01:34:36.149Z [366256] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T01:34:54.528Z [366256] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T01:35:11.526Z [366256] squeal daemon: hook writes: 15 taken, queue wait p95 543 ms max 543 ms
+2026-12-01T01:35:11.667Z [366256] squeal daemon: code store: last minute: 88 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:35:21.726Z [366256] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T01:35:41.139Z [366256] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T01:36:11.526Z [366256] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T01:36:11.667Z [366256] squeal daemon: code store: last minute: 74 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:36:47.853Z [366256] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T01:36:56.996Z [366256] squeal daemon: long write: store.sqlite write lock held 1301 ms by reconcileBatch < process.processTicksAndRejections < #pass; 32005 rows written
+2026-12-01T01:36:58.304Z [366256] squeal daemon: promotion: 0 test files for 297 s, 2000 selected, capped: yes, catch-up woken: yes
+2026-12-01T01:37:11.526Z [366256] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T01:37:11.667Z [366256] squeal daemon: code store: last minute: 46 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:37:14.042Z [366256] squeal daemon: long write: store.sqlite write lock held 318 ms by #write < #record; 4603 rows written
+2026-12-01T01:37:43.677Z [366256] squeal daemon: long write: store.sqlite write lock held 288 ms by #write < #record; 4603 rows written
+2026-12-01T01:37:58.095Z [366256] squeal daemon: long write: store.sqlite write lock held 279 ms by #write < #record; 4603 rows written
+2026-12-01T01:38:11.668Z [366256] squeal daemon: code store: last minute: 57 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:38:26.791Z [366256] squeal daemon: long write: store.sqlite write lock held 257 ms by #write < #record; 4603 rows written
+2026-12-01T01:39:10.018Z [366256] squeal daemon: long write: store.sqlite write lock held 260 ms by #write < #record; 4603 rows written
+2026-12-01T01:39:11.668Z [366256] squeal daemon: code store: last minute: 66 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:39:26.039Z [366256] squeal daemon: daemon stopped: squeal stop
+2026-12-01T01:39:26.043Z [366256] squeal daemon: code store: last minute: 22 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:39:26.289Z [366256] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T01:39:26.323Z [366256] squeal daemon: daemon stopped: squeal stop

@@ -1,0 +1,7 @@
+[2026-12-01T02:30:21.818Z] load-50@0.1.693-r1: plain vitest run
+[2026-12-01T02:31:00.291Z] load-50@0.1.693-r1: squeal start + run --all
+[2026-12-01T02:31:59.532Z] load-50@0.1.693-r1: wait for the store process to go quiet
+[2026-12-01T02:32:01.533Z] load-50@0.1.693-r1: idle
+[2026-12-01T02:33:01.537Z] load-50@0.1.693-r1: sessions
+[2026-12-01T02:37:23.925Z] load-50@0.1.693-r1: collect
+[2026-12-01T02:37:27.838Z] load-50@0.1.693-r1: done

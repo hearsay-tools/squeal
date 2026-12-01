@@ -1,0 +1,29 @@
+2026-12-01T01:47:24.020Z [428673] squeal daemon: serving /home/user/results/cells/wt-3@0.1.695-r1/work/wt1 on /home/user/results/cells/wt-3@0.1.695-r1/work/run/squeal-33bdeca40d78570e.sock
+2026-12-01T01:48:22.114Z [428673] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:48:27.204Z [428673] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 265 to 184 MiB in a 31 ms pause
+2026-12-01T01:49:20.709Z [428673] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T01:49:22.140Z [428673] squeal daemon: hook writes: 16 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T01:49:22.140Z [428673] squeal daemon: code store: last minute: 48 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:49:31.855Z [428673] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T01:49:49.814Z [428673] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T01:50:08.581Z [428673] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-01T01:50:16.420Z [428673] squeal daemon: long write wait: hook write waited 399 ms for the daemon main thread
+2026-12-01T01:50:16.837Z [428673] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T01:50:22.141Z [428673] squeal daemon: hook writes: 13 taken, queue wait p95 399 ms max 399 ms
+2026-12-01T01:50:22.141Z [428673] squeal daemon: code store: last minute: 94 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:50:29.729Z [428673] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T01:50:45.211Z [428673] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-01T01:50:51.957Z [428673] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T01:51:12.955Z [428673] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-01T01:51:22.142Z [428673] squeal daemon: hook writes: 15 taken, queue wait p95 3 ms max 3 ms
+2026-12-01T01:51:22.142Z [428673] squeal daemon: code store: last minute: 110 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:51:22.207Z [428673] squeal daemon: busy, heap in use 53 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 222 to 181 MiB in a 34 ms pause; 29 MiB of heap in use after it
+2026-12-01T01:51:33.888Z [428673] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-01T01:51:39.272Z [428673] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-01T01:52:22.142Z [428673] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-12-01T01:52:22.143Z [428673] squeal daemon: code store: last minute: 34 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:52:53.052Z [428673] squeal daemon: long write: store.sqlite write lock held 272 ms by #write < #record; 4603 rows written
+2026-12-01T01:53:22.142Z [428673] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-12-01T01:53:22.143Z [428673] squeal daemon: code store: last minute: 25 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-01T01:53:22.266Z [428673] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-01T01:53:22.437Z [428673] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

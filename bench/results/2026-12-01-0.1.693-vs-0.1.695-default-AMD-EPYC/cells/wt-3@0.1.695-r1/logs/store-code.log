@@ -1,0 +1,11 @@
+2026-12-01T01:46:47.889Z [425136] store process: serving /home/user/results/cells/wt-3@0.1.695-r1/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/wt-3@0.1.695-r1/work/run/squeal-code-1e2b0c64a13caaab.sock
+2026-12-01T01:47:47.889Z [425136] store process: last minute: edit: 119 written, 0 failed, queue wait p50 0 ms max 33 ms, busy 317 ms; record: 61 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 861 ms
+2026-12-01T01:48:47.890Z [425136] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 595 ms; record: 23 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 226 ms
+2026-12-01T01:49:47.890Z [425136] store process: last minute: edit: 48 written, 0 failed, queue wait p50 0 ms max 93 ms, busy 1250 ms; record: 178 written, 0 failed, queue wait p50 0 ms max 160 ms, busy 5412 ms
+2026-12-01T01:50:47.890Z [425136] store process: last minute: edit: 54 written, 0 failed, queue wait p50 0 ms max 242 ms, busy 1657 ms; record: 180 written, 0 failed, queue wait p50 0 ms max 243 ms, busy 5507 ms
+2026-12-01T01:51:47.890Z [425136] store process: last minute: edit: 51 written, 0 failed, queue wait p50 0 ms max 48 ms, busy 1440 ms; record: 175 written, 0 failed, queue wait p50 0 ms max 157 ms, busy 4241 ms
+2026-12-01T01:52:31.849Z [425136] store process: long write: code.sqlite write lock held 664 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 5 rows written
+2026-12-01T01:52:32.897Z [425136] store process: long write: code.sqlite write lock held 468 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 73 rows written
+2026-12-01T01:52:47.890Z [425136] store process: last minute: edit: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 321 ms; record: 39 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 5967 ms
+2026-12-01T01:53:46.342Z [425136] store process: stopping (stopped): record: 85 written, 0 failed, queue wait p50 0 ms max 36 ms, busy 1338 ms
+2026-12-01T01:53:46.501Z [425136] store process: ended (stopped)
