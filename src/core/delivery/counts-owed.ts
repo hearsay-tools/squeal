@@ -3,7 +3,8 @@ import type { WorktreeId } from "../types/common.js";
 import type { Consumer, Delta } from "../types/delivery.js";
 import type { StatusHeader } from "../types/status.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
-import { readSlot, writeSlot } from "./slots.js";
+import { readRow, writeRow } from "./session-rows/io.js";
+import { CLEAR, defineRow } from "./session-rows/row.js";
 
 /*
  * Row 011-205 (C5 as amended): a consumer whose registration header said the
@@ -20,19 +21,27 @@ export function countsOwedMetaKey(worktreeId: WorktreeId): string {
   return worktreeMetaKey("countsOwed", worktreeId);
 }
 
+export const countsOwedRow = defineRow({
+  name: "countsOwed",
+  key: countsOwedMetaKey,
+  parse: (stored): boolean => stored === true,
+  stored: (value) => (value ? true : null),
+  clear: "write",
+});
+
 /** At registration: `consumer` is owed the counts when `header` says the test files are not listed. Call inside a transaction. */
 export function oweCounts(store: Store, consumer: Consumer, header: StatusHeader): void {
-  writeSlot(store, countsOwedMetaKey(consumer.worktreeId), consumer, owed(header) ? true : null);
+  writeRow(store, consumer, countsOwedRow, owed(header) ? true : CLEAR);
 }
 
 /** Forgets what `consumer` is owed. Call inside a transaction. */
 export function forgetCounts(store: Store, consumer: Consumer): void {
-  writeSlot(store, countsOwedMetaKey(consumer.worktreeId), consumer, null);
+  writeRow(store, consumer, countsOwedRow, CLEAR);
 }
 
 /** Whether `consumer` is owed the counts: it registered before the listing and no delivery carried them yet. */
 export function owesCounts(store: Store, consumer: Consumer): boolean {
-  return readSlot(store, countsOwedMetaKey(consumer.worktreeId), consumer) === true;
+  return readRow(store, consumer, countsOwedRow);
 }
 
 /**
@@ -46,7 +55,7 @@ export function payCounts(
   header: StatusHeader,
 ): Pick<Delta, "countsOwed"> {
   if (owed(header) || !owesCounts(store, consumer)) return {};
-  writeSlot(store, countsOwedMetaKey(consumer.worktreeId), consumer, null);
+  writeRow(store, consumer, countsOwedRow, CLEAR);
   const root = store.worktrees.get(consumer.worktreeId)?.root;
   const lookupOnly = root !== undefined && readPolicy(root).baseline.onStart === "lookup-only";
   return { countsOwed: { lookupOnly } };
