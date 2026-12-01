@@ -274,7 +274,7 @@ describe("runner assembly order rules (row 011-482)", () => {
     expect(returnedBeforeRemote).toBe(true);
   });
 
-  it("rejects opened when the build throws after remote creation, keeps beginExit live, and leaves release uncalled", async () => {
+  it("rejects opened when the build throws after remote creation, keeps beginExit live, and releases the remote once on closeRunner", async () => {
     const { host } = createFakeHost({
       policy: { ...DEFAULT_POLICY, nodeTest: [UNIT_NODE_TEST] },
     });
@@ -293,8 +293,10 @@ describe("runner assembly order rules (row 011-482)", () => {
     await expect(assembly.opened).rejects.toThrow("wrap boom");
     assembly.beginExit();
     expect(fakeRemote.getCounts().beginExit).toBe(1);
-    expect(assembly.closeRunner()).toBeUndefined();
-    // CORNER: design "Found, not changed": a build that throws after remote creation leaves release uncalled.
-    expect(fakeRemote.getCounts().release).toBe(0);
+    const closing = assembly.closeRunner();
+    expect(closing).toBeDefined();
+    await closing;
+    // Row 026-99: a build that throws after remote creation releases the remote once on closeRunner.
+    expect(fakeRemote.getCounts().release).toBe(1);
   });
 });
