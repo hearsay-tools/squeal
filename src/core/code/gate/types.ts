@@ -3,6 +3,7 @@ import type { FunctionCount } from "../../types/code.js";
 import type { RelativePath } from "../../types/common.js";
 import type { FileHash } from "../../types/keys.js";
 import type { CoverageRecord } from "../coverage/types.js";
+import type { ContainerHold } from "./container.js";
 import type { RunEstimate } from "./estimate.js";
 import type { KeptLog } from "./evidence.js";
 import type { PartRefusal } from "./parts-refused.js";
@@ -23,8 +24,9 @@ import type { ClosureGaps } from "./select-closures.js";
  * meaning. 2: D8's exceptions (row 020-09). 3: a loader that skipped a test
  * proves a pass and never a violation (D11.3, row 020-07a). 4: the gaps
  * `left-out` (D14, row 020-15a) and `not-prepared` (D15, row 020-16b).
+ * 5: the gap `in-container` (D20, row 020-75).
  */
-export const QUALITY_POLICY_VERSION = 4;
+export const QUALITY_POLICY_VERSION = 5;
 
 /** D7: the format of `squeal code --base --json`. */
 export const GATE_REPORT_FORMAT = "squeal-code-gate/1";
@@ -167,6 +169,11 @@ export interface TestFileEvidence {
    */
   readonly notPrepared?: true;
   /**
+   * D20: its node:test entry names a container target, so the gate does not
+   * run it on this machine; `completed` is `false`.
+   */
+  readonly inContainer?: string;
+  /**
    * Row 020-43: it went to a run and never started, because the budget
    * ended first or the run stopped before it; `completed` is `false`.
    * Absent when it started, and when it went to no run.
@@ -270,6 +277,8 @@ export interface Evidence {
   readonly scope?: ScopeEvidence;
   /** D15.3: each node:test entry's `prepare` that a selected file waited for; absent when none. */
   readonly prepares?: readonly PrepareRun[];
+  /** D20: each node:test entry whose selected files were held out for a container target; absent when none. */
+  readonly containers?: readonly ContainerHold[];
   /** D17.1: each runner's estimate before its run, in D18's order; absent when no file was to run. */
   readonly estimates?: readonly RunEstimate[];
   /** #193: each node:test project's files with an incomplete static closure; absent when none has one. */
@@ -317,7 +326,9 @@ export type GateGap =
   /** D14.2: a loader the scope left out did not run, and the records in hand do not prove a pass. */
   | "left-out"
   /** D15.3: a loader did not run, because its node:test entry's `prepare` did not pass. */
-  | "not-prepared";
+  | "not-prepared"
+  /** D20: a loader did not run, because its node:test entry names a container target. */
+  | "in-container";
 
 /** D7: the verdict and its exit code (D1). */
 export type GateVerdict = "pass" | "violations" | "incomplete";

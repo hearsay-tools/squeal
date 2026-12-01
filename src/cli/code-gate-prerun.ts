@@ -46,9 +46,11 @@ function runnerLine(selection: SelectionSummary["runners"][number]): string {
   if (run === files) {
     return `${name}: ${plural(files, "test file")} to run${byGroup}${rerun}${declared}`;
   }
+  const held = selection.inContainer ?? 0;
   const read = [
     ...(known.parts === 0 ? [] : [`${known.parts} read from the parts`]),
     ...(known.store === 0 ? [] : [`${known.store} read from the stores`]),
+    ...(held === 0 ? [] : [`${held} in a container`]),
   ];
   const runs = `${run === 0 ? "none" : run} to run${rerun}`;
   return `${name}: ${plural(files, "test file")} selected${byGroup}: ${[runs, ...read].join(", ")}${declared}`;

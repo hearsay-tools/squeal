@@ -17,14 +17,24 @@ import type { GateGap, GateState } from "./types.js";
  * The daemon's: a file still `pending`, or `unknown` with a record that
  * cannot come.
  */
-export type MissingGap = "not-finished" | "no-record" | "pending" | "unknown" | "not-prepared";
+export type MissingGap =
+  | "not-finished"
+  | "no-record"
+  | "pending"
+  | "unknown"
+  | "not-prepared"
+  | "in-container";
 
 /**
  * A loader whose tests did not all run: it rules out a pass (review 0.1.423
- * B2, D15.3). Ordered: when a function has several gaps, the gate names
+ * B2, D15.3, D20). Ordered: when a function has several gaps, the gate names
  * the first of these it has.
  */
-export const UNRUN_GAPS = ["not-prepared", "not-finished"] as const satisfies readonly MissingGap[];
+export const UNRUN_GAPS = [
+  "in-container",
+  "not-prepared",
+  "not-finished",
+] as const satisfies readonly MissingGap[];
 
 const UNRUN: ReadonlySet<string> = new Set(UNRUN_GAPS);
 

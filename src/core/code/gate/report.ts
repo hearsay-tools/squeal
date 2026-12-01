@@ -1,6 +1,7 @@
 import { compare } from "../../fs/compare.js";
 import type { AbsolutePath, RelativePath } from "../../types/common.js";
 import type { FileHash } from "../../types/keys.js";
+import type { ContainerHold } from "./container.js";
 import type { RunEstimate } from "./estimate.js";
 import type { GatePartRefusal } from "./parts-refused.js";
 import type { PrepareRun } from "./prepare.js";
@@ -208,6 +209,12 @@ export interface GateRunReport {
    * are its `notRun`, not in `notFinished`.
    */
   readonly prepare?: readonly PrepareRun[];
+  /**
+   * D20: node:test only, each entry held out because it names a container
+   * target, by entry; absent when none. Their files are `notRun`, not in
+   * `notFinished`.
+   */
+  readonly inContainer?: readonly ContainerHold[];
   /**
    * D17.1: the estimate told before the first run, of the files this
    * command ran here; absent when none was to run. Advice: the verdict does

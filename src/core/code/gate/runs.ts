@@ -1,5 +1,6 @@
 import { compare } from "../../fs/compare.js";
 import type { RelativePath } from "../../types/common.js";
+import type { ContainerHold } from "./container.js";
 import type { RunEstimate } from "./estimate.js";
 import type { GatePartRefusal, PartRefusal } from "./parts-refused.js";
 import type { PrepareRun } from "./prepare.js";
@@ -28,6 +29,7 @@ export function runsOf(evidence: Evidence, durationsMs: GateTimes["durationsMs"]
     const refused = refusedOf(evidence.refused ?? [], runner, files);
     const children = childFilesOf(files);
     const prepare = runner === "node-test" ? preparesOf(evidence) : null;
+    const inContainer = runner === "node-test" ? containersOf(evidence) : null;
     const estimate = evidence.estimates?.find((e) => e.runner === runner);
     const log = evidence.logs?.find((l) => l.runner === runner)?.path;
     const notStarted = sorted(
@@ -49,6 +51,7 @@ export function runsOf(evidence: Evidence, durationsMs: GateTimes["durationsMs"]
         ...(refused === null ? {} : { refused }),
         ...(children === null ? {} : { children }),
         ...(prepare === null ? {} : { prepare }),
+        ...(inContainer === null ? {} : { inContainer }),
         ...(estimate === undefined ? {} : { estimate: withoutRunner(estimate) }),
         ...(overBudget.length === 0 ? {} : { overBudget: sorted(overBudget) }),
         ...(retried === null ? {} : { retried }),
@@ -70,10 +73,11 @@ const withoutRunner = ({ seconds, files, known, width, load }: RunEstimate) => (
 
 /**
  * A file that started and did not finish; one its `prepare` kept from
- * running is not (D15.3), nor one the gate stopped early before (row 020-46).
+ * running is not (D15.3), nor one the gate stopped early before (row 020-46),
+ * nor one held out for a container target (D20).
  */
 const unfinished = (f: TestFileEvidence) =>
-  !f.completed && f.notPrepared !== true && f.overBudget !== true;
+  !f.completed && f.notPrepared !== true && f.overBudget !== true && f.inContainer === undefined;
 
 /** D15.3: the `prepare` runs, by entry; `null` when none. */
 function preparesOf(evidence: Evidence): PrepareRun[] | null {
@@ -81,6 +85,15 @@ function preparesOf(evidence: Evidence): PrepareRun[] | null {
   if (runs.length === 0) return null;
   return [...runs]
     .map((run) => ({ ...run, notRun: [...run.notRun].sort(compare) }))
+    .sort((a, b) => compare(a.project, b.project));
+}
+
+/** D20: the entries held out for a container target, by entry; `null` when none. */
+function containersOf(evidence: Evidence): ContainerHold[] | null {
+  const holds = evidence.containers ?? [];
+  if (holds.length === 0) return null;
+  return [...holds]
+    .map((hold) => ({ ...hold, notRun: [...hold.notRun].sort(compare) }))
     .sort((a, b) => compare(a.project, b.project));
 }
 

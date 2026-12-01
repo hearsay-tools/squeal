@@ -35,6 +35,7 @@ export async function storedOf(
   if (stored === undefined) return known;
   for (const { runner, run: chosen } of picked) {
     if (chosen.length === 0) continue;
+    if (runner.project?.container !== undefined) continue;
     if (runner.project !== undefined && declaresPrepare(runner.project, options.prepares)) continue;
     const closure = (ref: TestFileRef) => runner.adapter.closure(ref).catch(() => null);
     const environment = () => runner.adapter.environment();
@@ -72,6 +73,9 @@ export async function preparedBefore(
     readonly children: boolean;
   },
 ): Promise<Before> {
+  if (runner.project?.container !== undefined) {
+    return { known: new Map(), prepares: [], budgetEnded: false };
+  }
   const { options } = at;
   const hearOutput = hears(options.tell, "prepare-output");
   const output =

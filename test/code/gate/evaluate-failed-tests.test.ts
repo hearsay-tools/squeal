@@ -55,7 +55,7 @@ describe("evaluate: the failed tests behind a test-failed gap (row 020-53)", () 
     expect(report.verdict).toBe("incomplete");
     expect(report.counts).toMatchObject({ incomplete: 1, pass: 0 });
     expect(report.versions.qualityPolicy).toBe(QUALITY_POLICY_VERSION);
-    expect(QUALITY_POLICY_VERSION).toBe(4);
+    expect(QUALITY_POLICY_VERSION).toBe(5);
   });
 
   it("names a failure in one of its own loaders as its own, beside one outside, by path", () => {

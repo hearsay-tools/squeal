@@ -109,7 +109,7 @@ const GOLDEN: GateReport = {
     counter: 3,
     coverageProvider: 3,
     coverageRecord: 4,
-    qualityPolicy: 4,
+    qualityPolicy: 5,
   },
   base: {
     ref: "origin/main",

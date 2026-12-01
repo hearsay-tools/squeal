@@ -66,7 +66,7 @@ describe("squeal code --base with a node:test entry's prepare (spec 020 D15)", (
       );
       expect(ran.code).toBe(0);
       const report = JSON.parse(ran.stdout) as GateReport;
-      expect(report.versions.qualityPolicy).toBe(4);
+      expect(report.versions.qualityPolicy).toBe(5);
       // The test callback did not change: `verify` alone is judged (D2).
       expect(report.functions.map((f) => [f.qualifiedName, f.state])).toEqual([["verify", "pass"]]);
       const run = report.runs.find((r) => r.runner === "node-test");
