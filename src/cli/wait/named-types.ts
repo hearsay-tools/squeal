@@ -1,5 +1,6 @@
 import type { DownReason } from "../../core/presence/wait.js";
 import type { NamedFile } from "../../core/status/standing.js";
+import type { CheckId } from "../../core/types/check.js";
 import type { AbsolutePath, EpochMs, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { NamedLint } from "../../core/types/lint-delivery.js";
@@ -37,6 +38,8 @@ export interface NamedWaitEnded {
   readonly leftGroups?: readonly LeftGroup[];
   /** The verdict on the selected files but `leftForPause`. */
   readonly verdict: FileVerdict;
+  /** Failed global setups counted for this set, in `notable`'s order; absent when empty (row 011-479). */
+  readonly setups?: readonly CheckId[];
   /** The selection result word and, without a verdict, its reason, decided at this read (row 011-477). */
   readonly answer: SelectionResult;
   /** Each selected file's class, verdict and what holds it (task 011-12), in `selection` order. */

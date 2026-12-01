@@ -1,3 +1,4 @@
+import { checkIdentity } from "../core/state/derive.js";
 import { formatStatus } from "../core/status/format-status.js";
 import { DORMANT_UNLISTED } from "../core/status/remote-status.js";
 import type { EpochMs, RevisionNumber } from "../core/types/common.js";
@@ -39,12 +40,21 @@ import {
 } from "./status-wait-paths.js";
 import { sessionOf } from "./store-writes.js";
 
+import type { NamedWaitEnded } from "./wait/named-types.js";
 import { notMovedUpLines, type PromotionPayload, promotionPayload } from "./wait/promotion.js";
 /*
  * The named wait's command and how a named wait or snapshot prints (spec
  * 005 D2, row 011-28): its lines, or with `--json` its payload. Row 011-241
  * moved them from `status-wait-paths.ts`, which keeps the wait.
  */
+
+/** Row 011-479 (additive): one counted failed global setup in `NamedWaitPayload.setups`. */
+export interface SetupFailurePayload {
+  readonly project: string;
+  readonly path: string;
+  readonly summary: string;
+  readonly observedAt: number;
+}
 
 /**
  * The `selection` field both `status --json --wait <ms> <path>...` and
@@ -72,6 +82,8 @@ export interface NamedWaitPayload {
   /** The selected slow files it did not hold for, waiting for a pause or `run --slow` (task 004-78). */
   readonly leftForPause: readonly TestFileRef[];
   readonly verdict: FileVerdict;
+  /** Row 011-479 (additive): failed global setups counted for this selection; absent when none. */
+  readonly setups?: readonly SetupFailurePayload[];
   /** Row 011-146: with `--check`, the focused answers (011 C15, additive). */
   readonly focused?: FocusedPayload;
   /** Row 011-207: the runs the wait asked, its stored requests only (011 C15, additive); absent with none. */
@@ -212,6 +224,24 @@ function withAsked(asked: readonly AskedPayload[] | undefined) {
   return asked === undefined ? {} : { asked };
 }
 
+/** Row 011-479: the counted failed global setups for `NamedWaitPayload.setups`; absent when none. */
+function setupsPayload(wait: NamedWaitEnded): { readonly setups?: readonly SetupFailurePayload[] } {
+  const { setups } = wait;
+  if (setups === undefined || setups.length === 0) return {};
+  const byId = new Map(wait.result.knownFailures.map((f) => [checkIdentity(f.check), f]));
+  return {
+    setups: setups.map((check) => {
+      const found = byId.get(checkIdentity(check));
+      return {
+        project: check.project,
+        path: check.testPath,
+        summary: found?.summary ?? "",
+        observedAt: found?.observedAt ?? wait.verdict.revision,
+      };
+    }),
+  };
+}
+
 /**
  * `squeal status [--json] [--full] --wait <ms> <path>...` (spec 005 D2):
  * the wait, then `printNamed`.
@@ -286,6 +316,7 @@ export async function printNamed(
     complete: wait.selection.partial === undefined,
     leftForPause: wait.leftForPause ?? [],
     verdict: wait.verdict,
+    ...setupsPayload(wait),
     ...(wait.focus === undefined ? {} : { focused: focusPayload(wait.focus) }),
     ...withAsked(askedPayload(wait.asked)),
     ...(wait.lint === undefined ? {} : { lint: wait.lint }),

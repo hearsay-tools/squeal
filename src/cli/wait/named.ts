@@ -280,6 +280,7 @@ export function namedPoll(
           leftForPause,
           ...leftGroupsOf(root, leftForPause),
           verdict: answers.counts,
+          ...(answers.setups.length === 0 ? {} : { setups: answers.setups }),
           answer: resultOf(
             answers.counts,
             endOf({

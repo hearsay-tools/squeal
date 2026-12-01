@@ -171,6 +171,7 @@ function readOnce(
     leftForPause,
     ...leftGroupsOf(root, leftForPause),
     verdict: answers.counts,
+    ...(answers.setups.length === 0 ? {} : { setups: answers.setups }),
     files: readNamedFiles(
       store,
       id,

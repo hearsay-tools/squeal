@@ -1,6 +1,6 @@
 import { testFileId } from "../core/keys/reverse-index.js";
 import { formatCheck } from "../core/state/check-name.js";
-import { testFileKeyOf } from "../core/state/derive.js";
+import { checkIdentity, testFileKeyOf } from "../core/state/derive.js";
 import type { FileClass } from "../core/state/file-class.js";
 import type { NextStep } from "../core/status/next-step.js";
 import {
@@ -14,6 +14,7 @@ import type { NamedFile } from "../core/status/standing.js";
 import { groupId, widest } from "../core/status/standing-groups.js";
 import { atText } from "../core/status/test-frame.js";
 import { plural, testFileText } from "../core/text.js";
+import type { CheckId } from "../core/types/check.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type {
   BatchPlace,
@@ -232,6 +233,19 @@ function startsText(starts: readonly string[] | undefined): string {
   return `; it is not a file or folder; ${count} start${starts.length === 1 ? "s" : ""} with it: ${shown}${more}; name them`;
 }
 
+/** One failure's lines, as `formatStatus` words it. */
+function failureBlock(f: StatusSnapshot["knownFailures"][number]): string[] {
+  return [
+    `  FAIL  ${formatCheck(f.check)}`,
+    ...(f.summary === "" ? [] : [`        ${f.summary}`]),
+    `        ${[
+      ...(f.location === null ? [] : [atText(f.location, undefined)]),
+      `observed at revision ${f.observedAt}`,
+      f.validity,
+    ].join(", ")}`,
+  ];
+}
+
 /** The selected files' known failures, each as status lists it (spec 005 D2: "in full"). */
 export function namedFailures(
   files: readonly TestFileRef[],
@@ -239,16 +253,25 @@ export function namedFailures(
 ): string[] {
   const ids = new Set(files.map(testFileId));
   return knownFailures
-    .filter((f) => ids.has(testFileKeyOf(f.check)))
-    .flatMap((f) => [
-      `  FAIL  ${formatCheck(f.check)}`,
-      ...(f.summary === "" ? [] : [`        ${f.summary}`]),
-      `        ${[
-        ...(f.location === null ? [] : [atText(f.location, undefined)]),
-        `observed at revision ${f.observedAt}`,
-        f.validity,
-      ].join(", ")}`,
-    ]);
+    .filter((f) => f.check.kind !== "setup" && ids.has(testFileKeyOf(f.check)))
+    .flatMap(failureBlock);
+}
+
+/**
+ * The counted failed global setups' blocks, in `setups`'s order, worded by
+ * `failureBlock` as plain status words them (row 011-479). A setup absent from
+ * `knownFailures` prints its `FAIL` line alone.
+ */
+export function namedSetupFailures(
+  setups: readonly CheckId[] | undefined,
+  knownFailures: StatusSnapshot["knownFailures"],
+): string[] {
+  if (setups === undefined || setups.length === 0) return [];
+  const byId = new Map(knownFailures.map((f) => [checkIdentity(f.check), f]));
+  return setups.flatMap((check) => {
+    const found = byId.get(checkIdentity(check));
+    return found === undefined ? [`  FAIL  ${formatCheck(check)}`] : failureBlock(found);
+  });
 }
 
 /**
