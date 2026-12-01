@@ -115,14 +115,13 @@ export const SETUP_AND_LISTING_CASES: readonly VerdictCase[] = [
     },
     selected: [ref(B), ref(C)],
     expected: {
-      // CORNER: standing reads states.files.get(id).all, so a failed setup at B's path makes B's verdict "fail".
+      // 011-476: a global setup's result is never a test file's (design decision 3)
       files: [
-        { path: B, state: "current", verdict: "fail" },
+        { path: B, state: "current", verdict: "pass" },
         { path: C, state: "current", verdict: "pass" },
       ],
-      // CORNER: readVerdict counts a setup at a selected path once as testFiles (not "test") and again as setups.
       counts:
-        '{"revision":4,"testFiles":2,"byClass":{"current":2,"pending":0,"stale":0,"unknown":0},"unlisted":false,"failures":{"tests":0,"testFiles":1,"setups":1}}',
+        '{"revision":4,"testFiles":2,"byClass":{"current":2,"pending":0,"stale":0,"unknown":0},"unlisted":false,"failures":{"tests":0,"testFiles":0,"setups":1}}',
       pollCounts:
         '{"revision":4,"testFiles":2,"byClass":{"current":2,"pending":0,"stale":0,"unknown":0},"unlisted":false}',
       result: "fail",
@@ -147,18 +146,18 @@ export const SETUP_AND_LISTING_CASES: readonly VerdictCase[] = [
     },
     selected: [ref(B), ref(C)],
     expected: {
-      // CORNER: both standing and tally class B from .all, so the pending setup turns B pending.
+      // 011-476: a global setup's result is never a test file's (design decision 3)
       files: [
-        { path: B, state: "pending", standing: "queued" },
+        { path: B, state: "current", verdict: "pass" },
         { path: C, state: "current", verdict: "pass" },
       ],
       counts:
-        '{"revision":4,"testFiles":2,"byClass":{"current":1,"pending":1,"stale":0,"unknown":0},"unlisted":false,"failures":{"tests":0,"testFiles":0}}',
+        '{"revision":4,"testFiles":2,"byClass":{"current":2,"pending":0,"stale":0,"unknown":0},"unlisted":false,"failures":{"tests":0,"testFiles":0}}',
       pollCounts:
-        '{"revision":4,"testFiles":2,"byClass":{"current":1,"pending":1,"stale":0,"unknown":0},"unlisted":false}',
-      result: "none: pending",
-      code: 3,
-      verdictCode: 3,
+        '{"revision":4,"testFiles":2,"byClass":{"current":2,"pending":0,"stale":0,"unknown":0},"unlisted":false}',
+      result: "pass",
+      code: 0,
+      verdictCode: 0,
     },
   },
   {
