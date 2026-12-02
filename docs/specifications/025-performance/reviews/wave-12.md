@@ -1,7 +1,10 @@
-FAIL c1b0806b10b9829dbf516068e89ee4d73346ca12
-4 proven blockers; 2 proven should-fix items; 1 plausible nit.
+PASS 7fe4469fb50758c1c1a83a1f3ecdbd94a9004466
+Re-review: 0 blocking findings. The original review below is retained as history.
 
 # Wave 12 review: repeated daemon work
+
+Original verdict: FAIL c1b0806b10b9829dbf516068e89ee4d73346ca12.
+Original counts: 4 proven blockers; 2 proven should-fix items; 1 plausible nit.
 
 ## Verification
 
@@ -375,3 +378,123 @@ missing-bound blocker: all three explicitly state and enforce entry limits.
    establish it. Re-run the narrow reproductions and named candidate tests on
    Node 26 and 22.19. CI remains the full-suite source; the benchmark comparison
    and actual-suite memory measurement remain unverified here.
+
+## Re-review
+
+PASS 7fe4469fb50758c1c1a83a1f3ecdbd94a9004466
+
+2026-12-02. Narrow re-review of B1-B4 and S2, after the candidate was rebuilt
+from main `b8975524e9` with rows 025-44 and 025-45 only. No blocking finding
+remains. This supersedes the original verdict for the repaired candidate.
+
+### Verification at the repaired commit
+
+Fetched `origin cand/0.1.738`, checked out the requested SHA detached, and
+confirmed `git rev-parse HEAD` returned exactly
+`7fe4469fb50758c1c1a83a1f3ecdbd94a9004466`. The tree was clean throughout
+the following checks; probes and their configs lived outside the checkout.
+The review append is committed separately on `cez/550e6333-rereview`.
+
+```text
+pnpm install --frozen-lockfile
+  Lockfile is up to date; exit 0 (pnpm 12.15.0).
+pnpm run lint
+  Checked 4838 files. No fixes applied. 3 warnings, 2 infos; exit 0.
+pnpm run typecheck
+  tsrs --fast --noEmit; exit 0.
+
+timeout 300 pnpm exec vitest run \
+  test/store/import-graph-repeats.test.ts \
+  test/keys/observed-hash-memo.test.ts test/keys/key-format.test.ts \
+  test/verdict/read-moments.test.ts test/verdict/read-moments-run.test.ts \
+  test/verdict/read-moments-all.test.ts \
+  test/cli/commit-side-pins-proof-moments.test.ts --maxWorkers=2
+  Node 26.13.0: 7 files passed, 46 tests passed; exit 0.
+
+PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH timeout 300 pnpm exec vitest run \
+  test/store/import-graph-repeats.test.ts \
+  test/keys/observed-hash-memo.test.ts test/keys/key-format.test.ts --maxWorkers=2
+  Node 22.19.0: 3 files passed, 30 tests passed; exit 0.
+
+timeout 300 pnpm exec vitest run /tmp/squeal-wave12-rereview/b3.test.ts \
+  --root /tmp/squeal-wave12-rereview \
+  --config /tmp/squeal-wave12-rereview/vitest.config.mjs --maxWorkers=2
+  Node 26.13.0: 1 file passed, 2 tests passed; exit 0.
+PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH <same command>
+  Node 22.19.0: 1 file passed, 2 tests passed; exit 0.
+
+timeout 300 pnpm exec vitest run \
+  /tmp/squeal-wave12-rereview/preload.test.ts \
+  test/store/import-graph-repeats.test.ts \
+  --config /tmp/squeal-wave12-rereview/preloaded.config.mjs --maxWorkers=2
+  Node 26.13.0: 2 files passed, 12 tests passed; exit 0 (verbose reporter).
+PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH <same command>
+  Node 22.19.0: 2 files passed, 12 tests passed; exit 0.
+```
+
+The preload config imports the candidate config, asserts that the mocked file
+belongs to `unit-isolated`, and retains that project's isolation setting. A
+sequencer runs a separate file that imports `import-edges.ts` first, then the
+mocked file. The Node 26 verbose output confirms that order. Preloading from
+every file's own setup while forcing `isolate: false`, as the original negative
+control did, would override the repaired configuration rather than test it.
+
+The Squeal launcher was also read with
+`status --wait 60000 test/store/import-graph-repeats.test.ts test/keys/observed-hash-memo.test.ts test/keys/key-format.test.ts`.
+The first wait timed out while Vitest's listing was pending. A second returned:
+
+```text
+Revision: 10 · 7fe4469f + 1
+Named test files at revision 10: no known failures; 3 test files, each with a
+current result, after 12.7 s.
+Worktree: known failures 0; not current: 1760 of 2600 test files
+(4 running, 1756 queued).
+```
+
+[CI run 46886687834](https://github.com/hearsay-tools/squeal/actions/runs/46886687834)
+has exactly the repaired `headSha`; at the query its Node 22 full-suite shards,
+Node 24 verification and Node 26 version-sensitive jobs were in progress.
+Full-suite success remains **unverified**. Per the re-review brief, the verdict
+does not wait for it. No build, full suite, benchmark or external daemon control
+was performed. The benchmark comparison and actual-suite memory measurement
+remain **unverified** at this commit and do not block the review.
+
+### Resolution of the original findings
+
+- **B1, B2 and B4 resolved by removal.** `codec.ts`, `connection.ts`,
+  `repos/results.ts` and `repos/test-files.ts` are byte-identical to both the
+  original base `9467c8fac0` and main base `b8975524e9`. The relevant timeout
+  files also match main. No identity memo, commit-callback stack, `onCommit`
+  API, touch memo or skipped initial touch remains in `src/`. The source diff
+  against main contains only `keys/observed.ts` and `store/import-edges.ts`.
+  Thus row 025-43, including the row 13/14 proposals, contributes no product
+  change. Its drop and reasons are recorded in the archived board row.
+- **B3 resolved by validating the bytes actually inserted.**
+  `import-edges.ts:234-264` reads the source blob, checks its SHA-256 against
+  `bytesHash`, and passes that validated Uint8Array directly to the target
+  VALUES insert. A missing or mismatched source triggers fresh compression.
+  It does not validate one row and later copy a different row incarnation.
+  The caller's existing transaction remains synchronous; the new source read
+  and invalidation cases are pinned by the updated tests.
+- **Independent B3 reproductions pass.** First, A writes X at K then rolls
+  back; B commits Y at K; A writes X at K2. Second, A commits X at K; B writes
+  another key so the normal DELETE removes K, then recreates K with Y; A
+  writes X at K2. X and Y use identical files in opposite serialization
+  order, with no hash collision. Both now store `encodeImports(X)`, differ
+  from `encodeImports(Y)`, and retain the current environment E2 and record
+  time 4. These are independent external probes, in addition to the two new
+  candidate regressions. The memo remains capped at 8,192 entries per live
+  connection, with two digests and a key per file; its comment now states
+  variable-string storage without a fixed byte-ceiling claim.
+- **S2 resolved.** `vitest.config.ts` adds the mocked file to `MOCKED`,
+  excluding it from shared `unit` and selecting it in `unit-isolated`.
+  The ordered preload run passes all 11 candidate tests on both Node versions.
+- **025-45 unchanged.** `git diff --exit-code c1b0806b10 HEAD -- src/core/keys/observed.ts test/keys/observed-hash-memo.test.ts`
+  returns exit 0 with no output. The prior byte-equivalence and module-wide
+  character-budget judgment stands. The read-moment pins, hook work-count
+  test/limits and `KEY_FORMAT_VERSION = 21` also have no source diff from the
+  original base. The read-moment and key-format tests pass above. No new hook
+  count measurement is claimed in this narrow re-review.
+
+No fix wave is required for these reviewed mechanisms. Landing/version
+bookkeeping and exact-commit CI/release checks remain the coordinator's work.
