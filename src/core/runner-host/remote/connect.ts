@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { testNice } from "../../daemon/low-priority.js";
 import { worktreeIdOfRealPath } from "../../fs/git-layout.js";
 import type { ObjectFormat } from "../../hash/blob.js";
 import type { AbsolutePath } from "../../types/common.js";
@@ -205,6 +206,7 @@ export function hostCommand(
   cli: string,
   tree: string,
   runner: HostRunner,
+  nice: number = testNice(),
 ): string {
   return [
     "exec",
@@ -216,6 +218,7 @@ export function hostCommand(
     "--runner",
     runner,
     "--tree",
+    ...(nice > 0 ? ["--nice", String(nice)] : []),
   ].join(" ");
 }
 
@@ -258,7 +261,14 @@ export async function startRemoteHost(options: RemoteHostOptions): Promise<Remot
   const setup = options.setup ?? null;
   if (setup === null) await look();
   const tree = treeDir(places, root);
-  const command = hostCommand(places, options.version, bundle.cli, tree, options.runner);
+  const command = hostCommand(
+    places,
+    options.version,
+    bundle.cli,
+    tree,
+    options.runner,
+    options.launch.nice,
+  );
   const mapped = options.coverage === "remote" && options.options.coverage !== undefined;
   const adapterOptions =
     options.options.process === undefined && !mapped

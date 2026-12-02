@@ -511,6 +511,8 @@ describe("startContainerHost", () => {
         paths.worktreeRoot,
         "--runner",
         "pytest",
+        "--nice",
+        "10",
       ],
     ]);
     const own = statSync(paths.worktreeRoot);
@@ -522,6 +524,40 @@ describe("startContainerHost", () => {
     });
     expect(await host.channel.ended).toBe("signal SIGKILL");
     expect(calls.at(-1)).toBe("rm c-new");
+  });
+
+  it("omits --nice on the container host command line when nice is 0", async () => {
+    const argvs: string[][] = [];
+    const { cli } = fakeCli({
+      spawnExec: (id, argv) => {
+        argvs.push([id, ...argv]);
+        return spawn(process.execPath, ["-e", "process.stdin.resume()"], {
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+      },
+    });
+    const host = await startContainerHost(
+      "w",
+      TARGET,
+      paths,
+      { squealCliPath: `${paths.squealBundleDir}/squeal.mjs`, runner: "pytest", nice: 0 },
+      { cli },
+    );
+    if (!host.ok) throw new Error(host.note);
+    expect(argvs).toEqual([
+      [
+        "c-new",
+        "node",
+        "--disable-warning=ExperimentalWarning",
+        `${paths.squealBundleDir}/squeal.mjs`,
+        "runner-host",
+        paths.worktreeRoot,
+        "--runner",
+        "pytest",
+      ],
+    ]);
+    host.channel.kill();
+    await host.channel.ended;
   });
 
   it("returns the refusal and spawns nothing when the container is refused", async () => {

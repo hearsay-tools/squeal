@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { getPriority, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,9 +8,20 @@ import { type RunningDaemon, startDaemon } from "../../src/core/daemon/daemon.js
 import { EscapedChildren } from "../../src/core/daemon/escaped.js";
 import { childrenOf } from "../../src/core/daemon/terminate.js";
 import { squealVersion } from "../../src/core/daemon/version.js";
-import { runnerHostSpawnSpec, spawnRunnerHost } from "../../src/core/runner-host/channel.js";
+import {
+  channelOf,
+  runnerHostSpawnSpec,
+  spawnRunnerHost,
+} from "../../src/core/runner-host/channel.js";
+import type { DockerCli } from "../../src/core/runner-host/container/docker.js";
+import {
+  type ManagedContainer,
+  openRunnerHostChannel,
+} from "../../src/core/runner-host/container/manager.js";
 import { createHostedNodeTest } from "../../src/core/runner-host/process-host.js";
-import { createHostedVitest } from "../../src/core/runner-host/vitest-host.js";
+import { startHostProxy } from "../../src/core/runner-host/proxy.js";
+import { hostCommand } from "../../src/core/runner-host/remote/connect.js";
+import { createHostedVitest, hostedOptions } from "../../src/core/runner-host/vitest-host.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
 import { createFixtureRepo, SLOW, waitFor } from "../daemon/helpers.js";
 import { runMissingConfig } from "../helpers/baseline.js";
@@ -153,6 +164,65 @@ describe("runnerHostSpawnSpec: platform start paths (025-46)", () => {
     expect(lookedUp).toBe(false);
     expect(spec.command).toBe(launch.execPath);
     expect(spec.fallbackNice).toBe(10);
+  });
+});
+
+describe("remote and container host command lines (025-46)", () => {
+  const places = { node: "/usr/bin/node", cache: "/var/cache" };
+
+  it("ssh hostCommand carries --nice 10 by default and omits --nice at 0", () => {
+    const atDefault = hostCommand(places, "0.1.0", "squeal.mjs", "/var/cache/tree", "vitest");
+    expect(atDefault).toMatch(/--tree --nice 10$/);
+
+    const atCustom = hostCommand(places, "0.1.0", "squeal.mjs", "/var/cache/tree", "vitest", 15);
+    expect(atCustom).toMatch(/--tree --nice 15$/);
+
+    const atZero = hostCommand(places, "0.1.0", "squeal.mjs", "/var/cache/tree", "vitest", 0);
+    expect(atZero).toMatch(/--tree$/);
+    expect(atZero).not.toContain("--nice");
+  });
+
+  it("container openRunnerHostChannel carries --nice 10 by default and omits --nice at 0", async () => {
+    const argvs: string[][] = [];
+    const cli = {
+      spawnExec: (_id: string, argv: readonly string[]) => {
+        argvs.push([...argv]);
+        return spawn(process.execPath, ["-e", "process.exit(0)"], {
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+      },
+    } as unknown as DockerCli;
+    const container: ManagedContainer = {
+      id: "c-1",
+      name: "squeal-ct",
+      imageId: "sha256:abc",
+      target: "app",
+      close: async () => {},
+    };
+    const chDefault = openRunnerHostChannel(container, {
+      squealCliPath: "/bundle/squeal.mjs",
+      worktreeRoot: "/worktree",
+      runner: "vitest",
+      cli,
+    });
+    const chCustom = openRunnerHostChannel(container, {
+      squealCliPath: "/bundle/squeal.mjs",
+      worktreeRoot: "/worktree",
+      runner: "vitest",
+      nice: 15,
+      cli,
+    });
+    const chZero = openRunnerHostChannel(container, {
+      squealCliPath: "/bundle/squeal.mjs",
+      worktreeRoot: "/worktree",
+      runner: "vitest",
+      nice: 0,
+      cli,
+    });
+    await Promise.all([chDefault.ended, chCustom.ended, chZero.ended]);
+    expect(argvs[0]?.slice(-2)).toEqual(["--nice", "10"]);
+    expect(argvs[1]?.slice(-2)).toEqual(["--nice", "15"]);
+    expect(argvs[2]).not.toContain("--nice");
   });
 });
 
@@ -621,6 +691,86 @@ it("records nice", () => {
 
       await d2.stop("stop-requested");
       running = null;
+    });
+
+    it("a runner host given --nice and started at 0 runs its Vitest forks at 10", async () => {
+      const outDir = mkdtempSync(join(tmpdir(), "squeal-direct-host-nice-"));
+      onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+      const base = getPriority();
+      const target = base < 10 ? 10 : Math.min(19, base + 3);
+      const repo = createFixtureRepo({
+        files: {
+          "vitest.config.ts": `import { defineConfig } from "vitest/config";
+export default defineConfig({ test: { pool: "forks" } });
+`,
+          "test/fork.test.ts": `import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { expect, it } from "vitest";
+const readNices = (pid) => readdirSync("/proc/" + pid + "/task").map((tid) => {
+  const s = readFileSync("/proc/" + pid + "/task/" + tid + "/stat", "latin1");
+  return Number(s.slice(s.lastIndexOf(")") + 2).split(" ")[16]);
+});
+it("records fork and child thread nices", () => {
+  const child = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      'const fs = require("node:fs"); const n = fs.readdirSync("/proc/" + process.pid + "/task").map(t => { const s = fs.readFileSync("/proc/" + process.pid + "/task/" + t + "/stat", "latin1"); return Number(s.slice(s.lastIndexOf(")") + 2).split(" ")[16]); }); process.stdout.write(JSON.stringify(n));',
+    ],
+    { encoding: "utf8" },
+  );
+  writeFileSync(${JSON.stringify(join(outDir, "fork.json"))}, JSON.stringify({
+    forkNices: readNices(process.pid),
+    childNices: JSON.parse(child.stdout),
+  }));
+  expect(child.status).toBe(0);
+});
+`,
+        },
+      });
+      onTestFinished(repo.cleanup);
+      // Spawn runner-host directly without a `nice -n` wrapper, as ssh / docker exec do.
+      const child = spawn(
+        SOURCE_LAUNCH.execPath,
+        [
+          ...SOURCE_LAUNCH.execArgv,
+          SOURCE_LAUNCH.cli,
+          "runner-host",
+          repo.root,
+          "--runner",
+          "vitest",
+          "--nice",
+          String(target),
+        ],
+        { stdio: ["pipe", "pipe", "pipe"] },
+      );
+      const adapter = await startHostProxy({
+        channel: channelOf(child),
+        runner: "vitest",
+        version: squealVersion(),
+        ...hostedOptions({ root: repo.root }),
+      });
+      onTestFinished(async () => {
+        await adapter.close();
+      });
+      // The host lowered its own main thread before starting Vitest.
+      expect(getPriority(child.pid)).toBe(target);
+      const files = await adapter.testFiles();
+      const report = await adapter.run(files, {
+        runId: "direct-1",
+        logDir: outDir as AbsolutePath,
+        timeoutMs: null,
+        lane: "vitest",
+      });
+      expect(report.end).toBe("completed");
+      const data = JSON.parse(readFileSync(join(outDir, "fork.json"), "utf8")) as {
+        forkNices: number[];
+        childNices: number[];
+      };
+      expect(data.forkNices.length).toBeGreaterThan(1);
+      expect(data.childNices.length).toBeGreaterThan(1);
+      expect(data.forkNices.every((n) => n === target)).toBe(true);
+      expect(data.childNices.every((n) => n === target)).toBe(true);
     });
   },
 );

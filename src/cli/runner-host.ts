@@ -2,6 +2,7 @@ import { mkdirSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Readable } from "node:stream";
 import {
+  lowerProcess,
   MAX_TEST_NICE,
   MIN_TEST_NICE,
   probeIdleIo,
@@ -51,7 +52,17 @@ export async function runnerHostCommand(
     io.stderr(USAGE);
     return 2;
   }
-  if (parsed.nice !== undefined) setTestNice(parsed.nice);
+  const owned = options.write === undefined;
+  if (owned) {
+    const nice = parsed.nice ?? 0;
+    setTestNice(nice);
+    // Remote and container hosts start without a `nice -n` wrapper; lowering the
+    // main thread here before any runner starts passes `nice` to every forked
+    // worker. Locally wrapped hosts are already at >= `nice`, so this is a no-op.
+    lowerProcess(process.pid, nice);
+  } else if (parsed.nice !== undefined) {
+    setTestNice(parsed.nice);
+  }
   probeIdleIo();
   let root: AbsolutePath;
   try {
@@ -62,7 +73,6 @@ export async function runnerHostCommand(
     io.stderr(`squeal runner-host: cannot read the root ${parsed.root}: ${String(error)}\n`);
     return 2;
   }
-  const owned = options.write === undefined;
   const write = options.write ?? takeStdout();
   await serveRunnerHost({
     input: options.input ?? process.stdin,
