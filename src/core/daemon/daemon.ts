@@ -40,6 +40,7 @@ import type { LintTool } from "../types/lint.js";
 import type { Policy } from "../types/policy.js";
 import { DEFAULT_POLICY } from "../types/policy.js";
 import type { NarrowRunOptions, StoppedProcesses } from "../types/scheduler.js";
+import type { WatcherBackend } from "../types/watcher.js";
 import { markScanned } from "./bootstrapped.js";
 import { DaemonWrites, SHUTDOWN_WRITE_MS, within } from "./busy-writes.js";
 import {
@@ -582,9 +583,14 @@ class Daemon {
     return this.commit === null ? make() : NO_CODE_PASS;
   }
 
-  /** Spec 023 D7.2: a commit worktree has no edits to watch. */
-  #feedOptions() {
-    return this.commit === null ? {} : { backend: NO_WATCH, timings: COMMIT_FEED_TIMINGS };
+  /**
+   * Spec 023 D7.2: a commit worktree has no edits to watch. Spec 025 Wave 9 (row 025-38):
+   * `watcher.legacy` is read at daemon start to select the Linux watcher backend.
+   */
+  #feedOptions(makeBackend: () => WatcherBackend) {
+    return this.commit === null
+      ? { backend: makeBackend() }
+      : { backend: NO_WATCH, timings: COMMIT_FEED_TIMINGS };
   }
 
   /** A start's failure; row 011-391: the store's corruption stops it as `store-unusable` instead. */
@@ -793,6 +799,7 @@ class Daemon {
     try {
       const [
         { createDaemonLoop },
+        { createWatcherBackend },
         { createStateSink },
         { describeFailure },
         { assembleRunners },
@@ -807,6 +814,7 @@ class Daemon {
         lintIdle,
       ] = await Promise.all([
         import("../daemon-loop/index.js"),
+        import("../watcher/backend.js"),
         import("../state/sink.js"),
         import("../state/fingerprint.js"),
         import("./runner-assembly/assemble.js"),
@@ -967,8 +975,10 @@ class Daemon {
         runtimeDir: RUNTIME_DIR,
         onDropped: (reason) =>
           this.#note(`watcher dropped events (${reason}); a full reconciliation follows`),
-        // Spec 023 D7.2: a commit worktree has no edits to watch.
-        ...this.#feedOptions(),
+        // Spec 023 D7.2: a commit worktree has no edits to watch; spec 025 Wave 9: `watcher.legacy` at start.
+        ...this.#feedOptions(() =>
+          createWatcherBackend(process.platform, { legacy: this.#policy.watcher?.legacy === true }),
+        ),
         // Spec 001 D11 Capacity (tasks 001-376, 001-377): backlog and checkpoint tiers share the
         // user's pool, sized from the user's config as read when the loop starts.
         // Spec 021 D18 (row 021-18): each refusal by the background ceiling is a line in its log.
