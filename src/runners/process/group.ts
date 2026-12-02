@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
-import { lowerProcess } from "../../core/daemon/low-priority.js";
+import { idleIoSpawnSpec, lowerProcess } from "../../core/daemon/low-priority.js";
 
 /** How a test file's process ended. Recorded in the run log and trusted for nothing (D5). */
 export interface ProcessExit {
@@ -28,20 +28,24 @@ export interface GroupProcessOptions {
    * that knows its command is the real Node passes; absent, argv0 is `command`.
    */
   readonly argv0?: string | undefined;
+  /** Spec 019 D3 (row 025-46): start through `ionice -c 3 --` on Linux where permitted. */
+  readonly idleIo?: boolean;
 }
 
 /**
  * Starts `command` in its own process group with stdout and stderr written
  * to files, so they outlive a killed run. When the leader exits, whatever
  * is left of its group is killed: a test's children go with the run. It
- * runs at `nice` 10 from its start, and what it spawns inherits that (001
- * D11 Capacity, task 001-378).
+ * runs at the configured `runner.nice` from its start, and when `idleIo`
+ * holds on Linux through `ionice -c 3 --` where permitted, and what it
+ * spawns inherits both (001 D11 Capacity, 019 D3, row 025-46).
  */
 export function startGroup(options: GroupProcessOptions): GroupProcess {
   const out = openSync(options.stdout, "a");
   const err = openSync(options.stderr, "a");
-  const child = spawn(options.command, options.args, {
-    argv0: options.argv0,
+  const spec = idleIoSpawnSpec(options.command, options.args, options.idleIo === true);
+  const child = spawn(spec.command, spec.args, {
+    argv0: spec.wrapped ? undefined : options.argv0,
     cwd: options.cwd,
     env: options.env,
     detached: true,

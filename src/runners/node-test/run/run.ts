@@ -65,6 +65,8 @@ export interface NodeTestRunOptions {
    * is called once that process exited, in any state. Absent: none is told.
    */
   readonly fileStarted?: (testFile: TestFileRef) => () => void;
+  /** Spec 019 D3 (row 025-46): start each child through `ionice -c 3 --` on Linux. */
+  readonly idleIo?: boolean;
 }
 
 /** A tier's report and, for each completed file, what its process loaded. */
@@ -194,6 +196,7 @@ export async function runNodeTest(options: NodeTestRunOptions): Promise<NodeTest
           },
           stdout: join(options.logDir, `stdout-${run.index}.log`),
           stderr: join(options.logDir, `stderr-${run.index}.log`),
+          ...(options.idleIo === true ? { idleIo: true } : {}),
         });
       },
       ended: (run, exit, signalled) => {

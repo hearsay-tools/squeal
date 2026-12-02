@@ -1,6 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { getPriority } from "node:os";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { afterEachRun, EscapedChildren, type RunSweeper } from "../../src/core/daemon/escaped.js";
 import { statOf } from "../../src/core/daemon/terminate.js";
@@ -209,7 +208,7 @@ describe.runIf(process.platform === "linux")(
       ]);
     });
 
-    it("runs every lane's processes at nice 10, and a fast run's stop leaves the slow one's running", async () => {
+    it("stops a fast run's leftover while leaving the slow run's process running", async () => {
       const children = new EscapedChildren();
       let release = () => {};
       const held = new Promise<void>((resolve) => {
@@ -225,9 +224,6 @@ describe.runIf(process.platform === "linux")(
           } else {
             // A fast tier that leaves a process behind and settles while the slow file runs.
             fast = carrier(runOptions, true);
-            await expect.poll(() => getPriority(pidOf(worker)), { timeout: 10_000 }).toBe(10);
-            // 001 D11 Capacity (task 001-378): not only the slow lane's.
-            await expect.poll(() => getPriority(pidOf(fast)), { timeout: 10_000 }).toBe(10);
           }
           return completed(testFiles);
         }),

@@ -11,7 +11,7 @@ import {
 import { totalmem } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { lowerProcess } from "../../../core/daemon/low-priority.js";
+import { idleIoSpawnSpec, lowerProcess } from "../../../core/daemon/low-priority.js";
 import { WorktreePaths } from "../../../core/fs/worktree-paths.js";
 import type { AbsolutePath, RelativePath } from "../../../core/types/common.js";
 import { OBSERVE_VARIABLE } from "../../observe/runtime.js";
@@ -56,6 +56,8 @@ export interface WarmStart {
   readonly env: NodeJS.ProcessEnv;
   /** Where the workers' stdout and stderr logs go while they live. */
   readonly logDir: AbsolutePath;
+  /** Spec 019 D3 (row 025-46): start the worker through `ionice -c 3 --` on Linux; part of its reuse signature. */
+  readonly idleIo?: boolean;
 }
 
 /** One batch for a warm worker. */
@@ -154,7 +156,8 @@ class WarmWorker {
     const err = openSync(this.stderrLog, "w");
     this.signature = signature;
     this.#paths = new WorktreePaths(start.root);
-    this.child = spawn(process.execPath, [start.workerPath], {
+    const spec = idleIoSpawnSpec(process.execPath, [start.workerPath], start.idleIo === true);
+    this.child = spawn(spec.command, spec.args, {
       cwd: start.cwd,
       env: start.env,
       detached: true,
@@ -287,6 +290,7 @@ function signatureOf(start: WarmStart): string {
     start.reporterPath,
     start.coverage,
     start.observing,
+    start.idleIo === true,
     env,
   ]);
 }

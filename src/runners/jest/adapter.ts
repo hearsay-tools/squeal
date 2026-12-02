@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, relative, sep } from "node:path";
+import { isLowRun } from "../../core/daemon/low-priority.js";
 import { compare, sameList } from "../../core/fs/compare.js";
 import { toAbsolute } from "../../core/fs/paths.js";
 import { WorktreePaths } from "../../core/fs/worktree-paths.js";
@@ -298,6 +299,7 @@ export async function createJestAdapter(
       ...(covered === undefined
         ? {}
         : { coverage: { dir: join(logDir, "cov") as AbsolutePath, covered } }),
+      idleIo: isLowRun(runOptions),
     });
     const { report } = ran;
     if (covered !== undefined) coverage.collect(runOptions.runId, ran.coverage, paths);

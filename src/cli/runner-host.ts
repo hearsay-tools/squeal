@@ -1,7 +1,12 @@
 import { mkdirSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Readable } from "node:stream";
-import { MAX_TEST_NICE, MIN_TEST_NICE, setTestNice } from "../core/daemon/low-priority.js";
+import {
+  MAX_TEST_NICE,
+  MIN_TEST_NICE,
+  probeIdleIo,
+  setTestNice,
+} from "../core/daemon/low-priority.js";
 import { squealVersion } from "../core/daemon/version.js";
 import { serveRunnerHost } from "../core/runner-host/host.js";
 import { HOST_RUNNERS, type HostRunner, type RootStat } from "../core/runner-host/protocol.js";
@@ -47,6 +52,7 @@ export async function runnerHostCommand(
     return 2;
   }
   if (parsed.nice !== undefined) setTestNice(parsed.nice);
+  probeIdleIo();
   let root: AbsolutePath;
   try {
     const given = resolve(io.cwd ?? process.cwd(), parsed.root);
@@ -68,7 +74,7 @@ export async function runnerHostCommand(
       return buildAdapter(root, start, hooks);
     },
     version: squealVersion(),
-    around: hostWorkers(),
+    around: hostWorkers(process.pid, parsed.runner === "vitest"),
     rootStat: () => rootStatOf(root),
     ...(parsed.tree
       ? {

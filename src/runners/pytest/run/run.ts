@@ -61,6 +61,8 @@ export interface PytestRunOptions {
   readonly signal?: AbortSignal;
   /** A focused run's texts per file (`RunOptions.checks`, 007 D6); a file without any runs whole. */
   readonly checks?: readonly FocusedFile[];
+  /** Spec 019 D3 (row 025-46): start each child through `ionice -c 3 --` on Linux. */
+  readonly idleIo?: boolean;
 }
 
 /** A tier's report, each completed file's observed closure, and the run's notes. */
@@ -187,6 +189,7 @@ export async function runPytest(options: PytestRunOptions): Promise<PytestRun> {
           },
           stdout: join(options.logDir, `stdout-${batch.index}.log`),
           stderr: join(options.logDir, `stderr-${batch.index}.log`),
+          ...(options.idleIo === true ? { idleIo: true } : {}),
         });
       },
       ended: (batch, exit, signalled) => {

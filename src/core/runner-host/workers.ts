@@ -44,9 +44,12 @@ function markOf(options: RunOptions): { token: string; lane: string } | null {
 
 /**
  * The host's `RunAround` on Linux, `self` its own process; elsewhere each run
- * as it is, as the daemon does.
+ * as it is, as the daemon does. `hostIo` enables host-level `ionice -c 3`
+ * for Vitest hosts (one host per low Vitest lane, no fork outlives a run);
+ * process runners (`node-test`, `pytest`, `jest`) share one host across
+ * normal and low lanes and wrap each low child in `ionice -c 3 --` at spawn.
  */
-export function hostWorkers(self: number = process.pid): RunAround {
+export function hostWorkers(self: number = process.pid, hostIo = true): RunAround {
   let lowInFlight = 0;
   let restoreArgs: readonly string[] | null = null;
   let pendingIdle: Promise<void> | null = null;
@@ -54,7 +57,9 @@ export function hostWorkers(self: number = process.pid): RunAround {
     if (process.platform !== "linux") return run();
     const mark = markOf(options);
     const since = mark === null ? 0 : Math.max(0, uptimeTicks() - TICKS_PER_SECOND);
-    const low = runPriority(options.priority, options.lane ?? mark?.lane ?? "") === "low";
+    // One host per low Vitest lane, no fork outlives a run: host-level ionice -c 3
+    // reaches every Vitest fork without affecting any normal lane.
+    const low = hostIo && runPriority(options.priority, options.lane ?? mark?.lane ?? "") === "low";
     if (low) {
       if (lowInFlight++ === 0) {
         pendingIdle = (async () => {

@@ -1,4 +1,5 @@
 import { basename, join } from "node:path";
+import { isLowRun } from "../../core/daemon/low-priority.js";
 import { compare, sameList } from "../../core/fs/compare.js";
 import { toAbsolute } from "../../core/fs/paths.js";
 import { isInputList } from "../../core/keys/closure.js";
@@ -171,6 +172,7 @@ export async function openProject(context: ProjectContext): Promise<RunnerAdapte
         ...(covered === undefined ? {} : { covered }),
         ...(options.slots === undefined ? {} : { slots: options.slots }),
         ...(options.fileStarted === undefined ? {} : { fileStarted: options.fileStarted }),
+        idleIo: isLowRun(runOptions),
       });
       if (covered !== undefined) {
         const payloads = coveragePayloads(logDir, testFiles, ran.completedFiles);

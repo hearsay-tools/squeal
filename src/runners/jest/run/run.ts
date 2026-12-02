@@ -87,6 +87,8 @@ export interface JestRunOptions {
   readonly warmPool?: JestWarmPool;
   /** The project's config names a `globalSetup` or `globalTeardown`, which only a Jest process runs. */
   readonly hasGlobalHooks?: boolean;
+  /** Spec 019 D3 (row 025-46): start each worker/batch through `ionice -c 3 --` on Linux. */
+  readonly idleIo?: boolean;
 }
 
 export interface JestRun {
@@ -176,6 +178,7 @@ export async function runJest(options: JestRunOptions): Promise<JestRun> {
     observing: options.observe !== undefined,
     env: { ...env, ...observed(options, env) },
     logDir: join(cacheDir, "warm") as AbsolutePath,
+    ...(options.idleIo === true ? { idleIo: true } : {}),
   });
   const pendingHostModules = new Map<Batch, Promise<readonly AbsolutePath[]>>();
   const { expired, cancelled } = await runProcessPool({
@@ -215,6 +218,7 @@ export async function runJest(options: JestRunOptions): Promise<JestRun> {
           env: { ...env, ...observed(options, env) },
           stdout: join(options.logDir, `stdout-${batch.index}.log`),
           stderr,
+          ...(options.idleIo === true ? { idleIo: true } : {}),
         });
       }
       // D7: a run's marks go per batch, so a worker serves every run of the same start.

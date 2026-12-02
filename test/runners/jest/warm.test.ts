@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -509,4 +510,35 @@ test("hangs", async () => {
     expect(hookRun.workers).toEqual([null]);
     expect(outcomes(hookRun.report)).toEqual({ "test/mock.test.js > mocked": "pass" });
   });
+
+  it(
+    "a low Jest batch never reuses a warm worker a normal batch started, and the reverse",
+    SLOW,
+    async () => {
+      const root = worktree(major);
+      const adapter = await open(root);
+      const hasIonice =
+        process.platform === "linux" &&
+        spawnSync("ionice", ["-p", String(process.pid)]).status === 0;
+      const ioOf = (pid: number) =>
+        execFileSync("ionice", ["-p", String(pid)], { encoding: "utf8" }).trim();
+
+      const normal1 = await run(adapter, [SUM], { lane: "jest", priority: "normal" });
+      const normalPid = only(normal1);
+      if (hasIonice) expect(ioOf(normalPid)).not.toBe("idle");
+
+      const low1 = await run(adapter, [SUM], { lane: "slow:jest", priority: "low" });
+      const lowPid = only(low1);
+      expect(lowPid).not.toBe(normalPid);
+      if (hasIonice) expect(ioOf(lowPid)).toBe("idle");
+
+      const normal2 = await run(adapter, [SUM], { lane: "jest", priority: "normal" });
+      expect(only(normal2)).toBe(normalPid);
+      if (hasIonice) expect(ioOf(normalPid)).not.toBe("idle");
+
+      const low2 = await run(adapter, [SUM], { lane: "slow:jest", priority: "low" });
+      expect(only(low2)).toBe(lowPid);
+      if (hasIonice) expect(ioOf(lowPid)).toBe("idle");
+    },
+  );
 });

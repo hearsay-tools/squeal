@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { isLowRun } from "../../core/daemon/low-priority.js";
 import { toAbsolute } from "../../core/fs/paths.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
@@ -75,6 +76,7 @@ export async function runProject(
     childEnv: childEnvOf(options, runOptions.childEnv),
     ...(runOptions.stop === undefined ? {} : { signal: runOptions.stop }),
     ...(runOptions.checks === undefined ? {} : { checks: runOptions.checks }),
+    idleIo: isLowRun(runOptions),
   });
   const after = syncNote(project, environment.fingerprint, currentFingerprint(root, environment));
   if (after !== null) return { kind: "moved", report: unavailable(after) };

@@ -1,5 +1,7 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { accessSync, constants } from "node:fs";
 import { getPriority, setPriority } from "node:os";
+import { delimiter, join } from "node:path";
 import type { CheckPriority } from "../types/check-groups.js";
 import { isSlowLane } from "../types/runner.js";
 
@@ -41,6 +43,14 @@ export function setTestNice(nice: number): void {
  */
 export function runPriority(named: CheckPriority | undefined, lane: string): CheckPriority {
   return named ?? (isSlowLane(lane) ? "low" : "normal");
+}
+
+/** True when a run's effective priority is `"low"` (idle I/O on Linux). */
+export function isLowRun(options: {
+  readonly priority?: CheckPriority;
+  readonly lane?: string;
+}): boolean {
+  return runPriority(options.priority, options.lane ?? "") === "low";
 }
 
 /**
@@ -105,4 +115,76 @@ export function setIoClass(
       resolve(error === null);
     }).unref();
   });
+}
+
+/** Cached path to `ionice` once probed; `undefined` before the first probe. */
+let cachedIonice: string | null | undefined;
+
+/** Finds an executable `ionice` on `pathEnv` (or standard POSIX directories when unset). */
+function findIoniceExecutable(pathEnv: string | undefined): string | null {
+  const dirs =
+    pathEnv === undefined
+      ? ["/usr/bin", "/bin"]
+      : pathEnv.split(delimiter).filter((dir) => dir.length > 0);
+  for (const dir of dirs) {
+    const candidate = join(dir, "ionice");
+    try {
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // Try next PATH directory.
+    }
+  }
+  return null;
+}
+
+/**
+ * Probes once per process on Linux whether `ionice -c 3 --` is present and
+ * permitted on this host (row 025-46). Called at runner-host start and cached
+ * for every subsequent process-runner spawn.
+ */
+export function probeIdleIo(
+  platform: NodeJS.Platform = process.platform,
+  pathEnv: string | undefined = process.env.PATH,
+): string | null {
+  if (platform !== "linux") {
+    cachedIonice = null;
+    return null;
+  }
+  const bin = findIoniceExecutable(pathEnv);
+  if (bin === null) {
+    cachedIonice = null;
+    return null;
+  }
+  const probe = spawnSync(bin, ["-c", "3", "--", "true"], { stdio: "ignore" });
+  cachedIonice = probe.status === 0 ? bin : null;
+  return cachedIonice;
+}
+
+/** Returns the cached `ionice` binary if `ionice -c 3 --` works here, probing once if needed. */
+export function idleIoCommand(): string | null {
+  if (cachedIonice === undefined) return probeIdleIo();
+  return cachedIonice;
+}
+
+/** Resolved command and arguments for spawning a child optionally wrapped in `ionice -c 3 --`. */
+export interface IdleIoSpawnSpec {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly wrapped: boolean;
+}
+
+/**
+ * Wraps `command` + `args` in `ionice -c 3 --` when `idleIo` holds and
+ * `ioniceBin` is available; otherwise returns `command` and `args` unchanged
+ * so runs proceed where `ionice` is missing or refused (row 025-46).
+ */
+export function idleIoSpawnSpec(
+  command: string,
+  args: readonly string[],
+  idleIo: boolean,
+  ioniceBin: string | null = idleIo ? idleIoCommand() : null,
+): IdleIoSpawnSpec {
+  if (!idleIo || ioniceBin === null) return { command, args, wrapped: false };
+  return { command: ioniceBin, args: ["-c", "3", "--", command, ...args], wrapped: true };
 }

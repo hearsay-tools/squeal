@@ -8,6 +8,7 @@ import { afterEachRun, EscapedChildren, type RunSweeper } from "../../src/core/d
 import { runFullCheck } from "../../src/core/daemon/full-check.js";
 import * as lowPriority from "../../src/core/daemon/low-priority.js";
 import {
+  idleIoSpawnSpec,
   ioClassRestoreArgs,
   lowerProcess,
   setTestNice,
@@ -210,6 +211,25 @@ describe("hostWorkers: ionice -c 3 on Linux without a walk (025-46)", () => {
     expect(ioClassRestoreArgs("best-effort: prio 4")).toEqual(["-c", "2", "-n", "4"]);
     expect(ioClassRestoreArgs("realtime: prio 2")).toEqual(["-c", "1", "-n", "2"]);
     expect(ioClassRestoreArgs(null)).toEqual(["-c", "0"]);
+  });
+
+  it("wraps low process-runner spawns with ionice -c 3 -- when permitted and skips otherwise", () => {
+    expect(idleIoSpawnSpec("/usr/bin/node", ["a.mjs"], true, "/usr/bin/ionice")).toEqual({
+      command: "/usr/bin/ionice",
+      args: ["-c", "3", "--", "/usr/bin/node", "a.mjs"],
+      wrapped: true,
+    });
+    expect(idleIoSpawnSpec("/usr/bin/node", ["a.mjs"], false, "/usr/bin/ionice")).toEqual({
+      command: "/usr/bin/node",
+      args: ["a.mjs"],
+      wrapped: false,
+    });
+    // Missing or refused ionice: runs proceed without it.
+    expect(idleIoSpawnSpec("/usr/bin/node", ["a.mjs"], true, null)).toEqual({
+      command: "/usr/bin/node",
+      args: ["a.mjs"],
+      wrapped: false,
+    });
   });
 
   it.runIf(hasIonice)(

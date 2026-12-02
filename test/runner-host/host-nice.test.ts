@@ -268,6 +268,17 @@ it("records idle io class on low run", () => {
   expect(true).toBe(true);
 });
 `;
+      const ioLateFile = `import { execFileSync } from "node:child_process";
+import { readdirSync, writeFileSync } from "node:fs";
+import { expect, it } from "vitest";
+it("records idle io class on late fork of low run", async () => {
+  await new Promise((r) => setTimeout(r, 150));
+  const tids = readdirSync("/proc/" + process.pid + "/task");
+  const forkIo = tids.map((tid) => execFileSync("ionice", ["-p", tid], { encoding: "utf8" }).trim());
+  writeFileSync(${JSON.stringify(join(outDir, "io-late.json"))}, JSON.stringify({ forkIo }));
+  expect(true).toBe(true);
+});
+`;
       const repo = createFixtureRepo({
         files: {
           "vitest.config.ts": `import { defineConfig } from "vitest/config";
@@ -276,6 +287,7 @@ export default defineConfig({ test: { pool: "forks" } });
           "test/first.test.ts": firstFile,
           "test/late.test.ts": lateFile,
           "test/io.test.ts": ioFile,
+          "test/io-late.test.ts": ioLateFile,
         },
       });
       onTestFinished(repo.cleanup);
@@ -301,7 +313,8 @@ export default defineConfig({ test: { pool: "forks" } });
       const first = files.find((f) => f.path === "test/first.test.ts");
       const late = files.find((f) => f.path === "test/late.test.ts");
       const io = files.find((f) => f.path === "test/io.test.ts");
-      if (!first || !late || !io) throw new Error("missing fixture test files");
+      const ioLate = files.find((f) => f.path === "test/io-late.test.ts");
+      if (!first || !late || !io || !ioLate) throw new Error("missing fixture test files");
 
       const r1 = await adapter.run([first], {
         runId: "r1",
@@ -340,10 +353,13 @@ export default defineConfig({ test: { pool: "forks" } });
       expect(lateData.lateNices.every((n) => n === target)).toBe(true);
 
       if (hasIonice) {
-        const r3 = await adapter.run([io], {
+        // "a low run's forks are all at ionice class 3": after earlier normal runs on the same
+        // host, and with workers: 1 so the second file forks late inside the low run.
+        const r3 = await adapter.run([io, ioLate], {
           runId: "r3",
           logDir: outDir as AbsolutePath,
           timeoutMs: null,
+          workers: 1,
           lane: "slow:vitest",
           priority: "low",
           childEnv: children.envFor("slow:vitest"),
@@ -353,11 +369,156 @@ export default defineConfig({ test: { pool: "forks" } });
           forkIo: string[];
           childIo: string;
         };
+        const ioLateData = JSON.parse(readFileSync(join(outDir, "io-late.json"), "utf8")) as {
+          forkIo: string[];
+        };
         expect(ioData.forkIo.length).toBeGreaterThan(0);
         expect(ioData.forkIo.every((c) => c === "idle")).toBe(true);
         expect(ioData.childIo).toBe("idle");
+        expect(ioLateData.forkIo.length).toBeGreaterThan(0);
+        expect(ioLateData.forkIo.every((c) => c === "idle")).toBe(true);
       }
     });
+
+    it.runIf(hasIonice)("a low Vitest group gets its own host", async () => {
+      const outDir = mkdtempSync(join(tmpdir(), "squeal-low-vitest-host-"));
+      onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+      const recordTest = (name: string) => `import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { it } from "vitest";
+it("records host ppid and io", () => {
+  const io = execFileSync("ionice", ["-p", String(process.pid)], { encoding: "utf8" }).trim();
+  writeFileSync(${JSON.stringify(join(outDir, `${name}.json`))}, JSON.stringify({ ppid: process.ppid, io }));
+});
+`;
+      const repo = createFixtureRepo({
+        files: {
+          "squeal.config.json": runMissingConfig(
+            JSON.stringify({
+              checks: [
+                {
+                  name: "low-group",
+                  runner: "vitest",
+                  tests: ["test/low.test.ts"],
+                  at: "edit",
+                  limits: { priority: "low" },
+                },
+              ],
+            }),
+          ),
+          "test/fast.test.ts": recordTest("fast"),
+          "test/low.test.ts": recordTest("low"),
+        },
+      });
+      onTestFinished(repo.cleanup);
+      let running: RunningDaemon | null = null;
+      onTestFinished(async () => {
+        await running?.stop("stop-requested");
+      });
+      const daemon = await startDaemon({
+        root: repo.root,
+        env: repo.env,
+        log: () => {},
+        timings: { checkMs: 50 },
+        runnerHost: SOURCE_LAUNCH,
+      });
+      if ("reason" in daemon) throw new Error(daemon.message);
+      running = daemon;
+      await daemon.ready;
+      await waitFor(
+        () => existsSync(join(outDir, "fast.json")) && existsSync(join(outDir, "low.json")),
+        90_000,
+        "fast and low group runs",
+      );
+      const fast = JSON.parse(readFileSync(join(outDir, "fast.json"), "utf8")) as {
+        ppid: number;
+        io: string;
+      };
+      const low = JSON.parse(readFileSync(join(outDir, "low.json"), "utf8")) as {
+        ppid: number;
+        io: string;
+      };
+      expect(low.ppid).not.toBe(fast.ppid);
+      expect(low.io).toBe("idle");
+      expect(fast.io).not.toBe("idle");
+      await daemon.stop("stop-requested");
+      running = null;
+    });
+
+    it.runIf(hasIonice)(
+      "a normal node:test run beside a low one on one host gets no ionice",
+      async () => {
+        const outDir = mkdtempSync(join(tmpdir(), "squeal-nt-ionice-"));
+        onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+        const lowReady = join(outDir, "low.ready");
+        const normalDone = join(outDir, "normal.done");
+        writeFileSync(
+          join(outDir, "low.test.mjs"),
+          `import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import { test } from "node:test";
+test("low holds while normal runs", async () => {
+  const own = execFileSync("ionice", ["-p", String(process.pid)], { encoding: "utf8" }).trim();
+  const child = spawnSync("ionice", [], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(${JSON.stringify(lowReady)}, JSON.stringify({ own, child }));
+  for (let i = 0; i < 400 && !existsSync(${JSON.stringify(normalDone)}); i++) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+});
+`,
+        );
+        writeFileSync(
+          join(outDir, "normal.test.mjs"),
+          `import { execFileSync, spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { test } from "node:test";
+test("normal runs beside low", () => {
+  const own = execFileSync("ionice", ["-p", String(process.pid)], { encoding: "utf8" }).trim();
+  const child = spawnSync("ionice", [], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(${JSON.stringify(normalDone)}, JSON.stringify({ own, child }));
+});
+`,
+        );
+        const adapter = await createHostedNodeTest(
+          { launch: SOURCE_LAUNCH, version: squealVersion() },
+          { name: "unit", include: ["*.test.mjs"], argv: [], env: {} },
+          { root: outDir as AbsolutePath },
+        );
+        onTestFinished(async () => {
+          await adapter.close();
+        });
+        const files = await adapter.testFiles();
+        const lowFile = files.find((f) => f.path === "low.test.mjs");
+        const normalFile = files.find((f) => f.path === "normal.test.mjs");
+        if (!lowFile || !normalFile) throw new Error("missing node:test files");
+
+        const lowRun = adapter.run([lowFile], {
+          runId: "nt-low",
+          logDir: join(outDir, "logs-low") as AbsolutePath,
+          timeoutMs: null,
+          lane: "slow:node-test",
+          priority: "low",
+        });
+        await waitFor(() => existsSync(lowReady), 30_000, "low node:test started");
+        const normalRun = adapter.run([normalFile], {
+          runId: "nt-normal",
+          logDir: join(outDir, "logs-normal") as AbsolutePath,
+          timeoutMs: null,
+          lane: "node-test",
+          priority: "normal",
+        });
+        const [rLow, rNormal] = await Promise.all([lowRun, normalRun]);
+        expect(rLow.end).toBe("completed");
+        expect(rNormal.end).toBe("completed");
+        expect(JSON.parse(readFileSync(lowReady, "utf8"))).toEqual({ own: "idle", child: "idle" });
+        const normalIo = JSON.parse(readFileSync(normalDone, "utf8")) as {
+          own: string;
+          child: string;
+        };
+        expect(normalIo.own).not.toBe("idle");
+        expect(normalIo.child).not.toBe("idle");
+      },
+    );
 
     it("passes --nice 0 to a hosted node:test runner so lowerProcess leaves priorities alone", async () => {
       const outDir = mkdtempSync(join(tmpdir(), "squeal-nt-nice-"));

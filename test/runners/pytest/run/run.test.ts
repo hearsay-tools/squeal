@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -431,5 +431,52 @@ describe.each(PYTHONS)("runPytest under Python %s (spec 007 D6)", (version) => {
     const tag = `cpython-${version.replace(".", "")}`;
     expect(cached.some((name) => name.endsWith(`_pytest/python.${tag}.pyc`))).toBe(true);
     expect(cached.some((name) => name.endsWith(`core.${tag}.pyc`))).toBe(false);
+  });
+
+  it.runIf(
+    process.platform === "linux" && spawnSync("ionice", ["-p", String(process.pid)]).status === 0,
+  )("a low pytest run's child and its forks are at class 3", SLOW, async (ctx) => {
+    const fixture = requireSynced(ctx, synced);
+    const outFile = join(scratch, `ionice-${version}.json`);
+    const testPath = "outcomes/test_ionice_low.py";
+    const full = join(fixture.root, testPath);
+    writeFileSync(
+      full,
+      `import json, os, subprocess
+
+def io_of(pid):
+    return subprocess.check_output(["ionice", "-p", str(pid)], text=True).strip()
+
+def test_idle_io():
+    own = io_of(os.getpid())
+    child = subprocess.check_output(["ionice"], text=True).strip()
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(r)
+        os.write(w, io_of(os.getpid()).encode())
+        os.close(w)
+        os._exit(0)
+    os.close(w)
+    forked = os.read(r, 128).decode()
+    os.close(r)
+    os.waitpid(pid, 0)
+    with open(${JSON.stringify(outFile)}, "w") as f:
+        json.dump({"own": own, "child": child, "forked": forked}, f)
+`,
+    );
+    try {
+      const { report } = await run(ctx, refs(testPath), { idleIo: true });
+      expect(report.end).toBe("completed");
+      expect(outcomes(report.results)).toEqual({ test_idle_io: "pass" });
+      expect(JSON.parse(readFileSync(outFile, "utf8"))).toEqual({
+        own: "idle",
+        child: "idle",
+        forked: "idle",
+      });
+    } finally {
+      rmSync(full, { force: true });
+      rmSync(outFile, { force: true });
+    }
   });
 });
