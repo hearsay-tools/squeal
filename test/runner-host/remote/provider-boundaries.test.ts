@@ -10,7 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * "proxmox" string (comments aside; `ssh` stays, the one provider with a
  * top-level `target`). A provider's folder imports no other provider's
  * folder nor a top-level provider module: what they share is in
- * `providers/bootstrap/` and `providers/config.js`. Modelled on
+ * `providers/bootstrap/`, `providers/config.js` and, since row 026-100,
+ * the proxy transport `providers/proxy.js`. Modelled on
  * `test/runners/boundaries.test.ts` (spec 016 goal 8).
  */
 
@@ -23,7 +24,7 @@ const VENDOR = /\b(?:agent37|proxmox)\b/i;
 const TOKEN =
   /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g;
 /** What every provider folder may import under `providers/`, besides its own folder. */
-const SHARED = ["bootstrap", "config.ts", "config.js"];
+const SHARED = ["bootstrap", "config.ts", "config.js", "proxy.ts", "proxy.js"];
 
 function codeFiles(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
