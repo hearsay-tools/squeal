@@ -707,6 +707,150 @@ describe.runIf(process.platform === "linux")(
       expect(errors).toHaveLength(1);
     });
 
+    it("a failed hard-link file watch gives one note per feed across two paths, replacement inode, and omission and re-add", async () => {
+      const aAbs = join(root, "src/a.ts");
+      const bAbs = join(root, "src/lib/b.ts");
+      const outsideA = join(root, "../eacces-a.ts");
+      const outsideB = join(root, "../eacces-b.ts");
+      linkSync(aAbs, outsideA);
+      linkSync(bAbs, outsideB);
+
+      let attempts = 0;
+      const backend = createDirBackend({
+        watch: (path, options, listener) => {
+          const st = nodeLstatSync(path, { throwIfNoEntry: false });
+          if (st?.isFile()) {
+            attempts += 1;
+            throw Object.assign(new Error("EACCES: permission denied, watch"), { code: "EACCES" });
+          }
+          return nodeWatch(path, options, listener);
+        },
+      });
+
+      await startFeed(backend);
+      // Wait for the single dropped-events pass queued by the first failure to settle.
+      await waitFor(() => (feed?.passesStarted ?? 0) >= 2, WATCH_TIMEOUT_MS);
+      await delay(100);
+
+      // Both failed paths were attempted at start, neither looped on the follow-up pass, and only
+      // one note was emitted for the whole feed.
+      expect(attempts).toBe(2);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.message).toBe("EACCES: permission denied, watch");
+
+      // Another reconcile with unchanged inodes does not retry the failed inodes.
+      await feed?.reconcile("interval");
+      expect(attempts).toBe(2);
+      expect(errors).toHaveLength(1);
+
+      // Atomically replace `src/a.ts` with a new hard-linked inode: retried, still one note.
+      const outsideA2 = join(root, "../eacces-a2.ts");
+      writeFileSync(outsideA2, "replaced hard-linked inode\n");
+      linkSync(outsideA2, join(root, "src/.a.ts.tmp"));
+      renameSync(join(root, "src/.a.ts.tmp"), aAbs);
+      await feed?.reconcile("interval");
+      await delay(100);
+      expect(attempts).toBe(3);
+      expect(errors).toHaveLength(1);
+
+      // Drop `src/lib/b.ts` back to nlink 1 (omitted from map), reconcile, then re-link (re-added):
+      // retried, still one note.
+      unlinkSync(outsideB);
+      await feed?.reconcile("interval");
+      const outsideB2 = join(root, "../eacces-b2.ts");
+      linkSync(bAbs, outsideB2);
+      await feed?.reconcile("interval");
+      await delay(100);
+      expect(attempts).toBe(4);
+      expect(errors).toHaveLength(1);
+    });
+
+    it("a hard-link file watch handle's asynchronous error gives one note per feed while unrelated backend errors still report each time", async () => {
+      const aAbs = join(root, "src/a.ts");
+      const bAbs = join(root, "src/lib/b.ts");
+      linkSync(aAbs, join(root, "../async-a.ts"));
+      linkSync(bAbs, join(root, "../async-b.ts"));
+
+      const errorHandlers = new Map<AbsolutePath, (error: Error) => void>();
+      let failFileWatchWith: Error | null = null;
+
+      const backend = createDirBackend({
+        watch: (path, options, listener) => {
+          const st = nodeLstatSync(path, { throwIfNoEntry: false });
+          if (st?.isFile() && failFileWatchWith !== null) {
+            throw failFileWatchWith;
+          }
+          const real = nodeWatch(path, options, listener);
+          return {
+            close: () => real.close(),
+            on: (event, cb) => {
+              if (event === "error") errorHandlers.set(path, cb);
+              return real.on(event, cb);
+            },
+          };
+        },
+      });
+
+      await startFeed(backend);
+      expect(errors).toEqual([]);
+      expect(errorHandlers.has(aAbs)).toBe(true);
+      expect(errorHandlers.has(bAbs)).toBe(true);
+      expect(errorHandlers.has(root)).toBe(true);
+
+      // First asynchronous error from a file watch handle gives one note and triggers a pass.
+      const passesBefore = feed?.passesStarted ?? 0;
+      errorHandlers.get(aAbs)?.(
+        Object.assign(new Error("EIO: file watch failed"), { code: "EIO" }),
+      );
+      await waitFor(() => (feed?.passesStarted ?? 0) > passesBefore, WATCH_TIMEOUT_MS);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.message).toBe("EIO: file watch failed");
+
+      // Later asynchronous errors (same handle and second file handle) give no further note or pass.
+      const passesAfterFirst = feed?.passesStarted ?? 0;
+      errorHandlers.get(aAbs)?.(Object.assign(new Error("EIO: second error"), { code: "EIO" }));
+      errorHandlers.get(bAbs)?.(Object.assign(new Error("EACCES: other file"), { code: "EACCES" }));
+      await delay(100);
+      expect(errors).toHaveLength(1);
+      expect(feed?.passesStarted).toBe(passesAfterFirst);
+
+      // A subsequent synchronous file watch failure on a replacement inode also gives no second note.
+      failFileWatchWith = Object.assign(new Error("EACCES: sync fail"), { code: "EACCES" });
+      const outsideA2 = join(root, "../async-a2.ts");
+      writeFileSync(outsideA2, "new hard-linked inode\n");
+      linkSync(outsideA2, join(root, "src/.a.ts.tmp"));
+      renameSync(join(root, "src/.a.ts.tmp"), aAbs);
+      await feed?.reconcile("interval");
+      await delay(100);
+      expect(errors).toHaveLength(1);
+
+      // An unrelated backend error (on the root directory watch) is still reported every time.
+      errorHandlers.get(root)?.(new Error("unrelated dir error 1"));
+      errorHandlers.get(root)?.(new Error("unrelated dir error 2"));
+      await delay(100);
+      expect(errors.map((e) => e.message)).toEqual([
+        "EIO: file watch failed",
+        "unrelated dir error 1",
+        "unrelated dir error 2",
+      ]);
+
+      // Watch-limit errors (ENOSPC/EMFILE) keep their own independent once-only note rule.
+      failFileWatchWith = limitError("ENOSPC");
+      const outsideA3 = join(root, "../async-a3.ts");
+      writeFileSync(outsideA3, "third hard-linked inode\n");
+      linkSync(outsideA3, join(root, "src/.a.ts.tmp3"));
+      renameSync(join(root, "src/.a.ts.tmp3"), aAbs);
+      await feed?.reconcile("interval");
+      await delay(100);
+      expect(errors).toHaveLength(4);
+      expect(errors[3]?.message).toContain("fs.inotify.max_user_watches");
+
+      // A second watch-limit error gives no further watch-limit note.
+      await feed?.reconcile("interval");
+      await delay(100);
+      expect(errors).toHaveLength(4);
+    });
+
     it("the watch count of a tree with one hard-linked file is directories plus one", async () => {
       // Small temporary tree: `basic` has 3 watched directories (root, src, src/lib; `out/` is
       // excluded) and 4 watched files. Adding 16 files brings it to 3 dirs and 20 files, with 1

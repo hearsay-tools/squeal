@@ -8,13 +8,14 @@ import {
 import { basename, dirname, join } from "node:path";
 import { isMissing } from "../fs/errors.js";
 import type { AbsolutePath } from "../types/common.js";
-import type {
-  WatcherBackend,
-  WatchHint,
-  WatchListener,
-  WatchOptions,
-  WatchSpec,
-  WatchSubscription,
+import {
+  markFileWatchError,
+  type WatcherBackend,
+  type WatchHint,
+  type WatchListener,
+  type WatchOptions,
+  type WatchSpec,
+  type WatchSubscription,
 } from "../types/watcher.js";
 import { STAT_CHUNK_MS, StatChunks } from "./stat-chunks.js";
 import { Filter, isGitPath } from "./watch-filter.js";
@@ -240,15 +241,22 @@ class DirTree {
     if (!this.closed) this.listener.onError(toError(error));
   }
 
+  private reportFileWatchError(error: unknown): void {
+    if (!this.closed) this.listener.onError(markFileWatchError(toError(error)));
+  }
+
   private ignored(path: AbsolutePath): boolean {
     return path !== this.root && this.filter.ignored(path);
   }
 
-  private safeLstat(path: AbsolutePath): Stats | undefined {
+  private safeLstat(
+    path: AbsolutePath,
+    onError: (error: unknown) => void = (error) => this.reportError(error),
+  ): Stats | undefined {
     try {
       return this.deps.lstatOrNull(path);
     } catch (error) {
-      this.reportError(error);
+      onError(error);
       return undefined;
     }
   }
@@ -359,20 +367,23 @@ class DirTree {
     } catch (error) {
       if (isMissing(error)) return;
       if (!isLimitError(error)) this.failedFiles.set(file, expectedIno);
-      this.reportError(error);
+      this.reportFileWatchError(error);
       return;
     }
     if (this.closed) {
       w.close();
       return;
     }
-    const st = this.safeLstat(file);
+    const st = this.safeLstat(file, (error) => {
+      if (!isLimitError(error)) this.failedFiles.set(file, expectedIno);
+      this.reportFileWatchError(error);
+    });
     if (this.closed || !st?.isFile() || st.ino !== expectedIno || st.nlink <= 1) {
       w.close();
       return;
     }
     w.on("error", (error) => {
-      if (this.fileWatchers.get(file)?.w === w) this.reportError(error);
+      if (this.fileWatchers.get(file)?.w === w) this.reportFileWatchError(error);
     });
     this.fileWatchers.set(file, { w, ino: st.ino });
   }
@@ -385,7 +396,7 @@ class DirTree {
     }
     this.hint(file, "change");
     if (this.closed || this.fileWatchers.get(file)?.w !== source) return;
-    const st = this.safeLstat(file);
+    const st = this.safeLstat(file, (error) => this.reportFileWatchError(error));
     if (this.closed || this.fileWatchers.get(file)?.w !== source) return;
     this.recheckFileWatch(file, st);
   }
