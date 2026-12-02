@@ -34,10 +34,12 @@ interface Target {
  * The watch leaves out what `linkedExclusions` names: the directories git
  * would ignore under the links and nested repositories (task 001-300). They
  * are recomputed on every `update`, on a `.gitignore` hint, and for each
- * directory hinted as added or gaining a `.git` entry. A change of exclusions
- * replaces the subscription, the new one ready before the old one closes, since
- * chokidar's `unwatch` of a directory keeps the watches below it; a directory
- * no longer left out is reported as a hint, so the feed walks it.
+ * directory hinted as added or gaining a `.git` entry. On the directory-only
+ * backend (`"dir"`), a change of exclusions updates the live subscription in
+ * place (row 025-38); on chokidar and parcel it replaces the subscription, the
+ * new one ready before the old one closes, since chokidar's `unwatch` of a
+ * directory keeps the watches below it. A directory no longer left out is
+ * reported as a hint, so the feed walks it.
  */
 export class LinkedWatches {
   /** Target realpath to its watch, settled once the first subscription is. */
@@ -171,11 +173,18 @@ export class LinkedWatches {
     if (sameList(target.excluded, excluded) || !this.links.has(path)) return;
     const freed = target.excluded.filter((dir) => !excluded.includes(dir));
     const old = target.sub;
-    // Installed only once the replacement holds: a rejected one keeps the old
-    // watch and its exclusions, so the next step tries it again (task 001-304).
-    target.sub = await this.subscribe(path, target, excluded);
-    target.excluded = excluded;
-    await old?.close();
+    if (this.backend.name === "dir" && old !== null) {
+      // Row 025-38: the directory backend updates exclusions in place; a rejection leaves the
+      // recorded exclusions unchanged so the next step tries again.
+      await old.update({ root: path, excluded, extraFiles: [] });
+      target.excluded = excluded;
+    } else {
+      // Installed only once the replacement holds: a rejected one keeps the old
+      // watch and its exclusions, so the next step tries it again (task 001-304).
+      target.sub = await this.subscribe(path, target, excluded);
+      target.excluded = excluded;
+      await old?.close();
+    }
     if (freed.length > 0) {
       this.listener.onHints(
         freed.flatMap((dir) => this.mapped(path, { path: dir, kind: "unknown" })),

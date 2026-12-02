@@ -8,10 +8,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createWatcherBackend } from "../../src/core/watcher/backend.js";
 import { type ChangeFeed, createChangeFeed } from "../../src/core/watcher/change-feed.js";
 import { linkedExclusions } from "../../src/core/watcher/linked-exclusions.js";
 import { BatchLog, git, makeRepo, waitFor } from "./helpers.js";
+import { LINUX_BACKENDS } from "./linux-backends.js";
 
 function write(root: string, path: string, content = "x\n"): void {
   mkdirSync(join(root, path, ".."), { recursive: true });
@@ -66,104 +66,108 @@ const WAIT_MS = 30_000;
  * ignore under the link, were the link a directory, and without nested
  * repositories, as the root's own watch is.
  */
-onLinux("the watch of a linked directory's target", LOADED_RUNNER, () => {
-  let root: string;
-  let target: string;
-  let cleanup: () => void;
-  let log: BatchLog;
-  let errors: Error[];
-  let feed: ChangeFeed | null;
+onLinux.each(LINUX_BACKENDS)(
+  "the watch of a linked directory's target ($name)",
+  LOADED_RUNNER,
+  ({ make }) => {
+    let root: string;
+    let target: string;
+    let cleanup: () => void;
+    let log: BatchLog;
+    let errors: Error[];
+    let feed: ChangeFeed | null;
 
-  const startFeed = async () => {
-    feed = createChangeFeed({
-      root,
-      backend: createWatcherBackend("linux"),
-      onBatch: log.push,
-      onError: (error) => errors.push(error),
-      trackedPaths: () => ["README.md", "lib"],
-      timings: { reconcileIntervalMs: 60_000 },
+    const startFeed = async () => {
+      feed = createChangeFeed({
+        root,
+        backend: make(),
+        onBatch: log.push,
+        onError: (error) => errors.push(error),
+        trackedPaths: () => ["README.md", "lib"],
+        timings: { reconcileIntervalMs: 60_000 },
+      });
+      await feed.start();
+    };
+    const watched = (path: string) =>
+      log.batches.some((b) => b.trigger === "watch" && b.paths.some((p) => p.path === path));
+    const bound = () =>
+      ownPaths(root, ["out"]) + ownPaths(target, ["node_modules", "dist", "cache", "vendor"]) + 10;
+
+    beforeEach(() => {
+      ({ root, cleanup } = makeRepo());
+      target = join(root, "../ext/lib");
+      write(target, "index.ts");
+      write(target, "src/a.ts");
+      write(target, "src/deep/b.ts");
+      symlinkSync("../ext/lib", join(root, "lib"));
+      git(root, "add", "lib");
+      git(root, "commit", "-qm", "link");
+      log = new BatchLog();
+      errors = [];
+      feed = null;
     });
-    await feed.start();
-  };
-  const watched = (path: string) =>
-    log.batches.some((b) => b.trigger === "watch" && b.paths.some((p) => p.path === path));
-  const bound = () =>
-    ownPaths(root, ["out"]) + ownPaths(target, ["node_modules", "dist", "cache", "vendor"]) + 10;
+    afterEach(async () => {
+      await feed?.close();
+      cleanup();
+      expect(errors).toEqual([]);
+    });
 
-  beforeEach(() => {
-    ({ root, cleanup } = makeRepo());
-    target = join(root, "../ext/lib");
-    write(target, "index.ts");
-    write(target, "src/a.ts");
-    write(target, "src/deep/b.ts");
-    symlinkSync("../ext/lib", join(root, "lib"));
-    git(root, "add", "lib");
-    git(root, "commit", "-qm", "link");
-    log = new BatchLog();
-    errors = [];
-    feed = null;
-  });
-  afterEach(async () => {
-    await feed?.close();
-    cleanup();
-    expect(errors).toEqual([]);
-  });
+    it("leaves out an install the root's ignore rules name and still reports its sources", async () => {
+      install(join(target, "node_modules"));
+      const before = inotifyWatches();
+      await startFeed();
+      expect(inotifyWatches() - before).toBeLessThanOrEqual(bound());
+      appendFileSync(join(root, "lib/src/a.ts"), "y\n");
+      await waitFor(() => watched("lib/src/a.ts"), WAIT_MS);
+    });
 
-  it("leaves out an install the root's ignore rules name and still reports its sources", async () => {
-    install(join(target, "node_modules"));
-    const before = inotifyWatches();
-    await startFeed();
-    expect(inotifyWatches() - before).toBeLessThanOrEqual(bound());
-    appendFileSync(join(root, "lib/src/a.ts"), "y\n");
-    await waitFor(() => watched("lib/src/a.ts"), WAIT_MS);
-  });
+    it("leaves out the directories the target's own .gitignore files name", async () => {
+      write(target, ".gitignore", "dist/\n");
+      install(join(target, "dist"));
+      write(target, "src/.gitignore", "cache/\n");
+      install(join(target, "src/cache"));
+      const before = inotifyWatches();
+      await startFeed();
+      expect(inotifyWatches() - before).toBeLessThanOrEqual(bound());
+    });
 
-  it("leaves out the directories the target's own .gitignore files name", async () => {
-    write(target, ".gitignore", "dist/\n");
-    install(join(target, "dist"));
-    write(target, "src/.gitignore", "cache/\n");
-    install(join(target, "src/cache"));
-    const before = inotifyWatches();
-    await startFeed();
-    expect(inotifyWatches() - before).toBeLessThanOrEqual(bound());
-  });
+    it("leaves out a repository inside the target", async () => {
+      install(join(target, "vendor"));
+      git(join(target, "vendor"), "init", "-q");
+      const before = inotifyWatches();
+      await startFeed();
+      expect(inotifyWatches() - before).toBeLessThanOrEqual(bound());
+    });
 
-  it("leaves out a repository inside the target", async () => {
-    install(join(target, "vendor"));
-    git(join(target, "vendor"), "init", "-q");
-    const before = inotifyWatches();
-    await startFeed();
-    expect(inotifyWatches() - before).toBeLessThanOrEqual(bound());
-  });
+    it("stops watching an install made after the watch started", async () => {
+      const before = inotifyWatches();
+      await startFeed();
+      install(join(target, "node_modules"));
+      // The install's directories are reported, so the watch saw it appear.
+      await waitFor(() => log.paths().some((p) => p.startsWith("lib/node_modules/")), WAIT_MS);
+      await waitFor(() => inotifyWatches() - before <= bound(), WAIT_MS);
+      appendFileSync(join(root, "lib/index.ts"), "y\n");
+      await waitFor(() => watched("lib/index.ts"), WAIT_MS);
+    });
 
-  it("stops watching an install made after the watch started", async () => {
-    const before = inotifyWatches();
-    await startFeed();
-    install(join(target, "node_modules"));
-    // The install's directories are reported, so the watch saw it appear.
-    await waitFor(() => log.paths().some((p) => p.startsWith("lib/node_modules/")), WAIT_MS);
-    await waitFor(() => inotifyWatches() - before <= bound(), WAIT_MS);
-    appendFileSync(join(root, "lib/index.ts"), "y\n");
-    await waitFor(() => watched("lib/index.ts"), WAIT_MS);
-  });
-
-  it("watches a directory again once the target's .gitignore stops naming it", async () => {
-    write(target, ".gitignore", "gen/\n");
-    write(target, "gen/out.ts");
-    await startFeed();
-    writeFileSync(join(target, ".gitignore"), "\n");
-    await waitFor(() => watched("lib/gen/out.ts"), WAIT_MS);
-    const seen = log.batches.length;
-    appendFileSync(join(root, "lib/gen/out.ts"), "y\n");
-    await waitFor(
-      () =>
-        log.batches
-          .slice(seen)
-          .some((b) => b.trigger === "watch" && b.paths.some((p) => p.path === "lib/gen/out.ts")),
-      WAIT_MS,
-    );
-  });
-});
+    it("watches a directory again once the target's .gitignore stops naming it", async () => {
+      write(target, ".gitignore", "gen/\n");
+      write(target, "gen/out.ts");
+      await startFeed();
+      writeFileSync(join(target, ".gitignore"), "\n");
+      await waitFor(() => watched("lib/gen/out.ts"), WAIT_MS);
+      const seen = log.batches.length;
+      appendFileSync(join(root, "lib/gen/out.ts"), "y\n");
+      await waitFor(
+        () =>
+          log.batches
+            .slice(seen)
+            .some((b) => b.trigger === "watch" && b.paths.some((p) => p.path === "lib/gen/out.ts")),
+        WAIT_MS,
+      );
+    });
+  },
+);
 
 describe("linkedExclusions", () => {
   let root: string;
