@@ -200,6 +200,35 @@ describe("hard-linked files (unit & injected seams)", () => {
     expect(errors).toEqual([]);
   });
 
+  it("a file watch that fails with another error is reported once and tried again only for another inode", async () => {
+    const file = join(root, "a.ts") as AbsolutePath;
+    let attempts = 0;
+    let ino = 7;
+    const backend = createDirBackend({
+      watch: (path, _options, _listener) => {
+        if (path === file) {
+          attempts += 1;
+          throw Object.assign(new Error("EACCES: permission denied, watch"), { code: "EACCES" });
+        }
+        return { close: () => {}, on: () => undefined };
+      },
+      lstatSync: (path) => (path === file ? fakeStats("file", ino, 2) : fakeStats("dir", 1)),
+      readdirSync: () => [],
+    });
+    const { listener, errors } = makeListener();
+    sub = await backend.watch({ root, excluded: [], extraFiles: [] }, listener);
+    sub.watchFiles?.(new Map([[file, ino]]));
+    sub.watchFiles?.(new Map([[file, ino]]));
+    expect(attempts).toBe(1);
+    expect(errors.map((e) => (e as NodeJS.ErrnoException).code)).toEqual(["EACCES"]);
+    ino = 8;
+    sub.watchFiles?.(new Map([[file, ino]]));
+    expect(attempts).toBe(2);
+    sub.watchFiles?.(new Map());
+    sub.watchFiles?.(new Map([[file, ino]]));
+    expect(attempts).toBe(3);
+  });
+
   it("re-checks a file watch with the directory event's single lstat (no second read)", async () => {
     const file = join(root, "a.ts");
     const dirCallbacks = new Map<AbsolutePath, (event: string, name: string | null) => void>();
