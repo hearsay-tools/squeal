@@ -491,23 +491,28 @@ function markerOr(names: string[] | null): FileHash {
  * Row 025-45: bounds for the {@link namesHash} memo.
  * Each entry holds one NUL-joined sorted listing key (`joined`) and its
  * 40-char SHA-1 hex digest.
- * Bounded by both entry count (`NAMES_HASH_MEMO_LIMIT` = 2,048, above a
- * typical repository's ~500-1,300 distinct listings; clears and starts again
- * when full, as `PATH_MEMO_LIMIT` in `worktree-paths.ts` does) and per-entry
- * key length (`NAMES_HASH_MEMO_MAX_ENTRY_CHARS` = 16,384 UTF-16 code units,
- * above this repository's largest directory at 10,031 chars; larger inputs
- * are hashed without storing). Typical memory on this repository (~500-1,300
- * listings, ~104 chars mean): ~150-300 KB; worst-case ceiling at cap:
- * ~33.8 MiB for ASCII one-byte strings (~67.3 MiB for two-byte UTF-16).
+ * Bounded by total stored key length (`NAMES_HASH_MEMO_MAX_CHARS` = 1,048,576
+ * UTF-16 code units, <= 1.0 MiB ASCII / <= 2.0 MiB UTF-16), entry count
+ * (`NAMES_HASH_MEMO_LIMIT` = 2,048, above a typical repository's ~500-1,300
+ * distinct listings), and per-entry key length (`NAMES_HASH_MEMO_MAX_ENTRY_CHARS`
+ * = 16,384, above this repository's largest directory at 10,031 chars, so one
+ * huge listing hashes without clearing the cache). When adding an entry would
+ * exceed the entry or character budget, the memo clears and starts again (as
+ * `PATH_MEMO_LIMIT` in `worktree-paths.ts` does). Typical memory on this
+ * repository (~500-1,300 listings, ~52K-135K chars): ~150-300 KB; worst-case
+ * ceiling at cap (keys + digests + Map slots): ~1.25 MiB (ASCII) to ~2.25 MiB
+ * (UTF-16).
  *
  * Invalidation: keyed by the full canonical input (`names.sort(compare).join("\0")`),
  * so any added, removed or renamed entry produces a different key and misses
- * the memo; clearing when `NAMES_HASH_MEMO_LIMIT` is reached also forces
- * re-hashing on a subsequent call.
+ * the memo; clearing when `NAMES_HASH_MEMO_LIMIT` or `NAMES_HASH_MEMO_MAX_CHARS`
+ * is reached also forces re-hashing on a subsequent call.
  */
 export const NAMES_HASH_MEMO_LIMIT = 2048;
+export const NAMES_HASH_MEMO_MAX_CHARS = 1_048_576;
 export const NAMES_HASH_MEMO_MAX_ENTRY_CHARS = 16_384;
 const namesHashMemo = new Map<string, FileHash>();
+let namesHashMemoChars = 0;
 
 /** The hash of a listing's entry names, sorted; an import hashes a commit's listings with it (018 D11). */
 export function namesHash(names: string[]): FileHash {
@@ -516,7 +521,11 @@ export function namesHash(names: string[]): FileHash {
   if (cached !== undefined) return cached;
   const hash = createHash("sha1").update(joined).digest("hex");
   if (joined.length <= NAMES_HASH_MEMO_MAX_ENTRY_CHARS) {
-    if (namesHashMemo.size >= NAMES_HASH_MEMO_LIMIT) namesHashMemo.clear();
+    const reset =
+      namesHashMemo.size >= NAMES_HASH_MEMO_LIMIT ||
+      namesHashMemoChars + joined.length > NAMES_HASH_MEMO_MAX_CHARS;
+    if (reset) namesHashMemo.clear();
+    namesHashMemoChars = (reset ? 0 : namesHashMemoChars) + joined.length;
     namesHashMemo.set(joined, hash);
   }
   return hash;
