@@ -39,50 +39,82 @@ interface Parsed {
   readonly proxy: ProxyChoice;
 }
 
+/** The flags as read so far. */
+interface Flags {
+  keyEnv: string;
+  host: string;
+  port: number;
+  proxy?: ProxyChoice;
+}
+
+/** Row 026-100: one proxy choice at most; `null` is a bad value. */
+function setProxy(into: Flags, choice: ProxyChoice | null): boolean {
+  if (choice === null || into.proxy !== undefined) return false;
+  into.proxy = choice;
+  return true;
+}
+
+/** Each flag that takes a value: sets it on `into`, false on a bad value. */
+const SETTERS: ReadonlyMap<string, (value: string, into: Flags) => boolean> = new Map([
+  [
+    "--api-key-env",
+    (value: string, into: Flags) => {
+      if (!ENV_NAME.test(value)) return false;
+      into.keyEnv = value;
+      return true;
+    },
+  ],
+  [
+    "--host",
+    (value: string, into: Flags) => {
+      if (!/^[A-Za-z0-9.-]+$/.test(value)) return false;
+      into.host = value;
+      return true;
+    },
+  ],
+  [
+    "--port",
+    (value: string, into: Flags) => {
+      const port = Number(value);
+      if (!Number.isInteger(port) || port < 1 || port > 65_535) return false;
+      into.port = port;
+      return true;
+    },
+  ],
+  // No credential: one in `argv` would show in `ps`; `--proxy-env` carries those.
+  [
+    "--proxy",
+    (value: string, into: Flags) => setProxy(into, cleanProxyUrl(value) ? { proxy: value } : null),
+  ],
+  [
+    "--proxy-env",
+    (value: string, into: Flags) =>
+      setProxy(into, ENV_NAME.test(value) ? { proxyEnv: value } : null),
+  ],
+]);
+
 /** The arguments, or `null` on a usage error. No argument's value is ever echoed: one may be a key typed by mistake. */
 function parse(args: readonly string[]): Parsed | null {
   const [provider, id, ...flags] = args;
   if (provider !== "agent37" || !validInstanceId(id)) return null;
-  let keyEnv = "AGENT37_API_KEY";
-  let host = tunnelHost(TUNNEL_HOST_TEMPLATE, id);
-  let port = 443;
-  let proxy: ProxyChoice | undefined;
-  for (let i = 0; i < flags.length; i += 2) {
-    if (flags[i] === "--no-proxy") {
-      // A flag without a value: one proxy choice at most.
-      if (proxy !== undefined) return null;
-      proxy = { proxy: false };
-      i -= 1;
+  const into: Flags = {
+    keyEnv: "AGENT37_API_KEY",
+    host: tunnelHost(TUNNEL_HOST_TEMPLATE, id),
+    port: 443,
+  };
+  for (let i = 0; i < flags.length; i++) {
+    const flag = flags[i] ?? "";
+    if (flag === "--no-proxy") {
+      // The one flag without a value.
+      if (!setProxy(into, { proxy: false })) return null;
       continue;
     }
+    const set = SETTERS.get(flag);
     const value = flags[i + 1];
-    if (value === undefined) return null;
-    switch (flags[i]) {
-      case "--proxy":
-        // No credential: one in `argv` would show in `ps`; `--proxy-env` carries those.
-        if (proxy !== undefined || !cleanProxyUrl(value)) return null;
-        proxy = { proxy: value };
-        break;
-      case "--proxy-env":
-        if (proxy !== undefined || !ENV_NAME.test(value)) return null;
-        proxy = { proxyEnv: value };
-        break;
-      case "--api-key-env":
-        if (!ENV_NAME.test(value)) return null;
-        keyEnv = value;
-        break;
-      case "--host":
-        if (!/^[A-Za-z0-9.-]+$/.test(value)) return null;
-        host = value;
-        break;
-      case "--port":
-        port = Number(value);
-        if (!Number.isInteger(port) || port < 1 || port > 65_535) return null;
-        break;
-      default:
-        return null;
-    }
+    if (set === undefined || value === undefined || !set(value, into)) return null;
+    i += 1;
   }
+  const { keyEnv, host, port, proxy } = into;
   return { id, keyEnv, host, port, proxy: proxy ?? {} };
 }
 
