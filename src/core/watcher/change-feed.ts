@@ -184,6 +184,9 @@ class Feed implements ChangeFeed {
   private passPaths: string | null = null;
   private passSame = false;
   private closed = false;
+  /** Row 025-38: aborts an in-flight backend start scan when `close` runs during `start`. */
+  private readonly startAbort = new AbortController();
+  private starting: Promise<void> | null = null;
   private readonly retries: BatchRetries;
 
   constructor(private readonly options: ChangeFeedOptions) {
@@ -207,17 +210,37 @@ class Feed implements ChangeFeed {
   }
 
   async start(): Promise<void> {
-    this.root = await realpath(this.root);
-    this.unlisted = new UnlistedDirs(this.root);
-    const status = await gitStatus(this.root);
-    this.spec = await buildWatchSpec(this.root, this.extraFiles, status);
-    const listener = {
-      onHints: (hints: readonly WatchHint[]) => this.onHints(hints),
-      onDropped: (reason: string) => this.onLost(() => this.options.onDropped?.(reason)),
-      onError: (error: Error) => this.onBackendError(error),
-    };
-    this.sub = await this.backend.watch(this.spec, listener);
-    this.linked = new LinkedWatches(this.root, this.backend, listener);
+    if (this.closed) return;
+    const watchStart = (async () => {
+      this.root = await realpath(this.root);
+      if (this.closed) return;
+      this.unlisted = new UnlistedDirs(this.root);
+      const status = await gitStatus(this.root);
+      if (this.closed) return;
+      this.spec = await buildWatchSpec(this.root, this.extraFiles, status);
+      if (this.closed) return;
+      const listener = {
+        onHints: (hints: readonly WatchHint[]) => this.onHints(hints),
+        onDropped: (reason: string) => this.onLost(() => this.options.onDropped?.(reason)),
+        onError: (error: Error) => this.onBackendError(error),
+      };
+      const sub = await this.backend.watch(this.spec, listener, {
+        signal: this.startAbort.signal,
+      });
+      if (this.closed) {
+        await sub.close();
+        return;
+      }
+      this.sub = sub;
+      this.linked = new LinkedWatches(this.root, this.backend, listener);
+    })();
+    this.starting = watchStart;
+    try {
+      await watchStart;
+    } finally {
+      if (this.starting === watchStart) this.starting = null;
+    }
+    if (this.closed) return;
     // Review wave 10d, S1: `start` is the stat cache's bootstrap revision only (`keys.bootstrap`),
     // whose changes were made while no daemon ran. This pass holds what changed while this
     // daemon started, an agent's edit among them, so it is an ordinary reconciliation.
@@ -263,10 +286,12 @@ class Feed implements ChangeFeed {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.startAbort.abort();
     this.debouncer.cancel();
     this.tempHold.close();
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.retries.close();
+    await this.starting?.catch(() => {});
     await this.sub?.close();
     await this.queue;
     await this.linked?.close();
