@@ -1,0 +1,18 @@
+Heap snapshots (snap.mjs, snap-summary.mjs), local short lives on EPYC 6290 (BogoMIPS 6290.54), 0.1.735.
+l4s1 = gc (the release), l4s2 = gc+lean (closure cache keeps no imports). Self sizes, MB.
+
+                                   l4s1 started  l4s1 end   l4s2 started  l4s2 end
+total live (self sizes)            224.4         521.2      222.1         299.6
+nodes                              2,126,560     7,851,369  2,083,588     2,630,270
+string                             51.9          193.3      50.7          62.8
+array                              97.1          152.3      96.8          126.2
+object:Object                      7.0           37.1       6.6           6.9
+strings: bytes in copies beyond 1  14.6          155.9      13.2          25.3
+string held by object .sha1        -             30.3 (566,427)   -       -
+string held by object .path        -             13.0 (568,102)   -       -
+string held by Array [element]     -             79.7 (1,920,760) -       9.1 (398,303)
+most repeated string (l4s1 end)    "src/core/keys/reverse-index.ts" x69,891
+
+Earlier life l5s (gc, 9950X class, BogoMIPS 8583.88; same replay): started 223 MB, end 522 MB; `--who sha1`:
+the {path, sha1} objects are held by object.closures > Map > closure.imports[] (CompositeGate's
+closure cache, composite-gate.ts:94), about 1,400 closures at the end against about 400 after the start.

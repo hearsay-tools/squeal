@@ -1,0 +1,169 @@
+total sampled 17747.2 MB
+
+== self
+   1521.6 MB   8.6%  join node:path:1329
+   1356.3 MB   7.6%  split (native)
+    969.3 MB   5.5%  join (native)
+    858.9 MB   4.8%  add (native)
+    807.1 MB   4.5%  resolve node:path:1245
+    616.6 MB   3.5%  push src/core/runner-host/protocol.ts:21771
+    491.7 MB   2.8%  next (native)
+    455.6 MB   2.6%  (V8 API) (native)
+    447.2 MB   2.5%  readFileSync node:fs:605
+    431.1 MB   2.4%  getStatsFromBinding node:internal/fs/utils:763
+      388 MB   2.2%  lstat node:internal/fs/promises:1871
+    368.3 MB   2.1%  get src/core/store/connection.ts:1220
+    306.9 MB   1.7%  descendantsOf2 src/core/daemon/escaped.ts:15439
+    289.7 MB   1.6%  set (native)
+    286.7 MB   1.6%  allocUnsafe node:buffer:473
+      280 MB   1.6%  all src/core/store/connection.ts:1223
+    262.3 MB   1.5%  readWalk src/core/scheduler/stored-affected.ts:73241
+    261.5 MB   1.5%  selfAndAncestors src/core/watcher/paths.ts:12194
+      235 MB   1.3%  normalizePath nm:chokidar/index.js:82621
+    204.8 MB   1.2%  filter (native)
+    202.8 MB   1.1%  inNestedRepo src/core/watcher/chokidar-backend.ts:83361
+      194 MB   1.1%  concat node:buffer:684
+    184.9 MB     1%  write node:string_decoder:76
+    173.2 MB     1%  (anon) src/core/daemon/terminate.ts:1505
+    169.4 MB     1%  (anon) src/core/revision/reconcile.ts:12727
+    165.8 MB   0.9%  encodeImports src/core/store/import-edges.ts:18621
+    163.8 MB   0.9%  keyOf src/core/keys/key-index.ts:31963
+    153.5 MB   0.9%  of src/core/keys/glob-listings.ts:31784
+    152.1 MB   0.9%  (anon) src/core/store/import-edges.ts:18622
+    142.6 MB   0.8%  sort (native)
+    137.9 MB   0.8%  flatMap (native)
+    123.4 MB   0.7%  readableAddChunkPushByteMode node:internal/streams/readable:507
+      118 MB   0.7%  toString node:buffer:975
+    110.5 MB   0.6%  _addToNodeFs nm:chokidar/handler.js:82527
+    108.3 MB   0.6%  linkAbove src/core/watcher/links.ts:12308
+      106 MB   0.6%  push (native)
+     98.9 MB   0.6%  candidatesKey src/core/watcher/change-feed.ts:84050
+       96 MB   0.5%  (anon) src/core/keys/closure.ts:6445
+     84.2 MB   0.5%  lifeOf src/core/daemon/terminate.ts:1470
+     79.6 MB   0.4%  tryIsInsideSync src/core/watcher/stat-chunks.ts:13194
+
+== bySquealFrame
+    957.3 MB   5.4%  push src/core/runner-host/protocol.ts:21771
+    806.1 MB   4.5%  (no Squeal frame) resolve node:path:1245
+    799.6 MB   4.5%  statReconcilePaths src/core/watcher/candidates.ts:13379
+    763.5 MB   4.3%  lifeOf src/core/daemon/terminate.ts:1470
+    741.4 MB   4.2%  (anon) src/core/daemon/terminate.ts:1505
+      498 MB   2.8%  (no Squeal frame) join node:path:1329
+    473.3 MB   2.7%  keyOf src/core/keys/key-index.ts:31963
+    455.6 MB   2.6%  (no Squeal frame) (V8 API) (native)
+    369.1 MB   2.1%  get src/core/store/connection.ts:1220
+    356.6 MB     2%  readWalk src/core/scheduler/stored-affected.ts:73241
+    323.1 MB   1.8%  statOf src/core/daemon/terminate.ts:1466
+    317.7 MB   1.8%  stat src/core/hash/hasher.ts:31589
+    312.5 MB   1.8%  descendantsOf2 src/core/daemon/escaped.ts:15439
+    299.2 MB   1.7%  toAbsolute src/core/fs/paths.ts:12184
+    291.6 MB   1.6%  lstatOrNullSync src/core/watcher/stat-chunks.ts:13110
+      286 MB   1.6%  all src/core/store/connection.ts:1223
+    283.5 MB   1.6%  (anon) src/core/scheduler/keying.ts:32658
+    272.9 MB   1.5%  encodeImports src/core/store/import-edges.ts:18621
+    261.5 MB   1.5%  selfAndAncestors src/core/watcher/paths.ts:12194
+    247.6 MB   1.4%  tryIsInsideSync src/core/watcher/stat-chunks.ts:13194
+      247 MB   1.4%  assembleClosure src/core/keys/closure.ts:6487
+    239.9 MB   1.4%  inNestedRepo src/core/watcher/chokidar-backend.ts:83361
+      238 MB   1.3%  (no Squeal frame) lstat node:internal/fs/promises:1871
+    234.8 MB   1.3%  (no Squeal frame) normalizePath nm:chokidar/index.js:82621
+    231.4 MB   1.3%  hashOf src/core/keys/observed.ts:6304
+    184.9 MB     1%  (no Squeal frame) write node:string_decoder:76
+    169.4 MB     1%  (anon) src/core/revision/reconcile.ts:12727
+    159.3 MB   0.9%  of src/core/keys/glob-listings.ts:31784
+      159 MB   0.9%  (anon) src/core/scheduler/keying.ts:32801
+    156.7 MB   0.9%  (no Squeal frame) getStatsFromBinding node:internal/fs/utils:763
+      155 MB   0.9%  set src/core/keys/reverse-index.ts:878
+    152.1 MB   0.9%  (anon) src/core/store/import-edges.ts:18622
+    150.7 MB   0.8%  linkAbove src/core/watcher/links.ts:12308
+    132.3 MB   0.7%  lowerWhile src/core/daemon/low-priority.ts:14826
+    123.4 MB   0.7%  (no Squeal frame) readableAddChunkPushByteMode node:internal/streams/readable:507
+    110.1 MB   0.6%  (no Squeal frame) _addToNodeFs nm:chokidar/handler.js:82527
+    103.7 MB   0.6%  candidatesKey src/core/watcher/change-feed.ts:84050
+     99.2 MB   0.6%  diffCandidates src/core/revision/reconcile.ts:12723
+     98.2 MB   0.6%  candidatesForReconcile src/core/watcher/candidates.ts:13353
+       96 MB   0.5%  (anon) src/core/keys/closure.ts:6445
+
+== byModule
+   5622.4 MB  31.7%  (native)
+   2476.4 MB    14%  node:path
+      718 MB     4%  node:buffer
+    695.5 MB   3.9%  src/core/store/connection.ts
+    634.1 MB   3.6%  node:fs
+    616.9 MB   3.5%  src/core/runner-host/protocol.ts
+    477.8 MB   2.7%  node:internal/fs/utils
+    475.5 MB   2.7%  node:internal/fs/promises
+    422.9 MB   2.4%  src/core/daemon/escaped.ts
+      375 MB   2.1%  nm:chokidar/index.js
+      336 MB   1.9%  nm:chokidar/handler.js
+    318.5 MB   1.8%  src/core/store/import-edges.ts
+    306.9 MB   1.7%  src/core/daemon/terminate.ts
+      275 MB   1.5%  src/core/scheduler/stored-affected.ts
+    261.5 MB   1.5%  src/core/watcher/paths.ts
+    216.2 MB   1.2%  src/core/keys/observed.ts
+    212.2 MB   1.2%  src/core/keys/closure.ts
+    202.9 MB   1.1%  src/core/watcher/chokidar-backend.ts
+    193.5 MB   1.1%  src/core/revision/reconcile.ts
+    184.9 MB     1%  node:string_decoder
+    173.5 MB     1%  src/core/keys/key-index.ts
+    169.3 MB     1%  src/core/watcher/candidates.ts
+    153.6 MB   0.9%  src/core/keys/glob-listings.ts
+      150 MB   0.8%  node:internal/streams/readable
+      144 MB   0.8%  src/core/watcher/change-feed.ts
+    124.7 MB   0.7%  src/core/watcher/links.ts
+     99.5 MB   0.6%  src/core/watcher/stat-chunks.ts
+     96.2 MB   0.5%  src/core/store/repos/test-files.ts
+     91.8 MB   0.5%  nm:readdirp/index.js
+     87.6 MB   0.5%  src/core/hash/hasher.ts
+     85.9 MB   0.5%  src/core/state/derive.ts
+     76.5 MB   0.4%  src/core/daemon/low-priority.ts
+       73 MB   0.4%  src/core/store/codec.ts
+     68.6 MB   0.4%  src/core/scheduler/rekeyed-moves.ts
+     60.8 MB   0.3%  src/core/scheduler/keying.ts
+     54.4 MB   0.3%  node:internal/process/task_queues
+     52.5 MB   0.3%  src/core/store/repos/states.ts
+     51.5 MB   0.3%  node:internal/fs/watchers
+       51 MB   0.3%  src/core/state/sink.ts
+     48.6 MB   0.3%  src/core/scheduler/link-target.ts
+
+== byNearestBundleModule
+   1855.1 MB  10.5%  src/core/daemon/terminate.ts
+   1463.2 MB   8.2%  nm:chokidar/handler.js
+     1157 MB   6.5%  (no bundle frame)
+   1132.9 MB   6.4%  src/core/watcher/candidates.ts
+    957.7 MB   5.4%  src/core/runner-host/protocol.ts
+      947 MB   5.3%  nm:chokidar/index.js
+    774.9 MB   4.4%  src/core/scheduler/keying.ts
+    705.2 MB     4%  src/core/store/connection.ts
+    601.4 MB   3.4%  src/core/keys/observed.ts
+    563.3 MB   3.2%  src/core/daemon/escaped.ts
+    544.3 MB   3.1%  src/core/watcher/stat-chunks.ts
+    516.7 MB   2.9%  src/core/keys/key-index.ts
+    485.8 MB   2.7%  src/core/keys/closure.ts
+    451.4 MB   2.5%  nm:readdirp/index.js
+    425.8 MB   2.4%  src/core/store/import-edges.ts
+    373.6 MB   2.1%  src/core/scheduler/stored-affected.ts
+    341.3 MB   1.9%  src/core/hash/hasher.ts
+    299.4 MB   1.7%  src/core/fs/paths.ts
+    273.2 MB   1.5%  src/core/revision/reconcile.ts
+    261.5 MB   1.5%  src/core/watcher/paths.ts
+    240.2 MB   1.4%  src/core/watcher/chokidar-backend.ts
+    236.3 MB   1.3%  src/core/scheduler/observed.ts
+    223.4 MB   1.3%  src/core/watcher/links.ts
+    200.6 MB   1.1%  src/core/keys/reverse-index.ts
+      177 MB     1%  src/core/daemon/low-priority.ts
+    159.5 MB   0.9%  src/core/keys/glob-listings.ts
+    150.3 MB   0.8%  src/core/watcher/change-feed.ts
+    149.5 MB   0.8%  src/core/state/sink.ts
+    101.2 MB   0.6%  src/core/scheduler/link-target.ts
+     97.5 MB   0.5%  src/core/store/repos/test-files.ts
+     96.6 MB   0.5%  src/core/fs/git.ts
+     93.7 MB   0.5%  src/core/scheduler/rekeyed-moves.ts
+     85.9 MB   0.5%  src/core/state/derive.ts
+     75.9 MB   0.4%  src/core/store/codec.ts
+     74.5 MB   0.4%  src/core/scheduler/environment-growth.ts
+     70.2 MB   0.4%  src/core/code/pass/judge.ts
+     63.7 MB   0.4%  src/core/capacity/cores.ts
+     60.8 MB   0.3%  src/core/store/repos/states.ts
+     56.5 MB   0.3%  src/core/scheduler/import-rewalk.ts
+     52.8 MB   0.3%  src/core/scheduler/editor-scratch.ts

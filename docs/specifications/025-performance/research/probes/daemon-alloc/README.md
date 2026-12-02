@@ -1,0 +1,28 @@
+# Probes for `../../daemon-alloc.md` (throwaway)
+
+Throwaway scripts, kept as the record of how the numbers in `../../daemon-alloc.md` were made. Everything here ran only on boat.dev sandboxes (`/home/user` is the sandbox's home), never on a development host: the scripts start and stop daemons, create worktrees and commit in the probe's repository copy. They build on `../daemon-busy/` (its `setup.sh` from `../watcher-cpu/`, `boot.sh`, `remote-boot.sh`, `seed.sh`, `denv.sh`, `fake-ssh.sh`, `running.mjs`, `prof.mjs`, `analyze-prof.mjs`), pushed to the sandbox's `/home/user/probe` beside these files.
+
+The repository is `git archive` of `squeal--v0.1.735` (`77fcaacd62`) as one commit with its committed `plugins/claude-code` bundle; the daemon is that bundle or a patched copy of it.
+
+## Scripts
+
+- `patch2.mjs <bundle> <variant>...`: writes `squeal-<variant>.mjs` beside the bundle; a variant is layers joined with `+`. Unlike `../daemon-busy/patch.mjs`, nothing is added by default. Layers: `gc` (perf_hooks `gc` entries as `DGC` lines and `process.memoryUsage()` every 5 s as `DMEM` lines, on the daemon's stderr), `waste` (question 4's counts, written every 10 s to `$DALLOC_WASTE`: per SQL statement, calls, ms, writes that changed no row, writes repeating an earlier write's parameters with timestamps left out, reads whose result equals the last read with the same parameters; per deflate, inflate and hash call site, calls, bytes, ms and repeated inputs). `options.mjs` holds the other layers: `low` (each `lowerWhile` look's time, and each process a look lowers counted as exposed, still below nice 10, with its age, or inherited, already at 10; to `$DALLOC_LOW.<pid>`), question 3's options `spawn` (a marked child set to nice 10 as `spawn()` returns; looks every 1 s), `back` (100 ms looks for a run's first 2 s, then 1 s) and `nowalk` (no look at all; only with `spawn`), question 2's `lean` (the closure cache keeps no `imports`), `keymemo` (a key memo on the `Keyed` record: it never hit), `keymemo2` (the memo in a map by test file and environment hash), `abspath` (`toAbsolute` by concatenation when both parts are normal), and question 4's `wastefix` (`ensureCheckId`'s id kept per connection; a result touch skipped when this connection touched the key within the hour). `rep.mjs`: the exact-anchor replacement both use.
+- `hprof.mjs <pid> <dir> <cut-file> <stop-file> <port> [interval]`: allocation-sampling profile through the inspector (`HeapProfiler.startSampling`, 32 KiB interval, objects later collected by minor and major collections kept), one `heap-<phase>.json` per phase.
+- `denv2.sh`: `../daemon-busy/denv.sh` plus RSS and peak RSS in each phase mark and the phase name to `$CUT`.
+- `life2.sh <id> <variant> <port> <heap|cpu|snap|none>`: one worker's daemon life as in `../daemon-busy/life.sh` (a fresh worktree; three edits of fan-out 97, 229 and 693 closures, each answered by `status --wait`, then 150 s and catch-up; a commit; 60 s idle). `SHORT=1`: 20 s after each answer, no catch-up or commit. `snap`: heap snapshots after the start and at the end. `THREADS=1`: `threads.mjs` samples the nice value of every thread of every test process every 2 s.
+- `chain2.sh <step>...`: lives one after another, detached (`<id>:<variant>:<port>:<prof>[:short][:nodeflags]`, or `build:<variant>,...`).
+- `after.sh <step>...`: waits for the running chain (`$WAITFOR`, default `chain2.out`) to end, summarizes it (`collect2.sh`), stops leftover daemons, removes the worktrees and runs `chain2.sh <step>...` (output to `$NEXT`).
+- `clean.sh`: stops this sandbox's chains, lives and daemons and removes worktrees and outputs. It matches its own caller when run in the same command as `chain2.sh`: run it alone.
+- `collect2.sh`: every finished life's summaries into `$P/sum/<id>/` and `sum.tgz`.
+- `table.mjs <sum-dir>...`: one row per life (CPU class, main-thread CPU of the life and of the edits, collections, heap, RSS, results), the tables of `../../daemon-alloc.md`.
+- `snap.mjs <port> <file>` and `snap-summary.mjs <file> [--who <property>]`: a heap snapshot through the inspector, and its live bytes by type, by first retainer and by repeated string; `--who` shows the retainer chains of objects with that property.
+- `analyze-prof.mjs`: `../daemon-busy/analyze-prof.mjs` matching patched bundle names with `+`.
+- `gc-phases.mjs <life-dir>`: collections per phase and kind (count, pause sum, longest), heap and RSS peaks, settled heap, main-thread CPU from `/proc`.
+- `analyze-heap.mjs <bundle> <heap-*.json>...`: sampled bytes by allocating function, by the nearest Squeal source frame up the stack, and by module.
+- `waste-summary.mjs <bundle> <waste.json> [<waste-before.json>]`: question 4's table from the waste counts.
+- `walkbench.mjs <N>...`: the `/proc` reads of one look, copied from `terminate.ts` and `escaped.ts`, with N idle forked node children each holding one `sleep` child.
+- `threads.mjs <stop-file>`: threads of test processes below nice 10.
+
+## Sandboxes and runs
+
+See `../../daemon-alloc.md`, "Method" and "Sandboxes and cost". `out/` holds the summaries: `lives.tsv` (`table.mjs` over every collected life), `snapshots.txt`, `walkbench-epyc6290.jsonl`, `heap-local-l1h.txt` and `heap-remote-r1.txt` (`analyze-heap.mjs` of one life each); the counting lives' tables are in the findings (section 5), their raw counts were not kept. In `lives.tsv` the remote lives forked mid-life reuse the names `r1` to `r3` after the full lives `r1` to `r12`: the CPU class tells them apart. No raw profiles, logs or stores. `--trace-gc` on the daemon reaches its runner host and breaks the host's protocol (no test runs): pass it to the daemon only.
