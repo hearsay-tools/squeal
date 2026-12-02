@@ -37,8 +37,12 @@ Owns `src/core/watcher/dir-backend.ts` (file watches), `src/core/watcher/candida
 - **Refused:** ENOSPC/EMFILE to `onError` (the feed's note is already once per feed); not recorded, tried again at the next pass.
 Done when, named tests on Node 26 and 22.19: "a write through a hard link outside the tree is noticed by the watch" (trigger `"watch"`), "a file that gains its second link after the start is watched from the next pass" (the test states that moment), "a file whose count returns to 1 is released", "a deleted hard-linked file is released", "an atomic save over a hard-linked name moves or drops the watch and a later write is noticed", "a file gaining or losing its second link while its watch is being added" (inject between arm and check), "a file reported by its own watch and its directory's is one path in one batch", "a refused file watch gives no second note" (`storms.test.ts` style), the watch count of a tree with one hard-linked file is directories plus one.
 
-## Wave 9c: 025-40 measure (research shape, on the candidate)
+## Wave 9c: 025-40 measure (research shape, on the candidate `cand/0.1.736-w9` at `abe5eb0d53`)
 
-Brief written at the candidate, from `docs/process.md` step 6c and the row.
+Use /researcher. Read `~/projects/notes/topics/boat-dev.md`, `bench/README.md` ("Subsets first", "The comparison"), `research/watch-count.md` sections 1, 4, 5 and its probes' README (`probes/watch-count/`, building on `probes/watcher-cpu/`). Everything runs on one boat.dev sandbox, never on this host or the lab VM; delete what you create.
+1. **Benchmark, step 6c:** `bench/boat-run.sh --ref squeal--v0.1.735 --ref . --cells @worktrees` from the candidate's tree; every cell only if that group moved. Results directory under `bench/results/` with its scorecard.
+2. **The row's numbers, before (`squeal--v0.1.735`) and after (the candidate's committed `plugins/claude-code` bundle), on one sandbox, three runs each, medians and ranges:** watches a daemon of this repository holds (`watches.mjs`: per inode kind, instances), main-thread CPU to start watching (the `instr` patch's WCPU `watch` line or an equivalent you state), the cost of one new exclusion (the `update` line, and the window to quiet), the time from a write through a hard link outside the tree to its revision (`waitrev.mjs`; say whether a watch batch held it), and an in-place write's time as a control. Then `limit.sh` with 14 worktrees once on the candidate: how many are fully watched.
+3. Also on Node 22.19 for the start and exclusion numbers (`lib-wc.sh` tags ending in `22`).
+Write `research/watch-count-after.md` (tags per finding, the sandbox, its CPU, the cost) and commit it with the probes you add under `research/probes/watch-count-after/` and the bench results on your branch. Final message: the table before and after, the scorecard's verdict per cell, and anything that came out worse.
 
 Use /worker.
