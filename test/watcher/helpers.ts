@@ -73,6 +73,27 @@ export class BatchLog {
     }
     return undefined;
   }
+  watchPaths(fromIndex = 0): string[] {
+    return this.batches
+      .slice(fromIndex)
+      .filter((b) => b.trigger === "watch")
+      .flatMap((b) => b.paths.map((p) => p.path));
+  }
+  hasWatch(path: string, fromIndex = 0): boolean {
+    return this.watchPaths(fromIndex).includes(path);
+  }
+  findWatch(path: string, fromIndex = 0) {
+    for (let i = this.batches.length - 1; i >= fromIndex; i--) {
+      const batch = this.batches[i];
+      if (batch?.trigger !== "watch") continue;
+      const hit = batch.paths.find((p) => p.path === path);
+      if (hit) return { batch, candidate: hit };
+    }
+    return undefined;
+  }
+  clear(): void {
+    this.batches.length = 0;
+  }
 }
 
 /** Wraps a backend so tests can drop hints, the way a lost inotify event would. */

@@ -137,4 +137,21 @@ describe.runIf(process.platform === "linux")("watch count", { timeout: 30_000 },
     expect(feed?.spec?.excluded).toContain(join(root, "node_modules"));
     expect(inotifyWatches() - before).toBeLessThanOrEqual(own + 20);
   });
+
+  it("holds one watch per directory and per file on a small tree today", async () => {
+    // Row 025-36: fixture `basic` has 3 watched directories (root, src, src/lib; `out/` is
+    // excluded) and 4 watched files (.gitignore, README.md, src/a.ts, src/lib/b.ts). Adding
+    // 16 files brings it to 3 directories and 20 files = 23 watched paths.
+    const dirs = 3;
+    const files = 20;
+    for (let i = 0; i < 8; i++) {
+      writeFileSync(join(root, "src", `f${i}.ts`), `export const s = ${i};\n`);
+      writeFileSync(join(root, "src/lib", `f${i}.ts`), `export const l = ${i};\n`);
+    }
+    expect(countPaths(root, [".git", "out"])).toBe(dirs + files);
+
+    const before = inotifyWatches();
+    await startFeed();
+    expect(inotifyWatches() - before).toBe(dirs + files);
+  });
 });
