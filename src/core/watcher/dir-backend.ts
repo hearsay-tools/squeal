@@ -117,6 +117,13 @@ class DirTree {
   private readonly entries = new Set<AbsolutePath>();
   private readonly watchers = new Map<AbsolutePath, WatchedDir>();
   private readonly fileWatchers = new Map<AbsolutePath, WatchedFile>();
+  /**
+   * File watches that failed with an error other than the watch limit, by the inode the pass read.
+   * Each error makes the feed note it and run a pass, so a retry at every pass would loop; the
+   * file is tried again only once the pass reads another inode or leaves it out. A refused watch
+   * (ENOSPC, EMFILE) is not recorded: the feed notes the limit once and its retry costs nothing.
+   */
+  private readonly failedFiles = new Map<AbsolutePath, number>();
   private readonly refused = new Set<AbsolutePath>();
   private readonly queue = new Map<AbsolutePath, QueuedDir>();
   private drainPromise: Promise<void> | null = null;
@@ -142,6 +149,7 @@ class DirTree {
     this.watchers.clear();
     for (const { w } of this.fileWatchers.values()) w.close();
     this.fileWatchers.clear();
+    this.failedFiles.clear();
     this.entries.clear();
     this.refused.clear();
     this.queue.clear();
@@ -162,8 +170,12 @@ class DirTree {
     for (const file of [...this.fileWatchers.keys()]) {
       if (!files.has(file)) this.closeFileWatch(file);
     }
+    for (const [file, ino] of [...this.failedFiles]) {
+      if (files.get(file) !== ino) this.failedFiles.delete(file);
+    }
     for (const [file, expectedIno] of files) {
       if (this.closed) return;
+      if (this.failedFiles.has(file)) continue;
       if (this.ignored(file)) {
         this.closeFileWatch(file);
         continue;
@@ -327,6 +339,7 @@ class DirTree {
       w = this.deps.watch(file, { persistent: true }, () => this.onFileEvent(file, w));
     } catch (error) {
       if (isMissing(error)) return;
+      if (!isLimitError(error)) this.failedFiles.set(file, expectedIno);
       this.reportError(error);
       return;
     }
