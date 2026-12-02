@@ -162,29 +162,46 @@ export interface ImportGraphWrite {
 export function writeImportGraph(conn: Connection, write: ImportGraphWrite): void {
   ensureTables(conn);
   for (const env of write.environments) {
-    conn.run(
-      `INSERT INTO environment_walks (project, environment, files, roots, imports, recorded_at)
-       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, environment) DO NOTHING`,
-      env.project,
-      env.hash,
-      JSON.stringify(env.files),
-      JSON.stringify(env.roots),
-      encodeImports(env.imports),
-      write.now,
-    );
+    if (
+      conn.get(
+        "SELECT 1 AS found FROM environment_walks WHERE project = ? AND environment = ?",
+        env.project,
+        env.hash,
+      ) === null
+    ) {
+      conn.run(
+        `INSERT INTO environment_walks (project, environment, files, roots, imports, recorded_at)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, environment) DO NOTHING`,
+        env.project,
+        env.hash,
+        JSON.stringify(env.files),
+        JSON.stringify(env.roots),
+        encodeImports(env.imports),
+        write.now,
+      );
+    }
   }
   for (const walk of write.walks) {
     const { project, path } = walk.testFile;
-    conn.run(
-      `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
-       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, path, key) DO NOTHING`,
-      project,
-      path,
-      walk.key,
-      walk.environment,
-      encodeImports(walk.imports),
-      write.now,
-    );
+    if (
+      conn.get(
+        "SELECT 1 AS found FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+        project,
+        path,
+        walk.key,
+      ) === null
+    ) {
+      conn.run(
+        `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, path, key) DO NOTHING`,
+        project,
+        path,
+        walk.key,
+        walk.environment,
+        encodeImports(walk.imports),
+        write.now,
+      );
+    }
     conn.run(
       `DELETE FROM test_file_imports WHERE project = ? AND path = ? AND key <> ? AND key NOT IN (
          SELECT key FROM test_file_keys

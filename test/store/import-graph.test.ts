@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { assembleClosure } from "../../src/core/keys/closure.js";
 import type { SchedulerContext } from "../../src/core/scheduler/context.js";
 import { storeClosures } from "../../src/core/scheduler/revision.js";
 import {
+  encodeImports,
   type FetchedPart,
   type ImportGraphSource,
   recordImportGraph,
+  writeImportGraph,
 } from "../../src/core/store/import-edges.js";
 import { readImportGraph } from "../../src/core/store/import-graph.js";
 import { SCHEMA_VERSION, userVersion } from "../../src/core/store/schema.js";
@@ -31,6 +33,7 @@ class Tree {
   readonly environments = new Map<string, { hash: string; files: string[] }>([
     ["", { hash: "env-1", files: [] }],
   ]);
+  now = 1_000;
 
   constructor(
     readonly store: Store,
@@ -51,7 +54,7 @@ class Tree {
   source(): ImportGraphSource {
     return {
       store: this.store,
-      now: () => 1_000,
+      now: () => this.now,
       keys: {
         index: {
           environment: (project) => this.environments.get(project)?.hash,
@@ -266,5 +269,238 @@ describe("the main store's schema (015-108, R2)", () => {
     expect(
       connectionOf(store).all("SELECT name FROM sqlite_master WHERE name = 'test_file_imports'"),
     ).toEqual([]);
+  });
+});
+
+/** Counts `encodeImports` calls against `files` (`writeImportGraph` touches `imports` only there). */
+function tracked(files: readonly FileImports[]): {
+  readonly files: readonly FileImports[];
+  reads(): number;
+} {
+  let count = 0;
+  const proxy = new Proxy(files, {
+    get(target, prop, receiver) {
+      if (prop === "map") count++;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  return { files: proxy, reads: () => count };
+}
+
+describe("skipping encoding and INSERT for stored walks (025-41, #349)", () => {
+  it("a stored walk is not encoded and not written", () => {
+    const store = open(fakeCommonDir());
+    const conn = connectionOf(store);
+    const tree = new Tree(store, "w1");
+    tree.key(T, "key-1");
+    const firstImports = [imports("src/index.ts", { static: ["src/a.ts"] })];
+    const first = tracked(firstImports);
+    tree.record({ closures: [{ testFile: T, paths: [], imports: first.files }] });
+    expect(first.reads()).toBe(1);
+
+    const before = conn.get(
+      "SELECT imports, recorded_at FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+      "",
+      T.path,
+      "key-1",
+    );
+    expect(before).not.toBeNull();
+
+    tree.now = 2_000;
+    const second = tracked([imports("src/index.ts", { static: ["src/other.ts"] })]);
+    const runSpy = vi.spyOn(conn, "run");
+    tree.record({ closures: [{ testFile: T, paths: [], imports: second.files }] });
+
+    expect(second.reads()).toBe(0);
+    const sqls = runSpy.mock.calls.map(([sql]) => sql);
+    expect(sqls.some((sql) => sql.includes("INSERT INTO test_file_imports"))).toBe(false);
+    expect(sqls.some((sql) => sql.includes("DELETE FROM test_file_imports"))).toBe(true);
+
+    const after = conn.get(
+      "SELECT imports, recorded_at FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+      "",
+      T.path,
+      "key-1",
+    );
+    expect(
+      Buffer.compare(
+        Buffer.from(after?.imports as Uint8Array),
+        Buffer.from(before?.imports as Uint8Array),
+      ),
+    ).toBe(0);
+    expect(after?.recorded_at).toBe(1_000);
+  });
+
+  it("a stored environment walk is not encoded and not written", () => {
+    const store = open(fakeCommonDir());
+    const conn = connectionOf(store);
+    const tree = new Tree(store, "w1");
+    tree.environments.set("", { hash: "env-1", files: ["vitest.config.ts"] });
+    const firstImports = [imports("vitest.config.ts", { static: ["src/reporter.ts"] })];
+    const first = tracked(firstImports);
+    tree.record({
+      environments: [environment("", { roots: ["vitest.config.ts"], imports: first.files })],
+    });
+    expect(first.reads()).toBe(1);
+
+    const before = conn.get(
+      "SELECT files, roots, imports, recorded_at FROM environment_walks WHERE project = ? AND environment = ?",
+      "",
+      "env-1",
+    );
+    expect(before).not.toBeNull();
+
+    tree.now = 2_000;
+    tree.environments.set("", { hash: "env-1", files: ["other.config.ts"] });
+    const second = tracked([imports("vitest.config.ts", { static: ["src/other.ts"] })]);
+    const runSpy = vi.spyOn(conn, "run");
+    tree.record({
+      environments: [environment("", { roots: ["other.config.ts"], imports: second.files })],
+    });
+
+    expect(second.reads()).toBe(0);
+    const sqls = runSpy.mock.calls.map(([sql]) => sql);
+    expect(sqls.some((sql) => sql.includes("INSERT INTO environment_walks"))).toBe(false);
+
+    const after = conn.get(
+      "SELECT files, roots, imports, recorded_at FROM environment_walks WHERE project = ? AND environment = ?",
+      "",
+      "env-1",
+    );
+    expect(
+      Buffer.compare(
+        Buffer.from(after?.imports as Uint8Array),
+        Buffer.from(before?.imports as Uint8Array),
+      ),
+    ).toBe(0);
+    expect(after?.files).toBe(before?.files);
+    expect(after?.roots).toBe(before?.roots);
+    expect(after?.recorded_at).toBe(1_000);
+  });
+
+  it("a new walk is stored with today's bytes", () => {
+    const store = open(fakeCommonDir());
+    const conn = connectionOf(store);
+    const tree = new Tree(store, "w1");
+    tree.environments.set("", { hash: "env-1", files: ["vitest.config.ts"] });
+    const envImports = [imports("vitest.config.ts", { static: ["src/reporter.ts"] })];
+    const walkImports = [
+      imports("src/index.ts", { static: ["src/a.ts"], dynamic: ["src/lazy.ts"] }),
+    ];
+    tree.key(T, "key-1");
+    tree.record({
+      environments: [environment("", { roots: ["vitest.config.ts"], imports: envImports })],
+      closures: [{ testFile: T, paths: [], imports: walkImports }],
+    });
+
+    const walkRow = conn.get(
+      "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+      "",
+      T.path,
+      "key-1",
+    );
+    const envRow = conn.get(
+      "SELECT imports FROM environment_walks WHERE project = ? AND environment = ?",
+      "",
+      "env-1",
+    );
+    expect(
+      Buffer.compare(
+        Buffer.from(walkRow?.imports as Uint8Array),
+        Buffer.from(encodeImports(walkImports)),
+      ),
+    ).toBe(0);
+    expect(
+      Buffer.compare(
+        Buffer.from(envRow?.imports as Uint8Array),
+        Buffer.from(encodeImports(envImports)),
+      ),
+    ).toBe(0);
+  });
+
+  it("two connections recording the same key at once leave one row with one writer's bytes and neither fails", () => {
+    const commonDir = fakeCommonDir();
+    const storeA = open(commonDir);
+    const storeB = open(commonDir);
+    const connA = connectionOf(storeA);
+    const connB = connectionOf(storeB);
+
+    const envImportsA = [imports("vitest.config.ts", { static: ["src/a.ts"] })];
+    const envImportsB = [imports("vitest.config.ts", { static: ["src/b.ts"] })];
+    const walkImportsA = [imports("src/index.ts", { static: ["src/a.ts"] })];
+    const walkImportsB = [imports("src/index.ts", { static: ["src/b.ts"] })];
+
+    const origGet = connA.get.bind(connA);
+    let interleavedEnv = false;
+    let interleavedWalk = false;
+    vi.spyOn(connA, "get").mockImplementation((sql, ...params) => {
+      const row = origGet(sql, ...params);
+      if (!interleavedEnv && row === null && sql.includes("FROM environment_walks")) {
+        interleavedEnv = true;
+        connB.transaction(() =>
+          writeImportGraph(connB, {
+            now: 1_000,
+            walks: [],
+            environments: [
+              {
+                project: "",
+                hash: "env-1",
+                files: ["vitest.config.ts"],
+                roots: ["vitest.config.ts"],
+                imports: envImportsB,
+              },
+            ],
+          }),
+        );
+      } else if (!interleavedWalk && row === null && sql.includes("FROM test_file_imports")) {
+        interleavedWalk = true;
+        connB.transaction(() =>
+          writeImportGraph(connB, {
+            now: 1_000,
+            walks: [{ testFile: T, key: "key-1", environment: "env-1", imports: walkImportsB }],
+            environments: [],
+          }),
+        );
+      }
+      return row;
+    });
+
+    // Direct call without an outer BEGIN IMMEDIATE lets connB commit between SELECT 1 and INSERT.
+    writeImportGraph(connA, {
+      now: 2_000,
+      walks: [{ testFile: T, key: "key-1", environment: "env-1", imports: walkImportsA }],
+      environments: [
+        {
+          project: "",
+          hash: "env-1",
+          files: ["vitest.config.ts"],
+          roots: ["vitest.config.ts"],
+          imports: envImportsA,
+        },
+      ],
+    });
+
+    expect(interleavedEnv).toBe(true);
+    expect(interleavedWalk).toBe(true);
+
+    const walkRows = connA.all("SELECT imports, recorded_at FROM test_file_imports");
+    expect(walkRows).toHaveLength(1);
+    expect(
+      Buffer.compare(
+        Buffer.from(walkRows[0]?.imports as Uint8Array),
+        Buffer.from(encodeImports(walkImportsB)),
+      ),
+    ).toBe(0);
+    expect(walkRows[0]?.recorded_at).toBe(1_000);
+
+    const envRows = connA.all("SELECT imports, recorded_at FROM environment_walks");
+    expect(envRows).toHaveLength(1);
+    expect(
+      Buffer.compare(
+        Buffer.from(envRows[0]?.imports as Uint8Array),
+        Buffer.from(encodeImports(envImportsB)),
+      ),
+    ).toBe(0);
+    expect(envRows[0]?.recorded_at).toBe(1_000);
   });
 });
