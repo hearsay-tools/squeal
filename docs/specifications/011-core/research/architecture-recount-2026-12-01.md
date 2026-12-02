@@ -147,3 +147,5 @@ A defect found beside this work, not caused by it: on a shared Agent37 machine a
 - Explorer's view: no shared opener now; close the drifts in place; revisit when D22.6 is decided.
 
 Decided by the human on what the last two pieces found, 2026-12-01: a daemon start that fails after its remote machine was acquired releases the machine ("Q26 Machine: Fix it now"; row `failed-start-remote-release`); the revision a session registered at stays kept past the 12 hour expiry ("Q27 Expiry: No, leave it kept").
+
+Decided by the human on the watcher research that followed (`specifications/025-performance/research/watcher-cpu.md`, `watch-count.md`), 2026-12-02: Linux gets a directory-only watcher that keeps a file watch for hard-linked files ("Q32 Watcher: Build it, watch hard-linked files"), and today's watcher stays selectable by one temporary setting for a few releases ("Q33 Way back: Yes, temporary setting"); row `linux-dir-watcher`.
