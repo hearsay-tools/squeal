@@ -318,3 +318,172 @@ addition from this diff.
    check. Finish current-head candidate CI; local targeted passes do not
    replace its pending full-suite result. Retain the benchmark memory
    observation without claiming an identified leak.
+
+## Re-review
+
+PASS 9dc438665c30cd606451f91a27a4eef394142898
+
+0 blockers. B1, S1, N1 and N2 are addressed. One new proven nonblocking
+note, R1, concerns remote shells that already have positive niceness.
+
+### Scope and verification
+
+Reviewed only `9bdfb203e3..9dc438665c`: repair `70b0ca7157` (the cherry-pick
+of `dd67a9509c`) and its rebuilt bundles. `git rev-parse HEAD` returned the
+exact new candidate, with a clean tree, before verification. The previous
+review was then replayed onto that candidate to append this section; no
+product code or committed test was edited. This append is committed alone.
+The first review's conclusions outside the repair remain in force.
+
+Commands and actual results:
+
+```text
+pnpm install --frozen-lockfile
+  Lockfile up to date; exit 0, pnpm 12.15.0.
+pnpm run lint
+  Checked 4833 files; no fixes; 3 warnings, 2 infos; exit 0.
+pnpm run typecheck
+  tsrs --fast --noEmit; exit 0.
+
+timeout 300 pnpm exec vitest run \
+  test/runner-host/host-nice.test.ts \
+  test/daemon/low-priority.test.ts test/daemon/static-imports.test.ts \
+  test/runner-host/container/docker-args.test.ts \
+  test/runner-host/container/runner.test.ts \
+  test/runner-host/remote/connect.test.ts --maxWorkers=2
+  Node 26.13.0: 6 files, 75 tests passed; 23.15 s; exit 0.
+
+PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH <same timeout command and paths>
+  Node 22.19.0: 6 files, 75 tests passed; 24.92 s; exit 0.
+
+timeout 45 node --import tsx /tmp/squeal-025-46-rereview-probe.mjs
+PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH \
+  timeout 45 node --import tsx /tmp/squeal-025-46-rereview-probe.mjs
+  Both exit 0. Shipped-bundle startup, thread and shell probes below passed.
+
+timeout 15 node --import tsx /tmp/squeal-025-46-shell-inherited.mjs
+  Exit 0; proves R1 below.
+
+squeal status --wait 60000 <the six named test paths above>
+  First wait timed out after 60.4 s: 4 pass, 2 queued.
+  Second wait returned after 37.8 s at revision 3, clean candidate:
+  Named test files: no known failures; 6 files, each with a current result.
+  Worktree: known failures 1 (1 test); not current 1420/2596 files
+  (4 running, 440 queued, 976 unknown).
+  Final named-path wait after this docs append: all 6 current, no known
+  failures, 1.6 s; overall 1 known failure, 1416/2596 files not current.
+```
+
+The direct runs were requested by the brief. The throwaway probes import the
+source launch/command helpers through `tsx` and launch the committed CLI
+bundle. Only child hosts owned by the probe were closed. No daemon outside
+this worktree was controlled. No full local suite or `pnpm run build` ran.
+The probe files live outside the repository. One initial probe attempt used
+an incorrect `HostChannel.close` method; it was corrected to `endInput` and
+`ended` before the complete successful runs above.
+
+`squeal failures` and `squeal why` were read. The remaining worktree failure
+is the same remote pytest changed-line coverage failure described in the
+first review, now observed at the repair candidate: `run/run.ts:192` and
+`adapter-run.ts:83,128-130`. It is not a new failing assertion in the repair.
+The first review's environment diagnosis remains plausible, not verified;
+no retry or local rerun of that unrelated failure was requested. Do not
+claim the whole worktree passes.
+
+[CI run 46932238458](https://github.com/hearsay-tools/squeal/actions/runs/46932238458)
+names exactly `9dc438665c30cd606451f91a27a4eef394142898`. At the last query,
+Node 26 version-sensitive checks and Node 24 lint/typecheck/version-sensitive
+checks passed; all six Node 22 shards were still running. Full-suite CI is **pending**. The first review's
+benchmark covers the earlier candidate; no new repair benchmark was supplied
+or run, and this delta adds no store implementation or retained cache.
+
+### Previous findings
+
+- **B1 resolved, proven.** `low-priority.ts:132-137` catches access/stat
+  errors for each PATH candidate and continues. The independent bundled-host
+  reproduction used a mode-000 first directory (its `ionice` lookup was
+  confirmed to throw `EACCES`) and a self-looping first `ionice` symlink,
+  each followed by `/usr/bin:/bin`. On both Node versions, both hosts were
+  alive at 500 ms, reported seven threads at nice 10, and exited 0 after
+  stdin closed, with neither error. The new adapter tests also execute a
+  normal then a low node:test run through each bad PATH: both complete and
+  pass, normal I/O stays non-idle and low I/O is idle. Thus the repair
+  preserves discovery of a later valid executable and actual execution.
+- **S1 resolved for the measured startup, proven.** A direct bundled
+  `runner-host --nice 10`, matching container startup and the remote fallback,
+  now reports all seven tasks at 10 rather than one at 10 and six at 0.
+  Linux performs its one-time task scan before serving a runner.
+  Each tid passes through `lowerProcess`, preserving its never-raise guard.
+  A bundled host started under nice 15 remained at 15 for every task with
+  both `--nice 0` and `--nice 10`, on both Nodes.
+- **Later non-main creation checked.** A Node preload started a worker
+  before host startup. After lowering, the probe recorded eight tasks at
+  10, then signalled that worker to create a nested worker. It recorded
+  nine tasks, all at 10, on both Nodes. Inheritance from an already-lowered
+  non-main creator works. The source now explicitly states its startup
+  quiescence assumption. This does not prove a single snapshot catches a
+  thread created during enumeration by a creator not yet lowered; that
+  previously noted race remains plausible, with no reproduced failure.
+- **N2 resolved for the default fallback, proven.** With no `launch.nice`
+  and an empty executable directory as PATH, `runnerHostSpawnSpec` now
+  returns `--nice 10` plus `fallbackNice: 10`. An actual default
+  `spawnRunnerHost` through that path reported seven tasks at 10 on both
+  Nodes. Positive local values always reach host startup; zero omits the
+  flag and returns before the thread scan, priority reads or writes.
+- **N1 resolved.** `assemble.ts:149-150` now names the internal/test-only
+  in-process path and says it keeps the daemon's niceness.
+
+### Repair seams and platform limits
+
+The configured start-time value now flows explicitly through container
+assembly, guard, runner and `openRunnerHostChannel`. Nullish defaults preserve
+zero; the manager no longer obtains a possibly unrelated mutable process
+default. The shipped remote caller likewise passes `launch.nice ?? TEST_NICE`
+explicitly. No existing policy/store state read moved. The extra builtin
+imports in `low-priority.ts` remain light and do no import-time lookup or
+spawn. The static-import test passes. The previously checked work-count and
+read-moment code and pins have no diff in this repair.
+
+The actual `hostCommand` string was executed with `/bin/sh -c`, using paths
+with spaces and apostrophes, on both Node versions. With `nice` discoverable,
+all seven host tasks were 10; with PATH pointing only to an empty directory,
+the `else exec` branch also produced seven tasks at 10. Zero produced seven
+tasks at the inherited 0. Every host stayed alive until stdin closed and
+exited 0. The command's quoting, `if` syntax and both `exec` branches work
+under this Linux `sh`; this was not an SSH service integration test.
+
+On macOS, the source skips `/proc` and retains main/process priority lowering;
+local start still uses the platform-tested `nice` wrapper. No Mac was
+available, so macOS runtime behavior is **unverified**, as in the first review.
+No ongoing thread walk was introduced.
+
+### R1. Remote wrapper treats the configured target as an increment
+
+**Proven, nonblocking note**, `remote/connect.ts:223`. `nice -n N` adds N to
+the shell's current niceness. Unlike local `runnerHostSpawnSpec`, this new
+remote wrapper does not subtract the inherited value. A remote shell already
+at 5 with `runner.nice: 10` starts every host thread at 15; a shell at 15
+starts them at 19. The startup never-raise guard correctly leaves those values
+alone, so it cannot undo the excess lowering. This can unnecessarily delay
+remote results on a busy machine.
+
+Independent reproduction generated the real `hostCommand`, pointed its bundle
+path at the candidate, then spawned `/usr/bin/nice -n <inherited> /bin/sh -c
+<command>` and sampled every `/proc/<host>/task/*/stat` after 500 ms:
+
+| Inherited shell nice | Configured target | Every host task | Exit |
+| ---: | ---: | ---: | ---: |
+| 5 | 10 | 15 | 0 |
+| 15 | 10 | 19 | 0 |
+| 5 | 0 | 5 | 0 |
+| 15 | 0 | 15 | 0 |
+
+**Follow-up:** make the remote wrapper use the same target-minus-current,
+clamped-at-zero rule as the local wrapper, with tests for inherited values
+below and above the configured target. Preserve the missing-tool branch and
+zero's no-op. This is recorded as a note under the bounded re-review rule:
+it does not reproduce the brief's blocker of a thread remaining below the
+configured niceness longer than the old walk, nor does it raise priority.
+
+The repair can proceed to the coordinator's landing decision with this note
+and the explicitly pending CI evidence.
