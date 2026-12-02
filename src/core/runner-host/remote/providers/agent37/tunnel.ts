@@ -88,11 +88,13 @@ export async function runTunnel(options: TunnelOptions): Promise<number> {
     options.fail(`tunnel to ${host}:${port}: ${safeReason(error)}`);
     return TUNNEL_FAILED;
   }
-  const opening = openEndpoint({ host, port, tls: true }, proxy, env, connectMs).then(({ socket }) => {
-    const key = webSocketKey();
-    socket.write(upgradeRequest(host, "/", key, { "X-Agent37-Key": apiKey }));
-    return { socket, key };
-  });
+  const opening = openEndpoint({ host, port, tls: true }, proxy, env, connectMs).then(
+    ({ socket }) => {
+      const key = webSocketKey();
+      socket.write(upgradeRequest(host, "/", key, { "X-Agent37-Key": apiKey }));
+      return { socket, key };
+    },
+  );
   return bridge(opening, options, deadline);
 }
 
