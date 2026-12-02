@@ -1,5 +1,5 @@
-PASS 7fe4469fb50758c1c1a83a1f3ecdbd94a9004466
-Re-review: 0 blocking findings. The original review below is retained as history.
+PASS 9acb42c9f87edfd33d94e2d0ffb962aa68c61611
+Merge-only review of the rebuild on 0.1.740: no blocking findings ("Merge review 0.1.741" at the end). Earlier: re-review PASS 7fe4469fb50758c1c1a83a1f3ecdbd94a9004466 with 0 blocking findings; the original review below is retained as history.
 
 # Wave 12 review: repeated daemon work
 
@@ -498,3 +498,115 @@ remain **unverified** at this commit and do not block the review.
 
 No fix wave is required for these reviewed mechanisms. Landing/version
 bookkeeping and exact-commit CI/release checks remain the coordinator's work.
+
+## Merge review 0.1.741
+
+PASS 9acb42c9f87edfd33d94e2d0ffb962aa68c61611
+
+2026-12-02. Merge only: rows 025-44/025-45, previously passed at
+`7fe4469fb5` in review commit `853027a094`, rebuilt on main `88f253b314`
+with row 025-42. No proven or plausible merge defect found. This supersedes
+the original verdict for this candidate; it does not re-review unrelated main
+changes.
+
+### Evidence
+
+Fetched `origin cand/0.1.741`, checked out the requested SHA detached, and
+confirmed `git rev-parse HEAD` returned exactly the SHA above. Read all three
+requested `import-edges.ts` diffs: `88f253b314..9acb42c9f8`,
+`7fe4469fb5..9acb42c9f8`, and `f84e740e39..88f253b314`.
+The product tree was clean. The only subsequent test change is the regression
+in test-only commit `186db75ec0`; verification below includes that test.
+This review file is committed alone after it.
+
+```text
+pnpm install --frozen-lockfile
+  Lockfile is up to date; exit 0.
+pnpm run lint                         # boat.dev, candidate + test-only regression
+  Checked 4848 files. No fixes applied. 3 warnings, 2 infos; exit 0.
+pnpm run typecheck                    # same boat.dev snapshot
+  tsrs --fast --noEmit; exit 0.
+
+timeout 300 pnpm exec vitest run test/store/import-graph-repeats.test.ts \
+  test/store/import-graph.test.ts --maxWorkers=2
+  Node 26.13.0: 2 files passed, 34 tests passed; exit 0.
+PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH <same command>
+  Node 22.19.0: 2 files passed, 34 tests passed; exit 0.
+
+timeout 300 pnpm exec vitest run test/harness/work-per-call.test.ts --maxWorkers=2
+  boat.dev Node 26.13.0: 1 file passed, 1 test passed; exit 0.
+  boat.dev Node 22.19.0: 1 file passed, 1 test passed; exit 0.
+```
+
+The first hook runs' default reporter omitted annotations. To distinguish an
+unchanged count from a count below the limit, repeated just that file on each
+Node version with `--reporter=default --reporter=/tmp/count-reporter.mjs`.
+The external reporter prints `onTestCaseAnnotate`; it changes no test or limit.
+Both repeats passed and printed exactly these counts, each equal to its limit:
+
+| Call | SQL | File calls |
+| --- | ---: | ---: |
+| session-start | 188 | 29 |
+| user-prompt-submit | 117 | 15 |
+| pre-tool-use (Edit) | 63 | 12 |
+| post-tool-batch (Read) | 120 | 14 |
+| stop | 150 | 16 |
+| stop-slow | 0 | 5 |
+| waiter (-p) | 0 | 4 |
+| status | 71 | 20 |
+| status --json | 71 | 20 |
+| session-end | 79 | 15 |
+
+Squeal `status --wait 60000 test/store/import-graph-repeats.test.ts test/store/import-graph.test.ts`
+reported revision 13, `186db75e + 0`: both named files current, no known
+failures. The broader worktree still had 1,653 of 2,597 files not current,
+including 12 unknown. This is not a full-suite result.
+
+[CI run 46950767561](https://github.com/hearsay-tools/squeal/actions/runs/46950767561)
+has the exact candidate `headSha`; at the final query it was **in progress**.
+Full-suite success is **unverified**. No full suite, `pnpm run build`, or
+benchmark was run. The hook test builds only its disposable test artifact on
+the owned boat sandbox. No daemon outside this worktree or sandbox was
+controlled. The sandbox was deleted after collecting results.
+
+### Merge checks
+
+- **(a), cleanup preserved.** `import-edges.ts:389-400` keeps the walk DELETE
+  and `pruneClosurePathsAfterWalk` outside the target-row existence condition.
+  Both execute after a freshly compressed insertion, a verified-byte copy, or
+  a skipped insertion. The closure-path DELETE and all its predicates are
+  unchanged from reviewed main `88f253b314`.
+- **New regression fills the seam gap.** Existing tests separately exercised
+  memo copies and path cleanup. Added "cleans closure paths on an equal-walk
+  copy and on an existing-row skip" in `import-graph-repeats.test.ts`.
+  It first stores a real walk at K1 and a cache-served path row at K2 for the
+  same file. The equal walk at K2 performs zero deflates and removes the path
+  row; moving to K3 still copies byte-equal imports with zero deflates.
+  It then seeds K4 paths and an older-writer-shaped K4 real walk. The
+  row-exists skip still removes the K4 paths row and prunes the old walk.
+  Both paths passed on both Node versions.
+- **(b), no stale bytes or skipped cleanup.** The inserted target alone is
+  remembered, only after INSERT reports a change. The walk DELETE excludes
+  that target key; the paths DELETE changes only the separate additive table.
+  `insertWalk` is byte-identical to the passed `7fe4469fb5` helper. Its source
+  read, SHA-256 validation and materialized-byte insertion remain intact.
+- **Accepted memo note.** On an existing-row skip at K4, the memo can retain
+  its old K3 source while the walk DELETE removes K3. This was already the
+  accepted 025-44 invalidation design, rather than a new merge behavior.
+  The added test moves to K5, observes one deflate and verifies exact bytes:
+  the source check detects the deleted K3 and recompresses. Per the review
+  brief's clarification, this safe retained key is not a blocker.
+- **(c), read moments and statement order preserved.** `walkMemoFor` adds no
+  database read. Main's `hasPathsTable` remains lazy at the same first use,
+  after the walk DELETE. The existing environment writes, target existence
+  read, insert, walk DELETE, closure-table read/DELETE, environment pruning,
+  then closure-path writes retain their order. The 025-44 source read stays
+  between target existence and insertion, exactly where its passed helper
+  placed it. No read moves across a transaction or an asynchronous boundary.
+- **(d), hook counts unchanged.** All ten measured SQL/file pairs above equal
+  the committed limits on both versions. The harness test and its limits
+  have no diff against main `88f253b314`.
+- `observed.ts` and `observed-hash-memo.test.ts` are byte-identical to
+  `7fe4469fb5`; the prior 025-45 judgment stands. No repair is required for
+  this merge. Exact-commit CI and landing bookkeeping remain with the
+  coordinator.
