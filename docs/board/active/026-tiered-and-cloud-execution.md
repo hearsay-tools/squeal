@@ -25,9 +25,3 @@ Spec folder `specifications/026-tiered-and-cloud-execution/` (stage: approved, h
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-
-### Wave 36: proxy support for `agent37` and `proxmox` (the human, 2026-12-02, task 77eaa876; spec 026 D7.3.1, D7.3.2 and spec 029 D4, D5.6; brief `specifications/026-tiered-and-cloud-execution/tasks/wave-36.md`; coordinator e9b03072)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 026-100 proxy support for both remote providers | review PASS: `reviews/0.1.740-r3.md` PASS on `cand/0.1.740` at `87077f130e` (after `reviews/0.1.740.md` FAIL B1 and `reviews/0.1.740-r2.md` FAIL B2, both closed); waits for its CI 46898602305 and the landing turn | Shared `providers/proxy.ts` (`CONNECT` over `http:`/`https:` proxies, `NO_PROXY`, Basic auth from the environment, trust roots + `NODE_EXTRA_CA_CERTS` + `SSL_CERT_FILE`, credential-free errors) used by `agent37` and `proxmox`; identical `proxy` (unset, `false`, credential-free URL) and `proxyEnv` (fail-closed) keys; proxmox TLS over the tunnel with the fingerprint still checked first; placeholder token id and secret when proxied; `remote-tunnel agent37 --proxy/--proxy-env/--no-proxy`; `reattach` honours the keys; `policy.md` | Mock-proxy tests for both providers per the brief, on Node 26 and 22.19; no credential in any error; existing remote tests green |
