@@ -1,0 +1,34 @@
+{
+  "idle": {
+    "holding": 1,
+    "decided": null,
+    "decision": {
+      "kind": "go on"
+    }
+  },
+  "deadline": {
+    "holding": 1,
+    "decided": null,
+    "decision": {
+      "kind": "end",
+      "outcome": "timeout",
+      "reason": [
+        "late"
+      ]
+    }
+  },
+  "acknowledged": {
+    "holding": 0,
+    "decided": "settled",
+    "decision": {
+      "kind": "end",
+      "outcome": "settled",
+      "reason": [
+        "decided settled"
+      ]
+    }
+  },
+  "endedRequestAsks": 0,
+  "unreachableHeals": true,
+  "notConnectedHeals": false
+}
