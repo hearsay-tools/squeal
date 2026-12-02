@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.735";
+  if (true) return "0.1.736";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -18636,29 +18636,42 @@ function recordImportGraph(source2, fetched) {
 function writeImportGraph(conn, write5) {
   ensureTables(conn);
   for (const env of write5.environments) {
-    conn.run(
-      `INSERT INTO environment_walks (project, environment, files, roots, imports, recorded_at)
-       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, environment) DO NOTHING`,
+    if (conn.get(
+      "SELECT 1 AS found FROM environment_walks WHERE project = ? AND environment = ?",
       env.project,
-      env.hash,
-      JSON.stringify(env.files),
-      JSON.stringify(env.roots),
-      encodeImports(env.imports),
-      write5.now
-    );
+      env.hash
+    ) === null) {
+      conn.run(
+        `INSERT INTO environment_walks (project, environment, files, roots, imports, recorded_at)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, environment) DO NOTHING`,
+        env.project,
+        env.hash,
+        JSON.stringify(env.files),
+        JSON.stringify(env.roots),
+        encodeImports(env.imports),
+        write5.now
+      );
+    }
   }
   for (const walk8 of write5.walks) {
     const { project, path } = walk8.testFile;
-    conn.run(
-      `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
-       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, path, key) DO NOTHING`,
+    if (conn.get(
+      "SELECT 1 AS found FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
       project,
       path,
-      walk8.key,
-      walk8.environment,
-      encodeImports(walk8.imports),
-      write5.now
-    );
+      walk8.key
+    ) === null) {
+      conn.run(
+        `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, path, key) DO NOTHING`,
+        project,
+        path,
+        walk8.key,
+        walk8.environment,
+        encodeImports(walk8.imports),
+        write5.now
+      );
+    }
     conn.run(
       `DELETE FROM test_file_imports WHERE project = ? AND path = ? AND key <> ? AND key NOT IN (
          SELECT key FROM test_file_keys
