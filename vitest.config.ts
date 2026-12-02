@@ -49,6 +49,7 @@ export const MOCKED = [
   "test/presence/registration-order.test.ts",
   "test/state/revision-commit.test.ts",
   "test/status/torn-read.test.ts",
+  "test/store/import-graph-repeats.test.ts",
 ];
 
 /**

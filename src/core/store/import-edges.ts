@@ -119,21 +119,33 @@ export function encodeImports(imports: readonly FileImports[]): Uint8Array {
 
 /**
  * Row 025-44 (waste row 1): per-connection memo of the last serialized walk
- * stored for each test file (`project\0path`), holding only its SHA-256 hash
- * and the `key` where its compressed `imports` blob was inserted (never the
- * JSON or compressed bytes).
+ * stored for each test file (`project\0path`), holding its serialized SHA-256
+ * (`walkHash`), the SHA-256 of the compressed bytes inserted (`bytesHash`),
+ * and the `key` where those bytes were written (never the JSON or compressed
+ * bytes).
+ *
+ * Memory: entry count is capped at `MAX_WALK_MEMO_ENTRIES` per live
+ * `Connection` (freed via `WeakMap` when the connection is collected), with
+ * each entry holding the test-file path string, two 44-char base64 SHA-256
+ * digests and the `CheckKey` string.
  *
  * Invalidated by:
- * - a changed serialized walk (`serializeImports` hashes differently),
- * - the referenced `(project, path, key)` row no longer existing in
- *   `test_file_imports` (`INSERT ... SELECT` inserts 0 rows and falls back to
+ * - a changed serialized walk (`walkHash` differs),
+ * - the referenced `(project, path, key)` row missing or holding bytes whose
+ *   SHA-256 differs from `bytesHash` (including after a rolled-back
+ *   transaction or external delete-and-recreate; falls back to
  *   `deflateRawSync`),
- * - a different `Connection` (scoped per `Connection` via `WeakMap`, freed
- *   when the connection is collected), or
+ * - a different `Connection`, or
  * - LRU eviction once the connection's map exceeds `MAX_WALK_MEMO_ENTRIES`.
+ *
+ * Stale entries after an enclosing transaction rollback are harmless because
+ * every hit reads the row's blob and verifies `bytesHash` before reusing it;
+ * `writeImportGraph` normally runs inside `conn.transaction(...)`, so gating
+ * memo writes on `!conn.db.isTransaction` would disable the memo there.
  */
 interface LastWalk {
-  readonly hash: string;
+  readonly walkHash: string;
+  readonly bytesHash: string;
   readonly key: CheckKey;
 }
 
@@ -160,8 +172,8 @@ function rememberWalk(memo: Map<string, LastWalk>, fileId: string, entry: LastWa
   }
 }
 
-function hashSerialized(serialized: string): string {
-  return createHash("sha256").update(serialized).digest("base64");
+function hashData(data: string | Uint8Array): string {
+  return createHash("sha256").update(data).digest("base64");
 }
 
 /** One cache-served closure's path list as stored: deflated JSON of unique relative paths. */
@@ -284,26 +296,31 @@ function insertWalk(
   const { project, path } = walk.testFile;
   const fileId = `${project}\0${path}`;
   const serialized = serializeImports(walk.imports);
-  const hash = hashSerialized(serialized);
+  const walkHash = hashData(serialized);
   const prev = memo.get(fileId);
-  if (prev !== undefined && prev.hash === hash && prev.key !== walk.key) {
-    const copied = conn.run(
-      `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
-       SELECT project, path, ?, ?, imports, ?
-       FROM test_file_imports
-       WHERE project = ? AND path = ? AND key = ?
-       ON CONFLICT (project, path, key) DO NOTHING`,
-      walk.key,
-      walk.environment,
-      now,
+  let bytes: Uint8Array | null = null;
+  let bytesHash = "";
+  if (prev !== undefined && prev.walkHash === walkHash && prev.key !== walk.key) {
+    const source = conn.get(
+      "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
       project,
       path,
       prev.key,
     );
-    if (copied > 0) {
-      rememberWalk(memo, fileId, { hash, key: walk.key });
-      return;
+    if (
+      source !== null &&
+      source.imports instanceof Uint8Array &&
+      hashData(source.imports) === prev.bytesHash
+    ) {
+      bytes = source.imports;
+      bytesHash = prev.bytesHash;
+    } else {
+      memo.delete(fileId);
     }
+  }
+  if (bytes === null) {
+    bytes = deflateRawSync(serialized);
+    bytesHash = hashData(bytes);
   }
   const inserted = conn.run(
     `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
@@ -312,10 +329,10 @@ function insertWalk(
     path,
     walk.key,
     walk.environment,
-    deflateRawSync(serialized),
+    bytes,
     now,
   );
-  if (inserted > 0) rememberWalk(memo, fileId, { hash, key: walk.key });
+  if (inserted > 0) rememberWalk(memo, fileId, { walkHash, bytesHash, key: walk.key });
 }
 
 /**
