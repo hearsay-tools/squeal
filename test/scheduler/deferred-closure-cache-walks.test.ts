@@ -1,0 +1,364 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { inflateRawSync } from "node:zlib";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { selectNamedFiles } from "../../src/cli/named-selection.js";
+import { StoredWalks } from "../../src/cli/stored-walks.js";
+import { directImportersOf } from "../../src/cli/wait/promotion.js";
+import { createCompositeRunner } from "../../src/core/daemon/composite-runner.js";
+import { testFileId } from "../../src/core/keys/reverse-index.js";
+import { healsOnRecovery, NotRunError } from "../../src/core/not-run.js";
+import { readSnapshot } from "../../src/core/reach/read.js";
+import { buildReport } from "../../src/core/reach/report.js";
+import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
+import {
+  type AffectedAsk,
+  type GraphSource,
+  graphAffected,
+  type WalkEntry,
+} from "../../src/core/scheduler/stored-affected.js";
+import { connectionOf } from "../../src/core/store/store.js";
+import type { CheckGroup } from "../../src/core/types/check-groups.js";
+import type { RelativePath } from "../../src/core/types/common.js";
+import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
+import type { NotRunReason } from "../../src/core/types/not-run.js";
+import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
+import type { FileChange } from "../../src/core/types/revision.js";
+import type { FileImports, RunnerAdapter } from "../../src/core/types/runner.js";
+import type { Store } from "../../src/core/types/store.js";
+import { type CatchUpFile, CatchUpRunner, catchUpRepo, catchUpSide } from "./catch-up-fixture.js";
+import { groupPolicy, nodeTestGroup } from "./group-lanes-fixture.js";
+
+/*
+ * Row 025-42 stop-check pin: a deferred Vitest runner shut between requests
+ * beside an eager node:test runner (`test/scheduler/deferred-keying-mixed.test.ts`).
+ * Pins today's behaviour when CompositeGate returns a cached closure with
+ * `imports` while Vitest is shut; flip only the expected values below when
+ * the closure cache drops `imports` ("lean").
+ */
+
+const CORE = "src/core.ts";
+const OTHER = "src/other.ts";
+const A = "test/a.test.ts";
+const B = "test/b.test.ts";
+const D = "nt/test/d.test.mjs";
+const REF_A: TestFileRef = { project: "", path: A };
+
+const UNIT: CheckGroup = { name: "unit", runner: "vitest", at: "commit" };
+const NODE_GROUP = nodeTestGroup("n", "edit", "nt");
+const VITEST_FILES: readonly CatchUpFile[] = [
+  { path: A, ms: 10, imports: [CORE] },
+  { path: B, ms: 10, imports: [OTHER] },
+];
+const OTHER_FILE: CatchUpFile = { project: "nt", path: D, ms: 10, imports: [CORE] };
+
+const KEYING = ["environment", "testFiles", "closure", "invalidate", "affected", "recheck"];
+
+const OUTAGE_REASON: NotRunReason = {
+  kind: "not-planned",
+  remote: "box",
+  state: "unreachable",
+  why: "the host ended",
+  since: "2026-12-02T12:00:00.000Z",
+};
+
+/** Direct imports matching `VITEST_FILES`, as `VitestAdapter.closure` emits them. */
+function importsOf(file: CatchUpFile): readonly FileImports[] {
+  return [
+    { path: file.path, sha1: "test-sha1", static: [...file.imports], dynamic: [] },
+    ...file.imports.map((dep) => ({ path: dep, sha1: "dep-sha1", static: [], dynamic: [] })),
+  ];
+}
+
+function member(
+  runner: CatchUpRunner,
+  name: "vitest" | "node-test",
+  counts: Map<string, number>,
+  options: {
+    readonly files?: readonly CatchUpFile[];
+    readonly failClosure?: () => NotRunReason | null;
+  } = {},
+): RunnerAdapter {
+  const byPath = new Map((options.files ?? []).map((f) => [f.path, f]));
+  return new Proxy(runner, {
+    get(target, key, receiver) {
+      if (key === "name") return name;
+      if (key === "environment") {
+        return async () => {
+          counts.set("environment", (counts.get("environment") ?? 0) + 1);
+          const envs = await target.environment();
+          return envs.map((e) => ({ ...e, runnerName: name }));
+        };
+      }
+      if (key === "closure" && options.files !== undefined) {
+        return async (testFile: TestFileRef) => {
+          counts.set("closure", (counts.get("closure") ?? 0) + 1);
+          const fail = options.failClosure?.() ?? null;
+          if (fail !== null) throw new NotRunError(fail);
+          const base = await target.closure(testFile);
+          const file = byPath.get(testFile.path);
+          return file === undefined ? base : { ...base, imports: importsOf(file) };
+        };
+      }
+      const value: unknown = Reflect.get(target, key, receiver);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        if (typeof key === "string" && KEYING.includes(key)) {
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        return value.apply(target, args) as unknown;
+      };
+    },
+  }) as RunnerAdapter;
+}
+
+const total = (counts: Map<string, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
+
+function walkBytes(store: Store, ref: TestFileRef, key: CheckKey): Uint8Array | null {
+  const row = connectionOf(store).get(
+    "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+    ref.project,
+    ref.path,
+    key,
+  );
+  return row === null ? null : new Uint8Array(row.imports as Uint8Array);
+}
+
+function keyOf(store: Store, worktreeId: string, path: string): CheckKey {
+  const row = store.testFileKeys.list(worktreeId).find((r) => r.testFile.path === path);
+  if (row?.key == null) throw new Error(`no key for ${path}`);
+  return row.key;
+}
+
+/** Builds a `GraphSource` from the live store, matching `storedAffected` (`stored-affected.ts`). */
+function graphSourceFrom(
+  store: Store,
+  worktreeId: string,
+  filter: (project: string) => boolean = () => true,
+): GraphSource {
+  const rows = store.testFileKeys.list(worktreeId).filter((r) => filter(r.testFile.project));
+  const closures = new Map<string, readonly RelativePath[]>();
+  for (const row of rows) {
+    const saved = store.testFiles.get(row.testFile);
+    if (saved !== null) closures.set(testFileId(row.testFile), saved.closure.paths);
+  }
+  const byId = new Map(rows.map((r) => [testFileId(r.testFile), r.key]));
+  return {
+    testFiles: rows.map((r) => r.testFile),
+    referencing: (paths) =>
+      rows
+        .filter((r) => {
+          const list = closures.get(testFileId(r.testFile));
+          return list !== undefined && paths.some((p) => list.includes(p));
+        })
+        .map((r) => r.testFile),
+    hasClosure: (ref) => closures.has(testFileId(ref)),
+    runnerOf: (project) => (project === "" ? "vitest" : "node-test"),
+    isEnvironmentInput: () => false,
+    key: (ref) => byId.get(testFileId(ref)) ?? null,
+    walk: (ref, key) => {
+      const bytes = walkBytes(store, ref, key);
+      if (bytes === null) return undefined;
+      return JSON.parse(inflateRawSync(bytes).toString("utf8")) as WalkEntry[];
+    },
+  };
+}
+
+const contentChange = (path: RelativePath): FileChange =>
+  ({ path, oldHash: "old", newHash: "new" }) as unknown as FileChange;
+
+async function openMixed() {
+  const files = [...VITEST_FILES, OTHER_FILE];
+  const repo = catchUpRepo(files, ["README.md"]);
+  const slice = groupPolicy({ checks: [UNIT, NODE_GROUP] });
+  const policy: Policy = { ...DEFAULT_POLICY, ...slice };
+  // `reach/read.ts` and `selectNamedFiles` read policy from `squeal.config.json`.
+  writeFileSync(join(repo.main, "squeal.config.json"), `${JSON.stringify(slice, null, 2)}\n`);
+  const gate = new RunnerGate(() => policy);
+  const vitestCounts = new Map<string, number>();
+  const otherCounts = new Map<string, number>();
+  let failReason: NotRunReason | null = null;
+  const vitestRunner = new CatchUpRunner(VITEST_FILES);
+  const otherRunner = new CatchUpRunner([OTHER_FILE]);
+  const slotDir = mkdtempSync(join(tmpdir(), "squeal-025-42-slot-"));
+  onTestFinished(() => rmSync(slotDir, { recursive: true, force: true }));
+  const side = catchUpSide(repo, repo.main, {
+    files,
+    hostSlots: 4,
+    policy,
+    wrapRunner: () =>
+      createCompositeRunner(
+        [
+          member(vitestRunner, "vitest", vitestCounts, {
+            files: VITEST_FILES,
+            failClosure: () => failReason,
+          }),
+          member(otherRunner, "node-test", otherCounts),
+        ],
+        [],
+        gate,
+      ),
+    scheduler: {
+      slow: { slotDir, recheckMs: 50, cpus: () => 1, load: () => [0] },
+      runnerGate: gate,
+    },
+  });
+  await side.scheduler.start();
+  await side.rest();
+  // Explicit Vitest request opens it, caches closures in CompositeGate, stores walks at K1, then shuts.
+  await side.scheduler.requestGroup("unit");
+  await expect.poll(() => side.current(A) && side.current(B), { timeout: 20_000 }).toBe(true);
+  await side.rest();
+  const k1 = keyOf(side.store, side.worktreeId, A);
+  const k1Bytes = walkBytes(side.store, REF_A, k1);
+  expect(k1Bytes, "K1 walk stored when Vitest fetched open").not.toBeNull();
+  return {
+    repo,
+    side,
+    gate,
+    vitestCounts,
+    k1,
+    k1Bytes: k1Bytes as Uint8Array,
+    setFailClosure: (reason: NotRunReason | null) => {
+      failReason = reason;
+    },
+  };
+}
+
+async function afterShutEdit() {
+  const env = await openMixed();
+  const before = total(env.vitestCounts);
+  await env.side.edit("watch", CORE);
+  await env.side.rest();
+  expect(total(env.vitestCounts), "Vitest stayed shut during the edit").toBe(before);
+  const k2 = keyOf(env.side.store, env.side.worktreeId, A);
+  expect(k2).not.toBe(env.k1);
+  return { ...env, k2 };
+}
+
+describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeout: 60_000 }, () => {
+  it("an edit refinement while Vitest is shut stores the cached walk at the new key", async () => {
+    const { side, k1, k1Bytes, k2 } = await afterShutEdit();
+
+    // Flip to `null` (K2) and `k1Bytes` (K1) once CompositeGate drops `imports` from its cache.
+    expect(walkBytes(side.store, REF_A, k2)).toEqual(k1Bytes);
+    expect(walkBytes(side.store, REF_A, k1)).toBeNull();
+  });
+
+  it("an outage-recovery retry while Vitest is shut stores the cached walk at the new key", async () => {
+    const { side, gate, vitestCounts, k1, k1Bytes, setFailClosure } = await openMixed();
+
+    // Hold Vitest open during the edit and fail live closure with a remote planning outage:
+    // A moves to K2 and blocks with OUTAGE_REASON while K1's cached closure and K1's stored walk stay.
+    const hold = gate.hold(["vitest"]);
+    setFailClosure(OUTAGE_REASON);
+    await side.edit("watch", CORE);
+    await side.rest();
+    hold.release();
+    setFailClosure(null);
+
+    const k2 = keyOf(side.store, side.worktreeId, A);
+    expect(k2).not.toBe(k1);
+    expect(walkBytes(side.store, REF_A, k1)).toEqual(k1Bytes);
+    expect(walkBytes(side.store, REF_A, k2)).toBeNull();
+
+    // Outage recovery skips waking deferred runners, so fetchRunnerRetry hits CompositeGate's cache.
+    const before = total(vitestCounts);
+    await side.scheduler.requeueUnknown?.(healsOnRecovery);
+    await side.rest();
+    expect(total(vitestCounts), "outage recovery left Vitest shut").toBe(before);
+
+    // Flip to `null` (K2) and `k1Bytes` (K1) once CompositeGate drops `imports` from its cache.
+    expect(walkBytes(side.store, REF_A, k2)).toEqual(k1Bytes);
+    expect(walkBytes(side.store, REF_A, k1)).toBeNull();
+  });
+
+  it("reports reach stale count, direct importers and named selection after the shut edit", async () => {
+    const { repo, side } = await afterShutEdit();
+
+    const { snapshot, listed } = readSnapshot({ store: side.store, root: repo.main, code: null });
+    const report = buildReport(snapshot, { paths: null, limit: null, command: "squeal", listed });
+    const stale =
+      report.stale === null ? null : { closures: report.stale.closures, walks: report.stale.walks };
+    // Flip to `{ closures: 0, walks: 1 }` once CompositeGate drops `imports` from its cache.
+    expect(stale).toBeNull();
+
+    const direct = directImportersOf(
+      side.store,
+      side.worktreeId,
+      new StoredWalks(),
+    )(CORE).map((r) => r.path);
+    // Flip to `[]` once CompositeGate drops `imports` from its cache.
+    expect(direct).toEqual([A]);
+
+    const named = selectNamedFiles(side.store, side.worktreeId, repo.main, repo.main, [CORE]);
+    expect(named.files.map((r) => r.path).sort()).toEqual([D, A].sort());
+  });
+
+  it("selection does not depend on the walk at K2", async () => {
+    const { repo, side, k1, k2 } = await afterShutEdit();
+    const ask1: AffectedAsk = {
+      changes: [contentChange(CORE)],
+      previous: new Map([[testFileId(REF_A), k1]]),
+      runnerMoved: false,
+    };
+    const ask2: AffectedAsk = {
+      changes: [contentChange(CORE)],
+      previous: new Map([[testFileId(REF_A), k2]]),
+      runnerMoved: false,
+    };
+    const pick = () =>
+      selectNamedFiles(side.store, side.worktreeId, repo.main, repo.main, [CORE])
+        .files.map((r) => r.path)
+        .sort();
+    const affectedMixed = (ask: AffectedAsk) =>
+      graphAffected(graphSourceFrom(side.store, side.worktreeId), ask, [CORE]);
+    const affectedVitestOnly = (ask: AffectedAsk) =>
+      graphAffected(
+        graphSourceFrom(side.store, side.worktreeId, (p) => p === ""),
+        ask,
+        [CORE],
+      );
+
+    // With K2 row present:
+    const namedWithK2 = pick();
+    const mixedEdit1WithK2 = affectedMixed(ask1);
+    const mixedEdit2WithK2 = affectedMixed(ask2);
+    const vitestEdit2WithK2 = affectedVitestOnly(ask2);
+
+    // Delete K2 row and compare on the same state:
+    connectionOf(side.store).run(
+      "DELETE FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+      REF_A.project,
+      REF_A.path,
+      k2,
+    );
+    expect(walkBytes(side.store, REF_A, k2)).toBeNull();
+
+    const namedWithoutK2 = pick();
+    const mixedEdit1WithoutK2 = affectedMixed(ask1);
+    const mixedEdit2WithoutK2 = affectedMixed(ask2);
+    const vitestEdit2WithoutK2 = affectedVitestOnly(ask2);
+
+    expect(namedWithoutK2).toEqual(namedWithK2);
+    expect(namedWithoutK2).toEqual([D, A].sort());
+    // Mixed-runner storedAffected always returns null (node:test is listed), K2 present or deleted.
+    expect(mixedEdit1WithK2).toBeNull();
+    expect(mixedEdit1WithoutK2).toBeNull();
+    expect(mixedEdit2WithK2).toBeNull();
+    expect(mixedEdit2WithoutK2).toBeNull();
+    // On Vitest files alone, K2 present answers from the pre-edit walk; K2 absent falls back to null.
+    // Flip `vitestEdit2WithK2` to `null` once CompositeGate drops `imports` from its cache.
+    expect(vitestEdit2WithK2).toEqual({ direct: [REF_A], transitive: [] });
+    expect(vitestEdit2WithoutK2).toBeNull();
+
+    // A live second edit while Vitest is shut keeps the same named selection with K2 deleted.
+    await side.edit("watch", CORE);
+    await side.rest();
+    const k3 = keyOf(side.store, side.worktreeId, A);
+    expect(k3).not.toBe(k2);
+    expect(pick()).toEqual(namedWithK2);
+    expect(side.current(A)).toBe(false);
+  });
+});
