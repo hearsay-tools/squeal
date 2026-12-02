@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.737";
+  if (true) return "0.1.738";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -9516,10 +9516,10 @@ function sorted(entries3, durationOf2, turn, promoted, ranked = false) {
     durations2.set(entry4, durationOf2(entry4.ref) ?? unknown3);
   }
   const group = (entry4) => groups3.get(entry4) ?? 0;
-  const classOf2 = (entry4) => classes.get(entry4) ?? 0;
+  const classOf3 = (entry4) => classes.get(entry4) ?? 0;
   const duration2 = (entry4) => durations2.get(entry4) ?? Number.POSITIVE_INFINITY;
   return [...entries3].sort(
-    (a, b) => group(a) - group(b) || byDuration(rank4(a), rank4(b)) || byDuration(placeOf(promoted, a), placeOf(promoted, b)) || classOf2(a) - classOf2(b) || evidence(b) - evidence(a) || byDuration(duration2(a), duration2(b)) || a.seq - b.seq || compare(a.ref.project, b.ref.project) || compare(a.ref.path, b.ref.path)
+    (a, b) => group(a) - group(b) || byDuration(rank4(a), rank4(b)) || byDuration(placeOf(promoted, a), placeOf(promoted, b)) || classOf3(a) - classOf3(b) || evidence(b) - evidence(a) || byDuration(duration2(a), duration2(b)) || a.seq - b.seq || compare(a.ref.project, b.ref.project) || compare(a.ref.path, b.ref.path)
   ).map((entry4) => entry4.ref);
 }
 function groupOf2(entry4, promoted) {
@@ -67327,16 +67327,51 @@ var init_config = __esm({
   }
 });
 
-// src/core/runner-host/remote/providers/agent37/net.ts
+// src/core/runner-host/remote/providers/proxy.ts
+import { createHash as createHash47 } from "node:crypto";
 import { readFileSync as readFileSync77 } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { isIP, connect as netConnect } from "node:net";
-import { rootCertificates, connect as tlsConnect } from "node:tls";
+import {
+  createSecureContext,
+  rootCertificates,
+  connect as tlsConnect
+} from "node:tls";
 function safeReason(error) {
   if (error instanceof LocalError) return error.message;
   const code = typeof error === "object" && error !== null ? Reflect.get(error, "code") : void 0;
   if (typeof code !== "string" || !/^[A-Z][A-Z0-9_]{1,63}$/.test(code)) return "connection failed";
   return /CERT|SIGNATURE|ISSUER/.test(code) ? `untrusted certificate (${code})` : code;
+}
+function proxyChoiceOf(config) {
+  const { proxy: proxy2, proxyEnv } = config;
+  return {
+    ...proxy2 === false || typeof proxy2 === "string" ? { proxy: proxy2 } : {},
+    ...typeof proxyEnv === "string" ? { proxyEnv } : {}
+  };
+}
+function cleanProxyUrl(value) {
+  if (!plainString(value)) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.hostname !== "" && url.username === "" && url.password === "" && (url.pathname === "" || url.pathname === "/") && url.search === "" && url.hash === "";
+  } catch {
+    return false;
+  }
+}
+function proxyKeysProblem(config) {
+  const proxy2 = config.proxy ?? void 0;
+  const proxyEnv = config.proxyEnv ?? void 0;
+  if (proxy2 !== void 0 && proxy2 !== false && !cleanProxyUrl(proxy2)) {
+    return '"proxy" must be false, null or an http: or https: URL with no credential, such as "http://proxy.example:3128" (put a proxy credential in the variable "proxyEnv" names)';
+  }
+  if (proxyEnv !== void 0 && !(plainString(proxyEnv) && ENV_NAME.test(proxyEnv))) {
+    return '"proxyEnv" must name an environment variable, such as "SQUEAL_PROXY" (never the proxy URL itself)';
+  }
+  if (proxy2 !== void 0 && proxyEnv !== void 0) {
+    return '"proxy" and "proxyEnv" cannot both be set: use one';
+  }
+  return null;
 }
 function envValue(env, names9) {
   for (const name3 of names9) {
@@ -67363,19 +67398,38 @@ function bypassesProxy(host, port, env) {
   }
   return false;
 }
-function proxyFor(host, port, env) {
-  const value = envValue(env, ["https_proxy", "HTTPS_PROXY"]);
-  if (value === void 0 || bypassesProxy(host, port, env)) return null;
+function proxyUrl(value, label3) {
   let proxy2;
   try {
     proxy2 = new URL(value.includes("://") ? value : `http://${value}`);
   } catch {
-    throw new LocalError("HTTPS_PROXY is not a URL");
+    throw new LocalError(`${label3} is not a URL`);
   }
   if (proxy2.protocol !== "http:" && proxy2.protocol !== "https:") {
-    throw new LocalError(`HTTPS_PROXY must be an http: or https: URL, not ${proxy2.protocol}`);
+    throw new LocalError(`${label3} must be an http: or https: URL, not ${proxy2.protocol}`);
   }
   return proxy2;
+}
+function resolveProxy(host, port, choice, env) {
+  if (choice.proxyEnv !== void 0) {
+    const value2 = env[choice.proxyEnv];
+    if (value2 === void 0 || value2 === "") {
+      throw new LocalError(
+        `proxy: environment variable ${choice.proxyEnv} (named by "proxyEnv") is not set; Squeal does not connect directly in its place`
+      );
+    }
+    return proxyUrl(value2, choice.proxyEnv);
+  }
+  if (choice.proxy === false) return null;
+  if (typeof choice.proxy === "string") {
+    if (!cleanProxyUrl(choice.proxy)) {
+      throw new LocalError('"proxy" must be an http: or https: URL with no credential');
+    }
+    return proxyUrl(choice.proxy, '"proxy"');
+  }
+  const value = envValue(env, ["https_proxy", "HTTPS_PROXY"]);
+  if (value === void 0 || bypassesProxy(host, port, env)) return null;
+  return proxyUrl(value, "HTTPS_PROXY");
 }
 function proxyName(proxy2) {
   return `${proxy2.hostname}:${proxyPort(proxy2)}`;
@@ -67383,23 +67437,36 @@ function proxyName(proxy2) {
 function proxyPort(proxy2) {
   return proxy2.port === "" ? proxy2.protocol === "https:" ? 443 : 80 : Number(proxy2.port);
 }
-function trustedCa(env) {
-  const ca = [...rootCertificates];
-  for (const name3 of ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
+function trustFiles(env) {
+  const parts3 = [];
+  const pems = [];
+  for (const name3 of TRUST_FILES) {
     const file = env[name3];
-    if (file === void 0 || file === "") continue;
-    try {
-      ca.push(readFileSync77(file, "utf8"));
-    } catch {
+    let pem = "";
+    if (file !== void 0 && file !== "") {
+      try {
+        pem = readFileSync77(file, "utf8");
+      } catch {
+      }
     }
+    if (pem === "") {
+      parts3.push(`${name3}=`);
+      continue;
+    }
+    parts3.push(`${name3}=${createHash47("sha256").update(pem).digest("hex")}`);
+    pems.push(pem);
   }
-  return ca;
+  return { key: parts3.join("\n"), pems };
 }
-function apiKeyFor(keyEnv, proxied, env) {
-  const key3 = env[keyEnv];
-  if (key3 !== void 0 && key3 !== "") return key3;
-  if (proxied) return "placeholder";
-  throw new LocalError(`no Agent37 API key: set ${keyEnv}, or HTTPS_PROXY to a proxy that adds it`);
+function trustedContext(env) {
+  const { key: key3, pems } = trustFiles(env);
+  let context2 = contexts.get(key3);
+  if (context2 === void 0) {
+    context2 = createSecureContext({ ca: [...rootCertificates, ...pems] });
+    if (contexts.size >= CONTEXTS_KEPT) contexts.delete(contexts.keys().next().value);
+    contexts.set(key3, context2);
+  }
+  return context2;
 }
 function cancelling(signal4, cancel2) {
   if (signal4 === void 0) return () => {
@@ -67429,7 +67496,13 @@ function connectThrough(proxy2, target, env, timeoutMs, signal4) {
     // Always our own socket, never an Agent: Node 26's Agent reads the process's own
     // proxy settings (NODE_USE_ENV_PROXY), which are not this call's `env`.
     createConnection: () => {
-      raw = proxy2.protocol === "https:" ? tlsConnect({ host, port, ca: trustedCa(env) }) : netConnect({ host, port });
+      raw = proxy2.protocol === "https:" ? tlsConnect({
+        host,
+        port,
+        secureContext: trustedContext(env),
+        // Review 0.1.740: a proxy named by host gets its SNI, so one that picks its certificate by name answers.
+        ...isIP(host) === 0 ? { servername: host } : {}
+      }) : netConnect({ host, port });
       return raw;
     }
   };
@@ -67472,6 +67545,31 @@ function connectThrough(proxy2, target, env, timeoutMs, signal4) {
     else asked.end();
   });
 }
+var LocalError, ENV_NAME, TRUST_FILES, CONTEXTS_KEPT, contexts;
+var init_proxy2 = __esm({
+  "src/core/runner-host/remote/providers/proxy.ts"() {
+    "use strict";
+    init_config();
+    LocalError = class extends Error {
+    };
+    ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    TRUST_FILES = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"];
+    CONTEXTS_KEPT = 8;
+    contexts = /* @__PURE__ */ new Map();
+  }
+});
+
+// src/core/runner-host/remote/providers/agent37/net.ts
+import { isIP as isIP2, connect as netConnect2 } from "node:net";
+import { connect as tlsConnect2 } from "node:tls";
+function apiKeyFor(keyEnv, proxied, env) {
+  const key3 = env[keyEnv];
+  if (key3 !== void 0 && key3 !== "") return key3;
+  if (proxied) return "placeholder";
+  throw new LocalError(
+    `no Agent37 API key: set ${keyEnv}, or reach Agent37 through a proxy that adds it ("proxy", "proxyEnv" or HTTPS_PROXY)`
+  );
+}
 function ready(socket, event2, timeoutMs, what, signal4) {
   return new Promise((resolve62, reject) => {
     const fail3 = (error) => {
@@ -67495,20 +67593,19 @@ function ready(socket, event2, timeoutMs, what, signal4) {
     if (signal4?.aborted === true) fail3(stopped(what));
   });
 }
-async function openEndpoint(target, env, timeoutMs, signal4) {
+async function openEndpoint(target, proxy2, env, timeoutMs, signal4) {
   const what = `${target.host}:${target.port}`;
-  const proxy2 = target.tls ? proxyFor(target.host, target.port, env) : null;
   if (signal4?.aborted === true) throw stopped(what);
   if (!target.tls) {
-    const socket = netConnect({ host: target.host, port: target.port });
+    const socket = netConnect2({ host: target.host, port: target.port });
     return { socket: await ready(socket, "connect", timeoutMs, what, signal4), proxied: false };
   }
   const tunnel = proxy2 === null ? void 0 : await connectThrough(proxy2, target, env, timeoutMs, signal4);
-  const secure = tlsConnect({
+  const secure = tlsConnect2({
     ...tunnel === void 0 ? { host: target.host, port: target.port } : { socket: tunnel },
     // SNI names a host, never an address.
-    ...isIP(target.host) === 0 ? { servername: target.host } : {},
-    ca: trustedCa(env),
+    ...isIP2(target.host) === 0 ? { servername: target.host } : {},
+    secureContext: trustedContext(env),
     ALPNProtocols: ["http/1.1"]
   });
   try {
@@ -67521,22 +67618,20 @@ async function openEndpoint(target, env, timeoutMs, signal4) {
     throw error;
   }
 }
-var LocalError;
 var init_net = __esm({
   "src/core/runner-host/remote/providers/agent37/net.ts"() {
     "use strict";
-    LocalError = class extends Error {
-    };
+    init_proxy2();
   }
 });
 
 // src/core/runner-host/remote/providers/agent37/websocket.ts
-import { createHash as createHash47, randomBytes as randomBytes7 } from "node:crypto";
+import { createHash as createHash48, randomBytes as randomBytes7 } from "node:crypto";
 function webSocketKey() {
   return randomBytes7(16).toString("base64");
 }
 function acceptOf(key3) {
-  return createHash47("sha1").update(key3 + GUID).digest("base64");
+  return createHash48("sha1").update(key3 + GUID).digest("base64");
 }
 function upgradeRequest(host, path, key3, headers) {
   const lines = [
@@ -67653,17 +67748,21 @@ async function runTunnel(options) {
   const connectMs = options.connectMs ?? CONNECT_MS;
   const deadline = Date.now() + connectMs;
   let apiKey;
+  let proxy2;
   try {
-    apiKey = apiKeyFor(options.keyEnv, proxyFor(host, port, env) !== null, env);
+    proxy2 = resolveProxy(host, port, options.proxy ?? {}, env);
+    apiKey = apiKeyFor(options.keyEnv, proxy2 !== null, env);
   } catch (error) {
     options.fail(`tunnel to ${host}:${port}: ${safeReason(error)}`);
     return TUNNEL_FAILED;
   }
-  const opening = openEndpoint({ host, port, tls: true }, env, connectMs).then(({ socket }) => {
-    const key3 = webSocketKey();
-    socket.write(upgradeRequest(host, "/", key3, { "X-Agent37-Key": apiKey }));
-    return { socket, key: key3 };
-  });
+  const opening = openEndpoint({ host, port, tls: true }, proxy2, env, connectMs).then(
+    ({ socket }) => {
+      const key3 = webSocketKey();
+      socket.write(upgradeRequest(host, "/", key3, { "X-Agent37-Key": apiKey }));
+      return { socket, key: key3 };
+    }
+  );
   return bridge(opening, options, deadline);
 }
 function closedBy(payload) {
@@ -67809,6 +67908,7 @@ var TUNNEL_HOST_TEMPLATE, TUNNEL_FAILED, CONNECT_MS, CLOSE_MS2, NORMAL_CLOSE, EA
 var init_tunnel = __esm({
   "src/core/runner-host/remote/providers/agent37/tunnel.ts"() {
     "use strict";
+    init_proxy2();
     init_net();
     init_websocket();
     TUNNEL_HOST_TEMPLATE = "{id}-22022.agent37.app";
@@ -67863,7 +67963,7 @@ function autoSleepProblem(config) {
 }
 function apiKeyEnvProblem(config) {
   const name3 = config.apiKeyEnv;
-  if (name3 === void 0 || plainString(name3) && ENV_NAME.test(name3) && !/^sk_/i.test(name3)) {
+  if (name3 === void 0 || plainString(name3) && ENV_NAME2.test(name3) && !/^sk_/i.test(name3)) {
     return null;
   }
   return '"apiKeyEnv" must name an environment variable, such as "AGENT37_API_KEY" (never the key itself)';
@@ -67903,17 +68003,20 @@ function validateAgent37(config) {
   return null;
 }
 function agent37Settings(config) {
-  const merged6 = { ...AGENT37_DEFAULTS, ...config };
+  const { proxyEnv: _proxyEnv, ...rest2 } = config;
+  const merged6 = { ...AGENT37_DEFAULTS, ...rest2 };
   return {
     ...merged6,
-    apiBaseUrl: merged6.apiBaseUrl.replace(/\/+$/, "")
+    apiBaseUrl: merged6.apiBaseUrl.replace(/\/+$/, ""),
+    proxy: proxyChoiceOf(config)
   };
 }
-var REGIONS, TYPES2, BOOTSTRAPS, AGENT37_DEFAULTS, KEYS2, AUTO_SLEEP_MINUTES, ENV_NAME, TEMPLATE, SSH_USER, UBUNTU, CHECKS;
+var REGIONS, TYPES2, BOOTSTRAPS, AGENT37_DEFAULTS, KEYS2, AUTO_SLEEP_MINUTES, ENV_NAME2, TEMPLATE, SSH_USER, UBUNTU, CHECKS;
 var init_config2 = __esm({
   "src/core/runner-host/remote/providers/agent37/config.ts"() {
     "use strict";
     init_config();
+    init_proxy2();
     init_tunnel();
     REGIONS = ["eu", "us", "ap-south"];
     TYPES2 = ["vm", "performance", "default"];
@@ -67946,10 +68049,12 @@ var init_config2 = __esm({
       "node",
       "cache",
       "template",
-      "sshUser"
+      "sshUser",
+      "proxy",
+      "proxyEnv"
     ];
     AUTO_SLEEP_MINUTES = { min: 5, max: 1440 };
-    ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    ENV_NAME2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
     TEMPLATE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:@[A-Za-z0-9._-]{1,64})?$/;
     SSH_USER = /^[A-Za-z_][A-Za-z0-9._-]{0,63}$/;
     UBUNTU = "agent37-ubuntu";
@@ -67969,6 +68074,7 @@ var init_config2 = __esm({
       sshUserProblem,
       apiBaseUrlProblem,
       tunnelHostProblem,
+      proxyKeysProblem,
       placesProblem
     ];
   }
@@ -67985,6 +68091,7 @@ var init_api = __esm({
   "src/core/runner-host/remote/providers/agent37/api.ts"() {
     "use strict";
     init_json();
+    init_proxy2();
     init_net();
     KNOWN_CODES = /* @__PURE__ */ new Set([
       "bad_request",
@@ -68087,8 +68194,9 @@ var init_api = __esm({
         const port = base.port === "" ? tls ? 443 : 80 : Number(base.port);
         const host = base.hostname.replace(/^\[|\]$/g, "");
         const { env, keyEnv } = this.#options;
-        const key3 = apiKeyFor(keyEnv, tls && proxyFor(host, port, env) !== null, env);
-        const opened4 = await openEndpoint({ host, port, tls }, env, timeoutMs, signal4);
+        const proxy2 = tls ? resolveProxy(host, port, this.#options.proxy ?? {}, env) : null;
+        const key3 = apiKeyFor(keyEnv, proxy2 !== null, env);
+        const opened4 = await openEndpoint({ host, port, tls }, proxy2, env, timeoutMs, signal4);
         if (signal4?.aborted === true) {
           opened4.socket.destroy();
           signal4.throwIfAborted();
@@ -68168,6 +68276,7 @@ function apiOf(settings, env, timing) {
     baseUrl: settings.apiBaseUrl,
     keyEnv: settings.apiKeyEnv,
     env,
+    proxy: settings.proxy,
     retryMs: timing.pollMs
   });
 }
@@ -68252,6 +68361,12 @@ import { randomBytes as randomBytes8 } from "node:crypto";
 function proxyWord(word2) {
   return shellQuote(word2).replaceAll("%", "%%");
 }
+function tunnelProxyFlags(choice) {
+  if (choice.proxyEnv !== void 0) return ["--proxy-env", choice.proxyEnv];
+  if (choice.proxy === false) return ["--no-proxy"];
+  if (typeof choice.proxy === "string") return ["--proxy", choice.proxy];
+  return [];
+}
 function agent37Ssh(settings, id, env, cli, sshUser) {
   const user = sshUser ?? settings.sshUser ?? defaultSshUser(settings.template);
   const tunnel = [...cli, "remote-tunnel", AGENT37, id];
@@ -68260,6 +68375,7 @@ function agent37Ssh(settings, id, env, cli, sshUser) {
   if (settings.tunnelHostTemplate !== AGENT37_DEFAULTS.tunnelHostTemplate) {
     tunnel.push("--host", tunnelHost(settings.tunnelHostTemplate, id));
   }
+  tunnel.push(...tunnelProxyFlags(settings.proxy));
   return {
     destination: `${user}@${id}.agent37.app`,
     args: [
@@ -68567,7 +68683,7 @@ var init_hook = __esm({
 });
 
 // src/core/runner-host/remote/providers/command.ts
-import { createHash as createHash48 } from "node:crypto";
+import { createHash as createHash49 } from "node:crypto";
 function validate(config) {
   const unknown3 = unknownKey2(config, KEYS3);
   if (unknown3 !== null) return unknown3;
@@ -68715,7 +68831,7 @@ var init_command2 = __esm({
       // which only its `acquire` tells, so it starts eagerly; a slow disk warns.
       sharing: "when-sleeps-on-idle",
       // D15.2: the SHA-256 of its `acquire` argument list.
-      template: (config) => createHash48("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex"),
+      template: (config) => createHash49("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex"),
       defaults: { start: "eager", onSlowDisk: "warn" },
       replaceOnSlowDisk: true,
       validate,
@@ -68753,8 +68869,30 @@ var init_command2 = __esm({
   }
 });
 
+// src/core/runner-host/remote/providers/proxmox/peer-text.ts
+function classOf2(text3) {
+  return CLASSES3.filter(([pattern2]) => pattern2.test(text3)).map(([, words]) => words).join("; ");
+}
+function shownPath(path) {
+  return path.replace(/\/tasks\/[^/?]+/, `/tasks/${WITHHELD_TASK}`);
+}
+var WITHHELD, WITHHELD_TASK, CLASSES3;
+var init_peer_text = __esm({
+  "src/core/runner-host/remote/providers/proxmox/peer-text.ts"() {
+    "use strict";
+    WITHHELD = "Proxmox's text is withheld on proxied calls";
+    WITHHELD_TASK = "{upid}";
+    CLASSES3 = [
+      [/already exists/i, "already exists"],
+      [/is locked/i, "is locked"],
+      [/can't lock file/i, "can't lock file"],
+      [/not running/i, "not running"]
+    ];
+  }
+});
+
 // src/core/runner-host/remote/providers/proxmox/config.ts
-import { createHash as createHash49 } from "node:crypto";
+import { createHash as createHash50 } from "node:crypto";
 import { homedir as homedir6 } from "node:os";
 import { join as join149 } from "node:path";
 function given2(config, key3) {
@@ -68797,9 +68935,16 @@ function apiUrlProblem(config) {
     return problem;
   }
 }
+function tokenIdProblem(config) {
+  const what = 'an API token id, such as "squeal@pve!runner"';
+  if (given2(config, "tokenId") === void 0 && config.proxy === false) {
+    return `"tokenId" must be ${what}; it is required with "proxy": false, since no proxy can add it`;
+  }
+  return named3(config, "tokenId", false, TOKEN_ID, what);
+}
 function tokenSecretEnvProblem(config) {
   const name3 = given2(config, "tokenSecretEnv");
-  if (name3 === void 0 || plainString(name3) && ENV_NAME2.test(name3)) return null;
+  if (name3 === void 0 || plainString(name3) && ENV_NAME3.test(name3)) return null;
   return '"tokenSecretEnv" must name an environment variable, such as "PROXMOX_TOKEN_SECRET" (never the secret itself)';
 }
 function tlsProblem(config) {
@@ -68916,8 +69061,9 @@ function proxmoxSettings(config, home = homedir6()) {
   return {
     apiUrl: config.apiUrl.replace(/\/+$/, ""),
     pveNode: config.pveNode,
-    tokenId: config.tokenId,
+    ...optional("tokenId"),
     tokenSecretEnv: given2(config, "tokenSecretEnv") ?? PROXMOX_DEFAULTS.tokenSecretEnv,
+    proxy: proxyChoiceOf(config),
     tls: tlsOf(given2(config, "tls"), home),
     guestType,
     template: config.template,
@@ -68956,14 +69102,15 @@ function proxmoxTemplate(config) {
     sshUser: s.sshUser,
     bootstrap: s.bootstrap
   };
-  return createHash49("sha256").update(JSON.stringify(canonical2)).digest("hex");
+  return createHash50("sha256").update(JSON.stringify(canonical2)).digest("hex");
 }
-var GUEST_TYPES, CLONE_MODES, QEMU_SLEEPS, LXC_SLEEPS, BOOTSTRAPS2, PROXMOX_DEFAULTS, DEFAULT_SSH_USER, DEFAULT_SLEEP, KEYS4, NAME2, TOKEN_ID, ENV_NAME2, SSH_USER2, FINGERPRINT, HOST2, CIDR, CHECKS2;
+var GUEST_TYPES, CLONE_MODES, QEMU_SLEEPS, LXC_SLEEPS, BOOTSTRAPS2, PROXMOX_DEFAULTS, DEFAULT_SSH_USER, DEFAULT_SLEEP, KEYS4, NAME2, TOKEN_ID, ENV_NAME3, SSH_USER2, FINGERPRINT, HOST2, CIDR, CHECKS2;
 var init_config3 = __esm({
   "src/core/runner-host/remote/providers/proxmox/config.ts"() {
     "use strict";
     init_json();
     init_config();
+    init_proxy2();
     GUEST_TYPES = ["qemu", "lxc"];
     CLONE_MODES = ["linked", "full"];
     QEMU_SLEEPS = ["hibernate", "pause", "stop", "shutdown"];
@@ -68990,6 +69137,8 @@ var init_config3 = __esm({
       "pveNode",
       "tokenId",
       "tokenSecretEnv",
+      "proxy",
+      "proxyEnv",
       "tls",
       "guestType",
       "template",
@@ -69012,7 +69161,7 @@ var init_config3 = __esm({
     ];
     NAME2 = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
     TOKEN_ID = /^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+![A-Za-z][A-Za-z0-9._-]*$/;
-    ENV_NAME2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    ENV_NAME3 = /^[A-Za-z_][A-Za-z0-9_]*$/;
     SSH_USER2 = /^[A-Za-z_][A-Za-z0-9._-]{0,63}$/;
     FINGERPRINT = /^(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$|^[0-9A-Fa-f]{64}$/;
     HOST2 = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
@@ -69021,8 +69170,9 @@ var init_config3 = __esm({
       (config) => unknownKey2(config, KEYS4),
       apiUrlProblem,
       (config) => named3(config, "pveNode", true, NAME2, 'the Proxmox VE node name, such as "pve2"'),
-      (config) => named3(config, "tokenId", true, TOKEN_ID, 'an API token id, such as "squeal@pve!runner"'),
+      tokenIdProblem,
       tokenSecretEnvProblem,
+      proxyKeysProblem,
       tlsProblem,
       (config) => oneOf5(config, "guestType", GUEST_TYPES),
       templateProblem2,
@@ -69061,7 +69211,7 @@ var init_config3 = __esm({
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync as readFileSync78 } from "node:fs";
 import { request as httpRequest3 } from "node:http";
-import { isIP as isIP2 } from "node:net";
+import { isIP as isIP3 } from "node:net";
 import { connect as connect2 } from "node:tls";
 function loadTrust(tls) {
   if (tls.mode !== "ca") return tls;
@@ -69083,12 +69233,12 @@ function sameFingerprint2(a, b) {
   const right = Buffer.from(normalFingerprint(b).replace(/:/g, ""), "hex");
   return left.length === 32 && right.length === 32 && timingSafeEqual(left, right);
 }
-function tlsOptions(endpoint, trust) {
+function tlsOptions(endpoint, trust, env) {
   const base = { host: endpoint.host, port: endpoint.port };
-  const sni = isIP2(endpoint.host) === 0 ? { servername: endpoint.host } : {};
+  const sni = isIP3(endpoint.host) === 0 ? { servername: endpoint.host } : {};
   switch (trust.mode) {
     case "system":
-      return { ...base, ...sni };
+      return { ...base, ...sni, secureContext: trustedContext(env) };
     case "ca":
       return {
         ...base,
@@ -69101,27 +69251,46 @@ function tlsOptions(endpoint, trust) {
       return { ...base, ...sni, rejectUnauthorized: false };
   }
 }
-function openTrusted(endpoint, trust, timeoutMs, signal4) {
+function abortError(signal4) {
+  return signal4?.reason instanceof Error ? signal4.reason : new Error("aborted");
+}
+async function openTrusted(endpoint, trust, timeoutMs, signal4, route = { proxy: null, env: process.env }) {
   signal4?.throwIfAborted();
+  let tunnel;
+  if (route.proxy !== null) {
+    try {
+      tunnel = await connectThrough(route.proxy, endpoint, route.env, timeoutMs, signal4);
+    } catch (error) {
+      throw signal4?.aborted === true ? abortError(signal4) : error;
+    }
+  }
   return new Promise((resolve62, reject) => {
-    const socket = connect2(tlsOptions(endpoint, trust));
+    const socket = connect2({
+      ...tlsOptions(endpoint, trust, route.env),
+      ...tunnel === void 0 ? {} : { socket: tunnel }
+    });
+    if (tunnel !== void 0) socket.once("close", () => tunnel.destroy());
     const fail3 = (error) => {
       cleanup();
       socket.destroy();
+      tunnel?.destroy();
       reject(error);
     };
+    const failed7 = (error) => fail3(
+      tunnel === void 0 || error instanceof LocalError ? error : new LocalError(`${endpoint.host}:${endpoint.port}: ${safeReason(error)}`)
+    );
     const timer = setTimeout(
-      () => fail3(new Error(`no TLS connection within ${timeoutMs} ms`)),
+      () => fail3(new LocalError(`no TLS connection within ${timeoutMs} ms`)),
       timeoutMs
     );
-    const onAbort = () => fail3(signal4?.reason instanceof Error ? signal4.reason : new Error("aborted"));
+    const onAbort = () => fail3(abortError(signal4));
     const cleanup = () => {
       clearTimeout(timer);
       signal4?.removeEventListener("abort", onAbort);
-      socket.off("error", fail3);
+      socket.off("error", failed7);
     };
     signal4?.addEventListener("abort", onAbort, { once: true });
-    socket.once("error", fail3);
+    socket.once("error", failed7);
     socket.once("secureConnect", () => {
       if (trust.mode === "fingerprint") {
         const actual = socket.getPeerX509Certificate()?.fingerprint256 ?? "";
@@ -69133,10 +69302,11 @@ function openTrusted(endpoint, trust, timeoutMs, signal4) {
       cleanup();
       resolve62(socket);
     });
+    if (signal4?.aborted === true) onAbort();
   });
 }
-async function exchange(endpoint, trust, asked, timeoutMs, signal4) {
-  const socket = await openTrusted(endpoint, trust, timeoutMs, signal4);
+async function exchange(endpoint, trust, asked, timeoutMs, signal4, route) {
+  const socket = await openTrusted(endpoint, trust, timeoutMs, signal4, route);
   return new Promise((resolve62, reject) => {
     const sent = httpRequest3({
       method: asked.method,
@@ -69146,7 +69316,7 @@ async function exchange(endpoint, trust, asked, timeoutMs, signal4) {
       // The trusted socket, never an Agent: an Agent would open its own.
       createConnection: () => socket,
       headers: {
-        Host: isIP2(endpoint.host) === 6 ? `[${endpoint.host}]:${endpoint.port}` : `${endpoint.host}:${endpoint.port}`,
+        Host: isIP3(endpoint.host) === 6 ? `[${endpoint.host}]:${endpoint.port}` : `${endpoint.host}:${endpoint.port}`,
         ...asked.headers,
         ...asked.body === void 0 ? {} : { "Content-Length": String(asked.body.length) }
       }
@@ -69163,7 +69333,7 @@ async function exchange(endpoint, trust, asked, timeoutMs, signal4) {
     };
     const timer = setTimeout(() => {
       sent.destroy();
-      finish(new Error(`no answer within ${timeoutMs} ms`));
+      finish(new LocalError(`no answer within ${timeoutMs} ms`));
     }, timeoutMs);
     const onAbort = () => {
       sent.destroy();
@@ -69214,13 +69384,15 @@ function reasonOf5(answer4, body2) {
 }
 function createEnvelopeCaller(options) {
   return async (method, path, form, signal4) => {
-    const secret = options.secret();
+    const { endpoint, env } = options;
+    const proxy2 = resolveProxy(endpoint.host, endpoint.port, options.proxy ?? {}, env);
+    const { tokenId, secret } = options.credentials(proxy2 !== null);
     const write5 = method === "POST" || method === "PUT";
     const encoded = form === void 0 ? "" : formOf(form);
     const body2 = write5 ? Buffer.from(encoded) : void 0;
     const query = !write5 && encoded !== "" ? `?${encoded}` : "";
     const headers = {
-      Authorization: `PVEAPIToken=${options.tokenId}=${secret}`,
+      Authorization: `PVEAPIToken=${tokenId}=${secret}`,
       Accept: "application/json"
     };
     if (write5) headers["Content-Type"] = "application/x-www-form-urlencoded";
@@ -69236,15 +69408,22 @@ function createEnvelopeCaller(options) {
           ...body2 === void 0 ? {} : { body: body2 }
         },
         options.callMs,
-        signal4
+        signal4,
+        { proxy: proxy2, env }
       );
     } catch (error) {
       if (signal4?.aborted === true || error instanceof FingerprintMismatch) throw error;
+      if (proxy2 !== null)
+        throw new Error(`Proxmox ${method} ${shownPath(path)}: ${safeReason(error)}`);
       const reason3 = redact(error instanceof Error ? error.message : String(error), secret);
       throw new Error(`Proxmox ${method} ${path}: ${reason3}`);
     }
     const data2 = parsed2(answer4.body);
     if (answer4.status < 200 || answer4.status >= 300) {
+      if (proxy2 !== null) {
+        const words = classOf2(reasonOf5(answer4, data2));
+        throw new ProxmoxError(method, shownPath(path), answer4.status, words, proxyName(proxy2));
+      }
       throw new ProxmoxError(method, path, answer4.status, redact(reasonOf5(answer4, data2), secret));
     }
     return isRecord(data2) ? data2 : null;
@@ -69255,7 +69434,9 @@ var init_tls = __esm({
   "src/core/runner-host/remote/providers/proxmox/tls.ts"() {
     "use strict";
     init_json();
+    init_proxy2();
     init_config3();
+    init_peer_text();
     FingerprintMismatch = class extends Error {
       constructor(expected, actual) {
         super(
@@ -69268,17 +69449,21 @@ var init_tls = __esm({
       actual;
     };
     ProxmoxError = class extends Error {
-      constructor(method, path, status4, reason3) {
-        super(`Proxmox ${method} ${path} answered ${status4}${reason3 === "" ? "" : `: ${reason3}`}`);
+      constructor(method, path, status4, reason3, via) {
+        super(
+          via === void 0 ? `Proxmox ${method} ${path} answered ${status4}${reason3 === "" ? "" : `: ${reason3}`}` : `Proxmox ${method} ${path} answered ${status4} through proxy ${via}; ${WITHHELD}${reason3 === "" ? "" : ` (${reason3})`}`
+        );
         this.method = method;
         this.path = path;
         this.status = status4;
         this.reason = reason3;
+        this.via = via;
       }
       method;
       path;
       status;
       reason;
+      via;
     };
   }
 });
@@ -69313,6 +69498,24 @@ function delay4(ms2, signal4) {
     signal4?.addEventListener("abort", onAbort, { once: true });
   });
 }
+function credentialsFor(options, proxied) {
+  const name3 = options.tokenSecretEnv;
+  const value = options.env[name3];
+  if (options.tokenId === void 0 && !proxied) {
+    throw new Error(
+      'Proxmox API token: "tokenId" is not set; set it, or reach the API through a proxy that adds the token'
+    );
+  }
+  if ((value === void 0 || value === "") && !proxied) {
+    throw new Error(
+      `Proxmox API token secret: environment variable "${name3}" is not set; set it, or reach the API through a proxy that supplies it`
+    );
+  }
+  return {
+    tokenId: options.tokenId ?? PLACEHOLDER_TOKEN_ID,
+    secret: value === void 0 || value === "" ? PLACEHOLDER_SECRET : value
+  };
+}
 function createProxmoxApi(options) {
   const url = new URL(options.apiUrl);
   const endpoint = {
@@ -69322,21 +69525,22 @@ function createProxmoxApi(options) {
   const base = `${url.pathname.replace(/\/+$/, "")}${PREFIX}`;
   const poll = options.pollMs ?? { first: 500, max: 2e3, limit: 6e5 };
   const logBudgetMs = options.logBudgetMs ?? 1e4;
+  const proxied = () => {
+    try {
+      return resolveProxy(endpoint.host, endpoint.port, options.proxy ?? {}, options.env) !== null;
+    } catch {
+      return true;
+    }
+  };
+  const taskName = (upid) => proxied() ? WITHHELD_TASK : upid;
   const callEnvelope = createEnvelopeCaller({
     endpoint,
     trust: options.trust,
     base,
-    tokenId: options.tokenId,
-    secret: () => {
-      const value = options.env[options.tokenSecretEnv];
-      if (value === void 0 || value === "") {
-        throw new Error(
-          `Proxmox API token secret: environment variable "${options.tokenSecretEnv}" is not set`
-        );
-      }
-      return value;
-    },
-    callMs: options.callMs ?? 3e4
+    credentials: (proxied2) => credentialsFor(options, proxied2),
+    callMs: options.callMs ?? 3e4,
+    env: options.env,
+    ...options.proxy === void 0 ? {} : { proxy: options.proxy }
   });
   const call3 = async (method, path, form, signal4) => {
     const body2 = await callEnvelope(method, path, form, signal4);
@@ -69368,7 +69572,7 @@ function createProxmoxApi(options) {
       signal4
     );
     if (!isRecord(data2) || typeof data2.status !== "string") {
-      throw new Error(`Proxmox task ${upid} answered no status`);
+      throw new Error(`Proxmox task ${taskName(upid)} answered no status`);
     }
     return {
       status: data2.status,
@@ -69441,7 +69645,8 @@ function createProxmoxApi(options) {
       const status4 = await taskStatus(node2, upid, signal4);
       if (status4.status === "stopped") return status4;
       if (Date.now() - started2 > poll.limit) {
-        throw new Error(`Proxmox task ${upid} still ${status4.status} after ${poll.limit} ms`);
+        const still = proxied() ? "not stopped" : `still ${status4.status}`;
+        throw new Error(`Proxmox task ${taskName(upid)} ${still} after ${poll.limit} ms`);
       }
       await delay4(wait, signal4);
     }
@@ -69579,7 +69784,12 @@ function createProxmoxApi(options) {
     async waitTask(node2, upid, signal4) {
       const status4 = await until2(node2, upid, signal4);
       if (taskOk(status4.exitstatus)) return;
-      throw new ProxmoxTaskError(upid, status4.exitstatus ?? "unknown", await logTail(node2, upid));
+      const exitstatus = status4.exitstatus ?? "unknown";
+      const tail2 = await logTail(node2, upid);
+      if (!proxied()) throw new ProxmoxTaskError(upid, exitstatus, tail2);
+      const words = classOf2(`${exitstatus}
+${tail2.join("\n")}`);
+      throw new ProxmoxTaskError(WITHHELD_TASK, words === "" ? "failed" : words, [WITHHELD]);
     },
     async stopTask(node2, upid) {
       try {
@@ -69592,11 +69802,13 @@ function createProxmoxApi(options) {
   };
   return api;
 }
-var ProxmoxTaskError, LOG_TAIL, PREFIX, segment;
+var ProxmoxTaskError, LOG_TAIL, PREFIX, segment, PLACEHOLDER_TOKEN_ID, PLACEHOLDER_SECRET;
 var init_api2 = __esm({
   "src/core/runner-host/remote/providers/proxmox/api.ts"() {
     "use strict";
     init_json();
+    init_proxy2();
+    init_peer_text();
     init_tls();
     ProxmoxTaskError = class extends Error {
       constructor(upid, exitstatus, logTail) {
@@ -69615,6 +69827,8 @@ ${logTail.join("\n")}`}`
     LOG_TAIL = 20;
     PREFIX = "/api2/json";
     segment = encodeURIComponent;
+    PLACEHOLDER_TOKEN_ID = "proxy@pve!placeholder";
+    PLACEHOLDER_SECRET = "placeholder";
   }
 });
 
@@ -69801,8 +70015,9 @@ function proxmoxSsh(settings, ip, knownHostsPath, env) {
 function apiOf2(settings, env, timing) {
   return createProxmoxApi({
     apiUrl: settings.apiUrl,
-    tokenId: settings.tokenId,
+    ...settings.tokenId === void 0 ? {} : { tokenId: settings.tokenId },
     tokenSecretEnv: settings.tokenSecretEnv,
+    proxy: settings.proxy,
     env,
     trust: loadTrust(settings.tls),
     pollMs: timing.taskPoll
@@ -72272,10 +72487,10 @@ var init_compute = __esm({
 });
 
 // src/core/lint/pass/keys.ts
-import { createHash as createHash50 } from "node:crypto";
+import { createHash as createHash51 } from "node:crypto";
 import { extname as extname10 } from "node:path";
 function sha2563(text3) {
-  return createHash50("sha256").update(text3).digest("hex");
+  return createHash51("sha256").update(text3).digest("hex");
 }
 function sortedUnique(paths) {
   return [...new Set(paths)].sort();
@@ -75129,14 +75344,14 @@ var init_install = __esm({
 });
 
 // src/core/scheduler/install-stamp.ts
-import { createHash as createHash51 } from "node:crypto";
+import { createHash as createHash52 } from "node:crypto";
 import { lstat as lstat10, readdir as readdir8 } from "node:fs/promises";
 import { join as join157 } from "node:path";
 async function entriesPart(dir2) {
   try {
     const names9 = (await readdir8(dir2)).filter((name3) => !name3.startsWith(".")).sort();
     if (names9.length === 0) return "-";
-    return createHash51("sha1").update(names9.join("\0")).digest("hex");
+    return createHash52("sha1").update(names9.join("\0")).digest("hex");
   } catch (error) {
     if (isMissing(error) || error.code === "ENOTDIR") return "-";
     throw error;
@@ -85885,7 +86100,7 @@ __export(manager_exports, {
   rootStatTap: () => rootStatTap,
   verifyMount: () => verifyMount
 });
-import { createHash as createHash52, randomBytes as randomBytes10 } from "node:crypto";
+import { createHash as createHash53, randomBytes as randomBytes10 } from "node:crypto";
 import { PassThrough } from "node:stream";
 function containerName(worktreeId, target, nonce2) {
   const safe = (text3) => text3.replace(/[^a-zA-Z0-9_.-]/g, "-");
@@ -85914,7 +86129,7 @@ function launchStamp(paths, target) {
     workdir: target.workdir ?? null,
     env: Object.keys(env).sort().map((name3) => [name3, env[name3]])
   });
-  return createHash52("sha256").update(stamp2).digest("hex").slice(0, 16);
+  return createHash53("sha256").update(stamp2).digest("hex").slice(0, 16);
 }
 async function ensureContainer(worktreeId, target, paths, options = {}) {
   const cli = options.cli ?? dockerCli();
@@ -86109,7 +86324,7 @@ var init_manager = __esm({
 });
 
 // src/core/runner-host/container/index.ts
-import { createHash as createHash53 } from "node:crypto";
+import { createHash as createHash54 } from "node:crypto";
 import { existsSync as existsSync60, mkdirSync as mkdirSync34 } from "node:fs";
 import { basename as basename35, dirname as dirname69, isAbsolute as isAbsolute32, join as join168, relative as relative26, resolve as resolve39 } from "node:path";
 function bundleRootFor(cliPath) {
@@ -86125,7 +86340,7 @@ function bundleRootFor(cliPath) {
   return null;
 }
 function containerPaths(wiring, root) {
-  const id = createHash53("sha256").update(root).digest("hex").slice(0, 16);
+  const id = createHash54("sha256").update(root).digest("hex").slice(0, 16);
   const worktreeCacheDir = join168(wiring.stateDir, "containers", id);
   for (const dir2 of [worktreeCacheDir, join168(worktreeCacheDir, "tmp"), wiring.logRoot]) {
     mkdirSync34(dir2, { recursive: true });
@@ -86138,7 +86353,7 @@ function containerPaths(wiring, root) {
   };
 }
 function containerWorkDirs(paths, project) {
-  const id = createHash53("sha256").update(project).digest("hex").slice(0, 16);
+  const id = createHash54("sha256").update(project).digest("hex").slice(0, 16);
   const cacheDir = join168(paths.worktreeCacheDir, "pytest", id);
   mkdirSync34(cacheDir, { recursive: true });
   return { tempDir: join168(paths.worktreeCacheDir, "tmp"), cacheDir };
@@ -88389,7 +88604,7 @@ __export(process_runners_exports, {
   createListedRunnerSets: () => createListedRunnerSets,
   defineProcessRunners: () => defineProcessRunners
 });
-import { createHash as createHash54 } from "node:crypto";
+import { createHash as createHash55 } from "node:crypto";
 import { join as join175 } from "node:path";
 function defineProcessRunners(part2) {
   const { kind, adapterVersion: adapterVersion2 } = part2;
@@ -88457,7 +88672,7 @@ var init_process_runners = __esm({
       coverageChildren: false
     };
     cacheDirFor = (kind) => (stateDir, root, project) => {
-      const id = createHash54("sha256").update(`${root}\0${project}`).digest("hex").slice(0, 16);
+      const id = createHash55("sha256").update(`${root}\0${project}`).digest("hex").slice(0, 16);
       return join175(stateDir, kind, id);
     };
     baseAdapterOptions = (o) => ({
@@ -89139,7 +89354,7 @@ var init_enumerate3 = __esm({
 });
 
 // src/runners/pytest/environment/fingerprint.ts
-import { createHash as createHash55 } from "node:crypto";
+import { createHash as createHash56 } from "node:crypto";
 import { realpathSync as realpathSync30, statSync as statSync43 } from "node:fs";
 import { join as join179 } from "node:path";
 function readEnvironmentFiles(env, python) {
@@ -89164,7 +89379,7 @@ function readEnvironmentFiles(env, python) {
   };
 }
 function environmentFingerprint2(files6) {
-  return createHash55("sha256").update(JSON.stringify(files6)).digest("hex");
+  return createHash56("sha256").update(JSON.stringify(files6)).digest("hex");
 }
 function interpreterStat(python) {
   try {
@@ -89449,7 +89664,7 @@ var init_adapter_run = __esm({
 });
 
 // src/runners/pytest/environment/hash.ts
-import { createHash as createHash56 } from "node:crypto";
+import { createHash as createHash57 } from "node:crypto";
 import { realpathSync as realpathSync32 } from "node:fs";
 import { delimiter as delimiter10, join as join182 } from "node:path";
 function runEnvironment(env, project, source2 = process.env) {
@@ -89495,7 +89710,7 @@ function environmentHash2(inputs2) {
     Object.entries(project.env).sort(([a], [b]) => compare(a, b)),
     Object.entries(inputs2.variables).sort(([a], [b]) => compare(a, b))
   ]);
-  return createHash56("sha256").update(encoded).digest("hex");
+  return createHash57("sha256").update(encoded).digest("hex");
 }
 function worktreeEditables(root, directUrls) {
   const stems = [];
@@ -91382,7 +91597,7 @@ __export(machine_record_exports, {
   verifiedMachine: () => verifiedMachine,
   verifiedPool: () => verifiedPool
 });
-import { createHash as createHash57 } from "node:crypto";
+import { createHash as createHash58 } from "node:crypto";
 function verifiedPool(entryKey2, pool2) {
   const { provider, target, node: node2, providerConfig } = pool2;
   return {
@@ -91396,7 +91611,7 @@ function verifiedPool(entryKey2, pool2) {
 function machineRecordMetaKey(pool2) {
   const { provider, target, node: node2, providerConfig } = pool2;
   const settings = sortedJson({ provider, target: target ?? null, node: node2, providerConfig });
-  const hash4 = createHash57("sha256").update(settings).digest("hex").slice(0, 16);
+  const hash4 = createHash58("sha256").update(settings).digest("hex").slice(0, 16);
   return `remote-machine:${hash4}:${pool2.name}`;
 }
 function recordVerifiedMachine(store, pool2, machine, at2) {
@@ -96252,7 +96467,7 @@ var init_pace = __esm({
 });
 
 // src/core/code/crap/file.ts
-import { createHash as createHash58 } from "node:crypto";
+import { createHash as createHash59 } from "node:crypto";
 function fileCondition(loaders, listed15, set = () => loaderSet(loaders)) {
   if (!listed15) return { state: "pending", reason: "run", waiting: 0, ready: [] };
   if (loaders.length === 0) return { state: "unknown", cause: "no-loader", ready: [], set: set() };
@@ -96284,7 +96499,7 @@ function first(order2, value, at2) {
 function loaderSet(loaders) {
   const files6 = loaders.filter((l) => l.condition.kind !== "pending" || l.condition.reason !== "imports").map((l) => `${l.testFile.project}\0${l.testFile.path}`).sort(compare);
   if (files6.length === 0) return NO_LOADER_SET;
-  return createHash58("sha1").update(files6.join("\n")).digest("hex").slice(0, 16);
+  return createHash59("sha1").update(files6.join("\n")).digest("hex").slice(0, 16);
 }
 function runnersOf2(loaders) {
   const runners2 = loaders.flatMap(
@@ -96489,10 +96704,10 @@ var init_loader_map = __esm({
 });
 
 // src/core/code/crap/cache.ts
-import { createHash as createHash59 } from "node:crypto";
+import { createHash as createHash60 } from "node:crypto";
 function signatureOf2(file, threshold, loaders) {
   const records = loaders.map((l) => `${l.key} ${l.storedAt}`).sort(compare);
-  return createHash59("sha1").update(
+  return createHash60("sha1").update(
     [file.blob, `counter ${file.counterVersion}`, `crap ${threshold}`, ...records].join("\n")
   ).digest("hex");
 }
@@ -96648,7 +96863,7 @@ var init_cache = __esm({
           this.#records.delete(key3);
           return null;
         }
-        const digest2 = createHash59("sha1").update(bytes2).digest("hex");
+        const digest2 = createHash60("sha1").update(bytes2).digest("hex");
         const record2 = known4?.digest === digest2 ? known4.record : decodeRecord(bytes2);
         this.#records.set(key3, { digest: digest2, record: record2, epoch: this.#epoch });
         return record2;
@@ -100732,7 +100947,7 @@ var init_look_again = __esm({
 });
 
 // src/core/shared/served.ts
-import { createHash as createHash60 } from "node:crypto";
+import { createHash as createHash61 } from "node:crypto";
 function triedHere(store, worktreeId, imports2, candidates2, nearestHeld) {
   if (nearestHeld === -1) return candidates2.length;
   const commit = candidates2[nearestHeld];
@@ -100763,7 +100978,7 @@ function environmentsOf(store, worktreeId) {
   return JSON.stringify(worktreeEnvironments(store, worktreeId).map((e) => [e.project, e.hash]));
 }
 function ownId(fileHash, environments3) {
-  return createHash60("sha256").update(`${fileHash}
+  return createHash61("sha256").update(`${fileHash}
 ${environments3}`).digest("hex").slice(0, 16);
 }
 var init_served = __esm({
@@ -100783,7 +100998,7 @@ __export(reader_exports, {
   LIST_TIMEOUT_MS: () => LIST_TIMEOUT_MS,
   createSharedReader: () => createSharedReader
 });
-import { createHash as createHash61 } from "node:crypto";
+import { createHash as createHash62 } from "node:crypto";
 function createSharedReader(options) {
   return new Reader(options);
 }
@@ -101018,7 +101233,7 @@ var init_reader = __esm({
           this.#refused(ref3, commit, bundle, refusal4);
           return;
         }
-        const fileHash = createHash61("sha256").update(bytes2).digest("hex");
+        const fileHash = createHash62("sha256").update(bytes2).digest("hex");
         const blobs = await this.#live((signal4) => blobsAt2(this.o.root, commit, signal4));
         const { store, worktreeId } = this.o;
         const revision = store.revisions.latest(worktreeId)?.number ?? 0;
@@ -133133,7 +133348,7 @@ import { join as join206 } from "node:path";
 // src/core/lint/provider/oxlint/cache.ts
 init_git();
 init_open3();
-import { createHash as createHash62 } from "node:crypto";
+import { createHash as createHash63 } from "node:crypto";
 var CACHE_VERSION = 1;
 var entryKey = (root) => `oxlint.cache:${root}`;
 var MEMORY = /* @__PURE__ */ new Map();
@@ -133209,7 +133424,7 @@ function defaultCache() {
 function cacheKey(tool, format2, blobs) {
   const files6 = [...blobs].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   const text3 = JSON.stringify([CACHE_VERSION, tool.version, tool.bin, format2, files6]);
-  return createHash62("sha256").update(text3).digest("hex");
+  return createHash63("sha256").update(text3).digest("hex");
 }
 function memoryBacking() {
   const map = /* @__PURE__ */ new Map();
@@ -134593,7 +134808,7 @@ async function withStore(root, fn, options) {
 }
 
 // src/cli/import.ts
-import { createHash as createHash63 } from "node:crypto";
+import { createHash as createHash64 } from "node:crypto";
 import { readFileSync as readFileSync93 } from "node:fs";
 import { resolve as resolve50 } from "node:path";
 init_git_layout();
@@ -134669,7 +134884,7 @@ ${USAGE6}`);
 `);
     return 1;
   }
-  const fileHash = createHash63("sha256").update(bytes2).digest("hex");
+  const fileHash = createHash64("sha256").update(bytes2).digest("hex");
   const worktreeId = worktreeIdFor(root);
   const clock = io.now ?? Date.now;
   const now = clock();
@@ -138008,7 +138223,7 @@ import { existsSync as existsSync84 } from "node:fs";
 import { join as join222 } from "node:path";
 
 // src/core/delivery/stopped.ts
-import { createHash as createHash64 } from "node:crypto";
+import { createHash as createHash65 } from "node:crypto";
 init_git();
 init_git_layout();
 init_events2();
@@ -138030,7 +138245,7 @@ async function treePrint(root, timeoutMs) {
         options
       )
     ]);
-    const hash4 = createHash64("sha1").update(head2 ?? "").update("\0").update(status4);
+    const hash4 = createHash65("sha1").update(head2 ?? "").update("\0").update(status4);
     for (const path of listedPaths(status4)) {
       const stat11 = lstatOrNull(join221(root, path));
       hash4.update(stat11 === null ? "-\0" : `${stat11.size} ${stat11.mtimeMs} ${stat11.ino}\0`);
@@ -144108,7 +144323,7 @@ init_git3();
 init_environments();
 init_transfer_bundle();
 init_transfer_rekey();
-import { createHash as createHash65 } from "node:crypto";
+import { createHash as createHash66 } from "node:crypto";
 import { mkdtempSync as mkdtempSync14, rmSync as rmSync45, writeFileSync as writeFileSync35 } from "node:fs";
 import { tmpdir as tmpdir17 } from "node:os";
 import { join as join230 } from "node:path";
@@ -144161,7 +144376,7 @@ function envPart(allowlist, env) {
     env
   });
   const entries3 = Object.entries(core.env).sort(([a], [b]) => compare(a, b));
-  const hash4 = createHash65("sha256").update(JSON.stringify(entries3)).digest("hex");
+  const hash4 = createHash66("sha256").update(JSON.stringify(entries3)).digest("hex");
   return { names: entries3.map(([name3]) => name3), hash: hash4 };
 }
 function sameMachine2(d) {
@@ -148871,7 +149086,7 @@ function testReach(test, pairs, edits) {
 // src/core/reach/entries.ts
 init_compare();
 init_reverse_index();
-import { createHash as createHash66 } from "node:crypto";
+import { createHash as createHash67 } from "node:crypto";
 import { posix as posix32 } from "node:path";
 
 // src/core/reach/suggest.ts
@@ -149027,11 +149242,11 @@ function groups2(files6, snapshot3) {
   const out2 = /* @__PURE__ */ new Map();
   for (const file of files6) {
     const route = mainRoute(file);
-    const reach2 = createHash66("sha1").update(file.reach.join(",")).digest("hex");
+    const reach2 = createHash67("sha1").update(file.reach.join(",")).digest("hex");
     const via = route?.gateway ?? `${route?.declared?.tests}\0${route?.declared?.input}`;
     const typesOnly = route !== null && typesOnlyThrough(file.path, route, snapshot3);
     const second = route === null ? null : secondGateway([file.path], route, snapshot3, file);
-    const observed3 = observedOutweighsImports(file.kinds) ? createHash66("sha1").update(observerKey(file.observers)).digest("hex") : "";
+    const observed3 = observedOutweighsImports(file.kinds) ? createHash67("sha1").update(observerKey(file.observers)).digest("hex") : "";
     const apart = `${typesOnly}\0${second?.gateway ?? ""}\0${observed3}`;
     const key3 = route === null ? `\0${file.path}` : `${route.kind}\0${via}\0${reach2}\0${apart}`;
     const group = out2.get(key3) ?? { files: [], route, lead: file };
@@ -149935,35 +150150,71 @@ async function prune6(io, env, dryRun) {
 
 // src/cli/remote-tunnel.ts
 init_tunnel();
-var USAGE9 = "usage: squeal remote-tunnel agent37 <instance-id> [--api-key-env <NAME>] [--host <host>] [--port <port>]\n";
-var ENV_NAME3 = /^[A-Za-z_][A-Za-z0-9_]*$/;
+init_proxy2();
+var USAGE9 = "usage: squeal remote-tunnel agent37 <instance-id> [--api-key-env <NAME>] [--host <host>] [--port <port>] [--proxy <url> | --proxy-env <NAME> | --no-proxy]\n";
+var ENV_NAME4 = /^[A-Za-z_][A-Za-z0-9_]*$/;
+function setProxy(into, choice) {
+  if (choice === null || into.proxy !== void 0) return false;
+  into.proxy = choice;
+  return true;
+}
+var SETTERS = /* @__PURE__ */ new Map([
+  [
+    "--api-key-env",
+    (value, into) => {
+      if (!ENV_NAME4.test(value)) return false;
+      into.keyEnv = value;
+      return true;
+    }
+  ],
+  [
+    "--host",
+    (value, into) => {
+      if (!/^[A-Za-z0-9.-]+$/.test(value)) return false;
+      into.host = value;
+      return true;
+    }
+  ],
+  [
+    "--port",
+    (value, into) => {
+      const port = Number(value);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+      into.port = port;
+      return true;
+    }
+  ],
+  // No credential: one in `argv` would show in `ps`; `--proxy-env` carries those.
+  [
+    "--proxy",
+    (value, into) => setProxy(into, cleanProxyUrl(value) ? { proxy: value } : null)
+  ],
+  [
+    "--proxy-env",
+    (value, into) => setProxy(into, ENV_NAME4.test(value) ? { proxyEnv: value } : null)
+  ]
+]);
 function parse16(args2) {
   const [provider, id, ...flags3] = args2;
   if (provider !== "agent37" || !validInstanceId(id)) return null;
-  let keyEnv = "AGENT37_API_KEY";
-  let host = tunnelHost(TUNNEL_HOST_TEMPLATE, id);
-  let port = 443;
-  for (let i3 = 0; i3 < flags3.length; i3 += 2) {
-    const value = flags3[i3 + 1];
-    if (value === void 0) return null;
-    switch (flags3[i3]) {
-      case "--api-key-env":
-        if (!ENV_NAME3.test(value)) return null;
-        keyEnv = value;
-        break;
-      case "--host":
-        if (!/^[A-Za-z0-9.-]+$/.test(value)) return null;
-        host = value;
-        break;
-      case "--port":
-        port = Number(value);
-        if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-        break;
-      default:
-        return null;
+  const into = {
+    keyEnv: "AGENT37_API_KEY",
+    host: tunnelHost(TUNNEL_HOST_TEMPLATE, id),
+    port: 443
+  };
+  for (let i3 = 0; i3 < flags3.length; i3++) {
+    const flag3 = flags3[i3] ?? "";
+    if (flag3 === "--no-proxy") {
+      if (!setProxy(into, { proxy: false })) return null;
+      continue;
     }
+    const set = SETTERS.get(flag3);
+    const value = flags3[i3 + 1];
+    if (set === void 0 || value === void 0 || !set(value, into)) return null;
+    i3 += 1;
   }
-  return { id, keyEnv, host, port };
+  const { keyEnv, host, port, proxy: proxy2 } = into;
+  return { id, keyEnv, host, port, proxy: proxy2 ?? {} };
 }
 async function remoteTunnelCommand(args2, io, stdio = { stdin: process.stdin, stdout: process.stdout, env: process.env }) {
   const parsed5 = parse16(args2);
@@ -149975,6 +150226,7 @@ async function remoteTunnelCommand(args2, io, stdio = { stdin: process.stdin, st
     host: parsed5.host,
     port: parsed5.port,
     keyEnv: parsed5.keyEnv,
+    proxy: parsed5.proxy,
     env: stdio.env,
     input: stdio.stdin,
     output: stdio.stdout,

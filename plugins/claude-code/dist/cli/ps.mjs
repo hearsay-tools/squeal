@@ -4371,11 +4371,16 @@ function placesProblem(config) {
   return null;
 }
 
-// src/core/runner-host/remote/providers/agent37/net.ts
+// src/core/runner-host/remote/providers/proxy.ts
+import { createHash as createHash4 } from "node:crypto";
 import { readFileSync as readFileSync14 } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { isIP, connect as netConnect } from "node:net";
-import { rootCertificates, connect as tlsConnect } from "node:tls";
+import {
+  createSecureContext,
+  rootCertificates,
+  connect as tlsConnect
+} from "node:tls";
 var LocalError = class extends Error {
 };
 function safeReason(error) {
@@ -4383,6 +4388,37 @@ function safeReason(error) {
   const code = typeof error === "object" && error !== null ? Reflect.get(error, "code") : void 0;
   if (typeof code !== "string" || !/^[A-Z][A-Z0-9_]{1,63}$/.test(code)) return "connection failed";
   return /CERT|SIGNATURE|ISSUER/.test(code) ? `untrusted certificate (${code})` : code;
+}
+var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+function proxyChoiceOf(config) {
+  const { proxy, proxyEnv } = config;
+  return {
+    ...proxy === false || typeof proxy === "string" ? { proxy } : {},
+    ...typeof proxyEnv === "string" ? { proxyEnv } : {}
+  };
+}
+function cleanProxyUrl(value) {
+  if (!plainString(value)) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.hostname !== "" && url.username === "" && url.password === "" && (url.pathname === "" || url.pathname === "/") && url.search === "" && url.hash === "";
+  } catch {
+    return false;
+  }
+}
+function proxyKeysProblem(config) {
+  const proxy = config.proxy ?? void 0;
+  const proxyEnv = config.proxyEnv ?? void 0;
+  if (proxy !== void 0 && proxy !== false && !cleanProxyUrl(proxy)) {
+    return '"proxy" must be false, null or an http: or https: URL with no credential, such as "http://proxy.example:3128" (put a proxy credential in the variable "proxyEnv" names)';
+  }
+  if (proxyEnv !== void 0 && !(plainString(proxyEnv) && ENV_NAME.test(proxyEnv))) {
+    return '"proxyEnv" must name an environment variable, such as "SQUEAL_PROXY" (never the proxy URL itself)';
+  }
+  if (proxy !== void 0 && proxyEnv !== void 0) {
+    return '"proxy" and "proxyEnv" cannot both be set: use one';
+  }
+  return null;
 }
 function envValue(env, names4) {
   for (const name2 of names4) {
@@ -4409,19 +4445,38 @@ function bypassesProxy(host, port, env) {
   }
   return false;
 }
-function proxyFor(host, port, env) {
-  const value = envValue(env, ["https_proxy", "HTTPS_PROXY"]);
-  if (value === void 0 || bypassesProxy(host, port, env)) return null;
+function proxyUrl(value, label) {
   let proxy;
   try {
     proxy = new URL(value.includes("://") ? value : `http://${value}`);
   } catch {
-    throw new LocalError("HTTPS_PROXY is not a URL");
+    throw new LocalError(`${label} is not a URL`);
   }
   if (proxy.protocol !== "http:" && proxy.protocol !== "https:") {
-    throw new LocalError(`HTTPS_PROXY must be an http: or https: URL, not ${proxy.protocol}`);
+    throw new LocalError(`${label} must be an http: or https: URL, not ${proxy.protocol}`);
   }
   return proxy;
+}
+function resolveProxy(host, port, choice, env) {
+  if (choice.proxyEnv !== void 0) {
+    const value2 = env[choice.proxyEnv];
+    if (value2 === void 0 || value2 === "") {
+      throw new LocalError(
+        `proxy: environment variable ${choice.proxyEnv} (named by "proxyEnv") is not set; Squeal does not connect directly in its place`
+      );
+    }
+    return proxyUrl(value2, choice.proxyEnv);
+  }
+  if (choice.proxy === false) return null;
+  if (typeof choice.proxy === "string") {
+    if (!cleanProxyUrl(choice.proxy)) {
+      throw new LocalError('"proxy" must be an http: or https: URL with no credential');
+    }
+    return proxyUrl(choice.proxy, '"proxy"');
+  }
+  const value = envValue(env, ["https_proxy", "HTTPS_PROXY"]);
+  if (value === void 0 || bypassesProxy(host, port, env)) return null;
+  return proxyUrl(value, "HTTPS_PROXY");
 }
 function proxyName(proxy) {
   return `${proxy.hostname}:${proxyPort(proxy)}`;
@@ -4429,23 +4484,39 @@ function proxyName(proxy) {
 function proxyPort(proxy) {
   return proxy.port === "" ? proxy.protocol === "https:" ? 443 : 80 : Number(proxy.port);
 }
-function trustedCa(env) {
-  const ca = [...rootCertificates];
-  for (const name2 of ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
+var TRUST_FILES = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"];
+function trustFiles(env) {
+  const parts = [];
+  const pems = [];
+  for (const name2 of TRUST_FILES) {
     const file = env[name2];
-    if (file === void 0 || file === "") continue;
-    try {
-      ca.push(readFileSync14(file, "utf8"));
-    } catch {
+    let pem = "";
+    if (file !== void 0 && file !== "") {
+      try {
+        pem = readFileSync14(file, "utf8");
+      } catch {
+      }
     }
+    if (pem === "") {
+      parts.push(`${name2}=`);
+      continue;
+    }
+    parts.push(`${name2}=${createHash4("sha256").update(pem).digest("hex")}`);
+    pems.push(pem);
   }
-  return ca;
+  return { key: parts.join("\n"), pems };
 }
-function apiKeyFor(keyEnv, proxied, env) {
-  const key = env[keyEnv];
-  if (key !== void 0 && key !== "") return key;
-  if (proxied) return "placeholder";
-  throw new LocalError(`no Agent37 API key: set ${keyEnv}, or HTTPS_PROXY to a proxy that adds it`);
+var CONTEXTS_KEPT = 8;
+var contexts = /* @__PURE__ */ new Map();
+function trustedContext(env) {
+  const { key, pems } = trustFiles(env);
+  let context2 = contexts.get(key);
+  if (context2 === void 0) {
+    context2 = createSecureContext({ ca: [...rootCertificates, ...pems] });
+    if (contexts.size >= CONTEXTS_KEPT) contexts.delete(contexts.keys().next().value);
+    contexts.set(key, context2);
+  }
+  return context2;
 }
 function cancelling(signal, cancel) {
   if (signal === void 0) return () => {
@@ -4475,7 +4546,13 @@ function connectThrough(proxy, target, env, timeoutMs, signal) {
     // Always our own socket, never an Agent: Node 26's Agent reads the process's own
     // proxy settings (NODE_USE_ENV_PROXY), which are not this call's `env`.
     createConnection: () => {
-      raw = proxy.protocol === "https:" ? tlsConnect({ host, port, ca: trustedCa(env) }) : netConnect({ host, port });
+      raw = proxy.protocol === "https:" ? tlsConnect({
+        host,
+        port,
+        secureContext: trustedContext(env),
+        // Review 0.1.740: a proxy named by host gets its SNI, so one that picks its certificate by name answers.
+        ...isIP(host) === 0 ? { servername: host } : {}
+      }) : netConnect({ host, port });
       return raw;
     }
   };
@@ -4518,6 +4595,18 @@ function connectThrough(proxy, target, env, timeoutMs, signal) {
     else asked.end();
   });
 }
+
+// src/core/runner-host/remote/providers/agent37/net.ts
+import { isIP as isIP2, connect as netConnect2 } from "node:net";
+import { connect as tlsConnect2 } from "node:tls";
+function apiKeyFor(keyEnv, proxied, env) {
+  const key = env[keyEnv];
+  if (key !== void 0 && key !== "") return key;
+  if (proxied) return "placeholder";
+  throw new LocalError(
+    `no Agent37 API key: set ${keyEnv}, or reach Agent37 through a proxy that adds it ("proxy", "proxyEnv" or HTTPS_PROXY)`
+  );
+}
 function ready(socket, event, timeoutMs, what, signal) {
   return new Promise((resolve6, reject) => {
     const fail = (error) => {
@@ -4541,20 +4630,19 @@ function ready(socket, event, timeoutMs, what, signal) {
     if (signal?.aborted === true) fail(stopped(what));
   });
 }
-async function openEndpoint(target, env, timeoutMs, signal) {
+async function openEndpoint(target, proxy, env, timeoutMs, signal) {
   const what = `${target.host}:${target.port}`;
-  const proxy = target.tls ? proxyFor(target.host, target.port, env) : null;
   if (signal?.aborted === true) throw stopped(what);
   if (!target.tls) {
-    const socket = netConnect({ host: target.host, port: target.port });
+    const socket = netConnect2({ host: target.host, port: target.port });
     return { socket: await ready(socket, "connect", timeoutMs, what, signal), proxied: false };
   }
   const tunnel = proxy === null ? void 0 : await connectThrough(proxy, target, env, timeoutMs, signal);
-  const secure = tlsConnect({
+  const secure = tlsConnect2({
     ...tunnel === void 0 ? { host: target.host, port: target.port } : { socket: tunnel },
     // SNI names a host, never an address.
-    ...isIP(target.host) === 0 ? { servername: target.host } : {},
-    ca: trustedCa(env),
+    ...isIP2(target.host) === 0 ? { servername: target.host } : {},
+    secureContext: trustedContext(env),
     ALPNProtocols: ["http/1.1"]
   });
   try {
@@ -4611,10 +4699,12 @@ var KEYS = [
   "node",
   "cache",
   "template",
-  "sshUser"
+  "sshUser",
+  "proxy",
+  "proxyEnv"
 ];
 var AUTO_SLEEP_MINUTES = { min: 5, max: 1440 };
-var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+var ENV_NAME2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
 var TEMPLATE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:@[A-Za-z0-9._-]{1,64})?$/;
 var SSH_USER = /^[A-Za-z_][A-Za-z0-9._-]{0,63}$/;
 var UBUNTU = "agent37-ubuntu";
@@ -4657,7 +4747,7 @@ function autoSleepProblem(config) {
 }
 function apiKeyEnvProblem(config) {
   const name2 = config.apiKeyEnv;
-  if (name2 === void 0 || plainString(name2) && ENV_NAME.test(name2) && !/^sk_/i.test(name2)) {
+  if (name2 === void 0 || plainString(name2) && ENV_NAME2.test(name2) && !/^sk_/i.test(name2)) {
     return null;
   }
   return '"apiKeyEnv" must name an environment variable, such as "AGENT37_API_KEY" (never the key itself)';
@@ -4705,6 +4795,7 @@ var CHECKS = [
   sshUserProblem,
   apiBaseUrlProblem,
   tunnelHostProblem,
+  proxyKeysProblem,
   placesProblem
 ];
 function validateAgent37(config) {
@@ -4715,10 +4806,12 @@ function validateAgent37(config) {
   return null;
 }
 function agent37Settings(config) {
-  const merged = { ...AGENT37_DEFAULTS, ...config };
+  const { proxyEnv: _proxyEnv, ...rest2 } = config;
+  const merged = { ...AGENT37_DEFAULTS, ...rest2 };
   return {
     ...merged,
-    apiBaseUrl: merged.apiBaseUrl.replace(/\/+$/, "")
+    apiBaseUrl: merged.apiBaseUrl.replace(/\/+$/, ""),
+    proxy: proxyChoiceOf(config)
   };
 }
 
@@ -4825,8 +4918,9 @@ var Agent37Api = class {
     const port = base.port === "" ? tls ? 443 : 80 : Number(base.port);
     const host = base.hostname.replace(/^\[|\]$/g, "");
     const { env, keyEnv } = this.#options;
-    const key = apiKeyFor(keyEnv, tls && proxyFor(host, port, env) !== null, env);
-    const opened = await openEndpoint({ host, port, tls }, env, timeoutMs, signal);
+    const proxy = tls ? resolveProxy(host, port, this.#options.proxy ?? {}, env) : null;
+    const key = apiKeyFor(keyEnv, proxy !== null, env);
+    const opened = await openEndpoint({ host, port, tls }, proxy, env, timeoutMs, signal);
     if (signal?.aborted === true) {
       opened.socket.destroy();
       signal.throwIfAborted();
@@ -4909,6 +5003,7 @@ function apiOf(settings, env, timing) {
     baseUrl: settings.apiBaseUrl,
     keyEnv: settings.apiKeyEnv,
     env,
+    proxy: settings.proxy,
     retryMs: timing.pollMs
   });
 }
@@ -4990,6 +5085,12 @@ var TIMING = {
 function proxyWord(word) {
   return shellQuote(word).replaceAll("%", "%%");
 }
+function tunnelProxyFlags(choice) {
+  if (choice.proxyEnv !== void 0) return ["--proxy-env", choice.proxyEnv];
+  if (choice.proxy === false) return ["--no-proxy"];
+  if (typeof choice.proxy === "string") return ["--proxy", choice.proxy];
+  return [];
+}
 function agent37Ssh(settings, id, env, cli, sshUser) {
   const user = sshUser ?? settings.sshUser ?? defaultSshUser(settings.template);
   const tunnel = [...cli, "remote-tunnel", AGENT37, id];
@@ -4998,6 +5099,7 @@ function agent37Ssh(settings, id, env, cli, sshUser) {
   if (settings.tunnelHostTemplate !== AGENT37_DEFAULTS.tunnelHostTemplate) {
     tunnel.push("--host", tunnelHost(settings.tunnelHostTemplate, id));
   }
+  tunnel.push(...tunnelProxyFlags(settings.proxy));
   return {
     destination: `${user}@${id}.agent37.app`,
     args: [
@@ -5204,7 +5306,7 @@ function createAgent37Provider(timing = {}) {
 var agent37Provider = createAgent37Provider();
 
 // src/core/runner-host/remote/providers/command.ts
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 
 // src/core/runner-host/remote/providers/hook.ts
 import { spawn as spawn3 } from "node:child_process";
@@ -5417,7 +5519,7 @@ var commandProvider = {
   // which only its `acquire` tells, so it starts eagerly; a slow disk warns.
   sharing: "when-sleeps-on-idle",
   // D15.2: the SHA-256 of its `acquire` argument list.
-  template: (config) => createHash4("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex"),
+  template: (config) => createHash5("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex"),
   defaults: { start: "eager", onSlowDisk: "warn" },
   replaceOnSlowDisk: true,
   validate,
@@ -5457,15 +5559,31 @@ var commandProvider = {
 import { randomBytes as randomBytes3 } from "node:crypto";
 import { existsSync as existsSync6, readFileSync as readFileSync16 } from "node:fs";
 
+// src/core/runner-host/remote/providers/proxmox/peer-text.ts
+var WITHHELD = "Proxmox's text is withheld on proxied calls";
+var WITHHELD_TASK = "{upid}";
+var CLASSES = [
+  [/already exists/i, "already exists"],
+  [/is locked/i, "is locked"],
+  [/can't lock file/i, "can't lock file"],
+  [/not running/i, "not running"]
+];
+function classOf(text2) {
+  return CLASSES.filter(([pattern]) => pattern.test(text2)).map(([, words]) => words).join("; ");
+}
+function shownPath(path) {
+  return path.replace(/\/tasks\/[^/?]+/, `/tasks/${WITHHELD_TASK}`);
+}
+
 // src/core/runner-host/remote/providers/proxmox/tls.ts
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync as readFileSync15 } from "node:fs";
 import { request as httpRequest3 } from "node:http";
-import { isIP as isIP2 } from "node:net";
+import { isIP as isIP3 } from "node:net";
 import { connect } from "node:tls";
 
 // src/core/runner-host/remote/providers/proxmox/config.ts
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 import { homedir as homedir3 } from "node:os";
 import { join as join26 } from "node:path";
 var GUEST_TYPES = ["qemu", "lxc"];
@@ -5494,6 +5612,8 @@ var KEYS3 = [
   "pveNode",
   "tokenId",
   "tokenSecretEnv",
+  "proxy",
+  "proxyEnv",
   "tls",
   "guestType",
   "template",
@@ -5516,7 +5636,7 @@ var KEYS3 = [
 ];
 var NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 var TOKEN_ID = /^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+![A-Za-z][A-Za-z0-9._-]*$/;
-var ENV_NAME2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
+var ENV_NAME3 = /^[A-Za-z_][A-Za-z0-9_]*$/;
 var SSH_USER2 = /^[A-Za-z_][A-Za-z0-9._-]{0,63}$/;
 var FINGERPRINT = /^(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$|^[0-9A-Fa-f]{64}$/;
 var HOST2 = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
@@ -5561,9 +5681,16 @@ function apiUrlProblem(config) {
     return problem;
   }
 }
+function tokenIdProblem(config) {
+  const what = 'an API token id, such as "squeal@pve!runner"';
+  if (given(config, "tokenId") === void 0 && config.proxy === false) {
+    return `"tokenId" must be ${what}; it is required with "proxy": false, since no proxy can add it`;
+  }
+  return named2(config, "tokenId", false, TOKEN_ID, what);
+}
 function tokenSecretEnvProblem(config) {
   const name2 = given(config, "tokenSecretEnv");
-  if (name2 === void 0 || plainString(name2) && ENV_NAME2.test(name2)) return null;
+  if (name2 === void 0 || plainString(name2) && ENV_NAME3.test(name2)) return null;
   return '"tokenSecretEnv" must name an environment variable, such as "PROXMOX_TOKEN_SECRET" (never the secret itself)';
 }
 function tlsProblem(config) {
@@ -5642,8 +5769,9 @@ var CHECKS2 = [
   (config) => unknownKey2(config, KEYS3),
   apiUrlProblem,
   (config) => named2(config, "pveNode", true, NAME, 'the Proxmox VE node name, such as "pve2"'),
-  (config) => named2(config, "tokenId", true, TOKEN_ID, 'an API token id, such as "squeal@pve!runner"'),
+  tokenIdProblem,
   tokenSecretEnvProblem,
+  proxyKeysProblem,
   tlsProblem,
   (config) => oneOf3(config, "guestType", GUEST_TYPES),
   templateProblem2,
@@ -5717,8 +5845,9 @@ function proxmoxSettings(config, home = homedir3()) {
   return {
     apiUrl: config.apiUrl.replace(/\/+$/, ""),
     pveNode: config.pveNode,
-    tokenId: config.tokenId,
+    ...optional("tokenId"),
     tokenSecretEnv: given(config, "tokenSecretEnv") ?? PROXMOX_DEFAULTS.tokenSecretEnv,
+    proxy: proxyChoiceOf(config),
     tls: tlsOf(given(config, "tls"), home),
     guestType,
     template: config.template,
@@ -5757,7 +5886,7 @@ function proxmoxTemplate(config) {
     sshUser: s.sshUser,
     bootstrap: s.bootstrap
   };
-  return createHash5("sha256").update(JSON.stringify(canonical)).digest("hex");
+  return createHash6("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
 
 // src/core/runner-host/remote/providers/proxmox/tls.ts
@@ -5792,12 +5921,12 @@ function sameFingerprint(a, b) {
   const right = Buffer.from(normalFingerprint(b).replace(/:/g, ""), "hex");
   return left.length === 32 && right.length === 32 && timingSafeEqual(left, right);
 }
-function tlsOptions(endpoint, trust) {
+function tlsOptions(endpoint, trust, env) {
   const base = { host: endpoint.host, port: endpoint.port };
-  const sni = isIP2(endpoint.host) === 0 ? { servername: endpoint.host } : {};
+  const sni = isIP3(endpoint.host) === 0 ? { servername: endpoint.host } : {};
   switch (trust.mode) {
     case "system":
-      return { ...base, ...sni };
+      return { ...base, ...sni, secureContext: trustedContext(env) };
     case "ca":
       return {
         ...base,
@@ -5810,27 +5939,46 @@ function tlsOptions(endpoint, trust) {
       return { ...base, ...sni, rejectUnauthorized: false };
   }
 }
-function openTrusted(endpoint, trust, timeoutMs, signal) {
+function abortError(signal) {
+  return signal?.reason instanceof Error ? signal.reason : new Error("aborted");
+}
+async function openTrusted(endpoint, trust, timeoutMs, signal, route = { proxy: null, env: process.env }) {
   signal?.throwIfAborted();
+  let tunnel;
+  if (route.proxy !== null) {
+    try {
+      tunnel = await connectThrough(route.proxy, endpoint, route.env, timeoutMs, signal);
+    } catch (error) {
+      throw signal?.aborted === true ? abortError(signal) : error;
+    }
+  }
   return new Promise((resolve6, reject) => {
-    const socket = connect(tlsOptions(endpoint, trust));
+    const socket = connect({
+      ...tlsOptions(endpoint, trust, route.env),
+      ...tunnel === void 0 ? {} : { socket: tunnel }
+    });
+    if (tunnel !== void 0) socket.once("close", () => tunnel.destroy());
     const fail = (error) => {
       cleanup();
       socket.destroy();
+      tunnel?.destroy();
       reject(error);
     };
+    const failed = (error) => fail(
+      tunnel === void 0 || error instanceof LocalError ? error : new LocalError(`${endpoint.host}:${endpoint.port}: ${safeReason(error)}`)
+    );
     const timer = setTimeout(
-      () => fail(new Error(`no TLS connection within ${timeoutMs} ms`)),
+      () => fail(new LocalError(`no TLS connection within ${timeoutMs} ms`)),
       timeoutMs
     );
-    const onAbort = () => fail(signal?.reason instanceof Error ? signal.reason : new Error("aborted"));
+    const onAbort = () => fail(abortError(signal));
     const cleanup = () => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      socket.off("error", fail);
+      socket.off("error", failed);
     };
     signal?.addEventListener("abort", onAbort, { once: true });
-    socket.once("error", fail);
+    socket.once("error", failed);
     socket.once("secureConnect", () => {
       if (trust.mode === "fingerprint") {
         const actual = socket.getPeerX509Certificate()?.fingerprint256 ?? "";
@@ -5842,10 +5990,11 @@ function openTrusted(endpoint, trust, timeoutMs, signal) {
       cleanup();
       resolve6(socket);
     });
+    if (signal?.aborted === true) onAbort();
   });
 }
-async function exchange(endpoint, trust, asked, timeoutMs, signal) {
-  const socket = await openTrusted(endpoint, trust, timeoutMs, signal);
+async function exchange(endpoint, trust, asked, timeoutMs, signal, route) {
+  const socket = await openTrusted(endpoint, trust, timeoutMs, signal, route);
   return new Promise((resolve6, reject) => {
     const sent = httpRequest3({
       method: asked.method,
@@ -5855,7 +6004,7 @@ async function exchange(endpoint, trust, asked, timeoutMs, signal) {
       // The trusted socket, never an Agent: an Agent would open its own.
       createConnection: () => socket,
       headers: {
-        Host: isIP2(endpoint.host) === 6 ? `[${endpoint.host}]:${endpoint.port}` : `${endpoint.host}:${endpoint.port}`,
+        Host: isIP3(endpoint.host) === 6 ? `[${endpoint.host}]:${endpoint.port}` : `${endpoint.host}:${endpoint.port}`,
         ...asked.headers,
         ...asked.body === void 0 ? {} : { "Content-Length": String(asked.body.length) }
       }
@@ -5872,7 +6021,7 @@ async function exchange(endpoint, trust, asked, timeoutMs, signal) {
     };
     const timer = setTimeout(() => {
       sent.destroy();
-      finish(new Error(`no answer within ${timeoutMs} ms`));
+      finish(new LocalError(`no answer within ${timeoutMs} ms`));
     }, timeoutMs);
     const onAbort = () => {
       sent.destroy();
@@ -5898,17 +6047,21 @@ async function exchange(endpoint, trust, asked, timeoutMs, signal) {
   });
 }
 var ProxmoxError = class extends Error {
-  constructor(method, path, status, reason) {
-    super(`Proxmox ${method} ${path} answered ${status}${reason === "" ? "" : `: ${reason}`}`);
+  constructor(method, path, status, reason, via) {
+    super(
+      via === void 0 ? `Proxmox ${method} ${path} answered ${status}${reason === "" ? "" : `: ${reason}`}` : `Proxmox ${method} ${path} answered ${status} through proxy ${via}; ${WITHHELD}${reason === "" ? "" : ` (${reason})`}`
+    );
     this.method = method;
     this.path = path;
     this.status = status;
     this.reason = reason;
+    this.via = via;
   }
   method;
   path;
   status;
   reason;
+  via;
 };
 function formOf(form) {
   return Object.entries(form).filter((entry) => entry[1] !== void 0).map(([key, value]) => {
@@ -5936,13 +6089,15 @@ function reasonOf(answer, body) {
 }
 function createEnvelopeCaller(options) {
   return async (method, path, form, signal) => {
-    const secret = options.secret();
+    const { endpoint, env } = options;
+    const proxy = resolveProxy(endpoint.host, endpoint.port, options.proxy ?? {}, env);
+    const { tokenId, secret } = options.credentials(proxy !== null);
     const write = method === "POST" || method === "PUT";
     const encoded = form === void 0 ? "" : formOf(form);
     const body = write ? Buffer.from(encoded) : void 0;
     const query = !write && encoded !== "" ? `?${encoded}` : "";
     const headers = {
-      Authorization: `PVEAPIToken=${options.tokenId}=${secret}`,
+      Authorization: `PVEAPIToken=${tokenId}=${secret}`,
       Accept: "application/json"
     };
     if (write) headers["Content-Type"] = "application/x-www-form-urlencoded";
@@ -5958,15 +6113,22 @@ function createEnvelopeCaller(options) {
           ...body === void 0 ? {} : { body }
         },
         options.callMs,
-        signal
+        signal,
+        { proxy, env }
       );
     } catch (error) {
       if (signal?.aborted === true || error instanceof FingerprintMismatch) throw error;
+      if (proxy !== null)
+        throw new Error(`Proxmox ${method} ${shownPath(path)}: ${safeReason(error)}`);
       const reason = redact(error instanceof Error ? error.message : String(error), secret);
       throw new Error(`Proxmox ${method} ${path}: ${reason}`);
     }
     const data = parsed(answer.body);
     if (answer.status < 200 || answer.status >= 300) {
+      if (proxy !== null) {
+        const words = classOf(reasonOf(answer, data));
+        throw new ProxmoxError(method, shownPath(path), answer.status, words, proxyName(proxy));
+      }
       throw new ProxmoxError(method, path, answer.status, redact(reasonOf(answer, data), secret));
     }
     return isRecord(data) ? data : null;
@@ -6020,6 +6182,26 @@ function delay(ms, signal) {
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
+var PLACEHOLDER_TOKEN_ID = "proxy@pve!placeholder";
+var PLACEHOLDER_SECRET = "placeholder";
+function credentialsFor(options, proxied) {
+  const name2 = options.tokenSecretEnv;
+  const value = options.env[name2];
+  if (options.tokenId === void 0 && !proxied) {
+    throw new Error(
+      'Proxmox API token: "tokenId" is not set; set it, or reach the API through a proxy that adds the token'
+    );
+  }
+  if ((value === void 0 || value === "") && !proxied) {
+    throw new Error(
+      `Proxmox API token secret: environment variable "${name2}" is not set; set it, or reach the API through a proxy that supplies it`
+    );
+  }
+  return {
+    tokenId: options.tokenId ?? PLACEHOLDER_TOKEN_ID,
+    secret: value === void 0 || value === "" ? PLACEHOLDER_SECRET : value
+  };
+}
 function createProxmoxApi(options) {
   const url = new URL(options.apiUrl);
   const endpoint = {
@@ -6029,21 +6211,22 @@ function createProxmoxApi(options) {
   const base = `${url.pathname.replace(/\/+$/, "")}${PREFIX}`;
   const poll = options.pollMs ?? { first: 500, max: 2e3, limit: 6e5 };
   const logBudgetMs = options.logBudgetMs ?? 1e4;
+  const proxied = () => {
+    try {
+      return resolveProxy(endpoint.host, endpoint.port, options.proxy ?? {}, options.env) !== null;
+    } catch {
+      return true;
+    }
+  };
+  const taskName = (upid) => proxied() ? WITHHELD_TASK : upid;
   const callEnvelope = createEnvelopeCaller({
     endpoint,
     trust: options.trust,
     base,
-    tokenId: options.tokenId,
-    secret: () => {
-      const value = options.env[options.tokenSecretEnv];
-      if (value === void 0 || value === "") {
-        throw new Error(
-          `Proxmox API token secret: environment variable "${options.tokenSecretEnv}" is not set`
-        );
-      }
-      return value;
-    },
-    callMs: options.callMs ?? 3e4
+    credentials: (proxied2) => credentialsFor(options, proxied2),
+    callMs: options.callMs ?? 3e4,
+    env: options.env,
+    ...options.proxy === void 0 ? {} : { proxy: options.proxy }
   });
   const call = async (method, path, form, signal) => {
     const body = await callEnvelope(method, path, form, signal);
@@ -6075,7 +6258,7 @@ function createProxmoxApi(options) {
       signal
     );
     if (!isRecord(data) || typeof data.status !== "string") {
-      throw new Error(`Proxmox task ${upid} answered no status`);
+      throw new Error(`Proxmox task ${taskName(upid)} answered no status`);
     }
     return {
       status: data.status,
@@ -6148,7 +6331,8 @@ function createProxmoxApi(options) {
       const status = await taskStatus(node2, upid, signal);
       if (status.status === "stopped") return status;
       if (Date.now() - started > poll.limit) {
-        throw new Error(`Proxmox task ${upid} still ${status.status} after ${poll.limit} ms`);
+        const still = proxied() ? "not stopped" : `still ${status.status}`;
+        throw new Error(`Proxmox task ${taskName(upid)} ${still} after ${poll.limit} ms`);
       }
       await delay(wait, signal);
     }
@@ -6286,7 +6470,12 @@ function createProxmoxApi(options) {
     async waitTask(node2, upid, signal) {
       const status = await until(node2, upid, signal);
       if (taskOk(status.exitstatus)) return;
-      throw new ProxmoxTaskError(upid, status.exitstatus ?? "unknown", await logTail(node2, upid));
+      const exitstatus = status.exitstatus ?? "unknown";
+      const tail = await logTail(node2, upid);
+      if (!proxied()) throw new ProxmoxTaskError(upid, exitstatus, tail);
+      const words = classOf(`${exitstatus}
+${tail.join("\n")}`);
+      throw new ProxmoxTaskError(WITHHELD_TASK, words === "" ? "failed" : words, [WITHHELD]);
     },
     async stopTask(node2, upid) {
       try {
@@ -6495,8 +6684,9 @@ function proxmoxSsh(settings, ip, knownHostsPath, env) {
 function apiOf2(settings, env, timing) {
   return createProxmoxApi({
     apiUrl: settings.apiUrl,
-    tokenId: settings.tokenId,
+    ...settings.tokenId === void 0 ? {} : { tokenId: settings.tokenId },
     tokenSecretEnv: settings.tokenSecretEnv,
+    proxy: settings.proxy,
     env,
     trust: loadTrust(settings.tls),
     pollMs: timing.taskPoll
@@ -8299,9 +8489,9 @@ var pythonInsideRoot = (entry) => {
 };
 
 // src/core/keys/observed.ts
-import { createHash as createHash6 } from "node:crypto";
-var ABSENT_LISTING = createHash6("sha1").update("\0absent").digest("hex");
-var EMPTY_LISTING = createHash6("sha1").update("\0empty").digest("hex");
+import { createHash as createHash7 } from "node:crypto";
+var ABSENT_LISTING = createHash7("sha1").update("\0absent").digest("hex");
+var EMPTY_LISTING = createHash7("sha1").update("\0empty").digest("hex");
 
 // src/core/keys/runtime-files.ts
 function normalizeRuntimePath(given2) {
