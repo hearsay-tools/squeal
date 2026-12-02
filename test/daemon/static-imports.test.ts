@@ -132,6 +132,8 @@ const DAEMON_STATIC_IMPORTS = [
   "./keep-request.js",
   "./last-use.js",
   "./lifecycle.js",
+  // Row 025-46: `runner.nice` at daemon start; node built-ins and a type module only.
+  "./low-priority.js",
   "./notes.js",
   "./open.js",
   "./paths.js",
