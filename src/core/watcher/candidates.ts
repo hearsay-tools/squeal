@@ -45,6 +45,8 @@ export interface ReconcileCandidates {
   readonly linkedDirs: ReadonlyMap<RelativePath, AbsolutePath>;
   /** Every symlinked directory among the candidates, observed or not, with its target's realpath. */
   readonly links: ReadonlyMap<RelativePath, AbsolutePath>;
+  /** Regular files with `nlink > 1`, path to inode, recorded from the pass's own `lstat`. */
+  readonly hardLinked: ReadonlyMap<RelativePath, number>;
 }
 
 /**
@@ -216,7 +218,8 @@ export async function candidatesForReconcile(
   const all = new Set<RelativePath>([...statusPaths, ...ctx.trackedPaths(), ...ctx.extraFiles]);
   const paths = [...all].filter((rel) => !isGitMetadata(rel));
   const symlinks = new Set<RelativePath>();
-  const stats = await statReconcilePaths(ctx, chunks, nested, paths, symlinks);
+  const hardLinked = new Map<RelativePath, number>();
+  const stats = await statReconcilePaths(ctx, chunks, nested, paths, symlinks, hardLinked);
   if (stats === null) return emptyReconcile();
 
   const out = new Map<RelativePath, FileStat | null>();
@@ -231,16 +234,18 @@ export async function candidatesForReconcile(
   if (chunks.stopped) return emptyReconcile();
   const linkedFiles = await filesUnderLinksChunked(ctx, chunks, nested, linkedDirs.keys());
   if (linkedFiles === null) return emptyReconcile();
-  if (!(await statAllInto(chunks, ctx.root, linkedFiles, out))) return emptyReconcile();
-  return { paths: sortCandidates(out), linkedDirs, links };
+  if (!(await statAllInto(chunks, ctx.root, linkedFiles, out, hardLinked))) return emptyReconcile();
+  return { paths: sortCandidates(out), linkedDirs, links, hardLinked };
 }
 
 function classifyReconcileStat(
   rel: RelativePath,
   st: Stats | null,
   symlinks: Set<RelativePath>,
+  hardLinked: Map<RelativePath, number>,
 ): FileStat | null {
   if (st?.isSymbolicLink()) symlinks.add(rel);
+  else if (st?.isFile() && st.nlink > 1) hardLinked.set(rel, st.ino);
   return st && !st.isDirectory() ? toFileStat(st) : null;
 }
 
@@ -250,6 +255,7 @@ async function statReconcilePaths(
   nested: NestedRepoMemo,
   paths: readonly RelativePath[],
   symlinks: Set<RelativePath>,
+  hardLinked: Map<RelativePath, number>,
 ): Promise<(FileStat | null | undefined)[] | null> {
   const stats = new Array<FileStat | null | undefined>(paths.length);
   let i = 0;
@@ -266,7 +272,7 @@ async function statReconcilePaths(
       inside = await nested.isInsideAsync(probe as RelativePath);
       if (inside === null) return null;
     }
-    stats[i] = inside ? undefined : classifyReconcileStat(rel, st, symlinks);
+    stats[i] = inside ? undefined : classifyReconcileStat(rel, st, symlinks, hardLinked);
     if (chunks.fellBack) {
       i += 1;
       break;
@@ -274,7 +280,14 @@ async function statReconcilePaths(
   }
   if (i < paths.length) {
     if (chunks.stopped) return null;
-    const rest = await statReconcileAsync(ctx, chunks, nested, paths.slice(i), symlinks);
+    const rest = await statReconcileAsync(
+      ctx,
+      chunks,
+      nested,
+      paths.slice(i),
+      symlinks,
+      hardLinked,
+    );
     if (rest === null) return null;
     for (let j = 0; j < rest.length; j++) stats[i + j] = rest[j];
   }
@@ -287,6 +300,7 @@ async function statReconcileAsync(
   nested: NestedRepoMemo,
   paths: readonly RelativePath[],
   symlinks: Set<RelativePath>,
+  hardLinked: Map<RelativePath, number>,
 ): Promise<(FileStat | null | undefined)[] | null> {
   const stats = await mapConcurrent(paths, async (rel) => {
     if (chunks.stopped) return undefined;
@@ -296,7 +310,7 @@ async function statReconcileAsync(
       const inside = await nested.isInsideAsync(probe);
       if (inside === null || inside) return undefined;
     }
-    return classifyReconcileStat(rel, st, symlinks);
+    return classifyReconcileStat(rel, st, symlinks, hardLinked);
   });
   return chunks.stopped ? null : stats;
 }
@@ -465,13 +479,19 @@ async function statAllInto(
   root: AbsolutePath,
   rels: readonly RelativePath[],
   out: Map<RelativePath, FileStat | null>,
+  hardLinked?: Map<RelativePath, number>,
 ): Promise<boolean> {
   if (rels.length === 0) return !chunks.stopped;
   const stats = await chunks.statMany(rels.map((rel) => toAbsolute(root, rel)));
   if (stats === null) return false;
   for (let i = 0; i < rels.length; i++) {
+    const rel = rels[i] as RelativePath;
     const st = stats[i] ?? null;
-    out.set(rels[i] as RelativePath, st && !st.isDirectory() ? toFileStat(st) : null);
+    out.set(rel, st && !st.isDirectory() ? toFileStat(st) : null);
+    if (hardLinked !== undefined) {
+      if (st?.isFile() && st.nlink > 1) hardLinked.set(rel, st.ino);
+      else hardLinked.delete(rel);
+    }
   }
   return true;
 }
@@ -481,7 +501,7 @@ function emptyHints(): HintCandidates {
 }
 
 function emptyReconcile(): ReconcileCandidates {
-  return { paths: [], linkedDirs: new Map(), links: new Map() };
+  return { paths: [], linkedDirs: new Map(), links: new Map(), hardLinked: new Map() };
 }
 
 function parentDir(rel: RelativePath): RelativePath | null {
