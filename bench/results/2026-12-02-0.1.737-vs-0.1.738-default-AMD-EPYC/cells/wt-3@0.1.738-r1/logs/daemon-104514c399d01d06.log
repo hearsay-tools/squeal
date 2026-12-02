@@ -1,0 +1,29 @@
+2026-12-02T13:09:30.250Z [36002] squeal daemon: serving /home/user/results/cells/wt-3@0.1.738-r1/work/wt1 on /home/user/results/cells/wt-3@0.1.738-r1/work/run/squeal-104514c399d01d06.sock
+2026-12-02T13:10:26.318Z [36002] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T13:10:31.343Z [36002] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 248 to 173 MiB in a 30 ms pause
+2026-12-02T13:10:41.967Z [36002] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-02T13:10:54.938Z [36002] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-02T13:11:26.279Z [36002] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-12-02T13:11:26.320Z [36002] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T13:11:29.564Z [36002] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-02T13:11:38.505Z [36002] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-02T13:11:52.595Z [36002] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-02T13:11:53.093Z [36002] squeal daemon: busy, heap in use 53 MiB over twice the last live size of 23 MiB: a last-resort GC took private memory from 209 to 166 MiB in a 46 ms pause; 26 MiB of heap in use after it
+2026-12-02T13:12:09.456Z [36002] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-02T13:12:26.280Z [36002] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-12-02T13:12:26.322Z [36002] squeal daemon: code store: last minute: 130 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T13:12:29.182Z [36002] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-02T13:12:42.784Z [36002] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-02T13:12:49.341Z [36002] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-02T13:13:03.514Z [36002] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-02T13:13:11.905Z [36002] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-02T13:13:24.826Z [36002] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-02T13:13:26.280Z [36002] squeal daemon: hook writes: 14 taken, queue wait p95 2 ms max 2 ms
+2026-12-02T13:13:26.322Z [36002] squeal daemon: code store: last minute: 115 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T13:13:31.579Z [36002] squeal daemon: promotion: 0 test files for 298 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-02T13:14:26.280Z [36002] squeal daemon: hook writes: 2 taken, queue wait p95 2 ms max 2 ms
+2026-12-02T13:14:26.322Z [36002] squeal daemon: code store: last minute: 21 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T13:15:09.403Z [36002] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-02T13:15:09.409Z [36002] squeal daemon: code store: last minute: 21 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T13:15:09.513Z [36002] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-02T13:15:09.520Z [36002] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

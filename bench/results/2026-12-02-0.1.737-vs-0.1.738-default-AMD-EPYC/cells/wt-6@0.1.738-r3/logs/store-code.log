@@ -1,0 +1,13 @@
+2026-12-02T14:36:02.489Z [318312] store process: serving /home/user/results/cells/wt-6@0.1.738-r3/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/wt-6@0.1.738-r3/work/run/squeal-code-a6eda51de40c95e6.sock
+2026-12-02T14:36:43.085Z [318312] store process: long write: code.sqlite write lock held 741 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 26 rows written
+2026-12-02T14:37:02.491Z [318312] store process: last minute: edit: 233 written, 0 failed, queue wait p50 0 ms max 69 ms, busy 1355 ms; record: 91 written, 0 failed, queue wait p50 0 ms max 69 ms, busy 4294 ms
+2026-12-02T14:38:02.490Z [318312] store process: last minute: record: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 56 ms
+2026-12-02T14:39:02.490Z [318312] store process: last minute: edit: 81 written, 0 failed, queue wait p50 0 ms max 17 ms, busy 188 ms; record: 241 written, 0 failed, queue wait p50 0 ms max 8 ms, busy 939 ms
+2026-12-02T14:40:02.489Z [318312] store process: last minute: edit: 108 written, 0 failed, queue wait p50 0 ms max 268 ms, busy 1277 ms; record: 334 written, 0 failed, queue wait p50 0 ms max 1122 ms, busy 8503 ms
+2026-12-02T14:41:02.490Z [318312] store process: last minute: edit: 116 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 246 ms; record: 388 written, 0 failed, queue wait p50 0 ms max 6 ms, busy 1321 ms
+2026-12-02T14:42:02.491Z [318312] store process: last minute: edit: 33 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 116 ms; record: 146 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 546 ms
+2026-12-02T14:43:02.491Z [318312] store process: last minute: record: 54 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 335 ms
+2026-12-02T14:44:02.491Z [318312] store process: last minute: record: 41 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 288 ms
+2026-12-02T14:45:02.492Z [318312] store process: last minute: record: 63 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 410 ms
+2026-12-02T14:45:21.926Z [318312] store process: stopping (stopped): record: 23 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 147 ms
+2026-12-02T14:45:21.958Z [318312] store process: ended (stopped)
