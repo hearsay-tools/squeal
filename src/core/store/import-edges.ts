@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
 import type { EpochMs, ProjectName, RelativePath, WorktreeId } from "../types/common.js";
 import type { CheckKey, EnvironmentHash, TestFileRef } from "../types/keys.js";
@@ -105,10 +106,62 @@ function ensureTables(conn: Connection): void {
   }
 }
 
+/** One walk's direct imports as JSON of `[path, static, dynamic]`, by path. */
+function serializeImports(imports: readonly FileImports[]): string {
+  const entries = new Map(imports.map((f) => [f.path, [f.path, f.static, f.dynamic] as const]));
+  return JSON.stringify([...entries.values()]);
+}
+
 /** One walk's direct imports as stored: deflated JSON of `[path, static, dynamic]`, by path. */
 export function encodeImports(imports: readonly FileImports[]): Uint8Array {
-  const entries = new Map(imports.map((f) => [f.path, [f.path, f.static, f.dynamic] as const]));
-  return deflateRawSync(JSON.stringify([...entries.values()]));
+  return deflateRawSync(serializeImports(imports));
+}
+
+/**
+ * Row 025-44 (waste row 1): per-connection memo of the last serialized walk
+ * stored for each test file (`project\0path`), holding only its SHA-256 hash
+ * and the `key` where its compressed `imports` blob was inserted (never the
+ * JSON or compressed bytes).
+ *
+ * Invalidated by:
+ * - a changed serialized walk (`serializeImports` hashes differently),
+ * - the referenced `(project, path, key)` row no longer existing in
+ *   `test_file_imports` (`INSERT ... SELECT` inserts 0 rows and falls back to
+ *   `deflateRawSync`),
+ * - a different `Connection` (scoped per `Connection` via `WeakMap`, freed
+ *   when the connection is collected), or
+ * - LRU eviction once the connection's map exceeds `MAX_WALK_MEMO_ENTRIES`.
+ */
+interface LastWalk {
+  readonly hash: string;
+  readonly key: CheckKey;
+}
+
+/** Per-connection cap on remembered test-file walks (covers multi-thousand-file suites). */
+export const MAX_WALK_MEMO_ENTRIES = 8_192;
+
+const lastWalkByConnection = new WeakMap<Connection, Map<string, LastWalk>>();
+
+function walkMemoFor(conn: Connection): Map<string, LastWalk> {
+  let memo = lastWalkByConnection.get(conn);
+  if (memo === undefined) {
+    memo = new Map();
+    lastWalkByConnection.set(conn, memo);
+  }
+  return memo;
+}
+
+function rememberWalk(memo: Map<string, LastWalk>, fileId: string, entry: LastWalk): void {
+  memo.delete(fileId);
+  memo.set(fileId, entry);
+  if (memo.size > MAX_WALK_MEMO_ENTRIES) {
+    const oldest = memo.keys().next().value;
+    if (oldest !== undefined) memo.delete(oldest);
+  }
+}
+
+function hashSerialized(serialized: string): string {
+  return createHash("sha256").update(serialized).digest("base64");
 }
 
 /** One cache-served closure's path list as stored: deflated JSON of unique relative paths. */
@@ -222,6 +275,49 @@ export interface ImportGraphWrite {
   readonly closurePaths?: readonly KeyedClosurePaths[];
 }
 
+function insertWalk(
+  conn: Connection,
+  memo: Map<string, LastWalk>,
+  walk: KeyedWalk,
+  now: EpochMs,
+): void {
+  const { project, path } = walk.testFile;
+  const fileId = `${project}\0${path}`;
+  const serialized = serializeImports(walk.imports);
+  const hash = hashSerialized(serialized);
+  const prev = memo.get(fileId);
+  if (prev !== undefined && prev.hash === hash && prev.key !== walk.key) {
+    const copied = conn.run(
+      `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
+       SELECT project, path, ?, ?, imports, ?
+       FROM test_file_imports
+       WHERE project = ? AND path = ? AND key = ?
+       ON CONFLICT (project, path, key) DO NOTHING`,
+      walk.key,
+      walk.environment,
+      now,
+      project,
+      path,
+      prev.key,
+    );
+    if (copied > 0) {
+      rememberWalk(memo, fileId, { hash, key: walk.key });
+      return;
+    }
+  }
+  const inserted = conn.run(
+    `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
+     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, path, key) DO NOTHING`,
+    project,
+    path,
+    walk.key,
+    walk.environment,
+    deflateRawSync(serialized),
+    now,
+  );
+  if (inserted > 0) rememberWalk(memo, fileId, { hash, key: walk.key });
+}
+
 /**
  * Stores `write`; the caller holds the transaction. One key's walk is one
  * walk, so a row stays as first written; a test file's rows at keys no
@@ -258,6 +354,7 @@ export function writeImportGraph(conn: Connection, write: ImportGraphWrite): voi
     pathsTable ??= hasClosurePathsTable(conn);
     return pathsTable;
   };
+  const memo = walkMemoFor(conn);
   for (const walk of write.walks) {
     const { project, path } = walk.testFile;
     if (
@@ -268,17 +365,10 @@ export function writeImportGraph(conn: Connection, write: ImportGraphWrite): voi
         walk.key,
       ) === null
     ) {
-      conn.run(
-        `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
-         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, path, key) DO NOTHING`,
-        project,
-        path,
-        walk.key,
-        walk.environment,
-        encodeImports(walk.imports),
-        write.now,
-      );
+      insertWalk(conn, memo, walk, write.now);
     }
+    // Always run even when this worktree's key did not change (025-44, row 12):
+    // another worktree's moved key or a removed worktree can leave orphaned rows here.
     conn.run(
       `DELETE FROM test_file_imports WHERE project = ? AND path = ? AND key <> ? AND key NOT IN (
          SELECT key FROM test_file_keys
