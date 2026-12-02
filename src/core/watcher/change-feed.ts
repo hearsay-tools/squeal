@@ -363,10 +363,19 @@ class Feed implements ChangeFeed {
     await this.rebuildSpec(status);
     const committed = await committedSince(this.root, this.passHead, head);
     const listed = [...status.paths, ...committed];
-    const { paths, linkedDirs, links } = await candidatesForReconcile(this.context(), listed);
+    const { paths, linkedDirs, links, hardLinked } = await candidatesForReconcile(
+      this.context(),
+      listed,
+    );
     if (this.closed) return;
     this.linkTargets = new Map(links);
     await this.linked?.update(linkedDirs);
+    if (this.closed) return;
+    if (this.sub?.watchFiles) {
+      const files = new Map<AbsolutePath, number>();
+      for (const [rel, ino] of hardLinked) files.set(toAbsolute(this.root, rel), ino);
+      this.sub.watchFiles(files);
+    }
     const batch = { trigger, paths: this.tempHold.filter(paths, this.trackedPaths) };
     if (!(await this.emit(batch, pass.startedAt))) return;
     this.backoff.full(pass.startedAt);

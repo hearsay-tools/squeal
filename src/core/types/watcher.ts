@@ -63,6 +63,12 @@ export interface WatchListener {
 /** A live watch. `update` replaces the spec without losing events where the backend allows it. */
 export interface WatchSubscription {
   update(spec: WatchSpec): Promise<void>;
+  /**
+   * Keeps per-file watches for paths that need one of their own (hard-linked regular files,
+   * whose external links never notify the directory watch). Maps each absolute path to the
+   * inode read by the reconciliation pass. Backends that already watch every file omit this.
+   */
+  watchFiles?(files: ReadonlyMap<AbsolutePath, number>): void;
   close(): Promise<void>;
 }
 
