@@ -32,11 +32,11 @@ import { type CatchUpFile, CatchUpRunner, catchUpRepo, catchUpSide } from "./cat
 import { groupPolicy, nodeTestGroup } from "./group-lanes-fixture.js";
 
 /*
- * Row 025-42 stop-check pin: a deferred Vitest runner shut between requests
+ * Row 025-42 (Q39 Cache): a deferred Vitest runner shut between requests
  * beside an eager node:test runner (`test/scheduler/deferred-keying-mixed.test.ts`).
- * Pins today's behaviour when CompositeGate returns a cached closure with
- * `imports` while Vitest is shut; flip only the expected values below when
- * the closure cache drops `imports` ("lean").
+ * `CompositeGate` caches closures without `imports`, so a shut Vitest never
+ * stamps a pre-edit walk onto a new key `K2`; `K1`'s walk stays, `reach`
+ * reports `A`'s walk stale, and a later Vitest-only start walks `A` afresh.
  */
 
 const CORE = "src/core.ts";
@@ -311,7 +311,9 @@ async function restartVitestOnlyAndEditNew(
   await side2.edit("watch", NEW);
   await side2.quiet();
 
-  const stateA = side2.store.knownStates.list(side2.worktreeId).find((s) => s.check.testPath === A);
+  const stateA = side2.store.knownStates
+    .list(side2.worktreeId)
+    .find((s) => s.check.testPath === A && s.check.kind === "test");
   return {
     side2,
     walkedAtStart,
@@ -326,20 +328,18 @@ async function restartVitestOnlyAndEditNew(
 }
 
 describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeout: 60_000 }, () => {
-  it("an edit refinement while Vitest is shut stores the cached walk at the new key", async () => {
+  it("an edit refinement while Vitest is shut writes no walk at the new key and keeps K1's walk", async () => {
     const { side, k1, k1Bytes, k2 } = await afterShutEdit();
 
-    // Flip to `null` (K2) and `k1Bytes` (K1) once CompositeGate drops `imports` from its cache.
-    expect(walkBytes(side.store, REF_A, k2)).toEqual(k1Bytes);
-    expect(walkBytes(side.store, REF_A, k1)).toBeNull();
+    expect(walkBytes(side.store, REF_A, k2)).toBeNull();
+    expect(walkBytes(side.store, REF_A, k1)).toEqual(k1Bytes);
   });
 
-  it("an outage-recovery retry while Vitest is shut stores the cached walk at the new key", async () => {
+  it("an outage-recovery retry while Vitest is shut writes no walk at the new key and keeps K1's walk", async () => {
     const { side, k1, k1Bytes, k2 } = await afterOutageRecovery();
 
-    // Flip to `null` (K2) and `k1Bytes` (K1) once CompositeGate drops `imports` from its cache.
-    expect(walkBytes(side.store, REF_A, k2)).toEqual(k1Bytes);
-    expect(walkBytes(side.store, REF_A, k1)).toBeNull();
+    expect(walkBytes(side.store, REF_A, k2)).toBeNull();
+    expect(walkBytes(side.store, REF_A, k1)).toEqual(k1Bytes);
   });
 
   it("reports reach stale count, direct importers and named selection after the shut edit", async () => {
@@ -349,16 +349,14 @@ describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeou
     const report = buildReport(snapshot, { paths: null, limit: null, command: "squeal", listed });
     const stale =
       report.stale === null ? null : { closures: report.stale.closures, walks: report.stale.walks };
-    // Flip to `{ closures: 0, walks: 1 }` once CompositeGate drops `imports` from its cache.
-    expect(stale).toBeNull();
+    expect(stale).toEqual({ closures: 0, walks: 1 });
 
     const direct = directImportersOf(
       side.store,
       side.worktreeId,
       new StoredWalks(),
     )(CORE).map((r) => r.path);
-    // Flip to `[]` once CompositeGate drops `imports` from its cache.
-    expect(direct).toEqual([A]);
+    expect(direct).toEqual([]);
 
     const named = selectNamedFiles(side.store, side.worktreeId, repo.main, repo.main, [CORE]);
     expect(named.files.map((r) => r.path).sort()).toEqual([D, A].sort());
@@ -389,7 +387,7 @@ describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeou
         [CORE],
       );
 
-    // With K2 row present:
+    // Before delete (K2 already has no walk under lean):
     const namedWithK2 = pick();
     const mixedEdit1WithK2 = affectedMixed(ask1);
     const mixedEdit2WithK2 = affectedMixed(ask2);
@@ -411,17 +409,16 @@ describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeou
 
     expect(namedWithoutK2).toEqual(namedWithK2);
     expect(namedWithoutK2).toEqual([D, A].sort());
-    // Mixed-runner storedAffected always returns null (node:test is listed), K2 present or deleted.
+    // Mixed-runner storedAffected always returns null (node:test is listed).
     expect(mixedEdit1WithK2).toBeNull();
     expect(mixedEdit1WithoutK2).toBeNull();
     expect(mixedEdit2WithK2).toBeNull();
     expect(mixedEdit2WithoutK2).toBeNull();
-    // On Vitest files alone, K2 present answers from the pre-edit walk; K2 absent falls back to null.
-    // Flip `vitestEdit2WithK2` to `null` once CompositeGate drops `imports` from its cache.
-    expect(vitestEdit2WithK2).toEqual({ direct: [REF_A], transitive: [] });
+    // On Vitest files alone, K2 has no walk so storedAffected falls back to null.
+    expect(vitestEdit2WithK2).toBeNull();
     expect(vitestEdit2WithoutK2).toBeNull();
 
-    // A live second edit while Vitest is shut keeps the same named selection with K2 deleted.
+    // A live second edit while Vitest is shut keeps the same named selection.
     await side.edit("watch", CORE);
     await side.rest();
     const k3 = keyOf(side.store, side.worktreeId, A);
@@ -430,33 +427,29 @@ describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeou
     expect(side.current(A)).toBe(false);
   });
 
-  it("a Vitest-only start trusts the cached pre-edit walk and misses A on an edit to a newly imported file", async () => {
+  it("a Vitest-only start walks A at the start and re-runs it, failing, after an edit to a newly imported file", async () => {
     const { repo, side, k2 } = await afterShutEdit();
     const got = await restartVitestOnlyAndEditNew(repo, side);
 
-    // Flip to: walkedAtStart=1, keyAfterStart!==k2, keyAfterEdit!==keyAfterStart,
-    // runsAfterEdit=runsAfterStart+1, outcomeA="fail" once CompositeGate drops `imports`.
-    expect(got.walkedAtStart).toBe(0);
-    expect(got.keyAfterStart).toBe(k2);
+    expect(got.walkedAtStart).toBe(1);
+    expect(got.keyAfterStart).not.toBe(k2);
     expect(got.affectedCallsOnEdit).toBe(0);
-    expect(got.keyAfterEdit).toBe(got.keyAfterStart);
-    expect(got.runsAfterEdit).toBe(got.runsAfterStart);
+    expect(got.keyAfterEdit).not.toBe(got.keyAfterStart);
+    expect(got.runsAfterEdit).toBeGreaterThan(got.runsAfterStart);
     expect(got.validityA).toBe("current");
-    expect(got.outcomeA).toBe("pass");
+    expect(got.outcomeA).toBe("fail");
   });
 
-  it("a Vitest-only start trusts the outage-recovery cached pre-edit walk and misses A on an edit to a newly imported file", async () => {
+  it("a Vitest-only start after outage recovery walks A at the start and re-runs it, failing, after an edit to a newly imported file", async () => {
     const { repo, side, k2 } = await afterOutageRecovery();
     const got = await restartVitestOnlyAndEditNew(repo, side);
 
-    // Flip to: walkedAtStart=1, keyAfterStart!==k2, keyAfterEdit!==keyAfterStart,
-    // runsAfterEdit=runsAfterStart+1, outcomeA="fail" once CompositeGate drops `imports`.
-    expect(got.walkedAtStart).toBe(0);
-    expect(got.keyAfterStart).toBe(k2);
+    expect(got.walkedAtStart).toBe(1);
+    expect(got.keyAfterStart).not.toBe(k2);
     expect(got.affectedCallsOnEdit).toBe(0);
-    expect(got.keyAfterEdit).toBe(got.keyAfterStart);
-    expect(got.runsAfterEdit).toBe(got.runsAfterStart);
+    expect(got.keyAfterEdit).not.toBe(got.keyAfterStart);
+    expect(got.runsAfterEdit).toBeGreaterThan(got.runsAfterStart);
     expect(got.validityA).toBe("current");
-    expect(got.outcomeA).toBe("pass");
+    expect(got.outcomeA).toBe("fail");
   });
 });
