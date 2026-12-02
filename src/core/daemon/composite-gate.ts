@@ -1,4 +1,5 @@
 import { testFileId } from "../keys/reverse-index.js";
+import type { KeptClosure } from "../scheduler/keying.js";
 import type { GatedRunner, RunnerGate } from "../scheduler/runner-gate.js";
 import type { ProjectName, RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
@@ -24,7 +25,14 @@ import type {
 interface MemberCache {
   environment?: readonly RunnerEnvironment[];
   testFiles?: readonly TestFileRef[];
-  readonly closures: Map<string, RunnerClosure>;
+  readonly closures: Map<string, KeptClosure>;
+}
+
+/** `closure` without `imports`; itself when it has none (row 025-42). */
+function withoutImports(closure: RunnerClosure): KeptClosure {
+  if (closure.imports === undefined) return closure;
+  const { imports: _, ...rest } = closure;
+  return rest;
 }
 
 /** A closure asked of a shut member that never answered it while open. */
@@ -91,7 +99,7 @@ export class CompositeGate {
       );
     }
     const closure = await adapter.closure(testFile);
-    closures.set(id, closure);
+    closures.set(id, withoutImports(closure));
     return closure;
   }
 
