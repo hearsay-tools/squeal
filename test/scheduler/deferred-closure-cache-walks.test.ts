@@ -27,6 +27,7 @@ import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
 import type { FileChange } from "../../src/core/types/revision.js";
 import type { FileImports, RunnerAdapter } from "../../src/core/types/runner.js";
 import type { Store } from "../../src/core/types/store.js";
+import { RUN_MISSING } from "../helpers/baseline.js";
 import { type CatchUpFile, CatchUpRunner, catchUpRepo, catchUpSide } from "./catch-up-fixture.js";
 import { groupPolicy, nodeTestGroup } from "./group-lanes-fixture.js";
 
@@ -39,6 +40,7 @@ import { groupPolicy, nodeTestGroup } from "./group-lanes-fixture.js";
  */
 
 const CORE = "src/core.ts";
+const NEW = "src/new.ts";
 const OTHER = "src/other.ts";
 const A = "test/a.test.ts";
 const B = "test/b.test.ts";
@@ -49,6 +51,11 @@ const UNIT: CheckGroup = { name: "unit", runner: "vitest", at: "commit" };
 const NODE_GROUP = nodeTestGroup("n", "edit", "nt");
 const VITEST_FILES: readonly CatchUpFile[] = [
   { path: A, ms: 10, imports: [CORE] },
+  { path: B, ms: 10, imports: [OTHER] },
+];
+/** Vitest's real graph after step 2 edits `src/core.ts` to import `src/new.ts`. */
+const VITEST_FILES_AFTER: readonly CatchUpFile[] = [
+  { path: A, ms: 10, imports: [CORE], through: [NEW] },
   { path: B, ms: 10, imports: [OTHER] },
 ];
 const OTHER_FILE: CatchUpFile = { project: "nt", path: D, ms: 10, imports: [CORE] };
@@ -63,11 +70,18 @@ const OUTAGE_REASON: NotRunReason = {
   since: "2026-12-02T12:00:00.000Z",
 };
 
-/** Direct imports matching `VITEST_FILES`, as `VitestAdapter.closure` emits them. */
+/** Direct imports matching `file`, as `VitestAdapter.closure` emits them. */
 function importsOf(file: CatchUpFile): readonly FileImports[] {
+  const through = file.through ?? [];
   return [
     { path: file.path, sha1: "test-sha1", static: [...file.imports], dynamic: [] },
-    ...file.imports.map((dep) => ({ path: dep, sha1: "dep-sha1", static: [], dynamic: [] })),
+    ...file.imports.map((dep, i) => ({
+      path: dep,
+      sha1: "dep-sha1",
+      static: i === 0 ? [...through] : [],
+      dynamic: [],
+    })),
+    ...through.map((dep) => ({ path: dep, sha1: "through-sha1", static: [], dynamic: [] })),
   ];
 }
 
@@ -170,7 +184,7 @@ const contentChange = (path: RelativePath): FileChange =>
 
 async function openMixed() {
   const files = [...VITEST_FILES, OTHER_FILE];
-  const repo = catchUpRepo(files, ["README.md"]);
+  const repo = catchUpRepo(files, ["README.md", NEW]);
   const slice = groupPolicy({ checks: [UNIT, NODE_GROUP] });
   const policy: Policy = { ...DEFAULT_POLICY, ...slice };
   // `reach/read.ts` and `selectNamedFiles` read policy from `squeal.config.json`.
@@ -237,6 +251,80 @@ async function afterShutEdit() {
   return { ...env, k2 };
 }
 
+async function afterOutageRecovery() {
+  const env = await openMixed();
+  const { side, gate, vitestCounts, k1, k1Bytes, setFailClosure } = env;
+
+  // Hold Vitest open during the edit and fail live closure with a remote planning outage:
+  // A moves to K2 and blocks with OUTAGE_REASON while K1's cached closure and K1's stored walk stay.
+  const hold = gate.hold(["vitest"]);
+  setFailClosure(OUTAGE_REASON);
+  await side.edit("watch", CORE);
+  await side.rest();
+  hold.release();
+  setFailClosure(null);
+
+  const k2 = keyOf(side.store, side.worktreeId, A);
+  expect(k2).not.toBe(k1);
+  expect(walkBytes(side.store, REF_A, k1)).toEqual(k1Bytes);
+  expect(walkBytes(side.store, REF_A, k2)).toBeNull();
+
+  // Outage recovery skips waking deferred runners, so fetchRunnerRetry hits CompositeGate's cache.
+  const before = total(vitestCounts);
+  await side.scheduler.requeueUnknown?.(healsOnRecovery);
+  await side.rest();
+  expect(total(vitestCounts), "outage recovery left Vitest shut").toBe(before);
+  return { ...env, k2 };
+}
+
+/**
+ * Starts a Vitest-only eager daemon on `repo`'s shared store after `side` closes,
+ * with Vitest's live graph reflecting that `src/core.ts` now imports `src/new.ts`,
+ * then edits `src/new.ts` (breaking `A`) through the real scheduler revision path.
+ */
+async function restartVitestOnlyAndEditNew(
+  repo: ReturnType<typeof catchUpRepo>,
+  side: ReturnType<typeof catchUpSide>,
+) {
+  await side.scheduler.close();
+  const counts = new Map<string, number>();
+  const vitestRunner = new CatchUpRunner(VITEST_FILES_AFTER);
+  const policy: Policy = { ...DEFAULT_POLICY, ...RUN_MISSING };
+  const side2 = catchUpSide(repo, repo.main, {
+    files: VITEST_FILES_AFTER,
+    hostSlots: 4,
+    policy,
+    wrapRunner: () =>
+      createCompositeRunner([
+        member(vitestRunner, "vitest", counts, { files: VITEST_FILES_AFTER }),
+      ]),
+  });
+  await side2.scheduler.start();
+  await side2.quiet();
+  const walkedAtStart = counts.get("closure") ?? 0;
+  const runsAfterStart = vitestRunner.runsOf(A).length;
+  const keyAfterStart = keyOf(side2.store, side2.worktreeId, A);
+  const affectedBeforeEdit = counts.get("affected") ?? 0;
+
+  // Editing `src/new.ts` breaks A; if A is selected and runs, A fails.
+  vitestRunner.failing.add(A);
+  await side2.edit("watch", NEW);
+  await side2.quiet();
+
+  const stateA = side2.store.knownStates.list(side2.worktreeId).find((s) => s.check.testPath === A);
+  return {
+    side2,
+    walkedAtStart,
+    runsAfterStart,
+    runsAfterEdit: vitestRunner.runsOf(A).length,
+    affectedCallsOnEdit: (counts.get("affected") ?? 0) - affectedBeforeEdit,
+    keyAfterStart,
+    keyAfterEdit: keyOf(side2.store, side2.worktreeId, A),
+    validityA: stateA?.validity,
+    outcomeA: stateA?.outcome,
+  };
+}
+
 describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeout: 60_000 }, () => {
   it("an edit refinement while Vitest is shut stores the cached walk at the new key", async () => {
     const { side, k1, k1Bytes, k2 } = await afterShutEdit();
@@ -247,27 +335,7 @@ describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeou
   });
 
   it("an outage-recovery retry while Vitest is shut stores the cached walk at the new key", async () => {
-    const { side, gate, vitestCounts, k1, k1Bytes, setFailClosure } = await openMixed();
-
-    // Hold Vitest open during the edit and fail live closure with a remote planning outage:
-    // A moves to K2 and blocks with OUTAGE_REASON while K1's cached closure and K1's stored walk stay.
-    const hold = gate.hold(["vitest"]);
-    setFailClosure(OUTAGE_REASON);
-    await side.edit("watch", CORE);
-    await side.rest();
-    hold.release();
-    setFailClosure(null);
-
-    const k2 = keyOf(side.store, side.worktreeId, A);
-    expect(k2).not.toBe(k1);
-    expect(walkBytes(side.store, REF_A, k1)).toEqual(k1Bytes);
-    expect(walkBytes(side.store, REF_A, k2)).toBeNull();
-
-    // Outage recovery skips waking deferred runners, so fetchRunnerRetry hits CompositeGate's cache.
-    const before = total(vitestCounts);
-    await side.scheduler.requeueUnknown?.(healsOnRecovery);
-    await side.rest();
-    expect(total(vitestCounts), "outage recovery left Vitest shut").toBe(before);
+    const { side, k1, k1Bytes, k2 } = await afterOutageRecovery();
 
     // Flip to `null` (K2) and `k1Bytes` (K1) once CompositeGate drops `imports` from its cache.
     expect(walkBytes(side.store, REF_A, k2)).toEqual(k1Bytes);
@@ -360,5 +428,35 @@ describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeou
     expect(k3).not.toBe(k2);
     expect(pick()).toEqual(namedWithK2);
     expect(side.current(A)).toBe(false);
+  });
+
+  it("a Vitest-only start trusts the cached pre-edit walk and misses A on an edit to a newly imported file", async () => {
+    const { repo, side, k2 } = await afterShutEdit();
+    const got = await restartVitestOnlyAndEditNew(repo, side);
+
+    // Flip to: walkedAtStart=1, keyAfterStart!==k2, keyAfterEdit!==keyAfterStart,
+    // runsAfterEdit=runsAfterStart+1, outcomeA="fail" once CompositeGate drops `imports`.
+    expect(got.walkedAtStart).toBe(0);
+    expect(got.keyAfterStart).toBe(k2);
+    expect(got.affectedCallsOnEdit).toBe(0);
+    expect(got.keyAfterEdit).toBe(got.keyAfterStart);
+    expect(got.runsAfterEdit).toBe(got.runsAfterStart);
+    expect(got.validityA).toBe("current");
+    expect(got.outcomeA).toBe("pass");
+  });
+
+  it("a Vitest-only start trusts the outage-recovery cached pre-edit walk and misses A on an edit to a newly imported file", async () => {
+    const { repo, side, k2 } = await afterOutageRecovery();
+    const got = await restartVitestOnlyAndEditNew(repo, side);
+
+    // Flip to: walkedAtStart=1, keyAfterStart!==k2, keyAfterEdit!==keyAfterStart,
+    // runsAfterEdit=runsAfterStart+1, outcomeA="fail" once CompositeGate drops `imports`.
+    expect(got.walkedAtStart).toBe(0);
+    expect(got.keyAfterStart).toBe(k2);
+    expect(got.affectedCallsOnEdit).toBe(0);
+    expect(got.keyAfterEdit).toBe(got.keyAfterStart);
+    expect(got.runsAfterEdit).toBe(got.runsAfterStart);
+    expect(got.validityA).toBe("current");
+    expect(got.outcomeA).toBe("pass");
   });
 });
