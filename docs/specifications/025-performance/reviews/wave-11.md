@@ -159,3 +159,99 @@ No new or modified test contains `vi.mock`; these daemon/scheduler tests run in 
 Keep the no-K2-write behavior and both restart regression tests. Preserve cached paths/packages/globs, one fresh caller's full imports, same-key walk bytes, every existing gate read moment, and the absence of an added yield before the cache write. Preserve source selection both with and without synced daemon readers when a peer writes a different-key closure, while leaving approved promotion deferral and stale reach reporting intact. Verify restoration on an explicit runner open.
 
 The repair should own its new selection evidence and its reader together, add the peer-writer fixture above, and run the same targeted Node 26/22.19 checks. No full local suite is needed. The next review must cover B1, the repair delta, candidate full-suite CI, and the still-pending boat.dev benchmark/heap results. No other speculative correctness blocker was found.
+
+## Re-review
+
+PASS 8b7b4aa6361977fd853783314883c2fb868f0a78
+
+0 blockers; B1 resolved; 1 nonblocking performance finding. Reviewed 2026-12-02 with `/reviewer`. This section supersedes the earlier candidate's verdict for the repaired SHA only. Scope: `d93bbe9768..8b7b4aa636`, B1's repair in `c2e6dedc21` and rebuilt bundles. The original review's other conclusions stand.
+
+### Verification
+
+The checkout was detached at exactly `8b7b4aa6361977fd853783314883c2fb868f0a78`. The tree was clean throughout candidate verification and before restoring this report. No candidate product or test file was edited. No build, local full suite or daemon control was performed.
+
+| Command | Actual result |
+| --- | --- |
+| `git fetch origin cand/0.1.739`, `git switch --detach 8b7b4aa636`, `git rev-parse HEAD` | Exact requested candidate. |
+| `pnpm install --frozen-lockfile` | Exit 0; lockfile current; pnpm 12.15.0. |
+| `pnpm run lint` | Exit 0; `Checked 4838 files in 2s. No fixes applied. Found 3 warnings. Found 2 infos.` Unchanged-file diagnostics. |
+| `pnpm run typecheck` | Exit 0; `tsrs --fast --noEmit`, no diagnostics. |
+| Node 26.13.0 targeted command below | Exit 0; `Test Files 11 passed (11)`, `Tests 77 passed (77)`, 12.21 s. |
+| Same command with `PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH` | Exit 0; `Test Files 11 passed (11)`, `Tests 77 passed (77)`, 12.23 s. SQLite experimental warnings only. |
+| External lifecycle, actual old-source compatibility and SQL-cost probes, command below | Node 26: 4 passed, 536 ms. Node 22.19: 4 passed, 587 ms. |
+
+```sh
+timeout 300 pnpm exec vitest run \
+  test/store/import-graph.test.ts \
+  test/cli/snapshot-selection-shrinks.test.ts \
+  test/scheduler/deferred-closure-cache-walks.test.ts \
+  test/daemon/composite-gate-closures.test.ts \
+  test/scheduler/import-rewalk.test.ts \
+  test/harness/work-per-call.test.ts \
+  test/verdict/read-moments.test.ts \
+  test/verdict/read-moments-run.test.ts \
+  test/verdict/read-moments-all.test.ts \
+  test/keys/key-format.test.ts \
+  test/version-sensitive.test.ts --maxWorkers=2
+```
+
+Squeal's first source-path status wait timed out while revision 8 was still being listed: 938 current passes and 543 pending among at least 1481 selected files. These broad affected results are incomplete. A later explicit changed-test wait returned:
+
+```text
+Revision: 8 · 8b7b4aa6 + 1
+Selected: test/store/import-graph.test.ts, test/cli/snapshot-selection-shrinks.test.ts, test/scheduler/deferred-closure-cache-walks.test.ts
+Named test files at revision 8: no known failures; 3 test files, each with a current result, after 1.6 s.
+Worktree: known failures 0; not current: 581 of 2600 test files (200 running, 348 queued, 33 unknown), 1307 tests (350 running, 957 queued)
+```
+
+CI command: `gh run view 46893183482 --json headSha,status,conclusion,jobs`. Last observed at 13:46 UTC: exact repaired SHA; Node 24 lint/typecheck/version-sensitive job successful, including build and bundle-drift checks; Node 26 version-sensitive successful; Node 22 shards 4/6 and 6/6 successful, with the remaining four still running. Full-suite evidence remains **unverified/pending**. The parent owns the exact-SHA boat.dev benchmark and heap remeasurement. Both remain **unverified/pending**, not correctness findings; the earlier candidate's or prototype's measurements do not verify this repair.
+
+### B1 resolution and the six requested checks
+
+**B1 is resolved, proven in the scheduler harness.** `a peer worktree's closure write while Vitest is shut leaves A selected` reproduces the original K2/Kp condition. It verifies main's paths row at K2, no K2 import walk, peer ownership of the shared closure, selection `[D, A]`, and no direct-importer promotion while shut. An explicit open produces a real walk, removes the paths row and retains `[D, A]`. This is the original discriminating reproduction, with the expected selection repaired. It remains a scheduler with stand-in runners, not a shipped-daemon/live-Vitest proof.
+
+| Requested check | Named test and assessment |
+| --- | --- |
+| Two worktrees writing at once | `two worktrees write file lists for one test file at once` in `test/store/import-graph.test.ts`: two real connections, a peer commit between the first writer's existence check and insert, distinct worktree/key rows retained, selection isolated by worktree. Pass. |
+| Command/daemon concurrency and a real walk winning | `a command and the daemon in one worktree write at once`: same-PK conflict keeps the first committed bytes and timestamp. `a real walk landing between the cache answer and the list write wins`: a second connection writes the real walk after the first connection's initial walk check; guarded insertion leaves no paths row and selection sees the new import. Pass. Production `recordImportGraph` holds `BEGIN IMMEDIATE` or a savepoint, serializing the writes; these deliberately transaction-free writer probes also test the stronger statement interleaving. |
+| Only cached walking-runner closures; no startup proof | `an open Vitest writes no paths row`, `no paths row for a node:test file`, and `no paths row for a node:test, jest, or pytest file` pass. The writer requires absent `imports`, a worktree id and `runnerOf(...) === "vitest"`. The shipped open Vitest adapter always returns `imports`, including an empty array; on the reviewed production paths absence identifies the gate's cached closure. Both existing restart tests now assert a paths row exists before restart, yet startup fetches a fresh walk and the later edit reruns A to failure. The row does not suppress startup resolution. |
+| Cleanup and a wait during cleanup | `a peer's prune keeps main's K2 paths row while main holds K2, and drops it once no worktree holds K2` passes. It exercises walk-write cleanup, including a removed worktree. `a prune during a wait gives the wait the whole list or nothing` uses a second connection between table detection and the single BLOB read: complete selection before deletion, clean miss after it, no partial list. Ordinary store-prune retention and the exact predicate differences are documented below. |
+| 0.1.737 on the same store | `a 0.1.737-shaped daemon on the same store neither reads nor breaks the table` passes, but uses current store code and old-shaped SQL. The independent probe `actual 0.1.737 store code coexists without reading or breaking closure paths` also passes on both Node versions: opens the same database using source archived from `squeal--v0.1.737`, calls that release's `recordImportGraph`, and reads using its `StoredWalks`. Old code writes its peer walk, ignores main's paths row; current code still selects main from it. This verifies actual old store code, not a running old daemon. Open/schema/connection/worktree-repository code is unchanged from that tag; no schema-version raise or destructive migration was added. |
+| Work per call and read moments | Unchanged `test/harness/work-per-call.test.ts`, all three `read-moments` files, key-format and version-sensitive pass on both Node versions. Gate code and the await-to-`closures.set` interval are unchanged by this repair. The existing key/environment reads remain in their order before the write transaction. The new fallback reads happen only after a missing walk; a new paths-table check is absent when every selected row already has a walk, pinned by `a 0.1.737-shaped store without the table selects as today, with no SQL against the table when every row has a walk`. These pins do not assert unchanged SQL counts for actual walk writes; N1 records the added work. |
+
+### Selection boundary and retention observations
+
+A source search finds only one product reader of `test_file_closure_paths`: `StoredWalks.#pathsReader`, called by `readers` after a miss in `test_file_imports` (`src/cli/stored-walks.ts:61`). Its full worktree/project/path/key predicate prevents peer-key substitution. A real walk is checked before the paths memo on every call and wins. `importers` is unchanged. `proven-walks.ts`, `stored-affected.ts`, `reach`, import-graph readers and startup read only actual walks. The new row is never offered as import edges or proof.
+
+The fallback uses raw closure paths, which can include a snapshot, resolution manifest or unresolved candidate absent from the previous cached import walk. Including A for those paths in the shut-runner/peer-overwrite case is the explicitly approved addition. Existing actual-walk encoding, insert-first-writer behavior, timestamps and pruning SQL remain unchanged. No further reader loss or moved existing state read was found in the repair.
+
+**Cleanup is write-driven, as clarified by the coordinator.** Ordinary `store.prune` and `worktrees.remove` do not delete this table. Two external probes initially expected eager deletion and failed: after store pruning removed a worktree, its `gone/k2` paths row remained; after a live worktree moved to K3, its `live/k2` row remained. This is not a blocker under the clarified requirement that rows “go with the walks”. Final probes seed a real K1 walk beside the K2 paths row and confirm that ordinary prune retains both unheld records. The expected-retention assertions pass on both Node versions.
+
+The predicates are **not exactly identical**, and the distinction matters when describing the bound:
+
+- An actual walk write prunes other keys of that same test file only when no live worktree holds the key. It keeps the key being written. Walks are shared by content key, with no owning worktree.
+- A new actual walk write drops paths rows for that same file/key, and same-file paths rows whose owning worktree no longer holds that key. It also drops every removed worktree's paths rows, even for other files.
+- A cache-path write keeps the first bytes at its own worktree/file/key, deletes older keys for that worktree/file, and globally drops removed-worktree rows. It never writes beside an already present real walk.
+
+Thus the new writer can remove paths rows **earlier** than the old walk-pruning rule: another worktree holding K2 does not protect an obsolete owner/K2 paths row; an unrelated file write can clean removed-worktree paths. With no subsequent suitable write, both an unheld walk and a paths row can remain indefinitely, including a removed worktree's never-written-again file. After an unrelated new-code walk write, removed-worktree paths can disappear while that file's old walk remains. An old-version writer does not clean the additive table at all. These are retention observations, not proof of reader loss: subsequent selections use the owning worktree's current key; a wait concurrent with cleanup is expressly allowed a whole list or a miss. The named cleanup tests and source predicates establish the intended bound for new-code writes. They do not establish eager store-prune reclamation or byte-identical lifetime between the two tables.
+
+The external probes used the candidate test's `Tree`, closure and store helpers, with absolute imports resolved outside the repository. Their config preserved the candidate's fixed-version define and cleanup setup, selected just this file, and had no project-wide include:
+
+```sh
+timeout 300 pnpm exec vitest run /tmp/squeal-wave11-prune-review.test.ts \
+  --config /tmp/squeal-wave11-prune-review.config.mts --maxWorkers=2
+```
+
+The four final names were `ordinary store prune retains both removed-worktree walks and closure paths`, `ordinary store prune retains both walks and closure paths at unheld keys`, `actual 0.1.737 store code coexists without reading or breaking closure paths`, and `real-walk batch adds one paths-table lookup and one scanning DELETE per walk`. The temporary files and archived old sources were removed after verification. No `vi.mock` was added to any changed test; the store test uses spies, so the prior missing-`MOCKED` failure is not reintroduced.
+
+### N1 · nonblocking performance finding: real walks now clean the paths table
+
+**Proven additional work; plausible runtime cost.** `src/core/store/import-edges.ts:256` memoizes a `sqlite_master` lookup per `writeImportGraph` call. Every real walk checks that memo, even if its own row already exists. Once the paths table exists, each real walk also runs the DELETE at line 331. The SQL-cost probe records **one lookup and two paths DELETEs for a two-walk batch**, not one lookup per individual walk. A single-walk batch adds one of each. The existence lookup also runs before the table has ever been created.
+
+`EXPLAIN QUERY PLAN` for the captured DELETE includes `SCAN test_file_closure_paths`. The primary key starts with worktree id, and the predicate includes a global removed-worktree alternative; this is a full-table scan rather than a bounded same-file lookup. A batch of W real walks can therefore scan the P retained paths rows W times while holding the write transaction. The cached-path write's global cleanup has a similar shape. This cost survives after the table becomes empty because the table itself stays present.
+
+This is a nonblocking performance finding, not evidence that the repair violates a latency or heap goal. No quiet-host timing was run here. The exact-SHA benchmark and heap comparison must include this repair, rather than importing the original lean prototype's savings. If measurements show material cost, size a follow-up around batching removed-worktree cleanup and indexing/bounding same-file cleanup, while retaining real-walk precedence and the existing concurrency tests. No speculative performance repair is requested as a correctness gate.
+
+### Inputs for landing
+
+No correctness repair remains from this re-review. Keep the peer-writer, startup, conflict and walk-wins tests. Preserve the separation between selection paths and proven walks, and describe cleanup as write-driven with the differences above. The parent still supplies full-suite CI for this exact SHA and the exact-build benchmark/heap results before its landing decision. This PASS does not certify those pending measurements or the incomplete broad affected-test set.
