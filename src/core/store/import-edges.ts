@@ -1,5 +1,5 @@
 import { deflateRawSync } from "node:zlib";
-import type { EpochMs, ProjectName, RelativePath } from "../types/common.js";
+import type { EpochMs, ProjectName, RelativePath, WorktreeId } from "../types/common.js";
 import type { CheckKey, EnvironmentHash, TestFileRef } from "../types/keys.js";
 import type { FileImports, RunnerClosure, RunnerEnvironment } from "../types/runner.js";
 import type { Store } from "../types/store.js";
@@ -25,6 +25,13 @@ import { connectionOf } from "./store.js";
  *   and global setup walks' imports, the environment's files and the roots
  *   its setup chains start at. Read only through a key row that names the
  *   hash, so a setup chain is as valid as the result too.
+ * - `test_file_closure_paths` (row 025-42): by worktree, test file and key,
+ *   the static closure path list (`paths`, deflated JSON) written only when
+ *   a walking runner (`vitest`) serves a cached closure without `imports`
+ *   while shut. Read only by `StoredWalks.readers` (named selection), never
+ *   as a proven walk (`provenWalks`, `storedAffected`, `reach`, `importers`).
+ *   Kept outside `IMPORT_GRAPH_TABLES` so `hasImportGraphTables` stays
+ *   unchanged for stores opened by earlier releases.
  *
  * Names apart from 0.1.415's `import_edges`, `import_targets`,
  * `environment_files`, `environment_inputs` and `worktree_environments`.
@@ -54,6 +61,21 @@ CREATE TABLE environment_walks (
 `,
 };
 
+/** Additive table for cache-served shut-runner closure paths (row 025-42). */
+export const CLOSURE_PATHS_TABLE = "test_file_closure_paths";
+
+const CLOSURE_PATHS_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS ${CLOSURE_PATHS_TABLE} (
+  worktree_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT NOT NULL,
+  paths BLOB NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, project, path, key)
+) STRICT, WITHOUT ROWID;
+`;
+
 /** Whether `conn`'s database holds every `IMPORT_GRAPH_TABLES` table. */
 export function hasImportGraphTables(conn: Connection): boolean {
   const found = conn.all(
@@ -61,6 +83,16 @@ export function hasImportGraphTables(conn: Connection): boolean {
     JSON.stringify(Object.keys(IMPORT_GRAPH_TABLES)),
   );
   return found.length === Object.keys(IMPORT_GRAPH_TABLES).length;
+}
+
+/** Whether `conn`'s database holds `test_file_closure_paths` (row 025-42). */
+export function hasClosurePathsTable(conn: Connection): boolean {
+  return (
+    conn.get(
+      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
+      CLOSURE_PATHS_TABLE,
+    ) !== null
+  );
 }
 
 /** Makes each absent `IMPORT_GRAPH_TABLES` table; called inside the writer's transaction. */
@@ -79,6 +111,11 @@ export function encodeImports(imports: readonly FileImports[]): Uint8Array {
   return deflateRawSync(JSON.stringify([...entries.values()]));
 }
 
+/** One cache-served closure's path list as stored: deflated JSON of unique relative paths. */
+export function encodePaths(paths: readonly RelativePath[]): Uint8Array {
+  return deflateRawSync(JSON.stringify([...new Set(paths)]));
+}
+
 /** What a runner part fetched beside the closures it set: its runner closures and environments. */
 export interface FetchedPart {
   readonly closures?: readonly RunnerClosure[];
@@ -88,6 +125,7 @@ export interface FetchedPart {
 /** What `recordImportGraph` reads of a scheduler's context, after the part's keys are set. */
 export interface ImportGraphSource {
   readonly store: Store;
+  readonly worktreeId?: WorktreeId;
   readonly now: () => EpochMs;
   readonly keys: {
     readonly index: {
@@ -95,24 +133,40 @@ export interface ImportGraphSource {
       key(testFile: TestFileRef): CheckKey | null;
     };
     environmentFiles(project: ProjectName): readonly RelativePath[];
+    runnerOf?(project: ProjectName): string | undefined;
   };
 }
 
 /**
  * Spec 015 D11's stored data of `fetched`, by the keys the part just set:
  * each closure's walk under its test file's key, each environment's walks
- * under its hash. In a transaction of its own, or a savepoint of the
- * caller's. A store not opened by `openStore` (a test's fake) stores none.
+ * under its hash, and (row 025-42) each walking runner's cache-served
+ * walkless closure path list under its worktree and key. In a transaction
+ * of its own, or a savepoint of the caller's. A store not opened by
+ * `openStore` (a test's fake) stores none.
  */
 export function recordImportGraph(source: ImportGraphSource, fetched: FetchedPart): void {
   const { keys } = source;
-  const walks = (fetched.closures ?? []).flatMap((closure) => {
+  const walks: KeyedWalk[] = [];
+  const closurePaths: KeyedClosurePaths[] = [];
+  for (const closure of fetched.closures ?? []) {
     const key = keys.index.key(closure.testFile);
     const environment = keys.index.environment(closure.testFile.project);
-    return key === null || environment === undefined || closure.imports === undefined
-      ? []
-      : [{ testFile: closure.testFile, key, environment, imports: closure.imports }];
-  });
+    if (key === null || environment === undefined) continue;
+    if (closure.imports !== undefined) {
+      walks.push({ testFile: closure.testFile, key, environment, imports: closure.imports });
+    } else if (
+      source.worktreeId !== undefined &&
+      keys.runnerOf?.(closure.testFile.project) === "vitest"
+    ) {
+      closurePaths.push({
+        worktreeId: source.worktreeId,
+        testFile: closure.testFile,
+        key,
+        paths: closure.paths,
+      });
+    }
+  }
   const environments = (fetched.environments ?? []).flatMap(({ project, roots, imports }) => {
     const hash = keys.index.environment(project);
     const files = keys.environmentFiles(project);
@@ -120,14 +174,19 @@ export function recordImportGraph(source: ImportGraphSource, fetched: FetchedPar
       ? []
       : [{ project, hash, files, roots: roots ?? [], imports: imports ?? [] }];
   });
-  if (walks.length === 0 && environments.length === 0) return;
+  if (walks.length === 0 && environments.length === 0 && closurePaths.length === 0) return;
   let conn: Connection;
   try {
     conn = connectionOf(source.store);
   } catch {
     return;
   }
-  const write: ImportGraphWrite = { now: source.now(), walks, environments };
+  const write: ImportGraphWrite = {
+    now: source.now(),
+    walks,
+    environments,
+    ...(closurePaths.length > 0 ? { closurePaths } : {}),
+  };
   conn.transaction(() => writeImportGraph(conn, write));
 }
 
@@ -137,6 +196,14 @@ export interface KeyedWalk {
   readonly key: CheckKey;
   readonly environment: EnvironmentHash;
   readonly imports: readonly FileImports[];
+}
+
+/** A cache-served shut-runner closure's path list, under its worktree and key (row 025-42). */
+export interface KeyedClosurePaths {
+  readonly worktreeId: WorktreeId;
+  readonly testFile: TestFileRef;
+  readonly key: CheckKey;
+  readonly paths: readonly RelativePath[];
 }
 
 /** One daemon's writes of a runner part. */
@@ -151,16 +218,21 @@ export interface ImportGraphWrite {
     readonly roots: readonly RelativePath[];
     readonly imports: readonly FileImports[];
   }[];
+  /** Row 025-42: cache-served walkless closure path lists for a walking runner while shut. */
+  readonly closurePaths?: readonly KeyedClosurePaths[];
 }
 
 /**
  * Stores `write`; the caller holds the transaction. One key's walk is one
  * walk, so a row stays as first written; a test file's rows at keys no
  * worktree holds now go, and so do the environment walks no row names
- * and no project reads now.
+ * and no project reads now. Row 025-42: a real walk replaces any closure-path
+ * row at its key and prunes rows of removed worktrees or unheld keys; a
+ * cache-served path list never inserts beside a real walk at the same key.
  */
 export function writeImportGraph(conn: Connection, write: ImportGraphWrite): void {
-  ensureTables(conn);
+  const hasWalkOrEnv = write.walks.length > 0 || write.environments.length > 0;
+  if (hasWalkOrEnv) ensureTables(conn);
   for (const env of write.environments) {
     if (
       conn.get(
@@ -181,6 +253,11 @@ export function writeImportGraph(conn: Connection, write: ImportGraphWrite): voi
       );
     }
   }
+  let pathsTable: boolean | undefined;
+  const hasPathsTable = () => {
+    pathsTable ??= hasClosurePathsTable(conn);
+    return pathsTable;
+  };
   for (const walk of write.walks) {
     const { project, path } = walk.testFile;
     if (
@@ -213,6 +290,7 @@ export function writeImportGraph(conn: Connection, write: ImportGraphWrite): voi
       project,
       path,
     );
+    if (hasPathsTable()) pruneClosurePathsAfterWalk(conn, walk.testFile, walk.key);
   }
   const read = new Set(write.environments.map((env) => `${env.project}\0${env.hash}`));
   const projects = new Set([
@@ -234,5 +312,119 @@ export function writeImportGraph(conn: Connection, write: ImportGraphWrite): voi
         environment,
       );
     }
+  }
+  const closurePaths = write.closurePaths ?? [];
+  if (closurePaths.length > 0) {
+    writeClosurePaths(
+      conn,
+      closurePaths,
+      write.now,
+      hasWalkOrEnv || hasImportGraphTables(conn),
+      hasPathsTable(),
+    );
+  }
+}
+
+/** Drops any closure-path row replaced by `key`, unheld by its worktree, or of a removed worktree. */
+function pruneClosurePathsAfterWalk(conn: Connection, testFile: TestFileRef, key: CheckKey): void {
+  conn.run(
+    `DELETE FROM ${CLOSURE_PATHS_TABLE}
+     WHERE (
+       project = ? AND path = ?
+       AND (
+         key = ?
+         OR NOT EXISTS (
+           SELECT 1 FROM test_file_keys k
+           WHERE k.worktree_id = ${CLOSURE_PATHS_TABLE}.worktree_id
+             AND k.project = ${CLOSURE_PATHS_TABLE}.project
+             AND k.path = ${CLOSURE_PATHS_TABLE}.path
+             AND k.key = ${CLOSURE_PATHS_TABLE}.key
+         )
+       )
+     ) OR worktree_id NOT IN (SELECT id FROM worktrees)`,
+    testFile.project,
+    testFile.path,
+    key,
+  );
+}
+
+/** Stores cache-served closure path lists; skips any key that already holds a real walk. */
+function writeClosurePaths(
+  conn: Connection,
+  entries: readonly KeyedClosurePaths[],
+  now: EpochMs,
+  hasWalksTable: boolean,
+  tableExists: boolean,
+): void {
+  let ensured = tableExists;
+  for (const entry of entries) {
+    const { project, path } = entry.testFile;
+    if (
+      hasWalksTable &&
+      conn.get(
+        "SELECT 1 AS found FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+        project,
+        path,
+        entry.key,
+      ) !== null
+    ) {
+      if (ensured) pruneClosurePathsAfterWalk(conn, entry.testFile, entry.key);
+      continue;
+    }
+    if (!ensured) {
+      conn.db.exec(CLOSURE_PATHS_TABLE_SQL);
+      ensured = true;
+    }
+    if (
+      conn.get(
+        `SELECT 1 AS found FROM ${CLOSURE_PATHS_TABLE}
+         WHERE worktree_id = ? AND project = ? AND path = ? AND key = ?`,
+        entry.worktreeId,
+        project,
+        path,
+        entry.key,
+      ) === null
+    ) {
+      const encoded = encodePaths(entry.paths);
+      if (hasWalksTable) {
+        conn.run(
+          `INSERT INTO ${CLOSURE_PATHS_TABLE} (worktree_id, project, path, key, paths, recorded_at)
+           SELECT ?, ?, ?, ?, ?, ?
+           WHERE NOT EXISTS (
+             SELECT 1 FROM test_file_imports WHERE project = ? AND path = ? AND key = ?
+           )
+           ON CONFLICT (worktree_id, project, path, key) DO NOTHING`,
+          entry.worktreeId,
+          project,
+          path,
+          entry.key,
+          encoded,
+          now,
+          project,
+          path,
+          entry.key,
+        );
+      } else {
+        conn.run(
+          `INSERT INTO ${CLOSURE_PATHS_TABLE} (worktree_id, project, path, key, paths, recorded_at)
+           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (worktree_id, project, path, key) DO NOTHING`,
+          entry.worktreeId,
+          project,
+          path,
+          entry.key,
+          encoded,
+          now,
+        );
+      }
+    }
+    conn.run(
+      `DELETE FROM ${CLOSURE_PATHS_TABLE}
+       WHERE (worktree_id = ? AND project = ? AND path = ? AND key <> ?)
+          OR worktree_id NOT IN (SELECT id FROM worktrees)`,
+      entry.worktreeId,
+      project,
+      path,
+      entry.key,
+    );
   }
 }

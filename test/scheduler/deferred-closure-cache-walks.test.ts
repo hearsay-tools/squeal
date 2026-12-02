@@ -18,6 +18,7 @@ import {
   graphAffected,
   type WalkEntry,
 } from "../../src/core/scheduler/stored-affected.js";
+import { hasClosurePathsTable } from "../../src/core/store/import-edges.js";
 import { connectionOf } from "../../src/core/store/store.js";
 import type { CheckGroup } from "../../src/core/types/check-groups.js";
 import type { RelativePath } from "../../src/core/types/common.js";
@@ -137,6 +138,26 @@ function walkBytes(store: Store, ref: TestFileRef, key: CheckKey): Uint8Array | 
     key,
   );
   return row === null ? null : new Uint8Array(row.imports as Uint8Array);
+}
+
+function closurePathsRow(
+  store: Store,
+  worktreeId: string,
+  ref: TestFileRef,
+  key: CheckKey,
+): RelativePath[] | null {
+  const conn = connectionOf(store);
+  if (!hasClosurePathsTable(conn)) return null;
+  const row = conn.get(
+    "SELECT paths FROM test_file_closure_paths WHERE worktree_id = ? AND project = ? AND path = ? AND key = ?",
+    worktreeId,
+    ref.project,
+    ref.path,
+    key,
+  );
+  return row === null
+    ? null
+    : (JSON.parse(inflateRawSync(row.paths as Uint8Array).toString("utf8")) as RelativePath[]);
 }
 
 function keyOf(store: Store, worktreeId: string, path: string): CheckKey {
@@ -333,6 +354,9 @@ describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeou
 
     expect(walkBytes(side.store, REF_A, k2)).toBeNull();
     expect(walkBytes(side.store, REF_A, k1)).toEqual(k1Bytes);
+    expect(closurePathsRow(side.store, side.worktreeId, REF_A, k2)?.sort()).toEqual(
+      [CORE, A].sort(),
+    );
   });
 
   it("an outage-recovery retry while Vitest is shut writes no walk at the new key and keeps K1's walk", async () => {
@@ -340,6 +364,70 @@ describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeou
 
     expect(walkBytes(side.store, REF_A, k2)).toBeNull();
     expect(walkBytes(side.store, REF_A, k1)).toEqual(k1Bytes);
+    expect(closurePathsRow(side.store, side.worktreeId, REF_A, k2)?.sort()).toEqual(
+      [CORE, A].sort(),
+    );
+  });
+
+  it("an open Vitest writes no paths row", async () => {
+    const { side } = await openMixed();
+    expect(hasClosurePathsTable(connectionOf(side.store))).toBe(false);
+  });
+
+  it("no paths row for a node:test file", async () => {
+    const { side, k2 } = await afterShutEdit();
+    const rows = connectionOf(side.store).all(
+      "SELECT worktree_id, project, path, key FROM test_file_closure_paths ORDER BY project, path",
+    );
+    expect(rows).toEqual([{ worktree_id: side.worktreeId, project: "", path: A, key: k2 }]);
+  });
+
+  it("a peer worktree's closure write while Vitest is shut leaves A selected", async () => {
+    const { repo, side, k1, k2 } = await afterShutEdit();
+    const selected = () =>
+      selectNamedFiles(side.store, side.worktreeId, repo.main, repo.main, [CORE])
+        .files.map((r) => r.path)
+        .sort();
+    expect(selected()).toEqual([D, A].sort());
+    const conn = connectionOf(side.store);
+    const first = conn.get(
+      "SELECT environment FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+      "",
+      A,
+      k1,
+    );
+    expect(first).not.toBeNull();
+
+    const peerRunner = new CatchUpRunner(VITEST_FILES);
+    const peer = catchUpSide(repo, repo.other, {
+      files: VITEST_FILES,
+      hostSlots: 4,
+      policy: { ...DEFAULT_POLICY, ...RUN_MISSING },
+      wrapRunner: () =>
+        createCompositeRunner([member(peerRunner, "vitest", new Map(), { files: VITEST_FILES })]),
+    });
+    peer.touch(CORE);
+    peer.touch(CORE);
+    await peer.scheduler.start();
+    await peer.quiet();
+
+    expect(keyOf(peer.store, peer.worktreeId, A)).not.toBe(k2);
+    expect(side.store.testFiles.get(REF_A)?.updatedBy).toBe(peer.worktreeId);
+    expect(walkBytes(side.store, REF_A, k2)).toBeNull();
+    expect(closurePathsRow(side.store, side.worktreeId, REF_A, k2)?.sort()).toEqual(
+      [CORE, A].sort(),
+    );
+    // B1: main's named selection still selects A despite the peer's closure write at Kp.
+    expect(selected()).toEqual([D, A].sort());
+    // Approved promotion deferral stays intact while Vitest is shut.
+    expect(directImportersOf(side.store, side.worktreeId, new StoredWalks())(CORE)).toEqual([]);
+
+    // Opening Vitest walks A live, replaces the paths row, and keeps [D, A] selected.
+    await side.scheduler.requestGroup("unit");
+    await side.quiet();
+    expect(selected()).toEqual([D, A].sort());
+    expect(walkBytes(side.store, REF_A, keyOf(side.store, side.worktreeId, A))).not.toBeNull();
+    expect(closurePathsRow(side.store, side.worktreeId, REF_A, k2)).toBeNull();
   });
 
   it("reports reach stale count, direct importers and named selection after the shut edit", async () => {
@@ -429,6 +517,10 @@ describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeou
 
   it("a Vitest-only start walks A at the start and re-runs it, failing, after an edit to a newly imported file", async () => {
     const { repo, side, k2 } = await afterShutEdit();
+    // Paths row stands at K2, yet provenWalks/storedAffected never treat it as a proven walk.
+    expect(closurePathsRow(side.store, side.worktreeId, REF_A, k2)?.sort()).toEqual(
+      [CORE, A].sort(),
+    );
     const got = await restartVitestOnlyAndEditNew(repo, side);
 
     expect(got.walkedAtStart).toBe(1);
@@ -442,6 +534,9 @@ describe("deferred Vitest closure cache walks while shut (row 025-42)", { timeou
 
   it("a Vitest-only start after outage recovery walks A at the start and re-runs it, failing, after an edit to a newly imported file", async () => {
     const { repo, side, k2 } = await afterOutageRecovery();
+    expect(closurePathsRow(side.store, side.worktreeId, REF_A, k2)?.sort()).toEqual(
+      [CORE, A].sort(),
+    );
     const got = await restartVitestOnlyAndEditNew(repo, side);
 
     expect(got.walkedAtStart).toBe(1);
