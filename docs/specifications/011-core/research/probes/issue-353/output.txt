@@ -1,0 +1,105 @@
+Boat command: 2026-12-02T20:38:57.968Z to 2026-12-02T20:39:10.171Z; exit 0; timedOut=False
+Home paths shortened to ~.
+
+Node v24.22.1; CPU count 4
+0.12 0.33 0.16 1/378 6656
+
+$ git init -q
+  exit=0
+$ git add .
+  exit=0
+$ git -c user.name=Probe -c user.email=probe@example.invalid commit -qm fixture
+  exit=0
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs --version
+0.1.741
+  exit=0
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs start
+Squeal daemon spawned for ~/issue-353-fixture
+
+Revision: 0
+Squeal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.
+Full-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)
+Outstanding:
+  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it
+More: `squeal status --full` adds the worktree and daemon and 1 note
+  exit=0
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs checks
+squeal.config.json has no checks key; these are the default checks.
+
+tests
+  Selects: the test files no other check selects
+  Test files now: 0
+  Runs: after each edit
+  Run it now: `squeal run tests --wait 60000`
+
+Quality gate (`squeal code --base <ref>`): coverage is off (coverage.enabled in squeal.config.json), so the gate reads no stored results and runs every test file it selects on the machine it is started on.
+
+Squeal does not cover typecheck, build or any other test suite: run those yourself.
+  exit=0
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs status --wait 10000 src/value0.mjs
+Revision: 0
+Selected: test/reader.test.mjs, test/transitive.test.mjs
+Not a listed test file: src/value0.mjs; it selects the 2 test files that read it
+Unknown (2):
+  2 never run at their inputs, nothing queued them (the baseline is lookup-only): unit: test/reader.test.mjs, unit: test/transitive.test.mjs; `squeal retry test/reader.test.mjs test/transitive.test.mjs` runs each once
+Named test files have no verdict: 2 test files without a current result at revision 0 (2 unknown): 2 never run, nothing queued them: `squeal retry test/reader.test.mjs test/transitive.test.mjs`. Worktree: known failures 0; not current: 2 of 2 test files (2 unknown)
+  exit=3
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs run tests test/reader.test.mjs test/transitive.test.mjs --wait 60000
+Selected test files of group tests completed at revision 0: no known failures; 2 test files, 2 queued by this request
+Group tests at revision 0: these paths select 2 test files; 2 queued, promoted ahead of the other queued files, which run now.
+
+Revision: 0
+Known failures: 0; all 2 test files current
+Affected checks: 4 passed (2 tests, 2 test files loaded), 0 running, 0 queued
+Full-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)
+More: `squeal status --full` adds the worktree and daemon and 1 note
+  exit=0
+CASE live: 16 source edits, neither test edited
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs status --wait 20000 src/value0.mjs
+Revision: 1 · 7c67b29b + 1, dirty
+Selected: test/reader.test.mjs, test/transitive.test.mjs
+Not a listed test file: src/value0.mjs; it selects the 2 test files that read it
+Named test files at revision 1: no known failures; 2 test files, each with a current result, after 0.3 s. Worktree: known failures 0; all 2 test files current
+  exit=0
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs stop
+Squeal daemon stopped for ~/issue-353-fixture; `squeal stop --until-start` keeps it stopped through edits and Git operations
+  exit=0
+CASE offline: source edit before explicit restart
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs start
+Squeal daemon spawned for ~/issue-353-fixture
+
+Revision: 1 · 7c67b29b + 1, dirty
+Known failures: 0; all 2 test files current
+Affected checks: 4 passed (2 tests, 2 test files loaded), 0 running, 0 queued
+Full-suite checkpoint: none completed at any revision (the counts are for revision 1; `squeal run --all` requests one)
+More: `squeal status --full` adds the worktree and daemon and 1 note
+  exit=0
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs status --wait 10000 src/value0.mjs
+Revision: 2 · 7c67b29b + 2, dirty
+Selected: test/reader.test.mjs, test/transitive.test.mjs
+Not a listed test file: src/value0.mjs; it selects the 2 test files that read it
+Stale (2):
+  2 last passed at other inputs, nothing queued them (the baseline is lookup-only): unit: test/reader.test.mjs, unit: test/transitive.test.mjs; `squeal retry test/reader.test.mjs test/transitive.test.mjs` runs each once
+Named test files have no verdict: 2 test files without a current result at revision 2 (2 stale): 2 stale, nothing queued them: `squeal retry test/reader.test.mjs test/transitive.test.mjs`. Worktree: known failures 0; not current: 2 of 2 test files (2 stale), 2 tests (2 stale)
+  exit=3
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs run tests test/reader.test.mjs test/transitive.test.mjs --wait 60000
+Selected test files of group tests completed at revision 2: 2 known failures: 2 tests; 2 test files, 2 queued by this request
+Group tests at revision 2: these paths select 2 test files; 2 queued, promoted ahead of the other queued files, which run now.
+
+Revision: 2 · 7c67b29b + 2, dirty
+Known failures: 2 (2 tests); all 2 test files current
+  FAIL  [unit] test/reader.test.mjs > all values are positive
+        false == true
+        at test/reader.test.mjs:19:46, observed at revision 2, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded just now in this worktree at revision 2, load 0.04 per CPU when it ran; no retry asked at these inputs
+  FAIL  [unit] test/transitive.test.mjs > positive
+        false == true
+        at test/transitive.test.mjs:4:31, observed at revision 2, current
+        no pass at these inputs is on record before this failure: look first at the changed files it reads; recorded just now in this worktree at revision 2, load 0.04 per CPU when it ran; no retry asked at these inputs
+Affected checks: 2 passed (2 test files loaded), 0 running, 0 queued
+Full-suite checkpoint: none completed at any revision (the counts are for revision 2; `squeal run --all` requests one)
+More: `squeal status --full` adds the worktree and daemon and 1 note
+  exit=1
+$ ~/.nvm/versions/node/v24.22.1/bin/node ~/squeal-dist/cli/squeal.mjs stop
+Squeal daemon stopped for ~/issue-353-fixture; `squeal stop --until-start` keeps it stopped through edits and Git operations
+  exit=0
