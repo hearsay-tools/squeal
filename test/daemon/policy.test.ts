@@ -350,3 +350,35 @@ describe("loadPolicy jest (spec 028 D1)", () => {
     ]);
   });
 });
+
+describe("loadPolicy watcher.legacy (spec 025 Wave 9)", () => {
+  it("defaults to absent/false and is not written into DEFAULT_POLICY for squeal init", () => {
+    expect(Object.hasOwn(DEFAULT_POLICY, "watcher")).toBe(false);
+    expect(loadPolicy(rootWith(null)).policy.watcher?.legacy).toBeUndefined();
+    expect(loadPolicy(rootWith("{}")).policy.watcher?.legacy).toBeUndefined();
+    expect(loadPolicy(rootWith('{"watcher": {}}'))).toEqual({
+      policy: { ...DEFAULT_POLICY, watcher: {} },
+      problems: [],
+    });
+  });
+
+  it("reads boolean watcher.legacy with no problems", () => {
+    expect(loadPolicy(rootWith('{"watcher": {"legacy": true}}'))).toEqual({
+      policy: { ...DEFAULT_POLICY, watcher: { legacy: true } },
+      problems: [],
+    });
+    expect(loadPolicy(rootWith('{"watcher": {"legacy": false}}'))).toEqual({
+      policy: { ...DEFAULT_POLICY, watcher: { legacy: false } },
+      problems: [],
+    });
+  });
+
+  it("reports a non-boolean watcher.legacy, a non-object watcher, or an unknown watcher key", () => {
+    const bad = loadPolicy(rootWith('{"watcher": {"legacy": "yes"}}'));
+    expect(bad.problems).toEqual(['"watcher.legacy" must be true or false, got "yes"']);
+    expect(bad.policy.watcher?.legacy).toBeUndefined();
+
+    expect(problems('{"watcher": true}')).toEqual(['"watcher" must be an object, got true']);
+    expect(problems('{"watcher": {"unknown": true}}')).toEqual(['unknown key "watcher.unknown"']);
+  });
+});

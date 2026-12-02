@@ -130,6 +130,8 @@ const SHAPE: Shape = {
   ...REMOTE_SHAPE,
   ...GATE_SHAPE,
   ...NODE_SHAPE,
+  // Spec 025 Wave 9 (row 025-38).
+  watcher: { legacy: boolean },
 };
 
 /**

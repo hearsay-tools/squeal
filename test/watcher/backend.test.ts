@@ -2,20 +2,52 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WatchHint, WatchSpec, WatchSubscription } from "../../src/core/types/watcher.js";
-import { createWatcherBackend } from "../../src/core/watcher/backend.js";
+import {
+  createWatcherBackend,
+  type WatcherBackendOptions,
+} from "../../src/core/watcher/backend.js";
 import { delay, makeRepo, waitFor } from "./helpers.js";
 
-/**
- * One contract, two backends. @parcel/watcher is the macOS backend; research
- * found it loses writes in renamed directories on Linux, so its suite runs only
- * on darwin and is skipped here on Linux.
- */
-const BACKENDS = [
-  { platform: "linux", name: "chokidar", run: true },
-  { platform: "darwin", name: "parcel", run: process.platform === "darwin" },
-] as const;
+describe("createWatcherBackend selection (spec 025 Wave 9)", () => {
+  it("selects the directory backend by default on Linux", () => {
+    expect(createWatcherBackend("linux").name).toBe("dir");
+    expect(createWatcherBackend("linux", { legacy: false }).name).toBe("dir");
+  });
 
-for (const { platform, name, run } of BACKENDS) {
+  it("the key selects chokidar on Linux", () => {
+    expect(createWatcherBackend("linux", { legacy: true }).name).toBe("chokidar");
+  });
+
+  it("the key is ignored on darwin", () => {
+    expect(createWatcherBackend("darwin").name).toBe("parcel");
+    expect(createWatcherBackend("darwin", { legacy: false }).name).toBe("parcel");
+    expect(createWatcherBackend("darwin", { legacy: true }).name).toBe("parcel");
+  });
+
+  it("selects chokidar on other platforms regardless of legacy", () => {
+    expect(createWatcherBackend("win32").name).toBe("chokidar");
+    expect(createWatcherBackend("win32", { legacy: false }).name).toBe("chokidar");
+    expect(createWatcherBackend("win32", { legacy: true }).name).toBe("chokidar");
+  });
+});
+
+/**
+ * One contract across backends: dir (Linux default), chokidar (Linux legacy),
+ * and @parcel/watcher (macOS; research found it loses writes in renamed
+ * directories on Linux, so its live suite runs only on darwin).
+ */
+const BACKENDS: readonly {
+  readonly platform: NodeJS.Platform;
+  readonly options?: WatcherBackendOptions;
+  readonly name: string;
+  readonly run: boolean;
+}[] = [
+  { platform: "linux", name: "dir", run: true },
+  { platform: "linux", options: { legacy: true }, name: "chokidar", run: true },
+  { platform: "darwin", name: "parcel", run: process.platform === "darwin" },
+];
+
+for (const { platform, options, name, run } of BACKENDS) {
   describe.runIf(run)(`${name} backend`, () => {
     let root: string;
     let cleanup: () => void;
@@ -30,7 +62,7 @@ for (const { platform, name, run } of BACKENDS) {
     });
     const seen = (rel: string) => hints.some((h) => h.path === join(root, rel));
     const start = async (watchSpec: WatchSpec) => {
-      sub = await createWatcherBackend(platform).watch(watchSpec, {
+      sub = await createWatcherBackend(platform, options).watch(watchSpec, {
         onHints: (batch) => hints.push(...batch),
         onDropped: (reason) => errors.push(new Error(reason)),
         onError: (error) => errors.push(error),
@@ -49,7 +81,7 @@ for (const { platform, name, run } of BACKENDS) {
     });
 
     it("is selected for its platform", () => {
-      expect(createWatcherBackend(platform).name).toBe(name);
+      expect(createWatcherBackend(platform, options).name).toBe(name);
     });
 
     it("reports a write after an atomic save", async () => {

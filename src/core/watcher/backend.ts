@@ -4,14 +4,28 @@ import { pathToFileURL } from "node:url";
 import type { AbsolutePath } from "../types/common.js";
 import type { WatcherBackend } from "../types/watcher.js";
 import { chokidarBackend } from "./chokidar-backend.js";
+import { dirBackend } from "./dir-backend.js";
 import { createParcelBackend, loadOwnParcel, type Parcel } from "./parcel-backend.js";
 
+export interface WatcherBackendOptions {
+  /**
+   * Temporary Linux opt-out (`watcher.legacy`): `true` keeps chokidar (one watch per file and
+   * directory). Ignored on macOS and other platforms.
+   */
+  readonly legacy?: boolean;
+}
+
 /**
- * chokidar on Linux, @parcel/watcher on macOS (spec 001 D2). Other platforms
- * get chokidar, the pure-JS backend; v1 does not test them.
+ * Directory-only backend on Linux (spec 025 Wave 9), chokidar when `legacy` is `true` or on
+ * other non-macOS platforms, and `@parcel/watcher` on macOS (spec 001 D2).
  */
-export function createWatcherBackend(platform: NodeJS.Platform): WatcherBackend {
-  return platform === "darwin" ? createParcelBackend(loadParcel) : chokidarBackend;
+export function createWatcherBackend(
+  platform: NodeJS.Platform,
+  options?: WatcherBackendOptions,
+): WatcherBackend {
+  if (platform === "darwin") return createParcelBackend(loadParcel);
+  if (platform === "linux" && options?.legacy !== true) return dirBackend;
+  return chokidarBackend;
 }
 
 /**

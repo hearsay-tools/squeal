@@ -313,6 +313,19 @@ export interface Policy {
      */
     readonly setup: string | null;
   };
+  /**
+   * Spec 025 Wave 9 (row 025-38): temporary Linux watcher opt-out, to be removed
+   * in a later release. Optional, so `DEFAULT_POLICY` and `squeal init` stay as
+   * they were.
+   */
+  readonly watcher?: {
+    /**
+     * `true` makes the daemon on Linux watch every file as well as every
+     * directory (chokidar), as releases before this one did; read when the
+     * daemon starts; ignored on macOS and other systems. Default `false`.
+     */
+    readonly legacy?: boolean;
+  };
 }
 
 /**
