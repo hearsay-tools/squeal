@@ -1,5 +1,5 @@
 import { type AddressInfo, connect, createServer as createNetServer, type Socket } from "node:net";
-import { createServer as createTlsServer } from "node:tls";
+import { createSecureContext, createServer as createTlsServer } from "node:tls";
 import { onTestFinished } from "vitest";
 
 /*
@@ -19,6 +19,8 @@ export interface ConnectSeen {
 export interface MockProxyOptions {
   /** Listen over TLS with this key and certificate: an `https:` proxy. */
   readonly tls?: { readonly key: string; readonly cert: string };
+  /** With `tls`: serve the certificate only to a client that names `localhost` in SNI. */
+  readonly sniOnly?: boolean;
   /** A target host name mapped to the address the proxy dials; `localhost` is 127.0.0.1. */
   readonly hosts?: Readonly<Record<string, string>>;
   /** `"never"`: read the `CONNECT` and stay silent; a string: write it and close. Unset: tunnel. */
@@ -76,7 +78,21 @@ export async function mockProxy(options: MockProxyOptions = {}): Promise<MockPro
   const server =
     options.tls === undefined
       ? createNetServer(accept)
-      : createTlsServer({ key: options.tls.key, cert: options.tls.cert }, accept);
+      : createTlsServer(
+          options.sniOnly === true
+            ? {
+                SNICallback: (name, done) => {
+                  if (name !== "localhost") done(new Error("no certificate for this name"));
+                  else
+                    done(
+                      null,
+                      createSecureContext({ key: options.tls?.key, cert: options.tls?.cert }),
+                    );
+                },
+              }
+            : { key: options.tls.key, cert: options.tls.cert },
+          accept,
+        );
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   onTestFinished(() => {
     for (const socket of sockets) socket.destroy();

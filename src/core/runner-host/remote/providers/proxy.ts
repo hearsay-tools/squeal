@@ -1,7 +1,12 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { connect as netConnect, type Socket } from "node:net";
-import { rootCertificates, connect as tlsConnect } from "node:tls";
+import { isIP, connect as netConnect, type Socket } from "node:net";
+import {
+  createSecureContext,
+  rootCertificates,
+  type SecureContext,
+  connect as tlsConnect,
+} from "node:tls";
 import { plainString } from "./config.js";
 
 /*
@@ -12,8 +17,8 @@ import { plainString } from "./config.js";
  * a variable named by `proxyEnv` is read at each call and fails closed,
  * and with neither `HTTPS_PROXY` applies unless `NO_PROXY` names the host.
  * An `https:` target goes through HTTP `CONNECT` over an `http:` or
- * `https:` proxy. Certificates are the system's roots plus
- * `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`. No proxy credential is ever
+ * `https:` proxy. Certificates are Node's bundled roots plus
+ * `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`, built once per pair of files. No proxy credential is ever
  * written to a log or an error, and no text a server or proxy sent either:
  * errors carry `safeReason` only and name the proxy as `host:port`.
  */
@@ -178,10 +183,12 @@ function proxyPort(proxy: URL): number {
   return proxy.port === "" ? (proxy.protocol === "https:" ? 443 : 80) : Number(proxy.port);
 }
 
-/** The certificates a TLS connection trusts: the roots, `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`. */
-export function trustedCa(env: NodeJS.ProcessEnv): string[] {
+const TRUST_FILES = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"] as const;
+
+/** The certificates a TLS connection trusts: Node's bundled roots, `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`. */
+function trustedCa(env: NodeJS.ProcessEnv): string[] {
   const ca = [...rootCertificates];
-  for (const name of ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
+  for (const name of TRUST_FILES) {
     const file = env[name];
     if (file === undefined || file === "") continue;
     try {
@@ -191,6 +198,37 @@ export function trustedCa(env: NodeJS.ProcessEnv): string[] {
     }
   }
   return ca;
+}
+
+/** One file as the trust cache keys it: its path, size and change time, or its absence. */
+function fileStamp(file: string | undefined): string {
+  if (file === undefined || file === "") return "";
+  try {
+    const stat = statSync(file);
+    return `${file}\0${stat.size}\0${stat.mtimeMs}`;
+  } catch {
+    return `${file}\0-`;
+  }
+}
+
+/** Contexts kept, one per pair of trust files; a few pairs at most in one process. */
+const CONTEXTS_KEPT = 8;
+const contexts = new Map<string, SecureContext>();
+
+/**
+ * Review 0.1.740, decision 2: the `secureContext` of `trustedCa(env)`, built
+ * once per pair of trust files (and again when either changes). Parsing
+ * some 150 root certificates on each call cost 6 to 16 ms a call.
+ */
+export function trustedContext(env: NodeJS.ProcessEnv): SecureContext {
+  const key = TRUST_FILES.map((name) => fileStamp(env[name])).join("\n");
+  let context = contexts.get(key);
+  if (context === undefined) {
+    context = createSecureContext({ ca: trustedCa(env) });
+    if (contexts.size >= CONTEXTS_KEPT) contexts.delete(contexts.keys().next().value as string);
+    contexts.set(key, context);
+  }
+  return context;
 }
 
 /**
@@ -249,7 +287,13 @@ export function connectThrough(
     createConnection: () => {
       raw =
         proxy.protocol === "https:"
-          ? tlsConnect({ host, port, ca: trustedCa(env) })
+          ? tlsConnect({
+              host,
+              port,
+              secureContext: trustedContext(env),
+              // Review 0.1.740: a proxy named by host gets its SNI, so one that picks its certificate by name answers.
+              ...(isIP(host) === 0 ? { servername: host } : {}),
+            })
           : netConnect({ host, port });
       return raw;
     },

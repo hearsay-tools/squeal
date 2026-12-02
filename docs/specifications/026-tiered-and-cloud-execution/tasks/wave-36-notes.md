@@ -24,3 +24,24 @@ Worker e591ff3d, 2026-12-02. Seam map and choices the spec did not settle, for t
 
 - `test/e2e/spec-029-proxmox.test.ts` and the spec 026 e2e files run the built bundle; no `pnpm run build` in this row, so they still exercise the old code until the coordinator builds.
 - No benchmark: the row changes the providers' transport, not the store, daemon, scheduler, hooks or delivery.
+
+## Repair wave 36.5 (review 0.1.740)
+
+**B1.** `proxmox/peer-text.ts` holds the rule: on a proxied call no text the peer sent enters an error. `createEnvelopeCaller` (`tls.ts`) turns a refusal into `ProxmoxError(method, path, status, classOf(text), via)`, where `classOf` keeps only local words (`already exists`, `is locked`, `can't lock file`, `not running`) and `via` is the proxy as `host:port`; a transport or parser failure becomes `safeReason`; a task id in the path becomes `{upid}`. `waitTask` (`api.ts`) builds `ProxmoxTaskError("{upid}", <class or "failed">, [withheld])` from the task's `exitstatus` and log, so `isRetryableRace` still sees the race. "Answered no status" and "still <status>" drop the peer's task id and status when proxied. `exchange` and `openTrusted` timeouts are `LocalError`s, so they keep their text through `safeReason`. Direct calls are unchanged. Regression: `test/runner-host/remote/providers/proxmox-inspecting-proxy.test.ts`, red before the fix on all four original cases.
+
+**Decision 2, measured.** One `nextId` call against the mock, 20 warm-up calls then 200 timed, sequential, loopback, at base `b8975524e9` (a detached worktree) and at head `a664a769ac` (host load about 4 to 5 on 16 CPUs):
+
+| Node | Trust | Base median / p90 | Head median / p90 | After the repair |
+| --- | --- | --- | --- | --- |
+| 26.13.0 | fingerprint | 1.84 / 2.41 ms | 1.94 / 2.70 ms | 1.73 / 2.14 ms |
+| 26.13.0 | insecure | 1.60 / 2.10 ms | 1.75 / 2.23 ms | 1.58 / 1.91 ms |
+| 26.13.0 | system | 1.21 / 1.43 ms | 7.00 / 8.67 ms | 1.11 / 1.51 ms |
+| 22.19.0 | fingerprint | 1.68 / 2.11 ms | 1.73 / 2.23 ms | 1.76 / 2.15 ms |
+| 22.19.0 | insecure | 1.57 / 1.68 ms | 1.58 / 1.66 ms | 1.59 / 1.75 ms |
+| 22.19.0 | system | 1.13 / 1.19 ms | 18.11 / 19.46 ms | 1.03 / 1.27 ms |
+
+(`system` against the mock's private CA ends in a verification failure, so its times are to that failure; it includes the context build, which is the cost measured.) The row made every `system` call 6 to 16 times slower: `trustedCa(env)` handed some 150 root PEMs to each connection's TLS context. `trustedContext(env)` in `providers/proxy.ts` now builds one `SecureContext` per pair of `NODE_EXTRA_CA_CERTS`/`SSL_CERT_FILE` files (keyed by path, size and change time; at most 8 kept), used by Agent37, the Proxmox `system` mode and an `https:` proxy. The failing CI test, `proxmox-machine.test.ts:195`, uses `fingerprint` trust, whose cost did not change (within 0.1 ms), so this row did not slow that test's calls; its 60 ms deadline under CI load is left as it is.
+
+**N1.** `policy.md` now says the default trust is Node's bundled roots plus the two files, not the operating system's store, and that `--use-system-ca` or `--use-openssl-ca` users set `SSL_CERT_FILE`.
+
+**SNI.** `connectThrough` sends `servername` to an `https:` proxy named by host. Test: an SNI-only proxy certificate in `proxy.test.ts`, red (`EPROTO`) without the line.
