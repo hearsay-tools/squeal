@@ -60,6 +60,10 @@ const inputs: Leaf = (v) => {
 
 const atLeastZero: Leaf = (v) => (isNumber(v) && v >= 0 ? null : "a number >= 0");
 const aboveZero: Leaf = (v) => (isNumber(v) && v > 0 ? null : "a number > 0");
+const runnerNice: Leaf = (v) =>
+  Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 19
+    ? null
+    : "an integer from 0 to 19";
 const orNull =
   (leaf: Leaf): Leaf =>
   (v) => {
@@ -97,6 +101,8 @@ const SHAPE: Shape = {
     timeoutMs: orNull(positiveInteger),
     // Spec 021 D20.4 (row 021-26).
     hostIdleMinutes: orNull(hostIdleMinutes),
+    // Spec 001 D11 (row 025-46).
+    nice: runnerNice,
   },
   nodeTest: (v) => nodeTestProjects(v, "nodeTest"),
   pytest: (v) => pytestProjects(v, "pytest"),

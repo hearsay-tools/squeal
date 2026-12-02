@@ -106,6 +106,12 @@ export interface Policy {
      * default: from the machine's total memory, one minute per 8 GiB, 2 to 10.
      */
     readonly hostIdleMinutes: number | null;
+    /**
+     * Spec 001 D11 (row 025-46): niceness, integer 0 to 19, that Squeal's test
+     * processes and the process that runs them start at; `0` runs them at the
+     * daemon's own priority. Read when the daemon starts. Default `10`.
+     */
+    readonly nice: number;
   };
   /**
    * Spec 003 D1: node:test projects, validated beside any Vitest project of
@@ -536,7 +542,13 @@ export const DEFAULT_POLICY: Policy = {
   runtimeFiles: [],
   observe: { runtimeInputs: true },
   env: { allowlist: [] },
-  runner: { tierSize: 4, backlogTierSize: 200, timeoutMs: 600_000, hostIdleMinutes: null },
+  runner: {
+    tierSize: 4,
+    backlogTierSize: 200,
+    timeoutMs: 600_000,
+    hostIdleMinutes: null,
+    nice: 10,
+  },
   nodeTest: [],
   pytest: [],
   jest: [],

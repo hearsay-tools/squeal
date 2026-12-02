@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Readable } from "node:stream";
+import { MAX_TEST_NICE, MIN_TEST_NICE, setTestNice } from "../core/daemon/low-priority.js";
 import { squealVersion } from "../core/daemon/version.js";
 import { serveRunnerHost } from "../core/runner-host/host.js";
 import { HOST_RUNNERS, type HostRunner, type RootStat } from "../core/runner-host/protocol.js";
@@ -11,7 +12,7 @@ import { hostWorkers } from "../core/runner-host/workers.js";
 import type { AbsolutePath } from "../core/types/common.js";
 import type { CliIo } from "./main.js";
 
-const USAGE = `usage: squeal runner-host <root> --runner <${HOST_RUNNERS.join("|")}> [--tree]\n`;
+const USAGE = `usage: squeal runner-host <root> --runner <${HOST_RUNNERS.join("|")}> [--tree] [--nice <0..19>]\n`;
 
 /** What tests give in place of the process's own stdio. */
 export interface RunnerHostCommandOptions {
@@ -45,6 +46,7 @@ export async function runnerHostCommand(
     io.stderr(USAGE);
     return 2;
   }
+  if (parsed.nice !== undefined) setTestNice(parsed.nice);
   let root: AbsolutePath;
   try {
     const given = resolve(io.cwd ?? process.cwd(), parsed.root);
@@ -129,13 +131,28 @@ function inRootWhileAnswering(
 
 function parse(
   args: readonly string[],
-): { root: string; runner: HostRunner; tree: boolean } | null {
+): { root: string; runner: HostRunner; tree: boolean; nice?: number } | null {
   const [root, flag, runner, ...rest] = args;
-  const tree = rest.length === 1 && rest[0] === "--tree";
   if (root === undefined || root.startsWith("-") || flag !== "--runner") return null;
-  if (rest.length > 0 && !tree) return null;
   const known = HOST_RUNNERS.find((name) => name === runner);
-  return known === undefined ? null : { root, runner: known, tree };
+  if (known === undefined) return null;
+  let tree = false;
+  let nice: number | undefined;
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i];
+    if (arg === "--tree" && !tree) {
+      tree = true;
+    } else if (arg === "--nice" && nice === undefined) {
+      const raw = rest[++i];
+      if (raw === undefined || !/^\d+$/.test(raw)) return null;
+      const value = Number(raw);
+      if (value < MIN_TEST_NICE || value > MAX_TEST_NICE) return null;
+      nice = value;
+    } else {
+      return null;
+    }
+  }
+  return { root, runner: known, tree, ...(nice === undefined ? {} : { nice }) };
 }
 
 /**

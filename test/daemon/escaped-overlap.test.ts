@@ -155,7 +155,6 @@ describe.runIf(process.platform === "linux")(
       const sweeper: RunSweeper = {
         mark: () => children.mark(),
         envFor: (lane) => children.envFor(lane),
-        carriers: (lane, since) => children.carriers(lane, since),
         async afterRun(lane, since, alone) {
           if (lane === "node-test") {
             atBarrier = true;

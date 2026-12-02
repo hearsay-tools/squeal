@@ -70,6 +70,7 @@ import {
   startTimers,
   stepDownNote,
 } from "./lifecycle.js";
+import { setTestNice, TEST_NICE } from "./low-priority.js";
 import { writeNote } from "./notes.js";
 import {
   abandon,
@@ -266,6 +267,8 @@ class Daemon {
   readonly #version = squealVersion();
   #phase: DaemonPhase = "starting";
   #policy: Policy = DEFAULT_POLICY;
+  /** Spec 001 D11 (row 025-46): `runner.nice`, read once at daemon start. */
+  #startNice = TEST_NICE;
   /**
    * D11 Capacity from the user-level config, read again at each call. The
    * daemon calls it at start and sizes its pool from that reading (001-376).
@@ -430,9 +433,13 @@ class Daemon {
 
   /** Row 011-482: the host callbacks and facts the runner assembly reads. */
   #assemblyHost(): AssemblyHost {
+    const runnerHost =
+      this.options.runnerHost === undefined
+        ? undefined
+        : { ...this.options.runnerHost, nice: this.options.runnerHost.nice ?? this.#startNice };
     return {
       opened: this.opened,
-      options: this.options,
+      options: runnerHost === undefined ? this.options : { ...this.options, runnerHost },
       version: this.#version,
       policy: () => this.#policy,
       now: this.#now,
@@ -474,6 +481,8 @@ class Daemon {
     try {
       const { policy, problems } = loadPolicy(root);
       this.#policy = this.#modePolicy(policy);
+      this.#startNice = this.#policy.runner.nice;
+      if (this.options.ownsProcess) setTestNice(this.#startNice);
       this.#notePolicyProblems(problems);
       this.#noteCommands();
       // Its problems are noted at start, as the policy's are, not at the first backlog tier.
@@ -1045,6 +1054,7 @@ class Daemon {
           note: (text) => this.#note(text),
           log: this.#log,
           storeFault: this.#storeFault,
+          nice: this.#startNice,
         });
       }
       this.#log(`serving ${root} on ${this.#socketPath}`);

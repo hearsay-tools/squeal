@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { TestFileRef } from "../types/keys.js";
 import type { RunnerAdapter, RunOptions } from "../types/runner.js";
-import { lowerWhile, runPriority } from "./low-priority.js";
 import { cutReading, HOST, type HostTable } from "./outlived.js";
 import {
   childrenOf,
@@ -37,24 +36,6 @@ export const CHILD_VARIABLE = "SQUEAL_DAEMON_CHILD";
 const ROUNDS = 3;
 /** `/proc/<pid>/stat` files read per event-loop turn. */
 const CHUNK = 64;
-/** The least time between two scans for a run's orphans (`carriers`). */
-const ORPHANS_EVERY_MS = 1_000;
-
-/**
- * What a group member's mark and age are read with (`#orphans`): `/proc`,
- * or a test's own (row 011-259).
- */
-export interface MarkSource {
-  /** `/proc/<pid>/environ`; rejects when the process is gone or another user's. */
-  environ(pid: number): Promise<string>;
-  /** Ticks since boot, the clock a member's age is read on. */
-  uptime(): number;
-}
-
-const PROC: MarkSource = {
-  environ: (pid) => readFile(`/proc/${pid}/environ`, "latin1"),
-  uptime: uptimeTicks,
-};
 
 /**
  * Finds and stops the processes a daemon's tests left behind (spec 001 D12).
@@ -84,21 +65,11 @@ export class EscapedChildren {
   readonly #born: number;
   /** The group's other members at the start, by `key`; `null` when the daemon leads no group. */
   readonly #strangers: Promise<ReadonlySet<string> | null>;
-  /** The marks of the daemon's children by `key`, each read once (`carriers`). */
-  readonly #childMarks = new Map<string, string | null | undefined>();
-  /** The daemon's `reapedFaults` at the last scan for orphans, and when it ran (`carriers`). */
-  #reaped = -1;
-  #orphansAt = 0;
-  /** What the last scan for orphans found, every lane's, by `key`, with its mark (`carriers`). */
-  #orphanMarks = new Map<string, Orphan>();
-  /** What the group's members are read with (`#orphans`). */
-  readonly #source: MarkSource;
 
-  constructor(token: string = randomUUID(), self: number = process.pid, source: MarkSource = PROC) {
+  constructor(token: string = randomUUID(), self: number = process.pid) {
     this.env = { [CHILD_VARIABLE]: token };
     this.#needle = `\0${CHILD_VARIABLE}=${token}`;
     this.#self = self;
-    this.#source = source;
     this.#born = this.mark();
     this.#strangers = strangersOf(self);
     // Read only through `#find`, which waits for it; a failed scan leaves the group alone.
@@ -160,121 +131,6 @@ export class EscapedChildren {
   async stopMarked(): Promise<StopNote | null> {
     const stopped = (await this.#stop("marked")).map(({ stopped }) => stopped);
     return describe(stopped, "a test still running when squeal stop cancelled its tier");
-  }
-
-  /**
-   * The daemon's own children, every thread's, that carry `lane`'s mark and
-   * started since `since`, for `lowerWhile` (001 D11 Priority, task 001-393):
-   * a Vitest fork worker, or a thread worker's child, from its start. Read
-   * from `/proc/<daemon>/task/<tid>/children`, a few small reads where a scan of
-   * `/proc` reads every process, so it can run every 100 ms. Also, after a
-   * child of the daemon exited, the lane's carriers in its group that its
-   * children left behind (`#orphans`, review 001-401 S1), or, when `lost`, a
-   * descendant `lowerWhile` walked that is gone (review wave-18 B1).
-   */
-  async carriers(lane: string, since: number, lost = false): Promise<ProcessEntry[]> {
-    if (process.platform !== "linux") return [];
-    // Not equal to any count read: the next scan the least interval allows runs.
-    if (lost) this.#reaped = Number.NaN;
-    const children = await this.#children(lane, since);
-    const known = new Set(children.map(key));
-    const orphans = await this.#orphans(lane, since);
-    return [...children, ...orphans.filter((entry) => !known.has(key(entry)))];
-  }
-
-  async #children(lane: string, since: number): Promise<ProcessEntry[]> {
-    const all = childrenOf(this.#self).flatMap((pid) => statOf(pid) ?? []);
-    const now = new Set(all.map(key));
-    for (const known of this.#childMarks.keys())
-      if (!now.has(known)) this.#childMarks.delete(known);
-    // Read again until it is 100 ms old: until its exec, a child shows the daemon's environ.
-    const execed = uptimeTicks() - TICKS_PER_SECOND / 10;
-    const entries = all.filter(({ start }) => start >= since);
-    const marks = await Promise.all(
-      entries.map(async (entry) => {
-        if (this.#childMarks.has(key(entry))) return this.#childMarks.get(key(entry));
-        const mark = await this.#markOf(entry.pid);
-        if (entry.start < execed) this.#childMarks.set(key(entry), mark);
-        return mark;
-      }),
-    );
-    return entries.filter((_, i) => marks[i] === lane);
-  }
-
-  /**
-   * The members of the daemon's group carrying `lane`'s mark, started since
-   * `since`, that are no children of the daemon: a child that exited before a
-   * look found it leaves its children there. Scanned from `/proc` only when
-   * a child of the daemon was reaped since the last scan, which its children's
-   * page faults, added to the daemon's `cminflt`, tell, or a lowered process
-   * was lost (`carriers`), and at most once in
-   * `ORPHANS_EVERY_MS`, whatever lane looks. A scan keeps what it found of
-   * every lane, so a lane's look between scans still gets its own (review
-   * wave-13bt S1). A member read with no mark while younger than 100 ms is
-   * read again at each look until it shows one or is 100 ms old (row
-   * 011-259). None when the daemon leads no group.
-   */
-  async #orphans(lane: string, since: number): Promise<ProcessEntry[]> {
-    const reaped = reapedFaults(this.#self);
-    if (reaped !== this.#reaped && Date.now() - this.#orphansAt >= ORPHANS_EVERY_MS) {
-      this.#reaped = reaped;
-      this.#orphansAt = Date.now();
-      await this.#scanOrphans();
-    } else await this.#readAgain();
-    const found: ProcessEntry[] = [];
-    for (const { entry, mark } of this.#orphanMarks.values())
-      if (mark === lane && entry.start >= since && statOf(entry.pid)?.start === entry.start)
-        found.push(entry);
-    return found;
-  }
-
-  /** The group's members that are no children of the daemon, each lane's, into `#orphanMarks`. */
-  async #scanOrphans(): Promise<void> {
-    const strangers = await this.#strangers.catch(() => null);
-    if (strangers === null) return;
-    const entries = await snapshot();
-    const foreign = lineOf(strangers, entries);
-    const members = entries.filter(
-      (e) =>
-        e.pgrp === this.#self &&
-        e.pid !== this.#self &&
-        e.ppid !== this.#self &&
-        !foreign.has(e.pid),
-    );
-    const execed = this.#source.uptime() - TICKS_PER_SECOND / 10;
-    const orphans = await Promise.all(
-      members.map((entry) => {
-        const known = this.#orphanMarks.get(key(entry));
-        return known === undefined || known.again
-          ? this.#readOrphan(entry, execed)
-          : { ...known, entry };
-      }),
-    );
-    this.#orphanMarks = new Map(orphans.map((orphan) => [key(orphan.entry), orphan]));
-  }
-
-  /** Between scans, the members the last read with no mark while young: each read again while it lives. */
-  async #readAgain(): Promise<void> {
-    const orphans = this.#orphanMarks;
-    const again = [...orphans.values()].filter((orphan) => orphan.again);
-    if (again.length === 0) return;
-    const execed = this.#source.uptime() - TICKS_PER_SECOND / 10;
-    const read = again.map(({ entry }) =>
-      statOf(entry.pid)?.start === entry.start
-        ? this.#readOrphan(entry, execed)
-        : { entry, mark: undefined, again: false },
-    );
-    for (const orphan of await Promise.all(read)) orphans.set(key(orphan.entry), orphan);
-  }
-
-  /**
-   * `entry`'s mark, to be read again when it reads none while the member
-   * started at `execed` or later, younger than 100 ms: a read that spans its
-   * exec reads its environ empty (row 011-259).
-   */
-  async #readOrphan(entry: ProcessEntry, execed: number): Promise<Orphan> {
-    const mark = await this.#markOf(entry.pid, this.#source);
-    return { entry, mark, again: mark === undefined && entry.start >= execed };
   }
 
   /** `scope` `null` is the exit; `"marked"`, a stop's cancel (`stopMarked`). */
@@ -370,10 +226,10 @@ export class EscapedChildren {
    * The lane whose mark `pid` carries: a lane, `null` for the bare mark,
    * `undefined` for none (another daemon's, or gone).
    */
-  async #markOf(pid: number, source: MarkSource = PROC): Promise<string | null | undefined> {
+  async #markOf(pid: number): Promise<string | null | undefined> {
     let environ: string;
     try {
-      environ = `\0${await source.environ(pid)}\0`;
+      environ = `\0${await readFile(`/proc/${pid}/environ`, "latin1")}\0`;
     } catch {
       // Gone, or another user's.
       return undefined;
@@ -396,13 +252,6 @@ interface Scope {
 /** What a stop reaches: after a run, every carrier at a stop's cancel, or `null`, the exit. */
 type Sweep = Scope | "marked" | null;
 
-/** A member of the daemon's group a scan found, with its mark; `again`, read again at the next look. */
-interface Orphan {
-  readonly entry: ProcessEntry;
-  readonly mark: string | null | undefined;
-  readonly again: boolean;
-}
-
 /** A process a stop reaches; `own`, by the mark of the run's lane. */
 interface Found {
   readonly entry: ProcessEntry;
@@ -416,7 +265,7 @@ function runsText(runs: readonly string[]): string | undefined {
 }
 
 /** What `afterEachRun` needs of `EscapedChildren`. */
-export type RunSweeper = Pick<EscapedChildren, "mark" | "afterRun" | "envFor" | "carriers">;
+export type RunSweeper = Pick<EscapedChildren, "mark" | "afterRun" | "envFor">;
 
 /** A note `afterEachRun` writes: a stop's, or one that names what it left running (row 011-245). */
 export type RunNote = Pick<StopNote, "text"> & Partial<Pick<StopNote, "stopped">>;
@@ -430,8 +279,6 @@ export type RunNote = Pick<StopNote, "text"> & Partial<Pick<StopNote, "stopped">
  * lane's mark says is whose, the bare mark and the group's orphans, is
  * stopped when the last overlapping run settles, looking back to the mark of
  * the first, and named with every overlapping run (review wave-13r B1). A
- * run's processes run at `nice` 10, a `"low"` run's at idle I/O too
- * (`lowerWhile`, `runPriority`; 001 D11 Capacity, spec 004 D2, 019 D3). A
  * runner whose runs of one lane overlap (`besideBacklog`: an edit's tier
  * beside a backlog tier, spec 011 C4 step 5 as amended, task 011-21) gives
  * each run's processes a mark
@@ -480,17 +327,12 @@ export function afterEachRun(
       }
       if (!overlapped.includes(options.runId)) overlapped.push(options.runId);
       inFlight += 1;
-      const settled = new AbortController();
-      const priority = runPriority(options.priority, at);
-      const lowering = lowerWhile(children, mark, priority, since, settled.signal);
       const reading = cutReading(CHILD_VARIABLE, table);
       try {
         const childEnv = { ...options.childEnv, ...children.envFor(mark) };
         const { beforeForce } = reading;
         return await runner.run(testFiles, { ...options, lane: at, childEnv, beforeForce });
       } finally {
-        settled.abort();
-        await lowering;
         inFlight -= 1;
         const alone = inFlight === 0 ? first : null;
         const runs = [...overlapped];
@@ -522,19 +364,6 @@ async function snapshot(): Promise<ProcessEntry[]> {
     }
   }
   return entries;
-}
-
-/**
- * `cminflt` of `/proc/<pid>/stat`: the page faults of its children it has
- * reaped, which grows with every child that exits; -1 when unreadable.
- */
-function reapedFaults(pid: number): number {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "latin1");
-    return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[8] ?? -1);
-  } catch {
-    return -1;
-  }
 }
 
 /** A process's identity across pid reuse. */

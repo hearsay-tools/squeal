@@ -1,108 +1,55 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { RunOptions, RunReport } from "../../src/core/types/runner.js";
-import { NO_TRAITS } from "../../src/core/types/runner-traits.js";
 
 /*
- * Spec 019 D3 (row 019-12): a run's processes take idle I/O (`ionice -c 3`)
- * by the run's priority, not by its lane's prefix; every run's take `nice`
- * 10 (011 C10). A run that names no priority keeps today's: `"low"` in a
- * slow lane alone (spec 004 D2). The kernel's table, the priority calls and
- * `execFile` are stood in for, so each run's carrier is one known pid.
+ * Spec 019 D3 (row 019-12) and spec 025 Wave 13 (row 025-46): a run's
+ * processes take idle I/O (`ionice -c 3`) by the run's priority, not by its
+ * lane's prefix, applied to the runner host before `run()` starts and restored
+ * after (`hostWorkers`). A run that names no priority keeps today's: `"low"`
+ * in a slow lane alone (spec 004 D2).
  */
 
-const kernel = vi.hoisted(() => ({
-  table: new Map<number, number>(),
-  niced: [] as number[],
-  idled: [] as number[],
-}));
-
-vi.mock("node:os", async (actual) => ({
-  ...(await actual<typeof import("node:os")>()),
-  getPriority: () => 0,
-  setPriority: (pid: number) => {
-    kernel.niced.push(pid);
-  },
+const calls = vi.hoisted(() => ({
+  ionice: [] as string[][],
 }));
 
 vi.mock("node:child_process", async (actual) => ({
   ...(await actual<typeof import("node:child_process")>()),
-  execFile: (_file: string, args: string[], done: (error: unknown) => void) => {
-    kernel.idled.push(...args.slice(3).map(Number));
-    done(null);
+  execFile: (
+    _file: string,
+    args: string[],
+    optsOrDone: unknown,
+    maybeDone?: (error: unknown, stdout?: string) => void,
+  ) => {
+    const done =
+      typeof optsOrDone === "function"
+        ? (optsOrDone as (error: unknown, stdout?: string) => void)
+        : maybeDone;
+    calls.ionice.push(args);
+    if (args[0] === "-p") done?.(null, "none: prio 0\n");
+    else done?.(null, "");
     return { unref: () => {} };
   },
 }));
 
-vi.mock("../../src/core/daemon/terminate.js", async (actual) => ({
-  ...(await actual<typeof import("../../src/core/daemon/terminate.js")>()),
-  childrenOf: () => [],
-  statOf: (pid: number) => {
-    const start = kernel.table.get(pid);
-    return start === undefined ? null : { pid, ppid: 1, pgrp: 1, start };
-  },
-}));
-
-const { afterEachRun } = await import("../../src/core/daemon/escaped.js");
 const { runPriority } = await import("../../src/core/daemon/low-priority.js");
+const { hostWorkers } = await import("../../src/core/runner-host/workers.js");
 
 afterEach(() => {
-  kernel.table.clear();
-  kernel.niced = [];
-  kernel.idled = [];
+  calls.ionice = [];
 });
 
-const FILE: TestFileRef = { project: "", path: "test/a.test.ts" };
-const CARRIER = 101;
-
-/** The runner `afterEachRun` wraps: each run lasts until its carrier is lowered. */
-const runner = {
-  name: "vitest",
-  adapterVersion: "1",
-  traits: NO_TRAITS,
-  invalidate: async () => ({ recreatedProjects: [] }),
-  affected: async () => ({ direct: [], transitive: [] }),
-  closure: async (testFile: TestFileRef) => ({ testFile, paths: [] }),
-  enumerate: async () => [],
-  testFiles: async () => [FILE],
-  environment: async () => [],
-  async run(testFiles: readonly TestFileRef[]): Promise<RunReport> {
-    for (let waited = 0; !kernel.niced.includes(CARRIER) && waited < 5_000; waited += 20)
-      await new Promise((r) => setTimeout(r, 20));
-    // One more look's time: an `ionice` would follow the `nice` at once.
-    await new Promise((r) => setTimeout(r, 50));
-    return {
-      end: "completed",
-      durationMs: 1,
-      completedFiles: testFiles,
-      results: [],
-      fileErrors: [],
-      failure: null,
-    };
-  },
-  close: async () => {},
+const REPORT: RunReport = {
+  end: "completed",
+  durationMs: 1,
+  completedFiles: [],
+  results: [],
+  fileErrors: [],
+  failure: null,
 };
 
-/** The daemon's children: every look finds the run's one carrier. */
-const children = {
-  mark: () => 0,
-  envFor: (mark: string) => ({ MARK: mark }),
-  afterRun: async () => null,
-  carriers: async () => [{ pid: CARRIER, ppid: 1, pgrp: 1, start: 1 }],
-};
-
-/** No process outlives a run. */
-const table = {
-  mark: () => 0,
-  list: async () => [],
-  variable: async () => null,
-  running: async () => [],
-  command: async () => "",
-};
-
-/** What a run in `lane` at `priority` did to its carrier. */
+/** What `hostWorkers` did to I/O scheduling for a run in `lane` at `priority`. */
 async function ran(lane: string, priority?: RunOptions["priority"]) {
-  kernel.table.set(CARRIER, 1);
   const options: RunOptions = {
     runId: "r",
     logDir: "/tmp/r",
@@ -110,8 +57,17 @@ async function ran(lane: string, priority?: RunOptions["priority"]) {
     lane,
     ...(priority === undefined ? {} : { priority }),
   };
-  await afterEachRun(runner, children, () => {}, table).run([FILE], options);
-  return { nice: kernel.niced.includes(CARRIER), idleIo: kernel.idled.includes(CARRIER) };
+  let idleBeforeRun = false;
+  await hostWorkers(1234)(options, async () => {
+    idleBeforeRun = calls.ionice.some(
+      (args) => args[0] === "-c" && args[1] === "3" && args[2] === "-p" && args[3] === "1234",
+    );
+    return REPORT;
+  });
+  const restoredAfterRun = calls.ionice.some(
+    (args) => args[0] === "-c" && args[1] === "0" && args[2] === "-p" && args[3] === "1234",
+  );
+  return { idleIo: idleBeforeRun, restored: restoredAfterRun };
 }
 
 describe("a run's priority (spec 019 D3, row 019-12)", () => {
@@ -127,25 +83,23 @@ describe("a run's priority (spec 019 D3, row 019-12)", () => {
     ]).toEqual(["low", "low", "normal", "normal", "normal", "normal", "low"]);
   });
 
-  describe.runIf(process.platform === "linux")("through afterEachRun", () => {
-    it("gives a low run's processes idle I/O in any lane", async () => {
-      expect(await ran("group:e2e:vitest", "low")).toEqual({ nice: true, idleIo: true });
-      kernel.niced = [];
-      kernel.idled = [];
-      expect(await ran("vitest", "low")).toEqual({ nice: true, idleIo: true });
+  describe.runIf(process.platform === "linux")("through hostWorkers", () => {
+    it("gives a low run's host idle I/O in any lane and restores it after", async () => {
+      expect(await ran("group:e2e:vitest", "low")).toEqual({ idleIo: true, restored: true });
+      calls.ionice = [];
+      expect(await ran("vitest", "low")).toEqual({ idleIo: true, restored: true });
     });
 
-    it("gives a normal run's processes nice 10 alone, in a slow lane too", async () => {
-      expect(await ran("slow:vitest", "normal")).toEqual({ nice: true, idleIo: false });
-      kernel.niced = [];
-      expect(await ran("group:e2e:vitest", "normal")).toEqual({ nice: true, idleIo: false });
+    it("leaves a normal run's I/O class alone, in a slow lane too", async () => {
+      expect(await ran("slow:vitest", "normal")).toEqual({ idleIo: false, restored: false });
+      calls.ionice = [];
+      expect(await ran("group:e2e:vitest", "normal")).toEqual({ idleIo: false, restored: false });
     });
 
     it("keeps today's for a run that names none: idle I/O in a slow lane alone", async () => {
-      expect(await ran("slow:vitest")).toEqual({ nice: true, idleIo: true });
-      kernel.niced = [];
-      kernel.idled = [];
-      expect(await ran("vitest")).toEqual({ nice: true, idleIo: false });
+      expect(await ran("slow:vitest")).toEqual({ idleIo: true, restored: true });
+      calls.ionice = [];
+      expect(await ran("vitest")).toEqual({ idleIo: false, restored: false });
     });
   });
 });

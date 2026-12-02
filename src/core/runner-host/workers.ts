@@ -1,18 +1,34 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { CHILD_VARIABLE, EscapedChildren } from "../daemon/escaped.js";
-import { lowerWhile, runPriority } from "../daemon/low-priority.js";
+import { CHILD_VARIABLE } from "../daemon/escaped.js";
+import {
+  IDLE_IO_ARGS,
+  ioClassRestoreArgs,
+  readIoClass,
+  runPriority,
+  setIoClass,
+} from "../daemon/low-priority.js";
 import { HOST } from "../daemon/outlived.js";
-import { childrenOf, exited, GRACE_MS, lifeOf, type ProcessEntry } from "../daemon/terminate.js";
+import {
+  childrenOf,
+  exited,
+  GRACE_MS,
+  lifeOf,
+  type ProcessEntry,
+  TICKS_PER_SECOND,
+  uptimeTicks,
+} from "../daemon/terminate.js";
 import type { RunOptions, RunReport } from "../types/runner.js";
 
 /*
- * Spec 021 D8 (row 021-11): what the daemon did for the workers of an
- * in-process run that they no longer reach as its children, done in the
- * host. While the run lasts, its workers run at the run's priority
- * (`lowerWhile`, 001 D11). Once it resolves, the host waits up to the grace
- * for them to be gone, as `EscapedChildren` waits for the daemon's own
- * children, so the daemon's sweep after the reply finds only what a test
- * left behind (001 D12).
+ * Spec 021 D8 (row 021-11) and spec 025 Wave 13 (row 025-46): what the host
+ * does around each run. CPU niceness is inherited from the host process itself
+ * (`spawnRunnerHost`), with no 100 ms `/proc` walk. On Linux, a `"low"` run
+ * sets the host's I/O scheduling class to `ionice -c 3` before `run()` starts
+ * so every Vitest fork and spawned test process inherits idle I/O from its
+ * first instruction, and restores the prior class once no `"low"` run is in
+ * flight. Once the run resolves, the host waits up to the grace for its marked
+ * children to be gone, so the daemon's sweep after the reply finds only what a
+ * test left behind (001 D12).
  */
 
 /** Runs `run` with its workers handled. */
@@ -31,25 +47,37 @@ function markOf(options: RunOptions): { token: string; lane: string } | null {
  * as it is, as the daemon does.
  */
 export function hostWorkers(self: number = process.pid): RunAround {
-  const children = new Map<string, EscapedChildren>();
+  let lowInFlight = 0;
+  let restoreArgs: readonly string[] | null = null;
+  let pendingIdle: Promise<void> | null = null;
   return async (options, run) => {
+    if (process.platform !== "linux") return run();
     const mark = markOf(options);
-    if (mark === null || process.platform !== "linux") return run();
-    let own = children.get(mark.token);
-    if (own === undefined) {
-      own = new EscapedChildren(mark.token, self);
-      children.set(mark.token, own);
+    const since = mark === null ? 0 : Math.max(0, uptimeTicks() - TICKS_PER_SECOND);
+    const low = runPriority(options.priority, options.lane ?? mark?.lane ?? "") === "low";
+    if (low) {
+      if (lowInFlight++ === 0) {
+        pendingIdle = (async () => {
+          const prior = ioClassRestoreArgs(await readIoClass(self));
+          if (prior !== null && (await setIoClass(self, IDLE_IO_ARGS))) {
+            restoreArgs = prior;
+          }
+        })();
+      }
+      await pendingIdle;
     }
-    const since = own.mark();
-    const settled = new AbortController();
-    const priority = runPriority(options.priority, options.lane ?? mark.lane);
-    const lowering = lowerWhile(own, mark.lane, priority, since, settled.signal);
     try {
       return await run();
     } finally {
-      settled.abort();
-      await lowering;
-      await workersGone(self, `${mark.token}:${mark.lane}`, since);
+      if (low && --lowInFlight === 0) {
+        pendingIdle = null;
+        if (restoreArgs !== null) {
+          const args = restoreArgs;
+          restoreArgs = null;
+          await setIoClass(self, args);
+        }
+      }
+      if (mark !== null) await workersGone(self, `${mark.token}:${mark.lane}`, since);
     }
   };
 }

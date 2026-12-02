@@ -1,0 +1,465 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { getPriority, tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { type RunningDaemon, startDaemon } from "../../src/core/daemon/daemon.js";
+import { EscapedChildren } from "../../src/core/daemon/escaped.js";
+import { childrenOf } from "../../src/core/daemon/terminate.js";
+import { squealVersion } from "../../src/core/daemon/version.js";
+import { runnerHostSpawnSpec, spawnRunnerHost } from "../../src/core/runner-host/channel.js";
+import { createHostedNodeTest } from "../../src/core/runner-host/process-host.js";
+import { createHostedVitest } from "../../src/core/runner-host/vitest-host.js";
+import type { AbsolutePath } from "../../src/core/types/common.js";
+import { createFixtureRepo, SLOW, waitFor } from "../daemon/helpers.js";
+import { runMissingConfig } from "../helpers/baseline.js";
+import { SOURCE_LAUNCH } from "./process-helpers.js";
+
+/** Reads the `nice` (field 19) of every thread in `/proc/<pid>/task/*\/stat`. */
+function threadNices(pid: number): number[] {
+  const tids = readdirSync(`/proc/${pid}/task`);
+  return tids.map((tid) => {
+    const stat = readFileSync(`/proc/${pid}/task/${tid}/stat`, "latin1");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return Number(fields[16]);
+  });
+}
+
+/** Runner host pids this process started for `root`. */
+function hostPidsFor(root: string): number[] {
+  return childrenOf(process.pid).filter((pid) => {
+    try {
+      const args = readFileSync(`/proc/${pid}/cmdline`, "latin1").split("\0");
+      return args.includes("runner-host") && args.includes(root);
+    } catch {
+      return false;
+    }
+  });
+}
+
+const hasIonice =
+  process.platform === "linux" && spawnSync("ionice", ["-p", String(process.pid)]).status === 0;
+
+describe("runnerHostSpawnSpec: platform start paths (025-46)", () => {
+  const launch = {
+    execPath: "/usr/local/bin/node",
+    execArgv: [],
+    cli: "/app/squeal.mjs",
+  };
+  const root = "/tmp/worktree" as AbsolutePath;
+
+  it("wraps with nice -n <delta> on macOS (darwin) and Linux", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const spec = runnerHostSpawnSpec(
+        { ...launch, nice: 10 },
+        root,
+        "vitest",
+        { PATH: "/usr/bin:/bin" },
+        { platform, currentNice: () => 0, findNice: () => "/usr/bin/nice" },
+      );
+      expect(spec.command).toBe("/usr/bin/nice");
+      expect(spec.args.slice(0, 3)).toEqual(["-n", "10", launch.execPath]);
+      expect(spec.args).toContain("runner-host");
+      expect(spec.fallbackNice).toBe(0);
+    }
+  });
+
+  it("computes relative delta on macOS when parent is already partially lowered", () => {
+    const spec = runnerHostSpawnSpec(
+      { ...launch, nice: 10 },
+      root,
+      "vitest",
+      { PATH: "/usr/bin" },
+      { platform: "darwin", currentNice: () => 4, findNice: () => "/usr/bin/nice" },
+    );
+    expect(spec.command).toBe("/usr/bin/nice");
+    expect(spec.args.slice(0, 3)).toEqual(["-n", "6", launch.execPath]);
+    expect(spec.fallbackNice).toBe(0);
+  });
+
+  it("never wraps or raises priority when parent is already at or above target nice", () => {
+    const spec = runnerHostSpawnSpec(
+      { ...launch, nice: 10 },
+      root,
+      "vitest",
+      { PATH: "/usr/bin" },
+      { platform: "darwin", currentNice: () => 12, findNice: () => "/usr/bin/nice" },
+    );
+    expect(spec.command).toBe(launch.execPath);
+    expect(spec.fallbackNice).toBe(0);
+  });
+
+  it("uses no nice wrapper and reads no priority when nice is 0 (never raises a priority)", () => {
+    for (const platform of ["darwin", "linux", "win32"] as const) {
+      let checkedNice = false;
+      let lookedUpBin = false;
+      const spec = runnerHostSpawnSpec(
+        { ...launch, nice: 0 },
+        root,
+        "vitest",
+        { PATH: "/usr/bin" },
+        {
+          platform,
+          currentNice: () => {
+            checkedNice = true;
+            return 15;
+          },
+          findNice: () => {
+            lookedUpBin = true;
+            return "/usr/bin/nice";
+          },
+        },
+      );
+      expect(checkedNice).toBe(false);
+      expect(lookedUpBin).toBe(false);
+      expect(spec.command).toBe(launch.execPath);
+      expect(spec.args).toContain("--nice");
+      expect(spec.args[spec.args.indexOf("--nice") + 1]).toBe("0");
+      expect(spec.fallbackNice).toBe(0);
+    }
+  });
+
+  it("falls back to direct spawn with fallbackNice when nice is missing on PATH", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const spec = runnerHostSpawnSpec(
+        { ...launch, nice: 10 },
+        root,
+        "vitest",
+        { PATH: "" },
+        { platform, currentNice: () => 0, findNice: () => null },
+      );
+      expect(spec.command).toBe(launch.execPath);
+      expect(spec.fallbackNice).toBe(10);
+    }
+  });
+
+  it("uses fallbackNice on win32 without looking for POSIX nice", () => {
+    let lookedUp = false;
+    const spec = runnerHostSpawnSpec(
+      { ...launch, nice: 10 },
+      root,
+      "vitest",
+      {},
+      {
+        platform: "win32",
+        currentNice: () => 0,
+        findNice: () => {
+          lookedUp = true;
+          return "/usr/bin/nice";
+        },
+      },
+    );
+    expect(lookedUp).toBe(false);
+    expect(spec.command).toBe(launch.execPath);
+    expect(spec.fallbackNice).toBe(10);
+  });
+});
+
+describe.runIf(process.platform === "linux")(
+  "spawnRunnerHost: Linux priority proofs (025-46)",
+  SLOW,
+  () => {
+    it("falls back cleanly when nice is missing from PATH", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "squeal-host-no-nice-"));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      const base = getPriority();
+      const target = base < 10 ? 10 : Math.min(19, base + 3);
+      const cli = join(dir, "host.mjs");
+      writeFileSync(
+        cli,
+        `import { getPriority } from "node:os";
+setTimeout(() => process.stdout.write(String(getPriority())), 50);
+`,
+      );
+      const channel = spawnRunnerHost(
+        { execPath: process.execPath, execArgv: [], cli, nice: target },
+        dir as AbsolutePath,
+        "vitest",
+        { PATH: "" },
+      );
+      let out = "";
+      channel.output.on("data", (chunk: string) => {
+        out += chunk;
+      });
+      expect(await channel.ended).toBe("code 0");
+      expect(Number(out)).toBe(target);
+    });
+
+    it("keeps a host at the parent's lowered priority when nice is 0 (never raises)", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "squeal-host-nice-zero-"));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      const base = getPriority();
+      const parentTarget = Math.min(19, base + 4);
+      const delta = parentTarget - base;
+      const cli = join(dir, "host.mjs");
+      writeFileSync(
+        cli,
+        `import { getPriority } from "node:os";
+process.stdout.write(String(getPriority()));
+`,
+      );
+      const parentScript = `import { spawnRunnerHost } from ${JSON.stringify(join(process.cwd(), "src/core/runner-host/channel.ts"))};
+const ch = spawnRunnerHost({ execPath: process.execPath, execArgv: [], cli: ${JSON.stringify(cli)}, nice: 0 }, ${JSON.stringify(dir)}, "vitest");
+let out = "";
+ch.output.on("data", (c) => { out += c; });
+await ch.ended;
+process.stdout.write(JSON.stringify({ parent: (await import("node:os")).getPriority(), host: Number(out) }));
+`;
+      const run = spawnSync(
+        "nice",
+        ["-n", String(delta), process.execPath, "--import", "tsx", "-e", parentScript],
+        { encoding: "utf8" },
+      );
+      expect(run.status, run.stderr).toBe(0);
+      expect(JSON.parse(run.stdout)).toEqual({ parent: parentTarget, host: parentTarget });
+    });
+
+    it("keeps every thread of host, Vitest fork, fork's child, later thread, and late fork at target nice", async () => {
+      const outDir = mkdtempSync(join(tmpdir(), "squeal-vitest-nice-"));
+      onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+      const base = getPriority();
+      const target = base < 10 ? 10 : Math.min(19, base + 3);
+      const readHelper = `const readNices = (pid) => readdirSync("/proc/" + pid + "/task").map((tid) => {
+  const s = readFileSync("/proc/" + pid + "/task/" + tid + "/stat", "latin1");
+  return Number(s.slice(s.lastIndexOf(")") + 2).split(" ")[16]);
+});`;
+      const firstFile = `import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { Worker } from "node:worker_threads";
+import { expect, it } from "vitest";
+${readHelper}
+it("records fork, later thread, and child nices", async () => {
+  const forkBefore = readNices(process.pid);
+  const w = new Worker("setTimeout(() => {}, 5000)", { eval: true });
+  await new Promise((r) => w.once("online", r));
+  const forkWithWorker = readNices(process.pid);
+  await w.terminate();
+  const childScript = 'const { readdirSync, readFileSync } = require("node:fs"); ' +
+    'const n = readdirSync("/proc/" + process.pid + "/task").map(t => Number(readFileSync("/proc/" + process.pid + "/task/" + t + "/stat", "latin1").slice(readFileSync("/proc/" + process.pid + "/task/" + t + "/stat", "latin1").lastIndexOf(")") + 2).split(" ")[16])); ' +
+    'process.stdout.write(JSON.stringify(n));';
+  const child = spawnSync(process.execPath, ["-e", childScript], { encoding: "utf8" });
+  writeFileSync(${JSON.stringify(join(outDir, "first.json"))}, JSON.stringify({
+    forkBefore,
+    forkWithWorker,
+    childNices: JSON.parse(child.stdout),
+  }));
+  expect(child.status).toBe(0);
+});
+`;
+      const lateFile = `import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { expect, it } from "vitest";
+${readHelper}
+it("records late fork nices", () => {
+  writeFileSync(${JSON.stringify(join(outDir, "late.json"))}, JSON.stringify({
+    lateNices: readNices(process.pid),
+  }));
+  expect(true).toBe(true);
+});
+`;
+      const ioFile = `import { execFileSync, spawnSync } from "node:child_process";
+import { readdirSync, writeFileSync } from "node:fs";
+import { expect, it } from "vitest";
+it("records idle io class on low run", () => {
+  const tids = readdirSync("/proc/" + process.pid + "/task");
+  const forkIo = tids.map((tid) => execFileSync("ionice", ["-p", tid], { encoding: "utf8" }).trim());
+  const childIo = spawnSync("ionice", [], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(${JSON.stringify(join(outDir, "io.json"))}, JSON.stringify({ forkIo, childIo }));
+  expect(true).toBe(true);
+});
+`;
+      const repo = createFixtureRepo({
+        files: {
+          "vitest.config.ts": `import { defineConfig } from "vitest/config";
+export default defineConfig({ test: { pool: "forks" } });
+`,
+          "test/first.test.ts": firstFile,
+          "test/late.test.ts": lateFile,
+          "test/io.test.ts": ioFile,
+        },
+      });
+      onTestFinished(repo.cleanup);
+      const children = new EscapedChildren();
+      const adapter = await createHostedVitest(
+        { ...SOURCE_LAUNCH, nice: target },
+        squealVersion(),
+        {
+          root: repo.root,
+          childEnv: children.envFor("vitest"),
+        },
+      );
+      onTestFinished(async () => {
+        await adapter.close();
+      });
+      const hostPids = hostPidsFor(repo.root);
+      expect(hostPids).toHaveLength(1);
+      const hostNices = threadNices(hostPids[0] as number);
+      expect(hostNices.length).toBeGreaterThan(1);
+      expect(hostNices.every((n) => n === target)).toBe(true);
+
+      const files = await adapter.testFiles();
+      const first = files.find((f) => f.path === "test/first.test.ts");
+      const late = files.find((f) => f.path === "test/late.test.ts");
+      const io = files.find((f) => f.path === "test/io.test.ts");
+      if (!first || !late || !io) throw new Error("missing fixture test files");
+
+      const r1 = await adapter.run([first], {
+        runId: "r1",
+        logDir: outDir as AbsolutePath,
+        timeoutMs: null,
+        lane: "vitest",
+        childEnv: children.envFor("vitest"),
+      });
+      expect(r1.end).toBe("completed");
+      const firstData = JSON.parse(readFileSync(join(outDir, "first.json"), "utf8")) as {
+        forkBefore: number[];
+        forkWithWorker: number[];
+        childNices: number[];
+      };
+      expect(firstData.forkBefore.length).toBeGreaterThan(1);
+      expect(firstData.forkWithWorker.length).toBeGreaterThan(firstData.forkBefore.length);
+      expect(firstData.childNices.length).toBeGreaterThan(1);
+      expect(firstData.forkBefore.every((n) => n === target)).toBe(true);
+      expect(firstData.forkWithWorker.every((n) => n === target)).toBe(true);
+      expect(firstData.childNices.every((n) => n === target)).toBe(true);
+
+      // A fork started late in the host's life also inherits the host's niceness.
+      await sleep(300);
+      const r2 = await adapter.run([late], {
+        runId: "r2",
+        logDir: outDir as AbsolutePath,
+        timeoutMs: null,
+        lane: "vitest",
+        childEnv: children.envFor("vitest"),
+      });
+      expect(r2.end).toBe("completed");
+      const lateData = JSON.parse(readFileSync(join(outDir, "late.json"), "utf8")) as {
+        lateNices: number[];
+      };
+      expect(lateData.lateNices.length).toBeGreaterThan(1);
+      expect(lateData.lateNices.every((n) => n === target)).toBe(true);
+
+      if (hasIonice) {
+        const r3 = await adapter.run([io], {
+          runId: "r3",
+          logDir: outDir as AbsolutePath,
+          timeoutMs: null,
+          lane: "slow:vitest",
+          priority: "low",
+          childEnv: children.envFor("slow:vitest"),
+        });
+        expect(r3.end).toBe("completed");
+        const ioData = JSON.parse(readFileSync(join(outDir, "io.json"), "utf8")) as {
+          forkIo: string[];
+          childIo: string;
+        };
+        expect(ioData.forkIo.length).toBeGreaterThan(0);
+        expect(ioData.forkIo.every((c) => c === "idle")).toBe(true);
+        expect(ioData.childIo).toBe("idle");
+      }
+    });
+
+    it("passes --nice 0 to a hosted node:test runner so lowerProcess leaves priorities alone", async () => {
+      const outDir = mkdtempSync(join(tmpdir(), "squeal-nt-nice-"));
+      onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+      const base = getPriority();
+      writeFileSync(
+        join(outDir, "a.test.mjs"),
+        `import { writeFileSync } from "node:fs";
+import { getPriority } from "node:os";
+import { test } from "node:test";
+test("records nice", () => {
+  writeFileSync(${JSON.stringify(join(outDir, "nice.txt"))}, String(getPriority()));
+});
+`,
+      );
+      const adapter = await createHostedNodeTest(
+        { launch: { ...SOURCE_LAUNCH, nice: 0 }, version: squealVersion() },
+        { name: "unit", include: ["*.test.mjs"], argv: [], env: {} },
+        { root: outDir as AbsolutePath },
+      );
+      onTestFinished(async () => {
+        await adapter.close();
+      });
+      const files = await adapter.testFiles();
+      const report = await adapter.run(files, {
+        runId: "nt-1",
+        logDir: outDir as AbsolutePath,
+        timeoutMs: null,
+      });
+      expect(report.end).toBe("completed");
+      expect(Number(readFileSync(join(outDir, "nice.txt"), "utf8"))).toBe(base);
+    });
+
+    it("reads runner.nice at daemon start and applies a changed value at the next daemon start", async () => {
+      const base = getPriority();
+      const niceA = base < 10 ? 12 : Math.min(18, base + 2);
+      const niceB = Math.min(19, niceA + 1);
+      const outDir = mkdtempSync(join(tmpdir(), "squeal-daemon-nice-"));
+      onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+      const probeTest = (n: number) => `import { writeFileSync } from "node:fs";
+import { getPriority } from "node:os";
+import { it } from "vitest";
+it("records nice", () => {
+  writeFileSync(${JSON.stringify(join(outDir, `run-${n}.txt`))}, String(getPriority()));
+});
+`;
+      const repo = createFixtureRepo({
+        files: {
+          "squeal.config.json": runMissingConfig(JSON.stringify({ runner: { nice: niceA } })),
+          "test/probe.test.ts": probeTest(1),
+        },
+      });
+      onTestFinished(repo.cleanup);
+      let running: RunningDaemon | null = null;
+      onTestFinished(async () => {
+        await running?.stop("stop-requested");
+      });
+
+      const d1 = await startDaemon({
+        root: repo.root,
+        env: repo.env,
+        log: () => {},
+        timings: { checkMs: 50 },
+        runnerHost: SOURCE_LAUNCH,
+      });
+      if ("reason" in d1) throw new Error(d1.message);
+      running = d1;
+      await d1.ready;
+      await waitFor(() => existsSync(join(outDir, "run-1.txt")), 90_000, "first daemon run");
+      expect(Number(readFileSync(join(outDir, "run-1.txt"), "utf8"))).toBe(niceA);
+
+      // Edit runner.nice while daemon 1 is running and force its host to restart: niceA still holds.
+      writeFileSync(
+        join(repo.root, "squeal.config.json"),
+        runMissingConfig(JSON.stringify({ runner: { nice: niceB } })),
+      );
+      for (const pid of hostPidsFor(repo.root)) process.kill(pid, "SIGKILL");
+      await sleep(300);
+      writeFileSync(join(repo.root, "test/probe.test.ts"), probeTest(2));
+      await waitFor(() => existsSync(join(outDir, "run-2.txt")), 90_000, "second run on daemon 1");
+      expect(Number(readFileSync(join(outDir, "run-2.txt"), "utf8"))).toBe(niceA);
+
+      await d1.stop("stop-requested");
+      running = null;
+
+      // Next daemon start picks up niceB.
+      writeFileSync(join(repo.root, "test/probe.test.ts"), probeTest(3));
+      const d2 = await startDaemon({
+        root: repo.root,
+        env: repo.env,
+        log: () => {},
+        timings: { checkMs: 50 },
+        runnerHost: SOURCE_LAUNCH,
+      });
+      if ("reason" in d2) throw new Error(d2.message);
+      running = d2;
+      await d2.ready;
+      await waitFor(() => existsSync(join(outDir, "run-3.txt")), 90_000, "first run on daemon 2");
+      expect(Number(readFileSync(join(outDir, "run-3.txt"), "utf8"))).toBe(niceB);
+
+      await d2.stop("stop-requested");
+      running = null;
+    });
+  },
+);

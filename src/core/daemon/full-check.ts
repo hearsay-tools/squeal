@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { setPriority } from "node:os";
 import { argv0For, storeCheckLabel } from "../process-label.js";
 import type { StoreMark } from "../store/mark.js";
 import { isCorruption } from "../store/open.js";
@@ -8,7 +7,7 @@ import { slicedWrite } from "../store/sliced-write.js";
 import type { AbsolutePath, EpochMs } from "../types/common.js";
 import type { Store } from "../types/store.js";
 import { type Claim, claimFullCheck, keepClaim, releaseClaim } from "./full-check-claim.js";
-import { TEST_NICE } from "./low-priority.js";
+import { lowerProcess, TEST_NICE } from "./low-priority.js";
 import { DAEMON_START_BUSY_TIMEOUT_MS } from "./open.js";
 import { DAEMON_MARK_WAIT_MS, markFault, storeFileOrNull } from "./store-fault.js";
 import type { StoreFile } from "./store-file.js";
@@ -56,18 +55,18 @@ export interface FullCheck {
  * 011-223). On Linux `label` is its argv0 (005 D3, row 005-88), display
  * only; without one argv0 stays Node's path.
  */
-export function runFullCheck(database: AbsolutePath, label?: string): FullCheck {
+export function runFullCheck(
+  database: AbsolutePath,
+  label?: string,
+  nice: number = TEST_NICE,
+): FullCheck {
   const { NODE_OPTIONS: _, ...env } = process.env;
   const child = spawn(process.execPath, ["-e", SCRIPT, database, String(MAX_PROBLEMS)], {
     argv0: argv0For(label ?? null),
     env,
     stdio: ["ignore", "pipe", "ignore"],
   });
-  try {
-    if (child.pid !== undefined) setPriority(child.pid, TEST_NICE);
-  } catch {
-    // Gone already, or not permitted: it runs at the daemon's priority.
-  }
+  if (child.pid !== undefined) lowerProcess(child.pid, nice);
   const done = new Promise<FullCheckOutcome>((resolve) => {
     let out = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
@@ -109,7 +108,9 @@ export interface FullCheckContext {
   /** Row 011-391: shown a failure of the claim's store work first (`storeFaults`). */
   readonly storeFault?: (error: unknown) => boolean;
   /** Default `runFullCheck`; `label` is the check's `storeCheckLabel`. */
-  readonly run?: (database: AbsolutePath, label: string) => FullCheck;
+  readonly run?: (database: AbsolutePath, label: string, nice?: number) => FullCheck;
+  /** Configured `runner.nice` read at daemon start (row 025-46); default `TEST_NICE`. */
+  readonly nice?: number;
 }
 
 /**
@@ -185,7 +186,11 @@ class FullCheckOwner {
       const run = this.#context.run ?? runFullCheck;
       // Row 011-391: the mark names the file checked, read before the check opens it.
       const file = storeFileOrNull(commonDir);
-      this.#check = run(storePaths(commonDir).database, storeCheckLabel(commonDir));
+      this.#check = run(
+        storePaths(commonDir).database,
+        storeCheckLabel(commonDir),
+        this.#context.nice,
+      );
       const outcome = await this.#check.done;
       if ("ok" in outcome) {
         answered = true;
