@@ -66,16 +66,26 @@ export interface WatchSubscription {
   close(): Promise<void>;
 }
 
+/** Options accepted by `WatcherBackend.watch`; backends may ignore unsupported fields. */
+export interface WatchOptions {
+  readonly signal?: AbortSignal;
+}
+
 /**
  * One filesystem watcher implementation.
  *
  * Spec 001 D2: "The watcher sits behind one internal interface with two
  * backends: chokidar 5 on Linux, @parcel/watcher on macOS." Node's recursive
- * `fs.watch` is excluded.
+ * `fs.watch` is excluded. Spec 025 Wave 9 adds the directory-only Linux
+ * backend (`"dir"`).
  */
 export interface WatcherBackend {
-  readonly name: "chokidar" | "parcel";
-  watch(spec: WatchSpec, listener: WatchListener): Promise<WatchSubscription>;
+  readonly name: "chokidar" | "parcel" | "dir";
+  watch(
+    spec: WatchSpec,
+    listener: WatchListener,
+    options?: WatchOptions,
+  ): Promise<WatchSubscription>;
 }
 
 /**
