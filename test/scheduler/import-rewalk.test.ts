@@ -1,17 +1,31 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { inflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { CompositeGate } from "../../src/core/daemon/composite-gate.js";
 import { closureFor } from "../../src/core/delivery/closure.js";
 import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
+import { testFileId } from "../../src/core/keys/reverse-index.js";
 import { readSnapshot } from "../../src/core/reach/read.js";
 import { buildReport } from "../../src/core/reach/report.js";
-import { rewalkMetaKey } from "../../src/core/scheduler/import-rewalk.js";
+import { ImportRewalk, rewalkMetaKey } from "../../src/core/scheduler/import-rewalk.js";
+import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
+import {
+  type AffectedAsk,
+  type GraphSource,
+  graphAffected,
+  type WalkEntry,
+} from "../../src/core/scheduler/stored-affected.js";
 import { readImportGraph } from "../../src/core/store/import-graph.js";
 import { connectionOf } from "../../src/core/store/store.js";
-import type { TestFileRef } from "../../src/core/types/keys.js";
+import type { RelativePath } from "../../src/core/types/common.js";
+import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
+import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
+import type { FileChange } from "../../src/core/types/revision.js";
 import type { RunnerClosure } from "../../src/core/types/runner.js";
 import type { Store } from "../../src/core/types/store.js";
 import { SLOW } from "./cleanup.js";
+import { groupPolicy } from "./group-lanes-fixture.js";
 import { addWorktree, createRepo, openRepoStore, ref } from "./repo.js";
 import { type Harness, openHarness } from "./vitest-harness.js";
 
@@ -188,5 +202,135 @@ describe("the once-after-upgrade re-walk (015-117)", SLOW, () => {
       expect(entry(file), file).toMatchObject({ testFiles: 1 });
     }
     expect(entry("src/gateway.ts")?.kinds).toEqual({ direct: 1 });
+  });
+
+  it("a re-walk served from the cache leaves the walk stored at the first fetch byte-equal at its key", async () => {
+    const repo = createRepo("basic");
+    for (const [path, text] of Object.entries(FILES)) writeFileSync(join(repo.main, path), text);
+    const shared = openRepoStore(repo.commonDir);
+    const h = await openHarness(repo.main, shared, repo.commonDir, {
+      tierSize: 2,
+      policy: { baseline: { onStart: "lookup-then-run-missing" } },
+    });
+    await h.scheduler.start();
+    await h.quiet();
+
+    const gateRef = ref(GATE);
+    const keyRow = shared.testFileKeys
+      .list(h.worktreeId)
+      .find((r) => r.testFile.path === GATE && r.testFile.project === gateRef.project);
+    const key = keyRow?.key as CheckKey;
+    expect(key).toBeTruthy();
+
+    const rawBytes = () => {
+      const row = connectionOf(shared).get(
+        "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+        gateRef.project,
+        gateRef.path,
+        key,
+      );
+      return row === null ? null : new Uint8Array(row.imports as Uint8Array);
+    };
+    const bytesBefore = rawBytes();
+    expect(bytesBefore).not.toBeNull();
+
+    const source = (): GraphSource => {
+      const rows = shared.testFileKeys.list(h.worktreeId);
+      const closures = new Map<string, readonly RelativePath[]>();
+      for (const row of rows) {
+        const saved = shared.testFiles.get(row.testFile);
+        if (saved !== null) closures.set(testFileId(row.testFile), saved.closure.paths);
+      }
+      const byId = new Map(rows.map((r) => [testFileId(r.testFile), r.key]));
+      return {
+        testFiles: rows.map((r) => r.testFile),
+        referencing: (paths) =>
+          rows
+            .filter((r) => {
+              const list = closures.get(testFileId(r.testFile));
+              return list !== undefined && paths.some((p) => list.includes(p));
+            })
+            .map((r) => r.testFile),
+        hasClosure: (r) => closures.has(testFileId(r)),
+        runnerOf: () => "vitest",
+        isEnvironmentInput: () => false,
+        key: (r) => byId.get(testFileId(r)) ?? null,
+        walk: (r, k) => {
+          const row = connectionOf(shared).get(
+            "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+            r.project,
+            r.path,
+            k,
+          );
+          if (row === null) return undefined;
+          return JSON.parse(
+            inflateRawSync(row.imports as Uint8Array).toString("utf8"),
+          ) as WalkEntry[];
+        },
+      };
+    };
+    const select = (path: RelativePath) => {
+      const ask: AffectedAsk = {
+        changes: [{ path, oldHash: "old", newHash: "new" } as unknown as FileChange],
+        runnerMoved: false,
+      };
+      return graphAffected(source(), ask, [path]);
+    };
+    const directBefore = select(GATEWAY);
+    const transitiveBefore = select("src/leaf.ts");
+    expect(directBefore).toEqual({ direct: [gateRef], transitive: [] });
+    expect(transitiveBefore).toEqual({ direct: [], transitive: [gateRef] });
+
+    // Populate CompositeGate while open, then shut Vitest and serve a re-walk from the cache.
+    const policy: Policy = {
+      ...DEFAULT_POLICY,
+      ...groupPolicy({ checks: [{ name: "unit", runner: "vitest", at: "manual" }] }),
+    };
+    const runnerGate = new RunnerGate(() => policy);
+    const compositeGate = new CompositeGate(runnerGate);
+    const hold = runnerGate.hold(["vitest"]);
+    const openClosure = await compositeGate.closure(h.runner, gateRef);
+    hold.release();
+    expect(openClosure.imports?.length ?? 0).toBeGreaterThan(0);
+
+    const cached = await compositeGate.closure(h.runner, gateRef);
+    expect("imports" in cached).toBe(false);
+    expect(cached.imports).toBeUndefined();
+
+    const rewalk = new ImportRewalk("0.0.0-test");
+    const savedClosure = shared.testFiles.get(gateRef)?.closure;
+    expect(savedClosure).toBeDefined();
+    rewalk.apply(
+      {
+        store: shared,
+        worktreeId: h.worktreeId,
+        now: () => Date.now(),
+        keys: {
+          index: {
+            key: (r: TestFileRef) => (testFileId(r) === testFileId(gateRef) ? key : null),
+            environment: () => "env-hash",
+            closure: (r: TestFileRef) =>
+              testFileId(r) === testFileId(gateRef) ? savedClosure : undefined,
+          },
+          environmentFiles: () => [],
+          observes: () => false,
+          observedOf: () => [],
+          effectiveObserved: () => [],
+          declaredFor: () => [],
+        },
+      } as unknown as Parameters<ImportRewalk["apply"]>[0],
+      {
+        file: (r: TestFileRef) =>
+          testFileId(r) === testFileId(gateRef) ? { ref: gateRef } : undefined,
+      } as unknown as Parameters<ImportRewalk["apply"]>[1],
+      [gateRef],
+      [cached],
+      new Set(),
+    );
+
+    expect(rawBytes()).toEqual(bytesBefore);
+    expect(select(GATEWAY)).toEqual(directBefore);
+    expect(select("src/leaf.ts")).toEqual(transitiveBefore);
+    await h.scheduler.close();
   });
 });
