@@ -57,6 +57,11 @@ interface WatchedDir {
   readonly ino: number | undefined;
 }
 
+interface WatchedFile {
+  readonly w: DirWatchHandle;
+  readonly ino: number;
+}
+
 interface QueuedDir {
   initial: boolean;
   ino: number | undefined;
@@ -111,6 +116,7 @@ class DirTree {
   private closed = false;
   private readonly entries = new Set<AbsolutePath>();
   private readonly watchers = new Map<AbsolutePath, WatchedDir>();
+  private readonly fileWatchers = new Map<AbsolutePath, WatchedFile>();
   private readonly refused = new Set<AbsolutePath>();
   private readonly queue = new Map<AbsolutePath, QueuedDir>();
   private drainPromise: Promise<void> | null = null;
@@ -134,6 +140,8 @@ class DirTree {
     this.closed = true;
     for (const { w } of this.watchers.values()) w.close();
     this.watchers.clear();
+    for (const { w } of this.fileWatchers.values()) w.close();
+    this.fileWatchers.clear();
     this.entries.clear();
     this.refused.clear();
     this.queue.clear();
@@ -141,6 +149,50 @@ class DirTree {
 
   hasWatch(dir: AbsolutePath): boolean {
     return this.watchers.has(dir) || this.refused.has(dir);
+  }
+
+  /**
+   * Synchronises per-file watches for hard-linked regular files reported by a reconciliation pass.
+   * Each new watch is armed before its verifying `lstat`, and kept only if the path is still a
+   * regular file with the pass's inode and `nlink > 1`. Refused watches are reported to `onError`
+   * without being recorded so the next pass tries them again.
+   */
+  watchFiles(files: ReadonlyMap<AbsolutePath, number>): void {
+    if (this.closed) return;
+    for (const file of [...this.fileWatchers.keys()]) {
+      if (!files.has(file)) this.closeFileWatch(file);
+    }
+    for (const [file, expectedIno] of files) {
+      if (this.closed) return;
+      if (this.ignored(file)) {
+        this.closeFileWatch(file);
+        continue;
+      }
+      const have = this.fileWatchers.get(file);
+      if (have !== undefined) {
+        if (have.ino === expectedIno) continue;
+        this.closeFileWatch(file);
+      }
+      this.armFileWatch(file, expectedIno);
+    }
+  }
+
+  dropIgnoredFiles(): void {
+    for (const file of [...this.fileWatchers.keys()]) {
+      if (this.ignored(file)) this.closeFileWatch(file);
+    }
+  }
+
+  recheckFileWatch(file: AbsolutePath, st: Stats | undefined): void {
+    const watched = this.fileWatchers.get(file);
+    if (watched === undefined) return;
+    if (!st?.isFile() || st.nlink <= 1) {
+      this.closeFileWatch(file);
+      return;
+    }
+    if (st.ino === watched.ino) return;
+    this.closeFileWatch(file);
+    this.armFileWatch(file, st.ino);
   }
 
   exclude(paths: readonly AbsolutePath[]): void {
@@ -235,6 +287,7 @@ class DirTree {
       own.w.close();
       this.watchers.delete(path);
     }
+    this.closeFileWatch(path);
     this.entries.delete(path);
     this.queue.delete(path);
     this.refused.delete(path);
@@ -243,6 +296,11 @@ class DirTree {
       if (!dir.startsWith(prefix)) continue;
       watched.w.close();
       this.watchers.delete(dir);
+    }
+    for (const [file, watched] of [...this.fileWatchers]) {
+      if (!file.startsWith(prefix)) continue;
+      this.fileWatchers.delete(file);
+      watched.w.close();
     }
     for (const entry of this.entries) {
       if (entry.startsWith(prefix)) this.entries.delete(entry);
@@ -253,6 +311,51 @@ class DirTree {
     for (const dir of this.refused) {
       if (dir.startsWith(prefix)) this.refused.delete(dir);
     }
+  }
+
+  private closeFileWatch(file: AbsolutePath): void {
+    const have = this.fileWatchers.get(file);
+    if (have === undefined) return;
+    this.fileWatchers.delete(file);
+    have.w.close();
+  }
+
+  private armFileWatch(file: AbsolutePath, expectedIno: number): void {
+    if (this.closed || this.ignored(file)) return;
+    let w: DirWatchHandle;
+    try {
+      w = this.deps.watch(file, { persistent: true }, () => this.onFileEvent(file, w));
+    } catch (error) {
+      if (isMissing(error)) return;
+      this.reportError(error);
+      return;
+    }
+    if (this.closed) {
+      w.close();
+      return;
+    }
+    const st = this.safeLstat(file);
+    if (this.closed || !st?.isFile() || st.ino !== expectedIno || st.nlink <= 1) {
+      w.close();
+      return;
+    }
+    w.on("error", (error) => {
+      if (this.fileWatchers.get(file)?.w === w) this.reportError(error);
+    });
+    this.fileWatchers.set(file, { w, ino: st.ino });
+  }
+
+  private onFileEvent(file: AbsolutePath, source: DirWatchHandle): void {
+    if (this.closed || this.fileWatchers.get(file)?.w !== source) return;
+    if (this.ignored(file)) {
+      this.closeFileWatch(file);
+      return;
+    }
+    this.hint(file, "change");
+    if (this.closed || this.fileWatchers.get(file)?.w !== source) return;
+    const st = this.safeLstat(file);
+    if (this.closed || this.fileWatchers.get(file)?.w !== source) return;
+    this.recheckFileWatch(file, st);
   }
 
   /** `true`: watched; `false`: gone/unusable; `"refused"`: ENOSPC/EMFILE (reported once per dir). */
@@ -365,10 +468,14 @@ class DirTree {
     }
     const file = join(folder, name);
     if (isGitPath(file)) this.filter.clearNested();
-    if (this.ignored(file)) return;
+    if (this.ignored(file)) {
+      this.closeFileWatch(file);
+      return;
+    }
 
     const st = this.safeLstat(file);
     if (!this.entries.has(file)) {
+      this.recheckFileWatch(file, st);
       if (st !== undefined) {
         this.addEntry(file, st, false, st.ino);
         this.scheduleDrain();
@@ -398,6 +505,7 @@ class DirTree {
       return;
     }
     if (st.isDirectory()) {
+      this.closeFileWatch(file);
       this.onKnownDirectoryEvent(file, st.ino);
       return;
     }
@@ -406,6 +514,7 @@ class DirTree {
       this.forget(file);
       this.entries.add(file);
     }
+    this.recheckFileWatch(file, st);
     this.hint(file, "change");
   }
 
@@ -463,6 +572,7 @@ class ExtraWatches {
   constructor(
     private readonly listener: WatchListener,
     private readonly deps: ResolvedDeps,
+    private readonly onStat?: (file: AbsolutePath, st: Stats | undefined) => void,
   ) {}
 
   sync(files: readonly AbsolutePath[], isDirWatched: (dir: AbsolutePath) => boolean): void {
@@ -546,7 +656,9 @@ class ExtraWatches {
 
   private kindOf(file: AbsolutePath): WatchHint["kind"] {
     try {
-      return this.deps.lstatOrNull(file) === undefined ? "unlink" : "change";
+      const st = this.deps.lstatOrNull(file);
+      this.onStat?.(file, st);
+      return st === undefined ? "unlink" : "change";
     } catch (error) {
       if (!this.closed) this.listener.onError(toError(error));
       return "change";
@@ -573,7 +685,9 @@ export function createDirBackend(deps?: DirBackendDeps): WatcherBackend {
       let current = spec;
       const filter = new Filter(spec);
       const tree = new DirTree(spec.root, filter, listener, resolved);
-      const extras = new ExtraWatches(listener, resolved);
+      const extras = new ExtraWatches(listener, resolved, (file, st) =>
+        tree.recheckFileWatch(file, st),
+      );
       let closed = false;
 
       const closeAll = (): void => {
@@ -587,6 +701,7 @@ export function createDirBackend(deps?: DirBackendDeps): WatcherBackend {
         closeAll();
         return {
           async update(): Promise<void> {},
+          watchFiles(): void {},
           async close(): Promise<void> {},
         };
       }
@@ -605,6 +720,7 @@ export function createDirBackend(deps?: DirBackendDeps): WatcherBackend {
         closeAll();
         return {
           async update(): Promise<void> {},
+          watchFiles(): void {},
           async close(): Promise<void> {},
         };
       }
@@ -620,8 +736,12 @@ export function createDirBackend(deps?: DirBackendDeps): WatcherBackend {
           const nowExcluded = next.excluded.filter((p) => !before.excluded.includes(p));
           const noLongerExcluded = before.excluded.filter((p) => !next.excluded.includes(p));
           if (nowExcluded.length > 0) tree.exclude(nowExcluded);
+          tree.dropIgnoredFiles();
           if (noLongerExcluded.length > 0) await tree.include(noLongerExcluded);
           if (!closed) extras.sync(next.extraFiles, (dir) => tree.hasWatch(dir));
+        },
+        watchFiles(files: ReadonlyMap<AbsolutePath, number>): void {
+          if (!closed) tree.watchFiles(files);
         },
         async close(): Promise<void> {
           closeAll();

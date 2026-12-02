@@ -1,4 +1,12 @@
-import { appendFileSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  linkSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type ChangeFeed, createChangeFeed } from "../../src/core/watcher/change-feed.js";
@@ -279,6 +287,18 @@ describe.runIf(process.platform === "linux").each(LINUX_BACKENDS)(
 
       const nestedPaths = log.paths().filter((p) => p === "src/nest" || p.startsWith("src/nest/"));
       expect(nestedPaths).toEqual([]);
+    });
+
+    it("delivers a write through a hard link outside the tree", async () => {
+      const outside = join(root, "../hardlink-a.ts");
+      linkSync(join(root, "src/a.ts"), outside);
+      await startFeed();
+
+      const content = "edited through hard link\n";
+      writeFileSync(outside, content);
+
+      await waitWatchSizes({ "src/a.ts": content.length });
+      expect(feed?.passesStarted).toBe(1);
     });
   },
 );
