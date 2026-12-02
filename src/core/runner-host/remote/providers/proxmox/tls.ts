@@ -1,9 +1,17 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
-import { isIP } from "node:net";
+import { isIP, type Socket } from "node:net";
 import { connect, type TLSSocket } from "node:tls";
 import { isRecord } from "../../../../fs/json.js";
+import {
+  connectThrough,
+  LocalError,
+  type ProxyChoice,
+  resolveProxy,
+  safeReason,
+  trustedCa,
+} from "../proxy.js";
 import { normalFingerprint, type ProxmoxTls } from "./config.js";
 
 /*
@@ -13,8 +21,9 @@ import { normalFingerprint, type ProxmoxTls } from "./config.js";
  * and 26.13). Every request opens its own TLS socket and is written only
  * after that socket is trusted, so a fingerprint mismatch ends the
  * connection before one byte of HTTP, and the token, leaves this process.
- * No proxy: the API is on the user's own network, and a pin is checked
- * against the socket this process opened.
+ * Row 026-100 (D5.6): a proxied call opens the shared transport's
+ * `CONNECT` tunnel first (`../proxy.ts`), then the same handshake over it;
+ * the pin is checked on that inner handshake, still before any HTTP byte.
  */
 
 /** The trust of one client, read once: the CA file's PEM, not its path. */
@@ -65,14 +74,25 @@ export interface Endpoint {
   readonly port: number;
 }
 
+/**
+ * Row 026-100: how one call reaches the API: through `proxy` (from
+ * `resolveProxy`), or directly when `null`. `env` gives `system` trust its
+ * `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`, and a proxy's own TLS its CAs.
+ */
+export interface Route {
+  readonly proxy: URL | null;
+  readonly env: NodeJS.ProcessEnv;
+}
+
 /** The TLS options of `trust` for `endpoint`. */
-function tlsOptions(endpoint: Endpoint, trust: Trust) {
+function tlsOptions(endpoint: Endpoint, trust: Trust, env: NodeJS.ProcessEnv) {
   const base = { host: endpoint.host, port: endpoint.port };
   // Node sends no SNI for an address; a host name is its own SNI and identity.
   const sni = isIP(endpoint.host) === 0 ? { servername: endpoint.host } : {};
   switch (trust.mode) {
     case "system":
-      return { ...base, ...sni };
+      // D5.6: the shared roots plus `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE` of `env`.
+      return { ...base, ...sni, ca: trustedCa(env) };
     case "ca":
       // `servername` is both the SNI and the name `checkServerIdentity` matches,
       // for a leaf that names the node, not the address dialled (Q2).
@@ -88,38 +108,66 @@ function tlsOptions(endpoint: Endpoint, trust: Trust) {
   }
 }
 
+/** The error an abort of `signal` rejects with: its reason, as before row 026-100. */
+function abortError(signal: AbortSignal | undefined): Error {
+  return signal?.reason instanceof Error ? signal.reason : new Error("aborted");
+}
+
 /**
  * A TLS socket to `endpoint`, trusted under `trust`: verified by the CA
- * store or file, or its leaf's SHA-256 matched to the pin. Rejects, with
- * the socket destroyed, on any failure, `timeoutMs` or `signal`.
+ * store or file, or its leaf's SHA-256 matched to the pin. Through
+ * `route.proxy` when one is given: `CONNECT` first, then the handshake
+ * over the tunnel. Rejects, with the sockets destroyed, on any failure,
+ * `timeoutMs` (each of the `CONNECT` and the handshake) or `signal`. A
+ * proxied failure is named by `safeReason` only: a TLS-inspecting proxy
+ * writes the certificate a message would quote.
  */
-export function openTrusted(
+export async function openTrusted(
   endpoint: Endpoint,
   trust: Trust,
   timeoutMs: number,
   signal?: AbortSignal,
+  route: Route = { proxy: null, env: process.env },
 ): Promise<TLSSocket> {
   signal?.throwIfAborted();
+  let tunnel: Socket | undefined;
+  if (route.proxy !== null) {
+    try {
+      tunnel = await connectThrough(route.proxy, endpoint, route.env, timeoutMs, signal);
+    } catch (error) {
+      throw signal?.aborted === true ? abortError(signal) : error;
+    }
+  }
   return new Promise((resolve, reject) => {
-    const socket = connect(tlsOptions(endpoint, trust));
+    const socket = connect({
+      ...tlsOptions(endpoint, trust, route.env),
+      ...(tunnel === undefined ? {} : { socket: tunnel }),
+    });
+    if (tunnel !== undefined) socket.once("close", () => tunnel.destroy());
     const fail = (error: Error) => {
       cleanup();
       socket.destroy();
+      tunnel?.destroy();
       reject(error);
     };
+    const failed = (error: Error) =>
+      fail(
+        tunnel === undefined || error instanceof LocalError
+          ? error
+          : new LocalError(`${endpoint.host}:${endpoint.port}: ${safeReason(error)}`),
+      );
     const timer = setTimeout(
       () => fail(new Error(`no TLS connection within ${timeoutMs} ms`)),
       timeoutMs,
     );
-    const onAbort = () =>
-      fail(signal?.reason instanceof Error ? signal.reason : new Error("aborted"));
+    const onAbort = () => fail(abortError(signal));
     const cleanup = () => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      socket.off("error", fail);
+      socket.off("error", failed);
     };
     signal?.addEventListener("abort", onAbort, { once: true });
-    socket.once("error", fail);
+    socket.once("error", failed);
     socket.once("secureConnect", () => {
       if (trust.mode === "fingerprint") {
         const actual = socket.getPeerX509Certificate()?.fingerprint256 ?? "";
@@ -131,6 +179,7 @@ export function openTrusted(
       cleanup();
       resolve(socket);
     });
+    if (signal?.aborted === true) onAbort();
   });
 }
 
@@ -159,8 +208,9 @@ export async function exchange(
   asked: RawRequest,
   timeoutMs: number,
   signal?: AbortSignal,
+  route?: Route,
 ): Promise<RawAnswer> {
-  const socket = await openTrusted(endpoint, trust, timeoutMs, signal);
+  const socket = await openTrusted(endpoint, trust, timeoutMs, signal, route);
   return new Promise((resolve, reject) => {
     const sent = httpRequest({
       method: asked.method,
@@ -246,10 +296,17 @@ export interface CallerOptions {
   readonly trust: Trust;
   /** The path prefix, such as `/api2/json`. */
   readonly base: string;
-  readonly tokenId: string;
-  /** Read at each call, so the secret is never kept. */
-  readonly secret: () => string;
+  /**
+   * The token id and secret, read at each call so the secret is never
+   * kept; `proxied` says a proxy carries the call (row 026-100: it may
+   * send placeholders). Throws, before any connection, when it has none.
+   */
+  readonly credentials: (proxied: boolean) => { readonly tokenId: string; readonly secret: string };
   readonly callMs: number;
+  /** Row 026-100: the environment the proxy and `system` trust read. */
+  readonly env: NodeJS.ProcessEnv;
+  /** Row 026-100 (D5.6): `proxy` and `proxyEnv`; unset, `HTTPS_PROXY` and `NO_PROXY` apply. */
+  readonly proxy?: ProxyChoice;
 }
 
 export type Call = (
@@ -296,13 +353,16 @@ function reasonOf(answer: RawAnswer, body: unknown): string {
  */
 export function createEnvelopeCaller(options: CallerOptions): EnvelopeCall {
   return async (method, path, form, signal) => {
-    const secret = options.secret();
+    const { endpoint, env } = options;
+    // Before any connection: an unset `proxyEnv` variable or a missing token fails here.
+    const proxy = resolveProxy(endpoint.host, endpoint.port, options.proxy ?? {}, env);
+    const { tokenId, secret } = options.credentials(proxy !== null);
     const write = method === "POST" || method === "PUT";
     const encoded = form === undefined ? "" : formOf(form);
     const body = write ? Buffer.from(encoded) : undefined;
     const query = !write && encoded !== "" ? `?${encoded}` : "";
     const headers: Record<string, string> = {
-      Authorization: `PVEAPIToken=${options.tokenId}=${secret}`,
+      Authorization: `PVEAPIToken=${tokenId}=${secret}`,
       Accept: "application/json",
     };
     if (write) headers["Content-Type"] = "application/x-www-form-urlencoded";
@@ -319,6 +379,7 @@ export function createEnvelopeCaller(options: CallerOptions): EnvelopeCall {
         },
         options.callMs,
         signal,
+        { proxy, env },
       );
     } catch (error) {
       if (signal?.aborted === true || error instanceof FingerprintMismatch) throw error;

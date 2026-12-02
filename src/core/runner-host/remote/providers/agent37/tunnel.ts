@@ -1,7 +1,8 @@
 import type { EventEmitter } from "node:events";
 import type { Socket } from "node:net";
 import type { Readable, Writable } from "node:stream";
-import { apiKeyFor, openEndpoint, proxyFor, safeReason } from "./net.js";
+import { type ProxyChoice, resolveProxy, safeReason } from "../proxy.js";
+import { apiKeyFor, openEndpoint } from "./net.js";
 import {
   encodeFrame,
   FrameDecoder,
@@ -44,6 +45,8 @@ export interface TunnelOptions {
   /** The variable holding the API key (`apiKeyEnv`). */
   readonly keyEnv: string;
   readonly env: NodeJS.ProcessEnv;
+  /** Row 026-100: `--proxy`, `--proxy-env` or `--no-proxy`; unset, `HTTPS_PROXY` and `NO_PROXY` apply. */
+  readonly proxy?: ProxyChoice;
   /** SSH's bytes to the instance: the tunnel's stdin. */
   readonly input: Readable;
   /** The instance's bytes to SSH: the tunnel's stdout. */
@@ -77,13 +80,15 @@ export async function runTunnel(options: TunnelOptions): Promise<number> {
   const connectMs = options.connectMs ?? CONNECT_MS;
   const deadline = Date.now() + connectMs;
   let apiKey: string;
+  let proxy: URL | null;
   try {
-    apiKey = apiKeyFor(options.keyEnv, proxyFor(host, port, env) !== null, env);
+    proxy = resolveProxy(host, port, options.proxy ?? {}, env);
+    apiKey = apiKeyFor(options.keyEnv, proxy !== null, env);
   } catch (error) {
     options.fail(`tunnel to ${host}:${port}: ${safeReason(error)}`);
     return TUNNEL_FAILED;
   }
-  const opening = openEndpoint({ host, port, tls: true }, env, connectMs).then(({ socket }) => {
+  const opening = openEndpoint({ host, port, tls: true }, proxy, env, connectMs).then(({ socket }) => {
     const key = webSocketKey();
     socket.write(upgradeRequest(host, "/", key, { "X-Agent37-Key": apiKey }));
     return { socket, key };

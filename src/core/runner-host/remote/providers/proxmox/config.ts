@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord } from "../../../../fs/json.js";
 import { plainString, unknownKey } from "../config.js";
+import { type ProxyChoice, proxyChoiceOf, proxyKeysProblem } from "../proxy.js";
 
 /*
  * Spec 029 D4 (row 029-06): a `proxmox` entry's `providerConfig`, from the
@@ -35,8 +36,14 @@ export interface ProxmoxSettings {
   /** Without a trailing `/`; the client appends `/api2/json`. */
   readonly apiUrl: string;
   readonly pveNode: string;
-  readonly tokenId: string;
+  /**
+   * Row 026-100: unset only when the API may be reached through a proxy,
+   * which then sends a placeholder an injecting proxy replaces (`api.ts`).
+   */
+  readonly tokenId?: string;
   readonly tokenSecretEnv: string;
+  /** Row 026-100 (D5.6): the `proxy` and `proxyEnv` keys, for the API only. */
+  readonly proxy: ProxyChoice;
   readonly tls: ProxmoxTls;
   readonly guestType: GuestType;
   /** A template's VMID, or its name, resolved on the node at acquire. */
@@ -84,6 +91,8 @@ const KEYS = [
   "pveNode",
   "tokenId",
   "tokenSecretEnv",
+  "proxy",
+  "proxyEnv",
   "tls",
   "guestType",
   "template",
@@ -165,6 +174,15 @@ function apiUrlProblem(config: Config): string | null {
   } catch {
     return problem;
   }
+}
+
+/** Row 026-100: `tokenId` may be left to a proxy, except on `"proxy": false`, which is always direct. */
+function tokenIdProblem(config: Config): string | null {
+  const what = 'an API token id, such as "squeal@pve!runner"';
+  if (given(config, "tokenId") === undefined && config.proxy === false) {
+    return `"tokenId" must be ${what}; it is required with "proxy": false, since no proxy can add it`;
+  }
+  return named(config, "tokenId", false, TOKEN_ID, what);
 }
 
 function tokenSecretEnvProblem(config: Config): string | null {
@@ -263,9 +281,9 @@ const CHECKS: readonly ((config: Config) => string | null)[] = [
   (config) => unknownKey(config, KEYS),
   apiUrlProblem,
   (config) => named(config, "pveNode", true, NAME, 'the Proxmox VE node name, such as "pve2"'),
-  (config) =>
-    named(config, "tokenId", true, TOKEN_ID, 'an API token id, such as "squeal@pve!runner"'),
+  tokenIdProblem,
   tokenSecretEnvProblem,
+  proxyKeysProblem,
   tlsProblem,
   (config) => oneOf(config, "guestType", GUEST_TYPES),
   templateProblem,
@@ -350,9 +368,10 @@ export function proxmoxSettings(config: Config, home: string = homedir()): Proxm
   return {
     apiUrl: (config.apiUrl as string).replace(/\/+$/, ""),
     pveNode: config.pveNode as string,
-    tokenId: config.tokenId as string,
+    ...optional("tokenId"),
     tokenSecretEnv:
       (given(config, "tokenSecretEnv") as string | undefined) ?? PROXMOX_DEFAULTS.tokenSecretEnv,
+    proxy: proxyChoiceOf(config),
     tls: tlsOf(given(config, "tls"), home),
     guestType,
     template: config.template as number | string,
@@ -381,8 +400,8 @@ export function proxmoxSettings(config: Config, home: string = homedir()): Proxm
  * D4 template key: SHA-256 over the canonical JSON of what makes one guest
  * fit a lane (defaults filled, `null` for unset, fixed key order), so a
  * changed template, guest type, clone mode, size or login never reuses an
- * incompatible guest. The token, TLS, sleep and SSH key do not change the
- * guest, so they do not change the key.
+ * incompatible guest. The token, TLS, proxy, sleep and SSH key do not
+ * change the guest, so they do not change the key.
  */
 export function proxmoxTemplate(config: Config): string {
   const s = proxmoxSettings(config, "~");

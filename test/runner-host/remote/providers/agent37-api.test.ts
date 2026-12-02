@@ -8,7 +8,7 @@ import {
   Agent37Api,
   Agent37Error,
 } from "../../../../src/core/runner-host/remote/providers/agent37/api.js";
-import { bypassesProxy } from "../../../../src/core/runner-host/remote/providers/agent37/net.js";
+import { bypassesProxy } from "../../../../src/core/runner-host/remote/providers/proxy.js";
 import { mockAgent37Api } from "./agent37-api-mock.js";
 import { type Certificates, connectProxy, makeCertificates } from "./agent37-servers.js";
 

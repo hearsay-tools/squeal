@@ -159,8 +159,9 @@ export function apiOf(
 ): ProxmoxApi {
   return createProxmoxApi({
     apiUrl: settings.apiUrl,
-    tokenId: settings.tokenId,
+    ...(settings.tokenId === undefined ? {} : { tokenId: settings.tokenId }),
     tokenSecretEnv: settings.tokenSecretEnv,
+    proxy: settings.proxy,
     env,
     trust: loadTrust(settings.tls),
     pollMs: timing.taskPoll,

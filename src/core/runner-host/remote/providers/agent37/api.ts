@@ -1,6 +1,7 @@
 import { request as httpRequest } from "node:http";
 import { isRecord } from "../../../../fs/json.js";
-import { apiKeyFor, LocalError, openEndpoint, proxyFor, safeReason } from "./net.js";
+import { LocalError, type ProxyChoice, resolveProxy, safeReason } from "../proxy.js";
+import { apiKeyFor, openEndpoint } from "./net.js";
 
 /*
  * Spec 026 D7.3.3, D7.3.4 (row 026-15): the Agent37 control plane, as its
@@ -9,7 +10,8 @@ import { apiKeyFor, LocalError, openEndpoint, proxyFor, safeReason } from "./net
  * instance is `running`; `/sleep` keeps memory and bills disk only;
  * `/start` wakes a sleeping or stopped instance (`202` while it moves
  * host); `DELETE` acts once, then `404`; `409 try_again` means retry in a
- * few seconds. Through `HTTPS_PROXY` like the tunnel, with no dependency.
+ * few seconds. Through the proxy `proxy` chooses, like the tunnel, with
+ * no dependency (row 026-100).
  * The key never reaches an error or a log, and no text the API or a proxy
  * sent does either: an error names the status and an allowlisted code.
  */
@@ -39,6 +41,8 @@ export interface ApiOptions {
   readonly baseUrl: string;
   readonly keyEnv: string;
   readonly env: NodeJS.ProcessEnv;
+  /** Row 026-100: the provider's `proxy` and `proxyEnv`; unset, `HTTPS_PROXY` and `NO_PROXY` apply. */
+  readonly proxy?: ProxyChoice;
   /** Waits between `409 try_again` retries, and how many. Default 2 s, 20 times. */
   readonly retryMs?: number;
   readonly retries?: number;
@@ -177,8 +181,10 @@ export class Agent37Api {
     const port = base.port === "" ? (tls ? 443 : 80) : Number(base.port);
     const host = base.hostname.replace(/^\[|\]$/g, "");
     const { env, keyEnv } = this.#options;
-    const key = apiKeyFor(keyEnv, tls && proxyFor(host, port, env) !== null, env);
-    const opened = await openEndpoint({ host, port, tls }, env, timeoutMs, signal);
+    // An `http:` base (a loopback mock) is always direct.
+    const proxy = tls ? resolveProxy(host, port, this.#options.proxy ?? {}, env) : null;
+    const key = apiKeyFor(keyEnv, proxy !== null, env);
+    const opened = await openEndpoint({ host, port, tls }, proxy, env, timeoutMs, signal);
     if (signal?.aborted === true) {
       opened.socket.destroy();
       signal.throwIfAborted();

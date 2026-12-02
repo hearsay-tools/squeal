@@ -67,6 +67,7 @@ export function apiOf(
     baseUrl: settings.apiBaseUrl,
     keyEnv: settings.apiKeyEnv,
     env,
+    proxy: settings.proxy,
     retryMs: timing.pollMs,
   });
 }
