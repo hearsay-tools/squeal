@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.739";
+  if (true) return "0.1.740";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -18395,6 +18395,12 @@ function hasImportGraphTables(conn) {
   );
   return found4.length === Object.keys(IMPORT_GRAPH_TABLES).length;
 }
+function hasClosurePathsTable(conn) {
+  return conn.get(
+    "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
+    CLOSURE_PATHS_TABLE
+  ) !== null;
+}
 function ensureTables(conn) {
   if (hasImportGraphTables(conn)) return;
   for (const [name3, sql] of Object.entries(IMPORT_GRAPH_TABLES)) {
@@ -18407,30 +18413,51 @@ function encodeImports(imports2) {
   const entries3 = new Map(imports2.map((f) => [f.path, [f.path, f.static, f.dynamic]]));
   return deflateRawSync(JSON.stringify([...entries3.values()]));
 }
+function encodePaths(paths) {
+  return deflateRawSync(JSON.stringify([...new Set(paths)]));
+}
 function recordImportGraph(source2, fetched) {
   const { keys } = source2;
-  const walks = (fetched.closures ?? []).flatMap((closure) => {
+  const walks = [];
+  const closurePaths2 = [];
+  for (const closure of fetched.closures ?? []) {
     const key3 = keys.index.key(closure.testFile);
     const environment = keys.index.environment(closure.testFile.project);
-    return key3 === null || environment === void 0 || closure.imports === void 0 ? [] : [{ testFile: closure.testFile, key: key3, environment, imports: closure.imports }];
-  });
+    if (key3 === null || environment === void 0) continue;
+    if (closure.imports !== void 0) {
+      walks.push({ testFile: closure.testFile, key: key3, environment, imports: closure.imports });
+    } else if (source2.worktreeId !== void 0 && keys.runnerOf?.(closure.testFile.project) === "vitest") {
+      closurePaths2.push({
+        worktreeId: source2.worktreeId,
+        testFile: closure.testFile,
+        key: key3,
+        paths: closure.paths
+      });
+    }
+  }
   const environments3 = (fetched.environments ?? []).flatMap(({ project, roots, imports: imports2 }) => {
     const hash4 = keys.index.environment(project);
     const files6 = keys.environmentFiles(project);
     return hash4 === void 0 ? [] : [{ project, hash: hash4, files: files6, roots: roots ?? [], imports: imports2 ?? [] }];
   });
-  if (walks.length === 0 && environments3.length === 0) return;
+  if (walks.length === 0 && environments3.length === 0 && closurePaths2.length === 0) return;
   let conn;
   try {
     conn = connectionOf(source2.store);
   } catch {
     return;
   }
-  const write5 = { now: source2.now(), walks, environments: environments3 };
+  const write5 = {
+    now: source2.now(),
+    walks,
+    environments: environments3,
+    ...closurePaths2.length > 0 ? { closurePaths: closurePaths2 } : {}
+  };
   conn.transaction(() => writeImportGraph(conn, write5));
 }
 function writeImportGraph(conn, write5) {
-  ensureTables(conn);
+  const hasWalkOrEnv = write5.walks.length > 0 || write5.environments.length > 0;
+  if (hasWalkOrEnv) ensureTables(conn);
   for (const env of write5.environments) {
     if (conn.get(
       "SELECT 1 AS found FROM environment_walks WHERE project = ? AND environment = ?",
@@ -18449,6 +18476,11 @@ function writeImportGraph(conn, write5) {
       );
     }
   }
+  let pathsTable;
+  const hasPathsTable = () => {
+    pathsTable ??= hasClosurePathsTable(conn);
+    return pathsTable;
+  };
   for (const walk8 of write5.walks) {
     const { project, path } = walk8.testFile;
     if (conn.get(
@@ -18479,6 +18511,7 @@ function writeImportGraph(conn, write5) {
       project,
       path
     );
+    if (hasPathsTable()) pruneClosurePathsAfterWalk(conn, walk8.testFile, walk8.key);
   }
   const read8 = new Set(write5.environments.map((env) => `${env.project}\0${env.hash}`));
   const projects2 = /* @__PURE__ */ new Set([
@@ -18501,8 +18534,107 @@ function writeImportGraph(conn, write5) {
       );
     }
   }
+  const closurePaths2 = write5.closurePaths ?? [];
+  if (closurePaths2.length > 0) {
+    writeClosurePaths(
+      conn,
+      closurePaths2,
+      write5.now,
+      hasWalkOrEnv || hasImportGraphTables(conn),
+      hasPathsTable()
+    );
+  }
 }
-var IMPORT_GRAPH_TABLES;
+function pruneClosurePathsAfterWalk(conn, testFile, key3) {
+  conn.run(
+    `DELETE FROM ${CLOSURE_PATHS_TABLE}
+     WHERE (
+       project = ? AND path = ?
+       AND (
+         key = ?
+         OR NOT EXISTS (
+           SELECT 1 FROM test_file_keys k
+           WHERE k.worktree_id = ${CLOSURE_PATHS_TABLE}.worktree_id
+             AND k.project = ${CLOSURE_PATHS_TABLE}.project
+             AND k.path = ${CLOSURE_PATHS_TABLE}.path
+             AND k.key = ${CLOSURE_PATHS_TABLE}.key
+         )
+       )
+     ) OR worktree_id NOT IN (SELECT id FROM worktrees)`,
+    testFile.project,
+    testFile.path,
+    key3
+  );
+}
+function writeClosurePaths(conn, entries3, now, hasWalksTable, tableExists) {
+  let ensured = tableExists;
+  for (const entry4 of entries3) {
+    const { project, path } = entry4.testFile;
+    if (hasWalksTable && conn.get(
+      "SELECT 1 AS found FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+      project,
+      path,
+      entry4.key
+    ) !== null) {
+      if (ensured) pruneClosurePathsAfterWalk(conn, entry4.testFile, entry4.key);
+      continue;
+    }
+    if (!ensured) {
+      conn.db.exec(CLOSURE_PATHS_TABLE_SQL);
+      ensured = true;
+    }
+    if (conn.get(
+      `SELECT 1 AS found FROM ${CLOSURE_PATHS_TABLE}
+         WHERE worktree_id = ? AND project = ? AND path = ? AND key = ?`,
+      entry4.worktreeId,
+      project,
+      path,
+      entry4.key
+    ) === null) {
+      const encoded = encodePaths(entry4.paths);
+      if (hasWalksTable) {
+        conn.run(
+          `INSERT INTO ${CLOSURE_PATHS_TABLE} (worktree_id, project, path, key, paths, recorded_at)
+           SELECT ?, ?, ?, ?, ?, ?
+           WHERE NOT EXISTS (
+             SELECT 1 FROM test_file_imports WHERE project = ? AND path = ? AND key = ?
+           )
+           ON CONFLICT (worktree_id, project, path, key) DO NOTHING`,
+          entry4.worktreeId,
+          project,
+          path,
+          entry4.key,
+          encoded,
+          now,
+          project,
+          path,
+          entry4.key
+        );
+      } else {
+        conn.run(
+          `INSERT INTO ${CLOSURE_PATHS_TABLE} (worktree_id, project, path, key, paths, recorded_at)
+           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (worktree_id, project, path, key) DO NOTHING`,
+          entry4.worktreeId,
+          project,
+          path,
+          entry4.key,
+          encoded,
+          now
+        );
+      }
+    }
+    conn.run(
+      `DELETE FROM ${CLOSURE_PATHS_TABLE}
+       WHERE (worktree_id = ? AND project = ? AND path = ? AND key <> ?)
+          OR worktree_id NOT IN (SELECT id FROM worktrees)`,
+      entry4.worktreeId,
+      project,
+      path,
+      entry4.key
+    );
+  }
+}
+var IMPORT_GRAPH_TABLES, CLOSURE_PATHS_TABLE, CLOSURE_PATHS_TABLE_SQL;
 var init_import_edges = __esm({
   "src/core/store/import-edges.ts"() {
     "use strict";
@@ -18531,6 +18663,18 @@ CREATE TABLE environment_walks (
 ) STRICT, WITHOUT ROWID;
 `
     };
+    CLOSURE_PATHS_TABLE = "test_file_closure_paths";
+    CLOSURE_PATHS_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS ${CLOSURE_PATHS_TABLE} (
+  worktree_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT NOT NULL,
+  paths BLOB NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, project, path, key)
+) STRICT, WITHOUT ROWID;
+`;
   }
 });
 
@@ -85538,6 +85682,11 @@ var init_composite_flights = __esm({
 });
 
 // src/core/daemon/composite-gate.ts
+function withoutImports(closure) {
+  if (closure.imports === void 0) return closure;
+  const { imports: _, ...rest2 } = closure;
+  return rest2;
+}
 var DeferredClosureError, NO_FILES, CompositeGate;
 var init_composite_gate = __esm({
   "src/core/daemon/composite-gate.ts"() {
@@ -85598,7 +85747,7 @@ var init_composite_gate = __esm({
           );
         }
         const closure = await adapter.closure(testFile);
-        closures.set(id, closure);
+        closures.set(id, withoutImports(closure));
         return closure;
       }
       /** `invalidate` of every member: each runner's owed invalidations first; the projects recreated. */
@@ -115125,14 +115274,22 @@ init_store2();
 import { inflateRawSync as inflateRawSync3 } from "node:zlib";
 var StoredWalks = class {
   #walks = /* @__PURE__ */ new Map();
+  #closurePaths = /* @__PURE__ */ new Map();
   /**
    * The rows whose walk at their current key visits `rel`: imports it, or
-   * is it. A row with no walk at its key (none stored yet, a walk from
-   * before the graph tables, a store without them) is not among them.
+   * is it; or (row 025-42) when no walk exists at that key, whose worktree
+   * and key holds a cache-served path list in `test_file_closure_paths`
+   * naming `rel`. A row with neither is not among them.
    */
   readers(store, rows, rel2) {
-    const read8 = this.#reader(store);
-    return rows.filter((row2) => read8(row2)?.visited.has(rel2) === true);
+    const readWalk2 = this.#reader(store);
+    let readPaths2;
+    return rows.filter((row2) => {
+      const walk8 = readWalk2(row2);
+      if (walk8 !== void 0) return walk8.visited.has(rel2);
+      readPaths2 ??= this.#pathsReader(store);
+      return readPaths2(row2)?.has(rel2) === true;
+    });
   }
   /**
    * Row 011-446: the rows whose own entry in their walk at their current key
@@ -115174,14 +115331,48 @@ var StoredWalks = class {
       return walk8;
     };
   }
+  /** Reads a row's cache-served closure path list in one statement, lazily if the table exists. */
+  #pathsReader(store) {
+    let conn;
+    return (row2) => {
+      if (row2.key === null) return void 0;
+      const id = `${row2.worktreeId}\0${testFileId(row2.testFile)}\0${row2.key}`;
+      const known4 = this.#closurePaths.get(id);
+      if (known4 !== void 0) return known4;
+      conn ??= closurePathsConnection(store);
+      const stored4 = conn?.get(
+        `SELECT paths FROM ${CLOSURE_PATHS_TABLE}
+         WHERE worktree_id = ? AND project = ? AND path = ? AND key = ?`,
+        row2.worktreeId,
+        row2.testFile.project,
+        row2.testFile.path,
+        row2.key
+      );
+      if (stored4 === null || stored4 === void 0) return void 0;
+      const paths = new Set(decodePaths(stored4.paths));
+      this.#closurePaths.set(id, paths);
+      return paths;
+    };
+  }
 };
 function decode(bytes2) {
+  return JSON.parse(inflateRawSync3(bytes2).toString("utf8"));
+}
+function decodePaths(bytes2) {
   return JSON.parse(inflateRawSync3(bytes2).toString("utf8"));
 }
 function walkConnection(store) {
   try {
     const conn = connectionOf(store);
     return hasImportGraphTables(conn) ? conn : null;
+  } catch {
+    return null;
+  }
+}
+function closurePathsConnection(store) {
+  try {
+    const conn = connectionOf(store);
+    return hasClosurePathsTable(conn) ? conn : null;
   } catch {
     return null;
   }
