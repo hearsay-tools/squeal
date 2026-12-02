@@ -7,9 +7,9 @@ import type {
   WatchSpec,
   WatchSubscription,
 } from "../../src/core/types/watcher.js";
-import { createWatcherBackend } from "../../src/core/watcher/backend.js";
 import { type ChangeFeed, createChangeFeed } from "../../src/core/watcher/change-feed.js";
 import { BatchLog, makeRepo, waitFor } from "./helpers.js";
+import { LINUX_BACKENDS } from "./linux-backends.js";
 
 /*
  * Row 011-183: a new ignored directory, Vitest's `node_modules/.vite` among
@@ -20,13 +20,17 @@ import { BatchLog, makeRepo, waitFor } from "./helpers.js";
  * found it (`hold.test.ts` case 2 on CI 40107613445).
  */
 
-/** The Linux backend whose `update` writes `path` and drops its hints from then on, as that swap did. */
+/** Wraps a backend so `update` writes `path` and drops its hints from then on, as that swap did. */
 class SwapLosesEdit implements WatcherBackend {
-  private readonly inner = createWatcherBackend("linux");
-  readonly name = this.inner.name;
+  readonly name: WatcherBackend["name"];
   edited = false;
 
-  constructor(private readonly path: string) {}
+  constructor(
+    private readonly inner: WatcherBackend,
+    private readonly path: string,
+  ) {
+    this.name = inner.name;
+  }
 
   async watch(spec: WatchSpec, listener: WatchListener): Promise<WatchSubscription> {
     const sub = await this.inner.watch(spec, {
@@ -48,7 +52,7 @@ class SwapLosesEdit implements WatcherBackend {
   }
 }
 
-describe("ChangeFeed: a watch update (row 011-183)", () => {
+describe.each(LINUX_BACKENDS)("ChangeFeed: a watch update ($name) (row 011-183)", ({ make }) => {
   let root: string;
   let cleanup: () => void;
   let log: BatchLog;
@@ -68,7 +72,7 @@ describe("ChangeFeed: a watch update (row 011-183)", () => {
   });
 
   it("is followed by a reconciliation, which finds an edit whose hint the update lost", async () => {
-    const backend = new SwapLosesEdit(join(root, "src/a.ts"));
+    const backend = new SwapLosesEdit(make(), join(root, "src/a.ts"));
     feed = createChangeFeed({
       root,
       backend,
@@ -98,7 +102,7 @@ describe("ChangeFeed: a watch update (row 011-183)", () => {
   // Row 011-187: the scheduler sets the extra files from inside a batch, before the directory's
   // own hint is debounced, so this rebuild is the one that excludes it and replaces the watcher.
   it("of the extra files alone is followed by a reconciliation too", async () => {
-    const backend = new SwapLosesEdit(join(root, "src/a.ts"));
+    const backend = new SwapLosesEdit(make(), join(root, "src/a.ts"));
     feed = createChangeFeed({
       root,
       backend,
