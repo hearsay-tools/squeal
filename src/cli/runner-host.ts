@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Readable } from "node:stream";
 import {
@@ -56,10 +56,7 @@ export async function runnerHostCommand(
   if (owned) {
     const nice = parsed.nice ?? 0;
     setTestNice(nice);
-    // Remote and container hosts start without a `nice -n` wrapper; lowering the
-    // main thread here before any runner starts passes `nice` to every forked
-    // worker. Locally wrapped hosts are already at >= `nice`, so this is a no-op.
-    lowerProcess(process.pid, nice);
+    lowerOwnThreads(nice);
   } else if (parsed.nice !== undefined) {
     setTestNice(parsed.nice);
   }
@@ -98,6 +95,32 @@ export async function runnerHostCommand(
   // The adapter closed or its bound passed; a handle a dependency left open must not keep the host.
   if (owned) setTimeout(() => process.exit(0), 500).unref();
   return 0;
+}
+
+/**
+ * Lowers this host's own threads to `nice` once at startup (row 025-46, S1):
+ * - Always calls `lowerProcess(process.pid, nice)` (a no-op at 0 or when
+ *   already >= `nice`, as for locally `nice -n`-wrapped hosts).
+ * - On Linux, also lowers every thread in `/proc/self/task` so existing V8 and
+ *   libuv threads of a direct-started remote or container host reach `nice`.
+ *   Start-quiescence assumption: called before `serveRunnerHost` starts any
+ *   runner, so only Node's own threads exist and no test code is spawning
+ *   threads concurrently. Skipped off Linux (no `/proc`).
+ */
+function lowerOwnThreads(nice: number): void {
+  if (nice <= 0) return;
+  lowerProcess(process.pid, nice);
+  if (process.platform !== "linux") return;
+  let tids: string[];
+  try {
+    tids = readdirSync("/proc/self/task");
+  } catch {
+    return;
+  }
+  for (const entry of tids) {
+    const tid = Number(entry);
+    if (Number.isInteger(tid) && tid > 0) lowerProcess(tid, nice);
+  }
 }
 
 /**

@@ -145,7 +145,8 @@ export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): 
     const runnerGate = new RunnerGate(() => host.policy());
     // Spec 021 D8 (row 021-11): each Vitest instance in a local runner host when `squeal
     // daemon` gives one, whose working directory is the root, so the daemon stays out of it;
-    // a host gone is replaced (D7).
+    // a host gone is replaced (D7). Without `runnerHost` (internal and tests only), Vitest
+    // runs in-process and keeps the daemon's niceness (row 025-46).
     const vitest = (await import("../../runner-host/vitest-host.js")).vitestInstances(
       host.options.runnerHost,
       host.version,

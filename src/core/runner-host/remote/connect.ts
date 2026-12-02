@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { testNice } from "../../daemon/low-priority.js";
+import { TEST_NICE } from "../../daemon/low-priority.js";
 import { worktreeIdOfRealPath } from "../../fs/git-layout.js";
 import type { ObjectFormat } from "../../hash/blob.js";
 import type { AbsolutePath } from "../../types/common.js";
@@ -206,10 +206,9 @@ export function hostCommand(
   cli: string,
   tree: string,
   runner: HostRunner,
-  nice: number = testNice(),
+  nice: number,
 ): string {
-  return [
-    "exec",
+  const base = [
     shellQuote(places.node),
     "--disable-warning=ExperimentalWarning",
     shellQuote(`${bundleDir(places, version)}/${cli}`),
@@ -220,6 +219,8 @@ export function hostCommand(
     "--tree",
     ...(nice > 0 ? ["--nice", String(nice)] : []),
   ].join(" ");
+  if (nice <= 0) return `exec ${base}`;
+  return `if command -v nice >/dev/null 2>&1; then exec nice -n ${nice} ${base}; else exec ${base}; fi`;
 }
 
 /**
@@ -267,7 +268,7 @@ export async function startRemoteHost(options: RemoteHostOptions): Promise<Remot
     bundle.cli,
     tree,
     options.runner,
-    options.launch.nice,
+    options.launch.nice ?? TEST_NICE,
   );
   const mapped = options.coverage === "remote" && options.options.coverage !== undefined;
   const adapterOptions =

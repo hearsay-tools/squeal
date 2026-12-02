@@ -82,6 +82,8 @@ export interface ContainerWiring {
   readonly commonDir: AbsolutePath;
   /** This Squeal's version. */
   readonly version: string;
+  /** Configured `runner.nice` (0 to 19), passed explicitly to each container host. */
+  readonly nice?: number;
   /** Told each project's target state, for `squeal status`. */
   readonly status?: (summary: ContainerSummaryEntry) => void;
   readonly idleMs?: () => number;

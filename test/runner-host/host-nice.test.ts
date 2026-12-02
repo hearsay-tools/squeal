@@ -1,5 +1,15 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { getPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -49,8 +59,12 @@ function hostPidsFor(root: string): number[] {
   });
 }
 
+const ionicePath =
+  process.platform === "linux"
+    ? spawnSync("sh", ["-c", "command -v ionice"], { encoding: "utf8" }).stdout.trim()
+    : "";
 const hasIonice =
-  process.platform === "linux" && spawnSync("ionice", ["-p", String(process.pid)]).status === 0;
+  ionicePath.length > 0 && spawnSync(ionicePath, ["-p", String(process.pid)]).status === 0;
 
 describe("runnerHostSpawnSpec: platform start paths (025-46)", () => {
   const launch = {
@@ -72,6 +86,7 @@ describe("runnerHostSpawnSpec: platform start paths (025-46)", () => {
       expect(spec.command).toBe("/usr/bin/nice");
       expect(spec.args.slice(0, 3)).toEqual(["-n", "10", launch.execPath]);
       expect(spec.args).toContain("runner-host");
+      expect(spec.args.slice(-2)).toEqual(["--nice", "10"]);
       expect(spec.fallbackNice).toBe(0);
     }
   });
@@ -125,8 +140,7 @@ describe("runnerHostSpawnSpec: platform start paths (025-46)", () => {
       expect(checkedNice).toBe(false);
       expect(lookedUpBin).toBe(false);
       expect(spec.command).toBe(launch.execPath);
-      expect(spec.args).toContain("--nice");
-      expect(spec.args[spec.args.indexOf("--nice") + 1]).toBe("0");
+      expect(spec.args).not.toContain("--nice");
       expect(spec.fallbackNice).toBe(0);
     }
   });
@@ -170,19 +184,25 @@ describe("runnerHostSpawnSpec: platform start paths (025-46)", () => {
 describe("remote and container host command lines (025-46)", () => {
   const places = { node: "/usr/bin/node", cache: "/var/cache" };
 
-  it("ssh hostCommand carries --nice 10 by default and omits --nice at 0", () => {
-    const atDefault = hostCommand(places, "0.1.0", "squeal.mjs", "/var/cache/tree", "vitest");
-    expect(atDefault).toMatch(/--tree --nice 10$/);
+  it("ssh hostCommand wraps with nice -n and --nice for nice > 0 and adds neither at 0", () => {
+    const atDefault = hostCommand(places, "0.1.0", "squeal.mjs", "/var/cache/tree", "vitest", 10);
+    expect(atDefault).toContain("if command -v nice >/dev/null 2>&1; then exec nice -n 10 ");
+    expect(atDefault).toContain("--tree --nice 10; else exec ");
+    expect(atDefault).toMatch(/--tree --nice 10; fi$/);
 
     const atCustom = hostCommand(places, "0.1.0", "squeal.mjs", "/var/cache/tree", "vitest", 15);
-    expect(atCustom).toMatch(/--tree --nice 15$/);
+    expect(atCustom).toContain("exec nice -n 15 ");
+    expect(atCustom).toContain("--tree --nice 15; else exec ");
+    expect(atCustom).toMatch(/--tree --nice 15; fi$/);
 
     const atZero = hostCommand(places, "0.1.0", "squeal.mjs", "/var/cache/tree", "vitest", 0);
+    expect(atZero).toMatch(/^exec /);
     expect(atZero).toMatch(/--tree$/);
     expect(atZero).not.toContain("--nice");
+    expect(atZero).not.toContain("nice -n");
   });
 
-  it("container openRunnerHostChannel carries --nice 10 by default and omits --nice at 0", async () => {
+  it("container openRunnerHostChannel puts --nice 10 at default and adds neither --nice nor nice -n at 0", async () => {
     const argvs: string[][] = [];
     const cli = {
       spawnExec: (_id: string, argv: readonly string[]) => {
@@ -203,6 +223,7 @@ describe("remote and container host command lines (025-46)", () => {
       squealCliPath: "/bundle/squeal.mjs",
       worktreeRoot: "/worktree",
       runner: "vitest",
+      nice: 10,
       cli,
     });
     const chCustom = openRunnerHostChannel(container, {
@@ -223,6 +244,7 @@ describe("remote and container host command lines (025-46)", () => {
     expect(argvs[0]?.slice(-2)).toEqual(["--nice", "10"]);
     expect(argvs[1]?.slice(-2)).toEqual(["--nice", "15"]);
     expect(argvs[2]).not.toContain("--nice");
+    expect(argvs[2]?.join(" ")).not.toContain("nice -n");
   });
 });
 
@@ -771,6 +793,173 @@ it("records fork and child thread nices", () => {
       expect(data.childNices.length).toBeGreaterThan(1);
       expect(data.forkNices.every((n) => n === target)).toBe(true);
       expect(data.childNices.every((n) => n === target)).toBe(true);
+    });
+
+    it("a runner host started as a remote or container host has every thread at runner.nice", async () => {
+      const repo = createFixtureRepo({
+        files: {
+          "vitest.config.ts": `import { defineConfig } from "vitest/config";
+export default defineConfig({ test: { pool: "forks" } });
+`,
+          "test/ok.test.ts": `import { expect, it } from "vitest";
+it("ok", () => { expect(true).toBe(true); });
+`,
+        },
+      });
+      onTestFinished(repo.cleanup);
+      const base = getPriority();
+      const target = base < 10 ? 10 : Math.min(19, base + 3);
+      // Container-style direct start: no `nice -n` wrapper, only `--nice <target>`.
+      const child = spawn(
+        SOURCE_LAUNCH.execPath,
+        [
+          ...SOURCE_LAUNCH.execArgv,
+          SOURCE_LAUNCH.cli,
+          "runner-host",
+          repo.root,
+          "--runner",
+          "vitest",
+          "--nice",
+          String(target),
+        ],
+        { stdio: ["pipe", "pipe", "pipe"] },
+      );
+      const adapter = await startHostProxy({
+        channel: channelOf(child),
+        runner: "vitest",
+        version: squealVersion(),
+        ...hostedOptions({ root: repo.root }),
+      });
+      onTestFinished(async () => {
+        await adapter.close();
+      });
+      await sleep(500);
+      expect(child.exitCode).toBeNull();
+      expect(child.pid).toBeDefined();
+      const hostNices = threadNices(child.pid as number);
+      expect(hostNices.length).toBeGreaterThan(1);
+      expect(hostNices.every((n) => n === target)).toBe(true);
+    });
+
+    it("an unreadable PATH directory before /usr/bin does not stop the runner host", async () => {
+      const outDir = mkdtempSync(join(tmpdir(), "squeal-unreadable-path-"));
+      const blocked = join(outDir, "inaccessible");
+      mkdirSync(blocked);
+      chmodSync(blocked, 0o000);
+      onTestFinished(() => {
+        chmodSync(blocked, 0o700);
+        rmSync(outDir, { recursive: true, force: true });
+      });
+      writeFileSync(
+        join(outDir, "probe.test.mjs"),
+        `import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { test } from "node:test";
+test("records io class", () => {
+  const bin = ${JSON.stringify(ionicePath)};
+  const io = bin ? execFileSync(bin, ["-p", String(process.pid)], { encoding: "utf8" }).trim() : "";
+  writeFileSync(process.env.OUT_FILE, io);
+});
+`,
+      );
+      const adapter = await createHostedNodeTest(
+        {
+          launch: SOURCE_LAUNCH,
+          version: squealVersion(),
+          env: { ...process.env, PATH: `${blocked}:/usr/bin:/bin` },
+        },
+        { name: "unit", node: process.execPath, include: ["*.test.mjs"], argv: [], env: {} },
+        { root: outDir as AbsolutePath },
+      );
+      onTestFinished(async () => {
+        await adapter.close();
+      });
+      const files = await adapter.testFiles();
+      const normalOut = join(outDir, "normal.txt");
+      const rNormal = await adapter.run(files, {
+        runId: "path-normal",
+        logDir: join(outDir, "logs-normal") as AbsolutePath,
+        timeoutMs: null,
+        lane: "node-test",
+        priority: "normal",
+        childEnv: { OUT_FILE: normalOut },
+      });
+      expect(rNormal.end).toBe("completed");
+      expect(rNormal.results[0]?.outcome).toBe("pass");
+      const lowOut = join(outDir, "low.txt");
+      const rLow = await adapter.run(files, {
+        runId: "path-low",
+        logDir: join(outDir, "logs-low") as AbsolutePath,
+        timeoutMs: null,
+        lane: "slow:node-test",
+        priority: "low",
+        childEnv: { OUT_FILE: lowOut },
+      });
+      expect(rLow.end).toBe("completed");
+      expect(rLow.results[0]?.outcome).toBe("pass");
+      if (hasIonice) {
+        expect(readFileSync(normalOut, "utf8")).not.toBe("idle");
+        expect(readFileSync(lowOut, "utf8")).toBe("idle");
+      }
+    });
+
+    it("a looping ionice symlink in PATH does not stop the runner host", async () => {
+      const outDir = mkdtempSync(join(tmpdir(), "squeal-loop-path-"));
+      const loopDir = join(outDir, "loop-bin");
+      mkdirSync(loopDir);
+      symlinkSync("ionice", join(loopDir, "ionice"));
+      onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+      writeFileSync(
+        join(outDir, "probe.test.mjs"),
+        `import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { test } from "node:test";
+test("records io class", () => {
+  const bin = ${JSON.stringify(ionicePath)};
+  const io = bin ? execFileSync(bin, ["-p", String(process.pid)], { encoding: "utf8" }).trim() : "";
+  writeFileSync(process.env.OUT_FILE, io);
+});
+`,
+      );
+      const adapter = await createHostedNodeTest(
+        {
+          launch: SOURCE_LAUNCH,
+          version: squealVersion(),
+          env: { ...process.env, PATH: `${loopDir}:/usr/bin:/bin` },
+        },
+        { name: "unit", node: process.execPath, include: ["*.test.mjs"], argv: [], env: {} },
+        { root: outDir as AbsolutePath },
+      );
+      onTestFinished(async () => {
+        await adapter.close();
+      });
+      const files = await adapter.testFiles();
+      const normalOut = join(outDir, "normal.txt");
+      const rNormal = await adapter.run(files, {
+        runId: "loop-normal",
+        logDir: join(outDir, "logs-normal") as AbsolutePath,
+        timeoutMs: null,
+        lane: "node-test",
+        priority: "normal",
+        childEnv: { OUT_FILE: normalOut },
+      });
+      expect(rNormal.end).toBe("completed");
+      expect(rNormal.results[0]?.outcome).toBe("pass");
+      const lowOut = join(outDir, "low.txt");
+      const rLow = await adapter.run(files, {
+        runId: "loop-low",
+        logDir: join(outDir, "logs-low") as AbsolutePath,
+        timeoutMs: null,
+        lane: "slow:node-test",
+        priority: "low",
+        childEnv: { OUT_FILE: lowOut },
+      });
+      expect(rLow.end).toBe("completed");
+      expect(rLow.results[0]?.outcome).toBe("pass");
+      if (hasIonice) {
+        expect(readFileSync(normalOut, "utf8")).not.toBe("idle");
+        expect(readFileSync(lowOut, "utf8")).toBe("idle");
+      }
     });
   },
 );

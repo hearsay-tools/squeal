@@ -128,7 +128,7 @@ export function runnerHostSpawnSpec(
     ? []
     : ["--disable-warning=ExperimentalWarning"];
   const targetNice = launch.nice ?? TEST_NICE;
-  const niceFlag = targetNice === TEST_NICE ? [] : ["--nice", String(targetNice)];
+  const niceFlag = targetNice > 0 ? ["--nice", String(targetNice)] : [];
   const nodeArgs = [
     ...quiet,
     ...launch.execArgv,

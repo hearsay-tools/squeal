@@ -8,6 +8,7 @@ import type { AbsolutePath } from "../../types/common.js";
 import type { Policy } from "../../types/policy.js";
 import { listedKinds, projectsOf } from "../../types/runner-kinds.js";
 import { consentFor } from "../container-guard.js";
+import { TEST_NICE } from "../low-priority.js";
 import { message } from "../open.js";
 import type { AssemblyHost } from "./assemble.js";
 
@@ -76,6 +77,7 @@ export function containerWiring(
     logRoot,
     commonDir,
     version: host.version,
+    nice: launch.nice ?? TEST_NICE,
     idleMs,
     status: (entry) => {
       // A retired project's late report (a run that ended after the reload) is not shown.

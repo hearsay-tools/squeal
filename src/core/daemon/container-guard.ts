@@ -183,6 +183,7 @@ export function createContainerGuardRunner(options: ContainerGuardOptions): Reco
         paths,
         squealCliPath: containers.squealCliPath,
         version: containers.version,
+        ...(containers.nice === undefined ? {} : { nice: containers.nice }),
         start: route.start(containerWorkDirs(paths, project.name)),
         note: options.note,
         status: (next) => status(options, next),

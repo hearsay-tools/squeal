@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { getPriority, setPriority } from "node:os";
 import { delimiter, join } from "node:path";
 import type { CheckPriority } from "../types/check-groups.js";
@@ -129,8 +129,12 @@ function findIoniceExecutable(pathEnv: string | undefined): string | null {
   const found = dirs
     .map((dir) => join(dir, "ionice"))
     .find((candidate) => {
-      const st = statSync(candidate, { throwIfNoEntry: false });
-      return Boolean(st?.isFile() && (st.mode & 0o111) !== 0);
+      try {
+        accessSync(candidate, constants.X_OK);
+        return statSync(candidate).isFile();
+      } catch {
+        return false;
+      }
     });
   return found ?? null;
 }

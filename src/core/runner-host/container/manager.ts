@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
 import { PassThrough } from "node:stream";
-import { testNice } from "../../daemon/low-priority.js";
 import { channelOf, type HostChannel } from "../channel.js";
 import { frameOf, type HostRunner, type RootStat } from "../protocol.js";
 import {
@@ -236,7 +235,7 @@ export interface ChannelOptions {
   readonly squealCliPath: string;
   readonly worktreeRoot: string;
   readonly runner: HostRunner;
-  readonly nice?: number;
+  readonly nice: number;
   readonly cli?: DockerCli;
 }
 
@@ -246,7 +245,6 @@ export function openRunnerHostChannel(
   options: ChannelOptions,
 ): HostChannel {
   const cli = options.cli ?? dockerCli();
-  const nice = options.nice ?? testNice();
   const argv = [
     "node",
     "--disable-warning=ExperimentalWarning",
@@ -255,7 +253,7 @@ export function openRunnerHostChannel(
     options.worktreeRoot,
     "--runner",
     options.runner,
-    ...(nice > 0 ? ["--nice", String(nice)] : []),
+    ...(options.nice > 0 ? ["--nice", String(options.nice)] : []),
   ];
   return channelOf(cli.spawnExec(container.id, argv));
 }

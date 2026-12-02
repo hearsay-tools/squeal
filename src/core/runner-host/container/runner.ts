@@ -1,3 +1,4 @@
+import { TEST_NICE } from "../../daemon/low-priority.js";
 import { notRunReport } from "../../not-run.js";
 import type { TestFileRef } from "../../types/keys.js";
 import type { ContainerTarget } from "../../types/policy-containers.js";
@@ -71,6 +72,8 @@ export interface ContainerRunnerOptions {
   readonly squealCliPath: string;
   /** This Squeal's version: the host's must equal it, and the container core carries it. */
   readonly version: string;
+  /** Configured `runner.nice` (0 to 19), forwarded explicitly to `openRunnerHostChannel`. */
+  readonly nice?: number;
   /** The host adapter's options and policy, as a local host's. */
   readonly start: { readonly options: HostAdapterOptions; readonly policy: () => HostPolicy };
   readonly note: (text: string, topic?: string) => void;
@@ -298,6 +301,7 @@ export class ContainerAdapter implements RunnerAdapter {
       squealCliPath: this.#options.squealCliPath,
       worktreeRoot: this.#options.paths.worktreeRoot,
       runner: this.#options.runner,
+      nice: this.#options.nice ?? TEST_NICE,
       cli: this.#cli,
     });
 

@@ -497,7 +497,7 @@ describe("startContainerHost", () => {
       "w",
       TARGET,
       paths,
-      { squealCliPath: `${paths.squealBundleDir}/squeal.mjs`, runner: "pytest" },
+      { squealCliPath: `${paths.squealBundleDir}/squeal.mjs`, runner: "pytest", nice: 10 },
       { cli },
     );
     if (!host.ok) throw new Error(host.note);
@@ -566,7 +566,7 @@ describe("startContainerHost", () => {
       "w",
       TARGET,
       paths,
-      { squealCliPath: "/x/squeal.mjs", runner: "node-test" },
+      { squealCliPath: "/x/squeal.mjs", runner: "node-test", nice: 10 },
       { cli },
     );
     expect(host).toMatchObject({ ok: false, state: "node-too-old", found: "20.11.1" });
