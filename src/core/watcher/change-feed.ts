@@ -8,6 +8,7 @@ import {
   type CandidateBatch,
   type CandidatePath,
   type DeliveredPass,
+  isFileWatchError,
   WATCHER_TIMINGS,
   type WatcherBackend,
   type WatchHint,
@@ -176,6 +177,8 @@ class Feed implements ChangeFeed {
   private passHead: CommitSha | undefined;
   /** Set once the system refused a watch: the note is given once per feed. */
   private atWatchLimit = false;
+  /** Set once a per-file hard-link watch failed with another error: noted once per feed. */
+  private fileWatchFailed = false;
   /** Made again by `start`, with the resolved root. */
   private unlisted: UnlistedDirs;
   private idleTimer: NodeJS.Timeout | null = null;
@@ -307,14 +310,26 @@ class Feed implements ChangeFeed {
   /**
    * At the system's watch limit chokidar reports one error per path it cannot
    * watch: the first gives one note and one pass, the rest nothing; the idle
-   * pass finds what those paths' watches would have (task 001-299).
+   * pass finds what those paths' watches would have (task 001-299). Non-limit
+   * errors of per-file hard-link watches follow the same once-per-feed rule,
+   * beside the watch-limit note (spec 025 Wave 9, review B3).
    */
   private onBackendError(error: Error): void {
-    if (!isWatchLimit(error)) this.onLost(() => this.options.onError(error));
-    else if (!this.atWatchLimit) {
-      this.atWatchLimit = true;
-      this.onLost(() => this.options.onError(watchLimitNote(error)));
+    if (isWatchLimit(error)) {
+      if (!this.atWatchLimit) {
+        this.atWatchLimit = true;
+        this.onLost(() => this.options.onError(watchLimitNote(error)));
+      }
+      return;
     }
+    if (isFileWatchError(error)) {
+      if (!this.fileWatchFailed) {
+        this.fileWatchFailed = true;
+        this.onLost(() => this.options.onError(error));
+      }
+      return;
+    }
+    this.onLost(() => this.options.onError(error));
   }
 
   /** Backend errors are treated like dropped events: events may be missing. */

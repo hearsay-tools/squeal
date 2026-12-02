@@ -72,6 +72,40 @@ export interface WatchSubscription {
   close(): Promise<void>;
 }
 
+const FILE_WATCH_ERROR = Symbol("squeal.fileWatchError");
+
+interface MarkedFileWatchError extends Error {
+  [FILE_WATCH_ERROR]?: true;
+}
+
+/**
+ * Marks an error as coming from a per-file hard-link watch (`WatchSubscription.watchFiles`).
+ * `ChangeFeed` reads this mark to emit at most one note and pass for non-limit hard-link file
+ * watch failures per feed, beside the watch-limit note's own rule.
+ */
+export function markFileWatchError(error: Error): Error {
+  if (Object.isExtensible(error)) {
+    Object.defineProperty(error, FILE_WATCH_ERROR, {
+      value: true,
+      enumerable: false,
+      configurable: true,
+    });
+    return error;
+  }
+  const marked = Object.assign(new Error(error.message, { cause: error }), error);
+  Object.defineProperty(marked, FILE_WATCH_ERROR, {
+    value: true,
+    enumerable: false,
+    configurable: true,
+  });
+  return marked;
+}
+
+/** True when `error` carries the hard-link file-watch mark. */
+export function isFileWatchError(error: Error): boolean {
+  return (error as MarkedFileWatchError)[FILE_WATCH_ERROR] === true;
+}
+
 /** Options accepted by `WatcherBackend.watch`; backends may ignore unsupported fields. */
 export interface WatchOptions {
   readonly signal?: AbortSignal;
