@@ -1,6 +1,7 @@
 import { isRecord } from "../../../../fs/json.js";
-import type { ProxyChoice } from "../proxy.js";
+import { type ProxyChoice, resolveProxy } from "../proxy.js";
 import type { GuestType } from "./config.js";
+import { classOf, WITHHELD, WITHHELD_TASK } from "./peer-text.js";
 import {
   type Call,
   createEnvelopeCaller,
@@ -266,6 +267,21 @@ export function createProxmoxApi(options: ApiOptions): ProxmoxApi {
   const poll = options.pollMs ?? { first: 500, max: 2_000, limit: 600_000 };
   const logBudgetMs = options.logBudgetMs ?? 10_000;
 
+  /**
+   * Review 0.1.740 B1: whether a call now goes through a proxy, so a task's
+   * id, `exitstatus` and log stay out of errors. An unusable proxy setting
+   * counts as proxied: the call itself fails on it.
+   */
+  const proxied = (): boolean => {
+    try {
+      return resolveProxy(endpoint.host, endpoint.port, options.proxy ?? {}, options.env) !== null;
+    } catch {
+      return true;
+    }
+  };
+  /** A task id as an error may print it. */
+  const taskName = (upid: string) => (proxied() ? WITHHELD_TASK : upid);
+
   const callEnvelope = createEnvelopeCaller({
     endpoint,
     trust: options.trust,
@@ -320,7 +336,7 @@ export function createProxmoxApi(options: ApiOptions): ProxmoxApi {
       signal,
     );
     if (!isRecord(data) || typeof data.status !== "string") {
-      throw new Error(`Proxmox task ${upid} answered no status`);
+      throw new Error(`Proxmox task ${taskName(upid)} answered no status`);
     }
     return {
       status: data.status,
@@ -413,7 +429,8 @@ export function createProxmoxApi(options: ApiOptions): ProxmoxApi {
       const status = await taskStatus(node, upid, signal);
       if (status.status === "stopped") return status;
       if (Date.now() - started > poll.limit) {
-        throw new Error(`Proxmox task ${upid} still ${status.status} after ${poll.limit} ms`);
+        const still = proxied() ? "not stopped" : `still ${status.status}`;
+        throw new Error(`Proxmox task ${taskName(upid)} ${still} after ${poll.limit} ms`);
       }
       await delay(wait, signal);
     }
@@ -573,7 +590,12 @@ export function createProxmoxApi(options: ApiOptions): ProxmoxApi {
     async waitTask(node, upid, signal) {
       const status = await until(node, upid, signal);
       if (taskOk(status.exitstatus)) return;
-      throw new ProxmoxTaskError(upid, status.exitstatus ?? "unknown", await logTail(node, upid));
+      const exitstatus = status.exitstatus ?? "unknown";
+      const tail = await logTail(node, upid);
+      if (!proxied()) throw new ProxmoxTaskError(upid, exitstatus, tail);
+      // B1: only the race's local words, read from the text, never the text.
+      const words = classOf(`${exitstatus}\n${tail.join("\n")}`);
+      throw new ProxmoxTaskError(WITHHELD_TASK, words === "" ? "failed" : words, [WITHHELD]);
     },
 
     async stopTask(node, upid) {

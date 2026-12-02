@@ -8,11 +8,13 @@ import {
   connectThrough,
   LocalError,
   type ProxyChoice,
+  proxyName,
   resolveProxy,
   safeReason,
-  trustedCa,
+  trustedContext,
 } from "../proxy.js";
 import { normalFingerprint, type ProxmoxTls } from "./config.js";
+import { classOf, shownPath, WITHHELD } from "./peer-text.js";
 
 /*
  * Spec 029 D5.1, D5.2 (row 029-06): the transport to the Proxmox VE API,
@@ -92,7 +94,7 @@ function tlsOptions(endpoint: Endpoint, trust: Trust, env: NodeJS.ProcessEnv) {
   switch (trust.mode) {
     case "system":
       // D5.6: the shared roots plus `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE` of `env`.
-      return { ...base, ...sni, ca: trustedCa(env) };
+      return { ...base, ...sni, secureContext: trustedContext(env) };
     case "ca":
       // `servername` is both the SNI and the name `checkServerIdentity` matches,
       // for a leaf that names the node, not the address dialled (Q2).
@@ -157,7 +159,7 @@ export async function openTrusted(
           : new LocalError(`${endpoint.host}:${endpoint.port}: ${safeReason(error)}`),
       );
     const timer = setTimeout(
-      () => fail(new Error(`no TLS connection within ${timeoutMs} ms`)),
+      () => fail(new LocalError(`no TLS connection within ${timeoutMs} ms`)),
       timeoutMs,
     );
     const onAbort = () => fail(abortError(signal));
@@ -240,7 +242,7 @@ export async function exchange(
     };
     const timer = setTimeout(() => {
       sent.destroy();
-      finish(new Error(`no answer within ${timeoutMs} ms`));
+      finish(new LocalError(`no answer within ${timeoutMs} ms`));
     }, timeoutMs);
     const onAbort = () => {
       sent.destroy();
@@ -265,15 +267,25 @@ export async function exchange(
   });
 }
 
-/** A call the API refused. `reason` is Proxmox's own text, with the secret removed. */
+/**
+ * A call the API refused. Direct: `reason` is Proxmox's own text, with the
+ * secret removed. Proxied (`via`, the proxy as `host:port`): `reason` holds
+ * only `classOf`'s local words, since the answer may be the proxy's own
+ * (review 0.1.740 B1), and the message says the text was withheld.
+ */
 export class ProxmoxError extends Error {
   constructor(
     readonly method: string,
     readonly path: string,
     readonly status: number,
     readonly reason: string,
+    readonly via?: string,
   ) {
-    super(`Proxmox ${method} ${path} answered ${status}${reason === "" ? "" : `: ${reason}`}`);
+    super(
+      via === undefined
+        ? `Proxmox ${method} ${path} answered ${status}${reason === "" ? "" : `: ${reason}`}`
+        : `Proxmox ${method} ${path} answered ${status} through proxy ${via}; ${WITHHELD}${reason === "" ? "" : ` (${reason})`}`,
+    );
   }
 }
 
@@ -349,7 +361,10 @@ function reasonOf(answer: RawAnswer, body: unknown): string {
  * D5.3: a call with `Authorization: PVEAPIToken=<id>=<secret>`, a form
  * body on `POST` and `PUT` and a query otherwise; the parsed JSON
  * envelope (`{ data, total?, ... }`), or `ProxmoxError` with the status
- * and reason. The secret is removed from every error text.
+ * and reason. The secret is removed from every error text. On a proxied
+ * call no text the peer sent enters an error (review 0.1.740 B1): a
+ * refusal keeps its status and `classOf`'s words, a transport failure its
+ * `safeReason`, and the path loses any task id the peer chose.
  */
 export function createEnvelopeCaller(options: CallerOptions): EnvelopeCall {
   return async (method, path, form, signal) => {
@@ -383,11 +398,17 @@ export function createEnvelopeCaller(options: CallerOptions): EnvelopeCall {
       );
     } catch (error) {
       if (signal?.aborted === true || error instanceof FingerprintMismatch) throw error;
+      if (proxy !== null)
+        throw new Error(`Proxmox ${method} ${shownPath(path)}: ${safeReason(error)}`);
       const reason = redact(error instanceof Error ? error.message : String(error), secret);
       throw new Error(`Proxmox ${method} ${path}: ${reason}`);
     }
     const data = parsed(answer.body);
     if (answer.status < 200 || answer.status >= 300) {
+      if (proxy !== null) {
+        const words = classOf(reasonOf(answer, data));
+        throw new ProxmoxError(method, shownPath(path), answer.status, words, proxyName(proxy));
+      }
       throw new ProxmoxError(method, path, answer.status, redact(reasonOf(answer, data), secret));
     }
     return isRecord(data) ? data : null;

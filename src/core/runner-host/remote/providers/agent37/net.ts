@@ -6,7 +6,7 @@ import {
   LocalError,
   safeReason,
   stopped,
-  trustedCa,
+  trustedContext,
 } from "../proxy.js";
 
 /*
@@ -78,7 +78,7 @@ export interface Opened {
 /**
  * Opens `target`: through `proxy` (the caller's `resolveProxy`, `null` for
  * an `http:` target) when one is given, else directly; TLS is verified
- * against `trustedCa`. ALPN asks for HTTP/1.1.
+ * against `trustedContext`. ALPN asks for HTTP/1.1.
  * `signal` ends the opening wherever it stands (review 0.1.659-r2 B1):
  * the proxy's `CONNECT`, the connection or the TLS handshake.
  */
@@ -101,7 +101,7 @@ export async function openEndpoint(
     ...(tunnel === undefined ? { host: target.host, port: target.port } : { socket: tunnel }),
     // SNI names a host, never an address.
     ...(isIP(target.host) === 0 ? { servername: target.host } : {}),
-    ca: trustedCa(env),
+    secureContext: trustedContext(env),
     ALPNProtocols: ["http/1.1"],
   });
   try {

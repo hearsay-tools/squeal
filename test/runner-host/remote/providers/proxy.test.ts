@@ -196,6 +196,21 @@ describe("connectThrough", () => {
     expect(p.seen.map((s) => s.target)).toEqual([`localhost:${target.port}`]);
   });
 
+  it("names an https: proxy in SNI, so one that picks its certificate by name answers", async () => {
+    const target = await sink();
+    const p = await mockProxy({ tls: certificates, sniOnly: true });
+    const env = { SSL_CERT_FILE: certificates.caFile };
+    const socket = await connectThrough(
+      new URL(p.url()),
+      { host: "localhost", port: target.port },
+      env,
+      5_000,
+      undefined,
+    );
+    socket.destroy();
+    expect(p.seen.map((s) => s.target)).toEqual([`localhost:${target.port}`]);
+  });
+
   it("refuses an https: proxy whose certificate is not trusted", async () => {
     const p = await mockProxy({ tls: certificates });
     const error = await refusal(
