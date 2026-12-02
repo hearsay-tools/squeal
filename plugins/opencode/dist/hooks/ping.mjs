@@ -1214,7 +1214,9 @@ var SHAPE = {
   ...SHARED_SHAPE,
   ...REMOTE_SHAPE,
   ...GATE_SHAPE,
-  ...NODE_SHAPE
+  ...NODE_SHAPE,
+  // Spec 025 Wave 9 (row 025-38).
+  watcher: { legacy: boolean5 }
 };
 function loadPolicy(root) {
   const loaded = loadConfigFile(join(root, POLICY_FILE), SHAPE, UNSET_EXITS);
