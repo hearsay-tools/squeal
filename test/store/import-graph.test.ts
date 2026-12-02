@@ -1,10 +1,16 @@
+import { inflateRawSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
-import { assembleClosure } from "../../src/core/keys/closure.js";
+import { selectNamedFiles } from "../../src/cli/named-selection.js";
+import { StoredWalks } from "../../src/cli/stored-walks.js";
+import { assembleClosure, CLOSURE_METHOD } from "../../src/core/keys/closure.js";
 import type { SchedulerContext } from "../../src/core/scheduler/context.js";
 import { storeClosures } from "../../src/core/scheduler/revision.js";
 import {
   encodeImports,
+  encodePaths,
   type FetchedPart,
+  hasClosurePathsTable,
+  hasImportGraphTables,
   type ImportGraphSource,
   recordImportGraph,
   writeImportGraph,
@@ -502,5 +508,376 @@ describe("skipping encoding and INSERT for stored walks (025-41, #349)", () => {
       ),
     ).toBe(0);
     expect(envRows[0]?.recorded_at).toBe(1_000);
+  });
+});
+
+describe("cache-served closure path lists (row 025-42)", () => {
+  const decodeList = (bytes: unknown): string[] =>
+    JSON.parse(inflateRawSync(bytes as Uint8Array).toString("utf8")) as string[];
+
+  const vitestSource = (tree: Tree, runner = "vitest"): ImportGraphSource => ({
+    ...tree.source(),
+    worktreeId: tree.id,
+    keys: {
+      ...tree.source().keys,
+      runnerOf: () => runner,
+    },
+  });
+
+  it("no paths row for a node:test, jest, or pytest file", () => {
+    for (const runner of ["node-test", "jest", "pytest"]) {
+      const store = open(fakeCommonDir());
+      const tree = new Tree(store, "w1");
+      tree.key(T, "key-1");
+      recordImportGraph(vitestSource(tree, runner), {
+        closures: [{ testFile: T, paths: [T.path, "src/core.ts"] }],
+      });
+      expect(hasClosurePathsTable(connectionOf(store)), runner).toBe(false);
+    }
+  });
+
+  it("a real walk at the key replaces the paths row", () => {
+    const store = open(fakeCommonDir());
+    const conn = connectionOf(store);
+    const tree = new Tree(store, "w1");
+    tree.key(T, "key-2");
+    recordImportGraph(vitestSource(tree), {
+      closures: [{ testFile: T, paths: [T.path, "src/core.ts"] }],
+    });
+
+    expect(hasClosurePathsTable(conn)).toBe(true);
+    expect(conn.all("SELECT worktree_id, project, path, key FROM test_file_closure_paths")).toEqual(
+      [{ worktree_id: "w1", project: "", path: T.path, key: "key-2" }],
+    );
+    // Never treated as a proven walk by readImportGraph.
+    expect(tree.graph().walk(T)).toBeUndefined();
+
+    // Real walk lands at key-2 -> replaces and deletes the paths row.
+    recordImportGraph(vitestSource(tree), {
+      closures: [
+        {
+          testFile: T,
+          paths: [T.path, "src/core.ts"],
+          imports: [imports(T.path, { static: ["src/core.ts"] })],
+        },
+      ],
+    });
+    expect(conn.all("SELECT key FROM test_file_imports")).toEqual([{ key: "key-2" }]);
+    expect(conn.all("SELECT key FROM test_file_closure_paths")).toEqual([]);
+  });
+
+  it("two worktrees write file lists for one test file at once", () => {
+    const commonDir = fakeCommonDir();
+    const storeMain = open(commonDir);
+    const storePeer = open(commonDir);
+    const connMain = connectionOf(storeMain);
+    const connPeer = connectionOf(storePeer);
+    const mainRoot = tempDir("squeal-paths-main-");
+    const peerRoot = tempDir("squeal-paths-peer-");
+    storeMain.worktrees.upsert(worktree("main", mainRoot));
+    storePeer.worktrees.upsert(worktree("peer", peerRoot));
+    storeMain.testFileKeys.upsertMany([
+      { worktreeId: "main", testFile: T, key: "key-main", revision: 2, pending: null },
+      { worktreeId: "peer", testFile: T, key: "key-peer", revision: 1, pending: null },
+    ]);
+    // Peer overwrites the shared test_files row at key-peer (B1 condition).
+    storePeer.testFiles.put({
+      testFile: T,
+      closure: {
+        testFile: T,
+        paths: [T.path, "src/core.ts"],
+        complete: false,
+        method: CLOSURE_METHOD,
+      },
+      updatedAt: 1_000,
+      updatedBy: "peer",
+    });
+
+    const origGet = connMain.get.bind(connMain);
+    let interleaved = false;
+    vi.spyOn(connMain, "get").mockImplementation((sql, ...params) => {
+      const row = origGet(sql, ...params);
+      if (!interleaved && row === null && sql.includes("FROM test_file_closure_paths")) {
+        interleaved = true;
+        connPeer.transaction(() =>
+          writeImportGraph(connPeer, {
+            now: 1_500,
+            walks: [],
+            environments: [],
+            closurePaths: [
+              {
+                worktreeId: "peer",
+                testFile: T,
+                key: "key-peer",
+                paths: [T.path, "src/peer-only.ts"],
+              },
+            ],
+          }),
+        );
+      }
+      return row;
+    });
+
+    // Direct call without an outer BEGIN IMMEDIATE lets peer commit mid-write.
+    writeImportGraph(connMain, {
+      now: 2_000,
+      walks: [],
+      environments: [],
+      closurePaths: [
+        { worktreeId: "main", testFile: T, key: "key-main", paths: [T.path, "src/core.ts"] },
+      ],
+    });
+
+    expect(interleaved).toBe(true);
+    const rows = connMain.all(
+      "SELECT worktree_id, key, paths FROM test_file_closure_paths ORDER BY worktree_id",
+    );
+    expect(rows.map((r) => [r.worktree_id, r.key, decodeList(r.paths)])).toEqual([
+      ["main", "key-main", [T.path, "src/core.ts"]],
+      ["peer", "key-peer", [T.path, "src/peer-only.ts"]],
+    ]);
+    // Main's named selection still finds A despite peer owning test_files at key-peer.
+    const selected = selectNamedFiles(storeMain, "main", mainRoot, mainRoot, ["src/core.ts"]);
+    expect(selected.files).toEqual([T]);
+    // And main does not see peer's path list.
+    expect(
+      selectNamedFiles(storeMain, "main", mainRoot, mainRoot, ["src/peer-only.ts"]).files,
+    ).toEqual([]);
+  });
+
+  it("a command and the daemon in one worktree write at once", () => {
+    const commonDir = fakeCommonDir();
+    const storeA = open(commonDir);
+    const storeB = open(commonDir);
+    const connA = connectionOf(storeA);
+    const connB = connectionOf(storeB);
+    storeA.worktrees.upsert(worktree("w1", tempDir("squeal-same-wt-")));
+    storeA.testFileKeys.upsertMany([
+      { worktreeId: "w1", testFile: T, key: "key-2", revision: 2, pending: null },
+    ]);
+
+    const origGet = connA.get.bind(connA);
+    let interleaved = false;
+    vi.spyOn(connA, "get").mockImplementation((sql, ...params) => {
+      const row = origGet(sql, ...params);
+      if (!interleaved && row === null && sql.includes("FROM test_file_closure_paths")) {
+        interleaved = true;
+        connB.transaction(() =>
+          writeImportGraph(connB, {
+            now: 1_000,
+            walks: [],
+            environments: [],
+            closurePaths: [
+              { worktreeId: "w1", testFile: T, key: "key-2", paths: [T.path, "src/from-b.ts"] },
+            ],
+          }),
+        );
+      }
+      return row;
+    });
+
+    writeImportGraph(connA, {
+      now: 2_000,
+      walks: [],
+      environments: [],
+      closurePaths: [
+        { worktreeId: "w1", testFile: T, key: "key-2", paths: [T.path, "src/from-a.ts"] },
+      ],
+    });
+
+    expect(interleaved).toBe(true);
+    const rows = connA.all(
+      "SELECT worktree_id, key, paths, recorded_at FROM test_file_closure_paths",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.recorded_at).toBe(1_000);
+    expect(decodeList(rows[0]?.paths)).toEqual([T.path, "src/from-b.ts"]);
+  });
+
+  it("a real walk landing between the cache answer and the list write wins", () => {
+    const commonDir = fakeCommonDir();
+    const storeA = open(commonDir);
+    const storeB = open(commonDir);
+    const connA = connectionOf(storeA);
+    const connB = connectionOf(storeB);
+    storeA.worktrees.upsert(worktree("w1", tempDir("squeal-race-walk-")));
+    // Seed test_file_imports table with an earlier key-1 walk (as after open Vitest).
+    connA.transaction(() =>
+      writeImportGraph(connA, {
+        now: 500,
+        walks: [
+          {
+            testFile: T,
+            key: "key-1",
+            environment: "env-1",
+            imports: [imports(T.path, { static: ["src/core.ts"] })],
+          },
+        ],
+        environments: [],
+      }),
+    );
+    storeA.testFileKeys.upsertMany([
+      { worktreeId: "w1", testFile: T, key: "key-2", revision: 2, pending: null },
+    ]);
+
+    const origGet = connA.get.bind(connA);
+    let interleaved = false;
+    vi.spyOn(connA, "get").mockImplementation((sql, ...params) => {
+      const row = origGet(sql, ...params);
+      if (
+        !interleaved &&
+        row === null &&
+        sql.includes("FROM test_file_imports") &&
+        params[2] === "key-2"
+      ) {
+        interleaved = true;
+        // Real walk lands at key-2 on connB after connA checked test_file_imports!
+        connB.transaction(() =>
+          writeImportGraph(connB, {
+            now: 1_000,
+            walks: [
+              {
+                testFile: T,
+                key: "key-2",
+                environment: "env-1",
+                imports: [imports(T.path, { static: ["src/core.ts", "src/new.ts"] })],
+              },
+            ],
+            environments: [],
+          }),
+        );
+      }
+      return row;
+    });
+
+    writeImportGraph(connA, {
+      now: 2_000,
+      walks: [],
+      environments: [],
+      closurePaths: [
+        { worktreeId: "w1", testFile: T, key: "key-2", paths: [T.path, "src/core.ts"] },
+      ],
+    });
+
+    expect(interleaved).toBe(true);
+    // Real walk at key-2 stands, and no paths row was inserted beside it.
+    expect(connA.all("SELECT key FROM test_file_imports WHERE key = 'key-2'")).toEqual([
+      { key: "key-2" },
+    ]);
+    expect(connA.all("SELECT key FROM test_file_closure_paths")).toEqual([]);
+    const rows = storeA.testFileKeys.list("w1");
+    expect(new StoredWalks().readers(storeA, rows, "src/new.ts").map((r) => r.testFile)).toEqual([
+      T,
+    ]);
+  });
+
+  it("a peer's prune keeps main's K2 paths row while main holds K2, and drops it once no worktree holds K2", () => {
+    const store = open(fakeCommonDir());
+    const conn = connectionOf(store);
+    const main = new Tree(store, "main");
+    const peer = new Tree(store, "peer");
+    const gone = new Tree(store, "gone");
+    main.key(T, "k2");
+    peer.key(T, "kp");
+    gone.key(T, "kg");
+
+    recordImportGraph(vitestSource(main), {
+      closures: [{ testFile: T, paths: [T.path, "src/core.ts"] }],
+    });
+    recordImportGraph(vitestSource(gone), {
+      closures: [{ testFile: T, paths: [T.path, "src/core.ts"] }],
+    });
+    store.worktrees.remove("gone");
+
+    // Peer's walk prune removes the removed worktree's row but keeps main's K2 row.
+    peer.record(closure(T, imports(T.path, { static: ["src/core.ts"] })));
+    expect(conn.all("SELECT worktree_id, key FROM test_file_closure_paths")).toEqual([
+      { worktree_id: "main", key: "k2" },
+    ]);
+
+    // Once main moves away from K2 (so no worktree holds K2), peer's prune drops main's K2 row.
+    main.key(T, "k3");
+    peer.key(T, "kp2");
+    peer.record(closure(T, imports(T.path, { static: ["src/core.ts"] })));
+    expect(conn.all("SELECT worktree_id, key FROM test_file_closure_paths")).toEqual([]);
+  });
+
+  it("a 0.1.737-shaped daemon on the same store neither reads nor breaks the table", () => {
+    const commonDir = fakeCommonDir();
+    const storeNew = open(commonDir);
+    const connNew = connectionOf(storeNew);
+    const main = new Tree(storeNew, "main");
+    main.key(T, "k2");
+    recordImportGraph(vitestSource(main), {
+      closures: [{ testFile: T, paths: [T.path, "src/core.ts"] }],
+    });
+    expect(userVersion(connNew.db)).toBe(SCHEMA_VERSION);
+
+    // 0.1.737-shaped daemon opens the same store, checks schema version, writes test_files and
+    // test_file_imports directly using 0.1.737 SQL without touching test_file_closure_paths.
+    const storeOld = open(commonDir);
+    const connOld = connectionOf(storeOld);
+    expect(userVersion(connOld.db)).toBe(SCHEMA_VERSION);
+    storeOld.worktrees.upsert(worktree("peer-737", tempDir("squeal-737-")));
+    storeOld.testFileKeys.upsertMany([
+      { worktreeId: "peer-737", testFile: T, key: "kp", revision: 1, pending: null },
+    ]);
+    storeOld.testFiles.put({
+      testFile: T,
+      closure: {
+        testFile: T,
+        paths: [T.path, "src/core.ts"],
+        complete: false,
+        method: CLOSURE_METHOD,
+      },
+      updatedAt: 1_500,
+      updatedBy: "peer-737",
+    });
+    connOld.transaction(() => {
+      if (!hasImportGraphTables(connOld)) {
+        connOld.db.exec(`
+          CREATE TABLE IF NOT EXISTS test_file_imports (
+            project TEXT NOT NULL, path TEXT NOT NULL, key TEXT NOT NULL,
+            environment TEXT NOT NULL, imports BLOB NOT NULL, recorded_at INTEGER NOT NULL,
+            PRIMARY KEY (project, path, key)
+          ) STRICT, WITHOUT ROWID;
+          CREATE TABLE IF NOT EXISTS environment_walks (
+            project TEXT NOT NULL, environment TEXT NOT NULL, files TEXT NOT NULL,
+            roots TEXT NOT NULL, imports BLOB NOT NULL, recorded_at INTEGER NOT NULL,
+            PRIMARY KEY (project, environment)
+          ) STRICT, WITHOUT ROWID;
+        `);
+      }
+      connOld.run(
+        `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, path, key) DO NOTHING`,
+        "",
+        T.path,
+        "kp",
+        "env-1",
+        encodeImports([imports(T.path, { static: ["src/core.ts"] })]),
+        1_500,
+      );
+    });
+
+    // Main's paths row in test_file_closure_paths is intact and still selects T for main.
+    const stored = connNew.get(
+      "SELECT paths FROM test_file_closure_paths WHERE worktree_id = ? AND project = ? AND path = ? AND key = ?",
+      "main",
+      "",
+      T.path,
+      "k2",
+    );
+    expect(
+      Buffer.compare(
+        Buffer.from(stored?.paths as Uint8Array),
+        Buffer.from(encodePaths([T.path, "src/core.ts"])),
+      ),
+    ).toBe(0);
+    expect(
+      new StoredWalks()
+        .readers(storeNew, storeNew.testFileKeys.list("main"), "src/core.ts")
+        .map((r) => r.testFile),
+    ).toEqual([T]);
   });
 });

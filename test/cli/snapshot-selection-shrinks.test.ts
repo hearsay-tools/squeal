@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { selectNamedFiles } from "../../src/cli/named-selection.js";
 import { readNamedSnapshot } from "../../src/cli/status-paths.js";
 import type { DaemonSync } from "../../src/cli/status-sync.js";
 import { namedResult } from "../../src/cli/status-wait-paths.js";
-import { writeImportGraph } from "../../src/core/store/import-edges.js";
+import { StoredWalks } from "../../src/cli/stored-walks.js";
+import { directImportersOf } from "../../src/cli/wait/promotion.js";
+import { hasClosurePathsTable, writeImportGraph } from "../../src/core/store/import-edges.js";
+import { openStore } from "../../src/core/store/open.js";
 import { connectionOf } from "../../src/core/store/store.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
 import type { Store } from "../../src/core/types/store.js";
@@ -123,5 +127,137 @@ describe("a source path's selection at one revision (rows 011-402 and 011-403)",
     const unanswered = await snapshot(root, START, late);
     // Only the closure W wrote itself, which the store rule keeps at any key, as before.
     expect(unanswered.selection.files.map((f) => f.path)).toEqual([READERS[0]]);
+  });
+
+  it("a 0.1.737-shaped store without the table selects as today, with no SQL against the table when every row has a walk", async () => {
+    const { root, store, w } = sharedStore();
+    storeWalks(store, w, READERS);
+    const conn = connectionOf(store);
+    expect(hasClosurePathsTable(conn)).toBe(false);
+
+    // Pin the state read: when every row has a walk in test_file_imports, StoredWalks never
+    // queries test_file_closure_paths or checks sqlite_master for it.
+    const spy = vi.spyOn(conn, "get");
+    const walks = new StoredWalks();
+    const rows = store.testFileKeys.list(w);
+    expect(
+      walks
+        .readers(store, rows, START)
+        .map((r) => r.testFile.path)
+        .sort(),
+    ).toEqual([...READERS].sort());
+    const pathsSql = spy.mock.calls.filter(
+      ([sql, ...params]) =>
+        sql.includes("test_file_closure_paths") || params.includes("test_file_closure_paths"),
+    );
+    expect(pathsSql).toEqual([]);
+    spy.mockRestore();
+
+    // Even after keys move (every walk misses), a 0.1.737-shaped store without the table still
+    // selects identically to today without throwing.
+    keys(store, w, READERS, "w2");
+    const unanswered = await snapshot(root, START, late);
+    expect(unanswered.selection.files.map((f) => f.path)).toEqual([READERS[0]]);
+  });
+
+  it("a prune during a wait gives the wait the whole list or nothing", () => {
+    const { repo, store } = repoWith([], READERS);
+    const w = repo.mainId;
+    const x = repo.addWorktree("other").id;
+    const [own, target] = READERS as [string, string, ...string[]];
+    storeClosures(
+      store,
+      READERS.filter((p) => p !== own),
+      x,
+    );
+    keys(
+      store,
+      x,
+      READERS.filter((p) => p !== own),
+      "x1",
+    );
+    storeClosures(store, [own], w);
+    keys(store, w, [target], "k2");
+    const targetKey = `k2-${target}` as CheckKey;
+
+    const conn = connectionOf(store);
+    conn.transaction(() =>
+      writeImportGraph(conn, {
+        now: NOW,
+        walks: [],
+        environments: [],
+        closurePaths: [
+          {
+            worktreeId: w,
+            testFile: { project: "", path: target },
+            key: targetKey,
+            paths: [target, START],
+          },
+        ],
+      }),
+    );
+
+    // StoredWalks.importers never reads test_file_closure_paths (direct promotion stays deferred).
+    expect(directImportersOf(store, w, new StoredWalks())(START)).toEqual([]);
+
+    // Pin that reading the paths list takes one SELECT statement per row.
+    const getSpy = vi.spyOn(conn, "get");
+    const before = selectNamedFiles(store, w, repo.main, repo.main, [START]);
+    expect(before.files.map((f) => f.path)).toContain(target);
+    const listReads = getSpy.mock.calls.filter(
+      ([sql, ...params]) =>
+        sql.includes("FROM test_file_closure_paths") &&
+        params[2] === target &&
+        params[3] === targetKey,
+    );
+    expect(listReads).toHaveLength(1);
+    getSpy.mockRestore();
+
+    // Second connection prunes target's row between the table check and the single SELECT:
+    // the wait gets nothing (clean miss), never a half-written/corrupt decode.
+    const store2 = openStore(repo.commonDir);
+    if ("reason" in store2) throw new Error(store2.reason);
+    const origGet = conn.get.bind(conn);
+    const pruneSpy = vi.spyOn(conn, "get");
+    try {
+      const conn2 = connectionOf(store2);
+      let pruned = false;
+      pruneSpy.mockImplementation((sql, ...params) => {
+        if (!pruned && sql.includes("FROM test_file_closure_paths") && params[2] === target) {
+          pruned = true;
+          conn2.transaction(() => {
+            store2.testFileKeys.upsertMany([
+              {
+                worktreeId: w,
+                testFile: { project: "", path: target },
+                key: "k3" as CheckKey,
+                revision: 2,
+                pending: null,
+              },
+            ]);
+            writeImportGraph(conn2, {
+              now: NOW + 1,
+              walks: [
+                {
+                  testFile: { project: "", path: target },
+                  key: "kp" as CheckKey,
+                  environment: "env" as never,
+                  imports: [{ path: target, sha1: "t", static: [START], dynamic: [] }] as never,
+                },
+              ],
+              environments: [],
+            });
+          });
+        }
+        return origGet(sql, ...params);
+      });
+
+      const afterPrune = selectNamedFiles(store, w, repo.main, repo.main, [START]);
+      expect(pruned).toBe(true);
+      expect(afterPrune.files.map((f) => f.path)).not.toContain(target);
+    } finally {
+      pruneSpy.mockRestore();
+      store2.close();
+    }
   });
 });

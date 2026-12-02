@@ -1,7 +1,11 @@
 import { inflateRawSync } from "node:zlib";
 import { testFileId } from "../core/keys/reverse-index.js";
 import type { Connection } from "../core/store/connection.js";
-import { hasImportGraphTables } from "../core/store/import-edges.js";
+import {
+  CLOSURE_PATHS_TABLE,
+  hasClosurePathsTable,
+  hasImportGraphTables,
+} from "../core/store/import-edges.js";
 import { connectionOf } from "../core/store/store.js";
 import type { RelativePath } from "../core/types/common.js";
 import type { Store } from "../core/types/store.js";
@@ -17,6 +21,13 @@ import type { TestFileKeyRecord } from "../core/types/store-records.js";
  * at the key of the row the selection read (as `readImportGraph` reads one,
  * but at that row's key), so a key that moves between the two reads never
  * pairs a row with another key's walk.
+ *
+ * Row 025-42: when a walking runner (`vitest`) serves a cached closure
+ * without `imports` while shut, no walk is written to `test_file_imports`;
+ * instead, the static path list is stored in `test_file_closure_paths` under
+ * `(worktree_id, project, path, key)`. Only `readers()` falls back to it
+ * when `test_file_imports` has no row at `row.key`, adding no SQL when every
+ * row has a walk. `importers()` stays on `test_file_imports` alone.
  */
 
 /** One stored walk entry (`encodeImports`): a visited path, its static and dynamic imports. */
@@ -31,19 +42,27 @@ interface ReadWalk {
 /** The paths each stored walk visits, by test file and key: a key's walk never changes. */
 export class StoredWalks {
   readonly #walks = new Map<string, ReadWalk>();
+  readonly #closurePaths = new Map<string, ReadonlySet<RelativePath>>();
 
   /**
    * The rows whose walk at their current key visits `rel`: imports it, or
-   * is it. A row with no walk at its key (none stored yet, a walk from
-   * before the graph tables, a store without them) is not among them.
+   * is it; or (row 025-42) when no walk exists at that key, whose worktree
+   * and key holds a cache-served path list in `test_file_closure_paths`
+   * naming `rel`. A row with neither is not among them.
    */
   readers(
     store: Store,
     rows: readonly TestFileKeyRecord[],
     rel: RelativePath,
   ): TestFileKeyRecord[] {
-    const read = this.#reader(store);
-    return rows.filter((row) => read(row)?.visited.has(rel) === true);
+    const readWalk = this.#reader(store);
+    let readPaths: ((row: TestFileKeyRecord) => ReadonlySet<RelativePath> | undefined) | undefined;
+    return rows.filter((row) => {
+      const walk = readWalk(row);
+      if (walk !== undefined) return walk.visited.has(rel);
+      readPaths ??= this.#pathsReader(store);
+      return readPaths(row)?.has(rel) === true;
+    });
   }
 
   /**
@@ -91,10 +110,38 @@ export class StoredWalks {
       return walk;
     };
   }
+
+  /** Reads a row's cache-served closure path list in one statement, lazily if the table exists. */
+  #pathsReader(store: Store): (row: TestFileKeyRecord) => ReadonlySet<RelativePath> | undefined {
+    let conn: Connection | null | undefined;
+    return (row) => {
+      if (row.key === null) return undefined;
+      const id = `${row.worktreeId}\0${testFileId(row.testFile)}\0${row.key}`;
+      const known = this.#closurePaths.get(id);
+      if (known !== undefined) return known;
+      conn ??= closurePathsConnection(store);
+      const stored = conn?.get(
+        `SELECT paths FROM ${CLOSURE_PATHS_TABLE}
+         WHERE worktree_id = ? AND project = ? AND path = ? AND key = ?`,
+        row.worktreeId,
+        row.testFile.project,
+        row.testFile.path,
+        row.key,
+      );
+      if (stored === null || stored === undefined) return undefined;
+      const paths = new Set(decodePaths(stored.paths as Uint8Array));
+      this.#closurePaths.set(id, paths);
+      return paths;
+    };
+  }
 }
 
 function decode(bytes: Uint8Array): WalkEntry[] {
   return JSON.parse(inflateRawSync(bytes).toString("utf8")) as WalkEntry[];
+}
+
+function decodePaths(bytes: Uint8Array): RelativePath[] {
+  return JSON.parse(inflateRawSync(bytes).toString("utf8")) as RelativePath[];
 }
 
 /** The store's connection when it holds the graph tables; `null` otherwise, or for a test's fake store. */
@@ -102,6 +149,16 @@ function walkConnection(store: Store): Connection | null {
   try {
     const conn = connectionOf(store);
     return hasImportGraphTables(conn) ? conn : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The store's connection when it holds `test_file_closure_paths`; `null` otherwise, or for a fake store. */
+function closurePathsConnection(store: Store): Connection | null {
+  try {
+    const conn = connectionOf(store);
+    return hasClosurePathsTable(conn) ? conn : null;
   } catch {
     return null;
   }
