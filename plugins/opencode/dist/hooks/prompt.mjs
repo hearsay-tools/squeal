@@ -506,7 +506,13 @@ var DEFAULT_POLICY = {
   runtimeFiles: [],
   observe: { runtimeInputs: true },
   env: { allowlist: [] },
-  runner: { tierSize: 4, backlogTierSize: 200, timeoutMs: 6e5, hostIdleMinutes: null },
+  runner: {
+    tierSize: 4,
+    backlogTierSize: 200,
+    timeoutMs: 6e5,
+    hostIdleMinutes: null,
+    nice: 10
+  },
   nodeTest: [],
   pytest: [],
   jest: [],
@@ -1309,6 +1315,7 @@ var inputs = (v) => {
 };
 var atLeastZero2 = (v) => isNumber2(v) && v >= 0 ? null : "a number >= 0";
 var aboveZero3 = (v) => isNumber2(v) && v > 0 ? null : "a number > 0";
+var runnerNice = (v) => Number.isInteger(v) && v >= 0 && v <= 19 ? null : "an integer from 0 to 19";
 var orNull = (leaf) => (v) => {
   const expected = v === null ? null : leaf(v);
   return expected === null || typeof expected === "object" ? expected : `${expected}, or null`;
@@ -1338,7 +1345,9 @@ var SHAPE = {
     backlogTierSize: positiveInteger,
     timeoutMs: orNull(positiveInteger),
     // Spec 021 D20.4 (row 021-26).
-    hostIdleMinutes: orNull(hostIdleMinutes)
+    hostIdleMinutes: orNull(hostIdleMinutes),
+    // Spec 001 D11 (row 025-46).
+    nice: runnerNice
   },
   nodeTest: (v) => nodeTestProjects(v, "nodeTest"),
   pytest: (v) => pytestProjects(v, "pytest"),
@@ -13926,7 +13935,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.738";
+  if (true) return "0.1.739";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

@@ -744,6 +744,15 @@ import { readdirSync as readdirSync3, readFileSync as readFileSync4, readlinkSyn
 import { availableParallelism } from "node:os";
 import { join as join3 } from "node:path";
 
+// src/core/daemon/outlived.ts
+import { execFile } from "node:child_process";
+import { readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
+import { readFile as readFile2 } from "node:fs/promises";
+import { promisify } from "node:util";
+
+// src/runners/process/recorders.ts
+var UNOBSERVED = JSON.stringify({ out: "" });
+
 // src/core/daemon/terminate.ts
 import { readdirSync, readFileSync as readFileSync2 } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -767,15 +776,6 @@ function uptimeTicks() {
     return 0;
   }
 }
-
-// src/core/daemon/outlived.ts
-import { execFile } from "node:child_process";
-import { readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
-import { readFile as readFile2 } from "node:fs/promises";
-import { promisify } from "node:util";
-
-// src/runners/process/recorders.ts
-var UNOBSERVED = JSON.stringify({ out: "" });
 
 // src/core/daemon/outlived.ts
 var PF_EXITING = 4;
