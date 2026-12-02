@@ -205,8 +205,9 @@ describe("row 1: walk-hash memo in writeImportGraph (025-44)", () => {
     tree.record(closure(T, ...walkV1));
     expect(deflateSpy).toHaveBeenCalledTimes(1);
 
-    // Move to key-2 and env-2 with an equal walk: copies from key-1, 0 deflates.
+    // Move to key-2 and env-2 with an equal walk: reads & verifies key-1's blob, 0 deflates.
     deflateSpy.mockClear();
+    const getSpy = vi.spyOn(conn, "get");
     const runSpy = vi.spyOn(conn, "run");
     tree.now = 2_000;
     tree.environments.set("", { hash: "env-2", files: [] });
@@ -215,11 +216,17 @@ describe("row 1: walk-hash memo in writeImportGraph (025-44)", () => {
 
     expect(deflateSpy).toHaveBeenCalledTimes(0);
     expect(
+      getSpy.mock.calls.some(([sql]) =>
+        sql.includes(
+          "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+        ),
+      ),
+    ).toBe(true);
+    expect(
       runSpy.mock.calls.some(
         ([sql]) =>
           sql.includes("INSERT INTO test_file_imports") &&
-          sql.includes("SELECT") &&
-          sql.includes("FROM test_file_imports"),
+          sql.includes("VALUES (?, ?, ?, ?, ?, ?)"),
       ),
     ).toBe(true);
 
@@ -326,6 +333,114 @@ describe("row 1: walk-hash memo in writeImportGraph (025-44)", () => {
     tree.key(T, "key-3");
     tree.record(closure(T, ...walkA));
     expect(deflateSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it("a rolled-back walk at the remembered key is not copied", () => {
+    const commonDir = fakeCommonDir();
+    const storeA = open(commonDir);
+    const storeB = open(commonDir);
+    const connA = connectionOf(storeA);
+    const w1 = new Tree(storeA, "w1");
+    const w2 = new Tree(storeB, "w2");
+
+    // Same two FileImports in opposite order: legitimately share key-1, different serialized bytes.
+    const walkX = [fileImports("src/a.ts", { static: ["src/b.ts"] }), fileImports("src/b.ts", {})];
+    const walkY = [fileImports("src/b.ts", {}), fileImports("src/a.ts", { static: ["src/b.ts"] })];
+    const bytesX = Buffer.from(encodeImports(walkX));
+    const bytesY = Buffer.from(encodeImports(walkY));
+    expect(Buffer.compare(bytesX, bytesY)).not.toBe(0);
+
+    // 1. connA writes walkX at key-1 inside a transaction that rolls back.
+    w1.key(T, "key-1");
+    expect(() =>
+      connA.transaction(() => {
+        writeImportGraph(connA, {
+          now: 1_000,
+          walks: [{ testFile: T, key: "key-1", environment: "env-1", imports: walkX }],
+          environments: [],
+        });
+        throw new Error("rollback");
+      }),
+    ).toThrow("rollback");
+
+    // 2. connB commits walkY at key-1.
+    w2.now = 1_500;
+    w2.key(T, "key-1");
+    w2.record(closure(T, ...walkY));
+
+    // 3. connA writes walkX at key-2 with new environment and timestamp: must not copy walkY.
+    deflateSpy.mockClear();
+    w1.now = 2_000;
+    w1.environments.set("", { hash: "env-2", files: [] });
+    w1.key(T, "key-2");
+    w1.record(closure(T, ...walkX));
+
+    expect(deflateSpy).toHaveBeenCalledTimes(1);
+    const row2 = connA.get(
+      "SELECT environment, imports, recorded_at FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+      "",
+      T.path,
+      "key-2",
+    );
+    expect(row2?.environment).toBe("env-2");
+    expect(row2?.recorded_at).toBe(2_000);
+    expect(Buffer.compare(Buffer.from(row2?.imports as Uint8Array), bytesX)).toBe(0);
+  });
+
+  it("a row deleted and recreated by another connection with another walk at the remembered key is not copied", () => {
+    const commonDir = fakeCommonDir();
+    const storeA = open(commonDir);
+    const storeB = open(commonDir);
+    const connA = connectionOf(storeA);
+    const connB = connectionOf(storeB);
+    const w1 = new Tree(storeA, "w1");
+    const w2 = new Tree(storeB, "w2");
+
+    const walkX = [fileImports("src/a.ts", { static: ["src/b.ts"] }), fileImports("src/b.ts", {})];
+    const walkY = [fileImports("src/b.ts", {}), fileImports("src/a.ts", { static: ["src/b.ts"] })];
+    const bytesX = Buffer.from(encodeImports(walkX));
+    const bytesY = Buffer.from(encodeImports(walkY));
+    expect(Buffer.compare(bytesX, bytesY)).not.toBe(0);
+
+    // 1. connA commits walkX at key-1 (remembered in connA's memo).
+    w1.now = 1_000;
+    w1.key(T, "key-1");
+    w1.record(closure(T, ...walkX));
+
+    // 2. key-1 becomes unreferenced, connB deletes it through normal DELETE, then recreates key-1 with walkY.
+    w1.key(T, "key-2");
+    w2.now = 1_200;
+    w2.key(T, "key-other");
+    w2.record(closure(T, ...walkY));
+    expect(
+      connB.get(
+        "SELECT 1 AS found FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+        "",
+        T.path,
+        "key-1",
+      ),
+    ).toBeNull();
+
+    w2.now = 1_500;
+    w2.key(T, "key-1");
+    w2.record(closure(T, ...walkY));
+
+    // 3. connA writes walkX at key-2 with new environment and timestamp: must not copy walkY.
+    deflateSpy.mockClear();
+    w1.now = 2_000;
+    w1.environments.set("", { hash: "env-2", files: [] });
+    w1.record(closure(T, ...walkX));
+
+    expect(deflateSpy).toHaveBeenCalledTimes(1);
+    const row2 = connA.get(
+      "SELECT environment, imports, recorded_at FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+      "",
+      T.path,
+      "key-2",
+    );
+    expect(row2?.environment).toBe("env-2");
+    expect(row2?.recorded_at).toBe(2_000);
+    expect(Buffer.compare(Buffer.from(row2?.imports as Uint8Array), bytesX)).toBe(0);
   });
 
   it("a new connection compresses again", () => {
