@@ -178,6 +178,77 @@ describe("row 12: whether today's DELETE removes rows when this worktree's key d
 });
 
 describe("row 1: walk-hash memo in writeImportGraph (025-44)", () => {
+  it("cleans closure paths on an equal-walk copy and on an existing-row skip", () => {
+    const store = open(fakeCommonDir());
+    const conn = connectionOf(store);
+    const tree = new Tree(store, "w1");
+    const peer = new Tree(store, "peer");
+    const walk = [fileImports("src/index.ts", { static: ["src/a.ts"] })];
+    const expected = Buffer.from(encodeImports(walk));
+    const paths = (key: string) => {
+      peer.key(T, key);
+      conn.transaction(() =>
+        writeImportGraph(conn, {
+          now: 1_500,
+          walks: [],
+          environments: [],
+          closurePaths: [{ worktreeId: "peer", testFile: T, key, paths: ["src/a.ts"] }],
+        }),
+      );
+    };
+
+    tree.key(T, "key-1");
+    tree.record(closure(T, ...walk));
+    paths("key-2");
+    expect(conn.all("SELECT key FROM test_file_closure_paths")).toEqual([{ key: "key-2" }]);
+
+    // The verified copy must still perform the real walk's path cleanup.
+    tree.key(T, "key-2");
+    deflateSpy.mockClear();
+    tree.record(closure(T, ...walk));
+    expect(deflateSpy).not.toHaveBeenCalled();
+    expect(conn.all("SELECT key FROM test_file_closure_paths")).toEqual([]);
+    expect(conn.all("SELECT key FROM test_file_imports")).toEqual([{ key: "key-2" }]);
+
+    // Both cleanups leave the newly remembered walk usable on the next copy.
+    tree.key(T, "key-3");
+    deflateSpy.mockClear();
+    tree.record(closure(T, ...walk));
+    expect(deflateSpy).not.toHaveBeenCalled();
+    expect(
+      Buffer.from(conn.get("SELECT imports FROM test_file_imports")?.imports as Uint8Array),
+    ).toEqual(expected);
+
+    paths("key-4");
+    // An older writer can add a walk without cleaning the additive paths table.
+    conn.run(
+      `INSERT INTO test_file_imports (project, path, key, environment, imports, recorded_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      T.project,
+      T.path,
+      "key-4",
+      "env-1",
+      expected,
+      2_000,
+    );
+    tree.key(T, "key-4");
+    deflateSpy.mockClear();
+    tree.record(closure(T, ...walk));
+    expect(deflateSpy).not.toHaveBeenCalled();
+    expect(conn.all("SELECT key FROM test_file_closure_paths")).toEqual([]);
+    expect(conn.all("SELECT key FROM test_file_imports")).toEqual([{ key: "key-4" }]);
+
+    // The skipped insertion did not promote key-4. Cleanup removed the old
+    // memo source key-3; the next write must fall back, never serve stale bytes.
+    tree.key(T, "key-5");
+    deflateSpy.mockClear();
+    tree.record(closure(T, ...walk));
+    expect(deflateSpy).toHaveBeenCalledTimes(1);
+    expect(
+      Buffer.from(conn.get("SELECT imports FROM test_file_imports")?.imports as Uint8Array),
+    ).toEqual(expected);
+  });
+
   it("copies an equal serialized walk at a new key without compressing again and leaves byte-equal rows", () => {
     const store = open(fakeCommonDir());
     const conn = connectionOf(store);
