@@ -67,6 +67,13 @@ interface QueuedDir {
   ino: number | undefined;
 }
 
+interface ActiveListing {
+  readonly dir: AbsolutePath;
+  readonly initial: boolean;
+  readonly list: readonly Dirent[];
+  index: number;
+}
+
 function isLimitError(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException | null)?.code;
   return code === "ENOSPC" || code === "EMFILE";
@@ -126,6 +133,7 @@ class DirTree {
   private readonly failedFiles = new Map<AbsolutePath, number>();
   private readonly refused = new Set<AbsolutePath>();
   private readonly queue = new Map<AbsolutePath, QueuedDir>();
+  private activeListing: ActiveListing | null = null;
   private drainPromise: Promise<void> | null = null;
 
   constructor(
@@ -153,6 +161,7 @@ class DirTree {
     this.entries.clear();
     this.refused.clear();
     this.queue.clear();
+    this.activeListing = null;
   }
 
   hasWatch(dir: AbsolutePath): boolean {
@@ -256,14 +265,14 @@ class DirTree {
   }
 
   private scheduleDrain(): void {
-    if (!this.closed && this.queue.size > 0) void this.drain();
+    if (!this.closed && (this.activeListing !== null || this.queue.size > 0)) void this.drain();
   }
 
   private drain(): Promise<void> {
     if (this.drainPromise !== null) return this.drainPromise;
     this.drainPromise = this.runDrain().finally(() => {
       this.drainPromise = null;
-      if (!this.closed && this.queue.size > 0) void this.drain();
+      if (!this.closed && (this.activeListing !== null || this.queue.size > 0)) void this.drain();
     });
     return this.drainPromise;
   }
@@ -276,10 +285,14 @@ class DirTree {
       chunkMs: STAT_CHUNK_MS,
       stopped: () => this.closed,
     });
-    while (this.queue.size > 0) {
+    while (this.activeListing !== null || this.queue.size > 0) {
       if (this.closed) return;
       if (chunks.due()) {
         if (!(await chunks.yieldTurn())) return;
+      }
+      if (this.activeListing !== null) {
+        this.stepListing(this.activeListing);
+        continue;
       }
       const next = this.queue.entries().next();
       if (next.done) return;
@@ -304,6 +317,12 @@ class DirTree {
     this.queue.delete(path);
     this.refused.delete(path);
     const prefix = childPrefix(path);
+    if (
+      this.activeListing !== null &&
+      (this.activeListing.dir === path || this.activeListing.dir.startsWith(prefix))
+    ) {
+      this.activeListing = null;
+    }
     for (const [dir, watched] of this.watchers) {
       if (!dir.startsWith(prefix)) continue;
       watched.w.close();
@@ -451,12 +470,19 @@ class DirTree {
       }
       return;
     }
-    for (const entry of list) {
-      if (this.closed) return;
-      const file = join(folder, entry.name);
-      if (!this.entries.has(file) && !this.ignored(file)) {
-        this.addEntry(file, entry, initial, undefined);
-      }
+    if (!this.closed && list.length > 0) {
+      this.activeListing = { dir: folder, initial, list, index: 0 };
+    }
+  }
+
+  private stepListing(active: ActiveListing): void {
+    const entry = active.list[active.index];
+    active.index += 1;
+    if (active.index >= active.list.length) this.activeListing = null;
+    if (entry === undefined) return;
+    const file = join(active.dir, entry.name);
+    if (!this.entries.has(file) && !this.ignored(file)) {
+      this.addEntry(file, entry, active.initial, undefined);
     }
   }
 

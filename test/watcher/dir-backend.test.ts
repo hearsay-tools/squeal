@@ -547,6 +547,215 @@ describe("dir-backend (unit & injected seams)", () => {
     expect(errors).toEqual([]);
   });
 
+  it("a wide flat directory yields inside its listing once the chunk bound passes", async () => {
+    // Part A: review B2 reproducer — 25 synthetic file entries in one flat directory, each
+    // advancing the clock by 2 ms in `isDirectory()` (50 ms total = 5 chunks).
+    let now = 0;
+    let processed = 0;
+    let processedAtImmediate: number | null = null;
+    let elapsedAtImmediate: number | null = null;
+    const entries: Dirent[] = Array.from({ length: 25 }, (_, i) => ({
+      name: `f${i}.ts`,
+      isDirectory: () => {
+        processed += 1;
+        now += 2;
+        return false;
+      },
+      isFile: () => true,
+      isSymbolicLink: () => false,
+    })) as unknown as Dirent[];
+
+    const backend = createDirBackend({
+      clock: () => now,
+      watch: () => ({ close: () => {}, on: () => {} }),
+      lstatSync: () => fakeStats("dir", 1),
+      readdirSync: () => entries,
+    });
+
+    const { listener, errors } = makeListener();
+    setImmediate(() => {
+      processedAtImmediate = processed;
+      elapsedAtImmediate = now;
+    });
+    sub = await backend.watch({ root, excluded: [], extraFiles: [] }, listener);
+
+    expect(processedAtImmediate).toBe(5);
+    expect(elapsedAtImmediate).toBe(STAT_CHUNK_MS);
+    expect(processed).toBe(25);
+    expect(errors).toEqual([]);
+    await sub.close();
+    sub = null;
+
+    // Part B: filtering work is included in the elapsed budget even when every entry is ignored.
+    let filterNow = 0;
+    let inspected = 0;
+    let inspectedAtImmediate: number | null = null;
+    const excludedPaths = Array.from({ length: 25 }, (_, i) => join(root, `ignored-${i}.ts`));
+    const ignoredEntries: Dirent[] = Array.from({ length: 25 }, (_, i) => ({
+      get name() {
+        inspected += 1;
+        filterNow += 2;
+        return `ignored-${i}.ts`;
+      },
+      isDirectory: () => false,
+      isFile: () => true,
+      isSymbolicLink: () => false,
+    })) as unknown as Dirent[];
+
+    const filterBackend = createDirBackend({
+      clock: () => filterNow,
+      watch: () => ({ close: () => {}, on: () => {} }),
+      lstatSync: () => fakeStats("dir", 1),
+      readdirSync: () => ignoredEntries,
+    });
+
+    const filterListener = makeListener();
+    setImmediate(() => {
+      inspectedAtImmediate = inspected;
+    });
+    sub = await filterBackend.watch(
+      { root, excluded: excludedPaths, extraFiles: [] },
+      filterListener.listener,
+    );
+
+    expect(inspectedAtImmediate).toBe(5);
+    expect(inspected).toBe(25);
+    expect(filterListener.errors).toEqual([]);
+  });
+
+  it("an abort while a directory listing is half consumed stops the listing and leaves no watch open", async () => {
+    let now = 0;
+    let processed = 0;
+    let openCount = 0;
+    let rootFire: ((event: string, name: string | null) => void) | undefined;
+    let rootErr: ((err: Error) => void) | undefined;
+    const controller = new AbortController();
+
+    const entries: Dirent[] = Array.from({ length: 25 }, (_, i) => ({
+      name: `f${i}.ts`,
+      isDirectory: () => {
+        processed += 1;
+        now += 2;
+        return false;
+      },
+      isFile: () => true,
+      isSymbolicLink: () => false,
+    })) as unknown as Dirent[];
+
+    const backend = createDirBackend({
+      clock: () => now,
+      watch(_dir, _opts, cb) {
+        openCount += 1;
+        rootFire = cb;
+        let closed = false;
+        return {
+          close: () => {
+            if (!closed) {
+              closed = true;
+              openCount -= 1;
+            }
+          },
+          on: (_event, onErr) => {
+            rootErr = onErr;
+          },
+        };
+      },
+      lstatSync: () => fakeStats("dir", 1),
+      readdirSync: () => entries,
+    });
+
+    const { listener, hints, errors, dropped } = makeListener();
+    setImmediate(() => controller.abort());
+    const starting = backend.watch({ root, excluded: [], extraFiles: [] }, listener, {
+      signal: controller.signal,
+    });
+    sub = await starting;
+
+    expect(processed).toBe(5);
+    expect(openCount).toBe(0);
+
+    rootFire?.("change", "f0.ts");
+    rootErr?.(new Error("late error"));
+    expect(hints).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(dropped).toEqual([]);
+  });
+
+  it("an edit while a directory listing is half consumed gives a hint during the start", async () => {
+    let now = 0;
+    let processed = 0;
+    let startResolved = false;
+    let rootFire: ((event: string, name: string | null) => void) | undefined;
+    const f0 = join(root, "f0.ts");
+    const f20 = join(root, "f20.ts");
+
+    const state = new Map<AbsolutePath, Stats>([[root, fakeStats("dir", 1)]]);
+    const entries: Dirent[] = Array.from({ length: 25 }, (_, i) => {
+      const name = `f${i}.ts`;
+      state.set(join(root, name), fakeStats("file", i + 10));
+      return {
+        name,
+        isDirectory: () => {
+          processed += 1;
+          now += 2;
+          return false;
+        },
+        isFile: () => true,
+        isSymbolicLink: () => false,
+      } as unknown as Dirent;
+    });
+
+    const backend = createDirBackend({
+      clock: () => now,
+      watch(_dir, _opts, cb) {
+        rootFire = cb;
+        return { close: () => {}, on: () => {} };
+      },
+      lstatSync: (path) => state.get(path),
+      readdirSync: () => entries,
+    });
+
+    const duringStart: WatchHint[] = [];
+    const hints: WatchHint[] = [];
+    const errors: Error[] = [];
+    let processedAtEdit = -1;
+
+    setImmediate(() => {
+      processedAtEdit = processed;
+      // Edit both an entry already consumed (f0.ts) and one not yet consumed (f20.ts).
+      rootFire?.("change", "f0.ts");
+      rootFire?.("change", "f20.ts");
+    });
+
+    sub = await backend.watch(
+      { root, excluded: [], extraFiles: [] },
+      {
+        onHints: (batch) => {
+          hints.push(...batch);
+          if (!startResolved) duringStart.push(...batch);
+        },
+        onDropped: () => {},
+        onError: (e) => errors.push(e),
+      },
+    );
+    startResolved = true;
+
+    expect(processedAtEdit).toBe(5);
+    expect(duringStart).toEqual([
+      { path: f0, kind: "change" },
+      { path: f20, kind: "add" },
+    ]);
+    // Resuming the listing skipped f20.ts (already tracked by the event) and emitted no extra hints.
+    expect(hints).toEqual(duringStart);
+    expect(processed).toBe(24);
+
+    // Subsequent edit on f20.ts sees it as known and emits change.
+    hints.length = 0;
+    rootFire?.("change", "f20.ts");
+    expect(hints).toEqual([{ path: f20, kind: "change" }]);
+    expect(errors).toEqual([]);
+  });
+
   it("a refused watch reports its error once per directory and the scan goes on", async () => {
     const blocked = join(root, "blocked");
     const emfile = join(root, "emfile");
