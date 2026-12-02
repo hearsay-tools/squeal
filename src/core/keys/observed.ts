@@ -361,9 +361,10 @@ export class Listings {
   /** The hash of `directory`'s sorted entry names, on disk and tracked; a marker when it holds none. */
   hashOf(directory: RelativePath): FileHash {
     const disk = this.#namesOnDisk(directory);
-    this.#seen.set(directory, markerOr(disk));
+    const diskHash = markerOr(disk);
+    this.#seen.set(directory, diskHash);
     const tracked = this.#index().get(directory);
-    if (tracked === undefined || tracked.size === 0) return markerOr(disk);
+    if (tracked === undefined || tracked.size === 0) return diskHash;
     return namesHash([...new Set([...(disk ?? []), ...tracked.keys()])]);
   }
 
@@ -486,9 +487,39 @@ function markerOr(names: string[] | null): FileHash {
   return names.length === 0 ? EMPTY_LISTING : namesHash(names);
 }
 
+/**
+ * Row 025-45: bounds for the {@link namesHash} memo.
+ * Each entry holds one NUL-joined sorted listing key (`joined`) and its
+ * 40-char SHA-1 hex digest.
+ * Bounded by both entry count (`NAMES_HASH_MEMO_LIMIT` = 2,048, above a
+ * typical repository's ~500-1,300 distinct listings; clears and starts again
+ * when full, as `PATH_MEMO_LIMIT` in `worktree-paths.ts` does) and per-entry
+ * key length (`NAMES_HASH_MEMO_MAX_ENTRY_CHARS` = 16,384 UTF-16 code units,
+ * above this repository's largest directory at 10,031 chars; larger inputs
+ * are hashed without storing). Typical memory on this repository (~500-1,300
+ * listings, ~104 chars mean): ~150-300 KB; worst-case ceiling at cap:
+ * ~33.8 MiB for ASCII one-byte strings (~67.3 MiB for two-byte UTF-16).
+ *
+ * Invalidation: keyed by the full canonical input (`names.sort(compare).join("\0")`),
+ * so any added, removed or renamed entry produces a different key and misses
+ * the memo; clearing when `NAMES_HASH_MEMO_LIMIT` is reached also forces
+ * re-hashing on a subsequent call.
+ */
+export const NAMES_HASH_MEMO_LIMIT = 2048;
+export const NAMES_HASH_MEMO_MAX_ENTRY_CHARS = 16_384;
+const namesHashMemo = new Map<string, FileHash>();
+
 /** The hash of a listing's entry names, sorted; an import hashes a commit's listings with it (018 D11). */
 export function namesHash(names: string[]): FileHash {
-  return createHash("sha1").update(names.sort(compare).join("\0")).digest("hex");
+  const joined = names.sort(compare).join("\0");
+  const cached = namesHashMemo.get(joined);
+  if (cached !== undefined) return cached;
+  const hash = createHash("sha1").update(joined).digest("hex");
+  if (joined.length <= NAMES_HASH_MEMO_MAX_ENTRY_CHARS) {
+    if (namesHashMemo.size >= NAMES_HASH_MEMO_LIMIT) namesHashMemo.clear();
+    namesHashMemo.set(joined, hash);
+  }
+  return hash;
 }
 
 /** A missing or malformed key reads as nothing observed; a list as its one entry. */
