@@ -37,6 +37,9 @@ export function makeRepo(fixture = "basic"): { root: string; cleanup: () => void
   git(root, "config", "user.email", "squeal@example.com");
   git(root, "config", "user.name", "Squeal Test");
   git(root, "config", "commit.gpgsign", "false");
+  // A test that commits thousands of files starts git's detached auto-gc, which can still write
+  // `.git/objects` while `cleanup` removes the tree (ENOTEMPTY): a fast watcher ends the test first.
+  git(root, "config", "gc.auto", "0");
   git(root, "add", ".");
   git(root, "commit", "-q", "-m", "fixture");
   return { root, cleanup: () => rmSync(parent, { recursive: true, force: true }) };
