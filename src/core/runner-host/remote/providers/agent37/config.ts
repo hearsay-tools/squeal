@@ -1,4 +1,5 @@
 import { placesProblem, plainString, unknownKey } from "../config.js";
+import { type ProxyChoice, proxyChoiceOf, proxyKeysProblem } from "../proxy.js";
 import { TUNNEL_HOST_TEMPLATE } from "./tunnel.js";
 
 /*
@@ -31,6 +32,8 @@ export interface Agent37Settings {
   readonly template: string;
   /** Row 026-29: the SSH login; unset, `defaultSshUser` picks it. */
   readonly sshUser?: string;
+  /** Row 026-100: the `proxy` and `proxyEnv` keys, for the API and the tunnel. */
+  readonly proxy: ProxyChoice;
 }
 
 export const AGENT37_DEFAULTS = {
@@ -63,6 +66,8 @@ const KEYS = [
   "cache",
   "template",
   "sshUser",
+  "proxy",
+  "proxyEnv",
 ] as const;
 
 /** Agent37's `idle_timeout_seconds` range, as minutes. */
@@ -183,6 +188,7 @@ const CHECKS: readonly ((config: Config) => string | null)[] = [
   sshUserProblem,
   apiBaseUrlProblem,
   tunnelHostProblem,
+  proxyKeysProblem,
   placesProblem,
 ];
 
@@ -197,9 +203,11 @@ export function validateAgent37(config: Config): string | null {
 
 /** `config`, validated, with every default filled in. */
 export function agent37Settings(config: Config): Agent37Settings {
-  const merged = { ...AGENT37_DEFAULTS, ...config } as Record<string, unknown>;
+  const { proxyEnv: _proxyEnv, ...rest } = config;
+  const merged = { ...AGENT37_DEFAULTS, ...rest } as Record<string, unknown>;
   return {
     ...(merged as unknown as Agent37Settings),
     apiBaseUrl: (merged.apiBaseUrl as string).replace(/\/+$/, ""),
+    proxy: proxyChoiceOf(config),
   };
 }

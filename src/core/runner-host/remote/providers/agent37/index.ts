@@ -13,6 +13,7 @@ import {
   ensureGitTree,
   ensureNode,
 } from "../bootstrap/index.js";
+import type { ProxyChoice } from "../proxy.js";
 import type { Agent37Api } from "./api.js";
 import {
   AGENT37_DEFAULTS,
@@ -79,6 +80,19 @@ function proxyWord(word: string): string {
 }
 
 /**
+ * Row 026-100 (D7.3.2): the tunnel's flags for the provider's proxy keys.
+ * A literal `proxy` is credential-free (checked at load); `proxyEnv` passes
+ * the variable's name, so the tunnel reads the URL and no credential enters
+ * `argv`. Neither key: none, and the tunnel follows `HTTPS_PROXY`.
+ */
+export function tunnelProxyFlags(choice: ProxyChoice): string[] {
+  if (choice.proxyEnv !== undefined) return ["--proxy-env", choice.proxyEnv];
+  if (choice.proxy === false) return ["--no-proxy"];
+  if (typeof choice.proxy === "string") return ["--proxy", choice.proxy];
+  return [];
+}
+
+/**
  * How SSH reaches instance `id`: through the tunnel subcommand, host keys
  * not pinned. The login (row 026-29): `sshUser` found at acquire, else the
  * configured one, else the template's default.
@@ -97,6 +111,7 @@ export function agent37Ssh(
   if (settings.tunnelHostTemplate !== AGENT37_DEFAULTS.tunnelHostTemplate) {
     tunnel.push("--host", tunnelHost(settings.tunnelHostTemplate, id));
   }
+  tunnel.push(...tunnelProxyFlags(settings.proxy));
   return {
     destination: `${user}@${id}.agent37.app`,
     args: [

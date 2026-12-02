@@ -1,4 +1,5 @@
 import { isRecord } from "../../../../fs/json.js";
+import type { ProxyChoice } from "../proxy.js";
 import type { GuestType } from "./config.js";
 import {
   type Call,
@@ -48,9 +49,12 @@ export function isRetryableRace(error: unknown): boolean {
 
 export interface ApiOptions {
   readonly apiUrl: string;
-  readonly tokenId: string;
+  /** Row 026-100: unset, a proxied call sends `PLACEHOLDER_TOKEN_ID` and a direct one fails. */
+  readonly tokenId?: string;
   readonly tokenSecretEnv: string;
   readonly env: NodeJS.ProcessEnv;
+  /** Row 026-100 (D5.6): `proxy` and `proxyEnv`; unset, `HTTPS_PROXY` and `NO_PROXY` apply. */
+  readonly proxy?: ProxyChoice;
   readonly trust: Trust;
   /** One call's limit; default 30 s. */
   readonly callMs?: number;
@@ -223,6 +227,35 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** Row 026-100: the token id a proxied call sends when `tokenId` is unset; an injecting proxy replaces the header. */
+export const PLACEHOLDER_TOKEN_ID = "proxy@pve!placeholder";
+/** Row 026-100: the secret a proxied call sends when `tokenSecretEnv`'s variable is unset. */
+const PLACEHOLDER_SECRET = "placeholder";
+
+/**
+ * Spec 029 D4 (amended by row 026-100): the token a call sends. A proxied
+ * call fills what is unset with placeholders; a direct one throws naming
+ * the key or the variable, never a value, before any connection.
+ */
+function credentialsFor(options: ApiOptions, proxied: boolean) {
+  const name = options.tokenSecretEnv;
+  const value = options.env[name];
+  if (options.tokenId === undefined && !proxied) {
+    throw new Error(
+      'Proxmox API token: "tokenId" is not set; set it, or reach the API through a proxy that adds the token',
+    );
+  }
+  if ((value === undefined || value === "") && !proxied) {
+    throw new Error(
+      `Proxmox API token secret: environment variable "${name}" is not set; set it, or reach the API through a proxy that supplies it`,
+    );
+  }
+  return {
+    tokenId: options.tokenId ?? PLACEHOLDER_TOKEN_ID,
+    secret: value === undefined || value === "" ? PLACEHOLDER_SECRET : value,
+  };
+}
+
 export function createProxmoxApi(options: ApiOptions): ProxmoxApi {
   const url = new URL(options.apiUrl);
   const endpoint: Endpoint = {
@@ -237,17 +270,10 @@ export function createProxmoxApi(options: ApiOptions): ProxmoxApi {
     endpoint,
     trust: options.trust,
     base,
-    tokenId: options.tokenId,
-    secret: () => {
-      const value = options.env[options.tokenSecretEnv];
-      if (value === undefined || value === "") {
-        throw new Error(
-          `Proxmox API token secret: environment variable "${options.tokenSecretEnv}" is not set`,
-        );
-      }
-      return value;
-    },
+    credentials: (proxied) => credentialsFor(options, proxied),
     callMs: options.callMs ?? 30_000,
+    env: options.env,
+    ...(options.proxy === undefined ? {} : { proxy: options.proxy }),
   });
 
   const call: Call = async (method, path, form, signal) => {
