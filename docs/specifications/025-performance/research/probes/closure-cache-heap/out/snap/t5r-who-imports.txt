@@ -1,0 +1,13 @@
+== objects with .imports by retainer chain
+       3  object:system / Context.members > object:Array.[element] > object:Object.16 / part of key (Object @9888061) -> value (Object @12057321) pair in WeakMap (table @12779173) > object:Object.environment > object:Array.[element] > object:Object
+       3  object:Array.[element] > object:Object.16 / part of key (Object @9888061) -> value (Object @12057321) pair in WeakMap (table @12779173) > object:Object.environment > object:Array.[element] > object:Object.packages > object:Object
+       1  object:Array.[element] > object:Object.16 / part of key (Object @9888061) -> value (Object @12057321) pair in WeakMap (table @12779173) > object:Object.closures > object:Map.table > array.2693 > object:Object
+       1  object:Object.16 / part of key (Object @9888061) -> value (Object @12057321) pair in WeakMap (table @12779173) > object:Object.closures > object:Map.table > array.2693 > object:Object.packages > object:Object
+       1  object:Array.[element] > object:Object.16 / part of key (Object @9888061) -> value (Object @12057321) pair in WeakMap (table @12779173) > object:Object.closures > object:Map.table > array.2696 > object:Object
+       1  object:Object.16 / part of key (Object @9888061) -> value (Object @12057321) pair in WeakMap (table @12779173) > object:Object.closures > object:Map.table > array.2696 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.3321 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.3360 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.3402 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.3471 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.3480 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.3588 > object:Object.packages > object:Object

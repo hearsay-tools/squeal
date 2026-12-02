@@ -1,0 +1,69 @@
+{"totalMB":237.2,"nodes":1325290}
+
+== by type/constructor (self size)
+   113.2 MB     42132  array
+    60.9 MB    743211  string
+    32.5 MB       219  native:system / JSArrayBufferData
+    13.2 MB    122309  code
+     4.8 MB     95195  object:Object
+     2.3 MB     48222  hidden
+     1.8 MB    116120  number
+     1.6 MB     18049  object shape
+     1.1 MB      4626  native:Node / FSEventWrap
+     0.9 MB     16809  closure:
+     0.8 MB     27507  sliced string
+     0.7 MB     12061  object:system / Context
+     0.5 MB     16266  object:Set
+     0.5 MB     14907  object:Array
+     0.4 MB      4626  object:FSWatcher
+     0.2 MB      4626  object:FSEvent
+     0.2 MB      5771  concatenated string
+     0.2 MB      5385  object:Map
+     0.1 MB       939  object:TstNode
+       0 MB       763  closure:__init
+       0 MB       636  closure:NodeError
+       0 MB       443  object:BuiltinModule
+       0 MB       479  regexp
+       0 MB       510  closure:native_bind
+       0 MB       228  object:ArrayBuffer
+
+== arrays, strings and backing stores by first retainer
+    77.6 MB     16263  array held by object:Set .table
+    28.5 MB     13455  array held by object:Array .elements
+    11.4 MB         4  string held by synthetic .82
+    10.9 MB    474606  string held by object:Array .[element]
+    10.7 MB         9  string held by object:SharedPaths .#read
+     5.3 MB      5378  array held by object:Map .table
+     4.3 MB         1  string held by object:Feed .passPaths
+     3.3 MB         4  string held by synthetic .225
+     2.7 MB     20546  string held by object:Object .fullName
+     1.1 MB     22308  string held by object:Object .testPath
+     1.1 MB     28228  hidden held by object:Object .properties
+       1 MB      4946  array held by object:Object .properties
+     0.8 MB         4  string held by synthetic .183
+     0.6 MB      6557  string held by object:Object .segment
+     0.4 MB     18761  string held by object:Object .project
+     0.3 MB      4009  string held by object:Object .from
+     0.3 MB      1487  hidden held by object shape .dependent_code
+     0.2 MB      4626  hidden held by object:FSEvent .properties
+     0.2 MB      2327  hidden held by hidden .[hidden]
+     0.2 MB        22  string held by sliced string .parent
+     0.1 MB      6046  string held by object:Object .kind
+     0.1 MB         1  array held by synthetic .smi_string_cache
+     0.1 MB         4  string held by synthetic .204
+     0.1 MB         4  string held by synthetic .188
+     0.1 MB         3  string held by synthetic .42
+
+== strings: 146325 distinct; bytes in copies beyond the first: 20.8 MB
+       5 MB        2x  "{\"test/bench/deps.test.ts\":[\"bench/gen-project.mjs\",\"bench/lib.mjs\"],\"test/bench/summarize.test.ts\":.
+       1 MB       34x  "// Copyright Joyent, Inc. and other Node contributors.\n//\n// Permission is hereby granted, free of c..."
+     0.8 MB    27507x  "(sliced string)"
+     0.3 MB    12969x  "isolated"
+     0.2 MB     5771x  "(concatenated string)"
+     0.2 MB     1082x  "node_modules/.pnpm/vitest@5.0.3_@types+node@22.20.5_@vitest+coverage-v8@5.0.3_vite@8.4.0_@types+node..."
+     0.1 MB     5105x  "unit"
+     0.1 MB     4331x  "test"
+       0 MB     1717x  "file"
+       0 MB     1121x  "isolated "
+       0 MB        2x  "{\"test/capacity/crash.test.ts\":[\"src/core/capacity/background.ts\",\"src/core/capacity/cores.ts\",\"src/..
+       0 MB      674x  "diagnostics_channel"

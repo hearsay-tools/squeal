@@ -1,0 +1,13 @@
+== objects with .sha1 by retainer chain
+    1480  object:Object.closures > object:Map.table > array.2489 > object:Object.imports > object:Array.[element] > object:Object
+    1449  object:Object.closures > object:Map.table > array.3254 > object:Object.imports > object:Array.[element] > object:Object
+    1445  object:Object.closures > object:Map.table > array.2438 > object:Object.imports > object:Array.[element] > object:Object
+    1443  object:Object.closures > object:Map.table > array.2477 > object:Object.imports > object:Array.[element] > object:Object
+    1443  object:Object.closures > object:Map.table > array.2480 > object:Object.imports > object:Array.[element] > object:Object
+    1443  object:Object.closures > object:Map.table > array.2486 > object:Object.imports > object:Array.[element] > object:Object
+    1443  object:Object.closures > object:Map.table > array.2483 > object:Object.imports > object:Array.[element] > object:Object
+    1438  object:Object.closures > object:Map.table > array.2396 > object:Object.imports > object:Array.[element] > object:Object
+    1438  object:Object.closures > object:Map.table > array.2378 > object:Object.imports > object:Array.[element] > object:Object
+    1429  object:Object.closures > object:Map.table > array.2969 > object:Object.imports > object:Array.[element] > object:Object
+    1426  object:Object.closures > object:Map.table > array.3125 > object:Object.imports > object:Array.[element] > object:Object
+    1426  object:Object.closures > object:Map.table > array.2933 > object:Object.imports > object:Array.[element] > object:Object

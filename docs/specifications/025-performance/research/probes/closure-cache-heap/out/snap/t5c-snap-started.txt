@@ -1,0 +1,69 @@
+{"totalMB":160.1,"nodes":775941}
+
+== by type/constructor (self size)
+    84.2 MB     38748  array
+    48.9 MB    229768  string
+    10.3 MB    108505  code
+     4.5 MB     88210  object:Object
+       2 MB     44481  hidden
+     1.8 MB    115142  number
+     1.4 MB     16289  object shape
+     1.1 MB      4624  native:Node / FSEventWrap
+     0.9 MB     16712  closure:
+     0.8 MB     27506  sliced string
+     0.7 MB     12050  object:system / Context
+     0.5 MB     14932  object:Set
+     0.4 MB     12244  object:Array
+     0.4 MB      4624  object:FSWatcher
+     0.3 MB        53  native:system / JSArrayBufferData
+     0.2 MB      4624  object:FSEvent
+     0.2 MB      6416  concatenated string
+     0.2 MB      5373  object:Map
+     0.1 MB       939  object:TstNode
+       0 MB       763  closure:__init
+       0 MB       636  closure:NodeError
+       0 MB       443  object:BuiltinModule
+       0 MB       479  regexp
+       0 MB       508  closure:native_bind
+       0 MB       336  closure:toString
+
+== arrays, strings and backing stores by first retainer
+    45.7 MB     14930  array held by object:Set .table
+    32.2 MB     11670  array held by object:Array .elements
+    11.4 MB         4  string held by synthetic .82
+    10.6 MB         5  string held by object:SharedPaths .#read
+     4.7 MB      5367  array held by object:Map .table
+     4.3 MB         1  string held by object:Feed .passPaths
+     3.3 MB         4  string held by synthetic .225
+     2.7 MB     20434  string held by object:Object .fullName
+     1.2 MB     23011  string held by object:Object .testPath
+     1.1 MB     27347  hidden held by object:Object .properties
+       1 MB      4950  array held by object:Object .properties
+     0.8 MB         3  string held by synthetic .183
+     0.6 MB      6557  string held by object:Object .segment
+     0.5 MB     20407  string held by object:Object .project
+     0.2 MB     10242  string held by object:Array .[element]
+     0.2 MB      4624  hidden held by object:FSEvent .properties
+     0.2 MB        22  string held by sliced string .parent
+     0.1 MB      1826  hidden held by hidden .[hidden]
+     0.1 MB         1  array held by synthetic .smi_string_cache
+     0.1 MB         5  string held by synthetic .204
+     0.1 MB       690  hidden held by object shape .dependent_code
+     0.1 MB         4  string held by synthetic .188
+     0.1 MB         3  string held by synthetic .42
+     0.1 MB         2  string held by synthetic .16
+     0.1 MB         3  string held by synthetic .151
+
+== strings: 145166 distinct; bytes in copies beyond the first: 8.8 MB
+       5 MB        2x  "{\"test/bench/deps.test.ts\":[\"bench/gen-project.mjs\",\"bench/lib.mjs\"],\"test/bench/summarize.test.ts\":.
+       1 MB       34x  "// Copyright Joyent, Inc. and other Node contributors.\n//\n// Permission is hereby granted, free of c..."
+     0.8 MB    27506x  "(sliced string)"
+     0.3 MB    14635x  "isolated"
+     0.2 MB     6416x  "(concatenated string)"
+     0.1 MB     5085x  "unit"
+     0.1 MB     1942x  "isolated "
+     0.1 MB     2578x  "file"
+       0 MB      221x  "node_modules/.pnpm/vitest@5.0.3_@types+node@22.20.5_@vitest+coverage-v8@5.0.3_vite@8.4.0_@types+node..."
+       0 MB      158x  "/home/user/wt-t5c/bench/results/2026-11-21-0.1.587-vs-0.1.589-default-AMD-Ryzen-7-9700X-8-Core-Proce..."
+       0 MB      146x  "/home/user/wt-t5c/bench/results/2026-11-20-0.1.572-vs-0.1.577-default-AMD-Ryzen-9-9950X-16-Core-Proc..."
+       0 MB      138x  "/home/user/wt-t5c/bench/results/2026-11-22-0.1.591-vs-0.1.593-default-AMD-Ryzen-7-9700X-8-Core-Proce..."

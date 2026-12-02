@@ -1,0 +1,38 @@
+##### t5r sha1
+== 566428 objects with .sha1, by retainer chain (array indices and ids folded)
+  336547  object:Object.closures > object:Map.table > array.* > object:Object.imports > object:Array.[element] > object:Object
+  229873  object:Map.table > array.* > object:Object.imports > object:Array.elements > array.* > object:Object
+       7  object:Object.* / part of key (Object @*) -> value (Object @*) pair in WeakMap (table @*) > object:Object.environment > object:Array.[element] > object:Object.imports > object:Array.[element] > object:Object
+       1  array.* > closure:getRandomValues.context > object:system / Context.normalizeHashName > closure:normalizeHashName.context > object:system / Context.kHashNames > object:Object
+##### t5r imports
+== 2169 objects with .imports, by retainer chain (array indices and ids folded)
+    1077  object:Array.[element] > object:Object.* / part of key (Object @*) -> value (Object @*) pair in WeakMap (table @*) > object:Object.closures > object:Map.table > array.* > object:Object
+     787  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.* > object:Object.packages > object:Object
+     290  object:Object.* / part of key (Object @*) -> value (Object @*) pair in WeakMap (table @*) > object:Object.closures > object:Map.table > array.* > object:Object.packages > object:Object
+       3  object:system / Context.members > object:Array.[element] > object:Object.* / part of key (Object @*) -> value (Object @*) pair in WeakMap (table @*) > object:Object.environment > object:Array.[element] > object:Object
+       3  object:Array.[element] > object:Object.* / part of key (Object @*) -> value (Object @*) pair in WeakMap (table @*) > object:Object.environment > object:Array.[element] > object:Object.packages > object:Object
+       1  synthetic.2 > hidden.wasm_module_constructor > closure:Module
+       1  object shape.descriptors > object shape.2 > hidden.getter > closure:DORMANT_TEXT.context > object:system / Context.NO_IMPORTS2 > object:Object
+       1  object shape.descriptors > object shape.2 > hidden.getter > closure:DORMANT_TEXT.context > object:system / Context.PENDING3 > object:Object
+       1  object shape.descriptors > object shape.2 > hidden.getter > closure:DORMANT_TEXT.context > object:system / Context.IMPORT_TABLES > object:Object
+       1  code.value > code.[hidden] > code.value > code.[hidden] > code.transition_info > object:Object
+       1  synthetic.2 > hidden.fast_template_instantiations_cache > array.* > closure:Module
+       1  native:Node / ContextifyContext.[element] > native:Node / ContextifyContext.[element] > native:Node / ContextifyContext.[element] > native:Node / ContextifyContext.[element] > hidden.wasm_module_constructor > closure:Module
+##### t5c sha1
+== 8 objects with .sha1, by retainer chain (array indices and ids folded)
+       7  object:Object.* / part of key (Object @*) -> value (Object @*) pair in WeakMap (table @*) > object:Object.environment > object:Array.[element] > object:Object.imports > object:Array.[element] > object:Object
+       1  object:Map.table > array.* > object:BuiltinModule.exports > closure:normalizeHashName.context > object:system / Context.kHashNames > object:Object
+##### t5c imports
+== 1092 objects with .imports, by retainer chain (array indices and ids folded)
+     889  object:Object.* / part of key (Object @*) -> value (Object @*) pair in WeakMap (table @*) > object:Object.closures > object:Map.table > array.* > object:Object.packages > object:Object
+     188  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.* > object:Object.packages > object:Object
+       3  object:Array.elements > array.* > object:Object.* / part of key (Object @*) -> value (Object @*) pair in WeakMap (table @*) > object:Object.environment > object:Array.[element] > object:Object
+       3  array.* > object:Object.* / part of key (Object @*) -> value (Object @*) pair in WeakMap (table @*) > object:Object.environment > object:Array.[element] > object:Object.packages > object:Object
+       1  synthetic.2 > hidden.wasm_module_constructor > closure:Module
+       1  object:FSWatcher._events > object:Object.change > closure:.context > object:system / Context.previous > object:system / Context.IMPORT_TABLES > object:Object
+       1  native:Node / ContextifyContext.[element] > native:Node / ContextifyContext.[element] > native:Node / ContextifyContext.[element] > native:Node / ContextifyContext.[element] > hidden.wasm_module_constructor > closure:Module
+       1  object:FSWatcher._events > object:Object.change > closure:.context > object:system / Context.previous > object:system / Context.PENDING3 > object:Object
+       1  object:FSWatcher._events > object:Object.change > closure:.context > object:system / Context.previous > object:system / Context.NO_IMPORTS2 > object:Object
+       1  synthetic.2 > hidden.fast_template_instantiations_cache > array.* > closure:Module
+       1  code.value > code.[hidden] > code.value > code.[hidden] > code.transition_info > object:Object
+       1  native:Node / ContextifyContext.[element] > native:Node / ContextifyContext.[element] > native:Node / ContextifyContext.[element] > hidden.fast_template_instantiations_cache > array.* > closure:Module

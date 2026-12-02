@@ -1,0 +1,13 @@
+== objects with .imports by retainer chain
+       3  object:Array.elements > array.0 > object:Object.16 / part of key (Object @1813815) -> value (Object @1784053) pair in WeakMap (table @2149303) > object:Object.environment > object:Array.[element] > object:Object
+       3  array.0 > object:Object.16 / part of key (Object @1813815) -> value (Object @1784053) pair in WeakMap (table @2149303) > object:Object.environment > object:Array.[element] > object:Object.packages > object:Object
+       1  synthetic.2 > hidden.wasm_module_constructor > closure:Module
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.5676 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.5679 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.5682 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.5685 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.5691 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.5769 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.5895 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.5940 > object:Object.packages > object:Object
+       1  object:Object.keys > object:WorktreeKeys.#runnerClosures > object:Map.table > array.5943 > object:Object.packages > object:Object

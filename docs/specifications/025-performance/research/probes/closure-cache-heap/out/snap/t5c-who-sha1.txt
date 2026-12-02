@@ -1,0 +1,3 @@
+== objects with .sha1 by retainer chain
+       7  object:Object.16 / part of key (Object @1813815) -> value (Object @1784053) pair in WeakMap (table @2149303) > object:Object.environment > object:Array.[element] > object:Object.imports > object:Array.[element] > object:Object
+       1  object:Map.table > array.512 > object:BuiltinModule.exports > closure:normalizeHashName.context > object:system / Context.kHashNames > object:Object
