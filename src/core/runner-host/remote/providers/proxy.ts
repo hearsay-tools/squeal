@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { isIP, connect as netConnect, type Socket } from "node:net";
 import {
@@ -18,7 +19,7 @@ import { plainString } from "./config.js";
  * and with neither `HTTPS_PROXY` applies unless `NO_PROXY` names the host.
  * An `https:` target goes through HTTP `CONNECT` over an `http:` or
  * `https:` proxy. Certificates are Node's bundled roots plus
- * `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`, built once per pair of files. No proxy credential is ever
+ * `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`, built once per pair of file contents. No proxy credential is ever
  * written to a log or an error, and no text a server or proxy sent either:
  * errors carry `safeReason` only and name the proxy as `host:port`.
  */
@@ -185,46 +186,49 @@ function proxyPort(proxy: URL): number {
 
 const TRUST_FILES = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"] as const;
 
-/** The certificates a TLS connection trusts: Node's bundled roots, `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`. */
-function trustedCa(env: NodeJS.ProcessEnv): string[] {
-  const ca = [...rootCertificates];
+/** The PEM text of each trust file in `env`, read once; an unset, empty or unreadable file is absent. */
+function trustFiles(env: NodeJS.ProcessEnv): { readonly key: string; readonly pems: string[] } {
+  const parts: string[] = [];
+  const pems: string[] = [];
   for (const name of TRUST_FILES) {
     const file = env[name];
-    if (file === undefined || file === "") continue;
-    try {
-      ca.push(readFileSync(file, "utf8"));
-    } catch {
-      // As Node does for NODE_EXTRA_CA_CERTS: an unreadable file adds nothing.
+    let pem = "";
+    if (file !== undefined && file !== "") {
+      try {
+        pem = readFileSync(file, "utf8");
+      } catch {
+        // As Node does for NODE_EXTRA_CA_CERTS: an unreadable file adds nothing.
+      }
     }
+    if (pem === "") {
+      parts.push(`${name}=`);
+      continue;
+    }
+    parts.push(`${name}=${createHash("sha256").update(pem).digest("hex")}`);
+    pems.push(pem);
   }
-  return ca;
+  return { key: parts.join("\n"), pems };
 }
 
-/** One file as the trust cache keys it: its path, size and change time, or its absence. */
-function fileStamp(file: string | undefined): string {
-  if (file === undefined || file === "") return "";
-  try {
-    const stat = statSync(file);
-    return `${file}\0${stat.size}\0${stat.mtimeMs}`;
-  } catch {
-    return `${file}\0-`;
-  }
-}
-
-/** Contexts kept, one per pair of trust files; a few pairs at most in one process. */
+/** Contexts kept, one per pair of trust file contents; a few pairs at most in one process. */
 const CONTEXTS_KEPT = 8;
 const contexts = new Map<string, SecureContext>();
 
 /**
- * Review 0.1.740, decision 2: the `secureContext` of `trustedCa(env)`, built
- * once per pair of trust files (and again when either changes). Parsing
- * some 150 root certificates on each call cost 6 to 16 ms a call.
+ * The `secureContext` a TLS connection trusts: Node's bundled roots plus
+ * the files `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE` name. Review 0.1.740,
+ * decision 2: built once per pair of file contents, since parsing some 150
+ * roots on each call cost 6 to 16 ms. Review 0.1.740-r2 B2 (the human: key
+ * on file contents): the files are read at each call and the key is the
+ * SHA-256 of what they hold, never a path, size or time, so a replaced CA
+ * is trusted at the next connection and the removed one no longer is. The
+ * context is built from the very bytes the key was made of.
  */
 export function trustedContext(env: NodeJS.ProcessEnv): SecureContext {
-  const key = TRUST_FILES.map((name) => fileStamp(env[name])).join("\n");
+  const { key, pems } = trustFiles(env);
   let context = contexts.get(key);
   if (context === undefined) {
-    context = createSecureContext({ ca: trustedCa(env) });
+    context = createSecureContext({ ca: [...rootCertificates, ...pems] });
     if (contexts.size >= CONTEXTS_KEPT) contexts.delete(contexts.keys().next().value as string);
     contexts.set(key, context);
   }

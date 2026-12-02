@@ -45,3 +45,18 @@ Worker e591ff3d, 2026-12-02. Seam map and choices the spec did not settle, for t
 **N1.** `policy.md` now says the default trust is Node's bundled roots plus the two files, not the operating system's store, and that `--use-system-ca` or `--use-openssl-ca` users set `SSL_CERT_FILE`.
 
 **SNI.** `connectThrough` sends `servername` to an `https:` proxy named by host. Test: an SNI-only proxy certificate in `proxy.test.ts`, red (`EPROTO`) without the line.
+
+## Repair wave 36.6 (review 0.1.740-r2 B2)
+
+**Trust cache keyed by contents** (the human: "Trust cache: A. Key on file contents"). `trustedContext(env)` in `providers/proxy.ts` reads the files `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE` name at each call, once each, and keys the cached `SecureContext` on `NODE_EXTRA_CA_CERTS=<sha256>` and `SSL_CERT_FILE=<sha256>` of their text; an unset, empty or unreadable file keys as `<name>=` and adds nothing. No path, size, time or inode is in the key. The context is built from the same text the key hashed, so a file changing between two reads cannot pair a key with other contents. The map stays bounded at 8. `trustedCa` and `fileStamp` are gone.
+
+Tests, `test/runner-host/remote/providers/trust-cache.test.ts`, red on `a4fcacc51b` except the reuse case: a same-size CA B renamed over CA A with A's modification time is trusted by the next connection and A is rejected; the same for an in-place rewrite; an unchanged file reuses the same context object; two paths with identical contents share one context; a missing, then unreadable (mode 000, skipped as root), then readable file keys as absent and then rebuilds.
+
+**Timing.** One Proxmox `nextId` with `system` trust against the mock, 20 warm-up then 200 timed, host load about 3 on 16 CPUs:
+
+| Node | No trust files: median / p90 | `SSL_CERT_FILE` set: median / p90 |
+| --- | --- | --- |
+| 26.13.0 | 1.09 / 1.33 ms | 1.18 / 1.25 ms |
+| 22.19.0 | 0.98 / 1.08 ms | 1.26 / 1.53 ms |
+
+Wave 36.5 measured 1.11 and 1.03 ms without trust files; reading and hashing one small CA file at each call adds about 0.1 to 0.3 ms.
