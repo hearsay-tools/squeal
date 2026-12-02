@@ -1,0 +1,12 @@
+2026-12-02T09:40:03.467Z [374125] store process: serving /home/user/results/cells/wt-6@0.1.735-r2/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/wt-6@0.1.735-r2/work/run/squeal-code-8376e8218c3565ca.sock
+2026-12-02T09:41:03.471Z [374125] store process: last minute: edit: 233 written, 0 failed, queue wait p50 0 ms max 130 ms, busy 1278 ms; record: 91 written, 0 failed, queue wait p50 0 ms max 49 ms, busy 1393 ms
+2026-12-02T09:43:03.471Z [374125] store process: last minute: edit: 84 written, 0 failed, queue wait p50 0 ms max 6 ms, busy 285 ms; record: 232 written, 0 failed, queue wait p50 0 ms max 26 ms, busy 1271 ms
+2026-12-02T09:44:03.470Z [374125] store process: last minute: edit: 95 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 310 ms; record: 321 written, 0 failed, queue wait p50 0 ms max 20 ms, busy 1695 ms
+2026-12-02T09:45:03.471Z [374125] store process: last minute: edit: 106 written, 0 failed, queue wait p50 0 ms max 4 ms, busy 332 ms; record: 292 written, 0 failed, queue wait p50 0 ms max 9 ms, busy 1604 ms
+2026-12-02T09:46:03.470Z [374125] store process: last minute: edit: 47 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 215 ms; record: 184 written, 0 failed, queue wait p50 0 ms max 8 ms, busy 1088 ms
+2026-12-02T09:47:03.470Z [374125] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 41 ms; record: 53 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 550 ms
+2026-12-02T09:48:03.470Z [374125] store process: last minute: record: 44 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 364 ms
+2026-12-02T09:49:03.472Z [374125] store process: last minute: record: 32 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 265 ms
+2026-12-02T09:50:03.473Z [374125] store process: last minute: record: 45 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 344 ms
+2026-12-02T09:50:56.102Z [374125] store process: stopping (stopped): record: 35 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 337 ms
+2026-12-02T09:50:56.159Z [374125] store process: ended (stopped)

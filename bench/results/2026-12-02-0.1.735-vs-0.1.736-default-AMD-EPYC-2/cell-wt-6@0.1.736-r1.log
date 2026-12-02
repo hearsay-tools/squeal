@@ -1,0 +1,7 @@
+[2026-12-02T09:18:02.241Z] wt-6@0.1.736-r1: squeal start + run --all
+[2026-12-02T09:18:59.859Z] wt-6@0.1.736-r1: wait for the other worktrees' baselines
+[2026-12-02T09:19:07.414Z] wt-6@0.1.736-r1: wait for the store process to go quiet
+[2026-12-02T09:19:11.413Z] wt-6@0.1.736-r1: idle
+[2026-12-02T09:20:11.431Z] wt-6@0.1.736-r1: sessions
+[2026-12-02T09:28:38.682Z] wt-6@0.1.736-r1: collect
+[2026-12-02T09:28:43.397Z] wt-6@0.1.736-r1: done

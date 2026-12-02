@@ -1,0 +1,12 @@
+WCPU {"k":"update","at":1796202156541,"excluded":22,"was":21,"ms":7.6,"cpuMs":8}
+WCPU {"k":"update","at":1796202203053,"excluded":21,"was":22,"ms":0.8,"cpuMs":0.8}
+WCPU {"k":"update","at":1796202359419,"excluded":22,"was":21,"ms":5,"cpuMs":5}
+WCPU {"k":"update","at":1796202509559,"excluded":23,"was":22,"ms":2.7,"cpuMs":2.5}
+WCPU {"k":"update","at":1796202556080,"excluded":22,"was":23,"ms":0.5,"cpuMs":0.8}
+WCPU {"k":"update","at":1796202712406,"excluded":23,"was":22,"ms":2.1,"cpuMs":2}
+WCPU {"k":"update","at":1796202862444,"excluded":24,"was":23,"ms":3.3,"cpuMs":2.9}
+WCPU {"k":"update","at":1796202908942,"excluded":23,"was":24,"ms":0.6,"cpuMs":0}
+WCPU {"k":"update","at":1796203065269,"excluded":24,"was":23,"ms":6.1,"cpuMs":6}
+WCPU {"k":"update","at":1796203190029,"excluded":25,"was":24,"ms":6.3,"cpuMs":6.9}
+WCPU {"k":"update","at":1796203239096,"excluded":26,"was":25,"ms":6.2,"cpuMs":6}
+WCPU {"k":"update","at":1796203288152,"excluded":27,"was":26,"ms":6,"cpuMs":6}

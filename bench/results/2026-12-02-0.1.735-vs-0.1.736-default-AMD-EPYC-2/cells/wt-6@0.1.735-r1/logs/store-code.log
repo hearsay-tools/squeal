@@ -1,0 +1,11 @@
+2026-12-02T09:07:07.311Z [249902] store process: serving /home/user/results/cells/wt-6@0.1.735-r1/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/wt-6@0.1.735-r1/work/run/squeal-code-8e29e74596efcac3.sock
+2026-12-02T09:08:07.312Z [249902] store process: last minute: edit: 81 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 595 ms; record: 63 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 634 ms
+2026-12-02T09:09:07.312Z [249902] store process: last minute: edit: 152 written, 0 failed, queue wait p50 0 ms max 92 ms, busy 1218 ms; record: 45 written, 0 failed, queue wait p50 0 ms max 133 ms, busy 1039 ms
+2026-12-02T09:10:07.314Z [249902] store process: last minute: edit: 69 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 293 ms; record: 192 written, 0 failed, queue wait p50 0 ms max 12 ms, busy 1078 ms
+2026-12-02T09:11:07.314Z [249902] store process: last minute: edit: 101 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 368 ms; record: 346 written, 0 failed, queue wait p50 0 ms max 18 ms, busy 1809 ms
+2026-12-02T09:12:07.313Z [249902] store process: last minute: edit: 106 written, 0 failed, queue wait p50 0 ms max 2 ms, busy 212 ms; record: 325 written, 0 failed, queue wait p50 0 ms max 36 ms, busy 1657 ms
+2026-12-02T09:13:07.313Z [249902] store process: last minute: edit: 59 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 170 ms; record: 189 written, 0 failed, queue wait p50 0 ms max 15 ms, busy 1131 ms
+2026-12-02T09:14:07.316Z [249902] store process: last minute: edit: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 26 ms; record: 50 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 495 ms
+2026-12-02T09:15:07.313Z [249902] store process: last minute: record: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 398 ms
+2026-12-02T09:16:07.316Z [249902] store process: last minute: record: 41 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 299 ms
+2026-12-02T09:17:07.315Z [249902] store process: last minute: record: 55 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 641 ms

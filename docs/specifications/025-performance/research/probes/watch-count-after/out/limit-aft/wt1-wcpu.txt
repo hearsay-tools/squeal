@@ -1,0 +1,8 @@
+WCPU {"k":"kept","at":1796201630151,"n":1,"paths":[{"path":"docs/probe/w.md","stat":{"mtimeMs":1796201630031.0496,"ctimeMs":1796201630031.0496,"size":334,"inode":1850240}}]}
+WCPU {"k":"batch","at":1796201630320,"hints":1,"kept":1,"specChanged":false,"rewatched":false,"hintMs":17.3,"totalMs":185.7}
+WCPU {"k":"pass","at":1796201661213,"trigger":"interval","status":1,"committed":0,"candidates":27280,"gitMs":244.2,"candMs":345.5,"emitMs":298.5}
+WCPU {"k":"kept","at":1796201661258,"n":1,"paths":[{"path":"docs/probe/w.md","stat":{"mtimeMs":1796201660997.5403,"ctimeMs":1796201660997.5403,"size":357,"inode":1850240}}]}
+WCPU {"k":"batch","at":1796201661265,"hints":1,"kept":1,"specChanged":false,"rewatched":false,"hintMs":15.4,"totalMs":22.3}
+WCPU {"k":"pass","at":1796201692104,"trigger":"interval","status":1,"committed":0,"candidates":27280,"gitMs":232.3,"candMs":326.7,"emitMs":280}
+WCPU {"k":"kept","at":1796201692144,"n":1,"paths":[{"path":"docs/probe/w.md","stat":{"mtimeMs":1796201691869.0789,"ctimeMs":1796201691869.0789,"size":380,"inode":1850240}}]}
+WCPU {"k":"batch","at":1796201692148,"hints":2,"kept":1,"specChanged":false,"rewatched":false,"hintMs":13.4,"totalMs":17.6}
