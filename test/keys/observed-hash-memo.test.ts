@@ -23,6 +23,7 @@ vi.mock("node:crypto", async (importOriginal) => {
 import {
   Listings,
   NAMES_HASH_MEMO_LIMIT,
+  NAMES_HASH_MEMO_MAX_CHARS,
   NAMES_HASH_MEMO_MAX_ENTRY_CHARS,
   namesHash,
 } from "../../src/core/keys/observed.js";
@@ -150,6 +151,35 @@ describe("observed.ts hash memoization (row 025-45)", () => {
     expect(createHashCalls.count).toBe(afterSeed + NAMES_HASH_MEMO_LIMIT);
 
     // The earlier sentinel was cleared and must hash again, producing the exact same digest.
+    const beforeRehash = createHashCalls.count;
+    expect(namesHash([...sentinel])).toBe(expected);
+    expect(createHashCalls.count).toBe(beforeRehash + 1);
+    expect(namesHash([...sentinel])).toBe(expected);
+    expect(createHashCalls.count).toBe(beforeRehash + 1);
+  });
+
+  it("the memo clears when its character budget is reached", () => {
+    const sentinel = ["char-budget-sentinel-a.ts", "char-budget-sentinel-b.ts"];
+    const expected = unmemoizedNamesHash(sentinel);
+    expect(namesHash([...sentinel])).toBe(expected);
+    expect(namesHash([...sentinel])).toBe(expected);
+    const afterSeed = createHashCalls.count;
+
+    // Insert far fewer than NAMES_HASH_MEMO_LIMIT entries (about 80 entries of ~15,000 chars each,
+    // each under NAMES_HASH_MEMO_MAX_ENTRY_CHARS) so total stored characters pass
+    // NAMES_HASH_MEMO_MAX_CHARS while entry count stays well below NAMES_HASH_MEMO_LIMIT.
+    const entryLen = Math.min(15_000, NAMES_HASH_MEMO_MAX_ENTRY_CHARS - 100);
+    const needed = Math.floor(NAMES_HASH_MEMO_MAX_CHARS / entryLen) + 2;
+    expect(needed).toBeLessThan(NAMES_HASH_MEMO_LIMIT);
+    const pad = "x".repeat(entryLen - 20);
+    for (let i = 0; i < needed; i++) {
+      const entry = `cb-${String(i).padStart(4, "0")}-${pad}`;
+      expect(entry.length).toBeLessThanOrEqual(NAMES_HASH_MEMO_MAX_ENTRY_CHARS);
+      namesHash([entry]);
+    }
+    expect(createHashCalls.count).toBe(afterSeed + needed);
+
+    // The sentinel was cleared by the character budget and must hash again with byte-equal output.
     const beforeRehash = createHashCalls.count;
     expect(namesHash([...sentinel])).toBe(expected);
     expect(createHashCalls.count).toBe(beforeRehash + 1);
