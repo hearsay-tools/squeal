@@ -6,6 +6,7 @@ import { createWatcherBackend } from "../../src/core/watcher/backend.js";
 import { type ChangeFeed, createChangeFeed } from "../../src/core/watcher/change-feed.js";
 import * as gitModule from "../../src/core/watcher/git.js";
 import { BatchLog, delay, makeRepo, PausableBackend, waitFor } from "./helpers.js";
+import { LINUX_BACKENDS } from "./linux-backends.js";
 
 /** Entries `listIgnored` hides, the way git 2.43 hid them below an untracked directory. */
 const hidden = { prefix: null as string | null };
@@ -117,23 +118,26 @@ describe("ChangeFeed storms", () => {
     expect(errors.map((e) => e.message)).toEqual(["first", "second"]);
   });
 
-  it("rebuilds the spec at most once for 20 new directories under an ignored, unlisted one", async () => {
-    writeFileSync(join(root, ".gitignore"), "out/\nnode_modules/\n*.log\nbuild/\ncache/\n");
-    mkdirSync(join(root, "cache"));
-    writeFileSync(join(root, "cache/keep.txt"), "x\n");
-    hidden.prefix = "cache/";
-    await startFeed();
-    expect(feed?.spec?.excluded).not.toContain(join(root, "cache"));
-    const rebuildsBefore = vi.mocked(gitModule.listIgnored).mock.calls.length;
-    for (let i = 0; i < 20; i++) {
-      mkdirSync(join(root, `cache/t${i}`));
-      // Each directory in its own batch: the debounce's quiet period is 100 ms.
-      await delay(150);
-    }
-    await delay(300);
-    expect(vi.mocked(gitModule.listIgnored).mock.calls.length - rebuildsBefore).toBeLessThanOrEqual(
-      1,
-    );
-    expect(errors).toEqual([]);
-  }, 15_000);
+  describe.each(LINUX_BACKENDS)("unlisted ignored directory ($name)", ({ make }) => {
+    it("rebuilds the spec at most once for 20 new directories under an ignored, unlisted one", async () => {
+      backend = new PausableBackend(make());
+      writeFileSync(join(root, ".gitignore"), "out/\nnode_modules/\n*.log\nbuild/\ncache/\n");
+      mkdirSync(join(root, "cache"));
+      writeFileSync(join(root, "cache/keep.txt"), "x\n");
+      hidden.prefix = "cache/";
+      await startFeed();
+      expect(feed?.spec?.excluded).not.toContain(join(root, "cache"));
+      const rebuildsBefore = vi.mocked(gitModule.listIgnored).mock.calls.length;
+      for (let i = 0; i < 20; i++) {
+        mkdirSync(join(root, `cache/t${i}`));
+        // Each directory in its own batch: the debounce's quiet period is 100 ms.
+        await delay(150);
+      }
+      await delay(300);
+      expect(
+        vi.mocked(gitModule.listIgnored).mock.calls.length - rebuildsBefore,
+      ).toBeLessThanOrEqual(1);
+      expect(errors).toEqual([]);
+    }, 15_000);
+  });
 });

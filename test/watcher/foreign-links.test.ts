@@ -1,11 +1,11 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createWatcherBackend } from "../../src/core/watcher/backend.js";
 import { candidatesForReconcile } from "../../src/core/watcher/candidates.js";
 import { type ChangeFeed, createChangeFeed } from "../../src/core/watcher/change-feed.js";
 import { Exclusions } from "../../src/core/watcher/exclusions.js";
 import { BatchLog, delay, git, makeRepo } from "./helpers.js";
+import { LINUX_BACKENDS } from "./linux-backends.js";
 
 function write(dir: string, path: string, content = "x\n"): void {
   mkdirSync(join(dir, path, ".."), { recursive: true });
@@ -93,7 +93,7 @@ describe("a link into another repository", () => {
     expect(paths.some((p) => p.startsWith("alias/"))).toBe(true);
   });
 
-  describe("under a running ChangeFeed", () => {
+  describe.each(LINUX_BACKENDS)("under a running ChangeFeed ($name)", ({ make }) => {
     let feed: ChangeFeed | null = null;
     const errors: Error[] = [];
     afterEach(async () => {
@@ -106,7 +106,7 @@ describe("a link into another repository", () => {
       const log = new BatchLog();
       feed = createChangeFeed({
         root,
-        backend: createWatcherBackend("linux"),
+        backend: make(),
         onBatch: log.push,
         onError: (error) => errors.push(error),
         trackedPaths: () => ["README.md"],
