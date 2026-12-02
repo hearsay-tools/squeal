@@ -1,5 +1,7 @@
 import {
   appendFileSync,
+  linkSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -240,6 +242,70 @@ describe("a linked target's in-place exclusion update on dir (spec 025 Wave 9)",
     expect(updateCalls).toBe(2);
     expect(closeCalls).toBe(0);
     expect(hints).toContainEqual({ path: join(root, "lib/gen"), kind: "unknown" });
+    if (process.platform === "linux") {
+      expect(inotifyWatches() - beforeWatch).toBe(4);
+    }
+  });
+
+  it("routes watchFiles per target with alias mapping, respects exclusions, and clears omitted files", async () => {
+    symlinkSync(target, join(root, "lib-alias"));
+    const targetSrc = join(target, "src/a.ts");
+    const outside = join(root, "../ext/outside-src-a.ts");
+    linkSync(targetSrc, outside);
+    const ino = lstatSync(targetSrc).ino;
+
+    const received: ReadonlyMap<string, number>[] = [];
+    const spyBackend: WatcherBackend = {
+      name: dirBackend.name,
+      async watch(spec: WatchSpec, listener: WatchListener, options?: WatchOptions) {
+        const sub = await dirBackend.watch(spec, listener, options);
+        return {
+          update: (next: WatchSpec) => sub.update(next),
+          watchFiles: (files) => {
+            received.push(new Map(files));
+            sub.watchFiles?.(files);
+          },
+          close: () => sub.close(),
+        };
+      },
+    };
+
+    watches = new LinkedWatches(root, spyBackend, {
+      onHints: (batch) => hints.push(...batch),
+      onDropped: () => {},
+      onError: (error) => errors.push(error),
+    });
+
+    const links = new Map([
+      ["lib", target],
+      ["lib-alias", target],
+    ]);
+    const beforeWatch = process.platform === "linux" ? inotifyWatches() : 0;
+    await watches.update(links);
+
+    watches.watchFiles(
+      new Map([
+        ["lib/src/a.ts", ino],
+        ["lib-alias/src/a.ts", ino],
+      ]),
+    );
+    expect(received).toEqual([new Map([[targetSrc, ino]])]);
+    if (process.platform === "linux") {
+      // 4 dirs + 1 file watch shared by both aliases.
+      expect(inotifyWatches() - beforeWatch).toBe(5);
+    }
+
+    hints = [];
+    appendFileSync(outside, "via hard link\n");
+    await waitFor(
+      () =>
+        hints.some((h) => h.path === join(root, "lib/src/a.ts") && h.kind === "change") &&
+        hints.some((h) => h.path === join(root, "lib-alias/src/a.ts") && h.kind === "change"),
+    );
+
+    // Passing an empty map clears the target's file watch.
+    watches.watchFiles(new Map());
+    expect(received.at(-1)).toEqual(new Map());
     if (process.platform === "linux") {
       expect(inotifyWatches() - beforeWatch).toBe(4);
     }

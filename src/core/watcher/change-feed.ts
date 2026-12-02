@@ -387,9 +387,19 @@ class Feed implements ChangeFeed {
     await this.linked?.update(linkedDirs);
     if (this.closed) return;
     if (this.sub?.watchFiles) {
-      const files = new Map<AbsolutePath, number>();
-      for (const [rel, ino] of hardLinked) files.set(toAbsolute(this.root, rel), ino);
-      this.sub.watchFiles(files);
+      const extra = new Set(this.extraFiles);
+      const linkPrefixes = [...linkedDirs.keys()].map((link) => `${link}/`);
+      const rootFiles = new Map<AbsolutePath, number>();
+      const linkedFiles = new Map<RelativePath, number>();
+      for (const [rel, ino] of hardLinked) {
+        if (!extra.has(rel) && linkPrefixes.some((prefix) => rel.startsWith(prefix))) {
+          linkedFiles.set(rel, ino);
+        } else {
+          rootFiles.set(toAbsolute(this.root, rel), ino);
+        }
+      }
+      this.sub.watchFiles(rootFiles);
+      this.linked?.watchFiles(linkedFiles);
     }
     const batch = { trigger, paths: this.tempHold.filter(paths, this.trackedPaths) };
     if (!(await this.emit(batch, pass.startedAt))) return;

@@ -41,11 +41,17 @@ interface Target {
  * directory keeps the watches below it. A directory no longer left out is
  * reported as a hint, so the feed walks it.
  */
+const EMPTY_FILES: ReadonlyMap<AbsolutePath, number> = new Map();
+
 export class LinkedWatches {
   /** Target realpath to its watch, settled once the first subscription is. */
   private readonly targets = new Map<AbsolutePath, Promise<Target>>();
+  /** Target realpath to its live state once created; removed when dropped from `targets`. */
+  private readonly live = new Map<AbsolutePath, Target>();
   /** Target realpath to the links that point at it. */
   private links = new Map<AbsolutePath, RelativePath[]>();
+  /** Link path below the root to its target realpath. */
+  private linkTargets = new Map<RelativePath, AbsolutePath>();
 
   constructor(
     private readonly root: AbsolutePath,
@@ -59,10 +65,12 @@ export class LinkedWatches {
     for (const [link, target] of links)
       byTarget.set(target, [...(byTarget.get(target) ?? []), link]);
     this.links = byTarget;
+    this.linkTargets = new Map(links);
     const closing: Promise<Target>[] = [];
     for (const [path, target] of this.targets) {
       if (byTarget.has(path)) continue;
       this.targets.delete(path);
+      this.live.delete(path);
       closing.push(target);
     }
     const kept: Promise<void>[] = [];
@@ -81,6 +89,31 @@ export class LinkedWatches {
     );
   }
 
+  /**
+   * Synchronises per-file hard-link watches on each watched target's own subscription.
+   * Maps each `<link>/<rest>` to `<target realpath>/<rest>` so the target's exclusions
+   * govern the watch and its hints return through `mapped` under every link to that target.
+   */
+  watchFiles(files: ReadonlyMap<RelativePath, number>): void {
+    const byTarget = new Map<AbsolutePath, Map<AbsolutePath, number>>();
+    for (const [rel, ino] of files) {
+      for (const [link, target] of this.linkTargets) {
+        if (!rel.startsWith(`${link}/`)) continue;
+        const abs = join(target, rel.slice(link.length + 1));
+        let share = byTarget.get(target);
+        if (share === undefined) {
+          share = new Map();
+          byTarget.set(target, share);
+        }
+        share.set(abs, ino);
+        break;
+      }
+    }
+    for (const [path, target] of this.live) {
+      target.sub?.watchFiles?.(byTarget.get(path) ?? EMPTY_FILES);
+    }
+  }
+
   async close(): Promise<void> {
     await this.update(new Map());
   }
@@ -94,6 +127,7 @@ export class LinkedWatches {
       stale: false,
       queued: false,
     };
+    this.live.set(path, target);
     try {
       const excluded = await linkedExclusions(this.root, this.linksOf(path), path);
       target.sub = await this.subscribe(path, target, excluded);
