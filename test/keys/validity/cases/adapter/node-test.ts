@@ -345,6 +345,18 @@ export const NODE_TEST_RUNS: readonly Case[] = [
   },
   {
     kind: "adapter:node-test",
+    name: "a low-priority run at default nice stores alike (row 025-46)",
+    why: "025-46: process-runner children lower at spawn to the configured runner.nice (default 10) and low-priority runs start through `ionice -c 3 --` on Linux after probing once; scheduling priority decides no key or test outcome, so both normal and low runs store what the last release stored",
+    input: {
+      files: TWO_PASSING,
+      runs: [
+        { files: ["test/one.test.mjs"], lane: "node-test", priority: "normal" },
+        { files: ["test/two.test.mjs"], lane: "slow:node-test", priority: "low" },
+      ],
+    },
+  },
+  {
+    kind: "adapter:node-test",
     name: "a test sees the directory it made recorded as written",
     why: "016 D4, the case that stands for NODE_TEST_ADAPTER_VERSION 10. Observable: the module recorder records each directory a test creates or removes in the run's graph, so under one key a test that reads it stores a pass where the last release stored a fail. The reason for the raise: the core now keeps what runs loaded, a git-ignored load unless the run created or removed one of its directories, and loads key whatever observe.runtimeInputs says; this kind reads closures as keys, so the change of what is kept shows here through the recorder (the human, 2026-10-25)",
     input: { files: SEES_WRITTEN, runs: [{ files: ["test/sees-written.test.mjs"] }] },

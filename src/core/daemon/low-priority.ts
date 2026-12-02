@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { statSync } from "node:fs";
 import { getPriority, setPriority } from "node:os";
 import { delimiter, join } from "node:path";
 import type { CheckPriority } from "../types/check-groups.js";
@@ -126,16 +126,13 @@ function findIoniceExecutable(pathEnv: string | undefined): string | null {
     pathEnv === undefined
       ? ["/usr/bin", "/bin"]
       : pathEnv.split(delimiter).filter((dir) => dir.length > 0);
-  for (const dir of dirs) {
-    const candidate = join(dir, "ionice");
-    try {
-      accessSync(candidate, constants.X_OK);
-      return candidate;
-    } catch {
-      // Try next PATH directory.
-    }
-  }
-  return null;
+  const found = dirs
+    .map((dir) => join(dir, "ionice"))
+    .find((candidate) => {
+      const st = statSync(candidate, { throwIfNoEntry: false });
+      return Boolean(st?.isFile() && (st.mode & 0o111) !== 0);
+    });
+  return found ?? null;
 }
 
 /**
@@ -147,17 +144,10 @@ export function probeIdleIo(
   platform: NodeJS.Platform = process.platform,
   pathEnv: string | undefined = process.env.PATH,
 ): string | null {
-  if (platform !== "linux") {
-    cachedIonice = null;
-    return null;
-  }
-  const bin = findIoniceExecutable(pathEnv);
-  if (bin === null) {
-    cachedIonice = null;
-    return null;
-  }
-  const probe = spawnSync(bin, ["-c", "3", "--", "true"], { stdio: "ignore" });
-  cachedIonice = probe.status === 0 ? bin : null;
+  const bin = platform === "linux" ? findIoniceExecutable(pathEnv) : null;
+  const ok =
+    bin !== null && spawnSync(bin, ["-c", "3", "--", "true"], { stdio: "ignore" }).status === 0;
+  cachedIonice = ok ? bin : null;
   return cachedIonice;
 }
 

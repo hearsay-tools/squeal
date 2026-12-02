@@ -513,6 +513,10 @@ export interface PytestInput {
      * before it ignores it. Default none.
      */
     readonly workers?: number;
+    /** Row 025-46: the run's lane (`RunOptions.lane`). Default none. */
+    readonly lane?: string;
+    /** Row 025-46: the run's priority (`RunOptions.priority`, `"low"` wraps children in `ionice -c 3 --` on Linux). */
+    readonly priority?: "normal" | "low";
   }[];
   /** Paths whose affected test files are read at open and after each run. */
   readonly affected?: readonly string[];
@@ -531,6 +535,8 @@ export interface NodeTestInput {
   readonly runs: readonly {
     readonly files: readonly string[];
     readonly lane?: string;
+    /** Row 025-46: the run's priority (`RunOptions.priority`, `"low"` wraps children in `ionice -c 3 --` on Linux). */
+    readonly priority?: "normal" | "low";
     /**
      * Row 018-38: the run logs into `<scratch>/gone/runs/<at>`, under a store
      * that is not there, and its stop (`RunOptions.stop`) is already aborted:

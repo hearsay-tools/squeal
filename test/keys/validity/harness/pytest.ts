@@ -251,6 +251,8 @@ export async function pytestCase(input: PytestInput, scratch: string): Promise<C
             run.storeGone === true ? goneLogDir(scratch, at) : join(scratch, "logs", String(at)),
           timeoutMs: run.timeoutMs ?? 60_000,
           ...(checks === undefined ? {} : { checks }),
+          ...(run.lane === undefined ? {} : { lane: run.lane }),
+          ...(run.priority === undefined ? {} : { priority: run.priority }),
           ...(run.workers === undefined ? {} : { workers: run.workers }),
           ...(stop === undefined ? {} : { stop }),
         });

@@ -1,10 +1,14 @@
 import { join } from "node:path";
-import { isLowRun } from "../../core/daemon/low-priority.js";
 import { toAbsolute } from "../../core/fs/paths.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { PytestProject } from "../../core/types/policy.js";
-import type { CheckRunResult, RunOptions, RunReport } from "../../core/types/runner.js";
+import {
+  type CheckRunResult,
+  isSlowLane,
+  type RunOptions,
+  type RunReport,
+} from "../../core/types/runner.js";
 import { isGroupLane } from "../../core/types/scheduler.js";
 import { focusedTexts, holdsCheckText } from "../focus.js";
 import type { PytestAdapterOptions } from "./adapter.js";
@@ -76,7 +80,7 @@ export async function runProject(
     childEnv: childEnvOf(options, runOptions.childEnv),
     ...(runOptions.stop === undefined ? {} : { signal: runOptions.stop }),
     ...(runOptions.checks === undefined ? {} : { checks: runOptions.checks }),
-    idleIo: isLowRun(runOptions),
+    idleIo: lowRun(runOptions),
   });
   const after = syncNote(project, environment.fingerprint, currentFingerprint(root, environment));
   if (after !== null) return { kind: "moved", report: unavailable(after) };
@@ -118,6 +122,11 @@ function concurrencyOf(
  */
 function groupRun(lane: string | undefined): boolean {
   return lane !== undefined && isGroupLane(lane);
+}
+
+/** Whether a run carries `"low"` priority (019 D3, row 025-46). */
+function lowRun(options: Pick<RunOptions, "priority" | "lane">): boolean {
+  return (options.priority ?? (isSlowLane(options.lane ?? "") ? "low" : "normal")) === "low";
 }
 
 /**

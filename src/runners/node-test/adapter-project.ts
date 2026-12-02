@@ -1,5 +1,4 @@
 import { basename, join } from "node:path";
-import { isLowRun } from "../../core/daemon/low-priority.js";
 import { compare, sameList } from "../../core/fs/compare.js";
 import { toAbsolute } from "../../core/fs/paths.js";
 import { isInputList } from "../../core/keys/closure.js";
@@ -7,7 +6,12 @@ import { createInputMatcher } from "../../core/keys/glob.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { NodeTestProject, PolicyInputs } from "../../core/types/policy.js";
-import type { RunnerAdapter, RunReport } from "../../core/types/runner.js";
+import {
+  isSlowLane,
+  type RunnerAdapter,
+  type RunOptions,
+  type RunReport,
+} from "../../core/types/runner.js";
 import { isGroupLane } from "../../core/types/scheduler.js";
 import { asyncLoaders, tokenizeNodeOptions } from "../process/node-options.js";
 import type { NodeTestAdapterOptions } from "./adapter.js";
@@ -172,7 +176,7 @@ export async function openProject(context: ProjectContext): Promise<RunnerAdapte
         ...(covered === undefined ? {} : { covered }),
         ...(options.slots === undefined ? {} : { slots: options.slots }),
         ...(options.fileStarted === undefined ? {} : { fileStarted: options.fileStarted }),
-        idleIo: isLowRun(runOptions),
+        idleIo: lowRun(runOptions),
       });
       if (covered !== undefined) {
         const payloads = coveragePayloads(logDir, testFiles, ran.completedFiles);
@@ -246,6 +250,11 @@ function concurrencyOf(
  */
 function groupRun(lane: string | undefined): boolean {
   return lane !== undefined && isGroupLane(lane);
+}
+
+/** Whether a run carries `"low"` priority (019 D3, row 025-46). */
+function lowRun(options: Pick<RunOptions, "priority" | "lane">): boolean {
+  return (options.priority ?? (isSlowLane(options.lane ?? "") ? "low" : "normal")) === "low";
 }
 
 /**

@@ -603,6 +603,23 @@ export const PYTEST_RUNS: readonly Case[] = [
       runs: [{ files: ["tests/test_one.py", "tests/test_two.py"], workers: 1 }],
     },
   },
+  {
+    kind: "adapter:pytest",
+    name: "a low-priority run at default nice stores alike (row 025-46)",
+    why: "025-46: process-runner children lower at spawn to the configured runner.nice (default 10) and low-priority runs start through `ionice -c 3 --` on Linux after probing once; scheduling priority decides no key or test outcome, so both normal and low runs store what the last release stored",
+    input: {
+      python: "3.13",
+      files: {
+        "pyproject.toml": CONFIG,
+        "tests/test_one.py": lines("def test_one():", "    assert True"),
+        "tests/test_two.py": lines("def test_two():", "    assert True"),
+      },
+      runs: [
+        { files: ["tests/test_one.py"], lane: "pytest", priority: "normal" },
+        { files: ["tests/test_two.py"], lane: "slow:pytest", priority: "low" },
+      ],
+    },
+  },
   ...pytest(
     "a plugin that turns on a refused flag runs nothing",
     "007 D6: the runtime refuses a flag that changes what runs wherever it was set, and the run stores nothing",
