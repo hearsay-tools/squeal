@@ -1,0 +1,19 @@
+2026-12-02T15:50:23.289Z [299182] store process: serving /home/user/results/cells/wt-6@0.1.741-r1/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/wt-6@0.1.741-r1/work/run/squeal-code-44880439ae9f43a6.sock
+2026-12-02T15:51:23.290Z [299182] store process: last minute: edit: 233 written, 0 failed, queue wait p50 0 ms max 41 ms, busy 1081 ms; record: 78 written, 0 failed, queue wait p50 0 ms max 224 ms, busy 1573 ms
+2026-12-02T15:52:23.290Z [299182] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 289 ms; record: 10 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 9 ms
+2026-12-02T15:53:23.291Z [299182] store process: last minute: edit: 96 written, 0 failed, queue wait p50 0 ms max 242 ms, busy 4026 ms; record: 285 written, 0 failed, queue wait p50 0 ms max 420 ms, busy 8491 ms
+2026-12-02T15:54:23.291Z [299182] store process: last minute: edit: 117 written, 0 failed, queue wait p50 0 ms max 331 ms, busy 4073 ms; record: 304 written, 0 failed, queue wait p50 0 ms max 372 ms, busy 8624 ms
+2026-12-02T15:55:10.129Z [299182] store process: long write: code.sqlite write lock held 509 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-02T15:55:23.037Z [299182] store process: long write: code.sqlite write lock held 358 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-02T15:55:23.291Z [299182] store process: last minute: edit: 95 written, 0 failed, queue wait p50 0 ms max 560 ms, busy 4963 ms; record: 289 written, 0 failed, queue wait p50 0 ms max 506 ms, busy 11454 ms
+2026-12-02T15:55:29.099Z [299182] store process: long write: code.sqlite write lock held 335 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-02T15:55:31.020Z [299182] store process: long write: code.sqlite write lock held 270 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-02T15:55:37.061Z [299182] store process: long write: code.sqlite write lock held 262 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-02T15:55:37.780Z [299182] store process: long write: code.sqlite write lock held 283 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-02T15:55:40.615Z [299182] store process: long write: code.sqlite write lock held 444 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 76 rows written
+2026-12-02T15:56:23.291Z [299182] store process: last minute: edit: 24 written, 0 failed, queue wait p50 0 ms max 397 ms, busy 2911 ms; record: 105 written, 0 failed, queue wait p50 0 ms max 560 ms, busy 10007 ms
+2026-12-02T15:57:23.291Z [299182] store process: last minute: record: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1508 ms
+2026-12-02T15:58:23.291Z [299182] store process: last minute: record: 73 written, 0 failed, queue wait p50 0 ms max 2 ms, busy 2894 ms
+2026-12-02T15:59:23.291Z [299182] store process: last minute: record: 60 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 2273 ms
+2026-12-02T15:59:27.220Z [299182] store process: stopping (stopped): record: 7 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 129 ms
+2026-12-02T15:59:27.406Z [299182] store process: ended (stopped)

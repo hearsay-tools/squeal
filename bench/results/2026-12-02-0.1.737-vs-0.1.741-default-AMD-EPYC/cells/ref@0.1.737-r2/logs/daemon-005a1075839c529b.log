@@ -1,0 +1,35 @@
+2026-12-02T14:15:32.436Z [60951] squeal daemon: serving /home/user/results/cells/ref@0.1.737-r2/work/wt0 on /home/user/results/cells/ref@0.1.737-r2/work/run/squeal-005a1075839c529b.sock
+2026-12-02T14:15:32.482Z [60951] squeal daemon: full integrity check: ok
+2026-12-02T14:16:26.362Z [60951] squeal daemon: code store: last minute: 89 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T14:17:26.372Z [60951] squeal daemon: code store: last minute: 57 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T14:17:46.570Z [60951] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 276 to 211 MiB in a 72 ms pause
+2026-12-02T14:17:50.899Z [60951] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-02T14:18:06.237Z [60951] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-02T14:18:14.870Z [60951] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-02T14:18:26.405Z [60951] squeal daemon: hook writes: 9 taken, queue wait p95 3 ms max 3 ms
+2026-12-02T14:18:26.406Z [60951] squeal daemon: code store: last minute: 37 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T14:18:32.157Z [60951] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-02T14:18:39.923Z [60951] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-02T14:19:02.698Z [60951] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-02T14:19:19.173Z [60951] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-02T14:19:26.465Z [60951] squeal daemon: hook writes: 12 taken, queue wait p95 153 ms max 153 ms
+2026-12-02T14:19:26.467Z [60951] squeal daemon: code store: last minute: 77 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T14:19:35.973Z [60951] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-02T14:19:55.771Z [60951] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-02T14:20:25.402Z [60951] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-02T14:20:26.466Z [60951] squeal daemon: hook writes: 13 taken, queue wait p95 14 ms max 14 ms
+2026-12-02T14:20:26.467Z [60951] squeal daemon: code store: last minute: 82 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T14:20:37.843Z [60951] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-02T14:20:46.223Z [60951] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-02T14:20:56.289Z [60951] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-02T14:21:04.595Z [60951] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-02T14:21:17.655Z [60951] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-02T14:21:26.178Z [60951] squeal daemon: promotion: 0 test files for 299 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-02T14:21:26.468Z [60951] squeal daemon: hook writes: 14 taken, queue wait p95 3 ms max 3 ms
+2026-12-02T14:21:26.468Z [60951] squeal daemon: code store: last minute: 65 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T14:21:51.450Z [60951] squeal daemon: long write: store.sqlite write lock held 349 ms by #write < #record; 4603 rows written
+2026-12-02T14:22:26.469Z [60951] squeal daemon: code store: last minute: 58 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T14:22:35.222Z [60951] squeal daemon: daemon stopped: squeal stop
+2026-12-02T14:22:35.233Z [60951] squeal daemon: code store: last minute: 9 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-02T14:22:35.512Z [60951] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-12-02T14:22:35.606Z [60951] squeal daemon: daemon stopped: squeal stop
