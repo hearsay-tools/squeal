@@ -5469,7 +5469,9 @@ var SHAPE = {
   ...SHARED_SHAPE,
   ...REMOTE_SHAPE,
   ...GATE_SHAPE,
-  ...NODE_SHAPE
+  ...NODE_SHAPE,
+  // Spec 025 Wave 9 (row 025-38).
+  watcher: { legacy: boolean5 }
 };
 function loadPolicy(root) {
   const loaded = loadConfigFile(join5(root, POLICY_FILE), SHAPE, UNSET_EXITS);
@@ -13335,7 +13337,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.736";
+  if (true) return "0.1.737";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
