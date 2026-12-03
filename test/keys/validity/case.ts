@@ -132,6 +132,12 @@ export interface AssembleInput {
     }[];
     readonly policies?: readonly Readonly<Record<string, unknown>>[];
     readonly saved?: true;
+    /**
+     * Row 026-101: each closure's stored list keyed tentatively, as a dormant
+     * lookup keys a runtime-selected file, then settled with `hits` kept,
+     * then walked: no stage reads the tentative keys, so both trees agree.
+     */
+    readonly tentative?: { readonly hits: readonly string[] };
   };
   /** Committed, `squeal.config.json` among them. */
   readonly files: Readonly<Record<string, string>>;

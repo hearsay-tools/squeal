@@ -32,6 +32,7 @@ import { REMOTE_KEY } from "./assemble/remote-key.js";
 import { REWRITTEN } from "./assemble/rewritten.js";
 import { RUNTIME_FILES } from "./assemble/runtime.js";
 import { SHARED_REF } from "./assemble/shared-ref.js";
+import { TENTATIVE } from "./assemble/tentative.js";
 import { TEST_NEEDS } from "./assemble/test-needs.js";
 import { WALKED } from "./assemble/walked.js";
 import { GOLDEN_KEYS } from "./key/golden.js";
@@ -88,6 +89,7 @@ export const CASES: readonly Case[] = [
   ...SHARED_REF,
   ...TEST_NEEDS,
   ...RUNTIME_FILES,
+  ...TENTATIVE,
   ...INHERITED,
   ...REWRITTEN,
   ...ELSEWHERE,
