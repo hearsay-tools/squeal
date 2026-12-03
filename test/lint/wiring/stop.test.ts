@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { squealEvidence } from "../../../evals/lib/index.mjs";
 import { readTurn } from "../../../src/core/delivery/turn.js";
 import { MAIN_AGENT } from "../../../src/core/types/delivery.js";
+import { runAntigravityHook } from "../../../src/harness/antigravity/hooks.js";
 import { runHook } from "../../../src/harness/claude-code/hooks.js";
 import { runCodexHook } from "../../../src/harness/codex/hooks.js";
 import { bridgeDeps, register } from "../../../src/harness/opencode/bridge.js";
@@ -10,8 +11,10 @@ import { settle } from "../../../src/harness/pi/run.js";
 import { startSession } from "../../../src/harness/pi/session.js";
 import { workerDeps } from "../../../src/harness/pi/worker.js";
 import type { HookDeps } from "../../../src/harness/shared/hook.js";
+import { antigravityRecorded, CONVERSATION } from "../../harness/antigravity/helpers.js";
 import { codexInput, codexRecorded, sessionOf } from "../../harness/codex/helpers.js";
 import { recorded, SESSION, type SquealRepo } from "../../harness/helpers.js";
+import { FakeProvider } from "../pass/helpers.js";
 import { hookedRepo } from "./rig.js";
 
 /*
@@ -111,6 +114,20 @@ const pi: Harness = {
   },
 };
 
+const antigravity: Harness = {
+  name: "Antigravity",
+  session: CONVERSATION,
+  async start(r) {
+    await runAntigravityHook("session-start", antigravityRecorded("session-start", r.root), deps);
+    const first = antigravityRecorded("pre-invocation-first", r.root);
+    await runAntigravityHook("pre-invocation", first, deps);
+  },
+  async stop(r, again) {
+    const input = antigravityRecorded("stop", r.root, { continuationActive: again });
+    return toldBy((await runAntigravityHook("stop", input, deps)).stdout);
+  },
+};
+
 const ON = { enabled: true };
 const lines = (text: string | null) => (text ?? "").split("\n");
 const B_FAILS = "FAIL lint: src/b.js: 1 finding, +1 no-console (no-console found)";
@@ -201,5 +218,86 @@ describe("the evals' reading of a Stop with lint news (017 D8)", () => {
     for (const told of [text, out]) {
       expect(squealEvidence(told, "push")).toMatchObject({ checks: [], failures: 0, failing: [] });
     }
+  });
+});
+
+/*
+ * Spec 017 D8 as amended 2026-12-03 (row 017-39, gh-284): a clean keying
+ * summary never holds Stop by itself. `0 -> 0` is told nowhere; `N -> 0`
+ * waits for the next boundary that does not hold the turn, or rides on
+ * other Stop news.
+ */
+const NEW_CONFIG = "export default [{ rules: { 'no-console': 'off' } }];\n";
+// OpenCode and Pi name the command by its path.
+const CLEARED = /^Lint config changed: 0 files with findings now; .*lint lists them\.$/;
+const cleared = (text: string | null) => lines(text).some((l) => CLEARED.test(l));
+const prompt = async (r: SquealRepo, name = "user-prompt-submit") =>
+  toldBy((await runHook(name, recorded(name, r.root), deps)).stdout);
+
+/** A session told 1 lint failure at its start, then a config change that clears it; `fail`, with a test failure. */
+async function clearedAtStop(h: Harness, { fail = false } = {}) {
+  const eslint = new FakeProvider();
+  const { r, edit } = await hookedRepo({ "src/b.js": "bad no-console\n" }, ON, undefined, {
+    eslint,
+  });
+  await h.start(r);
+  eslint.off.add("no-console");
+  await edit({ "eslint.config.js": NEW_CONFIG }, ...(fail ? [r.fail()] : []));
+  return r;
+}
+
+describe.each([claudeCode, codex, antigravity, opencode, pi])(
+  "a clean lint summary at $name's Stop (017 D8, row 017-39)",
+  (h) => {
+    const idle = (r: SquealRepo) =>
+      readTurn(r.store, { worktreeId: r.worktreeId, sessionId: h.session, agentId: MAIN_AGENT });
+
+    it("0 -> 0 ends the turn silently and is never told", async () => {
+      const { r, edit } = await hookedRepo({ "src/a.js": "ok\n" }, ON);
+      await h.start(r);
+      await edit({ "eslint.config.js": NEW_CONFIG });
+      expect(await h.stop(r, false)).toBeNull();
+      expect(idle(r).turn).toBe("idle");
+      expect(await h.stop(r, false)).toBeNull();
+      // A later lint change is still told.
+      await edit({ "src/a.js": "bad no-alert\n" });
+      expect(lines(await h.stop(r, false))).toContain(
+        "FAIL lint: src/a.js: 1 finding, +1 no-alert (no-alert found)",
+      );
+    });
+
+    it("N -> 0 alone ends the turn silently, and Stop keeps it for a later boundary", async () => {
+      const r = await clearedAtStop(h);
+      expect(await h.stop(r, false)).toBeNull();
+      expect(idle(r).turn).toBe("idle");
+      expect(await h.stop(r, false)).toBeNull();
+    });
+
+    it("N -> 0 rides on a test change at Stop, once", async () => {
+      const r = await clearedAtStop(h, { fail: true });
+      const text = lines(await h.stop(r, false));
+      expect(cleared(text.join("\n"))).toBe(true);
+      expect(text.some((l) => l.startsWith("FAIL  src/math.test.ts > math > adds"))).toBe(true);
+      expect(await h.stop(r, true)).toBeNull();
+      expect(await h.stop(r, false)).toBeNull();
+    });
+  },
+);
+
+describe("a clean lint summary at boundaries that do not hold the turn (017 D8, row 017-39)", () => {
+  it("0 -> 0 is silent at UserPromptSubmit and PostToolBatch", async () => {
+    const { r, edit } = await hookedRepo({ "src/a.js": "ok\n" }, ON);
+    await claudeCode.start(r);
+    await edit({ "eslint.config.js": NEW_CONFIG });
+    expect(await prompt(r, "post-tool-batch")).toBeNull();
+    expect(await prompt(r)).toBeNull();
+  });
+
+  it("N -> 0 kept at Stop is told once at the next UserPromptSubmit", async () => {
+    const r = await clearedAtStop(claudeCode);
+    expect(await claudeCode.stop(r, false)).toBeNull();
+    expect(cleared(await prompt(r))).toBe(true);
+    expect(await prompt(r, "post-tool-batch")).toBeNull();
+    expect(await claudeCode.stop(r, false)).toBeNull();
   });
 });

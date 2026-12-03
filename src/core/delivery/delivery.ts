@@ -325,9 +325,15 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
         lit === null ? NOTHING_GATED : tellGated(lit, { transitions: delta.entries.length > 0 });
       const tests = delta.entries.length > 0 || gated.told;
       const seen = () => codeSeenUpTo(store, consumer);
+      // Row 019-16 (spec 019 D5 step 3): a commit report not yet told is news at a tool boundary,
+      // and since row 019-38 (lessons Round 2 P8) at Stop too: once, with its hold or as news.
+      const news = lit === null ? NO_NEWS : readNews(lit);
       // Spec 017 D8 "At Stop" (row 017-23): lint changes at every tool boundary and at Stop by
       // themselves, as test changes are. Read only; acknowledged once the delivery commits.
-      lintRead.read = liveness ? readLintNews(options.lint, consumer, at, seen) : null;
+      // Row 017-39: a clean keying summary rides at Stop only on news Stop already tells.
+      lintRead.read = liveness
+        ? readLintNews(options.lint, consumer, at, seen, { stop, ride: tests || news.any })
+        : null;
       const lint = lintRead.read?.news ?? null;
       // Spec 015 D6, D7: code changes at tool boundaries; a Stop tells them only beside other news,
       // a test's or, since row 017-23, lint's. Row 015-27: test news, the waiter's too, counts the
@@ -340,9 +346,6 @@ export function createDelivery(store: Store, options: DeliveryOptions): HarnessD
         loaders: () => loaderCounts(store, consumer.worktreeId),
         holds: hold.code,
       });
-      // Row 019-16 (spec 019 D5 step 3): a commit report not yet told is news at a tool boundary,
-      // and since row 019-38 (lessons Round 2 P8) at Stop too: once, with its hold or as news.
-      const news = lit === null ? NO_NEWS : readNews(lit);
       const any = tests || code !== null || lint !== null || news.any;
       // Row 005-97: the live header is read once, and only when late may be said or news goes out.
       const live = once(() =>

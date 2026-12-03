@@ -21,7 +21,7 @@ import {
   progressOf,
   reasonsOf,
 } from "./snapshot.js";
-import { type LintStoreSource, readOrNull, withLint } from "./source.js";
+import { forAck, type LintStoreSource, readOrNull, withLint } from "./source.js";
 import {
   forgetTold,
   type LintToldMark,
@@ -113,12 +113,44 @@ function summaryOf(
   };
 }
 
+/**
+ * Where a delivery reads lint news. `stop`: at Stop, which a clean summary
+ * alone never holds. `ride`: Stop already speaks for other news.
+ */
+export interface LintBoundary {
+  readonly stop?: boolean;
+  readonly ride?: boolean;
+}
+
+/** A summary with no failing and no stale file: news only when it clears a told failure. */
+const isClean = (s: LintSummary) => s.failing === 0 && s.stale === 0;
+
+/**
+ * Row 017-39 (D8 as amended 2026-12-03, gh-284): which keying summary a
+ * delivery takes (`due`, its mark and reseed) and tells (`summary`). A
+ * clean summary over a view with no failing file (`0 -> 0`) is taken and
+ * not told. One that clears told failures (`N -> 0`) is not taken where
+ * telling it alone would hold the turn: at Stop with nothing else to say.
+ */
+function cleanRule<D extends { readonly summary: LintSummary }>(
+  found: D | null,
+  at: { readonly failed: boolean; readonly alone: boolean; readonly holds: boolean },
+): { readonly due: D | null; readonly summary: LintSummary | null } {
+  if (found === null || !isClean(found.summary)) {
+    return { due: found, summary: found?.summary ?? null };
+  }
+  if (!at.failed) return { due: found, summary: null };
+  if (at.holds && at.alone) return { due: null, summary: null };
+  return { due: found, summary: found.summary };
+}
+
 /** One delivery's lint part, read only: what it tells and what acknowledging writes. */
 function lintStep(
   store: LintStore,
   consumer: Consumer,
   at: EpochMs,
   seenUpTo: CodeBound | null,
+  boundary: LintBoundary = {},
 ): LintNewsRead {
   const { worktreeId } = consumer;
   const prior = readTold(store.meta, consumer);
@@ -146,9 +178,15 @@ function lintStep(
     at,
   });
   let all: readonly LintKnownState[] | null = null;
-  const due = summaryOf(store, consumer, keying, mark, () => (all ??= listed({})));
+  const found = summaryOf(store, consumer, keying, mark, () => (all ??= listed({})));
   const told = plan.entries.slice(0, LINT_LISTED_MAX);
   const notices = noticesOf(store, worktreeId);
+  const reasons = newReasons(reasonsOf(store, worktreeId), notices, mark);
+  const { due, summary } = cleanRule(found, {
+    failed: [...view.values()].some((v) => v.outcome === "fail"),
+    alone: plan.entries.length === 0 && Object.keys(reasons).length === 0,
+    holds: boundary.stop === true && boundary.ride !== true,
+  });
   const next: LintToldMark = {
     transition: lastId,
     keying: due?.seq ?? mark.keying,
@@ -158,9 +196,8 @@ function lintStep(
   const writes = writesOf(plan, told, due === null ? null : (all ?? []), at);
   const changed = due !== null || writes.length + plan.removals.length > 0 || !sameMark(mark, next);
   const reseed = due !== null;
-  const reasons = newReasons(reasonsOf(store, worktreeId), notices, mark);
   return {
-    news: newsOf(plan, told, due?.summary ?? null, reasons),
+    news: newsOf(plan, told, summary, reasons),
     untold: plan.entries,
     ack: changed
       ? { prior, reseed, writes, removals: reseed ? [] : plan.removals, mark: next }
@@ -285,9 +322,12 @@ export function readLintNews(
   consumer: Consumer,
   at: EpochMs,
   since: () => CodeBound | null,
+  boundary: LintBoundary = {},
 ): LintNewsRead | null {
   return readOrNull(
-    withLint(source, ({ store }) => store.read(() => lintStep(store, consumer, at, since()))),
+    withLint(source, ({ store }) =>
+      store.read(() => lintStep(store, consumer, at, since(), boundary)),
+    ),
   );
 }
 
@@ -297,7 +337,7 @@ export function acknowledgeLint(
   consumer: Consumer,
   ack: LintAck,
 ): void {
-  withLint(source, ({ store }) => apply(store, consumer, ack));
+  withLint(forAck(source), ({ store }) => apply(store, consumer, ack));
 }
 
 /**
