@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { sameList } from "../fs/compare.js";
 import { runGit, splitNul } from "../fs/git.js";
 import type { ObjectFormat } from "../hash/blob.js";
@@ -614,7 +616,8 @@ export class WorktreeKeys {
    * from every closure, so no index re-key reaches its reader: each pinned
    * file with a selected runtime file at, under or above a changed path is
    * assembled again, and its pin gives the same key or none. A bytes-only
-   * edit keeps the key; a directory there leaves the file unkeyed.
+   * edit keeps the key; a deletion or a directory there leaves the file
+   * unkeyed, and the file back in place takes the pinned key again.
    */
   rejudgeTentative(paths: readonly RelativePath[]): KeyChange[] {
     if (this.#tentative.size === 0 || paths.length === 0) return [];
@@ -789,7 +792,8 @@ export class WorktreeKeys {
   /**
    * `ref`'s runtime files classified. A tentative key (row 026-101) is
    * classified as a verified walk would be, over its stored paths, and
-   * still reads `verified: false`: no runner confirmed its closure.
+   * still reads `verified: false`: no runner confirmed its closure. A
+   * missing runtime file conflicts with a tentative key only.
    */
   runtimeApplication(ref: TestFileRef): RuntimeFileApplication {
     const id = testFileId(ref);
@@ -810,6 +814,10 @@ export class WorktreeKeys {
             this.observedOf(ref).includes(path))
         )
           return "observed module load";
+        // D28.3 amended 2026-12-03 (review 0.1.742-r2 B1): a tentative key needs each runtime
+        // file present; a missing one and a later directory both hash as absent, so no edit
+        // in between would reach the reader. A verified walk still applies a missing one.
+        if (tentative && !existsSync(join(this.options.root, path))) return "missing";
         return undefined;
       },
       runner !== undefined &&

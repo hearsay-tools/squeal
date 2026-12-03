@@ -182,6 +182,29 @@ describe("a tentative key (row 026-101)", () => {
     ]);
   });
 
+  it("is unkeyed when the runtime file is missing at the lookup (D28.3, 2026-12-03)", async () => {
+    rmSync(join(root, DATA));
+    const keys = await tentative(await keysOf());
+    expect(keys.index.key(A)).toBeNull();
+    expect(keys.runtimeApplication(A)).toEqual({
+      paths: [],
+      conflicts: [{ path: DATA, reason: "missing" }],
+      verified: false,
+    });
+    expect(
+      keys.settleTentative(() => true),
+      "put back",
+    ).toEqual([A]);
+  });
+
+  it("a verified walk still applies a missing runtime file: missing conflicts only a tentative key", async () => {
+    const walked = await keysOf();
+    walked.setClosure(STORED);
+    await walked.trackUntracked();
+    rmSync(join(root, DATA));
+    expect(walked.runtimeApplication(A)).toEqual({ paths: [DATA], conflicts: [], verified: true });
+  });
+
   it("a miss is put back to the plain saved closure, unkeyed", async () => {
     const keys = await tentative(await keysOf());
     expect(keys.index.key(A)).not.toBeNull();
@@ -273,6 +296,26 @@ describe("a pinned tentative key: the same key or none (row 026-101)", () => {
       conflicts: [{ path: DATA, reason: "directory" }],
       verified: false,
     });
+    rmSync(join(root, DATA), { recursive: true });
+    write(DATA, "three\n");
+    expect(keys.rejudgeTentative([DATA]).map((c) => c.testFile)).toEqual([A]);
+    expect(keys.index.key(A), "the same application: the pinned key").toBe(key);
+  });
+
+  it("drops to unkeyed when its runtime file is deleted, stays so as a directory, takes the key back as a file (review 0.1.742-r2 B1)", async () => {
+    const { keys, key } = await pinned();
+    rmSync(join(root, DATA));
+    expect(keys.rejudgeTentative([DATA]).map((c) => c.testFile)).toEqual([A]);
+    expect(keys.index.key(A), "deletion is a conflict for a pinned tentative key").toBeNull();
+    expect(keys.runtimeApplication(A)).toEqual({
+      paths: [],
+      conflicts: [{ path: DATA, reason: "missing" }],
+      verified: false,
+    });
+    mkdirSync(join(root, DATA));
+    await keys.setEnvironments([environment]);
+    expect(keys.index.key(A), "a directory there keeps it unkeyed").toBeNull();
+    expect(keys.runtimeApplication(A).conflicts).toEqual([{ path: DATA, reason: "directory" }]);
     rmSync(join(root, DATA), { recursive: true });
     write(DATA, "three\n");
     expect(keys.rejudgeTentative([DATA]).map((c) => c.testFile)).toEqual([A]);
