@@ -37,3 +37,9 @@ The brief points at `test/daemon/dormant-listing.test.ts`. That file tests the l
 
 - No new store call on a hook path. The lookup is the background listing's apply turn, and `settleTentative` reads no store. `work-per-call.test.ts` was not run.
 - Benchmark: none. This only changes the dormant start's listing apply.
+
+## Key validity case (commit 641decde76, widening agreed by the coordinator)
+
+`test/keys/key-format.test.ts` failed at first: `keyTentatively`, `settleTentative` and `#again` (keying.ts) sit on the key validity path, and no case ran them. The new case `test/keys/validity/cases/assemble/tentative.ts`, driven by a `runtime.tentative` input in `harness/assemble.ts`, keys each stored list tentatively, settles one hit (A) and one miss (C), and then walks each file. No stage reads a tentative key, so both trees record the same keys: the release tree has no `keyTentatively` and keeps the saved list unkeyed. Existing case outputs are unchanged and `KEY_FORMAT_VERSION` is not raised. The alarm passes against the last release.
+
+The four bundle tests under `test/harness/` fail on drift only. The brief forbids `pnpm run build`; the coordinator builds at integration.
