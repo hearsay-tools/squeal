@@ -172,10 +172,17 @@ export async function fetchRunnerPart(
         (reason, notRun) => failed(failures, null, reason, notRun),
       )
     : null;
-  const lists = structural || recreated.size > 0 || ledger.listingFailed;
+  // Row 011-485: a failed listing is a failure (D5), and a retry lists again, so a file gone
+  // from disk is retired by the first listing that works.
+  const lists = structural || recreated.size > 0 || ledger.listingFailed || retrying;
   if (lists) onProgress("listing");
   const listed = lists
-    ? await tryRunner(context, "testFiles", () => listTestFilesOf(context, bound))
+    ? await tryRunner(
+        context,
+        "testFiles",
+        () => listTestFilesOf(context, bound),
+        (reason, notRun) => failed(failures, null, reason, notRun),
+      )
     : undefined;
 
   // Test files as the listing leaves them: the ones to re-resolve are among these.
