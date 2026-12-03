@@ -194,15 +194,19 @@ export async function assemble(input: AssembleInput, scratch: string): Promise<C
 
 /**
  * Spec 026 D28.3 (row 026-101): each closure keyed tentatively from its
- * list, as a dormant lookup keys a stored one, settled with `hits` kept, then
- * set from the walk, as the woken baseline sets it. A tree before the row
- * has no tentative key: the saved list stays unkeyed. No stage is read
- * before the walk, so both trees end with the same keys.
+ * list, as a dormant lookup keys a stored one, settled with `hits` kept,
+ * judged again over `rejudged` as a content pass judges it (review 0.1.742
+ * B1), then set from the walk, as the woken baseline sets it. A tree before
+ * the row has no tentative key: the saved list stays unkeyed. No stage is
+ * read before the walk, so both trees end with the same keys.
  */
 async function tentative(
   keys: WorktreeKeys,
   input: AssembleInput,
-  { hits }: { readonly hits: readonly string[] },
+  {
+    hits,
+    rejudged = [],
+  }: { readonly hits: readonly string[]; readonly rejudged?: readonly string[] },
 ): Promise<void> {
   for (const { path, imports } of input.closures) {
     const stored = { testFile: { project: "", path }, paths: [...imports] };
@@ -211,6 +215,7 @@ async function tentative(
   }
   await keys.trackUntracked();
   keys.settleTentative?.((ref) => hits.includes(ref.path));
+  keys.rejudgeTentative?.(rejudged);
   for (const { path, imports } of input.closures) {
     keys.setClosure({ testFile: { project: "", path }, paths: [...imports] });
   }

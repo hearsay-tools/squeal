@@ -137,6 +137,8 @@ export function rekeyContent(
   const moved = keys.index.rekey(changes.map((c) => c.path));
   const rekeyed = moved.map((c) => c.testFile);
   touched.push(...rekeyed);
+  // Review 0.1.742 B1 (row 026-101): a runtime file is in no closure; its pinned readers judged again.
+  touched.push(...keys.rejudgeTentative([...paths]).map((c) => c.testFile));
   const declared = keys.updateDeclaredInputs(changes);
   if (declared !== null) touched.push(...declared.map((c) => c.testFile));
   const inputs = changes.some((c) => keys.isEnvironmentInput(c.path));
