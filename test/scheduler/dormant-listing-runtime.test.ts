@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -259,6 +259,42 @@ describe("a dormant lookup over runtime-selected files (spec 026 D28.3, row 026-
     expect(calls(counts), "no walk").toEqual({});
     expect(side.current(A), "A untouched").toBe(true);
   });
+
+  for (const variant of ["deleted", "made a directory"] as const) {
+    it(`unkeys an adopted file when its runtime file becomes a symlink, before its target is ${variant} (review 0.1.742-r3 B1)`, async () => {
+      const { side, remote, stored, counts } = await listed();
+      expect(side.current(B), "B adopted while dormant").toBe(true);
+      expect(keyOf(side, B)).toBe(stored);
+      const target = "runtime-target.json";
+      const batch = async () => {
+        await side.scheduler.handleBatch({
+          trigger: "watch",
+          paths: await statCandidates([DATA, target], createFsHasher(side.root, "sha1")),
+        });
+        await side.rest();
+      };
+      writeFileSync(join(side.root, target), "{}\n");
+      rmSync(join(side.root, DATA));
+      symlinkSync(target, join(side.root, DATA));
+      await batch();
+      expect(side.current(B), "a symlink is no regular file").toBe(false);
+      expect(keyOf(side, B)).toBeNull();
+      expect(readerOf(side)).toMatchObject({
+        key: null,
+        paths: [],
+        conflicts: [{ path: DATA, reason: "not a regular file" }],
+        verified: false,
+      });
+      rmSync(join(side.root, target));
+      if (variant === "made a directory") mkdirSync(join(side.root, target));
+      await batch();
+      expect(side.current(B), `the link's target ${variant}`).toBe(false);
+      expect(keyOf(side, B)).toBeNull();
+      expect(remote.wakes(), "no wake for it").toBe(0);
+      expect(calls(counts), "no walk").toEqual({});
+      expect(side.current(A), "A untouched").toBe(true);
+    });
+  }
 
   it("adopts the stored result again at its key when the deleted runtime file is restored as a file", async () => {
     const { side, remote, stored, counts } = await listed();

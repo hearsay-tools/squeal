@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { sameList } from "../fs/compare.js";
 import { runGit, splitNul } from "../fs/git.js";
 import type { ObjectFormat } from "../hash/blob.js";
@@ -814,15 +812,13 @@ export class WorktreeKeys {
             this.observedOf(ref).includes(path))
         )
           return "observed module load";
-        // D28.3 amended 2026-12-03 (review 0.1.742-r2 B1): a tentative key needs each runtime
-        // file present; a missing one and a later directory both hash as absent, so no edit
-        // in between would reach the reader. A verified walk still applies a missing one.
-        if (tentative && !existsSync(join(this.options.root, path))) return "missing";
         return undefined;
       },
       runner !== undefined &&
         (!this.#saved.has(id) || tentative) &&
         this.#environments.has(ref.project),
+      // D28.3 as amended 2026-12-03: a tentative key needs each runtime file a regular file.
+      tentative,
     );
     return tentative ? { ...application, verified: false } : application;
   }
