@@ -351,6 +351,12 @@ export class Ledger {
       }
       // The agent's retry was asked at the key it had: it lapses here (001-368).
       if (lapseRetry(this.context, file, key) && !file.rerunPending) this.queue.remove(ref);
+      // Row 011-485: a test file gone from disk leaves the queue (forced included) and adopts no stored result.
+      if (this.gone(ref)) {
+        this.queue.remove(ref);
+        this.#syncPhase(file);
+        continue;
+      }
       if (this.queue.isForced(ref)) continue;
       // Row 011-120: `run --all --force` counts only its own run of a file (task 001-217). One it
       // holds that runs at another key takes no stored result here: it runs forced at this key.

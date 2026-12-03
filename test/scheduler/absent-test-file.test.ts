@@ -162,4 +162,53 @@ describe("a test file gone from disk before its listing retires it (issues 117, 
     await s.edit("watch", "src/other.ts");
     await expect.poll(() => fails(s, B).length, { timeout: 20_000 }).toBe(1);
   });
+
+  it("a forced-queued file deleted before it starts is dequeued and never runs", async () => {
+    const repo = catchUpRepo(FILES, ["docs/foo.md"]);
+    const listing: Listing = { fails: false, held: null };
+    const s = catchUpSide(repo, repo.main, {
+      files: FILES,
+      hostSlots: 4,
+      tierSize: 1,
+      backlogTierSize: 1,
+      wrapRunner: (runner) => onDisk(runner, repo.main, listing),
+    });
+    await s.scheduler.start();
+    await s.scheduler.requestFullSuite();
+    await expect.poll(() => s.current(A) && s.current(B), { timeout: 20_000 }).toBe(true);
+    await s.rest();
+    s.runner.runs.length = 0;
+
+    // Hold the one-file lane while the second file stays forced-queued behind it.
+    let releaseListing = () => {};
+    s.runner.hold();
+    let gonePath = "";
+    try {
+      await s.scheduler.requestFullSuite({ force: true });
+      await expect.poll(() => s.runner.active, { timeout: 20_000 }).toBe(1);
+      listing.held = new Promise((resolve) => {
+        releaseListing = resolve;
+      });
+      const queued = s.store.testFileKeys
+        .list(s.worktreeId)
+        .find((row) => row.pending === "queued");
+      expect(queued, "one file is forced-queued behind the running tier").toBeDefined();
+      gonePath = queued?.testFile.path as string;
+      rmSync(join(s.root, gonePath));
+      await batch(s, gonePath);
+      expect(
+        s.store.testFileKeys
+          .list(s.worktreeId)
+          .filter((row) => row.testFile.path === gonePath && row.pending !== null),
+        "forced gone file leaves the queue on deletion",
+      ).toEqual([]);
+    } finally {
+      releaseListing();
+      listing.held = null;
+      s.runner.release();
+    }
+    await s.rest();
+    expect(fails(s, gonePath)).toEqual([]);
+    expect(rowOf(s, gonePath), "retired").toBe(false);
+  });
 });
