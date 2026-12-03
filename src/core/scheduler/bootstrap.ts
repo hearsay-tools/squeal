@@ -170,14 +170,7 @@ export async function baseline(
     keys.unverifyRuntime(listed === null ? [null] : [...failures.keys()]);
     await keys.trackUntracked();
   }
-  if (listed !== null) {
-    for (const row of previousKeys.values()) {
-      if (ledger.file(row.testFile)) continue;
-      const gone = ledger.addFile(row.testFile);
-      restore(gone, known.get(gone.id));
-      ledger.removeFile(gone);
-    }
-  }
+  if (listed !== null) retireUnlisted(ledger, listed, previousKeys.values(), known);
 
   const runtimeRevision = await keys.reconcileRuntime(context.head);
   if (runtimeRevision !== null) {
@@ -361,12 +354,13 @@ export interface DormantLookup {
  * worktree over the state `deferredStart` made, with no runner call: the
  * listing's environments, each listed file, its closure from the store
  * only (one with no stored closure stays unkeyed, so unknown; a
- * runtime-selected one is keyed tentatively, row 026-101), the untracked
- * closure paths, the runtime reconciliation (its revision keyed again with
- * the same environments), the omitted count, then one lookup. A tentative
- * key is kept only where the lookup found a stored result: a miss or a
- * conflict leaves the file unkeyed before the commit, and a held failure
- * at it still counts (D28.4). Nothing is queued, no checkpoint
+ * runtime-selected one is keyed tentatively, row 026-101), the stored
+ * files of its projects it no longer holds retired (row 011-485), the
+ * untracked closure paths, the runtime reconciliation (its revision keyed
+ * again with the same environments), the omitted count, then one lookup. A
+ * tentative key is kept only where the lookup found a stored result: a miss
+ * or a conflict leaves the file unkeyed before the commit, and a held
+ * failure at it still counts (D28.4). Nothing is queued, no checkpoint
  * starts, nothing is handed over; the commit, in slices, records the
  * ledger's revision as refined. The baseline stays owed, the caller's to keep: the first
  * wake runs it in full and walks every closure taken from the store.
@@ -389,6 +383,7 @@ export async function dormantLookup(
     if (keys.runtimeSelected(ref)) keys.keyTentatively(stored);
     else keys.setClosure(stored, true);
   }
+  retireUnlistedOf(ledger, listing, known);
   await keys.trackUntracked();
   const runtimeRevision = await keys.reconcileRuntime(context.head);
   if (runtimeRevision !== null) {
@@ -453,6 +448,56 @@ function keepDeferred(
     kept.add(file.id);
   }
   return kept;
+}
+
+/**
+ * Issues 117 and 348 (row 011-485): the files a successful `listed` holds
+ * no more, of a project it holds in full (`listsInFull`), are gone: each
+ * the last daemon keyed (`rows`) and each the ledger holds already, as
+ * `deferredStart` and `dormantLookup` left them for a woken baseline, is
+ * forgotten and its known checks retired (`Ledger.removeFile`), so a moved
+ * or deleted file is never queued at the wake and no `PASS -> FAIL` stands
+ * on it.
+ */
+function retireUnlisted(
+  ledger: Ledger,
+  listed: readonly TestFileRef[],
+  rows: Iterable<{ readonly testFile: TestFileRef }>,
+  known: ReadonlyMap<string, Known>,
+): void {
+  const ids = new Set(listed.map(testFileId));
+  const refs = new Map<string, TestFileRef>();
+  for (const { testFile } of rows) refs.set(testFileId(testFile), testFile);
+  for (const file of ledger.files.values()) refs.set(file.id, file.ref);
+  for (const [id, ref] of refs) {
+    if (ids.has(id) || !listsInFull(listed, ref)) continue;
+    retire(ledger, ref, known);
+  }
+}
+
+/**
+ * Row 011-485: a file of the dormant listing's projects that the listing
+ * no longer holds is gone, as `retireUnlisted` finds it at a baseline; a
+ * file of a project with no environment there is kept for the wake.
+ */
+function retireUnlistedOf(
+  ledger: Ledger,
+  listing: DormantListing,
+  known: ReadonlyMap<string, Known>,
+): void {
+  const projects = new Set(listing.environments.map((environment) => environment.project));
+  const ids = new Set(listing.testFiles.map(testFileId));
+  for (const file of [...ledger.files.values()]) {
+    if (ids.has(file.id) || !projects.has(file.ref.project)) continue;
+    retire(ledger, file.ref, known);
+  }
+}
+
+/** Forgets `ref` with every check the sink holds of it (`Ledger.removeFile`). */
+function retire(ledger: Ledger, ref: TestFileRef, known: ReadonlyMap<string, Known>): void {
+  const file = ledger.file(ref) ?? ledger.addFile(ref);
+  if (file.checks.length === 0) restore(file, known.get(file.id));
+  ledger.removeFile(file);
 }
 
 /**
