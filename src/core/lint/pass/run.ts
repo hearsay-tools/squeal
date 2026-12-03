@@ -5,9 +5,16 @@ import type { Policy } from "../../types/policy.js";
 import type { LintStore } from "../store/types.js";
 import { type MomentHold, momentHold } from "./commit-entry.js";
 import { Keyer } from "./keyer.js";
-import { holdsBlob } from "./keys.js";
+import { holdsBlob, type KeyInputs } from "./keys.js";
 import { lintParts, type PartsEnd } from "./parts.js";
-import { lintScope, readCursor, readProgram, writeOff } from "./records.js";
+import {
+  type LintCursor,
+  lintScope,
+  readCursor,
+  readInputs,
+  readProgram,
+  writeOff,
+} from "./records.js";
 import { type Rekeyed, rekey } from "./rekey.js";
 import type { Listing, ProviderSession } from "./session.js";
 import type { LintPassOptions, LintPassReport, LintSource, LintSourceFile } from "./types.js";
@@ -62,7 +69,8 @@ export async function runLintPass(options: LintPassOptions, state: PassState): P
   const scope = lintScope(worktreeId, tool);
   const { source, blobOf } = onePass(options.source);
   const latest = source.latestRevision();
-  const since = readCursor(store.meta, scope)?.revision ?? latest;
+  const cursor = readCursor(store.meta, scope);
+  const since = cursor?.revision ?? latest;
   const changed = (after: number) => (after >= latest ? [] : source.changedPaths(after, latest));
   const listing: Listing = {
     blobOf,
@@ -73,7 +81,7 @@ export async function runLintPass(options: LintPassOptions, state: PassState): P
       return (path) => blobOf(path) !== null && holdsBlob(path, extensions);
     },
   };
-  const ready = await session.ready(changed, since, latest, listing);
+  const ready = await session.ready(changed, since, latest, listing, seedOf(store, scope, cursor));
   writeOff(store.meta, scope, "off" in ready ? ready.off : null, tool);
   if ("off" in ready) return { wakeAt: null, grew: false };
   for (const path of ready.feed) state.feed.add(path);
@@ -120,6 +128,16 @@ export async function runLintPass(options: LintPassOptions, state: PassState): P
     options.onPass?.(reportOf(latest, keyed, parts));
   }
   return { wakeAt: wakeOf(parts, hold, now()), grew: parts.grew };
+}
+
+/** Row 017-31: the inputs the cursor's keys hold, which a new provider's closure joins while they stand. */
+function seedOf(
+  store: LintStore,
+  scope: string,
+  cursor: LintCursor | null,
+): KeyInputs["files"] | null {
+  const inputs = readInputs(store.meta, scope);
+  return inputs !== null && inputs.environment === cursor?.environment ? inputs.files : null;
 }
 
 /**

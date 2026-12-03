@@ -3,6 +3,7 @@ import type { RelativePath, RevisionNumber } from "../../types/common.js";
 import type { FileHash } from "../../types/keys.js";
 import type { LintTool } from "../../types/lint.js";
 import { type Disagreement, disagreement, readClosure } from "./held.js";
+import type { KeyInputs } from "./keys.js";
 import type {
   LintEnvironment,
   LintHeld,
@@ -11,7 +12,7 @@ import type {
   LintRefresh,
   LintSnapshot,
 } from "./provider.js";
-import { higher, mayTurnOn, refreshOf } from "./refresh.js";
+import { higher, isConfigOf, isInstall, mayTurnOn, refreshOf } from "./refresh.js";
 import type { Unlisted } from "./unlisted.js";
 
 /** Refreshes one pass may run: inputs that move during each make another. */
@@ -69,6 +70,8 @@ export class ProviderSession {
   readonly #settled = new Map<RelativePath, FileHash | null>();
   /** Closure paths a lint call of this thread read first (row 017-29). */
   readonly #readByLint = new Set<RelativePath>();
+  /** The cursor's closure joined at an open while its inputs stand (row 017-31); a thread refresh drops it. */
+  readonly #seeded = new Set<RelativePath>();
 
   constructor(
     private readonly factory: () => LintProvider,
@@ -90,13 +93,15 @@ export class ProviderSession {
    * (`Unlisted`), each path the worker holds is compared with the pass's
    * blob (P1), and the refresh the disagreements and the revisions' paths
    * call for runs (`refreshOf`). Each refresh may bring new inputs or race
-   * an edit: they are compared again, up to `ROUNDS` refreshes.
+   * an edit: they are compared again, up to `ROUNDS` refreshes. `recorded`
+   * is the cursor's inputs record, seeded into a new provider (`#seed`).
    */
   async ready(
     changed: (since: RevisionNumber) => readonly RelativePath[],
     since: RevisionNumber,
     latest: RevisionNumber,
     listing: Listing,
+    recorded: KeyInputs["files"] | null = null,
   ): Promise<Ready | LintOff | Moving> {
     this.#listing = listing;
     if (this.#off !== null && !changed(this.#off.revision).some((p) => mayTurnOn(p, this.tool))) {
@@ -104,7 +109,34 @@ export class ProviderSession {
     }
     if (this.#provider !== null) return this.#settle(changed(since), latest);
     const off = await this.#open(latest);
-    return off ?? this.#settle([], latest);
+    if (off !== null) return off;
+    if (recorded !== null) this.#seed(recorded, changed(since));
+    return this.#settle([], latest);
+  }
+
+  /**
+   * Row 017-31 (Option P): a new provider's thread has read none of the
+   * inputs lint calls read lazily, so its closure lacks them and the
+   * environment moves at every restart. While no config or install path
+   * changed since the cursor and every input its keys hold is at the bytes
+   * they hold, the cursor's closure joins the snapshot: the keys equal the
+   * cursor's. A key that holds an input its lint did not read is
+   * conservative. The joined paths are not `readByLint`: no lint call of
+   * this thread read them.
+   */
+  #seed(recorded: KeyInputs["files"], revised: readonly RelativePath[]): void {
+    const snapshot = this.#snapshot as LintSnapshot;
+    const isConfig = isConfigOf(this.tool);
+    if (revised.some((p) => isConfig(p) || isInstall(p))) return;
+    const listed = (path: RelativePath) => this.#listing.blobOf(path) !== null;
+    this.unlisted.read(
+      recorded.map(([path]) => path),
+      listed,
+    );
+    if (recorded.some(([path, blob]) => this.blobOf(path) !== blob)) return;
+    const configs = new Set(snapshot.declaration.configFiles);
+    for (const [path] of recorded) if (!configs.has(path)) this.#seeded.add(path);
+    this.#snapshot = this.#extend(snapshot);
   }
 
   /** The compares and refreshes of `ready`, from the revisions' `paths`. */
@@ -237,6 +269,7 @@ export class ProviderSession {
     this.#stuck.clear();
     this.#settled.clear();
     this.#readByLint.clear();
+    this.#seeded.clear();
     this.#lastMoving = null;
     const opened = await provider.open(this.format);
     if ("off" in opened) return this.turnOff(opened.off, latest);
@@ -253,14 +286,17 @@ export class ProviderSession {
     const snapshot = await provider.refresh(level);
     if ("off" in snapshot) return this.turnOff(snapshot.off, latest);
     this.#snapshot = this.#extend(snapshot);
-    if (level === "thread") this.#readByLint.clear();
+    if (level === "thread") {
+      this.#readByLint.clear();
+      this.#seeded.clear();
+    }
     if (opened || level === "thread") this.#installed = await this.installed();
     return null;
   }
 
-  /** `snapshot` with the files the worker used that no key holds in its closure (P3). */
+  /** `snapshot` with the files the worker used that no key holds, and the seeded ones, in its closure (P3). */
   #extend(snapshot: LintSnapshot): LintSnapshot {
-    const joined = readClosure(snapshot, this.#listing.segment());
+    const joined = [...readClosure(snapshot, this.#listing.segment()), ...this.#seeded];
     if (joined.length === 0) return snapshot;
     return { ...snapshot, closure: [...new Set([...snapshot.closure, ...joined])].sort() };
   }

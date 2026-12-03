@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readKeying } from "../../../src/core/lint/pass/records.js";
 import type { LintPassReport } from "../../../src/core/lint/pass/types.js";
 import { commonDir } from "../helpers.js";
 import { history, lintPass, lintTree, outcomes, storeOf } from "./helpers.js";
@@ -52,6 +53,10 @@ function rigOf(tree: ReturnType<typeof lazyTree>, clock = new Clock()) {
   };
 }
 
+/** A new daemon's pass over `rig`'s worktree and provider, on its clock. */
+const restart = (rig: ReturnType<typeof rigOf>) =>
+  lintPass(rig.tree, rig.provider, { now: rig.clock.now, nodeMajor: NODE_MAJOR });
+
 async function settled(rig: { pass: { nudge(): void; idle(): Promise<void> } }) {
   rig.pass.nudge();
   await rig.pass.idle();
@@ -83,15 +88,17 @@ describe("a closure input a lint call read first (row 017-29)", () => {
     await rig.pass.close();
   });
 
-  it("after a restart keys every check once more and lints each file at most once", async () => {
+  it("after a restart at an unchanged revision keys nothing and lints nothing (row 017-31)", async () => {
     const rig = rigOf(lazyTree());
     await settled(rig);
     await rig.pass.close();
+    const seq = readKeying(storeOf(rig.tree).meta, rig.tree.id)?.seq;
     const before = rig.provider.calls.length;
-    const next = lintPass(rig.tree, rig.provider, { now: rig.clock.now, nodeMajor: NODE_MAJOR });
+    const next = restart(rig);
     await settled(next);
-    expect(full(next.reports)).toEqual(["config"]);
-    expect(most(rig.provider.calls.slice(before))).toBe(1);
+    expect(full(next.reports)).toEqual([]);
+    expect(rig.provider.calls.slice(before)).toEqual([]);
+    expect(readKeying(storeOf(rig.tree).meta, rig.tree.id)?.seq).toBe(seq);
     expect(outcomes(storeOf(rig.tree), rig.tree)).toEqual(expected());
     expect(unheld(storeOf(rig.tree), rig.provider, FILES).missing).toEqual([]);
 
@@ -104,6 +111,7 @@ describe("a closure input a lint call read first (row 017-29)", () => {
     const relinted = new Set(rig.provider.calls.slice(two).flat());
     expect(FILES.filter((p) => p >= "src/f16.js").every((p) => relinted.has(p))).toBe(true);
     expect(outcomes(storeOf(rig.tree), rig.tree)).toEqual(expected("src/f20.js", "src/f35.js"));
+    expect(unheld(storeOf(rig.tree), rig.provider, FILES).missing).toEqual([]);
 
     const one = rig.provider.calls.length;
     rig.tree.write("rules/one.json", '"strict"\n').revise();
@@ -114,6 +122,42 @@ describe("a closure input a lint call read first (row 017-29)", () => {
     );
     await next.pass.close();
   });
+
+  it("after a restart, a source file edited while stopped lints alone as an edit (row 017-31)", async () => {
+    const rig = rigOf(lazyTree());
+    await settled(rig);
+    await rig.pass.close();
+    rig.tree.write("src/f10.js", "uses two\n").revise();
+    const before = rig.provider.calls.length;
+    const next = restart(rig);
+    await settled(next);
+    expect(full(next.reports)).toEqual([]);
+    expect(rig.provider.calls.slice(before)).toEqual([["src/f10.js"]]);
+    expect(outcomes(storeOf(rig.tree), rig.tree)).toEqual(expected());
+    expect(unheld(storeOf(rig.tree), rig.provider, FILES).missing).toEqual([]);
+    await next.pass.close();
+  });
+
+  it.each([
+    ["a recorded lazy input", "rules/two.json", '"strict"\n', ["src/f20.js", "src/f35.js"]],
+    ["the config", "eslint.config.js", "export default [{}];\n", []],
+  ])(
+    "after a restart, %s edited while stopped keys as config (row 017-31)",
+    async (_, path, text, failing) => {
+      const rig = rigOf(lazyTree());
+      await settled(rig);
+      await rig.pass.close();
+      rig.tree.write(path, text).revise();
+      const seq = readKeying(storeOf(rig.tree).meta, rig.tree.id)?.seq ?? 0;
+      const next = restart(rig);
+      await settled(next);
+      expect(full(next.reports)).toEqual(["config"]);
+      expect(readKeying(storeOf(rig.tree).meta, rig.tree.id)?.seq).toBe(seq + 1);
+      expect(outcomes(storeOf(rig.tree), rig.tree)).toEqual(expected(...failing));
+      expect(unheld(storeOf(rig.tree), rig.provider, FILES).missing).toEqual([]);
+      await next.pass.close();
+    },
+  );
 
   it("an edit whose own file reads a new input keys only it again, and keeps its transition", async () => {
     const rig = rigOf(lazyTree());
