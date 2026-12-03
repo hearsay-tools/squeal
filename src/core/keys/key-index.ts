@@ -46,6 +46,8 @@ interface Keyed {
   dependencies: string;
   readonly runtime: string;
   readonly verified: boolean;
+  /** The only key it may hold (`setClosure`'s `pin`); absent, any. */
+  readonly pin?: CheckKey;
   key: CheckKey | null;
   /** `keysReadAsOne`'s keys, computed at the first call for `key` and those entries. */
   readAsOne?: {
@@ -164,8 +166,16 @@ export class KeyIndex {
    * other test files that reference it. While any path is untracked the test
    * file has no key, and a key it had is dropped (a change to `null`).
    * `dependencies` is its installed-dependency segment (task 001-105).
+   * `pin`: the only key it may hold, now and at every later re-key; any
+   * other key leaves it unkeyed (spec 026 D28.3, row 026-101).
    */
-  setClosure(closure: Closure, dependencies = "", runtime = "", verified = true): ClosureUpdate {
+  setClosure(
+    closure: Closure,
+    dependencies = "",
+    runtime = "",
+    verified = true,
+    pin?: CheckKey,
+  ): ClosureUpdate {
     const id = testFileId(closure.testFile);
     const previous = this.keyed.get(id);
     const stale: RelativePath[] = [];
@@ -181,6 +191,7 @@ export class KeyIndex {
       dependencies,
       runtime,
       verified,
+      ...(pin === undefined ? {} : { pin }),
       key: previous?.key ?? null,
     });
     this.reverse.set(closure.testFile, closure.paths);
@@ -245,7 +256,8 @@ export class KeyIndex {
       const keyed = this.keyed.get(testFileId(testFile));
       const envHash = this.environments.get(testFile.project);
       if (!keyed || envHash === undefined) continue;
-      const key = this.keyOf(keyed, envHash);
+      const computed = this.keyOf(keyed, envHash);
+      const key = keyed.pin === undefined || computed === keyed.pin ? computed : null;
       if (key === keyed.key) continue;
       changes.push({ testFile, previous: keyed.key, key });
       const id = testFileId(testFile);

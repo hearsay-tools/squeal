@@ -202,6 +202,13 @@ export class WorktreeKeys {
   #isDeclared: (path: RelativePath) => boolean;
   #runtime: RuntimeFiles;
   readonly #saved = new Set<string>();
+  /**
+   * Spec 026 D28.3 (row 026-101): saved closures of runtime-selected files a
+   * dormant lookup keys tentatively, by `testFileId`: `null` while the lookup
+   * runs, then the key its hit adopted, the only key the file may hold
+   * until a runner's closure or a public `setClosure` replaces it.
+   */
+  readonly #tentative = new Map<string, CheckKey | null>();
   readonly #staged = new Set<RelativePath>();
   /** Stored observed paths closure assembly cannot take (row 011-310, issue #166). */
   readonly #refused: RefusedObserved;
@@ -378,7 +385,7 @@ export class WorktreeKeys {
       ...this.#reobserve(observedBefore),
       ...[...this.#runnerClosures.values()]
         .filter((r) => this.runtimeSelected(r.testFile))
-        .flatMap((r) => this.setClosure(r, this.#saved.has(testFileId(r.testFile)))),
+        .flatMap((r) => this.#again(r)),
     ];
     this.#observedBefore = null;
     return changes;
@@ -455,7 +462,7 @@ export class WorktreeKeys {
     if (moved.size === 0) return [];
     return [...this.#runnerClosures.values()]
       .filter((runner) => moved.has(runner.testFile.project))
-      .flatMap((runner) => this.setClosure(runner, this.#saved.has(testFileId(runner.testFile))));
+      .flatMap((runner) => this.#again(runner));
   }
 
   /** A test file's installed-dependency segment of its key (D3, task 001-105). */
@@ -507,21 +514,13 @@ export class WorktreeKeys {
     ) {
       this.#isDeclared = createInputMatcher(inputGlobs(policy.inputs));
       this.#declared = createDeclaredInputs(policy.inputs, this.#declarable());
-      changes.push(
-        ...[...this.#runnerClosures.values()].flatMap((runner) =>
-          this.setClosure(runner, this.#saved.has(testFileId(runner.testFile))),
-        ),
-      );
+      changes.push(...[...this.#runnerClosures.values()].flatMap((runner) => this.#again(runner)));
     }
     // Task 001-132: observed paths join or leave every closure, and the
     // runner's adapter version moves with the recorder.
     const observe = previous.observe.runtimeInputs !== policy.observe.runtimeInputs;
     if (observe) {
-      changes.push(
-        ...[...this.#runnerClosures.values()].flatMap((runner) =>
-          this.setClosure(runner, this.#saved.has(testFileId(runner.testFile))),
-        ),
-      );
+      changes.push(...[...this.#runnerClosures.values()].flatMap((runner) => this.#again(runner)));
     }
     const allowlist = !sameList(previous.env.allowlist, policy.env.allowlist);
     if (allowlist || observe) {
@@ -563,6 +562,53 @@ export class WorktreeKeys {
    * without `imports` (D21.1); the caller's `runner` keeps them.
    */
   setClosure(runner: RunnerClosure, saved = false): KeyChange[] {
+    // Row 026-101: a caller's closure ends a tentative key; only a re-key of the same closure keeps it.
+    this.#tentative.delete(testFileId(runner.testFile));
+    return this.#assemble(runner, saved);
+  }
+
+  /** `runner` assembled and keyed again as it was set: saved or not, tentative or not. */
+  #again(runner: KeptClosure): KeyChange[] {
+    return this.#assemble(runner, this.#saved.has(testFileId(runner.testFile)));
+  }
+
+  /**
+   * Spec 026 D28.3 (row 026-101): keys the stored closure `runner` of a
+   * runtime-selected file for a dormant lookup, its runtime files applied
+   * by the protection a verified walk uses, the stored paths standing in
+   * for the runner's. Any conflict leaves it unkeyed. `settleTentative`
+   * keeps the key only where the lookup found a stored result.
+   */
+  keyTentatively(runner: RunnerClosure): KeyChange[] {
+    this.#tentative.set(testFileId(runner.testFile), null);
+    return this.#assemble(runner, true);
+  }
+
+  /**
+   * Spec 026 D28.3 (row 026-101): ends the dormant lookup's tentative keys.
+   * Each keyed one `hit` accepts is pinned to its key: a later re-key keeps
+   * that key or leaves the file unkeyed. Every other one is put back to its
+   * plain saved closure, unkeyed. Returns those put back.
+   */
+  settleTentative(hit: (ref: TestFileRef) => boolean): TestFileRef[] {
+    const back: TestFileRef[] = [];
+    for (const [id, pin] of this.#tentative) {
+      const runner = this.#runnerClosures.get(id);
+      if (pin !== null || runner === undefined) continue;
+      const key = this.index.key(runner.testFile);
+      if (key !== null && hit(runner.testFile)) {
+        this.#tentative.set(id, key);
+        this.#again(runner);
+      } else {
+        this.#tentative.delete(id);
+        this.#again(runner);
+        back.push(runner.testFile);
+      }
+    }
+    return back;
+  }
+
+  #assemble(runner: RunnerClosure, saved: boolean): KeyChange[] {
     // Row 011-36: a path the replaced closure named may be named by nothing now.
     this.#rejudge(this.index.closure(runner.testFile)?.paths ?? []);
     // Row 011-484 (review 0.1.722 B1): a saved combined closure restored from `test_files`
@@ -570,9 +616,13 @@ export class WorktreeKeys {
     const base = saved
       ? { ...runner, paths: runner.paths.filter((path) => !isObservedToolArtifact(path)) }
       : runner;
-    this.#runnerClosures.set(testFileId(base.testFile), kept(base));
-    if (saved) this.#saved.add(testFileId(base.testFile));
-    else this.#saved.delete(testFileId(base.testFile));
+    const id = testFileId(base.testFile);
+    this.#runnerClosures.set(id, kept(base));
+    if (saved) this.#saved.add(id);
+    else {
+      this.#saved.delete(id);
+      this.#tentative.delete(id);
+    }
     const observes = this.observes(base.testFile.project);
     const raw = this.#rawObserved(base.testFile);
     const observed = observes ? this.effectiveObserved(base.testFile, raw) : [];
@@ -580,11 +630,16 @@ export class WorktreeKeys {
     const { project } = base.testFile;
     this.#globs.see(project, base.globs ?? [], (d) => this.#listings.below(d));
     const globbed = this.#globs.of(project, base.paths);
+    // Row 026-101: a tentative key needs every runtime file applied; one conflict leaves it unkeyed.
+    const pin = this.#tentative.get(id);
+    const tentative =
+      pin !== undefined && this.runtimeApplication(base.testFile).conflicts.length === 0;
     const update = this.index.setClosure(
       assembleClosure(base, this.#declared.for(base.testFile.path), [...observed, ...globbed]),
       this.#dependencySegment(base),
       this.#runtimeSegment(base.testFile, raw),
-      !saved || !this.runtimeSelected(base.testFile),
+      !saved || !this.runtimeSelected(base.testFile) || tentative,
+      pin ?? undefined,
     );
     for (const path of update.untracked) this.#untracked.add(path);
     return update.changes;
@@ -616,9 +671,7 @@ export class WorktreeKeys {
   addObserved(testFile: TestFileRef, additions: readonly RelativePath[]): KeyChange[] {
     this.#observed.see(testFile, additions);
     const runner = this.#runnerClosures.get(testFileId(testFile));
-    return runner === undefined
-      ? []
-      : this.setClosure(runner, this.#saved.has(testFileId(runner.testFile)));
+    return runner === undefined ? [] : this.#again(runner);
   }
 
   /** Reads what other worktrees observed for `projects` since the last read. */
@@ -646,9 +699,7 @@ export class WorktreeKeys {
     }
     const changes = [...this.#grownElsewhere.values()].flatMap((ref) => {
       const runner = this.#runnerClosures.get(testFileId(ref));
-      return runner === undefined
-        ? []
-        : this.setClosure(runner, this.#saved.has(testFileId(runner.testFile)));
+      return runner === undefined ? [] : this.#again(runner);
     });
     this.#grownElsewhere.clear();
     return changes;
@@ -714,9 +765,16 @@ export class WorktreeKeys {
       .flatMap((runner) => this.setClosure(runner, true));
   }
 
+  /**
+   * `ref`'s runtime files classified. A tentative key (row 026-101) is
+   * classified as a verified walk would be, over its stored paths, and
+   * still reads `verified: false`: no runner confirmed its closure.
+   */
   runtimeApplication(ref: TestFileRef): RuntimeFileApplication {
-    const runner = this.#runnerClosures.get(testFileId(ref));
-    return this.#runtime.classify(
+    const id = testFileId(ref);
+    const runner = this.#runnerClosures.get(id);
+    const tentative = this.#tentative.has(id);
+    const application = this.#runtime.classify(
       ref,
       (path) => {
         if (runner?.paths.includes(path)) return "runner import, snapshot or unresolved candidate";
@@ -734,9 +792,10 @@ export class WorktreeKeys {
         return undefined;
       },
       runner !== undefined &&
-        !this.#saved.has(testFileId(ref)) &&
+        (!this.#saved.has(id) || tentative) &&
         this.#environments.has(ref.project),
     );
+    return tentative ? { ...application, verified: false } : application;
   }
 
   /**
@@ -888,6 +947,7 @@ export class WorktreeKeys {
   }
 
   removeTestFile(ref: TestFileRef): void {
+    this.#tentative.delete(testFileId(ref));
     // Row 011-36: what its closure or its runs named may be named by nothing now.
     if (this.#runnerClosures.delete(testFileId(ref))) this.#rejudge(this.#inherited);
     this.index.removeTestFile(ref);
@@ -908,9 +968,7 @@ export class WorktreeKeys {
   /** Selects declared inputs again and re-assembles every closure with them. */
   #selectDeclared(): KeyChange[] {
     this.#declared = createDeclaredInputs(this.#policy.inputs, this.#declarable());
-    return [...this.#runnerClosures.values()].flatMap((runner) =>
-      this.setClosure(runner, this.#saved.has(testFileId(runner.testFile))),
-    );
+    return [...this.#runnerClosures.values()].flatMap((runner) => this.#again(runner));
   }
 
   /**

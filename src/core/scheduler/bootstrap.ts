@@ -10,7 +10,7 @@ import { owedStrict, resumeOwed } from "./checkpoint-requests.js";
 import { NOTHING_CHANGED, type SchedulerContext, tryRunner } from "./context.js";
 import { cutAtStart } from "./edit-cut.js";
 import { block, type Failures } from "./failures.js";
-import { durationOf, type FileState } from "./files.js";
+import { classify, durationOf, type FileState } from "./files.js";
 import { handover, inheritedOf } from "./handover.js";
 import { takeHeldFiles } from "./held.js";
 import type { Ledger } from "./ledger.js";
@@ -360,10 +360,13 @@ export interface DormantLookup {
  * Spec 026 D28.3 (row 026-67): applies the local listing of a dormant
  * worktree over the state `deferredStart` made, with no runner call: the
  * listing's environments, each listed file, its closure from the store
- * only (a runtime-selected file and one with no stored closure stay
- * unkeyed, so unknown), the untracked closure paths, the runtime
- * reconciliation (its revision keyed again with the same environments),
- * the omitted count, then one lookup. Nothing is queued, no checkpoint
+ * only (one with no stored closure stays unkeyed, so unknown; a
+ * runtime-selected one is keyed tentatively, row 026-101), the untracked
+ * closure paths, the runtime reconciliation (its revision keyed again with
+ * the same environments), the omitted count, then one lookup. A tentative
+ * key is kept only where the lookup found a stored result: a miss or a
+ * conflict leaves the file unkeyed before the commit, and a held failure
+ * at it still counts (D28.4). Nothing is queued, no checkpoint
  * starts, nothing is handed over; the commit, in slices, records the
  * ledger's revision as refined. The baseline stays owed, the caller's to keep: the first
  * wake runs it in full and walks every closure taken from the store.
@@ -380,8 +383,11 @@ export async function dormantLookup(
     const file = ledger.addFile(ref);
     restore(file, known.get(file.id));
     const record = store.testFiles.get(ref);
-    if (record !== null && !keys.runtimeSelected(ref))
-      keys.setClosure({ testFile: ref, paths: record.closure.paths }, true);
+    if (record === null) continue;
+    const stored = { testFile: ref, paths: record.closure.paths };
+    // Row 026-101: a runtime-selected file is keyed tentatively, kept below only on a hit.
+    if (keys.runtimeSelected(ref)) keys.keyTentatively(stored);
+    else keys.setClosure(stored, true);
   }
   await keys.trackUntracked();
   const runtimeRevision = await keys.reconcileRuntime(context.head);
@@ -399,13 +405,24 @@ export async function dormantLookup(
     queueMisses: false,
     heldFails,
   });
+  // Row 026-101: a tentative key the lookup found no result at is dropped before the commit,
+  // and the ledger takes the file unkeyed; it is no miss, as before the row.
+  const back = keys.settleTentative((ref) => {
+    const file = ledger.file(ref);
+    return file !== undefined && classify(file) === "current";
+  });
+  ledger.settle(back, NOTHING_CHANGED, { queueMisses: false });
+  const unkeyed = new Set(back.map(testFileId));
   // In slices, as the baseline's (row 025-10); a busy store leaves it owed to the next commit (011-126).
   try {
     await ledger.commitInSlices({ refined: ledger.revision.number });
   } catch (error) {
     if (!isBusy(error)) throw error;
   }
-  return { heldFail: heldFails.size > 0, misses: misses.length };
+  return {
+    heldFail: heldFails.size > 0,
+    misses: misses.filter((file) => !unkeyed.has(file.id)).length,
+  };
 }
 
 /**
