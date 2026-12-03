@@ -1,0 +1,191 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it, onTestFinished } from "vitest";
+import {
+  type AppliedRuntimeFiles,
+  runtimeFilesMetaKey,
+} from "../../src/core/keys/runtime-applied.js";
+import { runtimeFilesLines, runtimeFilesStatus } from "../../src/core/status/runtime-files.js";
+import { storePaths } from "../../src/core/store/paths.js";
+import type { Policy, RuntimeFileRule } from "../../src/core/types/policy.js";
+import {
+  type CatchUpFile,
+  type CatchUpRepo,
+  type CatchUpSide,
+  catchUpRepo,
+} from "./catch-up-fixture.js";
+import {
+  A,
+  B,
+  calls,
+  dormantSide,
+  FILES,
+  fakeListing,
+  keyOf,
+  listingOf,
+  UNIT,
+} from "./dormant-fixture.js";
+import { groupPolicy } from "./group-lanes-fixture.js";
+
+/*
+ * Spec 026 D28.3 as amended 2026-12-03 (row 026-101): a dormant lookup keys
+ * a runtime-selected file with a stored closure tentatively and keeps the
+ * key only where it finds a stored result. B reads the runtime file
+ * `data.json`; A is selected by no rule.
+ */
+
+const DATA = "data.json";
+const rule = (paths: readonly string[] = [DATA]): RuntimeFileRule => ({
+  project: "",
+  tests: [B],
+  paths: [...paths],
+});
+const policyOf = (rules: readonly RuntimeFileRule[] = [rule()]): Partial<Policy> => ({
+  ...groupPolicy({ checks: [UNIT] }),
+  baseline: { onStart: "lookup-only" },
+  runtimeFiles: rules,
+});
+
+interface Options {
+  /** The policy of the daemon that keyed the worktree first; absent, `policyOf()`. */
+  readonly before?: Partial<Policy>;
+  /** The dormant daemon's; absent, `policyOf()`. */
+  readonly after?: Partial<Policy>;
+  readonly files?: readonly CatchUpFile[];
+  readonly failing?: readonly string[];
+  /** Removes the stored results at B's key, as a key no worktree ran. */
+  readonly forget?: boolean;
+}
+
+/** The B key and the keys an earlier daemon under `before` stored, then a dormant listed worktree beside. */
+async function listed(options: Options = {}) {
+  const files = options.files ?? FILES;
+  const repo = catchUpRepo(files, [DATA]);
+  const first = await dormantSide({
+    dormant: false,
+    repo,
+    files,
+    policy: options.before ?? policyOf(),
+  });
+  for (const path of options.failing ?? []) first.runner.failing.add(path);
+  await first.side.scheduler.requestFullSuite();
+  await expect
+    .poll(() => first.side.current(A) && first.side.current(B), { timeout: 20_000 })
+    .toBe(true);
+  await first.side.rest();
+  const stored = keyOf(first.side, B);
+  expect(stored, "the earlier daemon keyed B").not.toBeNull();
+  await first.side.scheduler.close();
+  if (options.forget === true) forget(repo, stored as string);
+  const listing = fakeListing(() => listingOf(files));
+  const dormant = await dormantSide({
+    repo,
+    root: repo.other,
+    files,
+    listing: listing.call,
+    policy: options.after ?? policyOf(),
+  });
+  await dormant.side.scheduler.dormantListingSettled();
+  await dormant.side.rest();
+  return { ...dormant, stored, repo };
+}
+
+function forget(repo: CatchUpRepo, key: string): void {
+  const db = new DatabaseSync(storePaths(join(repo.main, ".git")).database);
+  try {
+    db.prepare("DELETE FROM results WHERE key = ?").run(key);
+  } finally {
+    db.close();
+  }
+}
+
+/** The runtime applications the side's last commit wrote. */
+function applied(side: CatchUpSide): AppliedRuntimeFiles {
+  const raw = side.store.meta.get(runtimeFilesMetaKey(side.worktreeId));
+  if (raw === null) throw new Error("no runtime applications written");
+  return JSON.parse(raw) as AppliedRuntimeFiles;
+}
+
+const readerOf = (side: CatchUpSide) =>
+  applied(side).readers.find((reader) => reader.testFile.path === B);
+
+describe("a dormant lookup over runtime-selected files (spec 026 D28.3, row 026-101)", {
+  timeout: 60_000,
+}, () => {
+  it("adopts a stored result at the tentative key: current, no run, the key published", async () => {
+    const { side, counts, remote, stored, runner } = await listed();
+    expect(calls(counts), "no runner call of the scheduler's own").toEqual({});
+    expect(remote.wakes(), "no wake").toBe(0);
+    expect(runner.runs, "nothing ran").toEqual([]);
+    expect(side.current(B), "B adopted").toBe(true);
+    expect(keyOf(side, B), "the key the verified walk stored under").toBe(stored);
+    expect(readerOf(side)).toEqual({
+      testFile: { project: "", path: B },
+      key: stored,
+      paths: [DATA],
+      conflicts: [],
+      verified: false,
+    });
+  });
+
+  it("leaves a miss unknown, with no key published and none in the runtime applications", async () => {
+    const { side, remote } = await listed({ forget: true });
+    expect(side.current(B)).toBe(false);
+    expect(keyOf(side, B)).toBeNull();
+    expect(readerOf(side)?.key).toBeNull();
+    expect(remote.wakes(), "a miss is no owed work under lookup-only").toBe(0);
+    expect(side.current(A), "A adopted as before").toBe(true);
+  });
+
+  it("misses when the rule's paths changed since the stored result", async () => {
+    const { side } = await listed({ after: policyOf([rule([DATA, "more.json"])]) });
+    expect(side.current(B)).toBe(false);
+    expect(keyOf(side, B)).toBeNull();
+    expect(readerOf(side)?.key).toBeNull();
+  });
+
+  it("leaves a file whose stored closure holds the runtime file unkeyed, a conflict", async () => {
+    // The earlier daemon had no rule: B's stored closure names data.json as an import.
+    const files = [FILES[0] as CatchUpFile, { path: B, ms: 10, imports: ["src/other.ts", DATA] }];
+    const { side } = await listed({ files, before: policyOf([]) });
+    expect(side.current(B)).toBe(false);
+    expect(keyOf(side, B)).toBeNull();
+    expect(readerOf(side)).toMatchObject({
+      key: null,
+      paths: [],
+      conflicts: [{ path: DATA, reason: "runner import, snapshot or unresolved candidate" }],
+    });
+  });
+
+  it("wakes the remote on a held inherited failure at the tentative key (D28.4)", async () => {
+    const { remote, runner, side } = await listed({ failing: [B] });
+    expect(remote.wakes(), "an unconfirmed failure is owed work").toBe(1);
+    await expect.poll(() => runner.runsOf(B).length, { timeout: 20_000 }).toBe(1);
+    await side.rest();
+  });
+
+  it("the woken baseline walks the adopted file and its application reads verified", async () => {
+    const { side, counts, remote, stored } = await listed();
+    expect(readerOf(side)?.verified).toBe(false);
+    await side.scheduler.requestFullSuite();
+    await expect.poll(() => remote.wakes(), { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => readerOf(side)?.verified, { timeout: 20_000 }).toBe(true);
+    await side.rest();
+    expect(counts.get("closure") ?? 0, "B's closure walked").toBeGreaterThan(0);
+    expect(readerOf(side)).toMatchObject({ key: stored, paths: [DATA], conflicts: [] });
+  });
+
+  it("status --full while dormant says the adopted file's classification is unverified", async () => {
+    const { side } = await listed();
+    const config = mkdtempSync(join(tmpdir(), "sq-dormant-runtime-config-"));
+    onTestFinished(() => rmSync(config, { recursive: true, force: true }));
+    writeFileSync(join(config, "squeal.config.json"), JSON.stringify({ runtimeFiles: [rule()] }));
+    const status = runtimeFilesStatus(side.store, side.worktreeId, config);
+    expect(status?.pending).toBe(true);
+    const lines = runtimeFilesLines(status);
+    expect(lines).toContain("Runtime files: pending policy; classification is unverified");
+    expect(lines.some((line) => line.startsWith(`Runtime file: ${DATA}`))).toBe(false);
+  });
+});

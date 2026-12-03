@@ -1,0 +1,39 @@
+# Wave 37 notes: row 026-101 (worker 613eaaa6)
+
+## What changed
+
+- `KeyIndex.setClosure` takes an optional `pin`: the only key the file may hold. `recompute` leaves a pinned file unkeyed whenever the computed key differs, so every re-key path of the index (`rekey`, `setEnvironment`, `setInstalled`, the stale shared path of another `setClosure`) keeps the pinned key or drops it. Additive: the parameter defaults to none.
+- `WorktreeKeys` (`keying.ts`):
+  - `#tentative: Map<id, CheckKey | null>`: `null` while the dormant lookup runs, the adopted key after it. It is always a subset of `#saved`.
+  - `keyTentatively(runner)`: sets the stored closure saved and tentative. A tentative file is keyable only when its application has no conflict.
+  - `settleTentative(hit)`: pins each keyed tentative file `hit` accepts; every other one is put back to its plain saved closure, unkeyed, and returned.
+  - The public `setClosure` ends a tentative key. Internal re-keys (`setEnvironments`, `#reobserve`, `setPolicy`, `addObserved`, `regrowObserved`, `#selectDeclared`) go through `#again`, which keeps saved and tentative state as it was.
+  - `runtimeApplication` classifies a tentative file as a verified walk would, with the stored paths as the runner's paths in the protection check, and returns `verified: false`.
+  - `removeTestFile` forgets the tentative state.
+- `dormantLookup` (`bootstrap.ts`): a runtime-selected file with a stored closure goes through `keyTentatively`. After the single `ledger.settle`, `settleTentative` keeps the files whose ledger state is `current` (`classify`). A second `ledger.settle` over the files put back runs no probe: their key is `null`, so it only moves the ledger's key to `null` before `commitInSlices`. Those files are left out of the returned `misses`, so under `lookup-then-run-missing` a runtime miss wakes nothing, as before the row.
+
+## Decisions the spec did not settle
+
+1. **What counts as a hit:** `classify(file) === "current"` after the lookup. A held inherited failure at the tentative key is a miss for `settle`, so the file is put back unkeyed. `heldFails` was filled already, so the remote still wakes (D28.4). The woken baseline walks the file and finds the held failure at the verified key.
+2. **The adopted reader's entry** in the runtime-applications meta: the tentative application, `paths` applied, `conflicts: []`, `key` the adopted key, `verified: false`. `runtimeFilesStatus` therefore reads `pending` and `squeal status --full` prints `Runtime files: pending policy; classification is unverified` and `Last applied runtime file: …`, never `Runtime file: …`. No status text changed.
+3. **A conflict on a pinned file later** (say the runtime path becomes a directory) leaves it unkeyed: `tentative` needs zero conflicts at every assembly.
+4. **`unverifyRuntime` ends tentative state for good:** it calls the public `setClosure(runner, true)`. A failed discovery drops an adopted file to unknown until a walk.
+
+## Why `baseline()`, `runtimeUnresolved()`, `unverifyRuntime()` and `reconcileRuntime()` stay airtight
+
+- `baseline()` sets every runtime-selected file's stored closure through the public `setClosure(…, true)`, which ends the tentative key before `resolveClosures` walks it. The walk's `setClosure(closure)` is not saved, so the verified application replaces the tentative one. Test: `ends at a caller's saved closure` in `runtime-files-tentative.test.ts`, and `the woken baseline walks the adopted file` in `dormant-listing-runtime.test.ts`.
+- `runtimeUnresolved()` reads `#saved`, and a tentative file stays saved. It still counts as unresolved: refinement still picks it for a walk, and `#release` keeps runtime candidates inherited while it waits.
+- `unverifyRuntime()` uses the public `setClosure`: tentative ends, so the file is unkeyed.
+- `reconcileRuntime()` re-keys through `index.rekey`, where the pin holds. Inside the lookup the pin is still `null`, so the key is computed at the reconciled revision before the settle.
+
+## Tests
+
+- `test/scheduler/dormant-listing-runtime.test.ts` (scheduler, fake dormant remote): hit adopts; miss; changed rule paths; stored closure holds the runtime file; held fail wakes; woken baseline walks and reads verified; status `--full` pending. Without the `bootstrap.ts` change, three fail (hit, conflict reason, held-fail wake). With the hit predicate forced to `true`, the miss and changed-rule tests fail.
+- `test/scheduler/runtime-files-tentative.test.ts` (`WorktreeKeys`): a tentative key equals the verified walk's key for the same closure; each conflict kind (directory, declared input, `package.json`, `squeal.config.json`, environment file, installed dependency, observed module load, path in the stored closure) leaves it unkeyed; pinned re-keys keep the key or drop it. Without the pin, three fail.
+
+The brief points at `test/daemon/dormant-listing.test.ts`. That file tests the listing call. The apply turn is tested under `test/scheduler/dormant-listing*.test.ts`, so the new scheduler test sits there.
+
+## Not affected
+
+- No new store call on a hook path. The lookup is the background listing's apply turn, and `settleTentative` reads no store. `work-per-call.test.ts` was not run.
+- Benchmark: none. This only changes the dormant start's listing apply.
