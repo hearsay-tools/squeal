@@ -19417,6 +19417,7 @@ function rekeyContent(context2, ledger, revision) {
   const moved4 = keys.index.rekey(changes.map((c) => c.path));
   const rekeyed = moved4.map((c) => c.testFile);
   touched2.push(...rekeyed);
+  touched2.push(...keys.rejudgeTentative([...paths]).map((c) => c.testFile));
   const declared = keys.updateDeclaredInputs(changes);
   if (declared !== null) touched2.push(...declared.map((c) => c.testFile));
   const inputs2 = changes.some((c) => keys.isEnvironmentInput(c.path));
@@ -32710,6 +32711,25 @@ var init_keying = __esm({
           }
         }
         return back;
+      }
+      /**
+       * Review 0.1.742 B1 (row 026-101): a pinned tentative key holds only while
+       * each runtime file classifies as at the hit. A runtime file is excluded
+       * from every closure, so no index re-key reaches its reader: each pinned
+       * file with a selected runtime file at, under or above a changed path is
+       * assembled again, and its pin gives the same key or none. A bytes-only
+       * edit keeps the key; a directory there leaves the file unkeyed.
+       */
+      rejudgeTentative(paths) {
+        if (this.#tentative.size === 0 || paths.length === 0) return [];
+        const touches2 = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+        return [...this.#tentative].flatMap(([id, pin2]) => {
+          const runner = this.#runnerClosures.get(id);
+          if (pin2 === null || runner === void 0) return [];
+          const selected2 = this.#runtime.selected(runner.testFile);
+          const hit = paths.some((path) => selected2.some((runtime) => touches2(path, runtime)));
+          return hit ? this.#again(runner) : [];
+        });
       }
       #assemble(runner, saved) {
         this.#rejudge(this.index.closure(runner.testFile)?.paths ?? []);
