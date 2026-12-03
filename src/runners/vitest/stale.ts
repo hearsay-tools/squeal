@@ -71,10 +71,25 @@ export async function invalidateStructural(
       note(FALLBACK_NOTE);
     }
     const testGlob = structural.some((p) =>
-      vitest.projects.some((project) => project.matchesTestGlob(p.abs, () => "")),
+      vitest.projects.some((project) => mayBeTestFile(project, p.abs)),
     );
     if (testGlob) vitest.clearSpecificationsCache();
     for (const project of vitest.projects) forgetTypecheckFiles(project);
+  }
+}
+
+/**
+ * Row 011-486 (gh-348): whether `file` may match the project's test globs.
+ * Under `includeSource` Vitest reads a matching file for in-source tests,
+ * the one step of the match that can throw; a deleted file cannot be read,
+ * and may have held some, so it counts: the listing is dropped, and the
+ * next listing globs again and meets any error that stays.
+ */
+function mayBeTestFile(project: TestProject, file: AbsolutePath): boolean {
+  try {
+    return project.matchesTestGlob(file, () => "");
+  } catch {
+    return true;
   }
 }
 
