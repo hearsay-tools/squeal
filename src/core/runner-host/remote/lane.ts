@@ -298,6 +298,24 @@ const BACKOFF_MS = [30_000, 60_000, 120_000, 300_000, 600_000];
 
 const NOTHING: InvalidateResult = { recreatedProjects: [] };
 
+/** Row 011-486: how much each kind tells the host; a later kind replaces an earlier one it tells no less than. */
+const WEIGHT: Readonly<Record<InvalidatedPath["kind"], number>> = {
+  touch: 0,
+  change: 1,
+  add: 2,
+  delete: 2,
+};
+
+/**
+ * Row 011-486 (gh-348): what `before` and then `after` of one path leave
+ * queued. A change or touch never hides an add or delete, whose structural
+ * invalidation drops the runner's test-file listing there; a touch never
+ * hides a change, whose contents the tree must receive.
+ */
+function coalesced(before: InvalidatedPath | undefined, after: InvalidatedPath): InvalidatedPath {
+  return before === undefined || WEIGHT[after.kind] >= WEIGHT[before.kind] ? after : before;
+}
+
 /** No lease to hold: a machine that keeps no `.git` current. */
 const NO_LEASE: Promise<() => void> = Promise.resolve(() => {});
 
@@ -406,7 +424,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   /** Paths invalidated since the last remote run, by path; sent before the next. */
   const pending = new Map<string, InvalidatedPath>();
   const queue = (paths: readonly InvalidatedPath[]) => {
-    for (const path of paths) pending.set(path.path, path);
+    for (const path of paths) pending.set(path.path, coalesced(pending.get(path.path), path));
   };
   /** D9: a proven remote report's coverage records, until its tier keeps them. */
   const coverageOf = new WeakMap<RunReport, readonly RemoteRecord[]>();
@@ -555,7 +573,15 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     const queued = [...pending.values()];
     if (queued.length === 0) return NOTHING;
     pending.clear();
-    const done = host.adapter.invalidate(queued);
+    // Row 011-486: a rejected message loses none of its paths; the next one carries them.
+    // After a host ended, the connect that follows clears them and sends the whole tree.
+    const done = host.adapter.invalidate(queued).catch((error: unknown) => {
+      for (const path of queued) {
+        const newer = pending.get(path.path);
+        pending.set(path.path, newer === undefined ? path : coalesced(path, newer));
+      }
+      throw error;
+    });
     const entry = { host, done };
     sending = entry;
     try {

@@ -109,6 +109,8 @@ export interface Setup {
   readonly provenObserved?: ProvenObserved;
   /** Row 026-40: the runner here's environment; absent, `ENV`. */
   readonly localEnv?: RunnerEnvironment;
+  /** Row 011-486: the error the remote host's `invalidate` rejects with, once settled; `null` sends it. */
+  readonly invalidateError?: () => Error | null | Promise<Error | null>;
 }
 
 let n = 0;
@@ -144,6 +146,7 @@ export async function setup({
   commandsThere,
   provenObserved,
   localEnv,
+  invalidateError,
 }: Setup = {}) {
   const dir = join(scratch, `s${++n}`);
   const root = join(dir, "local");
@@ -167,6 +170,8 @@ export async function setup({
   /** Spec 026 D8.3: each call on the local adapter but `run` and `close`, and on the remote one. */
   const localCalls: string[] = [];
   const remoteCalls: string[] = [];
+  /** Row 011-486: each `invalidate` the lane sent the remote host, `kind path` joined by commas. */
+  const remoteInvalidations: string[] = [];
   const fake = (
     env: () => RunnerEnvironment,
     run: HostedAdapter["run"],
@@ -253,6 +258,13 @@ export async function setup({
       policy: () => POLICY,
       ...(deadlines === undefined ? {} : { deadlines }),
     });
+    const invalidate = remoteHost.adapter.invalidate.bind(remoteHost.adapter);
+    remoteHost.adapter.invalidate = async (paths) => {
+      remoteInvalidations.push(paths.map((p) => `${p.kind} ${p.path}`).join(","));
+      const failed = (await invalidateError?.()) ?? null;
+      if (failed !== null) throw failed;
+      return invalidate(paths);
+    };
     const close = remoteHost.adapter.close.bind(remoteHost.adapter);
     remoteHost.adapter.close = async () => {
       events.push("close");
@@ -337,6 +349,7 @@ export async function setup({
     localCloses: () => localCloses,
     localCalls,
     remoteCalls,
+    remoteInvalidations,
     advance: (ms: number) => {
       clock += ms;
     },
