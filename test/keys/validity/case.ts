@@ -364,7 +364,8 @@ export interface VitestInput {
    * walk meets files an earlier walk read at other bytes or targets.
    */
   readonly closuresAfter?: {
-    readonly edits: readonly { readonly path: string; readonly text: string }[];
+    /** Row 011-486: a `null` text deletes the path. */
+    readonly edits: readonly { readonly path: string; readonly text: string | null }[];
     readonly closures: readonly TestFileRef[];
   };
   /**

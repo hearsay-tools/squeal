@@ -101,7 +101,8 @@ async function closuresOf(
 
 /**
  * The case's `closures`, then (row 011-414) `closuresAfter`'s edits, each
- * invalidated, and its closures read again, after the first ones.
+ * invalidated, and its closures read again, after the first ones. Row
+ * 011-486: an edit with no text deletes its path.
  */
 async function caseClosures(
   adapter: Omit<RunnerAdapter, "traits">,
@@ -112,8 +113,10 @@ async function caseClosures(
   const after = input.closuresAfter;
   if (after === undefined) return first;
   for (const edit of after.edits) {
-    const kind = existsSync(join(root, edit.path)) ? "change" : "add";
-    writeTree(root, { [edit.path]: edit.text });
+    const at = join(root, edit.path);
+    const kind = edit.text === null ? "delete" : existsSync(at) ? "change" : "add";
+    if (edit.text === null) rmSync(at, { force: true });
+    else writeTree(root, { [edit.path]: edit.text });
     await adapter.invalidate([{ path: edit.path, kind }]);
   }
   return [...(first ?? []), ...((await closuresOf(adapter, after.closures)) ?? [])];
