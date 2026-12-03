@@ -529,6 +529,12 @@ export class Ledger {
     return held.length > 0;
   }
 
+  /**
+   * Queues `file`, unless its own path is known absent (issues 117, 348; row
+   * 011-485): a test file gone from disk is never run, so it is taken out of
+   * the queue instead and waits, unknown, for the listing that retires it. A
+   * file that comes back re-keys and is queued as any edited file.
+   */
   enqueue(
     file: FileState,
     priority: Priority,
@@ -537,8 +543,15 @@ export class Ledger {
     catchUp = false,
     by?: RevisionNumber,
   ): void {
-    this.queue.add(file.ref, priority, forced, recent, catchUp, by ?? null);
+    if (this.gone(file.ref)) this.queue.remove(file.ref);
+    else this.queue.add(file.ref, priority, forced, recent, catchUp, by ?? null);
     this.#syncPhase(file);
+  }
+
+  /** Whether `ref`'s own path is known absent: the stat cache looked for it and found no file. */
+  gone(ref: TestFileRef): boolean {
+    // Test doubles of the context may hold no stat cache: nothing is known absent there.
+    return this.context.keys.cache?.hashOf(ref.path) === null;
   }
 
   /** Takes `file` out of the queue; whether it was queued. */
