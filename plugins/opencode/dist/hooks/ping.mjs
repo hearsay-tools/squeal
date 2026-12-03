@@ -2213,8 +2213,12 @@ var UNCONFIGURED3 = {
 // src/core/slow/slot-files.ts
 var SLOT_WAITER_FRESH_MS = 3e4;
 
-// src/core/lint/store/open.ts
+// src/core/status/open.ts
 import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
+var SLEEP = new Int32Array(new SharedArrayBuffer(4));
+
+// src/core/lint/store/open.ts
+import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
 
 // src/core/lint/store/schema.ts
 var V13 = `
@@ -2591,10 +2595,10 @@ function tallyOf(own) {
 var NO_STATES = tallyOf([]);
 
 // src/core/slow/slot.ts
-import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
 
 // src/core/slow/slot-holding.ts
-import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 var RAN_FRESH_MS = 3 * 60 * 6e4;
 
 // src/core/state/groups.ts
@@ -2833,7 +2837,7 @@ import { existsSync as existsSync2, readFileSync as readFileSync7, statSync as s
 // src/core/daemon/lock.ts
 import { mkdirSync } from "node:fs";
 import { dirname as dirname4 } from "node:path";
-import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 
 // src/core/daemon/test-pause.ts
 import { channel } from "node:diagnostics_channel";
@@ -2855,7 +2859,7 @@ function acquireDaemonLock(path) {
 }
 function lockDatabase(path) {
   mkdirSync(dirname4(path), { recursive: true });
-  const db = new DatabaseSync7(path);
+  const db = new DatabaseSync8(path);
   try {
     db.exec("PRAGMA busy_timeout = 0");
     db.exec("PRAGMA locking_mode = EXCLUSIVE");
@@ -3827,7 +3831,7 @@ function prune2(store, worktreeId) {
 }
 
 // src/core/waiter-lock/waiter-lock.ts
-import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync9 } from "node:sqlite";
 
 // src/core/delivery/leaving.ts
 function leavingMetaKey(worktreeId) {
@@ -4360,10 +4364,6 @@ function endInOrder(items, end, undo) {
     }
   }
 }
-
-// src/core/status/open.ts
-import { DatabaseSync as DatabaseSync9 } from "node:sqlite";
-var SLEEP = new Int32Array(new SharedArrayBuffer(4));
 
 // src/core/daemon/log-file.ts
 var DAEMON_LOG_MAX_BYTES = 4 * 1024 * 1024;

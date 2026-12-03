@@ -5189,7 +5189,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.742";
+  if (true) return "0.1.743";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -13717,10 +13717,15 @@ function findingsOf(store, state) {
   return store.results.get(state.check, judged2.key)?.findings ?? null;
 }
 
+// src/core/status/open.ts
+import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+var STATUS_BUSY_TIMEOUT_MS = 1e3;
+var SLEEP = new Int32Array(new SharedArrayBuffer(4));
+
 // src/core/lint/store/open.ts
 import { existsSync as existsSync9, mkdirSync as mkdirSync7 } from "node:fs";
 import { join as join25 } from "node:path";
-import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 
 // src/core/lint/store/schema.ts
 var V13 = `
@@ -14127,7 +14132,7 @@ function openLintStore(commonDir, policy, options = {}) {
   }
   let db;
   try {
-    db = new DatabaseSync7(path);
+    db = new DatabaseSync8(path);
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
     const found2 = userVersion(db);
     if (found2 > LINT_SCHEMA_VERSION) {
@@ -14184,6 +14189,11 @@ function lintStoreSource(commonDir, root, { busyTimeoutMs } = {}) {
     open() {
       const lint2 = policy();
       return lint2 === null ? null : openForReading(commonDir, lint2, busyTimeoutMs);
+    },
+    openForAck() {
+      const lint2 = policy();
+      const ackMs = busyTimeoutMs === void 0 ? void 0 : Math.max(busyTimeoutMs, STATUS_BUSY_TIMEOUT_MS);
+      return lint2 === null ? null : openForReading(commonDir, lint2, ackMs);
     }
   };
 }
@@ -14200,6 +14210,10 @@ function withLint(source, fn) {
   } finally {
     if (access !== null && access !== "missing" && "store" in access) access.store.close();
   }
+}
+function forAck(source) {
+  const ack = source?.openForAck;
+  return source === void 0 || ack === void 0 ? source : { ...source, open: ack };
 }
 var readOrNull = (read4) => "read" in read4 ? read4.read : null;
 
@@ -14232,7 +14246,16 @@ function summaryOf(store, consumer, keying, mark, states) {
     seq: keying.seq
   };
 }
-function lintStep(store, consumer, at, seenUpTo2) {
+var isClean = (s) => s.failing === 0 && s.stale === 0;
+function cleanRule(found2, at) {
+  if (found2 === null || !isClean(found2.summary)) {
+    return { due: found2, summary: found2?.summary ?? null };
+  }
+  if (!at.failed) return { due: found2, summary: null };
+  if (at.holds && at.alone) return { due: null, summary: null };
+  return { due: found2, summary: found2.summary };
+}
+function lintStep(store, consumer, at, seenUpTo2, boundary = {}) {
   const { worktreeId } = consumer;
   const prior = readTold2(store.meta, consumer);
   const mark = prior ?? NO_MARK;
@@ -14256,9 +14279,16 @@ function lintStep(store, consumer, at, seenUpTo2) {
     at
   });
   let all = null;
-  const due = summaryOf(store, consumer, keying, mark, () => all ??= listed2({}));
+  const found2 = summaryOf(store, consumer, keying, mark, () => all ??= listed2({}));
   const told = plan.entries.slice(0, LINT_LISTED_MAX);
   const notices = noticesOf(store, worktreeId);
+  const reasons = newReasons(reasonsOf(store, worktreeId), notices, mark);
+  const { due, summary } = cleanRule(found2, {
+    failed: [...view.values()].some((v) => v.outcome === "fail"),
+    alone: plan.entries.length === 0 && Object.keys(reasons).length === 0,
+    holds: boundary.stop === true && boundary.ride !== true
+  });
+  if (found2 !== null && due === null) return { news: null, untold: plan.entries, ack: null };
   const next = {
     transition: lastId,
     keying: due?.seq ?? mark.keying,
@@ -14268,9 +14298,8 @@ function lintStep(store, consumer, at, seenUpTo2) {
   const writes = writesOf(plan, told, due === null ? null : all ?? [], at);
   const changed = due !== null || writes.length + plan.removals.length > 0 || !sameMark(mark, next);
   const reseed = due !== null;
-  const reasons = newReasons(reasonsOf(store, worktreeId), notices, mark);
   return {
-    news: newsOf(plan, told, due?.summary ?? null, reasons),
+    news: newsOf(plan, told, summary, reasons),
     untold: plan.entries,
     ack: changed ? { prior, reseed, writes, removals: reseed ? [] : plan.removals, mark: next } : null
   };
@@ -14335,13 +14364,16 @@ function registerLint(source, consumer, at) {
   if (read4.closed === "unreadable") return { v: 1, failing: 0, stale: 0, unreadable: read4.reason };
   return void 0;
 }
-function readLintNews(source, consumer, at, since) {
+function readLintNews(source, consumer, at, since, boundary = {}) {
   return readOrNull(
-    withLint(source, ({ store }) => store.read(() => lintStep(store, consumer, at, since())))
+    withLint(
+      source,
+      ({ store }) => store.read(() => lintStep(store, consumer, at, since(), boundary))
+    )
   );
 }
 function acknowledgeLint(source, consumer, ack) {
-  withLint(source, ({ store }) => apply(store, consumer, ack));
+  withLint(forAck(source), ({ store }) => apply(store, consumer, ack));
 }
 
 // src/core/store/imports.ts
@@ -15660,7 +15692,7 @@ function lateParts(lateness) {
 import { createHash as createHash9 } from "node:crypto";
 import { existsSync as existsSync10, mkdirSync as mkdirSync8, rmSync as rmSync5 } from "node:fs";
 import { join as join26 } from "node:path";
-import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync9 } from "node:sqlite";
 function waiterLockPath(locksDir, consumer) {
   const id = createHash9("sha256").update(JSON.stringify([consumer.worktreeId, consumer.sessionId, consumer.agentId])).digest("hex").slice(0, 16);
   return join26(locksDir, `waiter-${id}.sqlite`);
@@ -15677,7 +15709,7 @@ function removeWaiterLock(locksDir, consumer) {
   }
 }
 function lock(path) {
-  const db = new DatabaseSync8(path);
+  const db = new DatabaseSync9(path);
   try {
     db.exec("PRAGMA busy_timeout = 0");
     db.exec("PRAGMA locking_mode = EXCLUSIVE");
@@ -16565,7 +16597,8 @@ function createDelivery(store, options) {
       const gated = lit === null ? NOTHING_GATED : tellGated(lit, { transitions: delta2.entries.length > 0 });
       const tests2 = delta2.entries.length > 0 || gated.told;
       const seen = () => codeSeenUpTo(store, consumer);
-      lintRead.read = liveness ? readLintNews(options.lint, consumer, at, seen) : null;
+      const news = lit === null ? NO_NEWS : readNews(lit);
+      lintRead.read = liveness ? readLintNews(options.lint, consumer, at, seen, { stop: stop2, ride: tests2 || news.any }) : null;
       const lint2 = lintRead.read?.news ?? null;
       const changes = liveness && (tests2 || lint2 !== null || !stop2);
       const code = tellCode(options.code, consumer, at, seen, {
@@ -16575,7 +16608,6 @@ function createDelivery(store, options) {
         loaders: () => loaderCounts(store, consumer.worktreeId),
         holds: hold2.code
       });
-      const news = lit === null ? NO_NEWS : readNews(lit);
       const any = tests2 || code !== null || lint2 !== null || news.any;
       const live = once(
         () => withTold(
@@ -16990,11 +17022,6 @@ function openSentStore(commonDir, options) {
   const acquire = () => sender?.acquire() ?? Promise.resolve(false);
   return { store, connection, write: (work) => connection.unit(work, acquire) };
 }
-
-// src/core/status/open.ts
-import { DatabaseSync as DatabaseSync9 } from "node:sqlite";
-var STATUS_BUSY_TIMEOUT_MS = 1e3;
-var SLEEP = new Int32Array(new SharedArrayBuffer(4));
 
 // src/core/types/delivery.ts
 var MAIN_AGENT = "main";

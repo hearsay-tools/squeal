@@ -1448,7 +1448,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.742";
+  if (true) return "0.1.743";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -7702,33 +7702,85 @@ function readHeld(meta, scope) {
   return { group: raw, at: "commit" };
 }
 
-// src/core/lint/store/open.ts
-import { existsSync as existsSync6, mkdirSync as mkdirSync6 } from "node:fs";
-import { join as join18 } from "node:path";
+// src/core/status/open.ts
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 
+// src/core/fs/git-layout.ts
+import { createHash as createHash8 } from "node:crypto";
+import { existsSync as existsSync4, lstatSync as lstatSync5, readFileSync as readFileSync11, realpathSync as realpathSync2 } from "node:fs";
+import { dirname as dirname7, isAbsolute as isAbsolute7, join as join17, resolve as resolve2 } from "node:path";
+var GITDIR_LINE = /^gitdir:\s*(.+?)\s*$/m;
+function findWorktreeRoot(path) {
+  let dir = resolve2(path);
+  if (existsSync4(dir)) dir = realpathSync2(dir);
+  for (; ; ) {
+    if (existsSync4(join17(dir, ".git"))) return dir;
+    const parent2 = dirname7(dir);
+    if (parent2 === dir) return null;
+    dir = parent2;
+  }
+}
+function worktreeIdFor(root) {
+  return worktreeIdOfRealPath(realpathSync2(root));
+}
+function worktreeIdOfRealPath(realPath3) {
+  return createHash8("sha256").update(realPath3).digest("hex").slice(0, 16);
+}
+function gitDirOf(root) {
+  return dotGit(root)?.gitDir ?? null;
+}
+function resolveCommonDir(root) {
+  const entry2 = dotGit(root);
+  if (entry2 === null) return null;
+  if (!entry2.isFile) return realpathSync2(entry2.gitDir);
+  const { gitDir } = entry2;
+  if (lstatOrNull(gitDir) === null) return null;
+  const commondirFile = join17(gitDir, "commondir");
+  if (lstatOrNull(commondirFile) === null) return realpathSync2(gitDir);
+  const commondir = readFileSync11(commondirFile, "utf8").trim();
+  const common = isAbsolute7(commondir) ? commondir : resolve2(gitDir, commondir);
+  return lstatOrNull(common) === null ? null : realpathSync2(common);
+}
+function lstatOrNull(path) {
+  try {
+    return lstatSync5(path);
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+}
+function dotGit(root) {
+  const path = join17(root, ".git");
+  const stat = lstatOrNull(path);
+  if (stat === null) return null;
+  if (stat.isDirectory()) return { gitDir: path, isFile: false };
+  if (!stat.isFile()) return null;
+  const match = GITDIR_LINE.exec(readFileSync11(path, "utf8"));
+  return match?.[1] ? { gitDir: resolve2(root, match[1]), isFile: true } : null;
+}
+
 // src/core/store/open.ts
-import { existsSync as existsSync5, mkdirSync as mkdirSync5, renameSync as renameSync3, rmSync as rmSync4 } from "node:fs";
+import { existsSync as existsSync6, mkdirSync as mkdirSync5, renameSync as renameSync3, rmSync as rmSync4 } from "node:fs";
 import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
 
 // src/core/store/mark.ts
 import { randomUUID } from "node:crypto";
 import {
-  existsSync as existsSync4,
+  existsSync as existsSync5,
   mkdirSync as mkdirSync4,
-  readFileSync as readFileSync11,
+  readFileSync as readFileSync12,
   renameSync as renameSync2,
   rmSync as rmSync3,
   statSync as statSync3,
   writeFileSync as writeFileSync2
 } from "node:fs";
-import { join as join17 } from "node:path";
+import { join as join18 } from "node:path";
 import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
 var MARK_FINDERS = ["full-check", "daemon", "hook", "unknown"];
 var RECOVERY_LOCK = "store-recovery.sqlite";
 function withRecoveryLock(paths, busyMs, fn) {
   mkdirSync4(paths.locksDir, { recursive: true });
-  const lock = new DatabaseSync4(join17(paths.locksDir, RECOVERY_LOCK));
+  const lock = new DatabaseSync4(join18(paths.locksDir, RECOVERY_LOCK));
   try {
     lock.exec(`PRAGMA busy_timeout = ${Math.max(busyMs, 1e4)}`);
     lock.exec("BEGIN EXCLUSIVE");
@@ -7741,7 +7793,7 @@ function withRecoveryLock(paths, busyMs, fn) {
 function markUnder(commonDir, file, mark, waitMs) {
   const paths = storePaths(commonDir);
   mkdirSync4(paths.locksDir, { recursive: true });
-  const lock = new DatabaseSync4(join17(paths.locksDir, RECOVERY_LOCK));
+  const lock = new DatabaseSync4(join18(paths.locksDir, RECOVERY_LOCK));
   try {
     lock.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.round(waitMs))}`);
     try {
@@ -7780,7 +7832,7 @@ function dropStaleMark(database) {
     return;
   }
   const moved = readMark(aside);
-  if (moved !== null && names2(moved, database) && !existsSync4(path)) renameSync2(aside, path);
+  if (moved !== null && names2(moved, database) && !existsSync5(path)) renameSync2(aside, path);
   else rmSync3(aside, { force: true });
 }
 function names2(mark, database) {
@@ -7791,7 +7843,7 @@ function names2(mark, database) {
 function readMark(path) {
   let text2;
   try {
-    text2 = readFileSync11(path, "utf8");
+    text2 = readFileSync12(path, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -8045,7 +8097,7 @@ function isStoreOpenFailure(value) {
 }
 function openStore(commonDir, options = {}) {
   const paths = storePaths(commonDir);
-  if (!existsSync5(paths.database)) {
+  if (!existsSync6(paths.database)) {
     if (options.create === false) return { reason: "missing" };
     mkdirSync5(paths.dir, { recursive: true });
   }
@@ -8156,13 +8208,22 @@ function foundBy(mark) {
 }
 function moveAside(database, at) {
   let movedTo = `${database}.corrupt-${at}`;
-  for (let n = 1; existsSync5(movedTo); n++) movedTo = `${database}.corrupt-${at}-${n}`;
+  for (let n = 1; existsSync6(movedTo); n++) movedTo = `${database}.corrupt-${at}-${n}`;
   renameSync3(database, movedTo);
-  if (existsSync5(`${database}-wal`)) renameSync3(`${database}-wal`, `${movedTo}-wal`);
+  if (existsSync6(`${database}-wal`)) renameSync3(`${database}-wal`, `${movedTo}-wal`);
   rmSync4(`${database}-shm`, { force: true });
-  if (existsSync5(markPath(database))) renameSync3(markPath(database), markPath(movedTo));
+  if (existsSync6(markPath(database))) renameSync3(markPath(database), markPath(movedTo));
   return movedTo;
 }
+
+// src/core/status/open.ts
+var STATUS_BUSY_TIMEOUT_MS = 1e3;
+var SLEEP = new Int32Array(new SharedArrayBuffer(4));
+
+// src/core/lint/store/open.ts
+import { existsSync as existsSync7, mkdirSync as mkdirSync6 } from "node:fs";
+import { join as join19 } from "node:path";
+import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
 
 // src/core/lint/store/schema.ts
 var V12 = `
@@ -8579,7 +8640,7 @@ function createMetaRepo2(conn) {
 
 // src/core/lint/store/open.ts
 function lintStorePath(commonDir) {
-  return join18(storePaths(commonDir).dir, "lint.sqlite");
+  return join19(storePaths(commonDir).dir, "lint.sqlite");
 }
 function isLintStoreOpenFailure(value) {
   return "reason" in value;
@@ -8587,7 +8648,7 @@ function isLintStoreOpenFailure(value) {
 function openLintStore(commonDir, policy, options = {}) {
   if (!policy.lint.enabled) return { reason: "off" };
   const path = lintStorePath(commonDir);
-  if (!existsSync6(path)) {
+  if (!existsSync7(path)) {
     if (options.create === false) return { reason: "missing" };
     mkdirSync6(storePaths(commonDir).dir, { recursive: true });
   }
@@ -8597,7 +8658,7 @@ function openLintStore(commonDir, policy, options = {}) {
   }
   let db;
   try {
-    db = new DatabaseSync6(path);
+    db = new DatabaseSync7(path);
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
     const found2 = userVersion(db);
     if (found2 > LINT_SCHEMA_VERSION) {
@@ -8654,6 +8715,11 @@ function lintStoreSource(commonDir, root, { busyTimeoutMs } = {}) {
     open() {
       const lint2 = policy();
       return lint2 === null ? null : openForReading(commonDir, lint2, busyTimeoutMs);
+    },
+    openForAck() {
+      const lint2 = policy();
+      const ackMs = busyTimeoutMs === void 0 ? void 0 : Math.max(busyTimeoutMs, STATUS_BUSY_TIMEOUT_MS);
+      return lint2 === null ? null : openForReading(commonDir, lint2, ackMs);
     }
   };
 }
@@ -8670,6 +8736,10 @@ function withLint(source, fn) {
   } finally {
     if (access !== null && access !== "missing" && "store" in access) access.store.close();
   }
+}
+function forAck(source) {
+  const ack = source?.openForAck;
+  return source === void 0 || ack === void 0 ? source : { ...source, open: ack };
 }
 var readOrNull = (read5) => "read" in read5 ? read5.read : null;
 
@@ -8766,9 +8836,9 @@ function storeFileOrNull(commonDir) {
 }
 
 // src/core/code/store/open.ts
-import { existsSync as existsSync7, mkdirSync as mkdirSync7 } from "node:fs";
-import { join as join19 } from "node:path";
-import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+import { existsSync as existsSync8, mkdirSync as mkdirSync7 } from "node:fs";
+import { join as join20 } from "node:path";
+import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 
 // src/core/code/store/schema.ts
 var V13 = `
@@ -10371,7 +10441,7 @@ function createMetaRepo3(conn) {
 
 // src/core/code/store/open.ts
 function codeStorePath(commonDir) {
-  return join19(storePaths(commonDir).dir, "code.sqlite");
+  return join20(storePaths(commonDir).dir, "code.sqlite");
 }
 function isCodeStoreOpenFailure(value) {
   return "reason" in value;
@@ -10379,7 +10449,7 @@ function isCodeStoreOpenFailure(value) {
 function openCodeStore(commonDir, policy, options = {}) {
   if (!policy.complexity.enabled) return { reason: "off" };
   const path = codeStorePath(commonDir);
-  if (!existsSync7(path)) {
+  if (!existsSync8(path)) {
     if (options.create === false) return { reason: "missing" };
     mkdirSync7(storePaths(commonDir).dir, { recursive: true });
   }
@@ -10389,7 +10459,7 @@ function openCodeStore(commonDir, policy, options = {}) {
   }
   let db;
   try {
-    db = new DatabaseSync7(path);
+    db = new DatabaseSync8(path);
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
     const found2 = userVersion(db);
     if (found2 > CODE_SCHEMA_VERSION) {
@@ -10429,8 +10499,8 @@ function makeIndexes2(db) {
 }
 
 // src/runners/jest/describe.ts
-import { readFileSync as readFileSync12, realpathSync as realpathSync2, statSync as statSync5 } from "node:fs";
-import { dirname as dirname7, join as join20, resolve as resolve2 } from "node:path";
+import { readFileSync as readFileSync13, realpathSync as realpathSync3, statSync as statSync5 } from "node:fs";
+import { dirname as dirname8, join as join21, resolve as resolve3 } from "node:path";
 var OUTPUT_FLAGS = /* @__PURE__ */ new Set([
   "--verbose",
   "--silent",
@@ -10457,8 +10527,8 @@ function jestHere(root, cwd, projects) {
   return projects.flatMap((project) => {
     if (project.project !== void 0) return [];
     const config = toAbsolute(root, project.config);
-    const dir = project.cwd === void 0 ? dirname7(config) : toAbsolute(root, project.cwd);
-    if (realPath(dir) !== cwd || realPath(dirname7(config)) !== cwd) return [];
+    const dir = project.cwd === void 0 ? dirname8(config) : toAbsolute(root, project.cwd);
+    if (realPath(dir) !== cwd || realPath(dirname8(config)) !== cwd) return [];
     if (!discovers(dir, config)) return [];
     return [{ project, dir, scripts: scriptsIn(dir) }];
   });
@@ -10473,12 +10543,12 @@ var CONFIG_NAMES = [
   "jest.config.json"
 ];
 function discovers(dir, config) {
-  const candidates = CONFIG_NAMES.map((name2) => join20(dir, name2)).filter(isFile);
-  const manifest = join20(dir, "package.json");
+  const candidates = CONFIG_NAMES.map((name2) => join21(dir, name2)).filter(isFile);
+  const manifest = join21(dir, "package.json");
   if (isFile(manifest)) {
     let parsed2;
     try {
-      parsed2 = JSON.parse(readFileSync12(manifest, "utf8"));
+      parsed2 = JSON.parse(readFileSync13(manifest, "utf8"));
     } catch {
       return false;
     }
@@ -10527,7 +10597,7 @@ function direct(words, at) {
 function invocation(words, dir) {
   const [first, second, third] = words;
   if (first === "jest") return 1;
-  if (first?.includes("/") === true && resolve2(dir, first) === join20(dir, "node_modules/.bin/jest"))
+  if (first?.includes("/") === true && resolve3(dir, first) === join21(dir, "node_modules/.bin/jest"))
     return 1;
   if (first === "npx" && second === "jest") return 2;
   if (first === "pnpm" && second === "exec" && third === "jest") return 3;
@@ -10536,7 +10606,7 @@ function invocation(words, dir) {
 function jestFiles(command, listing) {
   if (command.paths === null) return null;
   const own = listing.files.filter((ref2) => ref2.project === command.project);
-  const named2 = new Set(command.paths.map((path) => listing.pathOf(resolve2(command.dir, path))));
+  const named2 = new Set(command.paths.map((path) => listing.pathOf(resolve3(command.dir, path))));
   if (![...named2].every((rel) => own.some((ref2) => ref2.path === rel))) return null;
   let patterns;
   try {
@@ -10545,7 +10615,7 @@ function jestFiles(command, listing) {
     return null;
   }
   const selected2 = own.filter((ref2) => {
-    const path = join20(listing.root, ref2.path);
+    const path = join21(listing.root, ref2.path);
     return patterns.some((pattern) => pattern.test(path));
   });
   if (!selected2.every((ref2) => named2.has(ref2.path))) return null;
@@ -10553,7 +10623,7 @@ function jestFiles(command, listing) {
 }
 function realPath(path) {
   try {
-    return realpathSync2(resolve2(path));
+    return realpathSync3(resolve3(path));
   } catch {
     return null;
   }
@@ -10567,7 +10637,7 @@ function isFile(path) {
 }
 function scriptsIn(dir) {
   try {
-    const manifest = JSON.parse(readFileSync12(join20(dir, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync13(join21(dir, "package.json"), "utf8"));
     if (!isRecord(manifest) || !isRecord(manifest.scripts)) return {};
     return Object.fromEntries(
       Object.entries(manifest.scripts).filter(
@@ -10621,29 +10691,29 @@ function nodeTestFiles(command, listing) {
 }
 
 // src/runners/pytest/describe.ts
-import { realpathSync as realpathSync3 } from "node:fs";
-import { join as join22, resolve as resolve4 } from "node:path";
+import { realpathSync as realpathSync4 } from "node:fs";
+import { join as join23, resolve as resolve5 } from "node:path";
 
 // src/runners/pytest/environment/discover.ts
-import { existsSync as existsSync8, readdirSync as readdirSync8, readFileSync as readFileSync13, statSync as statSync6 } from "node:fs";
-import { basename as basename4, dirname as dirname8, isAbsolute as isAbsolute7, join as join21, relative as relative2, resolve as resolve3 } from "node:path";
+import { existsSync as existsSync9, readdirSync as readdirSync8, readFileSync as readFileSync14, statSync as statSync6 } from "node:fs";
+import { basename as basename4, dirname as dirname9, isAbsolute as isAbsolute8, join as join22, relative as relative2, resolve as resolve4 } from "node:path";
 function projectDir(root, project) {
   return project.cwd === void 0 ? root : toAbsolute(root, project.cwd);
 }
 function discoverEnvironment(root, project) {
   const cwd = projectDir(root, project);
   if (project.python !== void 0) {
-    const declared = resolve3(cwd, project.python);
-    if (isDirectory(declared)) return found("declared", declared, join21(declared, "bin", "python"));
-    if (existsSync8(declared)) return found("declared", dirname8(dirname8(declared)), declared);
-    const target = basename4(declared).startsWith("python") ? dirname8(dirname8(declared)) : declared;
+    const declared = resolve4(cwd, project.python);
+    if (isDirectory(declared)) return found("declared", declared, join22(declared, "bin", "python"));
+    if (existsSync9(declared)) return found("declared", dirname9(dirname9(declared)), declared);
+    const target = basename4(declared).startsWith("python") ? dirname9(dirname9(declared)) : declared;
     return none(root, cwd, [declared], target);
   }
-  const venv = join21(cwd, ".venv");
-  if (existsSync8(join21(venv, "pyvenv.cfg"))) return found("venv", venv, join21(venv, "bin", "python"));
+  const venv = join22(cwd, ".venv");
+  if (existsSync9(join22(venv, "pyvenv.cfg"))) return found("venv", venv, join22(venv, "bin", "python"));
   const pdm = pdmPython(root, cwd);
-  if (pdm !== null) return found("pdm-python", dirname8(dirname8(pdm)), pdm);
-  return none(root, cwd, [venv, join21(cwd, ".pdm-python")], venv);
+  if (pdm !== null) return found("pdm-python", dirname9(dirname9(pdm)), pdm);
+  return none(root, cwd, [venv, join22(cwd, ".pdm-python")], venv);
 }
 function found(source, env, python) {
   return { kind: "found", source, env, python };
@@ -10651,12 +10721,12 @@ function found(source, env, python) {
 function pdmPython(root, cwd) {
   let text2;
   try {
-    text2 = readFileSync13(join21(cwd, ".pdm-python"), "utf8").trim();
+    text2 = readFileSync14(join22(cwd, ".pdm-python"), "utf8").trim();
   } catch (error) {
     if (isMissing(error)) return null;
     throw error;
   }
-  if (!isAbsolute7(text2) || toRelative(root, text2) === null || !existsSync8(text2)) return null;
+  if (!isAbsolute8(text2) || toRelative(root, text2) === null || !existsSync9(text2)) return null;
   return text2;
 }
 var LOCKFILES2 = [
@@ -10668,17 +10738,17 @@ var REQUIREMENTS = /^(?:[\w.-]+[-_])?requirements(?:[-_.][\w.-]+)?\.txt$/;
 function none(root, cwd, looked, target) {
   const venv = relative2(cwd, target) || ".";
   const dirs = [];
-  for (let dir = cwd; ; dir = dirname8(dir)) {
+  for (let dir = cwd; ; dir = dirname9(dir)) {
     dirs.push(dir);
     if (toRelative(root, dir) === null) break;
   }
   for (const dir of dirs) {
-    const hit = LOCKFILES2.find(([file]) => existsSync8(join21(dir, file)));
+    const hit = LOCKFILES2.find(([file]) => existsSync9(join22(dir, file)));
     if (hit !== void 0)
-      return { kind: "none", looked, command: hit[1], from: join21(dir, hit[0]) };
+      return { kind: "none", looked, command: hit[1], from: join22(dir, hit[0]) };
   }
   for (const dir of dirs) {
-    const files2 = requirementsIn(dir).map((file) => join21(dir, file));
+    const files2 = requirementsIn(dir).map((file) => join22(dir, file));
     if (files2.length === 0) continue;
     const install = files2.map((file) => `-r ${relative2(cwd, file)}`).join(" ");
     const command = `python -m venv ${venv} && ${venv}/bin/pip install ${install}`;
@@ -10736,7 +10806,7 @@ function pytestHere(root, cwd, projects) {
 }
 function realPath2(path) {
   try {
-    return realpathSync3(resolve4(path));
+    return realpathSync4(resolve5(path));
   } catch {
     return null;
   }
@@ -10755,13 +10825,13 @@ function pytestCommand(words, here) {
     if (OUTPUT_FLAG.test(word)) continue;
     const path = word.split("::")[0];
     if (word.startsWith("-") || path === "") return null;
-    paths.push(resolve4(dir, path));
+    paths.push(resolve5(dir, path));
   }
   return { runner: "pytest", project: project.name, paths: paths.length === 0 ? null : paths };
 }
 function invocation2(words, dir, env) {
   const [first, second, third] = words;
-  const inEnv = (name2) => env !== null && first?.includes("/") === true && resolve4(dir, first) === join22(env, "bin", name2);
+  const inEnv = (name2) => env !== null && first?.includes("/") === true && resolve5(dir, first) === join23(env, "bin", name2);
   if (first === "pytest" || inEnv("pytest")) return 1;
   if (first === "uv" && second === "run" && third === "pytest") return 3;
   if ((first === "python" || inEnv("python")) && second === "-m" && third === "pytest") return 3;
@@ -10776,8 +10846,8 @@ function pytestFiles(command, listing) {
 }
 
 // src/runners/vitest/describe.ts
-import { readFileSync as readFileSync14 } from "node:fs";
-import { isAbsolute as isAbsolute8, join as join23, relative as relative3, resolve as resolve5 } from "node:path";
+import { readFileSync as readFileSync15 } from "node:fs";
+import { isAbsolute as isAbsolute9, join as join24, relative as relative3, resolve as resolve6 } from "node:path";
 var UNCONFIGURED2 = { vitest: true };
 var REPORTER = "--reporter";
 var SILENT_VALUES = /* @__PURE__ */ new Set(["true", "false", "yes", "no", "passed-only"]);
@@ -10854,22 +10924,22 @@ function vitestFiles(command, listing) {
   if (command.filters.length === 0) return vitest;
   const selected2 = /* @__PURE__ */ new Set();
   for (const filter of command.filters) {
-    const hits = vitest.filter((ref2) => matchesFilter(join23(root, ref2.path), filter, root));
+    const hits = vitest.filter((ref2) => matchesFilter(join24(root, ref2.path), filter, root));
     if (hits.length === 0) return null;
     for (const ref2 of hits) selected2.add(ref2);
   }
   return vitest.filter((ref2) => selected2.has(ref2));
 }
 function matchesFilter(file, filter, root) {
-  if (isAbsolute8(filter) && file.startsWith(filter)) return true;
+  if (isAbsolute9(filter) && file.startsWith(filter)) return true;
   const testFile = relative3(root, file).toLocaleLowerCase();
-  const rel = relative3(root, resolve5(root, filter));
-  const relativePath = filter.endsWith("/") ? join23(rel, "/") : rel;
+  const rel = relative3(root, resolve6(root, filter));
+  const relativePath = filter.endsWith("/") ? join24(rel, "/") : rel;
   return testFile.includes(filter.toLocaleLowerCase()) || testFile.includes(relativePath.toLocaleLowerCase());
 }
 function rootScripts(root) {
   try {
-    const manifest = JSON.parse(readFileSync14(join23(root, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync15(join24(root, "package.json"), "utf8"));
     if (!isRecord(manifest) || !isRecord(manifest.scripts)) return {};
     return Object.fromEntries(
       Object.entries(manifest.scripts).filter(([, text2]) => typeof text2 === "string")
@@ -11422,7 +11492,16 @@ function summaryOf(store, consumer, keying, mark, states) {
     seq: keying.seq
   };
 }
-function lintStep(store, consumer, at, seenUpTo2) {
+var isClean = (s) => s.failing === 0 && s.stale === 0;
+function cleanRule(found2, at) {
+  if (found2 === null || !isClean(found2.summary)) {
+    return { due: found2, summary: found2?.summary ?? null };
+  }
+  if (!at.failed) return { due: found2, summary: null };
+  if (at.holds && at.alone) return { due: null, summary: null };
+  return { due: found2, summary: found2.summary };
+}
+function lintStep(store, consumer, at, seenUpTo2, boundary = {}) {
   const { worktreeId } = consumer;
   const prior = readTold2(store.meta, consumer);
   const mark = prior ?? NO_MARK;
@@ -11446,9 +11525,16 @@ function lintStep(store, consumer, at, seenUpTo2) {
     at
   });
   let all = null;
-  const due = summaryOf(store, consumer, keying, mark, () => all ??= listed2({}));
+  const found2 = summaryOf(store, consumer, keying, mark, () => all ??= listed2({}));
   const told = plan.entries.slice(0, LINT_LISTED_MAX);
   const notices = noticesOf(store, worktreeId);
+  const reasons = newReasons(reasonsOf(store, worktreeId), notices, mark);
+  const { due, summary } = cleanRule(found2, {
+    failed: [...view.values()].some((v) => v.outcome === "fail"),
+    alone: plan.entries.length === 0 && Object.keys(reasons).length === 0,
+    holds: boundary.stop === true && boundary.ride !== true
+  });
+  if (found2 !== null && due === null) return { news: null, untold: plan.entries, ack: null };
   const next = {
     transition: lastId,
     keying: due?.seq ?? mark.keying,
@@ -11458,9 +11544,8 @@ function lintStep(store, consumer, at, seenUpTo2) {
   const writes = writesOf(plan, told, due === null ? null : all ?? [], at);
   const changed = due !== null || writes.length + plan.removals.length > 0 || !sameMark(mark, next);
   const reseed = due !== null;
-  const reasons = newReasons(reasonsOf(store, worktreeId), notices, mark);
   return {
-    news: newsOf(plan, told, due?.summary ?? null, reasons),
+    news: newsOf(plan, told, summary, reasons),
     untold: plan.entries,
     ack: changed ? { prior, reseed, writes, removals: reseed ? [] : plan.removals, mark: next } : null
   };
@@ -11525,13 +11610,16 @@ function registerLint(source, consumer, at) {
   if (read5.closed === "unreadable") return { v: 1, failing: 0, stale: 0, unreadable: read5.reason };
   return void 0;
 }
-function readLintNews(source, consumer, at, since) {
+function readLintNews(source, consumer, at, since, boundary = {}) {
   return readOrNull(
-    withLint(source, ({ store }) => store.read(() => lintStep(store, consumer, at, since())))
+    withLint(
+      source,
+      ({ store }) => store.read(() => lintStep(store, consumer, at, since(), boundary))
+    )
   );
 }
 function acknowledgeLint(source, consumer, ack) {
-  withLint(source, ({ store }) => apply(store, consumer, ack));
+  withLint(forAck(source), ({ store }) => apply(store, consumer, ack));
 }
 
 // src/core/state/baseline.ts
@@ -12110,62 +12198,6 @@ function scannedBy(store, worktreeId, startedAt) {
 // src/core/status/git-head.ts
 import { readFileSync as readFileSync16 } from "node:fs";
 import { join as join25 } from "node:path";
-
-// src/core/fs/git-layout.ts
-import { createHash as createHash8 } from "node:crypto";
-import { existsSync as existsSync9, lstatSync as lstatSync5, readFileSync as readFileSync15, realpathSync as realpathSync4 } from "node:fs";
-import { dirname as dirname9, isAbsolute as isAbsolute9, join as join24, resolve as resolve6 } from "node:path";
-var GITDIR_LINE = /^gitdir:\s*(.+?)\s*$/m;
-function findWorktreeRoot(path) {
-  let dir = resolve6(path);
-  if (existsSync9(dir)) dir = realpathSync4(dir);
-  for (; ; ) {
-    if (existsSync9(join24(dir, ".git"))) return dir;
-    const parent2 = dirname9(dir);
-    if (parent2 === dir) return null;
-    dir = parent2;
-  }
-}
-function worktreeIdFor(root) {
-  return worktreeIdOfRealPath(realpathSync4(root));
-}
-function worktreeIdOfRealPath(realPath3) {
-  return createHash8("sha256").update(realPath3).digest("hex").slice(0, 16);
-}
-function gitDirOf(root) {
-  return dotGit(root)?.gitDir ?? null;
-}
-function resolveCommonDir(root) {
-  const entry2 = dotGit(root);
-  if (entry2 === null) return null;
-  if (!entry2.isFile) return realpathSync4(entry2.gitDir);
-  const { gitDir } = entry2;
-  if (lstatOrNull(gitDir) === null) return null;
-  const commondirFile = join24(gitDir, "commondir");
-  if (lstatOrNull(commondirFile) === null) return realpathSync4(gitDir);
-  const commondir = readFileSync15(commondirFile, "utf8").trim();
-  const common = isAbsolute9(commondir) ? commondir : resolve6(gitDir, commondir);
-  return lstatOrNull(common) === null ? null : realpathSync4(common);
-}
-function lstatOrNull(path) {
-  try {
-    return lstatSync5(path);
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-}
-function dotGit(root) {
-  const path = join24(root, ".git");
-  const stat = lstatOrNull(path);
-  if (stat === null) return null;
-  if (stat.isDirectory()) return { gitDir: path, isFile: false };
-  if (!stat.isFile()) return null;
-  const match = GITDIR_LINE.exec(readFileSync15(path, "utf8"));
-  return match?.[1] ? { gitDir: resolve6(root, match[1]), isFile: true } : null;
-}
-
-// src/core/status/git-head.ts
 var SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 var MAX_REF_DEPTH = 5;
 function readGitHead(root) {
@@ -14224,7 +14256,7 @@ function lateParts(lateness) {
 }
 
 // src/core/waiter-lock/waiter-lock.ts
-import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync9 } from "node:sqlite";
 
 // src/core/delivery/commit-told.ts
 function commitToldMetaKey(worktreeId) {
@@ -15610,7 +15642,8 @@ function createDelivery(store, options) {
       const gated = lit === null ? NOTHING_GATED : tellGated(lit, { transitions: delta2.entries.length > 0 });
       const tests2 = delta2.entries.length > 0 || gated.told;
       const seen = () => codeSeenUpTo(store, consumer);
-      lintRead.read = liveness ? readLintNews(options.lint, consumer, at, seen) : null;
+      const news = lit === null ? NO_NEWS : readNews(lit);
+      lintRead.read = liveness ? readLintNews(options.lint, consumer, at, seen, { stop, ride: tests2 || news.any }) : null;
       const lint2 = lintRead.read?.news ?? null;
       const changes = liveness && (tests2 || lint2 !== null || !stop);
       const code = tellCode(options.code, consumer, at, seen, {
@@ -15620,7 +15653,6 @@ function createDelivery(store, options) {
         loaders: () => loaderCounts(store, consumer.worktreeId),
         holds: hold.code
       });
-      const news = lit === null ? NO_NEWS : readNews(lit);
       const any = tests2 || code !== null || lint2 !== null || news.any;
       const live = once(
         () => withTold(
@@ -16035,11 +16067,6 @@ function openSentStore(commonDir, options) {
   const acquire = () => sender?.acquire() ?? Promise.resolve(false);
   return { store, connection, write: (work) => connection.unit(work, acquire) };
 }
-
-// src/core/status/open.ts
-import { DatabaseSync as DatabaseSync9 } from "node:sqlite";
-var STATUS_BUSY_TIMEOUT_MS = 1e3;
-var SLEEP = new Int32Array(new SharedArrayBuffer(4));
 
 // src/core/types/delivery.ts
 var MAIN_AGENT = "main";

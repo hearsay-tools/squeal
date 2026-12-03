@@ -6760,10 +6760,74 @@ function findingsOf(store, state) {
   return store.results.get(state.check, judged2.key)?.findings ?? null;
 }
 
-// src/core/lint/store/open.ts
-import { existsSync as existsSync6, mkdirSync as mkdirSync6 } from "node:fs";
-import { join as join14 } from "node:path";
+// src/core/status/open.ts
 import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
+
+// src/core/fs/git-layout.ts
+import { createHash as createHash5 } from "node:crypto";
+import { existsSync as existsSync6, lstatSync as lstatSync3, readFileSync as readFileSync8, realpathSync as realpathSync3 } from "node:fs";
+import { dirname as dirname5, isAbsolute as isAbsolute6, join as join14, resolve as resolve6 } from "node:path";
+var GITDIR_LINE = /^gitdir:\s*(.+?)\s*$/m;
+function findWorktreeRoot(path) {
+  let dir = resolve6(path);
+  if (existsSync6(dir)) dir = realpathSync3(dir);
+  for (; ; ) {
+    if (existsSync6(join14(dir, ".git"))) return dir;
+    const parent2 = dirname5(dir);
+    if (parent2 === dir) return null;
+    dir = parent2;
+  }
+}
+function worktreeIdFor(root) {
+  return worktreeIdOfRealPath(realpathSync3(root));
+}
+function worktreeIdOfRealPath(realPath3) {
+  return createHash5("sha256").update(realPath3).digest("hex").slice(0, 16);
+}
+function gitDirOf(root) {
+  return dotGit(root)?.gitDir ?? null;
+}
+function resolveCommonDir(root) {
+  const entry2 = dotGit(root);
+  if (entry2 === null) return null;
+  if (!entry2.isFile) return realpathSync3(entry2.gitDir);
+  const { gitDir } = entry2;
+  if (lstatOrNull(gitDir) === null) return null;
+  const commondirFile = join14(gitDir, "commondir");
+  if (lstatOrNull(commondirFile) === null) return realpathSync3(gitDir);
+  const commondir = readFileSync8(commondirFile, "utf8").trim();
+  const common = isAbsolute6(commondir) ? commondir : resolve6(gitDir, commondir);
+  return lstatOrNull(common) === null ? null : realpathSync3(common);
+}
+function lstatOrNull(path) {
+  try {
+    return lstatSync3(path);
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+}
+function dotGit(root) {
+  const path = join14(root, ".git");
+  const stat = lstatOrNull(path);
+  if (stat === null) return null;
+  if (stat.isDirectory()) return { gitDir: path, isFile: false };
+  if (!stat.isFile()) return null;
+  const match = GITDIR_LINE.exec(readFileSync8(path, "utf8"));
+  return match?.[1] ? { gitDir: resolve6(root, match[1]), isFile: true } : null;
+}
+
+// src/core/types/common.ts
+var PAYLOAD_SCHEMA_VERSION = 1;
+
+// src/core/status/open.ts
+var STATUS_BUSY_TIMEOUT_MS = 1e3;
+var SLEEP = new Int32Array(new SharedArrayBuffer(4));
+
+// src/core/lint/store/open.ts
+import { existsSync as existsSync7, mkdirSync as mkdirSync6 } from "node:fs";
+import { join as join15 } from "node:path";
+import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
 
 // src/core/lint/store/schema.ts
 var V13 = `
@@ -7152,7 +7216,7 @@ function createMetaRepo3(conn) {
 
 // src/core/lint/store/open.ts
 function lintStorePath(commonDir) {
-  return join14(storePaths(commonDir).dir, "lint.sqlite");
+  return join15(storePaths(commonDir).dir, "lint.sqlite");
 }
 function isLintStoreOpenFailure(value) {
   return "reason" in value;
@@ -7160,7 +7224,7 @@ function isLintStoreOpenFailure(value) {
 function openLintStore(commonDir, policy, options = {}) {
   if (!policy.lint.enabled) return { reason: "off" };
   const path = lintStorePath(commonDir);
-  if (!existsSync6(path)) {
+  if (!existsSync7(path)) {
     if (options.create === false) return { reason: "missing" };
     mkdirSync6(storePaths(commonDir).dir, { recursive: true });
   }
@@ -7170,7 +7234,7 @@ function openLintStore(commonDir, policy, options = {}) {
   }
   let db;
   try {
-    db = new DatabaseSync4(path);
+    db = new DatabaseSync5(path);
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
     const found2 = userVersion(db);
     if (found2 > LINT_SCHEMA_VERSION) {
@@ -7227,6 +7291,11 @@ function lintStoreSource(commonDir, root, { busyTimeoutMs } = {}) {
     open() {
       const lint2 = policy();
       return lint2 === null ? null : openForReading(commonDir, lint2, busyTimeoutMs);
+    },
+    openForAck() {
+      const lint2 = policy();
+      const ackMs = busyTimeoutMs === void 0 ? void 0 : Math.max(busyTimeoutMs, STATUS_BUSY_TIMEOUT_MS);
+      return lint2 === null ? null : openForReading(commonDir, lint2, ackMs);
     }
   };
 }
@@ -7243,6 +7312,10 @@ function withLint(source, fn) {
   } finally {
     if (access !== null && access !== "missing" && "store" in access) access.store.close();
   }
+}
+function forAck(source) {
+  const ack = source?.openForAck;
+  return source === void 0 || ack === void 0 ? source : { ...source, open: ack };
 }
 var readOrNull = (read4) => "read" in read4 ? read4.read : null;
 
@@ -7275,7 +7348,16 @@ function summaryOf(store, consumer, keying, mark, states) {
     seq: keying.seq
   };
 }
-function lintStep(store, consumer, at, seenUpTo2) {
+var isClean = (s) => s.failing === 0 && s.stale === 0;
+function cleanRule(found2, at) {
+  if (found2 === null || !isClean(found2.summary)) {
+    return { due: found2, summary: found2?.summary ?? null };
+  }
+  if (!at.failed) return { due: found2, summary: null };
+  if (at.holds && at.alone) return { due: null, summary: null };
+  return { due: found2, summary: found2.summary };
+}
+function lintStep(store, consumer, at, seenUpTo2, boundary = {}) {
   const { worktreeId } = consumer;
   const prior = readTold(store.meta, consumer);
   const mark = prior ?? NO_MARK;
@@ -7299,9 +7381,16 @@ function lintStep(store, consumer, at, seenUpTo2) {
     at
   });
   let all = null;
-  const due = summaryOf(store, consumer, keying, mark, () => all ??= listed2({}));
+  const found2 = summaryOf(store, consumer, keying, mark, () => all ??= listed2({}));
   const told = plan.entries.slice(0, LINT_LISTED_MAX);
   const notices = noticesOf(store, worktreeId);
+  const reasons = newReasons(reasonsOf(store, worktreeId), notices, mark);
+  const { due, summary } = cleanRule(found2, {
+    failed: [...view.values()].some((v) => v.outcome === "fail"),
+    alone: plan.entries.length === 0 && Object.keys(reasons).length === 0,
+    holds: boundary.stop === true && boundary.ride !== true
+  });
+  if (found2 !== null && due === null) return { news: null, untold: plan.entries, ack: null };
   const next = {
     transition: lastId,
     keying: due?.seq ?? mark.keying,
@@ -7311,9 +7400,8 @@ function lintStep(store, consumer, at, seenUpTo2) {
   const writes = writesOf(plan, told, due === null ? null : all ?? [], at);
   const changed = due !== null || writes.length + plan.removals.length > 0 || !sameMark(mark, next);
   const reseed = due !== null;
-  const reasons = newReasons(reasonsOf(store, worktreeId), notices, mark);
   return {
-    news: newsOf(plan, told, due?.summary ?? null, reasons),
+    news: newsOf(plan, told, summary, reasons),
     untold: plan.entries,
     ack: changed ? { prior, reseed, writes, removals: reseed ? [] : plan.removals, mark: next } : null
   };
@@ -7378,13 +7466,16 @@ function registerLint(source, consumer, at) {
   if (read4.closed === "unreadable") return { v: 1, failing: 0, stale: 0, unreadable: read4.reason };
   return void 0;
 }
-function readLintNews(source, consumer, at, since) {
+function readLintNews(source, consumer, at, since, boundary = {}) {
   return readOrNull(
-    withLint(source, ({ store }) => store.read(() => lintStep(store, consumer, at, since())))
+    withLint(
+      source,
+      ({ store }) => store.read(() => lintStep(store, consumer, at, since(), boundary))
+    )
   );
 }
 function acknowledgeLint(source, consumer, ack) {
-  withLint(source, ({ store }) => apply(store, consumer, ack));
+  withLint(forAck(source), ({ store }) => apply(store, consumer, ack));
 }
 
 // src/core/presence/once.ts
@@ -7397,7 +7488,7 @@ function once(read4) {
 }
 
 // src/core/state/fingerprint.ts
-import { realpathSync as realpathSync3 } from "node:fs";
+import { realpathSync as realpathSync4 } from "node:fs";
 import { tmpdir } from "node:os";
 import { stripVTControlCharacters } from "node:util";
 var SUMMARY_MAX_CHARS = 300;
@@ -7440,7 +7531,7 @@ function tempRoots() {
   if (cachedRoots?.dir === dir) return cachedRoots;
   let real = dir;
   try {
-    real = realpathSync3(dir);
+    real = realpathSync4(dir);
   } catch {
   }
   const roots = [.../* @__PURE__ */ new Set([dir, real, "/tmp"])].filter((p) => p !== "").sort((a, b) => b.length - a.length);
@@ -7877,9 +7968,6 @@ function untoldBornAfter(store, consumer, mark) {
   ).map(toKnownState);
 }
 
-// src/core/types/common.ts
-var PAYLOAD_SCHEMA_VERSION = 1;
-
 // src/core/types/store-records.ts
 var CONSUMER_EXPIRY_MS = 12 * 60 * 60 * 1e3;
 var HOOK_TIMEOUT_MS = 2e3;
@@ -7887,15 +7975,15 @@ var LEAVING_GRACE_MS = 5 * HOOK_TIMEOUT_MS;
 var WAITERLESS_EXPIRY_MS = 10 * 60 * 1e3;
 
 // src/core/keys/hidden-lockfile.ts
-import { createHash as createHash5 } from "node:crypto";
-import { lstatSync as lstatSync3, readdirSync as readdirSync4, readFileSync as readFileSync8, readlinkSync } from "node:fs";
-import { isAbsolute as isAbsolute6, join as join15 } from "node:path";
+import { createHash as createHash6 } from "node:crypto";
+import { lstatSync as lstatSync4, readdirSync as readdirSync4, readFileSync as readFileSync9, readlinkSync } from "node:fs";
+import { isAbsolute as isAbsolute7, join as join16 } from "node:path";
 var HIDDEN_LOCKFILE = "node_modules/.package-lock.json";
 var PACKAGE_FOLDERS_ENCODING = "squeal-package-folders/1";
 function staleHiddenLockfile(dir, lockfile) {
   const listed2 = lockfile === null ? null : packagesIn(lockfile);
   if (listed2 === null) return "not valid JSON";
-  const lockTime = lstatSync3(join15(dir, HIDDEN_LOCKFILE)).mtimeMs;
+  const lockTime = lstatSync4(join16(dir, HIDDEN_LOCKFILE)).mtimeMs;
   const folders = packageFolders(dir, workspaces(listed2));
   const seen = new Set(folders.map((folder) => folder.path));
   const unlisted2 = folders.filter((folder) => !Object.hasOwn(listed2, folder.path)).map((folder) => folder.path);
@@ -7915,9 +8003,9 @@ function packageFoldersFingerprint(dir, lockfile) {
   const folders = packageFolders(dir, workspaces(lockfile === null ? {} : packagesIn(lockfile)));
   folders.sort((a, b) => compare(a.path, b.path));
   const entries = folders.map(
-    ({ path, link }) => link ? [path, "link", readlinkSync(join15(dir, path))] : [path, ...nameAndVersion(dir, path)]
+    ({ path, link }) => link ? [path, "link", readlinkSync(join16(dir, path))] : [path, ...nameAndVersion(dir, path)]
   );
-  return createHash5("sha256").update(JSON.stringify([PACKAGE_FOLDERS_ENCODING, entries])).digest("hex");
+  return createHash6("sha256").update(JSON.stringify([PACKAGE_FOLDERS_ENCODING, entries])).digest("hex");
 }
 function parseHiddenLockfile(content) {
   let parsed2;
@@ -7941,7 +8029,7 @@ function isInstalledFolder(path) {
   return insideInstall(path) && (path.startsWith("node_modules/") || path.includes("/node_modules/"));
 }
 function insideInstall(path) {
-  return path !== "" && !isAbsolute6(path) && path !== ".." && !path.startsWith("../");
+  return path !== "" && !isAbsolute7(path) && path !== ".." && !path.startsWith("../");
 }
 function isWorkspace(path) {
   return insideInstall(path) && !isInstalledFolder(path);
@@ -7954,15 +8042,15 @@ function packageFolders(dir, workspaceFolders) {
   const visit = (path, entry2) => {
     if (!entry2.isSymbolicLink() && !entry2.isDirectory()) return;
     const link = entry2.isSymbolicLink();
-    folders.push({ path, link, mtimeMs: lstatSync3(join15(dir, path)).mtimeMs });
+    folders.push({ path, link, mtimeMs: lstatSync4(join16(dir, path)).mtimeMs });
     if (!link) walk(`${path}/node_modules`);
   };
   const walk = (modules) => {
-    for (const entry2 of entriesOf(join15(dir, modules))) {
+    for (const entry2 of entriesOf(join16(dir, modules))) {
       if (entry2.name.startsWith(".")) continue;
       const path = `${modules}/${entry2.name}`;
       if (entry2.name.startsWith("@") && entry2.isDirectory()) {
-        for (const child of entriesOf(join15(dir, path))) visit(`${path}/${child.name}`, child);
+        for (const child of entriesOf(join16(dir, path))) visit(`${path}/${child.name}`, child);
       } else {
         visit(path, entry2);
       }
@@ -7982,7 +8070,7 @@ function entriesOf(path) {
 }
 function nameAndVersion(dir, path) {
   try {
-    const manifest = JSON.parse(readFileSync8(join15(dir, path, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync9(join16(dir, path, "package.json"), "utf8"));
     if (!isRecord(manifest)) return [null, null];
     return [manifest.name ?? null, manifest.version ?? null];
   } catch {
@@ -7995,11 +8083,11 @@ function example(paths) {
 }
 
 // src/core/keys/packages.ts
-import { join as join17, posix as posix6 } from "node:path";
+import { join as join18, posix as posix6 } from "node:path";
 
 // src/core/keys/package-scans.ts
-import { readdirSync as readdirSync5, readFileSync as readFileSync9 } from "node:fs";
-import { join as join16 } from "node:path";
+import { readdirSync as readdirSync5, readFileSync as readFileSync10 } from "node:fs";
+import { join as join17 } from "node:path";
 var NOT_RUNTIME = [
   /\.d\.[cm]?ts(?:\.map)?$/,
   /^package\.json$/,
@@ -8042,7 +8130,7 @@ function hasRuntimeFile(dir) {
   if (entries === null) return true;
   return entries.some((entry2) => {
     if (entry2.name === "node_modules") return false;
-    if (entry2.isDirectory()) return hasRuntimeFile(join16(dir, entry2.name));
+    if (entry2.isDirectory()) return hasRuntimeFile(join17(dir, entry2.name));
     return !NOT_RUNTIME.some((pattern) => pattern.test(entry2.name));
   });
 }
@@ -8051,11 +8139,11 @@ function referencesOpaque(dir) {
   if (entries === null) return true;
   return entries.some((entry2) => {
     if (entry2.name === "node_modules") return false;
-    const path = join16(dir, entry2.name);
+    const path = join17(dir, entry2.name);
     if (entry2.isDirectory()) return referencesOpaque(path);
     if (!entry2.isFile() || !CODE.test(entry2.name) || DECLARATION.test(entry2.name)) return false;
     try {
-      return OPAQUE_REFERENCE.test(readFileSync9(path, "utf8"));
+      return OPAQUE_REFERENCE.test(readFileSync10(path, "utf8"));
     } catch {
       return true;
     }
@@ -8126,7 +8214,7 @@ var InstalledGraph = class {
   opaque(identities) {
     return identities.some((identity3) => {
       const location2 = this.#locations.get(identity3);
-      return location2 !== void 0 && this.scans.opaque(this.#scanId(identity3), join17(this.dir, location2));
+      return location2 !== void 0 && this.scans.opaque(this.#scanId(identity3), join18(this.dir, location2));
     });
   }
   /** A worktree-relative directory relative to the install, or `null` when outside it. */
@@ -8164,7 +8252,7 @@ var InstalledGraph = class {
         continue;
       }
       const identity3 = identityOf(location2, entry2);
-      if (this.scans.typesOnly(this.#scanId(identity3), join17(this.dir, location2))) {
+      if (this.scans.typesOnly(this.#scanId(identity3), join18(this.dir, location2))) {
         identities.push(`${location2}@types-only`);
         continue;
       }
@@ -8226,15 +8314,15 @@ function packagesOf(content) {
 }
 
 // src/core/keys/pnpm-install.ts
-import { createHash as createHash7 } from "node:crypto";
-import { lstatSync as lstatSync4, readdirSync as readdirSync6, readFileSync as readFileSync10, readlinkSync as readlinkSync2 } from "node:fs";
-import { join as join19 } from "node:path";
+import { createHash as createHash8 } from "node:crypto";
+import { lstatSync as lstatSync5, readdirSync as readdirSync6, readFileSync as readFileSync11, readlinkSync as readlinkSync2 } from "node:fs";
+import { join as join20 } from "node:path";
 
 // src/core/keys/pnpm-graph.ts
-import { join as join18, posix as posix7 } from "node:path";
+import { join as join19, posix as posix7 } from "node:path";
 
 // src/core/keys/pnpm-lockfile.ts
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 var PNPM_VIRTUAL_STORE = "node_modules/.pnpm";
 var PNPM_LOCKFILE = `${PNPM_VIRTUAL_STORE}/lock.yaml`;
 function withoutLinkedSpecifiers(text2) {
@@ -8402,7 +8490,7 @@ function pnpmFolderName(id, max) {
   let name2 = id.replace(/[\\/:*?"<>|#]/g, "+");
   if (name2.includes("(")) name2 = name2.replace(/\)$/, "").replace(/\)\(|\(|\)/g, "_");
   if (name2.length > max || name2 !== name2.toLowerCase() && !name2.startsWith("file+")) {
-    const digest = createHash6("sha256").update(name2).digest("hex");
+    const digest = createHash7("sha256").update(name2).digest("hex");
     return `${name2.slice(0, max - 33)}_${digest.slice(0, 32)}`;
   }
   return name2;
@@ -8490,7 +8578,7 @@ var PnpmGraph = class {
     return identities.some((identity3) => {
       if (identity3.startsWith("unknown:") || identity3.startsWith("nointegrity:")) return true;
       const folder = this.#packageFolders.get(identity3);
-      return folder !== void 0 && this.scans.opaque(this.#scanId(identity3), join18(this.dir, folder));
+      return folder !== void 0 && this.scans.opaque(this.#scanId(identity3), join19(this.dir, folder));
     });
   }
   /** A worktree-relative directory relative to the install, or `null` when outside it. */
@@ -8562,7 +8650,7 @@ var PnpmGraph = class {
   /** Whether `id` is an installed snapshot whose package has no runtime file (task 001-109). */
   #typesOnly(id) {
     const base = this.#base(id);
-    return base.startsWith(`${id}#`) && this.scans.typesOnly(this.#scanId(base), join18(this.dir, this.#folderOf(id)));
+    return base.startsWith(`${id}#`) && this.scans.typesOnly(this.#scanId(base), join19(this.dir, this.#folderOf(id)));
   }
   /** The package folder of snapshot `id`, relative to the install. */
   #folderOf(id) {
@@ -8644,7 +8732,7 @@ function pnpmReading(dir, base, content, scans) {
 function layoutOf(dir) {
   let modules;
   try {
-    modules = JSON.parse(readFileSync10(join19(dir, PNPM_MODULES), "utf8"));
+    modules = JSON.parse(readFileSync11(join20(dir, PNPM_MODULES), "utf8"));
   } catch {
     return null;
   }
@@ -8653,7 +8741,7 @@ function layoutOf(dir) {
   return modules;
 }
 function stalePnpmLockfile(dir, graph) {
-  const lockTime = lstatSync4(join19(dir, PNPM_LOCKFILE)).mtimeMs;
+  const lockTime = lstatSync5(join20(dir, PNPM_LOCKFILE)).mtimeMs;
   const stale = { unlisted: [], newer: [], missing: [], installed: [] };
   checkVirtualStore(dir, graph, lockTime, stale);
   checkImporters(dir, graph, lockTime, stale);
@@ -8671,7 +8759,7 @@ function checkVirtualStore(dir, graph, lockTime, stale) {
     if (graph.skipped.has(id)) continue;
     const modules = `${PNPM_VIRTUAL_STORE}/${folder}/node_modules`;
     const path = `${modules}/${id.slice(0, id.indexOf("@", 1))}`;
-    const stat = lstatSync4(join19(dir, path), { throwIfNoEntry: false });
+    const stat = lstatSync5(join20(dir, path), { throwIfNoEntry: false });
     if (stat === void 0) stale.missing.push(path);
     else if (stat.mtimeMs > lockTime) stale.newer.push(path);
     for (const [name2, ref2] of graph.lockfile.snapshots.get(id) ?? []) {
@@ -8687,12 +8775,12 @@ function checkVirtualStore(dir, graph, lockTime, stale) {
 function checkImporters(dir, graph, lockTime, stale) {
   for (const [importer, declared] of graph.lockfile.importers) {
     const modules = importer === "." ? "node_modules" : `${importer}/node_modules`;
-    const present = new Set(namesIn(join19(dir, modules)));
+    const present = new Set(namesIn(join20(dir, modules)));
     for (const name2 of present) {
       const path = `${modules}/${name2}`;
       if (!declared.has(name2) && !(importer === "." && graph.publicHoisted.has(name2))) {
         stale.unlisted.push(path);
-      } else if (lstatSync4(join19(dir, path)).mtimeMs > lockTime) stale.newer.push(path);
+      } else if (lstatSync5(join20(dir, path)).mtimeMs > lockTime) stale.newer.push(path);
     }
     const links = new Map([...declared].map(([name2, ref2]) => [name2, childOf(name2, ref2)]));
     for (const [alias, id] of importer === "." ? graph.publicHoisted : []) {
@@ -8710,37 +8798,37 @@ function expectLink(graph, stale, path, target, there) {
   } else if (!there) stale.missing.push(path);
 }
 function exists(dir, path) {
-  return lstatSync4(join19(dir, path), { throwIfNoEntry: false }) !== void 0;
+  return lstatSync5(join20(dir, path), { throwIfNoEntry: false }) !== void 0;
 }
 function pnpmPackageFoldersFingerprint(dir, importers) {
   const roots = /* @__PURE__ */ new Set(["node_modules", `${PNPM_VIRTUAL_STORE}/node_modules`]);
   for (const importer of importers)
     roots.add(importer === "." ? "node_modules" : `${importer}/node_modules`);
-  for (const folder of entriesOf3(join19(dir, PNPM_VIRTUAL_STORE))) {
+  for (const folder of entriesOf3(join20(dir, PNPM_VIRTUAL_STORE))) {
     if (folder.isDirectory() && folder.name !== "node_modules") {
       roots.add(`${PNPM_VIRTUAL_STORE}/${folder.name}/node_modules`);
     }
   }
   const entries = [];
   const walk = (at) => {
-    for (const name2 of namesIn(join19(dir, at))) {
+    for (const name2 of namesIn(join20(dir, at))) {
       const path = `${at}/${name2}`;
-      const link = lstatSync4(join19(dir, path)).isSymbolicLink();
+      const link = lstatSync5(join20(dir, path)).isSymbolicLink();
       entries.push(
-        link ? [path, "link", readlinkSync2(join19(dir, path))] : [path, ...manifestOf(dir, path)]
+        link ? [path, "link", readlinkSync2(join20(dir, path))] : [path, ...manifestOf(dir, path)]
       );
       if (!link) walk(`${path}/node_modules`);
     }
   };
   for (const at of [...roots].sort(compare)) walk(at);
-  return createHash7("sha256").update(JSON.stringify([PACKAGE_FOLDERS_ENCODING2, entries])).digest("hex");
+  return createHash8("sha256").update(JSON.stringify([PACKAGE_FOLDERS_ENCODING2, entries])).digest("hex");
 }
 function namesIn(modules) {
   const names3 = [];
   for (const entry2 of entriesOf3(modules)) {
     if (entry2.name.startsWith(".")) continue;
     if (entry2.name.startsWith("@") && entry2.isDirectory()) {
-      for (const child of entriesOf3(join19(modules, entry2.name)))
+      for (const child of entriesOf3(join20(modules, entry2.name)))
         names3.push(`${entry2.name}/${child.name}`);
     } else names3.push(entry2.name);
   }
@@ -8755,7 +8843,7 @@ function entriesOf3(path) {
 }
 function manifestOf(dir, path) {
   try {
-    const manifest = JSON.parse(readFileSync10(join19(dir, path, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync11(join20(dir, path, "package.json"), "utf8"));
     return isRecord(manifest) ? [manifest.name ?? null, manifest.version ?? null] : [null, null];
   } catch {
     return [null, null];
@@ -9518,12 +9606,12 @@ function consumerInTurn(store, worktreeId) {
 }
 
 // src/core/slow/slot.ts
-import { existsSync as existsSync7 } from "node:fs";
-import { dirname as dirname5, isAbsolute as isAbsolute7, join as join20 } from "node:path";
-import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
+import { existsSync as existsSync8 } from "node:fs";
+import { dirname as dirname6, isAbsolute as isAbsolute8, join as join21 } from "node:path";
+import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
 
 // src/core/slow/slot-holding.ts
-import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 var RAN_FRESH_MS = 3 * 60 * 6e4;
 function holdingOf(db, pid, since) {
@@ -9551,7 +9639,7 @@ function isSlotFile(value) {
 function readRecord2(path) {
   let db;
   try {
-    db = new DatabaseSync5(immutableUrl(path), { readOnly: true });
+    db = new DatabaseSync6(immutableUrl(path), { readOnly: true });
   } catch {
     return "unreadable";
   }
@@ -9584,13 +9672,13 @@ function immutableUrl(path) {
 function heldPermits(request) {
   const { dir } = request;
   const files2 = slotFiles(request.group);
-  if (!existsSync7(dir)) return [];
+  if (!existsSync8(dir)) return [];
   checkPrivateDir(dir, request.uid ?? currentUid(), "slow slot directory");
   const held = [];
   for (let i = 0; i < Math.max(1, request.permits ?? 1); i++) {
     const file = files2.permit(i);
-    const path = join20(dir, file);
-    if (!existsSync7(path)) continue;
+    const path = join21(dir, file);
+    if (!existsSync8(path)) continue;
     let free;
     try {
       free = permitFree(path);
@@ -9607,7 +9695,7 @@ function permitRecord(path) {
   return typeof record === "string" ? { kind: record } : { kind: "holder", ...record };
 }
 function permitFree(path) {
-  const db = new DatabaseSync6(path);
+  const db = new DatabaseSync7(path);
   try {
     db.exec("PRAGMA busy_timeout = 0");
     db.exec("BEGIN EXCLUSIVE");
@@ -10470,62 +10558,6 @@ function scannedBy(store, worktreeId, startedAt) {
 // src/core/status/git-head.ts
 import { readFileSync as readFileSync12 } from "node:fs";
 import { join as join22 } from "node:path";
-
-// src/core/fs/git-layout.ts
-import { createHash as createHash8 } from "node:crypto";
-import { existsSync as existsSync8, lstatSync as lstatSync5, readFileSync as readFileSync11, realpathSync as realpathSync4 } from "node:fs";
-import { dirname as dirname6, isAbsolute as isAbsolute8, join as join21, resolve as resolve6 } from "node:path";
-var GITDIR_LINE = /^gitdir:\s*(.+?)\s*$/m;
-function findWorktreeRoot(path) {
-  let dir = resolve6(path);
-  if (existsSync8(dir)) dir = realpathSync4(dir);
-  for (; ; ) {
-    if (existsSync8(join21(dir, ".git"))) return dir;
-    const parent2 = dirname6(dir);
-    if (parent2 === dir) return null;
-    dir = parent2;
-  }
-}
-function worktreeIdFor(root) {
-  return worktreeIdOfRealPath(realpathSync4(root));
-}
-function worktreeIdOfRealPath(realPath3) {
-  return createHash8("sha256").update(realPath3).digest("hex").slice(0, 16);
-}
-function gitDirOf(root) {
-  return dotGit(root)?.gitDir ?? null;
-}
-function resolveCommonDir(root) {
-  const entry2 = dotGit(root);
-  if (entry2 === null) return null;
-  if (!entry2.isFile) return realpathSync4(entry2.gitDir);
-  const { gitDir } = entry2;
-  if (lstatOrNull(gitDir) === null) return null;
-  const commondirFile = join21(gitDir, "commondir");
-  if (lstatOrNull(commondirFile) === null) return realpathSync4(gitDir);
-  const commondir = readFileSync11(commondirFile, "utf8").trim();
-  const common = isAbsolute8(commondir) ? commondir : resolve6(gitDir, commondir);
-  return lstatOrNull(common) === null ? null : realpathSync4(common);
-}
-function lstatOrNull(path) {
-  try {
-    return lstatSync5(path);
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-}
-function dotGit(root) {
-  const path = join21(root, ".git");
-  const stat = lstatOrNull(path);
-  if (stat === null) return null;
-  if (stat.isDirectory()) return { gitDir: path, isFile: false };
-  if (!stat.isFile()) return null;
-  const match = GITDIR_LINE.exec(readFileSync11(path, "utf8"));
-  return match?.[1] ? { gitDir: resolve6(root, match[1]), isFile: true } : null;
-}
-
-// src/core/status/git-head.ts
 var SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 var MAX_REF_DEPTH = 5;
 function readGitHead(root) {
@@ -11743,7 +11775,7 @@ import { existsSync as existsSync9, readFileSync as readFileSync14, statSync as 
 // src/core/daemon/lock.ts
 import { mkdirSync as mkdirSync7 } from "node:fs";
 import { dirname as dirname7 } from "node:path";
-import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 
 // src/core/daemon/test-pause.ts
 import { channel } from "node:diagnostics_channel";
@@ -11765,7 +11797,7 @@ function acquireDaemonLock(path) {
 }
 function lockDatabase(path) {
   mkdirSync7(dirname7(path), { recursive: true });
-  const db = new DatabaseSync7(path);
+  const db = new DatabaseSync8(path);
   try {
     db.exec("PRAGMA busy_timeout = 0");
     db.exec("PRAGMA locking_mode = EXCLUSIVE");
@@ -13448,7 +13480,7 @@ function lateParts(lateness) {
 import { createHash as createHash9 } from "node:crypto";
 import { existsSync as existsSync10, mkdirSync as mkdirSync8, rmSync as rmSync5 } from "node:fs";
 import { join as join24 } from "node:path";
-import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync9 } from "node:sqlite";
 function waiterLockPath(locksDir, consumer) {
   const id = createHash9("sha256").update(JSON.stringify([consumer.worktreeId, consumer.sessionId, consumer.agentId])).digest("hex").slice(0, 16);
   return join24(locksDir, `waiter-${id}.sqlite`);
@@ -13476,7 +13508,7 @@ function removeWaiterLock(locksDir, consumer) {
   }
 }
 function lock(path) {
-  const db = new DatabaseSync8(path);
+  const db = new DatabaseSync9(path);
   try {
     db.exec("PRAGMA busy_timeout = 0");
     db.exec("PRAGMA locking_mode = EXCLUSIVE");
@@ -13799,7 +13831,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.742";
+  if (true) return "0.1.743";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -15369,7 +15401,8 @@ function createDelivery(store, options) {
       const gated = lit === null ? NOTHING_GATED : tellGated(lit, { transitions: delta2.entries.length > 0 });
       const tests2 = delta2.entries.length > 0 || gated.told;
       const seen = () => codeSeenUpTo(store, consumer);
-      lintRead.read = liveness ? readLintNews(options.lint, consumer, at, seen) : null;
+      const news = lit === null ? NO_NEWS : readNews(lit);
+      lintRead.read = liveness ? readLintNews(options.lint, consumer, at, seen, { stop, ride: tests2 || news.any }) : null;
       const lint2 = lintRead.read?.news ?? null;
       const changes = liveness && (tests2 || lint2 !== null || !stop);
       const code = tellCode(options.code, consumer, at, seen, {
@@ -15379,7 +15412,6 @@ function createDelivery(store, options) {
         loaders: () => loaderCounts(store, consumer.worktreeId),
         holds: hold.code
       });
-      const news = lit === null ? NO_NEWS : readNews(lit);
       const any = tests2 || code !== null || lint2 !== null || news.any;
       const live = once(
         () => withTold(
@@ -15794,11 +15826,6 @@ function openSentStore(commonDir, options) {
   const acquire = () => sender?.acquire() ?? Promise.resolve(false);
   return { store, connection, write: (work) => connection.unit(work, acquire) };
 }
-
-// src/core/status/open.ts
-import { DatabaseSync as DatabaseSync9 } from "node:sqlite";
-var STATUS_BUSY_TIMEOUT_MS = 1e3;
-var SLEEP = new Int32Array(new SharedArrayBuffer(4));
 
 // src/core/types/delivery.ts
 var MAIN_AGENT = "main";

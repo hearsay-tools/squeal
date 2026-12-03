@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.742";
+  if (true) return "0.1.743";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -27555,6 +27555,202 @@ var init_snapshot = __esm({
   }
 });
 
+// src/core/status/call-timing.ts
+function beginCallTiming(clock = () => performance.now()) {
+  running = {
+    clock,
+    first: null,
+    lastEnd: null,
+    storeOpen: 0,
+    busyRetries: 0,
+    busyAttempts: 0,
+    syncSettle: 0,
+    reads: 0,
+    readCount: 0
+  };
+}
+function callClock() {
+  return running === null ? null : running.clock();
+}
+function noteReadStart(at2) {
+  if (running === null || at2 === null) return;
+  running.first ??= at2;
+  if (running.lastEnd !== null) running.syncSettle += Math.max(0, at2 - running.lastEnd);
+}
+function notePhase(phase, ms2) {
+  if (running === null) return;
+  running[phase] += Math.max(0, ms2);
+  if (phase === "busyRetries") running.busyAttempts++;
+  if (phase === "reads") running.readCount++;
+}
+function noteReadEnd() {
+  if (running !== null) running.lastEnd = running.clock();
+}
+function endCallTiming() {
+  const r = running;
+  running = null;
+  if (r === null) return null;
+  const total = r.clock();
+  const start2 = r.first ?? total;
+  return {
+    start: Math.round(start2),
+    storeOpen: Math.round(r.storeOpen),
+    busyRetries: Math.round(r.busyRetries),
+    busyAttempts: r.busyAttempts,
+    syncSettle: Math.round(r.syncSettle),
+    reads: Math.round(r.reads),
+    readCount: r.readCount,
+    render: Math.round(total - (r.lastEnd ?? start2)),
+    total: Math.round(total)
+  };
+}
+function callTimingText(t) {
+  return `start ${t.start} ms, store open ${t.storeOpen} ms, busy retries ${t.busyRetries} ms (${t.busyAttempts}), sync settle ${t.syncSettle} ms, reads ${t.reads} ms (${t.readCount}), render ${t.render} ms`;
+}
+var SLOW_CALL_MS, running;
+var init_call_timing = __esm({
+  "src/core/status/call-timing.ts"() {
+    "use strict";
+    SLOW_CALL_MS = 5e3;
+    running = null;
+  }
+});
+
+// src/core/status/open.ts
+import { existsSync as existsSync12 } from "node:fs";
+import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+function unavailable(reason3, detail2) {
+  return {
+    schemaVersion: PAYLOAD_SCHEMA_VERSION,
+    available: false,
+    reason: reason3,
+    message: `status unavailable, ${detail2}`
+  };
+}
+function withStatusStore(cwd, options, fn) {
+  const root = findWorktreeRoot(cwd);
+  const commonDir = root === null ? null : resolveCommonDir(root);
+  if (root === null || commonDir === null) {
+    return unavailable("no-store", `${cwd} is not inside a git worktree`);
+  }
+  const busyTimeoutMs = options.busyTimeoutMs ?? STATUS_BUSY_TIMEOUT_MS;
+  const retryMs = options.busyRetryMs ?? busyTimeoutMs;
+  const started2 = Date.now();
+  noteReadStart(callClock());
+  try {
+    for (; ; ) {
+      const left = retryMs - (Date.now() - started2);
+      const attemptMs = retryMs > 0 ? Math.max(1, Math.min(busyTimeoutMs, left)) : busyTimeoutMs;
+      const attempt2 = callClock();
+      const read8 = readOnce(root, commonDir, attemptMs, fn);
+      if (read8 !== BUSY) return read8;
+      const waited = Date.now() - started2;
+      if (waited < retryMs) {
+        Atomics.wait(SLEEP, 0, 0, Math.min(BUSY_RETRY_PAUSE_MS, retryMs - waited));
+      }
+      notePhase("busyRetries", (callClock() ?? 0) - (attempt2 ?? 0));
+      if (waited >= retryMs) {
+        return unavailable(
+          "timeout",
+          `store busy, waited ${waited} ms: another process holds the store's lock; run the command again once it is released`
+        );
+      }
+    }
+  } finally {
+    noteReadEnd();
+  }
+}
+function readOnce(root, commonDir, busyTimeoutMs, fn) {
+  let store;
+  try {
+    const opening = callClock();
+    const opened4 = openReadOnly2(commonDir, busyTimeoutMs);
+    notePhase("storeOpen", (callClock() ?? 0) - (opening ?? 0));
+    if ("reason" in opened4) {
+      switch (opened4.reason) {
+        case "missing":
+          return unavailable("no-store", `no Squeal store at ${storePaths(commonDir).database}`);
+        case "newer-schema":
+          return unavailable(
+            "store-newer",
+            `store version newer than this Squeal (store ${opened4.found}, supported ${opened4.supported})`
+          );
+        case "older-schema":
+          return unavailable(
+            "store-unreadable",
+            `store schema ${opened4.found} is older than supported ${opened4.supported}; start a daemon to migrate it`
+          );
+        case "corrupt":
+          return unavailable(
+            "store-unreadable",
+            `store at ${storePaths(commonDir).database} is corrupt`
+          );
+      }
+    }
+    store = opened4;
+    const context2 = { store, root, commonDir };
+    const reading = callClock();
+    const read8 = readTransaction(store, () => fn(context2));
+    notePhase("reads", (callClock() ?? 0) - (reading ?? 0));
+    return read8;
+  } catch (error) {
+    if (isBusy(error)) return BUSY;
+    return unavailable("store-unreadable", `store unreadable: ${String(error)}`);
+  } finally {
+    store?.close();
+  }
+}
+function openReadOnly2(commonDir, busyTimeoutMs) {
+  const paths = storePaths(commonDir);
+  if (!existsSync12(paths.database)) return { reason: "missing" };
+  let db;
+  try {
+    db = new DatabaseSync7(paths.database, { readOnly: true });
+    db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
+    const found4 = userVersion(db);
+    if (found4 !== SCHEMA_VERSION) {
+      const handle3 = db;
+      db = void 0;
+      handle3.close();
+      if (found4 > SCHEMA_VERSION) {
+        return { reason: "newer-schema", found: found4, supported: SCHEMA_VERSION };
+      }
+      return { reason: "older-schema", found: found4, supported: SCHEMA_VERSION };
+    }
+    const handle2 = db;
+    db = void 0;
+    return createStore(new Connection(handle2), found4, paths);
+  } catch (error) {
+    if (db !== void 0) {
+      try {
+        db.close();
+      } catch {
+      }
+    }
+    if (isCorruption(error)) return { reason: "corrupt", movedTo: null };
+    throw error;
+  }
+}
+var STATUS_BUSY_TIMEOUT_MS, CLI_READ_RETRY_MS, BUSY_RETRY_PAUSE_MS, BUSY, SLEEP;
+var init_open3 = __esm({
+  "src/core/status/open.ts"() {
+    "use strict";
+    init_git_layout();
+    init_connection();
+    init_open();
+    init_paths();
+    init_schema();
+    init_store2();
+    init_common();
+    init_call_timing();
+    STATUS_BUSY_TIMEOUT_MS = 1e3;
+    CLI_READ_RETRY_MS = 5e3;
+    BUSY_RETRY_PAUSE_MS = 50;
+    BUSY = /* @__PURE__ */ Symbol("busy");
+    SLEEP = new Int32Array(new SharedArrayBuffer(4));
+  }
+});
+
 // src/core/lint/store/schema.ts
 var V13, LINT_MIGRATIONS, LINT_SCHEMA_VERSION;
 var init_schema3 = __esm({
@@ -27987,9 +28183,9 @@ var init_store5 = __esm({
 });
 
 // src/core/lint/store/open.ts
-import { existsSync as existsSync12, mkdirSync as mkdirSync7 } from "node:fs";
+import { existsSync as existsSync13, mkdirSync as mkdirSync7 } from "node:fs";
 import { join as join38 } from "node:path";
-import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 function lintStorePath(commonDir) {
   return join38(storePaths(commonDir).dir, "lint.sqlite");
 }
@@ -27999,7 +28195,7 @@ function isLintStoreOpenFailure(value) {
 function openLintStore(commonDir, policy, options = {}) {
   if (!policy.lint.enabled) return { reason: "off" };
   const path = lintStorePath(commonDir);
-  if (!existsSync12(path)) {
+  if (!existsSync13(path)) {
     if (options.create === false) return { reason: "missing" };
     mkdirSync7(storePaths(commonDir).dir, { recursive: true });
   }
@@ -28009,7 +28205,7 @@ function openLintStore(commonDir, policy, options = {}) {
   }
   let db;
   try {
-    db = new DatabaseSync7(path);
+    db = new DatabaseSync8(path);
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
     const found4 = userVersion(db);
     if (found4 > LINT_SCHEMA_VERSION) {
@@ -28031,7 +28227,7 @@ function openLintStore(commonDir, policy, options = {}) {
     throw error;
   }
 }
-var init_open3 = __esm({
+var init_open4 = __esm({
   "src/core/lint/store/open.ts"() {
     "use strict";
     init_connection();
@@ -28077,6 +28273,11 @@ function lintStoreSource(commonDir, root, { busyTimeoutMs } = {}) {
     open() {
       const lint2 = policy();
       return lint2 === null ? null : openForReading(commonDir, lint2, busyTimeoutMs);
+    },
+    openForAck() {
+      const lint2 = policy();
+      const ackMs = busyTimeoutMs === void 0 ? void 0 : Math.max(busyTimeoutMs, STATUS_BUSY_TIMEOUT_MS);
+      return lint2 === null ? null : openForReading(commonDir, lint2, ackMs);
     }
   };
 }
@@ -28100,6 +28301,7 @@ var init_source2 = __esm({
     "use strict";
     init_policy2();
     init_open3();
+    init_open4();
     readOrNull = (read8) => "read" in read8 ? read8.read : null;
   }
 });
@@ -61289,7 +61491,7 @@ function message(error) {
   return error instanceof Error ? error.message : String(error);
 }
 var DAEMON_BUSY_TIMEOUT_MS, DAEMON_START_BUSY_TIMEOUT_MS, OPEN_ATTEMPTS;
-var init_open4 = __esm({
+var init_open5 = __esm({
   "src/core/daemon/open.ts"() {
     "use strict";
     init_git();
@@ -87230,7 +87432,7 @@ var init_containers = __esm({
     init_runner_kinds();
     init_container_guard();
     init_low_priority();
-    init_open4();
+    init_open5();
   }
 });
 
@@ -92127,7 +92329,7 @@ var init_remote2 = __esm({
     init_notes();
     init_summary();
     init_remote_status();
-    init_open4();
+    init_open5();
   }
 });
 
@@ -92362,7 +92564,7 @@ var init_vitest2 = __esm({
     init_optimizer_note();
     init_runner();
     init_host_idle();
-    init_open4();
+    init_open5();
     init_runner2();
     init_scratch();
     init_slow_instance();
@@ -100359,7 +100561,8 @@ async function runLintPass(options, state) {
   const scope3 = lintScope(worktreeId, tool);
   const { source: source2, blobOf: blobOf4 } = onePass(options.source);
   const latest = source2.latestRevision();
-  const since = readCursor2(store.meta, scope3)?.revision ?? latest;
+  const cursor = readCursor2(store.meta, scope3);
+  const since = cursor?.revision ?? latest;
   const changed2 = (after3) => after3 >= latest ? [] : source2.changedPaths(after3, latest);
   const listing = {
     blobOf: blobOf4,
@@ -100370,7 +100573,7 @@ async function runLintPass(options, state) {
       return (path) => blobOf4(path) !== null && holdsBlob(path, extensions2);
     }
   };
-  const ready2 = await session2.ready(changed2, since, latest, listing);
+  const ready2 = await session2.ready(changed2, since, latest, listing, seedOf(store, scope3, cursor));
   writeOff(store.meta, scope3, "off" in ready2 ? ready2.off : null, tool);
   if ("off" in ready2) return { wakeAt: null, grew: false };
   for (const path of ready2.feed) state.feed.add(path);
@@ -100415,6 +100618,10 @@ async function runLintPass(options, state) {
     options.onPass?.(reportOf(latest, keyed, parts3));
   }
   return { wakeAt: wakeOf(parts3, hold, now()), grew: parts3.grew };
+}
+function seedOf(store, scope3, cursor) {
+  const inputs2 = readInputs(store.meta, scope3);
+  return inputs2 !== null && inputs2.environment === cursor?.environment ? inputs2.files : null;
 }
 function wakeOf(parts3, hold, now) {
   if (parts3.spoiled) return now + MOVING_RECHECK_MS;
@@ -100520,6 +100727,8 @@ var init_session = __esm({
       #settled = /* @__PURE__ */ new Map();
       /** Closure paths a lint call of this thread read first (row 017-29). */
       #readByLint = /* @__PURE__ */ new Set();
+      /** The cursor's closure joined at an open while its inputs stand (row 017-31); a config or thread refresh drops it. */
+      #seeded = /* @__PURE__ */ new Set();
       /** Why it is off, or `null`. */
       get off() {
         return this.#off?.reason ?? null;
@@ -100531,16 +100740,43 @@ var init_session = __esm({
        * (`Unlisted`), each path the worker holds is compared with the pass's
        * blob (P1), and the refresh the disagreements and the revisions' paths
        * call for runs (`refreshOf`). Each refresh may bring new inputs or race
-       * an edit: they are compared again, up to `ROUNDS` refreshes.
+       * an edit: they are compared again, up to `ROUNDS` refreshes. `recorded`
+       * is the cursor's inputs record, seeded into a new provider (`#seed`).
        */
-      async ready(changed2, since, latest, listing) {
+      async ready(changed2, since, latest, listing, recorded2 = null) {
         this.#listing = listing;
         if (this.#off !== null && !changed2(this.#off.revision).some((p) => mayTurnOn(p, this.tool))) {
           return { off: this.#off.reason };
         }
         if (this.#provider !== null) return this.#settle(changed2(since), latest);
         const off = await this.#open(latest);
-        return off ?? this.#settle([], latest);
+        if (off !== null) return off;
+        if (recorded2 !== null) this.#seed(recorded2, changed2(since));
+        return this.#settle([], latest);
+      }
+      /**
+       * Row 017-31 (Option P): a new provider's thread has read none of the
+       * inputs lint calls read lazily, so its closure lacks them and the
+       * environment moves at every restart. While no config or install path
+       * changed since the cursor and every input its keys hold is at the bytes
+       * they hold, the cursor's closure joins the snapshot: the keys equal the
+       * cursor's. A key that holds an input its lint did not read is
+       * conservative. The joined paths are not `readByLint`: no lint call of
+       * this thread read them.
+       */
+      #seed(recorded2, revised) {
+        const snapshot3 = this.#snapshot;
+        const isConfig = isConfigOf(this.tool);
+        if (revised.some((p) => isConfig(p) || isInstall(p))) return;
+        const listed15 = (path) => this.#listing.blobOf(path) !== null;
+        this.unlisted.read(
+          recorded2.map(([path]) => path),
+          listed15
+        );
+        if (recorded2.some(([path, blob]) => this.blobOf(path) !== blob)) return;
+        const configs = new Set(snapshot3.declaration.configFiles);
+        for (const [path] of recorded2) if (!configs.has(path)) this.#seeded.add(path);
+        this.#snapshot = this.#extend(snapshot3);
       }
       /** The compares and refreshes of `ready`, from the revisions' `paths`. */
       async #settle(revised, latest) {
@@ -100655,6 +100891,7 @@ var init_session = __esm({
         this.#stuck.clear();
         this.#settled.clear();
         this.#readByLint.clear();
+        this.#seeded.clear();
         this.#lastMoving = null;
         const opened4 = await provider.open(this.format);
         if ("off" in opened4) return this.turnOff(opened4.off, latest);
@@ -100665,14 +100902,15 @@ var init_session = __esm({
         const provider = this.#provider;
         const snapshot3 = await provider.refresh(level);
         if ("off" in snapshot3) return this.turnOff(snapshot3.off, latest);
-        this.#snapshot = this.#extend(snapshot3);
+        if (level !== "none") this.#seeded.clear();
         if (level === "thread") this.#readByLint.clear();
+        this.#snapshot = this.#extend(snapshot3);
         if (opened4 || level === "thread") this.#installed = await this.installed();
         return null;
       }
-      /** `snapshot` with the files the worker used that no key holds in its closure (P3). */
+      /** `snapshot` with the files the worker used that no key holds, and the seeded ones, in its closure (P3). */
       #extend(snapshot3) {
-        const joined2 = readClosure(snapshot3, this.#listing.segment());
+        const joined2 = [...readClosure(snapshot3, this.#listing.segment()), ...this.#seeded];
         if (joined2.length === 0) return snapshot3;
         return { ...snapshot3, closure: [.../* @__PURE__ */ new Set([...snapshot3.closure, ...joined2])].sort() };
       }
@@ -100938,7 +101176,7 @@ var init_pass3 = __esm({
     init_mark();
     init_open();
     init_paths();
-    init_open3();
+    init_open4();
     init_records3();
     init_run5();
     init_session();
@@ -105960,190 +106198,8 @@ function upper(outcome2) {
   return outcome2.toUpperCase();
 }
 
-// src/core/status/open.ts
-init_git_layout();
-init_connection();
-init_open();
-init_paths();
-init_schema();
-init_store2();
-init_common();
-import { existsSync as existsSync13 } from "node:fs";
-import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
-
-// src/core/status/call-timing.ts
-var SLOW_CALL_MS = 5e3;
-var running = null;
-function beginCallTiming(clock = () => performance.now()) {
-  running = {
-    clock,
-    first: null,
-    lastEnd: null,
-    storeOpen: 0,
-    busyRetries: 0,
-    busyAttempts: 0,
-    syncSettle: 0,
-    reads: 0,
-    readCount: 0
-  };
-}
-function callClock() {
-  return running === null ? null : running.clock();
-}
-function noteReadStart(at2) {
-  if (running === null || at2 === null) return;
-  running.first ??= at2;
-  if (running.lastEnd !== null) running.syncSettle += Math.max(0, at2 - running.lastEnd);
-}
-function notePhase(phase, ms2) {
-  if (running === null) return;
-  running[phase] += Math.max(0, ms2);
-  if (phase === "busyRetries") running.busyAttempts++;
-  if (phase === "reads") running.readCount++;
-}
-function noteReadEnd() {
-  if (running !== null) running.lastEnd = running.clock();
-}
-function endCallTiming() {
-  const r = running;
-  running = null;
-  if (r === null) return null;
-  const total = r.clock();
-  const start2 = r.first ?? total;
-  return {
-    start: Math.round(start2),
-    storeOpen: Math.round(r.storeOpen),
-    busyRetries: Math.round(r.busyRetries),
-    busyAttempts: r.busyAttempts,
-    syncSettle: Math.round(r.syncSettle),
-    reads: Math.round(r.reads),
-    readCount: r.readCount,
-    render: Math.round(total - (r.lastEnd ?? start2)),
-    total: Math.round(total)
-  };
-}
-function callTimingText(t) {
-  return `start ${t.start} ms, store open ${t.storeOpen} ms, busy retries ${t.busyRetries} ms (${t.busyAttempts}), sync settle ${t.syncSettle} ms, reads ${t.reads} ms (${t.readCount}), render ${t.render} ms`;
-}
-
-// src/core/status/open.ts
-var STATUS_BUSY_TIMEOUT_MS = 1e3;
-var CLI_READ_RETRY_MS = 5e3;
-var BUSY_RETRY_PAUSE_MS = 50;
-function unavailable(reason3, detail2) {
-  return {
-    schemaVersion: PAYLOAD_SCHEMA_VERSION,
-    available: false,
-    reason: reason3,
-    message: `status unavailable, ${detail2}`
-  };
-}
-function withStatusStore(cwd, options, fn) {
-  const root = findWorktreeRoot(cwd);
-  const commonDir = root === null ? null : resolveCommonDir(root);
-  if (root === null || commonDir === null) {
-    return unavailable("no-store", `${cwd} is not inside a git worktree`);
-  }
-  const busyTimeoutMs = options.busyTimeoutMs ?? STATUS_BUSY_TIMEOUT_MS;
-  const retryMs = options.busyRetryMs ?? busyTimeoutMs;
-  const started2 = Date.now();
-  noteReadStart(callClock());
-  try {
-    for (; ; ) {
-      const left = retryMs - (Date.now() - started2);
-      const attemptMs = retryMs > 0 ? Math.max(1, Math.min(busyTimeoutMs, left)) : busyTimeoutMs;
-      const attempt2 = callClock();
-      const read8 = readOnce(root, commonDir, attemptMs, fn);
-      if (read8 !== BUSY) return read8;
-      const waited = Date.now() - started2;
-      if (waited < retryMs) {
-        Atomics.wait(SLEEP, 0, 0, Math.min(BUSY_RETRY_PAUSE_MS, retryMs - waited));
-      }
-      notePhase("busyRetries", (callClock() ?? 0) - (attempt2 ?? 0));
-      if (waited >= retryMs) {
-        return unavailable(
-          "timeout",
-          `store busy, waited ${waited} ms: another process holds the store's lock; run the command again once it is released`
-        );
-      }
-    }
-  } finally {
-    noteReadEnd();
-  }
-}
-var BUSY = /* @__PURE__ */ Symbol("busy");
-var SLEEP = new Int32Array(new SharedArrayBuffer(4));
-function readOnce(root, commonDir, busyTimeoutMs, fn) {
-  let store;
-  try {
-    const opening = callClock();
-    const opened4 = openReadOnly2(commonDir, busyTimeoutMs);
-    notePhase("storeOpen", (callClock() ?? 0) - (opening ?? 0));
-    if ("reason" in opened4) {
-      switch (opened4.reason) {
-        case "missing":
-          return unavailable("no-store", `no Squeal store at ${storePaths(commonDir).database}`);
-        case "newer-schema":
-          return unavailable(
-            "store-newer",
-            `store version newer than this Squeal (store ${opened4.found}, supported ${opened4.supported})`
-          );
-        case "older-schema":
-          return unavailable(
-            "store-unreadable",
-            `store schema ${opened4.found} is older than supported ${opened4.supported}; start a daemon to migrate it`
-          );
-        case "corrupt":
-          return unavailable(
-            "store-unreadable",
-            `store at ${storePaths(commonDir).database} is corrupt`
-          );
-      }
-    }
-    store = opened4;
-    const context2 = { store, root, commonDir };
-    const reading = callClock();
-    const read8 = readTransaction(store, () => fn(context2));
-    notePhase("reads", (callClock() ?? 0) - (reading ?? 0));
-    return read8;
-  } catch (error) {
-    if (isBusy(error)) return BUSY;
-    return unavailable("store-unreadable", `store unreadable: ${String(error)}`);
-  } finally {
-    store?.close();
-  }
-}
-function openReadOnly2(commonDir, busyTimeoutMs) {
-  const paths = storePaths(commonDir);
-  if (!existsSync13(paths.database)) return { reason: "missing" };
-  let db;
-  try {
-    db = new DatabaseSync8(paths.database, { readOnly: true });
-    db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
-    const found4 = userVersion(db);
-    if (found4 !== SCHEMA_VERSION) {
-      const handle3 = db;
-      db = void 0;
-      handle3.close();
-      if (found4 > SCHEMA_VERSION) {
-        return { reason: "newer-schema", found: found4, supported: SCHEMA_VERSION };
-      }
-      return { reason: "older-schema", found: found4, supported: SCHEMA_VERSION };
-    }
-    const handle2 = db;
-    db = void 0;
-    return createStore(new Connection(handle2), found4, paths);
-  } catch (error) {
-    if (db !== void 0) {
-      try {
-        db.close();
-      } catch {
-      }
-    }
-    if (isCorruption(error)) return { reason: "corrupt", movedTo: null };
-    throw error;
-  }
-}
+// src/cli/main.ts
+init_open3();
 
 // src/core/status/snapshot.ts
 init_policy2();
@@ -106638,6 +106694,9 @@ function environmentOf(store, worktreeId, files6) {
   const only2 = gaps.every((g2) => g2.onlyNode);
   return { environmentDifferences: named5, node: { exported: theirNode, here, only: only2 } };
 }
+
+// src/core/status/snapshot.ts
+init_open3();
 
 // src/core/status/outstanding.ts
 init_policy2();
@@ -107507,6 +107566,7 @@ init_shown_result();
 init_imports();
 init_paths();
 init_common();
+init_open3();
 
 // src/core/status/replaced-failures.ts
 init_derive();
@@ -107932,6 +107992,7 @@ function importSourcesOf(store) {
 
 // src/cli/antigravity/status.ts
 init_git_layout();
+init_open3();
 
 // src/cli/antigravity/install.ts
 import { spawnSync } from "node:child_process";
@@ -107940,9 +108001,10 @@ import { delimiter as delimiter3, join as join44 } from "node:path";
 
 // src/cli/pi/status.ts
 init_git_layout();
+init_open3();
+init_text();
 import { existsSync as existsSync16, readFileSync as readFileSync28 } from "node:fs";
 import { dirname as dirname20, join as join43 } from "node:path";
-init_text();
 var INSTALL_SH_COMMAND = "curl -fsSL https://github.com/hearsay-tools/squeal/releases/latest/download/install.sh | sh";
 function piCliCommand(cli, node2 = process.execPath) {
   return `${shellWord(node2)} --disable-warning=ExperimentalWarning ${shellWord(cli)}`;
@@ -108063,6 +108125,7 @@ init_reverse_index();
 init_slow();
 init_derive();
 init_file_class();
+init_open3();
 init_store2();
 
 // src/harness/shared/not-covered.ts
@@ -109098,6 +109161,7 @@ function codexCommand(env, bundleCli) {
 
 // src/cli/opencode/status.ts
 init_git_layout();
+init_open3();
 init_text();
 init_host();
 function opencodeCliCommand(cli, node2 = process.execPath) {
@@ -113717,6 +113781,9 @@ function fileLine(file, base) {
   return `${head2}: ${file.outcome}: ${file.reason ?? "no reason recorded"}`;
 }
 
+// src/cli/wait/wait.ts
+init_open3();
+
 // src/cli/status-sync.ts
 import { setTimeout as sleep8 } from "node:timers/promises";
 
@@ -115784,6 +115851,7 @@ init_stat_cache();
 init_heartbeat();
 init_revision_commit();
 init_git_head();
+init_open3();
 init_text();
 var STALE_GIT_TIMEOUT_MS = 1e3;
 var REPOSITORY_VARIABLES2 = [
@@ -116234,6 +116302,7 @@ init_connection();
 // src/cli/wait/presence.ts
 init_git_layout();
 init_heartbeat();
+init_open3();
 function readBound(deadline, now) {
   const left = deadline - now();
   const final = left <= 0;
@@ -116651,6 +116720,7 @@ init_open();
 
 // src/cli/wait/covered.ts
 init_reverse_index();
+init_open3();
 init_covered_files();
 
 // src/cli/run-lanes.ts
@@ -116877,6 +116947,7 @@ init_git_layout();
 init_reverse_index();
 init_heartbeat();
 init_load();
+init_open3();
 import { setTimeout as sleep10 } from "node:timers/promises";
 var ROW2 = STATUS_WAITS.snapshot;
 async function namedSnapshot(cwd, paths, options) {
@@ -119013,6 +119084,7 @@ import { relative as relative18, resolve as resolve29 } from "node:path";
 import { setTimeout as sleep13 } from "node:timers/promises";
 init_git_layout();
 init_heartbeat();
+init_open3();
 init_text();
 
 // src/cli/code-coverage.ts
@@ -126689,6 +126761,7 @@ function checkText2(u) {
 
 // src/cli/codex/status.ts
 init_git_layout();
+init_open3();
 
 // src/cli/codex/init.ts
 init_git_layout();
@@ -130285,7 +130358,7 @@ function keepClaim(store, claim) {
 
 // src/core/daemon/full-check.ts
 init_low_priority();
-init_open4();
+init_open5();
 
 // src/core/daemon/store-fault.ts
 init_mark();
@@ -131955,7 +132028,7 @@ function duration(ms2) {
 // src/core/daemon/daemon.ts
 init_low_priority();
 init_notes3();
-init_open4();
+init_open5();
 init_paths4();
 init_policy2();
 
@@ -133656,7 +133729,7 @@ import { join as join208 } from "node:path";
 
 // src/core/lint/provider/oxlint/cache.ts
 init_git();
-init_open3();
+init_open4();
 import { createHash as createHash64 } from "node:crypto";
 var CACHE_VERSION = 1;
 var entryKey = (root) => `oxlint.cache:${root}`;
@@ -134721,6 +134794,7 @@ import { realpathSync as realpathSync38 } from "node:fs";
 import { relative as relative35, resolve as resolve49 } from "node:path";
 init_text();
 init_common();
+init_open3();
 var FAILURES_LIMIT = WHY_RESULT_LIMIT;
 var FINGERPRINT_CHARS = 160;
 function failurePaths(cwd, paths) {
@@ -134854,6 +134928,7 @@ function selectionText({ paths, checks, errors }) {
 }
 
 // src/cli/failures.ts
+init_open3();
 var USAGE4 = "usage: squeal failures [<test file or directory>...] [--check <text>]... [--error <text>]...\n                       [--per-check] [--limit <n>|all] [--all-worktrees] [--since <duration>]\n                       [--json]\n";
 var VALUE_OPTIONS = ["--since", "--check", "--error", "--limit"];
 var UNIT_MS = {
@@ -136241,6 +136316,7 @@ init_git();
 init_git_layout();
 init_json();
 init_glob();
+init_open3();
 import { existsSync as existsSync80, readFileSync as readFileSync98 } from "node:fs";
 import { join as join214, posix as posix23 } from "node:path";
 async function readRepoFacts(root) {
@@ -137568,6 +137644,7 @@ function readSettings(path) {
 import { relative as relative38, resolve as resolve51 } from "node:path";
 init_git_layout();
 init_source2();
+init_open3();
 
 // src/cli/lint-disk.ts
 init_blob();
@@ -139154,6 +139231,7 @@ init_heartbeat();
 init_text();
 
 // src/cli/wait/beside.ts
+init_open3();
 function readBeside(root, busyTimeoutMs, read8) {
   const result = withStatusStore(root, { busyTimeoutMs }, ({ store }) => ({ read: read8(store) }));
   return "available" in result ? { unread: unavailableText(result) } : result;
@@ -139247,6 +139325,7 @@ init_git_layout();
 init_reverse_index();
 init_derive();
 init_file_class();
+init_open3();
 function finalVerdicts(root, files6) {
   const worktreeId = worktreeIdFor(root);
   const refs2 = files6.map((file) => file.ref);
@@ -141574,10 +141653,12 @@ init_version();
 init_git_layout();
 init_events2();
 init_stored();
+init_open3();
 init_open();
 
 // src/cli/start-ready.ts
 init_ensure();
+init_open3();
 import { setTimeout as sleep30 } from "node:timers/promises";
 var SPAWN_WAIT_MS = 3e4;
 async function spawnedFailed(root, { pid, ended: ended2 }, io, waitMs = SPAWN_WAIT_MS) {
@@ -149812,6 +149893,9 @@ function runnerName3(key3) {
   return key3;
 }
 
+// src/cli/reach.ts
+init_open3();
+
 // src/cli/reach-format.ts
 init_text();
 
@@ -152619,6 +152703,7 @@ init_files();
 init_ignored_reads();
 init_classify();
 init_state2();
+init_open3();
 init_text();
 init_runner_kinds();
 var WARMUP_USAGE = "usage: squeal warmup\n";
@@ -153322,9 +153407,10 @@ async function namedSnapshotCommand(paths, how2, io, options) {
 
 // src/cli/status-timing.ts
 init_git_layout();
+init_call_timing();
+init_paths();
 import { appendFileSync as appendFileSync4, existsSync as existsSync104, mkdirSync as mkdirSync40 } from "node:fs";
 import { join as join247 } from "node:path";
-init_paths();
 function cliLogFor(commonDir, worktreeId) {
   return join247(storePaths(commonDir).dir, "logs", `cli-${worktreeId}.log`);
 }
