@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { TestFileRef } from "../types/keys.js";
 import type { PolicyInputs, RuntimeFileApplication, RuntimeFileRule } from "../types/policy.js";
@@ -68,6 +68,7 @@ export class RuntimeFiles {
     ref: TestFileRef,
     protectedReason: (path: string) => string | undefined,
     verified = true,
+    regularOnly = false,
   ): RuntimeFileApplication {
     const paths: string[] = [];
     const conflicts: { path: string; reason: string }[] = [];
@@ -82,6 +83,7 @@ export class RuntimeFiles {
         try {
           if (statSync(join(this.root, path), { throwIfNoEntry: false })?.isDirectory())
             reason = "directory";
+          else if (regularOnly) reason = regularFileReason(join(this.root, path)) ?? reason;
         } catch {
           reason = "path cannot be inspected";
         }
@@ -97,6 +99,19 @@ export class RuntimeFiles {
     const excluded = new Set(applied.paths);
     return raw.filter((path) => !excluded.has(path));
   }
+}
+
+/**
+ * Spec 026 D28.3 as amended 2026-12-03 (reviews 0.1.742-r2 and -r3 B1): a
+ * tentative key needs each runtime file to be a regular file at its own path.
+ * The hasher reads a missing path and a directory alike, and a symlink by its
+ * target's name, so no content change would reach the reader when either the
+ * path or a link's target turns into something else.
+ */
+function regularFileReason(path: string): string | undefined {
+  const entry = lstatSync(path, { throwIfNoEntry: false });
+  if (entry === undefined) return "missing";
+  return entry.isFile() ? undefined : "not a regular file";
 }
 
 export function runtimeIdentity(paths: readonly string[]): string {
