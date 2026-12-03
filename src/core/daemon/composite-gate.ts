@@ -57,8 +57,11 @@ export class CompositeGate {
   }
 
   /**
-   * The member's listing; `unlisted`: the shut runner that has not listed
-   * in this daemon, whose files `files` leaves out (review 0.1.616-r2 N1).
+   * The member's listing; `unlisted`: the shut runner, whose files `files`
+   * may leave out (review 0.1.616-r2 N1). A shut member answers what it
+   * last listed in this daemon, none before that; either may be stale, so
+   * neither is a complete listing of its projects (row 011-485): a stored
+   * file it leaves out is kept until it lists again.
    */
   async testFiles(
     adapter: RunnerAdapter,
@@ -67,8 +70,7 @@ export class CompositeGate {
     const cache = this.#of(adapter);
     if (shut !== null) {
       this.gate?.missed(shut);
-      const files = cache.testFiles;
-      return files === undefined ? { files: [], unlisted: shut } : { files, unlisted: null };
+      return { files: cache.testFiles ?? [], unlisted: shut };
     }
     cache.testFiles = await adapter.testFiles();
     const runner = this.#runnerOf(adapter);

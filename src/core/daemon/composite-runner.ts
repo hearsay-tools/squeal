@@ -49,6 +49,8 @@ export function createCompositeRunner(
   // The sets change only at a reconcile below, so the members are read again only then.
   let members: readonly RunnerAdapter[] = all();
   const owners = new Map<ProjectName, RunnerAdapter>();
+  /** Projects a reconcile removed that no member owns again: no files, so listed in full (011-485). */
+  const left = new Set<ProjectName>();
   const flights = new Flights();
   const gated = new CompositeGate(gate);
 
@@ -61,6 +63,7 @@ export function createCompositeRunner(
         );
       }
       owners.set(project, adapter);
+      left.delete(project);
     }
   };
 
@@ -71,6 +74,7 @@ export function createCompositeRunner(
     members = all();
     for (const { removed, replaced } of changes) {
       for (const runner of removed) flights.stop(runner);
+      for (const [project, owner] of owners) if (removed.includes(owner)) left.add(project);
       // Every set's leavers go before any listing owns their names again: a swap is no conflict.
       for (const runner of [...removed, ...replaced]) {
         for (const [project, owner] of owners) if (owner === runner) owners.delete(project);
@@ -175,9 +179,11 @@ export function createCompositeRunner(
       );
       if (gaps.length > 0) {
         const unlisted = new Set(gaps.map((gap) => gap.adapter));
-        const projects = new Set(
-          [...owners].filter(([, owner]) => !unlisted.has(owner)).map(([project]) => project),
-        );
+        // Row 011-485: a project a reconcile removed has no files, so it is listed in full too.
+        const projects = new Set([
+          ...[...owners].filter(([, owner]) => !unlisted.has(owner)).map(([project]) => project),
+          ...left,
+        ]);
         markListingGap(listed, { runners: gaps.map((gap) => gap.runner), projects });
       }
       return listed;
