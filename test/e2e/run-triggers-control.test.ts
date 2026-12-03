@@ -199,6 +199,47 @@ const accepted = (text: string | null) =>
         ALL,
       );
 
+/** 0.1.393's first-keying delivery when lint has zero findings and baseline counts were owed. */
+const CLEAN_ZERO_LINT =
+  /^SQUEAL · first results in this worktree; lint summary at revision 0\nRevision 0: (all \d+ test files? (?:are|is) current \(run on the files as they are now\)\.)\n\nLint: 0 files with findings; [^\n]+ lint lists them\.$/;
+
+/** The own-edit count on a later delivery's revision line, where carried owed counts land. */
+const OWN_COUNT_TAIL =
+  /^(Revision [^\n]*?): (?:the 1 test file your edits affect has run\.|the \d+ test files your edits affect have all run\.)$/m;
+
+/**
+ * Row 017-39: a clean 0 -> 0 lint keying summary stays silent instead of opening a delivery,
+ * so the baseline counts 0.1.393 spent on that revision-0 delivery ride on the next delivery's
+ * header in place of its own-edit count. Any other revision-0 delivery, or a next delivery
+ * without that own-edit count line, stays untouched so the comparison shows the mismatch.
+ */
+function acceptedDelivered(delivered: readonly string[]): string[] {
+  const out: string[] = [];
+  let owed: string | null = null;
+  let seen = false;
+  for (const raw of delivered) {
+    const text = accepted(raw);
+    if (text === null) continue;
+    if (!seen) {
+      seen = true;
+      const zero = CLEAN_ZERO_LINT.exec(text);
+      if (zero !== null) {
+        owed = zero[1] ?? null;
+        continue;
+      }
+    } else if (owed !== null) {
+      const carried = owed;
+      owed = null;
+      if (OWN_COUNT_TAIL.test(text)) {
+        out.push(text.replace(OWN_COUNT_TAIL, `$1: ${carried}`));
+        continue;
+      }
+    }
+    out.push(text);
+  }
+  return out;
+}
+
 /** 0.1.393's news header with nothing pending, then its merged first-edit and settled line. */
 const SETTLED_NEWS =
   /^(Revision [^\n]*?): no check pending, stale or unknown\.\nSqueal saw your edit; (?:all (\d+) test files|the 1 test file) it re-keyed (?:are|is) current, and passing results stay silent\.$/m;
@@ -310,7 +351,7 @@ describe.each(PLUGINS)("a repository with no checks key, $name (019 Goal 2)", (p
     ]);
     expect(now.ran).toEqual(before.ran);
     expect(now.decisions).toEqual(before.decisions);
-    expect(now.delivered).toEqual(before.delivered.map(accepted));
+    expect(now.delivered).toEqual(acceptedDelivered(before.delivered));
     expect(now.texts).toEqual(before.texts.map(accepted));
   }, 600_000);
 });
@@ -382,5 +423,45 @@ describe("the control's load readings (row 019-41)", () => {
         loadNamed(failure(file, load, after).split("\n")[1] ?? "");
       expect(facts("1.55", retry(file)), `${file}: no failure`).not.toBe(facts("0.42", ""));
     }
+  });
+});
+
+describe("the control's clean-zero lint delivery (row 017-39)", () => {
+  const zeroBaseline = [
+    "SQUEAL · revision 0",
+    "Revision 0: 9 current (5 tests), 0 pending, 0 stale, 0 unknown.",
+    "",
+    "Lint: 0 files with findings; <fixture>/plugin.data/bin/squeal lint lists them.",
+  ].join("\n");
+  const editNews = [
+    "SQUEAL · 2 checks changed (2 tests) at revision 1; 1 lint change",
+    "Revision 1 (changed src/strings.ts): no check pending, stale or unknown.",
+    "Squeal saw your edit; all 2 test files it re-keyed are current, and passing results stay silent.",
+    "",
+    "  FAIL  [e2e] test/e2e/flow.test.ts > shouts end to end",
+  ].join("\n");
+
+  it("drops 0.1.393's rev-0 clean lint summary and carries its owed counts onto the next delivery", () => {
+    expect(acceptedDelivered([zeroBaseline, editNews])).toEqual([
+      [
+        "SQUEAL · 2 checks changed (2 tests) at revision 1; 1 lint change",
+        "Revision 1 (changed src/strings.ts): all 4 test files are current (run on the files as they are now).",
+        "",
+        "  FAIL  [e2e] test/e2e/flow.test.ts > shouts end to end",
+      ].join("\n"),
+    ]);
+  });
+
+  it("keeps a rev-0 delivery with findings or extra lines, and does not carry past an unmatched next delivery", () => {
+    const withFinding = zeroBaseline.replace("0 files with findings", "1 file with findings");
+    expect(acceptedDelivered([withFinding, editNews])).toEqual([
+      accepted(withFinding),
+      accepted(editNews),
+    ]);
+    const other = "SQUEAL · commit abc at revision 1\nRevision 1.\n\nCommit abc: clean.";
+    expect(acceptedDelivered([zeroBaseline, other, editNews])).toEqual([
+      accepted(other),
+      accepted(editNews),
+    ]);
   });
 });
