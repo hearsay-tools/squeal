@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.742";
+  if (true) return "0.1.743";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -11621,6 +11621,11 @@ var init_ledger = __esm({
             this.queue.remove(ref3);
           }
           if (lapseRetry(this.context, file, key3) && !file.rerunPending) this.queue.remove(ref3);
+          if (this.gone(ref3)) {
+            this.queue.remove(ref3);
+            this.#syncPhase(file);
+            continue;
+          }
           if (this.queue.isForced(ref3)) continue;
           const strict = file.runningKey !== null && key3 !== file.runningKey && this.checkpoints.covers([ref3], true);
           const held4 = key3 !== null && this.holds(ref3);
@@ -11769,9 +11774,20 @@ var init_ledger = __esm({
         }
         return held4.length > 0;
       }
+      /**
+       * Queues `file`, unless its own path is known absent (issues 117, 348; row
+       * 011-485): a test file gone from disk is never run, so it is taken out of
+       * the queue instead and waits, unknown, for the listing that retires it. A
+       * file that comes back re-keys and is queued as any edited file.
+       */
       enqueue(file, priority, forced = false, recent = false, catchUp = false, by) {
-        this.queue.add(file.ref, priority, forced, recent, catchUp, by ?? null);
+        if (this.gone(file.ref)) this.queue.remove(file.ref);
+        else this.queue.add(file.ref, priority, forced, recent, catchUp, by ?? null);
         this.#syncPhase(file);
+      }
+      /** Whether `ref`'s own path is known absent: the stat cache looked for it and found no file. */
+      gone(ref3) {
+        return this.context.keys.cache?.hashOf(ref3.path) === null;
       }
       /** Takes `file` out of the queue; whether it was queued. */
       dequeue(file) {
@@ -52016,10 +52032,17 @@ async function invalidateStructural(vitest, paths, note) {
       note(FALLBACK_NOTE);
     }
     const testGlob = structural2.some(
-      (p) => vitest.projects.some((project) => project.matchesTestGlob(p.abs, () => ""))
+      (p) => vitest.projects.some((project) => mayBeTestFile(project, p.abs))
     );
     if (testGlob) vitest.clearSpecificationsCache();
     for (const project of vitest.projects) forgetTypecheckFiles(project);
+  }
+}
+function mayBeTestFile(project, file) {
+  try {
+    return project.matchesTestGlob(file, () => "");
+  } catch {
+    return true;
   }
 }
 function forgetTypecheckFiles(project) {
@@ -73786,9 +73809,14 @@ async function fetchRunnerPart(context2, ledger, revision, content, carried, tou
     () => bound.call(() => runner.environment()),
     (reason3, notRun) => failed(failures, null, reason3, notRun)
   ) : null;
-  const lists = structural2 || recreated.size > 0 || ledger.listingFailed;
+  const lists = structural2 || recreated.size > 0 || ledger.listingFailed || retrying2;
   if (lists) onProgress("listing");
-  const listed15 = lists ? await tryRunner(context2, "testFiles", () => listTestFilesOf(context2, bound)) : void 0;
+  const listed15 = lists ? await tryRunner(
+    context2,
+    "testFiles",
+    () => listTestFilesOf(context2, bound),
+    (reason3, notRun) => failed(failures, null, reason3, notRun)
+  ) : void 0;
   const exists3 = new Set(
     listed15 ? listed15.map(testFileId) : [...ledger.files.values()].map((f) => f.id)
   );
@@ -74328,14 +74356,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     keys.unverifyRuntime(listed15 === null ? [null] : [...failures.keys()]);
     await keys.trackUntracked();
   }
-  if (listed15 !== null) {
-    for (const row2 of previousKeys.values()) {
-      if (ledger.file(row2.testFile)) continue;
-      const gone6 = ledger.addFile(row2.testFile);
-      restore(gone6, known4.get(gone6.id));
-      ledger.removeFile(gone6);
-    }
-  }
+  if (listed15 !== null) retireUnlisted(ledger, listed15, previousKeys.values(), known4);
   const runtimeRevision = await keys.reconcileRuntime(context2.head);
   if (runtimeRevision !== null) {
     ledger.revision = {
@@ -74461,6 +74482,7 @@ async function dormantLookup(context2, ledger, listing) {
     if (keys.runtimeSelected(ref3)) keys.keyTentatively(stored4);
     else keys.setClosure(stored4, true);
   }
+  retireUnlistedOf(ledger, listing, known4);
   await keys.trackUntracked();
   const runtimeRevision = await keys.reconcileRuntime(context2.head);
   if (runtimeRevision !== null) {
@@ -74506,6 +74528,29 @@ function keepDeferred(context2, ledger, listed15, rows, known4) {
     kept6.add(file.id);
   }
   return kept6;
+}
+function retireUnlisted(ledger, listed15, rows, known4) {
+  const ids = new Set(listed15.map(testFileId));
+  const refs2 = /* @__PURE__ */ new Map();
+  for (const { testFile } of rows) refs2.set(testFileId(testFile), testFile);
+  for (const file of ledger.files.values()) refs2.set(file.id, file.ref);
+  for (const [id, ref3] of refs2) {
+    if (ids.has(id) || !listsInFull(listed15, ref3)) continue;
+    retire(ledger, ref3, known4);
+  }
+}
+function retireUnlistedOf(ledger, listing, known4) {
+  const projects2 = new Set(listing.environments.map((environment) => environment.project));
+  const ids = new Set(listing.testFiles.map(testFileId));
+  for (const file of [...ledger.files.values()]) {
+    if (ids.has(file.id) || !projects2.has(file.ref.project)) continue;
+    retire(ledger, file.ref, known4);
+  }
+}
+function retire(ledger, ref3, known4) {
+  const file = ledger.file(ref3) ?? ledger.addFile(ref3);
+  if (file.checks.length === 0) restore(file, known4.get(file.id));
+  ledger.removeFile(file);
 }
 async function commitFirst(ledger, options, handed) {
   const phases = handed.map((file) => file.phase);
@@ -85883,16 +85928,18 @@ var init_composite_gate = __esm({
         return cache2.environment;
       }
       /**
-       * The member's listing; `unlisted`: the shut runner that has not listed
-       * in this daemon, whose files `files` leaves out (review 0.1.616-r2 N1).
+       * The member's listing; `unlisted`: the shut runner, whose files `files`
+       * may leave out (review 0.1.616-r2 N1). A shut member answers what it
+       * last listed in this daemon, none before that; either may be stale, so
+       * neither is a complete listing of its projects (row 011-485): a stored
+       * file it leaves out is kept until it lists again.
        */
       async testFiles(adapter) {
         const shut = this.#shut(adapter);
         const cache2 = this.#of(adapter);
         if (shut !== null) {
           this.gate?.missed(shut);
-          const files6 = cache2.testFiles;
-          return files6 === void 0 ? { files: [], unlisted: shut } : { files: files6, unlisted: null };
+          return { files: cache2.testFiles ?? [], unlisted: shut };
         }
         cache2.testFiles = await adapter.testFiles();
         const runner = this.#runnerOf(adapter);
@@ -86099,6 +86146,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
   const all2 = () => [...adapters, ...sets2.flatMap((set) => set.members())];
   let members = all2();
   const owners = /* @__PURE__ */ new Map();
+  const left = /* @__PURE__ */ new Set();
   const flights = new Flights();
   const gated = new CompositeGate(gate2);
   const own2 = (adapter, projects2) => {
@@ -86110,6 +86158,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
         );
       }
       owners.set(project, adapter);
+      left.delete(project);
     }
   };
   const reconcile2 = () => {
@@ -86118,6 +86167,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
     members = all2();
     for (const { removed, replaced } of changes) {
       for (const runner of removed) flights.stop(runner);
+      for (const [project, owner2] of owners) if (removed.includes(owner2)) left.add(project);
       for (const runner of [...removed, ...replaced]) {
         for (const [project, owner2] of owners) if (owner2 === runner) owners.delete(project);
         flights.retire(runner);
@@ -86210,9 +86260,10 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
       );
       if (gaps.length > 0) {
         const unlisted4 = new Set(gaps.map((gap) => gap.adapter));
-        const projects2 = new Set(
-          [...owners].filter(([, owner2]) => !unlisted4.has(owner2)).map(([project]) => project)
-        );
+        const projects2 = /* @__PURE__ */ new Set([
+          ...[...owners].filter(([, owner2]) => !unlisted4.has(owner2)).map(([project]) => project),
+          ...left
+        ]);
         markListingGap(listed15, { runners: gaps.map((gap) => gap.runner), projects: projects2 });
       }
       return listed15;
@@ -93930,6 +93981,9 @@ var init_lane_tiers = __esm({
 
 // src/core/runner-host/remote/lane.ts
 import { join as join195 } from "node:path";
+function coalesced(before5, after3) {
+  return before5 === void 0 || WEIGHT[after3.kind] >= WEIGHT[before5.kind] ? after3 : before5;
+}
 function withRemoteLane(options) {
   const { local: local3, target } = options;
   const here = options.here ?? local3;
@@ -93971,7 +94025,7 @@ function withRemoteLane(options) {
   let attempts = 0;
   const pending = /* @__PURE__ */ new Map();
   const queue = (paths) => {
-    for (const path of paths) pending.set(path.path, path);
+    for (const path of paths) pending.set(path.path, coalesced(pending.get(path.path), path));
   };
   const coverageOf4 = /* @__PURE__ */ new WeakMap();
   let commandsKnown = null;
@@ -94082,7 +94136,13 @@ function withRemoteLane(options) {
     const queued = [...pending.values()];
     if (queued.length === 0) return NOTHING;
     pending.clear();
-    const done = host.adapter.invalidate(queued);
+    const done = host.adapter.invalidate(queued).catch((error) => {
+      for (const path of queued) {
+        const newer = pending.get(path.path);
+        pending.set(path.path, newer === void 0 ? path : coalesced(path, newer));
+      }
+      throw error;
+    });
     const entry4 = { host, done };
     sending = entry4;
     try {
@@ -94618,7 +94678,7 @@ function stripped(report4) {
   } = report4;
   return rest2;
 }
-var BACKOFF_MS2, NOTHING, NO_LEASE, CANCELLED2;
+var BACKOFF_MS2, NOTHING, WEIGHT, NO_LEASE, CANCELLED2;
 var init_lane = __esm({
   "src/core/runner-host/remote/lane.ts"() {
     "use strict";
@@ -94643,6 +94703,12 @@ var init_lane = __esm({
     init_tree2();
     BACKOFF_MS2 = [3e4, 6e4, 12e4, 3e5, 6e5];
     NOTHING = { recreatedProjects: [] };
+    WEIGHT = {
+      touch: 0,
+      change: 1,
+      add: 2,
+      delete: 2
+    };
     NO_LEASE = Promise.resolve(() => {
     });
     CANCELLED2 = /* @__PURE__ */ Symbol("cancelled");
@@ -100845,7 +100911,7 @@ function createLintPass(options) {
       store = null;
     }
   };
-  const retire = (policy) => {
+  const retire2 = (policy) => {
     if (retired) return;
     const opened4 = open8(policy);
     if (opened4 === null) return;
@@ -100859,7 +100925,7 @@ function createLintPass(options) {
   const once5 = async () => {
     const policy = options.policy();
     if (!policy.lint.enabled || !policy.lint.tools.includes(tool)) {
-      if (policy.lint.enabled) retire(policy);
+      if (policy.lint.enabled) retire2(policy);
       await shut();
       return null;
     }
