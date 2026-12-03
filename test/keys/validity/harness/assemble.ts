@@ -73,6 +73,8 @@ export async function assemble(input: AssembleInput, scratch: string): Promise<C
         const fresh = input.closures.find((c) => c.path === restored.path);
         keys.setClosure({ testFile, paths: [...(fresh?.imports ?? [])] });
       }
+      if (input.runtime.tentative !== undefined)
+        await tentative(keys, input, input.runtime.tentative);
       await keys.trackUntracked();
       if (input.runtime.freshObserved !== undefined) {
         const report = {
@@ -187,6 +189,30 @@ export async function assemble(input: AssembleInput, scratch: string): Promise<C
     return { keys: { first, after: keysOf(keys, paths) }, outputs };
   } finally {
     store.close();
+  }
+}
+
+/**
+ * Spec 026 D28.3 (row 026-101): each closure keyed tentatively from its
+ * list, as a dormant lookup keys a stored one, settled with `hits` kept, then
+ * set from the walk, as the woken baseline sets it. A tree before the row
+ * has no tentative key: the saved list stays unkeyed. No stage is read
+ * before the walk, so both trees end with the same keys.
+ */
+async function tentative(
+  keys: WorktreeKeys,
+  input: AssembleInput,
+  { hits }: { readonly hits: readonly string[] },
+): Promise<void> {
+  for (const { path, imports } of input.closures) {
+    const stored = { testFile: { project: "", path }, paths: [...imports] };
+    if (typeof keys.keyTentatively === "function") keys.keyTentatively(stored);
+    else keys.setClosure(stored, true);
+  }
+  await keys.trackUntracked();
+  keys.settleTentative?.((ref) => hits.includes(ref.path));
+  for (const { path, imports } of input.closures) {
+    keys.setClosure({ testFile: { project: "", path }, paths: [...imports] });
   }
 }
 
