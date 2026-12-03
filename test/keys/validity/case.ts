@@ -136,8 +136,13 @@ export interface AssembleInput {
      * Row 026-101: each closure's stored list keyed tentatively, as a dormant
      * lookup keys a runtime-selected file, then settled with `hits` kept,
      * then walked: no stage reads the tentative keys, so both trees agree.
+     * `rejudged` (review 0.1.742 B1): paths a content pass then reports to
+     * the pinned files (`rejudgeTentative`), before the walk.
      */
-    readonly tentative?: { readonly hits: readonly string[] };
+    readonly tentative?: {
+      readonly hits: readonly string[];
+      readonly rejudged?: readonly string[];
+    };
   };
   /** Committed, `squeal.config.json` among them. */
   readonly files: Readonly<Record<string, string>>;

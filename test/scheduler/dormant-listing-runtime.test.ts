@@ -1,12 +1,14 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { createFsHasher } from "../../src/core/hash/hasher.js";
 import {
   type AppliedRuntimeFiles,
   runtimeFilesMetaKey,
 } from "../../src/core/keys/runtime-applied.js";
+import { statCandidates } from "../../src/core/revision/reconcile.js";
 import { runtimeFilesLines, runtimeFilesStatus } from "../../src/core/status/runtime-files.js";
 import { storePaths } from "../../src/core/store/paths.js";
 import type { Policy, RuntimeFileRule } from "../../src/core/types/policy.js";
@@ -111,6 +113,15 @@ function applied(side: CatchUpSide): AppliedRuntimeFiles {
 const readerOf = (side: CatchUpSide) =>
   applied(side).readers.find((reader) => reader.testFile.path === B);
 
+/** A watch batch reporting `path`, then the side at rest. */
+async function edited(side: CatchUpSide, path: string): Promise<void> {
+  await side.scheduler.handleBatch({
+    trigger: "watch",
+    paths: await statCandidates([path], createFsHasher(side.root, "sha1")),
+  });
+  await side.rest();
+}
+
 describe("a dormant lookup over runtime-selected files (spec 026 D28.3, row 026-101)", {
   timeout: 60_000,
 }, () => {
@@ -168,6 +179,8 @@ describe("a dormant lookup over runtime-selected files (spec 026 D28.3, row 026-
 
   it("the woken baseline walks the adopted file and its application reads verified", async () => {
     const { side, counts, remote, stored } = await listed();
+    expect(side.current(B), "B adopted while dormant").toBe(true);
+    expect(keyOf(side, B)).toBe(stored);
     expect(readerOf(side)?.verified).toBe(false);
     await side.scheduler.requestFullSuite();
     await expect.poll(() => remote.wakes(), { timeout: 20_000 }).toBe(1);
@@ -178,7 +191,9 @@ describe("a dormant lookup over runtime-selected files (spec 026 D28.3, row 026-
   });
 
   it("status --full while dormant says the adopted file's classification is unverified", async () => {
-    const { side } = await listed();
+    const { side, stored } = await listed();
+    expect(side.current(B), "B adopted while dormant").toBe(true);
+    expect(readerOf(side)?.key).toBe(stored);
     const config = mkdtempSync(join(tmpdir(), "sq-dormant-runtime-config-"));
     onTestFinished(() => rmSync(config, { recursive: true, force: true }));
     writeFileSync(join(config, "squeal.config.json"), JSON.stringify({ runtimeFiles: [rule()] }));
@@ -187,5 +202,38 @@ describe("a dormant lookup over runtime-selected files (spec 026 D28.3, row 026-
     const lines = runtimeFilesLines(status);
     expect(lines).toContain("Runtime files: pending policy; classification is unverified");
     expect(lines.some((line) => line.startsWith(`Runtime file: ${DATA}`))).toBe(false);
+  });
+
+  it("unkeys an adopted file when its runtime file becomes a directory (review 0.1.742 B1)", async () => {
+    const { side, remote, stored, counts } = await listed();
+    expect(side.current(B), "B adopted while dormant").toBe(true);
+    expect(keyOf(side, B)).toBe(stored);
+    rmSync(join(side.root, DATA));
+    mkdirSync(join(side.root, DATA));
+    await edited(side, DATA);
+    expect(side.current(B), "no exclusion holds for a directory").toBe(false);
+    expect(keyOf(side, B)).toBeNull();
+    expect(readerOf(side)).toEqual({
+      testFile: { project: "", path: B },
+      key: null,
+      paths: [],
+      conflicts: [{ path: DATA, reason: "directory" }],
+      verified: false,
+    });
+    expect(remote.wakes(), "no wake for it").toBe(0);
+    expect(calls(counts), "no walk").toEqual({});
+    expect(side.current(A), "A untouched").toBe(true);
+  });
+
+  it("keeps an adopted file current at its key across a bytes-only edit of its runtime file", async () => {
+    const { side, remote, stored, counts } = await listed();
+    expect(side.current(B), "B adopted while dormant").toBe(true);
+    writeFileSync(join(side.root, DATA), '{"edited":true}\n');
+    await edited(side, DATA);
+    expect(side.current(B)).toBe(true);
+    expect(keyOf(side, B)).toBe(stored);
+    expect(readerOf(side)).toMatchObject({ key: stored, paths: [DATA], conflicts: [] });
+    expect(remote.wakes()).toBe(0);
+    expect(calls(counts)).toEqual({});
   });
 });

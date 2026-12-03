@@ -608,6 +608,27 @@ export class WorktreeKeys {
     return back;
   }
 
+  /**
+   * Review 0.1.742 B1 (row 026-101): a pinned tentative key holds only while
+   * each runtime file classifies as at the hit. A runtime file is excluded
+   * from every closure, so no index re-key reaches its reader: each pinned
+   * file with a selected runtime file at, under or above a changed path is
+   * assembled again, and its pin gives the same key or none. A bytes-only
+   * edit keeps the key; a directory there leaves the file unkeyed.
+   */
+  rejudgeTentative(paths: readonly RelativePath[]): KeyChange[] {
+    if (this.#tentative.size === 0 || paths.length === 0) return [];
+    const touches = (a: string, b: string) =>
+      a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+    return [...this.#tentative].flatMap(([id, pin]) => {
+      const runner = this.#runnerClosures.get(id);
+      if (pin === null || runner === undefined) return [];
+      const selected = this.#runtime.selected(runner.testFile);
+      const hit = paths.some((path) => selected.some((runtime) => touches(path, runtime)));
+      return hit ? this.#again(runner) : [];
+    });
+  }
+
   #assemble(runner: RunnerClosure, saved: boolean): KeyChange[] {
     // Row 011-36: a path the replaced closure named may be named by nothing now.
     this.#rejudge(this.index.closure(runner.testFile)?.paths ?? []);

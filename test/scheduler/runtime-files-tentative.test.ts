@@ -260,4 +260,35 @@ describe("a pinned tentative key: the same key or none (row 026-101)", () => {
     expect(keys.runtimeApplication(A).verified).toBe(true);
     expect(keys.runtimeUnresolved()).toEqual([]);
   });
+
+  it("drops to unkeyed when its runtime file becomes a directory, and takes the key back as a file (rejudgeTentative)", async () => {
+    const { keys, key } = await pinned();
+    rmSync(join(root, DATA));
+    mkdirSync(join(root, DATA));
+    const moved = keys.rejudgeTentative([DATA]);
+    expect(moved.map((c) => c.testFile)).toEqual([A]);
+    expect(keys.index.key(A)).toBeNull();
+    expect(keys.runtimeApplication(A)).toEqual({
+      paths: [],
+      conflicts: [{ path: DATA, reason: "directory" }],
+      verified: false,
+    });
+    rmSync(join(root, DATA), { recursive: true });
+    write(DATA, "three\n");
+    expect(keys.rejudgeTentative([DATA]).map((c) => c.testFile)).toEqual([A]);
+    expect(keys.index.key(A), "the same application: the pinned key").toBe(key);
+  });
+
+  it("rejudgeTentative passes over a bytes-only edit, a path no rule selects and an unpinned file", async () => {
+    const { keys, key } = await pinned();
+    write(DATA, "two\n");
+    expect(keys.rejudgeTentative([DATA]), "the same key").toEqual([]);
+    expect(keys.index.key(A)).toBe(key);
+    mkdirSync(join(root, "elsewhere"));
+    expect(keys.rejudgeTentative(["elsewhere"])).toEqual([]);
+    keys.setClosure(STORED, true);
+    rmSync(join(root, DATA));
+    mkdirSync(join(root, DATA));
+    expect(keys.rejudgeTentative([DATA]), "no tentative reader").toEqual([]);
+  });
 });

@@ -43,7 +43,8 @@ export const TENTATIVE: readonly Case[] = [
         { path: B, imports: [] },
         { path: C, imports: [] },
       ],
-      runtime: { tentative: { hits: [A] } },
+      // Review 0.1.742 B1: an edit of the runtime file and of a path no rule selects, judged again.
+      runtime: { tentative: { hits: [A], rejudged: [DATA, "src/a.ts"] } },
     },
   },
 ];
