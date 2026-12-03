@@ -25,3 +25,9 @@ Spec folder `specifications/026-tiered-and-cloud-execution/` (stage: approved, h
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
+
+### Wave 37: stored results for runtime-selected files while dormant (the human, 2026-12-03, task 0fb5bf7d; spec 026 D28.3 as amended 2026-12-03; brief `specifications/026-tiered-and-cloud-execution/tasks/wave-37.md`; coordinator 33aa2760)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 026-101 a dormant lookup adopts stored results for runtime-selected files on a hit only | planned | `dormantLookup` keys a `runtimeFiles`-selected file with a stored closure tentatively (local protection, stored closure as runner paths), keeps the key only on a stored-result hit, unkeys misses and conflicts before the commit; application stays unverified in status until the woken baseline walks it | Tests: hit adopts (current, no run); miss, conflict, changed `runtimeFiles` and no stored closure stay unknown and publish no key; held fail wakes (D28.4); woken baseline walks the file; status `--full` honest |
