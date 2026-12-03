@@ -70,7 +70,7 @@ export class ProviderSession {
   readonly #settled = new Map<RelativePath, FileHash | null>();
   /** Closure paths a lint call of this thread read first (row 017-29). */
   readonly #readByLint = new Set<RelativePath>();
-  /** The cursor's closure joined at an open while its inputs stand (row 017-31); a thread refresh drops it. */
+  /** The cursor's closure joined at an open while its inputs stand (row 017-31); a config or thread refresh drops it. */
   readonly #seeded = new Set<RelativePath>();
 
   constructor(
@@ -285,11 +285,9 @@ export class ProviderSession {
     const provider = this.#provider as LintProvider;
     const snapshot = await provider.refresh(level);
     if ("off" in snapshot) return this.turnOff(snapshot.off, latest);
+    if (level !== "none") this.#seeded.clear();
+    if (level === "thread") this.#readByLint.clear();
     this.#snapshot = this.#extend(snapshot);
-    if (level === "thread") {
-      this.#readByLint.clear();
-      this.#seeded.clear();
-    }
     if (opened || level === "thread") this.#installed = await this.installed();
     return null;
   }

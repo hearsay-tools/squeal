@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readKeying } from "../../../src/core/lint/pass/records.js";
+import { readInputs, readKeying } from "../../../src/core/lint/pass/records.js";
 import type { LintPassReport } from "../../../src/core/lint/pass/types.js";
 import { commonDir } from "../helpers.js";
 import { history, lintPass, lintTree, outcomes, storeOf } from "./helpers.js";
@@ -158,6 +158,22 @@ describe("a closure input a lint call read first (row 017-29)", () => {
       await next.pass.close();
     },
   );
+
+  it("after a restart, an online config edit drops seeded closure inputs immediately (row 017-31)", async () => {
+    const rig = rigOf(lazyTree());
+    await settled(rig);
+    await rig.pass.close();
+    const next = restart(rig);
+    await settled(next);
+    // All files stop using the lazy rules; a config edit refreshes at `instance` and must drop the seed.
+    for (const path of Object.keys(USES)) rig.tree.write(path, "ok\n");
+    rig.tree.write("eslint.config.js", "export default [{}];\n").revise();
+    await settled(next);
+    const recorded = readInputs(storeOf(rig.tree).meta, rig.tree.id)?.files.map(([p]) => p) ?? [];
+    expect(recorded).not.toContain("rules/one.json");
+    expect(recorded).not.toContain("rules/two.json");
+    await next.pass.close();
+  });
 
   it("an edit whose own file reads a new input keys only it again, and keeps its transition", async () => {
     const rig = rigOf(lazyTree());

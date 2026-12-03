@@ -119,6 +119,32 @@ describe("a clean N -> 0 keying summary (017 D8, row 017-39)", () => {
     expect(deliver(rig, me, 5_200)).toBeNull();
   });
 
+  it("waits at Stop alone even after an undelivered pre-keying edit without clearing the view", async () => {
+    const rig = await lintRig({ "src/a.js": "bad no-console\n" });
+    const me = consumer(rig.tree);
+    expect(registerLint(rig.source, me, 5_000)).toEqual({ v: 1, failing: 1, stale: 0 });
+    // An undelivered edit transition before the config keying clears the rule.
+    rig.tree.write("src/a.js", "bad no-console\nbad no-undef\n");
+    await rig.revise();
+    rig.provider.off.add("no-console");
+    rig.provider.off.add("no-undef");
+    rig.tree.write("eslint.config.js", NEW_CONFIG);
+    await rig.revise();
+
+    const before = keyingOf(rig, me);
+    expect(deliver(rig, me, 5_100, STOP)).toBeNull();
+    expect(keyingOf(rig, me)).toBe(before);
+    // The next non-Stop boundary must still see the failing view and tell the N -> 0 closure.
+    expect(deliver(rig, me, 5_200)).toEqual({
+      v: 1,
+      entries: [],
+      more: 0,
+      summary: { reason: "config", revision: 3, failing: 0, stale: 0 },
+    });
+    expect(keyingOf(rig, me)).toBe((before ?? 0) + 1);
+    expect(deliver(rig, me, 5_300)).toBeNull();
+  });
+
   it("rides at Stop on a lint transition after the keying", async () => {
     const rig = await lintRig({ "src/a.js": "bad no-console\n", "src/b.js": "bad no-alert\n" });
     const me = consumer(rig.tree);

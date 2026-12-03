@@ -187,6 +187,9 @@ function lintStep(
     alone: plan.entries.length === 0 && Object.keys(reasons).length === 0,
     holds: boundary.stop === true && boundary.ride !== true,
   });
+  // A clean N -> 0 summary deferred at Stop keeps the consumer's failing view intact so
+  // pre-keying removals cannot erase it before the next boundary tells the closure.
+  if (found !== null && due === null) return { news: null, untold: plan.entries, ack: null };
   const next: LintToldMark = {
     transition: lastId,
     keying: due?.seq ?? mark.keying,
