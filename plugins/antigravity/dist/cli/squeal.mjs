@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.741";
+  if (true) return "0.1.742";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -31885,8 +31885,10 @@ var init_key_index = __esm({
        * other test files that reference it. While any path is untracked the test
        * file has no key, and a key it had is dropped (a change to `null`).
        * `dependencies` is its installed-dependency segment (task 001-105).
+       * `pin`: the only key it may hold, now and at every later re-key; any
+       * other key leaves it unkeyed (spec 026 D28.3, row 026-101).
        */
-      setClosure(closure, dependencies = "", runtime = "", verified = true) {
+      setClosure(closure, dependencies = "", runtime = "", verified = true, pin2) {
         const id = testFileId(closure.testFile);
         const previous = this.keyed.get(id);
         const stale3 = [];
@@ -31902,6 +31904,7 @@ var init_key_index = __esm({
           dependencies,
           runtime,
           verified,
+          ...pin2 === void 0 ? {} : { pin: pin2 },
           key: previous?.key ?? null
         });
         this.reverse.set(closure.testFile, closure.paths);
@@ -31959,7 +31962,8 @@ var init_key_index = __esm({
           const keyed = this.keyed.get(testFileId(testFile));
           const envHash = this.environments.get(testFile.project);
           if (!keyed || envHash === void 0) continue;
-          const key3 = this.keyOf(keyed, envHash);
+          const computed = this.keyOf(keyed, envHash);
+          const key3 = keyed.pin === void 0 || computed === keyed.pin ? computed : null;
           if (key3 === keyed.key) continue;
           changes.push({ testFile, previous: keyed.key, key: key3 });
           const id = testFileId(testFile);
@@ -32370,6 +32374,13 @@ var init_keying = __esm({
       #isDeclared;
       #runtime;
       #saved = /* @__PURE__ */ new Set();
+      /**
+       * Spec 026 D28.3 (row 026-101): saved closures of runtime-selected files a
+       * dormant lookup keys tentatively, by `testFileId`: `null` while the lookup
+       * runs, then the key its hit adopted, the only key the file may hold
+       * until a runner's closure or a public `setClosure` replaces it.
+       */
+      #tentative = /* @__PURE__ */ new Map();
       #staged = /* @__PURE__ */ new Set();
       /** Stored observed paths closure assembly cannot take (row 011-310, issue #166). */
       #refused;
@@ -32501,7 +32512,7 @@ var init_keying = __esm({
         const changes = [
           ...installed2,
           ...this.#reobserve(observedBefore),
-          ...[...this.#runnerClosures.values()].filter((r) => this.runtimeSelected(r.testFile)).flatMap((r) => this.setClosure(r, this.#saved.has(testFileId(r.testFile))))
+          ...[...this.#runnerClosures.values()].filter((r) => this.runtimeSelected(r.testFile)).flatMap((r) => this.#again(r))
         ];
         this.#observedBefore = null;
         return changes;
@@ -32571,7 +32582,7 @@ var init_keying = __esm({
           [...this.#environments.keys()].filter((p) => (before5.get(p) ?? false) !== this.observes(p))
         );
         if (moved4.size === 0) return [];
-        return [...this.#runnerClosures.values()].filter((runner) => moved4.has(runner.testFile.project)).flatMap((runner) => this.setClosure(runner, this.#saved.has(testFileId(runner.testFile))));
+        return [...this.#runnerClosures.values()].filter((runner) => moved4.has(runner.testFile.project)).flatMap((runner) => this.#again(runner));
       }
       /** A test file's installed-dependency segment of its key (D3, task 001-105). */
       #dependencySegment(runner) {
@@ -32616,19 +32627,11 @@ var init_keying = __esm({
         if (!sameInputs(previous.inputs, policy.inputs) || JSON.stringify(previous.runtimeFiles) !== JSON.stringify(policy.runtimeFiles)) {
           this.#isDeclared = createInputMatcher(inputGlobs(policy.inputs));
           this.#declared = createDeclaredInputs(policy.inputs, this.#declarable());
-          changes.push(
-            ...[...this.#runnerClosures.values()].flatMap(
-              (runner) => this.setClosure(runner, this.#saved.has(testFileId(runner.testFile)))
-            )
-          );
+          changes.push(...[...this.#runnerClosures.values()].flatMap((runner) => this.#again(runner)));
         }
         const observe = previous.observe.runtimeInputs !== policy.observe.runtimeInputs;
         if (observe) {
-          changes.push(
-            ...[...this.#runnerClosures.values()].flatMap(
-              (runner) => this.setClosure(runner, this.#saved.has(testFileId(runner.testFile)))
-            )
-          );
+          changes.push(...[...this.#runnerClosures.values()].flatMap((runner) => this.#again(runner)));
         }
         const allowlist = !sameList(previous.env.allowlist, policy.env.allowlist);
         if (allowlist || observe) {
@@ -32667,22 +32670,71 @@ var init_keying = __esm({
        * without `imports` (D21.1); the caller's `runner` keeps them.
        */
       setClosure(runner, saved = false) {
+        this.#tentative.delete(testFileId(runner.testFile));
+        return this.#assemble(runner, saved);
+      }
+      /** `runner` assembled and keyed again as it was set: saved or not, tentative or not. */
+      #again(runner) {
+        return this.#assemble(runner, this.#saved.has(testFileId(runner.testFile)));
+      }
+      /**
+       * Spec 026 D28.3 (row 026-101): keys the stored closure `runner` of a
+       * runtime-selected file for a dormant lookup, its runtime files applied
+       * by the protection a verified walk uses, the stored paths standing in
+       * for the runner's. Any conflict leaves it unkeyed. `settleTentative`
+       * keeps the key only where the lookup found a stored result.
+       */
+      keyTentatively(runner) {
+        this.#tentative.set(testFileId(runner.testFile), null);
+        return this.#assemble(runner, true);
+      }
+      /**
+       * Spec 026 D28.3 (row 026-101): ends the dormant lookup's tentative keys.
+       * Each keyed one `hit` accepts is pinned to its key: a later re-key keeps
+       * that key or leaves the file unkeyed. Every other one is put back to its
+       * plain saved closure, unkeyed. Returns those put back.
+       */
+      settleTentative(hit) {
+        const back = [];
+        for (const [id, pin2] of this.#tentative) {
+          const runner = this.#runnerClosures.get(id);
+          if (pin2 !== null || runner === void 0) continue;
+          const key3 = this.index.key(runner.testFile);
+          if (key3 !== null && hit(runner.testFile)) {
+            this.#tentative.set(id, key3);
+            this.#again(runner);
+          } else {
+            this.#tentative.delete(id);
+            this.#again(runner);
+            back.push(runner.testFile);
+          }
+        }
+        return back;
+      }
+      #assemble(runner, saved) {
         this.#rejudge(this.index.closure(runner.testFile)?.paths ?? []);
         const base = saved ? { ...runner, paths: runner.paths.filter((path) => !isObservedToolArtifact(path)) } : runner;
-        this.#runnerClosures.set(testFileId(base.testFile), kept4(base));
-        if (saved) this.#saved.add(testFileId(base.testFile));
-        else this.#saved.delete(testFileId(base.testFile));
+        const id = testFileId(base.testFile);
+        this.#runnerClosures.set(id, kept4(base));
+        if (saved) this.#saved.add(id);
+        else {
+          this.#saved.delete(id);
+          this.#tentative.delete(id);
+        }
         const observes = this.observes(base.testFile.project);
         const raw = this.#rawObserved(base.testFile);
         const observed3 = observes ? this.effectiveObserved(base.testFile, raw) : [];
         const { project } = base.testFile;
         this.#globs.see(project, base.globs ?? [], (d) => this.#listings.below(d));
         const globbed = this.#globs.of(project, base.paths);
+        const pin2 = this.#tentative.get(id);
+        const tentative = pin2 !== void 0 && this.runtimeApplication(base.testFile).conflicts.length === 0;
         const update = this.index.setClosure(
           assembleClosure(base, this.#declared.for(base.testFile.path), [...observed3, ...globbed]),
           this.#dependencySegment(base),
           this.#runtimeSegment(base.testFile, raw),
-          !saved || !this.runtimeSelected(base.testFile)
+          !saved || !this.runtimeSelected(base.testFile) || tentative,
+          pin2 ?? void 0
         );
         for (const path of update.untracked) this.#untracked.add(path);
         return update.changes;
@@ -32710,7 +32762,7 @@ var init_keying = __esm({
       addObserved(testFile, additions) {
         this.#observed.see(testFile, additions);
         const runner = this.#runnerClosures.get(testFileId(testFile));
-        return runner === void 0 ? [] : this.setClosure(runner, this.#saved.has(testFileId(runner.testFile)));
+        return runner === void 0 ? [] : this.#again(runner);
       }
       /** Reads what other worktrees observed for `projects` since the last read. */
       refreshObserved(projects2) {
@@ -32736,7 +32788,7 @@ var init_keying = __esm({
         }
         const changes = [...this.#grownElsewhere.values()].flatMap((ref3) => {
           const runner = this.#runnerClosures.get(testFileId(ref3));
-          return runner === void 0 ? [] : this.setClosure(runner, this.#saved.has(testFileId(runner.testFile)));
+          return runner === void 0 ? [] : this.#again(runner);
         });
         this.#grownElsewhere.clear();
         return changes;
@@ -32786,9 +32838,16 @@ var init_keying = __esm({
           (runner) => this.runtimeSelected(runner.testFile) && (projects2.includes(null) || projects2.includes(runner.testFile.project))
         ).flatMap((runner) => this.setClosure(runner, true));
       }
+      /**
+       * `ref`'s runtime files classified. A tentative key (row 026-101) is
+       * classified as a verified walk would be, over its stored paths, and
+       * still reads `verified: false`: no runner confirmed its closure.
+       */
       runtimeApplication(ref3) {
-        const runner = this.#runnerClosures.get(testFileId(ref3));
-        return this.#runtime.classify(
+        const id = testFileId(ref3);
+        const runner = this.#runnerClosures.get(id);
+        const tentative = this.#tentative.has(id);
+        const application = this.#runtime.classify(
           ref3,
           (path) => {
             if (runner?.paths.includes(path)) return "runner import, snapshot or unresolved candidate";
@@ -32800,8 +32859,9 @@ var init_keying = __esm({
               return "observed module load";
             return void 0;
           },
-          runner !== void 0 && !this.#saved.has(testFileId(ref3)) && this.#environments.has(ref3.project)
+          runner !== void 0 && (!this.#saved.has(id) || tentative) && this.#environments.has(ref3.project)
         );
+        return tentative ? { ...application, verified: false } : application;
       }
       /**
        * The observed paths among `raw` that key `ref`: those closure assembly
@@ -32935,6 +32995,7 @@ var init_keying = __esm({
         return unmatchedInputs(this.#policy.inputs, testFiles3, this.#knownFiles());
       }
       removeTestFile(ref3) {
+        this.#tentative.delete(testFileId(ref3));
         if (this.#runnerClosures.delete(testFileId(ref3))) this.#rejudge(this.#inherited);
         this.index.removeTestFile(ref3);
       }
@@ -32952,9 +33013,7 @@ var init_keying = __esm({
       /** Selects declared inputs again and re-assembles every closure with them. */
       #selectDeclared() {
         this.#declared = createDeclaredInputs(this.#policy.inputs, this.#declarable());
-        return [...this.#runnerClosures.values()].flatMap(
-          (runner) => this.setClosure(runner, this.#saved.has(testFileId(runner.testFile)))
-        );
+        return [...this.#runnerClosures.values()].flatMap((runner) => this.#again(runner));
       }
       /**
        * Hashes the closure paths the stat cache did not track, then re-keys with
@@ -74367,8 +74426,10 @@ async function dormantLookup(context2, ledger, listing) {
     const file = ledger.addFile(ref3);
     restore(file, known4.get(file.id));
     const record2 = store.testFiles.get(ref3);
-    if (record2 !== null && !keys.runtimeSelected(ref3))
-      keys.setClosure({ testFile: ref3, paths: record2.closure.paths }, true);
+    if (record2 === null) continue;
+    const stored4 = { testFile: ref3, paths: record2.closure.paths };
+    if (keys.runtimeSelected(ref3)) keys.keyTentatively(stored4);
+    else keys.setClosure(stored4, true);
   }
   await keys.trackUntracked();
   const runtimeRevision = await keys.reconcileRuntime(context2.head);
@@ -74386,12 +74447,21 @@ async function dormantLookup(context2, ledger, listing) {
     queueMisses: false,
     heldFails
   });
+  const back = keys.settleTentative((ref3) => {
+    const file = ledger.file(ref3);
+    return file !== void 0 && classify2(file) === "current";
+  });
+  ledger.settle(back, NOTHING_CHANGED, { queueMisses: false });
+  const unkeyed = new Set(back.map(testFileId));
   try {
     await ledger.commitInSlices({ refined: ledger.revision.number });
   } catch (error) {
     if (!isBusy(error)) throw error;
   }
-  return { heldFail: heldFails.size > 0, misses: misses.length };
+  return {
+    heldFail: heldFails.size > 0,
+    misses: misses.filter((file) => !unkeyed.has(file.id)).length
+  };
 }
 function keepDeferred(context2, ledger, listed15, rows, known4) {
   const kept6 = /* @__PURE__ */ new Set();
