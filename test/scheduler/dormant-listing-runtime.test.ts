@@ -243,6 +243,12 @@ describe("a dormant lookup over runtime-selected files (spec 026 D28.3, row 026-
       conflicts: [{ path: DATA, reason: "missing" }],
       verified: false,
     });
+    const config = mkdtempSync(join(tmpdir(), "sq-dormant-runtime-config-"));
+    onTestFinished(() => rmSync(config, { recursive: true, force: true }));
+    writeFileSync(join(config, "squeal.config.json"), JSON.stringify({ runtimeFiles: [rule()] }));
+    const lines = runtimeFilesLines(runtimeFilesStatus(side.store, side.worktreeId, config));
+    expect(lines).toContain("Runtime files: pending policy; classification is unverified");
+    expect(lines).toContain(`Runtime file conflict: ${DATA} (missing) [:${B}]`);
     mkdirSync(join(side.root, DATA));
     await edited(side, DATA);
     expect(side.current(B), "a directory after the deletion batch").toBe(false);
