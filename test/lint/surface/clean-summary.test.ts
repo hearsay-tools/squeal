@@ -4,13 +4,13 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { lintStorePath } from "../../../src/core/lint/store/open.js";
 import {
   acknowledgeLint,
   readLintNews,
   registerLint,
   tellLint,
 } from "../../../src/core/lint/surface/deliver.js";
-import { lintStorePath } from "../../../src/core/lint/store/open.js";
 import { lintStoreSource } from "../../../src/core/lint/surface/source.js";
 import { readTold } from "../../../src/core/lint/surface/told.js";
 import { FakeProvider, lintPass, lintTree } from "../pass/helpers.js";
@@ -185,7 +185,10 @@ describe("the lint acknowledgement's lock wait (017 D8, row 017-39)", () => {
     rig.tree.write("src/a.js", "bad no-alert\n");
     await rig.revise();
     await rig.pass.close();
-    writeFileSync(join(rig.tree.root, "squeal.config.json"), JSON.stringify({ lint: { enabled: true } }));
+    writeFileSync(
+      join(rig.tree.root, "squeal.config.json"),
+      JSON.stringify({ lint: { enabled: true } }),
+    );
     const source = lintStoreSource(rig.tree.commonDir, rig.tree.root, { busyTimeoutMs: 150 });
     const read = readLintNews(source, me, 5_100, () => ownAfter(1));
     expect(read?.news?.entries).toHaveLength(1);

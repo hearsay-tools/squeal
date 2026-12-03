@@ -231,8 +231,10 @@ const NEW_CONFIG = "export default [{ rules: { 'no-console': 'off' } }];\n";
 // OpenCode and Pi name the command by its path.
 const CLEARED = /^Lint config changed: 0 files with findings now; .*lint lists them\.$/;
 const cleared = (text: string | null) => lines(text).some((l) => CLEARED.test(l));
-const prompt = async (r: SquealRepo, name = "user-prompt-submit") =>
-  toldBy((await runHook(name, recorded(name, r.root), deps)).stdout);
+const prompt = async (
+  r: SquealRepo,
+  name: "user-prompt-submit" | "post-tool-batch" = "user-prompt-submit",
+) => toldBy((await runHook(name, recorded(name, r.root), deps)).stdout);
 
 /** A session told 1 lint failure at its start, then a config change that clears it; `fail`, with a test failure. */
 async function clearedAtStop(h: Harness, { fail = false } = {}) {
