@@ -59,6 +59,8 @@ interface Options {
   readonly failing?: readonly string[];
   /** Removes the stored results at B's key, as a key no worktree ran. */
   readonly forget?: boolean;
+  /** Deletes the runtime file in the dormant worktree before its daemon starts. */
+  readonly missing?: boolean;
 }
 
 /** The B key and the keys an earlier daemon under `before` stored, then a dormant listed worktree beside. */
@@ -81,6 +83,7 @@ async function listed(options: Options = {}) {
   expect(stored, "the earlier daemon keyed B").not.toBeNull();
   await first.side.scheduler.close();
   if (options.forget === true) forget(repo, stored as string);
+  if (options.missing === true) rmSync(join(repo.other, DATA));
   const listing = fakeListing(() => listingOf(files));
   const dormant = await dormantSide({
     repo,
@@ -223,6 +226,62 @@ describe("a dormant lookup over runtime-selected files (spec 026 D28.3, row 026-
     expect(remote.wakes(), "no wake for it").toBe(0);
     expect(calls(counts), "no walk").toEqual({});
     expect(side.current(A), "A untouched").toBe(true);
+  });
+
+  it("unkeys an adopted file when its runtime file is deleted, and keeps it unkeyed when a directory follows in the next batch (review 0.1.742-r2 B1)", async () => {
+    const { side, remote, stored, counts } = await listed();
+    expect(side.current(B), "B adopted while dormant").toBe(true);
+    expect(keyOf(side, B)).toBe(stored);
+    rmSync(join(side.root, DATA));
+    await edited(side, DATA);
+    expect(side.current(B), "a tentative key needs its runtime file present").toBe(false);
+    expect(keyOf(side, B)).toBeNull();
+    expect(readerOf(side)).toEqual({
+      testFile: { project: "", path: B },
+      key: null,
+      paths: [],
+      conflicts: [{ path: DATA, reason: "missing" }],
+      verified: false,
+    });
+    mkdirSync(join(side.root, DATA));
+    await edited(side, DATA);
+    expect(side.current(B), "a directory after the deletion batch").toBe(false);
+    expect(keyOf(side, B)).toBeNull();
+    expect(readerOf(side)).toMatchObject({ key: null, paths: [], verified: false });
+    expect(readerOf(side)?.conflicts.map((c) => c.path)).toEqual([DATA]);
+    expect(remote.wakes(), "no wake for it").toBe(0);
+    expect(calls(counts), "no walk").toEqual({});
+    expect(side.current(A), "A untouched").toBe(true);
+  });
+
+  it("adopts the stored result again at its key when the deleted runtime file is restored as a file", async () => {
+    const { side, remote, stored, counts } = await listed();
+    expect(side.current(B), "B adopted while dormant").toBe(true);
+    rmSync(join(side.root, DATA));
+    await edited(side, DATA);
+    expect(keyOf(side, B)).toBeNull();
+    writeFileSync(join(side.root, DATA), '{"restored":true}\n');
+    await edited(side, DATA);
+    expect(side.current(B)).toBe(true);
+    expect(keyOf(side, B), "the pinned key").toBe(stored);
+    expect(readerOf(side)).toMatchObject({ key: stored, paths: [DATA], conflicts: [] });
+    expect(remote.wakes()).toBe(0);
+    expect(calls(counts)).toEqual({});
+  });
+
+  it("adopts nothing for a runtime file missing at the listing: unknown, no key published", async () => {
+    const { side, remote } = await listed({ missing: true });
+    expect(side.current(B)).toBe(false);
+    expect(keyOf(side, B)).toBeNull();
+    expect(readerOf(side)).toEqual({
+      testFile: { project: "", path: B },
+      key: null,
+      paths: [],
+      conflicts: [{ path: DATA, reason: "runner closure is unverified" }],
+      verified: false,
+    });
+    expect(remote.wakes(), "a miss is no owed work under lookup-only").toBe(0);
+    expect(side.current(A), "A adopted as before").toBe(true);
   });
 
   it("keeps an adopted file current at its key across a bytes-only edit of its runtime file", async () => {
