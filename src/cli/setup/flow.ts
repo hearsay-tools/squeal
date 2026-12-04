@@ -142,16 +142,12 @@ function showChanges(plan: SetupPlan, blocks: readonly string[], io: CliIo): voi
   const files = [
     ...new Set([...plan.instructions.flatMap((f) => [f.path, ...f.aliases]), ...blocks]),
   ];
-  const stat = git(["diff", "--stat"]);
-  const untracked = git([
-    "status",
-    "--porcelain",
-    "--untracked-files=all",
-    "--",
-    POLICY_FILE,
-    ".claude/settings.json",
-    ...files,
-  ])
+  // Row 005-152: only files setup manages; a file dirty before it ran is not its change.
+  const managed = [
+    ...new Set([POLICY_FILE, ".claude/settings.json", ...files, ...plan.gates.map((g) => g.file)]),
+  ];
+  const stat = git(["diff", "--stat", "--", ...managed]);
+  const untracked = git(["status", "--porcelain", "--untracked-files=all", "--", ...managed])
     .split("\n")
     .filter((line) => line.startsWith("??"))
     .map((line) => line.slice(3));
@@ -161,7 +157,7 @@ function showChanges(plan: SetupPlan, blocks: readonly string[], io: CliIo): voi
       .filter((f) => untracked.includes(f))
       .map((f) => git(["diff", "--no-index", "--", "/dev/null", f])),
   ].join("");
-  const changed = git(["diff", "--name-only"])
+  const changed = git(["diff", "--name-only", "--", ...managed])
     .split("\n")
     .filter((l) => l !== "");
   io.stdout(

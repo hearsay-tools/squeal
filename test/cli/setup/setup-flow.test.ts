@@ -98,6 +98,22 @@ describe("squeal setup on a terminal", () => {
 });
 
 describe("squeal setup --yes", () => {
+  it("shows and lists only the files setup manages, not files dirty before it ran", async () => {
+    const root = squealShaped({ ...SLOW_ONLY_E2E, "packages/cli/tsconfig.tsbuildinfo": "{}\n" });
+    // Row 005-152: an install's postinstall touched a tracked build file before setup ran.
+    writeFileSync(join(root, "packages/cli/tsconfig.tsbuildinfo"), '{"version":"5"}\n');
+    writeFileSync(join(root, "notes.txt"), "untracked\n");
+    const { code, stdout } = await setup(root, ["--yes", "--no-warmup"]);
+    expect(code).toBe(0);
+    const changes = stdout.slice(stdout.indexOf("\nChanges:\n"));
+    expect(changes).toMatch(/\n squeal\.config\.json +\| \d+ \+/);
+    expect(changes).not.toContain("tsbuildinfo");
+    expect(changes).not.toContain("notes.txt");
+    expect(changes).toContain(
+      "Commit these when they look right; squeal setup never commits:\n  CLAUDE.md\n  squeal.config.json\n  .claude/settings.json\n",
+    );
+  });
+
   it("takes the plan's defaults, after which setup --check finds nothing outdated", async () => {
     const root = squealShaped(SLOW_ONLY_E2E);
     const { code, stdout, stderr } = await setup(root, ["--yes", "--no-warmup"]);
