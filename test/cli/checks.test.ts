@@ -7,6 +7,7 @@ import { readPolicy } from "../../src/core/daemon/policy.js";
 import { groupView } from "../../src/core/scheduler/slow.js";
 import type { RevisionNumber } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
+import { RUNNER_KINDS } from "../../src/core/types/runner-kinds.js";
 import { PLUGIN_DIR } from "../../src/harness/claude-code/build.js";
 import { CODEX_RUNTIME_DIR, CODEX_SKILL } from "../../src/harness/codex/build.js";
 import { PI_PLUGIN_DIR, PI_SKILL } from "../../src/harness/pi/build.js";
@@ -587,6 +588,58 @@ describe("squeal checks (row 005-126)", () => {
     it("keeps the count bare without container projects", () => {
       const root = repo(CONTAINERS, [["src/a.test.ts", "pass"]]);
       expect(run(root, [], consent(root, null).env).stdout).toContain("  Test files now: 1\n");
+    });
+
+    // Row 005-158 (review wave 42 B2): an explicit check owns every listed file, so the default
+    // tests check counts 0; it is still shown while it owns an unlisted container project.
+    describe("the default tests check owning only unlisted container projects", () => {
+      const UNIT = { checks: [{ name: "unit", runner: "vitest", at: "edit" }] };
+      // The config key of node:test projects, from the runner table.
+      const NODE_KEY = RUNNER_KINDS["node-test"].key;
+      const PROJECTS = {
+        pytest: { pytest: [BACKEND] },
+        "node:test": {
+          [NODE_KEY]: [
+            { name: "backend-js", include: ["test/**/*.test.mjs"], container: "backend" },
+          ],
+        },
+      } as const;
+      const NAME = { pytest: "backend-py", "node:test": "backend-js" } as const;
+      const CASES = [
+        ["pytest", true],
+        ["pytest", false],
+        ["node:test", true],
+        ["node:test", false],
+      ] as const;
+
+      it.each(CASES)("shows it for a %s project, target allowed: %s", (runner, allowed) => {
+        const config = { ...CONTAINERS, ...UNIT, ...PROJECTS[runner] };
+        const root = repo(config, [["src/a.test.ts", "pass"]]);
+        const allow = allowed ? { enabled: true, targets: ["backend"] } : null;
+        const { stdout } = run(root, [], consent(root, allow).env);
+        expect(stdout).toContain("unit\n  Selects: Vitest test files\n  Test files now: 1\n");
+        expect(stdout).toMatch(
+          new RegExp(
+            `\\ntests\\n  Selects: [^\\n]+\\n  Test files now: 0 \\(excluding unlisted container projects: ${NAME[runner]}\\)\\n`,
+          ),
+        );
+        // Its count is 0: it has no last result.
+        const block = stdout.slice(stdout.indexOf("\ntests\n"));
+        expect(block.slice(0, block.indexOf("\n\n"))).not.toContain("Last result");
+      });
+
+      it("counts its project's listed files without the note once the store lists them", () => {
+        const config = { ...CONTAINERS, ...UNIT, ...PROJECTS.pytest };
+        const root = repo(config, [
+          ["src/a.test.ts", "pass"],
+          ["api/test_a.py", "pass", "backend-py"],
+        ]);
+        const allow = { enabled: true, targets: ["backend"] };
+        const { stdout } = run(root, [], consent(root, allow).env);
+        // The store lists backend-py's file under tests: shown by its count, unannotated.
+        expect(stdout).toContain("\ntests\n");
+        expect(stdout).not.toContain("excluding unlisted");
+      });
     });
   });
 });

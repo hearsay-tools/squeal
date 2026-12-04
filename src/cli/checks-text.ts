@@ -85,10 +85,10 @@ export function checksText(
 ): string {
   const unlisted = unlistedOwners(groups, policy, facts.containers?.unlistedProjects ?? []);
   const blocks = groups.flatMap((group) => {
-    const shown = group.index !== null || defaultShown(group, policy, store);
-    const block = () =>
-      groupBlock(group, policy, store, command, facts, unlisted.get(group.name) ?? []);
-    return shown ? [block()] : [];
+    const owned = unlisted.get(group.name) ?? [];
+    // Row 005-158 (review wave 42 B2): a default group owning unlisted container projects stays shown.
+    const shown = group.index !== null || owned.length > 0 || defaultShown(group, policy, store);
+    return shown ? [groupBlock(group, policy, store, command, facts, owned)] : [];
   });
   const lint = defaultLintBlock(policy, command, facts);
   if (lint !== null) blocks.push(lint);
