@@ -138,7 +138,8 @@ describe("--exclude", () => {
     );
   });
 
-  it("writes each runner's exclude that lists the files: cezarion's Vitest and node:test project", async () => {
+  // 005 D3 as amended 2026-12-04: Vitest's defaults select these node:test files only by a guess.
+  it("writes the exclude of the runner that lists the files: cezarion's node:test project", async () => {
     const root = cezarionShaped({
       "squeal.config.json": json({
         nodeTest: [
@@ -148,11 +149,11 @@ describe("--exclude", () => {
     });
     const { code, stdout } = await setup(root, ["--yes", "--no-warmup"]);
     expect(code).toBe(0);
-    expect(stdout).toContain('(vitest.exclude and nodeTest "test:package" exclude)?');
+    expect(stdout).toContain('(nodeTest "test:package" exclude)?');
     expect(config(root)).toMatchObject({
-      vitest: { exclude: ["packages/cezar/test/e2e/**"] },
       nodeTest: [{ name: "test:package", exclude: ["test/e2e/**"] }],
     });
+    expect(config(root).vitest).toBeUndefined();
     expect((await setup(root, ["--check"])).code).toBe(0);
   });
 
@@ -160,7 +161,7 @@ describe("--exclude", () => {
     const root = cezarionShaped({ "squeal.config.json": json({}) });
     const { code, stdout } = await setup(root, ["--yes", "--no-warmup"]);
     expect(code).toBe(0);
-    expect(config(root).vitest).toEqual({ exclude: ["packages/cezar/test/e2e/**"] });
+    expect(config(root).vitest).toBeUndefined();
     expect(stdout).toContain(
       'squeal init: nodeTest project "test:package" is not in squeal.config.json; give it exclude ["test/e2e/**"] when you add it',
     );
@@ -183,13 +184,8 @@ describe("--exclude", () => {
       io,
     );
     expect(code).toBe(0);
+    expect(config(root).vitest).toBeUndefined();
     expect(config(root)).toMatchObject({
-      vitest: {
-        exclude: [
-          "packages/cezar/test/e2e/package-cli.test.ts",
-          "packages/cezar/test/e2e/update.test.ts",
-        ],
-      },
       nodeTest: [
         {
           name: "test:package",
