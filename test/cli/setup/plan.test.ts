@@ -147,6 +147,17 @@ describe("squeal setup --plan --json", () => {
     );
     expect(slowOnly.config.missingKeys).toEqual(["slow"]);
   });
+
+  // Row 005-161: the plan names setup's suggested answer and how `--slow none` declines it.
+  it("words an undeclared slow group's default as setup's suggestion", async () => {
+    const root = squealShaped(SLOW_ONLY_E2E);
+    const { io, out } = capture(root, harnessEnv());
+    expect(await main(["setup", "--plan"], io)).toBe(0);
+    expect(out.stdout).toContain(
+      "    not declared slow; setup suggests slow; --slow none keeps it unmarked; inputs:",
+    );
+    expect(out.stdout).not.toMatch(/default (not )?slow/);
+  });
 });
 
 describe("squeal setup --check and usage", () => {

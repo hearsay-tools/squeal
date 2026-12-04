@@ -95,7 +95,10 @@ function slowLines(slow: SetupPlan["slow"]): string[] {
   for (const group of slow.groups) {
     // Row 005-70: an exclude candidate's default is its runners' `exclude`, never slow.
     const exclude = group.declaredSlow ? null : (group.exclude ?? null);
-    const slowDefault = `default ${group.defaultSlow ? "slow" : "not slow"}`;
+    // Row 005-161: setup's suggested answer, not Squeal's runtime default; `--slow none` declines it.
+    const slowDefault = group.defaultSlow
+      ? "setup suggests slow; --slow none keeps it unmarked"
+      : "setup suggests not slow";
     // Row 005-147: a partial exclude is offered, not taken by default; the group keeps the slow default.
     const byDefault =
       exclude === null
