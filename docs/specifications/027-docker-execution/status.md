@@ -24,3 +24,4 @@ Started: 2026-11-26
 ## Open questions
 
 1. Closed (`lessons.md`, row `027-07`): user-local `composeProject` and `networkOverride` in `~/.config/squeal/containers.json` are sufficient; parsing `.env` for `COMPOSE_PROJECT_NAME` is not needed.
+- 2026-12-04, the human (decision card in coordinator 4cd06d61, Wave 45, `../005-agent-adoption/tasks/wave-45.md`): row 027-08, option A: `squeal setup --allow-container <target>` writes the user-local consent entry (D4's promised setup consent, whose writer had no caller); the setup skill asks the user before using it; the blocked note names the command. `{composeProject}` fills `image` as it fills `network`. D4 amended when the row lands.
