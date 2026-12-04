@@ -191,6 +191,33 @@ describe("a consented container project (D5, D6)", () => {
     expect(made.hosts).toEqual([]);
   });
 
+  // Row 027-08: Compose names a built image `<project>-<service>`.
+  it("fills {composeProject} in the image from the consent, and refuses it unset", async () => {
+    const declared = {
+      image: "{composeProject}-backend",
+      keyMode: "build-content" as const,
+      dockerfileInputs: ["Dockerfile"],
+      dependencyServices: [],
+      env: {},
+    };
+    const filled = fakeDocker({ image: image("sha256:one") });
+    const made = make(filled.cli, {
+      target: declared,
+      consent: () => ({ enabled: true, targets: "all", composeProject: "sb-dev" }),
+    });
+    const runner = await createContainerRunner(made.options);
+    expect(made.states).toEqual(["ready"]);
+    expect(filled.calls[0]).toBe("inspect sb-dev-backend");
+    await runner.close();
+
+    const unset = fakeDocker({ image: image("sha256:one") });
+    const refused = make(unset.cli, { target: declared });
+    await createContainerRunner(refused.options);
+    expect(unset.calls).toEqual([]);
+    expect(refused.states).toEqual(["unconsented"]);
+    expect(refused.notes.join("\n")).toContain('image "{composeProject}-backend" needs "composeProject"');
+  });
+
   it("refuses a missing image without building or pulling it", async () => {
     const { cli, calls } = fakeDocker({ image: null });
     const made = make(cli);

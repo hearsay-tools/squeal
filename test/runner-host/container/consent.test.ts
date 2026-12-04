@@ -32,6 +32,7 @@ const {
   containerConsentPath,
   isTargetConsented,
   loadContainerConsent,
+  resolveContainerImage,
   resolveContainerNetwork,
   unconsentedNote,
 } = await import("../../../src/core/runner-host/container/consent.js");
@@ -211,12 +212,32 @@ describe("resolveContainerNetwork", () => {
   });
 });
 
+describe("resolveContainerImage (row 027-08)", () => {
+  it("keeps an image with no placeholder, consent or not", () => {
+    expect(resolveContainerImage({ image: "sb/backend" }, null)).toEqual({ image: "sb/backend" });
+  });
+
+  it("fills {composeProject} from the consent, as Compose names built images", () => {
+    expect(
+      resolveContainerImage({ image: "{composeProject}-backend" }, { composeProject: "sb-dev" }),
+    ).toEqual({ image: "sb-dev-backend" });
+  });
+
+  it("refuses {composeProject} when the consent sets none", () => {
+    for (const consent of [null, {}]) {
+      expect(resolveContainerImage({ image: "{composeProject}-backend" }, consent)).toEqual({
+        problem: expect.stringMatching(/^image "\{composeProject\}-backend" needs "composeProject"/),
+      });
+    }
+  });
+});
+
 describe("unconsentedNote", () => {
   it("names the project, the target, setup, the file and the root-equivalent risk", () => {
     const note = unconsentedNote("backend", "web", "/u/.config/squeal/containers.json");
     expect(note).toContain('project "backend" runs in container target "web"');
     expect(note).toContain("its files stay unknown");
-    expect(note).toContain("`squeal setup`");
+    expect(note).toContain("`squeal setup --allow-container web`");
     expect(note).toContain("/u/.config/squeal/containers.json");
     expect(note).toContain("root-equivalent");
   });

@@ -35,7 +35,7 @@ export interface ContainerConsent {
   readonly enabled: boolean;
   /** The targets allowed: `"all"`, or their names. */
   readonly targets: "all" | readonly string[];
-  /** Fills `{composeProject}` in a target's network. */
+  /** Fills `{composeProject}` in a target's network and image. */
   readonly composeProject?: string;
   /** The network every target joins in place of its declared one. */
   readonly networkOverride?: string;
@@ -110,14 +110,36 @@ export function resolveContainerNetwork(
 ): { readonly network?: string } | { readonly problem: string } {
   const named = consent?.networkOverride ?? target.network;
   if (named === undefined) return {};
-  if (!named.includes(COMPOSE_PROJECT)) return { network: named };
+  const filled = fillComposeProject("network", named, consent);
+  return typeof filled === "string" ? { network: filled } : filled;
+}
+
+/**
+ * Row 027-08: the image `target` runs, with `{composeProject}` filled in
+ * from `consent`, as Compose names a built image `<project>-<service>`. A
+ * problem when it holds `{composeProject}` and the consent sets none.
+ */
+export function resolveContainerImage(
+  target: Pick<ContainerTarget, "image">,
+  consent: Pick<ContainerConsent, "composeProject"> | null,
+): { readonly image: string } | { readonly problem: string } {
+  const filled = fillComposeProject("image", target.image, consent);
+  return typeof filled === "string" ? { image: filled } : filled;
+}
+
+function fillComposeProject(
+  key: "network" | "image",
+  named: string,
+  consent: Pick<ContainerConsent, "composeProject"> | null,
+): string | { readonly problem: string } {
+  if (!named.includes(COMPOSE_PROJECT)) return named;
   const project = consent?.composeProject;
   if (project === undefined) {
     return {
-      problem: `network ${JSON.stringify(named)} needs "composeProject" in ${CONTAINERS_FILE}, which this repository's entry does not set`,
+      problem: `${key} ${JSON.stringify(named)} needs "composeProject" in ${CONTAINERS_FILE}, which this repository's entry does not set`,
     };
   }
-  return { network: named.replaceAll(COMPOSE_PROJECT, project) };
+  return named.replaceAll(COMPOSE_PROJECT, project);
 }
 
 const COMPOSE_PROJECT = "{composeProject}";
@@ -126,7 +148,7 @@ const COMPOSE_PROJECT = "{composeProject}";
 export function unconsentedNote(project: string, targetName: string, settingsPath: string): string {
   return (
     `project ${JSON.stringify(project)} runs in container target ${JSON.stringify(targetName)}, which this machine has not allowed: its files stay unknown. ` +
-    `Run \`squeal setup\` to allow it in ${settingsPath}. ` +
+    `Run \`squeal setup --allow-container ${targetName}\` to allow it in ${settingsPath}. ` +
     "Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host."
   );
 }

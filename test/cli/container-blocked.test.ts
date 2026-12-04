@@ -107,7 +107,7 @@ describe("blockedContainerForPath and its note", () => {
       settingsPath: "~/.config/squeal/containers.json",
     };
     expect(blockedContainerNote(info)).toBe(
-      'belongs to pytest project "workers" in container target "workers" (not allowed in ~/.config/squeal/containers.json); its files stay unknown until `squeal setup` allows it and its image exists locally',
+      'belongs to pytest project "workers" in container target "workers" (not allowed in ~/.config/squeal/containers.json); its files stay unknown until `squeal setup --allow-container workers` allows it and its image exists locally',
     );
     expect(
       blockedContainerNote({ ...info, runner: "node-test", allowed: true }, "npx squeal"),

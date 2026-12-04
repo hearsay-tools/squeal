@@ -98,5 +98,5 @@ export function blockedContainerNote(info: BlockedContainer, command = "squeal")
   const where = `belongs to ${runnerName} project "${info.project}" in container target "${info.target}"`;
   return info.allowed
     ? `${where}, whose test files are not listed yet (check \`${command} status\` or \`${command} checks\`)`
-    : `${where} (not allowed in ${info.settingsPath}); its files stay unknown until \`${command} setup\` allows it and its image exists locally`;
+    : `${where} (not allowed in ${info.settingsPath}); its files stay unknown until \`${command} setup --allow-container ${info.target}\` allows it and its image exists locally`;
 }

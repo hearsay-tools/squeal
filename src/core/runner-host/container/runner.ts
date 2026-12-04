@@ -16,7 +16,11 @@ import type { HostChannel } from "../channel.js";
 import type { HostAdapterOptions, HostPolicy } from "../protocol.js";
 import { type HostDeadlines, runnerHostGone, startHostProxy } from "../proxy.js";
 import { tagReportCore } from "../remote/remote-key.js";
-import { type ContainerConsent, resolveContainerNetwork } from "./consent.js";
+import {
+  type ContainerConsent,
+  resolveContainerImage,
+  resolveContainerNetwork,
+} from "./consent.js";
 import { type DockerCli, dockerCli } from "./docker.js";
 import {
   applyContainerEnvironment,
@@ -94,7 +98,7 @@ interface Live {
   readonly fingerprint: string;
 }
 
-/** Consent, the live target and its resolved network: what one start may use. */
+/** Consent, the live target with its resolved image, and its resolved network: what one start may use. */
 interface Admitted {
   readonly consent: ContainerConsent;
   readonly target: ContainerTarget;
@@ -216,7 +220,9 @@ export class ContainerAdapter implements RunnerAdapter {
     }
     const network = resolveContainerNetwork(target, consent);
     if ("problem" in network) return refused(`container ${o.targetName}: ${network.problem}`);
-    return { consent, target, network };
+    const image = resolveContainerImage(target, consent);
+    if ("problem" in image) return refused(`container ${o.targetName}: ${image.problem}`);
+    return { consent, target: { ...target, image: image.image }, network };
   }
 
   async #start(): Promise<Opened> {
