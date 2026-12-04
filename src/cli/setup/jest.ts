@@ -4,7 +4,7 @@ import { POLICY_FILE } from "../../core/daemon/policy.js";
 import { isRecord } from "../../core/fs/json.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { Policy } from "../../core/types/policy.js";
-import { seedJest } from "../jest-seed.js";
+import { jestTestFiles, seedJest } from "../jest-seed.js";
 import type { SetupPlan } from "./plan.js";
 import type { RepoFacts } from "./repo.js";
 
@@ -26,6 +26,11 @@ export interface JestRunner {
   readonly source: "config" | "seed";
   /** The seed's notes on this project: no Jest installed yet, a config that failed to read. */
   readonly notes: readonly string[];
+  /**
+   * Row 005-152: the test files Jest selects for it, as the daemon lists
+   * them; absent when its config was not read (no Jest installed, a failed read).
+   */
+  readonly testFiles?: number;
 }
 
 /** The Jest projects of the plan, and the seed's notes on configs it did not seed. */
@@ -46,15 +51,20 @@ export async function jestRunners(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<JestRunners> {
   if (declaresJest(raw)) {
+    const files = await jestTestFiles(facts.root, policy.jest, env).catch(() => []);
     return {
-      projects: policy.jest.map((p) => ({
-        name: p.name,
-        config: p.config,
-        ...(p.project === undefined ? {} : { project: p.project }),
-        cwd: p.cwd ?? dirOf(p.config),
-        source: "config",
-        notes: [],
-      })),
+      projects: policy.jest.map((p, i) => {
+        const listed = files[i];
+        return {
+          name: p.name,
+          config: p.config,
+          ...(p.project === undefined ? {} : { project: p.project }),
+          cwd: p.cwd ?? dirOf(p.config),
+          source: "config",
+          notes: [],
+          ...(listed == null ? {} : { testFiles: listed.length }),
+        };
+      }),
       notes: [],
     };
   }
@@ -74,6 +84,7 @@ export async function jestRunners(
       cwd: p.cwd ?? dirOf(p.config),
       source: "seed",
       notes: seed.notes.filter(own(p.name)),
+      ...(p.testFiles === undefined ? {} : { testFiles: p.testFiles }),
     })),
     notes: seed.notes.filter(
       (n) => !n.startsWith("seeded jest project") && !seed.projects.some((p) => own(p.name)(n)),
