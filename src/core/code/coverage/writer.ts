@@ -107,8 +107,22 @@ export interface CoverageWriter {
   busy(): boolean;
   /** The completed test files that got no record so far, by cause (row 015-79). */
   dropped(): Readonly<Partial<Record<DropCause, number>>>;
-  /** Stops waiting, stores the records batched, deletes the payloads not mapped yet and closes the code store. */
-  close(): Promise<void>;
+  /**
+   * Stops waiting, stores the records batched, deletes the payloads not
+   * mapped yet and closes the code store. Row 015-132: with `drainMs`, the
+   * daemon's `SHUTDOWN_DRAIN_MS`, it first keeps mapping and storing,
+   * unpaced, the records of results already stored, for up to `drainMs` by
+   * the clock: a record waiting for its result is looked up once more and
+   * waits no longer, since no result comes after the loop closed. The rest
+   * counts `closed`. Absent or 0, nothing waits (as before row 015-132).
+   */
+  close(options?: CloseOptions): Promise<void>;
+}
+
+/** Row 015-132: how `CoverageWriter.close` ends. */
+export interface CloseOptions {
+  /** How long, by the writer's clock, it keeps storing records first; absent, 0. */
+  readonly drainMs?: number;
 }
 
 interface Job {
@@ -178,7 +192,15 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   const told = (job: Job) => recorded.storedKey(job.runId, job.testFile) !== undefined;
   let store: CodeStore | null = null;
   let running: Promise<void> | null = null;
+  /**
+   * Row 015-132: `close` was called (`stopping`); it drains until `drainEnds`
+   * by the clock (`draining`); then nothing more is stored (`closed`).
+   */
+  let stopping = false;
+  let draining = false;
+  let drainEnds = 0;
   let closed = false;
+  let closing: Promise<void> | null = null;
   let settle: (() => void) | null = null;
   let settled: Promise<void> | null = null;
   const pace = options.pace ?? new Pace(now);
@@ -191,7 +213,7 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   let mappingJob: Job | null = null;
   const childDropped = (path: string, why: string): void => {
     options.log(`coverage: ${path}: a child process's file was dropped: ${why}`);
-    drops.count("child", path, why, closed);
+    drops.count("child", path, why, stopping);
   };
   /** Tells the job's child drops kept so far, once each. */
   const tellChildren = (job: Job): void => {
@@ -253,7 +275,7 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
     tellChildren(job);
     removePayload(job.file);
     if (why !== undefined) options.log(`coverage: ${job.testFile.path}: ${why}`);
-    drops.count(cause, job.testFile.path, why, closed);
+    drops.count(cause, job.testFile.path, why, stopping);
   };
 
   const open = (): CodeStore | CodeStoreOpenFailure => {
@@ -354,6 +376,8 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   /** Keeps a record with its key for the next batch; the first of a batch opens its window. */
   const batched = (job: Ready): void => {
     ready.push(job);
+    // Row 015-132: a drain writes at once, with no window.
+    if (draining) due = true;
     if (window !== null || due) return;
     window = setTimeout(() => {
       window = null;
@@ -380,7 +404,8 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
     retry.unref();
   };
   const later = (job: Job): void => {
-    const wait = waits[job.attempt];
+    // Row 015-132: no result comes once the writer drains, so none is waited for.
+    const wait = draining ? undefined : waits[job.attempt];
     if (wait === undefined) {
       options.log(`coverage: no result of run ${job.runId} for ${job.testFile.path}`);
       drop(job, "no-result");
@@ -464,18 +489,27 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   const flushing = () => ready.length >= MAX_BATCH_FILES || (due && ready.length > 0);
   const quiet = () =>
     running === null && held.size === 0 && stalled.length === 0 && ready.length === 0;
+  /** Waits until the main thread's next unit may start, unless the writer drains or closed. */
+  const paced = async (): Promise<void> => {
+    while (!draining && !closed) {
+      await pace.wait();
+      if (pace.due()) return;
+    }
+  };
+  /** Row 015-132: the drain's time is up by the clock; its timer may not have fired yet. */
+  const drained = () => draining && now() >= drainEnds;
   const loop = async () => {
     for (;;) {
       while (!closed && flushing()) {
-        do await pace.wait();
-        while (!closed && !pace.due());
+        await paced();
         if (!closed) await flush();
       }
+      // Past the drain's end, `close` drops what is still queued.
+      if (closed || drained()) break;
       const job = queue.shift();
       if (job === undefined) break;
       // One test file at a time, once the one before, or a coverage step, had its time back.
-      do await pace.wait();
-      while (!closed && !pace.due());
+      await paced();
       if (closed) {
         drop(job, "closed");
         break;
@@ -511,11 +545,86 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
     else if (quiet()) settle?.();
   };
 
+  /** Resolves once nothing is mapped or waits. */
+  const idle = (): Promise<void> => {
+    if (quiet()) return Promise.resolve();
+    settled ??= new Promise<void>((resolve) => {
+      settle = () => {
+        settle = null;
+        settled = null;
+        resolve();
+      };
+    });
+    return settled;
+  };
+  /**
+   * Row 015-132: the jobs whose results are stored keep being mapped and
+   * stored, unpaced, until none is left or `drainMs` passed by the clock.
+   * Waiting jobs are looked up once more at once; a busy store is retried
+   * within the bound. Then `finish` drops the rest as `closed`.
+   */
+  const drain = async (drainMs: number): Promise<void> => {
+    draining = true;
+    drainEnds = now() + drainMs;
+    for (const [timer, job] of held) {
+      clearTimeout(timer);
+      queue.push(job);
+    }
+    held.clear();
+    endWindow();
+    due = true;
+    start();
+    let timer: NodeJS.Timeout | undefined;
+    const bound = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, drainMs);
+    });
+    await Promise.race([idle(), bound]);
+    clearTimeout(timer);
+    const left = queue.length + stalled.length + (running === null ? 0 : 1);
+    if (left > 0) {
+      options.log(
+        `coverage: the shutdown drain ended after ${drainMs} ms with ${left} test files left`,
+      );
+    }
+    draining = false;
+  };
+
+  const shut = async (drainMs: number): Promise<void> => {
+    stopping = true;
+    if (drainMs > 0) await drain(drainMs);
+    await finish();
+  };
+
+  const finish = async (): Promise<void> => {
+    closed = true;
+    for (const [timer, job] of held) {
+      clearTimeout(timer);
+      drop(job, "closed");
+    }
+    held.clear();
+    if (retry !== null) clearTimeout(retry);
+    retry = null;
+    for (const job of stalled.splice(0)) drop(job, "closed");
+    await mapper?.close();
+    await running;
+    // Row 024-03: the records mapped with their keys are stored, not dropped.
+    endWindow();
+    while (ready.length > 0) await flush();
+    if (retry !== null) clearTimeout(retry);
+    retry = null;
+    for (const job of stalled.splice(0)) drop(job, "closed");
+    for (const job of queue.splice(0)) drop(job, "closed");
+    store?.close();
+    store = null;
+    drops.tell();
+    settle?.();
+  };
+
   return {
     collected(run) {
       for (const file of run.files) {
         const job = { runId: run.runId, testFile: file.testFile, file, attempt: 0 };
-        if (closed) drop(job, "closed");
+        if (stopping) drop(job, "closed");
         else if (unstored(job)) removePayload(file);
         else queue.push(job);
       }
@@ -523,7 +632,7 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
     },
     recordMapped(runId, testFile, record) {
       const job: Job = { runId, testFile, record, attempt: 0 };
-      if (closed) return drop(job, "closed");
+      if (stopping) return drop(job, "closed");
       if (unstored(job)) return;
       queue.push(job);
       start();
@@ -534,40 +643,10 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
     },
     busy: () => !quiet() || queue.length > 0,
     dropped: () => drops.counts(),
-    idle() {
-      if (quiet()) return Promise.resolve();
-      settled ??= new Promise<void>((resolve) => {
-        settle = () => {
-          settle = null;
-          settled = null;
-          resolve();
-        };
-      });
-      return settled;
-    },
-    async close() {
-      closed = true;
-      for (const [timer, job] of held) {
-        clearTimeout(timer);
-        drop(job, "closed");
-      }
-      held.clear();
-      if (retry !== null) clearTimeout(retry);
-      retry = null;
-      for (const job of stalled.splice(0)) drop(job, "closed");
-      await mapper?.close();
-      await running;
-      // Row 024-03: the records mapped with their keys are stored, not dropped.
-      endWindow();
-      while (ready.length > 0) await flush();
-      if (retry !== null) clearTimeout(retry);
-      retry = null;
-      for (const job of stalled.splice(0)) drop(job, "closed");
-      for (const job of queue.splice(0)) drop(job, "closed");
-      store?.close();
-      store = null;
-      drops.tell();
-      settle?.();
+    idle,
+    close(options = {}) {
+      closing ??= shut(options.drainMs ?? 0);
+      return closing;
     },
   };
 }

@@ -235,6 +235,47 @@ describe("the records' writer beside a busy code store (row 015-79)", () => {
     expect(made.dropped()).toEqual({ "no-result": 5 });
   });
 
+  it("row 015-132: a shutdown drain retries a busy store within its bound and stores once free", async () => {
+    const dir = commonDir();
+    const store = open(dir);
+    const release = await holdLock(dir);
+    const { writer: made, seen } = writer(dir);
+
+    made.collected({ runId: "run-1", files: [payloadFile("a.test.js"), payloadFile("b.test.js")] });
+    const closed = made.close({ drainMs: 10_000 });
+    await new Promise((resolve) => setTimeout(resolve, HOLD_MS));
+    await release();
+    await closed;
+
+    expect(store.coverage.has(at("key-a.test.js"))).toBe(true);
+    expect(store.coverage.has(at("key-b.test.js"))).toBe(true);
+    expect(made.dropped()).toEqual({});
+    expect(seen.notes).toEqual([]);
+  }, 30_000);
+
+  it("row 015-132: a shutdown drain past its bound drops the records the busy store kept, as closed", async () => {
+    const dir = commonDir();
+    const store = open(dir);
+    const release = await holdLock(dir);
+    const { writer: made, seen } = writer(dir);
+    const DRAIN_MS = 1_500;
+
+    made.collected({ runId: "run-1", files: [payloadFile("a.test.js"), payloadFile("b.test.js")] });
+    const began = performance.now();
+    await made.close({ drainMs: DRAIN_MS });
+    const took = performance.now() - began;
+    await release();
+
+    // The bound, plus the one write in flight (its busy slice and the store's own timeout).
+    expect(took).toBeGreaterThanOrEqual(DRAIN_MS - 10);
+    expect(took).toBeLessThan(DRAIN_MS + HOLD_MS);
+    expect(store.coverage.has(at("key-a.test.js"))).toBe(false);
+    expect(made.dropped()).toEqual({ closed: 2 });
+    expect(seen.notes.map((n) => n.text)).toEqual([
+      expect.stringMatching(/^coverage: 2 completed test files got no record .*: 2 closed \(/),
+    ]);
+  }, 30_000);
+
   it("settles idle at close while records wait for the store, with no timer left and nothing stored later", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const dir = commonDir();
