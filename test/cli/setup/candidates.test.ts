@@ -112,7 +112,8 @@ describe("cezarion's shape", () => {
   });
 });
 
-// 005 D3 as amended 2026-12-04, 019 D1: a `checks` group already says when its files run.
+// 005 D3 as amended 2026-12-04, 019 D1: a `checks` group already says when its files run;
+// a node:test group's case is in exclude-proposal.test.ts, a node:test-exempt file.
 describe("test files a checks group owns", () => {
   const BROWSER = { name: "browser", runner: "vitest", at: "manual" } as const;
 
@@ -143,21 +144,11 @@ describe("test files a checks group owns", () => {
     expect(slow.groups.map((g) => g.files)).toEqual([["test/e2e/plugin-copy.test.ts"]]);
   });
 
-  it("a node:test group owns its project's files; a Vitest project without tests globs owns none", async () => {
-    const nodeTest = [
-      { name: "test:package", cwd: "packages/cezar", include: ["test/e2e/*.test.ts"] },
-    ];
-    const owned = cezarionShaped({
-      "squeal.config.json": json({
-        nodeTest,
-        checks: [{ name: "package", runner: "nodeTest", project: "test:package", at: "stop" }],
-      }),
-    });
-    expect((await plan(owned)).slow.groups).toEqual([]);
-    const unknown = squealShaped({
+  it("a Vitest group naming a project without tests globs owns none: setup cannot tell its files", async () => {
+    const root = squealShaped({
       "squeal.config.json": json({ checks: [{ ...BROWSER, project: "e2e" }] }),
     });
-    expect((await plan(unknown)).slow.groups.map((g) => g.dir)).toEqual(["test/e2e"]);
+    expect((await plan(root)).slow.groups.map((g) => g.dir)).toEqual(["test/e2e"]);
   });
 });
 

@@ -117,4 +117,17 @@ describe("the plan's exclude candidates", () => {
       ]);
     }
   });
+
+  // 005 D3 as amended 2026-12-04, 019 D1: a `checks` group already says when its files run.
+  it("cezarion's shape: a checks group over the node:test project leaves no candidate to exclude", async () => {
+    const root = cezarionShaped({
+      "squeal.config.json": json({
+        nodeTest: [
+          { name: "test:package", cwd: "packages/cezar", include: ["test/e2e/*.test.ts"] },
+        ],
+        checks: [{ name: "package", runner: "nodeTest", project: "test:package", at: "stop" }],
+      }),
+    });
+    expect((await plan(root)).slow.groups).toEqual([]);
+  });
 });
