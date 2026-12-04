@@ -337,7 +337,7 @@ export async function readPlan(
   const { gates, mentions } = scanGates(root, facts.tracked, {
     nodeTest: runners.nodeTest.length > 0,
   });
-  const universe = testFileUniverse(facts, [...projects, ...pytest]);
+  const universe = testFileUniverse(facts, [...projects, ...pytest], jest.paths);
   const codexRuntime = readCodexRuntime(options.env);
   const containers = planContainers(root, policy, options.env);
   const plan: SetupPlan = {
@@ -354,7 +354,7 @@ export async function readPlan(
     excluded: { vitest: policy.vitest.exclude },
     codexTrust: await codexTrust(root, harnesses, options),
     codexRuntime,
-    warmup: warmupOf(facts, runners, [...projects, ...pytest]),
+    warmup: warmupOf(facts, runners, [...projects, ...pytest], jest.paths),
     lint: detectLint(root, facts.tracked, policy),
     checks: policy.checks.map((group) => ({
       name: group.name,

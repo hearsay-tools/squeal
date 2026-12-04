@@ -1,10 +1,12 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../../../src/cli/main.js";
 import { blockText } from "../../../src/cli/setup/block.js";
 import { buildPlan, type SetupPlan } from "../../../src/cli/setup/plan.js";
-import { git } from "../../hash/git-repo.js";
+import type { AbsolutePath } from "../../../src/core/types/common.js";
+import { git, initRepo } from "../../hash/git-repo.js";
+import { installJest } from "../../helpers/jest-env.js";
 import {
   capture,
   cleanupFixtures,
@@ -469,5 +471,99 @@ describe("row 005-152: installed linters and container readiness in the plan", (
     const { io, out } = capture(root);
     expect(await main(["setup", "--plan"], io)).toBe(0);
     expect(out.stdout).not.toContain("Containers:");
+  });
+});
+
+const JEST_ENV = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" };
+const JEST_TEST = 'test("adds", () => expect(1 + 1).toBe(2));\n';
+
+/** A git repository of `files` with the installed Jest 30 linked in. */
+function jestRepo(files: Readonly<Record<string, string>>): AbsolutePath {
+  const root = scratch("squeal-setup-jest-paths-") as AbsolutePath;
+  initRepo(root, { "CLAUDE.md": "# Agents\n", ...files });
+  mkdirSync(join(root, "node_modules"), { recursive: true });
+  const installed = realpathSync(join(installJest(30), "node_modules/jest"));
+  symlinkSync(installed, join(root, "node_modules/jest"));
+  return root;
+}
+
+describe("Jest paths counted once (review Wave 41 B1)", { timeout: 60_000 }, () => {
+  /** One physical test file that two inline Jest projects, and node:test projects, select. */
+  const SHARED = {
+    "package.json": json({ name: "app", private: true }),
+    "jest.config.cjs": `module.exports = { projects: [
+  { displayName: "one", testEnvironment: "node", testMatch: ["<rootDir>/shared.test.js"] },
+  { displayName: "two", testEnvironment: "node", testMatch: ["<rootDir>/shared.test.js"] },
+] };
+`,
+    // The plan selects it by its path and runs nothing, so a Jest body serves every project.
+    "shared.test.js": JEST_TEST,
+  };
+  const JEST = [
+    { name: "one", config: "jest.config.cjs", project: "one" },
+    { name: "two", config: "jest.config.cjs", project: "two" },
+  ];
+
+  it("counts one path for two Jest and two node:test projects of one file", async () => {
+    const policy = {
+      jest: JEST,
+      nodeTest: [
+        { name: "node-one", include: ["shared.test.js"] },
+        { name: "node-two", include: ["shared.test.js"] },
+      ],
+      pytest: [],
+    };
+    const root = jestRepo({ ...SHARED, "squeal.config.json": json(policy) });
+    const plan = await buildPlan(root, { env: JEST_ENV });
+    expect(plan.runners.jest?.map((p) => [p.name, p.testFiles])).toEqual([
+      ["one", 1],
+      ["two", 1],
+    ]);
+    expect(plan.warmup).toEqual({
+      source: "default",
+      testFiles: 4,
+      paths: 1,
+      withoutCurrentResult: 4,
+    });
+  });
+
+  it.each([
+    ["declared", { jest: JEST, nodeTest: [], pytest: [] }, "config"],
+    ["seeded", { nodeTest: [], pytest: [] }, "seed"],
+  ])("counts one path for two %s Jest projects of one file", async (_, policy, source) => {
+    const root = jestRepo({ ...SHARED, "squeal.config.json": json(policy) });
+    const plan = await buildPlan(root, { env: JEST_ENV });
+    expect(plan.runners.jest?.map((p) => [p.name, p.source, p.testFiles])).toEqual([
+      ["one", source, 1],
+      ["two", source, 1],
+    ]);
+    expect(plan.warmup).toMatchObject({ testFiles: 2, paths: 1, withoutCurrentResult: 2 });
+    expect(JSON.stringify(plan.runners)).not.toContain("shared.test.js");
+  });
+
+  it("passes --check for a slow and an inputs glob that select only a Jest test file", async () => {
+    const glob = "checks/*.check.js";
+    const policy = {
+      jest: [{ name: "checks", config: "jest.config.js" }],
+      nodeTest: [],
+      pytest: [],
+      slow: { include: [glob] },
+      inputs: { [glob]: ["src/**"] },
+    };
+    const files = {
+      "package.json": json({ name: "app", private: true }),
+      "jest.config.js":
+        'module.exports = { testEnvironment: "node", testMatch: ["<rootDir>/checks/*.check.js"] };\n',
+      "checks/a.check.js": JEST_TEST,
+      "squeal.config.json": json(policy),
+    };
+    const root = jestRepo(files);
+    const plan = await buildPlan(root, { env: JEST_ENV });
+    expect(plan.runners.jest?.map((p) => [p.name, p.testFiles])).toEqual([["checks", 1]]);
+    expect(plan.config.problems).toEqual([]);
+    expect(plan.outdated).toEqual([]);
+    const { io, out } = capture(root, { ...harnessEnv(["claude"]), ...JEST_ENV });
+    expect(await main(["setup", "--check"], io)).toBe(0);
+    expect(out.stdout).toContain("Nothing is outdated.");
   });
 });

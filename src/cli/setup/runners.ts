@@ -93,7 +93,7 @@ export function readRunners(
   facts: RepoFacts,
   nodeTest: ReturnType<typeof nodeTestProjects>,
   pytest: readonly PytestRunner[],
-  jest: JestRunners = { projects: [], notes: [] },
+  jest: JestRunners = { projects: [], notes: [], paths: [] },
 ): Runners {
   return {
     vitest: vitestDetected(facts.root),
@@ -164,12 +164,15 @@ function under(dir: string, parent: string): boolean {
 /**
  * D3 step 2: one run per project and test file, as the daemon runs them.
  * From the store when a daemon listed them; else Vitest's files when 003 D7
- * detects it and each listed project's tracked files.
+ * detects it, each listed project's tracked files and the files Jest
+ * selected (`jestPaths`, review Wave 41 B1: runs are summed per project,
+ * paths counted once across every runner).
  */
 export function warmupOf(
   facts: RepoFacts,
   runners: Runners,
   projects: readonly Pick<NodeTestProject, "cwd" | "include" | "exclude">[],
+  jestPaths: readonly string[] = [],
 ): Warmup {
   const { testFiles } = facts;
   if (testFiles.source === "store") {
@@ -187,12 +190,15 @@ export function warmupOf(
   // Row 005-152: each Jest project's files as Jest selected them; a project not read counts none.
   const jest = (runners.jest ?? []).reduce((sum, p) => sum + (p.testFiles ?? 0), 0);
   const runs = nodeTest.reduce((sum, files) => sum + files.length, vitestRuns + jest);
-  const paths = new Set([...(runners.vitest ? testFiles.paths : []), ...nodeTest.flat()]).size;
+  const paths = new Set([
+    ...(runners.vitest ? testFiles.paths : []),
+    ...nodeTest.flat(),
+    ...jestPaths,
+  ]).size;
   return {
     source: testFiles.source,
     testFiles: runs,
-    // The plan keeps Jest's counts, not its paths: its files count as distinct.
-    paths: paths + jest,
+    paths,
     withoutCurrentResult: runs,
   };
 }
