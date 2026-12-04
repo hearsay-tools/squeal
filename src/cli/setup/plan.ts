@@ -16,7 +16,7 @@ import { type JestRunner, jestRunners } from "./jest.js";
 import { detectLint, type LintFact } from "./lint.js";
 import { type PytestRunner, pytestRunners } from "./pytest.js";
 import { otherWorktrees, readJson, readRepoFacts } from "./repo.js";
-import { nodeTestProjects, readRunners, warmupOf } from "./runners.js";
+import { nodeTestProjects, planContainers, readRunners, warmupOf } from "./runners.js";
 import { testFileUniverse, unselected } from "./test-globs.js";
 
 /*
@@ -61,6 +61,14 @@ export interface SetupPlan {
   readonly lint?: LintFact;
   /** Row 005-147: the policy's `checks` groups (spec 019 D1). Absent from older plans. */
   readonly checks?: readonly PlanCheck[];
+  /**
+   * Row 005-152: the policy's `containers` targets (spec 027 D4), sorted by
+   * name, each with this machine's consent. Informational: no target makes
+   * `--check` exit 1. Absent from older plans.
+   */
+  readonly containers?: readonly PlanContainer[];
+  /** Row 005-152: the consent file `containers` reads, `~` for the home folder. Absent from older plans. */
+  readonly containerConsentPath?: string;
   /** One line per finding that makes `--check` exit 1. */
   readonly outdated: readonly string[];
 }
@@ -101,6 +109,17 @@ export interface Runners {
   readonly jest?: readonly JestRunner[];
   /** Spec 028 D1.2: the seed's notes on Jest configs it does not seed itself. Absent from older plans. */
   readonly jestNotes?: readonly string[];
+}
+
+/** Row 005-152: one declared container target and whether this machine allows Squeal to run it. */
+export interface PlanContainer {
+  readonly name: string;
+  /** The local image Squeal inspects, never builds or pulls. */
+  readonly image: string;
+  /** The declared network, `{composeProject}` unfilled; absent for Docker's default. */
+  readonly network?: string;
+  /** Whether `containers.json` allows this target for this repository. */
+  readonly consented: boolean;
 }
 
 /** One `checks` group (spec 019 D1) as the plan names it. */
@@ -320,6 +339,7 @@ export async function readPlan(
   });
   const universe = testFileUniverse(facts, [...projects, ...pytest]);
   const codexRuntime = readCodexRuntime(options.env);
+  const containers = planContainers(root, policy, options.env);
   const plan: SetupPlan = {
     schemaVersion: SETUP_PLAN_SCHEMA_VERSION,
     root,
@@ -341,6 +361,8 @@ export async function readPlan(
       at: group.at,
       kind: "lint" in group ? ("lint" as const) : ("tests" as const),
     })),
+    containers: containers.containers,
+    containerConsentPath: containers.consentPath,
     outdated: [
       ...outdated(config, instructions),
       ...unselected(policy, universe),
