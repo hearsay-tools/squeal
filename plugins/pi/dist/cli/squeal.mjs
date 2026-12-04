@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.749";
+  if (true) return "0.1.750";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -19765,7 +19765,7 @@ var init_timeout_split = __esm({
 });
 
 // src/core/scheduler/record-tier.ts
-function tierRecord(context2, ledger, tier, report4, end2, setups) {
+function tierRecord(context2, ledger, tier, report4, end2, setups, storedKeys = /* @__PURE__ */ new Map()) {
   const provenance = {
     worktreeId: context2.worktreeId,
     revision: tier.revision.number,
@@ -19789,12 +19789,14 @@ function tierRecord(context2, ledger, tier, report4, end2, setups) {
     grewEnvironment: [],
     failedAnew: [],
     notStarted: [],
-    otherMachine: []
+    otherMachine: [],
+    storedKeys
   };
 }
 function recordFile(record2, entry4) {
   const { ledger, report: report4, tier } = record2;
   const { file, key: key3, forced } = entry4;
+  record2.storedKeys.set(file.id, null);
   const decision = storeDecision(entry4, record2.end, ledger.files.get(file.id) === file);
   if (decision.kind === "superseded") {
     ledger.endRunningAt(file, key3);
@@ -19868,6 +19870,7 @@ function storeOtherMachine(record2, entry4, growth, { ran, keyed }) {
   }
   const reason3 = `ran on ${machineText(ran)}, not on the machine its key is for (${machineText(keyed)}); ` + (ownKey === null ? "nothing stored" : "stored under the environment it ran in");
   record2.otherMachine.push({ file, key: key3, reason: reason3, storedKey: ownKey });
+  record2.storedKeys.set(file.id, ownKey);
 }
 function storeFile(record2, entry4, decision, storeKey) {
   const { context: context2, ledger, tier, report: report4 } = record2;
@@ -19900,6 +19903,7 @@ function storeFile(record2, entry4, decision, storeKey) {
     });
   }
   if (decision.current) ledger.applyResults(file, key3, records, checkpointId);
+  record2.storedKeys.set(file.id, storeKey);
 }
 function endRecord(record2, environment) {
   const { context: context2, ledger, tier } = record2;
@@ -20238,7 +20242,7 @@ function endTier(context2, ledger, tier) {
   tier.lease?.release();
   if (ledger.tierChanges.delete(tier.changes)) context2.keys.endRun();
 }
-function recordTier(context2, ledger, tier, report4, changedOnDisk2, requeue = false, observed3 = NOTHING_OBSERVED, commit = true, setups = true) {
+function recordTier(context2, ledger, tier, report4, changedOnDisk2, requeue = false, observed3 = NOTHING_OBSERVED, commit = true, setups = true, storedKeys = /* @__PURE__ */ new Map()) {
   const { store } = context2;
   endTier(context2, ledger, tier);
   const end2 = runEnd(
@@ -20249,7 +20253,7 @@ function recordTier(context2, ledger, tier, report4, changedOnDisk2, requeue = f
     observed3,
     (ref3) => context2.keys.runtimeIdentity(ref3)
   );
-  const record2 = tierRecord(context2, ledger, tier, report4, end2, setups);
+  const record2 = tierRecord(context2, ledger, tier, report4, end2, setups, storedKeys);
   ledger.queue.settlingOnce(
     () => store.transaction(() => {
       store.runs.finish(tier.runId, report4.end, context2.now());
@@ -23437,6 +23441,7 @@ __export(runtime_exports, {
   RECORDING_RUNNERS: () => RECORDING_RUNNERS,
   coverageOn: () => coverageOn,
   coverageProvider: () => coverageProvider,
+  mainStoreResultAtKey: () => mainStoreResultAtKey,
   mainStoreResultKey: () => mainStoreResultKey
 });
 import { existsSync as existsSync7 } from "node:fs";
@@ -23465,6 +23470,15 @@ function mainStoreResultKey(store, worktreeId) {
     if (storedKey === key3) return void 0;
     const ours = store.results.byKey(storedKey, 0).some((r) => r.provenance.worktreeId === worktreeId && ranFile(r, runId, testFile));
     return ours ? storedKey : void 0;
+  };
+}
+function mainStoreResultAtKey(store, worktreeId) {
+  return (runId, testFile, key3) => {
+    const rows = store.results.byKey(key3, 0);
+    if (rows.some((r) => r.provenance.worktreeId === worktreeId && ranFile(r, runId, testFile))) {
+      return "ours";
+    }
+    return rows.length > 0 ? "replaced" : "missing";
   };
 }
 function otherMachineKeys(store, worktreeId) {
@@ -77491,6 +77505,7 @@ var init_record2 = __esm({
             installMoved,
             cancelled: cancelled2
           });
+          host.onRunRecorded?.(tier.runId, new Map(tier.files.map((f) => [f.file.id, null])));
           return { moved: moved4, withheld: [] };
         }, "recording the results of a focused tier");
       }
@@ -77571,6 +77586,7 @@ var init_record2 = __esm({
         const { tier, ran, ignored, installMoved, runtimeGone, slow } = ended2;
         const { changed: changed2, touched: touched2, observed: observed3, cancelled: cancelled2 } = prepared;
         const { held: held4, projects: projects2, startup, notStarted: notStarted2 } = this.#heldNow(ended2, prepared);
+        const storedKeys = /* @__PURE__ */ new Map();
         const { moved: moved4, outcome: outcome2 } = context2.store.transaction(() => {
           const interrupted = interruptedFiles(context2, ledger, tier, ran, {
             stopping: host.stopping() && !cancelled2,
@@ -77599,11 +77615,13 @@ var init_record2 = __esm({
             requeue,
             observed3,
             commit,
-            setups
+            setups,
+            storedKeys
           );
           if (slow !== null) host.slowEnded();
           return { moved: [.../* @__PURE__ */ new Set([...result, ...touched2])], outcome: outcome3 };
         });
+        host.onRunRecorded?.(tier.runId, storedKeys);
         return { moved: moved4, withheld: this.#counted(outcome2) };
       }
       /**
@@ -81694,7 +81712,8 @@ var init_scheduler2 = __esm({
           runtimeMissing: () => this.#runtimeMissing(),
           // A record names no lane: the lane whose tier it recorded publishes (row 019-10).
           slowEnded: () => this.#groups.endedOnce(this.#laneEnd()),
-          wakes: this.#wakes
+          wakes: this.#wakes,
+          onRunRecorded: (runId, storedKeys) => this.#runRecorded(runId, storedKeys)
         });
         this.#live = new StepLive({
           lock: this.#lock,
@@ -83043,6 +83062,17 @@ var init_scheduler2 = __esm({
         this.#note(`scheduler stopped running tiers: ${String(error)}`);
         this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
         this.#post({ kind: "stalled" });
+      }
+      /**
+       * Row 015-130: tells `onRunRecorded` a run's committed record; a throw is
+       * the caller's to report, never the record's, which has landed.
+       */
+      #runRecorded(runId, storedKeys) {
+        try {
+          this.options.onRunRecorded?.(runId, storedKeys);
+        } catch (error) {
+          this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
+        }
       }
       /** A focused entry waits for its tier (row 011-145): fast work, an edit's for the slow tier. */
       #focused(at2) {
@@ -97591,6 +97621,46 @@ var init_drops = __esm({
   }
 });
 
+// src/core/code/coverage/recorded.ts
+import { rmSync as rmSync38 } from "node:fs";
+function removePayload2(file) {
+  if (file === void 0) return;
+  rmSync38(file.payload, { recursive: true, force: true });
+  if (file.children !== void 0) rmSync38(file.children.dir, { recursive: true, force: true });
+}
+var RECORDED_RUNS_LIMIT, RecordedRuns;
+var init_recorded = __esm({
+  "src/core/code/coverage/recorded.ts"() {
+    "use strict";
+    init_reverse_index();
+    RECORDED_RUNS_LIMIT = 256;
+    RecordedRuns = class {
+      #runs = /* @__PURE__ */ new Map();
+      #limit;
+      constructor(limit = RECORDED_RUNS_LIMIT) {
+        this.#limit = limit;
+      }
+      /** Remembers run `runId`'s stored keys, forgetting the oldest run beyond the limit. */
+      record(runId, storedKeys) {
+        this.#runs.delete(runId);
+        this.#runs.set(runId, storedKeys);
+        for (const oldest of this.#runs.keys()) {
+          if (this.#runs.size <= this.#limit) break;
+          this.#runs.delete(oldest);
+        }
+      }
+      /** The key `testFile`'s results of run `runId` were stored under; `undefined` when not told. */
+      storedKey(runId, testFile) {
+        return this.#runs.get(runId)?.get(testFileId(testFile));
+      }
+      /** How many runs are remembered. */
+      get size() {
+        return this.#runs.size;
+      }
+    };
+  }
+});
+
 // src/core/code/coverage/writer.ts
 var writer_exports = {};
 __export(writer_exports, {
@@ -97600,7 +97670,7 @@ __export(writer_exports, {
   RESULT_WAITS_MS: () => RESULT_WAITS_MS,
   createCoverageWriter: () => createCoverageWriter
 });
-import { existsSync as existsSync70, rmSync as rmSync38 } from "node:fs";
+import { existsSync as existsSync70 } from "node:fs";
 function createCoverageWriter(options) {
   const now = options.now ?? Date.now;
   const waits2 = options.waitsMs ?? RESULT_WAITS_MS;
@@ -97615,6 +97685,8 @@ function createCoverageWriter(options) {
   let window2 = null;
   let due = false;
   const drops = new Drops(options.note);
+  const recorded2 = new RecordedRuns();
+  const unstored2 = (job) => recorded2.storedKey(job.runId, job.testFile) === null;
   let store = null;
   let running4 = null;
   let closed = false;
@@ -97663,7 +97735,7 @@ function createCoverageWriter(options) {
     );
   };
   const drop2 = (job, cause, why2) => {
-    if (job.file !== void 0) rmSync38(job.file.payload, { force: true });
+    removePayload2(job.file);
     if (why2 !== void 0) options.log(`coverage: ${job.testFile.path}: ${why2}`);
     drops.count(cause, job.testFile.path, why2, closed);
   };
@@ -97769,10 +97841,22 @@ function createCoverageWriter(options) {
     timer.unref();
     held4.set(timer, job);
   };
+  const keyOf4 = (job) => {
+    const told2 = recorded2.storedKey(job.runId, job.testFile);
+    if (told2 === void 0) return options.resultKey(job.runId, job.testFile);
+    if (told2 === null) return null;
+    const at2 = options.resultAtKey?.(job.runId, job.testFile, told2) ?? "ours";
+    if (at2 === "ours") return told2;
+    return at2 === "replaced" ? null : void 0;
+  };
   const place2 = (job, record2) => {
     if (job.key === void 0) {
       job.attempt++;
-      const key3 = options.resultKey(job.runId, job.testFile);
+      const key3 = keyOf4(job);
+      if (key3 === null) {
+        removePayload2(job.file);
+        return;
+      }
       if (key3 !== void 0) job.key = key3;
     }
     if (job.key === void 0) later(job);
@@ -97780,10 +97864,12 @@ function createCoverageWriter(options) {
     else batched2({ ...job, record: record2, key: job.key });
   };
   const step2 = async (job) => {
+    if (unstored2(job)) return removePayload2(job.file);
     let record2;
     try {
       record2 = job.record ??= await mapOf2(job.file);
     } catch (error) {
+      if (unstored2(job)) return removePayload2(job.file);
       drop2(job, closed ? "closed" : "map-error", closed ? void 0 : String(error));
       return;
     }
@@ -97826,20 +97912,41 @@ function createCoverageWriter(options) {
   const start2 = () => {
     running4 ??= loop();
   };
+  const recordedRun2 = (runId) => {
+    for (let i3 = queue.length - 1; i3 >= 0; i3--) {
+      const job = queue[i3];
+      if (job.runId === runId && unstored2(job)) removePayload2(queue.splice(i3, 1)[0]?.file);
+    }
+    for (const [timer, job] of held4) {
+      if (job.runId !== runId || recorded2.storedKey(runId, job.testFile) === void 0) continue;
+      clearTimeout(timer);
+      held4.delete(timer);
+      if (unstored2(job)) removePayload2(job.file);
+      else queue.push(job);
+    }
+    if (queue.length > 0) start2();
+    else if (quiet()) settle4?.();
+  };
   return {
     collected(run10) {
       for (const file of run10.files) {
         const job = { runId: run10.runId, testFile: file.testFile, file, attempt: 0 };
         if (closed) drop2(job, "closed");
+        else if (unstored2(job)) removePayload2(file);
         else queue.push(job);
       }
-      if (!closed) start2();
+      if (queue.length > 0) start2();
     },
     recordMapped(runId, testFile, record2) {
       const job = { runId, testFile, record: record2, attempt: 0 };
       if (closed) return drop2(job, "closed");
+      if (unstored2(job)) return;
       queue.push(job);
       start2();
+    },
+    runRecorded(runId, storedKeys) {
+      recorded2.record(runId, storedKeys);
+      if (!closed) recordedRun2(runId);
     },
     busy: () => !quiet() || queue.length > 0,
     dropped: () => drops.counts(),
@@ -97891,6 +97998,7 @@ var init_writer = __esm({
     init_mapper();
     init_pace();
     init_record();
+    init_recorded();
     RESULT_WAITS_MS = [0, 250, 1e3, 5e3, 3e4];
     BUSY_BUDGET_MS = 12e4;
     MAX_BATCH_FILES = 25;
@@ -133028,6 +133136,8 @@ var Daemon = class {
         format: format2,
         policy: () => this.#policy,
         resultKey: coverage.mainStoreResultKey(store, worktreeId),
+        // Row 015-130: the key the scheduler told, while its result is still the run's.
+        resultAtKey: coverage.mainStoreResultAtKey(store, worktreeId),
         skip: (path) => path === provider,
         now: this.#now,
         log: this.#log,
@@ -133134,6 +133244,8 @@ var Daemon = class {
         },
         // Row 011-309: a lane's wait for the pool, at its start and its grant.
         log: this.#log,
+        // Row 015-130: each committed record tells the coverage writer where it stored each file.
+        onRunRecorded: (runId, storedKeys) => this.#coverage?.runRecorded(runId, storedKeys),
         busySliceMs: BUSY_SLICE_MS,
         busyWaits: this.#busyWaits,
         // Task 001-113: a fresh daemon waits for the install with no runner open.
