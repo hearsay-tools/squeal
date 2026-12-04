@@ -37,11 +37,21 @@ export class Pace {
   /**
    * Resolves once the next unit may start by the time it is called, never
    * in the same turn of the event loop. Another user of the pace may run a
-   * unit meanwhile, so `due` says whether to wait again.
+   * unit meanwhile, so `due` says whether to wait again. An aborted
+   * `signal` ends the wait at once and clears its timer (review 0.1.753 B1).
    */
-  wait(): Promise<void> {
+  wait(signal?: AbortSignal): Promise<void> {
     const delay = Math.max(0, this.#notBefore - this.#now());
-    return new Promise((resolve) => setTimeout(resolve, delay));
+    return new Promise((resolve) => {
+      if (signal?.aborted) return resolve();
+      const end = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", end);
+        resolve();
+      };
+      const timer = setTimeout(end, delay);
+      signal?.addEventListener("abort", end, { once: true });
+    });
   }
 
   /** Calls `next` once the next unit may start; a call while one waits joins it. */

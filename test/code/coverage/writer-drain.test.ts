@@ -1,6 +1,7 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DROPPED_TOPIC } from "../../../src/core/code/coverage/drops.js";
+import { shareRecord } from "../../../src/core/code/coverage/parts.js";
 import { COVERAGE_RECORD_VERSION } from "../../../src/core/code/coverage/record.js";
 import {
   type CoverageWriterOptions,
@@ -80,6 +81,40 @@ describe("the records' writer drains at shutdown (row 015-132)", () => {
     // One step of `closing`'s timers, never the bound.
     expect(took).toBeLessThanOrEqual(50);
     expect(w.busy()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("review B1: a pace wait in progress wakes when the drain starts, and close stays within its bound", async () => {
+    let lookups = 0;
+    const { w, notes, has } = writer({
+      // The first lookup leaves a pace debt of 30 s, past the drain's bound.
+      resultKey: (_run, testFile) => {
+        if (++lookups === 1) vi.setSystemTime(Date.now() + 30_000);
+        return `key-${testFile.path}`;
+      },
+    });
+    const record = shareRecord({ v: 1, sources: [], unread: [] }, COVERAGE_RECORD_VERSION);
+    w.recordMapped("run", ref("test/a.test.ts"), record);
+    w.recordMapped("run", ref("test/b.test.ts"), record);
+    // The first lookup ended; the next job waits for its pace.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lookups).toBe(1);
+    const idle = w.idle();
+    let ended = false;
+    const began = Date.now();
+    const closed = w.close({ drainMs: SHUTDOWN_DRAIN_MS }).then(() => {
+      ended = true;
+    });
+    for (let i = 0; i < 10 && !ended; i++) await vi.advanceTimersByTimeAsync(1);
+    expect(ended).toBe(true);
+    await closed;
+    await idle;
+    expect(Date.now() - began).toBeLessThan(SHUTDOWN_DRAIN_MS);
+    expect(lookups).toBe(2);
+    expect(has("key-test/a.test.ts")).toBe(true);
+    expect(has("key-test/b.test.ts")).toBe(true);
+    expect(w.dropped()).toEqual({});
+    expect(notes).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
   });
 

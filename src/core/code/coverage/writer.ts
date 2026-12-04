@@ -208,6 +208,8 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   let drainEnds = 0;
   let closed = false;
   let closing: Promise<void> | null = null;
+  /** Review 0.1.753 B1: aborted as a drain or the close starts, so a pace wait in progress ends. */
+  const stopWaiting = new AbortController();
   let settle: (() => void) | null = null;
   let settled: Promise<void> | null = null;
   const pace = options.pace ?? new Pace(now);
@@ -499,7 +501,7 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   /** Waits until the main thread's next unit may start, unless the writer drains or closed. */
   const paced = async (): Promise<void> => {
     while (!draining && !closed) {
-      await pace.wait();
+      await pace.wait(stopWaiting.signal);
       if (pace.due()) return;
     }
   };
@@ -572,6 +574,7 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
    */
   const drain = async (drainMs: number): Promise<void> => {
     draining = true;
+    stopWaiting.abort();
     drainEnds = now() + drainMs;
     for (const [timer, job] of held) {
       clearTimeout(timer);
@@ -605,6 +608,7 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
 
   const finish = async (): Promise<void> => {
     closed = true;
+    stopWaiting.abort();
     for (const [timer, job] of held) {
       clearTimeout(timer);
       drop(job, "closed");
