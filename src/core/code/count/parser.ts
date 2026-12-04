@@ -53,6 +53,15 @@ const IMPORT_LITERAL = /import[ \t]*\([ \t]*('[^'\n\\$\x60]*'|"[^"\n\\$\x60]*")[
  */
 const ESCAPE = /\\(?:(x(?![0-9a-fA-F]{2})|u(?![0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))|[\s\S])/g;
 
+/**
+ * A word tree-sitter-tsx 0.23.2 reads after `<` as the keyword that starts a
+ * type, though each is a valid identifier (row 015-131). The group holds it.
+ */
+const TYPE_WORD = /<[ \t\r\n]*(unique|keyof|infer|abstract|never|unknown|readonly)(?![\w$])/g;
+
+/** The white space at `lastIndex`. */
+const SPACE = /\s*/y;
+
 /** A parse input and its tree. */
 interface Parse {
   readonly input: string;
@@ -71,7 +80,7 @@ function parseTsx(parser: Parser, text: string): Tree {
   // template or a comment. Python never holds one (CPython refuses it).
   const input = text.replaceAll("\0", " ");
   const parsed: Parse = { input, tree: parser.parse(input) as Tree };
-  return withTypeImports(parser, withTaggedEscapes(parser, parsed)).tree;
+  return withTypeWords(parser, withTypeImports(parser, withTaggedEscapes(parser, parsed))).tree;
 }
 
 /**
@@ -151,6 +160,83 @@ function withTypeImports(parser: Parser, parsed: Parse): Parse {
     tree.delete();
     current = { input: rewritten, tree: parser.parse(rewritten) as Tree };
   }
+}
+
+/**
+ * After `<` the grammar reads `unique`, `keyof`, `infer`, `abstract`,
+ * `never` and `unknown` as type keywords, and `readonly` before `[`, `(` or
+ * a template, even where `<` is a comparison, as in `size < unique.length`
+ * (row 015-131). Each such word the current parse misreads is parsed as an
+ * identifier of underscores; a rewrite is kept only where the new parse
+ * reads it as an identifier outside any error. So the same word
+ * in a type, a string or a comment, or where the grammar reads it with no
+ * error, stays as written. An error can hide a later word, so the new parse
+ * is read again until it shows no further one.
+ */
+function withTypeWords(parser: Parser, parsed: Parse): Parse {
+  let current = parsed;
+  for (;;) {
+    const { input, tree } = current;
+    if (!tree.rootNode.hasError) return current;
+    const words = [...input.matchAll(TYPE_WORD)].flatMap((m) => {
+      const word = m[1] ?? "";
+      const at = m.index + m[0].length - word.length;
+      const end = at + word.length;
+      return isMisread(tree.rootNode, input, at, end) ? [{ at, end }] : [];
+    });
+    if (words.length === 0) return current;
+    const tried = parser.parse(blanked(input, words)) as Tree;
+    const kept = words.filter(
+      ({ at, end }) =>
+        spans(tried.rootNode, "identifier", at, end) && !misread(tried.rootNode, at, end),
+    );
+    if (kept.length === 0) {
+      tried.delete();
+      return current;
+    }
+    tree.delete();
+    const rewritten = blanked(input, kept);
+    if (kept.length === words.length) current = { input: rewritten, tree: tried };
+    else {
+      tried.delete();
+      current = { input: rewritten, tree: parser.parse(rewritten) as Tree };
+    }
+  }
+}
+
+/** `input` with underscores over each range of `words`. */
+function blanked(input: string, words: readonly { at: number; end: number }[]): string {
+  let out = "";
+  let from = 0;
+  for (const { at, end } of words) {
+    out += input.slice(from, at) + "_".repeat(end - at);
+    from = end;
+  }
+  return out + input.slice(from);
+}
+
+/**
+ * Whether the parse misreads the word at `[start, end)`: in an error, in
+ * type arguments it closes with a missing `>`, as in `a < keyof[0]`, or as
+ * an identifier with an error from the next character on, as in
+ * `a < readonly()`.
+ */
+function isMisread(root: Node, input: string, start: number, end: number): boolean {
+  if (misread(root, start, end)) return true;
+  SPACE.lastIndex = end;
+  const next = end + (SPACE.exec(input)?.[0].length ?? 0);
+  return spans(root, "identifier", start, end) && misread(root, next, next + 1);
+}
+
+/**
+ * Whether the parse reads `[start, end)` in an `ERROR`, or in type
+ * arguments with an error or a missing node in them.
+ */
+function misread(root: Node, start: number, end: number): boolean {
+  for (let node = root.descendantForIndex(start, end); node !== null; node = node.parent) {
+    if (node.type === "ERROR" || (node.type === "type_arguments" && node.hasError)) return true;
+  }
+  return false;
 }
 
 /**
