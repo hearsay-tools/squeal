@@ -80,7 +80,7 @@ describe("a bounded exclude proposal", () => {
     ]);
   });
 
-  it("setup --yes excludes plugin-copy alone; both source tests stay listed and the nested one slow", async () => {
+  it("setup --yes keeps the partial proposal by default, every test slow (row 005-147)", async () => {
     const root = withSourceTests();
     const { io, out } = capture(root, harnessEnv(["claude"]));
     const code = await main(
@@ -89,20 +89,20 @@ describe("a bounded exclude proposal", () => {
     );
     expect(out.stderr).toBe("");
     expect(code).toBe(0);
+    expect(out.stdout).toContain("    test/e2e/plugin-copy.test.ts\n");
     expect(config(root)).toEqual({
-      vitest: { exclude: ["test/e2e/plugin-copy.test.ts"] },
       slow: { include: ["test/e2e/nested/**", "test/e2e/**"] },
     });
-    await expectSourceTestsKept(root);
   });
 
-  it("the terminal default does the same", async () => {
+  it("on the terminal, exclude excludes plugin-copy alone; both source tests stay listed and the nested one slow", async () => {
     const root = withSourceTests();
     const input = Object.assign(new PassThrough(), { isTTY: true });
     const output = Object.assign(new PassThrough(), { isTTY: true });
     output.resume();
-    // Claude Code yes, Codex no, keep the gate; every later question takes its default.
-    input.end(["", "", "keep", "", "", ""].map((line) => `${line}\n`).join(""));
+    // Claude Code yes, Codex no, keep the gate, slow for nested, exclude for test/e2e;
+    // every later question takes its default (row 005-147: a partial exclude defaults to keep).
+    input.end(["", "", "keep", "", "exclude", "", ""].map((line) => `${line}\n`).join(""));
     const { io, out } = capture(root, harnessEnv(["claude"]));
     const asker = () => terminalAsker({ input, output });
     const code = await setupCommand(["--no-warmup", "--block", "none"], io, { asker });

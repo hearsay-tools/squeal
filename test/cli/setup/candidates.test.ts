@@ -66,8 +66,8 @@ describe("this repository's shape", () => {
     for (const [files, keys] of [
       [SLOW_ONLY_E2E, ["slow"]],
       [ALL_NAMED_E2E, ["vitest.exclude"]],
-      // Wave 13 B1: a partial exclude leaves slow candidates too.
-      [{}, ["slow", "vitest.exclude"]],
+      // Wave 13 B1: a partial exclude leaves slow candidates too; row 005-147 keeps it by default.
+      [{}, ["slow"]],
     ] as const) {
       const { io, out } = capture(squealShaped(files));
       expect(await main(["setup", "--check"], io)).toBe(1);
