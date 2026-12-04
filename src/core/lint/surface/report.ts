@@ -10,7 +10,9 @@ import type {
   LintReasons,
   LintStatus,
   LintStopEvidence,
+  LintUnknownFile,
 } from "../../types/lint-delivery.js";
+import { UNKNOWN_FILES_LISTED } from "../../types/lint-delivery.js";
 import { readKeying } from "../pass/records.js";
 import type { LintStore, LintTransitionRecord } from "../store/types.js";
 import {
@@ -197,6 +199,7 @@ export function lintDetails(
         pending,
         stale,
         unknown,
+        unknownFiles: unknownFiles(states),
         ...(linting === undefined ? {} : { linting }),
         ...reasonsOf(store, worktreeId),
       };
@@ -210,8 +213,21 @@ export function lintDetails(
     pending: 0,
     stale: 0,
     unknown: 0,
+    unknownFiles: [],
     ...(reasons.unreadable === undefined ? NOT_STARTED : reasons),
   }));
+}
+
+/** Row 017-40: the first `UNKNOWN_FILES_LISTED` unknown checks, by path, then tool. */
+function unknownFiles(states: readonly LintKnownState[]): LintUnknownFile[] {
+  return states
+    .filter((s) => s.outcome === "unknown")
+    .sort(
+      (a, b) =>
+        a.check.path.localeCompare(b.check.path) || a.check.tool.localeCompare(b.check.tool),
+    )
+    .slice(0, UNKNOWN_FILES_LISTED)
+    .map((s) => ({ path: s.check.path, ...toolOf(s.check), reason: s.reason }));
 }
 
 /** Newest judged first, then by path. */

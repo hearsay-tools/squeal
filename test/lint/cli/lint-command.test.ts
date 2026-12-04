@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { main } from "../../../src/cli/main.js";
 import { lintStorePath } from "../../../src/core/lint/store/open.js";
 import { seed } from "../../status/slow-tier-seed.js";
+import { FakeProvider } from "../pass/helpers.js";
 import { deliveryOf, runLint as run, wiredRig } from "../wiring/rig.js";
 
 /*
@@ -57,6 +58,29 @@ describe("squeal lint (017 D8)", () => {
       paths: ["src/b.js"],
       files: [{ path: "src/b.js", outcome: "pass", stale: false, findings: [], revision: 1 }],
       notLinted: [],
+    });
+  });
+
+  // Row 017-40: the unknown files are named, in the text and in `--json`, not only counted.
+  it("names the unknown files, in text and --json", async () => {
+    const provider = new FakeProvider();
+    provider.unknown.set("src/b.js", "Parsing error: Unexpected token");
+    const rig = await wiredRig(FILES, { alive: false, provider });
+    const { code, out } = await run(rig.repo.main, []);
+    expect(code).toBe(0);
+    expect(out).toContain(
+      [
+        "Not current in this worktree: 1 unknown.",
+        "Unknown (lint.exclude in squeal.config.json leaves out files that should not be linted):",
+        "  src/b.js: Parsing error: Unexpected token",
+        "",
+      ].join("\n"),
+    );
+    const json = JSON.parse((await run(rig.repo.main, ["--json"])).out);
+    expect(json).toMatchObject({
+      v: 1,
+      unknown: 1,
+      unknownFiles: [{ path: "src/b.js", reason: "Parsing error: Unexpected token" }],
     });
   });
 

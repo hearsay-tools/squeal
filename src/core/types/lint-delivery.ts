@@ -195,7 +195,25 @@ export interface LintDetails extends LintReasons {
   readonly pending: number;
   readonly stale: number;
   readonly unknown: number;
+  /**
+   * Row 017-40: over the worktree, the first `UNKNOWN_FILES_LISTED` checks
+   * that read unknown, by path, so a user can name them in `lint.exclude`;
+   * `unknown` counts them all.
+   */
+  readonly unknownFiles: readonly LintUnknownFile[];
   readonly linting?: LintProgress;
+}
+
+/** Row 017-40: how many unknown checks `LintDetails.unknownFiles` lists at most. */
+export const UNKNOWN_FILES_LISTED = 20;
+
+/** Row 017-40: one check `squeal lint` lists as unknown, and why. */
+export interface LintUnknownFile {
+  readonly path: RelativePath;
+  /** D11: the tool, for a check that is not ESLint's; absent for ESLint. */
+  readonly tool?: Exclude<LintTool, "eslint">;
+  /** Why it is unknown (D9); `null` with no reason recorded. */
+  readonly reason: string | null;
 }
 
 /**

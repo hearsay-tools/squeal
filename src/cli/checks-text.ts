@@ -1,4 +1,5 @@
 import { coverageOn } from "../core/code/coverage/runtime.js";
+import { IMPLICIT_LINT_GROUP } from "../core/daemon/check-groups.js";
 import { lintGroupOf } from "../core/lint/pass/moment.js";
 import type { CheckMoment, ResolvedGroup } from "../core/types/check-groups.js";
 import type { Policy } from "../core/types/policy.js";
@@ -294,10 +295,13 @@ function defaultLintBlock(policy: Policy, command: string, facts: MachineFacts):
   if (!policy.lint.enabled) return null;
   const tools = policy.lint.tools.filter((tool) => lintGroupOf(policy, tool) === null);
   if (tools.length === 0) return null;
+  // Row 017-40: `run lint` runs these tools unless a declared group takes the name.
+  const named = policy.checks.some((group) => group.name === IMPLICIT_LINT_GROUP);
   return [
     "lint",
     `  Selects: ${lintWith(tools, facts)}`,
     "  Runs: after each edit, on the edited file",
+    ...(named ? [] : [`  Run it now: \`${command} run lint --wait 60000\``]),
     `  Findings: \`${command} lint\``,
     "",
   ].join("\n");

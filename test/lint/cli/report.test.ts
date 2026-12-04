@@ -34,6 +34,7 @@ const DETAILS: LintDetails = {
   pending: 0,
   stale: 0,
   unknown: 0,
+  unknownFiles: [],
 };
 
 describe("squeal lint's details (017 D8)", () => {
@@ -64,6 +65,29 @@ describe("squeal lint's details (017 D8)", () => {
         "Not current in this worktree: 3 pending, 1 stale, 1 unknown.",
         "",
       ].join("\n"),
+    );
+  });
+
+  // Row 017-40: the unknown files are named, at most 20, then how many more.
+  it("names the unknown files over the worktree, then how many more", () => {
+    const unknownFiles = [
+      { path: "gen/a.js", reason: "Parsing error: x.\nmore" },
+      { path: "gen/b.js", tool: "oxlint" as const, reason: null },
+    ];
+    const text = formatLintDetails({ ...DETAILS, unknown: 25, unknownFiles }, null);
+    expect(text).toBe(
+      [
+        "Lint: 0 files with findings",
+        "Not current in this worktree: 25 unknown.",
+        "Unknown (lint.exclude in squeal.config.json leaves out files that should not be linted):",
+        "  gen/a.js: Parsing error: x",
+        "  gen/b.js (oxlint): no reason recorded",
+        "  and 23 more; `squeal lint <folder>` lists a folder's",
+        "",
+      ].join("\n"),
+    );
+    expect(formatLintDetails({ ...DETAILS, unknown: 2, unknownFiles }, ["gen"])).not.toContain(
+      "Unknown (",
     );
   });
 

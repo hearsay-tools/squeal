@@ -93,6 +93,23 @@ function notCurrentLine({ pending, stale, unknown }: LintDetails): string[] {
   return parts.length === 0 ? [] : [`Not current in this worktree: ${parts.join(", ")}.`];
 }
 
+/**
+ * Row 017-40: over the worktree, the files that read unknown, by path, at
+ * most `UNKNOWN_FILES_LISTED`, then how many more; `lint.exclude` takes
+ * the ones that should not be linted.
+ */
+function unknownLines({ unknown, unknownFiles }: LintDetails): string[] {
+  if (unknownFiles.length === 0) return [];
+  const more = unknown - unknownFiles.length;
+  return [
+    "Unknown (lint.exclude in squeal.config.json leaves out files that should not be linted):",
+    ...unknownFiles.map(
+      (f) => `  ${lintSubject(f)}: ${reasonText(f.reason ?? "no reason recorded")}`,
+    ),
+    ...(more > 0 ? [`  and ${more} more; \`squeal lint <folder>\` lists a folder's`] : []),
+  ];
+}
+
 /** A head and the paths under it; nothing for no path. */
 const block = (head: string, paths: readonly RelativePath[]) =>
   paths.length === 0 ? [] : [head, ...paths.map((p) => `  ${p}`)];
@@ -129,7 +146,7 @@ export function formatLintDetails(
     ...notJudged,
     ...notLinted,
     ...waiting,
-    ...(paths === null ? notCurrentLine(details) : []),
+    ...(paths === null ? [...notCurrentLine(details), ...unknownLines(details)] : []),
   ].join("\n")}\n`;
 }
 

@@ -53,12 +53,33 @@ describe("lint status and details (017 D8, D9)", () => {
       },
     ]);
     expect(details).toMatchObject({ pending: 0, stale: 2, unknown: 1, notLinted: [], waiting: [] });
+    // Row 017-40: the unknown file is named, with why.
+    expect(details?.unknownFiles).toEqual([
+      { path: "src/d.js", reason: "the ESLint worker timed out after 5000 ms" },
+    ]);
     const asked = lintDetails(rig.source, rig.tree.id, ["src/d.js", "README.md", "src/b.js"]);
     expect(asked?.files.map((f) => [f.path, f.outcome, f.reason])).toEqual([
       ["src/d.js", "unknown", "the ESLint worker timed out after 5000 ms"],
       ["src/b.js", "pass", null],
     ]);
     expect(asked?.notLinted).toEqual(["README.md"]);
+  });
+
+  // Row 017-40: a bounded list by path; `unknown` counts them all.
+  it("names the first 20 unknown files by path, and counts them all", async () => {
+    const fake = new FakeProvider();
+    const files: Record<string, string> = {};
+    for (let i = 10; i < 35; i++) {
+      files[`src/f${i}.js`] = "ok\n";
+      fake.unknown.set(`src/f${i}.js`, "Parsing error: x");
+    }
+    const rig = await lintRig(files, { fake });
+    const details = lintDetails(rig.source, rig.tree.id);
+    expect(details?.unknown).toBe(25);
+    expect(details?.unknownFiles.map((f) => f.path)).toEqual(
+      Array.from({ length: 20 }, (_, i) => `src/f${i + 10}.js`),
+    );
+    expect(details?.unknownFiles[0]).toEqual({ path: "src/f10.js", reason: "Parsing error: x" });
   });
 
   it("lists every file with findings newest first, and says while the first lint runs", async () => {

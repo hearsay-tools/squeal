@@ -109,6 +109,7 @@ describe("the lint surfaces' store (017 goal 1, D6)", () => {
         pending: 0,
         stale: 0,
         unknown: 0,
+        unknownFiles: [],
         linting: { done: 0, total: 0 },
       },
       changed: { v: 1, since: "session", entries: [] },

@@ -184,6 +184,7 @@ describe("squeal checks (row 005-126)", () => {
         "lint",
         "  Selects: lint with eslint and oxlint",
         "  Runs: after each edit, on the edited file",
+        "  Run it now: `squeal run lint --wait 60000`",
         "  Findings: `squeal lint`",
         "",
         "Squeal does not cover typecheck, build or any other test suite: run those yourself.",
@@ -237,6 +238,7 @@ describe("squeal checks (row 005-126)", () => {
         "lint",
         `  Selects: lint with ${tools}`,
         "  Runs: after each edit, on the edited file",
+        "  Run it now: `squeal run lint --wait 60000`",
         "  Findings: `squeal lint`",
       ].join("\n");
 
@@ -250,6 +252,19 @@ describe("squeal checks (row 005-126)", () => {
         "style\n  Selects: lint with eslint\n  Runs: only on request: Squeal does not start it;",
       );
       expect(stdout).toContain(`\n${LINT_BLOCK("oxlint")}\n`);
+    });
+
+    // Row 017-40: a declared check named lint keeps the name, so the default one has no run command.
+    it("gives the default lint check no run command when a declared check is named lint", () => {
+      const config = {
+        lint: { enabled: true, tools: ["eslint", "oxlint"] },
+        checks: [{ name: "lint", lint: ["eslint"], at: "manual" }],
+      };
+      const { stdout } = run(repo(config));
+      expect(stdout).toContain("  Run it now: `squeal run lint --wait 60000`");
+      expect(stdout).toContain(
+        "\nlint\n  Selects: lint with oxlint\n  Runs: after each edit, on the edited file\n  Findings: `squeal lint`\n",
+      );
     });
 
     it("lists no default lint check when lint checks own every tool", () => {
