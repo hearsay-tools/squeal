@@ -272,7 +272,9 @@ describe("squeal setup --yes on a real daemon", SLOW, () => {
     expect(out).toContain("belongs in its runner's exclude (vitest.exclude");
     expect(out).not.toContain("no ignored read recorded");
     // No harness on the PATH and no input to declare: setup writes nothing.
-    expect(out).toMatch(/Changes:\n {2}none to tracked files\n\nNothing to commit\.\n$/);
+    expect(out).toMatch(
+      /Changes:\n {2}none to tracked files\n\nNothing to commit\.\n\nFor checks, lint, inputs and AGENTS\.md edits fitted to this repository, run \/squeal:setup in Claude Code or Antigravity, \$squeal:setup in Codex\.\n$/,
+    );
     everyFileCurrent(repo);
   });
 });
