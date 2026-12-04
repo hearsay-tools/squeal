@@ -524,7 +524,7 @@ describe("squeal checks (row 005-126)", () => {
       const { code, stdout } = run(root, [], env);
       expect(code).toBe(0);
       expect(stdout).toContain(
-        `\nContainers: backend, workers not allowed in ${path}; their projects' test files stay unknown until \`squeal setup\` allows them and their images exist locally.\n`,
+        `\nContainers: backend, workers not allowed in ${path}; their projects' test files stay unknown until \`squeal setup --allow-container backend --allow-container workers\` allows them and their images exist locally.\n`,
       );
     });
 
@@ -533,7 +533,7 @@ describe("squeal checks (row 005-126)", () => {
       const { env, path } = consent(root, { enabled: true, targets: ["workers"] });
       const { stdout } = run(root, [], env);
       expect(stdout).toContain(
-        `\nContainers: backend not allowed in ${path}; their projects' test files stay unknown until \`squeal setup\` allows them and their images exist locally. workers allowed; Squeal never builds or pulls its image.\n`,
+        `\nContainers: backend not allowed in ${path}; their projects' test files stay unknown until \`squeal setup --allow-container backend\` allows them and their images exist locally. workers allowed; Squeal never builds or pulls its image.\n`,
       );
     });
 

@@ -333,7 +333,7 @@ function containersLine(
     ...(notAllowed.length === 0
       ? []
       : [
-          `${notAllowed.join(", ")} not allowed in ${settingsPath}; their projects' test files stay unknown until \`${command} setup\` allows them and their images exist locally.`,
+          `${notAllowed.join(", ")} not allowed in ${settingsPath}; their projects' test files stay unknown until \`${command} setup ${notAllowed.map((name) => `--allow-container ${name}`).join(" ")}\` allows them and their images exist locally.`,
         ]),
     ...(allowed.length === 0
       ? []
