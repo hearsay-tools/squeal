@@ -12,7 +12,7 @@ Stop also waits for the checks of the groups at `"stop"` in `checks`, and for th
 
 ## Policy keys
 
-`squeal.config.json` at the repository root, committed. Every key is optional; `squeal init` writes all of them with their defaults.
+`squeal.config.json` at the repository root, committed. Every key is optional; `squeal init` writes only non-default keys (`{}` or `{ "nodeTest": [...] }`).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -27,6 +27,7 @@ Stop also waits for the checks of the groups at `"stop"` in `checks`, and for th
 | `gate.groups` | `null` | The check groups whose test files `squeal code --base` runs (see `commands.md`), read at the merge base like its other keys. Unset, every test group whose moment is not `"manual"`, so with no `checks` every test file. A list replaces that default; the default groups `tests` and `slow` count. A name that is not a test group there, or a lint group, is a problem on stderr and is dropped. `--group <name>` adds a group for one run. The daemon does not read it. |
 | `baseline.onStart` | `"lookup-only"` | On daemon start, reuse the results stored at each test file's inputs and run no other test file, except one whose stored result is another worktree's failure: it runs once here, to confirm or clear that failure. Your edits' tests still run. `"lookup-then-run-missing"` also runs every test file without a result at its inputs. |
 | `inputs` | `[]` | Extra files (globs) that test files read at runtime and Squeal cannot observe (see `observe.runtimeInputs`), so a change to them re-runs those tests. A list applies to every test file. A map from test-file glob to input globs applies to the matching test files only, for example `{"test/harness/plugin.test.ts": ["plugins/claude-code/dist/**"]}`. Keys and globs match worktree-relative paths from the start of the path to its end: `"plugin.test.ts"` matches only a file at the root, `"**/plugin.test.ts"` one in any directory. A key that matches no test file, or a glob that matches no file, gets a note in `squeal status`. |
+| `runtimeFiles` | `[]` | Exact worktree-relative data files whose bytes are rewritten at runtime (such as a test environment descriptor like `.ai/qa/test-env.json`) and should not re-key or invalidate the matching test files: `[{ "project": "e2e", "tests": ["packages/web/e2e/*.e2e.ts"], "paths": [".ai/qa/test-env.json"] }]`. Never declare such files in `inputs`. |
 | `observe.runtimeInputs` | `true` | Squeal records the project files each test file reads, stats, lists, loads or executes at run time, in its worker and in every Node process and Worker the test starts (a child started with `env: {}` too), and re-runs the test file when one changes or a listed directory gains or loses a file. A result is stored under a key that includes what its run read. Not seen, so name them in `inputs`: what a non-Node child reads (a shell script's `cat`), native file access (`node:sqlite`), Vitest's own process (`globalSetup`, plugins), gitignored files and files outside the worktree. `false` keys by imports and `inputs` only. |
 | `env.allowlist` | `[]` | Environment variables whose values are part of a result's identity. |
 | `runner.tierSize` | `4` | Test files per run while an edit's tests are queued. |

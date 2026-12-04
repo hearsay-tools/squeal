@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Use when the user asks to set Squeal up in this repository, or to upgrade or change its setup (/squeal:setup in Claude Code, $squeal:setup in Codex). Reads squeal setup's plan and the repository, asks the user the judgment calls, wires the harnesses, writes a minimal squeal.config.json and verifies it.
+description: Use when the user asks to set Squeal up in this repository, or to upgrade or change its setup (/squeal:setup in Claude Code, $squeal:setup in Codex). Runs squeal setup's plan, asks its questions, applies the answers and shows the diff.
 ---
 
 # Squeal setup
