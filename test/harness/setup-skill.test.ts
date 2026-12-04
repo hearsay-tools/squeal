@@ -237,12 +237,29 @@ describe("the setup skill", () => {
       "its own bundle read-only",
       "Each project runs in `<worktree root>/<cwd>`",
       "Squeal passes no `--workdir`",
-      "`{composeProject}` is filled in `network` only, never in `image`",
+      "`{composeProject}` is filled in `network` and `image`",
       "`docker run --pull=never`",
       '"composeProject": "app"',
     ]) {
       expect(policy).toContain(fact);
     }
+  });
+
+  // Row 027-08: consent through setup's flag, after the user agrees; never by hand.
+  it("asks the user before squeal setup --allow-container, and policy names the flag", () => {
+    expect(body).toContain("(ask, then `squeal setup --allow-container <target>`)");
+    expect(policy).toContain(
+      "Write it with `squeal setup --allow-container <target>` (repeatable; `--compose-project <name>`",
+    );
+    expect(policy).toContain("not by hand, and only after the user agrees");
+  });
+
+  // Row 005-161, from the 0.1.751 trial: gates for lint-excluded paths, indirect fs reads.
+  it("reminds to keep lint-excluded paths gated and to declare indirect fs-read inputs", () => {
+    expect(body).toContain("a manual gate per `lint.exclude` path too");
+    expect(body).toContain(
+      "Indirect `fs` reads (a test reading `squeal.config.json` or `plugins/**`) go in `inputs`.",
+    );
   });
 
   it("has its policy reference say what runtime observation and prepare cover", () => {
