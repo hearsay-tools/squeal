@@ -273,6 +273,23 @@ describe("the setup skill", () => {
     );
   });
 
+  // Row 005-160 (S1): the bind mount does not cover files baked into the image by a broad COPY.
+  it.each(["claude-code", "antigravity", "codex-runtime", "pi"])(
+    "has the %s policy reference say a broad COPY needs image-id or listed inputs",
+    (dir) => {
+      const text = readFileSync(
+        join(PLUGIN_DIR, "..", dir, "skills/squeal/references/policy.md"),
+        "utf8",
+      );
+      expect(text).toContain(
+        "Bind-mounting the checkout does not cover files baked into the image",
+      );
+      expect(text).toContain(
+        'so when a Dockerfile uses a broad `COPY .` use `keyMode: "image-id"` unless every copied runtime ingredient is listed in `dockerfileInputs`.',
+      );
+    },
+  );
+
   it.each(["antigravity", "codex-runtime", "pi"])("has the same policy reference in %s", (dir) => {
     const copy = join(PLUGIN_DIR, "..", dir, "skills/squeal/references/policy.md");
     expect(readFileSync(copy, "utf8")).toBe(policy);
