@@ -79,21 +79,21 @@ describe.each(JEST_MAJORS)("seedJest on Jest %i (spec 028 D1.2)", { timeout: 60_
     };
     const root = repo(major, files);
     expect(await seedJest(root, tracked(files), ENV)).toEqual({
-      projects: [{ name: "jest", config: "jest.config.js" }],
+      projects: [{ name: "jest", config: "jest.config.js", testFiles: 1 }],
       notes: ['seeded jest project "jest" from jest.config.js'],
     });
     const named = { ...files, "jest.config.js": 'module.exports = { displayName: "app" };\n' };
     const seed = await seedJest(repo(major, named), tracked(named), ENV);
-    expect(seed.projects).toEqual([{ name: "app", config: "jest.config.js" }]);
+    expect(seed.projects).toEqual([{ name: "app", config: "jest.config.js", testFiles: 1 }]);
   });
 
   it("expands a root projects list, an Nx-style async one, and seeds no wrapper", async () => {
     const root = repo(major, MONOREPO);
     const seed = await seedJest(root, tracked(MONOREPO), ENV);
     expect(seed.projects).toEqual([
-      { name: "alpha", config: "packages/a/jest.config.js" },
-      { name: "packages/b", config: "packages/b/package.json" },
-      { name: "packages/c", config: "packages/c/jest.config.js" },
+      { name: "alpha", config: "packages/a/jest.config.js", testFiles: 1 },
+      { name: "packages/b", config: "packages/b/package.json", testFiles: 1 },
+      { name: "packages/c", config: "packages/c/jest.config.js", testFiles: 1 },
     ]);
     expect(seed.notes).toContain(
       "Jest config jest.config.js lists 3 projects: Squeal seeds each, not the config itself",
@@ -104,8 +104,8 @@ describe.each(JEST_MAJORS)("seedJest on Jest %i (spec 028 D1.2)", { timeout: 60_
     const root = repo(major, SAAS);
     const seed = await seedJest(root, tracked(SAAS), ENV);
     expect(seed.projects).toEqual([
-      { name: "packages/core", config: "packages/core/jest.config.mjs" },
-      { name: "webapp", config: "packages/webapp/jest.config.mjs" },
+      { name: "packages/core", config: "packages/core/jest.config.mjs", testFiles: 1 },
+      { name: "webapp", config: "packages/webapp/jest.config.mjs", testFiles: 1 },
     ]);
     expect(seed.notes).toContain(
       "skipped Jest config jest.config.mjs: it lists no projects and sits above packages/core/jest.config.mjs, packages/webapp/jest.config.mjs, whose tests it would run without their own config; Squeal seeds those instead",
@@ -119,7 +119,7 @@ describe.each(JEST_MAJORS)("seedJest on Jest %i (spec 028 D1.2)", { timeout: 60_
       "src/a.test.js": TEST,
     };
     const seed = await seedJest(repo(major, files), tracked(files), ENV);
-    expect(seed.projects).toEqual([{ name: "jest", config: "package.json" }]);
+    expect(seed.projects).toEqual([{ name: "jest", config: "package.json", testFiles: 1 }]);
     const empty = { "jest.config.js": "module.exports = {};\n", "src/a.js": "exports.a = 1;\n" };
     expect(await seedJest(repo(major, empty), tracked(empty), ENV)).toEqual({
       projects: [],
@@ -178,11 +178,11 @@ describe.each(JEST_MAJORS)(
       const seed = await seedJest(repo(major, INLINE), tracked(INLINE), ENV);
       const config = "jest.config.cjs";
       expect(seed.projects).toEqual([
-        { name: "jest", config, project: "#2" },
-        { name: "dup", config, project: "#3" },
-        { name: "jest-2", config, project: "#4" },
-        { name: "integration", config, project: "integration" },
-        { name: "unit", config, project: "unit" },
+        { name: "jest", config, project: "#2", testFiles: 1 },
+        { name: "dup", config, project: "#3", testFiles: 1 },
+        { name: "jest-2", config, project: "#4", testFiles: 1 },
+        { name: "integration", config, project: "integration", testFiles: 1 },
+        { name: "unit", config, project: "unit", testFiles: 1 },
       ]);
       expect(seed.notes).toContain(
         "Jest config jest.config.cjs lists 5 projects: Squeal seeds each, not the config itself",
@@ -196,8 +196,8 @@ describe.each(JEST_MAJORS)(
     it("seeds a folder glob by its configs and an inline object by the root config", async () => {
       const seed = await seedJest(repo(major, MIXED), tracked(MIXED), ENV);
       expect(seed.projects).toEqual([
-        { name: "e2e", config: "jest.config.js", project: "e2e" },
-        { name: "alpha", config: "packages/a/jest.config.js" },
+        { name: "e2e", config: "jest.config.js", project: "e2e", testFiles: 1 },
+        { name: "alpha", config: "packages/a/jest.config.js", testFiles: 1 },
       ]);
     });
 
@@ -314,11 +314,68 @@ describe("squeal setup and Jest (spec 028 D1.2)", { timeout: 60_000 }, () => {
         cwd: "packages/webapp",
         source: "config",
         notes: [],
+        testFiles: 1,
       },
     ]);
     expect(plan.runners.jestNotes).toEqual([]);
     await setupYes(root);
     expect(config(root).jest).toEqual(declared);
+  });
+});
+
+describe("Jest test files in the plan (row 005-152)", { timeout: 60_000 }, () => {
+  /** SAAS with an empty package config, as `infra-core` is in saas-boilerplate. */
+  const EMPTY = {
+    ...SAAS,
+    "packages/infra-core/jest.config.mjs": "export default { testEnvironment: 'node' };\n",
+    "packages/infra-core/src/index.js": "export const a = 1;\n",
+  };
+
+  it("counts each seeded project's files, notes an empty one, and warms up Jest's files", async () => {
+    const root = repo(30, { ...EMPTY, "squeal.config.json": json({ pytest: [] }) });
+    const plan = await buildPlan(root, { env: ENV });
+    expect(plan.runners.jest?.map((p) => [p.name, p.testFiles])).toEqual([
+      ["packages/core", 1],
+      ["packages/infra-core", 0],
+      ["webapp", 1],
+    ]);
+    expect(plan.warmup).toMatchObject({ testFiles: 2, paths: 2, withoutCurrentResult: 2 });
+    const text = formatPlan(plan);
+    expect(text).toContain("Jest packages/infra-core (0 test files; squeal setup would seed it)");
+    expect(text).toContain("Jest webapp (squeal setup would seed it)");
+    expect(text).toContain("Warm-up: runs all 2 test files, 2 without a current result");
+    await setupYes(root);
+    expect(JSON.stringify(config(root).jest)).not.toContain("testFiles");
+  });
+
+  it("counts a declared project's files through its include and exclude", async () => {
+    const declared = [
+      { name: "core", config: "packages/core/jest.config.mjs" },
+      { name: "infra", config: "packages/infra-core/jest.config.mjs" },
+      {
+        name: "web",
+        config: "packages/webapp/jest.config.mjs",
+        exclude: ["src/app.test.js"],
+      },
+    ];
+    const root = repo(30, { ...EMPTY, "squeal.config.json": json({ jest: declared }) });
+    const plan = await buildPlan(root, { env: ENV });
+    expect(plan.runners.jest?.map((p) => [p.name, p.testFiles])).toEqual([
+      ["core", 1],
+      ["infra", 0],
+      ["web", 0],
+    ]);
+    expect(plan.warmup.testFiles).toBe(1);
+    expect(formatPlan(plan)).toContain(
+      "Runners: Jest core, Jest infra (0 test files), Jest web (0 test files)",
+    );
+  });
+
+  it("leaves the count out when Jest is not installed", async () => {
+    const root = repo(null, { ...EMPTY, "squeal.config.json": json({ pytest: [] }) });
+    const plan = await buildPlan(root, { env: ENV });
+    expect(plan.runners.jest?.every((p) => p.testFiles === undefined)).toBe(true);
+    expect(formatPlan(plan)).not.toContain("test files;");
   });
 });
 

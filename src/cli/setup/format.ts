@@ -130,8 +130,15 @@ function harnessLines(h: HarnessFact): string[] {
 
 /** The runners found, each seeded project's notes, then what the config leaves out or runs twice. */
 function runnerLines(runners: Runners): string[] {
-  const seeds = (by: string) => (p: { name: string; source: "config" | "seed" }) =>
-    `${p.name}${p.source === "seed" ? ` (squeal ${by} would seed it)` : ""}`;
+  const seeds =
+    (by: string) => (p: { name: string; source: "config" | "seed"; testFiles?: number }) => {
+      // Row 005-152: a project Jest selects no file for says so, as `infra-core`'s empty config.
+      const notes = [
+        ...(p.testFiles === 0 ? ["0 test files"] : []),
+        ...(p.source === "seed" ? [`squeal ${by} would seed it`] : []),
+      ];
+      return `${p.name}${notes.length === 0 ? "" : ` (${notes.join("; ")})`}`;
+    };
   const pytest = runners.pytest ?? [];
   const jest = runners.jest ?? [];
   const found = [

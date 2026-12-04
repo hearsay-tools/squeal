@@ -2,10 +2,10 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 import { compare } from "../core/fs/compare.js";
 import { isRecord } from "../core/fs/json.js";
-import { toAbsolute } from "../core/fs/paths.js";
+import { createInputMatcher } from "../core/keys/glob.js";
 import type { AbsolutePath } from "../core/types/common.js";
 import type { JestProject } from "../core/types/policy-jest.js";
-import { type JestRead, readJestProject } from "../runners/jest/environment.js";
+import { type JestRead, jestCwd, readJestProject } from "../runners/jest/environment.js";
 import { resolveJest } from "../runners/jest/resolve.js";
 
 /*
@@ -22,7 +22,13 @@ import { resolveJest } from "../runners/jest/resolve.js";
  */
 
 /** A `jest` entry as written: `include`, `exclude`, `args` and `env` are left to their defaults. */
-export type SeededJest = Pick<JestProject, "name" | "config" | "cwd" | "project">;
+export type SeededJest = Pick<JestProject, "name" | "config" | "cwd" | "project"> & {
+  /**
+   * Row 005-152: the test files Jest selects for it, when its config was
+   * read; for the plan only, never written to the config.
+   */
+  readonly testFiles?: number;
+};
 
 export interface JestSeed {
   readonly projects: readonly SeededJest[];
@@ -114,7 +120,14 @@ export async function seedJest(
   for (const { config, project, read } of entries) {
     const name = uniqueName(displayName(read), dirOf(config), names);
     names.add(name);
-    projects.push({ name, config, ...(project === undefined ? {} : { project }) });
+    projects.push({
+      name,
+      config,
+      ...(project === undefined ? {} : { project }),
+      ...(read?.ok === true
+        ? { testFiles: listed(root, entryProject(config, project), read).length }
+        : {}),
+    });
     const inline = project === undefined ? "" : ` (project ${JSON.stringify(project)})`;
     notes.push(`seeded jest project "${name}" from ${config}${inline}`);
     if (read === null) {
@@ -126,6 +139,63 @@ export async function seedJest(
     }
   }
   return { projects, notes };
+}
+
+/**
+ * Row 005-152: the test files of each declared project, worktree-relative,
+ * as the adapter lists them; `null` for a project whose config was not read.
+ */
+export async function jestTestFiles(
+  root: AbsolutePath,
+  projects: readonly JestProject[],
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<(readonly string[] | null)[]> {
+  return pool(projects, async (project) => {
+    const read = await readProject(root, project, env);
+    return read?.ok === true ? listed(root, project, read) : null;
+  });
+}
+
+/**
+ * Jest's selected files under the worktree, narrowed by the project's
+ * `include` and less its `exclude`, both from its `cwd`, as the Jest
+ * adapter lists them.
+ */
+function listed(
+  root: AbsolutePath,
+  project: JestProject,
+  read: Extract<JestRead, { ok: true }>,
+): string[] {
+  const cwd = jestCwd(root, project);
+  const include = createInputMatcher(project.include);
+  const exclude = createInputMatcher(project.exclude);
+  const files: string[] = [];
+  for (const abs of read.testPaths) {
+    if (!abs.startsWith(root + sep)) continue;
+    const fromCwd = relative(cwd, abs).split(sep).join("/");
+    if (project.include.length > 0 && !include(fromCwd)) continue;
+    if (exclude(fromCwd)) continue;
+    files.push(
+      abs
+        .slice(root.length + 1)
+        .split(sep)
+        .join("/"),
+    );
+  }
+  return files.sort(compare);
+}
+
+/** A seeded entry as a project with every default. */
+function entryProject(config: string, selector?: string): JestProject {
+  return {
+    name: config,
+    config,
+    ...(selector === undefined ? {} : { project: selector }),
+    include: [],
+    exclude: [],
+    args: [],
+    env: {},
+  };
 }
 
 /** Tracked Jest config files and `package.json` files with a `jest` key, sorted. */
@@ -150,16 +220,16 @@ async function readConfig(
   env: Readonly<Record<string, string | undefined>>,
   selector?: string,
 ): Promise<JestRead | null> {
-  const project: JestProject = {
-    name: config,
-    config,
-    ...(selector === undefined ? {} : { project: selector }),
-    include: [],
-    exclude: [],
-    args: [],
-    env: {},
-  };
-  const resolution = resolveJest(config, toAbsolute(root, dirOf(config)), root);
+  return readProject(root, entryProject(config, selector), env);
+}
+
+/** Reads one project with the Jest installed for its `cwd`; `null` when there is none. */
+async function readProject(
+  root: AbsolutePath,
+  project: JestProject,
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<JestRead | null> {
+  const resolution = resolveJest(project.config, jestCwd(root, project), root);
   if (!resolution.ok) return null;
   return readJestProject(root, project, resolution.install, env as NodeJS.ProcessEnv);
 }

@@ -176,11 +176,15 @@ export function warmupOf(
   // Row 005-149: Vitest's listing counts one run per project and file; a read of its config, per path.
   const vitestRuns = runners.vitest ? (testFiles.runs ?? testFiles.paths.length) : 0;
   const nodeTest = projects.map((p) => projectFiles(facts, p));
-  const runs = nodeTest.reduce((sum, files) => sum + files.length, vitestRuns);
+  // Row 005-152: each Jest project's files as Jest selected them; a project not read counts none.
+  const jest = (runners.jest ?? []).reduce((sum, p) => sum + (p.testFiles ?? 0), 0);
+  const runs = nodeTest.reduce((sum, files) => sum + files.length, vitestRuns + jest);
+  const paths = new Set([...(runners.vitest ? testFiles.paths : []), ...nodeTest.flat()]).size;
   return {
     source: testFiles.source,
     testFiles: runs,
-    paths: new Set([...(runners.vitest ? testFiles.paths : []), ...nodeTest.flat()]).size,
+    // The plan keeps Jest's counts, not its paths: its files count as distinct.
+    paths: paths + jest,
     withoutCurrentResult: runs,
   };
 }
