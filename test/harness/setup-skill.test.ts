@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SETUP_USAGE } from "../../src/cli/setup/command.js";
+import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import { ANTIGRAVITY_PLUGIN_DIR } from "../../src/harness/antigravity/build.js";
 import { PLUGIN_DIR } from "../../src/harness/claude-code/build.js";
 import { CODEX_RUNTIME_DIR } from "../../src/harness/codex/build.js";
@@ -22,6 +23,17 @@ const COPIES = {
   antigravity: join(ANTIGRAVITY_PLUGIN_DIR, "skills/setup"),
 };
 const body = readFileSync(join(SKILL, "SKILL.md"), "utf8");
+const policy = readFileSync(join(PLUGIN_DIR, "skills/squeal/references/policy.md"), "utf8");
+
+/** Each key path of `DEFAULT_POLICY`, down to a value that is not a plain object with keys. */
+function keyPaths(value: object, prefix = ""): string[] {
+  return Object.entries(value).flatMap(([key, v]) => {
+    const path = `${prefix}${key}`;
+    const nested =
+      typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length > 0;
+    return nested ? keyPaths(v as object, `${path}.`) : [path];
+  });
+}
 
 const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).sort();
 
@@ -88,7 +100,12 @@ describe("the setup skill", () => {
   // Rows 005-47, 005-79, 005-80: Squeal lines outside the block, and what the config leaves out.
   it("shows the plan's existing Squeal lines and what it leaves out or runs twice", () => {
     expect(body).toContain("when `squealMentions` names a line, show it");
-    expect(body).toContain("Show the plan's `not run:` and `run twice:` lines, each with its fix.");
+    // Row 005-151: the JSON names the gaps in fields, the text in lines.
+    expect(body).toContain("Show each gap with its fix");
+    for (const field of ["vitestBelowRoot", "nodeTestLeftOut", "pytestOverlaps", "jestNotes"]) {
+      expect(body).toContain(`\`runners.${field}\``);
+    }
+    expect(body).toContain("`not run:` and `run twice:` lines");
   });
 
   it("wires every harness through squeal setup, none included", () => {
@@ -115,6 +132,26 @@ describe("the setup skill", () => {
     expect(body).toContain("Never commit or stage.");
   });
 
+  // Row 005-151, from the greenfield trials: a new config file is untracked, and the
+  // CLI without a daemon never counts what `inputs` or `coverage.exclude` globs match.
+  it("reads a greenfield --check right and shows the untracked config", () => {
+    expect(body).toContain("creating or replacing it");
+    expect(body).toContain(
+      "A new untracked `squeal.config.json` makes `--check` exit 1 only for `squeal.config.json is not tracked by git`",
+    );
+    expect(body).toContain("`config.problems` is empty and no other `Outdated:` line remains");
+    expect(body).toContain(
+      "`inputs` or `coverage.exclude` globs match: check them with `git ls-files`",
+    );
+    expect(body).toContain("Show `git status --short`, `git diff --stat`");
+  });
+
+  it("looks for remote and CI clues", () => {
+    for (const key of ["`remote.setup`", "`requires.commands`", "`shared.ref`"]) {
+      expect(body).toContain(key);
+    }
+  });
+
   it("says where a warm-up from the skill runs, and gives the terminal command", () => {
     expect(body).toContain("this session's daemon, which exits 3 s after the last session ends");
     expect(body).toContain("`squeal warmup`");
@@ -124,6 +161,18 @@ describe("the setup skill", () => {
     expect(body).toContain("bin/squeal-launcher");
     expect(body).toContain(`\${SQUEAL_BIN_DIR:-$HOME/.local/bin}/squeal`);
     expect(body).toContain("# squeal-launcher format");
+  });
+
+  // Row 005-151: the skill sends the agent to policy.md for every key, so it lists them all.
+  it("has its policy reference name every default policy key", () => {
+    const missing = keyPaths(DEFAULT_POLICY).filter((path) => !policy.includes(`| \`${path}\` |`));
+    expect(missing).toEqual([]);
+    expect(policy).toContain("| `pytest[].slots` |");
+    // A `container` row for the node:test entries and for the pytest entries.
+    expect(policy.match(/^\| `\w+\[\]\.container` \|/gm)).toHaveLength(2);
+    for (const key of ["warmMemoryLimitMb", "dockerfileInputs", "toxParallelEnv"]) {
+      expect(policy).toContain(`\`${key}\``);
+    }
   });
 
   it("stays shorter than the squeal skill's own budget", () => {
