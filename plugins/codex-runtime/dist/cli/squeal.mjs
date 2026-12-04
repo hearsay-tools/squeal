@@ -57422,10 +57422,10 @@ function parseAnyPredicate(steps, index, operator, textPredicates) {
         if (c.name === captureName1) nodes1.push(c.node);
         if (c.name === captureName2) nodes2.push(c.node);
       }
-      const compare3 = /* @__PURE__ */ __name((n1, n2, positive) => {
+      const compare4 = /* @__PURE__ */ __name((n1, n2, positive) => {
         return positive ? n1.text === n2.text : n1.text !== n2.text;
       }, "compare");
-      return matchAll ? nodes1.every((n1) => nodes2.some((n2) => compare3(n1, n2, isPositive))) : nodes1.some((n1) => nodes2.some((n2) => compare3(n1, n2, isPositive)));
+      return matchAll ? nodes1.every((n1) => nodes2.some((n2) => compare4(n1, n2, isPositive))) : nodes1.some((n1) => nodes2.some((n2) => compare4(n1, n2, isPositive)));
     });
   } else {
     const captureName = steps[1].name;
@@ -136375,7 +136375,9 @@ import { existsSync as existsSync82 } from "node:fs";
 import { join as join219 } from "node:path";
 
 // src/cli/setup/candidates.ts
+init_check_groups();
 init_glob();
+init_runner_kinds();
 import { posix as posix25 } from "node:path";
 
 // src/cli/setup/build-outputs.ts
@@ -136467,7 +136469,10 @@ async function listTestFiles3(root, tracked) {
     if (rows.length === 0) return null;
     const verdict = verdictOf(readCounted(store, id)).counts;
     const paths = [...new Set(rows.map((row2) => row2.testFile.path))].sort();
-    return { paths, current: verdict.byClass.current, runs: verdict.testFiles };
+    const entries3 = distinctEntries(
+      rows.map(({ testFile: { project, path } }) => ({ project, path }))
+    );
+    return { paths, entries: entries3, current: verdict.byClass.current, runs: verdict.testFiles };
   });
   if (listed15 !== null && "paths" in listed15) {
     return { source: "store", ...listed15 };
@@ -136510,23 +136515,31 @@ async function vitestListing(root, policy) {
   const roots = [root, realPath3(root)];
   const excludedProject = (name3) => policy.vitest.excludeProjects.some((pattern2) => projectMatches(pattern2, name3));
   const notCovered2 = createInputMatcher(policy.vitest.exclude);
-  const paths = /* @__PURE__ */ new Set();
-  const projects2 = /* @__PURE__ */ new Set();
+  const included = [];
   for (const { file, projectName } of entries3) {
     if (projectName !== "" && excludedProject(projectName)) continue;
     const path = insideRoot4(roots, file);
     if (path === null || notCovered2(path)) continue;
-    paths.add(path);
-    if (projectName !== "") projects2.add(projectName);
+    included.push({ project: projectName, path });
   }
+  const listed15 = distinctEntries(included);
+  const projects2 = new Set(listed15.map((e) => e.project).filter((name3) => name3 !== ""));
   return {
     source: "vitest",
-    paths: [...paths].sort(),
+    paths: [...new Set(listed15.map((e) => e.path))].sort(),
     projects: [...projects2].sort(),
+    entries: listed15,
     current: null,
-    runs: null
+    runs: listed15.length
   };
 }
+function distinctEntries(entries3) {
+  const byKey = new Map(entries3.map((e) => [`${e.path}\0${e.project}`, e]));
+  return [...byKey.values()].sort(
+    (a, b) => compare3(a.path, b.path) || compare3(a.project, b.project)
+  );
+}
+var compare3 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 function listEnv() {
   const env = { NO_COLOR: "1", FORCE_COLOR: "0" };
   for (const [name3, value] of Object.entries(process.env)) {
@@ -136819,12 +136832,13 @@ async function slowCandidates(facts, policy, runners2) {
     files: facts.tracked.filter(globMatcher2(p.include.map((g2) => posix25.join(p.cwd, g2)))),
     slow: policy.nodeTest.some((q) => q.name === p.name && q.slow === true)
   }));
-  const isVitest = vitestFiles2(facts, all2);
-  const owned = checksOwned(policy, isVitest, all2);
+  const runs2 = runsOf2(facts, policy, runners2, all2);
+  const vitest = new Set(runs2.filter((r) => r.runner === "vitest").map((r) => r.path));
+  const isVitest = (file) => vitest.has(file);
+  const owned = checksOwned(policy, runs2);
   const projects2 = all2.map((p) => ({ ...p, files: p.files.filter((f) => !owned(f)) }));
-  const universe = [
-    .../* @__PURE__ */ new Set([...facts.testFiles.paths, ...projects2.flatMap((p) => p.files)])
-  ].filter((f) => !owned(f));
+  const fullUniverse = [.../* @__PURE__ */ new Set([...facts.testFiles.paths, ...all2.flatMap((p) => p.files)])];
+  const universe = fullUniverse.filter((f) => !owned(f));
   const reasons = /* @__PURE__ */ new Map();
   const add3 = (file, why2) => {
     reasons.set(file, (reasons.get(file) ?? /* @__PURE__ */ new Set()).add(why2));
@@ -136871,35 +136885,37 @@ async function slowCandidates(facts, policy, runners2) {
       declaredSlow: files6.some(isDeclared),
       declaredInputs: inputsFor2(policy, files6),
       buildOutputs: outputs.get(dir2) ?? [],
-      exclude: excludeProposal(dir2, files6, evidenced, universe, runners2, isVitest)
+      exclude: excludeProposal(dir2, files6, evidenced, fullUniverse, runners2, isVitest)
     });
   }
   return { groups: groups3, unresolvedScripts };
 }
-var LISTED_BY_VITEST = /* @__PURE__ */ new Set(["store", "vitest"]);
-function vitestFiles2(facts, nodeTest) {
-  const vitest = new Set(facts.testFiles.paths);
-  if (LISTED_BY_VITEST.has(facts.testFiles.source)) return (f) => vitest.has(f);
+function runsOf2(facts, policy, runners2, nodeTest) {
+  const runs2 = nodeTest.flatMap(
+    (p) => p.files.map((path) => ({ runner: "nodeTest", project: p.name, path }))
+  );
+  const { source: source2, entries: entries3, paths } = facts.testFiles;
+  if (entries3 !== void 0) {
+    const seeded2 = new Set(runners2.nodeTest.map((p) => p.name));
+    for (const { project, path } of entries3) {
+      const runner = source2 === "vitest" ? "vitest" : seeded2.has(project) ? "nodeTest" : RUNNER_KINDS[kindOfProject(policy, project)].key;
+      runs2.push({ runner, project, path });
+    }
+    return runs2;
+  }
   const node2 = new Set(nodeTest.flatMap((p) => p.files));
-  return (f) => vitest.has(f) && !node2.has(f);
+  for (const path of paths)
+    if (!node2.has(path)) runs2.push({ runner: "vitest", project: null, path });
+  return runs2;
 }
-function checksOwned(policy, isVitest, nodeTest) {
-  const owners = policy.checks.flatMap((group) => {
-    if (!("runner" in group)) return [];
-    const tests2 = group.tests === void 0 ? null : globMatcher2(group.tests);
-    if (group.runner === "vitest") {
-      if (tests2 === null && group.project !== void 0) return [];
-      return [(f) => isVitest(f) && (tests2 === null || tests2(f))];
-    }
-    if (group.runner === "nodeTest") {
-      const files6 = new Set(
-        nodeTest.filter((p) => group.project === void 0 || p.name === group.project).flatMap((p) => p.files)
-      );
-      return [(f) => files6.has(f) && (tests2 === null || tests2(f))];
-    }
-    return [];
-  });
-  return (file) => owners.some((owns) => owns(file));
+function checksOwned(policy, runs2) {
+  const groups3 = resolveGroups(policy).filter((g2) => g2.index !== null);
+  const owns = ({ runner, project, path }) => groups3.some(
+    ({ select: select3 }) => (project !== null || select3.kind === "tests" && select3.project === null) && selects(select3, { kind: "test", runner, project: project ?? "", path })
+  );
+  const byPath4 = /* @__PURE__ */ new Map();
+  for (const run10 of runs2) byPath4.set(run10.path, (byPath4.get(run10.path) ?? true) && owns(run10));
+  return (file) => byPath4.get(file) === true;
 }
 function excludeProposal(dir2, files6, evidenced, universe, runners2, isVitest) {
   const named5 = files6.filter((f) => evidenced.has(f));
@@ -137375,15 +137391,13 @@ function warmupOf(facts, runners2, projects2) {
       withoutCurrentResult: Math.max(0, runs3 - (testFiles3.current ?? 0))
     };
   }
-  const listed15 = [
-    ...runners2.vitest ? [testFiles3.paths] : [],
-    ...projects2.map((p) => projectFiles(facts, p))
-  ];
-  const runs2 = listed15.reduce((sum3, files6) => sum3 + files6.length, 0);
+  const vitestRuns = runners2.vitest ? testFiles3.runs ?? testFiles3.paths.length : 0;
+  const nodeTest = projects2.map((p) => projectFiles(facts, p));
+  const runs2 = nodeTest.reduce((sum3, files6) => sum3 + files6.length, vitestRuns);
   return {
     source: testFiles3.source,
     testFiles: runs2,
-    paths: new Set(listed15.flat()).size,
+    paths: (/* @__PURE__ */ new Set([...runners2.vitest ? testFiles3.paths : [], ...nodeTest.flat()])).size,
     withoutCurrentResult: runs2
   };
 }
@@ -148311,7 +148325,7 @@ var readWork = (source2, table, daemons) => {
     const read8 = /* @__PURE__ */ new Map();
     const named5 = [];
     let runs2;
-    const runsOf2 = (id) => {
+    const runsOf3 = (id) => {
       runs2 ??= openRuns2(db);
       return runs2.get(id) ?? [];
     };
@@ -148319,7 +148333,7 @@ var readWork = (source2, table, daemons) => {
       db.exec("BEGIN");
       for (const d of group) {
         try {
-          read8.set(d.row.pid, readOne(db, d, runsOf2, table, namespace2, ownStart, named5));
+          read8.set(d.row.pid, readOne(db, d, runsOf3, table, namespace2, ownStart, named5));
         } catch (error) {
           const why2 = `its store ${path} cannot be read: ${message3(error)}`;
           named5.push({ what: `daemon ${d.row.pid} work`, why: why2 });
@@ -148383,7 +148397,7 @@ function openRuns2(db) {
   }
   return byWorktree;
 }
-function readOne(db, d, runsOf2, table, namespace2, ownStart, unknown3) {
+function readOne(db, d, runsOf3, table, namespace2, ownStart, unknown3) {
   const id = d.worktreeId;
   const name3 = (what, why2) => unknown3.push({ what: `daemon ${d.row.pid} ${what}`, why: why2 });
   const meta = (row3, what, decode2, absent4) => {
@@ -148417,7 +148431,7 @@ function readOne(db, d, runsOf2, table, namespace2, ownStart, unknown3) {
     return lanes?.[checkpointId] ?? null;
   };
   const since = theirs ? Number.POSITIVE_INFINITY : startedAt ?? Number.POSITIVE_INFINITY;
-  const tiers = runsOf2(id).filter((r) => num2(r, "started_at") >= since).map((r) => {
+  const tiers = runsOf3(id).filter((r) => num2(r, "started_at") >= since).map((r) => {
     const checkpointId = strOrNull2(r, "checkpoint_id");
     const paths = testFiles2(r).map((f) => isRecord(f) ? f.path : void 0);
     const slowRun = paths.some((p) => typeof p === "string" && slow?.running.includes(p));
