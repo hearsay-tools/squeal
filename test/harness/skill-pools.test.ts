@@ -8,17 +8,26 @@ import { PI_PLUGIN_DIR, PI_SKILL } from "../../src/harness/pi/build.js";
 
 /*
  * Row 026-57 (spec 026 Part 4, D18 to D23): the skill's policy reference says how to
- * configure pools in `remote.json` and what a stack does, so an agent or a user can
+ * configure pools in `pools.json` and what a stack does, so an agent or a user can
  * predict where a worktree's tests run. The four copies of the reference are one text.
+ * Row 026-104 (spec 026 D30): the file is `pools.json` with `remote.json` read as its
+ * fallback, the command is `squeal pools`, and `remote.allowed: false` keeps `local`.
  */
 
 const POLICY = "references/policy.md";
 const policy = readFileSync(join(PLUGIN_DIR, "skills/squeal", POLICY), "utf8");
+const remote = policy.slice(
+  policy.indexOf("## Pools and remote runs"),
+  policy.indexOf("### Pools"),
+);
 const pools = policy.slice(policy.indexOf("### Pools"), policy.indexOf("## Complexity"));
+const allowedRow = policy.split("\n").find((line) => line.startsWith("| `remote.allowed` |")) ?? "";
 
 describe("the policy reference on pools (026-57)", () => {
   it("has a pools part inside the remote runs section, with an example of a stack", () => {
-    expect(policy.indexOf("## Remote runs")).toBeLessThan(policy.indexOf("### Pools"));
+    expect(policy).not.toContain("## Remote runs");
+    expect(policy.indexOf("## Pools and remote runs")).toBeGreaterThan(-1);
+    expect(policy.indexOf("## Pools and remote runs")).toBeLessThan(policy.indexOf("### Pools"));
     expect(pools).toContain('"pools": {');
     expect(pools).toContain('"stack": ["local", "lan-1", "cloud"]');
     expect(pools).toContain('"maxLeases": 2');
@@ -47,6 +56,37 @@ describe("the policy reference on pools (026-57)", () => {
     expect(pools).toContain("30 minutes after its last use by default");
     expect(pools).toContain("A failing `remote.setup` does not spill");
     expect(pools).toContain("An older Squeal ignores a stacked entry and runs here");
+  });
+
+  it("names pools.json, with remote.json read only when pools.json is absent (D30.1)", () => {
+    expect(remote).toContain("`~/.config/squeal/pools.json` (under `$XDG_CONFIG_HOME` when set)");
+    expect(remote).toContain(
+      "When `pools.json` does not exist, Squeal reads `~/.config/squeal/remote.json`",
+    );
+    expect(remote).toContain("When both exist, Squeal reads only `pools.json`");
+    expect(remote).toContain("Squeal never falls back to `remote.json` then");
+    expect(allowedRow).toContain("`~/.config/squeal/pools.json` (or the older `remote.json`)");
+    expect(policy).not.toContain("secret goes into `remote.json`");
+  });
+
+  it("names squeal pools for list, sleep and prune, and squeal remote only as its alias (D30.2)", () => {
+    for (const command of ["list", "sleep", "prune"]) {
+      expect(policy).toContain(`\`squeal pools ${command}\``);
+      expect(policy).not.toContain(`\`squeal remote ${command}\``);
+    }
+    expect(pools).toContain("`squeal remote` still works as a deprecated alias of `squeal pools`");
+  });
+
+  it("says remote.allowed: false forbids remote pools but keeps local's maxLeases and whenFull (D30.3)", () => {
+    expect(allowedRow).toContain("`false` forbids remote pools and remote lanes");
+    expect(allowedRow).toContain("`local`'s `maxLeases` and `whenFull` still apply");
+    expect(pools).toContain(
+      "a stack that includes a `local` pool passes every other pool as forbidden and runs through `local`",
+    );
+    expect(pools).toContain(
+      "a stack with no `local` pool, runs here, takes no lease and has no cap",
+    );
+    expect(pools).not.toContain("is held back by neither `local`'s `maxLeases` nor `whenFull`");
   });
 
   it("is one text in the Claude Code, Antigravity, Codex and Pi copies", () => {

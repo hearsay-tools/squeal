@@ -102,6 +102,8 @@ Amended 2026-11-12: the cost estimate was wrong. On this host a Vitest runner ho
 
 A remote lane is off by default (vision principle 8). The SSH target is per user, not per repository, because a host name and its access are the user's: a user-level setting names, per repository (by its remote URL or path), the SSH target, the runner and the lanes it serves. The repository's `squeal.config.json` may forbid remote lanes. `squeal status` names the target whenever a lane is remote. Exact names and file are the first row's choice, listed in open question 1.
 
+Amended 2026-12-04: spec 026 Part 6, D30, names the user-level file `~/.config/squeal/pools.json`, read as `remote.json` when `pools.json` is absent, and the command `squeal pools`. `remote.allowed: false` forbids remote pools and lanes but keeps a `local` pool's cap.
+
 #### D10. The tree on the remote
 
 - First connect: the daemon sends every tracked and every non-ignored untracked file of the worktree, never an ignored one (`remote-execution.md` Q3: Mutagen copied a git-ignored `.env`). The remote root is a directory the host owns under its cache directory, one per local worktree.

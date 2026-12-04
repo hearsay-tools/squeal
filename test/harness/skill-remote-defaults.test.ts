@@ -11,7 +11,10 @@ import { PLUGIN_DIR } from "../../src/harness/claude-code/build.js";
  */
 
 const policy = readFileSync(join(PLUGIN_DIR, "skills/squeal/references/policy.md"), "utf8");
-const remote = policy.slice(policy.indexOf("## Remote runs"), policy.indexOf("### Pools"));
+const remote = policy.slice(
+  policy.indexOf("## Pools and remote runs"),
+  policy.indexOf("### Pools"),
+);
 const pools = policy.slice(policy.indexOf("### Pools"), policy.indexOf("## Complexity"));
 
 describe("the policy reference on the remote-key default and the dormant listing (026-64)", () => {

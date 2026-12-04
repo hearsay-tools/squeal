@@ -20,7 +20,7 @@ Live benchmarks on Proxmox VE 9.2.2 (`proxmox-api-and-live.md` Q3, Q4) proved th
 2. Extract transport-agnostic SSH bootstrap (`ensureNode`, `ensureGitTree`, `bundle-cache`, `git-index`, `gitKeeper`, `waitForSsh`) into `src/core/runner-host/remote/providers/bootstrap/` shared by `agent37` and `proxmox` (D2).
 3. Allow `RemoteMachine.wake()` to return an updated `SshTarget`, closing the old `ControlMaster`, swapping the active target, and persisting `destination` and `sshArgs` in `remote-machines.json`, and close the `ControlMaster` on `lost()` (D3).
 4. Ship a built-in `proxmox` provider (`src/core/runner-host/remote/providers/proxmox/`) supporting both **QEMU VMs** and **LXC containers** cloned from a template, using Node's built-in `node:https` with zero new runtime dependencies (D4 to D7).
-5. Integrate `proxmox` with Spec 026 Slice 1 (dormant `on-demand` start, shared repository machines, `keep`/`keepHours`, `squeal remote list|sleep|prune`) and Slice 2 (stacked pools such as `local -> proxmox -> agent37` with `maxLeases`), leaving `KEY_FORMAT_VERSION` unchanged at 21 (D9).
+5. Integrate `proxmox` with Spec 026 Slice 1 (dormant `on-demand` start, shared repository machines, `keep`/`keepHours`, `squeal pools list|sleep|prune`) and Slice 2 (stacked pools such as `local -> proxmox -> agent37` with `maxLeases`), leaving `KEY_FORMAT_VERSION` unchanged at 21 (D9).
 6. Document least-privilege `PVEAPIToken` setup and QEMU/LXC template requirements (D8), and prove the provider with unit tests, loopback `sshd` E2E tests, stacked-pool tests, and live Proxmox host dogfooding (D10).
 
 ## Non-goals
@@ -102,12 +102,12 @@ Move transport-agnostic SSH bootstrap code out of `providers/agent37/` into `pro
 2. **Target swap on wake (`machine-share.ts` `reachOnce`):** When `wake()` returns an `SshTarget` whose `destination` or `args` differs from the active target:
    - close the existing SSH `ControlMaster` for the old target;
    - update the active target returned by `reach()` (via a mutable target slot in `machine-share.ts` or updated wrapper);
-   - persist the new `destination` and `sshArgs` into `remote-machines.json` inside the same registry update as the wake (both leased and non-leased paths), so `squeal ps` (`snapshot-shape.ts` `machineOf`) attributes the runner host to the right machine and `squeal remote list` stays accurate.
+   - persist the new `destination` and `sshArgs` into `remote-machines.json` inside the same registry update as the wake (both leased and non-leased paths), so `squeal ps` (`snapshot-shape.ts` `machineOf`) attributes the runner host to the right machine and `squeal pools list` stays accurate.
 3. **Close master on `lost()`:** `machine-share.ts` `lost()` closes the `ControlMaster` for the lost target so a powered-off or restarted guest never leaves a dead multiplexed socket open across the next reconnect (`provider-seam-and-bootstrap.md` Q3).
 
 ### D4. `proxmox` configuration and validation (`providers/proxmox/config.ts`)
 
-User-owned `~/.config/squeal/remote.json` only (never in repository files; `squeal.config.json` `remote.allowed: false` blocks it as for all providers).
+User-owned `~/.config/squeal/pools.json` only, or `~/.config/squeal/remote.json` when `pools.json` is absent (never in repository files). `squeal.config.json` `remote.allowed: false` blocks it as it blocks every non-`local` pool; a `local` pool in the same stack still applies (amended 2026-12-04 by spec 026 Part 6, D30).
 
 ```jsonc
 {
@@ -241,7 +241,7 @@ Validation rules (001 D11 loader rules; unknown keys rejected):
      - Call `DELETE /nodes/{node}/{qemu|lxc}/{vmid}?purge=1` (await UPID; never pass `destroy-unreferenced-disks=1`).
      - Remove per-machine `known_hosts` file.
 7. **Capabilities:** `{ hasGitRepository: bootstrap === "git-bundle", sleepOnIdle: true, ephemeralHostKey: true }`.
-8. **Reattach (`reattach(record, config, env)`):** Reconstructs `RemoteMachine` from `record.state` (`node`, `vmid`, `guestType`, `pool`, `knownHostsPath`, `bootstrap`) using API-only `sleep()` and `release()` so `squeal remote sleep` and `squeal remote prune` work with no running daemon. Returns `unusable("proxmox", record, ...)` if state is malformed (never throws).
+8. **Reattach (`reattach(record, config, env)`):** Reconstructs `RemoteMachine` from `record.state` (`node`, `vmid`, `guestType`, `pool`, `knownHostsPath`, `bootstrap`) using API-only `sleep()` and `release()` so `squeal pools sleep` and `squeal pools prune` work with no running daemon. Returns `unusable("proxmox", record, ...)` if state is malformed (never throws).
 
 ### D8. User setup, least-privilege token, and template docs
 
@@ -257,8 +257,8 @@ Add a concise Proxmox section to Squeal's remote documentation / skill reference
 
 ### D9. Pooling, sharing, CLI, and key format
 
-- Works with Spec 026 Slice 1 (`start: "on-demand"`, `keep`, `keepHours`, `idleSleepMinutes`, `squeal remote list|sleep|prune`) and Slice 2 (`pools`, `maxLeases`, `whenFull`, `environmentMode: "remote-key"`).
-- `squeal remote list`, `squeal status`, and `squeal ps` render `provider: "proxmox"` and `proxmox:<node>:<guestType>:<vmid>` without any vendor-specific CLI changes.
+- Works with Spec 026 Slice 1 (`start: "on-demand"`, `keep`, `keepHours`, `idleSleepMinutes`, `squeal pools list|sleep|prune`, with `squeal remote` a deprecated alias since spec 026 D30.2) and Slice 2 (`pools`, `maxLeases`, `whenFull`, `environmentMode: "remote-key"`).
+- `squeal pools list`, `squeal status`, and `squeal ps` render `provider: "proxmox"` and `proxmox:<node>:<guestType>:<vmid>` without any vendor-specific CLI changes.
 - `KEY_FORMAT_VERSION` remains `21` (`src/core/keys/key-format.ts` untouched).
 
 ### D10. Testing and proof
