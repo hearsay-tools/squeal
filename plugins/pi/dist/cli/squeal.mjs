@@ -97147,11 +97147,21 @@ var init_pace = __esm({
       /**
        * Resolves once the next unit may start by the time it is called, never
        * in the same turn of the event loop. Another user of the pace may run a
-       * unit meanwhile, so `due` says whether to wait again.
+       * unit meanwhile, so `due` says whether to wait again. An aborted
+       * `signal` ends the wait at once and clears its timer (review 0.1.753 B1).
        */
-      wait() {
+      wait(signal4) {
         const delay5 = Math.max(0, this.#notBefore - this.#now());
-        return new Promise((resolve62) => setTimeout(resolve62, delay5));
+        return new Promise((resolve62) => {
+          if (signal4?.aborted) return resolve62();
+          const end2 = () => {
+            clearTimeout(timer);
+            signal4?.removeEventListener("abort", end2);
+            resolve62();
+          };
+          const timer = setTimeout(end2, delay5);
+          signal4?.addEventListener("abort", end2, { once: true });
+        });
       }
       /** Calls `next` once the next unit may start; a call while one waits joins it. */
       after(next) {
@@ -97791,6 +97801,7 @@ function createCoverageWriter(options) {
   let drainEnds = 0;
   let closed = false;
   let closing = null;
+  const stopWaiting2 = new AbortController();
   let settle4 = null;
   let settled3 = null;
   const pace = options.pace ?? new Pace(now);
@@ -98037,7 +98048,7 @@ function createCoverageWriter(options) {
   const quiet = () => running4 === null && held4.size === 0 && stalled.length === 0 && ready2.length === 0;
   const paced = async () => {
     while (!draining && !closed) {
-      await pace.wait();
+      await pace.wait(stopWaiting2.signal);
       if (pace.due()) return;
     }
   };
@@ -98094,6 +98105,7 @@ function createCoverageWriter(options) {
   };
   const drain = async (drainMs) => {
     draining = true;
+    stopWaiting2.abort();
     drainEnds = now() + drainMs;
     for (const [timer2, job] of held4) {
       clearTimeout(timer2);
@@ -98124,6 +98136,7 @@ function createCoverageWriter(options) {
   };
   const finish = async () => {
     closed = true;
+    stopWaiting2.abort();
     for (const [timer, job] of held4) {
       clearTimeout(timer);
       drop2(job, "closed");
@@ -153714,7 +153727,7 @@ function nextConsent(root, given3, was) {
     return `--compose-project takes a name with no space or leading "-"`;
   }
   const declared = loadPolicy(root).policy.containers;
-  const undeclared = given3.targets.filter((t) => declared[t] === void 0);
+  const undeclared = given3.targets.filter((t) => !Object.hasOwn(declared, t));
   if (undeclared.length > 0) {
     const names9 = Object.keys(declared).sort();
     const has3 = names9.length === 0 ? "it declares none" : `it declares ${names9.join(", ")}`;
