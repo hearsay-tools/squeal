@@ -74,8 +74,12 @@ describe("detectLint (row 005-145)", () => {
     ]);
   });
 
-  it("reads no config file inside node_modules", async () => {
-    const root = repo({ "vendor/node_modules/x/eslint.config.js": "\n" });
+  it("reads no config file inside node_modules, fixtures or docs", async () => {
+    const root = repo({
+      "vendor/node_modules/x/eslint.config.js": "\n",
+      "test/fixtures/lint/eslint.config.mjs": "\n",
+      "docs/probes/fixture/.oxlintrc.json": "{}\n",
+    });
     const fact = await detect(root);
     expect(fact.detected.every((d) => d.configFiles.length === 0 && !d.installed)).toBe(true);
   });

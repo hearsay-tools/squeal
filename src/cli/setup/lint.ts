@@ -38,12 +38,14 @@ const CONFIG_NAMES: Readonly<Record<LintTool, RegExp>> = {
   oxlint: /^(\.oxlintrc\.json|oxlint\.config\.(json|ts|mjs|js))$/,
 };
 
+const SKIPPED_DIRS = /(^|\/)(node_modules|fixture|fixtures|__fixtures__|docs)(\/|$)/;
+
 export function detectLint(
   root: AbsolutePath,
   tracked: readonly string[],
   policy: Policy,
 ): LintFact {
-  const configs = tracked.filter((path) => !path.split("/").includes("node_modules"));
+  const configs = tracked.filter((path) => !SKIPPED_DIRS.test(path));
   return {
     enabled: policy.lint.enabled,
     configuredTools: policy.lint.tools,
