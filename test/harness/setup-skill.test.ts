@@ -140,10 +140,43 @@ describe("the setup skill", () => {
       "A new untracked `squeal.config.json` makes `--check` exit 1 only for `squeal.config.json is not tracked by git`",
     );
     expect(body).toContain("`config.problems` is empty and no other `Outdated:` line remains");
-    expect(body).toContain(
-      "`inputs` or `coverage.exclude` globs match: check them with `git ls-files`",
-    );
+    expect(body).toContain("`inputs` or `coverage.exclude` globs match: check them");
     expect(body).toContain("Show `git status --short`, `git diff --stat`");
+  });
+
+  // Row 005-154, from the saas-boilerplate trial: `git ls-files <glob>` misreads `**/`
+  // (zero directories), and a static --check said clean while containers were blocked.
+  it("checks every authored glob with :(glob) and ends with a live smoke test", () => {
+    expect(body).toContain("`git ls-files -- ':(glob)<pattern>'`");
+    for (const key of ["`lint.include`", "`checks`", "`complexity.exclude`", "`remote.*`"]) {
+      expect(body).toContain(key);
+    }
+    for (const command of ["`squeal start`", "`squeal status`", "`squeal stop`"]) {
+      expect(body).toContain(command);
+    }
+    expect(body).toContain("one test file per runner and project");
+    expect(body).toContain("`squeal run <group> --wait 60000`");
+    expect(body).toContain("not clean from `--check` alone");
+  });
+
+  // Row 005-154: Docker and Compose, pytest and Jest suites, and CI gates Squeal never runs.
+  it("inspects containers and asks about pytest, Jest and container suites", () => {
+    for (const source of ["Dockerfiles and Compose files", "`docker compose config --images`"]) {
+      expect(body).toContain(source);
+    }
+    for (const fact of ["`WORKDIR`", "`COPY` inputs", "`depends_on`", "DB bootstraps"]) {
+      expect(body).toContain(fact);
+    }
+    expect(body).toContain("prune 0-file Jest configs");
+    expect(body).toContain("`~/.config/squeal/containers.json`");
+  });
+
+  it("keeps every check Squeal does not run in the instruction files", () => {
+    for (const gate of ["type-check", "stylelint", "ruff/black", "migrations", "build"]) {
+      expect(body).toContain(gate);
+    }
+    expect(body).toContain("Preserve every check Squeal does not run as a manual or CI command");
+    expect(body).toContain("qualify a container suite not yet allowed");
   });
 
   it("looks for remote and CI clues", () => {
@@ -173,6 +206,43 @@ describe("the setup skill", () => {
     for (const key of ["warmMemoryLimitMb", "dockerfileInputs", "toxParallelEnv"]) {
       expect(policy).toContain(`\`${key}\``);
     }
+  });
+
+  // Row 005-154: each claim read off src/core/runner-host/container (manager, docker, consent).
+  it("has its policy reference say how a container target runs", () => {
+    for (const fact of [
+      "bind-mounts the worktree root at its own host path",
+      "its own bundle read-only",
+      "Each project runs in `<worktree root>/<cwd>`",
+      "Squeal passes no `--workdir`",
+      "`{composeProject}` is filled in `network` only, never in `image`",
+      "`docker run --pull=never`",
+      '"composeProject": "app"',
+    ]) {
+      expect(policy).toContain(fact);
+    }
+  });
+
+  it("has its policy reference say what runtime observation and prepare cover", () => {
+    expect(policy).toContain(
+      "Only Node processes are observed: Vitest, node:test and Jest workers",
+    );
+    expect(policy).toContain(
+      "A pytest run observes the modules it imports, not the files it opens",
+    );
+    expect(policy).toContain("`pytest` and `jest` entries have no `prepare`");
+  });
+
+  it("has its policy reference say what turning coverage off costs `squeal code --base`", () => {
+    expect(policy).toContain("pytest and Jest runs take none");
+    expect(policy).toContain(
+      "Off, or with `complexity.enabled` off, `squeal code --base` takes no stored result and runs every selected test file on this machine.",
+    );
+  });
+
+  it.each(["antigravity", "codex-runtime", "pi"])("has the same policy reference in %s", (dir) => {
+    const copy = join(PLUGIN_DIR, "..", dir, "skills/squeal/references/policy.md");
+    expect(readFileSync(copy, "utf8")).toBe(policy);
   });
 
   it("stays shorter than the squeal skill's own budget", () => {
