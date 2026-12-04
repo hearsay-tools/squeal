@@ -378,7 +378,7 @@ Approved 2026-11-29 by the human (session `1f47b4e0`), after an Opus 5.5 certifi
    - `whenFull`: `"wait"` (default), `"local"` or `"not-run"` (D21).
    - `listWhenDormant`: a boolean, default `true` (Part 5, D25.2).
 4. **A legacy entry is an anonymous stack of one pool.** `stackFor(settings, repositoryRoot, commonDir)` answers both shapes as one `RemoteStack`: the pools in order, `start`, `whenFull`. A legacy entry gives one pool with no name and no cap, `start` from `startOf(lane)`. It writes no slot record and its machine records carry no `pool`, so its registry content and behavior are those of 0.1.670. `remoteLaneFor` keeps answering legacy entries only until row 026-52 moves the daemon to `stackFor`.
-5. **`remote.allowed: false`** in `squeal.config.json` stands as today: no pool but this machine is used, no lease is claimed, and neither `local`'s `maxLeases` nor `whenFull` holds a run back.
+5. **`remote.allowed: false`** in `squeal.config.json` (amended 2026-12-04 by Part 6, D30.3): forbids non-`local` pools and legacy remote lanes. A stacked entry that includes a `local` pool still runs through the pool router so `local`'s `maxLeases` and `whenFull` apply; remote pools in that stack are skipped as forbidden. A legacy entry, or a stack with no `local` pool, runs here uncapped with the forbidden note.
 6. **`maxLeases` is read live.** `remote.json` is read once at a daemon's start (`daemon-lane.ts`), while the prune reads the file each time. A lease claim reads the pool's `maxLeases` from the file as it is at the claim, inside the registry edit, so daemons started before and after an edit enforce one cap. A file that cannot be read, or a pool no longer in it: the value the daemon loaded. A cap lowered below the leases held takes none away; it refuses new claims until the count is below it.
 7. **An older Squeal reading the new file.** A 0.1.670 daemon reports the top-level `pools` as an unknown key and leaves a stacked entry out (`has unknown key "stack"`): that worktree runs here, uncapped, and takes no lease. Legacy entries in the same file work as before.
 
@@ -477,6 +477,31 @@ One daemon callback handed to the scheduler: `dormantListing(signal)`. It answer
 2. **Requests while listed and bound to no pool.** Listing a stack's worktree binds no pool. D21.4 holds over a listed ledger as over an unlisted one: `run --all` and `run <group>` are refused with the stack line under `whenFull` `"wait"` and `"not-run"`, and nothing completes a checkpoint or a baseline over files no bound runner confirmed (row 026-71: before it, a wake that bound no pool under `"not-run"` still completed an empty baseline). `squeal retry <file>` for a file that has a key stores its request and exits 0, as row 026-58 settled for an outage: its line names the lease wait and says the run starts once a lease is claimed (`"wait"`), or names the pools' state and says it is not run until the next code edit or `squeal run` (`"not-run"`). A retry with no key to store under is refused with exit 3 as before.
 3. **Status and hook headers (B7).** A listed dormant worktree shows its counts and keeps the dormant state: `remoteState: "dormant"` in `--json`, the dormant clause in hook headers, and in `squeal status` the line `remote agent37 dormant: starts on first code edit or squeal run`. Under `"remote-key"` the line names the machine the keys are for: `remote agent37 (linux/x64, Node v26.13.0, dormant)`. A file the lookup left `unknown` says it is not run because the remote is dormant and what starts it. While the listing runs, and after one that failed, the text is today's `tests not listed: remote dormant (starts on first code edit or squeal run)`.
 
+### Part 6: Execution pools rename (`pools.json`, `squeal pools`, `remote.allowed: false` with `local` pools)
+
+Approved 2026-12-04 by the human (task `12115aff`): a `local` pool with `maxLeases` lives beside remote pools, so naming the config file and CLI `remote` hides local leases.
+
+#### D30. Pools config, CLI surface, `remote.allowed: false` and docs
+
+1. **Config file `pools.json` (fallback `remote.json`).** The primary user-level file is `$XDG_CONFIG_HOME/squeal/pools.json` (default `~/.config/squeal/pools.json`), beside `config.json`. `POOLS_FILE = "pools.json"`, `REMOTE_FILE = "remote.json"`, `poolsSettingsPath(env)` names `pools.json`, `legacyRemoteSettingsPath(env)` names `remote.json`, and `remoteSettingsPath` stays an alias of `poolsSettingsPath`. `loadRemoteSettings(env)` checks `pools.json` with `lstatSync` first:
+   - Present (not `ENOENT`/`ENOTDIR`, including unreadable or invalid JSON): load `pools.json` (`settings.path` is `pools.json`); never fall back to `remote.json`. If `remote.json` is also present, append one problem: `remote.json also exists and is ignored while pools.json is present`.
+   - Missing, and `remote.json` is present: load `remote.json` (`settings.path` is `remote.json`) with no deprecation problem, so existing setups keep working cleanly.
+   - Neither exists: empty settings with `settings.path` set to `pools.json` and no problems.
+   - `maxLeasesOf` reads through `loadRemoteSettings`, so live cap edits work on `pools.json` and on fallback `remote.json`.
+   - `$XDG_STATE_HOME/squeal/remote-machines.json` and its lock stay unchanged so running daemons across versions share one lease and machine registry (D19.1).
+2. **CLI `squeal pools` (hidden deprecated alias `squeal remote`).**
+   - Primary commands in `HELP` and `COMMANDS`: `squeal pools list [--json]`, `squeal pools sleep [<worktree>]`, `squeal pools prune [--dry-run]`.
+   - `squeal remote` stays in `COMMANDS` as a hidden deprecated alias (`HELP_OF.remote = "pools"`, matching `reach` -> `impact`): prints `squeal remote is deprecated: use squeal pools, which gives the same answer.\n` to `stderr` unless `--json` is passed, and runs `poolsCommand`.
+   - Internal `squeal remote-tunnel` stays unchanged (invoked by SSH `ProxyCommand`).
+   - `squeal status --json` keeps `remote`, `remoteState`, `remotePool` and `remoteLeaseWait` unchanged.
+   - Output strings in `src/cli/remote.ts`, `src/cli/remote-list.ts`, `src/cli/remote-outage-text.ts`, `src/core/runner-host/remote/prune.ts` and `src/core/runner-host/remote/summary.ts` name `pools.json` and `squeal pools` (`squeal pools prune`, `squeal pools sleep`, `Pools and machines (<path>):`, `No pools or remote machines tracked (<path>).`). `summary.ts`'s `nextCheckOf` parses both `or at once after squeal pools sleep` and older stored `or at once after squeal remote sleep`.
+3. **`remote.allowed: false` honors `local` pools (amends D18.5).**
+   - `squeal.config.json`'s `remote.allowed`, `remote.alwaysLocal`, `remote.needsRepository` and `remote.setup` keep their names.
+   - When `remote.allowed` is `false` and the repository has a stacked entry containing at least one `local` pool (`legacy === null && stack.pools.some(isLocalPool)`), `createDaemonRemote` creates the pool router instead of returning `null`. If the stack also contains non-`local` pools, it records one note on `REMOTE_TOPIC`: `remote pools in <label> not used: this repository's squeal.config.json forbids remote lanes (remote.allowed: false); only local pools apply`.
+   - During a walk (`pool-router.ts` `untried`), any non-`local` pool is passed untried while `!options.policy().remote.allowed`, recorded as `<name> forbidden (remote.allowed: false)`: no slot is claimed on it and no provider call starts. `local` pools claim slots normally and obey `maxLeases` and `whenFull`.
+   - When `remote.allowed` is `false` on a legacy remote entry or a stack with no `local` pool, `createDaemonRemote` returns `null` with the existing forbidden note (running locally uncapped rather than deadlocking). If `remote.allowed` flips to `false` live after a remote-only router started, `walkOnce` binds `{ kind: "here" }` instead of waiting forever.
+4. **Docs and skill references.** Update all four identical `policy.md` copies (`plugins/{claude-code,antigravity,codex-runtime,pi}/skills/squeal/references/policy.md`), `docs/specifications/029-proxmox-remote-provider/spec.md`, and add a cross-reference note in `docs/specifications/021-remote-store-and-execution/spec.md` D9.
+
 ## Slices
 
 Each row ships and works alone. Track 1 and Track 2 are independent and can run sequentially or in parallel.
@@ -519,6 +544,9 @@ Each row ships and works alone. Track 1 and Track 2 are independent and can run 
 | 026-68 | Part 5 / Wave 26 | D29.1, Proof | Wiring, CI import order, end-to-end cases |
 | 026-70 | Part 5 / Wave 26 | D29.2, D29.3 | Status and headers of a listed dormant worktree, requests while bound to no pool |
 | 026-101 | Wave 37 | D28.3 | A dormant lookup adopts stored results for runtime-selected files on a hit only |
+| 026-102 | Wave 38 | D30.1, D30.3 | `pools.json` loader (with `remote.json` fallback), `remote.allowed: false` honoring `local` pools, prune/summary wording |
+| 026-103 | Wave 38 | D30.2 | `squeal pools list\|sleep\|prune` CLI, hidden deprecated `squeal remote` alias, CLI output wording |
+| 026-104 | Wave 38 | D30.4 | Docs and plugin skill policy reference updates (`policy.md` x4, Spec 029, Spec 021 cross-ref) |
 
 Wave 1 rows (`026-05` to `026-08`) touch disjoint areas (scheduler keying, oxlint provider, CLI run command, code gate) and can run in parallel. Wave 3 (`026-10`) establishes the reviewed `RemoteMachineProvider` interface before Waves 4 to 6 build on it (`docs/process.md` step 4).
 
