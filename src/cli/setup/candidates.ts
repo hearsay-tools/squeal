@@ -1,6 +1,8 @@
 import { posix } from "node:path";
+import { resolveGroups, selects } from "../../core/daemon/check-groups.js";
 import { globToRegExp } from "../../core/keys/glob.js";
 import type { Policy } from "../../core/types/policy.js";
+import { type ConfigKey, kindOfProject, RUNNER_KINDS } from "../../core/types/runner-kinds.js";
 import { parseTestScript } from "../node-test-seed.js";
 import {
   type BuildOutputCandidate,
@@ -34,13 +36,15 @@ export async function slowCandidates(
     files: facts.tracked.filter(globMatcher(p.include.map((g) => posix.join(p.cwd, g)))),
     slow: policy.nodeTest.some((q) => q.name === p.name && q.slow === true),
   }));
-  const isVitest = vitestFiles(facts, all);
+  const runs = runsOf(facts, policy, runners, all);
+  const vitest = new Set(runs.filter((r) => r.runner === "vitest").map((r) => r.path));
+  const isVitest = (file: string) => vitest.has(file);
   // 019 D1: a `checks` group already says when its files run; none is a candidate.
-  const owned = checksOwned(policy, isVitest, all);
+  const owned = checksOwned(policy, runs);
   const projects = all.map((p) => ({ ...p, files: p.files.filter((f) => !owned(f)) }));
-  const universe = [
-    ...new Set([...facts.testFiles.paths, ...projects.flatMap((p) => p.files)]),
-  ].filter((f) => !owned(f));
+  // Review wave-39 B1: an exclude glob is bounded by every file it removes, owned ones too.
+  const fullUniverse = [...new Set([...facts.testFiles.paths, ...all.flatMap((p) => p.files)])];
+  const universe = fullUniverse.filter((f) => !owned(f));
   const reasons = new Map<string, Set<string>>();
   const add = (file: string, why: string) => {
     reasons.set(file, (reasons.get(file) ?? new Set()).add(why));
@@ -90,60 +94,76 @@ export async function slowCandidates(
       declaredSlow: files.some(isDeclared),
       declaredInputs: inputsFor(policy, files),
       buildOutputs: outputs.get(dir) ?? [],
-      exclude: excludeProposal(dir, files, evidenced, universe, runners, isVitest),
+      exclude: excludeProposal(dir, files, evidenced, fullUniverse, runners, isVitest),
     });
   }
   return { groups, unresolvedScripts };
 }
 
-/** The test-file sources Vitest itself listed, as against read off its config or defaults. */
-const LISTED_BY_VITEST: ReadonlySet<string> = new Set(["store", "vitest"]);
-
 type NodeTestFiles = readonly { readonly name: string; readonly files: readonly string[] }[];
 
-/**
- * Whether Vitest runs a test file. A file a node:test project selects is
- * Vitest's only when Vitest itself listed it: a guess from its config or
- * defaults would put node:test files in `vitest.exclude` (005 D3 as amended
- * 2026-12-04).
- */
-function vitestFiles(facts: RepoFacts, nodeTest: NodeTestFiles): (file: string) => boolean {
-  const vitest = new Set(facts.testFiles.paths);
-  if (LISTED_BY_VITEST.has(facts.testFiles.source)) return (f) => vitest.has(f);
-  const node = new Set(nodeTest.flatMap((p) => p.files));
-  return (f) => vitest.has(f) && !node.has(f);
+/** One run of a test file, as a `checks` group selects it (019 D1); `project` `null` when unknown. */
+interface Run {
+  readonly runner: ConfigKey;
+  readonly project: string | null;
+  readonly path: string;
 }
 
 /**
- * Whether a test group of `policy.checks` owns a file (019 D1): its runner
- * runs the file, its `project`, when a node:test one, selects it, and its
- * `tests` globs match it. A Vitest group naming a `project` without `tests`
- * owns no file here, since setup does not know which project lists a file.
+ * Each runner, project and test file setup can prove (005 D3 as amended
+ * 2026-12-04, review wave-39 B2, B3): each node:test project's files; a
+ * Vitest listing's entries, all Vitest's; a store row by its project's
+ * runner, a configured or seeded `nodeTest`, `pytest` or `jest` entry's
+ * name, else Vitest (003 D7). A guess from Vitest's config or defaults names
+ * no project and leaves out what a node:test project selects, so no
+ * node:test file goes in `vitest.exclude`.
  */
-function checksOwned(
+function runsOf(
+  facts: RepoFacts,
   policy: Policy,
-  isVitest: (file: string) => boolean,
+  runners: Runners,
   nodeTest: NodeTestFiles,
-): (file: string) => boolean {
-  const owners = policy.checks.flatMap((group) => {
-    if (!("runner" in group)) return [];
-    const tests = group.tests === undefined ? null : globMatcher(group.tests);
-    if (group.runner === "vitest") {
-      if (tests === null && group.project !== undefined) return [];
-      return [(f: string) => isVitest(f) && (tests === null || tests(f))];
+): Run[] {
+  const runs: Run[] = nodeTest.flatMap((p) =>
+    p.files.map((path) => ({ runner: "nodeTest" as const, project: p.name, path })),
+  );
+  const { source, entries, paths } = facts.testFiles;
+  if (entries !== undefined) {
+    const seeded = new Set(runners.nodeTest.map((p) => p.name));
+    for (const { project, path } of entries) {
+      const runner: ConfigKey =
+        source === "vitest"
+          ? "vitest"
+          : seeded.has(project)
+            ? "nodeTest"
+            : RUNNER_KINDS[kindOfProject(policy, project)].key;
+      runs.push({ runner, project, path });
     }
-    if (group.runner === "nodeTest") {
-      const files = new Set(
-        nodeTest
-          .filter((p) => group.project === undefined || p.name === group.project)
-          .flatMap((p) => p.files),
-      );
-      return [(f: string) => files.has(f) && (tests === null || tests(f))];
-    }
-    // pytest files are no slow candidates (`universe` holds Vitest and node:test files).
-    return [];
-  });
-  return (file) => owners.some((owns) => owns(file));
+    return runs;
+  }
+  const node = new Set(nodeTest.flatMap((p) => p.files));
+  for (const path of paths)
+    if (!node.has(path)) runs.push({ runner: "vitest", project: null, path });
+  return runs;
+}
+
+/**
+ * Whether test groups of `policy.checks` own a file (019 D1): each of its
+ * runs, as the daemon's selector (`selects`) picks it by runner, project and
+ * `tests` globs. A run of no known project is owned only by a group that
+ * names none.
+ */
+function checksOwned(policy: Policy, runs: readonly Run[]): (file: string) => boolean {
+  const groups = resolveGroups(policy).filter((g) => g.index !== null);
+  const owns = ({ runner, project, path }: Run) =>
+    groups.some(
+      ({ select }) =>
+        (project !== null || (select.kind === "tests" && select.project === null)) &&
+        selects(select, { kind: "test", runner, project: project ?? "", path }),
+    );
+  const byPath = new Map<string, boolean>();
+  for (const run of runs) byPath.set(run.path, (byPath.get(run.path) ?? true) && owns(run));
+  return (file) => byPath.get(file) === true;
 }
 
 /**

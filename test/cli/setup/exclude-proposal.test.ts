@@ -1,11 +1,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { slowCandidates } from "../../../src/cli/setup/candidates.js";
 import { buildPlan } from "../../../src/cli/setup/plan.js";
-import { type RepoFacts, readRepoFacts } from "../../../src/cli/setup/repo.js";
-import { loadPolicy } from "../../../src/core/daemon/policy.js";
-import type { AbsolutePath } from "../../../src/core/types/common.js";
+import { readRepoFacts } from "../../../src/cli/setup/repo.js";
+import { worktreeIdFor } from "../../../src/core/fs/git-layout.js";
+import { isStoreOpenFailure, openStore } from "../../../src/core/store/open.js";
+import type { AbsolutePath, RevisionNumber } from "../../../src/core/types/common.js";
+import type { CheckKey } from "../../../src/core/types/keys.js";
 import { cezarionShaped, cleanupFixtures, harnessEnv, json, squealShaped } from "./fixture.js";
 
 /*
@@ -17,6 +18,27 @@ import { cezarionShaped, cleanupFixtures, harnessEnv, json, squealShaped } from 
 afterEach(cleanupFixtures);
 
 const plan = (root: string) => buildPlan(root, { env: harnessEnv() });
+
+const PACKAGE = { name: "test:package", cwd: "packages/cezar", include: ["test/e2e/*.test.ts"] };
+
+/** The store rows a daemon writes when it lists each `[project, path]` (row 005-80). */
+function listedByDaemon(root: string, listed: readonly (readonly [string, string])[]): void {
+  const store = openStore(join(root, ".git"), { busyTimeoutMs: 10_000 });
+  if (isStoreOpenFailure(store)) throw new Error(`open failed: ${JSON.stringify(store)}`);
+  try {
+    store.testFileKeys.upsertMany(
+      listed.map(([project, path]) => ({
+        worktreeId: worktreeIdFor(root),
+        testFile: { project, path: path as never },
+        key: `key-${project}-${path}` as CheckKey,
+        revision: 1 as RevisionNumber,
+        pending: null,
+      })),
+    );
+  } finally {
+    store.close();
+  }
+}
 
 /** This repository's shape, its e2e tests spawning only the gitignored root `dist`. */
 function spawnsDist(): string {
@@ -78,9 +100,7 @@ describe("the plan's exclude candidates", () => {
   it("cezarion's shape: the e2e group goes in its node:test project's exclude, not vitest.exclude", async () => {
     const root = cezarionShaped({
       "squeal.config.json": json({
-        nodeTest: [
-          { name: "test:package", cwd: "packages/cezar", include: ["test/e2e/*.test.ts"] },
-        ],
+        nodeTest: [PACKAGE],
       }),
     });
     const groups = (await plan(root)).slow.groups;
@@ -96,35 +116,37 @@ describe("the plan's exclude candidates", () => {
     ]);
   });
 
-  it("cezarion's shape: a node:test file Vitest itself listed goes in vitest.exclude too", async () => {
-    const root = cezarionShaped({
-      "squeal.config.json": json({
-        nodeTest: [
-          { name: "test:package", cwd: "packages/cezar", include: ["test/e2e/*.test.ts"] },
-        ],
-      }),
-    });
-    const facts = await readRepoFacts(root as AbsolutePath);
-    const { runners } = await plan(root);
-    const { policy } = loadPolicy(root as AbsolutePath);
-    for (const source of ["store", "vitest"] as const) {
-      // The source 005-145's `vitest list` and a daemon's listing give.
-      const listed = { ...facts, testFiles: { ...facts.testFiles, source } } as RepoFacts;
-      const { groups } = await slowCandidates(listed, policy, runners);
-      expect(groups[0]?.exclude?.into).toEqual([
-        { runner: "vitest", glob: "packages/cezar/test/e2e/**" },
-        { runner: "nodeTest", project: "test:package", glob: "test/e2e/**" },
-      ]);
-    }
+  // Review wave-39 B3: a store row names its runner by its project; the source label proves none.
+  const UPDATE = "packages/cezar/test/e2e/update.test.ts";
+  const NODE_TEST_TARGET = { runner: "nodeTest", project: "test:package", glob: "test/e2e/**" };
+
+  it("cezarion's shape: a daemon's node:test row alone puts no node:test file in vitest.exclude", async () => {
+    const root = cezarionShaped({ "squeal.config.json": json({ nodeTest: [PACKAGE] }) });
+    listedByDaemon(root, [["test:package", UPDATE]]);
+    const { testFiles } = await readRepoFacts(root as AbsolutePath);
+    expect(testFiles).toMatchObject({ source: "store", paths: [UPDATE], runs: 1 });
+    const groups = (await plan(root)).slow.groups;
+    expect(groups[0]?.exclude?.into).toEqual([NODE_TEST_TARGET]);
+  });
+
+  it("cezarion's shape: a file a daemon listed for Vitest and node:test goes in both excludes", async () => {
+    const root = cezarionShaped({ "squeal.config.json": json({ nodeTest: [PACKAGE] }) });
+    listedByDaemon(root, [
+      ["test:package", UPDATE],
+      ["", UPDATE],
+    ]);
+    const groups = (await plan(root)).slow.groups;
+    expect(groups[0]?.exclude?.into).toEqual([
+      { runner: "vitest", glob: "packages/cezar/test/e2e/**" },
+      NODE_TEST_TARGET,
+    ]);
   });
 
   // 005 D3 as amended 2026-12-04, 019 D1: a `checks` group already says when its files run.
   it("cezarion's shape: a checks group over the node:test project leaves no candidate to exclude", async () => {
     const root = cezarionShaped({
       "squeal.config.json": json({
-        nodeTest: [
-          { name: "test:package", cwd: "packages/cezar", include: ["test/e2e/*.test.ts"] },
-        ],
+        nodeTest: [PACKAGE],
         checks: [{ name: "package", runner: "nodeTest", project: "test:package", at: "stop" }],
       }),
     });

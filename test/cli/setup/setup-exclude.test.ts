@@ -232,3 +232,51 @@ describe("--exclude", () => {
     });
   });
 });
+
+// Review wave-39 B1: a file a checks group owns is no candidate, yet still bounds the glob.
+describe("squeal setup beside a file a checks group owns", () => {
+  const YES = ["--yes", "--no-warmup", "--block", "none", "--harness", "none"];
+  const manual = (tests: string) => ({
+    name: "manual-e2e",
+    runner: "vitest",
+    at: "manual",
+    tests: [tests],
+  });
+
+  it("excludes the evidenced file alone, never the directory that holds the owned sibling", async () => {
+    const root = squealShaped({
+      "squeal.config.json": json({ checks: [manual("test/e2e/shipped-*.test.ts")] }),
+    });
+    const [group] = (await buildPlan(root, { env: harnessEnv() })).slow.groups;
+    expect(group?.exclude?.globs).toEqual(["test/e2e/plugin-copy.test.ts"]);
+    const { code, stdout } = await setup(root, YES);
+    expect(code).toBe(0);
+    expect(stdout).not.toContain("test/e2e/**");
+    // The owned sibling stays covered: only the evidenced file is excluded.
+    expect(config(root)).toEqual({
+      checks: [manual("test/e2e/shipped-*.test.ts")],
+      vitest: { exclude: ["test/e2e/plugin-copy.test.ts"] },
+    });
+  });
+
+  it("excludes the evidenced files by path, the owned descendant still covered", async () => {
+    const root = squealShaped({
+      ...ALL_NAMED_E2E,
+      "test/e2e/manual/flow.test.ts": "\n",
+      "squeal.config.json": json({ checks: [manual("test/e2e/manual/**")] }),
+    });
+    const [group] = (await buildPlan(root, { env: harnessEnv() })).slow.groups;
+    expect(group?.exclude?.globs).toEqual([
+      "test/e2e/plugin-copy.test.ts",
+      "test/e2e/shipped-plugin.test.ts",
+    ]);
+    const { code, stdout } = await setup(root, YES);
+    expect(code).toBe(0);
+    expect(stdout).not.toContain("test/e2e/**");
+    // test/e2e/manual/flow.test.ts stays covered: no glob of the exclude selects it.
+    expect(config(root)).toEqual({
+      checks: [manual("test/e2e/manual/**")],
+      vitest: { exclude: ["test/e2e/plugin-copy.test.ts", "test/e2e/shipped-plugin.test.ts"] },
+    });
+  });
+});

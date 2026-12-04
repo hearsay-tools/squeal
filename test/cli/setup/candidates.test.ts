@@ -1,3 +1,6 @@
+import { symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../../../src/cli/main.js";
 import { buildPlan } from "../../../src/cli/setup/plan.js";
@@ -22,6 +25,8 @@ import {
  */
 
 afterEach(cleanupFixtures);
+
+const NODE_MODULES = fileURLToPath(new URL("../../../node_modules", import.meta.url));
 
 const plan = (root: string) => buildPlan(root, { env: harnessEnv() });
 
@@ -144,11 +149,40 @@ describe("test files a checks group owns", () => {
     expect(slow.groups.map((g) => g.files)).toEqual([["test/e2e/plugin-copy.test.ts"]]);
   });
 
-  it("a Vitest group naming a project without tests globs owns none: setup cannot tell its files", async () => {
+  // Review wave-39 B2: Vitest's own listing says which project lists each file.
+  const PROJECTS = [
+    `export default { test: { projects: [`,
+    `  { test: { name: "e2e", include: ["test/e2e/*.test.ts"] } },`,
+    `  { test: { name: "unit", include: ["test/cli/*.test.ts"] } },`,
+    `] } };`,
+    "",
+  ].join("\n");
+
+  /** `squealShaped` with a real Vitest and the projects `e2e` and `unit`. */
+  function workspace(checks: readonly Record<string, unknown>[]): string {
     const root = squealShaped({
-      "squeal.config.json": json({ checks: [{ ...BROWSER, project: "e2e" }] }),
+      "vitest.config.ts": PROJECTS,
+      "squeal.config.json": json({ checks }),
     });
-    expect((await plan(root)).slow.groups.map((g) => g.dir)).toEqual(["test/e2e"]);
+    symlinkSync(NODE_MODULES, join(root, "node_modules"));
+    return root;
+  }
+
+  it("a Vitest group naming a project without tests globs owns every file that project lists", async () => {
+    const root = workspace([{ ...BROWSER, project: "e2e" }]);
+    const facts = await plan(root);
+    expect(facts.runners.vitestProjects).toEqual(["e2e", "unit"]);
+    expect(facts.slow.groups).toEqual([]);
+    expect(facts.outdated).not.toContain('squeal.config.json has no "slow" key');
+  });
+
+  it("a group naming another project claims none of e2e's files, its tests globs overlapping", async () => {
+    const root = workspace([{ ...BROWSER, project: "unit", tests: ["test/**/*.test.ts"] }]);
+    const facts = await plan(root);
+    expect(facts.slow.groups.map((g) => g.files)).toEqual([
+      ["test/e2e/plugin-copy.test.ts", "test/e2e/shipped-plugin.test.ts"],
+    ]);
+    expect(facts.outdated).toContain('squeal.config.json has no "slow" key');
   });
 });
 
