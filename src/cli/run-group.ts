@@ -1,3 +1,4 @@
+import { IMPLICIT_LINT_GROUP, namedGroup } from "../core/daemon/check-groups.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { GROUP_NOT_SUPPORTED, NARROW_NOT_SUPPORTED } from "../core/daemon/run-group.js";
 import { groupView } from "../core/scheduler/slow.js";
@@ -5,6 +6,7 @@ import { plural } from "../core/text.js";
 import type { ResolvedGroup } from "../core/types/check-groups.js";
 import type { AbsolutePath } from "../core/types/common.js";
 import type { DaemonResponse, RunGroupResponse } from "../core/types/daemon.js";
+import type { Policy } from "../core/types/policy.js";
 import { daemonSocket, worktreeRoot } from "./daemon-access.js";
 import { deadlineText } from "./group-pending.js";
 import type { CliIo } from "./main.js";
@@ -107,10 +109,20 @@ export async function runGroupCommand(args: GroupArgs, io: CliIo, usage: string)
   const { name, paths } = options;
   const root = worktreeRoot(undefined, io);
   if (root === null) return 1;
-  const { groups } = groupView(readPolicy(root));
-  const group = groups.find((g) => g.name === name);
-  if (group === undefined) {
-    return usageError(`no group "${name}"; the groups are ${andList(groups.map((g) => g.name))}`);
+  const policy = readPolicy(root);
+  const { groups } = groupView(policy);
+  // Row 017-40: `lint` also names the implicit lint check, whose tools no declared group owns.
+  const group = namedGroup(policy, groups, name);
+  if (group === null) {
+    const why = name === IMPLICIT_LINT_GROUP ? noImplicitLint(policy) : "";
+    return usageError(
+      `no group "${name}"${why}; the groups are ${andList(groups.map((g) => g.name))}`,
+    );
+  }
+  if (group.index === null && group.select.kind === "lint" && options.base !== null) {
+    return usageError(
+      `the implicit lint check takes no --base: squeal run ${name} lints every pending file of it`,
+    );
   }
   // Row 019-49 (019 D6 "Narrow run"): a lint group runs whole.
   if (options.base !== null) {
@@ -245,6 +257,16 @@ export async function takenRequest(
 /** Row 011-337: the group's name, not the literal `<group>`. */
 function runFailed(group: string, error: string): string {
   return `squeal run ${group} failed: ${error}`;
+}
+
+/**
+ * Row 017-40: why `squeal run lint` has no implicit lint check to run, after
+ * `no group "lint"`.
+ */
+function noImplicitLint({ lint }: Policy): string {
+  if (!lint.enabled) return " (lint is off: lint.enabled is false in squeal.config.json)";
+  if (lint.tools.length === 0) return " (lint.tools in squeal.config.json names no tool)";
+  return " (every tool in lint.tools belongs to a declared lint group)";
 }
 
 /** `a`, `a and b`, `a, b and c`. */
