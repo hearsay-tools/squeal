@@ -3,13 +3,19 @@ import { ANTIGRAVITY_DISABLED } from "../antigravity/install.js";
 import { codexRuntimeLine } from "./codex-runtime.js";
 import { excludeKeys } from "./exclude.js";
 import type { HarnessFact } from "./harnesses.js";
-import type { CodexTrust, Runners, SetupPlan, Warmup } from "./plan.js";
+import type { LintFact } from "./lint.js";
+import type { CodexTrust, PlanCheck, Runners, SetupPlan, Warmup } from "./plan.js";
 
 /** The plan for a human: one section per D3 step 2 fact, then what is outdated. */
 export function formatPlan(plan: SetupPlan): string {
   const lines = [`Squeal setup plan for ${plan.root}`, "", "Harnesses:"];
   for (const h of plan.harnesses) lines.push(...harnessLines(h));
-  lines.push("", ...runnerLines(plan.runners));
+  lines.push(
+    "",
+    ...runnerLines(plan.runners),
+    ...checksLines(plan.checks ?? []),
+    ...lintLines(plan.lint),
+  );
   const config = plan.config;
   lines.push(
     `Config: ${config.path} ${
@@ -60,31 +66,7 @@ export function formatPlan(plan: SetupPlan): string {
     for (const m of plan.mentions) lines.push(`    ${m.file}:${m.line}: ${m.text.trim()}`);
   }
 
-  lines.push("", "Slow groups:");
-  if (plan.slow.groups.length === 0) lines.push("  none found");
-  for (const group of plan.slow.groups) {
-    // Row 005-70: an exclude candidate's default is its runners' `exclude`, never slow.
-    const exclude = group.declaredSlow ? null : (group.exclude ?? null);
-    const slow = `default ${group.defaultSlow ? "slow" : "not slow"}`;
-    // B1: a partial exclude names its files; the rest keep the slow default.
-    const byDefault =
-      exclude === null
-        ? slow
-        : exclude.kept.length === 0
-          ? `default excluded (${excludeKeys(exclude)})`
-          : `default excluded: ${exclude.globs.join(", ")} (${excludeKeys(exclude)}); the ${exclude.kept.length} other${exclude.kept.length === 1 ? "" : "s"} ${slow}`;
-    lines.push(
-      `  ${group.dir} (${group.files.length} files): ${group.reasons.join("; ")}`,
-      ...(group.buildOutputs ?? []).map(
-        (o) =>
-          `    tests build output ${o.path}${o.exists ? "" : " (not built here)"}: ${o.evidence.map((e) => e.detail).join("; ")}`,
-      ),
-      `    ${group.declaredSlow ? "declared slow" : `not declared slow; ${byDefault}`}; inputs: ${group.declaredInputs.join(", ") || "none"}`,
-    );
-  }
-  for (const script of plan.slow.unresolvedScripts) {
-    lines.push(`  not resolved statically: ${script}`);
-  }
+  lines.push("", ...slowLines(plan.slow));
   // 004 D7 (task 004-81): suites Squeal does not cover; none excluded, no section.
   const excluded = plan.excluded?.vitest ?? [];
   if (excluded.length > 0) {
@@ -102,6 +84,36 @@ export function formatPlan(plan: SetupPlan): string {
   if (plan.outdated.length === 0) lines.push("Nothing is outdated.");
   else lines.push("Outdated:", ...plan.outdated.map((line) => `  ${line}`));
   return `${lines.join("\n")}\n`;
+}
+
+/** D3 "Slow tests and build-output tests": each group, its evidence and its default. */
+function slowLines(slow: SetupPlan["slow"]): string[] {
+  const lines = ["Slow groups:"];
+  if (slow.groups.length === 0) lines.push("  none found");
+  for (const group of slow.groups) {
+    // Row 005-70: an exclude candidate's default is its runners' `exclude`, never slow.
+    const exclude = group.declaredSlow ? null : (group.exclude ?? null);
+    const slowDefault = `default ${group.defaultSlow ? "slow" : "not slow"}`;
+    // Row 005-147: a partial exclude is offered, not taken by default; the group keeps the slow default.
+    const byDefault =
+      exclude === null
+        ? slowDefault
+        : exclude.kept.length === 0
+          ? `default excluded (${excludeKeys(exclude)})`
+          : `${slowDefault}; ${exclude.globs.join(", ")} name${exclude.globs.length === 1 ? "s" : ""} a build output, offered for ${excludeKeys(exclude)}, default kept`;
+    lines.push(
+      `  ${group.dir} (${group.files.length} files): ${group.reasons.join("; ")}`,
+      ...(group.buildOutputs ?? []).map(
+        (o) =>
+          `    tests build output ${o.path}${o.exists ? "" : " (not built here)"}: ${o.evidence.map((e) => e.detail).join("; ")}`,
+      ),
+      `    ${group.declaredSlow ? "declared slow" : `not declared slow; ${byDefault}`}; inputs: ${group.declaredInputs.join(", ") || "none"}`,
+    );
+  }
+  for (const script of slow.unresolvedScripts) {
+    lines.push(`  not resolved statically: ${script}`);
+  }
+  return lines;
 }
 
 /** One harness: where it stands, then why its plugin does not run or how to install it. */
@@ -123,7 +135,7 @@ function runnerLines(runners: Runners): string[] {
   const pytest = runners.pytest ?? [];
   const jest = runners.jest ?? [];
   const found = [
-    ...(runners.vitest ? ["Vitest"] : []),
+    ...(runners.vitest ? [vitestText(runners.vitestProjects ?? [])] : []),
     ...runners.nodeTest.map((p) => `node:test ${seeds("init")(p)}`),
     ...pytest.map((p) => `pytest ${seeds("setup")(p)}`),
     ...jest.map((p) => `Jest ${seeds("setup")(p)}`),
@@ -134,6 +146,36 @@ function runnerLines(runners: Runners): string[] {
     ...(runners.jestNotes ?? []).map((n) => `  note: ${n}`),
     ...gapLines(runners),
   ];
+}
+
+/** Row 005-147: Vitest, with the projects it listed files of. */
+function vitestText(projects: readonly string[]): string {
+  return projects.length === 0 ? "Vitest" : `Vitest (projects ${projects.join(", ")})`;
+}
+
+/** Row 005-147: the policy's `checks` groups, each with its kind and moment; none, no line. */
+function checksLines(checks: readonly PlanCheck[]): string[] {
+  if (checks.length === 0) return [];
+  return [`Checks: ${checks.map((c) => `${c.name} (${c.kind}, at ${c.at})`).join(", ")}`];
+}
+
+/** The config files the lint line names per tool; `--plan --json` has them all. */
+const SHOWN_CONFIGS = 3;
+
+/** Row 005-147: whether lint runs, its tools, and what the worktree installed or configures. */
+function lintLines(lint: LintFact | undefined): string[] {
+  if (lint === undefined) return [];
+  const found = lint.detected.map((d) => {
+    const shown = d.configFiles.slice(0, SHOWN_CONFIGS);
+    const more = d.configFiles.length - shown.length;
+    const configs =
+      shown.length === 0
+        ? ""
+        : `, config ${shown.join(", ")}${more === 0 ? "" : `, and ${more} more`}`;
+    return `${d.tool} ${d.installed ? "installed" : "not installed"}${configs}`;
+  });
+  const state = lint.enabled ? `on for ${lint.configuredTools.join(", ") || "no tool"}` : "off";
+  return [`Lint: ${state}; ${found.join("; ")}`];
 }
 
 /**
@@ -169,7 +211,13 @@ function warmupLine(warmup: Warmup): string {
     warmup.paths === undefined || warmup.paths === warmup.testFiles
       ? ""
       : `, one run per project and file (${warmup.paths} paths)`;
-  const estimated = warmup.source === "store" ? "" : " (estimated: no daemon has listed them)";
+  // Row 005-147: Vitest's own listing counts the files; only no current result is a guess then.
+  const estimated =
+    warmup.source === "store"
+      ? ""
+      : warmup.source === "vitest"
+        ? " (listed by Vitest; no daemon has run them here)"
+        : " (estimated: no daemon has listed them)";
   return `Warm-up: runs all ${warmup.testFiles} test files${paths}, ${warmup.withoutCurrentResult} without a current result${estimated}`;
 }
 

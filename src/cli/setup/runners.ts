@@ -87,6 +87,7 @@ export function readRunners(
   return {
     vitest: vitestDetected(facts.root),
     vitestBelowRoot: vitestBelowRoot(facts.root, facts.manifests),
+    vitestProjects: facts.testFiles.projects ?? [],
     nodeTest: nodeTest.projects.map((p) => ({
       name: p.name,
       cwd: p.cwd ?? "",

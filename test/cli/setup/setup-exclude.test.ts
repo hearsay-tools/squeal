@@ -180,7 +180,18 @@ describe("--exclude", () => {
     expect(group?.exclude?.kept).toEqual(["packages/cezar/test/e2e/source.test.ts"]);
     const { io } = capture(root, harnessEnv(["claude"]));
     const code = await main(
-      ["setup", "--yes", "--harness", "none", "--block", "none", "--no-warmup"],
+      [
+        "setup",
+        "--yes",
+        "--harness",
+        "none",
+        "--block",
+        "none",
+        "--no-warmup",
+        ...(group?.exclude?.globs ?? []).flatMap((glob) => ["--exclude", glob]),
+        "--slow",
+        "packages/cezar/test/e2e",
+      ],
       io,
     );
     expect(code).toBe(0);
@@ -192,6 +203,31 @@ describe("--exclude", () => {
           exclude: ["test/e2e/package-cli.test.ts", "test/e2e/update.test.ts"],
         },
       ],
+      slow: { include: ["packages/cezar/test/e2e/**"] },
+    });
+  });
+
+  it("row 005-147: --yes keeps a partial exclude candidate, asked keep first, and runs it slow", async () => {
+    const root = cezarionShaped({
+      "squeal.config.json": json({
+        nodeTest: [
+          { name: "test:package", cwd: "packages/cezar", include: ["test/e2e/*.test.ts"] },
+        ],
+      }),
+      "packages/cezar/test/e2e/source.test.ts": "\n",
+    });
+    const { code, stdout } = await setup(root, [
+      "--yes",
+      "--harness",
+      "none",
+      "--block",
+      "none",
+      "--no-warmup",
+    ]);
+    expect(code).toBe(0);
+    expect(stdout).toContain('(nodeTest "test:package" exclude)?\n  keep (default, --yes)\n');
+    expect(config(root)).toEqual({
+      nodeTest: [{ name: "test:package", cwd: "packages/cezar", include: ["test/e2e/*.test.ts"] }],
       slow: { include: ["packages/cezar/test/e2e/**"] },
     });
   });

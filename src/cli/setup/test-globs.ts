@@ -39,12 +39,23 @@ function selects(project: Project): (path: string) => boolean {
   return (path) => include(path) && !exclude(path);
 }
 
-/** `--check`'s line for each `slow.include` entry and `inputs` key that selects none of `files`. */
+/**
+ * `--check`'s line for each `slow.include` entry, `inputs` key and, row
+ * 005-147, `checks` test group's `tests` glob that selects none of `files`.
+ */
 export function unselected(policy: Policy, files: readonly string[]): string[] {
   const keys = Array.isArray(policy.inputs) ? [] : Object.keys(policy.inputs);
   const named = [
     ...policy.slow.include.map((glob) => ({ glob, where: "slow.include entry" })),
     ...keys.map((glob) => ({ glob, where: "inputs key" })),
+    ...policy.checks.flatMap((group) =>
+      "tests" in group
+        ? (group.tests ?? []).map((glob) => ({
+            glob,
+            where: `tests glob of checks group "${group.name}"`,
+          }))
+        : [],
+    ),
   ];
   return named
     .filter(({ glob }) => !selectsAny(glob, files))

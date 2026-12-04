@@ -13,6 +13,7 @@ import { type CodexRuntimeFact, codexRuntimeOutdated, readCodexRuntime } from ".
 import { scanGates, squealLine } from "./gates.js";
 import { type HarnessFact, type HarnessId, readHarnesses } from "./harnesses.js";
 import { type JestRunner, jestRunners } from "./jest.js";
+import { detectLint, type LintFact } from "./lint.js";
 import { type PytestRunner, pytestRunners } from "./pytest.js";
 import { otherWorktrees, readJson, readRepoFacts } from "./repo.js";
 import { nodeTestProjects, readRunners, warmupOf } from "./runners.js";
@@ -53,6 +54,13 @@ export interface SetupPlan {
    */
   readonly codexRuntime?: CodexRuntimeFact;
   readonly warmup: Warmup;
+  /**
+   * Row 005-147 (D3 as amended 2026-12-04): the policy's `lint` keys beside
+   * the linters the worktree installed or configures. Absent from older plans.
+   */
+  readonly lint?: LintFact;
+  /** Row 005-147: the policy's `checks` groups (spec 019 D1). Absent from older plans. */
+  readonly checks?: readonly PlanCheck[];
   /** One line per finding that makes `--check` exit 1. */
   readonly outdated: readonly string[];
 }
@@ -66,6 +74,12 @@ export interface Runners {
    * Vitest from the root only and runs none of their tests. Absent from older plans.
    */
   readonly vitestBelowRoot?: readonly string[];
+  /**
+   * Row 005-147: the Vitest project names Vitest listed files of (`vitest
+   * list`, row 005-145), sorted; empty when it did not list or has none.
+   * Absent from older plans.
+   */
+  readonly vitestProjects?: readonly string[];
   /** `config` when `squeal.config.json` declares `nodeTest`; else what `squeal init` would seed. */
   readonly nodeTest: readonly {
     readonly name: string;
@@ -83,6 +97,14 @@ export interface Runners {
   readonly jest?: readonly JestRunner[];
   /** Spec 028 D1.2: the seed's notes on Jest configs it does not seed itself. Absent from older plans. */
   readonly jestNotes?: readonly string[];
+}
+
+/** One `checks` group (spec 019 D1) as the plan names it. */
+export interface PlanCheck {
+  readonly name: string;
+  /** When the group runs on its own (019 D1 `at`). */
+  readonly at: string;
+  readonly kind: "tests" | "lint";
 }
 
 /**
@@ -269,11 +291,15 @@ export async function readPlan(
         ? ["slow" as const]
         : []),
       ...(exists ? seededKeys(raw, runners) : []),
-      // Row 005-70: an exclude candidate for Vitest not kept slow, and no `vitest.exclude`.
+      // Row 005-70: an exclude candidate for Vitest not kept slow, and no `vitest.exclude`;
+      // row 005-147: only a whole group, the one setup excludes by default.
       ...(exists &&
       !(isRecord(raw) && isRecord(raw.vitest) && "exclude" in raw.vitest) &&
       slow.groups.some(
-        (g) => !g.declaredSlow && g.exclude?.into.some((i) => i.runner === "vitest") === true,
+        (g) =>
+          !g.declaredSlow &&
+          g.exclude?.kept.length === 0 &&
+          g.exclude.into.some((i) => i.runner === "vitest"),
       )
         ? ["vitest.exclude" as const]
         : []),
@@ -305,6 +331,12 @@ export async function readPlan(
     codexTrust: await codexTrust(root, harnesses, options),
     codexRuntime,
     warmup: warmupOf(facts, runners, [...projects, ...pytest]),
+    lint: detectLint(root, facts.tracked, policy),
+    checks: policy.checks.map((group) => ({
+      name: group.name,
+      at: group.at,
+      kind: "lint" in group ? ("lint" as const) : ("tests" as const),
+    })),
     outdated: [
       ...outdated(config, instructions),
       ...unselected(policy, universe),

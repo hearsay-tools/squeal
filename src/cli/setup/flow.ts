@@ -86,8 +86,13 @@ export async function runSetup(run: SetupRun, io: CliIo): Promise<number> {
     if (code === 0) code = warm.code;
   }
   showChanges(plan, answers.blocks, io);
+  io.stdout(`\n${SKILL_TIP}\n`);
   return code;
 }
+
+/** Row 005-147 (D3 as amended 2026-12-04): what the terminal setup leaves to the agent-authored skill. */
+export const SKILL_TIP =
+  "For checks, lint, inputs and AGENTS.md edits fitted to this repository, run /squeal:setup in Claude Code or Antigravity, $squeal:setup in Codex.";
 
 function askOf(asker: Asker | null): Asker["ask"] {
   if (asker === null) throw new Error("no terminal to ask on");

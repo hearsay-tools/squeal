@@ -100,12 +100,7 @@ export async function answerPlan(
               "upgrade it",
               `keep v${block.version}`,
             )
-          : await yes(
-              `Write the Squeal block to ${file.path} (read by ${by}${file.exists ? "" : "; it does not exist yet"})?`,
-              true,
-              "write it",
-              "no block",
-            );
+          : await blockQuestion(plan, file.path, by, file.exists, yes);
       if (write) blocks.push(file.path);
     }
   }
@@ -130,13 +125,19 @@ export async function answerPlan(
   if (given.slow === null) {
     for (const group of plan.slow.groups) {
       const glob = groupGlob(group);
-      // Row 005-70: an exclude candidate is asked first, yes by default; no keeps it a slow candidate.
+      // Row 005-70: an exclude candidate is asked first; no keeps it a slow candidate.
       // B1: a yes excludes only the files that name a build output; the rest are asked about as slow.
+      // Row 005-147: yes by default only for the whole group; a partial one keeps by default.
       let left = group.files.length;
       if (
         !group.declaredSlow &&
         group.exclude != null &&
-        (await yes(excludeQuestion(group, group.exclude), true, "exclude", "keep"))
+        (await yes(
+          excludeQuestion(group, group.exclude),
+          group.exclude.kept.length === 0,
+          "exclude",
+          "keep",
+        ))
       ) {
         exclude.push(...group.exclude.globs);
         left = group.exclude.kept.length;
@@ -163,15 +164,56 @@ export async function answerPlan(
         )
       : false);
 
-  const { testFiles } = plan.warmup;
-  const warmup =
-    given.warmup ??
-    (await yes(
-      `Warm up now: run all ${testFiles} test files on this terminal's daemon, current ones too, to record the ignored paths each reads?`,
-      true,
-    ));
+  const warmup = given.warmup ?? (await warmupQuestion(plan.warmup, yes));
 
   return { harnesses, blocks, gates, slow, inputs, exclude, trust, warmup };
+}
+
+type Yes = (
+  text: string,
+  byDefault: boolean,
+  yesText?: string,
+  noText?: string,
+) => Promise<boolean>;
+
+/**
+ * D4: write the block to a file without one. Row 005-147: a file that already
+ * names Squeal outside the block (row 005-47) defaults to no block, and says where.
+ */
+function blockQuestion(
+  plan: SetupPlan,
+  path: string,
+  by: string,
+  exists: boolean,
+  yes: Yes,
+): Promise<boolean> {
+  const named = plan.squealMentions.find((m) => m.file === path);
+  const already =
+    named === undefined
+      ? ""
+      : ` It already names Squeal at line ${named.line}: ${named.text.trim()}`;
+  return yes(
+    `Write the Squeal block to ${path} (read by ${by}${exists ? "" : "; it does not exist yet"})?${already}`,
+    named === undefined,
+    "write it",
+    "no block",
+  );
+}
+
+/** Row 005-147: above this many test files without a current result, the warm-up defaults to no. */
+const WARMUP_DEFAULT_LIMIT = 100;
+
+/** The warm-up, yes by default unless more than `WARMUP_DEFAULT_LIMIT` files lack a current result. */
+function warmupQuestion(warmup: SetupPlan["warmup"], yes: Yes): Promise<boolean> {
+  const { testFiles, withoutCurrentResult } = warmup;
+  const small = withoutCurrentResult <= WARMUP_DEFAULT_LIMIT;
+  const later = small
+    ? ""
+    : ` ${withoutCurrentResult} have no current result, so it can take long; squeal warmup runs it later.`;
+  return yes(
+    `Warm up now: run all ${testFiles} test files on this terminal's daemon, current ones too, to record the ignored paths each reads?${later}`,
+    small,
+  );
 }
 
 /** Where a harness stands: on the PATH or not, and its plugin, disabled or not (spec 024 D6). */

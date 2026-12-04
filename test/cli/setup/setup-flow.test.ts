@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../../../src/cli/main.js";
 import { terminalAsker } from "../../../src/cli/setup/ask.js";
 import { setupCommand } from "../../../src/cli/setup/command.js";
+import { SKILL_TIP } from "../../../src/cli/setup/flow.js";
+import { buildPlan } from "../../../src/cli/setup/plan.js";
+import { answerPlan, defaultPick, NO_ANSWERS } from "../../../src/cli/setup/questions.js";
 import { git } from "../../hash/git-repo.js";
 import {
   capture,
@@ -318,5 +321,43 @@ describe("squeal setup and Codex trust", () => {
     expect(readFileSync(log, "utf8")).toContain("config/batchWrite\n");
     // Init ran twice for Codex, which has the plugin: no install hint (row 005-40).
     expect(stdout).not.toContain("Each user installs the Codex plugin once");
+  });
+});
+
+describe("row 005-147: safer defaults", () => {
+  it("defaults to no block in a file that already names Squeal, and says where", async () => {
+    const root = squealShaped({
+      ...SLOW_ONLY_E2E,
+      "CLAUDE.md": "# Agents\n\nSqueal runs the tests; read its messages.\n",
+    });
+    const { code, stdout } = await setup(root, ["--yes", "--no-warmup"]);
+    expect(code).toBe(0);
+    expect(stdout).toContain(
+      "Write the Squeal block to CLAUDE.md (read by Claude Code)? It already names Squeal at line 3: Squeal runs the tests; read its messages.\n  no block (default, --yes)\n",
+    );
+    expect(read(root, "CLAUDE.md")).not.toContain("squeal:begin");
+    expect(stdout).toContain(`\n${SKILL_TIP}\n`);
+  });
+
+  it("defaults the warm-up to no above 100 test files without a current result", async () => {
+    const plan = await buildPlan(squealShaped(SLOW_ONLY_E2E), { env: harnessEnv() });
+    const given = { ...NO_ANSWERS, harnesses: [], slow: { slow: [], inputs: [], exclude: [] } };
+    const warmup = async (withoutCurrentResult: number) => {
+      let said = "";
+      const answers = await answerPlan(
+        { ...plan, warmup: { ...plan.warmup, testFiles: 150, withoutCurrentResult } },
+        given,
+        defaultPick((text) => {
+          said += text;
+        }),
+      );
+      return { warmup: answers.warmup, said };
+    };
+    expect(await warmup(100)).toMatchObject({ warmup: true });
+    const large = await warmup(101);
+    expect(large.warmup).toBe(false);
+    expect(large.said).toContain(
+      "101 have no current result, so it can take long; squeal warmup runs it later.\n  no (default, --yes)\n",
+    );
   });
 });

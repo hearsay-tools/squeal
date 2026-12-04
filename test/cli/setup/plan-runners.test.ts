@@ -1,16 +1,20 @@
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../../../src/cli/main.js";
-import type { SetupPlan } from "../../../src/cli/setup/plan.js";
+import { formatPlan } from "../../../src/cli/setup/format.js";
+import { buildPlan, type SetupPlan } from "../../../src/cli/setup/plan.js";
+import { readRepoFacts } from "../../../src/cli/setup/repo.js";
+import { readRunners } from "../../../src/cli/setup/runners.js";
 import { worktreeIdFor } from "../../../src/core/fs/git-layout.js";
 import { isStoreOpenFailure, openStore } from "../../../src/core/store/open.js";
-import type { RevisionNumber } from "../../../src/core/types/common.js";
+import type { AbsolutePath, RevisionNumber } from "../../../src/core/types/common.js";
 import type { CheckKey } from "../../../src/core/types/keys.js";
 import { git } from "../../hash/git-repo.js";
 import { state } from "../../status/helpers.js";
 import {
   capture,
   cleanupFixtures,
+  harnessEnv,
   json,
   squealShaped,
   TOOLKIT_PYTEST,
@@ -243,5 +247,30 @@ describe("the plan on a repository with Vitest at the root", () => {
       pytestOverlaps: [],
     });
     expect(git(root, ["status", "--porcelain"])).toBe("");
+  });
+});
+
+describe("row 005-147: the Vitest projects Vitest listed", () => {
+  it("passes the listed projects through, and prints them and a listed warm-up", async () => {
+    const root = squealShaped();
+    const facts = await readRepoFacts(root as AbsolutePath);
+    const listed = {
+      ...facts,
+      testFiles: { ...facts.testFiles, source: "vitest" as const, projects: ["e2e", "unit"] },
+    };
+    const none = { projects: [], leftOut: { notes: [], templates: [] } };
+    expect(readRunners(listed, none, []).vitestProjects).toEqual(["e2e", "unit"]);
+    expect(readRunners(facts, none, []).vitestProjects).toEqual([]);
+
+    const plan = await buildPlan(root, { env: harnessEnv() });
+    const text = formatPlan({
+      ...plan,
+      runners: { ...plan.runners, vitestProjects: ["e2e", "unit"] },
+      warmup: { ...plan.warmup, source: "vitest" },
+    });
+    expect(lines(text)).toContain("Runners: Vitest (projects e2e, unit)");
+    expect(text).toContain(
+      "Warm-up: runs all 3 test files, 3 without a current result (listed by Vitest; no daemon has run them here)\n",
+    );
   });
 });

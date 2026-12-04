@@ -97,9 +97,9 @@ describe("squeal setup --plan --json", () => {
     expect((await planJson(root)).outdated).toEqual([
       "squeal.config.json is not tracked by git: other worktrees run on defaults",
       // Row 005-70: plugin-copy names plugins/codex/dist, so it is an exclude candidate;
-      // wave 13 B1: shipped-plugin names none, so it stays a slow candidate.
+      // wave 13 B1: shipped-plugin names none, so it stays a slow candidate. Row 005-147:
+      // a partial exclude is kept by default, so no "vitest.exclude" key is missing.
       'squeal.config.json has no "slow" key',
-      'squeal.config.json has no "vitest.exclude" key',
     ]);
 
     const worktree = join(scratch("squeal-setup-wt-"), "wt");
@@ -131,8 +131,8 @@ describe("squeal setup --plan --json", () => {
     expect(plan.runners.nodeTest).toEqual([
       { name: "test:unit", cwd: "packages/demo", include: ["test/unit/*.test.js"], source: "seed" },
     ]);
-    // test/e2e is partly an exclude candidate too, so the config lacks every key (row 005-70, B1).
-    expect(plan.config.missingKeys).toEqual(["nodeTest", "slow", "vitest.exclude"]);
+    // test/e2e is partly an exclude candidate, kept by default (row 005-147): no vitest.exclude.
+    expect(plan.config.missingKeys).toEqual(["nodeTest", "slow"]);
     const slowOnly = await buildPlan(
       squealShaped({
         ...SLOW_ONLY_E2E,
@@ -251,5 +251,73 @@ describe("squeal setup --check and usage", () => {
     const { io, out } = capture("/");
     expect(await main(["setup", "--plan"], io)).toBe(1);
     expect(out.stderr).toContain("is not inside a git worktree");
+  });
+});
+
+describe("row 005-147: checks and lint in the plan", () => {
+  const CHECKS = [
+    { name: "e2e", at: "manual", runner: "vitest", tests: ["test/e2e/**"] },
+    { name: "dead", at: "stop", runner: "vitest", tests: ["test/nowhere/**"] },
+    { name: "lint-stop", at: "stop", lint: ["oxlint"] },
+  ];
+
+  it("names the checks groups and the linters, and calls a dead checks tests glob outdated", async () => {
+    const root = squealShaped({
+      "squeal.config.json": json({
+        slow: { include: ["test/e2e/**/*.test.ts"] },
+        lint: { enabled: true, tools: ["oxlint"] },
+        checks: CHECKS,
+      }),
+      ".oxlintrc.json": "{}\n",
+      "packages/app/eslint.config.mjs": "export default [];\n",
+      "packages/b/eslint.config.js": "export default [];\n",
+      "packages/c/eslint.config.js": "export default [];\n",
+      "packages/d/eslint.config.js": "export default [];\n",
+    });
+    mkdirSync(join(root, "node_modules/oxlint"), { recursive: true });
+    writeFileSync(join(root, "node_modules/oxlint/package.json"), json({ name: "oxlint" }));
+    const plan = await planJson(root);
+    expect(plan.checks).toEqual([
+      { name: "e2e", at: "manual", kind: "tests" },
+      { name: "dead", at: "stop", kind: "tests" },
+      { name: "lint-stop", at: "stop", kind: "lint" },
+    ]);
+    expect(plan.lint).toEqual({
+      enabled: true,
+      configuredTools: ["oxlint"],
+      detected: [
+        {
+          tool: "eslint",
+          installed: false,
+          configFiles: [
+            "packages/app/eslint.config.mjs",
+            "packages/b/eslint.config.js",
+            "packages/c/eslint.config.js",
+            "packages/d/eslint.config.js",
+          ],
+        },
+        { tool: "oxlint", installed: true, configFiles: [".oxlintrc.json"] },
+      ],
+    });
+    expect(plan.outdated).toEqual([
+      'squeal.config.json: the tests glob of checks group "dead" "test/nowhere/**" selects no test file',
+    ]);
+    const { io, out } = capture(root);
+    expect(await main(["setup", "--check"], io)).toBe(1);
+    expect(out.stdout).toContain(
+      "Checks: e2e (tests, at manual), dead (tests, at stop), lint-stop (lint, at stop)\n" +
+        "Lint: on for oxlint; eslint not installed, config packages/app/eslint.config.mjs, packages/b/eslint.config.js, packages/c/eslint.config.js, and 1 more; oxlint installed, config .oxlintrc.json\n",
+    );
+  });
+
+  it("prints no checks line without checks, and lint off by default", async () => {
+    const root = squealShaped();
+    const plan = await planJson(root);
+    expect(plan.checks).toEqual([]);
+    expect(plan.lint?.enabled).toBe(false);
+    const { io, out } = capture(root);
+    expect(await main(["setup", "--plan"], io)).toBe(0);
+    expect(out.stdout).not.toContain("Checks:");
+    expect(out.stdout).toContain("Lint: off; eslint not installed; oxlint not installed\n");
   });
 });
