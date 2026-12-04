@@ -97687,6 +97687,7 @@ function createCoverageWriter(options) {
   const drops = new Drops(options.note);
   const recorded2 = new RecordedRuns();
   const unstored2 = (job) => recorded2.storedKey(job.runId, job.testFile) === null;
+  const told2 = (job) => recorded2.storedKey(job.runId, job.testFile) !== void 0;
   let store = null;
   let running4 = null;
   let closed = false;
@@ -97696,14 +97697,29 @@ function createCoverageWriter(options) {
   const script2 = mapWorkerScript();
   let worker = options.worker === void 0 ? script2 === null ? null : { script: script2 } : options.worker;
   let mapper = null;
+  let mappingJob = null;
+  const childDropped = (path, why2) => {
+    options.log(`coverage: ${path}: a child process's file was dropped: ${why2}`);
+    drops.count("child", path, why2, closed);
+  };
+  const tellChildren = (job) => {
+    for (const why2 of job.childDrops?.splice(0) ?? []) childDropped(job.testFile.path, why2);
+  };
+  const discard = (job) => {
+    job.childDrops?.splice(0);
+    removePayload2(job.file);
+  };
   const mapping = {
     format: options.format,
     skip: options.skip ?? (() => false),
     pace,
-    // Spec 020 D12: a child's file dropped alone; its test file keeps its record.
+    // Spec 020 D12: a child's file dropped alone; its test file keeps its record. Review
+    // 0.1.750 B2: the job being mapped keeps it until the job is stored or dropped.
     childDropped: (testFile, why2) => {
-      options.log(`coverage: ${testFile.path}: a child process's file was dropped: ${why2}`);
-      drops.count("child", testFile.path, why2, closed);
+      const job = mappingJob;
+      if (job?.childDrops !== void 0 && testFileId(job.testFile) === testFileId(testFile)) {
+        job.childDrops.push(why2);
+      } else childDropped(testFile.path, why2);
     }
   };
   const mapperNow = () => {
@@ -97735,6 +97751,7 @@ function createCoverageWriter(options) {
     );
   };
   const drop2 = (job, cause, why2) => {
+    tellChildren(job);
     removePayload2(job.file);
     if (why2 !== void 0) options.log(`coverage: ${job.testFile.path}: ${why2}`);
     drops.count(cause, job.testFile.path, why2, closed);
@@ -97745,7 +97762,9 @@ function createCoverageWriter(options) {
     if (!isCodeStoreOpenFailure(opened4)) store = opened4;
     return opened4;
   };
-  const write5 = async (batch) => {
+  const write5 = async (all2) => {
+    const batch = stillOurs(all2);
+    if (batch.length === 0) return 0;
     let cause = "store-open";
     try {
       const opened4 = open8();
@@ -97765,6 +97784,7 @@ function createCoverageWriter(options) {
         () => withBusySlice(BUSY_SLICE_MS, () => opened4.coverage.putPartsBatch(items)),
         true
       );
+      for (const job of batch) tellChildren(job);
       return batch.length;
     } catch (error) {
       if (isBusy(error)) for (const job of batch) stall(job);
@@ -97772,6 +97792,23 @@ function createCoverageWriter(options) {
       else for (const job of batch) drop2(job, cause, String(error));
       return 0;
     }
+  };
+  const stillOurs = (batch) => {
+    const kept6 = [];
+    for (const job of batch) {
+      let key3;
+      try {
+        key3 = told2(job) ? keyOf4(job) : job.key;
+      } catch (error) {
+        drop2(job, "no-result", String(error));
+        continue;
+      }
+      if (key3 === null) discard(job);
+      else if (key3 !== void 0) kept6.push({ ...job, key: key3 });
+      else if (closed) drop2(job, "no-result", `no result of run ${job.runId}`);
+      else later({ ...job, key: void 0 });
+    }
+    return kept6;
   };
   const alone = async (batch) => {
     let stored4 = 0;
@@ -97842,37 +97879,49 @@ function createCoverageWriter(options) {
     held4.set(timer, job);
   };
   const keyOf4 = (job) => {
-    const told2 = recorded2.storedKey(job.runId, job.testFile);
-    if (told2 === void 0) return options.resultKey(job.runId, job.testFile);
-    if (told2 === null) return null;
-    const at2 = options.resultAtKey?.(job.runId, job.testFile, told2) ?? "ours";
-    if (at2 === "ours") return told2;
+    const told3 = recorded2.storedKey(job.runId, job.testFile);
+    if (told3 === void 0) return options.resultKey(job.runId, job.testFile);
+    if (told3 === null) return null;
+    const at2 = options.resultAtKey?.(job.runId, job.testFile, told3) ?? "ours";
+    if (at2 === "ours") return told3;
     return at2 === "replaced" ? null : void 0;
   };
   const place2 = (job, record2) => {
-    if (job.key === void 0) {
-      job.attempt++;
+    if (job.key === void 0 || told2(job)) {
+      if (job.key === void 0) job.attempt++;
       const key3 = keyOf4(job);
       if (key3 === null) {
-        removePayload2(job.file);
+        discard(job);
         return;
       }
-      if (key3 !== void 0) job.key = key3;
+      job.key = key3;
     }
     if (job.key === void 0) later(job);
     else if (stalled.length > 0) stall(job);
     else batched2({ ...job, record: record2, key: job.key });
   };
+  const mapJob = async (job) => {
+    if (job.record !== void 0) return job.record;
+    job.childDrops ??= [];
+    mappingJob = job;
+    try {
+      job.record = await mapOf2(job.file);
+      return job.record;
+    } finally {
+      mappingJob = null;
+    }
+  };
   const step2 = async (job) => {
-    if (unstored2(job)) return removePayload2(job.file);
+    if (unstored2(job)) return discard(job);
     let record2;
     try {
-      record2 = job.record ??= await mapOf2(job.file);
+      record2 = await mapJob(job);
     } catch (error) {
-      if (unstored2(job)) return removePayload2(job.file);
+      if (unstored2(job)) return discard(job);
       drop2(job, closed ? "closed" : "map-error", closed ? void 0 : String(error));
       return;
     }
+    if (unstored2(job)) return discard(job);
     if (closed) {
       drop2(job, "closed");
       return;
@@ -97915,13 +97964,13 @@ function createCoverageWriter(options) {
   const recordedRun2 = (runId) => {
     for (let i3 = queue.length - 1; i3 >= 0; i3--) {
       const job = queue[i3];
-      if (job.runId === runId && unstored2(job)) removePayload2(queue.splice(i3, 1)[0]?.file);
+      if (job.runId === runId && unstored2(job)) discard(queue.splice(i3, 1)[0]);
     }
     for (const [timer, job] of held4) {
       if (job.runId !== runId || recorded2.storedKey(runId, job.testFile) === void 0) continue;
       clearTimeout(timer);
       held4.delete(timer);
-      if (unstored2(job)) removePayload2(job.file);
+      if (unstored2(job)) discard(job);
       else queue.push(job);
     }
     if (queue.length > 0) start2();
@@ -97990,6 +98039,7 @@ var RESULT_WAITS_MS, BUSY_BUDGET_MS, MAX_BATCH_FILES, BATCH_WINDOW_MS;
 var init_writer = __esm({
   "src/core/code/coverage/writer.ts"() {
     "use strict";
+    init_reverse_index();
     init_busy();
     init_connection();
     init_relay();
