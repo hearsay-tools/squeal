@@ -5,13 +5,28 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { COVERAGE_RECORD_VERSION } from "../../../src/core/code/coverage/record.js";
 import { RECORDED_RUNS_LIMIT, RecordedRuns } from "../../../src/core/code/coverage/recorded.js";
+import {
+  mainStoreResultAtKey,
+  mainStoreResultKey,
+} from "../../../src/core/code/coverage/runtime.js";
 import type { CoveredFile, ResultAtKey } from "../../../src/core/code/coverage/types.js";
 import {
   type CoverageWriterOptions,
   createCoverageWriter,
 } from "../../../src/core/code/coverage/writer.js";
 import { testFileId } from "../../../src/core/keys/reverse-index.js";
+import type { WorktreeId } from "../../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../../src/core/types/keys.js";
+import { RUN_MISSING } from "../../helpers/baseline.js";
+import {
+  type CatchUpFile,
+  type CatchUpOptions,
+  type CatchUpSide,
+  catchUpRepo,
+  catchUpSide,
+} from "../../scheduler/catch-up-fixture.js";
+import { focus, focusing } from "../../scheduler/focused-fixture.js";
+import { observing } from "../../scheduler/one-write-path-fixture.js";
 import { commonDir, ON, open } from "../helpers.js";
 
 /*
@@ -269,3 +284,182 @@ async function until(holds: () => boolean, ms = 10_000): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
+
+/*
+ * The scheduler's side (real `createScheduler`, `TierRecords`, the main
+ * store and `mainStoreResultAtKey`): each completed file of a run gives a
+ * payload as the runner's report is built, before its record, as an
+ * adapter's `collected` does.
+ */
+
+interface Covered {
+  readonly side: CatchUpSide;
+  readonly w: ReturnType<typeof createCoverageWriter>;
+  readonly notes: string[];
+  readonly has: (key: CheckKey) => boolean;
+  /** Each run's id, in order. */
+  readonly runIds: string[];
+  /** Each run's stored keys, as the scheduler told them. */
+  readonly told: Map<string, ReadonlyMap<string, CheckKey | null>>;
+  /** Each run's payloads, by run id. */
+  readonly payloads: Map<string, CoveredFile[]>;
+  /** The key `path` is at now in the side's main store. */
+  keyOf(path: string): CheckKey | null | undefined;
+}
+
+/** A side of `files` whose coverage writer the scheduler tells; `root` prepares its main worktree. */
+function covered(
+  files: readonly CatchUpFile[],
+  options: Partial<CatchUpOptions> & { root?: (main: string) => void } = {},
+): Covered {
+  const repo = catchUpRepo(files, ["notes.md"]);
+  options.root?.(repo.main);
+  const told = new Map<string, ReadonlyMap<string, CheckKey | null>>();
+  let w: ReturnType<typeof createCoverageWriter> | null = null;
+  // The fixture's options name no `onRunRecorded`; the scheduler takes the rest as given.
+  const scheduler = {
+    onRunRecorded: (runId: string, keys: ReadonlyMap<string, CheckKey | null>) => {
+      told.set(runId, keys);
+      w?.runRecorded(runId, keys);
+    },
+  } as unknown as NonNullable<CatchUpOptions["scheduler"]>;
+  const side = catchUpSide(repo, repo.main, {
+    files,
+    hostSlots: 4,
+    policy: RUN_MISSING,
+    ...options,
+    scheduler,
+  });
+  const dir = commonDir();
+  const notes: string[] = [];
+  const worktreeId = side.worktreeId as WorktreeId;
+  w = createCoverageWriter({
+    commonDir: dir,
+    format: "sha1",
+    policy: () => ON,
+    resultKey: mainStoreResultKey(side.store, worktreeId),
+    resultAtKey: mainStoreResultAtKey(side.store, worktreeId),
+    log: () => {},
+    note: (text) => notes.push(text),
+    waitsMs: [0, 250, 1_000, 5_000],
+    worker: null,
+  });
+  const writer = w;
+  const runIds: string[] = [];
+  const payloads = new Map<string, CoveredFile[]>();
+  return {
+    side,
+    w: writer,
+    notes,
+    runIds,
+    told,
+    payloads,
+    has: (key) =>
+      open(dir).coverage.has({ resultKey: key, providerVersion: COVERAGE_RECORD_VERSION }),
+    keyOf: (path) => side.store.testFileKeys.list(worktreeId, [ref(path)])[0]?.key,
+  };
+}
+
+/** Each run of `c`'s runner gives its completed files' payloads, handed over unless `hand` is false. */
+function collecting(c: Covered, hand = true): void {
+  const { runner } = c.side;
+  const run = runner.run.bind(runner);
+  runner.run = async (refs, options) => {
+    const report = await run(refs, options);
+    c.runIds.push(options.runId);
+    const files = report.completedFiles.map((f) => payloadFile(f.path));
+    c.payloads.set(options.runId, files);
+    if (hand) c.w.collected({ runId: options.runId, files });
+    return report;
+  };
+}
+
+/** The run id of each result stored under `key`. */
+const runsAt = (c: Covered, key: CheckKey) =>
+  new Set(c.side.store.results.byKey(key, 0).map((r) => r.provenance.runId));
+
+describe("the scheduler tells the coverage writer each run's stored keys (row 015-130)", {
+  timeout: 120_000,
+}, () => {
+  const A = "test/a.test.ts";
+
+  it("first-seen: the run that re-runs stores nothing and its coverage is cancelled; the re-run's is stored", async () => {
+    const LISTED = "ignored/list";
+    const c = covered([{ path: A, ms: 1, imports: [] }], {
+      root: (main) => {
+        mkdirSync(join(main, ".git/info"), { recursive: true });
+        writeFileSync(join(main, ".git/info/exclude"), "ignored/\n");
+        mkdirSync(join(main, LISTED), { recursive: true });
+        writeFileSync(join(main, LISTED, "a.json"), "a\n");
+      },
+    });
+    // The run lists a directory first seen during it: nothing stored, and the file runs again.
+    observing(c.side, { observed: { [A]: { paths: [], directories: [LISTED] } } });
+    collecting(c);
+    await c.side.scheduler.start();
+    await c.side.quiet();
+    await c.w.idle();
+    await c.side.scheduler.close();
+    await c.w.close();
+
+    expect(c.runIds).toHaveLength(2);
+    const [first, second] = c.runIds as [string, string];
+    expect(c.told.get(first)?.get(testFileId(ref(A)))).toBeNull();
+    const key = c.keyOf(A) as CheckKey;
+    expect(c.told.get(second)?.get(testFileId(ref(A)))).toBe(key);
+    expect(runsAt(c, key)).toEqual(new Set([second]));
+    expect(c.has(key)).toBe(true);
+    expect(c.w.dropped()).toEqual({});
+    expect(c.notes).toEqual([]);
+    for (const file of c.payloads.get(first) ?? []) expect(existsSync(file.payload)).toBe(false);
+  });
+
+  it("a focused tier stores nothing under a key: its coverage is cancelled with no drop", async () => {
+    const c = covered([{ path: A, ms: 1, imports: [] }], {
+      policy: { baseline: { onStart: "lookup-only" } },
+    });
+    focusing(c.side);
+    collecting(c);
+    await c.side.scheduler.start();
+    await c.side.quiet();
+    await focus(c.side, [ref(A)], ["runs"], 60_000);
+    await c.side.quiet();
+    await c.w.idle();
+    await c.side.scheduler.close();
+    await c.w.close();
+
+    const focused = c.runIds.at(-1) as string;
+    expect(c.told.get(focused)).toEqual(new Map([[testFileId(ref(A)), null]]));
+    for (const file of c.payloads.get(focused) ?? []) expect(existsSync(file.payload)).toBe(false);
+    expect(c.w.dropped()).toEqual({});
+    expect(c.notes).toEqual([]);
+  });
+
+  it("an edit moves the file's key after its run's record committed: that run's coverage is still stored at its key", async () => {
+    const c = covered([{ path: A, ms: 1, imports: ["src/a.ts"] }]);
+    collecting(c, false);
+    await c.side.scheduler.start();
+    await c.side.quiet();
+    const [first] = c.runIds as [string];
+    const before = c.keyOf(A) as CheckKey;
+    expect(c.told.get(first)?.get(testFileId(ref(A)))).toBe(before);
+
+    await c.side.edit("watch", "src/a.ts");
+    await c.side.quiet();
+    const after = c.keyOf(A) as CheckKey;
+    expect(after).not.toBe(before);
+    // The first run's payloads come only now, once the file is at its new key.
+    for (const runId of c.runIds) {
+      c.w.collected({ runId, files: c.payloads.get(runId) ?? [] });
+    }
+    await c.w.idle();
+    await c.side.scheduler.close();
+    await c.w.close();
+
+    expect(runsAt(c, before).has(first)).toBe(true);
+    expect(c.has(before)).toBe(true);
+    expect(c.has(after)).toBe(true);
+    expect(c.w.dropped()).toEqual({});
+    expect(c.notes).toEqual([]);
+  });
+});
