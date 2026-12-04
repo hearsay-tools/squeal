@@ -142,7 +142,7 @@ describe("status <path> on a container project's file", () => {
     expect(other).toEqual({ path: OTHER, kind: "not-run", selects: 0 });
     const text = pathsText(selection, "npx squeal");
     expect(text).toContain(
-      `Squeal does not run ${PY}: belongs to pytest project "workers" in container target "workers" (not allowed in ~/.config/squeal/containers.json); its files stay unknown until \`npx squeal setup\` allows it`,
+      `Squeal does not run ${PY}: belongs to pytest project "workers" in container target "workers" (not allowed in ~/.config/squeal/containers.json); its files stay unknown until \`npx squeal setup --allow-container workers\` allows it`,
     );
     expect(text).toContain(
       `Squeal does not run ${JS}: belongs to node:test project "api" in container target "api", whose test files are not listed yet (check \`npx squeal status\``,
@@ -174,7 +174,7 @@ describe("status <path> on a container project's file", () => {
       ],
     };
     expect(namedPathLines(selection)).toEqual([
-      `Not run by Squeal: ${PY} belongs to pytest project "workers" in container target "workers" (not allowed in ${join(root, "containers.json")}); its files stay unknown until \`squeal setup\` allows it and its image exists locally; it selects the 2 test files that read it, whose verdict is not its own`,
+      `Not run by Squeal: ${PY} belongs to pytest project "workers" in container target "workers" (not allowed in ${join(root, "containers.json")}); its files stay unknown until \`squeal setup --allow-container workers\` allows it and its image exists locally; it selects the 2 test files that read it, whose verdict is not its own`,
       `Not run by Squeal: ${OTHER} is ${NOT_LISTED}; it selects the 1 test file that reads it, whose verdict is not its own`,
     ]);
   });
@@ -278,7 +278,7 @@ describe("status <path> through its public commands", () => {
         ]);
       }
       expect(verdict).toContain(
-        `Squeal does not run ${PY}: belongs to pytest project "workers" in container target "workers" (not allowed in ${shown}); its files stay unknown until \`${CODEX} setup\` allows it`,
+        `Squeal does not run ${PY}: belongs to pytest project "workers" in container target "workers" (not allowed in ${shown}); its files stay unknown until \`${CODEX} setup --allow-container workers\` allows it`,
       );
       expect(verdict).not.toContain("`squeal ");
     },
@@ -320,7 +320,7 @@ describe("retry <path> on a container project's file", () => {
     const answer = (rel: string) =>
       notKeyed(store, { root, worktreeId: id, rel, shown: rel, given: rel, env }, keys).text;
     expect(answer(PY)).toBe(
-      `Not retried: ${PY} belongs to pytest project "workers" in container target "workers" (not allowed in ~/.config/squeal/containers.json); its files stay unknown until \`squeal setup\` allows it and its image exists locally.`,
+      `Not retried: ${PY} belongs to pytest project "workers" in container target "workers" (not allowed in ~/.config/squeal/containers.json); its files stay unknown until \`squeal setup --allow-container workers\` allows it and its image exists locally.`,
     );
     expect(answer(OTHER)).toBe(
       `Not retried: ${OTHER} is not a test file Squeal has keyed in this worktree.`,
@@ -361,7 +361,7 @@ describe("run <group> <path> on a container project's file", () => {
       [
         "Group tests at revision 4: these paths select no test file of it.",
         `${OTHER}, README.md select no test file of any group.`,
-        `${PY} belongs to pytest project "workers" in container target "workers" (not allowed in ~/.config/squeal/containers.json); its files stay unknown until \`squeal setup\` allows it and its image exists locally.`,
+        `${PY} belongs to pytest project "workers" in container target "workers" (not allowed in ~/.config/squeal/containers.json); its files stay unknown until \`squeal setup --allow-container workers\` allows it and its image exists locally.`,
         "",
       ].join("\n"),
     );
