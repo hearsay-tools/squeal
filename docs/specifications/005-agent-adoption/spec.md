@@ -120,13 +120,21 @@ Nothing is declared without a yes. `--check` names every excluded glob (004 D8),
 
 **`squeal update`** updates the plugin in every harness that has it: `claude plugin marketplace update hearsay` and `claude plugin update squeal@hearsay`; `codex plugin marketplace upgrade`. Then it re-copies the launcher when the plugin's copy is newer. Codex upgrades at each session start by itself. Claude Code's CLI has no switch for auto-update (`claude plugin marketplace --help`, 2.1.295), so without this command the two drift apart, and their daemons of different versions take turns over one store. A running session keeps the version it loaded until it restarts, or until `/reload-plugins` in Claude Code.
 
-**The skill**, `skills/setup/SKILL.md` in both plugins, `/squeal:setup` (the Codex form is a wave-0 check). It is for a user who installed the plugin inside a harness. Steps first, like `skills/squeal`:
+**The skill**, `skills/setup/SKILL.md` in Claude Code, Codex and Antigravity (`/squeal:setup` in Claude Code and Antigravity, `$squeal:setup` in Codex). Amended 2026-12-04 (the human, task 3ea875a0, Wave 39 rows `005-144` to `005-148`, "Hybrid: CLI foundation + smart skill"): the CLI owns deterministic facts, validation and safe mechanical wiring; the skill owns repository comprehension and authoring `squeal.config.json` and instruction edits.
 
-1. Find the CLI: `squeal` through the plugin's `bin/` in Claude Code; in Codex, from the skill's own path (wave-0 check).
-2. Run `squeal setup --plan --json`.
-3. Interview through the harness's question tool, in one round where it allows (Claude Code's takes four questions). In a session that cannot ask (`claude -p`, `codex exec`), print the plan and the questions and end the turn without writing.
-4. Apply with `squeal setup --yes` and one flag per answer. Show the diffs and never commit.
-5. Offer the launcher, copied as `install.sh` step 3 does.
+- **CLI foundation (`005-144` to `005-147`)**:
+  1. `squeal init` writes a minimal `squeal.config.json` (only non-default keys: `{}` or `{ "nodeTest": [...] }`), never the full `DEFAULT_POLICY` dump. An empty array `"inputs": []` in an existing config upgrades to a map on `--input`; a non-empty array is still refused.
+  2. `squeal setup --plan` queries Vitest itself (`vitest list --filesOnly --json`, bounded timeout) when no daemon store holds test files yet, applying `vitest.exclude` and `vitest.excludeProjects` and surfacing discovered `vitestProjects`; it falls back to text/default only when Vitest is not installed or listing fails. It also reports detected linters (`eslint`, `oxlint`) and configured `checks`.
+  3. `pytest` and `jest` seeders skip `fixture`, `fixtures`, `__fixtures__` and `docs` directories, and honor explicit `"pytest": []` / `"jest": []` opt-outs without re-seeding or failing `--check`.
+  4. Build-output detection strips JS/TS comments before extracting string literals and only treats gitignored directories as build outputs when a manifest field (`bin`/`main`/`module`/`exports`/`files`), a build script, or a build directory name (`dist`/`build`/`out`/`.next`) backs them. `nodeTest` project files are never classified as Vitest files, and test files already owned by a `checks` group in `policy.checks` are not proposed as `slow.include` candidates or flagged as missing `"slow"`.
+  5. Interactive defaults are safe: default `no block` when `squealMentions` already names the file; default `no` to warm-up when more than 100 test files lack a current result; default `keep` (not `exclude`) on partial build-output matches (`kept.length > 0`). Terminal output points to `/squeal:setup` for tailored `checks`, `lint`, `inputs` and instruction edits.
+- **Agent-authored `/squeal:setup` skill (`005-148`)**:
+  1. Find the CLI per harness (Claude Code, Codex, Antigravity).
+  2. Run `squeal setup --plan --json` for deterministic harness, runner, Vitest-project and linter facts, and read `../squeal/references/policy.md` for exact policy keys.
+  3. Inspect the repository directly (`vitest.config.*`, workspace configs, `package.json`, linter configs, test helpers, CI workflows, `AGENTS.md`/`CLAUDE.md`) to distinguish real build-output suites from temp-fixture unit tests and identify `checks` (`at: "manual"` / `"stop"` / `"edit"`), `lint`, `coverage`/`complexity` excludes, `inputs`, `runtimeFiles`, `requires`, `remote`, and `shared.ref`.
+  4. Ask only real judgment calls (using `AskUserQuestion` where available; otherwise print concise numbered choices and end without writing).
+  5. Wire harnesses and Codex trust/runtime via `squeal setup --yes --no-warmup --block none --slow none --harness <chosen>...`, write a minimal `squeal.config.json` directly (only non-default keys; never bootstrap-rewritten files in `inputs`), integrate cleanly with `AGENTS.md`/`CLAUDE.md`, and verify with `squeal setup --check` and `squeal checks`. Show `git diff --stat` and never commit.
+  6. Offer `squeal warmup` (noting the session-daemon limit) and the terminal launcher (`bin/squeal-launcher`).
 
 A warm-up started from the skill runs on the session's daemon, which exits 3 s after the last session ends (001 D10, the tier in flight finishing first). The skill says so and gives the terminal command for the rest.
 
