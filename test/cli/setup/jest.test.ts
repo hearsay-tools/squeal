@@ -64,6 +64,10 @@ const SAAS: Readonly<Record<string, string>> = {
   "packages/core/src/core.test.js": TEST,
   "scripts/__tests__/helper.js": "module.exports = {};\n",
   "test/fixtures/jest.config.js": "module.exports = {};\n",
+  // 005 D3 as amended 2026-12-04: a `fixture` or `docs` folder's config is no project either.
+  "test/fixture/jest.config.js": "module.exports = {};\n",
+  "docs/example/jest.config.js": 'module.exports = { testEnvironment: "node" };\n',
+  "docs/example/a.test.js": TEST,
 };
 
 describe.each(JEST_MAJORS)("seedJest on Jest %i (spec 028 D1.2)", { timeout: 60_000 }, (major) => {
@@ -106,7 +110,7 @@ describe.each(JEST_MAJORS)("seedJest on Jest %i (spec 028 D1.2)", { timeout: 60_
     expect(seed.notes).toContain(
       "skipped Jest config jest.config.mjs: it lists no projects and sits above packages/core/jest.config.mjs, packages/webapp/jest.config.mjs, whose tests it would run without their own config; Squeal seeds those instead",
     );
-    expect(seed.notes.join("\n")).not.toMatch(/fixtures/);
+    expect(seed.notes.join("\n")).not.toMatch(/fixture|docs/);
   });
 
   it("seeds a package.json jest key, and skips a root config that selects no test file", async () => {
@@ -286,6 +290,17 @@ describe("squeal setup and Jest (spec 028 D1.2)", { timeout: 60_000 }, () => {
     const after = await buildPlan(root, { env: ENV });
     expect(after.runners.jest?.every((p) => p.source === "config")).toBe(true);
     expect(after.config.missingKeys).not.toContain("jest");
+  });
+
+  it("takes an explicit empty jest list as an opt-out: no seed, no missing key, kept on apply", async () => {
+    const root = repo(30, { ...SAAS, "squeal.config.json": json({ jest: [] }) });
+    const plan = await buildPlan(root, { env: ENV });
+    expect(plan.runners.jest).toEqual([]);
+    expect(plan.config.missingKeys).not.toContain("jest");
+    expect(plan.outdated.join("\n")).not.toContain("jest");
+    const stdout = await setupYes(root);
+    expect(stdout).not.toContain("seeded jest project");
+    expect(config(root).jest).toEqual([]);
   });
 
   it("keeps a declared jest key as it is", async () => {

@@ -36,8 +36,8 @@ export interface JestRunners {
 }
 
 /**
- * The declared Jest projects when the config lists any; else what setup
- * would seed. An empty list counts as none declared, as for `pytest`.
+ * The declared Jest projects when the config has a `jest` list, an empty one
+ * an opt-out, as for `pytest`; else what setup would seed.
  */
 export async function jestRunners(
   facts: RepoFacts,
@@ -81,14 +81,23 @@ export async function jestRunners(
   };
 }
 
-/** Whether the config's `jest` key lists a project. */
+/**
+ * Whether the config declares its `jest` projects: any list, an empty one
+ * included, is the user's answer and is never seeded over (005 D3 as amended
+ * 2026-12-04).
+ */
 export function declaresJest(raw: unknown): boolean {
+  return isRecord(raw) && Array.isArray(raw.jest);
+}
+
+/** Whether the config's `jest` key lists a project: a write never replaces one. */
+function listsJest(raw: unknown): boolean {
   return isRecord(raw) && Array.isArray(raw.jest) && raw.jest.length > 0;
 }
 
 /**
  * Writes the plan's seeded Jest projects as `jest` in the config, keeping
- * every other key, when it still declares none; the lines say what changed.
+ * every other key, when it still lists none; the lines say what changed.
  * Throws only on a failed write.
  */
 export function writeJestSeed(root: AbsolutePath, plan: SetupPlan): string[] {
@@ -105,7 +114,9 @@ export function writeJestSeed(root: AbsolutePath, plan: SetupPlan): string[] {
   } catch {
     if (text !== "") return [];
   }
-  if (declaresJest(config)) return [];
+  // The plan seeds only when it read no `jest` list; an empty one here is the
+  // default an older `squeal init` wrote while applying, not an opt-out.
+  if (listsJest(config)) return [];
   config.jest = seeded.map(({ name, config: file, project, cwd }) => ({
     name,
     config: file,

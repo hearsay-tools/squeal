@@ -136,4 +136,39 @@ describe("build-output candidates", () => {
       'gitignored, named by 1 of 2 test files, such as "web/dist/index.html"',
     );
   });
+
+  // 005 D3 as amended 2026-12-04: a path in a comment names nothing.
+  it("takes no path from a JSDoc backtick or a line comment", async () => {
+    const root = squealShaped({
+      "test/e2e/plugin-copy.test.ts":
+        '/**\n * Runs against `dist/` and `plugins/codex/dist/` once built.\n */\n// see "dist/cli/squeal.mjs"\nconst a = "src/cli/index.ts"; // "plugins/codex/dist/x"\n',
+      "test/e2e/shipped-plugin.test.ts": 'const url = "https://example.com/dist/a";\n',
+    });
+    const found = await candidates(root);
+    expect(found.filter((c) => c.namedBy.length > 0)).toEqual([]);
+    const [group] = (await buildPlan(root, { env: harnessEnv() })).slow.groups;
+    expect(group?.buildOutputs).toEqual([]);
+    expect(group?.exclude).toBeNull();
+  });
+
+  it("calls a gitignored agent or tool folder the tests name no build output", async () => {
+    const root = squealShaped({
+      ".gitignore": "node_modules/\ndist/\n.agents/\n.ai/qa/\n",
+      "test/e2e/plugin-copy.test.ts": 'const a = ".agents/skills/worker/SKILL.md";\n',
+      "test/e2e/shipped-plugin.test.ts": 'const b = ".ai/qa/report.json";\n',
+    });
+    for (const dir of [".agents/skills/worker", ".ai/qa"])
+      mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, ".agents/skills/worker/SKILL.md"), "\n");
+    writeFileSync(join(root, ".ai/qa/report.json"), "{}\n");
+    const found = await candidates(root);
+    // Each is a named, gitignored candidate, with no build evidence.
+    const named = (path: string) => found.find((c) => c.path === path);
+    for (const path of [".agents", ".ai/qa"]) {
+      expect(named(path)).toMatchObject({ ignored: true, evidence: [{ rule: "named" }] });
+    }
+    const [group] = (await buildPlan(root, { env: harnessEnv() })).slow.groups;
+    expect(group?.buildOutputs).toEqual([]);
+    expect(group?.exclude).toBeNull();
+  });
 });

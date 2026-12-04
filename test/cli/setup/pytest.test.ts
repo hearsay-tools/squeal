@@ -110,6 +110,17 @@ describe("squeal setup seeds pytest projects (spec 007 D1)", { timeout: 30_000 }
     expect(config(bare)).toEqual({ slow: { include: [] }, pytest: PROJECTS });
   });
 
+  it("takes an explicit empty pytest list as an opt-out: no seed, no missing key, kept on apply", async () => {
+    const root = twoProjects({ "squeal.config.json": json({ pytest: [] }) });
+    const plan = await buildPlan(root, { env: {} });
+    expect(plan.runners.pytest).toEqual([]);
+    expect(plan.config.missingKeys).not.toContain("pytest");
+    expect(plan.outdated.join("\n")).not.toContain("pytest");
+    const stdout = await setupYes(root);
+    expect(stdout).not.toContain("seeded pytest project");
+    expect(config(root).pytest).toEqual([]);
+  });
+
   it("seeds a broad project without dependency projects and keeps the nested boundary", async () => {
     const root = twoProjects({
       "pyproject.toml": '[project]\nname = "app"\n[tool.pytest.ini_options]\nnorecursedirs = []\n',

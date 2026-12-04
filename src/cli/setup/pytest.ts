@@ -26,9 +26,8 @@ export interface PytestRunner {
 }
 
 /**
- * The declared pytest projects when the config lists any; else what setup
- * would seed. An empty list counts as none declared: `squeal init` writes
- * `pytest: []` among its defaults.
+ * The declared pytest projects when the config has a `pytest` list, an empty
+ * one an opt-out; else what setup would seed.
  */
 export function pytestRunners(
   facts: RepoFacts,
@@ -62,14 +61,23 @@ export function pytestRunners(
   }));
 }
 
-/** Whether the config's `pytest` key lists a project. */
+/**
+ * Whether the config declares its `pytest` projects: any list, an empty one
+ * included, is the user's answer and is never seeded over (005 D3 as amended
+ * 2026-12-04).
+ */
 export function declaresPytest(raw: unknown): boolean {
+  return isRecord(raw) && Array.isArray(raw.pytest);
+}
+
+/** Whether the config's `pytest` key lists a project: a write never replaces one. */
+function listsPytest(raw: unknown): boolean {
   return isRecord(raw) && Array.isArray(raw.pytest) && raw.pytest.length > 0;
 }
 
 /**
  * Writes the plan's seeded pytest projects as `pytest` in the config, keeping
- * every other key, when it still declares none; the lines say what changed.
+ * every other key, when it still lists none; the lines say what changed.
  * Throws only on a failed write.
  */
 export function writePytestSeed(root: AbsolutePath, plan: SetupPlan): string[] {
@@ -86,7 +94,9 @@ export function writePytestSeed(root: AbsolutePath, plan: SetupPlan): string[] {
   } catch {
     if (text !== "") return [];
   }
-  if (declaresPytest(config)) return [];
+  // The plan seeds only when it read no `pytest` list; an empty one here is the
+  // default an older `squeal init` wrote while applying, not an opt-out.
+  if (listsPytest(config)) return [];
   config.pytest = seeded.map(({ name, cwd, include, exclude }) => ({
     name,
     ...(cwd === "" ? {} : { cwd }),

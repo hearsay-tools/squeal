@@ -73,14 +73,33 @@ export async function buildOutputCandidates(
     }));
 }
 
+/** The folder names a build writes by convention (005 D3 as amended 2026-12-04). */
+const BUILD_OUTPUT_NAMES: ReadonlySet<string> = new Set([
+  "dist",
+  "build",
+  "out",
+  ".next",
+  ".nuxt",
+  ".output",
+  "lib",
+]);
+
 /**
- * Whether the group's tests name `c` and it is a build output: gitignored or
- * written by a build script. A manifest field alone is not enough, since
- * `main` and `bin` can name sources (`lib/index.js`) the tests may name too.
+ * Whether the group's tests name `c` and it is a build output: written by a
+ * build script, or gitignored and named by a manifest field or by a build
+ * output's conventional name. A manifest field alone is not enough, since
+ * `main` and `bin` can name sources (`lib/index.js`) the tests may name too;
+ * nor is a gitignore rule alone, since agent and tool folders (`.agents`,
+ * `.claude`, `.ai/qa`) are ignored without being built (005 D3 as amended
+ * 2026-12-04).
  */
 export function testsBuildOutput(c: BuildOutputCandidate): boolean {
   const rules = new Set(c.evidence.map((e) => e.rule));
-  return rules.has("named") && (c.ignored || rules.has("build-script"));
+  if (!rules.has("named")) return false;
+  if (rules.has("build-script")) return true;
+  if (!c.ignored) return false;
+  const field = c.evidence.some((e) => e.rule !== "named" && e.rule !== "build-script");
+  return field || BUILD_OUTPUT_NAMES.has(posix.basename(c.path));
 }
 
 /** Wave 13 B1: the test files that name a build output of `candidates`, the evidence an exclude needs. */
@@ -257,12 +276,48 @@ async function ignoredAncestors(
   );
 }
 
-/** The contents of a file's quoted strings, each up to its first blank. */
+/** The contents of a file's quoted strings outside comments, each up to its first blank. */
 function stringLiterals(facts: RepoFacts, file: string): string[] {
-  const text = readText(join(facts.root, file)) ?? "";
+  const text = withoutComments(readText(join(facts.root, file)) ?? "");
   return [...text.matchAll(/(['"`])([^'"`\n]*)\1/g)].map(
     (m) => (m[2] as string).split(/\s/)[0] as string,
   );
+}
+
+/**
+ * `text` with its JS and TS line and block comments blanked, strings kept: a
+ * JSDoc's `` `dist/` `` names no build output (005 D3 as amended 2026-12-04).
+ * A quote ends at its match or, for `'` and `"`, at the line's end; a regular
+ * expression literal is read as code, a quote inside it as a string.
+ */
+function withoutComments(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i] as string;
+    const next = text[i + 1];
+    if (c === "/" && next === "/") {
+      const end = text.indexOf("\n", i);
+      i = end === -1 ? text.length : end;
+    } else if (c === "/" && next === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end === -1 ? text.length : end + 2;
+      // Keep the lines, so a string never joins one across a comment.
+      out += text.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop;
+    } else if (c === "'" || c === '"' || c === "`") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && (c === "`" || text[j] !== "\n")) {
+        j += text[j] === "\\" ? 2 : 1;
+      }
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
 }
 
 /** Whether string `s` is a path under `dir` read from test directory `from`, package `pkg` or the root. */

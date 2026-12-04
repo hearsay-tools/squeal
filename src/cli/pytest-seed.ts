@@ -51,9 +51,10 @@ const NORECURSEDIRS = [".*", "*.egg", "_darcs", "build", "CVS", "dist", "node_mo
 /**
  * Directories never taken for a project: another tool's, and test fixtures,
  * whose `pyproject.toml` describes a project the tests build, not one to
- * validate (this repository's `test/fixtures/pytest/`).
+ * validate (this repository's `test/fixtures/pytest/`), and documentation
+ * examples (005 D3 as amended 2026-12-04).
  */
-const SKIPPED = /(^|\/)(node_modules|fixtures|__fixtures__|\.[^/]*)(\/|$)/;
+const SKIPPED = /(^|\/)(node_modules|fixture|fixtures|__fixtures__|docs|\.[^/]*)(\/|$)/;
 
 /**
  * The pytest projects of the worktree at `root`, from its `tracked` files

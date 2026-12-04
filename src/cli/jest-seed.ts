@@ -39,8 +39,8 @@ const CONFIG_NAMES: readonly string[] = [
   "jest.config.json",
 ];
 
-/** Directories never taken for a project: another tool's, and test fixtures (as the pytest seed's). */
-const SKIPPED = /(^|\/)(node_modules|fixtures|__fixtures__|\.[^/]*)(\/|$)/;
+/** Directories never taken for a project: another tool's, test fixtures and docs (as the pytest seed's). */
+const SKIPPED = /(^|\/)(node_modules|fixture|fixtures|__fixtures__|docs|\.[^/]*)(\/|$)/;
 
 /** Config reads at once: each is a Node process that loads the project's Jest. */
 const READS_AT_ONCE = 4;

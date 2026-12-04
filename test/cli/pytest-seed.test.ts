@@ -140,11 +140,14 @@ describe("seedPytest (spec 007 D1)", () => {
     );
   });
 
-  it("seeds nothing from a pyproject.toml without a pytest table or tests/, or under fixtures", () => {
+  it("seeds nothing from a pyproject.toml without a pytest table or tests/, or under fixtures or docs", () => {
     const { root, tracked } = worktree({
       "pyproject.toml": PYPROJECT,
       "src/app/__init__.py": "",
       "test/fixtures/app/pytest.ini": "[pytest]\n",
+      "test/fixture/app/pytest.ini": "[pytest]\n",
+      "docs/example/pytest.ini": "[pytest]\n",
+      "docs/example/tests/test_example.py": "",
       "node_modules/x/pytest.ini": "[pytest]\n",
       "__pypackages__/3.11/lib/pkg/pytest.ini": "[pytest]\n",
       "services/api/__pypackages__/3.11/lib/pkg/pytest.ini": "[pytest]\n",
