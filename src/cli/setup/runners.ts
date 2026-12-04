@@ -17,7 +17,10 @@ import { projectFiles } from "./test-globs.js";
  */
 
 /** A node:test project as the plan reads it: declared, or what `squeal init` would seed. */
-export type PlanNodeTestProject = Pick<NodeTestProject, "name" | "cwd" | "include" | "exclude"> & {
+export type PlanNodeTestProject = Pick<
+  NodeTestProject,
+  "name" | "cwd" | "include" | "exclude" | "argv"
+> & {
   readonly source: "config" | "seed";
 };
 
@@ -92,6 +95,9 @@ export function readRunners(
       name: p.name,
       cwd: p.cwd ?? "",
       include: p.include,
+      // Row 005-150: empty ones stay out, so a plan without them reads as before.
+      ...(p.argv.length > 0 ? { argv: p.argv } : {}),
+      ...(p.exclude !== undefined && p.exclude.length > 0 ? { exclude: p.exclude } : {}),
       source: p.source,
     })),
     nodeTestLeftOut: nodeTest.leftOut,

@@ -85,6 +85,10 @@ export interface Runners {
     readonly name: string;
     readonly cwd: string;
     readonly include: readonly string[];
+    /** Row 005-150: the flags before `--test`; absent when there are none. */
+    readonly argv?: readonly string[];
+    /** Row 005-150: the project's exclude globs; absent when there are none. */
+    readonly exclude?: readonly string[];
     readonly source: "config" | "seed";
   }[];
   /** Row 005-80: the `node --test` scripts the config leaves out. Absent from older plans. */

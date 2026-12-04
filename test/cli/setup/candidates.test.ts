@@ -102,6 +102,21 @@ describe("cezarion's shape", () => {
     const root = cezarionShaped();
     const { slow } = await plan(root);
     expect(slow.unresolvedScripts).toEqual([".:test:e2e = sh .ai/scripts/e2e.sh"]);
+  });
+
+  it("leaves fixture and docs packages' scripts out of the unresolved ones (row 005-150)", async () => {
+    const script = json({ scripts: { "test:package": "sh run-tests.sh" } });
+    const root = cezarionShaped({
+      "docs/specifications/001-x/fixture/package.json": script,
+      "test/fixtures/demo/package.json": script,
+      "packages/__fixtures__/demo/package.json": script,
+      "packages/web/package.json": script,
+    });
+    const { slow } = await plan(root);
+    expect(slow.unresolvedScripts).toEqual([
+      ".:test:e2e = sh .ai/scripts/e2e.sh",
+      "packages/web:test:package = sh run-tests.sh",
+    ]);
     expect(slow.groups.map((g) => [g.dir, g.files.length, g.defaultSlow])).toEqual([
       ["packages/cezar/test/e2e", 2, true],
       ["packages/cezar/test/unit", 1, false],

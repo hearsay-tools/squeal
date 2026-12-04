@@ -172,7 +172,9 @@ function lintLines(lint: LintFact | undefined): string[] {
       shown.length === 0
         ? ""
         : `, config ${shown.join(", ")}${more === 0 ? "" : `, and ${more} more`}`;
-    return `${d.tool} ${d.installed ? "installed" : "not installed"}${configs}`;
+    // Row 005-150: an installed linter with no config file says so.
+    const installed = configs === "" ? "installed (no config)" : "installed";
+    return `${d.tool} ${d.installed ? installed : "not installed"}${configs}`;
   });
   const state = lint.enabled ? `on for ${lint.configuredTools.join(", ") || "no tool"}` : "off";
   return [`Lint: ${state}; ${found.join("; ")}`];
