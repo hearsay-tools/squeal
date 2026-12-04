@@ -37,6 +37,13 @@ export const RESULT_WAITS_MS = [0, 250, 1_000, 5_000, 30_000] as const;
  */
 export const BUSY_BUDGET_MS = 120_000;
 
+/**
+ * Row 015-132 (spec 015 D8, the human 2026-12-04): how long, by the clock,
+ * the daemon's writer keeps storing the records of stored results once it
+ * is closed (`CoverageWriter.close`).
+ */
+export const SHUTDOWN_DRAIN_MS = 10_000;
+
 /** Spec 024 D3 (row 024-03): the most records one code store write holds. */
 export const MAX_BATCH_FILES = 25;
 

@@ -1,11 +1,11 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SHUTDOWN_DRAIN_MS } from "../../../src/core/code/coverage/drain.js";
 import { DROPPED_TOPIC } from "../../../src/core/code/coverage/drops.js";
 import { COVERAGE_RECORD_VERSION } from "../../../src/core/code/coverage/record.js";
 import {
   type CoverageWriterOptions,
   createCoverageWriter,
+  SHUTDOWN_DRAIN_MS,
 } from "../../../src/core/code/coverage/writer.js";
 import { testFileId } from "../../../src/core/keys/reverse-index.js";
 import type { CheckKey, TestFileRef } from "../../../src/core/types/keys.js";

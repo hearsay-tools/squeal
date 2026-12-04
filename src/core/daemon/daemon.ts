@@ -4,7 +4,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { PoolCapacity } from "../capacity/pool.js";
 import type { CommitRemoval } from "../checkout/commit-identity.js";
-import { SHUTDOWN_DRAIN_MS } from "../code/coverage/drain.js";
 import type { CoverageWriter } from "../code/coverage/writer.js";
 import type { CodePass } from "../code/pass/index.js";
 import type { OpenCodeStoreOptions } from "../code/store/open.js";
@@ -1458,9 +1457,13 @@ class Daemon {
         await Promise.all([...this.#lints.values()].map((pass) => pass.close()));
       });
       // Row 015-132: the records of stored results are kept for up to 10 s, the rest dropped.
-      await this.#step("coverage.close", () =>
-        this.#coverage?.close({ drainMs: SHUTDOWN_DRAIN_MS }),
-      );
+      // The writer's module is loaded once a writer exists: no static import (row 011-480).
+      await this.#step("coverage.close", async () => {
+        const writer = this.#coverage;
+        if (writer === null) return;
+        const { SHUTDOWN_DRAIN_MS } = await import("../code/coverage/writer.js");
+        await writer.close({ drainMs: SHUTDOWN_DRAIN_MS });
+      });
       // Spec 021 D22.2: a daemon stopped on purpose lets the store process go now if it was the last.
       await this.#step("relay.close", () => this.#relay?.close(LEAVING.has(reason)));
       await this.#step("runner.close", () => this.#runners?.closeRunner());
