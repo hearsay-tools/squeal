@@ -116,6 +116,8 @@ export interface NamedWaitOptions {
   readonly ask?: AskNamed;
   /** The harness session its requests name (row 011-207); `""` when none. */
   readonly asker?: string;
+  /** Row 005-158 (review wave 42 B1): the invocation's environment for container consent; default `process.env`. */
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 export interface NamedSnapshotOptions {
@@ -132,4 +134,6 @@ export interface NamedSnapshotOptions {
   ) => DaemonSync;
   /** Row 011-146: `--check` texts, whose focused answers it reads and requests nothing for (C6). */
   readonly checks?: readonly string[];
+  /** Row 005-158 (review wave 42 B1): the invocation's environment for container consent; default `process.env`. */
+  readonly env?: NodeJS.ProcessEnv;
 }

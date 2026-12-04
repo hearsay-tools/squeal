@@ -33,6 +33,8 @@ export async function namedSnapshotCommand(
   options: NamedSnapshotOptions,
 ): Promise<number> {
   const checks = how.checks ?? [];
-  const snapshot = readNamedSnapshot(io.cwd ?? process.cwd(), paths, { ...options, checks });
+  // Row 005-158 (review wave 42 B1): container consent reads the invocation's environment.
+  const env = options.env ?? io.env ?? process.env;
+  const snapshot = readNamedSnapshot(io.cwd ?? process.cwd(), paths, { ...options, checks, env });
   return printNamed(snapshot, how, io, options.now);
 }

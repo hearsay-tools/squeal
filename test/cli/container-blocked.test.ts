@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type BlockedContainer,
   blockedContainerForPath,
@@ -8,16 +8,19 @@ import {
 } from "../../src/cli/container-blocked.js";
 import type { CliIo } from "../../src/cli/main.js";
 import { namedPathLines, pathsText } from "../../src/cli/named-path-lines.js";
+import { namedWaitCommand } from "../../src/cli/named-print.js";
 import { selectNamedFiles } from "../../src/cli/named-selection.js";
 import { notKeyed } from "../../src/cli/retry-unlisted.js";
 import { blockedPaths, type NarrowAsked, narrowAnswer } from "../../src/cli/run-group-narrow.js";
+import { namedSnapshotCommand } from "../../src/cli/status-paths.js";
+import type { DaemonSync } from "../../src/cli/status-sync.js";
 import { markScanned } from "../../src/core/daemon/bootstrapped.js";
 import { readPolicy } from "../../src/core/daemon/policy.js";
 import type { ResolvedGroup } from "../../src/core/types/check-groups.js";
 import type { AbsolutePath, RevisionNumber } from "../../src/core/types/common.js";
 import { RUNNER_KINDS } from "../../src/core/types/runner-kinds.js";
 import { tempDir } from "../store/helpers.js";
-import { repoWith } from "./status-wait-fixture.js";
+import { NOW, repoWith } from "./status-wait-fixture.js";
 
 /*
  * Row 005-156: a configured container project lists no file while its target
@@ -175,6 +178,138 @@ describe("status <path> on a container project's file", () => {
       `Not run by Squeal: ${OTHER} is ${NOT_LISTED}; it selects the 1 test file that reads it, whose verdict is not its own`,
     ]);
   });
+});
+
+describe("status <path> through its public commands", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** `XDG_CONFIG_HOME` whose `squeal/containers.json` allows `targets` for `root`. */
+  function xdgConsent(root: string, targets: readonly string[] | null): string {
+    const xdg = tempDir("squeal-xdg-");
+    if (targets !== null) {
+      write(
+        xdg,
+        "squeal/containers.json",
+        JSON.stringify({ allow: { [root]: { enabled: true, targets } } }),
+      );
+    }
+    return xdg;
+  }
+
+  // Row 005-158 (review wave 42 B1): a Codex session's command, which every line names.
+  const CODEX = "node --disable-warning=ExperimentalWarning /opt/codex-squeal/dist/cli/squeal.mjs";
+  const unsupported = (): DaemonSync => ({
+    current: () => ({ state: "unsupported" }),
+    stop: () => {},
+  });
+
+  async function status(
+    form: "snapshot" | "wait",
+    json: boolean,
+    root: AbsolutePath,
+    env: NodeJS.ProcessEnv,
+  ) {
+    let stdout = "";
+    let stderr = "";
+    const io: CliIo = {
+      cwd: root,
+      env,
+      now: () => NOW,
+      stdout: (text) => {
+        stdout += text;
+      },
+      stderr: (text) => {
+        stderr += text;
+      },
+    };
+    const how = { json };
+    const code =
+      form === "snapshot"
+        ? await namedSnapshotCommand([PY], how, io, {
+            now: () => NOW,
+            settleMs: 20,
+            pollMs: 5,
+            sync: unsupported,
+          })
+        : await namedWaitCommand([PY], how, io, {
+            timeoutMs: 60,
+            pollMs: 5,
+            settleMs: 20,
+            now: () => NOW,
+            sync: unsupported,
+          });
+    const verdict = (json ? stderr : stdout).trimEnd().split("\n").at(-1) ?? "";
+    return { code, stdout, verdict };
+  }
+
+  const forms = [
+    ["snapshot", false],
+    ["snapshot", true],
+    ["wait", false],
+    ["wait", true],
+  ] as const;
+
+  it.each(forms)(
+    "%s (json %s) reads consent from the invocation's environment, not the process's",
+    async (form, json) => {
+      const { root } = listedWorktree();
+      // The process allows `workers`; the invocation's own config does not.
+      vi.stubEnv("XDG_CONFIG_HOME", xdgConsent(root, ["workers"]));
+      const xdg = xdgConsent(root, null);
+      const env = { XDG_CONFIG_HOME: xdg, CODEX_SESSION_ID: "s", PLUGIN_ROOT: "/opt/codex-squeal" };
+      const { stdout, verdict } = await status(form, json, root, env);
+      const shown = join(xdg, "squeal/containers.json");
+      if (json) {
+        const payload = JSON.parse(stdout) as { selection: { paths: unknown[] } };
+        expect(payload.selection.paths).toEqual([
+          expect.objectContaining({
+            path: PY,
+            kind: "not-run",
+            container: {
+              runner: "pytest",
+              project: "workers",
+              target: "workers",
+              allowed: false,
+              settingsPath: shown,
+            },
+          }),
+        ]);
+      }
+      expect(verdict).toContain(
+        `Squeal does not run ${PY}: belongs to pytest project "workers" in container target "workers" (not allowed in ${shown}); its files stay unknown until \`${CODEX} setup\` allows it`,
+      );
+      expect(verdict).not.toContain("`squeal ");
+    },
+  );
+
+  it.each(forms)(
+    "%s (json %s) says consented but unlisted when only the invocation allows the target",
+    async (form, json) => {
+      const { root } = listedWorktree();
+      vi.stubEnv("XDG_CONFIG_HOME", xdgConsent(root, null));
+      const xdg = xdgConsent(root, ["workers"]);
+      const env = { XDG_CONFIG_HOME: xdg, CODEX_SESSION_ID: "s", PLUGIN_ROOT: "/opt/codex-squeal" };
+      const { stdout, verdict } = await status(form, json, root, env);
+      if (json) {
+        const payload = JSON.parse(stdout) as { selection: { paths: unknown[] } };
+        expect(payload.selection.paths).toEqual([
+          expect.objectContaining({
+            path: PY,
+            container: expect.objectContaining({
+              allowed: true,
+              settingsPath: join(xdg, "squeal/containers.json"),
+            }),
+          }),
+        ]);
+      }
+      expect(verdict).toContain(
+        `Squeal does not run ${PY}: belongs to pytest project "workers" in container target "workers", whose test files are not listed yet (check \`${CODEX} status\` or \`${CODEX} checks\`)`,
+      );
+      expect(verdict).not.toContain("`squeal ");
+    },
+  );
 });
 
 describe("retry <path> on a container project's file", () => {

@@ -93,7 +93,7 @@ export async function namedSnapshot(
       await (state === "unsupported" ? sleep(left) : pollPause(Math.min(pollMs, left), sync));
     }
     const read = withStatusStore(cwd, { busyTimeoutMs: STATUS_BUSY_TIMEOUT_MS }, (context) =>
-      readOnce(context, cwd, paths, sync, options.now(), options.checks ?? []),
+      readOnce(context, cwd, paths, sync, options.now(), options.checks ?? [], options.env),
     );
     if ("usage" in read) throw new CheckUsageError(read.usage);
     if ("available" in read) return unread(read);
@@ -111,11 +111,22 @@ function readOnce(
   sync: DaemonSync | undefined,
   now: EpochMs,
   checks: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
 ): NamedWaitEnded | { readonly usage: string } {
   const id = worktreeIdFor(root);
   const current = sync?.current() ?? { state: "unsupported" as const };
   // Row 011-234: a synced daemon's readers of the source paths, else the stored closures.
-  const selection = selectNamedFiles(store, id, root, cwd, paths, syncedReaders(current));
+  // Row 005-158 (review wave 42 B1): container consent reads the invocation's environment.
+  const selection = selectNamedFiles(
+    store,
+    id,
+    root,
+    cwd,
+    paths,
+    syncedReaders(current),
+    undefined,
+    env,
+  );
   // Row 011-398 (gh-232): a listing does not hold named test files it cannot change.
   const fixed = fixedSelection(selection.paths);
   const all = countsOf(readSelected(store, id, selection.files, fixed));

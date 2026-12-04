@@ -97,6 +97,8 @@ export function namedPoll(
   let reply: FocusReply | undefined;
   let whole: ReadonlyMap<string, string> | undefined;
   const checks = options.checks ?? [];
+  // Row 005-158 (review wave 42 B1): container consent reads the invocation's environment.
+  const env = options.env ?? process.env;
   // Row 011-207 (C15): the runs it asked; a focused wait asks none.
   const asks = new WaitAsks(checks.length === 0);
   const promote = options.promote ?? promoteNamed;
@@ -116,7 +118,7 @@ export function namedPoll(
       // Row 011-234: one read of the sync in this transaction, for the selection and the verdict.
       const current = sync.current();
       const readers = syncedReaders(current);
-      const selection = selectNamedFiles(store, id, root, cwd, paths, readers, stored);
+      const selection = selectNamedFiles(store, id, root, cwd, paths, readers, stored, env);
       // Row 011-398 (gh-232): a listing does not hold named test files it cannot change.
       const fixed = fixedSelection(selection.paths);
       // Task 011-42: a poll reads the selected files' states only; the verdict, once it ends.
@@ -131,7 +133,7 @@ export function namedPoll(
       const unseen = unseenReaders(
         unseenEdits({ store, root, commonDir }, cwd, paths, daemon.state, record),
         selection.files,
-        (path) => selectNamedFiles(store, id, root, root, [path], readers, stored),
+        (path) => selectNamedFiles(store, id, root, root, [path], readers, stored, env),
       );
       // Row 023-26 (Q7): a path that selects nothing before the listing is done decides nothing.
       // Spec 026 D14.6 (repair wave 19.5): a dormant listing this wait did not wake decides it.

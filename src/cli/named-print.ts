@@ -255,7 +255,9 @@ export async function namedWaitCommand(
   const checks = how.checks ?? [];
   // Row 011-207: its requests name the session, as `retry`'s do.
   const asker = options.asker ?? sessionOf(io);
-  const wait = waitForNamed(io.cwd ?? process.cwd(), paths, { ...options, checks, asker });
+  // Row 005-158 (review wave 42 B1): container consent reads the invocation's environment.
+  const env = options.env ?? io.env ?? process.env;
+  const wait = waitForNamed(io.cwd ?? process.cwd(), paths, { ...options, checks, asker, env });
   return printNamed(wait, how, io, options.now);
 }
 

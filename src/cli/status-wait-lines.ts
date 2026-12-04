@@ -255,7 +255,7 @@ export function namedLine(wait: EndedNamed, command = "squeal"): string {
       : none(why);
   // Row 011-63 (gh-59): the paths that select nothing, beside the verdict on what the others
   // select; row 011-206 (gh-83): and those that name a test file Squeal does not run.
-  const paths = pathsText(selection);
+  const paths = pathsText(selection, command);
   let beside = wait.outcome === "unmatched" || paths === "" ? "" : `; ${paths}`;
   let line: string;
   let nothing: string | null = null;
