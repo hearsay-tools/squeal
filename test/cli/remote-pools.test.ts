@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { CliIo } from "../../src/cli/main.js";
-import { remoteCommand } from "../../src/cli/remote.js";
+import { poolsCommand } from "../../src/cli/remote.js";
 import {
   machinesPath,
   readMachines,
@@ -15,7 +15,7 @@ import { remoteSettingsPath } from "../../src/core/runner-host/remote/settings.j
 import type { AbsolutePath, WorktreeId } from "../../src/core/types/common.js";
 
 /*
- * Row 026-53 (spec 026 D23.2, D23.3): `squeal remote list`, `prune` and
+ * Row 026-53 (spec 026 D23.2, D23.3): `squeal pools list`, `prune` and
  * `sleep` with pools and slot records, over a temp `XDG_STATE_HOME` and
  * `XDG_CONFIG_HOME`. Records with no pool keep their line of before;
  * each pool lists `leased n / maxLeases`, its slots and its machines; an
@@ -140,7 +140,7 @@ async function remote(args: string[], env: NodeJS.ProcessEnv, cwd = scratch) {
     cwd,
     env,
   };
-  const code = await remoteCommand(args, io, { ask: async () => null });
+  const code = await poolsCommand(args, io, { ask: async () => null });
   return { code, stdout, stderr };
 }
 
@@ -175,23 +175,23 @@ function listed() {
   return u;
 }
 
-describe("squeal remote list by pool (row 026-53, D23.2)", () => {
+describe("squeal pools list by pool (row 026-53, D23.2)", () => {
   it("groups by pool with leased n / maxLeases, each slot, its machines, and the orphaned pool", async () => {
     const u = listed();
     const out = await remote(["list"], u.env);
     expect(out.code).toBe(0);
     const at = "last used 2026-11-24T09:00:00.000Z";
     expect(out.stdout.split("\n")).toEqual([
-      `Remote machines (${machinesPath(u.env)}):`,
+      `Pools and machines (${machinesPath(u.env)}):`,
       `  cmd:legacy  command  awake  ${u.worktree}  ${at}`,
       "pool local (local): leased 1 / 2",
       expect.stringMatching(/^ {2}slot 0 {2}\/w\/a \(far mnt:\[1\]\), heartbeat 3\d s ago$/),
-      "  slot 1  /w/b (far mnt:[1]), heartbeat 20 min ago  expired, `squeal remote prune` removes it",
+      "  slot 1  /w/b (far mnt:[1]), heartbeat 20 min ago  expired, `squeal pools prune` removes it",
       "pool cloud (command): leased 0 / no maxLeases",
       expect.stringMatching(
         /^ {2}cmd:c1 {2}command {2}detached .* {2}template t {2}unleased, kept 1 of keep 1, 6 h 59 min left of keepHours 8$/,
       ),
-      "pool vanished: orphaned, remote.json has no such pool",
+      "pool vanished: orphaned, pools.json has no such pool",
       `  cmd:lost  command  awake  ${u.worktree}  ${at}`,
       "",
     ]);
@@ -225,7 +225,7 @@ describe("squeal remote list by pool (row 026-53, D23.2)", () => {
     const u = user();
     expect((await remote(["list"], u.env)).stdout).toBe(
       [
-        `Remote machines (${machinesPath(u.env)}):`,
+        `Pools and machines (${machinesPath(u.env)}):`,
         "pool local (local): leased 0 / 2",
         "pool cloud (command): leased 0 / no maxLeases",
         "",
@@ -234,7 +234,7 @@ describe("squeal remote list by pool (row 026-53, D23.2)", () => {
   });
 });
 
-describe("squeal remote prune and sleep with slots (row 026-53, D23.3)", () => {
+describe("squeal pools prune and sleep with slots (row 026-53, D23.3)", () => {
   it("removes an expired slot, keeps a held one, keeps and names the orphan, runs no hook for a slot", async () => {
     const u = listed();
     const dry = await remote(["prune", "--dry-run"], u.env);
@@ -247,8 +247,10 @@ describe("squeal remote prune and sleep with slots (row 026-53, D23.3)", () => {
     expect(out.stdout).toContain(
       "removed lease slot 1 of pool local of worktree /w/b, whose lease expired (recorded in far mnt:[1])\n",
     );
-    expect(out.stdout).toContain(
-      `kept cmd:lost (command) of worktree ${u.worktree}: orphaned: remote.json has no pool "vanished" of its provider\n`,
+    expect(out.stdout).toContain(`kept cmd:lost (command) of worktree ${u.worktree}: orphaned: `);
+    // W1 (row 026-102) renames prune.ts's text to pools.json; tightened at integration.
+    expect(out.stdout).toMatch(
+      /orphaned: (?:pools|remote)\.json has no pool "vanished" of its provider\n/,
     );
     expect(readMachines(u.env).machines.map((m) => m.id)).toEqual([
       "slot:local:0",
@@ -264,7 +266,7 @@ describe("squeal remote prune and sleep with slots (row 026-53, D23.3)", () => {
     slot(u.env, "local", 0, u.worktree, 0);
     expect(await remote(["sleep", u.worktree], u.env)).toMatchObject({
       code: 1,
-      stderr: `squeal remote sleep: no remote machine is tracked for ${u.worktree}\n`,
+      stderr: `squeal pools sleep: no remote machine is tracked for ${u.worktree}\n`,
     });
     track(u.env, {
       id: "cmd:c1",

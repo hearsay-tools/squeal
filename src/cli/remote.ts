@@ -25,7 +25,11 @@ import { listMachines } from "./remote-list.js";
  * stops a cloud machine's disk charges, and since row 026-43 (`unused`)
  * each one no daemon used for its lane's `deleteUnusedHours`. None needs
  * a daemon. A machine's
- * hooks come from the user's `remote.json` entry it was acquired under.
+ * hooks come from the user's `pools.json` (or `remote.json`) entry it was acquired under.
+ *
+ * Spec 026 D30.2 (row 026-103): the command is `squeal pools`; `squeal
+ * remote` is its hidden deprecated alias, as `squeal reach` is `squeal
+ * impact`'s.
  *
  * Review 0.1.616 B7 (D12.4): `sleep` asks the worktree's running daemon
  * first, which closes its idle channel before the machine sleeps and
@@ -40,7 +44,11 @@ import { listMachines } from "./remote-list.js";
  * for that alone (D15.8), so the tail does not count it.
  */
 
-const USAGE = "usage: squeal remote list [--json] | sleep [<worktree>] | prune [--dry-run]\n";
+const USAGE = "usage: squeal pools list [--json] | sleep [<worktree>] | prune [--dry-run]\n";
+
+/** What the deprecated alias prints to stderr before a text answer; `--json` stays quiet. */
+export const REMOTE_DEPRECATED =
+  "squeal remote is deprecated: use squeal pools, which gives the same answer.\n";
 
 /** Exit 1: a machine could not be reached, slept or released, or the file could not be read. */
 const FAILED = 1;
@@ -55,7 +63,18 @@ export interface RemoteDeps {
   readonly pollMs?: number;
 }
 
-export async function remoteCommand(
+/** `squeal remote`: the hidden deprecated alias of `squeal pools` (D30.2). */
+export function remoteAliasCommand(
+  args: readonly string[],
+  io: CliIo,
+  deps: RemoteDeps = {},
+): Promise<number> {
+  if (!args.includes("--json")) io.stderr(REMOTE_DEPRECATED);
+  return poolsCommand(args, io, deps);
+}
+
+/** `squeal pools list|sleep|prune`. */
+export async function poolsCommand(
   args: readonly string[],
   io: CliIo,
   deps: RemoteDeps = {},
@@ -78,7 +97,7 @@ export async function remoteCommand(
 function machinesOf(io: CliIo, env: NodeJS.ProcessEnv): Machines | null {
   const machines = readMachines(env);
   if (machines.problem === undefined) return machines;
-  io.stderr(`squeal remote: ${machines.path} ${machines.problem}\n`);
+  io.stderr(`squeal pools: ${machines.path} ${machines.problem}\n`);
   return null;
 }
 
@@ -112,7 +131,7 @@ async function sleep(
   const path = existsSync(asked) ? realpathSync(asked) : asked;
   const records = recordsOf(read.machines, path);
   if (records.length === 0) {
-    io.stderr(`squeal remote sleep: no remote machine is tracked for ${path}\n`);
+    io.stderr(`squeal pools sleep: no remote machine is tracked for ${path}\n`);
     return FAILED;
   }
   // One worktree's records: its daemon holds at most the machine of its lane.
@@ -221,7 +240,7 @@ async function prune(io: CliIo, env: NodeJS.ProcessEnv, dryRun: boolean): Promis
     },
   });
   if (result.problem !== undefined) {
-    io.stderr(`squeal remote: ${result.problem.path} ${result.problem.text}\n`);
+    io.stderr(`squeal pools: ${result.problem.path} ${result.problem.text}\n`);
     return FAILED;
   }
   if (result.gone === 0 && result.unused === 0 && result.slots === 0) {
@@ -230,3 +249,6 @@ async function prune(io: CliIo, env: NodeJS.ProcessEnv, dryRun: boolean): Promis
   }
   return result.outcomes.some((o) => o.kind === "failed") ? FAILED : 0;
 }
+
+/** For direct callers of the command before its rename (row 026-103). */
+export const remoteCommand = poolsCommand;

@@ -23,9 +23,9 @@ import type { CliIo } from "./main.js";
 
 /*
  * Spec 026 D12.3 (row 026-10), D17.2 (row 026-45), D23.2 (row 026-53):
- * `squeal remote list`. Records with no pool are listed first, one line
- * each, as before pools. Then each pool of `remote.json`, and each pool
- * name a record carries that `remote.json` no longer has (orphaned): its
+ * `squeal pools list` (D30.2, row 026-103). Records with no pool are listed first, one line
+ * each, as before pools. Then each pool of `pools.json`, and each pool
+ * name a record carries that `pools.json` no longer has (orphaned): its
  * provider, `leased <n> / <maxLeases>` (its slot records; for an uncapped
  * pool its machines' held leases), each slot's index, worktree, scope and
  * heartbeat age, then its machines. `--json` is additive: `machines` holds
@@ -45,7 +45,7 @@ export interface PoolListing {
   readonly keep: number | null;
   /** Its unleased shareable machines, none `deleting`. */
   readonly kept: number;
-  /** `remote.json` no longer has the pool. */
+  /** `pools.json` no longer has the pool. */
   readonly orphaned: boolean;
 }
 
@@ -81,7 +81,7 @@ export function listMachines(
     return 0;
   }
   if (rows.length === 0 && slots.length === 0 && Object.keys(pools).length === 0) {
-    io.stdout(`No remote machines tracked (${read.path}).\n`);
+    io.stdout(`No pools or remote machines tracked (${read.path}).\n`);
     return 0;
   }
   const line = (m: (typeof rows)[number]) =>
@@ -98,8 +98,8 @@ export function listMachines(
   const tail =
     orphans === 0
       ? ""
-      : `${orphans} machine${orphans === 1 ? "" : "s"} of removed worktrees; \`squeal remote prune\` releases ${orphans === 1 ? "it" : "them"}.\n`;
-  io.stdout(`Remote machines (${read.path}):\n${out.join("")}${tail}`);
+      : `${orphans} machine${orphans === 1 ? "" : "s"} of removed worktrees; \`squeal pools prune\` releases ${orphans === 1 ? "it" : "them"}.\n`;
+  io.stdout(`Pools and machines (${read.path}):\n${out.join("")}${tail}`);
   return 0;
 }
 
@@ -135,9 +135,9 @@ function poolsOf(
   return pools;
 }
 
-/** `pool lan (ssh): leased 1 / 2`, `pool gone: orphaned, remote.json has no such pool`. */
+/** `pool lan (ssh): leased 1 / 2`, `pool gone: orphaned, pools.json has no such pool`. */
 function poolHead(name: string, pool: PoolListing): string {
-  if (pool.orphaned) return `pool ${name}: orphaned, remote.json has no such pool\n`;
+  if (pool.orphaned) return `pool ${name}: orphaned, pools.json has no such pool\n`;
   const cap = pool.maxLeases === null ? "no maxLeases" : String(pool.maxLeases);
   return `pool ${name} (${pool.provider}): leased ${pool.leased} / ${cap}\n`;
 }
@@ -147,7 +147,7 @@ function slotLine(s: MachineRecord & { leaseHeld: boolean; heartbeatAgeMs?: numb
   const lease = s.lease;
   const scope = lease == null || lease.scope === "" ? "" : ` (${lease.scope})`;
   const age = s.heartbeatAgeMs === undefined ? "" : `, heartbeat ${ageText(s.heartbeatAgeMs)} ago`;
-  const state = s.leaseHeld ? "" : "  expired, `squeal remote prune` removes it";
+  const state = s.leaseHeld ? "" : "  expired, `squeal pools prune` removes it";
   return `  slot ${s.slotIndex ?? "?"}  ${lease?.worktreeRoot ?? s.worktreeRoot}${scope}${age}${state}\n`;
 }
 

@@ -41,7 +41,7 @@ export interface RemoteOutage {
   readonly since: string | null;
   /**
    * Row 026-59: a slow disk refused it; from `at` (ISO) the first run or
-   * wait measures it again, and with `force` a `squeal remote sleep` makes
+   * wait measures it again, and with `force` a `squeal pools sleep` makes
    * the next one measure at once. Absent or `null`: no check is recorded.
    */
   readonly nextCheck?: NextCheck | null;
@@ -256,9 +256,9 @@ export function heldRunText(o: FileOutage): string {
  * `remote cmd:lan-1 unreachable since <ISO> (the host ended); nothing runs
  * here in its place (whenLost "not-run")`. Row 026-59: a refused disk adds
  * when it is measured again, and how to measure it at once (`command`'s
- * `remote sleep`, then a wait). Review 0.1.676 B3: `worktree`, the
+ * `pools sleep`, then a wait). Review 0.1.676 B3: `worktree`, the
  * worktree of a daemon other than the caller's (a commit daemon's), is
- * the one `remote sleep` names; absent, the current one's.
+ * the one `pools sleep` names; absent, the current one's.
  */
 export function outageText(o: RemoteOutage, command = "squeal", worktree?: string): string {
   const since = o.since === null ? "" : ` since ${o.since}`;
@@ -272,9 +272,9 @@ function checkText(check: NextCheck, command: string, worktree?: string): string
   const measured = `its disk is measured again at the first run or wait from ${check.at}`;
   if (!check.force) return measured;
   if (worktree === undefined)
-    return `${measured}, or at once by a wait after \`${command} remote sleep\``;
+    return `${measured}, or at once by a wait after \`${command} pools sleep\``;
   // B3: its own worktree's machine; the call that wakes that daemon follows (`PROOF_RETRY`, `RUN_RETRY`).
-  return `${measured}, or at once by the next call after \`${command} remote sleep ${shellWord(worktree)}\``;
+  return `${measured}, or at once by the next call after \`${command} pools sleep ${shellWord(worktree)}\``;
 }
 
 /**
@@ -372,7 +372,7 @@ const proofRecoveryText = "the side stays unknown; run the proof again once the 
 
 /**
  * A proof side's outage: the remote, its reason and time, the policy, the
- * recovery; B3: `worktree`, its commit daemon's, which `remote sleep` names.
+ * recovery; B3: `worktree`, its commit daemon's, which `pools sleep` names.
  */
 export function outageProofText(o: RemoteOutage, worktree?: string): string {
   return `${outageText(o, "squeal", worktree)}; ${proofRecoveryText}`;

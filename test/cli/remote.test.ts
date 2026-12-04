@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { askDaemon } from "../../src/cli/daemon-access.js";
 import { type CliIo, main } from "../../src/cli/main.js";
-import { type RemoteDeps, remoteCommand } from "../../src/cli/remote.js";
+import { poolsCommand, REMOTE_DEPRECATED, type RemoteDeps } from "../../src/cli/remote.js";
 import { createHandlers } from "../../src/core/daemon/handlers.js";
 import { createDaemonServer } from "../../src/core/daemon/server.js";
 import {
@@ -142,17 +142,17 @@ async function remote(
     env,
   };
   const code =
-    deps === null ? await main(["remote", ...args], io) : await remoteCommand(args, io, deps);
+    deps === null ? await main(["pools", ...args], io) : await poolsCommand(args, io, deps);
   return { code, stdout, stderr };
 }
 
-describe("squeal remote list (row 026-10)", () => {
+describe("squeal pools list (row 026-10)", () => {
   it("says none are tracked when the file is missing", async () => {
     const { env } = user();
     const out = await remote(["list"], env);
     expect(out).toEqual({
       code: 0,
-      stdout: `No remote machines tracked (${machinesPath(env)}).\n`,
+      stdout: `No pools or remote machines tracked (${machinesPath(env)}).\n`,
       stderr: "",
     });
   });
@@ -171,10 +171,10 @@ describe("squeal remote list (row 026-10)", () => {
     expect(text.code).toBe(0);
     expect(text.stdout).toBe(
       [
-        `Remote machines (${machinesPath(env)}):`,
+        `Pools and machines (${machinesPath(env)}):`,
         `  cmd:lan  command  awake  ${worktree}  last used 2026-11-24T09:00:00.000Z`,
         `  cmd:old  command  sleeping  ${gone} (worktree removed)  last used 2026-11-24T09:00:00.000Z`,
-        "1 machine of removed worktrees; `squeal remote prune` releases it.",
+        "1 machine of removed worktrees; `squeal pools prune` releases it.",
         "",
       ].join("\n"),
     );
@@ -226,7 +226,7 @@ describe("squeal remote list (row 026-10)", () => {
     const { env, worktree } = user();
     track(env, { ...ALWAYS_ON, worktreeId: "a", worktreeRoot: worktree });
     const text = await remote(["list"], env);
-    expect(text.stdout).not.toContain("squeal remote prune");
+    expect(text.stdout).not.toContain("squeal pools prune");
   });
 
   it("exits 1 naming a file it cannot read", async () => {
@@ -239,7 +239,7 @@ describe("squeal remote list (row 026-10)", () => {
   });
 });
 
-describe("squeal remote list of shareable machines (row 026-45, D17.2)", () => {
+describe("squeal pools list of shareable machines (row 026-45, D17.2)", () => {
   const MINUTE = 60_000;
   const lease = {
     worktreeId: "holder" as WorktreeId,
@@ -303,7 +303,7 @@ describe("squeal remote list of shareable machines (row 026-45, D17.2)", () => {
     });
     const text = (await remote(["list"], env)).stdout;
     expect(text).toContain(`${gone} (worktree removed)`);
-    expect(text).not.toContain("squeal remote prune");
+    expect(text).not.toContain("squeal pools prune");
   });
 
   it("names no keep cap when remote.json has no lane of its provider, and an unknown template", async () => {
@@ -316,7 +316,7 @@ describe("squeal remote list of shareable machines (row 026-45, D17.2)", () => {
   });
 });
 
-describe("squeal remote sleep (row 026-10)", () => {
+describe("squeal pools sleep (row 026-10)", () => {
   it("runs the sleep hook of the worktree holding the directory, and marks it sleeping", async () => {
     const u = user();
     track(u.env, { worktreeRoot: u.worktree });
@@ -368,7 +368,7 @@ describe("squeal remote sleep (row 026-10)", () => {
   });
 });
 
-describe("squeal remote sleep through the worktree's daemon (review 0.1.616 B7)", () => {
+describe("squeal pools sleep through the worktree's daemon (review 0.1.616 B7)", () => {
   /** A daemon whose `remote-sleep` settles with `outcome` at its second status ask. */
   const daemon = (outcome: RemoteSleepOutcome | null, asked: DaemonRequest[] = []): RemoteDeps => {
     let polls = 0;
@@ -490,7 +490,7 @@ describe("squeal remote sleep through the worktree's daemon (review 0.1.616 B7)"
   });
 });
 
-describe("squeal remote prune (row 026-10)", () => {
+describe("squeal pools prune (row 026-10)", () => {
   it("--dry-run lists the machines of removed worktrees and releases none", async () => {
     const u = user();
     track(u.env, { ...ALWAYS_ON, worktreeId: "a", worktreeRoot: u.worktree });
@@ -536,7 +536,7 @@ describe("squeal remote prune (row 026-10)", () => {
     expect(out.code).toBe(1);
     expect(out.stdout).toBe("");
     expect(out.stderr).toContain("not released, still tracked: the release hook");
-    expect(out.stderr).toContain("remote.json names no command lane for /nope");
+    expect(out.stderr).toMatch(/(?:pools|remote)\.json names no command lane for \/nope/);
     expect(readMachines(u.env).machines).toHaveLength(2);
   });
 
@@ -614,7 +614,7 @@ describe("squeal remote prune (row 026-10)", () => {
   });
 });
 
-describe("squeal remote usage (row 026-10)", () => {
+describe("squeal pools usage (row 026-10, 026-103)", () => {
   it("exits 2 on an unknown subcommand or flag", async () => {
     const { env } = user();
     for (const args of [
@@ -627,7 +627,7 @@ describe("squeal remote usage (row 026-10)", () => {
       const out = await remote(args, env);
       expect(out.code).toBe(2);
       expect(out.stderr).toContain(
-        "usage: squeal remote list [--json] | sleep [<worktree>] | prune [--dry-run]",
+        "usage: squeal pools list [--json] | sleep [<worktree>] | prune [--dry-run]",
       );
     }
   });
@@ -636,8 +636,75 @@ describe("squeal remote usage (row 026-10)", () => {
     const { env } = user();
     const out = await remote(["--help"], env);
     expect(out.code).toBe(0);
-    expect(out.stdout).toContain("squeal remote list [--json]");
-    expect(out.stdout).toContain("squeal remote prune [--dry-run]");
+    expect(out.stdout).toContain("squeal pools list [--json]");
+    expect(out.stdout).toContain("squeal pools sleep [<worktree>]");
+    expect(out.stdout).toContain("squeal pools prune [--dry-run]");
     expect(out.stdout).not.toContain("squeal remove");
+    expect(out.stdout).not.toContain("squeal remote");
+  });
+
+  it("names pools in the top-level help and hides remote", async () => {
+    let stdout = "";
+    await main(["--help"], { stdout: (t) => (stdout += t), stderr: () => {} });
+    expect(stdout).toContain("squeal pools list [--json]");
+    expect(stdout).not.toMatch(/squeal remote(?![-\w])/);
+  });
+});
+
+describe("squeal remote, the hidden deprecated alias of squeal pools (row 026-103, D30.2)", () => {
+  async function alias(args: readonly string[], env: NodeJS.ProcessEnv) {
+    let stdout = "";
+    let stderr = "";
+    const io: CliIo = {
+      stdout: (t) => {
+        stdout += t;
+      },
+      stderr: (t) => {
+        stderr += t;
+      },
+      cwd: scratch,
+      env,
+    };
+    const code = await main(["remote", ...args], io);
+    return { code, stdout, stderr };
+  }
+
+  it("says it is deprecated on stderr, then gives the pools answer", async () => {
+    const { env } = user();
+    const out = await alias(["list"], env);
+    expect(out).toEqual({
+      code: 0,
+      stdout: `No pools or remote machines tracked (${machinesPath(env)}).\n`,
+      stderr: REMOTE_DEPRECATED,
+    });
+    expect(REMOTE_DEPRECATED).toBe(
+      "squeal remote is deprecated: use squeal pools, which gives the same answer.\n",
+    );
+  });
+
+  it("stays quiet with --json", async () => {
+    const { env } = user();
+    const out = await alias(["list", "--json"], env);
+    expect(out.code).toBe(0);
+    expect(out.stderr).toBe("");
+    expect(JSON.parse(out.stdout)).toMatchObject({ machines: [], slots: [], pools: {} });
+  });
+
+  it("gives the pools usage after the notice", async () => {
+    const { env } = user();
+    const out = await alias(["start"], env);
+    expect(out.code).toBe(2);
+    expect(out.stderr).toBe(
+      `${REMOTE_DEPRECATED}usage: squeal pools list [--json] | sleep [<worktree>] | prune [--dry-run]\n`,
+    );
+  });
+
+  it("has squeal pools' help", async () => {
+    const { env } = user();
+    const out = await alias(["--help"], env);
+    expect(out.code).toBe(0);
+    expect(out.stdout).toContain("squeal pools list [--json]");
+    expect(out.stdout).toContain("squeal pools prune [--dry-run]");
+    expect(out.stdout).not.toContain("squeal remote");
   });
 });

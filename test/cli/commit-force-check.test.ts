@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { PROOF_RETRY, RUN_RETRY } from "../../src/cli/commit-side-listing-words.js";
 import type { CliIo } from "../../src/cli/main.js";
 import { proofWords } from "../../src/cli/proof-side-words.js";
-import { remoteCommand } from "../../src/cli/remote.js";
+import { poolsCommand } from "../../src/cli/remote.js";
 import { listingOutage } from "../../src/cli/remote-outage-text.js";
 import { statusWords } from "../../src/cli/status-at-side-words.js";
 import { daemonFacts } from "../../src/core/commit-side/daemon.js";
@@ -113,9 +113,9 @@ function worktrees() {
   return { store, ordinary, commit, env };
 }
 
-/** The `squeal remote sleep ...` a text names, as the shell splits it. */
+/** The `squeal pools sleep ...` a text names, as the shell splits it. */
 function forceCommand(text: string): string[] {
-  const command = /`(squeal remote sleep[^`]*)`/.exec(text)?.[1];
+  const command = /`(squeal pools sleep[^`]*)`/.exec(text)?.[1];
   if (command === undefined) throw new Error(`no force command in: ${text}`);
   return [...command.matchAll(/'((?:[^']|'\\'')*)'|(\S+)/g)].map(
     (m) => m[2] ?? (m[1] ?? "").replaceAll(`'\\''`, "'"),
@@ -126,8 +126,8 @@ function forceCommand(text: string): string[] {
 async function run(args: readonly string[], env: NodeJS.ProcessEnv, cwd: string) {
   const asked: string[] = [];
   const io: CliIo = { stdout: () => {}, stderr: () => {}, env, cwd };
-  // `squeal remote` is the command; its subcommand and arguments follow.
-  const code = await remoteCommand(args.slice(2), io, {
+  // `squeal pools` is the command; its subcommand and arguments follow.
+  const code = await poolsCommand(args.slice(2), io, {
     ask: async (root: AbsolutePath, _request: DaemonRequest) => {
       asked.push(root);
       return null;
@@ -160,13 +160,13 @@ describe("a commit daemon's force command targets its own worktree (review 0.1.6
       own: "own" as WorktreeId,
     });
     const text = state.state === "not determined" ? state.reason : "";
-    expect(text).toContain(`\`squeal remote sleep '${w.commit}'\``);
+    expect(text).toContain(`\`squeal pools sleep '${w.commit}'\``);
     expect(text).toContain(
       `its disk is measured again at the first run or wait from ${new Date(CHECK).toISOString()}`,
     );
     expect(text.endsWith(RUN_RETRY)).toBe(true);
     const args = forceCommand(text);
-    expect(args).toEqual(["squeal", "remote", "sleep", w.commit]);
+    expect(args).toEqual(["squeal", "pools", "sleep", w.commit]);
     const { code, asked } = await run(args, w.env, join(w.ordinary, "src"));
     expect(code).toBe(0);
     expect(asked).toEqual([w.commit]);
@@ -185,7 +185,7 @@ describe("a commit daemon's force command targets its own worktree (review 0.1.6
       commit: "0123abcde",
     });
     const text = side.end.end === "unknown" ? side.end.reason : "";
-    expect(text).toContain(`\`squeal remote sleep '${w.commit}'\``);
+    expect(text).toContain(`\`squeal pools sleep '${w.commit}'\``);
     expect(text.endsWith(PROOF_RETRY)).toBe(true);
   });
 });

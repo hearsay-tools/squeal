@@ -156,7 +156,7 @@ describe("squeal retry names a recorded remote outage that keeps the listing (ro
       stdout:
         `Not listed yet: ${NEW} has no key because remote cmd:lan-1 refused (${disk}); ` +
         'nothing runs here in its place (whenLost "not-run"); ' +
-        `its disk is measured again at the first run or wait from ${iso}, or at once by a wait after \`squeal remote sleep\`, so it has nothing to retry; ` +
+        `its disk is measured again at the first run or wait from ${iso}, or at once by a wait after \`squeal pools sleep\`, so it has nothing to retry; ` +
         `once a check finds the disk healthy, \`squeal status --wait 60000 ${NEW}\` waits for the listing and the result.\n`,
     });
     expect(out.stdout).not.toContain("not known");

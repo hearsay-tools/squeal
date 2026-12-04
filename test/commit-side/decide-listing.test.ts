@@ -187,10 +187,10 @@ const rows: readonly Row[] = [
     },
     status: {
       state: "not determined",
-      reason: `its commit daemon at ${AT}: tests not listed: remote cmd:lan-1 refused since 2026-11-30T10:00:00Z (slow disk); nothing runs here in its place (whenLost "not-run"); its disk is measured again at the first run or wait from 2026-11-30T10:05:00Z, or at once by the next call after \`squeal remote sleep /tmp/commit-wt\`; run the same squeal status --at --run again to wake it`,
+      reason: `its commit daemon at ${AT}: tests not listed: remote cmd:lan-1 refused since 2026-11-30T10:00:00Z (slow disk); nothing runs here in its place (whenLost "not-run"); its disk is measured again at the first run or wait from 2026-11-30T10:05:00Z, or at once by the next call after \`squeal pools sleep /tmp/commit-wt\`; run the same squeal status --at --run again to wake it`,
     },
     proof: unknownProof(
-      `its commit daemon at ${AT}: tests not listed: remote cmd:lan-1 refused since 2026-11-30T10:00:00Z (slow disk); nothing runs here in its place (whenLost "not-run"); its disk is measured again at the first run or wait from 2026-11-30T10:05:00Z, or at once by the next call after \`squeal remote sleep /tmp/commit-wt\`; run the same squeal proof again to wake it`,
+      `its commit daemon at ${AT}: tests not listed: remote cmd:lan-1 refused since 2026-11-30T10:00:00Z (slow disk); nothing runs here in its place (whenLost "not-run"); its disk is measured again at the first run or wait from 2026-11-30T10:05:00Z, or at once by the next call after \`squeal pools sleep /tmp/commit-wt\`; run the same squeal proof again to wake it`,
     ),
   },
   {

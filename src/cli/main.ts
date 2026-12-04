@@ -25,7 +25,7 @@ import { piStatusLine } from "./pi/status.js";
 import { parseProof, proofCommand } from "./proof.js";
 import { psCommand } from "./ps.js";
 import { impactCommand, reachCommand } from "./reach.js";
-import { remoteCommand } from "./remote.js";
+import { poolsCommand, remoteAliasCommand } from "./remote.js";
 import { remoteTunnelCommand } from "./remote-tunnel.js";
 import { removeCommand } from "./remove.js";
 import { retryCommand } from "./retry.js";
@@ -363,14 +363,15 @@ Usage:
                                 records and queues each edit; the queued work runs when
                                 the command exits, after --max (default 3h), or when
                                 start ends the hold; exits with the command's code
-  squeal remote list [--json]   The remote machines the remote lanes acquired: id,
+  squeal pools list [--json]    The pools of pools.json with their leases, and the
+                                remote machines the remote lanes acquired: id,
                                 provider, status, worktree (and whether it still
                                 exists), last use
-  squeal remote sleep [<worktree>]
+  squeal pools sleep [<worktree>]
                                 Ask the provider to sleep this worktree's remote machine
                                 now; a running daemon's lane wakes it at its next
                                 remote run
-  squeal remote prune [--dry-run]
+  squeal pools prune [--dry-run]
                                 Release every tracked remote machine whose worktree is
                                 gone, so a cloud machine stops costing; --dry-run only
                                 lists them
@@ -460,8 +461,10 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   stop: stopCommand,
   hold: holdCommand,
   remove: removeCommand,
-  // Spec 026 D12 (row 026-10).
-  remote: remoteCommand,
+  // Spec 026 D12 (row 026-10), renamed by D30.2 (row 026-103).
+  pools: poolsCommand,
+  // Spec 026 D30.2 (row 026-103): hidden, deprecated; `squeal pools`' help.
+  remote: remoteAliasCommand,
   update: updateCommand,
   "codex-runtime": codexRuntimeCommand,
   "runner-host": runnerHostCommand,
@@ -472,7 +475,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 };
 
 /** Hidden commands whose help is another command's (row 015-128). */
-const HELP_OF: Readonly<Record<string, string>> = { reach: "impact" };
+const HELP_OF: Readonly<Record<string, string>> = { reach: "impact", remote: "pools" };
 
 /** Usage beyond the command's lines in `HELP`: the setup choices `HELP` only names. */
 const MORE_USAGE: Readonly<Record<string, string>> = { setup: SETUP_USAGE };

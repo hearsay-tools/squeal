@@ -80,7 +80,7 @@ describe("an unlisted selection under a refused or lost remote (row 026-59, #330
     expect(err).toContain(`${unknown}\n`);
     expect(text).toContain(
       `Remote: remote cmd:lan-1 refused (${DISK}); nothing runs here in its place (whenLost "not-run"); ` +
-        `its disk is measured again at the first run or wait from ${CHECK_ISO}, or at once by a wait after \`squeal remote sleep\`; ` +
+        `its disk is measured again at the first run or wait from ${CHECK_ISO}, or at once by a wait after \`squeal pools sleep\`; ` +
         `once a check finds the disk healthy, \`squeal status --wait 60000 ${SOURCE}\` waits for the listing and the result.`,
     );
     expect(text).not.toContain("no test file yet");
@@ -188,6 +188,6 @@ describe("a refused disk's next check in the outage texts (row 026-59)", () => {
     });
     expect(always?.nextCheck).toEqual({ at: CHECK_ISO, force: false });
     if (always === null) throw new Error("no outage");
-    expect(heldRunText({ outage: always, now: null })).not.toContain("remote sleep");
+    expect(heldRunText({ outage: always, now: null })).not.toContain("pools sleep");
   });
 });
