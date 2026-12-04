@@ -15,6 +15,7 @@ export function formatPlan(plan: SetupPlan): string {
     ...runnerLines(plan.runners),
     ...checksLines(plan.checks ?? []),
     ...lintLines(plan.lint),
+    ...containerLines(plan),
   );
   const config = plan.config;
   lines.push(
@@ -183,8 +184,24 @@ function lintLines(lint: LintFact | undefined): string[] {
     const installed = configs === "" ? "installed (no config)" : "installed";
     return `${d.tool} ${d.installed ? installed : "not installed"}${configs}`;
   });
-  const state = lint.enabled ? `on for ${lint.configuredTools.join(", ") || "no tool"}` : "off";
+  // Row 005-152: the configured tools installed run; the others are named not installed below.
+  const installed = lint.configuredTools.filter(
+    (tool) => lint.detected.find((d) => d.tool === tool)?.installed === true,
+  );
+  const tools = installed.length > 0 ? installed : lint.configuredTools;
+  const state = lint.enabled ? `on for ${tools.join(", ") || "no tool"}` : "off";
   return [`Lint: ${state}; ${found.join("; ")}`];
+}
+
+/** Row 005-152: each declared container target and whether this machine allows it; none, no line. */
+function containerLines(plan: SetupPlan): string[] {
+  const containers = plan.containers ?? [];
+  if (containers.length === 0) return [];
+  const where = plan.containerConsentPath ?? "containers.json";
+  const text = containers.map(
+    (c) => `${c.name} (image ${c.image}, ${c.consented ? "allowed" : `not allowed in ${where}`})`,
+  );
+  return [`Containers: ${text.join(", ")}`];
 }
 
 /**

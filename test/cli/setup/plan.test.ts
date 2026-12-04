@@ -400,3 +400,74 @@ describe("row 005-150: a linter installed without a config", () => {
     );
   });
 });
+
+describe("row 005-152: installed linters and container readiness in the plan", () => {
+  const install = (root: string, tool: string) => {
+    mkdirSync(join(root, "node_modules", tool), { recursive: true });
+    writeFileSync(join(root, "node_modules", tool, "package.json"), json({ name: tool }));
+  };
+
+  it("names only the configured linters installed as on, the rest not installed", async () => {
+    const root = squealShaped({
+      "squeal.config.json": json({ lint: { enabled: true, tools: ["eslint", "oxlint"] } }),
+      "eslint.config.mjs": "export default [];\n",
+    });
+    install(root, "eslint");
+    const { io, out } = capture(root);
+    expect(await main(["setup", "--plan"], io)).toBe(0);
+    expect(out.stdout).toContain(
+      "Lint: on for eslint; eslint installed, config eslint.config.mjs; oxlint not installed\n",
+    );
+  });
+
+  it("names the configured linters when none is installed", async () => {
+    const root = squealShaped({
+      "squeal.config.json": json({ lint: { enabled: true, tools: ["eslint", "oxlint"] } }),
+    });
+    const { io, out } = capture(root);
+    expect(await main(["setup", "--plan"], io)).toBe(0);
+    expect(out.stdout).toContain("Lint: on for eslint, oxlint; eslint not installed;");
+  });
+
+  it("lists each declared container target and whether this machine allows it", async () => {
+    const root = squealShaped({
+      "squeal.config.json": json({
+        containers: {
+          backend: { image: "saas/backend", network: "{composeProject}_default" },
+          workers: { image: "saas/workers" },
+        },
+        slow: { include: ["test/e2e/**"] },
+      }),
+    });
+    const env = harnessEnv();
+    const consent = join(env.HOME as string, ".config", "squeal", "containers.json");
+    mkdirSync(join(consent, ".."), { recursive: true });
+    writeFileSync(consent, json({ allow: { [root]: { enabled: true, targets: ["workers"] } } }));
+    const plan = await planJson(root, env);
+    expect(plan.containers).toEqual([
+      {
+        name: "backend",
+        image: "saas/backend",
+        network: "{composeProject}_default",
+        consented: false,
+      },
+      { name: "workers", image: "saas/workers", consented: true },
+    ]);
+    const { io, out } = capture(root, env);
+    const code = await main(["setup", "--check"], io);
+    expect(out.stdout.split("Outdated:")[1] ?? "").toBe("");
+    expect(code).toBe(0);
+    expect(out.stdout).toMatch(
+      /\nLint: off;[^\n]*\nContainers: backend \(image saas\/backend, not allowed in ~\/\.config\/squeal\/containers\.json\), workers \(image saas\/workers, allowed\)\n/,
+    );
+  });
+
+  it("prints no containers line and lists none without declared targets", async () => {
+    const root = squealShaped();
+    const plan = await planJson(root);
+    expect(plan.containers).toEqual([]);
+    const { io, out } = capture(root);
+    expect(await main(["setup", "--plan"], io)).toBe(0);
+    expect(out.stdout).not.toContain("Containers:");
+  });
+});
