@@ -1,11 +1,19 @@
+import { homedir } from "node:os";
 import { posix } from "node:path";
 import { POLICY_FILE } from "../../core/daemon/policy.js";
 import { vitestBelowRoot, vitestDetected } from "../../core/daemon/runner.js";
+import { resolveCommonDir } from "../../core/fs/git-layout.js";
 import { isRecord } from "../../core/fs/json.js";
+import {
+  containerConsentFor,
+  isTargetConsented,
+  loadContainerConsent,
+} from "../../core/runner-host/container/consent.js";
+import type { AbsolutePath } from "../../core/types/common.js";
 import type { NodeTestProject, Policy } from "../../core/types/policy.js";
 import { type NodeTestSeed, seedNodeTest } from "../node-test-seed.js";
 import type { JestRunners } from "./jest.js";
-import type { NodeTestLeftOut, PytestOverlap, Runners, Warmup } from "./plan.js";
+import type { NodeTestLeftOut, PlanContainer, PytestOverlap, Runners, Warmup } from "./plan.js";
 import type { PytestRunner } from "./pytest.js";
 import type { RepoFacts } from "./repo.js";
 import { projectFiles } from "./test-globs.js";
@@ -187,4 +195,33 @@ export function warmupOf(
     paths: paths + jest,
     withoutCurrentResult: runs,
   };
+}
+
+/**
+ * Row 005-152: each declared `containers` target and whether this machine's
+ * `containers.json` allows it (spec 027 D4), with that file's path, `~` for
+ * the home folder. A file read only: Docker is never started.
+ */
+export function planContainers(
+  root: AbsolutePath,
+  policy: Policy,
+  env: Readonly<Record<string, string | undefined>>,
+): { readonly containers: readonly PlanContainer[]; readonly consentPath: string } {
+  const settings = loadContainerConsent(env as NodeJS.ProcessEnv);
+  const names = Object.keys(policy.containers).sort();
+  const found =
+    names.length === 0 ? null : containerConsentFor(settings, root, resolveCommonDir(root) ?? root);
+  const containers = names.map((name) => {
+    const target = policy.containers[name];
+    return {
+      name,
+      image: target?.image ?? "",
+      ...(target?.network === undefined ? {} : { network: target.network }),
+      consented: isTargetConsented(found?.consent, name),
+    };
+  });
+  const home = env.HOME !== undefined && env.HOME !== "" ? env.HOME : homedir();
+  const path = settings.path;
+  const consentPath = path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+  return { containers, consentPath };
 }
