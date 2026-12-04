@@ -247,10 +247,8 @@ describe("squeal pools prune and sleep with slots (row 026-53, D23.3)", () => {
     expect(out.stdout).toContain(
       "removed lease slot 1 of pool local of worktree /w/b, whose lease expired (recorded in far mnt:[1])\n",
     );
-    expect(out.stdout).toContain(`kept cmd:lost (command) of worktree ${u.worktree}: orphaned: `);
-    // W1 (row 026-102) renames prune.ts's text to pools.json; tightened at integration.
-    expect(out.stdout).toMatch(
-      /orphaned: (?:pools|remote)\.json has no pool "vanished" of its provider\n/,
+    expect(out.stdout).toContain(
+      `kept cmd:lost (command) of worktree ${u.worktree}: orphaned: pools.json has no pool "vanished" of its provider\n`,
     );
     expect(readMachines(u.env).machines.map((m) => m.id)).toEqual([
       "slot:local:0",

@@ -536,7 +536,7 @@ describe("squeal pools prune (row 026-10)", () => {
     expect(out.code).toBe(1);
     expect(out.stdout).toBe("");
     expect(out.stderr).toContain("not released, still tracked: the release hook");
-    expect(out.stderr).toMatch(/(?:pools|remote)\.json names no command lane for \/nope/);
+    expect(out.stderr).toContain("pools.json names no command lane for /nope");
     expect(readMachines(u.env).machines).toHaveLength(2);
   });
 
