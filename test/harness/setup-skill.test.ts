@@ -171,6 +171,28 @@ describe("the setup skill", () => {
     expect(body).toContain("`~/.config/squeal/containers.json`");
   });
 
+  // Row 005-157, from the blind saas-boilerplate trial on 0.1.747: a DB bootstrap in a
+  // test wrapper script, a Compose project name only in `.env.test`, a broad `COPY`, a
+  // Stripe mock in `depends_on` that `docker run` never starts, and `lint:css` in `lint`.
+  it("inspects wrapper scripts, env files, broad COPYs, every depends_on service and lint scripts", () => {
+    for (const source of [
+      "`project.json` targets",
+      "test wrapper scripts",
+      "pre-test DB bootstraps",
+    ]) {
+      expect(body).toContain(source);
+    }
+    expect(body).toContain("`docker compose --env-file <file> config --images` without `.env`");
+    expect(body).toContain(
+      'list a broad `COPY`\'s sources in `dockerfileInputs` or take `keyMode: "image-id"`',
+    );
+    expect(body).toContain("every `depends_on` service, mocks too: `docker run` starts none");
+    expect(body).toContain("lint scripts (extra tools like `lint:css` stay gates)");
+    expect(body).toContain(
+      "name its env file, every `depends_on` service, pre-build steps and one-time DB bootstraps",
+    );
+  });
+
   it("keeps every check Squeal does not run in the instruction files", () => {
     for (const gate of ["type-check", "stylelint", "ruff/black", "migrations", "build"]) {
       expect(body).toContain(gate);
