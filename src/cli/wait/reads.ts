@@ -3,7 +3,7 @@ import { readPolicy } from "../../core/daemon/policy.js";
 import { resolveCommonDir, worktreeIdFor } from "../../core/fs/git-layout.js";
 import { readReleased } from "../../core/lint/pass/commit-entry.js";
 import { waitsToLint } from "../../core/lint/pass/commit-news.js";
-import { heldBy, lintGroupOf } from "../../core/lint/pass/moment.js";
+import { heldBy, lintGroupTools } from "../../core/lint/pass/moment.js";
 import { lintScope } from "../../core/lint/pass/records.js";
 import type { LintStore } from "../../core/lint/store/types.js";
 import { type LintStoreSource, lintStoreSource } from "../../core/lint/surface/source.js";
@@ -260,7 +260,7 @@ function lintRead(
   const commonDir = resolveCommonDir(root);
   if (!policy.lint.enabled || commonDir === null) return { counts: "off" };
   const id = worktreeIdFor(root);
-  const tools = policy.lint.tools.filter((tool) => lintGroupOf(policy, tool)?.name === group);
+  const tools = lintGroupTools(policy, group);
   const { busyTimeoutMs, final } = readBound(deadline, now);
   const started = Date.now();
   let access: ReturnType<LintStoreSource["open"]> = null;

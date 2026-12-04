@@ -1,4 +1,4 @@
-import { groupOf } from "../../daemon/check-groups.js";
+import { groupOf, namedGroup } from "../../daemon/check-groups.js";
 import { groupView } from "../../scheduler/slow.js";
 import type { CheckMoment, ResolvedGroup } from "../../types/check-groups.js";
 import type { LintTool } from "../../types/lint.js";
@@ -28,6 +28,18 @@ export interface HeldBy {
 /** The lint group that owns `tool`'s checks: the first that selects it (D1); `null` with none. */
 export function lintGroupOf(policy: Policy, tool: LintTool): ResolvedGroup | null {
   return groupOf(groupView(policy).groups, { kind: "lint", tool, path: "" });
+}
+
+/**
+ * The tools whose checks `squeal run <group>` lints: those lint group
+ * `group` owns; for the implicit `lint` check (row 017-40, `namedGroup`),
+ * those no declared lint group owns. None for a group that is no lint group.
+ */
+export function lintGroupTools(policy: Policy, group: string): LintTool[] {
+  const named = namedGroup(policy, groupView(policy).groups, group);
+  if (named?.select.kind !== "lint") return [];
+  if (named.index === null) return [...(named.select.tools ?? [])];
+  return policy.lint.tools.filter((tool) => lintGroupOf(policy, tool)?.name === group);
 }
 
 /** The lint group that holds `tool`'s checks for its moment; `null` at `edit` or with none. */

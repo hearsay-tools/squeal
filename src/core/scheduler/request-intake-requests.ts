@@ -1,3 +1,4 @@
+import { namedGroup } from "../daemon/check-groups.js";
 import type { RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
@@ -115,7 +116,9 @@ export function groupRequest(
   passes: FeedPasses | undefined,
   paths?: readonly RelativePath[],
 ): Request<SlowSuiteRequest | null> {
-  const known = (policy: Policy) => groupView(policy).groups.some((g) => g.name === group);
+  const named = (policy: Policy) => namedGroup(policy, groupView(policy).groups, group);
+  // Row 017-40 (coordinator 4cd06d61, request 1c6ccce6): `lint` names the implicit lint check too.
+  const known = (policy: Policy) => named(policy) !== null;
   /** Row 011-325: the group's files, queued, current or not, are its covered files. */
   const groupFiles = (policy: Policy, ledger: Ledger) => {
     const view = groupView(policy);
@@ -151,7 +154,7 @@ export function groupRequest(
           "(D3); it covers no test file and wakes no lane; while an install is awaited the " +
           "stage answers",
         release: (context, ledger) => {
-          const resolved = groupView(context.policy).groups.find((g) => g.name === group);
+          const resolved = named(context.policy);
           if (resolved?.select.kind !== "lint") return null;
           return {
             answer: {

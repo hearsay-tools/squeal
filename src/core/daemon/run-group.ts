@@ -21,6 +21,7 @@ import type {
   RefinementStage,
   Scheduler,
 } from "../types/scheduler.js";
+import { namedGroup } from "./check-groups.js";
 import { requestDaemon } from "./client.js";
 import type { SlowSuiteRequested } from "./run-slow.js";
 
@@ -164,7 +165,7 @@ export async function requestGroup(
 
 /** Whether `group` is a lint group of `policy`, the daemon's in force. */
 function lintGroup(policy: Policy, group: string): boolean {
-  return groupView(policy).groups.some((g) => g.name === group && g.select.kind === "lint");
+  return namedGroup(policy, groupView(policy).groups, group)?.select.kind === "lint";
 }
 
 /**

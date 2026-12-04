@@ -154,6 +154,52 @@ export function groupOf(groups: readonly ResolvedGroup[], check: GroupCheck): Re
   return groups.find((group) => selects(group.select, check)) ?? null;
 }
 
+/** Row 017-40: the name of the implicit lint check, the tools no declared lint group owns. */
+export const IMPLICIT_LINT_GROUP = "lint";
+
+/**
+ * Row 017-40 (the human, 2026-12-04, option A): the group `squeal run
+ * <name>` runs. A group of `groups` (the policy's, `resolveGroups`) by its
+ * name; else, for `lint`, the implicit lint check: the tools in
+ * `lint.tools` no declared lint group owns, at `edit`, as `squeal checks`
+ * lists it. `null` for a name neither gives, and for `lint` while lint is
+ * off or every tool has a declared group. A declared group named `lint`
+ * keeps its meaning. The implicit group stays out of `groups`, so it owns
+ * no check: lint keeps its own moments (D2).
+ */
+export function namedGroup(
+  policy: Policy,
+  groups: readonly ResolvedGroup[],
+  name: string,
+): ResolvedGroup | null {
+  const declared = groups.find((group) => group.name === name);
+  if (declared !== undefined) return declared;
+  if (name !== IMPLICIT_LINT_GROUP) return null;
+  const tools = implicitLintTools(policy, groups);
+  if (tools.length === 0) return null;
+  return {
+    name,
+    index: null,
+    at: "edit",
+    stopRequires: false,
+    after: [],
+    quietMs: 0,
+    limits: NO_LIMITS,
+    select: { kind: "lint", tools },
+  };
+}
+
+/** Row 017-40: the tools of `lint.tools` no lint group of `groups` owns; none while lint is off. */
+export function implicitLintTools(
+  policy: Policy,
+  groups: readonly ResolvedGroup[],
+): Policy["lint"]["tools"] {
+  if (!policy.lint.enabled) return [];
+  return policy.lint.tools.filter(
+    (tool) => groupOf(groups, { kind: "lint", tool, path: "" }) === null,
+  );
+}
+
 /** Whether `selector` picks `check`, whoever owns it. */
 export function selects(selector: GroupSelector, check: GroupCheck): boolean {
   switch (selector.kind) {

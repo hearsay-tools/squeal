@@ -5,7 +5,7 @@ import type { Policy } from "../../types/policy.js";
 import type { LintMetaRepo, LintStore } from "../store/types.js";
 import { openForReading, readOrNull, withLint } from "../surface/source.js";
 import { committedNews, waitsToLint } from "./commit-news.js";
-import { heldBy, lintGroupOf, markHeld, pauseReleases } from "./moment.js";
+import { heldBy, lintGroupOf, lintGroupTools, markHeld, pauseReleases } from "./moment.js";
 import {
   forgetCommitted,
   lintScope,
@@ -173,7 +173,7 @@ export function releaseLintGroup(
   paths?: readonly RelativePath[],
 ): number {
   const { lint } = policy;
-  const tools = lint.tools.filter((tool) => lintGroupOf(policy, tool)?.name === group);
+  const tools = lintGroupTools(policy, group);
   const source = {
     policy: () => (lint.enabled ? lint : null),
     open: () => openForReading(commonDir, lint),
