@@ -113,7 +113,7 @@ describe("the daemon's remote lane (rows 021-13, 021-14)", () => {
     const { adapter, notes } = lane({ repositories: { "/x": { target: "-bad" } } });
     expect(adapter).toBe(vitest);
     expect(notes[0]?.[0]).toBe(REMOTE_SETTINGS_TOPIC);
-    expect(notes[0]?.[1]).toMatch(/remote\.json: "repositories\[\/x\]" "target" must be/);
+    expect(notes[0]?.[1]).toMatch(/pools\.json: "repositories\[\/x\]" "target" must be/);
   });
 
   it("wraps the runner when named and allowed, and names the target and why it cannot reach it", async () => {
