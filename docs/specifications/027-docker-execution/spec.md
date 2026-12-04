@@ -117,7 +117,7 @@ Container execution is governed by two separate files so a cloned repository can
    }
    ```
    - `image`: local image tag/name to launch (checked with `docker image inspect`, never built or pulled).
-   - `network`: Docker network name (or `"compose:<project>"` / `"none"`). May use `{composeProject}` resolved from the user-local binding.
+   - `network`: Docker network name (or `"compose:<project>"` / `"none"`). May use `{composeProject}` resolved from the user-local binding. `image` may use it too (amended 2026-12-04, row 027-08); unset, the target is refused with a note and no `docker` command runs.
    - `keyMode`: `"build-content"` (default, decided 2026-11-26) or `"image-id"` (opt-in strict local image pinning) (D7).
    - `dockerfileInputs`: repo-relative paths hashed into the environment key under `"build-content"` (and optional audit metadata under `"image-id"`).
    - `dependencyServices`: optional Compose service names whose running container image IDs are inspected and folded into the key when available.
@@ -136,7 +136,7 @@ Container execution is governed by two separate files so a cloned repository can
      }
    }
    ```
-   - Without an explicit matching `enabled: true` entry in `~/.config/squeal/containers.json`, Squeal **never** executes any `docker` command for a container-configured project: its files stay `unknown` with one actionable note explaining that container mode needs local opt-in via `squeal setup` (which warns clearly that Docker socket access is root-equivalent on the host).
+   - Without an explicit matching `enabled: true` entry in `~/.config/squeal/containers.json`, Squeal **never** executes any `docker` command for a container-configured project: its files stay `unknown` with one actionable note explaining that container mode needs local opt-in via `squeal setup --allow-container <target>` (amended 2026-12-04, the human, row 027-08, option A; the setup helpers had no caller before), which states that Docker socket access is root-equivalent on the host. The setup skill asks the user before running it. It goes alone, refuses a target `squeal.config.json` does not declare (own keys only), takes `--compose-project <name>` for a target that names `{composeProject}`, keeps every other entry of `containers.json`, and keys a new entry by this worktree's canonical root (an existing root or origin entry is extended). Concurrent runs are not serialized (review 0.1.753 S1, plausible, open).
 3. **Forbidden Docker operations (hard invariants):**
    - Squeal **never** calls `docker build`, `docker pull`, `docker compose up`, `docker compose down`, `docker compose run`, or `docker run --privileged`.
    - Squeal **never** uses `-v` (always `--mount type=bind,source=...,target=...`, which fails closed instead of creating root-owned directories on the host).
