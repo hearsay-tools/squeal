@@ -214,8 +214,8 @@ export type CodexTrust = (
 ) & { readonly command: string };
 
 export interface Warmup {
-  /** `store` when a daemon listed the test files; else counted from the tracked files. */
-  readonly source: "store" | "config-text" | "default";
+  /** `store` when a daemon listed the test files, `vitest` when Vitest did (row 005-145); else counted from the tracked files. */
+  readonly source: "store" | "vitest" | "config-text" | "default";
   /** One per project and test file, as the daemon runs them (row 005-80). */
   readonly testFiles: number;
   /** The distinct test-file paths among them (row 005-80). Absent from older plans. */
