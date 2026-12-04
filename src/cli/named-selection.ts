@@ -123,7 +123,7 @@ export function selectNamedFiles(
   paths: readonly string[],
   readers?: ReadonlyMap<RelativePath, readonly TestFileRef[]>,
   stored: StoredClosures = new StoredClosures(),
-  env: NodeJS.ProcessEnv = process.env,
+  env?: NodeJS.ProcessEnv,
 ): NamedSelection {
   const rows = store.testFileKeys.list(worktreeId);
   const readersOf = (rel: RelativePath): TestFileKeyRecord[] => {
@@ -147,22 +147,14 @@ export function selectNamedFiles(
   let policy: Policy | undefined;
   // Row 023-26: the listing not done, whose paths that select nothing get no hint from it.
   const listing = listingOf(store, worktreeId, rows);
-  const notRun = (rel: RelativePath) => {
+  const readOnce = (): Policy => {
     policy ??= readPolicy(root);
-    return notRunTestFile(store, worktreeId, root, rel, rows, policy);
+    return policy;
   };
-  // Row 005-156: a file of a container project its target keeps unlisted names that project.
-  const withContainer = (one: NamedPath, rel: RelativePath | null): NamedPath => {
-    if (one.kind !== "not-run" || rel === null) return one;
-    policy ??= readPolicy(root);
-    const container = blockedContainerForPath(root, rel, policy, env);
-    return container === null ? one : { ...one, container };
-  };
+  const notRun = (rel: RelativePath) => notRunTestFile(store, worktreeId, root, rel, rows, readOnce());
   // Row 011-443 (gh-142): a new test file the daemon has not listed selects no reader of it.
-  const unlistedTest = (rel: RelativePath) => {
-    policy ??= readPolicy(root);
-    return unlistedTestFile(store, worktreeId, root, rel, rows, policy);
-  };
+  const unlistedTest = (rel: RelativePath) =>
+    unlistedTestFile(store, worktreeId, root, rel, rows, readOnce());
   for (const path of paths) {
     const folder = folderPath(root, cwd, path);
     if (folder !== null) {
@@ -182,7 +174,7 @@ export function selectNamedFiles(
     if (hits.length === 0) unmatched.push(unmatchedOf(root, cwd, path, rel, listing ? null : rows));
     for (const row of hits) selected.set(testFileId(row.testFile), row.testFile);
     const kind = kindOf(own.length > 0, rel !== null && notRun(rel), hits.length > 0);
-    named.push(withContainer({ path: rel ?? path, kind, selects: hits.length }, rel));
+    named.push(withContainer({ path: rel ?? path, kind, selects: hits.length }, rel, root, readOnce, env));
   }
   const resolved = unmatched.map((p) => p.resolved);
   const found = listing ?? newPaths(store, worktreeId, root, unmatched);
@@ -203,6 +195,19 @@ function kindOf(listed: boolean, notRun: boolean, selects: boolean): NamedPath["
   if (listed) return "test-file";
   if (notRun) return "not-run";
   return selects ? "source" : "unmatched";
+}
+
+/** Row 005-156: a `not-run` file of an unlisted container project names that project. */
+function withContainer(
+  one: NamedPath,
+  rel: RelativePath | null,
+  root: AbsolutePath,
+  readOnce: () => Policy,
+  env?: NodeJS.ProcessEnv,
+): NamedPath {
+  if (one.kind !== "not-run" || rel === null) return one;
+  const container = blockedContainerForPath(root, rel, readOnce(), env ?? process.env);
+  return container === null ? one : { ...one, container };
 }
 
 /** Row 011-443: `unlisted` with the paths of `unmatched` a revision not listed yet adds. */

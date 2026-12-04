@@ -224,9 +224,11 @@ function unlistedContainers(
   const files = new Set<string>();
   const targets = new Set<string>();
   for (const project of containers) {
-    const missing = projectFiles(facts, project).filter((file) => !known.has(file));
-    for (const file of missing) files.add(file);
-    if (missing.length > 0) targets.add(project.container);
+    const own = projectFiles(facts, project);
+    // A project whose container already listed any of its files is listed, not blocked.
+    if (own.length === 0 || own.some((file) => known.has(file))) continue;
+    for (const file of own) files.add(file);
+    targets.add(project.container);
   }
   if (files.size === 0) return {};
   return { unlistedContainerFiles: files.size, unlistedContainers: [...targets].sort() };
