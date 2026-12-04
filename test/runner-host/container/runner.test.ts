@@ -215,7 +215,9 @@ describe("a consented container project (D5, D6)", () => {
     await createContainerRunner(refused.options);
     expect(unset.calls).toEqual([]);
     expect(refused.states).toEqual(["unconsented"]);
-    expect(refused.notes.join("\n")).toContain('image "{composeProject}-backend" needs "composeProject"');
+    expect(refused.notes.join("\n")).toContain(
+      'image "{composeProject}-backend" needs "composeProject"',
+    );
   });
 
   it("refuses a missing image without building or pulling it", async () => {

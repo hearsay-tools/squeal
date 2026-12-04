@@ -226,7 +226,9 @@ describe("resolveContainerImage (row 027-08)", () => {
   it("refuses {composeProject} when the consent sets none", () => {
     for (const consent of [null, {}]) {
       expect(resolveContainerImage({ image: "{composeProject}-backend" }, consent)).toEqual({
-        problem: expect.stringMatching(/^image "\{composeProject\}-backend" needs "composeProject"/),
+        problem: expect.stringMatching(
+          /^image "\{composeProject\}-backend" needs "composeProject"/,
+        ),
       });
     }
   });
