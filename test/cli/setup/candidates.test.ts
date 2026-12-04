@@ -112,6 +112,55 @@ describe("cezarion's shape", () => {
   });
 });
 
+// 005 D3 as amended 2026-12-04, 019 D1: a `checks` group already says when its files run.
+describe("test files a checks group owns", () => {
+  const BROWSER = { name: "browser", runner: "vitest", at: "manual" } as const;
+
+  it("are no slow candidates, and --check asks for no slow key or exclude", async () => {
+    const root = squealShaped({
+      "squeal.config.json": json({
+        checks: [{ ...BROWSER, tests: ["test/e2e/*.test.ts"], limits: { maxParallel: 1 } }],
+        inputs: { "test/e2e/*.test.ts": ["plugins/claude-code/**", "plugins/codex/**"] },
+      }),
+    });
+    const facts = await plan(root);
+    expect(facts.slow.groups).toEqual([]);
+    expect(facts.config.missingKeys).not.toContain("slow");
+    expect(facts.config.missingKeys).not.toContain("vitest.exclude");
+    const { io, out } = capture(root);
+    await main(["setup", "--check"], io);
+    expect(out.stdout).not.toContain('has no "slow" key');
+    expect(out.stdout).not.toContain('has no "vitest.exclude" key');
+  });
+
+  it("leave the files its tests globs do not match as candidates", async () => {
+    const root = squealShaped({
+      "squeal.config.json": json({
+        checks: [{ ...BROWSER, tests: ["test/e2e/shipped-*.test.ts"] }],
+      }),
+    });
+    const { slow } = await plan(root);
+    expect(slow.groups.map((g) => g.files)).toEqual([["test/e2e/plugin-copy.test.ts"]]);
+  });
+
+  it("a node:test group owns its project's files; a Vitest project without tests globs owns none", async () => {
+    const nodeTest = [
+      { name: "test:package", cwd: "packages/cezar", include: ["test/e2e/*.test.ts"] },
+    ];
+    const owned = cezarionShaped({
+      "squeal.config.json": json({
+        nodeTest,
+        checks: [{ name: "package", runner: "nodeTest", project: "test:package", at: "stop" }],
+      }),
+    });
+    expect((await plan(owned)).slow.groups).toEqual([]);
+    const unknown = squealShaped({
+      "squeal.config.json": json({ checks: [{ ...BROWSER, project: "e2e" }] }),
+    });
+    expect((await plan(unknown)).slow.groups.map((g) => g.dir)).toEqual(["test/e2e"]);
+  });
+});
+
 describe("the setup wizard asks no input question (004-81)", () => {
   it.each([
     ["this repository's shape", squealShaped],

@@ -1,7 +1,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { slowCandidates } from "../../../src/cli/setup/candidates.js";
 import { buildPlan } from "../../../src/cli/setup/plan.js";
+import { type RepoFacts, readRepoFacts } from "../../../src/cli/setup/repo.js";
+import { loadPolicy } from "../../../src/core/daemon/policy.js";
+import type { AbsolutePath } from "../../../src/core/types/common.js";
 import { cezarionShaped, cleanupFixtures, harnessEnv, json, squealShaped } from "./fixture.js";
 
 /*
@@ -70,7 +74,8 @@ describe("the plan's exclude candidates", () => {
     expect((await plan(root)).slow.groups[0]?.exclude).toBeNull();
   });
 
-  it("cezarion's shape: the e2e group goes in vitest.exclude and its node:test project's exclude", async () => {
+  // 005 D3 as amended 2026-12-04: Vitest's defaults select the node:test files too, a guess.
+  it("cezarion's shape: the e2e group goes in its node:test project's exclude, not vitest.exclude", async () => {
     const root = cezarionShaped({
       "squeal.config.json": json({
         nodeTest: [
@@ -82,15 +87,34 @@ describe("the plan's exclude candidates", () => {
     expect(groups.map((g) => [g.dir, g.exclude?.into ?? null])).toEqual([
       [
         "packages/cezar/test/e2e",
-        [
-          { runner: "vitest", glob: "packages/cezar/test/e2e/**" },
-          { runner: "nodeTest", project: "test:package", glob: "test/e2e/**" },
-        ],
+        [{ runner: "nodeTest", project: "test:package", glob: "test/e2e/**" }],
       ],
     ]);
     expect(groups[0]?.buildOutputs?.map((o) => o.path)).toEqual([
       "packages/cezar/dist",
       "packages/cezar/web/dist",
     ]);
+  });
+
+  it("cezarion's shape: a node:test file Vitest itself listed goes in vitest.exclude too", async () => {
+    const root = cezarionShaped({
+      "squeal.config.json": json({
+        nodeTest: [
+          { name: "test:package", cwd: "packages/cezar", include: ["test/e2e/*.test.ts"] },
+        ],
+      }),
+    });
+    const facts = await readRepoFacts(root as AbsolutePath);
+    const { runners } = await plan(root);
+    const { policy } = loadPolicy(root as AbsolutePath);
+    for (const source of ["store", "vitest"] as const) {
+      // The source 005-145's `vitest list` and a daemon's listing give.
+      const listed = { ...facts, testFiles: { ...facts.testFiles, source } } as RepoFacts;
+      const { groups } = await slowCandidates(listed, policy, runners);
+      expect(groups[0]?.exclude?.into).toEqual([
+        { runner: "vitest", glob: "packages/cezar/test/e2e/**" },
+        { runner: "nodeTest", project: "test:package", glob: "test/e2e/**" },
+      ]);
+    }
   });
 });

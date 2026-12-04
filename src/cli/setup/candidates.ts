@@ -29,12 +29,18 @@ export async function slowCandidates(
   policy: Policy,
   runners: Runners,
 ): Promise<SlowFacts> {
-  const projects = runners.nodeTest.map((p) => ({
+  const all = runners.nodeTest.map((p) => ({
     name: p.name,
     files: facts.tracked.filter(globMatcher(p.include.map((g) => posix.join(p.cwd, g)))),
     slow: policy.nodeTest.some((q) => q.name === p.name && q.slow === true),
   }));
-  const universe = [...new Set([...facts.testFiles.paths, ...projects.flatMap((p) => p.files)])];
+  const isVitest = vitestFiles(facts, all);
+  // 019 D1: a `checks` group already says when its files run; none is a candidate.
+  const owned = checksOwned(policy, isVitest, all);
+  const projects = all.map((p) => ({ ...p, files: p.files.filter((f) => !owned(f)) }));
+  const universe = [
+    ...new Set([...facts.testFiles.paths, ...projects.flatMap((p) => p.files)]),
+  ].filter((f) => !owned(f));
   const reasons = new Map<string, Set<string>>();
   const add = (file: string, why: string) => {
     reasons.set(file, (reasons.get(file) ?? new Set()).add(why));
@@ -72,7 +78,6 @@ export async function slowCandidates(
     outputs.set(dir, (await buildOutputCandidates(facts, dir, files)).filter(testsBuildOutput));
   }
   const evidenced = new Set([...outputs.values()].flatMap(evidencedFiles));
-  const isVitest = (f: string) => facts.testFiles.paths.includes(f);
   const groups: SlowGroup[] = [];
   for (const [dir, files] of byDir) {
     const why = [...new Set(files.flatMap((f) => [...(reasons.get(f) ?? [])]))];
@@ -89,6 +94,56 @@ export async function slowCandidates(
     });
   }
   return { groups, unresolvedScripts };
+}
+
+/** The test-file sources Vitest itself listed, as against read off its config or defaults. */
+const LISTED_BY_VITEST: ReadonlySet<string> = new Set(["store", "vitest"]);
+
+type NodeTestFiles = readonly { readonly name: string; readonly files: readonly string[] }[];
+
+/**
+ * Whether Vitest runs a test file. A file a node:test project selects is
+ * Vitest's only when Vitest itself listed it: a guess from its config or
+ * defaults would put node:test files in `vitest.exclude` (005 D3 as amended
+ * 2026-12-04).
+ */
+function vitestFiles(facts: RepoFacts, nodeTest: NodeTestFiles): (file: string) => boolean {
+  const vitest = new Set(facts.testFiles.paths);
+  if (LISTED_BY_VITEST.has(facts.testFiles.source)) return (f) => vitest.has(f);
+  const node = new Set(nodeTest.flatMap((p) => p.files));
+  return (f) => vitest.has(f) && !node.has(f);
+}
+
+/**
+ * Whether a test group of `policy.checks` owns a file (019 D1): its runner
+ * runs the file, its `project`, when a node:test one, selects it, and its
+ * `tests` globs match it. A Vitest group naming a `project` without `tests`
+ * owns no file here, since setup does not know which project lists a file.
+ */
+function checksOwned(
+  policy: Policy,
+  isVitest: (file: string) => boolean,
+  nodeTest: NodeTestFiles,
+): (file: string) => boolean {
+  const owners = policy.checks.flatMap((group) => {
+    if (!("runner" in group)) return [];
+    const tests = group.tests === undefined ? null : globMatcher(group.tests);
+    if (group.runner === "vitest") {
+      if (tests === null && group.project !== undefined) return [];
+      return [(f: string) => isVitest(f) && (tests === null || tests(f))];
+    }
+    if (group.runner === "nodeTest") {
+      const files = new Set(
+        nodeTest
+          .filter((p) => group.project === undefined || p.name === group.project)
+          .flatMap((p) => p.files),
+      );
+      return [(f: string) => files.has(f) && (tests === null || tests(f))];
+    }
+    // pytest files are no slow candidates (`universe` holds Vitest and node:test files).
+    return [];
+  });
+  return (file) => owners.some((owns) => owns(file));
 }
 
 /**
