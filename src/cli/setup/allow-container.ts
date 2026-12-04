@@ -72,7 +72,8 @@ function nextConsent(
     return `--compose-project takes a name with no space or leading "-"`;
   }
   const declared = loadPolicy(root).policy.containers;
-  const undeclared = given.targets.filter((t) => declared[t] === undefined);
+  // Review wave-45 B2: own keys only, so `constructor` or `__proto__` is undeclared too.
+  const undeclared = given.targets.filter((t) => !Object.hasOwn(declared, t));
   if (undeclared.length > 0) {
     const names = Object.keys(declared).sort();
     const has = names.length === 0 ? "it declares none" : `it declares ${names.join(", ")}`;

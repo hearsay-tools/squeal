@@ -71,6 +71,20 @@ describe("squeal setup --allow-container (027-08)", () => {
     expect(() => readFileSync(f.file)).toThrow();
   });
 
+  // Review wave-45 B2: a name an object inherits is no declared target either.
+  it.each(["constructor", "toString", "__proto__"])(
+    "refuses the inherited name %s",
+    async (name) => {
+      const f = fixture();
+      const out = await f.run("--allow-container", name);
+      expect(out.code).toBe(2);
+      expect(out.stderr).toContain(
+        `squeal.config.json declares no container target "${name}" (it declares backend, workers); nothing changed`,
+      );
+      expect(() => readFileSync(f.file)).toThrow();
+    },
+  );
+
   it("asks for --compose-project when the target's image or network names it", async () => {
     const f = fixture();
     const out = await f.run("--allow-container", "workers");
