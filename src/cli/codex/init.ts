@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findWorktreeRoot } from "../../core/fs/git-layout.js";
-import { DEFAULT_POLICY } from "../../core/types/policy.js";
+import { INIT_CONFIG_WRITTEN, minimalInitConfig } from "../init-config.js";
 import type { CliIo } from "../main.js";
 import { type NodeTestSeed, seedNodeTest } from "../node-test-seed.js";
 import {
@@ -66,7 +66,7 @@ export function initCodex(
   try {
     if (writeConfig) {
       seed = seedNodeTest(root);
-      const config = { ...DEFAULT_POLICY, nodeTest: seed.projects };
+      const config = minimalInitConfig(seed.projects);
       writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
     }
   } catch (error) {
@@ -76,7 +76,7 @@ export function initCodex(
   }
   io.stdout(
     [
-      `squeal init: ${writeConfig ? "wrote squeal.config.json with every default policy key" : "kept squeal.config.json"}`,
+      `squeal init: ${writeConfig ? INIT_CONFIG_WRITTEN : "kept squeal.config.json"}`,
       ...seed.notes,
       ...(seed.templates.length === 0
         ? []

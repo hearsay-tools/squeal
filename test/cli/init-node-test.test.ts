@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { type CliIo, main } from "../../src/cli/main.js";
 import { parseTestScript, seedNodeTest } from "../../src/cli/node-test-seed.js";
 import { loadPolicy } from "../../src/core/daemon/policy.js";
-import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import { fakeRepo } from "../status/helpers.js";
 
 /* Spec 003 D1: `squeal init` seeds `nodeTest` from `package.json` scripts (row 003-23). */
@@ -73,7 +72,6 @@ describe("squeal init seeds nodeTest", () => {
     const result = init(root);
     expect({ code: result.code, stderr: result.stderr() }).toEqual({ code: 0, stderr: "" });
     expect(config(root)).toEqual({
-      ...DEFAULT_POLICY,
       nodeTest: [
         {
           name: "test:unit",
@@ -180,10 +178,10 @@ describe("squeal init seeds nodeTest", () => {
     expect(loadPolicy(root).problems.filter((p) => p.includes("repeats"))).toEqual([]);
   });
 
-  it("writes the default policy when there is no package.json", () => {
+  it("writes an empty config when there is no package.json", () => {
     const root = fakeRepo().main;
     expect(init(root).code).toBe(0);
-    expect(config(root)).toEqual(DEFAULT_POLICY);
+    expect(config(root)).toEqual({});
   });
 });
 

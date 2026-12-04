@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { findWorktreeRoot } from "../core/fs/git-layout.js";
 import { isRecord } from "../core/fs/json.js";
-import { DEFAULT_POLICY } from "../core/types/policy.js";
 import { initAntigravity } from "./antigravity/init.js";
 import { initCodex, printLauncherConfig } from "./codex/init.js";
+import { INIT_CONFIG_WRITTEN, minimalInitConfig } from "./init-config.js";
 import type { CliIo } from "./main.js";
 import { type NodeTestSeed, seedNodeTest } from "./node-test-seed.js";
 import {
@@ -140,11 +140,7 @@ function initClaudeCode(io: CliIo): number {
   const lines: string[] = [];
   const configPath = join(root, "squeal.config.json");
   const writeConfig = !existsSync(configPath);
-  lines.push(
-    writeConfig
-      ? "wrote squeal.config.json with every default policy key"
-      : "kept squeal.config.json",
-  );
+  lines.push(writeConfig ? INIT_CONFIG_WRITTEN : "kept squeal.config.json");
   let seed: NodeTestSeed = { projects: [], notes: [], templates: [] };
   // Review wave 2, N2: a kept config without `nodeTest` gets the seeded entries as a suggestion.
   const suggest = !writeConfig && lacksNodeTest(configPath);
@@ -203,7 +199,7 @@ function initClaudeCode(io: CliIo): number {
     return 1;
   }
   try {
-    const config = { ...DEFAULT_POLICY, nodeTest: seed.projects };
+    const config = minimalInitConfig(seed.projects);
     if (writeConfig) writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
   } catch (error) {
     restore();

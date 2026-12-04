@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { type CliIo, main } from "../../src/cli/main.js";
-import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import { REPO_ROOT } from "../../src/harness/build.js";
 import { runCodexHook } from "../../src/harness/codex/hooks.js";
 import { runtimeDir } from "../harness/bundle-helpers.js";
@@ -52,9 +51,7 @@ describe("squeal init --harness codex", () => {
     const repo = fakeRepo();
     const { code, stdout, stderr } = run(["init", "--harness", "codex"], repo.main);
     expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
-    expect(JSON.parse(readFileSync(join(repo.main, "squeal.config.json"), "utf8"))).toEqual(
-      DEFAULT_POLICY,
-    );
+    expect(JSON.parse(readFileSync(join(repo.main, "squeal.config.json"), "utf8"))).toEqual({});
     expect(existsSync(join(repo.main, ".claude"))).toBe(false);
     expect(stdout).toContain("wrote squeal.config.json");
     expect(stdout).toContain("codex plugin marketplace add hearsay-tools/marketplace\n");

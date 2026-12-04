@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ANTIGRAVITY_INSTALL_COMMAND } from "../../src/cli/antigravity/install.js";
 import { type CliIo, main } from "../../src/cli/main.js";
-import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import { cleanupFixtures, scratch } from "./setup/fixture.js";
 
 /*
@@ -56,12 +55,10 @@ describe("squeal init --harness antigravity (spec 024 D6)", () => {
     const r = await init(["--harness", "antigravity"], root, { HOME });
     expect(r.stderr).toBe("");
     expect(r.code).toBe(0);
-    expect(JSON.parse(readFileSync(join(root, "squeal.config.json"), "utf8"))).toEqual(
-      DEFAULT_POLICY,
-    );
+    expect(JSON.parse(readFileSync(join(root, "squeal.config.json"), "utf8"))).toEqual({});
     expect(r.stdout).toBe(
       [
-        "squeal init: wrote squeal.config.json with every default policy key",
+        "squeal init: wrote squeal.config.json",
         "Each user installs the Antigravity plugin once; Antigravity writes its own config:",
         `  ${ANTIGRAVITY_INSTALL_COMMAND}`,
         "",

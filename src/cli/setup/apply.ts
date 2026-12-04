@@ -230,7 +230,8 @@ async function checkChoices(
   ) {
     return `${POLICY_FILE} is not a JSON object; fix it first`;
   }
-  if (globs.inputs.length > 0 && Array.isArray(config?.inputs)) {
+  // Spec 005 D3 (2026-12-04): an empty list applies nothing, so `--input` turns it into a map.
+  if (globs.inputs.length > 0 && isFilledList(config?.inputs)) {
     return `inputs in ${POLICY_FILE} is a list applied to every test file; add these by hand`;
   }
   return {
@@ -240,6 +241,8 @@ async function checkChoices(
     lines: globs.lines,
   };
 }
+
+const isFilledList = (value: unknown): boolean => Array.isArray(value) && value.length > 0;
 
 /** Applies checked choices; the lines say what changed. Throws only on a failed write. */
 function applyChoices(

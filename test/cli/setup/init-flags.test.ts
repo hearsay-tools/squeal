@@ -120,6 +120,30 @@ describe("squeal init with setup choices", () => {
     expect(existsSync(join(root, ".claude", "settings.json"))).toBe(false);
   });
 
+  // Spec 005 D3 (2026-12-04 amendment), row 005-144: an empty list applies nothing.
+  it("turns a legacy empty inputs list into a map", async () => {
+    const root = squealShaped({ "squeal.config.json": json({ inputs: [] }) });
+    const { code, stderr } = await init(root, ["--input=test/e2e/*.test.ts=plugins/**"]);
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+    expect(JSON.parse(read(root, "squeal.config.json"))).toEqual({
+      inputs: { "test/e2e/*.test.ts": ["plugins/**"] },
+    });
+  });
+
+  it("adds --input to the config a plain init wrote", async () => {
+    const root = squealShaped();
+    git(root, ["rm", "-q", "squeal.config.json"]);
+    expect((await init(root, [])).code).toBe(0);
+    expect(JSON.parse(read(root, "squeal.config.json"))).toEqual({});
+    const { code, stderr } = await init(root, ["--input=test/e2e/*.test.ts=plugins/**"]);
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+    expect(JSON.parse(read(root, "squeal.config.json"))).toEqual({
+      inputs: { "test/e2e/*.test.ts": ["plugins/**"] },
+    });
+  });
+
   it("refuses to reword a compound gate and writes nothing (review 005-13 B2)", async () => {
     const compound = "Run `npm run lint && npx vitest run && npm run build`.\n";
     const root = squealShaped({ "CLAUDE.md": compound });

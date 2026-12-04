@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "../../src/cli/main.js";
-import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import { fakeRepo } from "../status/helpers.js";
 import { outsideGit } from "./bundle-helpers.js";
 
@@ -36,7 +35,7 @@ const writeSettings = (root: string, text: string) => {
 };
 
 describe("squeal init", () => {
-  it("writes squeal.config.json with every default and enables the plugin in project settings", () => {
+  it("writes a minimal squeal.config.json and enables the plugin in project settings", () => {
     const { main: root } = fakeRepo();
     mkdirSync(join(root, "src"));
 
@@ -44,15 +43,15 @@ describe("squeal init", () => {
 
     expect(out).toMatchObject({ code: 0, stderr: "" });
     const config = readFileSync(join(root, "squeal.config.json"), "utf8");
-    expect(JSON.parse(config)).toEqual(DEFAULT_POLICY);
-    expect(config).toBe(`${JSON.stringify(DEFAULT_POLICY, null, 2)}\n`);
+    // Spec 005 D3 (2026-12-04 amendment): only keys that differ from the defaults.
+    expect(config).toBe("{}\n");
     expect(readSettings(root)).toEqual({
       extraKnownMarketplaces: { hearsay: MARKETPLACE },
       enabledPlugins: { "squeal@hearsay": true },
     });
     expect(out.stdout).toBe(
       [
-        "squeal init: wrote squeal.config.json with every default policy key",
+        "squeal init: wrote squeal.config.json",
         "squeal init: added the hearsay marketplace to .claude/settings.json",
         "squeal init: enabled squeal@hearsay in .claude/settings.json",
         "Each collaborator installs the plugin once: claude plugin install squeal@hearsay --scope project",
