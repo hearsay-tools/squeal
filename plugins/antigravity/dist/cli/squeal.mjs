@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.752";
+  if (true) return "0.1.753";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -4827,6 +4827,29 @@ function resolveEntry(group, index) {
 function groupOf(groups3, check3) {
   return groups3.find((group) => selects(group.select, check3)) ?? null;
 }
+function namedGroup(policy, groups3, name3) {
+  const declared = groups3.find((group) => group.name === name3);
+  if (declared !== void 0) return declared;
+  if (name3 !== IMPLICIT_LINT_GROUP) return null;
+  const tools2 = implicitLintTools(policy, groups3);
+  if (tools2.length === 0) return null;
+  return {
+    name: name3,
+    index: null,
+    at: "edit",
+    stopRequires: false,
+    after: [],
+    quietMs: 0,
+    limits: NO_LIMITS,
+    select: { kind: "lint", tools: tools2 }
+  };
+}
+function implicitLintTools(policy, groups3) {
+  if (!policy.lint.enabled) return [];
+  return policy.lint.tools.filter(
+    (tool) => groupOf(groups3, { kind: "lint", tool, path: "" }) === null
+  );
+}
 function selects(selector, check3) {
   switch (selector.kind) {
     case "lint":
@@ -4848,7 +4871,7 @@ function matcher(globs4) {
   }
   return match2;
 }
-var CHECK_MOMENTS, CHECK_RUNNERS, DEFAULT_GROUP_NAMES, NO_LIMITS, DEFER_DEFAULTS, matchers;
+var CHECK_MOMENTS, CHECK_RUNNERS, DEFAULT_GROUP_NAMES, NO_LIMITS, DEFER_DEFAULTS, IMPLICIT_LINT_GROUP, matchers;
 var init_check_groups = __esm({
   "src/core/daemon/check-groups.ts"() {
     "use strict";
@@ -4865,6 +4888,7 @@ var init_check_groups = __esm({
       deferUnderLoad: null
     };
     DEFER_DEFAULTS = { maxLoadPerCpu: 1, maxDeferMs: 6e5 };
+    IMPLICIT_LINT_GROUP = "lint";
     matchers = /* @__PURE__ */ new WeakMap();
   }
 });
@@ -11976,12 +12000,12 @@ var init_ledger = __esm({
           const pending = file.key === null ? null : file.phase;
           rows.push({ worktreeId, testFile: file.ref, key: file.key, revision, pending });
         }
-        const unknownFiles = drained.unknownFiles.map((e) => ({
+        const unknownFiles2 = drained.unknownFiles.map((e) => ({
           ...e,
           revision,
           at: this.context.now()
         }));
-        const quiet = this.#adopted && options.refined === void 0 && [rows, removed, rekeyed, applied, unknown3, unknownFiles, retired, setups].every(
+        const quiet = this.#adopted && options.refined === void 0 && [rows, removed, rekeyed, applied, unknown3, unknownFiles2, retired, setups].every(
           (list3) => list3.length === 0
         );
         const writer = { writer: this.context.incarnation ?? null };
@@ -12014,8 +12038,8 @@ var init_ledger = __esm({
           if (unknown3.length > 0) {
             store.failures.recordUnknownRuns(worktreeId, revision, unknown3, this.context.now());
           }
-          if (unknownFiles.length > 0) {
-            recordUnknownFiles(store, worktreeId, unknownFiles, ({ testFile, key: key3 }) => {
+          if (unknownFiles2.length > 0) {
+            recordUnknownFiles(store, worktreeId, unknownFiles2, ({ testFile, key: key3 }) => {
               const file = this.file(testFile);
               return file !== void 0 && file.unknownKey === key3 && file.key === key3;
             });
@@ -22582,7 +22606,7 @@ async function requestGroup(scheduler, group, held4, paths, options, policy) {
   }
 }
 function lintGroup(policy, group) {
-  return groupView(policy).groups.some((g2) => g2.name === group && g2.select.kind === "lint");
+  return namedGroup(policy, groupView(policy).groups, group)?.select.kind === "lint";
 }
 function listingOf(scheduler) {
   const progress2 = scheduler.refinementProgress?.() ?? null;
@@ -22712,6 +22736,7 @@ var init_run_group = __esm({
     "use strict";
     init_slow();
     init_common();
+    init_check_groups();
     init_client();
     GROUP_NOT_SUPPORTED = "squeal run <group> is not supported by this daemon, which predates check groups; `squeal stop`, then `squeal start`, starts the installed version";
     NARROW_NOT_SUPPORTED = "squeal run <group> <path>... is not supported by this daemon, which predates narrow runs, and it ran nothing; `squeal stop`, then `squeal start`, starts the installed version";
@@ -27416,6 +27441,12 @@ var init_cpu_wait = __esm({
 // src/core/lint/pass/moment.ts
 function lintGroupOf(policy, tool) {
   return groupOf(groupView(policy).groups, { kind: "lint", tool, path: "" });
+}
+function lintGroupTools(policy, group) {
+  const named5 = namedGroup(policy, groupView(policy).groups, group);
+  if (named5?.select.kind !== "lint") return [];
+  if (named5.index === null) return [...named5.select.tools ?? []];
+  return policy.lint.tools.filter((tool) => lintGroupOf(policy, tool)?.name === group);
 }
 function heldBy(policy, tool) {
   const group = lintGroupOf(policy, tool);
@@ -39802,17 +39833,25 @@ function isTargetConsented(consent, targetName) {
 function resolveContainerNetwork(target, consent) {
   const named5 = consent?.networkOverride ?? target.network;
   if (named5 === void 0) return {};
-  if (!named5.includes(COMPOSE_PROJECT)) return { network: named5 };
+  const filled = fillComposeProject("network", named5, consent);
+  return typeof filled === "string" ? { network: filled } : filled;
+}
+function resolveContainerImage(target, consent) {
+  const filled = fillComposeProject("image", target.image, consent);
+  return typeof filled === "string" ? { image: filled } : filled;
+}
+function fillComposeProject(key3, named5, consent) {
+  if (!named5.includes(COMPOSE_PROJECT)) return named5;
   const project = consent?.composeProject;
   if (project === void 0) {
     return {
-      problem: `network ${JSON.stringify(named5)} needs "composeProject" in ${CONTAINERS_FILE}, which this repository's entry does not set`
+      problem: `${key3} ${JSON.stringify(named5)} needs "composeProject" in ${CONTAINERS_FILE}, which this repository's entry does not set`
     };
   }
-  return { network: named5.replaceAll(COMPOSE_PROJECT, project) };
+  return named5.replaceAll(COMPOSE_PROJECT, project);
 }
 function unconsentedNote(project, targetName, settingsPath) {
-  return `project ${JSON.stringify(project)} runs in container target ${JSON.stringify(targetName)}, which this machine has not allowed: its files stay unknown. Run \`squeal setup\` to allow it in ${settingsPath}. Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.`;
+  return `project ${JSON.stringify(project)} runs in container target ${JSON.stringify(targetName)}, which this machine has not allowed: its files stay unknown. Run \`squeal setup --allow-container ${targetName}\` to allow it in ${settingsPath}. Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.`;
 }
 function consentOf(entry4) {
   if (!isRecord(entry4)) return { problem: `must be an object, got ${JSON.stringify(entry4)}` };
@@ -40672,7 +40711,9 @@ var init_runner3 = __esm({
         }
         const network = resolveContainerNetwork(target, consent);
         if ("problem" in network) return refused(`container ${o.targetName}: ${network.problem}`);
-        return { consent, target, network };
+        const image = resolveContainerImage(target, consent);
+        if ("problem" in image) return refused(`container ${o.targetName}: ${image.problem}`);
+        return { consent, target: { ...target, image: image.image }, network };
       }
       async #start() {
         const o = this.#options;
@@ -52324,7 +52365,7 @@ var require_CachedInputFileSystem = __commonJS({
   "node_modules/.pnpm/enhanced-resolve@5.26.0/node_modules/enhanced-resolve/lib/CachedInputFileSystem.js"(exports, module2) {
     "use strict";
     var { nextTick } = __require("process");
-    var dirname97 = (path) => {
+    var dirname98 = (path) => {
       let idx = path.length - 1;
       while (idx >= 0) {
         const char = path.charCodeAt(idx);
@@ -52749,12 +52790,12 @@ var require_CachedInputFileSystem = __commonJS({
           this.purge();
         } else if (typeof what === "string" || Buffer.isBuffer(what) || what instanceof URL || typeof what === "number") {
           const strWhat = typeof what !== "string" ? what.toString() : what;
-          this.purge(dirname97(strWhat));
+          this.purge(dirname98(strWhat));
         } else {
           const set = /* @__PURE__ */ new Set();
           for (const item of what) {
             const strItem = typeof item !== "string" ? item.toString() : item;
-            set.add(dirname97(strItem));
+            set.add(dirname98(strItem));
           }
           this.purge(set);
         }
@@ -52897,9 +52938,9 @@ var require_CachedInputFileSystem = __commonJS({
         const readFile23 = this._readFileBackend.provide;
         this.readFile = /** @type {FileSystem["readFile"]} */
         readFile23;
-        const readFileSync111 = this._readFileBackend.provideSync;
+        const readFileSync112 = this._readFileBackend.provideSync;
         this.readFileSync = /** @type {SyncFileSystem["readFileSync"]} */
-        readFileSync111;
+        readFileSync112;
         this._readJsonBackend = createBackend(
           duration2,
           // prettier-ignore
@@ -52964,9 +53005,9 @@ var require_CachedInputFileSystem = __commonJS({
         const realpath8 = this._realpathBackend.provide;
         this.realpath = /** @type {FileSystem["realpath"]} */
         realpath8;
-        const realpathSync48 = this._realpathBackend.provideSync;
+        const realpathSync49 = this._realpathBackend.provideSync;
         this.realpathSync = /** @type {SyncFileSystem["realpathSync"]} */
-        realpathSync48;
+        realpathSync49;
       }
       /**
        * @param {(string | Buffer | URL | number | (string | URL | Buffer | number)[] | Set<string | URL | Buffer | number>)=} what what to purge
@@ -54232,7 +54273,7 @@ var require_path = __commonJS({
       }
       return posixNormalize(rootPath);
     };
-    var dirname97 = (maybePath) => {
+    var dirname98 = (maybePath) => {
       switch (getType(maybePath)) {
         case PathType.AbsoluteWin:
           return path.win32.dirname(maybePath);
@@ -54261,7 +54302,7 @@ var require_path = __commonJS({
       const fn = (maybePath) => {
         const cacheEntry = cache2.get(maybePath);
         if (cacheEntry !== void 0) return cacheEntry;
-        const result = dirname97(maybePath);
+        const result = dirname98(maybePath);
         cache2.set(maybePath, result);
         return result;
       };
@@ -54358,7 +54399,7 @@ var require_path = __commonJS({
     module2.exports.createCachedDirname = createCachedDirname;
     module2.exports.createCachedJoin = createCachedJoin;
     module2.exports.deprecatedInvalidSegmentRegEx = deprecatedInvalidSegmentRegEx;
-    module2.exports.dirname = dirname97;
+    module2.exports.dirname = dirname98;
     module2.exports.getType = getType;
     module2.exports.invalidSegmentRegEx = invalidSegmentRegEx;
     module2.exports.isFileURL = isFileURL;
@@ -59458,19 +59499,19 @@ var require_SyncAsyncFileSystemDecorator = __commonJS({
       }
       this.realpath = void 0;
       this.realpathSync = void 0;
-      const { realpathSync: realpathSync48 } = fs3;
-      if (realpathSync48) {
+      const { realpathSync: realpathSync49 } = fs3;
+      if (realpathSync49) {
         this.realpath = /** @type {FileSystem["realpath"]} */
         ((arg, options, callback2) => {
           let result;
           try {
             result = /** @type {SyncOrAsyncFunction | undefined} */
-            callback2 ? realpathSync48.call(
+            callback2 ? realpathSync49.call(
               fs3,
               arg,
               /** @type {Exclude<Parameters<NonNullable<FileSystem["realpath"]>>[1], StringCallback>} */
               options
-            ) : realpathSync48.call(fs3, arg);
+            ) : realpathSync49.call(fs3, arg);
           } catch (err2) {
             return (callback2 || options)(
               /** @type {NodeJS.ErrnoException | null} */
@@ -59484,7 +59525,7 @@ var require_SyncAsyncFileSystemDecorator = __commonJS({
           );
         });
         this.realpathSync = /** @type {SyncFileSystem["realpathSync"]} */
-        ((arg, options) => realpathSync48.call(
+        ((arg, options) => realpathSync49.call(
           fs3,
           arg,
           /** @type {Parameters<NonNullable<SyncFileSystem["realpathSync"]>>[1]} */
@@ -65660,7 +65701,7 @@ function blobsOf(paths, blobOf4) {
 }
 function releaseLintGroup(commonDir, policy, worktreeId, group, blobOf4, paths) {
   const { lint: lint2 } = policy;
-  const tools2 = lint2.tools.filter((tool) => lintGroupOf(policy, tool)?.name === group);
+  const tools2 = lintGroupTools(policy, group);
   const source2 = {
     policy: () => lint2.enabled ? lint2 : null,
     open: () => openForReading(commonDir, lint2)
@@ -70306,7 +70347,7 @@ function withCodeTree(language, text3, fn) {
 function parseTsx(parser2, text3) {
   const input = text3.replaceAll("\0", " ");
   const parsed5 = { input, tree: parser2.parse(input) };
-  return withTypeImports(parser2, withTaggedEscapes(parser2, parsed5)).tree;
+  return withTypeWords(parser2, withTypeImports(parser2, withTaggedEscapes(parser2, parsed5))).tree;
 }
 function withTaggedEscapes(parser2, parsed5) {
   const { input, tree } = parsed5;
@@ -70359,6 +70400,56 @@ function withTypeImports(parser2, parsed5) {
     current2 = { input: rewritten, tree: parser2.parse(rewritten) };
   }
 }
+function withTypeWords(parser2, parsed5) {
+  let current2 = parsed5;
+  for (; ; ) {
+    const { input, tree } = current2;
+    if (!tree.rootNode.hasError) return current2;
+    const words = [...input.matchAll(TYPE_WORD)].flatMap((m) => {
+      const word2 = m[1] ?? "";
+      const at2 = m.index + m[0].length - word2.length;
+      const end2 = at2 + word2.length;
+      return isMisread(tree.rootNode, input, at2, end2) ? [{ at: at2, end: end2 }] : [];
+    });
+    if (words.length === 0) return current2;
+    const tried = parser2.parse(blanked(input, words));
+    const kept6 = words.filter(
+      ({ at: at2, end: end2 }) => spans(tried.rootNode, "identifier", at2, end2) && !misread(tried.rootNode, at2, end2)
+    );
+    if (kept6.length === 0) {
+      tried.delete();
+      return current2;
+    }
+    tree.delete();
+    const rewritten = blanked(input, kept6);
+    if (kept6.length === words.length) current2 = { input: rewritten, tree: tried };
+    else {
+      tried.delete();
+      current2 = { input: rewritten, tree: parser2.parse(rewritten) };
+    }
+  }
+}
+function blanked(input, words) {
+  let out2 = "";
+  let from = 0;
+  for (const { at: at2, end: end2 } of words) {
+    out2 += input.slice(from, at2) + "_".repeat(end2 - at2);
+    from = end2;
+  }
+  return out2 + input.slice(from);
+}
+function isMisread(root, input, start2, end2) {
+  if (misread(root, start2, end2)) return true;
+  SPACE.lastIndex = end2;
+  const next = end2 + (SPACE.exec(input)?.[0].length ?? 0);
+  return spans(root, "identifier", start2, end2) && misread(root, next, next + 1);
+}
+function misread(root, start2, end2) {
+  for (let node2 = root.descendantForIndex(start2, end2); node2 !== null; node2 = node2.parent) {
+    if (node2.type === "ERROR" || node2.type === "type_arguments" && node2.hasError) return true;
+  }
+  return false;
+}
 function isImportSyntax(root, match2, literal2, at2) {
   const from = at2 + match2.indexOf(literal2);
   return spans(root, "import", at2, at2 + "import".length) && spans(root, "string", from, from + literal2.length);
@@ -70367,7 +70458,7 @@ function spans(root, type, start2, end2) {
   const node2 = root.descendantForIndex(start2, end2);
   return node2?.type === type && node2.startIndex === start2 && node2.endIndex === end2;
 }
-var tsx, loading2, IMPORT_LITERAL, ESCAPE;
+var tsx, loading2, IMPORT_LITERAL, ESCAPE, TYPE_WORD, SPACE;
 var init_parser2 = __esm({
   "src/core/code/count/parser.ts"() {
     "use strict";
@@ -70378,6 +70469,8 @@ var init_parser2 = __esm({
     loading2 = null;
     IMPORT_LITERAL = /import[ \t]*\([ \t]*('[^'\n\\$\x60]*'|"[^"\n\\$\x60]*")[ \t]*\)/g;
     ESCAPE = /\\(?:(x(?![0-9a-fA-F]{2})|u(?![0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))|[\s\S])/g;
+    TYPE_WORD = /<[ \t\r\n]*(unique|keyof|infer|abstract|never|unknown|readonly)(?![\w$])/g;
+    SPACE = /\s*/y;
   }
 });
 
@@ -70734,7 +70827,7 @@ var init_count = __esm({
     init_python();
     init_typescript();
     init_walk();
-    COUNTER_VERSION = 5;
+    COUNTER_VERSION = 6;
   }
 });
 
@@ -78743,7 +78836,8 @@ function focusRequest(testFiles3, texts2, withinMs) {
   };
 }
 function groupRequest(group, groups3, passes, paths) {
-  const known4 = (policy) => groupView(policy).groups.some((g2) => g2.name === group);
+  const named5 = (policy) => namedGroup(policy, groupView(policy).groups, group);
+  const known4 = (policy) => named5(policy) !== null;
   const groupFiles = (policy, ledger) => {
     const view = groupView(policy);
     return [...ledger.files.values()].filter((f) => view.of(f.ref).name === group);
@@ -78772,7 +78866,7 @@ function groupRequest(group, groups3, passes, paths) {
       outside: {
         skip: "a lint group's release writes the lint store, never inside the store's transaction (D3); it covers no test file and wakes no lane; while an install is awaited the stage answers",
         release: (context2, ledger) => {
-          const resolved2 = groupView(context2.policy).groups.find((g2) => g2.name === group);
+          const resolved2 = named5(context2.policy);
           if (resolved2?.select.kind !== "lint") return null;
           return {
             answer: {
@@ -78808,6 +78902,7 @@ var WRITES_NO_STORE, QUEUES_NO_FILE;
 var init_request_intake_requests = __esm({
   "src/core/scheduler/request-intake-requests.ts"() {
     "use strict";
+    init_check_groups();
     init_commit_moment();
     init_focused();
     init_promoted_tier();
@@ -84028,9 +84123,9 @@ var init_handler = __esm({
         if (this.fsw.closed) {
           return;
         }
-        const dirname97 = sp.dirname(file);
+        const dirname98 = sp.dirname(file);
         const basename51 = sp.basename(file);
-        const parent2 = this.fsw._getWatchedDir(dirname97);
+        const parent2 = this.fsw._getWatchedDir(dirname98);
         let prevStats = stats;
         if (parent2.has(basename51))
           return;
@@ -84057,7 +84152,7 @@ var init_handler = __esm({
                 prevStats = newStats2;
               }
             } catch (error) {
-              this.fsw._remove(dirname97, basename51);
+              this.fsw._remove(dirname98, basename51);
             }
           } else if (parent2.has(basename51)) {
             const at2 = newStats.atimeMs;
@@ -97668,6 +97763,7 @@ __export(writer_exports, {
   BUSY_BUDGET_MS: () => BUSY_BUDGET_MS,
   MAX_BATCH_FILES: () => MAX_BATCH_FILES,
   RESULT_WAITS_MS: () => RESULT_WAITS_MS,
+  SHUTDOWN_DRAIN_MS: () => SHUTDOWN_DRAIN_MS,
   createCoverageWriter: () => createCoverageWriter
 });
 import { existsSync as existsSync70 } from "node:fs";
@@ -97690,7 +97786,11 @@ function createCoverageWriter(options) {
   const told2 = (job) => recorded2.storedKey(job.runId, job.testFile) !== void 0;
   let store = null;
   let running4 = null;
+  let stopping = false;
+  let draining = false;
+  let drainEnds = 0;
   let closed = false;
+  let closing = null;
   let settle4 = null;
   let settled3 = null;
   const pace = options.pace ?? new Pace(now);
@@ -97700,7 +97800,7 @@ function createCoverageWriter(options) {
   let mappingJob = null;
   const childDropped = (path, why2) => {
     options.log(`coverage: ${path}: a child process's file was dropped: ${why2}`);
-    drops.count("child", path, why2, closed);
+    drops.count("child", path, why2, stopping);
   };
   const tellChildren = (job) => {
     for (const why2 of job.childDrops?.splice(0) ?? []) childDropped(job.testFile.path, why2);
@@ -97754,7 +97854,7 @@ function createCoverageWriter(options) {
     tellChildren(job);
     removePayload2(job.file);
     if (why2 !== void 0) options.log(`coverage: ${job.testFile.path}: ${why2}`);
-    drops.count(cause, job.testFile.path, why2, closed);
+    drops.count(cause, job.testFile.path, why2, stopping);
   };
   const open8 = () => {
     if (store !== null) return store;
@@ -97839,6 +97939,7 @@ function createCoverageWriter(options) {
   };
   const batched2 = (job) => {
     ready2.push(job);
+    if (draining) due = true;
     if (window2 !== null || due) return;
     window2 = setTimeout(() => {
       window2 = null;
@@ -97864,7 +97965,7 @@ function createCoverageWriter(options) {
     retry2.unref();
   };
   const later = (job) => {
-    const wait = waits2[job.attempt];
+    const wait = draining ? void 0 : waits2[job.attempt];
     if (wait === void 0) {
       options.log(`coverage: no result of run ${job.runId} for ${job.testFile.path}`);
       drop2(job, "no-result");
@@ -97934,19 +98035,23 @@ function createCoverageWriter(options) {
   };
   const flushing = () => ready2.length >= MAX_BATCH_FILES || due && ready2.length > 0;
   const quiet = () => running4 === null && held4.size === 0 && stalled.length === 0 && ready2.length === 0;
+  const paced = async () => {
+    while (!draining && !closed) {
+      await pace.wait();
+      if (pace.due()) return;
+    }
+  };
+  const drained = () => draining && now() >= drainEnds;
   const loop = async () => {
     for (; ; ) {
       while (!closed && flushing()) {
-        do
-          await pace.wait();
-        while (!closed && !pace.due());
+        await paced();
         if (!closed) await flush();
       }
+      if (closed || drained()) break;
       const job = queue.shift();
       if (job === void 0) break;
-      do
-        await pace.wait();
-      while (!closed && !pace.due());
+      await paced();
       if (closed) {
         drop2(job, "closed");
         break;
@@ -97976,11 +98081,75 @@ function createCoverageWriter(options) {
     if (queue.length > 0) start2();
     else if (quiet()) settle4?.();
   };
+  const idle2 = () => {
+    if (quiet()) return Promise.resolve();
+    settled3 ??= new Promise((resolve62) => {
+      settle4 = () => {
+        settle4 = null;
+        settled3 = null;
+        resolve62();
+      };
+    });
+    return settled3;
+  };
+  const drain = async (drainMs) => {
+    draining = true;
+    drainEnds = now() + drainMs;
+    for (const [timer2, job] of held4) {
+      clearTimeout(timer2);
+      queue.push(job);
+    }
+    held4.clear();
+    endWindow();
+    due = true;
+    if (queue.length > 0 || ready2.length > 0) start2();
+    let timer;
+    const bound = new Promise((resolve62) => {
+      timer = setTimeout(resolve62, drainMs);
+    });
+    await Promise.race([idle2(), bound]);
+    clearTimeout(timer);
+    const left = queue.length + stalled.length + (running4 === null ? 0 : 1);
+    if (left > 0) {
+      options.log(
+        `coverage: the shutdown drain ended after ${drainMs} ms with ${left} test files left`
+      );
+    }
+    draining = false;
+  };
+  const shut = async (drainMs) => {
+    stopping = true;
+    if (drainMs > 0) await drain(drainMs);
+    await finish();
+  };
+  const finish = async () => {
+    closed = true;
+    for (const [timer, job] of held4) {
+      clearTimeout(timer);
+      drop2(job, "closed");
+    }
+    held4.clear();
+    if (retry2 !== null) clearTimeout(retry2);
+    retry2 = null;
+    for (const job of stalled.splice(0)) drop2(job, "closed");
+    await mapper?.close();
+    await running4;
+    endWindow();
+    while (ready2.length > 0) await flush();
+    if (retry2 !== null) clearTimeout(retry2);
+    retry2 = null;
+    for (const job of stalled.splice(0)) drop2(job, "closed");
+    for (const job of queue.splice(0)) drop2(job, "closed");
+    store?.close();
+    store = null;
+    drops.tell();
+    settle4?.();
+  };
   return {
     collected(run10) {
       for (const file of run10.files) {
         const job = { runId: run10.runId, testFile: file.testFile, file, attempt: 0 };
-        if (closed) drop2(job, "closed");
+        if (stopping) drop2(job, "closed");
         else if (unstored2(job)) removePayload2(file);
         else queue.push(job);
       }
@@ -97988,7 +98157,7 @@ function createCoverageWriter(options) {
     },
     recordMapped(runId, testFile, record2) {
       const job = { runId, testFile, record: record2, attempt: 0 };
-      if (closed) return drop2(job, "closed");
+      if (stopping) return drop2(job, "closed");
       if (unstored2(job)) return;
       queue.push(job);
       start2();
@@ -97999,43 +98168,14 @@ function createCoverageWriter(options) {
     },
     busy: () => !quiet() || queue.length > 0,
     dropped: () => drops.counts(),
-    idle() {
-      if (quiet()) return Promise.resolve();
-      settled3 ??= new Promise((resolve62) => {
-        settle4 = () => {
-          settle4 = null;
-          settled3 = null;
-          resolve62();
-        };
-      });
-      return settled3;
-    },
-    async close() {
-      closed = true;
-      for (const [timer, job] of held4) {
-        clearTimeout(timer);
-        drop2(job, "closed");
-      }
-      held4.clear();
-      if (retry2 !== null) clearTimeout(retry2);
-      retry2 = null;
-      for (const job of stalled.splice(0)) drop2(job, "closed");
-      await mapper?.close();
-      await running4;
-      endWindow();
-      while (ready2.length > 0) await flush();
-      if (retry2 !== null) clearTimeout(retry2);
-      retry2 = null;
-      for (const job of stalled.splice(0)) drop2(job, "closed");
-      for (const job of queue.splice(0)) drop2(job, "closed");
-      store?.close();
-      store = null;
-      drops.tell();
-      settle4?.();
+    idle: idle2,
+    close(options2 = {}) {
+      closing ??= shut(options2.drainMs ?? 0);
+      return closing;
     }
   };
 }
-var RESULT_WAITS_MS, BUSY_BUDGET_MS, MAX_BATCH_FILES, BATCH_WINDOW_MS;
+var RESULT_WAITS_MS, BUSY_BUDGET_MS, SHUTDOWN_DRAIN_MS, MAX_BATCH_FILES, BATCH_WINDOW_MS;
 var init_writer = __esm({
   "src/core/code/coverage/writer.ts"() {
     "use strict";
@@ -98051,6 +98191,7 @@ var init_writer = __esm({
     init_recorded();
     RESULT_WAITS_MS = [0, 250, 1e3, 5e3, 3e4];
     BUSY_BUDGET_MS = 12e4;
+    SHUTDOWN_DRAIN_MS = 1e4;
     MAX_BATCH_FILES = 25;
     BATCH_WINDOW_MS = 200;
   }
@@ -104870,6 +105011,9 @@ function lintStatusLines(status4, command) {
   ];
 }
 
+// src/core/types/lint-delivery.ts
+var UNKNOWN_FILES_LISTED2 = 20;
+
 // src/core/lint/surface/report.ts
 init_records3();
 init_snapshot();
@@ -104994,6 +105138,7 @@ function lintDetails(source2, worktreeId, paths) {
         pending,
         stale: stale3,
         unknown: unknown3,
+        unknownFiles: unknownFiles(states),
         ...linting === void 0 ? {} : { linting },
         ...reasonsOf(store, worktreeId)
       };
@@ -105007,8 +105152,14 @@ function lintDetails(source2, worktreeId, paths) {
     pending: 0,
     stale: 0,
     unknown: 0,
+    unknownFiles: [],
     ...reasons.unreadable === void 0 ? NOT_STARTED : reasons
   }));
+}
+function unknownFiles(states) {
+  return states.filter((s) => s.outcome === "unknown").sort(
+    (a, b) => a.check.path.localeCompare(b.check.path) || a.check.tool.localeCompare(b.check.tool)
+  ).slice(0, UNKNOWN_FILES_LISTED2).map((s) => ({ path: s.check.path, ...toolOf(s.check), reason: s.reason }));
 }
 var newestFirst = (a, b) => (b.judged?.revision ?? 0) - (a.judged?.revision ?? 0) || a.check.path.localeCompare(b.check.path);
 function lintChanged(source2, worktreeId, since, paths) {
@@ -106020,7 +106171,7 @@ function affected(s, command) {
     countedText(pendingByPhase.running, "running", fileLevelByPhase?.running),
     countedText(pendingByPhase.queued, "queued", fileLevelByPhase?.queued)
   ];
-  const unknownFiles = files6 === void 0 || fileLevelByOutcome === void 0 ? void 0 : files6.unknown + fileLevelByOutcome.unknown;
+  const unknownFiles2 = files6 === void 0 || fileLevelByOutcome === void 0 ? void 0 : files6.unknown + fileLevelByOutcome.unknown;
   const optional = [
     // Row 011-426 (gh-293): the queued checks of files that wait for a request.
     [
@@ -106030,7 +106181,7 @@ function affected(s, command) {
     ],
     [currentByOutcome.skip, "skipped", fileLevelByOutcome?.skip],
     [s.counts.stale, "stale", files6?.stale],
-    [s.counts.unknown + currentByOutcome.unknown, "unknown", unknownFiles]
+    [s.counts.unknown + currentByOutcome.unknown, "unknown", unknownFiles2]
   ];
   for (const [count5, label3, fileLevel] of optional) {
     if (count5 > 0) parts3.push(countedText(count5, label3, fileLevel));
@@ -108417,6 +108568,7 @@ function notCovered(coverage) {
 
 // src/cli/checks-text.ts
 init_runtime2();
+init_check_groups();
 init_moment();
 init_runner_kinds();
 init_scheduler();
@@ -108572,10 +108724,12 @@ function defaultLintBlock(policy, command, facts) {
   if (!policy.lint.enabled) return null;
   const tools2 = policy.lint.tools.filter((tool) => lintGroupOf(policy, tool) === null);
   if (tools2.length === 0) return null;
+  const named5 = policy.checks.some((group) => group.name === IMPLICIT_LINT_GROUP);
   return [
     "lint",
     `  Selects: ${lintWith(tools2, facts)}`,
     "  Runs: after each edit, on the edited file",
+    ...named5 ? [] : [`  Run it now: \`${command} run lint --wait 60000\``],
     `  Findings: \`${command} lint\``,
     ""
   ].join("\n");
@@ -108591,7 +108745,7 @@ function lintWith(tools2, facts) {
 function containersLine({ allowed, notAllowed, settingsPath }, command) {
   const parts3 = [
     ...notAllowed.length === 0 ? [] : [
-      `${notAllowed.join(", ")} not allowed in ${settingsPath}; their projects' test files stay unknown until \`${command} setup\` allows them and their images exist locally.`
+      `${notAllowed.join(", ")} not allowed in ${settingsPath}; their projects' test files stay unknown until \`${command} setup ${notAllowed.map((name3) => `--allow-container ${name3}`).join(" ")}\` allows them and their images exist locally.`
     ],
     ...allowed.length === 0 ? [] : [
       `${allowed.join(", ")} allowed; Squeal never builds or pulls ${allowed.length === 1 ? "its image" : "their images"}.`
@@ -108642,7 +108796,7 @@ function shownConsentPath(env = process.env) {
 function blockedContainerNote(info2, command = "squeal") {
   const runnerName4 = RUNNER_KINDS[info2.runner].name;
   const where3 = `belongs to ${runnerName4} project "${info2.project}" in container target "${info2.target}"`;
-  return info2.allowed ? `${where3}, whose test files are not listed yet (check \`${command} status\` or \`${command} checks\`)` : `${where3} (not allowed in ${info2.settingsPath}); its files stay unknown until \`${command} setup\` allows it and its image exists locally`;
+  return info2.allowed ? `${where3}, whose test files are not listed yet (check \`${command} status\` or \`${command} checks\`)` : `${where3} (not allowed in ${info2.settingsPath}); its files stay unknown until \`${command} setup --allow-container ${info2.target}\` allows it and its image exists locally`;
 }
 
 // src/cli/daemon-access.ts
@@ -117348,7 +117502,7 @@ function lintRead(root, { group, paths }, deadline, now) {
   const commonDir = resolveCommonDir(root);
   if (!policy.lint.enabled || commonDir === null) return { counts: "off" };
   const id = worktreeIdFor(root);
-  const tools2 = policy.lint.tools.filter((tool) => lintGroupOf(policy, tool)?.name === group);
+  const tools2 = lintGroupTools(policy, group);
   const { busyTimeoutMs, final } = readBound(deadline, now);
   const started2 = Date.now();
   let access = null;
@@ -133711,7 +133865,12 @@ var Daemon = class {
       await this.#step("lint.close", async () => {
         await Promise.all([...this.#lints.values()].map((pass2) => pass2.close()));
       });
-      await this.#step("coverage.close", () => this.#coverage?.close());
+      await this.#step("coverage.close", async () => {
+        const writer = this.#coverage;
+        if (writer === null) return;
+        const { SHUTDOWN_DRAIN_MS: SHUTDOWN_DRAIN_MS2 } = await Promise.resolve().then(() => (init_writer(), writer_exports));
+        await writer.close({ drainMs: SHUTDOWN_DRAIN_MS2 });
+      });
       await this.#step("relay.close", () => this.#relay?.close(LEAVING.has(reason3)));
       await this.#step("runner.close", () => this.#runners?.closeRunner());
       await this.#step("dormant listing", () => this.#runners?.idleListing());
@@ -138495,6 +138654,17 @@ function notCurrentLine({ pending, stale: stale3, unknown: unknown3 }) {
   ];
   return parts3.length === 0 ? [] : [`Not current in this worktree: ${parts3.join(", ")}.`];
 }
+function unknownLines({ unknown: unknown3, unknownFiles: unknownFiles2 }) {
+  if (unknownFiles2.length === 0) return [];
+  const more2 = unknown3 - unknownFiles2.length;
+  return [
+    "Unknown (lint.exclude in squeal.config.json leaves out files that should not be linted):",
+    ...unknownFiles2.map(
+      (f) => `  ${lintSubject(f)}: ${reasonText(f.reason ?? "no reason recorded")}`
+    ),
+    ...more2 > 0 ? [`  and ${more2} more; \`squeal lint <folder>\` lists a folder's`] : []
+  ];
+}
 var block2 = (head2, paths) => paths.length === 0 ? [] : [head2, ...paths.map((p) => `  ${p}`)];
 function formatLintDetails(details, paths) {
   const reasons = lintReasonLines(details);
@@ -138521,7 +138691,7 @@ function formatLintDetails(details, paths) {
     ...notJudged2,
     ...notLinted,
     ...waiting2,
-    ...paths === null ? notCurrentLine(details) : []
+    ...paths === null ? [...notCurrentLine(details), ...unknownLines(details)] : []
   ].join("\n")}
 `;
 }
@@ -139986,6 +140156,7 @@ function messageOf5(error) {
 }
 
 // src/cli/run-group.ts
+init_check_groups();
 init_policy2();
 init_run_group();
 init_slow();
@@ -140683,10 +140854,19 @@ ${usage3}${GROUP_USAGE}`);
   const { name: name3, paths } = options;
   const root = worktreeRoot(void 0, io);
   if (root === null) return 1;
-  const { groups: groups3 } = groupView(readPolicy(root));
-  const group = groups3.find((g2) => g2.name === name3);
-  if (group === void 0) {
-    return usageError(`no group "${name3}"; the groups are ${andList2(groups3.map((g2) => g2.name))}`);
+  const policy = readPolicy(root);
+  const { groups: groups3 } = groupView(policy);
+  const group = namedGroup(policy, groups3, name3);
+  if (group === null) {
+    const why2 = name3 === IMPLICIT_LINT_GROUP ? noImplicitLint(policy) : "";
+    return usageError(
+      `no group "${name3}"${why2}; the groups are ${andList2(groups3.map((g2) => g2.name))}`
+    );
+  }
+  if (group.index === null && group.select.kind === "lint" && options.base !== null) {
+    return usageError(
+      `the implicit lint check takes no --base: squeal run ${name3} lints every pending file of it`
+    );
   }
   if (options.base !== null) {
     const run10 = { root, group, ref: options.base, waitMs: args2.waitMs, json: options.json };
@@ -140787,6 +140967,11 @@ async function takenRequest(socketPath, first2, deadline, group, unsupported = G
 }
 function runFailed(group, error) {
   return `squeal run ${group} failed: ${error}`;
+}
+function noImplicitLint({ lint: lint2 }) {
+  if (!lint2.enabled) return " (lint is off: lint.enabled is false in squeal.config.json)";
+  if (lint2.tools.length === 0) return " (lint.tools in squeal.config.json names no tool)";
+  return " (every tool in lint.tools belongs to a declared lint group)";
 }
 function andList2(words) {
   if (words.length <= 1) return words.join("");
@@ -153462,6 +153647,108 @@ function takeStdout() {
 // src/cli/setup/command.ts
 init_git_layout();
 
+// src/cli/setup/allow-container.ts
+init_policy2();
+init_policy_containers2();
+init_git_layout();
+init_consent();
+import { mkdirSync as mkdirSync40, readFileSync as readFileSync109, realpathSync as realpathSync47, writeFileSync as writeFileSync38 } from "node:fs";
+import { dirname as dirname97 } from "node:path";
+
+// src/cli/setup/containers.ts
+init_json();
+var CONTAINER_RISK = "Allowing containers lets Squeal run docker for this repository. Access to the Docker socket is root-equivalent on this host: whoever can use it can act as root here. Allow it only for a repository you trust.";
+function containerConsentEntry(answer4) {
+  if (answer4.optIn !== true || answer4.targets.length === 0) return null;
+  return {
+    enabled: true,
+    targets: [...answer4.targets],
+    ...answer4.composeProject === void 0 ? {} : { composeProject: answer4.composeProject },
+    ...answer4.networkOverride === void 0 ? {} : { networkOverride: answer4.networkOverride }
+  };
+}
+function withConsentEntry(current2, repositoryKey, entry4) {
+  const parsed5 = current2 === null ? {} : JSON.parse(current2);
+  if (!isRecord(parsed5)) throw new Error("containers.json must hold a JSON object");
+  const allow2 = isRecord(parsed5.allow) ? parsed5.allow : {};
+  const next = { ...parsed5, allow: { ...allow2, [repositoryKey]: entry4 } };
+  return `${JSON.stringify(next, null, 2)}
+`;
+}
+
+// src/cli/setup/allow-container.ts
+var PLACEHOLDER2 = "{composeProject}";
+function allowContainers(root, given3, io) {
+  const fail3 = (code, why2) => {
+    io.stderr(`squeal setup: ${why2}; nothing changed
+`);
+    return code;
+  };
+  const settings = loadContainerConsent(io.env ?? process.env);
+  const found4 = containerConsentFor(settings, root, resolveCommonDir(root) ?? root);
+  const next = nextConsent(root, given3, found4?.consent);
+  if (typeof next === "string") return fail3(2, next);
+  const key3 = found4?.key ?? realpathSync47(root);
+  let text3;
+  try {
+    text3 = withConsentEntry(readOrNull3(settings.path), key3, next);
+  } catch (error) {
+    return fail3(1, `cannot read ${settings.path}: ${reasonOf8(error)}; fix it by hand`);
+  }
+  try {
+    mkdirSync40(dirname97(settings.path), { recursive: true });
+    writeFileSync38(settings.path, text3);
+  } catch (error) {
+    return fail3(1, `cannot write ${settings.path}: ${reasonOf8(error)}`);
+  }
+  io.stdout(`${CONTAINER_RISK}
+`);
+  io.stdout(
+    `squeal setup: allowed container target ${given3.targets.join(", ")} for ${key3} in ${settings.path}
+`
+  );
+  return 0;
+}
+function nextConsent(root, given3, was) {
+  if (given3.composeProject !== void 0 && !dockerToken(given3.composeProject)) {
+    return `--compose-project takes a name with no space or leading "-"`;
+  }
+  const declared = loadPolicy(root).policy.containers;
+  const undeclared = given3.targets.filter((t) => declared[t] === void 0);
+  if (undeclared.length > 0) {
+    const names9 = Object.keys(declared).sort();
+    const has3 = names9.length === 0 ? "it declares none" : `it declares ${names9.join(", ")}`;
+    return `${POLICY_FILE} declares no container target ${undeclared.map((t) => JSON.stringify(t)).join(", ")} (${has3})`;
+  }
+  const composeProject = given3.composeProject ?? was?.composeProject;
+  const unfilled = given3.targets.filter((t) => {
+    const target = declared[t];
+    const network = was?.networkOverride ?? target?.network;
+    return target?.image.includes(PLACEHOLDER2) || network?.includes(PLACEHOLDER2);
+  });
+  if (composeProject === void 0 && unfilled.length > 0) {
+    return `${unfilled.join(", ")} names ${PLACEHOLDER2} in its image or network; add --compose-project <name>, the Compose project it runs under`;
+  }
+  const kept6 = was?.enabled === true ? was.targets : [];
+  const entry4 = containerConsentEntry({
+    optIn: true,
+    targets: kept6 === "all" ? given3.targets : [.../* @__PURE__ */ new Set([...kept6, ...given3.targets])],
+    ...composeProject === void 0 ? {} : { composeProject },
+    ...was?.networkOverride === void 0 ? {} : { networkOverride: was.networkOverride }
+  });
+  if (entry4 === null) return "--allow-container names no target";
+  return kept6 === "all" ? { ...entry4, targets: "all" } : entry4;
+}
+var reasonOf8 = (error) => error instanceof Error ? error.message : String(error);
+function readOrNull3(path) {
+  try {
+    return readFileSync109(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 // src/cli/setup/ask.ts
 import { createInterface as createInterface3 } from "node:readline";
 function terminalAsker(terminal = { input: process.stdin, output: process.stdout }) {
@@ -153735,7 +154022,7 @@ function slowLines(slow) {
   if (slow.groups.length === 0) lines.push("  none found");
   for (const group of slow.groups) {
     const exclude = group.declaredSlow ? null : group.exclude ?? null;
-    const slowDefault = `default ${group.defaultSlow ? "slow" : "not slow"}`;
+    const slowDefault = group.defaultSlow ? "setup suggests slow; --slow none keeps it unmarked" : "setup suggests not slow";
     const byDefault = exclude === null ? slowDefault : exclude.kept.length === 0 ? `default excluded (${excludeKeys(exclude)})` : `${slowDefault}; ${exclude.globs.join(", ")} name${exclude.globs.length === 1 ? "s" : ""} a build output, offered for ${excludeKeys(exclude)}, default kept`;
     lines.push(
       `  ${group.dir} (${group.files.length} files): ${group.reasons.join("; ")}`,
@@ -154161,6 +154448,7 @@ var SETUP_USAGE = `Usage: squeal setup [--yes] [--harness <claude-code|codex|ant
          [--exclude <test glob>]... [--no-trust] [--no-warmup]
        squeal setup --plan [--json]
        squeal setup --check [--json]
+       squeal setup --allow-container <target>... [--compose-project <name>]
 `;
 async function setupCommand(args2, io, deps = {}) {
   const parsed5 = parseSetupArgs(args2);
@@ -154177,6 +154465,7 @@ ${SETUP_USAGE}`);
 `);
     return 1;
   }
+  if (parsed5.mode === "allow-container") return allowContainers(root, parsed5.allow, io);
   const env = io.env ?? process.env;
   const requestedHarnesses = parsed5.mode === "apply" ? parsed5.given.harnesses ?? [] : [];
   const { plan: plan2, testFiles: testFiles3 } = await readPlan(root, { env, codexTrust: true, requestedHarnesses });
@@ -154207,6 +154496,10 @@ ${SETUP_USAGE}`);
 var HARNESS_VALUES = ["claude-code", "codex", "antigravity", "none"];
 function parseSetupArgs(args2) {
   const flags3 = new Set(args2);
+  const allowing = args2.some(
+    (a) => a.startsWith("--allow-container") || a.startsWith("--compose-project")
+  );
+  if (allowing) return parseAllowArgs(args2);
   if (flags3.has("--plan") || flags3.has("--check")) {
     const unknown4 = args2.find((arg) => !["--plan", "--check", "--json"].includes(arg));
     if (unknown4 !== void 0) return `unknown argument "${unknown4}"`;
@@ -154256,6 +154549,27 @@ function parseSetupArgs(args2) {
     }
   };
 }
+function parseAllowArgs(args2) {
+  const targets3 = [];
+  let composeProject;
+  for (let i3 = 0; i3 < args2.length; i3++) {
+    const arg = args2[i3];
+    const flag3 = ["--allow-container", "--compose-project"].find(
+      (f) => arg === f || arg.startsWith(`${f}=`)
+    );
+    if (flag3 === void 0) return `--allow-container goes alone, not with "${arg}"`;
+    const value = arg === flag3 ? args2[++i3] : arg.slice(flag3.length + 1);
+    if (value === void 0 || value === "") return `${flag3} takes a value`;
+    if (flag3 === "--allow-container") targets3.push(value);
+    else if (composeProject !== void 0) return "--compose-project is given once";
+    else composeProject = value;
+  }
+  if (targets3.length === 0) return "--compose-project goes with --allow-container";
+  return {
+    mode: "allow-container",
+    allow: { targets: targets3, ...composeProject === void 0 ? {} : { composeProject } }
+  };
+}
 
 // src/cli/status-paths.ts
 function readNamedSnapshot(cwd, paths, options) {
@@ -154272,7 +154586,7 @@ async function namedSnapshotCommand(paths, how2, io, options) {
 init_git_layout();
 init_call_timing();
 init_paths();
-import { appendFileSync as appendFileSync4, existsSync as existsSync105, mkdirSync as mkdirSync40 } from "node:fs";
+import { appendFileSync as appendFileSync4, existsSync as existsSync105, mkdirSync as mkdirSync41 } from "node:fs";
 import { join as join248 } from "node:path";
 function cliLogFor(commonDir, worktreeId) {
   return join248(storePaths(commonDir).dir, "logs", `cli-${worktreeId}.log`);
@@ -154319,7 +154633,7 @@ function writeRecord2(timing, args2, io, code) {
     const commonDir = root === null ? null : resolveCommonDir(root);
     if (root === null || commonDir === null || !existsSync105(storePaths(commonDir).dir)) return;
     const log = cliLogFor(commonDir, worktreeIdFor(root));
-    mkdirSync40(join248(storePaths(commonDir).dir, "logs"), { recursive: true });
+    mkdirSync41(join248(storePaths(commonDir).dir, "logs"), { recursive: true });
     const line = `${at2} slow status call: ${timing.total} ms (${callTimingText(timing)}), exit ${exit2 ?? "thrown"}: squeal status ${args2.join(" ")}
 `;
     appendFileSync4(log, line);
@@ -154330,7 +154644,7 @@ function writeRecord2(timing, args2, io, code) {
 // src/cli/store-process.ts
 init_log_file();
 init_paths5();
-import { realpathSync as realpathSync47 } from "node:fs";
+import { realpathSync as realpathSync48 } from "node:fs";
 import { isAbsolute as isAbsolute41 } from "node:path";
 
 // src/core/store-process/server.ts
@@ -154913,7 +155227,7 @@ async function storeProcessCommand(args2, io) {
   }
   let commonDir;
   try {
-    commonDir = realpathSync47(dir2);
+    commonDir = realpathSync48(dir2);
   } catch (error) {
     io.stderr(`squeal store-process: cannot read ${dir2}: ${String(error)}
 `);
@@ -154960,7 +155274,7 @@ import {
   existsSync as existsSync109,
   mkdtempSync as mkdtempSync16,
   readdirSync as readdirSync56,
-  readFileSync as readFileSync110,
+  readFileSync as readFileSync111,
   rmSync as rmSync49
 } from "node:fs";
 import { tmpdir as tmpdir19 } from "node:os";
@@ -155033,7 +155347,7 @@ function codexLauncherDir(env) {
 
 // src/cli/update-packages.ts
 init_json();
-import { readFileSync as readFileSync109 } from "node:fs";
+import { readFileSync as readFileSync110 } from "node:fs";
 import { join as join250, resolve as resolve61 } from "node:path";
 function packagesHome(harness, env) {
   return join250(env.XDG_DATA_HOME || join250(env.HOME ?? "", ".local", "share"), "squeal", harness);
@@ -155045,7 +155359,7 @@ function piPackage(env) {
   else if (agent.startsWith("~/")) agent = join250(home, agent.slice(2));
   let packages = [];
   try {
-    const file = JSON.parse(readFileSync109(join250(agent, "settings.json"), "utf8"));
+    const file = JSON.parse(readFileSync110(join250(agent, "settings.json"), "utf8"));
     if (isRecord(file)) packages = file.packages;
   } catch {
     return null;
@@ -155057,7 +155371,7 @@ function piPackage(env) {
     const dir2 = resolve61(agent, source2);
     if (resolve61(dir2, "..") !== resolve61(packagesHome("pi", env))) continue;
     try {
-      const manifest = JSON.parse(readFileSync109(join250(dir2, "package.json"), "utf8"));
+      const manifest = JSON.parse(readFileSync110(join250(dir2, "package.json"), "utf8"));
       if (isRecord(manifest) && typeof manifest.version === "string")
         versions2.push(manifest.version);
     } catch {
@@ -155073,7 +155387,7 @@ function openCodePackage(env) {
   const listed16 = ["opencode.json", "opencode.jsonc", "config.json"].some((name3) => {
     let text3;
     try {
-      text3 = readFileSync109(join250(config, name3), "utf8");
+      text3 = readFileSync110(join250(config, name3), "utf8");
     } catch {
       return false;
     }
@@ -155087,7 +155401,7 @@ function openCodePackage(env) {
   });
   if (!listed16) return null;
   try {
-    const manifest = JSON.parse(readFileSync109(join250(link2, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync110(join250(link2, "package.json"), "utf8"));
     return isRecord(manifest) && typeof manifest.version === "string" ? { version: manifest.version } : null;
   } catch {
     return null;
@@ -155260,7 +155574,7 @@ function run9(command, cwd, env, io) {
 var FORMAT = /^# squeal-launcher format (\d+)$/m;
 function launcherFormat(path) {
   try {
-    const match2 = FORMAT.exec(readFileSync110(path, "utf8"));
+    const match2 = FORMAT.exec(readFileSync111(path, "utf8"));
     return match2 === null ? null : Number(match2[1]);
   } catch {
     return null;
