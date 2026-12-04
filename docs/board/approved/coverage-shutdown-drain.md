@@ -1,7 +1,0 @@
-# coverage-shutdown-drain drain queued coverage for completed tests before closing the writer
-
-## Triage
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| coverage-shutdown-drain drain queued coverage for completed tests before closing the writer | approved (the human, 2026-12-04, task 3ea875a0: "Start a new coordinator to address those new rows"; from the `0.1.751` three-repo blind trial) | During `squeal stop`, `Daemon` (`src/core/daemon/daemon.ts`) closes `this.#coverage` (`src/core/code/coverage/writer.ts`) while completed test runs already persisted in the main store still have queued/in-flight coverage mapping work, dropping them with `closed` (`"the writer closed first"` in `src/core/code/coverage/drops.ts`). Reproduced live twice on `0.1.751` in the isolated `squawk` trial (106 completed files dropped in Stage 1; 25 in Stage 2; 0 `no-result` drops, distinct from row `015-130`). Owner: spec 015 (coverage writer, daemon shutdown). Decision: whether `CoverageWriter.close()` should drain queued/in-flight coverage for already-stored results within a bounded shutdown timeout before closing (and cancel only unstored runs), or keep the drop and document the shutdown trade-off. | Under the human's chosen shutdown policy, stopping a daemon after completed test runs persists their queued coverage records within the bounded drain window without `closed` drops for already-stored tests (or the agreed bound/behaviour is pinned by tests and docs), and `test/core/code/coverage/` passes. |
