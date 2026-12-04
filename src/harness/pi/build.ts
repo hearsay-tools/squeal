@@ -1,7 +1,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPlugin, LAUNCHER_COPY, type PluginBuild, REPO_ROOT } from "../build.js";
+import {
+  buildPlugin,
+  LAUNCHER_COPY,
+  LICENSE_COPIES,
+  type PluginBuild,
+  REPO_ROOT,
+} from "../build.js";
 
 /*
  * The Pi package's build, on the shared one in src/harness/build.ts (spec 009
@@ -22,7 +28,7 @@ export const PI_PLUGIN: PluginBuild = {
   pluginDir: PI_PLUGIN_DIR,
   entriesDir: "src/harness/pi/entries",
   versionedFiles: ["package.json"],
-  copies: [{ from: SKILL_SOURCE, to: PI_SKILL }, LAUNCHER_COPY],
+  copies: [{ from: SKILL_SOURCE, to: PI_SKILL }, LAUNCHER_COPY, ...LICENSE_COPIES],
 };
 
 /**

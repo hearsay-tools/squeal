@@ -7,6 +7,7 @@ import {
   copyPluginTrees,
   distOf,
   LAUNCHER_COPY,
+  LICENSE_COPIES,
   nodeFloor,
   type PluginBuild,
   REPO_ROOT,
@@ -54,6 +55,7 @@ export const CODEX_RUNTIME: PluginBuild = {
     { from: SKILL_SOURCE, to: CODEX_SKILL },
     { from: SETUP_SKILL_SOURCE, to: CODEX_SETUP_SKILL },
     LAUNCHER_COPY,
+    ...LICENSE_COPIES,
   ],
   // The fixed plugin's adapter imports it and runs the session's hook (002-29).
   entries: [{ in: "src/harness/codex/runtime-entry.ts", out: "runtime" }],
@@ -92,7 +94,15 @@ export function runtimeNodeFloor(): string {
 /** What only the fixed plugin holds: a runtime build refuses a directory with either. */
 const FIXED_MARKS = ["seed", "hooks"] as const;
 /** What a runtime build writes; each is replaced as a whole. */
-const GENERATED = [".codex-plugin", "dist", "skills", "bin", RUNTIME_MANIFEST] as const;
+const GENERATED = [
+  ".codex-plugin",
+  "dist",
+  "skills",
+  "bin",
+  "LICENSE",
+  "THIRD_PARTY_NOTICES",
+  RUNTIME_MANIFEST,
+] as const;
 
 /** A built runtime: its manifest, and the bundles' metafile a test reports as read (011-141). */
 export interface BuiltRuntime {

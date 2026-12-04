@@ -14,7 +14,12 @@ import {
   SETUP_SKILL_SOURCE,
   SKILL_SOURCE,
 } from "../../../src/harness/antigravity/build.js";
-import { LAUNCHER_COPY, REPO_ROOT, rootVersion } from "../../../src/harness/build.js";
+import {
+  LAUNCHER_COPY,
+  LICENSE_COPIES,
+  REPO_ROOT,
+  rootVersion,
+} from "../../../src/harness/build.js";
 import { tempDir } from "../../store/helpers.js";
 
 /*
@@ -68,6 +73,7 @@ describe("the Antigravity plugin manifest (spec 024 D1)", () => {
       { from: SKILL_SOURCE, to: ANTIGRAVITY_SKILL },
       { from: SETUP_SKILL_SOURCE, to: ANTIGRAVITY_SETUP_SKILL },
       LAUNCHER_COPY,
+      ...LICENSE_COPIES,
     ]);
   });
 });

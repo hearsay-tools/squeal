@@ -38,4 +38,4 @@ In an Antigravity shell where the hooks never registered the conversation, `sque
 
 ## License
 
-UNLICENSED. Source: https://github.com/hearsay-tools/squeal
+Apache-2.0. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES). Source: https://github.com/hearsay-tools/squeal

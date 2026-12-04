@@ -1,7 +1,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPlugin, LAUNCHER_COPY, type PluginBuild, REPO_ROOT } from "../build.js";
+import {
+  buildPlugin,
+  LAUNCHER_COPY,
+  LICENSE_COPIES,
+  type PluginBuild,
+  REPO_ROOT,
+} from "../build.js";
 
 /*
  * The native Antigravity plugin's build, on the shared one in
@@ -32,6 +38,7 @@ export const ANTIGRAVITY_PLUGIN: PluginBuild = {
     { from: SKILL_SOURCE, to: ANTIGRAVITY_SKILL },
     { from: SETUP_SKILL_SOURCE, to: ANTIGRAVITY_SETUP_SKILL },
     LAUNCHER_COPY,
+    ...LICENSE_COPIES,
   ],
 };
 

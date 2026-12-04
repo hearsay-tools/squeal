@@ -90,6 +90,12 @@ export const CODE_GRAMMAR = "src/core/code/count/tree-sitter-tsx.wasm";
 export const LAUNCHER_SOURCE = "plugins/claude-code/bin/squeal-launcher";
 export const LAUNCHER_COPY = { from: LAUNCHER_SOURCE, to: "bin/squeal-launcher" } as const;
 
+/** License and third-party notices copied from the repository root into every shipped plugin. */
+export const LICENSE_COPIES = [
+  { from: "LICENSE", to: "LICENSE" },
+  { from: "THIRD_PARTY_NOTICES", to: "THIRD_PARTY_NOTICES" },
+] as const;
+
 export interface PluginBuild {
   /** The plugin directory, absolute. */
   readonly pluginDir: string;

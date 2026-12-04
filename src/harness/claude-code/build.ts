@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { BuildOptions } from "esbuild";
 import {
   buildPlugin,
+  LICENSE_COPIES,
   type PluginBuild,
   bundleOptions as pluginBundleOptions,
   hookEntries as pluginHookEntries,
@@ -29,6 +30,7 @@ export const CLAUDE_CODE_PLUGIN: PluginBuild = {
   pluginDir: PLUGIN_DIR,
   entriesDir: "src/harness/claude-code/entries",
   versionedFiles: VERSIONED_PLUGIN_FILES,
+  copies: [...LICENSE_COPIES],
 };
 
 /** Hook bundle names: one per file in src/harness/claude-code/entries/. */

@@ -397,3 +397,7 @@ Every Squeal release moves `v0` while CI action inputs and commands stay compati
 - [Work board](docs/board.md)
 - [Specifications](docs/specifications/)
 - [Architecture decisions](docs/decisions/)
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE). Third-party software bundled in Squeal's CLI and plugin distributions is listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

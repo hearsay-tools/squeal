@@ -13,6 +13,7 @@ import {
   copyPytestRuntime,
   distOf,
   LAUNCHER_COPY,
+  LICENSE_COPIES,
   nodeFloor,
   type PluginBuild,
   REPO_ROOT,
@@ -43,7 +44,7 @@ export const OPENCODE_PLUGIN: PluginBuild = {
   // Each entry here is bundled as `dist/hooks/<name>.mjs` (`bridgeBundleOptions`).
   entriesDir: "src/harness/opencode/entries/hooks",
   versionedFiles: ["package.json"],
-  copies: [LAUNCHER_COPY],
+  copies: [LAUNCHER_COPY, ...LICENSE_COPIES],
 };
 
 /** The shared bundle options with this package's hook entries under `hooks/`. */
