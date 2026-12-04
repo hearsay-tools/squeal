@@ -30,6 +30,24 @@ export interface StoreView {
 }
 
 /**
+ * Row 005-153: what the worktree and this machine have beside the policy.
+ * Absent facts keep the policy-only text.
+ */
+export interface MachineFacts {
+  /** The configured lint tools installed in the worktree (`detectLint`). */
+  readonly installedLint?: ReadonlySet<string>;
+  /** The declared container targets, by whether this machine allows them. */
+  readonly containers?: ContainerReadiness;
+}
+
+export interface ContainerReadiness {
+  readonly allowed: readonly string[];
+  readonly notAllowed: readonly string[];
+  /** The user's `containers.json`. */
+  readonly settingsPath: string;
+}
+
+/**
  * When a check runs, and who starts it, for each moment but `manual`
  * (`runs`): spec 019 D6's words for the moment.
  */
@@ -57,13 +75,17 @@ export function checksText(
   store: StoreView | null,
   command: string,
   notCovered: string,
+  facts: MachineFacts = {},
 ): string {
   const blocks = groups.flatMap((group) => {
     const shown = group.index !== null || defaultShown(group, policy, store);
-    return shown ? [groupBlock(group, policy, store, command)] : [];
+    return shown ? [groupBlock(group, policy, store, command, facts)] : [];
   });
-  const lint = defaultLintBlock(policy, command);
+  const lint = defaultLintBlock(policy, command, facts);
   if (lint !== null) blocks.push(lint);
+  const containers =
+    facts.containers === undefined ? null : containersLine(facts.containers, command);
+  if (containers !== null) blocks.push(`${containers}\n`);
   const intro =
     policy.checks.length === 0
       ? "squeal.config.json has no checks key; these are the default checks."
@@ -107,13 +129,14 @@ function groupBlock(
   policy: Policy,
   store: StoreView | null,
   command: string,
+  facts: MachineFacts,
 ): string {
   const results = store?.results.get(group.name);
   const off = never(group, policy);
   const lines = [
     group.name,
     ...(group.description === undefined ? [] : [`  Description: ${group.description}`]),
-    `  Selects: ${selects(group, policy)}`,
+    `  Selects: ${selects(group, policy, facts)}`,
     ...(results === undefined ? [] : [`  Test files now: ${results.files}`]),
     `  Runs: ${off === null ? runs(group, command) : `never: ${off}`}`,
     ...(group.after.length === 0 ? [] : [`  Starts after: ${group.after.join(", ")}`]),
@@ -148,7 +171,7 @@ function never(group: ResolvedGroup, policy: Policy): string | null {
   return ownedTools(group, policy).length === 0 ? "a check above it owns each of its tools" : null;
 }
 
-function selects(group: ResolvedGroup, policy: Policy): string {
+function selects(group: ResolvedGroup, policy: Policy, facts: MachineFacts): string {
   const { select } = group;
   switch (select.kind) {
     case "tests": {
@@ -158,7 +181,7 @@ function selects(group: ResolvedGroup, policy: Policy): string {
     }
     case "lint": {
       const owned = ownedTools(group, policy);
-      if (owned.length > 0) return `lint with ${owned.join(" and ")}`;
+      if (owned.length > 0) return lintWith(owned, facts);
       return select.tools === null
         ? "lint, every tool in lint.tools"
         : `lint with ${select.tools.join(" and ")}`;
@@ -211,15 +234,52 @@ function resultText({ pass, fail, notCurrent }: CheckResults): string {
  * own. Ownership is the lint pass's own (`lintGroupOf`); with every tool
  * owned, no block (review of cand/0.1.565).
  */
-function defaultLintBlock(policy: Policy, command: string): string | null {
+function defaultLintBlock(policy: Policy, command: string, facts: MachineFacts): string | null {
   if (!policy.lint.enabled) return null;
   const tools = policy.lint.tools.filter((tool) => lintGroupOf(policy, tool) === null);
   if (tools.length === 0) return null;
   return [
     "lint",
-    `  Selects: lint with ${tools.join(" and ")}`,
+    `  Selects: ${lintWith(tools, facts)}`,
     "  Runs: after each edit, on the edited file",
     `  Findings: \`${command} lint\``,
     "",
   ].join("\n");
+}
+
+/**
+ * Row 005-153: `tools` the lint pass runs. Once the worktree installed one of
+ * them, only the installed ones, then the others as not installed; with none
+ * installed (no `node_modules` yet) or no install facts, every one.
+ */
+function lintWith(tools: readonly string[], facts: MachineFacts): string {
+  const installed = tools.filter((tool) => facts.installedLint?.has(tool) === true);
+  if (installed.length === 0 || installed.length === tools.length) {
+    return `lint with ${tools.join(" and ")}`;
+  }
+  const missing = tools.filter((tool) => !installed.includes(tool));
+  return `lint with ${installed.join(" and ")} (${missing.join(", ")} not installed)`;
+}
+
+/**
+ * Row 005-153: the declared container targets this machine has not allowed,
+ * whose projects' files stay unknown, then those it allows. `null` with none.
+ */
+function containersLine(
+  { allowed, notAllowed, settingsPath }: ContainerReadiness,
+  command: string,
+): string | null {
+  const parts = [
+    ...(notAllowed.length === 0
+      ? []
+      : [
+          `${notAllowed.join(", ")} not allowed in ${settingsPath}; their projects' test files stay unknown until \`${command} setup\` allows them and their images exist locally.`,
+        ]),
+    ...(allowed.length === 0
+      ? []
+      : [
+          `${allowed.join(", ")} allowed; Squeal never builds or pulls ${allowed.length === 1 ? "its image" : "their images"}.`,
+        ]),
+  ];
+  return parts.length === 0 ? null : `Containers: ${parts.join(" ")}`;
 }
