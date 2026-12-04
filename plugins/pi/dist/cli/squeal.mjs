@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.745";
+  if (true) return "0.1.746";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -136826,6 +136826,7 @@ function names7(facts, from, pkg, s, dir2) {
 // src/cli/setup/candidates.ts
 var SLOW_SCRIPTS = ["test:e2e", "e2e", "test:integration", "test:package"];
 var NODE_TEST3 = "node:test project";
+var SKIPPED_SEGMENTS = /* @__PURE__ */ new Set(["fixture", "fixtures", "__fixtures__", "docs"]);
 async function slowCandidates(facts, policy, runners2) {
   const all2 = runners2.nodeTest.map((p) => ({
     name: p.name,
@@ -136847,17 +136848,7 @@ async function slowCandidates(facts, policy, runners2) {
     if (file.split("/").slice(0, -1).includes("e2e")) add3(file, "under a directory named e2e");
     if (posix25.basename(file).includes(".e2e.")) add3(file, "named *.e2e.*");
   }
-  const known4 = new Set(universe);
-  const unresolvedScripts = [];
-  for (const manifest of facts.manifests) {
-    for (const [name3, text3] of scriptsOf(manifest)) {
-      if (!SLOW_SCRIPTS.includes(name3)) continue;
-      const where3 = `${manifest.dir || "."}:${name3}`;
-      const files6 = scriptFiles(facts, manifest, name3, universe, 0);
-      if (files6 === null) unresolvedScripts.push(`${where3} = ${text3}`);
-      else for (const file of files6) if (known4.has(file)) add3(file, `run by npm script ${where3}`);
-    }
-  }
+  const unresolvedScripts = slowScripts(facts, universe, add3);
   for (const p of projects2) for (const file of p.files) add3(file, `${NODE_TEST3} ${p.name}`);
   const declared = globMatcher2(policy.slow.include);
   const slowProject = new Set(projects2.filter((p) => p.slow).flatMap((p) => p.files));
@@ -136889,6 +136880,21 @@ async function slowCandidates(facts, policy, runners2) {
     });
   }
   return { groups: groups3, unresolvedScripts };
+}
+function slowScripts(facts, universe, add3) {
+  const known4 = new Set(universe);
+  const unresolved = [];
+  for (const manifest of facts.manifests) {
+    if (manifest.dir.split("/").some((s) => SKIPPED_SEGMENTS.has(s))) continue;
+    for (const [name3, text3] of scriptsOf(manifest)) {
+      if (!SLOW_SCRIPTS.includes(name3)) continue;
+      const where3 = `${manifest.dir || "."}:${name3}`;
+      const files6 = scriptFiles(facts, manifest, name3, universe, 0);
+      if (files6 === null) unresolved.push(`${where3} = ${text3}`);
+      else for (const file of files6) if (known4.has(file)) add3(file, `run by npm script ${where3}`);
+    }
+  }
+  return unresolved;
 }
 function runsOf2(facts, policy, runners2, nodeTest) {
   const runs2 = nodeTest.flatMap(
@@ -137343,6 +137349,9 @@ function readRunners(facts, nodeTest, pytest, jest = { projects: [], notes: [] }
       name: p.name,
       cwd: p.cwd ?? "",
       include: p.include,
+      // Row 005-150: empty ones stay out, so a plan without them reads as before.
+      ...p.argv.length > 0 ? { argv: p.argv } : {},
+      ...p.exclude !== void 0 && p.exclude.length > 0 ? { exclude: p.exclude } : {},
       source: p.source
     })),
     nodeTestLeftOut: nodeTest.leftOut,
@@ -153287,7 +153296,8 @@ function lintLines2(lint2) {
     const shown3 = d.configFiles.slice(0, SHOWN_CONFIGS);
     const more2 = d.configFiles.length - shown3.length;
     const configs = shown3.length === 0 ? "" : `, config ${shown3.join(", ")}${more2 === 0 ? "" : `, and ${more2} more`}`;
-    return `${d.tool} ${d.installed ? "installed" : "not installed"}${configs}`;
+    const installed3 = configs === "" ? "installed (no config)" : "installed";
+    return `${d.tool} ${d.installed ? installed3 : "not installed"}${configs}`;
   });
   const state = lint2.enabled ? `on for ${lint2.configuredTools.join(", ") || "no tool"}` : "off";
   return [`Lint: ${state}; ${found4.join("; ")}`];
