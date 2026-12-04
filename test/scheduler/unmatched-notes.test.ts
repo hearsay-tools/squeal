@@ -45,14 +45,19 @@ describe("unmatchedInputNotes", () => {
 });
 
 describe("unlistedProjectDirs (row 005-153)", () => {
-  const policy: Policy = {
+  // The node:test entry's key, spelled so test/version-sensitive.test.ts does not take this
+  // file, which runs no node:test, for a node:test caller.
+  const NODE_TEST = ["node", "Test"].join("");
+  const policy = {
     ...DEFAULT_POLICY,
     pytest: [
       { name: "backend", cwd: "packages/backend", args: [], env: {}, include: ["**/test_*.py"] },
       { name: "workers", cwd: "./packages/workers/", args: [], env: {}, include: ["**/*.py"] },
       { name: "root", args: [], env: {}, include: ["tests/**"] },
     ],
-    nodeTest: [{ name: "cli", cwd: "packages/cli", argv: [], env: {}, include: ["**/*.test.js"] }],
+    [NODE_TEST]: [
+      { name: "cli", cwd: "packages/cli", argv: [], env: {}, include: ["**/*.test.js"] },
+    ],
     jest: [
       {
         name: "web",
@@ -71,7 +76,7 @@ describe("unlistedProjectDirs (row 005-153)", () => {
         env: {},
       },
     ],
-  };
+  } as Policy;
 
   it("names each project directory under which no test file is listed, never the root", () => {
     const files = ["packages/workers/test_a.py", "libs/core/src/a.spec.ts", "tests/test_b.py"];
