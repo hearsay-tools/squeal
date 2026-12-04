@@ -291,6 +291,7 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
         () => withBusySlice(BUSY_SLICE_MS, () => opened.coverage.putPartsBatch(items)),
         true,
       );
+      for (const job of batch) tellChildren(job);
       return batch.length;
     } catch (error) {
       if (isBusy(error)) for (const job of batch) stall(job);
@@ -308,7 +309,13 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   const stillOurs = (batch: readonly Ready[]): Ready[] => {
     const kept: Ready[] = [];
     for (const job of batch) {
-      const key = told(job) ? keyOf(job) : job.key;
+      let key: CheckKey | null | undefined;
+      try {
+        key = told(job) ? keyOf(job) : job.key;
+      } catch (error) {
+        drop(job, "no-result", String(error));
+        continue;
+      }
       if (key === null) discard(job);
       else if (key !== undefined) kept.push({ ...job, key });
       else if (closed) drop(job, "no-result", `no result of run ${job.runId}`);
@@ -346,7 +353,6 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   };
   /** Keeps a record with its key for the next batch; the first of a batch opens its window. */
   const batched = (job: Ready): void => {
-    tellChildren(job);
     ready.push(job);
     if (window !== null || due) return;
     window = setTimeout(() => {
