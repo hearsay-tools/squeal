@@ -316,13 +316,12 @@ function covered(
   options.root?.(repo.main);
   const told = new Map<string, ReadonlyMap<string, CheckKey | null>>();
   let w: ReturnType<typeof createCoverageWriter> | null = null;
-  // The fixture's options name no `onRunRecorded`; the scheduler takes the rest as given.
-  const scheduler = {
+  const scheduler: NonNullable<CatchUpOptions["scheduler"]> = {
     onRunRecorded: (runId: string, keys: ReadonlyMap<string, CheckKey | null>) => {
       told.set(runId, keys);
       w?.runRecorded(runId, keys);
     },
-  } as unknown as NonNullable<CatchUpOptions["scheduler"]>;
+  };
   const side = catchUpSide(repo, repo.main, {
     files,
     hostSlots: 4,
