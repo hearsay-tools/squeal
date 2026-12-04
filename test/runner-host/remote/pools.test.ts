@@ -9,14 +9,16 @@ import {
   stackFor,
 } from "../../../src/core/runner-host/remote/pools.js";
 import {
+  legacyRemoteSettingsPath,
   loadRemoteSettings,
+  poolsSettingsPath,
   remoteLaneFor,
   remoteSettingsPath,
 } from "../../../src/core/runner-host/remote/settings.js";
 
 /*
  * Spec 026 D18, D19.8 (row 026-49): `pools` and stacked repository entries
- * in `remote.json`. Each problem leaves out only its pool or entry (001
+ * in `pools.json` (`remote.json` before spec 026 D30.1). Each problem leaves out only its pool or entry (001
  * D11). No test reads the real home: every case names its own config
  * directory.
  */
@@ -302,6 +304,26 @@ describe("maxLeasesOf (spec 026 D18.6)", () => {
       expect(maxLeasesOf(env, "lan-1", 4)).toBe(4);
       chmodSync(remoteSettingsPath(env), 0o600);
     }
+  });
+
+  it("follows an edit of remote.json while it is the fallback, and of pools.json once present (D30.1)", () => {
+    const env = envOf();
+    const legacy = (content: unknown) =>
+      writeFileSync(legacyRemoteSettingsPath(env), JSON.stringify(content));
+    legacy({ pools: { ...POOLS, "lan-1": { target: "box", maxLeases: 2 } } });
+    expect(maxLeasesOf(env, "lan-1", 4)).toBe(2);
+    legacy({ pools: { ...POOLS, "lan-1": { target: "box", maxLeases: 3 } } });
+    expect(maxLeasesOf(env, "lan-1", 4)).toBe(3);
+    // pools.json wins once written; remote.json's edits no longer count.
+    writeFileSync(
+      poolsSettingsPath(env),
+      JSON.stringify({ pools: { ...POOLS, "lan-1": { target: "box", maxLeases: 1 } } }),
+    );
+    expect(maxLeasesOf(env, "lan-1", 4)).toBe(1);
+    legacy({ pools: { ...POOLS, "lan-1": { target: "box", maxLeases: 5 } } });
+    expect(maxLeasesOf(env, "lan-1", 4)).toBe(1);
+    rmSync(poolsSettingsPath(env));
+    expect(maxLeasesOf(env, "lan-1", 4)).toBe(5);
   });
 });
 

@@ -206,7 +206,7 @@ describe("spec 026 Track 2 end to end (row 026-16)", { timeout: 600_000 }, () =>
       (await cli(refused.repo, "status")).out,
       "degraded disk: \\d+ ms\\/sync, limit 10 ms",
       // Row 026-59 (#330): a slow disk's Remote line names its next check and the force command.
-      "; disk measured again at the first run or wait from \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z, or at once after squeal remote sleep",
+      "; disk measured again at the first run or wait from \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z, or at once after squeal pools sleep",
     );
     // Refused under `not-run`: nothing ran here either.
     expect(sampler.stop()).toBe(0);

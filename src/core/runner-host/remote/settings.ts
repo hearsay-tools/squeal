@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
   describeProblems,
@@ -7,6 +7,7 @@ import {
   type Shape,
 } from "../../daemon/config-file.js";
 import { userConfigPath } from "../../daemon/user-config.js";
+import { isMissing } from "../../fs/errors.js";
 import { isRecord } from "../../fs/json.js";
 import type { AbsolutePath } from "../../types/common.js";
 import { KINDS, type RunnerKind } from "../../types/runner-kinds.js";
@@ -16,8 +17,9 @@ import { PROVIDER_KINDS, providerOf } from "./providers/index.js";
 /*
  * Spec 021 D9 (row 021-13): a remote lane is off until the user names one.
  * The SSH target is the user's, not the repository's, so it lives beside
- * the user-level config: `$XDG_CONFIG_HOME/squeal/remote.json` (default
- * `~/.config/squeal/remote.json`), never committed. Per repository, named
+ * the user-level config: `$XDG_CONFIG_HOME/squeal/pools.json` (default
+ * `~/.config/squeal/pools.json`; spec 026 D30.1, with `remote.json`, its
+ * name before, read when `pools.json` is absent), never committed. Per repository, named
  * by its root path or one of its remote URLs: the target, the runner, the
  * lanes it serves, what happens when it is lost (D13), and where the
  * remote's Node and cache are. A repository's `squeal.config.json` may
@@ -27,7 +29,13 @@ import { PROVIDER_KINDS, providerOf } from "./providers/index.js";
  *     { "repositories": { "/home/me/app": { "target": "build-box" } } }
  */
 
+/** Spec 026 D30.1: the user's pools and remote lanes. */
+export const POOLS_FILE = "pools.json";
+/** D30.1: the file's name before `pools.json`, read only when `pools.json` is absent. */
 export const REMOTE_FILE = "remote.json";
+
+/** D30.1: the note when both files exist. */
+export const BOTH_FILES_PROBLEM = `${REMOTE_FILE} also exists and is ignored while ${POOLS_FILE} is present`;
 
 /** What the remote's lane does when its host is lost or hung (spec 021 D13). */
 export type WhenLost = "local" | "not-run";
@@ -175,15 +183,42 @@ export interface RemoteSettings {
   readonly problems: readonly string[];
 }
 
-/** `remote.json` beside the user-level `config.json` (`userConfigPath`). */
-export function remoteSettingsPath(env: NodeJS.ProcessEnv = process.env): AbsolutePath {
+/** D30.1: `pools.json` beside the user-level `config.json` (`userConfigPath`). */
+export function poolsSettingsPath(env: NodeJS.ProcessEnv = process.env): AbsolutePath {
+  return join(dirname(userConfigPath(env)), POOLS_FILE);
+}
+
+/** D30.1: `remote.json`, the fallback, beside `pools.json`. */
+export function legacyRemoteSettingsPath(env: NodeJS.ProcessEnv = process.env): AbsolutePath {
   return join(dirname(userConfigPath(env)), REMOTE_FILE);
 }
 
-/** Reads `remote.json`; never throws; a missing file names no lane. */
+/** The file a writer of the user's settings writes: `pools.json` (D30.1). */
+export const remoteSettingsPath = poolsSettingsPath;
+
+/** Whether something is at `path`, as `lstat` sees it: a link, even dangling, is; an unreadable file is. */
+function present(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    return !isMissing(error);
+  }
+}
+
+/**
+ * Reads `pools.json`, else (D30.1) `remote.json` when only it exists;
+ * never throws; no file names no lane. A `pools.json` that is present is
+ * read, also when it cannot be read or parsed: it is never passed over for
+ * `remote.json`, which is then noted as ignored.
+ */
 export function loadRemoteSettings(env: NodeJS.ProcessEnv = process.env): RemoteSettings {
-  const path = remoteSettingsPath(env);
+  const poolsPath = poolsSettingsPath(env);
+  const legacyPath = legacyRemoteSettingsPath(env);
+  const primary = present(poolsPath);
+  const path = primary || !present(legacyPath) ? poolsPath : legacyPath;
   const { value, problems } = loadConfigFile(path, SHAPE, DEFAULTS);
+  const both = primary && present(legacyPath) ? [BOTH_FILES_PROBLEM] : [];
   const { lanes, stacked } = value.repositories;
   const { pools, leftOut } = value.pools;
   const made = stacksOf(stacked, pools, leftOut);
@@ -192,7 +227,7 @@ export function loadRemoteSettings(env: NodeJS.ProcessEnv = process.env): Remote
     repositories: lanes,
     pools,
     stacks: made.stacks,
-    problems: [...problems, ...made.problems],
+    problems: [...problems, ...made.problems, ...both],
   };
 }
 

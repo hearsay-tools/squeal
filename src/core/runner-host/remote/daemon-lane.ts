@@ -28,7 +28,7 @@ import { tiersText } from "./lane-tiers.js";
 import { type VerifiedPool, verifiedPool } from "./machine-record.js";
 import { FreshMachine, MachineEnding, type MachineShare, shareMachine } from "./machine-share.js";
 import { createPoolRouter, stackLabel } from "./pool-router.js";
-import { isLocalPool, stackFor } from "./pools.js";
+import { isLocalPool, type RemoteStack, stackFor } from "./pools.js";
 import type { Liveness } from "./prune-unused.js";
 import { type MachineCore, tagReportCore } from "./remote-key.js";
 import {
@@ -110,7 +110,7 @@ import {
 
 /** The note topic of the runner's own lane's one status line. */
 export const REMOTE_TOPIC = "remote-lane";
-/** The note topic of `remote.json`'s problems. */
+/** The note topic of `pools.json`'s problems (`remote.json`'s before spec 026 D30.1). */
 export const REMOTE_SETTINGS_TOPIC = "remote-settings";
 /** The note topic of the files a remote failed as not a Git repository (D19.2). */
 export const REMOTE_REPOSITORY_TOPIC = "remote-lane:repository";
@@ -234,7 +234,7 @@ export interface DaemonRemote {
   release(): Promise<void>;
 }
 
-/** The daemon's remote lane's sleep (B7), as `squeal remote sleep` reaches it. */
+/** The daemon's remote lane's sleep (B7), as `squeal pools sleep` reaches it. */
 export interface DaemonRemoteLane {
   sleepRemote(): Promise<RemoteSleepOutcome>;
 }
@@ -250,10 +250,14 @@ export function remoteLaneOf(adapter: RunnerAdapter | null): DaemonRemoteLane | 
 }
 
 /**
- * The repository's remote when `remote.json` names one and it may be used;
+ * The repository's remote when `pools.json` names one and it may be used;
  * else `null`, with a note that says why every run is here. Spec 026 D20.1
  * (row 026-52): a legacy entry, an anonymous stack of one pool (D18.4),
  * takes today's body (`poolRemote`); any other stack the pool router.
+ * D30.3 (row 026-102): under `remote.allowed: false` a stack with a `local`
+ * pool still takes the router, which passes its remote pools as forbidden,
+ * so `local`'s `maxLeases` and `whenFull` apply; a legacy entry or a stack
+ * with no `local` pool is `null`, every run here uncapped.
  */
 export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote | null {
   const { root, commonDir, launch } = options;
@@ -264,34 +268,24 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
   const found = stackFor(settings, repositoryRootOf(root, commonDir), commonDir);
   const only = found?.stack.pools.length === 1 ? found.stack.pools[0] : undefined;
   const legacy = only !== undefined && !isLocalPool(only) && only.name === undefined ? only : null;
+  const allowed = poolsAllowed(options.policy(), found?.stack, legacy);
   // D23.1: the pool row is written by the router alone; any other answer bounds no pool.
-  if (
-    legacy !== null ||
-    found === null ||
-    !options.policy().remote.allowed ||
-    launch === undefined
-  ) {
+  if (legacy !== null || found === null || allowed === "none" || launch === undefined) {
     if (![undefined, ""].includes(options.lastNote(REMOTE_POOL_TOPIC))) say("", REMOTE_POOL_TOPIC);
   }
-  if (found === null) {
-    // A lane named before and removed since: its last line would stand.
-    if (options.lastNote(REMOTE_TOPIC) !== undefined) say("no remote lane: every run is here");
-    if (![undefined, ""].includes(options.lastNote(REMOTE_SUMMARY_TOPIC))) {
-      say("", REMOTE_SUMMARY_TOPIC);
-    }
-    return null;
-  }
+  if (found === null) return noLane(options, say);
   const { stack } = found;
   const target = legacy === null ? stackLabel(stack) : laneLabel(legacy);
-  if (!options.policy().remote.allowed) {
-    say(
-      `remote ${target} not used: this repository's squeal.config.json forbids remote lanes (remote.allowed: false); every run is here`,
-    );
+  if (allowed === "none") {
+    say(`remote ${target} not used: ${FORBIDS}; every run is here`);
     return null;
   }
   if (launch === undefined) {
     say(`remote ${target} not used: this daemon starts no runner hosts; every run is here`);
     return null;
+  }
+  if (allowed === "local" && stack.pools.some((pool) => !isLocalPool(pool))) {
+    say(`remote pools in ${target} not used: ${FORBIDS}; only local pools apply`);
   }
   if (legacy === null) {
     return createPoolRouter({
@@ -305,6 +299,32 @@ export function createDaemonRemote(options: DaemonRemoteOptions): DaemonRemote |
   }
   return legacyRemote(options, say, found.key, legacy);
 }
+
+/** No entry names the repository: a lane named before and removed since would leave its last line standing. */
+function noLane(options: DaemonRemoteOptions, say: Say): null {
+  if (options.lastNote(REMOTE_TOPIC) !== undefined) say("no remote lane: every run is here");
+  if (![undefined, ""].includes(options.lastNote(REMOTE_SUMMARY_TOPIC))) {
+    say("", REMOTE_SUMMARY_TOPIC);
+  }
+  return null;
+}
+
+/**
+ * D30.3: the pools `remote.allowed` lets the repository use: every one;
+ * under `false`, only `local` when its stack has one; else none (a legacy
+ * entry is a remote lane, never `local`).
+ */
+function poolsAllowed(
+  policy: Policy,
+  stack: RemoteStack | undefined,
+  legacy: RemoteLane | null,
+): "all" | "local" | "none" {
+  if (policy.remote.allowed) return "all";
+  return legacy === null && stack?.pools.some(isLocalPool) === true ? "local" : "none";
+}
+
+/** Why a repository runs no remote pool or lane (`remote.allowed: false`). */
+const FORBIDS = "this repository's squeal.config.json forbids remote lanes (remote.allowed: false)";
 
 /** The note writer of `options`: a line the same as the topic's last is not written again. */
 function sayOf(options: DaemonRemoteOptions): Say {

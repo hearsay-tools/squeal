@@ -56,7 +56,7 @@ export interface SummaryInput {
   readonly degradedDisk: string | null;
   /** The daemon's exit released the machine. */
   readonly released: boolean;
-  /** Row 026-59: the machine sleeps on idle, so `squeal remote sleep` ends its refused incarnation. */
+  /** Row 026-59: the machine sleeps on idle, so `squeal pools sleep` ends its refused incarnation. */
   readonly sleepsOnIdle?: boolean;
 }
 
@@ -113,7 +113,8 @@ export function remoteSummaryLine(input: SummaryInput): string {
 /**
  * Row 026-59: the summary's part that names a slow disk's next check, `disk
  * measured again at the first run or wait from <ISO>`, and on a machine that
- * sleeps on idle `, or at once after squeal remote sleep`; `nextCheckOf` reads it.
+ * sleeps on idle `, or at once after squeal pools sleep` (spec 026 D30.2;
+ * `squeal remote sleep` before it); `nextCheckOf` reads both.
  */
 export function nextCheckText(at: number, sleepsOnIdle: boolean): string {
   const force = sleepsOnIdle ? `, ${FORCE_TEXT}` : "";
@@ -121,8 +122,10 @@ export function nextCheckText(at: number, sleepsOnIdle: boolean): string {
 }
 
 const NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
-const FORCE_TEXT = "or at once after squeal remote sleep";
-const NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
+const FORCE_TEXT = "or at once after squeal pools sleep";
+/** D30.2: a line stored before the rename names `squeal remote sleep`; both read as a force. */
+const FORCE_PATTERN = "or at once after squeal (?:pools|remote) sleep";
+const NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_PATTERN})?(?:;|$)`);
 
 /** Row 026-59: the next disk check a summary line names (`nextCheckText`); `null`: none. */
 export function nextCheckOf(
@@ -173,7 +176,8 @@ export type StackState =
   | { readonly kind: "walking" }
   | { readonly kind: "remote"; readonly pool: string; readonly line: string }
   | { readonly kind: "local"; readonly pool: string; readonly lease: string | null }
-  | { readonly kind: "here" }
+  /** `forbidden` (D30.3): bound here by a flip to `remote.allowed: false`, not by `whenFull: "local"`. */
+  | { readonly kind: "here"; readonly forbidden?: boolean }
   | { readonly kind: "none"; readonly whenFull: string }
   | { readonly kind: "waiting"; readonly pools: readonly string[] };
 
@@ -205,7 +209,9 @@ export function stackSummaryLine(
     case "local":
       return `pool ${state.pool}: runs are here${state.lease === null ? "" : ` (lease ${state.lease})`}${after}`;
     case "here":
-      return `stack: runs are here, no pool free (${why}; whenFull "local")`;
+      return state.forbidden === true
+        ? `stack: runs are here${after}`
+        : `stack: runs are here, no pool free (${why}; whenFull "local")`;
     case "none":
       return `stack dormant: no pool free (${why}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`;
     case "waiting":

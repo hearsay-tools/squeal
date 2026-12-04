@@ -85,7 +85,7 @@ import {
 export interface PoolRouterOptions {
   readonly options: DaemonRemoteOptions;
   readonly say: (text: string, topic?: string) => void;
-  /** The repository's key in `remote.json`. */
+  /** The repository's key in `pools.json`. */
   readonly key: string;
   readonly stack: RemoteStack;
   /** The stack's label in notes (`stackLabel`). */
@@ -93,6 +93,9 @@ export interface PoolRouterOptions {
   /** Today's body over one remote pool (`daemon-lane.ts`). */
   readonly poolRemote: (context: Omit<PoolContext, "options" | "say" | "key">) => PoolRemote;
 }
+
+/** D30.3: why a walk passes a remote pool while the repository forbids remote lanes. */
+const FORBIDDEN = "forbidden (remote.allowed: false)";
 
 /** `stack local, lan-1`: a stacked entry as a note names it. */
 export function stackLabel(stack: RemoteStack): string {
@@ -342,7 +345,10 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
     const lacks = isLocalPool(pool)
       ? undefined
       : used.find((runner) => !pool.runners.includes(runner));
-    if (lacks !== undefined) passes.pass(`${name} lacks ${lacks}`, `${name} lacks ${lacks}`);
+    // D30.3: `remote.allowed: false` passes every pool but `local`: no slot, no provider call.
+    if (!isLocalPool(pool) && !options.policy().remote.allowed) {
+      passes.pass(`${name} ${FORBIDDEN}`, `${name} ${FORBIDDEN}`);
+    } else if (lacks !== undefined) passes.pass(`${name} lacks ${lacks}`, `${name} lacks ${lacks}`);
     // D21.3: a pool found unavailable less than a minute ago is passed untried.
     else if (watch.resting(name))
       passes.unavailable(name, `${name} unreachable (tried less than a minute ago)`, false);
@@ -407,6 +413,11 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
         name,
         `${name} unreachable${outcome.reason === undefined ? "" : ` (${outcome.reason})`}`,
       );
+    }
+    // D30.3: a flip to `remote.allowed: false` after a remote-only router started runs here, never waits.
+    if (!options.policy().remote.allowed && !stack.pools.some(isLocalPool)) {
+      bind({ pool: null, remote: null, slot: null }, { kind: "here", forbidden: true });
+      return;
     }
     // D20.5, D21: no pool bound; `whenFull` decides, never a pool's `whenLost`.
     if (stack.whenFull === "local") {

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -8,7 +8,11 @@ import {
   keepHoursOf,
   keepOf,
   LANE_DEFAULTS,
+  legacyRemoteSettingsPath,
   loadRemoteSettings,
+  POOLS_FILE,
+  poolsSettingsPath,
+  REMOTE_FILE,
   type RemoteLane,
   remoteLaneFor,
   remoteSettingsPath,
@@ -17,7 +21,8 @@ import {
 
 /*
  * Spec 021 D9 (row 021-13): the remote lane is the user's setting, per
- * repository, off until named, in `$XDG_CONFIG_HOME/squeal/remote.json`.
+ * repository, off until named, in `$XDG_CONFIG_HOME/squeal/pools.json`
+ * (spec 026 D30.1; `remote.json` before it, still read as a fallback).
  * No test reads the real home: every case names its own config directory.
  */
 
@@ -115,7 +120,7 @@ describe("the remote lane setting (row 021-13)", () => {
     });
     expect(Object.keys(loaded.repositories)).toEqual(["/g"]);
     expect(loaded.problems).toHaveLength(6);
-    expect(settingsNote(loaded)).toMatch(/remote\.json: "repositories\[\/a\]" "target" must be/);
+    expect(settingsNote(loaded)).toMatch(/pools\.json: "repositories\[\/a\]" "target" must be/);
   });
 
   it("is the defaults with one problem when the file is not JSON", () => {
@@ -308,5 +313,112 @@ describe("remote.json under spec 026 D6.4 (row 026-10)", () => {
     expect(loaded.problems[0]).toMatch(/"provider" must be one of "ssh", "command", "agent37"/);
     expect(loaded.problems[1]).toMatch(/"acquire" must be a non-empty argument list/);
     expect(loaded.problems[2]).toMatch(/"target" applies to provider "ssh" only/);
+  });
+});
+
+describe("pools.json, with remote.json as its fallback (spec 026 D30.1)", () => {
+  /** A config directory of its own with `files` written into it. */
+  function user(files: { pools?: unknown; remote?: unknown }) {
+    const xdg = join(scratch, `xdg${++n}`);
+    mkdirSync(join(xdg, "squeal"), { recursive: true });
+    const env = { XDG_CONFIG_HOME: xdg, HOME: join(scratch, "no-home") };
+    const text = (content: unknown) =>
+      typeof content === "string" ? content : JSON.stringify(content);
+    if (files.pools !== undefined) writeFileSync(poolsSettingsPath(env), text(files.pools));
+    if (files.remote !== undefined) {
+      writeFileSync(legacyRemoteSettingsPath(env), text(files.remote));
+    }
+    return env;
+  }
+  const A = { repositories: { "/a": { target: "box-a" } } };
+  const B = { repositories: { "/b": { target: "box-b" } } };
+  const BOTH_NOTE = "remote.json also exists and is ignored while pools.json is present";
+
+  it("names pools.json beside config.json, and remote.json as the legacy file", () => {
+    const env = { XDG_CONFIG_HOME: "/xdg", HOME: "/nohome" };
+    expect(POOLS_FILE).toBe("pools.json");
+    expect(REMOTE_FILE).toBe("remote.json");
+    expect(poolsSettingsPath(env)).toBe("/xdg/squeal/pools.json");
+    expect(legacyRemoteSettingsPath(env)).toBe("/xdg/squeal/remote.json");
+    expect(remoteSettingsPath(env)).toBe(poolsSettingsPath(env));
+    expect(poolsSettingsPath({ HOME: "/h" })).toBe("/h/.config/squeal/pools.json");
+  });
+
+  it("reads pools.json alone", () => {
+    const env = user({ pools: A });
+    const loaded = loadRemoteSettings(env);
+    expect(loaded.path).toBe(poolsSettingsPath(env));
+    expect(Object.keys(loaded.repositories)).toEqual(["/a"]);
+    expect(loaded.problems).toEqual([]);
+  });
+
+  it("falls back to remote.json alone, with no problem", () => {
+    const env = user({ remote: B });
+    const loaded = loadRemoteSettings(env);
+    expect(loaded.path).toBe(legacyRemoteSettingsPath(env));
+    expect(Object.keys(loaded.repositories)).toEqual(["/b"]);
+    expect(loaded.problems).toEqual([]);
+    expect(settingsNote(loaded)).toBeNull();
+  });
+
+  it("reads pools.json when both exist, and notes remote.json is ignored", () => {
+    const env = user({ pools: A, remote: B });
+    const loaded = loadRemoteSettings(env);
+    expect(loaded.path).toBe(poolsSettingsPath(env));
+    expect(Object.keys(loaded.repositories)).toEqual(["/a"]);
+    expect(loaded.problems).toEqual([BOTH_NOTE]);
+    expect(settingsNote(loaded)).toContain(poolsSettingsPath(env));
+  });
+
+  it("keeps pools.json's own problems before the both-exist note", () => {
+    const env = user({ pools: { repositories: { "/a": { provider: "boat" } } }, remote: B });
+    const loaded = loadRemoteSettings(env);
+    expect(loaded.repositories).toEqual({});
+    expect(loaded.problems).toHaveLength(2);
+    expect(loaded.problems[1]).toBe(BOTH_NOTE);
+  });
+
+  it("names pools.json with no lane and no problem when neither exists", () => {
+    const env = user({});
+    const loaded = loadRemoteSettings(env);
+    expect(loaded.path).toBe(poolsSettingsPath(env));
+    expect(loaded.repositories).toEqual({});
+    expect(loaded.problems).toEqual([]);
+  });
+
+  it("never falls back while pools.json is invalid, a dangling link or unreadable", () => {
+    const invalid = user({ pools: "{ not json", remote: B });
+    const bad = loadRemoteSettings(invalid);
+    expect(bad.path).toBe(poolsSettingsPath(invalid));
+    expect(bad.repositories).toEqual({});
+    expect(bad.problems[0]).toMatch(/^not valid JSON/);
+    expect(bad.problems.at(-1)).toBe(BOTH_NOTE);
+
+    const dangling = user({ remote: B });
+    symlinkSync(join(scratch, "nowhere.json"), poolsSettingsPath(dangling));
+    const linked = loadRemoteSettings(dangling);
+    expect(linked.path).toBe(poolsSettingsPath(dangling));
+    expect(linked.repositories).toEqual({});
+    expect(linked.problems).toEqual([BOTH_NOTE]);
+
+    if (process.getuid?.() === 0) return;
+    const locked = user({ pools: A, remote: B });
+    chmodSync(poolsSettingsPath(locked), 0o000);
+    try {
+      const read = loadRemoteSettings(locked);
+      expect(read.path).toBe(poolsSettingsPath(locked));
+      expect(read.repositories).toEqual({});
+      expect(read.problems[0]).toMatch(/^could not be read: /);
+      expect(read.problems.at(-1)).toBe(BOTH_NOTE);
+    } finally {
+      chmodSync(poolsSettingsPath(locked), 0o600);
+    }
+  });
+
+  it("reads remote.json again once pools.json is removed", () => {
+    const env = user({ pools: A, remote: B });
+    expect(Object.keys(loadRemoteSettings(env).repositories)).toEqual(["/a"]);
+    rmSync(poolsSettingsPath(env));
+    expect(Object.keys(loadRemoteSettings(env).repositories)).toEqual(["/b"]);
   });
 });

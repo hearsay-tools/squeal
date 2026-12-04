@@ -11,7 +11,11 @@ import type { DiskProbe } from "../../../src/core/runner-host/remote/disk-check.
 import { DISK_RECHECK_MS } from "../../../src/core/runner-host/remote/disk-recheck.js";
 import type { RemoteLaneRunner } from "../../../src/core/runner-host/remote/lane.js";
 import { remoteSettingsPath } from "../../../src/core/runner-host/remote/settings.js";
-import { nextCheckOf, REMOTE_SUMMARY_TOPIC } from "../../../src/core/runner-host/remote/summary.js";
+import {
+  nextCheckOf,
+  nextCheckText,
+  REMOTE_SUMMARY_TOPIC,
+} from "../../../src/core/runner-host/remote/summary.js";
 import { DEFAULT_POLICY } from "../../../src/core/types/policy.js";
 import type { RunReport } from "../../../src/core/types/runner.js";
 import { POLICY, REPORT } from "../fake-channel.js";
@@ -25,7 +29,7 @@ import { fake, refOf, servedHosts, VERSION } from "./share-fixture.js";
  * `whenLost: "not-run"`. The summary names the next disk check, no
  * reconnect comes before it, the check then measures again, and a disk that
  * recovered takes the runs, with the lane's recovery called. Nothing runs
- * here meanwhile. `squeal remote sleep` makes the next run measure at once.
+ * here meanwhile. `squeal pools sleep` makes the next run measure at once.
  */
 
 const scratch = mkdtempSync(join(tmpdir(), "squeal-disk-recovery-"));
@@ -139,7 +143,7 @@ describe("a disk refused under whenLost not-run (row 026-59, #330)", () => {
     expect(d.lane.report()).toMatchObject({ state: "refused", nextCheckAt: due });
     expect(nextCheckOf(d.summary())).toEqual({ at: new Date(due).toISOString(), force: true });
     expect(d.summary()).toContain(
-      `refused (degraded disk: 40 ms/sync, limit 10 ms); disk measured again at the first run or wait from ${new Date(due).toISOString()}, or at once after squeal remote sleep; `,
+      `refused (degraded disk: 40 ms/sync, limit 10 ms); disk measured again at the first run or wait from ${new Date(due).toISOString()}, or at once after squeal pools sleep; `,
     );
     // Demand before the check: no reconnect, nothing runs here, the files stay not run.
     d.to(60_000);
@@ -163,7 +167,7 @@ describe("a disk refused under whenLost not-run (row 026-59, #330)", () => {
     expect(d.summary()).toMatch(/: awake;/);
   });
 
-  it("measures at once at the next run after squeal remote sleep", async () => {
+  it("measures at once at the next run after squeal pools sleep", async () => {
     const d = daemon([disk(40), disk(40), disk(0.4)]);
     void d.run();
     await until(() => refused(d));
@@ -189,5 +193,29 @@ describe("a disk refused under whenLost not-run (row 026-59, #330)", () => {
     expect(d.localRuns).toEqual([]);
     expect(d.remoteRuns).toEqual([]);
     expect(d.lane.report().state).toBe("refused");
+  });
+});
+
+describe("the next disk check a summary names (row 026-59, spec 026 D30.2)", () => {
+  const AT = Date.UTC(2026, 11, 4, 10, 5);
+  const ISO = new Date(AT).toISOString();
+  const line = (check: string) =>
+    `command cmd:lan-1: refused (slow disk); ${check}; background runs of vitest`;
+
+  it("names squeal pools sleep, and reads it as a force", () => {
+    expect(nextCheckText(AT, true)).toBe(
+      `disk measured again at the first run or wait from ${ISO}, or at once after squeal pools sleep`,
+    );
+    expect(nextCheckOf(line(nextCheckText(AT, true)))).toEqual({ at: ISO, force: true });
+    expect(nextCheckOf(line(nextCheckText(AT, false)))).toEqual({ at: ISO, force: false });
+  });
+
+  it("reads a line stored before the rename, naming squeal remote sleep, as a force", () => {
+    const old = `disk measured again at the first run or wait from ${ISO}, or at once after squeal remote sleep`;
+    expect(nextCheckOf(line(old))).toEqual({ at: ISO, force: true });
+    expect(nextCheckOf(`command cmd:lan-1: refused (slow disk); ${old}`)).toEqual({
+      at: ISO,
+      force: true,
+    });
   });
 });

@@ -41,7 +41,7 @@ const ids = (env: NodeJS.ProcessEnv) => readMachines(env).machines.map((m) => m.
 const config = (name: string) => ({ acquire: [name], release: [name] });
 const configOf = (name: string) => expect.objectContaining(config(name));
 
-/** A user of `pruneUser` whose `remote.json` is `settings`, and the configs each reattach got. */
+/** A user of `pruneUser` whose `pools.json` is `settings`, and the configs each reattach got. */
 function pooledUser(settings: unknown) {
   const u = pruneUser();
   writeFileSync(remoteSettingsPath(u.env), JSON.stringify(settings));
@@ -120,11 +120,11 @@ describe("the prune by pool (row 026-53, D19.8)", () => {
     expect(result.outcomes).toEqual([
       expect.objectContaining({
         kind: "kept",
-        reason: 'orphaned: remote.json has no pool "vanished" of its provider',
+        reason: 'orphaned: pools.json has no pool "vanished" of its provider',
       }),
       expect.objectContaining({
         kind: "kept",
-        reason: 'orphaned: remote.json has no pool "ssh" of its provider',
+        reason: 'orphaned: pools.json has no pool "ssh" of its provider',
       }),
     ]);
     expect(u.configs).toEqual([]);

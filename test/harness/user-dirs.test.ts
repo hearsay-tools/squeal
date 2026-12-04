@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { machinesPath } from "../../src/core/runner-host/remote/machines-store.js";
-import { remoteSettingsPath } from "../../src/core/runner-host/remote/settings.js";
+import {
+  legacyRemoteSettingsPath,
+  poolsSettingsPath,
+} from "../../src/core/runner-host/remote/settings.js";
 import { runShell } from "../e2e/shell.js";
 import { runNode } from "./bundle-helpers.js";
 import { testUserDirs } from "./user-dirs.js";
@@ -20,7 +23,9 @@ function expectPrivate(out: string): void {
   const { c, s } = JSON.parse(out) as { c: string; s: string };
   expect({ c, s }).toEqual({ c: testUserDirs().XDG_CONFIG_HOME, s: testUserDirs().XDG_STATE_HOME });
   const env = { HOME: home, XDG_CONFIG_HOME: c, XDG_STATE_HOME: s };
-  expect(remoteSettingsPath(env).startsWith(`${home}/`)).toBe(false);
+  // Spec 026 D30.1: neither pools.json nor its fallback remote.json is the user's.
+  expect(poolsSettingsPath(env).startsWith(`${home}/`)).toBe(false);
+  expect(legacyRemoteSettingsPath(env).startsWith(`${home}/`)).toBe(false);
   expect(machinesPath(env).startsWith(`${home}/`)).toBe(false);
 }
 

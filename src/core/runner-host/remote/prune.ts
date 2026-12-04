@@ -29,7 +29,7 @@ import { isSlot } from "./slot-lease.js";
 /*
  * Spec 026 D12.5 (row 026-10), row 026-37 (#301): each tracked machine
  * whose worktree is gone is released `worktree-removed` (agent37: deleted)
- * and forgotten. `squeal remote prune` runs it; so does each daemon's
+ * and forgotten. `squeal pools prune` runs it; so does each daemon's
  * start, in the background, so a machine of a removed worktree stops
  * billing with no manual prune.
  *
@@ -306,14 +306,14 @@ const UNKNOWN = "its worktree could not be checked";
 
 /** D23.2: why an orphan is kept. */
 function orphaned(pool: string): string {
-  return `orphaned: remote.json has no pool "${pool}" of its provider`;
+  return `orphaned: pools.json has no pool "${pool}" of its provider`;
 }
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The machine of `record`, reached again with its `remote.json` pool's or entry's config; else why not. */
+/** The machine of `record`, reached again with its `pools.json` pool's or entry's config; else why not. */
 export function reattach(
   record: MachineRecord,
   env: NodeJS.ProcessEnv,
@@ -326,8 +326,8 @@ export function reattach(
   const lane = machineLaneOf(loadRemoteSettings(env), record);
   if (lane === undefined) {
     return record.pool === undefined
-      ? `remote.json names no ${record.provider} lane for ${record.repositoryKey}`
-      : `remote.json names no ${record.provider} pool "${record.pool}"`;
+      ? `pools.json names no ${record.provider} lane for ${record.repositoryKey}`
+      : `pools.json names no ${record.provider} pool "${record.pool}"`;
   }
   return provider.reattach(record, lane.providerConfig, env);
 }

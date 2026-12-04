@@ -316,7 +316,7 @@ export function machineLaneOf(
 }
 
 /**
- * D18.6: the pool's `maxLeases` as `remote.json` says it now, read at the
+ * D18.6: the pool's `maxLeases` as `pools.json` (or its fallback `remote.json`, D30.1) says it now, read at the
  * claim so daemons started before and after an edit enforce one cap.
  * `loaded`, the value the daemon loaded, when the file cannot be read or no
  * longer has the pool; `undefined`: no cap.

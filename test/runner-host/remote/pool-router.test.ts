@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, describe, expect, it } from "vitest";
 import { createCompositeRunner } from "../../../src/core/daemon/composite-runner.js";
+import {
+  createDaemonRemote,
+  REMOTE_TOPIC,
+} from "../../../src/core/runner-host/remote/daemon-lane.js";
 import { RunnerGate } from "../../../src/core/scheduler/runner-gate.js";
 import { remoteDormant } from "../../../src/core/status/remote-status.js";
 import { DEFAULT_POLICY, type Policy } from "../../../src/core/types/policy.js";
@@ -188,16 +192,147 @@ describe("the pool router's walk (D20)", { timeout: 30_000 }, () => {
     expect(d.started).toEqual(["lan-box vitest"]);
     expect(repo.slots().map((s) => s.pool)).toEqual(["lan"]);
   });
+});
 
-  it("is no remote when the repository forbids remote lanes: runs here, no slot", async () => {
+/*
+ * Spec 026 D30.3 (row 026-102, amends D18.5): `remote.allowed: false`
+ * forbids every pool but `local`. A stack with a `local` pool keeps its
+ * router, so `local`'s `maxLeases` and `whenFull` still apply; a remote
+ * pool is passed untried, with no slot and no provider call. A stack with
+ * no `local` pool runs here uncapped, as before.
+ */
+describe("remote.allowed: false with local pools (D30.3)", { timeout: 30_000 }, () => {
+  const FORBID: Policy = {
+    ...DEFAULT_POLICY,
+    remote: { ...DEFAULT_POLICY.remote, allowed: false },
+  };
+  const NOT_USED =
+    "this repository's squeal.config.json forbids remote lanes (remote.allowed: false)";
+  const remoteNotes = (d: Daemon) => d.notes.filter(([topic]) => topic === REMOTE_TOPIC);
+
+  it('["local"]: binds local under its cap, with no forbidden note', async () => {
     const repo = await newRepo();
-    repo.settings({ local: LOCAL_1 }, { stack: ["local"], start: "eager" });
-    const policy: Policy = {
-      ...DEFAULT_POLICY,
-      remote: { ...DEFAULT_POLICY.remote, allowed: false },
-    };
-    expect(daemonAt(repo, repo.main, { policy })).toBeNull();
+    repo.settings({ local: LOCAL_1 }, { stack: ["local"], whenFull: "local" });
+    const first = must(daemonAt(repo, repo.main, { policy: FORBID }));
+    const one = first.wrap();
+    first.remote.dormancy.wake();
+    await one.run([fileOf("vitest")], background());
+    expect(first.ran).toEqual(["here vitest"]);
+    expect(repo.slots().map((s) => [s.pool, s.slotIndex])).toEqual([["local", 0]]);
+    expect(first.summaries.at(-1)).toBe("pool local: runs are here (lease 1 of 1)");
+    expect(remoteNotes(first).map(([, text]) => text)).not.toContainEqual(
+      expect.stringContaining("not used"),
+    );
+    // The cap holds: a second worktree finds local full and goes by whenFull "local".
+    const second = must(daemonAt(repo, repo.worktree("w2"), { policy: FORBID }));
+    const two = second.wrap();
+    second.remote.dormancy.wake();
+    await two.run([fileOf("vitest")], background());
+    expect(second.ran).toEqual(["here vitest"]);
+    expect(repo.slots().map((s) => s.pool)).toEqual(["local"]);
+    expect(second.summaries.at(-1)).toBe(
+      'stack: runs are here, no pool free (local full 1/1; whenFull "local")',
+    );
+  });
+
+  it('["local", "lan"]: notes the remote pool is not used and never spills to it', async () => {
+    const repo = await newRepo();
+    repo.settings(
+      { local: LOCAL_1, lan: lan("lan-box", { maxLeases: 2 }) },
+      { stack: ["local", "lan"], whenFull: "not-run" },
+    );
+    const first = must(daemonAt(repo, repo.main, { policy: FORBID }));
+    expect(remoteNotes(first).at(-1)?.[1]).toBe(
+      `remote pools in stack local, lan not used: ${NOT_USED}; only local pools apply`,
+    );
+    const one = first.wrap();
+    first.remote.dormancy.wake();
+    await one.run([fileOf("vitest")], background());
+    expect(first.ran).toEqual(["here vitest"]);
+
+    const second = must(daemonAt(repo, repo.worktree("w2"), { policy: FORBID }));
+    const two = second.wrap();
+    second.remote.dormancy.wake();
+    await two.run([fileOf("vitest")], background());
+    expect(second.ran, "not run: local is full and lan is forbidden").toEqual([]);
+    expect(second.started, "no remote host").toEqual([]);
+    expect(
+      repo.slots().map((s) => s.pool),
+      "no slot on lan",
+    ).toEqual(["local"]);
+    expect(second.summaries.at(-1)).toBe(
+      'stack dormant: no pool free (local full 1/1; lan forbidden (remote.allowed: false)); not run until the next code edit or squeal run (whenFull "not-run")',
+    );
+  });
+
+  it('["lan", "local"]: passes the remote pool untried and binds local', async () => {
+    const repo = await newRepo();
+    repo.settings(
+      { cloud: repo.agent37({ maxLeases: 2 }), local: LOCAL_1 },
+      { stack: ["cloud", "local"] },
+    );
+    const d = must(daemonAt(repo, repo.main, { policy: FORBID }));
+    const runner = d.wrap();
+    d.remote.dormancy.wake();
+    await runner.run([fileOf("vitest")], background());
+    expect(d.ran).toEqual(["here vitest"]);
+    expect(d.started).toEqual([]);
+    expect(repo.api.calls, "no provider call").toEqual([]);
+    expect(repo.slots().map((s) => s.pool)).toEqual(["local"]);
+    expect(d.pools.at(-1)).toBe("local");
+    expect(d.summaries.at(-1)).toBe(
+      "pool local: runs are here (lease 1 of 1) (passed cloud forbidden (remote.allowed: false))",
+    );
+  });
+
+  it('["lan"]: no router; runs here uncapped with the forbidden note, no slot', async () => {
+    const repo = await newRepo();
+    repo.settings({ lan: lan("lan-box", { maxLeases: 1 }) }, { stack: ["lan"], start: "eager" });
+    const notes: [string, string][] = [];
+    const remote = createDaemonRemote({
+      root: repo.main,
+      commonDir: join(repo.main, ".git"),
+      version: "0.0.0-test",
+      launch: { execPath: process.execPath, execArgv: [], cli: join(repo.main, "squeal.mjs") },
+      policy: () => FORBID,
+      note: (text, topic) => notes.push([topic, text]),
+      lastNote: (topic) => notes.findLast(([t]) => t === topic)?.[1],
+      log: () => {},
+      env: repo.env,
+    });
+    expect(remote).toBeNull();
+    expect(notes).toEqual([
+      [REMOTE_TOPIC, `remote stack lan not used: ${NOT_USED}; every run is here`],
+    ]);
     await sleep(50);
     expect(repo.slots()).toEqual([]);
+  });
+
+  it("a live flip to false on a remote-only stack runs here rather than wait forever", async () => {
+    const repo = await newRepo();
+    repo.settings(
+      { lan: lan("lan-box", { maxLeases: 1 }) },
+      { stack: ["lan"], start: "on-demand", whenFull: "wait" },
+    );
+    let policy: Policy = DEFAULT_POLICY;
+    const d = must(
+      daemonAt(repo, repo.main, {
+        get policy() {
+          return policy;
+        },
+      }),
+    );
+    const runner = d.wrap();
+    policy = FORBID;
+    d.remote.dormancy.wake();
+    const report = await runner.run([fileOf("vitest")], background());
+    expect(report.completedFiles).toEqual([fileOf("vitest")]);
+    expect(d.ran).toEqual(["here vitest"]);
+    expect(d.started).toEqual([]);
+    expect(repo.slots()).toEqual([]);
+    expect(d.remote.dormancy.dormant()).toBe(false);
+    expect(d.summaries.at(-1)).toBe(
+      "stack: runs are here (passed lan forbidden (remote.allowed: false))",
+    );
   });
 });
