@@ -234,7 +234,18 @@ describe("the setup skill", () => {
   });
 
   it("has its policy reference say what turning coverage off costs `squeal code --base`", () => {
-    expect(policy).toContain("pytest and Jest runs take none");
+    // Row 005-155: Jest runs take V8 coverage (spec 028 D5.3); only pytest runs take none.
+    expect(policy).not.toContain("Jest runs take none");
+    expect(policy).toContain(
+      "Take V8 coverage in Squeal's Vitest, Jest and node:test runs and judge the checks below; pytest runs take none.",
+    );
+    expect(policy).toContain(
+      "Switching it on or off runs each Vitest, Jest and node:test test file again once.",
+    );
+    expect(policy).toContain(
+      "Vitest and node:test only: also take coverage in the processes and worker threads a test starts. Jest measures its own process only",
+    );
+    expect(policy).toContain("Switching it runs each Vitest and node:test test file again once.");
     expect(policy).toContain(
       "Off, or with `complexity.enabled` off, `squeal code --base` takes no stored result and runs every selected test file on this machine.",
     );
