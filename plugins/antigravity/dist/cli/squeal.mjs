@@ -108277,9 +108277,9 @@ function runnerName2(key3) {
 function checksText(policy, groups3, store, command, notCovered2, facts = {}) {
   const unlisted4 = unlistedOwners(groups3, policy, facts.containers?.unlistedProjects ?? []);
   const blocks = groups3.flatMap((group) => {
-    const shown3 = group.index !== null || defaultShown(group, policy, store);
-    const block3 = () => groupBlock(group, policy, store, command, facts, unlisted4.get(group.name) ?? []);
-    return shown3 ? [block3()] : [];
+    const owned = unlisted4.get(group.name) ?? [];
+    const shown3 = group.index !== null || owned.length > 0 || defaultShown(group, policy, store);
+    return shown3 ? [groupBlock(group, policy, store, command, facts, owned)] : [];
   });
   const lint2 = defaultLintBlock(policy, command, facts);
   if (lint2 !== null) blocks.push(lint2);
@@ -116781,6 +116781,7 @@ function namedPoll(cwd, paths, options) {
   let reply;
   let whole;
   const checks = options.checks ?? [];
+  const env = options.env ?? process.env;
   const asks = new WaitAsks(checks.length === 0);
   const promote = options.promote ?? promoteNamed;
   const paused2 = /* @__PURE__ */ new Set();
@@ -116796,7 +116797,7 @@ function namedPoll(cwd, paths, options) {
       sync ??= options.sync(root, pollMs, sourcePaths(store, id, root, cwd, paths));
       const current2 = sync.current();
       const readers = syncedReaders(current2);
-      const selection = selectNamedFiles(store, id, root, cwd, paths, readers, stored4);
+      const selection = selectNamedFiles(store, id, root, cwd, paths, readers, stored4, env);
       const fixed = fixedSelection(selection.paths);
       const all2 = countsOf4(readSelected(store, id, selection.files, fixed));
       const settled3 = final || elapsed2() >= options.settleMs;
@@ -116807,7 +116808,7 @@ function namedPoll(cwd, paths, options) {
       const unseen = unseenReaders(
         unseenEdits({ store, root, commonDir }, cwd, paths, daemon.state, record2),
         selection.files,
-        (path) => selectNamedFiles(store, id, root, root, [path], readers, stored4)
+        (path) => selectNamedFiles(store, id, root, root, [path], readers, stored4, env)
       );
       const ready2 = judged2.ready && unseen.length === 0 && !unlistedHolds(selection.unlisted, current2.state === "synced");
       const { covered } = judged2;
@@ -117274,7 +117275,7 @@ async function namedSnapshot(cwd, paths, options) {
     const read8 = withStatusStore(
       cwd,
       { busyTimeoutMs: STATUS_BUSY_TIMEOUT_MS },
-      (context2) => readOnce2(context2, cwd, paths, sync, options.now(), options.checks ?? [])
+      (context2) => readOnce2(context2, cwd, paths, sync, options.now(), options.checks ?? [], options.env)
     );
     if ("usage" in read8) throw new CheckUsageError(read8.usage);
     if ("available" in read8) return unread(read8);
@@ -117283,10 +117284,19 @@ async function namedSnapshot(cwd, paths, options) {
     sync?.stop();
   }
 }
-function readOnce2({ store, root }, cwd, paths, sync, now, checks) {
+function readOnce2({ store, root }, cwd, paths, sync, now, checks, env = process.env) {
   const id = worktreeIdFor(root);
   const current2 = sync?.current() ?? { state: "unsupported" };
-  const selection = selectNamedFiles(store, id, root, cwd, paths, syncedReaders(current2));
+  const selection = selectNamedFiles(
+    store,
+    id,
+    root,
+    cwd,
+    paths,
+    syncedReaders(current2),
+    void 0,
+    env
+  );
   const fixed = fixedSelection(selection.paths);
   const all2 = countsOf4(readSelected(store, id, selection.files, fixed));
   const record2 = store.worktrees.get(id)?.daemon ?? null;
@@ -118085,7 +118095,7 @@ function namedLine(wait, command = "squeal") {
   const after3 = `after ${(wait.waitedMs / 1e3).toFixed(1)} s`;
   const none3 = (why2) => `Named test files have no verdict: ${why2}`;
   const noneAt = (why2) => snapshot3 ? `Named test files have no verdict at revision ${verdict.revision}: ${why2}` : none3(why2);
-  const paths = pathsText(selection);
+  const paths = pathsText(selection, command);
   let beside = wait.outcome === "unmatched" || paths === "" ? "" : `; ${paths}`;
   let line;
   let nothing = null;
@@ -118339,7 +118349,8 @@ function setupsPayload(wait) {
 async function namedWaitCommand(paths, how2, io, options) {
   const checks = how2.checks ?? [];
   const asker = options.asker ?? sessionOf(io);
-  const wait = waitForNamed(io.cwd ?? process.cwd(), paths, { ...options, checks, asker });
+  const env = options.env ?? io.env ?? process.env;
+  const wait = waitForNamed(io.cwd ?? process.cwd(), paths, { ...options, checks, asker, env });
   return printNamed(wait, how2, io, options.now);
 }
 async function printNamed(read8, how2, io, now) {
@@ -154090,7 +154101,8 @@ function readNamedSnapshot(cwd, paths, options) {
 }
 async function namedSnapshotCommand(paths, how2, io, options) {
   const checks = how2.checks ?? [];
-  const snapshot3 = readNamedSnapshot(io.cwd ?? process.cwd(), paths, { ...options, checks });
+  const env = options.env ?? io.env ?? process.env;
+  const snapshot3 = readNamedSnapshot(io.cwd ?? process.cwd(), paths, { ...options, checks, env });
   return printNamed(snapshot3, how2, io, options.now);
 }
 
