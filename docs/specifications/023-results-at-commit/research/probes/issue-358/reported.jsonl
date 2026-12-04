@@ -1,0 +1,3 @@
+{"revision":"squeal--v0.1.744","name":"completed wake but pools still full","budgetMs":600000,"virtualElapsedMs":0,"wakeCalls":1,"daemonReads":1,"listingReads":2,"pauses":0,"keyedFiles":0,"listingDone":false}
+{"revision":"squeal--v0.1.744","name":"pool binds during wake","budgetMs":600000,"virtualElapsedMs":0,"wakeCalls":1,"daemonReads":1,"listingReads":2,"pauses":0,"keyedFiles":1,"listingDone":true}
+{"revision":"squeal--v0.1.744","name":"wake remains in flight until deadline","budgetMs":600000,"virtualElapsedMs":600000,"wakeCalls":1,"daemonReads":2401,"listingReads":1,"pauses":2400,"keyedFiles":0,"listingDone":false}
