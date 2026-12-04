@@ -167,15 +167,14 @@ export function warmupOf(
       withoutCurrentResult: Math.max(0, runs - (testFiles.current ?? 0)),
     };
   }
-  const listed = [
-    ...(runners.vitest ? [testFiles.paths] : []),
-    ...projects.map((p) => projectFiles(facts, p)),
-  ];
-  const runs = listed.reduce((sum, files) => sum + files.length, 0);
+  // Row 005-149: Vitest's listing counts one run per project and file; a read of its config, per path.
+  const vitestRuns = runners.vitest ? (testFiles.runs ?? testFiles.paths.length) : 0;
+  const nodeTest = projects.map((p) => projectFiles(facts, p));
+  const runs = nodeTest.reduce((sum, files) => sum + files.length, vitestRuns);
   return {
     source: testFiles.source,
     testFiles: runs,
-    paths: new Set(listed.flat()).size,
+    paths: new Set([...(runners.vitest ? testFiles.paths : []), ...nodeTest.flat()]).size,
     withoutCurrentResult: runs,
   };
 }

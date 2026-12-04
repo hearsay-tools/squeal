@@ -47,10 +47,26 @@ export interface TestFiles {
   readonly paths: readonly string[];
   /** With `source` `vitest`: the Vitest project names it listed files of, sorted; absent otherwise. */
   readonly projects?: readonly string[];
+  /**
+   * With `source` `store` or `vitest`: each project and test file listed,
+   * once, sorted (row 005-149). A store row's project names its runner (a
+   * `nodeTest`, `pytest` or `jest` entry's name, else Vitest); a Vitest
+   * listing's are all Vitest's. Absent when nothing listed them.
+   */
+  readonly entries?: readonly TestFileEntry[];
   /** Of `runs`, those with a current result; `null` when no daemon listed them. */
   readonly current: number | null;
-  /** One per project and test file the daemon listed, as it runs them (row 005-80); `null` when none did. */
+  /**
+   * One per project and test file as the daemon runs them (row 005-80): the
+   * store's rows, or Vitest's listing (row 005-149); `null` when neither listed them.
+   */
   readonly runs: number | null;
+}
+
+/** One project and test file, as a runner lists and the daemon runs it. */
+export interface TestFileEntry {
+  readonly project: string;
+  readonly path: string;
 }
 
 export async function readRepoFacts(root: AbsolutePath): Promise<RepoFacts> {
@@ -157,7 +173,10 @@ async function listTestFiles(root: AbsolutePath, tracked: readonly string[]): Pr
     // Row 005-80: both counts are per project and file; `paths` is not (it printed `-55`).
     const verdict = verdictOf(readCounted(store, id)).counts;
     const paths = [...new Set(rows.map((row) => row.testFile.path))].sort();
-    return { paths, current: verdict.byClass.current, runs: verdict.testFiles };
+    const entries = distinctEntries(
+      rows.map(({ testFile: { project, path } }) => ({ project, path })),
+    );
+    return { paths, entries, current: verdict.byClass.current, runs: verdict.testFiles };
   });
   if (listed !== null && "paths" in listed) {
     return { source: "store", ...listed };
@@ -212,23 +231,35 @@ async function vitestListing(root: AbsolutePath, policy: Policy): Promise<TestFi
   const excludedProject = (name: string) =>
     policy.vitest.excludeProjects.some((pattern) => projectMatches(pattern, name));
   const notCovered = createInputMatcher(policy.vitest.exclude);
-  const paths = new Set<string>();
-  const projects = new Set<string>();
+  const included: TestFileEntry[] = [];
   for (const { file, projectName } of entries) {
     if (projectName !== "" && excludedProject(projectName)) continue;
     const path = insideRoot(roots, file);
     if (path === null || notCovered(path)) continue;
-    paths.add(path);
-    if (projectName !== "") projects.add(projectName);
+    included.push({ project: projectName, path });
   }
+  const listed = distinctEntries(included);
+  const projects = new Set(listed.map((e) => e.project).filter((name) => name !== ""));
+  // A listing proves what would run, never that a result is current: `current` stays `null`.
   return {
     source: "vitest",
-    paths: [...paths].sort(),
+    paths: [...new Set(listed.map((e) => e.path))].sort(),
     projects: [...projects].sort(),
+    entries: listed,
     current: null,
-    runs: null,
+    runs: listed.length,
   };
 }
+
+/** `entries` once each, sorted by path, then project. */
+function distinctEntries(entries: readonly TestFileEntry[]): TestFileEntry[] {
+  const byKey = new Map(entries.map((e) => [`${e.path}\0${e.project}`, e]));
+  return [...byKey.values()].sort(
+    (a, b) => compare(a.path, b.path) || compare(a.project, b.project),
+  );
+}
+
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The environment without a calling Vitest's own variables (a test runs the plan), colour off. */
 function listEnv(): NodeJS.ProcessEnv {
