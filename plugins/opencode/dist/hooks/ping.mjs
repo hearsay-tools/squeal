@@ -2299,8 +2299,8 @@ function once(read2) {
 
 // src/core/runner-host/remote/summary.ts
 var NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
-var FORCE_TEXT = "or at once after squeal remote sleep";
-var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
+var FORCE_PATTERN = "or at once after squeal (?:pools|remote) sleep";
+var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_PATTERN})?(?:;|$)`);
 
 // src/core/status/remote-status.ts
 var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";

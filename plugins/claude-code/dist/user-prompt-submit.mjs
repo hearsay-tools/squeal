@@ -3543,8 +3543,8 @@ function retryAdviceText(failures, command) {
 
 // src/core/runner-host/remote/summary.ts
 var NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
-var FORCE_TEXT = "or at once after squeal remote sleep";
-var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
+var FORCE_PATTERN = "or at once after squeal (?:pools|remote) sleep";
+var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_PATTERN})?(?:;|$)`);
 function nextCheckOf(summary) {
   const m = summary === void 0 ? null : NEXT_CHECK.exec(summary);
   if (m === null) return null;
@@ -5171,7 +5171,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.746";
+  if (true) return "0.1.747";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

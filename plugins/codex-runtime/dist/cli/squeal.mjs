@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.746";
+  if (true) return "0.1.747";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -4203,7 +4203,7 @@ function stackSummaryLine(state, pools2, passed) {
     case "local":
       return `pool ${state.pool}: runs are here${state.lease === null ? "" : ` (lease ${state.lease})`}${after3}`;
     case "here":
-      return `stack: runs are here, no pool free (${why2}; whenFull "local")`;
+      return state.forbidden === true ? `stack: runs are here${after3}` : `stack: runs are here, no pool free (${why2}; whenFull "local")`;
     case "none":
       return `stack dormant: no pool free (${why2}); not run until the next code edit or squeal run (whenFull "${state.whenFull}")`;
     case "waiting":
@@ -4228,14 +4228,15 @@ function summaryFacts(line) {
     idleReleased: line.startsWith(IDLE_RELEASED_PREFIX)
   };
 }
-var REMOTE_SUMMARY_TOPIC, NEXT_CHECK_TEXT, FORCE_TEXT, NEXT_CHECK, DORMANT_TEXT, IDLE_RELEASED_PREFIX, REMOTE_POOL_TOPIC, LEASE_WAIT_TEXT, SUMMARY_STATE, PLANNING_REMOTE, DORMANT_LINE, LEASE_WAIT, NO_POOL_FREE;
+var REMOTE_SUMMARY_TOPIC, NEXT_CHECK_TEXT, FORCE_TEXT, FORCE_PATTERN, NEXT_CHECK, DORMANT_TEXT, IDLE_RELEASED_PREFIX, REMOTE_POOL_TOPIC, LEASE_WAIT_TEXT, SUMMARY_STATE, PLANNING_REMOTE, DORMANT_LINE, LEASE_WAIT, NO_POOL_FREE;
 var init_summary = __esm({
   "src/core/runner-host/remote/summary.ts"() {
     "use strict";
     REMOTE_SUMMARY_TOPIC = "remote-lane:summary";
     NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
-    FORCE_TEXT = "or at once after squeal remote sleep";
-    NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_TEXT})?(?:;|$)`);
+    FORCE_TEXT = "or at once after squeal pools sleep";
+    FORCE_PATTERN = "or at once after squeal (?:pools|remote) sleep";
+    NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_PATTERN})?(?:;|$)`);
     DORMANT_TEXT = "dormant: starts on first code edit or squeal run";
     IDLE_RELEASED_PREFIX = "remote machine released after ";
     REMOTE_POOL_TOPIC = "remote-lane:pool";
@@ -13259,9 +13260,9 @@ var init_stat_chunks = __esm({
             continue;
           }
           if (this.chunks.due()) return null;
-          const present3 = this.chunks.lstatOrNullSync(toAbsolute(this.root, `${dir2}/.git`)) !== null;
-          this.cache.set(dir2, present3);
-          if (present3) return true;
+          const present4 = this.chunks.lstatOrNullSync(toAbsolute(this.root, `${dir2}/.git`)) !== null;
+          this.cache.set(dir2, present4);
+          if (present4) return true;
           if (this.chunks.fellBack) return null;
         }
         return false;
@@ -13280,17 +13281,17 @@ var init_stat_chunks = __esm({
             continue;
           }
           if (this.chunks.fellBack) {
-            const present4 = await this.probeDirAsync(dir2);
+            const present5 = await this.probeDirAsync(dir2);
             if (this.chunks.stopped) return null;
-            if (present4) return true;
+            if (present5) return true;
             continue;
           }
           if (this.chunks.due()) {
             if (!await this.chunks.yieldTurn()) return null;
           }
-          const present3 = this.chunks.lstatOrNullSync(toAbsolute(this.root, `${dir2}/.git`)) !== null;
-          this.cache.set(dir2, present3);
-          if (present3) return true;
+          const present4 = this.chunks.lstatOrNullSync(toAbsolute(this.root, `${dir2}/.git`)) !== null;
+          this.cache.set(dir2, present4);
+          if (present4) return true;
         }
         return false;
       }
@@ -13298,9 +13299,9 @@ var init_stat_chunks = __esm({
         const existing2 = this.inflight.get(dir2);
         if (existing2) return existing2;
         const pending = this.chunks.lstatOrNullAsync(toAbsolute(this.root, `${dir2}/.git`)).then((st) => {
-          const present3 = st !== null;
-          this.cache.set(dir2, present3);
-          return present3;
+          const present4 = st !== null;
+          this.cache.set(dir2, present4);
+          return present4;
         });
         this.inflight.set(dir2, pending);
         return pending;
@@ -17961,8 +17962,8 @@ function checkVirtualStore(dir2, graph, lockTime, stale3) {
 function checkImporters(dir2, graph, lockTime, stale3) {
   for (const [importer, declared] of graph.lockfile.importers) {
     const modules = importer === "." ? "node_modules" : `${importer}/node_modules`;
-    const present3 = new Set(namesIn(join27(dir2, modules)));
-    for (const name3 of present3) {
+    const present4 = new Set(namesIn(join27(dir2, modules)));
+    for (const name3 of present4) {
       const path = `${modules}/${name3}`;
       if (!declared.has(name3) && !(importer === "." && graph.publicHoisted.has(name3))) {
         stale3.unlisted.push(path);
@@ -17974,7 +17975,7 @@ function checkImporters(dir2, graph, lockTime, stale3) {
       if (own2 === void 0 || graph.skipped.has(own2)) links.set(alias, id);
     }
     for (const [name3, target] of links) {
-      expectLink(graph, stale3, `${modules}/${name3}`, target, present3.has(name3));
+      expectLink(graph, stale3, `${modules}/${name3}`, target, present4.has(name3));
     }
   }
 }
@@ -26907,13 +26908,13 @@ function createMetaRepo2(conn) {
         value
       );
     },
-    setWhilePresent(key3, value, present3) {
+    setWhilePresent(key3, value, present4) {
       conn.run(
         `INSERT INTO meta (key, value) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM meta WHERE key = ?)
          ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
         key3,
         value,
-        present3
+        present4
       );
     },
     delete(key3) {
@@ -41852,9 +41853,9 @@ var require_CachedInputFileSystem = __commonJS({
         const lstat16 = this._lstatBackend.provide;
         this.lstat = /** @type {FileSystem["lstat"]} */
         lstat16;
-        const lstatSync19 = this._lstatBackend.provideSync;
+        const lstatSync20 = this._lstatBackend.provideSync;
         this.lstatSync = /** @type {SyncFileSystem["lstatSync"]} */
-        lstatSync19;
+        lstatSync20;
         this._statBackend = createBackend(
           duration2,
           this.fileSystem.stat,
@@ -48307,14 +48308,14 @@ var require_SyncAsyncFileSystemDecorator = __commonJS({
       this.fs = fs3;
       this.lstat = void 0;
       this.lstatSync = void 0;
-      const { lstatSync: lstatSync19 } = fs3;
-      if (lstatSync19) {
+      const { lstatSync: lstatSync20 } = fs3;
+      if (lstatSync20) {
         this.lstat = /** @type {FileSystem["lstat"]} */
         ((arg, options, callback2) => {
           let result;
           try {
             result = /** @type {SyncOrAsyncFunction | undefined} */
-            callback2 ? lstatSync19.call(fs3, arg, options) : lstatSync19.call(fs3, arg);
+            callback2 ? lstatSync20.call(fs3, arg, options) : lstatSync20.call(fs3, arg);
           } catch (err2) {
             return (callback2 || options)(
               /** @type {NodeJS.ErrnoException | null} */
@@ -48328,7 +48329,7 @@ var require_SyncAsyncFileSystemDecorator = __commonJS({
           );
         });
         this.lstatSync = /** @type {SyncFileSystem["lstatSync"]} */
-        ((arg, options) => lstatSync19.call(fs3, arg, options));
+        ((arg, options) => lstatSync20.call(fs3, arg, options));
       }
       this.stat = /** @type {FileSystem["stat"]} */
       ((arg, options, callback2) => {
@@ -70863,8 +70864,8 @@ async function bootstrap2(request, api, settings, state, ssh, timing) {
 async function reuse2(request, api, settings, tracked, timing, stop2) {
   const { signal: signal4 } = request;
   const id = machineId(tracked);
-  const present3 = await api.existsInPool(tracked.pool, tracked.vmid, tracked.guestType, signal4).catch(aborted2(stop2));
-  if (!present3) {
+  const present4 = await api.existsInPool(tracked.pool, tracked.vmid, tracked.guestType, signal4).catch(aborted2(stop2));
+  if (!present4) {
     request.log(`Proxmox guest ${id} is gone from pool "${tracked.pool}"; cloning another`);
     forgetHostKeys(tracked.knownHostsPath);
     return null;
@@ -71585,7 +71586,7 @@ var init_lease = __esm({
 });
 
 // src/core/runner-host/remote/settings.ts
-import { readFileSync as readFileSync81, realpathSync as realpathSync25 } from "node:fs";
+import { lstatSync as lstatSync13, readFileSync as readFileSync81, realpathSync as realpathSync25 } from "node:fs";
 import { dirname as dirname61, isAbsolute as isAbsolute30, join as join154, resolve as resolve36 } from "node:path";
 function idleSleepMinutesOf(lane, sleepOnIdle) {
   return lane.idleSleepMinutes ?? (sleepOnIdle ? 5 : 0);
@@ -71602,12 +71603,27 @@ function startOf3(lane) {
 function laneLabel(lane) {
   return lane.target ?? lane.provider;
 }
-function remoteSettingsPath(env = process.env) {
+function poolsSettingsPath(env = process.env) {
+  return join154(dirname61(userConfigPath(env)), POOLS_FILE);
+}
+function legacyRemoteSettingsPath(env = process.env) {
   return join154(dirname61(userConfigPath(env)), REMOTE_FILE);
 }
+function present2(path) {
+  try {
+    lstatSync13(path);
+    return true;
+  } catch (error) {
+    return !isMissing(error);
+  }
+}
 function loadRemoteSettings(env = process.env) {
-  const path = remoteSettingsPath(env);
+  const poolsPath = poolsSettingsPath(env);
+  const legacyPath = legacyRemoteSettingsPath(env);
+  const primary = present2(poolsPath);
+  const path = primary || !present2(legacyPath) ? poolsPath : legacyPath;
   const { value, problems } = loadConfigFile(path, SHAPE3, DEFAULTS);
+  const both = primary && present2(legacyPath) ? [BOTH_FILES_PROBLEM] : [];
   const { lanes, stacked } = value.repositories;
   const { pools: pools2, leftOut: leftOut3 } = value.pools;
   const made = stacksOf(stacked, pools2, leftOut3);
@@ -71616,7 +71632,7 @@ function loadRemoteSettings(env = process.env) {
     repositories: lanes,
     pools: pools2,
     stacks: made.stacks,
-    problems: [...problems, ...made.problems]
+    problems: [...problems, ...made.problems, ...both]
   };
 }
 function settingsNote(settings) {
@@ -71803,17 +71819,20 @@ function normalize6(path) {
     return resolve36(path);
   }
 }
-var REMOTE_FILE, REMOTE_RUNNERS, REMOTE_TIERS, LANE_DEFAULTS, deleteUnusedHoursOf, ENTRY_KEYS, quoted2, LIST_WHEN_DORMANT_PROBLEM, repositories, SHAPE3, DEFAULTS;
+var POOLS_FILE, REMOTE_FILE, BOTH_FILES_PROBLEM, REMOTE_RUNNERS, REMOTE_TIERS, LANE_DEFAULTS, deleteUnusedHoursOf, ENTRY_KEYS, quoted2, LIST_WHEN_DORMANT_PROBLEM, repositories, SHAPE3, DEFAULTS;
 var init_settings = __esm({
   "src/core/runner-host/remote/settings.ts"() {
     "use strict";
     init_config_file();
     init_user_config();
+    init_errors();
     init_json();
     init_runner_kinds();
     init_pools();
     init_providers();
+    POOLS_FILE = "pools.json";
     REMOTE_FILE = "remote.json";
+    BOTH_FILES_PROBLEM = `${REMOTE_FILE} also exists and is ignored while ${POOLS_FILE} is present`;
     REMOTE_RUNNERS = KINDS2;
     REMOTE_TIERS = ["background", "edit", "slow", "group"];
     LANE_DEFAULTS = {
@@ -72527,7 +72546,7 @@ async function releaseOne(target, options, context2) {
   }
 }
 function orphaned2(pool2) {
-  return `orphaned: remote.json has no pool "${pool2}" of its provider`;
+  return `orphaned: pools.json has no pool "${pool2}" of its provider`;
 }
 function message2(error) {
   return error instanceof Error ? error.message : String(error);
@@ -72538,7 +72557,7 @@ function reattach(record2, env, providers = providerOf) {
   if (isSlot(record2)) return `${record2.id} is a lease slot, not a machine`;
   const lane = machineLaneOf(loadRemoteSettings(env), record2);
   if (lane === void 0) {
-    return record2.pool === void 0 ? `remote.json names no ${record2.provider} lane for ${record2.repositoryKey}` : `remote.json names no ${record2.provider} pool "${record2.pool}"`;
+    return record2.pool === void 0 ? `pools.json names no ${record2.provider} lane for ${record2.repositoryKey}` : `pools.json names no ${record2.provider} pool "${record2.pool}"`;
   }
   return provider.reattach(record2, lane.providerConfig, env);
 }
@@ -89908,7 +89927,7 @@ var init_fingerprint3 = __esm({
 });
 
 // src/runners/pytest/environment/states.ts
-import { lstatSync as lstatSync13, readdirSync as readdirSync47, realpathSync as realpathSync31 } from "node:fs";
+import { lstatSync as lstatSync14, readdirSync as readdirSync47, realpathSync as realpathSync31 } from "node:fs";
 import { dirname as dirname77, join as join182, resolve as resolve45 } from "node:path";
 import { fileURLToPath as fileURLToPath22 } from "node:url";
 function environmentState(root, project) {
@@ -89977,7 +89996,7 @@ function outsideEditables(root, env) {
 }
 function buildStageEmpty(site, distInfo, dir2) {
   try {
-    if (!lstatSync13(dir2).isDirectory() || insideGitCheckout(dir2)) return false;
+    if (!lstatSync14(dir2).isDirectory() || insideGitCheckout(dir2)) return false;
     const pths = recordedPths(readOptional(join182(distInfo, "RECORD")));
     if (pths === null || !pths.every((pth) => pthAddsNoCode(site, pth))) return false;
     return codeFree(dir2);
@@ -89987,7 +90006,7 @@ function buildStageEmpty(site, distInfo, dir2) {
 }
 function insideGitCheckout(dir2) {
   for (let at2 = dir2; ; at2 = dirname77(at2)) {
-    if (lstatSync13(join182(at2, ".git"), { throwIfNoEntry: false }) !== void 0) return true;
+    if (lstatSync14(join182(at2, ".git"), { throwIfNoEntry: false }) !== void 0) return true;
     if (dirname77(at2) === at2) return false;
   }
 }
@@ -90001,7 +90020,7 @@ function pthAddsNoCode(site, pth) {
   for (const raw of text3.split(/\r?\n/)) {
     const line = raw.trimEnd();
     if (line === "" || line.startsWith("#")) continue;
-    const adds = /^import[ \t]/.test(line) ? emptyFinder(site, line) : lstatSync13(resolve45(site, line)).isDirectory() && codeFree(realOr2(resolve45(site, line)));
+    const adds = /^import[ \t]/.test(line) ? emptyFinder(site, line) : lstatSync14(resolve45(site, line)).isDirectory() && codeFree(realOr2(resolve45(site, line)));
     if (!adds) return false;
   }
   return true;
@@ -96000,7 +96019,9 @@ function createPoolRouter(router) {
   };
   const untried = (pool2, name3, used, passes) => {
     const lacks = isLocalPool(pool2) ? void 0 : used.find((runner) => !pool2.runners.includes(runner));
-    if (lacks !== void 0) passes.pass(`${name3} lacks ${lacks}`, `${name3} lacks ${lacks}`);
+    if (!isLocalPool(pool2) && !options.policy().remote.allowed) {
+      passes.pass(`${name3} ${FORBIDDEN2}`, `${name3} ${FORBIDDEN2}`);
+    } else if (lacks !== void 0) passes.pass(`${name3} lacks ${lacks}`, `${name3} lacks ${lacks}`);
     else if (watch2.resting(name3))
       passes.unavailable(name3, `${name3} unreachable (tried less than a minute ago)`, false);
     else return false;
@@ -96054,6 +96075,10 @@ function createPoolRouter(router) {
         name3,
         `${name3} unreachable${outcome2.reason === void 0 ? "" : ` (${outcome2.reason})`}`
       );
+    }
+    if (!options.policy().remote.allowed && !stack.pools.some(isLocalPool)) {
+      bind({ pool: null, remote: null, slot: null }, { kind: "here", forbidden: true });
+      return;
     }
     if (stack.whenFull === "local") {
       bind({ pool: null, remote: null, slot: null }, { kind: "here" });
@@ -96285,7 +96310,7 @@ function routerSlot(pool2, context2) {
   };
   return self;
 }
-var ASYNC_MEMBERS, ASYNC;
+var FORBIDDEN2, ASYNC_MEMBERS, ASYNC;
 var init_pool_router = __esm({
   "src/core/runner-host/remote/pool-router.ts"() {
     "use strict";
@@ -96299,6 +96324,7 @@ var init_pool_router = __esm({
     init_pools();
     init_slot_lease();
     init_summary();
+    FORBIDDEN2 = "forbidden (remote.allowed: false)";
     ASYNC_MEMBERS = {
       invalidate: true,
       recheck: true,
@@ -96349,27 +96375,23 @@ function createDaemonRemote(options) {
   const found4 = stackFor(settings, repositoryRootOf(root, commonDir), commonDir);
   const only2 = found4?.stack.pools.length === 1 ? found4.stack.pools[0] : void 0;
   const legacy = only2 !== void 0 && !isLocalPool(only2) && only2.name === void 0 ? only2 : null;
-  if (legacy !== null || found4 === null || !options.policy().remote.allowed || launch === void 0) {
+  const allowed = poolsAllowed(options.policy(), found4?.stack, legacy);
+  if (legacy !== null || found4 === null || allowed === "none" || launch === void 0) {
     if (![void 0, ""].includes(options.lastNote(REMOTE_POOL_TOPIC))) say("", REMOTE_POOL_TOPIC);
   }
-  if (found4 === null) {
-    if (options.lastNote(REMOTE_TOPIC) !== void 0) say("no remote lane: every run is here");
-    if (![void 0, ""].includes(options.lastNote(REMOTE_SUMMARY_TOPIC))) {
-      say("", REMOTE_SUMMARY_TOPIC);
-    }
-    return null;
-  }
+  if (found4 === null) return noLane(options, say);
   const { stack } = found4;
   const target = legacy === null ? stackLabel(stack) : laneLabel(legacy);
-  if (!options.policy().remote.allowed) {
-    say(
-      `remote ${target} not used: this repository's squeal.config.json forbids remote lanes (remote.allowed: false); every run is here`
-    );
+  if (allowed === "none") {
+    say(`remote ${target} not used: ${FORBIDS}; every run is here`);
     return null;
   }
   if (launch === void 0) {
     say(`remote ${target} not used: this daemon starts no runner hosts; every run is here`);
     return null;
+  }
+  if (allowed === "local" && stack.pools.some((pool2) => !isLocalPool(pool2))) {
+    say(`remote pools in ${target} not used: ${FORBIDS}; only local pools apply`);
   }
   if (legacy === null) {
     return createPoolRouter({
@@ -96382,6 +96404,17 @@ function createDaemonRemote(options) {
     });
   }
   return legacyRemote(options, say, found4.key, legacy);
+}
+function noLane(options, say) {
+  if (options.lastNote(REMOTE_TOPIC) !== void 0) say("no remote lane: every run is here");
+  if (![void 0, ""].includes(options.lastNote(REMOTE_SUMMARY_TOPIC))) {
+    say("", REMOTE_SUMMARY_TOPIC);
+  }
+  return null;
+}
+function poolsAllowed(policy, stack, legacy) {
+  if (policy.remote.allowed) return "all";
+  return legacy === null && stack?.pools.some(isLocalPool) === true ? "local" : "none";
 }
 function sayOf(options) {
   return (text3, topic = REMOTE_TOPIC) => {
@@ -96719,7 +96752,7 @@ function withDaemonRemoteLane(options) {
   adapter.sleepRemote = () => remote.sleepRemote();
   return withRemoteRelease(adapter, remote);
 }
-var REMOTE_TOPIC, REMOTE_SETTINGS_TOPIC, REMOTE_REPOSITORY_TOPIC, REMOTE_COMMANDS_TOPIC, REMOTE_DISK_TOPIC, DORMANT_TEXT2;
+var REMOTE_TOPIC, REMOTE_SETTINGS_TOPIC, REMOTE_REPOSITORY_TOPIC, REMOTE_COMMANDS_TOPIC, REMOTE_DISK_TOPIC, FORBIDS, DORMANT_TEXT2;
 var init_daemon_lane = __esm({
   "src/core/runner-host/remote/daemon-lane.ts"() {
     "use strict";
@@ -96752,6 +96785,7 @@ var init_daemon_lane = __esm({
     REMOTE_REPOSITORY_TOPIC = "remote-lane:repository";
     REMOTE_COMMANDS_TOPIC = "remote-lane:commands";
     REMOTE_DISK_TOPIC = "remote-lane:disk";
+    FORBIDS = "this repository's squeal.config.json forbids remote lanes (remote.allowed: false)";
     DORMANT_TEXT2 = DORMANT_TEXT;
   }
 });
@@ -112845,8 +112879,8 @@ function checkText(check3, command, worktree) {
   const measured3 = `its disk is measured again at the first run or wait from ${check3.at}`;
   if (!check3.force) return measured3;
   if (worktree === void 0)
-    return `${measured3}, or at once by a wait after \`${command} remote sleep\``;
-  return `${measured3}, or at once by the next call after \`${command} remote sleep ${shellWord(worktree)}\``;
+    return `${measured3}, or at once by a wait after \`${command} pools sleep\``;
+  return `${measured3}, or at once by the next call after \`${command} pools sleep ${shellWord(worktree)}\``;
 }
 function recoveryText(command, paths, listed15, outage) {
   const wait = `\`${command} status --wait 60000 ${paths}\` waits for ${listed15 ? "the result" : "the listing and the result"}`;
@@ -134181,8 +134215,8 @@ async function readConfigs(ctx, failed7, cache2 = new OxlintCache(memoryBacking(
   const above = rootConfig === null ? configAbove(root) : null;
   const facts = jsonFacts(root, configs);
   const { closure } = facts;
-  const present3 = ROOT_INPUTS.filter((name3) => existsSync74(join205(root, name3)));
-  const keyed = [...configs, ...present3, ...closure, ...above === null ? [] : [above]];
+  const present4 = ROOT_INPUTS.filter((name3) => existsSync74(join205(root, name3)));
+  const keyed = [...configs, ...present4, ...closure, ...above === null ? [] : [above]];
   const { key: key3, kept: kept6, hit } = await lookUp2(ctx, cache2, keyed);
   const { importPlugin, javascript } = facts;
   const read8 = rootConfig === null ? { entry: hit ?? { key: key3, config: null, linted: {} }, printed: null, held: /* @__PURE__ */ new Map() } : await printConfig(ctx, failed7, key3, hit);
@@ -134193,7 +134227,7 @@ async function readConfigs(ctx, failed7, cache2 = new OxlintCache(memoryBacking(
   }
   if (read8.entry !== null && read8.entry !== kept6) await cache2.write(root, read8.entry);
   return {
-    configFiles: [...configs, ...present3].sort(),
+    configFiles: [...configs, ...present4].sort(),
     closure: [...closure].sort(),
     importPlugin: importPlugin || read8.printed?.importPlugin === true,
     javascript: javascript || read8.printed?.javascript === true,
@@ -135519,7 +135553,7 @@ import { isAbsolute as isAbsolute34, join as join220, normalize as normalize11 }
 init_git();
 import {
   existsSync as existsSync78,
-  lstatSync as lstatSync14,
+  lstatSync as lstatSync15,
   readFileSync as readFileSync93,
   readlinkSync as readlinkSync8,
   realpathSync as realpathSync39,
@@ -135644,7 +135678,7 @@ function resolved(root, path) {
   try {
     return realpathSync39(absolute);
   } catch {
-    const link2 = lstatSync14(absolute, { throwIfNoEntry: false });
+    const link2 = lstatSync15(absolute, { throwIfNoEntry: false });
     if (link2?.isSymbolicLink() !== true)
       return join210(realpathSync39(dirname85(absolute)), basename43(absolute));
     return join210(realpathSync39(dirname85(absolute)), readlinkSync8(absolute));
@@ -143038,7 +143072,7 @@ init_compare();
 init_reverse_index();
 
 // src/core/proof/own-home.ts
-import { constants as constants17, copyFileSync as copyFileSync5, lstatSync as lstatSync15, mkdirSync as mkdirSync37, readdirSync as readdirSync52 } from "node:fs";
+import { constants as constants17, copyFileSync as copyFileSync5, lstatSync as lstatSync16, mkdirSync as mkdirSync37, readdirSync as readdirSync52 } from "node:fs";
 import { isAbsolute as isAbsolute36, join as join228, relative as relative41, resolve as resolve54, sep as sep44 } from "node:path";
 var OutOfBudget = class extends Error {
   constructor() {
@@ -143068,7 +143102,7 @@ function linkIn(home, path, hidden, deadline) {
   const parts3 = path === "" ? [] : path.split("/");
   for (let at2 = 1; at2 < parts3.length; at2++) {
     const above = parts3.slice(0, at2).join("/");
-    const stats = lstatSync15(join228(home, above), { throwIfNoEntry: false });
+    const stats = lstatSync16(join228(home, above), { throwIfNoEntry: false });
     if (stats === void 0) return void 0;
     if (stats.isSymbolicLink() || !stats.isDirectory()) return above;
   }
@@ -143077,7 +143111,7 @@ function linkIn(home, path, hidden, deadline) {
 }
 function linkBelow(home, path, hidden, deadline) {
   if (hidden.some((h) => within2(path, h)) || over(deadline)) return null;
-  const stats = lstatSync15(join228(home, path), { throwIfNoEntry: false });
+  const stats = lstatSync16(join228(home, path), { throwIfNoEntry: false });
   if (stats === void 0) return void 0;
   if (stats.isSymbolicLink()) return path;
   if (!stats.isDirectory()) return null;
@@ -143095,7 +143129,7 @@ function ownHome(home, hidden, keep, into, deadline) {
     const parts3 = path === "" ? [] : path.split("/");
     for (let at2 = 1; at2 < parts3.length; at2++) {
       const above = parts3.slice(0, at2).join("/");
-      const stats = lstatSync15(join228(home, above));
+      const stats = lstatSync16(join228(home, above));
       if (stats.isSymbolicLink() || !stats.isDirectory())
         throw new Error(`~/${above} is not a folder; the kept ~/${path} is not copied`);
       mkdirSync37(join228(into, above), { recursive: true });
@@ -143107,7 +143141,7 @@ function copyTree(home, into, path, hidden, deadline) {
   if (hidden.some((h) => within2(path, h))) return;
   if (over(deadline)) throw new OutOfBudget();
   const from = join228(home, path);
-  const stats = lstatSync15(from);
+  const stats = lstatSync16(from);
   if (stats.isSymbolicLink()) throw new Error(`~/${path} is a link; a kept path must hold none`);
   if (stats.isDirectory()) {
     if (path !== "") mkdirSync37(join228(into, path), { recursive: true });
@@ -145938,7 +145972,7 @@ import { execFileSync as execFileSync6 } from "node:child_process";
 import {
   chmodSync as chmodSync6,
   existsSync as existsSync96,
-  lstatSync as lstatSync16,
+  lstatSync as lstatSync17,
   mkdirSync as mkdirSync38,
   mkdtempSync as mkdtempSync15,
   rmSync as rmSync46,
@@ -146004,7 +146038,7 @@ function removeHidden(tree, path) {
   let folder = tree;
   for (const part2 of parts3) {
     folder = join234(folder, part2);
-    const stats = lstatSync16(folder, { throwIfNoEntry: false });
+    const stats = lstatSync17(folder, { throwIfNoEntry: false });
     if (stats === void 0) return;
     if (stats.isSymbolicLink() || !stats.isDirectory())
       throw new CheckoutFailed(
@@ -146592,7 +146626,7 @@ import { isAbsolute as isAbsolute38, join as join238 } from "node:path";
 
 // src/core/ps/reads.ts
 init_slot();
-import { lstatSync as lstatSync17, readdirSync as readdirSync53 } from "node:fs";
+import { lstatSync as lstatSync18, readdirSync as readdirSync53 } from "node:fs";
 import { join as join237 } from "node:path";
 var NODE_COMMS = /* @__PURE__ */ new Set(["node-MainThread", "MainThread", "node"]);
 function names8(dir2) {
@@ -146604,7 +146638,7 @@ function names8(dir2) {
 }
 function lstatOrNull2(path) {
   try {
-    return lstatSync17(path);
+    return lstatSync18(path);
   } catch {
     return null;
   }
@@ -148955,15 +148989,15 @@ function moduleFacts(root, graph) {
     if (!lexed.has(path)) lexed.set(path, lex(root, path));
     return lexed.get(path) ?? null;
   };
-  const present3 = /* @__PURE__ */ new Map();
+  const present4 = /* @__PURE__ */ new Map();
   return {
     barrel: (path) => of(path)?.barrel === true,
     exportsValue: (path) => of(path)?.value ?? null,
     hasBytes(path) {
-      let known4 = present3.get(path);
+      let known4 = present4.get(path);
       if (known4 === void 0) {
         known4 = existsSync101(join243(root, path));
-        present3.set(path, known4);
+        present4.set(path, known4);
       }
       return known4;
     },
@@ -149922,13 +149956,13 @@ function editsOf3(files6, analysis) {
   return { edits, editSeconds, editShare: rerunSeconds2 > 0 ? editSeconds / rerunSeconds2 : 0 };
 }
 function fileEntries(analysis, snapshot3) {
-  const present3 = [...analysis.files.values()].filter((f) => snapshot3.modules.hasBytes(f.path));
-  const ranked = groups2(present3, snapshot3).map((group) => entryOf3(group, analysis, snapshot3)).sort(
+  const present4 = [...analysis.files.values()].filter((f) => snapshot3.modules.hasBytes(f.path));
+  const ranked = groups2(present4, snapshot3).map((group) => entryOf3(group, analysis, snapshot3)).sort(
     (a, b) => rank3(b) - rank3(a) || b.seconds - a.seconds || compare(a.files[0] ?? "", b.files[0] ?? "")
   );
   const files6 = ranked.map((entry4, at2) => ({ ...entry4, rank: at2 + 1 }));
   const byEdits = files6.filter((e) => e.editSeconds > 0).sort((a, b) => b.editSeconds - a.editSeconds || a.rank - b.rank);
-  return { files: files6, byEdits, absent: analysis.files.size - present3.length };
+  return { files: files6, byEdits, absent: analysis.files.size - present4.length };
 }
 var rank3 = (e) => e.avoidableSeconds + e.unknownSeconds;
 function groups2(files6, snapshot3) {
@@ -150605,7 +150639,7 @@ function listMachines(io, read8, settings, json3) {
     return 0;
   }
   if (rows.length === 0 && slots2.length === 0 && Object.keys(pools2).length === 0) {
-    io.stdout(`No remote machines tracked (${read8.path}).
+    io.stdout(`No pools or remote machines tracked (${read8.path}).
 `);
     return 0;
   }
@@ -150618,9 +150652,9 @@ function listMachines(io, read8, settings, json3) {
     for (const m of rows.filter((r) => r.pool === name3)) out2.push(line(m));
   }
   const orphans2 = machines.filter((m) => presence.get(m) === "gone" && !shareable(m)).length;
-  const tail2 = orphans2 === 0 ? "" : `${orphans2} machine${orphans2 === 1 ? "" : "s"} of removed worktrees; \`squeal remote prune\` releases ${orphans2 === 1 ? "it" : "them"}.
+  const tail2 = orphans2 === 0 ? "" : `${orphans2} machine${orphans2 === 1 ? "" : "s"} of removed worktrees; \`squeal pools prune\` releases ${orphans2 === 1 ? "it" : "them"}.
 `;
-  io.stdout(`Remote machines (${read8.path}):
+  io.stdout(`Pools and machines (${read8.path}):
 ${out2.join("")}${tail2}`);
   return 0;
 }
@@ -150648,7 +150682,7 @@ function poolsOf(settings, machines, slots2, clock) {
   return pools2;
 }
 function poolHead(name3, pool2) {
-  if (pool2.orphaned) return `pool ${name3}: orphaned, remote.json has no such pool
+  if (pool2.orphaned) return `pool ${name3}: orphaned, pools.json has no such pool
 `;
   const cap2 = pool2.maxLeases === null ? "no maxLeases" : String(pool2.maxLeases);
   return `pool ${name3} (${pool2.provider}): leased ${pool2.leased} / ${cap2}
@@ -150658,7 +150692,7 @@ function slotLine(s) {
   const lease = s.lease;
   const scope3 = lease == null || lease.scope === "" ? "" : ` (${lease.scope})`;
   const age3 = s.heartbeatAgeMs === void 0 ? "" : `, heartbeat ${ageText3(s.heartbeatAgeMs)} ago`;
-  const state = s.leaseHeld ? "" : "  expired, `squeal remote prune` removes it";
+  const state = s.leaseHeld ? "" : "  expired, `squeal pools prune` removes it";
   return `  slot ${s.slotIndex ?? "?"}  ${lease?.worktreeRoot ?? s.worktreeRoot}${scope3}${age3}${state}
 `;
 }
@@ -150703,10 +150737,15 @@ function ageText3(ms2) {
 }
 
 // src/cli/remote.ts
-var USAGE8 = "usage: squeal remote list [--json] | sleep [<worktree>] | prune [--dry-run]\n";
+var USAGE8 = "usage: squeal pools list [--json] | sleep [<worktree>] | prune [--dry-run]\n";
+var REMOTE_DEPRECATED = "squeal remote is deprecated: use squeal pools, which gives the same answer.\n";
 var FAILED2 = 1;
 var SLEEP_WAIT_MS = 18e4;
-async function remoteCommand(args2, io, deps = {}) {
+function remoteAliasCommand(args2, io, deps = {}) {
+  if (!args2.includes("--json")) io.stderr(REMOTE_DEPRECATED);
+  return poolsCommand(args2, io, deps);
+}
+async function poolsCommand(args2, io, deps = {}) {
   const [sub, ...rest2] = args2;
   const env = io.env ?? process.env;
   if (sub === "list" && rest2.every((arg) => arg === "--json")) {
@@ -150723,7 +150762,7 @@ async function remoteCommand(args2, io, deps = {}) {
 function machinesOf(io, env) {
   const machines = readMachines(env);
   if (machines.problem === void 0) return machines;
-  io.stderr(`squeal remote: ${machines.path} ${machines.problem}
+  io.stderr(`squeal pools: ${machines.path} ${machines.problem}
 `);
   return null;
 }
@@ -150746,7 +150785,7 @@ async function sleep32(io, env, worktree, deps) {
   const path = existsSync102(asked) ? realpathSync45(asked) : asked;
   const records = recordsOf2(read8.machines, path);
   if (records.length === 0) {
-    io.stderr(`squeal remote sleep: no remote machine is tracked for ${path}
+    io.stderr(`squeal pools sleep: no remote machine is tracked for ${path}
 `);
     return FAILED2;
   }
@@ -150833,7 +150872,7 @@ async function prune6(io, env, dryRun) {
     }
   });
   if (result.problem !== void 0) {
-    io.stderr(`squeal remote: ${result.problem.path} ${result.problem.text}
+    io.stderr(`squeal pools: ${result.problem.path} ${result.problem.text}
 `);
     return FAILED2;
   }
@@ -150943,7 +150982,7 @@ init_json();
 init_open();
 init_paths();
 init_paths5();
-import { existsSync as existsSync103, lstatSync as lstatSync18, readdirSync as readdirSync54, readFileSync as readFileSync105, rmSync as rmSync47 } from "node:fs";
+import { existsSync as existsSync103, lstatSync as lstatSync19, readdirSync as readdirSync54, readFileSync as readFileSync105, rmSync as rmSync47 } from "node:fs";
 import { basename as basename48, dirname as dirname94, join as join244 } from "node:path";
 import { setTimeout as sleep33 } from "node:timers/promises";
 var STOP_WAIT_MS = 5e3;
@@ -151154,7 +151193,7 @@ function isPrivate(dir2, uid) {
 }
 function isOwnDir(path, uid, prefix) {
   if (!path.startsWith(prefix)) return false;
-  const stat11 = lstatSync18(path, { throwIfNoEntry: false });
+  const stat11 = lstatSync19(path, { throwIfNoEntry: false });
   return stat11?.isDirectory() === true && stat11.uid === uid;
 }
 function entries2(dir2) {
@@ -152218,7 +152257,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       for (const entry4 of entries3) {
         const held5 = files6[entry4.path];
         const same5 = held5?.blob === entry4.blob && held5.mode === entry4.mode;
-        if (!same5 || !await present2(join247(root, entry4.path))) need.push(entry4);
+        if (!same5 || !await present3(join247(root, entry4.path))) need.push(entry4);
       }
       const materialized = await materializeFromGit(root, need, writeEntry);
       const missing2 = need.filter((entry4) => !materialized.has(entry4.path)).map((entry4) => entry4.path);
@@ -152327,7 +152366,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     held: held4
   };
 }
-async function present2(at2) {
+async function present3(at2) {
   try {
     await lstat15(at2);
     return true;
@@ -152530,10 +152569,10 @@ async function serveRunnerHost(options) {
       const logs = await options.tree.logs(logDir);
       const proof2 = expected === void 0 ? void 0 : await options.tree.blobs(proven2);
       checkTreeHeld();
-      const present3 = Object.keys(proof2 ?? {}).filter((path) => proof2?.[path] !== null);
+      const present4 = Object.keys(proof2 ?? {}).filter((path) => proof2?.[path] !== null);
       const reply = {
         logs,
-        ...proof2 === void 0 ? {} : { proof: proof2, ...unsyncedOf(present3) },
+        ...proof2 === void 0 ? {} : { proof: proof2, ...unsyncedOf(present4) },
         ...coverage.length === 0 ? {} : { coverage }
       };
       return { ...report4, ...reply };
@@ -155127,14 +155166,15 @@ Usage:
                                 records and queues each edit; the queued work runs when
                                 the command exits, after --max (default 3h), or when
                                 start ends the hold; exits with the command's code
-  squeal remote list [--json]   The remote machines the remote lanes acquired: id,
+  squeal pools list [--json]    The pools of pools.json with their leases, and the
+                                remote machines the remote lanes acquired: id,
                                 provider, status, worktree (and whether it still
                                 exists), last use
-  squeal remote sleep [<worktree>]
+  squeal pools sleep [<worktree>]
                                 Ask the provider to sleep this worktree's remote machine
                                 now; a running daemon's lane wakes it at its next
                                 remote run
-  squeal remote prune [--dry-run]
+  squeal pools prune [--dry-run]
                                 Release every tracked remote machine whose worktree is
                                 gone, so a cloud machine stops costing; --dry-run only
                                 lists them
@@ -155196,8 +155236,10 @@ var COMMANDS = {
   stop: stopCommand,
   hold: holdCommand,
   remove: removeCommand,
-  // Spec 026 D12 (row 026-10).
-  remote: remoteCommand,
+  // Spec 026 D12 (row 026-10), renamed by D30.2 (row 026-103).
+  pools: poolsCommand,
+  // Spec 026 D30.2 (row 026-103): hidden, deprecated; `squeal pools`' help.
+  remote: remoteAliasCommand,
   update: updateCommand,
   "codex-runtime": codexRuntimeCommand,
   "runner-host": runnerHostCommand,
@@ -155206,7 +155248,7 @@ var COMMANDS = {
   // Spec 026 D12.6 (row 026-15): hidden, an Agent37 machine's SSH ProxyCommand.
   "remote-tunnel": (args2, io) => remoteTunnelCommand(args2, io)
 };
-var HELP_OF = { reach: "impact" };
+var HELP_OF = { reach: "impact", remote: "pools" };
 var MORE_USAGE = { setup: SETUP_USAGE };
 function main(argv, io) {
   const [first2, ...rest2] = argv;
