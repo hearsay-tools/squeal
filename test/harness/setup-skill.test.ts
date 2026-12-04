@@ -2,19 +2,25 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SETUP_USAGE } from "../../src/cli/setup/command.js";
+import { ANTIGRAVITY_PLUGIN_DIR } from "../../src/harness/antigravity/build.js";
 import { PLUGIN_DIR } from "../../src/harness/claude-code/build.js";
 import { CODEX_RUNTIME_DIR } from "../../src/harness/codex/build.js";
 
 /*
- * Task 005-19 (spec 005 D3 "The skill"): `/squeal:setup` in Claude Code and
- * `$squeal:setup` in Codex run `squeal setup`'s plan, questions and apply.
- * One text serves both harnesses, so the Codex copy is the source unchanged:
- * the Codex runtime's build copies it (row 002-31), and the fixed plugin
- * holds a bridge to it.
+ * Spec 005 D3 "The skill", as amended 2026-12-04 (row 005-148):
+ * `/squeal:setup` and `$squeal:setup` author the setup. The skill reads
+ * `squeal setup --plan --json`, the policy reference and the repository, asks
+ * the user the judgment calls, wires the harnesses through `squeal setup`,
+ * writes a minimal `squeal.config.json` itself and verifies it with
+ * `squeal setup --check` and `squeal checks`. One text serves every harness:
+ * the Codex runtime's and the Antigravity plugin's builds copy it unchanged.
  */
 
 const SKILL = join(PLUGIN_DIR, "skills/setup");
-const CODEX = join(CODEX_RUNTIME_DIR, "skills/setup");
+const COPIES = {
+  codex: join(CODEX_RUNTIME_DIR, "skills/setup"),
+  antigravity: join(ANTIGRAVITY_PLUGIN_DIR, "skills/setup"),
+};
 const body = readFileSync(join(SKILL, "SKILL.md"), "utf8");
 
 const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).sort();
@@ -27,10 +33,10 @@ function setupFlags(text: string): string[] {
 }
 
 describe("the setup skill", () => {
-  it("is the same files in both plugins", () => {
-    expect(files(CODEX)).toEqual(files(SKILL));
+  it.each(Object.entries(COPIES))("is the same files in the %s plugin", (_, dir) => {
+    expect(files(dir)).toEqual(files(SKILL));
     for (const f of files(SKILL)) {
-      expect(readFileSync(join(CODEX, f), "utf8"), f).toBe(readFileSync(join(SKILL, f), "utf8"));
+      expect(readFileSync(join(dir, f), "utf8"), f).toBe(readFileSync(join(SKILL, f), "utf8"));
     }
   });
 
@@ -40,52 +46,13 @@ describe("the setup skill", () => {
     expect(body).toContain("$squeal:setup");
   });
 
-  it("names only flags `squeal setup` takes, and one for each answer", () => {
+  it("names only flags `squeal setup` takes", () => {
     const usage = new Set(SETUP_USAGE.match(/--[a-z][a-z-]*/g));
     const named = setupFlags(body);
     expect(named.filter((f) => !usage.has(f))).toEqual([]);
-    expect([...usage].filter((f) => f !== "--check").sort()).toEqual(
-      named.filter((f) => f !== "--check").sort(),
-    );
-  });
-
-  // Review wave 3 B3: "no" to every harness is a flag too, not an omitted one.
-  it("passes every value an answer can take, none included", () => {
-    expect(SETUP_USAGE).toContain("[--harness <claude-code|codex|antigravity|none>]...");
-    for (const flag of ["--harness", "--block", "--slow"]) {
-      expect(body).toContain(`\`${flag} none\` when none`);
+    for (const flag of ["--plan", "--json", "--check", "--yes", "--no-warmup", "--no-trust"]) {
+      expect(named).toContain(flag);
     }
-    // Row 005-40, `research/e2e-setup.md` defect 4: a bare directory and a literal "none" input.
-    expect(body).toContain("`--input <glob>=none` when none");
-    expect(body).toContain("the glob ending in `/**`");
-  });
-
-  // Row 005-41, from cezar: `.ai/qa/test-env.json` is rewritten on each boot, so never an input.
-  // Task 004-81: no build output either, and no question asks for one.
-  it("says an input is never build output nor what the suite's bootstrap rewrites", () => {
-    expect(body).not.toContain("artifact");
-    expect(body).toContain(
-      "Setup asks no input question: Squeal covers no test of a build output, which goes in the runner's `exclude` instead; show the user the evidence the question names, and that Squeal never builds.",
-    );
-    // Row 005-70: the exclude question has its flag.
-    expect(body).toContain("`--exclude <glob>` for each group answered yes");
-    expect(body).toContain(
-      "never a file the suite's own bootstrap rewrites on each run (an environment descriptor, a log, a PID file): declared, every boot re-runs the group.",
-    );
-  });
-
-  // Row 005-47: cezar's hand-written Squeal paragraph got a second, managed one beside it.
-  it("shows the user a file's Squeal instructions outside the block", () => {
-    expect(body).toContain(
-      "When the plan's `squealMentions` names a line, that file already holds Squeal instructions outside the block: show the user that line with the block question",
-    );
-  });
-
-  // Rows 005-79 and 005-80: a private client monorepo's user asked what was left so that every test runs.
-  it("shows the user what the config leaves out or runs twice, with the fix", () => {
-    expect(body).toContain(
-      "Show the user the plan's `not run:` and `run twice:` lines, each with its fix: no question or flag covers them.",
-    );
   });
 
   it("finds the CLI in each harness", () => {
@@ -93,18 +60,59 @@ describe("the setup skill", () => {
     expect(body).toContain(
       '`node --disable-warning=ExperimentalWarning "<plugin root>/dist/cli/squeal.mjs"`, the plugin root being the directory that holds `skills/setup/`',
     );
+    expect(body).toContain("Antigravity: the command the SQUEAL messages name");
   });
 
-  it("asks through AskUserQuestion when it has it, and otherwise writes nothing", () => {
+  it("inspects the plan, the policy reference and the repository's own configs", () => {
+    expect(body).toContain("`squeal setup --plan --json`");
+    expect(body).toContain("`../squeal/references/policy.md`");
+    for (const source of ["vitest.config.*", "package.json", "CI workflows", "AGENTS.md"]) {
+      expect(body).toContain(source);
+    }
+    expect(body).toContain("test a real build output, or build a temp fixture of its own");
+  });
+
+  it("asks the judgment calls through AskUserQuestion, and otherwise writes nothing", () => {
     expect(body).toContain("`AskUserQuestion`");
-    expect(body).toContain("at most four questions");
+    expect(body).toContain("at most 4 questions a round");
     expect(body).toMatch(/`claude -p`, `codex exec`/);
     expect(body).toContain("end the turn without writing anything");
+    for (const choice of ["`checks`", '`at: "manual"`', "`slow.include`", "`vitest.exclude`"]) {
+      expect(body).toContain(choice);
+    }
+    expect(body).toContain("`vitest.excludeProjects`");
+    expect(body).toContain("`oxlint`");
+    expect(body).toContain("`eslint`");
   });
 
-  it("applies with --yes, shows the diffs and never commits", () => {
-    expect(body).toContain("`squeal setup --yes --no-warmup` and one flag per answer");
-    expect(body).toContain("Never commit");
+  // Rows 005-47, 005-79, 005-80: Squeal lines outside the block, and what the config leaves out.
+  it("shows the plan's existing Squeal lines and what it leaves out or runs twice", () => {
+    expect(body).toContain("when `squealMentions` names a line, show it");
+    expect(body).toContain("Show the plan's `not run:` and `run twice:` lines, each with its fix.");
+  });
+
+  it("wires every harness through squeal setup, none included", () => {
+    expect(body).toContain(
+      "`squeal setup --yes --no-warmup --block none --slow none --harness <chosen>`",
+    );
+    for (const harness of ["claude-code", "codex", "antigravity", "none"]) {
+      expect(body).toContain(`\`--harness ${harness}\``);
+    }
+  });
+
+  // Row 005-41, from cezar: `.ai/qa/test-env.json` is rewritten on each boot, so never an input.
+  it("writes a minimal config, and a bootstrap-rewritten file goes in runtimeFiles", () => {
+    expect(body).toContain(
+      "only the keys that differ from their defaults, never a dump of defaults",
+    );
+    expect(body).toContain("never goes in `inputs`");
+    expect(body).toContain("`runtimeFiles`");
+  });
+
+  it("verifies with squeal setup --check and squeal checks, and never commits", () => {
+    expect(body).toContain("Run `squeal setup --check` and `squeal checks`");
+    expect(body).toContain("`git diff --stat`");
+    expect(body).toContain("Never commit or stage.");
   });
 
   it("says where a warm-up from the skill runs, and gives the terminal command", () => {
@@ -115,6 +123,7 @@ describe("the setup skill", () => {
   it("offers the launcher as install.sh copies it", () => {
     expect(body).toContain("bin/squeal-launcher");
     expect(body).toContain(`\${SQUEAL_BIN_DIR:-$HOME/.local/bin}/squeal`);
+    expect(body).toContain("# squeal-launcher format");
   });
 
   it("stays shorter than the squeal skill's own budget", () => {

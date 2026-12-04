@@ -7,9 +7,11 @@ import {
   ANTIGRAVITY_PLUGIN,
   ANTIGRAVITY_PLUGIN_DIR,
   ANTIGRAVITY_PLUGIN_DIST,
+  ANTIGRAVITY_SETUP_SKILL,
   ANTIGRAVITY_SKILL,
   ANTIGRAVITY_SKILL_NOTE,
   noteAntigravityCommand,
+  SETUP_SKILL_SOURCE,
   SKILL_SOURCE,
 } from "../../../src/harness/antigravity/build.js";
 import { LAUNCHER_COPY, REPO_ROOT, rootVersion } from "../../../src/harness/build.js";
@@ -64,6 +66,7 @@ describe("the Antigravity plugin manifest (spec 024 D1)", () => {
     expect(ANTIGRAVITY_PLUGIN.versionedFiles).toEqual(["plugin.json"]);
     expect(ANTIGRAVITY_PLUGIN.copies).toEqual([
       { from: SKILL_SOURCE, to: ANTIGRAVITY_SKILL },
+      { from: SETUP_SKILL_SOURCE, to: ANTIGRAVITY_SETUP_SKILL },
       LAUNCHER_COPY,
     ]);
   });
@@ -165,7 +168,7 @@ describe.skipIf(cli === null)("antigravity plugin validate (spec 024 D1)", () =>
       components?: { hooks?: number; skills?: number };
       findings?: { severity?: string; file?: string; message?: string }[];
     };
-    expect(report.components).toMatchObject({ hooks: 1, skills: 1 });
+    expect(report.components).toMatchObject({ hooks: 1, skills: 2 });
     const serious = (report.findings ?? []).filter(
       (f) => f.severity === "error" || f.severity === "warning",
     );

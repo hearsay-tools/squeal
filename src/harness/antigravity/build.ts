@@ -8,7 +8,8 @@ import { buildPlugin, LAUNCHER_COPY, type PluginBuild, REPO_ROOT } from "../buil
  * src/harness/build.ts (spec 024 D1, D5): the hook entries' bundles beside the
  * CLI, the daemon and the runtime files in `dist/`, the root version in
  * `plugin.json`, the skill copied from the Claude Code plugin with one line
- * for Antigravity (`ANTIGRAVITY_SKILL_NOTE`), and the launcher (005-76).
+ * for Antigravity (`ANTIGRAVITY_SKILL_NOTE`), the setup skill unchanged
+ * (005-148), and the launcher (005-76).
  * `plugin.json`, `hooks.json`, `hooks/run` and `README.md` are committed
  * sources the build never writes, besides the version. Run by
  * `pnpm run build:plugin`.
@@ -19,12 +20,19 @@ export const ANTIGRAVITY_PLUGIN_DIST = join(ANTIGRAVITY_PLUGIN_DIR, "dist");
 /** D1: the skill's source, and where the build copies it in the plugin. */
 export const SKILL_SOURCE = "plugins/claude-code/skills/squeal";
 export const ANTIGRAVITY_SKILL = "skills/squeal";
+/** Row 005-148: the setup skill's source, copied unchanged as the Codex runtime copies it. */
+export const SETUP_SKILL_SOURCE = "plugins/claude-code/skills/setup";
+export const ANTIGRAVITY_SETUP_SKILL = "skills/setup";
 
 export const ANTIGRAVITY_PLUGIN: PluginBuild = {
   pluginDir: ANTIGRAVITY_PLUGIN_DIR,
   entriesDir: "src/harness/antigravity/entries",
   versionedFiles: ["plugin.json"],
-  copies: [{ from: SKILL_SOURCE, to: ANTIGRAVITY_SKILL }, LAUNCHER_COPY],
+  copies: [
+    { from: SKILL_SOURCE, to: ANTIGRAVITY_SKILL },
+    { from: SETUP_SKILL_SOURCE, to: ANTIGRAVITY_SETUP_SKILL },
+    LAUNCHER_COPY,
+  ],
 };
 
 /**
