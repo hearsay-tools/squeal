@@ -1,0 +1,7 @@
+# complexity-ts-parse-errors valid TypeScript functions reported as "does not parse"
+
+## Triage
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| complexity-ts-parse-errors valid TypeScript functions reported as "does not parse" | approved (the human, 2026-12-04, task 3ea875a0: "Start a new coordinator to address those new rows"; from the `0.1.751` three-repo blind trial) | On `0.1.751`, `squeal code` (`src/core/code/count/`) marks 6 functions across 3 valid TypeScript files in this repository as `unknown` (in parse errors): `scoped` in `src/core/state/sink.ts`, `createResultRepo` and `createResultRepo.keysWithResults` in `src/core/store/repos/results.ts`, and `createBlobCache`, `createBlobCache.blobs`, and `createBlobCache.blobs.worker` in `src/core/runner-host/remote/blob-cache.ts`. Other functions in the same files are judged, and Node 26 `stripTypeScriptTypes` parses all three files cleanly. Owner: spec 015 (complexity counter, tree-sitter-tsx parsing; related: row `020-12` tagged-template escape workaround). Decision: diagnose the tree-sitter-tsx grammar construct causing the parse error on those 3 files and fix or work around it in `src/core/code/count/` (bumping `COUNTER_VERSION` if counted results change). | `squeal code --json` on `src/core/state/sink.ts`, `src/core/store/repos/results.ts`, and `src/core/runner-host/remote/blob-cache.ts` judges all 6 functions with zero parse-error `unknown` entries, and regression tests cover the offending TypeScript syntax. |
