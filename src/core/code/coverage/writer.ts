@@ -573,7 +573,8 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
     held.clear();
     endWindow();
     due = true;
-    start();
+    // With nothing to do the loop would end before `start` keeps it: `running` would stay set.
+    if (queue.length > 0 || ready.length > 0) start();
     let timer: NodeJS.Timeout | undefined;
     const bound = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, drainMs);

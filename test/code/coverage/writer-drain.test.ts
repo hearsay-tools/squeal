@@ -74,6 +74,15 @@ describe("the records' writer drains at shutdown (row 015-132)", () => {
     expect(SHUTDOWN_DRAIN_MS).toBe(10_000);
   });
 
+  it("closes at once with nothing to drain", async () => {
+    const { w } = writer();
+    const took = await closing(w, SHUTDOWN_DRAIN_MS);
+    // One step of `closing`'s timers, never the bound.
+    expect(took).toBeLessThanOrEqual(50);
+    expect(w.busy()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("stores a queued backlog of stored results at close, unpaced, instead of dropping it", async () => {
     const own = set as PayloadSet;
     const files = [1, 2, 3, 4, 5, 6].map((i) => own.file(`test/t${i}.test.ts`));
