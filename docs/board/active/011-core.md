@@ -81,9 +81,7 @@ Spec: `specifications/011-core/spec.md`. Sections referenced as C1 to C14; a 001
 
 ### Request intake: one place where the scheduler takes a request (the human, 2026-11-13; design `specifications/011-core/research/request-intake.md`; terms in `GLOSSARY.md`; architecture review task af6c0b3f, report card 2; design session b3f9b586)
 
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| retry-untriggered-group a retried file in a `commit` or `manual` group waits until the group is asked | proposed (coordinator 9ddca779, 2026-11-14; from row 011-323's notes 6 and 7, proven pre-existing by review `reviews/0.1.478.md` check 2; not approved; a coordinator numbers it) | `squeal retry` queues a stored retry and, since 0.1.478, wakes its file's lane; but a retry is not a reason for a slow lane to run a file (`slow-tier.ts` `#trigger`, about line 547, checks moments, an open group request, commit or narrow asks and a run-all checkpoint). So a retried file in a group that runs at `commit` or `manual` stays queued until a commit or `squeal run <group>` asks for it. Read in source code, not run. A second gap: a retry stage that lands between the slow lane's last start check and its tier selection (`slow-tier.ts:357`, `:409`) is still missed until the next planning. Both in `slow-tier.ts`, outside the request intake rows. | The human decides whether a retry should count as a reason to run; then a test shows a retried file of a `manual` group runs (or the row is dropped with the reason). |
+The proposed `retry-untriggered-group` row is now [gh-359](../proposed/gh-359.md), carrying its prior evidence and the agent report of #359. It remains unapproved.
 
 ### Scheduler step: one place that decides what runs next (the human, 2026-11-15; design `specifications/011-core/research/scheduler-step.md`; terms in `GLOSSARY.md`; architecture review task af6c0b3f, report card 7; design session 1610b2d4)
 
