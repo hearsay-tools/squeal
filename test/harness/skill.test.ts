@@ -118,10 +118,12 @@ describe("the squeal skill", () => {
    * coverage once, as `squeal checks`' list from `squeal.config.json` (row
    * 005-128: the start message no longer lists it).
    */
-  it("says coverage once, as `squeal checks`' list, with node:test and slow files", () => {
+  it("says coverage once, as `squeal checks`' list, with node:test, Jest and slow files", () => {
     expect(body).toContain("It covers the checks `squeal checks` lists from `squeal.config.json`");
     expect(body).toContain("the node:test tests of the `nodeTest` projects");
     expect(body.match(/`nodeTest`/g)).toHaveLength(1);
+    expect(body).toContain("the Jest tests of the `jest` projects");
+    expect(body.match(/`jest`/g)).toHaveLength(1);
     expect(body).not.toMatch(/only the Vitest tests|covers only Vitest/);
   });
 
@@ -312,8 +314,9 @@ describe("the squeal skill", () => {
   // carry what the short start message no longer says, add about 1,500 characters.
   // Row 023-35 raised it from 7,000: step 8's tool timeout above `--timeout` (round 5, T6) adds 88.
   // Row 026-34 raised it from 7,100: one line on failures only a remote run has.
+  // Row 005-159 raised it from 7,200: naming the Jest tests of the `jest` projects adds 43 (7,214).
   it("stays within its budget", () => {
-    expect(body.length).toBeLessThan(7_200);
+    expect(body.length).toBeLessThan(7_250);
   });
 
   // Row 005-128: the start message no longer defines a revision; the glossary does, once.
