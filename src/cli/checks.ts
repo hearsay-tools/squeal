@@ -1,19 +1,23 @@
+import { consentFor } from "../core/daemon/container-guard.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { worktreeIdFor } from "../core/fs/git-layout.js";
 import { testFileId } from "../core/keys/reverse-index.js";
+import { containerConsentPath } from "../core/runner-host/container/consent.js";
 import { groupView } from "../core/scheduler/slow.js";
 import { testFileKeyOf } from "../core/state/derive.js";
 import { fileClassOf } from "../core/state/file-class.js";
 import { CLI_READ_RETRY_MS, withStatusStore } from "../core/status/open.js";
 import { readTransaction } from "../core/store/store.js";
 import type { AbsolutePath } from "../core/types/common.js";
+import type { Policy } from "../core/types/policy.js";
 import type { KnownState } from "../core/types/state.js";
 import type { Store } from "../core/types/store.js";
 import { notCovered } from "../harness/shared/not-covered.js";
 import { runnerCoverage } from "../runners/descriptions.js";
-import { type CheckResults, checksText, type StoreView } from "./checks-text.js";
+import { type CheckResults, checksText, type MachineFacts, type StoreView } from "./checks-text.js";
 import { worktreeRoot } from "./daemon-access.js";
 import type { CliIo } from "./main.js";
+import { detectLint } from "./setup/lint.js";
 import { statusCommand } from "./status-command.js";
 
 /**
@@ -38,8 +42,32 @@ export function checksCommand(args: readonly string[], io: CliIo): number {
   const store = read === null || "available" in read ? null : read;
   // What Squeal does not run, for this repository's runners.
   const left = notCovered(runnerCoverage(policy, root));
-  io.stdout(checksText(policy, view.groups, store, statusCommand(io.env ?? process.env), left));
+  const env = io.env ?? process.env;
+  const facts = machineFacts(policy, root, env);
+  io.stdout(checksText(policy, view.groups, store, statusCommand(env), left, facts));
   return 0;
+}
+
+/**
+ * Row 005-153: the configured lint tools installed in the worktree, and the
+ * declared container targets this machine allows. File reads only: no
+ * linter is loaded and `docker` never starts.
+ */
+function machineFacts(policy: Policy, root: AbsolutePath, env: NodeJS.ProcessEnv): MachineFacts {
+  const installedLint = new Set(
+    detectLint(root, [], policy)
+      .detected.filter((linter) => linter.installed)
+      .map((linter) => linter.tool),
+  );
+  const targets = Object.keys(policy.containers);
+  if (targets.length === 0) return { installedLint };
+  const allowed = targets.filter((target) => consentFor(root, target, env) !== null);
+  const containers = {
+    allowed,
+    notAllowed: targets.filter((target) => !allowed.includes(target)),
+    settingsPath: containerConsentPath(env),
+  };
+  return { installedLint, containers };
 }
 
 /** Each test check's files in the daemon's last listing and their last results. */
