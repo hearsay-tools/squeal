@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import type { ObjectFormat } from "../../hash/blob.js";
 import { BUSY_SLICE_MS, busyBackoffMs } from "../../store/busy.js";
 import { isBusy, withBusySlice } from "../../store/connection.js";
@@ -20,7 +20,8 @@ import {
 import { Pace } from "./pace.js";
 import type { SharedRecord } from "./parts.js";
 import { type BlobCache, COVERAGE_RECORD_VERSION } from "./record.js";
-import type { CoverageRun, CoveredFile, ResultKeyOf } from "./types.js";
+import { RecordedRuns, removePayload } from "./recorded.js";
+import type { CoverageRun, CoveredFile, ResultAtKeyOf, ResultKeyOf } from "./types.js";
 
 /**
  * How long a mapped record waits for its result to be stored: the scheduler
@@ -49,6 +50,11 @@ export interface CoverageWriterOptions {
   /** The policy now; the code store opens only while `complexity.enabled` holds (D4). */
   readonly policy: () => Policy;
   readonly resultKey: ResultKeyOf;
+  /**
+   * Row 015-130: what the store holds at the key the scheduler told a run's
+   * file was stored under (`runRecorded`); absent, that key is taken as is.
+   */
+  readonly resultAtKey?: ResultAtKeyOf;
   /** A path no record holds: Squeal's own provider, loaded by the workers. */
   readonly skip?: (path: AbsolutePath) => boolean;
   readonly now?: () => EpochMs;
@@ -84,6 +90,16 @@ export interface CoverageWriter {
    * and the store as a mapped payload's does.
    */
   recordMapped(runId: string, testFile: TestFileRef, record: SharedRecord): void;
+  /**
+   * Row 015-130: the scheduler committed run `runId`'s record, each test
+   * file's results stored under its key, by `testFileId`, or under none
+   * (`null`). A file stored under none gets no record and counts no drop:
+   * its payload is deleted, queued, waiting, mapping or still to come. One
+   * stored under a key stops waiting and is stored there, while the result
+   * there is still that run's (`resultAtKey`). A file not named, or a run
+   * never told, waits for `resultKey` as before.
+   */
+  runRecorded(runId: string, storedKeys: ReadonlyMap<string, CheckKey | null>): void;
   /** Resolves once nothing is mapped or waits. */
   idle(): Promise<void>;
   /** A payload is queued or mapped, or a record waits for its result, its batch or the store (row 015-12). */
@@ -143,6 +159,10 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   let window: NodeJS.Timeout | null = null;
   let due = false;
   const drops = new Drops(options.note);
+  /** Row 015-130: the keys of the recent runs the scheduler recorded. */
+  const recorded = new RecordedRuns();
+  /** The run stored no result of the job's test file (row 015-130). */
+  const unstored = (job: Job) => recorded.storedKey(job.runId, job.testFile) === null;
   let store: CodeStore | null = null;
   let running: Promise<void> | null = null;
   let closed = false;
@@ -196,7 +216,7 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
 
   /** A completed test file that got no record: counted by cause, `why` logged; close notes the rest. */
   const drop = (job: Job, cause: DropCause, why?: string): void => {
-    if (job.file !== undefined) rmSync(job.file.payload, { force: true });
+    removePayload(job.file);
     if (why !== undefined) options.log(`coverage: ${job.testFile.path}: ${why}`);
     drops.count(cause, job.testFile.path, why, closed);
   };
@@ -313,11 +333,28 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
     timer.unref();
     held.set(timer, job);
   };
+  /**
+   * The job's result's key: the one the scheduler told (row 015-130) while
+   * its result is still there, else as `resultKey` finds it; `null`, the job
+   * is discarded: no result of it was stored, or a newer run's replaced it.
+   */
+  const keyOf = (job: Job): CheckKey | null | undefined => {
+    const told = recorded.storedKey(job.runId, job.testFile);
+    if (told === undefined) return options.resultKey(job.runId, job.testFile);
+    if (told === null) return null;
+    const at = options.resultAtKey?.(job.runId, job.testFile, told) ?? "ours";
+    if (at === "ours") return told;
+    return at === "replaced" ? null : undefined;
+  };
   /** One paced unit: the job's key, kept once found, then its record batched, unless the store is busy. */
   const place = (job: Job, record: SharedRecord): void => {
     if (job.key === undefined) {
       job.attempt++;
-      const key = options.resultKey(job.runId, job.testFile);
+      const key = keyOf(job);
+      if (key === null) {
+        removePayload(job.file);
+        return;
+      }
       if (key !== undefined) job.key = key;
     }
     if (job.key === undefined) later(job);
@@ -326,11 +363,14 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
     else batched({ ...job, record, key: job.key });
   };
   const step = async (job: Job): Promise<void> => {
+    // Row 015-130: a job whose run stored no result is not mapped.
+    if (unstored(job)) return removePayload(job.file);
     let record: SharedRecord;
     try {
       // A record mapped already has no payload: only one with a payload is mapped here.
       record = job.record ??= await mapOf(job.file as CoveredFile);
     } catch (error) {
+      if (unstored(job)) return removePayload(job.file);
       drop(job, closed ? "closed" : "map-error", closed ? undefined : String(error));
       return;
     }
@@ -376,21 +416,46 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   const start = () => {
     running ??= loop();
   };
+  /**
+   * Row 015-130: the run's jobs the scheduler stored no result of are
+   * deleted from the queue and the waits; those it stored wake at once.
+   */
+  const recordedRun = (runId: string): void => {
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const job = queue[i] as Job;
+      if (job.runId === runId && unstored(job)) removePayload(queue.splice(i, 1)[0]?.file);
+    }
+    for (const [timer, job] of held) {
+      if (job.runId !== runId || recorded.storedKey(runId, job.testFile) === undefined) continue;
+      clearTimeout(timer);
+      held.delete(timer);
+      if (unstored(job)) removePayload(job.file);
+      else queue.push(job);
+    }
+    if (queue.length > 0) start();
+    else if (quiet()) settle?.();
+  };
 
   return {
     collected(run) {
       for (const file of run.files) {
         const job = { runId: run.runId, testFile: file.testFile, file, attempt: 0 };
         if (closed) drop(job, "closed");
+        else if (unstored(job)) removePayload(file);
         else queue.push(job);
       }
-      if (!closed) start();
+      if (queue.length > 0) start();
     },
     recordMapped(runId, testFile, record) {
       const job: Job = { runId, testFile, record, attempt: 0 };
       if (closed) return drop(job, "closed");
+      if (unstored(job)) return;
       queue.push(job);
       start();
+    },
+    runRecorded(runId, storedKeys) {
+      recorded.record(runId, storedKeys);
+      if (!closed) recordedRun(runId);
     },
     busy: () => !quiet() || queue.length > 0,
     dropped: () => drops.counts(),

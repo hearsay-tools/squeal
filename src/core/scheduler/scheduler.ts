@@ -15,7 +15,7 @@ import { isBusy, withBusySlice } from "../store/connection.js";
 import { plural } from "../text.js";
 import type { EpochMs, ProjectName, RelativePath, RevisionNumber } from "../types/common.js";
 import { daemonIncarnation, type SyncAnswer, type SyncRead } from "../types/daemon.js";
-import type { TestFileRef } from "../types/keys.js";
+import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { NotRunReason } from "../types/not-run.js";
 import { BESIDE_LANE_PREFIX, isBesideLane, type ObservedInputs } from "../types/runner.js";
 import {
@@ -356,6 +356,7 @@ class TierScheduler implements Scheduler {
       // A record names no lane: the lane whose tier it recorded publishes (row 019-10).
       slowEnded: () => this.#groups.endedOnce(this.#laneEnd()),
       wakes: this.#wakes,
+      onRunRecorded: (runId, storedKeys) => this.#runRecorded(runId, storedKeys),
     });
     this.#live = new StepLive({
       lock: this.#lock,
@@ -1783,6 +1784,18 @@ class TierScheduler implements Scheduler {
     this.#note(`scheduler stopped running tiers: ${String(error)}`);
     this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
     this.#post({ kind: "stalled" });
+  }
+
+  /**
+   * Row 015-130: tells `onRunRecorded` a run's committed record; a throw is
+   * the caller's to report, never the record's, which has landed.
+   */
+  #runRecorded(runId: string, storedKeys: ReadonlyMap<string, CheckKey | null>): void {
+    try {
+      this.options.onRunRecorded?.(runId, storedKeys);
+    } catch (error) {
+      this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
   }
 
   /** A focused entry waits for its tier (row 011-145): fast work, an edit's for the slow tier. */

@@ -433,6 +433,10 @@ export function endTier(context: SchedulerContext, ledger: Ledger, tier: Tier): 
  * records of slots that ended together share one (spec 011 C4 step 5 as
  * amended for slots, task 011-21 slice 2).
  *
+ * `storedKeys` is filled with the key each file's results were stored
+ * under, `null` for none (row 015-130), for the caller to tell once the
+ * transaction commits.
+ *
  * `setups` false applies none of the report's setup outcomes: no setup check
  * fails or passes and no project is blocked, and a file the startup failure
  * kept from running that `requeue` does not hold is `unknown`, as a crashed
@@ -451,13 +455,14 @@ export function recordTier(
   observed: TierObservations = NOTHING_OBSERVED,
   commit = true,
   setups: boolean | ReadonlySet<ProjectName> = true,
+  storedKeys: Map<string, CheckKey | null> = new Map(),
 ): RelativePath[] {
   const { store } = context;
   endTier(context, ledger, tier);
   const end = runEnd(tier, report, changedOnDisk, requeue, observed, (ref) =>
     context.keys.runtimeIdentity(ref),
   );
-  const record = tierRecord(context, ledger, tier, report, end, setups);
+  const record = tierRecord(context, ledger, tier, report, end, setups, storedKeys);
   // C15 Lifetime (rows 011-193, 011-196): the record ends a file's run before it queues the file
   // again (a cut, a split, a discard, a startup failure, the re-run of a grown environment, a
   // first-seen path or a first failure), so the promotions settle once, at its end.

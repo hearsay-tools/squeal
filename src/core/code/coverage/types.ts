@@ -166,3 +166,13 @@ export interface CoverageRecord {
 
 /** The key the run's results of a test file were stored under; `undefined` while none is. */
 export type ResultKeyOf = (runId: string, testFile: TestFileRef) => CheckKey | undefined;
+
+/**
+ * Row 015-130: whether the result stored under `key` is still this
+ * worktree's of run `runId` for `testFile` (`ours`), another run's or
+ * worktree's now (`replaced`), or none (`missing`).
+ */
+export type ResultAtKey = "ours" | "replaced" | "missing";
+
+/** Row 015-130: reads `ResultAtKey` for the key the scheduler told a run's file was stored under. */
+export type ResultAtKeyOf = (runId: string, testFile: TestFileRef, key: CheckKey) => ResultAtKey;

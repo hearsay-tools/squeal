@@ -11,7 +11,7 @@ import type { CheckKey, TestFileRef } from "../../types/keys.js";
 import type { Policy } from "../../types/policy.js";
 import type { Store } from "../../types/store.js";
 import type { ResultRecord } from "../../types/store-records.js";
-import type { ResultKeyOf } from "./types.js";
+import type { ResultAtKeyOf, ResultKeyOf } from "./types.js";
 
 /** The provider's file name, beside this module and in a plugin's `dist/coverage/`. */
 export const PROVIDER_FILE = "provider.mjs";
@@ -91,6 +91,23 @@ export function mainStoreResultKey(store: Store, worktreeId: WorktreeId): Result
       .byKey(storedKey, 0)
       .some((r) => r.provenance.worktreeId === worktreeId && ranFile(r, runId, testFile));
     return ours ? storedKey : undefined;
+  };
+}
+
+/**
+ * Row 015-130: what the worktree's main store holds under `key`, the key
+ * the scheduler told the writer it stored the run `runId`'s results of a
+ * test file under: `ours` while a result there is this worktree's of that
+ * run and file, whatever key the file is at now; `replaced` once another
+ * run's or worktree's took its place; `missing` with none.
+ */
+export function mainStoreResultAtKey(store: Store, worktreeId: WorktreeId): ResultAtKeyOf {
+  return (runId, testFile, key) => {
+    const rows = store.results.byKey(key, 0);
+    if (rows.some((r) => r.provenance.worktreeId === worktreeId && ranFile(r, runId, testFile))) {
+      return "ours";
+    }
+    return rows.length > 0 ? "replaced" : "missing";
   };
 }
 

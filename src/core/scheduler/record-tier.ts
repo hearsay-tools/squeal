@@ -79,6 +79,12 @@ export interface TierRecord {
     reason: string;
     storedKey: CheckKey | null;
   }[];
+  /**
+   * Row 015-130: the key each file of the tier had its results stored
+   * under, by `testFileId`; `null`, none (not stored, re-run, superseded),
+   * for the coverage writer once the record commits.
+   */
+  readonly storedKeys: Map<string, CheckKey | null>;
 }
 
 /** A record of `tier` with nothing walked yet, its provenance as of now. */
@@ -89,6 +95,7 @@ export function tierRecord(
   report: RunReport,
   end: TierEnd,
   setups: boolean | ReadonlySet<ProjectName>,
+  storedKeys: Map<string, CheckKey | null> = new Map(),
 ): TierRecord {
   const provenance: Provenance = {
     worktreeId: context.worktreeId,
@@ -114,6 +121,7 @@ export function tierRecord(
     failedAnew: [],
     notStarted: [],
     otherMachine: [],
+    storedKeys,
   };
 }
 
@@ -121,6 +129,8 @@ export function tierRecord(
 export function recordFile(record: TierRecord, entry: TierFile): void {
   const { ledger, report, tier } = record;
   const { file, key, forced } = entry;
+  // Row 015-130: none stored, unless `storeFile` or `storeOtherMachine` stores them.
+  record.storedKeys.set(file.id, null);
   const decision = storeDecision(entry, record.end, ledger.files.get(file.id) === file);
   // A newer run has the file at another key (an edit's tier beside this backlog tier, task
   // 011-21): its state is that run's, and this run's outcome is superseded (review wave-4 B1).
@@ -227,6 +237,7 @@ function storeOtherMachine(
     `ran on ${machineText(ran)}, not on the machine its key is for (${machineText(keyed)}); ` +
     (ownKey === null ? "nothing stored" : "stored under the environment it ran in");
   record.otherMachine.push({ file, key, reason, storedKey: ownKey });
+  record.storedKeys.set(file.id, ownKey);
 }
 
 /** Stores a completed file's results under `storeKey`; current when it still is at the key it ran under. */
@@ -270,6 +281,7 @@ function storeFile(
     });
   }
   if (decision.current) ledger.applyResults(file, key, records, checkpointId);
+  record.storedKeys.set(file.id, storeKey);
 }
 
 /**

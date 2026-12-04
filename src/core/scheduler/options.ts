@@ -6,6 +6,7 @@ import type { BusyWaits } from "../store/busy.js";
 import type { GroupSlotScope } from "../types/capacity.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
 import type { DormantListingCall } from "../types/dormant-listing.js";
+import type { CheckKey } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
 import type { FileChange } from "../types/revision.js";
 import type { RunnerAdapter } from "../types/runner.js";
@@ -110,6 +111,16 @@ export interface SchedulerOptions {
    * persisting notes. Errors storing a revision reject `handleBatch`.
    */
   readonly onError?: (error: Error) => void;
+  /**
+   * Row 015-130: once a tier's record committed, at most once per run, the
+   * key each of its files' results were stored under, by `testFileId`;
+   * `null`, none (re-run, discarded, superseded, a focused tier). A throw
+   * goes to `onError`. Absent: none told.
+   */
+  readonly onRunRecorded?: (
+    runId: string,
+    storedKeys: ReadonlyMap<string, CheckKey | null>,
+  ) => void;
   /**
    * The daemon's log (row 011-309): a lane's wait for the pool writes one
    * line when it starts and one, with its seconds, when it is granted.

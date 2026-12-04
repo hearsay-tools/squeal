@@ -8,6 +8,7 @@ import {
 import { isBusy } from "../store/connection.js";
 import { plural } from "../text.js";
 import type { RelativePath } from "../types/common.js";
+import type { CheckKey } from "../types/keys.js";
 import type { RunReport } from "../types/runner.js";
 import type { BusyResume } from "./busy-resume.js";
 import type { SchedulerContext } from "./context.js";
@@ -91,6 +92,15 @@ export interface RecordHost {
   slowEnded(): void;
   /** The scheduler's wake loop, which ends a slot record's gather (row 011-352). */
   readonly wakes: Wakes;
+  /**
+   * Row 015-130: once a run's record committed, at most once per run, the
+   * key each of its files' results were stored under, by `testFileId`
+   * (`null`: none). Never told for a write rolled back.
+   */
+  readonly onRunRecorded?: (
+    runId: string,
+    storedKeys: ReadonlyMap<string, CheckKey | null>,
+  ) => void;
 }
 
 /**
@@ -215,6 +225,8 @@ export class TierRecords {
         installMoved,
         cancelled,
       });
+      // Row 015-130: a focused tier stores no result under a key.
+      host.onRunRecorded?.(tier.runId, new Map(tier.files.map((f) => [f.file.id, null])));
       return { moved, withheld: [] };
     }, "recording the results of a focused tier");
   }
@@ -315,6 +327,7 @@ export class TierRecords {
     const { tier, ran, ignored, installMoved, runtimeGone, slow } = ended;
     const { changed, touched, observed, cancelled } = prepared;
     const { held, projects, startup, notStarted } = this.#heldNow(ended, prepared);
+    const storedKeys = new Map<string, CheckKey | null>();
     // Spec 004 D8: a slow run's activity goes with its results (review wave 2, B1, B2).
     const { moved, outcome } = context.store.transaction(() => {
       // Rows 011-66 and 011-106: a crash after the daemon's stop began, or a run while its own
@@ -353,11 +366,14 @@ export class TierRecords {
         observed,
         commit,
         setups,
+        storedKeys,
       );
       if (slow !== null) host.slowEnded();
       // The runner hears the touches too, so its next run reads the disk again.
       return { moved: [...new Set([...result, ...touched])], outcome };
     });
+    // Row 015-130: told once the transaction committed; a busy store's rollback throws before.
+    host.onRunRecorded?.(tier.runId, storedKeys);
     return { moved, withheld: this.#counted(outcome) };
   }
 

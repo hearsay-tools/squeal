@@ -852,6 +852,8 @@ class Daemon {
         format,
         policy: () => this.#policy,
         resultKey: coverage.mainStoreResultKey(store, worktreeId),
+        // Row 015-130: the key the scheduler told, while its result is still the run's.
+        resultAtKey: coverage.mainStoreResultAtKey(store, worktreeId),
         skip: (path) => path === provider,
         now: this.#now,
         log: this.#log,
@@ -974,6 +976,8 @@ class Daemon {
         },
         // Row 011-309: a lane's wait for the pool, at its start and its grant.
         log: this.#log,
+        // Row 015-130: each committed record tells the coverage writer where it stored each file.
+        onRunRecorded: (runId, storedKeys) => this.#coverage?.runRecorded(runId, storedKeys),
         busySliceMs: BUSY_SLICE_MS,
         busyWaits: this.#busyWaits,
         // Task 001-113: a fresh daemon waits for the install with no runner open.
