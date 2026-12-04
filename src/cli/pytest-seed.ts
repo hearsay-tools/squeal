@@ -116,7 +116,8 @@ function seededEntry(
     pythonFiles.map((pattern) => posix.join(base, "**", pattern)),
   );
   // Only without `testpaths` does pytest recurse from `cwd`, past `norecursedirs` and into nested projects.
-  const exclude = [
+  // Row 005-152: a `norecursedirs` naming `__pypackages__` repeats the default exclude; list each once.
+  const exclude = unique([
     ...defaultDiscoveryExcludes(include),
     ...(testpaths.length === 0
       ? [
@@ -124,7 +125,7 @@ function seededEntry(
           ...nested.map((d) => `${posix.relative(dir, d)}/**`),
         ]
       : []),
-  ];
+  ]);
   return {
     name,
     ...(dir === "" ? {} : { cwd: dir }),
@@ -157,4 +158,9 @@ function projectDirs(root: AbsolutePath, tracked: readonly string[]): string[] {
 
 function rel(root: AbsolutePath, config: PytestConfigFile): string {
   return posix.relative(root, config.path);
+}
+
+/** `items` with each repeat after its first left out, in order. */
+function unique(items: readonly string[]): string[] {
+  return [...new Set(items)];
 }
