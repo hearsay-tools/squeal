@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import type { ObjectFormat } from "../../hash/blob.js";
+import { testFileId } from "../../keys/reverse-index.js";
 import { BUSY_SLICE_MS, busyBackoffMs } from "../../store/busy.js";
 import { isBusy, withBusySlice } from "../../store/connection.js";
 import { withWriteKind } from "../../store-process/relay.js";
@@ -116,8 +117,18 @@ interface Job {
   /** The payload to map; absent for a record mapped already (`recordMapped`). */
   readonly file?: CoveredFile;
   record?: SharedRecord;
-  /** Its result's key once found: a retry on a busy store stores there. */
-  key?: CheckKey;
+  /**
+   * Its result's key once found: a retry on a busy store stores there. A
+   * run the scheduler told has it checked again at each place and write
+   * (review 0.1.750 B1).
+   */
+  key?: CheckKey | undefined;
+  /**
+   * Review 0.1.750 B2: why each child file of its map was dropped, told
+   * once it is stored or dropped, and never when its run stored no result.
+   * Shared by its copies (`Ready`).
+   */
+  childDrops?: string[];
   /** The result waits it took. */
   attempt: number;
   /** When it first waited for a busy code store. */
@@ -163,6 +174,8 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   const recorded = new RecordedRuns();
   /** The run stored no result of the job's test file (row 015-130). */
   const unstored = (job: Job) => recorded.storedKey(job.runId, job.testFile) === null;
+  /** The scheduler told where the job's run stored its result, or that it stored none. */
+  const told = (job: Job) => recorded.storedKey(job.runId, job.testFile) !== undefined;
   let store: CodeStore | null = null;
   let running: Promise<void> | null = null;
   let closed = false;
@@ -174,14 +187,35 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   let worker: MapWorker | null =
     options.worker === undefined ? (script === null ? null : { script }) : options.worker;
   let mapper: Mapper | null = null;
+  /** The job whose payload is mapped now (review 0.1.750 B2). */
+  let mappingJob: Job | null = null;
+  const childDropped = (path: string, why: string): void => {
+    options.log(`coverage: ${path}: a child process's file was dropped: ${why}`);
+    drops.count("child", path, why, closed);
+  };
+  /** Tells the job's child drops kept so far, once each. */
+  const tellChildren = (job: Job): void => {
+    for (const why of job.childDrops?.splice(0) ?? []) childDropped(job.testFile.path, why);
+  };
+  /**
+   * Row 015-130: a job whose run stored no result, or whose result a newer
+   * run's replaced: its payload and its child drops go, with no drop.
+   */
+  const discard = (job: Job): void => {
+    job.childDrops?.splice(0);
+    removePayload(job.file);
+  };
   const mapping: MapperOptions = {
     format: options.format,
     skip: options.skip ?? (() => false),
     pace,
-    // Spec 020 D12: a child's file dropped alone; its test file keeps its record.
+    // Spec 020 D12: a child's file dropped alone; its test file keeps its record. Review
+    // 0.1.750 B2: the job being mapped keeps it until the job is stored or dropped.
     childDropped: (testFile, why) => {
-      options.log(`coverage: ${testFile.path}: a child process's file was dropped: ${why}`);
-      drops.count("child", testFile.path, why, closed);
+      const job = mappingJob;
+      if (job?.childDrops !== undefined && testFileId(job.testFile) === testFileId(testFile)) {
+        job.childDrops.push(why);
+      } else childDropped(testFile.path, why);
     },
   };
   const mapperNow = (): Mapper => {
@@ -216,6 +250,7 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
 
   /** A completed test file that got no record: counted by cause, `why` logged; close notes the rest. */
   const drop = (job: Job, cause: DropCause, why?: string): void => {
+    tellChildren(job);
     removePayload(job.file);
     if (why !== undefined) options.log(`coverage: ${job.testFile.path}: ${why}`);
     drops.count(cause, job.testFile.path, why, closed);
@@ -232,7 +267,9 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
    * each record and key for a retry, never mapping it again. Another error
    * writes each record of a batch alone, so one record's error drops one.
    */
-  const write = async (batch: readonly Ready[]): Promise<number> => {
+  const write = async (all: readonly Ready[]): Promise<number> => {
+    const batch = stillOurs(all);
+    if (batch.length === 0) return 0;
     let cause: DropCause = "store-open";
     try {
       const opened = open();
@@ -261,6 +298,23 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
       else for (const job of batch) drop(job, cause, String(error));
       return 0;
     }
+  };
+  /**
+   * Review 0.1.750 B1: each record of a run the scheduler told is checked
+   * again as its write starts, so one a newer run's replaced never
+   * overwrites that run's: discarded with no drop, and one whose result went
+   * waits for it again. A run never told keeps the key it found.
+   */
+  const stillOurs = (batch: readonly Ready[]): Ready[] => {
+    const kept: Ready[] = [];
+    for (const job of batch) {
+      const key = told(job) ? keyOf(job) : job.key;
+      if (key === null) discard(job);
+      else if (key !== undefined) kept.push({ ...job, key });
+      else if (closed) drop(job, "no-result", `no result of run ${job.runId}`);
+      else later({ ...job, key: undefined });
+    }
+    return kept;
   };
   const alone = async (batch: readonly Ready[]): Promise<number> => {
     let stored = 0;
@@ -292,6 +346,7 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   };
   /** Keeps a record with its key for the next batch; the first of a batch opens its window. */
   const batched = (job: Ready): void => {
+    tellChildren(job);
     ready.push(job);
     if (window !== null || due) return;
     window = setTimeout(() => {
@@ -348,32 +403,46 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   };
   /** One paced unit: the job's key, kept once found, then its record batched, unless the store is busy. */
   const place = (job: Job, record: SharedRecord): void => {
-    if (job.key === undefined) {
-      job.attempt++;
+    // Review 0.1.750 B1: a told run's key is checked again, a busy store's retry's too.
+    if (job.key === undefined || told(job)) {
+      if (job.key === undefined) job.attempt++;
       const key = keyOf(job);
       if (key === null) {
-        removePayload(job.file);
+        discard(job);
         return;
       }
-      if (key !== undefined) job.key = key;
+      job.key = key;
     }
     if (job.key === undefined) later(job);
     // While a record waits for the store, the next waits with it: one retry, one slice.
     else if (stalled.length > 0) stall(job);
     else batched({ ...job, record, key: job.key });
   };
-  const step = async (job: Job): Promise<void> => {
-    // Row 015-130: a job whose run stored no result is not mapped.
-    if (unstored(job)) return removePayload(job.file);
-    let record: SharedRecord;
+  /** The job's record: mapped already (on a remote host, or before a wait), or mapped now. */
+  const mapJob = async (job: Job): Promise<SharedRecord> => {
+    if (job.record !== undefined) return job.record;
+    job.childDrops ??= [];
+    mappingJob = job;
     try {
       // A record mapped already has no payload: only one with a payload is mapped here.
-      record = job.record ??= await mapOf(job.file as CoveredFile);
+      job.record = await mapOf(job.file as CoveredFile);
+      return job.record;
+    } finally {
+      mappingJob = null;
+    }
+  };
+  const step = async (job: Job): Promise<void> => {
+    // Row 015-130: a job whose run stored no result is not mapped.
+    if (unstored(job)) return discard(job);
+    let record: SharedRecord;
+    try {
+      record = await mapJob(job);
     } catch (error) {
-      if (unstored(job)) return removePayload(job.file);
+      if (unstored(job)) return discard(job);
       drop(job, closed ? "closed" : "map-error", closed ? undefined : String(error));
       return;
     }
+    if (unstored(job)) return discard(job);
     if (closed) {
       drop(job, "closed");
       return;
@@ -423,13 +492,13 @@ export function createCoverageWriter(options: CoverageWriterOptions): CoverageWr
   const recordedRun = (runId: string): void => {
     for (let i = queue.length - 1; i >= 0; i--) {
       const job = queue[i] as Job;
-      if (job.runId === runId && unstored(job)) removePayload(queue.splice(i, 1)[0]?.file);
+      if (job.runId === runId && unstored(job)) discard(queue.splice(i, 1)[0] as Job);
     }
     for (const [timer, job] of held) {
       if (job.runId !== runId || recorded.storedKey(runId, job.testFile) === undefined) continue;
       clearTimeout(timer);
       held.delete(timer);
-      if (unstored(job)) removePayload(job.file);
+      if (unstored(job)) discard(job);
       else queue.push(job);
     }
     if (queue.length > 0) start();

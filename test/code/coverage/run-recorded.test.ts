@@ -1,9 +1,11 @@
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { COVERAGE_RECORD_VERSION } from "../../../src/core/code/coverage/record.js";
+import type { MapWorker } from "../../../src/core/code/coverage/mapper.js";
+import { COVERAGE_RECORD_VERSION, decodeRecord } from "../../../src/core/code/coverage/record.js";
 import { RECORDED_RUNS_LIMIT, RecordedRuns } from "../../../src/core/code/coverage/recorded.js";
 import {
   mainStoreResultAtKey,
@@ -11,9 +13,11 @@ import {
 } from "../../../src/core/code/coverage/runtime.js";
 import type { CoveredFile, ResultAtKey } from "../../../src/core/code/coverage/types.js";
 import {
+  BATCH_WINDOW_MS,
   type CoverageWriterOptions,
   createCoverageWriter,
 } from "../../../src/core/code/coverage/writer.js";
+import { codeStorePath } from "../../../src/core/code/store/open.js";
 import { testFileId } from "../../../src/core/keys/reverse-index.js";
 import type { WorktreeId } from "../../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../../src/core/types/keys.js";
@@ -47,8 +51,15 @@ afterEach(() => {
 const k = (text: string) => text as CheckKey;
 const ref = (path: string): TestFileRef => ({ project: "", path: path as never });
 
-/** A payload of `test` that ran its one source, with a children's directory when asked. */
-function payloadFile(test: string, children = false): CoveredFile {
+/**
+ * A payload of `test` that ran its one source, named `source`, with a
+ * children's directory when asked: a string is its one child file's text.
+ */
+function payloadFile(
+  test: string,
+  children: boolean | string = false,
+  source = "a.js",
+): CoveredFile {
   const dir = mkdtempSync(join(tmpdir(), "sq-run-recorded-"));
   dirs.push(dir);
   const text = "f();\n";
@@ -66,12 +77,13 @@ function payloadFile(test: string, children = false): CoveredFile {
   const file: CoveredFile = {
     testFile: ref(test),
     payload,
-    sources: new Map([[path, { path: "a.js" as never, code: text, map: null, sha1 }]]),
+    sources: new Map([[path, { path: source as never, code: text, map: null, sha1 }]]),
   };
   if (!children) return file;
   const childDir = join(dir, "children");
   mkdirSync(childDir);
-  writeFileSync(join(childDir, "child.json"), JSON.stringify({ result: [] }));
+  const child = typeof children === "string" ? children : JSON.stringify({ result: [] });
+  writeFileSync(join(childDir, "child.json"), child);
   return { ...file, children: { root: dir, dir: childDir } };
 }
 
@@ -83,10 +95,14 @@ interface Setup {
   readonly resultAtKey?: CoverageWriterOptions["resultAtKey"];
   readonly waitsMs?: readonly number[];
   readonly now?: () => number;
+  /** The code store's common dir; absent, a new one. */
+  readonly dir?: string;
+  readonly worker?: MapWorker | null;
 }
 
 function writer(setup: Setup = {}) {
-  const dir = commonDir();
+  const dir = setup.dir ?? commonDir();
+  let storedBatches = 0;
   const notes: string[] = [];
   const logs: string[] = [];
   const w = createCoverageWriter({
@@ -99,13 +115,22 @@ function writer(setup: Setup = {}) {
     note: (text) => notes.push(text),
     waitsMs: setup.waitsMs ?? [0, 60_000],
     ...(setup.now === undefined ? {} : { now: setup.now as () => never }),
-    worker: null,
+    worker: setup.worker ?? null,
+    onStored: () => storedBatches++,
   });
   const has = (key: string) =>
     open(dir).coverage.has({ resultKey: key, providerVersion: COVERAGE_RECORD_VERSION });
   const storedAt = (key: string) =>
     open(dir).coverage.storedAt({ resultKey: key, providerVersion: COVERAGE_RECORD_VERSION });
-  return { w, notes, logs, has, storedAt };
+  /** The paths of the record's sources at `key`. */
+  const sourcesAt = (key: string) => {
+    const bytes = open(dir).coverage.get({
+      resultKey: key,
+      providerVersion: COVERAGE_RECORD_VERSION,
+    });
+    return bytes === null ? null : decodeRecord(bytes).sources.map((s) => s.path);
+  };
+  return { w, notes, logs, has, storedAt, sourcesAt, stored: () => storedBatches };
 }
 
 describe("the coverage writer's recorded runs (row 015-130)", () => {
@@ -177,7 +202,11 @@ describe("the coverage writer's recorded runs (row 015-130)", () => {
     // Woken, not after its minute's wait.
     expect(Date.now() - started).toBeLessThan(30_000);
     await w.close();
-    expect(at).toEqual([["r", "old-key"]]);
+    // Checked as it is placed, and again as its write starts (review 0.1.750 B1).
+    expect(at).toEqual([
+      ["r", "old-key"],
+      ["r", "old-key"],
+    ]);
     expect(has("old-key")).toBe(true);
     expect(w.dropped()).toEqual({});
     expect(notes).toEqual([]);
@@ -462,3 +491,177 @@ describe("the scheduler tells the coverage writer each run's stored keys (row 01
     expect(c.notes).toEqual([]);
   });
 });
+
+/*
+ * Review 0.1.750 B1: a record of a run the scheduler told is checked again
+ * at each place and each write, so one that waited for a busy store or its
+ * batch never overwrites the record of a newer run at the same key. B2: the
+ * child drops of a payload whose run stored no result are never told.
+ */
+
+const holders: ChildProcessWithoutNullStreams[] = [];
+afterEach(() => {
+  for (const holder of holders.splice(0)) holder.kill("SIGKILL");
+});
+
+/** Another process holds the code store's write lock until released (`writer-busy.test.ts`). */
+async function holdLock(dir: string): Promise<() => Promise<void>> {
+  const script = [
+    'const { DatabaseSync } = require("node:sqlite");',
+    `const db = new DatabaseSync(${JSON.stringify(codeStorePath(dir))});`,
+    'db.exec("BEGIN IMMEDIATE");',
+    'process.stdout.write("held\\n");',
+    'process.stdin.on("end", () => { db.exec("COMMIT"); db.close(); });',
+    "process.stdin.resume();",
+  ].join("\n");
+  const holder = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "-e", script]);
+  holders.push(holder);
+  const exited = new Promise((resolve) => holder.on("close", resolve));
+  await new Promise((resolve, reject) => {
+    holder.stdout.once("data", resolve);
+    holder.once("error", reject);
+  });
+  return async () => {
+    holder.stdin.end();
+    expect(await exited).toBe(0);
+  };
+}
+
+/** The run `owner` names owns each key; another's run there is replaced. Counts each check by run. */
+function owners(owner: Map<string, string>, checks: string[]) {
+  return (runId: string, _file: TestFileRef, key: CheckKey): ResultAtKey => {
+    checks.push(runId);
+    if (owner.get(key) === runId) return "ours";
+    return owner.has(key) ? "replaced" : "missing";
+  };
+}
+
+/** Writes run `runId`'s record of `a.test.js`, ran `source`, at `key` and closes the writer. */
+async function writeNewer(dir: string, resultAtKey: Setup["resultAtKey"], runId: string) {
+  const newer = writer({ dir, resultAtKey });
+  newer.w.runRecorded(runId, stored(["a.test.js", k("k")]));
+  newer.w.collected({ runId, files: [payloadFile("a.test.js", false, "new.ts")] });
+  await newer.w.idle();
+  await newer.w.close();
+  expect(newer.stored()).toBe(1);
+}
+
+/** A worker that answers each job only once `release` exists, with one child file dropped. */
+function heldWorker(): { worker: MapWorker; started: string; release: string } {
+  const dir = mkdtempSync(join(tmpdir(), "sq-run-recorded-worker-"));
+  dirs.push(dir);
+  const started = join(dir, "started");
+  const release = join(dir, "release");
+  const script = join(dir, "worker.mjs");
+  writeFileSync(
+    script,
+    [
+      'import { existsSync, writeFileSync } from "node:fs";',
+      'import { parentPort } from "node:worker_threads";',
+      "const record = { paths: [], parts: [], unread: [], tail: new Uint8Array() };",
+      'parentPort.on("message", (message) => {',
+      '  if (message.type !== "job") return;',
+      `  writeFileSync(${JSON.stringify(started)}, "");`,
+      "  const timer = setInterval(() => {",
+      `    if (!existsSync(${JSON.stringify(release)})) return;`,
+      "    clearInterval(timer);",
+      '    const dropped = ["child.json: Unexpected token"];',
+      '    parentPort.postMessage({ type: "record", id: message.id, record, dropped });',
+      "  }, 5);",
+      "});",
+    ].join("\n"),
+  );
+  return { worker: { script }, started, release };
+}
+
+describe("a told run's record checked again before it is stored (review 0.1.750)", {
+  timeout: 60_000,
+}, () => {
+  it("B1: a record that waited for a busy store, replaced meanwhile, never overwrites the newer run's", async () => {
+    const dir = commonDir();
+    open(dir);
+    const owner = new Map([["k", "r1"]]);
+    const checks: string[] = [];
+    const resultAtKey = owners(owner, checks);
+    const older = writer({ dir, resultAtKey });
+    const release = await holdLock(dir);
+    older.w.runRecorded("r1", stored(["a.test.js", k("k")]));
+    const old = payloadFile("a.test.js", false, "old.ts");
+    older.w.collected({ runId: "r1", files: [old] });
+    // Mapped, batched, and its write met the lock at least once.
+    await until(() => !existsSync(old.payload));
+    await sleep(BATCH_WINDOW_MS + 600);
+    expect(older.stored()).toBe(0);
+    const before = checks.filter((run) => run === "r1").length;
+    owner.set("k", "r2");
+    await release();
+    await writeNewer(dir, resultAtKey, "r2");
+    await older.w.idle();
+    await older.w.close();
+
+    expect(older.sourcesAt("k")).toEqual(["new.ts"]);
+    expect(checks.filter((run) => run === "r1").length).toBeGreaterThan(before);
+    expect(older.stored()).toBe(0);
+    expect(older.w.dropped()).toEqual({});
+    expect(older.notes).toEqual([]);
+  });
+
+  it("B1: a record in its batch window, replaced meanwhile, is discarded as the batch flushes at close", async () => {
+    const dir = commonDir();
+    const owner = new Map([["k", "r1"]]);
+    const checks: string[] = [];
+    const resultAtKey = owners(owner, checks);
+    const older = writer({ dir, resultAtKey });
+    older.w.runRecorded("r1", stored(["a.test.js", k("k")]));
+    const old = payloadFile("a.test.js", false, "old.ts");
+    older.w.collected({ runId: "r1", files: [old] });
+    await until(() => !existsSync(old.payload));
+    owner.set("k", "r2");
+    await writeNewer(dir, resultAtKey, "r2");
+    await older.w.close();
+
+    expect(older.sourcesAt("k")).toEqual(["new.ts"]);
+    expect(checks.filter((run) => run === "r1").length).toBeGreaterThanOrEqual(2);
+    expect(older.stored()).toBe(0);
+    expect(older.w.dropped()).toEqual({});
+    expect(older.notes).toEqual([]);
+  });
+
+  it("B2: a run stored under no key while its payload maps tells none of its child drops", async () => {
+    const held = heldWorker();
+    const { w, notes, logs } = writer({ worker: held.worker });
+    const file = payloadFile("a.test.js", "{ not json");
+    w.collected({ runId: "r", files: [file] });
+    await until(() => existsSync(held.started));
+    w.runRecorded("r", stored(["a.test.js", null]));
+    writeFileSync(held.release, "");
+    await w.idle();
+    expect(w.busy()).toBe(false);
+    await w.close();
+    await w.idle();
+
+    expect(w.dropped()).toEqual({});
+    expect(notes).toEqual([]);
+    expect(logs.filter((line) => line.includes("child process"))).toEqual([]);
+    expect(existsSync(file.payload)).toBe(false);
+    expect(existsSync(file.children?.dir ?? "")).toBe(false);
+  });
+
+  it("B2: a run stored under a key tells its child drop as it did", async () => {
+    const { w, notes, logs, has } = writer({ resultKey: () => k("k") });
+    const file = payloadFile("a.test.js", "{ not json");
+    w.collected({ runId: "r", files: [file] });
+    await w.idle();
+    await w.close();
+
+    expect(has("k")).toBe(true);
+    expect(w.dropped()).toEqual({ child: 1 });
+    expect(notes.length).toBeGreaterThan(0);
+    expect(logs).toEqual([expect.stringMatching(/^coverage: a\.test\.js: a child process's file/)]);
+    expect(existsSync(file.children?.dir ?? "")).toBe(false);
+  });
+});
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
