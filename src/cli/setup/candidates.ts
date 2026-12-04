@@ -25,6 +25,8 @@ import { type Manifest, type RepoFacts, scriptsOf } from "./repo.js";
 /** The npm scripts whose test files are slow candidates (D3 step 1). */
 const SLOW_SCRIPTS = ["test:e2e", "e2e", "test:integration", "test:package"];
 const NODE_TEST = "node:test project";
+/** The directory segments whose packages are fixtures or docs, as `lint.ts` skips them. */
+const SKIPPED_SEGMENTS = new Set(["fixture", "fixtures", "__fixtures__", "docs"]);
 
 export async function slowCandidates(
   facts: RepoFacts,
@@ -53,18 +55,7 @@ export async function slowCandidates(
     if (file.split("/").slice(0, -1).includes("e2e")) add(file, "under a directory named e2e");
     if (posix.basename(file).includes(".e2e.")) add(file, "named *.e2e.*");
   }
-  const known = new Set(universe);
-  const unresolvedScripts: string[] = [];
-  for (const manifest of facts.manifests) {
-    for (const [name, text] of scriptsOf(manifest)) {
-      if (!SLOW_SCRIPTS.includes(name)) continue;
-      const where = `${manifest.dir || "."}:${name}`;
-      const files = scriptFiles(facts, manifest, name, universe, 0);
-      if (files === null) unresolvedScripts.push(`${where} = ${text}`);
-      // Only files Squeal validates: a fixture package's own scripts name none of them.
-      else for (const file of files) if (known.has(file)) add(file, `run by npm script ${where}`);
-    }
-  }
+  const unresolvedScripts = slowScripts(facts, universe, add);
   for (const p of projects) for (const file of p.files) add(file, `${NODE_TEST} ${p.name}`);
 
   const declared = globMatcher(policy.slow.include);
@@ -98,6 +89,32 @@ export async function slowCandidates(
     });
   }
   return { groups, unresolvedScripts };
+}
+
+/**
+ * Adds the files each slow npm script runs, and returns the scripts whose
+ * files it cannot name. Row 005-150: a package under a fixture or docs
+ * directory is no script of this repository's, so it is skipped.
+ */
+function slowScripts(
+  facts: RepoFacts,
+  universe: readonly string[],
+  add: (file: string, why: string) => void,
+): string[] {
+  const known = new Set(universe);
+  const unresolved: string[] = [];
+  for (const manifest of facts.manifests) {
+    if (manifest.dir.split("/").some((s) => SKIPPED_SEGMENTS.has(s))) continue;
+    for (const [name, text] of scriptsOf(manifest)) {
+      if (!SLOW_SCRIPTS.includes(name)) continue;
+      const where = `${manifest.dir || "."}:${name}`;
+      const files = scriptFiles(facts, manifest, name, universe, 0);
+      if (files === null) unresolved.push(`${where} = ${text}`);
+      // Only files Squeal validates: a fixture package's own scripts name none of them.
+      else for (const file of files) if (known.has(file)) add(file, `run by npm script ${where}`);
+    }
+  }
+  return unresolved;
 }
 
 type NodeTestFiles = readonly { readonly name: string; readonly files: readonly string[] }[];

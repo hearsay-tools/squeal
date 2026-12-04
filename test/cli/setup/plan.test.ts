@@ -321,3 +321,82 @@ describe("row 005-147: checks and lint in the plan", () => {
     expect(out.stdout).toContain("Lint: off; eslint not installed; oxlint not installed\n");
   });
 });
+
+describe("row 005-150: node:test argv and exclude in the plan", () => {
+  it("keeps a seeded project's flags, and leaves empty argv and exclude out", async () => {
+    const root = squealShaped({
+      "package.json": json({ name: "squeal", workspaces: ["packages/*"] }),
+      "packages/demo/package.json": json({
+        name: "demo",
+        scripts: {
+          "test:unit": "node --import tsx --test test/unit/*.test.ts",
+          "test:plain": "node --test test/plain/*.test.js",
+        },
+      }),
+    });
+    const plan = await planJson(root);
+    expect(plan.runners.nodeTest).toEqual([
+      {
+        name: "test:unit",
+        cwd: "packages/demo",
+        include: ["test/unit/*.test.ts"],
+        argv: ["--import", "tsx"],
+        source: "seed",
+      },
+      {
+        name: "test:plain",
+        cwd: "packages/demo",
+        include: ["test/plain/*.test.js"],
+        source: "seed",
+      },
+    ]);
+  });
+
+  it("keeps a configured project's argv and exclude", async () => {
+    const root = squealShaped({
+      "squeal.config.json": json({
+        nodeTest: [
+          {
+            name: "unit",
+            argv: ["--import", "tsx"],
+            include: ["test/**/*.test.ts"],
+            exclude: ["test/e2e/**"],
+          },
+          { name: "bare", include: ["bare/*.test.js"] },
+        ],
+      }),
+    });
+    const plan = await planJson(root);
+    expect(plan.runners.nodeTest).toEqual([
+      {
+        name: "unit",
+        cwd: "",
+        include: ["test/**/*.test.ts"],
+        argv: ["--import", "tsx"],
+        exclude: ["test/e2e/**"],
+        source: "config",
+      },
+      { name: "bare", cwd: "", include: ["bare/*.test.js"], source: "config" },
+    ]);
+  });
+});
+
+describe("row 005-150: a linter installed without a config", () => {
+  it("prints (no config) for it, and the other lines as before", async () => {
+    const root = squealShaped({ ".oxlintrc.json": "{}\n" });
+    for (const tool of ["eslint", "oxlint"]) {
+      mkdirSync(join(root, `node_modules/${tool}`), { recursive: true });
+      writeFileSync(join(root, `node_modules/${tool}/package.json`), json({ name: tool }));
+    }
+    const plan = await planJson(root);
+    expect(plan.lint?.detected).toEqual([
+      { tool: "eslint", installed: true, configFiles: [] },
+      { tool: "oxlint", installed: true, configFiles: [".oxlintrc.json"] },
+    ]);
+    const { io, out } = capture(root);
+    expect(await main(["setup", "--plan"], io)).toBe(0);
+    expect(out.stdout).toContain(
+      "Lint: off; eslint installed (no config); oxlint installed, config .oxlintrc.json\n",
+    );
+  });
+});
