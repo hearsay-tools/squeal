@@ -1,6 +1,7 @@
 import { findWorktreeRoot } from "../../core/fs/git-layout.js";
 import type { CodexRuntimeDeps } from "../codex/runtime.js";
 import type { CliIo } from "../main.js";
+import { type AllowContainers, allowContainers } from "./allow-container.js";
 import { normalizeGlobs, takeSetupFlags } from "./apply.js";
 import { type Asker, terminalAsker } from "./ask.js";
 import { runSetup } from "./flow.js";
@@ -14,6 +15,7 @@ export const SETUP_USAGE = `Usage: squeal setup [--yes] [--harness <claude-code|
          [--exclude <test glob>]... [--no-trust] [--no-warmup]
        squeal setup --plan [--json]
        squeal setup --check [--json]
+       squeal setup --allow-container <target>... [--compose-project <name>]
 `;
 
 export interface SetupDeps {
@@ -46,6 +48,8 @@ export async function setupCommand(
     io.stderr(`squeal setup: ${cwd} is not inside a git worktree\n`);
     return 1;
   }
+  // Row 027-08: consent only, before any plan is read; the skill asks the user first.
+  if (parsed.mode === "allow-container") return allowContainers(root, parsed.allow, io);
   const env = io.env ?? process.env;
   const requestedHarnesses = parsed.mode === "apply" ? (parsed.given.harnesses ?? []) : [];
   const { plan, testFiles } = await readPlan(root, { env, codexTrust: true, requestedHarnesses });
@@ -76,10 +80,15 @@ const HARNESS_VALUES: readonly string[] = ["claude-code", "codex", "antigravity"
 
 type SetupArgs =
   | { readonly mode: "plan" | "check"; readonly json: boolean }
+  | { readonly mode: "allow-container"; readonly allow: AllowContainers }
   | { readonly mode: "apply"; readonly yes: boolean; readonly given: GivenAnswers };
 
 function parseSetupArgs(args: readonly string[]): SetupArgs | string {
   const flags = new Set(args);
+  const allowing = args.some(
+    (a) => a.startsWith("--allow-container") || a.startsWith("--compose-project"),
+  );
+  if (allowing) return parseAllowArgs(args);
   if (flags.has("--plan") || flags.has("--check")) {
     const unknown = args.find((arg) => !["--plan", "--check", "--json"].includes(arg));
     if (unknown !== undefined) return `unknown argument "${unknown}"`;
@@ -133,5 +142,28 @@ function parseSetupArgs(args: readonly string[]): SetupArgs | string {
       trust: setup.rest.includes("--no-trust") ? false : null,
       warmup: setup.rest.includes("--no-warmup") ? false : null,
     },
+  };
+}
+
+/** Row 027-08: `--allow-container <target>`, repeatable, with one `--compose-project <name>`, alone. */
+function parseAllowArgs(args: readonly string[]): SetupArgs | string {
+  const targets: string[] = [];
+  let composeProject: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string;
+    const flag = ["--allow-container", "--compose-project"].find(
+      (f) => arg === f || arg.startsWith(`${f}=`),
+    );
+    if (flag === undefined) return `--allow-container goes alone, not with "${arg}"`;
+    const value = arg === flag ? args[++i] : arg.slice(flag.length + 1);
+    if (value === undefined || value === "") return `${flag} takes a value`;
+    if (flag === "--allow-container") targets.push(value);
+    else if (composeProject !== undefined) return "--compose-project is given once";
+    else composeProject = value;
+  }
+  if (targets.length === 0) return "--compose-project goes with --allow-container";
+  return {
+    mode: "allow-container",
+    allow: { targets, ...(composeProject === undefined ? {} : { composeProject }) },
   };
 }
