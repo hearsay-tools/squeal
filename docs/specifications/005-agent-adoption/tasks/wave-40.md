@@ -1,6 +1,6 @@
 # Wave 40: greenfield `/squeal:setup` trial gaps
 
-Follow-up wave from isolated greenfield `/squeal:setup` trials on history-free snapshots of `squeal` and `squawk` (`/home/agent/projects/cezar`) with `squeal.config.json` removed (the human, 2026-12-04, task `3ea875a0`: "Yes, fix those gaps and run another test").
+Follow-up wave from isolated greenfield `/squeal:setup` trials on history-free snapshots of `squeal` and `squawk` (`~/projects/cezar`) with `squeal.config.json` removed (the human, 2026-12-04, task `3ea875a0`: "Yes, fix those gaps and run another test").
 
 Two parallel workers with disjoint file ownership. Neither worker edits `package.json`, `install.sh`, `dist/`, `plugins/*/dist/`, `plugins/codex/seed/**`, `plugins/codex/skills/setup/SKILL.md`, or `docs/board/**`.
 
