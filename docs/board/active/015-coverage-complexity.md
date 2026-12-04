@@ -22,3 +22,9 @@ Spec: `specifications/015-coverage-complexity/spec.md`, approved by the human 20
 |---|---|---|---|
 | 015-123 edit history survives a removed worktree (R2-4) | proposed (after 015's release; touches store pruning, spec 001 D8) | Squeal lost 110 of 521 edits with 10 removed worktrees in 7.7 h. Keep each watch edit's paths and time for the window. | The human or the owning spec decides. |
 | 015-124 measure and profile the read, the named view first (R2-6) | proposed | 8 to 15 s at load 15 to 18; one named path costs more than the whole report. | A profile at low load, and a row if a cut is found. |
+
+### Wave 43: coverage run-outcome handoff (0.1.749 audit C1; the human, 2026-12-04: "Address P1 and C1"; brief `specifications/005-agent-adoption/tasks/wave-43.md`; coordinator 3ea875a0; paired with `005-159`)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 015-130 coverage writer resolves recorded run outcomes from the scheduler (0.1.749 audit C1) | running (coordinator 3ea875a0, `specifications/005-agent-adoption/tasks/wave-43.md`, 2026-12-04) | Runners hand coverage payloads to `CoverageWriter` before `recordTier` decides whether to store the run, and `CoverageWriter` only polls `store.testFileKeys` (current key), causing spurious `no-result` drops on intentionally unstored runs (`first-seen`, `environment`, `unstable`, `withheld`, `requeue`, `superseded`, `no-key`, `gone`, `focused`) and lost coverage records when a stored file's key moves before mapping completes. | Scheduler notifies `CoverageWriter.runRecorded` after store commit with each tier file's `storeKey` or `null`; unstored runs cancel cleanly with zero `no-result` drops/notes; stored runs verify `mainStoreResultAtKey` (writing even after re-key, discarding `"replaced"` without clobbering newer coverage, keeping genuine `"missing"` drops); unit + scheduler integration tests pass on Node 26 and 22.19; review PASS. |
