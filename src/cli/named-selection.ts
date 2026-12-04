@@ -151,7 +151,8 @@ export function selectNamedFiles(
     policy ??= readPolicy(root);
     return policy;
   };
-  const notRun = (rel: RelativePath) => notRunTestFile(store, worktreeId, root, rel, rows, readOnce());
+  const notRun = (rel: RelativePath) =>
+    notRunTestFile(store, worktreeId, root, rel, rows, readOnce());
   // Row 011-443 (gh-142): a new test file the daemon has not listed selects no reader of it.
   const unlistedTest = (rel: RelativePath) =>
     unlistedTestFile(store, worktreeId, root, rel, rows, readOnce());
@@ -174,7 +175,9 @@ export function selectNamedFiles(
     if (hits.length === 0) unmatched.push(unmatchedOf(root, cwd, path, rel, listing ? null : rows));
     for (const row of hits) selected.set(testFileId(row.testFile), row.testFile);
     const kind = kindOf(own.length > 0, rel !== null && notRun(rel), hits.length > 0);
-    named.push(withContainer({ path: rel ?? path, kind, selects: hits.length }, rel, root, readOnce, env));
+    named.push(
+      withContainer({ path: rel ?? path, kind, selects: hits.length }, rel, root, readOnce, env),
+    );
   }
   const resolved = unmatched.map((p) => p.resolved);
   const found = listing ?? newPaths(store, worktreeId, root, unmatched);

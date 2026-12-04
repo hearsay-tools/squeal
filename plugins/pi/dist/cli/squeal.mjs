@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.748";
+  if (true) return "0.1.749";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -63701,7 +63701,7 @@ var init_gate2 = __esm({
 });
 
 // src/runners/vitest/glob-listing.ts
-import { dirname as dirname52, extname as extname5, posix as posix14 } from "node:path";
+import { dirname as dirname52, extname as extname5, posix as posix15 } from "node:path";
 async function globPatterns(file, source2, parse19) {
   if (!mayExpandFromDisk(source2)) return [];
   const lang = LANGS[extname5(file)];
@@ -63767,9 +63767,9 @@ function listingsOnDisk(file, root, resolve62, parse19) {
 }
 async function absoluteGlob(glob2, importer, root, resolve62) {
   const { pattern: pattern2, base } = glob2;
-  const from = base?.startsWith("/") ? posix14.join(root, base) : posix14.resolve(dirname52(importer), base ?? ".");
-  if (pattern2.startsWith("/")) return posix14.join(root, pattern2.slice(1));
-  if (pattern2.startsWith("./") || pattern2.startsWith("../")) return posix14.join(from, pattern2);
+  const from = base?.startsWith("/") ? posix15.join(root, base) : posix15.resolve(dirname52(importer), base ?? ".");
+  if (pattern2.startsWith("/")) return posix15.join(root, pattern2.slice(1));
+  if (pattern2.startsWith("./") || pattern2.startsWith("../")) return posix15.join(from, pattern2);
   const resolved2 = await resolve62(pattern2, importer).catch(() => null);
   return resolved2?.startsWith("/") ? resolved2 : null;
 }
@@ -63777,7 +63777,7 @@ function listingOf3(glob2) {
   const segments2 = glob2.split("/");
   const at2 = segments2.findIndex((segment2) => MAGIC.test(segment2));
   const rest2 = at2 < 0 ? "" : segments2.slice(at2).join("/");
-  const directory = at2 < 0 ? posix14.dirname(glob2) : segments2.slice(0, at2).join("/") || "/";
+  const directory = at2 < 0 ? posix15.dirname(glob2) : segments2.slice(0, at2).join("/") || "/";
   return { directory, recursive: rest2.includes("/") || rest2.includes("**") };
 }
 function isGlobCall(node2) {
@@ -63814,7 +63814,7 @@ function templateGlob(node2) {
   const quasis = node2.quasis;
   const glob2 = quasis.map((q) => String(rawOf(q))).join("*").replace(/\*\*+/g, "*");
   const kept6 = node2.expressions.length > 0 && !/^(?:data|https?):/.test(glob2);
-  return kept6 && !glob2.startsWith("*") && posix14.extname(glob2) !== "" ? glob2 : null;
+  return kept6 && !glob2.startsWith("*") && posix15.extname(glob2) !== "" ? glob2 : null;
 }
 function walk(node2, visit3) {
   if (Array.isArray(node2)) for (const item of node2) walk(item, visit3);
@@ -70953,44 +70953,44 @@ var init_counted = __esm({
 });
 
 // src/core/scheduler/namesakes.ts
-import { posix as posix17 } from "node:path";
+import { posix as posix18 } from "node:path";
 function languageOf(path) {
   if (SCRIPT.test(path)) return "script";
   return path.endsWith(".py") ? "python" : null;
 }
 function testedName(path, language) {
-  const base = posix17.basename(path);
+  const base = posix18.basename(path);
   if (language === "python") {
     const match3 = MARKED_PYTHON.exec(base);
     return match3 === null ? null : match3[1] ?? match3[2] ?? null;
   }
   const match2 = MARKED_SCRIPT.exec(base);
   if (match2 !== null) return match2[1] ?? null;
-  const inTests = posix17.basename(posix17.dirname(path)) === "__tests__";
+  const inTests = posix18.basename(posix18.dirname(path)) === "__tests__";
   return inTests && SCRIPT.test(base) ? base.replace(SCRIPT, "") : null;
 }
 function conventionalDirs(source2) {
-  const dir2 = posix17.dirname(source2);
-  const dirs = /* @__PURE__ */ new Set([dir2, posix17.join(dir2, "__tests__")]);
+  const dir2 = posix18.dirname(source2);
+  const dirs = /* @__PURE__ */ new Set([dir2, posix18.join(dir2, "__tests__")]);
   const segments2 = source2.split("/");
   const at2 = segments2.indexOf("src");
   if (at2 >= 0 && at2 < segments2.length - 1) {
     const prefix = segments2.slice(0, at2);
     const below2 = segments2.slice(at2 + 1, -1);
-    for (const tree of ["test", "tests"]) dirs.add(posix17.join(...prefix, tree, ...below2));
+    for (const tree of ["test", "tests"]) dirs.add(posix18.join(...prefix, tree, ...below2));
   }
   return dirs;
 }
 function namesakesOf(source2, testFiles3) {
   const language = languageOf(source2);
   if (language === null) return [];
-  const name3 = posix17.basename(source2).replace(/\.[^.]+$/, "");
+  const name3 = posix18.basename(source2).replace(/\.[^.]+$/, "");
   if (name3 === "index") return [];
   const named5 = [...new Set(testFiles3)].filter(
     (path) => path !== source2 && testedName(path, language) === name3
   );
   const dirs = conventionalDirs(source2);
-  const near = named5.filter((path) => dirs.has(posix17.dirname(path)));
+  const near = named5.filter((path) => dirs.has(posix18.dirname(path)));
   if (near.length > 0) return near;
   return named5.length === 1 ? named5 : [];
 }
@@ -74641,7 +74641,7 @@ var init_beside = __esm({
 });
 
 // src/core/keys/resolution.ts
-import { posix as posix19 } from "node:path";
+import { posix as posix20 } from "node:path";
 function closuresToReresolve(changes, index, isDeclaredInput) {
   const picked = /* @__PURE__ */ new Map();
   const pick = (refs2) => {
@@ -74649,7 +74649,7 @@ function closuresToReresolve(changes, index, isDeclaredInput) {
   };
   for (const change4 of changes) {
     const dir2 = directoryOf(change4.path);
-    const base = posix19.basename(change4.path);
+    const base = posix20.basename(change4.path);
     const edited = change4.oldHash !== null && change4.newHash !== null;
     if (edited && base !== "package.json") continue;
     if (!edited && isDeclaredInput(change4.path)) return index.testFiles();
@@ -75368,7 +75368,7 @@ var init_handover = __esm({
 });
 
 // src/core/scheduler/proven-walks.ts
-import { posix as posix20 } from "node:path";
+import { posix as posix21 } from "node:path";
 function storedWalks(context2) {
   let conn;
   try {
@@ -75385,7 +75385,7 @@ function storedWalks(context2) {
   ) !== null;
 }
 function defaultSnapshotPath(path) {
-  return posix20.join(posix20.dirname(path), "__snapshots__", `${posix20.basename(path)}.snap`);
+  return posix21.join(posix21.dirname(path), "__snapshots__", `${posix21.basename(path)}.snap`);
 }
 function unresolvedHere(context2) {
   const hashOf2 = gitEntryByKind(context2.root, (path) => context2.keys.cache.hashOf(path));
@@ -100224,14 +100224,14 @@ var init_install2 = __esm({
 
 // src/core/lint/provider/oxlint/configs.ts
 import { existsSync as existsSync72, readdirSync as readdirSync49, readFileSync as readFileSync85 } from "node:fs";
-import { basename as basename41, dirname as dirname83, join as join201, posix as posix21, relative as relative33, sep as sep39 } from "node:path";
+import { basename as basename41, dirname as dirname83, join as join201, posix as posix22, relative as relative33, sep as sep39 } from "node:path";
 function isOxlintConfigInput(path) {
   const name3 = basename41(path);
   return CONFIG_NAMES3.includes(name3) || ROOT_INPUTS.includes(path);
 }
 function configIn(root, dir2) {
   for (const name3 of CONFIG_NAMES3) {
-    if (existsSync72(join201(root, dir2, name3))) return toRelative2(posix21.join(dir2, name3));
+    if (existsSync72(join201(root, dir2, name3))) return toRelative2(posix22.join(dir2, name3));
   }
   return null;
 }
@@ -100285,10 +100285,10 @@ function configFacts(root, config) {
     importPlugin ||= usesImport(json3);
     javascript ||= [json3, ...overridesOf(json3)].some((c) => strings7(c.jsPlugins).length > 0);
     for (const entry4 of strings7(json3.jsPlugins)) {
-      if (entry4.startsWith(".")) jsPlugins.push(toRelative2(posix21.join(posix21.dirname(path), entry4)));
+      if (entry4.startsWith(".")) jsPlugins.push(toRelative2(posix22.join(posix22.dirname(path), entry4)));
     }
     for (const base of strings7(json3.extends))
-      visit3(toRelative2(posix21.join(posix21.dirname(path), base)));
+      visit3(toRelative2(posix22.join(posix22.dirname(path), base)));
   };
   visit3(config);
   return { files: files6, importPlugin, jsPlugins, javascript };
@@ -100369,7 +100369,7 @@ function stringEnd(text3, start2) {
 }
 function chainOf(root, file, folders) {
   const chain = [];
-  for (let dir2 = posix21.dirname(file); ; dir2 = posix21.dirname(dir2)) {
+  for (let dir2 = posix22.dirname(file); ; dir2 = posix22.dirname(dir2)) {
     const here = dir2 === "." ? "" : dir2;
     let config = folders?.get(here);
     if (config === void 0) {
@@ -108275,9 +108275,11 @@ function runnerName2(key3) {
   return key3;
 }
 function checksText(policy, groups3, store, command, notCovered2, facts = {}) {
+  const unlisted4 = unlistedOwners(groups3, policy, facts.containers?.unlistedProjects ?? []);
   const blocks = groups3.flatMap((group) => {
     const shown3 = group.index !== null || defaultShown(group, policy, store);
-    return shown3 ? [groupBlock(group, policy, store, command, facts)] : [];
+    const block3 = () => groupBlock(group, policy, store, command, facts, unlisted4.get(group.name) ?? []);
+    return shown3 ? [block3()] : [];
   });
   const lint2 = defaultLintBlock(policy, command, facts);
   if (lint2 !== null) blocks.push(lint2);
@@ -108309,14 +108311,15 @@ function defaultShown(group, policy, store) {
 function marks(select3) {
   return select3.include.length > 0 || select3.projects.length > 0;
 }
-function groupBlock(group, policy, store, command, facts) {
+function groupBlock(group, policy, store, command, facts, unlisted4) {
   const results3 = store?.results.get(group.name);
   const off = never(group, policy);
+  const excluding = unlisted4.length === 0 ? "" : ` (excluding unlisted container projects: ${unlisted4.join(", ")})`;
   const lines = [
     group.name,
     ...group.description === void 0 ? [] : [`  Description: ${group.description}`],
     `  Selects: ${selects2(group, policy, facts)}`,
-    ...results3 === void 0 ? [] : [`  Test files now: ${results3.files}`],
+    ...results3 === void 0 ? [] : [`  Test files now: ${results3.files}${excluding}`],
     `  Runs: ${off === null ? runs(group, command) : `never: ${off}`}`,
     ...group.after.length === 0 ? [] : [`  Starts after: ${group.after.join(", ")}`],
     ...off === null ? [`  Run it now: \`${command} run ${group.name} --wait 60000\``] : [],
@@ -108325,6 +108328,31 @@ function groupBlock(group, policy, store, command, facts) {
   ];
   return `${lines.join("\n")}
 `;
+}
+function unlistedOwners(groups3, policy, projects2) {
+  const owners = /* @__PURE__ */ new Map();
+  for (const name3 of projects2) {
+    const runner = policy.pytest.some((p) => p.name === name3) ? "pytest" : "nodeTest";
+    for (const group of groups3) {
+      const owns = ownership(group, runner, name3);
+      if (owns === "none") continue;
+      owners.set(group.name, [...owners.get(group.name) ?? [], name3]);
+      if (owns === "whole") break;
+    }
+  }
+  return owners;
+}
+function ownership(group, runner, project) {
+  const { select: select3 } = group;
+  if (select3.kind === "lint") return "none";
+  if (select3.kind === "tests") {
+    if (select3.runner !== runner || select3.project !== null && select3.project !== project) {
+      return "none";
+    }
+    return select3.tests === null ? "whole" : "part";
+  }
+  if (!select3.slow) return "whole";
+  return select3.projects.some((p) => p.runner === runner && p.name === project) ? "whole" : "none";
 }
 function ownedTools(group, policy) {
   return policy.lint.tools.filter((tool) => lintGroupOf(policy, tool)?.name === group.name);
@@ -108414,6 +108442,51 @@ function containersLine({ allowed, notAllowed, settingsPath }, command) {
   return parts3.length === 0 ? null : `Containers: ${parts3.join(" ")}`;
 }
 
+// src/cli/container-blocked.ts
+init_container_guard();
+init_glob();
+init_consent();
+init_runner_kinds();
+import { homedir as homedir5 } from "node:os";
+import { posix as posix13 } from "node:path";
+function projectSelects(project, rel2) {
+  const from = posix13.relative(project.cwd ?? "", rel2);
+  if (from === ".." || from.startsWith("../")) return false;
+  return createInputMatcher(project.include)(from) && !createInputMatcher(project.exclude ?? [])(from);
+}
+function containerProjects(policy) {
+  const listed16 = [
+    ...policy.nodeTest.map((project) => ({ runner: "node-test", project })),
+    ...policy.pytest.map((project) => ({ runner: "pytest", project }))
+  ];
+  return listed16.flatMap(({ runner, project }) => {
+    const { container } = project;
+    return container === void 0 ? [] : [{ runner, project: { ...project, container } }];
+  });
+}
+function blockedContainerForPath(root, rel2, policy, env = process.env) {
+  const found4 = containerProjects(policy).find(({ project }) => projectSelects(project, rel2));
+  if (found4 === void 0) return null;
+  const target = found4.project.container;
+  return {
+    runner: found4.runner,
+    project: found4.project.name,
+    target,
+    allowed: consentFor(root, target, env) !== null,
+    settingsPath: shownConsentPath(env)
+  };
+}
+function shownConsentPath(env = process.env) {
+  const path = containerConsentPath(env);
+  const home = env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir5();
+  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}
+function blockedContainerNote(info2, command = "squeal") {
+  const runnerName4 = RUNNER_KINDS[info2.runner].name;
+  const where3 = `belongs to ${runnerName4} project "${info2.project}" in container target "${info2.target}"`;
+  return info2.allowed ? `${where3}, whose test files are not listed yet (check \`${command} status\` or \`${command} checks\`)` : `${where3} (not allowed in ${info2.settingsPath}); its files stay unknown until \`${command} setup\` allows it and its image exists locally`;
+}
+
 // src/cli/daemon-access.ts
 init_client();
 init_ensure();
@@ -108441,7 +108514,7 @@ async function askDaemon(socketPath, request, timeoutMs = CLI_SOCKET_TIMEOUT_MS,
 
 // src/cli/setup/lint.ts
 import { existsSync as existsSync32 } from "node:fs";
-import { dirname as dirname39, join as join77, posix as posix13 } from "node:path";
+import { dirname as dirname39, join as join77, posix as posix14 } from "node:path";
 var TOOLS2 = ["eslint", "oxlint"];
 var CONFIG_NAMES2 = {
   eslint: /^(eslint\.config\.(js|mjs|cjs|ts|mts|cts)|\.eslintrc(\.(js|cjs|mjs|json|yaml|yml))?)$/,
@@ -108456,7 +108529,7 @@ function detectLint(root, tracked, policy) {
     detected: TOOLS2.map((tool) => ({
       tool,
       installed: installed2(root, tool),
-      configFiles: configs.filter((path) => CONFIG_NAMES2[tool].test(posix13.basename(path))).sort()
+      configFiles: configs.filter((path) => CONFIG_NAMES2[tool].test(posix14.basename(path))).sort()
     }))
   };
 }
@@ -108636,7 +108709,7 @@ import {
   rmSync as rmSync12,
   statSync as statSync24
 } from "node:fs";
-import { homedir as homedir5 } from "node:os";
+import { homedir as homedir6 } from "node:os";
 import { basename as basename15, dirname as dirname43, isAbsolute as isAbsolute20, join as join82, resolve as resolve19 } from "node:path";
 
 // src/harness/codex/adapter/layout.ts
@@ -109144,10 +109217,10 @@ var ANTIGRAVITY_DATA = join82(".gemini", "antigravity-cli", "plugin_data", "sque
 var LEFT = /^\..+\.(\d+)\.(tmp|gone)$/;
 var KEEP_MS = 24 * 60 * 60 * 1e3;
 function antigravityPluginDir2(env = process.env) {
-  return resolve19(env.HOME || homedir5(), ANTIGRAVITY_PLUGIN);
+  return resolve19(env.HOME || homedir6(), ANTIGRAVITY_PLUGIN);
 }
 function antigravityDataDir(env = process.env) {
-  return resolve19(env.HOME || homedir5(), ANTIGRAVITY_DATA);
+  return resolve19(env.HOME || homedir6(), ANTIGRAVITY_DATA);
 }
 function dataLauncher(data2) {
   return join82(data2, LAUNCHER2);
@@ -109217,7 +109290,7 @@ function keepVersion(options) {
   }
 }
 function keptCacheCli(cli, version2, env = process.env) {
-  const codex = resolve19(env.CODEX_HOME || join82(env.HOME || homedir5(), ".codex"));
+  const codex = resolve19(env.CODEX_HOME || join82(env.HOME || homedir6(), ".codex"));
   const root = dirname43(dirname43(dirname43(cli)));
   if (cli.endsWith(`/${CLI}`) && root === antigravityPluginDir2(env)) {
     return keptAntigravityCli(root, version2, env) ?? cli;
@@ -109391,28 +109464,39 @@ Usage: squeal checks
   const read8 = withStatusStore(
     root,
     { busyRetryMs: CLI_READ_RETRY_MS },
-    ({ store: store2 }) => readTransaction(store2, () => storeView(store2, root, view))
+    ({ store: store2 }) => readTransaction(store2, () => ({
+      view: storeView(store2, root, view),
+      listed: listedProjects(store2, root)
+    }))
   );
-  const store = read8 === null || "available" in read8 ? null : read8;
+  const found4 = read8 === null || "available" in read8 ? null : read8;
+  const store = found4?.view ?? null;
   const left = notCovered(runnerCoverage(policy, root));
   const env = io.env ?? process.env;
-  const facts = machineFacts(policy, root, env);
+  const facts = machineFacts(policy, root, env, store === null ? null : found4?.listed ?? null);
   io.stdout(checksText(policy, view.groups, store, statusCommand(env), left, facts));
   return 0;
 }
-function machineFacts(policy, root, env) {
+function machineFacts(policy, root, env, listed16) {
   const installedLint = new Set(
     detectLint(root, [], policy).detected.filter((linter) => linter.installed).map((linter) => linter.tool)
   );
   const targets3 = Object.keys(policy.containers);
   if (targets3.length === 0) return { installedLint };
   const allowed = targets3.filter((target) => consentFor(root, target, env) !== null);
+  const notAllowed = targets3.filter((target) => !allowed.includes(target));
+  const unlisted4 = containerProjects(policy).map((c) => c.project).filter((p) => notAllowed.includes(p.container) || listed16 !== null && !listed16.has(p.name)).map((p) => p.name);
   const containers = {
     allowed,
-    notAllowed: targets3.filter((target) => !allowed.includes(target)),
-    settingsPath: containerConsentPath(env)
+    notAllowed,
+    settingsPath: containerConsentPath(env),
+    ...unlisted4.length === 0 ? {} : { unlistedProjects: unlisted4 }
   };
   return { installedLint, containers };
+}
+function listedProjects(store, root) {
+  const rows = store.testFileKeys.list(worktreeIdFor(root));
+  return new Set(rows.map((row2) => row2.testFile.project));
 }
 function storeView(store, root, view) {
   const worktreeId = worktreeIdFor(root);
@@ -113344,7 +113428,9 @@ function namedPathLines(selection, command = "squeal") {
       ];
     }
     const readers = `it selects ${some} ${plural(p.selects, "test file")} that ${p.selects === 1 ? "reads" : "read"} it`;
-    return p.kind === "not-run" ? [`Not run by Squeal: ${p.path} is ${NOT_LISTED}; ${readers}, whose verdict is not its own`] : [`Not a listed test file: ${p.path}; ${readers}`];
+    if (p.kind !== "not-run") return [`Not a listed test file: ${p.path}; ${readers}`];
+    const why2 = p.container === void 0 ? `is ${NOT_LISTED}` : blockedContainerNote(p.container, command);
+    return [`Not run by Squeal: ${p.path} ${why2}; ${readers}, whose verdict is not its own`];
   });
   return selection.partial === void 0 ? lines : [partialLine(selection, command), ...lines];
 }
@@ -113369,8 +113455,9 @@ function dormantLine(selection, command) {
   return `Selection: unknown, not empty: ${why2}; \`${wake}\` wakes it and waits for the test files these paths select`;
 }
 var NOT_LISTED = "not a test file any runner here lists";
-function pathsText(selection) {
-  const notRun = selection.paths.filter((p) => p.kind === "not-run").map((p) => p.path);
+function pathsText(selection, command = "squeal") {
+  const notRunPaths = selection.paths.filter((p) => p.kind === "not-run");
+  const notRun = notRunPaths.map((p) => p.path);
   const skip = new Set(notRun);
   const unmatched2 = selection.unmatched.filter((p) => !skip.has(p));
   const rest2 = {
@@ -113379,7 +113466,12 @@ function pathsText(selection) {
     unmatchedPaths: selection.unmatchedPaths.filter((p) => !skip.has(p.resolved))
   };
   return [
-    ...notRun.map((path) => `Squeal does not run ${path}, which is ${NOT_LISTED}`),
+    ...notRunPaths.map(
+      (p) => (
+        // Row 005-156: a container project's file names its project, target and why.
+        p.container === void 0 ? `Squeal does not run ${p.path}, which is ${NOT_LISTED}` : `Squeal does not run ${p.path}: ${blockedContainerNote(p.container, command)}`
+      )
+    ),
     ...unmatched2.length === 0 ? [] : [unmatchedText2(rest2)]
   ].join("; ");
 }
@@ -115409,7 +115501,7 @@ init_file_class();
 init_header();
 
 // src/core/verdict/listing-hold.ts
-import { posix as posix15 } from "node:path";
+import { posix as posix16 } from "node:path";
 function listingMayChangeClosures(store, worktreeId, revision, refined, rows) {
   if (refined === null || refined === void 0) return false;
   if (rows.some((row2) => row2 === void 0 || row2.revision > refined)) return true;
@@ -115417,7 +115509,7 @@ function listingMayChangeClosures(store, worktreeId, revision, refined, rows) {
 }
 function reresolves(change4) {
   if (change4.oldHash === null || change4.newHash === null) return true;
-  return posix15.basename(change4.path) === "package.json";
+  return posix16.basename(change4.path) === "package.json";
 }
 
 // src/core/verdict/reads.ts
@@ -115525,7 +115617,7 @@ init_reverse_index();
 
 // src/cli/retry-unlisted.ts
 import { statSync as statSync32 } from "node:fs";
-import { join as join115, posix as posix16 } from "node:path";
+import { join as join115, posix as posix17 } from "node:path";
 init_policy2();
 init_runner2();
 init_glob();
@@ -115533,7 +115625,7 @@ init_header();
 init_remote_status();
 init_text();
 init_runner_kinds();
-function notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: given3 }, keys) {
+function notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: given3, env }, keys) {
   const setup2 = store.knownStates.list(worktreeId).some((s) => s.check.kind === "setup" && s.outcome === "fail" && s.check.testPath === rel2);
   if (setup2) {
     return {
@@ -115556,6 +115648,10 @@ function notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: gi
       unlisted: true,
       text: `Not listed yet: ${shown3} has no key because ${why2.clause}, so it has nothing to retry; a new test file is queued once its revision is listed, without a retry. squeal status --wait 60000 ${shellWord(given3)} waits for that listing and its result.`
     };
+  }
+  const container = why2?.kind === "other" && rel2 !== null ? blockedContainerForPath(root, rel2, readPolicy(root), env) : null;
+  if (container !== null) {
+    return { text: `Not retried: ${shown3} ${blockedContainerNote(container)}.` };
   }
   return { text: `Not retried: ${shown3} is not a test file Squeal has keyed in this worktree.` };
 }
@@ -115590,19 +115686,17 @@ function unlistedTestFile(store, worktreeId, root, rel2, keys, policy = readPoli
   return unkeyedPath(store, worktreeId, root, rel2, keys, policy).kind === "unlisted";
 }
 function mayList(root, rel2, policy) {
-  const others = listedProjects(policy);
-  const selects5 = (project) => includes(project, rel2) && !createInputMatcher(project.exclude ?? [])(projectPath(project, rel2));
-  if (others.some(selects5)) return true;
+  if (listedProjects2(policy).some((project) => projectSelects(project, rel2))) return true;
   return runsVitest(root, policy) && !createInputMatcher(policy.vitest.exclude)(rel2);
 }
 var VITEST_INCLUDE = ["**/*.{test,spec}.{,c,m}{j,t}s{,x}"];
 function testFileName(root, rel2, policy) {
-  const others = listedProjects(policy);
+  const others = listedProjects2(policy);
   if (others.some((project) => includes(project, rel2))) return true;
   if (!runsVitest(root, policy)) return false;
   return createInputMatcher([...VITEST_INCLUDE, ...policy.vitest.exclude])(rel2);
 }
-function listedProjects(policy) {
+function listedProjects2(policy) {
   const projects2 = [];
   for (const kind of listedKinds(policy)) {
     if (kind === "jest") continue;
@@ -115616,7 +115710,7 @@ function includes(project, rel2) {
   return createInputMatcher(project.include)(from);
 }
 function projectPath(project, rel2) {
-  return posix16.relative(project.cwd ?? "", rel2);
+  return posix17.relative(project.cwd ?? "", rel2);
 }
 
 // src/cli/stored-closures.ts
@@ -115879,7 +115973,7 @@ function writerKeys(store, rows, writerOf) {
 }
 
 // src/cli/named-selection.ts
-function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 = new StoredClosures()) {
+function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 = new StoredClosures(), env) {
   const rows = store.testFileKeys.list(worktreeId);
   const readersOf = (rel2) => {
     const named6 = readers?.get(rel2);
@@ -115898,14 +115992,12 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
   const named5 = [];
   let policy;
   const listing = listingOf4(store, worktreeId, rows);
-  const notRun = (rel2) => {
+  const readOnce3 = () => {
     policy ??= readPolicy(root);
-    return notRunTestFile(store, worktreeId, root, rel2, rows, policy);
+    return policy;
   };
-  const unlistedTest = (rel2) => {
-    policy ??= readPolicy(root);
-    return unlistedTestFile(store, worktreeId, root, rel2, rows, policy);
-  };
+  const notRun = (rel2) => notRunTestFile(store, worktreeId, root, rel2, rows, readOnce3());
+  const unlistedTest = (rel2) => unlistedTestFile(store, worktreeId, root, rel2, rows, readOnce3());
   for (const path of paths) {
     const folder = folderPath(root, cwd, path);
     if (folder !== null) {
@@ -115924,7 +116016,9 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
     if (hits.length === 0) unmatched2.push(unmatchedOf(root, cwd, path, rel2, listing ? null : rows));
     for (const row2 of hits) selected2.set(testFileId(row2.testFile), row2.testFile);
     const kind = kindOf2(own2.length > 0, rel2 !== null && notRun(rel2), hits.length > 0);
-    named5.push({ path: rel2 ?? path, kind, selects: hits.length });
+    named5.push(
+      withContainer2({ path: rel2 ?? path, kind, selects: hits.length }, rel2, root, readOnce3, env)
+    );
   }
   const resolved2 = unmatched2.map((p) => p.resolved);
   const found4 = listing ?? newPaths(store, worktreeId, root, unmatched2);
@@ -115942,6 +116036,11 @@ function kindOf2(listed16, notRun, selects5) {
   if (listed16) return "test-file";
   if (notRun) return "not-run";
   return selects5 ? "source" : "unmatched";
+}
+function withContainer2(one, rel2, root, readOnce3, env) {
+  if (one.kind !== "not-run" || rel2 === null) return one;
+  const container = blockedContainerForPath(root, rel2, readOnce3(), env ?? process.env);
+  return container === null ? one : { ...one, container };
 }
 function withAdds(store, worktreeId, unlisted4, unmatched2) {
   if (unlisted4.paths !== void 0) return unlisted4;
@@ -125729,7 +125828,7 @@ function print(read8, json3, io, notice = null) {
 
 // src/cli/codex/runtime.ts
 import { readdirSync as readdirSync37 } from "node:fs";
-import { homedir as homedir6 } from "node:os";
+import { homedir as homedir7 } from "node:os";
 import { isAbsolute as isAbsolute28, join as join134, resolve as resolve36 } from "node:path";
 
 // src/harness/codex/adapter/store.ts
@@ -126761,7 +126860,7 @@ var CODEX_RUNTIME_USAGE = `usage: squeal codex-runtime ensure --plugin-root <abs
        squeal codex-runtime status --plugin-root <absolute> [--data <absolute>] [--json]
 `;
 var FOREGROUND_LOCK_WAIT_MS = 3e4;
-var codexHome = (env) => resolve36(env.CODEX_HOME || join134(env.HOME || homedir6(), ".codex"));
+var codexHome = (env) => resolve36(env.CODEX_HOME || join134(env.HOME || homedir7(), ".codex"));
 function codexRuntimeData(env) {
   const data2 = env.PLUGIN_DATA ?? "";
   if (data2 !== "" && isAbsolute28(data2)) return data2;
@@ -128313,7 +128412,7 @@ init_errors();
 init_git_layout();
 import { execFile as execFile10 } from "node:child_process";
 import { statSync as statSync36 } from "node:fs";
-import { homedir as homedir7 } from "node:os";
+import { homedir as homedir8 } from "node:os";
 import { dirname as dirname60, isAbsolute as isAbsolute30, join as join143 } from "node:path";
 function cacheCheckoutsRoot(env = process.env, platform = process.platform) {
   return join143(cacheHome(env, platform), "squeal", "checkouts");
@@ -128321,7 +128420,7 @@ function cacheCheckoutsRoot(env = process.env, platform = process.platform) {
 function cacheHome(env, platform) {
   const xdg = env.XDG_CACHE_HOME;
   if (xdg !== void 0 && xdg !== "" && isAbsolute30(xdg)) return xdg;
-  const home = env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir7();
+  const home = env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir8();
   return platform === "darwin" ? join143(home, "Library", "Caches") : join143(home, ".cache");
 }
 function gitCheckoutsDir(commonDir) {
@@ -129053,7 +129152,7 @@ function minutes(ms2) {
 // src/core/commit/held.ts
 init_git();
 init_tree2();
-import { posix as posix18 } from "node:path";
+import { posix as posix19 } from "node:path";
 var MAX_HOPS = 40;
 var SYMLINK_MODE = "120000";
 async function heldAt2(root, commit, timeoutMs = LS_TREE_TIMEOUT_MS) {
@@ -129112,7 +129211,7 @@ function parseBatch2(out2) {
 }
 function holds2(blobs, links, folders, path) {
   if (blobs.has(path)) return true;
-  if (links.size === 0 || posix18.isAbsolute(path)) return false;
+  if (links.size === 0 || posix19.isAbsolute(path)) return false;
   const pending = path.split("/");
   const resolved2 = [];
   let hops = 0;
@@ -129134,7 +129233,7 @@ function holds2(blobs, links, folders, path) {
     const target = links.get(at2);
     if (target !== void 0) {
       hops += 1;
-      if (hops > MAX_HOPS || target === "" || posix18.isAbsolute(target)) return false;
+      if (hops > MAX_HOPS || target === "" || posix19.isAbsolute(target)) return false;
       pending.unshift(...target.split("/"));
       continue;
     }
@@ -132098,13 +132197,13 @@ function startTimers(context2) {
     ]);
     context2.commandHolds?.();
   };
-  const listedProjects2 = [];
+  const listedProjects3 = [];
   for (const kind of listedKinds(context2.policy)) {
     if (kind === "jest") continue;
-    for (const { name: name3 } of projectsOf(context2.policy, kind)) listedProjects2.push(name3);
+    for (const { name: name3 } of projectsOf(context2.policy, kind)) listedProjects3.push(name3);
   }
   const projects2 = /* @__PURE__ */ new Set([
-    ...listedProjects2,
+    ...listedProjects3,
     ...context2.policy.runtimeFiles.map(({ project }) => project)
   ]);
   const observedKeys = [...projects2].sort().flatMap((project) => OBSERVED_META_KEYS.map((key3) => key3(project)));
@@ -135896,12 +135995,12 @@ function readOrEmpty(path) {
 init_policy2();
 init_json();
 init_glob();
-import { posix as posix22 } from "node:path";
+import { posix as posix23 } from "node:path";
 function excludeInto(runners2, glob2, files6, isVitest) {
   const into = [];
   if (runners2.vitest && files6.some(isVitest)) into.push({ runner: "vitest", glob: glob2 });
   for (const p of runners2.nodeTest) {
-    const lists = matcher2(p.include.map((g2) => posix22.join(p.cwd, g2)));
+    const lists = matcher2(p.include.map((g2) => posix23.join(p.cwd, g2)));
     if (!files6.some(lists)) continue;
     const relative46 = p.cwd === "" ? glob2 : glob2.startsWith(`${p.cwd}/`) ? glob2.slice(p.cwd.length + 1) : null;
     if (relative46 !== null) into.push({ runner: "nodeTest", project: p.name, glob: relative46 });
@@ -135916,7 +136015,7 @@ function excludeKeys(proposal) {
 }
 function excludeTargets(plan2, testFiles3, globs4) {
   const cwd = new Map(plan2.runners.nodeTest.map((p) => [p.name, p.cwd]));
-  const of = (t) => t.runner === "vitest" ? t.glob : posix22.join(cwd.get(t.project) ?? "", t.glob);
+  const of = (t) => t.runner === "vitest" ? t.glob : posix23.join(cwd.get(t.project) ?? "", t.glob);
   return globs4.flatMap((glob2) => {
     const group = plan2.slow.groups.find((g2) => g2.exclude?.globs.includes(glob2) === true);
     if (group?.exclude != null) return group.exclude.into.filter((t) => of(t) === glob2);
@@ -135983,7 +136082,7 @@ function matcher2(globs4) {
 
 // src/cli/setup/gates.ts
 import { readFileSync as readFileSync95, writeFileSync as writeFileSync30 } from "node:fs";
-import { posix as posix23 } from "node:path";
+import { posix as posix24 } from "node:path";
 var GATE_WAIT_MS = 11e4;
 var BEGIN2 = /^<!-- squeal:begin v\d+/;
 var END4 = /^<!-- squeal:end -->/;
@@ -136011,7 +136110,7 @@ function commandPattern(nodeTest) {
   return new RegExp(`(?<![\\w-])(?:${commands2.join("|")})`);
 }
 function isInstructionFile(path) {
-  return ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"].includes(posix23.basename(path));
+  return ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"].includes(posix24.basename(path));
 }
 function isAgentFile(path) {
   return /^\.(claude|agents|codex)\//.test(path) && path.endsWith(".md");
@@ -136230,7 +136329,7 @@ init_glob();
 init_environment3();
 init_resolve();
 import { existsSync as existsSync80, readFileSync as readFileSync96, statSync as statSync50 } from "node:fs";
-import { join as join213, posix as posix24, relative as relative37, sep as sep41 } from "node:path";
+import { join as join213, posix as posix25, relative as relative37, sep as sep41 } from "node:path";
 var CONFIG_NAMES4 = [
   "jest.config.js",
   "jest.config.ts",
@@ -136337,7 +136436,7 @@ function entryProject(config, selector) {
 function candidates(root, tracked) {
   return tracked.filter((path) => {
     if (SKIPPED4.test(dirOf(path))) return false;
-    const name3 = posix24.basename(path);
+    const name3 = posix25.basename(path);
     if (CONFIG_NAMES4.includes(name3)) return true;
     return name3 === "package.json" && hasJestKey(join213(root, path));
   }).sort(compare);
@@ -136377,10 +136476,10 @@ async function expand(root, { config: from, read: read8 }, listed16, env, notes)
 }
 function projectConfig(root, path) {
   const rel2 = relative37(root, path).split(sep41).join("/");
-  if (rel2 === ".." || rel2.startsWith("../") || posix24.isAbsolute(rel2)) return null;
+  if (rel2 === ".." || rel2.startsWith("../") || posix25.isAbsolute(rel2)) return null;
   if (isFile6(path)) return rel2;
   for (const name3 of [...CONFIG_NAMES4, "package.json"]) {
-    if (isFile6(join213(path, name3))) return posix24.join(rel2, name3);
+    if (isFile6(join213(path, name3))) return posix25.join(rel2, name3);
   }
   return null;
 }
@@ -136407,7 +136506,7 @@ function uniqueName(preferred, dir2, taken2) {
 function mentionsProjects(root, config) {
   try {
     const text3 = readFileSync96(join213(root, config), "utf8");
-    if (posix24.basename(config) !== "package.json") return /\bprojects\b/.test(text3);
+    if (posix25.basename(config) !== "package.json") return /\bprojects\b/.test(text3);
     const manifest = JSON.parse(text3);
     return isRecord(manifest) && isRecord(manifest.jest) && "projects" in manifest.jest;
   } catch {
@@ -136435,7 +136534,7 @@ async function pool(items, each) {
   return results3;
 }
 function dirOf(path) {
-  const dir2 = posix24.dirname(path);
+  const dir2 = posix25.dirname(path);
   return dir2 === "." ? "" : dir2;
 }
 function isFile6(path) {
@@ -136544,11 +136643,11 @@ import { join as join219 } from "node:path";
 init_check_groups();
 init_glob();
 init_runner_kinds();
-import { posix as posix27 } from "node:path";
+import { posix as posix28 } from "node:path";
 
 // src/cli/setup/build-outputs.ts
 init_json();
-import { join as join216, posix as posix26 } from "node:path";
+import { join as join216, posix as posix27 } from "node:path";
 
 // src/cli/setup/repo.ts
 init_policy2();
@@ -136559,15 +136658,15 @@ init_glob();
 init_open3();
 import { execFile as execFile13 } from "node:child_process";
 import { existsSync as existsSync81, readFileSync as readFileSync98, realpathSync as realpathSync40 } from "node:fs";
-import { dirname as dirname88, join as join215, posix as posix25, relative as relative38, sep as sep42 } from "node:path";
+import { dirname as dirname88, join as join215, posix as posix26, relative as relative38, sep as sep42 } from "node:path";
 async function readRepoFacts(root) {
   const tracked = splitNul(await runGit(root, ["ls-files", "-z"]));
   const manifests = [];
   for (const path of tracked) {
-    if (posix25.basename(path) !== "package.json" || path.split("/").includes("node_modules"))
+    if (posix26.basename(path) !== "package.json" || path.split("/").includes("node_modules"))
       continue;
     const value = readJson5(join215(root, path));
-    if (isRecord(value)) manifests.push({ dir: posix25.dirname(path).replace(/^\.$/, ""), value });
+    if (isRecord(value)) manifests.push({ dir: posix26.dirname(path).replace(/^\.$/, ""), value });
   }
   return { root, tracked, manifests, testFiles: await listTestFiles3(root, tracked) };
 }
@@ -136586,7 +136685,7 @@ function readText2(path) {
   }
 }
 function nearestManifest(facts, dir2) {
-  for (let d = dir2; ; d = posix25.dirname(d)) {
+  for (let d = dir2; ; d = posix26.dirname(d)) {
     const key3 = d === "." ? "" : d;
     const found4 = facts.manifests.find((m) => m.dir === key3);
     if (found4 !== void 0) return found4;
@@ -136823,7 +136922,7 @@ function testsBuildOutput(c) {
   if (rules.has("build-script")) return true;
   if (!c.ignored) return false;
   const field = c.evidence.some((e) => e.rule !== "named" && e.rule !== "build-script");
-  return field || BUILD_OUTPUT_NAMES.has(posix26.basename(c.path));
+  return field || BUILD_OUTPUT_NAMES.has(posix27.basename(c.path));
 }
 function evidencedFiles(candidates2) {
   return [...new Set(candidates2.filter(testsBuildOutput).flatMap((c) => c.namedBy))].sort();
@@ -136838,7 +136937,7 @@ function fieldCandidates(manifest) {
       const dir2 = rule3 === "files" ? /\.\w+$/.test(clean) || /[*?{[]/.test(clean) ? null : clean : parts3.length > 1 ? parts3[0] : null;
       if (dir2 === null || dir2 === "" || dir2 === "..") continue;
       found4.push({
-        path: posix26.join(manifest.dir, dir2),
+        path: posix27.join(manifest.dir, dir2),
         rule: rule3,
         detail: `${where3} ${rule3} "${value}"`,
         weak: rule3 === "files"
@@ -136861,11 +136960,11 @@ function buildCandidates(facts, manifest) {
     for (const part2 of text3.split(/&&|;|\|\|/)) {
       const words = part2.trim().split(/\s+/);
       const flag3 = words.findIndex((w2) => ["--outDir", "--outdir", "-o"].includes(w2));
-      let out2 = flag3 === -1 ? null : posix26.join(manifest.dir, words[flag3 + 1] ?? "");
+      let out2 = flag3 === -1 ? null : posix27.join(manifest.dir, words[flag3 + 1] ?? "");
       if (flag3 === -1 && TSCONFIG_COMPILERS.has(words[0] ?? "")) {
         const project = words.findIndex((w2) => w2 === "-p" || w2 === "--project");
         const tsconfig = project === -1 ? "tsconfig.json" : words[project + 1] ?? "tsconfig.json";
-        out2 = outDir(facts, posix26.join(manifest.dir, tsconfig), 0);
+        out2 = outDir(facts, posix27.join(manifest.dir, tsconfig), 0);
       }
       if (out2 === null || out2 === "." || out2 === "") continue;
       const path = out2.replace(/\/+$/, "");
@@ -136880,16 +136979,16 @@ function buildCandidates(facts, manifest) {
   return found4;
 }
 function outDir(facts, tsconfig, depth) {
-  const path = tsconfig.endsWith(".json") ? tsconfig : posix26.join(tsconfig, "tsconfig.json");
+  const path = tsconfig.endsWith(".json") ? tsconfig : posix27.join(tsconfig, "tsconfig.json");
   const text3 = readText2(join216(facts.root, path));
   if (text3 === null || depth > 4) return null;
   const parsed5 = readJson5(join216(facts.root, path));
   const options = isRecord(parsed5) ? parsed5.compilerOptions : null;
   const dir2 = isRecord(options) && typeof options.outDir === "string" ? options.outDir : null;
   const value = dir2 ?? /"outDir"\s*:\s*"([^"]+)"/.exec(text3)?.[1] ?? null;
-  if (value !== null) return posix26.join(posix26.dirname(path), value);
+  if (value !== null) return posix27.join(posix27.dirname(path), value);
   const extended = /"extends"\s*:\s*"(\.[^"]+)"/.exec(text3)?.[1];
-  return extended === void 0 ? null : outDir(facts, posix26.join(posix26.dirname(path), extended), depth + 1);
+  return extended === void 0 ? null : outDir(facts, posix27.join(posix27.dirname(path), extended), depth + 1);
 }
 async function namedCandidates(facts, manifest, files6, found4) {
   const literals = files6.map((file) => ({ file, strings: stringLiterals(facts, file) }));
@@ -136904,7 +137003,7 @@ async function namedCandidates(facts, manifest, files6, found4) {
   const out2 = [];
   for (const dir2 of [.../* @__PURE__ */ new Set([...inPackage, ...found4.map((f) => f.path)])].sort()) {
     const hits = literals.flatMap(({ file, strings: strings9 }) => {
-      const hit = strings9.find((s) => names7(facts, posix26.dirname(file), manifest.dir, s, dir2));
+      const hit = strings9.find((s) => names7(facts, posix27.dirname(file), manifest.dir, s, dir2));
       return hit === void 0 ? [] : [{ file, hit }];
     });
     if (hits.length === 0) continue;
@@ -136924,10 +137023,10 @@ async function ignoredAncestors(facts, pkg, literals) {
   for (const { file, strings: strings9 } of literals) {
     for (const s of strings9) {
       if (!s.includes("/") || s.startsWith("/") || s.includes("${")) continue;
-      const bases4 = /^\.\.?\//.test(s) ? [posix26.dirname(file)] : [posix26.dirname(file), pkg, ""];
+      const bases4 = /^\.\.?\//.test(s) ? [posix27.dirname(file)] : [posix27.dirname(file), pkg, ""];
       for (const base of bases4) {
-        const path = posix26.join(base, s);
-        if (!path.startsWith("../")) chains.add(posix26.dirname(path));
+        const path = posix27.join(base, s);
+        if (!path.startsWith("../")) chains.add(posix27.dirname(path));
       }
     }
   }
@@ -136980,7 +137079,7 @@ function withoutComments(text3) {
 }
 function names7(facts, from, pkg, s, dir2) {
   if (s === "" || s.startsWith("/") || s.includes("${")) return false;
-  const under6 = (base) => posix26.join(base, s).startsWith(`${dir2}/`);
+  const under6 = (base) => posix27.join(base, s).startsWith(`${dir2}/`);
   if (/^\.\.?\//.test(s) && under6(from)) return true;
   if (![from, pkg, ""].some(under6)) return false;
   const tail2 = s.replace(/^(\.\.?\/)+/, "");
@@ -136996,7 +137095,7 @@ var SKIPPED_SEGMENTS = /* @__PURE__ */ new Set(["fixture", "fixtures", "__fixtur
 async function slowCandidates(facts, policy, runners2) {
   const all2 = runners2.nodeTest.map((p) => ({
     name: p.name,
-    files: facts.tracked.filter(globMatcher2(p.include.map((g2) => posix27.join(p.cwd, g2)))),
+    files: facts.tracked.filter(globMatcher2(p.include.map((g2) => posix28.join(p.cwd, g2)))),
     slow: policy.nodeTest.some((q) => q.name === p.name && q.slow === true)
   }));
   const runs2 = runsOf2(facts, policy, runners2, all2);
@@ -137012,7 +137111,7 @@ async function slowCandidates(facts, policy, runners2) {
   };
   for (const file of universe) {
     if (file.split("/").slice(0, -1).includes("e2e")) add3(file, "under a directory named e2e");
-    if (posix27.basename(file).includes(".e2e.")) add3(file, "named *.e2e.*");
+    if (posix28.basename(file).includes(".e2e.")) add3(file, "named *.e2e.*");
   }
   const unresolvedScripts = slowScripts(facts, universe, add3);
   for (const p of projects2) for (const file of p.files) add3(file, `${NODE_TEST3} ${p.name}`);
@@ -137022,7 +137121,7 @@ async function slowCandidates(facts, policy, runners2) {
   for (const file of universe) if (isDeclared(file)) add3(file, "declared slow");
   const byDir = /* @__PURE__ */ new Map();
   for (const file of [...reasons.keys()].sort()) {
-    const dir2 = posix27.dirname(file);
+    const dir2 = posix28.dirname(file);
     byDir.set(dir2, [...byDir.get(dir2) ?? [], file]);
   }
   const outputs = /* @__PURE__ */ new Map();
@@ -137109,7 +137208,7 @@ function scriptFiles(facts, manifest, name3, universe, depth) {
   const parsed5 = parseTestScript(text3);
   if (parsed5 !== null && typeof parsed5 !== "string") {
     return facts.tracked.filter(
-      globMatcher2(parsed5.include.map((g2) => posix27.join(manifest.dir, g2)))
+      globMatcher2(parsed5.include.map((g2) => posix28.join(manifest.dir, g2)))
     );
   }
   const npm = /^npm run (\S+)(?: (?:-w|--workspace)(?: |=)(\S+))?\s*$/.exec(text3);
@@ -137119,7 +137218,7 @@ function scriptFiles(facts, manifest, name3, universe, depth) {
   }
   const vitest = /^vitest run((?: [^-\s]\S*)+)\s*$/.exec(text3);
   if (vitest !== null) {
-    const prefixes = vitest[1].trim().split(/\s+/).map((p) => posix27.join(manifest.dir, p));
+    const prefixes = vitest[1].trim().split(/\s+/).map((p) => posix28.join(manifest.dir, p));
     return universe.filter(
       (file) => prefixes.some((p) => file === p || file.startsWith(`${p.replace(/\/$/, "")}/`))
     );
@@ -137212,7 +137311,7 @@ init_config4();
 init_config_values();
 init_discover();
 init_command();
-import { posix as posix28 } from "node:path";
+import { posix as posix29 } from "node:path";
 var CONFIG_NAMES5 = /* @__PURE__ */ new Set([
   "pytest.toml",
   ".pytest.toml",
@@ -137237,7 +137336,7 @@ function seedPytest(root, tracked, env) {
     const nested = dirs.filter((d) => d !== dir2 && (dir2 === "" || d.startsWith(`${dir2}/`)));
     const entry4 = seededEntry(name3, dir2, config, nested);
     projects2.push(entry4);
-    const from = config === null ? `${posix28.join(dir2, "tests")}/ beside pyproject.toml` : rel(root, config);
+    const from = config === null ? `${posix29.join(dir2, "tests")}/ beside pyproject.toml` : rel(root, config);
     notes.push(`seeded pytest project "${name3}" from ${from}`);
     const project = { ...entry4, args: [], env: {} };
     const refused = refusedFlags(inheritedArgs(found4, env), project);
@@ -137265,13 +137364,13 @@ function seededEntry(name3, dir2, config, nested) {
   const pythonFiles = value("python_files") ?? PYTHON_FILES2;
   const bases4 = testpaths.length === 0 ? [""] : testpaths;
   const include = bases4.flatMap(
-    (base) => pythonFiles.map((pattern2) => posix28.join(base, "**", pattern2))
+    (base) => pythonFiles.map((pattern2) => posix29.join(base, "**", pattern2))
   );
   const exclude = unique2([
     ...defaultDiscoveryExcludes(include),
     ...testpaths.length === 0 ? [
       ...(value("norecursedirs") ?? NORECURSEDIRS2).map((d) => `**/${d}/**`),
-      ...nested.map((d) => `${posix28.relative(dir2, d)}/**`)
+      ...nested.map((d) => `${posix29.relative(dir2, d)}/**`)
     ] : []
   ]);
   return {
@@ -137284,14 +137383,14 @@ function seededEntry(name3, dir2, config, nested) {
 function projectDirs(root, tracked) {
   const dirs = /* @__PURE__ */ new Set();
   for (const path of tracked) {
-    const name3 = posix28.basename(path);
+    const name3 = posix29.basename(path);
     if (!CONFIG_NAMES5.has(name3)) continue;
-    const dir2 = posix28.dirname(path) === "." ? "" : posix28.dirname(path);
+    const dir2 = posix29.dirname(path) === "." ? "" : posix29.dirname(path);
     if (SKIPPED5.test(dir2) || isDependencyPath(dir2)) continue;
     const cwd = toAbsolute(root, dir2);
     const config = findPytestConfig(root, cwd);
     const holds6 = config?.rootdir === cwd && config.holds === "pytest";
-    const tests2 = `${posix28.join(dir2, "tests")}/`;
+    const tests2 = `${posix29.join(dir2, "tests")}/`;
     if (holds6 || name3 === "pyproject.toml" && tracked.some((p) => p.startsWith(tests2))) {
       dirs.add(dir2);
     }
@@ -137299,7 +137398,7 @@ function projectDirs(root, tracked) {
   return [...dirs].sort();
 }
 function rel(root, config) {
-  return posix28.relative(root, config.path);
+  return posix29.relative(root, config.path);
 }
 function unique2(items) {
   return [...new Set(items)];
@@ -137374,14 +137473,14 @@ init_runner2();
 init_git_layout();
 init_json();
 init_consent();
-import { homedir as homedir8 } from "node:os";
-import { posix as posix30 } from "node:path";
+import { homedir as homedir9 } from "node:os";
+import { posix as posix31 } from "node:path";
 
 // src/cli/setup/test-globs.ts
 init_policy2();
 init_glob();
 import { statSync as statSync51 } from "node:fs";
-import { join as join218, posix as posix29 } from "node:path";
+import { join as join218, posix as posix30 } from "node:path";
 function testFileUniverse(facts, projects2, jestPaths = []) {
   const inProjects = projects2.map(selects4);
   const inProject2 = (path) => inProjects.some((test) => test(path));
@@ -137391,7 +137490,7 @@ function projectFiles(facts, project) {
   return facts.tracked.filter(selects4(project));
 }
 function selects4(project) {
-  const under6 = (globs4) => matcher4(globs4.map((g2) => posix29.join(project.cwd ?? "", g2)));
+  const under6 = (globs4) => matcher4(globs4.map((g2) => posix30.join(project.cwd ?? "", g2)));
   const include = under6(project.include);
   const exclude = under6(project.exclude ?? []);
   return (path) => include(path) && !exclude(path);
@@ -137528,12 +137627,12 @@ function overlapFix(a, b, aFiles, bFiles) {
   if (wide === null || !covered) {
     return `keep each test file in one project: narrow the include of pytest project "${(wide ?? b).name}" or add the shared files to its exclude`;
   }
-  return `add "${posix30.relative(wide.cwd, narrow2.cwd)}/**" to the exclude of pytest project "${wide.name}"`;
+  return `add "${posix31.relative(wide.cwd, narrow2.cwd)}/**" to the exclude of pytest project "${wide.name}"`;
 }
 function under4(dir2, parent2) {
   return parent2 === "" || dir2 === parent2 || dir2.startsWith(`${parent2}/`);
 }
-function warmupOf(facts, runners2, projects2, jestPaths = []) {
+function warmupOf(facts, runners2, projects2, jestPaths = [], containers = []) {
   const { testFiles: testFiles3 } = facts;
   if (testFiles3.source === "store") {
     const runs3 = testFiles3.runs ?? testFiles3.paths.length;
@@ -137541,7 +137640,8 @@ function warmupOf(facts, runners2, projects2, jestPaths = []) {
       source: "store",
       testFiles: runs3,
       paths: testFiles3.paths.length,
-      withoutCurrentResult: Math.max(0, runs3 - (testFiles3.current ?? 0))
+      withoutCurrentResult: Math.max(0, runs3 - (testFiles3.current ?? 0)),
+      ...unlistedContainers(facts, testFiles3.paths, containers)
     };
   }
   const vitestRuns = runners2.vitest ? testFiles3.runs ?? testFiles3.paths.length : 0;
@@ -137560,6 +137660,19 @@ function warmupOf(facts, runners2, projects2, jestPaths = []) {
     withoutCurrentResult: runs2
   };
 }
+function unlistedContainers(facts, listed16, containers) {
+  const known4 = new Set(listed16);
+  const files6 = /* @__PURE__ */ new Set();
+  const targets3 = /* @__PURE__ */ new Set();
+  for (const project of containers) {
+    const own2 = projectFiles(facts, project);
+    if (own2.length === 0 || own2.some((file) => known4.has(file))) continue;
+    for (const file of own2) files6.add(file);
+    targets3.add(project.container);
+  }
+  if (files6.size === 0) return {};
+  return { unlistedContainerFiles: files6.size, unlistedContainers: [...targets3].sort() };
+}
 function planContainers(root, policy, env) {
   const settings = loadContainerConsent(env);
   const names9 = Object.keys(policy.containers).sort();
@@ -137573,7 +137686,7 @@ function planContainers(root, policy, env) {
       consented: isTargetConsented(found4?.consent, name3)
     };
   });
-  const home = env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir8();
+  const home = env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir9();
   const path = settings.path;
   const consentPath = path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
   return { containers, consentPath };
@@ -137638,7 +137751,13 @@ async function readPlan(root, options) {
     excluded: { vitest: policy.vitest.exclude },
     codexTrust: await codexTrust(root, harnesses, options),
     codexRuntime,
-    warmup: warmupOf(facts, runners2, [...projects2, ...pytest], jest.paths),
+    warmup: warmupOf(
+      facts,
+      runners2,
+      [...projects2, ...pytest],
+      jest.paths,
+      containerProjects(policy).map((c) => c.project)
+    ),
     lint: detectLint(root, facts.tracked, policy),
     checks: policy.checks.map((group) => ({
       name: group.name,
@@ -139835,6 +139954,7 @@ function fromOf(initial) {
 }
 
 // src/cli/run-group-narrow.ts
+init_policy2();
 init_run_group();
 init_text();
 
@@ -139978,8 +140098,11 @@ async function narrowAnswer2(asked, {
     return waitMs === null ? 0 : 3;
   }
   const { socketPath, deadline, requested, narrow: narrow2, files: files6 } = asked.taken;
-  const command = statusCommand(io.env ?? process.env);
-  const line = `${base ?? ""}${narrowText(group, requested, narrow2, command, base !== null)}`;
+  const env = io.env ?? process.env;
+  const command = statusCommand(env);
+  const blocked = blockedPaths(asked.taken.root, narrow2.unmatched, env);
+  const text3 = narrowText(group, requested, narrow2, command, base !== null, blocked);
+  const line = `${base ?? ""}${text3}`;
   if (waitMs === null) {
     io.stdout(line);
     return 0;
@@ -140005,6 +140128,16 @@ ${line}`
     io
   );
 }
+function blockedPaths(root, unmatched2, env) {
+  const blocked = /* @__PURE__ */ new Map();
+  if (unmatched2.length === 0) return blocked;
+  const policy = readPolicy(root);
+  for (const path of unmatched2) {
+    const info2 = blockedContainerForPath(root, path, policy, env);
+    if (info2 !== null) blocked.set(path, info2);
+  }
+  return blocked;
+}
 function recordedNarrow(narrow2, covered) {
   if (covered === null) return narrow2;
   const { files: files6 } = covered;
@@ -140017,7 +140150,7 @@ function recordedNarrow(narrow2, covered) {
     )
   };
 }
-function narrowText(group, requested, narrow2, command, orCi = false) {
+function narrowText(group, requested, narrow2, command, orCi = false, blocked = /* @__PURE__ */ new Map()) {
   const { name: name3 } = group;
   const selected2 = narrow2.selected.length;
   const { queued } = requested;
@@ -140044,14 +140177,20 @@ function narrowText(group, requested, narrow2, command, orCi = false) {
       `Group ${other.group} has ${plural(other.files, "test file")} these paths select: \`${command} run ${other.group} ${other.paths.join(" ")}\` runs ${them}.`
     );
   }
-  if (narrow2.unmatched.length > 0) {
-    const n = narrow2.unmatched.length;
-    lines.push(
-      `${narrow2.unmatched.join(", ")} ${n === 1 ? "selects" : "select"} no test file of any group.`
-    );
-  }
+  lines.push(...unmatchedLines(narrow2.unmatched, blocked, command));
   return `${lines.join("\n")}
 `;
+}
+function unmatchedLines(unmatched2, blocked, command) {
+  const none3 = unmatched2.filter((path) => !blocked.has(path));
+  const n = none3.length;
+  return [
+    ...n === 0 ? [] : [`${none3.join(", ")} ${n === 1 ? "selects" : "select"} no test file of any group.`],
+    ...unmatched2.flatMap((path) => {
+      const info2 = blocked.get(path);
+      return info2 === void 0 ? [] : [`${path} ${blockedContainerNote(info2, command)}.`];
+    })
+  ];
 }
 function promotedText(queued, promoted) {
   if (promoted === void 0 || promoted === 0) return "";
@@ -146492,7 +146631,7 @@ async function sideOf(common, side, refs2, named5, source2) {
 init_paths4();
 init_user_config();
 init_git_layout();
-import { homedir as homedir9 } from "node:os";
+import { homedir as homedir10 } from "node:os";
 import { isAbsolute as isAbsolute39, resolve as resolve56 } from "node:path";
 import { setTimeout as sleep31 } from "node:timers/promises";
 
@@ -148977,7 +149116,7 @@ function placesOf(env, commonDir, options) {
   const xdg = env.XDG_RUNTIME_DIR;
   return {
     uid: options.uid ?? currentUid(),
-    home: env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir9(),
+    home: env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir10(),
     userConfig: userConfigPath(env),
     runtimeDir: xdg !== void 0 && xdg !== "" && isAbsolute39(xdg) ? xdg : null,
     tempDir: options.tempDir ?? "/tmp",
@@ -148997,13 +149136,13 @@ import { relative as relative45, resolve as resolve57 } from "node:path";
 // src/core/reach/modules.ts
 init_lexer();
 import { existsSync as existsSync101, readFileSync as readFileSync104 } from "node:fs";
-import { join as join243, posix as posix32 } from "node:path";
+import { join as join243, posix as posix33 } from "node:path";
 
 // src/core/reach/chains.ts
 init_compare();
 
 // src/core/reach/names.ts
-import { posix as posix31 } from "node:path";
+import { posix as posix32 } from "node:path";
 var HELPER_FOLDERS = /* @__PURE__ */ new Set([
   "test",
   "tests",
@@ -149034,11 +149173,11 @@ function suffixOf(name3) {
 var INDEX2 = /^index\.[^.]+$/;
 function areSiblings(a, b) {
   if (a === b) return false;
-  const [da, db] = [posix31.dirname(a), posix31.dirname(b)];
-  const [na, nb] = [posix31.basename(a), posix31.basename(b)];
+  const [da, db] = [posix32.dirname(a), posix32.dirname(b)];
+  const [na, nb] = [posix32.basename(a), posix32.basename(b)];
   if (da === db) return suffixOf(na) === suffixOf(nb) && na !== nb;
   if (INDEX2.test(na)) return false;
-  return na === nb && da !== "." && db !== "." && posix31.dirname(da) === posix31.dirname(db);
+  return na === nb && da !== "." && db !== "." && posix32.dirname(da) === posix32.dirname(db);
 }
 function siblingsAmong(file, targets3) {
   return targets3.filter((t) => t === file || areSiblings(t, file));
@@ -149143,7 +149282,7 @@ function moduleFacts(root, graph) {
       const walked = graph?.walk(test);
       const targets3 = walked === void 0 ? [] : targetsIn(walked.imports, path) ?? [];
       const wanted = new Set(
-        stars.filter((s) => s.startsWith(".")).map((s) => bare3(posix32.normalize(posix32.join(posix32.dirname(path), s))))
+        stars.filter((s) => s.startsWith(".")).map((s) => bare3(posix33.normalize(posix33.join(posix33.dirname(path), s))))
       );
       return new Set(targets3.filter((t) => wanted.has(bare3(t))));
     }
@@ -149397,7 +149536,7 @@ init_text();
 init_compare();
 init_reverse_index();
 init_text();
-import { posix as posix33 } from "node:path";
+import { posix as posix34 } from "node:path";
 var BROAD_READS = 10;
 var OBSERVED_KINDS = /* @__PURE__ */ new Set(["child process", "runtime read"]);
 function outsideModules(pairs) {
@@ -149420,7 +149559,7 @@ function observerKey(observers) {
 function broadGroups(readers) {
   const byFolder = /* @__PURE__ */ new Map();
   for (const test of new Set(readers)) {
-    const folder = posix33.dirname(test);
+    const folder = posix34.dirname(test);
     byFolder.set(folder, [...byFolder.get(folder) ?? [], test]);
   }
   const out2 = /* @__PURE__ */ new Map();
@@ -149951,7 +150090,7 @@ function testReach(test, pairs, edits) {
 init_compare();
 init_reverse_index();
 import { createHash as createHash68 } from "node:crypto";
-import { posix as posix34 } from "node:path";
+import { posix as posix35 } from "node:path";
 
 // src/core/reach/suggest.ts
 init_text();
@@ -150157,9 +150296,9 @@ function sum2(parts3) {
   return out2;
 }
 function commonFolder(paths) {
-  let folder = posix34.dirname(paths[0] ?? "");
+  let folder = posix35.dirname(paths[0] ?? "");
   while (folder !== "." && !paths.every((p) => p.startsWith(`${folder}/`))) {
-    folder = posix34.dirname(folder);
+    folder = posix35.dirname(folder);
   }
   return folder;
 }
@@ -151400,6 +151539,7 @@ ${USAGE10}`);
   const { store } = opened4;
   const worktreeId = worktreeIdFor(root);
   const cwd = io.cwd ?? process.cwd();
+  const env = io.env ?? process.env;
   const load = (internal.hostLoad ?? hostLoad)();
   const deadline = Date.now() + boundMs;
   const write5 = (fn) => opened4.write(fn, deadline);
@@ -151412,7 +151552,10 @@ ${USAGE10}`);
       const row2 = rel2 === null ? void 0 : keys.find((k) => k.testFile.path === rel2);
       const shown3 = rel2 ?? path;
       const where3 = { root, worktreeId, shown: shown3, write: write5 };
-      const answer4 = row2 === void 0 || row2.key === null ? { ok: false, ...notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: path }, keys) } : parsed5.kind === "cancel" ? await cancelLine(store, row2, where3) : await askLine(store, row2, where3, parsed5.reason, sessionOf(io), load);
+      const answer4 = row2 === void 0 || row2.key === null ? {
+        ok: false,
+        ...notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: path, env }, keys)
+      } : parsed5.kind === "cancel" ? await cancelLine(store, row2, where3) : await askLine(store, row2, where3, parsed5.reason, sessionOf(io), load);
       if (answer4.unlisted === true) unlisted4++;
       else if (!answer4.ok) refused++;
       io.stdout(`${answer4.text}
@@ -153353,6 +153496,7 @@ function durations(store, id) {
 
 // src/cli/setup/format.ts
 init_runner2();
+init_text();
 function formatPlan(plan2) {
   const lines = [`Squeal setup plan for ${plan2.root}`, "", "Harnesses:"];
   for (const h of plan2.harnesses) lines.push(...harnessLines(h));
@@ -153516,7 +153660,9 @@ function gapLines(runners2) {
 function warmupLine(warmup) {
   const paths = warmup.paths === void 0 || warmup.paths === warmup.testFiles ? "" : `, one run per project and file (${warmup.paths} paths)`;
   const estimated = warmup.source === "store" ? "" : warmup.source === "vitest" ? " (listed by Vitest; no daemon has run them here)" : " (estimated: no daemon has listed them)";
-  return `Warm-up: runs all ${warmup.testFiles} test files${paths}, ${warmup.withoutCurrentResult} without a current result${estimated}`;
+  const targets3 = warmup.unlistedContainers ?? [];
+  const unlisted4 = (warmup.unlistedContainerFiles ?? 0) > 0 ? `; plus ${plural(warmup.unlistedContainerFiles ?? 0, "test file")} in unlisted container ${targets3.length === 1 ? "target" : "targets"} (${targets3.join(", ")})` : "";
+  return `Warm-up: runs all ${warmup.testFiles} test files${paths}, ${warmup.withoutCurrentResult} without a current result${estimated}${unlisted4}`;
 }
 function trustText(trust) {
   switch (trust.state) {
