@@ -11,7 +11,7 @@ import { onlyEditorScratch } from "./editor-scratch.js";
 import { type Failures, failed, settleFailures, settleRecovered } from "./failures.js";
 import type { FileState } from "./files.js";
 import type { Ledger } from "./ledger.js";
-import { unmatchedInputNotes } from "./notes.js";
+import { unlistedProjectDirs, unmatchedInputNotes } from "./notes.js";
 import { recordOmittedTestFiles } from "./omitted-test-files.js";
 import { quietQueued } from "./quiet.js";
 import { listingGap, listsInFull } from "./runner-gate.js";
@@ -174,6 +174,7 @@ function reloadPolicy(
   for (const text of unmatchedInputNotes(
     context.keys.unmatchedInputs(testFiles),
     testFiles.length,
+    unlistedProjectDirs(policy, testFiles),
   )) {
     context.note(text);
   }

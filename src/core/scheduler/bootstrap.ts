@@ -14,7 +14,7 @@ import { classify, durationOf, type FileState } from "./files.js";
 import { handover, inheritedOf } from "./handover.js";
 import { takeHeldFiles } from "./held.js";
 import type { Ledger } from "./ledger.js";
-import { persistedNoteTexts, unmatchedInputNotes } from "./notes.js";
+import { persistedNoteTexts, unlistedProjectDirs, unmatchedInputNotes } from "./notes.js";
 import { listTestFilesOf, recordOmittedTestFiles } from "./omitted-test-files.js";
 import { unprovenWalks } from "./proven-walks.js";
 import { priorityOf } from "./queue.js";
@@ -277,7 +277,12 @@ export async function baseline(
   await commitLast(ledger, { refined: number }, retry);
   const persisted = persistedNoteTexts(store, worktreeId);
   const testFiles = testFilePaths(ledger);
-  for (const text of unmatchedInputNotes(keys.unmatchedInputs(testFiles), testFiles.length)) {
+  const unlisted = unlistedProjectDirs(context.policy, testFiles);
+  for (const text of unmatchedInputNotes(
+    keys.unmatchedInputs(testFiles),
+    testFiles.length,
+    unlisted,
+  )) {
     if (!persisted.has(text)) context.note(text);
   }
 }

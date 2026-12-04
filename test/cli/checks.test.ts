@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { checksText } from "../../src/cli/checks-text.js";
@@ -11,6 +11,7 @@ import { PLUGIN_DIR } from "../../src/harness/claude-code/build.js";
 import { CODEX_RUNTIME_DIR, CODEX_SKILL } from "../../src/harness/codex/build.js";
 import { PI_PLUGIN_DIR, PI_SKILL } from "../../src/harness/pi/build.js";
 import { appendRevisions, check, fakeRepo, seedStore, state } from "../status/helpers.js";
+import { tempDir } from "../store/helpers.js";
 
 vi.mock("../../src/core/daemon/policy.js", { spy: true });
 
@@ -66,12 +67,12 @@ const SKILL_COPIES = [
   join(PI_PLUGIN_DIR, PI_SKILL),
 ];
 
-function run(cwd: string, args: readonly string[] = []) {
+function run(cwd: string, args: readonly string[] = [], env: NodeJS.ProcessEnv = {}) {
   let stdout = "";
   let stderr = "";
   const io: CliIo = {
     cwd,
-    env: {},
+    env,
     stdout: (text) => {
       stdout += text;
     },
@@ -440,6 +441,90 @@ describe("squeal checks (row 005-126)", () => {
       expect(on.code).toBe(0);
       expect(on.stdout).not.toContain("Quality gate");
       expect(spy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Row 005-153: `squeal checks` names only the lint tools the worktree installed once one is,
+  // and the tools it lacks; with none installed (no node_modules), the configured tools as before.
+  describe("installed lint tools (row 005-153)", () => {
+    function install(root: string, tool: string): void {
+      mkdirSync(join(root, "node_modules", tool), { recursive: true });
+      writeFileSync(join(root, "node_modules", tool, "package.json"), "{}");
+    }
+
+    it("lists the installed tool and names the one not installed, in the default lint block", () => {
+      const root = repo({ lint: { enabled: true, tools: ["eslint", "oxlint"] } });
+      install(root, "eslint");
+      const { stdout } = run(root);
+      expect(stdout).toContain("\nlint\n  Selects: lint with eslint (oxlint not installed)\n");
+      expect(stdout).not.toContain("eslint and oxlint");
+    });
+
+    it("lists the installed tool and names the one not installed, in a lint check", () => {
+      const root = repo({
+        lint: { enabled: true, tools: ["eslint", "oxlint"] },
+        checks: [{ name: "style", lint: true, at: "commit" }],
+      });
+      install(root, "oxlint");
+      expect(run(root).stdout).toContain(
+        "style\n  Selects: lint with oxlint (eslint not installed)\n",
+      );
+    });
+
+    it("keeps every configured tool when all or none are installed", () => {
+      const config = { lint: { enabled: true, tools: ["eslint", "oxlint"] } };
+      const none = repo(config);
+      expect(run(none).stdout).toContain("  Selects: lint with eslint and oxlint\n");
+      const both = repo(config);
+      install(both, "eslint");
+      install(both, "oxlint");
+      expect(run(both).stdout).toContain("  Selects: lint with eslint and oxlint\n");
+    });
+  });
+
+  // Row 005-153: with declared container targets, `squeal checks` says which this machine has
+  // not allowed, so it never reads as ready while their projects cannot run.
+  describe("container readiness (row 005-153)", () => {
+    const CONTAINERS = {
+      containers: { backend: { image: "saas/backend" }, workers: { image: "saas/workers" } },
+    };
+
+    function consent(root: string, allow: object | null) {
+      const xdg = tempDir("squeal-xdg-");
+      if (allow !== null) {
+        mkdirSync(join(xdg, "squeal"), { recursive: true });
+        const file = join(xdg, "squeal", "containers.json");
+        writeFileSync(file, JSON.stringify({ allow: { [root]: allow } }));
+      }
+      return { env: { XDG_CONFIG_HOME: xdg }, path: join(xdg, "squeal", "containers.json") };
+    }
+
+    it("names every target this machine has not allowed", () => {
+      const root = repo(CONTAINERS);
+      const { env, path } = consent(root, null);
+      const { code, stdout } = run(root, [], env);
+      expect(code).toBe(0);
+      expect(stdout).toContain(
+        `\nContainers: backend, workers not allowed in ${path}; their projects' test files stay unknown until \`squeal setup\` allows them and their images exist locally.\n`,
+      );
+    });
+
+    it("names the allowed targets apart from the ones not allowed", () => {
+      const root = repo(CONTAINERS);
+      const { env, path } = consent(root, { enabled: true, targets: ["workers"] });
+      const { stdout } = run(root, [], env);
+      expect(stdout).toContain(
+        `\nContainers: backend not allowed in ${path}; their projects' test files stay unknown until \`squeal setup\` allows them and their images exist locally. workers allowed; Squeal never builds or pulls its image.\n`,
+      );
+    });
+
+    it("says every target is allowed, and nothing with no containers key", () => {
+      const root = repo(CONTAINERS);
+      const { env } = consent(root, { enabled: true, targets: "all" });
+      expect(run(root, [], env).stdout).toContain(
+        "\nContainers: backend, workers allowed; Squeal never builds or pulls their images.\n",
+      );
+      expect(run(repo({ checks: CHECKS })).stdout).not.toContain("Containers:");
     });
   });
 });
