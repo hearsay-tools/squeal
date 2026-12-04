@@ -24,10 +24,11 @@ import { resolveJest } from "../runners/jest/resolve.js";
 /** A `jest` entry as written: `include`, `exclude`, `args` and `env` are left to their defaults. */
 export type SeededJest = Pick<JestProject, "name" | "config" | "cwd" | "project"> & {
   /**
-   * Row 005-152: the test files Jest selects for it, when its config was
-   * read; for the plan only, never written to the config.
+   * Row 005-152, review Wave 41 B1: the test files Jest selects for it,
+   * worktree-relative and sorted, when its config was read; for the plan
+   * only, never written to the config.
    */
-  readonly testFiles?: number;
+  readonly files?: readonly string[];
 };
 
 export interface JestSeed {
@@ -124,9 +125,7 @@ export async function seedJest(
       name,
       config,
       ...(project === undefined ? {} : { project }),
-      ...(read?.ok === true
-        ? { testFiles: listed(root, entryProject(config, project), read).length }
-        : {}),
+      ...(read?.ok === true ? { files: listed(root, entryProject(config, project), read) } : {}),
     });
     const inline = project === undefined ? "" : ` (project ${JSON.stringify(project)})`;
     notes.push(`seeded jest project "${name}" from ${config}${inline}`);

@@ -13,14 +13,18 @@ import type { RepoFacts } from "./repo.js";
  */
 
 /**
- * The test files Squeal validates here: the listed ones and every node:test
+ * The test files Squeal validates here: the listed ones, every node:test
  * project's, each its `include` minus its `exclude` as the adapter lists them
- * (review 005-42 B1).
+ * (review 005-42 B1), and the files Jest selected (review Wave 41 B1).
  */
-export function testFileUniverse(facts: RepoFacts, projects: readonly Project[]): string[] {
+export function testFileUniverse(
+  facts: RepoFacts,
+  projects: readonly Project[],
+  jestPaths: readonly string[] = [],
+): string[] {
   const inProjects = projects.map(selects);
   const inProject = (path: string) => inProjects.some((test) => test(path));
-  return [...new Set([...facts.testFiles.paths, ...facts.tracked.filter(inProject)])];
+  return [...new Set([...facts.testFiles.paths, ...facts.tracked.filter(inProject), ...jestPaths])];
 }
 
 /** The tracked files one node:test or pytest project lists (rows 005-80: its warm-up runs, its overlaps). */

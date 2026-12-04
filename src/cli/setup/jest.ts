@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { POLICY_FILE } from "../../core/daemon/policy.js";
+import { compare } from "../../core/fs/compare.js";
 import { isRecord } from "../../core/fs/json.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { Policy } from "../../core/types/policy.js";
@@ -38,6 +39,12 @@ export interface JestRunners {
   readonly projects: readonly JestRunner[];
   /** A skipped catch-all root config, an expanded `projects` list. Empty for declared projects. */
   readonly notes: readonly string[];
+  /**
+   * Review Wave 41 B1: the distinct test files the read projects select,
+   * worktree-relative and sorted, for the warm-up's paths and the test
+   * globs `--check` validates; kept out of the plan's JSON.
+   */
+  readonly paths: readonly string[];
 }
 
 /**
@@ -53,6 +60,7 @@ export async function jestRunners(
   if (declaresJest(raw)) {
     const files = await jestTestFiles(facts.root, policy.jest, env).catch(() => []);
     return {
+      paths: union(files),
       projects: policy.jest.map((p, i) => {
         const listed = files[i];
         return {
@@ -73,7 +81,7 @@ export async function jestRunners(
   try {
     seed = await seedJest(facts.root, facts.tracked, env, taken);
   } catch {
-    return { projects: [], notes: [] };
+    return { projects: [], notes: [], paths: [] };
   }
   const own = (name: string) => (note: string) => note.startsWith(`jest project "${name}"`);
   return {
@@ -84,12 +92,18 @@ export async function jestRunners(
       cwd: p.cwd ?? dirOf(p.config),
       source: "seed",
       notes: seed.notes.filter(own(p.name)),
-      ...(p.testFiles === undefined ? {} : { testFiles: p.testFiles }),
+      ...(p.files === undefined ? {} : { testFiles: p.files.length }),
     })),
+    paths: union(seed.projects.map((p) => p.files)),
     notes: seed.notes.filter(
       (n) => !n.startsWith("seeded jest project") && !seed.projects.some((p) => own(p.name)(n)),
     ),
   };
+}
+
+/** The distinct paths of `lists`, sorted; a list not read adds none. */
+function union(lists: readonly (readonly string[] | null | undefined)[]): string[] {
+  return [...new Set(lists.flatMap((list) => list ?? []))].sort(compare);
 }
 
 /**
