@@ -13,6 +13,7 @@ import type { TestFileRef } from "../core/types/keys.js";
 import type { Policy } from "../core/types/policy.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
+import { type BlockedContainer, blockedContainerForPath } from "./container-blocked.js";
 import { addedPaths } from "./named-discovery.js";
 import { listingOf, newPaths, type SelectionUnlisted } from "./named-listing.js";
 import { notRunTestFile, unlistedTestFile } from "./retry-unlisted.js";
@@ -70,6 +71,11 @@ export interface NamedPath {
     | "pending-discovery";
   /** How many test files it selects. */
   readonly selects: number;
+  /**
+   * Row 005-156: for a `not-run` path, the container project that selects it,
+   * whose target lists no file yet (spec 027 D4.2); absent for every other path.
+   */
+  readonly container?: BlockedContainer;
 }
 
 /** A path that selects nothing, as given and as resolved (row 011-27, gh-39). */
@@ -117,6 +123,7 @@ export function selectNamedFiles(
   paths: readonly string[],
   readers?: ReadonlyMap<RelativePath, readonly TestFileRef[]>,
   stored: StoredClosures = new StoredClosures(),
+  env: NodeJS.ProcessEnv = process.env,
 ): NamedSelection {
   const rows = store.testFileKeys.list(worktreeId);
   const readersOf = (rel: RelativePath): TestFileKeyRecord[] => {
@@ -144,6 +151,13 @@ export function selectNamedFiles(
     policy ??= readPolicy(root);
     return notRunTestFile(store, worktreeId, root, rel, rows, policy);
   };
+  // Row 005-156: a file of a container project its target keeps unlisted names that project.
+  const withContainer = (one: NamedPath, rel: RelativePath | null): NamedPath => {
+    if (one.kind !== "not-run" || rel === null) return one;
+    policy ??= readPolicy(root);
+    const container = blockedContainerForPath(root, rel, policy, env);
+    return container === null ? one : { ...one, container };
+  };
   // Row 011-443 (gh-142): a new test file the daemon has not listed selects no reader of it.
   const unlistedTest = (rel: RelativePath) => {
     policy ??= readPolicy(root);
@@ -168,7 +182,7 @@ export function selectNamedFiles(
     if (hits.length === 0) unmatched.push(unmatchedOf(root, cwd, path, rel, listing ? null : rows));
     for (const row of hits) selected.set(testFileId(row.testFile), row.testFile);
     const kind = kindOf(own.length > 0, rel !== null && notRun(rel), hits.length > 0);
-    named.push({ path: rel ?? path, kind, selects: hits.length });
+    named.push(withContainer({ path: rel ?? path, kind, selects: hits.length }, rel));
   }
   const resolved = unmatched.map((p) => p.resolved);
   const found = listing ?? newPaths(store, worktreeId, root, unmatched);

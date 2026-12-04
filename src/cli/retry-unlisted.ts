@@ -12,6 +12,11 @@ import type { Policy } from "../core/types/policy.js";
 import { type ListedProject, listedKinds, projectsOf } from "../core/types/runner-kinds.js";
 import type { Store } from "../core/types/store.js";
 import type { TestFileKeyRecord } from "../core/types/store-records.js";
+import {
+  blockedContainerForPath,
+  blockedContainerNote,
+  projectSelects,
+} from "./container-blocked.js";
 import { listingOutage, outageText, recoveryText } from "./remote-outage-text.js";
 
 /** A path `retry` found no key for: `rel` from the root, `shown` as the reply names it, `given` as the command did. */
@@ -21,6 +26,8 @@ export interface NotKeyedPath {
   readonly rel: string | null;
   readonly shown: string;
   readonly given: string;
+  /** Row 005-156: the environment `containers.json` is found by; absent, this process's. */
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -34,7 +41,7 @@ export interface NotKeyedPath {
  */
 export function notKeyed(
   store: Store,
-  { root, worktreeId, rel, shown, given }: NotKeyedPath,
+  { root, worktreeId, rel, shown, given, env }: NotKeyedPath,
   keys: readonly TestFileKeyRecord[],
 ): { readonly text: string; readonly unlisted?: true } {
   const setup = store.knownStates
@@ -71,6 +78,14 @@ export function notKeyed(
         "a new test file is queued once its revision is listed, without a retry. " +
         `squeal status --wait 60000 ${shellWord(given)} waits for that listing and its result.`,
     };
+  }
+  // Row 005-156: a file of a container project its target keeps unlisted (spec 027 D4.2).
+  const container =
+    why?.kind === "other" && rel !== null
+      ? blockedContainerForPath(root, rel, readPolicy(root), env)
+      : null;
+  if (container !== null) {
+    return { text: `Not retried: ${shown} ${blockedContainerNote(container)}.` };
   }
   return { text: `Not retried: ${shown} is not a test file Squeal has keyed in this worktree.` };
 }
@@ -167,10 +182,7 @@ export function unlistedTestFile(
  * `vitest.exclude` keeps, since only Vitest reads its own patterns.
  */
 function mayList(root: AbsolutePath, rel: string, policy: Policy): boolean {
-  const others = listedProjects(policy);
-  const selects = (project: ProjectPolicy) =>
-    includes(project, rel) && !createInputMatcher(project.exclude ?? [])(projectPath(project, rel));
-  if (others.some(selects)) return true;
+  if (listedProjects(policy).some((project) => projectSelects(project, rel))) return true;
   return runsVitest(root, policy) && !createInputMatcher(policy.vitest.exclude)(rel);
 }
 

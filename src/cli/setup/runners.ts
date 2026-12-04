@@ -173,6 +173,7 @@ export function warmupOf(
   runners: Runners,
   projects: readonly Pick<NodeTestProject, "cwd" | "include" | "exclude">[],
   jestPaths: readonly string[] = [],
+  containers: readonly ContainerProject[] = [],
 ): Warmup {
   const { testFiles } = facts;
   if (testFiles.source === "store") {
@@ -182,6 +183,7 @@ export function warmupOf(
       testFiles: runs,
       paths: testFiles.paths.length,
       withoutCurrentResult: Math.max(0, runs - (testFiles.current ?? 0)),
+      ...unlistedContainers(facts, testFiles.paths, containers),
     };
   }
   // Row 005-149: Vitest's listing counts one run per project and file; a read of its config, per path.
@@ -201,6 +203,33 @@ export function warmupOf(
     paths,
     withoutCurrentResult: runs,
   };
+}
+
+/** A configured node:test or pytest project that runs in container target `container`. */
+export type ContainerProject = Pick<NodeTestProject, "cwd" | "include" | "exclude"> & {
+  readonly container: string;
+};
+
+/**
+ * Row 005-156: the tracked files of container projects the daemon's listing
+ * lacks, while their targets are not allowed or not listed yet (spec 027
+ * D4.2), each counted once, with those targets sorted; nothing when none.
+ */
+function unlistedContainers(
+  facts: RepoFacts,
+  listed: readonly string[],
+  containers: readonly ContainerProject[],
+): Pick<Warmup, "unlistedContainerFiles" | "unlistedContainers"> {
+  const known = new Set(listed);
+  const files = new Set<string>();
+  const targets = new Set<string>();
+  for (const project of containers) {
+    const missing = projectFiles(facts, project).filter((file) => !known.has(file));
+    for (const file of missing) files.add(file);
+    if (missing.length > 0) targets.add(project.container);
+  }
+  if (files.size === 0) return {};
+  return { unlistedContainerFiles: files.size, unlistedContainers: [...targets].sort() };
 }
 
 /**

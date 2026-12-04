@@ -1,6 +1,7 @@
 import { DORMANT_UNLISTED } from "../core/status/remote-status.js";
 import { plural } from "../core/text.js";
 import type { SelectionResult } from "../core/types/verdict.js";
+import { blockedContainerNote } from "./container-blocked.js";
 import { unmatchedText } from "./named-file-lines.js";
 import type { NamedSelection } from "./named-selection.js";
 import { namedPaths, WAIT_AGAIN_MS } from "./no-verdict-lines.js";
@@ -27,9 +28,11 @@ export function namedPathLines(selection: NamedSelection, command = "squeal"): s
       ];
     }
     const readers = `it selects ${some} ${plural(p.selects, "test file")} that ${p.selects === 1 ? "reads" : "read"} it`;
-    return p.kind === "not-run"
-      ? [`Not run by Squeal: ${p.path} is ${NOT_LISTED}; ${readers}, whose verdict is not its own`]
-      : [`Not a listed test file: ${p.path}; ${readers}`];
+    if (p.kind !== "not-run") return [`Not a listed test file: ${p.path}; ${readers}`];
+    // Row 005-156: a container project's file says which project and why it is not listed.
+    const why =
+      p.container === undefined ? `is ${NOT_LISTED}` : blockedContainerNote(p.container, command);
+    return [`Not run by Squeal: ${p.path} ${why}; ${readers}, whose verdict is not its own`];
   });
   return selection.partial === undefined ? lines : [partialLine(selection, command), ...lines];
 }
@@ -85,8 +88,9 @@ const NOT_LISTED = "not a test file any runner here lists";
  * them: row 011-206's test files Squeal does not run, then D2's paths that
  * select nothing (row 011-27); empty when there is none.
  */
-export function pathsText(selection: NamedSelection): string {
-  const notRun = selection.paths.filter((p) => p.kind === "not-run").map((p) => p.path);
+export function pathsText(selection: NamedSelection, command = "squeal"): string {
+  const notRunPaths = selection.paths.filter((p) => p.kind === "not-run");
+  const notRun = notRunPaths.map((p) => p.path);
   const skip = new Set(notRun);
   const unmatched = selection.unmatched.filter((p) => !skip.has(p));
   const rest: NamedSelection = {
@@ -95,7 +99,12 @@ export function pathsText(selection: NamedSelection): string {
     unmatchedPaths: selection.unmatchedPaths.filter((p) => !skip.has(p.resolved)),
   };
   return [
-    ...notRun.map((path) => `Squeal does not run ${path}, which is ${NOT_LISTED}`),
+    ...notRunPaths.map((p) =>
+      // Row 005-156: a container project's file names its project, target and why.
+      p.container === undefined
+        ? `Squeal does not run ${p.path}, which is ${NOT_LISTED}`
+        : `Squeal does not run ${p.path}: ${blockedContainerNote(p.container, command)}`,
+    ),
     ...(unmatched.length === 0 ? [] : [unmatchedText(rest)]),
   ].join("; ");
 }

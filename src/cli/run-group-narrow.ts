@@ -1,3 +1,4 @@
+import { readPolicy } from "../core/daemon/policy.js";
 import { NARROW_NOT_SUPPORTED } from "../core/daemon/run-group.js";
 import type { CoveredFiles } from "../core/store/covered-files.js";
 import { plural } from "../core/text.js";
@@ -5,6 +6,11 @@ import type { ResolvedGroup } from "../core/types/check-groups.js";
 import type { AbsolutePath, RelativePath, RevisionNumber } from "../core/types/common.js";
 import type { RunGroupResponse } from "../core/types/daemon.js";
 import type { NarrowRun } from "../core/types/scheduler.js";
+import {
+  type BlockedContainer,
+  blockedContainerForPath,
+  blockedContainerNote,
+} from "./container-blocked.js";
 import { daemonSocket } from "./daemon-access.js";
 import type { CliIo } from "./main.js";
 import { worktreePath } from "./named-selection.js";
@@ -156,8 +162,11 @@ export async function narrowAnswer(
     return waitMs === null ? 0 : 3;
   }
   const { socketPath, deadline, requested, narrow, files } = asked.taken;
-  const command = statusCommand(io.env ?? process.env);
-  const line = `${base ?? ""}${narrowText(group, requested, narrow, command, base !== null)}`;
+  const env = io.env ?? process.env;
+  const command = statusCommand(env);
+  const blocked = blockedPaths(asked.taken.root, narrow.unmatched, env);
+  const text = narrowText(group, requested, narrow, command, base !== null, blocked);
+  const line = `${base ?? ""}${text}`;
   if (waitMs === null) {
     io.stdout(line);
     return 0;
@@ -184,6 +193,26 @@ export async function narrowAnswer(
 }
 
 /**
+ * Row 005-156: each of `unmatched` a container project selects, whose
+ * target lists no file yet (spec 027 D4.2). File reads only: the policy and
+ * `containers.json`; Docker never starts.
+ */
+export function blockedPaths(
+  root: AbsolutePath,
+  unmatched: readonly RelativePath[],
+  env: NodeJS.ProcessEnv,
+): ReadonlyMap<string, BlockedContainer> {
+  const blocked = new Map<string, BlockedContainer>();
+  if (unmatched.length === 0) return blocked;
+  const policy = readPolicy(root);
+  for (const path of unmatched) {
+    const info = blockedContainerForPath(root, path, policy, env);
+    if (info !== null) blocked.set(path, info);
+  }
+  return blocked;
+}
+
+/**
  * Row 011-328: the answer's narrow run with its selection, its current
  * files and its not-run files with their reasons as the request's record
  * has them; the answer's own without a record. The record holds the
@@ -207,7 +236,8 @@ function recordedNarrow(narrow: NarrowRun, covered: CoveredFiles | null): Narrow
  * The answer's lines (019 D6): what the paths select of the group and when
  * it runs; the group's other files they reach, which still wait for its
  * moment or `squeal run <group>`; other groups' selections, each with its
- * narrow run; and the paths that select nothing.
+ * narrow run; and the paths that select nothing. Row 005-156: a path of
+ * `blocked` names its container project and why its files are not listed.
  */
 export function narrowText(
   group: ResolvedGroup,
@@ -215,6 +245,7 @@ export function narrowText(
   narrow: NarrowRun,
   command: string,
   orCi = false,
+  blocked: ReadonlyMap<string, BlockedContainer> = new Map(),
 ): string {
   const { name } = group;
   const selected = narrow.selected.length;
@@ -253,13 +284,30 @@ export function narrowText(
       `Group ${other.group} has ${plural(other.files, "test file")} these paths select: \`${command} run ${other.group} ${other.paths.join(" ")}\` runs ${them}.`,
     );
   }
-  if (narrow.unmatched.length > 0) {
-    const n = narrow.unmatched.length;
-    lines.push(
-      `${narrow.unmatched.join(", ")} ${n === 1 ? "selects" : "select"} no test file of any group.`,
-    );
-  }
+  lines.push(...unmatchedLines(narrow.unmatched, blocked, command));
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * The paths that select nothing; row 005-156: those of a container project
+ * whose target lists no file yet name it, never "no test file of any group".
+ */
+function unmatchedLines(
+  unmatched: readonly RelativePath[],
+  blocked: ReadonlyMap<string, BlockedContainer>,
+  command: string,
+): string[] {
+  const none = unmatched.filter((path) => !blocked.has(path));
+  const n = none.length;
+  return [
+    ...(n === 0
+      ? []
+      : [`${none.join(", ")} ${n === 1 ? "selects" : "select"} no test file of any group.`]),
+    ...unmatched.flatMap((path) => {
+      const info = blocked.get(path);
+      return info === undefined ? [] : [`${path} ${blockedContainerNote(info, command)}.`];
+    }),
+  ];
 }
 
 /**

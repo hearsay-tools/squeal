@@ -4,6 +4,7 @@ import { loadPolicy, POLICY_FILE } from "../../core/daemon/policy.js";
 import { isRecord } from "../../core/fs/json.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import { type CodexHookTrust, readCodexTrust } from "../codex/trust.js";
+import { containerProjects } from "../container-blocked.js";
 import type { SeededProject } from "../node-test-seed.js";
 import { PLUGIN_ID } from "../plugin-id.js";
 import { BLOCK_VERSION, instructionFiles } from "./block.js";
@@ -267,6 +268,14 @@ export interface Warmup {
   readonly paths?: number;
   /** Of `testFiles`, those a warm-up would run: without a current result here. Never negative. */
   readonly withoutCurrentResult: number;
+  /**
+   * Row 005-156: with `source` `store`, the tracked files of container projects
+   * the daemon has not listed (their target not allowed or not listed yet,
+   * spec 027 D4.2), not in `testFiles`. Absent when there is none.
+   */
+  readonly unlistedContainerFiles?: number;
+  /** Row 005-156: the container targets of those files, sorted. Absent with them. */
+  readonly unlistedContainers?: readonly string[];
 }
 
 export interface PlanOptions {
@@ -354,7 +363,13 @@ export async function readPlan(
     excluded: { vitest: policy.vitest.exclude },
     codexTrust: await codexTrust(root, harnesses, options),
     codexRuntime,
-    warmup: warmupOf(facts, runners, [...projects, ...pytest], jest.paths),
+    warmup: warmupOf(
+      facts,
+      runners,
+      [...projects, ...pytest],
+      jest.paths,
+      containerProjects(policy).map((c) => c.project),
+    ),
     lint: detectLint(root, facts.tracked, policy),
     checks: policy.checks.map((group) => ({
       name: group.name,

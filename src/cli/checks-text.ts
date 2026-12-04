@@ -45,6 +45,12 @@ export interface ContainerReadiness {
   readonly notAllowed: readonly string[];
   /** The user's `containers.json`. */
   readonly settingsPath: string;
+  /**
+   * Row 005-156: the container projects with no listed file: their target is
+   * not allowed, or, with a store, the daemon's listing holds none of their
+   * files. Absent when there is none.
+   */
+  readonly unlistedProjects?: readonly string[];
 }
 
 /**
@@ -77,9 +83,12 @@ export function checksText(
   notCovered: string,
   facts: MachineFacts = {},
 ): string {
+  const unlisted = unlistedOwners(groups, policy, facts.containers?.unlistedProjects ?? []);
   const blocks = groups.flatMap((group) => {
     const shown = group.index !== null || defaultShown(group, policy, store);
-    return shown ? [groupBlock(group, policy, store, command, facts)] : [];
+    const block = () =>
+      groupBlock(group, policy, store, command, facts, unlisted.get(group.name) ?? []);
+    return shown ? [block()] : [];
   });
   const lint = defaultLintBlock(policy, command, facts);
   if (lint !== null) blocks.push(lint);
@@ -130,14 +139,18 @@ function groupBlock(
   store: StoreView | null,
   command: string,
   facts: MachineFacts,
+  unlisted: readonly string[],
 ): string {
   const results = store?.results.get(group.name);
   const off = never(group, policy);
+  // Row 005-156: container projects whose files the count cannot hold yet.
+  const excluding =
+    unlisted.length === 0 ? "" : ` (excluding unlisted container projects: ${unlisted.join(", ")})`;
   const lines = [
     group.name,
     ...(group.description === undefined ? [] : [`  Description: ${group.description}`]),
     `  Selects: ${selects(group, policy, facts)}`,
-    ...(results === undefined ? [] : [`  Test files now: ${results.files}`]),
+    ...(results === undefined ? [] : [`  Test files now: ${results.files}${excluding}`]),
     `  Runs: ${off === null ? runs(group, command) : `never: ${off}`}`,
     ...(group.after.length === 0 ? [] : [`  Starts after: ${group.after.join(", ")}`]),
     ...(off === null ? [`  Run it now: \`${command} run ${group.name} --wait 60000\``] : []),
@@ -147,6 +160,49 @@ function groupBlock(
       : [`  Last result${revisionText(store)}: ${resultText(results)}`]),
   ];
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Row 005-156: the unlisted container `projects` each test check would own,
+ * by check name. A check of their runner owns them, of their project or of
+ * every one; one marked slow, when it names the project. In `groups`' order
+ * a check that owns a whole project ends the search, as the first check
+ * that selects a file owns it (`groupView`); `tests` owns what no check
+ * above it owns whole.
+ */
+function unlistedOwners(
+  groups: readonly ResolvedGroup[],
+  policy: Policy,
+  projects: readonly string[],
+): ReadonlyMap<string, readonly string[]> {
+  const owners = new Map<string, string[]>();
+  for (const name of projects) {
+    const runner = policy.pytest.some((p) => p.name === name) ? "pytest" : "nodeTest";
+    for (const group of groups) {
+      const owns = ownership(group, runner, name);
+      if (owns === "none") continue;
+      owners.set(group.name, [...(owners.get(group.name) ?? []), name]);
+      if (owns === "whole") break;
+    }
+  }
+  return owners;
+}
+
+function ownership(
+  group: ResolvedGroup,
+  runner: ConfigKey,
+  project: string,
+): "whole" | "part" | "none" {
+  const { select } = group;
+  if (select.kind === "lint") return "none";
+  if (select.kind === "tests") {
+    if (select.runner !== runner || (select.project !== null && select.project !== project)) {
+      return "none";
+    }
+    return select.tests === null ? "whole" : "part";
+  }
+  if (!select.slow) return "whole";
+  return select.projects.some((p) => p.runner === runner && p.name === project) ? "whole" : "none";
 }
 
 /**

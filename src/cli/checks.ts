@@ -15,6 +15,7 @@ import type { Store } from "../core/types/store.js";
 import { notCovered } from "../harness/shared/not-covered.js";
 import { runnerCoverage } from "../runners/descriptions.js";
 import { type CheckResults, checksText, type MachineFacts, type StoreView } from "./checks-text.js";
+import { containerProjects } from "./container-blocked.js";
 import { worktreeRoot } from "./daemon-access.js";
 import type { CliIo } from "./main.js";
 import { detectLint } from "./setup/lint.js";
@@ -37,13 +38,17 @@ export function checksCommand(args: readonly string[], io: CliIo): number {
   const policy = readPolicy(root);
   const view = groupView(policy);
   const read = withStatusStore(root, { busyRetryMs: CLI_READ_RETRY_MS }, ({ store }) =>
-    readTransaction(store, () => storeView(store, root, view)),
+    readTransaction(store, () => ({
+      view: storeView(store, root, view),
+      listed: listedProjects(store, root),
+    })),
   );
-  const store = read === null || "available" in read ? null : read;
+  const found = read === null || "available" in read ? null : read;
+  const store = found?.view ?? null;
   // What Squeal does not run, for this repository's runners.
   const left = notCovered(runnerCoverage(policy, root));
   const env = io.env ?? process.env;
-  const facts = machineFacts(policy, root, env);
+  const facts = machineFacts(policy, root, env, store === null ? null : (found?.listed ?? null));
   io.stdout(checksText(policy, view.groups, store, statusCommand(env), left, facts));
   return 0;
 }
@@ -51,9 +56,16 @@ export function checksCommand(args: readonly string[], io: CliIo): number {
 /**
  * Row 005-153: the configured lint tools installed in the worktree, and the
  * declared container targets this machine allows. File reads only: no
- * linter is loaded and `docker` never starts.
+ * linter is loaded and `docker` never starts. Row 005-156: with `listed`,
+ * the projects the store lists files of, the container projects it lists
+ * none of are unlisted too.
  */
-function machineFacts(policy: Policy, root: AbsolutePath, env: NodeJS.ProcessEnv): MachineFacts {
+function machineFacts(
+  policy: Policy,
+  root: AbsolutePath,
+  env: NodeJS.ProcessEnv,
+  listed: ReadonlySet<string> | null,
+): MachineFacts {
   const installedLint = new Set(
     detectLint(root, [], policy)
       .detected.filter((linter) => linter.installed)
@@ -62,12 +74,24 @@ function machineFacts(policy: Policy, root: AbsolutePath, env: NodeJS.ProcessEnv
   const targets = Object.keys(policy.containers);
   if (targets.length === 0) return { installedLint };
   const allowed = targets.filter((target) => consentFor(root, target, env) !== null);
+  const notAllowed = targets.filter((target) => !allowed.includes(target));
+  const unlisted = containerProjects(policy)
+    .map((c) => c.project)
+    .filter((p) => notAllowed.includes(p.container) || (listed !== null && !listed.has(p.name)))
+    .map((p) => p.name);
   const containers = {
     allowed,
-    notAllowed: targets.filter((target) => !allowed.includes(target)),
+    notAllowed,
     settingsPath: containerConsentPath(env),
+    ...(unlisted.length === 0 ? {} : { unlistedProjects: unlisted }),
   };
   return { installedLint, containers };
+}
+
+/** Row 005-156: the projects the daemon's last listing holds a test file of. */
+function listedProjects(store: Store, root: AbsolutePath): ReadonlySet<string> {
+  const rows = store.testFileKeys.list(worktreeIdFor(root));
+  return new Set(rows.map((row) => row.testFile.project));
 }
 
 /** Each test check's files in the daemon's last listing and their last results. */

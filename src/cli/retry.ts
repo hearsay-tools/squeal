@@ -100,6 +100,7 @@ export async function retryCommand(
   const { store } = opened;
   const worktreeId = worktreeIdFor(root);
   const cwd = io.cwd ?? process.cwd();
+  const env = io.env ?? process.env;
   const load = (internal.hostLoad ?? hostLoad)();
   const deadline = (Date.now() + boundMs) as EpochMs;
   const write = <T>(fn: () => T) => opened.write(fn, deadline);
@@ -114,7 +115,10 @@ export async function retryCommand(
       const where = { root, worktreeId, shown, write };
       const answer: Answer =
         row === undefined || row.key === null
-          ? { ok: false, ...notKeyed(store, { root, worktreeId, rel, shown, given: path }, keys) }
+          ? {
+              ok: false,
+              ...notKeyed(store, { root, worktreeId, rel, shown, given: path, env }, keys),
+            }
           : parsed.kind === "cancel"
             ? await cancelLine(store, row, where)
             : await askLine(store, row, where, parsed.reason, sessionOf(io), load);

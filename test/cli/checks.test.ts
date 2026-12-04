@@ -35,7 +35,10 @@ const CHECKS = [
 ];
 
 /** A repository with `config` as squeal.config.json; with `files`, a store listing them. */
-function repo(config: object, files: readonly [string, "pass" | "fail" | "stale"][] = []) {
+function repo(
+  config: object,
+  files: readonly [string, "pass" | "fail" | "stale", project?: string][] = [],
+) {
   const r = fakeRepo();
   writeFileSync(join(r.main, "squeal.config.json"), JSON.stringify(config));
   if (files.length > 0) {
@@ -44,8 +47,8 @@ function repo(config: object, files: readonly [string, "pass" | "fail" | "stale"
     const root = { id, root: r.main, commonDir: r.commonDir, isMain: true, registeredAt: 1 };
     store.worktrees.upsert({ ...root, daemon: null });
     appendRevisions(store, id, 4, { head: null, dirty: false });
-    for (const [path, outcome] of files) {
-      const testFile = { project: "", path: path as never };
+    for (const [path, outcome, project = ""] of files) {
+      const testFile = { project: project as never, path: path as never };
       const key = `key-${path}` as CheckKey;
       const row = { worktreeId: id, testFile, key, revision: 4 as RevisionNumber, pending: null };
       store.testFileKeys.upsertMany([row]);
@@ -525,6 +528,65 @@ describe("squeal checks (row 005-126)", () => {
         "\nContainers: backend, workers allowed; Squeal never builds or pulls their images.\n",
       );
       expect(run(repo({ checks: CHECKS })).stdout).not.toContain("Containers:");
+    });
+
+    // Row 005-156: the count holds the daemon's listing only; a container project it lists no
+    // file of is named beside it, so 1 file never reads as the whole check.
+    const WORKERS = {
+      name: "workers-py",
+      cwd: "workers",
+      include: ["tests/**/test_*.py"],
+      container: "workers",
+    };
+    const BACKEND = {
+      name: "backend-py",
+      cwd: "api",
+      include: ["test_*.py"],
+      container: "backend",
+    };
+    const WITH_PROJECTS = { ...CONTAINERS, pytest: [BACKEND, WORKERS] };
+
+    it("annotates the tests check's count with each unlisted container project", () => {
+      const root = repo(WITH_PROJECTS, [["src/a.test.ts", "pass"]]);
+      const { env } = consent(root, { enabled: true, targets: ["workers"] });
+      const { stdout } = run(root, [], env);
+      // backend is not allowed; workers is allowed but the store lists none of its files.
+      expect(stdout).toContain(
+        "  Test files now: 1 (excluding unlisted container projects: backend-py, workers-py)\n",
+      );
+    });
+
+    it("annotates only the check that owns the unlisted project", () => {
+      const config = {
+        ...CONTAINERS,
+        pytest: [WORKERS],
+        checks: [{ name: "py", runner: "pytest", at: "edit" }, ...CHECKS.slice(0, 1)],
+      };
+      const root = repo(config, [["test/unit/a.test.ts", "pass"]]);
+      const { stdout } = run(root, [], consent(root, null).env);
+      expect(stdout).toContain(
+        "py\n  Selects: pytest test files\n  Test files now: 0 (excluding unlisted container projects: workers-py)\n",
+      );
+      expect(stdout).toContain(
+        "unit\n  Selects: Vitest test files matching test/unit/**\n  Test files now: 1\n",
+      );
+    });
+
+    it("keeps the count bare when every container project has listed files", () => {
+      // The store lists a file of project workers-py, whose target this machine allows.
+      const root = repo({ ...CONTAINERS, pytest: [WORKERS] }, [
+        ["src/a.test.ts", "pass"],
+        ["workers/tests/test_a.py", "pass", "workers-py"],
+      ]);
+      const { env } = consent(root, { enabled: true, targets: "all" });
+      const { stdout } = run(root, [], env);
+      expect(stdout).toContain("  Test files now: 2\n");
+      expect(stdout).not.toContain("excluding unlisted");
+    });
+
+    it("keeps the count bare without container projects", () => {
+      const root = repo(CONTAINERS, [["src/a.test.ts", "pass"]]);
+      expect(run(root, [], consent(root, null).env).stdout).toContain("  Test files now: 1\n");
     });
   });
 });

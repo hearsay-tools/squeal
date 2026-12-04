@@ -1,4 +1,5 @@
 import { vitestBelowRootReason } from "../../core/daemon/runner.js";
+import { plural } from "../../core/text.js";
 import { ANTIGRAVITY_DISABLED } from "../antigravity/install.js";
 import { codexRuntimeLine } from "./codex-runtime.js";
 import { excludeKeys } from "./exclude.js";
@@ -244,7 +245,13 @@ function warmupLine(warmup: Warmup): string {
       : warmup.source === "vitest"
         ? " (listed by Vitest; no daemon has run them here)"
         : " (estimated: no daemon has listed them)";
-  return `Warm-up: runs all ${warmup.testFiles} test files${paths}, ${warmup.withoutCurrentResult} without a current result${estimated}`;
+  // Row 005-156: container projects' files the daemon has not listed are not among them.
+  const targets = warmup.unlistedContainers ?? [];
+  const unlisted =
+    (warmup.unlistedContainerFiles ?? 0) > 0
+      ? `; plus ${plural(warmup.unlistedContainerFiles ?? 0, "test file")} in unlisted container ${targets.length === 1 ? "target" : "targets"} (${targets.join(", ")})`
+      : "";
+  return `Warm-up: runs all ${warmup.testFiles} test files${paths}, ${warmup.withoutCurrentResult} without a current result${estimated}${unlisted}`;
 }
 
 function trustText(trust: CodexTrust): string {

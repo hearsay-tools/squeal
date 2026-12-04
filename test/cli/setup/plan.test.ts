@@ -4,9 +4,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../../../src/cli/main.js";
 import { blockText } from "../../../src/cli/setup/block.js";
 import { buildPlan, type SetupPlan } from "../../../src/cli/setup/plan.js";
-import type { AbsolutePath } from "../../../src/core/types/common.js";
+import { worktreeIdFor } from "../../../src/core/fs/git-layout.js";
+import type { AbsolutePath, RevisionNumber } from "../../../src/core/types/common.js";
+import type { CheckKey } from "../../../src/core/types/keys.js";
 import { git, initRepo } from "../../hash/git-repo.js";
 import { installJest } from "../../helpers/jest-env.js";
+import { open } from "../../store/helpers.js";
 import {
   capture,
   cleanupFixtures,
@@ -471,6 +474,91 @@ describe("row 005-152: installed linters and container readiness in the plan", (
     const { io, out } = capture(root);
     expect(await main(["setup", "--plan"], io)).toBe(0);
     expect(out.stdout).not.toContain("Containers:");
+  });
+});
+
+// Row 005-156: a daemon's listing holds no file of a container project whose target is not
+// allowed (spec 027 D4.2); the warm-up names those tracked files beside its count.
+describe("row 005-156: unlisted container files in the warm-up", () => {
+  const PY = "def test_a():\n    assert True\n";
+  const CONFIG = {
+    containers: { workers: { image: "saas/workers" }, api: { image: "saas/api" } },
+    pytest: [
+      { name: "workers", cwd: "workers", include: ["tests/**/test_*.py"], container: "workers" },
+      { name: "api", cwd: "api", include: ["test_*.py"], container: "api" },
+    ],
+  };
+  const FILES = {
+    "squeal.config.json": json(CONFIG),
+    "workers/tests/test_a.py": PY,
+    "workers/tests/test_b.py": PY,
+    "api/test_c.py": PY,
+  };
+
+  /** Lists `files` in the store as a daemon would, each of `project` ("" Vitest). */
+  function listed(root: string, files: readonly [string, string][]) {
+    const store = open(join(root, ".git"));
+    const id = worktreeIdFor(root as AbsolutePath);
+    store.testFileKeys.upsertMany(
+      files.map(([path, project]) => ({
+        worktreeId: id,
+        testFile: { project: project as never, path: path as never },
+        key: `key-${path}` as CheckKey,
+        revision: 1 as RevisionNumber,
+        pending: null,
+      })),
+    );
+    store.close();
+  }
+
+  it("counts the tracked files of container projects the store lists none of", async () => {
+    const root = squealShaped(FILES);
+    listed(root, [["test/cli/main.test.ts", ""]]);
+    const plan = await planJson(root);
+    expect(plan.warmup).toMatchObject({
+      source: "store",
+      testFiles: 1,
+      unlistedContainerFiles: 3,
+      unlistedContainers: ["api", "workers"],
+    });
+    const { io, out } = capture(root);
+    expect(await main(["setup", "--plan"], io)).toBe(0);
+    expect(out.stdout).toMatch(
+      /\nWarm-up: runs all 1 test files, [^\n]*; plus 3 test files in unlisted container targets \(api, workers\)\n/,
+    );
+  });
+
+  it("names one target and leaves out the files the store lists", async () => {
+    const root = squealShaped(FILES);
+    listed(root, [
+      ["test/cli/main.test.ts", ""],
+      ["api/test_c.py", "api"],
+    ]);
+    const plan = await planJson(root);
+    expect(plan.warmup).toMatchObject({
+      testFiles: 2,
+      unlistedContainerFiles: 2,
+      unlistedContainers: ["workers"],
+    });
+    const { io, out } = capture(root);
+    expect(await main(["setup", "--plan"], io)).toBe(0);
+    expect(out.stdout).toContain("; plus 2 test files in unlisted container target (workers)\n");
+  });
+
+  it("adds nothing once the store lists every container file", async () => {
+    const root = squealShaped(FILES);
+    listed(root, [
+      ["workers/tests/test_a.py", "workers"],
+      ["workers/tests/test_b.py", "workers"],
+      ["api/test_c.py", "api"],
+    ]);
+    const plan = await planJson(root);
+    expect(plan.warmup.source).toBe("store");
+    expect(plan.warmup).not.toHaveProperty("unlistedContainerFiles");
+    expect(plan.warmup).not.toHaveProperty("unlistedContainers");
+    const { io, out } = capture(root);
+    expect(await main(["setup", "--plan"], io)).toBe(0);
+    expect(out.stdout).not.toContain("unlisted container");
   });
 });
 
