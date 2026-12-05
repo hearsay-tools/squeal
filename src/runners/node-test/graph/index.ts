@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import type { AbsolutePath, RelativePath } from "../../../core/types/common.js";
-import type { InvalidatedPath, RunnerPackages } from "../../../core/types/runner.js";
+import type { FileImports, InvalidatedPath, RunnerPackages } from "../../../core/types/runner.js";
 import {
   type AffectedPaths,
   Graph,
@@ -38,6 +38,12 @@ export interface NodeTestGraphOptions {
 export interface NodeTestGraph {
   /** D3's closure of one listed test file; throws for a file not listed. */
   closure(testFile: RelativePath): TestFileClosure;
+  /**
+   * Row 011-490 (spec 015 D11): the walk of one listed test file's static
+   * closure, each parsed module with its direct worktree imports; throws for
+   * a file not listed.
+   */
+  imports(testFile: RelativePath): FileImports[];
   /** The closure of every `--import` and `--require` preload, for the environment hash. */
   preloads(): StaticClosure;
   /**
@@ -89,6 +95,7 @@ export async function createNodeTestGraph(options: NodeTestGraphOptions): Promis
   ];
   return {
     closure: (testFile) => graph.closure(testFile),
+    imports: (testFile) => graph.imports(testFile),
     preloads: () => graph.preloads(),
     packages: (testFile) => graph.packages(testFile),
     environmentPackages: () => graph.environmentPackages(),

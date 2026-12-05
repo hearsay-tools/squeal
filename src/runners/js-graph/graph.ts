@@ -1,6 +1,11 @@
 import { basename, join, relative, sep } from "node:path";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
-import type { InvalidatedPath, PackageImport, RunnerPackages } from "../../core/types/runner.js";
+import type {
+  FileImports,
+  InvalidatedPath,
+  PackageImport,
+  RunnerPackages,
+} from "../../core/types/runner.js";
 import { ClosureIndex } from "./closures.js";
 import type { LoaderChain } from "./loader-chain.js";
 import { ModuleTable } from "./modules.js";
@@ -109,6 +114,34 @@ export class Graph {
       throw new Error(`node-test graph: ${testFile} is not a test file of this project`);
     }
     return { testFile, ...this.present(index, bits, []) };
+  }
+
+  /**
+   * Row 011-490 (spec 015 D11): the walk of a test file's static closure, as
+   * a closure's `imports` gives it: each module it parsed, with the sha1 of
+   * the bytes read, and the worktree modules it imports. A leaf (JSON, a
+   * file it could not read) has no entry of its own; its importer names it.
+   */
+  imports(testFile: RelativePath): FileImports[] {
+    const index = this.current();
+    const bits = index.test(this.abs(testFile));
+    if (bits === undefined) {
+      throw new Error(`node-test graph: ${testFile} is not a test file of this project`);
+    }
+    const out: FileImports[] = [];
+    index.each(bits, (path) => {
+      const node = this.table.node(path);
+      const sha1 = this.table.sha1(path);
+      if (node === undefined || sha1 === undefined) return;
+      const statics = [...node.deps].filter((dep) => !node.dynamic.has(dep));
+      out.push({
+        path: this.rel(path),
+        sha1,
+        static: this.sorted(statics),
+        dynamic: this.sorted(node.dynamic),
+      });
+    });
+    return out;
   }
 
   preloads(): StaticClosure {
