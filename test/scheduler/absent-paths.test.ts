@@ -13,7 +13,8 @@ import { claimRepo, fileName, type Side, side } from "./claims-fixture.js";
  * file that reads it names that module in every worktree's closure of the
  * file. A path with no file enters no key, so a worktree at equal content
  * keys the file as the worktree that ran it did, and its start finds that
- * worktree's pass. Adding the module still re-keys the file: through the
+ * worktree's pass; since row 011-487 after walking it, as the list names a
+ * path absent here that no stored walk proves. Adding the module still re-keys the file: through the
  * reverse index where the closure names it, and through C3's add rule, which
  * re-resolves the closures of a directory's importers, where it does not.
  */
@@ -76,9 +77,11 @@ describe("a path only another branch has (011-158)", SLOW, () => {
     expect(b.runner.runs).toEqual([]);
     expect(b.keyOf(F0)).toBe(key);
     expect(b.passing()).toBe(1);
-    expect(bResolved()).toBe(0);
+    // Row 011-487: the shared list names src/focus.ts, absent here, and this runner stores no walk
+    // to prove it, so the start walks F0; its own walk keys it alike.
+    expect(bResolved()).toBe(1);
 
-    // Added where the closure names it: the reverse index re-keys F0, and it runs.
+    // Added here, where its own walk lists no src/focus.ts now: F0 is re-keyed, and it runs.
     add(second);
     await b.batch(FOCUS);
     await b.quiet();
