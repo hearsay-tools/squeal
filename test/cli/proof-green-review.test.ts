@@ -16,8 +16,9 @@ import { inProcessCommitDaemons } from "./status-at-real-daemon.js";
  * Review 0.1.597 (row 023-42, spec 023 D4.9, D5.2, D7.6), on the
  * reviewer's probes. B1: a folder the test lists is no blob, and its key
  * hashes the tracked names only, so a stored pass from a caller whose
- * listing holds an ignored name must not stand for the commit's: the
- * green side reads `needs test/fixtures/`. B2: a proof D5.2 stops runs
+ * listing holds an ignored name must not stand for the commit's. Row
+ * 023-108 (gh-282): the commit worktree lists the one name the commit
+ * tracks, so the commit daemon runs the file there, and it fails. B2: a proof D5.2 stops runs
  * nothing, so the persistent commit daemon is asked for no green run: the
  * test's side effect never appears in its worktree. B3: every git read on
  * the green path ends by the proof's `--timeout`: the commit's allowlist
@@ -111,10 +112,11 @@ describe("review 0.1.597: the proof's green side on the commit daemon", SLOW, ()
       daemons: kit.daemons,
     };
     const result = await prove(f, { files: [TEST.path], base: a, case: "source" }, options);
-    expect(result.code, result.why).toBe(3);
-    expect(result.files[0], result.why).toMatchObject({ verdict: "not comparable" });
-    expect(result.out).toContain("needs test/fixtures/");
-    expect(result.files[0]?.green).not.toMatchObject({ end: "pass" });
+    expect(result.code, result.why).toBe(1);
+    expect(result.files[0], result.why).toMatchObject({
+      verdict: "not green",
+      green: { end: "fail", from: "run", runs: 1 },
+    });
     await kit.stop();
     clean(f);
   });
