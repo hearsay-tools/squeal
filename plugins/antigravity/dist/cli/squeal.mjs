@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.755";
+  if (true) return "0.1.756";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -14234,14 +14234,21 @@ function prepareSocketDir(socketPath, env = process.env, uid = currentUid()) {
   preparePrivateDir(dir2, uid);
 }
 function preparePrivateDir(dir2, uid = currentUid(), role = "socket directory") {
-  mkdirSync2(dirname9(dir2), { recursive: true });
+  mkdirSync2(dirname9(dir2), { recursive: true, mode: 448 });
   try {
     mkdirSync2(dir2, { mode: 448 });
     chmodSync(dir2, 448);
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
+    if (repairablePrivateDir(lstatSync3(dir2), uid, currentGid())) chmodSync(dir2, 448);
   }
   checkPrivateDir(dir2, uid, role);
+}
+function repairablePrivateDir(stat11, uid, gid) {
+  if (!stat11.isDirectory() || stat11.uid !== uid) return false;
+  const mode = stat11.mode & 511;
+  if ((mode & 63) === 0 || (mode & 2) !== 0) return false;
+  return (mode & 16) === 0 || stat11.gid === gid;
 }
 function checkPrivateDir(dir2, uid, role = "socket directory") {
   const stat11 = lstatSync3(dir2);
@@ -14265,6 +14272,9 @@ function xdgRuntimeDir(env) {
 }
 function currentUid() {
   return process.getuid?.() ?? 0;
+}
+function currentGid() {
+  return process.getgid?.() ?? 0;
 }
 var MAX_SOCKET_PATH_BYTES, SOCKET_NAME;
 var init_paths4 = __esm({
