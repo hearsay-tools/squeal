@@ -194,6 +194,34 @@ describe("past the cap, a source path's direct importers are still promoted (011
   });
 });
 
+/*
+ * Row 011-491 (gh-353, `research/issue-353-recurrence.md` "What fits the
+ * approved scope" 2): past the cap, a direct importer that already has a
+ * current result takes no place under `DIRECT_PROMOTE_CAP`, so the readers
+ * still without one all move up.
+ */
+describe("past the cap, only direct importers without a current result count (011-491)", () => {
+  it("60 direct importers, 55 current and 5 queued: all 5 promoted", async () => {
+    const current = files("c", 55);
+    const queued = files("q", 5);
+    const { repo, store } = repoWith(queued, current);
+    const direct = [...current, ...queued];
+    storeWalks(store, repo.mainId, new Map(direct.map((p) => [p, SOURCE])), new Map());
+    const sent: Sent[] = [];
+
+    await waitForNamed(
+      repo.main as AbsolutePath,
+      [SOURCE],
+      options(new Map([[SOURCE, direct]]), sent),
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.files.sort()).toEqual([...queued].sort());
+    expect(sent[0]?.wakeCatchUp).toBe(true);
+    expect(sent[0]?.selected).toBe(60);
+  });
+});
+
 describe("at the deadline, the files the cap left out say they were not moved up (011-445)", () => {
   async function capped() {
     const direct = files("d", 3);

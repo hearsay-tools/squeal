@@ -1,10 +1,12 @@
 import { testFileId } from "../../core/keys/reverse-index.js";
+import { classOf } from "../../core/state/file-class.js";
 import type { NamedFile } from "../../core/status/standing.js";
 import { plural, testFileText } from "../../core/text.js";
 import type { RelativePath, WorktreeId } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { Store } from "../../core/types/store.js";
 import type { TestFileKeyRecord } from "../../core/types/store-records.js";
+import type { Reading } from "../../core/types/verdict.js";
 import type { StoredWalks } from "../stored-walks.js";
 
 /*
@@ -25,6 +27,12 @@ export interface PromotedWaitFiles {
   readonly limit: number;
   /** Row 011-446: past the cap, how many of `files` are direct importers of a named source path. */
   readonly direct: number;
+}
+
+/** Row 011-491: the `testFileId`s of `reading`'s files that hold a current result. */
+export function currentIds(reading: Reading): Set<string> {
+  const current = reading.files.filter((file) => classOf(file.row, file.checks) === "current");
+  return new Set(current.map((file) => file.id));
 }
 
 /** Row 011-446: a source path's direct importers, the test files whose own imports name it. */
