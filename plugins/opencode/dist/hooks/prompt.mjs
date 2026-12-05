@@ -13194,7 +13194,9 @@ CREATE TABLE ${LIST_WALKS_TABLE} (
   project TEXT NOT NULL,
   path TEXT NOT NULL,
   key TEXT NOT NULL,
-  list_hash TEXT NOT NULL,
+  walk_hash TEXT NOT NULL,
+  list_updated_at INTEGER NOT NULL,
+  list_updated_by TEXT NOT NULL,
   recorded_at INTEGER NOT NULL,
   PRIMARY KEY (project, path)
 ) STRICT, WITHOUT ROWID;
