@@ -1,0 +1,7 @@
+2026-12-05T11:07:32.019Z [1965267] squeal daemon: dormant listing: 2285 test files in 1209 ms
+2026-12-05T11:07:44.337Z [1965267] squeal daemon: CI results: imported 39553 results from CI run 47440609716 on hearsay-tools/squawk at cbeda929
+2026-12-05T11:07:51.480Z [1965267] squeal daemon: CI results: keyed 2092 files with the import's observed entries, 1968 current
+2026-12-05T11:07:53.328Z [1965267] squeal daemon: CI results: re-keyed 0 of 3 files whose list changed here, from the export at cbeda929
+2026-12-05T11:08:42.280Z [1973361] squeal daemon: dormant listing: 2285 test files in 1493 ms
+2026-12-05T11:09:03.683Z [1973361] squeal daemon: CI results: re-keyed 0 of 3 files whose list changed here, from the export at cbeda929
+2026-12-05T11:07:07.815Z [1957308] squeal daemon: CI results: could not list refs/squeal on origin ('/nonexistent-proof/hearsay-tools/squawk.git' does not appear to be a git repository); tests run here as before

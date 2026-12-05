@@ -1,0 +1,167 @@
+Revision: 0
+Known failures: 0; not current: 143 of 2285 test files (143 unknown); remote dormant (starts on first code edit or squeal run)
+Affected checks: 38513 passed (36371 tests, 2142 test files loaded), 0 running, 0 queued, 20 skipped (20 tests)
+Full-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)
+Remote: stack dormant: starts on first code edit or squeal run (local)
+browser: 121 test files; 121 not run at revision 0. Squeal has not queued them; `squeal run browser --wait 60000` runs them now and waits for their results.
+Outstanding:
+  22 test files never run at their inputs, nothing queued them (the baseline is lookup-only): root:test:unit: .github/scripts/auto-merge-gates.test.cjs, root:test:unit: .github/scripts/merge-queue.workflow.test.cjs, root:test:unit: .github/scripts/no-compat-policy.test.cjs and 19 more; `squeal retry <test file>...` runs each once, `squeal run --all --wait` runs all 143 test files not current here
+Complexity: 5 functions over 20; squeal code lists them.
+Lint: linting, 1456 of 4546 files.
+
+Worktree: $TMPDIR/proof/a (HEAD cbeda92, dirty state not known: no revision recorded yet)
+Daemon: running, last heartbeat 4 s ago
+Inherited from other worktrees: none
+Imported: 2142 of 2259 test files current from CI run 47440609716 on hearsay-tools/squawk at cbeda929 (38533 current results)
+  Not current: 3 closure list differs, 114 no local key yet
+  Imported files have no coverage record until they run here
+Test files without checks: 0 pending, 143 unknown
+Test files without a result: 143 (nothing current at their inputs, none queued)
+  e2e: packages/web/e2e/activity.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/agent-browser-tabs.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/agents-dock.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/agents-settings-mobile.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/artifact-project-links.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/assistant-line-breaks.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/assistant-reply-copy.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/automations-absent.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/automations-disabled.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/automations-github.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/automations.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/chat-code-fence.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/command-palette.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/commit-list.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/completion-controls.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/completion-strip.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/composer-defaults.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/composer.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/create-project.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  e2e: packages/web/e2e/diff-scroll.e2e.ts: no result: no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked
+  and 123 more test files
+Runtime files: pending policy; classification is unverified
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/activity.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/agent-browser-tabs.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/agents-dock.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/agents-settings-mobile.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/artifact-project-links.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/assistant-line-breaks.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/assistant-reply-copy.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/automations-absent.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/automations-disabled.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/automations-github.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/automations.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/chat-code-fence.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/command-palette.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/commit-list.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/completion-controls.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/completion-strip.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/composer-defaults.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/composer.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/create-project.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/diff-scroll.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/empty-states.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/files-publication-link.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/fixture-home-isolation.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/git-sidebar.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/github-core.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/github-layout.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/github-paging.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/github-pr-review.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/github-sidebar.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/github-states.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/good-css.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/home-recovery.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/html-report-cards.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/html-report-reader.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/index-workload.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/ios-sweep.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/issue-linked-tasks.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/live-preview.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/markdown-preview.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/mobile-projects.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/mobile-tab-bar.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/mobile-task-controls.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/multi-host-all-tasks.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/multi-host-cockpit.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/multi-host-run-on.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/multi-host-search-signals.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/new-task-hierarchy.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/new-task-picker-layout.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/new-task.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/no-boot-project.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/page-headings.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/page-shell.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/peer-conversation.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/pending-question.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/phone-ask-card.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/phone-composer.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/plan-mode.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/preview-agent-cdp.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/preview-density.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/preview-graphics.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/preview-leak-detection.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/progressive-history.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/project-order.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/project-rail.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/project-sidebar.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/question-tab.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/queued-stack.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/quick-list.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/remote-settings-admin.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/removed-project-root.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/repo-git-diff.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/repo-git.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/reports-webhooks-absent.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/reports-workload.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/reports.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/review-gate.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/run-header-ci-wait.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/screenshot-element.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/search-focus.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/selection-states.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/session-footer.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/settings-agent-config.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/settings-agent-defaults.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/settings-appearance.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/settings-monitoring.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/settings-resources.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/settings-session-context.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/settings-sidebar.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/settings-skills.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/settings-task-archiving.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/sidebar-ellipsis-click.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/sidebar-limits.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/sidebar-project-header.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/sidebar-reference-status.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/skill-search-ranking.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/smoke.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/stored-diff.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/supervised-task-activity.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/tab-coordination.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-changes.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-files.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-github-items.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-handoff.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-header-phone.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-list-virtualization.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-list-workload.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-pr-collection.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-side-pane.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-status-groups.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-tab-row-fold.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-thread-layout.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-thread-session.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-thread-transcript.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/task-views-layout.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/thread-scroll.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/tools-menu.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/touch-targets.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/worker-conversation.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/worker-relationships.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/workflows.e2e.ts]
+Runtime file conflict: .ai/qa/test-env.json (runner closure is unverified) [e2e:packages/web/e2e/worktree-setup.e2e.ts]
+Cached test results do not prove a runtime server is alive.
+Closure method: static imports plus declared inputs
+Store schema: 1
+Notes:
+  no revision recorded for this worktree yet

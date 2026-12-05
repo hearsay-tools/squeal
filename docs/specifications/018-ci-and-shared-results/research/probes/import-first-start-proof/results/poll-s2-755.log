@@ -1,0 +1,18 @@
+setup: test-env.json in A: yes
+load 11.86 on 16 CPUs at 11:03:10Z
+writer test_files rows: 2285
+load 7.34 on 16 CPUs at 11:04:13Z
+A first start 11:04:13
+  11:04:24 +10s current/remote/running/import/n 0/dormant/0//0
+  11:04:35 +21s current/remote/running/import/n 0/dormant/0/0{"sameKeyKept":0,"sameKeyNotAdopted":174,"environment":0,"closure":3,"observed":0,"content":1968,"keysPending":0,"noKey":114}/1
+  11:04:45 +31s current/remote/running/import/n 2256/dormant/0/2256{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":0}/1
+  11:04:56 +42s current/remote/running/import/n 2256/dormant/0/2256{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":0}/1
+  11:05:07 +53s current/remote/running/import/n 2256/dormant/0/2256{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":0}/1
+load 8.80 on 16 CPUs at 11:05:10Z
+A restart 11:05:10
+  11:05:21 +10s current/remote/running/import/n 2256/dormant/0/2256{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":0}/1
+  11:05:32 +21s current/remote/running/import/n 0/dormant/0/0{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":0,"observed":0,"content":0,"keysPending":0,"noKey":2259}/1
+  11:05:42 +31s current/remote/running/import/n 2256/dormant/0/2256{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":0}/1
+  11:05:52 +41s current/remote/running/import/n 2256/dormant/0/2256{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":0}/1
+  11:06:03 +52s current/remote/running/import/n 2256/dormant/0/2256{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":0}/1
+19

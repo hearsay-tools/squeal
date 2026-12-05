@@ -1,0 +1,19 @@
+setup: test-env.json in A: no
+load 5.41 on 16 CPUs at 11:06:17Z
+writer test_files rows: 2285
+load 7.02 on 16 CPUs at 11:07:29Z
+A first start 11:07:29
+  11:07:39 +10s current/remote/running/import/n 0/dormant/0//0
+  11:07:50 +21s current/remote/running/import/n 0/dormant/0/0{"sameKeyKept":0,"sameKeyNotAdopted":174,"environment":0,"closure":3,"observed":0,"content":1968,"keysPending":0,"noKey":114}/1
+  11:08:01 +32s current/remote/running/import/n 2142/dormant/0/2142{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":114}/1
+  11:08:11 +42s current/remote/running/import/n 2142/dormant/0/2142{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":114}/1
+  11:08:22 +53s current/remote/running/import/n 2142/dormant/0/2142{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":114}/1
+load 7.77 on 16 CPUs at 11:08:25Z
+A restart 11:08:25
+  11:08:37 +11s current/remote/running/import/n 2142/dormant/0/2142{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":114}/1
+  11:08:48 +22s current/remote/running/import/n 0/dormant/0/0{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":0,"observed":0,"content":0,"keysPending":0,"noKey":2259}/1
+  11:08:59 +33s current/remote/running/import/n 477/dormant/0/477{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":0,"observed":0,"content":0,"keysPending":0,"noKey":1782}/1
+  11:09:10 +44s current/remote/running/import/n 2142/dormant/0/2142{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":114}/1
+  11:09:20 +54s current/remote/running/import/n 2142/dormant/0/2142{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":114}/1
+  11:09:31 +65s current/remote/running/import/n 2142/dormant/0/2142{"sameKeyKept":0,"sameKeyNotAdopted":0,"environment":0,"closure":3,"observed":0,"content":0,"keysPending":0,"noKey":114}/1
+19

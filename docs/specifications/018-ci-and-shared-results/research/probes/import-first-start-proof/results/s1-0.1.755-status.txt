@@ -1,0 +1,11 @@
+Revision: 0
+Known failures: 0; not current: 143 of 2285 test files (143 unknown); remote dormant (starts on first code edit or squeal run)
+Affected checks: 38513 passed (36371 tests, 2142 test files loaded), 0 running, 0 queued, 20 skipped (20 tests)
+Full-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)
+Remote: stack dormant: starts on first code edit or squeal run (local)
+browser: 121 test files; 121 not run at revision 0. Squeal has not queued them; `squeal run browser --wait 60000` runs them now and waits for their results.
+Outstanding:
+  22 test files never run at their inputs, nothing queued them (the baseline is lookup-only): root:test:unit: .github/scripts/auto-merge-gates.test.cjs, root:test:unit: .github/scripts/merge-queue.workflow.test.cjs, root:test:unit: .github/scripts/no-compat-policy.test.cjs and 19 more; `squeal retry <test file>...` runs each once, `squeal run --all --wait` runs all 143 test files not current here
+Complexity: 5 functions over 20; squeal code lists them.
+Lint: linting, 1472 of 4546 files.
+More: `squeal status --full` adds the worktree and daemon, the 143 test files without a result one by one and 1 note
