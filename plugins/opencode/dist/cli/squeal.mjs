@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.759";
+  if (true) return "0.1.760";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -5227,7 +5227,13 @@ var init_policy = __esm({
       shared: { ref: null, lookAgain: { everySeconds: 30, forSeconds: 600 } },
       node: "project",
       requires: { commands: [] },
-      remote: { allowed: true, needsRepository: [], alwaysLocal: [], setup: null }
+      remote: {
+        allowed: true,
+        needsRepository: [],
+        alwaysLocal: [],
+        ignoredInputs: "here",
+        setup: null
+      }
     };
   }
 });
@@ -5814,7 +5820,7 @@ function needProblem(entry4) {
   const argument = typeof version2 === "string" && version2 !== "" && !new RegExp("\\p{Cc}", "u").test(version2);
   return version2 === void 0 || argument ? null : expected;
 }
-var boolean3, kept, nameProblem2, commandList, commands, needsRepository, alwaysLocal, setup, REMOTE_SHAPE;
+var boolean3, kept, nameProblem2, commandList, commands, needsRepository, alwaysLocal, ignoredInputs, setup, REMOTE_SHAPE;
 var init_policy_remote = __esm({
   "src/core/daemon/policy-remote.ts"() {
     "use strict";
@@ -5864,10 +5870,11 @@ var init_policy_remote = __esm({
     };
     needsRepository = kept("remote.needsRepository", (glob2) => compiles([glob2])?.problem ?? null);
     alwaysLocal = kept("remote.alwaysLocal", (glob2) => compiles([glob2])?.problem ?? null);
+    ignoredInputs = (value) => value === "here" || value === "refuse" ? null : 'one of "here", "refuse"';
     setup = (value) => value === null || typeof value === "string" && insideRoot2(value) ? null : 'null or a repository-relative path to a script, such as ".squeal/remote-setup.sh"';
     REMOTE_SHAPE = {
       requires: { commands },
-      remote: { allowed: boolean3, needsRepository, alwaysLocal, setup }
+      remote: { allowed: boolean3, needsRepository, alwaysLocal, ignoredInputs, setup }
     };
   }
 });
@@ -95048,8 +95055,13 @@ function splitProof(remaining, inputs2, observed3, differing) {
   };
   const bad2 = /* @__PURE__ */ new Set();
   const ignored = /* @__PURE__ */ new Set();
+  const there = new Set(differing.remoteOnly);
+  const onlyThere = /* @__PURE__ */ new Set();
   for (const path of differing.unsyncable) {
-    for (const file of tainted(path)) bad2.add(testFileId(file));
+    for (const file of tainted(path)) {
+      bad2.add(testFileId(file));
+      if (there.has(path)) onlyThere.add(testFileId(file));
+    }
     ignored.add(path);
   }
   const retry2 = /* @__PURE__ */ new Set();
@@ -95061,7 +95073,9 @@ function splitProof(remaining, inputs2, observed3, differing) {
     proven: of((id) => !bad2.has(id) && !retry2.has(id)),
     unsyncable: of((id) => bad2.has(id)),
     retry: of((id) => !bad2.has(id) && retry2.has(id)),
-    ignored: [...ignored]
+    ignored: [...ignored],
+    onlyThere: of((id) => onlyThere.has(id)),
+    syncableToo: of((id) => bad2.has(id) && retry2.has(id))
   };
 }
 function shown2(paths) {
@@ -95069,6 +95083,13 @@ function shown2(paths) {
 }
 function ignoredReason(paths) {
   return `git-ignored input ${shown2(paths)} exists locally and is not synced to remote`;
+}
+function ignoredHereStatus(count5, paths) {
+  return `ran ${count5} files here whose git-ignored inputs are not synced to remote: ${shown2(paths)}`;
+}
+function ignoredRefusedStatus(count5, paths, then2, notRun) {
+  const refused = `refused ${count5} files whose git-ignored inputs are not synced to remote: ${shown2(paths)}; ${then2}`;
+  return notRun ? `${refused}; to run them: delete those outputs, list the test files in remote.alwaysLocal, set remote.ignoredInputs to "here", or set whenLost to "local"` : refused;
 }
 function remoteOnlyReason(paths) {
   return `input ${shown2(paths)} exists only on the remote, where no sync wrote it, so a resend cannot remove it; declare it in runtimeFiles when it is runtime state, or list its test files in remote.alwaysLocal`;
@@ -95372,7 +95393,9 @@ function withRemoteLane(options) {
       ignoredFiles: [],
       ignored: /* @__PURE__ */ new Set(),
       remoteOnly: /* @__PURE__ */ new Set(),
-      stayed: []
+      remoteOnlyFiles: /* @__PURE__ */ new Set(),
+      stayed: [],
+      stayedFiles: []
     };
     let remaining = testFiles3;
     let counted4 = 0;
@@ -95382,11 +95405,11 @@ function withRemoteLane(options) {
       if (failedToStart(tally2, step2)) {
         return setupFailed(host, tally2, remaining, step2, inputs2.all.length);
       }
-      const onward = next(tally2, remaining, step2);
+      const onward = next(tally2, remaining, step2, counted4);
       remaining = onward.again;
       counted4 += onward.spent ? 1 : 0;
     } while (remaining.length > 0 && again2("differs", counted4));
-    return settled3(host, tally2, remaining, inputs2.all.length);
+    return settled3(host, tally2, [...remaining, ...tally2.stayedFiles], inputs2.all.length, run10);
   };
   const failedToStart = (tally2, { part: part2 }) => {
     if (part2 === null) return false;
@@ -95407,9 +95430,14 @@ function withRemoteLane(options) {
     if (joined2.coverage.length > 0) coverageOf4.set(report5, joined2.coverage);
     return report5;
   };
-  const next = (tally2, files6, { ran, split: split6, syncable, remoteOnly }) => {
+  const next = (tally2, files6, { ran, split: split6, syncable, remoteOnly }, counted4) => {
     if (split6 === null) return { again: [], spent: true };
-    tally2.ignoredFiles.push(...split6.unsyncable);
+    const spent = ran || syncable.length > 0 || split6.unsyncable.length === 0;
+    const limit = !again2("differs", counted4 + (spent ? 1 : 0));
+    const stays2 = limit ? split6.syncableToo.filter((file) => !split6.onlyThere.includes(file)) : [];
+    tally2.stayedFiles.push(...stays2);
+    tally2.ignoredFiles.push(...split6.unsyncable.filter((file) => !stays2.includes(file)));
+    for (const file of split6.onlyThere) tally2.remoteOnlyFiles.add(testFileId(file));
     for (const path of split6.ignored) tally2.ignored.add(path);
     for (const path of remoteOnly) tally2.remoteOnly.add(path);
     if (syncable.length > 0) {
@@ -95422,33 +95450,78 @@ function withRemoteLane(options) {
         `remote ${target}: ${unsyncableReason(split6.ignored, tally2.remoteOnly)}; refused ${split6.unsyncable.map((f) => f.path).join(", ")}`
       );
     }
-    const spent = ran || syncable.length > 0 || split6.unsyncable.length === 0;
     if (ran) return { again: split6.retry, spent };
     return { again: files6.filter((file) => !split6.unsyncable.includes(file)), spent };
   };
-  const settled3 = (host, tally2, stayed, paths) => {
+  const settled3 = async (host, tally2, stayed, paths, run10) => {
     const joined2 = joinParts(tally2.parts, `remote ${target}`);
     if (joined2 !== null) {
       proven2(host, paths);
       if (joined2.coverage.length > 0) coverageOf4.set(joined2.report, joined2.coverage);
     }
+    const runsHere2 = (options.ignoredInputs?.() ?? "here") === "here";
+    const here2 = runsHere2 ? tally2.ignoredFiles.filter((file) => !tally2.remoteOnlyFiles.has(testFileId(file))) : [];
+    const unsyncable = tally2.ignoredFiles.filter((file) => !here2.includes(file));
+    const local4 = await ignoredHere2(here2, run10);
+    if (cancelOf(run10)?.aborted === true) {
+      const left = [...local4 === null ? here2 : [], ...unsyncable, ...stayed];
+      return cancelledTier(joined2, local4, left);
+    }
+    tellSettled(tally2, stayed, here2, unsyncable);
+    const report5 = local4 === null ? joined2?.report ?? null : withHere(joined2, local4);
+    const refusedPaths = runsHere2 ? [...tally2.remoteOnly] : [...tally2.ignored];
     const reasons = [
-      ...tally2.ignored.size > 0 ? [unsyncableReason([...tally2.ignored], tally2.remoteOnly)] : [],
+      ...unsyncable.length > 0 ? [unsyncableReason(refusedPaths, tally2.remoteOnly)] : [],
       ...stayed.length > 0 ? [stayedReason(tally2.stayed)] : []
     ];
-    const then2 = options.whenLost === "local" ? "ran it here" : "not run";
-    if (stayed.length > 0) {
-      options.status(`remote ${target}: ${stayedStatus(tally2.stayed)}; ${then2}`);
-    } else if (tally2.ignoredFiles.length > 0) {
-      const kind = [...tally2.ignored].every((path) => tally2.remoteOnly.has(path)) ? "inputs exist only on the remote" : "git-ignored inputs are not synced";
-      options.status(
-        `remote ${target}: refused ${tally2.ignoredFiles.length} files whose ${kind}; ${then2}`
+    const files6 = [...unsyncable, ...stayed];
+    if (files6.length === 0 && report5 !== null) return report5;
+    if (report5 === null) return { refused: reasons.join("; ") };
+    return { partial: report5, refused: reasons.join("; "), files: files6 };
+  };
+  const ignoredHere2 = async (here2, run10) => {
+    if (here2.length === 0 || cancelOf(run10)?.aborted === true) return null;
+    const report5 = await runHere(here2, run10, "ignored");
+    return report5.notRun?.kind === "cancelled" ? null : report5;
+  };
+  const cancelledTier = (joined2, local4, left) => {
+    if (left.length > 0) {
+      options.log(
+        `remote ${target}: cancelled; ${left.map((f) => f.path).join(", ")} not run here`
       );
     }
-    const files6 = [...tally2.ignoredFiles, ...stayed];
-    if (files6.length === 0 && joined2 !== null) return joined2.report;
-    if (joined2 === null) return { refused: reasons.join("; ") };
-    return { partial: joined2.report, refused: reasons.join("; "), files: files6 };
+    const report5 = local4 === null ? joined2?.report ?? null : withHere(joined2, local4);
+    return report5 === null ? { cancelled: cancelledRun() } : report5;
+  };
+  const withHere = (joined2, local4) => {
+    if (joined2 === null) return local4;
+    const report5 = merge3([
+      { adapter: { name: `remote ${target}` }, report: joined2.report },
+      { adapter: { name: "here" }, report: local4 }
+    ]);
+    if (joined2.coverage.length > 0) coverageOf4.set(report5, joined2.coverage);
+    return report5;
+  };
+  const tellSettled = (tally2, stayed, here2, unsyncable) => {
+    const then2 = options.whenLost === "local" ? "ran it here" : "not run";
+    const ignoredPaths = [...tally2.ignored].filter((path) => !tally2.remoteOnly.has(path));
+    const parts3 = [];
+    if (stayed.length > 0) parts3.push(`${stayedStatus(tally2.stayed)}; ${then2}`);
+    else if (unsyncable.length > 0 && ignoredPaths.length > 0 && here2.length === 0) {
+      const notRun2 = options.whenLost !== "local";
+      parts3.push(ignoredRefusedStatus(unsyncable.length, ignoredPaths, then2, notRun2));
+    } else if (unsyncable.length > 0) {
+      parts3.push(
+        `refused ${unsyncable.length} files whose inputs exist only on the remote; ${then2}`
+      );
+    }
+    if (here2.length > 0) {
+      parts3.push(ignoredHereStatus(here2.length, ignoredPaths));
+      options.log(
+        `remote ${target}: ran ${here2.map((f) => f.path).join(", ")} here, whose git-ignored inputs are not synced to remote`
+      );
+    }
+    if (parts3.length > 0) options.status(`remote ${target}: ${parts3.join("; ")}`);
   };
   const attempt2 = async (host, files6, run10, inputs2) => {
     await sendPending(host);
@@ -95570,9 +95643,12 @@ function withRemoteLane(options) {
   };
   const runHere = async (testFiles3, run10, dir2) => {
     const { permits, ...rest2 } = run10;
+    const cancel2 = cancelOf(run10);
+    const cancelled2 = () => cancel2?.aborted === true;
+    if (cancelled2()) return cancelledRun();
     opened4 = true;
-    const workers = permits === void 0 ? run10.workers : await permits.back(cancelOf(run10));
-    if (workers === null) return cancelledRun();
+    const workers = permits === void 0 ? run10.workers : await permits.back(cancel2);
+    if (workers === null || cancelled2()) return cancelledRun();
     const report5 = await here.run(testFiles3, {
       ...rest2,
       logDir: join198(run10.logDir, dir2),
@@ -95840,6 +95916,7 @@ var BACKOFF_MS2, NOTHING, WEIGHT, NO_LEASE, CANCELLED2;
 var init_lane = __esm({
   "src/core/runner-host/remote/lane.ts"() {
     "use strict";
+    init_composite_runner();
     init_environment();
     init_reverse_index();
     init_not_placed();
@@ -97611,6 +97688,7 @@ function laneOver(share2, spec, tiers, context2) {
     allowlist: () => options.policy().env.allowlist,
     needsRepository: () => options.policy().remote.needsRepository,
     alwaysLocal: () => options.policy().remote.alwaysLocal,
+    ignoredInputs: () => options.policy().remote.ignoredInputs,
     requiredCommands: () => options.policy().requires.commands,
     commands: context2.commands,
     repository: context2.repository,
