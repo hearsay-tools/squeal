@@ -154,8 +154,7 @@ export class ModuleTable {
       else if (target !== null && this.inWorktree(target)) {
         deps.add(target);
         if (dynamic !== true) statics.add(target);
-      }
-      else if (target === null || !this.installed(target, packages, builtins)) {
+      } else if (target === null || !this.installed(target, packages, builtins)) {
         const entry = from === null ? null : packageImport(from, specifier);
         if (entry !== null) packages.push(entry);
       }
