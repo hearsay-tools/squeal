@@ -1,0 +1,156 @@
+{
+  "startedAt": "2026-12-05T07:36:41.726Z",
+  "squealVersion": "0.1.753 vs 0.1.754",
+  "plugins": [
+    {
+      "version": "0.1.753",
+      "label": "0.1.753"
+    },
+    {
+      "version": "0.1.754",
+      "label": "0.1.754"
+    }
+  ],
+  "repeat": 3,
+  "node": "v24.22.1",
+  "cpuModel": "AMD EPYC",
+  "vcpus": 4,
+  "memGiB": 7.8,
+  "freeMemGiB": 6.9,
+  "sha256MiBPerS": [
+    1374.6666666666667,
+    1376.6666666666667,
+    1375
+  ],
+  "loadavgAtStart": "0.29 0.08 0.02 1/384 9542",
+  "cells": [
+    {
+      "name": "ff@0.1.753-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.753",
+      "rep": 1
+    },
+    {
+      "name": "ff@0.1.754-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.754",
+      "rep": 1
+    },
+    {
+      "name": "ff@0.1.754-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.754",
+      "rep": 2
+    },
+    {
+      "name": "ff@0.1.753-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.753",
+      "rep": 2
+    },
+    {
+      "name": "ff@0.1.753-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.753",
+      "rep": 3
+    },
+    {
+      "name": "ff@0.1.754-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.754",
+      "rep": 3
+    },
+    {
+      "name": "ff-ci@0.1.754-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.754",
+      "rep": 1
+    },
+    {
+      "name": "ff-ci@0.1.753-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.753",
+      "rep": 1
+    },
+    {
+      "name": "ff-ci@0.1.753-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.753",
+      "rep": 2
+    },
+    {
+      "name": "ff-ci@0.1.754-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.754",
+      "rep": 2
+    },
+    {
+      "name": "ff-ci@0.1.754-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.754",
+      "rep": 3
+    },
+    {
+      "name": "ff-ci@0.1.753-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.753",
+      "rep": 3
+    }
+  ],
+  "deps": {
+    "p500": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    }
+  },
+  "endedAt": "2026-12-05T09:11:54.757Z"
+}

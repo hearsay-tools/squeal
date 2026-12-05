@@ -1,0 +1,139 @@
+{
+  "name": "ff-ci@0.1.754-r3",
+  "files": 500,
+  "worktrees": 1,
+  "load": 0,
+  "ageRounds": 0,
+  "ageLists": "none",
+  "ff": {
+    "kind": "ci",
+    "mode": "merge",
+    "modules": 125
+  },
+  "churn": false,
+  "cli": "bin/squeal",
+  "phases": {
+    "plainVitest": {
+      "ms": 49909.633944,
+      "code": 0
+    },
+    "startMain": {
+      "ms": 939.7653400000054,
+      "code": 0,
+      "out": "Squeal daemon spawned for /home/user/results/cells/ff-ci@0.1.754-r3/work/wt0\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `s"
+    },
+    "runAll": {
+      "ms": 72089.94714999999,
+      "code": 0,
+      "tail": "caa-444b-81f4-4d1d1e81018a started at revision 0: 500 test files to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 500 test files current\nAffected checks: 3500 passed (3000 tests, 500 test files loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 222 files wait for test runs, which squeal run --all makes; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "busyMean": 0.7783610044764951
+    },
+    "upstream": {
+      "modules": 125,
+      "kind": "ci",
+      "ci": {
+        "record": {
+          "ms": 76592.976546,
+          "code": 0,
+          "tail": " files instead of one per file\u001b[22m\n\nsqueal ci record: wrote 1 part with 500 test files to /home/user/results/cells/ff-ci@0.1.754-r3/work/ci-parts\nsqueal ci record: coverage records for 500 of 500 test files\nsqueal ci record: Squeal's recording took 12.9 s in 502 processes and threads, 12.4% of the test time (103.9 s); 0.20 s more after the command; 0.60 s hashing the checkout before and after it\n"
+        },
+        "export": {
+          "ms": 6343.662507000001,
+          "code": 0,
+          "tail": "Exported 500 test files, 3500 results, to /home/user/results/cells/ff-ci@0.1.754-r3/work/ci-export.json.gz.\nsqueal ci export: Squeal's recording took 12.9 s in 502 processes and threads, 12.4% of the test time (103.9 s); 0.20 s more after the command; 0.60 s hashing the checkout before and after it\n"
+        },
+        "import": {
+          "ms": 669.4665759999771,
+          "code": 0,
+          "out": "Imported 2450 results of 500 test files from local export at 1934ab08; 1050 the store held at their keys already were left as they were.\nRe-keyed 500 of 500 test files to this worktree's closure lists and environment at 1934ab08.\nEnvironment: equal to this worktree's\n"
+        }
+      }
+    },
+    "startOthers": [],
+    "storeQuiet": {
+      "ms": 2000.3881600000022,
+      "settled": true,
+      "polls": 1,
+      "lastPct": 0
+    },
+    "idle": {
+      "ms": 60000,
+      "daemons": 1,
+      "storeProcessCpuPct": 0.01666666666666668,
+      "perDaemonCpuPct": [
+        0.333333333333333
+      ]
+    },
+    "sessions": [
+      {
+        "worktree": 0,
+        "ms": 248717.827139,
+        "code": 0
+      }
+    ],
+    "sessionsBusyMean": 0.294677049521062,
+    "sessionDaemonCpuS": [
+      22.65
+    ],
+    "edits": 20,
+    "sessionStoreProcessCpuS": 1.41,
+    "impact": {
+      "command": "impact",
+      "ms": 609.5342229999951,
+      "code": 0,
+      "peakRssBytes": 136519680
+    }
+  },
+  "store": {
+    "storeBytes": 8417280,
+    "walBytes": 6369552,
+    "codeBytes": 7024640,
+    "runsDirs": 35,
+    "rows": {
+      "results": 9863,
+      "runs": 35,
+      "revisions": 20,
+      "transitions": 144
+    },
+    "listsLeft": null,
+    "longWrites": 3,
+    "lockFailures": 0,
+    "longWriteHoldsMs": [
+      261,
+      311,
+      484
+    ]
+  },
+  "daemonRss": {
+    "maxDaemonBytes": 383062016,
+    "maxTreeBytes": 975134720
+  },
+  "storeProcess": {
+    "seen": 1,
+    "cpuS": 2.88,
+    "maxRssBytes": 148316160,
+    "written": 372,
+    "failed": 0,
+    "queueWaitMaxMs": 0,
+    "busyMs": 2358,
+    "stops": 1,
+    "failedLines": 0,
+    "relay": {
+      "sent": 372,
+      "direct": 1,
+      "failed": 0
+    }
+  },
+  "hookWriteWait": {
+    "seen": true,
+    "taken": 51,
+    "p95MaxMs": 35,
+    "maxMs": 35,
+    "longWaitsMs": []
+  },
+  "machine": {
+    "sha256Before": 1324,
+    "sha256After": 1343.6666666666667,
+    "stealPct": 0.06346116224585713
+  }
+}
