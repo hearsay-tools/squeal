@@ -312,6 +312,14 @@ export interface Policy {
      */
     readonly alwaysLocal: readonly string[];
     /**
+     * Spec 026 D8.5 (row 026-107, #308): a test file whose proof names a
+     * git-ignored path that exists here and is never synced runs here, on
+     * the local bytes, under either `whenLost` (`"here"`), or is refused as
+     * before, its status naming the path and the ways out (`"refuse"`).
+     * Default `"here"`.
+     */
+    readonly ignoredInputs: RemoteIgnoredInputs;
+    /**
      * Spec 026 D13.1 (row 026-35): a repository-relative path to an
      * executable script that prepares each remote machine, run there before
      * the install and again when its content changes; a failure refuses that
@@ -343,6 +351,13 @@ export interface CommandNeed {
   readonly command: string;
   readonly version?: string;
 }
+
+/**
+ * Spec 026 D8.5 (row 026-107): where a test file goes whose proof names a
+ * git-ignored local input the remote never gets: `"here"` runs it on this
+ * machine; `"refuse"` refuses it, and `whenLost` decides.
+ */
+export type RemoteIgnoredInputs = "here" | "refuse";
 
 /**
  * `requires.commands`: names every test needs (spec 021 D19.1), or test-file
@@ -593,7 +608,13 @@ export const DEFAULT_POLICY: Policy = {
   shared: { ref: null, lookAgain: { everySeconds: 30, forSeconds: 600 } },
   node: "project",
   requires: { commands: [] },
-  remote: { allowed: true, needsRepository: [], alwaysLocal: [], setup: null },
+  remote: {
+    allowed: true,
+    needsRepository: [],
+    alwaysLocal: [],
+    ignoredInputs: "here",
+    setup: null,
+  },
 };
 
 /** Spec 026 D2.2: the daemon's exit bounds, as `daemonExits` resolves them. */
