@@ -221,6 +221,13 @@ export class WorktreeKeys {
    * until a runner's closure or a public `setClosure` replaces it.
    */
   readonly #tentative = new Map<string, CheckKey | null>();
+  /**
+   * Row 026-106: the runtime files each verified reader was last assembled
+   * with missing (`RuntimeFileApplication.missing`), joined, by
+   * `testFileId`. `rejudgeTentative` assembles a verified reader again only
+   * when they change.
+   */
+  readonly #missing = new Map<string, string>();
   readonly #staged = new Set<RelativePath>();
   /** Stored observed paths closure assembly cannot take (row 011-310, issue #166). */
   readonly #refused: RefusedObserved;
@@ -628,17 +635,25 @@ export class WorktreeKeys {
    * assembled again, and its pin gives the same key or none. A bytes-only
    * edit keeps the key; a deletion or a directory there leaves the file
    * unkeyed, and the file back in place takes the pinned key again.
+   *
+   * Row 026-106: a verified reader's key names its missing runtime files,
+   * so one whose runtime file went missing or came back is assembled
+   * again; a bytes-only edit assembles nothing.
    */
   rejudgeTentative(paths: readonly RelativePath[]): KeyChange[] {
-    if (this.#tentative.size === 0 || paths.length === 0) return [];
     const touches = (a: string, b: string) =>
       a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
-    return [...this.#tentative].flatMap(([id, pin]) => {
-      const runner = this.#runnerClosures.get(id);
-      if (pin === null || runner === undefined) return [];
+    const candidates = this.#runtime.candidates();
+    if (!paths.some((path) => candidates.some((runtime) => touches(path, runtime)))) return [];
+    return [...this.#runnerClosures].flatMap(([id, runner]) => {
+      const pin = this.#tentative.get(id);
+      const verified = !this.#saved.has(id);
+      if (!verified && (pin === undefined || pin === null)) return [];
       const selected = this.#runtime.selected(runner.testFile);
-      const hit = paths.some((path) => selected.some((runtime) => touches(path, runtime)));
-      return hit ? this.#again(runner) : [];
+      if (!paths.some((path) => selected.some((runtime) => touches(path, runtime)))) return [];
+      if (verified && missingOf(this.runtimeApplication(runner.testFile)) === this.#missing.get(id))
+        return [];
+      return this.#again(runner);
     });
   }
 
@@ -666,8 +681,10 @@ export class WorktreeKeys {
     const globbed = this.#globs.of(project, base.paths);
     // Row 026-101: a tentative key needs every runtime file applied; one conflict leaves it unkeyed.
     const pin = this.#tentative.get(id);
-    const tentative =
-      pin !== undefined && this.runtimeApplication(base.testFile).conflicts.length === 0;
+    const application = this.runtimeApplication(base.testFile);
+    const tentative = pin !== undefined && application.conflicts.length === 0;
+    if (saved) this.#missing.delete(id);
+    else this.#missing.set(id, missingOf(application));
     const before = this.index.closure(base.testFile)?.paths;
     const assembled = assembleClosure(base, this.#declared.for(base.testFile.path), [
       ...observed,
@@ -676,7 +693,7 @@ export class WorktreeKeys {
     const update = this.index.setClosure(
       assembled,
       this.#dependencySegment(base),
-      this.#runtimeSegment(base.testFile, raw),
+      this.#runtimeSegment(base.testFile, raw, application),
       !saved || !this.runtimeSelected(base.testFile) || tentative,
       pin ?? undefined,
     );
@@ -695,8 +712,12 @@ export class WorktreeKeys {
   }
 
   /** `ref`'s runtime segment of its key, with the observed paths `raw` refused (row 011-310). */
-  #runtimeSegment(ref: TestFileRef, raw: readonly RelativePath[]): string {
-    return this.#refused.keyed(ref, raw, runtimeIdentity(this.runtimeApplication(ref).paths));
+  #runtimeSegment(
+    ref: TestFileRef,
+    raw: readonly RelativePath[],
+    application = this.runtimeApplication(ref),
+  ): string {
+    return this.#refused.keyed(ref, raw, identityOf(application));
   }
 
   /** The runner's closure of `testFile` as this worktree keeps it (D21.1); undefined before one. */
@@ -854,7 +875,8 @@ export class WorktreeKeys {
    * `ref`'s runtime files classified. A tentative key (row 026-101) is
    * classified as a verified walk would be, over its stored paths, and
    * still reads `verified: false`: no runner confirmed its closure. A
-   * missing runtime file conflicts with a tentative key only.
+   * runtime file that is not a regular file conflicts whatever the key
+   * state (rows 018-82, 026-106), and its reader has no key.
    */
   runtimeApplication(ref: TestFileRef): RuntimeFileApplication {
     const id = testFileId(ref);
@@ -880,7 +902,6 @@ export class WorktreeKeys {
       runner !== undefined &&
         (!this.#saved.has(id) || tentative) &&
         this.#environments.has(ref.project),
-      // D28.3 as amended 2026-12-03: a tentative key needs each runtime file a regular file.
       tentative,
     );
     return tentative ? { ...application, verified: false } : application;
@@ -899,7 +920,7 @@ export class WorktreeKeys {
   }
 
   runtimeIdentity(ref: TestFileRef): string {
-    return runtimeIdentity(this.runtimeApplication(ref).paths);
+    return identityOf(this.runtimeApplication(ref));
   }
 
   /** Called in the ledger transaction that publishes the matching worktree keys. */
@@ -1036,6 +1057,7 @@ export class WorktreeKeys {
 
   removeTestFile(ref: TestFileRef): void {
     this.#tentative.delete(testFileId(ref));
+    this.#missing.delete(testFileId(ref));
     // Row 011-36: what its closure or its runs named may be named by nothing now.
     if (this.#runnerClosures.delete(testFileId(ref))) this.#rejudge(this.#inherited);
     this.index.removeTestFile(ref);
@@ -1299,4 +1321,14 @@ export class WorktreeKeys {
   #knownFiles(): RelativePath[] {
     return [...this.cache.paths(), ...this.#extra];
   }
+}
+
+/** An application's missing runtime files as one comparable value (row 026-106). */
+function missingOf(application: RuntimeFileApplication): string {
+  return (application.missing ?? []).join("\0");
+}
+
+/** The runtime segment an application keys (`runtimeIdentity`, row 026-106). */
+function identityOf(application: RuntimeFileApplication): string {
+  return runtimeIdentity(application.paths, application.missing);
 }

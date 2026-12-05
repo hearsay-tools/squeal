@@ -155,6 +155,16 @@ export interface AssembleInput {
       readonly observed: Readonly<Record<string, readonly string[]>>;
       readonly hits: readonly string[];
     };
+    /**
+     * Row 026-106: after the walk, changes to runtime files in turn, each
+     * judged as a content pass judges it and its keys a stage: paths
+     * `deleted`, files `written`, symlinks `linked` (path to target).
+     */
+    readonly verified?: readonly {
+      readonly deleted?: readonly string[];
+      readonly written?: Readonly<Record<string, string>>;
+      readonly linked?: Readonly<Record<string, string>>;
+    }[];
   };
   /** Committed, `squeal.config.json` among them. */
   readonly files: Readonly<Record<string, string>>;

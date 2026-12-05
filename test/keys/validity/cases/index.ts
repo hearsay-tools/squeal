@@ -33,6 +33,7 @@ import { REFUSED_WRITES } from "./assemble/refused-write.js";
 import { REMOTE_KEY } from "./assemble/remote-key.js";
 import { REWRITTEN } from "./assemble/rewritten.js";
 import { RUNTIME_FILES } from "./assemble/runtime.js";
+import { RUNTIME_MISSING } from "./assemble/runtime-missing.js";
 import { SHARED_REF } from "./assemble/shared-ref.js";
 import { TENTATIVE } from "./assemble/tentative.js";
 import { TEST_NEEDS } from "./assemble/test-needs.js";
@@ -91,6 +92,7 @@ export const CASES: readonly Case[] = [
   ...SHARED_REF,
   ...TEST_NEEDS,
   ...RUNTIME_FILES,
+  ...RUNTIME_MISSING,
   ...TENTATIVE,
   ...DEFERRED_IMPORT,
   ...INHERITED,

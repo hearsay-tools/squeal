@@ -64,16 +64,28 @@ export class RuntimeFiles {
     ].sort();
   }
 
+  /**
+   * `ref`'s selected runtime files, each applied or a conflict. Each must be
+   * a regular file at its own path (`entryReason`): for a `tentative` key
+   * (spec 026 D28.3 as amended 2026-12-03) and while `verified` is false
+   * (row 018-82), whatever it is not is the conflict's reason, so a record
+   * names a missing path whatever else it says. A verified walk keeps
+   * today's rule, a directory a conflict and any other entry applied, and
+   * lists a missing applied path in `missing`, which its key names (row
+   * 026-106, `runtimeIdentity`).
+   */
   classify(
     ref: TestFileRef,
     protectedReason: (path: string) => string | undefined,
     verified = true,
-    regularOnly = false,
+    tentative = false,
   ): RuntimeFileApplication {
     const paths: string[] = [];
+    const missing: string[] = [];
     const conflicts: { path: string; reason: string }[] = [];
     for (const path of this.selected(ref)) {
       let reason = protectedReason(path);
+      let absent = false;
       if (path === ref.path) reason = "test file";
       else if (path === "squeal.config.json") reason = "policy file";
       else if (path.split("/").at(-1) === "package.json") reason = "package manifest";
@@ -81,18 +93,22 @@ export class RuntimeFiles {
         reason = "declared input";
       else {
         try {
-          if (statSync(join(this.root, path), { throwIfNoEntry: false })?.isDirectory())
-            reason = "directory";
-          else if (regularOnly) reason = regularFileReason(join(this.root, path)) ?? reason;
+          const entry = entryReason(join(this.root, path));
+          if (entry === "directory" || ((tentative || !verified) && entry !== undefined))
+            reason = entry;
+          else absent = entry === "missing";
         } catch {
           reason = "path cannot be inspected";
         }
       }
       if (!verified) reason ??= "runner closure is unverified";
       if (reason) conflicts.push({ path, reason });
-      else paths.push(path);
+      else {
+        paths.push(path);
+        if (absent) missing.push(path);
+      }
     }
-    return { paths, conflicts, verified };
+    return { paths, conflicts, verified, ...(missing.length === 0 ? {} : { missing }) };
   }
 
   effective(raw: readonly string[], applied: RuntimeFileApplication): string[] {
@@ -103,17 +119,34 @@ export class RuntimeFiles {
 
 /**
  * Spec 026 D28.3 as amended 2026-12-03 (reviews 0.1.742-r2 and -r3 B1): a
- * tentative key needs each runtime file to be a regular file at its own path.
- * The hasher reads a missing path and a directory alike, and a symlink by its
- * target's name, so no content change would reach the reader when either the
- * path or a link's target turns into something else.
+ * tentative key needs each runtime file to be a regular file at its own path. The hasher reads a
+ * missing path and a directory alike, and a symlink by its target's name,
+ * so no content change would reach the reader when either the path or a
+ * link's target turns into something else. A symlink to a directory reads
+ * `directory`, as the path's own `stat` does.
  */
-function regularFileReason(path: string): string | undefined {
+function entryReason(path: string): string | undefined {
   const entry = lstatSync(path, { throwIfNoEntry: false });
   if (entry === undefined) return "missing";
-  return entry.isFile() ? undefined : "not a regular file";
+  if (entry.isFile()) return undefined;
+  if (entry.isDirectory()) return "directory";
+  if (entry.isSymbolicLink() && statSync(path, { throwIfNoEntry: false })?.isDirectory())
+    return "directory";
+  return "not a regular file";
 }
 
-export function runtimeIdentity(paths: readonly string[]): string {
-  return paths.length === 0 ? "" : JSON.stringify(["squeal-runtime-files/1", paths]);
+/**
+ * The runtime segment of a key: the applied paths, and those of them that
+ * are missing here (row 026-106). A missing runtime file keys nothing of its
+ * bytes, so without it a walk with the file gone keys as one with it there
+ * and adopts a pass that read it. The segment is unchanged while none is
+ * missing, so no stored key moves.
+ */
+export function runtimeIdentity(paths: readonly string[], missing: readonly string[] = []): string {
+  if (paths.length === 0) return "";
+  return JSON.stringify(
+    missing.length === 0
+      ? ["squeal-runtime-files/1", paths]
+      : ["squeal-runtime-files/1", paths, { missing }],
+  );
 }

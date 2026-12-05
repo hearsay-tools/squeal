@@ -141,6 +141,9 @@ export async function assemble(input: AssembleInput, scratch: string): Promise<C
         await keys.trackUntracked();
         stages.push(keysOf(keys, paths));
       }
+      for (const step of input.runtime.verified ?? []) {
+        stages.push(await verifiedStep(keys, root, step, paths));
+      }
       keys.writeRuntimeApplications?.(input.closures.map(({ path }) => ({ project: "", path })));
       await keys.reconcileRuntime?.(() => readHead(root));
       for (const { path } of input.closures) {
@@ -193,6 +196,35 @@ export async function assemble(input: AssembleInput, scratch: string): Promise<C
     store.close();
   }
 }
+
+/**
+ * Row 026-106: one change to the walked readers' runtime files, judged as a
+ * content pass judges it (`index.rekey`, then `rejudgeTentative`, which a
+ * tree before the row calls for pinned tentative keys only). Returns the
+ * keys after it.
+ */
+async function verifiedStep(
+  keys: WorktreeKeys,
+  root: string,
+  step: RuntimeStep,
+  paths: readonly string[],
+): Promise<unknown> {
+  for (const path of step.deleted ?? []) rmSync(join(root, path), { recursive: true, force: true });
+  writeTree(root, step.written ?? {});
+  for (const [path, target] of Object.entries(step.linked ?? {}))
+    symlinkSync(target, join(root, path));
+  const changed = [
+    ...(step.deleted ?? []),
+    ...Object.keys(step.written ?? {}),
+    ...Object.keys(step.linked ?? {}),
+  ];
+  keys.index.rekey(changed);
+  keys.rejudgeTentative?.(changed);
+  await keys.trackUntracked();
+  return keysOf(keys, paths);
+}
+
+type RuntimeStep = NonNullable<NonNullable<AssembleInput["runtime"]>["verified"]>[number];
 
 /**
  * Spec 026 D28.3 (row 026-101): each closure keyed tentatively from its
