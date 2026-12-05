@@ -138,7 +138,8 @@ export class RekeyHere {
 
   /**
    * Re-keys, from the kept export, each changed file of the held import
-   * whose list here is not the one its last re-key here compared.
+   * whose list here is not the one its last re-key here compared. A file
+   * with no list here yet waits for its first one, which is a change too.
    */
   async relisted(): Promise<void> {
     const current = this.#current;
@@ -150,10 +151,12 @@ export class RekeyHere {
     const compared = new Map(
       importRekeys(store, worktreeId, current.importId).map((r) => [testFileId(r), r.list]),
     );
+    // A file keyed by no list yet (a dormant start) keeps its row until it has one.
     const due = new Set(
-      [...changed].flatMap(([id, ref]) =>
-        compared.has(id) && compared.get(id) !== rekeyListHash(rekeying.closure(ref)) ? [id] : [],
-      ),
+      [...changed].flatMap(([id, ref]) => {
+        const list = compared.has(id) ? rekeying.closure(ref) : undefined;
+        return list !== undefined && compared.get(id) !== rekeyListHash(list) ? [id] : [];
+      }),
     );
     if (due.size === 0) return;
     const bytes = keptExport(store, current.fileHash);
