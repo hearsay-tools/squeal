@@ -1,0 +1,8 @@
+[2026-12-05T16:20:45.594Z] ff@0.1.758-r3: plain vitest run
+[2026-12-05T16:21:24.189Z] ff@0.1.758-r3: squeal start + run --all
+[2026-12-05T16:22:18.508Z] ff@0.1.758-r3: upstream commit: 125 modules, cold
+[2026-12-05T16:22:18.709Z] ff@0.1.758-r3: wait for the store process to go quiet
+[2026-12-05T16:22:20.709Z] ff@0.1.758-r3: idle
+[2026-12-05T16:23:20.718Z] ff@0.1.758-r3: sessions
+[2026-12-05T16:27:24.304Z] ff@0.1.758-r3: collect
+[2026-12-05T16:27:27.774Z] ff@0.1.758-r3: done

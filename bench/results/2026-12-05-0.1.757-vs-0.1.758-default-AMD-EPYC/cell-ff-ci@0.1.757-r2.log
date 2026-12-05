@@ -1,0 +1,8 @@
+[2026-12-05T16:58:28.071Z] ff-ci@0.1.757-r2: plain vitest run
+[2026-12-05T16:59:05.834Z] ff-ci@0.1.757-r2: squeal start + run --all
+[2026-12-05T16:59:57.194Z] ff-ci@0.1.757-r2: upstream commit: 125 modules, ci
+[2026-12-05T17:00:57.292Z] ff-ci@0.1.757-r2: wait for the store process to go quiet
+[2026-12-05T17:00:59.293Z] ff-ci@0.1.757-r2: idle
+[2026-12-05T17:01:59.299Z] ff-ci@0.1.757-r2: sessions
+[2026-12-05T17:05:52.192Z] ff-ci@0.1.757-r2: collect
+[2026-12-05T17:05:55.763Z] ff-ci@0.1.757-r2: done

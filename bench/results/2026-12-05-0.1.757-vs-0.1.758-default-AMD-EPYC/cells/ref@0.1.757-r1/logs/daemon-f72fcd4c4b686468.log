@@ -1,0 +1,30 @@
+2026-12-05T15:13:12.038Z [11276] squeal daemon: serving /home/user/results/cells/ref@0.1.757-r1/work/wt0 on /home/user/results/cells/ref@0.1.757-r1/work/run/squeal-f72fcd4c4b686468.sock
+2026-12-05T15:13:12.074Z [11276] squeal daemon: full integrity check: ok
+2026-12-05T15:14:09.055Z [11276] squeal daemon: code store: last minute: 98 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T15:14:59.128Z [11276] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 320 to 266 MiB in a 62 ms pause
+2026-12-05T15:15:06.229Z [11276] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-05T15:15:09.027Z [11276] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-12-05T15:15:09.055Z [11276] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T15:15:21.675Z [11276] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-05T15:15:30.128Z [11276] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-05T15:15:43.215Z [11276] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-05T15:15:50.001Z [11276] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-05T15:16:07.617Z [11276] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-05T15:16:09.030Z [11276] squeal daemon: hook writes: 12 taken, queue wait p95 3 ms max 3 ms
+2026-12-05T15:16:09.056Z [11276] squeal daemon: code store: last minute: 87 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T15:16:33.062Z [11276] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-05T15:16:48.698Z [11276] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-05T15:17:09.032Z [11276] squeal daemon: hook writes: 16 taken, queue wait p95 4 ms max 4 ms
+2026-12-05T15:17:09.056Z [11276] squeal daemon: code store: last minute: 93 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T15:17:11.744Z [11276] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-05T15:17:12.337Z [11276] squeal daemon: busy, heap in use 50 MiB over twice the last live size of 24 MiB: a last-resort GC took private memory from 278 to 222 MiB in a 48 ms pause; 27 MiB of heap in use after it
+2026-12-05T15:17:30.394Z [11276] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-05T15:17:38.290Z [11276] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-05T15:18:06.054Z [11276] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-05T15:18:09.095Z [11276] squeal daemon: hook writes: 16 taken, queue wait p95 1 ms max 1 ms
+2026-12-05T15:18:09.096Z [11276] squeal daemon: code store: last minute: 73 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T15:18:27.306Z [11276] squeal daemon: long write: store.sqlite write lock held 271 ms by #write < #record; 4603 rows written
+2026-12-05T15:18:58.648Z [11276] squeal daemon: daemon stopped: squeal stop
+2026-12-05T15:18:58.654Z [11276] squeal daemon: code store: last minute: 36 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T15:18:58.885Z [11276] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-05T15:18:58.890Z [11276] squeal daemon: daemon stopped: squeal stop
