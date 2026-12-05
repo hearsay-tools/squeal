@@ -198,7 +198,10 @@ describe("a remote lane (row 021-14)", () => {
 /*
  * Row 026-24 (gh-280): the proof holds file by file. A local git-ignored
  * input is never sent (021 D10), so only the files that read it are
- * refused, at once; their siblings keep the remote's results.
+ * refused, at once; their siblings keep the remote's results. Row 026-107
+ * (spec 026 D8.5): by default such a file runs here instead
+ * (`lane-ignored-inputs.test.ts`); the refusals below are
+ * `remote.ignoredInputs: "refuse"`'s.
  */
 describe("a remote lane's proof, file by file (row 026-24)", () => {
   const A = REF;
@@ -255,6 +258,7 @@ describe("a remote lane's proof, file by file (row 026-24)", () => {
     const s = await setup({
       ...tree,
       whenLost: "not-run",
+      ignoredInputs: "refuse",
       closure: closure(),
       remoteRun: () => ranThere(runs, { [B.path]: ["dist/index.html"] })(),
     });
@@ -274,7 +278,7 @@ describe("a remote lane's proof, file by file (row 026-24)", () => {
     ]);
     expect(s.logs.filter((line) => /sending again/.test(line))).toEqual([]);
     expect(s.statuses.at(-1)).toBe(
-      "remote box: refused 1 files whose git-ignored inputs are not synced; not run",
+      'remote box: refused 1 files whose git-ignored inputs are not synced to remote: dist/index.html; not run; to run them: delete those outputs, list the test files in remote.alwaysLocal, set remote.ignoredInputs to "here", or set whenLost to "local"',
     );
   });
 
@@ -322,6 +326,7 @@ describe("a remote lane's proof, file by file (row 026-24)", () => {
     const s = await setup({
       ...tree,
       whenLost: "not-run",
+      ignoredInputs: "refuse",
       closure: closure(),
       // Observed by a file outside the tier: nothing attributes the path, so it taints all.
       remoteRun: async () => ({

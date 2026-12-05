@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { merge } from "../../daemon/composite-runner.js";
 import { coreEnvironmentInputs } from "../../keys/environment.js";
 import { testFileId } from "../../keys/reverse-index.js";
 import { cancelledRun, remoteLostRun } from "../../scheduler/placement/not-placed.js";
@@ -8,7 +9,7 @@ import type { AbsolutePath } from "../../types/common.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
 import type { PoolFull } from "../../types/not-run.js";
 import type { RemoteOutcome } from "../../types/placement.js";
-import type { RequiredCommands } from "../../types/policy.js";
+import type { RemoteIgnoredInputs, RequiredCommands } from "../../types/policy.js";
 import type {
   InvalidatedPath,
   InvalidateResult,
@@ -29,6 +30,8 @@ import { compareRemoteEnvironment } from "./lane-compare.js";
 import { type Planning, remotePlanning } from "./lane-planning.js";
 import {
   classify,
+  ignoredHereStatus,
+  ignoredRefusedStatus,
   inputsFor,
   joinParts,
   keptObservations,
@@ -136,6 +139,14 @@ import type { RemoteRecord, RemoteRunReply } from "./tree-wire.js";
  * never sent (021 D10), so its files are refused at once, not retried; the
  * policy runs only them here, or leaves only them not run.
  *
+ * Row 026-107 (#308; spec 026 D8.5): a file refused only for git-ignored
+ * inputs that exist here runs here, on the local bytes, under either
+ * `whenLost`, in the remote tier's run (`settled`), under the local budget;
+ * its siblings keep the remote's results. Placement, not loss fallback: a
+ * file a remote-only path taints, or whose tree stayed different, is still
+ * refused. `ignoredInputs: "refuse"` keeps row 026-24's refusal, its status
+ * naming the paths and the ways out.
+ *
  * Row 026-38 (#304): the proof weighs an observed path only when its
  * file's key keeps it (`provenObserved`: what the key holds, less fresh
  * scratch below a written directory and applied runtime files),
@@ -225,6 +236,12 @@ export interface RemoteLaneOptions {
   readonly needsRepository?: () => readonly string[];
   /** Row 021-40 (#294): test-file globs that always run here, also with `.git` there. Absent: none. */
   readonly alwaysLocal?: () => readonly string[];
+  /**
+   * Row 026-107 (spec 026 D8.5): `remote.ignoredInputs`, read at each run:
+   * a file refused only for git-ignored inputs that exist here runs here
+   * (`"here"`) or stays refused (`"refuse"`). Absent: `"here"`.
+   */
+  readonly ignoredInputs?: () => RemoteIgnoredInputs;
   /**
    * Row 026-38 (#304; review 0.1.662 B1): the paths of a remote run's
    * observation that its reader's key keeps (`provenObserved`), which the
@@ -359,6 +376,8 @@ interface Tally {
   readonly ignored: Set<string>;
   /** Row 026-38: the paths of `ignored` that exist only on the remote. */
   readonly remoteOnly: Set<string>;
+  /** Row 026-107: the `testFileId`s of `ignoredFiles` a remote-only path taints. */
+  readonly remoteOnlyFiles: Set<string>;
   /** The syncable paths of the last attempt that differed. */
   stayed: readonly string[];
 }
@@ -697,6 +716,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       ignoredFiles: [],
       ignored: new Set(),
       remoteOnly: new Set(),
+      remoteOnlyFiles: new Set(),
       stayed: [],
     };
     let remaining = testFiles;
@@ -712,7 +732,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       remaining = onward.again;
       counted += onward.spent ? 1 : 0;
     } while (remaining.length > 0 && again("differs", counted));
-    return settled(host, tally, remaining, inputs.all.length);
+    return settled(host, tally, remaining, inputs.all.length, run);
   };
 
   /** `step`'s proven part, kept in `tally`; whether its run failed to start. */
@@ -764,6 +784,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   ): { readonly again: readonly TestFileRef[]; readonly spent: boolean } => {
     if (split === null) return { again: [], spent: true };
     tally.ignoredFiles.push(...split.unsyncable);
+    for (const file of split.onlyThere) tally.remoteOnlyFiles.add(testFileId(file));
     for (const path of split.ignored) tally.ignored.add(path);
     for (const path of remoteOnly) tally.remoteOnly.add(path);
     if (syncable.length > 0) {
@@ -782,38 +803,86 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     return { again: files.filter((file) => !split.unsyncable.includes(file)), spent };
   };
 
-  /** What the attempts came to: the proven parts as one report, and the refused files with why. */
-  const settled = (
+  /**
+   * What the attempts came to: the proven parts as one report, and the
+   * refused files with why. Row 026-107 (D8.5): under `ignoredInputs`
+   * `"here"`, the files refused only for git-ignored inputs that exist here
+   * run here now, and their report joins the proven parts; a `squeal stop`
+   * starts no such run, and they stay refused.
+   */
+  const settled = async (
     host: RemoteHost,
     tally: Tally,
     stayed: readonly TestFileRef[],
     paths: number,
-  ): RemoteOutcome => {
+    run: RunOptions,
+  ): Promise<RemoteOutcome> => {
     const joined = joinParts(tally.parts, `remote ${target}`);
     if (joined !== null) {
       proven(host, paths);
       if (joined.coverage.length > 0) coverageOf.set(joined.report, joined.coverage);
     }
+    const runsHere = (options.ignoredInputs?.() ?? "here") === "here" && run.stop?.aborted !== true;
+    const here = runsHere
+      ? tally.ignoredFiles.filter((file) => !tally.remoteOnlyFiles.has(testFileId(file)))
+      : [];
+    const unsyncable = tally.ignoredFiles.filter((file) => !here.includes(file));
+    const local = here.length === 0 ? null : await runHere(here, run, "ignored");
+    tellSettled(tally, stayed, here, unsyncable);
+    const report = local === null ? (joined?.report ?? null) : withHere(joined, local);
+    const refusedPaths = runsHere ? [...tally.remoteOnly] : [...tally.ignored];
     const reasons = [
-      ...(tally.ignored.size > 0 ? [unsyncableReason([...tally.ignored], tally.remoteOnly)] : []),
+      ...(unsyncable.length > 0 ? [unsyncableReason(refusedPaths, tally.remoteOnly)] : []),
       ...(stayed.length > 0 ? [stayedReason(tally.stayed)] : []),
     ];
+    const files = [...unsyncable, ...stayed];
+    if (files.length === 0 && report !== null) return report;
+    if (report === null) return { refused: reasons.join("; ") };
+    return { partial: report, refused: reasons.join("; "), files };
+  };
+
+  /** Row 026-107: the proven parts and the run here of ignored-input files, as one report. */
+  const withHere = (joined: ProvenPart | null, local: RunReport): RunReport => {
+    if (joined === null) return local;
+    const report = merge([
+      { adapter: { name: `remote ${target}` }, report: joined.report },
+      { adapter: { name: "here" }, report: local },
+    ]);
+    if (joined.coverage.length > 0) coverageOf.set(report, joined.coverage);
+    return report;
+  };
+
+  /**
+   * The tier's one status line (D17): the refused files and what the policy
+   * did with them, then the files that ran here for git-ignored inputs;
+   * the log names those files.
+   */
+  const tellSettled = (
+    tally: Tally,
+    stayed: readonly TestFileRef[],
+    here: readonly TestFileRef[],
+    unsyncable: readonly TestFileRef[],
+  ) => {
     const then = options.whenLost === "local" ? "ran it here" : "not run";
-    if (stayed.length > 0) {
-      // Row 026-40: the status names the paths and the way out.
-      options.status(`remote ${target}: ${stayedStatus(tally.stayed)}; ${then}`);
-    } else if (tally.ignoredFiles.length > 0) {
-      const kind = [...tally.ignored].every((path) => tally.remoteOnly.has(path))
-        ? "inputs exist only on the remote"
-        : "git-ignored inputs are not synced";
-      options.status(
-        `remote ${target}: refused ${tally.ignoredFiles.length} files whose ${kind}; ${then}`,
+    const ignoredPaths = [...tally.ignored].filter((path) => !tally.remoteOnly.has(path));
+    const parts: string[] = [];
+    // Row 026-40: the status names the paths and the way out.
+    if (stayed.length > 0) parts.push(`${stayedStatus(tally.stayed)}; ${then}`);
+    else if (unsyncable.length > 0 && ignoredPaths.length > 0 && here.length === 0) {
+      const notRun = options.whenLost !== "local";
+      parts.push(ignoredRefusedStatus(unsyncable.length, ignoredPaths, then, notRun));
+    } else if (unsyncable.length > 0) {
+      parts.push(
+        `refused ${unsyncable.length} files whose inputs exist only on the remote; ${then}`,
       );
     }
-    const files = [...tally.ignoredFiles, ...stayed];
-    if (files.length === 0 && joined !== null) return joined.report;
-    if (joined === null) return { refused: reasons.join("; ") };
-    return { partial: joined.report, refused: reasons.join("; "), files };
+    if (here.length > 0) {
+      parts.push(ignoredHereStatus(here.length, ignoredPaths));
+      options.log(
+        `remote ${target}: ran ${here.map((f) => f.path).join(", ")} here, whose git-ignored inputs are not synced to remote`,
+      );
+    }
+    if (parts.length > 0) options.status(`remote ${target}: ${parts.join("; ")}`);
   };
 
   /**

@@ -135,6 +135,7 @@ describe("which files a differing path taints", () => {
       unsyncable: [],
       retry: [],
       ignored: [],
+      onlyThere: [],
     });
   });
 
@@ -148,6 +149,7 @@ describe("which files a differing path taints", () => {
       unsyncable: [B],
       retry: [],
       ignored: ["dist/index.html"],
+      onlyThere: [],
     });
   });
 
@@ -165,7 +167,23 @@ describe("which files a differing path taints", () => {
       syncable: ["src/shared.ts"],
       unsyncable: ["dist/hsq.js"],
     });
-    expect(split).toEqual({ proven: [C], unsyncable: [B], retry: [A], ignored: ["dist/hsq.js"] });
+    expect(split).toEqual({
+      proven: [C],
+      unsyncable: [B],
+      retry: [A],
+      ignored: ["dist/hsq.js"],
+      onlyThere: [],
+    });
+  });
+
+  it("names the refused files a remote-only path taints, apart from those only an ignored one does (row 026-107)", () => {
+    const split = splitProof(FILES, inputs, [seen(A, ["made.json"]), seen(C, ["made.json"])], {
+      syncable: [],
+      unsyncable: ["dist/hsq.js", "made.json"],
+      remoteOnly: ["made.json"],
+    });
+    expect(split.unsyncable).toEqual([A, B, C]);
+    expect(split.onlyThere).toEqual([A, C]);
   });
 
   it("fails closed: a config path taints every file", () => {

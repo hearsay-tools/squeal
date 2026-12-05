@@ -86,6 +86,7 @@ import {
  * files too; review 0.1.619 B3: only while its `.git` is at the worktree's
  * Git state, which the lane refreshes before each split (`refreshGit`).
  * Row 021-40 (#294): `remote.alwaysLocal` files run here on every machine.
+ * Row 026-107 (spec 026 D8.5): `remote.ignoredInputs` is read at each run.
  *
  * Spec 026 D9 (row 026-13): under `coverage: "remote"` each host maps its
  * runs' coverage in the worktree's object format; a proven run's records
@@ -694,6 +695,7 @@ function laneOver<R extends RunnerAdapter>(
     allowlist: () => options.policy().env.allowlist,
     needsRepository: () => options.policy().remote.needsRepository,
     alwaysLocal: () => options.policy().remote.alwaysLocal,
+    ignoredInputs: () => options.policy().remote.ignoredInputs,
     requiredCommands: () => options.policy().requires.commands,
     commands: context.commands,
     repository: context.repository,

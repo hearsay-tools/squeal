@@ -202,7 +202,7 @@ describe.each(POLICIES)("a remote run's proof under whenLost %s (row 026-38)", (
     expect(paths(report)).toEqual([A.path, B.path]);
   });
 
-  it("still refuses a real git-ignored input that exists here, at once", async () => {
+  it("still refuses a real git-ignored input that exists here, at once, and runs its file here (row 026-107)", async () => {
     const { s } = await lane(
       whenLost,
       { make: { [ENV_FILE]: "remote\n" }, seen: [ENV_FILE] },
@@ -213,8 +213,9 @@ describe.each(POLICIES)("a remote run's proof under whenLost %s (row 026-38)", (
     expect(resends(s.logs)).toEqual([]);
     const reason = `git-ignored input ${ENV_FILE} exists locally and is not synced to remote`;
     expect(s.logs).toContain(`remote box: ${reason}; refused ${A.path}`);
-    if (whenLost === "not-run") expect(paths(report)).toEqual([B.path]);
-    else expect(s.localFiles).toEqual([A.path]);
+    // Spec 026 D8.5: under either policy it runs here, on the local bytes.
+    expect(s.localFiles).toEqual([A.path]);
+    expect(paths(report)).toEqual([A.path, B.path]);
   });
 
   it("still proves a closure path and a config listed in runtimeFiles, which the key keeps", async () => {
@@ -286,13 +287,9 @@ describe.each(POLICIES)("a remote run's proof under whenLost %s (row 026-38)", (
     expect(resends(s.logs)).toEqual([]);
     const reason = `git-ignored input ${INPUT} exists locally and is not synced to remote`;
     expect(s.logs).toContain(`remote box: ${reason}; refused ${A.path}`);
-    if (whenLost === "not-run") {
-      expect(s.localRuns).toHaveLength(0);
-      expect(paths(report)).toEqual([B.path]);
-    } else {
-      expect(s.localFiles).toEqual([A.path]);
-      expect(paths(report)).toEqual([A.path, B.path]);
-    }
+    // Spec 026 D8.5: under either policy it runs here, on the local bytes.
+    expect(s.localFiles).toEqual([A.path]);
+    expect(paths(report)).toEqual([A.path, B.path]);
   });
 
   it("keeps the result of a retained ignored input whose bytes are equal, though the run wrote its directory", async () => {
