@@ -204,6 +204,8 @@ export interface RunnerRetry {
  * the request covers what the runner can run now. `null` with no failure.
  * Row 026-58: `only` narrows the blocked files asked again (a lost
  * remote's, once it is back); `storeRunnerRetry` then unblocks only those.
+ * Row 026-108 S4: `bound`, the caller's bound on these calls; absent, a
+ * fresh runner part's.
  *
  * It runs under the lock (D5), so its calls are bounded as a runner part's
  * are (task 001-259): a wedged runner holds the lock, and every wait queued
@@ -217,9 +219,9 @@ export async function fetchRunnerRetry(
   context: SchedulerContext,
   ledger: Ledger,
   only: (file: FileState) => boolean = () => true,
+  bound: RunnerPartBound = runnerPartBound(context),
 ): Promise<RunnerRetry | null> {
   if (!ledger.broken) return null;
-  const bound = runnerPartBound(context);
   const failures: Failures = new Map();
   const environments = await tryRunner(
     context,

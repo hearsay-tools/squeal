@@ -92,6 +92,12 @@ export type RunnerWorkRule<A, P> =
    */
   | {
       readonly whenPending: (context: SchedulerContext, ledger: Ledger) => Promise<Recovery | null>;
+      /**
+       * Row 026-108 S4: the runner is asked again in the runner work's turn
+       * without the lock, as a refinement's runner phase is, so reads and
+       * batches go on meanwhile; the keying and the stage take the lock.
+       */
+      readonly unlocked?: true;
     }
   /** Always: under the lock, behind the runner work queued before it; the plan may ask the runner. */
   | { readonly always: (context: SchedulerContext, ledger: Ledger) => Promise<Planned<A, P>> }

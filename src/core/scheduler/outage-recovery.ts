@@ -8,6 +8,7 @@ import type { Ledger } from "./ledger.js";
 import type { Request } from "./request-intake-types.js";
 import { takeRetries } from "./retries.js";
 import { fetchRunnerRetry, keyRunnerRetry, storeRunnerRetry } from "./revision.js";
+import { runnerPartBound } from "./runner-work-bound.js";
 import { storedOutages } from "./stored-outages.js";
 
 /*
@@ -29,6 +30,13 @@ import { storedOutages } from "./stored-outages.js";
  * queued again (row 026-32, row 026-73) and the pending requests are taken.
  * Row 026-108 S2 (#352): so are the files a predecessor daemon's outage left
  * `unknown`, which this daemon knows from the store alone (`storedOutages`).
+ *
+ * Row 026-108 S4 (#341, #352): the runner is asked outside the scheduler's
+ * lock (`unlocked`), so status reads and edits go on while the remote is
+ * slow to answer, and one bound holds for all its calls together
+ * (`runnerPartBound`, `whole`). A retry abandoned at that bound stores
+ * nothing: its blocked files keep their outage reason, so the next recovery
+ * or request asks again, and the abandoned call is a note.
  */
 
 /** Whether `ledger` holds a file blocked for a not-run reason `match` accepts. */
@@ -82,11 +90,17 @@ export function outageRecoveryRequest(
     start: { closed: 0 },
     installWait: { atOnce: 0 },
     runnerWork: {
+      unlocked: true,
       whenPending: async (context, ledger) => {
         if (!blockedFor(ledger, match)) return null;
-        const retry = await fetchRunnerRetry(context, ledger, only);
+        const bound = runnerPartBound(context, { whole: true });
+        const retry = await fetchRunnerRetry(context, ledger, only, bound).finally(() =>
+          bound.end(),
+        );
         if (retry === null) return null;
         attempted = true;
+        // Row 026-108 S4: no answer in time says nothing new: the files keep their outage.
+        if (bound.abandoned) return null;
         let touched: TestFileRef[] = [];
         return {
           key: async () => {

@@ -68,6 +68,8 @@ export interface IntakeHost {
   runnerPending(): boolean;
   /** `task` under the lock, after the runner work queued before it (`RunnerWork.afterTier`). */
   afterRunnerWork<T>(task: () => Promise<T>, operation: string): Promise<T>;
+  /** Row 026-108 S4: `task` in the runner work's turn, without the lock (`RunnerWork.inTurn`). */
+  runnerWorkTurn<T>(task: () => Promise<T>, operation: string): Promise<T>;
   /** Row 018-12: a request's covered files; their ends are activity. */
   record(files: readonly FileState[]): void;
   wakeAll(): void;
@@ -203,6 +205,8 @@ export class RequestIntake {
       ),
     );
     if (first !== DEFERRED || pending === null) return this.#staged(first);
+    if ("unlocked" in runnerWork && runnerWork.unlocked === true)
+      return this.#unlocked(request, store, id, pending);
     return host.afterRunnerWork(async () => {
       const { context, ledger } = host.started();
       const reason = host.waiting();
@@ -214,6 +218,35 @@ export class RequestIntake {
         this.#staged(this.#stage(request, store, plan, id, reason, recovered, false)),
       );
     }, `${operation} after the runner work`);
+  }
+
+  /**
+   * Row 026-108 S4: `pending`'s runner calls in the runner work's turn
+   * without the lock, then its keying and the stage under it, as `#perTry`
+   * takes them. An install awaited by then drops what the runner said: the
+   * stage takes the install-wait answer.
+   */
+  #unlocked<A, P>(
+    request: Request<A, P>,
+    store: StageRule<A, P>,
+    id: RequestId,
+    pending: (context: SchedulerContext, ledger: Ledger) => Promise<Recovery | null>,
+  ): Promise<A> {
+    const host = this.#host;
+    const { operation } = request;
+    const plan = undefined as P;
+    return host.runnerWorkTurn(async () => {
+      const { context, ledger } = host.started();
+      const asked = host.waiting() === null ? await pending(context, ledger) : null;
+      return host.lock.run(async () => {
+        const reason = host.waiting();
+        const recovered = reason === null ? asked : null;
+        if (recovered !== null) await this.#request(operation, (n) => recovered.key(n));
+        return this.#request(operation, async () =>
+          this.#staged(this.#stage(request, store, plan, id, reason, recovered, false)),
+        );
+      }, `${operation} after the runner work`);
+    }, operation);
   }
 
   /**

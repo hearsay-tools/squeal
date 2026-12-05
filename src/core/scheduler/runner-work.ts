@@ -61,6 +61,8 @@ export interface RunnerWorkHost extends ApplyHost {
 export class RunnerWork {
   /** Runner work in arrival order; no tier is selected while any is left. */
   readonly #tasks: RunnerTask[] = [];
+  /** Row 026-108 S4: `inTurn` tasks running, shifted off `#tasks`. */
+  #turns = 0;
   /** A refinement is in its runner phase: shifted off `#tasks`, not applied yet. */
   #refining = false;
   /** Row 026-32: the step the runner phase runs, `null` before its first step and once it ends. */
@@ -72,8 +74,9 @@ export class RunnerWork {
 
   constructor(private readonly host: RunnerWorkHost) {}
 
+  /** The tasks queued, and one in its turn without the lock (`inTurn`). */
   get size(): number {
-    return this.#tasks.length;
+    return this.#tasks.length + this.#turns;
   }
 
   get refining(): boolean {
@@ -414,6 +417,32 @@ export class RunnerWork {
     return new Promise<T>((resolve, reject) => {
       this.#tasks.push({
         run: () => this.host.lock.run(task, operation).then(resolve, reject),
+        cancel: () => reject(new Error("squeal scheduler: closed")),
+      });
+      this.host.pump();
+    });
+  }
+
+  /**
+   * Row 026-108 S4: runs `task` once the runner work before it is done,
+   * without the lock; it counts as queued runner work until it settles
+   * (`size`), so no tier is selected meanwhile. `operation` names it.
+   */
+  inTurn<T>(task: () => Promise<T>, operation: string): Promise<T> {
+    if (this.host.closed()) return Promise.reject(new Error("squeal scheduler: closed"));
+    return new Promise<T>((resolve, reject) => {
+      this.#tasks.push({
+        run: async () => {
+          this.#turns += 1;
+          try {
+            if (this.host.closed()) throw new Error(`squeal scheduler: closed before ${operation}`);
+            resolve(await task());
+          } catch (error) {
+            reject(error);
+          } finally {
+            this.#turns -= 1;
+          }
+        },
         cancel: () => reject(new Error("squeal scheduler: closed")),
       });
       this.host.pump();

@@ -189,6 +189,7 @@ export function probeHost(
     busy: () => ({ waits, sliceMs: SLICE_MS }),
     runnerPending: () => false,
     afterRunnerWork: (task, operation) => lock.run(task, operation),
+    runnerWorkTurn: (task) => task(),
     record: (files) => {
       log.push(`record ${files.map((f) => f.ref.path).join(" ")} (${seen()})`);
       progress.ask(files);

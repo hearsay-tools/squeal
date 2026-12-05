@@ -419,6 +419,7 @@ class TierScheduler implements Scheduler {
       },
       runnerPending: () => this.#runnerWork.size > 0 || this.#runnerWork.refining,
       afterRunnerWork: (task, operation) => this.#runnerWork.afterTier(task, operation),
+      runnerWorkTurn: (task, operation) => this.#runnerWork.inTurn(task, operation),
       record: (files) => this.#requests.ask(files),
       wakeAll: () => this.#groups.preempt(),
       wakeLane: (group) => {
