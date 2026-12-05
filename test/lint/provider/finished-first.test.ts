@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LintProvider, LintRunReport } from "../../../src/core/lint/pass/provider.js";
-import { project, provider } from "./helpers.js";
+import { project, provider, write } from "./helpers.js";
 
 /*
  * Row 017-41 (gh-140; the human, 2026-12-06: "Finished-first", "Retry
@@ -68,5 +68,25 @@ describe("the ESLint worker's guard across a stalled thread (row 017-41)", () =>
     await new Promise((resolve) => setImmediate(resolve));
     stall(2_000);
     expect([...(await report).keys()]).toEqual([OK.path]);
+  }, 60_000);
+
+  it("a config whose load hangs rejects each open as a timeout (for the pass's retry) and never turns ESLint off", async () => {
+    const root = project("hazard");
+    write(
+      root,
+      "eslint.config.js",
+      `${"Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000);"}\nexport default [];\n`,
+    );
+    const eslint = provider(root, { loadGuardMs: 500, now: () => 0 });
+    for (const _ of [1, 2, 3, 4]) {
+      const error = await eslint.open().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(error).toMatchObject({
+        message: expect.stringMatching(/^timed out after 0.5 s/),
+        timedOut: true,
+      });
+    }
   }, 60_000);
 });
