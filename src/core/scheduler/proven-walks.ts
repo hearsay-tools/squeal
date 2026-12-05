@@ -3,7 +3,7 @@ import { inflateRawSync } from "node:zlib";
 import { isFileSync } from "../keys/files.js";
 import { gitEntryByKind, listedDirectory } from "../keys/observed.js";
 import { hasImportGraphTables } from "../store/import-edges.js";
-import { listWalkKeys } from "../store/list-walks.js";
+import { listWalkKeys, walkHash } from "../store/list-walks.js";
 import { connectionOf } from "../store/store.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
@@ -69,7 +69,8 @@ export function storedWalks(context: Pick<SchedulerContext, "store">): WalkedAt 
  *
  * Row 011-489 (review 011-487-0.1.756 S1): the writing walk is the one
  * recorded with the list (`list-walks.ts`), at the key it was stored at, and
- * only while the stored list is the one it wrote (its hash). The writer's
+ * only while the shared row is the write it was recorded with and the walk
+ * at that key is the one that wrote it (review wave-151 B1, B2). The writer's
  * current key is no witness: a content re-key commits before the runner
  * refines, so it can return to an older key whose walk did not write the
  * list (an `@x/x` alias that resolved nowhere names no path, and proved a
@@ -145,16 +146,17 @@ export function listTrust(context: Pick<SchedulerContext, "root" | "keys" | "sto
     unprovenBy(ref, list, {
       absent,
       writerWalk: () => {
-        const key = walkKey(ref, list);
-        return key === undefined ? undefined : read(ref, key);
+        const recorded = walkKey(ref, list);
+        return recorded === undefined ? undefined : read(ref, recorded.key, recorded.walkHash);
       },
     });
 }
 
 /** The store's walks, decoded; `undefined` throughout without the walk tables. */
+/** The walk stored at `key`; undefined when none is, or (review wave-151 B2) it is not the walk hashed `hash`. */
 function walkReader(
   context: Pick<SchedulerContext, "store">,
-): (ref: TestFileRef, key: CheckKey) => readonly WalkEntry[] | undefined {
+): (ref: TestFileRef, key: CheckKey, hash: string) => readonly WalkEntry[] | undefined {
   let conn: ReturnType<typeof connectionOf>;
   try {
     conn = connectionOf(context.store);
@@ -162,7 +164,7 @@ function walkReader(
     return () => undefined;
   }
   if (!hasImportGraphTables(conn)) return () => undefined;
-  return (ref, key) => {
+  return (ref, key, hash) => {
     const row = conn.get(
       "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
       ref.project,
@@ -170,7 +172,9 @@ function walkReader(
       key,
     );
     if (row === null || !(row.imports instanceof Uint8Array)) return undefined;
-    return JSON.parse(inflateRawSync(row.imports).toString("utf8")) as WalkEntry[];
+    const walk = inflateRawSync(row.imports);
+    if (walkHash(walk) !== hash) return undefined;
+    return JSON.parse(walk.toString("utf8")) as WalkEntry[];
   };
 }
 

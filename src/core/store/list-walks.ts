@@ -12,10 +12,16 @@ import { connectionOf } from "./store.js";
  * that worktree held when it wrote the list. The writer's key moves after
  * (a content re-key commits before the runner refines), and can return to an
  * older key whose walk did not write the list. So the list's walk is recorded
- * beside it, in the transaction that writes both (`storeClosures`): the key
- * the walk was stored at and the hash of the list it wrote. A list whose
- * hash differs (written since without a walk, or by a release that does not
- * write this table) has no recorded walk.
+ * beside it, in the transaction that writes both (`storeClosures`).
+ *
+ * A record proves a list only while both halves still hold (review wave-151):
+ * - the `test_files` row is the very write it was recorded with (its writer
+ *   and time, and the hash of its list). Equal paths are no proof: a path a
+ *   walk resolved and one it only tried can make the same list, so any later
+ *   write, walkless or by a release that does not know this table, ends it;
+ * - the walk stored at the key is the walk that wrote the list (its hash).
+ *   One key keeps the first walk stored at it (`insertWalk`), and two walks
+ *   can share a key (an import through a symlink resolving to another file).
  *
  * Additive, as the import-graph tables (`import-edges.ts`): made by the first
  * write, no `user_version` raise (011 C7), no key reads it.
@@ -29,22 +35,30 @@ CREATE TABLE ${LIST_WALKS_TABLE} (
   project TEXT NOT NULL,
   path TEXT NOT NULL,
   key TEXT NOT NULL,
-  list_hash TEXT NOT NULL,
+  walk_hash TEXT NOT NULL,
+  list_updated_at INTEGER NOT NULL,
+  list_updated_by TEXT NOT NULL,
   recorded_at INTEGER NOT NULL,
   PRIMARY KEY (project, path)
 ) STRICT, WITHOUT ROWID;
 `;
 
-/** A list written with its walk: the key the walk is stored at, the list as `test_files` holds it. */
+/**
+ * A list written with its walk: the key the walk is stored at, the hash of
+ * that walk (`walkHash`), and the `test_files` row as written in this transaction.
+ */
 export interface ListWalk {
   readonly testFile: TestFileRef;
   readonly key: CheckKey;
+  readonly walkHash: string;
   readonly paths: readonly RelativePath[];
+  readonly updatedAt: EpochMs;
+  readonly updatedBy: string;
 }
 
-/** The hash of a list as `test_files.closure_paths` stores it (its JSON). */
-export function listHash(paths: readonly RelativePath[]): string {
-  return createHash("sha256").update(JSON.stringify(paths)).digest("base64");
+/** The hash of a walk as `test_file_imports` stores it, inflated (`serializeImports`). */
+export function walkHash(serialized: string | Uint8Array): string {
+  return createHash("sha256").update(serialized).digest("base64");
 }
 
 /** Whether `conn`'s database holds the table. */
@@ -58,27 +72,58 @@ export function hasListWalksTable(conn: Connection): boolean {
 }
 
 /**
- * Records `lists` as written by their walks; the caller holds the transaction.
- * The table is made here, never remembered: a rolled-back transaction takes it away again.
+ * Records `lists` as written by their walks, and drops the record of each of
+ * `walkless`, lists written in this transaction with no walk; the caller holds
+ * the transaction. The table is made here, never remembered: a rolled-back
+ * transaction takes it away again.
  */
-export function writeListWalks(conn: Connection, lists: readonly ListWalk[], now: EpochMs): void {
+export function writeListWalks(
+  conn: Connection,
+  lists: readonly ListWalk[],
+  walkless: readonly TestFileRef[],
+  now: EpochMs,
+): void {
+  if (walkless.length > 0 && hasListWalksTable(conn)) {
+    for (const ref of walkless) {
+      conn.run(
+        `DELETE FROM ${LIST_WALKS_TABLE} WHERE project = ? AND path = ?`,
+        ref.project,
+        ref.path,
+      );
+    }
+  }
   if (lists.length === 0) return;
   if (!hasListWalksTable(conn)) conn.db.exec(LIST_WALKS_TABLE_SQL);
   for (const list of lists) {
     conn.run(
-      `INSERT OR REPLACE INTO ${LIST_WALKS_TABLE} (project, path, key, list_hash, recorded_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO ${LIST_WALKS_TABLE}
+         (project, path, key, walk_hash, list_updated_at, list_updated_by, recorded_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       list.testFile.project,
       list.testFile.path,
       list.key,
-      listHash(list.paths),
+      list.walkHash,
+      list.updatedAt,
+      list.updatedBy,
       now,
     );
   }
 }
 
-/** The key of the walk that wrote `list`, the stored list of `ref`; `undefined` when none is recorded for it. */
-export type ListWalkKey = (ref: TestFileRef, list: readonly RelativePath[]) => CheckKey | undefined;
+/** The walk recorded as having written a list: its key and hash. */
+export interface RecordedWalk {
+  readonly key: CheckKey;
+  readonly walkHash: string;
+}
+
+/**
+ * The walk that wrote `list`, the stored list of `ref`; `undefined` when the
+ * shared row is not the write the record was made with.
+ */
+export type ListWalkKey = (
+  ref: TestFileRef,
+  list: readonly RelativePath[],
+) => RecordedWalk | undefined;
 
 /** The store's recorded list walks; `undefined` throughout without the table or a real store. */
 export function listWalkKeys(store: Store): ListWalkKey {
@@ -91,11 +136,16 @@ export function listWalkKeys(store: Store): ListWalkKey {
   if (!hasListWalksTable(conn)) return () => undefined;
   return (ref, list) => {
     const row = conn.get(
-      `SELECT key, list_hash FROM ${LIST_WALKS_TABLE} WHERE project = ? AND path = ?`,
+      `SELECT w.key, w.walk_hash FROM ${LIST_WALKS_TABLE} w
+       JOIN test_files f ON f.project = w.project AND f.path = w.path
+       WHERE w.project = ? AND w.path = ?
+         AND f.updated_at = w.list_updated_at AND f.updated_by IS w.list_updated_by
+         AND f.closure_paths = ?`,
       ref.project,
       ref.path,
+      JSON.stringify(list),
     );
-    if (row === null || row.list_hash !== listHash(list)) return undefined;
-    return String(row.key) as CheckKey;
+    if (row === null) return undefined;
+    return { key: String(row.key) as CheckKey, walkHash: String(row.walk_hash) };
   };
 }

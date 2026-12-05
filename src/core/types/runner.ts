@@ -60,7 +60,8 @@ export interface RunnerClosure {
    * Spec 015 D11, "New stored data": the direct import targets of each
    * project file the walk transformed, by the bytes the runner read. The
    * core stores them by content; no key reads them. Absent when the runner
-   * gives none (node:test, pytest). Entries may be shared between closures.
+   * gives none (Jest, pytest; node:test for a closure its static graph does
+   * not complete, row 011-490). Entries may be shared between closures.
    */
   readonly imports?: readonly FileImports[];
   /**
