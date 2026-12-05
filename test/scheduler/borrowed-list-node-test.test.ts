@@ -103,8 +103,42 @@ describe("a node:test file keyed by another branch's list (row 011-487)", SLOW, 
     await b.h.scheduler.close();
 
     const a = await started(repo.main, repo.commonDir, LOOKUP_ONLY);
-    expect(a.walked, "no writer walk proves B's list here: walked").toEqual([N]);
+    expect(a.walked, "B's walk resolved the helper, absent here: walked").toEqual([N]);
     // Keyed from A's own walk: the list is A's now (its absent helper a candidate here).
     expect(a.h.store.testFiles.get(ref)?.updatedBy).toBe(a.h.worktreeId);
+    await a.h.scheduler.close();
+
+    // Row 011-490: A's own walk is stored, and it resolved nothing absent here.
+    const again = await started(repo.main, repo.commonDir, LOOKUP_ONLY);
+    expect(again.walked, "A's own list, proven by A's walk: not walked").toEqual([]);
+  });
+
+  it("a list the worktree wrote itself, naming an absent candidate: not walked again (row 011-490)", async () => {
+    const repo = createRepo();
+    const files: Record<string, string> = {
+      [`${P}/package.json`]: '{ "type": "module" }\n',
+      [N]:
+        'import assert from "node:assert/strict";\nimport { test } from "node:test";\n' +
+        'import { x } from "./x.mjs";\n\n' +
+        'const mod = await import("./helper.mjs").catch(() => ({ y: 1 }));\n\n' +
+        'test("y", () => assert.equal(mod.y + x, 2));\n',
+      [`${P}/test/x.mjs`]: "export const x = 1;\n",
+    };
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo.main, path)), { recursive: true });
+      writeFileSync(join(repo.main, path), text);
+    }
+    git(repo.main, ["add", "-A"]);
+    git(repo.main, ["commit", "-qm", "main: N"]);
+    const ref = { project: P, path: N };
+
+    const first = await started(repo.main, repo.commonDir, RUN_MISSING);
+    expect(first.walked).toContain(N);
+    const list = first.h.store.testFiles.get(ref)?.closure.paths ?? [];
+    expect(list, "the absent helper is a candidate of A's list").toContain(HELPER);
+    await first.h.scheduler.close();
+
+    const second = await started(repo.main, repo.commonDir, LOOKUP_ONLY);
+    expect(second.walked, "A's own list, proven by A's walk: not walked").toEqual([]);
   });
 });
