@@ -222,6 +222,20 @@ describe("a worktree keyed by another branch's closure list (row 011-487)", SLOW
     expect(full.outcome, "Vitest's verdict").toBe(vitestHere(a.h.root));
     expect(full.outcome).toBe("fail");
   });
+
+  it("3e. as 3d with an empty src/x.js directory in A: a directory is no file, so B's list is not proven (review 011-487-0.1.756 B1)", async () => {
+    const { a, k0, start } = await absentSetup(DYNAMIC, "export const x = 2;\n", (root) =>
+      mkdirSync(join(root, "src/x.js"), { recursive: true }),
+    );
+    expect(start.walked, "the directory at B's resolved src/x.js reads absent: walked").toBe(1);
+    expect(start.key).not.toBe(k0);
+    expect(start.validity).not.toBe("current");
+    await a.h.scheduler.requestFullSuite();
+    await a.h.quiet();
+    const full = snapshot(a);
+    expect(full.outcome, "Vitest's verdict").toBe(vitestHere(a.h.root));
+    expect(full.outcome).toBe("fail");
+  });
 });
 
 /*
@@ -303,7 +317,11 @@ const STATIC =
  * candidates); B adds src/x.js and walks T last; main gains src/x.ts while
  * no daemon runs in A; A starts again, lookup-only.
  */
-async function absentSetup(text: string, xOnMain = "export const x = 1;\n") {
+async function absentSetup(
+  text: string,
+  xOnMain = "export const x = 1;\n",
+  beforeRestart: (root: string) => void = () => {},
+) {
   const repo = repoWith({ [T]: text });
   const a0 = await started(repo.main, repo, RUN_MISSING);
   const k0 = a0.h.keyOf(T);
@@ -319,6 +337,7 @@ async function absentSetup(text: string, xOnMain = "export const x = 1;\n") {
   writeFileSync(join(repo.main, "src/x.ts"), xOnMain);
   git(repo.main, ["add", "-A"]);
   git(repo.main, ["commit", "-qm", "main: add src/x.ts"]);
+  beforeRestart(repo.main);
 
   const a = await started(repo.main, repo, LOOKUP_ONLY);
   return { a, k0, start: snapshot(a) };

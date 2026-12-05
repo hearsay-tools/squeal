@@ -149,4 +149,42 @@ describe("a dormant worktree keyed by another branch's closure list (row 011-487
     await expect.poll(() => a.side.current(T), { timeout: 20_000 }).toBe(true);
     expect(keyOf(a.side, T), "A's own key, not K0").not.toBe(a0.key);
   });
+
+  it("2b. as 2 with an empty src/x.js directory in A: a directory is no file, so B's list is not proven (review 011-487-0.1.756 B1)", async () => {
+    const repo = catchUpRepo(file([]));
+    // A ran T while neither src/x.ts nor src/x.js had a file: its list holds both, K0 covers T.
+    const a0 = await ranBefore(repo, repo.main, [X, "src/x.js"]);
+    // B adds src/x.js; its walk names it and not src/x.ts.
+    mkdirSync(join(repo.other, "src"), { recursive: true });
+    writeFileSync(join(repo.other, "src/x.js"), "export const x = 1;\n");
+    git(repo.other, ["add", "-A"]);
+    git(repo.other, ["commit", "-qm", "B: src/x.js"]);
+    await ranBefore(repo, repo.other, ["src/x.js"]);
+    // main gains src/x.ts while no daemon runs in A.
+    mkdirSync(join(repo.main, "src"), { recursive: true });
+    writeFileSync(join(repo.main, X), "export const x = 1;\n");
+    git(repo.main, ["add", "-A"]);
+    git(repo.main, ["commit", "-qm", "main: src/x.ts"]);
+    mkdirSync(join(repo.main, "src/x.js"), { recursive: true });
+
+    const a = await dormantA(repo, [X]);
+    const start = view("dormant-absent-dir: A after dormant start", a.side, {
+      counts: a.counts,
+      wakes: a.remote.wakes(),
+    });
+    await a.side.edit("watch", X);
+    await a.side.rest();
+    const edited = view("dormant-absent-dir: A after editing src/x.ts", a.side, {
+      counts: a.counts,
+      wakes: a.remote.wakes(),
+    });
+    expect(start.key, "the borrowed list is not trusted: unkeyed").toBeNull();
+    expect(start.current, "unknown until the wake").toBe(false);
+    expect(start.runnerCalls.closure ?? 0, "a dormant start calls no runner").toBe(0);
+    expect(edited.wakes).toBe(1);
+    expect(edited.runnerCalls.closure ?? 0, "the wake's baseline walks T").toBeGreaterThan(0);
+    expect(edited.list).toContain(X);
+    await expect.poll(() => a.side.current(T), { timeout: 20_000 }).toBe(true);
+    expect(keyOf(a.side, T), "A's own key, not K0").not.toBe(a0.key);
+  });
 });

@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { sep } from "node:path";
 import { compare } from "../fs/compare.js";
@@ -11,6 +12,20 @@ export async function readIfFile(path: AbsolutePath): Promise<Buffer | null> {
     return await readFile(path);
   } catch (error) {
     if (isMissing(error)) return null;
+    throw error;
+  }
+}
+
+/**
+ * Whether `path` is a file by `readIfFile`'s test, read at once: a directory,
+ * like a missing path, is not one, so it enters no key (row 011-487, review
+ * 011-487-0.1.756 B1).
+ */
+export function isFileSync(path: AbsolutePath): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch (error) {
+    if (isMissing(error)) return false;
     throw error;
   }
 }
