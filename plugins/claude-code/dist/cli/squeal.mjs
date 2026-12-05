@@ -29044,6 +29044,66 @@ CREATE TABLE worktree_environment_hashes (
   }
 });
 
+// src/core/store/transfer-identities.ts
+import { createHash as createHash17 } from "node:crypto";
+function identityId(importId, slot2) {
+  if (slot2 === 0) return importId;
+  return createHash17("sha256").update(`${importId}
+identity ${slot2}`).digest("hex").slice(0, 16);
+}
+function hasIdentities(conn) {
+  return conn.get(
+    "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
+    "import_identities"
+  ) !== null;
+}
+function identityFor(conn, importId, project, path, key3) {
+  const ids = Array.from({ length: IMPORT_IDENTITIES }, (_, slot3) => identityId(importId, slot3));
+  const held4 = new Map(
+    conn.all(
+      `SELECT import_id, key FROM import_files WHERE project = ? AND path = ?
+           AND import_id IN (SELECT value FROM json_each(?))`,
+      project,
+      path,
+      JSON.stringify(ids)
+    ).map((row2) => [String(row2.import_id), String(row2.key)])
+  );
+  const slot2 = ids.findIndex((id2) => held4.get(id2) === key3);
+  const free = slot2 === -1 ? ids.findIndex((id2) => !held4.has(id2)) : slot2;
+  if (free === -1) return null;
+  const id = ids[free];
+  if (free > 0) {
+    conn.run(
+      "INSERT OR IGNORE INTO import_identities (id, import_id, slot) VALUES (?, ?, ?)",
+      id,
+      importId,
+      free
+    );
+  }
+  return id;
+}
+function identityImports(conn) {
+  if (!hasIdentities(conn)) return /* @__PURE__ */ new Map();
+  return new Map(
+    conn.all("SELECT id, import_id FROM import_identities").map((row2) => [String(row2.id), String(row2.import_id)])
+  );
+}
+var IMPORT_IDENTITIES, IDENTITY_TABLE;
+var init_transfer_identities = __esm({
+  "src/core/store/transfer-identities.ts"() {
+    "use strict";
+    IMPORT_IDENTITIES = 8;
+    IDENTITY_TABLE = `
+CREATE TABLE import_identities (
+  id TEXT PRIMARY KEY,
+  import_id TEXT NOT NULL,
+  slot INTEGER NOT NULL,
+  UNIQUE (import_id, slot)
+) STRICT, WITHOUT ROWID;
+`;
+  }
+});
+
 // src/core/store/imports.ts
 function sourceLabel(header2) {
   const at2 = header2.commit === null ? "an unborn commit" : header2.commit.slice(0, 8);
@@ -29066,6 +29126,7 @@ function hasExported(conn) {
 }
 function ensureImportTables(conn) {
   if (!hasExported(conn)) conn.db.exec(EXPORTED_TABLE);
+  if (!hasIdentities(conn)) conn.db.exec(IDENTITY_TABLE);
   if (hasTables2(conn)) return;
   for (const [name3, sql] of Object.entries(IMPORT_TABLES)) {
     if (conn.get("SELECT 1 AS found FROM sqlite_master WHERE name = ?", name3) === null) {
@@ -29097,10 +29158,30 @@ function listImports(store) {
     ];
   });
 }
+function exportImports(store) {
+  const conn = readable(store);
+  if (conn === null) return [];
+  const identities = identityImports(conn);
+  return listImports(store).filter((i3) => !identities.has(i3.id));
+}
+function importOfIdentity(store) {
+  const conn = readable(store);
+  const identities = conn === null ? /* @__PURE__ */ new Map() : identityImports(conn);
+  return (id) => identities.get(id) ?? id;
+}
 function importFiles(store, importId) {
   const conn = readable(store);
   if (conn === null) return [];
   return conn.all("SELECT * FROM import_files WHERE import_id = ? ORDER BY project, path", importId).map(toImportFile);
+}
+function identityFiles(store, importId) {
+  const conn = readable(store);
+  if (conn === null || !hasIdentities(conn)) return [];
+  return conn.all(
+    `SELECT f.* FROM import_files f JOIN import_identities i ON i.id = f.import_id
+       WHERE i.import_id = ? ORDER BY i.slot, f.project, f.path`,
+    importId
+  ).map(toImportFile);
 }
 function exportedFiles(store, importId) {
   const conn = readable(store);
@@ -29138,6 +29219,7 @@ var init_imports = __esm({
   "src/core/store/imports.ts"() {
     "use strict";
     init_store2();
+    init_transfer_identities();
     IMPORT_TABLES = {
       imports: `
 CREATE TABLE imports (
@@ -29176,7 +29258,7 @@ CREATE TABLE import_exported_files (
 });
 
 // src/core/store/transfer-bundle.ts
-import { createHash as createHash17 } from "node:crypto";
+import { createHash as createHash18 } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 function encodeBundle(bundle) {
   return gzipSync(JSON.stringify(bundle));
@@ -29211,7 +29293,7 @@ function parseBundle(value) {
 }
 function listHash(paths) {
   const sorted6 = [...new Set(paths)].sort(compare);
-  return createHash17("sha256").update(JSON.stringify(sorted6)).digest("hex").slice(0, 32);
+  return createHash18("sha256").update(JSON.stringify(sorted6)).digest("hex").slice(0, 32);
 }
 function staticListHash(paths, observed3 = []) {
   const taken2 = new Set(observed3);
@@ -29281,14 +29363,14 @@ var init_transfer_bundle = __esm({
 });
 
 // src/core/keys/check-key.ts
-import { createHash as createHash18 } from "node:crypto";
+import { createHash as createHash19 } from "node:crypto";
 function encodeSegment(path, hash4) {
   if (hash4 === null) return "";
   const mark = path.endsWith("/") ? LISTED_ON_DISK : "";
   return Buffer.from(`${path}\0${mark}${hash4}\0`).toString();
 }
 function keyFromSegments(envHash, testFile, segments2, dependencies = "", runtime = "") {
-  return createHash18("sha256").update(
+  return createHash19("sha256").update(
     JSON.stringify([
       KEY_ENCODING,
       envHash,
@@ -29309,7 +29391,7 @@ var init_check_key = __esm({
 });
 
 // src/core/keys/environment-descriptor.ts
-import { createHash as createHash19 } from "node:crypto";
+import { createHash as createHash20 } from "node:crypto";
 function describeEnvironment(format2, core, runner, files6, ci) {
   const env = Object.entries(core.env).sort(([a], [b]) => compare(a, b));
   const config = configObject(runner.resolvedConfig);
@@ -29349,7 +29431,7 @@ function configObject(resolvedConfig) {
   return { [WHOLE_CONFIG]: resolvedConfig };
 }
 function digest(text4) {
-  return createHash19("sha256").update(text4).digest("hex");
+  return createHash20("sha256").update(text4).digest("hex");
 }
 function sawCi(env) {
   const ci = env.CI;
@@ -29703,7 +29785,9 @@ function recordRekeys(store, worktreeId, importId, files6, outcomes2) {
   }
   conn.run(
     `DELETE FROM import_rekeys WHERE worktree_id = ? AND import_id <> ?
-       AND import_id NOT IN (SELECT id FROM imports ORDER BY imported_at DESC, id LIMIT ?)`,
+       AND import_id NOT IN (
+         SELECT id FROM imports WHERE id NOT IN (SELECT id FROM import_identities)
+         ORDER BY imported_at DESC, id LIMIT ?)`,
     worktreeId,
     importId,
     REKEYED_IMPORTS - 1
@@ -30248,7 +30332,7 @@ var init_worktree_paths = __esm({
 });
 
 // src/core/runner-host/slots.ts
-import { createHash as createHash20 } from "node:crypto";
+import { createHash as createHash21 } from "node:crypto";
 import { delimiter as delimiter6 } from "node:path";
 function slotPool(root, project, max) {
   const key3 = `${root}\0${project}\0${max ?? ""}`;
@@ -30260,7 +30344,7 @@ function slotPool(root, project, max) {
   return pool2;
 }
 function worktreeSlotToken(root) {
-  return createHash20("sha256").update(root).digest("hex").slice(0, 8);
+  return createHash21("sha256").update(root).digest("hex").slice(0, 8);
 }
 function slotOf2(root, slot2) {
   return { slot: slot2, worktreeSlot: `${worktreeSlotToken(root)}_${slot2}` };
@@ -31070,13 +31154,13 @@ var init_results3 = __esm({
 });
 
 // src/runners/jest/run/wrapper-config.ts
-import { createHash as createHash21 } from "node:crypto";
+import { createHash as createHash22 } from "node:crypto";
 import { existsSync as existsSync20, mkdirSync as mkdirSync9, renameSync as renameSync5, writeFileSync as writeFileSync6 } from "node:fs";
 import { dirname as dirname23, join as join51 } from "node:path";
 function writeWrapperConfig(options) {
   const runtime = options.observeRuntimePath != null && existsSync20(options.observeRuntimePath) ? options.observeRuntimePath : null;
   const text4 = wrapperText(options.config, options.jestConfig, runtime, options.project);
-  const hash4 = createHash21("sha256").update(text4).digest("hex").slice(0, 16);
+  const hash4 = createHash22("sha256").update(text4).digest("hex").slice(0, 16);
   mkdirSync9(options.cacheDir, { recursive: true });
   const path = join51(options.cacheDir, `wrap-${hash4}.cjs`);
   if (!existsSync20(path)) {
@@ -31165,7 +31249,7 @@ const inlineOptions = (selected, configDir) => {
 });
 
 // src/runners/jest/run/run.ts
-import { createHash as createHash22 } from "node:crypto";
+import { createHash as createHash23 } from "node:crypto";
 import { existsSync as existsSync21, writeFileSync as writeFileSync7 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import { dirname as dirname24, join as join52 } from "node:path";
@@ -31399,7 +31483,7 @@ function split(files6, size, alone) {
   return batches2;
 }
 function defaultCacheDir(root, project) {
-  const id = createHash22("sha256").update(`${root}\0${project.name}`).digest("hex").slice(0, 16);
+  const id = createHash23("sha256").update(`${root}\0${project.name}`).digest("hex").slice(0, 16);
   return join52(tmpdir3(), "squeal-jest", id);
 }
 function jestRuntimeDir(module2 = new URL(import.meta.url)) {
@@ -33069,7 +33153,7 @@ var init_report2 = __esm({
 });
 
 // src/runners/pytest/run/run.ts
-import { createHash as createHash23 } from "node:crypto";
+import { createHash as createHash24 } from "node:crypto";
 import { existsSync as existsSync23, mkdirSync as mkdirSync11, writeFileSync as writeFileSync9 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
 import { delimiter as delimiter7, join as join58, relative as relative7, sep as sep10 } from "node:path";
@@ -33293,7 +33377,7 @@ function refusal(note, started2) {
   };
 }
 function defaultCacheDir2(root, project) {
-  const id = createHash23("sha256").update(`${root}\0${project.name}`).digest("hex").slice(0, 16);
+  const id = createHash24("sha256").update(`${root}\0${project.name}`).digest("hex").slice(0, 16);
   return join58(tmpdir4(), "squeal-pytest", id);
 }
 function pytestRuntimeDir(module2 = new URL(import.meta.url)) {
@@ -33871,7 +33955,7 @@ var init_proxy = __esm({
 
 // src/core/runner-host/remote/ssh.ts
 import { spawn as spawn4 } from "node:child_process";
-import { createHash as createHash24 } from "node:crypto";
+import { createHash as createHash25 } from "node:crypto";
 import { existsSync as existsSync24 } from "node:fs";
 function shellQuote(word2) {
   return /^[A-Za-z0-9_./:=@%+,-]+$/.test(word2) ? word2 : `'${word2.replaceAll("'", `'\\''`)}'`;
@@ -33954,7 +34038,7 @@ function sshFailure(what, result) {
 }
 function controlSocket(target, machineId2, root) {
   if (target.ssh !== void 0 || process.platform === "win32") return null;
-  const key3 = createHash24("sha256").update(`${machineId2}\0${root}`).digest("hex").slice(0, 16);
+  const key3 = createHash25("sha256").update(`${machineId2}\0${root}`).digest("hex").slice(0, 16);
   return `/tmp/squeal-ssh-${key3}`;
 }
 function multiplexed(target, socket, persistSeconds) {
@@ -34054,7 +34138,7 @@ var init_tar = __esm({
 });
 
 // src/core/runner-host/remote/bundle.ts
-import { createHash as createHash25 } from "node:crypto";
+import { createHash as createHash26 } from "node:crypto";
 import { readdirSync as readdirSync19, readFileSync as readFileSync36 } from "node:fs";
 import { basename as basename9, dirname as dirname28, join as join59 } from "node:path";
 function readBundle(cli) {
@@ -34079,7 +34163,7 @@ function readBundle(cli) {
   return { root, files: files6, cli: relCli, checksum: checksumOf(root, files6) };
 }
 function checksumOf(root, files6) {
-  const hash4 = createHash25("sha256");
+  const hash4 = createHash26("sha256");
   for (const file of files6) {
     const bytes2 = readFileSync36(join59(root, file));
     hash4.update(`${file}
@@ -34313,7 +34397,7 @@ var init_commands_there = __esm({
 
 // src/core/runner-host/remote/remote-setup.ts
 import { spawn as spawn5 } from "node:child_process";
-import { createHash as createHash26 } from "node:crypto";
+import { createHash as createHash27 } from "node:crypto";
 import { mkdir as mkdir2, readFile as readFile5, rename, writeFile } from "node:fs/promises";
 import { join as join61 } from "node:path";
 async function runSetup(place2) {
@@ -34327,7 +34411,7 @@ async function runSetup(place2) {
   } catch {
     return { ran: false, sha256: null, failed: "no such file in the tree", output: "" };
   }
-  const sha2564 = createHash26("sha256").update(bytes2).digest("hex");
+  const sha2564 = createHash27("sha256").update(bytes2).digest("hex");
   const mark = join61(place2.marks, SETUP_MARK);
   await mkdir2(place2.marks, { recursive: true });
   return place2.locked(`${mark}.lock`, async () => {
@@ -34945,17 +35029,17 @@ var init_tree_install = __esm({
 });
 
 // src/core/runner-host/remote/connect.ts
-import { createHash as createHash27 } from "node:crypto";
+import { createHash as createHash28 } from "node:crypto";
 import { mkdir as mkdir4, writeFile as writeFile3 } from "node:fs/promises";
 import { hostname as hostname2 } from "node:os";
 import { basename as basename10, dirname as dirname31, join as join66 } from "node:path";
 function treeDir(places, root) {
   if (places.tree !== void 0) return places.tree;
-  const key3 = createHash27("sha256").update(`${hostname2()}\0${root}`).digest("hex").slice(0, 16);
+  const key3 = createHash28("sha256").update(`${hostname2()}\0${root}`).digest("hex").slice(0, 16);
   return `${places.cache}/squeal/trees/${key3}`;
 }
 function repositoryHash(repositoryKey) {
-  return createHash27("sha256").update(repositoryKey).digest("hex");
+  return createHash28("sha256").update(repositoryKey).digest("hex");
 }
 function repositoryTreeDir(cache2, repositoryKey) {
   return `${cache2}/squeal/trees/repo-${repositoryHash(repositoryKey).slice(0, 16)}`;
@@ -35230,13 +35314,13 @@ var init_abort = __esm({
 
 // src/core/runner-host/remote/providers/bootstrap/bundle-cache.ts
 import { execFile as execFile4 } from "node:child_process";
-import { createHash as createHash28, randomBytes as randomBytes3 } from "node:crypto";
+import { createHash as createHash29, randomBytes as randomBytes3 } from "node:crypto";
 import { copyFile as copyFile2, link, mkdir as mkdir5, readdir as readdir4, rename as rename4, rm as rm5, stat as stat5 } from "node:fs/promises";
 import { join as join67, resolve as resolve14 } from "node:path";
 import { promisify as promisify4 } from "node:util";
 function fullBundleKey(local3) {
   const lines = local3.refs.split("\n").filter((line) => !line.startsWith("ref "));
-  return createHash28("sha256").update(lines.join("\n")).digest("hex").slice(0, 24);
+  return createHash29("sha256").update(lines.join("\n")).digest("hex").slice(0, 24);
 }
 function expectedBundleRefs(local3) {
   const tags = /* @__PURE__ */ new Map();
@@ -35259,7 +35343,7 @@ async function currentFullBundleKey(root, signal4) {
     if (head2 === void 0 || !/^[0-9a-f]{40,64}$/.test(head2)) return null;
     const tags = shown3.filter(([object2, name3]) => object2 !== void 0 && name3?.startsWith("refs/tags/") === true).map(([object2, name3]) => `tag ${object2} ${name3}`).sort();
     const text4 = [`head ${head2}`, ...tags].join("\n");
-    return createHash28("sha256").update(text4).digest("hex").slice(0, 24);
+    return createHash29("sha256").update(text4).digest("hex").slice(0, 24);
   } catch {
     return null;
   }
@@ -36006,7 +36090,7 @@ var init_config = __esm({
 });
 
 // src/core/runner-host/remote/providers/proxy.ts
-import { createHash as createHash29 } from "node:crypto";
+import { createHash as createHash30 } from "node:crypto";
 import { readFileSync as readFileSync39 } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { isIP, connect as netConnect } from "node:net";
@@ -36131,7 +36215,7 @@ function trustFiles(env) {
       parts3.push(`${name3}=`);
       continue;
     }
-    parts3.push(`${name3}=${createHash29("sha256").update(pem).digest("hex")}`);
+    parts3.push(`${name3}=${createHash30("sha256").update(pem).digest("hex")}`);
     pems.push(pem);
   }
   return { key: parts3.join("\n"), pems };
@@ -36304,12 +36388,12 @@ var init_net = __esm({
 });
 
 // src/core/runner-host/remote/providers/agent37/websocket.ts
-import { createHash as createHash30, randomBytes as randomBytes4 } from "node:crypto";
+import { createHash as createHash31, randomBytes as randomBytes4 } from "node:crypto";
 function webSocketKey() {
   return randomBytes4(16).toString("base64");
 }
 function acceptOf(key3) {
-  return createHash30("sha1").update(key3 + GUID).digest("base64");
+  return createHash31("sha1").update(key3 + GUID).digest("base64");
 }
 function upgradeRequest(host, path, key3, headers) {
   const lines = [
@@ -37361,7 +37445,7 @@ var init_hook = __esm({
 });
 
 // src/core/runner-host/remote/providers/command.ts
-import { createHash as createHash31 } from "node:crypto";
+import { createHash as createHash32 } from "node:crypto";
 function validate(config) {
   const unknown3 = unknownKey2(config, KEYS2);
   if (unknown3 !== null) return unknown3;
@@ -37509,7 +37593,7 @@ var init_command2 = __esm({
       // which only its `acquire` tells, so it starts eagerly; a slow disk warns.
       sharing: "when-sleeps-on-idle",
       // D15.2: the SHA-256 of its `acquire` argument list.
-      template: (config) => createHash31("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex"),
+      template: (config) => createHash32("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex"),
       defaults: { start: "eager", onSlowDisk: "warn" },
       replaceOnSlowDisk: true,
       validate,
@@ -37570,7 +37654,7 @@ var init_peer_text = __esm({
 });
 
 // src/core/runner-host/remote/providers/proxmox/config.ts
-import { createHash as createHash32 } from "node:crypto";
+import { createHash as createHash33 } from "node:crypto";
 import { homedir as homedir3 } from "node:os";
 import { join as join70 } from "node:path";
 function given(config, key3) {
@@ -37780,7 +37864,7 @@ function proxmoxTemplate(config) {
     sshUser: s.sshUser,
     bootstrap: s.bootstrap
   };
-  return createHash32("sha256").update(JSON.stringify(canonical2)).digest("hex");
+  return createHash33("sha256").update(JSON.stringify(canonical2)).digest("hex");
 }
 var GUEST_TYPES, CLONE_MODES, QEMU_SLEEPS, LXC_SLEEPS, BOOTSTRAPS2, PROXMOX_DEFAULTS, DEFAULT_SSH_USER, DEFAULT_SLEEP, KEYS3, NAME2, TOKEN_ID, ENV_NAME3, SSH_USER2, FINGERPRINT, HOST2, CIDR, CHECKS2;
 var init_config3 = __esm({
@@ -40475,7 +40559,7 @@ __export(manager_exports, {
   rootStatTap: () => rootStatTap,
   verifyMount: () => verifyMount
 });
-import { createHash as createHash33, randomBytes as randomBytes7 } from "node:crypto";
+import { createHash as createHash34, randomBytes as randomBytes7 } from "node:crypto";
 import { PassThrough } from "node:stream";
 function containerName(worktreeId, target, nonce2) {
   const safe = (text4) => text4.replace(/[^a-zA-Z0-9_.-]/g, "-");
@@ -40504,7 +40588,7 @@ function launchStamp(paths, target) {
     workdir: target.workdir ?? null,
     env: Object.keys(env).sort().map((name3) => [name3, env[name3]])
   });
-  return createHash33("sha256").update(stamp2).digest("hex").slice(0, 16);
+  return createHash34("sha256").update(stamp2).digest("hex").slice(0, 16);
 }
 async function ensureContainer(worktreeId, target, paths, options = {}) {
   const cli = options.cli ?? dockerCli();
@@ -40700,7 +40784,7 @@ var init_manager = __esm({
 });
 
 // src/core/runner-host/container/index.ts
-import { createHash as createHash34 } from "node:crypto";
+import { createHash as createHash35 } from "node:crypto";
 import { existsSync as existsSync29, mkdirSync as mkdirSync14 } from "node:fs";
 import { basename as basename12, dirname as dirname36, isAbsolute as isAbsolute19, join as join75, relative as relative8, resolve as resolve17 } from "node:path";
 function bundleRootFor(cliPath) {
@@ -40716,7 +40800,7 @@ function bundleRootFor(cliPath) {
   return null;
 }
 function containerPaths(wiring, root) {
-  const id = createHash34("sha256").update(root).digest("hex").slice(0, 16);
+  const id = createHash35("sha256").update(root).digest("hex").slice(0, 16);
   const worktreeCacheDir = join75(wiring.stateDir, "containers", id);
   for (const dir2 of [worktreeCacheDir, join75(worktreeCacheDir, "tmp"), wiring.logRoot]) {
     mkdirSync14(dir2, { recursive: true });
@@ -40729,7 +40813,7 @@ function containerPaths(wiring, root) {
   };
 }
 function containerWorkDirs(paths, project) {
-  const id = createHash34("sha256").update(project).digest("hex").slice(0, 16);
+  const id = createHash35("sha256").update(project).digest("hex").slice(0, 16);
   const cacheDir = join75(paths.worktreeCacheDir, "pytest", id);
   mkdirSync14(cacheDir, { recursive: true });
   return { tempDir: join75(paths.worktreeCacheDir, "tmp"), cacheDir };
@@ -40750,7 +40834,7 @@ var init_container = __esm({
 
 // src/core/runner-host/container/key.ts
 import { execFile as execFile8 } from "node:child_process";
-import { createHash as createHash35 } from "node:crypto";
+import { createHash as createHash36 } from "node:crypto";
 import { readFileSync as readFileSync45 } from "node:fs";
 import { join as join76 } from "node:path";
 function keyedEnv(imageEnv, targetEnv) {
@@ -40917,7 +41001,7 @@ function wrapContainerEnvironmentAdapter(adapter, key3) {
   });
 }
 function sha256(data2) {
-  return createHash35("sha256").update(data2).digest("hex");
+  return createHash36("sha256").update(data2).digest("hex");
 }
 var SLOT_VARIABLES, LAUNCH_VARIABLES, PROBE_MS, NODE_PROBE, DPKG_FORMAT, PACKAGES, SLOT_PLACEHOLDER, UNINSPECTED;
 var init_key = __esm({
@@ -43641,7 +43725,7 @@ var init_clock = __esm({
 });
 
 // src/core/keys/environment-hash.ts
-import { createHash as createHash39 } from "node:crypto";
+import { createHash as createHash40 } from "node:crypto";
 function environmentHash(core, runner, hashOf2, format2 = KEY_FORMAT_VERSION) {
   return encode(format2, core, runner, runnerFiles(runner, hashOf2));
 }
@@ -43679,7 +43763,7 @@ function encode(format2, core, runner, files6) {
     runner.resolvedConfig,
     files6
   ]);
-  return createHash39("sha256").update(encoded).digest("hex");
+  return createHash40("sha256").update(encoded).digest("hex");
 }
 var ENVIRONMENT_ENCODING;
 var init_environment_hash = __esm({
@@ -43949,7 +44033,7 @@ var init_key_index = __esm({
 });
 
 // src/core/keys/dependencies.ts
-import { createHash as createHash40 } from "node:crypto";
+import { createHash as createHash41 } from "node:crypto";
 function dependencyKeys(installed3, environment) {
   const { graph, fingerprint } = installed3;
   if (graph === null || environment === void 0 || isOpaque(environment)) {
@@ -43978,7 +44062,7 @@ function isOpaque(packages) {
   return packages.builtins.some((name3) => OPAQUE_BUILTINS.has(name3));
 }
 function hash2(value) {
-  return createHash40("sha256").update(JSON.stringify(value)).digest("hex");
+  return createHash41("sha256").update(JSON.stringify(value)).digest("hex");
 }
 var SCOPED_ENCODING, PACKAGES_ENCODING;
 var init_dependencies = __esm({
@@ -44148,7 +44232,7 @@ var init_refused_observed = __esm({
 });
 
 // src/core/scheduler/keying.ts
-import { createHash as createHash41 } from "node:crypto";
+import { createHash as createHash42 } from "node:crypto";
 function kept4(runner) {
   if (runner.imports === void 0) return runner;
   const { imports: _, ...rest2 } = runner;
@@ -44540,7 +44624,7 @@ var init_keying = __esm({
         const previous = this.index.environment(project);
         if (previous === void 0) return [];
         const encoded = JSON.stringify([PROVISIONAL_ENVIRONMENT, previous, changed2]);
-        return this.index.setEnvironment(project, createHash41("sha256").update(encoded).digest("hex"));
+        return this.index.setEnvironment(project, createHash42("sha256").update(encoded).digest("hex"));
       }
       /**
        * Applies a reloaded policy (spec 001 D11, review S3). New `inputs`:
@@ -45260,6 +45344,7 @@ function addStartup(store, bundle) {
 function recordFiles(store, bundle, files6, importId, rekeyed) {
   const conn = connectionOf(store);
   const hashes = new Map(bundle.environments.map((e) => [e.project, e.hash]));
+  const identities = /* @__PURE__ */ new Map();
   for (const f of files6) {
     const exported2 = [
       f.key,
@@ -45267,30 +45352,32 @@ function recordFiles(store, bundle, files6, importId, rekeyed) {
       f.closure === null ? "" : staticListHash(f.closure.paths, f.observed.observed),
       observedHash(f.observed)
     ];
-    const at2 = [importId, f.project, f.path];
     conn.run(
       `INSERT OR REPLACE INTO import_exported_files ${COLUMNS2} VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ...at2,
+      importId,
+      f.project,
+      f.path,
       ...exported2
     );
     const here = rekeyed.get(testFileId(f));
-    if (here === void 0) {
-      conn.run(
-        `INSERT OR IGNORE INTO import_files ${COLUMNS2} VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ...at2,
-        ...exported2
-      );
-      continue;
-    }
-    conn.run(
-      `INSERT OR REPLACE INTO import_files ${COLUMNS2} VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ...at2,
+    const at2 = here === void 0 ? exported2 : [
       here.key,
       here.environment,
       staticListHash(here.closure, here.observed.observed),
       observedHash(here.observed)
+    ];
+    const identity5 = identityFor(conn, importId, f.project, f.path, at2[0]);
+    identities.set(testFileId(f), identity5);
+    if (identity5 === null) continue;
+    conn.run(
+      `INSERT OR IGNORE INTO import_files ${COLUMNS2} VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      identity5,
+      f.project,
+      f.path,
+      ...at2
     );
   }
+  return identities;
 }
 var AT_KEYS, MAP_KEY3, COLUMNS2, METHOD;
 var init_transfer_rows = __esm({
@@ -45304,6 +45391,7 @@ var init_transfer_rows = __esm({
     init_codec();
     init_store2();
     init_transfer_bundle();
+    init_transfer_identities();
     AT_KEYS = `
   SELECT k.project, k.path, k.key, c.kind, c.full_name, r.outcome, r.duration_ms,
     r.location_path, r.location_line, r.location_column
@@ -45459,7 +45547,7 @@ var init_adapter_files = __esm({
 
 // src/runners/node-test/adapter-environment.ts
 import { execFile as execFile9 } from "node:child_process";
-import { createHash as createHash42 } from "node:crypto";
+import { createHash as createHash43 } from "node:crypto";
 import { relative as relative13, sep as sep18 } from "node:path";
 function probeNode(project, cwd) {
   const node2 = project.node ?? "node";
@@ -45471,7 +45559,7 @@ function probeNode(project, cwd) {
       (error, stdout) => {
         const [version2, build] = stdout.trimEnd().split("\n").slice(-2);
         if (error === null && version2?.startsWith("v") && build?.startsWith("{")) {
-          done({ ok: true, version: version2, build: createHash42("sha256").update(build).digest("hex") });
+          done({ ok: true, version: version2, build: createHash43("sha256").update(build).digest("hex") });
         } else {
           const reason3 = error?.message.split("\n")[0] ?? `unexpected output ${JSON.stringify(stdout)}`;
           done({ ok: false, error: `cannot run ${JSON.stringify(node2)}: ${reason3}` });
@@ -63140,7 +63228,7 @@ var init_broken = __esm({
 });
 
 // src/runners/vitest/stamp.ts
-import { createHash as createHash43 } from "node:crypto";
+import { createHash as createHash44 } from "node:crypto";
 import { lstat as lstat5, readFile as readFile8 } from "node:fs/promises";
 function changedBefore(stat11, at2) {
   const wholeSeconds2 = stat11.ctimeMs % 1e3 === 0 && stat11.mtimeMs % 1e3 === 0;
@@ -63152,7 +63240,7 @@ async function readStamp(file) {
   try {
     return {
       stat: stat11,
-      hash: createHash43("sha1").update(await readFile8(file)).digest("hex")
+      hash: createHash44("sha1").update(await readFile8(file)).digest("hex")
     };
   } catch (error) {
     if (isMissing(error)) return null;
@@ -65809,9 +65897,9 @@ var init_sliced_write = __esm({
 });
 
 // src/core/lint/fingerprint.ts
-import { createHash as createHash44 } from "node:crypto";
+import { createHash as createHash45 } from "node:crypto";
 function hash3(text4) {
-  return createHash44("sha1").update(text4).digest("hex").slice(0, 16);
+  return createHash45("sha1").update(text4).digest("hex").slice(0, 16);
 }
 function lineHash(line) {
   return hash3(line.replace(/\s+/g, ""));
@@ -71009,7 +71097,7 @@ var init_typescript = __esm({
 });
 
 // src/core/code/count/walk.ts
-import { createHash as createHash45 } from "node:crypto";
+import { createHash as createHash46 } from "node:crypto";
 function countTree(root, text4, rules) {
   const opened4 = [];
   const errors = [];
@@ -71117,7 +71205,7 @@ function rangeAt(cursor) {
 }
 function bodyHash(text4, from, to) {
   const normalised = text4.slice(from, to).replace(/\s+/g, "");
-  return createHash45("sha1").update(normalised).digest("hex").slice(0, 16);
+  return createHash46("sha1").update(normalised).digest("hex").slice(0, 16);
 }
 var init_walk = __esm({
   "src/core/code/count/walk.ts"() {
@@ -71716,10 +71804,10 @@ var init_guard = __esm({
 });
 
 // src/core/store-process/paths.ts
-import { createHash as createHash48 } from "node:crypto";
+import { createHash as createHash49 } from "node:crypto";
 import { join as join139 } from "node:path";
 function cloneIdOf(commonDir) {
-  return createHash48("sha256").update(commonDir).digest("hex").slice(0, 16);
+  return createHash49("sha256").update(commonDir).digest("hex").slice(0, 16);
 }
 function storeProcessLockPath(commonDir, file) {
   return join139(storePaths(commonDir).locksDir, `store-${file}.sqlite`);
@@ -72426,17 +72514,19 @@ function* importSlices(store, bundle, options, tally2) {
   const { rekeying } = options;
   const outcomes2 = rekeying === void 0 ? /* @__PURE__ */ new Map() : conn.read(() => rekeyFiles(store, bundle, rekeying));
   const rekeyed = rekeyedOf(outcomes2);
-  tally2.rekeyed = rekeyed.size;
+  const identities = /* @__PURE__ */ new Map();
   for (const files6 of chunks(bundle.testFiles, IMPORT_SLICE_FILES)) {
     yield write5("an import's files", () => {
       ensureImportTables(conn);
-      recordFiles(store, bundle, files6, options.importId, rekeyed);
+      const ids = recordFiles(store, bundle, files6, options.importId, rekeyed);
       if (rekeying !== void 0) {
-        recordRekeys(store, rekeying.worktreeId, options.importId, files6, outcomes2);
+        recordRekeys(store, rekeying.worktreeId, options.importId, files6, past(outcomes2, ids));
       }
+      for (const [id, identity5] of ids) identities.set(id, identity5);
     });
   }
-  for (const group of resultSlices(bundle, rekeyed)) {
+  tally2.rekeyed = [...rekeyed.keys()].filter((id) => identities.get(id) !== null).length;
+  for (const group of resultSlices(bundle, rekeyed, identities, options.importId)) {
     let counts = { results: 0, alreadyStored: 0 };
     yield write5("an import's results", () => {
       counts = addResults(store, bundle, group, options);
@@ -72461,12 +72551,32 @@ function* importSlices(store, bundle, options, tally2) {
       options.fileHash,
       options.now
     );
+    conn.run(
+      `INSERT OR IGNORE INTO imports (id, header, file_hash, imported_at)
+       SELECT id, ?, ?, ? FROM import_identities WHERE import_id = ?`,
+      JSON.stringify(bundle.header),
+      options.fileHash,
+      options.now,
+      options.importId
+    );
   });
 }
-function* resultSlices(bundle, rekeyed) {
-  const keyed = bundle.results.map(
-    (r) => [r, rekeyed.get(testFileId({ project: r.project, path: r.testPath }))?.key ?? r.key]
-  );
+function past(outcomes2, ids) {
+  const out2 = new Map(outcomes2);
+  for (const [id, identity5] of ids) {
+    const outcome2 = outcomes2.get(id);
+    if (identity5 === null && outcome2 !== void 0 && "key" in outcome2) {
+      out2.set(id, { refused: "list", list: outcome2.closure });
+    }
+  }
+  return out2;
+}
+function* resultSlices(bundle, rekeyed, identities, importId) {
+  const keyed = bundle.results.flatMap((r) => {
+    const id = testFileId({ project: r.project, path: r.testPath });
+    const identity5 = identities.get(id);
+    return identity5 === null ? [] : [[r, rekeyed.get(id)?.key ?? r.key, identity5 ?? importId]];
+  });
   let slice = [];
   for (const group of groupBy(keyed, ([, key3]) => key3).values()) {
     if (slice.length > 0 && slice.length + group.length > IMPORT_SLICE_RESULTS) {
@@ -72483,7 +72593,7 @@ function addResults(store, bundle, group, options) {
   const held4 = /* @__PURE__ */ new Map();
   const records = [];
   let alreadyStored = 0;
-  for (const [r, key3] of group) {
+  for (const [r, key3, identity5] of group) {
     const stored4 = held4.get(key3) ?? holdsKey(conn, key3);
     held4.set(key3, stored4);
     if (stored4) {
@@ -72501,11 +72611,11 @@ function addResults(store, bundle, group, options) {
       summary: null,
       errors: [],
       provenance: {
-        worktreeId: importMark(options.importId),
+        worktreeId: importMark(identity5),
         revision: 0,
         commit: bundle.header.commit,
         dirty: bundle.header.dirty,
-        runId: importMark(options.importId),
+        runId: importMark(identity5),
         recordedAt: recordedAt2
       }
     });
@@ -72641,7 +72751,7 @@ var init_transfer_import = __esm({
 });
 
 // src/core/store/transfer-kept.ts
-import { createHash as createHash51 } from "node:crypto";
+import { createHash as createHash52 } from "node:crypto";
 import {
   lstatSync as lstatSync14,
   mkdirSync as mkdirSync33,
@@ -72716,7 +72826,7 @@ function keptExport(store, fileHash) {
   } catch {
     return null;
   }
-  return createHash51("sha256").update(bytes2).digest("hex") === fileHash ? bytes2 : null;
+  return createHash52("sha256").update(bytes2).digest("hex") === fileHash ? bytes2 : null;
 }
 var KEPT_EXPORTS, PARTIAL_AGE_MS, HASH, PARTIAL;
 var init_transfer_kept = __esm({
@@ -72884,11 +72994,11 @@ var init_turn = __esm({
 });
 
 // src/core/daemon/run-groups.ts
-import { createHash as createHash54 } from "node:crypto";
+import { createHash as createHash55 } from "node:crypto";
 import { mkdirSync as mkdirSync35, readFileSync as readFileSync81, renameSync as renameSync15, rmSync as rmSync36, writeFileSync as writeFileSync26 } from "node:fs";
 import { dirname as dirname64, join as join158 } from "node:path";
 function runGroupsFile(commonDir, root) {
-  const key3 = createHash54("sha256").update(root).digest("hex").slice(0, 16);
+  const key3 = createHash55("sha256").update(root).digest("hex").slice(0, 16);
   return join158(storePaths(commonDir).dir, "run-groups", `${key3}.json`);
 }
 function readRuns(file) {
@@ -74266,10 +74376,10 @@ var init_compute = __esm({
 });
 
 // src/core/lint/pass/keys.ts
-import { createHash as createHash55 } from "node:crypto";
+import { createHash as createHash56 } from "node:crypto";
 import { extname as extname10 } from "node:path";
 function sha2563(text4) {
-  return createHash55("sha256").update(text4).digest("hex");
+  return createHash56("sha256").update(text4).digest("hex");
 }
 function sortedUnique(paths) {
   return [...new Set(paths)].sort();
@@ -77161,14 +77271,14 @@ var init_install = __esm({
 });
 
 // src/core/scheduler/install-stamp.ts
-import { createHash as createHash56 } from "node:crypto";
+import { createHash as createHash57 } from "node:crypto";
 import { lstat as lstat10, readdir as readdir8 } from "node:fs/promises";
 import { join as join163 } from "node:path";
 async function entriesPart(dir2) {
   try {
     const names9 = (await readdir8(dir2)).filter((name3) => !name3.startsWith(".")).sort();
     if (names9.length === 0) return "-";
-    return createHash56("sha1").update(names9.join("\0")).digest("hex");
+    return createHash57("sha1").update(names9.join("\0")).digest("hex");
   } catch (error) {
     if (isMissing(error) || error.code === "ENOTDIR") return "-";
     throw error;
@@ -89575,7 +89685,7 @@ __export(process_runners_exports, {
   createListedRunnerSets: () => createListedRunnerSets,
   defineProcessRunners: () => defineProcessRunners
 });
-import { createHash as createHash57 } from "node:crypto";
+import { createHash as createHash58 } from "node:crypto";
 import { join as join179 } from "node:path";
 function defineProcessRunners(part2) {
   const { kind, adapterVersion: adapterVersion2 } = part2;
@@ -89643,7 +89753,7 @@ var init_process_runners = __esm({
       coverageChildren: false
     };
     cacheDirFor = (kind) => (stateDir, root, project) => {
-      const id = createHash57("sha256").update(`${root}\0${project}`).digest("hex").slice(0, 16);
+      const id = createHash58("sha256").update(`${root}\0${project}`).digest("hex").slice(0, 16);
       return join179(stateDir, kind, id);
     };
     baseAdapterOptions = (o) => ({
@@ -90325,7 +90435,7 @@ var init_enumerate3 = __esm({
 });
 
 // src/runners/pytest/environment/fingerprint.ts
-import { createHash as createHash58 } from "node:crypto";
+import { createHash as createHash59 } from "node:crypto";
 import { realpathSync as realpathSync30, statSync as statSync45 } from "node:fs";
 import { join as join183 } from "node:path";
 function readEnvironmentFiles(env, python) {
@@ -90350,7 +90460,7 @@ function readEnvironmentFiles(env, python) {
   };
 }
 function environmentFingerprint2(files6) {
-  return createHash58("sha256").update(JSON.stringify(files6)).digest("hex");
+  return createHash59("sha256").update(JSON.stringify(files6)).digest("hex");
 }
 function interpreterStat(python) {
   try {
@@ -90640,7 +90750,7 @@ var init_adapter_run = __esm({
 });
 
 // src/runners/pytest/environment/hash.ts
-import { createHash as createHash59 } from "node:crypto";
+import { createHash as createHash60 } from "node:crypto";
 import { realpathSync as realpathSync32 } from "node:fs";
 import { delimiter as delimiter12, join as join186 } from "node:path";
 function runEnvironment(env, project, source2 = process.env) {
@@ -90686,7 +90796,7 @@ function environmentHash2(inputs2) {
     Object.entries(project.env).sort(([a], [b]) => compare(a, b)),
     Object.entries(inputs2.variables).sort(([a], [b]) => compare(a, b))
   ]);
-  return createHash59("sha256").update(encoded).digest("hex");
+  return createHash60("sha256").update(encoded).digest("hex");
 }
 function worktreeEditables(root, directUrls) {
   const stems = [];
@@ -92573,7 +92683,7 @@ __export(machine_record_exports, {
   verifiedMachine: () => verifiedMachine,
   verifiedPool: () => verifiedPool
 });
-import { createHash as createHash60 } from "node:crypto";
+import { createHash as createHash61 } from "node:crypto";
 function verifiedPool(entryKey2, pool2) {
   const { provider, target, node: node2, providerConfig } = pool2;
   return {
@@ -92587,7 +92697,7 @@ function verifiedPool(entryKey2, pool2) {
 function machineRecordMetaKey(pool2) {
   const { provider, target, node: node2, providerConfig } = pool2;
   const settings = sortedJson({ provider, target: target ?? null, node: node2, providerConfig });
-  const hash4 = createHash60("sha256").update(settings).digest("hex").slice(0, 16);
+  const hash4 = createHash61("sha256").update(settings).digest("hex").slice(0, 16);
   return `remote-machine:${hash4}:${pool2.name}`;
 }
 function recordVerifiedMachine(store, pool2, machine, at2) {
@@ -97483,7 +97593,7 @@ var init_pace = __esm({
 });
 
 // src/core/code/crap/file.ts
-import { createHash as createHash61 } from "node:crypto";
+import { createHash as createHash62 } from "node:crypto";
 function fileCondition(loaders, listed16, set = () => loaderSet(loaders)) {
   if (!listed16) return { state: "pending", reason: "run", waiting: 0, ready: [] };
   if (loaders.length === 0) return { state: "unknown", cause: "no-loader", ready: [], set: set() };
@@ -97515,7 +97625,7 @@ function first(order2, value, at2) {
 function loaderSet(loaders) {
   const files6 = loaders.filter((l) => l.condition.kind !== "pending" || l.condition.reason !== "imports").map((l) => `${l.testFile.project}\0${l.testFile.path}`).sort(compare);
   if (files6.length === 0) return NO_LOADER_SET;
-  return createHash61("sha1").update(files6.join("\n")).digest("hex").slice(0, 16);
+  return createHash62("sha1").update(files6.join("\n")).digest("hex").slice(0, 16);
 }
 function runnersOf2(loaders) {
   const runners2 = loaders.flatMap(
@@ -97720,10 +97830,10 @@ var init_loader_map = __esm({
 });
 
 // src/core/code/crap/cache.ts
-import { createHash as createHash62 } from "node:crypto";
+import { createHash as createHash63 } from "node:crypto";
 function signatureOf2(file, threshold, loaders) {
   const records = loaders.map((l) => `${l.key} ${l.storedAt}`).sort(compare);
-  return createHash62("sha1").update(
+  return createHash63("sha1").update(
     [file.blob, `counter ${file.counterVersion}`, `crap ${threshold}`, ...records].join("\n")
   ).digest("hex");
 }
@@ -97879,7 +97989,7 @@ var init_cache = __esm({
           this.#records.delete(key3);
           return null;
         }
-        const digest2 = createHash62("sha1").update(bytes2).digest("hex");
+        const digest2 = createHash63("sha1").update(bytes2).digest("hex");
         const record2 = known4?.digest === digest2 ? known4.record : decodeRecord(bytes2);
         this.#records.set(key3, { digest: digest2, record: record2, epoch: this.#epoch });
         return record2;
@@ -102167,7 +102277,7 @@ var init_look_again = __esm({
 });
 
 // src/core/shared/served.ts
-import { createHash as createHash63 } from "node:crypto";
+import { createHash as createHash64 } from "node:crypto";
 function importIdHere(store, worktreeId, fileHash) {
   return ownId(fileHash, environmentsOf(store, worktreeId));
 }
@@ -102175,7 +102285,7 @@ function environmentsOf(store, worktreeId) {
   return JSON.stringify(worktreeEnvironments(store, worktreeId).map((e) => [e.project, e.hash]));
 }
 function ownId(fileHash, environments3) {
-  return createHash63("sha256").update(`${fileHash}
+  return createHash64("sha256").update(`${fileHash}
 ${environments3}`).digest("hex").slice(0, 16);
 }
 var init_served = __esm({
@@ -102332,7 +102442,7 @@ __export(reader_exports, {
   LIST_TIMEOUT_MS: () => LIST_TIMEOUT_MS,
   createSharedReader: () => createSharedReader
 });
-import { createHash as createHash64 } from "node:crypto";
+import { createHash as createHash65 } from "node:crypto";
 function createSharedReader(options) {
   return new Reader(options);
 }
@@ -102509,7 +102619,7 @@ var init_reader = __esm({
        */
       async #fromCandidates(look, upstream) {
         const candidates2 = await this.#live((signal4) => firstParents(this.o.root, look.start, signal4));
-        const imports2 = listImports(this.o.store);
+        const imports2 = exportImports(this.o.store);
         const commits = new Set(imports2.map((i3) => i3.header.commit));
         const nearestHeld = candidates2.findIndex((c) => commits.has(c));
         const reach2 = nearestHeld === -1 ? candidates2.length : nearestHeld;
@@ -102615,7 +102725,7 @@ var init_reader = __esm({
           this.#refused(ref3, commit, bundle, refusal4);
           return;
         }
-        const fileHash = createHash64("sha256").update(bytes2).digest("hex");
+        const fileHash = createHash65("sha256").update(bytes2).digest("hex");
         const kept6 = keepExport(this.o.store, fileHash, bytes2);
         if (kept6 !== null) this.o.log(`CI results: ${kept6}`);
         const blobs = await this.#live((signal4) => blobsAt2(this.o.root, commit, signal4));
@@ -103561,8 +103671,8 @@ var BOUND_S = Math.round(HANDOFF_BOUND_MS / 1e3);
 function stoppingState(stopping, age3) {
   const what = stopping.to === void 0 ? "stopping" : `handing over from ${stopping.from} to ${stopping.to}`;
   const at2 = new Date(stopping.since).toISOString();
-  const past = stopping.overdue ? `, past its ${BOUND_S} s bound` : "";
-  return `${what} since ${at2}${age3 === void 0 ? "" : ` (${age3})`}${past}`;
+  const past2 = stopping.overdue ? `, past its ${BOUND_S} s bound` : "";
+  return `${what} since ${at2}${age3 === void 0 ? "" : ` (${age3})`}${past2}`;
 }
 function stoppingNext(stopping, command) {
   if (stopping.overdue) return `\`${command} start\` finishes it`;
@@ -103850,14 +103960,14 @@ function notesLines(s, command, all2) {
     if (what === void 0) kept6.push(note);
     else groups3.set(what, [...groups3.get(what) ?? [], note]);
   }
-  const folded = [];
+  const folded2 = [];
   for (const [what, list3] of groups3) {
     const [only2] = list3;
     if (list3.length === 1 && only2 !== void 0) kept6.push(only2);
-    else folded.push(foldedText(what, list3, command));
+    else folded2.push(foldedText(what, list3, command));
   }
   kept6.sort((a, b) => a.at - b.at);
-  const lines = [...s.notes, ...kept6.map(stamped), ...folded];
+  const lines = [...s.notes, ...kept6.map(stamped), ...folded2];
   return lines.length === 0 ? [] : ["Notes:", ...lines.map((note) => `  ${note}`)];
 }
 function foldedText(what, list3, command) {
@@ -107454,12 +107564,13 @@ var MAP_KEY2 = {
   observedModules: observedModulesMetaKey
 };
 function readImportsOf(store, worktreeId, keys, counts) {
-  const imports2 = listImports(store);
+  const imports2 = exportImports(store);
   if (imports2.length === 0) return [];
   const here = hereOf(store, worktreeId, keys, counts());
   return imports2.flatMap((record2) => {
     const exported2 = new Map(exportedFiles(store, record2.id).map((f) => [testFileId(f), f]));
-    const files6 = importFiles(store, record2.id).filter((f) => here.keys.has(testFileId(f))).map((f) => ownOf(f, exported2.get(testFileId(f)), here));
+    const further = identityFiles(store, record2.id);
+    const files6 = importFiles(store, record2.id).filter((f) => here.keys.has(testFileId(f))).map((f) => ownOf(f, further, exported2.get(testFileId(f)), here));
     if (files6.length === 0) return [];
     const notCurrent = {
       sameKeyKept: 0,
@@ -107494,13 +107605,13 @@ function readImportsOf(store, worktreeId, keys, counts) {
     ];
   });
 }
-function ownOf(stored4, exported2, here) {
+function ownOf(stored4, further, exported2, here) {
   const own2 = here.rekey(stored4);
   if (own2?.key === null || own2?.key === void 0) {
-    if (exported2 === void 0 || here.keys.get(testFileId(stored4))?.key === stored4.key) {
-      return stored4;
-    }
-    return exported2;
+    const key3 = here.keys.get(testFileId(stored4))?.key;
+    if (exported2 === void 0 || key3 === stored4.key) return stored4;
+    const at2 = further.find((f) => f.key === key3 && testFileId(f) === testFileId(stored4));
+    return at2 === void 0 ? exported2 : { ...at2, importId: stored4.importId };
   }
   return {
     ...stored4,
@@ -107544,13 +107655,17 @@ function hereOf(store, worktreeId, keys, current2) {
     return read8;
   };
   const local3 = worktreeEnvironments(store, worktreeId);
+  const importOf = importOfIdentity(store);
   const rekeys = new Map(
     importRekeys(store, worktreeId).map((r) => [`${r.importId}\0${testFileId(r)}`, r])
   );
   return {
     keys: new Map(keys.map((k) => [testFileId(k.testFile), k])),
-    current: current2,
-    stored: (importId, key3) => store.results.byKey(key3, 0).some((r) => importIdOf(r.provenance.worktreeId) === importId),
+    current: folded(current2, importOf),
+    stored: (importId, key3) => store.results.byKey(key3, 0).some((r) => {
+      const id = importIdOf(r.provenance.worktreeId);
+      return id !== null && importOf(id) === importId;
+    }),
     environments: new Map(local3.map((e) => [e.project, e.hash])),
     rekey: (file) => rekeys.get(`${file.importId}\0${testFileId(file)}`),
     rekeys: memoBy(
@@ -107581,6 +107696,22 @@ function hereOf(store, worktreeId, keys, current2) {
       }
       return observedHash(observed3);
     })
+  };
+}
+function folded(counts, importOf) {
+  return {
+    current: (id) => counts.current(id),
+    fromImport: memoBy(
+      (id) => id,
+      (id) => {
+        const out2 = /* @__PURE__ */ new Map();
+        for (const [importId, n] of counts.fromImport(id)) {
+          const of = importOf(importId);
+          out2.set(of, (out2.get(of) ?? 0) + n);
+        }
+        return out2;
+      }
+    )
   };
 }
 function memoBy(idOf4, make) {
@@ -109520,7 +109651,7 @@ import { homedir as homedir6 } from "node:os";
 import { basename as basename15, dirname as dirname43, isAbsolute as isAbsolute20, join as join82, resolve as resolve19 } from "node:path";
 
 // src/harness/codex/adapter/layout.ts
-import { createHash as createHash36 } from "node:crypto";
+import { createHash as createHash37 } from "node:crypto";
 import {
   linkSync as linkSync3,
   mkdirSync as mkdirSync17,
@@ -109541,7 +109672,7 @@ function pinFile(data2, sessionId) {
   return join78(sessionsDir(data2), `${sha2562(sessionId)}.json`);
 }
 function sha2562(data2) {
-  return createHash36("sha256").update(data2).digest("hex");
+  return createHash37("sha256").update(data2).digest("hex");
 }
 function isNewer(version2, than) {
   const a = parts2(version2);
@@ -110391,7 +110522,7 @@ init_compare();
 init_git();
 init_observed();
 init_observed2();
-import { createHash as createHash37 } from "node:crypto";
+import { createHash as createHash38 } from "node:crypto";
 import { readdirSync as readdirSync23, readFileSync as readFileSync50, statSync as statSync25 } from "node:fs";
 import { join as join85 } from "node:path";
 
@@ -110415,7 +110546,7 @@ function gitEntryHash(root) {
   const entry4 = statSync25(join85(root, GIT_ENTRY), { throwIfNoEntry: false });
   if (entry4 === void 0) return null;
   const kind = entry4.isDirectory() ? "directory" : "file";
-  return createHash37("sha1").update(`.git ${kind}`).digest("hex");
+  return createHash38("sha1").update(`.git ${kind}`).digest("hex");
 }
 function hereOf2(root, file) {
   return (path) => {
@@ -110938,7 +111069,7 @@ init_environment_descriptor();
 init_node_options();
 
 // src/runners/node-test/ci-files.ts
-import { createHash as createHash38 } from "node:crypto";
+import { createHash as createHash39 } from "node:crypto";
 import { isAbsolute as isAbsolute22, relative as relative10, resolve as resolve20, sep as sep12 } from "node:path";
 init_compare();
 function partFile(testFile, results3, fileError, durationMs2, closure) {
@@ -110997,7 +111128,7 @@ function finalSummary(events) {
   return events.filter((e) => e.type === "test:summary" && e.data.file === null);
 }
 function nodeBuildOf(build) {
-  return createHash38("sha256").update(JSON.stringify(sorted2(build))).digest("hex");
+  return createHash39("sha256").update(JSON.stringify(sorted2(build))).digest("hex");
 }
 function sorted2(value) {
   if (value === null || typeof value !== "object") return value;
@@ -125925,8 +126056,8 @@ function foldOutside(functions) {
     groups3.set(key3, [...groups3.get(key3) ?? [], f]);
   }
   const shared2 = [...groups3.values()].filter((group) => group.length > 1);
-  const folded = new Set(shared2.flat());
-  return { listed: functions.filter((f) => !folded.has(f)), folded: shared2.map(foldedLine) };
+  const folded2 = new Set(shared2.flat());
+  return { listed: functions.filter((f) => !folded2.has(f)), folded: shared2.map(foldedLine) };
 }
 
 // src/cli/code-gate-text-reruns.ts
@@ -126133,7 +126264,7 @@ function rerunLine(report4) {
   return rerun === void 0 ? [] : [`A rerun that fits the estimate: ${rerun.command}`];
 }
 function formatGateReport(report4, json3) {
-  const { listed: listed16, folded } = foldOutside(report4.functions.filter((f) => f.state !== "pass"));
+  const { listed: listed16, folded: folded2 } = foldOutside(report4.functions.filter((f) => f.state !== "pass"));
   const functions = listed16.map((f) => functionLine(f, report4));
   const paths = report4.uncounted.map((u) => `  ${u.path}: ${UNCOUNTED_WORDS[u.reason]}`);
   const unused = (report4.exceptions?.unused ?? []).map(unusedLine);
@@ -126141,7 +126272,7 @@ function formatGateReport(report4, json3) {
   const lines = [
     verdictLine(report4),
     ...functions,
-    ...folded,
+    ...folded2,
     ...paths,
     ...unused,
     ...runs2,
@@ -126833,17 +126964,17 @@ function checkRuntimePath(path) {
   if (!ok) throw invalid2(`unsafe runtime path ${JSON.stringify(path)}`);
 }
 function checkPathSet(paths) {
-  const folded = /* @__PURE__ */ new Set();
+  const folded2 = /* @__PURE__ */ new Set();
   for (const path of paths) {
     const key3 = path.toLowerCase();
-    if (folded.has(key3)) throw invalid2(`duplicate runtime path ${JSON.stringify(path)}`);
-    folded.add(key3);
+    if (folded2.has(key3)) throw invalid2(`duplicate runtime path ${JSON.stringify(path)}`);
+    folded2.add(key3);
   }
   for (const path of paths) {
     const segments2 = path.toLowerCase().split("/");
     for (let i3 = 1; i3 < segments2.length; i3++) {
       const parent2 = segments2.slice(0, i3).join("/");
-      if (folded.has(parent2))
+      if (folded2.has(parent2))
         throw invalid2(`runtime path ${JSON.stringify(path)} lies under file ${parent2}`);
     }
   }
@@ -127042,11 +127173,11 @@ import { join as join133 } from "node:path";
 import { constants as constants11, gunzipSync as gunzipSync2, gzipSync as gzipSync2 } from "node:zlib";
 
 // src/harness/codex/runtime-release/tree.ts
-import { createHash as createHash46 } from "node:crypto";
+import { createHash as createHash47 } from "node:crypto";
 import { lstatSync as lstatSync12, readdirSync as readdirSync35, readFileSync as readFileSync71 } from "node:fs";
 import { join as join131 } from "node:path";
 var invalid4 = (message4) => new RuntimeReleaseError("runtime", message4);
-var sha256Of = (bytes2) => createHash46("sha256").update(bytes2).digest("hex");
+var sha256Of = (bytes2) => createHash47("sha256").update(bytes2).digest("hex");
 var runtimeModeOf = (mode) => mode & 73 ? 493 : 420;
 function walk3(root) {
   const top2 = lstatSync12(root, { throwIfNoEntry: false });
@@ -128167,7 +128298,7 @@ import { dirname as dirname57, join as join137 } from "node:path";
 import { fileURLToPath as fileURLToPath19 } from "node:url";
 
 // src/cli/codex/hash.ts
-import { createHash as createHash47 } from "node:crypto";
+import { createHash as createHash48 } from "node:crypto";
 var PLUGIN_KEY_SOURCE = `${PLUGIN_ID}:hooks/hooks.json`;
 var LAUNCHER_KEY_SOURCE = "/<session-flags>/config.toml";
 var LABELS2 = {
@@ -128214,7 +128345,7 @@ function hookHash(event2, matcher5, handler) {
   }
   const identity5 = { event_name: eventLabel(event2), hooks: [normalized] };
   if (matcher5 !== void 0 && !NO_MATCHER.has(event2)) identity5.matcher = matcher5;
-  const digest2 = createHash47("sha256").update(JSON.stringify(canonical(identity5))).digest("hex");
+  const digest2 = createHash48("sha256").update(JSON.stringify(canonical(identity5))).digest("hex");
   return `sha256:${digest2}`;
 }
 function hookHashes(file, keySource) {
@@ -129570,7 +129701,7 @@ init_install_command();
 init_compare();
 init_errors();
 init_json();
-import { createHash as createHash49 } from "node:crypto";
+import { createHash as createHash50 } from "node:crypto";
 import {
   mkdirSync as mkdirSync31,
   readdirSync as readdirSync42,
@@ -129647,7 +129778,7 @@ var COMMIT_DAEMON_BYTES = 2 * 1024 ** 3;
 function environmentFingerprint(variables2 = {}) {
   const env = Object.keys(variables2).sort(compare).map((name3) => [name3, variables2[name3]]);
   const inputs2 = { node: process.version, platform: process.platform, arch: process.arch, env };
-  return createHash49("sha256").update(JSON.stringify(inputs2)).digest("hex").slice(0, 16);
+  return createHash50("sha256").update(JSON.stringify(inputs2)).digest("hex").slice(0, 16);
 }
 function commitWorktreeCeiling(inputs2 = {}) {
   const { configured } = inputs2;
@@ -129671,7 +129802,7 @@ function placesDir(cacheRoot) {
 function registerPlace(cacheRoot, folder) {
   const dir2 = placesDir(cacheRoot);
   mkdirSync31(dir2, { recursive: true });
-  const path = join149(dir2, `${createHash49("sha256").update(folder).digest("hex").slice(0, 16)}.json`);
+  const path = join149(dir2, `${createHash50("sha256").update(folder).digest("hex").slice(0, 16)}.json`);
   const temp = `${path}.${process.pid}`;
   writeFileSync24(temp, `${JSON.stringify({ v: 1, folder })}
 `);
@@ -130110,7 +130241,7 @@ init_reverse_index();
 init_slow();
 
 // src/core/daemon/at-asks.ts
-import { createHash as createHash50 } from "node:crypto";
+import { createHash as createHash51 } from "node:crypto";
 
 // src/core/commit/at-keys-walk.ts
 import { readFile as readFile14 } from "node:fs/promises";
@@ -130218,7 +130349,7 @@ init_reverse_index();
 init_header();
 var MAX_ASKS = 32;
 function changeOf(changed2) {
-  const hash4 = createHash50("sha256");
+  const hash4 = createHash51("sha256");
   for (const path of [...new Set(changed2)].sort()) hash4.update(`${path}\0`);
   return hash4.digest("hex").slice(0, 16);
 }
@@ -131868,7 +131999,7 @@ init_transfer_bundle();
 init_transfer_import();
 init_transfer_kept();
 init_transfer_lists();
-import { createHash as createHash52 } from "node:crypto";
+import { createHash as createHash53 } from "node:crypto";
 import { readFile as readFile15 } from "node:fs/promises";
 var COMMAND_IMPORT_STEP = "importing an export for squeal import";
 async function importInDaemon(context2, request) {
@@ -131879,7 +132010,7 @@ async function importInDaemon(context2, request) {
   } catch (error) {
     return { failed: `cannot read ${file}: ${error.message}` };
   }
-  const fileHash = createHash52("sha256").update(bytes2).digest("hex");
+  const fileHash = createHash53("sha256").update(bytes2).digest("hex");
   if (fileHash !== request.fileHash) {
     return { failed: `${file} changed after squeal import read it; run the command again` };
   }
@@ -132053,12 +132184,12 @@ init_store();
 init_store_records();
 
 // src/core/waiter-lock/waiter-lock.ts
-import { createHash as createHash53 } from "node:crypto";
+import { createHash as createHash54 } from "node:crypto";
 import { existsSync as existsSync59, mkdirSync as mkdirSync34, rmSync as rmSync35 } from "node:fs";
 import { join as join157 } from "node:path";
 import { DatabaseSync as DatabaseSync14 } from "node:sqlite";
 function waiterLockPath(locksDir, consumer) {
-  const id = createHash53("sha256").update(JSON.stringify([consumer.worktreeId, consumer.sessionId, consumer.agentId])).digest("hex").slice(0, 16);
+  const id = createHash54("sha256").update(JSON.stringify([consumer.worktreeId, consumer.sessionId, consumer.agentId])).digest("hex").slice(0, 16);
   return join157(locksDir, `waiter-${id}.sqlite`);
 }
 function removeWaiterLock(locksDir, consumer) {
@@ -134866,7 +134997,7 @@ import { join as join210 } from "node:path";
 // src/core/lint/provider/oxlint/cache.ts
 init_git();
 init_open4();
-import { createHash as createHash65 } from "node:crypto";
+import { createHash as createHash66 } from "node:crypto";
 var CACHE_VERSION = 1;
 var entryKey = (root) => `oxlint.cache:${root}`;
 var MEMORY = /* @__PURE__ */ new Map();
@@ -134942,7 +135073,7 @@ function defaultCache() {
 function cacheKey(tool, format2, blobs) {
   const files6 = [...blobs].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   const text4 = JSON.stringify([CACHE_VERSION, tool.version, tool.bin, format2, files6]);
-  return createHash65("sha256").update(text4).digest("hex");
+  return createHash66("sha256").update(text4).digest("hex");
 }
 function memoryBacking() {
   const map = /* @__PURE__ */ new Map();
@@ -136328,7 +136459,7 @@ async function withStore(root, fn, options) {
 }
 
 // src/cli/import.ts
-import { createHash as createHash66 } from "node:crypto";
+import { createHash as createHash67 } from "node:crypto";
 import { readFileSync as readFileSync93 } from "node:fs";
 import { resolve as resolve50 } from "node:path";
 init_policy2();
@@ -136407,7 +136538,7 @@ ${USAGE6}`);
 `);
     return 1;
   }
-  const fileHash = createHash66("sha256").update(bytes2).digest("hex");
+  const fileHash = createHash67("sha256").update(bytes2).digest("hex");
   const worktreeId = worktreeIdFor(root);
   const clock = io.now ?? Date.now;
   const now = clock();
@@ -140062,7 +140193,7 @@ import { existsSync as existsSync85 } from "node:fs";
 import { join as join226 } from "node:path";
 
 // src/core/delivery/stopped.ts
-import { createHash as createHash67 } from "node:crypto";
+import { createHash as createHash68 } from "node:crypto";
 init_git();
 init_git_layout();
 init_events4();
@@ -140084,7 +140215,7 @@ async function treePrint(root, timeoutMs) {
         options
       )
     ]);
-    const hash4 = createHash67("sha1").update(head2 ?? "").update("\0").update(status4);
+    const hash4 = createHash68("sha1").update(head2 ?? "").update("\0").update(status4);
     for (const path of listedPaths(status4)) {
       const stat11 = lstatOrNull(join225(root, path));
       hash4.update(stat11 === null ? "-\0" : `${stat11.size} ${stat11.mtimeMs} ${stat11.ino}\0`);
@@ -142447,21 +142578,21 @@ function fileLines2(files6, at2, full, named5 = false) {
     const text4 = changeText(f, at2);
     groups3.set(text4, [...groups3.get(text4) ?? [], f]);
   }
-  let folded = false;
+  let folded2 = false;
   const ordered2 = [...groups3].sort(([, a], [, b]) => b.length - a.length);
   for (const [text4, group] of ordered2) {
     if (full || group.length <= GROUP_SHOWN) {
       for (const f of group) lines.push(`${f.ref.path}: ${text4}`);
       continue;
     }
-    folded = true;
+    folded2 = true;
     const paths = group.map((f) => f.ref.path);
     const many = changeText(group[0], at2, true);
     lines.push(`${group.length} test files: ${many}: ${listPaths(paths, GROUP_SHOWN)}`);
   }
   const fixed = notSelectedLines(files6, at2, full);
   lines.push(...fixed.lines);
-  return { lines, folded: folded || fixed.folded };
+  return { lines, folded: folded2 || fixed.folded };
 }
 function namedLines(files6, at2) {
   const rank4 = (f) => f.change === "unchanged" ? 1 : f.change === "unknown" ? 2 : 0;
@@ -142504,8 +142635,8 @@ function notSelectedLines(files6, at2, full) {
   const except = parts3.length === 0 ? "" : ` (${parts3.join(" and ")} excepted; \`--json\` lists them in notSelected.excepted)`;
   const head2 = `${one ? "1 test file" : `${paths.length} test files`} not selected: none of ${one ? "its" : "their"} inputs differs between ${at2} and the working tree, so this commit cannot change ${one ? "its" : "their"} result${except}`;
   if (full) return { lines: [head2, ...paths.map((path) => `  ${path}`)], folded: false };
-  const folded = paths.length > GROUP_SHOWN;
-  return { lines: [`${head2}: ${listPaths(paths, GROUP_SHOWN)}`], folded };
+  const folded2 = paths.length > GROUP_SHOWN;
+  return { lines: [`${head2}: ${listPaths(paths, GROUP_SHOWN)}`], folded: folded2 };
 }
 var unchangeable = (f) => f.at.state === "no result" && f.at.notSelected === true && f.at.closure === "complete";
 function excepted(f) {
@@ -146201,7 +146332,7 @@ init_git3();
 init_environments();
 init_transfer_bundle();
 init_transfer_rekey();
-import { createHash as createHash68 } from "node:crypto";
+import { createHash as createHash69 } from "node:crypto";
 import { mkdtempSync as mkdtempSync14, rmSync as rmSync46, writeFileSync as writeFileSync36 } from "node:fs";
 import { tmpdir as tmpdir17 } from "node:os";
 import { join as join234 } from "node:path";
@@ -146254,7 +146385,7 @@ function envPart(allowlist, env) {
     env
   });
   const entries3 = Object.entries(core.env).sort(([a], [b]) => compare(a, b));
-  const hash4 = createHash68("sha256").update(JSON.stringify(entries3)).digest("hex");
+  const hash4 = createHash69("sha256").update(JSON.stringify(entries3)).digest("hex");
   return { names: entries3.map(([name3]) => name3), hash: hash4 };
 }
 function sameMachine2(d) {
@@ -150964,7 +151095,7 @@ function testReach(test, pairs, edits) {
 // src/core/reach/entries.ts
 init_compare();
 init_reverse_index();
-import { createHash as createHash69 } from "node:crypto";
+import { createHash as createHash70 } from "node:crypto";
 import { posix as posix35 } from "node:path";
 
 // src/core/reach/suggest.ts
@@ -151120,11 +151251,11 @@ function groups2(files6, snapshot3) {
   const out2 = /* @__PURE__ */ new Map();
   for (const file of files6) {
     const route = mainRoute(file);
-    const reach2 = createHash69("sha1").update(file.reach.join(",")).digest("hex");
+    const reach2 = createHash70("sha1").update(file.reach.join(",")).digest("hex");
     const via = route?.gateway ?? `${route?.declared?.tests}\0${route?.declared?.input}`;
     const typesOnly = route !== null && typesOnlyThrough(file.path, route, snapshot3);
     const second = route === null ? null : secondGateway([file.path], route, snapshot3, file);
-    const observed3 = observedOutweighsImports(file.kinds) ? createHash69("sha1").update(observerKey(file.observers)).digest("hex") : "";
+    const observed3 = observedOutweighsImports(file.kinds) ? createHash70("sha1").update(observerKey(file.observers)).digest("hex") : "";
     const apart = `${typesOnly}\0${second?.gateway ?? ""}\0${observed3}`;
     const key3 = route === null ? `\0${file.path}` : `${route.kind}\0${via}\0${reach2}\0${apart}`;
     const group = out2.get(key3) ?? { files: [], route, lead: file };
@@ -151648,16 +151779,16 @@ function formatImpact(report4, command = "squeal") {
   }
   const { named: named5, offset: offset2 } = report4;
   const title = titles(report4);
-  const past = (shown3, total) => total > 0 && shown3 === 0 ? [pastEnd(offset2, `${total}`)] : [];
+  const past2 = (shown3, total) => total > 0 && shown3 === 0 ? [pastEnd(offset2, `${total}`)] : [];
   const perEdit = [
     title.files,
     ...report4.files.flatMap(fileLines5),
-    ...past(report4.files.length, report4.totalFiles),
+    ...past2(report4.files.length, report4.totalFiles),
     ...more(report4.moreFiles, offset2 + report4.files.length),
     "",
     title.tests,
     ...report4.testFiles.flatMap((e, i3) => testLines(e, offset2 + i3 + 1)),
-    ...past(report4.testFiles.length, report4.totalTestFiles),
+    ...past2(report4.testFiles.length, report4.totalTestFiles),
     ...more(report4.moreTestFiles, offset2 + report4.testFiles.length)
   ];
   const byEdits = [...gatewaysPart(report4), "", ...editsPart(report4)];
