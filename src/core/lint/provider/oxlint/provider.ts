@@ -34,7 +34,11 @@ import {
  * D4's levels do not apply and every refresh above `none` reads the configs
  * again. A run that times out, throws or exits gives its files `unknown`;
  * the third such failure in 10 minutes turns it off until a refresh above
- * `none` (D9). Where `LintProvider` does not fit: `tasks/017-14/notes.md`.
+ * `none` (D9). Row 017-41 (the human, 2026-12-06: "Retry once, never turn
+ * off"): a run the guard ended is not such a failure; its files read a
+ * timed-out `unknown` the pass retries, and a `--debug files` run of
+ * `inputs` is run once more before it throws. Where `LintProvider` does
+ * not fit: `tasks/017-14/notes.md`.
  */
 
 /** In every key (D5): raise it when what the provider reports changes meaning. */
@@ -171,7 +175,9 @@ class Provider implements OxlintProvider {
       if (files.length === 0) return this.report(new Map(), new Map());
       const args = ["--format", "json", "--threads", "1", "--", ...texts.keys()];
       const run = await runOxlint(ready.ctx, args);
-      if (run.failure !== null && this.failed(run.failure) !== null) return { off: this.off ?? "" };
+      if (run.failure !== null && !run.process.timedOut && this.failed(run.failure) !== null) {
+        return { off: this.off ?? "" };
+      }
       const results = resultsOf(run, texts);
       const counted = await this.counted(ready.ctx, run, results);
       if (counted !== null) return counted;
@@ -210,10 +216,14 @@ class Provider implements OxlintProvider {
   ): Promise<LintOff | null> {
     const debug = await debugFiles(ctx, [...results.keys()]);
     const failure = "failure" in debug ? debug.failure : null;
-    if (failure !== null && this.failed(failure) !== null) return { off: this.off ?? failure };
+    const timedOut = "failure" in debug && debug.timedOut;
+    if (failure !== null && !timedOut && this.failed(failure) !== null) {
+      return { off: this.off ?? failure };
+    }
     const linted = "failure" in debug ? new Set<RelativePath>() : debug.linted;
     for (const path of results.keys()) {
-      if (failure !== null) results.set(path, { unknown: failure });
+      if (failure !== null)
+        results.set(path, timedOut ? { unknown: failure, timedOut } : { unknown: failure });
       else if (!linted.has(path)) results.set(path, { unknown: "oxlint does not lint it now" });
     }
     if (!("failure" in debug) && debug.loaded) {
@@ -289,7 +299,8 @@ class Provider implements OxlintProvider {
   /**
    * Whether oxlint lints each of `paths`: the memo's answer, `--debug files`
    * for the rest (spec 026 D3). A failure is counted: `inputs` rejects with
-   * its reason (D9). Review 0.1.616 B3: once this config read has classified
+   * its reason (D9). A timeout is not counted and runs once more (row
+   * 017-41); a second rejects. Review 0.1.616 B3: once this config read has classified
    * a path, a new file with a linted extension is taken as linted unasked;
    * `lint` classifies it from the report's count, with `--debug files` only
    * when oxlint lints fewer files than named.
@@ -307,8 +318,13 @@ class Provider implements OxlintProvider {
       return false;
     });
     if (asked.length === 0) return answers;
-    const debug = await debugFiles(ctx, asked);
-    if ("failure" in debug) throw new Error(this.failed(debug.failure)?.off ?? debug.failure);
+    const first = await debugFiles(ctx, asked);
+    const debug = "failure" in first && first.timedOut ? await debugFiles(ctx, asked) : first;
+    if ("failure" in debug) {
+      throw new Error(
+        debug.timedOut ? debug.failure : (this.failed(debug.failure)?.off ?? debug.failure),
+      );
+    }
     for (const path of asked) answers.set(path, debug.linted.has(path));
     // A config that does not load names every file: not an answer to keep.
     if (debug.loaded) await this.memo?.remember(asked, debug.linted);

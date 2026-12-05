@@ -140,7 +140,8 @@ async function printConfig(
     return { printed: hit.config.printed, held: new Map(hit.config.held), entry: hit };
   }
   const run = await runOxlint({ ...ctx, observe: true }, ["--print-config", "--threads", "1"]);
-  if (run.failure !== null) {
+  // Row 017-41: the guard's timeout is not counted; the printed config is not kept.
+  if (run.failure !== null && !run.process.timedOut) {
     const off = failed(run.failure);
     if (off !== null) return { off, reason: off.off };
   }
