@@ -1,8 +1,7 @@
 import { readPolicy } from "../daemon/policy.js";
 import { runsVitest } from "../daemon/runner.js";
 import { readInstallWait } from "../scheduler/install-wait.js";
-import { covers, readRefined } from "../scheduler/refined.js";
-import { leaseWaitOf, readRemoteFacts, remoteDormant } from "../status/remote-status.js";
+import { readRefined } from "../scheduler/refined.js";
 import type { RevisionNumber, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
@@ -16,6 +15,7 @@ import type { WorktreeStates } from "./file-class.js";
 import { groupTiersOf, onRequestFiles, readCommitLine } from "./groups.js";
 import { type HeaderPart, headerPart, headerPartOf } from "./header-part.js";
 import { type LaneReads, laneReads } from "./lane-reads.js";
+import { dormantField, listedFacts } from "./listing-facts.js";
 import { readOptimizerOff } from "./optimizer-note.js";
 import { readRevisionCommit } from "./revision-commit.js";
 import { liveActivity, slowTierOf } from "./slow.js";
@@ -120,8 +120,14 @@ export function headerWith(
   const { counts, fileLevelCounts, inheritedCount, inheritedFileLevelCount, importedCount } =
     part.counted;
   const optimizerOff = readOptimizerOff(store, worktreeId);
-  const runnerPartPending = !covers(refinedRevision, revision);
-  const testFilesListed = part.listed || (!awaiting && last !== null);
+  // Row 025-47: by the rule `readListing` shares, from these reads, in the header's order.
+  const { runnerPartPending, testFilesListed } = listedFacts({
+    revision,
+    refinedRevision,
+    awaiting,
+    last,
+    keyed: part.listed,
+  });
   return {
     revision,
     ...(commit === undefined ? {} : { commit }),
@@ -150,20 +156,6 @@ export function headerWith(
     ...installFields(wait),
     ...(optimizerOff === undefined ? {} : { optimizerOff }),
   };
-}
-
-/**
- * Spec 026 D14.6: `remoteState` while the remote summary says it is dormant;
- * D21.4: the pools it waits on for a lease, from the same read.
- */
-function dormantField(
-  store: Store,
-  worktreeId: WorktreeId,
-): Pick<StatusHeader, "remoteState" | "remoteLeaseWait"> {
-  const facts = readRemoteFacts(store, worktreeId);
-  if (!remoteDormant(facts)) return {};
-  const wait = leaseWaitOf(facts);
-  return { remoteState: "dormant", ...(wait === null ? {} : { remoteLeaseWait: wait }) };
 }
 
 /** The install wait's fields: awaited, the workspaces it misses, and the command that ends it. */
