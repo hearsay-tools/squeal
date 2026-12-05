@@ -161,7 +161,7 @@ export async function baseline(
     restore(file, known.get(file.id));
     const record = store.testFiles.get(ref);
     // Row 011-487: a stored list not proven here is walked, as a file with none is.
-    const proven = record !== null && trust(ref, record.closure.paths, record.updatedBy) === null;
+    const proven = record !== null && trust(ref, record.closure.paths) === null;
     if (record !== null && proven && !keys.runtimeSelected(ref)) {
       keys.setClosure({ testFile: ref, paths: record.closure.paths }, true);
       fromStore.add(file.id);
@@ -393,7 +393,7 @@ export async function dormantLookup(
     if (record === null) continue;
     // Row 011-487: a list not proven here leaves the file unkeyed, unknown until the wake walks
     // it; the list `deferredStart` set is keyed by the environments above, so it leaves the index.
-    if (trust(ref, record.closure.paths, record.updatedBy) !== null) {
+    if (trust(ref, record.closure.paths) !== null) {
       keys.removeTestFile(ref);
       continue;
     }

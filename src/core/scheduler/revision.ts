@@ -401,7 +401,8 @@ async function resolveClosure(
  * Spec 001 D8: "`test_files` (with the newest closure path list, stored once
  * per test file)", which the next worktree keys from at bootstrap. Spec 015
  * D11: in the same transaction, the import edges of `fetched`'s closures and
- * the environment files of its environments, once keyed.
+ * the environment files of its environments, once keyed; row 011-489: and,
+ * for each list written with its walk, that walk's key (`list-walks.ts`).
  */
 export function storeClosures(
   context: SchedulerContext,
@@ -410,6 +411,7 @@ export function storeClosures(
 ): void {
   const { store, keys } = context;
   store.transaction(() => {
+    const written = new Map<string, readonly RelativePath[]>();
     for (const ref of refs) {
       const closure = keys.index.closure(ref);
       if (!closure) continue;
@@ -419,7 +421,8 @@ export function storeClosures(
         updatedAt: context.now(),
         updatedBy: context.worktreeId,
       });
+      written.set(`${ref.project}\0${ref.path}`, closure.paths);
     }
-    recordImportGraph(context, fetched);
+    recordImportGraph(context, fetched, written);
   });
 }

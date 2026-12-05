@@ -3,6 +3,8 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
+import { listWalkKeys } from "../../src/core/store/list-walks.js";
+import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { Policy } from "../../src/core/types/policy.js";
 import { git } from "../hash/git-repo.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
@@ -31,6 +33,7 @@ import { type Harness, openHarness } from "./vitest-harness.js";
  */
 
 const T = "test/t.test.ts";
+const REF: TestFileRef = { project: "", path: T };
 const LOOKUP_ONLY: Partial<Policy> = { baseline: { onStart: "lookup-only" } };
 /** T reads ../src/x when it exists, a default otherwise: a pass with or without the file. */
 const RELATIVE =
@@ -114,14 +117,17 @@ async function startInWindow(files: Record<string, string>) {
   await a0.h.scheduler.close();
 
   const b = await branchResolves(repo);
-  const shared = () => b.h.store.testFiles.get({ project: "", path: T });
+  const shared = () => b.h.store.testFiles.get(REF);
   expect(shared()?.closure.paths).toContain("src/x.js");
   expect(b.h.keyOf(T)).not.toBe(k0);
+  const recorded = () => listWalkKeys(b.h.store)(REF, shared()?.closure.paths ?? []);
+  expect(recorded(), "B's scheduler records its list's walk at its key").toBe(b.h.keyOf(T));
   const held = heldAfterDelete(b);
   try {
     await expect.poll(() => b.h.keyOf(T), { timeout: 30_000 }).toBe(k0);
     expect(shared()?.closure.paths, "the list B's walk wrote").toContain("src/x.js");
     expect(shared()?.updatedBy).toBe(b.h.worktreeId);
+    expect(recorded(), "the list's walk is still the one at B's earlier key").not.toBe(k0);
 
     writeFileSync(join(repo.main, "src/x.ts"), "export const x = 2;\n");
     git(repo.main, ["add", "-A"]);
