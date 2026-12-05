@@ -486,9 +486,11 @@ export class RunQueue {
    * each group D5's order stands"; "within a class, shortest last known
    * duration first, so a slow integration file never delays the edited
    * module's own unit test." Catch-up (011 C4 step 4 as amended 2026-10-20,
-   * task 011-22) has two classes, failing and the rest, each shortest first
-   * with unknown durations last: "the edited, direct and transitive classes
-   * do not divide it." After `RECENT_TIERS_PER_BACKLOG_TIER` tiers of
+   * task 011-22) is divided by class too (row 011-492, gh-353: its direct
+   * readers ran behind shorter transitive ones), but an edited file shares
+   * the direct readers' class (`catchUpClass`), each class shortest first
+   * with unknown durations last, an edited file's too. After
+   * `RECENT_TIERS_PER_BACKLOG_TIER` tiers of
    * recent entries only (`tierSelected`), the second group comes first
    * once, catch-up first. A promoted entry (C15) is of the first group and
    * leads it, failing files included. Fast entries only. `now` is the
@@ -634,7 +636,7 @@ function sorted(
     const group = groupOf(entry, promoted.has(entry));
     const catchUp = group === Group.catchUp;
     groups.set(entry, order.indexOf(group));
-    classes.set(entry, catchUp ? Number(entry.priority !== Priority.failing) : entry.priority);
+    classes.set(entry, catchUp ? catchUpClass(entry.priority) : entry.priority);
     const unknown = catchUp ? Number.POSITIVE_INFINITY : unknownDuration(entry.priority);
     durations.set(entry, durationOf(entry.ref) ?? unknown);
   }
@@ -661,6 +663,16 @@ function sorted(
 function groupOf(entry: Entry, promoted: boolean): Group {
   if (entry.recent || promoted) return Group.first;
   return entry.catchUp ? Group.catchUp : Group.second;
+}
+
+/**
+ * Row 011-492 (011 C4 step 4): catch-up's class of `priority`: failing,
+ * then edited and direct together, then transitive, then never-run. An
+ * edited file stays in the direct readers' class, so a slow one never
+ * delays the light readers of the same catch-up (task 011-22, done-when 7).
+ */
+function catchUpClass(priority: Priority): number {
+  return priority === Priority.edited ? Priority.direct : priority;
 }
 
 /**

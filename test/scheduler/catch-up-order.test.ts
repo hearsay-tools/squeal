@@ -15,8 +15,10 @@ import { idleOn } from "./drive-fixture.js";
 /*
  * Task 011-22 (spec 011 C4 step 4 as amended 2026-10-20, `research/catch-up.md`
  * done-when 5 to 7): catch-up runs after an edit's work and ahead of the
- * rest of the second group, failing first, then shortest first, with no
- * edited, direct or transitive split; the four-tiers turn takes it first;
+ * rest of the second group, failing first, then shortest first; since row
+ * 011-492 its direct readers, an edited file among them, go before the
+ * transitive ones, and those before never-run files; the four-tiers turn
+ * takes it first;
  * an edit or a named wait still moves one of its files to the first group.
  */
 const TWELVE = sources(12);
@@ -154,6 +156,37 @@ describe("scheduler: catch-up's place in the order (C4 step 4, task 011-22)", {
       expect(next?.files).toHaveLength(1);
       expect(next?.workers).toBeDefined();
     });
+  });
+
+  it("runs catch-up's direct readers before shorter transitive ones, a tier at a time (row 011-492)", async () => {
+    const direct = TWELVE.slice(0, 6).map((source, i) => ({
+      path: `test/d${i}.test.ts`,
+      ms: 5_000,
+      imports: [source],
+    }));
+    const transitive = TWELVE.slice(6).map((source, i) => ({
+      path: `test/t${i}.test.ts`,
+      ms: 100,
+      imports: [],
+      through: [source],
+    }));
+    const files = [...direct, ...transitive];
+    const repo = catchUpRepo(files);
+    const side = catchUpSide(repo, repo.main, {
+      files,
+      hostSlots: 4,
+      backlogTierSize: 4,
+      policy: RUN_MISSING,
+    });
+    await side.scheduler.start();
+    await side.quiet();
+    const before = side.runner.runs.length;
+    // Twelve keyed paths: the revision is all catch-up.
+    await side.edit("watch", ...TWELVE);
+    await side.quiet();
+    const order = effective(side, before).flatMap((run) => run.files.map((f) => f.path[5]));
+    expect(order).toEqual(["d", "d", "d", "d", "d", "d", "t", "t", "t", "t", "t", "t"]);
+    expect(files.every((f) => side.current(f.path))).toBe(true);
   });
 
   describe("7. shortest first: 50 files of 0.1 s are current before an edited 60 s file ends", () => {

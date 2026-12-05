@@ -125,6 +125,57 @@ describe("RunQueue", () => {
     ]);
   });
 
+  it("orders catch-up by class too: failing, edited and direct, transitive, never-run (row 011-492)", () => {
+    const queue = new RunQueue(HOST_PROMOTIONS);
+    const durations = new Map<string, number>([
+      ["test/failing-slow.test.ts", 20_000],
+      ["test/edited-slow.test.ts", 50_000],
+      ["test/direct-slow.test.ts", 9_000],
+      ["test/direct-fast.test.ts", 100],
+      ["test/transitive-fast.test.ts", 10],
+      ["test/never-fast.test.ts", 1],
+    ]);
+    const catchUp = (path: string, priority: Priority) =>
+      queue.add(ref(path), priority, false, false, true);
+    catchUp("test/never-fast.test.ts", Priority.neverRun);
+    catchUp("test/transitive-fast.test.ts", Priority.transitive);
+    catchUp("test/transitive-unknown.test.ts", Priority.transitive);
+    catchUp("test/direct-unknown.test.ts", Priority.direct);
+    catchUp("test/direct-slow.test.ts", Priority.direct);
+    catchUp("test/direct-fast.test.ts", Priority.direct);
+    catchUp("test/edited-unknown.test.ts", Priority.edited);
+    catchUp("test/edited-slow.test.ts", Priority.edited);
+    catchUp("test/failing-slow.test.ts", Priority.failing);
+    queue.add(ref("test/second.test.ts"), Priority.failing);
+    queue.add(ref("test/recent.test.ts"), Priority.neverRun, false, true);
+    const catchUpOrder = [
+      "test/failing-slow.test.ts",
+      // An edited file shares the direct readers' class, shortest first (011-22 done-when 7).
+      "test/direct-fast.test.ts",
+      "test/direct-slow.test.ts",
+      "test/edited-slow.test.ts",
+      // Catch-up's unknown durations stay last in their class, an edited file's too.
+      "test/direct-unknown.test.ts",
+      "test/edited-unknown.test.ts",
+      // A shorter transitive file waits for every direct one.
+      "test/transitive-fast.test.ts",
+      "test/transitive-unknown.test.ts",
+      "test/never-fast.test.ts",
+    ];
+    const durationOf = (r: TestFileRef) => durations.get(r.path) ?? null;
+    // The first group, then catch-up, then the rest; on the backlog's turn catch-up leads.
+    expect(queue.ordered(durationOf).map((r) => r.path)).toEqual([
+      "test/recent.test.ts",
+      ...catchUpOrder,
+      "test/second.test.ts",
+    ]);
+    expect(queue.ordered(durationOf, true).map((r) => r.path)).toEqual([
+      ...catchUpOrder,
+      "test/second.test.ts",
+      "test/recent.test.ts",
+    ]);
+  });
+
   it("tells projects apart and remembers a forced entry", () => {
     const queue = new RunQueue(HOST_PROMOTIONS);
     queue.add(ref("test/a.test.ts", "unit"), Priority.transitive);
