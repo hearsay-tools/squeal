@@ -1,0 +1,17 @@
+
+ RUN  v5.0.3 ~/projects/squeal/.ai/squawk/worktrees/9aebf644-c6e5-48cb-bb7a-a1b140985056
+
+ ✓ docs/specifications/011-core/research/probes/borrowed-closure-list/dormant-list.test.ts > a dormant worktree keyed by another branch's closure list (row 011-487) > 1. delete: A's dormant key over B's list misses, T stays unknown; the edit to src/x.ts wakes A and T runs 365ms
+ ✓ docs/specifications/011-core/research/probes/borrowed-closure-list/dormant-list.test.ts > a dormant worktree keyed by another branch's closure list (row 011-487) > 2. absent: A's dormant key over B's list is K0, T current; the edit to src/x.ts wakes A but nothing walks or runs T 339ms
+ ✓ docs/specifications/011-core/research/probes/borrowed-closure-list/borrowed-list.test.ts > a worktree keyed by another branch's closure list (row 011-487) > 1. delete: B's T drops the import; A's lookup-only restart walks T and the edit re-keys it 1389ms
+ ✓ docs/specifications/011-core/research/probes/borrowed-closure-list/borrowed-list.test.ts > a worktree keyed by another branch's closure list (row 011-487) > 2. move: T unchanged, B's h.ts stops re-exporting x.ts; A walks T at restart 1180ms
+ ✓ docs/specifications/011-core/research/probes/borrowed-closure-list/borrowed-list.test.ts > a worktree keyed by another branch's closure list (row 011-487) > 3. absent: B's list names a path absent in A; A's restart hits K0 and an edit A's T reads stays current 1346ms
+ ✓ docs/specifications/011-core/research/probes/borrowed-closure-list/borrowed-list.test.ts > a worktree keyed by another branch's closure list (row 011-487) > 3b. absent, with an add in the same batch: the host's affected is asked and re-keys T 1241ms
+ ✓ docs/specifications/011-core/research/probes/borrowed-closure-list/borrowed-list.test.ts > a worktree keyed by another branch's closure list (row 011-487) > 3c. absent, static import: A's restart hits its own FAIL at K0 and holds it through an edit 1467ms
+ ✓ docs/specifications/011-core/research/probes/borrowed-closure-list/borrowed-list.test.ts > a worktree keyed by another branch's closure list, no edit (row 011-487) > 3d. absent, main's src/x.ts already fails T: the restart's hit is a false pass with no edit 1360ms
+
+ Test Files  2 passed (2)
+      Tests  8 passed (8)
+   Start at  10:38:11
+   Duration  9.52s (tests 76%, transform 19%, import 5%)
+

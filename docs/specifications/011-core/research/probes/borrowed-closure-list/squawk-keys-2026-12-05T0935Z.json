@@ -1,0 +1,2667 @@
+{
+ "at": "2026-12-05T09:35:08.351Z",
+ "total": {
+  "worktrees": 40,
+  "keyed": 59195,
+  "borrowed": 57476,
+  "borrowedWithResults": 50859,
+  "writerHoldsSameKey": 2663,
+  "sources": {
+   "third worktree's run": 36905,
+   "import": 8750,
+   "own run": 3825,
+   "list writer's run": 1379
+  }
+ },
+ "worktrees": [
+  {
+   "summary": {
+    "worktree": "0afff3d00d00023e",
+    "files": 2291,
+    "keyed": 2291,
+    "ownList": 0,
+    "borrowed": 2291,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 12,
+      "sources": {
+       "third worktree's run": 38,
+       "import": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 118,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 118
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 154,
+      "withResults": 154,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 148,
+       "import": 5,
+       "own run": 1
+      }
+     },
+     "server": {
+      "borrowed": 1505,
+      "withResults": 1505,
+      "writerHoldsSameKey": 174,
+      "sources": {
+       "third worktree's run": 1002,
+       "import": 475,
+       "list writer's run": 27,
+       "own run": 1
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 1,
+       "third worktree's run": 6,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 463,
+      "withResults": 463,
+      "writerHoldsSameKey": 95,
+      "sources": {
+       "third worktree's run": 352,
+       "import": 81,
+       "list writer's run": 27,
+       "own run": 3
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "0dff3a8741b0db18",
+    "files": 822,
+    "keyed": 822,
+    "ownList": 0,
+    "borrowed": 822,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 57,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 57
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 40
+      }
+     },
+     "server": {
+      "borrowed": 428,
+      "withResults": 427,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 401,
+       "list writer's run": 10,
+       "own run": 16
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 5,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 5
+      }
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 10
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 245,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 239,
+       "list writer's run": 6
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "14f3cd0d0e29d9d0",
+    "files": 821,
+    "keyed": 821,
+    "ownList": 0,
+    "borrowed": 821,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 75,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 72,
+       "list writer's run": 3
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 40
+      }
+     },
+     "server": {
+      "borrowed": 427,
+      "withResults": 426,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 415,
+       "list writer's run": 10,
+       "own run": 1
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 6,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 6
+      }
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 9,
+       "own run": 1
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 244,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 238,
+       "list writer's run": 6
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "20f9e9bad475763f",
+    "files": 821,
+    "keyed": 821,
+    "ownList": 0,
+    "borrowed": 821,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 61,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 61
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 40
+      }
+     },
+     "server": {
+      "borrowed": 427,
+      "withResults": 426,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 418,
+       "list writer's run": 6,
+       "own run": 2
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 1
+      }
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 10
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 245,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 245
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "24b38b0d84f3684e",
+    "files": 2288,
+    "keyed": 2288,
+    "ownList": 1,
+    "borrowed": 2287,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 12,
+      "sources": {
+       "third worktree's run": 38,
+       "import": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 4,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 4
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 154,
+      "withResults": 154,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 148,
+       "own run": 5,
+       "import": 1
+      }
+     },
+     "server": {
+      "borrowed": 1505,
+      "withResults": 1505,
+      "writerHoldsSameKey": 174,
+      "sources": {
+       "third worktree's run": 1005,
+       "import": 469,
+       "list writer's run": 27,
+       "own run": 4
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 1,
+       "third worktree's run": 6,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 459,
+      "withResults": 459,
+      "writerHoldsSameKey": 90,
+      "sources": {
+       "third worktree's run": 355,
+       "import": 37,
+       "own run": 44,
+       "list writer's run": 23
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "2978423a2f27dcc0",
+    "files": 651,
+    "keyed": 651,
+    "ownList": 0,
+    "borrowed": 651,
+    "borrowedByProject": {
+     "root:test:unit": {
+      "borrowed": 16,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "server": {
+      "borrowed": 610,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "test:unit": {
+      "borrowed": 5,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "web": {
+      "borrowed": 20,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "33032bc59ce26eb2",
+    "files": 821,
+    "keyed": 821,
+    "ownList": 0,
+    "borrowed": 821,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 69,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 69
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 40
+      }
+     },
+     "server": {
+      "borrowed": 427,
+      "withResults": 426,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 408,
+       "list writer's run": 10,
+       "own run": 8
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 10
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 245,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 239,
+       "list writer's run": 6
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "3cfa70ac135efef5",
+    "files": 2272,
+    "keyed": 2151,
+    "ownList": 0,
+    "borrowed": 2151,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 8,
+       "own run": 1,
+       "third worktree's run": 30
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 152,
+      "withResults": 152,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 143,
+       "own run": 7,
+       "import": 2
+      }
+     },
+     "server": {
+      "borrowed": 1497,
+      "withResults": 1486,
+      "writerHoldsSameKey": 1,
+      "sources": {
+       "third worktree's run": 634,
+       "own run": 749,
+       "import": 103
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 2,
+       "third worktree's run": 4,
+       "import": 1,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 454,
+      "withResults": 454,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 242,
+       "own run": 179,
+       "import": 33
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "4940be936a000e8d",
+    "files": 2287,
+    "keyed": 0,
+    "ownList": 0,
+    "borrowed": 0,
+    "borrowedByProject": {}
+   }
+  },
+  {
+   "summary": {
+    "worktree": "5a08630b5259132e",
+    "files": 2283,
+    "keyed": 2283,
+    "ownList": 0,
+    "borrowed": 2283,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 39
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "root:test:unit": {
+      "borrowed": 152,
+      "withResults": 152,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 144,
+       "own run": 5,
+       "import": 3
+      }
+     },
+     "server": {
+      "borrowed": 1503,
+      "withResults": 1503,
+      "writerHoldsSameKey": 5,
+      "sources": {
+       "third worktree's run": 1025,
+       "own run": 35,
+       "import": 443
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 6,
+       "import": 1,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 459,
+      "withResults": 459,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 176,
+       "third worktree's run": 231,
+       "own run": 52
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "5e29d538141065c8",
+    "files": 1926,
+    "keyed": 1926,
+    "ownList": 0,
+    "borrowed": 1926,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 2
+      }
+     },
+     "contract": {
+      "borrowed": 31,
+      "withResults": 31,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 20,
+       "import": 11
+      }
+     },
+     "e2e": {
+      "borrowed": 100,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "root:test:unit": {
+      "borrowed": 142,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "server": {
+      "borrowed": 1252,
+      "withResults": 1237,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1226,
+       "import": 11
+      }
+     },
+     "test:unit": {
+      "borrowed": 12,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 387,
+      "withResults": 387,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 220,
+       "import": 167
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "60f80b326437eebb",
+    "files": 925,
+    "keyed": 925,
+    "ownList": 0,
+    "borrowed": 925,
+    "borrowedByProject": {
+     "root:test:unit": {
+      "borrowed": 13,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "server": {
+      "borrowed": 784,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 7,
+       "list writer's run": 1
+      }
+     },
+     "test:unit": {
+      "borrowed": 5,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "web": {
+      "borrowed": 123,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "66a59a96d221062f",
+    "files": 822,
+    "keyed": 822,
+    "ownList": 0,
+    "borrowed": 822,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 75,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 75
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 40
+      }
+     },
+     "server": {
+      "borrowed": 428,
+      "withResults": 427,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 201,
+       "own run": 220,
+       "list writer's run": 6
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 13,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 13
+      }
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 2,
+       "third worktree's run": 8
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 245,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 238,
+       "own run": 1,
+       "list writer's run": 6
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "6c9474d59dcd0a26",
+    "files": 821,
+    "keyed": 821,
+    "ownList": 0,
+    "borrowed": 821,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 50,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 50
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 39,
+       "own run": 1
+      }
+     },
+     "server": {
+      "borrowed": 427,
+      "withResults": 424,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 414,
+       "list writer's run": 10
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 10
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 234,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 197,
+       "own run": 32,
+       "list writer's run": 5
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "729119b9b25c6779",
+    "files": 836,
+    "keyed": 836,
+    "ownList": 0,
+    "borrowed": 836,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 9
+      }
+     },
+     "e2e": {
+      "borrowed": 76,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "root:test:unit": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 39
+      }
+     },
+     "server": {
+      "borrowed": 437,
+      "withResults": 433,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 429,
+       "list writer's run": 4
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 10
+      }
+     },
+     "web": {
+      "borrowed": 250,
+      "withResults": 246,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 246
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "769383817669af05",
+    "files": 2288,
+    "keyed": 2288,
+    "ownList": 915,
+    "borrowed": 1373,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 12,
+      "sources": {
+       "third worktree's run": 38,
+       "import": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 0,
+      "writerHoldsSameKey": 121,
+      "sources": {}
+     },
+     "root:test:unit": {
+      "borrowed": 145,
+      "withResults": 145,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 143,
+       "own run": 2
+      }
+     },
+     "server": {
+      "borrowed": 603,
+      "withResults": 502,
+      "writerHoldsSameKey": 119,
+      "sources": {
+       "own run": 265,
+       "third worktree's run": 212,
+       "import": 21,
+       "list writer's run": 4
+      }
+     },
+     "test:unit": {
+      "borrowed": 5,
+      "withResults": 5,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 4,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 459,
+      "withResults": 459,
+      "writerHoldsSameKey": 91,
+      "sources": {
+       "third worktree's run": 377,
+       "import": 59,
+       "list writer's run": 23
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "7d97283681277b58",
+    "files": 1926,
+    "keyed": 1926,
+    "ownList": 0,
+    "borrowed": 1926,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 2
+      }
+     },
+     "contract": {
+      "borrowed": 31,
+      "withResults": 31,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 20,
+       "import": 11
+      }
+     },
+     "e2e": {
+      "borrowed": 100,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "root:test:unit": {
+      "borrowed": 142,
+      "withResults": 4,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 4
+      }
+     },
+     "server": {
+      "borrowed": 1252,
+      "withResults": 1250,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1220,
+       "own run": 19,
+       "import": 11
+      }
+     },
+     "test:unit": {
+      "borrowed": 12,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1,
+       "own run": 1
+      }
+     },
+     "web": {
+      "borrowed": 387,
+      "withResults": 387,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 220,
+       "import": 167
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "8227166812fa2533",
+    "files": 2287,
+    "keyed": 2166,
+    "ownList": 0,
+    "borrowed": 2166,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 39
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 154,
+      "withResults": 154,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 150,
+       "import": 4
+      }
+     },
+     "server": {
+      "borrowed": 1504,
+      "withResults": 1496,
+      "writerHoldsSameKey": 5,
+      "sources": {
+       "third worktree's run": 1266,
+       "import": 229,
+       "list writer's run": 1
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 7,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 460,
+      "withResults": 460,
+      "writerHoldsSameKey": 10,
+      "sources": {
+       "import": 191,
+       "third worktree's run": 269
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "897dda7e9aea3eb2",
+    "files": 2288,
+    "keyed": 2288,
+    "ownList": 262,
+    "borrowed": 2026,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 27,
+      "withResults": 27,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 26,
+       "import": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 118,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 118
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 154,
+      "withResults": 154,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 147,
+       "own run": 3,
+       "import": 4
+      }
+     },
+     "server": {
+      "borrowed": 1336,
+      "withResults": 1336,
+      "writerHoldsSameKey": 5,
+      "sources": {
+       "third worktree's run": 611,
+       "own run": 247,
+       "import": 474,
+       "list writer's run": 4
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 1,
+       "third worktree's run": 6,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 379,
+      "withResults": 379,
+      "writerHoldsSameKey": 10,
+      "sources": {
+       "third worktree's run": 241,
+       "import": 58,
+       "own run": 80
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "924f747e2a91f85e",
+    "files": 2288,
+    "keyed": 2167,
+    "ownList": 0,
+    "borrowed": 2167,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 27,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 26,
+       "import": 1
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 154,
+      "withResults": 154,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 150,
+       "import": 4
+      }
+     },
+     "server": {
+      "borrowed": 1505,
+      "withResults": 600,
+      "writerHoldsSameKey": 5,
+      "sources": {
+       "third worktree's run": 393,
+       "import": 203,
+       "list writer's run": 4
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 1,
+       "third worktree's run": 6,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 460,
+      "withResults": 208,
+      "writerHoldsSameKey": 10,
+      "sources": {
+       "third worktree's run": 191,
+       "import": 17
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "925ca6a98c2b5ffb",
+    "files": 687,
+    "keyed": 687,
+    "ownList": 0,
+    "borrowed": 687,
+    "borrowedByProject": {
+     "root:test:unit": {
+      "borrowed": 5,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "server": {
+      "borrowed": 661,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "test:unit": {
+      "borrowed": 4,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "web": {
+      "borrowed": 17,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "94d9fd9f13f08e55",
+    "files": 2,
+    "keyed": 2,
+    "ownList": 0,
+    "borrowed": 2,
+    "borrowedByProject": {
+     "root:test:unit": {
+      "borrowed": 2,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "a1abe75aa29fd5cf",
+    "files": 2291,
+    "keyed": 2291,
+    "ownList": 90,
+    "borrowed": 2201,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 12,
+      "sources": {
+       "third worktree's run": 38,
+       "import": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "root:test:unit": {
+      "borrowed": 152,
+      "withResults": 152,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 147,
+       "own run": 4,
+       "import": 1
+      }
+     },
+     "server": {
+      "borrowed": 1501,
+      "withResults": 1501,
+      "writerHoldsSameKey": 174,
+      "sources": {
+       "third worktree's run": 1002,
+       "import": 468,
+       "list writer's run": 27,
+       "own run": 4
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 1,
+       "third worktree's run": 6,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 379,
+      "withResults": 379,
+      "writerHoldsSameKey": 95,
+      "sources": {
+       "third worktree's run": 318,
+       "own run": 15,
+       "import": 19,
+       "list writer's run": 27
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "a701fe339b26a580",
+    "files": 2288,
+    "keyed": 2288,
+    "ownList": 235,
+    "borrowed": 2053,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 12,
+      "sources": {
+       "third worktree's run": 38,
+       "import": 1
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 154,
+      "withResults": 154,
+      "writerHoldsSameKey": 9,
+      "sources": {
+       "third worktree's run": 145,
+       "list writer's run": 9
+      }
+     },
+     "server": {
+      "borrowed": 1391,
+      "withResults": 1391,
+      "writerHoldsSameKey": 925,
+      "sources": {
+       "list writer's run": 902,
+       "third worktree's run": 468,
+       "import": 21
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 3,
+      "sources": {
+       "list writer's run": 4,
+       "third worktree's run": 4
+      }
+     },
+     "web": {
+      "borrowed": 460,
+      "withResults": 460,
+      "writerHoldsSameKey": 92,
+      "sources": {
+       "third worktree's run": 377,
+       "import": 59,
+       "list writer's run": 24
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "ae7f987bc38191d3",
+    "files": 2285,
+    "keyed": 2285,
+    "ownList": 0,
+    "borrowed": 2285,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 39
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 1
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 152,
+      "withResults": 152,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 145,
+       "own run": 5,
+       "import": 2
+      }
+     },
+     "server": {
+      "borrowed": 1504,
+      "withResults": 1504,
+      "writerHoldsSameKey": 5,
+      "sources": {
+       "third worktree's run": 981,
+       "import": 520,
+       "own run": 3
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 6,
+       "import": 1,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 460,
+      "withResults": 460,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 171,
+       "third worktree's run": 253,
+       "own run": 36
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "b7555ac0d0f19f40",
+    "files": 2139,
+    "keyed": 2139,
+    "ownList": 28,
+    "borrowed": 2111,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 35,
+      "withResults": 35,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 35
+      }
+     },
+     "e2e": {
+      "borrowed": 101,
+      "withResults": 93,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 93
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 146,
+      "withResults": 144,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 138,
+       "own run": 2,
+       "import": 4
+      }
+     },
+     "server": {
+      "borrowed": 1411,
+      "withResults": 1360,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1352,
+       "import": 8
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8
+      }
+     },
+     "web": {
+      "borrowed": 409,
+      "withResults": 404,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 374,
+       "import": 30
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "bccd1abcbff9f3c3",
+    "files": 821,
+    "keyed": 821,
+    "ownList": 0,
+    "borrowed": 821,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 52,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 52
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 40
+      }
+     },
+     "server": {
+      "borrowed": 427,
+      "withResults": 426,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 200,
+       "own run": 220,
+       "list writer's run": 6
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 2,
+       "third worktree's run": 8
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 245,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 238,
+       "own run": 1,
+       "list writer's run": 6
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "c097bb38428782dd",
+    "files": 2284,
+    "keyed": 2284,
+    "ownList": 1,
+    "borrowed": 2283,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 27,
+       "import": 12
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 114,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 114
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 152,
+      "withResults": 152,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 145,
+       "import": 6,
+       "own run": 1
+      }
+     },
+     "server": {
+      "borrowed": 1503,
+      "withResults": 1503,
+      "writerHoldsSameKey": 4,
+      "sources": {
+       "third worktree's run": 861,
+       "import": 640,
+       "own run": 2
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 6,
+       "import": 1,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 459,
+      "withResults": 459,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 270,
+       "third worktree's run": 189
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "c8aa47dfec1c6277",
+    "files": 8,
+    "keyed": 8,
+    "ownList": 0,
+    "borrowed": 8,
+    "borrowedByProject": {
+     "server": {
+      "borrowed": 8,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "c9774b76c52ef9f6",
+    "files": 2280,
+    "keyed": 2280,
+    "ownList": 0,
+    "borrowed": 2280,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 2,
+      "sources": {
+       "third worktree's run": 39
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "root:test:unit": {
+      "borrowed": 152,
+      "withResults": 152,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 144,
+       "own run": 7,
+       "import": 1
+      }
+     },
+     "server": {
+      "borrowed": 1503,
+      "withResults": 1503,
+      "writerHoldsSameKey": 6,
+      "sources": {
+       "third worktree's run": 1050,
+       "own run": 441,
+       "import": 12
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 6,
+       "import": 1,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 456,
+      "withResults": 456,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 214,
+       "third worktree's run": 227,
+       "own run": 15
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "e1dcce2b7135cf19",
+    "files": 2291,
+    "keyed": 400,
+    "ownList": 174,
+    "borrowed": 226,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 30,
+      "withResults": 30,
+      "writerHoldsSameKey": 12,
+      "sources": {
+       "third worktree's run": 30
+      }
+     },
+     "server": {
+      "borrowed": 195,
+      "withResults": 174,
+      "writerHoldsSameKey": 3,
+      "sources": {
+       "own run": 92,
+       "third worktree's run": 43,
+       "list writer's run": 5,
+       "import": 34
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "e56f14cc4de7aa24",
+    "files": 2287,
+    "keyed": 2166,
+    "ownList": 0,
+    "borrowed": 2166,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 7,
+      "sources": {
+       "third worktree's run": 27,
+       "import": 12
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 154,
+      "withResults": 154,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 150,
+       "import": 3,
+       "own run": 1
+      }
+     },
+     "server": {
+      "borrowed": 1504,
+      "withResults": 688,
+      "writerHoldsSameKey": 5,
+      "sources": {
+       "third worktree's run": 557,
+       "import": 130,
+       "list writer's run": 1
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 7,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 460,
+      "withResults": 320,
+      "writerHoldsSameKey": 10,
+      "sources": {
+       "import": 128,
+       "third worktree's run": 192
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "f13e9a73ad4c584c",
+    "files": 821,
+    "keyed": 821,
+    "ownList": 0,
+    "borrowed": 821,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 75,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 75
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 40
+      }
+     },
+     "server": {
+      "borrowed": 427,
+      "withResults": 426,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 416,
+       "list writer's run": 6,
+       "own run": 4
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 10
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 245,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 239,
+       "list writer's run": 6
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "f1fd2577c2418edc",
+    "files": 2282,
+    "keyed": 2282,
+    "ownList": 0,
+    "borrowed": 2282,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 6,
+      "sources": {
+       "third worktree's run": 39
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 2
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 152,
+      "withResults": 152,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 144,
+       "own run": 6,
+       "import": 2
+      }
+     },
+     "server": {
+      "borrowed": 1503,
+      "withResults": 1503,
+      "writerHoldsSameKey": 6,
+      "sources": {
+       "third worktree's run": 1054,
+       "import": 447,
+       "own run": 2
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 6,
+       "import": 1,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 458,
+      "withResults": 458,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 184,
+       "third worktree's run": 234,
+       "own run": 40
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "f2eb0b942ac029ed",
+    "files": 2289,
+    "keyed": 2289,
+    "ownList": 3,
+    "borrowed": 2286,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 21,
+      "sources": {
+       "third worktree's run": 38,
+       "import": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 1
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 154,
+      "withResults": 154,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 148,
+       "own run": 5,
+       "import": 1
+      }
+     },
+     "server": {
+      "borrowed": 1505,
+      "withResults": 1505,
+      "writerHoldsSameKey": 175,
+      "sources": {
+       "third worktree's run": 1005,
+       "import": 465,
+       "list writer's run": 27,
+       "own run": 8
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 1,
+       "third worktree's run": 6,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 458,
+      "withResults": 458,
+      "writerHoldsSameKey": 91,
+      "sources": {
+       "third worktree's run": 360,
+       "import": 41,
+       "own run": 34,
+       "list writer's run": 23
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "f4451e5305ccac83",
+    "files": 821,
+    "keyed": 821,
+    "ownList": 0,
+    "borrowed": 821,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 68,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 68
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 39,
+       "own run": 1
+      }
+     },
+     "server": {
+      "borrowed": 427,
+      "withResults": 426,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 415,
+       "list writer's run": 10,
+       "own run": 1
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 10
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 245,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 236,
+       "own run": 3,
+       "list writer's run": 6
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "f54e49b17f1cc8ca",
+    "files": 821,
+    "keyed": 821,
+    "ownList": 0,
+    "borrowed": 821,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 63,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 60,
+       "list writer's run": 3
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 40
+      }
+     },
+     "server": {
+      "borrowed": 427,
+      "withResults": 424,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 413,
+       "list writer's run": 10,
+       "own run": 1
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 13,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "own run": 13
+      }
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 10
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 245,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 238,
+       "list writer's run": 6,
+       "own run": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "f73d20ce2fe48bd8",
+    "files": 2288,
+    "keyed": 2288,
+    "ownList": 1,
+    "borrowed": 2287,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 7,
+      "sources": {
+       "third worktree's run": 39
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "root:test:unit": {
+      "borrowed": 154,
+      "withResults": 154,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 150,
+       "own run": 4
+      }
+     },
+     "server": {
+      "borrowed": 1504,
+      "withResults": 1504,
+      "writerHoldsSameKey": 6,
+      "sources": {
+       "third worktree's run": 1272,
+       "import": 223,
+       "own run": 8,
+       "list writer's run": 1
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 7,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 460,
+      "withResults": 460,
+      "writerHoldsSameKey": 10,
+      "sources": {
+       "import": 130,
+       "third worktree's run": 272,
+       "own run": 58
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "fb5ac53926b88d94",
+    "files": 2287,
+    "keyed": 2287,
+    "ownList": 9,
+    "borrowed": 2278,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 1,
+      "withResults": 1,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 1
+      }
+     },
+     "contract": {
+      "borrowed": 39,
+      "withResults": 39,
+      "writerHoldsSameKey": 7,
+      "sources": {
+       "third worktree's run": 39
+      }
+     },
+     "e2e": {
+      "borrowed": 121,
+      "withResults": 118,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "import": 118
+      }
+     },
+     "root:test:unit": {
+      "borrowed": 154,
+      "withResults": 154,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 148,
+       "own run": 2,
+       "import": 4
+      }
+     },
+     "server": {
+      "borrowed": 1504,
+      "withResults": 1504,
+      "writerHoldsSameKey": 6,
+      "sources": {
+       "third worktree's run": 1262,
+       "import": 234,
+       "own run": 7,
+       "list writer's run": 1
+      }
+     },
+     "test:unit": {
+      "borrowed": 8,
+      "withResults": 8,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 7,
+       "list writer's run": 1
+      }
+     },
+     "web": {
+      "borrowed": 451,
+      "withResults": 451,
+      "writerHoldsSameKey": 1,
+      "sources": {
+       "import": 191,
+       "third worktree's run": 260
+      }
+     }
+    }
+   }
+  },
+  {
+   "summary": {
+    "worktree": "fde08e7670c62827",
+    "files": 821,
+    "keyed": 821,
+    "ownList": 0,
+    "borrowed": 821,
+    "borrowedByProject": {
+     "api-client": {
+      "borrowed": 2,
+      "withResults": 2,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 2
+      }
+     },
+     "contract": {
+      "borrowed": 9,
+      "withResults": 9,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 8,
+       "list writer's run": 1
+      }
+     },
+     "e2e": {
+      "borrowed": 75,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "root:test:unit": {
+      "borrowed": 40,
+      "withResults": 40,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 40
+      }
+     },
+     "server": {
+      "borrowed": 427,
+      "withResults": 426,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 418,
+       "list writer's run": 6,
+       "own run": 2
+      }
+     },
+     "test:package": {
+      "borrowed": 13,
+      "withResults": 0,
+      "writerHoldsSameKey": 0,
+      "sources": {}
+     },
+     "test:unit": {
+      "borrowed": 10,
+      "withResults": 10,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 10
+      }
+     },
+     "web": {
+      "borrowed": 245,
+      "withResults": 245,
+      "writerHoldsSameKey": 0,
+      "sources": {
+       "third worktree's run": 239,
+       "list writer's run": 6
+      }
+     }
+    }
+   }
+  }
+ ]
+}
