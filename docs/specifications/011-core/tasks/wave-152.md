@@ -20,3 +20,19 @@ Coordinator 6123f1d3, 2026-12-05. Row `011-491` in `docs/board/active/011-core.m
 **Limits.** No product code, no board edits. Read stores from a copy; never run a script or probe against the real HOME (`~`); a reproduction runs on boat.dev (`~/projects/notes/topics/boat-dev.md`), at most one sandbox, deleted afterwards. About two hours; stop and report what is not determined rather than widen. Commit the findings file and any probe under `research/probes/issue-353-recurrence/` on your branch; no absolute home paths in committed files.
 
 Use /researcher.
+
+## Decisions (the human, 2026-12-06, card 2bef61a4 of coordinator 6123f1d3)
+
+W0's findings: `research/issue-353-recurrence.md`. The human chose: both in-scope repairs now (W1); direct readers before transitive ones within catch-up (W2, row 011-492, an amendment to 011 C4 step 4); no change to the catch-up quiet wait or to source-path waits (they stay lookup-only); the Squawk-side points go to an issue on `hearsay-tools/squawk`, and daemons that die with the service that started them become a proposed row.
+
+## W1 + W2: one worker, two rows, separate commits (slice)
+
+One worker in the coordinator's worktree (one shared slot), W1 first. Test first in both: the failing test is the reproduction.
+
+**W1, row 011-491: a dormant start keeps a killed daemon's queued files.** Research S7 and "What fits the approved scope" 1 and 2. (a) `deferredStart` commits every row with a null key, so `ledger.ts` `#write` writes `pending` null and the wake's handover (011 C4, task 011-33: "a predecessor's queued work is handed over whatever the policy") finds nothing. Seams: `src/core/daemon/runner-wake-open.ts:166-174`, `src/core/scheduler/bootstrap.ts:239-346`, `src/core/scheduler/ledger.ts` `#write`. Keep the predecessor's queued rows (or their ids) through any number of dormant starts until a wake hands them over, and a dormant start with such rows counts as work owed (it wakes). Test: a daemon killed with files queued; a dormant start stopped unwoken; a second start that wakes: the files are queued at their current keys. Also an unkilled clean stop with nothing queued still starts dormant. (b) `src/cli/wait/promotion.ts` `directPromotion` counts direct importers that are already current against `cap` (50); take only selected files still without a current result. Test: 60 direct importers, 55 current, 5 queued: all 5 promoted.
+
+**W2, row 011-492: direct readers ahead of transitive ones in catch-up.** `src/core/scheduler/queue.ts` `sorted`: catch-up's class today is failing or not (`Number(entry.priority !== Priority.failing)`). Make it `entry.priority` (failing, edited, direct, transitive, never-run), keeping catch-up's unknown durations last within a class. Check the backlog tier's selection (C4 step 5) takes files in this order too. Tests: a catch-up of direct and transitive files where the transitive ones are shorter runs the direct ones first; failing still first; the first group and the turn rule unchanged.
+
+**Owns:** the files above and their tests. Leave `docs/board/`, `spec.md` and `status.md` to the coordinator. No `pnpm run build`. **Done when:** both tests fail before and pass after; lint and typecheck clean; `squeal status --wait 60000 <changed paths>` read and reported; `test/harness/work-per-call.test.ts` if a hook path gains store calls. Final message: the commits, decisions the spec did not settle, any type change.
+
+Use /worker.
