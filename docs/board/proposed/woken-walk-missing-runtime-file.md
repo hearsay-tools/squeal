@@ -1,0 +1,7 @@
+# woken-walk-missing-runtime-file a woken walk keys a test current again while its required runtime file is missing
+
+## Triage
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| woken-walk-missing-runtime-file deleting a test's required runtime file asks for a wake when the store holds an observation of that file, and the woken walk keys the test current at its stored key with the file still missing | proposed (coordinator 3de607ac, 2026-12-05; found by worker 441a0c8a in repair R1 of row 018-80, reproduced at `b858b9dfde` with no import; awaits the human) | Spec 026 D28.3 (a tentative key needs each runtime file to be a regular file) and D28.4. A dormant worktree with `runtimeFiles` for test B (`data.json`) and a stored observation of `data.json` (CI's, or an earlier run's): deleting `data.json` puts the path back into B's closure through the observed entry, the deletion asks for a wake, and the woken baseline's walk keys B again at the stored key, current, with the file missing. Row 018-80's tests use a remote whose wake cannot lease to show the unkey. Decision for the human: whether a woken walk may adopt a stored pass while a required runtime file is missing, or must run or leave the test unknown. | A test at the dormant-wake seam: with the runtime file missing and its observation stored, the woken walk does not report B current from a stored pass (it runs B or leaves it unknown, as decided); the no-observation case unchanged; `test/keys/key-format.test.ts` passes. |
