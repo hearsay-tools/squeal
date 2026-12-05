@@ -641,19 +641,35 @@ export class WorktreeKeys {
    * again; a bytes-only edit assembles nothing.
    */
   rejudgeTentative(paths: readonly RelativePath[]): KeyChange[] {
+    return this.#runtimeReaders(paths).flatMap(([id, runner]) => {
+      const pin = this.#tentative.get(id);
+      const verified = !this.#saved.has(id);
+      if (!verified && (pin === undefined || pin === null)) return [];
+      if (verified && missingOf(this.runtimeApplication(runner.testFile)) === this.#missing.get(id))
+        return [];
+      return this.#again(runner);
+    });
+  }
+
+  /**
+   * Row 026-106: the test files with a selected runtime file at, under or
+   * above one of `paths`. A runtime file is in no closure, so the reverse
+   * index names none of its readers; an edit of one reaches them here
+   * (`Ledger.recentOf`), so the edit that woke a dormant remote runs a
+   * reader its missing file keyed apart, as an edit reaches any miss.
+   */
+  runtimeReaders(paths: Iterable<RelativePath>): TestFileRef[] {
+    return this.#runtimeReaders([...paths]).map(([, runner]) => runner.testFile);
+  }
+
+  #runtimeReaders(paths: readonly RelativePath[]): [string, KeptClosure][] {
     const touches = (a: string, b: string) =>
       a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
     const candidates = this.#runtime.candidates();
     if (!paths.some((path) => candidates.some((runtime) => touches(path, runtime)))) return [];
-    return [...this.#runnerClosures].flatMap(([id, runner]) => {
-      const pin = this.#tentative.get(id);
-      const verified = !this.#saved.has(id);
-      if (!verified && (pin === undefined || pin === null)) return [];
+    return [...this.#runnerClosures].filter(([, runner]) => {
       const selected = this.#runtime.selected(runner.testFile);
-      if (!paths.some((path) => selected.some((runtime) => touches(path, runtime)))) return [];
-      if (verified && missingOf(this.runtimeApplication(runner.testFile)) === this.#missing.get(id))
-        return [];
-      return this.#again(runner);
+      return paths.some((path) => selected.some((runtime) => touches(path, runtime)));
     });
   }
 
