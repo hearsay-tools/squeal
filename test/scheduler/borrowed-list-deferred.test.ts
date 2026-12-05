@@ -103,13 +103,10 @@ describe("a deferred runner's kept files and the borrowed list (row 011-487)", {
     // Another worktree walked A last: its list names a target that has no file here.
     const ref = { project: "", path: A };
     const own = first.side.store.testFiles.get(ref);
-    expect(own).not.toBeNull();
+    if (own === null) throw new Error(`no stored list of ${A}`);
     first.side.store.testFiles.put({
       testFile: ref,
-      closure: {
-        ...(own?.closure ?? { testFile: ref, complete: true, method: "" }),
-        paths: [A, "src/core.ts", ELSEWHERE],
-      },
+      closure: { ...own.closure, paths: [A, "src/core.ts", ELSEWHERE] },
       updatedAt: Date.now(),
       updatedBy: "b0rr0wedw0rkt7ee",
     });
