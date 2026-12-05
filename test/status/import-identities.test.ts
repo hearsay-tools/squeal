@@ -123,4 +123,15 @@ describe("two worktrees re-key one import to two destinations (018-79 R3, review
       new Set(["imp", "imp-1", "imp-2", "imp-3"].slice(-REKEYED_IMPORTS)),
     );
   });
+
+  it("reads C, which made no re-key of its own, current at B's destination in both readers", () => {
+    const C = "cccccccccccccccc";
+    const s = store([A, B, C]);
+    importAs(s, A, LIST);
+    importAs(s, B, LARGER);
+    const { old, now } = both(s, C, keyed(s, C, rekeyOf(s, B)));
+    expect(importRekeys(s, C)).toEqual([]);
+    expect(oldCurrent(old)).toBe(1);
+    expect(current(now)).toEqual([CURRENT]);
+  });
 });
