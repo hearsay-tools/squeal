@@ -16,7 +16,7 @@ import type {
 } from "../pass/provider.js";
 import type { WorkerAnswer, WorkerCall, WorkerDelta } from "./protocol.js";
 import { lintWorkerScript } from "./script.js";
-import { CallError, LintThread, ThreadFailure } from "./thread.js";
+import { CallError, LintThread, ThreadFailure, ThreadTimeout } from "./thread.js";
 
 /*
  * Spec 017 D3, D4, D9: the project's ESLint in its own worker thread, one
@@ -24,6 +24,10 @@ import { CallError, LintThread, ThreadFailure } from "./thread.js";
  * throws or exits gives its call's files `unknown` with the reason, and the
  * next call starts a new one; the third failure in 10 minutes turns the
  * provider off until a refresh above `none` (a config or package change).
+ * Row 017-41 (the human, 2026-12-06: "Retry once, never turn off"): a
+ * timeout, of the guard or the start budget, is not such a failure. Its
+ * files read a timed-out `unknown` the pass retries once, and `inputs`
+ * tries once more before it throws.
  */
 
 export interface EslintProviderOptions {
@@ -121,9 +125,12 @@ class EslintProvider implements LintProvider {
 
   inputs(paths: readonly RelativePath[]): Promise<ReadonlyMap<RelativePath, LintFileInputs>> {
     return this.serial(async () => {
-      const answer = await this.call({ type: "inputs", paths }).catch((error) => {
-        throw this.off === null ? error : new Error(this.off);
-      });
+      const ask = () => this.call({ type: "inputs", paths });
+      const answer = await ask()
+        .catch((error) => (error instanceof ThreadTimeout ? ask() : Promise.reject(error)))
+        .catch((error) => {
+          throw this.off === null ? error : new Error(this.off);
+        });
       if ("off" in answer) throw new Error(answer.off);
       if (answer.type !== "inputs") throw new Error(`inputs answered ${answer.type}`);
       return new Map(answer.inputs);
@@ -138,7 +145,9 @@ class EslintProvider implements LintProvider {
       } catch (error) {
         if (this.off !== null) return { off: this.off };
         const reason = error instanceof Error ? error.message : String(error);
-        const results = new Map(files.map((f) => [f.path, { unknown: reason }]));
+        const unknown: LintFileResult =
+          error instanceof ThreadTimeout ? { unknown: reason, timedOut: true } : { unknown: reason };
+        const results = new Map(files.map((f) => [f.path, unknown]));
         return { ...this.environment(), results };
       }
       if ("off" in answer) return answer;
@@ -174,7 +183,10 @@ class EslintProvider implements LintProvider {
     this.lookups = merged(this.lookups, delta.lookups);
   }
 
-  /** A call on a live thread, D3's guard per step; a failure is counted, then thrown on. */
+  /**
+   * A call on a live thread, D3's guard per step; a failure is counted, then
+   * thrown on. A timeout is thrown as one (row 017-41), from `start` too.
+   */
   private async call(message: WorkerCall): Promise<WorkerAnswer | LintOff> {
     const started = await this.start();
     if ("off" in started) return started;
@@ -183,13 +195,18 @@ class EslintProvider implements LintProvider {
       return answer.type === "off" ? await this.refused(answer.reason) : answer;
     } catch (error) {
       if (error instanceof ThreadFailure) this.failed(error);
+      if (error instanceof ThreadTimeout) throw error;
       throw error instanceof CallError || error instanceof ThreadFailure
         ? new Error(error.message)
         : error;
     }
   }
 
-  /** The live thread, or a new one opened and refreshed; `off` when off or refused. */
+  /**
+   * The live thread, or a new one opened and refreshed; `off` when off or
+   * refused. A start that times out throws (row 017-41): its caller's files
+   * wait for a retry, and a config that hangs on load never loops here.
+   */
   private async start(): Promise<
     { thread: LintThread; declaration: LintDeclaration; started: boolean } | LintOff
   > {
@@ -225,6 +242,7 @@ class EslintProvider implements LintProvider {
         return { thread, declaration: answer.declaration, started: true };
       } catch (error) {
         const off = this.failed(error);
+        if (error instanceof ThreadTimeout) throw error;
         if (off !== null) return off;
       }
     }
@@ -237,11 +255,15 @@ class EslintProvider implements LintProvider {
     return { off: reason };
   }
 
-  /** Counts a thread failure; the provider's `off` once it is the third in 10 minutes. */
+  /**
+   * Counts a thread failure; the provider's `off` once it is the third in 10
+   * minutes. A timeout ends the thread and is not counted (row 017-41).
+   */
   private failed(error: unknown): LintOff | null {
     if (!(error instanceof ThreadFailure)) throw error;
     this.thread = null;
     this.declaration = null;
+    if (error instanceof ThreadTimeout) return null;
     const at = this.now();
     this.failures = [...this.failures.filter((t) => at - t < WINDOW_MS), at];
     if (this.failures.length < FAILURES) return null;
