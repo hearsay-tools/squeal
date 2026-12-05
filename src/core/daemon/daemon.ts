@@ -60,7 +60,7 @@ import { type FrontDesk, type PreparedDesk, prepareFrontDesk } from "./desk.js";
 import { EscapedChildren } from "./escaped.js";
 import { startFullCheck } from "./full-check.js";
 import { type GcFunction, IdleGc } from "./idle-gc.js";
-import { importInDaemon } from "./import-request.js";
+import { type ImportInDaemonContext, importInDaemon } from "./import-request.js";
 import { keepInDaemon } from "./keep-request.js";
 import { recordDaemonUsed } from "./last-use.js";
 import {
@@ -1002,6 +1002,8 @@ class Daemon {
           lint();
           this.#shared?.nudge();
         },
+        // Row 018-79: a held import re-keys a file again over its changed list.
+        onListsChanged: (testFiles) => this.#shared?.listsChanged(testFiles),
       });
       this.#loop = loop;
       // Row 018-28: an import after this point is read again at the retry request that follows it.
@@ -1023,6 +1025,8 @@ class Daemon {
           ),
         // Spec 026 D29.1 (row 026-68): the first import keys into the environments a listing records.
         firstPassAfter: loop.scheduler.dormantListingSettled(),
+        // Row 018-79: an import re-keys over the lists this worktree keys its files by.
+        closure: (testFile) => loop.scheduler.keyIndex()?.closure(testFile)?.paths,
         step: (operation, running) => this.#desk?.step(operation, running),
       });
       // A stop during the start closed nothing yet made: no fetch starts.
@@ -1293,6 +1297,8 @@ class Daemon {
               now: this.#now,
               stopping: () => this.#phase === "stopping",
               step: (operation, runningStep) => this.#desk?.step(operation, runningStep),
+              // Row 018-79: the lists this worktree keys its files by, once its loop keyed them.
+              ...this.#ownLists(),
             },
             request,
           ),
@@ -1329,6 +1335,15 @@ class Daemon {
    * the import's observed entries, then its retry request, which wakes a
    * deferred runner or a dormant remote only for a retry the store holds.
    */
+  /** Row 018-79: the key index's lists for `squeal import`'s re-key, and the declared inputs. */
+  #ownLists(): Pick<ImportInDaemonContext, "closure" | "inputs"> {
+    const index = this.#loop?.scheduler.keyIndex() ?? null;
+    const { inputs } = this.#policy;
+    return index === null
+      ? { inputs }
+      : { inputs, closure: (testFile) => index.closure(testFile)?.paths };
+  }
+
   #imported(): Promise<void> {
     return running(this.#gate(), { stopped: { skip: true } }, async (loop) => {
       const { scheduler } = loop;

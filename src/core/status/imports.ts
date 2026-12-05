@@ -17,6 +17,8 @@ import {
   STATIC_LIST,
   staticListHash,
 } from "../store/transfer-bundle.js";
+import { rekeyedHash } from "../store/transfer-rekey.js";
+import { type ImportRekeyRecord, importRekeys } from "../store/transfer-rekeys.js";
 import type { ProjectName, WorktreeId } from "../types/common.js";
 import type { CheckKey, EnvironmentHash } from "../types/keys.js";
 import { importIdOf, type KnownState } from "../types/state.js";
@@ -41,6 +43,14 @@ import { blockingDifferences, type NodeGap, nodeGap } from "./import-environment
  * import's observed entries (`imports-waiting.ts`), a file of that import
  * that would read "content differs" reads "waiting for keys" instead: its
  * key is the one from before the import, and the next refinement moves it.
+ *
+ * Row 018-79 (D5, D11 as amended 2026-12-05): a file's key and inputs here
+ * are this worktree's own re-key of it (`transfer-rekeys.ts`), else the
+ * export's. A file whose re-key here was refused for its list, or whose
+ * exported key was not proven, reads "closure list differs"; for the
+ * environment, only when D10 finds the two different (a re-key refused for
+ * it, or `rekeyedHash` without one), so an environment that differs only in
+ * fields an imported pass may differ in never reads "environment differs".
  */
 
 const MAP_KEY = {
@@ -59,6 +69,10 @@ interface Here {
   /** Whether the store holds a result import `importId` stored at `key`. */
   stored(importId: string, key: CheckKey): boolean;
   readonly environments: ReadonlyMap<ProjectName, string>;
+  /** Row 018-79: this worktree's re-key of each import's file, by import and `testFileId`. */
+  rekey(file: ImportFileRecord): ImportRekeyRecord | undefined;
+  /** Whether D10 lets an imported pass at `environment` re-key to this worktree's for `project`. */
+  rekeys(project: ProjectName, environment: EnvironmentHash): boolean;
   /** The imports whose observed entries the daemon's keys have not taken yet. */
   readonly waiting: ReadonlySet<string>;
   closure(file: ImportFileRecord): string | null;
@@ -94,7 +108,9 @@ export function readImportsOf(
   if (imports.length === 0) return [];
   const here = hereOf(store, worktreeId, keys, counts());
   return imports.flatMap((record) => {
-    const files = importFiles(store, record.id).filter((f) => here.keys.has(testFileId(f)));
+    const files = importFiles(store, record.id)
+      .filter((f) => here.keys.has(testFileId(f)))
+      .map((f) => ownOf(f, here));
     if (files.length === 0) return [];
     const notCurrent: Record<keyof ImportNotCurrent, number> = {
       sameKeyKept: 0,
@@ -132,11 +148,29 @@ export function readImportsOf(
   });
 }
 
+/** `file` as this worktree re-keyed it, when it did; else as the export holds it. */
+function ownOf(file: ImportFileRecord, here: Here): ImportFileRecord {
+  const own = here.rekey(file);
+  if (own?.key === null || own?.key === undefined) return file;
+  return {
+    ...file,
+    key: own.key,
+    environment: own.environment ?? file.environment,
+    closure: own.closure ?? file.closure,
+    observed: own.observed ?? file.observed,
+  };
+}
+
 function reasonOf(file: ImportFileRecord, here: Here): Reason {
   const key = here.keys.get(testFileId(file));
   if (key?.key === file.key) return adoption(file, here);
+  const refused = here.rekey(file)?.refused;
+  if (refused === "environment") return "environment";
+  if (refused === "list" || refused === "unproven") return "closure";
   const environment = here.environments.get(file.project);
-  if (environment !== undefined && environment !== file.environment) return "environment";
+  if (environment !== undefined && environment !== file.environment) {
+    if (!here.rekeys(file.project, file.environment)) return "environment";
+  }
   const closure = here.closure(file);
   if (closure !== null && file.closure !== "" && closure !== file.closure) return "closure";
   if (here.observed(file) !== file.observed) return "observed";
@@ -173,12 +207,25 @@ function hereOf(
     maps.set(key, read);
     return read;
   };
+  const local = worktreeEnvironments(store, worktreeId);
+  const rekeys = new Map(
+    importRekeys(store, worktreeId).map((r) => [`${r.importId}\0${testFileId(r)}`, r]),
+  );
   return {
     keys: new Map(keys.map((k) => [testFileId(k.testFile), k])),
     current,
     stored: (importId, key) =>
       store.results.byKey(key, 0).some((r) => importIdOf(r.provenance.worktreeId) === importId),
-    environments: new Map(worktreeEnvironments(store, worktreeId).map((e) => [e.project, e.hash])),
+    environments: new Map(local.map((e) => [e.project, e.hash])),
+    rekey: (file) => rekeys.get(`${file.importId}\0${testFileId(file)}`),
+    rekeys: memoBy(
+      (project, environment) => `${project}\0${environment}`,
+      (project: ProjectName, environment: EnvironmentHash) => {
+        const ours = local.find((e) => e.project === project) ?? null;
+        const theirs = { hash: environment, descriptor: readEnvironment(store, environment) };
+        return rekeyedHash(theirs, ours) !== null;
+      },
+    ),
     waiting: new Set(importsWaiting(store, worktreeId)),
     // Row 011-411 (gh-250): what this worktree holds for a file is the same for every
     // import, so each file's closure and observed hash is made once per read.
@@ -202,13 +249,16 @@ function hereOf(
   };
 }
 
-/** `make`, made once per `idOf` of its argument. */
-function memoBy<A, T>(idOf: (arg: A) => string, make: (arg: A) => T): (arg: A) => T {
+/** `make`, made once per `idOf` of its arguments. */
+function memoBy<A extends unknown[], T>(
+  idOf: (...args: A) => string,
+  make: (...args: A) => T,
+): (...args: A) => T {
   const made = new Map<string, T>();
-  return (arg) => {
-    const id = idOf(arg);
+  return (...args) => {
+    const id = idOf(...args);
     if (made.has(id)) return made.get(id) as T;
-    const value = make(arg);
+    const value = make(...args);
     made.set(id, value);
     return value;
   };

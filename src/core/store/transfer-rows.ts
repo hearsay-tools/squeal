@@ -1,6 +1,5 @@
 import { observedModulesMetaKey } from "../keys/modules.js";
 import { addMissingEntries, observedDirectMetaKey, observedMetaKey } from "../keys/observed.js";
-import { testFileId } from "../keys/reverse-index.js";
 import { observedStartupMetaKey } from "../keys/startup.js";
 import type { EpochMs, ProjectName, WorktreeId } from "../types/common.js";
 import type { CheckKey } from "../types/keys.js";
@@ -18,7 +17,6 @@ import {
   type ResultsBundle,
   staticListHash,
 } from "./transfer-bundle.js";
-import type { Rekeyed } from "./transfer-rekey.js";
 
 /** An exported result as read, a failure still among them (018 D2). */
 export interface ExportRow extends Omit<ExportedResult, "outcome"> {
@@ -142,45 +140,30 @@ export function addStartup(store: Store, bundle: ResultsBundle): number {
 }
 
 /**
- * D5's row of each of `files`: the key its results went at, and the
- * environment, static list and observed entries that key was computed from,
- * here when re-keyed, else as the export held them.
+ * D5's row of each of `files`: the exported key its results went at
+ * unless a worktree re-keyed it, and the environment, static list and
+ * observed entries the export computed it from. Row 018-79: a worktree's
+ * re-key is its own row (`recordRekeys`), never this one.
  */
 export function recordFiles(
   store: Store,
   bundle: ResultsBundle,
   files: readonly ExportedTestFile[],
   importId: string,
-  rekeyed: ReadonlyMap<string, Rekeyed>,
 ): void {
   const conn = connectionOf(store);
   const hashes = new Map(bundle.environments.map((e) => [e.project, e.hash]));
   for (const f of files) {
-    const here = rekeyed.get(testFileId(f));
-    const [key, environment, closure, observed] =
-      here === undefined
-        ? [
-            f.key,
-            hashes.get(f.project) ?? "",
-            f.closure === null ? "" : staticListHash(f.closure.paths, f.observed.observed),
-            observedHash(f.observed),
-          ]
-        : [
-            here.key,
-            here.environment,
-            staticListHash(here.closure, here.observed.observed),
-            observedHash(here.observed),
-          ];
     conn.run(
       `INSERT OR REPLACE INTO import_files (import_id, project, path, key, environment, closure, observed)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       importId,
       f.project,
       f.path,
-      key,
-      environment,
-      closure,
-      observed,
+      f.key,
+      hashes.get(f.project) ?? "",
+      f.closure === null ? "" : staticListHash(f.closure.paths, f.observed.observed),
+      observedHash(f.observed),
     );
   }
 }

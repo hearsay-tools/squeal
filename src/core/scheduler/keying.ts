@@ -86,6 +86,12 @@ export interface KeyingOptions {
   readonly ignored?: (paths: readonly RelativePath[]) => Promise<ReadonlySet<RelativePath>>;
   /** When an environment record is stamped (row 011-351): the scheduler's clock, or the host's outside one. */
   readonly now: () => EpochMs;
+  /**
+   * Row 018-79: a test file's assembled list changed (a walk, a stored
+   * list, observed paths, declared inputs), or it has its first one.
+   * Called inside keying: the callee only takes note.
+   */
+  readonly onListChanged?: (testFile: TestFileRef) => void;
 }
 
 /** Bumped when the provisional encoding changes; never equal to a real environment hash. */
@@ -656,8 +662,17 @@ export class WorktreeKeys {
     const pin = this.#tentative.get(id);
     const tentative =
       pin !== undefined && this.runtimeApplication(base.testFile).conflicts.length === 0;
+    const before = this.index.closure(base.testFile)?.paths;
+    const assembled = assembleClosure(base, this.#declared.for(base.testFile.path), [
+      ...observed,
+      ...globbed,
+    ]);
+    // Row 018-79: an import re-keys a file over this worktree's list, again when it changes.
+    if (before === undefined || !sameList(before, assembled.paths)) {
+      this.options.onListChanged?.(base.testFile);
+    }
     const update = this.index.setClosure(
-      assembleClosure(base, this.#declared.for(base.testFile.path), [...observed, ...globbed]),
+      assembled,
       this.#dependencySegment(base),
       this.#runtimeSegment(base.testFile, raw),
       !saved || !this.runtimeSelected(base.testFile) || tentative,

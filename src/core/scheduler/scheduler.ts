@@ -478,6 +478,7 @@ class TierScheduler implements Scheduler {
         policy: options.policy,
         squealVersion: options.squealVersion,
         onExtraFiles: (paths) => options.onExtraFiles?.(paths),
+        onListChanged: (testFile) => options.onListsChanged?.([testFile]),
         note: (message) => this.#note(message),
         ignored: (paths) => marks.among(paths),
         now: this.#now,

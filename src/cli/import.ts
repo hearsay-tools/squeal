@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { exportCommitBlobs } from "../core/daemon/import-request.js";
+import { readPolicy } from "../core/daemon/policy.js";
 import { resolveCommonDir, worktreeIdFor } from "../core/fs/git-layout.js";
 import { compareEnvironment, comparisonText } from "../core/status/import-environment.js";
 import { isBusy } from "../core/store/connection.js";
@@ -16,6 +17,8 @@ import {
   importSliced,
   retriedSlice,
 } from "../core/store/transfer-import.js";
+import { keepExport } from "../core/store/transfer-kept.js";
+import { rekeyingHere } from "../core/store/transfer-rekey.js";
 import type { AbsolutePath, WorktreeId } from "../core/types/common.js";
 import type { ImportOutcome } from "../core/types/daemon-writes.js";
 import type { Store } from "../core/types/store.js";
@@ -81,6 +84,8 @@ export async function importCommand(
   const now = clock();
   try {
     const sent = { worktreeId, file, fileHash, dryRun: parsed.dryRun };
+    // Row 018-79: kept beside the import, so a worktree re-keys it later without a fetch.
+    if (!parsed.dryRun) keepExport(store, fileHash, bytes);
     const outcome =
       (await importThroughDaemon(store, sent, now)) ??
       (await importHere(store, bundle, root, worktreeId, {
@@ -163,12 +168,14 @@ async function importHere(
   options: Omit<ImportOptions, "rekeying"> & { readonly boundMs: number },
 ): Promise<ImportOutcome> {
   const blobs = await exportCommitBlobs(root, bundle.header.commit);
+  // Row 018-79: no daemon's lists here, so the stored ones with this worktree's declared inputs.
+  const rekeying = rekeyingHere(store, worktreeId, blobs, readPolicy(root).inputs);
   const retried = retriedSlice(options.boundMs);
   let sliceFrom = Date.now();
   try {
     const counts = await importSliced(store, bundle, {
       ...options,
-      rekeying: { worktreeId, blobs },
+      rekeying,
       run: (slice) => {
         sliceFrom = Date.now();
         return retried(slice);
