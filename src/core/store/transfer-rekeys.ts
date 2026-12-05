@@ -17,8 +17,10 @@ import type { RekeyOutcome } from "./transfer-rekey.js";
  * an import is its own. `import_rekeys` holds, by worktree, import and test
  * file, the key that worktree re-keyed the file to, or why it did not, with
  * the hash of the list it compared (its own: `Rekeying.closure`), so a
- * later change of that list is seen as one. The import's own rows
- * (`import_files`) hold the export's keys; results are shared by key.
+ * later change of that list is seen as one. The import's rows
+ * (`import_files`) keep the meaning earlier releases read, the key the
+ * importing worktree stored at, and the export's own rows are apart
+ * (`import_exported_files`, repair R1); results are shared by key.
  * Additive, made by the first re-key, outside `schema.ts` like
  * `IMPORT_TABLES`, and apart from them, so a store whose imports an earlier
  * release made still reads them before its first re-key.

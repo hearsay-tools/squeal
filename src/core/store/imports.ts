@@ -13,11 +13,17 @@ import { connectionOf } from "./store.js";
  *
  * - `imports`: by import id, the export's header as JSON, the file's hash
  *   and when it was imported.
- * - `import_files`: by import and test file, the exported key, the
- *   export's environment hash, and one hash each of the closure list and
- *   observed entries that key was computed from (D5's reasons). Rows an
- *   earlier release wrote hold the importing worktree's re-key (D11); since
- *   row 018-79 each worktree's re-key is its own (`transfer-rekeys.ts`).
+ * - `import_files`: by import and test file, the key the importing
+ *   worktree stored its results at (the exported key, or its re-key, D11),
+ *   the environment hash, and one hash each of the closure list and
+ *   observed entries that key was computed from (D5's reasons). Every
+ *   release since 0.1.431 reads it so; a refused re-key never replaces
+ *   another worktree's (row 018-79 repair R1, review 0.1.754 B1).
+ *
+ * Row 018-79: each worktree's re-key is its own (`import_rekeys`,
+ * `transfer-rekeys.ts`), and the export's own key, environment and lists go
+ * to `import_exported_files` (`EXPORTED_TABLE`), which no earlier release
+ * reads; status reads a file there and lays this worktree's re-key on top.
  */
 export const IMPORT_TABLES: Readonly<Record<string, string>> = {
   imports: `
@@ -41,6 +47,25 @@ CREATE TABLE import_files (
 ) STRICT, WITHOUT ROWID;
 `,
 };
+
+/**
+ * Row 018-79 repair R1: by import and test file, the export's own key,
+ * environment hash and list hashes, the columns of `import_files`. Apart
+ * from `IMPORT_TABLES`, so a store whose imports an earlier release made
+ * reads them before its first import here, and made by it.
+ */
+export const EXPORTED_TABLE = `
+CREATE TABLE import_exported_files (
+  import_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT NOT NULL,
+  environment TEXT NOT NULL,
+  closure TEXT NOT NULL,
+  observed TEXT NOT NULL,
+  PRIMARY KEY (import_id, project, path)
+) STRICT, WITHOUT ROWID;
+`;
 
 /** Where an export came from, as its header records it (018 D2). */
 export type ExportSource =
@@ -109,8 +134,19 @@ function hasTables(conn: Connection): boolean {
   return found.length === Object.keys(IMPORT_TABLES).length;
 }
 
-/** Makes each absent `IMPORT_TABLES` table; called inside the importer's transaction. */
+/** Whether `conn`'s database holds `import_exported_files`. */
+function hasExported(conn: Connection): boolean {
+  return (
+    conn.get(
+      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
+      "import_exported_files",
+    ) !== null
+  );
+}
+
+/** Makes each absent `IMPORT_TABLES` table and `EXPORTED_TABLE`; inside the importer's transaction. */
 export function ensureImportTables(conn: Connection): void {
+  if (!hasExported(conn)) conn.db.exec(EXPORTED_TABLE);
   if (hasTables(conn)) return;
   for (const [name, sql] of Object.entries(IMPORT_TABLES)) {
     if (conn.get("SELECT 1 AS found FROM sqlite_master WHERE name = ?", name) === null) {
@@ -161,12 +197,29 @@ export function importSourceOf(store: Store): (importId: string) => string | nul
   };
 }
 
-/** The exported test files of `importId`, by project and path. */
+/**
+ * The exported test files of `importId`, by project and path, at the key
+ * the importing worktree stored their results at (`import_files`, as every
+ * release since 0.1.431 reads it).
+ */
 export function importFiles(store: Store, importId: string): ImportFileRecord[] {
   const conn = readable(store);
   if (conn === null) return [];
   return conn
     .all("SELECT * FROM import_files WHERE import_id = ? ORDER BY project, path", importId)
+    .map(toImportFile);
+}
+
+/**
+ * Row 018-79 repair R1: the exported test files of `importId` as the export
+ * holds them, by project and path; empty for an import an earlier release
+ * made, whose `import_files` rows are all it has.
+ */
+export function exportedFiles(store: Store, importId: string): ImportFileRecord[] {
+  const conn = readable(store);
+  if (conn === null || !hasExported(conn)) return [];
+  return conn
+    .all("SELECT * FROM import_exported_files WHERE import_id = ? ORDER BY project, path", importId)
     .map(toImportFile);
 }
 

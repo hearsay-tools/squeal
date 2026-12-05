@@ -77,8 +77,9 @@ export const emptyTally = (): ImportTally => ({
 /**
  * Spec 018 D3 as slices (021 D3), in the order one transaction wrote them:
  * closure lists and observed entries where the store has none; the
- * re-keying (D11), read once they committed; each file's row, the export's
- * key, and this worktree's re-key of it (row 018-79); the results,
+ * re-keying (D11), read once they committed; each file's rows: the key its
+ * results went at, the export's own, and this worktree's re-key or why it
+ * refused one (row 018-79); the results,
  * the ones at one key in one slice, which tests whether the store holds
  * results there; last the environments and the import's own record. A
  * daemon reads an import as held by that record (`listImports`), so one
@@ -129,7 +130,7 @@ export function* importSlices(
   for (const files of chunks(bundle.testFiles, IMPORT_SLICE_FILES)) {
     yield write("an import's files", () => {
       ensureImportTables(conn);
-      recordFiles(store, bundle, files, options.importId);
+      recordFiles(store, bundle, files, options.importId, rekeyed);
       if (rekeying !== undefined) {
         recordRekeys(store, rekeying.worktreeId, options.importId, files, outcomes);
       }
