@@ -392,7 +392,7 @@ export async function dormantLookup(
     const record = store.testFiles.get(ref);
     if (record === null) continue;
     // Row 011-487: a list not proven here leaves the file unkeyed, unknown until the wake walks
-    // it; `deferredStart` set it, so it goes before the environments key it.
+    // it; the list `deferredStart` set is keyed by the environments above, so it leaves the index.
     if (trust(ref, record.closure.paths, record.updatedBy) !== null) {
       keys.removeTestFile(ref);
       continue;
