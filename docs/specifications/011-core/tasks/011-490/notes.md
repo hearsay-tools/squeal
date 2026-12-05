@@ -15,8 +15,8 @@ Both failed on `58a384bd7e` (`expected [ 'nt/test/n.test.mjs' ] to deeply equal 
 
 `recordImportGraph` already stores the walk of any `RunnerClosure` that carries `imports`, at the key the closure was keyed with; `listTrust` finds it through the writer's key. Only Vitest gave `imports`. So the node:test adapter now gives them, and `proven-walks.ts`, `revision.ts` and `import-edges.ts` stay unchanged.
 
-- `src/runners/js-graph/modules.ts` (shared with Jest; coordinator agreed 2026-12-05): `ModuleNode.dynamic`, the deps only an `import()` or a glob reaches; `ModuleTable.sha1(file)`, the sha1 of the bytes the cached parse read (dropped with the parse on `reparse` and `reset`).
-- `src/runners/js-graph/graph.ts`: `Graph.imports(testFile)`, one `FileImports` per parsed module of the static closure: its sha1, its static and dynamic worktree imports, sorted. A leaf (JSON, an unreadable file) has no entry of its own; its importer names it. An absent candidate is in no entry.
+- `src/runners/js-graph/modules.ts` (shared with Jest; coordinator agreed 2026-12-05): `ModuleNode.dynamic`, the deps only an `import()` or a glob reaches; `ModuleTable.sha1(file)`, the sha1 of the bytes the cached parse read, kept in the parse cache entry, so it goes with the parse on `reparse` and `reset` and those stay unchanged.
+- `src/runners/js-graph/graph.ts`: `Graph.imports(testFile)`, one `FileImports` per parsed module of the static closure: its sha1, its static and dynamic worktree imports, sorted. A leaf (JSON, an unreadable file) has no entry of its own; its importer names it. An absent candidate is in no entry. An unlisted file has an empty walk; the adapter's `closure` throws for it before.
 - `src/runners/node-test/graph/index.ts`: `NodeTestGraph.imports`.
 - `src/runners/node-test/adapter-project.ts`: `closure()` returns `imports` only when the static closure is complete.
 
@@ -72,6 +72,8 @@ Counted differently from row 011-487's 457 (416 refused hits + 41 misses over 25
 - Node 26.13.0 and Node 22.19.0, `--maxWorkers=2`: `test/scheduler/borrowed-list-node-test.test.ts`, `test/runners/node-test/graph-imports.test.ts`, `test/runners/node-test/walk-readers.test.ts`, `test/runners/jest/adapter.test.ts`, `test/runners/jest/graph/graph.test.ts`, `test/harness/work-per-call.test.ts` pass (Node 26 also `test/scheduler/proven-walks-rule.test.ts`).
 - Coordinator condition 3: the walk is written by `recordImportGraph` inside the scheduler's `storeClosures`, in the same transaction as the closure; only `src/core/scheduler` calls them, and the hook code imports from there only `omitted-test-files` and `slow` (reads). `work-per-call.test.ts` passes unchanged on both Nodes.
 - `pnpm run lint` and `pnpm run typecheck`: clean.
+- Key-format alarm (`test/keys/key-format.test.ts`): Squeal's run of the first fix failed it, `NODE_TEST_ADAPTER_VERSION`: changed lines no validity case runs, in `ModuleTable.reparse`/`reset` (a separate sha1 map) and `Graph.imports`' unlisted-file throw. The sha1 moved into the parse cache entry and the throw became an empty walk, so those lines are unchanged or gone; the test passes on Node 26 and 22.19. No key moves: closure paths are unchanged, and no adapter version bump.
+- Squeal, the 697 test files the `js-graph` and node:test sources select: see the final report for the verdict at the time. Expected failures there: the four bundle drift checks (`plugin.test.ts`, the Codex, OpenCode and Pi package tests: no `pnpm run build` in this row) and two hook latency tests at their limit (80 ms vs 80, 84 vs 80; they time the committed bundles, which this branch does not change).
 
 ## 6. Benchmark
 

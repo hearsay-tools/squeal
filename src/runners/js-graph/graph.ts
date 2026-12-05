@@ -121,13 +121,12 @@ export class Graph {
    * a closure's `imports` gives it: each module it parsed, with the sha1 of
    * the bytes read, and the worktree modules it imports. A leaf (JSON, a
    * file it could not read) has no entry of its own; its importer names it.
+   * A file not listed has an empty walk.
    */
   imports(testFile: RelativePath): FileImports[] {
     const index = this.current();
-    const bits = index.test(this.abs(testFile));
-    if (bits === undefined) {
-      throw new Error(`node-test graph: ${testFile} is not a test file of this project`);
-    }
+    // An unlisted file walks nothing; `closure` throws for it first.
+    const bits = index.test(this.abs(testFile)) ?? new Uint32Array();
     const out: FileImports[] = [];
     index.each(bits, (path) => {
       const node = this.table.node(path);
