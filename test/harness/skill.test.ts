@@ -315,8 +315,9 @@ describe("the squeal skill", () => {
   // Row 023-35 raised it from 7,000: step 8's tool timeout above `--timeout` (round 5, T6) adds 88.
   // Row 026-34 raised it from 7,100: one line on failures only a remote run has.
   // Row 005-159 raised it from 7,200: naming the Jest tests of the `jest` projects adds 43 (7,214).
+  // Row 026-108 raised it from 7,250: step 7's line on a file a lost remote left unknown adds 177 (7,391).
   it("stays within its budget", () => {
-    expect(body.length).toBeLessThan(7_250);
+    expect(body.length).toBeLessThan(7_400);
   });
 
   // Row 005-128: the start message no longer defines a revision; the glossary does, once.

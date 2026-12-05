@@ -8,6 +8,7 @@ import {
   readRetries,
 } from "../core/retry/records.js";
 import { claimantOf } from "../core/status/open-runs.js";
+import { readRemoteFacts } from "../core/status/remote-status.js";
 import { checksByFile, type UnknownReasons, unknownReasons } from "../core/status/unknown-files.js";
 import type { EpochMs, WorktreeId } from "../core/types/common.js";
 import type { CheckKey, TestFileRef } from "../core/types/keys.js";
@@ -55,7 +56,23 @@ export interface AskedRun extends AskFile {
 export interface HeldRun {
   readonly reason: string;
   readonly tried: boolean;
+  /**
+   * Row 026-108 S3 (#343, #351): not `tried`, and nothing can give it a
+   * verdict now: the daemon did not act on this wait's ask within
+   * `OUTAGE_ACK_MS` (it neither queued the file, nor ended the request,
+   * nor asked the remote) and the remote's summary shows no connect in
+   * flight. It no longer holds the wait.
+   */
+  readonly idle?: boolean;
 }
+
+/**
+ * Row 026-108 S3: how long a daemon may take to act on this wait's ask of
+ * an outage-held run before the wait stops holding for it. A daemon that
+ * acts queues the file (then the wait holds it as pending, through an
+ * acquire too), ends the request, or stamps `outageTriedAt`.
+ */
+export const OUTAGE_ACK_MS = 5_000;
 
 /** An asked run as the wait's last read found it (`NamedWait.asked`). */
 export interface AskedEnd extends AskedRun {
@@ -152,6 +169,7 @@ function askedEnds(
   runs: readonly AskedRun[],
   all: boolean,
   asks: ReadonlyMap<string, number>,
+  quiet: (askedAt: number | undefined) => boolean,
 ): readonly AskedEnd[] {
   const held = runs.filter((r) => r.record !== undefined);
   const none = { pending: false, untaken: false } as const;
@@ -184,8 +202,16 @@ function askedEnds(
     const reason = untaken && row !== undefined ? heldReason(reasons.of(row, own)) : null;
     if (reason === null) return { ...run, pending: true, untaken };
     // Row 026-58: held by the outage, the file stays unknown; tried once the daemon asked since.
-    const tried = (record?.outageTriedAt ?? 0) >= (asks.get(run.record) ?? Infinity);
-    return { ...run, pending: true, untaken: false, held: { reason, tried } };
+    const askedAt = asks.get(run.record);
+    const tried = (record?.outageTriedAt ?? 0) >= (askedAt ?? Infinity);
+    // Row 026-108 S3: nothing acted on it and nothing reaches the remote: it holds the wait no more.
+    const idle = !tried && quiet(askedAt);
+    return {
+      ...run,
+      pending: true,
+      untaken: false,
+      held: { reason, tried, ...(idle ? { idle: true } : {}) },
+    };
   });
 }
 
@@ -202,8 +228,14 @@ export class WaitAsks {
   /** Row 026-58: when this wait asked, wall-clock ms, by request id, as `outageTriedAt` is. */
   readonly #at = new Map<string, number>();
 
-  /** `asks` is false with `--check`: a focused wait asks nothing. */
-  constructor(private readonly asks: boolean) {}
+  /**
+   * `asks` is false with `--check`: a focused wait asks nothing. `ackMs`:
+   * `OUTAGE_ACK_MS`, shorter in tests (row 026-108 S3).
+   */
+  constructor(
+    private readonly asks: boolean,
+    private readonly ackMs: number = OUTAGE_ACK_MS,
+  ) {}
 
   /**
    * At a decided read, the first only: the files to ask one run of, which
@@ -230,11 +262,12 @@ export class WaitAsks {
   /**
    * Row 026-58 (#333): the untaken ones, and those a remote outage holds
    * until the daemon has asked the remote once for this wait: each holds the
-   * wait, but only the untaken read as pending (`answersOf`).
+   * wait, but only the untaken read as pending (`answersOf`). Row 026-108
+   * S3: an outage-held one nothing acts on (`HeldRun.idle`) holds it no more.
    */
   holding(store: Store, worktreeId: WorktreeId): readonly AskedEnd[] {
     return this.#ends(store, worktreeId, false).filter(
-      (e) => e.untaken || (e.held !== undefined && !e.held.tried),
+      (e) => e.untaken || (e.held !== undefined && !e.held.tried && e.held.idle !== true),
     );
   }
 
@@ -245,7 +278,15 @@ export class WaitAsks {
   }
 
   #ends(store: Store, worktreeId: WorktreeId, all: boolean): readonly AskedEnd[] {
-    return askedEnds(store, worktreeId, this.#runs ?? [], all, this.#at);
+    const now = Date.now();
+    let reaching: boolean | undefined;
+    // Row 026-108 S3: asked `ackMs` ago or more, with no connect of the remote in flight.
+    const quiet = (askedAt: number | undefined) => {
+      if (askedAt === undefined || now - askedAt < this.ackMs) return false;
+      reaching ??= readRemoteFacts(store, worktreeId)?.state === "connecting";
+      return !reaching;
+    };
+    return askedEnds(store, worktreeId, this.#runs ?? [], all, this.#at, quiet);
   }
 }
 

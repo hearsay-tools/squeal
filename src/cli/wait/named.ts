@@ -102,7 +102,7 @@ export function namedPoll(
   // Row 005-158 (review wave 42 B1): container consent reads the invocation's environment.
   const env = options.env ?? process.env;
   // Row 011-207 (C15): the runs it asked; a focused wait asks none.
-  const asks = new WaitAsks(checks.length === 0);
+  const asks = new WaitAsks(checks.length === 0, options.outageAckMs);
   const promote = options.promote ?? promoteNamed;
   const paused = new Set<string>();
   // Row 011-44: the stored closures, read again only after a closure was written.

@@ -114,10 +114,14 @@ const HELD =
 
 /** Whether the daemon asked the remote again for it during this wait. */
 function triedText(held: HeldRun): string {
-  return held.tried
-    ? "; the daemon asked the remote once more for this wait, and it is still lost"
-    : "; the daemon has not asked the remote again yet";
+  if (held.tried)
+    return "; the daemon asked the remote once more for this wait, and it is still lost";
+  return held.idle === true ? IDLE : "; the daemon has not asked the remote again yet";
 }
+
+/** Row 026-108 S3: an outage-held run nothing acts on: the wait ends without waiting out its deadline. */
+const IDLE =
+  "; the daemon has not acted on this wait's request and nothing is reaching the remote now, so this wait ends here instead of at its deadline";
 
 /** `2 requests are stored, not started, held by the recorded remote outage`. */
 function heldCount(held: readonly AskedEnd[]): string {
@@ -136,8 +140,11 @@ function heldLine(joined: readonly AskedEnd[], paths: readonly string[]): string
     return `Run held: ${paths[0]} has a run asked at its inputs before this wait; ${HELD}${triedText(only.held as HeldRun)}.`;
   }
   const tried = joined.every((e) => e.held?.tried === true);
+  const ended = joined.every((e) => e.held?.tried === true || e.held?.idle === true);
   const tail = tried
     ? "; the daemon asked the remote once more for this wait, and it is still lost"
-    : "; the daemon has not asked the remote again for every one yet";
+    : ended
+      ? IDLE
+      : "; the daemon has not asked the remote again for every one yet";
   return `Run held: ${paths.join(", ")}: ${heldCount(joined)} before this wait, so their files stay unknown${tail}.`;
 }

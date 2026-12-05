@@ -118,6 +118,8 @@ export interface NamedWaitOptions {
   readonly asker?: string;
   /** Row 005-158 (review wave 42 B1): the invocation's environment for container consent; default `process.env`. */
   readonly env?: NodeJS.ProcessEnv;
+  /** Row 026-108 S3: default `OUTAGE_ACK_MS`; tests shorten it. */
+  readonly outageAckMs?: number;
 }
 
 export interface NamedSnapshotOptions {

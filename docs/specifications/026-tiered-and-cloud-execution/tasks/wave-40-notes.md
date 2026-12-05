@@ -51,3 +51,41 @@ Worker W1 (slices S1 to S3). Base `2d464fe6de`; `src/` and `test/` at the wave's
 2. The predecessor check runs once per daemon, at the first lane's first ready connect, not at each lane's: a later pass's lane would otherwise ask the scheduler for a recovery each time, since unknown-run records outlive the state they explain.
 3. A recovery asked before the daemon made its scheduler waits up to 300 s (one ask per second) for it. The number is a bound, not a measured value.
 4. Not in this slice: the daemon test the brief names end to end (seeded store, real daemon, remote ready). The three pieces are pinned separately: the store read, the lane's first-connect call, and the scheduler's recovery after a restart.
+
+## S3. A wait nothing can answer ends, and the skill names the retry
+
+**Reproduction.** `test/cli/remote-lost-idle-wait.test.ts` covers a named wait on a file that a recorded remote outage left UNKNOWN, with its run asked and stored. In every case no daemon acts on the request.
+
+- **#343 fixture, failed on the base.** The remote summary is `unreachable`. The wait waited to its deadline because it was waiting for the daemon to ask the remote once more.
+- **#351 fixture, failed on the base.** The remote summary is `awake`. The predecessor tried the request once, long before this wait. Since this wait's ask came after that try, the wait waited to its deadline.
+- **Passed on the base, kept as guards.** A remote whose summary is `connecting` keeps the wait open until its timeout. A daemon that stamps the request within the ack window makes the wait end with the existing "asked the remote once more" text.
+
+**Fix.**
+
+- `src/cli/status-wait-ask.ts`: an asked run that an outage holds and that the daemon has not tried no longer holds the wait once it goes idle, which needs both of these:
+  - the daemon had `OUTAGE_ACK_MS` (5 s) after this wait's ask to act;
+  - the remote summary does not show a connect in flight (state `connecting`).
+  The holding run is marked `HeldRun.idle`. The file stays UNKNOWN: no PASS or FAIL is stored or shown for it.
+- `src/cli/status-wait-ask-lines.ts`: the end line says that the daemon has not acted on this wait's request and nothing is reaching the remote now. It follows the Remote line's blocker and its `squeal retry <file>` command. The multi-run line uses it when every held run is tried or idle.
+- `NamedWaitOptions.outageAckMs` (tests only) and the `WaitAsks` constructor's `ackMs` set the window.
+- **Skill step 7, four harness copies** (claude-code, antigravity, codex-runtime, pi). New line: a file that a lost remote left unknown (`unreachable`, `whenLost "not-run"`) is not a hand run; the remote has no answer, not the test; `squeal retry <file>` reaches it again. The skill size budget in `test/harness/skill.test.ts` goes from 7,250 to 7,400, because the skill is 7,391 characters now.
+
+**Tests.**
+
+- `remote-lost-idle-wait.test.ts` (4).
+- `test/harness/skill-remote-lost.test.ts` (4): one per harness copy, pinning the line and its place in step 7.
+
+**Not edited: the Codex seed** (`plugins/codex/seed/skills/squeal/SKILL.md`).
+
+- The seed is runtime 0.1.368, frozen and hash-pinned in `seed/runtime.json`.
+- That runtime has no remote support, so its users never meet this case.
+- Editing the seed would break the pin.
+- The brief listed the seed among the copies; that is a brief defect, reported to the coordinator.
+
+**Decisions the spec did not settle.**
+
+1. **How a wait tells a daemon that will not act from one that is about to.** The daemon gets an ack window of 5 s after the wait's ask; a CONNECTING summary means a connect is in flight. The 5 s is a bound, not a measured value.
+   - With S1, a daemon that acts on the request does one of three things within that time: queues the file (the wait sees it pending), holds the scheduler lock, or stamps `outageTriedAt`.
+2. **The lane does not write a status at the start of a connect.** The summary shows `connecting` only where the lane already reports it.
+   - A new status line there would change the exact status sequences that the sibling row 026-107's lane tests pin.
+3. **The wait's outcome stays `settled`, not a new outcome.** The file's state is UNKNOWN with its reason, and the end line says why the wait ended early.
