@@ -89,3 +89,9 @@ Worker W1 (slices S1 to S3). Base `2d464fe6de`; `src/` and `test/` at the wave's
 2. **The lane does not write a status at the start of a connect.** The summary shows `connecting` only where the lane already reports it.
    - A new status line there would change the exact status sequences that the sibling row 026-107's lane tests pin.
 3. **The wait's outcome stays `settled`, not a new outcome.** The file's state is UNKNOWN with its reason, and the end line says why the wait ended early.
+
+## After S3: two checks Squeal's run found
+
+- `test/scheduler/untracked-promises.test.ts` (row 011-352) failed on S2's `void this.requeueUnknown().catch` in `#takeOwedRecoveries`. That was work the scheduler's wake loop did not count. Commit `52581bc1e7` routes it through `#wakes.track`, as the scheduler's other background work does.
+- `plugins/codex-runtime/runtime.json` pins the sha256 of each runtime file, so S3's edit to the codex-runtime skill failed its manifest checks (`runtime-release/limits`, and "its manifest as the build writes it"). Commit `28ac7e9d04` sets that one hash to the copy's own.
+- **Left for the coordinator's build.** The bundles under `plugins/*` drift from the changed `src/`. The "has the bundles exactly as `npm run build:plugin` produces them" tests for codex-runtime, pi and opencode fail until `pnpm run build`, which this worker may not run.
