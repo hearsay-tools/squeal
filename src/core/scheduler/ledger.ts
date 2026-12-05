@@ -464,12 +464,14 @@ export class Ledger {
     for (const ref of refs) this.#readAsOne.delete(testFileId(ref));
   }
 
-  /** `testFileId`s of the test files `changed` edited or added, or whose closure it touches. */
+  /** `testFileId`s of the test files `changed` edited or added, or whose closure or runtime files it touches. */
   recentOf(changed: ReadonlySet<RelativePath>, direct?: ReadonlySet<string>): Set<string> {
     const ids = new Set(direct);
     if (changed.size === 0) return ids;
     for (const ref of this.context.keys.index.reverse.referencing(changed))
       ids.add(testFileId(ref));
+    // Row 026-106: a runtime file is in no closure; its edit reaches its readers.
+    for (const ref of this.context.keys.runtimeReaders(changed)) ids.add(testFileId(ref));
     for (const file of this.files.values()) if (changed.has(file.ref.path)) ids.add(file.id);
     return ids;
   }

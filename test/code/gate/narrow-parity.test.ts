@@ -89,11 +89,13 @@ function keysOver(observed: StoredObserved) {
   };
   const keys = {
     index: { reverse: { referencing } },
+    // Row 026-106: `Ledger.recentOf` reads it; no runtime file here.
+    runtimeReaders: () => [],
     declaredFor: () => [],
     observedOf: (r: TestFileRef) => observed.readsOf(r),
     directOf: (r: TestFileRef) => observed.directOf(r),
   };
-  return keys as typeof keys & Pick<WorktreeKeys, "index" | "directOf">;
+  return keys as typeof keys & Pick<WorktreeKeys, "index" | "directOf" | "runtimeReaders">;
 }
 
 /** `squeal run <group> --base`'s selection of `CHANGED` in `group` (`selectNarrow`, row 019-49). */
@@ -258,6 +260,7 @@ describe("collectEvidence with --narrow and real persisted ObservedSets matches 
     };
     const keys = {
       index: { reverse: { referencing } },
+      runtimeReaders: () => [],
       declaredFor: () => [],
       observedOf: (r: TestFileRef) => observed.readsOf(r),
       directOf: (r: TestFileRef) => observed.directOf(r),

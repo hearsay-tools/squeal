@@ -201,7 +201,7 @@ export async function assemble(input: AssembleInput, scratch: string): Promise<C
  * Row 026-106: one change to the walked readers' runtime files, judged as a
  * content pass judges it (`index.rekey`, then `rejudgeTentative`, which a
  * tree before the row calls for pinned tentative keys only). Returns the
- * keys after it.
+ * keys after it and the readers the change reaches.
  */
 async function verifiedStep(
   keys: WorktreeKeys,
@@ -221,7 +221,9 @@ async function verifiedStep(
   keys.index.rekey(changed);
   keys.rejudgeTentative?.(changed);
   await keys.trackUntracked();
-  return keysOf(keys, paths);
+  // The readers the change reaches (`Ledger.recentOf`); a tree before the row names none.
+  const reached = keys.runtimeReaders?.(changed).map((ref) => ref.path) ?? null;
+  return { keys: keysOf(keys, paths), reached };
 }
 
 type RuntimeStep = NonNullable<NonNullable<AssembleInput["runtime"]>["verified"]>[number];
