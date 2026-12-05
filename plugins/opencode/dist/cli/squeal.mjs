@@ -18470,8 +18470,8 @@ var init_records2 = __esm({
 
 // src/core/store/list-walks.ts
 import { createHash as createHash14 } from "node:crypto";
-function listHash(paths) {
-  return createHash14("sha256").update(JSON.stringify(paths)).digest("base64");
+function walkHash(serialized) {
+  return createHash14("sha256").update(serialized).digest("base64");
 }
 function hasListWalksTable(conn) {
   return conn.get(
@@ -18479,17 +18479,29 @@ function hasListWalksTable(conn) {
     LIST_WALKS_TABLE
   ) !== null;
 }
-function writeListWalks(conn, lists, now) {
+function writeListWalks(conn, lists, walkless, now) {
+  if (walkless.length > 0 && hasListWalksTable(conn)) {
+    for (const ref3 of walkless) {
+      conn.run(
+        `DELETE FROM ${LIST_WALKS_TABLE} WHERE project = ? AND path = ?`,
+        ref3.project,
+        ref3.path
+      );
+    }
+  }
   if (lists.length === 0) return;
   if (!hasListWalksTable(conn)) conn.db.exec(LIST_WALKS_TABLE_SQL);
   for (const list3 of lists) {
     conn.run(
-      `INSERT OR REPLACE INTO ${LIST_WALKS_TABLE} (project, path, key, list_hash, recorded_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO ${LIST_WALKS_TABLE}
+         (project, path, key, walk_hash, list_updated_at, list_updated_by, recorded_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       list3.testFile.project,
       list3.testFile.path,
       list3.key,
-      listHash(list3.paths),
+      list3.walkHash,
+      list3.updatedAt,
+      list3.updatedBy,
       now
     );
   }
@@ -18504,12 +18516,17 @@ function listWalkKeys(store) {
   if (!hasListWalksTable(conn)) return () => void 0;
   return (ref3, list3) => {
     const row2 = conn.get(
-      `SELECT key, list_hash FROM ${LIST_WALKS_TABLE} WHERE project = ? AND path = ?`,
+      `SELECT w.key, w.walk_hash FROM ${LIST_WALKS_TABLE} w
+       JOIN test_files f ON f.project = w.project AND f.path = w.path
+       WHERE w.project = ? AND w.path = ?
+         AND f.updated_at = w.list_updated_at AND f.updated_by IS w.list_updated_by
+         AND f.closure_paths = ?`,
       ref3.project,
-      ref3.path
+      ref3.path,
+      JSON.stringify(list3)
     );
-    if (row2 === null || row2.list_hash !== listHash(list3)) return void 0;
-    return String(row2.key);
+    if (row2 === null) return void 0;
+    return { key: String(row2.key), walkHash: String(row2.walk_hash) };
   };
 }
 var LIST_WALKS_TABLE, LIST_WALKS_TABLE_SQL;
@@ -18523,7 +18540,9 @@ CREATE TABLE ${LIST_WALKS_TABLE} (
   project TEXT NOT NULL,
   path TEXT NOT NULL,
   key TEXT NOT NULL,
-  list_hash TEXT NOT NULL,
+  walk_hash TEXT NOT NULL,
+  list_updated_at INTEGER NOT NULL,
+  list_updated_by TEXT NOT NULL,
   recorded_at INTEGER NOT NULL,
   PRIMARY KEY (project, path)
 ) STRICT, WITHOUT ROWID;
@@ -18588,6 +18607,7 @@ function recordImportGraph(source2, fetched, written2 = /* @__PURE__ */ new Map(
   const { keys } = source2;
   const walks = [];
   const lists = [];
+  const walkless = new Map(written2);
   const closurePaths3 = [];
   for (const closure of fetched.closures ?? []) {
     const key3 = keys.index.key(closure.testFile);
@@ -18595,8 +18615,13 @@ function recordImportGraph(source2, fetched, written2 = /* @__PURE__ */ new Map(
     if (key3 === null || environment === void 0) continue;
     if (closure.imports !== void 0) {
       walks.push({ testFile: closure.testFile, key: key3, environment, imports: closure.imports });
-      const paths = written2.get(`${closure.testFile.project}\0${closure.testFile.path}`);
-      if (paths !== void 0) lists.push({ testFile: closure.testFile, key: key3, paths });
+      const id = `${closure.testFile.project}\0${closure.testFile.path}`;
+      const list3 = written2.get(id);
+      if (list3 !== void 0) {
+        walkless.delete(id);
+        const hash4 = walkHash(serializeImports(closure.imports));
+        lists.push({ ...list3, testFile: closure.testFile, key: key3, walkHash: hash4 });
+      }
     } else if (source2.worktreeId !== void 0 && keys.runnerOf?.(closure.testFile.project) === "vitest") {
       closurePaths3.push({
         worktreeId: source2.worktreeId,
@@ -18611,7 +18636,10 @@ function recordImportGraph(source2, fetched, written2 = /* @__PURE__ */ new Map(
     const files6 = keys.environmentFiles(project);
     return hash4 === void 0 ? [] : [{ project, hash: hash4, files: files6, roots: roots ?? [], imports: imports2 ?? [] }];
   });
-  if (walks.length === 0 && environments3.length === 0 && closurePaths3.length === 0) return;
+  const unwalked2 = [...walkless.values()].map((list3) => list3.testFile);
+  if (walks.length === 0 && environments3.length === 0 && closurePaths3.length === 0 && unwalked2.length === 0) {
+    return;
+  }
   let conn;
   try {
     conn = connectionOf(source2.store);
@@ -18623,7 +18651,8 @@ function recordImportGraph(source2, fetched, written2 = /* @__PURE__ */ new Map(
     walks,
     environments: environments3,
     ...closurePaths3.length > 0 ? { closurePaths: closurePaths3 } : {},
-    ...lists.length > 0 ? { lists } : {}
+    ...lists.length > 0 ? { lists } : {},
+    ...unwalked2.length > 0 ? { walkless: unwalked2 } : {}
   };
   conn.transaction(() => writeImportGraph(conn, write5));
 }
@@ -18631,11 +18660,11 @@ function insertWalk(conn, memo2, walk8, now) {
   const { project, path } = walk8.testFile;
   const fileId3 = `${project}\0${path}`;
   const serialized = serializeImports(walk8.imports);
-  const walkHash = hashData(serialized);
+  const walkHash2 = hashData(serialized);
   const prev = memo2.get(fileId3);
   let bytes2 = null;
   let bytesHash = "";
-  if (prev !== void 0 && prev.walkHash === walkHash && prev.key !== walk8.key) {
+  if (prev !== void 0 && prev.walkHash === walkHash2 && prev.key !== walk8.key) {
     const source2 = conn.get(
       "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
       project,
@@ -18663,7 +18692,7 @@ function insertWalk(conn, memo2, walk8, now) {
     bytes2,
     now
   );
-  if (inserted > 0) rememberWalk(memo2, fileId3, { walkHash, bytesHash, key: walk8.key });
+  if (inserted > 0) rememberWalk(memo2, fileId3, { walkHash: walkHash2, bytesHash, key: walk8.key });
 }
 function walkPruner(conn, listed16) {
   let keep;
@@ -18709,7 +18738,7 @@ function writeImportGraph(conn, write5) {
     pathsTable ??= hasClosurePathsTable(conn);
     return pathsTable;
   };
-  writeListWalks(conn, write5.lists ?? [], write5.now);
+  writeListWalks(conn, write5.lists ?? [], write5.walkless ?? [], write5.now);
   const prune8 = walkPruner(conn, (write5.lists?.length ?? 0) > 0);
   const memo2 = walkMemoFor(conn);
   for (const walk8 of write5.walks) {
@@ -19733,13 +19762,14 @@ function storeClosures(context2, refs2, fetched = {}) {
     for (const ref3 of refs2) {
       const closure = keys.index.closure(ref3);
       if (!closure) continue;
-      store.testFiles.put({
+      const updatedAt = context2.now();
+      store.testFiles.put({ testFile: ref3, closure, updatedAt, updatedBy: context2.worktreeId });
+      written2.set(`${ref3.project}\0${ref3.path}`, {
         testFile: ref3,
-        closure,
-        updatedAt: context2.now(),
+        paths: closure.paths,
+        updatedAt,
         updatedBy: context2.worktreeId
       });
-      written2.set(`${ref3.project}\0${ref3.path}`, closure.paths);
     }
     recordImportGraph(context2, fetched, written2);
   });
@@ -29390,16 +29420,16 @@ function parseBundle(value) {
   }
   return value;
 }
-function listHash2(paths) {
+function listHash(paths) {
   const sorted6 = [...new Set(paths)].sort(compare);
   return createHash19("sha256").update(JSON.stringify(sorted6)).digest("hex").slice(0, 32);
 }
 function staticListHash(paths, observed3 = []) {
   const taken2 = new Set(observed3);
-  return `${STATIC_LIST}${listHash2(paths.filter((p) => !taken2.has(p)))}`;
+  return `${STATIC_LIST}${listHash(paths.filter((p) => !taken2.has(p)))}`;
 }
 function observedHash(observed3) {
-  return listHash2(OBSERVED_MAPS.flatMap((map) => (observed3[map] ?? []).map((p) => `${map}:${p}`)));
+  return listHash(OBSERVED_MAPS.flatMap((map) => (observed3[map] ?? []).map((p) => `${map}:${p}`)));
 }
 function absolutePathOfFile(file, results3) {
   const paths = [
@@ -29842,7 +29872,7 @@ var init_transfer_rekey = __esm({
 
 // src/core/store/transfer-rekeys.ts
 function rekeyListHash(list3) {
-  return list3 === void 0 || list3 === null ? "" : listHash2(list3);
+  return list3 === void 0 || list3 === null ? "" : listHash(list3);
 }
 function hasTable(conn) {
   return conn.get(
@@ -76110,8 +76140,8 @@ function listTrust(context2) {
   return (ref3, list3) => unprovenBy(ref3, list3, {
     absent: absent4,
     writerWalk: () => {
-      const key3 = walkKey(ref3, list3);
-      return key3 === void 0 ? void 0 : read8(ref3, key3);
+      const recorded2 = walkKey(ref3, list3);
+      return recorded2 === void 0 ? void 0 : read8(ref3, recorded2.key, recorded2.walkHash);
     }
   });
 }
@@ -76123,7 +76153,7 @@ function walkReader(context2) {
     return () => void 0;
   }
   if (!hasImportGraphTables(conn)) return () => void 0;
-  return (ref3, key3) => {
+  return (ref3, key3, hash4) => {
     const row2 = conn.get(
       "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
       ref3.project,
@@ -76131,7 +76161,9 @@ function walkReader(context2) {
       key3
     );
     if (row2 === null || !(row2.imports instanceof Uint8Array)) return void 0;
-    return JSON.parse(inflateRawSync5(row2.imports).toString("utf8"));
+    const walk8 = inflateRawSync5(row2.imports);
+    if (walkHash(walk8) !== hash4) return void 0;
+    return JSON.parse(walk8.toString("utf8"));
   };
 }
 function provenWalks(files6, walkedAt, listOf2, unproven2) {
@@ -108006,7 +108038,7 @@ function hereOf(store, worktreeId, keys, current2) {
       (file) => {
         const record2 = store.testFiles.get(file);
         if (record2 === null) return null;
-        if (!file.closure.startsWith(STATIC_LIST)) return listHash2(record2.closure.paths);
+        if (!file.closure.startsWith(STATIC_LIST)) return listHash(record2.closure.paths);
         return staticListHash(record2.closure.paths, entries3("observed", file.project)[file.path]);
       }
     ),
