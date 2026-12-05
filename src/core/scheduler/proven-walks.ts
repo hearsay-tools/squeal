@@ -1,11 +1,11 @@
-import { existsSync } from "node:fs";
 import { join, posix } from "node:path";
 import { inflateRawSync } from "node:zlib";
+import { isFileSync } from "../keys/files.js";
 import { gitEntryByKind, listedDirectory } from "../keys/observed.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { hasImportGraphTables } from "../store/import-edges.js";
 import { connectionOf } from "../store/store.js";
-import type { RelativePath, WorktreeId } from "../types/common.js";
+import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { SchedulerContext } from "./context.js";
 import { storeClosures } from "./revision.js";
@@ -124,8 +124,9 @@ export type ListTrust = (
 /**
  * The rule as a start asks it, for a lookup hit (`baseline`, `dormantLookup`)
  * and a miss (`unprovenWalks`). A path the stat cache has not hashed is
- * looked up on disk, so a list checked before its key is assembled reads the
- * same absences the key would leave out. Each writer's keys are read once.
+ * read on disk by the key's own file test, so a list checked before its key
+ * is assembled reads the same absences the key would leave out: a missing
+ * path and a directory where the list names a file. Each writer's keys are read once.
  */
 export function listTrust(context: Pick<SchedulerContext, "root" | "keys" | "store">): ListTrust {
   const hashOf = gitEntryByKind(context.root, (path) => context.keys.cache.hashOf(path));
@@ -133,7 +134,8 @@ export function listTrust(context: Pick<SchedulerContext, "root" | "keys" | "sto
     if (listedDirectory(path) !== null) return false;
     const hash = hashOf(path);
     if (hash !== undefined) return hash === null;
-    return !existsSync(join(context.root, path));
+    // The key's own file test (`readIfFile`): a directory at the path is absent too (review B1).
+    return !isFileSync(join(context.root, path) as AbsolutePath);
   };
   const read = walkReader(context);
   const keysOf = new Map<WorktreeId, ReadonlyMap<string, CheckKey | null>>();
