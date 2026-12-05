@@ -62,7 +62,7 @@ export interface PartsContext {
 }
 
 /** What the parts did, and when the pass should look again. */
-export interface PartsEnd extends LintedPart {
+export interface PartsEnd extends Omit<LintedPart, "retry"> {
   /** The pass's one timer: capacity refused, or stale files wait for idle. */
   readonly wakeAt: EpochMs | null;
 }
@@ -124,6 +124,7 @@ async function partsOf(
     }
     const slot = takeSlot(ctx, part.kind);
     if (slot === WAIT_FOR_CAPACITY) return end(ctx.now() + CAPACITY_RECHECK_MS);
+    let retry: readonly RelativePath[] = [];
     try {
       const files = await readTexts(ctx, keyer, part.paths);
       const did =
@@ -136,13 +137,16 @@ async function partsOf(
       done.off = did.off;
       done.grew = did.grew;
       done.spoiled ||= did.spoiled;
+      retry = did.retry;
     } finally {
       slot();
     }
     ctx.recorded();
     if (done.off !== null || done.grew || ctx.interrupted()) return end(null);
     // A part fed before every changed program file left its misses pending: read them again.
-    queue = part.judged ? queue.without(part.paths) : readQueue(ctx, queue.quiet, queue.edited);
+    // Row 017-41: a file the guard ended once stays queued, and the next part lints it again.
+    const left = part.paths.filter((p) => !retry.includes(p));
+    queue = part.judged ? queue.without(left) : readQueue(ctx, queue.quiet, queue.edited);
     await nextTurn();
   }
 }

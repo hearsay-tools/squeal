@@ -7,6 +7,7 @@ import type {
   LintDeclaration,
   LintFile,
   LintFileInputs,
+  LintFileResult,
   LintHeld,
   LintProvider,
   LintRefresh,
@@ -63,6 +64,10 @@ export class FakeProvider implements LintProvider {
   offOnLint: string | null = null;
   /** D9: the files `lint` gives `{ unknown }` for, with the reason. */
   readonly unknown = new Map<string, string>();
+  /** Row 017-41: how many more `lint` calls give the file D3's guard timeout. */
+  readonly timeOut = new Map<string, number>();
+  /** Row 017-41: called with each `lint` call's paths before it answers. */
+  beforeLint: ((paths: readonly string[]) => void) | null = null;
   /** The closure a lint report gives, when it grows past the refresh's; `null` for `closure`. */
   lintedClosure: string[] | null = null;
   /**
@@ -139,6 +144,7 @@ export class FakeProvider implements LintProvider {
 
   async lint(files: readonly LintFile[]): Promise<LintRunReport | { readonly off: string }> {
     this.calls.push(files.map((f) => f.path));
+    this.beforeLint?.(files.map((f) => f.path));
     // TypeScript's service is given the text of the program's files and the typed ones.
     for (const file of files) {
       const typed = this.program.includes(file.path) || this.wholeProgram.has(file.path);
@@ -149,7 +155,12 @@ export class FakeProvider implements LintProvider {
     if (this.gate !== null) await this.gate;
     if (this.failLint !== null) throw new Error(this.failLint);
     if (this.offOnLint !== null) return { off: this.offOnLint };
-    const result = (f: { readonly path: string; readonly text: string }) => {
+    const result = (f: { readonly path: string; readonly text: string }): LintFileResult => {
+      const timeOuts = this.timeOut.get(f.path) ?? 0;
+      if (timeOuts > 0) {
+        this.timeOut.set(f.path, timeOuts - 1);
+        return { unknown: "timed out after 5 s", timedOut: true };
+      }
       const unknown = this.unknown.get(f.path);
       return unknown === undefined ? { findings: this.findings(f.text) } : { unknown };
     };

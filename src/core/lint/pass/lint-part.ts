@@ -5,7 +5,8 @@ import { type Spoiled, spoiled } from "./held.js";
 import { type JudgeAt, judgeResult, lintCheck, resultOf, unknownState } from "./judge.js";
 import type { Keyer } from "./keyer.js";
 import type { PartsContext } from "./parts.js";
-import type { LintEnvironment, LintRunReport } from "./provider.js";
+import type { LintEnvironment, LintFileResult, LintRunReport } from "./provider.js";
+import { lintScope, readTimeouts, writeTimeouts } from "./records.js";
 import { movedOnDisk } from "./segment-disk.js";
 
 /** What one part did. */
@@ -19,6 +20,8 @@ export interface LintedPart {
   readonly grew: boolean;
   /** The worker held a miss's input at other bytes than its key: nothing was stored for it (wave 1.7 P2). */
   readonly spoiled: boolean;
+  /** Row 017-41: files D3's guard ended for the first time at their key; still waiting, for the next part. */
+  readonly retry: readonly RelativePath[];
 }
 
 /** A part's file at the bytes it is linted at; `key` is `null` for a feed file ESLint does not lint. */
@@ -31,7 +34,8 @@ export interface PartFile {
   readonly wholeProgram: boolean;
 }
 
-type Answer = LintResult | { readonly unknown: string };
+/** A miss's answer: a result to store, or `unknown` with why (and whether D3's guard ended it). */
+type Answer = LintResult | Extract<LintFileResult, { readonly unknown: string }>;
 
 const NONE: LintedPart = {
   linted: 0,
@@ -40,6 +44,7 @@ const NONE: LintedPart = {
   off: null,
   grew: false,
   spoiled: false,
+  retry: [],
 };
 const CLEAN: Spoiled = { spoiled: new Set(), unknown: new Map(), stuck: [] };
 
@@ -58,7 +63,9 @@ const CLEAN: Spoiled = { spoiled: new Set(), unknown: new Map(), stuck: [] };
  * they stay `pending` or stale for the next pass's keys (D5, review
  * 0.1.348 B3). So does a miss whose key holds a path the worker held at
  * other bytes after the call; one it read in a way it cannot hash reads
- * `unknown` (wave 1.7 P2).
+ * `unknown` (wave 1.7 P2). A miss D3's guard ended is left as it was, with
+ * no transition, for a retry; at its second timeout at one key it reads
+ * `unknown` (row 017-41, `timeoutsKey`).
  */
 export async function lintFiles(
   ctx: PartsContext,
@@ -108,8 +115,12 @@ export async function lintFiles(
   };
   const usable = hits.filter(([file]) => !moved(file));
   for (const [file, result] of usable) judge(file, result);
+  const scope = lintScope(worktreeId, tool);
+  const timeouts = readTimeouts(store.meta, scope);
+  for (const [file] of usable) timeouts.delete(file.path);
+  const { left, retry } = retried(timeouts, answers, misses);
   const stored: LintResult[] = [];
-  for (const [path, answer] of answers) {
+  for (const [path, answer] of left) {
     const file = misses.find((f) => f.path === path) as PartFile;
     if ("unknown" in answer) {
       states.push(unknownState(priors.get(path) ?? null, path, at, answer.unknown));
@@ -124,16 +135,44 @@ export async function lintFiles(
     for (const [, result] of usable) store.results.use(result.check, result.key, at.now);
     store.states.upsertMany(states);
     store.transitions.append(transitions);
+    writeTimeouts(store.meta, scope, timeouts);
   });
   const grew = asked?.grew.closure === true || asked?.grew.program === true;
   return {
-    linted: answers.size,
+    linted: left.size,
     hits: usable.length,
     transitions: transitions.length,
     off: null,
     grew,
     spoiled: bad.spoiled.size > 0,
+    retry,
   };
+}
+
+/**
+ * Row 017-41: `answers` less each miss D3's guard ended for the first time
+ * at its key, which waits, as it was, for a retry. `timeouts` keeps that
+ * key, and drops each other path answered: a second timeout at the same
+ * key is left, to read `unknown`.
+ */
+function retried(
+  timeouts: Map<RelativePath, CheckKey>,
+  answers: ReadonlyMap<RelativePath, Answer>,
+  misses: readonly PartFile[],
+): { readonly left: Map<RelativePath, Answer>; readonly retry: RelativePath[] } {
+  const left = new Map<RelativePath, Answer>();
+  const retry: RelativePath[] = [];
+  for (const [path, answer] of answers) {
+    const key = misses.find((f) => f.path === path)?.key as CheckKey;
+    if ("unknown" in answer && answer.timedOut === true && timeouts.get(path) !== key) {
+      timeouts.set(path, key);
+      retry.push(path);
+      continue;
+    }
+    timeouts.delete(path);
+    left.set(path, answer);
+  }
+  return { left, retry };
 }
 
 /**

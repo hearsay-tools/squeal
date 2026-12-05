@@ -1,5 +1,5 @@
 import type { EpochMs, RelativePath, RevisionNumber, WorktreeId } from "../../types/common.js";
-import type { FileHash } from "../../types/keys.js";
+import type { CheckKey, FileHash } from "../../types/keys.js";
 import type { LintTool } from "../../types/lint.js";
 import type { LintMetaRepo } from "../store/types.js";
 import type { KeyInputs } from "./keys.js";
@@ -92,6 +92,12 @@ export const committedKey = (worktreeId: WorktreeId) => `lint-committed:${worktr
  * Row 019-45: or at `pause` or `stop`, with the group's moment (`moment.ts`).
  */
 export const heldKey = (worktreeId: WorktreeId) => `lint-held:${worktreeId}`;
+/**
+ * Row 017-41 (gh-140): each path a part D3's guard ended once, at the key it
+ * was linted at. It waits, `pending`, for one retry; a second timeout at
+ * that key reads `unknown`. A result of any other kind drops it.
+ */
+export const timeoutsKey = (worktreeId: WorktreeId) => `lint-timeouts:${worktreeId}`;
 /** D9: why the provider is off, for status (wave 2); absent while it is on. */
 export const offKey = (worktreeId: WorktreeId) => `lint-off:${worktreeId}`;
 /** D9: why the last keying failed, as a config that does not load; absent once one keys. */
@@ -215,6 +221,25 @@ export function writeCommitted(
   );
 }
 
+/** Row 017-41: `timeoutsKey`'s paths, each at the key it timed out at. */
+export function readTimeouts(meta: LintMetaRepo, scope: string): Map<RelativePath, CheckKey> {
+  return readBlobs(meta, timeoutsKey(scope));
+}
+
+/** Writes the record when it changed, or deletes it when it holds no path. */
+export function writeTimeouts(
+  meta: LintMetaRepo,
+  scope: string,
+  paths: ReadonlyMap<RelativePath, CheckKey>,
+): void {
+  const sorted = [...paths].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  writeReason(
+    meta,
+    timeoutsKey(scope),
+    sorted.length === 0 ? null : JSON.stringify(Object.fromEntries(sorted)),
+  );
+}
+
 export function readQuiet(meta: LintMetaRepo, worktreeId: WorktreeId): Set<RelativePath> {
   return readPaths(meta, quietKey(worktreeId));
 }
@@ -289,7 +314,16 @@ export function forgetCommitted(meta: LintMetaRepo, scope: string): void {
  * a first keying. The counts stay: a consumer's mark compares with them.
  */
 export function forgetRecords(meta: LintMetaRepo, scope: string): void {
-  const keys = [cursorKey, quietKey, editedKey, programKey, inputsKey, offKey, failedKey];
+  const keys = [
+    cursorKey,
+    quietKey,
+    editedKey,
+    programKey,
+    inputsKey,
+    offKey,
+    failedKey,
+    timeoutsKey,
+  ];
   for (const key of [...keys, releaseKey, committedKey, heldKey]) meta.delete(key(scope));
 }
 
