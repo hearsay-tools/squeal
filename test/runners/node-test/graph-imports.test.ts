@@ -83,7 +83,12 @@ describe("node-test graph: the walk of a test file's closure (row 011-490)", () 
     writeFileSync(join(root, "src/x.mjs"), "export const x = 1;\n");
     graph.invalidate([{ path: "src/x.mjs", kind: "change" }]);
     const x = graph.imports("test/a.test.mjs").find((entry) => entry.path === "src/x.mjs");
-    expect(x).toEqual({ path: "src/x.mjs", sha1: sha1(root, "src/x.mjs"), static: [], dynamic: [] });
+    expect(x).toEqual({
+      path: "src/x.mjs",
+      sha1: sha1(root, "src/x.mjs"),
+      static: [],
+      dynamic: [],
+    });
     expect(graph.imports("test/a.test.mjs").map((entry) => entry.path)).not.toContain("src/y.mjs");
   });
 });
