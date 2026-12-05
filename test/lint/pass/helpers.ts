@@ -28,6 +28,9 @@ import { commonDir, LINT_ON, open } from "../helpers.js";
  * `config` is its computed config, the same for every file unless
  * `configs` names one; `wholeProgram` lists the files with typed rules.
  */
+/** Row 017-41: the fake's reason for a load the start budget ended. */
+export const HUNG = "timed out after 60 s building the config";
+
 export class FakeProvider implements LintProvider {
   declaration: LintDeclaration | { readonly off: string } = {
     tool: "eslint",
@@ -66,6 +69,8 @@ export class FakeProvider implements LintProvider {
   readonly unknown = new Map<string, string>();
   /** Row 017-41: how many more `lint` calls give the file D3's guard timeout. */
   readonly timeOut = new Map<string, number>();
+  /** Row 017-41: how many more `open` or `refresh` calls reject as a start budget that ran out. */
+  hang = 0;
   /** Row 017-41: called with each `lint` call's paths before it answers. */
   beforeLint: ((paths: readonly string[]) => void) | null = null;
   /** The closure a lint report gives, when it grows past the refresh's; `null` for `closure`. */
@@ -83,8 +88,17 @@ export class FakeProvider implements LintProvider {
   private readonly typescript = new Map<string, string>();
   private walked = new Map<string, string>();
 
+  /** Row 017-41: the rejection of a load the start budget ended, as `ThreadTimeout`. */
+  private hung(): Promise<never> | null {
+    if (this.hang <= 0) return null;
+    this.hang--;
+    return Promise.reject(Object.assign(new Error(HUNG), { timedOut: true }));
+  }
+
   open(format: ObjectFormat = "sha1") {
     this.opened++;
+    const hung = this.hung();
+    if (hung !== null) return hung;
     this.format = format;
     this.modules.clear();
     this.typescript.clear();
@@ -93,6 +107,8 @@ export class FakeProvider implements LintProvider {
 
   refresh(level: LintRefresh): Promise<LintSnapshot | { readonly off: string }> {
     this.refreshes.push(level);
+    const hung = this.hung();
+    if (hung !== null) return hung;
     if ("off" in this.declaration) return Promise.resolve(this.declaration);
     if (this.root !== null) this.reads(level);
     return Promise.resolve({ declaration: this.declaration, ...this.environment() });
