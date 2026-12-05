@@ -1,0 +1,47 @@
+2026-12-05T17:56:46.634Z [479163] squeal daemon: serving /home/user/results/cells/wt-3@0.1.757-r2/work/wt0 on /home/user/results/cells/wt-3@0.1.757-r2/work/run/squeal-451d823aeedff1ea.sock
+2026-12-05T17:56:46.695Z [479163] squeal daemon: full integrity check: ok
+2026-12-05T17:57:38.659Z [479163] squeal daemon: code store: last minute: 74 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T17:58:38.659Z [479163] squeal daemon: code store: last minute: 47 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T17:59:03.779Z [479163] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 278 to 200 MiB in a 62 ms pause
+2026-12-05T17:59:28.303Z [479163] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-05T17:59:38.624Z [479163] squeal daemon: hook writes: 4 taken, queue wait p95 6 ms max 6 ms
+2026-12-05T17:59:38.664Z [479163] squeal daemon: code store: last minute: 9 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T17:59:44.391Z [479163] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-05T17:59:54.786Z [479163] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-05T18:00:13.318Z [479163] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-05T18:00:24.041Z [479163] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-05T18:00:38.626Z [479163] squeal daemon: hook writes: 12 taken, queue wait p95 13 ms max 13 ms
+2026-12-05T18:00:38.663Z [479163] squeal daemon: code store: last minute: 71 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T18:00:51.839Z [479163] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-05T18:00:52.959Z [479163] squeal daemon: busy, heap in use 48 MiB over twice the last live size of 24 MiB: a last-resort GC took private memory from 232 to 191 MiB in a 199 ms pause; 26 MiB of heap in use after it
+2026-12-05T18:01:33.113Z [479163] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-05T18:01:38.643Z [479163] squeal daemon: hook writes: 12 taken, queue wait p95 44 ms max 44 ms
+2026-12-05T18:01:38.695Z [479163] squeal daemon: code store: last minute: 64 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T18:01:56.533Z [479163] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-05T18:02:21.696Z [479163] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-05T18:02:33.339Z [479163] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-05T18:02:38.642Z [479163] squeal daemon: hook writes: 12 taken, queue wait p95 16 ms max 16 ms
+2026-12-05T18:02:38.695Z [479163] squeal daemon: code store: last minute: 73 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T18:02:43.098Z [479163] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-05T18:02:54.098Z [479163] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-05T18:03:03.031Z [479163] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-05T18:03:16.994Z [479163] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-05T18:03:25.444Z [479163] squeal daemon: long write: store.sqlite write lock held 269 ms by reconcileBatch < #pass < withBusySlice; 8005 rows written
+2026-12-05T18:03:25.451Z [479163] squeal daemon: long write wait: hook write waited 253 ms for the daemon main thread
+2026-12-05T18:03:27.456Z [479163] squeal daemon: promotion: 0 test files for 298 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-05T18:03:28.407Z [479163] squeal daemon: busy, heap in use 53 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 253 to 195 MiB in a 187 ms pause; 27 MiB of heap in use after it
+2026-12-05T18:03:28.474Z [479163] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (2 of 4 cores in use; Squeal's daemons hold 3 of 3 test slots); the daemon asks again every 2 s
+2026-12-05T18:03:30.478Z [479163] squeal daemon: the background ceiling refused a backlog tier: 3.4 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-12-05T18:03:38.645Z [479163] squeal daemon: hook writes: 14 taken, queue wait p95 253 ms max 253 ms
+2026-12-05T18:03:38.695Z [479163] squeal daemon: code store: last minute: 53 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T18:04:00.408Z [479163] squeal daemon: the background ceiling let a backlog tier start after 30 s and 15 refused looks
+2026-12-05T18:04:00.413Z [479163] squeal daemon: the pool granted the vitest lane's tier after 32 s of waiting for CPU
+2026-12-05T18:06:15.642Z [479163] squeal daemon: long write: store.sqlite write lock held 541 ms by #write < #record; 4603 rows written
+2026-12-05T18:06:38.698Z [479163] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T18:07:44.675Z [479163] squeal daemon: busy, heap in use 64 MiB over twice the last live size of 27 MiB: a last-resort GC took private memory from 245 to 202 MiB in a 144 ms pause; 30 MiB of heap in use after it
+2026-12-05T18:07:45.037Z [479163] squeal daemon: long write: store.sqlite write lock held 345 ms by #write < #record; 4442 rows written
+2026-12-05T18:07:49.500Z [479163] squeal daemon: the store was busy for 0.2 s (another connection held its write lock); ran once it was free: the heartbeat
+2026-12-05T18:08:17.070Z [479163] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-05T18:08:17.084Z [479163] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T18:08:17.268Z [479163] squeal daemon: hook writes: 2 taken, queue wait p95 51 ms max 51 ms
+2026-12-05T18:08:17.281Z [479163] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

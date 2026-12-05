@@ -83,3 +83,16 @@ After that, starts read recorded walks as today. Not measured: how often a walkl
 - Mutation checks:
   - dropping the prune's keep clause fails the last case;
   - on main, the writer-key lookup fails the alias case.
+
+## Benchmark (coordinator ac734b45, process step 6c)
+
+`bench/boat-run.sh --ref squeal--v0.1.757 --ref . --cells @scheduler` from the candidate `66dc236de1` (released unchanged as 0.1.758), one boat.dev sandbox (AMD EPYC, 4 vCPU), three runs per cell and version, alternated: `bench/results/2026-12-05-0.1.757-vs-0.1.758-default-AMD-EPYC-2/` (the `-2` suffix: row 018-82's pair of the same label is the directory without it). Correctness PASS in every cell.
+
+| cell | 0.1.757 | 0.1.758 | Δ |
+|---|---:|---:|---|
+| ref | 92 (92–92) | 87 (82–89) | −5: two runs logged 2 store lock holds over 250 ms (longest 328 ms), none for 0.1.757; Commands −8 (`squeal impact` 0.3 → 0.4 s, noise) |
+| size-l | 66 (47–81) | 72 (65–78) | +6, noise |
+| wt-3 | 71 (62–87) | 75 (72–82) | +4, noise |
+| load-50 | 89 (87–92) | 89 (87–92) | 0 |
+
+No cell drops by 15 points or more, so no rerun (step 6c). The `@worktrees` cells keep every worktree at one commit, so no list names an absent path and the one-time first-start walks do not show here; their cost is the read-only estimate in section 4.
