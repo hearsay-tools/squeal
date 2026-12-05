@@ -141,9 +141,12 @@ export function recordRekeys(
       done ? null : outcome.refused,
     );
   }
+  // Row 018-79 R3: an import's further identities are not imports of their own here.
   conn.run(
     `DELETE FROM import_rekeys WHERE worktree_id = ? AND import_id <> ?
-       AND import_id NOT IN (SELECT id FROM imports ORDER BY imported_at DESC, id LIMIT ?)`,
+       AND import_id NOT IN (
+         SELECT id FROM imports WHERE id NOT IN (SELECT id FROM import_identities)
+         ORDER BY imported_at DESC, id LIMIT ?)`,
     worktreeId,
     importId,
     REKEYED_IMPORTS - 1,

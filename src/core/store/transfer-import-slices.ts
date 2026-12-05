@@ -126,17 +126,20 @@ export function* importSlices(
       ? new Map<string, RekeyOutcome>()
       : conn.read(() => rekeyFiles(store, bundle, rekeying));
   const rekeyed: ReadonlyMap<string, Rekeyed> = rekeyedOf(outcomes);
-  tally.rekeyed = rekeyed.size;
+  // By file, the identity of the import its results go under (row 018-79 R3).
+  const identities = new Map<string, string | null>();
   for (const files of chunks(bundle.testFiles, IMPORT_SLICE_FILES)) {
     yield write("an import's files", () => {
       ensureImportTables(conn);
-      recordFiles(store, bundle, files, options.importId, rekeyed);
+      const ids = recordFiles(store, bundle, files, options.importId, rekeyed);
       if (rekeying !== undefined) {
-        recordRekeys(store, rekeying.worktreeId, options.importId, files, outcomes);
+        recordRekeys(store, rekeying.worktreeId, options.importId, files, past(outcomes, ids));
       }
+      for (const [id, identity] of ids) identities.set(id, identity);
     });
   }
-  for (const group of resultSlices(bundle, rekeyed)) {
+  tally.rekeyed = [...rekeyed.keys()].filter((id) => identities.get(id) !== null).length;
+  for (const group of resultSlices(bundle, rekeyed, identities, options.importId)) {
     let counts = { results: 0, alreadyStored: 0 };
     yield write("an import's results", () => {
       counts = addResults(store, bundle, group, options);
@@ -161,22 +164,59 @@ export function* importSlices(
       options.fileHash,
       options.now,
     );
+    // Row 018-79 R3: each further identity is an import a 0.1.753 reader lists.
+    conn.run(
+      `INSERT OR IGNORE INTO imports (id, header, file_hash, imported_at)
+       SELECT id, ?, ?, ? FROM import_identities WHERE import_id = ?`,
+      JSON.stringify(bundle.header),
+      options.fileHash,
+      options.now,
+      options.importId,
+    );
   });
 }
 
-/** A results slice: each result with the key it goes at. */
-type ResultGroup = readonly (readonly [ExportedResult, CheckKey])[];
+/**
+ * `outcomes`, a re-key of a file past `IMPORT_IDENTITIES` (`ids` holds no
+ * identity of it) refused for its list: it adds nothing, and runs here.
+ */
+function past(
+  outcomes: ReadonlyMap<string, RekeyOutcome>,
+  ids: ReadonlyMap<string, string | null>,
+): ReadonlyMap<string, RekeyOutcome> {
+  const out = new Map(outcomes);
+  for (const [id, identity] of ids) {
+    const outcome = outcomes.get(id);
+    if (identity === null && outcome !== undefined && "key" in outcome) {
+      out.set(id, { refused: "list", list: outcome.closure });
+    }
+  }
+  return out;
+}
 
-/** The results by key, keys whole, `IMPORT_SLICE_RESULTS` per slice where keys allow. */
+/** A result with the key it goes at and the identity of the import it goes under. */
+type Placed = readonly [ExportedResult, CheckKey, string];
+
+/** A results slice. */
+type ResultGroup = readonly Placed[];
+
+/**
+ * The results by key, keys whole, `IMPORT_SLICE_RESULTS` per slice where
+ * keys allow; a file's under its identity (the import's own for a result
+ * of no exported file), none of a file past `IMPORT_IDENTITIES`.
+ */
 function* resultSlices(
   bundle: ResultsBundle,
   rekeyed: ReadonlyMap<string, Rekeyed>,
+  identities: ReadonlyMap<string, string | null>,
+  importId: string,
 ): Generator<ResultGroup, void, undefined> {
-  const keyed = bundle.results.map(
-    (r) =>
-      [r, rekeyed.get(testFileId({ project: r.project, path: r.testPath }))?.key ?? r.key] as const,
-  );
-  let slice: (readonly [ExportedResult, CheckKey])[] = [];
+  const keyed = bundle.results.flatMap((r): Placed[] => {
+    const id = testFileId({ project: r.project, path: r.testPath });
+    const identity = identities.get(id);
+    return identity === null ? [] : [[r, rekeyed.get(id)?.key ?? r.key, identity ?? importId]];
+  });
+  let slice: Placed[] = [];
   for (const group of groupBy(keyed, ([, key]) => key).values()) {
     if (slice.length > 0 && slice.length + group.length > IMPORT_SLICE_RESULTS) {
       yield slice;
@@ -187,7 +227,7 @@ function* resultSlices(
   if (slice.length > 0) yield slice;
 }
 
-/** Each result of `group` with the import as its provenance, at a key the store holds none at. */
+/** Each result of `group` with its import identity as its provenance, at a key the store holds none at. */
 function addResults(
   store: Store,
   bundle: ResultsBundle,
@@ -199,7 +239,7 @@ function addResults(
   const held = new Map<CheckKey, boolean>();
   const records: ResultRecord[] = [];
   let alreadyStored = 0;
-  for (const [r, key] of group) {
+  for (const [r, key, identity] of group) {
     const stored = held.get(key) ?? holdsKey(conn, key);
     held.set(key, stored);
     if (stored) {
@@ -220,11 +260,11 @@ function addResults(
       summary: null,
       errors: [],
       provenance: {
-        worktreeId: importMark(options.importId),
+        worktreeId: importMark(identity),
         revision: 0,
         commit: bundle.header.commit,
         dirty: bundle.header.dirty,
-        runId: importMark(options.importId),
+        runId: importMark(identity),
         recordedAt,
       },
     });

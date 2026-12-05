@@ -18,6 +18,7 @@ import {
   type ResultsBundle,
   staticListHash,
 } from "./transfer-bundle.js";
+import { identityFor } from "./transfer-identities.js";
 import type { Rekeyed } from "./transfer-rekey.js";
 
 /** An exported result as read, a failure still among them (018 D2). */
@@ -145,13 +146,16 @@ export function addStartup(store: Store, bundle: ResultsBundle): number {
 const COLUMNS = "(import_id, project, path, key, environment, closure, observed)";
 
 /**
- * D5's rows of each of `files`. `import_files` holds the key the importing
- * worktree stored its results at, and the environment, static list and
- * observed entries that key was computed from: its re-key where `rekeyed`
- * holds one (D11), else the export's. Every release since 0.1.431 reads it
- * so, and worktrees of one clone share the store, so a refused re-key never
- * replaces a row another worktree's re-key wrote (row 018-79 repair R1,
- * review 0.1.754 B1). The export's own row goes to `import_exported_files`;
+ * D5's rows of each of `files`; by `testFileId`, the identity of the import
+ * its results go under, `null` for a file past `IMPORT_IDENTITIES`, which
+ * adds nothing. `import_files` holds the key the importing worktree stored
+ * its results at, and the environment, static list and observed entries
+ * that key was computed from: its re-key where `rekeyed` holds one (D11),
+ * else the export's. Every release since 0.1.431 reads it so, and worktrees
+ * of one clone share the store, so a row, once written, never changes: a
+ * key the import's own row does not hold goes under another identity
+ * (`identityFor`; row 018-79 repairs R1 and R3, reviews 0.1.754 and
+ * 0.1.754-r2 B1). The export's own row goes to `import_exported_files`;
  * each worktree's re-key, refusals too, to its own (`recordRekeys`).
  */
 export function recordFiles(
@@ -160,40 +164,46 @@ export function recordFiles(
   files: readonly ExportedTestFile[],
   importId: string,
   rekeyed: ReadonlyMap<string, Rekeyed>,
-): void {
+): Map<string, string | null> {
   const conn = connectionOf(store);
   const hashes = new Map(bundle.environments.map((e) => [e.project, e.hash]));
+  const identities = new Map<string, string | null>();
   for (const f of files) {
     const exported = [
       f.key,
       hashes.get(f.project) ?? "",
       f.closure === null ? "" : staticListHash(f.closure.paths, f.observed.observed),
       observedHash(f.observed),
-    ];
-    const at = [importId, f.project, f.path];
+    ] as const;
     conn.run(
       `INSERT OR REPLACE INTO import_exported_files ${COLUMNS} VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ...at,
+      importId,
+      f.project,
+      f.path,
       ...exported,
     );
     const here = rekeyed.get(testFileId(f));
-    if (here === undefined) {
-      conn.run(
-        `INSERT OR IGNORE INTO import_files ${COLUMNS} VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ...at,
-        ...exported,
-      );
-      continue;
-    }
+    const at =
+      here === undefined
+        ? exported
+        : ([
+            here.key,
+            here.environment,
+            staticListHash(here.closure, here.observed.observed),
+            observedHash(here.observed),
+          ] as const);
+    const identity = identityFor(conn, importId, f.project, f.path, at[0]);
+    identities.set(testFileId(f), identity);
+    if (identity === null) continue;
     conn.run(
-      `INSERT OR REPLACE INTO import_files ${COLUMNS} VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO import_files ${COLUMNS} VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      identity,
+      f.project,
+      f.path,
       ...at,
-      here.key,
-      here.environment,
-      staticListHash(here.closure, here.observed.observed),
-      observedHash(here.observed),
     );
   }
+  return identities;
 }
 
 /** The one closure method a store reads (`test-files.ts`). */

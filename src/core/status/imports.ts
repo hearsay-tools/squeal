@@ -9,9 +9,11 @@ import {
 } from "../store/environments.js";
 import {
   exportedFiles,
+  exportImports,
   type ImportFileRecord,
+  identityFiles,
   importFiles,
-  listImports,
+  importOfIdentity,
   sourceLabel,
 } from "../store/imports.js";
 import { type ImportCounts, importCountsOf } from "../store/status-reads.js";
@@ -55,7 +57,10 @@ import { blockingDifferences, type NodeGap, nodeGap } from "./import-environment
  * key the import stored at (`import_files`) when it is this worktree's key,
  * where another worktree's re-key put the results this one holds; else the
  * export's (`import_exported_files`; `import_files` for an import an
- * earlier release made, repair R1). A file whose re-key here was refused for its list, or whose
+ * earlier release made, repair R1). An import's further identities
+ * (repair R3, `transfer-identities.ts`) read as the import: their rows of a
+ * file stand for it where they hold this worktree's key, and the states
+ * their results gave count as its. A file whose re-key here was refused for its list, or whose
  * exported key was not proven, reads "closure list differs"; for the
  * environment, only when D10 finds the two different (a re-key refused for
  * it, or `rekeyedHash` without one), so an environment that differs only in
@@ -90,7 +95,7 @@ interface Here {
 
 /**
  * Each import with a file `worktreeId` lists, newest first by import time
- * (`listImports`); empty before the first import. Default status names the
+ * (`exportImports`); empty before the first import. Default status names the
  * first only (row 018-32).
  */
 export function readImports(
@@ -113,14 +118,15 @@ export function readImportsOf(
   keys: readonly TestFileKeyRecord[],
   counts: () => ImportCounts,
 ): ImportStatus[] {
-  const imports = listImports(store);
+  const imports = exportImports(store);
   if (imports.length === 0) return [];
   const here = hereOf(store, worktreeId, keys, counts());
   return imports.flatMap((record) => {
     const exported = new Map(exportedFiles(store, record.id).map((f) => [testFileId(f), f]));
+    const further = identityFiles(store, record.id);
     const files = importFiles(store, record.id)
       .filter((f) => here.keys.has(testFileId(f)))
-      .map((f) => ownOf(f, exported.get(testFileId(f)), here));
+      .map((f) => ownOf(f, further, exported.get(testFileId(f)), here));
     if (files.length === 0) return [];
     const notCurrent: Record<keyof ImportNotCurrent, number> = {
       sameKeyKept: 0,
@@ -160,20 +166,22 @@ export function readImportsOf(
 
 /**
  * `stored` (`import_files`) as this worktree reads it: its own re-key when
- * it made one; `stored` when that is this worktree's key; else `exported`,
- * the export's row, which an earlier release's import lacks.
+ * it made one; the row of `stored`'s import or of a further identity of it
+ * (`further`, row 018-79 R3) that holds this worktree's key; else
+ * `exported`, the export's row, which an earlier release's import lacks.
  */
 function ownOf(
   stored: ImportFileRecord,
+  further: readonly ImportFileRecord[],
   exported: ImportFileRecord | undefined,
   here: Here,
 ): ImportFileRecord {
   const own = here.rekey(stored);
   if (own?.key === null || own?.key === undefined) {
-    if (exported === undefined || here.keys.get(testFileId(stored))?.key === stored.key) {
-      return stored;
-    }
-    return exported;
+    const key = here.keys.get(testFileId(stored))?.key;
+    if (exported === undefined || key === stored.key) return stored;
+    const at = further.find((f) => f.key === key && testFileId(f) === testFileId(stored));
+    return at === undefined ? exported : { ...at, importId: stored.importId };
   }
   return {
     ...stored,
@@ -231,14 +239,18 @@ function hereOf(
     return read;
   };
   const local = worktreeEnvironments(store, worktreeId);
+  const importOf = importOfIdentity(store);
   const rekeys = new Map(
     importRekeys(store, worktreeId).map((r) => [`${r.importId}\0${testFileId(r)}`, r]),
   );
   return {
     keys: new Map(keys.map((k) => [testFileId(k.testFile), k])),
-    current,
+    current: folded(current, importOf),
     stored: (importId, key) =>
-      store.results.byKey(key, 0).some((r) => importIdOf(r.provenance.worktreeId) === importId),
+      store.results.byKey(key, 0).some((r) => {
+        const id = importIdOf(r.provenance.worktreeId);
+        return id !== null && importOf(id) === importId;
+      }),
     environments: new Map(local.map((e) => [e.project, e.hash])),
     rekey: (file) => rekeys.get(`${file.importId}\0${testFileId(file)}`),
     rekeys: memoBy(
@@ -269,6 +281,24 @@ function hereOf(
       }
       return observedHash(observed);
     }),
+  };
+}
+
+/** `counts` with each further identity's states counted as its import's (row 018-79 R3). */
+function folded(counts: ImportCounts, importOf: (id: string) => string): ImportCounts {
+  return {
+    current: (id) => counts.current(id),
+    fromImport: memoBy(
+      (id: string) => id,
+      (id: string) => {
+        const out = new Map<string, number>();
+        for (const [importId, n] of counts.fromImport(id)) {
+          const of = importOf(importId);
+          out.set(of, (out.get(of) ?? 0) + n);
+        }
+        return out;
+      },
+    ),
   };
 }
 
