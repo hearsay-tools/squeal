@@ -140,6 +140,12 @@ export interface ProofSplit {
    * remote taints; the others hold only git-ignored inputs that exist here.
    */
   readonly onlyThere: readonly TestFileRef[];
+  /**
+   * Review 0.1.760 B2: the files of `unsyncable` that a syncable path
+   * taints too. The partition keeps them out of `retry`; the lane still
+   * needs their stayed-tree taint when the retry limit is reached.
+   */
+  readonly syncableToo: readonly TestFileRef[];
 }
 
 /**
@@ -188,6 +194,7 @@ export function splitProof(
     retry: of((id) => !bad.has(id) && retry.has(id)),
     ignored: [...ignored],
     onlyThere: of((id) => onlyThere.has(id)),
+    syncableToo: of((id) => bad.has(id) && retry.has(id)),
   };
 }
 
