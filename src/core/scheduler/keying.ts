@@ -667,10 +667,6 @@ export class WorktreeKeys {
       ...observed,
       ...globbed,
     ]);
-    // Row 018-79: an import re-keys a file over this worktree's list, again when it changes.
-    if (before === undefined || !sameList(before, assembled.paths)) {
-      this.options.onListChanged?.(base.testFile);
-    }
     const update = this.index.setClosure(
       assembled,
       this.#dependencySegment(base),
@@ -679,6 +675,11 @@ export class WorktreeKeys {
       pin ?? undefined,
     );
     for (const path of update.untracked) this.#untracked.add(path);
+    // Row 018-79: an import re-keys a file over this worktree's list, again when it changes;
+    // told once the index holds the new list, which the re-key reads.
+    if (before === undefined || !sameList(before, assembled.paths)) {
+      this.options.onListChanged?.(base.testFile);
+    }
     return update.changes;
   }
 

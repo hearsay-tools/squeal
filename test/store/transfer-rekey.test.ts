@@ -15,8 +15,8 @@ import { recordWorktreeEnvironments } from "../../src/core/store/environments.js
 import { importFiles } from "../../src/core/store/imports.js";
 import type { KeyParts, ResultsBundle } from "../../src/core/store/transfer-bundle.js";
 import { importResults } from "../../src/core/store/transfer-import.js";
-import { rekeyingHere } from "../../src/core/store/transfer-rekey.js";
-import { importRekeys } from "../../src/core/store/transfer-rekeys.js";
+import { rekeyingHere } from "../../src/core/store/transfer-lists.js";
+import { importRekeys, REKEYED_IMPORTS } from "../../src/core/store/transfer-rekeys.js";
 import type { Store } from "../../src/core/types/store.js";
 import { fakeCommonDir, open } from "./helpers.js";
 
@@ -301,5 +301,28 @@ describe("re-keying tolerates allowOnly in one direction (018 D10, review wave-5
       rekeyed: 0,
     });
     expect(store.results.byKey(exported, 0)).toHaveLength(1);
+  });
+});
+
+/*
+ * Row 018-79: a worktree's re-keys are its own rows, and only of its newest
+ * imports: the store prunes no import, and each worktree's rows repeat an
+ * import's files.
+ */
+describe("each worktree's re-key rows (row 018-79)", () => {
+  it("keeps a worktree's rows of its newest imports only", () => {
+    const store = here();
+    const exported = keyAt("env-ci", EXPORTED_LIST, PARTS);
+    for (let i = 0; i <= REKEYED_IMPORTS; i++) {
+      importResults(store, bundle(exported, PARTS), {
+        importId: `imp-${i}`,
+        fileHash: `h-${i}`,
+        now: 10 + i,
+        rekeying: rekeyingHere(store, HERE, BLOBS, []),
+      });
+    }
+    expect(new Set(importRekeys(store, HERE).map((r) => r.importId))).toEqual(
+      new Set(Array.from({ length: REKEYED_IMPORTS }, (_, i) => `imp-${i + 1}`)),
+    );
   });
 });
