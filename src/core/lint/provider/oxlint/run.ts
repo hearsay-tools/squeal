@@ -12,7 +12,8 @@ import { type GroupRun, runInGroup } from "./spawn.js";
  * Spec 017 D11 "Running" and "unknown, not keyed": one fresh oxlint
  * process over named files, and what its exit, output and preload report
  * make of each file. `failure` is a D3 failure (a timeout, a throw, an
- * exit), counted toward D9's 3 in 10 minutes.
+ * exit), counted toward D9's 3 in 10 minutes unless the guard ended the run
+ * (row 017-41: `process.timedOut`, never counted; its files are retried).
  */
 
 export interface RunContext {
@@ -68,7 +69,7 @@ export async function lintedFiles(
   ctx: RunContext,
   paths: readonly RelativePath[],
   maxBytes: number = DEBUG_BYTES,
-): Promise<Set<RelativePath> | { readonly failure: string }> {
+): Promise<Set<RelativePath> | { readonly failure: string; readonly timedOut: boolean }> {
   const answer = await debugFiles(ctx, paths, maxBytes);
   return "failure" in answer ? answer : answer.linted;
 }
@@ -82,13 +83,14 @@ export async function debugFiles(
   paths: readonly RelativePath[],
   maxBytes: number = DEBUG_BYTES,
 ): Promise<
-  { readonly linted: Set<RelativePath>; readonly loaded: boolean } | { readonly failure: string }
+  | { readonly linted: Set<RelativePath>; readonly loaded: boolean }
+  | { readonly failure: string; readonly timedOut: boolean }
 > {
   const linted = new Set<RelativePath>();
   let loaded = true;
   for (const chunk of chunkDebugPaths(paths, maxBytes)) {
     const run = await runOxlint(ctx, ["--debug", "files", "--threads", "1", "--", ...chunk]);
-    if (run.failure !== null) return { failure: run.failure };
+    if (run.failure !== null) return { failure: run.failure, timedOut: run.process.timedOut };
     loaded &&= run.process.code === 0;
     const listed = run.process.code === 0 ? run.process.stdout.split("\n") : chunk;
     for (const line of listed) if (line.trim() !== "") linted.add(line.trim() as RelativePath);
@@ -224,12 +226,15 @@ export function blobsNow(
   return out;
 }
 
-/** Each named file's result from a run that printed a report. */
+/** Each named file's result from a run that printed a report; the guard's timeout is marked (row 017-41). */
 export function resultsOf(
   run: OxlintRun,
   texts: ReadonlyMap<RelativePath, string>,
 ): Map<RelativePath, LintFileResult> {
   const reason = run.unknown ?? (run.report === null ? configReason(run.text) : null);
+  if (run.process.timedOut && reason !== null) {
+    return new Map([...texts.keys()].map((p) => [p, { unknown: reason, timedOut: true }]));
+  }
   if (reason !== null || run.report === null) {
     return new Map(
       [...texts.keys()].map((p) => [p, { unknown: reason ?? "oxlint printed no report" }]),
