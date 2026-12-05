@@ -15,7 +15,7 @@ import {
   readProgram,
   writeOff,
 } from "./records.js";
-import { type Rekeyed, rekey } from "./rekey.js";
+import { failLoad, type Rekeyed, rekey } from "./rekey.js";
 import type { Listing, ProviderSession } from "./session.js";
 import type { LintPassOptions, LintPassReport, LintSource, LintSourceFile } from "./types.js";
 import type { Unlisted } from "./unlisted.js";
@@ -84,6 +84,11 @@ export async function runLintPass(options: LintPassOptions, state: PassState): P
   const ready = await session.ready(changed, since, latest, listing, seedOf(store, scope, cursor));
   writeOff(store.meta, scope, "off" in ready ? ready.off : null, tool);
   if ("off" in ready) return { wakeAt: null, grew: false };
+  // Row 017-41: a load that timed out twice in a row; a config or package change tries again.
+  if ("hung" in ready) {
+    failLoad({ worktreeId, ...state }, latest, ready.hung);
+    return { wakeAt: null, grew: false };
+  }
   for (const path of ready.feed) state.feed.add(path);
   if ("moving" in ready) return { wakeAt: now() + MOVING_RECHECK_MS, grew: false };
   const basis = {

@@ -19,7 +19,10 @@ import { type FromWorker, firstLine, type WorkerAnswer, type WorkerCall } from "
 export class ThreadFailure extends Error {}
 
 /** The guard or the start budget ended the thread: not counted toward D9's 3 failures (row 017-41). */
-export class ThreadTimeout extends ThreadFailure {}
+export class ThreadTimeout extends ThreadFailure {
+  /** The mark the pass reads (`session.ts`): a load or call that may finish when tried again. */
+  readonly timedOut = true;
+}
 
 /** A call the worker answered with an error and lived on, as a config that does not load. */
 export class CallError extends Error {}

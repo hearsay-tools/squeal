@@ -37,6 +37,19 @@ export interface Moving {
   readonly feed: readonly RelativePath[];
 }
 
+/**
+ * Row 017-41: the provider's load timed out twice in a row (D3's start
+ * budget). The pass marks its files `unknown` with the reason; the load
+ * is tried again after a config or package change, or in a new session.
+ */
+export interface Hung {
+  readonly hung: string;
+}
+
+/** A load the start budget ended: the provider rejects with `timedOut` set (`ThreadTimeout`). */
+const timedOut = (error: unknown): error is Error =>
+  error instanceof Error && (error as { timedOut?: unknown }).timedOut === true;
+
 /** The listing at the pass's revision, as the session reads it (wave 1.7). */
 export interface Listing {
   /** A listed file's blob; `null` for a path the listing does not hold. */
@@ -52,13 +65,18 @@ const same = (a: LintHeld | undefined, b: LintHeld | undefined) =>
  * The provider's life in the pass (D3, D9): opened at the first pass that
  * needs it, refreshed as each pass's changes say, and closed when it turns
  * itself off. Off, it opens again only after a revision changes a path
- * `mayTurnOn` names.
+ * `mayTurnOn` names. A load that times out is closed and tried again at
+ * the next pass; a second in a row is `Hung` until such a path changes
+ * (row 017-41: timeouts never turn it off).
  */
 export class ProviderSession {
   #provider: LintProvider | null = null;
   #snapshot: LintSnapshot | null = null;
   #installed = "none";
   #off: { readonly reason: string; readonly revision: RevisionNumber } | null = null;
+  /** Row 017-41: loads that timed out in a row, and the second's reason once it is `Hung`. */
+  #timeouts = 0;
+  #hung: { readonly reason: string; readonly revision: RevisionNumber } | null = null;
   /** The refresh a pass that ended `Moving` left due. */
   #due: LintRefresh | null = null;
   #listing: Listing = { blobOf: () => null, segment: () => null };
@@ -102,11 +120,38 @@ export class ProviderSession {
     latest: RevisionNumber,
     listing: Listing,
     recorded: KeyInputs["files"] | null = null,
-  ): Promise<Ready | LintOff | Moving> {
+  ): Promise<Ready | LintOff | Moving | Hung> {
     this.#listing = listing;
     if (this.#off !== null && !changed(this.#off.revision).some((p) => mayTurnOn(p, this.tool))) {
       return { off: this.#off.reason };
     }
+    if (this.#hung !== null) {
+      if (!changed(this.#hung.revision).some((p) => mayTurnOn(p, this.tool))) {
+        return { hung: this.#hung.reason };
+      }
+      this.#hung = null;
+      this.#timeouts = 0;
+    }
+    try {
+      const ready = await this.#readyNow(changed, since, latest, recorded);
+      this.#timeouts = 0;
+      return ready;
+    } catch (error) {
+      if (!timedOut(error)) throw error;
+      await this.close().catch(() => {});
+      // Once: the pass looks again soon, as for inputs still moving, and loads it again.
+      if (++this.#timeouts < 2) return { moving: [], feed: [] };
+      this.#hung = { reason: error.message, revision: latest };
+      return { hung: error.message };
+    }
+  }
+
+  async #readyNow(
+    changed: (since: RevisionNumber) => readonly RelativePath[],
+    since: RevisionNumber,
+    latest: RevisionNumber,
+    recorded: KeyInputs["files"] | null,
+  ): Promise<Ready | LintOff | Moving> {
     if (this.#provider !== null) return this.#settle(changed(since), latest);
     const off = await this.#open(latest);
     if (off !== null) return off;

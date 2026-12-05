@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { lintScope, timeoutsKey } from "../../../src/core/lint/pass/records.js";
-import { FakeProvider, history, lintPass, lintTree, outcomes, storeOf } from "./helpers.js";
+import { failedKey, lintScope, offKey, timeoutsKey } from "../../../src/core/lint/pass/records.js";
+import { FakeProvider, HUNG, history, lintPass, lintTree, outcomes, storeOf } from "./helpers.js";
 
 /*
  * Row 017-41 (gh-140; the human, 2026-12-06: "Retry once, never turn
@@ -94,6 +94,52 @@ describe("a part the guard ended (row 017-41)", () => {
     expect(Object.keys(JSON.parse(recorded[1] ?? "{}"))).toEqual(["src/a.js"]);
     expect(outcomes(rig.store, rig.tree)).toEqual({ "src/a.js": "unknown", "src/b.js": "pass" });
     expect(rig.store.meta.get(timeoutsKey(scope))).toBeNull();
+    await rig.pass.close();
+  });
+});
+
+describe("a provider load the start budget ended (row 017-41)", () => {
+  const nudged = async (rig: Awaited<ReturnType<typeof linted>>) => {
+    rig.pass.nudge();
+    await rig.pass.idle();
+  };
+
+  it("once: the files wait, as they were, and the next pass loads it again", async () => {
+    const rig = await linted();
+    rig.provider.hang = 1;
+    await rig.step(() => rig.tree.write("eslint.config.js", "export default [{}];\n"));
+    expect(outcomes(rig.store, rig.tree)).toEqual({ "src/a.js": "fail", "src/b.js": "pass" });
+    expect(rig.provider.closed).toBe(1);
+
+    await nudged(rig);
+    expect(rig.provider.opened).toBe(2);
+    expect(outcomes(rig.store, rig.tree)).toEqual({ "src/a.js": "fail", "src/b.js": "pass" });
+    expect(rig.store.meta.get(failedKey(rig.tree.id))).toBeNull();
+    expect(rig.store.meta.get(offKey(rig.tree.id))).toBeNull();
+    expect(rig.errors).toEqual([]);
+    await rig.pass.close();
+  });
+
+  it("twice in a row: every file reads unknown naming it, and the load waits for a config change", async () => {
+    const rig = await linted();
+    rig.provider.hang = 2;
+    await rig.step(() => rig.tree.write("eslint.config.js", "export default [{}];\n"));
+    await nudged(rig);
+    expect(rig.provider.opened).toBe(2);
+    expect(outcomes(rig.store, rig.tree)).toEqual({ "src/a.js": "unknown", "src/b.js": "unknown" });
+    expect(rig.store.states.list(rig.tree.id).map((s) => s.reason)).toEqual([HUNG, HUNG]);
+    expect(rig.store.meta.get(failedKey(rig.tree.id))).toBe(HUNG);
+    expect(rig.store.meta.get(offKey(rig.tree.id))).toBeNull();
+
+    // No load on each pass, nor at an edit: only a config or package change tries again.
+    await nudged(rig);
+    await rig.step(() => rig.tree.write("src/b.js", "ok\n\n"));
+    expect(rig.provider.opened).toBe(2);
+    await rig.step(() => rig.tree.write("eslint.config.js", "export default [{ }];\n"));
+    expect(rig.provider.opened).toBe(3);
+    expect(outcomes(rig.store, rig.tree)).toEqual({ "src/a.js": "fail", "src/b.js": "pass" });
+    expect(rig.store.meta.get(failedKey(rig.tree.id))).toBeNull();
+    expect(rig.errors).toEqual([]);
     await rig.pass.close();
   });
 });
