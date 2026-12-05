@@ -548,7 +548,13 @@ var DEFAULT_POLICY = {
   shared: { ref: null, lookAgain: { everySeconds: 30, forSeconds: 600 } },
   node: "project",
   requires: { commands: [] },
-  remote: { allowed: true, needsRepository: [], alwaysLocal: [], setup: null }
+  remote: {
+    allowed: true,
+    needsRepository: [],
+    alwaysLocal: [],
+    ignoredInputs: "here",
+    setup: null
+  }
 };
 
 // src/core/daemon/config-file.ts
@@ -1030,10 +1036,11 @@ var commands = (value) => {
 };
 var needsRepository = kept("remote.needsRepository", (glob) => compiles([glob])?.problem ?? null);
 var alwaysLocal = kept("remote.alwaysLocal", (glob) => compiles([glob])?.problem ?? null);
+var ignoredInputs = (value) => value === "here" || value === "refuse" ? null : 'one of "here", "refuse"';
 var setup = (value) => value === null || typeof value === "string" && insideRoot2(value) ? null : 'null or a repository-relative path to a script, such as ".squeal/remote-setup.sh"';
 var REMOTE_SHAPE = {
   requires: { commands },
-  remote: { allowed: boolean3, needsRepository, alwaysLocal, setup }
+  remote: { allowed: boolean3, needsRepository, alwaysLocal, ignoredInputs, setup }
 };
 
 // src/core/daemon/policy-containers.ts
@@ -5089,7 +5096,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.759";
+  if (true) return "0.1.760";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
