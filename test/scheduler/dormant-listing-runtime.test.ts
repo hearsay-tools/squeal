@@ -12,6 +12,7 @@ import { statCandidates } from "../../src/core/revision/reconcile.js";
 import { runtimeFilesLines, runtimeFilesStatus } from "../../src/core/status/runtime-files.js";
 import { storePaths } from "../../src/core/store/paths.js";
 import type { Policy, RuntimeFileRule } from "../../src/core/types/policy.js";
+import type { ResultRecord } from "../../src/core/types/store-records.js";
 import {
   type CatchUpFile,
   type CatchUpRepo,
@@ -61,6 +62,8 @@ interface Options {
   readonly forget?: boolean;
   /** Deletes the runtime file in the dormant worktree before its daemon starts. */
   readonly missing?: boolean;
+  /** Row 018-80: calls `meanwhile` while the listing is held, then lets it answer. */
+  readonly meanwhile?: (side: CatchUpSide, results: readonly ResultRecord[]) => Promise<void>;
 }
 
 /** The B key and the keys an earlier daemon under `before` stored, then a dormant listed worktree beside. */
@@ -85,7 +88,7 @@ async function listed(options: Options = {}) {
   await first.side.scheduler.close();
   if (options.forget === true) forget(repo, stored as string);
   if (options.missing === true) rmSync(join(repo.other, DATA));
-  const listing = fakeListing(() => listingOf(files));
+  const listing = fakeListing(() => listingOf(files), options.meanwhile !== undefined);
   const dormant = await dormantSide({
     repo,
     root: repo.other,
@@ -93,6 +96,10 @@ async function listed(options: Options = {}) {
     listing: listing.call,
     policy: options.after ?? policyOf(),
   });
+  if (options.meanwhile !== undefined) {
+    await options.meanwhile(dormant.side, results);
+    listing.release();
+  }
   await dormant.side.scheduler.dormantListingSettled();
   await dormant.side.rest();
   return { ...dormant, stored, repo, results };
@@ -358,6 +365,23 @@ describe("an import beside a dormant lookup's runtime-selected miss (row 018-80)
     expect(calls(counts), "no runner call").toEqual({});
     expect(runner.runs, "nothing ran").toEqual([]);
     expect(remote.wakes(), "the import wakes nothing").toBe(0);
+  });
+
+  it("keys nothing before the listing; the listing then adopts the result the import brought", async () => {
+    const { side, counts, remote, stored } = await listed({
+      forget: true,
+      meanwhile: async (side, results) => {
+        side.store.results.putMany(
+          results.map((r) => ({ ...r, provenance: { ...r.provenance, worktreeId: "ci" } })),
+        );
+        await side.scheduler.requestImports([""], ["import-1"]);
+        expect(keyOf(side, B), "no environment read yet: no key").toBeNull();
+      },
+    });
+    expect(side.current(B)).toBe(true);
+    expect(keyOf(side, B)).toBe(stored);
+    expect(calls(counts)).toEqual({});
+    expect(remote.wakes()).toBe(0);
   });
 
   it("leaves the file unkeyed when the import brought no result at its key", async () => {
