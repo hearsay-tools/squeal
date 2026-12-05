@@ -41,17 +41,17 @@ async function opened(options: Parameters<typeof provider>[1] = {}): Promise<Lin
 
 describe("a plugin that misbehaves in the worker (spec 017 goal 6)", () => {
   for (const [marker, reason] of [
-    ["HAZARD_BLOCK", "timed out after 0.5 s"],
-    ["HAZARD_TIMER", "the ESLint worker threw: the plugin's timer threw"],
-    ["HAZARD_EXIT", "the ESLint worker exited with code 3"],
+    ["HAZARD_BLOCK", { unknown: "timed out after 0.5 s", timedOut: true }],
+    ["HAZARD_TIMER", { unknown: "the ESLint worker threw: the plugin's timer threw" }],
+    ["HAZARD_EXIT", { unknown: "the ESLint worker exited with code 3" }],
   ] as const) {
     it(`${marker}: the call's files read unknown, the host's timers keep running, the next call lints`, async () => {
       const eslint = await opened({ guardMs: 500 });
       const { result, gap } = await beating(() => eslint.lint([OK, bad(marker)]));
       expect((result as LintRunReport).results).toEqual(
         new Map([
-          [OK.path, { unknown: reason }],
-          ["src/bad.js", { unknown: reason }],
+          [OK.path, reason],
+          ["src/bad.js", reason],
         ]),
       );
       expect(gap).toBeLessThan(100);

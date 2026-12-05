@@ -8,10 +8,18 @@ import { type FromWorker, firstLine, type WorkerAnswer, type WorkerCall } from "
  * A call that sees no progress within its guard terminates the thread; a
  * thread that throws or exits fails the call in hand, or tells `onIdle`
  * when none is. A failed thread is not used again.
+ *
+ * Row 017-41 (gh-140, "Finished-first"): the guard is a timer on the
+ * daemon's thread, which may run late, after a stall, before an answer
+ * already posted is read. A fired guard lets one poll phase run first
+ * (`setImmediate`): an answer in by then settles the call.
  */
 
 /** The thread failed: it timed out, threw or exited. `message` is D9's reason. */
 export class ThreadFailure extends Error {}
+
+/** The guard or the start budget ended the thread: not counted toward D9's 3 failures (row 017-41). */
+export class ThreadTimeout extends ThreadFailure {}
 
 /** A call the worker answered with an error and lived on, as a config that does not load. */
 export class CallError extends Error {}
@@ -88,10 +96,16 @@ export class LintThread {
 
   /** D9's reason names a build the start budget guarded. */
   private guard(ms: number, building?: string): NodeJS.Timeout {
-    return setTimeout(() => {
-      this.fail(`timed out after ${ms / 1000} s${building ? ` building ${building}` : ""}`);
-      void this.worker.terminate();
+    const timer = setTimeout(() => {
+      setImmediate(() => {
+        // An answer or a progress message read in this turn's poll phase moved the guard on.
+        if (this.pending?.timer !== timer) return;
+        const reason = `timed out after ${ms / 1000} s${building ? ` building ${building}` : ""}`;
+        this.fail(reason, true);
+        void this.worker.terminate();
+      });
     }, ms);
+    return timer;
   }
 
   private heard(message: FromWorker): void {
@@ -111,7 +125,7 @@ export class LintThread {
     else pending.reject(new CallError(message.message));
   }
 
-  private fail(reason: string): void {
+  private fail(reason: string, timedOut = false): void {
     if (this.failed !== null) return;
     this.failed = reason;
     const pending = this.pending;
@@ -121,6 +135,6 @@ export class LintThread {
       return;
     }
     clearTimeout(pending.timer);
-    pending.reject(new ThreadFailure(reason));
+    pending.reject(timedOut ? new ThreadTimeout(reason) : new ThreadFailure(reason));
   }
 }

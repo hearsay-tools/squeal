@@ -45,7 +45,11 @@ export interface LintSnapshot extends LintEnvironment {
 }
 export type LintFileResult =
   | { readonly findings: readonly LintFinding[] }
-  | { readonly unknown: string };
+  | {
+      readonly unknown: string;
+      /** Row 017-41: D3's guard ended the run; the pass retries it once at the same key. */
+      readonly timedOut?: true;
+    };
 export interface LintRunReport extends LintEnvironment {
   readonly results: ReadonlyMap<RelativePath, LintFileResult>;
 }
