@@ -174,7 +174,7 @@ export function selectNamedFiles(
     const hits = rel === null ? [] : own.length > 0 ? own : unlistedTest(rel) ? [] : readersOf(rel);
     if (hits.length === 0) unmatched.push(unmatchedOf(root, cwd, path, rel, listing ? null : rows));
     for (const row of hits) selected.set(testFileId(row.testFile), row.testFile);
-    const kind = kindOf(own.length > 0, rel !== null && notRun(rel), hits.length > 0);
+    const kind = kindOf(own.length > 0, () => rel !== null && notRun(rel), hits.length > 0);
     named.push(
       withContainer({ path: rel ?? path, kind, selects: hits.length }, rel, root, readOnce, env),
     );
@@ -193,10 +193,14 @@ export function selectNamedFiles(
   };
 }
 
-/** A file path's kind: a listed test file, one Squeal does not run, a source, else unmatched. */
-function kindOf(listed: boolean, notRun: boolean, selects: boolean): NamedPath["kind"] {
+/**
+ * A file path's kind: a listed test file, one Squeal does not run, a source,
+ * else unmatched. Row 025-47 (option A): `notRun` is asked only of a path
+ * that is not a listed test file, since its answer reads the store.
+ */
+function kindOf(listed: boolean, notRun: () => boolean, selects: boolean): NamedPath["kind"] {
   if (listed) return "test-file";
-  if (notRun) return "not-run";
+  if (notRun()) return "not-run";
   return selects ? "source" : "unmatched";
 }
 

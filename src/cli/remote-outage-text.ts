@@ -2,7 +2,7 @@ import { testFileId } from "../core/keys/reverse-index.js";
 import { outageOf as notRunOutage } from "../core/not-run.js";
 import { type RemoteFacts, summaryFacts } from "../core/runner-host/remote/summary.js";
 import { readUnknownFiles } from "../core/scheduler/unknown-files.js";
-import { readHeader } from "../core/state/header.js";
+import { readListing } from "../core/state/listing-facts.js";
 import { readRemoteFacts, readStatusDaemonNotes } from "../core/status/remote-status.js";
 import { shellWord } from "../core/text.js";
 import type { WorktreeId } from "../core/types/common.js";
@@ -191,9 +191,9 @@ export function listingOutage(
   keys: readonly TestFileKeyRecord[],
   paths: readonly string[] = [],
 ): RemoteOutage | null {
-  const header = readHeader(store, worktreeId, undefined, keys);
-  const unlisted =
-    header.testFilesListed !== true || header.runnerPartPending === true || keys.length === 0;
+  // Row 025-47: the listing facts the header holds, without its states.
+  const header = readListing(store, worktreeId, keys);
+  const unlisted = !header.testFilesListed || header.runnerPartPending || keys.length === 0;
   return unlisted ? storeOutage(store, worktreeId, paths, true) : null;
 }
 
