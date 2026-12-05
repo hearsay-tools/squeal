@@ -7,7 +7,13 @@ import {
   type StoredEnvironment,
   worktreeEnvironments,
 } from "../store/environments.js";
-import { type ImportFileRecord, importFiles, listImports, sourceLabel } from "../store/imports.js";
+import {
+  exportedFiles,
+  type ImportFileRecord,
+  importFiles,
+  listImports,
+  sourceLabel,
+} from "../store/imports.js";
 import { type ImportCounts, importCountsOf } from "../store/status-reads.js";
 import {
   listHash,
@@ -45,8 +51,11 @@ import { blockingDifferences, type NodeGap, nodeGap } from "./import-environment
  * key is the one from before the import, and the next refinement moves it.
  *
  * Row 018-79 (D5, D11 as amended 2026-12-05): a file's key and inputs here
- * are this worktree's own re-key of it (`transfer-rekeys.ts`), else the
- * export's. A file whose re-key here was refused for its list, or whose
+ * are this worktree's own re-key of it (`transfer-rekeys.ts`); else the
+ * key the import stored at (`import_files`) when it is this worktree's key,
+ * where another worktree's re-key put the results this one holds; else the
+ * export's (`import_exported_files`; `import_files` for an import an
+ * earlier release made, repair R1). A file whose re-key here was refused for its list, or whose
  * exported key was not proven, reads "closure list differs"; for the
  * environment, only when D10 finds the two different (a re-key refused for
  * it, or `rekeyedHash` without one), so an environment that differs only in
@@ -108,9 +117,10 @@ export function readImportsOf(
   if (imports.length === 0) return [];
   const here = hereOf(store, worktreeId, keys, counts());
   return imports.flatMap((record) => {
+    const exported = new Map(exportedFiles(store, record.id).map((f) => [testFileId(f), f]));
     const files = importFiles(store, record.id)
       .filter((f) => here.keys.has(testFileId(f)))
-      .map((f) => ownOf(f, here));
+      .map((f) => ownOf(f, exported.get(testFileId(f)), here));
     if (files.length === 0) return [];
     const notCurrent: Record<keyof ImportNotCurrent, number> = {
       sameKeyKept: 0,
@@ -148,16 +158,29 @@ export function readImportsOf(
   });
 }
 
-/** `file` as this worktree re-keyed it, when it did; else as the export holds it. */
-function ownOf(file: ImportFileRecord, here: Here): ImportFileRecord {
-  const own = here.rekey(file);
-  if (own?.key === null || own?.key === undefined) return file;
+/**
+ * `stored` (`import_files`) as this worktree reads it: its own re-key when
+ * it made one; `stored` when that is this worktree's key; else `exported`,
+ * the export's row, which an earlier release's import lacks.
+ */
+function ownOf(
+  stored: ImportFileRecord,
+  exported: ImportFileRecord | undefined,
+  here: Here,
+): ImportFileRecord {
+  const own = here.rekey(stored);
+  if (own?.key === null || own?.key === undefined) {
+    if (exported === undefined || here.keys.get(testFileId(stored))?.key === stored.key) {
+      return stored;
+    }
+    return exported;
+  }
   return {
-    ...file,
+    ...stored,
     key: own.key,
-    environment: own.environment ?? file.environment,
-    closure: own.closure ?? file.closure,
-    observed: own.observed ?? file.observed,
+    environment: own.environment ?? stored.environment,
+    closure: own.closure ?? stored.closure,
+    observed: own.observed ?? stored.observed,
   };
 }
 

@@ -1,5 +1,6 @@
 import { observedModulesMetaKey } from "../keys/modules.js";
 import { addMissingEntries, observedDirectMetaKey, observedMetaKey } from "../keys/observed.js";
+import { testFileId } from "../keys/reverse-index.js";
 import { observedStartupMetaKey } from "../keys/startup.js";
 import type { EpochMs, ProjectName, WorktreeId } from "../types/common.js";
 import type { CheckKey } from "../types/keys.js";
@@ -17,6 +18,7 @@ import {
   type ResultsBundle,
   staticListHash,
 } from "./transfer-bundle.js";
+import type { Rekeyed } from "./transfer-rekey.js";
 
 /** An exported result as read, a failure still among them (018 D2). */
 export interface ExportRow extends Omit<ExportedResult, "outcome"> {
@@ -139,31 +141,57 @@ export function addStartup(store: Store, bundle: ResultsBundle): number {
   return startup;
 }
 
+/** The columns `import_files` and `import_exported_files` share. */
+const COLUMNS = "(import_id, project, path, key, environment, closure, observed)";
+
 /**
- * D5's row of each of `files`: the exported key its results went at
- * unless a worktree re-keyed it, and the environment, static list and
- * observed entries the export computed it from. Row 018-79: a worktree's
- * re-key is its own row (`recordRekeys`), never this one.
+ * D5's rows of each of `files`. `import_files` holds the key the importing
+ * worktree stored its results at, and the environment, static list and
+ * observed entries that key was computed from: its re-key where `rekeyed`
+ * holds one (D11), else the export's. Every release since 0.1.431 reads it
+ * so, and worktrees of one clone share the store, so a refused re-key never
+ * replaces a row another worktree's re-key wrote (row 018-79 repair R1,
+ * review 0.1.754 B1). The export's own row goes to `import_exported_files`;
+ * each worktree's re-key, refusals too, to its own (`recordRekeys`).
  */
 export function recordFiles(
   store: Store,
   bundle: ResultsBundle,
   files: readonly ExportedTestFile[],
   importId: string,
+  rekeyed: ReadonlyMap<string, Rekeyed>,
 ): void {
   const conn = connectionOf(store);
   const hashes = new Map(bundle.environments.map((e) => [e.project, e.hash]));
   for (const f of files) {
-    conn.run(
-      `INSERT OR REPLACE INTO import_files (import_id, project, path, key, environment, closure, observed)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      importId,
-      f.project,
-      f.path,
+    const exported = [
       f.key,
       hashes.get(f.project) ?? "",
       f.closure === null ? "" : staticListHash(f.closure.paths, f.observed.observed),
       observedHash(f.observed),
+    ];
+    const at = [importId, f.project, f.path];
+    conn.run(
+      `INSERT OR REPLACE INTO import_exported_files ${COLUMNS} VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ...at,
+      ...exported,
+    );
+    const here = rekeyed.get(testFileId(f));
+    if (here === undefined) {
+      conn.run(
+        `INSERT OR IGNORE INTO import_files ${COLUMNS} VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ...at,
+        ...exported,
+      );
+      continue;
+    }
+    conn.run(
+      `INSERT OR REPLACE INTO import_files ${COLUMNS} VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ...at,
+      here.key,
+      here.environment,
+      staticListHash(here.closure, here.observed.observed),
+      observedHash(here.observed),
     );
   }
 }

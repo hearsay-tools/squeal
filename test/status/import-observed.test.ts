@@ -106,6 +106,8 @@ describe("status beside an import (018 D15)", () => {
     const store = busy();
     importResults(store, BUNDLE, { importId: "imp", fileHash: "h", now: 5 });
     connectionOf(store).run("UPDATE import_files SET closure = ?", listHash(CI_LIST));
+    // Such a row's release wrote no export row apart (row 018-79 repair R1).
+    connectionOf(store).run("DELETE FROM import_exported_files");
     expect(reasons(store)).toMatchObject([{ closure: 1, observed: 0 }]);
   });
 

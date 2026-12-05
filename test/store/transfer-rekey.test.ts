@@ -12,7 +12,7 @@ import {
   observedMetaKey,
 } from "../../src/core/keys/observed.js";
 import { recordWorktreeEnvironments } from "../../src/core/store/environments.js";
-import { importFiles } from "../../src/core/store/imports.js";
+import { exportedFiles, importFiles } from "../../src/core/store/imports.js";
 import type { KeyParts, ResultsBundle } from "../../src/core/store/transfer-bundle.js";
 import { importResults } from "../../src/core/store/transfer-import.js";
 import { rekeyingHere } from "../../src/core/store/transfer-lists.js";
@@ -183,8 +183,10 @@ describe("re-keying an import needs the exported key as proof (018 D11)", () => 
     const local = keyAt("env-here", LOCAL_LIST, PARTS);
     expect(store.results.byKey(local, 0)).toHaveLength(1);
     expect(store.results.byKey(exported, 0)).toEqual([]);
-    // Row 018-79: the import's row holds the export's key; this worktree's re-key is its own row.
-    expect(importFiles(store, "imp")).toMatchObject([{ key: exported, environment: "env-ci" }]);
+    // Row 018-79 repair R1: the import's row holds the key the results went at, as 0.1.753
+    // reads it; the export's own key is apart; this worktree's re-key is its own row too.
+    expect(importFiles(store, "imp")).toMatchObject([{ key: local, environment: "env-here" }]);
+    expect(exportedFiles(store, "imp")).toMatchObject([{ key: exported, environment: "env-ci" }]);
     expect(importRekeys(store, HERE, "imp")).toMatchObject([
       { key: local, environment: "env-here", refused: null },
     ]);
