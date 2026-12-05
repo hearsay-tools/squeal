@@ -75,6 +75,8 @@ export async function assemble(input: AssembleInput, scratch: string): Promise<C
       }
       if (input.runtime.tentative !== undefined)
         await tentative(keys, input, input.runtime.tentative);
+      if (input.runtime.deferred !== undefined)
+        await deferred(keys, store, input, input.runtime.deferred);
       await keys.trackUntracked();
       if (input.runtime.freshObserved !== undefined) {
         const report = {
@@ -219,6 +221,39 @@ async function tentative(
   for (const { path, imports } of input.closures) {
     keys.setClosure({ testFile: { project: "", path }, paths: [...imports] });
   }
+}
+
+/**
+ * Row 018-80: a dormant start's keys over each closure's stored list (a
+ * runtime-selected one tentatively, each a miss), then an import's observed
+ * entries read back with no runner, as the scheduler's `keyImportHere`
+ * reads them, settled with `hits` kept, then the walk. A tree before the row
+ * regrows the grown files only, so the runtime-selected miss stays unkeyed
+ * until the walk; no stage is read before it, so both trees end alike.
+ */
+async function deferred(
+  keys: WorktreeKeys,
+  store: Store,
+  input: AssembleInput,
+  { observed, hits }: NonNullable<NonNullable<AssembleInput["runtime"]>["deferred"]>,
+): Promise<void> {
+  for (const { path, imports } of input.closures) {
+    const stored = { testFile: { project: "", path }, paths: [...imports] };
+    if (keys.runtimeSelected?.(stored.testFile) === true) keys.keyTentatively?.(stored);
+    else keys.setClosure(stored, true);
+  }
+  await keys.trackUntracked();
+  keys.settleTentative?.(() => false);
+  store.transaction(() => store.meta.set("observed.", JSON.stringify(observed)));
+  keys.refreshObserved([""]);
+  if (typeof keys.regrowDeferred === "function") keys.regrowDeferred([""]);
+  else keys.regrowObserved();
+  await keys.trackUntracked();
+  keys.settleTentative?.((ref) => hits.includes(ref.path));
+  for (const { path, imports } of input.closures) {
+    keys.setClosure({ testFile: { project: "", path }, paths: [...imports] });
+  }
+  await keys.trackUntracked();
 }
 
 /** Worktree `id`'s keys over `root` and `store`: bootstrapped, its environment read, the runner's closures set. */

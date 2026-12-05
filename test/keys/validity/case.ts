@@ -143,6 +143,18 @@ export interface AssembleInput {
       readonly hits: readonly string[];
       readonly rejudged?: readonly string[];
     };
+    /**
+     * Row 018-80: an import into a worktree whose keying is deferred. Each
+     * closure's stored list keyed as a dormant start keys it (a
+     * runtime-selected one tentatively, every tentative key a miss), then
+     * `observed` stored by the import, read back by `regrowDeferred` (a tree
+     * before it: `regrowObserved`), settled with `hits` kept, then walked:
+     * no stage reads the keys before the walk, so both trees agree.
+     */
+    readonly deferred?: {
+      readonly observed: Readonly<Record<string, readonly string[]>>;
+      readonly hits: readonly string[];
+    };
   };
   /** Committed, `squeal.config.json` among them. */
   readonly files: Readonly<Record<string, string>>;

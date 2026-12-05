@@ -21,6 +21,7 @@ import { VITEST_RECLOSURE } from "./adapter/vitest-reclosure.js";
 import { VITEST_RESOLUTION } from "./adapter/vitest-resolution.js";
 import { CHECK_GROUPS } from "./assemble/check-groups.js";
 import { DECLARED } from "./assemble/declared.js";
+import { DEFERRED_IMPORT } from "./assemble/deferred-import.js";
 import { DESCRIBED } from "./assemble/described.js";
 import { ELSEWHERE } from "./assemble/elsewhere.js";
 import { GATE_GROUPS } from "./assemble/gate-groups.js";
@@ -91,6 +92,7 @@ export const CASES: readonly Case[] = [
   ...TEST_NEEDS,
   ...RUNTIME_FILES,
   ...TENTATIVE,
+  ...DEFERRED_IMPORT,
   ...INHERITED,
   ...REWRITTEN,
   ...ELSEWHERE,
