@@ -818,6 +818,20 @@ export interface ImportStatus {
    * before the field.
    */
   readonly node?: ImportNode;
+  /**
+   * Row 018-81: the runtime files (spec 026 D28.3) this worktree's applied
+   * runtime-file record names missing or not a regular file for the files
+   * that read `noKey`, each path once, sorted. Absent when it names none,
+   * and in payloads from before the field.
+   */
+  readonly noKeyInputs?: readonly ImportMissingInput[];
+}
+
+/** Row 018-81: one runtime file that keeps a file of an import from a key here. */
+export interface ImportMissingInput {
+  readonly path: string;
+  /** `missing` or `not a regular file` (`regularFileReason`). */
+  readonly reason: string;
 }
 
 /** Spec 018 D19: the Node of an import's results and of this worktree's daemon. */

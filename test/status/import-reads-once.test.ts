@@ -213,6 +213,7 @@ describe("status compares each test file once per read, whatever the imports (ro
     readImports(store, HERE, store.testFileKeys.list(HERE), adopted(store));
 
     // Before row 011-411: B 2 and C 3, one per import that compared its closure.
-    expect(Object.fromEntries(gets)).toEqual({ [B]: 1, [C]: 1, [D]: 1 });
+    // Row 018-81: D has no key here, which status names before any list, so its closure is not read.
+    expect(Object.fromEntries(gets)).toEqual({ [B]: 1, [C]: 1 });
   });
 });

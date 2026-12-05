@@ -50,7 +50,8 @@ export function importLines(s: StatusSnapshot): string[] {
     const reasons = REASONS.flatMap(([reason, words]) => {
       const n = i.notCurrent[reason];
       if (n === 0) return [];
-      const named = reason === "environment" ? environmentText(i) : "";
+      const named =
+        reason === "environment" ? environmentText(i) : reason === "noKey" ? missingText(i) : "";
       return [`${n} ${words}${named}`];
     });
     return [
@@ -94,6 +95,12 @@ export function importDefaultLines(s: StatusSnapshot): string[] {
 function environmentText(i: ImportStatus): string {
   const named = i.environmentDifferences;
   return named.length === 0 ? ONLY_ACCEPTED : ` (${named.join("; ")})`;
+}
+
+/** Row 018-81: after "no local key yet", the runtime files that keep the key away, or nothing. */
+function missingText(i: ImportStatus): string {
+  const named = i.noKeyInputs ?? [];
+  return named.length === 0 ? "" : ` (${named.map((m) => `${m.path} ${m.reason}`).join("; ")})`;
 }
 
 /** ` (a; b)` with at most `DEFAULT_SHOWN` differences and how many more. */

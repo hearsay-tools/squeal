@@ -30,10 +30,11 @@ import { type ImportRekeyRecord, importRekeys } from "../store/transfer-rekeys.j
 import type { ProjectName, WorktreeId } from "../types/common.js";
 import type { CheckKey, EnvironmentHash } from "../types/keys.js";
 import { importIdOf, type KnownState } from "../types/state.js";
-import type { ImportNotCurrent, ImportStatus } from "../types/status.js";
+import type { ImportMissingInput, ImportNotCurrent, ImportStatus } from "../types/status.js";
 import type { Store } from "../types/store.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
 import { blockingDifferences, type NodeGap, nodeGap } from "./import-environment.js";
+import { missingInputs } from "./import-missing.js";
 
 /*
  * Spec 018 D5: per import that has an exported file this worktree lists, how
@@ -46,6 +47,13 @@ import { blockingDifferences, type NodeGap, nodeGap } from "./import-environment
  * amended, review wave-1-2 B1). The closure lists compare less the observed
  * paths they took, so a list that differs only by them reads "observed set
  * differs" (D15); a row stored before row 018-18 compares whole lists.
+ *
+ * Row 018-81: a file with no key here reads "no local key yet" before every
+ * other unequal reason, whatever its re-key record or lists say, since no
+ * list or environment can make it current until it has a key; the text
+ * still names that reason last. Where this worktree's applied runtime files
+ * name a runtime file missing for it (spec 026 D28.3), the import names
+ * that path once (`noKeyInputs`).
  *
  * Review of 0.1.428, B1: while the running daemon's keys have not taken an
  * import's observed entries (`imports-waiting.ts`), a file of that import
@@ -91,6 +99,8 @@ interface Here {
   readonly waiting: ReadonlySet<string>;
   closure(file: ImportFileRecord): string | null;
   observed(file: ImportFileRecord): string;
+  /** Row 018-81: the runtime files the applied record names missing for the file. */
+  missing(file: ImportFileRecord): readonly ImportMissingInput[];
 }
 
 /**
@@ -140,10 +150,12 @@ export function readImportsOf(
     };
     let currentFiles = 0;
     let currentResults = 0;
+    const missing = new Map<string, ImportMissingInput>();
     for (const file of files) {
       const reason = reasonOf(file, here);
       if (reason === "current") currentFiles++;
       else notCurrent[reason]++;
+      if (reason === "noKey") for (const m of here.missing(file)) missing.set(m.path, m);
       currentResults += here.current.fromImport(testFileId(file)).get(record.id) ?? 0;
     }
     return [
@@ -156,6 +168,9 @@ export function readImportsOf(
         testFiles: files.length,
         currentFiles,
         notCurrent,
+        ...(missing.size === 0
+          ? {}
+          : { noKeyInputs: [...missing.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) }),
         ...(notCurrent.environment === 0
           ? { environmentDifferences: [] }
           : environmentOf(store, worktreeId, files)),
@@ -195,6 +210,8 @@ function ownOf(
 function reasonOf(file: ImportFileRecord, here: Here): Reason {
   const key = here.keys.get(testFileId(file));
   if (key?.key === file.key) return adoption(file, here);
+  // Row 018-81: with no key here nothing else can make it current, so the missing key is the reason.
+  if (key?.key === null || key?.key === undefined) return "noKey";
   const refused = here.rekey(file)?.refused;
   if (refused === "environment") return "environment";
   if (refused === "list" || refused === "unproven") return "closure";
@@ -205,7 +222,6 @@ function reasonOf(file: ImportFileRecord, here: Here): Reason {
   const closure = here.closure(file);
   if (closure !== null && file.closure !== "" && closure !== file.closure) return "closure";
   if (here.observed(file) !== file.observed) return "observed";
-  if (key?.key === null || key?.key === undefined) return "noKey";
   return here.waiting.has(file.importId) ? "keysPending" : "content";
 }
 
@@ -243,7 +259,9 @@ function hereOf(
   const rekeys = new Map(
     importRekeys(store, worktreeId).map((r) => [`${r.importId}\0${testFileId(r)}`, r]),
   );
+  const missing = missingInputs(store, worktreeId);
   return {
+    missing: (file) => missing.get(testFileId(file)) ?? [],
     keys: new Map(keys.map((k) => [testFileId(k.testFile), k])),
     current: folded(current, importOf),
     stored: (importId, key) =>
