@@ -5171,7 +5171,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.757";
+  if (true) return "0.1.758";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -8792,6 +8792,19 @@ var LOCKFILES2 = [
 function isInstalledLockfile(path) {
   return LOCKFILES2.some((format) => path === format.path || path.endsWith(`/${format.path}`));
 }
+
+// src/core/store/list-walks.ts
+var LIST_WALKS_TABLE = "test_file_list_walks";
+var LIST_WALKS_TABLE_SQL = `
+CREATE TABLE ${LIST_WALKS_TABLE} (
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT NOT NULL,
+  list_hash TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (project, path)
+) STRICT, WITHOUT ROWID;
+`;
 
 // src/core/store/import-edges.ts
 var CLOSURE_PATHS_TABLE = "test_file_closure_paths";

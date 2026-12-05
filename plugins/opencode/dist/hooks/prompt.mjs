@@ -13187,6 +13187,19 @@ var CAPACITY_RECHECK_MS = 2e3;
 // src/core/scheduler/pool-wait.ts
 var ASKS_AGAIN = `the daemon asks again every ${CAPACITY_RECHECK_MS / 1e3} s`;
 
+// src/core/store/list-walks.ts
+var LIST_WALKS_TABLE = "test_file_list_walks";
+var LIST_WALKS_TABLE_SQL = `
+CREATE TABLE ${LIST_WALKS_TABLE} (
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT NOT NULL,
+  list_hash TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (project, path)
+) STRICT, WITHOUT ROWID;
+`;
+
 // src/core/store/import-edges.ts
 var CLOSURE_PATHS_TABLE = "test_file_closure_paths";
 var CLOSURE_PATHS_TABLE_SQL = `
@@ -13981,7 +13994,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.757";
+  if (true) return "0.1.758";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
