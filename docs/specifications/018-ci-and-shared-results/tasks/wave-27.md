@@ -47,3 +47,19 @@ Use /worker.
 
 Contract: tentative finalization follows every attempted tentative keying, not only emitted key changes; every pin is kept or finished even when the key stays equal, and unresolved misses are dropped before any early return; no wake, no queued miss, the deferred-state check stays under the lock; no change to runtime scope, stored-closure selection or the regular-file rule. Owns `import-keying.ts`, `keying.ts`, `test/scheduler/dormant-listing-runtime.test.ts`. Done when, failing at 31b8b041ed first: a pinned hit, an import adding only the excluded runtime observation, then the runtime file deleted unkeys the file with no wake; the no-import control, a no-hit case, and the file returning or a second import leave no unfinished tentative entry; on Node 26 and 22.19; the earlier 018-80 tests and `test/keys/key-format.test.ts` pass. Then a narrow re-review of B1 and the repair delta.
 
+
+## 018-80 proof: the fresh-clone first start on the release
+
+Shape: research. Outcome: one findings file that gives, for a fresh Squawk clone at `cbeda929` with CI's export of it, the files current from the import at the first dormant start and after a restart, on 0.1.754 and on 0.1.755.
+
+Read: `research/import-shared-closure-proof.md` (the whole file: setup, steps, limits) and its probes `research/probes/import-shared-closure-proof/` (`env.sh`, `cycle.sh`, `store.mjs`, `count.mjs`), spec 018 D5 and D14, this file's 018-80 and 018-81 sections.
+
+Steps: re-run setup 2 of that proof (B deletes the two fixtures; A holds `.ai/qa/test-env.json`, a one-line placeholder) on each version, the plugin taken with `git archive` from `squeal--v0.1.754` and `squeal--v0.1.755`, and record per project `currentFiles` from `squeal status --full --json` after A's first start (until 3 equal reads) and again after a restart. Then setup 1 (no `.ai/qa/test-env.json` in A) on 0.1.755 only, and paste the `squeal status --full` import lines: the browser specs should read "no local key yet (.ai/qa/test-env.json missing)". Read the load before each step and record it.
+
+Owns: `research/import-first-start-proof.md`, `research/probes/import-first-start-proof/`. Touch nothing else.
+
+Evidence rules: the Squawk repository (`~/projects/cezar`) is evidence only: clone its objects into your `$TMPDIR` as the earlier proof did, never write there, stop or start no daemon there, run no test there. No copy of Squawk's real `test-env.json` (it holds credentials). Commit no home paths (write `~`). Delete the clone at the end.
+
+Done when: the findings file gives the table (version, setup, first start, after restart, per project and all 2,259), each finding tagged, and the 0.1.755 status lines, committed on your branch.
+
+Use /researcher.
