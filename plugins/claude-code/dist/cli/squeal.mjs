@@ -13532,10 +13532,10 @@ async function filesUnderLinks(ctx, linkedDirs, nested = new NestedRepoProbe(ctx
 async function topLinks(root, paths) {
   const probe2 = new SymlinkProbe(root);
   const links = /* @__PURE__ */ new Map();
-  const linked = await mapConcurrent(paths, (rel2) => isLinkedDir(toAbsolute(root, rel2)));
+  const linked2 = await mapConcurrent(paths, (rel2) => isLinkedDir(toAbsolute(root, rel2)));
   for (const [i3, rel2] of paths.entries()) {
     const abs = toAbsolute(root, rel2);
-    if (!linked[i3] || await probe2.linkAbove(rel2) !== null) continue;
+    if (!linked2[i3] || await probe2.linkAbove(rel2) !== null) continue;
     const target = await realpath2(abs).catch(() => null);
     if (target !== null) links.set(rel2, target);
   }
@@ -29058,7 +29058,14 @@ function hasTables2(conn) {
   );
   return found4.length === Object.keys(IMPORT_TABLES).length;
 }
+function hasExported(conn) {
+  return conn.get(
+    "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
+    "import_exported_files"
+  ) !== null;
+}
 function ensureImportTables(conn) {
+  if (!hasExported(conn)) conn.db.exec(EXPORTED_TABLE);
   if (hasTables2(conn)) return;
   for (const [name3, sql] of Object.entries(IMPORT_TABLES)) {
     if (conn.get("SELECT 1 AS found FROM sqlite_master WHERE name = ?", name3) === null) {
@@ -29095,6 +29102,11 @@ function importFiles(store, importId) {
   if (conn === null) return [];
   return conn.all("SELECT * FROM import_files WHERE import_id = ? ORDER BY project, path", importId).map(toImportFile);
 }
+function exportedFiles(store, importId) {
+  const conn = readable(store);
+  if (conn === null || !hasExported(conn)) return [];
+  return conn.all("SELECT * FROM import_exported_files WHERE import_id = ? ORDER BY project, path", importId).map(toImportFile);
+}
 function toImportFile(row2) {
   return {
     importId: String(row2.import_id),
@@ -29121,7 +29133,7 @@ function isHeader(value) {
   const source2 = h.source;
   return typeof h.squealVersion === "string" && typeof h.keyFormat === "number" && (typeof h.commit === "string" || h.commit === null) && typeof h.dirty === "boolean" && typeof h.createdAt === "number" && typeof source2 === "object" && source2 !== null && (source2.kind === "local" || source2.kind === "github");
 }
-var IMPORT_TABLES;
+var IMPORT_TABLES, EXPORTED_TABLE;
 var init_imports = __esm({
   "src/core/store/imports.ts"() {
     "use strict";
@@ -29148,6 +29160,18 @@ CREATE TABLE import_files (
 ) STRICT, WITHOUT ROWID;
 `
     };
+    EXPORTED_TABLE = `
+CREATE TABLE import_exported_files (
+  import_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT NOT NULL,
+  environment TEXT NOT NULL,
+  closure TEXT NOT NULL,
+  observed TEXT NOT NULL,
+  PRIMARY KEY (import_id, project, path)
+) STRICT, WITHOUT ROWID;
+`;
   }
 });
 
@@ -44341,8 +44365,8 @@ var init_keying = __esm({
           );
           revision = await this.reconcile({ trigger: "start", paths }, head2);
         }
-        const linked = await linkedFiles(this.options.root, listed16, this.extraFiles());
-        this.seededAtStart = [...listed16, ...linked].filter(
+        const linked2 = await linkedFiles(this.options.root, listed16, this.extraFiles());
+        this.seededAtStart = [...listed16, ...linked2].filter(
           (path) => this.cache.hashOf(path) === void 0
         );
         await this.#seed(this.seededAtStart);
@@ -45233,29 +45257,48 @@ function addStartup(store, bundle) {
   }
   return startup;
 }
-function recordFiles(store, bundle, files6, importId) {
+function recordFiles(store, bundle, files6, importId, rekeyed) {
   const conn = connectionOf(store);
   const hashes = new Map(bundle.environments.map((e) => [e.project, e.hash]));
   for (const f of files6) {
-    conn.run(
-      `INSERT OR REPLACE INTO import_files (import_id, project, path, key, environment, closure, observed)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      importId,
-      f.project,
-      f.path,
+    const exported2 = [
       f.key,
       hashes.get(f.project) ?? "",
       f.closure === null ? "" : staticListHash(f.closure.paths, f.observed.observed),
       observedHash(f.observed)
+    ];
+    const at2 = [importId, f.project, f.path];
+    conn.run(
+      `INSERT OR REPLACE INTO import_exported_files ${COLUMNS2} VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ...at2,
+      ...exported2
+    );
+    const here = rekeyed.get(testFileId(f));
+    if (here === void 0) {
+      conn.run(
+        `INSERT OR IGNORE INTO import_files ${COLUMNS2} VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ...at2,
+        ...exported2
+      );
+      continue;
+    }
+    conn.run(
+      `INSERT OR REPLACE INTO import_files ${COLUMNS2} VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ...at2,
+      here.key,
+      here.environment,
+      staticListHash(here.closure, here.observed.observed),
+      observedHash(here.observed)
     );
   }
 }
-var AT_KEYS, MAP_KEY3, METHOD;
+var AT_KEYS, MAP_KEY3, COLUMNS2, METHOD;
 var init_transfer_rows = __esm({
   "src/core/store/transfer-rows.ts"() {
     "use strict";
     init_modules();
     init_observed();
+    init_reverse_index();
     init_startup();
     init_state();
     init_codec();
@@ -45274,6 +45317,7 @@ var init_transfer_rows = __esm({
       observedDirect: observedDirectMetaKey,
       observedModules: observedModulesMetaKey
     };
+    COLUMNS2 = "(import_id, project, path, key, environment, closure, observed)";
     METHOD = "static imports plus declared inputs";
   }
 });
@@ -53176,9 +53220,9 @@ var require_CachedInputFileSystem = __commonJS({
         const lstat16 = this._lstatBackend.provide;
         this.lstat = /** @type {FileSystem["lstat"]} */
         lstat16;
-        const lstatSync20 = this._lstatBackend.provideSync;
+        const lstatSync21 = this._lstatBackend.provideSync;
         this.lstatSync = /** @type {SyncFileSystem["lstatSync"]} */
-        lstatSync20;
+        lstatSync21;
         this._statBackend = createBackend(
           duration2,
           this.fileSystem.stat,
@@ -59631,14 +59675,14 @@ var require_SyncAsyncFileSystemDecorator = __commonJS({
       this.fs = fs3;
       this.lstat = void 0;
       this.lstatSync = void 0;
-      const { lstatSync: lstatSync20 } = fs3;
-      if (lstatSync20) {
+      const { lstatSync: lstatSync21 } = fs3;
+      if (lstatSync21) {
         this.lstat = /** @type {FileSystem["lstat"]} */
         ((arg, options, callback2) => {
           let result;
           try {
             result = /** @type {SyncOrAsyncFunction | undefined} */
-            callback2 ? lstatSync20.call(fs3, arg, options) : lstatSync20.call(fs3, arg);
+            callback2 ? lstatSync21.call(fs3, arg, options) : lstatSync21.call(fs3, arg);
           } catch (err2) {
             return (callback2 || options)(
               /** @type {NodeJS.ErrnoException | null} */
@@ -59652,7 +59696,7 @@ var require_SyncAsyncFileSystemDecorator = __commonJS({
           );
         });
         this.lstatSync = /** @type {SyncFileSystem["lstatSync"]} */
-        ((arg, options) => lstatSync20.call(fs3, arg, options));
+        ((arg, options) => lstatSync21.call(fs3, arg, options));
       }
       this.stat = /** @type {FileSystem["stat"]} */
       ((arg, options, callback2) => {
@@ -72386,7 +72430,7 @@ function* importSlices(store, bundle, options, tally2) {
   for (const files6 of chunks(bundle.testFiles, IMPORT_SLICE_FILES)) {
     yield write5("an import's files", () => {
       ensureImportTables(conn);
-      recordFiles(store, bundle, files6, options.importId);
+      recordFiles(store, bundle, files6, options.importId, rekeyed);
       if (rekeying !== void 0) {
         recordRekeys(store, rekeying.worktreeId, options.importId, files6, outcomes2);
       }
@@ -72599,6 +72643,7 @@ var init_transfer_import = __esm({
 // src/core/store/transfer-kept.ts
 import { createHash as createHash51 } from "node:crypto";
 import {
+  lstatSync as lstatSync14,
   mkdirSync as mkdirSync33,
   readdirSync as readdirSync44,
   readFileSync as readFileSync80,
@@ -72612,35 +72657,58 @@ function folderOf3(store) {
   const paths = storePathsOf(store);
   return paths === null ? null : join156(paths.dir, "exports");
 }
+function linked(folder) {
+  try {
+    return lstatSync14(folder).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+function readFolderOf(store) {
+  const folder = folderOf3(store);
+  return folder === null || linked(folder) ? null : folder;
+}
 function keepExport(store, fileHash, bytes2) {
   const folder = folderOf3(store);
   if (folder === null || !HASH.test(fileHash)) return null;
+  if (linked(folder)) return `could not keep the export: ${folder} is a symbolic link`;
+  let partial = null;
   try {
     mkdirSync33(folder, { recursive: true });
+    if (linked(folder)) return `could not keep the export: ${folder} is a symbolic link`;
     const path = join156(folder, fileHash);
-    const partial = `${path}.${process.pid}.${Date.now()}.partial`;
-    writeFileSync25(partial, bytes2);
+    partial = `${path}.${process.pid}.${Date.now()}.partial`;
+    writeFileSync25(partial, bytes2, { flag: "wx" });
     renameSync14(partial, path);
+    partial = null;
     prune5(folder, fileHash);
     return null;
   } catch (error) {
     return `could not keep the export: ${error.message}`;
+  } finally {
+    if (partial !== null) rmSync34(partial, { force: true });
   }
 }
 function prune5(folder, kept6) {
-  const files6 = readdirSync44(folder).filter((name3) => HASH.test(name3)).flatMap((name3) => {
+  const files6 = readdirSync44(folder).flatMap((name3) => {
+    if (!HASH.test(name3) && !PARTIAL.test(name3)) return [];
     try {
       return [{ name: name3, at: statSync40(join156(folder, name3)).mtimeMs }];
     } catch {
       return [];
     }
-  }).sort((a, b) => b.at - a.at || (a.name < b.name ? -1 : 1));
-  for (const { name: name3 } of files6.slice(KEPT_EXPORTS)) {
+  });
+  const abandonedBefore = Date.now() - PARTIAL_AGE_MS;
+  for (const { name: name3, at: at2 } of files6) {
+    if (PARTIAL.test(name3) && at2 < abandonedBefore) rmSync34(join156(folder, name3), { force: true });
+  }
+  const exports = files6.filter(({ name: name3 }) => HASH.test(name3)).sort((a, b) => b.at - a.at || (a.name < b.name ? -1 : 1));
+  for (const { name: name3 } of exports.slice(KEPT_EXPORTS)) {
     if (name3 !== kept6) rmSync34(join156(folder, name3), { force: true });
   }
 }
 function keptExport(store, fileHash) {
-  const folder = folderOf3(store);
+  const folder = readFolderOf(store);
   if (folder === null || !HASH.test(fileHash)) return null;
   let bytes2;
   try {
@@ -72650,22 +72718,15 @@ function keptExport(store, fileHash) {
   }
   return createHash51("sha256").update(bytes2).digest("hex") === fileHash ? bytes2 : null;
 }
-function isKept(store, fileHash) {
-  const folder = folderOf3(store);
-  if (folder === null || !HASH.test(fileHash)) return false;
-  try {
-    return statSync40(join156(folder, fileHash)).isFile();
-  } catch {
-    return false;
-  }
-}
-var KEPT_EXPORTS, HASH;
+var KEPT_EXPORTS, PARTIAL_AGE_MS, HASH, PARTIAL;
 var init_transfer_kept = __esm({
   "src/core/store/transfer-kept.ts"() {
     "use strict";
     init_store2();
     KEPT_EXPORTS = 8;
+    PARTIAL_AGE_MS = 10 * 6e4;
     HASH = /^[0-9a-f]{64}$/;
+    PARTIAL = /^[0-9a-f]{64}\.\d+\.\d+\.partial$/;
   }
 });
 
@@ -90310,7 +90371,7 @@ var init_fingerprint3 = __esm({
 });
 
 // src/runners/pytest/environment/states.ts
-import { lstatSync as lstatSync14, readdirSync as readdirSync48, realpathSync as realpathSync31 } from "node:fs";
+import { lstatSync as lstatSync15, readdirSync as readdirSync48, realpathSync as realpathSync31 } from "node:fs";
 import { dirname as dirname78, join as join184, resolve as resolve45 } from "node:path";
 import { fileURLToPath as fileURLToPath22 } from "node:url";
 function environmentState(root, project) {
@@ -90379,7 +90440,7 @@ function outsideEditables(root, env) {
 }
 function buildStageEmpty(site, distInfo, dir2) {
   try {
-    if (!lstatSync14(dir2).isDirectory() || insideGitCheckout(dir2)) return false;
+    if (!lstatSync15(dir2).isDirectory() || insideGitCheckout(dir2)) return false;
     const pths = recordedPths(readOptional(join184(distInfo, "RECORD")));
     if (pths === null || !pths.every((pth) => pthAddsNoCode(site, pth))) return false;
     return codeFree(dir2);
@@ -90389,7 +90450,7 @@ function buildStageEmpty(site, distInfo, dir2) {
 }
 function insideGitCheckout(dir2) {
   for (let at2 = dir2; ; at2 = dirname78(at2)) {
-    if (lstatSync14(join184(at2, ".git"), { throwIfNoEntry: false }) !== void 0) return true;
+    if (lstatSync15(join184(at2, ".git"), { throwIfNoEntry: false }) !== void 0) return true;
     if (dirname78(at2) === at2) return false;
   }
 }
@@ -90403,7 +90464,7 @@ function pthAddsNoCode(site, pth) {
   for (const raw of text4.split(/\r?\n/)) {
     const line = raw.trimEnd();
     if (line === "" || line.startsWith("#")) continue;
-    const adds = /^import[ \t]/.test(line) ? emptyFinder(site, line) : lstatSync14(resolve45(site, line)).isDirectory() && codeFree(realOr2(resolve45(site, line)));
+    const adds = /^import[ \t]/.test(line) ? emptyFinder(site, line) : lstatSync15(resolve45(site, line)).isDirectory() && codeFree(realOr2(resolve45(site, line)));
     if (!adds) return false;
   }
   return true;
@@ -102167,7 +102228,8 @@ var init_rekey_here = __esm({
        * imports of it among `imports`: when this worktree re-keyed one of them
        * in its present environments, its files whose list moved since are
        * re-keyed; else, when its export is kept, it is imported from there for
-       * this worktree. False: neither, so the reader fetches it.
+       * this worktree. False: neither, so the reader fetches it; also when this
+       * worktree's own import has no whole kept export (review 0.1.754 B2).
        */
       async fromHeld(commit, imports2) {
         const { store, worktreeId } = this.o;
@@ -102182,8 +102244,11 @@ var init_rekey_here = __esm({
         const own2 = held4.find(
           (i3) => mine.has(i3.id) && (i3.id === importIdHere(store, worktreeId, i3.fileHash) || i3.id === i3.fileHash.slice(0, 16))
         );
-        if (own2 !== void 0) {
-          if (!isKept(store, own2.fileHash)) return true;
+        if (own2 !== void 0 && keptExport(store, own2.fileHash) === null) {
+          this.o.log(
+            `CI results: the export at ${commit.slice(0, 8)} is not kept whole any more; fetching it again`
+          );
+        } else if (own2 !== void 0) {
           this.took(own2.id, own2.fileHash, commit, await this.o.blobsAt(commit));
           for (const row2 of importRekeys(store, worktreeId, own2.id)) {
             this.#changed.set(testFileId(row2), { project: row2.project, path: row2.path });
@@ -102191,6 +102256,7 @@ var init_rekey_here = __esm({
           return true;
         }
         for (const record2 of held4) {
+          if (record2.fileHash === own2?.fileHash) continue;
           const bytes2 = keptExport(store, record2.fileHash);
           const bundle = bytes2 === null ? null : decodeBundle(bytes2);
           if (bundle === null || typeof bundle === "string") continue;
@@ -102236,7 +102302,11 @@ var init_rekey_here = __esm({
         const bytes2 = keptExport(store, current2.fileHash);
         const bundle = bytes2 === null ? null : decodeBundle(bytes2);
         if (bundle === null || typeof bundle === "string") {
-          this.o.log(`CI results: the export at ${current2.commit.slice(0, 8)} is not kept any more`);
+          this.o.log(
+            `CI results: the export at ${current2.commit.slice(0, 8)} is not kept whole any more; fetching it again`
+          );
+          this.moved();
+          this.o.lost();
           return;
         }
         const testFiles3 = bundle.testFiles.filter((f) => due.has(testFileId(f)));
@@ -102312,6 +102382,11 @@ var init_reader = __esm({
           ...o.closure === void 0 ? {} : { closure: o.closure },
           log: o.log,
           imported: o.imported,
+          lost: () => {
+            this.#refetch = true;
+            this.#wantPass = true;
+            this.#again = true;
+          },
           blobsAt: (commit) => this.#live((signal4) => blobsAt2(o.root, commit, signal4)),
           importInto: (bundle, fileHash, importId, rekeying) => this.#import(bundle, fileHash, importId, rekeying)
         });
@@ -102323,6 +102398,8 @@ var init_reader = __esm({
       #again = false;
       /** Whether a pass is asked for: a nudge; a changed list asks only for its re-key. */
       #wantPass = false;
+      /** Review 0.1.754 B2: the held import's kept export went; the next pass fetches the start point's again. */
+      #refetch = false;
       /** Row 018-79: this worktree's own re-key of the held import. */
       #rekey;
       /** Row 018-28: the remote's advertised default branch, or the `HEAD` at which asking found none. */
@@ -102413,7 +102490,9 @@ var init_reader = __esm({
         if (start2 === null) return;
         const key3 = `${prefix} ${start2}`;
         const again3 = this.#looks.takeDue(key3);
-        if (key3 === this.#start && !again3) return;
+        const refetch = this.#refetch;
+        this.#refetch = false;
+        if (key3 === this.#start && !again3 && !refetch) return;
         if (key3 !== this.#start) {
           this.#looks.stop();
           this.#rekey.moved();
@@ -107379,7 +107458,8 @@ function readImportsOf(store, worktreeId, keys, counts) {
   if (imports2.length === 0) return [];
   const here = hereOf(store, worktreeId, keys, counts());
   return imports2.flatMap((record2) => {
-    const files6 = importFiles(store, record2.id).filter((f) => here.keys.has(testFileId(f))).map((f) => ownOf(f, here));
+    const exported2 = new Map(exportedFiles(store, record2.id).map((f) => [testFileId(f), f]));
+    const files6 = importFiles(store, record2.id).filter((f) => here.keys.has(testFileId(f))).map((f) => ownOf(f, exported2.get(testFileId(f)), here));
     if (files6.length === 0) return [];
     const notCurrent = {
       sameKeyKept: 0,
@@ -107414,15 +107494,20 @@ function readImportsOf(store, worktreeId, keys, counts) {
     ];
   });
 }
-function ownOf(file, here) {
-  const own2 = here.rekey(file);
-  if (own2?.key === null || own2?.key === void 0) return file;
+function ownOf(stored4, exported2, here) {
+  const own2 = here.rekey(stored4);
+  if (own2?.key === null || own2?.key === void 0) {
+    if (exported2 === void 0 || here.keys.get(testFileId(stored4))?.key === stored4.key) {
+      return stored4;
+    }
+    return exported2;
+  }
   return {
-    ...file,
+    ...stored4,
     key: own2.key,
-    environment: own2.environment ?? file.environment,
-    closure: own2.closure ?? file.closure,
-    observed: own2.observed ?? file.observed
+    environment: own2.environment ?? stored4.environment,
+    closure: own2.closure ?? stored4.closure,
+    observed: own2.observed ?? stored4.observed
   };
 }
 function reasonOf4(file, here) {
@@ -136504,7 +136589,7 @@ import { isAbsolute as isAbsolute34, join as join221, normalize as normalize11 }
 init_git();
 import {
   existsSync as existsSync79,
-  lstatSync as lstatSync15,
+  lstatSync as lstatSync16,
   readFileSync as readFileSync94,
   readlinkSync as readlinkSync8,
   realpathSync as realpathSync39,
@@ -136629,7 +136714,7 @@ function resolved(root, path) {
   try {
     return realpathSync39(absolute);
   } catch {
-    const link2 = lstatSync15(absolute, { throwIfNoEntry: false });
+    const link2 = lstatSync16(absolute, { throwIfNoEntry: false });
     if (link2?.isSymbolicLink() !== true)
       return join212(realpathSync39(dirname86(absolute)), basename43(absolute));
     return join212(realpathSync39(dirname86(absolute)), readlinkSync8(absolute));
@@ -144138,7 +144223,7 @@ init_compare();
 init_reverse_index();
 
 // src/core/proof/own-home.ts
-import { constants as constants17, copyFileSync as copyFileSync5, lstatSync as lstatSync16, mkdirSync as mkdirSync38, readdirSync as readdirSync53 } from "node:fs";
+import { constants as constants17, copyFileSync as copyFileSync5, lstatSync as lstatSync17, mkdirSync as mkdirSync38, readdirSync as readdirSync53 } from "node:fs";
 import { isAbsolute as isAbsolute36, join as join229, relative as relative41, resolve as resolve54, sep as sep44 } from "node:path";
 var OutOfBudget = class extends Error {
   constructor() {
@@ -144168,7 +144253,7 @@ function linkIn(home, path, hidden, deadline) {
   const parts3 = path === "" ? [] : path.split("/");
   for (let at2 = 1; at2 < parts3.length; at2++) {
     const above = parts3.slice(0, at2).join("/");
-    const stats = lstatSync16(join229(home, above), { throwIfNoEntry: false });
+    const stats = lstatSync17(join229(home, above), { throwIfNoEntry: false });
     if (stats === void 0) return void 0;
     if (stats.isSymbolicLink() || !stats.isDirectory()) return above;
   }
@@ -144177,7 +144262,7 @@ function linkIn(home, path, hidden, deadline) {
 }
 function linkBelow(home, path, hidden, deadline) {
   if (hidden.some((h) => within2(path, h)) || over(deadline)) return null;
-  const stats = lstatSync16(join229(home, path), { throwIfNoEntry: false });
+  const stats = lstatSync17(join229(home, path), { throwIfNoEntry: false });
   if (stats === void 0) return void 0;
   if (stats.isSymbolicLink()) return path;
   if (!stats.isDirectory()) return null;
@@ -144195,7 +144280,7 @@ function ownHome(home, hidden, keep, into, deadline) {
     const parts3 = path === "" ? [] : path.split("/");
     for (let at2 = 1; at2 < parts3.length; at2++) {
       const above = parts3.slice(0, at2).join("/");
-      const stats = lstatSync16(join229(home, above));
+      const stats = lstatSync17(join229(home, above));
       if (stats.isSymbolicLink() || !stats.isDirectory())
         throw new Error(`~/${above} is not a folder; the kept ~/${path} is not copied`);
       mkdirSync38(join229(into, above), { recursive: true });
@@ -144207,7 +144292,7 @@ function copyTree(home, into, path, hidden, deadline) {
   if (hidden.some((h) => within2(path, h))) return;
   if (over(deadline)) throw new OutOfBudget();
   const from = join229(home, path);
-  const stats = lstatSync16(from);
+  const stats = lstatSync17(from);
   if (stats.isSymbolicLink()) throw new Error(`~/${path} is a link; a kept path must hold none`);
   if (stats.isDirectory()) {
     if (path !== "") mkdirSync38(join229(into, path), { recursive: true });
@@ -146694,8 +146779,8 @@ async function locate3(args2, io, deadline) {
     return `${both} is given with --with and --source: it is test code or product code, not both`;
   const conditions = conditionsOf(args2, cwd, root, (io.env ?? process.env).HOME, deadline);
   if (typeof conditions === "string") return conditions;
-  const linked = await linkedWithout(root, [base, head2], conditions);
-  if (linked !== null) return linked;
+  const linked2 = await linkedWithout(root, [base, head2], conditions);
+  if (linked2 !== null) return linked2;
   return {
     root,
     cwd,
@@ -147038,7 +147123,7 @@ import { execFileSync as execFileSync6 } from "node:child_process";
 import {
   chmodSync as chmodSync6,
   existsSync as existsSync96,
-  lstatSync as lstatSync17,
+  lstatSync as lstatSync18,
   mkdirSync as mkdirSync39,
   mkdtempSync as mkdtempSync15,
   rmSync as rmSync47,
@@ -147104,7 +147189,7 @@ function removeHidden(tree, path) {
   let folder = tree;
   for (const part2 of parts3) {
     folder = join235(folder, part2);
-    const stats = lstatSync17(folder, { throwIfNoEntry: false });
+    const stats = lstatSync18(folder, { throwIfNoEntry: false });
     if (stats === void 0) return;
     if (stats.isSymbolicLink() || !stats.isDirectory())
       throw new CheckoutFailed(
@@ -147692,7 +147777,7 @@ import { isAbsolute as isAbsolute38, join as join239 } from "node:path";
 
 // src/core/ps/reads.ts
 init_slot();
-import { lstatSync as lstatSync18, readdirSync as readdirSync54 } from "node:fs";
+import { lstatSync as lstatSync19, readdirSync as readdirSync54 } from "node:fs";
 import { join as join238 } from "node:path";
 var NODE_COMMS = /* @__PURE__ */ new Set(["node-MainThread", "MainThread", "node"]);
 function names8(dir2) {
@@ -147704,7 +147789,7 @@ function names8(dir2) {
 }
 function lstatOrNull2(path) {
   try {
-    return lstatSync18(path);
+    return lstatSync19(path);
   } catch {
     return null;
   }
@@ -148318,13 +148403,13 @@ function noLockBound(d) {
 }
 function rootGone(root) {
   if (!existsSync98(root)) return `its root ${root} is missing`;
-  let linked;
+  let linked2;
   try {
-    linked = linkedWorktreeDir(root);
+    linked2 = linkedWorktreeDir(root);
   } catch {
     return null;
   }
-  return linked !== null && !existsSync98(linked) ? `the gitdir ${linked} its .git names is missing` : null;
+  return linked2 !== null && !existsSync98(linked2) ? `the gitdir ${linked2} its .git names is missing` : null;
 }
 function bundleOf2(script2) {
   const at2 = script2.lastIndexOf("/dist/");
@@ -152048,7 +152133,7 @@ init_json();
 init_open();
 init_paths();
 init_paths5();
-import { existsSync as existsSync103, lstatSync as lstatSync19, readdirSync as readdirSync55, readFileSync as readFileSync106, rmSync as rmSync48 } from "node:fs";
+import { existsSync as existsSync103, lstatSync as lstatSync20, readdirSync as readdirSync55, readFileSync as readFileSync106, rmSync as rmSync48 } from "node:fs";
 import { basename as basename48, dirname as dirname94, join as join245 } from "node:path";
 import { setTimeout as sleep32 } from "node:timers/promises";
 var STOP_WAIT_MS = 5e3;
@@ -152259,7 +152344,7 @@ function isPrivate(dir2, uid) {
 }
 function isOwnDir(path, uid, prefix) {
   if (!path.startsWith(prefix)) return false;
-  const stat11 = lstatSync19(path, { throwIfNoEntry: false });
+  const stat11 = lstatSync20(path, { throwIfNoEntry: false });
   return stat11?.isDirectory() === true && stat11.uid === uid;
 }
 function entries2(dir2) {
