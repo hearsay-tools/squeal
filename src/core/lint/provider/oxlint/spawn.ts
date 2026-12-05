@@ -5,6 +5,13 @@ import { spawn } from "node:child_process";
  * process group. On the guard, and after every exit, the whole group gets
  * SIGKILL: a kill of oxlint's pid alone leaves tsgolint, or a process a
  * plugin started, running (`research/oxlint-provider.md` Q3, Faults).
+ *
+ * Row 017-41 (gh-140, "Finished-first"): the guard is a timer on the
+ * daemon's thread. When that thread stalls past it, the timer runs before
+ * the child's exit is read, though the child ended in time. So a fired
+ * guard first lets one poll phase run (`setImmediate`), which reads an exit
+ * already in; a child that ended is not timed out, and `close` settles it
+ * with its whole output (`research/issue-140-diagnosis.md` Q2, Q5).
  */
 
 export interface GroupRun {
@@ -13,7 +20,7 @@ export interface GroupRun {
   readonly signal: NodeJS.Signals | null;
   readonly stdout: string;
   readonly stderr: string;
-  /** The guard ended it. */
+  /** The guard ended it: the child had not exited when the guard was read. */
   readonly timedOut: boolean;
   /** Why it never started, as `spawn` said; `null` when it ran. */
   readonly error: string | null;
@@ -45,15 +52,21 @@ export function runInGroup(
     child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
     child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
     let timedOut = false;
+    let settled = false;
     let error: string | null = null;
     const timer = setTimeout(() => {
-      timedOut = true;
-      killGroup(pid);
+      setImmediate(() => {
+        if (settled) return;
+        timedOut = child.exitCode === null && child.signalCode === null;
+        // Ended: what is left of its group (a process holding a pipe) goes, so `close` comes.
+        killGroup(pid);
+      });
     }, options.guardMs);
     const abort = () => killGroup(pid);
     options.signal?.addEventListener("abort", abort, { once: true });
     if (options.signal?.aborted === true) abort();
     const settle = (code: number | null, signal: NodeJS.Signals | null) => {
+      settled = true;
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", abort);
       killGroup(pid);
