@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { machinesPath } from "../../src/core/runner-host/remote/machines-store.js";
 import {
@@ -6,7 +7,7 @@ import {
 } from "../../src/core/runner-host/remote/settings.js";
 import { runShell } from "../e2e/shell.js";
 import { runNode } from "./bundle-helpers.js";
-import { testUserDirs } from "./user-dirs.js";
+import { testRuntimeDir, testUserDirs } from "./user-dirs.js";
 
 /*
  * Review 0.1.658 B5: the helpers that start the shipped CLI with the real
@@ -42,5 +43,16 @@ describe("test helpers never hand a CLI the user's remote files (review 0.1.658 
   it("an env that names its own directories keeps them", async () => {
     const run = await runNode(["-e", PRINT], "", { XDG_CONFIG_HOME: "/c", XDG_STATE_HOME: "/s" });
     expect(JSON.parse(run.stdout)).toEqual({ c: "/c", s: "/s" });
+  });
+});
+
+describe("hook bundles a test runs never use the real /tmp/squeal-<uid>", () => {
+  const RUNTIME = "console.log(process.env.XDG_RUNTIME_DIR ?? '')";
+
+  it("runNode gives a private XDG_RUNTIME_DIR, mode 0700, unless env names its own", async () => {
+    expect((await runNode(["-e", RUNTIME], "")).stdout.trim()).toBe(testRuntimeDir());
+    expect(statSync(testRuntimeDir()).mode & 0o777).toBe(0o700);
+    const own = await runNode(["-e", RUNTIME], "", { XDG_RUNTIME_DIR: "/r" });
+    expect(own.stdout.trim()).toBe("/r");
   });
 });
