@@ -9,6 +9,8 @@ import { RunnerGate } from "../../src/core/scheduler/runner-gate.js";
 import type { CheckGroup } from "../../src/core/types/check-groups.js";
 import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
 import type { RunnerAdapter } from "../../src/core/types/runner.js";
+import type { Store as CatchUpSideStore } from "../../src/core/types/store.js";
+import { git } from "../hash/git-repo.js";
 import {
   type CatchUpFile,
   type CatchUpRepo,
@@ -55,8 +57,11 @@ function counted(runner: CatchUpRunner, counts: Map<string, number>): RunnerAdap
   }) as RunnerAdapter;
 }
 
-/** A remote's dormancy as `remote/dormant.ts` gives it, its wakes counted. */
-function fakeDormancy() {
+/**
+ * A remote's dormancy as `remote/dormant.ts` gives it, its wakes counted.
+ * `unbound`: a stack whose wake finds no pool free stays dormant (D21.3).
+ */
+function fakeDormancy(unbound = false) {
   let woken = false;
   let wakes = 0;
   return {
@@ -64,9 +69,10 @@ function fakeDormancy() {
       dormant: () => !woken,
       wake: () => {
         if (woken) return;
-        woken = true;
         wakes++;
+        if (!unbound) woken = true;
       },
+      why: () => (unbound && !woken ? "no pool free" : null),
     },
     wakes: () => wakes,
   };
@@ -79,6 +85,8 @@ interface SideOptions {
   readonly repo?: CatchUpRepo;
   /** `false`: no remote lane, as a daemon that keyed the worktree before. Default `true`. */
   readonly dormant?: boolean;
+  /** A wake binds no pool, so the remote stays dormant and the start unwoken. */
+  readonly unbound?: boolean;
 }
 
 async function dormantSide(options: SideOptions = {}) {
@@ -89,7 +97,7 @@ async function dormantSide(options: SideOptions = {}) {
     ...groupPolicy({ checks: options.checks ?? [UNIT] }),
   };
   const gate = new RunnerGate(() => policy);
-  const remote = fakeDormancy();
+  const remote = fakeDormancy(options.unbound);
   if (options.dormant !== false) gate.attachRemote(remote);
   const counts = new Map<string, number>();
   const runner = new CatchUpRunner(FILES);
@@ -102,7 +110,7 @@ async function dormantSide(options: SideOptions = {}) {
   });
   await side.scheduler.start();
   await side.rest();
-  return { side, counts, remote, policy, gate, repo };
+  return { side, counts, remote, policy, gate, repo, runner };
 }
 
 const calls = (counts: Map<string, number>) => Object.fromEntries(counts);
@@ -240,5 +248,78 @@ describe("held failures at a dormant start (spec 026 D14.3)", { timeout: 60_000 
     const { side, remote } = await dormantSide({ repo });
     await side.rest();
     expect(remote.wakes()).toBe(1);
+  });
+});
+
+/*
+ * Row 011-491 (gh-353 S7, `research/issue-353-recurrence.md`): 011 C4 hands
+ * a predecessor's queued work over "whatever the policy". A daemon killed
+ * with files queued, then a dormant start that stops unwoken, then one that
+ * wakes: the files run. Before the row, the dormant start rewrote every row
+ * with no key and so no pending phase, the second start found nothing owed
+ * and stayed dormant, and its wake would have handed over nothing.
+ */
+describe("a killed daemon's queued files through dormant starts (row 011-491)", {
+  timeout: 60_000,
+}, () => {
+  /**
+   * A worktree an earlier daemon ran in full; a commit then moved every
+   * key, and that daemon's rows are as a kill leaves them: `pending`.
+   */
+  async function keyedThen(pending: (path: string) => "queued" | "running" | null) {
+    const first = await dormantSide({ dormant: false });
+    await first.side.scheduler.requestFullSuite();
+    await expect
+      .poll(() => first.side.current(A) && first.side.current(B), { timeout: 20_000 })
+      .toBe(true);
+    await first.side.rest();
+    await first.side.scheduler.close();
+    first.side.touch("src/core.ts", "src/other.ts");
+    git(first.repo.main, ["commit", "-qam", "both sources"]);
+    const { store, worktreeId } = first.side;
+    const rows = store.testFileKeys.list(worktreeId);
+    expect(rows.map((row) => row.key === null)).toEqual([false, false]);
+    store.testFileKeys.upsertMany(
+      rows.map((row) => ({ ...row, pending: pending(row.testFile.path) })),
+    );
+    return { repo: first.repo, store, worktreeId };
+  }
+
+  const pendingOf = (store: CatchUpSideStore, worktreeId: string) =>
+    Object.fromEntries(
+      store.testFileKeys.list(worktreeId).map((row) => [row.testFile.path, row.pending]),
+    );
+
+  it("keeps them owed through an unwoken dormant start, and the wake runs them", async () => {
+    const { repo, store, worktreeId } = await keyedThen((path) =>
+      path === A ? "running" : "queued",
+    );
+    const unwoken = await dormantSide({ repo, unbound: true });
+    expect(unwoken.remote.wakes(), "the owed work asks a wake").toBe(1);
+    expect(unwoken.gate.remoteDormant(), "no pool bound: still dormant").toBe(true);
+    expect(calls(unwoken.counts), "no runner call").toEqual({});
+    await unwoken.side.scheduler.close();
+    // A `running` row is a claim on its key (001-205): kept only as owed, never as running.
+    expect(pendingOf(store, worktreeId)).toEqual({ [A]: "queued", [B]: "queued" });
+
+    const { side, remote, runner } = await dormantSide({ repo });
+    await side.rest();
+    expect(remote.wakes(), "the handed-over files wake it at start").toBe(1);
+    await expect.poll(() => side.current(A) && side.current(B), { timeout: 20_000 }).toBe(true);
+    const ran = runner.runs.flatMap((run) => run.files.map((file) => file.path));
+    expect(
+      new Set(ran),
+      "the predecessor's queue ran at the moved keys, under lookup-only",
+    ).toEqual(new Set([A, B]));
+  });
+
+  it("a clean stop with nothing queued still starts dormant after a dormant start", async () => {
+    const { repo } = await keyedThen(() => null);
+    const unwoken = await dormantSide({ repo, unbound: true });
+    expect(unwoken.remote.wakes()).toBe(0);
+    await unwoken.side.scheduler.close();
+    const { counts, remote } = await dormantSide({ repo });
+    expect(remote.wakes()).toBe(0);
+    expect(calls(counts)).toEqual({});
   });
 });

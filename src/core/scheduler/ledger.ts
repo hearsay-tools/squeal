@@ -176,6 +176,13 @@ export class Ledger {
   readonly setups = new SetupFailures();
 
   readonly #dirty = new Set<string>();
+  /**
+   * Row 011-491 (011 C4, task 011-33): rows a predecessor left `queued` or
+   * `running`, by `testFileId`, written as it left them (`running` as
+   * `queued`: no claim, 001-205) while no baseline has handed them over,
+   * so a start that keys nothing still owes them (`keepPredecessorRows`).
+   */
+  readonly #predecessorRows = new Map<string, TestFileKeyRecord>();
   readonly #removed: TestFileRef[] = [];
   #applied: Applied[] = [];
   /** Each `markUnknown` since the last commit, with the run behind it (row 011-108). */
@@ -294,8 +301,27 @@ export class Ledger {
     return file;
   }
 
+  /**
+   * Row 011-491: keeps each of `rows` a predecessor left pending as its
+   * commits' row, through any number of starts that key nothing, until
+   * `releasePredecessorRows`.
+   */
+  keepPredecessorRows(rows: readonly TestFileKeyRecord[]): void {
+    for (const row of rows) {
+      if (row.pending === null) continue;
+      this.#predecessorRows.set(testFileId(row.testFile), { ...row, pending: "queued" });
+    }
+  }
+
+  /** Row 011-491: the baseline handed the kept rows over; the next commit writes each file's own. */
+  releasePredecessorRows(): void {
+    for (const id of this.#predecessorRows.keys()) this.#dirty.add(id);
+    this.#predecessorRows.clear();
+  }
+
   /** Forgets a test file that no longer exists and retires its checks. */
   removeFile(file: FileState): void {
+    this.#predecessorRows.delete(file.id);
     this.context.keys.removeTestFile(file.ref);
     this.queue.remove(file.ref);
     this.files.delete(file.id);
@@ -779,6 +805,11 @@ export class Ledger {
     for (const id of drained.dirty) {
       const file = this.files.get(id);
       if (!file) continue;
+      const kept = this.#predecessorRows.get(id);
+      if (kept !== undefined) {
+        rows.push(kept);
+        continue;
+      }
       // An unkeyed file keeps its row with a null key: status counts it as unknown (B1).
       const pending = file.key === null ? null : file.phase;
       rows.push({ worktreeId, testFile: file.ref, key: file.key, revision, pending });

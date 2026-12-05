@@ -244,6 +244,7 @@ export async function baseline(
   // Only a predecessor's queued work runs, unless the start resumes a rest (011-33, 011-91).
   const holds = lookupOnly && !resumesRest;
   const handed = handover(context, ledger, previousKeys, open);
+  ledger.releasePredecessorRows();
   // What no runner saw change is its revision's edit here, catch-up from 10 keyed paths (011-22).
   const changed = new Set([
     ...unseen.flatMap((paths) => [...paths]),
@@ -337,12 +338,15 @@ async function reachOf(
  * which files read a path; with no environment read, no file has a key, so
  * each is unknown, never current by a key from before the start. The
  * `baseline` runs at the first explicit request (D1.4), and takes the
- * files a heal left held then.
+ * files a heal left held then. The rows a predecessor left pending stay as
+ * they were until that baseline hands them over (011 C4, row 011-491).
  */
 export function deferredStart(context: SchedulerContext, ledger: Ledger): void {
   const { store, keys, worktreeId } = context;
   const known = knownChecks(context, ledger);
-  for (const row of store.testFileKeys.list(worktreeId)) {
+  const rows = store.testFileKeys.list(worktreeId);
+  ledger.keepPredecessorRows(rows);
+  for (const row of rows) {
     const file = ledger.addFile(row.testFile);
     restore(file, known.get(file.id));
     const record = store.testFiles.get(row.testFile);
