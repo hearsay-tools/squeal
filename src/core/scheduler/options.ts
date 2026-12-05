@@ -6,7 +6,7 @@ import type { BusyWaits } from "../store/busy.js";
 import type { GroupSlotScope } from "../types/capacity.js";
 import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
 import type { DormantListingCall } from "../types/dormant-listing.js";
-import type { CheckKey } from "../types/keys.js";
+import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
 import type { FileChange } from "../types/revision.js";
 import type { RunnerAdapter } from "../types/runner.js";
@@ -106,6 +106,12 @@ export interface SchedulerOptions {
    * apply from the next tier; `baseline.onStart` only at the next start.
    */
   readonly reloadPolicy?: (changes: readonly FileChange[]) => Policy | null;
+  /**
+   * Row 018-79: test files whose assembled closure list changed, as the
+   * key index takes it, so the shared reader re-keys an import of them over
+   * the new list. Called inside keying: the callee only takes note.
+   */
+  readonly onListsChanged?: (testFiles: readonly TestFileRef[]) => void;
   /**
    * Errors of background work: tiers, the runner part of a revision,
    * persisting notes. Errors storing a revision reject `handleBatch`.

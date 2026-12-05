@@ -20,6 +20,7 @@ import { recordWorktreeEnvironments } from "../../src/core/store/environments.js
 import { isStoreOpenFailure, openStore } from "../../src/core/store/open.js";
 import type { ResultsBundle } from "../../src/core/store/transfer-bundle.js";
 import { importResults } from "../../src/core/store/transfer-import.js";
+import { rekeyingHere } from "../../src/core/store/transfer-rekey.js";
 import type { AbsolutePath, RelativePath } from "../../src/core/types/common.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
@@ -348,7 +349,8 @@ describe("an import re-keyed over a store that holds tool artifacts (row 011-484
       importId: "imp",
       fileHash: "h",
       now: 10,
-      rekeying: { worktreeId: "here", blobs: BLOBS },
+      // Row 018-79: `squeal import` with no daemon keys over the stored list (`storedClosure`).
+      rekeying: rekeyingHere(store, "here", BLOBS, []),
     });
     expect(result).toMatchObject({ results: 1, rekeyed: 1 });
     expect(store.results.byKey(keyAt("env-here", list), 0)).toHaveLength(1);
@@ -414,7 +416,8 @@ describe("an import re-keyed over a store that holds tool artifacts (row 011-484
       importId: "imp-b1",
       fileHash: "h2",
       now: 10,
-      rekeying: { worktreeId: "here", blobs: BLOBS },
+      // Row 018-79: `squeal import` with no daemon keys over the stored list (`storedClosure`).
+      rekeying: rekeyingHere(store, "here", BLOBS, []),
     });
     expect(result).toMatchObject({ results: 1, rekeyed: 1 });
     expect(store.results.byKey(keyAt("env-here", list), 0)).toHaveLength(1);

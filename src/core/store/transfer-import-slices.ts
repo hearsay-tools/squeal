@@ -10,7 +10,14 @@ import { putEnvironments } from "./environments.js";
 import { ensureImportTables } from "./imports.js";
 import { connectionOf } from "./store.js";
 import type { ExportedResult, ResultsBundle } from "./transfer-bundle.js";
-import { type Rekeyed, type Rekeying, rekeyFiles } from "./transfer-rekey.js";
+import {
+  type Rekeyed,
+  type Rekeying,
+  type RekeyOutcome,
+  rekeyedOf,
+  rekeyFiles,
+} from "./transfer-rekey.js";
+import { recordRekeys } from "./transfer-rekeys.js";
 import {
   addClosures,
   addObserved,
@@ -70,7 +77,8 @@ export const emptyTally = (): ImportTally => ({
 /**
  * Spec 018 D3 as slices (021 D3), in the order one transaction wrote them:
  * closure lists and observed entries where the store has none; the
- * re-keying (D11), read once they committed; each file's row; the results,
+ * re-keying (D11), read once they committed; each file's row, the export's
+ * key, and this worktree's re-key of it (row 018-79); the results,
  * the ones at one key in one slice, which tests whether the store holds
  * results there; last the environments and the import's own record. A
  * daemon reads an import as held by that record (`listImports`), so one
@@ -112,15 +120,19 @@ export function* importSlices(
   }
   // Reads the lists as the store holds them now, the import's own among them.
   const { rekeying } = options;
-  const rekeyed =
+  const outcomes =
     rekeying === undefined
-      ? new Map<string, Rekeyed>()
+      ? new Map<string, RekeyOutcome>()
       : conn.read(() => rekeyFiles(store, bundle, rekeying));
+  const rekeyed: ReadonlyMap<string, Rekeyed> = rekeyedOf(outcomes);
   tally.rekeyed = rekeyed.size;
   for (const files of chunks(bundle.testFiles, IMPORT_SLICE_FILES)) {
     yield write("an import's files", () => {
       ensureImportTables(conn);
-      recordFiles(store, bundle, files, options.importId, rekeyed);
+      recordFiles(store, bundle, files, options.importId);
+      if (rekeying !== undefined) {
+        recordRekeys(store, rekeying.worktreeId, options.importId, files, outcomes);
+      }
     });
   }
   for (const group of resultSlices(bundle, rekeyed)) {

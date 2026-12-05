@@ -1,8 +1,10 @@
 import { expect } from "vitest";
 import { KEY_FORMAT_VERSION } from "../../src/core/keys/key-format.js";
 import { ImportsSeen } from "../../src/core/shared/imports-seen.js";
+import type { SharedReader, SharedReaderOptions } from "../../src/core/shared/reader.js";
 import { exportResults } from "../../src/core/store/transfer.js";
 import { encodeBundle, type ResultsBundle } from "../../src/core/store/transfer-bundle.js";
+import type { Policy } from "../../src/core/types/policy.js";
 import { claimRepo, type FakeRunner, type Side, side } from "../scheduler/claims-fixture.js";
 import { publish, readerOf } from "./reader-kit.js";
 import type { Scratch } from "./remote.js";
@@ -95,12 +97,23 @@ export async function publishedRun(
 
 /**
  * A lookup-only daemon of the worktree at `root`, in `environment` when
- * given, started and at its quiet point, and a reader of it, made anew at each call as a
- * restart makes one. `retry` is the daemon's retry request, which the
- * reader's callback makes.
+ * given, under `policy` beside lookup-only, started and at its quiet point,
+ * and a reader of it, made anew at each call as a restart makes one, wired
+ * as `daemon.ts` wires it: the key index's lists for the re-key, and each
+ * changed list told to it (row 018-79). `retry` is the daemon's retry
+ * request, which the reader's callback makes.
  */
-export async function daemonOf(root: string, environment?: Environment) {
-  const d = side(root, { count: COUNT, policy: LOOKUP_ONLY });
+export async function daemonOf(
+  root: string,
+  environment?: Environment,
+  policy: Partial<Policy> = {},
+) {
+  let told: SharedReader | null = null;
+  const d = side(root, {
+    count: COUNT,
+    policy: { ...LOOKUP_ONLY, ...policy },
+    onListsChanged: (refs) => told?.listsChanged(refs),
+  });
   if (environment !== undefined) d.runner.environment = environment;
   const seen = new ImportsSeen(d.store);
   const retry = async () => {
@@ -109,6 +122,18 @@ export async function daemonOf(root: string, environment?: Environment) {
   };
   await d.scheduler.start();
   await d.quiet();
-  const reader = () => readerOf(root, { store: d.store, imported: () => void retry() });
+  const reader = (options: Partial<SharedReaderOptions> = {}) => {
+    const made = readerOf(root, {
+      store: d.store,
+      imported: () => void retry(),
+      closure: (ref) => d.scheduler.keyIndex()?.closure(ref)?.paths,
+      // The scheduler's clock, as the daemon's: an import's record time is its results', which
+      // the scheduler reads as new.
+      now: () => d.now(),
+      ...options,
+    });
+    told = made.reader;
+    return made;
+  };
   return { d, retry, reader };
 }

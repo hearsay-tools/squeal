@@ -264,12 +264,14 @@ describe("default status names the newest import's matching files (row 018-32)",
     const w = worktree();
     squawk(w);
     const old = w.imports()[1];
-    expect(old?.notCurrent.environment).toBe(4);
+    // Row 018-79 (`research/import-shared-closure.md` Q4): an environment D10 finds equal is
+    // not the reason; the content moved since the old import's commit.
+    expect(old?.notCurrent).toMatchObject({ environment: 0, content: 4 });
     expect(old?.environmentDifferences).toEqual([]);
     expect(old?.node).toBeUndefined();
     expect(importLines(snapshot(old === undefined ? [] : [old]))).toEqual([
       `Imported: 0 of 4 test files current from ${OLD_SOURCE} (0 current results)`,
-      "  Not current: 4 environment differs (only in fields an imported pass may differ in, but the import kept the export's keys)",
+      "  Not current: 4 content differs",
     ]);
   });
 

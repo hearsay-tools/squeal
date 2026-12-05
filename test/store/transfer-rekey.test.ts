@@ -15,6 +15,8 @@ import { recordWorktreeEnvironments } from "../../src/core/store/environments.js
 import { importFiles } from "../../src/core/store/imports.js";
 import type { KeyParts, ResultsBundle } from "../../src/core/store/transfer-bundle.js";
 import { importResults } from "../../src/core/store/transfer-import.js";
+import { rekeyingHere } from "../../src/core/store/transfer-rekey.js";
+import { importRekeys } from "../../src/core/store/transfer-rekeys.js";
 import type { Store } from "../../src/core/types/store.js";
 import { fakeCommonDir, open } from "./helpers.js";
 
@@ -165,7 +167,8 @@ function imported(
     importId: "imp",
     fileHash: "h",
     now: 10,
-    rekeying: { worktreeId: HERE, blobs },
+    // Row 018-79: `squeal import` with no daemon keys over the stored list (`storedClosure`).
+    rekeying: rekeyingHere(store, HERE, blobs, []),
   });
 }
 
@@ -180,7 +183,11 @@ describe("re-keying an import needs the exported key as proof (018 D11)", () => 
     const local = keyAt("env-here", LOCAL_LIST, PARTS);
     expect(store.results.byKey(local, 0)).toHaveLength(1);
     expect(store.results.byKey(exported, 0)).toEqual([]);
-    expect(importFiles(store, "imp")).toMatchObject([{ key: local, environment: "env-here" }]);
+    // Row 018-79: the import's row holds the export's key; this worktree's re-key is its own row.
+    expect(importFiles(store, "imp")).toMatchObject([{ key: exported, environment: "env-ci" }]);
+    expect(importRekeys(store, HERE, "imp")).toMatchObject([
+      { key: local, environment: "env-here", refused: null },
+    ]);
   });
 
   it("keeps the exported key when the export gives no parts and the key had some", () => {
@@ -189,6 +196,7 @@ describe("re-keying an import needs the exported key as proof (018 D11)", () => 
     expect(imported(store, bundle(exported))).toMatchObject({ results: 1, rekeyed: 0 });
     expect(store.results.byKey(exported, 0)).toHaveLength(1);
     expect(importFiles(store, "imp")).toMatchObject([{ key: exported, environment: "env-ci" }]);
+    expect(importRekeys(store, HERE, "imp")).toMatchObject([{ key: null, refused: "unproven" }]);
   });
 
   it("keeps the exported key when the export keyed a file its commit lacks (a build output)", () => {

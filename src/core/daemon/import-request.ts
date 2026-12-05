@@ -10,9 +10,12 @@ import {
   importSliced,
   type SliceRunner,
 } from "../store/transfer-import.js";
+import { keepExport } from "../store/transfer-kept.js";
+import { type Rekeying, rekeyingHere } from "../store/transfer-rekey.js";
 import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../types/common.js";
 import type { ImportOutcome, ImportRequest } from "../types/daemon-writes.js";
 import type { FileHash } from "../types/keys.js";
+import type { PolicyInputs } from "../types/policy.js";
 import type { Store } from "../types/store.js";
 import { type DaemonWrites, within } from "./busy-writes.js";
 
@@ -28,6 +31,10 @@ export interface ImportInDaemonContext {
   /** True once the daemon stops: no slice starts after, and a waiting one gives up. */
   readonly stopping: () => boolean;
   readonly step?: (operation: string, running: boolean) => void;
+  /** Row 018-79: the lists this worktree keys its files by (its key index); absent, the stored ones. */
+  readonly closure?: Rekeying["closure"];
+  /** Row 018-79: the declared inputs, for the stored lists. Default: none. */
+  readonly inputs?: PolicyInputs;
 }
 
 /**
@@ -60,6 +67,10 @@ export async function importInDaemon(
     return { failed: `refuses ${file}: ${refusal}` };
   }
   const blobs = await exportCommitBlobs(context.root, bundle.header.commit);
+  const { store, worktreeId } = context;
+  const rekeying = rekeyingHere(store, worktreeId, blobs, context.inputs ?? [], context.closure);
+  // Row 018-79: kept beside the import, so a worktree re-keys it later without a fetch.
+  if (request.dryRun !== true) keepExport(store, fileHash, bytes);
   let sliceFrom = Date.now();
   const run: SliceRunner = (slice) => {
     sliceFrom = Date.now();
@@ -77,7 +88,7 @@ export async function importInDaemon(
       now: context.now(),
       clock: context.now,
       dryRun: request.dryRun,
-      rekeying: { worktreeId: context.worktreeId, blobs },
+      rekeying,
       run,
       stopped: context.stopping,
     });

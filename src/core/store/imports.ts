@@ -13,10 +13,11 @@ import { connectionOf } from "./store.js";
  *
  * - `imports`: by import id, the export's header as JSON, the file's hash
  *   and when it was imported.
- * - `import_files`: by import and test file, the key its results went at
- *   (the exported key, or the key here, D11), the environment hash, and one
- *   hash each of the closure list and observed entries that key was computed
- *   from (D5's reasons).
+ * - `import_files`: by import and test file, the exported key, the
+ *   export's environment hash, and one hash each of the closure list and
+ *   observed entries that key was computed from (D5's reasons). Rows an
+ *   earlier release wrote hold the importing worktree's re-key (D11); since
+ *   row 018-79 each worktree's re-key is its own (`transfer-rekeys.ts`).
  */
 export const IMPORT_TABLES: Readonly<Record<string, string>> = {
   imports: `
@@ -167,29 +168,6 @@ export function importFiles(store: Store, importId: string): ImportFileRecord[] 
   return conn
     .all("SELECT * FROM import_files WHERE import_id = ? ORDER BY project, path", importId)
     .map(toImportFile);
-}
-
-/**
- * Row 018-44: the environment hashes the files of `importIds` went at, by
- * project: the export's, and the importing worktree's where it re-keyed (D11).
- */
-export function importEnvironments(
-  store: Store,
-  importIds: readonly string[],
-): Map<ProjectName, EnvironmentHash[]> {
-  const out = new Map<ProjectName, EnvironmentHash[]>();
-  const conn = readable(store);
-  if (conn === null || importIds.length === 0) return out;
-  const rows = conn.all(
-    `SELECT DISTINCT project, environment FROM import_files
-     WHERE import_id IN (SELECT value FROM json_each(?)) ORDER BY project, environment`,
-    JSON.stringify(importIds),
-  );
-  for (const row of rows) {
-    const project = String(row.project);
-    out.set(project, [...(out.get(project) ?? []), String(row.environment)]);
-  }
-  return out;
 }
 
 function toImportFile(row: Row): ImportFileRecord {

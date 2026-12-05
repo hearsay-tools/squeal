@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { KEY_FORMAT_VERSION } from "../../src/core/keys/key-format.js";
 import { ImportsSeen } from "../../src/core/shared/imports-seen.js";
+import type { SharedReader } from "../../src/core/shared/reader.js";
 import { exportResults } from "../../src/core/store/transfer.js";
 import { encodeBundle } from "../../src/core/store/transfer-bundle.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
@@ -20,10 +21,11 @@ import { cloneOf, git } from "./remote.js";
  * An import re-keys a file only when its stored closure list holds every
  * exported path, so a file whose closure gained a path kept CI's keys and
  * ran here (233 of 1,433 files in scenario A). The import still lands at
- * once, so the refinement adopts every other file; once the revision is
- * refined, the same export is imported again and re-keys that file (the
- * coordinator's option C, 2026-11-21). A tier that starts before the second
- * import may still run that file: no loss against the early import alone.
+ * once, so the refinement adopts every other file. Row 018-79 replaced the
+ * second import 018-70 made once the revision was refined: when the
+ * refinement stores the file's new list, the reader re-keys that file from
+ * the kept export, with no second fetch. A tier that starts before that
+ * re-key may still run the file: no loss against the early import alone.
  */
 
 const SLOW = { timeout: 60_000 } as const;
@@ -89,7 +91,13 @@ async function fastForwarded(hold: boolean) {
   const c0 = await exported(ci);
 
   const dev = realpathSync(cloneOf(s, "main"));
-  const d = side(dev, { count: COUNT, policy: LOOKUP_ONLY });
+  let told: SharedReader | null = null;
+  const d = side(dev, {
+    count: COUNT,
+    policy: LOOKUP_ONLY,
+    // As `daemon.ts` wires them (row 018-79): each changed list is told to the reader.
+    onListsChanged: (refs) => told?.listsChanged(refs),
+  });
   d.runner.environment = DEV;
   closures(d);
   const seen = new ImportsSeen(d.store);
@@ -100,12 +108,15 @@ async function fastForwarded(hold: boolean) {
   await d.scheduler.start();
   await d.quiet();
   // The scheduler's clock: an import's record time is its results', which the scheduler reads as new.
+  const logs: string[] = [];
   const r = readerOf(dev, {
     store: d.store,
     imported: () => void retry(),
-    refinedPollMs: 10,
     now: () => d.now(),
+    log: (text) => logs.push(text),
+    closure: (ref) => d.scheduler.keyIndex()?.closure(ref)?.paths,
   });
+  told = r.reader;
   await r.run();
   await d.quiet();
   expect(r.commits()).toEqual([c0]);
@@ -138,15 +149,24 @@ async function fastForwarded(hold: boolean) {
     if (Date.now() > deadline) throw new Error("c1's export was not imported");
   }
   release();
+  await d.quiet();
   await r.reader.idle();
   await d.quiet();
-  return { d, r };
+  return { d, r, logs, c1 };
+}
+
+/** How many times the reader imported `commit`'s export it fetched: one fetch each. */
+function fetched(logs: readonly string[], commit: string): number {
+  const at = commit.slice(0, 8);
+  return logs.filter((l) => l.startsWith("CI results: imported ") && l.endsWith(at)).length;
 }
 
 describe("an import of the commit a fast-forward lands on (row 018-70)", SLOW, () => {
   it("re-keys a file whose closure gained a path once the closure lists are stored: current, not run", async () => {
-    const { d, r } = await fastForwarded(true);
+    const { d, r, logs, c1 } = await fastForwarded(true);
     expect(importedPasses(d)).toBe(COUNT);
+    expect(fetched(logs, c1)).toBe(1);
+    expect(logs.some((l) => l.includes("files whose list changed here"))).toBe(true);
     d.scheduler.pauseBacklog(false);
     await d.quiet();
     expect(d.runner.runs).toEqual([]);
@@ -155,7 +175,8 @@ describe("an import of the commit a fast-forward lands on (row 018-70)", SLOW, (
   });
 
   it("loses nothing against an import before the closure lists, when a tier starts first", async () => {
-    const { d, r } = await fastForwarded(false);
+    const { d, r, logs, c1 } = await fastForwarded(false);
+    expect(fetched(logs, c1)).toBe(1);
     // At most the file whose closure gained a path ran; every other file is current from the import.
     expect(d.runner.runs.flat().filter((f) => f.path !== fileName(0))).toEqual([]);
     expect(d.passing()).toBe(COUNT);

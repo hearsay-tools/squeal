@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { squealVersion } from "../daemon/version.js";
 import { KEY_FORMAT_VERSION } from "../keys/key-format.js";
-import { isRefined } from "../scheduler/refined.js";
 import { listImports, sourceLabel } from "../store/imports.js";
 import { decodeBundle, type ResultsBundle } from "../store/transfer-bundle.js";
 import {
@@ -10,8 +9,11 @@ import {
   importSliced,
   otherKeyFormat,
 } from "../store/transfer-import.js";
+import { keepExport } from "../store/transfer-kept.js";
 import type { Rekeying } from "../store/transfer-rekey.js";
 import type { AbsolutePath, WorktreeId } from "../types/common.js";
+import type { ImportCounts } from "../types/daemon-writes.js";
+import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
 import type { Store } from "../types/store.js";
 import {
@@ -25,17 +27,11 @@ import {
 import { fetchExport } from "./fetch.js";
 import { failureOf, networkEnv } from "./git.js";
 import { blobsAt, HEAD_TIMEOUT_MS, headOf } from "./local.js";
-import {
-  closuresStored,
-  gaveUpNote,
-  LookAgain,
-  REFINED_POLL_MS,
-  type Timer,
-  unrefTimer,
-} from "./look-again.js";
+import { gaveUpNote, LookAgain, type Timer, unrefTimer } from "./look-again.js";
 import { refOf, remoteExports } from "./refs.js";
 import { readSquealMismatch, writeSquealMismatch } from "./refused.js";
-import { importIdHere, triedHere } from "./served.js";
+import { RekeyHere } from "./rekey-here.js";
+import { importIdHere } from "./served.js";
 
 /*
  * Spec 018 D14: with `shared.ref` set, the daemon imports CI's export of the
@@ -56,8 +52,9 @@ import { importIdHere, triedHere } from "./served.js";
  * export whose imports do not serve this worktree is imported again for it
  * (`served.ts`); one that serves it reaches no remote. Row 018-70
  * (`look-again.ts`): while the start point's own export is missing, the
- * reader lists again on a timer, and an import into a revision whose
- * closure lists are not stored yet is made again once they are.
+ * reader lists again on a timer. Row 018-79 (`rekey-here.ts`): the export
+ * is kept beside its import; a worktree re-keys a held import for itself
+ * from it, and re-keys a file again when its list here changes.
  */
 
 /** The kill timer of the listing (`transport.md` Q3: 0.45 to 0.6 s to GitHub). */
@@ -95,13 +92,22 @@ export interface SharedReaderOptions {
   readonly headTimeoutMs?: number;
   /** Row 018-70: the timer of each look again (`unrefTimer`). */
   readonly timer?: Timer;
-  /** Row 018-70: how often an import looks whether its revision is refined (`REFINED_POLL_MS`). */
-  readonly refinedPollMs?: number;
+  /**
+   * Row 018-79: the list this worktree keys a test file by, its daemon's
+   * key index's (`ClosureIndex.closure`). Absent: the stored list with
+   * this worktree's declared inputs and the shared observed entries.
+   */
+  readonly closure?: Rekeying["closure"];
 }
 
 export interface SharedReader {
   /** Looks again, in the background: at start and after each stored batch. */
   nudge(): void;
+  /**
+   * Row 018-79: these test files' lists changed here; a held import of
+   * the start point re-keys them, in the background. Only takes note.
+   */
+  listsChanged(testFiles: readonly TestFileRef[]): void;
   /** Resolves once no pass runs or is asked for; a look again on its timer is not waited for. */
   idle(): Promise<void>;
   /** Kills every git in flight; no git, fetch or import starts after. */
@@ -128,6 +134,10 @@ class Reader implements SharedReader {
   #start: string | null = null;
   #running: Promise<void> | null = null;
   #again = false;
+  /** Whether a pass is asked for: a nudge; a changed list asks only for its re-key. */
+  #wantPass = false;
+  /** Row 018-79: this worktree's own re-key of the held import. */
+  readonly #rekey: RekeyHere;
   /** Row 018-28: the remote's advertised default branch, or the `HEAD` at which asking found none. */
   #asked: Upstream | { readonly missedAt: string } | null = null;
   /** The reader's one stop: each step checks it, and each git call it starts is killed by it. */
@@ -140,9 +150,29 @@ class Reader implements SharedReader {
   constructor(private readonly o: SharedReaderOptions) {
     this.#looks = new LookAgain(o.timer ?? unrefTimer, () => this.nudge());
     this.#first = o.firstPassAfter ?? null;
+    this.#rekey = new RekeyHere({
+      worktreeId: o.worktreeId,
+      store: o.store,
+      policy: o.policy,
+      ...(o.closure === undefined ? {} : { closure: o.closure }),
+      log: o.log,
+      imported: o.imported,
+      blobsAt: (commit) => this.#live((signal) => blobsAt(o.root, commit, signal)),
+      importInto: (bundle, fileHash, importId, rekeying) =>
+        this.#import(bundle, fileHash, importId, rekeying),
+    });
   }
 
   nudge(): void {
+    this.#wantPass = true;
+    this.#kick();
+  }
+
+  listsChanged(testFiles: readonly TestFileRef[]): void {
+    if (this.#rekey.listsChanged(testFiles)) this.#kick();
+  }
+
+  #kick(): void {
     if (this.#stop.signal.aborted || this.o.policy().shared.ref === null) return;
     if (this.#running !== null) {
       this.#again = true;
@@ -177,8 +207,11 @@ class Reader implements SharedReader {
     }
     do {
       this.#again = false;
+      const pass = this.#wantPass;
+      this.#wantPass = false;
       try {
-        await this.#pass();
+        if (pass) await this.#pass();
+        await this.#rekey.relisted();
       } catch (error) {
         if (error === STOPPED) return;
         this.o.log(`CI results: ${error instanceof Error ? error.message : String(error)}`);
@@ -219,15 +252,27 @@ class Reader implements SharedReader {
     const key = `${prefix} ${start}`;
     const again = this.#looks.takeDue(key);
     if (key === this.#start && !again) return;
-    if (key !== this.#start) this.#looks.stop();
+    if (key !== this.#start) {
+      this.#looks.stop();
+      this.#rekey.moved();
+    }
     this.#start = key;
     // Review 0.1.588 B1: a look again whose timer fired after the window lists nothing.
-    if (again && this.#expired({ prefix, start, key, again }, upstream.remote)) return;
+    const look = { prefix, start, key, again };
+    if (again && this.#expired(look, upstream.remote)) return;
+    await this.#fromCandidates(look, upstream);
+  }
 
-    const candidates = await this.#live((signal) => firstParents(root, start, signal));
+  /**
+   * The exports of the start point's first-parent line, nearest first: the
+   * nearest held one, re-keyed here (row 018-79), and every nearer one the
+   * remote lists, or the held one too when it is not kept here.
+   */
+  async #fromCandidates(look: Look, upstream: Upstream): Promise<void> {
+    const candidates = await this.#live((signal) => firstParents(this.o.root, look.start, signal));
     const imports = listImports(this.o.store);
-    const held = new Set(imports.map((i) => i.header.commit));
-    const nearestHeld = candidates.findIndex((c) => held.has(c));
+    const commits = new Set(imports.map((i) => i.header.commit));
+    const nearestHeld = candidates.findIndex((c) => commits.has(c));
     const reach = nearestHeld === -1 ? candidates.length : nearestHeld;
     // D21: a refusal holds only while its export is nearer than every held
     // import on this line; a held import nearer to the start point, from
@@ -236,11 +281,13 @@ class Reader implements SharedReader {
     if (refused !== null && !candidates.slice(0, reach).includes(refused.commit)) {
       writeSquealMismatch(this.o.store, this.o.worktreeId, null);
     }
-    // Row 018-44: the nearest held export too, when its imports do not serve this worktree.
-    const last = triedHere(this.o.store, this.o.worktreeId, imports, candidates, nearestHeld);
+    // Row 018-79: the nearest held export, re-keyed here from the kept file; fetched when not kept.
+    const held = nearestHeld === -1 ? null : (candidates[nearestHeld] as string);
+    const taken = held !== null && (await this.#rekey.fromHeld(held, imports));
+    const last = held === null || taken ? reach : nearestHeld + 1;
     // Row 018-70: a look again asks only for the start point's own export.
-    const tried = candidates.slice(0, again ? Math.min(last, 1) : last);
-    if (tried.length > 0) await this.#fromRemote({ prefix, start, key, again }, upstream, tried);
+    const tried = candidates.slice(0, look.again ? Math.min(last, 1) : last);
+    if (tried.length > 0) await this.#fromRemote(look, upstream, tried);
   }
 
   /** Lists the remote, then takes the nearest export of `tried` it lists. */
@@ -351,32 +398,25 @@ class Reader implements SharedReader {
       return;
     }
     const fileHash = createHash("sha256").update(bytes).digest("hex");
+    // Row 018-79: kept beside the import, so a worktree re-keys it later without a fetch.
+    const kept = keepExport(this.o.store, fileHash, bytes);
+    if (kept !== null) this.o.log(`CI results: ${kept}`);
     const blobs = await this.#live((signal) => blobsAt(this.o.root, commit, signal));
     const { store, worktreeId } = this.o;
-    const revision = store.revisions.latest(worktreeId)?.number ?? 0;
-    const refined = isRefined(store, worktreeId, revision);
-    const added = await this.#import(bundle, fileHash, blobs);
-    this.o.log(`CI results: imported ${added} results from ${sourceLabel(bundle.header)}`);
+    const importId = importIdHere(store, worktreeId, fileHash);
+    const counts = await this.#import(bundle, fileHash, importId, this.#rekey.rekeying(blobs));
+    this.#rekey.took(importId, fileHash, commit, blobs);
+    this.o.log(`CI results: imported ${counts.results} results from ${sourceLabel(bundle.header)}`);
     this.o.imported();
-    if (refined) return;
-    // Row 018-70 (`look-again.ts`, option 2): the revision that moved the start point had not
-    // stored its closure lists, so a file whose closure gained a path kept CI's key. Once they
-    // are stored, the same export is imported again and re-keys over them.
-    const pollMs = this.o.refinedPollMs ?? REFINED_POLL_MS;
-    await this.#live((signal) => closuresStored(store, worktreeId, revision, { pollMs, signal }));
-    const more = await this.#import(bundle, fileHash, blobs);
-    this.o.log(
-      `CI results: imported ${more} more results from ${sourceLabel(bundle.header)} over revision ${revision}'s closure lists`,
-    );
-    if (more > 0) this.o.imported();
   }
 
-  /** Imports `bundle` into the store, re-keyed here where D11 proves it: the results added. */
+  /** Imports `bundle` into the store under `importId`, re-keyed here where D11 proves it. */
   async #import(
     bundle: ResultsBundle,
     fileHash: string,
-    blobs: Rekeying["blobs"],
-  ): Promise<number> {
+    importId: string,
+    rekeying: Rekeying,
+  ): Promise<ImportCounts> {
     const { store, worktreeId } = this.o;
     this.o.step?.(IMPORT_STEP, true);
     try {
@@ -384,15 +424,14 @@ class Reader implements SharedReader {
       writeSquealMismatch(store, worktreeId, null);
       // Spec 021 D3 (row 021-20): in slices, each tried again on a busy store; the import's
       // record is written last, so one stopped between slices is fetched and imported again.
-      const counts = await importSliced(store, bundle, {
-        importId: importIdHere(store, worktreeId, fileHash),
+      return await importSliced(store, bundle, {
+        importId,
         fileHash,
         now: this.o.now(),
         clock: this.o.now,
-        rekeying: { worktreeId, blobs },
+        rekeying,
         stopped: () => this.#stop.signal.aborted,
       });
-      return counts.results;
     } catch (error) {
       // A busy store: the next nudge tries this start point again.
       this.#start = null;
