@@ -16,7 +16,7 @@ import { takeHeldFiles } from "./held.js";
 import type { Ledger } from "./ledger.js";
 import { persistedNoteTexts, unlistedProjectDirs, unmatchedInputNotes } from "./notes.js";
 import { listTestFilesOf, recordOmittedTestFiles } from "./omitted-test-files.js";
-import { unprovenWalks } from "./proven-walks.js";
+import { listTrust, unprovenWalks } from "./proven-walks.js";
 import { priorityOf } from "./queue.js";
 import { readRefined } from "./refined.js";
 import { openMoves } from "./rekeyed-moves.js";
@@ -37,15 +37,18 @@ import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
  * 2. Environments, then every test file keyed from the stored closure list
  *    plus this worktree's declared inputs (review B1 scenario 3), or from the
  *    runner when no list is stored. Untracked closure paths are hashed first.
- * 3. Lookup. A hit is safe with another worktree's closure list: equal
- *    contents import the same files (B1). A miss will run, so it is keyed
+ * 3. Lookup. A hit is safe with another worktree's closure list only when
+ *    that list is proven here (row 011-487, `listTrust`): equal contents
+ *    import the same files (B1) only while every target the writing walk
+ *    resolved exists here; a list not proven is walked before the lookup,
+ *    as a file with no stored list is. A miss will run, so it is keyed
  *    again from this worktree's own closure and looked up once more. Under
  *    `lookup-only` the first lookup commits, with the listed counts, before
  *    that recheck, and the recheck commits again (011 C9 as amended
  *    2026-10-25, row 011-227): a file the recheck finds current is never
  *    queued for its first key. A miss is not walked again when the store
- *    holds a walk of it at the key the list gives here and the list holds
- *    no import unresolved here (row 023-46, review wave-23-third B2,
+ *    holds a walk of it at the key the list gives here and the list is
+ *    proven here (row 023-46, review wave-23-third B2, row 011-487,
  *    `proven-walks.ts`): that walk's closure is this one's.
  * 4. One checkpoint of kind `baseline` over the misses and the unkeyed
  *    files, run in tiers or, with `baseline.onStart: "lookup-only"` (the
@@ -152,11 +155,14 @@ export async function baseline(
   const deferred = keepDeferred(context, ledger, listed, previousKeys.values(), known);
   const fromStore = new Set<string>();
   const unresolved: TestFileRef[] = [];
+  const trust = listTrust(context);
   for (const ref of refs) {
     const file = ledger.addFile(ref);
     restore(file, known.get(file.id));
     const record = store.testFiles.get(ref);
-    if (record !== null && !keys.runtimeSelected(ref)) {
+    // Row 011-487: a stored list not proven here is walked, as a file with none is.
+    const proven = record !== null && trust(ref, record.closure.paths, record.updatedBy) === null;
+    if (record !== null && proven && !keys.runtimeSelected(ref)) {
       keys.setClosure({ testFile: ref, paths: record.closure.paths }, true);
       fromStore.add(file.id);
     } else {
@@ -358,7 +364,8 @@ export interface DormantLookup {
  * Spec 026 D28.3 (row 026-67): applies the local listing of a dormant
  * worktree over the state `deferredStart` made, with no runner call: the
  * listing's environments, each listed file, its closure from the store
- * only (one with no stored closure stays unkeyed, so unknown; a
+ * only (one with no stored closure, or one not proven here (row 011-487,
+ * `listTrust`), stays unkeyed, so unknown; a
  * runtime-selected one is keyed tentatively, row 026-101), the stored
  * files of its projects it no longer holds retired (row 011-485), the
  * untracked closure paths, the runtime reconciliation (its revision keyed
@@ -378,11 +385,18 @@ export async function dormantLookup(
   const { store, keys, worktreeId } = context;
   await keys.setEnvironments(listing.environments);
   const known = knownChecks(context, ledger);
+  const trust = listTrust(context);
   for (const ref of listing.testFiles) {
     const file = ledger.addFile(ref);
     restore(file, known.get(file.id));
     const record = store.testFiles.get(ref);
     if (record === null) continue;
+    // Row 011-487: a list not proven here leaves the file unkeyed, unknown until the wake walks
+    // it; `deferredStart` set it, so it goes before the environments key it.
+    if (trust(ref, record.closure.paths, record.updatedBy) !== null) {
+      keys.removeTestFile(ref);
+      continue;
+    }
     const stored = { testFile: ref, paths: record.closure.paths };
     // Row 026-101: a runtime-selected file is keyed tentatively, kept below only on a hit.
     if (keys.runtimeSelected(ref)) keys.keyTentatively(stored);
