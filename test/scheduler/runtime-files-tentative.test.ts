@@ -197,12 +197,38 @@ describe("a tentative key (row 026-101)", () => {
     ).toEqual([A]);
   });
 
-  it("a verified walk still applies a missing runtime file: missing conflicts only a tentative key", async () => {
+  it("a verified walk applies a missing runtime file and keys it apart: no pass that read the file holds there (row 026-106)", async () => {
     const walked = await keysOf();
     walked.setClosure(STORED);
     await walked.trackUntracked();
+    const present = walked.index.key(A);
+    expect(present).not.toBeNull();
     rmSync(join(root, DATA));
-    expect(walked.runtimeApplication(A)).toEqual({ paths: [DATA], conflicts: [], verified: true });
+    await changed(walked, DATA);
+    expect(walked.rejudgeTentative([DATA]).map((c) => c.testFile)).toEqual([A]);
+    expect(walked.runtimeApplication(A)).toEqual({
+      paths: [DATA],
+      conflicts: [],
+      verified: true,
+      missing: [DATA],
+    });
+    const missing = walked.index.key(A);
+    expect(missing, "keyed, so an awake worktree runs it").not.toBeNull();
+    expect(missing).not.toBe(present);
+    // A walk that starts with the file missing keys there too.
+    const fresh = await keysOf();
+    fresh.setClosure(STORED);
+    await fresh.trackUntracked();
+    expect(fresh.index.key(A)).toBe(missing);
+    // The file back keys as before; a bytes-only edit then assembles nothing.
+    writeFileSync(join(root, DATA), "back\n");
+    await changed(walked, DATA);
+    expect(walked.rejudgeTentative([DATA]).map((c) => c.testFile)).toEqual([A]);
+    expect(walked.index.key(A)).toBe(present);
+    writeFileSync(join(root, DATA), "edited\n");
+    await changed(walked, DATA);
+    expect(walked.rejudgeTentative([DATA]), "the same files, the same key").toEqual([]);
+    expect(walked.index.key(A)).toBe(present);
   });
 
   it("a miss is put back to the plain saved closure, unkeyed", async () => {

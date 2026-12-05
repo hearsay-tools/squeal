@@ -370,6 +370,11 @@ export interface RuntimeFileApplication {
   readonly paths: readonly string[];
   readonly conflicts: readonly { readonly path: string; readonly reason: string }[];
   readonly verified: boolean;
+  /**
+   * Row 026-106: the applied `paths` a verified walk found missing; the key
+   * names them (`runtimeIdentity`). Absent when none is.
+   */
+  readonly missing?: readonly string[];
 }
 
 export interface AppliedRuntimeReader extends RuntimeFileApplication {

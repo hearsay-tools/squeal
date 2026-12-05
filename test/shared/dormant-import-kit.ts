@@ -58,10 +58,11 @@ export interface ImportTaken {
  * remote is dormant: it keys its files from the stored lists by the local
  * listing (spec 026 D28.3), and a reader of it, wired as `daemon.ts` wires
  * it. The reader's callback takes the import's observed reads, then its
- * retry request; each `requestImports` is timed.
+ * retry request; each `requestImports` is timed. `more` joins the policy
+ * (row 018-82: `runtimeFiles`).
  */
-export async function dormantOf(root: string, count = COUNT) {
-  const policy: Policy = { ...DEFAULT_POLICY, ...LOOKUP_ONLY };
+export async function dormantOf(root: string, count = COUNT, more: Partial<Policy> = {}) {
+  const policy: Policy = { ...DEFAULT_POLICY, ...LOOKUP_ONLY, ...more };
   const gate = new RunnerGate(() => policy);
   const { remote, wakes } = dormancy();
   gate.attachRemote(remote);
@@ -78,7 +79,7 @@ export async function dormantOf(root: string, count = COUNT) {
   const logs: string[] = [];
   const d = side(root, {
     count,
-    policy: LOOKUP_ONLY,
+    policy: { ...LOOKUP_ONLY, ...more },
     onListsChanged: (refs) => told?.listsChanged(refs),
     dormant: { runnerGate: gate, dormantListing: listing, log: (line) => logs.push(line) },
   });
