@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.760";
+  if (true) return "0.1.761";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -130731,6 +130731,7 @@ async function needsOf(input) {
     atCommit: atCommit2,
     tree,
     copied: input.copied,
+    listed: input.listed?.(atCommit2.blobs),
     caller: { root, atHead }
   });
   return (file) => {
@@ -144495,12 +144496,14 @@ function daemonOpenFacts(main2, input) {
       const row2 = byId2.get(fileId3);
       const closureMissing = input.listing?.closureNotStored?.has(fileId3) === true;
       const needs = input.needs?.get(fileId3);
+      const only2 = input.ownOnly?.get(fileId3);
       const records = input.listing?.records !== void 0 ? row2?.key != null ? input.listing.records.get(fileId3) ?? [] : void 0 : recordsOf(main2, treeId, ref3, row2);
       return {
         inCommit: true,
         listing: listingOf5(row2, "open", false),
         ...closureMissing ? { closureNotStored: true } : {},
         ...needs === void 0 ? {} : { needs },
+        ...only2 === void 0 ? {} : { ownOnly: only2 },
         ...records === void 0 ? {} : { records },
         queued: false
       };
@@ -144724,6 +144727,7 @@ function idOf3(root) {
 
 // src/cli/proof-green-steps.ts
 init_compare();
+init_observed();
 init_reverse_index();
 
 // src/cli/commit-daemon/ask.ts
@@ -145653,11 +145657,21 @@ async function greenNeeds(s) {
     commit: s.input.head,
     tree: s.tree,
     copied: s.input.named,
-    within: within4
+    within: within4,
+    listed: (blobs) => listingsHeld(s.tree, blobs)
   };
   return keptAlive(needsOf(opts)).catch(
     (error) => within4() <= 0 ? { phase: "unreached", why: { kind: "budget" } } : { phase: "unreached", why: { kind: "tree read failed", detail: String(error) } }
   );
+}
+function folderReaders(keyed) {
+  const out2 = /* @__PURE__ */ new Map();
+  for (const file of keyed) {
+    if (!("key" in file.at)) continue;
+    const listing = (file.at.loads ?? []).find((path) => listedDirectory(path) !== null);
+    if (listing !== void 0) out2.set(testFileId(file.ref), storedReason(listing));
+  }
+  return out2;
 }
 async function askGreen(s, toAsk, owner2) {
   if (Date.now() >= s.by) return { kind: "budget" };
@@ -145775,13 +145789,15 @@ async function withGreenDaemon(input, body2) {
     commit: input.head,
     treeId: s.treeId,
     listing,
-    needs: needsByFile
+    needs: needsByFile,
+    ownOnly: folderReaders(listing.keyed)
   });
   const pending = /* @__PURE__ */ new Map();
   for (const file of listing.keyed) {
     const id = testFileId(file.ref);
     const state = decide3(openFacts.side, openFacts.file(file.ref));
-    if (state.state === "no result") pending.set(id, file);
+    const foreignOnly = state.state === "not comparable" && state.why.kind === "own only";
+    if (state.state === "no result" || foreignOnly) pending.set(id, file);
     else if (state.state === "result" || state.state === "not comparable") {
       files6.set(id, proofWords(state, words));
     }
