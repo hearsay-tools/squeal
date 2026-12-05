@@ -42,3 +42,8 @@ Done when:
 - Lint and typecheck pass.
 
 Use /worker.
+
+## 018-80 repair R1 (review `reviews/0.1.755.md`: FAIL, B1), worker 441a0c8a resumed
+
+Contract: tentative finalization follows every attempted tentative keying, not only emitted key changes; every pin is kept or finished even when the key stays equal, and unresolved misses are dropped before any early return; no wake, no queued miss, the deferred-state check stays under the lock; no change to runtime scope, stored-closure selection or the regular-file rule. Owns `import-keying.ts`, `keying.ts`, `test/scheduler/dormant-listing-runtime.test.ts`. Done when, failing at 31b8b041ed first: a pinned hit, an import adding only the excluded runtime observation, then the runtime file deleted unkeys the file with no wake; the no-import control, a no-hit case, and the file returning or a second import leave no unfinished tentative entry; on Node 26 and 22.19; the earlier 018-80 tests and `test/keys/key-format.test.ts` pass. Then a narrow re-review of B1 and the repair delta.
+
