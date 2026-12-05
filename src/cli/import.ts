@@ -18,7 +18,7 @@ import {
   retriedSlice,
 } from "../core/store/transfer-import.js";
 import { keepExport } from "../core/store/transfer-kept.js";
-import { rekeyingHere } from "../core/store/transfer-rekey.js";
+import { rekeyingHere } from "../core/store/transfer-lists.js";
 import type { AbsolutePath, WorktreeId } from "../core/types/common.js";
 import type { ImportOutcome } from "../core/types/daemon-writes.js";
 import type { Store } from "../core/types/store.js";

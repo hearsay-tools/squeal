@@ -128,7 +128,7 @@ describe("an import re-keyed over each worktree's own list (row 018-79)", SLOW, 
     const x = await daemonOf(a, DEV, INPUTS);
     const reader = x.reader();
     await reader.run();
-    await x.d.quiet();
+    await x.settled(reader);
     expect(reader.commits()).toEqual([commit]);
     expect(reader.notes).toEqual([]);
     expect(importedPasses(x.d)).toBe(COUNT);
@@ -140,7 +140,7 @@ describe("an import re-keyed over each worktree's own list (row 018-79)", SLOW, 
     const { commit, a, b, y, offline } = await deletedOnABranch();
     const first = y.reader();
     await first.run();
-    await y.d.quiet();
+    await y.settled(first);
     expect(first.commits()).toEqual([commit]);
     // B's own list lacks `GONE`, which the exported run read: its files stay at CI's keys.
     expect(importedPasses(y.d)).toBe(0);
@@ -156,7 +156,7 @@ describe("an import re-keyed over each worktree's own list (row 018-79)", SLOW, 
     const x = await daemonOf(a, DEV, INPUTS);
     const later = x.reader();
     await later.run();
-    await x.d.quiet();
+    await x.settled(later);
     expect(later.notes).toEqual([]);
     expect(importedPasses(x.d)).toBe(COUNT);
     expect(x.d.runner.runs).toEqual([]);
@@ -183,8 +183,7 @@ describe("an import re-keyed over each worktree's own list (row 018-79)", SLOW, 
     });
     const other = y.reader();
     await Promise.all([racing.run(), other.run()]);
-    await racing.reader.idle();
-    await Promise.all([x.d.quiet(), y.d.quiet()]);
+    await Promise.all([x.settled(racing), y.settled(other)]);
     expect(walked).toBe(true);
 
     const rows = (worktreeId: string) =>

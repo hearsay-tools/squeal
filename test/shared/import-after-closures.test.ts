@@ -109,15 +109,18 @@ async function fastForwarded(hold: boolean) {
   await d.quiet();
   // The scheduler's clock: an import's record time is its results', which the scheduler reads as new.
   const logs: string[] = [];
+  const retries: Promise<void>[] = [];
   const r = readerOf(dev, {
     store: d.store,
-    imported: () => void retry(),
+    // Each retry is awaited before the test reads the states: one a re-key started may lag.
+    imported: () => void retries.push(retry()),
     now: () => d.now(),
     log: (text) => logs.push(text),
     closure: (ref) => d.scheduler.keyIndex()?.closure(ref)?.paths,
   });
   told = r.reader;
   await r.run();
+  await Promise.all(retries);
   await d.quiet();
   expect(r.commits()).toEqual([c0]);
   expect(importedPasses(d)).toBe(COUNT);
@@ -151,6 +154,7 @@ async function fastForwarded(hold: boolean) {
   release();
   await d.quiet();
   await r.reader.idle();
+  await Promise.all(retries);
   await d.quiet();
   return { d, r, logs, c1 };
 }

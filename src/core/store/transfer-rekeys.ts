@@ -97,7 +97,19 @@ function readable(store: Store): Connection | null {
   return hasTable(conn) ? conn : null;
 }
 
-/** Records `worktreeId`'s re-key of each of `files` (`outcomes` by `testFileId`); inside the import's slice. */
+/**
+ * How many imports a worktree keeps its re-keys of: the one it records and
+ * the newest others. The store prunes no import, and each worktree's rows
+ * repeat an import's files; an older import's file reads as the export
+ * holds it (D5).
+ */
+export const REKEYED_IMPORTS = 4;
+
+/**
+ * Records `worktreeId`'s re-key of each of `files` (`outcomes` by
+ * `testFileId`), and drops its rows of imports beyond the newest
+ * `REKEYED_IMPORTS`; inside the import's slice, after `ensureImportTables`.
+ */
 export function recordRekeys(
   store: Store,
   worktreeId: WorktreeId,
@@ -127,6 +139,13 @@ export function recordRekeys(
       done ? null : outcome.refused,
     );
   }
+  conn.run(
+    `DELETE FROM import_rekeys WHERE worktree_id = ? AND import_id <> ?
+       AND import_id NOT IN (SELECT id FROM imports ORDER BY imported_at DESC, id LIMIT ?)`,
+    worktreeId,
+    importId,
+    REKEYED_IMPORTS - 1,
+  );
 }
 
 /** `worktreeId`'s re-keys, of `importId` when given, by import, project and path. */

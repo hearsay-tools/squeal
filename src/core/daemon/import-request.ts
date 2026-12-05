@@ -11,7 +11,8 @@ import {
   type SliceRunner,
 } from "../store/transfer-import.js";
 import { keepExport } from "../store/transfer-kept.js";
-import { type Rekeying, rekeyingHere } from "../store/transfer-rekey.js";
+import { rekeyingHere } from "../store/transfer-lists.js";
+import type { Rekeying } from "../store/transfer-rekey.js";
 import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../types/common.js";
 import type { ImportOutcome, ImportRequest } from "../types/daemon-writes.js";
 import type { FileHash } from "../types/keys.js";

@@ -122,10 +122,18 @@ export async function daemonOf(
   };
   await d.scheduler.start();
   await d.quiet();
+  /** The retries readers asked for, so `settled` waits for each one. */
+  const retries: Promise<void>[] = [];
+  /** Once the readers are idle, each retry they asked for taken, and the daemon at its quiet point. */
+  const settled = async (...readers: { readonly reader: SharedReader }[]) => {
+    for (const r of readers) await r.reader.idle();
+    await Promise.all(retries);
+    await d.quiet();
+  };
   const reader = (options: Partial<SharedReaderOptions> = {}) => {
     const made = readerOf(root, {
       store: d.store,
-      imported: () => void retry(),
+      imported: () => void retries.push(retry()),
       closure: (ref) => d.scheduler.keyIndex()?.closure(ref)?.paths,
       // The scheduler's clock, as the daemon's: an import's record time is its results', which
       // the scheduler reads as new.
@@ -135,5 +143,5 @@ export async function daemonOf(
     told = made.reader;
     return made;
   };
-  return { d, retry, reader };
+  return { d, retry, reader, settled };
 }

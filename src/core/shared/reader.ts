@@ -169,7 +169,8 @@ class Reader implements SharedReader {
   }
 
   listsChanged(testFiles: readonly TestFileRef[]): void {
-    if (this.#rekey.listsChanged(testFiles)) this.#kick();
+    // Out of keying's call: the changes of one pass of keying are re-keyed together.
+    if (this.#rekey.listsChanged(testFiles)) queueMicrotask(() => this.#kick());
   }
 
   #kick(): void {

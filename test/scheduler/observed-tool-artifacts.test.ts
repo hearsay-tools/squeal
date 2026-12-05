@@ -20,7 +20,7 @@ import { recordWorktreeEnvironments } from "../../src/core/store/environments.js
 import { isStoreOpenFailure, openStore } from "../../src/core/store/open.js";
 import type { ResultsBundle } from "../../src/core/store/transfer-bundle.js";
 import { importResults } from "../../src/core/store/transfer-import.js";
-import { rekeyingHere } from "../../src/core/store/transfer-rekey.js";
+import { rekeyingHere } from "../../src/core/store/transfer-lists.js";
 import type { AbsolutePath, RelativePath } from "../../src/core/types/common.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
