@@ -1,0 +1,19 @@
+{"case":"normal","policy":"current","load1":1.69,"ms":354,"timedOut":false,"verdict":null,"cpuAtVerdict":null,"code":0,"signal":null,"linted":1}
+{"case":"normal","policy":"cpu","load1":1.69,"ms":362,"timedOut":false,"verdict":null,"cpuAtVerdict":null,"code":0,"signal":null,"linted":1}
+{"case":"normal","policy":"scaled","load1":1.69,"ms":360,"timedOut":false,"verdict":null,"cpuAtVerdict":null,"code":0,"signal":null,"linted":1}
+{"case":"blocked","policy":"current","load1":1.69,"ms":5303,"timedOut":true,"verdict":"wall 5 s","cpuAtVerdict":0,"code":0,"signal":null,"linted":1}
+{"case":"blocked","policy":"cpu","load1":1.55,"ms":5310,"timedOut":false,"verdict":null,"cpuAtVerdict":null,"code":0,"signal":null,"linted":1}
+{"case":"blocked","policy":"scaled","load1":3.35,"ms":5309,"timedOut":false,"verdict":null,"cpuAtVerdict":null,"code":0,"signal":null,"linted":1}
+{"case":"blocked","policy":"exited-first","load1":3.12,"ms":5312,"timedOut":false,"verdict":null,"cpuAtVerdict":null,"code":0,"signal":null,"linted":1}
+{"case":"starved","policy":"current","load1":2.87,"ms":5079,"timedOut":true,"verdict":"wall 5 s","cpuAtVerdict":0,"code":null,"signal":"SIGKILL","linted":null}
+{"case":"starved","policy":"exited-first","load1":2.72,"ms":5116,"timedOut":true,"verdict":"wall 5 s","cpuAtVerdict":0,"code":null,"signal":"SIGKILL","linted":null}
+{"case":"starved","policy":"cpu","load1":2.58,"ms":10176,"timedOut":false,"verdict":null,"cpuAtVerdict":null,"code":0,"signal":null,"linted":16}
+{"case":"starved","policy":"scaled","load1":2.34,"ms":9161,"timedOut":true,"verdict":"wall 9.0 s","cpuAtVerdict":0,"code":null,"signal":"SIGKILL","linted":null}
+{"case":"sleep","policy":"current","load1":2.6,"ms":5010,"timedOut":true,"verdict":"wall 5 s","cpuAtVerdict":0,"code":null,"signal":"SIGKILL","linted":null}
+{"case":"sleep","policy":"exited-first","load1":2.88,"ms":5013,"timedOut":true,"verdict":"wall 5 s","cpuAtVerdict":0,"code":null,"signal":"SIGKILL","linted":null}
+{"case":"sleep","policy":"cpu","load1":2.64,"ms":60180,"timedOut":true,"verdict":"wall ceiling 60 s","cpuAtVerdict":0.12,"code":null,"signal":"SIGKILL","linted":null}
+{"case":"sleep","policy":"scaled","load1":1.71,"ms":5264,"timedOut":true,"verdict":"wall 5.3 s","cpuAtVerdict":0,"code":null,"signal":"SIGKILL","linted":null}
+{"case":"spin","policy":"current","load1":1.85,"ms":5037,"timedOut":true,"verdict":"wall 5 s","cpuAtVerdict":0,"code":null,"signal":"SIGKILL","linted":null}
+{"case":"spin","policy":"exited-first","load1":2.02,"ms":5043,"timedOut":true,"verdict":"wall 5 s","cpuAtVerdict":0,"code":null,"signal":"SIGKILL","linted":null}
+{"case":"spin","policy":"cpu","load1":1.86,"ms":50183,"timedOut":true,"verdict":"cpu 5 s","cpuAtVerdict":5.01,"code":null,"signal":"SIGKILL","linted":null}
+{"case":"spin","policy":"scaled","load1":1.29,"ms":5346,"timedOut":true,"verdict":"wall 5.3 s","cpuAtVerdict":0,"code":null,"signal":"SIGKILL","linted":null}

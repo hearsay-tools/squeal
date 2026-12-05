@@ -1,0 +1,5 @@
+{"load1":3.38,"files":1,"block":"none","timedOut":false,"code":0,"signal":null,"linted":1,"childElapsed":"CHILD_ELAPSED 0.36 s","settledMs":373}
+{"load1":3.38,"files":1,"block":"100..4800 ms","timedOut":false,"code":0,"signal":null,"linted":1,"childElapsed":"CHILD_ELAPSED 0.35 s","settledMs":4805}
+{"load1":3.19,"files":1,"block":"100..5300 ms","timedOut":true,"code":0,"signal":null,"linted":1,"childElapsed":"CHILD_ELAPSED 0.36 s","settledMs":5305}
+{"load1":2.93,"files":16,"block":"2000..5200 ms","timedOut":false,"code":0,"signal":null,"linted":16,"childElapsed":"CHILD_ELAPSED 0.47 s","settledMs":5205}
+{"load1":3.26,"files":16,"block":"100..5300 ms","timedOut":true,"code":0,"signal":null,"linted":16,"childElapsed":"CHILD_ELAPSED 0.50 s","settledMs":5307}

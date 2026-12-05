@@ -1,0 +1,18 @@
+{"step":"cold open: --print-config","blocked":false,"load1":4.42,"cpus":16,"ms":374,"declaration":"1.90.0"}
+{"step":"lint 16 files","blocked":false,"load1":4.42,"cpus":16,"ms":503,"unknown":0,"pass":16,"findings":0,"reasons":[]}
+{"step":"config re-key: --print-config","blocked":true,"load1":4.15,"cpus":16,"ms":5301,"declaration":"1.90.0"}
+{"step":"inputs 16: --debug files","blocked":true,"load1":3.89,"cpus":16,"ms":5300,"inputs":16}
+{"step":"lint 16 files","blocked":true,"load1":3.74,"cpus":16,"ms":5306,"unknown":16,"pass":0,"findings":0,"reasons":["timed out after 5 s"]}
+{"step":"lint 1 file, unblocked","blocked":false,"load1":3.6,"cpus":16,"ms":408,"unknown":0,"pass":1,"findings":0,"reasons":[]}
+{"step":"lint 16 files, unblocked","blocked":false,"load1":3.6,"cpus":16,"ms":493,"unknown":0,"pass":16,"findings":0,"reasons":[]}
+{"step":"config re-key, unblocked","blocked":false,"load1":3.6,"cpus":16,"ms":21,"declaration":"1.90.0"}
+{"step":"lint 16 files, unblocked","blocked":false,"load1":3.6,"cpus":16,"ms":514,"unknown":0,"pass":16,"findings":0,"reasons":[]}
+{"step":"B cold open: --print-config","blocked":true,"load1":3.6,"cpus":16,"ms":5303,"declaration":"1.90.0"}
+{"step":"B cold open again, unblocked","blocked":false,"load1":3.47,"cpus":16,"ms":379,"declaration":"1.90.0"}
+{"step":"B inputs 16 (memo cold): --debug files","blocked":true,"load1":3.47,"cpus":16,"ms":5303,"threw":"timed out after 5 s"}
+{"step":"B lint 16 files","blocked":true,"load1":4.56,"cpus":16,"ms":5305,"unknown":16,"pass":0,"findings":0,"reasons":["timed out after 5 s"]}
+{"step":"B lint 16 files","blocked":true,"load1":4.19,"cpus":16,"ms":5304,"off":"the oxlint run failed 3 times; timed out after 5 s"}
+{"step":"B lint 1 file, unblocked","blocked":false,"load1":3.86,"cpus":16,"ms":3,"off":"the oxlint run failed 3 times; timed out after 5 s"}
+{"step":"B refresh none, unblocked","blocked":false,"load1":3.86,"cpus":16,"ms":0,"off":"the oxlint run failed 3 times; timed out after 5 s"}
+{"step":"B refresh config, unblocked","blocked":false,"load1":3.86,"cpus":16,"ms":48,"declaration":"1.90.0"}
+{"step":"B lint 16 files, unblocked","blocked":false,"load1":3.86,"cpus":16,"ms":527,"unknown":0,"pass":16,"findings":0,"reasons":[]}
