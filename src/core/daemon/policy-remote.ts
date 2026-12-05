@@ -23,6 +23,11 @@ import { compiles } from "./policy-node-test.js";
  * also when the remote's tree is a Git repository; a bad glob is left out
  * as for `needsRepository`.
  *
+ * Spec 026 D8.5 (row 026-107, #308): `remote.ignoredInputs`, `"here"` or
+ * `"refuse"`: whether a test file whose proof names a git-ignored input
+ * that exists here, and is never synced, runs here or is refused. Any other
+ * value is one problem and the default, `"here"`, applies.
+ *
  * Spec 026 D13.1 (row 026-35): `remote.setup`, a repository-relative path
  * to the project's script that prepares each remote machine, or `null`. A
  * path that leaves the repository, or names its `.git`, is one problem and
@@ -116,14 +121,18 @@ const needsRepository = kept("remote.needsRepository", (glob) => compiles([glob]
 /** Row 021-40 (#294): the test files that read this machine itself; they never go remote. */
 const alwaysLocal = kept("remote.alwaysLocal", (glob) => compiles([glob])?.problem ?? null);
 
+/** D8.5: where a file goes whose git-ignored local input the remote never gets. */
+const ignoredInputs: Leaf = (value) =>
+  value === "here" || value === "refuse" ? null : 'one of "here", "refuse"';
+
 /** D13.1: `null`, or a path inside the repository, as the remote tree holds it. */
 const setup: Leaf = (value) =>
   value === null || (typeof value === "string" && insideRoot(value))
     ? null
     : 'null or a repository-relative path to a script, such as ".squeal/remote-setup.sh"';
 
-/** The keys of D9, D19 and 026 D13, spread into the loader's shape. */
+/** The keys of D9, D19, 026 D8.5 and 026 D13, spread into the loader's shape. */
 export const REMOTE_SHAPE: Shape = {
   requires: { commands },
-  remote: { allowed: boolean, needsRepository, alwaysLocal, setup },
+  remote: { allowed: boolean, needsRepository, alwaysLocal, ignoredInputs, setup },
 };

@@ -30,6 +30,7 @@ describe("policy remote.allowed (021 D9)", () => {
       allowed: true,
       needsRepository: [],
       alwaysLocal: [],
+      ignoredInputs: "here",
       setup: null,
     });
     const { policy, problems } = load({});
@@ -62,6 +63,8 @@ describe("policy remote.allowed (021 D9)", () => {
     expect(reference).toContain("| `requires.commands` | `[]` |");
     expect(reference).toContain("| `remote.needsRepository` | `[]` |");
     expect(reference).toContain("| `remote.alwaysLocal` | `[]` |");
+    // Row 026-107 (spec 026 D8.5).
+    expect(reference).toContain('| `remote.ignoredInputs` | `"here"` |');
     // Rows 026-35, 026-36 (spec 026 D13).
     expect(reference).toContain("| `remote.setup` | `null` |");
     expect(reference).toContain(
@@ -90,6 +93,7 @@ describe("policy requires.commands and remote.needsRepository (021 D19)", () => 
       allowed: true,
       needsRepository: ["test/git/**", "test/commit.test.ts"],
       alwaysLocal: [],
+      ignoredInputs: "here",
       setup: null,
     });
   });
@@ -142,6 +146,23 @@ describe("policy remote.alwaysLocal (row 021-40, #294)", () => {
     expect(wrong.policy.remote.alwaysLocal).toEqual([]);
     expect(wrong.problems).toEqual([
       '"remote.alwaysLocal" must be an array of strings, got "test/ps/**"',
+    ]);
+  });
+});
+
+describe("policy remote.ignoredInputs (row 026-107, spec 026 D8.5)", () => {
+  it('is "here" by default and takes "refuse"', () => {
+    expect(load({}).policy.remote.ignoredInputs).toBe("here");
+    const { policy, problems } = load({ remote: { ignoredInputs: "refuse" } });
+    expect(problems).toEqual([]);
+    expect(policy.remote.ignoredInputs).toBe("refuse");
+  });
+
+  it("keeps the default with one problem for any other value", () => {
+    const wrong = load({ remote: { ignoredInputs: "local" } });
+    expect(wrong.policy.remote.ignoredInputs).toBe("here");
+    expect(wrong.problems).toEqual([
+      '"remote.ignoredInputs" must be one of "here", "refuse", got "local"',
     ]);
   });
 });
