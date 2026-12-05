@@ -1,0 +1,500 @@
+{
+ "at": "2026-12-05T14:03:13.369Z",
+ "total": {
+  "before": 655,
+  "afterStored": 229,
+  "afterOwn": 69,
+  "classes": {
+   "borrowed list, held key has a result: stored -> proven; own -> proven": 404,
+   "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 65,
+   "borrowed list, held key has no result: stored -> proven; own -> proven": 8,
+   "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 87,
+   "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 36,
+   "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 12,
+   "borrowed list, held key has no result: stored -> writer resolved a target absent here; own -> proven": 17,
+   "borrowed list, held key has no result: stored -> writer's graph unavailable; own -> proven": 6,
+   "borrowed list, held key has no result: stored -> incomplete closure: no walk; own -> proven": 2,
+   "borrowed list, held key has no result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+   "own list, held key has a result: stored -> proven; own -> proven": 14,
+   "own list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+  }
+ },
+ "rows": [
+  {
+   "worktree": "b7555ac0d0f19f40",
+   "head": "39efa00d38",
+   "nodeTest": 154,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 16,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has no result: stored -> proven; own -> proven": 2
+   }
+  },
+  {
+   "worktree": "33032bc59ce26eb2",
+   "head": "d785c4c54b",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "66a59a96d221062f",
+   "head": "7ff49a3cb6",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "f54e49b17f1cc8ca",
+   "head": "ec71b350a6",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "bccd1abcbff9f3c3",
+   "head": "b5e969a48c",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "6c9474d59dcd0a26",
+   "head": "ffd44a5e27",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "14f3cd0d0e29d9d0",
+   "head": "03c58ebd5d",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "f4451e5305ccac83",
+   "head": "9607b79a4e",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "0dff3a8741b0db18",
+   "head": "e2b664d9ea",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "20f9e9bad475763f",
+   "head": "41d6c26913",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "f13e9a73ad4c584c",
+   "head": "ef450b79e1",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "fde08e7670c62827",
+   "head": "03419167d2",
+   "nodeTest": 50,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "729119b9b25c6779",
+   "head": "82f97570cd",
+   "nodeTest": 49,
+   "before": 16,
+   "afterStored": 13,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 7,
+    "borrowed list, held key has a result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> proven": 1
+   }
+  },
+  {
+   "worktree": "5e29d538141065c8",
+   "head": "5bd4c70856",
+   "nodeTest": 154,
+   "before": 19,
+   "afterStored": 15,
+   "afterOwn": 1,
+   "classes": {
+    "borrowed list, held key has no result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 1,
+    "borrowed list, held key has no result: stored -> writer resolved a target absent here; own -> proven": 9,
+    "borrowed list, held key has no result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has no result: stored -> incomplete closure: no walk; own -> proven": 1,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 1,
+    "borrowed list, held key has no result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 1
+   }
+  },
+  {
+   "worktree": "7d97283681277b58",
+   "head": "5e42092d3b",
+   "nodeTest": 154,
+   "before": 19,
+   "afterStored": 15,
+   "afterOwn": 1,
+   "classes": {
+    "borrowed list, held key has no result: stored -> proven; own -> proven": 3,
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 1,
+    "borrowed list, held key has no result: stored -> writer resolved a target absent here; own -> proven": 8,
+    "borrowed list, held key has no result: stored -> writer's graph unavailable; own -> proven": 3,
+    "borrowed list, held key has no result: stored -> incomplete closure: no walk; own -> proven": 1,
+    "borrowed list, held key has a result: stored -> writer resolved a target absent here; own -> proven": 2,
+    "borrowed list, held key has no result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 1
+   }
+  },
+  {
+   "worktree": "c097bb38428782dd",
+   "head": "e34c931dc7",
+   "nodeTest": 160,
+   "before": 21,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 19,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "3cfa70ac135efef5",
+   "head": "6c5e1485d2",
+   "nodeTest": 160,
+   "before": 21,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 19,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "c9774b76c52ef9f6",
+   "head": "9fd5cb37b9",
+   "nodeTest": 160,
+   "before": 21,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 19,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "f1fd2577c2418edc",
+   "head": "70a21cf08b",
+   "nodeTest": 160,
+   "before": 21,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 19,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "5a08630b5259132e",
+   "head": "9753685435",
+   "nodeTest": 160,
+   "before": 21,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 19,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "897dda7e9aea3eb2",
+   "head": "c23fb5bdb3",
+   "nodeTest": 140,
+   "before": 0,
+   "afterStored": 0,
+   "afterOwn": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "e56f14cc4de7aa24",
+   "head": "0e9fec79d4",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "ae7f987bc38191d3",
+   "head": "521cfc8ccf",
+   "nodeTest": 160,
+   "before": 21,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 19,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "e1dcce2b7135cf19",
+   "head": "eb01728e9b",
+   "nodeTest": 162,
+   "before": 23,
+   "afterStored": 3,
+   "afterOwn": 3,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 20,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 3
+   }
+  },
+  {
+   "worktree": "f73d20ce2fe48bd8",
+   "head": "3bbf606f00",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "a1abe75aa29fd5cf",
+   "head": "9715413410",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "924f747e2a91f85e",
+   "head": "0c3172d902",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "0afff3d00d00023e",
+   "head": "f91b09c47a",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "9832b66eb75bc99d",
+   "head": "39b234ddea",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "caa92caab2b922fc",
+   "head": "3d7a98e564",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "c99c54134bb9f726",
+   "head": "0e9fec79d4",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "4fdd50650bd21e31",
+   "head": "100db4b7d4",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "a46515a98110b16d",
+   "head": "841541914a",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "951814d987bba761",
+   "head": "df05d4f8a5",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "329f276d6a789f77",
+   "head": "2d23a7af8d",
+   "nodeTest": 162,
+   "before": 20,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "borrowed list, held key has a result: stored -> proven; own -> proven": 18,
+    "borrowed list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  },
+  {
+   "worktree": "588192010c1d9204",
+   "head": "8bc0800df0",
+   "nodeTest": 162,
+   "before": 16,
+   "afterStored": 2,
+   "afterOwn": 2,
+   "classes": {
+    "own list, held key has a result: stored -> proven; own -> proven": 14,
+    "own list, held key has a result: stored -> incomplete closure: no walk; own -> incomplete closure: no walk": 2
+   }
+  }
+ ]
+}
