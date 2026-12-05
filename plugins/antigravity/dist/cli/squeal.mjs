@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.754";
+  if (true) return "0.1.755";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -34285,14 +34285,14 @@ function executable(path) {
     return false;
   }
 }
-function missingText(missing2, where3) {
+function missingText2(missing2, where3) {
   return `tests need ${missing2.join(", ")}; not found on PATH ${where3}`;
 }
 function commandsLine(required, last, env = process.env) {
   const commands2 = commandNames(commandNeeds(required));
   const missing2 = missingCommands(commands2, env);
   let text4;
-  if (missing2.length > 0) text4 = missingText(missing2, "here");
+  if (missing2.length > 0) text4 = missingText2(missing2, "here");
   else if (last === void 0) text4 = null;
   else if (commands2.length === 0) text4 = "tests need no command (requires.commands is empty)";
   else text4 = `tests need ${commands2.join(", ")}; all found on PATH here`;
@@ -34326,7 +34326,7 @@ async function commandsThere(required, look) {
   const missing2 = checked2.length === 0 ? [] : await look.missing(checked2);
   const allMissing = needs.all.filter((need) => missing2.includes(need.command));
   if (allMissing.length > 0) {
-    return { refusal: missingText(unique(allMissing.map((need) => need.command)), "there") };
+    return { refusal: missingText2(unique(allMissing.map((need) => need.command)), "there") };
   }
   const versions2 = await versionsOf(needs, new Set(missing2), look);
   const allDiffer = needs.all.map((need) => versionFact(versions2, need)).filter(versionDiffers);
@@ -44835,6 +44835,40 @@ var init_keying = __esm({
         });
         this.#grownElsewhere.clear();
         return changes;
+      }
+      /**
+       * Row 018-80: the regrow of an import while the runner keying is deferred
+       * (spec 026 D1.2, D14.2), with no runner call. Each file whose observed
+       * set grew since the last read (`refreshObserved`) is assembled again
+       * from the list it is keyed by, as a start keys it (`dormantLookup`): a
+       * runtime-selected file on a stored list tentatively, kept only on a hit
+       * (`settleTentative`). A runtime-selected file of `projects` the start
+       * left unkeyed on a miss is keyed tentatively again: the import may hold
+       * its result now. Leaves `regrowObserved` the files it did not reach.
+       * Returns the key changes and the files keyed tentatively, which the
+       * caller ends with `settleTentative` whether or not a key moved: a pin
+       * left `null` is an unfinished lookup that `rejudgeTentative` skips
+       * (review 0.1.755 B1).
+       */
+      regrowDeferred(projects2) {
+        const listed16 = new Set(projects2);
+        const retried = [...this.#runnerClosures.values()].filter((runner) => {
+          const id = testFileId(runner.testFile);
+          return listed16.has(runner.testFile.project) && this.#saved.has(id) && !this.#tentative.has(id) && this.runtimeSelected(runner.testFile) && this.index.key(runner.testFile) === null;
+        });
+        for (const runner of retried)
+          this.#grownElsewhere.set(testFileId(runner.testFile), runner.testFile);
+        const tentative = [];
+        const changes = [...this.#grownElsewhere.values()].flatMap((ref3) => {
+          const id = testFileId(ref3);
+          const runner = this.#runnerClosures.get(id);
+          if (runner === void 0) return [];
+          if (!this.#saved.has(id) || !this.runtimeSelected(ref3)) return this.#again(runner);
+          tentative.push(ref3);
+          return this.keyTentatively(runner);
+        });
+        this.#grownElsewhere.clear();
+        return { changes, tentative };
       }
       /**
        * 016 D4 (007 review wave 2.5, R1): reads the start-up paths other
@@ -76852,6 +76886,46 @@ var init_ignored_marks = __esm({
   }
 });
 
+// src/core/scheduler/import-keying.ts
+async function keyImportHere(context2, ledger, projects2) {
+  const { keys } = context2;
+  const touched2 = /* @__PURE__ */ new Map();
+  const touch = (changes) => {
+    for (const { testFile } of changes) touched2.set(testFileId(testFile), testFile);
+  };
+  touch(await keys.regrowStartup());
+  const regrown = keys.regrowDeferred(projects2);
+  touch(regrown.changes);
+  touch(await keys.trackUntracked());
+  for (const ref3 of regrown.tentative) touched2.set(testFileId(ref3), ref3);
+  if (touched2.size === 0) return { moved: 0, current: 0 };
+  const held4 = /* @__PURE__ */ new Set();
+  ledger.settle(touched2.values(), NOTHING_CHANGED, { queueMisses: false, heldFails: held4 });
+  const isCurrent = (ref3) => {
+    const file = ledger.file(ref3);
+    return file !== void 0 && classify2(file) === "current";
+  };
+  const back = keys.settleTentative(isCurrent);
+  ledger.settle(back, NOTHING_CHANGED, { queueMisses: false, heldFails: held4 });
+  const refined = readRefined(context2.store, context2.worktreeId);
+  try {
+    await ledger.commitInSlices(refined === null ? {} : { refined });
+  } catch (error) {
+    if (!isBusy(error)) throw error;
+  }
+  return { moved: touched2.size, current: [...touched2.values()].filter(isCurrent).length };
+}
+var init_import_keying = __esm({
+  "src/core/scheduler/import-keying.ts"() {
+    "use strict";
+    init_reverse_index();
+    init_connection();
+    init_context();
+    init_files();
+    init_refined();
+  }
+});
+
 // src/core/store/import-graph.ts
 import { inflateRawSync as inflateRawSync5 } from "node:zlib";
 function readImportGraph(store, worktreeId) {
@@ -82082,6 +82156,7 @@ var init_scheduler2 = __esm({
     init_head_move();
     init_hold();
     init_ignored_marks();
+    init_import_keying();
     init_import_rewalk();
     init_imports_waiting();
     init_install();
@@ -82914,15 +82989,26 @@ var init_scheduler2 = __esm({
         return this.#runnerWake.take(observedRequest(() => this.#runnerWork.queueObserved()));
       }
       /** Row 018-28: an import's observed reads (`importRequest`), its mark busy-retried (row 011-323). */
-      requestImports(projects2, imports2) {
-        return this.#runnerWake.take(
-          importRequest(
-            projects2,
-            imports2,
-            () => this.#runnerWork.queueObserved(),
-            !this.#runnerWake.facts().deferred
-          )
+      async requestImports(projects2, imports2) {
+        const deferred = this.#runnerWake.facts().deferred;
+        const taken2 = await this.#runnerWake.take(
+          importRequest(projects2, imports2, () => this.#runnerWork.queueObserved(), !deferred)
         );
+        if (taken2 && deferred && projects2.length > 0) await this.#keyImport(projects2);
+        return taken2;
+      }
+      /** Row 018-80: `keyImportHere` in a lock turn of its own, while the keying is still deferred. */
+      #keyImport(projects2) {
+        return this.#lock.run(async () => {
+          if (this.#closed || this.#awaitingInstall || !this.#runnerWake.facts().deferred) return;
+          const { context: context2, ledger } = this.#started();
+          const keyed = await keyImportHere(context2, ledger, projects2);
+          if (keyed.moved > 0) {
+            this.options.log?.(
+              `CI results: keyed ${keyed.moved} files with the import's observed entries, ${keyed.current} current`
+            );
+          }
+        }, "keying the observed entries of an import");
       }
       /**
        * Spec 026 D14.5 as amended 2026-11-30 (row 026-61): the retry request
@@ -103577,7 +103663,7 @@ function importLines(s) {
     const reasons = REASONS.flatMap(([reason3, words]) => {
       const n = i3.notCurrent[reason3];
       if (n === 0) return [];
-      const named5 = reason3 === "environment" ? environmentText(i3) : "";
+      const named5 = reason3 === "environment" ? environmentText(i3) : reason3 === "noKey" ? missingText(i3) : "";
       return [`${n} ${words}${named5}`];
     });
     return [
@@ -103603,6 +103689,10 @@ function importDefaultLines(s) {
 function environmentText(i3) {
   const named5 = i3.environmentDifferences;
   return named5.length === 0 ? ONLY_ACCEPTED : ` (${named5.join("; ")})`;
+}
+function missingText(i3) {
+  const named5 = i3.noKeyInputs ?? [];
+  return named5.length === 0 ? "" : ` (${named5.map((m) => `${m.path} ${m.reason}`).join("; ")})`;
 }
 function listed2(named5) {
   const more2 = named5.length - DEFAULT_SHOWN;
@@ -107558,6 +107648,31 @@ init_transfer_rekey();
 init_transfer_rekeys();
 init_state();
 init_import_environment();
+
+// src/core/status/import-missing.ts
+init_reverse_index();
+init_runtime_applied();
+var UNKEYING = /* @__PURE__ */ new Set(["missing", "not a regular file"]);
+function missingInputs(store, worktreeId) {
+  const out2 = /* @__PURE__ */ new Map();
+  const raw = store.meta.get(runtimeFilesMetaKey(worktreeId));
+  if (raw === null) return out2;
+  let readers;
+  try {
+    readers = JSON.parse(raw).readers;
+  } catch {
+    return out2;
+  }
+  if (!Array.isArray(readers)) return out2;
+  for (const reader of readers) {
+    if (reader.testFile === void 0 || !Array.isArray(reader.conflicts)) continue;
+    const found4 = reader.conflicts.filter((c) => UNKEYING.has(c.reason)).map((c) => ({ path: c.path, reason: c.reason }));
+    if (found4.length > 0) out2.set(testFileId(reader.testFile), found4);
+  }
+  return out2;
+}
+
+// src/core/status/imports.ts
 var MAP_KEY2 = {
   observed: observedMetaKey,
   observedDirect: observedDirectMetaKey,
@@ -107584,10 +107699,12 @@ function readImportsOf(store, worktreeId, keys, counts) {
     };
     let currentFiles = 0;
     let currentResults = 0;
+    const missing2 = /* @__PURE__ */ new Map();
     for (const file of files6) {
       const reason3 = reasonOf4(file, here);
       if (reason3 === "current") currentFiles++;
       else notCurrent[reason3]++;
+      if (reason3 === "noKey") for (const m of here.missing(file)) missing2.set(m.path, m);
       currentResults += here.current.fromImport(testFileId(file)).get(record2.id) ?? 0;
     }
     return [
@@ -107600,6 +107717,7 @@ function readImportsOf(store, worktreeId, keys, counts) {
         testFiles: files6.length,
         currentFiles,
         notCurrent,
+        ...missing2.size === 0 ? {} : { noKeyInputs: [...missing2.values()].sort((a, b) => a.path < b.path ? -1 : 1) },
         ...notCurrent.environment === 0 ? { environmentDifferences: [] } : environmentOf(store, worktreeId, files6)
       }
     ];
@@ -107624,6 +107742,7 @@ function ownOf(stored4, further, exported2, here) {
 function reasonOf4(file, here) {
   const key3 = here.keys.get(testFileId(file));
   if (key3?.key === file.key) return adoption(file, here);
+  if (key3?.key === null || key3?.key === void 0) return "noKey";
   const refused = here.rekey(file)?.refused;
   if (refused === "environment") return "environment";
   if (refused === "list" || refused === "unproven") return "closure";
@@ -107634,7 +107753,6 @@ function reasonOf4(file, here) {
   const closure = here.closure(file);
   if (closure !== null && file.closure !== "" && closure !== file.closure) return "closure";
   if (here.observed(file) !== file.observed) return "observed";
-  if (key3?.key === null || key3?.key === void 0) return "noKey";
   return here.waiting.has(file.importId) ? "keysPending" : "content";
 }
 function adoption(file, here) {
@@ -107659,7 +107777,9 @@ function hereOf(store, worktreeId, keys, current2) {
   const rekeys = new Map(
     importRekeys(store, worktreeId).map((r) => [`${r.importId}\0${testFileId(r)}`, r])
   );
+  const missing2 = missingInputs(store, worktreeId);
   return {
+    missing: (file) => missing2.get(testFileId(file)) ?? [],
     keys: new Map(keys.map((k) => [testFileId(k.testFile), k])),
     current: folded(current2, importOf),
     stored: (importId, key3) => store.results.byKey(key3, 0).some((r) => {
