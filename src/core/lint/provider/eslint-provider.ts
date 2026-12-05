@@ -146,7 +146,9 @@ class EslintProvider implements LintProvider {
         if (this.off !== null) return { off: this.off };
         const reason = error instanceof Error ? error.message : String(error);
         const unknown: LintFileResult =
-          error instanceof ThreadTimeout ? { unknown: reason, timedOut: true } : { unknown: reason };
+          error instanceof ThreadTimeout
+            ? { unknown: reason, timedOut: true }
+            : { unknown: reason };
         const results = new Map(files.map((f) => [f.path, unknown]));
         return { ...this.environment(), results };
       }
