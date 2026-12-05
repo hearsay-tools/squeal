@@ -111,6 +111,12 @@ function kept(runner: RunnerClosure): KeptClosure {
   return rest;
 }
 
+/** Row 018-80: what `regrowDeferred` keyed: the key changes, and the files keyed tentatively. */
+export interface DeferredRegrow {
+  readonly changes: KeyChange[];
+  readonly tentative: readonly TestFileRef[];
+}
+
 /**
  * The stat cache, closures, environments and keys of one worktree.
  *
@@ -752,8 +758,12 @@ export class WorktreeKeys {
    * (`settleTentative`). A runtime-selected file of `projects` the start
    * left unkeyed on a miss is keyed tentatively again: the import may hold
    * its result now. Leaves `regrowObserved` the files it did not reach.
+   * Returns the key changes and the files keyed tentatively, which the
+   * caller ends with `settleTentative` whether or not a key moved: a pin
+   * left `null` is an unfinished lookup that `rejudgeTentative` skips
+   * (review 0.1.755 B1).
    */
-  regrowDeferred(projects: readonly ProjectName[]): KeyChange[] {
+  regrowDeferred(projects: readonly ProjectName[]): DeferredRegrow {
     const listed = new Set(projects);
     const retried = [...this.#runnerClosures.values()].filter((runner) => {
       const id = testFileId(runner.testFile);
@@ -767,15 +777,17 @@ export class WorktreeKeys {
     });
     for (const runner of retried)
       this.#grownElsewhere.set(testFileId(runner.testFile), runner.testFile);
+    const tentative: TestFileRef[] = [];
     const changes = [...this.#grownElsewhere.values()].flatMap((ref) => {
       const id = testFileId(ref);
       const runner = this.#runnerClosures.get(id);
       if (runner === undefined) return [];
-      const stored = this.#saved.has(id) && this.runtimeSelected(ref);
-      return stored ? this.keyTentatively(runner) : this.#again(runner);
+      if (!this.#saved.has(id) || !this.runtimeSelected(ref)) return this.#again(runner);
+      tentative.push(ref);
+      return this.keyTentatively(runner);
     });
     this.#grownElsewhere.clear();
-    return changes;
+    return { changes, tentative };
   }
 
   /**

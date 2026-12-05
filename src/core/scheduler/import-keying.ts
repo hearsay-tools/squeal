@@ -52,8 +52,11 @@ export async function keyImportHere(
     for (const { testFile } of changes) touched.set(testFileId(testFile), testFile);
   };
   touch(await keys.regrowStartup());
-  touch(keys.regrowDeferred(projects));
+  const regrown = keys.regrowDeferred(projects);
+  touch(regrown.changes);
   touch(await keys.trackUntracked());
+  // Review 0.1.755 B1: a tentative key ends here even when no key moved, so no pin stays `null`.
+  for (const ref of regrown.tentative) touched.set(testFileId(ref), ref);
   if (touched.size === 0) return { moved: 0, current: 0 };
   const held = new Set<string>();
   ledger.settle(touched.values(), NOTHING_CHANGED, { queueMisses: false, heldFails: held });

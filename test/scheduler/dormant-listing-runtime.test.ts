@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -62,6 +62,10 @@ interface Options {
   readonly forget?: boolean;
   /** Deletes the runtime file in the dormant worktree before its daemon starts. */
   readonly missing?: boolean;
+  /** Review 0.1.755 B1: a stack whose wake binds no pool, so a wake leaves the worktree dormant. */
+  readonly unbound?: boolean;
+  /** Review 0.1.755 B1: the store holds `DATA` as B's observed entry before the dormant start. */
+  readonly observedAtStart?: boolean;
   /** Row 018-80: calls `meanwhile` while the listing is held, then lets it answer. */
   readonly meanwhile?: (side: CatchUpSide, results: readonly ResultRecord[]) => Promise<void>;
 }
@@ -88,6 +92,7 @@ async function listed(options: Options = {}) {
   await first.side.scheduler.close();
   if (options.forget === true) forget(repo, stored as string);
   if (options.missing === true) rmSync(join(repo.other, DATA));
+  if (options.observedAtStart === true) observeData(first.side.store);
   const listing = fakeListing(() => listingOf(files), options.meanwhile !== undefined);
   const dormant = await dormantSide({
     repo,
@@ -95,6 +100,7 @@ async function listed(options: Options = {}) {
     files,
     listing: listing.call,
     policy: options.after ?? policyOf(),
+    ...(options.unbound === true ? { unbound: true } : {}),
   });
   if (options.meanwhile !== undefined) {
     await options.meanwhile(dormant.side, results);
@@ -103,6 +109,11 @@ async function listed(options: Options = {}) {
   await dormant.side.scheduler.dormantListingSettled();
   await dormant.side.rest();
   return { ...dormant, stored, repo, results };
+}
+
+/** CI's observed entry for B: `DATA`, an applied runtime file, whose bytes key nothing. */
+function observeData(store: CatchUpSide["store"]): void {
+  store.meta.set("observed.", JSON.stringify({ [B]: [DATA] }));
 }
 
 function forget(repo: CatchUpRepo, key: string): void {
@@ -382,6 +393,103 @@ describe("an import beside a dormant lookup's runtime-selected miss (row 018-80)
     expect(keyOf(side, B)).toBe(stored);
     expect(calls(counts)).toEqual({});
     expect(remote.wakes()).toBe(0);
+  });
+
+  /** CI's import that adds only `DATA` to B's observed entries: an applied runtime file keys no byte. */
+  const importRuntimeOnly = async (side: CatchUpSide, id: string) => {
+    observeData(side.store);
+    await side.scheduler.requestImports([""], [id]);
+    await side.rest();
+  };
+
+  /** Deletes `DATA` in a watch batch; the function returned puts it back in another. */
+  const deleted = async (side: CatchUpSide) => {
+    const text = readFileSync(join(side.root, DATA), "utf8");
+    rmSync(join(side.root, DATA));
+    await edited(side, DATA);
+    return async () => {
+      writeFileSync(join(side.root, DATA), text);
+      await edited(side, DATA);
+    };
+  };
+
+  /*
+   * Review 0.1.755 B1: the import re-keyed B tentatively and moved no key, so
+   * it returned before the pin was set again; the deletion's rejudge skipped
+   * the unfinished pin and B stayed current. The stack binds no pool on a
+   * wake: once its runtime file conflicts, B's observed `DATA` is a closure
+   * path again, so the deletion asks a wake, as it does at 0.1.754 for a
+   * store that held the entry at the start (`observedAtStart`); a woken
+   * baseline's verified walk would key B again (spec 026 D28.3).
+   */
+  it("keeps an adopted file's pin through an import that moves no key: the runtime file's deletion unkeys it (review 0.1.755 B1)", async () => {
+    const { side, stored, counts, runner, remote } = await listed({ unbound: true });
+    expect(side.current(B), "B adopted while dormant").toBe(true);
+    await importRuntimeOnly(side, "import-1");
+    expect(keyOf(side, B), "the excluded runtime observation moves no key").toBe(stored);
+    expect(side.current(B)).toBe(true);
+    expect(remote.wakes(), "the import wakes nothing").toBe(0);
+    const back = await deleted(side);
+    expect(keyOf(side, B), "a tentative key needs its runtime file present").toBeNull();
+    expect(side.current(B)).toBe(false);
+    expect(readerOf(side)?.key).toBeNull();
+    // The file back in place takes the pinned key again; a second import keeps the pin.
+    await back();
+    expect(keyOf(side, B)).toBe(stored);
+    expect(side.current(B)).toBe(true);
+    side.store.meta.set("observed.", JSON.stringify({ [B]: [DATA], [A]: ["src/core.ts"] }));
+    await side.scheduler.requestImports([""], ["import-2"]);
+    await side.rest();
+    expect(keyOf(side, B)).toBe(stored);
+    await deleted(side);
+    expect(keyOf(side, B), "still pinned after the second import").toBeNull();
+    expect(side.current(B)).toBe(false);
+    expect(calls(counts), "no runner call").toEqual({});
+    expect(runner.runs, "nothing ran").toEqual([]);
+  });
+
+  it("ends as a store that held the observation at the start: the deletion unkeys B and asks the same wake", async () => {
+    const imported = await listed({ unbound: true });
+    await importRuntimeOnly(imported.side, "import-1");
+    await deleted(imported.side);
+    const atStart = await listed({ unbound: true, observedAtStart: true });
+    await deleted(atStart.side);
+    for (const { side } of [imported, atStart]) {
+      expect(keyOf(side, B)).toBeNull();
+      expect(side.current(B)).toBe(false);
+    }
+    expect(imported.remote.wakes()).toBe(atStart.remote.wakes());
+  });
+
+  it("without the import or the observation, the deletion unkeys the adopted file with no wake (control)", async () => {
+    const { side, remote, stored } = await listed();
+    expect(keyOf(side, B)).toBe(stored);
+    await deleted(side);
+    expect(keyOf(side, B)).toBeNull();
+    expect(side.current(B)).toBe(false);
+    expect(remote.wakes()).toBe(0);
+  });
+
+  it("a miss the import brings no result for stays unkeyed, and a later hit is pinned (review 0.1.755 B1)", async () => {
+    const { side, stored, results, counts, runner } = await listed({
+      forget: true,
+      unbound: true,
+    });
+    await importRuntimeOnly(side, "import-1");
+    expect(keyOf(side, B), "no result: no key").toBeNull();
+    expect(side.current(B)).toBe(false);
+    side.store.results.putMany(
+      results.map((r) => ({ ...r, provenance: { ...r.provenance, worktreeId: "ci" } })),
+    );
+    await side.scheduler.requestImports([""], ["import-2"]);
+    await side.rest();
+    expect(keyOf(side, B), "the second import's hit").toBe(stored);
+    expect(side.current(B)).toBe(true);
+    await deleted(side);
+    expect(keyOf(side, B), "pinned: the deletion unkeys it").toBeNull();
+    expect(side.current(B)).toBe(false);
+    expect(calls(counts)).toEqual({});
+    expect(runner.runs).toEqual([]);
   });
 
   it("leaves the file unkeyed when the import brought no result at its key", async () => {
