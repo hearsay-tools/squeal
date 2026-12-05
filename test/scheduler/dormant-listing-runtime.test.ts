@@ -81,6 +81,7 @@ async function listed(options: Options = {}) {
   await first.side.rest();
   const stored = keyOf(first.side, B);
   expect(stored, "the earlier daemon keyed B").not.toBeNull();
+  const results = first.side.store.results.byKey(stored as never, 0);
   await first.side.scheduler.close();
   if (options.forget === true) forget(repo, stored as string);
   if (options.missing === true) rmSync(join(repo.other, DATA));
@@ -94,7 +95,7 @@ async function listed(options: Options = {}) {
   });
   await dormant.side.scheduler.dormantListingSettled();
   await dormant.side.rest();
-  return { ...dormant, stored, repo };
+  return { ...dormant, stored, repo, results };
 }
 
 function forget(repo: CatchUpRepo, key: string): void {
@@ -336,5 +337,37 @@ describe("a dormant lookup over runtime-selected files (spec 026 D28.3, row 026-
     expect(readerOf(side)).toMatchObject({ key: stored, paths: [DATA], conflicts: [] });
     expect(remote.wakes()).toBe(0);
     expect(calls(counts)).toEqual({});
+  });
+});
+
+describe("an import beside a dormant lookup's runtime-selected miss (row 018-80)", {
+  timeout: 60_000,
+}, () => {
+  it("keys the missed file tentatively again and adopts the result the import brought, with no run", async () => {
+    const { side, counts, remote, runner, stored, results } = await listed({ forget: true });
+    expect(keyOf(side, B), "the start's miss left B unkeyed").toBeNull();
+    // CI's import stores B's results at the key B has here, then the daemon takes it.
+    side.store.results.putMany(
+      results.map((r) => ({ ...r, provenance: { ...r.provenance, worktreeId: "ci" } })),
+    );
+    await side.scheduler.requestImports([""], ["import-1"]);
+    await side.rest();
+    expect(side.current(B), "B adopted at the import").toBe(true);
+    expect(keyOf(side, B)).toBe(stored);
+    expect(readerOf(side)?.key).toBe(stored);
+    expect(calls(counts), "no runner call").toEqual({});
+    expect(runner.runs, "nothing ran").toEqual([]);
+    expect(remote.wakes(), "the import wakes nothing").toBe(0);
+  });
+
+  it("leaves the file unkeyed when the import brought no result at its key", async () => {
+    const { side, counts, remote } = await listed({ forget: true });
+    await side.scheduler.requestImports([""], ["import-1"]);
+    await side.rest();
+    expect(side.current(B)).toBe(false);
+    expect(keyOf(side, B)).toBeNull();
+    expect(readerOf(side)?.key).toBeNull();
+    expect(calls(counts)).toEqual({});
+    expect(remote.wakes()).toBe(0);
   });
 });

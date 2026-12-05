@@ -61,17 +61,20 @@ export function environmentWith(resolvedConfig: string): Environment {
 }
 
 /**
- * A CI run of `COUNT` files that each read `INPUT`, in `environment` when
- * given, its export, through `edit` when given, published on `s` for its
- * commit: the commit.
+ * A CI run of `count` files (`COUNT` unless given) that each read `INPUT`,
+ * in `environment` when given, its export, through `edit` when given,
+ * published on `s` for its commit: the commit.
  */
 export async function publishedRun(
   s: Scratch,
   environment?: Environment,
   edit: (bundle: ResultsBundle) => ResultsBundle = (bundle) => bundle,
+  count = COUNT,
 ): Promise<string> {
-  const { main: ci } = claimRepo(COUNT, { [INPUT]: "input\n" });
-  const a = side(ci, { count: COUNT });
+  const { main: ci } = claimRepo(count, { [INPUT]: "input\n" });
+  // Row 018-80: a large run in tiers of up to 500 files.
+  const tierSize = Math.max(4, Math.min(500, Math.ceil(count / 4)));
+  const a = side(ci, { count, ...(count === COUNT ? {} : { tierSize }) });
   if (environment !== undefined) a.runner.environment = environment;
   readsInput(a);
   await a.scheduler.start();
@@ -87,7 +90,7 @@ export async function publishedRun(
     source: { kind: "local" },
   });
   expect(bundle.testFiles.map((f) => f.observed.observed)).toEqual(
-    Array.from({ length: COUNT }, () => [INPUT]),
+    Array.from({ length: count }, () => [INPUT]),
   );
   git(ci, ["remote", "add", "origin", s.remote]);
   git(ci, ["push", "-q", "origin", "main"]);

@@ -238,6 +238,8 @@ export interface SideOptions {
   readonly busy?: Pick<SchedulerOptions, "busyWaits" | "busySliceMs">;
   /** `SchedulerOptions.onListsChanged` (row 018-79): a daemon's reader takes them. */
   readonly onListsChanged?: SchedulerOptions["onListsChanged"];
+  /** `SchedulerOptions.runnerGate`, `dormantListing` (spec 026 D14, D28) and `log`: a dormant worktree (row 018-80). */
+  readonly dormant?: Pick<SchedulerOptions, "runnerGate" | "dormantListing" | "log">;
 }
 
 /** A scheduler of the worktree at `root`, its daemon live in the store while it beats. */
@@ -298,6 +300,7 @@ export function side(root: string, options: SideOptions): Side {
     ...(options.capacity === undefined ? {} : { capacity: options.capacity }),
     ...options.busy,
     ...(options.onListsChanged === undefined ? {} : { onListsChanged: options.onListsChanged }),
+    ...options.dormant,
   });
   onTestFinished(async () => {
     clearInterval(beat);

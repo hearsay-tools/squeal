@@ -74,8 +74,10 @@ export function clearImportsWaiting(store: Store, worktreeId: WorktreeId): void 
  * stage's transaction, tried again while the store is busy (spec 021 D2;
  * `research/request-intake.md`, difference 1). `false`: closed, not
  * started, or waiting for an install. With `waits` false, the runner
- * keying is deferred (spec 026 D1.2): the regrow is owed to the next
- * explicit request, so no mark says the keys wait for it.
+ * keying is deferred (spec 026 D1.2): the runner regrow is owed to the next
+ * explicit request, so no mark says the keys wait for it; the scheduler then
+ * keys the grown files from the lists it keeps, with no runner call, in a
+ * lock turn of its own (`keyImportHere`, row 018-80).
  */
 export function importRequest(
   projects: readonly ProjectName[],

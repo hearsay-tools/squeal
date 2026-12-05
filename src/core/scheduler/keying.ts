@@ -744,6 +744,41 @@ export class WorktreeKeys {
   }
 
   /**
+   * Row 018-80: the regrow of an import while the runner keying is deferred
+   * (spec 026 D1.2, D14.2), with no runner call. Each file whose observed
+   * set grew since the last read (`refreshObserved`) is assembled again
+   * from the list it is keyed by, as a start keys it (`dormantLookup`): a
+   * runtime-selected file on a stored list tentatively, kept only on a hit
+   * (`settleTentative`). A runtime-selected file of `projects` the start
+   * left unkeyed on a miss is keyed tentatively again: the import may hold
+   * its result now. Leaves `regrowObserved` the files it did not reach.
+   */
+  regrowDeferred(projects: readonly ProjectName[]): KeyChange[] {
+    const listed = new Set(projects);
+    const retried = [...this.#runnerClosures.values()].filter((runner) => {
+      const id = testFileId(runner.testFile);
+      return (
+        listed.has(runner.testFile.project) &&
+        this.#saved.has(id) &&
+        !this.#tentative.has(id) &&
+        this.runtimeSelected(runner.testFile) &&
+        this.index.key(runner.testFile) === null
+      );
+    });
+    for (const runner of retried)
+      this.#grownElsewhere.set(testFileId(runner.testFile), runner.testFile);
+    const changes = [...this.#grownElsewhere.values()].flatMap((ref) => {
+      const id = testFileId(ref);
+      const runner = this.#runnerClosures.get(id);
+      if (runner === undefined) return [];
+      const stored = this.#saved.has(id) && this.runtimeSelected(ref);
+      return stored ? this.keyTentatively(runner) : this.#again(runner);
+    });
+    this.#grownElsewhere.clear();
+    return changes;
+  }
+
+  /**
    * 016 D4 (007 review wave 2.5, R1): reads the start-up paths other
    * worktrees stored for the projects whose observed paths are module loads,
    * and keys the environments last read with them when a set grew, so no

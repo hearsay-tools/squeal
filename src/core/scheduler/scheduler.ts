@@ -57,6 +57,7 @@ import { GroupTiers } from "./group-tiers.js";
 import { updateCommitReport } from "./head-move.js";
 import { MergeHold } from "./hold.js";
 import { IgnoredMarks } from "./ignored-marks.js";
+import { keyImportHere } from "./import-keying.js";
 import { ImportRewalk } from "./import-rewalk.js";
 import { clearImportsWaiting, importRequest, observedRequest } from "./imports-waiting.js";
 import {
@@ -1037,16 +1038,32 @@ class TierScheduler implements Scheduler {
   }
 
   /** Row 018-28: an import's observed reads (`importRequest`), its mark busy-retried (row 011-323). */
-  requestImports(projects: readonly ProjectName[], imports: readonly string[]): Promise<boolean> {
+  async requestImports(
+    projects: readonly ProjectName[],
+    imports: readonly string[],
+  ): Promise<boolean> {
     // Spec 026 D1.2: while deferred, the import's re-key waits for no runner regrow.
-    return this.#runnerWake.take(
-      importRequest(
-        projects,
-        imports,
-        () => this.#runnerWork.queueObserved(),
-        !this.#runnerWake.facts().deferred,
-      ),
+    const deferred = this.#runnerWake.facts().deferred;
+    const taken = await this.#runnerWake.take(
+      importRequest(projects, imports, () => this.#runnerWork.queueObserved(), !deferred),
     );
+    // Row 018-80: with no runner regrow, the import's observed entries key the files now.
+    if (taken && deferred && projects.length > 0) await this.#keyImport(projects);
+    return taken;
+  }
+
+  /** Row 018-80: `keyImportHere` in a lock turn of its own, while the keying is still deferred. */
+  #keyImport(projects: readonly ProjectName[]): Promise<void> {
+    return this.#lock.run(async () => {
+      if (this.#closed || this.#awaitingInstall || !this.#runnerWake.facts().deferred) return;
+      const { context, ledger } = this.#started();
+      const keyed = await keyImportHere(context, ledger, projects);
+      if (keyed.moved > 0) {
+        this.options.log?.(
+          `CI results: keyed ${keyed.moved} files with the import's observed entries, ${keyed.current} current`,
+        );
+      }
+    }, "keying the observed entries of an import");
   }
 
   /**
