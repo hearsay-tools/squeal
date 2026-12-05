@@ -148,6 +148,12 @@ export interface DaemonRemoteOptions {
    */
   readonly onRecovered?: () => void;
   /**
+   * Row 026-108 S2 (#352): whether files an earlier daemon's outage left
+   * not run wait in the store, read at each lane's first ready connect
+   * (`RemoteLaneOptions.outageBefore`). Absent: never.
+   */
+  readonly outageBefore?: () => boolean;
+  /**
    * Spec 026 D26.1 (row 026-65): a lane's connect verified `machine` under
    * `"remote-key"` for `pool` (`RemoteLaneOptions.onVerified`), to be
    * recorded in the clone's store (`recordVerifiedMachine`). Absent: none.
@@ -645,6 +651,7 @@ function laneOver<R extends RunnerAdapter>(
     // Row 026-30: the exit ends a wait for remote permits and starts no reconnect.
     exitSignal: share.exitSignal,
     ...(options.onRecovered === undefined ? {} : { onRecovered: options.onRecovered }),
+    ...(options.outageBefore === undefined ? {} : { outageBefore: options.outageBefore }),
     ...(options.onVerifiedMachine === undefined
       ? {}
       : {

@@ -104,6 +104,8 @@ export interface Setup {
   readonly gitLease?: () => Promise<() => void>;
   readonly exitSignal?: AbortSignal;
   readonly onRecovered?: () => void;
+  /** Row 026-108 S2: whether an earlier daemon's outage left files not run. */
+  readonly outageBefore?: () => boolean;
   /** Row 026-36: the policy's `requires.commands`, and what each connect found of them there. */
   readonly requiredCommands?: RequiredCommands | (() => RequiredCommands);
   readonly commandsThere?: CommandsThere | (() => CommandsThere);
@@ -145,6 +147,7 @@ export async function setup({
   gitLease,
   exitSignal,
   onRecovered,
+  outageBefore,
   requiredCommands,
   commandsThere,
   provenObserved,
@@ -326,7 +329,7 @@ export async function setup({
     ...(hasGitRepository === undefined ? {} : { hasGitRepository }),
     ...(gitLease === undefined ? {} : { gitLease }),
     ...(exitSignal === undefined ? {} : { exitSignal }),
-    ...given({ onRecovered, provenObserved }),
+    ...given({ onRecovered, outageBefore, provenObserved }),
     activity: () => activity.push(clock),
   });
   onTestFinished(() => lane.close());

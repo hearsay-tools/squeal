@@ -164,7 +164,7 @@ export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): 
     const { createDaemonRemote, vitestOver, vitestRemoteStart, withRemoteRelease } = await import(
       "../../runner-host/remote/daemon-lane.js"
     );
-    const { healsOnRecovery } = await import("../../not-run.js");
+    const { healsOnRecovery, storedNotRun } = await import("../../not-run.js");
     const { recordVerifiedMachine } = await import("../../runner-host/remote/machine-record.js");
     const remote = createAndAdoptRemote(
       host,
@@ -172,7 +172,7 @@ export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): 
       (adopted) => {
         remoteSlot = adopted;
       },
-      { createDaemonRemote, healsOnRecovery, recordVerifiedMachine },
+      { createDaemonRemote, healsOnRecovery, recordVerifiedMachine, storedNotRun },
       parts.remote,
       () => remoteSilenced,
     );

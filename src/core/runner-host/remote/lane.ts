@@ -275,6 +275,13 @@ export interface RemoteLaneOptions {
    */
   readonly onRecovered?: () => void;
   /**
+   * Row 026-108 S2 (#352): read at the lane's first ready connect: whether
+   * files an earlier daemon's outage left not run wait in the store. Then
+   * that connect calls `onRecovered` too, as after an outage the lane saw
+   * itself. Absent: never.
+   */
+  readonly outageBefore?: () => boolean;
+  /**
    * Spec 026 D26.1 (row 026-65): a connect's environment check passed under
    * `"remote-key"`; the remote's Node, platform and arch, to be recorded.
    * Never under `"match-local"` or after a failed check. Absent: none.
@@ -420,6 +427,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   let notRun = 0;
   /** Row 026-30: files were left not run since the lane was last ready (`onRecovered`). */
   let hadOutage = false;
+  /** Row 026-108 S2: the lane was ready once; only the first ready connect reads `outageBefore`. */
+  let wasReady = false;
   /** Row 026-30: `count` more files left not run, an outage a later ready recovers from. */
   const leftNotRun = (count: number) => {
     notRun += count;
@@ -582,7 +591,9 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
           ? remoteKeyStatusLine(target, remoteCore)
           : `remote ${target}: ${tiersName} runs ${remotePlans ? "and planning " : ""}of ${local.name} go there (Node ${host.node}; environment equal)`,
       );
-      if (hadOutage) {
+      const first = !wasReady;
+      wasReady = true;
+      if (hadOutage || (first && options.outageBefore?.() === true)) {
         hadOutage = false;
         options.onRecovered?.();
       }

@@ -206,6 +206,8 @@ class TierScheduler implements Scheduler {
   /** The pump was asked for while it ran: once stopped on an error, it starts again. */
   #asked = false;
   #closed = false;
+  /** Row 026-108 S2: the recoveries asked before the start settled, taken once it has. */
+  #owedRecoveries: ((reason: NotRunReason) => boolean)[] = [];
   #closing: Promise<void> | null = null;
   /** Aborted by a `squeal stop`'s close: every tier in flight is cancelled (D10, task 001-367). */
   readonly #stop = new AbortController();
@@ -562,6 +564,7 @@ class TierScheduler implements Scheduler {
     }, "starting the scheduler");
     this.#runnerWake.ask({ kind: "started" });
     this.#pump();
+    this.#takeOwedRecoveries();
   }
 
   dormantListingSettled(): Promise<void> {
@@ -946,8 +949,24 @@ class TierScheduler implements Scheduler {
    * runner failure stays blocked; a queued or running file needs nothing.
    */
   async requeueUnknown(match: (reason: NotRunReason) => boolean): Promise<number> {
-    if (this.#closed || this.#context === null || this.#ledger === null) return 0;
+    if (this.#closed) return 0;
+    if (this.#context === null || this.#ledger === null) {
+      // Row 026-108 S2: a remote ready before the start settled; the start's end takes it.
+      this.#owedRecoveries.push(match);
+      return 0;
+    }
     return this.#runnerWake.take(this.#recovery(match));
+  }
+
+  /** Row 026-108 S2: the recoveries asked during the start, taken now that it settled. */
+  #takeOwedRecoveries(): void {
+    const owed = this.#owedRecoveries;
+    this.#owedRecoveries = [];
+    for (const match of owed) {
+      void this.requeueUnknown(match).catch((error: unknown) =>
+        this.#backgroundError("could not take a remote's recovery asked during the start", error),
+      );
+    }
   }
 
   /** Row 026-58: the recovery of `match`'s outage, its claimed retries asked (row 018-12). */

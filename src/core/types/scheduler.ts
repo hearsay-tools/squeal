@@ -460,7 +460,8 @@ export interface Scheduler {
    * or a lease wait, once a lease is claimed) and whose key has not moved
    * since, then pumps. A blocked, queued or running file and one marked for
    * another reason stay. Returns how many were queued; `0` when closed or
-   * not started. Absent: a scheduler before it.
+   * not started. Row 026-108 S2: one asked before the start settled is
+   * taken once it has. Absent: a scheduler before it.
    */
   requeueUnknown?(match: (reason: NotRunReason) => boolean): Promise<number>;
   /**

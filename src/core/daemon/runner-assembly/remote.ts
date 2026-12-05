@@ -1,4 +1,4 @@
-import type { healsOnRecovery } from "../../not-run.js";
+import type { healsOnRecovery, storedNotRun } from "../../not-run.js";
 import { readDaemonNotes } from "../../notes.js";
 import type { createDaemonRemote, DaemonRemote } from "../../runner-host/remote/daemon-lane.js";
 import type { recordVerifiedMachine } from "../../runner-host/remote/machine-record.js";
@@ -16,6 +16,7 @@ import type { AssemblyHost, AssemblyParts } from "./assemble.js";
 export interface RemoteImports {
   readonly createDaemonRemote: typeof createDaemonRemote;
   readonly healsOnRecovery: typeof healsOnRecovery;
+  readonly storedNotRun: typeof storedNotRun;
   readonly recordVerifiedMachine: typeof recordVerifiedMachine;
 }
 
@@ -39,6 +40,34 @@ function remoteSummary(
   }
 }
 
+/** Row 026-108 S2: how often, and how many times, a recovery waits for the daemon's scheduler. */
+const RECOVERY_RETRY_MS = 1_000;
+const RECOVERY_TRIES = 300;
+
+/**
+ * Row 026-108 S2 (#352): whether the store holds a file an earlier
+ * daemon's outage left not run, a reason that heals once the remote is
+ * ready. Read once, at the first lane's first ready connect; after that, a
+ * lane's own outages say so (`onRecovered`).
+ */
+function predecessorOutage(host: AssemblyHost, imports: RemoteImports): () => boolean {
+  let read = false;
+  return () => {
+    if (read) return false;
+    read = true;
+    const { store, worktreeId } = host.opened;
+    try {
+      return store.failures.unknownRuns(worktreeId).some((run) => {
+        const notRun = imports.storedNotRun(run.notRun, run.reason);
+        return notRun !== undefined && imports.healsOnRecovery(notRun);
+      });
+    } catch (error) {
+      host.log(`remote recovery: an earlier daemon's outage not read: ${message(error)}`);
+      return false;
+    }
+  };
+}
+
 /**
  * Spec 021 D9, D12 (rows 021-13, 021-14): the remote lane the user names for this
  * repository in remote.json, when its squeal.config.json allows one. Spec 026 D8 (row
@@ -59,6 +88,32 @@ export function createAndAdoptRemote(
 ): DaemonRemote | null {
   const { root, worktreeId, store, commonDir } = host.opened;
   const { createDaemonRemote, healsOnRecovery, recordVerifiedMachine } = imports;
+  /**
+   * The scheduler's recovery (`requeueUnknown`). Row 026-108 S2: a lane
+   * ready before the daemon made its scheduler asks again each second, up
+   * to `tries` times, until the exit.
+   */
+  const recover = (tries: number): void => {
+    if (silenced() || host.exiting()) return;
+    const scheduler = host.scheduler();
+    if (scheduler === null) {
+      if (tries > 1) setTimeout(() => recover(tries - 1), RECOVERY_RETRY_MS).unref();
+      else host.log("remote recovery: the daemon's scheduler never started; nothing re-queued");
+      return;
+    }
+    void scheduler
+      .requeueUnknown?.(healsOnRecovery)
+      .then((count) => {
+        if (count > 0 && !silenced()) {
+          host.log(`remote recovery: re-queued ${count} unknown test file(s)`);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!silenced()) {
+          host.log(`remote recovery: could not re-queue unknown files: ${message(error)}`);
+        }
+      });
+  };
   const remote = (createRemote ?? createDaemonRemote)({
     root,
     commonDir,
@@ -95,22 +150,9 @@ export function createAndAdoptRemote(
       (await host.scheduler()?.provenObserved?.(observed)) ?? observed.paths,
     // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
     // files left unknown by that outage so they heal automatically.
-    onRecovered: () => {
-      if (silenced()) return;
-      void host
-        .scheduler()
-        ?.requeueUnknown?.(healsOnRecovery)
-        .then((count) => {
-          if (count > 0 && !silenced()) {
-            host.log(`remote recovery: re-queued ${count} unknown test file(s)`);
-          }
-        })
-        .catch((error: unknown) => {
-          if (!silenced()) {
-            host.log(`remote recovery: could not re-queue unknown files: ${message(error)}`);
-          }
-        });
-    },
+    onRecovered: () => recover(RECOVERY_TRIES),
+    // Row 026-108 S2 (#352): an earlier daemon's outage is recovered at the first ready connect.
+    outageBefore: predecessorOutage(host, imports),
     // Spec 026 D26.1 (row 026-65): the machine a remote-key connect verified, for the clone.
     onVerifiedMachine: (pool, machine) => {
       if (silenced()) return;

@@ -8,6 +8,7 @@ import type { Ledger } from "./ledger.js";
 import type { Request } from "./request-intake-types.js";
 import { takeRetries } from "./retries.js";
 import { fetchRunnerRetry, keyRunnerRetry, storeRunnerRetry } from "./revision.js";
+import { storedOutages } from "./stored-outages.js";
 
 /*
  * Row 026-58 (#333; spec 026 D8.3, D14; 021 D13): a remote that plans
@@ -26,6 +27,8 @@ import { fetchRunnerRetry, keyRunnerRetry, storeRunnerRetry } from "./revision.j
  * until the next recovery or request; a file blocked for another reason
  * stays blocked. Then the `unknown` files whose not-run reason matches are
  * queued again (row 026-32, row 026-73) and the pending requests are taken.
+ * Row 026-108 S2 (#352): so are the files a predecessor daemon's outage left
+ * `unknown`, which this daemon knows from the store alone (`storedOutages`).
  */
 
 /** Whether `ledger` holds a file blocked for a not-run reason `match` accepts. */
@@ -95,7 +98,8 @@ export function outageRecoveryRequest(
     },
     store: {
       stage: (context, ledger) => {
-        const requeued = requeueMatching(ledger, match);
+        const stored = storedOutages(context.store, context.worktreeId, ledger, match);
+        const requeued = requeueMatching(ledger, match, stored);
         const covered: FileState[] = [...requeued];
         takeRetries(context, ledger, (file) => {
           covered.push(file);
@@ -118,10 +122,19 @@ export function outageRecoveryRequest(
  * Row 026-32, row 026-73: the `unknown` files whose not-run reason
  * `match`es, at the key they were marked at, settled again. The ledger's
  * own reasons, never the stored 256-file sample (review 0.1.637 B2); a
- * blocked, queued or running file stays.
+ * blocked, queued or running file stays. Row 026-108 S2: with `stored`, a
+ * predecessor's (`storedOutages`), settled again with them.
  */
-function requeueMatching(ledger: Ledger, match: (reason: NotRunReason) => boolean): FileState[] {
+function requeueMatching(
+  ledger: Ledger,
+  match: (reason: NotRunReason) => boolean,
+  stored: readonly FileState[],
+): FileState[] {
   const files: FileState[] = [];
+  for (const file of stored) {
+    ledger.touch(file);
+    files.push(file);
+  }
   for (const file of ledger.files.values()) {
     if (file.key === null || file.unknownKey !== file.key || file.unknownNotRun === null) continue;
     if (file.blocked !== null || file.phase !== null) continue;
