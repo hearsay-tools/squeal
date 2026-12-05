@@ -95,3 +95,49 @@ Worker W1 (slices S1 to S3). Base `2d464fe6de`; `src/` and `test/` at the wave's
 - `test/scheduler/untracked-promises.test.ts` (row 011-352) failed on S2's `void this.requeueUnknown().catch` in `#takeOwedRecoveries`. That was work the scheduler's wake loop did not count. Commit `52581bc1e7` routes it through `#wakes.track`, as the scheduler's other background work does.
 - `plugins/codex-runtime/runtime.json` pins the sha256 of each runtime file, so S3's edit to the codex-runtime skill failed its manifest checks (`runtime-release/limits`, and "its manifest as the build writes it"). Commit `28ac7e9d04` sets that one hash to the copy's own.
 - **Left for the coordinator's build.** The bundles under `plugins/*` drift from the changed `src/`. The "has the bundles exactly as `npm run build:plugin` produces them" tests for codex-runtime, pi and opencode fail until `pnpm run build`, which this worker may not run.
+
+## S4. Recovery is bounded and never stalls the daemon
+
+Worker W2. Reproductions ran on the base's code in a detached worktree at `2d464fe6de` (its `node_modules` linked, `node_modules/.bin/vitest` called directly).
+
+**Reproduction.** `test/scheduler/recovery-held.test.ts`, over the `remote-lost-request` setup: every file blocked by the lost remote under `whenLost: "not-run"`, a run of A asked and stored, then the remote back and the lane's recovery (`requeueUnknown(healsOnRecovery)`) asked.
+
+- **Held planning, failed on the base.** The recovery's first planning call waits on a deferred promise. A status read (`Scheduler.readers`, what `squeal status` and a named wait's sync ask) did not answer within 2 s (`expected 'late' not to be 'late'`): the recovery's runner retry ran under the scheduler's lock through `afterRunnerWork`, each call bounded alone at `runnerPartBoundMs` (666 s with the default 600 s run timeout). An edit's batch waits on the same lock. The store's heartbeat write is not under that lock; the test pins it, it passed on the base.
+- **Abandoned retry, failed on the base.** With a 1 s bound and the call held, the recovery ended at the bound, but the files were blocked again with `runner environment failed: no answer within 1 s; the call was abandoned`, a reason with no not-run cause: `healsOnRecovery` no longer matched, so no later recovery or request would ask for them again, and the asked run stayed pending for good.
+- **Calls that add up, failed on the base.** Each planning call answers after 600 ms against a 1 s bound: no call passes it, and the retry took 2.4 s (`expected 2406 to be less than 2000`). With closures for every blocked file, a slow remote's retry grows with the file count.
+- Not reproduced: the heartbeat silence of #341 (31 s) and #352 (58 s). The heartbeat has its own timer and takes no scheduler lock; nothing here shows what delayed it. This slice removes the lock wait that held status, edits and waits behind the recovery.
+
+**Fix.** Both: the lock and the bound.
+
+- `outage-recovery.ts`: the recovery's runner work is `unlocked`, and its calls share one bound (`runnerPartBound(context, { whole: true })`). A retry abandoned at that bound returns nothing to store: its blocked files keep their outage reason and stay UNKNOWN; `tryRunner` notes the abandoned call; the still-held requests are stamped tried, as after any recovery that asked.
+- `request-intake.ts` `#unlocked`: for a `whenPending` rule marked `unlocked`, the runner is asked in the runner work's turn without the lock (`IntakeHost.runnerWorkTurn`), then the keying and the stage take the lock, as `#perTry` takes them. An install awaited by then drops what the runner said.
+- `runner-work.ts` `RunnerWork.inTurn`: a task run in the runner work's order without the lock; while it runs it counts in `size`, so no tier is selected meanwhile, as before when it held the lock.
+- `runner-work-bound.ts`: `RunnerPartBound` option `whole` (one wake for every call, stated at the first; `end()` drops it) and getter `abandoned`. `fetchRunnerRetry` takes the caller's bound as an optional fourth argument.
+- `run --all`'s runner retry (`checkpoint-requests.ts`) is unchanged: still under the lock, bounded per call.
+
+**Tests.** `recovery-held.test.ts` (3). `request-intake-probe.ts` implements the new host member.
+
+**Decisions the spec did not settle.**
+
+1. The whole bound reuses the runner-part bound's value (`runnerPartMs`, or the run timeout plus 66 s): no new config key. 666 s by default is long, but it no longer holds status, edits or waits, only the runner work queued behind it.
+2. An abandoned recovery keeps the outage reason it found, though the lane says ready: nothing new is known of those files. The abandoned call is a note in status. The other choice, a new not-run reason for "the remote answered too slowly", would add a reason kind.
+3. A recovery's closures are read before a batch that applies meanwhile. Its keying and stage run under the lock after that batch, and the batch's refinement is queued behind the recovery, so it reads the changed files' closures again. Not pinned by a test with a concurrent edit beyond the "an edit's pass is taken meanwhile" step.
+4. Whether `run --all`'s runner retry should leave the lock too: left as it was, out of this slice.
+
+## S5. `squeal start` names an older daemon with a late heartbeat
+
+**Reproduction.** `test/daemon/start-older-late.test.ts`, beside `start-answered.test.ts`: a stand-in daemon answers its ping as Squeal 0.1.1, its store record's heartbeat 30 s old.
+
+- **Failed on the base.** The first line was `Squeal daemon answered for <root>` alone (row 011-295 already kept it from saying alive). Neither the older version nor the command that replaces it was named; the status below says the heartbeat is late and to start one "once it has exited", which does not say to stop the old one.
+- **Passed on the base, kept as guards.** A daemon of this version with a late heartbeat still reads `answered` with nothing added. An older daemon whose heartbeat is on time still reads `alive`. In every case `start` sends the daemon only ping and resume and spawns nothing.
+- Not reproduced: #352's literal `Squeal daemon alive` beside a late heartbeat. `startedWord` says alive only while the status it read calls the daemon alive; a heartbeat late a moment after that read is the likeliest reading, not shown.
+
+**Fix.** `src/cli/start-older.ts` `olderLateText`: when the daemon that answered runs an older Squeal than this CLI (its store record's version) and status calls its heartbeat late, the first line gains `: it runs Squeal <old>, older than this CLI (<new>), and its heartbeat is late: <detail>; to replace it, run \`<command> stop && <command> start\``. `start.ts` calls it for an `alive` result only (four lines). `ensure.ts` untouched.
+
+**Tests.** `start-older-late.test.ts` (3).
+
+**Decisions the spec did not settle.**
+
+1. No replacement: the brief's rule. The exit code stays 0, since a daemon answered.
+2. The version is the store record's, read after the status. The ping's version would need `ensureDaemonProcess` to return it, a change in `ensure.ts`.
+3. An older daemon on time is not mentioned. A hook replaces an older daemon at the next turn (C9); only a stalled one keeps serving.
