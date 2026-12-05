@@ -136,6 +136,8 @@ class Reader implements SharedReader {
   #again = false;
   /** Whether a pass is asked for: a nudge; a changed list asks only for its re-key. */
   #wantPass = false;
+  /** Review 0.1.754 B2: the held import's kept export went; the next pass fetches the start point's again. */
+  #refetch = false;
   /** Row 018-79: this worktree's own re-key of the held import. */
   readonly #rekey: RekeyHere;
   /** Row 018-28: the remote's advertised default branch, or the `HEAD` at which asking found none. */
@@ -157,6 +159,11 @@ class Reader implements SharedReader {
       ...(o.closure === undefined ? {} : { closure: o.closure }),
       log: o.log,
       imported: o.imported,
+      lost: () => {
+        this.#refetch = true;
+        this.#wantPass = true;
+        this.#again = true;
+      },
       blobsAt: (commit) => this.#live((signal) => blobsAt(o.root, commit, signal)),
       importInto: (bundle, fileHash, importId, rekeying) =>
         this.#import(bundle, fileHash, importId, rekeying),
@@ -252,7 +259,9 @@ class Reader implements SharedReader {
     if (start === null) return;
     const key = `${prefix} ${start}`;
     const again = this.#looks.takeDue(key);
-    if (key === this.#start && !again) return;
+    const refetch = this.#refetch;
+    this.#refetch = false;
+    if (key === this.#start && !again && !refetch) return;
     if (key !== this.#start) {
       this.#looks.stop();
       this.#rekey.moved();
