@@ -963,8 +963,10 @@ class TierScheduler implements Scheduler {
     const owed = this.#owedRecoveries;
     this.#owedRecoveries = [];
     for (const match of owed) {
-      void this.requeueUnknown(match).catch((error: unknown) =>
-        this.#backgroundError("could not take a remote's recovery asked during the start", error),
+      void this.#wakes.track(() =>
+        this.requeueUnknown(match).catch((error: unknown) =>
+          this.#backgroundError("could not take a remote's recovery asked during the start", error),
+        ),
       );
     }
   }
