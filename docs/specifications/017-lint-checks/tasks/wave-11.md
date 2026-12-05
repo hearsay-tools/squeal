@@ -22,3 +22,32 @@ Questions, each tagged as `research/README.md` requires:
 Owns: the findings file and its probes only. No product code, spec or board edit. Check `cat /proc/loadavg` before each measurement and state it.
 
 Done when: the findings file answers 1 to 5 with commands and output, and ends with the decision the human must take.
+
+## W1 result
+
+`research/issue-140-diagnosis.md` (researcher 2499aacf). The 5 s guard is a wall-clock timer on the daemon's main thread. When that thread stalls past the deadline, the due timer runs before the child's exit (or the ESLint worker's answer) is read, so a part that finished in 0.36 s with a full report reads `timed out after 5 s`, and three of those turn the tool off. Reproduced on 0.1.759.
+
+The human, 2026-12-06 (card in coordinator 0faa0e61, via ca3037de): "Finished-first", "Retry once, never turn off", "Both tools".
+
+## W2: the guard reads the answer first; a timeout retries once and never turns lint off
+
+Use /worker. Shape: slice. Claude Opus, high effort.
+
+Outcome: a part, `--debug files` or `--print-config` child, or ESLint worker call that finished before its guard was read keeps its result; a genuine timeout leaves its files `pending` for one retry, a second timeout at the same key makes them `unknown` naming it, and no timeout counts toward D9's 3 failures in 10 minutes, for oxlint and ESLint.
+
+Read: `research/issue-140-diagnosis.md` (Q2, Q4, Q5; its probes `block-loop.mjs`, `policies.mjs` hold a working "exited-first"); spec D3, D7, D9, D11.
+
+Seams and a first edit as a lead:
+- `src/core/lint/provider/oxlint/spawn.ts` `runInGroup`: when the timer fires, let pending I/O run first (for example `setImmediate`, or the child's exit state) and only then mark `timedOut` and kill; a child that already exited settles on `close` with its output.
+- `src/core/lint/provider/thread.ts` `guard`: the same for the ESLint worker's answer before `fail` and `terminate`.
+- `src/core/lint/provider/oxlint/provider.ts` and `eslint-provider.ts` `failed`: a guard timeout (oxlint `run.ts` `failureOf`'s `timed out`, ESLint's guard and start-budget timeouts) is not counted; throws, signals not sent by the guard, bad exits and a worker that exits still count.
+- `src/core/lint/pass/lint-part.ts` (and the pass's records, `pass/records.ts`): a timed-out part's files keep their prior state as `pending` with no transition and are re-queued so they lint again without an edit or restart (beware 017-37: a pending file no record names can be forgotten until the next keying). A per-file count at the same key: the second timeout writes `unknown` with the reason. A keying whose `--debug files` timed out is retried once before `failKeying`.
+
+Owns: those files, their tests under `test/lint/**`, new tests. Leave `docs/**`, `plugins/**`, `package.json` alone; no `pnpm run build`, no full suite.
+
+Done when, as tests (guards shortened, the main thread blocked with `Atomics.wait` past the guard; no CPU load):
+1. A finished oxlint child and a finished ESLint answer read across a blocked main thread keep their results (pass and a seeded finding), through the provider, not only `runInGroup`.
+2. A child that really hangs (a sleeping plugin) still ends at the guard and its group is killed.
+3. A timed-out part's files are `pending`, no transition, and reach `pass`/`fail` on the next part without an edit, restart or config refresh; a second timeout at the same key reads `unknown: timed out after 5 s`; an edit (new key) retries again.
+4. Any number of timeouts never turns oxlint or ESLint off; three crashes in 10 minutes still do.
+5. `unknown` never counts as a pass or a keyed success; `squeal status --wait 60000 <changed paths>` current; lint and typecheck clean. Final message: commits, decisions the spec did not settle, any type change.
