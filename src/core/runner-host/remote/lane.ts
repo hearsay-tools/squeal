@@ -309,6 +309,15 @@ export interface RemoteLaneRunner extends RunnerAdapter {
    * lane that connected before answers how its last connect ended.
    */
   firstConnect(): Promise<LaneReport>;
+  /**
+   * Row 026-108 S1 (#343): an explicit request (`squeal retry`, `squeal
+   * run`, a proof's ask). A lane down after a loss or a refusal connects
+   * now, past its backoff, so the request's runs and planning wait for that
+   * connect instead of answering with the outage last seen. A lane that
+   * never connected, one closed, one ready, connecting or asleep, and one
+   * whose slow disk waits for its recheck are left as they are.
+   */
+  reachNow(): void;
 }
 
 const BACKOFF_MS = [30_000, 60_000, 120_000, 300_000, 600_000];
@@ -1439,6 +1448,9 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   };
   return {
     connectNow,
+    reachNow() {
+      if (tried && !closed && state.kind === "down" && !state.diskCheck) connect();
+    },
     async firstConnect() {
       connectNow();
       await connecting;

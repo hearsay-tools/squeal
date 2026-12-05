@@ -6,6 +6,7 @@ import {
   type RemoteHostOptions,
   remoteHostOver,
 } from "../../../src/core/runner-host/remote/connect.js";
+import { MachineGone } from "../../../src/core/runner-host/remote/machine-gone.js";
 import type {
   RemoteMachine,
   RemoteMachineProvider,
@@ -117,6 +118,10 @@ export interface FakeCloud {
   removalFails: number;
   /** Read at `acquire`: the registry's lease of the claimed machine. */
   leaseOf: (id: string) => string | null;
+  /** Row 026-108 S1: machines the provider deleted; their wake throws `MachineGone`. */
+  readonly gone: Set<string>;
+  /** Machines whose wake fails, as an unreachable API would, with the machine still there. */
+  readonly unwakeable: Set<string>;
 }
 
 export const cloud: FakeCloud = {
@@ -125,6 +130,8 @@ export const cloud: FakeCloud = {
   unusedMs: 0,
   removalFails: 0,
   leaseOf: () => null,
+  gone: new Set(),
+  unwakeable: new Set(),
 };
 let made = 0;
 
@@ -135,6 +142,8 @@ export function resetCloud(leaseOf: (id: string) => string | null): void {
   cloud.unusedMs = 0;
   cloud.removalFails = 0;
   cloud.leaseOf = leaseOf;
+  cloud.gone.clear();
+  cloud.unwakeable.clear();
 }
 
 function fakeMachine(kind: string, id: string): RemoteMachine {
@@ -146,6 +155,8 @@ function fakeMachine(kind: string, id: string): RemoteMachine {
     capabilities: { hasGitRepository: false, sleepOnIdle: kind !== "ssh", ephemeralHostKey: false },
     wake: async () => {
       cloud.calls.push(`wake ${id}`);
+      if (cloud.gone.has(id)) throw new MachineGone(`machine ${id} is gone`);
+      if (cloud.unwakeable.has(id)) throw new Error(`machine ${id}: HTTP 502`);
     },
     sleep: async () => {
       cloud.calls.push(`sleep ${id}`);
@@ -175,7 +186,8 @@ export function fakeProviderOf(kind: string): RemoteMachineProvider {
     validate: () => null,
     acquire: async (request) => {
       const { claimed } = request;
-      if (claimed !== undefined) {
+      // As Agent37's reuse: a claimed machine the provider deleted is replaced by a new one.
+      if (claimed !== undefined && !cloud.gone.has(claimed.id)) {
         cloud.leasedAtAcquire.push(cloud.leaseOf(claimed.id));
         cloud.calls.push(`acquire ${claimed.id} claimed`);
         return fakeMachine(kind, claimed.id);

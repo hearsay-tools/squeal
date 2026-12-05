@@ -90,6 +90,8 @@ export interface RunnerAssembly {
   beginExit(): void;
   retryVitest(): void;
   sleepRemote(): Promise<RemoteSleepOutcome> | undefined;
+  /** Row 026-108 S1: an explicit request reaches a lost remote past its backoff (`DaemonRemote.reachNow`). */
+  reachRemote(): void;
   reconcileContainers(policy: Policy): void;
   closeRunner(): Promise<void> | undefined;
   idleListing(): Promise<void> | undefined;
@@ -263,6 +265,9 @@ export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): 
       vitestSlot?.retry();
     },
     sleepRemote: () => remoteSlot?.sleepRemote(),
+    reachRemote: () => {
+      remoteSlot?.reachNow?.();
+    },
     reconcileContainers: (policy) => {
       reconcileSlot(policy);
     },

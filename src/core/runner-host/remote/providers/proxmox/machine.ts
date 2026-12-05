@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { isRecord } from "../../../../fs/json.js";
+import { MachineGone } from "../../machine-gone.js";
 import { machinesPath } from "../../machines-store.js";
 import type { ReleaseReason, RemoteMachine } from "../../provider.js";
 import type { SshTarget } from "../../ssh.js";
@@ -84,8 +85,11 @@ export const PROXMOX_TIMING: ProxmoxTiming = {
   bootstrap: BOOTSTRAP_DEADLINES,
 };
 
-/** The guest is no longer in its pool: deleted, or moved out of the token's reach. */
-export class ProxmoxGoneError extends Error {
+/**
+ * The guest is no longer in its pool: deleted, or moved out of the token's
+ * reach. Row 026-108 S1: a `MachineGone`, so the share acquires another.
+ */
+export class ProxmoxGoneError extends MachineGone {
   constructor(id: string, pool: string) {
     super(`Proxmox guest ${id} is gone (deleted, or no longer in pool "${pool}")`);
   }

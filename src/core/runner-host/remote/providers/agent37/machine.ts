@@ -1,4 +1,5 @@
 import { isRecord } from "../../../../fs/json.js";
+import { MachineGone } from "../../machine-gone.js";
 import type { MachineRecord, ReleaseReason, RemoteMachine } from "../../provider.js";
 import type { SshTarget } from "../../ssh.js";
 import { type GitKeeper, gitKeeper } from "../bootstrap/git-keeper.js";
@@ -72,9 +73,9 @@ export function apiOf(
   });
 }
 
-/** The instance `id`, gone or not: `null` when Agent37 no longer has it. */
-function goneError(id: string): Error {
-  return new Error(`Agent37 instance ${id} is gone (deleted, or not in this workspace)`);
+/** Agent37 no longer has instance `id`. Row 026-108 S1: typed, so the share acquires another. */
+function goneError(id: string): MachineGone {
+  return new MachineGone(`Agent37 instance ${id} is gone (deleted, or not in this workspace)`);
 }
 
 /** Polls `id` until `running`, waking it first when it is not; throws when it is gone or not up in time. */
@@ -157,7 +158,7 @@ export function agent37Machine(parts: MachineParts): RemoteMachine {
       }
       // Idle or the daemon's exit: asleep, kept for a fast wake. One already gone needs nothing.
       await sleep().catch((error: unknown) => {
-        if ((error as Error).message !== goneError(id).message) throw error;
+        if (!(error instanceof MachineGone)) throw error;
       });
     },
   };

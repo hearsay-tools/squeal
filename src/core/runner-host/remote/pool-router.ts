@@ -541,6 +541,7 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
             : `no remote lane: ${binding.pool === null ? "this machine" : `pool ${binding.pool}`} runs this worktree's tests here`,
       };
     },
+    reachNow: () => binding?.remote?.reachNow?.(),
     beginExit: () => {
       exiting.abort();
       stopBeating();

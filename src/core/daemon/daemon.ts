@@ -1126,6 +1126,8 @@ class Daemon {
         call: async (loop, request) => {
           // A runner that never started gets another chance before the checkpoint is planned.
           this.#runners?.retryVitest();
+          // Row 026-108 S1: and a lost remote is reached again, past its backoff.
+          this.#runners?.reachRemote();
           return loop.scheduler.requestFullSuite(request);
         },
       },
@@ -1146,8 +1148,11 @@ class Daemon {
         before: (_group, held) => {
           if (this.#phase === "starting") held?.({ kind: "startup", since: this.#startedAt });
         },
-        call: (loop, group, held, paths, options) =>
-          this.#runGroup(loop, group, held, paths, options),
+        call: (loop, group, held, paths, options) => {
+          // Row 026-108 S1: an explicit run reaches a lost remote past its backoff.
+          this.#runners?.reachRemote();
+          return this.#runGroup(loop, group, held, paths, options);
+        },
       },
       /**
        * Lessons, defect 30: the revision of every change made before the
@@ -1183,6 +1188,8 @@ class Daemon {
         stopped: { skip: true },
         call: async (loop) => {
           const { scheduler } = loop;
+          // Row 026-108 S1: a retry reaches a lost remote past its backoff.
+          this.#runners?.reachRemote();
           // Row 018-28: an import's observed entries key this worktree's files now, as a start would.
           await this.#imports?.take((projects, imports) =>
             scheduler.requestImports(projects, imports),
@@ -1246,10 +1253,13 @@ class Daemon {
         call:
           this.#commitStart === null
             ? undefined
-            : (request) =>
-                request.type === "commit-wake"
+            : (request) => {
+                // Row 026-108 S1 (#343): a proof's ask, or its rerun, reaches a lost remote past its backoff.
+                this.#runners?.reachRemote();
+                return request.type === "commit-wake"
                   ? this.#commitStart?.wake()
-                  : this.#commitStart?.asks.ask(request),
+                  : this.#commitStart?.asks.ask(request);
+              },
       },
       // Spec 021 D15 (row 021-16): a hook's or a command's writes, in the retried path of D2.
       requestWrite: {

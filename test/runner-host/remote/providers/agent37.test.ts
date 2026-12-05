@@ -10,6 +10,7 @@ import {
   repositoryTreeDir,
   treeDir,
 } from "../../../../src/core/runner-host/remote/connect.js";
+import { MachineGone } from "../../../../src/core/runner-host/remote/machine-gone.js";
 import {
   readMachines,
   recordMachine,
@@ -571,6 +572,8 @@ describe("agent37 machine lifecycle (row 026-15)", () => {
     const { s, machine, id } = await acquired();
     s.api.instances.delete(id);
     await expect(machine.wake()).rejects.toThrow(`Agent37 instance ${id} is gone`);
+    // Row 026-108 S1: typed, so the share drops it and acquires another.
+    await expect(machine.wake()).rejects.toBeInstanceOf(MachineGone);
     await expect(machine.sleep()).rejects.toThrow(`Agent37 instance ${id} is gone`);
     // The daemon's exit of a lost instance has nothing to do.
     await expect(machine.release("daemon-exit")).resolves.toBeUndefined();

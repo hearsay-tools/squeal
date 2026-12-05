@@ -6,6 +6,7 @@ import { DISK_RECHECK_MS, DiskRefusal, replacementBudget } from "./disk-recheck.
 import type { LaneSleep } from "./lane.js";
 import { HEARTBEAT_MS } from "./lease.js";
 import { claimBeforeUse } from "./machine-claim.js";
+import { MachineGone } from "./machine-gone.js";
 import {
   changeMachinesSoon,
   forgetMachine,
@@ -608,6 +609,27 @@ export function shareMachine(options: ShareOptions): MachineShare {
     return null;
   };
 
+  /**
+   * Row 026-108 S1 (#343): `m`'s wake proved it gone. It is dropped, with
+   * its record and its lease, so the next reach acquires another instead
+   * of waking it again.
+   */
+  const dropGone = async (m: RemoteMachine, error: MachineGone) => {
+    request.log(
+      `remote machine ${m.id} is gone (${error.message}); the next reach acquires another`,
+    );
+    machine = null;
+    awake = false;
+    verdict = null;
+    disarm();
+    if (lease.holds(m.id)) lease.drop();
+    const at = socket(m);
+    if (at !== null) await closeMaster(sshOf(m), at).catch(() => {});
+    await changeMachinesSoon(registry, forgettingMachine(m)).catch((e: unknown) => {
+      request.log(`remote machines file not written: ${String(e)}`);
+    });
+  };
+
   const reachOnce = async (): Promise<RemoteMachine> => {
     await closing;
     const leased = leases();
@@ -636,7 +658,12 @@ export function shareMachine(options: ShareOptions): MachineShare {
           throw exited() ? refused() : error;
         });
       // N1: the wake moves `.git` too, so it waits for the runs there as `writeGit` does.
-      const woke = await (m.syncGit === undefined ? wake() : asWriter(wake));
+      const woke = await (m.syncGit === undefined ? wake() : asWriter(wake)).catch(
+        async (error: unknown) => {
+          if (error instanceof MachineGone && machine === m) await dropGone(m, error);
+          throw error;
+        },
+      );
       incarnation++;
       const moves = await moveTo(m, woke, was);
       if (released) throw refused();

@@ -227,6 +227,12 @@ export interface DaemonRemote {
   wrap<R extends RunnerAdapter>(spec: LaneSpec<R>): R;
   sleepRemote(): Promise<RemoteSleepOutcome>;
   /**
+   * Row 026-108 S1 (#343): an explicit request came (`squeal retry`,
+   * `squeal run`, a proof's ask): each lane down after a loss connects now,
+   * past its backoff (`RemoteLaneRunner.reachNow`). Absent: none to reach.
+   */
+  reachNow?(): void;
+  /**
    * Review 0.1.623 B1: the daemon's exit began, before it waits for anything:
    * the machine's acquire in flight stops at once (`MachineShare.beginExit`).
    */
@@ -538,6 +544,9 @@ export function poolRemote(context: PoolContext): PoolRemote {
       return made as unknown as R;
     },
     sleepRemote: () => share.sleep(),
+    reachNow: () => {
+      for (const made of own) made.reachNow();
+    },
     beginExit: () => share.beginExit(),
     release: async () => {
       await share.release();

@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it, onTestFinished } from "vitest";
+import { MachineGone } from "../../../../src/core/runner-host/remote/machine-gone.js";
 import { machinesPath } from "../../../../src/core/runner-host/remote/machines-store.js";
 import { proxmoxSettings } from "../../../../src/core/runner-host/remote/providers/proxmox/config.js";
 import {
@@ -376,6 +377,8 @@ describe("proxmox wake (D7.5)", () => {
     const w = await world("lxc");
     w.guest.pool = null;
     await expect(w.machine.wake()).rejects.toBeInstanceOf(ProxmoxGoneError);
+    // Row 026-108 S1: typed, so the share drops it and acquires another.
+    await expect(w.machine.wake()).rejects.toBeInstanceOf(MachineGone);
   });
 });
 
