@@ -3,7 +3,10 @@ import { daemonWaitedFacts } from "../core/commit-side/daemon-proof.js";
 import { type DaemonListing, daemonListing } from "../core/commit-side/daemon-store.js";
 import { needsOf } from "../core/commit-side/needs.js";
 import { decide, type FileAskError, type SideSetup } from "../core/commit-side/side.js";
+import { storedReason } from "../core/daemon/at-asks.js";
+import { listingsHeld } from "../core/daemon/commit-listings.js";
 import { compare } from "../core/fs/compare.js";
+import { listedDirectory } from "../core/keys/observed.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import type { CommitAskState } from "../core/types/commit-ask.js";
 import type { AbsolutePath, WorktreeId } from "../core/types/common.js";
@@ -111,11 +114,14 @@ export async function wokenListing(s: GreenSession): Promise<DaemonListing> {
 
 /**
  * D4.9 over the daemon's stored closure, which holds the reads Squeal observed
- * too. A listed folder (`test/fixtures/`, or `./`) is no blob, so it reads
- * `needs <folder>`: its key hashes the tracked names only, so a result stored
- * from a listing with ignored or untracked names would stand for the commit's
- * (review 0.1.597 B1). Its git reads end by `by` (B3); one that does not reads
- * `not run (budget)` for every file.
+ * too. A listed folder (`test/fixtures/`, or `./`) is no blob: as in the
+ * commit daemon (row 023-64; row 023-108, gh-282), it is held when the commit
+ * worktree lists exactly the names the commit tracks there, and reads
+ * `needs <folder>` otherwise, since its key hashes the tracked names only and
+ * a result stored from a listing with ignored or untracked names would stand
+ * for the commit's (review 0.1.597 B1). A held folder's reader counts only the
+ * commit worktree's result (`folderReaders`). Its git reads end by `by` (B3);
+ * one that does not reads `not run (budget)` for every file.
  */
 export async function greenNeeds(
   s: GreenSession,
@@ -128,6 +134,7 @@ export async function greenNeeds(
     tree: s.tree,
     copied: s.input.named,
     within,
+    listed: (blobs: Parameters<typeof listingsHeld>[1]) => listingsHeld(s.tree, blobs),
   };
   return keptAlive(needsOf(opts)).catch(
     (error: unknown): SideSetup =>
@@ -135,6 +142,24 @@ export async function greenNeeds(
         ? { phase: "unreached", why: { kind: "budget" } }
         : { phase: "unreached", why: { kind: "tree read failed", detail: String(error) } },
   );
+}
+
+/**
+ * Row 023-108 (row 023-70, review 0.1.611 B1): each keyed file whose stored
+ * closure lists a folder, with the reason the commit daemon gives a result
+ * another worktree wrote there (`storedReason`). Such a file holds only the
+ * commit worktree's result: nothing records the names another tree's run
+ * listed. As the daemon's `listings` port reads it, a folder `needs` let
+ * through, held or absent, counts.
+ */
+export function folderReaders(keyed: readonly KeyedFile[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const file of keyed) {
+    if (!("key" in file.at)) continue;
+    const listing = (file.at.loads ?? []).find((path) => listedDirectory(path) !== null);
+    if (listing !== undefined) out.set(testFileId(file.ref), storedReason(listing));
+  }
+  return out;
 }
 
 /** D7.6: one ask of `toAsk`'s own paths, read back until the daemon queued it or `by`. */

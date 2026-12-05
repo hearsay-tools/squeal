@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { KeyedFile } from "../commit/at-keys-checkout.js";
 import { type HeldTree, heldAt } from "../commit/held.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
+import type { FileHash } from "../types/keys.js";
 
 /** Inputs to `notHeld`, naming the differences between the calls and the commit daemon. */
 export interface NotHeldInput {
@@ -58,6 +59,8 @@ export async function needsOf(input: {
   readonly copied?: ReadonlySet<RelativePath>;
   /** Row 023-42 (review 0.1.597 B3): each git read ends by this many ms; the default ceiling otherwise. */
   readonly within?: () => number;
+  /** Row 023-108: a folder read held when `tree` lists only the names these blobs track. */
+  readonly listed?: (blobs: ReadonlyMap<RelativePath, FileHash>) => (path: RelativePath) => boolean;
 }): Promise<(file: KeyedFile) => string | null> {
   const { root, tree } = input;
   // Row 023-48 (V1): a path under a tracked symlink is held as the link resolves at each commit.
@@ -67,6 +70,7 @@ export async function needsOf(input: {
     atCommit,
     tree,
     copied: input.copied,
+    listed: input.listed?.(atCommit.blobs),
     caller: { root, atHead },
   });
   return (file) => {

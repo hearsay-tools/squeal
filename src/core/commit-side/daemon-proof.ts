@@ -42,6 +42,11 @@ export interface DaemonOpenFactsInput {
   readonly setup?: SideSetup;
   /** Call's own D4.9 needs check (`testFileId` -> path git does not hold). */
   readonly needs?: ReadonlyMap<string, RelativePath>;
+  /**
+   * Row 023-108 (row 023-70): the files whose closure lists a folder (`testFileId` -> the
+   * daemon's reason), which hold only the commit worktree's result (`FileFacts.ownOnly`).
+   */
+  readonly ownOnly?: ReadonlyMap<string, string>;
   /** Moment-6 open-runner failure from `commitRead`, for an incomplete listing. */
   readonly openFailed?: string;
   /** Remote-outage reader for an incomplete listing (`listingOutage` from `src/cli`). */
@@ -93,6 +98,7 @@ export function daemonOpenFacts(main: Store | null, input: DaemonOpenFactsInput)
       const row = byId.get(fileId);
       const closureMissing = input.listing?.closureNotStored?.has(fileId) === true;
       const needs = input.needs?.get(fileId);
+      const only = input.ownOnly?.get(fileId);
       const records =
         input.listing?.records !== undefined
           ? row?.key != null
@@ -104,6 +110,7 @@ export function daemonOpenFacts(main: Store | null, input: DaemonOpenFactsInput)
         listing: listingOf(row, "open", false),
         ...(closureMissing ? { closureNotStored: true } : {}),
         ...(needs === undefined ? {} : { needs }),
+        ...(only === undefined ? {} : { ownOnly: only }),
         ...(records === undefined ? {} : { records }),
         queued: false,
       };

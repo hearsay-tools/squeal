@@ -13,6 +13,7 @@ import type { TestFileKeyRecord } from "../core/types/store-records.js";
 import { idOf } from "./commit-daemon/worktree-id.js";
 import {
   askGreen,
+  folderReaders,
   type GreenAsk,
   type GreenSession,
   greenNeeds,
@@ -129,17 +130,21 @@ export async function withGreenDaemon<T>(
     const needed = needs(file);
     if (needed !== null) needsByFile.set(testFileId(file.ref), needed as RelativePath);
   }
+  // Row 023-108 (row 023-70): a folder reader holds only the commit worktree's result; one
+  // with only another tree's is asked, and the daemon's answer counts, as `status --at --run`.
   const openFacts = daemonOpenFacts(null, {
     commit: input.head,
     treeId: s.treeId,
     listing,
     needs: needsByFile,
+    ownOnly: folderReaders(listing.keyed),
   });
   const pending = new Map<string, KeyedFile>();
   for (const file of listing.keyed) {
     const id = testFileId(file.ref);
     const state = decide(openFacts.side, openFacts.file(file.ref));
-    if (state.state === "no result") pending.set(id, file);
+    const foreignOnly = state.state === "not comparable" && state.why.kind === "own only";
+    if (state.state === "no result" || foreignOnly) pending.set(id, file);
     else if (state.state === "result" || state.state === "not comparable") {
       files.set(id, proofWords(state, words));
     }
