@@ -42,9 +42,8 @@ const NO_PARSE: ParsedModule = { specifiers: [], incomplete: [], unnamed: false 
  * resolver clear (D4: re-resolve from cached parses) and the resolved nodes.
  */
 export class ModuleTable {
-  private readonly parses = new Map<AbsolutePath, ParsedModule>();
-  /** Row 011-490: the sha1 of the bytes each parse in `parses` read; none for a leaf or a failed read. */
-  private readonly hashes = new Map<AbsolutePath, string>();
+  /** Each parse, with (row 011-490) the sha1 of the bytes it read; none for a leaf or a failed read. */
+  private readonly parses = new Map<AbsolutePath, ParsedModule & { readonly sha1?: string }>();
   private nodes = new Map<AbsolutePath, ModuleNode>();
 
   constructor(
@@ -59,7 +58,7 @@ export class ModuleTable {
 
   /** Row 011-490: the sha1 of the bytes `file`'s cached parse read; undefined when none was read. */
   sha1(file: AbsolutePath): string | undefined {
-    return this.hashes.get(file);
+    return this.parses.get(file)?.sha1;
   }
 
   /** Resolves every module reachable from `roots` that has no node yet. */
@@ -79,7 +78,6 @@ export class ModuleTable {
    */
   reparse(file: AbsolutePath): boolean {
     this.parses.delete(file);
-    this.hashes.delete(file);
     const before = this.nodes.get(file);
     if (before === undefined) return false;
     const after = this.resolveModule(file);
@@ -91,10 +89,7 @@ export class ModuleTable {
 
   /** Forgets parses (of deleted or edited files) and every node; parses kept elsewhere are reused. */
   reset(forget: Iterable<AbsolutePath>): void {
-    for (const file of forget) {
-      this.parses.delete(file);
-      this.hashes.delete(file);
-    }
+    for (const file of forget) this.parses.delete(file);
     this.nodes = new Map();
   }
 
@@ -105,8 +100,8 @@ export class ModuleTable {
       if (PARSED_EXTENSION.test(file)) {
         try {
           const bytes = readFileSync(file);
-          parsed = parseModule(bytes.toString("utf8"), relative(this.root, file));
-          this.hashes.set(file, createHash("sha1").update(bytes).digest("hex"));
+          const sha1 = createHash("sha1").update(bytes).digest("hex");
+          parsed = { ...parseModule(bytes.toString("utf8"), relative(this.root, file)), sha1 };
         } catch {
           // A file that vanished between listing and reading: a later delete re-resolves.
         }

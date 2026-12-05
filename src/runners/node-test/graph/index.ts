@@ -40,7 +40,7 @@ export interface NodeTestGraph {
   closure(testFile: RelativePath): TestFileClosure;
   /**
    * Row 011-490 (spec 015 D11): the walk of one listed test file's static
-   * closure, each parsed module with its direct worktree imports; throws for
+   * closure, each parsed module with its direct worktree imports; empty for
    * a file not listed.
    */
   imports(testFile: RelativePath): FileImports[];
