@@ -111,6 +111,8 @@ describe.each(JEST_MAJORS)("the Jest %i adapter (spec 028 D6)", (major) => {
       ]),
     );
     expect(closure.paths).not.toContain("src/other.js");
+    // Row 011-490: the shared graph's walk is node:test's; Jest returns none.
+    expect(closure.imports).toBeUndefined();
     expect(await adapter.affected(["src/sum.js"])).toEqual({ direct: [SUM], transitive: [] });
     // A setup file reaches every test file.
     const setup = await adapter.affected(["setup/env.js"]);

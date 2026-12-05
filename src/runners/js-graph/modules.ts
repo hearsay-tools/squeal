@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, relative, sep } from "node:path";
 import type { AbsolutePath } from "../../core/types/common.js";
@@ -11,6 +12,8 @@ import type { Resolver } from "./resolver.js";
 export interface ModuleNode {
   /** Worktree modules it imports, glob matches included. */
   readonly deps: ReadonlySet<AbsolutePath>;
+  /** Row 011-490: those of `deps` only an `import()` or a glob reaches; the rest are static. */
+  readonly dynamic: ReadonlySet<AbsolutePath>;
   /** `package.json` and `tsconfig.json` files its resolutions read. */
   readonly reads: ReadonlySet<AbsolutePath>;
   /** Absent candidates of its unresolved specifiers. */
@@ -40,6 +43,8 @@ const NO_PARSE: ParsedModule = { specifiers: [], incomplete: [], unnamed: false 
  */
 export class ModuleTable {
   private readonly parses = new Map<AbsolutePath, ParsedModule>();
+  /** Row 011-490: the sha1 of the bytes each parse in `parses` read; none for a leaf or a failed read. */
+  private readonly hashes = new Map<AbsolutePath, string>();
   private nodes = new Map<AbsolutePath, ModuleNode>();
 
   constructor(
@@ -50,6 +55,11 @@ export class ModuleTable {
 
   node(file: AbsolutePath): ModuleNode | undefined {
     return this.nodes.get(file);
+  }
+
+  /** Row 011-490: the sha1 of the bytes `file`'s cached parse read; undefined when none was read. */
+  sha1(file: AbsolutePath): string | undefined {
+    return this.hashes.get(file);
   }
 
   /** Resolves every module reachable from `roots` that has no node yet. */
@@ -69,6 +79,7 @@ export class ModuleTable {
    */
   reparse(file: AbsolutePath): boolean {
     this.parses.delete(file);
+    this.hashes.delete(file);
     const before = this.nodes.get(file);
     if (before === undefined) return false;
     const after = this.resolveModule(file);
@@ -80,7 +91,10 @@ export class ModuleTable {
 
   /** Forgets parses (of deleted or edited files) and every node; parses kept elsewhere are reused. */
   reset(forget: Iterable<AbsolutePath>): void {
-    for (const file of forget) this.parses.delete(file);
+    for (const file of forget) {
+      this.parses.delete(file);
+      this.hashes.delete(file);
+    }
     this.nodes = new Map();
   }
 
@@ -90,7 +104,9 @@ export class ModuleTable {
       parsed = NO_PARSE;
       if (PARSED_EXTENSION.test(file)) {
         try {
-          parsed = parseModule(readFileSync(file, "utf8"), relative(this.root, file));
+          const bytes = readFileSync(file);
+          parsed = parseModule(bytes.toString("utf8"), relative(this.root, file));
+          this.hashes.set(file, createHash("sha1").update(bytes).digest("hex"));
         } catch {
           // A file that vanished between listing and reading: a later delete re-resolves.
         }
@@ -103,6 +119,7 @@ export class ModuleTable {
   private resolveModule(file: AbsolutePath): ModuleNode {
     const parsed = this.parsed(file);
     const deps = new Set<AbsolutePath>();
+    const statics = new Set<AbsolutePath>();
     const reads = new Set<AbsolutePath>();
     const candidates = new Set<AbsolutePath>();
     const incomplete = [...parsed.incomplete];
@@ -134,7 +151,10 @@ export class ModuleTable {
       const resolution = this.resolver.resolve(specifier, file, kind);
       const target = resolution.path;
       if (resolution.builtin) builtins.add(builtinName(specifier));
-      else if (target !== null && this.inWorktree(target)) deps.add(target);
+      else if (target !== null && this.inWorktree(target)) {
+        deps.add(target);
+        if (dynamic !== true) statics.add(target);
+      }
       else if (target === null || !this.installed(target, packages, builtins)) {
         const entry = from === null ? null : packageImport(from, specifier);
         if (entry !== null) packages.push(entry);
@@ -143,7 +163,17 @@ export class ModuleTable {
       for (const candidate of resolution.candidates) candidates.add(candidate);
       if (resolution.pair !== null) pairs.push(resolution.pair);
     }
-    return { deps, reads, candidates, incomplete, pairs, packages, builtins: [...builtins] };
+    const dynamicOnly = new Set([...deps].filter((dep) => !statics.has(dep)));
+    return {
+      deps,
+      dynamic: dynamicOnly,
+      reads,
+      candidates,
+      incomplete,
+      pairs,
+      packages,
+      builtins: [...builtins],
+    };
   }
 
   /**

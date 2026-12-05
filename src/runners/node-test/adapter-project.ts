@@ -134,7 +134,13 @@ export async function openProject(context: ProjectContext): Promise<RunnerAdapte
     },
     async closure(testFile) {
       const closure = graph.closure(testFile.path);
-      return { testFile, paths: closure.paths, packages: graph.packages(testFile.path) };
+      const packages = graph.packages(testFile.path);
+      // Row 011-490: the walk is stored as Vitest's is, so a start's trust rule
+      // reads it (spec 011 C3); an incomplete closure, keyed by what its runs
+      // load, stores none and is walked at a start as before.
+      return closure.complete
+        ? { testFile, paths: closure.paths, packages, imports: graph.imports(testFile.path) }
+        : { testFile, paths: closure.paths, packages };
     },
     enumerate: (testFile) => enumerate(toAbsolute(root, testFile.path), testFile),
     testFiles: async () => files.map(ref),
