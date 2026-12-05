@@ -6628,14 +6628,21 @@ function socketNameFor(worktreeId) {
   return `squeal-${worktreeId}.sock`;
 }
 function preparePrivateDir(dir, uid = currentUid(), role = "socket directory") {
-  mkdirSync4(dirname4(dir), { recursive: true });
+  mkdirSync4(dirname4(dir), { recursive: true, mode: 448 });
   try {
     mkdirSync4(dir, { mode: 448 });
     chmodSync(dir, 448);
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
+    if (repairablePrivateDir(lstatSync(dir), uid, currentGid())) chmodSync(dir, 448);
   }
   checkPrivateDir(dir, uid, role);
+}
+function repairablePrivateDir(stat, uid, gid) {
+  if (!stat.isDirectory() || stat.uid !== uid) return false;
+  const mode = stat.mode & 511;
+  if ((mode & 63) === 0 || (mode & 2) !== 0) return false;
+  return (mode & 16) === 0 || stat.gid === gid;
 }
 function checkPrivateDir(dir, uid, role = "socket directory") {
   const stat = lstatSync(dir);
@@ -6659,6 +6666,9 @@ function xdgRuntimeDir(env) {
 }
 function currentUid() {
   return process.getuid?.() ?? 0;
+}
+function currentGid() {
+  return process.getgid?.() ?? 0;
 }
 
 // src/core/daemon/scratch.ts
@@ -13911,7 +13921,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.754";
+  if (true) return "0.1.755";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
