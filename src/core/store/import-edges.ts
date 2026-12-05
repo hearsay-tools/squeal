@@ -5,6 +5,12 @@ import type { CheckKey, EnvironmentHash, TestFileRef } from "../types/keys.js";
 import type { FileImports, RunnerClosure, RunnerEnvironment } from "../types/runner.js";
 import type { Store } from "../types/store.js";
 import type { Connection } from "./connection.js";
+import {
+  hasListWalksTable,
+  LIST_WALKS_TABLE,
+  type ListWalk,
+  writeListWalks,
+} from "./list-walks.js";
 import { connectionOf } from "./store.js";
 
 /*
@@ -33,6 +39,10 @@ import { connectionOf } from "./store.js";
  *   as a proven walk (`provenWalks`, `storedAffected`, `reach`, `importers`).
  *   Kept outside `IMPORT_GRAPH_TABLES` so `hasImportGraphTables` stays
  *   unchanged for stores opened by earlier releases.
+ * - `test_file_list_walks` (row 011-489, `list-walks.ts`): by test file, the
+ *   key of the walk that wrote the shared `test_files` list and the list's
+ *   hash, written with the walk; that walk is kept while the row names it.
+ *   Outside `IMPORT_GRAPH_TABLES` for the same reason.
  *
  * Names apart from 0.1.415's `import_edges`, `import_targets`,
  * `environment_files`, `environment_inputs` and `worktree_environments`.
@@ -210,9 +220,14 @@ export interface ImportGraphSource {
  * of its own, or a savepoint of the caller's. A store not opened by
  * `openStore` (a test's fake) stores none.
  */
-export function recordImportGraph(source: ImportGraphSource, fetched: FetchedPart): void {
+export function recordImportGraph(
+  source: ImportGraphSource,
+  fetched: FetchedPart,
+  written: ReadonlyMap<string, readonly RelativePath[]> = new Map(),
+): void {
   const { keys } = source;
   const walks: KeyedWalk[] = [];
+  const lists: ListWalk[] = [];
   const closurePaths: KeyedClosurePaths[] = [];
   for (const closure of fetched.closures ?? []) {
     const key = keys.index.key(closure.testFile);
@@ -220,6 +235,8 @@ export function recordImportGraph(source: ImportGraphSource, fetched: FetchedPar
     if (key === null || environment === undefined) continue;
     if (closure.imports !== undefined) {
       walks.push({ testFile: closure.testFile, key, environment, imports: closure.imports });
+      const paths = written.get(`${closure.testFile.project}\0${closure.testFile.path}`);
+      if (paths !== undefined) lists.push({ testFile: closure.testFile, key, paths });
     } else if (
       source.worktreeId !== undefined &&
       keys.runnerOf?.(closure.testFile.project) === "vitest"
@@ -251,6 +268,7 @@ export function recordImportGraph(source: ImportGraphSource, fetched: FetchedPar
     walks,
     environments,
     ...(closurePaths.length > 0 ? { closurePaths } : {}),
+    ...(lists.length > 0 ? { lists } : {}),
   };
   conn.transaction(() => writeImportGraph(conn, write));
 }
@@ -285,6 +303,8 @@ export interface ImportGraphWrite {
   }[];
   /** Row 025-42: cache-served walkless closure path lists for a walking runner while shut. */
   readonly closurePaths?: readonly KeyedClosurePaths[];
+  /** Row 011-489: the shared lists written with these walks (`list-walks.ts`). */
+  readonly lists?: readonly ListWalk[];
 }
 
 function insertWalk(
@@ -336,6 +356,36 @@ function insertWalk(
 }
 
 /**
+ * The prune after one walk of a test file: its walks at keys no worktree
+ * holds go. Always run, even when this worktree's key did not change (025-44,
+ * row 12): another worktree's moved key or a removed worktree can leave
+ * orphaned rows here. Row 011-489: the walk that wrote the shared list stays
+ * while the list names it (`list-walks.ts`); `listed` when this write made
+ * the table, which is otherwise looked up once.
+ */
+function walkPruner(conn: Connection, listed: boolean): (walk: KeyedWalk) => void {
+  let keep: string | undefined;
+  return ({ testFile: { project, path }, key }) => {
+    keep ??=
+      listed || hasListWalksTable(conn)
+        ? ` AND key NOT IN (SELECT key FROM ${LIST_WALKS_TABLE} WHERE project = ? AND path = ?)`
+        : "";
+    conn.run(
+      `DELETE FROM test_file_imports WHERE project = ? AND path = ? AND key <> ? AND key NOT IN (
+         SELECT key FROM test_file_keys
+         WHERE project = ? AND path = ? AND key IS NOT NULL
+           AND worktree_id IN (SELECT id FROM worktrees))${keep}`,
+      project,
+      path,
+      key,
+      project,
+      path,
+      ...(keep === "" ? [] : [project, path]),
+    );
+  };
+}
+
+/**
  * Stores `write`; the caller holds the transaction. One key's walk is one
  * walk, so a row stays as first written; a test file's rows at keys no
  * worktree holds now go, and so do the environment walks no row names
@@ -371,6 +421,8 @@ export function writeImportGraph(conn: Connection, write: ImportGraphWrite): voi
     pathsTable ??= hasClosurePathsTable(conn);
     return pathsTable;
   };
+  writeListWalks(conn, write.lists ?? [], write.now);
+  const prune = walkPruner(conn, (write.lists?.length ?? 0) > 0);
   const memo = walkMemoFor(conn);
   for (const walk of write.walks) {
     const { project, path } = walk.testFile;
@@ -384,19 +436,7 @@ export function writeImportGraph(conn: Connection, write: ImportGraphWrite): voi
     ) {
       insertWalk(conn, memo, walk, write.now);
     }
-    // Always run even when this worktree's key did not change (025-44, row 12):
-    // another worktree's moved key or a removed worktree can leave orphaned rows here.
-    conn.run(
-      `DELETE FROM test_file_imports WHERE project = ? AND path = ? AND key <> ? AND key NOT IN (
-         SELECT key FROM test_file_keys
-         WHERE project = ? AND path = ? AND key IS NOT NULL
-           AND worktree_id IN (SELECT id FROM worktrees))`,
-      project,
-      path,
-      walk.key,
-      project,
-      path,
-    );
+    prune(walk);
     if (hasPathsTable()) pruneClosurePathsAfterWalk(conn, walk.testFile, walk.key);
   }
   const read = new Set(write.environments.map((env) => `${env.project}\0${env.hash}`));

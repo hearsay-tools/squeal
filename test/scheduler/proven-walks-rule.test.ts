@@ -1,12 +1,19 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   type ListFacts,
+  listTrust,
   NO_WRITER_WALK,
   provenWalks,
   unprovenBy,
 } from "../../src/core/scheduler/proven-walks.js";
 import type { WalkEntry } from "../../src/core/scheduler/stored-affected.js";
+import { type ImportGraphWrite, writeImportGraph } from "../../src/core/store/import-edges.js";
+import { connectionOf } from "../../src/core/store/store.js";
+import type { RelativePath } from "../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
+import { createRepo, openRepoStore } from "./repo.js";
 
 /*
  * Row 011-487 (spec 011 C3, amended 2026-12-05): one rule proves a stored
@@ -113,5 +120,87 @@ describe("the stored closure list's trust rule (row 011-487)", () => {
     };
     expect(unprovenBy(T, LIST, rule)).toBeNull();
     expect(reads).toBe(0);
+  });
+});
+
+/*
+ * Row 011-489 (review 011-487-0.1.756 S1): the writing walk is the one
+ * recorded with the list (`list-walks.ts`), and only while the stored list is
+ * the one it wrote. A real store; the rule reads absences on disk. `T`
+ * imports `src/h.ts`, both here; the list also names `src/x.json`, absent
+ * here and no path of the walk (a probe the runner listed).
+ */
+describe("the walk recorded with the stored list (row 011-489)", () => {
+  const OWN_LIST = [T.path, "src/h.ts", "src/x.json", SNAPSHOT];
+  const OWN_WALK = [
+    { path: T.path, sha1: "t", static: ["src/h.ts"], dynamic: [] },
+    { path: "src/h.ts", sha1: "h", static: [], dynamic: [] },
+  ];
+
+  /** A store and a worktree holding `T` and `src/h.ts`; `write` as a daemon's transaction. */
+  function storeHere() {
+    const repo = createRepo();
+    for (const path of [T.path, "src/h.ts"]) {
+      mkdirSync(dirname(join(repo.main, path)), { recursive: true });
+      writeFileSync(join(repo.main, path), "export {};\n");
+    }
+    const store = openRepoStore(repo.commonDir);
+    const conn = connectionOf(store);
+    const write = (key: string, lists: readonly (readonly string[])[]) =>
+      conn.transaction(() =>
+        writeImportGraph(conn, {
+          now: 1,
+          walks: [
+            {
+              testFile: T,
+              key: key as CheckKey,
+              environment: "env" as never,
+              imports: OWN_WALK as never,
+            },
+          ],
+          environments: [],
+          lists: lists.map((paths) => ({
+            testFile: T,
+            key: key as CheckKey,
+            paths: paths as RelativePath[],
+          })),
+        } satisfies ImportGraphWrite),
+      );
+    const trust = (list: readonly string[]) =>
+      listTrust({ root: repo.main, keys: { cache: { hashOf: () => undefined } }, store } as never)(
+        T,
+        list as RelativePath[],
+      );
+    return { conn, write, trust };
+  }
+
+  it("a list written with its walk is proven by that walk", () => {
+    const { write, trust } = storeHere();
+    write("k1", [OWN_LIST]);
+    expect(trust(OWN_LIST)).toBeNull();
+  });
+
+  it("an earlier release's list write (no row) is refused", () => {
+    const { write, trust } = storeHere();
+    write("k1", []);
+    expect(trust(OWN_LIST)).toBe(NO_WRITER_WALK);
+  });
+
+  it("a list rewritten since without its walk (another hash) is refused", () => {
+    const { write, trust } = storeHere();
+    write("k1", [OWN_LIST]);
+    expect(trust([...OWN_LIST, "src/y.ts"].sort())).toBe(NO_WRITER_WALK);
+  });
+
+  it("a recorded walk pruned away is refused; the recorded one is kept while the list names it", () => {
+    const { conn, write, trust } = storeHere();
+    write("k1", [OWN_LIST]);
+    // A later walk of T with no list write (`import-rewalk.ts`): no worktree holds k1.
+    write("k2", []);
+    const walks = conn.all("SELECT key FROM test_file_imports WHERE path = ? ORDER BY key", T.path);
+    expect(walks.map((row) => row.key)).toEqual(["k1", "k2"]);
+    expect(trust(OWN_LIST)).toBeNull();
+    conn.run("DELETE FROM test_file_imports WHERE key = 'k1'");
+    expect(trust(OWN_LIST)).toBe(NO_WRITER_WALK);
   });
 });

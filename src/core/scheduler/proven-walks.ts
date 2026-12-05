@@ -2,10 +2,10 @@ import { join, posix } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { isFileSync } from "../keys/files.js";
 import { gitEntryByKind, listedDirectory } from "../keys/observed.js";
-import { testFileId } from "../keys/reverse-index.js";
 import { hasImportGraphTables } from "../store/import-edges.js";
+import { listWalkKeys } from "../store/list-walks.js";
 import { connectionOf } from "../store/store.js";
-import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
+import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { SchedulerContext } from "./context.js";
 import { storeClosures } from "./revision.js";
@@ -66,10 +66,16 @@ export function storedWalks(context: Pick<SchedulerContext, "store">): WalkedAt 
  * no walk resolved, a resolution candidate, may be absent: it enters no key,
  * and the writer's resolution failed there too. A list naming no absent path
  * is proven without reading a walk, since every resolved target is listed.
- * The writing walk is the one stored at the writer's key (`test_files.updated_by`,
- * its `test_file_keys` row), as `closureTrust` finds a writer; none found
- * (a runner that stores no walk, an import-written list, a writer's key that
- * moved without a walk) is `NO_WRITER_WALK`.
+ *
+ * Row 011-489 (review 011-487-0.1.756 S1): the writing walk is the one
+ * recorded with the list (`list-walks.ts`), at the key it was stored at, and
+ * only while the stored list is the one it wrote (its hash). The writer's
+ * current key is no witness: a content re-key commits before the runner
+ * refines, so it can return to an older key whose walk did not write the
+ * list (an `@x/x` alias that resolved nowhere names no path, and proved a
+ * list naming the `src/x.js` another walk resolved). None recorded (a runner
+ * that stores no walk, an import-written list, a list written since without
+ * a walk or by an earlier release, a walk pruned) is `NO_WRITER_WALK`.
  */
 
 /** Why a stored list is not proven here; the one place a later row narrows. */
@@ -114,19 +120,15 @@ export function unprovenBy(
   return null;
 }
 
-/** Whether a stored list, written by `writer`, is proven here (`unprovenBy`). */
-export type ListTrust = (
-  ref: TestFileRef,
-  list: readonly RelativePath[],
-  writer: WorktreeId | undefined,
-) => Unproven | null;
+/** Whether a stored list is proven here (`unprovenBy`). */
+export type ListTrust = (ref: TestFileRef, list: readonly RelativePath[]) => Unproven | null;
 
 /**
  * The rule as a start asks it, for a lookup hit (`baseline`, `dormantLookup`)
  * and a miss (`unprovenWalks`). A path the stat cache has not hashed is
  * read on disk by the key's own file test, so a list checked before its key
  * is assembled reads the same absences the key would leave out: a missing
- * path and a directory where the list names a file. Each writer's keys are read once.
+ * path and a directory where the list names a file.
  */
 export function listTrust(context: Pick<SchedulerContext, "root" | "keys" | "store">): ListTrust {
   const hashOf = gitEntryByKind(context.root, (path) => context.keys.cache.hashOf(path));
@@ -138,23 +140,13 @@ export function listTrust(context: Pick<SchedulerContext, "root" | "keys" | "sto
     return !isFileSync(join(context.root, path) as AbsolutePath);
   };
   const read = walkReader(context);
-  const keysOf = new Map<WorktreeId, ReadonlyMap<string, CheckKey | null>>();
-  const writerKey = (writer: WorktreeId, ref: TestFileRef): CheckKey | null => {
-    let byFile = keysOf.get(writer);
-    if (byFile === undefined) {
-      const rows = context.store.testFileKeys.list(writer);
-      byFile = new Map(rows.map((row) => [testFileId(row.testFile), row.key]));
-      keysOf.set(writer, byFile);
-    }
-    return byFile.get(testFileId(ref)) ?? null;
-  };
-  return (ref, list, writer) =>
+  const walkKey = listWalkKeys(context.store);
+  return (ref, list) =>
     unprovenBy(ref, list, {
       absent,
       writerWalk: () => {
-        if (writer === undefined) return undefined;
-        const key = writerKey(writer, ref);
-        return key === null ? undefined : read(ref, key);
+        const key = walkKey(ref, list);
+        return key === undefined ? undefined : read(ref, key);
       },
     });
 }
@@ -220,7 +212,7 @@ export function unprovenWalks(
     misses,
     storedWalks(context),
     (ref) => context.keys.index.closure(ref)?.paths,
-    (ref, list) => trust(ref, list, context.store.testFiles.get(ref)?.updatedBy),
+    trust,
   );
   if (proven.length > 0) {
     storeClosures(
