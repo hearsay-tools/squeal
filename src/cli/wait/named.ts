@@ -41,6 +41,7 @@ import { lintDecided, lintField, namedLintReads } from "./named-lint.js";
 import type { NamedWaitEnded, NamedWaitOptions } from "./named-types.js";
 import { judgeWait } from "./presence.js";
 import {
+  currentIds,
   type DirectImporters,
   directImportersOf,
   directPromotion,
@@ -122,7 +123,8 @@ export function namedPoll(
       // Row 011-398 (gh-232): a listing does not hold named test files it cannot change.
       const fixed = fixedSelection(selection.paths);
       // Task 011-42: a poll reads the selected files' states only; the verdict, once it ends.
-      const all = countsOf(readSelected(store, id, selection.files, fixed));
+      const reading = readSelected(store, id, selection.files, fixed);
+      const all = countsOf(reading);
       const settled = final || elapsed() >= options.settleMs;
       watch ??= watchOf(id, commonDir, options.downMs);
       const { view: daemon, worktree, at: readAt } = judgeWait(watch, store, id, options.now);
@@ -221,7 +223,8 @@ export function namedPoll(
           // daemon keeps it until then, so an asked file it queues later joins (row 011-283).
           // Row 024-01 (spec 024 D1): with the files its source paths select, up to a cap.
           const importers = directImportersOf(store, id, stored.walks);
-          const promotion = promotedWaitFiles(root, cwd, paths, selection, importers);
+          const current = currentIds(reading);
+          const promotion = promotedWaitFiles(root, cwd, paths, selection, importers, current);
           sent = promotion;
           promote(root, promotion.files, deadline - options.now(), {
             wakeCatchUp: promotion.wakeCatchUp,
@@ -394,7 +397,8 @@ export const DIRECT_PROMOTE_CAP = SOURCE_PROMOTE_CAP;
  * 011-446) at most `DIRECT_PROMOTE_CAP` of the selected files that directly
  * import a named source path (`importers`), with `wakeCatchUp`, so the
  * other selected files leave catch-up's 120 s wait without going ahead of
- * other edits. A folder promotes nothing (row 011-406): a file under a
+ * other edits. A direct importer in `current` (`testFileId`s with a current
+ * result) takes no place under that cap (row 011-491). A folder promotes nothing (row 011-406): a file under a
  * named folder is never promoted for a source path. The selection keeps no
  * list per path, so the files a `not-run` path selects beside a source path
  * count as the source path's.
@@ -405,6 +409,7 @@ export function promotedWaitFiles(
   paths: readonly string[],
   selection: NamedSelection,
   importers: DirectImporters = () => [],
+  current: ReadonlySet<string> = new Set(),
 ): PromotedWaitFiles {
   const own = ownNamedFiles(root, cwd, paths, selection);
   const limit = SOURCE_PROMOTE_CAP;
@@ -426,6 +431,7 @@ export function promotedWaitFiles(
     return { files, wakeCatchUp: false, selected, limit, direct: 0 };
   }
   const changed = sources.map((p) => p.path as RelativePath);
-  const direct = directPromotion(changed, fromSources, importers, DIRECT_PROMOTE_CAP);
+  const waiting = fromSources.filter((file) => !current.has(testFileId(file)));
+  const direct = directPromotion(changed, waiting, importers, DIRECT_PROMOTE_CAP);
   return { files: [...own, ...direct], wakeCatchUp: true, selected, limit, direct: direct.length };
 }
