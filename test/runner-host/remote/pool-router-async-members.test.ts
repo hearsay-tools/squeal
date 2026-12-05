@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ASYNC, type AsyncRunnerMember } from "../../../src/core/runner-host/remote/pool-router.js";
 
 describe("pool-router ASYNC members", () => {
-  it("lists the eleven async RunnerAdapter members", () => {
+  it("lists the twelve async RunnerAdapter members", () => {
     expect([...ASYNC].sort()).toEqual([
       "affected",
       "close",
@@ -11,6 +11,7 @@ describe("pool-router ASYNC members", () => {
       "environment",
       "globalSetups",
       "invalidate",
+      "invalidateIfLive",
       "recheck",
       "releaseLane",
       "run",
@@ -21,6 +22,7 @@ describe("pool-router ASYNC members", () => {
   it("rejects missing or non-async RunnerAdapter members at compile time", () => {
     const complete = {
       invalidate: true,
+      invalidateIfLive: true,
       recheck: true,
       affected: true,
       closure: true,
@@ -35,6 +37,7 @@ describe("pool-router ASYNC members", () => {
 
     const missingRequired = {
       invalidate: true,
+      invalidateIfLive: true,
       recheck: true,
       affected: true,
       closure: true,
@@ -49,6 +52,7 @@ describe("pool-router ASYNC members", () => {
 
     const missingOptional = {
       invalidate: true,
+      invalidateIfLive: true,
       affected: true,
       closure: true,
       enumerate: true,
@@ -63,6 +67,7 @@ describe("pool-router ASYNC members", () => {
 
     const withNonAsync = {
       invalidate: true,
+      invalidateIfLive: true,
       recheck: true,
       affected: true,
       closure: true,

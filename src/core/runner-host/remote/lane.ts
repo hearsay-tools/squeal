@@ -424,6 +424,12 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   let refreshes = 0;
   /** D8.3: the runner here was asked (a run here, or planning here): it gets each invalidation. */
   let opened = !remotePlans;
+  /**
+   * D8.3 (row 026-109): the last planning call fell back here. While it did and the remote is not
+   * ready, an invalidation here counts as a call (021 D20.2) and reopens a closed host; else the
+   * host here only runs, and an edit neither holds it up nor starts it (`invalidateIfLive`).
+   */
+  let plannedHere = false;
   let closed = false;
   /** Ends when a sleep in flight asked its machine; a planning call waits for it. */
   let sleepEnd: Promise<void> = Promise.resolve();
@@ -1296,7 +1302,11 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       queue(paths);
       activity();
     }
-    const ours = () => (opened ? here.invalidate(paths) : Promise.resolve(NOTHING));
+    const ours = () => {
+      if (!opened) return Promise.resolve(NOTHING);
+      if (plannedHere && state.kind !== "ready") return here.invalidate(paths);
+      return here.invalidateIfLive?.(paths) ?? here.invalidate(paths);
+    };
     if (host === null || runnerHostGone(host.adapter)) return ours();
     const end = begin();
     const there = await sendPending(host)
@@ -1315,7 +1325,11 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         target,
         whenLost: options.whenLost,
         local,
-        host: planningHost,
+        host: async () => {
+          const host = await planningHost();
+          if (host !== null) plannedHere = false;
+          return host;
+        },
         send: sendPending,
         lost: ended,
         begin,
@@ -1328,6 +1342,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         ending,
         opened: () => {
           opened = true;
+          plannedHere = true;
         },
         // Row 026-58: a planning call refused is an outage the next ready recovers from.
         notPlanned: () => {

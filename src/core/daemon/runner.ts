@@ -14,7 +14,7 @@ import type {
 } from "../types/runner.js";
 import { listedKinds, type ProjectLists } from "../types/runner-kinds.js";
 import { liveTraits, type RunnerTraits } from "../types/runner-traits.js";
-import { IdleClock, type Parked, reopened } from "./runner-idle.js";
+import { IdleClock, MissedPaths, type Parked, reopened } from "./runner-idle.js";
 
 export interface RecoveringRunnerOptions {
   readonly name: string;
@@ -58,6 +58,8 @@ export interface RecoveringRunner extends RunnerAdapter {
   open(): Promise<boolean>;
   /** The next call tries to create the adapter again. For `run --all`. */
   retry(): void;
+  /** Spec 026 D8.3 (row 026-109): an invalidation that neither holds the adapter up nor starts one. */
+  invalidateIfLive(paths: readonly InvalidatedPath[]): Promise<InvalidateResult>;
 }
 
 /**
@@ -90,6 +92,8 @@ export function createRecoveringRunner(options: RecoveringRunnerOptions): Recove
   let parked: Parked | null = null;
   // D20.3: the environment `inner` last answered, which the scheduler keyed.
   let answered: readonly RunnerEnvironment[] | null = null;
+  // Spec 026 D8.3 (row 026-109): the paths no adapter heard since `parked` closed.
+  const missed = new MissedPaths();
   const around = options.around ?? ((call) => call());
 
   // D20.2: the close of the adapter closed when idle, until it ends. The next adapter and the
@@ -167,6 +171,25 @@ export function createRecoveringRunner(options: RecoveringRunnerOptions): Recove
     throw error;
   };
 
+  /**
+   * D20.3: the first batch `fresh` hears after the planned close of `was`, with the paths
+   * `invalidateIfLive` kept meanwhile.
+   */
+  const reopen = async (fresh: RunnerAdapter, was: Parked, paths: readonly InvalidatedPath[]) => {
+    const { result, environment } = await reopened(fresh, was, missed.with(paths));
+    if (environment !== null && fresh === inner) answered = environment;
+    parked = null;
+    missed.clear();
+    return result;
+  };
+
+  /** The next adapter is a new instance (spec 021 D7), which reports every project recreated. */
+  const renew = () => {
+    replaced = false;
+    parked = null;
+    missed.clear();
+  };
+
   /** A call that reaches the adapter, in flight on the idle clock (D20.2). */
   const call = <T>(work: (adapter: RunnerAdapter) => Promise<T>): Promise<T> =>
     around(async () => {
@@ -204,11 +227,8 @@ export function createRecoveringRunner(options: RecoveringRunnerOptions): Recove
           const current = live();
           // Spec 021 D20.3: the batch goes to the next adapter now, as every batch's `affected` would.
           if (!closed && !replaced && parked !== null && (current !== null || error === null)) {
-            const fresh = current ?? (await adapter());
-            const { result, environment } = await reopened(fresh, parked, paths);
-            if (environment !== null && fresh === inner) answered = environment;
-            parked = null;
-            return result;
+            const was = parked;
+            return await reopen(current ?? (await adapter()), was, paths);
           }
           if (closed || (current !== null && !replaced)) {
             return await (await adapter()).invalidate(paths);
@@ -216,11 +236,37 @@ export function createRecoveringRunner(options: RecoveringRunnerOptions): Recove
           // A failed creation retries at each batch. A new adapter, made here or since a gone one
           // was dropped (spec 021 D7), is a new instance: every project is recreated.
           if (current === null) retry = true;
-          replaced = false;
-          parked = null;
+          renew();
           const fresh = await adapter();
           if (current !== null) await fresh.invalidate(paths);
           return { recreatedProjects: await projectsOf(fresh) };
+        } finally {
+          clock.end();
+        }
+      }),
+    // Spec 026 D8.3 (row 026-109): as a recheck, it holds a live adapter while it runs and never
+    // restarts the idle time (D20.2), starts none and retries no failed or gone one. A closed
+    // adapter's missed paths wait for the first report after the next call started one (D20.3).
+    invalidateIfLive: (paths: readonly InvalidatedPath[]) =>
+      around(async (): Promise<InvalidateResult> => {
+        if (closed) return { recreatedProjects: [] };
+        clock.begin(false);
+        try {
+          // A creation in flight, a run's, is the adapter these paths go to.
+          await creating?.catch(() => {});
+          const current = live();
+          if (current === null) {
+            if (parked !== null) missed.add(paths);
+            return { recreatedProjects: [] };
+          }
+          if (replaced) {
+            renew();
+            await current.invalidate(paths);
+            return { recreatedProjects: await projectsOf(current) };
+          }
+          const was = parked;
+          if (was !== null) return await reopen(current, was, paths);
+          return await current.invalidate(paths);
         } finally {
           clock.end();
         }
@@ -255,6 +301,7 @@ export function createRecoveringRunner(options: RecoveringRunnerOptions): Recove
         closed = true;
         clock.stop();
         parked = null;
+        missed.clear();
         await creating?.catch(() => {});
         await closing;
         await inner?.close();

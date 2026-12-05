@@ -151,6 +151,7 @@ export type AsyncRunnerMember = {
 /** The members of `RunnerAdapter` that answer a promise: a call during a walk waits for it. */
 const ASYNC_MEMBERS = {
   invalidate: true,
+  invalidateIfLive: true,
   recheck: true,
   affected: true,
   closure: true,
@@ -470,7 +471,7 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
         unboundRun(stackSummaryLine(state, names, passed), state.kind === "waiting"),
       );
     }
-    if (name === "invalidate" || name === "recheck")
+    if (name === "invalidate" || name === "invalidateIfLive" || name === "recheck")
       return Promise.resolve({ recreatedProjects: [] });
     if (name === "releaseLane") return call(entry.base, name, args);
     return Promise.reject(

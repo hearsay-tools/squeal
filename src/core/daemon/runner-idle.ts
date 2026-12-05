@@ -119,3 +119,31 @@ export function driftedProjects(
 function byProject(environments: readonly RunnerEnvironment[]): Map<ProjectName, string> {
   return new Map(environments.map((e) => [e.project, JSON.stringify(e)]));
 }
+
+/**
+ * Spec 026 D8.3 (row 026-109): the paths `invalidateIfLive` heard while no
+ * adapter was live, each once, as it last changed. The adapter that follows
+ * was made after them; they go to its first batch so that it reports what
+ * they recreate, a config file's project (spec 021 D20.3).
+ */
+export class MissedPaths {
+  readonly #paths = new Map<string, InvalidatedPath>();
+
+  add(paths: readonly InvalidatedPath[]): void {
+    for (const p of paths) {
+      this.#paths.delete(p.path);
+      this.#paths.set(p.path, p);
+    }
+  }
+
+  /** The missed paths `paths` does not name, then `paths`. */
+  with(paths: readonly InvalidatedPath[]): readonly InvalidatedPath[] {
+    if (this.#paths.size === 0) return paths;
+    const named = new Set(paths.map((p) => p.path));
+    return [...[...this.#paths.values()].filter((p) => !named.has(p.path)), ...paths];
+  }
+
+  clear(): void {
+    this.#paths.clear();
+  }
+}

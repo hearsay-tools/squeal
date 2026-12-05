@@ -727,6 +727,18 @@ export interface RunnerAdapter {
   invalidate(paths: readonly InvalidatedPath[]): Promise<InvalidateResult>;
 
   /**
+   * Spec 026 D8.3, "A runner host here that only ran" (row 026-109):
+   * `invalidate` for a runner whose host here a remote lane started only
+   * for runs here. A live adapter hears `paths`, but the call neither holds
+   * it up (spec 021 D20.2: it does not restart the idle time) nor starts
+   * one, and a failed or gone adapter is not retried. Paths an adapter
+   * closed when idle missed are reported at the first invalidation after
+   * the next call started one (021 D20.3). Absent: the runner closes no
+   * host when idle, and `invalidate` stands in for it.
+   */
+  invalidateIfLive?(paths: readonly InvalidatedPath[]): Promise<InvalidateResult>;
+
+  /**
    * A bounded look at inputs no watched file shows, such as a pytest
    * environment's installed set in an ignored `.venv` (spec 007 D2 as
    * amended, task 007-26). The scheduler calls it at a reconciliation pass
