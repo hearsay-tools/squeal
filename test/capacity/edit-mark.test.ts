@@ -118,9 +118,10 @@ describe("an edit before any acquisition (review 0.1.255, B2)", () => {
 
   test("a directory acquire refuses costs the edit nothing and gets no mark", () => {
     mkdirSync(dir, { mode: 0o700 });
-    chmodSync(dir, 0o755);
+    // World-writable: refused. A 0755 directory of the user's own is repaired (#363).
+    chmodSync(dir, 0o777);
     const edit = daemon("edit");
-    expect(() => edit.acquire(1)).toThrow(/mode 755/);
+    expect(() => edit.acquire(1)).toThrow(/mode 777/);
     let end = (): void => {};
     expect(() => {
       end = edit.running(2);
