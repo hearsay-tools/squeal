@@ -380,6 +380,11 @@ interface Tally {
   readonly remoteOnlyFiles: Set<string>;
   /** The syncable paths of the last attempt that differed. */
   stayed: readonly string[];
+  /**
+   * Review 0.1.760 B2: files a syncable path still tainted at the retry
+   * limit though a git-ignored one tainted them too; refused as stayed.
+   */
+  readonly stayedFiles: TestFileRef[];
 }
 
 /** `local` with its background runs on the remote `connect` reaches. */
@@ -718,6 +723,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       remoteOnly: new Set(),
       remoteOnlyFiles: new Set(),
       stayed: [],
+      stayedFiles: [],
     };
     let remaining = testFiles;
     let counted = 0;
@@ -728,11 +734,11 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       if (failedToStart(tally, step)) {
         return setupFailed(host, tally, remaining, step, inputs.all.length);
       }
-      const onward = next(tally, remaining, step);
+      const onward = next(tally, remaining, step, counted);
       remaining = onward.again;
       counted += onward.spent ? 1 : 0;
     } while (remaining.length > 0 && again("differs", counted));
-    return settled(host, tally, remaining, inputs.all.length, run);
+    return settled(host, tally, [...remaining, ...tally.stayedFiles], inputs.all.length, run);
   };
 
   /** `step`'s proven part, kept in `tally`; whether its run failed to start. */
@@ -775,15 +781,24 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   /**
    * The files of `files` that run again after one attempt, with the tally's
    * refusals; `spent` when the attempt counts against the one retry (a
-   * host's refusal of git-ignored inputs alone does not).
+   * host's refusal of git-ignored inputs alone does not). Review 0.1.760
+   * B2: at the retry limit (`counted` attempts before this one), a file a
+   * syncable path still taints stays refused as a stayed tree, though a
+   * git-ignored path taints it too; one a remote-only path taints stays
+   * with that refusal.
    */
   const next = (
     tally: Tally,
     files: readonly TestFileRef[],
     { ran, split, syncable, remoteOnly }: Attempt,
+    counted: number,
   ): { readonly again: readonly TestFileRef[]; readonly spent: boolean } => {
     if (split === null) return { again: [], spent: true };
-    tally.ignoredFiles.push(...split.unsyncable);
+    const spent = ran || syncable.length > 0 || split.unsyncable.length === 0;
+    const limit = !again("differs", counted + (spent ? 1 : 0));
+    const stays = limit ? split.syncableToo.filter((file) => !split.onlyThere.includes(file)) : [];
+    tally.stayedFiles.push(...stays);
+    tally.ignoredFiles.push(...split.unsyncable.filter((file) => !stays.includes(file)));
     for (const file of split.onlyThere) tally.remoteOnlyFiles.add(testFileId(file));
     for (const path of split.ignored) tally.ignored.add(path);
     for (const path of remoteOnly) tally.remoteOnly.add(path);
@@ -797,7 +812,6 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         `remote ${target}: ${unsyncableReason(split.ignored, tally.remoteOnly)}; refused ${split.unsyncable.map((f) => f.path).join(", ")}`,
       );
     }
-    const spent = ran || syncable.length > 0 || split.unsyncable.length === 0;
     // Before the run, an untainted file has not run yet: it goes again with the retried ones.
     if (ran) return { again: split.retry, spent };
     return { again: files.filter((file) => !split.unsyncable.includes(file)), spent };
@@ -807,8 +821,9 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
    * What the attempts came to: the proven parts as one report, and the
    * refused files with why. Row 026-107 (D8.5): under `ignoredInputs`
    * `"here"`, the files refused only for git-ignored inputs that exist here
-   * run here now, and their report joins the proven parts; a `squeal stop`
-   * starts no such run, and they stay refused.
+   * run here now, and their report joins the proven parts. Review 0.1.760
+   * B1: a cancelled tier (`run.signal` or `run.stop`) starts no such run and
+   * refuses nothing (`cancelledTier`).
    */
   const settled = async (
     host: RemoteHost,
@@ -822,12 +837,16 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       proven(host, paths);
       if (joined.coverage.length > 0) coverageOf.set(joined.report, joined.coverage);
     }
-    const runsHere = (options.ignoredInputs?.() ?? "here") === "here" && run.stop?.aborted !== true;
+    const runsHere = (options.ignoredInputs?.() ?? "here") === "here";
     const here = runsHere
       ? tally.ignoredFiles.filter((file) => !tally.remoteOnlyFiles.has(testFileId(file)))
       : [];
     const unsyncable = tally.ignoredFiles.filter((file) => !here.includes(file));
-    const local = here.length === 0 ? null : await runHere(here, run, "ignored");
+    const local = await ignoredHere(here, run);
+    if (cancelOf(run)?.aborted === true) {
+      const left = [...(local === null ? here : []), ...unsyncable, ...stayed];
+      return cancelledTier(joined, local, left);
+    }
     tellSettled(tally, stayed, here, unsyncable);
     const report = local === null ? (joined?.report ?? null) : withHere(joined, local);
     const refusedPaths = runsHere ? [...tally.remoteOnly] : [...tally.ignored];
@@ -839,6 +858,40 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     if (files.length === 0 && report !== null) return report;
     if (report === null) return { refused: reasons.join("; ") };
     return { partial: report, refused: reasons.join("; "), files };
+  };
+
+  /**
+   * Row 026-107: the run here of the files refused only for git-ignored
+   * inputs; `null` when none ran: none to run, or a cancel came before
+   * the run started (review 0.1.760 B1; `runHere` answers a cancelled run).
+   */
+  const ignoredHere = async (
+    here: readonly TestFileRef[],
+    run: RunOptions,
+  ): Promise<RunReport | null> => {
+    if (here.length === 0 || cancelOf(run)?.aborted === true) return null;
+    const report = await runHere(here, run, "ignored");
+    return report.notRun?.kind === "cancelled" ? null : report;
+  };
+
+  /**
+   * Review 0.1.760 B1: a cancelled tier's outcome. Its proven parts, and a
+   * run here that started before the cancel, stand; the `left` files stay
+   * uncompleted, so the scheduler queues them again. It refuses nothing, so
+   * no loss fallback runs them here after the cancel either.
+   */
+  const cancelledTier = (
+    joined: ProvenPart | null,
+    local: RunReport | null,
+    left: readonly TestFileRef[],
+  ): RemoteOutcome => {
+    if (left.length > 0) {
+      options.log(
+        `remote ${target}: cancelled; ${left.map((f) => f.path).join(", ")} not run here`,
+      );
+    }
+    const report = local === null ? (joined?.report ?? null) : withHere(joined, local);
+    return report === null ? { cancelled: cancelledRun() } : report;
   };
 
   /** Row 026-107: the proven parts and the run here of ignored-input files, as one report. */
@@ -1101,7 +1154,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
    * `testFiles` run here, in the tier the scheduler admitted under the local
    * budget, in the log directory `dir` under the run's, which no other part
    * of the run uses. A run that gave its local permits back waits for them
-   * again (D18, row 021-21); one that did not keeps them.
+   * again (D18, row 021-21); one that did not keeps them. A cancel before
+   * the run, or during that wait, answers a cancelled run (review 0.1.760 B1).
    */
   const runHere = async (
     testFiles: readonly TestFileRef[],
@@ -1109,9 +1163,13 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     dir: string,
   ): Promise<RunReport> => {
     const { permits, ...rest } = run;
+    const cancel = cancelOf(run);
+    const cancelled = () => cancel?.aborted === true;
+    // Review 0.1.760 B1: a cancelled tier starts no run here, with or without permits.
+    if (cancelled()) return cancelledRun();
     opened = true;
-    const workers = permits === undefined ? run.workers : await permits.back(cancelOf(run));
-    if (workers === null) return cancelledRun();
+    const workers = permits === undefined ? run.workers : await permits.back(cancel);
+    if (workers === null || cancelled()) return cancelledRun();
     const report = await here.run(testFiles, {
       ...rest,
       logDir: join(run.logDir, dir),

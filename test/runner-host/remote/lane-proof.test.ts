@@ -136,6 +136,7 @@ describe("which files a differing path taints", () => {
       retry: [],
       ignored: [],
       onlyThere: [],
+      syncableToo: [],
     });
   });
 
@@ -150,6 +151,7 @@ describe("which files a differing path taints", () => {
       retry: [],
       ignored: ["dist/index.html"],
       onlyThere: [],
+      syncableToo: [],
     });
   });
 
@@ -162,7 +164,7 @@ describe("which files a differing path taints", () => {
     expect(split.proven).toEqual([A, C]);
   });
 
-  it("retries only the files a syncable path taints; an ignored one wins over it", () => {
+  it("retries only the files a syncable path taints; an ignored one wins over it, and its stayed-tree taint is kept (review 0.1.760 B2)", () => {
     const split = splitProof(FILES, inputs, undefined, {
       syncable: ["src/shared.ts"],
       unsyncable: ["dist/hsq.js"],
@@ -173,6 +175,7 @@ describe("which files a differing path taints", () => {
       retry: [A],
       ignored: ["dist/hsq.js"],
       onlyThere: [],
+      syncableToo: [B],
     });
   });
 
