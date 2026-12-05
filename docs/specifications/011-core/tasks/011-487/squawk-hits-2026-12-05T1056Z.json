@@ -1,0 +1,724 @@
+{
+ "at": "2026-12-05T10:56:14.260Z",
+ "total": {
+  "validation": {
+   "own list reproduces held key": 2191,
+   "own list differs from held key": 130
+  },
+  "classes": {
+   "proven": {
+    "hit": 38646,
+    "miss walked today walked next": 5685,
+    "miss walked today": 826,
+    "miss": 198
+   },
+   "node-test: no writer walk": {
+    "hit walked next": 416,
+    "miss walked today walked next": 41
+   },
+   "vitest: no writer walk": {
+    "hit walked next": 54,
+    "miss walked today walked next": 745
+   },
+   "vitest: resolved target absent": {
+    "miss walked today walked next": 8904,
+    "hit walked next": 447
+   }
+  },
+  "absentAtHeadOnDisk": 4325,
+  "absentAtHead": 1998328,
+  "today": 16201,
+  "next": 16292
+ },
+ "rows": [
+  {
+   "worktree": "b7555ac0d0f19f40",
+   "head": "39efa00d38",
+   "keyed": 2139,
+   "today": 1361,
+   "next": 1393,
+   "classes": {
+    "proven": {
+     "hit": 738,
+     "miss walked today walked next": 1324,
+     "miss walked today": 8
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 14,
+     "miss walked today walked next": 2
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 19,
+     "miss walked today walked next": 2
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 25,
+     "hit walked next": 7
+    }
+   }
+  },
+  {
+   "worktree": "33032bc59ce26eb2",
+   "head": "d785c4c54b",
+   "keyed": 821,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "66a59a96d221062f",
+   "head": "7ff49a3cb6",
+   "keyed": 822,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "f54e49b17f1cc8ca",
+   "head": "ec71b350a6",
+   "keyed": 821,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "bccd1abcbff9f3c3",
+   "head": "b5e969a48c",
+   "keyed": 821,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "6c9474d59dcd0a26",
+   "head": "ffd44a5e27",
+   "keyed": 821,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "14f3cd0d0e29d9d0",
+   "head": "03c58ebd5d",
+   "keyed": 821,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "f4451e5305ccac83",
+   "head": "9607b79a4e",
+   "keyed": 821,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "0dff3a8741b0db18",
+   "head": "e2b664d9ea",
+   "keyed": 822,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "20f9e9bad475763f",
+   "head": "41d6c26913",
+   "keyed": 821,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "f13e9a73ad4c584c",
+   "head": "ef450b79e1",
+   "keyed": 821,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "fde08e7670c62827",
+   "head": "03419167d2",
+   "keyed": 821,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "729119b9b25c6779",
+   "head": "82f97570cd",
+   "keyed": 836,
+   "today": 0,
+   "next": 0,
+   "classes": {}
+  },
+  {
+   "worktree": "5e29d538141065c8",
+   "head": "5bd4c70856",
+   "keyed": 1926,
+   "today": 1843,
+   "next": 1854,
+   "classes": {
+    "vitest: no writer walk": {
+     "miss walked today walked next": 371,
+     "hit walked next": 3
+    },
+    "proven": {
+     "hit": 72,
+     "miss walked today walked next": 268
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 1186,
+     "hit walked next": 7
+    },
+    "node-test: no writer walk": {
+     "miss walked today walked next": 18,
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "7d97283681277b58",
+   "head": "5e42092d3b",
+   "keyed": 1926,
+   "today": 1843,
+   "next": 1854,
+   "classes": {
+    "vitest: no writer walk": {
+     "miss walked today walked next": 371,
+     "hit walked next": 3
+    },
+    "proven": {
+     "hit": 72,
+     "miss walked today walked next": 268
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 1186,
+     "hit walked next": 7
+    },
+    "node-test: no writer walk": {
+     "miss walked today walked next": 18,
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "c097bb38428782dd",
+   "head": "e34c931dc7",
+   "keyed": 2284,
+   "today": 930,
+   "next": 1016,
+   "classes": {
+    "proven": {
+     "hit": 1268,
+     "miss walked today walked next": 182
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 748,
+     "hit walked next": 63
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 21
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 2
+    }
+   }
+  },
+  {
+   "worktree": "3cfa70ac135efef5",
+   "head": "6c5e1485d2",
+   "keyed": 2151,
+   "today": 1226,
+   "next": 1267,
+   "classes": {
+    "proven": {
+     "hit": 884,
+     "miss walked today walked next": 377
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 20,
+     "miss walked today walked next": 1
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 848,
+     "hit walked next": 19
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 2
+    }
+   }
+  },
+  {
+   "worktree": "c9774b76c52ef9f6",
+   "head": "9fd5cb37b9",
+   "keyed": 2280,
+   "today": 1217,
+   "next": 1255,
+   "classes": {
+    "proven": {
+     "hit": 1025,
+     "miss walked today walked next": 414
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 803,
+     "hit walked next": 15
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 21
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 2
+    }
+   }
+  },
+  {
+   "worktree": "f1fd2577c2418edc",
+   "head": "70a21cf08b",
+   "keyed": 2282,
+   "today": 968,
+   "next": 1034,
+   "classes": {
+    "proven": {
+     "hit": 1248,
+     "miss walked today walked next": 198
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 769,
+     "hit walked next": 44
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 20,
+     "miss walked today walked next": 1
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 2
+    }
+   }
+  },
+  {
+   "worktree": "5a08630b5259132e",
+   "head": "9753685435",
+   "keyed": 2283,
+   "today": 959,
+   "next": 1026,
+   "classes": {
+    "proven": {
+     "hit": 1257,
+     "miss walked today walked next": 193
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 766,
+     "hit walked next": 44
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 21
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 2
+    }
+   }
+  },
+  {
+   "worktree": "897dda7e9aea3eb2",
+   "head": "0e9fec79d4",
+   "keyed": 2291,
+   "today": 154,
+   "next": 181,
+   "classes": {
+    "proven": {
+     "hit": 2110,
+     "miss walked today walked next": 131
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 10,
+     "miss walked today walked next": 23
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "e56f14cc4de7aa24",
+   "head": "0e9fec79d4",
+   "keyed": 2291,
+   "today": 154,
+   "next": 181,
+   "classes": {
+    "proven": {
+     "hit": 2110,
+     "miss walked today walked next": 131
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 10,
+     "miss walked today walked next": 23
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "ae7f987bc38191d3",
+   "head": "521cfc8ccf",
+   "keyed": 2285,
+   "today": 957,
+   "next": 1028,
+   "classes": {
+    "proven": {
+     "hit": 1257,
+     "miss walked today walked next": 194
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 762,
+     "hit walked next": 49
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 20,
+     "miss walked today walked next": 1
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 2
+    }
+   }
+  },
+  {
+   "worktree": "e1dcce2b7135cf19",
+   "head": "80f9fec700",
+   "keyed": 2291,
+   "today": 167,
+   "next": 196,
+   "classes": {
+    "proven": {
+     "hit": 2095,
+     "miss walked today walked next": 141
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 21
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 7,
+     "miss walked today walked next": 26
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "8227166812fa2533",
+   "head": "78e1fd5170",
+   "keyed": 2166,
+   "today": 950,
+   "next": 996,
+   "classes": {
+    "proven": {
+     "hit": 1170,
+     "miss walked today walked next": 193
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 20
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 757,
+     "hit walked next": 24
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 2
+    }
+   }
+  },
+  {
+   "worktree": "f73d20ce2fe48bd8",
+   "head": "3bbf606f00",
+   "keyed": 2288,
+   "today": 1076,
+   "next": 1122,
+   "classes": {
+    "proven": {
+     "hit": 1166,
+     "miss walked today walked next": 337
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 20
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 739,
+     "hit walked next": 24
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 2
+    }
+   }
+  },
+  {
+   "worktree": "a1abe75aa29fd5cf",
+   "head": "9715413410",
+   "keyed": 2291,
+   "today": 154,
+   "next": 181,
+   "classes": {
+    "proven": {
+     "hit": 2110,
+     "miss walked today walked next": 131
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 10,
+     "miss walked today walked next": 23
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "924f747e2a91f85e",
+   "head": "0c3172d902",
+   "keyed": 2167,
+   "today": 34,
+   "next": 82,
+   "classes": {
+    "proven": {
+     "hit": 2085,
+     "miss walked today walked next": 10
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 20
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 27,
+     "miss walked today walked next": 24
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "0afff3d00d00023e",
+   "head": "f91b09c47a",
+   "keyed": 2291,
+   "today": 155,
+   "next": 181,
+   "classes": {
+    "proven": {
+     "hit": 2110,
+     "miss walked today walked next": 131
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 9,
+     "miss walked today walked next": 24
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "9832b66eb75bc99d",
+   "head": "221933f3e9",
+   "keyed": 2291,
+   "today": 171,
+   "next": 183,
+   "classes": {
+    "proven": {
+     "hit": 2093,
+     "miss walked today walked next": 133,
+     "miss walked today": 15
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 10,
+     "miss walked today walked next": 23
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "14d4e178e3cd435d",
+   "head": "fdf441175b",
+   "keyed": 2291,
+   "today": 967,
+   "next": 185,
+   "classes": {
+    "proven": {
+     "hit": 1186,
+     "miss": 119,
+     "miss walked today walked next": 135,
+     "miss walked today": 801
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "miss walked today walked next": 30,
+     "hit walked next": 3
+    },
+    "vitest: no writer walk": {
+     "miss walked today walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "caa92caab2b922fc",
+   "head": "0e9fec79d4",
+   "keyed": 2292,
+   "today": 134,
+   "next": 163,
+   "classes": {
+    "proven": {
+     "hit": 2102,
+     "miss walked today walked next": 130,
+     "miss": 26,
+     "miss walked today": 1
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 20
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 9,
+     "miss walked today walked next": 3
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "c99c54134bb9f726",
+   "head": "0e9fec79d4",
+   "keyed": 2291,
+   "today": 154,
+   "next": 181,
+   "classes": {
+    "proven": {
+     "hit": 2110,
+     "miss walked today walked next": 131
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 10,
+     "miss walked today walked next": 23
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "4fdd50650bd21e31",
+   "head": "c77ecbd27e",
+   "keyed": 2292,
+   "today": 162,
+   "next": 189,
+   "classes": {
+    "proven": {
+     "hit": 2103,
+     "miss walked today walked next": 139
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 10,
+     "miss walked today walked next": 23
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "a46515a98110b16d",
+   "head": "7036d2864e",
+   "keyed": 2291,
+   "today": 155,
+   "next": 181,
+   "classes": {
+    "proven": {
+     "hit": 2106,
+     "miss walked today walked next": 131,
+     "miss walked today": 1,
+     "miss": 3
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 10,
+     "miss walked today walked next": 23
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "951814d987bba761",
+   "head": "0e9fec79d4",
+   "keyed": 2291,
+   "today": 154,
+   "next": 181,
+   "classes": {
+    "proven": {
+     "hit": 2110,
+     "miss walked today walked next": 131
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 10,
+     "miss walked today walked next": 23
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  },
+  {
+   "worktree": "329f276d6a789f77",
+   "head": "0e9fec79d4",
+   "keyed": 2291,
+   "today": 156,
+   "next": 182,
+   "classes": {
+    "proven": {
+     "hit": 2059,
+     "miss walked today walked next": 132,
+     "miss": 50
+    },
+    "node-test: no writer walk": {
+     "hit walked next": 16
+    },
+    "vitest: resolved target absent": {
+     "hit walked next": 9,
+     "miss walked today walked next": 24
+    },
+    "vitest: no writer walk": {
+     "hit walked next": 1
+    }
+   }
+  }
+ ]
+}
