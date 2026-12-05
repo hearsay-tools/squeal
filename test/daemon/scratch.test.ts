@@ -200,13 +200,24 @@ describe("prepareScratch and removeScratch (review wave 7.6, B1 and S1; wave 7.7
     expect(readdirSync(join(scratch.userDir, "tmp"))).toEqual([]);
   });
 
-  it("refuse a user directory that others can enter, and use a private directory of the daemon's own", async () => {
+  it("set a user directory of the user's own that others can enter back to 0700 and use it (#363)", () => {
     const scratch = scratchIn();
     mkdirSync(scratch.userDir);
     chmodSync(scratch.userDir, 0o755);
+    const prepared = prepareScratch(scratch);
+    expect(prepared.refusal).toBeNull();
+    expect(statSync(scratch.userDir).mode & 0o777).toBe(0o700);
+    expect(prepared.scratch.tempDir).toBe(scratch.tempDir);
+    removeScratch(prepared.scratch);
+  });
+
+  it("refuse a user directory that others can write in, and use a private directory of the daemon's own", async () => {
+    const scratch = scratchIn();
+    mkdirSync(scratch.userDir);
+    chmodSync(scratch.userDir, 0o777);
     const first = prepareScratch(scratch);
     expect(first.refusal).toMatch(
-      /^temp directory .*squeal-user has mode 755, not 700; refusing to use it; using .*squeal-user-0123456789abcdef-\w{6} instead$/,
+      /^temp directory .*squeal-user has mode 777, not 700; refusing to use it; using .*squeal-user-0123456789abcdef-\w{6} instead$/,
     );
     const fallback = first.scratch.tempDir;
     expect(fallback.startsWith(`${scratch.userDir}-0123456789abcdef-`)).toBe(true);
