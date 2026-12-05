@@ -135,6 +135,11 @@ export interface ProofSplit {
   readonly retry: readonly TestFileRef[];
   /** The unsyncable paths that tainted a file of `unsyncable`. */
   readonly ignored: readonly string[];
+  /**
+   * Row 026-107: the files of `unsyncable` that a path existing only on the
+   * remote taints; the others hold only git-ignored inputs that exist here.
+   */
+  readonly onlyThere: readonly TestFileRef[];
 }
 
 /**
@@ -163,8 +168,13 @@ export function splitProof(
   };
   const bad = new Set<string>();
   const ignored = new Set<string>();
+  const there = new Set(differing.remoteOnly);
+  const onlyThere = new Set<string>();
   for (const path of differing.unsyncable) {
-    for (const file of tainted(path)) bad.add(testFileId(file));
+    for (const file of tainted(path)) {
+      bad.add(testFileId(file));
+      if (there.has(path)) onlyThere.add(testFileId(file));
+    }
     ignored.add(path);
   }
   const retry = new Set<string>();
@@ -177,6 +187,7 @@ export function splitProof(
     unsyncable: of((id) => bad.has(id)),
     retry: of((id) => !bad.has(id) && retry.has(id)),
     ignored: [...ignored],
+    onlyThere: of((id) => onlyThere.has(id)),
   };
 }
 
@@ -188,6 +199,31 @@ export function shown(paths: readonly string[]): string {
 /** Why the remote refused files whose git-ignored inputs differ (D17: what to do follows from it). */
 export function ignoredReason(paths: readonly string[]): string {
   return `git-ignored input ${shown(paths)} exists locally and is not synced to remote`;
+}
+
+/**
+ * Row 026-107 (spec 026 D8.5): the status of a run that ran `count` files
+ * here because their git-ignored inputs `paths` are never synced.
+ */
+export function ignoredHereStatus(count: number, paths: readonly string[]): string {
+  return `ran ${count} files here whose git-ignored inputs are not synced to remote: ${shown(paths)}`;
+}
+
+/**
+ * Row 026-107 (spec 026 D8.5): under `remote.ignoredInputs: "refuse"`, the
+ * status of `count` refused files, their paths, what `whenLost` did with
+ * them (`then`), and when they stay not run, the four ways out.
+ */
+export function ignoredRefusedStatus(
+  count: number,
+  paths: readonly string[],
+  then: string,
+  notRun: boolean,
+): string {
+  const refused = `refused ${count} files whose git-ignored inputs are not synced to remote: ${shown(paths)}; ${then}`;
+  return notRun
+    ? `${refused}; to run them: delete those outputs, list the test files in remote.alwaysLocal, set remote.ignoredInputs to "here", or set whenLost to "local"`
+    : refused;
 }
 
 /**

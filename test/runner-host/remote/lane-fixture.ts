@@ -20,7 +20,7 @@ import type { RemoteTier, WhenLost } from "../../../src/core/runner-host/remote/
 import { createTreeHost } from "../../../src/core/runner-host/remote/tree-host.js";
 import type { RemoteRecord } from "../../../src/core/runner-host/remote/tree-wire.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
-import type { RequiredCommands } from "../../../src/core/types/policy.js";
+import type { RemoteIgnoredInputs, RequiredCommands } from "../../../src/core/types/policy.js";
 import type {
   RunnerAdapter,
   RunnerEnvironment,
@@ -74,6 +74,8 @@ export interface Setup {
   readonly needsRepository?: readonly string[];
   /** Row 021-40: the lane's `alwaysLocal` globs. */
   readonly alwaysLocal?: readonly string[];
+  /** Row 026-107 (spec 026 D8.5): the lane's `remote.ignoredInputs`; absent, the lane's default (`"here"`). */
+  readonly ignoredInputs?: RemoteIgnoredInputs;
   /** Spec 021 D19.1: each connect is refused with this text, as for a missing command. */
   readonly refusal?: string;
   /** Row 026-58: while it answers true, each connect fails, the host unreachable (not refused). */
@@ -127,6 +129,7 @@ export async function setup({
   before,
   needsRepository,
   alwaysLocal,
+  ignoredInputs,
   refusal,
   unreachable,
   connectError,
@@ -307,6 +310,7 @@ export async function setup({
     log: (text) => logs.push(text),
     ...(needsRepository === undefined ? {} : { needsRepository: () => needsRepository }),
     ...(alwaysLocal === undefined ? {} : { alwaysLocal: () => alwaysLocal }),
+    ...ignoredOption(ignoredInputs),
     repository: (text) => repository.push(text),
     ...commandOptions(requiredCommands),
     commands: (text) => commandLines.push(text),
@@ -363,6 +367,11 @@ function given<T extends object>(options: T): Partial<T> {
   return Object.fromEntries(
     Object.entries(options).filter(([, value]) => value !== undefined),
   ) as Partial<T>;
+}
+
+/** Row 026-107: the lane's `ignoredInputs`, when the setup names it. */
+function ignoredOption(ignoredInputs: RemoteIgnoredInputs | undefined) {
+  return ignoredInputs === undefined ? {} : { ignoredInputs: () => ignoredInputs };
 }
 
 /** Row 026-36: the lane's `requiredCommands`, when the setup names them; a getter is the live policy. */
