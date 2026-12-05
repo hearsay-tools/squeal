@@ -3,6 +3,7 @@ import type { CheckKey, EnvironmentHash } from "../types/keys.js";
 import type { Store } from "../types/store.js";
 import type { Connection, Row } from "./connection.js";
 import { connectionOf } from "./store.js";
+import { hasIdentities, IDENTITY_TABLE, identityImports } from "./transfer-identities.js";
 
 /*
  * Spec 018 D3 step 1 and D5: what each `squeal import` added, so status can
@@ -17,8 +18,11 @@ import { connectionOf } from "./store.js";
  *   worktree stored its results at (the exported key, or its re-key, D11),
  *   the environment hash, and one hash each of the closure list and
  *   observed entries that key was computed from (D5's reasons). Every
- *   release since 0.1.431 reads it so; a refused re-key never replaces
- *   another worktree's (row 018-79 repair R1, review 0.1.754 B1).
+ *   release since 0.1.431 reads it so. A row, once written, never changes:
+ *   a key the import's own row does not hold goes under another identity
+ *   of the import, with its own `imports` and `import_files` rows
+ *   (`transfer-identities.ts`; row 018-79 repairs R1 and R3, reviews
+ *   0.1.754 and 0.1.754-r2 B1).
  *
  * Row 018-79: each worktree's re-key is its own (`import_rekeys`,
  * `transfer-rekeys.ts`), and the export's own key, environment and lists go
@@ -144,9 +148,13 @@ function hasExported(conn: Connection): boolean {
   );
 }
 
-/** Makes each absent `IMPORT_TABLES` table and `EXPORTED_TABLE`; inside the importer's transaction. */
+/**
+ * Makes each absent `IMPORT_TABLES` table, `EXPORTED_TABLE` and
+ * `IDENTITY_TABLE`; inside the importer's transaction.
+ */
 export function ensureImportTables(conn: Connection): void {
   if (!hasExported(conn)) conn.db.exec(EXPORTED_TABLE);
+  if (!hasIdentities(conn)) conn.db.exec(IDENTITY_TABLE);
   if (hasTables(conn)) return;
   for (const [name, sql] of Object.entries(IMPORT_TABLES)) {
     if (conn.get("SELECT 1 AS found FROM sqlite_master WHERE name = ?", name) === null) {
@@ -186,6 +194,28 @@ export function listImports(store: Store): ImportRecord[] {
 }
 
 /**
+ * Every import as this release reads it, newest first: `listImports` less
+ * the further identities of an import (row 018-79 R3,
+ * `transfer-identities.ts`), which earlier releases list as imports.
+ */
+export function exportImports(store: Store): ImportRecord[] {
+  const conn = readable(store);
+  if (conn === null) return [];
+  const identities = identityImports(conn);
+  return listImports(store).filter((i) => !identities.has(i.id));
+}
+
+/**
+ * By identity, the import it belongs to (`exportImports`); an import's own
+ * id maps to itself only by its absence.
+ */
+export function importOfIdentity(store: Store): (id: string) => string {
+  const conn = readable(store);
+  const identities = conn === null ? new Map<string, string>() : identityImports(conn);
+  return (id) => identities.get(id) ?? id;
+}
+
+/**
  * Spec 018 D4: each import's source label by id, read at the first ask, for
  * naming imported results; `null` for an import the store holds no row of.
  */
@@ -207,6 +237,22 @@ export function importFiles(store: Store, importId: string): ImportFileRecord[] 
   if (conn === null) return [];
   return conn
     .all("SELECT * FROM import_files WHERE import_id = ? ORDER BY project, path", importId)
+    .map(toImportFile);
+}
+
+/**
+ * Row 018-79 repair R3: the test files `importId`'s further identities hold,
+ * each at the key a worktree's re-key put its results under that identity.
+ */
+export function identityFiles(store: Store, importId: string): ImportFileRecord[] {
+  const conn = readable(store);
+  if (conn === null || !hasIdentities(conn)) return [];
+  return conn
+    .all(
+      `SELECT f.* FROM import_files f JOIN import_identities i ON i.id = f.import_id
+       WHERE i.import_id = ? ORDER BY i.slot, f.project, f.path`,
+      importId,
+    )
     .map(toImportFile);
 }
 

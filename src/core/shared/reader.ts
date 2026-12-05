@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { squealVersion } from "../daemon/version.js";
 import { KEY_FORMAT_VERSION } from "../keys/key-format.js";
-import { listImports, sourceLabel } from "../store/imports.js";
+import { exportImports, sourceLabel } from "../store/imports.js";
 import { decodeBundle, type ResultsBundle } from "../store/transfer-bundle.js";
 import {
   ImportStopped,
@@ -280,7 +280,7 @@ class Reader implements SharedReader {
    */
   async #fromCandidates(look: Look, upstream: Upstream): Promise<void> {
     const candidates = await this.#live((signal) => firstParents(this.o.root, look.start, signal));
-    const imports = listImports(this.o.store);
+    const imports = exportImports(this.o.store);
     const commits = new Set(imports.map((i) => i.header.commit));
     const nearestHeld = candidates.findIndex((c) => commits.has(c));
     const reach = nearestHeld === -1 ? candidates.length : nearestHeld;
