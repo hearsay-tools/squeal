@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.757";
+  if (true) return "0.1.758";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -6593,13 +6593,20 @@ function normalizeRuntimePath(given3) {
     throw new Error(`invalid exact runtime file: ${given3}`);
   return parts3.filter((part2) => part2 !== "" && part2 !== ".").join("/");
 }
-function regularFileReason(path) {
+function entryReason(path) {
   const entry4 = lstatSync2(path, { throwIfNoEntry: false });
   if (entry4 === void 0) return "missing";
-  return entry4.isFile() ? void 0 : "not a regular file";
+  if (entry4.isFile()) return void 0;
+  if (entry4.isDirectory()) return "directory";
+  if (entry4.isSymbolicLink() && statSync3(path, { throwIfNoEntry: false })?.isDirectory())
+    return "directory";
+  return "not a regular file";
 }
-function runtimeIdentity(paths) {
-  return paths.length === 0 ? "" : JSON.stringify(["squeal-runtime-files/1", paths]);
+function runtimeIdentity(paths, missing2 = []) {
+  if (paths.length === 0) return "";
+  return JSON.stringify(
+    missing2.length === 0 ? ["squeal-runtime-files/1", paths] : ["squeal-runtime-files/1", paths, { missing: missing2 }]
+  );
 }
 var RuntimeFiles;
 var init_runtime_files = __esm({
@@ -6634,11 +6641,23 @@ var init_runtime_files = __esm({
           )
         ].sort();
       }
-      classify(ref3, protectedReason, verified = true, regularOnly = false) {
+      /**
+       * `ref`'s selected runtime files, each applied or a conflict. Each must be
+       * a regular file at its own path (`entryReason`): for a `tentative` key
+       * (spec 026 D28.3 as amended 2026-12-03) and while `verified` is false
+       * (row 018-82), whatever it is not is the conflict's reason, so a record
+       * names a missing path whatever else it says. A verified walk keeps
+       * today's rule, a directory a conflict and any other entry applied, and
+       * lists a missing applied path in `missing`, which its key names (row
+       * 026-106, `runtimeIdentity`).
+       */
+      classify(ref3, protectedReason, verified = true, tentative = false) {
         const paths = [];
+        const missing2 = [];
         const conflicts = [];
         for (const path of this.selected(ref3)) {
           let reason3 = protectedReason(path);
+          let absent4 = false;
           if (path === ref3.path) reason3 = "test file";
           else if (path === "squeal.config.json") reason3 = "policy file";
           else if (path.split("/").at(-1) === "package.json") reason3 = "package manifest";
@@ -6646,18 +6665,22 @@ var init_runtime_files = __esm({
             reason3 = "declared input";
           else {
             try {
-              if (statSync3(join8(this.root, path), { throwIfNoEntry: false })?.isDirectory())
-                reason3 = "directory";
-              else if (regularOnly) reason3 = regularFileReason(join8(this.root, path)) ?? reason3;
+              const entry4 = entryReason(join8(this.root, path));
+              if (entry4 === "directory" || (tentative || !verified) && entry4 !== void 0)
+                reason3 = entry4;
+              else absent4 = entry4 === "missing";
             } catch {
               reason3 = "path cannot be inspected";
             }
           }
           if (!verified) reason3 ??= "runner closure is unverified";
           if (reason3) conflicts.push({ path, reason: reason3 });
-          else paths.push(path);
+          else {
+            paths.push(path);
+            if (absent4) missing2.push(path);
+          }
         }
-        return { paths, conflicts, verified };
+        return { paths, conflicts, verified, ...missing2.length === 0 ? {} : { missing: missing2 } };
       }
       effective(raw, applied) {
         const excluded = new Set(applied.paths);
@@ -11737,12 +11760,13 @@ var init_ledger = __esm({
       rereadFormats(refs2) {
         for (const ref3 of refs2) this.#readAsOne.delete(testFileId(ref3));
       }
-      /** `testFileId`s of the test files `changed` edited or added, or whose closure it touches. */
+      /** `testFileId`s of the test files `changed` edited or added, or whose closure or runtime files it touches. */
       recentOf(changed2, direct2) {
         const ids = new Set(direct2);
         if (changed2.size === 0) return ids;
         for (const ref3 of this.context.keys.index.reverse.referencing(changed2))
           ids.add(testFileId(ref3));
+        for (const ref3 of this.context.keys.runtimeReaders(changed2)) ids.add(testFileId(ref3));
         for (const file of this.files.values()) if (changed2.has(file.ref.path)) ids.add(file.id);
         return ids;
       }
@@ -44257,6 +44281,12 @@ function kept4(runner) {
   const { imports: _, ...rest2 } = runner;
   return rest2;
 }
+function missingOf(application) {
+  return (application.missing ?? []).join("\0");
+}
+function identityOf2(application) {
+  return runtimeIdentity(application.paths, application.missing);
+}
 var PROVISIONAL_ENVIRONMENT, WorktreeKeys;
 var init_keying = __esm({
   "src/core/scheduler/keying.ts"() {
@@ -44415,6 +44445,13 @@ var init_keying = __esm({
        * until a runner's closure or a public `setClosure` replaces it.
        */
       #tentative = /* @__PURE__ */ new Map();
+      /**
+       * Row 026-106: the runtime files each verified reader was last assembled
+       * with missing (`RuntimeFileApplication.missing`), joined, by
+       * `testFileId`. `rejudgeTentative` assembles a verified reader again only
+       * when they change.
+       */
+      #missing = /* @__PURE__ */ new Map();
       #staged = /* @__PURE__ */ new Set();
       /** Stored observed paths closure assembly cannot take (row 011-310, issue #166). */
       #refused;
@@ -44753,16 +44790,38 @@ var init_keying = __esm({
        * assembled again, and its pin gives the same key or none. A bytes-only
        * edit keeps the key; a deletion or a directory there leaves the file
        * unkeyed, and the file back in place takes the pinned key again.
+       *
+       * Row 026-106: a verified reader's key names its missing runtime files,
+       * so one whose runtime file went missing or came back is assembled
+       * again; a bytes-only edit assembles nothing.
        */
       rejudgeTentative(paths) {
-        if (this.#tentative.size === 0 || paths.length === 0) return [];
+        return this.#runtimeReaders(paths).flatMap(([id, runner]) => {
+          const pin2 = this.#tentative.get(id);
+          const verified = !this.#saved.has(id);
+          if (!verified && (pin2 === void 0 || pin2 === null)) return [];
+          if (verified && missingOf(this.runtimeApplication(runner.testFile)) === this.#missing.get(id))
+            return [];
+          return this.#again(runner);
+        });
+      }
+      /**
+       * Row 026-106: the test files with a selected runtime file at, under or
+       * above one of `paths`. A runtime file is in no closure, so the reverse
+       * index names none of its readers; an edit of one reaches them here
+       * (`Ledger.recentOf`), so the edit that woke a dormant remote runs a
+       * reader its missing file keyed apart, as an edit reaches any miss.
+       */
+      runtimeReaders(paths) {
+        return this.#runtimeReaders([...paths]).map(([, runner]) => runner.testFile);
+      }
+      #runtimeReaders(paths) {
         const touches2 = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
-        return [...this.#tentative].flatMap(([id, pin2]) => {
-          const runner = this.#runnerClosures.get(id);
-          if (pin2 === null || runner === void 0) return [];
+        const candidates2 = this.#runtime.candidates();
+        if (!paths.some((path) => candidates2.some((runtime) => touches2(path, runtime)))) return [];
+        return [...this.#runnerClosures].filter(([, runner]) => {
           const selected2 = this.#runtime.selected(runner.testFile);
-          const hit = paths.some((path) => selected2.some((runtime) => touches2(path, runtime)));
-          return hit ? this.#again(runner) : [];
+          return paths.some((path) => selected2.some((runtime) => touches2(path, runtime)));
         });
       }
       #assemble(runner, saved) {
@@ -44782,7 +44841,10 @@ var init_keying = __esm({
         this.#globs.see(project, base.globs ?? [], (d) => this.#listings.below(d));
         const globbed = this.#globs.of(project, base.paths);
         const pin2 = this.#tentative.get(id);
-        const tentative = pin2 !== void 0 && this.runtimeApplication(base.testFile).conflicts.length === 0;
+        const application = this.runtimeApplication(base.testFile);
+        const tentative = pin2 !== void 0 && application.conflicts.length === 0;
+        if (saved) this.#missing.delete(id);
+        else this.#missing.set(id, missingOf(application));
         const before5 = this.index.closure(base.testFile)?.paths;
         const assembled = assembleClosure(base, this.#declared.for(base.testFile.path), [
           ...observed3,
@@ -44791,7 +44853,7 @@ var init_keying = __esm({
         const update = this.index.setClosure(
           assembled,
           this.#dependencySegment(base),
-          this.#runtimeSegment(base.testFile, raw),
+          this.#runtimeSegment(base.testFile, raw, application),
           !saved || !this.runtimeSelected(base.testFile) || tentative,
           pin2 ?? void 0
         );
@@ -44806,8 +44868,8 @@ var init_keying = __esm({
         return this.observes(ref3.project) ? this.#observed.of(ref3) : [];
       }
       /** `ref`'s runtime segment of its key, with the observed paths `raw` refused (row 011-310). */
-      #runtimeSegment(ref3, raw) {
-        return this.#refused.keyed(ref3, raw, runtimeIdentity(this.runtimeApplication(ref3).paths));
+      #runtimeSegment(ref3, raw, application = this.runtimeApplication(ref3)) {
+        return this.#refused.keyed(ref3, raw, identityOf2(application));
       }
       /** The runner's closure of `testFile` as this worktree keeps it (D21.1); undefined before one. */
       keptClosure(testFile) {
@@ -44938,7 +45000,8 @@ var init_keying = __esm({
        * `ref`'s runtime files classified. A tentative key (row 026-101) is
        * classified as a verified walk would be, over its stored paths, and
        * still reads `verified: false`: no runner confirmed its closure. A
-       * missing runtime file conflicts with a tentative key only.
+       * runtime file that is not a regular file conflicts whatever the key
+       * state (rows 018-82, 026-106), and its reader has no key.
        */
       runtimeApplication(ref3) {
         const id = testFileId(ref3);
@@ -44957,7 +45020,6 @@ var init_keying = __esm({
             return void 0;
           },
           runner !== void 0 && (!this.#saved.has(id) || tentative) && this.#environments.has(ref3.project),
-          // D28.3 as amended 2026-12-03: a tentative key needs each runtime file a regular file.
           tentative
         );
         return tentative ? { ...application, verified: false } : application;
@@ -44974,7 +45036,7 @@ var init_keying = __esm({
         return this.#runtime.effective(kept6, this.runtimeApplication(ref3));
       }
       runtimeIdentity(ref3) {
-        return runtimeIdentity(this.runtimeApplication(ref3).paths);
+        return identityOf2(this.runtimeApplication(ref3));
       }
       /** Called in the ledger transaction that publishes the matching worktree keys. */
       writeRuntimeApplications(refs2) {
@@ -45095,6 +45157,7 @@ var init_keying = __esm({
       }
       removeTestFile(ref3) {
         this.#tentative.delete(testFileId(ref3));
+        this.#missing.delete(testFileId(ref3));
         if (this.#runnerClosures.delete(testFileId(ref3))) this.#rejudge(this.#inherited);
         this.index.removeTestFile(ref3);
       }
@@ -103820,19 +103883,31 @@ function runtimeFilesStatus(store, worktreeId, root) {
 }
 function runtimeFilesLines(status4) {
   if (status4 === void 0) return [];
+  const prefix = status4.pending ? "Last applied runtime file" : "Runtime file";
+  const groups3 = /* @__PURE__ */ new Map();
+  const add3 = (head2, testFile) => {
+    const files6 = groups3.get(head2) ?? /* @__PURE__ */ new Map();
+    files6.set(testFileId(testFile), testFile);
+    groups3.set(head2, files6);
+  };
+  for (const reader of status4.readers) {
+    for (const path of reader.paths)
+      add3(`${prefix}: ${path} (observed bytes excluded by policy)`, reader.testFile);
+    for (const conflict of reader.conflicts)
+      add3(`Runtime file conflict: ${conflict.path} (${conflict.reason})`, reader.testFile);
+  }
   return [
     ...status4.pending ? ["Runtime files: pending policy; classification is unverified"] : [],
-    ...status4.readers.flatMap((reader) => [
-      ...reader.paths.map(
-        (path) => `${status4.pending ? "Last applied runtime file" : "Runtime file"}: ${path} (observed bytes excluded by policy) [${reader.testFile.project}:${reader.testFile.path}]`
-      ),
-      ...reader.conflicts.map(
-        (conflict) => `Runtime file conflict: ${conflict.path} (${conflict.reason}) [${reader.testFile.project}:${reader.testFile.path}]`
-      )
-    ]),
+    ...[...groups3].map(([head2, files6]) => `${head2}${readersSuffix([...files6.values()])}`),
     ...status4.notes,
     "Cached test results do not prove a runtime server is alive."
   ];
+}
+function readersSuffix(files6) {
+  const [only2] = files6;
+  if (files6.length === 1 && only2 !== void 0) return ` [${only2.project}:${only2.path}]`;
+  const projects2 = [...new Set(files6.map((file) => file.project))].filter((p) => p !== "").sort();
+  return ` for ${files6.length} test files${projects2.length > 0 ? ` [${projects2.join(", ")}]` : ""}`;
 }
 
 // src/core/status/stopping.ts
@@ -114715,13 +114790,13 @@ function markUnseen(entries3, unseen) {
     return {
       ...rest2,
       state: "unseen-edit",
-      reason: entryReason(entry4, first2),
+      reason: entryReason2(entry4, first2),
       since: first2.since,
       edited: edits.map((edit) => edit.path)
     };
   });
 }
-function entryReason(file, edit) {
+function entryReason2(file, edit) {
   if (edit.path === file.path) return unseenReason(edit);
   return `${edit.uncertain === true ? "may read" : "reads"} ${edit.path}, ${unseenReason(edit)}`;
 }
@@ -129626,12 +129701,12 @@ function commitFolderName(commit, fingerprint) {
 }
 function commitIdentity(tree) {
   try {
-    return identityOf2(tree);
+    return identityOf3(tree);
   } catch {
     return null;
   }
 }
-function identityOf2(given3) {
+function identityOf3(given3) {
   if (basename25(given3) !== "tree" || lstatOrNull(given3)?.isDirectory() !== true) return null;
   const tree = realpathSync23(given3);
   const folder = dirname61(tree);
