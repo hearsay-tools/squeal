@@ -18,6 +18,7 @@ import { keptCacheCli } from "../harness/shared/version-copies.js";
 import { askDaemon, CLI_SOCKET_TIMEOUT_MS, daemonSocket, worktreeRoot } from "./daemon-access.js";
 import { endCommandHolds } from "./hold.js";
 import type { CliIo } from "./main.js";
+import { olderLateText } from "./start-older.js";
 import { served, spawnedFailed } from "./start-ready.js";
 import { statusCommand } from "./status-command.js";
 import { lockFreed, STOP_BOUNDS, type StopBounds } from "./stop.js";
@@ -90,8 +91,11 @@ export async function startCommand(
     if (failed !== null) return failed;
   }
   const status = readStatus(root, { now });
-  io.stdout(`Squeal daemon ${startedWord(result, status)} for ${root}\n\n`);
-  io.stdout(formatStatus(status, now(), statusCommand(io.env ?? process.env)));
+  const command = statusCommand(io.env ?? process.env);
+  // Row 026-108 S5: an older daemon whose heartbeat is late is named, with the command that replaces it.
+  const older = result === "alive" ? olderLateText(root, status, command) : "";
+  io.stdout(`Squeal daemon ${startedWord(result, status)} for ${root}${older}\n\n`);
+  io.stdout(formatStatus(status, now(), command));
   return 0;
 }
 
