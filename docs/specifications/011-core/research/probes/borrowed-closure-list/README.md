@@ -16,3 +16,5 @@ STORE=~/projects/cezar/.git/squeal/store.sqlite REPO=~/projects/cezar node docs/
 ```
 
 `result.txt` is the committed run's output (8 of 8 passed, 9.5 s, load 1.2 on 16 CPUs). `evidence.jsonl` and `evidence-dormant.jsonl` hold what each case recorded in that run; a later run appends.
+
+Since row 011-487 landed (0.1.757), these probes hold the expectations of the code before the fix; the cases live on as `test/scheduler/borrowed-list*.test.ts`, which assert the fixed behaviour.
