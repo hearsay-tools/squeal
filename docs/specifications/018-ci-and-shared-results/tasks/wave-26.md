@@ -17,3 +17,32 @@ Evidence rules: Squawk's store (`~/projects/cezar/.git/squeal/store.sqlite`) rea
 Done when: the findings file answers the five questions, each finding tagged (`verified by experiment`, `read in source code`, `inferred`) at a named commit, with the per-candidate counts over the 930 files, and is committed on your branch.
 
 Use /researcher.
+
+## 018-79 slice: each worktree re-keys an import over its own list, and again when that list changes
+
+Shape: slice. The human chose option A of `research/import-shared-closure.md` (2026-12-05). Read spec 018 D3, D5, D11 and D14 as amended 2026-12-05, `status.md`'s 2026-12-05 line, the findings file (Q1 to Q5, above all "Design sketch" and the tests), `reviews/wave-5.md` B1. Outcome: a worktree at an export's commit reads every file current from the import that its own list proves, whichever worktree imported first or walked the file last.
+
+1. `Rekeying` gains the list the re-keying worktree keys a file by. The daemon passes its index's list (`keys.index.closure(ref)`). `squeal import` with no daemon of this worktree passes the stored row with this worktree's declared inputs at the export's commit and the shared observed entries. `rekeyFiles` stops reading `store.testFiles` for the list; `proven` and `holdsEvery` (B1) stay as they are.
+2. Each worktree's re-key is its own: record per worktree the key each imported file re-keyed to, or the reason it did not (list lacks an exported input, key unproven, environment). `servesHere` (`src/core/shared/served.ts`) stops treating another worktree's re-key as serving this one; the fetched results stay shared, results copied only to keys no row holds.
+3. Keep the export beside its import (in the Squeal directory, pruned with the import). While a worktree holds an import of its start point, a change of an imported file's list (a walk, a dormant wake, refinement) re-keys that file from the kept export, outside the hook path. Remove 018-70's second import (`reader.ts` `#take`, `look-again.ts` `closuresStored`); keep its tests' meaning (a file whose closure gained a path reads current after refinement).
+4. Status (`reasonOf`, `src/core/status/imports.ts`): a file whose environment D10 finds equal and whose re-key was refused for this worktree's list reads "closure list differs"; a blocking environment still reads "environment differs" with the difference named.
+
+Starting seam: `src/core/store/transfer-rekey.ts`; first edit: add the list to `Rekeying` and make the two-worktree test below fail for the right reason.
+
+Owns: `src/core/store/transfer-*.ts`, `src/core/shared/`, `src/core/status/imports.ts`, `src/core/status/import-lines.ts`, `src/cli/import.ts`, the scheduler hook that reports a changed list, the store table or meta rows the per-worktree record needs, and their tests. Leave `docs/`, `package.json`, `plugins/*/dist` and key format files alone; no `KEY_FORMAT_VERSION` raise.
+
+Done when, each new test failing at the branch base where it says so:
+- Two worktrees on one store; B's branch deletes a file matched by declared inputs and stores its list; A at the export commit imports, and the file reads current in A (fails today).
+- B imports first (equal environments, same start point); A still reads the file current (fails today).
+- B1 kept: A's own list lacks an input the export read; the file stays at CI's key and status reads "closure list differs".
+- After the import A walks the file and its list gains an exported path; the file re-keys and reads current with no second fetch (018-70's race; 018-74's case).
+- `squeal import` with no daemon, stored row lacking a declared input; a daemon started afterwards reads the file current.
+- Status: a D10-equal environment with a refused list reads "closure list differs"; a blocking environment still reads "environment differs" with its difference.
+- Concurrency: two worktrees import one export at once, and a walk lands between a re-key's list read and its write; each worktree ends at its own key.
+- `test/keys/key-format.test.ts` passes; if the row adds store calls on a hook path, `test/harness/work-per-call.test.ts` passes.
+- Lint and typecheck pass; `squeal status --wait 60000 <changed paths>` read before finishing; any direct vitest run under `timeout 600`; no full suite; no `pnpm run build` in the worker tree.
+- Benchmark (coordinator, after integration): `@ff` paired with 0.1.753.
+
+Final message: commits, the tests that prove each point, decisions the spec did not settle (record per worktree or per list hash, where the export is kept), type and schema changes.
+
+Use /worker.
