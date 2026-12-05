@@ -1,11 +1,15 @@
-import { posix } from "node:path";
+import { existsSync } from "node:fs";
+import { join, posix } from "node:path";
+import { inflateRawSync } from "node:zlib";
 import { gitEntryByKind, listedDirectory } from "../keys/observed.js";
+import { testFileId } from "../keys/reverse-index.js";
 import { hasImportGraphTables } from "../store/import-edges.js";
 import { connectionOf } from "../store/store.js";
-import type { RelativePath } from "../types/common.js";
+import type { RelativePath, WorktreeId } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { SchedulerContext } from "./context.js";
 import { storeClosures } from "./revision.js";
+import type { WalkEntry } from "./stored-affected.js";
 
 /*
  * Row 023-46 (`tasks/023-46-notes.md`): which misses of a start need no
@@ -17,21 +21,13 @@ import { storeClosures } from "./revision.js";
  * (B1) and `closureTrust` reads closures by.
  *
  * Review wave-23-third B2: an equal key proves the list's present paths, not
- * its absent ones. The list the start keyed from may be another worktree's,
- * where an import resolved to a file that is absent here (`src/foo.js`); it
- * then lacks the candidates this worktree's walk probes (`src/foo.ts`), and
- * a walk row at that key belongs to a different closure. So a stored walk
- * proves a miss only when the list holds no unresolved import here
- * (`unresolvedHere`): no listed path hashes `null` in this worktree's hash
- * source, the same test that drops a path from the key, except the test
- * file's default snapshot path. That is complete for what the key leaves
- * out. Every other listed path, listing paths included (an absent directory
- * lists as `ABSENT_LISTING`, never `null`), is in the key with its bytes.
- * The default snapshot path is a function of the test path alone, which the
- * key holds, so every walk at the key lists it alike. Any other absent path
- * forces a walk: a resolution candidate, a resolved target another worktree
- * had, an absent manifest, input or observed read, and a snapshot path a
- * `resolveSnapshotPath` moved. Those cost a walk, never a wrong closure.
+ * its absent ones; a path absent here (`hashOf` `null`, the test that drops
+ * it from the key) is not in the key. Row 023-46 then walked a miss whose
+ * list named any absent path; row 011-487 replaces that with the one rule
+ * below (`unprovenBy`), which a hit obeys too. The default snapshot path is a
+ * function of the test path alone, which the key holds, so every walk at the
+ * key lists it alike; it is never counted absent. Listing paths are never
+ * absent (an absent directory lists as `ABSENT_LISTING`, never `null`).
  */
 
 /** Whether the store holds a walk of a test file at a key; `false` throughout without the walk tables. */
@@ -56,46 +52,156 @@ export function storedWalks(context: Pick<SchedulerContext, "store">): WalkedAt 
     ) !== null;
 }
 
-/** Whether a test file's list holds a path absent here other than its snapshot file. */
-export type Unresolved = (ref: TestFileRef, list: readonly RelativePath[]) => boolean;
+/*
+ * Row 011-487 (spec 011 C3, amended 2026-12-05; `research/borrowed-closure-list.md`,
+ * option d): one rule proves a stored list here, for a start's lookup hit and
+ * its miss alike. The shared `test_files` row is whichever worktree walked
+ * last, and an equal key proves the bytes of the paths present here, never
+ * which file an import resolves to: another branch's list can name a target
+ * its walk resolved (`src/x.js`) that is absent here, where the import
+ * resolves elsewhere (`src/x.ts`), and the key over it then equals one stored
+ * while the target was absent (a false pass held). So a list is proven only
+ * when every path the writing walk resolved an import to (each walked file
+ * and each static or dynamic target, `WalkEntry`) exists here. A listed path
+ * no walk resolved, a resolution candidate, may be absent: it enters no key,
+ * and the writer's resolution failed there too. A list naming no absent path
+ * is proven without reading a walk, since every resolved target is listed.
+ * The writing walk is the one stored at the writer's key (`test_files.updated_by`,
+ * its `test_file_keys` row), as `closureTrust` finds a writer; none found
+ * (a runner that stores no walk, an import-written list, a writer's key that
+ * moved without a walk) is `NO_WRITER_WALK`.
+ */
+
+/** Why a stored list is not proven here; the one place a later row narrows. */
+export type Unproven =
+  /** The writing walk resolved an import to a path absent here. */
+  | "resolved-target-absent"
+  /** The list names a path absent here and the walk that wrote it is not stored. */
+  | typeof NO_WRITER_WALK;
+
+/** A list that names an absent path, with no writing walk stored to prove it. */
+export const NO_WRITER_WALK = "no-writer-walk";
+
+/** What the rule reads of one stored list here. */
+export interface ListFacts {
+  /** Whether `path` has no file here and is no listing path. */
+  absent(path: RelativePath): boolean;
+  /** The walk that wrote the list; `undefined` when none is stored. */
+  writerWalk(): readonly WalkEntry[] | undefined;
+}
 
 /** Vitest's default snapshot path of a test file: `<dir>/__snapshots__/<name>.snap`. */
 function defaultSnapshotPath(path: RelativePath): RelativePath {
   return posix.join(posix.dirname(path), "__snapshots__", `${posix.basename(path)}.snap`);
 }
 
-/** This worktree's unresolved lists, read from the hash source its key index keys with (`WorktreeKeys`). */
-export function unresolvedHere(context: Pick<SchedulerContext, "root" | "keys">): Unresolved {
+/** The rule over one list: `null` when proven here, else why not. */
+export function unprovenBy(
+  ref: TestFileRef,
+  list: readonly RelativePath[],
+  facts: ListFacts,
+): Unproven | null {
+  const snapshot = defaultSnapshotPath(ref.path);
+  const absent = (path: RelativePath) => path !== snapshot && facts.absent(path);
+  if (!list.some(absent)) return null;
+  const walk = facts.writerWalk();
+  if (walk === undefined) return NO_WRITER_WALK;
+  for (const [path, statics, dynamics] of walk) {
+    if (absent(path) || statics.some(absent) || dynamics.some(absent)) {
+      return "resolved-target-absent";
+    }
+  }
+  return null;
+}
+
+/** Whether a stored list, written by `writer`, is proven here (`unprovenBy`). */
+export type ListTrust = (
+  ref: TestFileRef,
+  list: readonly RelativePath[],
+  writer: WorktreeId | undefined,
+) => Unproven | null;
+
+/**
+ * The rule as a start asks it, for a lookup hit (`baseline`, `dormantLookup`)
+ * and a miss (`unprovenWalks`). A path the stat cache has not hashed is
+ * looked up on disk, so a list checked before its key is assembled reads the
+ * same absences the key would leave out. Each writer's keys are read once.
+ */
+export function listTrust(context: Pick<SchedulerContext, "root" | "keys" | "store">): ListTrust {
   const hashOf = gitEntryByKind(context.root, (path) => context.keys.cache.hashOf(path));
-  const absent = (path: RelativePath) => listedDirectory(path) === null && hashOf(path) === null;
-  return (ref, list) => {
-    const snapshot = defaultSnapshotPath(ref.path);
-    return list.some((path) => path !== snapshot && absent(path));
+  const absent = (path: RelativePath) => {
+    if (listedDirectory(path) !== null) return false;
+    const hash = hashOf(path);
+    if (hash !== undefined) return hash === null;
+    return !existsSync(join(context.root, path));
+  };
+  const read = walkReader(context);
+  const keysOf = new Map<WorktreeId, ReadonlyMap<string, CheckKey | null>>();
+  const writerKey = (writer: WorktreeId, ref: TestFileRef): CheckKey | null => {
+    let byFile = keysOf.get(writer);
+    if (byFile === undefined) {
+      const rows = context.store.testFileKeys.list(writer);
+      byFile = new Map(rows.map((row) => [testFileId(row.testFile), row.key]));
+      keysOf.set(writer, byFile);
+    }
+    return byFile.get(testFileId(ref)) ?? null;
+  };
+  return (ref, list, writer) =>
+    unprovenBy(ref, list, {
+      absent,
+      writerWalk: () => {
+        if (writer === undefined) return undefined;
+        const key = writerKey(writer, ref);
+        return key === null ? undefined : read(ref, key);
+      },
+    });
+}
+
+/** The store's walks, decoded; `undefined` throughout without the walk tables. */
+function walkReader(
+  context: Pick<SchedulerContext, "store">,
+): (ref: TestFileRef, key: CheckKey) => readonly WalkEntry[] | undefined {
+  let conn: ReturnType<typeof connectionOf>;
+  try {
+    conn = connectionOf(context.store);
+  } catch {
+    return () => undefined;
+  }
+  if (!hasImportGraphTables(conn)) return () => undefined;
+  return (ref, key) => {
+    const row = conn.get(
+      "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
+      ref.project,
+      ref.path,
+      key,
+    );
+    if (row === null || !(row.imports instanceof Uint8Array)) return undefined;
+    return JSON.parse(inflateRawSync(row.imports).toString("utf8")) as WalkEntry[];
   };
 }
 
 /**
  * `files` split by whether the store proves their key's walk; a file with no
- * key, no closure list or an unresolved path in that list is never proven.
+ * key, no closure list or a list the rule does not prove is never proven.
  */
 export function provenWalks<F extends { readonly ref: TestFileRef; readonly key: CheckKey | null }>(
   files: readonly F[],
   walkedAt: WalkedAt,
   listOf: (ref: TestFileRef) => readonly RelativePath[] | undefined,
-  unresolved: Unresolved,
+  unproven: (ref: TestFileRef, list: readonly RelativePath[]) => Unproven | null,
 ): { readonly proven: F[]; readonly unproven: F[] } {
   const proven: F[] = [];
-  const unproven: F[] = [];
+  const rest: F[] = [];
   for (const file of files) {
     const list = listOf(file.ref);
     const isProven =
       file.key !== null &&
       list !== undefined &&
-      !unresolved(file.ref, list) &&
+      unproven(file.ref, list) === null &&
       walkedAt(file.ref, file.key);
-    (isProven ? proven : unproven).push(file);
+    (isProven ? proven : rest).push(file);
   }
-  return { proven, unproven };
+  return { proven, unproven: rest };
 }
 
 /**
@@ -107,11 +213,12 @@ export function unprovenWalks(
   context: SchedulerContext,
   misses: readonly { readonly ref: TestFileRef; readonly key: CheckKey | null }[],
 ): TestFileRef[] {
+  const trust = listTrust(context);
   const { proven, unproven } = provenWalks(
     misses,
     storedWalks(context),
     (ref) => context.keys.index.closure(ref)?.paths,
-    unresolvedHere(context),
+    (ref, list) => trust(ref, list, context.store.testFiles.get(ref)?.updatedBy),
   );
   if (proven.length > 0) {
     storeClosures(
