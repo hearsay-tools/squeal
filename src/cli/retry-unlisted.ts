@@ -4,7 +4,7 @@ import { lastScannedBy } from "../core/daemon/bootstrapped.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { runsVitest } from "../core/daemon/runner.js";
 import { createInputMatcher } from "../core/keys/glob.js";
-import { readHeader } from "../core/state/header.js";
+import { readListing } from "../core/state/listing-facts.js";
 import { dormantUnlisted, readRemoteFacts } from "../core/status/remote-status.js";
 import { shellWord } from "../core/text.js";
 import type { AbsolutePath, WorktreeId } from "../core/types/common.js";
@@ -113,8 +113,9 @@ function unkeyedPath(
   const stat = statSync(join(root, rel), { throwIfNoEntry: false });
   if (stat === undefined) return { kind: "missing" };
   if (!stat.isFile() || !mayList(root, rel, policy)) return { kind: "unlisted-name" };
-  const header = readHeader(store, worktreeId, undefined, keys);
-  if (header.testFilesListed !== true) {
+  // Row 025-47: the listing facts alone, never the whole header (its every state, read per path).
+  const header = readListing(store, worktreeId, keys);
+  if (!header.testFilesListed) {
     // Spec 026 D14.6: a dormant remote is why, not a start still going on; D21.4: or a lease wait.
     const clause =
       header.remoteState === "dormant"
@@ -122,7 +123,7 @@ function unkeyedPath(
         : "the daemon has not listed this worktree's test files yet";
     return { kind: "unlisted", clause };
   }
-  const pending = header.runnerPartPending === true;
+  const pending = header.runnerPartPending;
   const listed = pending ? (header.refinedRevision as number) : header.revision;
   // The daemon that finished its start scan listed what was on disk then (`lastScannedBy`).
   // Read before the revision, as before row 011-339: no read transaction holds the two together.
