@@ -141,5 +141,24 @@ describe("the readers of a node:test walk (row 011-490)", SLOW, () => {
     const kinds = (json: { named: Named[] }) => json.named.map((n) => n.routes.map((r) => r.kind));
     expect(kinds(before.impact.json)).toEqual([["import"], ["import"], ["import"]]);
     expect(kinds(after.impact.json)).toEqual([["direct"], ["transitive"], ["direct"]]);
+    const routeLines = (text: string) =>
+      text
+        .split("\n")
+        .filter((line) => /^ {2}(import|direct|transitive)|^ {4}chain:/.test(line))
+        // A run's seconds vary with the machine.
+        .map((line) => line.replace(/[\d.]+ s;/, "N s;"));
+    expect(routeLines(before.impact.text)).toEqual([
+      "  import: 1 test file, N s; called: unknown",
+      "  import: 1 test file, N s; called: unknown",
+      "  import: 1 test file, N s; called: unknown",
+    ]);
+    expect(routeLines(after.impact.text)).toEqual([
+      `  direct through ${TEST}: 1 test file, N s; called: unknown`,
+      `    chain: ${TEST} → ${A}`,
+      `  transitive through ${A}: 1 test file, N s; called: unknown`,
+      `    chain: ${TEST} → ${A} → ${B}`,
+      `  direct through ${TEST}: 1 test file, N s; called: unknown`,
+      `    chain: ${TEST} → ${D}`,
+    ]);
   });
 });
