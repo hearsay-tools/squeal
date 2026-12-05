@@ -72,3 +72,15 @@ Tests, each failing at a44687d80: with the 0.1.753 reader fixture (`test/status/
 Owns: `src/core/store/transfer-*.ts`, `src/core/store/imports.ts`, `src/core/shared/served.ts`, `src/core/shared/rekey-here.ts`, `src/core/shared/reader.ts`, `src/core/status/imports.ts`, `src/core/status/import-lines.ts`, the import prune, their tests. Rules as for R1 and R2; final message as there.
 
 Use /worker.
+
+## 018-79 proof: the Squawk check, before and after (released 0.1.754)
+
+Shape: research (proof). Outcome: per-project counts (`e2e`, `server`, every other project) of test files current from a CI import in a worktree at a Squawk main commit with a CI export, while another worktree of the same clone, on a branch that deletes a declared input (as branch `5f7377907` deleted `packages/web/e2e/fixtures/{appearance-action-proof,settings-mounted-proof}.md`) or based before a file main has, has written its closure lists; once with Squeal 0.1.753 and once with 0.1.754, same clone setup, same export.
+
+Rules: the Squawk checkout (`~/projects/cezar`) is evidence only: read its git objects, store (read-only) and config; never write there, stop none of its daemons, start nothing in its worktrees. Work in a clone under your own `$TMPDIR` (its own git directory, so its own store), with `origin` pointing at GitHub so the reader fetches `refs/squeal/<sha>`; pin each Squeal version by its released plugin (`squeal--v0.1.753`, `squeal--v0.1.754`), never this repository's working tree. Run as few tests as the setup needs (a lookup-only start, `squeal status --full --json` for the counts); read the load before each step and stop at a one-minute load above the CPU count; no browser test run on this host. Stop every daemon you start and delete the clone before you finish. If the setup cannot be made on this host within about two hours, write what blocked it and stop.
+
+Owns: `research/import-shared-closure-proof.md`, `research/probes/import-shared-closure-proof/`. Nothing else.
+
+Done when: the findings file gives both versions' counts per project, the commit and export used, what the second worktree's branch lacks, and every deviation from this setup; committed on your branch.
+
+Use /researcher.
