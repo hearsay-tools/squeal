@@ -206,13 +206,22 @@ describe("socket directory outside XDG_RUNTIME_DIR (review S8)", () => {
     );
   });
 
-  it("is refused when its mode lets others in, or when it is a symlink", () => {
+  it("is set back to 0700 when only its mode lets others look in", () => {
     const socketPath = socketIn();
     const dir = dirname(socketPath);
     mkdirSync(dir, { mode: 0o755 });
     chmodSync(dir, 0o755);
+    expect(() => prepareSocketDir(socketPath, {})).not.toThrow();
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+  });
+
+  it("is refused when anyone could have written in it, or when it is a symlink", () => {
+    const socketPath = socketIn();
+    const dir = dirname(socketPath);
+    mkdirSync(dir, { mode: 0o777 });
+    chmodSync(dir, 0o777);
     expect(() => prepareSocketDir(socketPath, {})).toThrow(
-      /has mode 755, not 700; refusing to use it/,
+      /has mode 777, not 700; refusing to use it/,
     );
     rmSync(dir, { recursive: true });
     const elsewhere = realpathSync(mkdtempSync("/tmp/sq-"));

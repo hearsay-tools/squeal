@@ -9,7 +9,7 @@ import { scratchDir } from "../helpers/scratch.js";
 import { check, result } from "../state/helpers.js";
 import { tempDir } from "../store/helpers.js";
 import { type SquealRepo, squealRepo } from "./helpers.js";
-import { testUserDirs } from "./user-dirs.js";
+import { testRuntimeDir, testUserDirs } from "./user-dirs.js";
 
 export interface BundleRun {
   readonly stdout: string;
@@ -111,10 +111,18 @@ export function adapterCompileCache(cacheHome: string): Record<string, string> {
  * The minimal environment `runNode` gives: PATH, the real HOME, then `env`.
  * Review 0.1.658 B5: private `XDG_CONFIG_HOME` and `XDG_STATE_HOME` unless
  * `env` names its own, so a CLI daemon started so never reads or prunes the
- * user's remote machines.
+ * user's remote machines. A private `XDG_RUNTIME_DIR` too, unless `env`
+ * names its own: a hook keeps its session roots there, never in the real
+ * `/tmp/squeal-<uid>` (`testRuntimeDir`).
  */
 export function testProcessEnv(env: Readonly<Record<string, string>> = {}): Record<string, string> {
-  return { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...testUserDirs(), ...env };
+  return {
+    PATH: process.env.PATH ?? "",
+    HOME: process.env.HOME ?? "",
+    ...testUserDirs(),
+    XDG_RUNTIME_DIR: testRuntimeDir(),
+    ...env,
+  };
 }
 
 /** Runs `node <args>` in `cwd` with a minimal environment plus `env`, stdin piped, timed. */
