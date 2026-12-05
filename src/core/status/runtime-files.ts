@@ -6,6 +6,7 @@ import {
   runtimeFilesMetaKey,
   runtimePolicySignature,
 } from "../keys/runtime-applied.js";
+import type { TestFileRef } from "../types/keys.js";
 import type { RuntimeFilesStatus } from "../types/policy.js";
 import type { Store } from "../types/store.js";
 
@@ -47,21 +48,37 @@ export function runtimeFilesStatus(
   };
 }
 
+/**
+ * Row 026-105: one line per runtime file path and reason, with the count of
+ * test files and their projects; a single reader keeps its test file named.
+ * `--json` prints `RuntimeFilesStatus` itself, so every reader stays there.
+ */
 export function runtimeFilesLines(status: RuntimeFilesStatus | undefined): string[] {
   if (status === undefined) return [];
+  const prefix = status.pending ? "Last applied runtime file" : "Runtime file";
+  const groups = new Map<string, Map<string, TestFileRef>>();
+  const add = (head: string, testFile: TestFileRef) => {
+    const files = groups.get(head) ?? new Map<string, TestFileRef>();
+    files.set(testFileId(testFile), testFile);
+    groups.set(head, files);
+  };
+  for (const reader of status.readers) {
+    for (const path of reader.paths)
+      add(`${prefix}: ${path} (observed bytes excluded by policy)`, reader.testFile);
+    for (const conflict of reader.conflicts)
+      add(`Runtime file conflict: ${conflict.path} (${conflict.reason})`, reader.testFile);
+  }
   return [
     ...(status.pending ? ["Runtime files: pending policy; classification is unverified"] : []),
-    ...status.readers.flatMap((reader) => [
-      ...reader.paths.map(
-        (path) =>
-          `${status.pending ? "Last applied runtime file" : "Runtime file"}: ${path} (observed bytes excluded by policy) [${reader.testFile.project}:${reader.testFile.path}]`,
-      ),
-      ...reader.conflicts.map(
-        (conflict) =>
-          `Runtime file conflict: ${conflict.path} (${conflict.reason}) [${reader.testFile.project}:${reader.testFile.path}]`,
-      ),
-    ]),
+    ...[...groups].map(([head, files]) => `${head}${readersSuffix([...files.values()])}`),
     ...status.notes,
     "Cached test results do not prove a runtime server is alive.",
   ];
+}
+
+function readersSuffix(files: readonly TestFileRef[]): string {
+  const [only] = files;
+  if (files.length === 1 && only !== undefined) return ` [${only.project}:${only.path}]`;
+  const projects = [...new Set(files.map((file) => file.project))].filter((p) => p !== "").sort();
+  return ` for ${files.length} test files${projects.length > 0 ? ` [${projects.join(", ")}]` : ""}`;
 }
