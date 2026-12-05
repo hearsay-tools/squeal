@@ -1,0 +1,390 @@
+{
+  "envReport": {
+    "api-client": {
+      "exported": "80460104",
+      "here": "514d807a",
+      "rekeysTo": "514d807a",
+      "differences": []
+    },
+    "contract": {
+      "exported": "d6a291c7",
+      "here": "81b71203",
+      "rekeysTo": "81b71203",
+      "differences": []
+    },
+    "e2e": {
+      "exported": "7cf21454",
+      "here": "b0d4a158",
+      "rekeysTo": "b0d4a158",
+      "differences": []
+    },
+    "root:test:unit": {
+      "exported": "80e1b623",
+      "here": "80e1b623",
+      "rekeysTo": "80e1b623",
+      "differences": []
+    },
+    "server": {
+      "exported": "a609f9aa",
+      "here": "e5a4dc03",
+      "rekeysTo": "e5a4dc03",
+      "differences": []
+    },
+    "test:unit": {
+      "exported": "757bf1ae",
+      "here": "757bf1ae",
+      "rekeysTo": "757bf1ae",
+      "differences": []
+    },
+    "web": {
+      "exported": "788c16b4",
+      "here": "6da9003a",
+      "rekeysTo": "6da9003a",
+      "differences": []
+    }
+  },
+  "reproduce": {
+    "api-client": {
+      "sharedPlusOwnDeclared": 1,
+      "exportPlusOwnDeclared": 1,
+      "sharedOnly": 1,
+      "held": 1
+    },
+    "contract": {
+      "sharedPlusOwnDeclared": 39,
+      "exportPlusOwnDeclared": 39,
+      "sharedOnly": 39,
+      "held": 39
+    },
+    "e2e": {
+      "sharedPlusOwnDeclared": 114,
+      "exportPlusOwnDeclared": 114,
+      "held": 114
+    },
+    "root:test:unit": {
+      "sharedPlusOwnDeclared": 148,
+      "exportPlusOwnDeclared": 148,
+      "sharedOnly": 142,
+      "held": 148
+    },
+    "server": {
+      "sharedPlusOwnDeclared": 1392,
+      "exportPlusOwnDeclared": 1183,
+      "sharedOnly": 1387,
+      "held": 1489
+    },
+    "test:unit": {
+      "sharedPlusOwnDeclared": 7,
+      "exportPlusOwnDeclared": 8,
+      "sharedOnly": 7,
+      "held": 8
+    },
+    "web": {
+      "sharedPlusOwnDeclared": 458,
+      "exportPlusOwnDeclared": 459,
+      "sharedOnly": 458,
+      "held": 460
+    }
+  },
+  "candidates": {
+    "shared": {
+      "of930": {
+        "e2e": {
+          "rekeyed": 0,
+          "current": 0,
+          "rekeyedOther": 0
+        },
+        "server": {
+          "rekeyed": 683,
+          "current": 680,
+          "rekeyedOther": 3
+        }
+      },
+      "equalsImporterKey": {
+        "server": 680
+      },
+      "allFiles": {
+        "rekeyed": 2006,
+        "current": 1995
+      },
+      "ms": 1628
+    },
+    "a_own": {
+      "of930": {
+        "e2e": {
+          "rekeyed": 114,
+          "current": 114,
+          "rekeyedOther": 0
+        },
+        "server": {
+          "rekeyed": 758,
+          "current": 758,
+          "rekeyedOther": 0
+        }
+      },
+      "equalsImporterKey": {
+        "e2e": 114,
+        "server": 758
+      },
+      "allFiles": {
+        "rekeyed": 2199,
+        "current": 2199
+      },
+      "ms": 1650
+    },
+    "a_cli": {
+      "of930": {
+        "e2e": {
+          "rekeyed": 114,
+          "current": 114,
+          "rekeyedOther": 0
+        },
+        "server": {
+          "rekeyed": 688,
+          "current": 685,
+          "rekeyedOther": 3
+        }
+      },
+      "equalsImporterKey": {
+        "e2e": 114,
+        "server": 685
+      },
+      "allFiles": {
+        "rekeyed": 2131,
+        "current": 2120
+      },
+      "ms": 1638
+    },
+    "b_commit": {
+      "of930": {
+        "e2e": {
+          "rekeyed": 114,
+          "current": 114,
+          "rekeyedOther": 0
+        },
+        "server": {
+          "rekeyed": 813,
+          "current": 590,
+          "rekeyedOther": 223
+        }
+      },
+      "equalsImporterKey": {
+        "e2e": 114,
+        "server": 590
+      },
+      "allFiles": {
+        "rekeyed": 2256,
+        "current": 1952
+      },
+      "ms": 1757
+    },
+    "d_union": {
+      "of930": {
+        "e2e": {
+          "rekeyed": 114,
+          "current": 114,
+          "rekeyedOther": 0
+        },
+        "server": {
+          "rekeyed": 813,
+          "current": 733,
+          "rekeyedOther": 80
+        }
+      },
+      "equalsImporterKey": {
+        "e2e": 114,
+        "server": 733
+      },
+      "allFiles": {
+        "rekeyed": 2256,
+        "current": 2168
+      },
+      "ms": 1690
+    }
+  },
+  "ownWhy": {
+    "e2e": {
+      "rekeyed": 114
+    },
+    "server": {
+      "rekeyed": 758,
+      "no own list reconstructed": 16,
+      "own list lacks an exported path": 39,
+      "unproven, .git in closure": 3
+    }
+  },
+  "ownSamples": {
+    "server": [
+      {
+        "path": "packages/cezar/src/core/runner-registry-lifecycle.test.ts",
+        "missing": 62,
+        "first": [
+          "packages/cezar/src/home/boundary.ts",
+          "packages/cezar/src/home/private-files.ts",
+          "packages/cezar/src/home/process-identity.ts",
+          "packages/cezar/src/home/write-lock.ts"
+        ],
+        "base": "sharedPlusOwnDeclared",
+        "sharedBy": "e1dcce2b7135cf19"
+      },
+      {
+        "path": "packages/cezar/src/core/ui-mapper-robustness.test.ts",
+        "missing": 69,
+        "first": [
+          "packages/cezar/src/ci-wait/tool-names.ts",
+          "packages/cezar/src/ci-wait/tool-registry.ts",
+          "packages/cezar/src/core/acp/events.ts",
+          "packages/cezar/src/core/acp/protocol.ts"
+        ],
+        "base": "sharedPlusOwnDeclared",
+        "sharedBy": "ef7a80d0982f17a7"
+      },
+      {
+        "path": "packages/cezar/src/features/reports/server-hook.test.ts",
+        "missing": 167,
+        "first": [
+          "packages/cezar/src/core/github-request-gate.ts",
+          "packages/cezar/src/core/github-request-limits.ts",
+          "packages/cezar/src/features/automations/agent-tools.ts",
+          "packages/cezar/src/features/automations/automation-log-retry.ts"
+        ],
+        "base": "sharedPlusOwnDeclared",
+        "sharedBy": "e1dcce2b7135cf19"
+      },
+      {
+        "path": "packages/cezar/src/features/webhooks/server-hook.test.ts",
+        "missing": 167,
+        "first": [
+          "packages/cezar/src/core/github-request-gate.ts",
+          "packages/cezar/src/core/github-request-limits.ts",
+          "packages/cezar/src/features/automations/agent-tools.ts",
+          "packages/cezar/src/features/automations/automation-log-retry.ts"
+        ],
+        "base": "sharedPlusOwnDeclared",
+        "sharedBy": "e1dcce2b7135cf19"
+      },
+      {
+        "path": "packages/cezar/src/project-migration/recovery.test.ts",
+        "missing": 55,
+        "first": [
+          "packages/cezar/src/features/automations/automation-log-retry.ts",
+          "packages/cezar/src/features/automations/automations-routes.ts",
+          "packages/cezar/src/features/automations/capability.ts",
+          "packages/cezar/src/features/automations/coordinator.ts"
+        ],
+        "base": "sharedPlusOwnDeclared",
+        "sharedBy": "e1dcce2b7135cf19"
+      }
+    ]
+  },
+  "unreproduced": [
+    {
+      "path": "packages/cezar/src/boot.test.ts",
+      "git": false,
+      "held": "32fc949b"
+    },
+    {
+      "path": "packages/cezar/src/cli-dispatch-plugins.test.ts",
+      "git": false,
+      "held": "ba927741"
+    },
+    {
+      "path": "packages/cezar/src/cli-dispatch.test.ts",
+      "git": false,
+      "held": "02a190bc"
+    },
+    {
+      "path": "packages/cezar/src/core/cli-registry.test.ts",
+      "git": false,
+      "held": "43b93771"
+    },
+    {
+      "path": "packages/cezar/src/core/product-env-cli.test.ts",
+      "git": false,
+      "held": "72f8c9f9"
+    },
+    {
+      "path": "packages/cezar/src/features/hosts/absent-hosts-feature.test.ts",
+      "git": false,
+      "held": "8839326b"
+    },
+    {
+      "path": "packages/cezar/src/features/mcp/absent-mcp-feature.test.ts",
+      "git": false,
+      "held": "10edb00a"
+    },
+    {
+      "path": "packages/cezar/src/home/entry-points.test.ts",
+      "git": false,
+      "held": "10a0f560"
+    },
+    {
+      "path": "packages/cezar/src/home/fresh-entry.test.ts",
+      "git": false,
+      "held": "769a346b"
+    },
+    {
+      "path": "packages/cezar/src/home/runtime-cli.test.ts",
+      "git": true,
+      "held": "a038f174"
+    },
+    {
+      "path": "packages/cezar/src/index-project-paths.test.ts",
+      "git": false,
+      "held": "d909bac1"
+    },
+    {
+      "path": "packages/cezar/src/index-run-slots.test.ts",
+      "git": false,
+      "held": "fb2d1bdd"
+    },
+    {
+      "path": "packages/cezar/src/plugin/external-runner-plugin.test.ts",
+      "git": true,
+      "held": "e2589b07"
+    },
+    {
+      "path": "packages/cezar/src/server-install/cli.test.ts",
+      "git": true,
+      "held": "b5acab72"
+    },
+    {
+      "path": "packages/cezar/src/server/automations-api.test.ts",
+      "git": false,
+      "held": "5734f4d6"
+    },
+    {
+      "path": "packages/cezar/src/server/preview-socket.test.ts",
+      "git": false,
+      "held": "dc18e3f2"
+    },
+    {
+      "path": "packages/cezar/src/server/task-webhook-api.test.ts",
+      "git": false,
+      "held": "7c96e337"
+    },
+    {
+      "path": "packages/cezar/src/server/workspace-events-benchmark.test.ts",
+      "git": false,
+      "held": "6f3ed40d"
+    },
+    {
+      "path": "packages/cezar/src/task-home-reads.test.ts",
+      "git": false,
+      "held": "99979f9b"
+    }
+  ],
+  "proven": {
+    "e2e": 114,
+    "server": 813
+  },
+  "importerEqualsTarget": {
+    "e2e": 114,
+    "server": 797
+  },
+  "targets": {
+    "of930": 911,
+    "wanted": 930
+  },
+  "sharedWrittenAfterImport": 902
+}
