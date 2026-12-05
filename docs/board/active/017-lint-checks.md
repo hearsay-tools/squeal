@@ -6,6 +6,12 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 Spec `specifications/017-lint-checks/` (approved 2026-10-26, the human: "Approve as drafted"; coordinator 605ca21e). The human, 2026-10-26: "First check: ESLint (Recommended)", after 016-33 and 016-34. Research rules and briefs in `research/README.md`.
 
+### Wave 11: oxlint timeouts under load (gh-140; brief `specifications/017-lint-checks/tasks/wave-11.md`)
+
+| Row | Status | Input | Done when |
+|---|---|---|---|
+| 017-41 oxlint's 5 s guard turns lint off under load (gh-140) | planned (approved (the human, 2026-12-02, digest `triage/2026-12-02-digest.md` group I); coordinator 0faa0e61, 2026-12-05: diagnosis first, then a timeout and recovery policy for the human) | [#140](https://github.com/hearsay-tools/squeal/issues/140); `research/issue-140.md`; D3, D7, D9, D11; `provider/oxlint/provider.ts` (`guardMs` 5,000 per child: part, `--debug files`, `--print-config`; 3 failures in 10 minutes turn oxlint off). Recurrences since triage: 0.1.580 to 0.1.733 on 1 to 16 files, at load 21 to 46 on 16 cores, while direct oxlint on the same files took 304 ms; lint off hid real findings that reached pushed commits (2026-12-03 friction digest); a daemon restart did not clear it on 0.1.733. | Identify the timed-out operation, file count, elapsed time, version and load; reproduce the relevant cold-pass/config-rekey timeout with a real JS plugin. Under an approved resource policy, violation and fix reach current results without restart; genuine stalls terminate, unknown never counts as pass, pending and terminated work remain distinct, and the failure limit remains covered. |
+
 ### Wave 4: oxlint, a second lint tool (spec D11, approved by the human 2026-11-01; 017-14 runs in wave 4 with the dogfood repairs, brief `specifications/017-lint-checks/tasks/wave-4.md`)
 
 | Row | Status | Input | Done when |
