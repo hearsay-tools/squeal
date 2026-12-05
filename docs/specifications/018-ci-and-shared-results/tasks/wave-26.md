@@ -46,3 +46,17 @@ Done when, each new test failing at the branch base where it says so:
 Final message: commits, the tests that prove each point, decisions the spec did not settle (record per worktree or per list hash, where the export is kept), type and schema changes.
 
 Use /worker.
+
+## 018-79 repair (review `reviews/0.1.754.md`: FAIL, B1 and B2), two workers in parallel on candidate 6148b6c65
+
+Every repair: test first (the regression fails at 6148b6c65); read `squeal status --wait 60000 <changed paths>` before finishing; direct vitest runs under `timeout 600`; no full suite; no `pnpm run build`; touched runtime tests also on Node 22.19. Final message: commits, tests, decisions, type and schema changes.
+
+### R1 (B1): an older daemon reads a new import as it reads its own
+
+Contract (the coordinator, 2026-12-05): `import_files` keeps its 0.1.753 meaning, the key, environment and list the importing worktree stored its results at, so a 0.1.753 status reader sharing the store reads a new import exactly as it reads one 0.1.753 made. The export's own key, environment and list go to an additive table or columns that 0.1.753 does not read. The per-worktree record (`import_rekeys`) stays; the candidate's status overlays this worktree's row on top. Regression: the 0.1.753 `readImports` source (from tag `squeal--v0.1.753`, kept as a test fixture or read through `git show` in the test) and the candidate reader over one store: a D10-tolerated environment difference, and two worktrees with different lists; the old reader reports the importer's file current, as 0.1.753 would. Owns: `src/core/store/transfer-rows.ts`, `transfer-rekeys.ts`, `transfer-import-slices.ts`, `src/core/store/imports.ts`, `src/core/status/imports.ts`, `import-lines.ts`, their tests and a new compatibility test. Leave `src/core/shared/` and `transfer-kept.ts` to R2.
+
+### R2 (B2, S1, S2): a pruned or damaged kept export is fetched again
+
+When this worktree's own held import has no valid kept export (pruned by the eight-export limit, or bytes that fail the hash), the reader treats the candidate as not served: it fetches that ref again, keeps it, makes it the current import and processes changed lists; offline stays bounded as today. S1: a failed or interrupted keep leaves no `.partial` beyond the retention bound (clean this writer's partial in `finally`; remove abandoned partials older than a bound, never a live writer's). S2: refuse an `exports` path that is a symlink (no write outside the Squeal directory). Regression: a reader integration test imports C, evicts its kept export through a ninth export, restarts with a fuller list, and the file reads current from C without running it; the same with a corrupted kept file; a failed rename leaves no partial; a symlinked `exports` writes nothing outside. Owns: `src/core/shared/rekey-here.ts`, `reader.ts`, `src/core/store/transfer-kept.ts`, their tests. Leave R1's files alone.
+
+Use /worker.
