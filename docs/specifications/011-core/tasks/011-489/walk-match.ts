@@ -4,7 +4,8 @@
 // there (snapshot path and listing paths aside) and whose writer's walk at the
 // writer's current key passes today's rule (no walked or resolved path absent):
 // how each absent listed path relates to that walk, and whether every path the
-// walk names is in the list.
+// walk names is in the list. Per worktree: those pairs are walked once at its
+// first lookup-only start after row 011-489, whose stores hold no recorded list walk.
 //
 // Usage: STORE=<store.sqlite> REPO=<main checkout> OUT=<json> node walk-match.ts
 import { execFileSync } from "node:child_process";
@@ -52,6 +53,7 @@ const candidateOf = (p: string, target: string) => {
 
 type Tally = Record<string, number>;
 const add = (t: Tally, k: string, n = 1) => { t[k] = (t[k] ?? 0) + n; };
+const perStart: Record<string, number> = {};
 const total = { pairs: 0, provenWithAbsent: 0, absentPaths: {} as Tally, listVerdict: {} as Tally, walkInList: {} as Tally, otherGroups: {} as Tally, otherExamples: [] as string[], notInListExamples: [] as string[] };
 
 for (const wt of db.prepare("SELECT id, root FROM worktrees").all() as { id: string; root: string }[]) {
@@ -82,6 +84,7 @@ for (const wt of db.prepare("SELECT id, root FROM worktrees").all() as { id: str
     if (walk === undefined) continue;
     if (walk.some(([p, s, d]) => absent(p) || s.some(absent) || d.some(absent))) continue;
     total.provenWithAbsent++;
+    perStart[wt.id] = (perStart[wt.id] ?? 0) + 1;
     const named = new Set(walk.flatMap(([p, s, d]) => [p, ...s, ...d]));
     const targets = [...named];
     let unexplained = 0;
@@ -108,5 +111,8 @@ for (const wt of db.prepare("SELECT id, root FROM worktrees").all() as { id: str
     if (missing.length > 0 && total.notInListExamples.length < 30) total.notInListExamples.push(`${k.path}: ${missing.slice(0, 3).join(", ")}`);
   }
 }
-writeFileSync(process.env.OUT!, JSON.stringify({ at: new Date().toISOString(), store: process.env.STORE_NAME ?? "", total }, null, 1));
+const starts = Object.values(perStart).sort((a, b) => a - b);
+const firstStart = { worktrees: starts.length, min: starts[0] ?? 0, median: starts[Math.floor(starts.length / 2)] ?? 0, max: starts.at(-1) ?? 0, sum: starts.reduce((a, b) => a + b, 0) };
+writeFileSync(process.env.OUT!, JSON.stringify({ at: new Date().toISOString(), store: process.env.STORE_NAME ?? "", firstStart, perStart, total }, null, 1));
+console.log(JSON.stringify(firstStart));
 console.log(JSON.stringify(total, null, 1));

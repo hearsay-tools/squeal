@@ -1,0 +1,100 @@
+{
+ "at": "2026-12-05T14:12:12.616Z",
+ "store": "squeal",
+ "firstStart": {
+  "worktrees": 13,
+  "min": 62,
+  "median": 117,
+  "max": 118,
+  "sum": 1469
+ },
+ "perStart": {
+  "f6611696537b0de1": 116,
+  "8b7cb49e17c76b86": 116,
+  "fc4231b8b31c9192": 118,
+  "a005ed3f145df287": 118,
+  "cceb4b00ebc79493": 62,
+  "9d266befd81cd259": 117,
+  "ce2a96100c796ded": 117,
+  "3c7ea292aec35fdc": 117,
+  "e8d24cb35a0ed35d": 118,
+  "f48fe642427e1266": 118,
+  "c2952813ae9dd564": 118,
+  "f4754945426e6fe8": 117,
+  "aaf56e8ed9f10564": 117
+ },
+ "total": {
+  "pairs": 36702,
+  "provenWithAbsent": 1469,
+  "absentPaths": {
+   "other": 10952,
+   "package.json": 451
+  },
+  "listVerdict": {
+   "an absent path unexplained": 1445,
+   "every absent path explained": 24
+  },
+  "walkInList": {
+   "walk within list": 1469
+  },
+  "otherGroups": {
+   "--user-data-dir= (none)": 3816,
+   "src .wasm": 977,
+   "src .mjs": 606,
+   "src .js": 362,
+   "src .cjs": 509,
+   "test (none)": 240,
+   "test .json": 649,
+   "test .jsonc": 114,
+   "test .cjs": 165,
+   "test .cts": 229,
+   "test .js": 256,
+   "test .mjs": 127,
+   "test .mts": 203,
+   "test .ts": 204,
+   "test .yaml": 190,
+   "test .yml": 76,
+   "(root) .env": 24,
+   "test .jsx": 52,
+   "test .tsx": 52,
+   "(root) (none)": 72,
+   "src .py": 156,
+   "test .py": 72,
+   "src .ts": 6,
+   "evals .json": 65,
+   ".ai (none)": 156,
+   ".ai .md": 156,
+   "docs .md": 1418
+  },
+  "otherExamples": [
+   "--user-data-dir= (none) | test/checkout/left-under.test.ts: --user-data-dir=/tmp/squeal-vitest-11338-h11EVb/squeal-left-O5Uy1n/checkouts/mwxfx55w-cecb8ce3/run/profile",
+   "src .wasm | test/code/count/constructs.test.ts: src/core/code/code/tree-sitter-tsx.wasm",
+   "src .mjs | test/code/coverage/children.test.ts: src/core/code/coverage/coverage-map.mjs",
+   "src .js | test/code/coverage/children.test.ts: src/core/code/coverage/map-worker.js",
+   "src .cjs | test/daemon/container-bundle-mount.test.ts: src/cli/observe/recorder.cjs",
+   "test (none) | test/lint/provider/containment.test.ts: test/fixtures/lint/hazard/packages",
+   "test .json | test/runner-host/remote/connect-handover.test.ts: test/deno.json",
+   "test .jsonc | test/runner-host/remote/connect-handover.test.ts: test/deno.jsonc",
+   "test .cjs | test/runner-host/remote/connect-handover.test.ts: test/fixtures/.postcssrc.cjs",
+   "test .cts | test/runner-host/remote/connect-handover.test.ts: test/fixtures/.postcssrc.cts",
+   "test .js | test/runner-host/remote/connect-handover.test.ts: test/fixtures/.postcssrc.js",
+   "test .mjs | test/runner-host/remote/connect-handover.test.ts: test/fixtures/.postcssrc.mjs",
+   "test .mts | test/runner-host/remote/connect-handover.test.ts: test/fixtures/.postcssrc.mts",
+   "test .ts | test/runner-host/remote/connect-handover.test.ts: test/fixtures/.postcssrc.ts",
+   "test .yaml | test/runner-host/remote/connect-handover.test.ts: test/fixtures/.postcssrc.yaml",
+   "test .yml | test/runner-host/remote/connect-handover.test.ts: test/fixtures/.postcssrc.yml",
+   "(root) .env | test/runner-host/remote/package-manager.test.ts: .corepack.env",
+   "test .jsx | test/runners/node-test/enumerate.test.ts: test/fixtures/node-test/edge/src/dir.jsx",
+   "test .tsx | test/runners/node-test/enumerate.test.ts: test/fixtures/node-test/edge/src/dir.tsx",
+   "(root) (none) | test/runners/node-test/graph-bundle.test.ts: squeal-builtin-cjs:node:fs",
+   "src .py | test/runners/pytest/adapter-editable.test.ts: src/runners/pytest/pytest/squeal_pytest.py",
+   "test .py | test/runners/pytest/graph/derive-roots.test.ts: test/fixtures/pytest/layouts/packages/hauto/hauto/__init__.py",
+   "src .ts | test/scheduler/untracked-promises.test.ts: src/core/scheduler/import-keying.ts",
+   "evals .json | test/evals/atomic-regrade.test.ts: evals/variants/primer-minimal-desc.json",
+   ".ai (none) | test/evals/eval-root.test.ts: .ai/.claude",
+   ".ai .md | test/evals/eval-root.test.ts: .ai/AGENTS.md",
+   "docs .md | test/policy/board-layout.test.ts: docs/board/proposed/023-54.md"
+  ],
+  "notInListExamples": []
+ }
+}
