@@ -1,0 +1,7 @@
+[2026-12-05T11:01:32.120Z] ref@0.1.755-r1: plain vitest run
+[2026-12-05T11:02:04.055Z] ref@0.1.755-r1: squeal start + run --all
+[2026-12-05T11:02:45.121Z] ref@0.1.755-r1: wait for the store process to go quiet
+[2026-12-05T11:02:47.122Z] ref@0.1.755-r1: idle
+[2026-12-05T11:03:47.128Z] ref@0.1.755-r1: sessions
+[2026-12-05T11:07:16.026Z] ref@0.1.755-r1: collect
+[2026-12-05T11:07:19.427Z] ref@0.1.755-r1: done

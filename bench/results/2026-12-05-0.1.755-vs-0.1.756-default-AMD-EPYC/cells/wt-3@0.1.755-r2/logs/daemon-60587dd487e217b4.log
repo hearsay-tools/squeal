@@ -1,0 +1,33 @@
+2026-12-05T11:51:45.627Z [155102] squeal daemon: serving /home/user/results/cells/wt-3@0.1.755-r2/work/wt2 on /home/user/results/cells/wt-3@0.1.755-r2/work/run/squeal-60587dd487e217b4.sock
+2026-12-05T11:52:42.584Z [155102] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T11:52:47.611Z [155102] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 250 to 174 MiB in a 27 ms pause
+2026-12-05T11:53:03.448Z [155102] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-05T11:53:04.368Z [155102] squeal daemon: coverage: test/m381.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/22e0aceded83096d/coverage-YWFC63/.tmp/coverage-e57a90cf-c096-4bc2-98c9-82b47d7f213f.json'
+2026-12-05T11:53:04.369Z [155102] squeal daemon: coverage: 1 completed test file got no record since this daemon started: 1 map-error (its payload did not map); the last: test/m381.test.ts: Error: Error: ENOENT: no such file or directory, open '/tmp/squeal-1000/tmp/22e0aceded83096d/coverage-YWFC63/.tmp/coverage-e57a90cf-c096-4bc2-98c9-82b47d7f213f.json'
+2026-12-05T11:53:20.830Z [155102] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-05T11:53:30.474Z [155102] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-05T11:53:42.548Z [155102] squeal daemon: hook writes: 12 taken, queue wait p95 2 ms max 2 ms
+2026-12-05T11:53:42.585Z [155102] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T11:53:46.869Z [155102] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-05T11:54:02.231Z [155102] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-05T11:54:23.028Z [155102] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-05T11:54:35.997Z [155102] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-05T11:54:42.547Z [155102] squeal daemon: hook writes: 14 taken, queue wait p95 2 ms max 2 ms
+2026-12-05T11:54:42.584Z [155102] squeal daemon: code store: last minute: 53 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T11:54:45.288Z [155102] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-05T11:55:12.126Z [155102] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-05T11:55:42.548Z [155102] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-12-05T11:55:42.585Z [155102] squeal daemon: code store: last minute: 81 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T11:55:49.185Z [155102] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-05T11:55:59.644Z [155102] squeal daemon: promotion: 0 test files for 299 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-05T11:55:59.652Z [155102] squeal daemon: the background ceiling refused a backlog tier: 3 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-12-05T11:55:59.653Z [155102] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (3 of 4 cores in use; Squeal's daemons hold 3 of 3 test slots); the daemon asks again every 2 s
+2026-12-05T11:56:17.676Z [155102] squeal daemon: the background ceiling let a backlog tier start after 18 s and 9 refused looks
+2026-12-05T11:56:17.677Z [155102] squeal daemon: the pool granted the vitest lane's tier after 18 s of waiting for CPU
+2026-12-05T11:56:42.548Z [155102] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-12-05T11:56:42.589Z [155102] squeal daemon: code store: last minute: 16 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T11:56:59.606Z [155102] squeal daemon: long write: store.sqlite write lock held 271 ms by #write < #record; 4603 rows written
+2026-12-05T11:57:30.996Z [155102] squeal daemon: daemon stopped: squeal stop
+2026-12-05T11:57:31.001Z [155102] squeal daemon: code store: last minute: 34 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-05T11:57:31.102Z [155102] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-12-05T11:57:31.103Z [155102] squeal daemon: daemon stopped: squeal stop
