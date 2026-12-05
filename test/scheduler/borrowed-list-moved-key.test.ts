@@ -121,13 +121,13 @@ async function startInWindow(files: Record<string, string>) {
   expect(shared()?.closure.paths).toContain("src/x.js");
   expect(b.h.keyOf(T)).not.toBe(k0);
   const recorded = () => listWalkKeys(b.h.store)(REF, shared()?.closure.paths ?? []);
-  expect(recorded(), "B's scheduler records its list's walk at its key").toBe(b.h.keyOf(T));
+  expect(recorded()?.key, "B's scheduler records its list's walk at its key").toBe(b.h.keyOf(T));
   const held = heldAfterDelete(b);
   try {
     await expect.poll(() => b.h.keyOf(T), { timeout: 30_000 }).toBe(k0);
     expect(shared()?.closure.paths, "the list B's walk wrote").toContain("src/x.js");
     expect(shared()?.updatedBy).toBe(b.h.worktreeId);
-    expect(recorded(), "the list's walk is still the one at B's earlier key").not.toBe(k0);
+    expect(recorded()?.key, "the list's walk is still the one at B's earlier key").not.toBe(k0);
 
     writeFileSync(join(repo.main, "src/x.ts"), "export const x = 2;\n");
     git(repo.main, ["add", "-A"]);

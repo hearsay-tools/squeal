@@ -1,6 +1,6 @@
 import type { KeyChange } from "../keys/key-index.js";
 import { testFileId } from "../keys/reverse-index.js";
-import { type FetchedPart, recordImportGraph } from "../store/import-edges.js";
+import { type FetchedPart, recordImportGraph, type WrittenList } from "../store/import-edges.js";
 import type { RelativePath } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { NotRunReason } from "../types/not-run.js";
@@ -402,7 +402,8 @@ async function resolveClosure(
  * per test file)", which the next worktree keys from at bootstrap. Spec 015
  * D11: in the same transaction, the import edges of `fetched`'s closures and
  * the environment files of its environments, once keyed; row 011-489: and,
- * for each list written with its walk, that walk's key (`list-walks.ts`).
+ * for each list written with its walk, that walk's key and hash, and for each
+ * list written without one, no record (`list-walks.ts`).
  */
 export function storeClosures(
   context: SchedulerContext,
@@ -411,17 +412,18 @@ export function storeClosures(
 ): void {
   const { store, keys } = context;
   store.transaction(() => {
-    const written = new Map<string, readonly RelativePath[]>();
+    const written = new Map<string, WrittenList>();
     for (const ref of refs) {
       const closure = keys.index.closure(ref);
       if (!closure) continue;
-      store.testFiles.put({
+      const updatedAt = context.now();
+      store.testFiles.put({ testFile: ref, closure, updatedAt, updatedBy: context.worktreeId });
+      written.set(`${ref.project}\0${ref.path}`, {
         testFile: ref,
-        closure,
-        updatedAt: context.now(),
+        paths: closure.paths,
+        updatedAt,
         updatedBy: context.worktreeId,
       });
-      written.set(`${ref.project}\0${ref.path}`, closure.paths);
     }
     recordImportGraph(context, fetched, written);
   });

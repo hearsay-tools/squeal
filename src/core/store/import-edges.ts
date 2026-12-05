@@ -9,6 +9,7 @@ import {
   hasListWalksTable,
   LIST_WALKS_TABLE,
   type ListWalk,
+  walkHash,
   writeListWalks,
 } from "./list-walks.js";
 import { connectionOf } from "./store.js";
@@ -223,11 +224,12 @@ export interface ImportGraphSource {
 export function recordImportGraph(
   source: ImportGraphSource,
   fetched: FetchedPart,
-  written: ReadonlyMap<string, readonly RelativePath[]> = new Map(),
+  written: ReadonlyMap<string, WrittenList> = new Map(),
 ): void {
   const { keys } = source;
   const walks: KeyedWalk[] = [];
   const lists: ListWalk[] = [];
+  const walkless = new Map(written);
   const closurePaths: KeyedClosurePaths[] = [];
   for (const closure of fetched.closures ?? []) {
     const key = keys.index.key(closure.testFile);
@@ -235,8 +237,13 @@ export function recordImportGraph(
     if (key === null || environment === undefined) continue;
     if (closure.imports !== undefined) {
       walks.push({ testFile: closure.testFile, key, environment, imports: closure.imports });
-      const paths = written.get(`${closure.testFile.project}\0${closure.testFile.path}`);
-      if (paths !== undefined) lists.push({ testFile: closure.testFile, key, paths });
+      const id = `${closure.testFile.project}\0${closure.testFile.path}`;
+      const list = written.get(id);
+      if (list !== undefined) {
+        walkless.delete(id);
+        const hash = walkHash(serializeImports(closure.imports));
+        lists.push({ ...list, testFile: closure.testFile, key, walkHash: hash });
+      }
     } else if (
       source.worktreeId !== undefined &&
       keys.runnerOf?.(closure.testFile.project) === "vitest"
@@ -256,7 +263,15 @@ export function recordImportGraph(
       ? []
       : [{ project, hash, files, roots: roots ?? [], imports: imports ?? [] }];
   });
-  if (walks.length === 0 && environments.length === 0 && closurePaths.length === 0) return;
+  const unwalked = [...walkless.values()].map((list) => list.testFile);
+  if (
+    walks.length === 0 &&
+    environments.length === 0 &&
+    closurePaths.length === 0 &&
+    unwalked.length === 0
+  ) {
+    return;
+  }
   let conn: Connection;
   try {
     conn = connectionOf(source.store);
@@ -269,8 +284,17 @@ export function recordImportGraph(
     environments,
     ...(closurePaths.length > 0 ? { closurePaths } : {}),
     ...(lists.length > 0 ? { lists } : {}),
+    ...(unwalked.length > 0 ? { walkless: unwalked } : {}),
   };
   conn.transaction(() => writeImportGraph(conn, write));
+}
+
+/** Row 011-489: a shared list `storeClosures` just wrote, as `test_files` holds it. */
+export interface WrittenList {
+  readonly testFile: TestFileRef;
+  readonly paths: readonly RelativePath[];
+  readonly updatedAt: EpochMs;
+  readonly updatedBy: string;
 }
 
 /** A closure's walk, under the key its test file was keyed with. */
@@ -305,6 +329,8 @@ export interface ImportGraphWrite {
   readonly closurePaths?: readonly KeyedClosurePaths[];
   /** Row 011-489: the shared lists written with these walks (`list-walks.ts`). */
   readonly lists?: readonly ListWalk[];
+  /** Row 011-489 (review wave-151 B1): shared lists written with no walk; their records go. */
+  readonly walkless?: readonly TestFileRef[];
 }
 
 function insertWalk(
@@ -421,7 +447,7 @@ export function writeImportGraph(conn: Connection, write: ImportGraphWrite): voi
     pathsTable ??= hasClosurePathsTable(conn);
     return pathsTable;
   };
-  writeListWalks(conn, write.lists ?? [], write.now);
+  writeListWalks(conn, write.lists ?? [], write.walkless ?? [], write.now);
   const prune = walkPruner(conn, (write.lists?.length ?? 0) > 0);
   const memo = walkMemoFor(conn);
   for (const walk of write.walks) {
