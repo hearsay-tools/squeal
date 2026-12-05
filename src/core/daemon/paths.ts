@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, mkdirSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, type Stats } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import type { AbsolutePath, WorktreeId } from "../types/common.js";
 
@@ -71,21 +71,49 @@ export function prepareSocketDir(
  * Creates `dir` with mode 0700 when it is missing, then checks it as
  * `checkPrivateDir` does. For a directory of this user's own in a shared,
  * sticky temp dir (review S8), where another user could have made it first.
+ *
+ * A missing parent is made 0700 as well. The hooks' session roots live in
+ * `/tmp/squeal-<uid>/squeal-sessions` when no `XDG_RUNTIME_DIR` is set, and
+ * a parent made with the umask's mode (0775 under Ubuntu's 002, 0755 under
+ * 022) was a `/tmp/squeal-<uid>` the daemon then refused, its socket with
+ * it, until `/tmp` was cleared. An existing `dir` that such a parent left,
+ * or any of this user's own whose mode alone is wrong, is set back to 0700
+ * when `repairablePrivateDir` holds; anything else is refused as before.
  */
 export function preparePrivateDir(
   dir: AbsolutePath,
   uid: number = currentUid(),
   role = "socket directory",
 ): void {
-  mkdirSync(dirname(dir), { recursive: true });
+  mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
   try {
     mkdirSync(dir, { mode: 0o700 });
     // The umask may have taken bits off; the mode must be exactly 0700.
     chmodSync(dir, 0o700);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (repairablePrivateDir(lstatSync(dir), uid, currentGid())) chmodSync(dir, 0o700);
   }
   checkPrivateDir(dir, uid, role);
+}
+
+/**
+ * Whether a directory `checkPrivateDir` would refuse for its mode alone may
+ * be set back to 0700: a real directory, not a symlink, owned by `uid`,
+ * that no other user could have written in. World-writable is refused;
+ * group-writable only when its group is `gid`, the user's own primary group
+ * (on Linux and macOS a group of the user alone unless an admin adds
+ * members). Read and search bits for others let them look, never write.
+ */
+export function repairablePrivateDir(
+  stat: Pick<Stats, "isDirectory" | "uid" | "gid" | "mode">,
+  uid: number,
+  gid: number,
+): boolean {
+  if (!stat.isDirectory() || stat.uid !== uid) return false;
+  const mode = stat.mode & 0o777;
+  if ((mode & 0o077) === 0 || (mode & 0o002) !== 0) return false;
+  return (mode & 0o020) === 0 || stat.gid === gid;
 }
 
 /** Throws unless `dir` is a directory, not a symlink, owned by `uid`, with no group or other permissions. */
@@ -121,4 +149,9 @@ function xdgRuntimeDir(env: NodeJS.ProcessEnv): AbsolutePath | null {
 /** The real uid; `process.getuid` is missing only on Windows, where no other user shares the temp dir. */
 export function currentUid(): number {
   return process.getuid?.() ?? 0;
+}
+
+/** The real primary gid; like `currentUid`, 0 only on Windows. */
+export function currentGid(): number {
+  return process.getgid?.() ?? 0;
 }

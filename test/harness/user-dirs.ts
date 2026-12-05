@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /*
  * Review 0.1.658 B5: a Squeal CLI a test starts reads the user's
@@ -25,4 +25,21 @@ export function testUserDirs(): {
   process.once("exit", () => rmSync(base, { recursive: true, force: true }));
   dirs = { XDG_CONFIG_HOME: join(base, "config"), XDG_STATE_HOME: join(base, "state") };
   return dirs;
+}
+
+let runtime: string | null = null;
+
+/**
+ * This test process's private `XDG_RUNTIME_DIR`, mode 0700, made once beside
+ * the config and state directories. Without one, a hook bundle a test runs
+ * keeps its session roots in the real `/tmp/squeal-<uid>`, and before the fix
+ * made that directory with the umask's mode: on a machine whose `/tmp` was
+ * fresh, the user's own daemon then refused it.
+ */
+export function testRuntimeDir(): string {
+  if (runtime !== null) return runtime;
+  const dir = join(dirname(testUserDirs().XDG_CONFIG_HOME), "run");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  runtime = dir;
+  return dir;
 }

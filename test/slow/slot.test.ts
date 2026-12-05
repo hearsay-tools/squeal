@@ -177,10 +177,17 @@ describe("the slot directory is checked as spec 001 D10 checks the per-user dire
     expect(statSync(dir).mode & 0o777).toBe(0o700);
   });
 
-  test("a directory others can enter is refused", () => {
+  test("a directory of the user's own that others can only enter is set back to 0700", () => {
     mkdirSync(dir);
     chmodSync(dir, 0o755);
-    expect(() => acquireSlowSlot({ dir, owner })).toThrow(/mode 755, not 700/);
+    acquireSlowSlot({ dir, owner })?.release();
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+  });
+
+  test("a directory anyone can write in is refused", () => {
+    mkdirSync(dir);
+    chmodSync(dir, 0o777);
+    expect(() => acquireSlowSlot({ dir, owner })).toThrow(/mode 777, not 700/);
   });
 
   test("a directory owned by another uid is refused", () => {
