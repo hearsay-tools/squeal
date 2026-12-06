@@ -150,6 +150,8 @@ export async function assemble(input: AssembleInput, scratch: string): Promise<C
         const ref = { project: "", path };
         keys.runtimeApplication?.(ref);
         keys.runtimeIdentity?.(ref);
+        // Row 026-111: what a run compares at its end; a tree before it has none.
+        keys.runtimePolicy?.(ref);
         const key = keys.index.key(ref);
         if (key !== null) keys.index.keysReadAsOne(key);
       }

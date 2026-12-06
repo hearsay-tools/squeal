@@ -73,7 +73,9 @@ export class RuntimeFiles {
    * `createdByRun`, sorted.
    */
   createdByRun(ref: TestFileRef): string[] {
-    const rules = this.#rules.filter((rule) => rule.project === ref.project && rule.matches(ref.path));
+    const rules = this.#rules.filter(
+      (rule) => rule.project === ref.project && rule.matches(ref.path),
+    );
     return this.selected(ref).filter((path) =>
       rules.every((rule) => rule.createdByRun === true || !rule.paths.includes(path)),
     );
@@ -85,13 +87,7 @@ export class RuntimeFiles {
    * find, since a run that read none keys as one that read them.
    */
   unmade(ref: TestFileRef): string[] {
-    return this.createdByRun(ref).filter((path) => {
-      try {
-        return entryReason(join(this.root, path)) !== undefined;
-      } catch {
-        return true;
-      }
-    });
+    return this.createdByRun(ref).filter((path) => this.#onDisk(path, false, true).reason);
   }
 
   /**
@@ -181,7 +177,8 @@ export class RuntimeFiles {
     try {
       const entry = entryReason(join(this.root, path));
       const made = created && entry === "missing" ? undefined : entry;
-      if (made === "directory" || (strict && made !== undefined)) return { reason: made, absent: false };
+      if (made === "directory" || (strict && made !== undefined))
+        return { reason: made, absent: false };
       return { absent: made === "missing" };
     } catch {
       return { reason: "path cannot be inspected", absent: false };

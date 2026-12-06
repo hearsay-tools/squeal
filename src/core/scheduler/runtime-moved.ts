@@ -70,7 +70,10 @@ export function unmadeReason(paths: readonly RelativePath[]): string {
  * either (row 026-111), which the run itself may make.
  */
 export function runtimePolicyMoved(picked: string, ended: string): boolean {
-  return picked !== ended && withoutUnmade(picked) !== withoutUnmade(ended);
+  if (picked === ended) return false;
+  if (!picked.includes('"unmade"') && !ended.includes('"unmade"')) return true;
+  const kept = (identity: string) => JSON.stringify({ ...partsOf(identity), unmade: [] });
+  return kept(picked) !== kept(ended);
 }
 
 interface Parts {
@@ -96,20 +99,6 @@ function partsOf(identity: string): Parts {
     };
   } catch {
     return none;
-  }
-}
-
-/** `identity` without its `unmade` paths; as it is when it names none or does not parse. */
-function withoutUnmade(identity: string): string {
-  if (!identity.includes('"unmade"')) return identity;
-  try {
-    const parsed: unknown = JSON.parse(identity);
-    if (!Array.isArray(parsed)) return identity;
-    const [tag, paths, extra] = parsed as [unknown, unknown, Record<string, unknown> | undefined];
-    const { unmade: _, ...rest } = extra ?? {};
-    return JSON.stringify([tag, paths, rest]);
-  } catch {
-    return identity;
   }
 }
 
