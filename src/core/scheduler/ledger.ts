@@ -80,12 +80,14 @@ const UNPROBED = { hits: [], mayWait: true } as const;
 export const MAX_DISCARDS = 3;
 
 /**
- * Row 011-494: what a first-seen `unknown` reason adds when some of the new
- * paths did not exist when hashed (cezar's `index.html?view=…` under a
- * per-pid folder, `016-extensions/research/observer-url-query-paths.md`).
+ * Row 011-494: what a first-seen `unknown` reason adds when the stat cache
+ * holds some of the new paths as no regular file or symlink (`hashOf` null:
+ * missing, or a FIFO or other special file, `hash/hasher.ts` `stat`; review
+ * `reviews/0.1.768-011-494.md` B1), such as cezar's `index.html?view=…` under a
+ * per-pid folder (`016-extensions/research/observer-url-query-paths.md`).
  */
 export const FIRST_SEEN_ABSENT =
-  ", some of which did not exist: a path name that changes every run (a process id, a random suffix, a URL query) is a new input each time, so give it a fixed name";
+  ", some of which were missing or not regular files: a path name that changes every run (a process id, a random suffix, a URL query) is a new input each time, so give it a fixed name";
 
 /** A file `rerunFirstSeen` holds `unknown`, with the first-seen paths its reason samples. */
 interface Exhausted {

@@ -200,7 +200,7 @@ describe(
       for (const pool of POOLS) {
         expect(status).toMatch(
           new RegExp(
-            `\\n  ${pool}: test/new-path\\.test\\.ts: ran, nothing recorded: 3 runs in a row read paths no earlier run had read, some of which did not exist: a path name that changes every run \\(a process id, a random suffix, a URL query\\) is a new input each time, so give it a fixed name \\(paths: data/new-\\d+\\.txt`,
+            `\\n  ${pool}: test/new-path\\.test\\.ts: ran, nothing recorded: 3 runs in a row read paths no earlier run had read, some of which were missing or not regular files: a path name that changes every run \\(a process id, a random suffix, a URL query\\) is a new input each time, so give it a fixed name \\(paths: data/new-\\d+\\.txt`,
           ),
         );
       }
