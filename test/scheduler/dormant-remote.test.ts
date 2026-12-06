@@ -87,6 +87,8 @@ interface SideOptions {
   readonly dormant?: boolean;
   /** A wake binds no pool, so the remote stays dormant and the start unwoken. */
   readonly unbound?: boolean;
+  /** The default `baseline.onStart`, `lookup-only`, over `groupPolicy`'s run-missing. */
+  readonly lookupOnly?: boolean;
 }
 
 async function dormantSide(options: SideOptions = {}) {
@@ -95,6 +97,7 @@ async function dormantSide(options: SideOptions = {}) {
   const policy: Policy = {
     ...DEFAULT_POLICY,
     ...groupPolicy({ checks: options.checks ?? [UNIT] }),
+    ...(options.lookupOnly === true ? { baseline: DEFAULT_POLICY.baseline } : {}),
   };
   const gate = new RunnerGate(() => policy);
   const remote = fakeDormancy(options.unbound);
@@ -291,26 +294,25 @@ describe("a killed daemon's queued files through dormant starts (row 011-491)", 
     );
 
   it("keeps them owed through an unwoken dormant start, and the wake runs them", async () => {
-    const { repo, store, worktreeId } = await keyedThen((path) =>
-      path === A ? "running" : "queued",
-    );
-    const unwoken = await dormantSide({ repo, unbound: true });
+    // A is owed; B is not, though its source moved too (review wave-152 S1).
+    const { repo, store, worktreeId } = await keyedThen((path) => (path === A ? "running" : null));
+    const unwoken = await dormantSide({ repo, unbound: true, lookupOnly: true });
     expect(unwoken.remote.wakes(), "the owed work asks a wake").toBe(1);
     expect(unwoken.gate.remoteDormant(), "no pool bound: still dormant").toBe(true);
     expect(calls(unwoken.counts), "no runner call").toEqual({});
     await unwoken.side.scheduler.close();
     // A `running` row is a claim on its key (001-205): kept only as owed, never as running.
-    expect(pendingOf(store, worktreeId)).toEqual({ [A]: "queued", [B]: "queued" });
+    expect(pendingOf(store, worktreeId)).toEqual({ [A]: "queued", [B]: null });
 
-    const { side, remote, runner } = await dormantSide({ repo });
+    const { side, remote, runner, policy } = await dormantSide({ repo, lookupOnly: true });
+    expect(policy.baseline.onStart).toBe("lookup-only");
     await side.rest();
-    expect(remote.wakes(), "the handed-over files wake it at start").toBe(1);
-    await expect.poll(() => side.current(A) && side.current(B), { timeout: 20_000 }).toBe(true);
+    expect(remote.wakes(), "the handed-over file wakes it at start").toBe(1);
+    await expect.poll(() => side.current(A), { timeout: 20_000 }).toBe(true);
+    await side.rest();
     const ran = runner.runs.flatMap((run) => run.files.map((file) => file.path));
-    expect(
-      new Set(ran),
-      "the predecessor's queue ran at the moved keys, under lookup-only",
-    ).toEqual(new Set([A, B]));
+    expect(ran, "only the predecessor's owed file ran, at its moved key").toEqual([A]);
+    expect(side.current(B), "the unowed miss stays not current under lookup-only").toBe(false);
   });
 
   it("a clean stop with nothing queued still starts dormant after a dormant start", async () => {
