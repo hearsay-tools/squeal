@@ -12,6 +12,7 @@ import { claimantOf } from "../core/status/open-runs.js";
 import { readRemoteFacts } from "../core/status/remote-status.js";
 import { checksByFile, type UnknownReasons, unknownReasons } from "../core/status/unknown-files.js";
 import type { EpochMs, WorktreeId } from "../core/types/common.js";
+import { daemonIncarnation } from "../core/types/daemon.js";
 import type { CheckKey, TestFileRef } from "../core/types/keys.js";
 import type { KnownState } from "../core/types/state.js";
 import type { UnknownTestFile } from "../core/types/status.js";
@@ -63,7 +64,8 @@ export interface HeldRun {
    * `OUTAGE_ACK_MS` (it neither queued the file, nor ended the request,
    * nor asked the remote), the remote's summary shows no connect in
    * flight, and (row 026-108 R2) the daemon records no retry or recovery
-   * in flight (`OutageWork`). It no longer holds the wait.
+   * in flight (`OutageWork`); R3: a record the daemon serving the worktree
+   * now did not write is none. It no longer holds the wait.
    */
   readonly idle?: boolean;
 }
@@ -285,12 +287,15 @@ export class WaitAsks {
     const now = Date.now();
     let reaching: boolean | undefined;
     // Row 026-108 S3: asked `ackMs` ago or more, with no connect of the remote in flight;
-    // R2: and no retry or recovery the daemon took in flight.
+    // R2: and no retry or recovery the daemon took in flight; R3: the daemon serving now.
     const quiet = (askedAt: number | undefined) => {
       if (askedAt === undefined || now - askedAt < this.ackMs) return false;
       reaching ??=
         readRemoteFacts(store, worktreeId)?.state === "connecting" ||
-        outageWorkInFlight(readOutageWork(store, worktreeId));
+        outageWorkInFlight(
+          readOutageWork(store, worktreeId),
+          daemonIncarnation(store.worktrees.get(worktreeId)?.daemon ?? null),
+        );
       return !reaching;
     };
     return askedEnds(store, worktreeId, this.#runs ?? [], all, this.#at, quiet);

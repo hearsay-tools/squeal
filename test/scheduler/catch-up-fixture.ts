@@ -11,6 +11,8 @@ import { createScheduler } from "../../src/core/scheduler/scheduler.js";
 import { isStoreOpenFailure, openStore } from "../../src/core/store/open.js";
 import { storePaths } from "../../src/core/store/paths.js";
 import type { CheckPriority } from "../../src/core/types/check-groups.js";
+import type { AbsolutePath, EpochMs } from "../../src/core/types/common.js";
+import { daemonIncarnation } from "../../src/core/types/daemon.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
 import type { RevisionTrigger } from "../../src/core/types/revision.js";
@@ -18,6 +20,7 @@ import type { RunnerAdapter, RunOptions, RunReport } from "../../src/core/types/
 import { declareTraits, type RunnerTraits } from "../../src/core/types/runner-traits.js";
 import type { Rest, Scheduler } from "../../src/core/types/scheduler.js";
 import type { Store } from "../../src/core/types/store.js";
+import type { DaemonRecord } from "../../src/core/types/store-records.js";
 import { countCalls, type QuietOptions, quiet, RunnerCalls } from "../helpers/quiet-point.js";
 import { harnessClock, type VirtualClock } from "../helpers/virtual-clock.js";
 import { claimRepo } from "./claims-fixture.js";
@@ -257,6 +260,12 @@ export interface CatchUpOptions {
   readonly backlogSlot?: (testFile: TestFileRef) => number | null;
   /** `false`: runs ignore a cancel, as node:test's and pytest's do. */
   readonly cancels?: boolean;
+  /**
+   * Row 026-108 R3: the registered daemon's start token, which makes its
+   * incarnation (`daemonIncarnation`) and the scheduler's `incarnation`.
+   * Absent: a daemon with no token, and a scheduler with no incarnation.
+   */
+  readonly token?: string;
   /** `SchedulerOptions.runnerPartMs`: the bound on one runner-part call. */
   readonly runnerPartMs?: number;
   /** `SchedulerOptions.resumesRest`: the start resumes a rest (row 011-91). */
@@ -352,19 +361,22 @@ export function catchUpSide(repo: CatchUpRepo, root: string, options: CatchUpOpt
   if (isStoreOpenFailure(opened)) throw new Error(`store: ${JSON.stringify(opened)}`);
   const store: Store = opened;
   const worktreeId = worktreeIdFor(root);
+  const daemon: DaemonRecord = {
+    socketPath: `/tmp/squeal-catch-up-${worktreeId}.sock` as AbsolutePath,
+    startedAt: Date.now() as EpochMs,
+    heartbeatAt: Date.now() as EpochMs,
+    heartbeatIntervalMs: 60_000,
+    squealVersion: "0.0.0-test",
+    ...(options.token === undefined ? {} : { token: options.token }),
+  };
+  const incarnation = daemonIncarnation(daemon);
   store.worktrees.upsert({
     id: worktreeId,
     root,
     commonDir,
     isMain: root === repo.main,
     registeredAt: Date.now(),
-    daemon: {
-      socketPath: `/tmp/squeal-catch-up-${worktreeId}.sock`,
-      startedAt: Date.now(),
-      heartbeatAt: Date.now(),
-      heartbeatIntervalMs: 60_000,
-      squealVersion: "0.0.0-test",
-    },
+    daemon,
   });
   const beat = setInterval(() => store.worktrees.heartbeat(worktreeId, Date.now()), 12_000);
   const { now, advance, clock, scheduler: clocked } = harnessClock(options.clock, options.now);
@@ -402,6 +414,7 @@ export function catchUpSide(repo: CatchUpRepo, root: string, options: CatchUpOpt
     capacity: { dir: repo.poolDir, hostSlots: options.hostSlots, host: null, cpus: 64 },
     ...(options.runnerPartMs === undefined ? {} : { runnerPartMs: options.runnerPartMs }),
     ...(options.resumesRest === undefined ? {} : { resumesRest: options.resumesRest }),
+    ...(incarnation === null ? {} : { incarnation }),
     ...clocked,
     ...options.scheduler,
   });

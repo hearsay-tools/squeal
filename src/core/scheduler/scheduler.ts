@@ -264,8 +264,13 @@ class TierScheduler implements Scheduler {
       this.#wakes,
     );
     this.#install = new InstallStamps(options.root);
-    this.#outageWork = new OutageWork(options.store, options.worktreeId, this.#now, (error) =>
-      this.#backgroundError("could not record a retry or a remote's recovery in flight", error),
+    this.#outageWork = new OutageWork(
+      options.store,
+      options.worktreeId,
+      this.#now,
+      (error) =>
+        this.#backgroundError("could not record a retry or a remote's recovery in flight", error),
+      options.incarnation,
     );
     this.#storedKeys = new StoredKeys(this.#now());
     this.#hold = new MergeHold({

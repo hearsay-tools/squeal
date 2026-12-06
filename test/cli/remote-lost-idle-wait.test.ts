@@ -11,7 +11,7 @@ import type { EpochMs, RevisionNumber, WorktreeId } from "../../src/core/types/c
 import type { CheckKey } from "../../src/core/types/keys.js";
 import type { NotRunReason } from "../../src/core/types/not-run.js";
 import type { Store } from "../../src/core/types/store.js";
-import { key, NOW, ref, repoWith } from "./status-wait-fixture.js";
+import { INCARNATION, key, NOW, ref, repoWith } from "./status-wait-fixture.js";
 
 /*
  * Row 026-108 S3 (#343: 103 s; #351: to the deadline): a named wait whose
@@ -185,6 +185,35 @@ describe("a named wait nothing can give a verdict (row 026-108 S3)", () => {
     await inFlight;
     const ended = await wait(w.root);
     expect(ended.ended.outcome).toBe("settled");
+    expect(ended.text).toContain(`; ${IDLE}.`);
+  });
+
+  it("holds for work the daemon serving now records, not for a dead predecessor's (R3)", async () => {
+    const w = worktree(DOWN);
+    const track = (incarnation: string) => {
+      const work = new OutageWork(
+        w.store,
+        w.id,
+        () => Date.now() as EpochMs,
+        () => {},
+        incarnation,
+      );
+      let end = () => {};
+      const inFlight = work.track(() => new Promise<void>((r) => (end = r)));
+      return { end, inFlight };
+    };
+    // Begun by the daemon registered on the worktree: the wait holds.
+    const live = track(INCARNATION as string);
+    const held = await wait(w.root, askNamedRuns, 600);
+    expect(held.ended.outcome).toBe("timeout");
+    live.end();
+    await live.inFlight;
+    // Begun by a daemon that died in flight: its record never ends, and the wait does not hold for it.
+    track("0.0.0-test@1#dead");
+    const ended = await wait(w.root);
+    expect(ended.ended.outcome).toBe("settled");
+    expect(ended.ms).toBeLessThan(5_000);
+    expect(ended.ended.files.map((f) => f.state)).toEqual(["unknown"]);
     expect(ended.text).toContain(`; ${IDLE}.`);
   });
 });

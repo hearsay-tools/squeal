@@ -11,7 +11,7 @@ import { repoWith } from "../cli/status-wait-fixture.js";
 /*
  * Row 026-108 R2: the daemon's record of a retry or a remote's recovery in
  * flight, which a named wait reads before it stops holding for a run an
- * outage holds.
+ * outage holds. R3: it names the daemon that wrote it.
  */
 
 describe("the record of outage work in flight (row 026-108 R2)", () => {
@@ -36,12 +36,12 @@ describe("the record of outage work in flight (row 026-108 R2)", () => {
     endFirst();
     await first;
     // The second piece is still in flight.
-    expect(outageWorkInFlight(readOutageWork(store, id))).toBe(true);
+    expect(outageWorkInFlight(readOutageWork(store, id), null)).toBe(true);
     now = 4_000;
     endSecond();
     await second;
     expect(readOutageWork(store, id)).toEqual({ since: 1_000, until: 4_000 });
-    expect(outageWorkInFlight(readOutageWork(store, id))).toBe(false);
+    expect(outageWorkInFlight(readOutageWork(store, id), null)).toBe(false);
   });
 
   it("ends the record when the work throws, and passes the error on", async () => {
@@ -78,6 +78,48 @@ describe("the record of outage work in flight (row 026-108 R2)", () => {
     );
     expect(await work.track(async () => "done")).toBe("done");
     expect(errors).toHaveLength(2);
+  });
+
+  it("names its daemon, and is in flight only while that daemon serves the worktree (R3)", async () => {
+    const { repo, store } = repoWith([], []);
+    const id = repo.mainId as WorktreeId;
+    const work = new OutageWork(
+      store,
+      id,
+      () => 7 as EpochMs,
+      () => {},
+      "0.0.0-test@1#dead",
+    );
+    let end = () => {};
+    const inFlight = work.track(() => new Promise<void>((r) => (end = r)));
+    const record = readOutageWork(store, id);
+    expect(record).toEqual({ since: 7, by: "0.0.0-test@1#dead" });
+    expect(outageWorkInFlight(record, "0.0.0-test@1#dead")).toBe(true);
+    // Its successor serves the worktree, or no daemon does.
+    expect(outageWorkInFlight(record, "0.0.0-test@2#next")).toBe(false);
+    expect(outageWorkInFlight(record, null)).toBe(false);
+    end();
+    await inFlight;
+    expect(readOutageWork(store, id)).toEqual({ since: 7, until: 7, by: "0.0.0-test@1#dead" });
+    expect(outageWorkInFlight(readOutageWork(store, id), "0.0.0-test@1#dead")).toBe(false);
+  });
+
+  it("without a daemon names none and is in flight whoever serves (R2's record)", async () => {
+    const { repo, store } = repoWith([], []);
+    const id = repo.mainId as WorktreeId;
+    const work = new OutageWork(
+      store,
+      id,
+      () => 7 as EpochMs,
+      () => {},
+    );
+    let end = () => {};
+    const inFlight = work.track(() => new Promise<void>((r) => (end = r)));
+    expect(readOutageWork(store, id)).toEqual({ since: 7 });
+    expect(outageWorkInFlight(readOutageWork(store, id), null)).toBe(true);
+    expect(outageWorkInFlight(readOutageWork(store, id), "0.0.0-test@2#next")).toBe(true);
+    end();
+    await inFlight;
   });
 
   it("reads an unparsable record as none", () => {
