@@ -7,7 +7,7 @@ import type { AbsolutePath } from "../../core/types/common.js";
 import type { InvalidatedPath } from "../../core/types/runner.js";
 import { expandsFromDisk } from "./dynamic.js";
 import { depToPath, resolutionBases, resolutionCandidates } from "./graph.js";
-import { relistFor } from "./unlisted.js";
+import { mayBeTestFile, relistFor } from "./unlisted.js";
 
 type ModuleGraph = TestProject["vite"]["environments"][string]["moduleGraph"];
 type ModuleNode = NonNullable<ReturnType<ModuleGraph["getModuleById"]>>;
@@ -80,21 +80,6 @@ export async function invalidateStructural(
   }
   const edited = paths.filter((p) => p.kind === "change" && !moved.has(p)).map((p) => p.abs);
   return relistFor(vitest, edited).length > 0;
-}
-
-/**
- * Row 011-486 (gh-348): whether `file` may match the project's test globs.
- * Under `includeSource` Vitest reads a matching file for in-source tests,
- * the one step of the match that can throw; a deleted file cannot be read,
- * and may have held some, so it counts: the listing is dropped, and the
- * next listing globs again and meets any error that stays.
- */
-function mayBeTestFile(project: TestProject, file: AbsolutePath): boolean {
-  try {
-    return project.matchesTestGlob(file, () => "");
-  } catch {
-    return true;
-  }
 }
 
 /**

@@ -22,12 +22,20 @@ export function relistFor(vitest: Vitest, paths: readonly AbsolutePath[]): Absol
 function lacksTestFile(project: TestProject, abs: AbsolutePath): boolean {
   // Read before the match: `matchesTestGlob` adds a match to the cached listing.
   const cached = (project as unknown as { testFilesList: readonly string[] | null }).testFilesList;
-  if (cached === null || cached.includes(abs)) return false;
+  return cached !== null && !cached.includes(abs) && mayBeTestFile(project, abs);
+}
+
+/**
+ * Row 011-486 (gh-348): whether `file` may match the project's test globs.
+ * Under `includeSource` Vitest reads a matching file for in-source tests,
+ * the one step of the match that can throw; a deleted file cannot be read,
+ * and may have held some, so it counts: the listing is dropped, and the
+ * next listing globs again and meets any error that stays.
+ */
+export function mayBeTestFile(project: TestProject, file: AbsolutePath): boolean {
   try {
-    return project.matchesTestGlob(abs);
+    return project.matchesTestGlob(file, () => "");
   } catch {
-    // Under `includeSource` the match reads the file; one that cannot be read lists again,
-    // and that listing meets any error that stays (row 011-486).
     return true;
   }
 }
