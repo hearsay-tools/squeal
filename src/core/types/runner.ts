@@ -21,6 +21,15 @@ import type { RunnerTraits } from "./runner-traits.js";
 export interface InvalidatedPath {
   readonly path: RelativePath;
   readonly kind: "add" | "change" | "delete" | "touch";
+  /**
+   * Review 0.1.767 B2 (row 011-493, 011 C4 case 2 and C14): a `touch` a
+   * named request sent, not the disk: nothing was written, it only asks
+   * whether the runner's listing lacks a test file at the path
+   * (`InvalidateResult.relist`). A runner that tells the two apart drops
+   * nothing it read for it, no cache and no instance; one that does not
+   * hears a touch.
+   */
+  readonly named?: true;
 }
 
 /** What `invalidate` did. A recreate re-keys every check of the project through the environment hash (D12). */

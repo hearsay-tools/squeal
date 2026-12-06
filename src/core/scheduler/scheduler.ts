@@ -1043,7 +1043,7 @@ class TierScheduler implements Scheduler {
 
   /** The runner part of the named touches of `paths`, applied (`#relistNamed`). */
   async #listNamed(paths: readonly RelativePath[]): Promise<void> {
-    this.#runnerWork.queueTouched(paths);
+    this.#runnerWork.queueNamed(paths);
     await this.#runnerWork.afterTier(async () => {}, "waiting for the listing of named paths");
   }
 

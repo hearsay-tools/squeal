@@ -107,7 +107,8 @@ export interface RunnerPart {
  *
  * - `runner.invalidate` with every change, and as `touch` each path its
  *   batch touched with no change (task 001-159), whose referencing test
- *   files' closures are fetched again; after a recheck that recreated
+ *   files' closures are fetched again, and each path a named request sent
+ *   (`named`, row 011-493), which fetches none; after a recheck that recreated
  *   projects (`recheckRunner`, task 007-26), those projects instead;
  * - the environment is read again when the runner recreated a project, when
  *   an environment input changed, or while a runner failure is outstanding;
@@ -157,7 +158,7 @@ export async function fetchRunnerPart(
   revision: Revision,
   content: ContentRekey,
   carried: Iterable<TestFileRef>,
-  touched: readonly RelativePath[] = [],
+  touched: readonly InvalidatedPath[] = [],
   rechecked?: readonly ProjectName[],
   onProgress: RefinementListener = () => {},
 ): Promise<RunnerPart> {
@@ -168,10 +169,7 @@ export async function fetchRunnerPart(
   const structural = changes.some((c) => c.oldHash === null || c.newHash === null);
   const failures: Failures = new Map();
   const retrying = ledger.broken;
-  const invalidations: InvalidatedPath[] = [
-    ...changes.map(toInvalidatedPath),
-    ...touched.map((path) => ({ path, kind: "touch" as const })),
-  ];
+  const invalidations: InvalidatedPath[] = [...changes.map(toInvalidatedPath), ...touched];
 
   if (rechecked === undefined) onProgress("invalidating");
   const invalidated =
@@ -226,7 +224,8 @@ export async function fetchRunnerPart(
   pick(keys.runtimeUnresolved());
   pick(carried);
   // Task 001-159: a closure fetched while a touched file held other bytes may name their imports.
-  pick(keys.index.reverse.referencing(touched));
+  // Review 0.1.767 B2: a named touch wrote nothing.
+  pick(keys.index.reverse.referencing(touched.filter((p) => p.named !== true).map((p) => p.path)));
   const moved = changes.filter((c) => !keys.isDeclaredInput(c.path));
   pick(closuresToReresolve(moved, keys.index.reverse, keys.isDeclaredInput));
   // Row 021-30: the stored import graph answers where it can vouch; the host walks otherwise.

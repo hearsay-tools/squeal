@@ -3,7 +3,7 @@ import { isBusy } from "../store/connection.js";
 import type { RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Revision } from "../types/revision.js";
-import type { RunnerClosure } from "../types/runner.js";
+import type { InvalidatedPath, RunnerClosure } from "../types/runner.js";
 import type { RefinementProgress } from "../types/scheduler.js";
 import type { SchedulerContext } from "./context.js";
 import { OwedRunnerWork } from "./deferred-keying.js";
@@ -24,14 +24,22 @@ interface RunnerTask {
   cancel(): void;
   /** The runner part of a revision, which a reinstall drops (`dropRefinements`). */
   readonly refine?: true;
-  /** A runner-only refinement of touched paths (`queueTouched`), until it starts. */
-  readonly touched?: Set<RelativePath>;
+  /**
+   * A runner-only refinement of touched paths (`queueTouched`), until it
+   * starts: each path, and whether only a named request sent it (`queueNamed`).
+   */
+  readonly touched?: Map<RelativePath, boolean>;
   /** A recheck (`queueRecheck`), which stands in for no refinement. */
   readonly recheck?: true;
   /** Spec 026 D1: a deferred revision recorded refined with no runner call; stands in for none. */
   readonly recorded?: true;
   /** A revision's runner part (`queueRefine`) until it starts; a newer revision supersedes it. */
   queued?: QueuedRefine;
+}
+
+/** A touch of `path` for `invalidate`; `named` when only a named request sent it. */
+function touchOf(path: RelativePath, named = false): InvalidatedPath {
+  return named ? { path, kind: "touch", named } : { path, kind: "touch" };
 }
 
 /** A runner-only refinement re-keys no content. */
@@ -118,7 +126,12 @@ export class RunnerWork {
     const task: RunnerTask = {
       run: () => {
         const { revision: last, content: found, touched: paths } = task.queued ?? newer;
-        return this.#refine(last, found, last.number, paths);
+        return this.#refine(
+          last,
+          found,
+          last.number,
+          paths.map((path) => touchOf(path, false)),
+        );
       },
       cancel: () => {},
       refine: true,
@@ -140,17 +153,26 @@ export class RunnerWork {
     else this.#pushTouched(touched);
   }
 
-  #pushTouched(touched: readonly RelativePath[]): void {
+  /**
+   * Review 0.1.767 B2 (row 011-493, 011 C4 case 2): queues the touches a
+   * named request sends (`InvalidatedPath.named`) as `queueTouched` queues
+   * the disk's; a path the disk touched too is the disk's. While runner
+   * work is deferred none is owed: the wake's start lists.
+   */
+  queueNamed(paths: readonly RelativePath[]): void {
+    if (!this.#deferred()) this.#pushTouched(paths, true);
+  }
+
+  #pushTouched(touched: readonly RelativePath[], named = false): void {
     const queued = this.#tasks.find((task) => task.touched !== undefined)?.touched;
-    if (queued !== undefined) {
-      for (const path of touched) queued.add(path);
-      return;
-    }
-    const paths = new Set(touched);
+    const paths = queued ?? new Map<RelativePath, boolean>();
+    for (const path of touched) paths.set(path, named && paths.get(path) !== false);
+    if (queued !== undefined) return;
     this.#tasks.push({
       run: () => {
         const { context, ledger } = this.host.started();
-        return this.#refine(unchanged(context, ledger), NO_CONTENT, null, [...paths].sort());
+        const touches = [...paths.keys()].sort().map((path) => touchOf(path, paths.get(path)));
+        return this.#refine(unchanged(context, ledger), NO_CONTENT, null, touches);
       },
       cancel: () => {},
       refine: true,
@@ -349,7 +371,7 @@ export class RunnerWork {
     revision: Revision,
     content: ContentRekey,
     refined: Revision["number"] | null,
-    touched: readonly RelativePath[] = [],
+    touched: readonly InvalidatedPath[] = [],
     recheck = false,
   ): Promise<void> {
     const { context, ledger } = this.host.started();

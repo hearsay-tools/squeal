@@ -469,12 +469,14 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
    * reconciled yet, which then never makes a revision.
    */
   invalidate(paths: readonly InvalidatedPath[]): Promise<InvalidateResult> {
-    const touched = paths.filter((p) => p.kind === "touch").map((p) => p.path);
+    const touches = paths.filter((p) => p.kind === "touch");
     // Row 011-493 (011 C4 case 2): a touched test file the listing lacks, as a named request
     // sends one, lists again. Read from the instance there is: a call would replace it.
     const vitest = this.#vitest;
-    const relist = vitest !== null && relistFor(vitest, touched.map(this.#absolute)).length > 0;
-    this.#touches.hear(touched);
+    const touched = touches.map((p) => this.#absolute(p.path));
+    const relist = vitest !== null && relistFor(vitest, touched).length > 0;
+    // Review 0.1.767 B2: a named touch wrote nothing, so the instance read nothing it lacks.
+    this.#touches.hear(touches.filter((p) => p.named !== true).map((p) => p.path));
     const changed = paths.filter((p) => p.kind !== "touch");
     if (changed.length === 0) {
       return Promise.resolve({ recreatedProjects: [], ...(relist ? { relist } : {}) });

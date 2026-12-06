@@ -42,6 +42,27 @@ describe("the kinds a remote lane queues (row 011-486)", () => {
   });
 });
 
+describe("a named touch a remote lane queues (review 0.1.767 B2)", () => {
+  const DISK = { path: "src/a.ts", kind: "touch" } as const;
+  const NAMED = { path: "src/a.ts", kind: "touch", named: true } as const;
+
+  it.each([
+    ["a disk touch then a named one", [DISK, NAMED], "touch src/a.ts"],
+    ["a named touch then a disk one", [NAMED, DISK], "touch src/a.ts"],
+    ["a named touch alone", [NAMED], "named touch src/a.ts"],
+    [
+      "a named touch then a change",
+      [NAMED, { path: "src/a.ts", kind: "change" }],
+      "change src/a.ts",
+    ],
+  ] as const)("sends %s as the host must hear it", async (_, paths, sent) => {
+    const s = await setup();
+    for (const path of paths) await s.lane.invalidate([path]);
+    await s.lane.run([REF], background());
+    expect(s.remoteInvalidations).toEqual([sent]);
+  });
+});
+
 describe("a rejected remote invalidate (row 011-486)", () => {
   it("keeps its paths for the next invalidate", async () => {
     let failing = true;

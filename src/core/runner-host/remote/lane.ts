@@ -343,10 +343,15 @@ const WEIGHT: Readonly<Record<InvalidatedPath["kind"], number>> = {
  * Row 011-486 (gh-348): what `before` and then `after` of one path leave
  * queued. A change or touch never hides an add or delete, whose structural
  * invalidation drops the runner's test-file listing there; a touch never
- * hides a change, whose contents the tree must receive.
+ * hides a change, whose contents the tree must receive. Review 0.1.767 B2:
+ * a named touch never hides one from the disk, which the host must hear.
  */
 function coalesced(before: InvalidatedPath | undefined, after: InvalidatedPath): InvalidatedPath {
-  return before === undefined || WEIGHT[after.kind] >= WEIGHT[before.kind] ? after : before;
+  return before === undefined || weight(after) >= weight(before) ? after : before;
+}
+
+function weight(path: InvalidatedPath): number {
+  return path.named === true ? -1 : WEIGHT[path.kind];
 }
 
 /** No lease to hold: a machine that keeps no `.git` current. */

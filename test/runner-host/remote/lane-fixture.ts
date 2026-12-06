@@ -176,7 +176,10 @@ export async function setup({
   /** Spec 026 D8.3: each call on the local adapter but `run` and `close`, and on the remote one. */
   const localCalls: string[] = [];
   const remoteCalls: string[] = [];
-  /** Row 011-486: each `invalidate` the lane sent the remote host, `kind path` joined by commas. */
+  /**
+   * Row 011-486: each `invalidate` the lane sent the remote host, `kind path`
+   * joined by commas; a named touch (row 011-493) is `named touch path`.
+   */
   const remoteInvalidations: string[] = [];
   const fake = (
     env: () => RunnerEnvironment,
@@ -266,7 +269,9 @@ export async function setup({
     });
     const invalidate = remoteHost.adapter.invalidate.bind(remoteHost.adapter);
     remoteHost.adapter.invalidate = async (paths) => {
-      remoteInvalidations.push(paths.map((p) => `${p.kind} ${p.path}`).join(","));
+      remoteInvalidations.push(
+        paths.map((p) => `${p.named === true ? "named " : ""}${p.kind} ${p.path}`).join(","),
+      );
       const failed = (await invalidateError?.()) ?? null;
       if (failed !== null) throw failed;
       return invalidate(paths);
