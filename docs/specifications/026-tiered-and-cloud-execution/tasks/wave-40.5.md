@@ -25,3 +25,12 @@ Read: the review file whole (its B1 and B2 sections give the reproductions step 
 - Expected and left alone: the four "bundles exactly as build produces them" tests once you change `src/` (the coordinator rebuilds). `test/runner-host/host-nice.test.ts:683` on a remote is unattributed and not yours.
 - Checks: touched tests on Node 26 and 22.19 with `timeout 900`, lint, typecheck, `squeal status --wait 60000 <changed paths>`. Leave no vitest process.
 - Use /worker.
+
+## R3. The in-flight record names its daemon (review 0.1.762 B2-R2; the human chose this repair, 2026-12-06)
+
+- **Shape:** repair, test first. The last round: the human approved one narrow repair, no more.
+- **Read:** `reviews/0.1.762-026-108.md` whole (B2-R2 gives the reproduction step by step). The reviewer's probe sources are extracted at `~/projects/squeal/.ai/squawk/t/7e70c1ae/r3-probe/` (`handover.test.ts`, `predecessor.mjs`, `README.md`, the Node 26 and 22.19 logs); port the case into the repository's own test layout, do not run that directory's config as is.
+- **Seam:** `src/core/retry/outage-work.ts` (`OutageWorkRecord`, `outageWorkInFlight`), its writer in `src/core/scheduler/scheduler.ts` (about line 267), its reader in `src/cli/status-wait-ask.ts` (about line 293). The daemon's identity already exists: `DaemonRecord.startedAt` and `squealVersion` (`src/core/daemon/client.ts` line 59 to 67 compares them).
+- **Fix:** the record carries the identity of the daemon that wrote it. A wait counts it as in flight only while that daemon is the one serving the worktree now; a record from any other daemon counts as not in flight. Keep the count of overlapping retries and recoveries. No short expiry as the fix: a live recovery may rightly run past 5 s. A scheduler with no daemon (tests, commit daemons) must still behave as R2.
+- **Tests:** the already-open wait across a killed predecessor and a live idle successor (environment answers, listing and closure refuse) now ends `settled` with the file UNKNOWN and the retry command, well before its deadline; the fresh-wait control still settles; `recovery-wait.test.ts` (held live recovery still open at 5.5 s) and `remote-lost-idle-wait.test.ts` still pass.
+- Commit `fix(026-108 R3): ...`; append an R3 section to `tasks/wave-40-notes.md`. Same rules as R1 and R2.
