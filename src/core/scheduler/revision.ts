@@ -10,6 +10,7 @@ import { NOTHING_CHANGED, type SchedulerContext, tryRunner } from "./context.js"
 import { onlyEditorScratch } from "./editor-scratch.js";
 import { type Failures, failed, settleFailures, settleRecovered } from "./failures.js";
 import type { FileState } from "./files.js";
+import { bindWalks } from "./fresh-walks.js";
 import type { Ledger } from "./ledger.js";
 import { unlistedProjectDirs, unmatchedInputNotes } from "./notes.js";
 import { recordOmittedTestFiles } from "./omitted-test-files.js";
@@ -294,6 +295,12 @@ export async function keyRunnerRetry(
  * taken before it changes anything (spec 021 D2): the import graph, the
  * listing and what it left out, the closures, and the keys of `touched`
  * settled.
+ *
+ * Row 026-108 R1 (review 0.1.761, B1): `changedMeanwhile`, the paths a
+ * revision changed while the runner was asked without the lock, as a
+ * refinement's (`bindWalks`): a walk read from one of them is not stored
+ * under the key set now. Returns the test files whose closure named one,
+ * for the next refinement to resolve again.
  */
 export function storeRunnerRetry(
   context: SchedulerContext,
@@ -301,20 +308,23 @@ export function storeRunnerRetry(
   retry: RunnerRetry,
   touched: readonly TestFileRef[],
   only?: (file: FileState) => boolean,
-): void {
-  if (retry.environments !== null) {
-    recordImportGraph(context, { environments: retry.environments });
+  changedMeanwhile: ReadonlySet<RelativePath> = new Set(),
+): TestFileRef[] {
+  const resolved = retry.closures.map((closure) => closure.testFile);
+  const { stale, walks } = bindWalks(retry, resolved, changedMeanwhile);
+  if (walks.environments !== null && walks.environments !== undefined) {
+    recordImportGraph(context, { environments: walks.environments });
   }
   if (retry.omitted !== null) {
     recordOmittedTestFiles(context.store, context.worktreeId, retry.omitted);
   }
   applyListing(context, ledger, retry.listed);
-  const resolved = retry.closures.map((closure) => closure.testFile);
-  storeClosures(context, resolved, { closures: retry.closures });
+  storeClosures(context, resolved, { closures: walks.closures ?? [] });
   ledger.settle(touched, NOTHING_CHANGED);
   // Row 026-58: a retry for some blocked files (`only`) unblocks only those.
   if (only === undefined) settleFailures(ledger, retry.failures, true, NOTHING_CHANGED);
   else settleRecovered(ledger, retry.failures, only);
+  return stale;
 }
 
 /** Reads the environments under `bound`; unbounded without one. */

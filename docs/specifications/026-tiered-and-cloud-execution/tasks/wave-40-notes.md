@@ -141,3 +141,23 @@ Worker W2. Reproductions ran on the base's code in a detached worktree at `2d464
 1. No replacement: the brief's rule. The exit code stays 0, since a daemon answered.
 2. The version is the store record's, read after the status. The ping's version would need `ensureDaemonProcess` to return it, a change in `ensure.ts`.
 3. An older daemon on time is not mentioned. A hook replaces an older daemon at the next turn (C9); only a stalled one keeps serving.
+
+## R1. Unlocked recovery binds no pre-edit walk to a post-edit key (review 0.1.761, B1)
+
+Repair wave 40.5, worker on the candidate branch. Reproductions ran with `src/` as at `dcaa4d19ff` (the changed `src/` files checked out from it, the test files new).
+
+**Reproduction.** `test/scheduler/recovery-fresh-walks.test.ts`, over `lostThenBack` (moved, unchanged, from `recovery-held.test.ts` to `test/scheduler/recovery-fixture.ts`; the fixture can now answer closures with each walked file's imports and real sha1, hold one closure's answer once read, and hold `invalidate`).
+
+- **Failed on `dcaa4d19ff`.** The recovery reads A's closure (`A -> src/a.ts`) and its answer is held. Meanwhile `src/new.ts` appears, A imports it, and `s.edit("watch", A)` reconciles the edit. With the answer released and the edit's refinement held at `invalidate`, `readImportGraph(...).walk(A)` at the key the edit set held the pre-edit walk (`test/a.test.ts -> src/a.ts`), as the review found. B's walk, which nothing changed underneath, is stored (guard against dropping every walk). After the refinement is released, A's walk names `src/new.ts` and A is current.
+- **Passed on `dcaa4d19ff`, kept as a guard.** The same with only `src/new.ts` edited while the recovery's answer (which already names it) is held: the walk is dropped and the edit's refinement reads A again.
+
+**Fix.** The existing rule, `bindWalks` (`fresh-walks.ts`), as `applyRunnerPart` applies it.
+
+- `request-intake.ts` `#unlocked`: in the runner work's turn, before the runner is asked, `Ledger.refineChanges` collects the paths each reconciled revision changes, as a refinement's runner phase and the import re-walk do; under the lock they are read and cleared, and passed to the stage. Runner calls stay outside the lock, the aggregate bound is unchanged.
+- `Recovery.store(ledger, changedMeanwhile)` returns the test files whose walk it did not store; the intake hands them to `IntakeHost.carry` after the stage commits, and `RunnerWork.carry` puts them in the set the next refinement resolves again (`#carried`).
+- `revision.ts` `storeRunnerRetry(..., only?, changedMeanwhile = ∅)`: `bindWalks` over the retry's closures and environments; only the fresh walks are recorded (`storeClosures`, `recordImportGraph`); returns `stale`. Closures are still keyed as before (as `applyRunnerPart` keys a stale closure: the newest the runner gave). `run --all`'s retry (`checkpoint-requests.ts`) runs under the lock throughout, so its set is empty and nothing changes there.
+
+**Decisions the spec did not settle.**
+
+1. A stale walk is dropped, not refetched: the revision that changed its files queues a refinement behind the recovery, which reads them again (the brief's "drop ... A file whose walk was dropped stays queued for the edit's own refinement").
+2. The carry is kept for parity with `applyRunnerPart`, though no test shows it needed: the edit's refinement already finds the file through the reverse index, which by then holds the recovery's keyed closure (removing the carry leaves both tests passing).

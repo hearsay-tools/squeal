@@ -1,3 +1,4 @@
+import type { RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { SchedulerContext } from "./context.js";
 import type { FileState } from "./files.js";
@@ -80,7 +81,13 @@ export type Planned<A, P> = { readonly plan: P } | { readonly answer: A };
 /** What the runner said when asked again: keyed, tried again while busy, stored with the stage. */
 export interface Recovery {
   key(n: number): Promise<void>;
-  store(ledger: Ledger): void;
+  /**
+   * Row 026-108 R1: `changedMeanwhile`, the paths a revision changed while
+   * the runner was asked (`unlocked`; empty under the lock). Returns the
+   * test files whose walk it did not store for that, which the next
+   * refinement resolves again (`fresh-walks.ts`).
+   */
+  store(ledger: Ledger, changedMeanwhile: ReadonlySet<RelativePath>): readonly TestFileRef[];
 }
 
 /** Rule 3: the runner work the request waits for. */

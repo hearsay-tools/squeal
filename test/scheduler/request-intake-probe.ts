@@ -190,6 +190,7 @@ export function probeHost(
     runnerPending: () => false,
     afterRunnerWork: (task, operation) => lock.run(task, operation),
     runnerWorkTurn: (task) => task(),
+    carry: () => {},
     record: (files) => {
       log.push(`record ${files.map((f) => f.ref.path).join(" ")} (${seen()})`);
       progress.ask(files);

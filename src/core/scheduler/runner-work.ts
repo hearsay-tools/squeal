@@ -449,6 +449,15 @@ export class RunnerWork {
     });
   }
 
+  /**
+   * Row 026-108 R1: test files whose walk a recovery read before a revision
+   * changed it; the next refinement resolves them again, as it does a
+   * refinement's own (`fresh-walks.ts`).
+   */
+  carry(refs: readonly TestFileRef[]): void {
+    for (const ref of refs) this.#carried.set(testFileId(ref), ref);
+  }
+
   /** Settles every queued task: the scheduler closed first. */
   cancel(): void {
     for (const task of this.#tasks.splice(0)) task.cancel();

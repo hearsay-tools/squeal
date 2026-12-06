@@ -36,7 +36,10 @@ import { storedOutages } from "./stored-outages.js";
  * slow to answer, and one bound holds for all its calls together
  * (`runnerPartBound`, `whole`). A retry abandoned at that bound stores
  * nothing: its blocked files keep their outage reason, so the next recovery
- * or request asks again, and the abandoned call is a note.
+ * or request asks again, and the abandoned call is a note. Row 026-108 R1
+ * (review 0.1.761, B1): an edit reconciled meanwhile keeps the walks read
+ * from the files it changed off the keys it set (`storeRunnerRetry`); the
+ * edit's refinement reads those test files again.
  */
 
 /** Whether `ledger` holds a file blocked for a not-run reason `match` accepts. */
@@ -106,7 +109,8 @@ export function outageRecoveryRequest(
           key: async () => {
             touched = await keyRunnerRetry(context, retry);
           },
-          store: (held) => storeRunnerRetry(context, held, retry, touched, only),
+          store: (held, meanwhile) =>
+            storeRunnerRetry(context, held, retry, touched, only, meanwhile),
         };
       },
     },

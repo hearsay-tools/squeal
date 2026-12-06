@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { type BusyWaits, retryWhileBusy } from "../store/busy.js";
 import { isBusy } from "../store/connection.js";
+import type { RelativePath } from "../types/common.js";
+import type { TestFileRef } from "../types/keys.js";
 import type { FeedPasses } from "../types/watcher.js";
 import type { SchedulerContext } from "./context.js";
 import { recordCovered } from "./covered-files.js";
@@ -72,6 +74,8 @@ export interface IntakeHost {
   runnerWorkTurn<T>(task: () => Promise<T>, operation: string): Promise<T>;
   /** Row 018-12: a request's covered files; their ends are activity. */
   record(files: readonly FileState[]): void;
+  /** Row 026-108 R1: test files whose walk went stale meanwhile; the next refinement resolves them. */
+  carry(files: readonly TestFileRef[]): void;
   wakeAll(): void;
   /** `group`'s lane; a group with no lane of its own (`tests`) has none to wake. */
   wakeLane(group: string): void;
@@ -81,6 +85,9 @@ export interface IntakeHost {
 
 /** A stage that met runner work it waits for (`whenPending`). */
 const DEFERRED = Symbol("deferred");
+
+/** Under the lock throughout, no revision changes a path meanwhile. */
+const NONE: ReadonlySet<RelativePath> = new Set();
 
 export class RequestIntake {
   readonly #host: IntakeHost;
@@ -224,7 +231,10 @@ export class RequestIntake {
    * Row 026-108 S4: `pending`'s runner calls in the runner work's turn
    * without the lock, then its keying and the stage under it, as `#perTry`
    * takes them. An install awaited by then drops what the runner said: the
-   * stage takes the install-wait answer.
+   * stage takes the install-wait answer. Row 026-108 R1 (review 0.1.761,
+   * B1): the paths the revisions reconciled meanwhile change are collected
+   * as a refinement's runner phase collects them (`Ledger.refineChanges`),
+   * and the stage stores no walk read from one of them (`Recovery.store`).
    */
   #unlocked<A, P>(
     request: Request<A, P>,
@@ -237,15 +247,24 @@ export class RequestIntake {
     const plan = undefined as P;
     return host.runnerWorkTurn(async () => {
       const { context, ledger } = host.started();
-      const asked = host.waiting() === null ? await pending(context, ledger) : null;
-      return host.lock.run(async () => {
-        const reason = host.waiting();
-        const recovered = reason === null ? asked : null;
-        if (recovered !== null) await this.#request(operation, (n) => recovered.key(n));
-        return this.#request(operation, async () =>
-          this.#staged(this.#stage(request, store, plan, id, reason, recovered, false)),
-        );
-      }, `${operation} after the runner work`);
+      ledger.refineChanges = new Set();
+      try {
+        const asked = host.waiting() === null ? await pending(context, ledger) : null;
+        return await host.lock.run(async () => {
+          const meanwhile = ledger.refineChanges ?? new Set<RelativePath>();
+          ledger.refineChanges = null;
+          const reason = host.waiting();
+          const recovered = reason === null ? asked : null;
+          if (recovered !== null) await this.#request(operation, (n) => recovered.key(n));
+          return this.#request(operation, async () =>
+            this.#staged(
+              this.#stage(request, store, plan, id, reason, recovered, false, meanwhile),
+            ),
+          );
+        }, `${operation} after the runner work`);
+      } finally {
+        ledger.refineChanges = null;
+      }
     }, operation);
   }
 
@@ -265,8 +284,10 @@ export class RequestIntake {
     reason: string | null,
     recovered: Recovery | null,
     deferWhenPending: boolean,
+    changedMeanwhile: ReadonlySet<RelativePath> = NONE,
   ): A | typeof DEFERRED {
     const { installWait } = request;
+    let stale: readonly TestFileRef[] = [];
     const done = this.#transact((context, ledger): Staged<A> | { waited: A } | typeof DEFERRED => {
       if (reason !== null && "stage" in installWait) {
         const waited = installWait.stage(context, ledger, id, reason);
@@ -274,13 +295,14 @@ export class RequestIntake {
         return { waited: waited.answer };
       }
       if (deferWhenPending && (ledger.broken || this.#host.runnerPending())) return DEFERRED;
-      recovered?.store(ledger);
+      stale = recovered?.store(ledger, changedMeanwhile) ?? [];
       const staged = store.stage(context, ledger, plan, id);
       if (store.record === undefined) recordCovered(context, ledger, id, staged.covered, null);
       return staged;
     });
     if (done === DEFERRED) return DEFERRED;
     if ("waited" in done) return done.waited;
+    if (stale.length > 0) this.#host.carry(stale);
     this.#host.record(done.covered);
     this.#wake(request.wake, done.covered);
     return done.answer;
