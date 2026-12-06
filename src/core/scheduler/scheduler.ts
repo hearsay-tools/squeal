@@ -1022,20 +1022,28 @@ class TierScheduler implements Scheduler {
 
   /**
    * Row 011-493 (011 C4 case 2, amended 2026-12-06): the named paths
-   * `NamedRelist` takes go to the runner as `touch`, and this waits until
-   * that runner part is applied, so a runner whose listing lacked one has
-   * listed it. Not while runner work is deferred (026 D1.2): the wake lists.
+   * `NamedRelist` takes go to the runner as a named `touch`, and this waits
+   * until that runner part is applied, so a runner whose listing lacked one
+   * has listed it. Review 0.1.767 B1: a request that finds a path's attempt
+   * reserved at this revision waits for that one, outside the lock. Not
+   * while runner work is deferred (026 D1.2): the wake lists.
    */
   async #relistNamed(paths: readonly RelativePath[]): Promise<void> {
     if (this.#runnerWake.facts().deferred) return;
-    const touched = await this.#lock.run(() => {
+    const attempt = await this.#lock.run(() => {
       const context = this.#context;
       const ledger = this.#ledger;
-      if (context === null || ledger === null) return [];
+      if (context === null || ledger === null) return null;
       return this.#namedRelist.take(context, ledger, paths);
     }, "finding the named paths no listed test file holds");
-    if (touched.length === 0) return;
-    this.#runnerWork.queueTouched(touched);
+    if (attempt === null) return;
+    if (attempt.taken.length > 0) attempt.send(this.#listNamed(attempt.taken));
+    await attempt.listed;
+  }
+
+  /** The runner part of the named touches of `paths`, applied (`#relistNamed`). */
+  async #listNamed(paths: readonly RelativePath[]): Promise<void> {
+    this.#runnerWork.queueTouched(paths);
     await this.#runnerWork.afterTier(async () => {}, "waiting for the listing of named paths");
   }
 
