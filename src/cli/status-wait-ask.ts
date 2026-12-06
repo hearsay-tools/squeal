@@ -1,6 +1,7 @@
 import { testFileId } from "../core/keys/reverse-index.js";
 import { outageOf } from "../core/not-run.js";
 import { type AskedKey, readAskedKeys, storedAt } from "../core/retry/kept.js";
+import { outageWorkInFlight, readOutageWork } from "../core/retry/outage-work.js";
 import {
   pendingAt,
   type RetryOutcome,
@@ -60,17 +61,20 @@ export interface HeldRun {
    * Row 026-108 S3 (#343, #351): not `tried`, and nothing can give it a
    * verdict now: the daemon did not act on this wait's ask within
    * `OUTAGE_ACK_MS` (it neither queued the file, nor ended the request,
-   * nor asked the remote) and the remote's summary shows no connect in
-   * flight. It no longer holds the wait.
+   * nor asked the remote), the remote's summary shows no connect in
+   * flight, and (row 026-108 R2) the daemon records no retry or recovery
+   * in flight (`OutageWork`). It no longer holds the wait.
    */
   readonly idle?: boolean;
 }
 
 /**
- * Row 026-108 S3: how long a daemon may take to act on this wait's ask of
- * an outage-held run before the wait stops holding for it. A daemon that
+ * Row 026-108 S3: how long a daemon may take to acknowledge this wait's ask
+ * of an outage-held run before the wait stops holding for it. A daemon that
  * acts queues the file (then the wait holds it as pending, through an
- * acquire too), ends the request, or stamps `outageTriedAt`.
+ * acquire too), ends the request, or stamps `outageTriedAt`; row 026-108
+ * R2: one that took the ask records its work in flight (`OutageWork`), and
+ * the wait holds for it as long as that record says so, past this window.
  */
 export const OUTAGE_ACK_MS = 5_000;
 
@@ -280,10 +284,13 @@ export class WaitAsks {
   #ends(store: Store, worktreeId: WorktreeId, all: boolean): readonly AskedEnd[] {
     const now = Date.now();
     let reaching: boolean | undefined;
-    // Row 026-108 S3: asked `ackMs` ago or more, with no connect of the remote in flight.
+    // Row 026-108 S3: asked `ackMs` ago or more, with no connect of the remote in flight;
+    // R2: and no retry or recovery the daemon took in flight.
     const quiet = (askedAt: number | undefined) => {
       if (askedAt === undefined || now - askedAt < this.ackMs) return false;
-      reaching ??= readRemoteFacts(store, worktreeId)?.state === "connecting";
+      reaching ??=
+        readRemoteFacts(store, worktreeId)?.state === "connecting" ||
+        outageWorkInFlight(readOutageWork(store, worktreeId));
       return !reaching;
     };
     return askedEnds(store, worktreeId, this.#runs ?? [], all, this.#at, quiet);

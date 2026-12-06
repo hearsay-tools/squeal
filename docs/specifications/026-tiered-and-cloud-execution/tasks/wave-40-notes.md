@@ -161,3 +161,34 @@ Repair wave 40.5, worker on the candidate branch. Reproductions ran with `src/` 
 
 1. A stale walk is dropped, not refetched: the revision that changed its files queues a refinement behind the recovery, which reads them again (the brief's "drop ... A file whose walk was dropped stays queued for the edit's own refinement").
 2. The carry is kept for parity with `applyRunnerPart`, though no test shows it needed: the edit's refinement already finds the file through the reverse index, which by then holds the recovery's keyed closure (removing the carry leaves both tests passing).
+
+## R2. A wait ends early only when nothing works on its request (review 0.1.761, B2)
+
+**Reproduction.** `test/scheduler/recovery-wait.test.ts`, over the R1 fixture: a 15 s `waitForNamed` on A, its ask told to the scheduler's `requestRetries` without awaiting it (the daemon's `retry` is a `send`), the production window (`OUTAGE_ACK_MS`, 5 s).
+
+- **Failed on `dcaa4d19ff`, three cases.** Each wait ended `settled` at 5,006 to 5,045 ms, before the 5.5 s check:
+  - a lane recovery whose planning is held, summary `awake` (the review's case);
+  - no lane recovery, the wait's own request whose planning waits, summary `unreachable` (a lane connecting beside an unreachable sibling: the summary names the sibling);
+  - the wait's request queued behind an edit's refinement held at `invalidate` (a busy scheduler).
+- **Passed on `dcaa4d19ff`, kept as guards.**
+  - A long tier: A's run held for 5.5 s; the wait reads A pending.
+  - (Added after the fix.) Remote still lost: the request's attempt is refused, and the wait ends UNKNOWN before its deadline with "asked the remote once more ... still lost" and `` `squeal retry test/a.test.ts` ``.
+- After release, each wait ends with A current and no pending request.
+
+**Fix.** The daemon records where it knows the fact. The wait reads it.
+
+- `src/core/retry/outage-work.ts` `OutageWork.track`: the scheduler wraps `requeueUnknown` (a lane's recovery, S2's owed ones too) and `requestRetries` (a `squeal retry`, a wait's ask) in it. From the request's acceptance, through its turn behind runner work, its connect and its planning, to its end, the meta row `outage-work:<worktreeId>` reads `{ since }`. When the last piece in flight ends, it reads `{ since, until }`. A write the store refuses is a background note and never fails the work.
+- `status-wait-ask.ts` `quiet()`: a held run is idle only when all three hold: the ack window has passed, the summary shows no connect, and the record shows no work in flight (`outageWorkInFlight`). The window still bounds a daemon that never acknowledges: no daemon, or one that does not take the request. It no longer declares live work absent.
+- `WORKTREE_META_ROWS.outageWork` (store.ts): the row goes with its worktree.
+
+**Tests.**
+- `recovery-wait.test.ts` (5).
+- `test/retry/outage-work.test.ts` (4): nested work, a throw, a refused write, an unparsable row.
+- `remote-lost-idle-wait.test.ts` gains one case: a record in flight holds the wait to its timeout, and once ended the wait ends idle. Its four S3 cases pass unchanged.
+
+**Decisions the spec did not settle.**
+
+1. **The record is per worktree, not per request.** `requestRetries` takes every stored request, so the daemon cannot say which one it is working on. A non-outage `squeal retry` in flight therefore also keeps an outage wait open. The cost is a wait that lasts as long as that retry: short, since the retry ends.
+2. **A daemon that dies in flight leaves `until` absent.** A wait then holds to its deadline unless the daemon's absence ends it first. The successor's next retry or recovery writes the record again. No write at start was added.
+3. **A lane's reconnect on its own backoff, with no request in flight, is not recorded.** The wait's ask always starts a request when a daemon serves, and S1's `reachRemote` on that request covers the connect. `lane.ts` still writes no status at a connect's start, and `summary.ts` still ranks an unreachable sibling above a connecting lane. Neither was changed; the fix does not depend on them.
+4. **Two meta writes per retry or recovery.** The writes are outside the scheduler lock, as the heartbeat's are. `test/harness/work-per-call.test.ts` passes.

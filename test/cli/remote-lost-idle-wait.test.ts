@@ -3,6 +3,7 @@ import type { DaemonSync, SyncState } from "../../src/cli/status-sync.js";
 import { type AskNamed, askNamedRuns } from "../../src/cli/status-wait-ask-store.js";
 import { namedText } from "../../src/cli/status-wait-lines.js";
 import { waitForNamed } from "../../src/cli/status-wait-paths.js";
+import { OutageWork } from "../../src/core/retry/outage-work.js";
 import { askNoResultRun, markOutageTried, readRetries } from "../../src/core/retry/records.js";
 import { recordUnknownFiles } from "../../src/core/scheduler/unknown-files.js";
 import { writeRemoteSummary } from "../../src/core/status/remote-status.js";
@@ -165,5 +166,25 @@ describe("a named wait nothing can give a verdict (row 026-108 S3)", () => {
       "the daemon asked the remote once more for this wait, and it is still lost",
     );
     expect(ended.text).not.toContain(IDLE);
+  });
+
+  it("keeps waiting while the daemon records a retry or recovery in flight; ends once it ended (R2)", async () => {
+    const w = worktree(DOWN);
+    const work = new OutageWork(
+      w.store,
+      w.id,
+      () => Date.now() as EpochMs,
+      () => {},
+    );
+    let end = () => {};
+    const inFlight = work.track(() => new Promise<void>((r) => (end = r)));
+    const held = await wait(w.root, askNamedRuns, 600);
+    expect(held.ended.outcome).toBe("timeout");
+    expect(held.text).not.toContain(IDLE);
+    end();
+    await inFlight;
+    const ended = await wait(w.root);
+    expect(ended.ended.outcome).toBe("settled");
+    expect(ended.text).toContain(`; ${IDLE}.`);
   });
 });

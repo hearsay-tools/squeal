@@ -7,6 +7,7 @@ import { testFileId } from "../keys/reverse-index.js";
 import { healsOnRecovery } from "../not-run.js";
 import { appendNote } from "../notes.js";
 import { hostLoad } from "../retry/load.js";
+import { OutageWork } from "../retry/outage-work.js";
 import { statCandidates } from "../revision/reconcile.js";
 import { readGroupActivity, readSlowActivity } from "../slow/state.js";
 import { describeFailure } from "../state/fingerprint.js";
@@ -208,6 +209,8 @@ class TierScheduler implements Scheduler {
   #closed = false;
   /** Row 026-108 S2: the recoveries asked before the start settled, taken once it has. */
   #owedRecoveries: ((reason: NotRunReason) => boolean)[] = [];
+  /** Row 026-108 R2: retries and recoveries in flight, recorded for a named wait. */
+  readonly #outageWork: OutageWork;
   #closing: Promise<void> | null = null;
   /** Aborted by a `squeal stop`'s close: every tier in flight is cancelled (D10, task 001-367). */
   readonly #stop = new AbortController();
@@ -261,6 +264,9 @@ class TierScheduler implements Scheduler {
       this.#wakes,
     );
     this.#install = new InstallStamps(options.root);
+    this.#outageWork = new OutageWork(options.store, options.worktreeId, this.#now, (error) =>
+      this.#backgroundError("could not record a retry or a remote's recovery in flight", error),
+    );
     this.#storedKeys = new StoredKeys(this.#now());
     this.#hold = new MergeHold({
       root: options.root,
@@ -957,7 +963,8 @@ class TierScheduler implements Scheduler {
       this.#owedRecoveries.push(match);
       return 0;
     }
-    return this.#runnerWake.take(this.#recovery(match));
+    // Row 026-108 R2: a named wait reads it in flight from here to its end.
+    return this.#outageWork.track(() => this.#runnerWake.take(this.#recovery(match)));
   }
 
   /** Row 026-108 S2: the recoveries asked during the start, taken now that it settled. */
@@ -1003,9 +1010,15 @@ class TierScheduler implements Scheduler {
     return this.#runnerWake.take(narrowRequest(group, paths, this.#groups, options));
   }
 
-  /** `squeal retry` (001-368): queues the requests in the store that may run now. */
+  /**
+   * `squeal retry` (001-368): queues the requests in the store that may run
+   * now. Row 026-108 R2: in flight for a named wait from its acceptance,
+   * behind runner work too, to its end (`OutageWork`).
+   */
   requestRetries(): Promise<void> {
-    return this.#runnerWake.take(retryRequest({ first: this.#retryRecovery }));
+    return this.#outageWork.track(() =>
+      this.#runnerWake.take(retryRequest({ first: this.#retryRecovery })),
+    );
   }
 
   /**
