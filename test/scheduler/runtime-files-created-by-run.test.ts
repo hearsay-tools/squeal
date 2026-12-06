@@ -125,20 +125,23 @@ describe("a runtime file the run creates, declared createdByRun (row 026-111)", 
         symlinkSync(join(h.root, "elsewhere.json"), join(h.root, DATA));
       },
     ],
-  ])("stores nothing and leaves the readers unknown when the file is %s at the run's end, with no re-run", async (_, end) => {
-    const { h } = await fresh();
-    let runs = 0;
-    h.runner.beforeRun = () => {
-      runs += 1;
-      if (runs === 1) end(h);
-    };
-    await h.scheduler.start();
-    await h.quiet();
-    for (const path of [A, B]) {
-      expect(h.runsOf(path), path).toHaveLength(1);
-      unknownWith(h, path, UNMADE);
-    }
-  });
+  ])(
+    "stores nothing and leaves the readers unknown when the file is %s at the run's end, with no re-run",
+    async (_, end) => {
+      const { h } = await fresh();
+      let runs = 0;
+      h.runner.beforeRun = () => {
+        runs += 1;
+        if (runs === 1) end(h);
+      };
+      await h.scheduler.start();
+      await h.quiet();
+      for (const path of [A, B]) {
+        expect(h.runsOf(path), path).toHaveLength(1);
+        unknownWith(h, path, UNMADE);
+      }
+    },
+  );
 
   it.each([
     ["rewritten during the run, stores its pass", true],
@@ -165,42 +168,45 @@ describe("a runtime file the run creates, declared createdByRun (row 026-111)", 
   it.each([
     ["on", scoped, declared],
     ["off", declared, scoped],
-  ])("stores nothing from a run during which a policy reload turned createdByRun %s", async (_, before, after) => {
-    const repo = fixture(false);
-    const store = openRepoStore(repo.commonDir);
-    const h = await openHarness(repo.main, store, repo.commonDir, {
-      policy: before,
-      reloadPolicy: (changes) =>
-        changes.some((c) => c.path === "squeal.config.json") ? after : null,
-    });
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    onTestFinished(() => release());
-    let began = false;
-    h.runner.beforeRun = async () => {
-      if (began) return;
-      began = true;
-      await gate;
-    };
-    await h.scheduler.start();
-    await expect.poll(() => began, { timeout: 5000 }).toBe(true);
-    const first = h.runner.runs[0]?.options.runId;
-    try {
-      h.write("squeal.config.json", "{}\n");
-      await h.batch("squeal.config.json");
-    } finally {
-      release();
-    }
-    await h.quiet();
-    for (const path of [A, B]) {
-      const current = store.results.byKey(h.keyOf(path));
-      expect(current.length, path).toBeGreaterThan(0);
-      expect(
-        current.every((r) => r.provenance.runId !== first),
-        "no result of the run the reload crossed",
-      ).toBe(true);
-    }
-  });
+  ])(
+    "stores nothing from a run during which a policy reload turned createdByRun %s",
+    async (_, before, after) => {
+      const repo = fixture(false);
+      const store = openRepoStore(repo.commonDir);
+      const h = await openHarness(repo.main, store, repo.commonDir, {
+        policy: before,
+        reloadPolicy: (changes) =>
+          changes.some((c) => c.path === "squeal.config.json") ? after : null,
+      });
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      onTestFinished(() => release());
+      let began = false;
+      h.runner.beforeRun = async () => {
+        if (began) return;
+        began = true;
+        await gate;
+      };
+      await h.scheduler.start();
+      await expect.poll(() => began, { timeout: 5000 }).toBe(true);
+      const first = h.runner.runs[0]?.options.runId;
+      try {
+        h.write("squeal.config.json", "{}\n");
+        await h.batch("squeal.config.json");
+      } finally {
+        release();
+      }
+      await h.quiet();
+      for (const path of [A, B]) {
+        const current = store.results.byKey(h.keyOf(path));
+        expect(current.length, path).toBeGreaterThan(0);
+        expect(
+          current.every((r) => r.provenance.runId !== first),
+          "no result of the run the reload crossed",
+        ).toBe(true);
+      }
+    },
+  );
 });
