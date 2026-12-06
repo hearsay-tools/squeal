@@ -46,6 +46,15 @@ export interface Hung {
   readonly hung: string;
 }
 
+/**
+ * Row 017-41 (review 0.1.762 B1): the provider's load timed out once. The
+ * pass marks the tool's files `pending` and looks again soon, when the
+ * load is tried again.
+ */
+export interface Reloading {
+  readonly reloading: string;
+}
+
 /** A load the start budget ended: the provider rejects with `timedOut` set (`ThreadTimeout`). */
 const timedOut = (error: unknown): error is Error =>
   error instanceof Error && (error as { timedOut?: unknown }).timedOut === true;
@@ -120,7 +129,7 @@ export class ProviderSession {
     latest: RevisionNumber,
     listing: Listing,
     recorded: KeyInputs["files"] | null = null,
-  ): Promise<Ready | LintOff | Moving | Hung> {
+  ): Promise<Ready | LintOff | Moving | Reloading | Hung> {
     this.#listing = listing;
     if (this.#off !== null && !changed(this.#off.revision).some((p) => mayTurnOn(p, this.tool))) {
       return { off: this.#off.reason };
@@ -139,8 +148,8 @@ export class ProviderSession {
     } catch (error) {
       if (!timedOut(error)) throw error;
       await this.close().catch(() => {});
-      // Once: the pass looks again soon, as for inputs still moving, and loads it again.
-      if (++this.#timeouts < 2) return { moving: [], feed: [] };
+      // Once: the pass looks again soon and loads it again.
+      if (++this.#timeouts < 2) return { reloading: error.message };
       this.#hung = { reason: error.message, revision: latest };
       return { hung: error.message };
     }

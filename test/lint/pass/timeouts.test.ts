@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { failedKey, lintScope, offKey, timeoutsKey } from "../../../src/core/lint/pass/records.js";
+import { lintStatus, lintStop } from "../../../src/core/lint/surface/report.js";
+import { keyingLinted } from "../../../src/core/lint/surface/snapshot.js";
+import { LINT_ON } from "../helpers.js";
+import { sourceOf } from "../surface/helpers.js";
 import { FakeProvider, HUNG, history, lintPass, lintTree, outcomes, storeOf } from "./helpers.js";
 
 /*
@@ -9,6 +13,8 @@ import { FakeProvider, HUNG, history, lintPass, lintTree, outcomes, storeOf } fr
  * restart or config refresh. A second timeout at the same key reads
  * `unknown` naming it; an edit, a new key, gets its own retry.
  */
+
+const BLOCKING = { ...LINT_ON, lint: { ...LINT_ON.lint, blocking: true } };
 
 /** `a` failing and `b` passing after their first pass. */
 async function linted(provider = new FakeProvider()) {
@@ -104,20 +110,78 @@ describe("a provider load the start budget ended (row 017-41)", () => {
     await rig.pass.idle();
   };
 
-  it("once: the files wait, as they were, and the next pass loads it again", async () => {
+  it("once: every judged file reads pending, its result kept, and the pass loads it again by itself", async () => {
+    // Review 0.1.762 B1: an old result never reads current while the load waits.
     const rig = await linted();
-    rig.provider.hang = 1;
-    await rig.step(() => rig.tree.write("eslint.config.js", "export default [{}];\n"));
-    expect(outcomes(rig.store, rig.tree)).toEqual({ "src/a.js": "fail", "src/b.js": "pass" });
-    expect(rig.provider.closed).toBe(1);
+    const source = sourceOf(rig.tree, () => BLOCKING);
+    const id = rig.tree.id;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      rig.provider.hang = 1;
+      await rig.step(() => rig.tree.write("eslint.config.js", "export default [{}];\n"));
+      expect(rig.provider.closed).toBe(1);
+      expect(outcomes(rig.store, rig.tree)).toEqual({
+        "src/a.js": "pending",
+        "src/b.js": "pending",
+      });
+      const states = rig.store.states.list(id);
+      expect(states.map((s) => s.judged?.outcome)).toEqual(["fail", "pass"]);
+      expect(rig.store.transitions.lastId(id)).toBe(0);
+      expect(lintStatus(source, id, null)).toMatchObject({
+        failing: 0,
+        pending: 2,
+        linting: { done: 0, total: 2 },
+      });
+      expect(lintStop(source, id, null)?.notCurrent).toEqual({ pending: 2, stale: 0, unknown: 0 });
+      expect(keyingLinted(rig.store, id, states)).toBe(false);
 
-    await nudged(rig);
-    expect(rig.provider.opened).toBe(2);
-    expect(outcomes(rig.store, rig.tree)).toEqual({ "src/a.js": "fail", "src/b.js": "pass" });
-    expect(rig.store.meta.get(failedKey(rig.tree.id))).toBeNull();
-    expect(rig.store.meta.get(offKey(rig.tree.id))).toBeNull();
-    expect(rig.errors).toEqual([]);
+      // No nudge: the pass's own wake loads it again and keys the new config.
+      await vi.advanceTimersByTimeAsync(1_000);
+      await rig.pass.idle();
+      expect(rig.provider.opened).toBe(2);
+      expect(outcomes(rig.store, rig.tree)).toEqual({ "src/a.js": "fail", "src/b.js": "pass" });
+      expect(lintStatus(source, id, null)).toMatchObject({ failing: 1, pending: 0 });
+      expect(lintStatus(source, id, null)?.linting).toBeUndefined();
+      expect(keyingLinted(rig.store, id, rig.store.states.list(id))).toBe(true);
+      expect(rig.store.transitions.lastId(id)).toBe(0);
+      expect(rig.store.meta.get(failedKey(id))).toBeNull();
+      expect(rig.store.meta.get(offKey(id))).toBeNull();
+      expect(rig.errors).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
     await rig.pass.close();
+  });
+
+  it("once at a restart: the files wait pending, not quiet, and read their results again with no transition", async () => {
+    const first = await linted();
+    await first.pass.close();
+    const id = first.tree.id;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // A new session whose first load times out: no config keying is due, so no keying waits.
+      first.provider.hang = 1;
+      const rig = lintPass(first.tree, first.provider);
+      rig.pass.nudge();
+      await rig.pass.idle();
+      expect(outcomes(first.store, first.tree)).toEqual({
+        "src/a.js": "pending",
+        "src/b.js": "pending",
+      });
+      expect(keyingLinted(first.store, id, first.store.states.list(id))).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      await rig.pass.idle();
+      expect(first.provider.opened).toBe(3);
+      expect(outcomes(first.store, first.tree)).toEqual({ "src/a.js": "fail", "src/b.js": "pass" });
+      // Their keys did not move: each reads its stored result, linted by no call.
+      expect(first.provider.calls).toHaveLength(1);
+      expect(first.store.transitions.lastId(id)).toBe(0);
+      expect(rig.errors).toEqual([]);
+      await rig.pass.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("twice in a row: every file reads unknown naming it, and the load waits for a config change", async () => {
