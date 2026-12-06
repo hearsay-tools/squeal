@@ -2,6 +2,11 @@ import type { Case } from "../../case.js";
 
 const A = "test/a.test.ts";
 const contract = JSON.stringify(["squeal-runtime-files/1", [".runtime/port.json"]]);
+const missingAtPick = JSON.stringify([
+  "squeal-runtime-files/1",
+  [".runtime/port.json"],
+  { missing: [".runtime/port.json"] },
+]);
 export const RUNTIME_STORES: readonly Case[] = [
   {
     kind: "store",
@@ -44,6 +49,24 @@ export const RUNTIME_STORES: readonly Case[] = [
           growth: { growth: [] },
         },
       ],
+    },
+  },
+  {
+    kind: "store",
+    name: "a runtime file missing at pick appears during the run",
+    why: "row 026-110: the run's own start-up created it; the result belongs to neither identity and the file runs again",
+    input: {
+      completed: [A],
+      files: [{ path: A, runtimePolicy: missingAtPick, currentRuntimePolicy: contract }],
+    },
+  },
+  {
+    kind: "store",
+    name: "a runtime identity that does not parse still moves",
+    why: "row 026-110: an unreadable identity names no runtime file, and the move still re-runs the file",
+    input: {
+      completed: [A],
+      files: [{ path: A, runtimePolicy: "not an identity", currentRuntimePolicy: contract }],
     },
   },
 ];
