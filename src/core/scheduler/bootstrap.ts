@@ -11,7 +11,7 @@ import { NOTHING_CHANGED, type SchedulerContext, tryRunner } from "./context.js"
 import { cutAtStart } from "./edit-cut.js";
 import { block, type Failures } from "./failures.js";
 import { classify, durationOf, type FileState } from "./files.js";
-import { handover, inheritedOf } from "./handover.js";
+import { catchUpDirect, handover, inheritedOf } from "./handover.js";
 import { takeHeldFiles } from "./held.js";
 import type { Ledger } from "./ledger.js";
 import { persistedNoteTexts, unlistedProjectDirs, unmatchedInputNotes } from "./notes.js";
@@ -255,8 +255,9 @@ export async function baseline(
     recent: new Set(handed.first),
     catchUp: new Set(handed.catchUp),
     direct: new Set<string>(),
+    catchUpPaths: new Set(handed.catchUpChanged),
   };
-  const { recent, catchUp, direct } = reach;
+  const { recent, catchUp } = reach;
   const missed = new Set(misses.map((file) => file.id));
   for (const paths of unseen) await reachOf(context, ledger, paths, holds, missed, bound, reach);
   // Row 026-95: the live edits that woke a dormant remote run as any edit does, whatever the policy.
@@ -264,16 +265,14 @@ export async function baseline(
     live === undefined
       ? new Set<string>()
       : await reachOf(context, ledger, live, false, missed, bound, reach);
-  for (const file of misses) {
+  const queued = misses.filter((file) => {
     // A predecessor's queued work is handed over whatever the policy (011 C4, task 011-33);
     // a resumed rest's reach too (011 C9, row 011-91), a live edit's (row 026-95), and a held
     // fail (row 011-159).
     const reached = resumesRest ? recent.has(file.id) || catchUp.has(file.id) : edited.has(file.id);
-    if (lookupOnly && !handed.pending.has(file.id) && !reached && !heldFails.has(file.id)) continue;
-    const first = recent.has(file.id);
-    const priority = priorityOf(file, changed, direct);
-    ledger.enqueue(file, priority, false, first, !first && catchUp.has(file.id));
-  }
+    return !lookupOnly || handed.pending.has(file.id) || reached || heldFails.has(file.id);
+  });
+  await enqueueReached(context, ledger, queued, reach, changed, bound);
   // Row 011-283 (C15): the predecessor's batches of the files queued again at the same key.
   ledger.queue.takeOver(inheritedOf(context, ledger, previousKeys));
   restoreReruns(context, ledger);
@@ -299,6 +298,40 @@ interface Reach {
   readonly recent: Set<string>;
   readonly catchUp: Set<string>;
   readonly direct: Set<string>;
+  /** What the catch-up revisions changed, for catch-up's direct class (review wave-152 B2). */
+  readonly catchUpPaths: Set<RelativePath>;
+}
+
+/**
+ * Queues `queued` by `reach`: recent in the first group, else catch-up as a
+ * catch-up revision reached it, each in its class (`priorityOf`). A
+ * catch-up file's class reads the catch-up revisions' paths as edited and
+ * their direct readers (`catchUpDirect`), asked only when one is queued
+ * (011 C4 step 4 as amended for row 011-492, review wave-152 B2).
+ */
+async function enqueueReached(
+  context: SchedulerContext,
+  ledger: Ledger,
+  queued: readonly FileState[],
+  reach: Reach,
+  changed: ReadonlySet<RelativePath>,
+  bound: RunnerPartBound,
+): Promise<void> {
+  const { recent, catchUp, direct, catchUpPaths } = reach;
+  const lateOf = (file: FileState) => !recent.has(file.id) && catchUp.has(file.id);
+  const late =
+    catchUpPaths.size > 0 && queued.some(lateOf)
+      ? {
+          changed: new Set([...changed, ...catchUpPaths]),
+          direct: new Set([...direct, ...(await catchUpDirect(context, catchUpPaths, bound))]),
+        }
+      : { changed, direct };
+  for (const file of queued) {
+    const inCatchUp = lateOf(file);
+    const classes = inCatchUp ? late : { changed, direct };
+    const priority = priorityOf(file, classes.changed, classes.direct);
+    ledger.enqueue(file, priority, false, recent.has(file.id), inCatchUp);
+  }
 }
 
 /**
@@ -317,6 +350,7 @@ async function reachOf(
   reach: Reach,
 ): Promise<Set<string>> {
   const large = isCatchUp(context, ledger, paths);
+  if (large) for (const path of paths) reach.catchUpPaths.add(path);
   const recentOf = ledger.recentOf(paths);
   const cut =
     holds || large || ![...recentOf].some((id) => missed.has(id))
