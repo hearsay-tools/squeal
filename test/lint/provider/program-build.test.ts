@@ -42,7 +42,7 @@ function typed(): string {
   return root;
 }
 
-async function slow(root: string, startMs = START_MS) {
+async function slow(root: string, startMs = START_MS, buildMs?: number) {
   const dir = mkdtempSync(join(tmpdir(), "squeal-lint-builds-"));
   dirs.push(dir);
   const log = join(dir, "builds");
@@ -51,7 +51,10 @@ async function slow(root: string, startMs = START_MS) {
     script: workerScript("test/lint/provider/slow-program-worker.ts"),
     guardMs: GUARD_MS,
     loadGuardMs: startMs,
-    env: { SLOW_PROGRAM_BUILDS: log },
+    env: {
+      SLOW_PROGRAM_BUILDS: log,
+      ...(buildMs === undefined ? {} : { SLOW_PROGRAM_MS: String(buildMs) }),
+    },
     // Read once per thread failure: no two failures share the window.
     now: () => (clock += PAST_WINDOW_MS),
   });
@@ -95,14 +98,21 @@ describe("a cold typed worker (row 017-18)", () => {
 
   it("whose build outlasts the start budget reads unknown, the reason naming the build", async () => {
     const root = typed();
-    const { eslint, builds } = await slow(root, 1_500);
+    /*
+     * Row 011-493 (CI shard 3/6, 2026-12-06): since row 017-41 a start that
+     * times out is not tried again, and the start budget also guards ESLint's
+     * own load. Under CI load that load took more than 1.5 s, so the call read
+     * "timed out after 1.5 s" with no build named. The budget is 6 s, which
+     * the load fits in, and the build sleeps 9 s, longer than the budget.
+     */
+    const { eslint, builds } = await slow(root, 6_000, 9_000);
     const report = (await eslint.lint(onDisk(root, ["src/t.ts"]))) as LintRunReport;
     expect(report.results).toEqual(
       new Map([
         [
           "src/t.ts",
           {
-            unknown: "timed out after 1.5 s building TypeScript's program for src/t.ts",
+            unknown: "timed out after 6 s building TypeScript's program for src/t.ts",
             timedOut: true,
           },
         ],

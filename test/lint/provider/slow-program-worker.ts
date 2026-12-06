@@ -10,8 +10,11 @@ import fs from "node:fs";
  * code that reads.
  */
 
-/** Longer than the 1 s guard in `program-build.test.ts`; importing this entry would run it. */
-const SLOW_PROGRAM_MS = 2_000;
+/**
+ * Longer than the 1 s guard in `program-build.test.ts`; importing this entry would run it.
+ * `SLOW_PROGRAM_MS` sets it for a test whose start budget must be longer than the guard.
+ */
+const SLOW_PROGRAM_MS = Number(process.env.SLOW_PROGRAM_MS ?? 2_000);
 
 const { readFileSync, appendFileSync } = fs;
 const builds = process.env.SLOW_PROGRAM_BUILDS;
