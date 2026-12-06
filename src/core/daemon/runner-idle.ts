@@ -91,7 +91,8 @@ export async function reopened(
     was.environment === null && !policy ? null : await fresh.environment().catch(() => null);
   const drifted = driftedProjects(was.environment, environment, policy);
   const projects = [...new Set([...heard.recreatedProjects, ...drifted])].sort();
-  return { result: { recreatedProjects: projects }, environment };
+  const relist = heard.relist === true ? { relist: true } : {};
+  return { result: { recreatedProjects: projects, ...relist }, environment };
 }
 
 /**

@@ -7,6 +7,7 @@ import type { AbsolutePath } from "../../core/types/common.js";
 import type { InvalidatedPath } from "../../core/types/runner.js";
 import { expandsFromDisk } from "./dynamic.js";
 import { depToPath, resolutionBases, resolutionCandidates } from "./graph.js";
+import { relistFor } from "./unlisted.js";
 
 type ModuleGraph = TestProject["vite"]["environments"][string]["moduleGraph"];
 type ModuleNode = NonNullable<ReturnType<ModuleGraph["getModuleById"]>>;
@@ -46,13 +47,14 @@ const IGNORED_FIELDS: ReadonlySet<string> = new Set([
  * `package.json` files, can make wrong; the caller has invalidated every path
  * itself. An edited `package.json` whose fields outside `IGNORED_FIELDS` are the ones
  * recorded at its last edit makes nothing wrong. `note` hears the fallback to
- * full invalidation once per instance.
+ * full invalidation once per instance. Answers whether an edited path is a
+ * test file the cached listing lacks (row 011-493, `relistFor`).
  */
 export async function invalidateStructural(
   vitest: Vitest,
   paths: readonly { readonly kind: InvalidatedPath["kind"]; readonly abs: AbsolutePath }[],
   note: (text: string) => void,
-): Promise<void> {
+): Promise<boolean> {
   const manifests = paths.filter((p) => isPackageJson(p.abs));
   // Spec 001 D4: Vite caches each manifest it read; a re-transform must not see the old one.
   for (const p of manifests) await dropPackageData(vitest, p.abs, p.kind);
@@ -76,6 +78,8 @@ export async function invalidateStructural(
     if (testGlob) vitest.clearSpecificationsCache();
     for (const project of vitest.projects) forgetTypecheckFiles(project);
   }
+  const edited = paths.filter((p) => p.kind === "change" && !moved.has(p)).map((p) => p.abs);
+  return relistFor(vitest, edited).length > 0;
 }
 
 /**

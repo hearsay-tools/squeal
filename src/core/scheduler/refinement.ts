@@ -106,8 +106,8 @@ export interface RunnerPart {
  *   projects (`recheckRunner`, task 007-26), those projects instead;
  * - the environment is read again when the runner recreated a project, when
  *   an environment input changed, or while a runner failure is outstanding;
- * - the test file list is re-read after an add, a delete, a recreate, or a
- *   failed listing;
+ * - the test file list is re-read after an add, a delete, a recreate, a
+ *   failed listing, or an `invalidate` that reports `relist` (row 011-493);
  * - closures are fetched again from the runner for files whose content key
  *   moved, the union of `closuresToReresolve` and the affected set (review:
  *   a rekey alone misses a newly created import target or snapshot), new
@@ -173,8 +173,10 @@ export async function fetchRunnerPart(
       )
     : null;
   // Row 011-485: a failed listing is a failure (D5), and a retry lists again, so a file gone
-  // from disk is retired by the first listing that works.
-  const lists = structural || recreated.size > 0 || ledger.listingFailed || retrying;
+  // from disk is retired by the first listing that works. Row 011-493 (C4, amended
+  // 2026-12-06): so does a changed or touched test file the runner's listing lacks.
+  const relist = invalidated?.relist === true;
+  const lists = structural || recreated.size > 0 || relist || ledger.listingFailed || retrying;
   if (lists) onProgress("listing");
   const listed = lists
     ? await tryRunner(

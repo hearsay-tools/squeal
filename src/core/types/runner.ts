@@ -30,6 +30,13 @@ export interface InvalidateResult {
    * instance when the config file or one of its dependencies changed".
    */
   readonly recreatedProjects: readonly ProjectName[];
+  /**
+   * Row 011-493 (011 C4 and C14, amended 2026-12-06): a `change` or `touch`
+   * path the runner's test globs include, and do not exclude, is missing from
+   * its current listing, so the scheduler lists again. Unset when the runner
+   * cannot tell; a recreated project lists again without it.
+   */
+  readonly relist?: boolean;
 }
 
 /**

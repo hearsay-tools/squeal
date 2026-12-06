@@ -6,6 +6,7 @@ import type { TestFileRef } from "../types/keys.js";
 import type {
   AffectedTestFiles,
   InvalidatedPath,
+  InvalidateResult,
   RunnerAdapter,
   RunnerClosure,
   RunnerEnvironment,
@@ -105,28 +106,35 @@ export class CompositeGate {
     return closure;
   }
 
-  /** `invalidate` of every member: each runner's owed invalidations first; the projects recreated. */
+  /**
+   * `invalidate` of every member: each runner's owed invalidations first; the
+   * projects recreated, and whether a member asked to list again (row 011-493).
+   */
   async invalidate(
     members: readonly RunnerAdapter[],
     paths: readonly InvalidatedPath[],
-  ): Promise<ProjectName[]> {
+  ): Promise<{ readonly projects: ProjectName[]; readonly relist: boolean }> {
     const turn = this.#turn();
     const parts = await Promise.all(
-      members.map(async (adapter) => {
+      members.map(async (adapter): Promise<InvalidateResult> => {
         const runner = this.#runnerOf(adapter);
-        if (runner === null) return (await adapter.invalidate(paths)).recreatedProjects;
-        if (turn.shut(runner, paths, false)) return [];
+        if (runner === null) return adapter.invalidate(paths);
+        if (turn.shut(runner, paths, false)) return { recreatedProjects: [] };
         const { owed, stale } = turn.take(runner);
         const result = await adapter.invalidate([...owed.paths, ...paths]);
         const rechecked = owed.recheck ? await adapter.recheck?.() : undefined;
-        return [
+        const recreatedProjects = [
           ...result.recreatedProjects,
           ...(rechecked?.recreatedProjects ?? []),
           ...(stale ? await this.#projects(adapter) : []),
         ];
+        return { recreatedProjects, relist: result.relist === true || rechecked?.relist === true };
       }),
     );
-    return parts.flat();
+    return {
+      projects: parts.flatMap((part) => part.recreatedProjects),
+      relist: parts.some((part) => part.relist === true),
+    };
   }
 
   /** `recheck` of every member that has one; a stale one is caught up first. */

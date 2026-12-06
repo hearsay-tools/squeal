@@ -1336,8 +1336,11 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         return NOTHING;
       })
       .finally(end);
-    const projects = new Set([...there.recreatedProjects, ...(await ours()).recreatedProjects]);
-    return { recreatedProjects: [...projects].sort() };
+    const mine = await ours();
+    const projects = new Set([...there.recreatedProjects, ...mine.recreatedProjects]);
+    // Row 011-493: either side's listing that lacks an edited test file lists again.
+    const relist = there.relist === true || mine.relist === true;
+    return { recreatedProjects: [...projects].sort(), ...(relist ? { relist } : {}) };
   };
 
   const planning = remotePlans

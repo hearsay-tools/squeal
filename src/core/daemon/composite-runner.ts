@@ -147,8 +147,9 @@ export function createCompositeRunner(
     traits,
     async invalidate(paths) {
       const reconciled = reconcile();
-      const projects = new Set([...reconciled, ...(await gated.invalidate(members, paths))]);
-      return { recreatedProjects: [...projects].sort(compare) };
+      const { projects: recreated, relist } = await gated.invalidate(members, paths);
+      const projects = new Set([...reconciled, ...recreated]);
+      return { recreatedProjects: [...projects].sort(compare), ...(relist ? { relist } : {}) };
     },
     async recheck() {
       const projects = new Set(await gated.recheck(members));
