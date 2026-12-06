@@ -25,3 +25,9 @@ Spec folder `specifications/026-tiered-and-cloud-execution/` (stage: approved, h
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
+
+### Wave 43: `runtimeFiles[].createdByRun` for run-created runtime files (brief `specifications/026-tiered-and-cloud-execution/tasks/wave-43.md`; coordinator a3bdc5e5)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 026-111 `runtimeFiles[].createdByRun` avoids fresh-worktree double-runs for run-created runtime files while verifying presence at run end | planned (coordinator a3bdc5e5, 2026-12-06); approved (the human, 2026-12-06, "Get it done. Make sure relevant docs are updated as well") | Spec 026 D28.3 (amended 2026-12-06). Add optional `createdByRun?: boolean` (default `false`) to `RuntimeFileRule`. Missing `createdByRun` paths apply without entering `missing` or causing tentative/unverified missing conflicts (non-regular files still conflict), keeping steady-state keys byte-identical. After a completed run, any applied `createdByRun` path still missing or non-regular stores nothing (scheduler and `squeal code`) and marks the file `unknown` naming the path(s) with no re-run. Flipping `createdByRun` mid-run discards/refuses to keep. Update all four `policy.md` and three `setup/SKILL.md` copies. | Unit, scheduler, `run-evidence` / code-gate, key-validity (`test/keys/key-format.test.ts` passes with `KEY_FORMAT_VERSION` unchanged), and `test/harness/setup-skill.test.ts` tests cover all cases; regression test proves a missing `createdByRun` file created mid-run stores on the first run in one pass (`--wait` exits 0); lint and typecheck pass; `@scheduler` bench pair compared before review if needed. |
