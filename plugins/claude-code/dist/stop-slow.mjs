@@ -1455,7 +1455,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.762";
+  if (true) return "0.1.763";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -5279,64 +5279,6 @@ function covers(refined, revision) {
   return refined === null || revision <= refined;
 }
 
-// src/core/runner-host/remote/summary.ts
-var NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
-var FORCE_PATTERN = "or at once after squeal (?:pools|remote) sleep";
-var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_PATTERN})?(?:;|$)`);
-function nextCheckOf(summary) {
-  const m = summary === void 0 ? null : NEXT_CHECK.exec(summary);
-  if (m === null) return null;
-  return { at: m[1], force: m[2] !== void 0 };
-}
-var IDLE_RELEASED_PREFIX = "remote machine released after ";
-var SUMMARY_STATE = /: (awake|sleeping|connecting|not connected|degraded-disk|refused|unreachable|released)(?: \((.*?)\))?(?:;|$)/;
-var PLANNING_REMOTE = /; planning remote(?:;|$)/;
-var DORMANT_LINE = /^\S+ (?:dormant|\([^()]*, dormant\)): /;
-var LEASE_WAIT = /^\S+ dormant: waiting for lease: (.*)$/;
-var NO_POOL_FREE = /^\S+ dormant: no pool free \((.*)\); not run until the next code edit or squeal run/;
-function summaryFacts(line) {
-  const m = SUMMARY_STATE.exec(line);
-  const state = m === null ? null : m[1];
-  const leaseMatch = LEASE_WAIT.exec(line);
-  const freeMatch = NO_POOL_FREE.exec(line);
-  return {
-    line,
-    remote: m === null ? null : line.slice(0, m.index),
-    state,
-    reason: m === null ? null : m[2] ?? null,
-    nextCheck: state === "refused" ? nextCheckOf(line) : null,
-    planningRemote: PLANNING_REMOTE.test(line),
-    dormant: DORMANT_LINE.test(line),
-    leaseWait: leaseMatch === null ? null : leaseMatch[1] ?? "",
-    noPoolFree: freeMatch === null ? null : freeMatch[1] ?? "",
-    idleReleased: line.startsWith(IDLE_RELEASED_PREFIX)
-  };
-}
-
-// src/core/status/remote-status.ts
-function remoteSummaryMetaKey(worktreeId) {
-  return worktreeMetaKey("remoteSummary", worktreeId);
-}
-function readRemoteSummary(store, worktreeId) {
-  const text2 = store.meta.get(remoteSummaryMetaKey(worktreeId));
-  return text2 === null || text2 === "" ? void 0 : text2;
-}
-function readRemoteFacts(store, worktreeId) {
-  const line = readRemoteSummary(store, worktreeId);
-  return line === void 0 ? void 0 : summaryFacts(line);
-}
-function factsOf(input) {
-  return typeof input === "string" ? summaryFacts(input) : input;
-}
-function remoteDormant(facts) {
-  return factsOf(facts)?.dormant === true;
-}
-var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
-var DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
-function leaseWaitOf(facts) {
-  return factsOf(facts)?.leaseWait ?? null;
-}
-
 // src/core/commit/report.ts
 var isFailedReport = (report) => "failed" in report;
 var isCount = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -6704,6 +6646,86 @@ function hasKey(row) {
   return row.key !== null;
 }
 
+// src/core/runner-host/remote/summary.ts
+var NEXT_CHECK_TEXT = "disk measured again at the first run or wait from";
+var FORCE_PATTERN = "or at once after squeal (?:pools|remote) sleep";
+var NEXT_CHECK = new RegExp(`; ${NEXT_CHECK_TEXT} (\\S+?)(, ${FORCE_PATTERN})?(?:;|$)`);
+function nextCheckOf(summary) {
+  const m = summary === void 0 ? null : NEXT_CHECK.exec(summary);
+  if (m === null) return null;
+  return { at: m[1], force: m[2] !== void 0 };
+}
+var IDLE_RELEASED_PREFIX = "remote machine released after ";
+var SUMMARY_STATE = /: (awake|sleeping|connecting|not connected|degraded-disk|refused|unreachable|released)(?: \((.*?)\))?(?:;|$)/;
+var PLANNING_REMOTE = /; planning remote(?:;|$)/;
+var DORMANT_LINE = /^\S+ (?:dormant|\([^()]*, dormant\)): /;
+var LEASE_WAIT = /^\S+ dormant: waiting for lease: (.*)$/;
+var NO_POOL_FREE = /^\S+ dormant: no pool free \((.*)\); not run until the next code edit or squeal run/;
+function summaryFacts(line) {
+  const m = SUMMARY_STATE.exec(line);
+  const state = m === null ? null : m[1];
+  const leaseMatch = LEASE_WAIT.exec(line);
+  const freeMatch = NO_POOL_FREE.exec(line);
+  return {
+    line,
+    remote: m === null ? null : line.slice(0, m.index),
+    state,
+    reason: m === null ? null : m[2] ?? null,
+    nextCheck: state === "refused" ? nextCheckOf(line) : null,
+    planningRemote: PLANNING_REMOTE.test(line),
+    dormant: DORMANT_LINE.test(line),
+    leaseWait: leaseMatch === null ? null : leaseMatch[1] ?? "",
+    noPoolFree: freeMatch === null ? null : freeMatch[1] ?? "",
+    idleReleased: line.startsWith(IDLE_RELEASED_PREFIX)
+  };
+}
+
+// src/core/status/remote-status.ts
+function remoteSummaryMetaKey(worktreeId) {
+  return worktreeMetaKey("remoteSummary", worktreeId);
+}
+function readRemoteSummary(store, worktreeId) {
+  const text2 = store.meta.get(remoteSummaryMetaKey(worktreeId));
+  return text2 === null || text2 === "" ? void 0 : text2;
+}
+function readRemoteFacts(store, worktreeId) {
+  const line = readRemoteSummary(store, worktreeId);
+  return line === void 0 ? void 0 : summaryFacts(line);
+}
+function factsOf(input) {
+  return typeof input === "string" ? summaryFacts(input) : input;
+}
+function remoteDormant(facts) {
+  return factsOf(facts)?.dormant === true;
+}
+var DORMANT_REASON = "dormant (starts on first code edit or squeal run)";
+var DORMANT_UNLISTED = `tests not listed: remote ${DORMANT_REASON}`;
+function leaseWaitOf(facts) {
+  return factsOf(facts)?.leaseWait ?? null;
+}
+
+// src/core/state/listing-facts.ts
+function listedFacts({
+  revision,
+  refinedRevision,
+  awaiting,
+  last,
+  keyed
+}) {
+  return {
+    revision,
+    refinedRevision,
+    runnerPartPending: !covers(refinedRevision, revision),
+    testFilesListed: keyed || !awaiting && last !== null
+  };
+}
+function dormantField(store, worktreeId) {
+  const facts = readRemoteFacts(store, worktreeId);
+  if (!remoteDormant(facts)) return {};
+  const wait = leaseWaitOf(facts);
+  return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
+}
+
 // src/core/state/optimizer-note.ts
 function optimizerOffMetaKey(worktreeId) {
   return worktreeMetaKey("optimizerOff", worktreeId);
@@ -6770,8 +6792,13 @@ function headerWith(store, worktreeId, keys, partOf) {
   const part = partOf(policy, onRequestFiles(store, worktreeId, keys, policy, reads));
   const { counts, fileLevelCounts, inheritedCount, inheritedFileLevelCount, importedCount } = part.counted;
   const optimizerOff = readOptimizerOff(store, worktreeId);
-  const runnerPartPending = !covers(refinedRevision, revision);
-  const testFilesListed = part.listed || !awaiting && last !== null;
+  const { runnerPartPending, testFilesListed } = listedFacts({
+    revision,
+    refinedRevision,
+    awaiting,
+    last,
+    keyed: part.listed
+  });
   return {
     revision,
     ...commit === void 0 ? {} : { commit },
@@ -6800,12 +6827,6 @@ function headerWith(store, worktreeId, keys, partOf) {
     ...installFields(wait),
     ...optimizerOff === void 0 ? {} : { optimizerOff }
   };
-}
-function dormantField(store, worktreeId) {
-  const facts = readRemoteFacts(store, worktreeId);
-  if (!remoteDormant(facts)) return {};
-  const wait = leaseWaitOf(facts);
-  return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
 }
 function installFields(wait) {
   if (wait === null) return {};
