@@ -47,3 +47,23 @@ R1 landed in `9b63a34dff`: `research/issue-161-live.md`. Defect A (a missed list
 Report `squeal status --wait 60000 <changed paths>`, plus lint and typecheck. Do not run the build in the worker tree. If you add store calls on a hook path, run `test/harness/work-per-call.test.ts`. Run vitest with `timeout 900` and `--maxWorkers=2`.
 
 **Owns.** The files above and their tests. Leave alone: the board, the specs, the plugin bundles and `package.json`. Ask before editing `lane.ts` beyond `compareFirst`/`connect` and the merge; another coordinator's row may touch it.
+
+## W1.5: repair review 0.1.767 B1 and B2 (repair)
+
+**Outcome.** Named discovery waits for its own listing, also when another wait reserved it, and it never replaces the runner instance for a path the runner reads at start.
+
+**Shape.** Repair on the candidate `e54feca981` (with the review commit on top). Test first. Use /worker.
+
+**Read.** `reviews/0.1.767-011-493.md`: B1, B2 and "Inputs for the repair wave". It has both reproductions and the fix guidance. 011 C4 case (2), C14.
+
+**B1 seam.** `src/core/scheduler/named-relist.ts` and `scheduler.ts` `#relistNamed`, around line 1002. Register one completion promise per path and revision under the scheduler lock. Later waits join it and await it outside the lock. Keep the budget of one attempt per path per revision.
+
+**B2 seam.** Ask the runner which paths may be discovered, through a runner-owned check that uses the same read-once classification as `src/runners/vitest/touched.ts` `sortTouched`. Alternatively, make a discovery request unable to enter touch or recreate handling. Genuine disk touches keep their current behaviour. Record a new adapter operation, if you add one, in your final message for C14.
+
+**Done when.**
+- B1: a regression holds the listing. A simultaneous pair and a second wait arriving during the listing both stay pending, then both see its answer, with exactly one touch and one listing.
+- B2: the config-load counter regression stays at 1 for `package.json`. `tsconfig` and environment inputs are not sent either. A narrow-run control covers the same.
+- The W1 tests and the review's passing controls stay green.
+- Squeal status, lint and typecheck are clean, and the touched tests pass on Node 22.19.
+
+**Owns.** The named-discovery files, the Vitest adapter's discovery check and their tests. Leave alone: the board, the specs, the bundles, `package.json` and the review file.
