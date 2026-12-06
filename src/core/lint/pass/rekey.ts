@@ -28,6 +28,7 @@ import {
   readEdited,
   readProgram,
   readQuiet,
+  readTimeouts,
   writeCursor,
   writeEdited,
   writeInputs,
@@ -35,6 +36,7 @@ import {
   writeProgram,
   writeQuiet,
   writeReason,
+  writeTimeouts,
 } from "./records.js";
 import { isConfigOf } from "./refresh.js";
 import type { LintPassReport, LintSource } from "./types.js";
@@ -298,6 +300,10 @@ class Writes {
   readonly removed: LintCheckId[] = [];
   readonly transitions: LintTransition[] = [];
   readonly used: [LintCheckId, CheckKey][] = [];
+  /** Row 017-41 (review 0.1.762 B2): each miss at its key; a timeout entry at another key is dropped. */
+  readonly missed = new Map<RelativePath, CheckKey>();
+  /** Paths removed or resolved from a stored result: their timeout entries are dropped. */
+  readonly settled = new Set<RelativePath>();
   hits = 0;
 
   constructor(
@@ -315,6 +321,28 @@ class Writes {
     const scope = lintScope(worktreeId, ctx.tool);
     writeQuiet(store.meta, scope, this.quiet);
     writeEdited(store.meta, scope, this.edited);
+    this.#pruneTimeouts(ctx, scope);
+  }
+
+  /**
+   * Row 017-41 (review 0.1.762 B2): a timeout entry lives as long as its
+   * check's retry. A removed or excluded check, one a stored result
+   * resolved, or one keyed at another key than the timed-out one has none
+   * left; a miss at the timed-out key keeps it, for its retry.
+   */
+  #pruneTimeouts(ctx: RekeyContext, scope: string): void {
+    if (this.settled.size === 0 && this.missed.size === 0) return;
+    const timeouts = readTimeouts(ctx.store.meta, scope);
+    if (timeouts.size === 0) return;
+    let dropped = false;
+    for (const [path, key] of timeouts) {
+      const missed = this.missed.get(path);
+      if (this.settled.has(path) || (missed !== undefined && missed !== key)) {
+        timeouts.delete(path);
+        dropped = true;
+      }
+    }
+    if (dropped) writeTimeouts(ctx.store.meta, scope, timeouts);
   }
 }
 
@@ -350,12 +378,14 @@ async function judgeAll(
       const removal = cause === "edit" ? judgeRemoved(store.results, prior, plan.at) : null;
       if (removal !== null) writes.transitions.push(removal);
       writes.removed.push(prior.check);
+      writes.settled.add(path);
       writes.quiet.delete(path);
       continue;
     }
     const result = store.results.get(lintCheck(path, ctx.tool), keyed.key);
     if (result === null) {
       writes.states.push(pendingState(prior, path, plan.at));
+      writes.missed.set(path, keyed.key);
       if (!edit) writes.quiet.add(path);
       continue;
     }
@@ -363,6 +393,7 @@ async function judgeAll(
     writes.states.push(judged.state);
     if (judged.transition !== null) writes.transitions.push(judged.transition);
     writes.used.push([result.check, result.key]);
+    writes.settled.add(path);
     writes.quiet.delete(path);
     writes.hits++;
   }
