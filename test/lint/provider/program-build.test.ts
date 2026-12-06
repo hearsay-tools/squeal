@@ -83,7 +83,9 @@ describe("a cold typed worker (row 017-18)", () => {
     const blocked = { path: "src/t.ts", text: `// HAZARD_BLOCK\n${read(root, "src/t.ts")}` };
     const report = (await eslint.lint([blocked])) as LintRunReport;
     // The guard's reason, 1 s and no build named: the start budget would read 15 s.
-    expect(report.results).toEqual(new Map([["src/t.ts", { unknown: "timed out after 1 s" }]]));
+    expect(report.results).toEqual(
+      new Map([["src/t.ts", { unknown: "timed out after 1 s", timedOut: true }]]),
+    );
     expect(builds()).toBe(1);
     // A new worker lints the next call, its program built again.
     const next = (await eslint.lint(onDisk(root, ["src/t.ts"]))) as LintRunReport;
@@ -99,7 +101,10 @@ describe("a cold typed worker (row 017-18)", () => {
       new Map([
         [
           "src/t.ts",
-          { unknown: "timed out after 1.5 s building TypeScript's program for src/t.ts" },
+          {
+            unknown: "timed out after 1.5 s building TypeScript's program for src/t.ts",
+            timedOut: true,
+          },
         ],
       ]),
     );
