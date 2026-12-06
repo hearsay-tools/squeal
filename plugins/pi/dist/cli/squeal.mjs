@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.765";
+  if (true) return "0.1.766";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -13087,6 +13087,65 @@ var init_stability = __esm({
   }
 });
 
+// src/core/scheduler/runtime-moved.ts
+function movedRuntimePaths(picked, ended2) {
+  const before5 = partsOf(picked);
+  const after3 = partsOf(ended2);
+  const moved4 = /* @__PURE__ */ new Set();
+  for (const [a, b] of [
+    [before5.paths, after3.paths],
+    [before5.missing, after3.missing]
+  ]) {
+    for (const path of a) if (!b.includes(path)) moved4.add(path);
+    for (const path of b) if (!a.includes(path)) moved4.add(path);
+  }
+  return [...moved4].sort();
+}
+function partsOf(identity5) {
+  if (identity5 === "") return { paths: [], missing: [] };
+  try {
+    const parsed5 = JSON.parse(identity5);
+    if (!Array.isArray(parsed5)) return { paths: [], missing: [] };
+    const [, paths, extra] = parsed5;
+    const missing2 = extra?.missing;
+    return { paths: strings5(paths), missing: strings5(missing2) };
+  } catch {
+    return { paths: [], missing: [] };
+  }
+}
+function strings5(value) {
+  return Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
+}
+function rekeyRuntimeMoved(context2, moved4) {
+  const paths = [...new Set(moved4.flatMap((m) => m.paths))];
+  if (paths.length === 0) return [];
+  return context2.keys.rejudgeTentative(paths).map((change4) => change4.testFile);
+}
+function rerunRuntimeMoved(ledger, moved4, runId) {
+  for (const { file, paths } of moved4) {
+    if (file.key === null || file.resultKey === file.key) continue;
+    file.discards += 1;
+    if (file.discards >= MAX_DISCARDS) {
+      ledger.markUnknown(
+        [{ file, key: file.key, samples: paths }],
+        `${MAX_DISCARDS} runs in a row saw runtime files appear or go during the run (${listPaths(paths)})`,
+        { ran: true, runId }
+      );
+    } else if (file.blocked === null && !ledger.queue.has(file.ref)) {
+      ledger.enqueue(file, priorityOf(file, NOTHING_CHANGED));
+    }
+  }
+}
+var init_runtime_moved = __esm({
+  "src/core/scheduler/runtime-moved.ts"() {
+    "use strict";
+    init_text();
+    init_context();
+    init_ledger();
+    init_queue();
+  }
+});
+
 // src/core/scheduler/store-decision.ts
 function tierEnd(tier, report4, changedOnDisk2, requeue, observed3, runtimePolicy) {
   const completed2 = new Set(report4.completedFiles.map(testFileId));
@@ -13137,8 +13196,9 @@ function storeDecision(entry4, end2, held4) {
   const growth = end2.growth.get(file.id);
   const grew = growth === void 0 ? {} : { growth };
   const runtimePolicy = end2.runtimePolicies?.get(file.id);
-  if (runtimePolicy !== void 0 && (entry4.runtimePolicy ?? "") !== runtimePolicy)
-    return { kind: "environment", ...grew };
+  const picked = entry4.runtimePolicy ?? "";
+  if (runtimePolicy !== void 0 && picked !== runtimePolicy)
+    return { kind: "environment", runtime: movedRuntimePaths(picked, runtimePolicy), ...grew };
   const paths = [...inputs2, ...growth?.growth ?? []].filter(end2.unstable);
   if (paths.length > 0) return { kind: "unstable", paths, ...grew };
   if (growth !== void 0 && growth.firstSeen.length > 0) {
@@ -13154,6 +13214,7 @@ var init_store_decision = __esm({
     "use strict";
     init_reverse_index();
     init_runner();
+    init_runtime_moved();
   }
 });
 
@@ -20010,6 +20071,7 @@ function tierRecord(context2, ledger, tier, report4, end2, setups, storedKeys = 
     grown: [],
     firstSeen: [],
     grewEnvironment: [],
+    runtimeMoved: [],
     failedAnew: [],
     notStarted: [],
     otherMachine: [],
@@ -20063,7 +20125,8 @@ function recordCompleted(record2, entry4, decision) {
   } else if (decision.kind === "first-seen") {
     if (decision.rerun) record2.firstSeen.push({ file, firstSeen: growth?.firstSeen ?? [] });
   } else if (decision.kind === "environment") {
-    record2.grewEnvironment.push(file);
+    if (decision.runtime !== void 0) record2.runtimeMoved.push({ file, paths: decision.runtime });
+    else record2.grewEnvironment.push(file);
   } else if (decision.kind === "store") {
     const ran = executedCoreOf(record2.report, file.ref) ?? HERE;
     const keyed = context2.keys.coreOf(file.ref.project);
@@ -20135,8 +20198,12 @@ function endRecord(record2, environment) {
   for (const { ref: ref3, checkpointId } of record2.grown) {
     ledger.settle([ref3], NOTHING_CHANGED, { checkpointId });
   }
-  ledger.settle(record2.rekeyed, NOTHING_CHANGED);
+  ledger.settle(
+    [...record2.rekeyed, ...rekeyRuntimeMoved(context2, record2.runtimeMoved)],
+    NOTHING_CHANGED
+  );
   ledger.rerunFirstSeen(record2.firstSeen, tier.runId);
+  rerunRuntimeMoved(ledger, record2.runtimeMoved, tier.runId);
   rememberReruns(context2, queueReruns(context2, ledger, record2.failedAnew));
   storeClosures(
     context2,
@@ -20220,6 +20287,7 @@ var init_record_tier = __esm({
     init_rerun();
     init_retries();
     init_revision();
+    init_runtime_moved();
     init_setup();
     init_store_decision();
     init_store_results();
@@ -25934,7 +26002,7 @@ function readManifest2(bytes2) {
     return null;
   }
   const { parts: pairs, unreadAt, unread: paths } = read8 ?? {};
-  if (!integers(pairs) || !integers(unreadAt) || !strings5(paths) || pairs.length % 2 !== 0) {
+  if (!integers(pairs) || !integers(unreadAt) || !strings6(paths) || pairs.length % 2 !== 0) {
     return null;
   }
   const parts3 = [];
@@ -26006,7 +26074,7 @@ function stored(text4, last = false) {
 function integers(value) {
   return Array.isArray(value) && value.every((v) => Number.isSafeInteger(v));
 }
-function strings5(value) {
+function strings6(value) {
   return Array.isArray(value) && value.every((v) => typeof v === "string");
 }
 var SYNC, COMPRESS_OVER, MANIFEST_HEAD, RECORD_HEAD, COMMA;
@@ -26084,7 +26152,7 @@ function createCoverageRepo(conn, sent) {
   const by = indexed ? `coverage INDEXED BY ${INDEX}` : "coverage";
   let parted = false;
   const read8 = /* @__PURE__ */ new Map();
-  const partsOf3 = (ids) => {
+  const partsOf4 = (ids) => {
     parted ||= hasParts(conn);
     const missing2 = ids.filter((id) => !read8.has(id));
     if (!parted || missing2.length === 0) return read8;
@@ -26185,7 +26253,7 @@ function createCoverageRepo(conn, sent) {
         if (!(record2 instanceof Uint8Array)) return null;
         if (!isManifest(record2)) return record2;
         const manifest = readManifest2(record2);
-        return manifest === null ? null : assemble(manifest, partsOf3(manifest.parts.map((p) => p.id)));
+        return manifest === null ? null : assemble(manifest, partsOf4(manifest.parts.map((p) => p.id)));
       });
     },
     has: (key3) => storedAt2(key3) !== null,
@@ -27633,8 +27701,8 @@ function readProgram(meta, worktreeId) {
   if (typeof raw?.segment !== "string" || !Array.isArray(raw.files)) {
     return { segment: "", files: [], extensions: [] };
   }
-  const strings9 = (list3) => Array.isArray(list3) ? list3.filter((p) => typeof p === "string") : [];
-  return { segment: raw.segment, files: strings9(raw.files), extensions: strings9(raw.extensions) };
+  const strings10 = (list3) => Array.isArray(list3) ? list3.filter((p) => typeof p === "string") : [];
+  return { segment: raw.segment, files: strings10(raw.files), extensions: strings10(raw.extensions) };
 }
 function writeProgram(meta, worktreeId, program) {
   meta.set(
@@ -29281,7 +29349,7 @@ function parseDescriptor(text4) {
   }
   if (value === null || typeof value !== "object") return null;
   const d = value;
-  const strings9 = [
+  const strings10 = [
     "project",
     "runnerName",
     "runnerVersion",
@@ -29292,7 +29360,7 @@ function parseDescriptor(text4) {
     "installedDependencies"
   ];
   const env = d.env;
-  const sound = typeof d.keyFormat === "number" && strings9.every((name3) => typeof d[name3] === "string") && typeof env === "object" && env !== null && Array.isArray(env.names) && typeof env.hash === "string" && typeof d.config === "object" && d.config !== null && Array.isArray(d.files) && typeof d.ci === "boolean";
+  const sound = typeof d.keyFormat === "number" && strings10.every((name3) => typeof d[name3] === "string") && typeof env === "object" && env !== null && Array.isArray(env.names) && typeof env.hash === "string" && typeof d.config === "object" && d.config !== null && Array.isArray(d.files) && typeof d.ci === "boolean";
   return sound ? value : null;
 }
 function insertEnvironments(conn, environments3, now) {
@@ -88890,7 +88958,7 @@ function configFiles2(root, project, read8, env, extraDirs = []) {
     const globalHooks = [read8.global.globalSetup, read8.global.globalTeardown].filter(
       (v) => typeof v === "string"
     );
-    for (const value of [...strings6(read8.project), ...globalHooks]) {
+    for (const value of [...strings7(read8.project), ...globalHooks]) {
       if (value.startsWith(root + sep30) && !value.includes(`${sep30}node_modules${sep30}`)) {
         if (isFile3(value)) files6.push(value);
       }
@@ -88950,7 +89018,7 @@ function packageVersions(root, cwd, read8) {
     const dir2 = upTo(cwd, root).map((d) => join175(d, "node_modules", name3)).find((d) => existsSync62(join175(d, "package.json")));
     versions2[name3] = dir2 === void 0 ? null : manifestOf5(dir2)?.version ?? null;
   }
-  for (const value of strings6(read8.project)) {
+  for (const value of strings7(read8.project)) {
     const at2 = value.lastIndexOf(`${sep30}node_modules${sep30}`);
     if (at2 <= 0 || !isFile3(value)) continue;
     for (let dir2 = dirname72(value); dir2.length > at2 && dir2 !== dirname72(dir2); dir2 = dirname72(dir2)) {
@@ -88969,10 +89037,10 @@ function manifestOf5(dir2) {
     return null;
   }
 }
-function strings6(value) {
+function strings7(value) {
   if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.flatMap(strings6);
-  if (value !== null && typeof value === "object") return Object.values(value).flatMap(strings6);
+  if (Array.isArray(value)) return value.flatMap(strings7);
+  if (value !== null && typeof value === "object") return Object.values(value).flatMap(strings7);
   return [];
 }
 function upTo(from, root) {
@@ -101213,25 +101281,25 @@ function configFacts(root, config) {
       return;
     }
     importPlugin ||= usesImport(json3);
-    javascript ||= [json3, ...overridesOf(json3)].some((c) => strings7(c.jsPlugins).length > 0);
-    for (const entry4 of strings7(json3.jsPlugins)) {
+    javascript ||= [json3, ...overridesOf(json3)].some((c) => strings8(c.jsPlugins).length > 0);
+    for (const entry4 of strings8(json3.jsPlugins)) {
       if (entry4.startsWith(".")) jsPlugins.push(toRelative2(posix22.join(posix22.dirname(path), entry4)));
     }
-    for (const base of strings7(json3.extends))
+    for (const base of strings8(json3.extends))
       visit3(toRelative2(posix22.join(posix22.dirname(path), base)));
   };
   visit3(config);
   return { files: files6, importPlugin, jsPlugins, javascript };
 }
 function usesImport(config) {
-  const named5 = (c) => strings7(c.plugins).some((p) => p === "import" || p === "eslint-plugin-import") || Object.keys(c.rules ?? {}).some((r) => r.startsWith("import/"));
+  const named5 = (c) => strings8(c.plugins).some((p) => p === "import" || p === "eslint-plugin-import") || Object.keys(c.rules ?? {}).some((r) => r.startsWith("import/"));
   return named5(config) || overridesOf(config).some(named5);
 }
 function overridesOf(config) {
   const overrides = Array.isArray(config.overrides) ? config.overrides : [];
   return overrides.filter((o) => typeof o === "object" && o !== null);
 }
-function strings7(value) {
+function strings8(value) {
   return Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
 }
 function readJsonc(path) {
@@ -101728,12 +101796,12 @@ async function lintParts2(ctx, keyer) {
   const quiet = readQuiet(ctx.store.meta, scope3);
   const edited = readEdited(ctx.store.meta, scope3);
   try {
-    return await partsOf2(ctx, keyer, readQueue(ctx, quiet, edited), done, end2);
+    return await partsOf3(ctx, keyer, readQueue(ctx, quiet, edited), done, end2);
   } finally {
     writeQuiet(ctx.store.meta, scope3, quiet);
   }
 }
-async function partsOf2(ctx, keyer, first2, done, end2) {
+async function partsOf3(ctx, keyer, first2, done, end2) {
   let queue = first2;
   for (; ; ) {
     const part2 = nextPart(ctx, queue);
@@ -124726,7 +124794,7 @@ function writeThroughDaemon(target) {
   };
   return {
     seen: async (seen2, landed) => {
-      for (const part2 of partsOf(seen2)) {
+      for (const part2 of partsOf2(seen2)) {
         const tried = await tryOnce({ kind: "seen", seen: part2 });
         if (tried !== "kept") return tried;
         landed?.();
@@ -124771,7 +124839,7 @@ function refusal3(answer4, kind) {
   const older = why2 === 'unknown request type "keep"' || why2 === "this daemon takes no kept files";
   return new KeepRefused(older ? DAEMON_KEEPS_ITS_OWN : `the daemon refused the write: ${why2}`);
 }
-function partsOf(seen2, bytes2 = SEEN_BYTES) {
+function partsOf2(seen2, bytes2 = SEEN_BYTES) {
   const parts3 = new SeenParts(bytes2);
   for (const one of seen2) {
     parts3.start(one.ref);
@@ -138817,7 +138885,7 @@ function fieldCandidates(manifest) {
   const where3 = `${manifest.dir || "."}/package.json`;
   const found4 = [];
   for (const rule3 of FIELDS5) {
-    for (const value of strings8(manifest.value[rule3])) {
+    for (const value of strings9(manifest.value[rule3])) {
       const clean = value.replace(/^\.\//, "").replace(/\/+$/, "");
       const parts3 = clean.split("/");
       const dir2 = rule3 === "files" ? /\.\w+$/.test(clean) || /[*?{[]/.test(clean) ? null : clean : parts3.length > 1 ? parts3[0] : null;
@@ -138832,10 +138900,10 @@ function fieldCandidates(manifest) {
   }
   return found4;
 }
-function strings8(value) {
+function strings9(value) {
   if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.flatMap(strings8);
-  if (isRecord(value)) return Object.values(value).flatMap(strings8);
+  if (Array.isArray(value)) return value.flatMap(strings9);
+  if (isRecord(value)) return Object.values(value).flatMap(strings9);
   return [];
 }
 var TSCONFIG_COMPILERS = /* @__PURE__ */ new Set(["tsc", "tsrs"]);
@@ -138888,8 +138956,8 @@ async function namedCandidates(facts, manifest, files6, found4) {
   );
   const out2 = [];
   for (const dir2 of [.../* @__PURE__ */ new Set([...inPackage, ...found4.map((f) => f.path)])].sort()) {
-    const hits = literals.flatMap(({ file, strings: strings9 }) => {
-      const hit = strings9.find((s) => names7(facts, posix27.dirname(file), manifest.dir, s, dir2));
+    const hits = literals.flatMap(({ file, strings: strings10 }) => {
+      const hit = strings10.find((s) => names7(facts, posix27.dirname(file), manifest.dir, s, dir2));
       return hit === void 0 ? [] : [{ file, hit }];
     });
     if (hits.length === 0) continue;
@@ -138906,8 +138974,8 @@ async function namedCandidates(facts, manifest, files6, found4) {
 }
 async function ignoredAncestors(facts, pkg, literals) {
   const chains = /* @__PURE__ */ new Set();
-  for (const { file, strings: strings9 } of literals) {
-    for (const s of strings9) {
+  for (const { file, strings: strings10 } of literals) {
+    for (const s of strings10) {
       if (!s.includes("/") || s.startsWith("/") || s.includes("${")) continue;
       const bases4 = /^\.\.?\//.test(s) ? [posix27.dirname(file)] : [posix27.dirname(file), pkg, ""];
       for (const base of bases4) {
