@@ -294,7 +294,7 @@ describe("wait", () => {
     }, 150);
     const { text } = await wait({ kind: "wait", ...about(r) }, waitDeps());
     expect(text).toContain("PASS -> FAIL");
-    expect(text).toContain("your edits affect has run.");
+    expect(text).toMatch(/your edits(?: since revision \d+)? affect has run\./);
     expect(text).not.toContain("Squeal saw your edit");
   });
 
