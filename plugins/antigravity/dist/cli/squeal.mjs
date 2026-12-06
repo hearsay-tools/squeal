@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.770";
+  if (true) return "0.1.771";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -95940,6 +95940,9 @@ async function keptObservations(observed3, differ, kept6) {
     })
   );
 }
+function editedHere(differ, sent, proof2) {
+  return differ.filter((path) => Object.hasOwn(sent, path) && sent[path] === proof2[path]);
+}
 function splitProof(remaining, inputs2, observed3, differing) {
   const seen2 = /* @__PURE__ */ new Map();
   for (const o of observed3 ?? []) {
@@ -95978,6 +95981,10 @@ function splitProof(remaining, inputs2, observed3, differing) {
     onlyThere: of((id) => onlyThere.has(id)),
     syncableToo: of((id) => bad2.has(id) && retry2.has(id))
   };
+}
+function taintedBy(files6, inputs2, observed3, paths) {
+  if (paths.length === 0) return [];
+  return splitProof(files6, inputs2, observed3, { syncable: paths, unsyncable: [] }).retry;
 }
 function shown2(paths) {
   return paths.slice(0, 5).join(", ");
@@ -96114,6 +96121,7 @@ function withRemoteLane(options) {
     for (const path of paths) pending.set(path.path, coalesced(pending.get(path.path), path));
   };
   const coverageOf4 = /* @__PURE__ */ new WeakMap();
+  const sentOf = /* @__PURE__ */ new WeakMap();
   let commandsKnown = null;
   let commandsSaid = null;
   const commandRoute2 = memoCommandRoute(
@@ -96305,7 +96313,9 @@ function withRemoteLane(options) {
       remoteOnly: /* @__PURE__ */ new Set(),
       remoteOnlyFiles: /* @__PURE__ */ new Set(),
       stayed: [],
-      stayedFiles: []
+      stayedFiles: [],
+      resent: /* @__PURE__ */ new Set(),
+      deferredFiles: []
     };
     let remaining = testFiles3;
     let counted4 = 0;
@@ -96315,7 +96325,7 @@ function withRemoteLane(options) {
       if (failedToStart(tally2, step2)) {
         return setupFailed(host, tally2, remaining, step2, inputs2.all.length);
       }
-      const onward = next(tally2, remaining, step2, counted4);
+      const onward = next(tally2, remaining, step2, counted4, inputs2);
       remaining = onward.again;
       counted4 += onward.spent ? 1 : 0;
     } while (remaining.length > 0 && again2("differs", counted4));
@@ -96340,19 +96350,28 @@ function withRemoteLane(options) {
     if (joined2.coverage.length > 0) coverageOf4.set(report5, joined2.coverage);
     return report5;
   };
-  const next = (tally2, files6, { ran, split: split6, syncable, remoteOnly }, counted4) => {
+  const next = (tally2, files6, { ran, split: split6, syncable, remoteOnly, observed: observed3 }, counted4, inputs2) => {
     if (split6 === null) return { again: [], spent: true };
     const spent = ran || syncable.length > 0 || split6.unsyncable.length === 0;
     const limit = !again2("differs", counted4 + (spent ? 1 : 0));
-    const stays2 = limit ? split6.syncableToo.filter((file) => !split6.onlyThere.includes(file)) : [];
+    const retried2 = ran ? split6.retry : files6.filter((file) => !split6.unsyncable.includes(file));
+    const persisted = limit ? syncable.filter((path) => tally2.resent.has(path)) : [];
+    const staying = taintedBy(files6, inputs2, observed3, persisted);
+    const stays2 = [
+      ...split6.syncableToo.filter((f) => !split6.onlyThere.includes(f) && staying.includes(f)),
+      ...limit ? retried2.filter((file) => staying.includes(file)) : []
+    ];
     tally2.stayedFiles.push(...stays2);
+    if (limit) tally2.deferredFiles.push(...retried2.filter((file) => !staying.includes(file)));
     tally2.ignoredFiles.push(...split6.unsyncable.filter((file) => !stays2.includes(file)));
     for (const file of split6.onlyThere) tally2.remoteOnlyFiles.add(testFileId(file));
     for (const path of split6.ignored) tally2.ignored.add(path);
     for (const path of remoteOnly) tally2.remoteOnly.add(path);
     if (syncable.length > 0) {
-      tally2.stayed = syncable;
-      options.log(`remote ${target}: tree differs at ${shown2(syncable)}; sending again`);
+      if (limit) tally2.stayed = persisted;
+      else for (const path of syncable) tally2.resent.add(path);
+      const then2 = limit ? "the next run sends it" : "sending again";
+      options.log(`remote ${target}: tree differs at ${shown2(syncable)}; ${then2}`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
     if (split6.unsyncable.length > 0) {
@@ -96360,8 +96379,7 @@ function withRemoteLane(options) {
         `remote ${target}: ${unsyncableReason(split6.ignored, tally2.remoteOnly)}; refused ${split6.unsyncable.map((f) => f.path).join(", ")}`
       );
     }
-    if (ran) return { again: split6.retry, spent };
-    return { again: files6.filter((file) => !split6.unsyncable.includes(file)), spent };
+    return { again: limit ? [] : retried2, spent };
   };
   const settled3 = async (host, tally2, stayed, paths, run10) => {
     const joined2 = joinParts(tally2.parts, `remote ${target}`);
@@ -96374,11 +96392,17 @@ function withRemoteLane(options) {
     const unsyncable = tally2.ignoredFiles.filter((file) => !here2.includes(file));
     const local4 = await ignoredHere2(here2, run10);
     if (cancelOf(run10)?.aborted === true) {
-      const left = [...local4 === null ? here2 : [], ...unsyncable, ...stayed];
+      const left = [
+        ...local4 === null ? here2 : [],
+        ...unsyncable,
+        ...stayed,
+        ...tally2.deferredFiles
+      ];
       return cancelledTier(joined2, local4, left);
     }
     tellSettled(tally2, stayed, here2, unsyncable);
-    const report5 = local4 === null ? joined2?.report ?? null : withHere(joined2, local4);
+    const proved = local4 === null ? joined2?.report ?? null : withHere(joined2, local4);
+    const report5 = withDeferred(proved, tally2.deferredFiles);
     const refusedPaths = runsHere2 ? [...tally2.remoteOnly] : [...tally2.ignored];
     const reasons = [
       ...unsyncable.length > 0 ? [unsyncableReason(refusedPaths, tally2.remoteOnly)] : [],
@@ -96402,6 +96426,15 @@ function withRemoteLane(options) {
     }
     const report5 = local4 === null ? joined2?.report ?? null : withHere(joined2, local4);
     return report5 === null ? { cancelled: cancelledRun() } : report5;
+  };
+  const withDeferred = (report5, deferred) => {
+    if (deferred.length === 0) return report5;
+    options.log(`remote ${target}: ${deferred.map((f) => f.path).join(", ")} run again later`);
+    if (report5 === null) return withheld(deferred, 0);
+    const kept6 = { ...report5, withheld: [...report5.withheld ?? [], ...deferred] };
+    const coverage = coverageOf4.get(report5);
+    if (coverage !== void 0) coverageOf4.set(kept6, coverage);
+    return kept6;
   };
   const withHere = (joined2, local4) => {
     if (joined2 === null) return local4;
@@ -96448,7 +96481,7 @@ function withRemoteLane(options) {
     if ("lost" in reply || "cancelled" in reply) return reply;
     if (runnerHostGone(host.adapter)) return { lost: cutShort2(host, reply, files6) };
     const ran = reply.refused === void 0;
-    const { differ, observed: observed3 } = ran ? await differing(reply, inputsFor(inputs2, files6)) : { differ: reply.refused ?? [], observed: void 0 };
+    const { differ, observed: observed3 } = ran ? await differing(reply, inputsFor(inputs2, files6), sentOf.get(reply) ?? {}) : { differ: reply.refused ?? [], observed: void 0 };
     const raw = { ...stripped(reply), remote: options.remoteLabel?.() ?? target };
     const report5 = remoteKey && runCore !== null ? tagReportCore(raw, runCore) : raw;
     if (ran && differ.length === 0) {
@@ -96458,11 +96491,19 @@ function withRemoteLane(options) {
     const { syncable, remoteOnly, split: split6 } = await splitBy(files6, inputs2, reply, differ, observed3);
     const unproved = files6.filter((file) => !split6.proven.includes(file));
     const part2 = ran && split6.proven.length > 0 ? provenPart(report5, reply.coverage, unproved) : null;
-    return { ran, split: split6, syncable, remoteOnly, part: part2 };
+    return { ran, split: split6, syncable, remoteOnly, part: part2, observed: observed3 };
   };
-  const differing = async (reply, expected) => {
-    const after3 = await blobsHere(Object.keys(reply.proof ?? {}));
-    const raw = Object.keys(after3).filter((path) => after3[path] !== reply.proof?.[path]);
+  const differing = async (reply, expected, sent) => {
+    const proof2 = reply.proof ?? {};
+    const after3 = await blobsHere(Object.keys(proof2));
+    const moved4 = Object.keys(after3).filter((path) => after3[path] !== proof2[path]);
+    const edited = new Set(editedHere(moved4, sent, proof2));
+    if (edited.size > 0) {
+      options.log(
+        `remote ${target}: ${shown2([...edited])} changed here during the run; the proof leaves it to the scheduler`
+      );
+    }
+    const raw = moved4.filter((path) => !edited.has(path));
     if (raw.length === 0 || reply.observed === void 0) {
       return { differ: raw, observed: reply.observed };
     }
@@ -96511,16 +96552,21 @@ function withRemoteLane(options) {
       if (grant === null) return { cancelled: cancelledRun() };
       const end2 = await (options.gitLease?.() ?? NO_LEASE);
       const { permits: _permits, ...sent } = run10;
-      const reply = await blobsHere(inputs2).then(
-        (expected) => host.adapter.run(testFiles3, {
+      let started2 = {};
+      const reply = await blobsHere(inputs2).then((expected) => {
+        started2 = expected;
+        return host.adapter.run(testFiles3, {
           ...sent,
           workers: grant,
           expected,
           admitted: true,
           admitToken: token2
-        })
-      ).finally(end2);
-      if (reply.unadmitted !== true) return reply;
+        });
+      }).finally(end2);
+      if (reply.unadmitted !== true) {
+        sentOf.set(reply, started2);
+        return reply;
+      }
       if (!again2("late", late)) {
         down(`its machine's grant went back before the run came, ${RETRY.late} times`, false, host);
         return { lost: lostReport(testFiles3) };
@@ -96846,6 +96892,7 @@ var BACKOFF_MS2, NOTHING, WEIGHT, NO_LEASE, CANCELLED2;
 var init_lane = __esm({
   "src/core/runner-host/remote/lane.ts"() {
     "use strict";
+    init_composite_flights();
     init_composite_runner();
     init_environment();
     init_reverse_index();

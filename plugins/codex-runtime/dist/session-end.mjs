@@ -4636,7 +4636,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.770";
+  if (true) return "0.1.771";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -13608,7 +13608,8 @@ function codeSeenUpTo(store, consumer) {
 // src/core/delivery/own-count.ts
 function ownCount(own) {
   const count2 = { files: own.files, owed: own.owed.length };
-  return own.unknown === 0 ? count2 : { ...count2, unknown: own.unknown };
+  const counted2 = own.unknown === 0 ? count2 : { ...count2, unknown: own.unknown };
+  return own.spans ? { ...counted2, since: own.since } : counted2;
 }
 function readOwn(store, consumer, since, states) {
   const { worktreeId } = consumer;
@@ -13617,7 +13618,15 @@ function readOwn(store, consumer, since, states) {
   const gaps = registration(store, consumer)?.gaps ?? [];
   const first = firstEdit(store, worktreeId, since, gaps, revision);
   if (first === null) return null;
-  const none3 = { since, revision, files: 0, owed: [], unknown: 0, rekeyed: /* @__PURE__ */ new Set() };
+  const none3 = {
+    since,
+    revision,
+    files: 0,
+    owed: [],
+    unknown: 0,
+    rekeyed: /* @__PURE__ */ new Set(),
+    spans: false
+  };
   if (!isRefined(store, worktreeId, revision)) return { ...none3, refined: false };
   const keyRows = store.testFileKeys.list(worktreeId);
   const rows = new Map(keyRows.map((k) => [testFileId(k.testFile), k]));
@@ -13628,9 +13637,11 @@ function readOwn(store, consumer, since, states) {
   const held = heldFiles2(store, worktreeId, keyRows, entries);
   const rekeyed = [];
   const owed2 = [];
+  let spans = false;
   for (const { id, row, entry: entry2 } of entries) {
     if (held.has(id)) continue;
     rekeyed.push(row);
+    spans ||= entry2.last < revision;
     if (entry2.open !== null) owed2.push({ file: row.testFile, from: Math.max(entry2.open, first) });
   }
   return {
@@ -13640,7 +13651,8 @@ function readOwn(store, consumer, since, states) {
     files: rekeyed.length,
     owed: owed2,
     unknown: unknownFiles(rekeyed, states),
-    rekeyed: new Set(rekeyed.map((k) => testFileId(k.testFile)))
+    rekeyed: new Set(rekeyed.map((k) => testFileId(k.testFile))),
+    spans
   };
 }
 function firstEdit(store, worktreeId, since, gaps, revision) {
