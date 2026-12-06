@@ -1,10 +1,14 @@
+import { testFileId } from "../keys/reverse-index.js";
+import { listPaths } from "../text.js";
 import type { RelativePath, RevisionNumber } from "../types/common.js";
 import type { TestFileKeyRecord } from "../types/store-records.js";
-import type { SchedulerContext } from "./context.js";
+import { type SchedulerContext, tryRunner } from "./context.js";
+import { observedDirectOf } from "./edit-cut.js";
 import type { Ledger } from "./ledger.js";
 import type { InheritedBatch } from "./promotions.js";
 import { inheritedBatches } from "./promotions-row.js";
 import { isCatchUp } from "./revision.js";
+import type { RunnerPartBound } from "./runner-work-bound.js";
 
 /*
  * Spec 011 C4, "Explicit checkpoints" as amended 2026-10-20 (the human, row
@@ -28,6 +32,12 @@ export interface Handover {
   readonly catchUp: ReadonlySet<string>;
   /** The paths of the revisions that reached a `first` file, for its class within the group. */
   readonly changed: ReadonlySet<RelativePath>;
+  /**
+   * The paths of the catch-up revisions that reached a `catchUp` file, for
+   * its class within catch-up: edited and direct before transitive (011 C4
+   * step 4 as amended for row 011-492, review wave-152 B2).
+   */
+  readonly catchUpChanged: ReadonlySet<RelativePath>;
 }
 
 /**
@@ -57,29 +67,50 @@ export function handover(
   const first = new Set<string>();
   const catchUp = new Set<string>();
   const changed = new Set<RelativePath>();
-  if (ranges.size === 0) return { pending: new Set(), first, catchUp, changed };
+  const catchUpChanged = new Set<RelativePath>();
+  if (ranges.size === 0) return { pending: new Set(), first, catchUp, changed, catchUpChanged };
   const from = Math.min(...[...ranges.values()].map(([earliest]) => earliest));
   const to = Math.max(...[...ranges.values()].map(([, latest]) => latest));
   for (const revision of store.revisions.range(worktreeId, from - 1, to)) {
     const paths = new Set(revision.changes.map((change) => change.path));
     const large = isCatchUp(context, ledger, paths);
-    let reachedFirst = false;
+    let reached = false;
     for (const id of ledger.recentOf(paths)) {
       const range = ranges.get(id);
       if (range === undefined || revision.number < range[0] || revision.number > range[1]) {
         continue;
       }
-      if (large) {
-        catchUp.add(id);
-      } else {
-        first.add(id);
-        reachedFirst = true;
-      }
+      (large ? catchUp : first).add(id);
+      reached = true;
     }
-    if (reachedFirst) for (const path of paths) changed.add(path);
+    if (reached) for (const path of paths) (large ? catchUpChanged : changed).add(path);
   }
   for (const id of first) catchUp.delete(id);
-  return { pending: new Set(ranges.keys()), first, catchUp, changed };
+  return { pending: new Set(ranges.keys()), first, catchUp, changed, catchUpChanged };
+}
+
+/**
+ * Review wave-152 B2 (011 C4 step 4 as amended for row 011-492): the
+ * `testFileId`s that read a path of `paths`, what a start's catch-up
+ * revisions changed, directly: the runner's `affected` direct files for
+ * them, bounded as the baseline's other calls, and the files whose stored
+ * direct marks name one (`observedDirectOf`, 016 D4), as a live catch-up
+ * revision's refinement classes them. It classifies and never queues: the
+ * baseline asks it once, and only when it queues a catch-up file, so a
+ * lookup-only start that owes no catch-up asks the runner nothing. A
+ * failed call leaves the stored marks only.
+ */
+export async function catchUpDirect(
+  context: SchedulerContext,
+  paths: ReadonlySet<RelativePath>,
+  bound: RunnerPartBound,
+): Promise<Set<string>> {
+  const list = [...paths];
+  const affected = await tryRunner(context, `affected (${listPaths(list)})`, () =>
+    bound.call(() => context.runner.affected(list)),
+  );
+  const runner = new Set((affected?.direct ?? []).map(testFileId));
+  return new Set([...runner, ...observedDirectOf(context.keys, paths, runner)]);
 }
 
 /**
