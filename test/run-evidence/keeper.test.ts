@@ -262,7 +262,11 @@ describe("squeal code's createdByRun runtime files (row 026-111)", () => {
   function sourceOf(root: string): RuntimeSource {
     const rules = readPolicy(root);
     const files = new RuntimeFiles(rules.runtimeFiles, rules.inputs, root);
-    const identity = (ref: TestFileRef) => files.runPolicy(ref, files.classify(ref, () => undefined));
+    const identity = (ref: TestFileRef) =>
+      files.runPolicy(
+        ref,
+        files.classify(ref, () => undefined),
+      );
     return { identity, rules, rulesNow: () => readPolicy(root) };
   }
 
@@ -280,35 +284,41 @@ describe("squeal code's createdByRun runtime files (row 026-111)", () => {
   it.each([
     ["is still missing", () => {}],
     ["is a directory", (root: string) => mkdirSync(join(root, DATA), { recursive: true })],
-  ])("does not write the file whose createdByRun runtime file %s at the run's end", async (_, end) => {
-    const root = repository();
-    writeTree(root, { [POLICY_FILE]: `${JSON.stringify(declared(true))}\n` });
-    const notes: string[] = [];
-    await keepA(root, notes, { runtime: sourceOf(root), started: () => end(root) });
-    expect(resultsAt(join(root, ".git"))).toBe(0);
-    expect(notes).toEqual([
-      `1 completed test file was not kept in the stores, because runtime files declared createdByRun were missing or not regular files when the run ended (${DATA}): test/a.test.ts; the next run will run it again`,
-      counted(0),
-    ]);
-  });
+  ])(
+    "does not write the file whose createdByRun runtime file %s at the run's end",
+    async (_, end) => {
+      const root = repository();
+      writeTree(root, { [POLICY_FILE]: `${JSON.stringify(declared(true))}\n` });
+      const notes: string[] = [];
+      await keepA(root, notes, { runtime: sourceOf(root), started: () => end(root) });
+      expect(resultsAt(join(root, ".git"))).toBe(0);
+      expect(notes).toEqual([
+        `1 completed test file was not kept in the stores, because runtime files declared createdByRun were missing or not regular files when the run ended (${DATA}): test/a.test.ts; the next run will run it again`,
+        counted(0),
+      ]);
+    },
+  );
 
   it.each([
     ["on", false, true],
     ["off", true, false],
-  ])("does not write a file whose createdByRun the policy turned %s during the run", async (_, before, after) => {
-    const root = repository();
-    writeTree(root, {
-      [POLICY_FILE]: `${JSON.stringify(declared(before))}\n`,
-      [DATA]: '{"port":1}\n',
-    });
-    const notes: string[] = [];
-    await keepA(root, notes, {
-      runtime: sourceOf(root),
-      started: () => writeTree(root, { [POLICY_FILE]: `${JSON.stringify(declared(after))}\n` }),
-    });
-    expect(resultsAt(join(root, ".git"))).toBe(0);
-    expect(notes.at(-1)).toBe(counted(0));
-  });
+  ])(
+    "does not write a file whose createdByRun the policy turned %s during the run",
+    async (_, before, after) => {
+      const root = repository();
+      writeTree(root, {
+        [POLICY_FILE]: `${JSON.stringify(declared(before))}\n`,
+        [DATA]: '{"port":1}\n',
+      });
+      const notes: string[] = [];
+      await keepA(root, notes, {
+        runtime: sourceOf(root),
+        started: () => writeTree(root, { [POLICY_FILE]: `${JSON.stringify(declared(after))}\n` }),
+      });
+      expect(resultsAt(join(root, ".git"))).toBe(0);
+      expect(notes.at(-1)).toBe(counted(0));
+    },
+  );
 });
 
 describe("squeal code's revisions during the run (review 0.1.458 B1)", () => {

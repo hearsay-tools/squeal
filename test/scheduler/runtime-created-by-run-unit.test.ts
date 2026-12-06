@@ -39,7 +39,12 @@ describe("RuntimeFiles with createdByRun (row 026-111)", () => {
   it("applies a missing createdByRun path as present, for a verified walk and a tentative key", () => {
     const files = new RuntimeFiles([created], [], tree());
     const verified = files.classify(A, none);
-    expect(verified).toEqual({ paths: [DATA], conflicts: [], verified: true, createdByRun: [DATA] });
+    expect(verified).toEqual({
+      paths: [DATA],
+      conflicts: [],
+      verified: true,
+      createdByRun: [DATA],
+    });
     // The steady-state key: the same runtime segment as with the file there.
     expect(runtimeIdentity(verified.paths, verified.missing)).toBe(runtimeIdentity([DATA]));
     expect(files.classify(A, none, true, true)).toEqual({

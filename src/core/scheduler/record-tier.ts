@@ -403,7 +403,10 @@ function markUnknown(record: TierRecord): void {
   });
   // Spec 026 D10: unknown at the key they ran for, each with the machine it ran on; row
   // 026-111: each with the createdByRun runtime files its run left unmade.
-  const byReason = new Map<string, { file: FileState; key: CheckKey; samples?: readonly RelativePath[] }[]>();
+  const byReason = new Map<
+    string,
+    { file: FileState; key: CheckKey; samples?: readonly RelativePath[] }[]
+  >();
   for (const entry of record.unmade) {
     const reason = unmadeReason(entry.samples);
     byReason.set(reason, [...(byReason.get(reason) ?? []), entry]);
