@@ -5,7 +5,12 @@ import { listPaths } from "../text.js";
 import type { ProjectName, RelativePath, RevisionNumber } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Revision } from "../types/revision.js";
-import type { InvalidatedPath, RunnerClosure, RunnerEnvironment } from "../types/runner.js";
+import type {
+  InvalidatedPath,
+  InvalidateResult,
+  RunnerClosure,
+  RunnerEnvironment,
+} from "../types/runner.js";
 import type { RefinementStage } from "../types/scheduler.js";
 import { type SchedulerContext, tryRunner } from "./context.js";
 import { demote, type EditCut, editWork, fetchEditCut, observedDirectOf } from "./edit-cut.js";
@@ -129,6 +134,23 @@ export interface RunnerPart {
  * stands for every later revision too (`supersede`, row 011-396). They run beside the tiers in flight
  * (task 001-140), whose stability check covers what changes meanwhile.
  */
+/**
+ * Whether a runner part lists (step 1's `testFiles`): after an add or a
+ * delete (`structural`), a recreated project, or a failed listing. Row
+ * 011-485: a failed listing is a failure (D5), and a retry lists again, so a
+ * file gone from disk is retired by the first listing that works. Row
+ * 011-493 (C4, amended 2026-12-06): and when `invalidate` reports `relist`,
+ * a changed or touched test file the runner's listing lacks.
+ */
+function listsAgain(
+  structural: boolean,
+  invalidated: InvalidateResult | null,
+  ledger: Ledger,
+): boolean {
+  if (structural || ledger.listingFailed || ledger.broken) return true;
+  return (invalidated?.recreatedProjects.length ?? 0) > 0 || invalidated?.relist === true;
+}
+
 export async function fetchRunnerPart(
   context: SchedulerContext,
   ledger: Ledger,
@@ -172,11 +194,7 @@ export async function fetchRunnerPart(
         (reason, notRun) => failed(failures, null, reason, notRun),
       )
     : null;
-  // Row 011-485: a failed listing is a failure (D5), and a retry lists again, so a file gone
-  // from disk is retired by the first listing that works. Row 011-493 (C4, amended
-  // 2026-12-06): so does a changed or touched test file the runner's listing lacks.
-  const relist = invalidated?.relist === true;
-  const lists = structural || recreated.size > 0 || relist || ledger.listingFailed || retrying;
+  const lists = listsAgain(structural, invalidated, ledger);
   if (lists) onProgress("listing");
   const listed = lists
     ? await tryRunner(
