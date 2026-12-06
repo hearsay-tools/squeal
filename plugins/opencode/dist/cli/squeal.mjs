@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.761";
+  if (true) return "0.1.762";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -9597,7 +9597,7 @@ function sorted(entries3, durationOf2, turn, promoted, ranked = false) {
     const group2 = groupOf2(entry4, promoted.has(entry4));
     const catchUp = group2 === Group.catchUp;
     groups3.set(entry4, order2.indexOf(group2));
-    classes.set(entry4, catchUp ? Number(entry4.priority !== Priority.failing) : entry4.priority);
+    classes.set(entry4, catchUp ? catchUpClass(entry4.priority) : entry4.priority);
     const unknown3 = catchUp ? Number.POSITIVE_INFINITY : unknownDuration(entry4.priority);
     durations2.set(entry4, durationOf2(entry4.ref) ?? unknown3);
   }
@@ -9611,6 +9611,9 @@ function sorted(entries3, durationOf2, turn, promoted, ranked = false) {
 function groupOf2(entry4, promoted) {
   if (entry4.recent || promoted) return Group.first;
   return entry4.catchUp ? Group.catchUp : Group.second;
+}
+function catchUpClass(priority) {
+  return priority === Priority.edited ? Priority.direct : priority;
 }
 function unknownDuration(priority) {
   return priority === Priority.edited ? 0 : Number.POSITIVE_INFINITY;
@@ -9971,9 +9974,11 @@ var init_queue = __esm({
        * each group D5's order stands"; "within a class, shortest last known
        * duration first, so a slow integration file never delays the edited
        * module's own unit test." Catch-up (011 C4 step 4 as amended 2026-10-20,
-       * task 011-22) has two classes, failing and the rest, each shortest first
-       * with unknown durations last: "the edited, direct and transitive classes
-       * do not divide it." After `RECENT_TIERS_PER_BACKLOG_TIER` tiers of
+       * task 011-22) is divided by class too (row 011-492, gh-353: its direct
+       * readers ran behind shorter transitive ones), but an edited file shares
+       * the direct readers' class (`catchUpClass`), each class shortest first
+       * with unknown durations last, an edited file's too. After
+       * `RECENT_TIERS_PER_BACKLOG_TIER` tiers of
        * recent entries only (`tierSelected`), the second group comes first
        * once, catch-up first. A promoted entry (C15) is of the first group and
        * leads it, failing files included. Fast entries only. `now` is the
@@ -11538,6 +11543,13 @@ var init_ledger = __esm({
       /** Global setups that failed to start a run, and their outcomes owed to the sink (task 001-382). */
       setups = new SetupFailures();
       #dirty = /* @__PURE__ */ new Set();
+      /**
+       * Row 011-491 (011 C4, task 011-33): rows a predecessor left `queued` or
+       * `running`, by `testFileId`, written as it left them (`running` as
+       * `queued`: no claim, 001-205) while no baseline has handed them over,
+       * so a start that keys nothing still owes them (`keepPredecessorRows`).
+       */
+      #predecessorRows = /* @__PURE__ */ new Map();
       #removed = [];
       #applied = [];
       /** Each `markUnknown` since the last commit, with the run behind it (row 011-108). */
@@ -11627,8 +11639,25 @@ var init_ledger = __esm({
         this.#dirty.add(file.id);
         return file;
       }
+      /**
+       * Row 011-491: keeps each of `rows` a predecessor left pending as its
+       * commits' row, through any number of starts that key nothing, until
+       * `releasePredecessorRows`.
+       */
+      keepPredecessorRows(rows) {
+        for (const row2 of rows) {
+          if (row2.pending === null) continue;
+          this.#predecessorRows.set(testFileId(row2.testFile), { ...row2, pending: "queued" });
+        }
+      }
+      /** Row 011-491: the baseline handed the kept rows over; the next commit writes each file's own. */
+      releasePredecessorRows() {
+        for (const id of this.#predecessorRows.keys()) this.#dirty.add(id);
+        this.#predecessorRows.clear();
+      }
       /** Forgets a test file that no longer exists and retires its checks. */
       removeFile(file) {
+        this.#predecessorRows.delete(file.id);
         this.context.keys.removeTestFile(file.ref);
         this.queue.remove(file.ref);
         this.files.delete(file.id);
@@ -12028,6 +12057,11 @@ var init_ledger = __esm({
         for (const id of drained.dirty) {
           const file = this.files.get(id);
           if (!file) continue;
+          const kept6 = this.#predecessorRows.get(id);
+          if (kept6 !== void 0) {
+            rows.push(kept6);
+            continue;
+          }
           const pending = file.key === null ? null : file.phase;
           rows.push({ worktreeId, testFile: file.ref, key: file.key, revision, pending });
         }
@@ -76381,6 +76415,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   if (lookupOnly2) ledger.checkpoints.finish("abandoned");
   const holds6 = lookupOnly2 && !resumesRest2;
   const handed = handover(context2, ledger, previousKeys, open8);
+  ledger.releasePredecessorRows();
   const changed2 = /* @__PURE__ */ new Set([
     ...unseen.flatMap((paths) => [...paths]),
     ...live ?? [],
@@ -76435,7 +76470,9 @@ async function reachOf(context2, ledger, paths, holds6, missed, bound, reach2) {
 function deferredStart(context2, ledger) {
   const { store, keys, worktreeId } = context2;
   const known4 = knownChecks(context2, ledger);
-  for (const row2 of store.testFileKeys.list(worktreeId)) {
+  const rows = store.testFileKeys.list(worktreeId);
+  ledger.keepPredecessorRows(rows);
+  for (const row2 of rows) {
     const file = ledger.addFile(row2.testFile);
     restore(file, known4.get(file.id));
     const record2 = store.testFiles.get(row2.testFile);
@@ -118141,7 +118178,12 @@ function lintField(lint2, read8) {
 
 // src/cli/wait/promotion.ts
 init_reverse_index();
+init_file_class();
 init_text();
+function currentIds(reading) {
+  const current2 = reading.files.filter((file) => classOf(file.row, file.checks) === "current");
+  return new Set(current2.map((file) => file.id));
+}
 function directImportersOf(store, worktreeId, walks) {
   let rows;
   return (source2) => {
@@ -118244,7 +118286,8 @@ function namedPoll(cwd, paths, options) {
       const readers = syncedReaders(current2);
       const selection = selectNamedFiles(store, id, root, cwd, paths, readers, stored4, env);
       const fixed = fixedSelection(selection.paths);
-      const all2 = countsOf4(readSelected(store, id, selection.files, fixed));
+      const reading = readSelected(store, id, selection.files, fixed);
+      const all2 = countsOf4(reading);
       const settled3 = final || elapsed2() >= options.settleMs;
       watch2 ??= watchOf(id, commonDir, options.downMs);
       const { view: daemon, worktree, at: readAt2 } = judgeWait(watch2, store, id, options.now);
@@ -118316,7 +118359,8 @@ function namedPoll(cwd, paths, options) {
         if (ready2 && !promoted) {
           promoted = true;
           const importers = directImportersOf(store, id, stored4.walks);
-          const promotion = promotedWaitFiles(root, cwd, paths, selection, importers);
+          const current3 = currentIds(reading);
+          const promotion = promotedWaitFiles(root, cwd, paths, selection, importers, current3);
           sent = promotion;
           promote(root, promotion.files, deadline - options.now(), {
             wakeCatchUp: promotion.wakeCatchUp,
@@ -118413,7 +118457,7 @@ function ownNamedFiles(root, cwd, paths, selection) {
 }
 var SOURCE_PROMOTE_CAP = 50;
 var DIRECT_PROMOTE_CAP = SOURCE_PROMOTE_CAP;
-function promotedWaitFiles(root, cwd, paths, selection, importers = () => []) {
+function promotedWaitFiles(root, cwd, paths, selection, importers = () => [], current2 = /* @__PURE__ */ new Set()) {
   const own2 = ownNamedFiles(root, cwd, paths, selection);
   const limit = SOURCE_PROMOTE_CAP;
   const sources = selection.paths.filter((p) => p.kind === "source");
@@ -118434,7 +118478,8 @@ function promotedWaitFiles(root, cwd, paths, selection, importers = () => []) {
     return { files: files6, wakeCatchUp: false, selected: selected2, limit, direct: 0 };
   }
   const changed2 = sources.map((p) => p.path);
-  const direct2 = directPromotion(changed2, fromSources, importers, DIRECT_PROMOTE_CAP);
+  const waiting2 = fromSources.filter((file) => !current2.has(testFileId(file)));
+  const direct2 = directPromotion(changed2, waiting2, importers, DIRECT_PROMOTE_CAP);
   return { files: [...own2, ...direct2], wakeCatchUp: true, selected: selected2, limit, direct: direct2.length };
 }
 
