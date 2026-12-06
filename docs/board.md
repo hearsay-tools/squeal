@@ -38,7 +38,6 @@ A row is finished when its status cell starts `done`, `dropped`, `released`, `su
 - [Feature 021: remote store and remote execution](board/active/021-remote-store-and-execution.md)
 - [Feature 023: results at a commit](board/active/023-results-at-commit.md)
 - [Feature 024: Antigravity adapter](board/active/024-antigravity-adapter.md)
-- [Feature 025: performance](board/active/025-performance.md)
 - [Feature 026: tiered local checks and cloud sandboxes](board/active/026-tiered-and-cloud-execution.md)
 - [Repository coordination](board/active/repository.md)
 - [Triage](board/active/triage.md)
