@@ -4,6 +4,7 @@ import type { CheckKey } from "../types/keys.js";
 import { isSlowLane, type RunReport } from "../types/runner.js";
 import type { FileState } from "./files.js";
 import type { ObservedGrowth, TierObservations } from "./observed.js";
+import { movedRuntimePaths } from "./runtime-moved.js";
 import type { Tier, TierFile } from "./tiers.js";
 
 /*
@@ -102,8 +103,14 @@ type Completed =
    * and it re-runs under the key with them when it is still at its key.
    */
   | { readonly kind: "first-seen"; readonly rerun: boolean }
-  /** It loaded environment files its key lacked (task 003-43): it re-runs under the key with them. */
-  | { readonly kind: "environment" }
+  /**
+   * It loaded environment files its key lacked (task 003-43): it re-runs
+   * under the key with them. With `runtime`, its runtime-file identity moved
+   * during the run instead (row 026-110): those runtime files appeared or
+   * went, so the result belongs to neither identity, and it re-runs at the
+   * key its runtime files give now, counted.
+   */
+  | { readonly kind: "environment"; readonly runtime?: readonly RelativePath[] }
   /** Its growth's key is the one an edit moved it from: nothing to store under. */
   | { readonly kind: "no-key" }
   /**
@@ -167,8 +174,9 @@ export function storeDecision(
   const growth = end.growth.get(file.id);
   const grew = growth === undefined ? {} : { growth };
   const runtimePolicy = end.runtimePolicies?.get(file.id);
-  if (runtimePolicy !== undefined && (entry.runtimePolicy ?? "") !== runtimePolicy)
-    return { kind: "environment", ...grew };
+  const picked = entry.runtimePolicy ?? "";
+  if (runtimePolicy !== undefined && picked !== runtimePolicy)
+    return { kind: "environment", runtime: movedRuntimePaths(picked, runtimePolicy), ...grew };
   const paths = [...inputs, ...(growth?.growth ?? [])].filter(end.unstable);
   if (paths.length > 0) return { kind: "unstable", paths, ...grew };
   if (growth !== undefined && growth.firstSeen.length > 0) {
