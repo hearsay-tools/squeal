@@ -24,7 +24,7 @@ import {
   projectEnvironment,
   structural,
 } from "./adapter-environment.js";
-import { listTestFiles } from "./adapter-files.js";
+import { includesTestFile, listTestFiles } from "./adapter-files.js";
 import { currentFingerprint, runProject, unavailable } from "./adapter-run.js";
 import { enumerate } from "./enumerate.js";
 import { projectDir } from "./environment/discover.js";
@@ -241,6 +241,22 @@ export async function createPytestAdapter(
     return { recreatedProjects: moved ? [project.name] : [] };
   };
 
+  /**
+   * Review 0.1.767 B2 (row 011-493, 011 C4 case 2): a named path the globs
+   * include and the listing lacks lists again; whether the
+   * listing moved. Nothing else: no environment read, no rebuild, no graph
+   * invalidation. Before the graph is built there is no listing to lack it.
+   */
+  const discover = (named: readonly RelativePath[]): boolean => {
+    const unlisted = (p: RelativePath) => !files.includes(p) && includesTestFile(root, project, p);
+    if (built === null || !named.some(unlisted)) return false;
+    const listed = isDirectory(cwd) ? listTestFiles(root, project, note) : [];
+    if (sameList(listed, files)) return false;
+    files = listed;
+    built.graph.setTestFiles(files);
+    return true;
+  };
+
   // Task 007-26: a ready environment that held still costs one fingerprint read, nothing else.
   const recheck = async (): Promise<InvalidateResult> => {
     const still =
@@ -258,7 +274,17 @@ export async function createPytestAdapter(
     adapterVersion: PYTEST_ADAPTER_VERSION,
     // 007 D6 (row 011-135): `runPytest` takes `RunOptions.checks`, so its traits focus.
     traits: pytestTraits({ tierSize: options.concurrency, batchSize: options.batchSize }),
-    invalidate: async (paths) => invalidate(paths, await reread()),
+    async invalidate(paths) {
+      // Review 0.1.767 B2: a named touch wrote nothing; it only asks after an unlisted test file.
+      const named = paths.filter((p) => p.named === true).map((p) => p.path);
+      if (named.length === 0) return invalidate(paths, await reread());
+      const changed = paths.filter((p) => p.named !== true);
+      const result =
+        changed.length === 0
+          ? { recreatedProjects: [] }
+          : await invalidate(changed, await reread());
+      return discover(named) ? { ...result, relist: true } : result;
+    },
     recheck,
     async affected(changed) {
       if (built === null) return { direct: [], transitive: [] };

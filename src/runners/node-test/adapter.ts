@@ -133,7 +133,10 @@ export async function createNodeTestAdapter(
     traits: nodeTestTraits({ tierSize: options.concurrency }),
     async invalidate(paths) {
       if (inner !== null) return inner.invalidate(paths);
-      if (!mayFix(paths) || !(await attempt())) return { recreatedProjects: [] };
+      // Review 0.1.767 B2: a named touch wrote nothing, so it fixes nothing.
+      const changed = paths.filter((p) => p.named !== true);
+      const named = changed.length < paths.length && changed.length === 0;
+      if (named || !mayFix(changed) || !(await attempt())) return { recreatedProjects: [] };
       context.note(`${where} builds again; the project started`);
       return { recreatedProjects: [project.name] };
     },

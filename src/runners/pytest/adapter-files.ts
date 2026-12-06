@@ -92,6 +92,23 @@ export function listTestFiles(
   return found.sort(compare);
 }
 
+/**
+ * Review 0.1.767 B2 (row 011-493): whether `path`, worktree-relative, is
+ * one the globs of `listTestFiles` include, read without a walk.
+ */
+export function includesTestFile(
+  root: AbsolutePath,
+  project: PytestProject,
+  path: RelativePath,
+): boolean {
+  const fromCwd = slashes(relative(projectDir(root, project), join(root, path)));
+  if (fromCwd.startsWith("../")) return false;
+  return (
+    createInputMatcher(project.include)(fromCwd) &&
+    !createInputMatcher(project.exclude ?? [])(fromCwd)
+  );
+}
+
 /** `norecursedirs` and `python_files` from the project's pytest config, pytest's defaults when unset. */
 function recursionSettings(
   root: AbsolutePath,

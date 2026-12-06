@@ -11,6 +11,7 @@ import type { TestFileRef } from "../../core/types/keys.js";
 import type { JestProject } from "../../core/types/policy-jest.js";
 import type {
   InvalidatedPath,
+  InvalidateResult,
   ObservedInputs,
   RunnerAdapter,
   RunOptions,
@@ -171,6 +172,60 @@ export async function createJestAdapter(
     else if (state.ok && before !== null) note(`it reads again (jest ${state.install.version})`);
   };
 
+  const invalidateChanged = async (
+    changed: readonly InvalidatedPath[],
+  ): Promise<InvalidateResult> => {
+    const current = state;
+    if (!current.ok) {
+      /*
+       * Review 0.1.644-r3 B4: an unavailable project lists no tests and
+       * holds no graph, so any edit may be the one that repairs its config
+       * (a restored helper, a created `options/index.js`, a package `main`,
+       * an alias), and nothing guesses which. No Jest yet costs a lookup per
+       * batch, no process; a config that did not read waits for an edit.
+       */
+      if (current.install !== null && changed.length === 0) return { recreatedProjects: [] };
+      await reopen();
+      // A project that stays unavailable keys as it did: nothing to recreate.
+      return { recreatedProjects: state.ok ? [project.name] : [] };
+    }
+    // Healthy: only its config chain, a transform config added or deleted (review 0.1.653
+    // B1), or the recorder setting reads it again.
+    const configChanged = (p: InvalidatedPath) =>
+      watched.has(p.path) || (p.kind !== "change" && isTransformConfig(p.path));
+    if (observed !== observing() || changed.some(configChanged)) {
+      await reopen();
+      return { recreatedProjects: [project.name] };
+    }
+    current.graph.invalidate(changed);
+    if (changed.some((p) => p.kind === "add" || p.kind === "delete")) {
+      if (mayList(current.read, changed)) await relist(root, project, source, current);
+    }
+    // A policy that turned coverage on or off re-keys the project's checks once (015 D8).
+    const toggled = coverage.changed();
+    // D7.3: a warm worker's haste map knows no added or deleted file; a source edit it sees.
+    if (toggled || changed.some((p) => p.kind !== "change")) await warmPool?.recycle();
+    // Review 0.1.648 B1: unless Node holds the edited file, a transform or a helper of one.
+    else await warmPool?.recycleFor(new Set(changed.map((p) => p.path)));
+    return { recreatedProjects: toggled ? [project.name] : [] };
+  };
+
+  /**
+   * Review 0.1.767 B2 (row 011-493, 011 C4 case 2): a named path that may be
+   * a test file of the project and is not listed lists again, as an add
+   * does, and the warm pool takes the file as it takes an add (D7.3);
+   * whether the listing moved. Nothing else: no reopen, no graph invalidation.
+   */
+  const discover = async (named: readonly RelativePath[]): Promise<boolean> => {
+    const current = state;
+    if (!current.ok) return false;
+    const unlisted = named.filter((path) => !current.files.includes(path));
+    if (!unlisted.some((path) => mayBeTestFile(current.read, path))) return false;
+    if (!(await relist(root, project, source, current))) return false;
+    await warmPool?.recycle();
+    return true;
+  };
+
   return {
     name: "jest",
     adapterVersion: JEST_ADAPTER_VERSION,
@@ -178,40 +233,14 @@ export async function createJestAdapter(
       tierSize: options.concurrency,
       batchSize: () => options.batchSize?.() ?? project.batchSize,
     }),
-    async invalidate(changed) {
-      const current = state;
-      if (!current.ok) {
-        /*
-         * Review 0.1.644-r3 B4: an unavailable project lists no tests and
-         * holds no graph, so any edit may be the one that repairs its config
-         * (a restored helper, a created `options/index.js`, a package `main`,
-         * an alias), and nothing guesses which. No Jest yet costs a lookup per
-         * batch, no process; a config that did not read waits for an edit.
-         */
-        if (current.install !== null && changed.length === 0) return { recreatedProjects: [] };
-        await reopen();
-        // A project that stays unavailable keys as it did: nothing to recreate.
-        return { recreatedProjects: state.ok ? [project.name] : [] };
-      }
-      // Healthy: only its config chain, a transform config added or deleted (review 0.1.653
-      // B1), or the recorder setting reads it again.
-      const configChanged = (p: InvalidatedPath) =>
-        watched.has(p.path) || (p.kind !== "change" && isTransformConfig(p.path));
-      if (observed !== observing() || changed.some(configChanged)) {
-        await reopen();
-        return { recreatedProjects: [project.name] };
-      }
-      current.graph.invalidate(changed);
-      if (changed.some((p) => p.kind === "add" || p.kind === "delete")) {
-        if (mayList(current.read, changed)) await relist(root, project, source, current);
-      }
-      // A policy that turned coverage on or off re-keys the project's checks once (015 D8).
-      const toggled = coverage.changed();
-      // D7.3: a warm worker's haste map knows no added or deleted file; a source edit it sees.
-      if (toggled || changed.some((p) => p.kind !== "change")) await warmPool?.recycle();
-      // Review 0.1.648 B1: unless Node holds the edited file, a transform or a helper of one.
-      else await warmPool?.recycleFor(new Set(changed.map((p) => p.path)));
-      return { recreatedProjects: toggled ? [project.name] : [] };
+    async invalidate(paths) {
+      // Review 0.1.767 B2: a named touch wrote nothing; it only asks after an unlisted test file.
+      const named = paths.filter((p) => p.named === true).map((p) => p.path);
+      if (named.length === 0) return invalidateChanged(paths);
+      const changed = paths.filter((p) => p.named !== true);
+      const result =
+        changed.length === 0 ? { recreatedProjects: [] } : await invalidateChanged(changed);
+      return (await discover(named)) ? { ...result, relist: true } : result;
     },
     async affected(changed) {
       if (!state.ok) return { direct: [], transitive: [] };
@@ -487,32 +516,36 @@ function watchedOf(
   return new Set(configFiles(root, project, read, env, extraDirs));
 }
 
-/** An add or delete that can be a test file: under a root of the project, of an extension it runs. */
+/** An add or delete that can be a test file (`mayBeTestFile`). */
 function mayList(
   read: Extract<JestRead, { ok: true }>,
   changed: readonly InvalidatedPath[],
 ): boolean {
-  const extensions = new Set(
-    (read.project.moduleFileExtensions as string[] | undefined)?.map((e) => `.${e}`) ?? [],
-  );
   return changed.some(
-    (p) => (p.kind === "add" || p.kind === "delete") && extensions.has(extname(p.path)),
+    (p) => (p.kind === "add" || p.kind === "delete") && mayBeTestFile(read, p.path),
   );
 }
 
-/** Lists the project's files again; a changed list goes to the graph. */
+/** A path that can be a test file: of an extension the project runs. */
+function mayBeTestFile(read: Extract<JestRead, { ok: true }>, path: RelativePath): boolean {
+  const extensions = (read.project.moduleFileExtensions as string[] | undefined) ?? [];
+  return extensions.some((e) => extname(path) === `.${e}`);
+}
+
+/** Lists the project's files again; a changed list goes to the graph. Whether it changed. */
 async function relist(
   root: AbsolutePath,
   project: JestProject,
   source: NodeJS.ProcessEnv,
   current: Extract<Opened, { ok: true }>,
-): Promise<void> {
+): Promise<boolean> {
   const read = await readJestProject(root, project, current.install, source);
-  if (!read.ok) return;
+  if (!read.ok) return false;
   const next = listed(root, project, read);
-  if (sameList(next, current.files)) return;
+  if (sameList(next, current.files)) return false;
   current.files = next;
   current.graph.setTestFiles(next);
+  return true;
 }
 
 /** The temp directory is skipped when it lies inside the worktree, never when the worktree lies in it. */

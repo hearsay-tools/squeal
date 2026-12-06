@@ -47,6 +47,23 @@ export function listTestFiles(root: AbsolutePath, project: NodeTestProject): Rel
 }
 
 /**
+ * Review 0.1.767 B2 (row 011-493): whether `path`, worktree-relative, is one
+ * `listTestFiles` would list by its globs, read without a walk.
+ */
+export function includesTestFile(
+  root: AbsolutePath,
+  project: NodeTestProject,
+  path: RelativePath,
+): boolean {
+  const fromCwd = slashes(relative(projectCwd(root, project), join(root, path)));
+  if (fromCwd.startsWith("../")) return false;
+  return (
+    createInputMatcher(project.include)(fromCwd) &&
+    !createInputMatcher(project.exclude ?? [])(fromCwd)
+  );
+}
+
+/**
  * The directories, relative to `cwd`, below which the globs can match: each
  * glob's leading segments without a glob character, nested ones dropped.
  */
