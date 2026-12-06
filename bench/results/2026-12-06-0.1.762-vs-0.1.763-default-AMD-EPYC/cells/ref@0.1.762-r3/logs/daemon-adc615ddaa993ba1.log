@@ -1,0 +1,31 @@
+2026-12-06T01:14:49.426Z [75483] squeal daemon: serving /home/user/results/cells/ref@0.1.762-r3/work/wt0 on /home/user/results/cells/ref@0.1.762-r3/work/run/squeal-adc615ddaa993ba1.sock
+2026-12-06T01:14:49.470Z [75483] squeal daemon: full integrity check: ok
+2026-12-06T01:15:46.408Z [75483] squeal daemon: code store: last minute: 99 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T01:16:41.967Z [75483] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 319 to 251 MiB in a 28 ms pause
+2026-12-06T01:16:46.276Z [75483] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-12-06T01:16:46.408Z [75483] squeal daemon: code store: last minute: 4 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T01:17:08.088Z [75483] squeal daemon: long write wait: hook write waited 893 ms for the daemon main thread
+2026-12-06T01:17:08.470Z [75483] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-06T01:17:22.230Z [75483] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-06T01:17:28.731Z [75483] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-06T01:17:46.276Z [75483] squeal daemon: hook writes: 10 taken, queue wait p95 893 ms max 893 ms
+2026-12-06T01:17:46.408Z [75483] squeal daemon: code store: last minute: 69 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T01:17:49.032Z [75483] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-06T01:18:02.112Z [75483] squeal daemon: long write wait: hook write waited 666 ms for the daemon main thread
+2026-12-06T01:18:02.580Z [75483] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-06T01:18:18.737Z [75483] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-06T01:18:37.078Z [75483] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-06T01:18:46.276Z [75483] squeal daemon: hook writes: 12 taken, queue wait p95 666 ms max 666 ms
+2026-12-06T01:18:46.408Z [75483] squeal daemon: code store: last minute: 83 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T01:19:03.788Z [75483] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-06T01:19:23.161Z [75483] squeal daemon: long write wait: hook write waited 794 ms for the daemon main thread
+2026-12-06T01:19:23.566Z [75483] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-06T01:19:30.173Z [75483] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-06T01:19:46.277Z [75483] squeal daemon: hook writes: 18 taken, queue wait p95 794 ms max 794 ms
+2026-12-06T01:19:46.409Z [75483] squeal daemon: code store: last minute: 65 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T01:19:57.054Z [75483] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-06T01:19:57.371Z [75483] squeal daemon: busy, heap in use 50 MiB over twice the last live size of 24 MiB: a last-resort GC took private memory from 282 to 216 MiB in a 27 ms pause; 27 MiB of heap in use after it
+2026-12-06T01:20:37.147Z [75483] squeal daemon: daemon stopped: squeal stop
+2026-12-06T01:20:37.151Z [75483] squeal daemon: code store: last minute: 51 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T01:20:37.524Z [75483] squeal daemon: hook writes: 6 taken, queue wait p95 0 ms max 0 ms
+2026-12-06T01:20:37.775Z [75483] squeal daemon: daemon stopped: squeal stop

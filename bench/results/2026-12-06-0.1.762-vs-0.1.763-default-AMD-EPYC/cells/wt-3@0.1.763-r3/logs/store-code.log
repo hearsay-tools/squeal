@@ -1,0 +1,12 @@
+2026-12-06T03:18:39.279Z [526955] store process: serving /home/user/results/cells/wt-3@0.1.763-r3/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/wt-3@0.1.763-r3/work/run/squeal-code-11b6b7ed1ca2a4a3.sock
+2026-12-06T03:19:39.280Z [526955] store process: last minute: edit: 119 written, 0 failed, queue wait p50 0 ms max 71 ms, busy 488 ms; record: 65 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1920 ms
+2026-12-06T03:20:39.280Z [526955] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1156 ms; record: 13 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 103 ms
+2026-12-06T03:21:05.082Z [526955] store process: long write: code.sqlite write lock held 283 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 5 rows written
+2026-12-06T03:21:39.280Z [526955] store process: last minute: edit: 48 written, 0 failed, queue wait p50 0 ms max 234 ms, busy 3421 ms; record: 137 written, 0 failed, queue wait p50 0 ms max 316 ms, busy 8058 ms
+2026-12-06T03:21:46.795Z [526955] store process: long write: code.sqlite write lock held 274 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 6 rows written
+2026-12-06T03:22:39.281Z [526955] store process: last minute: edit: 54 written, 0 failed, queue wait p50 0 ms max 260 ms, busy 4816 ms; record: 159 written, 0 failed, queue wait p50 0 ms max 380 ms, busy 8165 ms
+2026-12-06T03:23:39.280Z [526955] store process: last minute: edit: 45 written, 0 failed, queue wait p50 0 ms max 143 ms, busy 2579 ms; record: 155 written, 0 failed, queue wait p50 0 ms max 332 ms, busy 10094 ms
+2026-12-06T03:24:39.281Z [526955] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 863 ms; record: 66 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 3331 ms
+2026-12-06T03:25:39.281Z [526955] store process: last minute: record: 66 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 3032 ms
+2026-12-06T03:25:39.859Z [526955] store process: stopping (stopped): record: 1 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 7 ms
+2026-12-06T03:25:40.282Z [526955] store process: ended (stopped)

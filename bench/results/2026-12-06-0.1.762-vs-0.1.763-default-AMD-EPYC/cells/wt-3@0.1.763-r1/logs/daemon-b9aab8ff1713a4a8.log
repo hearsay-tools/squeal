@@ -1,0 +1,31 @@
+2026-12-06T02:50:09.186Z [432879] squeal daemon: serving /home/user/results/cells/wt-3@0.1.763-r1/work/wt1 on /home/user/results/cells/wt-3@0.1.763-r1/work/run/squeal-b9aab8ff1713a4a8.sock
+2026-12-06T02:51:07.085Z [432879] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T02:51:12.225Z [432879] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 244 to 165 MiB in a 17 ms pause
+2026-12-06T02:51:21.151Z [432879] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-06T02:52:06.830Z [432879] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-06T02:52:07.250Z [432879] squeal daemon: hook writes: 16 taken, queue wait p95 1 ms max 1 ms
+2026-12-06T02:52:07.250Z [432879] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T02:52:18.011Z [432879] squeal daemon: long write wait: hook write waited 779 ms for the daemon main thread
+2026-12-06T02:52:18.407Z [432879] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-06T02:52:40.824Z [432879] squeal daemon: busy, heap in use 48 MiB over twice the last live size of 23 MiB: a last-resort GC took private memory from 215 to 164 MiB in a 20 ms pause; 26 MiB of heap in use after it
+2026-12-06T02:52:41.365Z [432879] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-06T02:53:03.032Z [432879] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-06T02:53:07.250Z [432879] squeal daemon: hook writes: 10 taken, queue wait p95 779 ms max 779 ms
+2026-12-06T02:53:07.250Z [432879] squeal daemon: code store: last minute: 88 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T02:53:10.895Z [432879] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-06T02:53:23.518Z [432879] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-06T02:53:44.901Z [432879] squeal daemon: long write wait: hook write waited 1015 ms for the daemon main thread
+2026-12-06T02:53:45.217Z [432879] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-06T02:54:05.030Z [432879] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-06T02:54:07.250Z [432879] squeal daemon: hook writes: 16 taken, queue wait p95 1015 ms max 1015 ms
+2026-12-06T02:54:07.250Z [432879] squeal daemon: code store: last minute: 92 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T02:54:07.394Z [432879] squeal daemon: busy, heap in use 54 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 221 to 166 MiB in a 23 ms pause; 26 MiB of heap in use after it
+2026-12-06T02:54:26.740Z [432879] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-06T02:54:33.037Z [432879] squeal daemon: promotion: 0 test files for 299 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-06T02:55:07.250Z [432879] squeal daemon: hook writes: 6 taken, queue wait p95 1 ms max 1 ms
+2026-12-06T02:55:07.251Z [432879] squeal daemon: code store: last minute: 33 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T02:56:07.251Z [432879] squeal daemon: code store: last minute: 26 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T02:56:13.164Z [432879] squeal daemon: daemon stopped: squeal stop
+2026-12-06T02:56:13.166Z [432879] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-06T02:56:13.536Z [432879] squeal daemon: hook writes: 2 taken, queue wait p95 17 ms max 17 ms
+2026-12-06T02:56:13.704Z [432879] squeal daemon: daemon stopped: squeal stop
