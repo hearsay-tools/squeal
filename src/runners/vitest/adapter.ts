@@ -105,7 +105,6 @@ export interface VitestHints {
 }
 
 const NO_HINTS: VitestHints = { started: () => {}, size: () => {} };
-const NONE: Promise<InvalidateResult> = Promise.resolve({ recreatedProjects: [] });
 
 /**
  * The adapter but its traits, which change nothing a check stores: the sized
@@ -471,27 +470,19 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
    */
   invalidate(paths: readonly InvalidatedPath[]): Promise<InvalidateResult> {
     const touched = paths.filter((p) => p.kind === "touch").map((p) => p.path);
+    // Row 011-493 (011 C4 case 2): a touched test file the listing lacks, as a named request
+    // sends one, lists again. Read from the instance there is: a call would replace it.
+    const vitest = this.#vitest;
+    const relist = vitest !== null && relistFor(vitest, touched.map(this.#absolute)).length > 0;
     this.#touches.hear(touched);
     const changed = paths.filter((p) => p.kind !== "touch");
-    if (changed.length === 0) return touched.length === 0 ? NONE : this.#relistTouched(touched);
-    return this.#invalidate(changed, touched);
+    if (changed.length === 0) {
+      return Promise.resolve({ recreatedProjects: [], ...(relist ? { relist } : {}) });
+    }
+    return this.#invalidate(changed, relist);
   }
 
-  /**
-   * Row 011-493 (011 C4 case 2): a touched path, as a named request for a
-   * file sends one, that the listing lacks lists again (`relistFor`).
-   */
-  #relistTouched(touched: readonly RelativePath[]): Promise<InvalidateResult> {
-    return this.#part(async (vitest) => {
-      const relist = relistFor(vitest, touched.map(this.#absolute)).length > 0;
-      return { recreatedProjects: [], ...(relist ? { relist } : {}) };
-    });
-  }
-
-  #invalidate(
-    paths: readonly InvalidatedPath[],
-    touched: readonly RelativePath[],
-  ): Promise<InvalidateResult> {
+  #invalidate(paths: readonly InvalidatedPath[], touched: boolean): Promise<InvalidateResult> {
     return this.#part(async (vitest, hold) => {
       const abs = paths.map((p) => ({ ...p, abs: this.paths.toAbsolute(p.path) }));
       const triggers = await recreateTriggers(vitest);
@@ -529,7 +520,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       // Task 001-146: a file read between a revert and its restore is named by no revision.
       await this.#invalidateStale(vitest);
       // Row 011-493: an edited or touched test file the listing lacks lists again.
-      const relist = edited || relistFor(vitest, touched.map(this.#absolute)).length > 0;
+      const relist = edited || touched;
       return { recreatedProjects: this.#coverageGone(), ...(relist ? { relist } : {}) };
     });
   }
