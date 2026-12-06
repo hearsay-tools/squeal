@@ -108,7 +108,8 @@ export async function readKeepEvidence(
 /**
  * Review 0.1.458 B3: each file's runtime identity at the run's end, from
  * `source`'s keys, unless the runtime rules of the policy on disk now
- * select other runtime files for it than the lookup's rules did, or the
+ * select other runtime files for it than the lookup's rules did, or other
+ * `createdByRun` ones among them (row 026-111), or the
  * declared inputs that classify them moved while some are selected. Then
  * the daemon, which reloads its policy, may read another identity, and the
  * one given here differs from the lookup's on purpose: the file is not
@@ -122,7 +123,10 @@ export function runtimeAtEnd(source: RuntimeSource, root: AbsolutePath): Runtime
   return (ref) => {
     const identity = source.identity(ref);
     const selected = is.selected(ref);
-    const same = JSON.stringify(was.selected(ref)) === JSON.stringify(selected);
+    // Row 026-111: a flip of `createdByRun` moves the identity the daemon reads too.
+    const same =
+      JSON.stringify(was.selected(ref)) === JSON.stringify(selected) &&
+      JSON.stringify(was.createdByRun(ref)) === JSON.stringify(is.createdByRun(ref));
     if (same && (selected.length === 0 || !inputsMoved)) return identity;
     return JSON.stringify([RULES_MOVED, identity]);
   };

@@ -35,6 +35,8 @@ export function movedRuntimePaths(picked: string, ended: string): RelativePath[]
   for (const [a, b] of [
     [before.paths, after.paths],
     [before.missing, after.missing],
+    // Row 026-111: a path whose `createdByRun` flipped during the run.
+    [before.created, after.created],
   ] as const) {
     for (const path of a) if (!b.includes(path)) moved.add(path);
     for (const path of b) if (!a.includes(path)) moved.add(path);
@@ -42,16 +44,72 @@ export function movedRuntimePaths(picked: string, ended: string): RelativePath[]
   return [...moved].sort();
 }
 
-function partsOf(identity: string): { paths: string[]; missing: string[] } {
-  if (identity === "") return { paths: [], missing: [] };
+/**
+ * Row 026-111: the `createdByRun` paths applied at the pick (`picked`) that
+ * the run's end (`ended`) found missing or not a regular file
+ * (`RuntimeFiles.runPolicy`), sorted. The run's results stand for none of
+ * the keys: nothing is stored, and the file is `unknown`, naming them.
+ */
+export function unmadeRuntimePaths(picked: string, ended: string): RelativePath[] {
+  const { created } = partsOf(picked);
+  return partsOf(ended).unmade.filter((path) => created.includes(path));
+}
+
+/** Row 026-111: why a run's results stand for no key once it left runtime files unmade. */
+export const UNMADE =
+  "runtime files declared createdByRun were missing or not regular files when the run ended";
+
+/** Row 026-111: why a file whose run left `paths` unmade (`unmadeRuntimePaths`) is `unknown`. */
+export function unmadeReason(paths: readonly RelativePath[]): string {
+  return `${UNMADE} (${listPaths(paths)})`;
+}
+
+/**
+ * Whether a run's runtime policy moved between its pick and its end (row
+ * 026-110): they differ in anything but the `createdByRun` paths unmade at
+ * either (row 026-111), which the run itself may make.
+ */
+export function runtimePolicyMoved(picked: string, ended: string): boolean {
+  return picked !== ended && withoutUnmade(picked) !== withoutUnmade(ended);
+}
+
+interface Parts {
+  paths: string[];
+  missing: string[];
+  created: string[];
+  unmade: string[];
+}
+
+function partsOf(identity: string): Parts {
+  const none = { paths: [], missing: [], created: [], unmade: [] };
+  if (identity === "") return none;
   try {
     const parsed: unknown = JSON.parse(identity);
-    if (!Array.isArray(parsed)) return { paths: [], missing: [] };
+    if (!Array.isArray(parsed)) return none;
     const [, paths, extra] = parsed as [unknown, unknown, unknown];
-    const missing = (extra as { missing?: unknown } | undefined)?.missing;
-    return { paths: strings(paths), missing: strings(missing) };
+    const { missing, createdByRun, unmade } = (extra ?? {}) as Record<string, unknown>;
+    return {
+      paths: strings(paths),
+      missing: strings(missing),
+      created: strings(createdByRun),
+      unmade: strings(unmade),
+    };
   } catch {
-    return { paths: [], missing: [] };
+    return none;
+  }
+}
+
+/** `identity` without its `unmade` paths; as it is when it names none or does not parse. */
+function withoutUnmade(identity: string): string {
+  if (!identity.includes('"unmade"')) return identity;
+  try {
+    const parsed: unknown = JSON.parse(identity);
+    if (!Array.isArray(parsed)) return identity;
+    const [tag, paths, extra] = parsed as [unknown, unknown, Record<string, unknown> | undefined];
+    const { unmade: _, ...rest } = extra ?? {};
+    return JSON.stringify([tag, paths, rest]);
+  } catch {
+    return identity;
   }
 }
 

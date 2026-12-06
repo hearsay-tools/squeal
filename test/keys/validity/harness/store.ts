@@ -32,6 +32,8 @@ export function named(d: StoreDecision, keys: ReturnType<typeof keysOf>): string
       return `split at ${d.cap}`;
     case "unstable":
       return `unstable: ${d.paths.join(", ")}`;
+    case "unmade":
+      return `unmade: ${d.paths.join(", ")}`;
     case "first-seen":
       return d.rerun ? "first seen" : "nothing";
     case "store":

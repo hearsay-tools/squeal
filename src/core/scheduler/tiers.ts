@@ -460,7 +460,7 @@ export function recordTier(
   const { store } = context;
   endTier(context, ledger, tier);
   const end = runEnd(tier, report, changedOnDisk, requeue, observed, (ref) =>
-    context.keys.runtimeIdentity(ref),
+    context.keys.runtimePolicy(ref),
   );
   const record = tierRecord(context, ledger, tier, report, end, setups, storedKeys);
   // C15 Lifetime (rows 011-193, 011-196): the record ends a file's run before it queues the file

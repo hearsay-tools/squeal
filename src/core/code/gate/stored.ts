@@ -171,7 +171,7 @@ export function openStored(options: StoredOptions): StoredFiles {
       // Row 011-320: the runtime identity, read as the daemon reads it (difference 2), and the
       // revisions a serving daemon records during the run (review 0.1.458 B1).
       const runtime = {
-        identity: (ref: TestFileRef) => keyer.keys.runtimeIdentity(ref),
+        identity: (ref: TestFileRef) => keyer.keys.runtimePolicy(ref),
         rules: options.policy,
         // Review 0.1.458 B3: the policy as a daemon reloads it after an edit during the run.
         rulesNow: () => readPolicy(options.root),

@@ -378,6 +378,12 @@ export interface RuntimeFileRule {
   readonly project: string;
   readonly tests: readonly string[];
   readonly paths: readonly string[];
+  /**
+   * Row 026-111 (spec 026 D28.3 as amended 2026-12-06): the test run itself
+   * creates these paths, so one missing when a reader is keyed keys as
+   * present and the run's end checks it is there. Absent means `false`.
+   */
+  readonly createdByRun?: boolean;
 }
 
 /** Classification applied to one reader, stored with its worktree key. */
@@ -390,6 +396,12 @@ export interface RuntimeFileApplication {
    * names them (`runtimeIdentity`). Absent when none is.
    */
   readonly missing?: readonly string[];
+  /**
+   * Row 026-111: the applied `paths` every rule naming them for this reader
+   * declares `createdByRun`; absent when none is. A missing one is applied
+   * as present, never listed in `missing`.
+   */
+  readonly createdByRun?: readonly string[];
 }
 
 export interface AppliedRuntimeReader extends RuntimeFileApplication {

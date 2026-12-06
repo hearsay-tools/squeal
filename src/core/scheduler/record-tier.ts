@@ -23,7 +23,12 @@ import {
 } from "./rerun.js";
 import { endRetry, recordFailedLoad, recordFailedRemote } from "./retries.js";
 import { storeClosures } from "./revision.js";
-import { type RuntimeMoved, rekeyRuntimeMoved, rerunRuntimeMoved } from "./runtime-moved.js";
+import {
+  type RuntimeMoved,
+  rekeyRuntimeMoved,
+  rerunRuntimeMoved,
+  unmadeReason,
+} from "./runtime-moved.js";
 import { failStartup } from "./setup.js";
 import { type StoreDecision, storeDecision, type TierEnd } from "./store-decision.js";
 import { storeResults } from "./store-results.js";
@@ -47,7 +52,7 @@ type Incomplete = Extract<StoreDecision, { kind: "not-started" | "unknown" | "sp
 /** A completed file, once its observed growth joined its closure. */
 type Completed = Extract<
   StoreDecision,
-  { kind: "unstable" | "first-seen" | "environment" | "no-key" | "store" }
+  { kind: "unstable" | "first-seen" | "environment" | "no-key" | "unmade" | "store" }
 >;
 
 /**
@@ -69,6 +74,8 @@ export interface TierRecord {
   readonly grewEnvironment: FileState[];
   /** Row 026-110: completed files whose runtime-file identity moved during the run. */
   readonly runtimeMoved: RuntimeMoved[];
+  /** Row 026-111: completed files whose run left `createdByRun` runtime files unmade. */
+  readonly unmade: { file: FileState; key: CheckKey; samples: readonly RelativePath[] }[];
   readonly failedAnew: NewFailure[];
   readonly notStarted: { file: FileState; forced: boolean }[];
   /**
@@ -122,6 +129,7 @@ export function tierRecord(
     firstSeen: [],
     grewEnvironment: [],
     runtimeMoved: [],
+    unmade: [],
     failedAnew: [],
     notStarted: [],
     otherMachine: [],
@@ -198,6 +206,9 @@ function recordCompleted(record: TierRecord, entry: TierFile, decision: Complete
     if (decision.runtime !== undefined) record.runtimeMoved.push({ file, paths: decision.runtime });
     // Task 003-43: the key it ran under lacks what the run loaded; it runs again at the key with it.
     else record.grewEnvironment.push(file);
+  } else if (decision.kind === "unmade") {
+    // Row 026-111: no key holds what it ran against; `unknown`, naming them, with no re-run.
+    record.unmade.push({ file, key, samples: decision.paths });
   } else if (decision.kind === "store") {
     const ran = executedCoreOf(record.report, file.ref) ?? HERE;
     const keyed = context.keys.coreOf(file.ref.project);
@@ -390,8 +401,13 @@ function markUnknown(record: TierRecord): void {
     notRun,
     ...(timedOut === null ? {} : { cause: "timeout" }),
   });
-  // Spec 026 D10: unknown at the key they ran for, each with the machine it ran on.
-  const byReason = new Map<string, TierRecord["otherMachine"]>();
+  // Spec 026 D10: unknown at the key they ran for, each with the machine it ran on; row
+  // 026-111: each with the createdByRun runtime files its run left unmade.
+  const byReason = new Map<string, { file: FileState; key: CheckKey; samples?: readonly RelativePath[] }[]>();
+  for (const entry of record.unmade) {
+    const reason = unmadeReason(entry.samples);
+    byReason.set(reason, [...(byReason.get(reason) ?? []), entry]);
+  }
   for (const entry of record.otherMachine) {
     byReason.set(entry.reason, [...(byReason.get(entry.reason) ?? []), entry]);
   }

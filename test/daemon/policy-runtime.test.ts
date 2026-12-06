@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { loadPolicy } from "../../src/core/daemon/policy.js";
+import { runtimePolicySignature } from "../../src/core/keys/runtime-applied.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -50,4 +51,31 @@ it.each([
   const loaded = load([{ ...rule, ...bad }]);
   expect(loaded.policy.runtimeFiles).toEqual([]);
   expect(loaded.problems).toHaveLength(1);
+});
+
+// Row 026-111 (spec 026 D28.3 as amended 2026-12-06): `createdByRun`, an optional boolean.
+it("keeps createdByRun true, drops false and rejects any other value", () => {
+  const loaded = load([
+    { ...rule, createdByRun: true },
+    { ...rule, createdByRun: false },
+    { ...rule, createdByRun: "yes" },
+    { ...rule, createdByRun: null },
+  ]);
+  const paths = [".runtime/port.json"];
+  expect(loaded.policy.runtimeFiles).toEqual([
+    { ...rule, paths, createdByRun: true },
+    { ...rule, paths },
+  ]);
+  expect(loaded.problems).toEqual([
+    "runtimeFiles[2]: createdByRun must be a boolean",
+    "runtimeFiles[3]: createdByRun must be a boolean",
+  ]);
+});
+
+it("moves the runtime policy signature when createdByRun flips, not when false is spelled out", () => {
+  const plain = load([rule]).policy;
+  const created = load([{ ...rule, createdByRun: true }]).policy;
+  const spelled = load([{ ...rule, createdByRun: false }]).policy;
+  expect(runtimePolicySignature(created)).not.toBe(runtimePolicySignature(plain));
+  expect(runtimePolicySignature(spelled)).toBe(runtimePolicySignature(plain));
 });

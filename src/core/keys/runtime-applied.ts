@@ -17,6 +17,8 @@ export function runtimePolicySignature(policy: Policy): string {
       rule.project,
       [...new Set(rule.tests)].sort(),
       [...new Set(rule.paths)].sort(),
+      // Row 026-111: present only when set, so a signature without it is the one before.
+      ...(rule.createdByRun === true ? [{ createdByRun: true }] : []),
     ]),
   );
   return JSON.stringify([[...new Set(rules)].sort(), policy.inputs]);
