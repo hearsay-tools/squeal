@@ -24,16 +24,22 @@ import { registration } from "./registered.js";
  * re-keyed, those owed, and those with an unknown check (row 005-120 moved them here).
  */
 
-/** The own count of `own`, its unknown files only when there are any. */
-export function ownCount(own: OwnRead): OwnEdits {
+/**
+ * The own count of `own`, its unknown files only when there are any, and its start (`since`) only
+ * when it spans edits before the latest revision (row 005-162).
+ */
+export function ownCount(own: Own): OwnEdits {
   const count = { files: own.files, owed: own.owed.length };
-  return own.unknown === 0 ? count : { ...count, unknown: own.unknown };
+  const counted = own.unknown === 0 ? count : { ...count, unknown: own.unknown };
+  return own.spans ? { ...counted, since: own.since } : counted;
 }
 
 /** `OwnRead` with the ids of the files the edits affect. */
 export interface Own extends OwnRead {
   /** The ids (`testFileId`) of the files the edits affect. */
   readonly rekeyed: ReadonlySet<string>;
+  /** Row 005-162: whether a counted file was last re-keyed before the latest revision. */
+  readonly spans: boolean;
 }
 
 /**
@@ -57,7 +63,15 @@ export function readOwn(
   const gaps = registration(store, consumer)?.gaps ?? [];
   const first = firstEdit(store, worktreeId, since, gaps, revision);
   if (first === null) return null;
-  const none = { since, revision, files: 0, owed: [], unknown: 0, rekeyed: new Set<string>() };
+  const none = {
+    since,
+    revision,
+    files: 0,
+    owed: [],
+    unknown: 0,
+    rekeyed: new Set<string>(),
+    spans: false,
+  };
   if (!isRefined(store, worktreeId, revision)) return { ...none, refined: false };
   const keyRows = store.testFileKeys.list(worktreeId);
   const rows = new Map(keyRows.map((k) => [testFileId(k.testFile), k]));
@@ -69,9 +83,11 @@ export function readOwn(
   const held = heldFiles(store, worktreeId, keyRows, entries);
   const rekeyed: TestFileKeyRecord[] = [];
   const owed: OwedFile[] = [];
+  let spans = false;
   for (const { id, row, entry } of entries) {
     if (held.has(id)) continue;
     rekeyed.push(row);
+    spans ||= entry.last < revision;
     // Owed while its re-key has no result at its key (row 005-93): a confirmation run at the same
     // key after the edit's result (001-171) owes nothing.
     if (entry.open !== null) owed.push({ file: row.testFile, from: Math.max(entry.open, first) });
@@ -84,6 +100,7 @@ export function readOwn(
     owed,
     unknown: unknownFiles(rekeyed, states),
     rekeyed: new Set(rekeyed.map((k) => testFileId(k.testFile))),
+    spans,
   };
 }
 

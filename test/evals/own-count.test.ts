@@ -136,6 +136,34 @@ describe("the own count, as the evals parser reads it (row 005-93 c)", () => {
     expect(read(ran)).toMatchObject({ revision: 7, pending: 0, unknown: 0, verdict: "pass" });
   });
 
+  // Row 005-162: the span phrase in the header, the late line and the caught-up line.
+  it("reads a count that names its span (row 005-162)", () => {
+    for (const span of ["since this session began", "since revision 4"]) {
+      const header = `Revision 7 (changed src/a.ts): 3 of the 9 test files your edits ${span} affect have not run; 1 with no result (unknown).`;
+      expect(read(`SQUEAL · revision 7\n${header}`)).toMatchObject({
+        revision: 7,
+        pending: 3,
+        unknown: 1,
+        news: true,
+      });
+      const late = [
+        "SQUEAL · results for your edits are late at revision 7",
+        "Revision 7 (changed src/a.ts).",
+        `7 of the 9 test files your edits ${span} affect have not run, 2 minutes after your edit at revision 6.`,
+      ].join("\n");
+      expect(read(late)).toMatchObject({ revision: 7, pending: 7, news: true });
+      const caught = [
+        "SQUEAL · caught up at revision 7",
+        "Revision 7 (changed src/a.ts).",
+        `All 9 test files your edits ${span} affect have run at revision 7: 8 with results, 1 with no result (unknown); no new failure.`,
+      ].join("\n");
+      expect(read(caught)).toMatchObject({ revision: 7, pending: 0, unknown: 1, news: true });
+    }
+    const t = text({ ownEdits: { files: 9, owed: 3, since: 0 } });
+    expect(t).toContain("3 of the 9 test files your edits since this session began affect");
+    expect(read(t)).toMatchObject({ revision: 7, pending: 3, news: true });
+  });
+
   it("still reads a caught-up message from before row 005-141", () => {
     const old = [
       "SQUEAL · caught up at revision 7",

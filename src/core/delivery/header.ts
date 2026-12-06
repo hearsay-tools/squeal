@@ -3,6 +3,7 @@ import { slowTierText } from "../state/slow-text.js";
 import { delaysText, lateOf } from "../status/feed-late.js";
 import { holdLine } from "../status/holds.js";
 import { plural } from "../text.js";
+import type { RevisionNumber } from "../types/common.js";
 import type { Delta, OwnEdits } from "../types/delivery.js";
 import type { DaemonLiveness, StatusHeader } from "../types/status.js";
 import {
@@ -254,20 +255,31 @@ export function showsOwnCount(
   return form === "news" && header.testFilesListed !== false && told.countsOwed === undefined;
 }
 
-/** `the 9 test files your edits affect`, `the 1 test file your edits affect`. */
-function affected(files: number): string {
-  return `the ${plural(files, "test file")} your edits affect`;
+/**
+ * `the 9 test files your edits affect`, `the 1 test file your edits affect`. Row 005-162: a count
+ * spanning edits before the latest revision says from when: `your edits since this session began
+ * affect` from revision 0, `your edits since revision 42 affect` after it.
+ */
+function affected(files: number, since?: RevisionNumber): string {
+  return `the ${plural(files, "test file")} your edits${spanText(since)} affect`;
+}
+
+/** Row 005-162: ` since this session began`, ` since revision 42`, or nothing with no span. */
+function spanText(since: RevisionNumber | undefined): string {
+  if (since === undefined) return "";
+  return since === 0 ? " since this session began" : ` since revision ${since}`;
 }
 
 /**
  * `3 of the 9 test files your edits affect have not run`; `the 1 test file your edits affect
- * has not run` when every one is owed. The own count's and the late line's words (row 005-97).
+ * has not run` when every one is owed. The own count's and the late line's words (row 005-97);
+ * `since` names the count's span (row 005-162).
  */
-export function notRunText(owed: number, files: number): string {
+export function notRunText(owed: number, files: number, since?: RevisionNumber): string {
   const verb = owed === 1 ? "has" : "have";
   return owed === files
-    ? `${affected(files)} ${verb} not run`
-    : `${owed} of ${affected(files)} ${verb} not run`;
+    ? `${affected(files, since)} ${verb} not run`
+    : `${owed} of ${affected(files, since)} ${verb} not run`;
 }
 
 /**
@@ -276,11 +288,11 @@ export function notRunText(owed: number, files: number): string {
  * `the 9 test files your edits affect have all run.`; with files that ran with no result,
  * `…; 1 with no result (unknown).` "The test files your edits affect", never "re-keyed".
  */
-export function ownCountText({ files, owed, unknown = 0 }: OwnEdits): string {
+export function ownCountText({ files, owed, unknown = 0, since }: OwnEdits): string {
   const count =
     owed > 0
-      ? notRunText(owed, files)
-      : `${affected(files)} ${files === 1 ? "has run" : "have all run"}`;
+      ? notRunText(owed, files, since)
+      : `${affected(files, since)} ${files === 1 ? "has run" : "have all run"}`;
   // Review 0.1.530 B4: a file that ran with no result is said, so "run" never reads as passed.
   return unknown === 0 ? `${count}.` : `${count}; ${unknown} with no result (unknown).`;
 }
