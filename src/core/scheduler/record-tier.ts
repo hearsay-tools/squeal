@@ -23,6 +23,7 @@ import {
 } from "./rerun.js";
 import { endRetry, recordFailedLoad, recordFailedRemote } from "./retries.js";
 import { storeClosures } from "./revision.js";
+import { type RuntimeMoved, rekeyRuntimeMoved, rerunRuntimeMoved } from "./runtime-moved.js";
 import { failStartup } from "./setup.js";
 import { type StoreDecision, storeDecision, type TierEnd } from "./store-decision.js";
 import { storeResults } from "./store-results.js";
@@ -66,6 +67,8 @@ export interface TierRecord {
   readonly grown: { ref: TestFileRef; checkpointId: string | null }[];
   readonly firstSeen: { file: FileState; firstSeen: readonly RelativePath[] }[];
   readonly grewEnvironment: FileState[];
+  /** Row 026-110: completed files whose runtime-file identity moved during the run. */
+  readonly runtimeMoved: RuntimeMoved[];
   readonly failedAnew: NewFailure[];
   readonly notStarted: { file: FileState; forced: boolean }[];
   /**
@@ -118,6 +121,7 @@ export function tierRecord(
     grown: [],
     firstSeen: [],
     grewEnvironment: [],
+    runtimeMoved: [],
     failedAnew: [],
     notStarted: [],
     otherMachine: [],
@@ -190,8 +194,10 @@ function recordCompleted(record: TierRecord, entry: TierFile, decision: Complete
   } else if (decision.kind === "first-seen") {
     if (decision.rerun) record.firstSeen.push({ file, firstSeen: growth?.firstSeen ?? [] });
   } else if (decision.kind === "environment") {
+    // Row 026-110: its runtime identity moved; it runs again at the key its runtime files give now.
+    if (decision.runtime !== undefined) record.runtimeMoved.push({ file, paths: decision.runtime });
     // Task 003-43: the key it ran under lacks what the run loaded; it runs again at the key with it.
-    record.grewEnvironment.push(file);
+    else record.grewEnvironment.push(file);
   } else if (decision.kind === "store") {
     const ran = executedCoreOf(record.report, file.ref) ?? HERE;
     const keyed = context.keys.coreOf(file.ref.project);
@@ -297,8 +303,12 @@ export function endRecord(record: TierRecord, environment: EnvironmentGrowth | u
   for (const { ref, checkpointId } of record.grown) {
     ledger.settle([ref], NOTHING_CHANGED, { checkpointId });
   }
-  ledger.settle(record.rekeyed, NOTHING_CHANGED);
+  ledger.settle(
+    [...record.rekeyed, ...rekeyRuntimeMoved(context, record.runtimeMoved)],
+    NOTHING_CHANGED,
+  );
   ledger.rerunFirstSeen(record.firstSeen, tier.runId);
+  rerunRuntimeMoved(ledger, record.runtimeMoved, tier.runId);
   rememberReruns(context, queueReruns(context, ledger, record.failedAnew));
   storeClosures(
     context,
