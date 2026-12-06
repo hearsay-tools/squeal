@@ -59,7 +59,7 @@ export function liveView(
     backlogSlot: (ref) => backlogSlot(context, ref),
     file: (ref) => ledger.file(ref),
     inputs: (ref) => context.keys.stabilityPaths(ref),
-    runtimePolicy: (ref) => context.keys.runtimeIdentity(ref),
+    runtimePolicy: (ref) => context.keys.runtimePolicy(ref),
     checkpointIdFor: (ref) => ledger.checkpoints.idFor(ref),
     checkpointActive: () => ledger.checkpoints.active,
     ordered: (turn) => ledger.ordered(turn, now),

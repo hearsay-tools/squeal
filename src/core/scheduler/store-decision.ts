@@ -4,7 +4,7 @@ import type { CheckKey } from "../types/keys.js";
 import { isSlowLane, type RunReport } from "../types/runner.js";
 import type { FileState } from "./files.js";
 import type { ObservedGrowth, TierObservations } from "./observed.js";
-import { movedRuntimePaths } from "./runtime-moved.js";
+import { movedRuntimePaths, runtimePolicyMoved, unmadeRuntimePaths } from "./runtime-moved.js";
 import type { Tier, TierFile } from "./tiers.js";
 
 /*
@@ -114,6 +114,13 @@ type Completed =
   /** Its growth's key is the one an edit moved it from: nothing to store under. */
   | { readonly kind: "no-key" }
   /**
+   * Row 026-111: runtime files declared `createdByRun` that were applied at
+   * the pick are missing, or not a regular file, at the run's end. The
+   * result stands for no key: nothing is stored, and the file is `unknown`,
+   * naming them, with no re-run.
+   */
+  | { readonly kind: "unmade"; readonly paths: readonly RelativePath[] }
+  /**
    * Stored under the key it ran under, or the one its growth gives it
    * (`grown`), which never is the key it ran under; current for the file
    * when it is still at the key it ran under and grew nothing.
@@ -173,10 +180,8 @@ export function storeDecision(
   }
   const growth = end.growth.get(file.id);
   const grew = growth === undefined ? {} : { growth };
-  const runtimePolicy = end.runtimePolicies?.get(file.id);
-  const picked = entry.runtimePolicy ?? "";
-  if (runtimePolicy !== undefined && picked !== runtimePolicy)
-    return { kind: "environment", runtime: movedRuntimePaths(picked, runtimePolicy), ...grew };
+  const runtime = runtimeAtEnd(entry.runtimePolicy ?? "", end.runtimePolicies?.get(file.id));
+  if (runtime !== undefined) return { ...runtime, ...grew };
   const paths = [...inputs, ...(growth?.growth ?? [])].filter(end.unstable);
   if (paths.length > 0) return { kind: "unstable", paths, ...grew };
   if (growth !== undefined && growth.firstSeen.length > 0) {
@@ -186,4 +191,24 @@ export function storeDecision(
   if (growth === undefined) return { kind: "store", at: "ran", current: file.key === key };
   if (file.key !== key) return { kind: "no-key", ...grew };
   return { kind: "store", at: "grown", current: false, ...grew };
+}
+
+/**
+ * What a completed file's runtime policy at its run's end decides, before
+ * its inputs are compared: `createdByRun` runtime files applied at the pick
+ * and unmade at the end (row 026-111), else an identity that moved during
+ * the run (row 026-110); nothing when it held, or no end policy was read.
+ */
+function runtimeAtEnd(
+  picked: string,
+  ended: string | undefined,
+):
+  | { readonly kind: "unmade"; readonly paths: readonly RelativePath[] }
+  | { readonly kind: "environment"; readonly runtime: readonly RelativePath[] }
+  | undefined {
+  if (ended === undefined) return undefined;
+  const unmade = unmadeRuntimePaths(picked, ended);
+  if (unmade.length > 0) return { kind: "unmade", paths: unmade };
+  if (!runtimePolicyMoved(picked, ended)) return undefined;
+  return { kind: "environment", runtime: movedRuntimePaths(picked, ended) };
 }

@@ -1,4 +1,5 @@
 import { listedDirectory } from "../keys/observed.js";
+import { runtimePolicyMoved, UNMADE } from "../scheduler/runtime-moved.js";
 import type { StoreDecision, TierEnd } from "../scheduler/store-decision.js";
 import type { TierFile } from "../scheduler/tiers.js";
 import { listPaths } from "../text.js";
@@ -41,6 +42,7 @@ const REASONS = {
   held: "a merge holds a path its key names",
   runtime: "the runtime's identity moved during the run",
   environment: "it loaded environment files its key lacks",
+  unmade: UNMADE,
   ran: "store at the key it ran under",
 } as const;
 
@@ -70,6 +72,8 @@ export function causeOf(
     }
     case "first-seen":
       return { kind: "first-seen", paths: growth?.firstSeen ?? [] };
+    case "unmade":
+      return { kind: "unmade", paths: decision.paths };
     case "store":
       return decision.at === "ran"
         ? { kind: "ran", paths: [] }
@@ -110,5 +114,5 @@ function touched(entry: TierFile, end: TierEnd, outcome: RecordOutcome): Relativ
 /** Whether `storeDecision`'s "environment" for `entry` is the runtime's identity's (`TierFile.runtimePolicy`). */
 function runtimeMoved(entry: TierFile, end: TierEnd): boolean {
   const now = end.runtimePolicies?.get(entry.file.id);
-  return now !== undefined && now !== entry.runtimePolicy;
+  return now !== undefined && runtimePolicyMoved(entry.runtimePolicy, now);
 }

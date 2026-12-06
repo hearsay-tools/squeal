@@ -13,10 +13,12 @@ export const runtimeFiles: Leaf = (value) => {
     try {
       if (!isRecord(rule)) throw new Error("must be an object");
       const unknown = Object.keys(rule).filter(
-        (key) => !["project", "tests", "paths"].includes(key),
+        (key) => !["project", "tests", "paths", "createdByRun"].includes(key),
       );
       if (unknown.length) throw new Error(`unknown fields: ${unknown.join(", ")}`);
       if (typeof rule.project !== "string") throw new Error("project must be a string");
+      if (rule.createdByRun !== undefined && typeof rule.createdByRun !== "boolean")
+        throw new Error("createdByRun must be a boolean");
       for (const key of ["tests", "paths"] as const) {
         if (
           !Array.isArray(rule[key]) ||
@@ -37,6 +39,8 @@ export const runtimeFiles: Leaf = (value) => {
         project: rule.project,
         tests,
         paths: [...new Set((rule.paths as string[]).map(normalizeRuntimePath))].sort(),
+        // Row 026-111: `false` is the default, so a rule spelling it out normalizes as one without it.
+        ...(rule.createdByRun === true ? { createdByRun: true } : {}),
       });
     } catch (error) {
       problems.push(`runtimeFiles[${i}]: ${(error as Error).message}`);

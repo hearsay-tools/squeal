@@ -804,7 +804,7 @@ export class SlowTier {
     const waits = mayWait && !ledger.queue.isRecent(ref);
     if (waits && ledger.claims.holds(key)) return null;
     const inputs = context.keys.stabilityPaths(ref);
-    const runtimePolicy = context.keys.runtimeIdentity(ref);
+    const runtimePolicy = context.keys.runtimePolicy(ref);
     return { file, key, inputs, runtimePolicy, checkpointId, forced, waits };
   }
 

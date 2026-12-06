@@ -939,6 +939,15 @@ export class WorktreeKeys {
     return identityOf(this.runtimeApplication(ref));
   }
 
+  /**
+   * What a run of `ref` compares at its end (`TierFile.runtimePolicy`):
+   * its runtime identity, and its `createdByRun` runtime files with those
+   * not made yet (row 026-111, `RuntimeFiles.runPolicy`). No key reads it.
+   */
+  runtimePolicy(ref: TestFileRef): string {
+    return this.#runtime.runPolicy(ref, this.runtimeApplication(ref));
+  }
+
   /** Called in the ledger transaction that publishes the matching worktree keys. */
   writeRuntimeApplications(refs: readonly TestFileRef[]): void {
     const key = runtimeFilesMetaKey(this.options.worktreeId);
