@@ -37,6 +37,7 @@ import { StoredClosures } from "../stored-closures.js";
 import { fixedSelection, holdOfWait, withPartial } from "../verdict.js";
 import { type DaemonWatch, lockedOf } from "../wait-liveness.js";
 import { decideStatusWait } from "./decide.js";
+import { KeptSelected } from "./kept-selected.js";
 import { lintDecided, lintField, namedLintReads } from "./named-lint.js";
 import type { NamedWaitEnded, NamedWaitOptions } from "./named-types.js";
 import { judgeWait } from "./presence.js";
@@ -105,6 +106,8 @@ export function namedPoll(
   const paused = new Set<string>();
   // Row 011-44: the stored closures, read again only after a closure was written.
   const stored = new StoredClosures();
+  // Row 025-48: the selected files' states and key rows, read again only after a state write.
+  const keptSelected = new KeptSelected();
   // Row 017-37 (gh-238): the named paths' lint, read once the test files are decided.
   const lintOf = namedLintReads(cwd, paths, deadline, options.now);
   return {
@@ -122,7 +125,7 @@ export function namedPoll(
       // Row 011-398 (gh-232): a listing does not hold named test files it cannot change.
       const fixed = fixedSelection(selection.paths);
       // Task 011-42: a poll reads the selected files' states only; the verdict, once it ends.
-      const all = countsOf(readSelected(store, id, selection.files, fixed));
+      const all = countsOf(keptSelected.read(store, id, selection.files, fixed));
       const settled = final || elapsed() >= options.settleMs;
       watch ??= watchOf(id, commonDir, options.downMs);
       const { view: daemon, worktree, at: readAt } = judgeWait(watch, store, id, options.now);
