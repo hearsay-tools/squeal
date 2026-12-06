@@ -11545,9 +11545,11 @@ var init_ledger = __esm({
       #dirty = /* @__PURE__ */ new Set();
       /**
        * Row 011-491 (011 C4, task 011-33): rows a predecessor left `queued` or
-       * `running`, by `testFileId`, written as it left them (`running` as
-       * `queued`: no claim, 001-205) while no baseline has handed them over,
-       * so a start that keys nothing still owes them (`keepPredecessorRows`).
+       * `running`, by `testFileId`, written `queued` (no claim, 001-205) at
+       * the predecessor's revision while no baseline has handed them over, so
+       * a start that keys nothing still owes them (`keepPredecessorRows`). The
+       * key written is the file's own, never the predecessor's: a result at a
+       * key this start did not compute is never current (review wave-152 B1).
        */
       #predecessorRows = /* @__PURE__ */ new Map();
       #removed = [];
@@ -11640,14 +11642,17 @@ var init_ledger = __esm({
         return file;
       }
       /**
-       * Row 011-491: keeps each of `rows` a predecessor left pending as its
-       * commits' row, through any number of starts that key nothing, until
-       * `releasePredecessorRows`.
+       * Row 011-491: keeps each of `rows` a predecessor left pending, its
+       * revision and its pending mark, as its commits' row, through any number
+       * of starts that key nothing, until `releasePredecessorRows`. Its key is
+       * dropped (review wave-152 B1): the handover reads the pending mark and
+       * the revision, and a key only this start's keying gives.
        */
       keepPredecessorRows(rows) {
         for (const row2 of rows) {
           if (row2.pending === null) continue;
-          this.#predecessorRows.set(testFileId(row2.testFile), { ...row2, pending: "queued" });
+          const kept6 = { ...row2, key: null, pending: "queued" };
+          this.#predecessorRows.set(testFileId(row2.testFile), kept6);
         }
       }
       /** Row 011-491: the baseline handed the kept rows over; the next commit writes each file's own. */
@@ -12059,7 +12064,7 @@ var init_ledger = __esm({
           if (!file) continue;
           const kept6 = this.#predecessorRows.get(id);
           if (kept6 !== void 0) {
-            rows.push(kept6);
+            rows.push({ ...kept6, key: file.key });
             continue;
           }
           const pending = file.key === null ? null : file.phase;
@@ -76155,29 +76160,36 @@ function handover(context2, ledger, previous, open8) {
   const first2 = /* @__PURE__ */ new Set();
   const catchUp = /* @__PURE__ */ new Set();
   const changed2 = /* @__PURE__ */ new Set();
-  if (ranges.size === 0) return { pending: /* @__PURE__ */ new Set(), first: first2, catchUp, changed: changed2 };
+  const catchUpChanged = /* @__PURE__ */ new Set();
+  if (ranges.size === 0) return { pending: /* @__PURE__ */ new Set(), first: first2, catchUp, changed: changed2, catchUpChanged };
   const from = Math.min(...[...ranges.values()].map(([earliest3]) => earliest3));
   const to = Math.max(...[...ranges.values()].map(([, latest]) => latest));
   for (const revision of store.revisions.range(worktreeId, from - 1, to)) {
     const paths = new Set(revision.changes.map((change4) => change4.path));
     const large = isCatchUp(context2, ledger, paths);
-    let reachedFirst = false;
+    let reached = false;
     for (const id of ledger.recentOf(paths)) {
       const range = ranges.get(id);
       if (range === void 0 || revision.number < range[0] || revision.number > range[1]) {
         continue;
       }
-      if (large) {
-        catchUp.add(id);
-      } else {
-        first2.add(id);
-        reachedFirst = true;
-      }
+      (large ? catchUp : first2).add(id);
+      reached = true;
     }
-    if (reachedFirst) for (const path of paths) changed2.add(path);
+    if (reached) for (const path of paths) (large ? catchUpChanged : changed2).add(path);
   }
   for (const id of first2) catchUp.delete(id);
-  return { pending: new Set(ranges.keys()), first: first2, catchUp, changed: changed2 };
+  return { pending: new Set(ranges.keys()), first: first2, catchUp, changed: changed2, catchUpChanged };
+}
+async function catchUpDirect(context2, paths, bound) {
+  const list3 = [...paths];
+  const affected2 = await tryRunner(
+    context2,
+    `affected (${listPaths(list3)})`,
+    () => bound.call(() => context2.runner.affected(list3))
+  );
+  const runner = new Set((affected2?.direct ?? []).map(testFileId));
+  return /* @__PURE__ */ new Set([...runner, ...observedDirectOf(context2.keys, paths, runner)]);
 }
 function inheritedOf(context2, ledger, previous) {
   return inheritedBatches(context2.store, context2.worktreeId).map(({ files: files6, until: until2 }) => ({
@@ -76192,6 +76204,10 @@ function inheritedOf(context2, ledger, previous) {
 var init_handover = __esm({
   "src/core/scheduler/handover.ts"() {
     "use strict";
+    init_reverse_index();
+    init_text();
+    init_context();
+    init_edit_cut();
     init_promotions_row();
     init_revision();
   }
@@ -76424,19 +76440,18 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   const reach2 = {
     recent: new Set(handed.first),
     catchUp: new Set(handed.catchUp),
-    direct: /* @__PURE__ */ new Set()
+    direct: /* @__PURE__ */ new Set(),
+    catchUpPaths: new Set(handed.catchUpChanged)
   };
-  const { recent, catchUp, direct: direct2 } = reach2;
+  const { recent, catchUp } = reach2;
   const missed = new Set(misses.map((file) => file.id));
   for (const paths of unseen) await reachOf(context2, ledger, paths, holds6, missed, bound, reach2);
   const edited = live === void 0 ? /* @__PURE__ */ new Set() : await reachOf(context2, ledger, live, false, missed, bound, reach2);
-  for (const file of misses) {
+  const queued = misses.filter((file) => {
     const reached = resumesRest2 ? recent.has(file.id) || catchUp.has(file.id) : edited.has(file.id);
-    if (lookupOnly2 && !handed.pending.has(file.id) && !reached && !heldFails.has(file.id)) continue;
-    const first3 = recent.has(file.id);
-    const priority = priorityOf(file, changed2, direct2);
-    ledger.enqueue(file, priority, false, first3, !first3 && catchUp.has(file.id));
-  }
+    return !lookupOnly2 || handed.pending.has(file.id) || reached || heldFails.has(file.id);
+  });
+  await enqueueReached(context2, ledger, queued, reach2, changed2, bound);
   ledger.queue.takeOver(inheritedOf(context2, ledger, previousKeys));
   restoreReruns(context2, ledger);
   for (const file of unkeyed) ledger.checkpoints.failed(file.ref);
@@ -76455,8 +76470,23 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     if (!persisted.has(text4)) context2.note(text4);
   }
 }
+async function enqueueReached(context2, ledger, queued, reach2, changed2, bound) {
+  const { recent, catchUp, direct: direct2, catchUpPaths } = reach2;
+  const lateOf3 = (file) => !recent.has(file.id) && catchUp.has(file.id);
+  const late = catchUpPaths.size > 0 && queued.some(lateOf3) ? {
+    changed: /* @__PURE__ */ new Set([...changed2, ...catchUpPaths]),
+    direct: /* @__PURE__ */ new Set([...direct2, ...await catchUpDirect(context2, catchUpPaths, bound)])
+  } : { changed: changed2, direct: direct2 };
+  for (const file of queued) {
+    const inCatchUp = lateOf3(file);
+    const classes = inCatchUp ? late : { changed: changed2, direct: direct2 };
+    const priority = priorityOf(file, classes.changed, classes.direct);
+    ledger.enqueue(file, priority, false, recent.has(file.id), inCatchUp);
+  }
+}
 async function reachOf(context2, ledger, paths, holds6, missed, bound, reach2) {
   const large = isCatchUp(context2, ledger, paths);
+  if (large) for (const path of paths) reach2.catchUpPaths.add(path);
   const recentOf = ledger.recentOf(paths);
   const cut = holds6 || large || ![...recentOf].some((id) => missed.has(id)) ? null : await cutAtStart(context2, ledger, paths, bound);
   for (const id of cut?.direct ?? []) reach2.direct.add(id);
