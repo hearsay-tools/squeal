@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.762";
+  if (true) return "0.1.763";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -20145,16 +20145,16 @@ function recordSetups(record2, setups) {
 }
 function markUnknown(record2) {
   const { context: context2, ledger, tier, report: report4 } = record2;
-  const timedOut = report4.end === "timed-out" ? timedOutReason(context2.policy.runner.timeoutMs) : null;
-  const reason3 = timedOut ?? report4.failure ?? `run ${report4.end}`;
-  const notRun = timedOut === null ? report4.notRun ?? null : null;
+  const timedOut2 = report4.end === "timed-out" ? timedOutReason(context2.policy.runner.timeoutMs) : null;
+  const reason3 = timedOut2 ?? report4.failure ?? `run ${report4.end}`;
+  const notRun = timedOut2 === null ? report4.notRun ?? null : null;
   for (const { file, key: key3 } of record2.unknown) endRetry(context2, file, key3, null, tier.runId);
   for (const { file } of record2.notStarted)
     if (file.key !== null) endRetry(context2, file, file.key, null, tier.runId);
   ledger.markUnknown(record2.unknown, reason3, {
     runId: tier.runId,
     notRun,
-    ...timedOut === null ? {} : { cause: "timeout" }
+    ...timedOut2 === null ? {} : { cause: "timeout" }
   });
   const byReason = /* @__PURE__ */ new Map();
   for (const entry4 of record2.otherMachine) {
@@ -27520,6 +27520,17 @@ function writeCommitted(meta, scope3, paths) {
     pairs.length === 0 ? null : JSON.stringify(Object.fromEntries(pairs))
   );
 }
+function readTimeouts(meta, scope3) {
+  return readBlobs(meta, timeoutsKey(scope3));
+}
+function writeTimeouts(meta, scope3, paths) {
+  const sorted6 = [...paths].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  writeReason(
+    meta,
+    timeoutsKey(scope3),
+    sorted6.length === 0 ? null : JSON.stringify(Object.fromEntries(sorted6))
+  );
+}
 function readQuiet(meta, worktreeId) {
   return readPaths(meta, quietKey(worktreeId));
 }
@@ -27570,7 +27581,16 @@ function forgetCommitted(meta, scope3) {
   if (meta.get(committedKey(scope3)) !== null) meta.delete(committedKey(scope3));
 }
 function forgetRecords(meta, scope3) {
-  const keys = [cursorKey, quietKey, editedKey, programKey, inputsKey, offKey, failedKey];
+  const keys = [
+    cursorKey,
+    quietKey,
+    editedKey,
+    programKey,
+    inputsKey,
+    offKey,
+    failedKey,
+    timeoutsKey
+  ];
   for (const key3 of [...keys, releaseKey, committedKey, heldKey]) meta.delete(key3(scope3));
 }
 function writeOff(meta, worktreeId, reason3, tool = "eslint") {
@@ -27583,7 +27603,7 @@ function writeReason(meta, key3, reason3) {
   if (reason3 === null) meta.delete(key3);
   else if (meta.get(key3) !== reason3) meta.set(key3, reason3);
 }
-var lintScope, cursorKey, keyingKey, quietKey, editedKey, programKey, inputsKey, releaseKey, committedKey, heldKey, offKey, failedKey, failuresKey, offsKey, isNotInstalled;
+var lintScope, cursorKey, keyingKey, quietKey, editedKey, programKey, inputsKey, releaseKey, committedKey, heldKey, timeoutsKey, offKey, failedKey, failuresKey, offsKey, isNotInstalled;
 var init_records3 = __esm({
   "src/core/lint/pass/records.ts"() {
     "use strict";
@@ -27597,6 +27617,7 @@ var init_records3 = __esm({
     releaseKey = (worktreeId) => `lint-release:${worktreeId}`;
     committedKey = (worktreeId) => `lint-committed:${worktreeId}`;
     heldKey = (worktreeId) => `lint-held:${worktreeId}`;
+    timeoutsKey = (worktreeId) => `lint-timeouts:${worktreeId}`;
     offKey = (worktreeId) => `lint-off:${worktreeId}`;
     failedKey = (worktreeId) => `lint-failed:${worktreeId}`;
     failuresKey = (worktreeId) => `lint-failures:${worktreeId}`;
@@ -33704,9 +33725,9 @@ var init_connection2 = __esm({
     "use strict";
     init_protocol();
     HostLost = class extends Error {
-      constructor(message4, timedOut) {
+      constructor(message4, timedOut2) {
         super(message4);
-        this.timedOut = timedOut;
+        this.timedOut = timedOut2;
         this.name = "HostLost";
       }
       timedOut;
@@ -33832,9 +33853,9 @@ var init_connection2 = __esm({
           }
         } else pending.resolve(message4.r);
       }
-      #lose(text4, timedOut) {
+      #lose(text4, timedOut2) {
         if (this.#lost !== null) return;
-        const lost = new HostLost(text4, timedOut);
+        const lost = new HostLost(text4, timedOut2);
         this.#lost = lost;
         this.#options.channel.kill();
         for (const pending of this.#pending.values()) {
@@ -34662,7 +34683,7 @@ function runScript(script2, place2) {
       detached: true
     });
     let tail2 = "";
-    let timedOut = false;
+    let timedOut2 = false;
     const take = (chunk) => {
       const text4 = chunk.toString("utf8");
       place2.output?.(text4);
@@ -34671,7 +34692,7 @@ function runScript(script2, place2) {
     child.stdout.on("data", take);
     child.stderr.on("data", take);
     const timer = setTimeout(() => {
-      timedOut = true;
+      timedOut2 = true;
       try {
         if (child.pid !== void 0) process.kill(-child.pid, "SIGKILL");
       } catch {
@@ -34684,7 +34705,7 @@ function runScript(script2, place2) {
     });
     child.on("close", (code, signal4) => {
       clearTimeout(timer);
-      if (timedOut) resolve62({ output: tail2, failed: `timed out after ${timeoutMs / 1e3} s` });
+      if (timedOut2) resolve62({ output: tail2, failed: `timed out after ${timeoutMs / 1e3} s` });
       else if (code === 0) resolve62({ output: tail2 });
       else {
         const how2 = signal4 === null ? `exit code ${code}` : `signal ${signal4}`;
@@ -45106,11 +45127,11 @@ var init_keying = __esm({
        */
       regrowDeferred(projects2) {
         const listed16 = new Set(projects2);
-        const retried = [...this.#runnerClosures.values()].filter((runner) => {
+        const retried2 = [...this.#runnerClosures.values()].filter((runner) => {
           const id = testFileId(runner.testFile);
           return listed16.has(runner.testFile.project) && this.#saved.has(id) && !this.#tentative.has(id) && this.runtimeSelected(runner.testFile) && this.index.key(runner.testFile) === null;
         });
-        for (const runner of retried)
+        for (const runner of retried2)
           this.#grownElsewhere.set(testFileId(runner.testFile), runner.testFile);
         const tentative = [];
         const changes = [...this.#grownElsewhere.values()].flatMap((ref3) => {
@@ -63319,13 +63340,13 @@ async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce
   const first2 = await settleOrStop(run10, timeoutMs, signal4);
   if (first2 !== "timeout" && first2 !== "abort") return first2;
   collector.cancelRequested = true;
-  const timedOut = first2 === "timeout";
-  const reason3 = timedOut ? TIMEOUT_REASON : CANCEL_REASON;
-  const failure2 = timedOut ? `run exceeded timeoutMs (${timeoutMs} ms)` : cancelled(signal4?.reason);
-  if (!timedOut) collector.note(failure2);
-  const keeps2 = !timedOut && signal4?.reason === "step-down";
+  const timedOut2 = first2 === "timeout";
+  const reason3 = timedOut2 ? TIMEOUT_REASON : CANCEL_REASON;
+  const failure2 = timedOut2 ? `run exceeded timeoutMs (${timeoutMs} ms)` : cancelled(signal4?.reason);
+  if (!timedOut2) collector.note(failure2);
+  const keeps2 = !timedOut2 && signal4?.reason === "step-down";
   const keepsWhole = keeps2 ? { keepsWhole: true } : {};
-  const stopped2 = (execution) => timedOut ? {
+  const stopped2 = (execution) => timedOut2 ? {
     end: "timed-out",
     failure: failure2,
     hung: false,
@@ -63342,7 +63363,7 @@ async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce
   const forced = await settleWithin(run10, GRACE_AFTER_FORCE_MS);
   if (forced) return stopped2(forced);
   return {
-    end: timedOut ? "timed-out" : "completed",
+    end: timedOut2 ? "timed-out" : "completed",
     failure: `${failure2}; workers did not stop`,
     hung: true,
     ...keepsWhole
@@ -66809,7 +66830,7 @@ function gitCall(cwd, args2, call3) {
     const child = spawn13("git", args2, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     const stdout = [];
     const stderr = [];
-    let timedOut = false;
+    let timedOut2 = false;
     let settled3 = false;
     const settle4 = (answer4) => {
       if (settled3) return;
@@ -66822,11 +66843,11 @@ function gitCall(cwd, args2, call3) {
       child.kill("SIGKILL");
       child.stdout.destroy();
       child.stderr.destroy();
-      settle4({ code: null, stdout: Buffer.concat(stdout), stderr: why2, timedOut });
+      settle4({ code: null, stdout: Buffer.concat(stdout), stderr: why2, timedOut: timedOut2 });
     };
     const stop2 = () => kill(STOPPED);
     const timer = setTimeout(() => {
-      timedOut = true;
+      timedOut2 = true;
       kill("");
     }, call3.timeoutMs);
     signal4?.addEventListener("abort", stop2, { once: true });
@@ -66834,15 +66855,15 @@ function gitCall(cwd, args2, call3) {
     child.stderr.on("data", (chunk) => stderr.push(chunk));
     child.on(
       "error",
-      (error) => settle4({ code: null, stdout: Buffer.alloc(0), stderr: error.message, timedOut })
+      (error) => settle4({ code: null, stdout: Buffer.alloc(0), stderr: error.message, timedOut: timedOut2 })
     );
     child.on(
       "close",
       (code) => settle4({
-        code: timedOut ? null : code,
+        code: timedOut2 ? null : code,
         stdout: Buffer.concat(stdout),
         stderr: Buffer.concat(stderr).toString("utf8").trim(),
-        timedOut
+        timedOut: timedOut2
       })
     );
     child.stdin.on("error", () => {
@@ -100919,88 +100940,6 @@ var init_keyer = __esm({
   }
 });
 
-// src/core/lint/pass/held.ts
-function heldAt3(held4, blob) {
-  if (held4 === void 0) return true;
-  if (held4.unobserved === true) return false;
-  const typescript = held4.typescript === void 0 || held4.typescript === blob;
-  return typescript && held4.others.every((other) => other === blob);
-}
-function readClosure(snapshot3, segment2) {
-  const closure = /* @__PURE__ */ new Set([...snapshot3.closure, ...snapshot3.declaration.configFiles]);
-  const program = new Set(snapshot3.program);
-  const joined2 = [];
-  for (const [path, held4] of snapshot3.held ?? []) {
-    if (closure.has(path) || underModules(path)) continue;
-    const typescriptOnly = held4.others.length === 0 && held4.unobserved !== true;
-    if (typescriptOnly && program.has(path)) continue;
-    if (segment2 !== null && (program.has(path) || segment2(path))) continue;
-    joined2.push(path);
-  }
-  return joined2.sort();
-}
-function disagreement(snapshot3, blobOf4, settled3) {
-  const closure = /* @__PURE__ */ new Set([...snapshot3.closure, ...snapshot3.declaration.configFiles]);
-  const program = new Set(snapshot3.program);
-  const out2 = {
-    loaded: [],
-    renew: [],
-    feed: [],
-    others: [],
-    walked: []
-  };
-  for (const [path, held4] of snapshot3.held ?? []) {
-    if (underModules(path) || held4.unobserved === true) continue;
-    const blob = blobOf4(path);
-    if (heldAt3(held4, blob) || settled3(path, blob)) continue;
-    const typescript = held4.typescript !== void 0 && held4.typescript !== blob;
-    const others = held4.others.some((other) => other !== blob);
-    if (blob === null) out2.renew.push(path);
-    else if (closure.has(path)) out2.loaded.push(path);
-    else if (typescript && !program.has(path)) out2.renew.push(path);
-    else if (typescript && !others) out2.feed.push(path);
-    else out2.others.push(path);
-  }
-  for (const [path, blob] of snapshot3.walked ?? []) {
-    const now = blobOf4(path);
-    if (!underModules(path) && now !== blob && !settled3(path, now)) out2.walked.push(path);
-  }
-  return { ...out2, lookups: false };
-}
-function spoiled(env, keys, misses) {
-  const own2 = new Map(misses.map((miss) => [miss.path, miss]));
-  const bad2 = /* @__PURE__ */ new Set();
-  const unknown3 = /* @__PURE__ */ new Map();
-  const stuck = [];
-  for (const [path, held4] of env.held ?? []) {
-    if (underModules(path)) continue;
-    const mine = own2.get(path);
-    const inClosure = keys.closure.has(path);
-    const inSegment = keys.segment(path);
-    const affected2 = misses.filter(
-      (miss) => inClosure || inSegment && miss.wholeProgram || miss === mine
-    );
-    if (affected2.length === 0) continue;
-    const blob = inClosure || inSegment || mine === void 0 ? keys.blobOf(path) : mine.blob;
-    if (heldAt3(held4, blob) && (mine === void 0 || heldAt3(held4, mine.blob))) continue;
-    const why2 = held4.unobserved === true ? `ESLint read ${path} in a way the worker cannot hash` : keys.settled(path, blob) ? `ESLint reads ${path} at other bytes than its blob` : null;
-    if (why2 !== null) {
-      for (const miss of affected2) unknown3.set(miss.path, why2);
-      continue;
-    }
-    for (const miss of affected2) bad2.add(miss.path);
-    if (held4.others.some((other) => other !== blob)) stuck.push(path);
-  }
-  for (const path of unknown3.keys()) bad2.delete(path);
-  return { spoiled: bad2, unknown: unknown3, stuck };
-}
-var init_held2 = __esm({
-  "src/core/lint/pass/held.ts"() {
-    "use strict";
-    init_keys();
-  }
-});
-
 // src/core/lint/pass/judge.ts
 function lintCheck(path, tool = "eslint") {
   return { kind: "lint", path, tool };
@@ -101092,368 +101031,6 @@ var init_judge3 = __esm({
   }
 });
 
-// src/core/lint/pass/segment-disk.ts
-import { join as join201 } from "node:path";
-async function movedOnDisk(root, format2, files6) {
-  for (const file of files6) {
-    let now;
-    try {
-      now = await hashFile(join201(root, file.path), format2);
-    } catch {
-      now = null;
-    }
-    if (now !== file.hash) return file.path;
-  }
-  return null;
-}
-var init_segment_disk = __esm({
-  "src/core/lint/pass/segment-disk.ts"() {
-    "use strict";
-    init_blob();
-  }
-});
-
-// src/core/lint/pass/lint-part.ts
-async function lintFiles(ctx, keyer, files6, judged2, quiet) {
-  const { store, worktreeId, tool } = ctx;
-  const priors = new Map(
-    store.states.list(worktreeId, { paths: files6.map((f) => f.path), tool }).map((s) => [s.check.path, s])
-  );
-  const waiting2 = (f) => {
-    const prior = priors.get(f.path);
-    if (f.key === null || ctx.held?.(f.path) === true) return false;
-    return prior?.outcome === "pending" || prior?.stale === true;
-  };
-  const hits = [];
-  const misses = [];
-  for (const file of files6.filter(waiting2)) {
-    const stored5 = store.results.get(lintCheck(file.path, tool), file.key);
-    if (stored5 === null) misses.push(file);
-    else hits.push([file, stored5]);
-  }
-  const call3 = files6.filter((f) => ctx.feed.has(f.path) || misses.includes(f));
-  const asked = call3.length === 0 ? null : await ask(ctx, keyer, call3, misses);
-  for (const file of call3) ctx.feed.delete(file.path);
-  if (asked !== null && "off" in asked) return { ...NONE5, off: asked.off };
-  const moved4 = (f) => asked?.grew.closure === true || asked?.grew.program === true && f.wholeProgram;
-  const bad2 = asked?.spoiled ?? CLEAN;
-  const answers2 = judged2 && asked !== null ? kept5(asked, misses, moved4) : /* @__PURE__ */ new Map();
-  const at2 = { worktreeId, tool, revision: ctx.latest, now: ctx.now() };
-  const states = [];
-  const transitions = [];
-  const judge3 = (file, result) => {
-    const cause = quiet.has(file.path) ? "config" : "edit";
-    const prior = priors.get(file.path) ?? null;
-    const next = judgeResult(store.results, prior, result, file.blob, { ...at2, cause });
-    states.push(next.state);
-    if (next.transition !== null) transitions.push(next.transition);
-    quiet.delete(file.path);
-  };
-  const usable2 = hits.filter(([file]) => !moved4(file));
-  for (const [file, result] of usable2) judge3(file, result);
-  const stored4 = [];
-  for (const [path, answer4] of answers2) {
-    const file = misses.find((f) => f.path === path);
-    if ("unknown" in answer4) {
-      states.push(unknownState2(priors.get(path) ?? null, path, at2, answer4.unknown));
-      continue;
-    }
-    judge3(file, answer4);
-    stored4.push(answer4);
-  }
-  store.transaction(() => {
-    for (const result of stored4) store.results.put(result, at2.now);
-    for (const [, result] of usable2) store.results.use(result.check, result.key, at2.now);
-    store.states.upsertMany(states);
-    store.transitions.append(transitions);
-  });
-  const grew = asked?.grew.closure === true || asked?.grew.program === true;
-  return {
-    linted: answers2.size,
-    hits: usable2.length,
-    transitions: transitions.length,
-    off: null,
-    grew,
-    spoiled: bad2.spoiled.size > 0
-  };
-}
-function kept5(asked, misses, moved4) {
-  const answers2 = /* @__PURE__ */ new Map();
-  for (const [path, answer4] of asked.answers) {
-    const file = misses.find((f) => f.path === path);
-    if (moved4(file) || asked.spoiled.spoiled.has(path)) continue;
-    const unknown3 = asked.spoiled.unknown.get(path);
-    answers2.set(path, unknown3 === void 0 ? answer4 : { unknown: unknown3 });
-  }
-  return answers2;
-}
-async function ask(ctx, keyer, call3, misses) {
-  let report4;
-  try {
-    const files6 = call3.map(({ path, text: text4, blob }) => ({ path, text: text4, blob }));
-    const given3 = await keyer.provider.lint(files6);
-    if ("off" in given3) return ctx.session.turnOff(given3.off, ctx.latest);
-    report4 = given3;
-  } catch (error) {
-    const reason3 = error instanceof Error ? error.message : String(error);
-    const grew2 = { closure: false, program: false };
-    const answers3 = new Map(misses.map((f) => [f.path, { unknown: reason3 }]));
-    return { answers: answers3, grew: grew2, spoiled: CLEAN };
-  }
-  const env = ctx.session.observe(report4);
-  const grew = grown(keyer, env);
-  const { snapshot: snapshot3 } = keyer.basis;
-  const keys = {
-    closure: /* @__PURE__ */ new Set([...snapshot3.closure, ...snapshot3.declaration.configFiles]),
-    segment: (path) => keyer.holds(path),
-    blobOf: keyer.inputBlobOf,
-    settled: (path, blob) => ctx.session.settled(path, blob)
-  };
-  const bad2 = await segmentChecked(ctx, keyer, report4, misses, spoiled(env, keys, misses));
-  ctx.session.stuck(bad2.stuck);
-  const version2 = keyer.basis.snapshot.declaration.toolVersion;
-  const at2 = ctx.now();
-  const answers2 = /* @__PURE__ */ new Map();
-  for (const file of misses) {
-    const given3 = report4.results.get(file.path);
-    if (given3 === void 0) answers2.set(file.path, { unknown: "the provider gave no result" });
-    else if ("unknown" in given3) answers2.set(file.path, given3);
-    else
-      answers2.set(
-        file.path,
-        resultOf2(file.path, file.key, given3.findings, version2, at2, ctx.tool)
-      );
-  }
-  return { answers: answers2, grew, spoiled: bad2 };
-}
-async function segmentChecked(ctx, keyer, report4, misses, bad2) {
-  const whole = misses.filter((m) => m.wholeProgram).map((m) => m.path);
-  if (report4.program.length > 0 || whole.length === 0) return bad2;
-  const moved4 = await movedOnDisk(ctx.root, ctx.format, keyer.segmentFiles());
-  return moved4 === null ? bad2 : { ...bad2, spoiled: /* @__PURE__ */ new Set([...bad2.spoiled, ...whole]) };
-}
-function grown(keyer, report4) {
-  const closure = new Set(keyer.basis.snapshot.closure);
-  return {
-    closure: report4.closure.some((p) => !closure.has(p)),
-    program: report4.program.some((p) => !keyer.holds(p))
-  };
-}
-function unknownPart(ctx, paths, reason3) {
-  const { store, worktreeId, tool } = ctx;
-  const at2 = { worktreeId, tool, revision: ctx.latest, now: ctx.now() };
-  const states = store.states.list(worktreeId, { paths, tool }).filter((s) => (s.outcome === "pending" || s.stale) && ctx.held?.(s.check.path) !== true).map((s) => unknownState2(s, s.check.path, at2, reason3));
-  store.states.upsertMany(states);
-  for (const path of paths) ctx.feed.delete(path);
-  return NONE5;
-}
-var NONE5, CLEAN;
-var init_lint_part = __esm({
-  "src/core/lint/pass/lint-part.ts"() {
-    "use strict";
-    init_held2();
-    init_judge3();
-    init_segment_disk();
-    NONE5 = {
-      linted: 0,
-      hits: 0,
-      transitions: 0,
-      off: null,
-      grew: false,
-      spoiled: false
-    };
-    CLEAN = { spoiled: /* @__PURE__ */ new Set(), unknown: /* @__PURE__ */ new Map(), stuck: [] };
-  }
-});
-
-// src/core/lint/pass/parts.ts
-import { readFile as readFile21 } from "node:fs/promises";
-import { join as join202 } from "node:path";
-import { setImmediate as nextTurn9 } from "node:timers/promises";
-async function lintParts2(ctx, keyer) {
-  const done = {
-    linted: 0,
-    hits: 0,
-    transitions: 0,
-    off: null,
-    grew: false,
-    spoiled: false
-  };
-  const end2 = (wakeAt) => ({ ...done, wakeAt });
-  const scope3 = lintScope(ctx.worktreeId, ctx.tool);
-  const quiet = readQuiet(ctx.store.meta, scope3);
-  const edited = readEdited(ctx.store.meta, scope3);
-  try {
-    return await partsOf2(ctx, keyer, readQueue(ctx, quiet, edited), done, end2);
-  } finally {
-    writeQuiet(ctx.store.meta, scope3, quiet);
-  }
-}
-async function partsOf2(ctx, keyer, first2, done, end2) {
-  let queue = first2;
-  for (; ; ) {
-    const part2 = nextPart(ctx, queue);
-    if (part2 === null) return end2(null);
-    if (part2.kind === "stale") {
-      const wait = ctx.idleIn();
-      if (wait > 0) return end2(ctx.now() + wait);
-    }
-    const slot2 = takeSlot(ctx, part2.kind);
-    if (slot2 === WAIT_FOR_CAPACITY) return end2(ctx.now() + CAPACITY_RECHECK_MS);
-    try {
-      const files6 = await readTexts(ctx, keyer, part2.paths);
-      const did = "unknown" in files6 ? unknownPart(ctx, part2.paths, files6.unknown) : await lintFiles(ctx, keyer, files6, part2.judged, queue.quiet);
-      done.linted += did.linted;
-      done.hits += did.hits;
-      done.transitions += did.transitions;
-      done.off = did.off;
-      done.grew = did.grew;
-      done.spoiled ||= did.spoiled;
-    } finally {
-      slot2();
-    }
-    ctx.recorded();
-    if (done.off !== null || done.grew || ctx.interrupted()) return end2(null);
-    queue = part2.judged ? queue.without(part2.paths) : readQueue(ctx, queue.quiet, queue.edited);
-    await nextTurn9();
-  }
-}
-function readQueue(ctx, quiet, edited) {
-  const { store, worktreeId, tool } = ctx;
-  const listed16 = (outcome2) => store.states.list(worktreeId, { outcome: outcome2, tool }).map((s) => s.check.path);
-  const runs2 = (path) => ctx.held?.(path) !== true;
-  const all2 = listed16("pending");
-  const waiting2 = /* @__PURE__ */ new Set([...all2, ...listed16("unknown")]);
-  const pending = all2.filter(runs2);
-  for (const path of quiet) if (!waiting2.has(path)) quiet.delete(path);
-  const whole = readProgram(store.meta, lintScope(worktreeId, tool)).files;
-  const stale3 = whole.length === 0 ? [] : store.states.list(worktreeId, { paths: whole, tool }).filter((s) => s.stale && s.outcome !== "pending").map((s) => s.check.path).filter(runs2);
-  const backlog = (p) => quiet.has(p) && !edited.has(p);
-  return new Queue(
-    firstOf(
-      ctx,
-      pending.filter((p) => !backlog(p))
-    ),
-    firstOf(ctx, pending.filter(backlog)),
-    firstOf(ctx, stale3),
-    quiet,
-    edited
-  );
-}
-function nextPart(ctx, queue) {
-  const lints = queue.edit.length > 0 || queue.backlog.length > 0 || queue.stale.length > 0;
-  if (ctx.held !== null && !lints) return null;
-  const feed = [...ctx.feed].sort();
-  if (feed.length > 0 || queue.edit.length > 0) {
-    const edit = queue.edit.filter((p) => !ctx.feed.has(p));
-    const paths = [...feed, ...edit.slice(0, PART_FILES2)].slice(0, PART_FILES2);
-    return { kind: "edit", paths, judged: feed.length <= PART_FILES2 };
-  }
-  if (queue.backlog.length > 0) {
-    return { kind: "backlog", paths: queue.backlog.slice(0, PART_FILES2), judged: true };
-  }
-  if (queue.stale.length > 0) {
-    return { kind: "stale", paths: queue.stale.slice(0, PART_FILES2), judged: true };
-  }
-  return null;
-}
-function firstOf(ctx, paths) {
-  const sorted6 = [...paths].sort();
-  return [...sorted6.filter((p) => ctx.first.has(p)), ...sorted6.filter((p) => !ctx.first.has(p))];
-}
-function takeSlot(ctx, kind) {
-  const capacity = ctx.capacity();
-  if (capacity === null) return () => {
-  };
-  if (kind === "edit") return capacity.running(1);
-  const lease = capacity.take(1, "slow", 1, "backlog");
-  const [meta, scope3] = [ctx.store.meta, lintScope(ctx.worktreeId, ctx.tool)];
-  if (lease === WAIT_FOR_CAPACITY) {
-    refusedCpu(meta, scope3, capacity.backgroundGate?.() ?? null, ctx.now());
-    return WAIT_FOR_CAPACITY;
-  }
-  grantedCpu(meta, scope3);
-  return () => lease?.release();
-}
-async function readTexts(ctx, keyer, paths) {
-  let keys;
-  try {
-    keys = await keyer.keys(paths);
-  } catch (error) {
-    return { unknown: error instanceof Error ? error.message : String(error) };
-  }
-  const files6 = [];
-  for (const path of paths) {
-    const keyed = keys.get(path) ?? null;
-    const blob = keyed?.blob ?? (ctx.feed.has(path) ? keyer.inputBlobOf(path) : null);
-    const bytes2 = blob === null ? null : await readFile21(join202(ctx.root, path)).catch(() => null);
-    if (bytes2 === null || blobHash(bytes2, ctx.format) !== blob) {
-      ctx.feed.delete(path);
-      continue;
-    }
-    files6.push({
-      path,
-      text: bytes2.toString("utf8"),
-      blob,
-      key: keyed?.key ?? null,
-      wholeProgram: keyed?.wholeProgram ?? false
-    });
-  }
-  return files6;
-}
-var PART_FILES2, Queue;
-var init_parts3 = __esm({
-  "src/core/lint/pass/parts.ts"() {
-    "use strict";
-    init_blob();
-    init_capacity();
-    init_cpu_wait();
-    init_lint_part();
-    init_records3();
-    PART_FILES2 = 16;
-    Queue = class _Queue {
-      constructor(edit, backlog, stale3, quiet, edited) {
-        this.edit = edit;
-        this.backlog = backlog;
-        this.stale = stale3;
-        this.quiet = quiet;
-        this.edited = edited;
-      }
-      edit;
-      backlog;
-      stale;
-      quiet;
-      edited;
-      without(paths) {
-        const gone6 = new Set(paths);
-        const keep = (list3) => list3.filter((p) => !gone6.has(p));
-        const lists = [keep(this.edit), keep(this.backlog), keep(this.stale)];
-        return new _Queue(...lists, this.quiet, this.edited);
-      }
-    };
-  }
-});
-
-// src/core/lint/pass/grown.ts
-function grownByLint(ctx, keyer, cursor) {
-  const inputs2 = readInputs(ctx.store.meta, lintScope(ctx.worktreeId, ctx.tool));
-  if (inputs2 === null || inputs2.environment !== cursor.environment) return false;
-  const recorded2 = new Set(inputs2.files.map(([path]) => path));
-  const { snapshot: snapshot3 } = keyer.basis;
-  const added = snapshot3.closure.filter((path) => !recorded2.has(path));
-  if (added.length === 0 || !added.every((path) => ctx.readByLint.has(path))) return false;
-  const closure = snapshot3.closure.filter((path) => recorded2.has(path));
-  const before5 = { ...keyer.basis, snapshot: { ...snapshot3, closure } };
-  return environmentOf2(before5, ctx.lint, keyer.inputBlobOf) === cursor.environment;
-}
-var init_grown = __esm({
-  "src/core/lint/pass/grown.ts"() {
-    "use strict";
-    init_keys();
-    init_records3();
-  }
-});
-
 // src/core/lint/provider/install.ts
 var TRACKED_LOCKFILES, INSTALL_INPUTS;
 var init_install2 = __esm({
@@ -101473,14 +101050,14 @@ var init_install2 = __esm({
 
 // src/core/lint/provider/oxlint/configs.ts
 import { existsSync as existsSync72, readdirSync as readdirSync50, readFileSync as readFileSync86 } from "node:fs";
-import { basename as basename41, dirname as dirname83, join as join203, posix as posix22, relative as relative33, sep as sep39 } from "node:path";
+import { basename as basename41, dirname as dirname83, join as join201, posix as posix22, relative as relative33, sep as sep39 } from "node:path";
 function isOxlintConfigInput(path) {
   const name3 = basename41(path);
   return CONFIG_NAMES3.includes(name3) || ROOT_INPUTS.includes(path);
 }
 function configIn(root, dir2) {
   for (const name3 of CONFIG_NAMES3) {
-    if (existsSync72(join203(root, dir2, name3))) return toRelative2(posix22.join(dir2, name3));
+    if (existsSync72(join201(root, dir2, name3))) return toRelative2(posix22.join(dir2, name3));
   }
   return null;
 }
@@ -101490,7 +101067,7 @@ async function findConfigs(root, timeoutMs) {
   const walk8 = (dir2) => {
     let entries3;
     try {
-      entries3 = readdirSync50(join203(root, dir2), { withFileTypes: true });
+      entries3 = readdirSync50(join201(root, dir2), { withFileTypes: true });
     } catch {
       return;
     }
@@ -101525,7 +101102,7 @@ function configFacts(root, config) {
   const visit3 = (path) => {
     if (files6.includes(path)) return;
     files6.push(path);
-    const json3 = /\.jsonc?$/.test(path) ? readJsonc(join203(root, path)) : null;
+    const json3 = /\.jsonc?$/.test(path) ? readJsonc(join201(root, path)) : null;
     if (json3 === null) {
       importPlugin ||= !/\.jsonc?$/.test(path);
       javascript ||= !/\.jsonc?$/.test(path);
@@ -101632,7 +101209,7 @@ function chainOf(root, file, folders) {
 function configAbove(root) {
   for (let dir2 = dirname83(root); ; dir2 = dirname83(dir2)) {
     for (const name3 of CONFIG_NAMES3) {
-      if (existsSync72(join203(dir2, name3))) return toRelative2(relative33(root, join203(dir2, name3)));
+      if (existsSync72(join201(dir2, name3))) return toRelative2(relative33(root, join201(dir2, name3)));
     }
     if (dirname83(dir2) === dir2) return null;
   }
@@ -101702,6 +101279,521 @@ var init_refresh = __esm({
     init_configs();
     init_keys();
     LEVELS = ["none", "instance", "thread"];
+  }
+});
+
+// src/core/lint/pass/load.ts
+function waitLoad(ctx, latest, changed2) {
+  const { worktreeId, tool, store } = ctx;
+  const scope3 = lintScope(worktreeId, tool);
+  const at2 = { worktreeId, tool, revision: latest, now: ctx.now() };
+  const states = store.states.list(worktreeId, { tool });
+  const waiting2 = states.filter((s) => (s.outcome === "pass" || s.outcome === "fail") && !s.stale).map((s) => pendingState(s, s.check.path, at2));
+  const config = changed2.some(isConfigOf(tool));
+  if (waiting2.length === 0 && !config) return;
+  store.transaction(() => {
+    store.states.upsertMany(waiting2);
+    if (config) {
+      const quiet = readQuiet(store.meta, scope3);
+      for (const s of states) if (s.outcome === "pending") quiet.add(s.check.path);
+      for (const s of waiting2) quiet.add(s.check.path);
+      writeQuiet(store.meta, scope3, quiet);
+    }
+  });
+  ctx.recorded();
+}
+function failLoad(ctx, latest, reason3) {
+  const { worktreeId, tool, store } = ctx;
+  const scope3 = lintScope(worktreeId, tool);
+  const at2 = { worktreeId, tool, revision: latest, now: ctx.now() };
+  const unknown3 = store.states.list(worktreeId, { tool }).filter((s) => s.outcome !== "unknown" || s.reason !== reason3).map((s) => unknownState2(s, s.check.path, at2, reason3));
+  const cursor = readCursor2(store.meta, scope3);
+  store.transaction(() => {
+    store.states.upsertMany(unknown3);
+    writeReason(store.meta, failedKey(scope3), reason3);
+    countOne(store.meta, failuresKey(scope3));
+    if (cursor !== null && cursor.environment !== "") {
+      writeCursor2(store.meta, scope3, { ...cursor, environment: "" });
+    }
+  });
+  ctx.recorded();
+}
+var init_load3 = __esm({
+  "src/core/lint/pass/load.ts"() {
+    "use strict";
+    init_judge3();
+    init_records3();
+    init_refresh();
+  }
+});
+
+// src/core/lint/pass/held.ts
+function heldAt3(held4, blob) {
+  if (held4 === void 0) return true;
+  if (held4.unobserved === true) return false;
+  const typescript = held4.typescript === void 0 || held4.typescript === blob;
+  return typescript && held4.others.every((other) => other === blob);
+}
+function readClosure(snapshot3, segment2) {
+  const closure = /* @__PURE__ */ new Set([...snapshot3.closure, ...snapshot3.declaration.configFiles]);
+  const program = new Set(snapshot3.program);
+  const joined2 = [];
+  for (const [path, held4] of snapshot3.held ?? []) {
+    if (closure.has(path) || underModules(path)) continue;
+    const typescriptOnly = held4.others.length === 0 && held4.unobserved !== true;
+    if (typescriptOnly && program.has(path)) continue;
+    if (segment2 !== null && (program.has(path) || segment2(path))) continue;
+    joined2.push(path);
+  }
+  return joined2.sort();
+}
+function disagreement(snapshot3, blobOf4, settled3) {
+  const closure = /* @__PURE__ */ new Set([...snapshot3.closure, ...snapshot3.declaration.configFiles]);
+  const program = new Set(snapshot3.program);
+  const out2 = {
+    loaded: [],
+    renew: [],
+    feed: [],
+    others: [],
+    walked: []
+  };
+  for (const [path, held4] of snapshot3.held ?? []) {
+    if (underModules(path) || held4.unobserved === true) continue;
+    const blob = blobOf4(path);
+    if (heldAt3(held4, blob) || settled3(path, blob)) continue;
+    const typescript = held4.typescript !== void 0 && held4.typescript !== blob;
+    const others = held4.others.some((other) => other !== blob);
+    if (blob === null) out2.renew.push(path);
+    else if (closure.has(path)) out2.loaded.push(path);
+    else if (typescript && !program.has(path)) out2.renew.push(path);
+    else if (typescript && !others) out2.feed.push(path);
+    else out2.others.push(path);
+  }
+  for (const [path, blob] of snapshot3.walked ?? []) {
+    const now = blobOf4(path);
+    if (!underModules(path) && now !== blob && !settled3(path, now)) out2.walked.push(path);
+  }
+  return { ...out2, lookups: false };
+}
+function spoiled(env, keys, misses) {
+  const own2 = new Map(misses.map((miss) => [miss.path, miss]));
+  const bad2 = /* @__PURE__ */ new Set();
+  const unknown3 = /* @__PURE__ */ new Map();
+  const stuck = [];
+  for (const [path, held4] of env.held ?? []) {
+    if (underModules(path)) continue;
+    const mine = own2.get(path);
+    const inClosure = keys.closure.has(path);
+    const inSegment = keys.segment(path);
+    const affected2 = misses.filter(
+      (miss) => inClosure || inSegment && miss.wholeProgram || miss === mine
+    );
+    if (affected2.length === 0) continue;
+    const blob = inClosure || inSegment || mine === void 0 ? keys.blobOf(path) : mine.blob;
+    if (heldAt3(held4, blob) && (mine === void 0 || heldAt3(held4, mine.blob))) continue;
+    const why2 = held4.unobserved === true ? `ESLint read ${path} in a way the worker cannot hash` : keys.settled(path, blob) ? `ESLint reads ${path} at other bytes than its blob` : null;
+    if (why2 !== null) {
+      for (const miss of affected2) unknown3.set(miss.path, why2);
+      continue;
+    }
+    for (const miss of affected2) bad2.add(miss.path);
+    if (held4.others.some((other) => other !== blob)) stuck.push(path);
+  }
+  for (const path of unknown3.keys()) bad2.delete(path);
+  return { spoiled: bad2, unknown: unknown3, stuck };
+}
+var init_held2 = __esm({
+  "src/core/lint/pass/held.ts"() {
+    "use strict";
+    init_keys();
+  }
+});
+
+// src/core/lint/pass/segment-disk.ts
+import { join as join202 } from "node:path";
+async function movedOnDisk(root, format2, files6) {
+  for (const file of files6) {
+    let now;
+    try {
+      now = await hashFile(join202(root, file.path), format2);
+    } catch {
+      now = null;
+    }
+    if (now !== file.hash) return file.path;
+  }
+  return null;
+}
+var init_segment_disk = __esm({
+  "src/core/lint/pass/segment-disk.ts"() {
+    "use strict";
+    init_blob();
+  }
+});
+
+// src/core/lint/pass/lint-part.ts
+async function lintFiles(ctx, keyer, files6, judged2, quiet) {
+  const { store, worktreeId, tool } = ctx;
+  const priors = new Map(
+    store.states.list(worktreeId, { paths: files6.map((f) => f.path), tool }).map((s) => [s.check.path, s])
+  );
+  const waiting2 = (f) => {
+    const prior = priors.get(f.path);
+    if (f.key === null || ctx.held?.(f.path) === true) return false;
+    return prior?.outcome === "pending" || prior?.stale === true;
+  };
+  const hits = [];
+  const misses = [];
+  for (const file of files6.filter(waiting2)) {
+    const stored5 = store.results.get(lintCheck(file.path, tool), file.key);
+    if (stored5 === null) misses.push(file);
+    else hits.push([file, stored5]);
+  }
+  const call3 = files6.filter((f) => ctx.feed.has(f.path) || misses.includes(f));
+  const asked = call3.length === 0 ? null : await ask(ctx, keyer, call3, misses);
+  for (const file of call3) ctx.feed.delete(file.path);
+  if (asked !== null && "off" in asked) return { ...NONE5, off: asked.off };
+  const moved4 = (f) => asked?.grew.closure === true || asked?.grew.program === true && f.wholeProgram;
+  const bad2 = asked?.spoiled ?? CLEAN;
+  const answers2 = judged2 && asked !== null ? kept5(asked, misses, moved4) : /* @__PURE__ */ new Map();
+  const at2 = { worktreeId, tool, revision: ctx.latest, now: ctx.now() };
+  const states = [];
+  const transitions = [];
+  const judge3 = (file, result) => {
+    const cause = quiet.has(file.path) ? "config" : "edit";
+    const prior = priors.get(file.path) ?? null;
+    const next = judgeResult(store.results, prior, result, file.blob, { ...at2, cause });
+    states.push(next.state);
+    if (next.transition !== null) transitions.push(next.transition);
+    quiet.delete(file.path);
+  };
+  const usable2 = hits.filter(([file]) => !moved4(file));
+  for (const [file, result] of usable2) judge3(file, result);
+  const scope3 = lintScope(worktreeId, tool);
+  const timeouts = readTimeouts(store.meta, scope3);
+  for (const [file] of usable2) timeouts.delete(file.path);
+  const { left, retry: retry2 } = retried(timeouts, answers2, misses);
+  const stored4 = [];
+  for (const [path, answer4] of left) {
+    const file = misses.find((f) => f.path === path);
+    if ("unknown" in answer4) {
+      states.push(unknownState2(priors.get(path) ?? null, path, at2, answer4.unknown));
+      continue;
+    }
+    judge3(file, answer4);
+    stored4.push(answer4);
+  }
+  store.transaction(() => {
+    for (const result of stored4) store.results.put(result, at2.now);
+    for (const [, result] of usable2) store.results.use(result.check, result.key, at2.now);
+    store.states.upsertMany(states);
+    store.transitions.append(transitions);
+    writeTimeouts(store.meta, scope3, timeouts);
+  });
+  const grew = asked?.grew.closure === true || asked?.grew.program === true;
+  return {
+    linted: left.size,
+    hits: usable2.length,
+    transitions: transitions.length,
+    off: null,
+    grew,
+    spoiled: bad2.spoiled.size > 0,
+    retry: retry2
+  };
+}
+function retried(timeouts, answers2, misses) {
+  const left = /* @__PURE__ */ new Map();
+  const retry2 = [];
+  for (const [path, answer4] of answers2) {
+    const key3 = misses.find((f) => f.path === path)?.key;
+    if ("unknown" in answer4 && answer4.timedOut === true && timeouts.get(path) !== key3) {
+      timeouts.set(path, key3);
+      retry2.push(path);
+      continue;
+    }
+    timeouts.delete(path);
+    left.set(path, answer4);
+  }
+  return { left, retry: retry2 };
+}
+function kept5(asked, misses, moved4) {
+  const answers2 = /* @__PURE__ */ new Map();
+  for (const [path, answer4] of asked.answers) {
+    const file = misses.find((f) => f.path === path);
+    if (moved4(file) || asked.spoiled.spoiled.has(path)) continue;
+    const unknown3 = asked.spoiled.unknown.get(path);
+    answers2.set(path, unknown3 === void 0 ? answer4 : { unknown: unknown3 });
+  }
+  return answers2;
+}
+async function ask(ctx, keyer, call3, misses) {
+  let report4;
+  try {
+    const files6 = call3.map(({ path, text: text4, blob }) => ({ path, text: text4, blob }));
+    const given3 = await keyer.provider.lint(files6);
+    if ("off" in given3) return ctx.session.turnOff(given3.off, ctx.latest);
+    report4 = given3;
+  } catch (error) {
+    const reason3 = error instanceof Error ? error.message : String(error);
+    const grew2 = { closure: false, program: false };
+    const answers3 = new Map(misses.map((f) => [f.path, { unknown: reason3 }]));
+    return { answers: answers3, grew: grew2, spoiled: CLEAN };
+  }
+  const env = ctx.session.observe(report4);
+  const grew = grown(keyer, env);
+  const { snapshot: snapshot3 } = keyer.basis;
+  const keys = {
+    closure: /* @__PURE__ */ new Set([...snapshot3.closure, ...snapshot3.declaration.configFiles]),
+    segment: (path) => keyer.holds(path),
+    blobOf: keyer.inputBlobOf,
+    settled: (path, blob) => ctx.session.settled(path, blob)
+  };
+  const bad2 = await segmentChecked(ctx, keyer, report4, misses, spoiled(env, keys, misses));
+  ctx.session.stuck(bad2.stuck);
+  const version2 = keyer.basis.snapshot.declaration.toolVersion;
+  const at2 = ctx.now();
+  const answers2 = /* @__PURE__ */ new Map();
+  for (const file of misses) {
+    const given3 = report4.results.get(file.path);
+    if (given3 === void 0) answers2.set(file.path, { unknown: "the provider gave no result" });
+    else if ("unknown" in given3) answers2.set(file.path, given3);
+    else
+      answers2.set(
+        file.path,
+        resultOf2(file.path, file.key, given3.findings, version2, at2, ctx.tool)
+      );
+  }
+  return { answers: answers2, grew, spoiled: bad2 };
+}
+async function segmentChecked(ctx, keyer, report4, misses, bad2) {
+  const whole = misses.filter((m) => m.wholeProgram).map((m) => m.path);
+  if (report4.program.length > 0 || whole.length === 0) return bad2;
+  const moved4 = await movedOnDisk(ctx.root, ctx.format, keyer.segmentFiles());
+  return moved4 === null ? bad2 : { ...bad2, spoiled: /* @__PURE__ */ new Set([...bad2.spoiled, ...whole]) };
+}
+function grown(keyer, report4) {
+  const closure = new Set(keyer.basis.snapshot.closure);
+  return {
+    closure: report4.closure.some((p) => !closure.has(p)),
+    program: report4.program.some((p) => !keyer.holds(p))
+  };
+}
+function unknownPart(ctx, paths, reason3) {
+  const { store, worktreeId, tool } = ctx;
+  const at2 = { worktreeId, tool, revision: ctx.latest, now: ctx.now() };
+  const states = store.states.list(worktreeId, { paths, tool }).filter((s) => (s.outcome === "pending" || s.stale) && ctx.held?.(s.check.path) !== true).map((s) => unknownState2(s, s.check.path, at2, reason3));
+  store.states.upsertMany(states);
+  for (const path of paths) ctx.feed.delete(path);
+  return NONE5;
+}
+var NONE5, CLEAN;
+var init_lint_part = __esm({
+  "src/core/lint/pass/lint-part.ts"() {
+    "use strict";
+    init_held2();
+    init_judge3();
+    init_records3();
+    init_segment_disk();
+    NONE5 = {
+      linted: 0,
+      hits: 0,
+      transitions: 0,
+      off: null,
+      grew: false,
+      spoiled: false,
+      retry: []
+    };
+    CLEAN = { spoiled: /* @__PURE__ */ new Set(), unknown: /* @__PURE__ */ new Map(), stuck: [] };
+  }
+});
+
+// src/core/lint/pass/parts.ts
+import { readFile as readFile21 } from "node:fs/promises";
+import { join as join203 } from "node:path";
+import { setImmediate as nextTurn9 } from "node:timers/promises";
+async function lintParts2(ctx, keyer) {
+  const done = {
+    linted: 0,
+    hits: 0,
+    transitions: 0,
+    off: null,
+    grew: false,
+    spoiled: false
+  };
+  const end2 = (wakeAt) => ({ ...done, wakeAt });
+  const scope3 = lintScope(ctx.worktreeId, ctx.tool);
+  const quiet = readQuiet(ctx.store.meta, scope3);
+  const edited = readEdited(ctx.store.meta, scope3);
+  try {
+    return await partsOf2(ctx, keyer, readQueue(ctx, quiet, edited), done, end2);
+  } finally {
+    writeQuiet(ctx.store.meta, scope3, quiet);
+  }
+}
+async function partsOf2(ctx, keyer, first2, done, end2) {
+  let queue = first2;
+  for (; ; ) {
+    const part2 = nextPart(ctx, queue);
+    if (part2 === null) return end2(null);
+    if (part2.kind === "stale") {
+      const wait = ctx.idleIn();
+      if (wait > 0) return end2(ctx.now() + wait);
+    }
+    const slot2 = takeSlot(ctx, part2.kind);
+    if (slot2 === WAIT_FOR_CAPACITY) return end2(ctx.now() + CAPACITY_RECHECK_MS);
+    let retry2 = [];
+    try {
+      const files6 = await readTexts(ctx, keyer, part2.paths);
+      const did = "unknown" in files6 ? unknownPart(ctx, part2.paths, files6.unknown) : await lintFiles(ctx, keyer, files6, part2.judged, queue.quiet);
+      done.linted += did.linted;
+      done.hits += did.hits;
+      done.transitions += did.transitions;
+      done.off = did.off;
+      done.grew = did.grew;
+      done.spoiled ||= did.spoiled;
+      retry2 = did.retry;
+    } finally {
+      slot2();
+    }
+    ctx.recorded();
+    if (done.off !== null || done.grew || ctx.interrupted()) return end2(null);
+    const left = part2.paths.filter((p) => !retry2.includes(p));
+    queue = part2.judged ? queue.without(left) : readQueue(ctx, queue.quiet, queue.edited);
+    await nextTurn9();
+  }
+}
+function readQueue(ctx, quiet, edited) {
+  const { store, worktreeId, tool } = ctx;
+  const listed16 = (outcome2) => store.states.list(worktreeId, { outcome: outcome2, tool }).map((s) => s.check.path);
+  const runs2 = (path) => ctx.held?.(path) !== true;
+  const all2 = listed16("pending");
+  const waiting2 = /* @__PURE__ */ new Set([...all2, ...listed16("unknown")]);
+  const pending = all2.filter(runs2);
+  for (const path of quiet) if (!waiting2.has(path)) quiet.delete(path);
+  const whole = readProgram(store.meta, lintScope(worktreeId, tool)).files;
+  const stale3 = whole.length === 0 ? [] : store.states.list(worktreeId, { paths: whole, tool }).filter((s) => s.stale && s.outcome !== "pending").map((s) => s.check.path).filter(runs2);
+  const backlog = (p) => quiet.has(p) && !edited.has(p);
+  return new Queue(
+    firstOf(
+      ctx,
+      pending.filter((p) => !backlog(p))
+    ),
+    firstOf(ctx, pending.filter(backlog)),
+    firstOf(ctx, stale3),
+    quiet,
+    edited
+  );
+}
+function nextPart(ctx, queue) {
+  const lints = queue.edit.length > 0 || queue.backlog.length > 0 || queue.stale.length > 0;
+  if (ctx.held !== null && !lints) return null;
+  const feed = [...ctx.feed].sort();
+  if (feed.length > 0 || queue.edit.length > 0) {
+    const edit = queue.edit.filter((p) => !ctx.feed.has(p));
+    const paths = [...feed, ...edit.slice(0, PART_FILES2)].slice(0, PART_FILES2);
+    return { kind: "edit", paths, judged: feed.length <= PART_FILES2 };
+  }
+  if (queue.backlog.length > 0) {
+    return { kind: "backlog", paths: queue.backlog.slice(0, PART_FILES2), judged: true };
+  }
+  if (queue.stale.length > 0) {
+    return { kind: "stale", paths: queue.stale.slice(0, PART_FILES2), judged: true };
+  }
+  return null;
+}
+function firstOf(ctx, paths) {
+  const sorted6 = [...paths].sort();
+  return [...sorted6.filter((p) => ctx.first.has(p)), ...sorted6.filter((p) => !ctx.first.has(p))];
+}
+function takeSlot(ctx, kind) {
+  const capacity = ctx.capacity();
+  if (capacity === null) return () => {
+  };
+  if (kind === "edit") return capacity.running(1);
+  const lease = capacity.take(1, "slow", 1, "backlog");
+  const [meta, scope3] = [ctx.store.meta, lintScope(ctx.worktreeId, ctx.tool)];
+  if (lease === WAIT_FOR_CAPACITY) {
+    refusedCpu(meta, scope3, capacity.backgroundGate?.() ?? null, ctx.now());
+    return WAIT_FOR_CAPACITY;
+  }
+  grantedCpu(meta, scope3);
+  return () => lease?.release();
+}
+async function readTexts(ctx, keyer, paths) {
+  let keys;
+  try {
+    keys = await keyer.keys(paths);
+  } catch (error) {
+    return { unknown: error instanceof Error ? error.message : String(error) };
+  }
+  const files6 = [];
+  for (const path of paths) {
+    const keyed = keys.get(path) ?? null;
+    const blob = keyed?.blob ?? (ctx.feed.has(path) ? keyer.inputBlobOf(path) : null);
+    const bytes2 = blob === null ? null : await readFile21(join203(ctx.root, path)).catch(() => null);
+    if (bytes2 === null || blobHash(bytes2, ctx.format) !== blob) {
+      ctx.feed.delete(path);
+      continue;
+    }
+    files6.push({
+      path,
+      text: bytes2.toString("utf8"),
+      blob,
+      key: keyed?.key ?? null,
+      wholeProgram: keyed?.wholeProgram ?? false
+    });
+  }
+  return files6;
+}
+var PART_FILES2, Queue;
+var init_parts3 = __esm({
+  "src/core/lint/pass/parts.ts"() {
+    "use strict";
+    init_blob();
+    init_capacity();
+    init_cpu_wait();
+    init_lint_part();
+    init_records3();
+    PART_FILES2 = 16;
+    Queue = class _Queue {
+      constructor(edit, backlog, stale3, quiet, edited) {
+        this.edit = edit;
+        this.backlog = backlog;
+        this.stale = stale3;
+        this.quiet = quiet;
+        this.edited = edited;
+      }
+      edit;
+      backlog;
+      stale;
+      quiet;
+      edited;
+      without(paths) {
+        const gone6 = new Set(paths);
+        const keep = (list3) => list3.filter((p) => !gone6.has(p));
+        const lists = [keep(this.edit), keep(this.backlog), keep(this.stale)];
+        return new _Queue(...lists, this.quiet, this.edited);
+      }
+    };
+  }
+});
+
+// src/core/lint/pass/grown.ts
+function grownByLint(ctx, keyer, cursor) {
+  const inputs2 = readInputs(ctx.store.meta, lintScope(ctx.worktreeId, ctx.tool));
+  if (inputs2 === null || inputs2.environment !== cursor.environment) return false;
+  const recorded2 = new Set(inputs2.files.map(([path]) => path));
+  const { snapshot: snapshot3 } = keyer.basis;
+  const added = snapshot3.closure.filter((path) => !recorded2.has(path));
+  if (added.length === 0 || !added.every((path) => ctx.readByLint.has(path))) return false;
+  const closure = snapshot3.closure.filter((path) => recorded2.has(path));
+  const before5 = { ...keyer.basis, snapshot: { ...snapshot3, closure } };
+  return environmentOf2(before5, ctx.lint, keyer.inputBlobOf) === cursor.environment;
+}
+var init_grown = __esm({
+  "src/core/lint/pass/grown.ts"() {
+    "use strict";
+    init_keys();
+    init_records3();
   }
 });
 
@@ -101857,12 +101949,14 @@ async function judgeAll(ctx, plan2, keys) {
       const removal2 = cause === "edit" ? judgeRemoved(store.results, prior, plan2.at) : null;
       if (removal2 !== null) writes.transitions.push(removal2);
       writes.removed.push(prior.check);
+      writes.settled.add(path);
       writes.quiet.delete(path);
       continue;
     }
     const result = store.results.get(lintCheck(path, ctx.tool), keyed.key);
     if (result === null) {
       writes.states.push(pendingState(prior, path, plan2.at));
+      writes.missed.set(path, keyed.key);
       if (!edit) writes.quiet.add(path);
       continue;
     }
@@ -101870,6 +101964,7 @@ async function judgeAll(ctx, plan2, keys) {
     writes.states.push(judged2.state);
     if (judged2.transition !== null) writes.transitions.push(judged2.transition);
     writes.used.push([result.check, result.key]);
+    writes.settled.add(path);
     writes.quiet.delete(path);
     writes.hits++;
   }
@@ -101908,6 +102003,10 @@ var init_rekey = __esm({
       removed = [];
       transitions = [];
       used = [];
+      /** Row 017-41 (review 0.1.762 B2): each miss at its key; a timeout entry at another key is dropped. */
+      missed = /* @__PURE__ */ new Map();
+      /** Paths removed or resolved from a stored result: their timeout entries are dropped. */
+      settled = /* @__PURE__ */ new Set();
       hits = 0;
       commit(ctx, at2) {
         const { store, worktreeId } = ctx;
@@ -101918,6 +102017,27 @@ var init_rekey = __esm({
         const scope3 = lintScope(worktreeId, ctx.tool);
         writeQuiet(store.meta, scope3, this.quiet);
         writeEdited(store.meta, scope3, this.edited);
+        this.#pruneTimeouts(ctx, scope3);
+      }
+      /**
+       * Row 017-41 (review 0.1.762 B2): a timeout entry lives as long as its
+       * check's retry. A removed or excluded check, one a stored result
+       * resolved, or one keyed at another key than the timed-out one has none
+       * left; a miss at the timed-out key keeps it, for its retry.
+       */
+      #pruneTimeouts(ctx, scope3) {
+        if (this.settled.size === 0 && this.missed.size === 0) return;
+        const timeouts = readTimeouts(ctx.store.meta, scope3);
+        if (timeouts.size === 0) return;
+        let dropped = false;
+        for (const [path, key3] of timeouts) {
+          const missed = this.missed.get(path);
+          if (this.settled.has(path) || missed !== void 0 && missed !== key3) {
+            timeouts.delete(path);
+            dropped = true;
+          }
+        }
+        if (dropped) writeTimeouts(ctx.store.meta, scope3, timeouts);
       }
     };
   }
@@ -101944,7 +102064,7 @@ async function runLintPass(options, state) {
   };
   const ready2 = await session2.ready(changed2, since, latest, listing, seedOf(store, scope3, cursor));
   writeOff(store.meta, scope3, "off" in ready2 ? ready2.off : null, tool);
-  if ("off" in ready2) return { wakeAt: null, grew: false };
+  if (keysNothing(ready2)) return unready({ worktreeId, ...state }, ready2, latest, changed2(since));
   for (const path of ready2.feed) state.feed.add(path);
   if ("moving" in ready2) return { wakeAt: now() + MOVING_RECHECK_MS, grew: false };
   const basis = {
@@ -101987,6 +102107,14 @@ async function runLintPass(options, state) {
     options.onPass?.(reportOf(latest, keyed, parts3));
   }
   return { wakeAt: wakeOf(parts3, hold, now()), grew: parts3.grew };
+}
+function unready(ctx, ready2, latest, changed2) {
+  if ("reloading" in ready2) {
+    waitLoad(ctx, latest, changed2);
+    return { wakeAt: ctx.now() + MOVING_RECHECK_MS, grew: false };
+  }
+  if ("hung" in ready2) failLoad(ctx, latest, ready2.hung);
+  return { wakeAt: null, grew: false };
 }
 function seedOf(store, scope3, cursor) {
   const inputs2 = readInputs(store.meta, scope3);
@@ -102032,18 +102160,20 @@ function reportOf(latest, keyed, parts3) {
     transitions: (keyed?.transitions ?? 0) + parts3.transitions
   };
 }
-var MOVING_RECHECK_MS, POINT_LOOKUPS;
+var MOVING_RECHECK_MS, POINT_LOOKUPS, keysNothing;
 var init_run5 = __esm({
   "src/core/lint/pass/run.ts"() {
     "use strict";
     init_commit_entry();
     init_keyer();
     init_keys();
+    init_load3();
     init_parts3();
     init_records3();
     init_rekey();
     MOVING_RECHECK_MS = 1e3;
     POINT_LOOKUPS = 64;
+    keysNothing = (ready2) => "off" in ready2 || "reloading" in ready2 || "hung" in ready2;
   }
 });
 
@@ -102060,13 +102190,14 @@ function environmentOf4(report4) {
     ...lookups === void 0 ? {} : { lookups }
   };
 }
-var ROUNDS3, same4, ProviderSession;
+var ROUNDS3, timedOut, same4, ProviderSession;
 var init_session = __esm({
   "src/core/lint/pass/session.ts"() {
     "use strict";
     init_held2();
     init_refresh();
     ROUNDS3 = 3;
+    timedOut = (error) => error instanceof Error && error.timedOut === true;
     same4 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     ProviderSession = class {
       constructor(factory, installed3, unlisted4, format2 = "sha1", tool = "eslint") {
@@ -102085,6 +102216,9 @@ var init_session = __esm({
       #snapshot = null;
       #installed = "none";
       #off = null;
+      /** Row 017-41: loads that timed out in a row, and the second's reason once it is `Hung`. */
+      #timeouts = 0;
+      #hung = null;
       /** The refresh a pass that ended `Moving` left due. */
       #due = null;
       #listing = { blobOf: () => null, segment: () => null };
@@ -102117,6 +102251,27 @@ var init_session = __esm({
         if (this.#off !== null && !changed2(this.#off.revision).some((p) => mayTurnOn(p, this.tool))) {
           return { off: this.#off.reason };
         }
+        if (this.#hung !== null) {
+          if (!changed2(this.#hung.revision).some((p) => mayTurnOn(p, this.tool))) {
+            return { hung: this.#hung.reason };
+          }
+          this.#hung = null;
+          this.#timeouts = 0;
+        }
+        try {
+          const ready2 = await this.#readyNow(changed2, since, latest, recorded2);
+          this.#timeouts = 0;
+          return ready2;
+        } catch (error) {
+          if (!timedOut(error)) throw error;
+          await this.close().catch(() => {
+          });
+          if (++this.#timeouts < 2) return { reloading: error.message };
+          this.#hung = { reason: error.message, revision: latest };
+          return { hung: error.message };
+        }
+      }
+      async #readyNow(changed2, since, latest, recorded2) {
         if (this.#provider !== null) return this.#settle(changed2(since), latest);
         const off = await this.#open(latest);
         if (off !== null) return off;
@@ -108541,7 +108696,7 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
   const unlisted4 = unlistedReason(header2, policy);
   const reasons = unknownReasons(store, worktreeId, states.notable, root, now);
   const setups = setupsOf(states.notable);
-  const retried = retriedRuns(store, worktreeId);
+  const retried2 = retriedRuns(store, worktreeId);
   const alive4 = daemon.state === "alive";
   const hold = (reads2?.holds ?? readHolds(store, worktree, daemon, now))[0];
   const unboundOf = once2(() => unboundNotRun(readRemoteSummary(store, worktreeId)));
@@ -108608,7 +108763,7 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
       ...setup2 === void 0 ? {} : { setup: setup2 }
     } : unlisted4 ?? queuedReason(store, worktreeId, ref3, key3, lane, runs2, policy, now);
     const told2 = yieldFacts(base, lane, run10);
-    const asRetry = told2.kind === "queued" && !promoted.has(testFileId(ref3)) && retried(ref3, key3);
+    const asRetry = told2.kind === "queued" && !promoted.has(testFileId(ref3)) && retried2(ref3, key3);
     const runPool = told2.kind === "running" && run10 !== void 0 ? pool2?.get(runWaitKey(run10.id)) : void 0;
     const pending = told2.kind === "running" ? {
       ...told2,
@@ -121447,11 +121602,11 @@ function afterRetry(files6, ran, overloaded, rerun) {
   });
 }
 function retriedOf(files6) {
-  const retried = files6.flatMap(
+  const retried2 = files6.flatMap(
     (f) => f.retried === void 0 ? [] : [[f.path, f.retried]]
   );
-  if (retried.length === 0) return null;
-  return Object.fromEntries(retried.sort(([a], [b]) => compare(a, b)));
+  if (retried2.length === 0) return null;
+  return Object.fromEntries(retried2.sort(([a], [b]) => compare(a, b)));
 }
 var RETRIED_NAMES = 3;
 var OUTCOMES11 = [
@@ -121460,14 +121615,14 @@ var OUTCOMES11 = [
   ["not-finished", "did not finish, so the first failure stands"]
 ];
 function retriedText(runs2) {
-  const retried = runs2.flatMap((run10) => Object.entries(run10.retried ?? {}));
-  if (retried.length === 0) return "";
-  const highest = retried.map(([, r]) => r).reduce((top2, r) => r.load / r.cpus > top2.load / top2.cpus ? r : top2);
+  const retried2 = runs2.flatMap((run10) => Object.entries(run10.retried ?? {}));
+  if (retried2.length === 0) return "";
+  const highest = retried2.map(([, r]) => r).reduce((top2, r) => r.load / r.cpus > top2.load / top2.cpus ? r : top2);
   const outcomes2 = OUTCOMES11.flatMap(([outcome2, said]) => {
-    const paths = retried.filter(([, r]) => r.outcome === outcome2).map(([path]) => path);
+    const paths = retried2.filter(([, r]) => r.outcome === outcome2).map(([path]) => path);
     return paths.length === 0 ? [] : [`${paths.length} ${said} (${listPaths(paths.sort(compare), RETRIED_NAMES)})`];
   });
-  const count5 = retried.length === 1 ? "1 test file" : `${retried.length} test files`;
+  const count5 = retried2.length === 1 ? "1 test file" : `${retried2.length} test files`;
   const load = `${highest.load} on ${highest.cpus} CPUs`;
   return `squeal code: ${count5} failed while the host load was at or over its CPU count (${load}) and ran once more: ${outcomes2.join(", ")}.
 `;
@@ -121543,7 +121698,7 @@ function runsOf(evidence, durationsMs) {
       files6.filter((f) => unfinished2(f) && f.notStarted === true).map((f) => f.path)
     );
     const overBudget = files6.filter((f) => f.overBudget === true).map((f) => f.path);
-    const retried = retriedOf(files6);
+    const retried2 = retriedOf(files6);
     const storedRerun = storedRerunOf(files6);
     return [
       {
@@ -121560,7 +121715,7 @@ function runsOf(evidence, durationsMs) {
         ...runner === "node-test" ? entriesOf7(evidence) : {},
         ...estimate2 === void 0 ? {} : { estimate: withoutRunner(estimate2) },
         ...overBudget.length === 0 ? {} : { overBudget: sorted3(overBudget) },
-        ...retried === null ? {} : { retried },
+        ...retried2 === null ? {} : { retried: retried2 },
         ...storedRerun === null ? {} : { storedRerun },
         durationMs: durationMs2
       }
@@ -121935,8 +122090,8 @@ function evaluate(changed2, evidence, policy, versions2, times, exceptions) {
   };
 }
 function budgetOf(evidence) {
-  const { budgetSeconds: seconds7, timedOut, rerun } = evidence;
-  return { seconds: seconds7, timedOut, ...rerun === void 0 ? {} : { rerun } };
+  const { budgetSeconds: seconds7, timedOut: timedOut2, rerun } = evidence;
+  return { seconds: seconds7, timedOut: timedOut2, ...rerun === void 0 ? {} : { rerun } };
 }
 function scopeReport(scope3) {
   const { narrowed: narrowed2, failures, noTestFilesInScope } = scope3;
@@ -122685,7 +122840,7 @@ function runCommand3(command, options) {
       detached: true,
       stdio: ["ignore", "pipe", "pipe"]
     });
-    let timedOut = false;
+    let timedOut2 = false;
     let error = null;
     let exit2 = null;
     const killGroup2 = () => {
@@ -122709,7 +122864,7 @@ function runCommand3(command, options) {
       stream.on("data", (text4) => options.output(text4));
     }
     const timer = setTimeout(() => {
-      timedOut = true;
+      timedOut2 = true;
       killGroup2();
     }, options.timeoutMs);
     const signals = options.signals ?? PROCESS_SIGNALS;
@@ -122746,7 +122901,7 @@ function runCommand3(command, options) {
         code: exit2?.code ?? null,
         signal: exit2?.signal ?? null,
         error,
-        timedOut,
+        timedOut: timedOut2,
         durationMs: durationMs2,
         ...cancelled2 === null ? {} : { cancelled: cancelled2 }
       };
@@ -122944,7 +123099,7 @@ async function runLanes2(runs2, context2) {
   const prepares = [];
   const toRun2 = [];
   const storedRuns = [];
-  let timedOut = false;
+  let timedOut2 = false;
   for (const planned of runs2) {
     const { runner } = planned.pick;
     const { chosen, evidence: notRun } = await stoppedEarly(runner, planned, context2.children);
@@ -122952,7 +123107,7 @@ async function runLanes2(runs2, context2) {
     if (chosen.length === 0) continue;
     const before5 = await preparedBefore(runner, chosen, context2);
     prepares.push(...before5.prepares);
-    timedOut ||= before5.budgetEnded;
+    timedOut2 ||= before5.budgetEnded;
     testFiles3.push(
       ...chosen.flatMap((ref3) => before5.known.get(ref3) ?? context2.known.get(ref3) ?? [])
     );
@@ -122981,26 +123136,26 @@ async function runLanes2(runs2, context2) {
         at2 += overloaded.files.length;
         testFiles3.push(...afterRetry(run10.files, run10.ran, overloaded, own2));
       }
-      timedOut ||= run10.report === null || run10.report.end === "timed-out";
+      timedOut2 ||= run10.report === null || run10.report.end === "timed-out";
     }
     const index = toRun2[i3]?.planned.index ?? i3;
     ended2.push(...joinedLogs(chunks2, join122(context2.temp, "runs", `${index}`)));
     if (rerun === null || rerun.report === null) return;
     ended2.push(rerun);
-    timedOut ||= rerun.report.end === "timed-out";
+    timedOut2 ||= rerun.report.end === "timed-out";
   });
   const again3 = await Promise.all(
     storedRuns.map((r) => runOne(r.planned, r.files, context2, STORED))
   );
   for (const run10 of again3.filter((r) => r.report !== null)) {
     ended2.push(run10);
-    timedOut ||= run10.report?.end === "timed-out";
+    timedOut2 ||= run10.report?.end === "timed-out";
   }
   return {
     testFiles: afterStoredRerun(testFiles3, context2.known, again3),
     prepares,
     ended: ended2,
-    timedOut
+    timedOut: timedOut2
   };
 }
 var RERUN = "-rerun";
@@ -123560,11 +123715,11 @@ async function collectEvidence(cwd, changed2, options) {
     const mapping = { format: format2, blobs, provider, children, note };
     const context2 = { root, deadline, note, options, children, temp, known: known4, mapping, progress: progress2 };
     const lanes = await runLanes2(runs2, { ...context2, tierSize }).finally(() => progress2.close());
-    const { testFiles: testFiles3, prepares, timedOut } = lanes;
+    const { testFiles: testFiles3, prepares, timedOut: timedOut2 } = lanes;
     const logs = await keptLogs(options.keepLog, lanes.ended);
     return {
       testFiles: [...testFiles3].sort(byRunnerAndPath),
-      timedOut,
+      timedOut: timedOut2,
       budgetSeconds: options.budgetSeconds,
       ...scoped2(
         await leftOutFiles(picked),
@@ -127007,8 +127162,8 @@ Usage: ${CODE_GATE_USAGE}
 function afterVerdict(runs2, retention, io, rerunStored) {
   const refused = refusedText(runs2);
   if (refused !== "") io.stderr(refused);
-  const retried = retriedText(runs2);
-  if (retried !== "") io.stderr(retried);
+  const retried2 = retriedText(runs2);
+  if (retried2 !== "") io.stderr(retried2);
   for (const line of [storedRerunText(runs2), storedFailuresText(runs2, rerunStored)]) {
     if (line !== "") io.stderr(line);
   }
@@ -130192,9 +130347,9 @@ async function installCheckout(tree, options) {
       stdio: ["ignore", "pipe", "pipe"]
     });
     if (child.pid !== void 0) options.started?.(child.pid);
-    let timedOut = false;
+    let timedOut2 = false;
     const timer = setTimeout(() => {
-      timedOut = true;
+      timedOut2 = true;
       if (child.pid !== void 0) void stopGroup(child.pid).catch(() => {
       });
     }, options.timeoutMs);
@@ -130206,11 +130361,11 @@ async function installCheckout(tree, options) {
     });
     child.on("close", (code, signal4) => {
       clearTimeout(timer);
-      if (code === 0 && !timedOut) {
+      if (code === 0 && !timedOut2) {
         resolve62({ ok: true, command, ms: ms2() });
         return;
       }
-      const reason3 = timedOut ? `timed out after ${options.timeoutMs} ms` : code !== null ? `exit ${code}` : `signal ${signal4}`;
+      const reason3 = timedOut2 ? `timed out after ${options.timeoutMs} ms` : code !== null ? `exit ${code}` : `signal ${signal4}`;
       resolve62({ ok: false, command, ms: ms2(), reason: reason3, log });
     });
   });
@@ -135269,6 +135424,10 @@ function firstLine5(error) {
 // src/core/lint/provider/thread.ts
 var ThreadFailure = class extends Error {
 };
+var ThreadTimeout = class extends ThreadFailure {
+  /** The mark the pass reads (`session.ts`): a load or call that may finish when tried again. */
+  timedOut = true;
+};
 var CallError = class extends Error {
 };
 var LintThread = class {
@@ -135320,10 +135479,15 @@ var LintThread = class {
   }
   /** D9's reason names a build the start budget guarded. */
   guard(ms2, building) {
-    return setTimeout(() => {
-      this.fail(`timed out after ${ms2 / 1e3} s${building ? ` building ${building}` : ""}`);
-      void this.worker.terminate();
+    const timer = setTimeout(() => {
+      setImmediate(() => {
+        if (this.pending?.timer !== timer) return;
+        const reason3 = `timed out after ${ms2 / 1e3} s${building ? ` building ${building}` : ""}`;
+        this.fail(reason3, true);
+        void this.worker.terminate();
+      });
     }, ms2);
+    return timer;
   }
   heard(message4) {
     const pending = this.pending;
@@ -135341,7 +135505,7 @@ var LintThread = class {
     if (message4.type === "done") pending.resolve(message4.answer);
     else pending.reject(new CallError(message4.message));
   }
-  fail(reason3) {
+  fail(reason3, timedOut2 = false) {
     if (this.failed !== null) return;
     this.failed = reason3;
     const pending = this.pending;
@@ -135351,7 +135515,7 @@ var LintThread = class {
       return;
     }
     clearTimeout(pending.timer);
-    pending.reject(new ThreadFailure(reason3));
+    pending.reject(timedOut2 ? new ThreadTimeout(reason3) : new ThreadFailure(reason3));
   }
 };
 
@@ -135429,7 +135593,8 @@ var EslintProvider = class {
   }
   inputs(paths) {
     return this.serial(async () => {
-      const answer4 = await this.call({ type: "inputs", paths }).catch((error) => {
+      const ask2 = () => this.call({ type: "inputs", paths });
+      const answer4 = await ask2().catch((error) => error instanceof ThreadTimeout ? ask2() : Promise.reject(error)).catch((error) => {
         throw this.off === null ? error : new Error(this.off);
       });
       if ("off" in answer4) throw new Error(answer4.off);
@@ -135445,7 +135610,8 @@ var EslintProvider = class {
       } catch (error) {
         if (this.off !== null) return { off: this.off };
         const reason3 = error instanceof Error ? error.message : String(error);
-        const results4 = new Map(files6.map((f) => [f.path, { unknown: reason3 }]));
+        const unknown3 = error instanceof ThreadTimeout ? { unknown: reason3, timedOut: true } : { unknown: reason3 };
+        const results4 = new Map(files6.map((f) => [f.path, unknown3]));
         return { ...this.environment(), results: results4 };
       }
       if ("off" in answer4) return answer4;
@@ -135475,7 +135641,10 @@ var EslintProvider = class {
     this.walked = merged4(this.walked, delta.walked);
     this.lookups = merged4(this.lookups, delta.lookups);
   }
-  /** A call on a live thread, D3's guard per step; a failure is counted, then thrown on. */
+  /**
+   * A call on a live thread, D3's guard per step; a failure is counted, then
+   * thrown on. A timeout is thrown as one (row 017-41), from `start` too.
+   */
   async call(message4) {
     const started2 = await this.start();
     if ("off" in started2) return started2;
@@ -135484,10 +135653,15 @@ var EslintProvider = class {
       return answer4.type === "off" ? await this.refused(answer4.reason) : answer4;
     } catch (error) {
       if (error instanceof ThreadFailure) this.failed(error);
+      if (error instanceof ThreadTimeout) throw error;
       throw error instanceof CallError || error instanceof ThreadFailure ? new Error(error.message) : error;
     }
   }
-  /** The live thread, or a new one opened and refreshed; `off` when off or refused. */
+  /**
+   * The live thread, or a new one opened and refreshed; `off` when off or
+   * refused. A start that times out throws (row 017-41): its caller's files
+   * wait for a retry, and a config that hangs on load never loops here.
+   */
   async start() {
     for (; ; ) {
       if (this.off !== null) return { off: this.off };
@@ -135521,6 +135695,7 @@ var EslintProvider = class {
         return { thread, declaration: answer4.declaration, started: true };
       } catch (error) {
         const off = this.failed(error);
+        if (error instanceof ThreadTimeout) throw error;
         if (off !== null) return off;
       }
     }
@@ -135531,11 +135706,15 @@ var EslintProvider = class {
     this.off = reason3;
     return { off: reason3 };
   }
-  /** Counts a thread failure; the provider's `off` once it is the third in 10 minutes. */
+  /**
+   * Counts a thread failure; the provider's `off` once it is the third in 10
+   * minutes. A timeout ends the thread and is not counted (row 017-41).
+   */
   failed(error) {
     if (!(error instanceof ThreadFailure)) throw error;
     this.thread = null;
     this.declaration = null;
+    if (error instanceof ThreadTimeout) return null;
     const at2 = this.now();
     this.failures = [...this.failures.filter((t) => at2 - t < WINDOW_MS), at2];
     if (this.failures.length < FAILURES) return null;
@@ -135776,16 +135955,21 @@ function runInGroup(command, args2, options) {
     const stderr = [];
     child.stdout?.on("data", (chunk) => stdout.push(chunk));
     child.stderr?.on("data", (chunk) => stderr.push(chunk));
-    let timedOut = false;
+    let timedOut2 = false;
+    let settled3 = false;
     let error = null;
     const timer = setTimeout(() => {
-      timedOut = true;
-      killGroup(pid);
+      setImmediate(() => {
+        if (settled3) return;
+        timedOut2 = child.exitCode === null && child.signalCode === null;
+        killGroup(pid);
+      });
     }, options.guardMs);
     const abort2 = () => killGroup(pid);
     options.signal?.addEventListener("abort", abort2, { once: true });
     if (options.signal?.aborted === true) abort2();
     const settle4 = (code, signal4) => {
+      settled3 = true;
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", abort2);
       killGroup(pid);
@@ -135794,7 +135978,7 @@ function runInGroup(command, args2, options) {
         signal: signal4,
         stdout: Buffer.concat(stdout).toString("utf8"),
         stderr: Buffer.concat(stderr).toString("utf8"),
-        timedOut,
+        timedOut: timedOut2,
         error
       });
     };
@@ -135837,7 +136021,7 @@ async function debugFiles(ctx, paths, maxBytes = DEBUG_BYTES) {
   let loaded = true;
   for (const chunk of chunkDebugPaths(paths, maxBytes)) {
     const run10 = await runOxlint(ctx, ["--debug", "files", "--threads", "1", "--", ...chunk]);
-    if (run10.failure !== null) return { failure: run10.failure };
+    if (run10.failure !== null) return { failure: run10.failure, timedOut: run10.process.timedOut };
     loaded &&= run10.process.code === 0;
     const listed16 = run10.process.code === 0 ? run10.process.stdout.split("\n") : chunk;
     for (const line of listed16) if (line.trim() !== "") linted.add(line.trim());
@@ -135921,6 +136105,9 @@ function blobsNow(root, paths, format2) {
 }
 function resultsOf(run10, texts2) {
   const reason3 = run10.unknown ?? (run10.report === null ? configReason(run10.text) : null);
+  if (run10.process.timedOut && reason3 !== null) {
+    return new Map([...texts2.keys()].map((p) => [p, { unknown: reason3, timedOut: true }]));
+  }
   if (reason3 !== null || run10.report === null) {
     return new Map(
       [...texts2.keys()].map((p) => [p, { unknown: reason3 ?? "oxlint printed no report" }])
@@ -135998,7 +136185,7 @@ async function printConfig(ctx, failed7, key3, hit) {
     return { printed: hit.config.printed, held: new Map(hit.config.held), entry: hit };
   }
   const run10 = await runOxlint({ ...ctx, observe: true }, ["--print-config", "--threads", "1"]);
-  if (run10.failure !== null) {
+  if (run10.failure !== null && !run10.process.timedOut) {
     const off = failed7(run10.failure);
     if (off !== null) return { off, reason: off.off };
   }
@@ -136379,7 +136566,9 @@ var Provider = class {
       if (files6.length === 0) return this.report(/* @__PURE__ */ new Map(), /* @__PURE__ */ new Map());
       const args2 = ["--format", "json", "--threads", "1", "--", ...texts2.keys()];
       const run10 = await runOxlint(ready2.ctx, args2);
-      if (run10.failure !== null && this.failed(run10.failure) !== null) return { off: this.off ?? "" };
+      if (run10.failure !== null && !run10.process.timedOut && this.failed(run10.failure) !== null) {
+        return { off: this.off ?? "" };
+      }
       const results3 = resultsOf(run10, texts2);
       const counted4 = await this.counted(ready2.ctx, run10, results3);
       if (counted4 !== null) return counted4;
@@ -136408,10 +136597,14 @@ var Provider = class {
   async ignoredNow(ctx, results3) {
     const debug = await debugFiles(ctx, [...results3.keys()]);
     const failure2 = "failure" in debug ? debug.failure : null;
-    if (failure2 !== null && this.failed(failure2) !== null) return { off: this.off ?? failure2 };
+    const timedOut2 = "failure" in debug && debug.timedOut;
+    if (failure2 !== null && !timedOut2 && this.failed(failure2) !== null) {
+      return { off: this.off ?? failure2 };
+    }
     const linted = "failure" in debug ? /* @__PURE__ */ new Set() : debug.linted;
     for (const path of results3.keys()) {
-      if (failure2 !== null) results3.set(path, { unknown: failure2 });
+      if (failure2 !== null)
+        results3.set(path, timedOut2 ? { unknown: failure2, timedOut: timedOut2 } : { unknown: failure2 });
       else if (!linted.has(path)) results3.set(path, { unknown: "oxlint does not lint it now" });
     }
     if (!("failure" in debug) && debug.loaded) {
@@ -136481,7 +136674,8 @@ var Provider = class {
   /**
    * Whether oxlint lints each of `paths`: the memo's answer, `--debug files`
    * for the rest (spec 026 D3). A failure is counted: `inputs` rejects with
-   * its reason (D9). Review 0.1.616 B3: once this config read has classified
+   * its reason (D9). A timeout is not counted and runs once more (row
+   * 017-41); a second rejects. Review 0.1.616 B3: once this config read has classified
    * a path, a new file with a linted extension is taken as linted unasked;
    * `lint` classifies it from the report's count, with `--debug files` only
    * when oxlint lints fewer files than named.
@@ -136496,8 +136690,13 @@ var Provider = class {
       return false;
     });
     if (asked.length === 0) return answers2;
-    const debug = await debugFiles(ctx, asked);
-    if ("failure" in debug) throw new Error(this.failed(debug.failure)?.off ?? debug.failure);
+    const first2 = await debugFiles(ctx, asked);
+    const debug = "failure" in first2 && first2.timedOut ? await debugFiles(ctx, asked) : first2;
+    if ("failure" in debug) {
+      throw new Error(
+        debug.timedOut ? debug.failure : this.failed(debug.failure)?.off ?? debug.failure
+      );
+    }
     for (const path of asked) answers2.set(path, debug.linted.has(path));
     if (debug.loaded) await this.memo?.remember(asked, debug.linted);
     return answers2;
@@ -137185,7 +137384,7 @@ Added where the store had none: ${lists.join(", ")}.`;
 async function importHere(store, bundle, root, worktreeId, options) {
   const blobs = await exportCommitBlobs(root, bundle.header.commit);
   const rekeying = rekeyingHere(store, worktreeId, blobs, readPolicy(root).inputs);
-  const retried = retriedSlice(options.boundMs);
+  const retried2 = retriedSlice(options.boundMs);
   let sliceFrom = Date.now();
   try {
     const counts = await importSliced(store, bundle, {
@@ -137193,7 +137392,7 @@ async function importHere(store, bundle, root, worktreeId, options) {
       rekeying,
       run: (slice) => {
         sliceFrom = Date.now();
-        return retried(slice);
+        return retried2(slice);
       }
     });
     return { counts, commitHere: blobs !== null };
