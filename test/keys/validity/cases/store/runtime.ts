@@ -63,7 +63,7 @@ export const RUNTIME_STORES: readonly Case[] = [
   {
     kind: "store",
     name: "a runtime identity that does not parse still moves",
-    why: "row 026-110: an unreadable identity names no runtime file, and the move still re-runs the file",
+    why: "row 026-110: the start identity does not parse, the end identity names .runtime/port.json; the unreadable start cannot certify the result, so the decision still moves",
     input: {
       completed: [A],
       files: [{ path: A, runtimePolicy: "not an identity", currentRuntimePolicy: contract }],
