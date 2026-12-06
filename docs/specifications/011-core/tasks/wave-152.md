@@ -36,3 +36,17 @@ One worker in the coordinator's worktree (one shared slot), W1 first. Test first
 **Owns:** the files above and their tests. Leave `docs/board/`, `spec.md` and `status.md` to the coordinator. No `pnpm run build`. **Done when:** both tests fail before and pass after; lint and typecheck clean; `squeal status --wait 60000 <changed paths>` read and reported; `test/harness/work-per-call.test.ts` if a hook path gains store calls. Final message: the commits, decisions the spec did not settle, any type change.
 
 Use /worker.
+
+## R1: repair after review FAIL (`reviews/wave-152.md`, candidate `8f1d8f12dd`)
+
+One worker in the coordinator's worktree, on `cez/6123f1d3` (the review commit `ea3df590a3` on top). Read the review in full first: B1, B2 and S1 carry their reproduction recipes; turn each into a repository test that fails before the fix. Separate commits for B1, B2 and S1.
+
+**B1 (proven).** `Ledger.keepPredecessorRows` writes the predecessor's whole row, key included, so a stored result at that key reads `current` while the dormant daemon has keyed nothing (status `knownFailureCounts.current` 1 after an offline source edit). Keep the obligation (which files were queued, and what the handover needs across two or more unwoken starts) without a key this start did not compute: a kept file reads stale or unknown with its pending mark, never current. Lead: write the kept row with a null key and `pending: "queued"`, and check what `handover`/`storeOwesAtStart` (`runner-wake-open.ts` ~166, D14.3) need from the old key; if the handover truly needs it across restarts, keep it outside the row that validity reads. No store schema change without asking me first. Test both an old pass and an old failure, a second unwoken restart and an edit while dormant, asserting the snapshot and header, not only rows.
+
+**B2 (proven).** `baseline` starts `reach.direct` empty and `handover` returns group membership only, so a handed-over catch-up (and a large revision handled at baseline) queues direct readers as transitive. Supply the edited/direct classes from the runner's graph and the observed direct marks before `priorityOf`, for owed work only: classifying must not queue unowed lookup-only misses. Seams: `bootstrap.ts` (~254, 274, 322 `reachOf`), `handover.ts`. Test the review's stopped-predecessor interleaving (six 5 s direct, six 100 ms transitive: direct first).
+
+**S1.** `dormant-remote.test.ts` runs `RUN_MISSING` through `groupPolicy`: make the W1 case lookup-only with an unowed file whose source changes too, asserting only the owed file runs.
+
+Unchanged: the combined edited/direct class, failing first, unknown durations last, the four-tier turn, the quiet wait, 011-22 done-when 7, source-path waits. Owns `src/core/scheduler/{ledger,bootstrap,handover,runner-wake-open}.ts` and tests under `test/scheduler/`; ask before touching others. No board, spec or status edits; no `pnpm run build`. Done when: the new tests fail before and pass after, the review's passing probes still hold, lint and typecheck clean, `squeal status --wait 60000 <changed paths>` reported, and the touched tests also on Node 22.19.
+
+Use /worker.
