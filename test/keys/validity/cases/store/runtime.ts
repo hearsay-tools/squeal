@@ -7,6 +7,13 @@ const missingAtPick = JSON.stringify([
   [".runtime/port.json"],
   { missing: [".runtime/port.json"] },
 ]);
+/** Row 026-111: a run's runtime policy (`RuntimeFiles.runPolicy`) with a createdByRun file. */
+const created = (unmade: boolean) =>
+  JSON.stringify([
+    "squeal-runtime-files/1",
+    [".runtime/port.json"],
+    { createdByRun: [".runtime/port.json"], ...(unmade ? { unmade: [".runtime/port.json"] } : {}) },
+  ]);
 export const RUNTIME_STORES: readonly Case[] = [
   {
     kind: "store",
@@ -67,6 +74,59 @@ export const RUNTIME_STORES: readonly Case[] = [
     input: {
       completed: [A],
       files: [{ path: A, runtimePolicy: "not an identity", currentRuntimePolicy: contract }],
+    },
+  },
+  {
+    kind: "store",
+    name: "a createdByRun runtime file missing at pick is created during the run",
+    why: "row 026-111: the run made the file it keys as present; it stores in one pass",
+    input: {
+      completed: [A],
+      files: [{ path: A, runtimePolicy: created(true), currentRuntimePolicy: created(false) }],
+    },
+  },
+  {
+    kind: "store",
+    name: "a createdByRun runtime file is not made when the run ends",
+    why: "row 026-111: no key holds what the run read; nothing is stored and the file is unknown",
+    input: {
+      completed: [A],
+      files: [{ path: A, runtimePolicy: created(false), currentRuntimePolicy: created(true) }],
+    },
+  },
+  {
+    kind: "store",
+    name: "a createdByRun runtime file is not made when the run ends, its reads judged",
+    why: "row 026-111: squeal code's decision names the runtime file it did not keep for",
+    input: {
+      completed: [A],
+      files: [
+        {
+          path: A,
+          runtimePolicy: created(false),
+          currentRuntimePolicy: created(true),
+          growth: { growth: ["src/read.ts"] },
+        },
+      ],
+      reads: { changed: [], touched: [] },
+    },
+  },
+  {
+    kind: "store",
+    name: "a run that loaded environment files, its reads judged, its runtime policy held",
+    why: "row 026-111: an environment decision is the environment's when the runtime policy held",
+    input: {
+      completed: [A],
+      environment: [A],
+      files: [
+        {
+          path: A,
+          runtimePolicy: created(false),
+          currentRuntimePolicy: created(false),
+          growth: { growth: ["src/read.ts"] },
+        },
+      ],
+      reads: { changed: [], touched: [] },
     },
   },
 ];

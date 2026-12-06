@@ -50,10 +50,13 @@ export async function storeReads(
     utimesSync(join(root, path), later, later);
   }
   const context = { keys: { cache }, hasher: createFsHasher(root, "sha1") };
-  const observed = await observedMoves(
+  const { growth, environment } = observationsOf(input);
+  const moved = await observedMoves(
     context as unknown as Pick<SchedulerContext, "keys" | "hasher">,
-    new Map(observationsOf(input).growth),
+    new Map(growth),
   );
+  // Row 026-111: the environment files the case's runs loaded, as the store harness reads them.
+  const observed = environment === undefined ? moved : { ...moved, environment };
   const files = entriesOf(input);
   const ran = files.map((f) => ({
     ...f,
@@ -81,6 +84,8 @@ export async function storeReads(
     new Set(),
     outcome.requeue,
     observed,
+    // Row 026-111: each file's runtime policy at the run's end, as the store harness reads it.
+    (ref) => input.files.find((f) => f.path === ref.path)?.currentRuntimePolicy ?? "",
   );
   const decided = ran.map(({ f, keys, entry }) => {
     const { decision, reason } = decisionOf(entry, end, outcome, true);
