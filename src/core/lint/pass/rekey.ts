@@ -292,37 +292,6 @@ function failKeying(ctx: RekeyContext, plan: Plan, error: unknown): void {
   ctx.recorded();
 }
 
-/**
- * Row 017-41: the provider's load timed out twice in a row (D3's start
- * budget; the human, 2026-12-06: "Retry once, never turn off"). Every file
- * of the tool reads `unknown` with why, told as a failed keying is (D9, one
- * line per pass), and the cursor keeps no environment: the keying after the
- * load comes back keys every file again, so none stays `unknown`.
- */
-export function failLoad(
-  ctx: Pick<RekeyContext, "worktreeId" | "tool" | "store" | "now" | "recorded">,
-  latest: RevisionNumber,
-  reason: string,
-): void {
-  const { worktreeId, tool, store } = ctx;
-  const scope = lintScope(worktreeId, tool);
-  const at: JudgeAt = { worktreeId, tool, revision: latest, now: ctx.now() };
-  const unknown = store.states
-    .list(worktreeId, { tool })
-    .filter((s) => s.outcome !== "unknown" || s.reason !== reason)
-    .map((s) => unknownState(s, s.check.path, at, reason));
-  const cursor = readCursor(store.meta, scope);
-  store.transaction(() => {
-    store.states.upsertMany(unknown);
-    writeReason(store.meta, failedKey(scope), reason);
-    countOne(store.meta, failuresKey(scope));
-    if (cursor !== null && cursor.environment !== "") {
-      writeCursor(store.meta, scope, { ...cursor, environment: "" });
-    }
-  });
-  ctx.recorded();
-}
-
 /** The writes of one keying, made in one transaction with its cursor. */
 class Writes {
   readonly states: LintKnownState[] = [];

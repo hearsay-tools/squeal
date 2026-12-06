@@ -6,7 +6,9 @@ import type { LintStore } from "../store/types.js";
 import { type MomentHold, momentHold } from "./commit-entry.js";
 import { Keyer } from "./keyer.js";
 import { holdsBlob, type KeyInputs } from "./keys.js";
+import { failLoad, type LoadContext, waitLoad } from "./load.js";
 import { lintParts, type PartsEnd } from "./parts.js";
+import type { LintOff } from "./provider.js";
 import {
   type LintCursor,
   lintScope,
@@ -15,8 +17,8 @@ import {
   readProgram,
   writeOff,
 } from "./records.js";
-import { failLoad, type Rekeyed, rekey } from "./rekey.js";
-import type { Listing, ProviderSession } from "./session.js";
+import { type Rekeyed, rekey } from "./rekey.js";
+import type { Hung, Listing, ProviderSession, Reloading } from "./session.js";
 import type { LintPassOptions, LintPassReport, LintSource, LintSourceFile } from "./types.js";
 import type { Unlisted } from "./unlisted.js";
 
@@ -83,12 +85,7 @@ export async function runLintPass(options: LintPassOptions, state: PassState): P
   };
   const ready = await session.ready(changed, since, latest, listing, seedOf(store, scope, cursor));
   writeOff(store.meta, scope, "off" in ready ? ready.off : null, tool);
-  if ("off" in ready) return { wakeAt: null, grew: false };
-  // Row 017-41: a load that timed out twice in a row; a config or package change tries again.
-  if ("hung" in ready) {
-    failLoad({ worktreeId, ...state }, latest, ready.hung);
-    return { wakeAt: null, grew: false };
-  }
+  if (keysNothing(ready)) return unready({ worktreeId, ...state }, ready, latest, changed(since));
   for (const path of ready.feed) state.feed.add(path);
   if ("moving" in ready) return { wakeAt: now() + MOVING_RECHECK_MS, grew: false };
   const basis = {
@@ -133,6 +130,32 @@ export async function runLintPass(options: LintPassOptions, state: PassState): P
     options.onPass?.(reportOf(latest, keyed, parts));
   }
   return { wakeAt: wakeOf(parts, hold, now()), grew: parts.grew };
+}
+
+/** The provider is off (D9), or its load timed out (row 017-41): the pass keys nothing. */
+const keysNothing = (ready: Awaited<ReturnType<ProviderSession["ready"]>>): ready is Unready =>
+  "off" in ready || "reloading" in ready || "hung" in ready;
+
+type Unready = LintOff | Reloading | Hung;
+
+/**
+ * A pass that keys nothing. Off, it waits for a path that may turn it on.
+ * Row 017-41: a load that timed out once leaves the files pending and is
+ * tried again soon; twice in a row, they read unknown and a config or
+ * package change tries again.
+ */
+function unready(
+  ctx: LoadContext,
+  ready: Unready,
+  latest: RevisionNumber,
+  changed: readonly RelativePath[],
+): PassEnd {
+  if ("reloading" in ready) {
+    waitLoad(ctx, latest, changed);
+    return { wakeAt: ctx.now() + MOVING_RECHECK_MS, grew: false };
+  }
+  if ("hung" in ready) failLoad(ctx, latest, ready.hung);
+  return { wakeAt: null, grew: false };
 }
 
 /** Row 017-31: the inputs the cursor's keys hold, which a new provider's closure joins while they stand. */
