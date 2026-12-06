@@ -126,6 +126,22 @@ export async function keptObservations(
   );
 }
 
+/** Blob ids by path; `null`: no file there. */
+export type Blobs = Readonly<Record<string, string | null>>;
+
+/**
+ * Row 026-111 (research `011-core/research/high-fanout-unrun-and-remote-refusal.md`,
+ * O2): the paths of `differ` the remote did not change: its blob after the
+ * run (`proof`) is the one the run started on (`sent`, the `expected` blobs
+ * the host checked before it ran), so only the bytes here moved, a local
+ * edit during the run. The scheduler's supersede and D5 stability checks
+ * decide their files; the proof leaves them. A path `sent` does not hold,
+ * such as an observed one, stays the remote's, as before.
+ */
+export function editedHere(differ: readonly string[], sent: Blobs, proof: Blobs): string[] {
+  return differ.filter((path) => Object.hasOwn(sent, path) && sent[path] === proof[path]);
+}
+
 /** `remaining` split by what taints each file: nothing, an unsyncable path, or syncable paths only. */
 export interface ProofSplit {
   readonly proven: readonly TestFileRef[];
@@ -196,6 +212,17 @@ export function splitProof(
     onlyThere: of((id) => onlyThere.has(id)),
     syncableToo: of((id) => bad.has(id) && retry.has(id)),
   };
+}
+
+/** Row 026-111: the files of `files` one of `paths` taints, as `splitProof` decides; none for no path. */
+export function taintedBy(
+  files: readonly TestFileRef[],
+  inputs: RunInputs,
+  observed: readonly ObservedInputs[] | undefined,
+  paths: readonly string[],
+): readonly TestFileRef[] {
+  if (paths.length === 0) return [];
+  return splitProof(files, inputs, observed, { syncable: paths, unsyncable: [] }).retry;
 }
 
 /** Up to five paths, as each refusal names them. */

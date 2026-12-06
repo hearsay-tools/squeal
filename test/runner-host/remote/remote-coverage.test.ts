@@ -66,7 +66,10 @@ const edit = (): RunOptions => ({
 });
 
 interface Behaviour {
-  /** Changes the file here during each remote run: its proof never holds. */
+  /**
+   * Rewrites the file there during each remote run: its proof never holds. Row 026-111:
+   * an edit here during the run is a local edit, which the proof leaves to the scheduler.
+   */
   readonly tamper?: boolean;
   /** Ends the host during the run: it is lost. */
   readonly lose?: boolean;
@@ -139,8 +142,8 @@ function remoteCoverage(entry: Record<string, unknown>, behaviour: Behaviour = {
         starts.push(start);
         return fake("vitest", async (files, run) => {
           const out: RunReport = { ...REPORT, completedFiles: [...files] };
-          // A new text at each attempt: the run there never ran over the file here.
-          if (behaviour.tamper) writeFileSync(join(real, "src/a.ts"), `${SOURCE}// ${++n}\n`);
+          // A new text there at each attempt: the run there never ran over the file here.
+          if (behaviour.tamper) writeFileSync(join(remoteRoot, "src/a.ts"), `${SOURCE}// ${++n}\n`);
           if (behaviour.lose) {
             served?.channel.kill();
             return out;

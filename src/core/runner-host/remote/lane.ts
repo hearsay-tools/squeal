@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { withheld } from "../../daemon/composite-flights.js";
 import { merge } from "../../daemon/composite-runner.js";
 import { coreEnvironmentInputs } from "../../keys/environment.js";
 import { testFileId } from "../../keys/reverse-index.js";
@@ -29,7 +30,9 @@ import { memoCommandRoute } from "./lane-commands.js";
 import { compareRemoteEnvironment } from "./lane-compare.js";
 import { type Planning, remotePlanning } from "./lane-planning.js";
 import {
+  type Blobs,
   classify,
+  editedHere,
   ignoredHereStatus,
   ignoredRefusedStatus,
   inputsFor,
@@ -45,6 +48,7 @@ import {
   splitProof,
   stayedReason,
   stayedStatus,
+  taintedBy,
   unsyncableReason,
 } from "./lane-proof.js";
 import { deferredTo, repositoryRoute, withoutFiles } from "./lane-repository.js";
@@ -388,6 +392,8 @@ interface Attempt {
   /** Row 026-38: the unsyncable paths that exist only on the remote. */
   readonly remoteOnly: readonly string[];
   readonly part: ProvenPart | null;
+  /** Row 026-111: the observations the split read, so the retry limit finds what each path taints. */
+  readonly observed?: readonly ObservedInputs[] | undefined;
 }
 
 /** What a tier's attempts kept and refused so far. */
@@ -399,13 +405,23 @@ interface Tally {
   readonly remoteOnly: Set<string>;
   /** Row 026-107: the `testFileId`s of `ignoredFiles` a remote-only path taints. */
   readonly remoteOnlyFiles: Set<string>;
-  /** The syncable paths of the last attempt that differed. */
+  /**
+   * Row 026-111: the syncable paths that differed again on the last
+   * attempt after an earlier one sent them again (`resent`).
+   */
   stayed: readonly string[];
   /**
    * Review 0.1.760 B2: files a syncable path still tainted at the retry
    * limit though a git-ignored one tainted them too; refused as stayed.
    */
   readonly stayedFiles: TestFileRef[];
+  /** Row 026-111: the syncable paths an attempt of the tier sent again. */
+  readonly resent: Set<string>;
+  /**
+   * Row 026-111: files only paths new on the last attempt tainted. Never
+   * blamed on the remote: withheld, so the scheduler queues them again.
+   */
+  readonly deferredFiles: TestFileRef[];
 }
 
 /** `local` with its background runs on the remote `connect` reaches. */
@@ -487,6 +503,11 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   };
   /** D9: a proven remote report's coverage records, until its tier keeps them. */
   const coverageOf = new WeakMap<RunReport, readonly RemoteRecord[]>();
+  /**
+   * Row 026-111: each remote reply's `expected` blobs, the tree here its
+   * run started on, which the host checked before it ran.
+   */
+  const sentOf = new WeakMap<RemoteRunReply, Blobs>();
   /** D13.2: the per-file commands the last ready host's connect looked for; `null` before one. */
   let commandsKnown: CommandsThere | null = null;
   let commandsSaid: string | null = null;
@@ -763,6 +784,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       remoteOnlyFiles: new Set(),
       stayed: [],
       stayedFiles: [],
+      resent: new Set(),
+      deferredFiles: [],
     };
     let remaining = testFiles;
     let counted = 0;
@@ -773,7 +796,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       if (failedToStart(tally, step)) {
         return setupFailed(host, tally, remaining, step, inputs.all.length);
       }
-      const onward = next(tally, remaining, step, counted);
+      const onward = next(tally, remaining, step, counted, inputs);
       remaining = onward.again;
       counted += onward.spent ? 1 : 0;
     } while (remaining.length > 0 && again("differs", counted));
@@ -824,26 +847,40 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
    * B2: at the retry limit (`counted` attempts before this one), a file a
    * syncable path still taints stays refused as a stayed tree, though a
    * git-ignored path taints it too; one a remote-only path taints stays
-   * with that refusal.
+   * with that refusal. Row 026-111: at the limit a tree stays different
+   * only at a path an earlier attempt sent again; a file no such path
+   * taints is withheld (`deferredFiles`), and every differing path goes
+   * with the next run's message, as no attempt of this tier sends it.
    */
   const next = (
     tally: Tally,
     files: readonly TestFileRef[],
-    { ran, split, syncable, remoteOnly }: Attempt,
+    { ran, split, syncable, remoteOnly, observed }: Attempt,
     counted: number,
+    inputs: RunInputs,
   ): { readonly again: readonly TestFileRef[]; readonly spent: boolean } => {
     if (split === null) return { again: [], spent: true };
     const spent = ran || syncable.length > 0 || split.unsyncable.length === 0;
     const limit = !again("differs", counted + (spent ? 1 : 0));
-    const stays = limit ? split.syncableToo.filter((file) => !split.onlyThere.includes(file)) : [];
+    // Before the run, an untainted file has not run yet: it goes again with the retried ones.
+    const retried = ran ? split.retry : files.filter((file) => !split.unsyncable.includes(file));
+    const persisted = limit ? syncable.filter((path) => tally.resent.has(path)) : [];
+    const staying = taintedBy(files, inputs, observed, persisted);
+    const stays = [
+      ...split.syncableToo.filter((f) => !split.onlyThere.includes(f) && staying.includes(f)),
+      ...(limit ? retried.filter((file) => staying.includes(file)) : []),
+    ];
     tally.stayedFiles.push(...stays);
+    if (limit) tally.deferredFiles.push(...retried.filter((file) => !staying.includes(file)));
     tally.ignoredFiles.push(...split.unsyncable.filter((file) => !stays.includes(file)));
     for (const file of split.onlyThere) tally.remoteOnlyFiles.add(testFileId(file));
     for (const path of split.ignored) tally.ignored.add(path);
     for (const path of remoteOnly) tally.remoteOnly.add(path);
     if (syncable.length > 0) {
-      tally.stayed = syncable;
-      options.log(`remote ${target}: tree differs at ${shown(syncable)}; sending again`);
+      if (limit) tally.stayed = persisted;
+      else for (const path of syncable) tally.resent.add(path);
+      const then = limit ? "the next run sends it" : "sending again";
+      options.log(`remote ${target}: tree differs at ${shown(syncable)}; ${then}`);
       queue(syncable.map((path) => ({ path, kind: "change" as const })));
     }
     if (split.unsyncable.length > 0) {
@@ -851,9 +888,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         `remote ${target}: ${unsyncableReason(split.ignored, tally.remoteOnly)}; refused ${split.unsyncable.map((f) => f.path).join(", ")}`,
       );
     }
-    // Before the run, an untainted file has not run yet: it goes again with the retried ones.
-    if (ran) return { again: split.retry, spent };
-    return { again: files.filter((file) => !split.unsyncable.includes(file)), spent };
+    return { again: limit ? [] : retried, spent };
   };
 
   /**
@@ -883,11 +918,17 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     const unsyncable = tally.ignoredFiles.filter((file) => !here.includes(file));
     const local = await ignoredHere(here, run);
     if (cancelOf(run)?.aborted === true) {
-      const left = [...(local === null ? here : []), ...unsyncable, ...stayed];
+      const left = [
+        ...(local === null ? here : []),
+        ...unsyncable,
+        ...stayed,
+        ...tally.deferredFiles,
+      ];
       return cancelledTier(joined, local, left);
     }
     tellSettled(tally, stayed, here, unsyncable);
-    const report = local === null ? (joined?.report ?? null) : withHere(joined, local);
+    const proved = local === null ? (joined?.report ?? null) : withHere(joined, local);
+    const report = withDeferred(proved, tally.deferredFiles);
     const refusedPaths = runsHere ? [...tally.remoteOnly] : [...tally.ignored];
     const reasons = [
       ...(unsyncable.length > 0 ? [unsyncableReason(refusedPaths, tally.remoteOnly)] : []),
@@ -931,6 +972,25 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     }
     const report = local === null ? (joined?.report ?? null) : withHere(joined, local);
     return report === null ? { cancelled: cancelledRun() } : report;
+  };
+
+  /**
+   * Row 026-111: `report` with `deferred` withheld: a path new on the last
+   * attempt tainted them, so the scheduler queues them again, counted as a
+   * discarded run, and the next run sends that path; `report` alone when
+   * none. A tier with no other report withholds them alone.
+   */
+  const withDeferred = (
+    report: RunReport | null,
+    deferred: readonly TestFileRef[],
+  ): RunReport | null => {
+    if (deferred.length === 0) return report;
+    options.log(`remote ${target}: ${deferred.map((f) => f.path).join(", ")} run again later`);
+    if (report === null) return withheld(deferred, 0);
+    const kept = { ...report, withheld: [...(report.withheld ?? []), ...deferred] };
+    const coverage = coverageOf.get(report);
+    if (coverage !== undefined) coverageOf.set(kept, coverage);
+    return kept;
   };
 
   /** Row 026-107: the proven parts and the run here of ignored-input files, as one report. */
@@ -1006,7 +1066,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     if (runnerHostGone(host.adapter)) return { lost: cutShort(host, reply, files) };
     const ran = reply.refused === undefined;
     const { differ, observed } = ran
-      ? await differing(reply, inputsFor(inputs, files))
+      ? await differing(reply, inputsFor(inputs, files), sentOf.get(reply) ?? {})
       : { differ: reply.refused ?? [], observed: undefined };
     // Row 026-28: every file of a remote report ran there; a failure of one names it.
     const raw = { ...stripped(reply), remote: options.remoteLabel?.() ?? target };
@@ -1019,21 +1079,32 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     const unproved = files.filter((file) => !split.proven.includes(file));
     const part =
       ran && split.proven.length > 0 ? provenPart(report, reply.coverage, unproved) : null;
-    return { ran, split, syncable, remoteOnly, part };
+    return { ran, split, syncable, remoteOnly, part, observed };
   };
 
   /**
    * The paths whose blob ids after a run differ from this worktree's, of
    * those the files' keys keep (row 026-38): every `expected` path, and an
    * observed one only when its file's key keeps it (`keptObservations`),
-   * with those observations.
+   * with those observations. Row 026-111: less the paths edited here
+   * during the run (`editedHere`, against `sent`, the tree the run started
+   * on), which the scheduler's supersede and D5 checks decide.
    */
   const differing = async (
     reply: RunReport & RemoteRunReply,
     expected: readonly string[],
+    sent: Blobs,
   ): Promise<{ differ: string[]; observed: readonly ObservedInputs[] | undefined }> => {
-    const after = await blobsHere(Object.keys(reply.proof ?? {}));
-    const raw = Object.keys(after).filter((path) => after[path] !== reply.proof?.[path]);
+    const proof = reply.proof ?? {};
+    const after = await blobsHere(Object.keys(proof));
+    const moved = Object.keys(after).filter((path) => after[path] !== proof[path]);
+    const edited = new Set(editedHere(moved, sent, proof));
+    if (edited.size > 0) {
+      options.log(
+        `remote ${target}: ${shown([...edited])} changed here during the run; the proof leaves it to the scheduler`,
+      );
+    }
+    const raw = moved.filter((path) => !edited.has(path));
     if (raw.length === 0 || reply.observed === undefined) {
       return { differ: raw, observed: reply.observed };
     }
@@ -1119,19 +1190,23 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       // Row 026-30: the Git lease from the grant on, never across the wait for permits.
       const end = await (options.gitLease?.() ?? NO_LEASE);
       const { permits: _permits, ...sent } = run;
+      let started: Blobs = {};
       const reply = await blobsHere(inputs)
-        .then(
-          (expected) =>
-            host.adapter.run(testFiles, {
-              ...sent,
-              workers: grant,
-              expected,
-              admitted: true,
-              admitToken: token,
-            } as RunOptions) as Promise<RunReport & RemoteRunReply>,
-        )
+        .then((expected) => {
+          started = expected;
+          return host.adapter.run(testFiles, {
+            ...sent,
+            workers: grant,
+            expected,
+            admitted: true,
+            admitToken: token,
+          } as RunOptions) as Promise<RunReport & RemoteRunReply>;
+        })
         .finally(end);
-      if (reply.unadmitted !== true) return reply;
+      if (reply.unadmitted !== true) {
+        sentOf.set(reply, started);
+        return reply;
+      }
       if (!again("late", late)) {
         down(`its machine's grant went back before the run came, ${RETRY.late} times`, false, host);
         return { lost: lostReport(testFiles) };
