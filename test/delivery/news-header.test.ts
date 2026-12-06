@@ -137,6 +137,22 @@ describe("a change delivery's header sends the news (task 001-407)", () => {
     );
   });
 
+  // Row 005-162: a count over earlier revisions than the one the prefix names says where it began.
+  it("names the span when the count covers edits before the latest revision (row 005-162)", () => {
+    expect(headerLine(header, { ownEdits: { files: 1454, owed: 1135, unknown: 4 } })).toBe(
+      `${REVISION} 1135 of the 1454 test files your edits affect have not run; 4 with no result (unknown).`,
+    );
+    expect(headerLine(header, { ownEdits: { files: 1454, owed: 1135, since: 0 } })).toBe(
+      `${REVISION} 1135 of the 1454 test files your edits since this session began affect have not run.`,
+    );
+    expect(headerLine(header, { ownEdits: { files: 9, owed: 0, since: 42 } })).toBe(
+      `${REVISION} the 9 test files your edits since revision 42 affect have all run.`,
+    );
+    expect(headerLine(header, { ownEdits: { files: 1, owed: 1, since: 42 } })).toBe(
+      `${REVISION} the 1 test file your edits since revision 42 affect has not run.`,
+    );
+  });
+
   it("gives a consumer with no edit since its count began no count: it ends after the changed paths", () => {
     expect(headerLine(header, {})).toBe("Revision 184 (changed src/auth.ts, src/parse.ts).");
   });

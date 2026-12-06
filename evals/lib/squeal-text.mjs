@@ -354,10 +354,16 @@ const NEWS =
  * once none is owed `…: the 9 test files your edits affect have all run.` The files not run are
  * read as pending; the files that ran with no result (`; 1 with no result (unknown).`, or the
  * caught-up line's count, row 005-97) as unknown. A news header with no count (no edit since its
- * count began) ends after the changed paths and counts nothing, so it gives no counts.
+ * count began) ends after the changed paths and counts nothing, so it gives no counts. From row
+ * 005-162 a count spanning edits before the latest revision says from when (`SPAN`): `your edits
+ * since this session began affect`, `your edits since revision 42 affect`, here and in the
+ * late and caught-up lines.
  */
-const OWN =
-  /^Revision \d+(?: · [^:]*)?(?: \(changed (?:[^)\n]|\)(?!: ))*\))?: (?:(\d+) of )?the (\d+) test files? your edits affect (?:has run|have all run|(?:has|have) (not) run)(?:; (\d+) with no result \(unknown\))?\./m;
+const SPAN = "(?: since (?:this session began|revision \\d+))?";
+const OWN = new RegExp(
+  `^Revision \\d+(?: · [^:]*)?(?: \\(changed (?:[^)\\n]|\\)(?!: ))*\\))?: (?:(\\d+) of )?the (\\d+) test files? your edits${SPAN} affect (?:has run|have all run|(?:has|have) (not) run)(?:; (\\d+) with no result \\(unknown\\))?\\.`,
+  "m",
+);
 
 /**
  * Row 005-97's caught-up line with files that gave no result: `All 9 test files your edits
@@ -375,10 +381,13 @@ const CAUGHT_UNKNOWN =
  * line (task 001-224): `Squeal saw your edit and queued 3 test files;`, or with no test group at
  * `edit` `Squeal saw your edit, which affects 1 test file;`, none of them run.
  */
-const CAUGHT_LINE =
-  /(?:All \d+ test files|The 1 test file) your edits affect (?:have|has) run at revision \d+(?:: \d+ with results, (\d+) with no result \(unknown\))?/;
-const LATE_LINE =
-  /^(?:(\d+) of )?[Tt]he (\d+) test files? your edits affect (?:has|have) not run,/m;
+const CAUGHT_LINE = new RegExp(
+  `(?:All \\d+ test files|The 1 test file) your edits${SPAN} affect (?:have|has) run at revision \\d+(?:: \\d+ with results, (\\d+) with no result \\(unknown\\))?`,
+);
+const LATE_LINE = new RegExp(
+  `^(?:(\\d+) of )?[Tt]he (\\d+) test files? your edits${SPAN} affect (?:has|have) not run,`,
+  "m",
+);
 const SAW_LINE = /^Squeal saw your edit(?: and queued|, which affects) (\d+) test files?;/m;
 
 /** The own count from an edit line that carries it (row 005-141), or `null` with none. */
