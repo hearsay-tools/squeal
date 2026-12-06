@@ -51,3 +51,16 @@ Done when, as tests (guards shortened, the main thread blocked with `Atomics.wai
 3. A timed-out part's files are `pending`, no transition, and reach `pass`/`fail` on the next part without an edit, restart or config refresh; a second timeout at the same key reads `unknown: timed out after 5 s`; an edit (new key) retries again.
 4. Any number of timeouts never turns oxlint or ESLint off; three crashes in 10 minutes still do.
 5. `unknown` never counts as a pass or a keyed success; `squeal status --wait 60000 <changed paths>` current; lint and typecheck clean. Final message: commits, decisions the spec did not settle, any type change.
+
+## W2.5: repair review 0.1.762 B1 and B2
+
+Use /worker. Shape: repair. Claude Opus, high effort. Review `reviews/0.1.762.md` FAIL on `16685ec231` (first round: one coordinator repair, then a narrow re-review).
+
+Read the review's B1, B2 and "Inputs for the repair review"; their reproductions are the tests to write first.
+
+- **B1** (`pass/session.ts` `ready`, `pass/run.ts` early return): the first provider-load timeout marks that tool's affected known checks `pending` (last judged result kept, no transition) before its retry wake, so status, Stop and `keyingLinted` never read the old result as current; recovery without a manual nudge. Fix `test/lint/pass/timeouts.test.ts`'s expectation of old `pass`/`fail`. The second timeout keeps option B: unknown, failed keying, retry on config, package or restart.
+- **B2** (`pass/lint-part.ts`, `pass/records.ts`, `pass/rekey.ts`): drop a `lint-timeouts` entry in the same lifecycle that removes, excludes or resolves (rekey hit) its check; keep entries for live pending retries across interruptions. Tests: timeout during deletion, repeated paths return the record to empty, rekey hit, re-adding a removed path starts fresh.
+
+Owns: `src/core/lint/pass/**`, `test/lint/**`. No guard or crash-accounting change, no provider execution inside the keying transaction. Leave `docs/**`, `plugins/**`, `package.json`; no build, no full suite.
+
+Done when: both reproductions are tests that fail before and pass after; `test/lint` passes; typecheck and lint clean.
