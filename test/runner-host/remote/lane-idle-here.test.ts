@@ -56,6 +56,8 @@ describe("a runner host here that only ran, under remote planning (026 D8.3, row
   it("starts no host at an edit after the close; the next run here does, and the first edit after reports the config changed meanwhile", async () => {
     const f = fakes();
     const s = await setup({ ...REMOTE, here: () => idleRunner(f) });
+    // The remote host lists once, as at a start: until then its invalidations ask for a listing (row 011-493).
+    await s.lane.testFiles();
     fakeClock();
     await s.lane.run([REF], background());
     await vi.advanceTimersByTimeAsync(IDLE);
