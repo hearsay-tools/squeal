@@ -245,8 +245,9 @@ export function createRecoveringRunner(options: RecoveringRunnerOptions): Recove
         }
       }),
     // Spec 026 D8.3 (row 026-109): as a recheck, it holds a live adapter while it runs and never
-    // restarts the idle time (D20.2), starts none and retries no failed or gone one. A closed
-    // adapter's missed paths wait for the first report after the next call started one (D20.3).
+    // restarts the idle time (D20.2). It starts none: a failed creation is retried by the next
+    // call. A closed adapter's missed paths wait for the first report after the next call started
+    // one (D20.3).
     invalidateIfLive: (paths: readonly InvalidatedPath[]) =>
       around(async (): Promise<InvalidateResult> => {
         if (closed) return { recreatedProjects: [] };
@@ -257,6 +258,9 @@ export function createRecoveringRunner(options: RecoveringRunnerOptions): Recove
           const current = live();
           if (current === null) {
             if (parked !== null) missed.add(paths);
+            // A failed creation is tried again by the next call, as after an `invalidate`'s batch,
+            // though not here: this call starts none.
+            if (error !== null) retry = true;
             return { recreatedProjects: [] };
           }
           if (replaced) {

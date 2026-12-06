@@ -12,7 +12,7 @@ import { CONFIG, edit, fakes, gate, IDLE, idleRunner } from "./quiet-invalidate-
  * closed one stays closed, and the paths it missed are kept for the first
  * report after the next call starts an adapter (021 D20.3: a config file
  * changed while closed still recreates its project). A gone or failed
- * adapter is not retried by it. `invalidate` is unchanged.
+ * adapter is not started by it; the next call retries a failed one. `invalidate` is unchanged.
  */
 
 const ref = { project: "unit", path: "a.test.ts" };
@@ -132,6 +132,30 @@ describe("invalidateIfLive and a failed or gone adapter (021 D7)", () => {
     expect(await adapter.open()).toBe(false);
     expect(await adapter.invalidateIfLive(config)).toEqual({ recreatedProjects: [] });
     expect(attempts).toBe(1);
+  });
+
+  it("lets the next call retry a failed creation, as an invalidate's batch would", async () => {
+    let attempts = 0;
+    const f = fakes();
+    const adapter = createRecoveringRunner({
+      name: "vitest",
+      adapterVersion: "1",
+      traits: NO_TRAITS,
+      create: async () => {
+        attempts++;
+        if (attempts === 1) throw new Error("broken config");
+        return f.create();
+      },
+      onFailure: () => {},
+      idleMs: () => IDLE,
+    });
+    expect(await adapter.open()).toBe(false);
+    await expect(run(adapter)).rejects.toThrow("broken config");
+    expect(attempts).toBe(1);
+    await adapter.invalidateIfLive(config);
+    expect(attempts).toBe(1);
+    expect((await run(adapter)).end).toBe("completed");
+    expect(attempts).toBe(2);
   });
 
   it("does not replace a gone adapter; after a call replaced it, every project is recreated", async () => {

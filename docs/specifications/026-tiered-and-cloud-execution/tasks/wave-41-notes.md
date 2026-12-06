@@ -38,3 +38,7 @@ After the fix: all 15 pass on Node 26.13.0 and 22.19.0.
 
 - The idle clock, parked state and the missed paths all live in the closure of `createRecoveringRunner`; `runner-idle.ts` holds the pure parts (`IdleClock`, `reopened`, `driftedProjects`, `MissedPaths`). `runner.ts` is 418 lines; a split along that line would move `invalidate`/`invalidateIfLive`/`recheck` into one batch module.
 - `test/daemon/quiet-invalidate-fixture.ts` gives recovering runners over fake adapters with a hold on `create`, usable for lane-level idle tests through `lane-fixture.ts`'s `here` option.
+
+## Coordinator fix at collection (d725e02b, 2026-12-06)
+
+`invalidateIfLive` on a runner whose creation failed returned nothing and left `retry` unset, so the next run here threw the old creation error until `run --all`, where each `invalidate` batch used to try again. It now sets `retry` (still starting nothing itself), and the next call tries the creation again. Test: `runner-quiet-invalidate.test.ts` "lets the next call retry a failed creation", which fails without the line.

@@ -731,7 +731,7 @@ export interface RunnerAdapter {
    * `invalidate` for a runner whose host here a remote lane started only
    * for runs here. A live adapter hears `paths`, but the call neither holds
    * it up (spec 021 D20.2: it does not restart the idle time) nor starts
-   * one, and a failed or gone adapter is not retried. Paths an adapter
+   * one; a failed creation is retried by the next call. Paths an adapter
    * closed when idle missed are reported at the first invalidation after
    * the next call started one (021 D20.3). Absent: the runner closes no
    * host when idle, and `invalidate` stands in for it.
