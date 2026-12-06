@@ -178,9 +178,11 @@ export class Ledger {
   readonly #dirty = new Set<string>();
   /**
    * Row 011-491 (011 C4, task 011-33): rows a predecessor left `queued` or
-   * `running`, by `testFileId`, written as it left them (`running` as
-   * `queued`: no claim, 001-205) while no baseline has handed them over,
-   * so a start that keys nothing still owes them (`keepPredecessorRows`).
+   * `running`, by `testFileId`, written `queued` (no claim, 001-205) at
+   * the predecessor's revision while no baseline has handed them over, so
+   * a start that keys nothing still owes them (`keepPredecessorRows`). The
+   * key written is the file's own, never the predecessor's: a result at a
+   * key this start did not compute is never current (review wave-152 B1).
    */
   readonly #predecessorRows = new Map<string, TestFileKeyRecord>();
   readonly #removed: TestFileRef[] = [];
@@ -302,14 +304,17 @@ export class Ledger {
   }
 
   /**
-   * Row 011-491: keeps each of `rows` a predecessor left pending as its
-   * commits' row, through any number of starts that key nothing, until
-   * `releasePredecessorRows`.
+   * Row 011-491: keeps each of `rows` a predecessor left pending, its
+   * revision and its pending mark, as its commits' row, through any number
+   * of starts that key nothing, until `releasePredecessorRows`. Its key is
+   * dropped (review wave-152 B1): the handover reads the pending mark and
+   * the revision, and a key only this start's keying gives.
    */
   keepPredecessorRows(rows: readonly TestFileKeyRecord[]): void {
     for (const row of rows) {
       if (row.pending === null) continue;
-      this.#predecessorRows.set(testFileId(row.testFile), { ...row, pending: "queued" });
+      const kept = { ...row, key: null, pending: "queued" } as const;
+      this.#predecessorRows.set(testFileId(row.testFile), kept);
     }
   }
 
@@ -807,7 +812,9 @@ export class Ledger {
       if (!file) continue;
       const kept = this.#predecessorRows.get(id);
       if (kept !== undefined) {
-        rows.push(kept);
+        // Review wave-152 B1: the key this start computed, if any (a dormant listing's), never the
+        // predecessor's, so its old result reads pending, not current.
+        rows.push({ ...kept, key: file.key });
         continue;
       }
       // An unkeyed file keeps its row with a null key: status counts it as unknown (B1).
