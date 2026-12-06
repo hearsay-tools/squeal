@@ -193,6 +193,31 @@ Repair wave 40.5, worker on the candidate branch. Reproductions ran with `src/` 
 3. **A lane's reconnect on its own backoff, with no request in flight, is not recorded.** The wait's ask always starts a request when a daemon serves, and S1's `reachRemote` on that request covers the connect. `lane.ts` still writes no status at a connect's start, and `summary.ts` still ranks an unreachable sibling above a connecting lane. Neither was changed; the fix does not depend on them.
 4. **Two meta writes per retry or recovery.** The writes are outside the scheduler lock, as the heartbeat's are. `test/harness/work-per-call.test.ts` passes.
 
+## R3. The in-flight record names its daemon (review 0.1.762, B2-R2)
+
+**Reproduction.** `test/scheduler/recovery-handover.test.ts`, the review's `handover.test.ts` ported to the repository's layout. The predecessor is `test/scheduler/recovery-predecessor.ts`, forked under tsx (no build): it registers itself on the worktree with a start token, runs a real scheduler from source over the shared store, answers the environment and refuses all other planning with the outage. Over `lostThenBack()`, with the setup scheduler closed and its heartbeat stopped:
+
+- a 15 s `waitForNamed` on A tells the predecessor's `requestRetries` once; that request's planning is held; the record reads in flight;
+- the predecessor is SIGKILLed and reaped;
+- a real successor (`catchUpSide`, token `successor`) answers the environment once, then refuses all planning; it reaches `quiet()` with no run; the summary reads `unreachable`; the predecessor's record still has no `until`.
+- **Failed on `709e9c07e6`:** the open wait ended `timeout` at its 15 s deadline (Node 26).
+- After the fix, it ends `settled` before 10 s with A UNKNOWN and `` `squeal retry test/a.test.ts` ``; the fresh wait told to the successor (the control) settles under 5 s.
+
+**Fix.** `src/core/retry/outage-work.ts`: `OutageWorkRecord.by`, the incarnation (`daemonIncarnation`) of the daemon whose scheduler wrote it; `OutageWork` takes it as a fifth constructor argument and the scheduler passes `SchedulerOptions.incarnation`. `outageWorkInFlight(record, serving)` counts a record only while `until` is absent and its writer is `serving`, the daemon registered on the worktree; a record with no writer counts as R2's. `status-wait-ask.ts` `quiet()` reads `serving` from the worktree's daemon record, as `rekeyed-moves.ts` trusts its moves. The count of overlapping work and the 5 s window are unchanged; no expiry was added.
+
+**Tests.**
+- `recovery-handover.test.ts` (1): the reproduction and the fresh-wait control.
+- `test/retry/outage-work.test.ts` (6): two new cases, a named record in flight only for its writer, and a record with no writer in flight for any.
+- `remote-lost-idle-wait.test.ts` (6): one new case, a record by the serving daemon holds the wait, one by another incarnation does not.
+- `catch-up-fixture.ts`: `CatchUpOptions.token`, which gives the registered daemon a token and the scheduler its incarnation. Absent, both stay as before.
+- `recovery-wait.test.ts` (5) and the R2 case of `remote-lost-idle-wait.test.ts` pass unchanged: their schedulers have no incarnation, as R2's.
+
+**Decisions the spec did not settle.**
+
+1. **"Serving" is the worktree's registered daemon record**, read when the wait decides, not a ping. A daemon replaced by a successor stops counting at once, also if it is still finishing; it no longer serves the worktree, and the successor's own work writes the record again.
+2. **No registered daemon, or one without a start token, and a named record:** not in flight. A record with no writer (no daemon, a scheduler in tests) counts as before.
+3. **No write at the successor's start.** The record of a dead predecessor stays as it was; the reader qualifies it. A successor's next retry or recovery overwrites it with its own name.
+
 ## Benchmark (coordinator, 2026-12-06)
 
 `bench/boat-run.sh --ref squeal--v0.1.759 --ref dcaa4d19ff --cells @scheduler`: one boat.dev sandbox (AMD EPYC, 4 vCPU), three runs of each cell per version, alternated. The candidate is the round-1 candidate `dcaa4d19ff` (S1 to S5, labelled 0.1.761 there; not the released 0.1.761 of row 023-108). Results: `bench/results/2026-12-06-0.1.759-vs-0.1.761-cand-026-108-default-AMD-EPYC/`.
