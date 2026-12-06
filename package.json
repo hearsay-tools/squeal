@@ -1,6 +1,6 @@
 {
   "name": "squeal",
-  "version": "0.1.768",
+  "version": "0.1.769",
   "private": true,
   "description": "Continuous validation layer for coding agents. Push transitions, pull state.",
   "license": "Apache-2.0",
