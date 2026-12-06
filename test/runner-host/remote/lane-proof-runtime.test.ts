@@ -251,7 +251,8 @@ describe.each(POLICIES)("a remote run's proof under whenLost %s (row 026-38)", (
     root = s.root;
     const report = await s.lane.run(TIER, background());
     expect(s.remoteRuns).toHaveLength(2);
-    expect(resends(s.logs)).toHaveLength(2);
+    // Row 026-111: one resend; the retry limit's difference goes with the next run.
+    expect(resends(s.logs)).toHaveLength(1);
     expect(
       s.logs.filter(
         (line) => /tree differs at .*src\/a\.ts/.test(line) && line.includes("vitest.config.ts"),
