@@ -74,6 +74,7 @@ import { InstallStamps } from "./install-stamp.js";
 import { WorktreeKeys } from "./keying.js";
 import { Ledger } from "./ledger.js";
 import { Mutex } from "./mutex.js";
+import { NamedRelist } from "./named-relist.js";
 import { publishNarrowAsks } from "./narrow-asks-row.js";
 import { narrowRequest, REINSTALLED_REASON } from "./narrow-run.js";
 import type { SchedulerOptions } from "./options.js";
@@ -159,6 +160,8 @@ class TierScheduler implements Scheduler {
   });
   /** Spec 019 D3: a lane per group other than `tests`; the default `slow` group's is the slow tier. */
   readonly #groups: GroupTiers;
+  /** Row 011-493: the named paths sent to the runner as `touch`, once per revision. */
+  readonly #namedRelist = new NamedRelist();
   #context: SchedulerContext | null = null;
   #ledger: Ledger | null = null;
   #pumping: Promise<void> | null = null;
@@ -1007,12 +1010,33 @@ class TierScheduler implements Scheduler {
   }
 
   /** Spec 019 D6 "Narrow run" (row 019-49): `narrowRequest`. */
-  requestGroupPaths(
+  async requestGroupPaths(
     group: string,
     paths: readonly RelativePath[],
     options: NarrowRunOptions = {},
   ): Promise<NarrowRunRequest | null> {
+    // Row 011-493 (C4 case 2): a named test file the listing lacks is listed before it selects.
+    await this.#relistNamed(paths);
     return this.#runnerWake.take(narrowRequest(group, paths, this.#groups, options));
+  }
+
+  /**
+   * Row 011-493 (011 C4 case 2, amended 2026-12-06): the named paths
+   * `NamedRelist` takes go to the runner as `touch`, and this waits until
+   * that runner part is applied, so a runner whose listing lacked one has
+   * listed it. Not while runner work is deferred (026 D1.2): the wake lists.
+   */
+  async #relistNamed(paths: readonly RelativePath[]): Promise<void> {
+    if (this.#runnerWake.facts().deferred) return;
+    const touched = await this.#lock.run(() => {
+      const context = this.#context;
+      const ledger = this.#ledger;
+      if (context === null || ledger === null) return [];
+      return this.#namedRelist.take(context, ledger, paths);
+    }, "finding the named paths no listed test file holds");
+    if (touched.length === 0) return;
+    this.#runnerWork.queueTouched(touched);
+    await this.#runnerWork.afterTier(async () => {}, "waiting for the listing of named paths");
   }
 
   /**
@@ -1131,6 +1155,8 @@ class TierScheduler implements Scheduler {
     // Review 0.1.616 B2: a path no listing holds opens the deferred runners first.
     const opening = this.#runnerWake.ask({ kind: "named-wait", paths, read });
     if (opening !== null) await opening;
+    // Row 011-493 (C4 case 2): a wait, not a snapshot read, lists a named file the listing lacks.
+    if (read === "wait") await this.#relistNamed(paths);
     return this.#lock.run(() => {
       const revision = this.status().revision;
       if (!this.#context) return { revision };
