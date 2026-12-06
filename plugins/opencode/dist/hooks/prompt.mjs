@@ -1250,10 +1250,12 @@ var runtimeFiles = (value) => {
     try {
       if (!isRecord(rule)) throw new Error("must be an object");
       const unknown = Object.keys(rule).filter(
-        (key) => !["project", "tests", "paths"].includes(key)
+        (key) => !["project", "tests", "paths", "createdByRun"].includes(key)
       );
       if (unknown.length) throw new Error(`unknown fields: ${unknown.join(", ")}`);
       if (typeof rule.project !== "string") throw new Error("project must be a string");
+      if (rule.createdByRun !== void 0 && typeof rule.createdByRun !== "boolean")
+        throw new Error("createdByRun must be a boolean");
       for (const key of ["tests", "paths"]) {
         if (!Array.isArray(rule[key]) || rule[key].length === 0 || !rule[key].every((v) => typeof v === "string" && v.length > 0))
           throw new Error(`${key} must be a nonempty array of nonempty strings`);
@@ -1269,7 +1271,9 @@ var runtimeFiles = (value) => {
       kept2.push({
         project: rule.project,
         tests: tests2,
-        paths: [...new Set(rule.paths.map(normalizeRuntimePath))].sort()
+        paths: [...new Set(rule.paths.map(normalizeRuntimePath))].sort(),
+        // Row 026-111: `false` is the default, so a rule spelling it out normalizes as one without it.
+        ...rule.createdByRun === true ? { createdByRun: true } : {}
       });
     } catch (error) {
       problems.push(`runtimeFiles[${i}]: ${error.message}`);
@@ -14025,7 +14029,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.769";
+  if (true) return "0.1.770";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
