@@ -1,6 +1,6 @@
 {
   "name": "squeal-claude-code-plugin",
-  "version": "0.1.761",
+  "version": "0.1.762",
   "private": true,
   "license": "Apache-2.0",
   "description": "Marks the bundles under dist/ as ES modules; its version follows the root package. The bundles carry their version from the build.",

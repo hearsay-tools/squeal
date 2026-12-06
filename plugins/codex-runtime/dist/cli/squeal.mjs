@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.761";
+  if (true) return "0.1.762";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -22084,7 +22084,7 @@ function driftedProjects(before5, after3, all2) {
 function byProject(environments3) {
   return new Map(environments3.map((e) => [e.project, JSON.stringify(e)]));
 }
-var IdleClock;
+var IdleClock, MissedPaths;
 var init_runner_idle = __esm({
   "src/core/daemon/runner-idle.ts"() {
     "use strict";
@@ -22132,6 +22132,24 @@ var init_runner_idle = __esm({
         this.#timer.unref?.();
       }
     };
+    MissedPaths = class {
+      #paths = /* @__PURE__ */ new Map();
+      add(paths) {
+        for (const p of paths) {
+          this.#paths.delete(p.path);
+          this.#paths.set(p.path, p);
+        }
+      }
+      /** The missed paths `paths` does not name, then `paths`. */
+      with(paths) {
+        if (this.#paths.size === 0) return paths;
+        const named5 = new Set(paths.map((p) => p.path));
+        return [...[...this.#paths.values()].filter((p) => !named5.has(p.path)), ...paths];
+      }
+      clear() {
+        this.#paths.clear();
+      }
+    };
   }
 });
 
@@ -22159,6 +22177,7 @@ function createRecoveringRunner(options) {
   let replaced = false;
   let parked = null;
   let answered2 = null;
+  const missed = new MissedPaths();
   const around = options.around ?? ((call4) => call4());
   let closing = null;
   const park2 = () => {
@@ -22222,6 +22241,18 @@ function createRecoveringRunner(options) {
     if (creating !== null || retry2 || error === null) return attempt2();
     throw error;
   };
+  const reopen = async (fresh2, was, paths) => {
+    const { result, environment } = await reopened(fresh2, was, missed.with(paths));
+    if (environment !== null && fresh2 === inner) answered2 = environment;
+    parked = null;
+    missed.clear();
+    return result;
+  };
+  const renew = () => {
+    replaced = false;
+    parked = null;
+    missed.clear();
+  };
   const call3 = (work) => around(async () => {
     clock.begin(true);
     try {
@@ -22253,21 +22284,45 @@ function createRecoveringRunner(options) {
       try {
         const current2 = live();
         if (!closed && !replaced && parked !== null && (current2 !== null || error === null)) {
-          const fresh3 = current2 ?? await adapter();
-          const { result, environment } = await reopened(fresh3, parked, paths);
-          if (environment !== null && fresh3 === inner) answered2 = environment;
-          parked = null;
-          return result;
+          const was = parked;
+          return await reopen(current2 ?? await adapter(), was, paths);
         }
         if (closed || current2 !== null && !replaced) {
           return await (await adapter()).invalidate(paths);
         }
         if (current2 === null) retry2 = true;
-        replaced = false;
-        parked = null;
+        renew();
         const fresh2 = await adapter();
         if (current2 !== null) await fresh2.invalidate(paths);
         return { recreatedProjects: await projectsOf2(fresh2) };
+      } finally {
+        clock.end();
+      }
+    }),
+    // Spec 026 D8.3 (row 026-109): as a recheck, it holds a live adapter while it runs and never
+    // restarts the idle time (D20.2). It starts none: a failed creation is retried by the next
+    // call. A closed adapter's missed paths wait for the first report after the next call started
+    // one (D20.3).
+    invalidateIfLive: (paths) => around(async () => {
+      if (closed) return { recreatedProjects: [] };
+      clock.begin(false);
+      try {
+        await creating?.catch(() => {
+        });
+        const current2 = live();
+        if (current2 === null) {
+          if (parked !== null) missed.add(paths);
+          if (error !== null) retry2 = true;
+          return { recreatedProjects: [] };
+        }
+        if (replaced) {
+          renew();
+          await current2.invalidate(paths);
+          return { recreatedProjects: await projectsOf2(current2) };
+        }
+        const was = parked;
+        if (was !== null) return await reopen(current2, was, paths);
+        return await current2.invalidate(paths);
       } finally {
         clock.end();
       }
@@ -22299,6 +22354,7 @@ function createRecoveringRunner(options) {
       closed = true;
       clock.stop();
       parked = null;
+      missed.clear();
       await creating?.catch(() => {
       });
       await closing;
@@ -95192,6 +95248,7 @@ function withRemoteLane(options) {
   let planningCalls = 0;
   let refreshes = 0;
   let opened4 = !remotePlans;
+  let plannedHere = false;
   let closed = false;
   let sleepEnd = Promise.resolve();
   let why2 = "not connected yet";
@@ -95725,7 +95782,11 @@ function withRemoteLane(options) {
       queue(paths);
       activity();
     }
-    const ours = () => opened4 ? here.invalidate(paths) : Promise.resolve(NOTHING);
+    const ours = () => {
+      if (!opened4) return Promise.resolve(NOTHING);
+      if (plannedHere && state.kind !== "ready") return here.invalidate(paths);
+      return here.invalidateIfLive?.(paths) ?? here.invalidate(paths);
+    };
     if (host === null || runnerHostGone(host.adapter)) return ours();
     const end2 = begin2();
     const there2 = await sendPending(host).catch((error) => {
@@ -95740,7 +95801,11 @@ function withRemoteLane(options) {
     target,
     whenLost: options.whenLost,
     local: local3,
-    host: planningHost,
+    host: async () => {
+      const host = await planningHost();
+      if (host !== null) plannedHere = false;
+      return host;
+    },
     send: sendPending,
     lost: ended2,
     begin: begin2,
@@ -95748,6 +95813,7 @@ function withRemoteLane(options) {
     ending: ending4,
     opened: () => {
       opened4 = true;
+      plannedHere = true;
     },
     // Row 026-58: a planning call refused is an outage the next ready recovers from.
     notPlanned: () => {
@@ -97133,7 +97199,7 @@ function createPoolRouter(router) {
         unboundRun(stackSummaryLine(state, names9, passed), state.kind === "waiting")
       );
     }
-    if (name3 === "invalidate" || name3 === "recheck")
+    if (name3 === "invalidate" || name3 === "invalidateIfLive" || name3 === "recheck")
       return Promise.resolve({ recreatedProjects: [] });
     if (name3 === "releaseLane") return call(entry4.base, name3, args2);
     return Promise.reject(
@@ -97341,6 +97407,7 @@ var init_pool_router = __esm({
     FORBIDDEN2 = "forbidden (remote.allowed: false)";
     ASYNC_MEMBERS = {
       invalidate: true,
+      invalidateIfLive: true,
       recheck: true,
       affected: true,
       closure: true,
