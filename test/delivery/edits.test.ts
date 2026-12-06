@@ -245,11 +245,13 @@ describe("the own count in a news header (row 005-93 c, replacing 001-223)", () 
     moved(NEVER_RUN, first);
     finishA();
     otherNews("b2");
-    expect(await text()).toContain("1 of the 2 test files your edits affect has not run.");
+    // Row 005-162: FILE was re-keyed at the first edit, not the latest, so the count names its span.
+    const span = "your edits since this session began affect";
+    expect(await text()).toContain(`1 of the 2 test files ${span} has not run.`);
     key(NEVER_RUN, "d0");
     resolved(NEVER_RUN);
     otherNews("b3");
-    expect(await text()).toContain("the 2 test files your edits affect have all run.");
+    expect(await text()).toContain(`the 2 test files ${span} have all run.`);
   });
 
   it("is not held by a backlog file whose key the edits did not move", async () => {

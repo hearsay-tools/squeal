@@ -326,6 +326,12 @@ export interface OwnEdits {
   readonly files: number;
   readonly owed: number;
   readonly unknown?: number;
+  /**
+   * Row 005-162: the revision the count began after, set only when a counted file was last
+   * re-keyed before the latest revision, so the header says the count spans earlier edits than
+   * the revision it names. Absent: every counted file was re-keyed at the latest revision.
+   */
+  readonly since?: RevisionNumber;
 }
 
 /**
