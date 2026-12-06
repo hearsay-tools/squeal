@@ -79,6 +79,21 @@ const UNPROBED = { hits: [], mayWait: true } as const;
 /** After this many consecutive discarded tiers at an unmoved key a file is `unknown` instead of re-queued. */
 export const MAX_DISCARDS = 3;
 
+/**
+ * Row 011-494: what a first-seen `unknown` reason adds when some of the new
+ * paths did not exist when hashed (cezar's `index.html?view=…` under a
+ * per-pid folder, `016-extensions/research/observer-url-query-paths.md`).
+ */
+export const FIRST_SEEN_ABSENT =
+  ", some of which did not exist: a path name that changes every run (a process id, a random suffix, a URL query) is a new input each time, so give it a fixed name";
+
+/** A file `rerunFirstSeen` holds `unknown`, with the first-seen paths its reason samples. */
+interface Exhausted {
+  readonly file: FileState;
+  readonly key: CheckKey;
+  readonly samples: readonly RelativePath[];
+}
+
 export interface RevisionState {
   readonly number: RevisionNumber;
   readonly head: CommitSha;
@@ -715,24 +730,26 @@ export class Ledger {
    * edit, moved the key; at `MAX_DISCARDS` in a row the file is `unknown`
    * until its key changes, so a run that reads a new path every time cannot
    * re-run forever. A file `settle` gave a result at the new key (another
-   * worktree stored it) is current and not counted.
+   * worktree stored it) is current and not counted. When the stat cache holds
+   * any of an exhausted file's first-seen paths as absent, its reason adds
+   * `FIRST_SEEN_ABSENT` (row 011-494).
    */
   rerunFirstSeen(
     files: readonly { file: FileState; firstSeen: readonly RelativePath[] }[],
     runId: string | null = null,
   ): void {
-    const exhausted: { file: FileState; key: CheckKey; samples: readonly RelativePath[] }[] = [];
+    const exhausted = { present: [] as Exhausted[], absent: [] as Exhausted[] };
+    const cache = this.context.keys.cache;
     for (const { file, firstSeen } of files) {
       if (file.key === null || file.resultKey === file.key) continue;
       file.discards += 1;
-      if (file.discards >= MAX_DISCARDS)
-        exhausted.push({ file, key: file.key, samples: firstSeen });
+      if (file.discards < MAX_DISCARDS) continue;
+      const absent = firstSeen.some((path) => cache.hashOf(path) === null);
+      exhausted[absent ? "absent" : "present"].push({ file, key: file.key, samples: firstSeen });
     }
-    this.markUnknown(
-      exhausted,
-      `${MAX_DISCARDS} runs in a row read paths no earlier run had read`,
-      { ran: true, runId },
-    );
+    const reason = `${MAX_DISCARDS} runs in a row read paths no earlier run had read`;
+    this.markUnknown(exhausted.present, reason, { ran: true, runId });
+    this.markUnknown(exhausted.absent, `${reason}${FIRST_SEEN_ABSENT}`, { ran: true, runId });
   }
 
   /**
