@@ -1,0 +1,1 @@
+{"edits":{"allSeen no revisions kept":69,"allNew no revisions kept":15,"someNew no revisions kept":4,"allSeen not edited":2},"refusals":90,"noEarlierResend":0,"allNew":15,"someNew":4,"allSeen":71,"versions":{"?":88,"0.1.590":2}}

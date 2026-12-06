@@ -1,0 +1,6 @@
+vitest runs of 4 files before T: 207 runs, 828 files; summed wall 1153 s (43/min); union 1153 s (43/min); span 1658 s (30/min)
+vitest runs of any size before T: 216 runs, 863 files; summed wall 1204 s (43/min); union 1154 s (45/min); span 1658 s (31/min)
+vitest runs of 100+ files after T: 3 runs, 544 files; summed wall 662 s (49/min); union 662 s (49/min); span 757 s (43/min)
+{"id":"3bcf4191","revision":70,"s":"21:44:11.243","wall":97.6,"end_state":"completed","n":200,"projects":"server:200"}
+{"id":"63d383e3","revision":73,"s":"21:46:33.898","wall":415.8,"end_state":"completed","n":200,"projects":"server:200"}
+{"id":"48bee0a7","revision":73,"s":"21:54:19.695","wall":148.6,"end_state":"completed","n":144,"projects":"contract:2,server:142"}

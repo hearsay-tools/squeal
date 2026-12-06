@@ -1,0 +1,3 @@
+{"worktrees":18,"revisions":511,"leaf":2,"source":492,"none":17,"leafRestartsOfActiveWait":16,"windows":3,"windowsS":166,"queuedInWindows":189,"rekeyedByNext":160,"windowsEndedBySource":0,"windowsEndedByA":2}
+squeal store:
+{"worktrees":6,"revisions":228,"leaf":0,"source":158,"none":70,"leafRestartsOfActiveWait":0,"windows":0,"windowsS":0,"queuedInWindows":0,"rekeyedByNext":0,"windowsEndedBySource":0,"windowsEndedByA":0}

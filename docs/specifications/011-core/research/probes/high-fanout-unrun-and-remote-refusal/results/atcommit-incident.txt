@@ -1,0 +1,8 @@
+vitest: lane-wide catch-up wait ended before T only in: 21:16:28..21:16:39 (11 s), 21:29:55..21:30:44 (49 s)
+node-test: lane-wide catch-up wait ended before T only in: 21:16:28..21:16:39 (11 s), 21:29:55..21:30:44 (49 s)
+contract        affected   21  ran after last re-key   13  per-file wait over before T   21 (not run: 8, median 1618 s before T)
+server          affected 1149  ran after last re-key  290  per-file wait over before T 1138 (not run: 849, median 535 s before T)
+root:test:unit  affected    8  ran after last re-key    7  per-file wait over before T    3 (not run: 1, median 1181 s before T)
+web             affected  273  ran after last re-key    1  per-file wait over before T  273 (not run: 272, median 535 s before T)
+test:unit       affected    2  ran after last re-key    2  per-file wait over before T    2 (not run: 0, median null s before T)
+per-file eligible, not run, seconds before T: 0-60: 0, 60-120: 0, 120-300: 7, 300-600: 893, 600-1200: 89, 1200-Infinity: 141

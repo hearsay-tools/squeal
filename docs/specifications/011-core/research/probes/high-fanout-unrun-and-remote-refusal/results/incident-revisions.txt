@@ -1,0 +1,73 @@
+rev  1 21:13:26 source reach  107  A 21:15:26  B 21:15:26  packages/contract/src/cards.ts
+rev  2 21:13:30 source reach    4  A 21:15:30  B 21:15:30  packages/api-client/src/contract/cards.ts
+rev  3 21:13:33 source reach   38  A 21:15:33  B 21:15:33  packages/contract/src/index.ts
+rev  4 21:13:35 source reach 1949  A 21:15:35  B 21:15:35  packages/contract/src/runs.ts
+rev  5 21:13:42 source reach 1246  A 21:15:42  B 21:15:42  packages/contract/src/activity.ts
+rev  6 21:13:43 source reach 2075  A 21:15:43  B 21:15:43  packages/contract/src/attention.ts
+rev  7 21:13:49 source reach 1768  A 21:15:49  B 21:15:49  packages/contract/src/run-predicates.ts
+rev  8 21:13:50 source reach  976  A 21:15:50  B 21:15:50  packages/cezar/src/runs/run-decode.ts
+rev  9 21:14:15 source reach  256  A 21:16:15  B 21:16:15  packages/cezar/src/boot.ts packages/cezar/src/core/card-kind-registry.ts ...
+rev 10 21:14:24 source reach  849  A 21:16:24  B 21:16:24  packages/cezar/src/built-in-wait-kinds.testkit.ts packages/cezar/src/plugin/api.ts
+rev 11 21:14:26 source reach  758  A 21:16:26  B 21:16:26  packages/cezar/src/plugin/index.ts
+rev 12 21:14:28 source reach  213  A 21:16:28  B 21:16:28  packages/cezar/src/plugin/cli.ts
+rev 13 21:16:39 source reach   77  A 21:18:39  B 21:18:39  packages/cezar/src/core/card-kind-registry.ts
+rev 14 21:16:40 source reach  539  A 21:18:40  B 21:18:40  packages/cezar/src/core/task-actor-policy.ts
+rev 15 21:16:42 source reach   51  A 21:18:42  B 21:18:42  packages/cezar/src/workflows/run/card-controller.ts
+rev 16 21:17:59 source reach  539  A 21:19:59  B 21:19:59  packages/cezar/src/core/task-actor-policy.ts
+rev 17 21:17:59 source reach  744  A 21:19:59  B 21:19:59  packages/cezar/src/workflows/run/run-memory.ts
+rev 18 21:18:00 source reach   51  A 21:20:00  B 21:20:00  packages/cezar/src/workflows/run/card-controller.ts
+rev 19 21:18:01 source reach 1351  A 21:20:01  B 21:20:01  packages/cezar/src/ci-wait/client.ts packages/cezar/src/ci-wait/tool-catalog.ts
+rev 20 21:18:02 source reach 1288  A 21:20:02  B 21:20:02  packages/cezar/src/ci-wait/tools.ts
+rev 21 21:18:02 source reach 1053  A 21:20:02  B 21:20:02  packages/cezar/src/ci-wait/controller.ts
+rev 22 21:18:03 source reach  792  A 21:20:03  B 21:20:03  packages/cezar/src/built-in-tool-definitions.ts
+rev 23 21:18:57 source reach  769  A 21:20:57  B 21:20:57  packages/cezar/src/workflows/run/squawk-tools.ts
+rev 24 21:18:58 source reach 1016  A 21:20:58  B 21:20:58  packages/cezar/src/workflows/run/compose.ts
+rev 25 21:18:59 source reach 1041  A 21:20:59  B 21:20:59  packages/cezar/src/workflows/run.ts
+rev 26 21:19:01 source reach  592  A 21:21:01  B 21:21:01  packages/cezar/src/server/card-routes.ts packages/cezar/src/server/fake-run-manager.testkit.ts ...
+rev 27 21:20:10 source reach  938  A 21:22:10  B 21:22:10  packages/cezar/src/runs/lifecycle.ts
+rev 28 21:20:12 source reach  228  A 21:22:12  B 21:22:12  packages/cezar/src/activity/read-model.ts packages/cezar/src/features/webhooks/webhook.ts
+rev 29 21:20:12 source reach  725  A 21:22:12  B 21:22:12  packages/cezar/src/task-cli/projections.ts
+rev 30 21:20:13 source reach 1407  A 21:22:13  B 21:22:13  packages/cezar/src/runs/record-write-rules.ts
+rev 31 21:20:14 source reach  923  A 21:22:14  B 21:22:14  packages/cezar/src/runs/run-archive.ts
+rev 32 21:20:15 source reach 1170  A 21:22:15  B 21:22:15  packages/cezar/src/runs/archive-family.ts
+rev 33 21:20:16 source reach  922  A 21:22:16  B 21:22:16  packages/cezar/src/runs/run-retention.ts
+rev 34 21:20:23 source reach 1400  A 21:22:23  B 21:22:23  packages/cezar/src/runs/store.ts
+rev 35 21:20:59 source reach 1288  A 21:22:59  B 21:22:59  packages/cezar/src/ci-wait/tools.ts
+rev 36 21:21:00 source reach   21  A 21:23:00  B 21:23:00  packages/cezar/src/ci-wait/mcp.test.ts
+rev 37 21:21:00 source reach  310  A 21:23:00  B 21:23:00  packages/cezar/scripts/mock-omp-rpc.mjs
+rev 38 21:21:01 source reach   22  A 21:23:01  B 21:23:01  packages/cezar/src/core/ci-tools.testkit.ts
+rev 39 21:21:01 source reach   23  A 21:23:01  B 21:23:01  packages/cezar/src/ci-wait/controller.test.ts
+rev 40 21:21:02 source reach   48  A 21:23:02  B 21:23:02  packages/cezar/src/core/tool-grant-parity-cells.testkit.ts packages/cezar/src/runners/claude/claude-cli-runner.test.ts
+rev 41 21:21:02 source reach   14  A 21:23:02  B 21:23:02  packages/cezar/src/runners/omp/omp-runner.test.ts packages/cezar/test/fixtures/installed-ci-probe.ts
+rev 42 21:21:41 source reach  739  A 21:23:41  B 21:23:41  packages/cezar/src/task-cli/projections.ts packages/cezar/src/workflows/run/card-controller.ts
+rev 43 21:22:34 source reach   46  A 21:24:34  B 21:24:34  packages/cezar/src/server/card-routes.ts
+rev 44 21:22:35 source reach 1285  A 21:24:35  B 21:24:35  packages/cezar/src/server/runs-routes.ts packages/contract/src/run-requests.ts
+rev 45 21:22:36 source reach 1949  A 21:24:36  B 21:24:36  packages/contract/src/runs.ts
+rev 46 21:22:51 source reach   22  A 21:24:51  B 21:24:51  packages/cezar/src/server/contract-parity.runs.test.ts packages/cezar/src/server/typed-bodies.test.ts
+rev 47 21:23:14 source reach   11  A 21:25:14  B 21:25:14  packages/cezar/src/plugin/api.test.ts
+rev 48 21:24:12 source reach   11  A 21:26:12  B 21:26:12  packages/cezar/src/plugin/cli.test.ts
+rev 49 21:24:12 source reach   12  A 21:26:12  B 21:26:12  packages/cezar/src/plugin/loader.test.ts packages/cezar/src/server/health-plugins.test.ts
+rev 50 21:24:13 source reach  158  A 21:26:13  B 21:26:13  packages/cezar/src/server/fake-run-manager.testkit.ts
+rev 51 21:25:19 source reach   17  A 21:27:19  B 21:27:19  packages/cezar/src/core/card-kind-registry.test.ts
+rev 52 21:25:23 source reach   12  A 21:27:23  B 21:27:23  packages/cezar/src/workflows/run/card-controller.test.ts
+rev 53 21:26:25 source reach   16  A 21:28:25  B 21:28:25  packages/cezar/src/runs/cards-lifecycle-and-archive.test.ts packages/cezar/src/server/card-routes.test.ts ...
+rev 54 21:26:37 source reach   11  A 21:28:37  B 21:28:37  packages/cezar/src/plugin/loader.test.ts
+rev 55 21:27:54 source reach   17  A 21:29:54  B 21:29:54  packages/cezar/src/core/card-kind-registry.test.ts
+rev 56 21:27:55 source reach   13  A 21:29:55  B 21:29:55  packages/cezar/src/server/card-routes.test.ts packages/cezar/src/workflows/run/card-controller.test.ts
+rev 57 21:27:55 source reach   11  A 21:29:55  B 21:29:55  packages/cezar/src/runs/cards-lifecycle-and-archive.test.ts
+rev 58 21:30:44 source reach  853  A 21:32:44  B 21:32:44  packages/cezar/src/boot.test.ts packages/cezar/src/boot.ts ...
+rev 59 21:30:45 source reach    5  A 21:32:45  B 21:32:45  packages/contract/src/cards.test.ts
+rev 60 21:31:47 source reach 1768  A 21:33:47  B 21:33:47  packages/contract/src/run-predicates.ts
+rev 61 21:32:02 source reach   18  A 21:34:02  B 21:34:02  packages/cezar/src/core/card-kind-registry.test.ts packages/cezar/src/runs/cards-lifecycle-and-archive.test.ts
+rev 62 21:33:37 source reach   14  A 21:35:37  B 21:35:37  packages/cezar/src/runs/cards-lifecycle-and-archive.test.ts packages/cezar/src/server/card-routes.test.ts ...
+rev 63 21:34:51 source reach   11  A 21:36:51  B 21:36:51  packages/cezar/src/runs/cards-lifecycle-and-archive.test.ts
+rev 64 21:34:52 source reach   11  A 21:36:52  B 21:36:52  packages/cezar/src/server/card-routes.test.ts
+rev 65 21:34:52 source reach   12  A 21:36:52  B 21:36:52  packages/cezar/src/workflows/run/card-controller.test.ts
+rev 66 21:35:36 source reach   11  A 21:37:36  B 21:37:36  packages/cezar/src/runs/cards-lifecycle-and-archive.test.ts
+rev 67 21:36:01 source reach   11  A 21:38:01  B 21:38:01  packages/cezar/src/runs/cards-lifecycle-and-archive.test.ts
+rev 68 21:37:57 source reach   32  A 21:39:57  B 21:39:57  packages/cezar/src/core/harness-parity-session.cells.testkit.ts
+rev 69 21:39:53 source reach   11  A 21:41:53  B 21:41:53  packages/cezar/src/runs/cards-lifecycle-and-archive.test.ts
+rev 70 21:40:59 source reach   11  A 21:42:59  B 21:42:59  packages/cezar/src/runs/cards-lifecycle-and-archive.test.ts
+rev 71 21:45:37 source reach  107  A 21:47:37  B 21:47:37  packages/contract/src/cards.ts
+rev 72 21:45:41 source reach 1949  A 21:47:41  B 21:47:41  packages/contract/src/runs.ts
+rev 73 21:45:42 source reach   51  A 21:47:42  B 21:47:42  packages/cezar/src/workflows/run/card-controller.ts
