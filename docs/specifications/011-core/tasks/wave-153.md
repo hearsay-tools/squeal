@@ -21,3 +21,29 @@ Coordinator 14e13252. Row 011-493 (was gh-161, holds gh-252). The human approved
 **Done when.** The findings file names the cause with evidence, or the ranked hypotheses with what rules each in or out; the probe test fails on main for the stated reason; a proposed fix seam (file, first edit) and whether it changes any spec decision. `pnpm run check:private` passes on the diff (no home paths; write `~`). Bounded to about 90 minutes. Run tests with `--maxWorkers=2` and a `timeout 600`.
 
 **Owns.** `docs/specifications/011-core/research/issue-161-live.md`, `docs/specifications/011-core/research/probes/issue-161-live/`. Leave the board, specs and `src/` alone.
+
+R1 landed in `9b63a34dff`: `research/issue-161-live.md`. Defect A (a missed listing is never retried) is proven. Defect B (why the remote listing missed the file) is not proven. The human chose all three relisting triggers on 2026-12-06. See 011 C4 and C14 and 026 D8.3, each "amended 2026-12-06".
+
+## W1: list again when the listing lacks an included file (fix)
+
+**Outcome.** An included test file that one listing missed is listed at the next change to it, the next named request for it, or the next new remote host. Two daemon log lines record each remote invalidate and each remote listing.
+
+**Shape.** Slice. Test first. Use /worker.
+
+**Read.** 011 C4 and C14 (each "amended 2026-12-06"), 026 D8.3, `research/issue-161-live.md`.
+
+**Seams and first edits.**
+1. `src/runners/vitest/stale.ts` `invalidateStructural`: for `change` and `touch` paths, set `relist` when `project.matchesTestGlob(abs)` is true (which honours excludes) and `project._isCachedTestFile(abs)` is false, then clear that project's specifications cache. Add the optional `relist?: boolean` to `InvalidateResult` in `src/core/types/runner.ts`. In `src/core/scheduler/refinement.ts` `fetchRunnerPart`, list when any member returns it. Composite and remote wrappers must pass it through: `lane.ts` merges at about line 1319.
+2. Named path. When a named wait or `squeal run tests` names a path that no listed file matches, the daemon queues a runner part for the newest revision. That part carries the path as a `touch`, so step 1's check decides. Allow at most one per path per revision. The CLI then answers from that listing. The lead seam is `src/cli/named-discovery.ts` / `src/cli/wait/named.ts` and the daemon request that already promotes named files. A path the globs exclude must keep today's answer, exit code and text.
+3. `src/core/runner-host/remote/lane.ts` `compareFirst` / `connect`: a connect that starts a new runner host reports its projects recreated to the scheduler. Add one log line per remote invalidate (paths, kinds, bytes) and one per remote listing (count per project) in `lane-planning.ts`.
+
+**Tests (done when).**
+- Move the probe `research/probes/issue-161-live/unlisted-add-stays-unlisted.test.ts` into `test/` and make it pass.
+- A named wait on a missed file lists it and returns the file's own verdict.
+- An excluded file triggers no relisting on change or on a named request.
+- A remote reconnect lists again.
+- The existing tests for `test/scheduler/`, `test/runners/vitest/`, `test/core/runner-host/remote/` and named status stay green.
+
+Report `squeal status --wait 60000 <changed paths>`, plus lint and typecheck. Do not run the build in the worker tree. If you add store calls on a hook path, run `test/harness/work-per-call.test.ts`. Run vitest with `timeout 900` and `--maxWorkers=2`.
+
+**Owns.** The files above and their tests. Leave alone: the board, the specs, the plugin bundles and `package.json`. Ask before editing `lane.ts` beyond `compareFirst`/`connect` and the merge; another coordinator's row may touch it.
