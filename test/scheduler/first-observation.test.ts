@@ -194,12 +194,13 @@ describe(
       }
       expect(h.header().testFilesWithoutChecks).toMatchObject({ pending: 0, unknown: 2 });
       // Task 001-403: status names each file, why, and paths it read that no earlier run had.
+      // Row 011-494: the paths never existed, so the reason says to give them a fixed name.
       const status = formatStatus(readStatus(repo.main), Date.now(), "squeal", { full: true });
       expect(status).toContain("Test files without a result: 2 (");
       for (const pool of POOLS) {
         expect(status).toMatch(
           new RegExp(
-            `\\n  ${pool}: test/new-path\\.test\\.ts: ran, nothing recorded: 3 runs in a row read paths no earlier run had read \\(paths: data/new-\\d+\\.txt`,
+            `\\n  ${pool}: test/new-path\\.test\\.ts: ran, nothing recorded: 3 runs in a row read paths no earlier run had read, some of which did not exist: a path name that changes every run \\(a process id, a random suffix, a URL query\\) is a new input each time, so give it a fixed name \\(paths: data/new-\\d+\\.txt`,
           ),
         );
       }
