@@ -192,3 +192,9 @@ Repair wave 40.5, worker on the candidate branch. Reproductions ran with `src/` 
 2. **A daemon that dies in flight leaves `until` absent.** A wait then holds to its deadline unless the daemon's absence ends it first. The successor's next retry or recovery writes the record again. No write at start was added.
 3. **A lane's reconnect on its own backoff, with no request in flight, is not recorded.** The wait's ask always starts a request when a daemon serves, and S1's `reachRemote` on that request covers the connect. `lane.ts` still writes no status at a connect's start, and `summary.ts` still ranks an unreachable sibling above a connecting lane. Neither was changed; the fix does not depend on them.
 4. **Two meta writes per retry or recovery.** The writes are outside the scheduler lock, as the heartbeat's are. `test/harness/work-per-call.test.ts` passes.
+
+## Benchmark (coordinator, 2026-12-06)
+
+`bench/boat-run.sh --ref squeal--v0.1.759 --ref dcaa4d19ff --cells @scheduler`: one boat.dev sandbox (AMD EPYC, 4 vCPU), three runs of each cell per version, alternated. The candidate is the round-1 candidate `dcaa4d19ff` (S1 to S5, labelled 0.1.761 there; not the released 0.1.761 of row 023-108). Results: `bench/results/2026-12-06-0.1.759-vs-0.1.761-cand-026-108-default-AMD-EPYC/`.
+
+Correctness PASS in every cell. Cell scores, 0.1.759 then the candidate: ref 93 / 93 (-1, noise), size-l 76 / 78 (+2, noise), wt-3 83 / 85 (+3, noise), load-50 89 / 91 (+2, noise). No cell dropped 15 points or more, so nothing goes to the human. R1 and R2 (the repair) add one freshness check under the lock and one store row write per retry or recovery; they were not benchmarked.
