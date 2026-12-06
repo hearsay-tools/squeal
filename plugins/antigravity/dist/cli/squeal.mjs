@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.762";
+  if (true) return "0.1.763";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -23500,6 +23500,44 @@ var init_header_part = __esm({
   }
 });
 
+// src/core/state/listing-facts.ts
+function listedFacts({
+  revision,
+  refinedRevision,
+  awaiting: awaiting2,
+  last,
+  keyed
+}) {
+  return {
+    revision,
+    refinedRevision,
+    runnerPartPending: !covers(refinedRevision, revision),
+    testFilesListed: keyed || !awaiting2 && last !== null
+  };
+}
+function readListing(store, worktreeId, keys) {
+  const revision = store.revisions.latest(worktreeId)?.number ?? 0;
+  const refinedRevision = readRefined(store, worktreeId);
+  const awaiting2 = readInstallWait(store, worktreeId) !== null;
+  const last = store.checkpoints.lastCompletedFull(worktreeId);
+  const listed16 = listedFacts({ revision, refinedRevision, awaiting: awaiting2, last, keyed: keys.length > 0 });
+  return { ...listed16, ...dormantField(store, worktreeId) };
+}
+function dormantField(store, worktreeId) {
+  const facts = readRemoteFacts(store, worktreeId);
+  if (!remoteDormant(facts)) return {};
+  const wait = leaseWaitOf(facts);
+  return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
+}
+var init_listing_facts = __esm({
+  "src/core/state/listing-facts.ts"() {
+    "use strict";
+    init_install_wait();
+    init_refined();
+    init_remote_status();
+  }
+});
+
 // src/core/state/optimizer-note.ts
 function optimizerOffNote(projects2) {
   const named5 = projects2.map((name3) => name3 === "" ? "the root project" : name3).join(", ");
@@ -23559,8 +23597,13 @@ function headerWith(store, worktreeId, keys, partOf2) {
   const part2 = partOf2(policy, onRequestFiles(store, worktreeId, keys, policy, reads2));
   const { counts, fileLevelCounts, inheritedCount, inheritedFileLevelCount, importedCount } = part2.counted;
   const optimizerOff2 = readOptimizerOff(store, worktreeId);
-  const runnerPartPending = !covers(refinedRevision, revision);
-  const testFilesListed = part2.listed || !awaiting2 && last !== null;
+  const { runnerPartPending, testFilesListed } = listedFacts({
+    revision,
+    refinedRevision,
+    awaiting: awaiting2,
+    last,
+    keyed: part2.listed
+  });
   return {
     revision,
     ...commit === void 0 ? {} : { commit },
@@ -23589,12 +23632,6 @@ function headerWith(store, worktreeId, keys, partOf2) {
     ...installFields(wait),
     ...optimizerOff2 === void 0 ? {} : { optimizerOff: optimizerOff2 }
   };
-}
-function dormantField(store, worktreeId) {
-  const facts = readRemoteFacts(store, worktreeId);
-  if (!remoteDormant(facts)) return {};
-  const wait = leaseWaitOf(facts);
-  return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
 }
 function installFields(wait) {
   if (wait === null) return {};
@@ -23661,12 +23698,12 @@ var init_header = __esm({
     init_runner2();
     init_install_wait();
     init_refined();
-    init_remote_status();
     init_runner_kinds();
     init_scheduler();
     init_groups();
     init_header_part();
     init_lane_reads();
+    init_listing_facts();
     init_optimizer_note();
     init_revision_commit();
     init_slow2();
@@ -114290,7 +114327,7 @@ init_reverse_index();
 init_not_run();
 init_summary();
 init_unknown_files();
-init_header();
+init_listing_facts();
 init_remote_status();
 init_text();
 
@@ -114526,8 +114563,8 @@ function storeOutage(store, worktreeId, paths = [], unlisted4 = false) {
   });
 }
 function listingOutage(store, worktreeId, keys, paths = []) {
-  const header2 = readHeader(store, worktreeId, void 0, keys);
-  const unlisted4 = header2.testFilesListed !== true || header2.runnerPartPending === true || keys.length === 0;
+  const header2 = readListing(store, worktreeId, keys);
+  const unlisted4 = !header2.testFilesListed || header2.runnerPartPending || keys.length === 0;
   return unlisted4 ? storeOutage(store, worktreeId, paths, true) : null;
 }
 function fileOutage(store, worktreeId, notRun) {
@@ -117133,7 +117170,7 @@ import { join as join115, posix as posix17 } from "node:path";
 init_policy2();
 init_runner2();
 init_glob();
-init_header();
+init_listing_facts();
 init_remote_status();
 init_text();
 init_runner_kinds();
@@ -117171,12 +117208,12 @@ function unkeyedPath(store, worktreeId, root, rel2, keys, policy = readPolicy(ro
   const stat11 = statSync33(join115(root, rel2), { throwIfNoEntry: false });
   if (stat11 === void 0) return { kind: "missing" };
   if (!stat11.isFile() || !mayList(root, rel2, policy)) return { kind: "unlisted-name" };
-  const header2 = readHeader(store, worktreeId, void 0, keys);
-  if (header2.testFilesListed !== true) {
+  const header2 = readListing(store, worktreeId, keys);
+  if (!header2.testFilesListed) {
     const clause = header2.remoteState === "dormant" ? dormantUnlisted(readRemoteFacts(store, worktreeId)) : "the daemon has not listed this worktree's test files yet";
     return { kind: "unlisted", clause };
   }
-  const pending = header2.runnerPartPending === true;
+  const pending = header2.runnerPartPending;
   const listed16 = pending ? header2.refinedRevision : header2.revision;
   const scanned3 = lastScannedBy(store, worktreeId);
   const times = [store.revisions.get(worktreeId, listed16)?.createdAt, scanned3 ?? void 0].filter(
@@ -117527,7 +117564,7 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
     const hits = rel2 === null ? [] : own2.length > 0 ? own2 : unlistedTest(rel2) ? [] : readersOf(rel2);
     if (hits.length === 0) unmatched2.push(unmatchedOf(root, cwd, path, rel2, listing ? null : rows));
     for (const row2 of hits) selected2.set(testFileId(row2.testFile), row2.testFile);
-    const kind = kindOf2(own2.length > 0, rel2 !== null && notRun(rel2), hits.length > 0);
+    const kind = kindOf2(own2.length > 0, () => rel2 !== null && notRun(rel2), hits.length > 0);
     named5.push(
       withContainer2({ path: rel2 ?? path, kind, selects: hits.length }, rel2, root, readOnce3, env)
     );
@@ -117546,7 +117583,7 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
 }
 function kindOf2(listed16, notRun, selects5) {
   if (listed16) return "test-file";
-  if (notRun) return "not-run";
+  if (notRun()) return "not-run";
   return selects5 ? "source" : "unmatched";
 }
 function withContainer2(one, rel2, root, readOnce3, env) {
@@ -117960,6 +117997,25 @@ var focusNamed = async (root, testFiles3, texts2, withinMs) => {
   }
 };
 
+// src/cli/wait/kept-selected.ts
+init_reverse_index();
+init_file_class();
+init_header();
+var KeptSelected = class {
+  kept;
+  /** `readSelected(store, worktreeId, files, fixed)`, from the rows kept when they still hold. */
+  read(store, worktreeId, files6, fixed) {
+    const mark = statesMark(store, worktreeId);
+    const ids = files6.map(testFileId).join("\n");
+    const kept6 = mark !== null && this.kept?.mark === mark && this.kept.files === ids ? this.kept : void 0;
+    const states = kept6?.states ?? worktreeStatesOf(store.knownStates.list(worktreeId, files6));
+    const keys = kept6?.keys ?? store.testFileKeys.list(worktreeId, files6);
+    const header2 = readHeaderOf(store, worktreeId, states, keys);
+    this.kept = mark === null ? void 0 : { mark, files: ids, states, keys };
+    return readingOf(store, worktreeId, { states, keys, header: header2 }, files6, fixed);
+  }
+};
+
 // src/cli/wait/named-lint.ts
 init_git_layout();
 import { readFileSync as readFileSync63 } from "node:fs";
@@ -118298,6 +118354,7 @@ function namedPoll(cwd, paths, options) {
   const promote = options.promote ?? promoteNamed;
   const paused2 = /* @__PURE__ */ new Set();
   const stored4 = new StoredClosures();
+  const keptSelected = new KeptSelected();
   const lintOf2 = namedLintReads(cwd, paths, deadline, options.now);
   return {
     name: "named",
@@ -118311,7 +118368,7 @@ function namedPoll(cwd, paths, options) {
       const readers = syncedReaders(current2);
       const selection = selectNamedFiles(store, id, root, cwd, paths, readers, stored4, env);
       const fixed = fixedSelection(selection.paths);
-      const all2 = countsOf4(readSelected(store, id, selection.files, fixed));
+      const all2 = countsOf4(keptSelected.read(store, id, selection.files, fixed));
       const settled3 = final || elapsed2() >= options.settleMs;
       watch2 ??= watchOf(id, commonDir, options.downMs);
       const { view: daemon, worktree, at: readAt2 } = judgeWait(watch2, store, id, options.now);

@@ -5196,7 +5196,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.762";
+  if (true) return "0.1.763";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -10354,6 +10354,28 @@ function hasKey(row) {
   return row.key !== null;
 }
 
+// src/core/state/listing-facts.ts
+function listedFacts({
+  revision,
+  refinedRevision,
+  awaiting,
+  last,
+  keyed
+}) {
+  return {
+    revision,
+    refinedRevision,
+    runnerPartPending: !covers(refinedRevision, revision),
+    testFilesListed: keyed || !awaiting && last !== null
+  };
+}
+function dormantField(store, worktreeId) {
+  const facts = readRemoteFacts(store, worktreeId);
+  if (!remoteDormant(facts)) return {};
+  const wait = leaseWaitOf(facts);
+  return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
+}
+
 // src/core/state/optimizer-note.ts
 function optimizerOffMetaKey(worktreeId) {
   return worktreeMetaKey("optimizerOff", worktreeId);
@@ -10387,8 +10409,13 @@ function headerWith(store, worktreeId, keys, partOf) {
   const part = partOf(policy, onRequestFiles(store, worktreeId, keys, policy, reads));
   const { counts, fileLevelCounts, inheritedCount, inheritedFileLevelCount, importedCount } = part.counted;
   const optimizerOff = readOptimizerOff(store, worktreeId);
-  const runnerPartPending = !covers(refinedRevision, revision);
-  const testFilesListed = part.listed || !awaiting && last !== null;
+  const { runnerPartPending, testFilesListed } = listedFacts({
+    revision,
+    refinedRevision,
+    awaiting,
+    last,
+    keyed: part.listed
+  });
   return {
     revision,
     ...commit === void 0 ? {} : { commit },
@@ -10417,12 +10444,6 @@ function headerWith(store, worktreeId, keys, partOf) {
     ...installFields(wait),
     ...optimizerOff === void 0 ? {} : { optimizerOff }
   };
-}
-function dormantField(store, worktreeId) {
-  const facts = readRemoteFacts(store, worktreeId);
-  if (!remoteDormant(facts)) return {};
-  const wait = leaseWaitOf(facts);
-  return { remoteState: "dormant", ...wait === null ? {} : { remoteLeaseWait: wait } };
 }
 function installFields(wait) {
   if (wait === null) return {};
