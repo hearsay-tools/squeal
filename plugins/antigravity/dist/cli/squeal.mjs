@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.767";
+  if (true) return "0.1.768";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -11461,7 +11461,7 @@ function runners(keys, rows, applied, setups) {
   ];
   return new Map(projects2.map((project) => [project, keys.runnerOf(project)]));
 }
-var WRITE_SLICE_FILES, UNPROBED, MAX_DISCARDS, Ledger, NOTHING_DRAINED;
+var WRITE_SLICE_FILES, UNPROBED, MAX_DISCARDS, FIRST_SEEN_ABSENT, Ledger, NOTHING_DRAINED;
 var init_ledger = __esm({
   "src/core/scheduler/ledger.ts"() {
     "use strict";
@@ -11490,6 +11490,7 @@ var init_ledger = __esm({
     WRITE_SLICE_FILES = 200;
     UNPROBED = { hits: [], mayWait: true };
     MAX_DISCARDS = 3;
+    FIRST_SEEN_ABSENT = ", some of which were missing or not regular files: a path name that changes every run (a process id, a random suffix, a URL query) is a new input each time, so give it a fixed name";
     Ledger = class {
       constructor(context2) {
         this.context = context2;
@@ -11979,21 +11980,23 @@ var init_ledger = __esm({
        * edit, moved the key; at `MAX_DISCARDS` in a row the file is `unknown`
        * until its key changes, so a run that reads a new path every time cannot
        * re-run forever. A file `settle` gave a result at the new key (another
-       * worktree stored it) is current and not counted.
+       * worktree stored it) is current and not counted. When the stat cache holds
+       * any of an exhausted file's first-seen paths as absent, its reason adds
+       * `FIRST_SEEN_ABSENT` (row 011-494).
        */
       rerunFirstSeen(files6, runId = null) {
-        const exhausted = [];
+        const exhausted = { present: [], absent: [] };
+        const cache2 = this.context.keys.cache;
         for (const { file, firstSeen } of files6) {
           if (file.key === null || file.resultKey === file.key) continue;
           file.discards += 1;
-          if (file.discards >= MAX_DISCARDS)
-            exhausted.push({ file, key: file.key, samples: firstSeen });
+          if (file.discards < MAX_DISCARDS) continue;
+          const absent4 = firstSeen.some((path) => cache2.hashOf(path) === null);
+          exhausted[absent4 ? "absent" : "present"].push({ file, key: file.key, samples: firstSeen });
         }
-        this.markUnknown(
-          exhausted,
-          `${MAX_DISCARDS} runs in a row read paths no earlier run had read`,
-          { ran: true, runId }
-        );
+        const reason3 = `${MAX_DISCARDS} runs in a row read paths no earlier run had read`;
+        this.markUnknown(exhausted.present, reason3, { ran: true, runId });
+        this.markUnknown(exhausted.absent, `${reason3}${FIRST_SEEN_ABSENT}`, { ran: true, runId });
       }
       /**
        * Writes what this round of work owes the store and the sink, in one
