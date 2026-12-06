@@ -25,3 +25,9 @@ Spec folder `specifications/026-tiered-and-cloud-execution/` (stage: approved, h
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
+
+### Wave 43: remote tree proof distinguishes mid-run local edits from remote rewrites (the human, 2026-12-06, task 7cc8bd0f; research `specifications/011-core/research/high-fanout-unrun-and-remote-refusal.md`; brief `specifications/026-tiered-and-cloud-execution/tasks/wave-43.md`; coordinator 7cc8bd0f)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 026-111 remote proof checks against local tree as sent instead of blaming mid-run local edits on remote rewrites | planned (approved by the human, 2026-12-06, task 7cc8bd0f; Option O2 of `011-core/research/high-fanout-unrun-and-remote-refusal.md`) | `src/core/runner-host/remote/{lane,lane-proof}.ts`: snapshot local hashes of expected paths right after `sendPending` so mid-run local edits are left to the scheduler's supersede and D5 stability checks instead of triggering wasted resends and false `"stayed different … after one resend"` refusals; stop logging `"sending again"` at the retry limit and name only paths that actually persisted across a resend. | Tests under `test/runner-host/remote/` pin mid-run local edits on attempt 1 and 2 (no refusal, no retry-limit `"sending again"`), real remote rewrites (still refused with persisting paths), mid-run syncs, and new-on-final-attempt deferrals; lint, typecheck, and review PASS. |
