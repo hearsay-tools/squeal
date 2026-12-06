@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.769";
+  if (true) return "0.1.770";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -6616,12 +6616,13 @@ function runtimeIdentity(paths, missing2 = []) {
     missing2.length === 0 ? ["squeal-runtime-files/1", paths] : ["squeal-runtime-files/1", paths, { missing: missing2 }]
   );
 }
-var RuntimeFiles;
+var RUNTIME_IDENTITY, RuntimeFiles;
 var init_runtime_files = __esm({
   "src/core/keys/runtime-files.ts"() {
     "use strict";
     init_closure();
     init_glob();
+    RUNTIME_IDENTITY = "squeal-runtime-files/1";
     RuntimeFiles = class {
       constructor(rules, inputs2, root) {
         this.root = root;
@@ -6650,6 +6651,49 @@ var init_runtime_files = __esm({
         ].sort();
       }
       /**
+       * Row 026-111: `ref`'s selected runtime files the test run itself creates,
+       * those every rule selecting `ref` that names the path declares
+       * `createdByRun`, sorted.
+       */
+      createdByRun(ref3) {
+        const rules = this.#rules.filter(
+          (rule3) => rule3.project === ref3.project && rule3.matches(ref3.path)
+        );
+        return this.selected(ref3).filter(
+          (path) => rules.every((rule3) => rule3.createdByRun === true || !rule3.paths.includes(path))
+        );
+      }
+      /**
+       * Row 026-111: `ref`'s `createdByRun` paths that are not a regular file at
+       * their own path now (`entryReason`): what a completed run's end must not
+       * find, since a run that read none keys as one that read them.
+       */
+      unmade(ref3) {
+        return this.createdByRun(ref3).filter((path) => this.#onDisk(path, false, true).reason);
+      }
+      /**
+       * What a run of `ref` compares at its end (`TierFile.runtimePolicy`,
+       * row 026-111): its runtime identity while no `createdByRun` path is
+       * selected; else one naming the applied `createdByRun` paths, so a flip
+       * of the flag moves it, and those `unmade` now (`unmadeRuntimePaths`).
+       */
+      runPolicy(ref3, application) {
+        const unmade = this.unmade(ref3);
+        const created = application.createdByRun ?? [];
+        if (created.length === 0 && unmade.length === 0)
+          return runtimeIdentity(application.paths, application.missing);
+        const missing2 = application.missing ?? [];
+        return JSON.stringify([
+          RUNTIME_IDENTITY,
+          application.paths,
+          {
+            ...missing2.length === 0 ? {} : { missing: missing2 },
+            createdByRun: created,
+            ...unmade.length === 0 ? {} : { unmade }
+          }
+        ]);
+      }
+      /**
        * `ref`'s selected runtime files, each applied or a conflict. Each must be
        * a regular file at its own path (`entryReason`): for a `tentative` key
        * (spec 026 D28.3 as amended 2026-12-03) and while `verified` is false
@@ -6657,38 +6701,62 @@ var init_runtime_files = __esm({
        * names a missing path whatever else it says. A verified walk keeps
        * today's rule, a directory a conflict and any other entry applied, and
        * lists a missing applied path in `missing`, which its key names (row
-       * 026-106, `runtimeIdentity`).
+       * 026-106, `runtimeIdentity`). A missing `createdByRun` path (row
+       * 026-111) is applied as present for every reader, unverified or
+       * tentative too, so a fresh worktree keys as a steady one; any other
+       * entry there is judged as above.
        */
       classify(ref3, protectedReason, verified = true, tentative = false) {
         const paths = [];
         const missing2 = [];
         const conflicts = [];
+        const createdByRun = this.createdByRun(ref3);
+        const applied = [];
         for (const path of this.selected(ref3)) {
           let reason3 = protectedReason(path);
           let absent4 = false;
+          const created = createdByRun.includes(path);
           if (path === ref3.path) reason3 = "test file";
           else if (path === "squeal.config.json") reason3 = "policy file";
           else if (path.split("/").at(-1) === "package.json") reason3 = "package manifest";
           else if (this.#declared.some((rule3) => rule3.applies(ref3.path) && rule3.matches(path)))
             reason3 = "declared input";
           else {
-            try {
-              const entry4 = entryReason(join8(this.root, path));
-              if (entry4 === "directory" || (tentative || !verified) && entry4 !== void 0)
-                reason3 = entry4;
-              else absent4 = entry4 === "missing";
-            } catch {
-              reason3 = "path cannot be inspected";
-            }
+            const disk = this.#onDisk(path, created, tentative || !verified);
+            reason3 = disk.reason ?? reason3;
+            absent4 = disk.absent;
           }
           if (!verified) reason3 ??= "runner closure is unverified";
           if (reason3) conflicts.push({ path, reason: reason3 });
           else {
             paths.push(path);
             if (absent4) missing2.push(path);
+            if (created) applied.push(path);
           }
         }
-        return { paths, conflicts, verified, ...missing2.length === 0 ? {} : { missing: missing2 } };
+        return {
+          paths,
+          conflicts,
+          verified,
+          ...missing2.length === 0 ? {} : { missing: missing2 },
+          ...applied.length === 0 ? {} : { createdByRun: applied }
+        };
+      }
+      /**
+       * `path`'s entry as `classify` judges it: a directory conflicts, any other
+       * entry too when `strict` (a tentative or unverified reader), else a
+       * missing one is `absent`. A missing `createdByRun` path is neither.
+       */
+      #onDisk(path, created, strict) {
+        try {
+          const entry4 = entryReason(join8(this.root, path));
+          const made = created && entry4 === "missing" ? void 0 : entry4;
+          if (made === "directory" || strict && made !== void 0)
+            return { reason: made, absent: false };
+          return { absent: made === "missing" };
+        } catch {
+          return { reason: "path cannot be inspected", absent: false };
+        }
       }
       effective(raw, applied) {
         const excluded = new Set(applied.paths);
@@ -6714,10 +6782,12 @@ var init_policy_runtime = __esm({
         try {
           if (!isRecord(rule3)) throw new Error("must be an object");
           const unknown3 = Object.keys(rule3).filter(
-            (key3) => !["project", "tests", "paths"].includes(key3)
+            (key3) => !["project", "tests", "paths", "createdByRun"].includes(key3)
           );
           if (unknown3.length) throw new Error(`unknown fields: ${unknown3.join(", ")}`);
           if (typeof rule3.project !== "string") throw new Error("project must be a string");
+          if (rule3.createdByRun !== void 0 && typeof rule3.createdByRun !== "boolean")
+            throw new Error("createdByRun must be a boolean");
           for (const key3 of ["tests", "paths"]) {
             if (!Array.isArray(rule3[key3]) || rule3[key3].length === 0 || !rule3[key3].every((v) => typeof v === "string" && v.length > 0))
               throw new Error(`${key3} must be a nonempty array of nonempty strings`);
@@ -6733,7 +6803,9 @@ var init_policy_runtime = __esm({
           kept6.push({
             project: rule3.project,
             tests: tests2,
-            paths: [...new Set(rule3.paths.map(normalizeRuntimePath))].sort()
+            paths: [...new Set(rule3.paths.map(normalizeRuntimePath))].sort(),
+            // Row 026-111: `false` is the default, so a rule spelling it out normalizes as one without it.
+            ...rule3.createdByRun === true ? { createdByRun: true } : {}
           });
         } catch (error) {
           problems.push(`runtimeFiles[${i3}]: ${error.message}`);
@@ -6977,7 +7049,9 @@ function runtimePolicySignature(policy) {
     (rule3) => JSON.stringify([
       rule3.project,
       [...new Set(rule3.tests)].sort(),
-      [...new Set(rule3.paths)].sort()
+      [...new Set(rule3.paths)].sort(),
+      // Row 026-111: present only when set, so a signature without it is the one before.
+      ...rule3.createdByRun === true ? [{ createdByRun: true }] : []
     ])
   );
   return JSON.stringify([[...new Set(rules)].sort(), policy.inputs]);
@@ -13098,23 +13172,44 @@ function movedRuntimePaths(picked, ended2) {
   const moved4 = /* @__PURE__ */ new Set();
   for (const [a, b] of [
     [before5.paths, after3.paths],
-    [before5.missing, after3.missing]
+    [before5.missing, after3.missing],
+    // Row 026-111: a path whose `createdByRun` flipped during the run.
+    [before5.created, after3.created]
   ]) {
     for (const path of a) if (!b.includes(path)) moved4.add(path);
     for (const path of b) if (!a.includes(path)) moved4.add(path);
   }
   return [...moved4].sort();
 }
+function unmadeRuntimePaths(picked, ended2) {
+  const { created } = partsOf(picked);
+  return partsOf(ended2).unmade.filter((path) => created.includes(path));
+}
+function unmadeReason(paths) {
+  return `${UNMADE} (${listPaths(paths)})`;
+}
+function runtimePolicyMoved(picked, ended2) {
+  if (picked === ended2) return false;
+  if (!picked.includes('"unmade"') && !ended2.includes('"unmade"')) return true;
+  const kept6 = (identity5) => JSON.stringify({ ...partsOf(identity5), unmade: [] });
+  return kept6(picked) !== kept6(ended2);
+}
 function partsOf(identity5) {
-  if (identity5 === "") return { paths: [], missing: [] };
+  const none3 = { paths: [], missing: [], created: [], unmade: [] };
+  if (identity5 === "") return none3;
   try {
     const parsed5 = JSON.parse(identity5);
-    if (!Array.isArray(parsed5)) return { paths: [], missing: [] };
+    if (!Array.isArray(parsed5)) return none3;
     const [, paths, extra] = parsed5;
-    const missing2 = extra?.missing;
-    return { paths: strings5(paths), missing: strings5(missing2) };
+    const { missing: missing2, createdByRun, unmade } = extra ?? {};
+    return {
+      paths: strings5(paths),
+      missing: strings5(missing2),
+      created: strings5(createdByRun),
+      unmade: strings5(unmade)
+    };
   } catch {
-    return { paths: [], missing: [] };
+    return none3;
   }
 }
 function strings5(value) {
@@ -13140,6 +13235,7 @@ function rerunRuntimeMoved(ledger, moved4, runId) {
     }
   }
 }
+var UNMADE;
 var init_runtime_moved = __esm({
   "src/core/scheduler/runtime-moved.ts"() {
     "use strict";
@@ -13147,6 +13243,7 @@ var init_runtime_moved = __esm({
     init_context();
     init_ledger();
     init_queue();
+    UNMADE = "runtime files declared createdByRun were missing or not regular files when the run ended";
   }
 });
 
@@ -13199,10 +13296,8 @@ function storeDecision(entry4, end2, held4) {
   }
   const growth = end2.growth.get(file.id);
   const grew = growth === void 0 ? {} : { growth };
-  const runtimePolicy = end2.runtimePolicies?.get(file.id);
-  const picked = entry4.runtimePolicy ?? "";
-  if (runtimePolicy !== void 0 && picked !== runtimePolicy)
-    return { kind: "environment", runtime: movedRuntimePaths(picked, runtimePolicy), ...grew };
+  const runtime = runtimeAtEnd(entry4.runtimePolicy ?? "", end2.runtimePolicies?.get(file.id));
+  if (runtime !== void 0) return { ...runtime, ...grew };
   const paths = [...inputs2, ...growth?.growth ?? []].filter(end2.unstable);
   if (paths.length > 0) return { kind: "unstable", paths, ...grew };
   if (growth !== void 0 && growth.firstSeen.length > 0) {
@@ -13212,6 +13307,13 @@ function storeDecision(entry4, end2, held4) {
   if (growth === void 0) return { kind: "store", at: "ran", current: file.key === key3 };
   if (file.key !== key3) return { kind: "no-key", ...grew };
   return { kind: "store", at: "grown", current: false, ...grew };
+}
+function runtimeAtEnd(picked, ended2) {
+  if (ended2 === void 0) return void 0;
+  const unmade = unmadeRuntimePaths(picked, ended2);
+  if (unmade.length > 0) return { kind: "unmade", paths: unmade };
+  if (!runtimePolicyMoved(picked, ended2)) return void 0;
+  return { kind: "environment", runtime: movedRuntimePaths(picked, ended2) };
 }
 var init_store_decision = __esm({
   "src/core/scheduler/store-decision.ts"() {
@@ -13986,6 +14088,8 @@ function causeOf(decision, entry4, end2, outcome2) {
     }
     case "first-seen":
       return { kind: "first-seen", paths: growth?.firstSeen ?? [] };
+    case "unmade":
+      return { kind: "unmade", paths: decision.paths };
     case "store":
       return decision.at === "ran" ? { kind: "ran", paths: [] } : { kind: "grown", paths: growth?.growth ?? [] };
     default:
@@ -14016,13 +14120,14 @@ function touched(entry4, end2, outcome2) {
 }
 function runtimeMoved(entry4, end2) {
   const now = end2.runtimePolicies?.get(entry4.file.id);
-  return now !== void 0 && now !== entry4.runtimePolicy;
+  return now !== void 0 && runtimePolicyMoved(entry4.runtimePolicy, now);
 }
 var REASONS2;
 var init_reason = __esm({
   "src/core/run-evidence/reason.ts"() {
     "use strict";
     init_observed();
+    init_runtime_moved();
     init_text();
     REASONS2 = {
       superseded: "a newer run has the file at another key",
@@ -14035,6 +14140,7 @@ var init_reason = __esm({
       held: "a merge holds a path its key names",
       runtime: "the runtime's identity moved during the run",
       environment: "it loaded environment files its key lacks",
+      unmade: UNMADE,
       ran: "store at the key it ran under"
     };
   }
@@ -14079,7 +14185,7 @@ async function readKeepEvidence(sources, files6, report4) {
   const touched2 = [.../* @__PURE__ */ new Set([...inputs2.touched, ...read8.touched])].sort();
   return { changed: changed2, touched: touched2, observed: observed3, held: held4 };
 }
-function runtimeAtEnd(source2, root) {
+function runtimeAtEnd2(source2, root) {
   const now = source2.rulesNow();
   const was = new RuntimeFiles(source2.rules.runtimeFiles, source2.rules.inputs, root);
   const is = new RuntimeFiles(now.runtimeFiles, now.inputs, root);
@@ -14087,7 +14193,7 @@ function runtimeAtEnd(source2, root) {
   return (ref3) => {
     const identity5 = source2.identity(ref3);
     const selected2 = is.selected(ref3);
-    const same5 = JSON.stringify(was.selected(ref3)) === JSON.stringify(selected2);
+    const same5 = JSON.stringify(was.selected(ref3)) === JSON.stringify(selected2) && JSON.stringify(was.createdByRun(ref3)) === JSON.stringify(is.createdByRun(ref3));
     if (same5 && (selected2.length === 0 || !inputsMoved)) return identity5;
     return JSON.stringify([RULES_MOVED, identity5]);
   };
@@ -14252,7 +14358,7 @@ async function keepDecisions(sources, files6, report4) {
   const observed3 = evidence.observed ?? NOTHING_OBSERVED;
   const { changed: changed2 } = evidence;
   const { runtime: source2, root } = sources;
-  const runtime = source2 === void 0 ? void 0 : runtimeAtEnd(source2, root);
+  const runtime = source2 === void 0 ? void 0 : runtimeAtEnd2(source2, root);
   const end2 = runEnd(run10, outcome2.report, changed2, outcome2.requeue, observed3, runtime);
   return new Map(entries3.map((entry4) => [entry4.file.id, decisionOf(entry4, end2, outcome2, true)]));
 }
@@ -20143,6 +20249,7 @@ function tierRecord(context2, ledger, tier, report4, end2, setups, storedKeys = 
     firstSeen: [],
     grewEnvironment: [],
     runtimeMoved: [],
+    unmade: [],
     failedAnew: [],
     notStarted: [],
     otherMachine: [],
@@ -20198,6 +20305,8 @@ function recordCompleted(record2, entry4, decision) {
   } else if (decision.kind === "environment") {
     if (decision.runtime !== void 0) record2.runtimeMoved.push({ file, paths: decision.runtime });
     else record2.grewEnvironment.push(file);
+  } else if (decision.kind === "unmade") {
+    record2.unmade.push({ file, key: key3, samples: decision.paths });
   } else if (decision.kind === "store") {
     const ran = executedCoreOf(record2.report, file.ref) ?? HERE;
     const keyed = context2.keys.coreOf(file.ref.project);
@@ -20334,6 +20443,10 @@ function markUnknown(record2) {
     ...timedOut2 === null ? {} : { cause: "timeout" }
   });
   const byReason = /* @__PURE__ */ new Map();
+  for (const entry4 of record2.unmade) {
+    const reason4 = unmadeReason(entry4.samples);
+    byReason.set(reason4, [...byReason.get(reason4) ?? [], entry4]);
+  }
   for (const entry4 of record2.otherMachine) {
     byReason.set(entry4.reason, [...byReason.get(entry4.reason) ?? [], entry4]);
   }
@@ -20613,7 +20726,7 @@ function recordTier(context2, ledger, tier, report4, changedOnDisk2, requeue = f
     changedOnDisk2,
     requeue,
     observed3,
-    (ref3) => context2.keys.runtimeIdentity(ref3)
+    (ref3) => context2.keys.runtimePolicy(ref3)
   );
   const record2 = tierRecord(context2, ledger, tier, report4, end2, setups, storedKeys);
   ledger.queue.settlingOnce(
@@ -45474,6 +45587,14 @@ var init_keying = __esm({
       }
       runtimeIdentity(ref3) {
         return identityOf2(this.runtimeApplication(ref3));
+      }
+      /**
+       * What a run of `ref` compares at its end (`TierFile.runtimePolicy`):
+       * its runtime identity, and its `createdByRun` runtime files with those
+       * not made yet (row 026-111, `RuntimeFiles.runPolicy`). No key reads it.
+       */
+      runtimePolicy(ref3) {
+        return this.#runtime.runPolicy(ref3, this.runtimeApplication(ref3));
       }
       /** Called in the ledger transaction that publishes the matching worktree keys. */
       writeRuntimeApplications(refs2) {
@@ -80081,7 +80202,7 @@ var init_slow_tier = __esm({
         const waits2 = mayWait && !ledger.queue.isRecent(ref3);
         if (waits2 && ledger.claims.holds(key3)) return null;
         const inputs2 = context2.keys.stabilityPaths(ref3);
-        const runtimePolicy = context2.keys.runtimeIdentity(ref3);
+        const runtimePolicy = context2.keys.runtimePolicy(ref3);
         return { file, key: key3, inputs: inputs2, runtimePolicy, checkpointId, forced, waits: waits2 };
       }
       /**
@@ -82219,7 +82340,7 @@ function liveView(context2, ledger, options) {
     backlogSlot: (ref3) => backlogSlot(context2, ref3),
     file: (ref3) => ledger.file(ref3),
     inputs: (ref3) => context2.keys.stabilityPaths(ref3),
-    runtimePolicy: (ref3) => context2.keys.runtimeIdentity(ref3),
+    runtimePolicy: (ref3) => context2.keys.runtimePolicy(ref3),
     checkpointIdFor: (ref3) => ledger.checkpoints.idFor(ref3),
     checkpointActive: () => ledger.checkpoints.active,
     ordered: (turn) => ledger.ordered(turn, now),
@@ -126362,7 +126483,7 @@ function openStored(options) {
         } else found4.set(ref3, evidence);
       }
       const runtime = {
-        identity: (ref3) => keyer2.keys.runtimeIdentity(ref3),
+        identity: (ref3) => keyer2.keys.runtimePolicy(ref3),
         rules: options.policy,
         // Review 0.1.458 B3: the policy as a daemon reloads it after an edit during the run.
         rulesNow: () => readPolicy(options.root)
