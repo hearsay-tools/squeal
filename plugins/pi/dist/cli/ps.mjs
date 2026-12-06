@@ -1026,6 +1026,7 @@ var WORKTREE_META_ROWS = {
   reruns: { prefix: "reruns:", owner: "scheduler/rerun-memory" },
   interrupted: { prefix: "interrupted:", owner: "scheduler/interrupted" },
   heldFiles: { prefix: "held-files:", owner: "scheduler/held" },
+  outageWork: { prefix: "outage-work:", owner: "retry/outage-work" },
   promotions: { prefix: "promotions:", owner: "scheduler/promotions-row" },
   narrowAsks: { prefix: "narrow-asks:", owner: "scheduler/narrow-asks-row" },
   focused: { prefix: "focused:", owner: "scheduler/focused-row" },
@@ -4815,6 +4816,10 @@ function agent37Settings(config) {
   };
 }
 
+// src/core/runner-host/remote/machine-gone.ts
+var MachineGone = class extends Error {
+};
+
 // src/core/runner-host/remote/providers/agent37/api.ts
 import { request as httpRequest2 } from "node:http";
 var KNOWN_CODES = /* @__PURE__ */ new Set([
@@ -5008,7 +5013,7 @@ function apiOf(settings, env, timing) {
   });
 }
 function goneError(id) {
-  return new Error(`Agent37 instance ${id} is gone (deleted, or not in this workspace)`);
+  return new MachineGone(`Agent37 instance ${id} is gone (deleted, or not in this workspace)`);
 }
 async function untilRunning(api, id, seen, timing, signal) {
   let status = seen.status;
@@ -5061,7 +5066,7 @@ function agent37Machine(parts) {
         return;
       }
       await sleep3().catch((error) => {
-        if (error.message !== goneError(id).message) throw error;
+        if (!(error instanceof MachineGone)) throw error;
       });
     }
   };
@@ -6631,7 +6636,7 @@ var PROXMOX_TIMING = {
   taskPoll: { first: 500, max: 2e3, limit: 6e5 },
   bootstrap: BOOTSTRAP_DEADLINES
 };
-var ProxmoxGoneError = class extends Error {
+var ProxmoxGoneError = class extends MachineGone {
   constructor(id, pool) {
     super(`Proxmox guest ${id} is gone (deleted, or no longer in pool "${pool}")`);
   }

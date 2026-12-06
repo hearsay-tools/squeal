@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.766";
+  if (true) return "0.1.767";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -554,6 +554,7 @@ var init_store = __esm({
       reruns: { prefix: "reruns:", owner: "scheduler/rerun-memory" },
       interrupted: { prefix: "interrupted:", owner: "scheduler/interrupted" },
       heldFiles: { prefix: "held-files:", owner: "scheduler/held" },
+      outageWork: { prefix: "outage-work:", owner: "retry/outage-work" },
       promotions: { prefix: "promotions:", owner: "scheduler/promotions-row" },
       narrowAsks: { prefix: "narrow-asks:", owner: "scheduler/narrow-asks-row" },
       focused: { prefix: "focused:", owner: "scheduler/focused-row" },
@@ -19053,6 +19054,37 @@ CREATE TABLE IF NOT EXISTS ${CLOSURE_PATHS_TABLE} (
   }
 });
 
+// src/core/scheduler/fresh-walks.ts
+function changedUnder(environment, changedMeanwhile) {
+  const read8 = [...environment.files, ...(environment.imports ?? []).map((file) => file.path)];
+  return read8.some((path) => changedMeanwhile.has(path));
+}
+function bindWalks(part2, resolved2, changedMeanwhile) {
+  const keep = new Set(resolved2.map(testFileId));
+  const stale3 = [];
+  for (const closure of part2.closures) {
+    const ref3 = closure.testFile;
+    if (!keep.has(testFileId(ref3))) continue;
+    if ([ref3.path, ...closure.paths].some((path) => changedMeanwhile.has(path))) {
+      stale3.push(ref3);
+      keep.delete(testFileId(ref3));
+    }
+  }
+  return {
+    stale: stale3,
+    walks: {
+      closures: part2.closures.filter((closure) => keep.has(testFileId(closure.testFile))),
+      environments: part2.environments?.filter((env) => !changedUnder(env, changedMeanwhile)) ?? null
+    }
+  };
+}
+var init_fresh_walks = __esm({
+  "src/core/scheduler/fresh-walks.ts"() {
+    "use strict";
+    init_reverse_index();
+  }
+});
+
 // src/core/scheduler/notes.ts
 import { posix as posix9 } from "node:path";
 function unmatchedInputNotes(unmatched2, testFiles3, unlistedDirs = []) {
@@ -19654,10 +19686,11 @@ var init_quiet = __esm({
 function runnerPartBoundMs(timeoutMs) {
   return (timeoutMs ?? CLAIM_UNBOUNDED_MS) + CLAIM_GRACE_MS + RUNNER_PART_MARGIN_MS;
 }
-function runnerPartBound(context2) {
+function runnerPartBound(context2, options = {}) {
   return new RunnerPartBound(
     context2.runnerPartMs ?? runnerPartBoundMs(context2.policy.runner.timeoutMs),
-    context2.wakes
+    context2.wakes,
+    options
   );
 }
 function seconds2(ms2) {
@@ -19672,15 +19705,26 @@ var init_runner_work_bound = __esm({
     RunnerPartBound = class {
       /**
        * `wakes` is the scheduler's loop, whose wake ends a call past its bound
-       * (row 011-352), `ms` of elapsed time after the call (row 011-369).
+       * (row 011-352), `ms` of elapsed time after the call (row 011-369), or
+       * after the first call with `whole` (row 026-108 S4).
        */
-      constructor(ms2, wakes) {
+      constructor(ms2, wakes, options = {}) {
         this.ms = ms2;
         this.#wakes = wakes;
+        this.#whole = options.whole === true;
       }
       ms;
       #abandoned = null;
       #wakes;
+      #whole;
+      /** With `whole`: the one wake of every call, stated at the first. */
+      #wake = null;
+      /** With `whole`: the calls in flight, each rejected at that wake. */
+      #open = /* @__PURE__ */ new Set();
+      /** Whether a call was abandoned past the bound. */
+      get abandoned() {
+        return this.#abandoned !== null;
+      }
       call(call3) {
         if (this.#abandoned !== null) return Promise.reject(new Error(this.#abandoned));
         const answer4 = call3();
@@ -19691,16 +19735,38 @@ var init_runner_work_bound = __esm({
         const abandoned = new Promise((_, rejected) => {
           reject = rejected;
         });
-        const wake = this.#wakes.slot("runner-part-bound", () => {
-          this.#abandoned ??= `no answer within ${seconds2(this.ms)}; the call was abandoned`;
-          reject(new Error(this.#abandoned));
-        });
-        wake.after(this.ms);
+        const ended2 = this.#whole ? this.#joinWhole(reject) : this.#perCall(reject);
         const waited = this.#wakes.waitFor(
           { for: "wake", reason: "runner-part-bound" },
           Promise.race([answer4, abandoned])
         );
-        return waited.finally(() => wake.drop());
+        return waited.finally(ended2);
+      }
+      /** With `whole`: its wake leaves the loop, once the part's calls ended. Without, nothing. */
+      end() {
+        this.#wake?.drop();
+        this.#wake = null;
+      }
+      #abandon() {
+        const within4 = `no answer within ${seconds2(this.ms)}`;
+        this.#abandoned ??= this.#whole ? `${within4} for its calls together; the call was abandoned` : `${within4}; the call was abandoned`;
+        return new Error(this.#abandoned);
+      }
+      #perCall(reject) {
+        const wake = this.#wakes.slot("runner-part-bound", () => reject(this.#abandon()));
+        wake.after(this.ms);
+        return () => wake.drop();
+      }
+      #joinWhole(reject) {
+        this.#open.add(reject);
+        if (this.#wake === null) {
+          this.#wake = this.#wakes.slot("runner-part-bound", () => {
+            const error = this.#abandon();
+            for (const open8 of this.#open) open8(error);
+          });
+          this.#wake.after(this.ms);
+        }
+        return () => this.#open.delete(reject);
       }
     };
   }
@@ -19766,9 +19832,8 @@ function reloadPolicy(context2, ledger, changes) {
   }
   return applied;
 }
-async function fetchRunnerRetry(context2, ledger, only2 = () => true) {
+async function fetchRunnerRetry(context2, ledger, only2 = () => true, bound = runnerPartBound(context2)) {
   if (!ledger.broken) return null;
-  const bound = runnerPartBound(context2);
   const failures = /* @__PURE__ */ new Map();
   const environments3 = await tryRunner(
     context2,
@@ -19817,19 +19882,21 @@ async function keyRunnerRetry(context2, retry2, retouched = []) {
   touched2.push(...(await keys.trackUntracked()).map((change4) => change4.testFile));
   return [...touched2, ...retry2.refs, ...retouched];
 }
-function storeRunnerRetry(context2, ledger, retry2, touched2, only2) {
-  if (retry2.environments !== null) {
-    recordImportGraph(context2, { environments: retry2.environments });
+function storeRunnerRetry(context2, ledger, retry2, touched2, only2, changedMeanwhile = /* @__PURE__ */ new Set()) {
+  const resolved2 = retry2.closures.map((closure) => closure.testFile);
+  const { stale: stale3, walks } = bindWalks(retry2, resolved2, changedMeanwhile);
+  if (walks.environments !== null && walks.environments !== void 0) {
+    recordImportGraph(context2, { environments: walks.environments });
   }
   if (retry2.omitted !== null) {
     recordOmittedTestFiles(context2.store, context2.worktreeId, retry2.omitted);
   }
   applyListing(context2, ledger, retry2.listed);
-  const resolved2 = retry2.closures.map((closure) => closure.testFile);
-  storeClosures(context2, resolved2, { closures: retry2.closures });
+  storeClosures(context2, resolved2, { closures: walks.closures ?? [] });
   ledger.settle(touched2, NOTHING_CHANGED);
   if (only2 === void 0) settleFailures(ledger, retry2.failures, true, NOTHING_CHANGED);
   else settleRecovered(ledger, retry2.failures, only2);
+  return stale3;
 }
 async function readEnvironments(context2, failures, bound) {
   const read8 = () => context2.runner.environment();
@@ -19914,6 +19981,7 @@ var init_revision = __esm({
     init_context();
     init_editor_scratch();
     init_failures2();
+    init_fresh_walks();
     init_notes2();
     init_omitted_test_files();
     init_quiet();
@@ -37223,6 +37291,16 @@ var init_config2 = __esm({
   }
 });
 
+// src/core/runner-host/remote/machine-gone.ts
+var MachineGone;
+var init_machine_gone = __esm({
+  "src/core/runner-host/remote/machine-gone.ts"() {
+    "use strict";
+    MachineGone = class extends Error {
+    };
+  }
+});
+
 // src/core/runner-host/remote/providers/agent37/api.ts
 import { request as httpRequest2 } from "node:http";
 function errorCode2(body2) {
@@ -37424,7 +37502,7 @@ function apiOf(settings, env, timing) {
   });
 }
 function goneError(id) {
-  return new Error(`Agent37 instance ${id} is gone (deleted, or not in this workspace)`);
+  return new MachineGone(`Agent37 instance ${id} is gone (deleted, or not in this workspace)`);
 }
 async function untilRunning(api, id, seen2, timing, signal4) {
   let status4 = seen2.status;
@@ -37477,7 +37555,7 @@ function agent37Machine(parts3) {
         return;
       }
       await sleep34().catch((error) => {
-        if (error.message !== goneError(id).message) throw error;
+        if (!(error instanceof MachineGone)) throw error;
       });
     }
   };
@@ -37490,6 +37568,7 @@ var init_machine = __esm({
   "src/core/runner-host/remote/providers/agent37/machine.ts"() {
     "use strict";
     init_json();
+    init_machine_gone();
     init_git_keeper();
     init_timing();
     init_unusable();
@@ -39575,6 +39654,7 @@ var init_machine2 = __esm({
   "src/core/runner-host/remote/providers/proxmox/machine.ts"() {
     "use strict";
     init_json();
+    init_machine_gone();
     init_machines_store();
     init_ssh_ready();
     init_timing();
@@ -39594,7 +39674,7 @@ var init_machine2 = __esm({
       taskPoll: { first: 500, max: 2e3, limit: 6e5 },
       bootstrap: BOOTSTRAP_DEADLINES
     };
-    ProxmoxGoneError = class extends Error {
+    ProxmoxGoneError = class extends MachineGone {
       constructor(id, pool2) {
         super(`Proxmox guest ${id} is gone (deleted, or no longer in pool "${pool2}")`);
       }
@@ -66398,6 +66478,65 @@ var init_sliced_write = __esm({
   }
 });
 
+// src/core/retry/outage-work.ts
+function readOutageWork(store, worktreeId) {
+  const raw = store.meta.get(worktreeMetaKey("outageWork", worktreeId));
+  if (raw === null) return null;
+  try {
+    const value = JSON.parse(raw);
+    return typeof value?.since === "number" ? {
+      since: value.since,
+      ...typeof value.until === "number" ? { until: value.until } : {},
+      ...typeof value.by === "string" ? { by: value.by } : {}
+    } : null;
+  } catch {
+    return null;
+  }
+}
+var outageWorkInFlight, OutageWork;
+var init_outage_work = __esm({
+  "src/core/retry/outage-work.ts"() {
+    "use strict";
+    init_store();
+    outageWorkInFlight = (record2, serving) => record2 !== null && record2.until === void 0 && (record2.by === void 0 || record2.by === serving);
+    OutageWork = class {
+      constructor(store, worktreeId, now, failed7, incarnation) {
+        this.store = store;
+        this.worktreeId = worktreeId;
+        this.now = now;
+        this.failed = failed7;
+        this.incarnation = incarnation;
+      }
+      store;
+      worktreeId;
+      now;
+      failed;
+      incarnation;
+      #inFlight = 0;
+      /** `work`, recorded as outage work in flight until it settles. */
+      async track(work) {
+        if (this.#inFlight++ === 0) this.#write({ since: this.now() });
+        try {
+          return await work();
+        } finally {
+          if (--this.#inFlight === 0) {
+            const since = readOutageWork(this.store, this.worktreeId)?.since ?? this.now();
+            this.#write({ since, until: this.now() });
+          }
+        }
+      }
+      #write(span) {
+        const record2 = this.incarnation === void 0 ? span : { ...span, by: this.incarnation };
+        try {
+          this.store.meta.set(worktreeMetaKey("outageWork", this.worktreeId), JSON.stringify(record2));
+        } catch (error) {
+          this.failed(error);
+        }
+      }
+    };
+  }
+});
+
 // src/core/lint/fingerprint.ts
 import { createHash as createHash47 } from "node:crypto";
 function hash3(text4) {
@@ -75779,37 +75918,6 @@ var init_edit_cut = __esm({
   }
 });
 
-// src/core/scheduler/fresh-walks.ts
-function changedUnder(environment, changedMeanwhile) {
-  const read8 = [...environment.files, ...(environment.imports ?? []).map((file) => file.path)];
-  return read8.some((path) => changedMeanwhile.has(path));
-}
-function bindWalks(part2, resolved2, changedMeanwhile) {
-  const keep = new Set(resolved2.map(testFileId));
-  const stale3 = [];
-  for (const closure of part2.closures) {
-    const ref3 = closure.testFile;
-    if (!keep.has(testFileId(ref3))) continue;
-    if ([ref3.path, ...closure.paths].some((path) => changedMeanwhile.has(path))) {
-      stale3.push(ref3);
-      keep.delete(testFileId(ref3));
-    }
-  }
-  return {
-    stale: stale3,
-    walks: {
-      closures: part2.closures.filter((closure) => keep.has(testFileId(closure.testFile))),
-      environments: part2.environments?.filter((env) => !changedUnder(env, changedMeanwhile)) ?? null
-    }
-  };
-}
-var init_fresh_walks = __esm({
-  "src/core/scheduler/fresh-walks.ts"() {
-    "use strict";
-    init_reverse_index();
-  }
-});
-
 // src/core/scheduler/stored-affected.ts
 import { inflateRawSync as inflateRawSync4 } from "node:zlib";
 function affectedAsk(changes, content, seen2) {
@@ -78289,6 +78397,42 @@ var init_narrow_run = __esm({
   }
 });
 
+// src/core/scheduler/stored-outages.ts
+function storedOutages(store, worktreeId, ledger, match2) {
+  const runs2 = /* @__PURE__ */ new Map();
+  for (const run10 of store.failures.unknownRuns(worktreeId)) {
+    const notRun = storedNotRun(run10.notRun, run10.reason);
+    if (notRun !== void 0 && match2(notRun)) runs2.set(testFileId(run10.testFile), run10);
+  }
+  if (runs2.size === 0) return [];
+  const candidates2 = [];
+  for (const file of ledger.files.values()) {
+    if (file.key === null || file.resultKey === file.key || file.unknownKey !== null) continue;
+    if (file.blocked !== null || file.phase !== null || !runs2.has(file.id)) continue;
+    candidates2.push(file);
+  }
+  if (candidates2.length === 0) return [];
+  const summaries = /* @__PURE__ */ new Map();
+  for (const state of store.knownStates.list(
+    worktreeId,
+    candidates2.map((f) => f.ref)
+  )) {
+    if (state.validity !== "unknown" || state.summary === null) continue;
+    summaries.set(
+      testFileId({ project: state.check.project, path: state.check.testPath }),
+      state.summary
+    );
+  }
+  return candidates2.filter((file) => summaries.get(file.id) === runs2.get(file.id)?.reason);
+}
+var init_stored_outages = __esm({
+  "src/core/scheduler/stored-outages.ts"() {
+    "use strict";
+    init_reverse_index();
+    init_not_run();
+  }
+});
+
 // src/core/scheduler/outage-recovery.ts
 function blockedFor(ledger, match2) {
   for (const file of ledger.files.values()) {
@@ -78314,23 +78458,29 @@ function outageRecoveryRequest(match2, claimed) {
     start: { closed: 0 },
     installWait: { atOnce: 0 },
     runnerWork: {
+      unlocked: true,
       whenPending: async (context2, ledger) => {
         if (!blockedFor(ledger, match2)) return null;
-        const retry2 = await fetchRunnerRetry(context2, ledger, only2);
+        const bound = runnerPartBound(context2, { whole: true });
+        const retry2 = await fetchRunnerRetry(context2, ledger, only2, bound).finally(
+          () => bound.end()
+        );
         if (retry2 === null) return null;
         attempted = true;
+        if (bound.abandoned) return null;
         let touched2 = [];
         return {
           key: async () => {
             touched2 = await keyRunnerRetry(context2, retry2);
           },
-          store: (held4) => storeRunnerRetry(context2, held4, retry2, touched2, only2)
+          store: (held4, meanwhile) => storeRunnerRetry(context2, held4, retry2, touched2, only2, meanwhile)
         };
       }
     },
     store: {
       stage: (context2, ledger) => {
-        const requeued = requeueMatching(ledger, match2);
+        const stored4 = storedOutages(context2.store, context2.worktreeId, ledger, match2);
+        const requeued = requeueMatching(ledger, match2, stored4);
         const covered = [...requeued];
         takeRetries(context2, ledger, (file) => {
           covered.push(file);
@@ -78348,8 +78498,12 @@ function outageRecoveryRequest(match2, claimed) {
     }
   };
 }
-function requeueMatching(ledger, match2) {
+function requeueMatching(ledger, match2, stored4) {
   const files6 = [];
+  for (const file of stored4) {
+    ledger.touch(file);
+    files6.push(file);
+  }
   for (const file of ledger.files.values()) {
     if (file.key === null || file.unknownKey !== file.key || file.unknownNotRun === null) continue;
     if (file.blocked !== null || file.phase !== null) continue;
@@ -78382,6 +78536,8 @@ var init_outage_recovery = __esm({
     init_files();
     init_retries();
     init_revision();
+    init_runner_work_bound();
+    init_stored_outages();
   }
 });
 
@@ -78772,7 +78928,7 @@ var init_record2 = __esm({
 
 // src/core/scheduler/request-intake.ts
 import { randomUUID as randomUUID19 } from "node:crypto";
-var NO_PASS, DEFERRED, RequestIntake;
+var NO_PASS, DEFERRED, NONE5, RequestIntake;
 var init_request_intake = __esm({
   "src/core/scheduler/request-intake.ts"() {
     "use strict";
@@ -78781,6 +78937,7 @@ var init_request_intake = __esm({
     init_covered_files2();
     NO_PASS = "the change feed delivered no reconciliation pass that started after the request (its pass failed, or the daemon closed first)";
     DEFERRED = /* @__PURE__ */ Symbol("deferred");
+    NONE5 = /* @__PURE__ */ new Set();
     RequestIntake = class {
       #host;
       /** Spec 021 D2: each retried request waits under a key of its own. */
@@ -78893,6 +79050,8 @@ var init_request_intake = __esm({
           )
         );
         if (first2 !== DEFERRED || pending === null) return this.#staged(first2);
+        if ("unlocked" in runnerWork && runnerWork.unlocked === true)
+          return this.#unlocked(request, store, id, pending);
         return host.afterRunnerWork(async () => {
           const { context: context2, ledger } = host.started();
           const reason3 = host.waiting();
@@ -78905,6 +79064,42 @@ var init_request_intake = __esm({
         }, `${operation} after the runner work`);
       }
       /**
+       * Row 026-108 S4: `pending`'s runner calls in the runner work's turn
+       * without the lock, then its keying and the stage under it, as `#perTry`
+       * takes them. An install awaited by then drops what the runner said: the
+       * stage takes the install-wait answer. Row 026-108 R1 (review 0.1.761,
+       * B1): the paths the revisions reconciled meanwhile change are collected
+       * as a refinement's runner phase collects them (`Ledger.refineChanges`),
+       * and the stage stores no walk read from one of them (`Recovery.store`).
+       */
+      #unlocked(request, store, id, pending) {
+        const host = this.#host;
+        const { operation } = request;
+        const plan2 = void 0;
+        return host.runnerWorkTurn(async () => {
+          const { context: context2, ledger } = host.started();
+          ledger.refineChanges = /* @__PURE__ */ new Set();
+          try {
+            const asked = host.waiting() === null ? await pending(context2, ledger) : null;
+            return await host.lock.run(async () => {
+              const meanwhile = ledger.refineChanges ?? /* @__PURE__ */ new Set();
+              ledger.refineChanges = null;
+              const reason3 = host.waiting();
+              const recovered = reason3 === null ? asked : null;
+              if (recovered !== null) await this.#request(operation, (n) => recovered.key(n));
+              return this.#request(
+                operation,
+                async () => this.#staged(
+                  this.#stage(request, store, plan2, id, reason3, recovered, false, meanwhile)
+                )
+              );
+            }, `${operation} after the runner work`);
+          } finally {
+            ledger.refineChanges = null;
+          }
+        }, operation);
+      }
+      /**
        * One try, under the lock: the install-wait answer or the stage, in one
        * transaction with the record of its covered files under `id` (row
        * 011-325); after its commit, the stage's covered files are its progress
@@ -78912,8 +79107,9 @@ var init_request_intake = __esm({
        * answer records its covered files not queued, with the reason, and has
        * no progress record and wakes nothing.
        */
-      #stage(request, store, plan2, id, reason3, recovered, deferWhenPending) {
+      #stage(request, store, plan2, id, reason3, recovered, deferWhenPending, changedMeanwhile = NONE5) {
         const { installWait: installWait3 } = request;
+        let stale3 = [];
         const done = this.#transact((context2, ledger) => {
           if (reason3 !== null && "stage" in installWait3) {
             const waited = installWait3.stage(context2, ledger, id, reason3);
@@ -78921,13 +79117,14 @@ var init_request_intake = __esm({
             return { waited: waited.answer };
           }
           if (deferWhenPending && (ledger.broken || this.#host.runnerPending())) return DEFERRED;
-          recovered?.store(ledger);
+          stale3 = recovered?.store(ledger, changedMeanwhile) ?? [];
           const staged = store.stage(context2, ledger, plan2, id);
           if (store.record === void 0) recordCovered(context2, ledger, id, staged.covered, null);
           return staged;
         });
         if (done === DEFERRED) return DEFERRED;
         if ("waited" in done) return done.waited;
+        if (stale3.length > 0) this.#host.carry(stale3);
         this.#host.record(done.covered);
         this.#wake(request.wake, done.covered);
         return done.answer;
@@ -81116,6 +81313,8 @@ var init_runner_work = __esm({
       host;
       /** Runner work in arrival order; no tier is selected while any is left. */
       #tasks = [];
+      /** Row 026-108 S4: `inTurn` tasks running, shifted off `#tasks`. */
+      #turns = 0;
       /** A refinement is in its runner phase: shifted off `#tasks`, not applied yet. */
       #refining = false;
       /** Row 026-32: the step the runner phase runs, `null` before its first step and once it ends. */
@@ -81124,8 +81323,9 @@ var init_runner_work = __esm({
       #carried = /* @__PURE__ */ new Map();
       /** Spec 026 D1.2: the runner work deferred keying owes the next wake (`catchUp`). */
       #owed = new OwedRunnerWork();
+      /** The tasks queued, and one in its turn without the lock (`inTurn`). */
       get size() {
-        return this.#tasks.length;
+        return this.#tasks.length + this.#turns;
       }
       get refining() {
         return this.#refining;
@@ -81426,6 +81626,39 @@ var init_runner_work = __esm({
           });
           this.host.pump();
         });
+      }
+      /**
+       * Row 026-108 S4: runs `task` once the runner work before it is done,
+       * without the lock; it counts as queued runner work until it settles
+       * (`size`), so no tier is selected meanwhile. `operation` names it.
+       */
+      inTurn(task, operation) {
+        if (this.host.closed()) return Promise.reject(new Error("squeal scheduler: closed"));
+        return new Promise((resolve62, reject) => {
+          this.#tasks.push({
+            run: async () => {
+              this.#turns += 1;
+              try {
+                if (this.host.closed()) throw new Error(`squeal scheduler: closed before ${operation}`);
+                resolve62(await task());
+              } catch (error) {
+                reject(error);
+              } finally {
+                this.#turns -= 1;
+              }
+            },
+            cancel: () => reject(new Error("squeal scheduler: closed"))
+          });
+          this.host.pump();
+        });
+      }
+      /**
+       * Row 026-108 R1: test files whose walk a recovery read before a revision
+       * changed it; the next refinement resolves them again, as it does a
+       * refinement's own (`fresh-walks.ts`).
+       */
+      carry(refs2) {
+        for (const ref3 of refs2) this.#carried.set(testFileId(ref3), ref3);
       }
       /** Settles every queued task: the scheduler closed first. */
       cancel() {
@@ -82681,6 +82914,7 @@ var init_scheduler2 = __esm({
     init_not_run();
     init_notes();
     init_load();
+    init_outage_work();
     init_reconcile();
     init_state2();
     init_fingerprint();
@@ -82755,6 +82989,13 @@ var init_scheduler2 = __esm({
           this.#wakes
         );
         this.#install = new InstallStamps(options.root);
+        this.#outageWork = new OutageWork(
+          options.store,
+          options.worktreeId,
+          this.#now,
+          (error) => this.#backgroundError("could not record a retry or a remote's recovery in flight", error),
+          options.incarnation
+        );
         this.#storedKeys = new StoredKeys(this.#now());
         this.#hold = new MergeHold({
           root: options.root,
@@ -82964,6 +83205,10 @@ var init_scheduler2 = __esm({
       /** The pump was asked for while it ran: once stopped on an error, it starts again. */
       #asked = false;
       #closed = false;
+      /** Row 026-108 S2: the recoveries asked before the start settled, taken once it has. */
+      #owedRecoveries = [];
+      /** Row 026-108 R2: retries and recoveries in flight, recorded for a named wait. */
+      #outageWork;
       #closing = null;
       /** Aborted by a `squeal stop`'s close: every tier in flight is cancelled (D10, task 001-367). */
       #stop = new AbortController();
@@ -83024,7 +83269,9 @@ var init_scheduler2 = __esm({
           },
           runnerPending: () => this.#runnerWork.size > 0 || this.#runnerWork.refining,
           afterRunnerWork: (task, operation) => this.#runnerWork.afterTier(task, operation),
+          runnerWorkTurn: (task, operation) => this.#runnerWork.inTurn(task, operation),
           record: (files6) => this.#requests.ask(files6),
+          carry: (files6) => this.#runnerWork.carry(files6),
           wakeAll: () => this.#groups.preempt(),
           wakeLane: (group) => {
             this.#groups.lanes(this.#started().context.policy);
@@ -83154,6 +83401,7 @@ var init_scheduler2 = __esm({
         }, "starting the scheduler");
         this.#runnerWake.ask({ kind: "started" });
         this.#pump();
+        this.#takeOwedRecoveries();
       }
       dormantListingSettled() {
         return this.#runnerWake.listingSettled();
@@ -83475,8 +83723,24 @@ var init_scheduler2 = __esm({
        * runner failure stays blocked; a queued or running file needs nothing.
        */
       async requeueUnknown(match2) {
-        if (this.#closed || this.#context === null || this.#ledger === null) return 0;
-        return this.#runnerWake.take(this.#recovery(match2));
+        if (this.#closed) return 0;
+        if (this.#context === null || this.#ledger === null) {
+          this.#owedRecoveries.push(match2);
+          return 0;
+        }
+        return this.#outageWork.track(() => this.#runnerWake.take(this.#recovery(match2)));
+      }
+      /** Row 026-108 S2: the recoveries asked during the start, taken now that it settled. */
+      #takeOwedRecoveries() {
+        const owed2 = this.#owedRecoveries;
+        this.#owedRecoveries = [];
+        for (const match2 of owed2) {
+          void this.#wakes.track(
+            () => this.requeueUnknown(match2).catch(
+              (error) => this.#backgroundError("could not take a remote's recovery asked during the start", error)
+            )
+          );
+        }
       }
       /** Row 026-58: the recovery of `match`'s outage, its claimed retries asked (row 018-12). */
       #recovery(match2) {
@@ -83498,9 +83762,15 @@ var init_scheduler2 = __esm({
       requestGroupPaths(group, paths, options = {}) {
         return this.#runnerWake.take(narrowRequest(group, paths, this.#groups, options));
       }
-      /** `squeal retry` (001-368): queues the requests in the store that may run now. */
+      /**
+       * `squeal retry` (001-368): queues the requests in the store that may run
+       * now. Row 026-108 R2: in flight for a named wait from its acceptance,
+       * behind runner work too, to its end (`OutageWork`).
+       */
       requestRetries() {
-        return this.#runnerWake.take(retryRequest({ first: this.#retryRecovery }));
+        return this.#outageWork.track(
+          () => this.#runnerWake.take(retryRequest({ first: this.#retryRecovery }))
+        );
       }
       /**
        * `takeRetries`, each retry it claims and queues asked (row 018-12): in a
@@ -93519,9 +93789,44 @@ function remoteSummary(host, text4, row2 = "summary") {
     host.log(`could not persist the remote's ${row2} (${text4}): ${String(error)}`);
   }
 }
+function predecessorOutage(host, imports2) {
+  let read8 = false;
+  return () => {
+    if (read8) return false;
+    read8 = true;
+    const { store, worktreeId } = host.opened;
+    try {
+      return store.failures.unknownRuns(worktreeId).some((run10) => {
+        const notRun = imports2.storedNotRun(run10.notRun, run10.reason);
+        return notRun !== void 0 && imports2.healsOnRecovery(notRun);
+      });
+    } catch (error) {
+      host.log(`remote recovery: an earlier daemon's outage not read: ${message(error)}`);
+      return false;
+    }
+  };
+}
 function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote, silenced = () => false) {
   const { root, worktreeId, store, commonDir } = host.opened;
   const { createDaemonRemote: createDaemonRemote2, healsOnRecovery: healsOnRecovery2, recordVerifiedMachine: recordVerifiedMachine2 } = imports2;
+  const recover2 = (tries) => {
+    if (silenced() || host.exiting()) return;
+    const scheduler = host.scheduler();
+    if (scheduler === null) {
+      if (tries > 1) setTimeout(() => recover2(tries - 1), RECOVERY_RETRY_MS).unref();
+      else host.log("remote recovery: the daemon's scheduler never started; nothing re-queued");
+      return;
+    }
+    void scheduler.requeueUnknown?.(healsOnRecovery2).then((count5) => {
+      if (count5 > 0 && !silenced()) {
+        host.log(`remote recovery: re-queued ${count5} unknown test file(s)`);
+      }
+    }).catch((error) => {
+      if (!silenced()) {
+        host.log(`remote recovery: could not re-queue unknown files: ${message(error)}`);
+      }
+    });
+  };
   const remote = (createRemote ?? createDaemonRemote2)({
     root,
     commonDir,
@@ -93553,18 +93858,9 @@ function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote, s
     provenObserved: async (observed3) => await host.scheduler()?.provenObserved?.(observed3) ?? observed3.paths,
     // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
     // files left unknown by that outage so they heal automatically.
-    onRecovered: () => {
-      if (silenced()) return;
-      void host.scheduler()?.requeueUnknown?.(healsOnRecovery2).then((count5) => {
-        if (count5 > 0 && !silenced()) {
-          host.log(`remote recovery: re-queued ${count5} unknown test file(s)`);
-        }
-      }).catch((error) => {
-        if (!silenced()) {
-          host.log(`remote recovery: could not re-queue unknown files: ${message(error)}`);
-        }
-      });
-    },
+    onRecovered: () => recover2(RECOVERY_TRIES),
+    // Row 026-108 S2 (#352): an earlier daemon's outage is recovered at the first ready connect.
+    outageBefore: predecessorOutage(host, imports2),
     // Spec 026 D26.1 (row 026-65): the machine a remote-key connect verified, for the clone.
     onVerifiedMachine: (pool2, machine) => {
       if (silenced()) return;
@@ -93586,6 +93882,7 @@ function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote, s
   runnerGate.attachRemote(remote);
   return remote;
 }
+var RECOVERY_RETRY_MS, RECOVERY_TRIES;
 var init_remote2 = __esm({
   "src/core/daemon/runner-assembly/remote.ts"() {
     "use strict";
@@ -93593,6 +93890,8 @@ var init_remote2 = __esm({
     init_summary();
     init_remote_status();
     init_open5();
+    RECOVERY_RETRY_MS = 1e3;
+    RECOVERY_TRIES = 300;
   }
 });
 
@@ -95433,6 +95732,7 @@ function withRemoteLane(options) {
   let failures = 0;
   let notRun = 0;
   let hadOutage = false;
+  let wasReady = false;
   const leftNotRun = (count5) => {
     notRun += count5;
     if (count5 > 0) hadOutage = true;
@@ -95544,7 +95844,9 @@ function withRemoteLane(options) {
       options.status(
         remoteKey && remoteCore !== null ? remoteKeyStatusLine(target, remoteCore) : `remote ${target}: ${tiersName} runs ${remotePlans ? "and planning " : ""}of ${local3.name} go there (Node ${host.node}; environment equal)`
       );
-      if (hadOutage) {
+      const first2 = !wasReady;
+      wasReady = true;
+      if (hadOutage || first2 && options.outageBefore?.() === true) {
         hadOutage = false;
         options.onRecovered?.();
       }
@@ -96084,6 +96386,9 @@ function withRemoteLane(options) {
   };
   return {
     connectNow,
+    reachNow() {
+      if (tried && !closed && state.kind === "down" && !state.diskCheck) connect3();
+    },
     async firstConnect() {
       connectNow();
       await connecting;
@@ -96686,6 +96991,22 @@ function shareMachine(options) {
     }
     return null;
   };
+  const dropGone = async (m, error) => {
+    request.log(
+      `remote machine ${m.id} is gone (${error.message}); the next reach acquires another`
+    );
+    machine = null;
+    awake = false;
+    verdict = null;
+    disarm();
+    if (lease.holds(m.id)) lease.drop();
+    const at2 = socket(m);
+    if (at2 !== null) await closeMaster(sshOf(m), at2).catch(() => {
+    });
+    await changeMachinesSoon(registry, forgettingMachine(m)).catch((e) => {
+      request.log(`remote machines file not written: ${String(e)}`);
+    });
+  };
   const reachOnce = async () => {
     await closing;
     const leased2 = leases();
@@ -96711,7 +97032,12 @@ function shareMachine(options) {
       const wake = () => m.wake(asked.signal).catch((error) => {
         throw exited2() ? refused() : error;
       });
-      const woke = await (m.syncGit === void 0 ? wake() : asWriter(wake));
+      const woke = await (m.syncGit === void 0 ? wake() : asWriter(wake)).catch(
+        async (error) => {
+          if (error instanceof MachineGone && machine === m) await dropGone(m, error);
+          throw error;
+        }
+      );
       incarnation++;
       const moves = await moveTo(m, woke, was);
       if (released) throw refused();
@@ -97026,6 +97352,7 @@ var init_machine_share = __esm({
     init_disk_recheck();
     init_lease();
     init_machine_claim();
+    init_machine_gone();
     init_machines_store();
     init_presence();
     init_provider();
@@ -97449,6 +97776,7 @@ function createPoolRouter(router) {
         reason: binding === null ? `no remote lane: ${router.label} is bound to no pool yet` : `no remote lane: ${binding.pool === null ? "this machine" : `pool ${binding.pool}`} runs this worktree's tests here`
       };
     },
+    reachNow: () => binding?.remote?.reachNow?.(),
     beginExit: () => {
       exiting.abort();
       stopBeating();
@@ -97833,6 +98161,9 @@ function poolRemote(context2) {
       return made;
     },
     sleepRemote: () => share2.sleep(),
+    reachNow: () => {
+      for (const made of own2) made.reachNow();
+    },
     beginExit: () => share2.beginExit(),
     release: async () => {
       await share2.release();
@@ -97893,6 +98224,7 @@ function laneOver(share2, spec, tiers, context2) {
     // Row 026-30: the exit ends a wait for remote permits and starts no reconnect.
     exitSignal: share2.exitSignal,
     ...options.onRecovered === void 0 ? {} : { onRecovered: options.onRecovered },
+    ...options.outageBefore === void 0 ? {} : { outageBefore: options.outageBefore },
     ...options.onVerifiedMachine === void 0 ? {} : {
       onVerified: (machine) => options.onVerifiedMachine?.(verifiedPool(context2.key, context2.lane), machine)
     },
@@ -98118,7 +98450,7 @@ function assembleRunners(host, parts3 = {}) {
     const idleMs = resolveHostIdleMs(host);
     const vitestSetup = createVitestRunners(host, vitest, idleMs);
     const { createDaemonRemote: createDaemonRemote2, vitestOver: vitestOver2, vitestRemoteStart: vitestRemoteStart2, withRemoteRelease: withRemoteRelease2 } = await Promise.resolve().then(() => (init_daemon_lane(), daemon_lane_exports));
-    const { healsOnRecovery: healsOnRecovery2 } = await Promise.resolve().then(() => (init_not_run(), not_run_exports));
+    const { healsOnRecovery: healsOnRecovery2, storedNotRun: storedNotRun2 } = await Promise.resolve().then(() => (init_not_run(), not_run_exports));
     const { recordVerifiedMachine: recordVerifiedMachine2 } = await Promise.resolve().then(() => (init_machine_record(), machine_record_exports));
     const remote = createAndAdoptRemote(
       host,
@@ -98126,7 +98458,7 @@ function assembleRunners(host, parts3 = {}) {
       (adopted) => {
         remoteSlot = adopted;
       },
-      { createDaemonRemote: createDaemonRemote2, healsOnRecovery: healsOnRecovery2, recordVerifiedMachine: recordVerifiedMachine2 },
+      { createDaemonRemote: createDaemonRemote2, healsOnRecovery: healsOnRecovery2, recordVerifiedMachine: recordVerifiedMachine2, storedNotRun: storedNotRun2 },
       parts3.remote,
       () => remoteSilenced
     );
@@ -98209,6 +98541,9 @@ function assembleRunners(host, parts3 = {}) {
       vitestSlot?.retry();
     },
     sleepRemote: () => remoteSlot?.sleepRemote(),
+    reachRemote: () => {
+      remoteSlot?.reachNow?.();
+    },
     reconcileContainers: (policy) => {
       reconcileSlot(policy);
     },
@@ -99653,7 +99988,7 @@ function runCoverageStep(given3) {
     summary = applied.summary;
     reseed ||= applied.reseed;
   }
-  if (checks.measures.length === 0) return IDLE;
+  if (checks.measures.length === 0) return IDLE2;
   const input = reseed === given3.reseed ? given3 : { ...given3, reseed };
   const start2 = summary === null || summary.provider !== COVERAGE_RECORD_VERSION;
   const counts = /* @__PURE__ */ new Map();
@@ -99747,7 +100082,7 @@ function thresholdAfter(input, summary, more2) {
   });
   return input.threshold;
 }
-var STEP_BUDGET_MS, READING, SEEDING, IDLE;
+var STEP_BUDGET_MS, READING, SEEDING, IDLE2;
 var init_step2 = __esm({
   "src/core/code/crap/step.ts"() {
     "use strict";
@@ -99775,7 +100110,7 @@ var init_step2 = __esm({
       more: true,
       seeding: true
     };
-    IDLE = { judged: 0, transitions: 0, wakeAt: null, more: false };
+    IDLE2 = { judged: 0, transitions: 0, wakeAt: null, more: false };
   }
 });
 
@@ -101623,7 +101958,7 @@ async function lintFiles(ctx, keyer, files6, judged2, quiet) {
   const call3 = files6.filter((f) => ctx.feed.has(f.path) || misses.includes(f));
   const asked = call3.length === 0 ? null : await ask(ctx, keyer, call3, misses);
   for (const file of call3) ctx.feed.delete(file.path);
-  if (asked !== null && "off" in asked) return { ...NONE5, off: asked.off };
+  if (asked !== null && "off" in asked) return { ...NONE6, off: asked.off };
   const moved4 = (f) => asked?.grew.closure === true || asked?.grew.program === true && f.wholeProgram;
   const bad2 = asked?.spoiled ?? CLEAN;
   const answers2 = judged2 && asked !== null ? kept5(asked, misses, moved4) : /* @__PURE__ */ new Map();
@@ -101755,9 +102090,9 @@ function unknownPart(ctx, paths, reason3) {
   const states = store.states.list(worktreeId, { paths, tool }).filter((s) => (s.outcome === "pending" || s.stale) && ctx.held?.(s.check.path) !== true).map((s) => unknownState2(s, s.check.path, at2, reason3));
   store.states.upsertMany(states);
   for (const path of paths) ctx.feed.delete(path);
-  return NONE5;
+  return NONE6;
 }
-var NONE5, CLEAN;
+var NONE6, CLEAN;
 var init_lint_part = __esm({
   "src/core/lint/pass/lint-part.ts"() {
     "use strict";
@@ -101765,7 +102100,7 @@ var init_lint_part = __esm({
     init_judge3();
     init_records3();
     init_segment_disk();
-    NONE5 = {
+    NONE6 = {
       linted: 0,
       hits: 0,
       transitions: 0,
@@ -115491,8 +115826,11 @@ function queuedText(queued, paths, command) {
 }
 var HELD = "the request is stored, not started: the recorded remote outage holds it and no runner has queued it, so the file stays unknown";
 function triedText(held4) {
-  return held4.tried ? "; the daemon asked the remote once more for this wait, and it is still lost" : "; the daemon has not asked the remote again yet";
+  if (held4.tried)
+    return "; the daemon asked the remote once more for this wait, and it is still lost";
+  return held4.idle === true ? IDLE : "; the daemon has not asked the remote again yet";
 }
+var IDLE = "; the daemon has not acted on this wait's request and nothing is reaching the remote now, so this wait ends here instead of at its deadline";
 function heldCount(held4) {
   return held4.length === 1 ? "1 request is stored, not started, held by the recorded remote outage" : `${held4.length} requests are stored, not started, held by the recorded remote outage`;
 }
@@ -115502,7 +115840,8 @@ function heldLine2(joined2, paths) {
     return `Run held: ${paths[0]} has a run asked at its inputs before this wait; ${HELD}${triedText(only2.held)}.`;
   }
   const tried = joined2.every((e) => e.held?.tried === true);
-  const tail2 = tried ? "; the daemon asked the remote once more for this wait, and it is still lost" : "; the daemon has not asked the remote again for every one yet";
+  const ended2 = joined2.every((e) => e.held?.tried === true || e.held?.idle === true);
+  const tail2 = tried ? "; the daemon asked the remote once more for this wait, and it is still lost" : ended2 ? IDLE : "; the daemon has not asked the remote again for every one yet";
   return `Run held: ${paths.join(", ")}: ${heldCount(joined2)} before this wait, so their files stay unknown${tail2}.`;
 }
 
@@ -118091,7 +118430,11 @@ function editedOnDisk(root, record2) {
 init_reverse_index();
 init_not_run();
 init_kept();
+init_outage_work();
 init_records();
+init_remote_status();
+init_daemon();
+var OUTAGE_ACK_MS = 5e3;
 function askableFiles(store, worktreeId, files6, now) {
   if (files6.length === 0) return [];
   const rows = store.testFileKeys.list(worktreeId, files6).filter((row2) => row2.key !== null && row2.pending === null);
@@ -118128,7 +118471,7 @@ function askableState(store, worktreeId, row2, own2, now) {
   if (state !== "stale" && state !== "unknown") return null;
   return claimantOf(store, worktreeId, row2.testFile, row2.key, now) === null ? state : null;
 }
-function askedEnds(store, worktreeId, runs2, all2, asks) {
+function askedEnds(store, worktreeId, runs2, all2, asks, quiet) {
   const held4 = runs2.filter((r) => r.record !== void 0);
   const none3 = { pending: false, untaken: false };
   if (held4.length === 0) return runs2.map((r) => ({ ...r, ...none3 }));
@@ -118157,16 +118500,28 @@ function askedEnds(store, worktreeId, runs2, all2, asks) {
     const own2 = checks.get(testFileId(run10.testFile)) ?? [];
     const reason3 = untaken && row2 !== void 0 ? heldReason(reasons.of(row2, own2)) : null;
     if (reason3 === null) return { ...run10, pending: true, untaken };
-    const tried = (record2?.outageTriedAt ?? 0) >= (asks.get(run10.record) ?? Infinity);
-    return { ...run10, pending: true, untaken: false, held: { reason: reason3, tried } };
+    const askedAt = asks.get(run10.record);
+    const tried = (record2?.outageTriedAt ?? 0) >= (askedAt ?? Infinity);
+    const idle2 = !tried && quiet(askedAt);
+    return {
+      ...run10,
+      pending: true,
+      untaken: false,
+      held: { reason: reason3, tried, ...idle2 ? { idle: true } : {} }
+    };
   });
 }
 var WaitAsks = class {
-  /** `asks` is false with `--check`: a focused wait asks nothing. */
-  constructor(asks) {
+  /**
+   * `asks` is false with `--check`: a focused wait asks nothing. `ackMs`:
+   * `OUTAGE_ACK_MS`, shorter in tests (row 026-108 S3).
+   */
+  constructor(asks, ackMs = OUTAGE_ACK_MS) {
     this.asks = asks;
+    this.ackMs = ackMs;
   }
   asks;
+  ackMs;
   /** The runs it asked, decided once: absent until the first decided read. */
   #runs;
   /** Row 026-58: when this wait asked, wall-clock ms, by request id, as `outageTriedAt` is. */
@@ -118193,11 +118548,12 @@ var WaitAsks = class {
   /**
    * Row 026-58 (#333): the untaken ones, and those a remote outage holds
    * until the daemon has asked the remote once for this wait: each holds the
-   * wait, but only the untaken read as pending (`answersOf`).
+   * wait, but only the untaken read as pending (`answersOf`). Row 026-108
+   * S3: an outage-held one nothing acts on (`HeldRun.idle`) holds it no more.
    */
   holding(store, worktreeId) {
     return this.#ends(store, worktreeId, false).filter(
-      (e) => e.untaken || e.held !== void 0 && !e.held.tried
+      (e) => e.untaken || e.held !== void 0 && !e.held.tried && e.held.idle !== true
     );
   }
   /** The wait's `asked` field at its last read: the runs its lines name (`waitAsked`), absent with none. */
@@ -118206,7 +118562,17 @@ var WaitAsks = class {
     return asked === void 0 ? {} : { asked };
   }
   #ends(store, worktreeId, all2) {
-    return askedEnds(store, worktreeId, this.#runs ?? [], all2, this.#at);
+    const now = Date.now();
+    let reaching;
+    const quiet = (askedAt) => {
+      if (askedAt === void 0 || now - askedAt < this.ackMs) return false;
+      reaching ??= readRemoteFacts(store, worktreeId)?.state === "connecting" || outageWorkInFlight(
+        readOutageWork(store, worktreeId),
+        daemonIncarnation(store.worktrees.get(worktreeId)?.daemon ?? null)
+      );
+      return !reaching;
+    };
+    return askedEnds(store, worktreeId, this.#runs ?? [], all2, this.#at, quiet);
   }
 };
 function heldOutcome(outcome2, holding2) {
@@ -118645,7 +119011,7 @@ function namedPoll(cwd, paths, options) {
   let whole;
   const checks = options.checks ?? [];
   const env = options.env ?? process.env;
-  const asks = new WaitAsks(checks.length === 0);
+  const asks = new WaitAsks(checks.length === 0, options.outageAckMs);
   const promote = options.promote ?? promoteNamed;
   const paused2 = /* @__PURE__ */ new Set();
   const stored4 = new StoredClosures();
@@ -135134,6 +135500,7 @@ var Daemon = class {
         watch: true,
         call: async (loop, request) => {
           this.#runners?.retryVitest();
+          this.#runners?.reachRemote();
           return loop.scheduler.requestFullSuite(request);
         }
       },
@@ -135154,7 +135521,10 @@ var Daemon = class {
         before: (_group, held4) => {
           if (this.#phase === "starting") held4?.({ kind: "startup", since: this.#startedAt });
         },
-        call: (loop, group, held4, paths, options) => this.#runGroup(loop, group, held4, paths, options)
+        call: (loop, group, held4, paths, options) => {
+          this.#runners?.reachRemote();
+          return this.#runGroup(loop, group, held4, paths, options);
+        }
       },
       /**
        * Lessons, defect 30: the revision of every change made before the
@@ -135189,6 +135559,7 @@ var Daemon = class {
         stopped: { skip: true },
         call: async (loop) => {
           const { scheduler } = loop;
+          this.#runners?.reachRemote();
           await this.#imports?.take(
             (projects2, imports2) => scheduler.requestImports(projects2, imports2)
           );
@@ -135244,7 +135615,10 @@ var Daemon = class {
       // Row 023-94: a `commit-wake` comes down the asks' channel; it keeps no ask.
       commitAsk: {
         ungated: "routes directly to #commitStart while a commit daemon runs, independent of the scheduler loop",
-        call: this.#commitStart === null ? void 0 : (request) => request.type === "commit-wake" ? this.#commitStart?.wake() : this.#commitStart?.asks.ask(request)
+        call: this.#commitStart === null ? void 0 : (request) => {
+          this.#runners?.reachRemote();
+          return request.type === "commit-wake" ? this.#commitStart?.wake() : this.#commitStart?.asks.ask(request);
+        }
       },
       // Spec 021 D15 (row 021-16): a hook's or a command's writes, in the retried path of D2.
       requestWrite: {
@@ -144249,6 +144623,20 @@ init_stored();
 init_open3();
 init_open();
 
+// src/cli/start-older.ts
+init_ensure();
+init_version();
+function olderLateText(root, status4, command) {
+  if (!status4.available) return "";
+  const { daemon } = status4;
+  if (daemon.state !== "down" || daemon.heartbeatLate === void 0) return "";
+  const version2 = recordedDaemon(root, 1e3)?.squealVersion;
+  const own2 = squealVersion();
+  if (version2 === void 0 || !isNewerVersion(own2, version2)) return "";
+  const late = lateHeartbeatDetail(daemon.heartbeatLate, daemon.since);
+  return `: it runs Squeal ${version2}, older than this CLI (${own2}), and its heartbeat is late: ${late}; to replace it, run \`${command} stop && ${command} start\``;
+}
+
 // src/cli/start-ready.ts
 init_ensure();
 init_open3();
@@ -144325,10 +144713,12 @@ async function startCommand(args2, io, bounds = STOP_BOUNDS, busyBoundMs, spawnW
     if (failed7 !== null) return failed7;
   }
   const status4 = readStatus(root, { now });
-  io.stdout(`Squeal daemon ${startedWord(result, status4)} for ${root}
+  const command = statusCommand(io.env ?? process.env);
+  const older = result === "alive" ? olderLateText(root, status4, command) : "";
+  io.stdout(`Squeal daemon ${startedWord(result, status4)} for ${root}${older}
 
 `);
-  io.stdout(formatStatus(status4, now(), statusCommand(io.env ?? process.env)));
+  io.stdout(formatStatus(status4, now(), command));
   return 0;
 }
 async function endStops(root, io, busyBoundMs) {
@@ -147390,12 +147780,12 @@ function sameList4(a, b) {
 }
 
 // src/core/commit/at-keys-ci.ts
-var NONE6 = { files: /* @__PURE__ */ new Map(), source: null, missed: null };
+var NONE7 = { files: /* @__PURE__ */ new Map(), source: null, missed: null };
 async function ciSettled(input, asked, call3 = {}) {
-  if (input.main === null || asked?.length === 0) return NONE6;
+  if (input.main === null || asked?.length === 0) return NONE7;
   const read8 = await exportOf2(input, call3);
-  if (typeof read8 === "string") return { ...NONE6, missed: read8 };
-  if (read8 === null) return NONE6;
+  if (typeof read8 === "string") return { ...NONE7, missed: read8 };
+  if (read8 === null) return NONE7;
   const files6 = await settle3({ ...input, main: input.main }, read8, asked);
   return { files: files6, source: sourceLabel(read8.header), missed: null };
 }

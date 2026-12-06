@@ -76,6 +76,7 @@ var WORKTREE_META_ROWS = {
   reruns: { prefix: "reruns:", owner: "scheduler/rerun-memory" },
   interrupted: { prefix: "interrupted:", owner: "scheduler/interrupted" },
   heldFiles: { prefix: "held-files:", owner: "scheduler/held" },
+  outageWork: { prefix: "outage-work:", owner: "retry/outage-work" },
   promotions: { prefix: "promotions:", owner: "scheduler/promotions-row" },
   narrowAsks: { prefix: "narrow-asks:", owner: "scheduler/narrow-asks-row" },
   focused: { prefix: "focused:", owner: "scheduler/focused-row" },
@@ -5055,7 +5056,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.766";
+  if (true) return "0.1.767";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
