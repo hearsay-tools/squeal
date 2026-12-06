@@ -448,6 +448,12 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
    * host here only runs, and an edit neither holds it up nor starts it (`invalidateIfLive`).
    */
   let plannedHere = false;
+  /**
+   * Row 011-493 (026 D8.3, amended 2026-12-06): the ready host a connect started, which has
+   * not answered a listing yet; each invalidation that reaches it asks for one, until one does
+   * (`PlanningContext.listed`), so a failed or abandoned call loses nothing.
+   */
+  let unlisted: RemoteHost | null = null;
   let closed = false;
   /** Ends when a sleep in flight asked its machine; a planning call waits for it. */
   let sleepEnd: Promise<void> = Promise.resolve();
@@ -584,6 +590,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     else if (unequal.length > 0) down(unequal.join("; "), true, host);
     else {
       state = { kind: "ready", host, proven: false };
+      // Row 011-493: a new host globs afresh; a file an earlier listing missed is listed again.
+      if (remotePlans) unlisted = host;
       commandsKnown = host.commands ?? null;
       commandsHere();
       options.status(
@@ -1329,17 +1337,20 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     };
     if (host === null || runnerHostGone(host.adapter)) return ours();
     const end = begin();
+    let reached = true;
     const there = await sendPending(host)
       .catch((error: Error) => {
         if (!runnerHostGone(host.adapter)) throw error;
         ended(host);
+        reached = false;
         return NOTHING;
       })
       .finally(end);
     const mine = await ours();
     const projects = new Set([...there.recreatedProjects, ...mine.recreatedProjects]);
-    // Row 011-493: either side's listing that lacks an edited test file lists again.
-    const relist = there.relist === true || mine.relist === true;
+    // Row 011-493: either side's listing that lacks an edited test file lists again, and so
+    // does a host a connect started that has not listed yet (026 D8.3).
+    const relist = (reached && unlisted === host) || there.relist === true || mine.relist === true;
     return { recreatedProjects: [...projects].sort(), ...(relist ? { relist } : {}) };
   };
 
@@ -1354,6 +1365,10 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
           return host;
         },
         send: sendPending,
+        listed: (host) => {
+          if (unlisted === host) unlisted = null;
+        },
+        log: options.log,
         lost: ended,
         begin,
         why: () =>

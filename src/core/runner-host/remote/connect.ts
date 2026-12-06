@@ -7,7 +7,7 @@ import { worktreeIdOfRealPath } from "../../fs/git-layout.js";
 import type { ObjectFormat } from "../../hash/blob.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { RequiredCommands } from "../../types/policy.js";
-import type { RunnerAdapter, RunReport } from "../../types/runner.js";
+import type { InvalidatedPath, RunnerAdapter, RunReport } from "../../types/runner.js";
 import { channelOf, type HostChannel, type RunnerHostLaunch } from "../channel.js";
 import type { HostAdapterOptions, HostPolicy, HostRunner } from "../protocol.js";
 import { type HostDeadlines, type HostRequests, startHostProxy } from "../proxy.js";
@@ -434,8 +434,13 @@ export async function remoteHostOver(
     invalidateWith: async (paths) => {
       const on = requests;
       const changed = paths.filter((p) => p.kind !== "touch").map((p) => p.path);
-      if (on === null || changed.length === 0) return undefined;
+      if (on === null || changed.length === 0) {
+        if (on !== null) log(`${target.destination}: ${invalidateLine(paths, [])}`);
+        return undefined;
+      }
       const writes = await writesFor(root, changed, await treePathsFor(root, changed));
+      // Row 011-493 (026 D8.3, amended 2026-12-06): each remote invalidation, for the daemon's log.
+      log(`${target.destination}: ${invalidateLine(paths, writes)}`);
       const lockfile = changed.some((path) =>
         (LOCKFILES as readonly string[]).includes(basename(path)),
       );
@@ -459,6 +464,25 @@ export async function remoteHostOver(
     admit: async (ask) => (await started().request("admit", [ask], callMs)) as AdmitAnswer,
     install: () => install(started()),
   };
+}
+
+/**
+ * Row 011-493: `invalidate of 2 paths (add test/a.test.ts, change src/b.ts), 1 file written
+ * (0.0 MiB)`; past 10 paths, the first 10 and how many more.
+ */
+export function invalidateLine(
+  paths: readonly InvalidatedPath[],
+  writes: readonly { readonly files: readonly { readonly size: number }[] }[],
+): string {
+  const shown = paths.slice(0, 10).map((p) => `${p.kind} ${p.path}`);
+  if (paths.length > 10) shown.push(`${paths.length - 10} more`);
+  const files = writes.reduce((sum, write) => sum + write.files.length, 0);
+  const bytes = writes.reduce(
+    (sum, write) => sum + write.files.reduce((n, file) => n + file.size, 0),
+    0,
+  );
+  const s = (n: number) => (n === 1 ? "" : "s");
+  return `invalidate of ${paths.length} path${s(paths.length)} (${shown.join(", ")}), ${files} file${s(files)} written (${mib(bytes)})`;
 }
 
 /** `bytes` in MiB, one decimal. */
