@@ -524,7 +524,16 @@ export interface PytestInput {
    */
   readonly runs: readonly {
     readonly files: readonly string[];
-    readonly edits?: readonly { readonly path: string; readonly text?: string | null }[];
+    readonly edits?: readonly {
+      readonly path: string;
+      readonly text?: string | null;
+      /**
+       * Review 0.1.767 B2 (row 011-493): sent as a named request's touch
+       * (`InvalidatedPath.named`), its text, if any, written first; a
+       * release before it hears a touch.
+       */
+      readonly named?: true;
+    }[];
     readonly timeoutMs?: number;
     /** A focused run's texts per file path (`RunOptions.checks`, row 011-144): see `selectedOf`. */
     readonly checks?: readonly { readonly path: string; readonly texts: readonly string[] }[];
@@ -562,12 +571,21 @@ export interface NodeTestInput {
   readonly files: Readonly<Record<string, string>>;
   /** The project's test-file globs; default `test/*.test.mjs`. */
   readonly include?: readonly string[];
+  /** The project's `cwd`, worktree-relative; default the root. */
+  readonly cwd?: string;
   /**
    * In turn on one adapter: the files run, and the run's lane
    * (`RunOptions.lane`, rows 004-18 and 019-12); default none.
    */
   readonly runs: readonly {
     readonly files: readonly string[];
+    /**
+     * Review 0.1.767 B2 (row 011-493): before the run, each path's text,
+     * if any, written, then all sent in one `invalidate` as a named
+     * request's touches (`InvalidatedPath.named`), which a release before
+     * it hears as touches; the keys are read again after.
+     */
+    readonly named?: readonly { readonly path: string; readonly text?: string }[];
     readonly lane?: string;
     /** Row 025-46: the run's priority (`RunOptions.priority`, `"low"` wraps children in `ionice -c 3 --` on Linux). */
     readonly priority?: "normal" | "low";

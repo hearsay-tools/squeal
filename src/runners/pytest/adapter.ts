@@ -256,6 +256,17 @@ export async function createPytestAdapter(
     built.graph.setTestFiles(files);
     return true;
   };
+  /** `invalidate` of `paths` with their named touches (`discover`) taken apart. */
+  const named = (paths: readonly InvalidatedPath[]): Promise<InvalidateResult> => {
+    const changed = paths.filter((p) => p.named !== true);
+    const asked = paths.filter((p) => p.named === true).map((p) => p.path);
+    const listed = (result: InvalidateResult) =>
+      discover(asked) ? { ...result, relist: true } : result;
+    if (changed.length === 0) return Promise.resolve(listed({ recreatedProjects: [] }));
+    return reread()
+      .then((moved) => invalidate(changed, moved))
+      .then(listed);
+  };
 
   // Task 007-26: a ready environment that held still costs one fingerprint read, nothing else.
   const recheck = async (): Promise<InvalidateResult> => {
@@ -274,17 +285,9 @@ export async function createPytestAdapter(
     adapterVersion: PYTEST_ADAPTER_VERSION,
     // 007 D6 (row 011-135): `runPytest` takes `RunOptions.checks`, so its traits focus.
     traits: pytestTraits({ tierSize: options.concurrency, batchSize: options.batchSize }),
-    async invalidate(paths) {
-      // Review 0.1.767 B2: a named touch wrote nothing; it only asks after an unlisted test file.
-      const named = paths.filter((p) => p.named === true).map((p) => p.path);
-      if (named.length === 0) return invalidate(paths, await reread());
-      const changed = paths.filter((p) => p.named !== true);
-      const result =
-        changed.length === 0
-          ? { recreatedProjects: [] }
-          : await invalidate(changed, await reread());
-      return discover(named) ? { ...result, relist: true } : result;
-    },
+    // Review 0.1.767 B2: a named touch wrote nothing; it only asks after an unlisted test file.
+    invalidate: async (paths) =>
+      paths.some((p) => p.named === true) ? named(paths) : invalidate(paths, await reread()),
     recheck,
     async affected(changed) {
       if (built === null) return { direct: [], transitive: [] };

@@ -10,8 +10,10 @@ import { UNKNOWN_AFTER } from "./accept/unknown.js";
 import { OWN_COMPILE_CACHE } from "./adapter/compile-cache.js";
 import { VITEST_ENVIRONMENT } from "./adapter/environment.js";
 import { NODE_TEST_RUNS } from "./adapter/node-test.js";
+import { NODE_TEST_NAMED } from "./adapter/node-test-named.js";
 import { PYTEST_RUNS } from "./adapter/pytest.js";
 import { PYTEST_EDITABLE } from "./adapter/pytest-editable.js";
+import { PYTEST_NAMED } from "./adapter/pytest-named.js";
 import { PYTEST_PDM } from "./adapter/pytest-pdm.js";
 import { PYTEST_SLOTS, SLOT_POLICY } from "./adapter/pytest-slots.js";
 import { VITEST_RUNS } from "./adapter/vitest.js";
@@ -108,6 +110,7 @@ export const CASES: readonly Case[] = [
   ...VITEST_RUNS,
   ...VITEST_ENVIRONMENT,
   ...PYTEST_RUNS,
+  ...PYTEST_NAMED,
   ...PYTEST_PDM,
   ...PYTEST_SLOTS,
   ...SLOT_POLICY,
@@ -115,6 +118,7 @@ export const CASES: readonly Case[] = [
   ...JEST_POLICY,
   ...PYTEST_EDITABLE,
   ...NODE_TEST_RUNS,
+  ...NODE_TEST_NAMED,
   ...OWN_COMPILE_CACHE,
   ...LEAVING_LISTING,
   ...RECURSIVE_LISTING,

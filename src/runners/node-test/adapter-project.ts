@@ -7,6 +7,8 @@ import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { NodeTestProject, PolicyInputs } from "../../core/types/policy.js";
 import {
+  type InvalidatedPath,
+  type InvalidateResult,
   isSlowLane,
   type RunnerAdapter,
   type RunOptions,
@@ -116,20 +118,30 @@ export async function openProject(context: ProjectContext): Promise<RunnerAdapte
     graph.setTestFiles(files);
     return true;
   };
+  /** `invalidate` of `paths` with their named touches (`discover`) taken apart from `rest`. */
+  const named = (
+    paths: readonly InvalidatedPath[],
+    rest: (changed: readonly InvalidatedPath[]) => Promise<InvalidateResult>,
+  ): Promise<InvalidateResult> => {
+    const changed = paths.filter((p) => p.named !== true);
+    const asked = paths.filter((p) => p.named === true).map((p) => p.path);
+    const listed = (result: InvalidateResult) =>
+      discover(asked) ? { ...result, relist: true } : result;
+    return changed.length === 0
+      ? Promise.resolve(listed({ recreatedProjects: [] }))
+      : rest(changed).then(listed);
+  };
   /** Test files already named by {@link bareNote}. */
   const bare = new Set<RelativePath>();
 
-  return {
+  const adapter: RunnerAdapter = {
     name: NODE_TEST_LANE,
     adapterVersion: context.adapterVersion,
     traits: nodeTestTraits({ tierSize: options.concurrency }),
-    async invalidate(all) {
+    async invalidate(paths) {
       // Review 0.1.767 B2: a named touch wrote nothing; it only asks after an unlisted test file.
-      const named = all.filter((p) => p.named === true).map((p) => p.path);
-      const relist = named.length > 0 && discover(named) ? { relist: true } : {};
-      if (named.length > 0 && named.length === all.length)
-        return { recreatedProjects: [], ...relist };
-      const paths = named.length === 0 ? all : all.filter((p) => p.named !== true);
+      if (paths.some((p) => p.named === true))
+        return named(paths, (rest) => adapter.invalidate(rest));
       graph.invalidate(paths);
       if (paths.some((p) => p.kind !== "change")) {
         const next = listTestFiles(root, project);
@@ -143,11 +155,11 @@ export async function openProject(context: ProjectContext): Promise<RunnerAdapte
         probe = await probeNode(project, cwd);
         if (probe.ok) {
           note(`${project.node ?? "node"} runs again (${probe.version})`);
-          return { recreatedProjects: [project.name], ...relist };
+          return { recreatedProjects: [project.name] };
         }
       }
       // Row 015-86: a policy that turned coverage on or off re-keys the project's checks once.
-      return { recreatedProjects: coverage.changed() ? [project.name] : [], ...relist };
+      return { recreatedProjects: coverage.changed() ? [project.name] : [] };
     },
     async affected(changed) {
       const { direct, transitive } = graph.affected(changed);
@@ -216,6 +228,7 @@ export async function openProject(context: ProjectContext): Promise<RunnerAdapte
     },
     close: async () => {},
   };
+  return adapter;
 }
 
 /**

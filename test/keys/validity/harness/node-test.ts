@@ -108,6 +108,7 @@ async function runCase(input: NodeTestInput, scratch: string): Promise<CaseOutpu
       argv: [...(input.argv ?? [])],
       env: { ...input.env },
       include: input.include ?? ["test/*.test.mjs"],
+      ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     },
     {
       root,
@@ -143,6 +144,14 @@ async function runCase(input: NodeTestInput, scratch: string): Promise<CaseOutpu
   try {
     await step();
     for (const [at, run] of input.runs.entries()) {
+      if (run.named !== undefined) {
+        for (const { path, text } of run.named)
+          if (text !== undefined) writeTree(root, { [path]: text });
+        await adapter.invalidate(
+          run.named.map(({ path }) => ({ path, kind: "touch", named: true })),
+        );
+        await step();
+      }
       const ran = (stop?: AbortSignal) =>
         adapter.run(run.files.map(ref), {
           runId: `validity-${at}`,

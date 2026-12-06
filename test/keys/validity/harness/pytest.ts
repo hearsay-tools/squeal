@@ -147,7 +147,12 @@ async function stopOnProof<T>(proof: string, run: (stop: AbortSignal) => Promise
 /** Writes `edits` under `root`: a text, `null` to delete, absent to write the same bytes again. */
 function write(root: string, edits: NonNullable<PytestInput["runs"][number]["edits"]>) {
   const invalidated: InvalidatedPath[] = [];
-  for (const { path, text } of edits) {
+  for (const { path, text, named } of edits) {
+    if (named === true) {
+      if (typeof text === "string") writeTree(root, { [path]: text });
+      invalidated.push({ path, kind: "touch", named });
+      continue;
+    }
     const file = join(root, path);
     const existed = existsSync(file);
     if (text === null) rmSync(file);
@@ -240,7 +245,9 @@ export async function pytestCase(input: PytestInput, scratch: string): Promise<C
     steps.push(await decided(adapter, affected, core));
     for (const [at, run] of input.runs.entries()) {
       if (run.edits !== undefined) {
-        recreated.push(await adapter.invalidate(write(root, run.edits)));
+        // Review 0.1.767 B2: `relist` asks the scheduler to list, which the steps read.
+        const { relist: _, ...result } = await adapter.invalidate(write(root, run.edits));
+        recreated.push(result);
         steps.push(await decided(adapter, affected, core));
       }
       const checks = run.checks?.map(({ path, texts }) => ({ testFile: ref(path), texts }));
