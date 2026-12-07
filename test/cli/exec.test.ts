@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
 import { execCommand } from "../../src/cli/exec.js";
 import { HOLD_NOT_STARTED } from "../../src/cli/hold-life.js";
 import type { PermitDeps } from "../../src/cli/local-permit.js";
+import { pidNamespace } from "../../src/core/delivery/harness-process.js";
+import { holderGone } from "../../src/core/scheduler/command-hold.js";
 import { capture, execWorld, fakeSsh, remoteOutcome, standIn } from "./exec-fixture.js";
 
 /*
@@ -196,6 +198,46 @@ describe("squeal exec (row 030-04)", { timeout: 30_000 }, () => {
     expect(await exit).toBe(0);
     expect(err()).toContain("here (no remote pool is configured for this repository)");
     expect(daemon.asked).toEqual(["hold", "resume"]);
+  });
+
+  it("records the SSH child on the hold so wrapper-only death keeps the hold live (review 0.1.777 B1)", async () => {
+    const w = execWorld();
+    w.remote();
+    const { treeRoot, envPath } = remoteTree(w.dir);
+    const gate = join(w.dir, "release-ssh");
+    const ssh = join(w.dir, "fake-ssh-wait");
+    writeFileSync(
+      ssh,
+      `#!/bin/sh
+while [ ! -f '${gate}' ]; do sleep 0.05; done
+exit 0
+`,
+    );
+    chmodSync(ssh, 0o755);
+    const daemon = standIn(remoteOutcome(ssh, treeRoot, envPath), w.holds);
+    const { io } = capture(w.root, w.env);
+    const running = execCommand(["--", "npm", "run", "build"], io, {
+      ask: daemon.ask,
+      permits: untouched().deps,
+    });
+    const ns = pidNamespace();
+    try {
+      await expect.poll(() => w.holds()[0]?.child ?? null, { timeout: 5_000 }).not.toBeNull();
+      const entry = w.holds()[0];
+      expect(entry?.child).not.toBeNull();
+      if (ns !== null && entry?.child) {
+        const deadWrapper = {
+          pid: 2_000_000_000,
+          startTime: 1,
+          pidNamespace: entry.child.pidNamespace,
+        };
+        expect(holderGone({ ...entry, wrapper: deadWrapper }, ns)).toBe(false);
+      }
+    } finally {
+      writeFileSync(gate, "go\n");
+    }
+    expect(await running).toBe(0);
+    expect(w.holds()).toEqual([]);
   });
 
   it("refuses a usage without a command", async () => {

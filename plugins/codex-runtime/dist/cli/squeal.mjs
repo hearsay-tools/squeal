@@ -95499,6 +95499,12 @@ function execLanes(options) {
   return {
     async begin(token2) {
       if (lanes.has(token2)) throw new Error(`squeal exec ${token2} has begun already`);
+      if (lanes.size > 0) {
+        const active = [...lanes.keys()][0];
+        const reason3 = `another squeal exec (${active}) is already running on the remote tree`;
+        log(`squeal exec ${token2}: refused (${reason3})`);
+        return { placement: "refused", reason: reason3 };
+      }
       share2.execBusy(token2);
       let failure2 = null;
       let placed2 = null;
@@ -137289,15 +137295,23 @@ var Daemon = class {
     }
     this.#execs.add(token2);
     const outcome2 = await begun;
-    if (outcome2.placement !== "remote") return outcome2;
+    if (outcome2.placement !== "remote") {
+      this.#execs.delete(token2);
+      return outcome2;
+    }
     let recorded2;
     try {
       recorded2 = setCommandHoldPlacement(store, worktreeId, token2, "remote", outcome2.machineId);
     } catch (error) {
-      this.#log(`squeal exec ${token2}: placement not recorded: ${message(error)}`);
-      return outcome2;
+      const why2 = `could not record remote placement on the hold: ${message(error)}`;
+      this.#log(`squeal exec ${token2}: ${why2}; unwinding remote placement`);
+      this.#execs.delete(token2);
+      await this.#runners?.execEnd(token2)?.catch(() => {
+      });
+      return { placement: "refused", reason: why2 };
     }
     if (recorded2) return outcome2;
+    this.#execs.delete(token2);
     await this.#reconcileExecs();
     throw new Error(`the hold of token ${token2} ended while its command was placed`);
   }
@@ -139146,14 +139160,14 @@ function killArgs(command, signal4) {
   const script2 = `cd ${shellQuote(command.treeRoot)} && kill -s ${name3} -- "-$(cat ${shellQuote(pidFile(command.token))})"`;
   return ["-T", "-o", "BatchMode=yes", ...command.ssh.args, command.ssh.destination, script2];
 }
-function runRemote(command) {
+function runRemote(command, spawned = () => {
+}) {
   const program = command.ssh.ssh ?? "ssh";
   return runChild(
     program,
     remoteArgs(command),
     { stdio: "inherit" },
-    () => {
-    },
+    spawned,
     (child, signal4) => forward2(program, command, child, signal4)
   );
 }
@@ -139520,23 +139534,26 @@ async function closeHold(session2) {
     );
   } else if (left.wrote !== null) await session2.ask(root, { type: "resume" }).catch(() => null);
 }
-async function runHere(session2) {
+function recordChild(session2, child) {
   const { root, held: held4, io } = session2;
+  if (root === null || held4 === null) return Promise.resolve();
+  const identity5 = child.pid === void 0 ? null : processIdentity(child.pid);
+  return withStore(
+    root,
+    (store, id) => setCommandHoldChild(store, id, held4.token, identity5),
+    session2.bound
+  ).then((set) => {
+    if (!("not" in set)) return;
+    const why2 = `could not record \`${held4.command}\`'s process in its hold: ${set.why}`;
+    io.stderr(`squeal ${session2.name}: ${why2}; the hold ends with this wrapper
+`);
+  });
+}
+async function runHere(session2) {
   let childSet = Promise.resolve();
   const [program, ...args2] = session2.command;
   const ended2 = await runChild(program, args2, { cwd: session2.cwd, stdio: "inherit" }, (child) => {
-    if (root === null || held4 === null) return;
-    const identity5 = child.pid === void 0 ? null : processIdentity(child.pid);
-    childSet = withStore(
-      root,
-      (store, id) => setCommandHoldChild(store, id, held4.token, identity5),
-      session2.bound
-    ).then((set) => {
-      if (!("not" in set)) return;
-      const why2 = `could not record \`${held4.command}\`'s process in its hold: ${set.why}`;
-      io.stderr(`squeal ${session2.name}: ${why2}; the hold ends with this wrapper
-`);
-    });
+    childSet = recordChild(session2, child);
   });
   await childSet;
   return ended2;
@@ -140044,13 +140061,20 @@ async function placedRun(session2, outcome2, told2, deps) {
     `squeal exec: running \`${command}\` on remote machine ${outcome2.machineId}${pool2} (Node ${outcome2.nodeVersion}, ${outcome2.platform}); ${heldText(session2)}; ${NOT_RECORDED}
 `
   );
-  const ended2 = await runRemote({
-    ssh: outcome2.ssh,
-    treeRoot: outcome2.treeRoot,
-    envPath: outcome2.envPath,
-    token: session2.held?.token ?? "",
-    command: session2.command
-  });
+  let childSet = Promise.resolve();
+  const ended2 = await runRemote(
+    {
+      ssh: outcome2.ssh,
+      treeRoot: outcome2.treeRoot,
+      envPath: outcome2.envPath,
+      token: session2.held?.token ?? "",
+      command: session2.command
+    },
+    (child) => {
+      childSet = recordChild(session2, child);
+    }
+  );
+  await childSet;
   if (typeof ended2 !== "number") io.stderr(`squeal exec: ${ended2.failed}
 `);
   const end2 = await execEnd(session2);
